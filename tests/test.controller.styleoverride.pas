@@ -66,6 +66,7 @@ type
     procedure AGlassBlurWithATokenOfOneMode;
     procedure APatchMayBringItsOwnModes;
     procedure AThemesOwnMissingTokenIsStillReported;
+    procedure ATokenMadeOfItselfIsReported;
   end;
 
 implementation
@@ -985,6 +986,19 @@ begin
     end;
   end;
   Fail('nothing was reported');
+end;
+
+{ The accent made a little darker, by its own name: a theme's token cannot be read through the one
+  that takes its place. The program went without a word, its stack used up. }
+procedure TOverrideModeTokenTest.ATokenMadeOfItselfIsReported;
+var
+  was: string;
+begin
+  was := IntToHex(FCtl.Model.ResolveStyle('TyButton', '.primary', []).Background.Color, 8);
+  CheckRejected('in an override', ':root { --accent: darken(var(--accent), 10%); } '
+    + 'TyEdit { color: var(--accent); }', 'accent refers back to itself');
+  AssertEquals('and the theme is whole', was,
+    IntToHex(FCtl.Model.ResolveStyle('TyButton', '.primary', []).Background.Color, 8));
 end;
 
 initialization
