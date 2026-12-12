@@ -12919,6 +12919,7 @@ end;
 
 procedure TTyRichDocument.SetModified(AValue: Boolean);
 begin
+  if FSaving > 0 then Exit;
   if AValue then
     FSavedState := -1
   else
@@ -13352,6 +13353,7 @@ end;
 
 procedure TTyRichDocument.ClearUndo;
 begin
+  if FSaving > 0 then Exit;
   CheckIdle('ClearUndo');
   if FUpdateCount > 0 then
     raise ETyRichModel.Create('ClearUndo inside BeginUpdate .. EndUpdate');

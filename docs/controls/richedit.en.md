@@ -444,8 +444,106 @@ In the example, Table > Merge Cells merges the selected cells and Table > Split 
 - **RTF**: read and written. A document saved without a change is byte for byte the file it came from; a changed one writes the parts that did not change as they were. What the control does not understand is kept on its paragraph, its text or as one object, and written back as it was. Chinese: reading decodes by the font's `\fcharset`, else by `\ansicpgN`; a double-byte `\'xx\'xx` joins into one character; `\uN` and `\ucN` are understood. Writing puts every non-ASCII character as `\uN` with fallback bytes, and Chinese fonts as `\fcharset134`. A large RTF file is parsed on demand: an index first, each paragraph when it is first needed.
 - **Lists** are written as Word's list table (`\listtable`, `\listoverridetable`, `\lsN\ilvlM` on the paragraph), with a `{\*\pn ...}` beside it for programs that know no list table, such as the system's RichEdit; Word shows the numbers the control draws. There is one rule: an item given a start begins a new list at it (the builder's `Numbered(0, 5)`), one without (`Numbered`, start 0) goes on from the item before it on its level; an outer item, a paragraph that is no item or another kind on the level ends a list, and the next item is 1. So `Numbered(0, 5)`, `Numbered`, `Numbered` are 5, 6, 7, and a `Numbered(0, 1)` right after them is 1 again; an inner item after an outer one always starts at 1. Levels are 0 to 8 (RTF and Word have nine).
 - **Plain text**: the encoding comes from the BOM, then from whether the bytes are valid UTF-8, then from the system's ANSI code page (`TextEncoding`, `TextCodePage` can set it). A save keeps the encoding, the BOM and the line breaks.
-- **Which format**: `LoadFromFile` asks the file itself; `SaveToFile` without a format asks the extension, then `PlainText`. A document with `PlainText = True` is saved as plain text; its formats do not go into the file.
+- **Automatic choice** An explicit `PlainText := True` selects text. Otherwise opening checks the RTF signature, then registered readers, then falls back to text. An in-place save remembers a named choice. For a new name the built-in suffixes `.rtf` and `.txt` take priority over registered writers. With no match the document's current plain or rich state decides.
 - **Pictures** keep their bytes (PNG, JPEG); WordPad's pictures (a WMF holding one bitmap) are drawn too, and a metafile the control cannot draw is shown as a frame, its bytes kept. Tables, merged cells and tables inside cells are read, shown and saved back as they were; in a table that holds a nested table, rows and columns cannot be inserted or deleted.
+
+### 9.1 Adding a file format of your own
+
+The example keeps its Markdown support in [umarkdown.pas](../../examples/classic/richedit/umarkdown.pas). Add its directory to your unit path and include `umarkdown` and `tyControls.RichEdit.Formats` in the application's `uses` clause. Register the handler at initialization as shown in `umain.pas`. The package has no Markdown dependency.
+
+```pascal
+Editor.LoadFromFile('notes.txt', 'markdown');
+Editor.SaveToFile(Editor.SourceFile);
+Editor.LoadFromFile('readme.md', 'text');
+Editor.LoadFromStream(Input, 'markdown');
+Editor.SaveToStream(Output, 'rtf');
+```
+
+The first two calls edit a Markdown document with a .txt suffix and write it back as Markdown. The third opens Markdown source for editing as plain text. All four methods accept names. A name takes priority over detection and the control's `CustomFormats` switch. An unknown name or an unsupported direction raises `ETyRichEdit`. Inspect `SourceFormatName` for the chosen format. `SourceFormat = rfCustom` distinguishes an application format from the built-ins `'text'` and `'rtf'`.
+
+#### Getting into the Open dialog
+
+Derive a class from `TTyRichFormatHandler` in `tyControls.RichEdit.Formats`. This is the declaration in the example.
+
+```pascal
+  TMarkdownFormat = class(TTyRichFormatHandler)
+  public
+    class function Name: string; override;
+    class function DisplayName: string; override;
+    class function Extensions: string; override;
+    procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
+      AContext: TTyRichFormatContext); override;
+    procedure Save(ASource: TTyRichContent; AStream: TStream;
+      AContext: TTyRichFormatContext); override;
+  end;
+```
+
+Give the handler a stable `Name`, a dialog label in `DisplayName` and a semicolon-separated list of suffixes such as `.md;.markdown` in `Extensions`. Override `CanSave` or `CanLoad` to return False for a direction you do not implement. Call `TyRegisterRichFormat(TMarkdownFormat)` once and `TyUnregisterRichFormat(TMarkdownFormat)` at shutdown. Registration is application-wide. Names are case insensitive and the last registration wins. Each operation gets a fresh instance.
+
+`TyRichFormatFilter(False)` builds an Open filter and `TyRichFormatFilter(True)` builds a Save filter. Pass the same Boolean and the dialog's one-based filter index to `TyRichFormatOfFilterIndex`. For an empty result, call the overload without a format. A specific filter returns the name to pass to the editor.
+
+For automatic input the editor checks the RTF signature first. Each reader's `Sniff` can inspect up to 4096 bytes at the current position. The newest registration is consulted first. A definite `rsnYes` wins over a matching extension. `rsnMaybe` needs a matching extension and `rsnNo` rules the handler out. For an unnamed stream, supply a name unless the reader can identify the bytes with certainty. Set `CustomFormats := False` to disable automatic use on one editor.
+
+#### Importing a document
+
+`Load` writes into a `TTyRichBuilder`. The example gets UTF-8 text from `AContext.ReadAllText(AStream)` using the BOM, UTF-8 validity and the ANSI fallback. It maps heading levels to font sizes, indents quotes and turns two trailing spaces or a trailing backslash into `Text(#10)` within the paragraph.
+
+- `PictureBytes(Data, WidthPt, HeightPt)` keeps the PNG or JPEG bytes. Dimensions are in points.
+- `Numbered(lkUpperRoman, 0, 4)` starts at IV. Decimal, upper and lower case letters and both cases of Roman numerals are available.
+- `LineSpacingAtLeast(14)` requests a minimum of fourteen points. `RightToLeft` records paragraph direction. Full bidirectional layout remains outside the engine's capabilities.
+- `DefaultFont('Cambria', 11)` and `PageSetup(11906, 16838, 1440, 1440)` set the base font and the paper width, height and horizontal margins in twips. Only a whole-document replacement takes these settings.
+
+The editor adopts the result on successful return, clears the undo stack and resets `Modified`. An exception leaves the previous contents and history available. Call `AContext.Progress(Done, Total)` during long operations and call `Abort` on False. The editor routes progress to the existing load and save events and handles `EAbort` during import. Handlers run synchronously. Use the built-in readers for large files that need on-demand loading or byte-preserving round trips.
+
+#### Exporting a selection or a file
+
+Derive a visitor from `TTyRichVisitor` in `tyControls.RichEdit.Visitor`. The Markdown handler uses a visitor to write the document. If the walk fails or is cancelled, the handler tries to remove only the images it created that are still unchanged.
+
+```pascal
+procedure TMarkdownFormat.Save(ASource: TTyRichContent; AStream: TStream;
+  AContext: TTyRichFormatContext);
+var
+  writer: TMarkdownWriter;
+  i: Integer;
+begin
+  writer := TMarkdownWriter.Create;
+  try
+    writer.FOutput := AStream;
+    writer.FFileName := AContext.FileName;
+    writer.FNewImages := TStringList.Create;
+    writer.FNewImages.OwnsObjects := True;
+    try
+      ASource.Walk(writer);
+      if AContext.Cancelled then Abort;
+    except
+      for i := 0 to writer.FNewImages.Count - 1 do
+        if writer.FNewImages.Objects[i] <> nil then
+          TImageData(writer.FNewImages.Objects[i]).Rollback(writer.FNewImages[i]);
+      raise;
+    end;
+  finally
+    writer.FNewImages.Free;
+    writer.Free;
+  end;
+end;
+```
+
+`BeginParagraph` supplies the level, the computed `ListNumber` and the displayed `ListMarker`. `Text` delivers one formatted run. Other callbacks delimit links, bookmarks, tables, rows and cells, and report line breaks and pictures. Use points for text and paragraph metrics and twips for table dimensions. Copy a picture with `SaveToStream` during its callback. The document is read-only throughout the walk.
+
+```pascal
+Editor.WalkContent(Visitor);
+Editor.WalkContent(Editor.SelStart, Editor.SelLength, Visitor);
+```
+
+The second form includes the whole link or cell touched by the range. A merged cell appears once with its spans. To build another document, walk into a `TTyRichBuilderVisitor.Create(Builder)` and call the target editor's `SetContent(Builder)`. A regression test compares the RTF bytes before and after a walk of a document made with the builder. The builder can only reproduce the formatting it supports. For example, visitors can read protection, hidden text and baseline offsets, but the builder drops those attributes and uses one text style per link.
+
+Saving to a file through a handler replaces the target only after a successful write, adopts the file and clears `Modified`. Export to a stream leaves the source and modification state alone. Exporting rich content as plain text keeps its previous behaviour.
+
+#### What the sample preserves
+
+The reader and writer agree on conventions for headings, emphasis, strikeout, inline and fenced code, links, images, nested lists, block quotes and GFM tables. Font size and bold identify headings on export. The code convention uses a monospace font and shading. The sample normalizes spelling and drops cell merges. It resolves relative images under the document directory and keeps missing references as text. File output writes images alongside the document. Stream output uses the placeholder `[image]`. If the final file replacement fails after the handler returns, the image files remain on disk.
+
+Choose a fallback for objects your format cannot represent. `Opaque` includes display text where available. A cell marked `HoldsNestedTable` exposes the inner text as paragraphs of the outer cell. The builder cannot create nested tables, headers, footers, sections, notes, comments, shapes, equations or fields other than links. File registration leaves clipboard and drag formats alone.
 
 ## 10. Large files
 

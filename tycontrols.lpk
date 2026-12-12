@@ -1066,6 +1066,14 @@ Homepage: https://github.com/ACTom/TyControls"/>
         <UnitName Value="tyControls.RichEdit.Builder"/>
       </Item>
       <Item>
+        <Filename Value="source/tyControls.RichEdit.Visitor.pas"/>
+        <UnitName Value="tyControls.RichEdit.Visitor"/>
+      </Item>
+      <Item>
+        <Filename Value="source/tyControls.RichEdit.Formats.pas"/>
+        <UnitName Value="tyControls.RichEdit.Formats"/>
+      </Item>
+      <Item>
         <Filename Value="source/tyControls.ShellSystem.pas"/>
         <UnitName Value="tyControls.ShellSystem"/>
       </Item>

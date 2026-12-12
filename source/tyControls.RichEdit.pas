@@ -74,7 +74,8 @@ uses
   LMessages, LCLPlatformDef, LazMethodList, StdCtrls, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.StyleModel, tyControls.Painter, tyControls.Base,
   tyControls.ScrollBar, tyControls.TextMenu, tyControls.Controller,
-  tyControls.RichEdit.Text, tyControls.RichEdit.Model, tyControls.RichEdit.Commands,
+  tyControls.RichEdit.Visitor, tyControls.RichEdit.Text, tyControls.RichEdit.Model,
+  tyControls.RichEdit.Commands,
   tyControls.RichEdit.TextIO, tyControls.RichEdit.RtfRead, tyControls.RichEdit.RtfWrite,
   tyControls.RichEdit.Layout, tyControls.RichEdit.Attrs, tyControls.RichEdit.Find,
   tyControls.RichEdit.Bookmarks, tyControls.RichEdit.Builder, tyControls.RichEdit.TableSel,
@@ -221,10 +222,9 @@ type
     do). APlace says where the edit leaves the selection (see TTyRichEditPlace). }
   TTyRichEditMaker = function(var APlace: TTyRichEditPlace): TTyRichCommand of object;
 
-  { What a stream holds: rfAuto finds out (RTF when it starts with the RTF signature, after an
-    optional UTF-8 BOM and white space; anything else is text). RTF, found or named, may have
-    such bytes before its signature: they are kept and saved back in front of it. }
-  TTyRichFormat = (rfAuto, rfRtf, rfText);
+  { rfAuto checks the RTF signature, then registered formats, then text.
+    rfCustom describes a source. To choose a specific handler pass its name. }
+  TTyRichFormat = (rfAuto, rfRtf, rfText, rfCustom);
 
   { Loading: bytes of the file indexed; saving: paragraphs written (RTF) or characters (text).
     ACancel True stops it - a cancelled save leaves the file as it was. }
@@ -734,6 +734,8 @@ type
     FLinesStored: Boolean;
     FSourceFile: string;
     FSourceFormat: TTyRichFormat;
+    FSourceFormatName: string;
+    FCustomFormats, FSourceByName: Boolean;
     { What the RTF file had before its signature (a UTF-8 BOM, blank lines, spaces), exactly as
       read: written first whenever the content is saved as RTF. A load of anything else
       and a Lines replacement forget it. }
@@ -1460,7 +1462,12 @@ type
     function SaveProgress(ADone, ATotal: Int64): Boolean;
     procedure StartBackground;
     procedure StopBackground;
-    procedure WriteTo(AStream: TStream; AFormat: TTyRichFormat);
+    function ImportProgress(ADone, ATotal: Int64): Boolean;
+    procedure ReadFrom(AStream: TStream; const AFileName: string;
+      AFormat: TTyRichFormat; const AFormatName: string);
+    procedure WriteTo(AStream: TStream; const AFileName: string;
+      AFormat: TTyRichFormat; const AFormatName: string);
+    procedure Visit(AFrom, ALength: TTyRichPos; AVisitor: TTyRichVisitor; AWhole: Boolean);
     function GetLines: TStrings;
     procedure SetLines(AValue: TStrings);
     function IsLinesStored: Boolean;
@@ -2309,7 +2316,9 @@ type
     { The content replaced with AText as plain text (Lines); not refused by ReadOnly. }
     procedure SetPlainText(const AText: string);
     { What the stream holds, by its first bytes (the position is left where it was). }
-    function DetectFormat(AStream: TStream): TTyRichFormat;
+    function DetectFormat(AStream: TStream): TTyRichFormat; overload;
+    function DetectFormat(AStream: TStream; const AFileName: string;
+      out AName: string): TTyRichFormat; overload;
     { One piece of the background work: a load slice, else one picture made ready. False when
       there was nothing to do. What a turn runs, a few milliseconds a turn. A load slice that
       raises without having indexed a byte would raise again: the load is cancelled (the
@@ -2694,22 +2703,23 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    { RTF or text, by the content (an RTF signature), opened shared for reading. }
-    procedure LoadFromFile(const AFileName: string);
-    { From the stream's position to its end, read here (nothing keeps the stream). }
-    procedure LoadFromStream(AStream: TStream; AFormat: TTyRichFormat = rfAuto);
-    { rfAuto (one rule): plain text when PlainText was set True by code or the Object
-      Inspector; else by the extension (.rtf RTF, .txt text); else - no extension to go by -
-      text for a plain-text document (PlainText True) and RTF for a rich one. Where the
-      content came from does not decide: a text file opened, formatted and saved as notes.rtf
-      is RTF. Written to a temporary file beside AFileName first, which takes AFileName's
-      place only when the save completed: a cancelled or failed save leaves the file as it
-      was. Refused for an incomplete document (a cancelled load). A load still going on is
-      finished first. Modified: see the property. }
-    procedure SaveToFile(const AFileName: string; AFormat: TTyRichFormat = rfAuto);
-    { rfAuto: text for a plain-text document (PlainText True), RTF for a rich one. A load
-      still going on is finished first; an incomplete document is refused. }
-    procedure SaveToStream(AStream: TStream; AFormat: TTyRichFormat = rfAuto);
+    { An explicit name bypasses detection, including PlainText and CustomFormats.
+      Streams start at their current position and are never retained. }
+    procedure LoadFromFile(const AFileName: string); overload;
+    procedure LoadFromFile(const AFileName, AFormatName: string); overload;
+    procedure LoadFromStream(AStream: TStream; AFormat: TTyRichFormat = rfAuto); overload;
+    procedure LoadFromStream(AStream: TStream; const AFormatName: string); overload;
+    { rfAuto follows an explicit PlainText, a named source saved in place, then
+      .rtf / .txt / registered extensions, then the document's plain/rich state.
+      File saves replace the target only after the whole write succeeds. }
+    procedure SaveToFile(const AFileName: string; AFormat: TTyRichFormat = rfAuto); overload;
+    procedure SaveToFile(const AFileName, AFormatName: string); overload;
+    { Streams are exports and never become the document's file. }
+    procedure SaveToStream(AStream: TStream; AFormat: TTyRichFormat = rfAuto); overload;
+    procedure SaveToStream(AStream: TStream; const AFormatName: string); overload;
+    { The visitor borrows a read-only document. The range uses selection coordinates. }
+    procedure WalkContent(AVisitor: TTyRichVisitor); overload;
+    procedure WalkContent(AFrom, ALength: TTyRichPos; AVisitor: TTyRichVisitor); overload;
     { Runs the rest of an RTF load now. }
     procedure FinishLoading;
     { Stops an RTF load: the document keeps what was read and is Incomplete. }
@@ -3739,6 +3749,9 @@ type
     { The file the content was loaded from or last saved to ('' when none). }
     property SourceFile: string read FSourceFile;
     property SourceFormat: TTyRichFormat read FSourceFormat;
+    property SourceFormatName: string read FSourceFormatName;
+    { Enable registered handlers for automatic detection on this control. }
+    property CustomFormats: Boolean read FCustomFormats write FCustomFormats default True;
     { Fonts tried for a character the font in effect has no glyph for (the layouter's). }
     property FallbackFonts: TStrings read GetFallbackFonts;
     property WrapMode: TTyRichWrapMode read FWrapMode write SetWrapMode default rwmWindow;
@@ -4021,6 +4034,7 @@ type
     property HideSelection;
     property MaxLength;
     property AutoURLDetect;
+    property CustomFormats;
     property TextEncoding;
     property TextCodePage;
     property ScrollBarAutoHide;
@@ -4157,6 +4171,7 @@ uses
   {$IFDEF UNIX}BaseUnix,{$ENDIF}
   RTLConsts, Clipbrd, InterfaceBase, LazUTF8, FPImage, BGRAReadPng, BGRAReadBMP, BGRAReadTiff,
   BGRAReadJpeg, BGRAWritePNG, tyControls.StrConsts, tyControls.FontUnits,
+  tyControls.RichEdit.Formats,
   tyControls.PlatformWS, tyControls.Animation, tyControls.Cursors,
   tyControls.Css.Parser,        // TyOverrideWith -- ColorMode / PaperColor write StyleOverride
   tyControls.Css.Values         // TyAlpha
@@ -4813,6 +4828,7 @@ begin
   FReportedW := -1;
   FReportedH := -1;
   FSourceFormat := rfRtf;
+  FCustomFormats := True;
   FFirstSliceBytes := CRtfFirstSliceBytes;
   FStepBytes := CRichLoadStepBytes;
   FSlice := CRichLoadMinStepBytes;
@@ -14457,6 +14473,7 @@ end;
 
 procedure TTyCustomRichEdit.SetPlainTextState(AValue: Boolean);
 begin
+  if (FDoc <> nil) and FDoc.Saving then Exit;
   // a state, not a change: the content and its formats stay as they are
   FPlainText := AValue;
   FPlainTextAsked := AValue;
@@ -15333,15 +15350,17 @@ begin
     Clear;
     FDoc.BeginUpdate;
     try
-      if ABuilder.HasPageSetup or ABuilder.HasDocumentColor then
+      if ABuilder.HasPageSetup or ABuilder.HasDocumentColor or ABuilder.HasDefaultFont then
       begin
         s := FDoc.Settings;
         if ABuilder.HasPageSetup then
         begin
           s.PaperWidth := ABuilder.PaperWidth;
+          if ABuilder.PaperHeight > 0 then s.PaperHeight := ABuilder.PaperHeight;
           s.MarginLeft := ABuilder.MarginLeft;
           s.MarginRight := ABuilder.MarginRight;
         end;
+        if ABuilder.HasDefaultFont then s.CharFormat := ABuilder.DefaultCharFormat;
         if ABuilder.HasDocumentColor then s.Color := ABuilder.DocumentColorValue;
         RunContent(FDoc, TTyRichChangeSettings.Create(s), RefusalReason);
       end;
@@ -20547,46 +20566,100 @@ begin
   Result := not cancel;
 end;
 
-function TTyCustomRichEdit.DetectFormat(AStream: TStream): TTyRichFormat;
-const
-  Sig: array[0..4] of Char = ('{', '\', 'r', 't', 'f');
-var
-  buf: array[0..255] of Byte;
-  n, i: Integer;
-  start: Int64;
+function TTyCustomRichEdit.ImportProgress(ADone, ATotal: Int64): Boolean;
 begin
-  Result := rfText;
-  start := AStream.Position;
-  n := AStream.Read(buf, SizeOf(buf));
-  AStream.Position := start;
-  i := 0;
-  if (n >= 3) and (buf[0] = $EF) and (buf[1] = $BB) and (buf[2] = $BF) then i := 3;
-  while (i < n) and (buf[i] in [9, 10, 13, 32]) do Inc(i);
-  if (i + 5 <= n) and CompareMem(@buf[i], @Sig[0], 5) then Result := rfRtf;
+  if not FCancelRequested then LoadProgress(Self, ADone, ATotal);
+  Result := not FCancelRequested;
 end;
 
-{ The bytes before the RTF signature - a UTF-8 BOM, then blanks - as they are, the stream left
-  at the signature (where the reader starts); none, and the stream where it was, when the
-  signature does not follow them. }
-function ReadRtfPrefix(AStream: TStream): TBytes;
+function NamedFormat(const AName: string; AForSave: Boolean;
+  out AHandler: TTyRichFormatHandlerClass): TTyRichFormat;
+begin
+  AHandler := nil;
+  if SameText(AName, 'rtf') then Exit(rfRtf);
+  if SameText(AName, 'text') then Exit(rfText);
+  if AName <> '' then AHandler := TyFindRichFormat(AName);
+  if (AHandler = nil) or (AForSave and not AHandler.CanSave) or
+     (not AForSave and not AHandler.CanLoad) then
+    raise ETyRichEdit.CreateFmt(rsRichEditBadFormat, [AName]);
+  Result := rfCustom;
+end;
+
+function FormatId(AFormat: TTyRichFormat; AHandler: TTyRichFormatHandlerClass): string;
+begin
+  case AFormat of
+    rfRtf: Result := 'rtf';
+    rfText: Result := 'text';
+    rfCustom: Result := AHandler.Name;
+    else Result := '';
+  end;
+end;
+
+function TTyCustomRichEdit.DetectFormat(AStream: TStream): TTyRichFormat;
+var
+  id: string;
+begin
+  Result := DetectFormat(AStream, '', id);
+end;
+
+{ Detection and reading must accept exactly the same prefix. Leave the
+  stream at the caller's position, including when a probe raises. }
+function ProbeRtf(AStream: TStream; out AHead: TBytes): Integer;
 const
   Sig: array[0..4] of Char = ('{', '\', 'r', 't', 'f');
 var
-  buf: array[0..255] of Byte;
-  n, i: Integer;
+  n, i, got: Integer;
   start: Int64;
 begin
-  Result := nil;
+  SetLength(AHead, 4096);
   start := AStream.Position;
-  n := AStream.Read(buf, SizeOf(buf));
-  AStream.Position := start;
+  try
+    n := 0;
+    while n < Length(AHead) do
+    begin
+      got := AStream.Read(AHead[n], Length(AHead) - n);
+      if got <= 0 then Break;
+      Inc(n, got);
+    end;
+  finally
+    AStream.Position := start;
+  end;
+  SetLength(AHead, n);
   i := 0;
-  if (n >= 3) and (buf[0] = $EF) and (buf[1] = $BB) and (buf[2] = $BF) then i := 3;
-  while (i < n) and (buf[i] in [9, 10, 13, 32]) do Inc(i);
-  if (i = 0) or (i + 5 > n) or not CompareMem(@buf[i], @Sig[0], 5) then Exit;
-  SetLength(Result, i);
-  Move(buf[0], Result[0], i);
-  AStream.Position := start + i;
+  if (n >= 3) and (AHead[0] = $EF) and (AHead[1] = $BB) and (AHead[2] = $BF) then i := 3;
+  while (i < n) and (AHead[i] in [9, 10, 13, 32]) do Inc(i);
+  if (i + 5 <= n) and CompareMem(@AHead[i], @Sig[0], 5) then Result := i
+  else Result := -1;
+end;
+
+function TTyCustomRichEdit.DetectFormat(AStream: TStream; const AFileName: string;
+  out AName: string): TTyRichFormat;
+var
+  head: TBytes;
+  handler: TTyRichFormatHandlerClass;
+begin
+  AName := '';
+  if ProbeRtf(AStream, head) >= 0 then Exit(rfRtf);
+  if FCustomFormats then
+  begin
+    handler := TyRichFormatFor(AFileName, head);
+    if handler <> nil then
+    begin
+      AName := handler.Name;
+      Exit(rfCustom);
+    end;
+  end;
+  Result := rfText;
+end;
+
+function ReadRtfPrefix(AStream: TStream): TBytes;
+var
+  skip: Integer;
+begin
+  skip := ProbeRtf(AStream, Result);
+  if skip <= 0 then Exit(nil);
+  SetLength(Result, skip);
+  AStream.Position := AStream.Position + skip;
 end;
 
 { A load, a Lines replacement or Clear frees what a running step or save still uses. }
@@ -20657,49 +20730,125 @@ begin
   end;
 end;
 
-procedure TTyCustomRichEdit.LoadFromStream(AStream: TStream; AFormat: TTyRichFormat);
-var
-  byAsked: Boolean;
-begin
-  { An explicit text load agrees with an asked PlainText and keeps the asking: only a load
-    whose format came from the file, or one that makes the document rich, ends it. }
-  byAsked := AFormat = rfText;
-  if AFormat = rfAuto then
-    if FPlainText and FPlainTextAsked then
-    begin
-      AFormat := rfText;
-      byAsked := True;
-    end
-    else AFormat := DetectFormat(AStream);
-  LoadAs(AStream, AFormat, byAsked);
-end;
-
-procedure TTyCustomRichEdit.LoadFromFile(const AFileName: string);
-var
-  fs: TFileStream;
+procedure TTyCustomRichEdit.ReadFrom(AStream: TStream; const AFileName: string;
+  AFormat: TTyRichFormat; const AFormatName: string);
 var
   life: TTyRichLife;
+  fileStream: TFileStream;
+  full, id: string;
+  handler: TTyRichFormatHandlerClass;
+  byName, byAsked: Boolean;
+
+  function Import: Boolean;
+  var
+    reader: TTyRichFormatHandler;
+    context: TTyRichFormatContext;
+    builder: TTyRichBuilder;
+  begin
+    Result := False;
+    reader := nil;
+    context := nil;
+    builder := NewBuilder;
+    try
+      // Nothing is published until the handler returns. Keep the original
+      // document read-only even inside a progress callback.
+      FInStep := True;
+      FCancelRequested := False;
+      FDoc.BeginSave;
+      try
+        try
+          context := TTyRichFormatContext.Create(Self, full, @ImportProgress);
+          reader := handler.Create;
+          reader.Load(AStream, builder, context);
+          if context.Cancelled or FCancelRequested then Exit;
+        except
+          on EAbort do Exit;
+        end;
+      finally
+        FDoc.EndSave;
+        FInStep := False;
+        FCancelRequested := False;
+      end;
+      SetContent(builder);
+      FPlainText := False;
+      FPlainTextAsked := False;
+      FLinesStored := False;
+      FSourceFormat := rfCustom;
+      Result := True;
+    finally
+      reader.Free;
+      context.Free;
+      builder.Free;
+    end;
+  end;
+
 begin
-  { A handler of a find's or a replace's events may free the control in here: then this
-    returns, touching nothing of it (inside another call of the control, that one does). }
   LifeEnter(life);
   try
     try
+      byName := AFormat = rfCustom;
+      handler := nil;
+      if byName then AFormat := NamedFormat(AFormatName, False, handler);
       CheckReplaceable;
-      // the bytes are read to the end at once and nothing is kept: a writer elsewhere is no harm
-      fs := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
-      try
-        LoadFromStream(fs, rfAuto);
-      finally
-        fs.Free;
+      full := '';
+      fileStream := nil;
+      if AStream = nil then
+      begin
+        full := ExpandFileName(AFileName);
+        fileStream := TFileStream.Create(full, fmOpenRead or fmShareDenyNone);
+        AStream := fileStream;
       end;
-      FSourceFile := ExpandFileName(AFileName);
+      try
+        byAsked := AFormat = rfText;
+        if AFormat = rfAuto then
+          if FPlainText and FPlainTextAsked then
+          begin
+            AFormat := rfText;
+            byAsked := True;
+          end
+          else
+          begin
+            AFormat := DetectFormat(AStream, full, id);
+            if AFormat = rfCustom then AFormat := NamedFormat(id, False, handler);
+          end;
+        if AFormat = rfCustom then
+        begin
+          if FDoc.Updating then raise ETyRichEdit.Create(rsRichEditReplaceInEdit);
+          if not Import then Exit;
+        end
+        else LoadAs(AStream, AFormat, byAsked);
+        FSourceFile := full;
+        FSourceFormatName := FormatId(AFormat, handler);
+        FSourceByName := byName;
+      finally
+        fileStream.Free;
+      end;
     except
       on ETyRichGone do if TyRichGonePasses(life) then raise;
     end;
   finally
     if not life.Gone then LifeLeave(life);
   end;
+end;
+
+procedure TTyCustomRichEdit.LoadFromStream(AStream: TStream; AFormat: TTyRichFormat);
+begin
+  ReadFrom(AStream, '', AFormat, '');
+end;
+
+procedure TTyCustomRichEdit.LoadFromStream(AStream: TStream; const AFormatName: string);
+begin
+  ReadFrom(AStream, '', rfCustom, AFormatName);
+end;
+
+procedure TTyCustomRichEdit.LoadFromFile(const AFileName: string);
+begin
+  ReadFrom(nil, AFileName, rfAuto, '');
+end;
+
+procedure TTyCustomRichEdit.LoadFromFile(const AFileName, AFormatName: string);
+begin
+  ReadFrom(nil, AFileName, rfCustom, AFormatName);
 end;
 
 procedure TTyCustomRichEdit.SetPlainText(const AText: string);
@@ -20735,6 +20884,8 @@ begin
         RTF as it came, a plain one text. }
       if FPlainText then FSourceFormat := rfText else FSourceFormat := rfRtf;
       FSourceFile := '';
+      FSourceFormatName := '';
+      FSourceByName := False;
       FLinesStored := True;
       PayFindOwed;
     except
@@ -20801,55 +20952,57 @@ begin
   if HasBackgroundWork then StartBackground else StopBackground;
 end;
 
-procedure TTyCustomRichEdit.WriteTo(AStream: TStream; AFormat: TTyRichFormat);
+procedure TTyCustomRichEdit.Visit(AFrom, ALength: TTyRichPos; AVisitor: TTyRichVisitor;
+  AWhole: Boolean);
 var
-  life: TTyRichLife;
+  content: TTyRichContent;
 begin
-  { A handler of a find's or a replace's events may free the control in here: then this
-    returns, touching nothing of it (inside another call of the control, that one does). }
-  LifeEnter(life);
+  if FInStep then raise ETyRichEdit.Create(rsRichEditBusy);
+  FinishLoading;
+  if FDoc.Incomplete then raise ETyRichEdit.Create(rsRichEditIncomplete);
+  NameDocBase;
+  content := TTyRichContent.Create(FDoc);
+  Inc(FSaving);
+  FDoc.BeginSave;
   try
-    try
-      // a save asked for from a load progress handler would save a document still loading
-      if FInStep then raise ETyRichEdit.Create(rsRichEditBusy);
-      { A replace in the background stops (with its event): the saved point a save may set would
-        keep its next batch out of its one undo step. }
-      if FFindKind = rfkReplace then EndFind(rfsCancelled, True);
-      FinishLoading;
-      if FDoc.Incomplete then raise ETyRichEdit.Create(rsRichEditIncomplete);
-      // the document's state decides, not where the content came from
-      if AFormat = rfAuto then
-        if FPlainText then AFormat := rfText else AFormat := rfRtf;
-      // a document of ours names the font its plain text is shown in (RtfWrite's \f0), and
-      // its size
-      NameDocBase;
-      Inc(FSaving);
-      try
-        if AFormat = rfText then
-          TyRichSaveText(FDoc, AStream, @SaveProgress)
-        else
-        begin
-          // the file's own first bytes, before the signature, as they came
-          if Length(FRtfPrefix) > 0 then AStream.WriteBuffer(FRtfPrefix[0], Length(FRtfPrefix));
-          TyRichSaveRtf(FDoc, AStream, @SaveProgress);
-        end;
-      finally
-        Dec(FSaving);
-        // a turn that came during the save did nothing
-        if (FSaving = 0) and HasBackgroundWork then StartBackground;
-      end;
-    except
-      on ETyRichGone do if TyRichGonePasses(life) then raise;
-    end;
+    if AWhole then content.Walk(AVisitor)
+    else content.WalkRange(AFrom, ALength, AVisitor);
   finally
-    if not life.Gone then LifeLeave(life);
+    FDoc.EndSave;
+    Dec(FSaving);
+    content.Free;
+    if (FSaving = 0) and HasBackgroundWork then StartBackground;
   end;
+end;
+
+procedure TTyCustomRichEdit.WalkContent(AVisitor: TTyRichVisitor);
+begin
+  Visit(0, 0, AVisitor, True);
+end;
+
+procedure TTyCustomRichEdit.WalkContent(AFrom, ALength: TTyRichPos; AVisitor: TTyRichVisitor);
+begin
+  Visit(AFrom, ALength, AVisitor, False);
 end;
 
 procedure TTyCustomRichEdit.SaveToStream(AStream: TStream; AFormat: TTyRichFormat);
 begin
-  // an export: Modified, SourceFile and SourceFormat stay as they are
-  WriteTo(AStream, AFormat);
+  WriteTo(AStream, '', AFormat, '');
+end;
+
+procedure TTyCustomRichEdit.SaveToStream(AStream: TStream; const AFormatName: string);
+begin
+  WriteTo(AStream, '', rfCustom, AFormatName);
+end;
+
+procedure TTyCustomRichEdit.SaveToFile(const AFileName: string; AFormat: TTyRichFormat);
+begin
+  WriteTo(nil, AFileName, AFormat, '');
+end;
+
+procedure TTyCustomRichEdit.SaveToFile(const AFileName, AFormatName: string);
+begin
+  WriteTo(nil, AFileName, rfCustom, AFormatName);
 end;
 
 {$IFDEF MSWINDOWS}
@@ -20950,75 +21103,146 @@ begin
   {$ENDIF}
 end;
 
-procedure TTyCustomRichEdit.SaveToFile(const AFileName: string; AFormat: TTyRichFormat);
-var
-  full, tmp, ext: string;
-  fs: TFileStream;
-  g: TGUID;
-  keeps: Boolean;
+procedure TTyCustomRichEdit.WriteTo(AStream: TStream; const AFileName: string;
+  AFormat: TTyRichFormat; const AFormatName: string);
 var
   life: TTyRichLife;
+  full, target: string;
+  byName: Boolean;
+  handler: TTyRichFormatHandlerClass;
+
+  procedure ChooseFormat;
+  var
+    ext: string;
+  begin
+    handler := nil;
+    byName := AFormat = rfCustom;
+    if byName then AFormat := NamedFormat(AFormatName, True, handler);
+    if AFormat <> rfAuto then Exit;
+    if FPlainText and FPlainTextAsked then AFormat := rfText
+    else if (full <> '') and FSourceByName and (FSourceFile <> '') and
+        SameFileName(full, FSourceFile) then
+    begin
+      // Re-saving notes.txt opened as Markdown must not silently turn it into text.
+      AFormat := NamedFormat(FSourceFormatName, True, handler);
+      byName := True;
+    end
+    else if full <> '' then
+    begin
+      ext := ExtractFileExt(full);
+      if SameText(ext, '.rtf') then AFormat := rfRtf
+      else if SameText(ext, '.txt') then AFormat := rfText
+      else if FCustomFormats then
+      begin
+        handler := TyRichFormatForSave(full);
+        if handler <> nil then AFormat := rfCustom;
+      end;
+    end;
+    if AFormat = rfAuto then
+      if FPlainText then AFormat := rfText else AFormat := rfRtf;
+  end;
+
+  procedure WriteCustom(AOutput: TStream);
+  var
+    writer: TTyRichFormatHandler;
+    content: TTyRichContent;
+    context: TTyRichFormatContext;
+  begin
+    writer := nil;
+    content := nil;
+    context := nil;
+    FDoc.BeginSave;
+    try
+      content := TTyRichContent.Create(FDoc);
+      context := TTyRichFormatContext.Create(Self, full, @SaveProgress);
+      content.OnProgress := @context.Progress;
+      writer := handler.Create;
+      writer.Save(content, AOutput, context);
+      if context.Cancelled then raise ETyRichSaveCancelled.Create('The save was cancelled');
+    finally
+      writer.Free;
+      context.Free;
+      content.Free;
+      FDoc.EndSave;
+    end;
+  end;
+
+  procedure WriteDocument(AOutput: TStream);
+  begin
+    NameDocBase;
+    Inc(FSaving);
+    try
+      case AFormat of
+        rfCustom: WriteCustom(AOutput);
+        rfText: TyRichSaveText(FDoc, AOutput, @SaveProgress);
+        rfRtf:
+          begin
+            // Keep the file's own first bytes, before the signature.
+            if Length(FRtfPrefix) > 0 then AOutput.WriteBuffer(FRtfPrefix[0], Length(FRtfPrefix));
+            TyRichSaveRtf(FDoc, AOutput, @SaveProgress);
+          end;
+      end;
+    finally
+      Dec(FSaving);
+      if (FSaving = 0) and HasBackgroundWork then StartBackground;
+    end;
+  end;
+
+  procedure WriteFile;
+  var
+    tmp: string;
+    fs: TFileStream;
+    g: TGUID;
+  begin
+    target := RealTarget(full);
+    if TargetWriteProtected(target) then raise ETyRichEdit.CreateFmt(rsRichEditCannotWrite, [full]);
+    // Write beside the target so the final rename stays on the same volume.
+    CreateGUID(g);
+    tmp := ExtractFilePath(target) + '.' + ExtractFileName(target) + '.' +
+      Copy(GUIDToString(g), 2, 36) + '.tmp';
+    try
+      fs := TFileStream.Create(tmp, fmCreate or fmShareExclusive);
+    except
+      on EStreamError do raise ETyRichEdit.CreateFmt(rsRichEditCannotWrite, [full]);
+    end;
+    try
+      try
+        WriteDocument(fs);
+        FileFlush(fs.Handle);
+      finally
+        fs.Free;
+      end;
+      if not ReplaceFile(tmp, target) then
+        raise ETyRichEdit.CreateFmt(rsRichEditCannotReplace, [full]);
+    except
+      SysUtils.DeleteFile(tmp);
+      raise;
+    end;
+    // Saving rich content as plain text is still an export. A registered
+    // format is the application's document format, even when it is lossy.
+    if (AFormat <> rfText) or FPlainText then
+    begin
+      FSourceFile := full;
+      FSourceFormat := AFormat;
+      FSourceFormatName := FormatId(AFormat, handler);
+      FSourceByName := byName;
+      FDoc.Modified := False;
+    end;
+  end;
+
 begin
-  { A handler of a find's or a replace's events may free the control in here: then this
-    returns, touching nothing of it (inside another call of the control, that one does). }
   LifeEnter(life);
   try
     try
-      full := RealTarget(ExpandFileName(AFileName));
+      if FInStep then raise ETyRichEdit.Create(rsRichEditBusy);
+      full := '';
+      if AStream = nil then full := ExpandFileName(AFileName);
+      ChooseFormat;
+      // Finish a replace before moving the saved point out of its undo step.
+      if FFindKind = rfkReplace then EndFind(rfsCancelled, True);
       FinishLoading;
       if FDoc.Incomplete then raise ETyRichEdit.Create(rsRichEditIncomplete);
-      { One rule: text when the application asked for it (PlainText := True), else the
-        extension, else the document's state - never where the content came from, so that a
-        text file opened, formatted and saved under .rtf is RTF. }
-      if (AFormat = rfAuto) and FPlainText and FPlainTextAsked then AFormat := rfText;
-      if AFormat = rfAuto then
-      begin
-        ext := LowerCase(ExtractFileExt(full));
-        if ext = '.rtf' then AFormat := rfRtf
-        else if ext = '.txt' then AFormat := rfText
-        else if FPlainText then AFormat := rfText
-        else AFormat := rfRtf;
-      end;
-      if TargetWriteProtected(full) then raise ETyRichEdit.CreateFmt(rsRichEditCannotWrite, [full]);
-      { Beside the target, so that putting it in the target's place is a rename on one volume;
-        the target - perhaps the very file the document reads from - is untouched until then. A
-        GUID names it: no other file has that name, nobody guesses it. }
-      CreateGUID(g);
-      tmp := ExtractFilePath(full) + '.' + ExtractFileName(full) + '.' +
-        Copy(GUIDToString(g), 2, 36) + '.tmp';
-      try
-        fs := TFileStream.Create(tmp, fmCreate or fmShareExclusive);
-      except
-        on EStreamError do raise ETyRichEdit.CreateFmt(rsRichEditCannotWrite, [full]);
-      end;
-      try
-        try
-          WriteTo(fs, AFormat);
-          // on the disk before it takes the target's place
-          FileFlush(fs.Handle);
-        finally
-          fs.Free;
-        end;
-      except
-        SysUtils.DeleteFile(tmp);
-        raise;
-      end;
-      if not ReplaceFile(tmp, full) then
-      begin
-        SysUtils.DeleteFile(tmp);
-        raise ETyRichEdit.CreateFmt(rsRichEditCannotReplace, [full]);
-      end;
-      { The same answer decides whether the file is now the document's: RTF keeps any
-        content; text keeps a plain-text document's - the text is what such a document is, its
-        formats included (the caller asked for text: an explicit .txt, rfText or PlainText, the
-        application's choice); a rich document saved as text is an export and stays Modified. }
-      keeps := (AFormat = rfRtf) or ((AFormat = rfText) and FPlainText);
-      if keeps then
-      begin
-        FDoc.Modified := False;
-        FSourceFile := full;
-        FSourceFormat := AFormat;
-      end;
+      if AStream = nil then WriteFile else WriteDocument(AStream);
     except
       on ETyRichGone do if TyRichGonePasses(life) then raise;
     end;

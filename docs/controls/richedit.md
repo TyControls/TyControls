@@ -444,8 +444,108 @@ end;
 - **RTF**：读，写。没改过的文档保存出来和原文件逐字节一样；改过的，没改的部分原样写回。控件不认识的内容挂在它所在的段落、文字或一个对象上保留，保存时原样写回。中文：读的时候按字体的 `\fcharset` 解码，没有就按 `\ansicpgN`；双字节的 `\'xx\'xx` 拼成一个字；`\uN` 和 `\ucN` 都认。写的时候每个非 ASCII 字符写成 `\uN` 加后备字节，中文字体写 `\fcharset134`。大的 RTF 文件是按需解析的：先建索引，用到哪段才解析哪段。
 - **列表**:写成 Word 的列表表(`\listtable`、`\listoverridetable`,段落上 `\lsN\ilvlM`),旁边留一份 `{\*\pn …}` 给系统的 RichEdit 这类不认列表表的程序;Word 里显示的编号和控件画的一样。规则只有一条：给了起始号的项从这个号开始一个新列表(构建器的 `Numbered(0, 5)`),没给的(`Numbered`,起始号 0)接着同一级的前一项编;遇到更外层的项、不是列表项的段落或同一级换了种类，列表就断开，下一项从 1 开始。所以 `Numbered(0, 5)`、`Numbered`、`Numbered` 是 5、6、7,紧接着的 `Numbered(0, 1)` 又是 1;内层的项跟在外层的项后面总是从 1 开始。级别是 0 到 8(RTF 和 Word 只有九级)。
 - **纯文本**：编码先看 BOM，再看是不是合法的 UTF-8，最后用系统的 ANSI 代码页(`TextEncoding`、`TextCodePage` 可以指定)。保存时保持原来的编码、BOM 和换行符。
-- **怎么选格式**：`LoadFromFile` 看文件本身；`SaveToFile` 不给格式时看扩展名，再看 `PlainText`。`PlainText = True` 的文档按纯文本存，格式不进文件。
+- **自动选格式** 载入时，代码或对象检查器显式设置的 `PlainText := True` 优先。否则先检查 RTF 签名，再问注册的处理器，最后按文本读。保存时，显式设置的纯文本优先。点名打开后存回原文件会沿用指定格式。另存时先看 `.rtf` 和 `.txt`，再查可写的注册扩展名，最后看文档的纯文本状态。
 - **图片**按原来的字节保存(PNG、JPEG)；写字板存的图片(一个只装着一张位图的 WMF)也能画出来，画不了的图元文件显示成一个框，字节照样保留。表格、合并单元格、表格里的表格都能读、显示、原样存回；含嵌套表格的表格不能增删行列。
+
+### 9.1 自己加文件格式
+
+想让程序打开 Markdown，把 [umarkdown.pas](../../examples/classic/richedit/umarkdown.pas) 所在目录加到工程的搜索路径，在 `uses` 里引用 `umarkdown` 和 `tyControls.RichEdit.Formats`。参照 `umain.pas` 在初始化时注册处理器，退出时注销。组件包本身只内置 RTF 和文本。
+
+```pascal
+Editor.LoadFromFile('notes.md');
+Editor.LoadFromFile('notes.txt', 'markdown');
+Editor.SaveToFile(Editor.SourceFile);
+Editor.LoadFromStream(Input, 'markdown');
+Editor.SaveToStream(Output, 'text');
+```
+
+第二行把扩展名为 `.txt` 的文件交给 Markdown 处理器。第三行存回原文件，仍用 Markdown。四个读写方法都接受格式名，内置名称是 `'rtf'`、`'text'`。名字不分大小写，未注册或读写方向不支持时抛出 `ETyRichEdit`。可以用 `TyFindRichFormat` 查已注册的应用格式。载入成功后看 `SourceFormatName`，自定义格式的 `SourceFormat` 是 `rfCustom`。用名字指定格式时无需传这个枚举值。
+
+**注册与识别**
+
+在 `tyControls.RichEdit.Formats` 中找到 `TTyRichFormatHandler`。为程序自己的格式派生一个类。示例的声明如下。
+
+```pascal
+  TMarkdownFormat = class(TTyRichFormatHandler)
+  public
+    class function Name: string; override;
+    class function DisplayName: string; override;
+    class function Extensions: string; override;
+    procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
+      AContext: TTyRichFormatContext); override;
+    procedure Save(ASource: TTyRichContent; AStream: TStream;
+      AContext: TTyRichFormatContext); override;
+  end;
+```
+
+`Name` 是稳定的名字，`DisplayName` 显示在对话框里，`Extensions` 给出 `.md;.markdown` 这样的列表。只读格式覆盖 `CanSave` 返回 False，只写格式相应覆盖 `CanLoad`。调用 `TyRegisterRichFormat(TMarkdownFormat)` 注册，同名时后注册的类生效。注销用 `TyUnregisterRichFormat(TMarkdownFormat)`。注册表由整个程序共享，每次读写都创建新的处理器实例。
+
+自动识别时，控件把当前位置起最多 4 KB 的字节和文件名传给 `Sniff`。后注册的先问。`rsnYes` 表示能确定，优先于任何扩展名匹配。`rsnMaybe` 只有扩展名也匹配时才有效。`rsnNo` 排除这个处理器。没有文件名的流需要明确的签名或调用方点名。给单个控件设 `CustomFormats := False` 可以关掉自动识别，点名仍然有效。
+
+示例使用 `TyRichFormatFilter(False)` 和 `TyRichFormatFilter(True)` 生成打开、另存为的过滤器。把从 1 开始的 `FilterIndex` 传给 `TyRichFormatOfFilterIndex`。返回空串时调用不带名字的方法，其余情况按返回的名字打开或保存。这样选择“所有文件”可以自动识别，选择 Markdown 就能按 Markdown 读 .txt 文件。
+
+**读进来**
+
+`Load` 接收流、`TTyRichBuilder` 和 `TTyRichFormatContext`。示例用 `AContext.ReadAllText(AStream)` 处理 BOM、UTF-8 和本地编码，再逐行分析。遇到标题时按级别设定字号、粗体和段间距。连续两个空格结尾或反斜杠结尾写成段内换行 `Text(#10)`。构建器的常用扩展有以下几项。
+
+| 方法 | 用途 |
+|---|---|
+| `PictureBytes(Data, WidthPt, HeightPt)` | 保留 PNG、JPEG 原始字节，显示尺寸用点 |
+| `Numbered(lkUpperRoman, 0, 4)` | 顶层从 IV 开始，也可选大小写字母、大小写罗马数字和十进制 |
+| `LineSpacingAtLeast(14)`、`RightToLeft` | 最小行距为 14 点，记录段落方向。方向标记不提供完整的双向排版 |
+| `DefaultFont('Cambria', 11)`、`PageSetup(11906, 16838, 1440, 1440)` | 设默认字体、纸宽、纸高、左右边距，页面单位为缇。只有替换全文时才改文档设置 |
+
+读入是同步的。处理器只写构建器，正常返回后控件才替换内容，清空撤销并清除 `Modified`。出错直接抛异常，之前的文档和撤销记录仍在。`AContext.Progress(Done, Total)` 转发给 `OnLoadProgress` 或 `OnSaveProgress`，返回 False 时用 `Abort` 退出。控件会接住载入取消的 `EAbort`。大文件的按需解析和未改内容逐字节写回属于内置格式。
+
+**写出去和遍历选区**
+
+从 `tyControls.RichEdit.Visitor` 的 `TTyRichVisitor` 派生，只覆盖需要的回调。下面是 Markdown 示例的保存方法。如果遍历时出错或取消，它会尝试清理本次新建且未被改动的图片。
+
+```pascal
+procedure TMarkdownFormat.Save(ASource: TTyRichContent; AStream: TStream;
+  AContext: TTyRichFormatContext);
+var
+  writer: TMarkdownWriter;
+  i: Integer;
+begin
+  writer := TMarkdownWriter.Create;
+  try
+    writer.FOutput := AStream;
+    writer.FFileName := AContext.FileName;
+    writer.FNewImages := TStringList.Create;
+    writer.FNewImages.OwnsObjects := True;
+    try
+      ASource.Walk(writer);
+      if AContext.Cancelled then Abort;
+    except
+      for i := 0 to writer.FNewImages.Count - 1 do
+        if writer.FNewImages.Objects[i] <> nil then
+          TImageData(writer.FNewImages.Objects[i]).Rollback(writer.FNewImages[i]);
+      raise;
+    end;
+  finally
+    writer.FNewImages.Free;
+    writer.Free;
+  end;
+end;
+```
+
+`BeginParagraph` 能拿到缩进、行距、列表层级、已经算好的 `ListNumber` 和 `ListMarker`。`Text` 每次给出一段同格式文字，另有段内换行、图片、链接和书签回调。访问者按表、行、单元格、段落的顺序进入表格，合并格只回调一次。字号及段落尺寸用点，表格尺寸用缇。图片可以用 `SaveToStream` 复制原字节。访问时不能修改文档，也不要把图片视图留到回调结束后使用。
+
+```pascal
+Editor.WalkContent(Visitor);
+Editor.WalkContent(Editor.SelStart, Editor.SelLength, Visitor);
+```
+
+范围沿用选区的起点和字符数。碰到半个链接或单元格，按完整链接或格子给出。可以把 `TTyRichBuilderVisitor.Create(Builder)` 交给 `WalkContent`，再把构建器交给另一个控件的 `SetContent`。测试对比了用构建器搭出的综合示例往返前后的 RTF 字节。 构建器只能重建它支持的格式。访问者能读取文字保护、隐藏和基线偏移，构建器目前会忽略这些属性。链接内的多种文字样式也会合成一种。
+
+自定义格式存文件时先写同目录临时文件，成功后替换目标，记录来源并清除 `Modified`。写到流不会改变来源和修改状态。把富文档存成纯文本仍算导出。
+
+**Markdown 样板的取舍**
+
+示例支持标题、粗斜体、删除线、行内及围栏代码、链接、图片、分级列表、引用和 GFM 表格。写出时用约定的字号和粗体识别标题，用等宽字体和底色识别代码。表格会丢掉合并关系。图片只从文档所在目录及其子目录按相对路径读取，缺图保留文字。存文件时在旁边生成图片文件，存到流时写出 `[image]` 占位文字。 如果处理器返回后替换主文件失败，已写出的图片会保留。样板会规范化写法，不能保证任意 Markdown 原样往返。
+
+模型没有独立的页眉页脚、分节、脚注、批注、形状或公式接口。嵌套表格以外层格子中的段落呈现，格子带 `HoldsNestedTable` 标记。链接以外的域等保留对象由 `Opaque` 给出可显示的文字，处理器可选择采用或略过。注册文件格式不会接管剪贴板和拖放格式。
 
 ## 10. 大文件
 

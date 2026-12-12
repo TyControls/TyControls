@@ -67,6 +67,8 @@ type
     procedure TestARtfOf200PicturesAPlaceNeverShownAndAgain;
     procedure TestAutoHeightOfAThousandParagraphsAfterAWidthChange;
     procedure TestABuilderOfTenThousandFormattedParagraphs;
+    procedure TestImportAndWalkTenThousandParagraphs;
+    procedure TestWalkOfA100MBRtf;
     procedure TestABookmarkAmong200000In100MB;
     procedure TestALongTableWithASpanEveryTenthRow;
     procedure TestListItemsMadeInA100MBRtfSaveAsAKeyDoes;
@@ -86,6 +88,7 @@ implementation
 
 uses
   Math, LCLType, Controls, BGRABitmap, BGRABitmapTypes, tyControls.RichEdit.Text,
+  tyControls.RichEdit.Formats, tyControls.RichEdit.Visitor,
   tyControls.RichEdit.RtfRead, tyControls.RichEdit.RtfWrite, tyControls.RichEdit.Model,
   tyControls.RichEdit.Commands, tyControls.RichEdit.Find, tyControls.RichEdit.Ruler,
   tyControls.RichEdit.Actions, tyControls.RichEdit.Builder, tyControls.RichEdit.TableProps,
@@ -2336,6 +2339,146 @@ begin
   AssertEquals('the paragraphs', 10001, FRich.Document.Text.ParaCount);
   Report('a builder: 10,000 formatted paragraphs built and set (best of 3)', best);
   AssertTrue(Format('built and set in %.1f ms', [best]), best <= 600);
+end;
+
+type
+  TCountVisitor = class(TTyRichVisitor)
+    Count: Integer;
+    PeakMB: Double;
+    procedure BeginParagraph(const APara: TTyRichParaInfo); override;
+    function StopEarly(ADone, ATotal: Int64): Boolean;
+  end;
+
+  TPerfImport = class(TTyRichFormatHandler)
+    class function Name: string; override;
+    class function Extensions: string; override;
+    procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
+      AContext: TTyRichFormatContext); override;
+  end;
+
+procedure TCountVisitor.BeginParagraph(const APara: TTyRichParaInfo);
+begin
+  Inc(Count);
+  if Count mod 1024 = 0 then PeakMB := Max(PeakMB, WorkingSetMB);
+end;
+
+function TCountVisitor.StopEarly(ADone, ATotal: Int64): Boolean;
+begin
+  Result := ADone < 128;
+end;
+
+class function TPerfImport.Name: string;
+begin
+  Result := 'perf-formatted';
+end;
+
+class function TPerfImport.Extensions: string;
+begin
+  Result := '.perf-formatted';
+end;
+
+procedure BuildFormatted(B: TTyRichBuilder);
+var
+  i: Integer;
+begin
+  for i := 1 to 10000 do
+  begin
+    if i > 1 then B.Paragraph;
+    B.Bold.Text(IntToStr(i)).Bold(False).Text(' body');
+  end;
+end;
+
+procedure TPerfImport.Load(AStream: TStream; ABuilder: TTyRichBuilder;
+  AContext: TTyRichFormatContext);
+begin
+  BuildFormatted(ABuilder);
+end;
+
+procedure TTyRichEditPerfTest.TestImportAndWalkTenThousandParagraphs;
+var
+  visitor: TCountVisitor;
+  input: TMemoryStream;
+  builder: TTyRichBuilder;
+  t0, direct, imported, walked: Double;
+  trial: Integer;
+begin
+  visitor := TCountVisitor.Create;
+  input := TMemoryStream.Create;
+  TyRegisterRichFormat(TPerfImport);
+  try
+    direct := MaxDouble;
+    imported := MaxDouble;
+    walked := MaxDouble;
+    for trial := 1 to 3 do
+    begin
+      t0 := Clock;
+      builder := FRich.NewBuilder;
+      try
+        BuildFormatted(builder);
+        FRich.SetContent(builder);
+      finally
+        builder.Free;
+      end;
+      direct := Min(direct, Clock - t0);
+      t0 := Clock;
+      FRich.LoadFromStream(input, TPerfImport.Name);
+      imported := Min(imported, Clock - t0);
+      AssertEquals('loaded by handler', TPerfImport.Name, FRich.SourceFormatName);
+      visitor.Count := 0;
+      t0 := Clock;
+      FRich.WalkContent(visitor);
+      walked := Min(walked, Clock - t0);
+      AssertEquals(10000, visitor.Count);
+    end;
+    Report('10,000 paragraphs via builder', direct);
+    Report('10,000 paragraphs via handler', imported);
+    Report('10,000 paragraphs via visitor', walked);
+    AssertTrue('import stays close to direct construction', imported <= 2 * direct + 100);
+    AssertTrue('walk within the construction budget', walked <= 600);
+  finally
+    TyUnregisterRichFormat(TPerfImport);
+    input.Free;
+    visitor.Free;
+  end;
+end;
+
+procedure TTyRichEditPerfTest.TestWalkOfA100MBRtf;
+var
+  path: string;
+  visitor: TCountVisitor;
+  content: TTyRichContent;
+  before, started: Double;
+begin
+  CheckRoom;
+  path := NewFile('.rtf');
+  MakeRtf(path, CFileBytes);
+  FRich.LoadFromFile(path);
+  FRich.FinishLoading;
+  visitor := TCountVisitor.Create;
+  content := TTyRichContent.Create(FRich.Document);
+  try
+    before := WorkingSetMB;
+    content.OnProgress := @visitor.StopEarly;
+    try
+      content.Walk(visitor);
+      Fail('walk ignored cancellation');
+    except
+      on EAbort do AssertEquals('stop at paragraph 128', 128, visitor.Count);
+    end;
+    visitor.Count := 0;
+    started := Clock;
+    FRich.WalkContent(visitor);
+    Report('walk of a 100 MB RTF', Clock - started);
+    AssertTrue('large input', visitor.Count > 100000);
+    AssertEquals('entire document', content.ParagraphCount, visitor.Count);
+    WriteLn(Format('TTyRichEditPerfTest: after load %.1f MB, peak during walk %.1f MB',
+      [before, visitor.PeakMB]));
+    if before > 0 then AssertTrue('bounded working set', visitor.PeakMB <= 2 * before);
+    AssertNull('a visited paragraph stays lazy', FRich.Document.Text.ParaData[visitor.Count div 2]);
+  finally
+    content.Free;
+    visitor.Free;
+  end;
 end;
 
 { A table of 10,000 rows: one cell's property set (shading, through its command), from the

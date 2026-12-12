@@ -1,0 +1,493 @@
+unit test.richedit.markdown;
+
+{ The example is linked only here. Exercise the registered format, including
+  the actual files beside a document, and compare the two UTF-8 exports. }
+
+{$mode objfpc}{$H+}
+{$codepage utf8}
+
+interface
+
+uses
+  Classes, SysUtils, Graphics, fpcunit, testregistry, tyControls.RichEdit;
+
+type
+  TTyRichMarkdownTest = class(TTestCase)
+  private
+    FRich: TTyRichEdit;
+    FDir: string;
+    procedure CancelAfterPicture(Sender: TObject; ADone, ATotal: Int64; var ACancel: Boolean);
+    procedure FailAfterPictures(Sender: TObject; ADone, ATotal: Int64; var ACancel: Boolean);
+    procedure LoadText(const S: string);
+    function ExportText: string;
+    function RoundTrip(const S: string): string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestMarkdownFileRoundTrip;
+    procedure TestMixedEmphasisAndLiteralDelimiters;
+    procedure TestEmphasisEndingAtDifferentPlaces;
+    procedure TestStrikeAndEmphasisOpeningTogether;
+    procedure TestLinkAcrossParagraphs;
+    procedure TestFencesAndListLevels;
+    procedure TestTablePipesCodeAndShortRows;
+    procedure TestMergedCellsLeaveTheirCoveredPlacesEmpty;
+    procedure TestUnresolvedPicturesRemainText;
+    procedure TestOnlyLocalPicturesAreRead;
+    procedure TestCancelledSaveRemovesNewPicture;
+    procedure TestFailedSaveKeepsExistingReusedAndChangedPictures;
+  end;
+
+implementation
+
+uses
+  StrUtils, tyControls.RichEdit.Builder, tyControls.RichEdit.Formats,
+  tyControls.RichEdit.Visitor, umarkdown;
+
+type
+  TCheckContent = class(TTyRichVisitor)
+    Pictures, Breaks, Cells, Lists, Links: Integer;
+    HasHeader, HasBoth, HasCode, HasStrike: Boolean;
+    URL: string;
+    procedure BeginParagraph(const APara: TTyRichParaInfo); override;
+    procedure Text(const S: string; const AChar: TTyRichCharInfo); override;
+    procedure Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo); override;
+    procedure LineBreak; override;
+    procedure BeginCell(const ACell: TTyRichCellInfo); override;
+    procedure BeginLink(const AURL: string); override;
+  end;
+
+procedure TCheckContent.BeginParagraph(const APara: TTyRichParaInfo);
+begin
+  if APara.ListMarker <> '' then Inc(Lists);
+end;
+
+procedure TCheckContent.Text(const S: string; const AChar: TTyRichCharInfo);
+begin
+  if S = 'Name' then HasHeader := AChar.Bold;
+  if S = 'both' then HasBoth := AChar.Bold and AChar.Italic;
+  if S = 'x*y' then HasCode := (AChar.Highlight <> clDefault) and not AChar.Italic;
+  if S = 'gone' then HasStrike := AChar.StrikeOut;
+end;
+
+procedure TCheckContent.Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo);
+begin
+  Inc(Pictures);
+end;
+
+procedure TCheckContent.LineBreak;
+begin
+  Inc(Breaks);
+end;
+
+procedure TCheckContent.BeginCell(const ACell: TTyRichCellInfo);
+begin
+  Inc(Cells);
+end;
+
+procedure TCheckContent.BeginLink(const AURL: string);
+begin
+  Inc(Links);
+  URL := AURL;
+end;
+
+function FileBytes(const AName: string): string;
+var
+  f: TFileStream;
+begin
+  f := TFileStream.Create(AName, fmOpenRead or fmShareDenyNone);
+  try
+    Result := '';
+    SetLength(Result, f.Size);
+    if Result <> '' then f.ReadBuffer(Result[1], Length(Result));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure PutFile(const AName, S: string);
+var
+  f: TFileStream;
+begin
+  f := TFileStream.Create(AName, fmCreate);
+  try
+    if S <> '' then f.WriteBuffer(S[1], Length(S));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.SetUp;
+var
+  id: TGuid;
+  dir: string;
+begin
+  FRich := TTyRichEdit.Create(nil);
+  CreateGUID(id);
+  dir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'ty-rich251-markdown-' +
+    GUIDToString(id) + PathDelim;
+  AssertTrue(CreateDir(dir));
+  FDir := dir;
+  TyRegisterRichFormat(TMarkdownFormat);
+end;
+
+procedure TTyRichMarkdownTest.TearDown;
+var
+  entry: TSearchRec;
+begin
+  TyUnregisterRichFormat(TMarkdownFormat);
+  FRich.Free;
+  if FDir = '' then Exit;
+  if FindFirst(FDir + '*', faAnyFile, entry) = 0 then
+  try
+    repeat
+      if entry.Attr and faDirectory = 0 then DeleteFile(FDir + entry.Name);
+    until FindNext(entry) <> 0;
+  finally
+    FindClose(entry);
+  end;
+  RemoveDir(FDir);
+end;
+
+procedure TTyRichMarkdownTest.LoadText(const S: string);
+var
+  st: TStringStream;
+begin
+  st := TStringStream.Create(S);
+  try
+    FRich.LoadFromStream(st, 'markdown');
+  finally
+    st.Free;
+  end;
+end;
+
+function TTyRichMarkdownTest.ExportText: string;
+var
+  st: TStringStream;
+begin
+  st := TStringStream.Create('');
+  try
+    FRich.SaveToStream(st, 'markdown');
+    Result := st.DataString;
+  finally
+    st.Free;
+  end;
+end;
+
+function TTyRichMarkdownTest.RoundTrip(const S: string): string;
+begin
+  LoadText(S);
+  Result := ExportText;
+  LoadText(Result);
+  AssertEquals('the second export', Result, ExportText);
+end;
+
+procedure MakePng(const AName: string);
+var
+  png: TPortableNetworkGraphic;
+begin
+  png := TPortableNetworkGraphic.Create;
+  try
+    png.SetSize(8, 6);
+    png.Canvas.Brush.Color := clRed;
+    png.Canvas.FillRect(0, 0, 8, 6);
+    png.SaveToFile(AName);
+  finally
+    png.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestMarkdownFileRoundTrip;
+const
+  Sample = '# Hello 世界'#10'## Two'#10'### Three'#10'#### Four'#10'##### Five'#10'###### Six'#10#10 +
+    '**bold *both* end** and ~~gone~~ with ' + #96'x*y'#96'  '#10 +
+    '[site](https://example.org/a(b))\'#10'next'#10#10 +
+    '- outer'#10'    3. nested'#10'    4. again'#10'- last'#10#10 +
+    '> quote *here*'#10#10 +
+    '~~~pascal'#10'  **literal**'#10#10'  ' + #96#96#96#10'~~~'#10#10 +
+    '| Name | Value |'#10'| :--- | ---: |'#10'| a\|b | **2** |'#10#10 +
+    'See ![sample](./tiny picture.png) now.'#10;
+var
+  probe: TCheckContent;
+  first, imageName, s: string;
+  p, q: Integer;
+begin
+  AssertTrue('registered by the example', TyFindRichFormat('markdown') = TMarkdownFormat);
+  MakePng(FDir + 'tiny picture.png');
+  PutFile(FDir + 'image-1.png', 'unrelated');
+  PutFile(FDir + 'input.md', Sample);
+  FRich.LoadFromFile(FDir + 'input.md');
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertTrue('header is bold', probe.HasHeader);
+    AssertTrue('bold and italic', probe.HasBoth);
+    AssertTrue('inline code', probe.HasCode);
+    AssertTrue('strikeout', probe.HasStrike);
+    AssertEquals('hard breaks and lines in the code block', 4, probe.Breaks);
+    AssertEquals('balanced destination', 'https://example.org/a(b)', probe.URL);
+    AssertEquals('the escaped pipe stays in its cell', 4, probe.Cells);
+    AssertEquals('relative to the input document', 1, probe.Pictures);
+  finally
+    probe.Free;
+  end;
+  s := ExportText;
+  AssertEquals('a stream has no side files', 0, Pos('![', s));
+  AssertTrue('picture described in the stream', Pos('image', s) > 0);
+  FRich.SaveToFile(FDir + 'first.markdown');
+  first := FileBytes(FDir + 'first.markdown');
+  AssertTrue('UTF-8 heading', Pos('# Hello 世界', first) > 0);
+  AssertTrue('last heading level', Pos('###### Six', first) > 0);
+  AssertTrue('number and nesting', Pos('  3. nested', first) > 0);
+  AssertTrue('bullet', Pos('- last', first) > 0);
+  AssertTrue('quote', Pos('> quote', first) > 0);
+  AssertTrue('verbatim fenced code', Pos('  **literal**', first) > 0);
+  AssertTrue('GFM table', Pos('| a\|b | **2** |', first) > 0);
+  p := Pos('![', first);
+  AssertTrue('image in Markdown', p > 0);
+  p := PosEx('](', first, p) + 2;
+  q := PosEx(')', first, p);
+  imageName := Copy(first, p, q - p);
+  AssertEquals('a sibling', ExtractFileName(imageName), imageName);
+  AssertEquals('owned file untouched', 'unrelated', FileBytes(FDir + 'image-1.png'));
+  AssertEquals('original PNG', FileBytes(FDir + 'tiny picture.png'), FileBytes(FDir + imageName));
+  FRich.LoadFromFile(FDir + 'first.markdown');
+  FRich.SaveToFile(FDir + 'second.md');
+  AssertEquals('two file exports', first, FileBytes(FDir + 'second.md'));
+end;
+
+procedure TTyRichMarkdownTest.TestMixedEmphasisAndLiteralDelimiters;
+var
+  s: string;
+begin
+  s := RoundTrip('***both*** and *one **two** three* and **[a\]b](https://e/x)**'#10 +
+    '\*plain\* \\ \[literal\] ' + #96#96'one ' + #96' two' + #96#96#10 +
+    '\# text'#10'\- text'#10'1\. text'#10'\![link](https://example.org)'#10'last\');
+  AssertTrue('inner bold', Pos('**two**', s) > 0);
+  AssertTrue('literal stars', Pos('\*plain\*', s) > 0);
+  AssertTrue('literal backtick', Pos('one ' + #96' two', s) > 0);
+  AssertTrue('escaped link label', Pos('a\]b', s) > 0);
+  AssertTrue('no accidental heading', Pos('\# text', s) > 0);
+  AssertTrue('a link after punctuation stays a link', Pos('\![link](', s) > 0);
+  AssertTrue('a final backslash is text', Pos('last\\', s) > 0);
+end;
+
+procedure TTyRichMarkdownTest.TestEmphasisEndingAtDifferentPlaces;
+var
+  s: string;
+begin
+  s := RoundTrip('***both** italic* and ***both* bold** and ~~**gone**~~'#10 +
+    'foo_bar_baz and *[site](https://e/a(b))*');
+  AssertTrue('literal underscores in a word', Pos('foo_bar_baz', FRich.Text) > 0);
+  AssertTrue('link in emphasis', Pos('*[site](', s) > 0);
+end;
+
+procedure TTyRichMarkdownTest.TestStrikeAndEmphasisOpeningTogether;
+var
+  s: string;
+begin
+  s := RoundTrip('~~**a** b~~'#10'**~~c~~ d**'#10'~~*e* f~~'#10'*~~g~~ h*'#10 +
+    '~~***all*** more~~');
+  AssertTrue('strike continues after bold', StartsStr('~~**a** b~~', s));
+  AssertTrue('bold continues after strike', Pos('**~~c~~ d**', s) > 0);
+  AssertTrue('strike continues after italic', Pos('~~*e* f~~', s) > 0);
+  AssertTrue('italic continues after strike', Pos('*~~g~~ h*', s) > 0);
+  AssertTrue('all three marks', Pos('~~***all*** more~~', s) > 0);
+  FRich.SelStart := 2;
+  FRich.SelLength := 1;
+  AssertTrue('b still has strike on reload', fsStrikeOut in FRich.SelAttributes.Style);
+  AssertFalse('bold ended before b', fsBold in FRich.SelAttributes.Style);
+end;
+
+procedure TTyRichMarkdownTest.TestLinkAcrossParagraphs;
+const
+  URL = 'https://example.org/part';
+var
+  input: TStringStream;
+  probe: TCheckContent;
+  s: string;
+begin
+  input := TStringStream.Create('{\rtf1\ansi Before {\b{\field{\*\fldinst HYPERLINK "' +
+    URL + '"}{\fldrslt \b0 one\par {\i two}\par three}}} after}');
+  try
+    FRich.LoadFromStream(input, rfRtf);
+  finally
+    input.Free;
+  end;
+  s := ExportText;
+  AssertEquals('each paragraph owns a complete link',
+    'Before [one](' + URL + ')'#10#10'*[two](' + URL + ')*'#10#10 +
+    '[three](' + URL + ') after'#10, s);
+  AssertEquals('independent links on reload', s, RoundTrip(s));
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('all labels linked', 3, probe.Links);
+    AssertEquals('same destination', URL, probe.URL);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestFencesAndListLevels;
+var
+  s: string;
+  probe: TCheckContent;
+begin
+  s := RoundTrip('~~~'#10'~~~'#10#10'~~~'#10'  a  '#10#10'  b'#10'~~~'#10 +
+    '1. one'#10'  - sub'#10'    a. inner'#10'  - back'#10'2. two'#10#10 +
+    '> quote  '#10'> more');
+  AssertTrue('empty fence survives', Pos(#96#96#96#10#10#96#96#96, s) > 0);
+  AssertTrue('whitespace in code', Pos('  a  '#10#10'  b', s) > 0);
+  AssertTrue('the next line is still in the quote', Pos('> quote  '#10'> more', s) > 0);
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('decimal, bullet and alphabetic items', 5, probe.Lists);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestTablePipesCodeAndShortRows;
+var
+  s: string;
+begin
+  s := RoundTrip('Name | Value'#10'--- | ---'#10 +
+    'a\|b | ' + #96'c\|d' + #96#10'empty |'#10);
+  AssertTrue('table without outer pipes', Pos('| Name | Value |', s) > 0);
+  AssertTrue('code with a pipe', Pos(#96'c\|d'#96, s) > 0);
+  AssertTrue('short row padded', Pos('| empty |  |', s) > 0);
+end;
+
+procedure TTyRichMarkdownTest.TestMergedCellsLeaveTheirCoveredPlacesEmpty;
+var
+  b: TTyRichBuilder;
+  s: string;
+begin
+  b := TTyRichBuilder.Create;
+  try
+    b.Table([1500, 1500, 1500]).Cell(2, 1).Text('Wide').Cell.Text('Last');
+    b.Row.Cell(1, 2).Text('Tall').Cell.Text('B').Cell.Text('C');
+    b.Row.Cell.Text('D').Cell.Text('E').EndTable;
+    FRich.SetContent(b);
+  finally
+    b.Free;
+  end;
+  s := ExportText;
+  AssertTrue('horizontal span', Pos('| Wide |  | Last |', s) > 0);
+  AssertTrue('vertical span', Pos('|  | D | E |', s) > 0);
+  AssertEquals('standard GFM on reload', s, RoundTrip(s));
+end;
+
+procedure TTyRichMarkdownTest.TestUnresolvedPicturesRemainText;
+var
+  s: string;
+begin
+  s := RoundTrip('![missing](absent.png) ![web](https://example.org/a.png) ' +
+    '![share](//server/a.png)');
+  AssertEquals('no active image reference', 0, Pos('![', s));
+  AssertTrue('local alternative', Pos('missing', FRich.Text) > 0);
+  AssertTrue('remote alternative', Pos('web', FRich.Text) > 0);
+  AssertTrue('network share alternative', Pos('share', FRich.Text) > 0);
+end;
+
+procedure TTyRichMarkdownTest.TestOnlyLocalPicturesAreRead;
+var
+  dir, input: string;
+  probe: TCheckContent;
+begin
+  dir := FDir + 'sub' + PathDelim;
+  AssertTrue(CreateDir(dir));
+  input := dir + 'readme.md';
+  probe := TCheckContent.Create;
+  try
+    MakePng(FDir + 'outside.png');
+    MakePng(dir + 'local.png');
+    PutFile(dir + 'bad.png', 'invalid');
+    PutFile(input, '![outside](../outside.png) ![web](https://example.org/a.png) ' +
+      '![here](./local.png) ![bad](bad.png) ![missing](none.png)');
+    FRich.LoadFromFile(input);
+    FRich.WalkContent(probe);
+    AssertEquals('only the valid local picture', 1, probe.Pictures);
+    AssertTrue('parent rejected', Pos('outside', FRich.Text) > 0);
+    AssertTrue('remote rejected', Pos('web', FRich.Text) > 0);
+    AssertTrue('invalid image retained', Pos('bad', FRich.Text) > 0);
+    AssertTrue('missing image retained', Pos('missing', FRich.Text) > 0);
+  finally
+    probe.Free;
+    DeleteFile(input);
+    DeleteFile(dir + 'local.png');
+    DeleteFile(dir + 'bad.png');
+    RemoveDir(dir);
+  end;
+end;
+
+procedure TTyRichMarkdownTest.CancelAfterPicture(Sender: TObject; ADone, ATotal: Int64;
+  var ACancel: Boolean);
+begin
+  if ADone = 0 then Exit;
+  AssertTrue('cancel after writing the image', FileExists(FDir + 'image-1.png'));
+  ACancel := True;
+end;
+
+procedure TTyRichMarkdownTest.TestCancelledSaveRemovesNewPicture;
+begin
+  MakePng(FDir + 'source.png');
+  PutFile(FDir + 'input.md', '![source](source.png)'#10'next');
+  PutFile(FDir + 'out.md', 'original');
+  FRich.LoadFromFile(FDir + 'input.md');
+  FRich.OnSaveProgress := @CancelAfterPicture;
+  try
+    FRich.SaveToFile(FDir + 'out.md');
+    Fail('save should be cancelled');
+  except
+    on EAbort do ;
+  end;
+  AssertEquals('target preserved', 'original', FileBytes(FDir + 'out.md'));
+  AssertFalse('new picture rolled back', FileExists(FDir + 'image-1.png'));
+  AssertTrue('input picture intact', FileExists(FDir + 'source.png'));
+end;
+
+procedure TTyRichMarkdownTest.FailAfterPictures(Sender: TObject; ADone, ATotal: Int64;
+  var ACancel: Boolean);
+begin
+  if ADone = 0 then Exit;
+  AssertTrue('new picture exists', FileExists(FDir + 'image-3.png'));
+  AssertTrue('other new picture exists', FileExists(FDir + 'image-4.png'));
+  PutFile(FDir + 'image-3.png', 'changed');
+  AssertTrue(RenameFile(FDir + 'image-5.png', FDir + 'moved.png'));
+  PutFile(FDir + 'image-5.png', FileBytes(FDir + 'moved.png'));
+  raise EWriteError.Create('interrupted save');
+end;
+
+procedure TTyRichMarkdownTest.TestFailedSaveKeepsExistingReusedAndChangedPictures;
+const
+  Image = '![source](source.png)';
+var
+  original: string;
+begin
+  MakePng(FDir + 'source.png');
+  original := FileBytes(FDir + 'source.png');
+  PutFile(FDir + 'image-1.png', 'unrelated');
+  PutFile(FDir + 'image-2.png', original);
+  PutFile(FDir + 'input.md', Image + Image + Image + Image + #10'next');
+  FRich.LoadFromFile(FDir + 'input.md');
+  FRich.OnSaveProgress := @FailAfterPictures;
+  try
+    FRich.SaveToFile(FDir + 'out.md');
+    Fail('save should fail');
+  except
+    on E: EWriteError do AssertEquals('original failure', 'interrupted save', E.Message);
+  end;
+  AssertEquals('foreign', 'unrelated', FileBytes(FDir + 'image-1.png'));
+  AssertEquals('reused', original, FileBytes(FDir + 'image-2.png'));
+  AssertEquals('changed during save', 'changed', FileBytes(FDir + 'image-3.png'));
+  AssertEquals('replacement with identical bytes', original, FileBytes(FDir + 'image-5.png'));
+  AssertFalse('unchanged new picture rolled back', FileExists(FDir + 'image-4.png'));
+end;
+
+initialization
+  RegisterTest(TTyRichMarkdownTest);
+end.

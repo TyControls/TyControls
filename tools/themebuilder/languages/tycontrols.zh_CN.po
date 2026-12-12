@@ -1337,6 +1337,33 @@ msgstr "无法替换文件 %s,原文件保持不变。"
 msgid "The file %s cannot be written; it was left as it was."
 msgstr "无法写入文件 %s,原文件保持不变。"
 
+#: tycontrols.strconsts.rsricheditbadformat
+#, object-pascal-format
+msgid "Unknown or unsupported document format \"%s\"."
+msgstr "未注册或不支持的文档格式“%s”。"
+
+#: tycontrols.strconsts.rsrichformatcannotload
+#, object-pascal-format
+msgid "Cannot load the %s format."
+msgstr "无法载入 %s 格式的文档。"
+
+#: tycontrols.strconsts.rsrichformatcannotsave
+#, object-pascal-format
+msgid "Cannot save the %s format."
+msgstr "无法保存为 %s 格式。"
+
+#: tycontrols.strconsts.rsrichformatdocuments
+msgid "All documents"
+msgstr "所有文档"
+
+#: tycontrols.strconsts.rsrichformatrtf
+msgid "Rich text"
+msgstr "RTF 文档"
+
+#: tycontrols.strconsts.rsrichformattext
+msgid "Text"
+msgstr "纯文本"
+
 #: tycontrols.strconsts.rsricheditbusy
 msgid "The document cannot be replaced now: it is being loaded or saved."
 msgstr "文档正在载入或保存，现在不能替换。"

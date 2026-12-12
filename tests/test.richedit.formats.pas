@@ -1,0 +1,516 @@
+unit test.richedit.formats;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, fpcunit, testregistry, tyControls.RichEdit;
+
+type
+  TTyRichFormatsTest = class(TTestCase)
+  private
+    R: TTyRichEdit;
+    Doc, Other: string;
+    Calls: Integer;
+    procedure Cancel(Sender: TObject; ADone, ATotal: Int64; var ACancel: Boolean);
+    procedure Edited;
+    procedure StillEdited;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure AutoUsesSignatureBeforeExtension;
+    procedure AutomaticStreamNeedsCertainty;
+    procedure NameOverridesSwitchExtensionAndPlainText;
+    procedure BuiltinNamesBypassHandlers;
+    procedure UnknownNamesDoNotTouchDocumentOrFile;
+    procedure FailedLoadPreservesHistoryAndFile;
+    procedure CancelledLoadPreservesHistoryAndFile;
+    procedure SuccessfulImportPublishesOnlyCompletedContent;
+    procedure FailedSaveAndCancelledSavePreserveTarget;
+    procedure SavingUsesReadOnlyContent;
+    procedure WalkingGuardsDocumentAndReleasesOnException;
+    procedure DisabledAutomaticSaveSkipsHandler;
+    procedure RejectImportDuringLinesUpdate;
+    procedure CancelCannotChangeTheSavedPoint;
+    procedure LongRtfPreambleSurvivesDetection;
+    procedure ShortReadsDoNotTruncateProbe;
+    {$IF DEFINED(UNIX) OR DEFINED(MSWINDOWS)}
+    procedure SaveThroughLinkUsesRequestedName;
+    {$ENDIF}
+  end;
+
+implementation
+
+uses
+  {$IFDEF UNIX} BaseUnix, {$ENDIF}
+  tyControls.RichEdit.Builder, tyControls.RichEdit.Visitor, tyControls.RichEdit.Formats;
+
+{$IFDEF MSWINDOWS}
+function CreateSymbolicLinkW(Link, Target: PWideChar; Flags: LongWord): ByteBool; stdcall;
+  external 'kernel32' name 'CreateSymbolicLinkW';
+{$ENDIF}
+
+type
+  TOperation = (normal, broken, tryEdit, breakHistory);
+  EBadInput = class(Exception);
+
+  TShortStream = class(TStringStream)
+    function Read(var Buffer; Count: LongInt): LongInt; override;
+  end;
+
+  TWords = class(TTyRichVisitor)
+    Value: string;
+    procedure Text(const S: string; const AChar: TTyRichCharInfo); override;
+  end;
+
+  TTestFormat = class(TTyRichFormatHandler)
+    class function Name: string; override;
+    class function Extensions: string; override;
+    class function Sniff(const AHead: TBytes; const AFileName: string): TTyRichSniff; override;
+    procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
+      AContext: TTyRichFormatContext); override;
+    procedure Save(ASource: TTyRichContent; AStream: TStream;
+      AContext: TTyRichFormatContext); override;
+  end;
+
+var
+  Operation: TOperation;
+  Control: TTyRichEdit;
+  LastFile: string;
+  Sniffs, HeadSize, Refused: Integer;
+
+function TShortStream.Read(var Buffer; Count: LongInt): LongInt;
+begin
+  if Count > 256 then Count := 256;
+  Result := inherited Read(Buffer, Count);
+end;
+
+function ReadFileText(const AName: string): string;
+var
+  f: TFileStream;
+begin
+  f := TFileStream.Create(AName, fmOpenRead or fmShareDenyNone);
+  try
+    SetLength(Result, f.Size);
+    if Length(Result) > 0 then f.ReadBuffer(Result[1], Length(Result));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure Put(const AName, S: string);
+var
+  f: TFileStream;
+begin
+  f := TFileStream.Create(AName, fmCreate);
+  try
+    if S <> '' then f.WriteBuffer(S[1], Length(S));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure AttemptEdit;
+begin
+  try
+    Control.Clear;
+  except
+    on ETyRichEdit do Inc(Refused);
+  end;
+end;
+
+procedure TWords.Text(const S: string; const AChar: TTyRichCharInfo);
+begin
+  if Operation = tryEdit then AttemptEdit;
+  if Operation = broken then raise EBadInput.Create('visitor');
+  Value := Value + S;
+end;
+
+class function TTestFormat.Name: string;
+begin
+  Result := 'small';
+end;
+
+class function TTestFormat.Extensions: string;
+begin
+  Result := '.tiny';
+end;
+
+class function TTestFormat.Sniff(const AHead: TBytes; const AFileName: string): TTyRichSniff;
+begin
+  Inc(Sniffs);
+  HeadSize := Length(AHead);
+  if (HeadSize > 0) and (AHead[0] = Ord('!')) then Exit(rsnYes);
+  Result := rsnMaybe;
+end;
+
+procedure TTestFormat.Load(AStream: TStream; ABuilder: TTyRichBuilder;
+  AContext: TTyRichFormatContext);
+begin
+  LastFile := AContext.FileName;
+  ABuilder.Text('import ' + AContext.ReadAllText(AStream));
+  if Operation = broken then raise EBadInput.Create('load');
+  if Operation = tryEdit then AttemptEdit;
+  if Operation = breakHistory then
+  begin
+    AContext.Control.ClearUndo;
+    AContext.Control.Modified := False;
+    AContext.Control.PlainText := False;
+  end;
+  // Even if the handler returns normally after a cancellation this is not a load.
+  AContext.Progress(1, 2);
+end;
+
+procedure TTestFormat.Save(ASource: TTyRichContent; AStream: TStream;
+  AContext: TTyRichFormatContext);
+var
+  v: TWords;
+begin
+  LastFile := AContext.FileName;
+  AStream.WriteByte(Ord('!'));
+  if Operation = broken then raise EBadInput.Create('save');
+  if Operation = tryEdit then AttemptEdit;
+  v := TWords.Create;
+  try
+    ASource.Walk(v);
+    if v.Value <> '' then AStream.WriteBuffer(v.Value[1], Length(v.Value));
+    AContext.Progress(1, 1);
+  finally
+    v.Free;
+  end;
+end;
+
+procedure TTyRichFormatsTest.SetUp;
+var
+  g: TGUID;
+begin
+  CreateGUID(g);
+  Doc := IncludeTrailingPathDelimiter(GetTempDir(False)) + GUIDToString(g) + '.txt';
+  Other := ChangeFileExt(Doc, '.tiny');
+  Put(Doc, 'old');
+  Put(Other, 'new');
+  Operation := normal;
+  Sniffs := 0;
+  Calls := 0;
+  Refused := 0;
+  R := TTyRichEdit.Create(nil);
+  Control := R;
+  TyRegisterRichFormat(TTestFormat);
+end;
+
+procedure TTyRichFormatsTest.TearDown;
+begin
+  TyUnregisterRichFormat(TTestFormat);
+  R.Free;
+  Control := nil;
+  DeleteFile(Doc);
+  DeleteFile(Other);
+end;
+
+procedure TTyRichFormatsTest.Cancel(Sender: TObject; ADone, ATotal: Int64;
+  var ACancel: Boolean);
+begin
+  Inc(Calls);
+  ACancel := True;
+end;
+
+procedure TTyRichFormatsTest.Edited;
+begin
+  R.LoadFromFile(Doc);
+  R.SelStart := 3;
+  R.SelText := '*';
+  AssertTrue(R.Modified and R.CanUndo);
+end;
+
+procedure TTyRichFormatsTest.StillEdited;
+begin
+  AssertEquals('old*', R.Lines[0]);
+  AssertTrue(R.Modified and R.CanUndo);
+  AssertEquals(Doc, R.SourceFile);
+  AssertEquals('text', R.SourceFormatName);
+  AssertTrue(R.PlainText);
+  R.Undo;
+  AssertEquals('old', R.Lines[0]);
+end;
+
+procedure TTyRichFormatsTest.AutoUsesSignatureBeforeExtension;
+begin
+  AssertTrue(R.CustomFormats);
+  AssertEquals('', R.SourceFormatName);
+  Put(Other, '{\rtf1 abc}');
+  R.LoadFromFile(Other);
+  AssertEquals('rtf', R.SourceFormatName);
+  AssertEquals(0, Sniffs);
+  Put(Other, 'xyz');
+  R.LoadFromFile(Other);
+  AssertEquals('import xyz', R.Lines[0]);
+  AssertEquals(Other, LastFile);
+  AssertEquals(Ord(rfCustom), Ord(R.SourceFormat));
+  R.CustomFormats := False;
+  R.LoadFromFile(Other);
+  AssertEquals('text', R.SourceFormatName);
+  AssertEquals(1, Sniffs);
+end;
+
+procedure TTyRichFormatsTest.AutomaticStreamNeedsCertainty;
+var
+  st: TStringStream;
+begin
+  st := TStringStream.Create('xxone');
+  try
+    st.Position := 2;
+    R.LoadFromStream(st);
+    AssertEquals('one', R.Lines[0]);
+    AssertEquals('text', R.SourceFormatName);
+    st.Position := 2;
+    R.LoadFromStream(st, 'small');
+    AssertEquals('import one', R.Lines[0]);
+    AssertEquals('', R.SourceFile);
+    AssertEquals('', LastFile);
+  finally
+    st.Free;
+  end;
+  st := TStringStream.Create('xx!' + StringOfChar('a', 8192));
+  try
+    st.Position := 2;
+    R.LoadFromStream(st);
+    AssertEquals(4096, HeadSize);
+    AssertEquals('small', R.SourceFormatName);
+    AssertEquals('import !', Copy(R.Lines[0], 1, 8));
+  finally
+    st.Free;
+  end;
+end;
+
+procedure TTyRichFormatsTest.NameOverridesSwitchExtensionAndPlainText;
+begin
+  R.PlainText := True;
+  R.LoadFromFile(Other);
+  AssertEquals('text', R.SourceFormatName);
+  R.CustomFormats := False;
+  R.LoadFromFile(Doc, 'SmAlL');
+  AssertEquals('small', R.SourceFormatName);
+  AssertFalse(R.PlainText);
+  R.SelStart := 0;
+  R.SelText := '+';
+  R.SaveToFile(R.SourceFile);
+  AssertEquals('!+import old', ReadFileText(Doc));
+  AssertEquals('small', R.SourceFormatName);
+  AssertFalse(R.Modified);
+  AssertEquals(0, Sniffs);
+end;
+
+procedure TTyRichFormatsTest.BuiltinNamesBypassHandlers;
+begin
+  Put(Other, '{\rtf1 abc}');
+  R.LoadFromFile(Other, 'TEXT');
+  AssertEquals('text', R.SourceFormatName);
+  AssertEquals('{\rtf1 abc}', R.Lines[0]);
+  R.SaveToFile(R.SourceFile);
+  AssertEquals('{\rtf1 abc}', ReadFileText(Other));
+  R.LoadFromFile(Other, 'rtf');
+  R.SaveToFile(Doc, 'rtf');
+  AssertEquals('rtf', R.SourceFormatName);
+  AssertEquals('{\rtf', Copy(ReadFileText(Doc), 1, 5));
+  AssertEquals(0, Sniffs);
+end;
+
+procedure TTyRichFormatsTest.UnknownNamesDoNotTouchDocumentOrFile;
+var
+  s: TStringStream;
+begin
+  Edited;
+  try R.LoadFromFile(Other, 'missing'); Fail('unknown load'); except on ETyRichEdit do ; end;
+  try R.SaveToFile(Other, 'missing'); Fail('unknown save'); except on ETyRichEdit do ; end;
+  s := TStringStream.Create('abc');
+  try
+    try R.LoadFromStream(s, 'missing'); Fail('unknown stream load'); except on ETyRichEdit do ; end;
+    try R.SaveToStream(s, 'missing'); Fail('unknown stream save'); except on ETyRichEdit do ; end;
+    AssertEquals(Int64(0), s.Position);
+  finally
+    s.Free;
+  end;
+  AssertEquals('new', ReadFileText(Other));
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.FailedLoadPreservesHistoryAndFile;
+begin
+  Edited;
+  Operation := broken;
+  try R.LoadFromFile(Other); Fail('must raise'); except on EBadInput do ; end;
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.CancelledLoadPreservesHistoryAndFile;
+begin
+  Edited;
+  R.OnLoadProgress := @Cancel;
+  R.LoadFromFile(Other);
+  AssertTrue(Calls > 0);
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.SuccessfulImportPublishesOnlyCompletedContent;
+begin
+  Edited;
+  Operation := tryEdit;
+  R.LoadFromFile(Other);
+  AssertEquals(1, Refused);
+  AssertFalse(R.Modified or R.CanUndo or R.PlainText);
+  AssertEquals(Other, R.SourceFile);
+  AssertEquals('small', R.SourceFormatName);
+  AssertEquals('import new', R.Lines[0]);
+end;
+
+procedure TTyRichFormatsTest.FailedSaveAndCancelledSavePreserveTarget;
+begin
+  Edited;
+  Operation := broken;
+  try R.SaveToFile(Other); Fail('must raise'); except on EBadInput do ; end;
+  AssertEquals('new', ReadFileText(Other));
+  Operation := normal;
+  R.OnSaveProgress := @Cancel;
+  try R.SaveToFile(Other); Fail('cancelled'); except on EAbort do ; end;
+  AssertTrue(Calls > 0);
+  AssertEquals('new', ReadFileText(Other));
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.SavingUsesReadOnlyContent;
+var
+  st: TStringStream;
+begin
+  Edited;
+  Operation := tryEdit;
+  st := TStringStream.Create('');
+  try
+    R.SaveToStream(st, 'small');
+    AssertEquals('!old*', st.DataString);
+    AssertTrue(Refused >= 2);
+    AssertTrue(R.Modified);
+    AssertEquals(Doc, R.SourceFile);
+    AssertEquals('', LastFile);
+  finally
+    st.Free;
+  end;
+  R.SaveToFile(Other);
+  AssertEquals('!old*', ReadFileText(Other));
+  AssertEquals(Other, LastFile);
+  AssertEquals(Other, R.SourceFile);
+  AssertEquals('small', R.SourceFormatName);
+  AssertFalse(R.Modified);
+end;
+
+procedure TTyRichFormatsTest.WalkingGuardsDocumentAndReleasesOnException;
+var
+  v: TWords;
+begin
+  Edited;
+  v := TWords.Create;
+  try
+    Operation := tryEdit;
+    R.WalkContent(1, 2, v);
+    AssertEquals('ld', v.Value);
+    AssertTrue(Refused > 0);
+    Operation := broken;
+    try R.WalkContent(v); Fail('must raise'); except on EBadInput do ; end;
+  finally
+    v.Free;
+  end;
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.RejectImportDuringLinesUpdate;
+begin
+  Edited;
+  R.Lines.BeginUpdate;
+  try
+    try
+      R.LoadFromFile(Other);
+      Fail('reject before altering the current batch');
+    except
+      on ETyRichEdit do ;
+    end;
+  finally
+    R.Lines.EndUpdate;
+  end;
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.CancelCannotChangeTheSavedPoint;
+begin
+  Edited;
+  Operation := breakHistory;
+  R.OnLoadProgress := @Cancel;
+  R.LoadFromFile(Other);
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.LongRtfPreambleSurvivesDetection;
+var
+  data: string;
+begin
+  data := StringOfChar(' ', 252) + '{\rtf1 text}';
+  Put(Other, data);
+  R.LoadFromFile(Other);
+  AssertEquals('rtf', R.SourceFormatName);
+  AssertEquals('text', R.Lines[0]);
+  R.SaveToFile(Doc, 'rtf');
+  AssertEquals(data, ReadFileText(Doc));
+end;
+
+procedure TTyRichFormatsTest.ShortReadsDoNotTruncateProbe;
+var
+  stream: TShortStream;
+begin
+  stream := TShortStream.Create('xx' + StringOfChar(' ', 252) + '{\rtf1 text}');
+  try
+    stream.Position := 2;
+    R.LoadFromStream(stream);
+    AssertEquals('rtf', R.SourceFormatName);
+    AssertEquals('text', R.Lines[0]);
+    AssertEquals(0, Sniffs);
+  finally
+    stream.Free;
+  end;
+end;
+
+{$IF DEFINED(UNIX) OR DEFINED(MSWINDOWS)}
+procedure TTyRichFormatsTest.SaveThroughLinkUsesRequestedName;
+begin
+  Edited;
+  AssertTrue(DeleteFile(Other));
+  {$IFDEF MSWINDOWS}
+  // On Windows link creation may require Developer Mode or an elevated token.
+  if not CreateSymbolicLinkW(PWideChar(UnicodeString(Other)), PWideChar(UnicodeString(Doc)), 2) and
+     not CreateSymbolicLinkW(PWideChar(UnicodeString(Other)), PWideChar(UnicodeString(Doc)), 0) then Exit;
+  {$ELSE}
+  if fpSymlink(PChar(Doc), PChar(Other)) <> 0 then Exit;
+  {$ENDIF}
+  R.SaveToFile(Other);
+  AssertEquals('small', R.SourceFormatName);
+  AssertEquals(Other, LastFile);
+  AssertEquals(Other, R.SourceFile);
+  AssertEquals('!old*', ReadFileText(Doc));
+  AssertTrue((FileGetAttr(Other) and faSymLink) <> 0);
+  AssertEquals('!old*', ReadFileText(Other));
+end;
+{$ENDIF}
+
+procedure TTyRichFormatsTest.DisabledAutomaticSaveSkipsHandler;
+begin
+  R.CustomFormats := False;
+  R.Text := 'rich';
+  R.SaveToFile(Other);
+  AssertEquals('{\rtf', Copy(ReadFileText(Other), 1, 5));
+  R.SaveToFile(Doc, 'small');
+  AssertEquals('!rich', ReadFileText(Doc));
+  AssertEquals('small', R.SourceFormatName);
+end;
+
+initialization
+  RegisterTest(TTyRichFormatsTest);
+end.

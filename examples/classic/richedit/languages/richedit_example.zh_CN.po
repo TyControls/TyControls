@@ -649,14 +649,6 @@ msgstr "行 x 列："
 msgid "Give the size as rows x columns, for example 3 x 4."
 msgstr "请按“行 x 列”填写大小，例如 3 x 4。"
 
-#: umain.rsopenfilter
-msgid "Documents (*.rtf;*.txt)|*.rtf;*.txt|Rich text (*.rtf)|*.rtf|Text (*.txt)|*.txt|All files|*"
-msgstr "文档 (*.rtf;*.txt)|*.rtf;*.txt|RTF 文档 (*.rtf)|*.rtf|纯文本 (*.txt)|*.txt|所有文件|*"
-
-#: umain.rssavefilter
-msgid "Rich text (*.rtf)|*.rtf|Text (*.txt)|*.txt"
-msgstr "RTF 文档 (*.rtf)|*.rtf|纯文本 (*.txt)|*.txt"
-
 #: umain.rsbadsize
 msgid "Give the size in points, for example 11 or 10.5."
 msgstr "请用磅数填写字号，例如 11 或 10.5。"

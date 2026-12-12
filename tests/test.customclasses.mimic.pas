@@ -4237,6 +4237,7 @@ type
     property HideSelection;
     property MaxLength;
     property AutoURLDetect;
+    property CustomFormats;
     property TextEncoding;
     property TextCodePage;
     property ScrollBarAutoHide;
@@ -9945,6 +9946,7 @@ type
     property HideSelection;
     property MaxLength;
     property AutoURLDetect;
+    property CustomFormats;
     property TextEncoding;
     property TextCodePage;
     property ScrollBarAutoHide;

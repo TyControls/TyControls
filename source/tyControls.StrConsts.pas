@@ -458,6 +458,12 @@ resourcestring
   rsRichEditIncomplete    = 'The document was not loaded completely, so it cannot be saved.';
   rsRichEditCannotChange  = 'The document cannot be changed now: it is still loading, incomplete or being saved.';
   rsRichEditCannotReplace = 'The file %s could not be replaced; it was left as it was.';
+  rsRichFormatCannotLoad = 'Cannot load the %s format.';
+  rsRichFormatCannotSave = 'Cannot save the %s format.';
+  rsRichFormatDocuments = 'All documents';
+  rsRichFormatRtf = 'Rich text';
+  rsRichFormatText = 'Text';
+  rsRichEditBadFormat     = 'Unknown or unsupported document format "%s".';
   rsRichEditCannotWrite   = 'The file %s cannot be written; it was left as it was.';
   rsRichEditBusy          = 'The document cannot be replaced now: it is being loaded or saved.';
   rsRichEditReplaceInEdit = 'The document cannot be replaced between BeginEdit and EndEdit: the block is one undo step, and a new content has no undo.';

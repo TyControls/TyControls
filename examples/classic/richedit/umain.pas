@@ -32,7 +32,7 @@ unit umain;
   - the status bar shows what the rich edit refused (OnEditRefused: never a dialog), what was
     not found, what is selected in a table ("2 × 3 cells", "Row 4"), the line and column of the
     caret, the zoom, and a large file's load;
-  - File opens and saves RTF and plain text through the package's file dialogs; Samples opens
+  - File opens and saves RTF, plain text and Markdown (umarkdown) through the package's file dialogs; Samples opens
     a few documents kept in samples/ (Chinese text and its formats, pictures, Word's table of
     contents with its links) - read from a stream, so Save asks for a new name - and a table
     built from code (utablesample, the documentation's example);
@@ -581,7 +581,8 @@ type
     FQueued: Boolean;
     FOpening: Boolean;
     { Opens AFileName into the editor as File > Open does (no question, no dialog). }
-    procedure OpenFile(const AFileName: string);
+    procedure OpenFile(const AFileName: string; const AFormatName: string = '');
+    procedure SaveTypeChange(Sender: TObject);
     { True when no open may start now: the program is ending, a modal form (a dialog of the
       example) is up, or the main form is disabled. }
     function OpenBlocked: Boolean;
@@ -618,7 +619,7 @@ var
 implementation
 
 uses
-  Math, tyControls.Print.RichEdit, ufeaturesample;
+  Math, tyControls.Print.RichEdit, tyControls.RichEdit.Formats, umarkdown, ufeaturesample;
 
 {$R *.lfm}
 
@@ -637,8 +638,6 @@ resourcestring
   rsTableTitle   = 'Insert table';
   rsTablePrompt  = 'Rows x columns:';
   rsTableBadSize = 'Give the size as rows x columns, for example 3 x 4.';
-  rsOpenFilter   = 'Documents (*.rtf;*.txt)|*.rtf;*.txt|Rich text (*.rtf)|*.rtf|Text (*.txt)|*.txt|All files|*';
-  rsSaveFilter   = 'Rich text (*.rtf)|*.rtf|Text (*.txt)|*.txt';
   rsBadSize     = 'Give the size in points, for example 11 or 10.5.';
   rsPicture      = 'Picture';
   rsLimitTitle = 'Text length limit';
@@ -679,8 +678,9 @@ begin
     item.OnClick := @SkinClick;
     MnuSkin.Add(item);
   end;
-  DlgOpen.Filter := rsOpenFilter;
-  DlgSave.Filter := rsSaveFilter;
+  DlgOpen.Filter := TyRichFormatFilter(False);
+  DlgSave.Filter := TyRichFormatFilter(True);
+  DlgSave.OnTypeChange := @SaveTypeChange;
   SetSkin('default');
   MnuWrapWindow.Checked := True;
   for i := Low(LineStyles) to High(LineStyles) do
@@ -1416,14 +1416,14 @@ procedure TMainForm.ActOpenExecute(Sender: TObject);
 begin
   if not MaySetAside then Exit;
   if not DlgOpen.Execute then Exit;
-  OpenFile(DlgOpen.FileName);
+  OpenFile(DlgOpen.FileName, TyRichFormatOfFilterIndex(False, DlgOpen.FilterIndex));
 end;
 
-procedure TMainForm.OpenFile(const AFileName: string);
+procedure TMainForm.OpenFile(const AFileName: string; const AFormatName: string);
 begin
   try
-    // the format from the file itself (an RTF file is read as RTF whatever its name)
-    Editor.LoadFromFile(AFileName);
+    if AFormatName = '' then Editor.LoadFromFile(AFileName)
+    else Editor.LoadFromFile(AFileName, AFormatName);
     Tell('');
   except
     on E: Exception do Tell(Format(rsOpenFailed, [E.Message]));
@@ -1471,7 +1471,7 @@ begin
   if ext = '' then Exit;
   // every group of the Open dialog's filter ('text|patterns|text|patterns...') but the
   // catch-all ones, so a translation may put the groups in another order
-  parts := rsOpenFilter.Split(['|']);
+  parts := SplitString(DlgOpen.Filter, '|');
   i := 1;
   while i < Length(parts) do
   begin
@@ -1518,7 +1518,7 @@ begin
   end;
   try
     // in the format it was opened in (a text file stays text, an RTF file RTF)
-    Editor.SaveToFile(Editor.SourceFile, Editor.SourceFormat);
+    Editor.SaveToFile(Editor.SourceFile, Editor.SourceFormatName);
     Tell(Format(rsSaved, [Editor.SourceFile]));
   except
     on E: Exception do Tell(Format(rsSaveFailed, [E.Message]));
@@ -1531,16 +1531,47 @@ begin
   SaveAs;
 end;
 
+{ The dialog resolves a bare name before checking whether it already exists.
+  Give it the selected format's first extension, including for a change of
+  file type while the dialog is open. Keep explicitly typed extensions. }
+procedure TMainForm.SaveTypeChange(Sender: TObject);
+var
+  parts: TStringArray;
+  i: Integer;
+  mask: string;
+begin
+  parts := SplitString(DlgSave.Filter, '|');
+  i := 2 * DlgSave.FilterIndex - 1;
+  DlgSave.DefaultExt := '';
+  if (i >= 0) and (i < Length(parts)) then
+  begin
+    mask := ExtractDelimited(1, parts[i], [';']);
+    if Copy(mask, 1, 2) = '*.' then DlgSave.DefaultExt := Copy(mask, 2, MaxInt);
+  end;
+  if (Sender = DlgSave) and (Screen.ActiveCustomForm is TTyFileDialogForm) then
+    TTyFileDialogForm(Screen.ActiveCustomForm).DefaultExt := DlgSave.DefaultExt;
+end;
+
 function TMainForm.SaveAs: Boolean;
 var
-  fmt: TTyRichFormat;
+  fmt: string;
+  i: Integer;
 begin
   Result := False;
   if Editor.PlainText then DlgSave.FilterIndex := 2 else DlgSave.FilterIndex := 1;
+  if Editor.SourceFormatName <> '' then
+    for i := 1 to TyRichFormatCount + 2 do
+      if SameText(TyRichFormatOfFilterIndex(True, i), Editor.SourceFormatName) then
+      begin
+        DlgSave.FilterIndex := i;
+        Break;
+      end;
+  SaveTypeChange(nil);
   if not DlgSave.Execute then Exit;
-  if DlgSave.FilterIndex = 2 then fmt := rfText else fmt := rfRtf;
+  fmt := TyRichFormatOfFilterIndex(True, DlgSave.FilterIndex);
   try
-    Editor.SaveToFile(DlgSave.FileName, fmt);
+    if fmt = '' then Editor.SaveToFile(DlgSave.FileName)
+    else Editor.SaveToFile(DlgSave.FileName, fmt);
     Tell(Format(rsSaved, [DlgSave.FileName]));
     Result := True;
   except
@@ -1617,4 +1648,8 @@ begin
   else Editor.WrapMode := rwmWindow;
 end;
 
+initialization
+  TyRegisterRichFormat(TMarkdownFormat);
+finalization
+  TyUnregisterRichFormat(TMarkdownFormat);
 end.

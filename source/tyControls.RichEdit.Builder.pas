@@ -84,6 +84,7 @@ type
       TBStyle = record
         Name: string;
         Char: TTyCharFormat;
+        ExplicitFont: TTyCharFormatMask;
         Para: TTyParaFormat;
       end;
   private
@@ -104,6 +105,7 @@ type
     FTableCount: Integer;
     FStyles: array of TBStyle;
     FCurChar: TTyCharFormat;
+    FExplicitFont: TTyCharFormatMask;  // cffFontName and cffSize, even when equal to the defaults
     FCurCharId: Integer;           // -1: not interned yet
     FCurPara: TTyParaFormat;
     FDefaultChar: TTyCharFormat;
@@ -115,16 +117,17 @@ type
     FPendingPlaces: Integer;
     // (the document TableProperties works on, for MergeSpansOf)
     FDocFor: TTyRichDocument;
-    FHasPage, FHasColor: Boolean;
+    FHasPage, FHasColor, FHasDefaultFont: Boolean;
     // the paragraph EndTable started holds nothing yet: a Paragraph right after is that one
     FAfterTable: Boolean;
-    FPaperWidth, FMarginLeft, FMarginRight: Integer;
+    FPaperWidth, FPaperHeight, FMarginLeft, FMarginRight: Integer;
     FColor: TColor;
     FTouched: Boolean;
     procedure Misuse(const ACall, AWhat: string);
     procedure CheckLevel(const ACall: string; ALevel: Integer);
     function CharId: Integer;
     procedure CharChanged;
+    procedure ApplyFontDefaults;
     procedure AddBytes(const S: RawByteString);
     procedure AddRun(AKind: TObjKind; AData, AFormat: Integer);
     procedure AddObject(AKind: TObjKind; AData, AFormat: Integer);
@@ -198,6 +201,10 @@ type
     function LineSpacing(AMultiple: Double): TTyRichBuilder;
     { The lines exactly APt points high. }
     function LineSpacingExact(APt: Double): TTyRichBuilder;
+    { The lines at least APt points high. }
+    function LineSpacingAtLeast(APt: Double): TTyRichBuilder;
+    { The paragraph direction kept for export (the layout does not reorder the text). }
+    function RightToLeft(AOn: Boolean = True): TTyRichBuilder;
     { A tab stop added at APosPt points from the left indent's origin. }
     function Tab(APosPt: Double; AAlign: TTyRichTabAlign = rtaLeft;
       ALeader: TTyRichTabLeader = rtlNone): TTyRichBuilder;
@@ -209,7 +216,10 @@ type
       from the item before it on its level - Numbered(0, 5), Numbered, Numbered are 5, 6, 7,
       and a Numbered(0, 1) after them is 1 again. A list's first item with no start is 1; an
       inner item after an outer one starts at 1 again. }
-    function Numbered(ALevel: Integer = 0; AStart: Integer = 0): TTyRichBuilder;
+    function Numbered(ALevel: Integer = 0; AStart: Integer = 0): TTyRichBuilder; overload;
+    { As above, with decimal, alphabetic or Roman numbering. }
+    function Numbered(AKind: TTyListKind; ALevel: Integer = 0; AStart: Integer = 0): TTyRichBuilder;
+      overload;
     { The paragraph's ground (clNone: none). Inside a table cell: the cell's shading -
       recorded for the cell properties to come; until they come it shows nothing (a
       paragraph's shading is not put in its place). }
@@ -242,6 +252,10 @@ type
       AHeightPt: Double = 0): TTyRichBuilder; overload;
     function Picture(AImages: TCustomImageList; AIndex: Integer; AWidthPt: Double = 0;
       AHeightPt: Double = 0): TTyRichBuilder; overload;
+    { A PNG or JPEG file, copied as it is, without decoding and re-encoding its pixels.
+      The display size is in points, as for Picture. }
+    function PictureBytes(const ABytes: TBytes; AWidthPt: Double = 0;
+      AHeightPt: Double = 0): TTyRichBuilder;
     { A picture of the application's resources (RCDATA, by name). }
     function PictureResource(const AResName: string; AWidthPt: Double = 0;
       AHeightPt: Double = 0): TTyRichBuilder;
@@ -288,8 +302,13 @@ type
     function Style(const AName: string): TTyRichBuilder;
 
     { ---- the document's own (taken by SetContent only) ---- }
-    { The paper's width and the left and right margins, twips. }
-    function PageSetup(AWidthTwips, ALeftTwips, ARightTwips: Integer): TTyRichBuilder;
+    { The default font for the document and Reset. An empty name and a size of 0 use the
+      theme's font and size. }
+    function DefaultFont(const AName: string; ASizePt: Double): TTyRichBuilder;
+    { Paper size and left and right margins, twips. Without a height the height stays. }
+    function PageSetup(AWidthTwips, ALeftTwips, ARightTwips: Integer): TTyRichBuilder; overload;
+    function PageSetup(AWidthTwips, AHeightTwips, ALeftTwips, ARightTwips: Integer): TTyRichBuilder;
+      overload;
     { The document's own ground (clNone: the theme's). }
     function DocumentColor(AColor: TColor): TTyRichBuilder;
 
@@ -303,8 +322,11 @@ type
     function MakeDocument: TTyRichDocument;
     { Paragraphs built so far (the one being built counts). }
     property ParagraphCount: Integer read FParaCount;
+    property HasDefaultFont: Boolean read FHasDefaultFont;
+    property DefaultCharFormat: TTyCharFormat read FDefaultChar;
     property HasPageSetup: Boolean read FHasPage;
     property PaperWidth: Integer read FPaperWidth;
+    property PaperHeight: Integer read FPaperHeight;   // 0: no height given
     property MarginLeft: Integer read FMarginLeft;
     property MarginRight: Integer read FMarginRight;
     property HasDocumentColor: Boolean read FHasColor;
@@ -314,7 +336,7 @@ type
 implementation
 
 uses
-  Math, LCLType, LCLIntf, Types, tyControls.RichEdit.Commands,
+  Math, LCLType, LCLIntf, Types, FPReadJPEG, tyControls.RichEdit.Commands,
   tyControls.RichEdit.Bookmarks, tyControls.RichEdit.TableSel, tyControls.RichEdit;
 
 type
@@ -348,8 +370,7 @@ begin
   FDefaultChar := ACharDefault;
   FDefaultPara := AParaDefault;
   if ATextWidthTwips > 0 then FTextWidth := ATextWidthTwips else FTextWidth := CDefaultTextWidth;
-  FCurChar := FDefaultChar;
-  FCurCharId := -1;
+  Reset;
   FCurPara := FDefaultPara;
   FTable := -1;
   FCellOpen := -1;
@@ -381,6 +402,17 @@ end;
 procedure TTyRichBuilder.CharChanged;
 begin
   FCurCharId := -1;
+end;
+
+procedure TTyRichBuilder.ApplyFontDefaults;
+begin
+  if not (cffFontName in FExplicitFont) then
+  begin
+    FCurChar.FontName := FDefaultChar.FontName;
+    FCurChar.Charset := FDefaultChar.Charset;
+  end;
+  if not (cffSize in FExplicitFont) then FCurChar.SizeHalfPt := FDefaultChar.SizeHalfPt;
+  CharChanged;
 end;
 
 procedure TTyRichBuilder.AddBytes(const S: RawByteString);
@@ -550,6 +582,7 @@ function TTyRichBuilder.Reset: TTyRichBuilder;
 begin
   Result := Self;
   FCurChar := FDefaultChar;
+  FExplicitFont := [];
   CharChanged;
 end;
 
@@ -558,8 +591,14 @@ begin
   Result := Self;
   FCurChar.FontName := TyRichFontNameIn(AName);
   FCurChar.Charset := DEFAULT_CHARSET;
-  if ASizePt > 0 then FCurChar.SizeHalfPt := Round(Min(ASizePt, 1638) * 2);
-  CharChanged;
+  if FCurChar.FontName = '' then Exclude(FExplicitFont, cffFontName)
+  else Include(FExplicitFont, cffFontName);
+  if ASizePt > 0 then
+  begin
+    FCurChar.SizeHalfPt := Round(Min(ASizePt, 1638) * 2);
+    Include(FExplicitFont, cffSize);
+  end;
+  ApplyFontDefaults;
 end;
 
 function SetStyle(const AStyles: TFontStyles; AStyle: TFontStyle; AOn: Boolean): TFontStyles;
@@ -680,6 +719,21 @@ begin
   FTouched := True;
 end;
 
+function TTyRichBuilder.LineSpacingAtLeast(APt: Double): TTyRichBuilder;
+begin
+  Result := Self;
+  FCurPara.LineSpacing := lsAtLeast;
+  FCurPara.LineSpacingValue := Max(1, PtTwips(APt));
+  FTouched := True;
+end;
+
+function TTyRichBuilder.RightToLeft(AOn: Boolean): TTyRichBuilder;
+begin
+  Result := Self;
+  FCurPara.RtlPar := AOn;
+  FTouched := True;
+end;
+
 function TTyRichBuilder.Tab(APosPt: Double; AAlign: TTyRichTabAlign;
   ALeader: TTyRichTabLeader): TTyRichBuilder;
 var
@@ -719,11 +773,18 @@ end;
 
 function TTyRichBuilder.Numbered(ALevel: Integer; AStart: Integer): TTyRichBuilder;
 begin
+  Result := Numbered(lkDecimal, ALevel, AStart);
+end;
+
+function TTyRichBuilder.Numbered(AKind: TTyListKind; ALevel: Integer; AStart: Integer): TTyRichBuilder;
+begin
   Result := Self;
   CheckLevel('Numbered', ALevel);
+  if not (AKind in [lkDecimal, lkLowerAlpha, lkUpperAlpha, lkLowerRoman, lkUpperRoman]) then
+    Misuse('Numbered', 'a numbered list kind is required');
   // 0: the item goes on from the item before it
   if AStart < 0 then AStart := 0;
-  FCurPara.List.Kind := lkDecimal;
+  FCurPara.List.Kind := AKind;
   FCurPara.List.Level := ALevel;
   FCurPara.List.StartAt := AStart;
   FCurPara.List.Bullet := '';
@@ -893,6 +954,82 @@ begin
   NeedTextPlace('Picture');
   if AStream = nil then Misuse('Picture', 'no stream');
   AddPicture('Picture', PictureOfStream('Picture', AStream, AWidthPt, AHeightPt));
+end;
+
+function TTyRichBuilder.PictureBytes(const ABytes: TBytes; AWidthPt, AHeightPt: Double): TTyRichBuilder;
+const
+  // The PNG signature and the length and name of its first chunk (IHDR).
+  PngHeader: array[0..15] of Byte = ($89, $50, $4E, $47, 13, 10, 26, 10,
+    0, 0, 0, 13, $49, $48, $44, $52);
+var
+  fmt: TTyRichPictureFormat;
+  pixels: TPoint;
+  st: TBytesStream;
+  w, h: Int64;
+
+  // Walk from the end of IHDR, skipping each payload and CRC without inflating the image.
+  function HasPngData: Boolean;
+  var
+    i, n: SizeInt;
+    hasData: Boolean;
+  begin
+    Result := False;
+    hasData := False;
+    i := 33;
+    while i <= Length(ABytes) - 12 do
+    begin
+      n := BEtoN(unaligned(PInteger(@ABytes[i])^));
+      if (n < 0) or (n > Length(ABytes) - i - 12) then Exit;
+      case BEtoN(unaligned(PCardinal(@ABytes[i + 4])^)) of
+        $49444154: if n > 0 then hasData := True;   // IDAT
+        $49454E44: Exit(hasData and (n = 0));       // IEND
+      end;
+      Inc(i, 12 + n);
+    end;
+  end;
+
+begin
+  Result := Self;
+  NeedTextPlace('PictureBytes');
+  if (Length(ABytes) >= 33) and CompareMem(@ABytes[0], @PngHeader[0], SizeOf(PngHeader)) then
+  begin
+    if not HasPngData then Misuse('PictureBytes', 'incomplete PNG data');
+    fmt := rpfPng;
+    pixels.X := BEtoN(PInteger(@ABytes[16])^);
+    pixels.Y := BEtoN(PInteger(@ABytes[20])^);
+  end
+  else if (Length(ABytes) >= 3) and (ABytes[0] = $FF) and (ABytes[1] = $D8) and
+    (ABytes[2] = $FF) then
+  begin
+    fmt := rpfJpeg;
+    st := TBytesStream.Create(ABytes);
+    try
+      try
+        pixels := TFPReaderJPEG.ImageSize(st);   // only the header
+      except
+        on E: Exception do Misuse('PictureBytes', 'the JPEG cannot be read: ' + E.Message);
+      end;
+    finally
+      st.Free;
+    end;
+  end
+  else
+    Misuse('PictureBytes', 'a PNG or JPEG is required');
+  if (pixels.X <= 0) or (pixels.Y <= 0) then Misuse('PictureBytes', 'invalid picture size');
+  // As for Picture: 96 dpi, or one side given and the other in proportion.
+  w := Max(0, PtTwips(AWidthPt));
+  h := Max(0, PtTwips(AHeightPt));
+  if (w = 0) and (h = 0) then
+  begin
+    w := Int64(pixels.X) * 15;
+    h := Int64(pixels.Y) * 15;
+  end
+  else if w = 0 then
+    w := Max(1, Round(h * pixels.X / pixels.Y))
+  else if h = 0 then
+    h := Max(1, Round(w * pixels.Y / pixels.X));
+  if (w > High(Integer)) or (h > High(Integer)) then Misuse('PictureBytes', 'picture too large');
+  AddPicture('PictureBytes', TTyRichPicture.Create(fmt, Copy(ABytes), w, h));
 end;
 
 function TTyRichBuilder.Picture(AImages: TCustomImageList; AIndex: Integer; AWidthPt,
@@ -1366,17 +1503,15 @@ var
   i: Integer;
 begin
   Result := Self;
-  for i := 0 to High(FStyles) do
-    if SameText(FStyles[i].Name, AName) then
-    begin
-      FStyles[i].Char := FCurChar;
-      FStyles[i].Para := FCurPara;
-      Exit;
-    end;
-  i := Length(FStyles);
-  SetLength(FStyles, i + 1);
-  FStyles[i].Name := AName;
+  i := 0;
+  while (i < Length(FStyles)) and not SameText(FStyles[i].Name, AName) do Inc(i);
+  if i = Length(FStyles) then
+  begin
+    SetLength(FStyles, i + 1);
+    FStyles[i].Name := AName;
+  end;
   FStyles[i].Char := FCurChar;
+  FStyles[i].ExplicitFont := FExplicitFont;
   FStyles[i].Para := FCurPara;
 end;
 
@@ -1389,7 +1524,8 @@ begin
     if SameText(FStyles[i].Name, AName) then
     begin
       FCurChar := FStyles[i].Char;
-      CharChanged;
+      FExplicitFont := FStyles[i].ExplicitFont;
+      ApplyFontDefaults;
       FCurPara := FStyles[i].Para;
       FTouched := True;
       Exit;
@@ -1397,17 +1533,36 @@ begin
   Misuse('Style', Format('no style "%s" (DefineStyle first)', [AName]));
 end;
 
+function TTyRichBuilder.DefaultFont(const AName: string; ASizePt: Double): TTyRichBuilder;
+begin
+  Result := Self;
+  FHasDefaultFont := True;
+  FDefaultChar.FontName := TyRichFontNameIn(AName);
+  FDefaultChar.Charset := DEFAULT_CHARSET;
+  FDefaultChar.SizeHalfPt := Round(EnsureRange(ASizePt, 0, 1638) * 2);
+  ApplyFontDefaults;
+  if FParas[FParaCount - 1].Chars = 0 then FRuns[FRunCount - 1].Format := CharId;
+end;
+
 function TTyRichBuilder.PageSetup(AWidthTwips, ALeftTwips, ARightTwips: Integer): TTyRichBuilder;
 begin
   Result := Self;
   if (AWidthTwips <= 0) or (ALeftTwips < 0) or (ARightTwips < 0) or
-     (AWidthTwips - ALeftTwips - ARightTwips <= 0) then
+     (Int64(AWidthTwips) - ALeftTwips - ARightTwips <= 0) then
     Misuse('PageSetup', 'the margins leave no width for the text');
   FHasPage := True;
   FPaperWidth := AWidthTwips;
   FMarginLeft := ALeftTwips;
   FMarginRight := ARightTwips;
   FTextWidth := AWidthTwips - ALeftTwips - ARightTwips;
+end;
+
+function TTyRichBuilder.PageSetup(AWidthTwips, AHeightTwips, ALeftTwips,
+  ARightTwips: Integer): TTyRichBuilder;
+begin
+  if AHeightTwips <= 0 then Misuse('PageSetup', 'the paper height must be positive');
+  Result := PageSetup(AWidthTwips, ALeftTwips, ARightTwips);
+  FPaperHeight := AHeightTwips;
 end;
 
 function TTyRichBuilder.DocumentColor(AColor: TColor): TTyRichBuilder;
@@ -1486,6 +1641,13 @@ begin
   doc := Result;
   try
     TBuilderAccess.ReplaceText(Result, TTyRichText.CreateFromUtf8(bytes));
+    // ReplaceText resets the document's settings. Set its defaults before making any runs.
+    TBuilderAccess.SetDefaultCharFormat(Result, FDefaultChar);
+    TBuilderAccess.SetDefaultParaFormat(Result, FDefaultPara);
+    if FHasPage then
+      TBuilderAccess.SetPage(Result, FPaperWidth,
+        IfThen(FPaperHeight > 0, FPaperHeight, Result.PaperHeight), FMarginLeft, FMarginRight);
+    if FHasColor then TBuilderAccess.SetDocumentColor(Result, FColor);
     charMap := nil;
     SetLength(charMap, FPool.CharCount);
     for i := 0 to High(charMap) do charMap[i] := -1;

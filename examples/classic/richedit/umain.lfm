@@ -719,7 +719,6 @@ object MainForm: TMainForm
   end
   object DlgSave: TTySaveDialog
     Title = 'Save the document'
-    DefaultExt = '.rtf'
     Left = 200
     Top = 160
   end
