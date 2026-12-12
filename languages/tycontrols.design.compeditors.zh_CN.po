@@ -9,6 +9,30 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: tycontrols.design.compeditors.rsdtrowstate
+msgid "Row state"
+msgstr "行状态"
+
+#: tycontrols.design.compeditors.rsdtunchecked
+msgid "Unchecked"
+msgstr "未勾选"
+
+#: tycontrols.design.compeditors.rsdtchecked
+msgid "Checked"
+msgstr "已勾选"
+
+#: tycontrols.design.compeditors.rsdtgrayed
+msgid "Partially checked"
+msgstr "部分勾选"
+
+#: tycontrols.design.compeditors.rsdtheader
+msgid "Header"
+msgstr "标题行"
+
+#: tycontrols.design.compeditors.rsdtenabled
+msgid "Enabled"
+msgstr "启用"
+
 #: tycontrols.design.compeditors.rsdtpageadd
 msgid "Add Page"
 msgstr "添加页"

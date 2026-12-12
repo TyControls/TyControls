@@ -8,7 +8,7 @@ unit tyControls.Design.CompEditors;
   drift-guard tests scan the whole designtime/ directory. }
 interface
 uses
-  Classes, SysUtils, Forms, Controls, Dialogs, Menus, ClipBrd,
+  Classes, SysUtils, Forms, Controls, Dialogs, Menus, ClipBrd, StdCtrls,
   PropEdits, PropEditUtils, ComponentEditors,
   tyControls.IconFont, tyControls.Icons.Lucide, tyControls.ImageCollection,
   tyControls.Dialogs, tyControls.Dialogs.IconBrowser,
@@ -17,7 +17,7 @@ uses
   tyControls.Dialogs.CascaderEditor,
   tyControls.Dialogs.SelectPath, tyControls.Dialogs.Color, tyControls.Dialogs.Font,
   tyControls.Dialogs.Find, tyControls.Dialogs.Progress, tyControls.Dialogs.About,
-  tyControls.ListGroupPanel, tyControls.PageControl, tyControls.TabSheet,
+  tyControls.ListGroupPanel, tyControls.PageControl, tyControls.TabSheet, tyControls.CheckListBox,
   tyControls.TreeView, tyControls.Cascader, tyControls.TreeSelect,
   { The terminal's colour schemes: reading, choosing and the errors are in the runtime unit
     (tested there); the editor below is only the IDE half. }
@@ -35,6 +35,17 @@ uses
   tyControls.Design.PropEditors;
 
 type
+  { The standard Items editor still edits captions. Keep the default double-click
+    event editor and offer row flags on the designer's context menu. }
+  TTyCheckListBoxEditor = class(TDefaultComponentEditor)
+  private
+    procedure RowCommand(Sender: TObject);
+  public
+    function GetVerbCount: Integer; override;
+    function GetVerb(Index: Integer): string; override;
+    procedure PrepareItem(Index: Integer; const AnItem: TMenuItem); override;
+  end;
+
   { Right-click an icon font (or a bundled pack, or an image list fed by one) -> "Icon
     browser...". A two-thousand-entry dropdown is technically complete and practically
     useless; this is how a user actually finds the icon that means "save".
@@ -261,6 +272,12 @@ type
   TNodesOwnerAccess = class(TTyCascaderNodes);
 
 resourcestring
+  rsDtRowState     = 'Row state';
+  rsDtUnchecked    = 'Unchecked';
+  rsDtChecked      = 'Checked';
+  rsDtGrayed       = 'Partially checked';
+  rsDtHeader       = 'Header';
+  rsDtEnabled      = 'Enabled';
   rsDtCascEdit     = 'Edit options...';
   rsDtPageAdd      = 'Add Page';
   rsDtPageDelete   = 'Delete Page';
@@ -294,6 +311,85 @@ resourcestring
   rsDtTermUseScheme   = 'Use the custom colour scheme instead of the theme?';
   { The deprecated form Surface (#302) }
   rsDtSurfaceMoveOut  = 'Move controls out of the Surface';
+
+{ TTyCheckListBoxEditor }
+
+function TTyCheckListBoxEditor.GetVerbCount: Integer;
+begin
+  Result := 1;
+end;
+
+function TTyCheckListBoxEditor.GetVerb(Index: Integer): string;
+begin
+  Result := rsDtRowState;
+end;
+
+procedure TTyCheckListBoxEditor.PrepareItem(Index: Integer; const AnItem: TMenuItem);
+var
+  box: TTyCheckListBox;
+  row: Integer;
+
+  procedure AddChoice(const ACaption: string; AChecked: Boolean; ARadio: Boolean = True);
+  var choice: TMenuItem;
+  begin
+    choice := TMenuItem.Create(AnItem);
+    choice.Caption := ACaption;
+    choice.RadioItem := ARadio;
+    choice.Checked := AChecked;
+    choice.Tag := row;
+    choice.OnClick := @RowCommand;
+    AnItem.Add(choice);
+  end;
+
+begin
+  inherited PrepareItem(Index, AnItem);
+  box := Component as TTyCheckListBox;
+  { A header cannot become ItemIndex. Resolve the hit before the mouse moves
+    onto the menu, with the current row as a keyboard fallback. }
+  row := -1;
+  if box.HandleAllocated then
+    row := box.ItemAtPos(box.ScreenToClient(Mouse.CursorPos), True);
+  if row < 0 then row := box.ItemIndex;
+  AnItem.Enabled := (row >= 0) and (row < box.Items.Count);
+  if not AnItem.Enabled then Exit;
+  AnItem.Caption := Format('%s [%d]  %s', [rsDtRowState, row,
+    StringReplace(box.Items[row], '&', '&&', [rfReplaceAll])]);
+  AddChoice(rsDtUnchecked, not box.Header[row] and (box.State[row] = cbUnchecked));
+  AddChoice(rsDtChecked, box.State[row] = cbChecked);
+  AddChoice(rsDtGrayed, box.State[row] = cbGrayed);
+  AddChoice(rsDtHeader, box.Header[row]);
+  AnItem.AddSeparator;
+  AddChoice(rsDtEnabled, box.ItemEnabled[row], False);
+end;
+
+procedure TTyCheckListBoxEditor.RowCommand(Sender: TObject);
+var
+  box: TTyCheckListBox;
+  choice: TMenuItem;
+  row: Integer;
+begin
+  box := Component as TTyCheckListBox;
+  choice := Sender as TMenuItem;
+  row := choice.Tag;
+  if (row < 0) or (row >= box.Items.Count) then Exit;
+  case choice.MenuIndex of
+    0..2:
+      begin
+        if not box.Header[row] and (Ord(box.State[row]) = choice.MenuIndex) then Exit;
+        box.Header[row] := False;
+        box.State[row] := TCheckBoxState(choice.MenuIndex);
+      end;
+    3:
+      begin
+        if box.Header[row] then Exit;
+        box.Header[row] := True;
+      end;
+    5: box.ItemEnabled[row] := not box.ItemEnabled[row];
+  else
+    Exit;
+  end;
+  Modified;
+end;
 
 { TTyIconBrowserComponentEditor }
 
@@ -1259,6 +1355,7 @@ end;
 
 procedure RegisterComponentEditors;
 begin
+  RegisterComponentEditor(TTyCheckListBox, TTyCheckListBoxEditor);
   // Page management verbs (Add/Delete/Show Next/Prev) for the page control.
   RegisterComponentEditor(TTyPageControl, TTyPageControlEditor);
   // Tool window bars: New Tool Window / Show Window; tool windows: Add Actions Area / Move to

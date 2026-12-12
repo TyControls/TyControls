@@ -39,6 +39,11 @@ type
   private
     FAllowGrayed: Boolean;
     FOnClickCheck: TNotifyEvent;
+    FPendingStates: string;
+    FStatesRead: Boolean;
+    function RowStates: string;
+    procedure ReadItemStates(Reader: TReader);
+    procedure WriteItemStates(Writer: TWriter);
     function GetChecked(AIndex: Integer): Boolean;
     procedure SetChecked(AIndex: Integer; AValue: Boolean);
     function GetState(AIndex: Integer): TCheckBoxState;
@@ -59,6 +64,9 @@ type
     function ItemFlags(AIndex: Integer): PtrInt;
     procedure SetItemFlags(AIndex: Integer; AFlags: PtrInt);
   protected
+    procedure DefineProperties(Filer: TFiler); override;
+    procedure Loaded; override;
+    procedure DoSelectionChange(AUser: Boolean); override;
     { The toggle column, in device px, client coordinates -- everything from the row's leading
       edge to just past the box. It used to be a WIDTH measured from x=0, which was only ever
       right because the column started at x=0; the leading edge moves twice now (a mirrored
@@ -235,7 +243,7 @@ const
 implementation
 
 uses
-  tyControls.Css.Parser;   // TyOverrideWith -- HeaderColor / HeaderBackgroundColor write StyleOverride
+  TypInfo, tyControls.Css.Parser;   // TyOverrideWith -- HeaderColor / HeaderBackgroundColor write StyleOverride
 
 function TyCheckBoxSlotRect(const ARowRect: TRect; APad: Integer;
   ARightToLeft: Boolean): TRect;
@@ -260,6 +268,105 @@ const
   ckAllBits   = ckStateMask or ckDisabled;
   { Bit 0 of the row's RowTag (the control's own word beside the row, not Objects[]). }
   ckHeaderTag = PtrInt(1);
+  { ItemStates stores one hex digit per row. Bit 3 belongs only to the form
+    file, never to Objects[]. A trailing run of default rows needs no space. }
+  ckStreamHeader = 8;
+  ckDigits = '0123456789ABCDEF';
+
+function TTyCustomCheckListBox.RowStates: string;
+var
+  i, last, bits: Integer;
+begin
+  SetLength(Result, Items.Count);
+  last := 0;
+  for i := 0 to Items.Count - 1 do
+  begin
+    bits := Ord(GetState(i));
+    if not GetItemEnabled(i) then bits := bits or ckDisabled;
+    if GetHeader(i) then bits := bits or ckStreamHeader;
+    Result[i + 1] := ckDigits[bits + 1];
+    if bits <> 0 then last := i + 1;
+  end;
+  SetLength(Result, last);
+end;
+
+procedure TTyCustomCheckListBox.DefineProperties(Filer: TFiler);
+var
+  ancestor: TTyCustomCheckListBox;
+  states, previous: string;
+  writeStates: Boolean;
+begin
+  inherited DefineProperties(Filer);
+  writeStates := False;
+  if (Filer is TWriter) and ItemsStored and IsPublishedProp(Self, 'Items') then
+  begin
+    states := RowStates;
+    writeStates := states <> '';
+    if Filer.Ancestor is TTyCustomCheckListBox then
+    begin
+      ancestor := TTyCustomCheckListBox(Filer.Ancestor);
+      previous := ancestor.RowStates;
+      { An empty value cancels inherited flags. Replacing Items also drops
+        the flags, even when the new rows have the same pattern. }
+      writeStates := (states <> previous) or
+        (writeStates and not Items.Equals(ancestor.Items));
+    end;
+  end;
+  Filer.DefineProperty('ItemStates', @ReadItemStates, @WriteItemStates, writeStates);
+end;
+
+procedure TTyCustomCheckListBox.WriteItemStates(Writer: TWriter);
+begin
+  Writer.WriteString(RowStates);
+end;
+
+procedure TTyCustomCheckListBox.ReadItemStates(Reader: TReader);
+begin
+  { Items.Strings, ItemIndex and Sorted may still be ahead of us. }
+  FPendingStates := Reader.ReadString;
+  FStatesRead := True;
+end;
+
+procedure TTyCustomCheckListBox.Loaded;
+var
+  i, bits: Integer;
+begin
+  if FStatesRead then
+  begin
+    Items.BeginUpdate;
+    try
+      for i := 0 to Items.Count - 1 do
+      begin
+        bits := 0;
+        if i < Length(FPendingStates) then
+          bits := Pos(UpCase(FPendingStates[i + 1]), ckDigits) - 1;
+        if bits < 0 then bits := 0;
+        if ((bits and ckStreamHeader) <> 0) or ((bits and ckStateMask) = ckStateMask) then
+          bits := bits and not ckStateMask;
+        SetHeader(i, (bits and ckStreamHeader) <> 0);
+        if (PtrInt(Items.Objects[i]) and not ckAllBits) = 0 then
+          SetItemFlags(i, bits and ckAllBits);
+      end;
+    finally
+      FPendingStates := '';
+      FStatesRead := False;
+      Items.EndUpdate;
+    end;
+  end;
+  inherited Loaded;
+  { The base class may just have applied a deferred ItemIndex. }
+  if GetHeader(ItemIndex) then
+  begin
+    SetSelectedSilent(ItemIndex, False);
+    SetItemIndexSilent(SelectableFrom(ItemIndex));
+    SetSelectedSilent(ItemIndex, True);
+  end;
+end;
+
+procedure TTyCustomCheckListBox.DoSelectionChange(AUser: Boolean);
+begin
+  if not (csLoading in ComponentState) then inherited DoSelectionChange(AUser);
+end;
 
 function TTyCustomCheckListBox.ItemFlags(AIndex: Integer): PtrInt;
 begin
@@ -326,6 +433,7 @@ begin
   end
   else
     RowTag[AIndex] := RowTag[AIndex] and not ckHeaderTag;
+  if csLoading in ComponentState then Exit;   // Loaded resolves the selection once
   Invalidate;
   { A row that became a caption cannot stay selected: it goes back to no selection, as a
     selected row that is deleted does (reported, being a change the code made). }
