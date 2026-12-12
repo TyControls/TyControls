@@ -2,17 +2,20 @@
 
 单元:`tyControls.Grid`(几何层在 `tyControls.Grid.Layout`)
 示例:[examples/classic/grid](../../examples/classic/grid/)
-设计:[2026-07-18-grid-control.md](../design/2026-07-18-grid-control.md)
 
 三层结构,按需取用:
 
 | 类 | 定位 |
 |---|---|
 | `TTyCustomGrid` | 基类:几何 / 窗格 / 滚动 / 绘制 / 主题。**不规定数据从哪来** |
-| `TTyDrawGrid` | 纯自绘:文字由 `OnGetCellText` 现问宿主要,整格也可以用 `OnDrawCell` 自己画 —— 天然虚拟,百万行不占内存 |
+| `TTyDrawGrid` | 按需获取文字或绘制单元格，数据由应用保存 |
 | `TTyStringGrid` | 完整体:自带**稀疏**单元格存储 + 二维光标 + 键鼠导航 + 单元格编辑 |
 
 ## 快速开始
+
+### TTyStringGrid
+
+在 `Header.Columns` 中定义列，用 `RowCount` 设置数据行数。通过 `Cells[列, 行]` 读写内容，列号和数据行号都从 0 开始。
 
 ```pascal
 uses tyControls.Columns, tyControls.Grid;
@@ -30,6 +33,23 @@ begin
   Grid.FixedCols := 1;        // 冻结首列:横向滚动时它钉住不动
 end;
 ```
+
+### TTyDrawGrid
+
+当数据已经存在应用的列表或模型里时，可以用 `TTyDrawGrid` 按需读取。在设计器中给 `Header.Columns` 添加两列，设置 `RowCount`，然后把 `OnGetCellText` 绑定到下面的处理器。这里用行号生成内容，实际使用时可以按 `ARow` 查询数据源。
+
+```pascal
+procedure TMainForm.DrawGridGetCellText(Sender: TObject; ACol, ARow: Integer;
+  var AText: string);
+begin
+  case ACol of
+    0: AText := IntToStr(ARow + 1);
+    1: AText := '记录 ' + IntToStr(ARow + 1);
+  end;
+end;
+```
+
+数据变化后调用 `InvalidateCell(ACol, ARow)` 或 `InvalidateRow(ARow)` 刷新相应区域。要自己画单元格内容，在 `OnDrawCell` 中使用传入的 `APainter` 绘制并设置 `AHandled := True`。需要在格内编辑文字或保存单元格值时，使用 `TTyStringGrid`。
 
 ## 主要属性
 

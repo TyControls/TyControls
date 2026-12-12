@@ -1,8 +1,8 @@
 # 控件 API 文档
 
-TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变体 / 示例）。所有控件由 BGRABitmap
-全自绘、由 `.tycss` 文本主题统一着色。样式语言参考见 [../tycss-reference.md](../tycss-reference.md)，
-通用事件基线见 [../events.md](../events.md)。
+这里按用途整理控件的属性、事件、主题设置与用法。也可以从[组件面板清单](../../README.md#控件清单)按 Lazarus 中的分页查找。
+
+外观由 `.tycss` 主题控制，详见 [TyCSS 语言参考](../tycss-reference.md)和[通用事件约定](../events.md)。
 
 大多数控件都有一个对应的 `TTyCustomXxx` 父类（比如 `TTyCustomEdit`），实现全在那里，`TTyXxx` 只负责发布属性。想基于某个控件包一个只露部分属性的自己的控件，见 [../subclassing.md](../subclassing.md)。
 
@@ -31,10 +31,10 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | 控件 | 说明 |
 |------|------|
 | [TTyGlyphButton](glyphbuttons.md) | 图标命令按钮（图标在左 + 标题，复用 TyButton 主题） |
-| [TTyGlyphContainerButton](glyphbuttons.md) | Ribbon 风格大按钮（大图标在上 + 标题） |
-| [TTySpeedButton](glyphbuttons.md) | 扁平工具栏切换按钮（可按 GroupIndex 分组单选） |
+| [TTyGlyphContainerButton](glyphbuttons.md#ttyglyphcontainerbutton) | Ribbon 风格大按钮（大图标在上 + 标题） |
+| [TTySpeedButton](glyphbuttons.md#32-ttyspeedbutton-额外新增) | 扁平工具栏切换按钮（可按 GroupIndex 分组单选） |
 | [TTyDropDownButton](dropbuttons.md) | 分裂式下拉按钮（主区点击 + 箭头区弹出菜单） |
-| [TTyMenuButton](dropbuttons.md) | 菜单按钮（整按钮点击即弹出菜单） |
+| [TTyMenuButton](dropbuttons.md#ttymenubutton) | 菜单按钮（整按钮点击即弹出菜单） |
 | [TTyColorButton](colorbutton.md) | 颜色按钮（色板 + 点击弹出取色对话框） |
 | [TTyButtonGroup](buttongroup.md) | 分段按钮条（等分 N 段，单选/多选） |
 
@@ -43,8 +43,8 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | 控件 | 说明 |
 |------|------|
 | [TTyRibbon](ribbon.md) | Office 式命令带宿主（标签条 + 分组带，复用 Batch-C 按钮） |
-| [TTyRibbonPage](ribbon.md) | Ribbon 标签页（托管分组，`GetChildren` 流式） |
-| [TTyRibbonGroup](ribbon.md) | 带标题的分组盒（可选对话框启动器箭头） |
+| [TTyRibbonPage](ribbon.md#ttyribbonpage) | Ribbon 标签页（托管分组，`GetChildren` 流式） |
+| [TTyRibbonGroup](ribbon.md#ttyribbongroup) | 带标题的分组盒（可选对话框启动器箭头） |
 | [TTyRibbonAppMenu](ribbonappmenu.md) | 左上角强调色应用（文件）按钮，下拉命令 + 最近项 |
 | [TTyRibbonQuickAccess](ribbonquickaccess.md) | 快速访问栏（标题栏行的紧凑命令带） |
 | [TTyRibbonGallery](ribbongallery.md) | 画廊（内联缩略格 + 下拉网格） |
@@ -69,7 +69,7 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | [TTyTrackEdit](trackedit.md) | 数值编辑框 + 内嵌迷你滑块（拖动设值，NumericEdit 派生） |
 | [TTyCalculator](calculator.md) | 四则运算计算器（显示 + 5×4 键盘阵，可键盘输入；供下拉复用） |
 | [TTyCalcEdit](calcedit.md) | 数值编辑框 + 计算器下拉（尾部按钮弹计算器，结果写回） |
-| [TTyCalcCurrencyEdit](calcedit.md) | 货币编辑框 + 计算器下拉（CurrencyEdit + 计算器弹层） |
+| [TTyCalcCurrencyEdit](calcedit.md#ttycalccurrencyedit) | 货币编辑框 + 计算器下拉（CurrencyEdit + 计算器弹层） |
 | [TTyColorBox](colorbox.md) | 命名颜色组合框（字段/下拉每项色块+名，逐项自绘地基控件） |
 | [TTyColorComboBox](colorcombobox.md) | ColorBox + “更多…”行开取色对话框 |
 | [TTyColorListBox](colorlistbox.md) | 命名颜色列表框（ColorBox 的列表版，每行色块+名） |
@@ -82,7 +82,7 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | [TTyFontSizeComboBox](fontsizecombobox.md) | 可编辑字号组合框（预设 6…72，也可手输） |
 | [TTyMemo](memo.md) | 多行编辑器：2D 导航、内嵌滚动条 |
 | [TTyRichEdit](richedit.md)（[English](richedit.en.md)） | 富文本编辑：RTF 和纯文本、格式、列表、表格、图片、链接和书签、大文件；现成的动作；用构建器在代码里搭内容，当首页、帮助页这类展示页用 |
-| [TTyRichEditRuler](richedit.md) | 富文本的标尺：插入点所在段落的缩进和制表位，可以拖动 |
+| [TTyRichEditRuler](richedit.md#3-标尺-ttyricheditruler)（[English](richedit.en.md#3-the-ruler-ttyricheditruler)） | 富文本的标尺：插入点所在段落的缩进和制表位，可以拖动 |
 | [TTyTerminalView](terminal.md) | 终端：解析 + 缓冲 + 渲染，照 xterm.js；PTY 归宿主 |
 | [TTySpinEdit](spinedit.md) | 数值微调框（箭头 / 方向键 / 滚轮，Min/Max/Increment） |
 | [TTyFloatSpinEdit](floatspinedit.md) | 小数微调框（`Value: Double` + `Double` 步长，NumericEdit 派生，带完整文本引擎） |
@@ -95,7 +95,7 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 
 | 控件 | 说明 |
 |------|------|
-| [TTyCheckListBox](checklistbox.md) | 每行带勾选框的列表（勾选状态存 Objects，排序不错位；空格 / 点框切换） |
+| [TTyCheckListBox](checklistbox.md)（[English](checklistbox.en.md)） | 三态勾选、标题行与逐行禁用，可在设计器中右键设置行状态并保存到窗体 |
 | [TTyCheckComboBox](checkcombobox.md) | 下拉勾选组合框（多选、弹层常开，字段显勾选汇总） |
 | [TTyValueListEditor](valuelisteditor.md) | 名/值两列编辑器（属性表；值列内联编辑，F2/点选） |
 | [TTyPropertyGrid](propertygrid.md) | 属性表格（列出一个对象的 published 属性，按类型配编辑器，改了直接写回） |
@@ -108,7 +108,8 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | [TTyListBox](listbox.md) | 列表框：键盘导航、内嵌自动滚动条 |
 | [TTyTreeView](treeview.md) | 虚拟树（VirtualTreeView 级）：百万节点、多列 + 排序、复选 + 三态 + 单选、多选 + 整行、内联编辑、节点拖放、逐单元格自绘 |
 | [TTyListView](listview.md) | 平铺项视图（TreeView 的非层级兄弟）：报表 / 列表 / 大图标 / 小图标 / 平铺五种模式、列 + 排序、多选 + 框选、虚拟模式（十万行零对象） |
-| [TTyStringGrid](grid.md) | 自绘数据网格(TTyCustomGrid / TTyDrawGrid / TTyStringGrid 三层):冻结行列、虚拟化渲染(百万行)、多列排序 / 类型化过滤 / 分组、分组表头、离散多选与选区聚合、逐格外观与边框、换行与行高三件套、列级编辑声明 + EditLink 扩展点、智能粘贴 |
+| [TTyStringGrid](grid.md) | 可编辑的数据网格，支持虚拟数据、冻结行列、筛选、分组、排序、撤销和重做 |
+| [TTyDrawGrid](grid.md#ttydrawgrid) | 按需获取单元格文字或自行绘制内容，使用应用自己的数据源 |
 | [TTyShellListView](shelllistview.md) | 文件系统后备的项视图（TTyListView 适配器）：显示目录内容、四列、排序、F2 重命名、按类型分组 |
 | [TTyShellTreeView](shelltreeview.md) | 文件系统后备的目录树（TTyTreeView 适配器）：只显示文件夹、懒加载展开、路径定位 |
 | [TTyFilterComboBox](filtercombobox.md) | 过滤预设下拉（TTyComboBox 适配器）：解析 LCL 过滤串，选中段即生效掩码 |
@@ -127,16 +128,19 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | [TTyCard](card.md) | 卡片容器（标题条 + 内容 + 操作条,一整块主题化表面） |
 | [TTyGroupBox](groupbox.md) | 带标题的分组框 |
 | [TTyPageControl](pagecontrol.md) | 多页签容器（含 `TTyTabSheet`） |
-| [TTyTabSet](tabset.md) | 纯标签条（非页容器） |
+| [TTyTabSheet](pagecontrol.md#ttytabsheet) | 放置在 `TTyPageControl` 中的页面，管理页签文字、图标与可见性 |
+| [TTyTabSet](tabset.md)（[English](tabset.en.md)） | 独立页签条，支持单项禁用、隐藏与多选，内容由应用管理 |
 | [TTyToolWindowBar](toolwindows.md) | IDE 式侧栏 / 底栏：图标条或标签切换工具窗口，可拉宽、收起 |
-| [TTyToolWindowManager](toolwindows.md) | 工具窗口跨侧拖动、`MoveWindow`、布局保存 |
+| [TTyToolWindowManager](toolwindows.md#ttytoolwindowmanager) | 工具窗口跨侧拖动、`MoveWindow`、布局保存 |
 | [TTySplitter](splitter.md) | 面板间可拖拽分隔条 |
-| [TTyToolBar](toolbar.md) | 工具条 + `TTyToolSeparator` 分隔符 |
+| [TTyToolBar](toolbar.md) | 工具条，支持折行、图标与文字布局、关联菜单 |
+| [TTyToolButton](toolbar.md#ttytoolbutton) | 工具条上的按钮，支持下拉、分组和自绘 |
+| [TTyToolSeparator](toolbar.md#ttytoolseparator) | 分隔相邻的工具按钮 |
 | [TTyColorToolButton](colortoolbutton.md) | 颜色工具按钮(图标下有色条,点按钮应用颜色,点箭头弹出颜色卡片) |
 | [TTyStatusBar](statusbar.md) | 底部多分区状态栏 |
 | [TTyBevel](bevel.md) | 装饰性 3D 线条 / 边框（凹槽 / 凸脊，主题驱动） |
 | [TTyDivider](divider.md) | 带标题的水平分割线（标题 + 细线，`Alignment` 决定标题左/中/右） |
-| [TTyPaintPanel](paintpanel.md) | 自绘表面面板（`OnPaintSurface` 把 `TTyPainter` 交给应用同遍绘制） |
+| [TTyPaintPanel](paintpanel.md) | 通过 `OnPaintSurface` 提供 `TTyPainter` 和内容区域的自绘面板 |
 | [TTySizeBox](sizebox.md) | 右下角尺寸拖拽手柄 |
 | [TTyRadioGroup](radiogroup.md) | 单选组容器（`Items` 自动生成互斥单选,`Columns` 分列） |
 | [TTyCheckGroup](checkgroup.md) | 复选组容器（每项一复选框,各项独立） |
@@ -144,6 +148,7 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | [TTyScrollBox](scrollbox.md) | 滚动视口容器（内容溢出自动显示内嵌滚动条） |
 | [TTyScrollPanel](scrollpanel.md) | 自动平移滚动容器（拖到视口边缘朝该边自动滚） |
 | [TTyExPanel](expanel.md) | 可折叠/展开面板（点标题栏折叠,高度缓动动画；标题栏可带操作区、可用键盘操作） |
+| [TTyExPanelActions](expanel.md#标题栏操作区) | 放在 `TTyExPanel` 标题栏末端的操作区，用于容纳本节的命令按钮 |
 | [TTyPageScroller](pagescroller.md) | 翻页滚动器（给一个子控件加两端滚动箭头，内容超出时才出现） |
 | [TTyAccordion](accordion.md) | 堆叠容器（把 `TTyExPanel` 当作一节节上下堆叠,按权重分高度,拖动边界,保存 / 恢复布局） |
 | [TTyGridPanel](gridpanel.md) | 网格布局（格子容器；列×行轨道：绝对 / 百分比 / star / auto；跨列跨行；新格子自动落位） |
@@ -159,7 +164,7 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | [TTyNavigationView](navigationview.md) | 竖向导航栏（三种显示模式、汉堡按钮、三种选中样式、拖动排序、自绘;跟随所在的侧栏收展;对应 Delphi 13.2 的 TNavigationView） |
 | [TTyPreviewBox](previewbox.md) | 可复用预览控件（图片走 TTyImage / 文本走只读 TTyMemo / 占位 / 交出位图·文本自定义） |
 | [TTyImageView](imageview.md) | 图片查看器：平移/缩放（平滑动画）+ 非破坏性 BGRA 滤镜（灰度/模糊/锐化/反相/着色） |
-| [TTyChart](chart.md) | 折线/柱/饼/环形图：设计期系列、自动量程 + nice 刻度、网格、图例、标题、悬停数值 tooltip（BGRA Canvas2D） |
+| [TTyChart](chart.md) | 折线图、柱状图、饼图和环形图，支持设计期编辑系列、自动量程、网格、图例和悬停提示 |
 | [Transitions](transitions.md) | 过渡动画工具（非控件）：滑入（跨平台）/ 淡入（Win）出现动画,基于动画内核 |
 | [TTyHtmlLabel](htmllabel.md) | 迷你 HTML 标签：行内子集（粗/斜/下/删、字体色·字号、链接、`<br>`）+ 自动换行 |
 
@@ -169,14 +174,36 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 
 | 控件 | 说明 |
 |------|------|
-| [TTyCalendar](calendar.md) | 日历：日 / 月 / 年下钻、Min/MaxDate |
+| [TTyCalendar](calendar.md) | 日历，可在日、月、年和十年视图之间切换，用 `MinDate` 和 `MaxDate` 限制可选日期 |
 | [TTyDateTimePicker](datetimepicker.md) | 日期时间选择器：下拉日历 + 时间分段微调 |
 
 ## 数据感知控件
 
 | 控件 | 说明 |
 |------|------|
-| [数据感知控件](dbcontrols.md) | `TTyDBEdit`、`TTyDBRichEdit`、`TTyDBNavigator`、查找下拉等 |
+| [数据感知控件概览](dbcontrols.md) | 数据集与字段绑定、编辑和提交时机、空值、只读状态与主题设置 |
+| [TTyDBNavigator](dbcontrols.md#ttydbnavigator) | 浏览记录，插入、删除、编辑、提交或取消修改，刷新数据集 |
+| [TTyDBText](dbcontrols.md#ttydbtext) | 显示字段值的标签 |
+| [TTyDBEdit](dbcontrols.md#ttydbedit) | 显示并编辑当前记录的文本字段 |
+| [TTyDBMaskEdit](dbcontrols.md#ttydbmaskedit) | 带掩码的编辑框,默认用字段的 `EditMask` |
+| [TTyDBNumericEdit](dbcontrols.md#ttydbnumericedit) | 数值编辑框,按数值读写字段 |
+| [TTyDBCurrencyEdit](dbcontrols.md#ttydbcurrencyedit) | 货币编辑框,按数值读写字段 |
+| [TTyDBSpinEdit](dbcontrols.md#ttydbspinedit) | 整数微调框 |
+| [TTyDBFloatSpinEdit](dbcontrols.md#ttydbfloatspinedit) | 小数微调框 |
+| [TTyDBMemo](dbcontrols.md#ttydbmemo) | 显示并编辑多行文本字段 |
+| [TTyDBCheckBox](dbcontrols.md#ttydbcheckbox) | 复选框,`ValueChecked` / `ValueUnchecked` 对应字段值,空值显示灰态 |
+| [TTyDBToggleSwitch](dbcontrols.md#ttydbtoggleswitch) | 开关,对应规则同复选框 |
+| [TTyDBRadioGroup](dbcontrols.md#ttydbradiogroup) | 单选组,`Values` 对应字段值 |
+| [TTyDBSegmented](dbcontrols.md#ttydbsegmented) | 分段控制器,`Values` 对应字段值 |
+| [TTyDBRating](dbcontrols.md#ttydbrating) | 星级评分,绑数值字段 |
+| [TTyDBComboBox](dbcontrols.md#ttydbcombobox) | 下拉框,选择或输入字段值 |
+| [TTyDBLookupComboBox](dbcontrols.md#ttydblookupcombobox) | 查找下拉:列另一张表的行,写回键值 |
+| [TTyDBListBox](dbcontrols.md#ttydblistbox) | 列表框,选中项即字段值 |
+| [TTyDBLookupListBox](dbcontrols.md#ttydblookuplistbox) | 从查找数据集中选择一行，把对应的键值写回字段 |
+| [TTyDBImage](dbcontrols.md#ttydbimage) | 绑 blob 字段的图片,与 LCL `TDBImage` 的存储格式互通 |
+| [TTyDBDateTimePicker](dbcontrols.md#ttydbdatetimepicker) | 日期时间选择器,支持空值 |
+| [TTyDBCalendar](dbcontrols.md#ttydbcalendar) | 日历,选中的日期能写回字段 |
+| [TTyDBRichEdit](dbcontrols.md#ttydbrichedit) | 编辑数据集中的富文本或纯文本，可按需加载大字段 |
 | [TTyDBCtrlGrid](dbctrlgrid.md) | 重复显示同一套面板，每块对应一条数据记录 |
 | [TTyDBGrid](dbgrid.md) | 数据表格：一行一条记录，就地编辑、插入、删除、多选，行为照 LCL `TDBGrid` |
 
@@ -185,7 +212,9 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | 控件 | 说明 |
 |------|------|
 | [TTyTrackBar](trackbar.md) | 滑块（连续取值） |
-| [TTyRangeTrackBar / TTyMultiTrackBar / TTyGradientTrackBar](multitrackbar.md) | 多滑块：一个或多个区间 / 多个值，每个滑块可单独设颜色与样式 / 渐变色标编辑器 |
+| [TTyRangeTrackBar](multitrackbar.md#ttyrangetrackbar) | 用成对的滑块选择一个或多个区间 |
+| [TTyMultiTrackBar](multitrackbar.md) | 编辑多个值，可分别设置滑块颜色和样式 |
+| [TTyGradientTrackBar](multitrackbar.md#ttygradienttrackbar) | 在渐变轨道上添加、移动和删除色标 |
 | [TTyScrollBar](scrollbar.md) | 滚动条 |
 | [TTyProgressBar](progressbar.md) | 进度条 |
 
@@ -254,25 +283,52 @@ TyControls 全部控件的逐控件说明（属性 / 事件 / 状态 / 主题变
 | 控件 | 说明 |
 |------|------|
 | [TTyIconFont](iconfont.md) | 图标字体源（注册 .ttf、name→codepoint、渲染字形） |
+| [TTyLucideIconFont](lucide.md)（[English](lucide.en.md)） | 内嵌 Lucide 字体，用 `IconFont` 和 `GlyphName` 按名称取图 |
 | [TTyCharImage](charimage.md) | 单个图标字体字形作为图像控件 |
 | [TTyGlyphImageList](glyphimagelist.md) | 图标字体字形图像列表（4.0 起废弃，改用 TTyVirtualImageList） |
 | [TTyImage](image.md) | 主题化位图图像控件（拉伸/等比/居中） |
 | [TTyImageCollection](imagecollection.md) | DPI 感知的命名位图集合 |
-| [TTyVirtualImageList](imagecollection.md) | 控件的 `Images` 用的图像列表：从集合和/或图标字体按名字取图，按目标 DPI 绘制 |
+| [TTyVirtualImageList](imagecollection.md#4-ttyvirtualimagelist-api) | 控件的 `Images` 用的图像列表：从集合和/或图标字体按名字取图，按目标 DPI 绘制 |
+| [TTyLucideImageList](lucide.md#ttylucideimagelist)（[English](lucide.en.md#ttylucideimagelist)） | 在 `Names` 中选择内置图标，通过 `Images` 提供给控件 |
 
 ## 菜单
 
 | 控件 | 说明 |
 |------|------|
-| [菜单](menu.md) | `TTyMenuBar`（菜单栏）+ `TTyPopupMenu`（右键弹出菜单） |
+| [菜单概览](menu.md) | 菜单栏、右键菜单和菜单项共享的键盘操作与主题设置 |
+| [TTyMenuBar](menu.md#ttymenubar) | 主菜单栏 |
+| [TTyPopupMenu](menu.md#ttypopupmenu) | 右键菜单 |
+| [TTyImagesMenu](menu.md#ttyimagesmenu) | 带图标列的右键菜单,图标取自图像列表 |
+| [TTyMenuEx](menu.md#ttymenuex) | 增强右键菜单:在图标列之外加分节标题和侧边横幅 |
 
 ## 对话框
 
 | 控件 | 说明 |
 |------|------|
-| [对话框](dialogs.md) | 全部 11 个自绘对话框组件 + 全局函数（消息 / 输入 / 密码 / 文本 / 选值 / 选路径 / 颜色 / 字体 / 查找 / 替换 / 进度） |
-| [文件对话框](filedialog.md) | TTyOpen/Save + 图片版 + 通用预览版（右侧图片/文本预览 + OnPreview 自定义）+ 文本文件版（编码下拉）：树+列表+查找范围+过滤+文件名,三层 API 对齐 LCL |
-| [任务对话框](taskdialog.md) | TTyTaskDialog（对应 TTaskDialog）：主说明、命令链接、单选项、「不再提示」、可展开的详细信息、进度条、页脚、链接 |
+| [对话框概览](dialogs.md) | 对话框基类、全局函数、按钮布局和国际化 |
+| [TTyMessage](dialogs.md#ttymessage) | 消息框 |
+| [TTyInputDialog](dialogs.md#ttyinputdialog) | 文本输入对话框 |
+| [TTyPasswordDialog](dialogs.md#ttypassworddialog) | 密码输入对话框 |
+| [TTyTextDialog](dialogs.md#ttytextdialog) | 多行文本对话框 |
+| [TTySelectValueDialog](dialogs.md#ttyselectvaluedialog) | 列表单选对话框 |
+| [TTySelectPathDialog](dialogs.md#ttyselectpathdialog) | 文件夹选择对话框 |
+| [TTyColorDialog](dialogs.md#ttycolordialog) | 取色对话框:HSV / RGB / CMYK / Alpha |
+| [TTyFontDialog](dialogs.md#ttyfontdialog) | 字体对话框,带实时预览 |
+| [TTyFindDialog](dialogs.md#ttyfinddialog) | 查找对话框 |
+| [TTyReplaceDialog](dialogs.md#ttyreplacedialog) | 查找替换对话框 |
+| [TTyProgressDialog](dialogs.md#ttyprogressdialog) | 进度对话框 |
+| [TTyAboutDialog](dialogs.md#ttyaboutdialog) | 显示应用图标、版本和链接，按需显示发行说明、致谢与许可证 |
+| [TTyIconBrowserDialog](dialogs.md#ttyiconbrowserdialog) | 从图标字体中查找并选择字形名称 |
+| [文件对话框概览](filedialog.md) | 文件名、过滤器、位置面板、预览和自动刷新 |
+| [TTyOpenDialog](filedialog.md#ttyopendialog) | 打开文件，支持过滤、多选和按需自动刷新 |
+| [TTySaveDialog](filedialog.md#ttysavedialog) | 保存文件，支持默认扩展名、覆盖确认和按需自动刷新 |
+| [TTyOpenPictureDialog](filedialog.md#ttyopenpicturedialog) | 打开图片，右侧显示图片预览 |
+| [TTySavePictureDialog](filedialog.md#ttysavepicturedialog) | 保存图片，右侧显示图片预览 |
+| [TTyOpenPreviewDialog](filedialog.md#ttyopenpreviewdialog) | 打开对话框 + 自定义预览 |
+| [TTySavePreviewDialog](filedialog.md#ttysavepreviewdialog) | 保存对话框 + 自定义预览 |
+| [TTyOpenTextFileDialog](filedialog.md#ttyopentextfiledialog) | 打开文本文件并选择编码 |
+| [TTySaveTextFileDialog](filedialog.md#ttysavetextfiledialog) | 保存文本文件并选择编码 |
+| [TTyTaskDialog](taskdialog.md) | 任务对话框，支持主说明、命令链接、单选项、展开详情、进度条和页脚 |
 | [TTyPrintDialog](printdialog.md) | 打印对话框（`tycontrols_print` 包）：打印机、份数、逐份、页面范围、打印到文件，读写 `Printer` |
 | [TTyPrinterSetupDialog](printersetupdialog.md) | 打印机设置对话框（`tycontrols_print` 包）：打印机、纸张大小和来源、方向 |
 | [TTyPageSetupDialog](pagesetupdialog.md) | 页面设置对话框（`tycontrols_print` 包）：纸张、方向、毫米或英寸的页边距、页面预览 |

@@ -2,7 +2,7 @@
 
 ## 1. 概述
 
-这两个控件把一个下拉菜单挂到按钮上，都继承自 [[TTyCustomButton]]，共享同一套框架、悬停背景淡入、状态、焦点环与数字角标——**不新增任何 `.tycss` 规则**：
+这两个控件把一个下拉菜单挂到按钮上，都继承自 [TTyCustomButton](button.md)，共享同一套框架、悬停背景淡入、状态、焦点环与数字角标——**不新增任何 `.tycss` 规则**：
 
 | 控件 | 布局 | 点击行为 | 典型用途 |
 |------|------|----------|----------|
@@ -13,7 +13,7 @@
 
 > **复用 TyButton 主题**：两者的 `GetStyleTypeKey` 都保持返回 `'TyButton'`（继承而来）。因此框架、`:hover`/`:active`/`:focus`/`:disabled`/`:selected` 状态、悬停背景渐变和角标都**免费**获得。箭头三角用解析后样式的 `TextColor` 填充（`Canvas2D` 抗锯齿），分裂线用 `BorderColor`——**全部主题驱动，无硬编码颜色**。
 
-弹出的是 [[菜单|menu]] 单元里的 `TTyPopupMenu`（其虚方法 `PopUp(X, Y)` 渲染主题化菜单，而非系统原生菜单）。菜单树用标准 LCL 的 `Items`（`TMenuItem`）构建。
+弹出的是 [菜单](menu.md) 单元里的 `TTyPopupMenu`（其虚方法 `PopUp(X, Y)` 渲染主题化菜单，而非系统原生菜单）。菜单树用标准 LCL 的 `Items`（`TMenuItem`）构建。
 
 ---
 
@@ -32,6 +32,8 @@ uses tyControls.Menu, tyControls.DropButtons;
 
 ## 3. 属性与事件
 
+<a name="ttydropdownbutton"></a>
+
 ### 3.1 `TTyDropDownButton`（分裂按钮）自有成员
 
 | 成员 | 类型 | 默认值 | 说明 |
@@ -39,6 +41,8 @@ uses tyControls.Menu, tyControls.DropButtons;
 | `DropDownMenu` | `TTyPopupMenu` | `nil` | 点击箭头区时弹出的主题化菜单。用 `FreeNotification`/`Notification` 挂钩：所指菜单被释放时自动置 `nil`，不留悬垂引用。 |
 | `ArrowWidth` | `Integer` | `18` | 右侧箭头区宽度（**逻辑像素**，随 PPI 缩放）。命中判定用它把点击落点划入「箭头区 / 标题区」。设为负数钳制为 `0`。 |
 | `OnDropDown` | `TNotifyEvent` | `nil` | 菜单弹出**之前**触发，供处理器动态构建/更新菜单项。 |
+
+<a name="ttymenubutton"></a>
 
 ### 3.2 `TTyMenuButton`（菜单按钮）自有成员
 
@@ -49,7 +53,7 @@ uses tyControls.Menu, tyControls.DropButtons;
 
 > 菜单按钮**没有** `ArrowWidth`——它不分裂，尾随箭头只是视觉标识，整按钮都可点。
 
-### 3.3 继承自 [[TTyCustomButton]] 的常用成员
+### 3.3 继承自 [TTyCustomButton](button.md) 的常用成员
 
 `Caption`、`Down`（`:selected` 常驻选中态）、`Default`、`Cancel`、`ModalResult`、`ShowBadge`/`BadgeValue`/`BadgePosition`/`OnBadgeDisplay`（数字角标）、`AnimationsEnabled`（悬停背景渐变）、`Enabled`、`Font`、`Align`、`Anchors`、`StyleClass`、`Controller`、`OnClick` 等——细节见 [button.md](button.md)。
 
@@ -123,7 +127,7 @@ DropDownMenu.PopUp(p.X, p.Y);
 
 ## 6. 状态与主题
 
-伪类状态与 [[TTyButton]] 完全一致：`:hover` / `:focus` / `:active` / `:disabled` / `:selected`（由 `Down` 驱动）。由于复用 `TyButton` 选择器，**默认外观就是一个普通按钮**（加上箭头/分隔线）。要扁平/工具栏观感，给它一个自定义 `StyleClass`（如 `'ghost'`，见 button.md 的 ghost 变体），无需新增 typeKey。
+伪类状态与 [TTyButton](button.md) 完全一致：`:hover` / `:focus` / `:active` / `:disabled` / `:selected`（由 `Down` 驱动）。由于复用 `TyButton` 选择器，**默认外观就是一个普通按钮**（加上箭头/分隔线）。要扁平/工具栏观感，给它一个自定义 `StyleClass`（如 `'ghost'`，见 button.md 的 ghost 变体），无需新增 typeKey。
 
 ---
 
@@ -185,6 +189,6 @@ SortBtn.DropDownMenu := Menu;
 
 ## 相关
 
-- [[TTyCustomButton]] —— 基类，提供框架、状态、悬停渐变、角标、Default/Cancel/ModalResult。
-- [[菜单|menu]] —— `TTyPopupMenu` 主题化弹出菜单（`PopUp(X, Y)` 渲染菜单树）。
+- [TTyCustomButton](button.md) —— 基类，提供框架、状态、悬停渐变、角标、Default/Cancel/ModalResult。
+- [菜单](menu.md) —— `TTyPopupMenu` 主题化弹出菜单（`PopUp(X, Y)` 渲染菜单树）。
 - **右到左镜像：暂不支持，且是刻意的。** `TTyDropDownButton` 把按钮面切成「标题区 + 箭头区」，并且**要把点击的 x 读回来**判断按的是哪一半（`TyDropArrowHit`，`tyControls.DropButtons.pas:170`）。只镜像绘制而不镜像命中，就会得到「画在左边、点在右边」——本库已经在 `TTyShape`、`TTyTreeView.GetNodeAt`、日期选择器上栽过三次的那个 bug。所以箭头区暂时留在右侧；`tests/test.rtl.pas` 的 `TRtlExclusionTest` 把绘制与命中钉在一起，将来谁要镜像它，必须在同一次提交里把两边一起改，否则测试变红。（`TTyMenuButton` 没有内部命中，整块就是下拉，不受影响。）

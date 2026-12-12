@@ -226,6 +226,8 @@ SideBar.Display := tbdIconOnly;                                                 
 
 **个别工具例外。** 和 `ShowCaptions` / `List` 一样，工具自己写过的 `ShowCaption` / `GlyphLayout` / `GlyphSize` 优先于工具条。并排还是上下只下发给 `TTyToolButton`；条上别的图标按钮（`TTySpeedButton`、`TTyGlyphButton`）只跟着显示或隐藏文字和图标，布局用自己的 `GlyphLayout`。这和 `List` 的范围一致。
 
+<a name="ttytoolbutton"></a>
+
 ### 3.2 TTyToolButton（工具按钮）
 
 对标 LCL 的 `TToolButton`（`comctrls.pp:2103`）。它和工具条**放在同一个单元里**，理由和 LCL 一样：
@@ -475,6 +477,8 @@ BtnTextColor.DropdownPopover := PopColors;
 | `Controller` | `TTyCustomStyleController` | `nil`（使用全局 `TyDefaultController`） | 指定使用哪个样式控制器。 |
 
 > `TTyToolBar` 未跟踪 `FHover` / `FPressed` 等交互状态字段——它是纯容器，仅绘制背景与底部发丝线，本身不参与 `:hover` / `:active`。私有布局字段（`FButtonHeight` / `FButtonSpacing` / `FIndent` / `FWrapable` / `FShowCaptions` / `FFlat` / `FImages` / `FInLayout`）由上表 published 属性驱动，`FInLayout` 是 `AlignControls` 的重入守卫。
+
+<a name="ttytoolseparator"></a>
 
 ### 3.4 TTyToolSeparator（分隔线）
 

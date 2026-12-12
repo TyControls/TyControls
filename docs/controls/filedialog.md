@@ -1,22 +1,35 @@
 # 文件对话框 —— TTyOpenDialog / TTySaveDialog / TTyOpenPictureDialog / TTySavePictureDialog
 
-另有带编码下拉的 `TTyOpenTextFileDialog` / `TTySaveTextFileDialog`（见下文「文本文件对话框」）。
+文件对话框有四组，每组都提供打开和保存组件。
+
+| 类型 | 打开 | 保存 |
+|---|---|---|
+| 普通文件 | [`TTyOpenDialog`](#ttyopendialog) | [`TTySaveDialog`](#ttysavedialog) |
+| 图片 | [`TTyOpenPictureDialog`](#ttyopenpicturedialog) | [`TTySavePictureDialog`](#ttysavepicturedialog) |
+| 通用预览 | [`TTyOpenPreviewDialog`](#ttyopenpreviewdialog) | [`TTySavePreviewDialog`](#ttysavepreviewdialog) |
+| 带编码选择的文本文件 | [`TTyOpenTextFileDialog`](#ttyopentextfiledialog) | [`TTySaveTextFileDialog`](#ttysavetextfiledialog) |
 
 ## 概述
 
-主题化的自绘文件对话框。四个变体由**一个** `TTyFileDialogForm`(`TTyDialog` 子类)靠两个标志
-(`SaveMode` / `PreviewMode`)拼出:左栏的「位置」面板(`TTyShellPlacesView`)+ 文件列表
-([TTyShellListView](shelllistview.md))+ 查找范围([TTyShellComboBox](shellcombobox.md))
-+ 类型过滤([TTyFilterComboBox](filtercombobox.md))—— 加文件名框 + 确定/取消组装进对话框。图片变体右侧
-多一个 [TTyImage](image.md) 预览窗格。**零新增主题 token**。
+主题化的自绘文件对话框。基础窗体 `TTyFileDialogForm` 由 `SaveMode` 和 `PreviewMode` 决定是打开还是保存，以及是否显示预览。主要控件包括左栏「位置」面板（`TTyShellPlacesView`）、文件列表（[TTyShellListView](shelllistview.md)）、查找范围（[TTyShellComboBox](shellcombobox.md)）、类型过滤（[TTyFilterComboBox](filtercombobox.md)）和文件名框。图片与通用预览变体在右侧使用 [TTyPreviewBox](previewbox.md)。
 
 左栏从 4.0 起是「位置」面板:常用文件夹、应用固定的文件夹、最近去过的文件夹、各个盘,点一下就到,
 和现在各平台自己的文件对话框一样。3.x 的目录树([TTyShellTreeView](shelltreeview.md))还在,
 把 `LeftPane` 设成 `fdpFolderTree` 就换回来。详见下文「位置」。
 
-三层 API 对齐 LCL 的 `TOpenDialog`/`TSaveDialog`/`TOpenPictureDialog`/`TSavePictureDialog`。
+三层 API 对齐 LCL 的 `TOpenDialog`/`TSaveDialog`/`TOpenPictureDialog`/`TSavePictureDialog`。[经典文件对话框示例](../../examples/classic/filedialog/filedialog_example.lpi)演示了全部八个组件。
 
 ## 用法
+
+<a name="ttyopendialog"></a>
+
+**打开文件 · `TTyOpenDialog`**。用 `Filter` 设置可选类型，用 `InitialDir` 设置起始目录。调用 `Execute` 确认后从 `FileName` 读路径。若在 `Options` 中打开 `ofAllowMultiSelect`，从 `Files` 读全部路径。
+
+<a name="ttysavedialog"></a>
+
+**保存文件 · `TTySaveDialog`**。用 `FileName` 预填名称，用 `DefaultExt` 为省略扩展名的文件名补后缀。若要在文件已存在时询问是否覆盖，在 `Options` 中添加 `ofOverwritePrompt`。调用 `Execute` 确认后，由应用按返回的路径写文件。
+
+这两个组件都位于 `tyControls.Dialogs.FileDialog`。如需让列表跟随当前目录的外部改动，见[自动刷新](#自动刷新)。
 
 **全局函数(最省事)**:
 ```pascal
@@ -29,7 +42,7 @@ begin
     OpenFile(fn);                         // fn = 选中的文件
 
   if TySaveDialog(fn, '文本 (*.txt)|*.txt', 'txt') then
-    SaveFile(fn);                         // fn 已补默认扩展名、已过覆盖确认
+    SaveFile(fn);                         // 省略扩展名时自动补 .txt
 
   if TyOpenPictureDialog(fn) then         // 默认图片过滤器 + 右侧预览
     LoadImage(fn);
@@ -74,9 +87,6 @@ if Dlg.Execute then
 | `OnHelpClicked` | 点了「帮助」按钮(`ofShowHelp` 时才有),`Sender` 是对话框组件。 |
 | `BuildForm: TTyFileDialogForm` | `Execute` 要显示的那个窗体(已按属性设好、已加帮助按钮、事件已转发),不显示;调用方负责释放。 |
 | `ApplyResult(AOK, AFileName, AFiles)` | `Execute` 在窗体关闭后做的事:确定时取结果,再按 `ofNoResolveLinks`、`ofNoChangeDir`、`ofExtensionDifferent` 收尾。自己用 `BuildForm` 显示窗体的,关闭后调它。 |
-
-四个组件类:`TTyOpenDialog`(F/F)、`TTySaveDialog`(T/F)、`TTyOpenPictureDialog`(F/T)、
-`TTySavePictureDialog`(T/T),只覆写 `SaveMode`/`PreviewMode`/默认过滤器。
 
 ### 浏览时
 
@@ -276,13 +286,29 @@ LCL 的默认值是 `[ofEnableSizing, ofViewDetail]`,这里仍是 `[]`:这两个
 - **打开时焦点在文件名框**(打开和保存都是),可以直接输入文件名。Tab 按排布的顺序走:查找范围、视图、
   左栏(位置面板或目录树)、文件列表、文件名、文件类型,最后才是按钮(#243,3.0.5;之前焦点在「打开」按钮上,文件类型排在文件名前面)。
 - **Save 存名解析**(`TyFileDialogResolveName` → `TyFsResolveSaveName`):裸名对当前目录展开,无扩展名补 `DefaultExt`,已有扩展名不动。
-- **图片预览**:选中图片时 `TTyImage.Picture.LoadFromFile`(`try/except`,读不了清空),`Proportional+Center` 缩放适配;
-  跨平台(PNG/JPG/BMP/GIF)。
+## 图片对话框
+
+<a name="ttyopenpicturedialog"></a>
+
+**打开图片 · `TTyOpenPictureDialog`**。选中现有文件时，右侧显示图片预览。调用 `Execute` 确认后从 `FileName` 读取选中的路径，再由应用加载图片。多选用法与普通打开对话框相同。
+
+<a name="ttysavepicturedialog"></a>
+
+**保存图片 · `TTySavePictureDialog`**。浏览已有文件时也可预览图片。给组件设置 `DefaultExt` 可补扩展名。调用 `Execute` 确认后，由应用按返回的路径和所需格式写图片。
+
+两者均位于 `tyControls.Dialogs.FileDialog`，默认过滤列表包含 PNG、JPG/JPEG、BMP、GIF 和「所有文件」。预览只显示图片，文本等无法作为图片打开的文件显示占位提示。只需要路径时也可用 `TyOpenPictureDialog(FileName)` 或 `TySavePictureDialog(FileName)`。
 
 ## 通用预览对话框
 
-`TTyOpenPreviewDialog` / `TTySavePreviewDialog` —— 右侧预览框默认支持**图片 + 文本**,并可经
-`OnPreview` 事件自定义:
+<a name="ttyopenpreviewdialog"></a>
+
+**打开文件并预览 · `TTyOpenPreviewDialog`**。可在右侧预览选中的图片或文本，确认后读取 `FileName`。
+
+<a name="ttysavepreviewdialog"></a>
+
+**保存文件并预览 · `TTySavePreviewDialog`**。浏览已有文件时可使用相同的预览窗格，确认后取得保存路径。
+
+两者均位于 `tyControls.Dialogs.FileDialog`。可在 `OnPreview` 中为应用自己的文件格式提供预览。
 
 ```pascal
 Dlg := TTyOpenPreviewDialog.Create(Self);
@@ -305,14 +331,17 @@ end;
 全库一套预览机制。自定义 = 交出 bitmap/text(`APreview.ShowImage`/`ShowText`/`ShowMessage`),低层
 `APreview.OnPaintPreview` 兜底。
 
-六个组件:普通 `TTyOpenDialog`/`TTySaveDialog`、图片 `TTyOpenPictureDialog`/`TTySavePictureDialog`
-(对齐 LCL)、通用预览 `TTyOpenPreviewDialog`/`TTySavePreviewDialog`(加值)。
-
 ## 文本文件对话框
 
-`TTyOpenTextFileDialog` / `TTySaveTextFileDialog`(`tyControls.Dialogs.TextFile`,4.0)对应 VCL 的
-`TOpenTextFileDialog` / `TSaveTextFileDialog`:普通的打开 / 保存对话框,文件名下面多一行「编码:」下拉,
-和「文件类型」对齐。对话框只负责问,按什么编码读写文件由程序自己做。
+<a name="ttyopentextfiledialog"></a>
+
+**打开文本文件 · `TTyOpenTextFileDialog`**。调用 `Execute` 确认后，读取 `FileName` 和 `EncodingIndex`，再按选中的编码读取文件。
+
+<a name="ttysavetextfiledialog"></a>
+
+**保存文本文件 · `TTySaveTextFileDialog`**。调用 `Execute` 确认后，按返回的路径和编码写文件。
+
+两者均位于 `tyControls.Dialogs.TextFile`（4.0），对应 VCL 的 `TOpenTextFileDialog` 和 `TSaveTextFileDialog`。编码下拉位于「文件名」下方，与「文件类型」对齐。
 
 | 属性 | 默认值 | 说明 |
 |---|---|---|

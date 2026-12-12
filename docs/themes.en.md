@@ -2,21 +2,20 @@
 
 > 中文版见 [themes.md](themes.md)。
 
-TyControls ships **12 themes compiled into the binary** (no `.tycss` files to distribute): 11 curated dual-mode designer palettes plus `system` (follows the OS accent color). You can use these directly or load your own themes.
+TyControls includes **17 built-in themes**. You can switch between them by name without distributing any `.tycss` files. The repository also includes optional color palettes you can load from disk.
 
 ## Usage
 
 ```pascal
 uses tyControls.Controller, tyControls.BuiltinThemes;
 
-TyRegisterBuiltinThemes;              // register all 12 (call once at startup)
-Controller.ThemeName := 'dracula';   // switch built-in theme by name
-Controller.Mode := 'dark';           // light/dark: 'light' | 'dark'
-// or follow the OS (= auto):
-Controller.Follow := tfFollowSystem;
+TyRegisterBuiltinThemes;   // Call once at startup
+Controller.ThemeName := 'fluent';
+Controller.Follow := tfManual;
+Controller.Mode := 'dark';
 ```
 
-**Light / dark / follow-system is a controller axis** (`Mode` / `Follow`), orthogonal to which theme is selected. Every built-in theme has both a light and a dark side, so any theme can be light, dark, or OS-following:
+Choose a theme with `ThemeName` and set its appearance with `Follow` and `Mode`. The `classic` theme keeps its original light colors in both modes.
 
 | Want | Set |
 |------|------|
@@ -24,21 +23,32 @@ Controller.Follow := tfFollowSystem;
 | Dark | `Follow := tfManual; Mode := 'dark'` |
 | Follow the OS | `Follow := tfFollowSystem` (the OS decides light/dark; the `system` theme follows the OS accent color too) |
 
-Following the OS works on Windows, macOS and Qt5 / Qt6; GTK2 / GTK3 cannot read the desktop appearance — see [known issues](known-issues.en.md).
+Following the system appearance works on Windows, macOS, Qt5, and Qt6. For GTK2 and GTK3, see [known issues](known-issues.en.md).
 
-Switching themes keeps the current `Mode` (a REPLACE load does not reset the active mode).
+Switching themes preserves the current `Mode`.
 
-## Theme list (12)
+## Built-in themes
 
-`default` (neutral blue) · `one` (Atom One) · `dracula` · `nord` · `solarized` · `gruvbox` · `github` · `catppuccin` · `tokyonight` · `monokai` · `material` · `system` (OS accent)
+`TyBuiltinThemeNames` returns `default` (the neutral base), `system` (the system accent color), and the 15 themes in [themes/builtin/](../themes/builtin/).
 
-Each theme only sets 5 seed colors (accent / surface / on-surface / border / danger); everything else (hover / active / on-accent / focus-ring / selection / …) is derived by the engine at resolve time, and `on()` picks a black or white foreground per color automatically.
+`adwaita` · `aero` · `antdesign` · `bootstrap` · `breeze` · `classic` · `fluent` · `macos` · `material3` · `office` · `showcase` · `ubuntu` · `win10` · `win11` · `xp`
 
-The palettes use the official color values of the respective open-source projects (One/Atom, Dracula + Alucard, Nord, Solarized, Gruvbox, GitHub Primer, Catppuccin Latte/Mocha, Tokyo Night Day/Night, Monokai Pro, Material), most of them MIT-licensed; only the color values are borrowed, with thanks.
+## Optional color palettes
 
-> There is no separate static dark theme in the 12 — any theme plus `Mode := 'dark'` is one. If you just want a single fixed dark look, pick `default` and switch to dark.
+The 10 files in [themes/palettes/](../themes/palettes/) import [auto.tycss](../themes/auto.tycss) and override five colors for each mode. Distribute the palettes you use with `auto.tycss`, keeping the same directory structure.
 
-### The dark-mode contract for structural skins
+`catppuccin` · `dracula` · `github` · `gruvbox` · `material` · `monokai` · `nord` · `one` · `solarized` · `tokyonight`
+
+Add `tyControls.ThemeRegistry` to `uses`. From the project root, register the files by name and select a palette as follows.
+
+```pascal
+TyRegisterThemeDir('themes/palettes');
+Controller.ThemeName := 'dracula';
+```
+
+With thanks to One/Atom, Dracula and Alucard, Nord, Solarized, Gruvbox, GitHub Primer, Catppuccin Latte and Mocha, Tokyo Night Day and Night, Monokai Pro, and Material for the color values.
+
+## The dark-mode contract for structural skins
 
 Structural skins (`themes/builtin/*.tycss`: aero / classic / xp / win11 / …) only override the typeKeys they declare; every other control falls back to the base layer, whose three seeds (`--surface` / `--on-surface` / `--border`) always switch with `Mode`. A skin's `@mode dark` block therefore has exactly two legal shapes:
 
@@ -60,7 +70,7 @@ TyRegisterThemeFile('mine', 'themes/my.tycss');
 Controller.ThemeName := 'mine';
 
 // A CSS string works too (no file dependency):
-TyRegisterThemeCss('inline', 'TyButton { background:#1E66F5; } ...');
+TyRegisterThemeCss('inline', 'TyButton { background: #1E66F5; }');
 Controller.ThemeName := 'inline';
 ```
 
@@ -110,4 +120,4 @@ TyHostPaletteProbe := @MyPalette;
 ## Demo
 
 
-The top of `examples/classic/demo` is a complete theming UI: a theme dropdown (12 built-ins plus "Custom…" file picking), a three-state appearance switch (light / dark / follow system), and a random-theme button.
+The [classic demo](../examples/classic/demo/) lists the built-in themes and any extra themes found in the demo’s theme directory. Open a custom file, switch between light, dark, and system appearance, or try a theme at random.

@@ -11,12 +11,13 @@
 | 数值 | `TTyDBNumericEdit`、`TTyDBCurrencyEdit`、`TTyDBSpinEdit`、`TTyDBFloatSpinEdit` | 同名基础控件 | 无（LCL 只能拿文本框绑数值字段） |
 | 选择 | `TTyDBCheckBox`、`TTyDBRadioGroup`、`TTyDBToggleSwitch`、`TTyDBSegmented`、`TTyDBRating` | 同名基础控件 | `TDBCheckBox`、`TDBRadioGroup`；后三个 LCL 没有 |
 | 列表 | `TTyDBComboBox`、`TTyDBListBox`、`TTyDBLookupComboBox`、`TTyDBLookupListBox` | `TTyComboBox`、`TTyListBox`；查找控件建在前两个 DB 控件上 | `TDBComboBox`、`TDBListBox`、`TDBLookupComboBox`、`TDBLookupListBox` |
-| 其他 | `TTyDBImage`、`TTyDBDateTimePicker`、`TTyDBCalendar`、`TTyDBNavigator` | `TTyImage`、`TTyDateTimePicker`、`TTyCalendar`；导航条是独立的自绘控件 | `TDBImage`、`TDBDateTimePicker`、`TDBCalendar`、`TDBNavigator` |
+| 其他 | `TTyDBImage`、`TTyDBDateTimePicker`、`TTyDBCalendar`、`TTyDBNavigator` | 图片和导航条是独立的自绘控件；日期控件建在 `TTyDateTimePicker`、`TTyCalendar` 上 | `TDBImage`、`TDBDateTimePicker`、`TDBCalendar`、`TDBNavigator` |
+| 重复记录面板 | `TTyDBCtrlGrid` | 独立的自绘控件 | `TDBCtrlGrid`（VCL） |
 | 表格 | `TTyDBGrid` | `TTyStringGrid` | `TDBGrid` |
 
-数据表格不绑单个字段，而是绑整个数据集，用法自成一套，单独写在 [dbgrid.md](dbgrid.md)；本页其余部分讲的是另外 21 个控件。
+数据表格和重复记录面板都绑定整个数据集，用法分别见 [TTyDBGrid](dbgrid.md) 和 [TTyDBCtrlGrid](dbctrlgrid.md)。本页讲解其余 22 个控件，包括 21 个字段控件和导航条。
 
-完整的演示见 [examples/classic/dbcontrols](../../examples/classic/dbcontrols/)：21 个绑字段的控件放在同一个窗体上，绑一张内存表（`TBufDataset`，不用数据库），旁边一列 `TTyDBText` 显示当前记录的原始字段值，方便对照。
+完整的演示把 21 个字段控件绑定到同一张内存表（`TBufDataset`）。旁边一列 `TTyDBText` 显示当前记录的原始字段值，方便对照。[examples/classic/dbcontrols](../../examples/classic/dbcontrols/)
 
 ---
 
@@ -25,7 +26,7 @@
 | 项目 | 值 |
 |---|---|
 | 运行期包 | `tycontrols_db.lpk`（仓库根目录），依赖 `tycontrols`、`FCL`、`LCL` |
-| 单元 | `tyControls.DB.Edits`（文本与数值 8 个）、`tyControls.DB.Choices`（选择 5 个）、`tyControls.DB.Lists`（列表 4 个）、`tyControls.DB.Image`、`tyControls.DB.DateTime`（日期 2 个）、`tyControls.DB.Navigator`、`tyControls.DB.Grid`（数据表格）；另有 `tyControls.DB.Common`（共用的小函数）、`tyControls.DB.StrConsts`（导航条的提示文字） |
+| 单元 | `tyControls.DB.Edits`（文本与数值 8 个）、`tyControls.DB.RichEdit`、`tyControls.DB.Choices`（选择 5 个）、`tyControls.DB.Lists`（列表 4 个）、`tyControls.DB.Image`、`tyControls.DB.DateTime`（日期 2 个）、`tyControls.DB.Navigator`、`tyControls.DB.Grid`（数据表格）、`tyControls.DB.CtrlGrid`（重复记录面板）、`tyControls.DB.Common`（共用的小函数）、`tyControls.DB.StrConsts`（导航条的提示文字） |
 | 组件面板 | `TyControls Data Controls` 页 |
 
 不用另外安装：设计期包 `tycontrols_dt.lpk` 依赖 `tycontrols_db`，装好设计期包，面板上就有这一页。往窗体上拖一个 DB 控件时，IDE 会把 `tycontrols_db` 加进工程的依赖；不用这些控件的工程照旧只依赖 `tycontrols`。
@@ -71,6 +72,7 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 | 控件 | 写回时机 |
 |---|---|
 | 编辑框、数值框、多行编辑框、组合框、列表框、日期时间框、日历 | 按 Enter（`EditingDone`）、离开控件，或别处 `Post` |
+| 富文本框 | `EditingDone`、离开控件，或别处 `Post` |
 | 复选框、开关、单选组、分段、评分、两个查找控件、图片 | 改的那一刻就写进记录（数据集同时进入编辑），由 `Post` / `Cancel` 决定去留 |
 
 在编辑中按 Esc，控件回到字段的值。组合框有一点特别（照 LCL）：如果是它让记录进入编辑的，Esc 直接取消整条记录。选择类控件改了就已经写进记录，Esc 没有东西可退，要撤销用数据集的 `Cancel`（导航条上的 ✕）。
@@ -85,13 +87,25 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 
 ### 文本
 
-- **`TTyDBEdit`**：获得焦点并且可以编辑时显示 `Field.Text`，其余时候显示 `Field.DisplayText`（比如带 `DisplayFormat` 的数值字段，没焦点时显示格式化后的样子）。写回 `Field.Text := Text`。字符串字段、`MaxLength` 为 0 时取字段的 `Size`；程序在绑定之后自己设的 `MaxLength` 保留，换行、换字段都不会被字段的 `Size` 盖掉。对齐方式跟字段的 `Alignment`。
-- **`TTyDBMaskEdit`**：`CustomEditMask` 为 False（默认，照 LCL）时用字段的 `EditMask`，为 True 时用控件自己的 `EditMask`。字段的掩码解析不了（比如一个可编辑位都没有）就不套掩码，不报错。
-- **`TTyDBMemo`**：备注（blob）字段用 `AsString` 装载，字段有 `OnGetText` / `OnSetText` 时用 `Text`。`AutoDisplay` 为 False 时先显示 `(字段名)` 这样的占位，按 Enter（或调用 `LoadMemo`）才装载，适合一屏显示很多大文本的场合。
-- **`TTyDBRichEdit`**：用 `DataSource`、`DataField` 绑定字段。备注或 blob 字段中的 RTF 保留格式，字符串字段读写纯文本。对备注和 blob 可用 `PlainText = True` 保存纯文本。关闭 `AutoDisplay` 时，按 Enter、双击或调用 `LoadMemo` 后才显示内容。`ReadOnly` 可禁止编辑，编辑完成或数据集提交时写回字段。
-- **`TTyDBText`**：只读，显示 `Field.DisplayText`。设计期没绑字段时显示自己的 `Name`，运行时为空。`ShowAccelChar` 默认 `False`(和 VCL 的 `TDBText` 一样，LCL 的是 `True`):字段值里的 `&` 照原样显示，不当成快捷键标记;`EllipsisPosition` 可以让放不下的值以 `...` 结尾。
+- <a name="ttydbedit"></a>**`TTyDBEdit`**：获得焦点并且可以编辑时显示 `Field.Text`，其余时候显示 `Field.DisplayText`（比如带 `DisplayFormat` 的数值字段，没焦点时显示格式化后的样子）。写回 `Field.Text := Text`。字符串字段、`MaxLength` 为 0 时取字段的 `Size`；程序在绑定之后自己设的 `MaxLength` 保留，换行、换字段都不会被字段的 `Size` 盖掉。对齐方式跟字段的 `Alignment`。
+- <a name="ttydbmaskedit"></a>**`TTyDBMaskEdit`**：`CustomEditMask` 为 False（默认，照 LCL）时用字段的 `EditMask`，为 True 时用控件自己的 `EditMask`。字段的掩码解析不了（比如一个可编辑位都没有）就不套掩码，不报错。
+- <a name="ttydbmemo"></a>**`TTyDBMemo`**：备注（blob）字段用 `AsString` 装载，字段有 `OnGetText` / `OnSetText` 时用 `Text`。`AutoDisplay` 为 False 时先显示 `(字段名)` 这样的占位，按 Enter（或调用 `LoadMemo`）才装载，适合一屏显示很多大文本的场合。
+- <a name="ttydbtext"></a>**`TTyDBText`**：只读，显示 `Field.DisplayText`。设计期没绑字段时显示自己的 `Name`，运行时为空。`ShowAccelChar` 默认 `False`(和 VCL 的 `TDBText` 一样，LCL 的是 `True`):字段值里的 `&` 照原样显示，不当成快捷键标记;`EllipsisPosition` 可以让放不下的值以 `...` 结尾。
+
+### TTyDBRichEdit
+
+把 `DataSource`、`DataField` 绑定到备注或 BLOB 字段，并用 `PlainText = False` 保存 RTF。读取时按字段内容自动识别 RTF 或纯文本；旧的纯文本记录会在用户编辑并提交后保存为 RTF。用 `PlainText = True` 可指定保存纯文本。字符串字段始终只写回纯文本。示例中的 `RichNote` 绑定到 `ftMemo` 字段，保留每条记录的文本格式。
+
+较大的备注或 BLOB 可设 `AutoDisplay = False`。切换记录时显示字段标题，按 Enter、双击或调用 `LoadMemo` 后加载文档。输入、粘贴、修改格式都会标记记录已修改，离开控件或调用数据集的 `Post` 时写回。编辑时按 Esc 可重新显示字段的值，设 `ReadOnly = True` 可禁止编辑。富文本编辑器的通用属性见 [TTyRichEdit](richedit.md)。
 
 ### 数值
+
+| 控件 | 绑定示例与常用属性 |
+|---|---|
+| <a name="ttydbnumericedit"></a>`TTyDBNumericEdit` | 工时等一般数值字段。用 `Decimals` 设置小数位数。 |
+| <a name="ttydbcurrencyedit"></a>`TTyDBCurrencyEdit` | 薪资等金额字段。用 `CurrencySymbol` 设置显示的货币符号。 |
+| <a name="ttydbspinedit"></a>`TTyDBSpinEdit` | 年限等整数字段。用 `Increment` 设置每次微调的步长。 |
+| <a name="ttydbfloatspinedit"></a>`TTyDBFloatSpinEdit` | 身高等小数字段。可同时设置 `Increment` 和 `Decimals`。 |
 
 `TTyDBNumericEdit`、`TTyDBCurrencyEdit`、`TTyDBFloatSpinEdit`、`TTyDBSpinEdit` 按字段的类型用 `AsFloat`、`AsCurrency` 或 `AsInteger` 读写，**不经过文本**，所以系统小数点是逗号的环境里也不会读错。字段里的值超出 `MinValue`..`MaxValue` 时按范围显示；用户不动它就不写回，字段保持原值；用户一改，写回去的是范围内的值。
 
@@ -99,27 +113,32 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 
 ### 选择
 
-- **`TTyDBCheckBox`**：布尔字段走 `AsBoolean`。其他字段按 `ValueChecked` / `ValueUnchecked` 匹配字段文本：可以用 `;` 分隔多个词（如 `'Y;Yes'`），比较不分大小写，写回时用第一个词。默认值和 LCL 一样是 `BoolToStr(True)` / `BoolToStr(False)`，即 `'-1'` / `'0'`。程序设 `State` 或 `Checked` 也算编辑，马上写进记录，和 LCL 的 `TDBCheckBox` 相同。
-- **`TTyDBToggleSwitch`**：值的对应规则同复选框，没有灰态。程序设 `Checked` 或调用 `Toggle` 也算编辑。
-- **`TTyDBRadioGroup`、`TTyDBSegmented`**：第 i 项对应 `Values[i]`，`Values` 这一行为空时用 `Items[i]` 本身（照 LCL）。按 `Field.Text` 找到对应项选中，写回 `Field.Text`。字段值不在列表里就什么都不选（`ItemIndex = -1`）。程序改了 `Items`（比如打开数据集之后才填），会按字段的值重新选中。public 的 `Value` 可以直接读写当前值。程序设 `ItemIndex` / `Value` 也算编辑，马上写进记录，这一点和 LCL 的 `TDBRadioGroup` 相同。
-- **`TTyDBRating`**：数值字段，`AsFloat`。`AllowHalf` 关着时只显示、只写整星：字段里的 3.5 显示成 4，改了才写回。程序设 `Value` 也算编辑。绑定之后改 `AllowHalf`，按新的精度重新显示字段的值。
+- <a name="ttydbcheckbox"></a>**`TTyDBCheckBox`**：布尔字段走 `AsBoolean`。其他字段按 `ValueChecked` / `ValueUnchecked` 匹配字段文本：可以用 `;` 分隔多个词（如 `'Y;Yes'`），比较不分大小写，写回时用第一个词。默认值和 LCL 一样是 `BoolToStr(True)` / `BoolToStr(False)`，即 `'-1'` / `'0'`。程序设 `State` 或 `Checked` 也算编辑，马上写进记录，和 LCL 的 `TDBCheckBox` 相同。
+- <a name="ttydbtoggleswitch"></a>**`TTyDBToggleSwitch`**：值的对应规则同复选框，没有灰态。程序设 `Checked` 或调用 `Toggle` 也算编辑。
+- <a name="ttydbradiogroup"></a>**`TTyDBRadioGroup`**、<a name="ttydbsegmented"></a>**`TTyDBSegmented`**：两者都从一组固定选项中选一个值。需展示一组单选按钮时用 `TTyDBRadioGroup`，需用分段按钮切换时用 `TTyDBSegmented`。第 i 项对应 `Values[i]`，`Values` 这一行为空时用 `Items[i]` 本身（照 LCL）。按 `Field.Text` 找到对应项选中，写回 `Field.Text`。字段值不在列表里就什么都不选（`ItemIndex = -1`）。程序改了 `Items`（比如打开数据集之后才填），会按字段的值重新选中。public 的 `Value` 可以直接读写当前值。程序设 `ItemIndex` / `Value` 也算编辑，马上写进记录，这一点和 LCL 的 `TDBRadioGroup` 相同。
+- <a name="ttydbrating"></a>**`TTyDBRating`**：数值字段，`AsFloat`。`AllowHalf` 关着时只显示、只写整星：字段里的 3.5 显示成 4，改了才写回。程序设 `Value` 也算编辑。绑定之后改 `AllowHalf`，按新的精度重新显示字段的值。
 
 ### 列表
 
-- **`TTyDBComboBox`**：显示 `Field.Text`（选中文字相同的那一项），写回控件的文字。`csDropDown` 下打字立刻进入编辑。程序设 `ItemIndex` 或 `Text` 也算编辑，和给 `TTyDBEdit` 设 `Text` 一样。组合框自己的 `ReadOnly` 只管得到可编辑的输入框，`csDropDownList` 下从列表选的改动会被改回去。
-- **`TTyDBListBox`**：选中 `Items.IndexOf(Field.Text)` 那一项，写回选中项的文字。程序设 `ItemIndex` 不算编辑。
-- **`TTyDBLookupComboBox`、`TTyDBLookupListBox`**：显示 `ListSource` 各行的 `ListField`，把选中行的 `KeyField` 写进 `DataField`；`DataField` 本身是查找字段（`fkLookup`）时用字段自己的定义。选中就写进记录。其他照 LCL：`ListFieldIndex`、`LookupCache`、`ScrollListDataset`（不绑 `DataSource` 时也有效：用户选哪一行，`ListSource` 的数据集就移到哪一行，可以拿来做主从表）、`KeyValue`（public，选中行的键；设它只选中行、不改字段，用于不绑 `DataSource` 当普通列表用的场合）、`EmptyValue` / `DisplayEmpty`（列表第一行放一个代表 `EmptyValue` 的空项）、`NullValueKey`（一个快捷键，按下就把字段清成 NULL，0 表示不用）。查找表增删行，列表跟着变。
+- <a name="ttydbcombobox"></a>**`TTyDBComboBox`**：显示 `Field.Text`（选中文字相同的那一项），写回控件的文字。`csDropDown` 下打字立刻进入编辑。程序设 `ItemIndex` 或 `Text` 也算编辑，和给 `TTyDBEdit` 设 `Text` 一样。组合框自己的 `ReadOnly` 只管得到可编辑的输入框，`csDropDownList` 下从列表选的改动会被改回去。
+- <a name="ttydblistbox"></a>**`TTyDBListBox`**：选中 `Items.IndexOf(Field.Text)` 那一项，写回选中项的文字。程序设 `ItemIndex` 不算编辑。
+- <a name="ttydblookupcombobox"></a>**`TTyDBLookupComboBox`**、<a name="ttydblookuplistbox"></a>**`TTyDBLookupListBox`**：前者在下拉框显示查找结果，后者直接显示列表。两者都显示 `ListSource` 各行的 `ListField`，把选中行的 `KeyField` 写进 `DataField`；`DataField` 本身是查找字段（`fkLookup`）时用字段自己的定义。选中就写进记录。其他照 LCL：`ListFieldIndex`、`LookupCache`、`ScrollListDataset`（不绑 `DataSource` 时也有效：用户选哪一行，`ListSource` 的数据集就移到哪一行，可以拿来做主从表）、`KeyValue`（public，选中行的键；设它只选中行、不改字段，用于不绑 `DataSource` 当普通列表用的场合）、`EmptyValue` / `DisplayEmpty`（列表第一行放一个代表 `EmptyValue` 的空项）、`NullValueKey`（一个快捷键，按下就把字段清成 NULL，0 表示不用）。查找表增删行，列表跟着变。
 
   `ListField = 'Name;City'` 会并排显示姓名和城市，每个字段的 `DisplayWidth` 参与列宽计算。启用 `ShowColumnHeaders` 后，列表顶部固定显示各字段的 `DisplayLabel`，点击表头保持当前选中项。列标题使用 `TyGridHeader` 样式。对查找下拉框，当 `ItemWidth` 宽于输入框时，`DropDownAlign` 可指定左对齐、右对齐或居中。
 
 ### 其他
 
-- **`TTyDBImage`**：blob 字段里存图片文件本身的格式（PNG、BMP、JPEG……）。默认在前面加一个扩展名头，格式和 LCL 的 `TDBImage` 一样，两边写的数据可以互相读；`WriteHeader` 为 False 时不加。读的时候有头用头，没有就按内容识别；`OnDBImageRead` / `OnDBImageWrite` 让程序读写自己的头。程序给 `Picture` 赋值、`LoadFromFile`、`Clear` 都算用户的改动，马上写进记录，清空的图写成 NULL。`AutoDisplay`、`QuickDraw`（和 LCL 一样不起作用）、`PictureLoaded`、`LoadPicture` 照 LCL。默认可通过 Tab 取得焦点，Ctrl+C、Ctrl+X、Ctrl+V 分别复制、剪切和粘贴，Delete 清空字段，Enter 装载延迟显示的图片。
-- **`TTyDBDateTimePicker`**：`AsDateTime` 装载；字段里的值超出 `MinDate`..`MaxDate` 时照原样显示（照 LCL），用户不改就不写回；用户改了其中任何一段，整个值按范围收拢再写回。日期字段只写日期部分，时间字段只写时间部分。不能改时下拉日历也打不开。在编辑中按 Esc 回到**字段**的值，而不是获得焦点时的值。
-- **`TTyDBCalendar`**：显示字段的日期，超出 `MinDate`..`MaxDate` 时按范围显示，不抛异常。用户点某一天、用方向键或 PageUp/PageDown 换了日子都算编辑；点选确认、按 Enter / 空格、离开控件或别处 `Post` 时写回。日期时间字段保留原来的时刻。翻月不算编辑。
-- **`TTyDBNavigator`**：一排十个按钮（首条、上一条、下一条、末条、插入、删除、编辑、保存、取消、刷新），类型和名字都用 LCL `DBCtrls` 里的：`VisibleButtons`（默认全部）、`Direction`（横排 / 竖排）、`Hints`、`ShowButtonHints`、`Images`（`Images[Ord(按钮)]` 优先于内置图标）、`ConfirmDelete`（默认 True）、`BeforeAction`、`OnClick`，所以给 `TDBNavigator` 写的窗体属性读进来含义相同。按钮的可用规则照 LCL；刷新在数据集打开且不在编辑中时可用。删除确认是主题化的消息框，经 protected virtual `ConfirmDeleteRecord` 调用，子类可以换掉。从右往左的布局里首条按钮在右边。默认尺寸 241 × 25。
+- <a name="ttydbimage"></a>**`TTyDBImage`**：blob 字段里存图片文件本身的格式（PNG、BMP、JPEG……）。默认在前面加一个扩展名头，格式和 LCL 的 `TDBImage` 一样，两边写的数据可以互相读；`WriteHeader` 为 False 时不加。读的时候有头用头，没有就按内容识别；`OnDBImageRead` / `OnDBImageWrite` 让程序读写自己的头。程序给 `Picture` 赋值、`LoadFromFile`、`Clear` 都算用户的改动，马上写进记录，清空的图写成 NULL。`AutoDisplay`、`QuickDraw`（和 LCL 一样不起作用）、`PictureLoaded`、`LoadPicture` 照 LCL。默认可通过 Tab 取得焦点，Ctrl+C、Ctrl+X、Ctrl+V 分别复制、剪切和粘贴，Delete 清空字段，Enter 装载延迟显示的图片。
+- <a name="ttydbdatetimepicker"></a>**`TTyDBDateTimePicker`**：`AsDateTime` 装载；字段里的值超出 `MinDate`..`MaxDate` 时照原样显示（照 LCL），用户不改就不写回；用户改了其中任何一段，整个值按范围收拢再写回。日期字段只写日期部分，时间字段只写时间部分。不能改时下拉日历也打不开。在编辑中按 Esc 回到**字段**的值，而不是获得焦点时的值。
+- <a name="ttydbcalendar"></a>**`TTyDBCalendar`**：显示字段的日期，超出 `MinDate`..`MaxDate` 时按范围显示，不抛异常。用户点某一天、用方向键或 PageUp/PageDown 换了日子都算编辑；点选确认、按 Enter / 空格、离开控件或别处 `Post` 时写回。日期时间字段保留原来的时刻。翻月不算编辑。
 
-  按住上一条或下一条按钮可连续导航。`RepeatButtons` 默认是 `[nbPrior, nbNext]`，`RepeatDelay` 默认 400 毫秒，`RepeatInterval` 默认 100 毫秒。
+### TTyDBNavigator
+
+把 `DataSource` 设为窗体上其它数据感知控件使用的数据源。导航条提供首条、上一条、下一条、末条、插入、删除、编辑、保存、取消和刷新。浏览界面可把 `VisibleButtons` 设为 `[nbFirst, nbPrior, nbNext, nbLast, nbRefresh]`，只显示导航和刷新按钮。按钮随数据集状态启用，刷新在数据集打开且未在编辑时可用。
+
+`VisibleButtons`、`Direction`（横排或竖排）、`Hints`、`ShowButtonHints`、`Images`、`ConfirmDelete`、`BeforeAction` 和 `OnClick` 与 LCL `DBCtrls` 的对应属性兼容。`Images[Ord(按钮)]` 优先于内置图标。`BeforeAction` 在数据集执行操作前触发，`OnClick` 在操作后触发。`ConfirmDelete` 默认开启，子类可重写 `ConfirmDeleteRecord` 自定义确认，默认用主题消息框。横排从右往左布局时首条按钮在右边。默认尺寸 241 × 25。
+
+按住上一条或下一条按钮可连续导航。`RepeatButtons` 默认是 `[nbPrior, nbNext]`，设为 `[]` 可关闭连发。`RepeatDelay` 默认 400 毫秒，`RepeatInterval` 默认 100 毫秒。
 
 ---
 
@@ -181,7 +200,7 @@ TyDBEdit { background: mix(var(--surface), var(--accent), 6%); }
 
 - **日历能写回。** LCL 的 `TDBCalendar` 从不把连接标记为已修改，用户选的日子 `Post` 时丢掉；`TTyDBCalendar` 会写回。
 - **查找组合框默认 `csDropDownList`**（LCL 默认 `csDropDown`）：查找控件只该选列表里有的值。
-- **导航条不可聚焦。** 十个按钮是控件自己画的矩形，不是子窗口，所以没有 LCL 的 `Options`（`navFocusableButtons`）和 `Flat`，按住上一条 / 下一条也不会连续翻动。
+- **导航条按钮由控件统一自绘。** 外观由主题决定，导航操作通过鼠标完成。按住上一条或下一条可连续导航。
 - **选择类控件和图片改了就写进记录。** LCL 的复选框和查找控件本来如此；LCL 的单选组要等 `EditingDone` 才写，图片要等 `Post`，而且图片在 LCL 里改了也不让数据集进入编辑。这里单选组和图片也是改了就写，开关、分段、评分同样处理。
 - **数据集不能编辑时，程序给复选框设的值事先就拦下。** LCL 的复选框这时先翻转、再改回字段的值，`OnChange` 照样触发；这里和用户点击一样，不翻转，也不触发 `OnChange` / `OnClick`，见 3.4。
 - **数值按数值读写。** LCL 只能用文本框绑数值字段；这里的数值控件用 `AsFloat` / `AsCurrency` / `AsInteger`，不受系统小数点影响。

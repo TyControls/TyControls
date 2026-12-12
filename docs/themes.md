@@ -2,21 +2,20 @@
 
 > English: [themes.en.md](themes.en.md)
 
-TyControls 自带 **12 套编译进二进制的主题**(无需随程序分发 `.tycss`):11 套 curated 双模设计师调色板 + `system`(跟随 OS 强调色)。用户既可直接用内置主题,也可加载自定义主题。
+TyControls 内置 **17 套主题**，可以按名称切换，无需随程序分发 `.tycss` 文件。仓库还提供可从文件加载的调色板。
 
 ## 用法
 
 ```pascal
 uses tyControls.Controller, tyControls.BuiltinThemes;
 
-TyRegisterBuiltinThemes;              // 注册 12 套到全局注册表(启动时调用一次)
-Controller.ThemeName := 'dracula';   // 切换内置主题(按名)
-Controller.Mode := 'dark';           // 明/暗:'light' | 'dark'
-// 或跟随系统(= auto):
-Controller.Follow := tfFollowSystem;
+TyRegisterBuiltinThemes;   // 启动时调用一次
+Controller.ThemeName := 'fluent';
+Controller.Follow := tfManual;
+Controller.Mode := 'dark';
 ```
 
-**明 / 暗 / 跟随系统是 controller 的轴**(`Mode` / `Follow`),与「选哪套主题」**正交**——每套内置主题都含 light + dark 两版,任意主题都能切浅色、深色或跟随 OS:
+用 `ThemeName` 选择主题，再用 `Follow` 和 `Mode` 设置明暗模式。`classic` 主题在两种模式下都保留原有的浅色外观。
 
 | 想要 | 设置 |
 |------|------|
@@ -24,21 +23,32 @@ Controller.Follow := tfFollowSystem;
 | 深色 | `Follow := tfManual; Mode := 'dark'` |
 | 跟随系统 | `Follow := tfFollowSystem`(OS 决定浅/深;`system` 主题连强调色也跟 OS) |
 
-跟随系统在 Windows、macOS 和 Qt5 / Qt6 上有效;GTK2 / GTK3 读不到桌面外观,见[已知问题](known-issues.md)。
+Windows、macOS、Qt5 和 Qt6 支持跟随系统外观。GTK2 和 GTK3 的限制见[已知问题](known-issues.md)。
 
-切换主题时当前 `Mode` 会保留(REPLACE 加载不重置激活模式)。
+切换主题时会保留当前的 `Mode`。
 
-## 主题清单(12)
+## 内置主题清单
 
-`default`(中性蓝) · `one`(Atom One) · `dracula` · `nord` · `solarized` · `gruvbox` · `github` · `catppuccin` · `tokyonight` · `monokai` · `material` · `system`(OS 强调色)
+`TyBuiltinThemeNames` 返回 `default`（中性基础主题）、`system`（系统强调色）和 [themes/builtin/](../themes/builtin/) 中的 15 套主题。
 
-每套主题只覆盖 5 个种子色(accent / surface / on-surface / border / danger),其余(hover/active/on-accent/focus-ring/selection/…)由引擎在解析时自动派生;`on()` 自动为每色选黑/白前景字。
+`adwaita` · `aero` · `antdesign` · `bootstrap` · `breeze` · `classic` · `fluent` · `macos` · `material3` · `office` · `showcase` · `ubuntu` · `win10` · `win11` · `xp`
 
-调色板取自各开源项目官方色值(One/Atom、Dracula + Alucard、Nord、Solarized、Gruvbox、GitHub Primer、Catppuccin Latte/Mocha、Tokyo Night Day/Night、Monokai Pro、Material),多为 MIT;此处仅借用色值并致谢。
+## 可选调色板
 
-> 静态深色不在这 12 套里——任意主题 + `Mode := 'dark'` 即可;若只想要一套固定深色,选 `default` 并切深色。
+[themes/palettes/](../themes/palettes/) 下的 10 个文件都导入 [auto.tycss](../themes/auto.tycss)，并为浅色和深色模式各设置五个基础颜色。发布程序时，请将用到的调色板和 `auto.tycss` 按原目录结构一起分发。
 
-### 结构皮肤的深色契约(整窗一致)
+`catppuccin` · `dracula` · `github` · `gruvbox` · `material` · `monokai` · `nord` · `one` · `solarized` · `tokyonight`
+
+在 `uses` 中加入 `tyControls.ThemeRegistry`。下面的示例以项目根目录为当前工作目录，按文件名注册调色板并切换到 `dracula`。
+
+```pascal
+TyRegisterThemeDir('themes/palettes');
+Controller.ThemeName := 'dracula';
+```
+
+调色板的色值取自 One/Atom、Dracula 和 Alucard、Nord、Solarized、Gruvbox、GitHub Primer、Catppuccin Latte 和 Mocha、Tokyo Night Day 和 Night、Monokai Pro、Material，在此致谢。
+
+## 结构皮肤的深色契约(整窗一致)
 
 结构皮肤(`themes/builtin/*.tycss`:aero / classic / xp / win11 / …)只重写**自己声明的 typeKey**,其余控件回落到 base 层,而 base 层的三个种子(`--surface` / `--on-surface` / `--border`,见 `TyBuiltinBaseModeCss`)**始终随 Mode 切换**。因此皮肤的 `@mode dark` 只有两种合法写法:
 
@@ -117,7 +127,7 @@ TyRegisterThemeFile('mine', 'themes/my.tycss');
 Controller.ThemeName := 'mine';
 
 // 也可注册一段内置 CSS 字符串(无文件依赖):
-TyRegisterThemeCss('inline', 'TyButton { background:#1E66F5; } ...');
+TyRegisterThemeCss('inline', 'TyButton { background: #1E66F5; }');
 Controller.ThemeName := 'inline';
 ```
 
@@ -167,4 +177,4 @@ TyHostPaletteProbe := @MyPalette;
 ## demo
 
 
-`examples/classic/demo` 顶部演示了完整换肤 UI:主题下拉(12 套内置 + 「自定义…」文件选择)、外观三态(浅色 / 深色 / 跟随系统)、以及「随机换肤」按钮。
+[综合示例](../examples/classic/demo/)的下拉框列出内置主题和从示例主题目录中读到的额外主题。可以打开自定义主题文件，选择浅色、深色或跟随系统，也可以随机切换主题。

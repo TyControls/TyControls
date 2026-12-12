@@ -5,7 +5,7 @@
 两个**带计算器下拉的编辑框**:尾部一个小按钮(2×2 键盘图标),点它弹出一个 [TTyCalculator](calculator.md);计算结果写回编辑框。
 
 - **TTyCalcEdit** 继承自 [TTyCustomNumericEdit](numericedit.md):数值输入 + 失焦分组格式化 + 限幅,再加计算器下拉。
-- **TTyCalcCurrencyEdit** 继承自 [TTyCustomCurrencyEdit](currencyedit.md):货币符号 + 分组,再加同一个计算器下拉。
+- <a name="ttycalccurrencyedit"></a>**TTyCalcCurrencyEdit** 继承自 [TTyCustomCurrencyEdit](currencyedit.md):货币符号 + 分组,再加同一个计算器下拉。
 
 两者复用同一个 `TTyCalcDropdown` 助手(管理弹层 + 计算器生命周期)和同一个尾部按钮绘制,用的正是 [TTyEdit](edit.md) 的尾部小部件钩子(`RightReserve` / `PaintTrailing` / `TrailingZone`)。
 

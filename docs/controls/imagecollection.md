@@ -6,8 +6,8 @@
 
 | 层 | 类 | 做什么 |
 |----|----|--------|
-| 存储 | `TTyImageCollection`、[[TTyIconFont]](及内置图标包) | 存图:位图放集合,单色矢量字形放图标字体。控件的 `Images` 从不直接指向它们 |
-| 列表 | `TTyVirtualImageList`(及 `TTyLucideImageList`) | 在存储之上排一个有序的名字列表。它是真正的 `TCustomImageList`,控件的 `Images` 只指向它(普通 LCL `TImageList` 也行,但只能按序号用) |
+| 存储 | `TTyImageCollection`、[TTyIconFont](iconfont.md)(及内置图标包) | 存图:位图放集合,单色矢量字形放图标字体。控件的 `Images` 从不直接指向它们 |
+| 列表 | `TTyVirtualImageList`(及 [TTyLucideImageList](lucide.md#ttylucideimagelist)) | 在存储之上排一个有序的名字列表。它是真正的 `TCustomImageList`,控件的 `Images` 只指向它(普通 LCL `TImageList` 也行,但只能按序号用) |
 | 控件 | 所有带 `Images` 的控件 | 用 `Images` + `ImageIndex` / `ImageName` 选图标 |
 
 最常见的用法是:窗体上放一个集合,放一个 `Collection` 指向它、`AutoFill = True` 的列表,控件的 `Images` 指向这个列表。往集合里加图、改名、换图,列表和显示它的控件都会马上跟着变,不用写代码。
@@ -431,7 +431,7 @@ end;
 
 ## 7. 注意事项
 
-- **矢量 vs 光栅:** 单色、需任意缩放的图标放 [[TTyIconFont]](矢量按需光栅化),照片 / 真彩位图放集合(保留 master、按 DPI 缩放);两种都通过 `TTyVirtualImageList` 交给控件。要把一张图当**可视控件**摆到界面上,用 [[TTyImage]]。
+- **选择图像来源**。单色图标可由 [TTyIconFont](iconfont.md) 按需绘制。照片和彩色位图可放入图像集合，保留原图并按 DPI 缩放。两种来源都能通过 `TTyVirtualImageList` 交给控件。若只想在界面上显示一张图，请用 [TTyImage](image.md)。
 - **DPI 感知:** `GetBitmap` / `GetCachedBitmap` / `RenderIndex` / `CachedIndex` 的 `ASizePx` 是**设备(物理)像素**;`TTyVirtualImageList.DefaultSize` 是**逻辑**像素,消费方应自行乘以缩放因子后再传给渲染方法。
 - **宽高比:** 缩放采用 **contain**(整图适配方块,不裁剪),多余区域为透明——非方形 master 会有透明留白带。
 - **永不为 nil / 永不抛异常:** 缺失名字、坏索引、`ASizePx <= 0`、未设 `Collection` 等均安全返回空透明位图(`Draw` 直接安全空操作),消费方可无条件 blit。

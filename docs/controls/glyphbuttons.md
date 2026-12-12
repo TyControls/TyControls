@@ -2,7 +2,7 @@
 
 ## 1. 概述
 
-这三个控件把 [[TTyIconFont]] 的**图标字体字形**和按钮标题配对，全部继承自 [[TTyCustomButton]]（经 `TTyGlyphButtonBase`），共享同一套框架、悬停背景淡入、状态、焦点环与数字角标（主题令牌见 §2，三者**并不共用一个键**）：
+这三个控件把 [TTyIconFont](iconfont.md) 的**图标字体字形**和按钮标题配对，全部继承自 [TTyCustomButton](button.md)（经 `TTyGlyphButtonBase`），共享同一套框架、悬停背景淡入、状态、焦点环与数字角标（主题令牌见 §2，三者**并不共用一个键**）：
 
 | 控件 | 布局 | 典型用途 | 默认尺寸 |
 |------|------|----------|----------|
@@ -10,9 +10,9 @@
 | `TTyGlyphContainerButton` | 大图标在**上**、标题在下 | Ribbon 风格的大按钮 | ~72 × 64（默认字形更大） |
 | `TTySpeedButton` | 图标在左（扁平/工具栏） | 可分组的工具栏切换按钮 | ~32 × 32 |
 
-它们共用一个基类 **`TTyGlyphButtonBase`**（本身不注册到组件面板），基类只做三件事：加上图标字体接线、按 `GlyphLayout` 放置字形、然后把标题交给继承的 `DrawContent` 画在剩余矩形里。字形的光栅化完全委托给 `TTyIconFont.RenderGlyph`（与 [[TTyCharImage]] 完全一致，返回调用方拥有的透明 BGRA 位图，用完释放）。
+它们共用一个基类 **`TTyGlyphButtonBase`**（本身不注册到组件面板），基类只做三件事：加上图标字体接线、按 `GlyphLayout` 放置字形、然后把标题交给继承的 `DrawContent` 画在剩余矩形里。字形的光栅化完全委托给 `TTyIconFont.RenderGlyph`（与 [TTyCharImage](charimage.md) 完全一致，返回调用方拥有的透明 BGRA 位图，用完释放）。
 
-> 三者的框架、`:hover`/`:active`/`:focus`/`:disabled`/`:selected` 状态、悬停背景渐变和角标都由 [[TTyButton]] 的绘制路径**免费**提供；字形默认与标题同色（取解析后的 `TextColor`）。但**主题令牌不是同一个**——见下节。
+> 三者的框架、`:hover`/`:active`/`:focus`/`:disabled`/`:selected` 状态、悬停背景渐变和角标都由 [TTyButton](button.md) 的绘制路径**免费**提供；字形默认与标题同色（取解析后的 `TextColor`）。但**主题令牌不是同一个**——见下节。
 
 ---
 
@@ -24,7 +24,7 @@
 
 | 控件 | `GetStyleTypeKey` 返回值 |
 |------|-----|
-| `TTyGlyphButton` | `'TyButton'`（**继承未重写** —— 它就是一个带图标的普通按钮，框、内边距、各状态与 [[TTyButton]] 完全同义，唯一区别是内容区被切成"字形 + 标题"两块，这个借用是对的） |
+| `TTyGlyphButton` | `'TyButton'`（**继承未重写** —— 它就是一个带图标的普通按钮，框、内边距、各状态与 [TTyButton](button.md) 完全同义，唯一区别是内容区被切成"字形 + 标题"两块，这个借用是对的） |
 | `TTyGlyphContainerButton` | `'TyGlyphContainerButton'`（自己的键） |
 | `TTySpeedButton` | `'TySpeedButton'`（自己的键） |
 
@@ -154,6 +154,10 @@ SaveBtn.DisabledImageName := 'save-off';
 - `WordWrap`：标题在图标旁边（`glLeft` / `glRight`）或下面（`glTop` / `glBottom`）剩下的地方折行；`AutoSize` 的高度把图标算进去。没设 `GlyphSize` 的图标不再撑满按钮高度：并排时一行字高，上下排时 16 像素。
 - `Style = bsCommandLink`：左边画按钮自己的图（`ImageName`、`GlyphName`、`GlyphKind` 或 `Kind` 的图标），没有图才画箭头；设了 `GlyphSize` 就按它的大小，否则按 `--commandlink-glyph-size`。
 
+#### TTyGlyphContainerButton
+
+在 [TTyRibbonGroup](ribbon.md#ttyribbongroup) 中放一个 `TTyGlyphContainerButton`，设置 `Caption`，再用 `Images` 和 `ImageName` 选图。也可以直接指定 `IconFont` 和 `GlyphName`。默认 `GlyphLayout = glTop`，图标位于文字上方，`GlyphSize` 为 24。用 `TyGlyphContainerButton` 选择器可以单独调整这类大按钮的外观。
+
 ### 3.2 `TTySpeedButton` 额外新增
 
 | 属性 | 类型 | 默认值 | 说明 |
@@ -169,7 +173,7 @@ SaveBtn.DisabledImageName := 'save-off';
 |------|------|------|
 | `FindDownButton` | `TTyCustomSpeedButton` | 本按钮所在分组当前被按下的那一个；全部弹起时返回 `nil`，`GroupIndex = 0`（未分组）也返回 `nil`。以前只有"释放兄弟"的写侧、没有读侧，每个 app 都得自己写一遍带类型判断的 `Parent.Controls` 扫描。**作用域分歧要说清楚**：本实现只扫**直接父容器**，与 `UnpressSiblings`、与 LCL 的 `UpdateExclusive`（`include/speedbutton.inc:479-491`，`Parent.Broadcast`）一致；LCL 自己的 `FindDownButton` 却扫整个窗体（`include/speedbutton.inc:81-111`），因而可能返回一个它自己的分组逻辑根本不管的按钮。 |
 
-### 3.3 继承自 [[TTyCustomButton]] 的常用成员
+### 3.3 继承自 [TTyCustomButton](button.md) 的常用成员
 
 `Caption`、`Down`（`:selected` 常驻选中态）、`Default`、`Cancel`、`ModalResult`、`ShowBadge`/`BadgeValue`/`BadgePosition`/`OnBadgeDisplay`（数字角标）、`AnimationsEnabled`（悬停背景渐变）、`Enabled`、`Font`、`Align`、`Anchors`、`StyleClass`、`Controller`、`OnClick` 等——细节见 [button.md](button.md)。
 
@@ -222,7 +226,7 @@ function TyGlyphButtonIconOnlyRect(const AContentRect: TRect; AGlyphPx: Integer)
 
 ## 5. 状态与主题
 
-伪类状态与 [[TTyButton]] 完全一致：`:hover` / `:focus` / `:active` / `:disabled` / `:selected`（由 `Down` 驱动，`TTySpeedButton` 分组用它做单选高亮）。
+伪类状态与 [TTyButton](button.md) 完全一致：`:hover` / `:focus` / `:active` / `:disabled` / `:selected`（由 `Down` 驱动，`TTySpeedButton` 分组用它做单选高亮）。
 
 内建主题让三者与 `TyButton` 共写规则，所以**默认外观就是一个普通按钮**。要改扁平/瓷砖观感，有两条路：
 
@@ -347,8 +351,8 @@ Img.Caption := '保存';
 
 ## 7. 注意事项
 
-- **字形像素需要真实的图标字体（真机）：** 渲染出的字形依赖已加载/安装的图标字体。请通过 [[TTyIconFont]] 的 `FontFile`（Windows 进程私有加载）或在系统安装对应字体族，并把 `FontFamily` 设为该族名。**无头/单元测试环境下没有字体，`RenderGlyph` 返回空透明位图——逻辑正确但画不出可见字形**，属预期；此时按钮仍正常显示标题与框架。
-- **无字形即普通按钮：** `IconFont = nil` 或 `GlyphName` 未映射时，`DrawContent` 干净退化为居中标题的普通 [[TTyButton]]，绝不崩溃。
+- **字形像素需要真实的图标字体（真机）：** 渲染出的字形依赖已加载/安装的图标字体。请通过 [TTyIconFont](iconfont.md) 的 `FontFile`（Windows 进程私有加载）或在系统安装对应字体族，并把 `FontFamily` 设为该族名。**无头/单元测试环境下没有字体，`RenderGlyph` 返回空透明位图——逻辑正确但画不出可见字形**，属预期；此时按钮仍正常显示标题与框架。
+- **无字形即普通按钮：** `IconFont = nil` 或 `GlyphName` 未映射时，`DrawContent` 干净退化为居中标题的普通 [TTyButton](button.md)，绝不崩溃。
 - **`GlyphColor` 哨兵：** 默认 `TyGlyphButtonColorDefault`（全透明 `$00000000`）表示“用主题 `TextColor`”，与标题同色；设为任意其它 `TTyColor`（`$AARRGGBB`）即覆盖。
 - **尺寸随 PPI 缩放：** `GlyphSize` 与字形-标题间隔（`Spacing`，或它为 `-1` 时的主题令牌 `--glyph-button-gap`）都是逻辑像素，渲染时经 `TTyPainter.Scale` 按目标 DPI 缩放。
 - **`TTySpeedButton` 分组：** 单选/互斥在 `SetDown` 里实现（同 Parent 扫描同 `GroupIndex` 的兄弟），因此**代码写 `Down := True`、直接调用 `Click`、用户点击**三条路都会触发分组逻辑；`Enabled = False` 时 `Click` 为空操作（不按下、不影响兄弟）。选中高亮复用 `Down` 的 `:selected` 状态。
@@ -359,7 +363,7 @@ Img.Caption := '保存';
 
 ## 相关
 
-- [[TTyCustomButton]] —— 基类，提供框架、状态、悬停渐变、角标、Default/Cancel/ModalResult。
-- [[TTyIconFont]] —— 图标字体源，`RenderGlyph` 光栅化字形。
-- [[TTyCharImage]] —— 只显示单个字形的叶子图形控件（同样的字形合成机制）。
+- [TTyCustomButton](button.md) —— 基类，提供框架、状态、悬停渐变、角标、Default/Cancel/ModalResult。
+- [TTyIconFont](iconfont.md) —— 图标字体源，`RenderGlyph` 光栅化字形。
+- [TTyCharImage](charimage.md) —— 只显示单个字形的叶子图形控件（同样的字形合成机制）。
 - **右到左镜像：** `GlyphLayout` 的左右一对会翻转（`glLeft` ↔ `glRight`），上下一对不动（`glTop`/`glBottom` 没有阅读方向）。这与 LCL 给 `TBitBtn` 备的 `BidiAdjustButtonLayout`（`buttons.pp:700`）是同一张表，所以 ty 图标按钮和 `TBitBtn` 在同一个右到左窗体上会把图标放在同一侧。尺寸不变，只是三段的顺序变了。

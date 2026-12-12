@@ -1,4 +1,4 @@
-# TTyMenuBar + TTyPopupMenu
+# TTyMenuBar、TTyPopupMenu、TTyImagesMenu 和 TTyMenuEx
 
 ## 1. 概述
 
@@ -31,6 +31,8 @@ uses tyControls.Menu;
 
 ## 3. 属性表
 
+<a name="ttymenubar"></a>
+
 ### 3.1 TTyMenuBar —— 自有 published 属性
 
 | 属性 | 类型 | 默认值 | 说明 |
@@ -42,6 +44,8 @@ uses tyControls.Menu;
 | `AutoHotkeys` | `TTyMenuAutoFlag` | `maManual` | VCL 的 `TMainMenu.AutoHotkeys`。`maAutomatic` 时，顶层项和每个下拉里没有访问键的项自动配上一个，不重复；`maManual` 按标题原样显示。见 [§3.5](#35-ttymenuitem分栏break与自动访问键autohotkeys)。放在菜单栏上，是因为 LCL 的 `TMainMenu` 没有这个属性。 |
 
 > **构造默认值：** `TTyMenuBar.Create` 中设 `Height := 28`，并调用 `TyAccelRegister(Self)` 注册共享 Alt 状态（Alt 键按下/松开时重绘菜单栏以显示助记符下划线）。`TabStop` 默认 `False`：和原生菜单栏一样，点击菜单栏不拿走焦点，焦点留在用户正在编辑的控件上，"编辑"菜单里的命令作用于它。
+
+<a name="ttypopupmenu"></a>
 
 ### 3.2 TTyPopupMenu —— 自有 published 属性
 
@@ -71,6 +75,30 @@ uses tyControls.Menu;
 | `OnMeasureItem` | `TMenu` / `TMenuItem` | `nil` | `procedure(Sender; ACanvas: TCanvas; var AWidth, AHeight: Integer)`。仅在 `OwnerDraw = True` 时触发；入参已按主题默认值预填，处理器可只改一个轴。行高、行顶偏移、命中测试与弹出体测量**全部**采用其结果，所以变高行的绘制位置与点击位置一致。 |
 | `GlyphShowMode` | `TMenuItem` | `gsmApplication` | 该项是否参与左侧图标列：`gsmAlways` 始终画、`gsmNever` 从不画、`gsmApplication` 跟随 `Application.ShowMenuGlyphs`、`gsmSystem` 跟随系统主题（`toShowMenuImages`）。设计期一律显示。逐项生效，一项退出不影响同级其他项。 |
 | `SubMenuImages` / `SubMenuImagesWidth` | `TMenuItem` | `nil` / `0` | 子菜单专属图标源。按 LCL 的 `TMenuItem.GetImageList` 规则**逐项**解析：沿父链找**最近**一个设了 `SubMenuImages` 的祖先，都没有才回落到所属菜单的 `Images`。`SubMenuImagesWidth` 是 96-PPI 下的图像宽度（`0` = 用图像列表自身尺寸）。 |
+
+### TTyImagesMenu
+
+在窗体上放置 `TTyImagesMenu`，把目标控件的 `PopupMenu` 指向它。和 `TTyPopupMenu` 一样，在 `Items` 中编辑菜单项。将 `Images` 设为 [TTyVirtualImageList](imagecollection.md#4-ttyvirtualimagelist-api)、[TTyLucideImageList](lucide.md#ttylucideimagelist) 或 LCL 的 `TImageList`，再为每个菜单项选择从 0 开始的 `ImageIndex`。
+
+例如，图像列表的第一项是保存图标时，把“保存”菜单项的 `ImageIndex` 设为 `0`。若看不到图标，检查该项的 `GlyphShowMode`。已勾选的菜单项会在同一个位置显示勾号或单选标记。
+
+### TTyMenuEx
+
+`TTyMenuEx` 继承 `TTyImagesMenu` 的图标列和菜单项模型，并支持分节标题和侧边横幅。
+
+- 把菜单项的 `Caption` 设为 `-文件`，菜单会显示不可选的“文件”标题。单独的 `-` 仍然表示分隔线。
+- 将 `BannerWidth` 设为正数，并用 `BannerCaption` 设置竖排文字。宽度按 DPI 缩放，默认值 `0` 隐藏横幅。
+
+下面假定窗体上的 `FileMenu` 是 `TTyMenuEx`，`SectionItem` 是其中的标题项，`SaveItem` 是其下方的命令项。
+
+```pascal
+FileMenu.Images := Icons;
+FileMenu.BannerWidth := 24;
+FileMenu.BannerCaption := '文档';
+SectionItem.Caption := '-文件';
+SaveItem.ImageIndex := 0;
+Editor.PopupMenu := FileMenu;
+```
 
 ### 3.3 继承的通用成员
 

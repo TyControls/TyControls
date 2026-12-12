@@ -2,13 +2,13 @@
 
 ## 1. 概述
 
-TyControls 对话框子系统提供一套**自绘、主题化、模态**的对话框解决方案，单元为 `tyControls.Dialogs`。
+TyControls 提供自绘、主题化的对话框，消息框和常用输入对话框位于 `tyControls.Dialogs` 单元。
 
 核心设计原则：
 
 - **自绘**：对话框继承自 `TTyDialog`（`TTyForm` 的子类），外观完全由 `.tycss` 主题驱动，无系统边框。
 - **主题化**：背景色、按钮样式、标题高度等均取自 `TTyStyleController` 令牌，不硬编码任何颜色。
-- **模态**：所有对话框以 `ShowModal` 方式调用，返回 `TModalResult`。
+- **显示方式**：消息、输入、拾取等对话框等待用户确认。查找、替换和进度对话框在非模态窗口中工作。
 - **双层 API**：`Ty`-前缀全局函数是**主要 API**（仿照 LCL `MessageDlg`/`ShowMessage`，一行调用）；`TTyMessage` 非可视组件是**设计期辅助**（在对象检视器中配置后一行 `Execute`）。
 
 ---
@@ -19,13 +19,15 @@ TyControls 对话框子系统提供一套**自绘、主题化、模态**的对�
 |------|-----|
 | 单元 | `tyControls.Dialogs` |
 | 组件面板页 | **TyControls Dialogs** |
-| 组件 | `TTyMessage`（非可视） |
+| 本单元组件 | `TTyMessage`、`TTyInputDialog`、`TTyPasswordDialog`、`TTyTextDialog`、`TTySelectValueDialog`（均为非可视组件） |
 
 ```pascal
 uses tyControls.Dialogs;
 ```
 
 > **注意**：`TyMessage` 全局函数（`TyShowMessage`、`TyMessageDlg` 等）仅需 `uses tyControls.Dialogs`，无需在窗体上放置任何组件。`TTyMessage` 组件是可选的设计期辅助。
+
+<a name="ttyaboutdialog"></a>
 
 ### 关于对话框 · `TTyAboutDialog`
 
@@ -269,6 +271,8 @@ if TyMessageDlg('确定要删除整个文件夹吗？', mtWarning, [mbYes, mbNo]
 
 ---
 
+<a name="ttymessage"></a>
+
 ## 5. TTyMessage — 设计期组件
 
 `TTyMessage` 是一个**非可视组件**（`TComponent` 后裔），在设计器组件面板的 **TyControls Dialogs** 页可以找到它。它将 `TyMessageDlg` 的常用参数封装为 published 属性，便于在对象检视器中配置、在代码中一行调用。
@@ -332,6 +336,8 @@ if MsgConfirmExit.Execute = mrYes then
 
 S2 阶段新增一组**输入类**对话框，均位于 `tyControls.Dialogs` 单元（文件夹选择器另在 `tyControls.Dialogs.SelectPath`）。每个对话框都有对应的全局函数（主要 API）和非可视设计期组件（位于 **TyControls Dialogs** 组件面板页）。
 
+<a name="ttyinputdialog"></a>
+
 ### 8.1 TyInputDialog — 单行文本输入
 
 `TTyInputDialog` / 全局函数 `TyInputQuery` 与 `TyInputBox`：弹出一个带单行文本框的模态对话框，用于获取用户输入的单行字符串。
@@ -351,6 +357,8 @@ name := TyInputBox('新建项目', '项目名称：', 'Untitled');
 ```
 
 设计期：在窗体上放置 `TTyInputDialog`，在对象检视器中设置 `Caption`、`Prompt`、`Value`，代码中调用 `Execute: Boolean`。
+
+<a name="ttypassworddialog"></a>
 
 ### 8.2 TyPasswordDialog — 掩码密码输入
 
@@ -372,6 +380,10 @@ if TyPasswordQuery('修改密码', '请输入新密码：', pwd) then
   ChangePassword(pwd);
 ```
 
+在对象查看器中设置 `Caption`、`Prompt` 和 `PasswordChar`，调用 `Execute`，确认后从 `Value` 读取密码。
+
+<a name="ttytextdialog"></a>
+
 ### 8.3 TyTextDialog — 多行文本输入（可缩放）
 
 `TTyTextDialog` / 全局函数 `TyTextQuery`：可缩放的多行文本输入对话框（基于 `TTyMemo`），适用于备注、描述等较长文本。
@@ -390,6 +402,10 @@ begin
   SaveNote(note);
 end;
 ```
+
+组件的 `Value` 用于预填文本。调用 `Execute` 并确认后，从同一属性读取编辑结果。
+
+<a name="ttyselectvaluedialog"></a>
 
 ### 8.4 TySelectValueDialog — 列表单选
 
@@ -415,6 +431,10 @@ begin
   end;
 end;
 ```
+
+组件使用 `Items` 提供候选项，`ItemIndex` 预选一项。调用 `Execute` 并确认后，`ItemIndex` 为选中的索引。
+
+<a name="ttyselectpathdialog"></a>
 
 ### 8.5 TySelectPathDialog — 文件夹选择器（可缩放）
 
@@ -495,6 +515,8 @@ if DlgRename.Execute then
 
 S3 阶段新增**取色器**与**字体对话框**两个拾取器，取色器位于 `tyControls.Dialogs.Color`，字体对话框位于 `tyControls.Dialogs.Font`（设计期组件在 **TyControls Dialogs** 面板页）。
 
+<a name="ttycolordialog"></a>
+
 ### 9.1 TyColorDialog — 取色器
 
 弹出 HSV 色彩选择对话框，含色相条 + HSV 方块 + 常用色速取网格（[TTyColorGrid](colorgrid.md)，两行 32 色：16 色 VGA 基础色 + 常用色调 + 灰阶）+ RGB / CMYK / Hex 输入框 + Alpha 滑块，所有通道全双向同步：点色块与拖色相条一样，走同一条提交路径。
@@ -559,6 +581,8 @@ if DlgColor.Execute then
   FSavedCustomColors.Assign(DlgColor.CustomColors);
 ```
 
+<a name="ttyfontdialog"></a>
+
 ### 9.2 TyFontDialog — 字体对话框
 
 弹出字体选择对话框，可设置字体族、字号、粗体/斜体/下划线/删除线、颜色（内嵌取色器），并实时预览效果；对话框可拖拽边框缩放。
@@ -620,9 +644,13 @@ if DlgFont.Execute then
 
 ## 10. 非模态对话框 — 查找 / 替换 / 进度（S4）
 
-和上面的模态对话框不同，这几个是**非模态**的：用 `Show` 显示，显示后一直开着，工作靠事件推动。每个都是一个非可视组件，自己持有并反复使用同一个窗口。
+这三个非可视组件各自持有一个可反复显示的非模态窗口。查找和替换调用 `Execute`，进度调用 `Show`。显示窗口后，调用立即返回。
+
+<a name="ttyfinddialog"></a>
 
 ### 查找 / 替换
+
+`TTyFindDialog.Execute` 打开非模态查找窗口后立即返回。用户点击“查找下一个”时，`OnFind` 处理程序读取 `FindText` 和 `Options`，在目标控件中执行查找。
 
 ```pascal
 uses tyControls.Dialogs.Find;
@@ -641,6 +669,8 @@ end;
 // 打开它（非模态，立即返回）：
 FindDlg.Execute;
 ```
+
+<a name="ttyreplacedialog"></a>
 
 `TTyReplaceDialog` 多了 `ReplaceText` 和 `OnReplace`。**「替换」和「全部替换」都触发 `OnReplace`**，用 `frReplaceAll in d.Options` 区分。`Options` 默认 `[frDown]`（向下找）；`TTyReplaceDialog` 默认再加上 `frReplace`、`frReplaceAll`、`frHidePromptOnReplace`。
 
@@ -689,15 +719,21 @@ ReplaceDlg.Options := ReplaceDlg.Options + [frHideEntireScope, frHidePromptOnRep
 
 > **注意**：这里的 `Position` 是 LCL 的 `TPosition` 摆放**策略**（`poScreenCenter`、`poDesigned`……），**不是** LCL `TFindDialog.Position` 那个 `TPoint` 窗口坐标。Ty 的非模态对话框按策略摆放自己，所以 LCL 查找 / 替换代码里 `Position := Point(x, y)` 这样的赋值要改。
 
-### 进度
+<a name="ttyprogressdialog"></a>
+
+### 进度 · `TTyProgressDialog`
+
+在设计器中放置组件，或用 `TTyProgressDialog.Create` 在运行时创建。用 `Caption` 设置窗口标题，`Text` 设置状态文字，`Min` 和 `Max` 设置确定进度的范围（默认 0 到 100）。`Show` 打开窗口并清除上一次的 `Cancelled` 状态。用 `SetProgress` 更新位置和状态文字，或用 `Step` 增加位置（默认加 1）。
 
 ```pascal
 uses tyControls.Dialogs.Progress;
 
 Prog := TTyProgressDialog.Create(Self);
 Prog.Caption := '处理中…';
-Prog.Min := 0; Prog.Max := N; Prog.Cancelable := True;
-Prog.OnCancel := @HandleCancel;   // 这里绝不能 Free Prog——只设个标志或调 Close
+Prog.Min := 0;
+Prog.Max := N;
+Prog.Position := 0;
+Prog.Cancelable := True;
 Prog.Show;
 try
   for i := 0 to N - 1 do
@@ -711,18 +747,17 @@ finally
 end;
 ```
 
-`SetProgress` 会处理消息循环，进度条才能重画、「取消」的点击才收得到。只有确定进度（没有来回滚动的不定进度条）。
+设 `Cancelable := True` 后，点击「取消」、标题栏关闭按钮或按 Esc 会置 `Cancelled` 为 `True` 并触发 `OnCancel`。应用检查该状态来停止工作，再调用 `Close` 关闭窗口。若使用 `OnCancel`，请在回调中保留组件，等当前进度调用返回后再释放它。
+
+窗口显示时，`SetProgress` 会定期重绘并处理消息，使窗口保持可操作。省略文字参数时保留当前 `Text`，要清空可以设 `Text := ''`。`Close` 走 `OnCanClose` 和 `OnClose`，之后仍可读取 `Cancelled`。
 
 ---
 
+<a name="ttyiconbrowserdialog"></a>
+
 ## 11. 图标浏览器 — `TTyIconBrowserDialog` (S5)
 
-一个内嵌图标包有两千来个字形,而对象查看器里的 `GlyphName` 下拉框会把它们**全部**列出来 ——
-完整,但没人会在两千条字符串里滚动着找"保存"那个图标。这个对话框是拿来**看**的:
-带搜索框的网格。
-
-它**不绑定任何具体图标包**:它向 `TTyIconFont` 要 `GlyphNames`,所以手工映射的字体、内嵌包、
-或者同时两个包,它都能浏览。
+`TTyIconBrowserDialog` 位于 `tyControls.Dialogs.IconBrowser`。它把 `IconFont` 提供的字形显示在可缩放的窗口中，支持手工映射的图标字体和内嵌图标包。搜索框按名称做不区分大小写的子串匹配。可以双击图标确认，也可以在网格中用方向键选中后按 Enter。
 
 ### 全局函数
 
@@ -746,6 +781,12 @@ end;
 
 ```pascal
 d := TyBuildIconBrowserDialogFor('', LucideIconFont1, VirtualImageList1);
+try
+  if d.ShowModal = mrOK then
+    PickedGlyph := d.GlyphName;
+finally
+  d.Free;
+end;
 ```
 
 > 显示的是**在列表里的位置**,不是在网格里的位置。网格是过滤过的 —— 用网格位置的话,
@@ -761,6 +802,8 @@ d := TyBuildIconBrowserDialogFor('', LucideIconFont1, VirtualImageList1);
 
 ### 组件
 
+在设计器中将 `TTyIconBrowserDialog` 放到窗体上，关联图标字体。调用 `Execute` 确认后读取 `GlyphName`，取消时保留原值。
+
 | 属性 | 说明 |
 |---|---|
 | `Caption` | 窗口标题;空则用默认 |
@@ -773,3 +816,5 @@ IconBrowserDialog1.IconFont := LucideIconFont1;
 if IconBrowserDialog1.Execute then
   Button1.GlyphName := IconBrowserDialog1.GlyphName;
 ```
+
+[经典对话框示例](../../examples/classic/dialogs/tydialogs.lpi)包含进度和图标浏览器。
