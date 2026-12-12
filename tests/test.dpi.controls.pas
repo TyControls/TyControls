@@ -1,6 +1,6 @@
 unit test.dpi.controls;
 { Single controls that got ONE number wrong at a scaling other than 100%.
-                                                                  (ACTom/TyControls#2)
+                                                                  (TyControls/TyControls#2)
 
   The measuring font and the PPI a control is born with (tests/test.dpi.measurefont) were
   wrong everywhere at once. These were wrong in one place each, and were found by LOOKING:

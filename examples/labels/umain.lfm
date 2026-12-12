@@ -62,7 +62,7 @@ object MainForm: TMainForm
       Top = 112
       Width = 470
       Caption = 'Right-aligned hyperlink (AutoOpen = True opens the browser)'
-      URL = 'https://github.com/ACTom/TyControls'
+      URL = 'https://github.com/TyControls/TyControls'
       Alignment = taRightJustify
     end
     object LblAction: TTyLinkLabel

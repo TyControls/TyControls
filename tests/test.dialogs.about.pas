@@ -1,7 +1,7 @@
 unit test.dialogs.about;
 {$mode objfpc}{$H+}
 interface
-uses Classes, SysUtils, Graphics, Controls, Forms, LCLType, fpcunit, testregistry,
+uses Classes, SysUtils, Math, Graphics, Controls, Forms, LCLType, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes, test.devicescale.support, test.dpi.support,
   tyControls.Base, tyControls.Button, tyControls.ColorMath, tyControls.Controller,
   tyControls.Dialogs.About,
@@ -93,9 +93,9 @@ begin
   Result.Description := 'Cross-platform, skinnable controls for Lazarus.';
   Result.Copyright := '(c) 2025-2026 ACTom';
   Result.License := 'Modified LGPL';
-  Result.Homepage := 'https://github.com/ACTom/TyControls';
-  Result.SupportURL := 'https://github.com/ACTom/TyControls/discussions';
-  Result.IssueURL := 'https://github.com/ACTom/TyControls/issues';
+  Result.Homepage := 'https://github.com/TyControls/TyControls';
+  Result.SupportURL := 'https://github.com/TyControls/TyControls/discussions';
+  Result.IssueURL := 'https://github.com/TyControls/TyControls/issues';
   Result.ReleaseNotes := '3.0.5: the About dialog shows release notes, credits and the license.';
   Result.Credits := 'ACTom and the TyControls contributors';
   Result.LicenseText := 'This library is free software; see COPYING.modifiedLGPL.txt.';
@@ -257,10 +257,10 @@ begin
       AssertTrue('row ' + RowCaption(i), (row <> nil) and row.Visible);
     end;
     AssertEquals('the website row shows the address without its scheme',
-      'github.com/ACTom/TyControls', FindRow(d, rsDlgAboutWebsite).Value);
-    AssertEquals('the support row', 'github.com/ACTom/TyControls/discussions',
+      'github.com/TyControls/TyControls', FindRow(d, rsDlgAboutWebsite).Value);
+    AssertEquals('the support row', 'github.com/TyControls/TyControls/discussions',
       FindRow(d, rsDlgAboutSupport).Value);
-    AssertEquals('the issue row', 'github.com/ACTom/TyControls/issues',
+    AssertEquals('the issue row', 'github.com/TyControls/TyControls/issues',
       FindRow(d, rsDlgAboutReportIssue).Value);
     AssertEquals('the website row''s hint is the whole address', info.Homepage,
       FindRow(d, rsDlgAboutWebsite).URL);
@@ -520,11 +520,13 @@ var d: TTyAboutForm;
     key: Word;
     work: TRect;
 begin
+  work := Screen.PrimaryMonitor.WorkareaRect;
   longDescription := '';
-  for i := 1 to 100 do longDescription := longDescription + 'More about this application' + LineEnding;
+  { Use enough lines to overflow on a tall monitor as well. }
+  for i := 1 to Max(100, (work.Bottom - work.Top) div 8) do
+    longDescription := longDescription + 'More about this application' + LineEnding;
   d := TyBuildAboutDialog('', 'MyApp', '', longDescription, '', '', '');
   try
-    work := Screen.PrimaryMonitor.WorkareaRect;
     AssertTrue('the window stays within the screen', d.Height <= work.Bottom - work.Top);
     page := FindPage(d);
     AssertNotNull('the page scrolls', page);
@@ -1294,7 +1296,7 @@ begin
       AssertEquals(RowCaption(i) + ' is a button', Ord(larButton), Ord(row.AccessibleRole));
       AssertEquals(RowCaption(i) + ' is named by its caption', RowCaption(i), row.AccessibleName);
     end;
-    AssertEquals('the website row says where it goes', 'github.com/ACTom/TyControls',
+    AssertEquals('the website row says where it goes', 'github.com/TyControls/TyControls',
       FindRow(d, rsDlgAboutWebsite).AccessibleDescription);
     AssertEquals('the license row names the license', info.License,
       FindRow(d, rsDlgAboutLicense).AccessibleDescription);

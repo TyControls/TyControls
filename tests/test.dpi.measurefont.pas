@@ -1,5 +1,5 @@
 unit test.dpi.measurefont;
-{ The measuring font and the SCREEN's PPI.                       (ACTom/TyControls#2)
+{ The measuring font and the SCREEN's PPI.                       (TyControls/TyControls#2)
 
   WHAT WENT WRONG. A caption is DRAWN on a TBGRABitmap whose FontHeight is a pixel count,
   MulDiv(Round(size * 96 / 72), APPI, 96). It used to be MEASURED on an LCL TBitmap canvas

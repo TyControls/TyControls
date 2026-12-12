@@ -166,7 +166,7 @@ if ($Opm) {
   $text = [IO.File]::ReadAllText($upd)
   $text = [regex]::Replace($text, '("Version"\s*:\s*")[^"]*(")', "`${1}$lpkVersion`${2}")
   $text = [regex]::Replace($text, '("DownloadZipURL"\s*:\s*")[^"]*(")',
-    "`${1}https://github.com/ACTom/TyControls/releases/download/v$version/TyControls-$version.zip`${2}")
+    "`${1}https://github.com/TyControls/TyControls/releases/download/v$version/TyControls-$version.zip`${2}")
   [IO.File]::WriteAllText($upd, $text, $utf8)
   Write-Host "Wrote $opmZip + TyControls.json; update_TyControls.json now points at v$version" -ForegroundColor Green
 }

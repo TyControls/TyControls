@@ -171,7 +171,7 @@ type
     procedure TestSizingAControlBesideABandWithNoControlLeavesTheRowAlone;
     procedure TestFreeingABandWithNoControlMidDragEndsTheDrag;
     procedure TestABandWithNoControlRunsDownAVerticalBar;
-    // the band model is LOGICAL px; the controls and the pointer are not (ACTom/TyControls#2)
+    // the band model is LOGICAL px; the controls and the pointer are not (TyControls/TyControls#2)
     procedure TestABandsWidthIsLogicalPx;
     procedure TestAGripperDragFollowsThePointerAt175Percent;
     procedure TestAnUnsizedBandIsDraggedFromWhereItIs;

@@ -157,7 +157,7 @@ const
   // line (kept above every 2.2.x, below 3.0.0); 3.0.0 is now the first official release,
   // shipping first as 3.0.0-Beta.
   TyVersion     = '3.0.5';
-  TyHomepageUrl = 'https://github.com/ACTom/TyControls';
+  TyHomepageUrl = 'https://github.com/TyControls/TyControls';
 
   // The same version as numbers code can compare (#206), built the way LCL builds
   // lcl_fullversion: 3.0.5 is 3000500. A project tells versions apart with

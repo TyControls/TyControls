@@ -27,7 +27,7 @@ unit test.dialogfit;
   (TTyDialog.Px) -- each of them, which is the kind of promise one forgotten literal breaks.
   A row given 22 px at a scaling where its control's floor is 39 is this unit's defect exactly,
   so the second sweep asks the same two questions on a simulated 168-PPI desktop
-  (ACTom/TyControls#2). tests/test.dpi.dialogs asks the other one, whether the dialog is its
+  (TyControls/TyControls#2). tests/test.dpi.dialogs asks the other one, whether the dialog is its
   96-PPI self times 1.75.
 
   AND A THIRD QUESTION, ACROSS: IS EACH CONTROL AS WIDE AS WHAT IT SHOWS (#248). The same bet

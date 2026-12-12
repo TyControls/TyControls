@@ -311,7 +311,7 @@ type
       ParentFont is True -- but see the plan before assuming that stays true. }
     procedure ScaleFontsPPI(const AToPPI: Integer; const AProportion: Double); override;
     { ===== HiDPI: THE PPI A CONTROL IS BORN AT, AND WHEN IT LEARNS BETTER =========
-      (ACTom/TyControls#2, the second half. Twin on TTyCustomControl.)
+      (TyControls/TyControls#2, the second half. Twin on TTyCustomControl.)
 
       This library scales with Font.PixelsPerInch, and LCL creates every TFont carrying the
       SCREEN's PPI (font.inc, TFont.Create). Whatever a control works out from that font

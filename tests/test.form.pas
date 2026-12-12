@@ -2008,7 +2008,7 @@ end;
 procedure TTyFormTest.TestTheResizeZoneFollowsTheFormsPPI;
 { The zone is 6 LOGICAL px. It was used as 6 device px wherever the form was, so at 175% the
   edge to grab was a little over half as deep as the one the design asked for -- on a screen
-  where the pointer is no more precise. (ACTom/TyControls#2) }
+  where the pointer is no more precise. (TyControls/TyControls#2) }
 var F: TTyFormAccess;
 begin
   F := TTyFormAccess.CreateNew(nil);
@@ -2311,7 +2311,7 @@ procedure TMaximizedChromeTest.TestTheDragThresholdIsLogicalPx;
 { How far the pointer may wander during a click before it counts as a drag: 4 LOGICAL px.
   As 4 device px it was a little over half of that at 175%, on a screen where a hand is no
   steadier -- so a double-click on a maximized caption tore the window loose instead of
-  restoring it. (ACTom/TyControls#2) }
+  restoring it. (TyControls/TyControls#2) }
 
   function TornLooseBy(APPI, ATravel: Integer): Boolean;
   var F: TTyFormAccess;

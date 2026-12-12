@@ -2,7 +2,7 @@
 
 > 中文: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-Bug reports, suggestions and pull requests are all welcome. Please file issues on [GitHub](https://github.com/ACTom/TyControls/issues), in English or Chinese. The Gitee repository is a mirror.
+Bug reports, suggestions and pull requests are all welcome. Please file issues on [GitHub](https://github.com/TyControls/TyControls/issues), in English or Chinese. The Gitee repository is a mirror.
 
 ## Reporting a bug
 
@@ -18,7 +18,7 @@ Please include:
 
 ## Suggesting a feature
 
-Have a look at the [roadmap](https://github.com/ACTom/TyControls/milestones) first; it may already be planned.
+Have a look at the [roadmap](https://github.com/TyControls/TyControls/milestones) first; it may already be planned.
 
 Tell us what you want to do with it rather than only the solution you have in mind. There is often a better fit for the same need.
 
