@@ -2,7 +2,13 @@
 
 > English: [CONTRIBUTING.en.md](CONTRIBUTING.en.md)
 
-欢迎报告问题、提建议、提交代码。issue 统一提在 [GitHub](https://github.com/ACTom/TyControls/issues),中英文都可以。Gitee 只是镜像。
+欢迎报告问题、提建议、提交代码。控件库的需求和 bug 统一在 [GitHub Issues](https://github.com/TyControls/TyControls/issues) 跟踪，Gitee 是镜像。[官网](https://tycontrols.github.io/)的页面和构建脚本在[独立仓库](https://github.com/TyControls/tycontrols.github.io)维护。
+
+## Issue 流程
+
+1. **先开 issue，再动手。** 每项用户能感知的新功能、行为变更或 bug 修复，都必须在开发前有对应的 GitHub issue。先搜索已有 issue，找到同一需求或问题时直接在原 issue 下补充说明，避免重复建单。
+2. **同一条 issue 的正文必须同时提供中文和英文。** 两种语言应说明同一件事。功能需求写清使用场景和预期行为，bug 写清复现步骤、实际结果和预期结果。
+3. **用完成该项工作的提交自动关闭 issue。** 在提交正文中单独写一行 `Fixes #N`，将 `N` 换成实际编号。提交推送或合并到 GitHub 默认分支 `main` 后，[GitHub 会自动关闭对应的 issue](https://docs.github.com/zh/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)。推送后请核对关闭状态。仅推送到 Gitee 或维护分支不会触发关闭，从维护分支 cherry-pick 到 `main` 时请保留这一行。
 
 ## 报告 bug
 
@@ -18,7 +24,7 @@
 
 ## 功能建议
 
-先看[路线图](https://github.com/ACTom/TyControls/milestones),也许已经在计划里。
+先看[路线图](https://github.com/TyControls/TyControls/milestones),也许已经在计划里。
 
 说清楚你要用它做什么,比直接给出方案更有用:同一个需求往往有更合适的做法。
 
@@ -55,7 +61,7 @@ TyControls 是跨平台、多主题的通用控件库,内置皮肤用来验证�
 
 ## 提交代码
 
-改动较大的话,先开 issue 或在已有的 issue 下说一声,免得做完发现方向不合。
+用户可感知的改动按上面的 [Issue 流程](#issue-流程)执行。其他较大的改动也请先在新建或已有的 issue 下讨论方案。
 
 **分支**:修已发布版本的 bug,基于还有这个 bug 的最新发布版本的维护分支 `主版本.次版本-fixes`(比如 3.0.x 的 bug 基于 `3.0-fixes`);维护者会把修复 cherry-pick 到其他维护分支和 `main`,维护分支不与其他分支互相 merge。新功能和其他改动基于 `main`,较大的功能在特性分支上做完再 merge 回 `main`。
 
@@ -81,7 +87,7 @@ tests/tytests --all --format=plain
 - 不用比 Lazarus 3.0 更新的 LCL API;必须用时,按 `LCL_FULLVERSION` 给旧版本留一条路。
 - 其余照周围代码的写法来。
 
-**提交信息**用英文,格式 `类型(范围): 说明`,例如 `fix(grid): header loses focus after sort`。修复某个 issue 的,正文里写 `Fixes #N`。
+**提交信息**用英文，标题采用 `类型(范围): 说明` 的格式，例如 `fix(grid): header loses focus after sort`。分多次提交时，中间提交可用 `Refs #N`，完成需求或修复的那次提交在正文中写 `Fixes #N`。
 
 ## 更新日志
 

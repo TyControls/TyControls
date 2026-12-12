@@ -1231,7 +1231,7 @@ begin
 end;
 
 { The third press counts within 4 LOGICAL px of the second -- 7 px at 168 PPI -- and it is
-  the memo that has to say which screen it is on. (ACTom/TyControls#2) }
+  the memo that has to say which screen it is on. (TyControls/TyControls#2) }
 procedure TTyMemoTest.TestTripleClickHasLogicalSlop;
 var
   px: Integer;

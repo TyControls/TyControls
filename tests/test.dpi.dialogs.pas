@@ -1,5 +1,5 @@
 unit test.dpi.dialogs;
-{ The built-in dialogs at a scaling other than 100%.             (ACTom/TyControls#2)
+{ The built-in dialogs at a scaling other than 100%.             (TyControls/TyControls#2)
 
   A dialog is laid out by CODE, from numbers written for 96 PPI, and it is laid out AFTER
   its form was constructed -- by which time LCL has taken the still empty form to the

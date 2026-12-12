@@ -52,7 +52,7 @@ object MainForm: TMainForm
     Width = 632
     Anchors = [akTop, akLeft, akRight]
     WordWrap = True
-    Html = '<b>TyControls</b> is a set of <i>custom-drawn</i> Lazarus controls. Themed, cross-platform.<br>This label supports <u>underline</u>, <s>strikethrough</s>, <font color=#c0392b>red</font> and <font size=16>large text</font>, and <a href="https://github.com/ACTom/TyControls">a clickable link</a> or <a href="https://gitee.com/actom/TyControls">the Gitee mirror</a> — two links, two different hrefs.<br>Entities work too: &lt;tag&gt; &amp; &quot;quotes&quot;, and &amp;nbsp; keeps&nbsp;these&nbsp;words&nbsp;together when the line wraps.'
+    Html = '<b>TyControls</b> is a set of <i>custom-drawn</i> Lazarus controls. Themed, cross-platform.<br>This label supports <u>underline</u>, <s>strikethrough</s>, <font color=#c0392b>red</font> and <font size=16>large text</font>, and <a href="https://tycontrols.github.io/">a clickable link</a> or <a href="https://gitee.com/actom/TyControls">the Gitee mirror</a> — two links, two different hrefs.<br>Entities work too: &lt;tag&gt; &amp; &quot;quotes&quot;, and &amp;nbsp; keeps&nbsp;these&nbsp;words&nbsp;together when the line wraps.'
     OnLinkClick = RichLinkClick
   end
   object LblHeadNoWrap: TTyLabel

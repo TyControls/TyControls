@@ -176,7 +176,7 @@ if ($Opm) {
   }
   $text = "{`n  `"UpdateLazPackages`" : [`n" + ($entries -join ",`n") + "`n  ],`n" +
     "  `"UpdatePackageData`" : {`n    `"DisableInOPM`" : false,`n" +
-    "    `"DownloadZipURL`" : `"https://github.com/ACTom/TyControls/releases/download/v$version/TyControls-$version.zip`",`n" +
+    "    `"DownloadZipURL`" : `"https://github.com/TyControls/TyControls/releases/download/v$version/TyControls-$version.zip`",`n" +
     "    `"Name`" : `"TyControls`"`n  }`n}"
   [IO.File]::WriteAllText($upd, $text, $utf8)
   Write-Host "Wrote $opmZip + TyControls.json; update_TyControls.json now points at v$version" -ForegroundColor Green

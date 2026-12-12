@@ -2,7 +2,7 @@
 
 TyControls 是面向 Lazarus 的跨平台控件库，提供 222 个组件。界面控件使用 BGRABitmap 自绘，通过 `.tycss` 主题统一外观，支持 Windows、Linux 和 macOS。
 
-> **English:** [README.en.md](README.en.md) · **更新日志:** [CHANGELOG.md](CHANGELOG.md)
+> [English](README.en.md) · [官网](https://tycontrols.github.io/) · [GitHub](https://github.com/TyControls/TyControls) · [更新日志](CHANGELOG.md)
 
 ![admin 示例:后台管理的分析页](docs/images/admin.png)
 

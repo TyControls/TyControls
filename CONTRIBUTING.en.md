@@ -2,7 +2,13 @@
 
 > 中文: [CONTRIBUTING.md](CONTRIBUTING.md)
 
-Bug reports, suggestions and pull requests are all welcome. Please file issues on [GitHub](https://github.com/ACTom/TyControls/issues), in English or Chinese. The Gitee repository is a mirror.
+Bug reports, suggestions and pull requests are all welcome. We track library features and bugs on [GitHub Issues](https://github.com/TyControls/TyControls/issues). Gitee hosts a mirror. The [website](https://tycontrols.github.io/) pages and build scripts live in a [separate repository](https://github.com/TyControls/tycontrols.github.io).
+
+## Issue workflow
+
+1. **Open an issue before starting work.** Every user-visible feature, behavior change or bug fix must have a GitHub issue before development begins. Search first. If an existing issue covers the same request or bug, add any details there to avoid duplicates.
+2. **Write the issue body in both Chinese and English.** Both versions should cover the same points. For a feature, describe the use case and expected behavior. For a bug, include steps to reproduce, the actual result and the expected result.
+3. **Close the issue automatically with the commit that completes the work.** Put `Fixes #N` on its own line in the commit body, replacing `N` with the issue number. [GitHub closes the issue automatically](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) when the commit is pushed or merged into the default branch, `main`. Verify that the issue closed after the push. A push to Gitee or a maintenance branch alone leaves the issue open. Keep the closing line when cherry-picking a fix to `main`.
 
 ## Reporting a bug
 
@@ -18,7 +24,7 @@ Please include:
 
 ## Suggesting a feature
 
-Have a look at the [roadmap](https://github.com/ACTom/TyControls/milestones) first; it may already be planned.
+Have a look at the [roadmap](https://github.com/TyControls/TyControls/milestones) first; it may already be planned.
 
 Tell us what you want to do with it rather than only the solution you have in mind. There is often a better fit for the same need.
 
@@ -55,7 +61,7 @@ So when you hit a problem, upgrading to the latest minor version gets you the fi
 
 ## Pull requests
 
-For anything sizeable, open an issue or comment on an existing one first, so the work doesn't end up going in a different direction.
+Follow the [issue workflow](#issue-workflow) for user-visible changes. For other substantial changes, discuss the approach in a new or existing issue before starting.
 
 **Branches**: a fix for a released version goes on the maintenance branch, `major.minor-fixes`, of the newest release that still has the bug (a 3.0.x bug goes on `3.0-fixes`). The maintainer cherry-picks fixes to the other maintenance branches and to `main`; maintenance branches are never merged with any other branch. Features and everything else go on `main`; larger features are built on a feature branch and merged back into `main`.
 
@@ -81,7 +87,7 @@ Bug fixes should come with a test that fails without the fix.
 - Don't use LCL API newer than Lazarus 3.0; where you must, keep a path for older versions behind `LCL_FULLVERSION`.
 - Otherwise, follow the code around you.
 
-**Commit messages** are in English, as `type(scope): summary`, e.g. `fix(grid): header loses focus after sort`. If it fixes an issue, put `Fixes #N` in the body.
+Write **commit messages** in English. Use `type(scope): summary` for the subject, for example `fix(grid): header loses focus after sort`. If the work spans several commits, you can use `Refs #N` in intermediate commits. Put `Fixes #N` in the body of the commit that completes the feature or fix.
 
 ## Changelog
 

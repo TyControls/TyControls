@@ -2312,7 +2312,7 @@ end;
 procedure TDateTimeLayoutTest.TestTheCheckBoxSlopIsLogicalPx;
 { The check box is small, so a press just beside it still counts: 2 LOGICAL px of slop on
   every side. It was 2 device px, which at 175% is a box 21 px across with a margin of one
-  logical pixel. (ACTom/TyControls#2) }
+  logical pixel. (TyControls/TyControls#2) }
 
   function Toggles(APPI, ABeside: Integer): Boolean;
   var

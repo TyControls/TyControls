@@ -1,5 +1,5 @@
 unit test.dpi.containers;
-{ Containers that lay their children out from KNOBS OF THEIR OWN.      (ACTom/TyControls#2)
+{ Containers that lay their children out from KNOBS OF THEIR OWN.      (TyControls/TyControls#2)
 
   A tool bar's Indent, a status panel's Width, a grid panel's gutter, a splitter's MinSize
   are all LOGICAL px -- a number somebody typed into the Object Inspector, or a theme token

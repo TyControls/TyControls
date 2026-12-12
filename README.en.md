@@ -2,7 +2,7 @@
 
 TyControls provides 222 components for Lazarus on Windows, Linux, and macOS. Its visual controls use BGRABitmap for drawing and `.tycss` themes for styling.
 
-> **中文:** [README.md](README.md) · **Changelog:** [CHANGELOG.en.md](CHANGELOG.en.md)
+> [中文](README.md) · [Website](https://tycontrols.github.io/) · [GitHub](https://github.com/TyControls/TyControls) · [Changelog](CHANGELOG.en.md)
 
 ![The admin example: an admin panel's analytics page](docs/images/admin.png)
 

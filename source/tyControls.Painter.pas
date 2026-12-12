@@ -758,7 +758,7 @@ function TyColorToBGRA(c: TTyColor): TBGRAPixel;
 { The height, in DEVICE PIXELS, of a theme font size at APPI -- the character (em) height, the
   number BGRA calls FontHeight and LCL calls a NEGATIVE Font.Height. The ONE place a font size
   becomes pixels: the drawing side and the measuring side both take it from here, because they
-  did not use to, and that was the HiDPI defect reported as ACTom/TyControls#2.
+  did not use to, and that was the HiDPI defect reported as TyControls/TyControls#2.
 
   Drawing always computed exactly this. Measuring wrote `Font.Size := MulDiv(size, APPI, 96)`
   instead -- POINTS, which an LCL TFont turns into pixels with ITS OWN PixelsPerInch, and a
@@ -1075,7 +1075,7 @@ function TyMeasureRenderedTextWidth(const AText, AFontName: string;
    12. Screen.PixelsPerInch          NOT AN INPUT ANY MORE. It used to reach the LCL path
                                     through TFont.Size->Height on the scratch TBitmap,
                                     whose font is born at the screen's PPI -- and that was
-                                    the HiDPI defect of ACTom/TyControls#2, not a harmless
+                                    the HiDPI defect of TyControls/TyControls#2, not a harmless
                                     process constant. TyConfigureMeasureFont now writes a
                                     pixel Height, which has no PPI left in it;
                                     tests/test.dpi.measurefont varies ScreenInfo to pin it.

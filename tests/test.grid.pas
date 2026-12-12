@@ -10861,7 +10861,7 @@ begin
 end;
 
 { 筛选编辑器要落在**画出来的**那条带里 —— 在 175% 下、在现代密度下都是。
-                                                              (ACTom/TyControls#2)
+                                                              (TyControls/TyControls#2)
   从前有两处各错一点,100% + 经典密度下两处都恰好看不出来:
 
     * 带的位置按 ScaleI(Header.Height) 算。Header.Height 只是列头高度的**下限** ——

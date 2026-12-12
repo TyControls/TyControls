@@ -932,7 +932,7 @@ object DemoMainForm: TDemoMainForm
           Width = 220
           Controller = TyController
           Caption = 'Visit the project home page'
-          URL = 'https://github.com/ACTom/TyControls'
+          URL = 'https://tycontrols.github.io/'
         end
         object DemoShadowLabel: TTyShadowLabel
           Left = 16
@@ -1265,7 +1265,7 @@ object DemoMainForm: TDemoMainForm
     Description = 'A skinnable / styleable Lazarus component library'
     Copyright = 'ACTom'
     License = 'LGPL'
-    Homepage = 'https://github.com/ACTom/TyControls'
+    Homepage = 'https://tycontrols.github.io/'
     Left = 680
     Top = 64
   end

@@ -966,7 +966,7 @@ end;
 procedure TEditTest.TestTripleClickHasLogicalSlop;
 { The third press counts when it lands within 4 LOGICAL px of the second: 7 px on a 168-PPI
   screen. The helper is tested where it lives (test.dpi.controls); this is that the EDIT
-  tells it which screen it is on. (ACTom/TyControls#2) }
+  tells it which screen it is on. (TyControls/TyControls#2) }
 
   function SelectedAfter(APPI, AAway: Integer): Integer;
   var

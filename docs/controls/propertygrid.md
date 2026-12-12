@@ -456,7 +456,7 @@ end;
 
 ## 14. 以后再说
 
-下面这些还没做,记在 [#65](https://github.com/ACTom/TyControls/issues/65):
+下面这些还没做,记在 [#65](https://github.com/TyControls/TyControls/issues/65):
 
 - 选了多个对象时的集合:现在只显示 `(…)`,不展开,不能增删。
 - 布尔行画成复选框(LCL 的 `CheckboxForBoolean`)。

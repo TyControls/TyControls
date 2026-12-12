@@ -20,7 +20,7 @@ uses tyControls.HtmlLabel;
 Lbl := TTyHtmlLabel.Create(Self);
 Lbl.Parent := Panel1;
 Lbl.Html := '欢迎使用 <b>TyControls</b>,更多见 ' +
-            '<a href="https://github.com/ACTom/TyControls">项目主页</a>。';
+            '<a href="https://tycontrols.github.io/">项目主页</a>。';
 Lbl.OnLinkClick := @LinkClicked;
 
 procedure TForm1.LinkClicked(Sender: TObject; const AHref: string);

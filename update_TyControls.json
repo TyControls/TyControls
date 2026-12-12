@@ -15,7 +15,7 @@
   ],
   "UpdatePackageData" : {
     "DisableInOPM" : false,
-    "DownloadZipURL" : "https://github.com/ACTom/TyControls/releases/download/v3.0.5/TyControls-3.0.5.zip",
+    "DownloadZipURL" : "https://github.com/TyControls/TyControls/releases/download/v3.0.5/TyControls-3.0.5.zip",
     "Name" : "TyControls"
   }
 }

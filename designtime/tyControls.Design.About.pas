@@ -88,7 +88,7 @@ begin
   Result.Copyright := CopyrightLine;
   Result.License := rsDtAboutLicense;
   Result.Homepage := TyHomepageUrl;
-  Result.IssueURL := TyHomepageUrl + '/issues';
+  Result.IssueURL := TyIssuesUrl;
   Result.Credits := rsDtAboutCreditBGRA + LineEnding + rsDtAboutCreditLucide + LineEnding +
     rsDtAboutCreditFeather + LineEnding + rsDtAboutCreditXterm + LineEnding +
     rsDtAboutCreditUnicode;

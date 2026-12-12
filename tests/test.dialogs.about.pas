@@ -95,9 +95,9 @@ begin
   Result.Description := 'Cross-platform, skinnable controls for Lazarus.';
   Result.Copyright := '(c) 2025-2026 ACTom';
   Result.License := 'Modified LGPL';
-  Result.Homepage := 'https://github.com/ACTom/TyControls';
-  Result.SupportURL := 'https://github.com/ACTom/TyControls/discussions';
-  Result.IssueURL := 'https://github.com/ACTom/TyControls/issues';
+  Result.Homepage := TyHomepageUrl;
+  Result.SupportURL := TyRepositoryUrl + '/discussions';
+  Result.IssueURL := TyIssuesUrl;
   Result.ReleaseNotes := '3.0.5: the About dialog shows release notes, credits and the license.';
   Result.Credits := 'ACTom and the TyControls contributors';
   Result.LicenseText := 'This library is free software; see COPYING.modifiedLGPL.txt.';
@@ -259,10 +259,10 @@ begin
       AssertTrue('row ' + RowCaption(i), (row <> nil) and row.Visible);
     end;
     AssertEquals('the website row shows the address without its scheme',
-      'github.com/ACTom/TyControls', FindRow(d, rsDlgAboutWebsite).Value);
-    AssertEquals('the support row', 'github.com/ACTom/TyControls/discussions',
+      'tycontrols.github.io/', FindRow(d, rsDlgAboutWebsite).Value);
+    AssertEquals('the support row', 'github.com/TyControls/TyControls/discussions',
       FindRow(d, rsDlgAboutSupport).Value);
-    AssertEquals('the issue row', 'github.com/ACTom/TyControls/issues',
+    AssertEquals('the issue row', 'github.com/TyControls/TyControls/issues',
       FindRow(d, rsDlgAboutReportIssue).Value);
     AssertEquals('the website row''s hint is the whole address', info.Homepage,
       FindRow(d, rsDlgAboutWebsite).URL);
@@ -1334,7 +1334,7 @@ begin
       AssertEquals(RowCaption(i) + ' is a button', Ord(larButton), Ord(row.AccessibleRole));
       AssertEquals(RowCaption(i) + ' is named by its caption', RowCaption(i), row.AccessibleName);
     end;
-    AssertEquals('the website row says where it goes', 'github.com/ACTom/TyControls',
+    AssertEquals('the website row says where it goes', 'tycontrols.github.io/',
       FindRow(d, rsDlgAboutWebsite).AccessibleDescription);
     AssertEquals('the license row names the license', info.License,
       FindRow(d, rsDlgAboutLicense).AccessibleDescription);

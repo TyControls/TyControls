@@ -158,8 +158,8 @@ var
   info: TTyAboutInfo;
 begin
   info := TyDesignAboutInfo;
-  AssertEquals('homepage', TyHomepageUrl, info.Homepage);
-  AssertEquals('issues', TyHomepageUrl + '/issues', info.IssueURL);
+  AssertEquals('homepage', 'https://tycontrols.github.io/', info.Homepage);
+  AssertEquals('issues', 'https://github.com/TyControls/TyControls/issues', info.IssueURL);
   AssertEquals('no support address', '', info.SupportURL);
 end;
 

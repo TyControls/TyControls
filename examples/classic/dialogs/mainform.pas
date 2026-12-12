@@ -642,8 +642,8 @@ begin
   info.AppIcon := Application.Icon;
   info.Description := rsAboutDesc;
   info.Copyright := 'Copyright (c) 2025-2026 ACTom';
-  info.Homepage := 'https://github.com/ACTom/TyControls';
-  info.IssueURL := info.Homepage + '/issues';
+  info.Homepage := TyHomepageUrl;
+  info.IssueURL := TyIssuesUrl;
   info.License := 'LGPL';
   info.ReleaseNotes := rsAboutReleaseNotes;
   info.Credits := rsAboutCredits;
