@@ -455,6 +455,7 @@ uses
   test.richedit.registry,
   test.richedit.formats,
   test.richedit.markdown,
+  test.richedit.html,
   test.richedit.ime,
   test.richedit.paste,
   test.richedit.api,

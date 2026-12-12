@@ -463,6 +463,14 @@ msgstr "图片"
 msgid "Word's table of contents with links"
 msgstr "Word 的目录（带链接）"
 
+#: tmainform.mnusamplemarkdown.caption
+msgid "Markdown (tea party checklist)"
+msgstr "Markdown（茶会准备清单）"
+
+#: tmainform.mnusamplehtml.caption
+msgid "HTML (tea party checklist)"
+msgstr "HTML（茶会准备清单）"
+
 #: tmainform.mnusamplepage.caption
 msgid "A Page Built from &Code..."
 msgstr "用代码搭的页面(&C)..."

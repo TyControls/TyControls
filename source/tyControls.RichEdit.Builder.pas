@@ -181,6 +181,8 @@ type
     function Italic(AOn: Boolean = True): TTyRichBuilder;
     function Underline(AOn: Boolean = True): TTyRichBuilder;
     function StrikeOut(AOn: Boolean = True): TTyRichBuilder;
+    { A hidden run keeps its text. Hidden(False) makes subsequent text visible. }
+    function Hidden(AOn: Boolean = True): TTyRichBuilder;
     function Superscript(AOn: Boolean = True): TTyRichBuilder;
     function Subscript(AOn: Boolean = True): TTyRichBuilder;
     { A colour of the text's own (clDefault / clWindowText: automatic, the theme's). }
@@ -633,6 +635,13 @@ begin
   Result := Self;
   FCurChar.Strike := AOn;
   FCurChar.Style := FCurChar.Style - [fsStrikeOut];
+  CharChanged;
+end;
+
+function TTyRichBuilder.Hidden(AOn: Boolean): TTyRichBuilder;
+begin
+  Result := Self;
+  FCurChar.Hidden := AOn;
   CharChanged;
 end;
 

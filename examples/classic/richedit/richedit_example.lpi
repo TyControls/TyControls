@@ -27,7 +27,7 @@
       <Item2><PackageName Value="tycontrols"/></Item2>
       <Item3><PackageName Value="tycontrols_print"/></Item3>
     </RequiredPackages>
-    <Units Count="12">
+    <Units Count="15">
       <Unit0>
         <Filename Value="richedit_example.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -87,6 +87,21 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="umarkdown"/>
       </Unit11>
+      <Unit12>
+        <Filename Value="uhtmlformat.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uhtmlformat"/>
+      </Unit12>
+      <Unit13>
+        <Filename Value="uhtmlwrite.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uhtmlwrite"/>
+      </Unit13>
+      <Unit14>
+        <Filename Value="urichmarkup.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="urichmarkup"/>
+      </Unit14>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

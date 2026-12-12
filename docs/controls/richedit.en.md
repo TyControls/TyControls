@@ -449,6 +449,8 @@ In the example, Table > Merge Cells merges the selected cells and Table > Split 
 
 ### 9.1 Adding a file format of your own
 
+The RichEdit example opens and saves Markdown (`.md`, `.markdown`) and HTML (`.html`, `.htm`). File → Samples has a tea party checklist in both formats. Each sample opens as a new document. Open an existing file and Ctrl+S writes it in the format you opened it as. In Save As, typing a recognized extension selects the format unless you explicitly pick a file type.
+
 The example keeps its Markdown support in [umarkdown.pas](../../examples/classic/richedit/umarkdown.pas). Add its directory to your unit path and include `umarkdown` and `tyControls.RichEdit.Formats` in the application's `uses` clause. Register the handler at initialization as shown in `umain.pas`. The package has no Markdown dependency.
 
 ```pascal
@@ -457,6 +459,9 @@ Editor.SaveToFile(Editor.SourceFile);
 Editor.LoadFromFile('readme.md', 'text');
 Editor.LoadFromStream(Input, 'markdown');
 Editor.SaveToStream(Output, 'rtf');
+Editor.LoadFromFile('tea.htm');
+Editor.SaveToFile('tea.md', 'markdown');
+Editor.SaveToFile('tea.html', 'html');
 ```
 
 The first two calls edit a Markdown document with a .txt suffix and write it back as Markdown. The third opens Markdown source for editing as plain text. All four methods accept names. A name takes priority over detection and the control's `CustomFormats` switch. An unknown name or an unsupported direction raises `ETyRichEdit`. Inspect `SourceFormatName` for the chosen format. `SourceFormat = rfCustom` distinguishes an application format from the built-ins `'text'` and `'rtf'`.
@@ -535,11 +540,17 @@ Editor.WalkContent(Visitor);
 Editor.WalkContent(Editor.SelStart, Editor.SelLength, Visitor);
 ```
 
-The second form includes the whole link or cell touched by the range. A merged cell appears once with its spans. To build another document, walk into a `TTyRichBuilderVisitor.Create(Builder)` and call the target editor's `SetContent(Builder)`. A regression test compares the RTF bytes before and after a walk of a document made with the builder. The builder can only reproduce the formatting it supports. For example, visitors can read protection, hidden text and baseline offsets, but the builder drops those attributes and uses one text style per link.
+The second form includes the whole link or cell touched by the range. A merged cell appears once with its spans. To build another document, walk into a `TTyRichBuilderVisitor.Create(Builder)` and call the target editor's `SetContent(Builder)`. A regression test compares the RTF bytes before and after a walk of a document made with the builder. The builder supports hidden text through `Hidden(True)`. It drops protection and baseline offsets and uses one text style per link.
 
 Saving to a file through a handler replaces the target only after a successful write, adopts the file and clears `Modified`. Export to a stream leaves the source and modification state alone. Exporting rich content as plain text keeps its previous behaviour.
 
-#### What the sample preserves
+#### HTML documents
+
+The application registers [THTMLFormat](../../examples/classic/richedit/uhtmlformat.pas) alongside Markdown. The reader uses Free Pascal's HTML parser and recognizes common headings, paragraphs, inline styles, links, lists, merged cells, shading and the style, width and color of each cell border. Adjacent cells share an edge. Embedded PNG and JPEG images and relative image paths under the document directory are supported. The reader never runs scripts or fetches images over the network. Missing images use their alternative text.
+
+The [writer](../../examples/classic/richedit/uhtmlwrite.pas) embeds PNG and JPEG images in a standalone UTF-8 HTML file. It rebuilds the markup from the edited content. Use Save As to keep the original if it contains style sheets, scripts or page layouts that the editor cannot represent.
+
+#### Markdown documents
 
 The reader and writer agree on conventions for headings, emphasis, strikeout, inline and fenced code, links, images, nested lists, block quotes and GFM tables. Font size and bold identify headings on export. The code convention uses a monospace font and shading. The sample normalizes spelling and drops cell merges. It resolves relative images under the document directory and keeps missing references as text. File output writes images alongside the document. Stream output uses the placeholder `[image]`. If the final file replacement fails after the handler returns, the image files remain on disk.
 

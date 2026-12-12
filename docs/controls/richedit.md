@@ -449,6 +449,8 @@ end;
 
 ### 9.1 自己加文件格式
 
+RichEdit 示例可以打开、编辑和保存 Markdown（`.md`、`.markdown`）及 HTML（`.html`、`.htm`）。在“文件 → 示例文档”里有两份茶会准备清单，打开后可编辑，首次保存会让你选文件名。用“文件 → 打开”载入自己的文件后，Ctrl+S 沿用打开时的格式。在“另存为”中直接输入已知扩展名即可转换格式，也可以主动选择文件类型来指定格式。
+
 想让程序打开 Markdown，把 [umarkdown.pas](../../examples/classic/richedit/umarkdown.pas) 所在目录加到工程的搜索路径，在 `uses` 里引用 `umarkdown` 和 `tyControls.RichEdit.Formats`。参照 `umain.pas` 在初始化时注册处理器，退出时注销。组件包本身只内置 RTF 和文本。
 
 ```pascal
@@ -457,6 +459,9 @@ Editor.LoadFromFile('notes.txt', 'markdown');
 Editor.SaveToFile(Editor.SourceFile);
 Editor.LoadFromStream(Input, 'markdown');
 Editor.SaveToStream(Output, 'text');
+Editor.LoadFromFile('tea.htm');
+Editor.SaveToFile('tea.md', 'markdown');
+Editor.SaveToFile('tea.html', 'html');
 ```
 
 第二行把扩展名为 `.txt` 的文件交给 Markdown 处理器。第三行存回原文件，仍用 Markdown。四个读写方法都接受格式名，内置名称是 `'rtf'`、`'text'`。名字不分大小写，未注册或读写方向不支持时抛出 `ETyRichEdit`。可以用 `TyFindRichFormat` 查已注册的应用格式。载入成功后看 `SourceFormatName`，自定义格式的 `SourceFormat` 是 `rfCustom`。用名字指定格式时无需传这个枚举值。
@@ -537,9 +542,15 @@ Editor.WalkContent(Visitor);
 Editor.WalkContent(Editor.SelStart, Editor.SelLength, Visitor);
 ```
 
-范围沿用选区的起点和字符数。碰到半个链接或单元格，按完整链接或格子给出。可以把 `TTyRichBuilderVisitor.Create(Builder)` 交给 `WalkContent`，再把构建器交给另一个控件的 `SetContent`。测试对比了用构建器搭出的综合示例往返前后的 RTF 字节。 构建器只能重建它支持的格式。访问者能读取文字保护、隐藏和基线偏移，构建器目前会忽略这些属性。链接内的多种文字样式也会合成一种。
+范围沿用选区的起点和字符数。碰到半个链接或单元格，按完整链接或格子给出。可以把 `TTyRichBuilderVisitor.Create(Builder)` 交给 `WalkContent`，再把构建器交给另一个控件的 `SetContent`。测试对比了用构建器搭出的综合示例往返前后的 RTF 字节。构建器可以通过 `Hidden(True)` 保留隐藏文字。访问者能读取文字保护和基线偏移，构建器目前会忽略这两种属性。链接内的多种文字样式也会合成一种。
 
 自定义格式存文件时先写同目录临时文件，成功后替换目标，记录来源并清除 `Modified`。写到流不会改变来源和修改状态。把富文档存成纯文本仍算导出。
+
+**HTML 示例的读写范围**
+
+示例注册了 [THTMLFormat](../../examples/classic/richedit/uhtmlformat.pas)。读取时用 Free Pascal 自带的 HTML 解析器，支持常用段落和行内格式、标题、链接、列表、合并表格、单元格底色及四边的线型、宽度和颜色。相邻单元格共用一条边。样式取自标签和行内 CSS。图片可用内嵌 PNG、JPEG 或文档目录下的相对路径。示例不执行脚本、不下载远程图片，无法载入的图会保留替代文字。
+
+[写出器](../../examples/classic/richedit/uhtmlwrite.pas) 生成独立的 UTF-8 HTML 文件，把 PNG 和 JPEG 嵌入文档。保存会重建标记，原网页的样式表、脚本、复杂布局等不会保留。编辑网页原件时建议先另存副本。
 
 **Markdown 样板的取舍**
 

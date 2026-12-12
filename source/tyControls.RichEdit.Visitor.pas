@@ -1112,7 +1112,7 @@ end;
 procedure TTyRichBuilderVisitor.SetChar(const AChar: TTyRichCharInfo);
 begin
   FBuilder.Reset.Font(AChar.FontName, AChar.SizePt).Bold(AChar.Bold).Italic(AChar.Italic);
-  FBuilder.Underline(AChar.Underline).StrikeOut(AChar.StrikeOut);
+  FBuilder.Underline(AChar.Underline).StrikeOut(AChar.StrikeOut).Hidden(AChar.Hidden);
   FBuilder.Superscript(AChar.Superscript).Subscript(AChar.Subscript);
   FBuilder.Color(AChar.Color).Highlight(AChar.Highlight);
 end;

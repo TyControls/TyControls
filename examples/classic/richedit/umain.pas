@@ -32,10 +32,9 @@ unit umain;
   - the status bar shows what the rich edit refused (OnEditRefused: never a dialog), what was
     not found, what is selected in a table ("2 × 3 cells", "Row 4"), the line and column of the
     caret, the zoom, and a large file's load;
-  - File opens and saves RTF, plain text and Markdown (umarkdown) through the package's file dialogs; Samples opens
-    a few documents kept in samples/ (Chinese text and its formats, pictures, Word's table of
-    contents with its links) - read from a stream, so Save asks for a new name - and a table
-    built from code (utablesample, the documentation's example);
+  - File opens and saves RTF, plain text, Markdown (umarkdown) and HTML (uhtmlformat).
+    The Samples menu loads files from samples/ as streams so Save asks for a new name.
+    It also offers a table built from code (utablesample, the documentation's example);
   - a click on a link (Word's table of contents has many) shows its address in the status bar;
     a place in the document (#name) is gone to by the rich edit itself, a web or mail address
     opens in the system's handler, any other target is only shown;
@@ -219,6 +218,8 @@ type
     MnuSampleTable: TMenuItem;
     MnuSamplePictures: TMenuItem;
     MnuSampleToc: TMenuItem;
+    MnuSampleMarkdown: TMenuItem;
+    MnuSampleHTML: TMenuItem;
     MnuSep2: TMenuItem;
     MnuExit: TMenuItem;
     MnuEdit: TMenuItem;
@@ -580,6 +581,7 @@ type
     FQueuedFile: string;
     FQueued: Boolean;
     FOpening: Boolean;
+    FSaveTypePicked: Boolean;
     { Opens AFileName into the editor as File > Open does (no question, no dialog). }
     procedure OpenFile(const AFileName: string; const AFormatName: string = '');
     procedure SaveTypeChange(Sender: TObject);
@@ -610,7 +612,7 @@ type
     { Asks to save a changed document first; False: the user cancelled. }
     function MaySetAside: Boolean;
     function SaveAs: Boolean;
-    function SamplesDir: string;
+    function SamplePath(const AFileName: string): string;
   end;
 
 var
@@ -619,7 +621,8 @@ var
 implementation
 
 uses
-  Math, tyControls.Print.RichEdit, tyControls.RichEdit.Formats, umarkdown, ufeaturesample;
+  Math, tyControls.Print.RichEdit, tyControls.RichEdit.Formats,
+  umarkdown, uhtmlformat, ufeaturesample;
 
 {$R *.lfm}
 
@@ -1540,6 +1543,7 @@ var
   i: Integer;
   mask: string;
 begin
+  FSaveTypePicked := Sender = DlgSave;
   parts := SplitString(DlgSave.Filter, '|');
   i := 2 * DlgSave.FilterIndex - 1;
   DlgSave.DefaultExt := '';
@@ -1554,7 +1558,8 @@ end;
 
 function TMainForm.SaveAs: Boolean;
 var
-  fmt: string;
+  fmt, ext: string;
+  handler: TTyRichFormatHandlerClass;
   i: Integer;
 begin
   Result := False;
@@ -1569,6 +1574,16 @@ begin
   SaveTypeChange(nil);
   if not DlgSave.Execute then Exit;
   fmt := TyRichFormatOfFilterIndex(True, DlgSave.FilterIndex);
+  // The initial type is a suggestion. Typing a known suffix can change it.
+  // A deliberate choice still permits writing Markdown or HTML to notes.txt.
+  if not FSaveTypePicked and not SameFileName(Editor.SourceFile, DlgSave.FileName) then
+  begin
+    ext := ExtractFileExt(DlgSave.FileName);
+    handler := TyRichFormatForSave(DlgSave.FileName);
+    if handler <> nil then fmt := handler.Name
+    else if SameText(ext, '.rtf') then fmt := 'rtf'
+    else if SameText(ext, '.txt') then fmt := 'text';
+  end;
   try
     if fmt = '' then Editor.SaveToFile(DlgSave.FileName)
     else Editor.SaveToFile(DlgSave.FileName, fmt);
@@ -1585,25 +1600,25 @@ begin
   Close;
 end;
 
-function TMainForm.SamplesDir: string;
+function TMainForm.SamplePath(const AFileName: string): string;
 var
   dir: string;
   i: Integer;
 begin
-  // beside the program, or up from it (the build may put it in a folder of its own)
+  // A build directory may contain only some samples. Look for this file up the tree.
+  Result := 'samples' + PathDelim + AFileName;
   dir := ExtractFilePath(ExpandFileName(ParamStr(0)));
   for i := 1 to 8 do
   begin
-    if DirectoryExists(dir + 'samples') then Exit(dir + 'samples' + PathDelim);
+    if FileExists(dir + Result) then Exit(dir + Result);
     dir := ExtractFilePath(ExcludeTrailingPathDelimiter(dir));
     if dir = '' then Break;
   end;
-  Result := 'samples' + PathDelim;
 end;
 
 procedure TMainForm.SampleClick(Sender: TObject);
 var
-  sample: string;
+  sample, fmt: string;
   f: TFileStream;
 begin
   if not MaySetAside then Exit;
@@ -1622,14 +1637,26 @@ begin
     ShowTitle;
     Exit;
   end;
+  fmt := 'rtf';
   if Sender = MnuSampleFormats then sample := 'wp-styles.rtf'
   else if Sender = MnuSamplePictures then sample := 're-zh-picture.rtf'
-  else sample := 'word-toc.rtf';
+  else if Sender = MnuSampleToc then sample := 'word-toc.rtf'
+  else if Sender = MnuSampleMarkdown then
+  begin
+    sample := 'tea.md';
+    fmt := TMarkdownFormat.Name;
+  end
+  else if Sender = MnuSampleHTML then
+  begin
+    sample := 'tea.html';
+    fmt := THTMLFormat.Name;
+  end
+  else Exit;
   try
     // read from a stream: the sample is not the document's file, so Save asks for a name
-    f := TFileStream.Create(SamplesDir + sample, fmOpenRead or fmShareDenyWrite);
+    f := TFileStream.Create(SamplePath(sample), fmOpenRead or fmShareDenyWrite);
     try
-      Editor.LoadFromStream(f, rfRtf);
+      Editor.LoadFromStream(f, fmt);
     finally
       f.Free;
     end;
@@ -1650,6 +1677,8 @@ end;
 
 initialization
   TyRegisterRichFormat(TMarkdownFormat);
+  TyRegisterRichFormat(THTMLFormat);
 finalization
+  TyUnregisterRichFormat(THTMLFormat);
   TyUnregisterRichFormat(TMarkdownFormat);
 end.

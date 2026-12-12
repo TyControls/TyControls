@@ -31,7 +31,7 @@ implementation
 uses
   {$IFDEF MSWINDOWS}Windows,{$ELSE}BaseUnix,{$ENDIF}
   SysUtils, StrUtils, Math, Graphics, LazFileUtils, tyControls.RichEdit.Attrs,
-  tyControls.RichEdit;
+  tyControls.RichEdit, urichmarkup;
 
 class function TMarkdownFormat.Name: string;
 begin
@@ -49,10 +49,6 @@ begin
 end;
 
 const
-  HeadingSize: array[1..6] of Integer = (28, 24, 20, 18, 16, 14);
-  CodeFont = 'Consolas';
-  CodeShade = TColor($F4F2F0);
-  QuoteShade = TColor($FFF7EE);
   Letters = ['A'..'Z', 'a'..'z'];
   WordChars = Letters + ['0'..'9'];
   Punctuation = ['!'..'/', ':'..'@', '['..'`', '{'..'~'];
@@ -79,61 +75,6 @@ begin
     Inc(i);
   end;
   SetLength(Result, n);
-end;
-
-{ Only local paths below the document directory. Check every component before
-  following it, including directory links, drive names and network shares. }
-function LocalImage(const AFileName, ATarget: string): string;
-var
-  dir, part: string;
-  i: Integer;
-begin
-  Result := '';
-  if (AFileName = '') or (ATarget = '') or (ATarget[1] in ['/', '\']) or (Pos(':', ATarget) > 0) or
-     (Pos(#0, ATarget) > 0) then Exit;
-  dir := ExtractFilePath(ExpandFileName(AFileName));
-  for part in ATarget.Split(['/', '\']) do
-  begin
-    if part = '.' then Continue;
-    i := Length(part);
-    if (i = 0) or (part[i] in ['.', ' ']) then Exit;
-    dir := IncludeTrailingPathDelimiter(dir) + part;
-    if FileIsSymlink(dir) then Exit;
-  end;
-  if FileExists(dir) then Result := dir;
-end;
-
-function AddImage(B: TTyRichBuilder; const AFileName, ATarget: string): Boolean;
-var
-  name, ext: string;
-  bytes: TBytes;
-  f: TFileStream;
-begin
-  Result := False;
-  name := LocalImage(AFileName, ATarget);
-  if name = '' then Exit;
-  ext := LowerCase(ExtractFileExt(name));
-  try
-    if (ext = '.png') or (ext = '.jpg') or (ext = '.jpeg') then
-    begin
-      f := TFileStream.Create(name, fmOpenRead or fmShareDenyWrite);
-      try
-        bytes := nil;
-        SetLength(bytes, f.Size);
-        if Length(bytes) = 0 then Exit;
-        f.ReadBuffer(bytes[0], Length(bytes));
-      finally
-        f.Free;
-      end;
-      B.PictureBytes(bytes);
-    end
-    else
-      B.Picture(name);
-    Result := True;
-  except
-    on ETyRichEdit do Exit;  // missing or unreadable: retain the literal text
-    on EStreamError do Exit;
-  end;
 end;
 
 { Find a matching bracket, skipping escaped punctuation and nested pairs. }
@@ -229,7 +170,7 @@ begin
           caption := Unescape(Copy(S, i + Ord(image) + 1, p - i - Ord(image) - 1));
           if image then
           begin
-            if not AddImage(B, AFileName, target) then B.Text(Copy(S, i, q - i + 1));
+            if not AddLocalImage(B, AFileName, target) then B.Text(Copy(S, i, q - i + 1));
           end
           else if (target <> '') and (target <> '#') and (Pos(#10, target) = 0) then
             B.Link(caption, target)

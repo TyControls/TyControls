@@ -1428,6 +1428,14 @@ object MainForm: TMainForm
           Caption = 'Word''s table of contents with links'
           OnClick = SampleClick
         end
+        object MnuSampleMarkdown: TMenuItem
+          Caption = 'Markdown (tea party checklist)'
+          OnClick = SampleClick
+        end
+        object MnuSampleHTML: TMenuItem
+          Caption = 'HTML (tea party checklist)'
+          OnClick = SampleClick
+        end
         object MnuSepSamples: TMenuItem
           Caption = '-'
         end
