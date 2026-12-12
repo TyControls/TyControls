@@ -329,17 +329,6 @@ object MainForm: TMainForm
       GlyphName = 'spell-check'
       ShowCaption = False
     end
-    object BtnFeatures: TTySpeedButton
-      Left = 872
-      Top = 4
-      Width = 138
-      Action = ActFeatures
-      ShowHint = True
-      StyleClass = 'ghost'
-      IconFont = LucideFont
-      GlyphName = 'book-open'
-      ShowCaption = True
-    end
   end
   object ToolsFmt: TTyToolBar
     Left = 0

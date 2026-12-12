@@ -82,7 +82,6 @@ type
     BtnPrint: TTySpeedButton;
     SepTools: TTyToolSeparator;
     BtnSpell: TTySpeedButton;
-    BtnFeatures: TTySpeedButton;
     SepChars: TTyToolSeparator;
     BtnProtect: TTySpeedButton;
     BtnHideText: TTySpeedButton;
