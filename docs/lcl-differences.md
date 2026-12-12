@@ -231,10 +231,11 @@ uses
 - **Delphi 的类型名**:属性类是 `TTyRichTextAttributes` 和 `TTyRichParaAttributes`,集合类型是 `TTyRichConsistentAttributes`、`TTyRichConsistentParaAttributes` 和 `TTySubscriptType`。成员名和 Delphi 一样(`caBold`、`cpaAlignment`、`sstSuperscript` ……),所以用到这些值的代码能编译，用 Delphi 类型名声明变量的代码不能。序号也不同。
 - **RichMemo 的类型名**:记录、枚举和集合都带本库的前缀(`TTyFontParams`、`TTyParaMetric`、`TTyParaNumbering`、`TTyTabStopList`、`TTyTextModifyMask` ……),`TTabStop` 是 `TTyRichTabStop`。成员保留 RichMemo 的名字(`paLeft`、`tmm_Styles` ……);在同时用了 `RichMemo` 或 `Menus` 的单元里要加限定名。
 - **把 `Integer` 变量传给 `GetStyleRange` 或 `GetParaRange`** 编译不过：改声明为 `TTyRichPos`。
-- **控件不保存的属性**:`Protected`、`Disabled`、`Hidden`、`Link`、`Offset`、`Pitch`、`RevAuthor`、`UseForAllText` 以及 `ConsistentAttributes` 里对应的成员(`caProtected` ……)。RTF 文件里的这些内容按原字节保留，保存时写回。
-- **多行文本框的成员**:控件不是 `TCustomMemo`,所以没有 `WordWrap`(用 `WrapMode`)、`Alignment`(按段落设:`Paragraph.Alignment`)、`MaxLength`、`WantReturns`(回车总是新起一段)、`BorderStyle`、`Color` 和 `ParentColor`(颜色来自主题，用 `StyleOverride` 改)、`HideSelection`、`HideScrollBars`、`GetSelTextBuf`、`SetSelTextBuf`;`is TCustomEdit` 判断和 LCL 的标准编辑动作也认不出它，本库自己的动作(`tyControls.RichEdit.Actions`,见下)认得。右键菜单是本库的文本菜单。
-- **Delphi 的其他成员**:`OnProtectChange`、`OnSaveClipboard`、`EnableURLs`、`ShowURLHint`、`SelectionStreamMode`、`SpellChecking`、`ShowSpellCheckMenu`、`Transparent`、`EditMargins`、`ActiveLineNo`、`ScrollPosition`(用 `ScrollY`,视图顶端的像素位置，可以写入;`ScrollX` 读出水平偏移)、`Print`、`RenderRange`、`PageRect`、`DefaultConverter`、`RegisterConversionFormat` 和 `SetSelTextToFriendlyURL`。
-- **RichMemo 的其他成员**:`isLink`、`OnLinkAction`、`Print`、`OnPrintAction`、`InDelInline`、`InitParaNumber`、`InitParaBullet`、第二个 `InitTabStopList`、`GetFontParams`、`InitPrintParams` 和 `InitTextUIParams`。
+- **其他字符属性**。`Disabled`、`Link`、`Pitch`、`RevAuthor`、`UseForAllText` 随 RTF 原样保留。`SelAttributes` 支持 `&Protected`、`Hidden`、`Offset`（twip）以及对应的 `ConsistentAttributes` 成员。
+- **多行文本框的成员**:控件不是 `TCustomMemo`,所以没有 `WordWrap`(用 `WrapMode`)、`Alignment`(按段落设:`Paragraph.Alignment`)、`BorderStyle`、`Color` 和 `ParentColor`(颜色来自主题，用 `StyleOverride` 改)、`HideScrollBars`、`GetSelTextBuf`、`SetSelTextBuf`;`is TCustomEdit` 判断和 LCL 的标准编辑动作也认不出它，本库自己的动作(`tyControls.RichEdit.Actions`,见下)认得。右键菜单是本库的文本菜单。
+- **Delphi 的其他成员**:`OnProtectChange`、`OnSaveClipboard`、`EnableURLs`、`ShowURLHint`、`SelectionStreamMode`、`SpellChecking`、`ShowSpellCheckMenu`、`Transparent`、`EditMargins`、`ActiveLineNo`、`ScrollPosition`(用 `ScrollY`,视图顶端的像素位置，可以写入;`ScrollX` 读出水平偏移)、`RenderRange`、`PageRect`、`DefaultConverter`、`RegisterConversionFormat` 和 `SetSelTextToFriendlyURL`。
+- **打印**。引入 `tycontrols_print` 包和 `tyControls.Print.RichEdit` 单元后可用 `Print(Caption)` 和 `TyRichRenderPages`。
+- **RichMemo 的其他成员**:`isLink`、`OnLinkAction`、`OnPrintAction`、`InDelInline`、`InitParaNumber`、`InitParaBullet`、第二个 `InitTabStopList`、`GetFontParams`、`InitPrintParams` 和 `InitTextUIParams`。
 - **替换当前匹配**:用 `SelText :=` 或 `InDelText`。
 - **`SetLink` 不是 RichMemo 的那个。** RichMemo 的 `SetLink(TextStart, TextLength, AIsLink, ALinkRef)` 标记一段范围；这里的 `SetLink(AURL, AText)` 改插入点所在的链接,`InsertLink(AURL, AText)` 用选区新建链接,`RemoveLink` 取消链接(见下面的"新增")。按 RichMemo 的写法调用编译不过。
 - **窗体文件里的 `Lines`。** 富文本不能脱离格式按行保存，所以 `Lines` 不发布：在运行时设置文字或载入文件。
@@ -245,18 +246,18 @@ uses
 | `Lines.Strings` | 在运行时设置文字或载入文件 |
 | `WordWrap` | `WrapMode`(`False` 对应 `rwmNone`) |
 | `ScrollBars` | `ScrollBars`(除 `ssNone` 外，滚动条都只在需要时出现);`HideScrollBars` 不用设,`ScrollBarAutoHide` |
-| `HideSelection` | 不用设：没有焦点时选区照样显示，颜色是主题给的 |
 | `Alignment` | 在运行时按段落设 `Paragraph.Alignment` 或 `ParaAlign` |
-| `MaxLength` | 不用设：没有长度上限 |
-| `WantReturns` | 不用设：回车总是新起一段 |
 | `Color`、`ParentColor`、`BorderStyle`、`BorderWidth`、`BevelEdges`、`BevelInner`、`BevelOuter`、`BevelKind`、`BevelWidth`、`Ctl3D`、`ParentCtl3D`、`StyleElements`、`StyleName` | 主题;用 `StyleOverride` 或 `StyleClass` |
 | `ParentFont` | 不用设:`Font` 是控件自己叠在主题上的基础字体 |
 | `BiDiMode`、`ParentBiDiMode` | 不用设：没有从右到左的排版 |
 | `ImeMode`、`ImeName` | 不用设：输入法由系统决定 |
 | `EditMargins` | 主题的内边距;用 `StyleOverride` |
-| `EnableURLs`、`ShowURLHint`、`SelectionStreamMode`、`SpellChecking`、`Transparent`、`Touch` | 没有对应 |
+| `EnableURLs` | `AutoURLDetect`（默认关闭） |
+| `SpellChecking` | 实现 `OnSpellCheck`，给拼错的词加波浪线 |
+| `ShowURLHint`、`SelectionStreamMode`、`Transparent`、`Touch` | 没有对应 |
 | `OnResizeRequest` | `OnContentSizeChange`，在里面读 `ContentHeight` / `ContentWidth`(内容需要的尺寸)——或者用 `AutoHeight`，由它自己设高度 |
-| `OnProtectChange`、`OnSaveClipboard`、`OnGesture`、`OnMouseActivate`、`OnStartDock`、`OnEndDock` | 没有对应;处理方法留在单元里，不再挂上 |
+| `OnProtectChange`、`OnSaveClipboard` | `OnEditRefused` 报告拒绝原因。`OnCopy`、`OnCut`、`OnPaste` 可接管剪贴板操作。 |
+| `OnGesture`、`OnMouseActivate`、`OnStartDock`、`OnEndDock` | 没有对应 |
 - **RichMemo 的 `TTyParaNumbering` 只保留 `Style`、`ForceNewNum` 和 `NumberStart`**:`ForceNewNum` 加 `NumberStart` 是给了起始号的项(写到一段范围上时，范围里第一项从这个号开始新列表，其余接着编),没有 `ForceNewNum` 就接着前一项编(读出 `False` 和 0);`pnCustomChar` 变成项目符号,`Indent`、`CustomChar`、`SepChar` 读出 0 或 `#0`。
 - **竖线制表位**:`tabWordBar` 按左对齐制表位写入。
 

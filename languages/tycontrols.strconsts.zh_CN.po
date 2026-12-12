@@ -1385,6 +1385,14 @@ msgstr "内存不足，无法粘贴。"
 msgid "Table rows cannot be pasted over rows of a table: paste them outside the table, or into a cell as its text."
 msgstr "复制的表格行不能粘贴到表格的行上：请粘贴到表格外面，或者粘贴到一个单元格里作为它的文字。"
 
+#: tycontrols.strconsts.rsricheditrefusedprotected
+msgid "This text is protected."
+msgstr "这段文字受保护。"
+
+#: tycontrols.strconsts.rsricheditrefusedlength
+msgid "The change would exceed the maximum text length."
+msgstr "修改后会超过文字长度上限。"
+
 #: tycontrols.strconsts.rsricheditrefusedfield
 msgid "This text is a field's result (a link, a page number, a table of contents). It cannot be changed here; select the whole field to delete it."
 msgstr "这段文字是域的结果（链接、页码、目录），不能在这里修改；要删除它，请选中整个域。"

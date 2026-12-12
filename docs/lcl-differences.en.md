@@ -226,10 +226,11 @@ uses
 - **Delphi's type names**: the attribute classes are `TTyRichTextAttributes` and `TTyRichParaAttributes`, the sets `TTyRichConsistentAttributes`, `TTyRichConsistentParaAttributes` and `TTySubscriptType`. Their member names are Delphi's (`caBold`, `cpaAlignment`, `sstSuperscript` …), so code that uses the values compiles and code that declares a variable of Delphi's type does not. The ordinals differ.
 - **RichMemo's type names**: the records, enums and sets carry the package's prefix (`TTyFontParams`, `TTyParaMetric`, `TTyParaNumbering`, `TTyTabStopList`, `TTyTextModifyMask` …), and `TTabStop` is `TTyRichTabStop`. Members keep RichMemo's names (`paLeft`, `tmm_Styles` …); in a unit that also uses `RichMemo` or `Menus`, qualify them.
 - **`Integer` variables passed to `GetStyleRange` or `GetParaRange`** do not compile: declare them `TTyRichPos`.
-- **Attributes the control does not hold**: `Protected`, `Disabled`, `Hidden`, `Link`, `Offset`, `Pitch`, `RevAuthor`, `UseForAllText` and their `ConsistentAttributes` members (`caProtected` …). An RTF file's are kept as its bytes and saved back.
-- **Memo members**: the control is no `TCustomMemo`, so `WordWrap` (use `WrapMode`), `Alignment` (per paragraph: `Paragraph.Alignment`), `MaxLength`, `WantReturns` (Enter always makes a paragraph), `BorderStyle`, `Color` and `ParentColor` (the theme's; use `StyleOverride`), `HideSelection`, `HideScrollBars`, `GetSelTextBuf` and `SetSelTextBuf` are not there, and an `is TCustomEdit` test or LCL's standard edit actions do not see it: the package's own actions (`tyControls.RichEdit.Actions`, below) do. Its context menu is the package's text menu.
-- **Delphi's other members**: `OnProtectChange`, `OnSaveClipboard`, `EnableURLs`, `ShowURLHint`, `SelectionStreamMode`, `SpellChecking`, `ShowSpellCheckMenu`, `Transparent`, `EditMargins`, `ActiveLineNo`, `ScrollPosition` (use `ScrollY`, the view's top in pixels, which can be written; `ScrollX` reads the horizontal offset), `Print`, `RenderRange`, `PageRect`, `DefaultConverter`, `RegisterConversionFormat` and `SetSelTextToFriendlyURL`.
-- **RichMemo's other members**: `isLink`, `OnLinkAction`, `Print`, `OnPrintAction`, `InDelInline`, `InitParaNumber`, `InitParaBullet`, the second `InitTabStopList`, `GetFontParams`, `InitPrintParams` and `InitTextUIParams`.
+- **Other attributes**. RTF preserves `Disabled`, `Link`, `Pitch`, `RevAuthor` and `UseForAllText` as opaque attributes. `SelAttributes` exposes `&Protected`, `Hidden` and `Offset` (in twips), including their consistency flags.
+- **Memo members**: the control is no `TCustomMemo`, so `WordWrap` (use `WrapMode`), `Alignment` (per paragraph: `Paragraph.Alignment`), `BorderStyle`, `Color` and `ParentColor` (the theme's; use `StyleOverride`), `HideScrollBars`, `GetSelTextBuf` and `SetSelTextBuf` are not there, and an `is TCustomEdit` test or LCL's standard edit actions do not see it: the package's own actions (`tyControls.RichEdit.Actions`, below) do. Its context menu is the package's text menu.
+- **Delphi's other members**: `OnProtectChange`, `OnSaveClipboard`, `EnableURLs`, `ShowURLHint`, `SelectionStreamMode`, `SpellChecking`, `ShowSpellCheckMenu`, `Transparent`, `EditMargins`, `ActiveLineNo`, `ScrollPosition` (use `ScrollY`, the view's top in pixels, which can be written; `ScrollX` reads the horizontal offset), `RenderRange`, `PageRect`, `DefaultConverter`, `RegisterConversionFormat` and `SetSelTextToFriendlyURL`.
+- **Printing**. Add the `tycontrols_print` package and use `tyControls.Print.RichEdit` for `Print(Caption)` and `TyRichRenderPages`.
+- **RichMemo's other members**: `isLink`, `OnLinkAction`, `OnPrintAction`, `InDelInline`, `InitParaNumber`, `InitParaBullet`, the second `InitTabStopList`, `GetFontParams`, `InitPrintParams` and `InitTextUIParams`.
 - **A replace of the current match**: use `SelText :=` or `InDelText`.
 - **`SetLink` is not RichMemo's.** RichMemo's `SetLink(TextStart, TextLength, AIsLink, ALinkRef)` marks a range; here `SetLink(AURL, AText)` changes the link the caret is in, `InsertLink(AURL, AText)` makes one from the selection and `RemoveLink` takes it away (see Added below). Code calling RichMemo's form does not compile.
 - **`Lines` in a form file.** A rich document cannot be stored as lines without its formats, so `Lines` is not published: set the text or load a file at run time.
@@ -240,18 +241,18 @@ uses
 | `Lines.Strings` | the text set or a file loaded at run time |
 | `WordWrap` | `WrapMode` (`False`: `rwmNone`) |
 | `ScrollBars` | `ScrollBars` (any value but `ssNone` shows a bar only when needed); `HideScrollBars`: nothing, `ScrollBarAutoHide` |
-| `HideSelection` | nothing: the selection stays shown without the focus, in the theme's colour for it |
 | `Alignment` | `Paragraph.Alignment` or `ParaAlign`, per paragraph at run time |
-| `MaxLength` | nothing: there is no length limit |
-| `WantReturns` | nothing: Enter always makes a paragraph |
 | `Color`, `ParentColor`, `BorderStyle`, `BorderWidth`, `BevelEdges`, `BevelInner`, `BevelOuter`, `BevelKind`, `BevelWidth`, `Ctl3D`, `ParentCtl3D`, `StyleElements`, `StyleName` | the theme; `StyleOverride` or `StyleClass` |
 | `ParentFont` | nothing: `Font` is the control's own base font over the theme |
 | `BiDiMode`, `ParentBiDiMode` | nothing: there is no right-to-left layout |
 | `ImeMode`, `ImeName` | nothing: the input method is the system's |
 | `EditMargins` | the theme's padding; `StyleOverride` |
-| `EnableURLs`, `ShowURLHint`, `SelectionStreamMode`, `SpellChecking`, `Transparent`, `Touch` | nothing |
+| `EnableURLs` | `AutoURLDetect` (default False) |
+| `SpellChecking` | supply `OnSpellCheck` to underline misspellings |
+| `ShowURLHint`, `SelectionStreamMode`, `Transparent`, `Touch` | no equivalent |
 | `OnResizeRequest` | `OnContentSizeChange`, reading `ContentHeight` / `ContentWidth` (the size the content needs) - or `AutoHeight`, which sets the height itself |
-| `OnProtectChange`, `OnSaveClipboard`, `OnGesture`, `OnMouseActivate`, `OnStartDock`, `OnEndDock` | nothing; the handler stays in the unit, unattached |
+| `OnProtectChange`, `OnSaveClipboard` | `OnEditRefused` reports refusals. `OnCopy`, `OnCut`, `OnPaste` can take over clipboard actions. |
+| `OnGesture`, `OnMouseActivate`, `OnStartDock`, `OnEndDock` | no equivalent |
 - **RichMemo's `TTyParaNumbering` keeps only `Style`, `ForceNewNum` and `NumberStart`**: `ForceNewNum` with `NumberStart` is an item given a start (written to a range, its first item begins a new list there and the others go on), no `ForceNewNum` an item that goes on (read: `False` and 0); `pnCustomChar` becomes a bullet, and `Indent`, `CustomChar` and `SepChar` read 0 or `#0`.
 - **A bar tab**: `tabWordBar` is written as a left stop.
 

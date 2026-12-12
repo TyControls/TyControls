@@ -9,7 +9,7 @@
 What it does not do:
 
 - **No pages.** There is no page view, no headers or footers, no print preview. Text wraps at the window's width, at the document's paper width and margins (`WrapMode = rwmPage`, WordPad's "wrap to ruler"), or not at all.
-- **No spell checking.**
+- **The application supplies the spelling dictionary.** `OnSpellCheck` lets it mark misspellings for the control to underline (§2.1).
 - **Fields are read-only.** Links, a table of contents, page numbers and cross references show the result the file stores, as ordinary text and paragraphs. The control does not recalculate them, and the text of a result cannot be changed (select the whole field to delete it). A change there is refused, and the reason comes through `OnEditRefused`.
 - **Right-to-left text is not laid out.** A paragraph's right-to-left flag is read and written back, but the paragraph is still laid out from the left.
 - What the control does not understand in a file (comments, footnotes, tracked changes, equations, shapes, embedded objects ...) is not lost: it is kept as hidden content or as one object and written back as it was.
@@ -31,6 +31,10 @@ RichEdit1.SaveToFile('notes.rtf');
 ```
 
 The whole example is `examples/classic/richedit`: a small word processor whose menus, two toolbar rows and the editor's context menu are the actions of §4 - with a font box, a size box (half sizes too) and text and highlight colour buttons that open the package's colour dialog - with the ruler, a status bar and the skins; when the window is narrow a toolbar row wraps; its Samples menu opens a few documents (Chinese text and its formats, pictures, Word's table of contents with its links), a table built from code and a page built from code (§5) shown as a help page and as a home page (§6); Insert has a link and a bookmark form, and a double click on a picture shows it at its own size (§7); the Table menu, a borders drop-down, a shading button and a Table Properties form edit tables (§8). A document file dropped on the window, or named on the command line (`richedit_example.exe file.rtf`), is opened as File > Open opens it (a dropped picture is still inserted into the text by the control; the example takes the drop with `OnDropFiles` only for a document).
+
+Start with `richedit_example.exe --demo` or click **Editing and borders** on the toolbar to open an editable sample. Select the highlighted text and click the lock to unlock it. Select both brackets and click the eye to reveal the note. Use **Format → Character position** to raise or lower text. **Options** controls the length limit, Enter, selection visibility, automatic links, spelling marks and clipboard interception. The example flags just three misspellings, `teh`, `recieve` and `adress`.
+
+Select cells, choose a line style on the first toolbar, then use the adjacent borders button to choose the edges. The toolbar remembers both choices. Ctrl+P opens the print dialog for the entire document. Building this example requires the `tycontrols_print` package.
 
 ## 2. Two layers of API
 
@@ -54,6 +58,30 @@ What compiles but does something else than in Delphi or RichMemo is listed item 
 - `Lines` is not published: a form file holds no content;
 - `Text :=`, `Clear` and a load clear the undo history;
 - sizes and indents are in points, as in Delphi; inside they are twips (1/20 point).
+
+#### Input, selection and character attributes
+
+`MaxLength` defaults to 0 (unlimited). Each Unicode code point, paragraph separator, object or field mark counts as one document position. Typing, pasting and dropping check the length after replacing the selection. An over-limit edit is refused as a whole, preserving the selection and undo history. Lowering the limit keeps existing content and still allows shortening it. Loading, assigning `Lines` or `SelText` from code, undo and redo are unrestricted.
+
+`WantReturns` defaults to True. Turn it off to leave Enter to the form. `HideSelection` defaults to False. When enabled, it hides the highlight on focus loss and keeps the range selected. `AutoURLDetect` defaults to False. Enable it to convert a typed `http://`, `https://`, `ftp://` or `www.` address into a rich text link (§7) on space, tab or a line or paragraph break. Common Chinese punctuation and trailing ASCII punctuation stay outside the link. One undo removes the delimiter and the conversion together.
+
+```pascal
+RichEdit1.SelAttributes.&Protected := True;
+RichEdit1.SelAttributes.Hidden := True;
+RichEdit1.SelAttributes.Offset := 60;
+```
+
+Set these independently. `ConsistentAttributes` reports `caProtected`, `caHidden` and `caOffset`. Users can copy protected text. Edits to it are refused and Replace All skips it. Clear `SelAttributes.&Protected` from code to allow editing again. Hidden text takes no space but remains addressable, copyable and saved. Do not use it to redact sensitive data. `Offset` is in twips (1/20 pt), rounded to the nearest RTF half-point. A value of 60 raises text by 3 pt, a negative value lowers it, and the font size stays the same. The RTF words are `\protect`, `\v`, `\upN` and `\dnN`.
+
+**Protected ranges in other editors.** The control preserves `\protect` when saving and loading RTF. In a round trip through Word 16.0, saving as RTF removed this marker, leaving the text editable. Applications that require protection should keep the ranges separately and reapply them after loading.
+
+#### Clipboard, spelling and printing
+
+`OnCopy`, `OnCut` and `OnPaste` run before the default action. All three take `(Sender: TObject; var AHandled: Boolean)`. Set `AHandled` to True to take over the operation, including any change to the selection.
+
+`OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` checks words on the line being painted. Supply your own dictionary and set the flag for a wavy underline. Only answer the query during painting. The marks stay out of undo, RTF and print. Reassign the event to refresh after a dictionary change.
+
+For printing, add the `tycontrols_print` package and include `tyControls.Print.RichEdit` in `uses`. Select a printer and call `RichEdit1.Print('Document title')`. It lays out the whole document in the printable rectangle and rasterises one page at a time at up to 300 dpi, independently of the view, selection and zoom. To receive pages yourself use `TyRichRenderPages(RichEdit1, Width, Height, PPI, @Page)` with dimensions in pixels. The callback `Page(ANumber: Integer; APage: TBGRABitmap)` receives a one-based page number and a bitmap valid for the call. Paragraphs break between lines. Table rows that fit on a fresh page stay together. A line or row taller than a page is drawn in slices.
 
 ### 2.2 The document and its commands
 
@@ -459,7 +487,7 @@ The full list is the last section of [LCL differences](../lcl-differences.en.md)
 - positions are code points, not UTF-16 units;
 - `ReadOnly` stops the user only, a program's writes still change the document; the user's actions called by code (`CutToClipboard`, `Undo` ...) do nothing with it, as in Delphi;
 - `PlainText` is the document's state, and loading a text file makes it `True`;
-- `OnProtectChange` and `OnSaveClipboard` are not there, and `OnResizeRequest` is `OnContentSizeChange` with `ContentHeight` (§6); `OnEditRefused`, `OnObjectResize`, `OnDropFiles`, `OnFallbackFont` and the background find's events are added;
+- `OnEditRefused` reports attempts to edit protected text. There is no per-edit override like `OnProtectChange`. Clipboard writes are immediate. Use `OnCopy`, `OnCut` or `OnPaste` to take over an operation. There is no delayed `OnSaveClipboard` event. For `OnResizeRequest`, use `OnContentSizeChange` and `ContentHeight` (§6).
 - RichMemo's `Search` goes backward by the rule of RichMemo's back ends; `ZoomFactor` is `Zoom / 100`.
 
 ## 12. Extension points

@@ -22,11 +22,12 @@
     <BuildModes Count="1">
       <Item1 Name="Default" Default="True"/>
     </BuildModes>
-    <RequiredPackages Count="2">
+    <RequiredPackages Count="3">
       <Item1><PackageName Value="LCL"/></Item1>
       <Item2><PackageName Value="tycontrols"/></Item2>
+      <Item3><PackageName Value="tycontrols_print"/></Item3>
     </RequiredPackages>
-    <Units Count="10">
+    <Units Count="11">
       <Unit0>
         <Filename Value="richedit_example.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -76,12 +77,17 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="usplitform"/>
       </Unit9>
+      <Unit10>
+        <Filename Value="ufeaturesample.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="ufeaturesample"/>
+      </Unit10>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
     <SearchPaths>
-      <OtherUnitFiles Value=".;../../../source"/>
+      <OtherUnitFiles Value=".;../../../source;../../../source/print"/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <SyntaxOptions>

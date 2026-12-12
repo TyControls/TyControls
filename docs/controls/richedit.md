@@ -9,7 +9,7 @@
 它不做的事：
 
 - **没有页面。** 没有分页视图、页眉页脚、打印预览。文字可以按窗口宽度折行、按文档的纸张宽度和页边距折行(`WrapMode = rwmPage`，像写字板的"按标尺换行")，或者不折行。
-- **没有拼写检查。**
+- **拼写检查由应用提供词典。** 控件通过 `OnSpellCheck` 询问并绘制波浪线（§2.1）。
 - **域是只读的。** 链接、目录、页码、交叉引用这些域，读出来的是文件里存的结果，显示成普通的文字和段落；控件不重新计算它们，结果里的文字也不能改(要删就选中整个域)。改了会被拒绝，原因通过 `OnEditRefused` 告诉。
 - **从右往左的文字不排版。** 段落的从右往左标记会读进来、原样写回去，但段落还是从左往右排。
 - 文件里控件不认识的东西(批注、脚注、修订、公式、形状、嵌入对象……)不会丢：它们作为看不见的内容或一个对象保留下来，保存时原样写回。
@@ -31,6 +31,10 @@ RichEdit1.SaveToFile('说明.rtf');
 ```
 
 完整的例子在 `examples/classic/richedit`：一个小写字板，菜单、两行工具栏和编辑框的右键菜单都是下面 §4 的动作——有字体框、字号框(可以填半磅)、文字颜色和突出显示按钮(打开本库的颜色对话框)——带标尺、状态栏、换皮肤，窗口窄了工具栏那一行就折到下一行，"示例文档"菜单打开几份样本(中文和各种格式、图片、Word 的带链接的目录)，还有一张用代码搭的表格和一个用代码搭的页面(§5)，页面分别当帮助页和首页显示(§6);"插入"菜单里有链接窗体和书签窗体，双击图片按原大小看图(§7);"表格"菜单、边框下拉、底色按钮和"表格属性"窗体用来编辑表格(§8)。把文档文件拖到窗口上，或者在命令行里写上文件名(`richedit_example.exe file.rtf`)，都会像"打开"一样打开它(拖进来的图片仍然是插入图片)。
+
+用 `richedit_example.exe --demo` 启动，或点工具栏上的“文字与边框”，可以打开一份可编辑的示例。选中高亮文字后点锁形按钮可解除保护。把左右方括号一起选中，点眼睛按钮可显示批注。“格式 → 字符位置”可以上移和下移文字。“选项”里可以设置字数上限、回车换段、失焦隐藏选区、网址自动转链接、拼写提示和剪贴板拦截。示例只标记 `teh`、`recieve`、`adress` 三个拼写错误。
+
+选中表格里的单元格，在第一行工具栏选择线型，再用旁边的边框按钮指定画哪几条边。按钮会记住线型和边框位置。按 Ctrl+P 打开打印对话框，确认后打印整篇文档。编译该示例需要 `tycontrols_print` 包。
 
 ## 2. 两层 API
 
@@ -54,6 +58,30 @@ RichEdit1.SaveToFile('说明.rtf');
 - `Lines` 没有 published，窗体文件里不存内容；
 - `Text :=`、`Clear` 和载入都清空撤销记录；
 - 字号用磅，缩进用磅，和 Delphi 一样；内部存的是缇(1/20 磅)。
+
+#### 输入、选区和字符属性
+
+`MaxLength` 默认 0，表示不限。它按文档位置计数（一个 Unicode 码点、段落分隔符、对象或域标记各占一个位置）。输入、粘贴和拖放按替换选区后的总长度检查，超限时拒绝整个操作，原选区和撤销记录不变。调低上限不截断已有内容，仍可删除或替换成更短的文字。加载文件、程序给 `Lines` 或 `SelText` 赋值、撤销和重做不受此上限约束。
+
+`WantReturns` 默认开启，关闭后回车交给窗体。`HideSelection` 默认关闭，开启后失去焦点时隐藏选区高亮，选区本身保留。`AutoURLDetect` 默认关闭，开启后在富文本中输入以 `http://`、`https://`、`ftp://` 或 `www.` 开头的网址，键入空格、制表符或换行就会生成链接（§7）。常用的中文标点和末尾的英文标点留在链接外。撤销一次可同时撤回分隔符和自动转换。
+
+```pascal
+RichEdit1.SelAttributes.&Protected := True;
+RichEdit1.SelAttributes.Hidden := True;
+RichEdit1.SelAttributes.Offset := 60;
+```
+
+三项可以分别设置，对应 `ConsistentAttributes` 的 `caProtected`、`caHidden`、`caOffset`。受保护的文字可以复制，用户不能改写，批量替换会跳过它。用 `SelAttributes.&Protected := False` 解除保护。隐藏的文字不占显示宽度，仍在文档中，可按位置选中、复制和保存。隐藏不用于遮盖敏感内容。`Offset` 的单位是 twip（1/20 磅），按 RTF 精度舍入到最接近的半磅。60 上移 3 磅，负数下移，字号不变。RTF 对应 `\protect`、`\v`、`\upN` 和 `\dnN`。
+
+**保护范围的兼容性。** 本控件保存和重新载入 RTF 时保留 `\protect`。实测 Word 16.0 另存为 RTF 会移除这个标记，再次载入后文字可以编辑。需要强制保护时，应用应另行记录保护范围并在载入后重新应用。
+
+#### 剪贴板、拼写和打印
+
+`OnCopy`、`OnCut`、`OnPaste` 各自在默认操作前调用，签名均为 `(Sender: TObject; var AHandled: Boolean)`。应用程序处理后将 `AHandled` 设为 True，控件就不再读写剪贴板或改动选区。
+
+`OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` 在绘制时检查行内的词。应用程序自行查词，返回 True 的词下方显示波浪线。回调只判断拼写，不修改控件。波浪线不进入撤销记录、RTF 和打印结果。更新词典后重新赋值事件即可刷新。
+
+要打印，在项目中加入 `tycontrols_print` 包，在 `uses` 里加 `tyControls.Print.RichEdit`，选择打印机后调用 `RichEdit1.Print('文档标题')`。它按当前打印机的可打印区域排整个文档，使用最高 300 dpi 的位图逐页输出，不受窗口大小、滚动、缩放或选区影响。应用程序也可调用 `TyRichRenderPages(RichEdit1, Width, Height, PPI, @Page)` 接收各页，宽高单位为像素。回调 `Page(ANumber: Integer; APage: TBGRABitmap)` 从第 1 页开始，位图只在回调中有效。普通段落按行分页，能放进一页的表格行保持完整，超过整页的一行分片输出。
 
 ### 2.2 文档和命令
 
@@ -459,7 +487,7 @@ end;
 - 位置是码点，不是 UTF-16 单元；
 - `ReadOnly` 只挡用户，程序的写照样能改；用户的操作(`CutToClipboard`、`Undo` ……)在只读时什么都不做，和 Delphi 一样；
 - `PlainText` 是文档的状态，载入文本文件会把它设成 `True`；
-- 没有 `OnProtectChange`、`OnSaveClipboard`,`OnResizeRequest` 换成 `OnContentSizeChange` 加 `ContentHeight`(§6)；多了 `OnEditRefused`、`OnObjectResize`、`OnDropFiles`、`OnFallbackFont`、后台查找的事件；
+- 保护区域的写入会被拒绝，`OnEditRefused` 会报告原因。控件不提供 `OnProtectChange` 的逐次放行功能。剪贴板在操作时立即写入，可通过 `OnCopy`、`OnCut`、`OnPaste` 接管操作，迁移时无需处理延迟写入的 `OnSaveClipboard`。`OnResizeRequest` 换成 `OnContentSizeChange` 加 `ContentHeight`（§6）。
 - RichMemo 的 `Search` 向后找的规则照 RichMemo 的后端来；`ZoomFactor` 是 `Zoom / 100`。
 
 ## 12. 扩展点

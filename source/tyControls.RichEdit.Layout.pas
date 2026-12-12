@@ -341,7 +341,7 @@ type
     display text (Text), atomic for positions; rfkReplacement: a byte that is not text,
     shown as one U+FFFD - for the two characters of an escaped byte, the first takes the
     glyph's advance and the second none. }
-  TTyRichFragKind = (rfkText, rfkSpace, rfkTab, rfkBreak, rfkObject, rfkReplacement);
+  TTyRichFragKind = (rfkText, rfkSpace, rfkTab, rfkBreak, rfkObject, rfkReplacement, rfkHidden);
 
   { One piece of a line, drawn as one string (Text) in Font with its baseline at the line's
     Baseline + Shift. First/Count: the characters it covers (block-relative). X, Width:
@@ -402,7 +402,13 @@ type
   { The colours painting takes from the control's theme - the layouter never looks at a theme;
     the control fills this in, a test by hand. A run's own colour and highlight are the
     document's, not these. }
+  TTyRichSpellCheckEvent = procedure(Sender: TObject; const AWord: string;
+    var AMisspelled: Boolean) of object;
+
   TTyRichPaintStyle = record
+    SpellCheck: TTyRichSpellCheckEvent;
+    SpellSender: TObject;
+    SpellColor: TBGRAPixel;
     TextColor: TBGRAPixel;          // text in clDefault (the theme's text colour)
     SelectionBack: TBGRAPixel;
     SelectionText: TBGRAPixel;
@@ -1362,6 +1368,7 @@ const
   ckObject = 4;
   ckInvalid = 5;
   ckInvalid2 = 6;
+  ckHidden = 7;
 
   CUnlimited = MaxInt div 4;
   { What a kept advance costs besides its key's characters: the key's string header and the
@@ -3061,6 +3068,7 @@ begin
     for i := FirstFrag to FirstFrag + FragCount - 1 do
       if (AChar >= FFrags[i].First) and (AChar < FFrags[i].First + FFrags[i].Count) then
       begin
+        if FFrags[i].Kind = rfkHidden then Exit(1);
         if (FFrags[i].Kind <> rfkObject) or (FFrags[i].Width <> 0) then Exit;
         if FFrags[i].Obj is TTyRichFieldMark then
         begin
@@ -3950,6 +3958,64 @@ var
   box: TRect;
   pic: TTyRichPicture;
 
+  { The original UTF-8, across changes of font. Only the visible line is checked.
+    No dictionary, formatting command, or change to the saved document. }
+  procedure Spelling;
+  var
+    j, b, last, pos, start, firstByte, step, left, right, x, y, dy: Integer;
+    code: Cardinal;
+    bad: Boolean;
+
+    procedure FinishWord;
+    begin
+      if start < 0 then Exit;
+      bad := False;
+      AStyle.SpellCheck(AStyle.SpellSender, Copy(FText, firstByte, b - firstByte), bad);
+      if bad then
+      begin
+        left := AX + XInLine(ALine, start);
+        right := AX + XInLine(ALine, pos);
+        y := Min(y1 - 2 * linePx, base + linePx);
+        x := Max(left, AClip.Left);
+        while x < Min(right, AClip.Right) do
+        begin
+          dy := (((x - left) div linePx) and 1) * linePx;
+          ATarget.FillRect(x, y + dy, Min(x + linePx, right), y + dy + linePx,
+            AStyle.SpellColor, dmSet);
+          Inc(x, linePx);
+        end;
+      end;
+      start := -1;
+    end;
+
+  begin
+    start := -1;
+    for j := ln^.FirstFrag to ln^.FirstFrag + ln^.FragCount - 1 do
+    begin
+      b := FFrags[j].ByteStart + 1;
+      pos := FFrags[j].First;
+      if FFrags[j].Kind <> rfkText then
+      begin
+        FinishWord;
+        Continue;
+      end;
+      last := b + FFrags[j].ByteLen;
+      while b < last do
+      begin
+        step := DecodeAt(FText, b, code);
+        if TyRichWordClass(code) <> 1 then FinishWord
+        else if start < 0 then
+        begin
+          firstByte := b;
+          start := pos;
+        end;
+        Inc(b, step);
+        Inc(pos);
+      end;
+    end;
+    FinishWord;
+  end;
+
   // the fragment's place and some room for glyphs that reach past it; False: nothing of it
   // is in the clip
   function Visible(const F: TTyRichFragment): Boolean;
@@ -4092,7 +4158,7 @@ begin
   for i := ln^.FirstFrag to ln^.FirstFrag + ln^.FragCount - 1 do
   begin
     f := @FFrags[i];
-    if f^.Kind = rfkBreak then Continue;
+    if f^.Kind in [rfkBreak, rfkHidden] then Continue;
     if not Visible(f^) then Continue;
     pf := PaintFormat(f^.Format);
     px := FLayouter.Device.FontPixelHeight(f^.Font);
@@ -4145,6 +4211,7 @@ begin
         ATarget.FillRect(AX + XInLine(ALine, k), lineY, AX + XInLine(ALine, n),
           lineY + 2 * th, col, dmSet);
     end;
+  if Assigned(AStyle.SpellCheck) and (FCompLen = 0) then Spelling;
   // pictures and placeholders, decoded when one is first drawn
   for i := ln^.FirstFrag to ln^.FirstFrag + ln^.FragCount - 1 do
   begin
@@ -4654,6 +4721,7 @@ end;
 procedure TParaBuilder.MapRuns;
 var
   r, i, stop: Integer;
+  hidden: Boolean;
 begin
   SetLength(CFmt, N + 1);
   SetLength(CObj, N + 1);
@@ -4672,12 +4740,15 @@ begin
     if Runs[r].Start >= N then Break;
     if r < High(Runs) then stop := Runs[r + 1].Start else stop := N;
     if stop > N then stop := N;
+    hidden := (L.Document <> nil) and L.Document.Formats.HasHidden and
+      L.Document.Formats.CharFormat(Runs[r].Format).Hidden;
     for i := Max(0, Runs[r].Start) to stop - 1 do
     begin
       CFmt[i] := Runs[r].Format;
+      if hidden then Kind[i] := ckHidden;
       CObj[i] := nil;
     end;
-    if (Runs[r].Obj <> nil) and (Runs[r].Start >= 0) and (Runs[r].Start < N) then
+    if not hidden and (Runs[r].Obj <> nil) and (Runs[r].Start >= 0) and (Runs[r].Start < N) then
     begin
       CObj[Runs[r].Start] := Runs[r].Obj;
       Kind[Runs[r].Start] := ckObject;
@@ -4758,7 +4829,7 @@ var
 
   function Unseen(AI: Integer): Boolean;
   begin
-    Result := (Kind[AI] = ckObject) and NoWidthObject(CObj[AI]);
+    Result := (Kind[AI] = ckHidden) or ((Kind[AI] = ckObject) and NoWidthObject(CObj[AI]));
   end;
 
 begin
@@ -4865,6 +4936,7 @@ begin
     ckTab: Result := rfkTab;
     ckBreak: Result := rfkBreak;
     ckObject: Result := rfkObject;
+    ckHidden: Result := rfkHidden;
     ckInvalid, ckInvalid2: Result := rfkReplacement;
   else
     Result := rfkText;
@@ -4916,6 +4988,13 @@ begin
     p^.Desc := m.Descent + p^.Shift;
     p^.Line := TyRichLineShare(Dev, p^.Font, p^.Shift, ff.CjkCharset);
     case pk of
+      rfkHidden:
+        begin
+          p^.Width := 0;
+          p^.Asc := 0;
+          p^.Desc := 0;
+          p^.Line := Default(TLineShare);
+        end;
       rfkText, rfkSpace:
         p^.Width := L.MeasureText(p^.Font, RangeText(i, j));
       rfkReplacement:
@@ -5521,6 +5600,11 @@ begin
     if p^.Line.Gap > sh.Gap then sh.Gap := p^.Line.Gap;
     if p^.Line.East > sh.East then sh.East := p^.Line.East;
   end;
+  if (sh.Asc = 0) and (sh.Desc = 0) then
+  begin
+    ff := L.FormatFont(0, PPI, Zoom);
+    sh := TyRichLineShare(Dev, ff.Font, 0, ff.CjkCharset);
+  end;
   // the list marker sits on the first line: it is as tall as the line needs to be
   if FirstLine and Layout.FHasMarker then
   begin
@@ -6058,6 +6142,9 @@ end;
 
 function TyRichDefaultPaintStyle: TTyRichPaintStyle;
 begin
+  Result.SpellCheck := nil;
+  Result.SpellSender := nil;
+  Result.SpellColor := BGRAPixelTransparent;
   Result.TextColor := BGRABlack;
   Result.SelectionBack := BGRA(51, 153, 255, 255);
   Result.SelectionText := BGRAWhite;
@@ -7093,6 +7180,7 @@ begin
         px := Max(1, Round(px * 2 / 3));
       end;
   end;
+  Dec(Result.Shift, TyRichTwipsToPx(Int64(f.OffsetHalfPt) * 10, APPI, AZoom));
   Result.Font := FDevice.ResolveFont(name, px, f.Style + FBaseFontStyle);
   Result.CjkCharset := f.Charset in [128, 129, 130, 134, 136];
   FFormatFonts.Add(AFormat, Result);

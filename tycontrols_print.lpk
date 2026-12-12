@@ -10,7 +10,7 @@
         <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)/print"/>
       </SearchPaths>
     </CompilerOptions>
-    <Description Value="TyControls Printing Dialogs. The print, printer setup and page setup dialogs, drawn and themed like the rest of TyControls, working on the Printer of Lazarus's Printer4Lazarus package. Requires the TyControls Run-Time Package.
+    <Description Value="TyControls printing. Rich text printing and the print, printer setup and page setup dialogs, working on the Printer of Lazarus's Printer4Lazarus package. Requires the TyControls Run-Time Package.
 "/>
     <License Value="Modified LGPL (see COPYING.modifiedLGPL.txt) — same as the Lazarus LCL"/>
     <Version Major="3" Minor="99" Release="0"/>
@@ -18,6 +18,10 @@
       <Item>
         <Filename Value="source/print/tyControls.Print.Dialogs.pas"/>
         <UnitName Value="tyControls.Print.Dialogs"/>
+      </Item>
+      <Item>
+        <Filename Value="source/print/tyControls.Print.RichEdit.pas"/>
+        <UnitName Value="tyControls.Print.RichEdit"/>
       </Item>
       <Item>
         <Filename Value="source/print/tyControls.Print.StrConsts.pas"/>

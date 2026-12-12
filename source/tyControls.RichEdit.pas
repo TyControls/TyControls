@@ -233,6 +233,7 @@ type
 
   { An edit the user asked for (a key, the menu) was not made; AReason says why. }
   TTyRichEditRefusedEvent = procedure(Sender: TObject; const AReason: string) of object;
+  TTyRichClipboardEvent = procedure(Sender: TObject; var AHandled: Boolean) of object;
 
   { A click on a link (TTyCustomRichEdit.OnLinkClick): AURL is its target, AButton the button
     the click was made with. }
@@ -892,6 +893,10 @@ type
     FPosInUpdate: Boolean;
     // editing
     FWantTabs: Boolean;
+    FWantReturns, FHideSelection, FAutoURLDetect: Boolean;
+    FMaxLength: Integer;
+    FOnCopy, FOnCut, FOnPaste: TTyRichClipboardEvent;
+    FOnSpellCheck: TTyRichSpellCheckEvent;
     { Inside an edit the control makes itself (RunEdit, RunHistory, FinishEdit's Select): the
       document's change is heard (FEditHeard, FEditChange: what it reported) but neither
       moves the caret by arithmetic nor is reported - the edit places the caret and reports
@@ -1678,6 +1683,11 @@ type
     procedure SetSelText(const AValue: string);
     // editing
     { Why the document takes no edit now ('' when it does): loading, incomplete, saving. }
+    procedure SetHideSelection(AValue: Boolean);
+    procedure SetMaxLength(AValue: Integer);
+    procedure SetOnSpellCheck(AValue: TTyRichSpellCheckEvent);
+    function ClipboardHandled(AEvent: TTyRichClipboardEvent): Boolean;
+    function TypedLink(AEnd: TTyRichPos): TTyRichCommand;
     function RefusalReason: string;
     { AUser (a key, the menu): EditRefused; otherwise (code) ETyRichEdit is raised. }
     procedure Refuse(const AReason: string; AUser: Boolean);
@@ -3790,6 +3800,17 @@ type
       and Ctrl+Tab inserts the tab character. False (the default, as the memo): Tab is left
       to the form, which moves the focus, in a table too. }
     property WantTabs: Boolean read FWantTabs write FWantTabs default False;
+    property WantReturns: Boolean read FWantReturns write FWantReturns default True;
+    property HideSelection: Boolean read FHideSelection write SetHideSelection default False;
+    { User edits, in document positions. Zero: no limit. Loading and undo are unaffected. }
+    property MaxLength: Integer read FMaxLength write SetMaxLength default 0;
+    property AutoURLDetect: Boolean read FAutoURLDetect write FAutoURLDetect default False;
+    { Set AHandled to replace the default action, before any clipboard access. }
+    property OnCopy: TTyRichClipboardEvent read FOnCopy write FOnCopy;
+    property OnCut: TTyRichClipboardEvent read FOnCut write FOnCut;
+    property OnPaste: TTyRichClipboardEvent read FOnPaste write FOnPaste;
+    { A drawing callback. Only decide whether to underline AWord. }
+    property OnSpellCheck: TTyRichSpellCheckEvent read FOnSpellCheck write SetOnSpellCheck;
     { Not published by TTyRichEdit: a rich document cannot live in a form file as lines
       without its formats, so a form stores no content; an application sets the text or
       loads a file at run time. A descendant that publishes it stores only what was set as
@@ -3996,6 +4017,10 @@ type
     property DragDropEditing;
     property AcceptDrops;
     property WantTabs;
+    property WantReturns;
+    property HideSelection;
+    property MaxLength;
+    property AutoURLDetect;
     property TextEncoding;
     property TextCodePage;
     property ScrollBarAutoHide;
@@ -4012,6 +4037,10 @@ type
     property OnModifiedChange;
     property OnZoomChange;
     property OnEditRefused;
+    property OnCopy;
+    property OnCut;
+    property OnPaste;
+    property OnSpellCheck;
     property OnLinkClick;
     property FollowBookmarkLinks;
     property OnFollowLink;
@@ -4659,7 +4688,7 @@ type
   end;
 
 const
-  CAllCharFields = CTyFontMask + [cffHighlight, cffVertAlign];
+  CAllCharFields = CTyFontMask + [cffHighlight, cffVertAlign, cffProtected, cffHidden, cffOffset];
 
 constructor TTyRichSelAttrs.Create(AOwner: TTyCustomRichEdit);
 begin
@@ -4772,6 +4801,7 @@ begin
   FImeContextL := ISC_SHOWUIALL;
   FReadOnly := False;
   FWantTabs := False;
+  FWantReturns := True;
   FTextEncoding := teAuto;
   FTextCodePage := 0;
   FScrollBarAutoHide := sbahDefault;
@@ -5057,6 +5087,26 @@ begin
   FWidestSeen := 0;
   ViewMoved;
   DropFollowPointer;
+end;
+
+procedure TTyCustomRichEdit.SetMaxLength(AValue: Integer);
+begin
+  FMaxLength := Math.Max(0, AValue);
+end;
+
+procedure TTyCustomRichEdit.SetHideSelection(AValue: Boolean);
+begin
+  if FHideSelection = AValue then Exit;
+  FHideSelection := AValue;
+  InvalidateSurface;
+  Invalidate;
+end;
+
+procedure TTyCustomRichEdit.SetOnSpellCheck(AValue: TTyRichSpellCheckEvent);
+begin
+  FOnSpellCheck := AValue;
+  InvalidateSurface;
+  Invalidate;
 end;
 
 procedure TTyCustomRichEdit.SetReadOnly(AValue: Boolean);
@@ -5715,6 +5765,7 @@ begin
       start := t.ParaStart(b.FirstPara);
       // a cut paragraph's hidden tail: kept (Select All and copying take it; it shows at the cut)
       if (b is TTyParaLayout) and (APos - start > b.LastCaretPos) then Exit;
+      if FDoc.Formats.HasHidden and FDoc.BesideHidden(APos) then Exit;
       // before an object of no width: the run's resting place (a step back would pass it whole)
       if b.UnseenEnd(APos - start, True) <> APos - start then
         Exit(start + b.RestPos(APos - start));
@@ -6626,6 +6677,7 @@ procedure TTyCustomRichEdit.DoEnter;
 begin
   inherited DoEnter;
   if csDestroying in ComponentState then Exit;
+  if FHideSelection and HasSelection then Invalidate;
   FCaretShown := True;
   FBlinkMs := 0;
   StartBlink;
@@ -6655,6 +6707,7 @@ begin
   {$IFNDEF LCLWin32}
   EndComposition(True);
   {$ENDIF}
+  if FHideSelection and HasSelection then Invalidate;
   inherited DoExit;
   TyImeSetFocus(FImeHook, False);
   // the focus left: the run of typing ends (as the memo's)
@@ -11201,10 +11254,31 @@ begin
   Result := RangeText(GetSelStart, GetSelLength);
 end;
 
+function TTyCustomRichEdit.ClipboardHandled(AEvent: TTyRichClipboardEvent): Boolean;
+var
+  handled: Boolean;
+  life: TTyRichLife;
+  procedure Fire;
+  begin
+    AEvent(Self, handled);
+  end;
+  procedure Work;
+  begin
+    CallHandler(@Fire);
+  end;
+begin
+  if not Assigned(AEvent) then Exit(False);
+  handled := False;
+  Guard(life, @Work);
+  Result := life.Gone or handled;
+end;
+
 procedure TTyCustomRichEdit.CopyToClipboard;
 begin
   // nothing selected: nothing put there, the clipboard keeps what it had (and nothing on a
   // page whose text is not to be taken: AllowSelection)
+  if not HasSelection or not FAllowSelection then Exit;
+  if ClipboardHandled(FOnCopy) then Exit;
   if not HasSelection or not FAllowSelection then Exit;
   { cells, not whole rows (those are the file's rows, as a copy of them always was): a small
     table of them }
@@ -11288,6 +11362,8 @@ begin
   if Result <> '' then Exit;
   if (E is ETyRichRefused) and ETyRichRefused(E).FixedRow then Result := rsRichEditRefusedFixedRow
   else if (E is ETyRichRefused) and ETyRichRefused(E).Field then Result := rsRichEditRefusedField
+  else if (E is ETyRichRefused) and ETyRichRefused(E).ProtectedText then Result := rsRichEditRefusedProtected
+  else if (E is ETyRichRefused) and ETyRichRefused(E).LengthLimit then Result := rsRichEditRefusedLength
   else Result := rsRichEditRefusedRange;
 end;
 
@@ -11295,8 +11371,12 @@ end;
   row that holds a nested table, or a field's result. }
 function TTyCustomRichEdit.ChangeRefusalText(APos, ALen: TTyRichPos): string;
 begin
-  if FDoc.ChangeRefusal(APos, ALen) = rcrField then Result := rsRichEditRefusedField
-  else Result := rsRichEditRefusedFixedRow;
+  case FDoc.ChangeRefusal(APos, ALen) of
+    rcrField: Result := rsRichEditRefusedField;
+    rcrProtected: Result := rsRichEditRefusedProtected;
+  else
+    Result := rsRichEditRefusedFixedRow;
+  end;
 end;
 
 procedure TTyCustomRichEdit.Refuse(const AReason: string; AUser: Boolean);
@@ -11427,7 +11507,8 @@ begin
   Inc(FEditing);
   try
     try
-      ok := FDoc.Execute(ACmd);
+      if AUser and (FMaxLength > 0) then ok := FDoc.ExecuteLimited(ACmd, FMaxLength)
+      else ok := FDoc.Execute(ACmd);
       // (a write inside an update of the document: no report comes until the update ends)
       if ok and not FEditHeard then FollowBlockWrite(ACmd, state);
     except
@@ -11559,6 +11640,7 @@ begin
   case TyRichCommandRefusal(FDoc, ACmd) of
     rcrFixedRow: Result := rsRichEditRefusedFixedRow;
     rcrField: Result := rsRichEditRefusedField;
+    rcrProtected: Result := rsRichEditRefusedProtected;
   else
     Result := rsRichEditRefusedRange;
   end;
@@ -11770,11 +11852,89 @@ begin
   APlace := FMadePlace;
 end;
 
+{ Bound the look-behind to the current paragraph and a URL-sized window. Only
+  plain text can be wrapped; the terminating character stays outside the field. }
+function TTyCustomRichEdit.TypedLink(AEnd: TTyRichPos): TTyRichCommand;
+const
+  MaxURL = 2048;
+var
+  ps, fromPos, at: TTyRichPos;
+  s, url, lower: UTF8String;
+  i, stop, tail, n, host, prev: Integer;
+  link: TTyRichInsertLink;
+  ch: Cardinal;
+
+  function Previous(AEndByte: Integer; out ABefore: Integer): Cardinal;
+  var
+    bytes: Integer;
+  begin
+    ABefore := AEndByte - 1;
+    while (ABefore > 0) and ((Ord(s[ABefore + 1]) and $C0) = $80) do Dec(ABefore);
+    Result := UTF8CodepointToUnicode(@s[ABefore + 1], bytes);
+  end;
+
+  function Punctuation(C: Cardinal): Boolean;
+  begin
+    case C of
+      $2018, $2019, $201C, $201D, $3001, $3002, $3008..$3011, $FF01, $FF08, $FF09,
+      $FF0C, $FF1A, $FF1B, $FF1F: Result := True;
+    else
+      Result := False;
+    end;
+  end;
+
+begin
+  Result := nil;
+  ps := FDoc.Text.ParaStart(FDoc.Text.ParaOfPos(AEnd));
+  fromPos := Math.Max(ps, AEnd - MaxURL);
+  s := FDoc.Text.GetText(fromPos, AEnd - fromPos);
+  stop := Length(s);
+  tail := 0;
+  while stop > 0 do
+  begin
+    ch := Previous(stop, prev);
+    if not Punctuation(ch) and not (s[stop] in ['.', ',', '!', '?', ':', ';', ')', ']', '}', '>', '"', #39]) then Break;
+    Inc(tail);
+    stop := prev;
+  end;
+  i := stop;
+  while i > 0 do
+  begin
+    ch := Previous(i, prev);
+    if (s[i] in [#0..#32, '(', '[', '{', '<', '"', #39]) or
+      (ch = $A0) or (ch = $3000) or Punctuation(ch) then Break;
+    i := prev;
+  end;
+  if (i = 0) and (fromPos > ps) then Exit;
+  url := Copy(s, i + 1, stop - i);
+  lower := LowerCase(url);
+  if Copy(lower, 1, 8) = 'https://' then host := 9
+  else if Copy(lower, 1, 7) = 'http://' then host := 8
+  else if Copy(lower, 1, 6) = 'ftp://' then host := 7
+  else if Copy(lower, 1, 4) = 'www.' then host := 5
+  else Exit;
+  if (Length(url) < host) or (url[host] in ['/', '.', ':', '?', '#']) then Exit;
+  n := UTF8Length(url);
+  at := AEnd - tail - n;
+  if host = 5 then url := 'https://' + url;
+  link := TTyRichInsertLink.Create(at, n, url, '', rllWordBlue);
+  try
+    if link.CanExecute(FDoc) then
+    begin
+      Result := link;
+      link := nil;
+    end;
+  finally
+    link.Free;
+  end;
+end;
+
 function TTyCustomRichEdit.TypingFormat: TTyCharFormatId;
 var
   t: TTyRichText;
   s: TTyRichPos;
   p: Integer;
+  f: TTyCharFormat;
 begin
   // a format chosen with nothing selected, at this very caret
   if FHasPendingFmt and (FCaret = FSelAnchor) and (FCaret = FPendingAt) then
@@ -11789,6 +11949,23 @@ begin
     if s < t.ParaStart(p) + t.ParaLength(p) then Inc(s);
   end;
   Result := FDoc.TypingFormatAt(s);
+  if not HasSelection then
+  begin
+    f := FDoc.Formats.CharFormat(Result);
+    { A caret outside a hidden or protected run must not extend it by accident.
+      A format explicitly set on the caret was already handled above. }
+    if f.Hidden or f.ProtectedText then
+    begin
+      if f.Hidden then
+      begin
+        p := t.ParaOfPos(s);
+        f.Hidden := (s > t.ParaStart(p)) and (s < t.ParaStart(p) + t.ParaLength(p)) and
+          FDoc.Formats.CharFormat(FDoc.TypingFormatAt(s + 1)).Hidden;
+      end;
+      if f.ProtectedText then f.ProtectedText := FDoc.ProtectedRange(s, 0);
+      Result := FDoc.Formats.InternChar(f);
+    end;
+  end;
 end;
 
 function TTyCustomRichEdit.TypingAllowed(var AStart, ALen: TTyRichPos; const AText: UTF8String;
@@ -11818,7 +11995,7 @@ procedure TTyCustomRichEdit.TypeTextIn(const AText: UTF8String; AMergeable, AUse
 var
   s, n: TTyRichPos;
   fmt: TTyCharFormatId;
-  cmd: TTyRichCommand;
+  cmd, link: TTyRichCommand;
   comp: TTyRichCompositeCommand;
   place: TTyRichEditPlace;
   f, l: Integer;
@@ -11835,6 +12012,12 @@ begin
   if (AText = '') and (n = 0) then Exit;
   if not TypingAllowed(s, n, AText, AUser) then Exit;
   if (AText = '') and (n = 0) then Exit;
+  if AUser and (FMaxLength > 0) and
+    (UTF8Length(AText) - n > Math.Max(0, FMaxLength - FDoc.Text.Length)) then
+  begin
+    EditRefused(rsRichEditRefusedLength);
+    Exit;
+  end;
   if AFormat = Low(TTyCharFormatId) then fmt := TypingFormat else fmt := AFormat;
   if n = 0 then
     cmd := TTyRichInsertText.Create(s, AText, fmt, AMergeable)
@@ -11857,6 +12040,20 @@ begin
   place.Anchor := CRichPlaceChangeEnd;
   if ACaretChars >= 0 then place.Caret := s + ACaretChars
   else place.Caret := CRichPlaceChangeEnd;
+  if AUser and FAutoURLDetect and (n = 0) and (s > 0) and not PlainTextDocument and
+    (Length(AText) = 1) and (AText[1] in [#9, #10, #11, ' ']) and
+    ((FMaxLength = 0) or (FDoc.Text.Length + 3 <= FMaxLength)) then
+  begin
+    link := TypedLink(s);
+    if link <> nil then
+    begin
+      comp := TTyRichCompositeCommand.Create(rsRichUndoTyping);
+      comp.Add(cmd);
+      comp.Add(link);
+      cmd := comp;
+      place.Caret := s + 3;   // one delimiter and the two field marks
+    end;
+  end;
   RunMade(cmd, place, AUser);
 end;
 
@@ -12204,6 +12401,7 @@ begin
     rtrNotWhole: Result := rsRichEditRefusedTableNotWhole;
     rtrIrregularRows: Result := rsRichEditRefusedIrregularRows;
     rtrInField: Result := rsRichEditRefusedField;
+    rtrProtected: Result := rsRichEditRefusedProtected;
     rtrOutOfRange:
       // (a row or cell index out of range is no person's doing: the actions name existing ones)
       if AEdit.Kind = rtkInsertTable then
@@ -13328,6 +13526,13 @@ begin
   { Cells (Word's way): copied, then what Backspace does to them - whole columns go, other
     cells are cleared, their rows and columns stay. Whole rows and the table are cut as the
     file's rows, as before (a copy of them is the file's rows, not a small table). }
+  if not HasSelection or ClipboardHandled(FOnCut) then Exit;
+  if FReadOnly or not IsEnabled or ViewBehind or not HasSelection then Exit;
+  if FDoc.ProtectedRange(GetSelStart, GetSelLength) then
+  begin
+    EditRefused(rsRichEditRefusedProtected);
+    Exit;
+  end;
   area := CellArea;
   if TyRichCellsEditable(area) and not area.Range.WholeTable and
      not TyRichAreaWholeRows(FDoc, area) then
@@ -13729,6 +13934,8 @@ begin
   EndOwedLoad;
   // the door of a user's edit: a composition goes in first
   EndCompositionForUser;
+  if FReadOnly or not IsEnabled or ViewBehind then Exit;
+  if ClipboardHandled(FOnPaste) then Exit;
   if FReadOnly or not IsEnabled or ViewBehind then Exit;
   have := ClipboardFlavours;
   if not (Wanted(rcfRtf) or Wanted(rcfPicture) or Wanted(rcfText)) then Exit;
@@ -14305,6 +14512,9 @@ var
 begin
   // the base has neither (an Assign from SelAttributes carries clNone and vaNone: nothing)
   if ((cffHighlight in AMask) and (AValue.HighlightColor <> clNone)) or
+    ((cffHidden in AMask) and AValue.Hidden) or
+    ((cffProtected in AMask) and AValue.ProtectedText) or
+    ((cffOffset in AMask) and (AValue.OffsetHalfPt <> 0)) or
     ((cffVertAlign in AMask) and (AValue.VertAlign <> vaNone)) then
     raise ETyRichEdit.Create('DefAttributes has no background colour and no vertical position');
   // the control's Font is the base (TyApplyControlFont lays it over the theme): one truth
@@ -15667,7 +15877,7 @@ begin
   case AKey of
     VK_BACK, VK_DELETE: Result := True;
     // Enter with Ctrl or Alt is the form's (a default button's), and a viewer's Enter too
-    VK_RETURN: Result := not FReadOnly and (AShift * [ssCtrl, ssAlt, ssMeta] = []);
+    VK_RETURN: Result := FWantReturns and not FReadOnly and (AShift * [ssCtrl, ssAlt, ssMeta] = []);
     VK_TAB: Result := FWantTabs;
     VK_X, VK_Y, VK_Z: Result := TyIsShortcutShift(AShift);
   else
@@ -18400,6 +18610,12 @@ var
 begin
   AStyle := TyRichDefaultPaintStyle;
   model := ActiveController.Model;
+  if Assigned(FOnSpellCheck) then
+  begin
+    AStyle.SpellCheck := FOnSpellCheck;
+    AStyle.SpellSender := Self;
+    AStyle.SpellColor := TyColorToBGRA(StyleColor('--danger', TyRGBA(239, 68, 68, 255)));
+  end;
   { #385, the document look: the text on paper, whatever the theme. The paper tokens as this
     control reads them (its own StyleOverride, then the theme) take the place of the theme's
     text colour, selection, link colour and composition line; what the theme says of a
@@ -19387,6 +19603,7 @@ begin
       if APos <= start then Exit;
       // a cut paragraph's hidden tail: kept (as SnapPos keeps it)
       if (b is TTyParaLayout) and (APos - start > b.LastCaretPos) then Exit;
+      if FDoc.Formats.HasHidden and FDoc.BesideHidden(APos) then Exit;
       // after an object of no width: the run's resting place (a step on would pass it whole)
       if b.UnseenEnd(APos - start, False) <> APos - start then
         Exit(start + b.RestPos(APos - start));
@@ -21327,6 +21544,8 @@ begin
   ps := Default(TTyRichPaintStyle);
   FillPaintStyle(ps);
   MixPx(ps.TextColor);
+  Mix(Ord(FHideSelection and not HasCaretFocus));
+  if Assigned(ps.SpellCheck) then MixPx(ps.SpellColor);
   MixPx(ps.SelectionBack);
   MixPx(ps.SelectionText);
   Mix(Ord(ps.SelectionTextSet));
@@ -21457,6 +21676,11 @@ begin
   a := 0;
   b := 0;
   // a row whose cells are selected: those cells whole, and no text selection in it
+  if FHideSelection and not HasCaretFocus then
+  begin
+    FBlocks[AIndex].Layout.Paint(ABitmap, AX, AY, AClip, AStyle, 0, 0);
+    Exit;
+  end;
   if (FCaret <> FSelAnchor) and (FBlocks[AIndex].Layout is TTyRowLayout) then
   begin
     area := CellArea;
@@ -21963,6 +22187,7 @@ begin
   if not Result then Exit;
   area := CellArea;
   if area.Range.InTable and area.Outside then Result := False;
+  if Result then Result := not FDoc.ProtectedRange(GetSelStart, GetSelLength, CRichFormatQueryParas);
 end;
 
 function TTyCustomRichEdit.CanClearCells: Boolean;
@@ -26406,6 +26631,7 @@ begin
   n := GetSelLength;
   // (rows reached from outside a table: the range the format acts on)
   FormatRangeOf(s, n);
+  if FDoc.ProtectedRange(s, n, CRichFormatQueryParas) then Exit(rsRichEditRefusedProtected);
   field := False;
   fixed := False;
   if FormatCellSpans(s, n, fs, ls, whole, CRichFormatQueryParas) then
@@ -26533,6 +26759,8 @@ begin
   EndCompositionForUser;
   if FReadOnly or not IsEnabled or ViewBehind then Exit;
   reason := RefusalReason;
+  if (reason = '') and FDoc.ProtectedRange(GetSelStart, GetSelLength) then
+    reason := rsRichEditRefusedProtected;
   if reason = '' then reason := FormatPlaceRefusal(False);
   if reason <> '' then
   begin

@@ -22,11 +22,10 @@ uses
 
 type
   { Which attributes are the same over the whole selection: Delphi's TConsistentAttribute
-    without the members the engine cannot answer (caProtected, caDisabled, caHidden, caLink,
-    caOffset, caRevAuthor, caWeight - the engine holds none of them). The ordinals differ
+    without caDisabled, caLink, caRevAuthor and caWeight. The ordinals differ
     from Delphi's; the names mean the same. }
   TTyRichConsistentAttribute = (caBold, caColor, caFace, caItalic, caSize, caStrikeOut,
-    caUnderline, caBackColor, caCharset, caSubscript);
+    caUnderline, caBackColor, caCharset, caSubscript, caProtected, caHidden, caOffset);
   TTyRichConsistentAttributes = set of TTyRichConsistentAttribute;
 
   { Delphi's TSubscriptType. }
@@ -128,6 +127,10 @@ type
     procedure SetBackColor(AValue: TColor);
     function GetSubscript: TTySubscriptType;
     procedure SetSubscript(AValue: TTySubscriptType);
+    function GetFlag(AIndex: Integer): Boolean;
+    procedure SetFlag(AIndex: Integer; AValue: Boolean);
+    function GetOffset: Integer;
+    procedure SetOffset(AValue: Integer);
     function GetConsistentAttributes: TTyRichConsistentAttributes;
   public
     procedure Assign(Source: TPersistent); override;
@@ -169,6 +172,11 @@ type
     property BackColor: TColor read GetBackColor write SetBackColor;
     { Delphi's Subscript: superscript, subscript or neither. }
     property Subscript: TTySubscriptType read GetSubscript write SetSubscript;
+    property &Protected: Boolean index 0 read GetFlag write SetFlag;
+    property Hidden: Boolean index 1 read GetFlag write SetFlag;
+    { Baseline offset in twips, rounded to the nearest RTF half-point (10 twips).
+      Positive moves up without changing the font size. }
+    property Offset: Integer read GetOffset write SetOffset;
     { The attributes that are the same over the whole selection (everything for an empty
       selection; DefAttributes: none, as Delphi's). Remembered for the selection and the
       content (a repeated read is free) and BOUNDED: the walk reads at most the control's
@@ -567,6 +575,9 @@ begin
   if (A.Strike or (fsStrikeOut in A.Style)) <> (B.Strike or (fsStrikeOut in B.Style)) then
     Include(Result, cffStrike);
   if A.VertAlign <> B.VertAlign then Include(Result, cffVertAlign);
+  if A.Hidden <> B.Hidden then Include(Result, cffHidden);
+  if A.ProtectedText <> B.ProtectedText then Include(Result, cffProtected);
+  if A.OffsetHalfPt <> B.OffsetHalfPt then Include(Result, cffOffset);
   if A.Color <> B.Color then Include(Result, cffColor);
   if A.HighlightColor <> B.HighlightColor then Include(Result, cffHighlight);
 end;
@@ -584,6 +595,9 @@ begin
   if cffCharset in AMask then Include(Result, caCharset);
   if cffHighlight in AMask then Include(Result, caBackColor);
   if cffVertAlign in AMask then Include(Result, caSubscript);
+  if cffHidden in AMask then Include(Result, caHidden);
+  if cffProtected in AMask then Include(Result, caProtected);
+  if cffOffset in AMask then Include(Result, caOffset);
 end;
 
 function SameTabs(const A, B: TTyTabStops): Boolean;
@@ -624,7 +638,7 @@ end;
 
 function TTyRichTextAttributes.AssignMask: TTyCharFormatMask;
 begin
-  Result := CTyFontMask + [cffHighlight, cffVertAlign];
+  Result := CTyFontMask + [cffHighlight, cffVertAlign, cffProtected, cffHidden, cffOffset];
 end;
 
 function TTyRichTextAttributes.GetName: TFontName;
@@ -802,6 +816,43 @@ begin
     f.VertAlign := vaNone;
   end;
   SetFormat([cffVertAlign], f);
+end;
+
+function TTyRichTextAttributes.GetFlag(AIndex: Integer): Boolean;
+begin
+  if AIndex = 0 then Result := GetFormat.ProtectedText else Result := GetFormat.Hidden;
+end;
+
+procedure TTyRichTextAttributes.SetFlag(AIndex: Integer; AValue: Boolean);
+var
+  f: TTyCharFormat;
+begin
+  f := TyDefaultCharFormat;
+  if AIndex = 0 then
+  begin
+    f.ProtectedText := AValue;
+    SetFormat([cffProtected], f);
+  end
+  else
+  begin
+    f.Hidden := AValue;
+    SetFormat([cffHidden], f);
+  end;
+end;
+
+function TTyRichTextAttributes.GetOffset: Integer;
+begin
+  Result := GetFormat.OffsetHalfPt * 10;
+end;
+
+procedure TTyRichTextAttributes.SetOffset(AValue: Integer);
+var
+  f: TTyCharFormat;
+begin
+  f := TyDefaultCharFormat;
+  if AValue >= 0 then f.OffsetHalfPt := (Int64(AValue) + 5) div 10
+  else f.OffsetHalfPt := (Int64(AValue) - 5) div 10;
+  SetFormat([cffOffset], f);
 end;
 
 function TTyRichTextAttributes.GetConsistentAttributes: TTyRichConsistentAttributes;

@@ -24,8 +24,8 @@ unit umain;
     AutoFit (a column to its contents, the table to the window, rows and columns evenly), the
     cells' vertical alignment, the table's alignment, the ten border presets, the shading and
     Table Properties (utableform: a form of the example's own that the action asks through its
-    OnBeforeExecute); the tool bar's second row has a borders drop-down that keeps the preset
-    used last and a shading split button, like the highlight's;
+    OnBeforeExecute); the first toolbar has a line style box and keeps the border preset
+    used last, and has a shading split button, like the highlight's;
   - the editor's context menu: cut, copy, paste, select all, and in a table the table's
     commands (select, insert, delete, cell alignment, autofit, table properties) - each enabled
     as the tool bar's are, by the control's own answers;
@@ -47,6 +47,10 @@ unit umain;
     and after (0, 6, 12 pt);
   - Samples > A Page Built from Code opens upageform: a page made entirely with the builder
     (upagesample), shown as a help page and as a home page;
+  - Options: the length limit, Enter, focus, automatic links, the clipboard and the
+    spelling callback. Format changes protection, visibility and baseline position.
+    File > Print opens the print dialog before handing the document to tycontrols_print.
+  - With --demo, open the editable sample (ufeaturesample) on startup.
   - View: zoom, wrap mode, read only, plain text, the ruler, the skins and their dark mode.
   The window, the menus, the tool bars and the actions are in umain.lfm; the code here is the
   application's part: files, the boxes, the status bar, the skin menu. }
@@ -61,7 +65,7 @@ uses
   tyControls.ToolBar, tyControls.GlyphButtons, tyControls.IconFont, tyControls.Icons.Lucide,
   tyControls.ComboBox, tyControls.FontComboBox, tyControls.FontSizeComboBox,
   tyControls.ColorToolButton,
-  tyControls.StatusBar, tyControls.Dialogs,
+  tyControls.StatusBar, tyControls.Dialogs, tyControls.Print.Dialogs,
   tyControls.Dialogs.FileDialog, tyControls.RichEdit.Model, tyControls.RichEdit.Attrs,
   tyControls.RichEdit.Layout, tyControls.ImageCollection,
   tyControls.RichEdit, tyControls.RichEdit.Ruler, tyControls.RichEdit.Actions,
@@ -75,6 +79,14 @@ type
     BtnNew: TTySpeedButton;
     BtnOpen: TTySpeedButton;
     BtnSave: TTySpeedButton;
+    BtnPrint: TTySpeedButton;
+    SepTools: TTyToolSeparator;
+    BtnSpell: TTySpeedButton;
+    BtnFeatures: TTySpeedButton;
+    SepChars: TTyToolSeparator;
+    BtnProtect: TTySpeedButton;
+    BtnHideText: TTySpeedButton;
+    LineStyleBox: TTyComboBox;
     Sep1: TTyToolSeparator;
     BtnCut: TTySpeedButton;
     BtnCopy: TTySpeedButton;
@@ -124,6 +136,12 @@ type
     LucideFont: TTyLucideIconFont;
     DlgOpen: TTyOpenDialog;
     DlgSave: TTySaveDialog;
+    DlgPrint: TTyPrintDialog;
+    ActPrint: TAction;
+    ActFeatures: TAction;
+    ActProtect: TAction;
+    ActHideText: TAction;
+    ActSpell: TAction;
     Actions: TActionList;
     ActNew: TAction;
     ActOpen: TAction;
@@ -193,6 +211,8 @@ type
     MnuOpen: TMenuItem;
     MnuSave: TMenuItem;
     MnuSaveAs: TMenuItem;
+    MnuPrint: TMenuItem;
+    MnuSampleFeatures: TMenuItem;
     MnuSep1: TMenuItem;
     MnuSamples: TMenuItem;
     MnuSampleFormats: TMenuItem;
@@ -232,6 +252,12 @@ type
     MnuStrikeOut: TMenuItem;
     MnuSuperscript: TMenuItem;
     MnuSubscript: TMenuItem;
+    MnuPosition: TMenuItem;
+    MnuRaise: TMenuItem;
+    MnuNormal: TMenuItem;
+    MnuLower: TMenuItem;
+    MnuProtect: TMenuItem;
+    MnuHideText: TMenuItem;
     MnuSep7: TMenuItem;
     MnuTextColorMenu: TMenuItem;
     MnuTextColor: TMenuItem;
@@ -268,6 +294,14 @@ type
     MnuDeleteRow: TMenuItem;
     MnuDeleteColumn: TMenuItem;
     MnuDeleteTable: TMenuItem;
+    MnuOptions: TMenuItem;
+    MnuLimit: TMenuItem;
+    MnuReturns: TMenuItem;
+    MnuHideSelection: TMenuItem;
+    MnuURL: TMenuItem;
+    MnuSepOptions: TMenuItem;
+    MnuBlockClipboard: TMenuItem;
+    MnuSpell: TMenuItem;
     MnuView: TMenuItem;
     MnuZoomIn: TMenuItem;
     MnuZoomOut: TMenuItem;
@@ -471,6 +505,21 @@ type
     procedure ActNewExecute(Sender: TObject);
     procedure ActOpenExecute(Sender: TObject);
     procedure ActSaveExecute(Sender: TObject);
+    procedure ActPrintExecute(Sender: TObject);
+    procedure OptionClick(Sender: TObject);
+    procedure LimitClick(Sender: TObject);
+    procedure CharacterUpdate(Sender: TObject);
+    procedure CharacterExecute(Sender: TObject);
+    procedure PositionClick(Sender: TObject);
+    procedure EditorCopy(Sender: TObject; var AHandled: Boolean);
+    procedure EditorCut(Sender: TObject; var AHandled: Boolean);
+    procedure EditorPaste(Sender: TObject; var AHandled: Boolean);
+    procedure EditorSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
+    procedure SpellUpdate(Sender: TObject);
+    procedure SpellExecute(Sender: TObject);
+    procedure DrawLineStyle(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+      ARect: TRect; AState: TOwnerDrawState);
+    procedure LineStyleSelect(Sender: TObject);
     procedure ActSaveAsExecute(Sender: TObject);
     procedure ActExitExecute(Sender: TObject);
     procedure ActTextAutoExecute(Sender: TObject);
@@ -544,6 +593,8 @@ type
     function FirstDocument(const AFiles: array of string): string;
     procedure AppIdle(Sender: TObject; var Done: Boolean);
     procedure ShowTableState;
+    procedure ShowOptions;
+    procedure ClipboardStatus(const AOperation: string; var AHandled: Boolean);
     procedure ShowFormatInBoxes;
     procedure ApplyFontName(const AName: string);
     procedure ApplyFontSize(const AText: string);
@@ -564,6 +615,9 @@ var
   MainForm: TMainForm;
 
 implementation
+
+uses
+  Math, tyControls.Print.RichEdit, ufeaturesample;
 
 {$R *.lfm}
 
@@ -586,6 +640,24 @@ resourcestring
   rsSaveFilter   = 'Rich text (*.rtf)|*.rtf|Text (*.txt)|*.txt';
   rsBadSize     = 'Give the size in points, for example 11 or 10.5.';
   rsPicture      = 'Picture';
+  rsLimitTitle = 'Text length limit';
+  rsLimitPrompt = 'Maximum document length (0 for unlimited)';
+  rsLimitInvalid = 'Enter a whole number from 0 to 2147483647.';
+  rsLimitCaption = 'Text length limit (%d)...';
+  rsCount = '%d / %d characters';
+  rsProtect = 'Protect text';
+  rsUnprotect = 'Remove text protection';
+  rsHide = 'Hide text';
+  rsReveal = 'Reveal hidden text';
+  rsHiddenHint = 'Select the surrounding text and click the eye again to reveal hidden text.';
+  rsCopy = 'Copy';
+  rsCut = 'Cut';
+  rsPaste = 'Paste';
+  rsBlocked = 'Clipboard operation blocked';
+  rsStyleHint = '%s selected. Use the borders button to choose which edges to apply it to.';
+  rsSampleReady = 'Try the lock, eye and border buttons or open Options.';
+  rsPrintFailed = 'Printing failed. %s';
+  rsPrinted = 'Document sent to the printer.';
 
 procedure TMainForm.FormCreate(Sender: TObject);
 var
@@ -610,6 +682,10 @@ begin
   DlgSave.Filter := rsSaveFilter;
   SetSkin('default');
   MnuWrapWindow.Checked := True;
+  for i := Low(LineStyles) to High(LineStyles) do
+    LineStyleBox.Items.Add(BorderStyleName(LineStyles[i]));
+  LineStyleBox.ItemIndex := 0;
+  ShowOptions;
   FBoxesAt := -1;
   FTableAt := -1;
   Application.AddOnIdleHandler(@AppIdle);
@@ -627,7 +703,8 @@ begin
     end;
   if (cmdFile = '') and (ParamCount >= 1) and (Copy(ParamStr(1), 1, 1) <> '-') then
     cmdFile := ParamStr(1);
-  if cmdFile <> '' then QueueOpen(cmdFile);
+  if cmdFile <> '' then QueueOpen(cmdFile)
+  else if Application.HasOption('demo') then SampleClick(ActFeatures);
 end;
 
 procedure TMainForm.FormDestroy(Sender: TObject);
@@ -658,6 +735,8 @@ begin
   FTableAt := st.Refreshes;
   FInTable := Editor.InTable;
   if FInTable then Status.Panels[1].Text := TableSelectionText(Editor)
+  else if Editor.MaxLength > 0 then
+    Status.Panels[1].Text := Format(rsCount, [Editor.Document.Text.Length, Editor.MaxLength])
   else Status.Panels[1].Text := '';
 end;
 
@@ -675,6 +754,19 @@ begin
   FBoxesAt := st.Refreshes;
   FontBox.Enabled := st.CanFormatCharacters;
   SizeBox.Enabled := st.CanFormatCharacters;
+  MnuPosition.Enabled := st.CanFormatCharacters;
+  if st.Readable and (caOffset in st.CharConsistent) then
+  begin
+    MnuRaise.Checked := Editor.SelAttributes.Offset = 60;
+    MnuLower.Checked := Editor.SelAttributes.Offset = -60;
+    MnuNormal.Checked := Editor.SelAttributes.Offset = 0;
+  end
+  else
+  begin
+    MnuRaise.Checked := False;
+    MnuLower.Checked := False;
+    MnuNormal.Checked := False;
+  end;
   // several fonts (sizes) in the selection: an empty box
   if st.Readable and (caFace in st.CharConsistent) then FontBox.Text := st.FontName
   else FontBox.Text := '';
@@ -786,6 +878,203 @@ end;
 
 { ---- View ---- }
 
+procedure TMainForm.ShowOptions;
+begin
+  MnuURL.Checked := Editor.AutoURLDetect;
+  MnuReturns.Checked := Editor.WantReturns;
+  MnuHideSelection.Checked := Editor.HideSelection;
+  if Editor.MaxLength = 0 then MnuLimit.Caption := rsLimitTitle + '...'
+  else MnuLimit.Caption := Format(rsLimitCaption, [Editor.MaxLength]);
+end;
+
+procedure TMainForm.OptionClick(Sender: TObject);
+begin
+  if Sender = MnuURL then Editor.AutoURLDetect := not Editor.AutoURLDetect
+  else if Sender = MnuReturns then Editor.WantReturns := not Editor.WantReturns
+  else if Sender = MnuHideSelection then Editor.HideSelection := not Editor.HideSelection
+  else if Sender = MnuBlockClipboard then
+    MnuBlockClipboard.Checked := not MnuBlockClipboard.Checked;
+  ShowOptions;
+  Tell('');
+end;
+
+procedure TMainForm.LimitClick(Sender: TObject);
+var
+  value: string;
+  n: Integer;
+begin
+  value := IntToStr(Editor.MaxLength);
+  while TyInputQuery(rsLimitTitle, rsLimitPrompt, value) do
+  begin
+    if TryStrToInt(Trim(value), n) and (n >= 0) then
+    begin
+      Editor.MaxLength := n;
+      ShowOptions;
+      FTableAt := -1;
+      ShowTableState;
+      Tell('');
+      Exit;
+    end;
+    TyMessageDlg(rsLimitInvalid, mtWarning, [mbOK]);
+  end;
+end;
+
+procedure TMainForm.CharacterUpdate(Sender: TObject);
+var
+  st: TTyRichEditActionState;
+  a: TAction;
+  remove: Boolean;
+begin
+  a := TAction(Sender);
+  st := TTyRichEditActionState.Find(Editor);
+  st.Check;
+  a.Enabled := st.Readable and not Editor.ReadOnly and not Editor.PlainText and
+    not Editor.Loading and not Editor.Incomplete and (Editor.SelLength > 0);
+  { A selection containing both kinds clears the flag. This makes an invisible
+    note reachable by selecting its neighbours, and allows unlocking a range. }
+  if a = ActProtect then
+  begin
+    remove := a.Enabled and (not (caProtected in st.CharConsistent) or
+      Editor.SelAttributes.&Protected);
+    if remove then a.Caption := rsUnprotect else a.Caption := rsProtect;
+  end
+  else
+  begin
+    remove := a.Enabled and (not (caHidden in st.CharConsistent) or
+      Editor.SelAttributes.Hidden);
+    if remove then a.Caption := rsReveal else a.Caption := rsHide;
+  end;
+  a.Checked := remove;
+  if not ((a = ActProtect) and remove) then a.Enabled := a.Enabled and st.CanFormatCharacters;
+end;
+
+procedure TMainForm.CharacterExecute(Sender: TObject);
+var
+  a: TAction;
+begin
+  a := TAction(Sender);
+  CharacterUpdate(a);
+  if not a.Enabled then Exit;
+  try
+    if a = ActProtect then Editor.SelAttributes.&Protected := not a.Checked
+    else Editor.SelAttributes.Hidden := not a.Checked;
+    if (a = ActHideText) and not a.Checked then Tell(rsHiddenHint) else Tell('');
+  except
+    on E: ETyRichEdit do Tell(E.Message);
+  end;
+end;
+
+procedure TMainForm.PositionClick(Sender: TObject);
+var
+  fmt: TTyCharFormat;
+begin
+  fmt := TyDefaultCharFormat;
+  if Sender = MnuRaise then fmt.OffsetHalfPt := 6
+  else if Sender = MnuLower then fmt.OffsetHalfPt := -6;
+  Editor.ApplyCharacterFormat([cffOffset], fmt);
+end;
+
+{ Each hook runs before clipboard access. Blocking must leave the document
+  and the clipboard intact. Only the name of the operation is displayed. }
+procedure TMainForm.ClipboardStatus(const AOperation: string; var AHandled: Boolean);
+begin
+  AHandled := MnuBlockClipboard.Checked;
+  if AHandled then Tell(rsBlocked) else Tell(AOperation);
+end;
+
+procedure TMainForm.EditorCopy(Sender: TObject; var AHandled: Boolean);
+begin
+  ClipboardStatus(rsCopy, AHandled);
+end;
+
+procedure TMainForm.EditorCut(Sender: TObject; var AHandled: Boolean);
+begin
+  ClipboardStatus(rsCut, AHandled);
+end;
+
+procedure TMainForm.EditorPaste(Sender: TObject; var AHandled: Boolean);
+begin
+  ClipboardStatus(rsPaste, AHandled);
+end;
+
+procedure TMainForm.EditorSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
+begin
+  { Deliberately tiny. A real application can consult its own dictionary here. }
+  AMisspelled := SameText(AWord, 'teh') or SameText(AWord, 'recieve') or SameText(AWord, 'adress');
+end;
+
+procedure TMainForm.SpellUpdate(Sender: TObject);
+begin
+  ActSpell.Checked := Assigned(Editor.OnSpellCheck);
+end;
+
+procedure TMainForm.SpellExecute(Sender: TObject);
+begin
+  if Assigned(Editor.OnSpellCheck) then Editor.OnSpellCheck := nil
+  else Editor.OnSpellCheck := @EditorSpellCheck;
+end;
+
+procedure TMainForm.ActPrintExecute(Sender: TObject);
+var
+  title: string;
+begin
+  try
+    if not DlgPrint.Execute then Exit;
+    title := ExtractFileName(Editor.SourceFile);
+    if title = '' then title := rsUntitled;
+    Editor.Print(title);
+    Tell(rsPrinted);
+  except
+    on E: Exception do Tell(Format(rsPrintFailed, [E.Message]));
+  end;
+end;
+
+{ Use the combo's themed ink in the field and in selected and unselected rows. }
+procedure TMainForm.DrawLineStyle(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+var
+  x, y, last, px, dash, gap: Integer;
+  labelText: string;
+  oldBrush: TBrushStyle;
+begin
+  if (Index < 0) or (Index > High(LineStyles)) then Exit;
+  px := Max(1, (ARect.Bottom - ARect.Top) div 16);
+  x := ARect.Left + 4;
+  y := (ARect.Top + ARect.Bottom) div 2;
+  last := x + (ARect.Right - ARect.Left) div 3;
+  ACanvas.Pen.Color := ACanvas.Font.Color;
+  ACanvas.Pen.Width := px;
+  case LineStyles[Index] of
+    rbsSingle: ACanvas.Line(x, y, last, y);
+    rbsDouble:
+      begin
+        ACanvas.Line(x, y - 2 * px, last, y - 2 * px);
+        ACanvas.Line(x, y + 2 * px, last, y + 2 * px);
+      end;
+    rbsDashed, rbsDotted:
+      begin
+        if LineStyles[Index] = rbsDashed then dash := 6 * px else dash := px;
+        gap := 3 * px;
+        while x < last do
+        begin
+          ACanvas.Line(x, y, Min(x + dash, last), y);
+          Inc(x, dash + gap);
+        end;
+      end;
+  end;
+  labelText := LineStyleBox.Items[Index];
+  oldBrush := ACanvas.Brush.Style;
+  ACanvas.Brush.Style := bsClear;
+  ACanvas.TextOut(last + 7 * px, y - ACanvas.TextHeight(labelText) div 2, labelText);
+  ACanvas.Brush.Style := oldBrush;
+end;
+
+procedure TMainForm.LineStyleSelect(Sender: TObject);
+begin
+  Tell(Format(rsStyleHint, [LineStyleBox.Text]));
+  if Editor.CanFocus then Editor.SetFocus;
+end;
+
 procedure TMainForm.ActReadOnlyExecute(Sender: TObject);
 begin
   Editor.ReadOnly := not Editor.ReadOnly;
@@ -849,6 +1138,8 @@ end;
 procedure TMainForm.BorderBeforeExecute(Sender: TObject; var APreset: TTyRichBorderPreset;
   var ABorder: TTyRichBorder; var AAllow: Boolean);
 begin
+  if (APreset <> rbpNone) and (LineStyleBox.ItemIndex >= 0) then
+    ABorder.Style := LineStyles[LineStyleBox.ItemIndex];
   if BtnBorders.Action <> Sender then
   begin
     BtnBorders.Action := TBasicAction(Sender);
@@ -1274,6 +1565,13 @@ var
   f: TFileStream;
 begin
   if not MaySetAside then Exit;
+  if Sender = ActFeatures then
+  begin
+    ShowFeatureSample(Editor);
+    Tell(rsSampleReady);
+    ShowTitle;
+    Exit;
+  end;
   if Sender = MnuSampleTable then
   begin
     // made with the builder (utablesample): a new document, no file behind it

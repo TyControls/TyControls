@@ -81,13 +81,24 @@ object MainForm: TMainForm
       GlyphName = 'save'
       ShowCaption = False
     end
-    object Sep1: TTyToolSeparator
+    object BtnPrint: TTySpeedButton
       Left = 96
+      Top = 4
+      Width = 28
+      Action = ActPrint
+      ShowHint = True
+      StyleClass = 'ghost'
+      IconFont = LucideFont
+      GlyphName = 'printer'
+      ShowCaption = False
+    end
+    object Sep1: TTyToolSeparator
+      Left = 126
       Top = 4
       Width = 8
     end
     object BtnCut: TTySpeedButton
-      Left = 106
+      Left = 136
       Top = 4
       Width = 28
       Action = ActCut
@@ -98,7 +109,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnCopy: TTySpeedButton
-      Left = 136
+      Left = 166
       Top = 4
       Width = 28
       Action = ActCopy
@@ -109,7 +120,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnPaste: TTySpeedButton
-      Left = 166
+      Left = 196
       Top = 4
       Width = 28
       Action = ActPaste
@@ -120,12 +131,12 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object Sep2: TTyToolSeparator
-      Left = 196
+      Left = 226
       Top = 4
       Width = 8
     end
     object BtnUndo: TTySpeedButton
-      Left = 206
+      Left = 236
       Top = 4
       Width = 28
       Action = ActUndo
@@ -136,7 +147,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnRedo: TTySpeedButton
-      Left = 236
+      Left = 266
       Top = 4
       Width = 28
       Action = ActRedo
@@ -147,12 +158,12 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object Sep3: TTyToolSeparator
-      Left = 266
+      Left = 296
       Top = 4
       Width = 8
     end
     object BtnFind: TTySpeedButton
-      Left = 276
+      Left = 306
       Top = 4
       Width = 28
       Action = ActFind
@@ -163,7 +174,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnReplace: TTySpeedButton
-      Left = 306
+      Left = 336
       Top = 4
       Width = 28
       Action = ActReplace
@@ -174,12 +185,12 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object Sep4: TTyToolSeparator
-      Left = 336
+      Left = 366
       Top = 4
       Width = 8
     end
     object BtnInsertPicture: TTySpeedButton
-      Left = 346
+      Left = 376
       Top = 4
       Width = 28
       Action = ActInsertPicture
@@ -190,7 +201,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnInsertTable: TTySpeedButton
-      Left = 376
+      Left = 406
       Top = 4
       Width = 28
       Action = ActInsertTable
@@ -201,7 +212,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnInsertLink: TTySpeedButton
-      Left = 406
+      Left = 436
       Top = 4
       Width = 28
       Action = ActInsertLink
@@ -212,12 +223,12 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object Sep5: TTyToolSeparator
-      Left = 406
+      Left = 436
       Top = 4
       Width = 8
     end
     object BtnZoomOut: TTySpeedButton
-      Left = 416
+      Left = 446
       Top = 4
       Width = 28
       Action = ActZoomOut
@@ -228,7 +239,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnZoomIn: TTySpeedButton
-      Left = 446
+      Left = 476
       Top = 4
       Width = 28
       Action = ActZoomIn
@@ -237,6 +248,97 @@ object MainForm: TMainForm
       IconFont = LucideFont
       GlyphName = 'zoom-in'
       ShowCaption = False
+    end
+    object Sep12: TTyToolSeparator
+      Left = 506
+      Top = 4
+      Width = 8
+    end
+    object LineStyleBox: TTyComboBox
+      Left = 516
+      Height = 28
+      Top = 4
+      Width = 144
+      Style = csOwnerDrawFixed
+      Hint = 'Line style for the next border command'
+      ShowHint = True
+      TabStop = False
+      OnDrawItem = DrawLineStyle
+      OnSelect = LineStyleSelect
+    end
+    object BtnBorders: TTyToolButton
+      Left = 662
+      Top = 4
+      Width = 40
+      Action = ActBorderAll
+      ShowHint = True
+      Style = tbsButtonDrop
+      DropdownMenu = PopBorders
+      IconFont = LucideFont
+      GlyphName = 'grid-2x2'
+      ShowCaption = False
+    end
+    object BtnShading: TTyColorToolButton
+      Left = 710
+      Top = 4
+      Width = 42
+      Action = ActShading
+      ShowHint = True
+      IconFont = LucideFont
+      GlyphName = 'paint-bucket'
+      ShowCaption = False
+      SelectedColor = 14277081
+      Palette.Sections = [cpsNoColor, cpsTheme, cpsStandard, cpsRecent, cpsMoreColors]
+    end
+    object BtnMergeCells: TTySpeedButton
+      Left = 770
+      Top = 4
+      Width = 28
+      Action = ActMergeCells
+      ShowHint = True
+      StyleClass = 'ghost'
+      IconFont = LucideFont
+      GlyphName = 'table-cells-merge'
+      ShowCaption = False
+    end
+    object BtnSplitCell: TTySpeedButton
+      Left = 800
+      Top = 4
+      Width = 28
+      Action = ActSplitCell
+      ShowHint = True
+      StyleClass = 'ghost'
+      IconFont = LucideFont
+      GlyphName = 'table-cells-split'
+      ShowCaption = False
+    end
+    object SepTools: TTyToolSeparator
+      Left = 832
+      Top = 4
+      Width = 8
+    end
+    object BtnSpell: TTySpeedButton
+      Left = 842
+      Top = 4
+      Width = 28
+      Action = ActSpell
+      AllowAllUp = True
+      ShowHint = True
+      StyleClass = 'ghost'
+      IconFont = LucideFont
+      GlyphName = 'spell-check'
+      ShowCaption = False
+    end
+    object BtnFeatures: TTySpeedButton
+      Left = 872
+      Top = 4
+      Width = 138
+      Action = ActFeatures
+      ShowHint = True
+      StyleClass = 'ghost'
+      IconFont = LucideFont
+      GlyphName = 'book-open'
+      ShowCaption = True
     end
   end
   object ToolsFmt: TTyToolBar
@@ -515,55 +617,33 @@ object MainForm: TMainForm
       GlyphName = 'remove-formatting'
       ShowCaption = False
     end
-    object Sep12: TTyToolSeparator
+    object SepChars: TTyToolSeparator
       Left = 902
       Top = 4
       Width = 8
     end
-    object BtnBorders: TTyToolButton
+    object BtnProtect: TTySpeedButton
       Left = 912
       Top = 4
-      Width = 40
-      Action = ActBorderAll
-      ShowHint = True
-      Style = tbsButtonDrop
-      DropdownMenu = PopBorders
-      IconFont = LucideFont
-      GlyphName = 'grid-2x2'
-      ShowCaption = False
-    end
-    object BtnShading: TTyColorToolButton
-      Left = 960
-      Top = 4
-      Width = 42
-      Action = ActShading
-      ShowHint = True
-      IconFont = LucideFont
-      GlyphName = 'paint-bucket'
-      ShowCaption = False
-      SelectedColor = 14277081
-      Palette.Sections = [cpsNoColor, cpsTheme, cpsStandard, cpsRecent, cpsMoreColors]
-    end
-    object BtnMergeCells: TTySpeedButton
-      Left = 1020
-      Top = 4
       Width = 28
-      Action = ActMergeCells
+      Action = ActProtect
+      AllowAllUp = True
       ShowHint = True
       StyleClass = 'ghost'
       IconFont = LucideFont
-      GlyphName = 'table-cells-merge'
+      GlyphName = 'lock'
       ShowCaption = False
     end
-    object BtnSplitCell: TTySpeedButton
-      Left = 1050
+    object BtnHideText: TTySpeedButton
+      Left = 942
       Top = 4
       Width = 28
-      Action = ActSplitCell
+      Action = ActHideText
+      AllowAllUp = True
       ShowHint = True
       StyleClass = 'ghost'
       IconFont = LucideFont
-      GlyphName = 'table-cells-split'
+      GlyphName = 'eye-off'
       ShowCaption = False
     end
   end
@@ -612,6 +692,11 @@ object MainForm: TMainForm
     PopupMenu = PopEditor
     TabOrder = 0
     WantTabs = True
+    AutoURLDetect = True
+    OnCopy = EditorCopy
+    OnCut = EditorCut
+    OnPaste = EditorPaste
+    OnSpellCheck = EditorSpellCheck
     WrapMode = rwmWindow
     OnDropFiles = EditorDropFiles
     OnEditRefused = EditorEditRefused
@@ -637,6 +722,11 @@ object MainForm: TMainForm
     Left = 200
     Top = 160
   end
+  object DlgPrint: TTyPrintDialog
+    Options = [poWarning]
+    Left = 200
+    Top = 220
+  end
   object Actions: TActionList
     Left = 280
     Top = 160
@@ -660,6 +750,43 @@ object MainForm: TMainForm
       Hint = 'Save'
       ShortCut = 16467
       OnExecute = ActSaveExecute
+    end
+    object ActPrint: TAction
+      Category = 'File'
+      Caption = '&Print...'
+      Hint = 'Choose a printer and print the document'
+      ShortCut = 16464
+      OnExecute = ActPrintExecute
+    end
+    object ActFeatures: TAction
+      Category = 'File'
+      Caption = 'Editing and borders'
+      Hint = 'Open the editable sample document'
+      OnExecute = SampleClick
+    end
+    object ActProtect: TAction
+      Category = 'Format'
+      Caption = 'Protect text'
+      Hint = 'Toggle protection for the selection'
+      GroupIndex = 125
+      OnExecute = CharacterExecute
+      OnUpdate = CharacterUpdate
+    end
+    object ActHideText: TAction
+      Category = 'Format'
+      Caption = 'Hide text'
+      Hint = 'Hide the selection or reveal hidden text in it'
+      GroupIndex = 126
+      OnExecute = CharacterExecute
+      OnUpdate = CharacterUpdate
+    end
+    object ActSpell: TAction
+      Category = 'Options'
+      Caption = 'Show sample spelling marks'
+      Hint = 'Underline teh, recieve and adress'
+      GroupIndex = 127
+      OnExecute = SpellExecute
+      OnUpdate = SpellUpdate
     end
     object ActSaveAs: TAction
       Category = 'File'
@@ -1274,11 +1401,17 @@ object MainForm: TMainForm
       object MnuSaveAs: TMenuItem
         Action = ActSaveAs
       end
+      object MnuPrint: TMenuItem
+        Action = ActPrint
+      end
       object MnuSep1: TMenuItem
         Caption = '-'
       end
       object MnuSamples: TMenuItem
         Caption = 'Sa&mples'
+        object MnuSampleFeatures: TMenuItem
+          Action = ActFeatures
+        end
         object MnuSampleFormats: TMenuItem
           Caption = 'Chinese text and its formats'
           OnClick = SampleClick
@@ -1410,6 +1543,30 @@ object MainForm: TMainForm
       end
       object MnuSubscript: TMenuItem
         Action = ActSubscript
+      end
+      object MnuPosition: TMenuItem
+        Caption = 'Character position'
+        object MnuRaise: TMenuItem
+          Caption = 'Raise by 3 pt'
+          RadioItem = True
+          OnClick = PositionClick
+        end
+        object MnuNormal: TMenuItem
+          Caption = 'Baseline'
+          RadioItem = True
+          OnClick = PositionClick
+        end
+        object MnuLower: TMenuItem
+          Caption = 'Lower by 3 pt'
+          RadioItem = True
+          OnClick = PositionClick
+        end
+      end
+      object MnuProtect: TMenuItem
+        Action = ActProtect
+      end
+      object MnuHideText: TMenuItem
+        Action = ActHideText
       end
       object MnuSep7: TMenuItem
         Caption = '-'
@@ -1698,6 +1855,35 @@ object MainForm: TMainForm
       end
       object MnuTableProperties: TMenuItem
         Action = ActTableProperties
+      end
+    end
+    object MnuOptions: TMenuItem
+      Caption = 'Optio&ns'
+      object MnuLimit: TMenuItem
+        Caption = 'Text length limit...'
+        OnClick = LimitClick
+      end
+      object MnuReturns: TMenuItem
+        Caption = 'Enter starts a new paragraph'
+        OnClick = OptionClick
+      end
+      object MnuHideSelection: TMenuItem
+        Caption = 'Hide selection when focus leaves'
+        OnClick = OptionClick
+      end
+      object MnuURL: TMenuItem
+        Caption = 'Turn typed addresses into links'
+        OnClick = OptionClick
+      end
+      object MnuSepOptions: TMenuItem
+        Caption = '-'
+      end
+      object MnuBlockClipboard: TMenuItem
+        Caption = 'Block cut, copy and paste'
+        OnClick = OptionClick
+      end
+      object MnuSpell: TMenuItem
+        Action = ActSpell
       end
     end
     object MnuView: TMenuItem

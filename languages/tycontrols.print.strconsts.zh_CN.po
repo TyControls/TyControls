@@ -9,6 +9,14 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: tycontrols.print.strconsts.rsprnbusy
+msgid "A print job is already in progress."
+msgstr "已有打印任务在进行。"
+
+#: tycontrols.print.strconsts.rsprninvalidpage
+msgid "Invalid page size, resolution or destination."
+msgstr "页面尺寸、分辨率或输出目标无效。"
+
 #: tycontrols.print.strconsts.rsprncannotuse
 #, object-pascal-format
 msgid "The printer \"%s\" cannot be used. %s"

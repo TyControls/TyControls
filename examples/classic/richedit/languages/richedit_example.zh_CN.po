@@ -1140,7 +1140,7 @@ msgstr "单实线"
 
 #: utableform.rstpdouble
 msgid "Double line"
-msgstr "双线"
+msgstr "双实线"
 
 #: utableform.rstpdotted
 msgid "Dotted line"
@@ -1408,3 +1408,213 @@ msgstr "行数请填 1 到 %d。"
 #, object-pascal-format
 msgid "%d does not divide the %d rows the cell covers: give %s."
 msgstr "%d 不能整除这一格跨的 %d 行：请填 %s。"
+
+# Editing and borders
+
+#: tmainform.linestylebox.hint
+msgid "Line style for the next border command"
+msgstr "选择下一次设置边框时使用的线型"
+
+#: tmainform.actprint.caption
+msgid "&Print..."
+msgstr "打印(&P)..."
+
+#: tmainform.actprint.hint
+msgid "Choose a printer and print the document"
+msgstr "选择打印机并打印文档"
+
+#: tmainform.actfeatures.caption ufeaturesample.rstitle
+msgid "Editing and borders"
+msgstr "文字与边框"
+
+#: tmainform.actfeatures.hint
+msgid "Open the editable sample document"
+msgstr "打开可编辑的文字与边框示例"
+
+#: tmainform.actprotect.caption umain.rsprotect
+msgid "Protect text"
+msgstr "保护文字"
+
+#: tmainform.actprotect.hint
+msgid "Toggle protection for the selection"
+msgstr "保护所选文字或解除保护"
+
+#: tmainform.acthidetext.caption umain.rshide
+msgid "Hide text"
+msgstr "隐藏文字"
+
+#: tmainform.acthidetext.hint
+msgid "Hide the selection or reveal hidden text in it"
+msgstr "隐藏所选文字或显示选区内的隐藏文字"
+
+#: tmainform.actspell.caption
+msgid "Show sample spelling marks"
+msgstr "拼写提示（示例）"
+
+#: tmainform.actspell.hint
+msgid "Underline teh, recieve and adress"
+msgstr "给 teh、recieve 和 adress 加波浪线"
+
+#: tmainform.mnuposition.caption
+msgid "Character position"
+msgstr "字符位置"
+
+#: tmainform.mnuraise.caption
+msgid "Raise by 3 pt"
+msgstr "上移 3 磅"
+
+#: tmainform.mnunormal.caption ufeaturesample.rsnormal
+msgid "Baseline"
+msgstr "基线"
+
+#: tmainform.mnulower.caption
+msgid "Lower by 3 pt"
+msgstr "下移 3 磅"
+
+#: tmainform.mnuoptions.caption
+msgid "Optio&ns"
+msgstr "选项(&N)"
+
+#: tmainform.mnulimit.caption
+msgid "Text length limit..."
+msgstr "字数上限..."
+
+#: tmainform.mnureturns.caption
+msgid "Enter starts a new paragraph"
+msgstr "回车换段"
+
+#: tmainform.mnuhideselection.caption
+msgid "Hide selection when focus leaves"
+msgstr "失去焦点时隐藏选区"
+
+#: tmainform.mnuurl.caption
+msgid "Turn typed addresses into links"
+msgstr "输入网址时自动生成链接"
+
+#: tmainform.mnublockclipboard.caption
+msgid "Block cut, copy and paste"
+msgstr "禁用剪切、复制和粘贴"
+
+#: umain.rslimittitle
+msgid "Text length limit"
+msgstr "字数上限"
+
+#: umain.rslimitprompt
+msgid "Maximum document length (0 for unlimited)"
+msgstr "最多允许多少个字符（0 表示不限）"
+
+#: umain.rslimitinvalid
+msgid "Enter a whole number from 0 to 2147483647."
+msgstr "请输入 0 到 2147483647 之间的整数。"
+
+#: umain.rslimitcaption
+#, object-pascal-format
+msgid "Text length limit (%d)..."
+msgstr "字数上限（%d）..."
+
+#: umain.rscount
+#, object-pascal-format
+msgid "%d / %d characters"
+msgstr "%d / %d 个字符"
+
+#: umain.rsunprotect
+msgid "Remove text protection"
+msgstr "解除文字保护"
+
+#: umain.rsreveal
+msgid "Reveal hidden text"
+msgstr "显示隐藏文字"
+
+#: umain.rshiddenhint
+msgid "Select the surrounding text and click the eye again to reveal hidden text."
+msgstr "选中隐藏文字前后的内容，再点一次眼睛按钮即可显示。"
+
+#: umain.rscopy
+msgid "Copy"
+msgstr "复制"
+
+#: umain.rscut
+msgid "Cut"
+msgstr "剪切"
+
+#: umain.rspaste
+msgid "Paste"
+msgstr "粘贴"
+
+#: umain.rsblocked
+msgid "Clipboard operation blocked"
+msgstr "已阻止剪贴板操作"
+
+#: umain.rsstylehint
+#, object-pascal-format
+msgid "%s selected. Use the borders button to choose which edges to apply it to."
+msgstr "已选%s。请用旁边的边框按钮选择要应用的边。"
+
+#: umain.rssampleready
+msgid "Try the lock, eye and border buttons or open Options."
+msgstr "试试工具栏上的锁、眼睛和边框按钮，或打开“选项”菜单。"
+
+#: umain.rsprintfailed
+#, object-pascal-format
+msgid "Printing failed. %s"
+msgstr "打印失败。%s"
+
+#: umain.rsprinted
+msgid "Document sent to the printer."
+msgstr "文档已发送到打印机。"
+
+#: ufeaturesample.rsintro
+msgid "Select text to try the Format menu. Use Options to change typing and clipboard behaviour."
+msgstr "选中文字后打开“格式”菜单，或在“选项”中调整输入和剪贴板设置。"
+
+#: ufeaturesample.rscharacters
+msgid "Character formatting"
+msgstr "字符格式"
+
+#: ufeaturesample.rsprotected
+msgid "Protected text"
+msgstr "受保护的文字"
+
+#: ufeaturesample.rsprotectedtip
+msgid "Try editing the highlighted words. Select them and click the lock to unlock them."
+msgstr "试着修改左侧高亮文字。选中它，点击锁形按钮即可解除保护。"
+
+#: ufeaturesample.rshigher
+msgid "Raised"
+msgstr "上移"
+
+#: ufeaturesample.rslower
+msgid "Lowered"
+msgstr "下移"
+
+#: ufeaturesample.rspositiontip
+msgid "Change the position by 3 pt without changing the font size."
+msgstr "字符上下移动 3 磅，字号保持不变。"
+
+#: ufeaturesample.rshidden
+msgid "This note was hidden."
+msgstr "这是一条隐藏的批注。"
+
+#: ufeaturesample.rshiddentip
+msgid "Select both brackets and click the eye button to reveal a note."
+msgstr "把左右方括号一起选中，点击眼睛按钮即可看到隐藏的批注。"
+
+#: ufeaturesample.rstyping
+msgid "Typing and spelling"
+msgstr "输入与拼写"
+
+#: ufeaturesample.rsspellingtip
+msgid "Correct these three words and watch the underlines disappear."
+msgstr "把这三个词改成 the、receive 和 address，波浪线就会消失。"
+
+#: ufeaturesample.rslinktip
+msgid "Put the caret after the address and type a space to make a link."
+msgstr "在网址末尾输入空格，试试自动生成链接。"
+
+#: ufeaturesample.rsborders
+msgid "Table borders"
+msgstr "表格边框"
+
+#: ufeaturesample.rsbordertip
+msgid "Click in a cell, choose a line style on the toolbar, then use the borders button to apply it."
+msgstr "点击单元格，在工具栏选择线型，再用旁边的边框按钮选择要应用的边。"

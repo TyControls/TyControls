@@ -1,6 +1,10 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8"
 
+#: tycontrols.print.strconsts.rsprnbusy
+msgid "A print job is already in progress."
+msgstr ""
+
 #: tycontrols.print.strconsts.rsprncannotuse
 #, object-pascal-format
 msgid "The printer \"%s\" cannot be used. %s"
@@ -20,6 +24,10 @@ msgstr ""
 
 #: tycontrols.print.strconsts.rsprnfiletitle
 msgid "Print to File"
+msgstr ""
+
+#: tycontrols.print.strconsts.rsprninvalidpage
+msgid "Invalid page size, resolution or destination."
 msgstr ""
 
 #: tycontrols.print.strconsts.rsprnlandscape

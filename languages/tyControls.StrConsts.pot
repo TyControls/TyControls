@@ -1523,6 +1523,10 @@ msgstr ""
 msgid "The rows of this table do not all have the same number of cells: its columns cannot be inserted or deleted."
 msgstr ""
 
+#: tycontrols.strconsts.rsricheditrefusedlength
+msgid "The change would exceed the maximum text length."
+msgstr ""
+
 #: tycontrols.strconsts.rsricheditrefusedlinkaddress
 msgid "A link needs an address."
 msgstr ""
@@ -1622,6 +1626,10 @@ msgstr ""
 
 #: tycontrols.strconsts.rsricheditrefusedplaintable
 msgid "A plain text document cannot hold a table."
+msgstr ""
+
+#: tycontrols.strconsts.rsricheditrefusedprotected
+msgid "This text is protected."
 msgstr ""
 
 #: tycontrols.strconsts.rsricheditrefusedrange

@@ -3479,6 +3479,10 @@ begin
   if fsItalic in ci^.Fmt.Style then Word('i');
   if fsUnderline in ci^.Fmt.Style then Word('ul');
   if ci^.Fmt.Strike or (fsStrikeOut in ci^.Fmt.Style) then Word('strike');
+  if ci^.Fmt.ProtectedText then Word('protect');
+  if ci^.Fmt.Hidden then Word('v');
+  if ci^.Fmt.OffsetHalfPt > 0 then WordN('up', ci^.Fmt.OffsetHalfPt)
+  else if ci^.Fmt.OffsetHalfPt < 0 then WordN('dn', -ci^.Fmt.OffsetHalfPt);
   case ci^.Fmt.VertAlign of
     vaSuper: Word('super');
     vaSub: Word('sub');

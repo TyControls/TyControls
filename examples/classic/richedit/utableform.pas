@@ -113,6 +113,7 @@ function TableSelectionText(ARich: TTyCustomRichEdit): string;
 
 { The ten presets' names, in the order of TTyRichBorderPreset. }
 function BorderPresetName(APreset: TTyRichBorderPreset): string;
+function BorderStyleName(AStyle: TTyRichBorderStyle): string;
 
 implementation
 
@@ -205,6 +206,18 @@ begin
   fs := DefaultFormatSettings;
   fs.DecimalSeparator := '.';
   Result := Format(rsTpPoints, [FormatFloat('0.##', ATwips / 20, fs)]);
+end;
+
+function BorderStyleName(AStyle: TTyRichBorderStyle): string;
+begin
+  case AStyle of
+    rbsSingle: Result := rsTpSingle;
+    rbsDouble: Result := rsTpDouble;
+    rbsDashed: Result := rsTpDashed;
+    rbsDotted: Result := rsTpDotted;
+  else
+    Result := rsTpStyleNone;
+  end;
 end;
 
 function BorderPresetName(APreset: TTyRichBorderPreset): string;

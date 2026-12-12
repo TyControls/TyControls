@@ -47,12 +47,13 @@ type
     { A field's result was in the way (TTyRichFieldMark): a change inside it, or one that
       would take one of its marks without the other. }
     Field: Boolean;
+    ProtectedText, LengthLimit: Boolean;
   end;
 
   { Why the text cannot change at a place (TTyRichDocument.ChangeRefusal): rcrFixedRow, a row
     that holds a nested table is kept as the file has it; rcrField, a field's result is
     read-only (a change inside it, or one that takes one of its marks and not the other). }
-  TTyRichChangeRefusal = (rcrNone, rcrFixedRow, rcrField);
+  TTyRichChangeRefusal = (rcrNone, rcrFixedRow, rcrField, rcrProtected);
 
   TTyCharFormatId = Integer;
   TTyParaFormatId = Integer;
@@ -84,6 +85,8 @@ type
     Style: TFontStyles;
     Strike: Boolean;
     VertAlign: TTyVertAlign;
+    ProtectedText, Hidden: Boolean;
+    OffsetHalfPt: Integer;   // baseline displacement, positive upwards
     Color: TColor;
     HighlightColor: TColor;
     Extra: TTyOpaqueAttrs;
@@ -92,7 +95,7 @@ type
   end;
 
   TTyCharFormatField = (cffFontName, cffCharset, cffSize, cffBold, cffItalic, cffUnderline,
-    cffStrike, cffVertAlign, cffColor, cffHighlight, cffExtra);
+    cffStrike, cffVertAlign, cffColor, cffHighlight, cffExtra, cffProtected, cffHidden, cffOffset);
   TTyCharFormatMask = set of TTyCharFormatField;
 
   { Spans of paragraphs, First[i] .. Last[i], in document order and apart: what a format of
@@ -203,6 +206,7 @@ type
     FCharNext: array of Integer;
     FCharBucket: array of Integer;
     FCharCount: Integer;
+    FHasProtected, FHasHidden: Boolean;
     FParas: array of TTyParaFormat;
     FParaHash: array of Cardinal;
     FParaNext: array of Integer;
@@ -216,6 +220,7 @@ type
     function CharFormat(AId: TTyCharFormatId): TTyCharFormat;
     function ParaFormat(AId: TTyParaFormatId): TTyParaFormat;
     property CharCount: Integer read FCharCount;
+    property HasHidden: Boolean read FHasHidden;
     property ParaCount: Integer read FParaCount;
   end;
 
@@ -810,7 +815,7 @@ type
                      right edges (within the slack) with cells that fill it exactly. }
   TTyRichTableRefusal = (rtrNone, rtrReadOnly, rtrNoTable, rtrInTable, rtrMergedCells,
     rtrNestedTable, rtrNotWhole, rtrIrregularRows, rtrOutOfRange, rtrInField, rtrNotEmpty,
-    rtrNotRectangle);
+    rtrNotRectangle, rtrProtected);
 
 const
   { Two rows share an edge when their edges are at most this far apart (twips): a Word table's
@@ -1133,6 +1138,8 @@ type
     procedure ParagraphRead(ADoc: TTyRichDocument; AIndex: Integer); virtual;
     { The outermost read scope ended: nothing read inside it is held any longer. }
     procedure ReadsEnded(ADoc: TTyRichDocument); virtual;
+    { False if the index scan ruled out protected characters in undecoded runs. }
+    function MayHaveProtectedText: Boolean; virtual;
     { Paragraph AIndex is in a table this loader gave in parts (TTyRichTable.Cut): True when
       that table of the file can be taken as one - the file is read to its end, the table is
       closed and no bigger than the loader parses at once - with the paragraphs its parts
@@ -1605,7 +1612,7 @@ type
     procedure LeftHistory;
     { OnModifiedChange when Modified is not what it was when it was last raised. }
     procedure NoteModified;
-    procedure RunStep(ACmd: TTyRichCommand; AStep: Integer);
+    procedure RunStep(ACmd: TTyRichCommand; AStep: Integer; AMaxLength: TTyRichPos = 0);
     procedure Flush;
     procedure PushUndo(ACmd: TTyRichCommand);
     procedure HoldObjects(var AEntry: TTyRichHistoryEntry);
@@ -2017,6 +2024,9 @@ type
       it is not (CanChange). A place in a row that holds a nested table answers rcrFixedRow
       before the field rule is asked. }
     function ChangeRefusal(APos, ALen: TTyRichPos): TTyRichChangeRefusal;
+    { A deletion touching protected characters, or an insertion strictly inside them. }
+    function ProtectedRange(APos, ALen: TTyRichPos; AMaxParas: Integer = MaxInt): Boolean;
+    function BesideHidden(APos: TTyRichPos): Boolean;
     { Fields: how many are open at position APos - 0 outside every field's result. A place
       right before an open mark or right after a close mark is outside that field; one right
       after an open mark or right before a close mark is inside it. Parses APos's paragraph
@@ -2142,6 +2152,9 @@ type
       Outside BeginUpdate .. EndUpdate it raises OnChange once. Raises inside a running
       command; if ACmd raises, what it did is reverted first. }
     function Execute(ACmd: TTyRichCommand): Boolean;
+    { Only user input is limited. One check on the final size of a composite, before
+      committing it to history; a document already over the limit may still shrink. }
+    function ExecuteLimited(ACmd: TTyRichCommand; AMaxLength: TTyRichPos): Boolean;
     { One step back / forward, one OnChange. Nothing to undo / redo, or the document is
       Saving: nothing happens. They raise inside BeginUpdate .. EndUpdate or a running
       command. }
@@ -2336,7 +2349,7 @@ function TyRichPictureImageStream(APicture: TTyRichPicture;
 implementation
 
 uses
-  LazUTF8, tyControls.StrConsts, tyControls.RichEdit.Commands, tyControls.RichEdit.Wmf;
+  Math, LazUTF8, tyControls.StrConsts, tyControls.RichEdit.Commands, tyControls.RichEdit.Wmf;
 
 var
   // paragraph values alive in every document (TyRichLiveParaValues)
@@ -2569,6 +2582,7 @@ function TTyCharFormat.Equals(const B: TTyCharFormat): Boolean;
 begin
   Result := SameBytes(FontName, B.FontName) and (Charset = B.Charset) and
     (SizeHalfPt = B.SizeHalfPt) and (Style = B.Style) and (Strike = B.Strike) and
+    (Hidden = B.Hidden) and (ProtectedText = B.ProtectedText) and (OffsetHalfPt = B.OffsetHalfPt) and
     (VertAlign = B.VertAlign) and (Color = B.Color) and
     (HighlightColor = B.HighlightColor) and Extra.Equals(B.Extra);
 end;
@@ -2585,7 +2599,9 @@ begin
   Result := HashStr(HashBasis, FontName);
   Result := HashMix(Result, Cardinal(Charset));
   Result := HashMix(Result, Cardinal(SizeHalfPt));
-  Result := HashMix(Result, st or (Ord(Strike) shl 4) or (Ord(VertAlign) shl 5));
+  Result := HashMix(Result, st or (Ord(Strike) shl 4) or (Ord(VertAlign) shl 5) or
+    (Ord(Hidden) shl 7) or (Ord(ProtectedText) shl 8));
+  Result := HashMix(Result, Cardinal(OffsetHalfPt));
   Result := HashMix(Result, Cardinal(Color));
   Result := HashMix(Result, Cardinal(HighlightColor));
   Result := HashMix(Result, Extra.Hash);
@@ -2644,6 +2660,9 @@ begin
   Result.Style := [];
   Result.Strike := False;
   Result.VertAlign := vaNone;
+  Result.Hidden := False;
+  Result.ProtectedText := False;
+  Result.OffsetHalfPt := 0;
   Result.Color := clDefault;
   Result.HighlightColor := clNone;
 end;
@@ -2709,6 +2728,9 @@ begin
     Result.Style := TakeStyle(Result.Style, fsUnderline, AValue.Style);
   if cffStrike in AMask then Result.Strike := AValue.Strike or (fsStrikeOut in AValue.Style);
   if cffVertAlign in AMask then Result.VertAlign := AValue.VertAlign;
+  if cffHidden in AMask then Result.Hidden := AValue.Hidden;
+  if cffProtected in AMask then Result.ProtectedText := AValue.ProtectedText;
+  if cffOffset in AMask then Result.OffsetHalfPt := AValue.OffsetHalfPt;
   if cffColor in AMask then Result.Color := AValue.Color;
   if cffHighlight in AMask then Result.HighlightColor := AValue.HighlightColor;
   if cffExtra in AMask then Result.Extra := AValue.Extra;
@@ -2843,6 +2865,8 @@ var
   i: Integer;
 begin
   g := F;
+  if g.OffsetHalfPt < -32767 then g.OffsetHalfPt := -32767
+  else if g.OffsetHalfPt > 32767 then g.OffsetHalfPt := 32767;
   if fsStrikeOut in g.Style then
   begin
     Exclude(g.Style, fsStrikeOut);
@@ -2866,6 +2890,8 @@ begin
   end;
   Result := FCharCount;
   g.Extra.FItems := Copy(g.Extra.FItems);
+  if g.ProtectedText then FHasProtected := True;
+  if g.Hidden then FHasHidden := True;
   FChars[Result] := g;
   FCharHash[Result] := h;
   Inc(FCharCount);
@@ -4808,6 +4834,11 @@ procedure TTyRichParaLoader.ParagraphRead(ADoc: TTyRichDocument; AIndex: Integer
 begin
 end;
 
+function TTyRichParaLoader.MayHaveProtectedText: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TTyRichParaLoader.ReadsEnded(ADoc: TTyRichDocument);
 begin
 end;
@@ -5624,12 +5655,73 @@ begin
   Result := ChangeRefusal(APos, ALen) <> rcrNone;
 end;
 
+{ A programmatic selection may address hidden characters, including its end
+  immediately after one. The arrow keys still use the layout's visible stops. }
+function TTyRichDocument.BesideHidden(APos: TTyRichPos): Boolean;
+var
+  p: Integer;
+  off: TTyRichPos;
+  runs: TTyRunArray;
+begin
+  p := FText.ParaOfPos(APos);
+  off := APos - FText.ParaStart(p);
+  runs := RunsOf(p);
+  Result := ((off > 0) and FFormats.FChars[runs[RunIndexAt(runs, off - 1)].Format].Hidden) or
+    ((off < FText.ParaLength(p)) and FFormats.FChars[runs[RunIndexAt(runs, off)].Format].Hidden);
+end;
+
+function TTyRichDocument.ProtectedRange(APos, ALen: TTyRichPos; AMaxParas: Integer): Boolean;
+var
+  p, last, i: Integer;
+  base, a, b, n: TTyRichPos;
+  runs: TTyRunArray;
+begin
+  Result := False;
+  if not FFormats.FHasProtected and ((FLoader = nil) or not FLoader.MayHaveProtectedText) then Exit;
+  if (APos < 0) or (ALen < 0) or (APos > FText.Length - ALen) then Exit;
+  p := FText.ParaOfPos(APos);
+  last := FText.ParaOfPos(APos + ALen);
+  { Idle action queries have a budget. The actual edit always checks the full range.
+    Release each paragraph in turn so a large edit need not pin the entire file. }
+  while (p <= last) and (AMaxParas > 0) do
+  begin
+    BeginRead;
+    try
+      base := FText.ParaStart(p);
+      n := FText.ParaLength(p);
+      a := Math.Max(APos - base, 0);
+      b := Math.Min(APos + ALen - base, n);
+      if ALen = 0 then
+      begin
+        if (a <= 0) or (a >= n) then Exit;
+        runs := RunsOf(p);
+        Exit(FFormats.FChars[runs[RunIndexAt(runs, a - 1)].Format].ProtectedText and
+          FFormats.FChars[runs[RunIndexAt(runs, a)].Format].ProtectedText);
+      end;
+      if b > a then
+      begin
+        runs := RunsOf(p);
+        for i := RunIndexAt(runs, a) to High(runs) do
+        begin
+          if runs[i].Start >= b then Break;
+          if FFormats.FChars[runs[i].Format].ProtectedText then Exit(True);
+        end;
+      end;
+    finally
+      EndRead;
+    end;
+    Inc(p);
+    Dec(AMaxParas);
+  end;
+end;
+
 function TTyRichDocument.ChangeRefusal(APos, ALen: TTyRichPos): TTyRichChangeRefusal;
 begin
   Result := rcrNone;
   if (APos < 0) or (ALen < 0) or (APos + ALen > FText.Length) then Exit;
   if RowRefused(APos, ALen) then Result := rcrFixedRow
-  else if FieldRefused(APos, ALen) then Result := rcrField;
+  else if FieldRefused(APos, ALen) then Result := rcrField
+  else if ProtectedRange(APos, ALen) then Result := rcrProtected;
 end;
 
 procedure TTyRichDocument.RaiseRefused(APos, ALen: TTyRichPos);
@@ -5638,6 +5730,12 @@ var
 begin
   case ChangeRefusal(APos, ALen) of
     rcrFixedRow: raise NestedRowRefused;
+    rcrProtected:
+      begin
+        e := ETyRichRefused.Create(rsRichEditRefusedProtected);
+        e.ProtectedText := True;
+        raise e;
+      end;
     rcrField:
       begin
         e := ETyRichRefused.Create(rsRichEditRefusedField);
@@ -6931,7 +7029,8 @@ begin
               Break;
             end;
       end;
-      if (fh or (APos[i] + ALen > fe)) and FieldRefused(APos[i], ALen) then Inc(ASkipped)
+      if ((fh or (APos[i] + ALen > fe)) and FieldRefused(APos[i], ALen)) or
+        ProtectedRange(APos[i], ALen) then Inc(ASkipped)
       else
       begin
         kept[nk] := APos[i];
@@ -7529,7 +7628,7 @@ function RefusalName(R: TTyRichTableRefusal): string;
 const
   Names: array[TTyRichTableRefusal] of string = ('none', 'read-only', 'no table', 'in a table',
     'merged cells', 'nested table', 'not whole', 'irregular rows', 'out of range',
-    'in a field''s result', 'cells not empty', 'not a rectangle');
+    'in a field''s result', 'cells not empty', 'not a rectangle', 'protected text');
 begin
   Result := Names[R];
 end;
@@ -9623,6 +9722,7 @@ begin
       it - a reader keeps any other as one object -, so the other edits take whole fields or
       none.) }
     if ADoc.FieldRefused(AEdit.Pos, 0) then Exit(rtrInField);
+    if ADoc.ProtectedRange(AEdit.Pos, 0) then Exit(rtrProtected);
     Exit(rtrNone);
   end;
   Result := WindowRefusal(ADoc, AEdit, k, S);
@@ -12877,7 +12977,9 @@ end;
 
 { Runs one step of ACmd with the notifications held; a failed execute or redo is reverted
   before the error travels on. }
-procedure TTyRichDocument.RunStep(ACmd: TTyRichCommand; AStep: Integer);
+procedure TTyRichDocument.RunStep(ACmd: TTyRichCommand; AStep: Integer; AMaxLength: TTyRichPos);
+var
+  e: ETyRichRefused;
 begin
   Inc(FHold);
   FRunning := ACmd;
@@ -12894,6 +12996,12 @@ begin
       ACmd.ResetSummary;
       try
         if AStep = StepExecute then ACmd.DoExecute(Self) else ACmd.DoRedo(Self);
+        if (AMaxLength > 0) and (FText.Length > AMaxLength) then
+        begin
+          e := ETyRichRefused.Create(rsRichEditRefusedLength);
+          e.LengthLimit := True;
+          raise e;
+        end;
       except
         try
           ACmd.DoUndo(Self);
@@ -12983,6 +13091,11 @@ begin
 end;
 
 function TTyRichDocument.Execute(ACmd: TTyRichCommand): Boolean;
+begin
+  Result := ExecuteLimited(ACmd, 0);
+end;
+
+function TTyRichDocument.ExecuteLimited(ACmd: TTyRichCommand; AMaxLength: TTyRichPos): Boolean;
 var
   ok: Boolean;
   top: TTyRichCommand;
@@ -13008,7 +13121,8 @@ begin
   end;
   Result := True;
   try
-    RunStep(ACmd, StepExecute);
+    if AMaxLength > 0 then AMaxLength := Math.Max(AMaxLength, FText.Length);
+    RunStep(ACmd, StepExecute, AMaxLength);
   except
     ACmd.Free;
     Flush;

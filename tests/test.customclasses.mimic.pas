@@ -4233,6 +4233,10 @@ type
     property DragDropEditing;
     property AcceptDrops;
     property WantTabs;
+    property WantReturns;
+    property HideSelection;
+    property MaxLength;
+    property AutoURLDetect;
     property TextEncoding;
     property TextCodePage;
     property ScrollBarAutoHide;
@@ -4249,6 +4253,10 @@ type
     property OnModifiedChange;
     property OnZoomChange;
     property OnEditRefused;
+    property OnCopy;
+    property OnCut;
+    property OnPaste;
+    property OnSpellCheck;
     property OnLinkClick;
     property FollowBookmarkLinks;
     property OnFollowLink;
@@ -9933,6 +9941,10 @@ type
     property DragDropEditing;
     property AcceptDrops;
     property WantTabs;
+    property WantReturns;
+    property HideSelection;
+    property MaxLength;
+    property AutoURLDetect;
     property TextEncoding;
     property TextCodePage;
     property ScrollBarAutoHide;
@@ -9949,6 +9961,10 @@ type
     property OnModifiedChange;
     property OnZoomChange;
     property OnEditRefused;
+    property OnCopy;
+    property OnCut;
+    property OnPaste;
+    property OnSpellCheck;
     property OnLinkClick;
     property FollowBookmarkLinks;
     property OnFollowLink;

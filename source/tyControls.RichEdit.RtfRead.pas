@@ -191,6 +191,8 @@ type
     Slot: TTyRtfSlot;
     Size: Integer;               // half points
     Bold, Italic, Underline, Strike: Boolean;
+    ProtectedText, Hidden: Boolean;
+    OffsetHalfPt: Integer;
     VertAlign: TTyVertAlign;
     ColorIdx, HighlightIdx: Integer;
     CharExtra: Integer;
@@ -368,6 +370,7 @@ type
     FNodeN: Integer;
     FCompactAt: Integer;
     FPool: TTyFormatPool;
+    FHasProtected: Boolean;
     FTok: TTyRtfToken;
     FTokStop: PtrInt;
     FContent, FCommitted: Boolean;
@@ -1170,6 +1173,7 @@ const
   kwRtf = 1; kwAnsi = 2; kwMac = 3; kwPc = 4; kwPca = 5; kwAnsiCpg = 6; kwDeff = 7;
   kwPaperW = 8; kwPaperH = 9; kwMargL = 10; kwMargR = 11; kwUc = 12; kwU = 13;
   // character
+  kwProtect = 16; kwHidden = 17; kwUp = 18; kwDn = 19;
   kwPlain = 20; kwB = 21; kwI = 22; kwUl = 23; kwUlNone = 24; kwStrike = 25; kwSuper = 26;
   kwSub = 27; kwNoSuperSub = 28; kwF = 29; kwAf = 30; kwFs = 31; kwCf = 32; kwHighlight = 33;
   kwLoch = 34; kwHich = 35; kwDbch = 36; kwRtlCh = 37; kwLtrCh = 38;
@@ -1227,7 +1231,8 @@ const
   // kwDCharExtra / kwDParaExtra. A {\*\...} destination not in this table is opaque too; a
   // word not in it is an unknown character property (the run's Extra), and kwParaExtra marks
   // paragraph properties that are kept as the paragraph's Extra.
-  WordTable: array[0..271] of TWordDef = (
+  WordTable: array[0..275] of TWordDef = (
+    (N: 'protect'; K: kwProtect), (N: 'v'; K: kwHidden), (N: 'up'; K: kwUp), (N: 'dn'; K: kwDn),
     (N: 'rtf'; K: kwRtf), (N: 'ansi'; K: kwAnsi), (N: 'mac'; K: kwMac), (N: 'pc'; K: kwPc),
     (N: 'pca'; K: kwPca), (N: 'ansicpg'; K: kwAnsiCpg), (N: 'deff'; K: kwDeff),
     (N: 'paperw'; K: kwPaperW), (N: 'paperh'; K: kwPaperH), (N: 'margl'; K: kwMargL),
@@ -2082,6 +2087,9 @@ begin
     Underline := False;
     Strike := False;
     VertAlign := vaNone;
+    ProtectedText := False;
+    Hidden := False;
+    OffsetHalfPt := 0;
     ColorIdx := 0;
     HighlightIdx := 0;
     CharExtra := -1;
@@ -2266,7 +2274,7 @@ begin
       // only words that set properties: the rest (paragraph ends, destinations, tables, a
       // group's first word that may begin a destination) are the token loop's
       case kw of
-        kwUnknown, kwParaExtra, kwUc, kwU, kwPlain..kwLtrCh, kwPard..kwRtlPar, kwIntbl..kwIlvl,
+        kwUnknown, kwParaExtra, kwUc, kwU, kwProtect..kwLtrCh, kwPard..kwRtlPar, kwIntbl..kwIlvl,
         kwTrowd, kwCellx, kwClMerge: ;
       else
         Break;
@@ -2859,7 +2867,7 @@ begin
       { The field's own group: its character words are in effect in its result (the result's
         group takes them over, as any group does) - a font, bold, the slots; not its
         paragraph words nor its text words (\tab, \par), which are no result's. }
-      if (kw = kwUc) or ((kw >= kwPlain) and (kw <= kwLtrCh)) then BodyWord(kw);
+      if (kw = kwUc) or ((kw >= kwProtect) and (kw <= kwLtrCh)) then BodyWord(kw);
     rdListText:
       case kw of
         kwUc, kwU, kwPlain, kwF, kwAf, kwLoch, kwHich, kwDbch, kwTab, kwLdblquote..kwZwnbo:
@@ -4521,7 +4529,7 @@ begin
   // what starts the body: anything that formats or is text - not the document's own words
   if not FS.BodyStarted and normal then
     case AKw of
-      kwPlain..kwRtlCh, kwPard..kwRtlPar, kwIntbl..kwNestRow, kwPar..kwObjWord: EnsureBody;
+      kwProtect..kwRtlCh, kwPard..kwRtlPar, kwIntbl..kwNestRow, kwPar..kwObjWord: EnsureBody;
       kwUnknown:
         ;  // an unknown word before the body is the header's
     end;
@@ -4581,6 +4589,25 @@ begin
     kwU: EmitUnicode(p);
     // character
     kwPlain: ResetChar;
+    kwProtect, kwHidden, kwUp, kwDn:
+      begin
+        case AKw of
+          kwProtect:
+            begin
+              FS.Props.ProtectedText := onOff;
+              if onOff then FHasProtected := True;
+            end;
+          kwHidden: FS.Props.Hidden := onOff;
+          kwUp, kwDn:
+            begin
+              if not FTok.HasParam then p := 6;
+              if p < -32767 then p := -32767 else if p > 32767 then p := 32767;
+              if AKw = kwDn then p := -p;
+              FS.Props.OffsetHalfPt := p;
+            end;
+        end;
+        CharChanged;
+      end;
     kwB:
       begin
         FS.Props.Bold := onOff;
@@ -5915,6 +5942,9 @@ begin
   if FS.Props.Italic then Include(Result.Style, fsItalic);
   if FS.Props.Underline then Include(Result.Style, fsUnderline);
   Result.Strike := FS.Props.Strike;
+  Result.ProtectedText := FS.Props.ProtectedText;
+  Result.Hidden := FS.Props.Hidden;
+  Result.OffsetHalfPt := FS.Props.OffsetHalfPt;
   Result.VertAlign := FS.Props.VertAlign;
   Result.Color := ColorOf(FS.Props.ColorIdx, clDefault);
   Result.HighlightColor := ColorOf(FS.Props.HighlightIdx, clNone);
@@ -6508,6 +6538,7 @@ type
     procedure LoadParagraph(ADoc: TTyRichDocument; AIndex: Integer); override;
     procedure ParagraphRead(ADoc: TTyRichDocument; AIndex: Integer); override;
     procedure ReadsEnded(ADoc: TTyRichDocument); override;
+    function MayHaveProtectedText: Boolean; override;
     function WholeTable(ADoc: TTyRichDocument; AIndex: Integer;
       out AFirst, ALast: Integer): Boolean; override;
     function ParaFieldDepths(ADoc: TTyRichDocument; AIndex: Integer;
@@ -6560,6 +6591,11 @@ end;
 procedure TRtfLoader.ParagraphRead(ADoc: TTyRichDocument; AIndex: Integer);
 begin
   Load.Used(AIndex);
+end;
+
+function TRtfLoader.MayHaveProtectedText: Boolean;
+begin
+  Result := Load.FScan.FHasProtected;
 end;
 
 procedure TRtfLoader.ReadsEnded(ADoc: TTyRichDocument);
@@ -9424,6 +9460,10 @@ begin
   if p.Italic then b.Add('\i');
   if p.Underline then b.Add('\ul');
   if p.Strike then b.Add('\strike');
+  if p.ProtectedText then b.Add('\protect');
+  if p.Hidden then b.Add('\v');
+  if p.OffsetHalfPt > 0 then b.AddWord('up', p.OffsetHalfPt)
+  else if p.OffsetHalfPt < 0 then b.AddWord('dn', -p.OffsetHalfPt);
   case p.VertAlign of
     vaSuper: b.Add('\super');
     vaSub: b.Add('\sub');

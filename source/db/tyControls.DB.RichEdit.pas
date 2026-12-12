@@ -121,6 +121,10 @@ type
     property DragDropEditing;
     property AcceptDrops;
     property WantTabs;
+    property WantReturns;
+    property HideSelection;
+    property MaxLength;
+    property AutoURLDetect;
     property TextEncoding;
     property TextCodePage;
     property ScrollBarAutoHide;
@@ -137,6 +141,10 @@ type
     property OnModifiedChange;
     property OnZoomChange;
     property OnEditRefused;
+    property OnCopy;
+    property OnCut;
+    property OnPaste;
+    property OnSpellCheck;
     property OnLinkClick;
     property FollowBookmarkLinks;
     property OnFollowLink;
@@ -451,7 +459,8 @@ begin
   end;
   { A key that would change the document asks first (the user's ReadOnly the rich edit keeps
     itself, so with it nothing is asked of the dataset). }
-  if not TTyCustomRichEdit(Self).ReadOnly and KeyEdits(Key, Shift, WantTabs)
+  if ((Key <> VK_RETURN) or WantReturns) and
+    not TTyCustomRichEdit(Self).ReadOnly and KeyEdits(Key, Shift, WantTabs)
     and not (FMemoLoaded and TyDBEditAllowed(FDataLink, FInUserEdit)) then
   begin
     if FDataLink.Field <> nil then

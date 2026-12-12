@@ -1708,6 +1708,7 @@ begin
       case PartRefusal(ADoc, c) of
         rcrFixedRow: e.FixedRow := True;
         rcrField: e.Field := True;
+        rcrProtected: e.ProtectedText := True;
       end;
       raise e;
     end;

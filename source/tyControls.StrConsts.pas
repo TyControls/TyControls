@@ -477,6 +477,8 @@ resourcestring
   rsRichEditRefusedPasteRows  = 'Table rows cannot be pasted over rows of a table: paste them outside the table, or into a cell as its text.';
   { A field's stored result (TTyRichFieldMark): the engine raises it too. }
   rsRichEditRefusedField      = 'This text is a field''s result (a link, a page number, a table of contents). It cannot be changed here; select the whole field to delete it.';
+  rsRichEditRefusedProtected  = 'This text is protected.';
+  rsRichEditRefusedLength     = 'The change would exceed the maximum text length.';
   { A picture inserted from code (TTyCustomRichEdit.InsertPictureFromFile and the other
     insert methods) that cannot go in. %s is the system's message. }
   rsRichEditRefusedPlainPicture = 'A plain text document cannot hold a picture.';
