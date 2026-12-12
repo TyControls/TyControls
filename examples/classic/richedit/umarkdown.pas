@@ -653,6 +653,7 @@ const
 var
   pos: Integer;
   style, closing: TFontStyle;
+  delimiter: string;
 begin
   repeat
     pos := 0;
@@ -670,8 +671,13 @@ begin
         closing := style;
         pos := FMarkStart[style];
       end;
-    Insert(mark[closing], FLine, pos);
-    FLine := FLine + mark[closing];
+    delimiter := mark[closing];
+    // Reopening the inner style after *** must not make four or five stars.
+    if (closing in [fsBold, fsItalic]) and (pos > 3) and
+       (Copy(FLine, pos - 3, 3) = '***') then
+      delimiter := StringOfChar('_', Length(delimiter));
+    Insert(delimiter, FLine, pos);
+    FLine := FLine + delimiter;
     FMarkStart[closing] := 0;
   until False;
   for style in AStyles do

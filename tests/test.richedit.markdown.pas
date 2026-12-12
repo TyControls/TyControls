@@ -28,6 +28,7 @@ type
     procedure TestMarkdownFileRoundTrip;
     procedure TestMixedEmphasisAndLiteralDelimiters;
     procedure TestEmphasisEndingAtDifferentPlaces;
+    procedure TestInnerEmphasisContinuesAfterOuter;
     procedure TestStrikeAndEmphasisOpeningTogether;
     procedure TestLinkAcrossParagraphs;
     procedure TestFencesAndListLevels;
@@ -281,6 +282,41 @@ begin
     'foo_bar_baz and *[site](https://e/a(b))*');
   AssertTrue('literal underscores in a word', Pos('foo_bar_baz', FRich.Text) > 0);
   AssertTrue('link in emphasis', Pos('*[site](', s) > 0);
+end;
+
+procedure TTyRichMarkdownTest.TestInnerEmphasisContinuesAfterOuter;
+
+  procedure Verify(const AInput: string; AOuter, AInner: TFontStyle);
+  var
+    first: string;
+    pass: Integer;
+  begin
+    LoadText(AInput);
+    for pass := 1 to 2 do
+    begin
+      AssertEquals('plain text on pass ' + IntToStr(pass), 'a bc', FRich.Text);
+      FRich.SelStart := 0;
+      FRich.SelLength := 1;
+      AssertTrue('a has only the outer style', FRich.SelAttributes.Style = [AOuter]);
+      FRich.SelStart := 2;
+      FRich.SelLength := 1;
+      AssertTrue('b has both styles', FRich.SelAttributes.Style = [AOuter, AInner]);
+      FRich.SelStart := 3;
+      FRich.SelLength := 1;
+      AssertTrue('c keeps the inner style', FRich.SelAttributes.Style = [AInner]);
+      if pass = 1 then
+      begin
+        first := ExportText;
+        LoadText(first);
+      end
+      else AssertEquals('stable export', first, ExportText);
+    end;
+    AssertEquals('no ambiguous delimiter run', 0, Pos('****', first));
+  end;
+
+begin
+  Verify('**a _b_**_c_', fsBold, fsItalic);
+  Verify('*a __b__*__c__', fsItalic, fsBold);
 end;
 
 procedure TTyRichMarkdownTest.TestStrikeAndEmphasisOpeningTogether;

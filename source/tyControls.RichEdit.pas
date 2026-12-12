@@ -21208,7 +21208,8 @@ var
     try
       try
         WriteDocument(fs);
-        FileFlush(fs.Handle);
+        if not FileFlush(fs.Handle) then
+          raise ETyRichEdit.CreateFmt(rsRichEditCannotWrite, [full]);
       finally
         fs.Free;
       end;
