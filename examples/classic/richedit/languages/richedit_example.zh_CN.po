@@ -1411,6 +1411,10 @@ msgstr "%d 不能整除这一格跨的 %d 行：请填 %s。"
 
 # Editing and borders
 
+#: tmainform.btnbordercolor.hint
+msgid "Line color for the next border command"
+msgstr "边框颜色，选择后用旁边的边框按钮应用"
+
 #: tmainform.linestylebox.hint
 msgid "Line style for the next border command"
 msgstr "选择下一次设置边框时使用的线型"
@@ -1616,5 +1620,5 @@ msgid "Table borders"
 msgstr "表格边框"
 
 #: ufeaturesample.rsbordertip
-msgid "Click in a cell, choose a line style on the toolbar, then use the borders button to apply it."
-msgstr "点击单元格，在工具栏选择线型，再用旁边的边框按钮选择要应用的边。"
+msgid "Select cells, choose a line style and pen color on the toolbar, then choose which borders to draw."
+msgstr "选中单元格，在工具栏选线型，点画笔选颜色，再用右侧的边框按钮选择要画的边。"

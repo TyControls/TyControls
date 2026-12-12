@@ -24,7 +24,7 @@ unit umain;
     AutoFit (a column to its contents, the table to the window, rows and columns evenly), the
     cells' vertical alignment, the table's alignment, the ten border presets, the shading and
     Table Properties (utableform: a form of the example's own that the action asks through its
-    OnBeforeExecute); the first toolbar has a line style box and keeps the border preset
+    OnBeforeExecute); the first toolbar has line style and line colour selectors and keeps the preset
     used last, and has a shading split button, like the highlight's;
   - the editor's context menu: cut, copy, paste, select all, and in a table the table's
     commands (select, insert, delete, cell alignment, autofit, table properties) - each enabled
@@ -86,6 +86,7 @@ type
     BtnProtect: TTySpeedButton;
     BtnHideText: TTySpeedButton;
     LineStyleBox: TTyComboBox;
+    BtnBorderColor: TTyColorToolButton;
     Sep1: TTyToolSeparator;
     BtnCut: TTySpeedButton;
     BtnCopy: TTySpeedButton;
@@ -519,6 +520,7 @@ type
     procedure DrawLineStyle(Sender: TObject; ACanvas: TCanvas; Index: Integer;
       ARect: TRect; AState: TOwnerDrawState);
     procedure LineStyleSelect(Sender: TObject);
+    procedure BorderColorPicked(Sender: TObject; AColor: TColor);
     procedure ActSaveAsExecute(Sender: TObject);
     procedure ActExitExecute(Sender: TObject);
     procedure ActTextAutoExecute(Sender: TObject);
@@ -1041,7 +1043,8 @@ begin
   x := ARect.Left + 4;
   y := (ARect.Top + ARect.Bottom) div 2;
   last := x + (ARect.Right - ARect.Left) div 3;
-  ACanvas.Pen.Color := ACanvas.Font.Color;
+  if BtnBorderColor.SelectedColor = clDefault then ACanvas.Pen.Color := ACanvas.Font.Color
+  else ACanvas.Pen.Color := BtnBorderColor.SelectedColor;
   ACanvas.Pen.Width := px;
   case LineStyles[Index] of
     rbsSingle: ACanvas.Line(x, y, last, y);
@@ -1068,10 +1071,16 @@ begin
   ACanvas.Brush.Style := oldBrush;
 end;
 
+procedure TMainForm.BorderColorPicked(Sender: TObject; AColor: TColor);
+begin
+  LineStyleBox.Invalidate;
+  LineStyleSelect(Sender);
+end;
+
 procedure TMainForm.LineStyleSelect(Sender: TObject);
 begin
   Tell(Format(rsStyleHint, [LineStyleBox.Text]));
-  if Editor.CanFocus then Editor.SetFocus;
+  if Visible and Editor.CanFocus then Editor.SetFocus;
 end;
 
 procedure TMainForm.ActReadOnlyExecute(Sender: TObject);
@@ -1137,8 +1146,11 @@ end;
 procedure TMainForm.BorderBeforeExecute(Sender: TObject; var APreset: TTyRichBorderPreset;
   var ABorder: TTyRichBorder; var AAllow: Boolean);
 begin
-  if (APreset <> rbpNone) and (LineStyleBox.ItemIndex >= 0) then
-    ABorder.Style := LineStyles[LineStyleBox.ItemIndex];
+  if APreset <> rbpNone then
+  begin
+    if LineStyleBox.ItemIndex >= 0 then ABorder.Style := LineStyles[LineStyleBox.ItemIndex];
+    ABorder.Color := BtnBorderColor.SelectedColor;
+  end;
   if BtnBorders.Action <> Sender then
   begin
     BtnBorders.Action := TBasicAction(Sender);

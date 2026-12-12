@@ -88,6 +88,7 @@ type
     procedure TestNoMarkOfAPairIsLeftAlone;
     procedure TestFormatsReachEveryCell;
     procedure TestCopyIsASmallTableAndTabbedText;
+    procedure TestCopiedCellBordersKeepTheirColors;
     procedure TestPasteFillsCellByCell;
     procedure TestHighlightCoversWholeCells;
     procedure TestAColumnSelectionPaintsOnlyVisibleRows;
@@ -1014,6 +1015,63 @@ begin
   Sel(CellStart(2, 2), CellStart(2, 2) + 3);
   FRich.CopyToClipboard;
   AssertEquals('a cell''s text', 'r2c', FRich.ClipText);
+end;
+
+procedure TTyRichTableSelTest.TestCopiedCellBordersKeepTheirColors;
+const
+  BlueInk = TColor($AD7130);
+  RedInk = TColor($2010E0);
+var
+  p: TTyRichCellProps;
+  d: TTyRichDocument;
+  s: TStringStream;
+  old: TColor;
+  procedure CheckInk(ADoc: TTyRichDocument; APos: TTyRichPos; ARow: Integer; const Where: string);
+  var
+    left, right: TTyRichCellProps;
+  begin
+    left := ADoc.CellProps(APos, ARow, 0);
+    right := ADoc.CellProps(APos, ARow, 1);
+    AssertEquals(Where + ' top', BlueInk, left.Borders[rcsTop].Color);
+    AssertEquals(Where + ' style', Ord(rbsDouble), Ord(left.Borders[rcsTop].Style));
+    AssertEquals(Where + ' width', 30, left.Borders[rcsTop].WidthTwips);
+    AssertEquals(Where + ' bottom', RedInk, right.Borders[rcsBottom].Color);
+    AssertEquals(Where + ' shading', clYellow, right.Shading);
+  end;
+begin
+  MakeTable(2, 3);
+  d := FRich.Document;
+  p := Default(TTyRichCellProps);
+  p.Valid := [rcpBorderTop];
+  p.Borders[rcsTop] := TyRichBorder(rbsDouble, 30, BlueInk);
+  AssertTrue(d.Execute(TTyRichSetCellProps.Create(CellStart(0, 0), 0, 1, 0, 1, p)));
+  p.Valid := [rcpBorderBottom, rcpShading];
+  p.Borders[rcsBottom] := TyRichBorder(rbsDotted, 20, RedInk);
+  p.Shading := clYellow;
+  AssertTrue(d.Execute(TTyRichSetCellProps.Create(CellStart(0, 0), 0, 2, 0, 2, p)));
+  FRich.UpdateView;
+  Sel(CellStart(0, 1), CellStart(0, 2) + 1);
+  FRich.CopyToClipboard;
+  s := TStringStream.Create(FRich.ClipRtf);
+  d := TTyRichDocument.Create;
+  try
+    TyRichLoadRtfFull(d, s);
+    CheckInk(d, 0, 0, 'clipboard');
+  finally
+    d.Free;
+    s.Free;
+  end;
+  d := FRich.Document;
+  old := d.CellProps(CellStart(1, 0), 1, 0).Borders[rcsTop].Color;
+  Sel(CellStart(1, 0), CellStart(1, 0));
+  FRich.PasteFromClipboard;
+  CheckInk(d, CellStart(1, 0), 1, 'paste');
+  AssertEquals('pasted text', 'r0c1', CellText(1, 0));
+  FRich.Undo;
+  AssertEquals('undo text', 'r1c0', CellText(1, 0));
+  AssertEquals('undo color', old, d.CellProps(CellStart(1, 0), 1, 0).Borders[rcsTop].Color);
+  FRich.Redo;
+  CheckInk(d, CellStart(1, 0), 1, 'redo');
 end;
 
 procedure TTyRichTableSelTest.TestPasteFillsCellByCell;

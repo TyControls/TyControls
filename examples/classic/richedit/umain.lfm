@@ -266,8 +266,20 @@ object MainForm: TMainForm
       OnDrawItem = DrawLineStyle
       OnSelect = LineStyleSelect
     end
-    object BtnBorders: TTyToolButton
+    object BtnBorderColor: TTyColorToolButton
       Left = 662
+      Top = 4
+      Width = 42
+      Style = tbsButtonDrop
+      Hint = 'Line color for the next border command'
+      ShowHint = True
+      IconFont = LucideFont
+      GlyphName = 'pen-line'
+      ShowCaption = False
+      OnApplyColor = BorderColorPicked
+    end
+    object BtnBorders: TTyToolButton
+      Left = 706
       Top = 4
       Width = 40
       Action = ActBorderAll
@@ -279,7 +291,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnShading: TTyColorToolButton
-      Left = 710
+      Left = 754
       Top = 4
       Width = 42
       Action = ActShading
@@ -291,7 +303,7 @@ object MainForm: TMainForm
       Palette.Sections = [cpsNoColor, cpsTheme, cpsStandard, cpsRecent, cpsMoreColors]
     end
     object BtnMergeCells: TTySpeedButton
-      Left = 770
+      Left = 814
       Top = 4
       Width = 28
       Action = ActMergeCells
@@ -302,7 +314,7 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object BtnSplitCell: TTySpeedButton
-      Left = 800
+      Left = 844
       Top = 4
       Width = 28
       Action = ActSplitCell
@@ -313,12 +325,12 @@ object MainForm: TMainForm
       ShowCaption = False
     end
     object SepTools: TTyToolSeparator
-      Left = 832
+      Left = 876
       Top = 4
       Width = 8
     end
     object BtnSpell: TTySpeedButton
-      Left = 842
+      Left = 886
       Top = 4
       Width = 28
       Action = ActSpell

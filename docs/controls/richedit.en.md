@@ -34,7 +34,7 @@ The whole example is `examples/classic/richedit`: a small word processor whose m
 
 Start with `richedit_example.exe --demo` or choose **File → Samples → Editing and borders** to open an editable sample. Select the highlighted text and click the lock to unlock it. Select both brackets and click the eye to reveal the note. Use **Format → Character position** to raise or lower text. **Options** controls the length limit, Enter, selection visibility, automatic links, spelling marks and clipboard interception. The example flags just three misspellings, `teh`, `recieve` and `adress`.
 
-Select cells, choose a line style on the first toolbar, then use the adjacent borders button to choose the edges. The toolbar remembers both choices. Ctrl+P opens the print dialog for the entire document. Building this example requires the `tycontrols_print` package.
+Select cells and choose a line style on the first toolbar. Pick a color with the pen beside it, check the preview, then use the borders button to choose the edges. The toolbar remembers the style, color and edges. Ctrl+P opens the print dialog for the entire document. Building this example requires the `tycontrols_print` package.
 
 ## 2. Two layers of API
 

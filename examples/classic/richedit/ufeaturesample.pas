@@ -37,7 +37,7 @@ resourcestring
   rsSpellingTip = 'Correct these three words and watch the underlines disappear.';
   rsLinkTip = 'Put the caret after the address and type a space to make a link.';
   rsBorders = 'Table borders';
-  rsBorderTip = 'Click in a cell, choose a line style on the toolbar, then use the borders button to apply it.';
+  rsBorderTip = 'Select cells, choose a line style and pen color on the toolbar, then choose which borders to draw.';
 
 procedure ShowFeatureSample(Rich: TTyRichEdit);
 const

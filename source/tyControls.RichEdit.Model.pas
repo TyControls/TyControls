@@ -10913,13 +10913,12 @@ begin
         begin
           nt.AddRow(Length(r.FCells), FFilter.RowFormat(r.FRawFormat), r.FBoundaries,
             r.FHoldsNestedTable);
-          { What the bytes say of the row, as the filter left them. A look a property edit set
-            goes as the source has it, its colours real ones: a writer makes the definition
-            again from it, in the target's numbers. }
+          { The filtered bytes give the base. Even an unedited row can have cell border
+            and shading colours whose numbers the filter removed. Keep the decoded look
+            so the writer gives those colours the target's numbers. }
           fmt := FFilter.RowLook(nt.FRows[i].FRawFormat, Length(r.FCells));
           try
-            if r.Edited then nt.FRows[i].SetFormats(fmt, r.Format)
-            else nt.FRows[i].SetFormats(fmt, fmt);
+            nt.FRows[i].SetFormats(fmt, r.Format);
             nt.FRows[i].FEdgesMoved := r.FEdgesMoved;
           finally
             fmt.Release;

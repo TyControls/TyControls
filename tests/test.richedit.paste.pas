@@ -95,6 +95,7 @@ type
     procedure TestAFieldsBareBytesBetweenCodePagesAndDefaultFonts;
     procedure TestAPasteInsideOneEditedFileAndAWordNamingAnAddedFont;
     procedure TestEveryTablesIndexWordIsLeftBehind;
+    procedure TestWholeTableKeepsCellColoursAcrossDocuments;
     procedure TestAFieldMadeAgainKeepsItsResultsPictures;
     procedure TestTheLastLinesTextAlonePastesInline;
     procedure TestATiffsEveryDirectoryAndADibsColourTable;
@@ -639,10 +640,49 @@ begin
   Result := nil;
 end;
 
+{ A saved row may name a colour once per coloured cell border or fill. Count only
+  colours that read back as the pasted ones, so a row border or a stray index fails. }
+function OnlySavedCellColours(ARow: TTyRichRow; ABefore: TTyRichCell): Boolean;
+var
+  lex: TTyRtfLexer;
+  t: TTyRtfToken;
+  raw, name: RawByteString;
+  i, lines, fills: Integer;
+  side: TTyRowCellSide;
+begin
+  if (ABefore = nil) or (ABefore.Row.CellCount <> ARow.CellCount) then Exit(False);
+  raw := ARow.RawFormat;
+  lines := 0;
+  fills := 0;
+  lex.Init(PByte(PAnsiChar(raw)), 0, Length(raw));
+  while lex.Next(t) do
+    if t.Kind = rtkWord then
+    begin
+      name := Copy(raw, t.NameStart + 1, t.NameLen);
+      if name = 'brdrcf' then Inc(lines)
+      else if name = 'clcbpat' then Inc(fills)
+      else if TyRtfNamesTableEntry(BS + name) then Exit(False);
+    end;
+  for i := 0 to ARow.CellCount - 1 do
+    with ARow.Format.Cells[i].Props do
+    begin
+      if Shading <> ABefore.Row.Format.Cells[i].Props.Shading then Exit(False);
+      if Shading <> clNone then Dec(fills);
+      for side := Low(TTyRowCellSide) to High(TTyRowCellSide) do
+        if Borders[side].Style <> rbsNone then
+        begin
+          if Borders[side].Color <> ABefore.Row.Format.Cells[i].Props.Borders[side].Color then Exit(False);
+          if Borders[side].Color <> clDefault then Dec(lines);
+        end;
+    end;
+  Result := (lines = 0) and (fills = 0);
+end;
+
 // Any Extra fragment of ADoc's formats in use (paragraph and runs) names a header table's
-// entry, or a row's definition does. AOwnLists: a list's \ls and \ilvl are not counted (a
-// document read from a file this writer wrote: they name its own list table's lists).
-function AnyTableNumber(ADoc: TTyRichDocument; out AWhat: string; AOwnLists: Boolean = False): Boolean;
+// entry, or a row's definition does. On readback allow the cell colours of ABeforeSave
+// and, with AOwnLists, a list's \ls and \ilvl naming the writer's own lists.
+function AnyTableNumber(ADoc: TTyRichDocument; out AWhat: string;
+  ABeforeSave: TTyRichDocument = nil; AOwnLists: Boolean = False): Boolean;
 var
   k, i, j, param: Integer;
   runs: TTyRunArray;
@@ -675,6 +715,7 @@ begin
     c := ADoc.CellAt(k);
     if (c <> nil) and TyRtfNamesTableEntry(c.Row.RawFormat) then
     begin
+      if (ABeforeSave <> nil) and OnlySavedCellColours(c.Row, ABeforeSave.CellAt(k)) then Continue;
       AWhat := Format('paragraph %d''s row: %s', [k, Shown(c.Row.RawFormat)]);
       Exit;
     end;
@@ -738,8 +779,8 @@ begin
   // colour put in this file's table - read back below)
   ATest.AssertEquals(AWhat + ': no character shading', 0, PosRaw(BS + 'chcbpat', body));
   ATest.AssertEquals(AWhat + ': no underline colour', 0, PosRaw(BS + 'ulc', body));
-  ATest.AssertEquals(AWhat + ': no border colour', 0, PosRaw(BS + 'brdrcf', body));
-  ATest.AssertEquals(AWhat + ': no cell shading', 0, PosRaw(BS + 'clcbpat', body));
+  ATest.AssertEquals(AWhat + ': only the cell border has a colour', 1, CountRaw(BS + 'brdrcf', body));
+  ATest.AssertEquals(AWhat + ': the cell shading', 1, CountRaw(BS + 'clcbpat', body));
   { A field shown as its result goes into another file as a field made again there: its
     instruction's text and a result written as content, naming this file's entries. }
   ATest.AssertTrue(AWhat + ': the field made again: ' + Shown(body),
@@ -760,11 +801,14 @@ begin
       FieldInstructions(b));
     ATest.AssertEquals(AWhat + ': the source''s blue shading, in this file''s colours', clBlue,
       b.Formats.ParaFormat(b.ParaFormatOf(k)).Shading);
-    ATest.AssertFalse(AWhat + ': ' + what, AnyTableNumber(b, what));
+    ATest.AssertFalse(AWhat + ': ' + what, AnyTableNumber(b, what, ADoc));
     k := 0;
     while (k < b.Text.ParaCount) and (b.CellAt(k) = nil) do Inc(k);
     ATest.AssertTrue(AWhat + ': the row read back', k < b.Text.ParaCount);
     ATest.AssertEquals(AWhat + ': its cell', 'cell', ParaText(b, k));
+    ATest.AssertEquals(AWhat + ': blue cell border', clBlue,
+      b.CellAt(k).Row.Format.Cells[0].Props.Borders[rcsBottom].Color);
+    ATest.AssertEquals(AWhat + ': red cell shading', clRed, b.CellAt(k).Row.Format.Cells[0].Props.Shading);
   finally
     b.Free;
   end;
@@ -1347,6 +1391,77 @@ begin
     AssertEquals('\oldpprops', 0, PosRaw(Esc('`oldpprops'), body));
     AssertTrue('the text', PosRaw('text', body) > 0);
     AssertTrue('the cells', (PosRaw('c1', body) > 0) and (PosRaw('c2', body) > 0));
+  finally
+    d.Free;
+  end;
+end;
+
+{ The whole table through the range writer and the paste filter. Entries 1 and 2 are
+  red and blue here, green and yellow in TgtIdx. Only the cells' decoded colours travel. }
+procedure TTyRichEditPasteTest.TestWholeTableKeepsCellColoursAcrossDocuments;
+const
+  Rows = '`trowd`ts3`trauth1`trcbpat1`trbrdrt`brdrs`brdrcf2' +
+    '`clbrdrt`brdrs`brdrw20`brdrcf1`clcbpat2`cellx2000' +
+    '`clbrdrr`brdrdb`brdrw15`brdrcf2`cellx4000`pard`intbl A`cell B`cell`row' +
+    '`trowd`clbrdrl`brdrs`brdrcf99`cellx2000' +
+    '`clbrdrb`brdrs`brdrw10`brdrcf2`clcbpatraw1`cellx4000`pard`intbl C`cell D`cell`row}';
+var
+  src, d, b: TTyRichDocument;
+  rtf, saved: TBytes;
+  filtered, auto: Boolean;
+  body: RawByteString;
+  what: string;
+
+  procedure CheckColours(ADoc: TTyRichDocument; const AWhat: string);
+  var
+    t: TTyRichTable;
+  begin
+    AssertNotNull(AWhat + ': the pasted table', ADoc.CellAt(1));
+    t := ADoc.CellAt(1).Table;
+    AssertEquals(AWhat + ': both rows', 2, t.RowCount);
+    AssertTrue(AWhat + ': both columns', (t.Rows[0].CellCount = 2) and (t.Rows[1].CellCount = 2));
+    AssertEquals(AWhat + ': red top', clRed, t.Rows[0].Format.Cells[0].Props.Borders[rcsTop].Color);
+    AssertEquals(AWhat + ': blue fill', clBlue, t.Rows[0].Format.Cells[0].Props.Shading);
+    AssertEquals(AWhat + ': blue right', clBlue, t.Rows[0].Format.Cells[1].Props.Borders[rcsRight].Color);
+    AssertEquals(AWhat + ': unknown colour stays automatic', clDefault,
+      t.Rows[1].Format.Cells[0].Props.Borders[rcsLeft].Color);
+    AssertEquals(AWhat + ': blue bottom', clBlue, t.Rows[1].Format.Cells[1].Props.Borders[rcsBottom].Color);
+    AssertEquals(AWhat + ': red fill', clRed, t.Rows[1].Format.Cells[1].Props.Shading);
+  end;
+
+begin
+  src := LoadDoc(RawBytes(Esc(SrcHeadC + Rows)), False);
+  try
+    rtf := RangeOut(src, 0, src.Text.Length);
+  finally
+    src.Free;
+  end;
+  d := LoadDoc(RawBytes(TgtIdx), False);
+  try
+    AssertTrue('pasted', PasteAcross(d, d.Text.ParaStart(1), rtf, filtered));
+    AssertTrue('through the filter', filtered);
+    if AnyTableNumber(d, what) then Fail('source index in paste: ' + what);
+    CheckColours(d, 'pasted');
+    d.Undo;
+    AssertTrue('undo restores the file', SameRaw(StrOfBytes(SaveOut(d)), TgtIdx));
+    d.Redo;
+    CheckColours(d, 'redone');
+    body := SavedBody(d, saved);
+    AssertEquals('only the three coloured cell borders', 3, CountRaw(BS + 'brdrcf', body));
+    AssertEquals('no row shading', 0, PosRaw(BS + 'trcbpat', body));
+    AssertEquals('no table style', 0, PosRaw(BS + 'ts3', body));
+    AssertEquals('no revision author', 0, PosRaw(BS + 'trauth', body));
+    b := LoadDoc(saved, True);
+    try
+      with TyRichRtfLoadOf(b).Scan do
+      begin
+        AssertEquals('target colour 1 stays green', clLime, Color(1, auto));
+        AssertEquals('target colour 2 stays yellow', clYellow, Color(2, auto));
+      end;
+      CheckColours(b, 'read back');
+    finally
+      b.Free;
+    end;
   finally
     d.Free;
   end;
@@ -2489,8 +2604,8 @@ end;
   through TyRichFragmentFilterFor - both ways. Into a second document read from the same file
   (two windows on one file): nothing is left out, the document saves byte for byte as the
   paste without a filter. Into a file of other tables: a filter; the text and what is
-  understood are the unfiltered paste's (objects apart), nothing pasted names a table entry,
-  nor does anything of the saved file read back; undone, the save is the file. }
+  understood are the unfiltered paste's (objects apart), nothing pasted names a table entry.
+  Only the writer's own lists and cell colours may name one on readback. Undo restores the file. }
 procedure TTyRichEditPasteTest.TestEveryFixturesRangesPasteAcrossDocuments;
 var
   sr: TSearchRec;
@@ -2535,7 +2650,7 @@ var
       saved := SaveOut(b);
       c := LoadDoc(saved, True);
       try
-        if AnyTableNumber(c, what, True) or AnyObjectTableNumber(c, what) then
+        if AnyTableNumber(c, what, b, True) or AnyObjectTableNumber(c, what) then
           Fail(AWhat + ' into another file, saved and read back: ' + what);
         AssertEquals(AWhat + ': read back, its paragraphs', b.Text.ParaCount, c.Text.ParaCount);
       finally

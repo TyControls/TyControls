@@ -95,6 +95,7 @@ type
     Text: UTF8String;
     Source: TTyRichDocument;
     Fragment: TTyRichFragment;
+    Appearance: TTyRichCellProps;
   end;
 
   { Cells of the table a position is in filled or cleared, as one command and one undo step:
@@ -118,6 +119,9 @@ type
     procedure AddClear(ARow, ACol: Integer);
     procedure AddText(ARow, ACol: Integer; const AText: UTF8String);
     procedure AddContent(ARow, ACol: Integer; ASource: TTyRichDocument);
+    { An RTF cell, including an empty one. Keep the destination's geometry. }
+    procedure AddCell(ARow, ACol: Integer; ASource: TTyRichDocument;
+      const AProps: TTyRichCellProps);
     function Count: Integer;
     { The first row is the one APos is in now (before it runs: a cut ahead of it in the same
       step moved it). }
@@ -762,6 +766,15 @@ begin
   FItems[High(FItems)].Source := ASource;
 end;
 
+procedure TTyRichCellsEdit.AddCell(ARow, ACol: Integer; ASource: TTyRichDocument;
+  const AProps: TTyRichCellProps);
+begin
+  if ASource <> nil then AddContent(ARow, ACol, ASource) else AddClear(ARow, ACol);
+  FItems[High(FItems)].Appearance := AProps;
+  FItems[High(FItems)].Appearance.Valid := [rcpBorderLeft, rcpBorderTop, rcpBorderRight,
+    rcpBorderBottom, rcpShading];
+end;
+
 function TTyRichCellsEdit.Count: Integer;
 begin
   Result := Length(FItems);
@@ -854,6 +867,34 @@ var
   tables: TTyRichTables;
   flt: TTyRichFragmentFilter;
 
+  // Apply the source's colours as values, never as indexes into its RTF
+  // colour table. Keep the change in the same undo step as the content.
+  procedure ApplyAppearance;
+  var
+    change: TTyRichPropEdit;
+    first, total, n, index: Integer;
+  begin
+    n := 0;
+    for index := 0 to High(FItems) do
+      if FItems[index].Appearance.Valid <> [] then Inc(n);
+    if (n = 0) or not ADoc.TableRowIndex(starts[0], first, total) then Exit;
+    change := Default(TTyRichPropEdit);
+    change.Pos := t.ParaStart(starts[0]);
+    change.Row0 := first;
+    change.Row1 := first + Length(starts) - 1;
+    SetLength(change.Cells, n);
+    n := 0;
+    for index := 0 to High(FItems) do
+      if FItems[index].Appearance.Valid <> [] then
+      begin
+        change.Cells[n].Row := first + FItems[index].Row;
+        change.Cells[n].Cell := FItems[index].Col;
+        change.Cells[n].Props := FItems[index].Appearance;
+        Inc(n);
+      end;
+    if ADoc.TablePropsRefusal(change) = rtrNone then EditTableProps(ADoc, change);
+  end;
+
   // the first paragraph of every row from the command's first row to the table's last
   procedure FindRows;
   var
@@ -898,6 +939,7 @@ begin
         raise ETyRichModel.Create('A row could not be added');
       rows := Length(starts);
     end;
+    ApplyAppearance;
     // the cells, from the last to the first: the places before each stay where they are
     for i := High(FItems) downto 0 do
     begin

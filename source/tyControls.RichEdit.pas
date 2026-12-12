@@ -22400,7 +22400,7 @@ end;
 
 type
   TTyCellSpan = record
-    Row, Col: Integer;
+    Row, Col, FirstPara: Integer;
     S, E: TTyRichPos;
   end;
 
@@ -22509,6 +22509,7 @@ begin
   n := Length(Cells);
   SetLength(Cells, n + 1);
   Cells[n].Row := ARowNo;
+  Cells[n].FirstPara := AFirst;
   Cells[n].Col := ACol;
   Cells[n].S := Doc.Text.ParaStart(AFirst);
   Cells[n].E := Doc.Text.ParaStart(ALast) + Doc.Text.ParaLength(ALast);
@@ -23271,6 +23272,9 @@ var
   dfirst, dcount: Integer;
   de: TTyRichEdges;
   dedges: array of Integer;
+  sourceCell: TTyRichCell;
+  props: TTyRichCellProps;
+  part: TTyRichDocument;
   places: array of string;
 begin
   Result := False;
@@ -23355,9 +23359,15 @@ begin
     if not plain then SetLength(places, rows * cols);
     for i := 0 to High(g.Cells) do
     begin
-      if (g.Cells[i].E > g.Cells[i].S) and (placeRow[i] >= 0) then
-        edit.AddContent(placeRow[i], placeCol[i], DocOfRange(FDoc, g.Cells[i].S,
-          g.Cells[i].E - g.Cells[i].S));
+      if placeRow[i] >= 0 then
+      begin
+        sourceCell := FDoc.CellAt(g.Cells[i].FirstPara);
+        props := sourceCell.Row.Format.Cells[sourceCell.Index].Props;
+        part := nil;
+        if g.Cells[i].E > g.Cells[i].S then
+          part := DocOfRange(FDoc, g.Cells[i].S, g.Cells[i].E - g.Cells[i].S);
+        edit.AddCell(placeRow[i], placeCol[i], part, props);
+      end;
       // the text: a row a line, its cells parted by tabs (a cell's own breaks are spaces)
       if (i > 0) and (g.Cells[i].Row <> g.Cells[i - 1].Row) then txt := txt + LineEnding
       else if i > 0 then txt := txt + #9;
@@ -23497,7 +23507,8 @@ var
     end;
   end;
 
-  procedure Fill(ARow, AK: Integer; ADoc: TTyRichDocument; const AText: string);
+  procedure Fill(ARow, AK: Integer; ADoc: TTyRichDocument; const AText: string;
+    ASourceCell: TTyRichCell = nil);
   var
     j: Integer;
   begin
@@ -23509,7 +23520,9 @@ var
       edit.AddClear(ARow, MaxInt div 2);
       Exit;
     end;
-    if ADoc <> nil then edit.AddContent(ARow, j, ADoc) else edit.AddText(ARow, j, AText);
+    if ASourceCell <> nil then
+      edit.AddCell(ARow, j, ADoc, ASourceCell.Row.Format.Cells[ASourceCell.Index].Props)
+    else edit.AddText(ARow, j, AText);
   end;
 
 begin
@@ -23597,7 +23610,7 @@ begin
                      (TyRichCellHMerge(c.Row, c.Index) <> rcmContinue) then
                   begin
                     Fill(r, sk, DocOfRange(src, src.Text.ParaStart(f),
-                      src.Text.ParaStart(k) + src.Text.ParaLength(k) - src.Text.ParaStart(f)), '');
+                      src.Text.ParaStart(k) + src.Text.ParaLength(k) - src.Text.ParaStart(f)), '', c);
                     Inc(sk);
                   end;
                   d := c;
