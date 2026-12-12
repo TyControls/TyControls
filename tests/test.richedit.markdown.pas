@@ -29,6 +29,7 @@ type
     procedure TestMixedEmphasisAndLiteralDelimiters;
     procedure TestEmphasisEndingAtDifferentPlaces;
     procedure TestInnerEmphasisContinuesAfterOuter;
+    procedure TestEscapedStarBeforeEmphasis;
     procedure TestStrikeAndEmphasisOpeningTogether;
     procedure TestLinkAcrossParagraphs;
     procedure TestFencesAndListLevels;
@@ -317,6 +318,23 @@ procedure TTyRichMarkdownTest.TestInnerEmphasisContinuesAfterOuter;
 begin
   Verify('**a _b_**_c_', fsBold, fsItalic);
   Verify('*a __b__*__c__', fsItalic, fsBold);
+end;
+
+procedure TTyRichMarkdownTest.TestEscapedStarBeforeEmphasis;
+begin
+  RoundTrip('__a\*__*c*d');
+  AssertEquals('literal star', 'a*cd', FRich.Text);
+  FRich.SelStart := 1;
+  FRich.SelLength := 1;
+  AssertTrue('the star stays bold', FRich.SelAttributes.Style = [fsBold]);
+  FRich.SelStart := 2;
+  FRich.SelLength := 1;
+  AssertTrue('only c is italic', FRich.SelAttributes.Style = [fsItalic]);
+  FRich.SelStart := 3;
+  FRich.SelLength := 1;
+  AssertTrue('d is plain', FRich.SelAttributes.Style = []);
+  RoundTrip('**a _b\\_**_c_');
+  AssertEquals('escaped backslash before closing marks', 'a b\c', FRich.Text);
 end;
 
 procedure TTyRichMarkdownTest.TestStrikeAndEmphasisOpeningTogether;

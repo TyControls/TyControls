@@ -654,6 +654,19 @@ var
   pos: Integer;
   style, closing: TFontStyle;
   delimiter: string;
+
+  function FollowsTripleStar(AStart: Integer): Boolean;
+  var
+    i: Integer;
+  begin
+    Result := (AStart > 3) and (Copy(FLine, AStart - 3, 3) = '***');
+    if not Result then Exit;
+    // An odd number of backslashes escapes the first star, leaving only two marks.
+    i := AStart - 4;
+    while (i > 0) and (FLine[i] = '\') do Dec(i);
+    Result := not Odd(AStart - 4 - i);
+  end;
+
 begin
   repeat
     pos := 0;
@@ -673,8 +686,7 @@ begin
       end;
     delimiter := mark[closing];
     // Reopening the inner style after *** must not make four or five stars.
-    if (closing in [fsBold, fsItalic]) and (pos > 3) and
-       (Copy(FLine, pos - 3, 3) = '***') then
+    if (closing in [fsBold, fsItalic]) and FollowsTripleStar(pos) then
       delimiter := StringOfChar('_', Length(delimiter));
     Insert(delimiter, FLine, pos);
     FLine := FLine + delimiter;
