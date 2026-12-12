@@ -34,6 +34,7 @@ type
     procedure MoveTo(const APt: TPoint; AShift: TShiftState = []);
     procedure Leave;
     procedure Key(AKey: Word; AShift: TShiftState = []);
+    function  AltKey(AChar: Char): Boolean;
     procedure DoubleClick;
     procedure ClickEvent;
     function  Band: Integer;
@@ -168,6 +169,7 @@ type
     procedure DefaultDrawTrueDrawsTheCaptionOverTheHandler;
     procedure OnDrawTabWinsOverOnDrawTabContent;
     procedure TheStatesFollowThePointerTheButtonAndTheStrip;
+    procedure DisabledItemsUseTheThemeAndReportTheirOwnState;
   end;
 
   { #431 }
@@ -239,9 +241,11 @@ type
     FCtl: TTyStyleController;
     FSet: TVclTabSet;
     FFreed: Integer;
-    FChanges: Integer;
+    FChanges, FPins: Integer;
     procedure Build;
     procedure Changed(Sender: TObject);
+    procedure PinClicked(Sender: TObject; AIndex: Integer);
+    procedure DisableTarget(Sender: TObject; ANewIndex: Integer; var AllowChange: Boolean);
     function  Caps: string;
     function  Counted: TCountedObject;
     function  AskHint(const APt: TPoint; out ARect: TRect): string;
@@ -254,6 +258,13 @@ type
     procedure TheSelectionFollowsItsItem;
     procedure TheItemsCarryWhatTheStripDrawsPerTab;
     procedure HidingTheCurrentItemMovesTheSelection;
+    procedure EnabledIsAnItemPropertyAndStreamsOnlyWhenNeeded;
+    procedure DisablingTheCurrentItemRepairsSelection;
+    procedure DisabledTargetsAreRecheckedAfterLoadingAndChanging;
+    procedure DisabledItemsAreSkippedByKeysAndTheMenu;
+    procedure DisabledItemsIgnoreMouseActions;
+    procedure DisabledItemsStayOutOfTheMultiSelection;
+    procedure ClosingOrDeletingSkipsDisabledNeighbors;
     procedure OnGetTabStateStillHasTheLastWord;
     procedure OwnsObjectsFreesATabsObjectWhenItGoes;
     procedure SortReordersTheItems;
@@ -353,6 +364,17 @@ end;
 procedure TVclTabSet.Key(AKey: Word; AShift: TShiftState);
 begin
   KeyDown(AKey, AShift);
+end;
+
+function TVclTabSet.AltKey(AChar: Char): Boolean;
+var
+  msg: TLMKey;
+begin
+  msg := Default(TLMKey);
+  msg.Msg := LM_SYSCHAR;
+  msg.CharCode := Ord(UpCase(AChar));
+  msg.KeyData := $20000000;
+  Result := DialogChar(msg);
 end;
 
 procedure TVclTabSet.DoubleClick;
@@ -1193,6 +1215,38 @@ begin
   CheckTrue(IsRectEmpty(FSet.TabContentRect(7)), 'out of range: empty');
 end;
 
+procedure TTabOwnerDrawTest.DisabledItemsUseTheThemeAndReportTheirOwnState;
+var
+  bmp: TBGRABitmap;
+  r: TRect;
+begin
+  Build(True);
+  FCtl.LoadThemeCss(VclCss + 'TyTab:disabled { background: #00FF00; color: #FF0000; }');
+  r := FSet.TabRect(1);
+  FSet.TabItems[1].Enabled := False;
+  Check(EqualRect(r, FSet.TabRect(1)), 'the disabled tab keeps its width and close slot');
+  FSet.OnDrawTab := @FProbe.DrawTab;
+  FProbe.Mode := dmDefault;
+  bmp := Shot;
+  try
+    Check(FProbe.States[1] = [tdsDisabled], 'owner draw sees the disabled item');
+    CheckFalse(tdsDisabled in FProbe.States[2], 'the next tab stays enabled');
+    Check(CountColor(bmp, r, Lime) > RW(r) * RH(r) div 2, 'TyTab:disabled background');
+    Check(CountColor(bmp, r, BGRA(255, 0, 0, 255), 32) > 0, 'TyTab:disabled ink');
+  finally
+    bmp.Free;
+  end;
+  FSet.OnDrawTab := nil;
+  FCtl.LoadThemeCss(':root { --muted: #00FF00; }' + VclCss);
+  bmp := Shot;
+  try
+    Check(CountColor(bmp, r, Lime, 32) > 0, 'older skins fall back to --muted');
+    CheckEquals(0, CountColor(bmp, FSet.TabRect(2), Lime, 32), 'enabled ink stays unchanged');
+  finally
+    bmp.Free;
+  end;
+end;
+
 procedure TTabOwnerDrawTest.DefaultDrawTrueDrawsTheCaptionOverTheHandler;
 var
   bmp: TBGRABitmap;
@@ -1847,6 +1901,16 @@ begin
   Inc(FChanges);
 end;
 
+procedure TTabItemsTest.PinClicked(Sender: TObject; AIndex: Integer);
+begin
+  Inc(FPins);
+end;
+
+procedure TTabItemsTest.DisableTarget(Sender: TObject; ANewIndex: Integer; var AllowChange: Boolean);
+begin
+  FSet.TabItems[ANewIndex].Enabled := False;
+end;
+
 function TTabItemsTest.Caps: string;
 var
   i: Integer;
@@ -2033,6 +2097,210 @@ begin
   CheckEquals(2, FSet.TabIndex, 'hiding the current tab moves the selection to the next');
   FSet.TabItems[2].Visible := False;
   CheckEquals(0, FSet.TabIndex, 'and back to the previous when there is no next');
+end;
+
+procedure TTabItemsTest.EnabledIsAnItemPropertyAndStreamsOnlyWhenNeeded;
+var
+  info: PPropInfo;
+  back: TTyTabSet;
+  bin: TMemoryStream;
+  txt: string;
+begin
+  Build;
+  info := GetPropInfo(TTyTabItem, 'Enabled');
+  Check(info <> nil, 'the Object Inspector can edit Enabled');
+  CheckEquals(1, info^.Default, 'enabled by default');
+  Check(Pos('Tabs.Strings', Streamed(FSet)) > 0, 'caption-only forms keep the old format');
+  SetOrdProp(FSet.TabItems[1], info, 0);
+  txt := Streamed(FSet);
+  Check(Pos('TabItems = <', txt) > 0, 'Enabled alone needs the collection');
+  Check(Pos('Enabled = False', txt) > 0, 'the disabled item is saved');
+  CheckEquals(0, Pos('Tabs.Strings', txt), 'no duplicate caption list');
+  back := TTyTabSet.Create(nil);
+  bin := TMemoryStream.Create;
+  try
+    bin.WriteComponent(FSet);
+    bin.Position := 0;
+    bin.ReadComponent(back);
+    CheckTrue(back.TabItems[0].Enabled, 'absent property defaults to True');
+    CheckFalse(back.TabItems[1].Enabled, 'disabled on load');
+    back.TabItems[1].Assign(FSet.TabItems[0]);
+    Check(Pos('Tabs.Strings', Streamed(back)) > 0, 'Assign can reset the last item setting');
+  finally
+    bin.Free;
+    back.Free;
+  end;
+end;
+
+procedure TTabItemsTest.DisablingTheCurrentItemRepairsSelection;
+begin
+  Build;
+  FSet.TabItems[1].Visible := False;
+  FSet.TabItems[0].Enabled := False;
+  CheckEquals(2, FSet.TabIndex, 'next visible enabled tab');
+  CheckEquals(1, FChanges, 'one change');
+  FSet.TabIndex := 0;
+  CheckEquals(2, FSet.TabIndex, 'code cannot select a disabled tab');
+  FSet.TabItems[1].Visible := True;
+  FSet.TabItems[2].Assign(FSet.TabItems[0]);
+  CheckEquals(1, FSet.TabIndex, 'assigning a disabled item falls back to the previous tab');
+  FSet.TabItems[1].Enabled := False;
+  CheckEquals(-1, FSet.TabIndex, 'no enabled tab remains');
+  CheckEquals(0, FSet.SelCount, 'none selected');
+  FSet.Key(VK_TAB, [ssCtrl]);
+  CheckEquals(-1, FSet.TabIndex, 'wrapping from no selection terminates');
+  FSet.TabItems[2].Enabled := True;
+  FSet.Key(VK_TAB, [ssCtrl, ssShift]);
+  CheckEquals(2, FSet.TabIndex, 'enter from the end');
+end;
+
+procedure TTabItemsTest.DisabledTargetsAreRecheckedAfterLoadingAndChanging;
+const
+  FormText = 'object Bar: TTyTabSet' + LineEnding +
+    '  TabIndex = 1' + LineEnding +
+    '  TabItems = <item Caption = ''A'' end item Caption = ''B'' Enabled = False end' +
+    ' item Caption = ''C'' end>' + LineEnding + 'end' + LineEnding;
+var
+  txt: TStringStream;
+  bin: TMemoryStream;
+  bar: TTyTabSet;
+begin
+  txt := TStringStream.Create(FormText);
+  bin := TMemoryStream.Create;
+  bar := TTyTabSet.Create(nil);
+  try
+    bar.OnChange := @Changed;
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    bin.ReadComponent(bar);
+    CheckEquals(2, bar.TabIndex, 'repair a saved index after the collection has loaded');
+    CheckEquals(0, FChanges, 'loading is silent');
+  finally
+    bar.Free;
+    bin.Free;
+    txt.Free;
+  end;
+  Build;
+  FSet.OnChanging := @DisableTarget;
+  FSet.TabIndex := 1;
+  CheckEquals(0, FSet.TabIndex, 'the requested tab became disabled in OnChanging');
+  CheckEquals(0, FChanges, 'no selection change');
+  FSet.TabItems[0].Enabled := False;
+  CheckEquals(2, FSet.TabIndex, 'forced repairs cannot be vetoed');
+  CheckEquals(1, FChanges, 'report the replacement once');
+end;
+
+procedure TTabItemsTest.DisabledItemsAreSkippedByKeysAndTheMenu;
+var
+  popup: TPopupMenu;
+begin
+  Build;
+  FSet.Tabs[1] := '&Bee';
+  FSet.TabItems[1].Enabled := False;
+  CheckFalse(FSet.AltKey('B'), 'the disabled mnemonic is available to other controls');
+  FSet.Tabs[2] := '&Book';
+  CheckTrue(FSet.AltKey('B'), 'a later match still works');
+  CheckEquals(2, FSet.TabIndex, 'the enabled match');
+  FSet.Key(VK_LEFT);
+  CheckEquals(0, FSet.TabIndex, 'arrow');
+  FSet.Key(VK_NEXT, [ssCtrl]);
+  CheckEquals(2, FSet.TabIndex, 'Ctrl+PageDown');
+  FSet.Key(VK_TAB, [ssCtrl, ssShift]);
+  CheckEquals(0, FSet.TabIndex, 'Ctrl+Shift+Tab');
+  popup := FSet.TabsMenu;
+  CheckEquals(3, popup.Items.Count, 'still listed');
+  CheckFalse(popup.Items[1].Enabled, 'unavailable in the menu');
+  FSet.TabItems[2].Enabled := False;
+  popup.Items[2].Click;
+  CheckEquals(0, FSet.TabIndex, 'recheck if disabled after the menu opened');
+  FSet.Key(VK_END);
+  CheckEquals(0, FSet.TabIndex, 'End skips the disabled tail');
+end;
+
+procedure TTabItemsTest.DisabledItemsIgnoreMouseActions;
+var
+  p, slot, target: TPoint;
+  log: TMouseLog;
+begin
+  Build;
+  FSet.TabsClosable := True;
+  p := CenterPoint(FSet.TabContentRect(1));
+  slot := CenterPoint(FSet.TabSlotRect(1));
+  target := CenterPoint(FSet.TabRect(2));
+  FSet.MoveTo(slot);
+  FSet.TabItems[1].Enabled := False;
+  CheckEquals(1, FSet.IndexOfTabAt(p), 'hit testing still identifies the tab');
+  CheckEquals(-1, FSet.TyTabHoverClose, 'clear an old close hover');
+  log := TMouseLog.Create;
+  try
+    FSet.OnClick := @log.Clicked;
+    FSet.OnDblClick := @log.DblClicked;
+    FSet.MoveTo(p);
+    FSet.Press(p);
+    FSet.ClickEvent;
+    FSet.DoubleClick;
+    Check(FSet.TabDrawState(1) = [tdsDisabled], 'never hot or pressed');
+    FSet.MoveTo(target, [ssLeft]);
+    FSet.Release(target);
+    CheckEquals(0, log.Clicks + log.DblClicks, 'no click events');
+    CheckEquals('A,B,C,', Caps, 'no drag');
+    FSet.Press(slot);
+    FSet.Release(slot);
+    FSet.Press(p, [], mbMiddle);
+    FSet.Release(p, [], mbMiddle);
+    CheckEquals('A,B,C,', Caps, 'neither close gesture');
+    FSet.OnTabPinClick := @PinClicked;
+    FSet.TabItems[1].Pinned := True;
+    FSet.Press(slot);
+    FSet.Release(slot);
+    CheckEquals(0, FPins, 'the pin is inert');
+    FSet.TabItems[1].Pinned := False;
+    CheckEquals(0, FChanges, 'no activation');
+    FSet.TabItems[1].Enabled := True;
+    FSet.Press(p);
+    FSet.TabItems[1].Enabled := False;
+    FSet.MoveTo(target, [ssLeft]);
+    FSet.ClickEvent;
+    FSet.Release(target);
+    CheckEquals('A,B,C,', Caps, 'disabling while pressed cancels the drag');
+    CheckEquals(0, log.Clicks, 'the matching release cannot activate a click');
+  finally
+    log.Free;
+  end;
+end;
+
+procedure TTabItemsTest.DisabledItemsStayOutOfTheMultiSelection;
+var
+  p: TPoint;
+begin
+  Build;
+  FSet.MultiSelect := True;
+  FSet.SelectAll;
+  FSet.TabItems[1].Enabled := False;
+  CheckEquals(2, FSet.SelCount, 'the disabled item leaves the selection');
+  FSet.TabItems[1].Enabled := True;
+  CheckFalse(FSet.Selected[1], 'enabling does not resurrect the selection');
+  FSet.TabItems[1].Enabled := False;
+  FSet.Selected[1] := True;
+  FSet.SelectAll;
+  p := CenterPoint(FSet.TabRect(1));
+  FSet.Press(p, [ssCtrl]);
+  FSet.Release(p, [ssCtrl]);
+  FSet.Press(p);
+  FSet.Release(p);
+  CheckFalse(FSet.Selected[1], 'disabled item cannot be selected');
+  CheckEquals(2, FSet.SelCount, 'the rest of the selection stays');
+end;
+
+procedure TTabItemsTest.ClosingOrDeletingSkipsDisabledNeighbors;
+begin
+  Build;
+  FSet.TabItems[1].Enabled := False;
+  FSet.RemoveTabForTest(0);
+  CheckEquals(1, FSet.TabIndex, 'close moves to C');
+  CheckEquals('C', FSet.Tabs[FSet.TabIndex], 'the enabled neighbor');
+  FSet.Tabs.Delete(1);
+  CheckEquals(-1, FSet.TabIndex, 'delete leaves only a disabled tab');
 end;
 
 procedure TTabItemsTest.OnGetTabStateStillHasTheLastWord;

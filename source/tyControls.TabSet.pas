@@ -23,6 +23,7 @@ type
     FHint: TCaption;
     FWidth: Integer;
     FVisible: Boolean;
+    FEnabled: Boolean;
     FClosable: Boolean;
     FModified: Boolean;
     FPreview: Boolean;
@@ -39,6 +40,7 @@ type
     procedure SetHint(const AValue: TCaption);
     procedure SetWidth(AValue: Integer);
     procedure SetVisible(AValue: Boolean);
+    procedure SetEnabled(AValue: Boolean);
     procedure SetClosable(AValue: Boolean);
     procedure SetModified(AValue: Boolean);
     procedure SetPreview(AValue: Boolean);
@@ -92,6 +94,8 @@ type
       only: which control shows when the tab changes is the application's to decide. Cleared
       when the control is freed. }
     property Control: TControl read FControl write SetControl;
+    { A disabled tab keeps its place on the strip and in the tabs menu. }
+    property Enabled: Boolean read FEnabled write SetEnabled default True;
   end;
 
   { The tab set's TabItems. }
@@ -151,6 +155,8 @@ type
       have the last word. }
     function GetTabImageIndex(AIndex: Integer): Integer; override;
     function GetTabVisibleAt(AIndex: Integer): Boolean; override;
+    function GetTabEnabledAt(AIndex: Integer): Boolean; override;
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     function GetTabClosableAt(AIndex: Integer): Boolean; override;
     procedure GetTabStateAt(AIndex: Integer; var AState: TTyTabState); override;
     procedure DoImagesChanged; override;
@@ -175,8 +181,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    { Hiding the CURRENT tab (TTyTabItem.Visible) moves the selection to the nearest visible
-      one, next first -- the rule TTyPageControl's pages follow. }
+    { Hiding or disabling the current tab looks for another selectable tab, next first. }
     procedure TabVisibilityChanged(AIndex: Integer); override;
     function TabCountForTest: Integer;
     function TabCaptionForTest(AIndex: Integer): string;
@@ -223,9 +228,9 @@ type
         Selected[I]       in the selection. Writing True adds the tab (without MultiSelect:
                           makes it the current tab); False takes it out -- except the
                           current tab, which stays selected. TTyTabItem.Selected is the same.
-        SelCount          how many visible tabs are selected, the current one included.
+        SelCount          how many visible enabled tabs are selected, the current one included.
         ClearSelection    the selection back to the current tab alone.
-        SelectAll         every visible tab (MultiSelect only).
+        SelectAll         every visible enabled tab (MultiSelect only).
         OnSelectionChange the tabs selected besides the current one changed: AUser True for a
                           click, False for code. A change of the current tab alone is OnChange.
                           LCL's TCustomListBox event, which a ported handler already fits.
@@ -714,6 +719,7 @@ constructor TTyTabItem.Create(ACollection: TCollection);
 begin
   FImageIndex := -1;
   FVisible := True;
+  FEnabled := True;
   FClosable := True;
   inherited Create(ACollection);
 end;
@@ -762,7 +768,10 @@ begin
   FTag := s.FTag;
   FData := s.FData;
   SetControl(s.FControl);
-  Changed(False);
+  if FEnabled <> s.FEnabled then
+    SetEnabled(s.FEnabled)
+  else
+    Changed(False);
 end;
 
 function TTyTabItem.GetDisplayName: string;
@@ -848,6 +857,16 @@ procedure TTyTabItem.SetVisible(AValue: Boolean);
 begin
   if FVisible = AValue then Exit;
   FVisible := AValue;
+  if TabSet <> nil then
+    TabSet.ItemVisibilityChanged(Self)
+  else
+    Changed(False);
+end;
+
+procedure TTyTabItem.SetEnabled(AValue: Boolean);
+begin
+  if FEnabled = AValue then Exit;
+  FEnabled := AValue;
   if TabSet <> nil then
     TabSet.ItemVisibilityChanged(Self)
   else
@@ -1059,6 +1078,37 @@ begin
   Result := (it = nil) or it.Visible;
 end;
 
+function TTyCustomTabSet.GetTabEnabledAt(AIndex: Integer): Boolean;
+var
+  it: TTyTabItem;
+begin
+  it := ItemAt(AIndex);
+  Result := (it <> nil) and it.Enabled;
+end;
+
+{ Reject the press before TTyCustomControl.MouseDown can move keyboard focus.
+  Only pay for an extra hit test if a tab actually is disabled. }
+procedure TTyCustomTabSet.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  i, hit: Integer;
+begin
+  if not IsEnabled then Exit;
+  if Button = mbLeft then FDisabledPress := False;
+  if Button in [mbLeft, mbMiddle] then
+    for i := 0 to GetTabCount - 1 do
+      if not GetTabEnabledAt(i) then
+      begin
+        hit := IndexOfTabAt(X, Y);
+        if (hit >= 0) and not GetTabEnabledAt(hit) then
+        begin
+          if Button = mbLeft then FDisabledPress := True;
+          Exit;
+        end;
+        Break;
+      end;
+  inherited MouseDown(Button, Shift, X, Y);
+end;
+
 function TTyCustomTabSet.GetTabClosableAt(AIndex: Integer): Boolean;
 var
   it: TTyTabItem;
@@ -1109,7 +1159,8 @@ var
 begin
   if [csLoading, csDestroying] * ComponentState <> [] then Exit;
   selectionRemoved := False;
-  if AItem.FSelected and not GetTabVisibleAt(AItem.Index) then
+  if not AItem.Enabled then CancelTabInput(AItem.Index);
+  if AItem.FSelected and not TabSelectable(AItem.Index) then
   begin
     AItem.FSelected := False;
     selectionRemoved := FMultiSelect and (AItem.Index <> FTabIndex);
@@ -1123,9 +1174,11 @@ procedure TTyCustomTabSet.TabVisibilityChanged(AIndex: Integer);
 var
   NewIdx: Integer;
 begin
-  { Runtime only, and only when the CURRENT tab was hidden: next visible first, then
-    previous; with none left visible the selection stays (TTyPageControl's rule). }
-  if not (csDesigning in ComponentState)
+  { A disabled tab cannot remain current. A merely hidden one may still be
+    current when no visible alternative exists (the wizard pattern). }
+  if (AIndex = TabIndex) and (AIndex >= 0) and not GetTabEnabledAt(AIndex) then
+    TabIndex := EnabledTabOrNeighbor(AIndex)
+  else if not (csDesigning in ComponentState)
     and (AIndex = TabIndex) and not GetTabVisibleAt(AIndex) then
   begin
     NewIdx := NearestVisibleTab(AIndex, 1, False);
@@ -1180,6 +1233,7 @@ begin
   end;
   if FItems.Count = 0 then want := -1
   else if want > FItems.Count - 1 then want := FItems.Count - 1;
+  want := EnabledTabOrNeighbor(want);
   if want <> FTabIndex then
     SetTabIndex(want)
   else
@@ -1198,6 +1252,7 @@ begin
     (When FItems.Count = 0 this yields -1, which is correct.) }
   if FTabIndex > FItems.Count - 1 then
     FTabIndex := FItems.Count - 1;
+  FTabIndex := EnabledTabOrNeighbor(FTabIndex);
   RememberSelection;
 end;
 
@@ -1225,7 +1280,7 @@ begin
   begin
     tab := FItems[i];
     if (tab.ImageName <> '') or (tab.ImageIndex <> -1) or (tab.Hint <> '')
-      or (tab.Width <> 0) or not tab.Visible or not tab.Closable
+      or (tab.Width <> 0) or not tab.Visible or not tab.Enabled or not tab.Closable
       or tab.Modified or tab.Preview or tab.Pinned or (tab.Tag <> 0)
       or (tab.Control <> nil) then Exit(True);
   end;
@@ -1274,6 +1329,7 @@ begin
       want := selectedTab.Index
     else
       want := Min(FTabIndex, FItems.Count - 1);
+    want := EnabledTabOrNeighbor(want);
     selectionMoved := (selectedTab = nil) or (want <> FTabIndex);
     if selectionMoved then
     begin
@@ -1302,7 +1358,7 @@ var
 begin
   SetLength(Result, FItems.Count);
   for i := 0 to FItems.Count - 1 do
-    if FMultiSelect and FItems[i].FSelected and (i <> FTabIndex) and GetTabVisibleAt(i) then
+    if FMultiSelect and FItems[i].FSelected and (i <> FTabIndex) and TabSelectable(i) then
       Result[i + 1] := '1'
     else
       Result[i + 1] := '0';
@@ -1320,12 +1376,12 @@ var
   it: TTyTabItem;
 begin
   it := ItemAt(AIndex);
-  Result := FMultiSelect and (it <> nil) and it.FSelected and GetTabVisibleAt(AIndex);
+  Result := FMultiSelect and (it <> nil) and it.FSelected and TabSelectable(AIndex);
 end;
 
 function TTyCustomTabSet.GetSelected(AIndex: Integer): Boolean;
 begin
-  if (ItemAt(AIndex) = nil) or not GetTabVisibleAt(AIndex) then Exit(False);
+  if (ItemAt(AIndex) = nil) or not TabSelectable(AIndex) then Exit(False);
   Result := (AIndex = FTabIndex) or GetTabSelectedAt(AIndex);
 end;
 
@@ -1333,7 +1389,7 @@ procedure TTyCustomTabSet.SetSelected(AIndex: Integer; AValue: Boolean);
 var
   before: string;
 begin
-  if (ItemAt(AIndex) = nil) or not GetTabVisibleAt(AIndex) then Exit;
+  if (ItemAt(AIndex) = nil) or not TabSelectable(AIndex) then Exit;
   if not FMultiSelect then
   begin
     { one tab selected at a time: selecting one is making it current }
@@ -1363,7 +1419,7 @@ var
 begin
   if not FMultiSelect then Exit;
   before := SelectionKey;
-  for i := 0 to FItems.Count - 1 do FItems[i].FSelected := GetTabVisibleAt(i);
+  for i := 0 to FItems.Count - 1 do FItems[i].FSelected := TabSelectable(i);
   SelectionChanged(before, False);
 end;
 

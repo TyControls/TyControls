@@ -195,7 +195,7 @@ type
       tdsHot       the pointer is over it.
       tdsPressed   the left button went down on it and is still held (a drag carries it).
       tdsFocused   the current tab, while the strip holds the keyboard focus.
-      tdsDisabled  the strip is disabled (IsEnabled: a disabled parent counts).
+      tdsDisabled  the tab or strip is disabled (a disabled parent counts).
       tdsSelected  in the selection -- TTyTabSet.Selected[]: the current tab and, with
                    MultiSelect, every tab Ctrl+click added to it. }
   TTyTabDrawStateType = (tdsActive, tdsHot, tdsPressed, tdsFocused, tdsDisabled, tdsSelected);
@@ -479,6 +479,9 @@ type
     FTabIndex: Integer;
     FPendingTabIndex: Integer;
     FApplyingStreamed: Boolean;   { #145: Loaded is applying the saved TabIndex -- no events }
+    { LCL dispatches Click and DblClick separately from MouseDown. Ignore
+      either when the press was on a disabled tab or disabled mid-gesture. }
+    FDisabledPress: Boolean;
     { Header overflow scroll. FHeaderScroll is the device-px amount the header
       strip is shifted left (>=0). FShowScrollAffordance and the two arrow rects
       are recomputed at the end of RebuildLayout. Kept protected so white-box
@@ -510,11 +513,17 @@ type
       stays legal (the wizard pattern). Default True; TTyPageControl overrides it
       with the page's TabVisible (design time shows every tab -- the Delphi rule). }
     function GetTabVisibleAt(AIndex: Integer): Boolean; virtual;
-    { The nearest tab GetTabVisibleAt admits, walking AStep (+1/-1) from AFrom
+    { A disabled tab still has a header, slot, hint and menu entry. Only TabSet
+      supplies per-item enablement. }
+    function GetTabEnabledAt(AIndex: Integer): Boolean; virtual;
+    procedure CancelTabInput(AIndex: Integer);
+    function TabSelectable(AIndex: Integer): Boolean;
+    { The nearest selectable tab, walking AStep (+1/-1) from AFrom
       (exclusive). AWrap cycles round the ends; without it, hitting an end returns
       AFrom unchanged ("stay put"). Every key-navigation branch resolves its target
       through this, so hidden tabs are skipped in one place. }
     function NearestVisibleTab(AFrom, AStep: Integer; AWrap: Boolean): Integer;
+    function EnabledTabOrNeighbor(AIndex: Integer): Integer;
     { The per-tab half of the icon rule: the index into Images this tab carries, or -1.
       The base has no tab data, so it has no index either; TTyPageControl overrides it to
       return the page's ImageIndex. This is the value TabImageIndex seeds OnGetImageIndex
@@ -1326,7 +1335,7 @@ begin
     tab accelerators went on switching pages. }
   if IsEnabled and TyShownInForm(Self) then
     for I := 0 to GetTabCount - 1 do
-      if GetTabVisibleAt(I)         // a hidden tab shows no label, so no discoverable accel
+      if TabSelectable(I)
         and TyIsAccelKey(Message, GetTabCaption(I)) then
       begin
         SetTabIndex(I);
@@ -1350,23 +1359,59 @@ begin
   Result := True;
 end;
 
+function TTyCustomTabStrip.GetTabEnabledAt(AIndex: Integer): Boolean;
+begin
+  Result := True;
+end;
+
+procedure TTyCustomTabStrip.CancelTabInput(AIndex: Integer);
+begin
+  if FHoverTab = AIndex then FHoverTab := -1;
+  if FHoverClose = AIndex then FHoverClose := -1;
+  if FMiddleTab = AIndex then FMiddleTab := -1;
+  if FDragTab = AIndex then
+  begin
+    FDisabledPress := True;
+    FDragTab := -1;
+    FDragOrigin := -1;
+    FDragging := False;
+  end;
+end;
+
+function TTyCustomTabStrip.TabSelectable(AIndex: Integer): Boolean;
+begin
+  Result := GetTabVisibleAt(AIndex) and GetTabEnabledAt(AIndex);
+end;
+
 function TTyCustomTabStrip.NearestVisibleTab(AFrom, AStep: Integer; AWrap: Boolean): Integer;
 var
-  i, n: Integer;
+  i, n, tries: Integer;
 begin
   Result := AFrom;
   n := GetTabCount;
   if (n = 0) or (AStep = 0) then Exit;
   i := AFrom;
-  repeat
+  { With no selection AFrom = -1 is never reached again after wrapping. Bound
+    the search even when every tab is disabled or hidden. }
+  for tries := 1 to n do
+  begin
     Inc(i, AStep);
     if AWrap then
       i := (i + n) mod n
     else if (i < 0) or (i >= n) then
       Exit;                          // ran off the end: stay put
     if i = AFrom then Exit;          // full circle: nothing else is visible
-    if GetTabVisibleAt(i) then Exit(i);
-  until False;
+    if TabSelectable(i) then Exit(i);
+  end;
+end;
+
+function TTyCustomTabStrip.EnabledTabOrNeighbor(AIndex: Integer): Integer;
+begin
+  Result := AIndex;
+  if (AIndex < 0) or GetTabEnabledAt(AIndex) then Exit;
+  Result := NearestVisibleTab(AIndex, 1, False);
+  if Result = AIndex then Result := NearestVisibleTab(AIndex, -1, False);
+  if Result = AIndex then Result := -1;
 end;
 
 procedure TTyCustomTabStrip.TabVisibilityChanged(AIndex: Integer);
@@ -1814,7 +1859,7 @@ end;
 
 procedure TTyCustomTabStrip.Click;
 begin
-  if FBarGesture then Exit;   // the click was the title bar's
+  if FBarGesture or FDisabledPress then Exit;
   inherited Click;
 end;
 
@@ -1822,6 +1867,7 @@ procedure TTyCustomTabStrip.DblClick;
 var
   bar: TControl;
 begin
+  if FDisabledPress then Exit;
   if FBarGesture then
   begin
     bar := TitleBarHost;
@@ -1942,6 +1988,7 @@ begin
     it.Caption := GetTabCaption(i);
     it.Tag := i;
     it.RadioItem := True;
+    it.Enabled := GetTabEnabledAt(i);
     it.Checked := i = FTabIndex;
     it.ImageIndex := TabImageIndex(i);
     it.OnClick := @TabsMenuItemClick;
@@ -3531,7 +3578,7 @@ begin
   AllowClose := True;
   if Assigned(FOnTabClose) then
     FOnTabClose(Self, AIndex, AllowClose);
-  if AllowClose then
+  if AllowClose and GetTabEnabledAt(AIndex) then
     RemoveTabData(AIndex);
 end;
 
@@ -3562,14 +3609,22 @@ begin
     Clamped := GetTabCount - 1
   else
     Clamped := AValue;
+  if FApplyingStreamed then Clamped := EnabledTabOrNeighbor(Clamped);
   if Clamped = FTabIndex then Exit;
+  if (Clamped >= 0) and not GetTabEnabledAt(Clamped) then Exit;
   { Pre-switch veto: a handler may abort the switch by clearing AllowChange. When
     vetoed we keep the old index and commit nothing (no DoSelectTab, no fade, no
     OnChange). }
   Allow := True;
-  if Assigned(FOnChanging) and not FApplyingStreamed then
+  { Disabling the current item forces a repair. There is no usable old
+    selection for a veto to retain. }
+  if Assigned(FOnChanging) and not FApplyingStreamed
+    and ((FTabIndex < 0) or (FTabIndex >= GetTabCount) or GetTabEnabledAt(FTabIndex)) then
+  begin
     FOnChanging(Self, Clamped, Allow);
-  if not Allow then Exit;
+    if not Allow or (Clamped = FTabIndex) or
+       ((Clamped >= 0) and not GetTabEnabledAt(Clamped)) then Exit;
+  end;
   FTabIndex := Clamped;
   { Let the subclass react to the new selection (e.g. show its page). Only the
     header colour fades — any page switch is the subclass's instant concern. }
@@ -3699,7 +3754,7 @@ var
   CaptionInk, CloseInk: TTyColor;
   CloseHi: TTyFill;
   CloseRadius, IconIdx, mp: Integer;
-  HasSlot, HasIcon, OnClose: Boolean;
+  HasSlot, HasIcon, OnClose, DisabledItem: Boolean;
   Mark: TTyTabSlotMark;
   TextRect: TRect;
   Corners: TTyCorners;
@@ -3709,10 +3764,13 @@ begin
   St := TabState(AIndex);
   HasSlot := ASlot.Right > ASlot.Left;
 
-  { The look AState asks for -- the three the strip has always drawn a tab in: the current
-    tab (focused where the strip marks its focus on it), the tab under the pointer, the rest. }
+  { A disabled item has its own look. Disabling the whole strip keeps the
+    current header and the strip's existing disabled treatment. }
+  DisabledItem := (tdsDisabled in AState) and not GetTabEnabledAt(AIndex);
   TabStates := [];
-  if tdsActive in AState then
+  if DisabledItem then
+    Include(TabStates, tysDisabled)
+  else if tdsActive in AState then
   begin
     Include(TabStates, tysActive);
     if (tdsFocused in AState) and ActiveTabHasFocus then Include(TabStates, tysFocused);
@@ -3725,14 +3783,22 @@ begin
   { The strip's font (#113); the current tab keeps the theme's ink, as a native tab does.
     A preview tab takes the theme's preview look -- the style RebuildLayout measured it
     with. }
-  TabStyle := TabTextStyle(St.Preview, ACtx.PreviewFlags, TabStates, not (tysActive in TabStates));
+  TabStyle := TabTextStyle(St.Preview, ACtx.PreviewFlags, TabStates,
+    not (tysActive in TabStates) and not DisabledItem);
+  if DisabledItem then
+  begin
+    { Skins predating per-tab enablement have no TyTab:disabled ink. }
+    InactiveS := TabTextStyle(St.Preview, ACtx.PreviewFlags, [tysNormal], False);
+    if TabStyle.TextColor = InactiveS.TextColor then
+      TabStyle.TextColor := StyleColor('--muted', TabStyle.TextColor);
+  end;
   { The caption's ink: the state's TextColor where it gives one -- at rest, under the
     pointer and selected alike, so a tab marked by its colour does not lose the mark as
     the pointer crosses it -- and the theme's otherwise. A disabled strip keeps the
     theme's ink throughout: a colour that says "look here" has no place on a control that
     cannot be used. The dot takes this ink; the close glyph and the pin keep the theme's. }
   CaptionInk := TabStyle.TextColor;
-  if (TyAlphaOf(St.TextColor) <> 0) and IsEnabled then
+  if (TyAlphaOf(St.TextColor) <> 0) and IsEnabled and not DisabledItem then
     CaptionInk := St.TextColor;
 
   if tppBackground in AParts then
@@ -3869,12 +3935,12 @@ begin
     Mark := SlotMarkOf(AIndex, St, tdsHot in AState, ACtx.Look.Show);
     { Lit only while what the pointer came for is still there: a slot whose close
       button went off screen under a resting pointer (the selection moved) is not. }
-    OnClose := (AIndex = FHoverClose) and (Mark in [tsmClose, tsmPin]);
+    OnClose := not DisabledItem and (AIndex = FHoverClose) and (Mark in [tsmClose, tsmPin]);
 
     { The mark's ink: the tab's own (the tier-b "ink" of the convention) unless a token
       names one for the close glyph. }
     CloseInk := TabStyle.TextColor;
-    if Mark = tsmClose then
+    if (Mark = tsmClose) and not DisabledItem then
     begin
       if ACtx.Look.HasInk then CloseInk := ACtx.Look.Ink;
       if OnClose and ACtx.Look.HasHoverInk then CloseInk := ACtx.Look.HoverInk;
@@ -3886,7 +3952,7 @@ begin
       --tab-close-hover-background, alone; without that token, and for a pin, it is the
       theme's TyTabClose fill (var(--overlay-hover), an overlay made to tint what is
       under it), laid over the resting chip when there is one. }
-    if OnClose or ((Mark = tsmClose) and ACtx.Look.HasChip) then
+    if OnClose or ((Mark = tsmClose) and ACtx.Look.HasChip and not DisabledItem) then
     begin
       CloseS := ActiveController.Model.ResolveStyle('TyTabClose', '', []);
       CloseRadius := CloseS.BorderRadius;
@@ -3975,6 +4041,7 @@ function TTyCustomTabStrip.TabDrawState(AIndex: Integer): TTyTabDrawState;
 begin
   Result := [];
   if (AIndex < 0) or (AIndex >= GetTabCount) then Exit;
+  if not GetTabEnabledAt(AIndex) then Exit([tdsDisabled]);
   if AIndex = FTabIndex then
   begin
     Include(Result, tdsActive);
@@ -4487,6 +4554,7 @@ begin
         HdrRect := HeaderRectShifted(I);
         if HitRect(HdrRect, X, Y) then     // both axes -- see IndexOfTabAt
         begin
+          if not GetTabEnabledAt(I) then Exit;
           CloseRect := ToScreenRect(FCloseRects[I]);
           { Not at design time: closing there would delete the page behind the
             designer's back (no Modified, no undo) -- the click selects instead.
@@ -4509,6 +4577,7 @@ begin
             TabClicked(I, Shift, Handled);
             if Handled then Break;
             TabIndex := I;
+            if not GetTabEnabledAt(I) then Exit;  // the handler may have disabled it
             { Arm a drag-reorder candidate. A plain press+release stays a click
               (FDragging never flips); only a move past the threshold reorders.
               FDragOrigin pins the start index so MouseUp can report the net move.
@@ -4632,6 +4701,7 @@ begin
         HdrRect := HeaderRectShifted(I);
         if HitRect(HdrRect, X, Y) then     // both axes -- see IndexOfTabAt
         begin
+          if not GetTabEnabledAt(I) then Break;
           NewHover := I;
           { Independent slot hover: only when the pointer is inside this tab's shifted
             slot rect and a click there would act -- close the tab, or reach its pin.
@@ -4685,6 +4755,7 @@ var
   bar: TControl;
   bp: TPoint;
 begin
+  if Button = mbLeft then FDisabledPress := False;
   if FDesignTabGesture then
   begin
     FDesignTabGesture := False;
@@ -4727,7 +4798,7 @@ begin
     MidIdx := FMiddleTab;
     FMiddleTab := -1;
     if FMiddleClickClose and (MidIdx >= 0) and IsEnabled and (GetTabCount = TabsBefore)
-       and (IndexOfTabAt(X, Y) = MidIdx) and GetTabClosableAt(MidIdx)
+       and (IndexOfTabAt(X, Y) = MidIdx) and GetTabEnabledAt(MidIdx) and GetTabClosableAt(MidIdx)
        and not TabState(MidIdx).Pinned then
       DoCloseClick(MidIdx);
   end;

@@ -1,5 +1,7 @@
 # TTyTabSet
 
+[English](tabset.en.md)
+
 ## 1. 概述
 
 `TTyTabSet` 是 TyControls 库中的**纯页签条**控件，继承自 `TTyCustomTabStrip`（SP1 页签头引擎，位于 `tyControls.TabStrip`）。它**只是一条页签标题栏**——渲染 / 悬停 / 溢出滚动 / 关闭 × / 拖拽重排 / 键盘导航全由引擎负责，但它**不承载任何页面容器**（与 `TTyPageControl` 不同）。页签是一个设计期可编辑的集合（`TabItems`，4.0 起），`Tabs` 是它们标题的 `TStrings` 视图；"选中态"由 `TabIndex` + `OnChange` 表达。典型用途：需要一排可切换标签、但内容切换由业务代码自行处理的场景（如自定义视图切换器、筛选条）。
@@ -18,7 +20,7 @@
 | typeKey | 画什么 |
 |---|---|
 | `TyTabSet` | 外框键。**但本控件是"纯标题条"，只用到它的 `border-color` + `border-width`**——那条页签下方的基线。见下方说明 |
-| `TyTab` | 每个页签头：`:normal` / `:hover` / `:active`（选中）。溢出时的左右滚动箭头也取 `TyTab:normal` 的文字色 |
+| `TyTab` | 每个页签头的 `:normal` / `:hover` / `:active`（选中）/ `:disabled`（单项禁用）。溢出时的左右滚动箭头也取 `TyTab:normal` 的文字色 |
 | `TyTab.preview` | 预览页签（状态里 `Preview = True`）的页签头；内置主题不写这条规则，斜体来自令牌 `--tab-preview-font-style` |
 | `TyTabClose` | 关闭 × 悬停时垫在字形下的底片（底色、圆角；图钉上也有）。关闭按钮的其余样式用 `--tab-close-*` 令牌，见 §5「关闭按钮」 |
 | `TyTabButton` | 页签条末端的「新建页签」「全部页签」两个按钮：平时只画符号（`color`），`:hover` 垫一块底片，`:active` 是按下时。见 §6「新建页签和全部页签按钮」 |
@@ -57,7 +59,7 @@ uses tyControls.TabSet;
 
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `TabItems` | `TTyTabItems` | 空 | 页签集合（4.0 起），在对象检查器里逐个编辑。每项有 `Caption`、`ImageName` / `ImageIndex`、`Hint`、`Width`、`Visible`、`Closable`、`Modified`、`Preview`、`Pinned`、`Tag`、`Control`，代码里还有 `Data`、`Selected`。使用逐项设置时，窗体文件会保存此集合。见 §6「页签集合」。 |
+| `TabItems` | `TTyTabItems` | 空 | 页签集合（4.0 起），在对象检查器里逐个编辑。每项有 `Caption`、`ImageName` / `ImageIndex`、`Hint`、`Width`、`Visible`、`Enabled`、`Closable`、`Modified`、`Preview`、`Pinned`、`Tag`、`Control`，代码里还有 `Data`、`Selected`。使用逐项设置时，窗体文件会保存此集合。见 §6「页签集合」。 |
 | `Tabs` | `TStrings` | `[]`（空列表） | 页签标题的视图：增删改、移动一个字符串，就是增删改、移动对应的那一项，`Objects[I]` 就是 `TabItems[I].Data`。在 `BeginUpdate` / `EndUpdate` 之间，页签立即可用，列表编辑引发的布局刷新和切换通知在结束时合并。`Assign` 和 `Text` 会保留匹配的项及其设置。只有标题的页签仍以 `Tabs.Strings` 存入窗体。选中留在**原来那个页签**上：插入、删除、移动都按项认；在一次 `Assign` 里按标题认，标题对不上的新项若所在位置上的旧项也已不在了，就当作改了名。选中的页签被删掉（或被关闭按钮关掉），就选它位置上的那一个（没有就选最后一个），并触发 `OnChange`。 |
 | `TabIndex` | `Integer` | `-1` | 当前选中页签索引；`-1` 表示无选中。写入等价于调用 `SetTabIndex`（夹紧、触发 `OnChanging` 否决钩子、`DoSelectTab`、`OnChange`）。声明了 `default -1`。 |
 | `TabPosition` | `TTabPosition` | `tpTop` | 标签条贴哪条边。在标签头引擎上是 `public`，在 `TTyTabSet` 与 `TTyPageControl` 上才 published（`TTyRibbon` 是同一引擎的第三个子类，它的 File 页签与 KeyTip 角标钉死在顶边）。`tpLeft` 的纯页签条正是"侧边栏"那个形态，也是本属性在这个控件上最主要的用途。**侧边标签不旋转文字**，条带宽度取最宽的标题——完整规则与和 LCL 的分歧见 [`pagecontrol.md` §6](pagecontrol.md)。 |
@@ -152,6 +154,7 @@ uses tyControls.TabSet;
 | `TyTabSet` | `:disabled` | `Enabled = False` |
 | `TyTab` | `:hover` | 鼠标悬停在该页签头（`FHoverTab`） |
 | `TyTab` | `:active` | 该页签为当前选中项（`I = FTabIndex`） |
+| `TyTab` | `:disabled` | `TabItems[I].Enabled = False`。禁用态与普通态的文字色相同时，使用主题的 `--muted` |
 
 > 外框那三个伪类里，只有会改到 `border-color` / `border-width` 的部分对本控件可见（见上一节）。
 
@@ -329,7 +332,8 @@ end;
 | `ImageName` / `ImageIndex` | 图标，按名字在控件的 `Images` 里找（库里统一的图标规则） |
 | `Hint` | 指针停在这个页签上时的提示（要 `ShowHint`） |
 | `Width` | 这个页签的宽度（逻辑像素），`0` 照控件的规则 |
-| `Visible` | 是否显示；隐藏当前页签时选中挪到最近的可见页签。设计期全部显示 |
+| `Visible` | 是否显示。隐藏当前页签时优先选中后面可见且可用的页签。设计期全部显示 |
+| `Enabled` | 是否可用，默认 `True`。设为 `False` 时仍保留位置和提示，全部页签菜单里的对应项也会禁用 |
 | `Closable` | `TabsClosable` 打开时，这个页签有没有关闭按钮 |
 | `Modified` / `Preview` / `Pinned` | 未保存圆点、预览样子、图钉（见下一节） |
 | `Tag` | 整数，随你用 |
@@ -353,8 +357,15 @@ begin
   it.Hint := '本月的报表';
   it.Width := 120;
   it.Closable := False;
+  it.Enabled := ReportsReady;
 end;
 ```
+
+在对象检查器里打开 `TabItems`，选中要暂时停用的页签，把 `Enabled` 设为 `False`。代码中也可以写 `Bar.TabItems[1].Enabled := False`。只改这一项就会把集合存入 `.lfm`。恢复所有逐项设置的默认值后，窗体仍可用 `Tabs.Strings` 保存。
+
+禁用页签不能点击、拖动、关闭或操作图钉。方向键、Ctrl+Tab、Ctrl+PageUp / PageDown、Home / End 和 Alt 助记键都会跳过它。直接把 `TabIndex` 或 `Selected[I]` 指向禁用页签也没有效果。
+
+禁用当前页签时，控件先向后、再向前查找可见且可用的页签。找不到时 `TabIndex` 变为 `-1`。这次自动调整触发 `OnChange`，不经过 `OnChanging` 否决。重新启用页签不会自动选中它。需要保留内容区时，请在 `OnChange` 里处理 `TabIndex = -1` 的情况。
 
 ### 逐页签状态
 
@@ -426,7 +437,7 @@ Bar.TabWordWrap := True;             // 放不下就折行，不要省略号
 | `tdsHot` | 指针在上面 |
 | `tdsPressed` | 左键在它上面按下还没松开 |
 | `tdsFocused` | 当前页签，而且页签条有键盘焦点 |
-| `tdsDisabled` | 页签条不可用 |
+| `tdsDisabled` | 这个页签、页签条或其父控件不可用 |
 | `tdsSelected` | 在选中集合里：当前页签，以及多选时 Ctrl+单击选上的 |
 
 ```pascal
@@ -486,7 +497,7 @@ end;
 
 - **Ctrl+单击**把页签加进选中集合，再点一次拿出来；当前页签不动。
 - 普通单击：点的那个成为当前页签，选中集合只剩它。
-- 当前可见页签总在选中集合里，Ctrl+单击它没有效果。隐藏的页签不计入 `SelCount`，也不参与 `SelectAll`。
+- 当前可见页签总在选中集合里，Ctrl+单击它没有效果。隐藏或禁用的页签不计入 `SelCount`，也不参与 `SelectAll`。
 - 选中的页签（当前页签除外）上叠一层 `TyTabSelection`（默认 `--selection`，强调色 30%）。自绘时看 `tdsSelected`。
 - 选中跟着页签走：`Tabs` 增删改、拖拽重排、关闭页签都不会让选中跑到别的页签上。
 - 代码里用 `Selected[I]`（读写；没开多选时，写 `True` 等于把它设成当前页签）、`SelCount`、`ClearSelection`、`SelectAll`。
@@ -513,7 +524,7 @@ end;
 - **纯页签条，无页面容器：** `TTyTabSet` 只画一条标题栏，**不管理任何子页面**——内容切换须由业务代码在 `OnChange` 中自行完成。需要"页签 + 页面"一体的容器请用 `TTyPageControl`。
 - **选中态即 `TabIndex`：** 没有 `ActivePage` 之类概念，"选中"完全由 `TabIndex`（`-1` = 无）表达，读取标题用 `Tabs[i]` 或 `TabCaption(i)`。
 - **`Tabs` 赋值用 `Assign`：** 写入 `Tabs` 属性时内部调用 `Assign`；标题还在的项保留（连同设在上面的东西），选中留在原来那个页签上，那个页签没了才选它位置上的那一个。
-- **关闭页签的 `OnChange` 语义：** 关闭**选中且非末尾**的页签时，`TabIndex` 数值不变（只是底层标题变了），此时**刻意不触发** `OnChange`，仅重绘；关闭会导致 `TabIndex` 变化的情形才通过 `SetTabIndex` 触发 `OnChange`。
+- **关闭当前页签**后会跳过禁用项。只要当前页签变了，即使索引相同，控件也会触发 `OnChange`。
 - **选中跟着页签走：** 直接 `Tabs.Delete`、`Tabs.Insert`、`Tabs.Move`、拖拽重排，选中都留在原来那个页签上（按项认）。
 - **typeKey 为 `TyTabSet`：** 主题化时写 `TyTabSet` / `TyTab` / `TyTabClose` 选择器。它此前借的 `TyTabControl` 不对应库里任何控件；两个键现在共写一条内建规则，但**要单独调本控件请写 `TyTabSet`**。另注意本控件只吃外框的 `border-color` / `border-width`（见 §5）。
 - **DFM 序列化：** `TabIndex` 声明 `default -1`、`TabsClosable` 声明 `default False`，取默认值时不写入 `.lfm`/`.dfm`。`TabHeight` 走的是 `stored`（宿主钉过才写），所以显式设的 `0`（不要条带）也会被写进去并原样还原。
