@@ -53,7 +53,8 @@ unit umain;
     from the default settings: no saved settings, recent files or recovery copy are read, and
     nothing is written (the gallery pictures are taken this way).
   - A logoff or shutdown closes no form: Application.OnQueryEndSession saves the preferences
-    and keeps a recovery copy of unsaved changes (uwordpadsession's EndSession).
+    and keeps a recovery copy of unsaved changes (uwordpadsession's EndSession). The LCL
+    reports a session end on Windows, Qt and Cocoa, not on GTK2 / GTK3.
   - View: zoom, wrap mode, read only, plain text, the ruler, the skins and their dark mode.
   The window, the menus, the tool bars and the actions are in umain.lfm; the code here is the
   application's part: files, the boxes, the status bar, the skin menu. }
@@ -761,7 +762,7 @@ begin
   FTimer.Enabled := False;
   FTimer.OnTimer := @Snapshot;
   {$IFNDEF MSWINDOWS}MnuAssociations.Visible := False;{$ENDIF}
-  if not FSession.Defaults then LoadPreferences;
+  if wssLoadPreferences in FSession.StartSteps then LoadPreferences;
   RefreshHistory;
   for i := Low(LineStyles) to High(LineStyles) do
     LineStyleBox.Items.Add(BorderStyleName(LineStyles[i]));
@@ -787,7 +788,7 @@ begin
     cmdFile := ParamStr(1);
   if cmdFile <> '' then QueueOpen(cmdFile)
   else if Application.HasOption('demo') then SampleClick(ActFeatures)
-  else if not FSession.Defaults then Application.QueueAsyncCall(@OfferRecovery, 0);
+  else if wssOfferRecovery in FSession.StartSteps then Application.QueueAsyncCall(@OfferRecovery, 0);
 end;
 
 procedure TMainForm.FormDestroy(Sender: TObject);
@@ -819,7 +820,7 @@ begin
     Editor.WantReturns := ReadBool('Edit', 'Returns', Editor.WantReturns);
     Editor.HideSelection := ReadBool('Edit', 'HideSelection', Editor.HideSelection);
     Editor.Zoom := EnsureRange(ReadInteger('View', 'Zoom', 100), 10, 500);
-    case ReadInteger('View', 'Wrap', 0) of
+    case FSession.WrapIndex of
       1: WrapClick(MnuWrapPage);
       2: WrapClick(MnuWrapNone);
     else
@@ -834,8 +835,7 @@ begin
         MarginBottom := EnsureRange(ReadInteger('Print', 'Bottom', MarginBottom), 0, 100000);
       end;
     MnuRemember.Checked := ReadBool('Files', 'History', True);
-    interval := ReadInteger('Files', 'RecoveryMinutes', 1);
-    if not (interval in [0, 1, 3, 5]) then interval := 1;
+    interval := FSession.RecoveryMinutes;
     for i := 0 to MnuInterval.Count - 1 do
       if MnuInterval.Items[i].Tag = interval then IntervalClick(MnuInterval.Items[i]);
     if ValueExists('Window', 'Width') then
@@ -1843,6 +1843,14 @@ end;
 
 procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
+  // the session is ending and its question was answered (Cocoa closes the main form
+  // after it): no second question, and the recovery copy stays for the next start
+  if FSession.Ending then
+  begin
+    CanClose := True;
+    FTimer.Enabled := False;
+    Exit;
+  end;
   CanClose := MaySetAside;
   if CanClose then
   begin

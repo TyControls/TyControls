@@ -13,7 +13,7 @@ type
     Dir, Doc: string;
     S: TWordpadSession;
     R: TTyRichEdit;
-    FAnswer: Boolean;
+    FAnswer, FCopyWhenAsked: Boolean;
     FAsked: Integer;
     procedure WriteDoc(const AText: string);
     function Ask(const AQuestion: string; ADefaultYes: Boolean): Boolean;
@@ -33,6 +33,7 @@ type
     procedure EndSessionAsksWithoutRecovery;
     procedure EndSessionWithoutChanges;
     procedure ForgetMissingRecentFile;
+    procedure DefaultsStillApplyTheDefaults;
     procedure LossyQuestionReachesTheOwnFile;
   end;
 
@@ -80,6 +81,7 @@ function TWordpadTest.Ask(const AQuestion: string; ADefaultYes: Boolean): Boolea
 begin
   AssertTrue('a question', AQuestion <> '');
   Inc(FAsked);
+  FCopyWhenAsked := Pos('draft-', Files) > 0;
   Result := FAnswer;
 end;
 
@@ -335,9 +337,13 @@ begin
   FAnswer := False;
   AssertFalse('a refusal cancels the session end', S.EndSession(R, '', False, @Ask));
   AssertEquals('asked once', 1, FAsked);
+  // the system may end the program while the question is up: the copy comes first
+  AssertTrue('the recovery copy is kept before the question', FCopyWhenAsked);
+  AssertFalse('a refused end is no ending', S.Ending);
   FAnswer := True;
   AssertTrue('agreed: the session may end', S.EndSession(R, '', False, @Ask));
   AssertEquals('asked again', 2, FAsked);
+  AssertTrue('the close that may follow asks nothing', S.Ending);
   FreeAndNil(S);
   other := TWordpadSession.Create(Dir);
   try
@@ -360,6 +366,27 @@ begin
     AssertEquals('no recovery copy', '', other.LastDraft);
   finally
     other.Free;
+  end;
+end;
+
+procedure TWordpadTest.DefaultsStillApplyTheDefaults;
+var
+  d: TWordpadSession;
+begin
+  S.Prefs.WriteInteger('Files', 'RecoveryMinutes', 5);
+  S.Prefs.WriteInteger('View', 'Wrap', 2);
+  S.SavePreferences;
+  AssertTrue('a normal start loads and offers', S.StartSteps = [wssLoadPreferences, wssOfferRecovery]);
+  AssertEquals('saved interval', 5, S.RecoveryMinutes);
+  AssertEquals('saved wrap', 2, S.WrapIndex);
+  d := TWordpadSession.Create(Dir, True);
+  try
+    AssertTrue('--defaults loads the preferences (from nothing) and offers no copy',
+      d.StartSteps = [wssLoadPreferences]);
+    AssertEquals('the documented interval: every minute', 1, d.RecoveryMinutes);
+    AssertEquals('the documented wrap: to the window', 0, d.WrapIndex);
+  finally
+    d.Free;
   end;
 end;
 

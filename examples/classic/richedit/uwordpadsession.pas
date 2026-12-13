@@ -13,13 +13,18 @@ uses
 type
   EWordpadConflict = class(Exception);
 
+  { What the main form does at startup: read the preferences (in --defaults mode too: from
+    nothing, which gives the defaults) and offer a recovery copy. }
+  TWordpadStartStep = (wssLoadPreferences, wssOfferRecovery);
+  TWordpadStartSteps = set of TWordpadStartStep;
+
   { Asks the user AQuestion, Yes or No; ADefaultYes: the button Enter presses. }
   TWordpadAsk = function(const AQuestion: string; ADefaultYes: Boolean): Boolean of object;
 
   TWordpadSession = class
   private
     FDir, FPath, FExpected, FDraft: string;
-    FDefaults: Boolean;
+    FDefaults, FEnding: Boolean;
     FLock: TFileStream;
     FPrefs: TMemIniFile;
     FRecent: TStringList;
@@ -31,6 +36,14 @@ type
     constructor Create(const ADir: string; ADefaults: Boolean = False);
     destructor Destroy; override;
     property Defaults: Boolean read FDefaults;
+    function StartSteps: TWordpadStartSteps;
+    { The recovery interval in minutes (0: off) and the wrap mode (0 window, 1 page, 2 none)
+      the preferences give, the documented defaults (1, 0) when they give none. }
+    function RecoveryMinutes: Integer;
+    function WrapIndex: Integer;
+    { EndSession let the session end: a close that follows (Cocoa closes the main form)
+      does not ask again and keeps the recovery copy. }
+    property Ending: Boolean read FEnding;
     property Prefs: TMemIniFile read FPrefs;
     property Recent: TStringList read FRecent;
     procedure SavePreferences;
@@ -84,7 +97,7 @@ resourcestring
   rsConflict = 'The file changed while it was being saved. Your changes are still open.';
   rsBadDraft = 'This recovery copy is incomplete or damaged.';
   rsInUse = 'This recovery copy is already in use.';
-  rsEndSessionKeep = 'TyWordpad has unsaved changes. Keep a recovery copy of them and let the session end? Choose No to stay and save your work.';
+  rsEndSessionKeep = 'TyWordpad has unsaved changes. A recovery copy of them has been kept. Let the session end? Choose No to stay and save your work.';
   rsEndSessionLose = 'TyWordpad cannot keep your unsaved changes. Let the session end and lose them? Choose No to stay and save your work.';
 
 const
@@ -294,6 +307,25 @@ begin
   SaveRecent;
 end;
 
+function TWordpadSession.StartSteps: TWordpadStartSteps;
+begin
+  // (a --defaults session reads nothing: loading the preferences gives the defaults)
+  if FDefaults then Result := [wssLoadPreferences]
+  else Result := [wssLoadPreferences, wssOfferRecovery];
+end;
+
+function TWordpadSession.RecoveryMinutes: Integer;
+begin
+  Result := FPrefs.ReadInteger('Files', 'RecoveryMinutes', 1);
+  if not (Result in [0, 1, 3, 5]) then Result := 1;
+end;
+
+function TWordpadSession.WrapIndex: Integer;
+begin
+  Result := FPrefs.ReadInteger('View', 'Wrap', 0);
+  if not (Result in [0, 1, 2]) then Result := 0;
+end;
+
 function TWordpadSession.EndSession(AEdit: TTyCustomRichEdit; const AName: string;
   ARecovery: Boolean; AAsk: TWordpadAsk): Boolean;
 begin
@@ -303,14 +335,19 @@ begin
   except
     on E: Exception do ;  // the session ends anyway; the document matters more
   end;
-  if not AEdit.Modified then Exit;
-  if FDefaults then Exit(AAsk(rsEndSessionLose, False));
-  if not ARecovery and not AAsk(rsEndSessionKeep, True) then Exit(False);
-  try
-    Snapshot(AEdit, AName);
-  except
-    on E: Exception do Result := AAsk(rsEndSessionLose, False);
+  if AEdit.Modified then
+  begin
+    // the copy first: the system may end the program while a question is up
+    if FDefaults then Result := AAsk(rsEndSessionLose, False)
+    else
+      try
+        Snapshot(AEdit, AName);
+        if not ARecovery then Result := AAsk(rsEndSessionKeep, True);
+      except
+        on E: Exception do Result := AAsk(rsEndSessionLose, False);
+      end;
   end;
+  FEnding := Result;
 end;
 
 function TWordpadSession.Claim(const APath: string): TFileStream;

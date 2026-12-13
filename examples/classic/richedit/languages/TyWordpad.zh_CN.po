@@ -1831,8 +1831,8 @@ msgid "This recovery copy is already in use."
 msgstr "此恢复副本正在使用中。"
 
 #: uwordpadsession.rsendsessionkeep
-msgid "TyWordpad has unsaved changes. Keep a recovery copy of them and let the session end? Choose No to stay and save your work."
-msgstr "TyWordpad 有未保存的修改。要保留一份恢复副本并继续注销或关机吗？选择“否”可留下来保存你的工作。"
+msgid "TyWordpad has unsaved changes. A recovery copy of them has been kept. Let the session end? Choose No to stay and save your work."
+msgstr "TyWordpad 有未保存的修改，已为它们保留了一份恢复副本。要继续注销或关机吗？选择“否”可留下来保存你的工作。"
 
 #: uwordpadsession.rsendsessionlose
 msgid "TyWordpad cannot keep your unsaved changes. Let the session end and lose them? Choose No to stay and save your work."
