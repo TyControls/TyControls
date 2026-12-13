@@ -16758,18 +16758,25 @@ var
   bmp: TBGRABitmap;
   cSty, hSty: TTyStyleSet;
 
+  function FontTextW(const AText, AFontName: string; AFontSize, AWeight: Integer): Integer;
+  begin
+    if AText = '' then Exit(0);
+    TyConfigureTextFont(bmp, AFontName, AFontSize, AWeight, Dpi);
+    Result := bmp.TextSize(AText).cx;
+  end;
+
   function TextW(const AText: string; const AStyle: TTyStyleSet): Integer;
   begin
     if AText = '' then Exit(0);
-    TyConfigureTextFont(bmp, AStyle.FontName, ResolveFontSize(AStyle),
-      AStyle.FontWeight, Dpi);
-    Result := bmp.TextSize(AText).cx;
+    Result := FontTextW(AText, AStyle.FontName, ResolveFontSize(AStyle), AStyle.FontWeight);
   end;
 
 var
   widest, w, i, sep, c, r: Integer;
-  k: string;
+  k, s: string;
   keys: TStringList;
+  perCell: Boolean;
+  ap: TTyGridCellAppearance;
 begin
   if (ACol < 0) or (ACol >= Header.Columns.Count) then Exit;
   { 1x1 的临时位图只用来量文字 —— 不需要画布,也不需要窗口句柄。 }
@@ -16780,6 +16787,11 @@ begin
 
     widest := TextW(TTyColumn(Header.Columns.Items[ACol]).Text, hSty);
 
+    { #533: a cell can be drawn in a font of its own -- its CellFontStyles, the host's
+      OnGetCellStyle. Then each cell is measured in the font it is painted with, which
+      CellAppearance gives the paint path too. Without them every cell has the column's font,
+      measured as before. }
+    perCell := Assigned(OnGetCellStyle) or not FAttrs.IsEmpty;
     { 只量**写过的**格 —— 稀疏存储让百万行空表也只走几条记录,不必扫全表。 }
     keys := TStringList.Create;
     try
@@ -16791,7 +16803,14 @@ begin
         c := StrToIntDef(Copy(k, 1, sep - 1), -1);
         if c <> ACol then Continue;
         r := StrToIntDef(Copy(k, sep + 1, MaxInt), -1);
-        w := TextW(GetCellText(ACol, r), cSty);
+        s := GetCellText(ACol, r);
+        if perCell and (s <> '') then
+        begin
+          ap := CellAppearance(ACol, r, r, cSty);
+          w := FontTextW(s, ap.FontName, ap.FontSize, ap.FontWeight);
+        end
+        else
+          w := TextW(s, cSty);
         if w > widest then widest := w;
       end;
     finally

@@ -234,6 +234,7 @@ uses
   test.grid.fillcost,
   test.grid.rowmove,
   test.grid.scaling,
+  test.grid.fitstyles,
   test.grid.editorfocus,
   test.grid.reveal,
   test.alert, test.notification, test.empty, test.segmented,
