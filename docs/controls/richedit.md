@@ -490,7 +490,7 @@ Editor.SaveToFile('tea.html', 'html');
 
 用 `ExportToFile(Path, 'markdown')` 导出副本时，格式处理器可以取得目标路径，用来保存旁边的图片。导出会保留 `SourceFile`、`SourceFormatName`、`Modified` 和撤销历史的保存点。`ExportToFile` 和按格式名调用的 `SaveToFile` 都可以传入第三个参数 `TTyRichFileCheck`。临时文件写完并刷新后，控件会在替换目标文件前调用它。回调抛出异常可取消替换。TyWordpad 用这个接口检查其他程序是否改动了文件。
 
-第二行把扩展名为 `.txt` 的文件交给 Markdown 处理器。第三行存回原文件，仍用 Markdown。四个读写方法都接受格式名，内置名称是 `'rtf'`、`'text'`。名字不分大小写，未注册或读写方向不支持时抛出 `ETyRichEdit`。可以用 `TyFindRichFormat` 查已注册的应用格式。载入成功后看 `SourceFormatName`，自定义格式的 `SourceFormat` 是 `rfCustom`。用名字指定格式时无需传这个枚举值。
+第二行把扩展名为 `.txt` 的文件交给 Markdown 处理器。第三行存回原文件，仍用 Markdown。四个读写方法都接受格式名，内置名称是 `'rtf'`、`'text'`。格式名传空串等于自动识别，和不带格式名的重载一样。在接受枚举值的重载里传 `rfCustom` 会抛出 `ETyRichEdit`，应改为传格式名。名字不分大小写，未注册或读写方向不支持时抛出 `ETyRichEdit`。可以用 `TyFindRichFormat` 查已注册的应用格式。载入成功后看 `SourceFormatName`，自定义格式的 `SourceFormat` 是 `rfCustom`。用名字指定格式时无需传这个枚举值。
 
 **注册与识别**
 
@@ -509,7 +509,7 @@ Editor.SaveToFile('tea.html', 'html');
   end;
 ```
 
-`Name` 是稳定的名字，`DisplayName` 显示在对话框里，`Extensions` 给出 `.md;.markdown` 这样的列表。只读格式覆盖 `CanSave` 返回 False，只写格式相应覆盖 `CanLoad`。调用 `TyRegisterRichFormat(TMarkdownFormat)` 注册，同名时后注册的类生效。注销用 `TyUnregisterRichFormat(TMarkdownFormat)`。注册表由整个程序共享，每次读写都创建新的处理器实例。
+`Name` 是稳定的名字，`DisplayName` 显示在对话框里，`Extensions` 给出 `.md;.markdown` 这样的列表。只读格式覆盖 `CanSave` 返回 False，只写格式相应覆盖 `CanLoad`。调用 `TyRegisterRichFormat(TMarkdownFormat)` 注册，同名时后注册的类生效。同一个类再注册一次不会有任何变化，位置也不变。名字为空、`'rtf'` 或 `'text'` 时抛出 `ETyRichEdit`。扩展名漏写点号（`'md'`）时按 `.md` 处理。注销用 `TyUnregisterRichFormat(TMarkdownFormat)`。注册表由整个程序共享，每次读写都通过类引用创建新的处理器实例。处理器的字段需要初始化时，覆盖虚构造函数 `Create`。
 
 自动识别时，控件把当前位置起最多 4 KB 的字节和文件名传给 `Sniff`。后注册的先问。`rsnYes` 表示能确定，优先于任何扩展名匹配。`rsnMaybe` 只有扩展名也匹配时才有效。`rsnNo` 排除这个处理器。没有文件名的流需要明确的签名或调用方点名。给单个控件设 `CustomFormats := False` 可以关掉自动识别，点名仍然有效。
 
@@ -522,11 +522,12 @@ Editor.SaveToFile('tea.html', 'html');
 | 方法 | 用途 |
 |---|---|
 | `PictureBytes(Data, WidthPt, HeightPt)` | 保留 PNG、JPEG 原始字节，显示尺寸用点 |
+| `PictureBytes(Data, rpfEmf, WidthPt, HeightPt)` | 原样保留 BMP、DIB、EMF、WMF 的字节，不解码，控件只能显示成占位框的图元文件也一样 |
 | `Numbered(lkUpperRoman, 0, 4)` | 顶层从 IV 开始，也可选大小写字母、大小写罗马数字和十进制 |
 | `LineSpacingAtLeast(14)`、`RightToLeft` | 最小行距为 14 点，记录段落方向。方向标记不提供完整的双向排版 |
 | `DefaultFont('Cambria', 11)`、`PageSetup(11906, 16838, 1440, 1440)` | 设默认字体、纸宽、纸高、左右边距，页面单位为缇。只有替换全文时才改文档设置 |
 
-读入是同步的。处理器只写构建器，正常返回后控件才替换内容，清空撤销并清除 `Modified`。出错直接抛异常，之前的文档和撤销记录仍在。`AContext.Progress(Done, Total)` 转发给 `OnLoadProgress` 或 `OnSaveProgress`，返回 False 时用 `Abort` 退出。控件会接住载入取消的 `EAbort`。大文件的按需解析和未改内容逐字节写回属于内置格式。
+读入是同步的。构建器从清空后的文档默认值开始（控件字体、默认页面），与之前打开过什么文档无关。处理器只写构建器，正常返回后控件才替换内容，清空撤销并清除 `Modified`。出错直接抛异常，之前的文档和撤销记录仍在。`AContext.Progress(Done, Total)` 转发给 `OnLoadProgress` 或 `OnSaveProgress`，返回 False 时用 `Abort` 退出。控件会接住载入取消的 `EAbort`。大文件的按需解析和未改内容逐字节写回属于内置格式。
 
 **写出去和遍历选区**
 
@@ -561,16 +562,16 @@ begin
 end;
 ```
 
-`BeginParagraph` 能拿到缩进、行距、列表层级、已经算好的 `ListNumber` 和 `ListMarker`。`Text` 每次给出一段同格式文字，另有段内换行、图片、链接和书签回调。访问者按表、行、单元格、段落的顺序进入表格，合并格只回调一次。字号及段落尺寸用点，表格尺寸用缇。图片可以用 `SaveToStream` 复制原字节。访问时不能修改文档，也不要把图片视图留到回调结束后使用。
+`BeginParagraph` 能拿到缩进、行距、列表层级、已经算好的 `ListNumber` 和 `ListMarker`。`ListMarker` 是控件正显示的编号：控件显示文件自带的编号时就是它，编辑让列表重新编号以后是算出来的编号（保存后也不会变回文件里的旧编号）。`Text` 每次给出一段同格式文字，另有段内换行、图片、链接和书签回调。访问者按表、行、单元格、段落的顺序进入表格，合并格只回调一次。字号及段落尺寸用点，表格尺寸用缇。图片可以用 `SaveToStream` 复制原字节。访问时不能修改文档，也不要把图片视图留到回调结束后使用。
 
 ```pascal
 Editor.WalkContent(Visitor);
 Editor.WalkContent(Editor.SelStart, Editor.SelLength, Visitor);
 ```
 
-范围沿用选区的起点和字符数。碰到半个链接或单元格，按完整链接或格子给出。可以把 `TTyRichBuilderVisitor.Create(Builder)` 交给 `WalkContent`，再把构建器交给另一个控件的 `SetContent`。测试对比了用构建器搭出的综合示例往返前后的 RTF 字节。构建器可以通过 `Hidden(True)` 保留隐藏文字。访问者能读取文字保护和基线偏移，构建器目前会忽略这两种属性。链接内的多种文字样式也会合成一种。
+范围沿用选区的起点和字符数。碰到半个链接或单元格，按完整链接或格子给出。可以把 `TTyRichBuilderVisitor.Create(Builder)` 交给 `WalkContent`，再把构建器交给另一个控件的 `SetContent`。测试对比了用构建器搭出的综合示例往返前后的 RTF 字节。图片按原始字节复制，什么格式都一样。构建器可以通过 `Hidden(True)` 保留隐藏文字。访问者能读取文字保护和基线偏移，构建器目前会忽略这两种属性。链接内的多种文字样式也会合成一种。
 
-自定义格式存文件时先写同目录临时文件，成功后替换目标，记录来源并清除 `Modified`。写到流不会改变来源和修改状态。把富文档存成纯文本仍算导出。
+自定义格式存文件时先写同目录临时文件，成功后替换目标，记录来源并清除 `Modified`。不指定格式调用 `SaveToFile(Editor.SourceFile)` 时，沿用载入这个文件的处理器，不管当初是怎么选中它的：靠签名、靠 `.txt` 这类内置格式也认的扩展名，或者载入后又关掉了 `CustomFormats`。如果最后一步替换失败时原文件已经不在了，新内容不会被删掉：临时文件保留下来，异常信息里写明它的路径。写到流不会改变来源和修改状态。把富文档存成纯文本仍算导出。
 
 **HTML 示例的读写范围**
 

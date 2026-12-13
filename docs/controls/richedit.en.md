@@ -490,7 +490,7 @@ Editor.SaveToFile('tea.html', 'html');
 
 `ExportToFile(Path, 'markdown')` gives a format handler the destination path so it can save adjacent images. It preserves `SourceFile`, `SourceFormatName`, `Modified` and the undo save point. Both `ExportToFile` and the named-format overload of `SaveToFile` accept a third argument of type `TTyRichFileCheck`. The callback runs after the temporary file has been flushed and immediately before replacement. Raise an exception to abort. TyWordpad uses this hook to check for concurrent edits.
 
-The first two calls edit a Markdown document with a .txt suffix and write it back as Markdown. The third opens Markdown source for editing as plain text. All four methods accept names. A name takes priority over detection and the control's `CustomFormats` switch. An unknown name or an unsupported direction raises `ETyRichEdit`. Inspect `SourceFormatName` for the chosen format. `SourceFormat = rfCustom` distinguishes an application format from the built-ins `'text'` and `'rtf'`.
+The first two calls edit a Markdown document with a .txt suffix and write it back as Markdown. The third opens Markdown source for editing as plain text. All four methods accept names. A name takes priority over detection and the control's `CustomFormats` switch. An empty name means automatic detection, as in the overloads without a name. `rfCustom` passed to an overload that takes the enumeration raises `ETyRichEdit`: name the format instead. An unknown name or an unsupported direction raises `ETyRichEdit`. Inspect `SourceFormatName` for the chosen format. `SourceFormat = rfCustom` distinguishes an application format from the built-ins `'text'` and `'rtf'`.
 
 #### Getting into the Open dialog
 
@@ -509,7 +509,7 @@ Derive a class from `TTyRichFormatHandler` in `tyControls.RichEdit.Formats`. Thi
   end;
 ```
 
-Give the handler a stable `Name`, a dialog label in `DisplayName` and a semicolon-separated list of suffixes such as `.md;.markdown` in `Extensions`. Override `CanSave` or `CanLoad` to return False for a direction you do not implement. Call `TyRegisterRichFormat(TMarkdownFormat)` once and `TyUnregisterRichFormat(TMarkdownFormat)` at shutdown. Registration is application-wide. Names are case insensitive and the last registration wins. Each operation gets a fresh instance.
+Give the handler a stable `Name`, a dialog label in `DisplayName` and a semicolon-separated list of suffixes such as `.md;.markdown` in `Extensions`. Override `CanSave` or `CanLoad` to return False for a direction you do not implement. Call `TyRegisterRichFormat(TMarkdownFormat)` once and `TyUnregisterRichFormat(TMarkdownFormat)` at shutdown. Registration is application-wide. Names are case insensitive. A new class under a registered name replaces the old one; registering the same class again changes nothing, not even its place. An empty name, `'rtf'` and `'text'` raise `ETyRichEdit`. An extension written without its dot (`'md'`) is taken as `.md`. Each operation gets a fresh instance, made through the class reference: override the virtual constructor `Create` to set up the handler's fields.
 
 `TyRichFormatFilter(False)` builds an Open filter and `TyRichFormatFilter(True)` builds a Save filter. Pass the same Boolean and the dialog's one-based filter index to `TyRichFormatOfFilterIndex`. For an empty result, call the overload without a format. A specific filter returns the name to pass to the editor.
 
@@ -520,11 +520,12 @@ For automatic input the editor checks the RTF signature first. Each reader's `Sn
 `Load` writes into a `TTyRichBuilder`. The example gets UTF-8 text from `AContext.ReadAllText(AStream)` using the BOM, UTF-8 validity and the ANSI fallback. It maps heading levels to font sizes, indents quotes and turns two trailing spaces or a trailing backslash into `Text(#10)` within the paragraph.
 
 - `PictureBytes(Data, WidthPt, HeightPt)` keeps the PNG or JPEG bytes. Dimensions are in points.
+- `PictureBytes(Data, rpfEmf, WidthPt, HeightPt)` keeps the bytes of a BMP, DIB, EMF or WMF without decoding them, also a metafile the control can only show as a placeholder.
 - `Numbered(lkUpperRoman, 0, 4)` starts at IV. Decimal, upper and lower case letters and both cases of Roman numerals are available.
 - `LineSpacingAtLeast(14)` requests a minimum of fourteen points. `RightToLeft` records paragraph direction. Full bidirectional layout remains outside the engine's capabilities.
 - `DefaultFont('Cambria', 11)` and `PageSetup(11906, 16838, 1440, 1440)` set the base font and the paper width, height and horizontal margins in twips. Only a whole-document replacement takes these settings.
 
-The editor adopts the result on successful return, clears the undo stack and resets `Modified`. An exception leaves the previous contents and history available. Call `AContext.Progress(Done, Total)` during long operations and call `Abort` on False. The editor routes progress to the existing load and save events and handles `EAbort` during import. Handlers run synchronously. Use the built-in readers for large files that need on-demand loading or byte-preserving round trips.
+The builder starts from the defaults of a cleared document (the control's font, the default page), whatever was loaded before. The editor adopts the result on successful return, clears the undo stack and resets `Modified`. An exception leaves the previous contents and history available. Call `AContext.Progress(Done, Total)` during long operations and call `Abort` on False. The editor routes progress to the existing load and save events and handles `EAbort` during import. Handlers run synchronously. Use the built-in readers for large files that need on-demand loading or byte-preserving round trips.
 
 #### Exporting a selection or a file
 
@@ -559,16 +560,16 @@ begin
 end;
 ```
 
-`BeginParagraph` supplies the level, the computed `ListNumber` and the displayed `ListMarker`. `Text` delivers one formatted run. Other callbacks delimit links, bookmarks, tables, rows and cells, and report line breaks and pictures. Use points for text and paragraph metrics and twips for table dimensions. Copy a picture with `SaveToStream` during its callback. The document is read-only throughout the walk.
+`BeginParagraph` supplies the level, the computed `ListNumber` and the displayed `ListMarker`: the file's own marker while the control shows it, the counted one once an edit has renumbered the list (a save does not bring the file's markers back). `Text` delivers one formatted run. Other callbacks delimit links, bookmarks, tables, rows and cells, and report line breaks and pictures. Use points for text and paragraph metrics and twips for table dimensions. Copy a picture with `SaveToStream` during its callback. The document is read-only throughout the walk.
 
 ```pascal
 Editor.WalkContent(Visitor);
 Editor.WalkContent(Editor.SelStart, Editor.SelLength, Visitor);
 ```
 
-The second form includes the whole link or cell touched by the range. A merged cell appears once with its spans. To build another document, walk into a `TTyRichBuilderVisitor.Create(Builder)` and call the target editor's `SetContent(Builder)`. A regression test compares the RTF bytes before and after a walk of a document made with the builder. The builder supports hidden text through `Hidden(True)`. It drops protection and baseline offsets and uses one text style per link.
+The second form includes the whole link or cell touched by the range. A merged cell appears once with its spans. To build another document, walk into a `TTyRichBuilderVisitor.Create(Builder)` and call the target editor's `SetContent(Builder)`. A regression test compares the RTF bytes before and after a walk of a document made with the builder. Pictures are copied as their bytes, whatever their format. The builder supports hidden text through `Hidden(True)`. It drops protection and baseline offsets and uses one text style per link.
 
-Saving to a file through a handler replaces the target only after a successful write, adopts the file and clears `Modified`. Export to a stream leaves the source and modification state alone. Exporting rich content as plain text keeps its previous behaviour.
+Saving to a file through a handler replaces the target only after a successful write, adopts the file and clears `Modified`. `SaveToFile(Editor.SourceFile)` without a format keeps the format a handler loaded the file in, however that handler was chosen: by a signature, by an extension such as `.txt` that a built-in format also has, or with `CustomFormats` switched off since. If the final replace fails after the original file is already gone, the new content is not deleted: the temporary file stays and the exception names it. Export to a stream leaves the source and modification state alone. Exporting rich content as plain text keeps its previous behaviour.
 
 #### HTML documents
 
