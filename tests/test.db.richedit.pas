@@ -50,15 +50,65 @@ type
     procedure TestACodeChangeOnAnEditableFieldIsAnEdit;
     procedure TestEmptyDocumentWritesNull;
     procedure TestTypeKeyFallsBackToTheRichEdit;
+    { #535 }
+    procedure TestFieldContentIsNotOfferedToRegisteredFormats;
+    procedure TestClipboardKeysAHandlerTakesStartNoEdit;
+    procedure TestEnterOnTheStandInGoesToTheFormWithoutWantReturns;
   end;
 
 implementation
 
 uses
-  TypInfo, tyControls.Base;
+  TypInfo, tyControls.Base, tyControls.RichEdit.Builder, tyControls.RichEdit.Formats;
 
 type
   TRichInput = class(TWinControl);
+
+  { An application's format that claims any content starting with '<html' (as the example's
+    HTML handler does) and shows it as one word. }
+  THtmlLikeFormat = class(TTyRichFormatHandler)
+  public
+    class function Name: string; override;
+    class function Extensions: string; override;
+    class function Sniff(const AHead: TBytes; const AFileName: string): TTyRichSniff; override;
+    procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
+      AContext: TTyRichFormatContext); override;
+  end;
+
+  TClipboardTaker = class
+    Calls: Integer;
+    procedure Take(Sender: TObject; var AHandled: Boolean);
+  end;
+
+class function THtmlLikeFormat.Name: string;
+begin
+  Result := 'test-html535';
+end;
+
+class function THtmlLikeFormat.Extensions: string;
+begin
+  Result := '.html535';
+end;
+
+class function THtmlLikeFormat.Sniff(const AHead: TBytes; const AFileName: string): TTyRichSniff;
+begin
+  if (Length(AHead) >= 5) and (AHead[0] = Ord('<')) and (AHead[1] = Ord('h')) then
+    Result := rsnYes
+  else
+    Result := rsnNo;
+end;
+
+procedure THtmlLikeFormat.Load(AStream: TStream; ABuilder: TTyRichBuilder;
+  AContext: TTyRichFormatContext);
+begin
+  ABuilder.Text('RENDERED');
+end;
+
+procedure TClipboardTaker.Take(Sender: TObject; var AHandled: Boolean);
+begin
+  Inc(Calls);
+  AHandled := True;
+end;
 
 const
   CRtfBold = '{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs20 Plain \b Bold\b0  end\par}';
@@ -377,6 +427,89 @@ begin
   AssertTrue('styleable', Supports(FCtl, ITyStyleable, s));
   AssertEquals('its own key', 'TyDBRichEdit', s.GetStyleTypeKey);
   s := nil;
+end;
+
+{ ------------------------------------------------------------------ #535 -------------- }
+
+procedure TDBRichEditTest.TestFieldContentIsNotOfferedToRegisteredFormats;
+const
+  CSource = '<html><body>Hi</body></html>';
+var
+  info: PPropInfo;
+begin
+  TyRegisterRichFormat(THtmlLikeFormat);
+  try
+    AssertFalse('a data-bound editor shows what the field holds', Rich.CustomFormats);
+    info := GetPropInfo(Rich, 'CustomFormats');
+    AssertEquals('the declared default is the constructor''s', 0, info^.Default);
+    PutNote(CSource);
+    Bind('Note');
+    AssertEquals('HTML source in a memo is shown as source', CSource, Shown);
+    Rich.CustomFormats := True;
+    GoRow(2);
+    GoRow(1);
+    AssertEquals('a form that turns it on still gets the handler', 'RENDERED', Shown);
+  finally
+    TyUnregisterRichFormat(THtmlLikeFormat);
+  end;
+end;
+
+procedure TDBRichEditTest.TestClipboardKeysAHandlerTakesStartNoEdit;
+var
+  taker: TClipboardTaker;
+begin
+  taker := TClipboardTaker.Create;
+  try
+    Rich.OnCut := @taker.Take;
+    Rich.OnPaste := @taker.Take;
+    Bind('Note');
+    EnterControl;
+    Rich.FinishLoading;
+    Rich.SelStart := 0;
+    Rich.SelLength := 3;
+    Key(VK_X, [ssModifier]);
+    AssertEquals('OnCut ran', 1, taker.Calls);
+    AssertBrowsing('Ctrl+X taken by OnCut');
+    Key(VK_DELETE, [ssShift]);
+    AssertEquals('OnCut ran for Shift+Delete', 2, taker.Calls);
+    AssertBrowsing('Shift+Delete taken by OnCut');
+    Key(VK_V, [ssModifier]);
+    AssertEquals('OnPaste ran', 3, taker.Calls);
+    AssertBrowsing('Ctrl+V taken by OnPaste');
+    Key(VK_INSERT, [ssShift]);
+    AssertEquals('OnPaste ran for Shift+Insert', 4, taker.Calls);
+    AssertBrowsing('Shift+Insert taken by OnPaste');
+    AssertEquals('nothing changed', CFixNotes[1], Shown);
+    { Without a handler the cut changes the text, and that is an edit. }
+    Rich.OnCut := nil;
+    Rich.SelStart := 0;
+    Rich.SelLength := 3;
+    Key(VK_X, [ssModifier]);
+    AssertEquals('the cut happened', Copy(CFixNotes[1], 4, MaxInt), Shown);
+    AssertTrue('and the record is edited', FFix.DS.State = dsEdit);
+  finally
+    Rich.OnCut := nil;
+    Rich.OnPaste := nil;
+    taker.Free;
+  end;
+end;
+
+procedure TDBRichEditTest.TestEnterOnTheStandInGoesToTheFormWithoutWantReturns;
+var
+  k: Word;
+begin
+  Rich.AutoDisplay := False;
+  Rich.WantReturns := False;
+  Bind('Note');
+  EnterControl;
+  k := VK_RETURN;
+  TRichInput(FCtl).KeyDown(k, []);
+  AssertEquals('Enter is left for the form', VK_RETURN, k);
+  AssertFalse('and the stand-in stays', Rich.MemoLoaded);
+  Rich.WantReturns := True;
+  k := VK_RETURN;
+  TRichInput(FCtl).KeyDown(k, []);
+  AssertTrue('with WantReturns Enter loads it', Rich.MemoLoaded);
 end;
 
 initialization

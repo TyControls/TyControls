@@ -94,9 +94,9 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 
 ### TTyDBRichEdit
 
-把 `DataSource`、`DataField` 绑定到备注或 BLOB 字段，并用 `PlainText = False` 保存 RTF。读取时按字段内容自动识别 RTF 或纯文本；旧的纯文本记录会在用户编辑并提交后保存为 RTF。用 `PlainText = True` 可指定保存纯文本。字符串字段始终只写回纯文本。示例中的 `RichNote` 绑定到 `ftMemo` 字段，保留每条记录的文本格式。
+把 `DataSource`、`DataField` 绑定到备注或 BLOB 字段，并用 `PlainText = False` 保存 RTF。读取时按字段内容自动识别 RTF 或纯文本；旧的纯文本记录会在用户编辑并提交后保存为 RTF。用 `PlainText = True` 可指定保存纯文本。字符串字段始终只写回纯文本。示例中的 `RichNote` 绑定到 `ftMemo` 字段，保留每条记录的文本格式。`CustomFormats` 在这里默认为 False：字段内容不交给程序注册的格式处理器，备注里存的 HTML、Markdown 源码照原样显示。确实要按注册格式解析字段时再设为 True。
 
-较大的备注或 BLOB 可设 `AutoDisplay = False`。切换记录时显示字段标题，按 Enter、双击或调用 `LoadMemo` 后加载文档。输入、粘贴、修改格式都会标记记录已修改，离开控件或调用数据集的 `Post` 时写回。编辑时按 Esc 可重新显示字段的值，设 `ReadOnly = True` 可禁止编辑。富文本编辑器的通用属性见 [TTyRichEdit](richedit.md)。
+较大的备注或 BLOB 可设 `AutoDisplay = False`。切换记录时显示字段标题，按 Enter（`WantReturns = True` 时；为 False 时 Enter 交给窗体）、双击或调用 `LoadMemo` 后加载文档。输入、粘贴、修改格式都会标记记录已修改，离开控件或调用数据集的 `Post` 时写回。剪切、粘贴、撤销和重做的快捷键只有真正改动了文档才让记录进入编辑状态，由 `OnCut`、`OnPaste` 自己处理掉的不算。编辑时按 Esc 可重新显示字段的值，设 `ReadOnly = True` 可禁止编辑。富文本编辑器的通用属性见 [TTyRichEdit](richedit.md)。
 
 ### 数值
 

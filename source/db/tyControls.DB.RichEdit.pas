@@ -11,16 +11,20 @@ unit tyControls.DB.RichEdit;
   and written as plain text. A wide memo field (ftWideMemo) goes through AsString, so its
   characters stay characters; any other blob through its bytes. A field that is not a blob (a
   string field) shows its text as plain text and takes the text back (Field.Text when the field
-  has OnSetText, else AsString), as TTyDBMemo's does.
+  has OnSetText, else AsString), as TTyDBMemo's does. CustomFormats is off by default (#535):
+  the application's registered formats are not offered the field's content, so HTML or
+  Markdown source in a memo is shown as source.
 
   WHAT IS AN EDIT. A change of the document that is not a load -- typing, a paste, a cut, a drop,
   an undo, the format bar -- puts the dataset in dsEdit and marks the link modified; it is
   written on EditingDone, when the control loses the focus, or by a Post made elsewhere. The keys
   that change the document (typing, Backspace, Delete, Enter, Tab with WantTabs, the cut, paste,
   undo and redo shortcuts) ask first and are dropped when the dataset cannot be edited (ReadOnly,
-  a read-only field, AutoEdit off with nobody editing); a change no key gate sees (the context
-  menu, a drop) is taken back, a turn of the message loop later, by showing the field again.
-  Escape while editing shows the field again (VCL's FDataLink.Reset).
+  a read-only field, AutoEdit off with nobody editing). The cut, paste, undo and redo shortcuts
+  only ask: they may change nothing (an OnCut / OnPaste handler takes them, the clipboard is
+  empty), so the record goes into dsEdit when the document changes. A change no key gate sees
+  (the context menu, a drop) is taken back, a turn of the message loop later, by showing the
+  field again. Escape while editing shows the field again (VCL's FDataLink.Reset).
 
   AutoDisplay False leaves a blob field unloaded after a record change: the control shows the
   field's DisplayLabel in brackets until Enter, a double click or LoadMemo reads it -- for a
@@ -89,6 +93,9 @@ type
     property AutoDisplay: Boolean read FAutoDisplay write SetAutoDisplay default True;
     { Holds the field's document (False: the AutoDisplay stand-in, or no field). }
     property MemoLoaded: Boolean read FMemoLoaded;
+    { Off here (#535): a field holds RTF or text, and HTML or Markdown source kept in a memo is
+      shown as source rather than handed to the application's registered formats. }
+    property CustomFormats default False;
   end;
 
   { TTyDBRichEdit publishes TTyCustomDBRichEdit's properties; everything lives in
@@ -211,6 +218,7 @@ constructor TTyCustomDBRichEdit.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
+  CustomFormats := False;
   FAutoDisplay := True;
   FDataLink := TFieldDataLink.Create;
   FDataLink.Control := Self;
@@ -442,11 +450,28 @@ begin
   if (AKey = VK_RETURN) and (ssModifier in AShift) then Result := False;   // left to the form
 end;
 
-procedure TTyCustomDBRichEdit.KeyDown(var Key: Word; Shift: TShiftState);
+{ #535: a key that may end up changing nothing -- a cut or a paste an OnCut / OnPaste handler
+  takes, a paste of an empty clipboard, a cut with no selection, an undo with nothing to undo.
+  It only asks whether an edit could begin; the record goes into dsEdit in DoChange, once the
+  document has really changed. }
+function KeyMayChangeNothing(AKey: Word; AShift: TShiftState): Boolean;
 begin
-  { Enter on the '(Note)' stand-in loads the document instead of making a paragraph. }
-  if (Key = VK_RETURN) and (Shift = []) and not FMemoLoaded and (FDataLink.Field <> nil)
-    and FDataLink.Field.IsBlob then
+  case AKey of
+    VK_X, VK_V, VK_Z, VK_Y: Result := AShift * [ssModifier, ssAlt] = [ssModifier];
+    VK_INSERT, VK_DELETE: Result := AShift = [ssShift];   // paste, cut
+  else
+    Result := False;
+  end;
+end;
+
+procedure TTyCustomDBRichEdit.KeyDown(var Key: Word; Shift: TShiftState);
+var
+  allowed: Boolean;
+begin
+  { Enter on the '(Note)' stand-in loads the document instead of making a paragraph. Without
+    WantReturns Enter is the form's (its default button), stand-in or not. }
+  if (Key = VK_RETURN) and (Shift = []) and WantReturns and not FMemoLoaded
+    and (FDataLink.Field <> nil) and FDataLink.Field.IsBlob then
   begin
     LoadMemo;
     Key := 0;
@@ -461,10 +486,14 @@ begin
   { A key that would change the document asks first (the user's ReadOnly the rich edit keeps
     itself, so with it nothing is asked of the dataset). }
   if ((Key <> VK_RETURN) or WantReturns) and
-    not TTyCustomRichEdit(Self).ReadOnly and KeyEdits(Key, Shift, WantTabs)
-    and not (FMemoLoaded and TyDBEditAllowed(FDataLink, FInUserEdit)) then
+    not TTyCustomRichEdit(Self).ReadOnly and KeyEdits(Key, Shift, WantTabs) then
   begin
-    if FDataLink.Field <> nil then
+    if KeyMayChangeNothing(Key, Shift) then
+      allowed := FMemoLoaded and TyFieldIsEditable(FDataLink.Field)
+        and TyDBEditCanBegin(FDataLink)
+    else
+      allowed := FMemoLoaded and TyDBEditAllowed(FDataLink, FInUserEdit);
+    if not allowed and (FDataLink.Field <> nil) then
     begin
       Key := 0;
       Exit;
