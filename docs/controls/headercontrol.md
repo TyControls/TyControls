@@ -262,7 +262,9 @@ Header.OnSectionEndDrag := @HeaderSectionEndDrag;  // 挪完之后
   随后左键的松手也不算点击。
 - 挪的是那一节对象本身:宽度、排序、勾选、图标都不丢,`OriginalIndex` 记着它原来的位置;键盘当前节也跟着它挪。**索引会变**——如果你的
   数据按节的索引对应,在 `OnSectionDrag` 里同步挪动,或者在 `OnSectionEndDrag` 里重新对应,或者按每节的 `OriginalIndex` 对应(它不随拖动变)。
-- 代码里直接挪用 `MoveSection(原索引, 目标索引)`,它不触发任何事件。
+- 代码里直接挪用 `MoveSection(原索引, 目标索引)`,它不触发任何事件。也可以设 `Sections[I].Index`,
+  或用 `Sections.Exchange(I, J)` 对调两节:键盘当前节都跟着它那一节走,正在进行的按压或拖动会被取消,
+  随后的松手不算点击,也不会落下。
 - 不打开 `DragReorder` 时,按住一节拖到另一节上松手还是和以前一样:算在松手那一节上的一次点击。
 
 ## 自绘

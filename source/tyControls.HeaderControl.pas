@@ -162,6 +162,11 @@ type
     { A new section at AIndex (past the end appends), the others shifting right; their
       OriginalIndex shifts with them, as LCL's AddItem does. }
     function Insert(AIndex: Integer): TTyHeaderSection;
+    { #539: TCollection.Exchange swaps the two items behind the collection's back -- no Changed,
+      no Notify -- so a press in flight would release onto the other section and the strip
+      would not repaint. Here the swap is a change of structure like any other: the press or
+      drag is called off, the keyboard's section stays with its item, the strip repaints. }
+    procedure Exchange(const Index1, Index2: Integer); reintroduce;
     property Items[AIndex: Integer]: TTyHeaderSection read GetItem write SetItem; default;
     property HeaderControl: TTyCustomHeaderControl read FHeader;
   end;
@@ -378,6 +383,11 @@ type
     { Sections came, went or moved -- a real change of structure, never a property edit or a
       BeginUpdate/EndUpdate around one. A press or a drag in flight is called off. }
     procedure SectionsRestructured;
+    { A section moved from AFrom to ATo (its Index set) or two sections swapped places: the
+      keyboard's section is a SECTION, not a slot, and goes with its item; then
+      SectionsRestructured. }
+    procedure SectionMoved(AFrom, ATo: Integer);
+    procedure SectionsExchanged(AIndex1, AIndex2: Integer);
     { Call off the press in flight -- and a drag or a divider resize it became -- so that its
       release, if it ever comes, is no click and no drop. }
     procedure CancelPress;
@@ -951,7 +961,7 @@ begin
   was := Index;
   inherited SetIndex(Value);
   h := GetHeader;
-  if (Index <> was) and (h <> nil) then h.SectionsRestructured;
+  if (Index <> was) and (h <> nil) then h.SectionMoved(was, Index);
 end;
 
 function TTyHeaderSection.GetDisplayName: string;
@@ -1201,6 +1211,13 @@ begin
   Result := TTyHeaderSection(inherited Add);
 end;
 
+procedure TTyHeaderSections.Exchange(const Index1, Index2: Integer);
+begin
+  if Index1 = Index2 then Exit;
+  inherited Exchange(Index1, Index2);
+  if FHeader <> nil then FHeader.SectionsExchanged(Index1, Index2);
+end;
+
 function TTyHeaderSections.Insert(AIndex: Integer): TTyHeaderSection;
 var
   i: Integer;
@@ -1335,6 +1352,21 @@ begin
   if FDragging or FResizing or (FPressIndex >= 0) then CancelPress;
   FHotIndex := -1;
   Invalidate;
+end;
+
+procedure TTyCustomHeaderControl.SectionMoved(AFrom, ATo: Integer);
+begin
+  if FKeyIndex = AFrom then FKeyIndex := ATo
+  else if (AFrom < FKeyIndex) and (FKeyIndex <= ATo) then Dec(FKeyIndex)
+  else if (ATo <= FKeyIndex) and (FKeyIndex < AFrom) then Inc(FKeyIndex);
+  SectionsRestructured;
+end;
+
+procedure TTyCustomHeaderControl.SectionsExchanged(AIndex1, AIndex2: Integer);
+begin
+  if FKeyIndex = AIndex1 then FKeyIndex := AIndex2
+  else if FKeyIndex = AIndex2 then FKeyIndex := AIndex1;
+  SectionsRestructured;
 end;
 
 procedure TTyCustomHeaderControl.CancelPress;
@@ -1631,12 +1663,9 @@ begin
   if AToIndex > FSections.Count - 1 then AToIndex := FSections.Count - 1;
   if AFromIndex = AToIndex then Exit;
   { The collection's own move: the others shift to make room and each section keeps its
-    OriginalIndex, which is what tells a handler where it started. }
+    OriginalIndex, which is what tells a handler where it started. The keyboard's section
+    moves with the one it was on (SectionMoved, which every Index change reaches). }
   FSections[AFromIndex].Index := AToIndex;
-  { The keyboard's section is a SECTION, not a slot: it moves with the one it was on. }
-  if FKeyIndex = AFromIndex then FKeyIndex := AToIndex
-  else if (AFromIndex < FKeyIndex) and (FKeyIndex <= AToIndex) then Dec(FKeyIndex)
-  else if (AToIndex <= FKeyIndex) and (FKeyIndex < AFromIndex) then Inc(FKeyIndex);
   FHotIndex := -1;   // the pointer is over a different section now; the next move says which
   Invalidate;
 end;

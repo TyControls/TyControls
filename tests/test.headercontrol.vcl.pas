@@ -143,6 +143,9 @@ type
     procedure ALostCaptureEndsTheResize;
     procedure ARealReleaseStillDrops;
     procedure AMoveTakesTheKeyboardSectionAlong;
+    procedure AnExchangeMidPressIsNoClick;
+    procedure AnExchangeTakesTheKeyboardSectionAlong;
+    procedure AnIndexMoveTakesTheKeyboardSectionAlong;
   end;
 
   { The protected seams, opened for the tests. }
@@ -1676,8 +1679,8 @@ begin
     FHdr.OnSectionDrag := @probe.Drag;
     FHdr.DragReorder := True;
     { Each kind of change of structure, made while section 0 is dragged over section 1:
-      an insert, an append, a delete, a move. }
-    for kind := 0 to 3 do
+      an insert, an append, a delete, a move, an exchange (#539). }
+    for kind := 0 to 4 do
     begin
       FHdr.ClearSections;
       FHdr.AddSection('A', 100);
@@ -1692,6 +1695,7 @@ begin
         1: FHdr.Sections.Add.Text := 'X';
         2: FHdr.DeleteSection(2);
         3: FHdr.MoveSection(1, 2);
+        4: FHdr.Sections.Exchange(0, 2);
       end;
       FHdr.Up(150, 12);
       AssertEquals(Format('change %d: the drag is called off, nothing asked', [kind]), 0, probe.Drags);
@@ -1867,6 +1871,78 @@ begin
     FHdr.Key(VK_SPACE);
     AssertEquals('and one shifted toward the end', 1, probe.LastClick);
     AssertEquals('it is C all along', 'C', FHdr.SectionText[probe.LastClick]);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure THeaderCaptureTest.AnExchangeMidPressIsNoClick;
+var
+  probe: TProbe;
+begin
+  probe := TProbe.Create;
+  try
+    FHdr.OnSectionClick := @probe.Click;
+    FHdr.SectionText[0] := 'A';
+    FHdr.SectionText[1] := 'B';
+    FHdr.Down(50, 12);                 // pressed on A
+    FHdr.Sections.Exchange(0, 1);      // B A: section 0 under the pointer is B now
+    FHdr.Up(50, 12);
+    AssertEquals('the press on A does not click B', 0, probe.Clicks);
+    AssertTrue('so nothing is sorted', (FHdr.Sort[0] = hsdNone) and (FHdr.Sort[1] = hsdNone));
+    AssertEquals('the items did swap', 'B', FHdr.SectionText[0]);
+    FHdr.Down(50, 12);
+    FHdr.Up(50, 12);
+    AssertEquals('the next press clicks as ever', 1, probe.Clicks);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure THeaderCaptureTest.AnExchangeTakesTheKeyboardSectionAlong;
+var
+  probe: TProbe;
+begin
+  probe := TProbe.Create;
+  try
+    FHdr.OnSectionClick := @probe.Click;
+    FHdr.SectionText[0] := 'A';
+    FHdr.SectionText[1] := 'B';
+    FHdr.SectionText[2] := 'C';
+    FHdr.Key(VK_HOME);                 // the keyboard is on A (0)
+    FHdr.Sections.Exchange(0, 2);      // C B A
+    FHdr.Key(VK_SPACE);
+    AssertEquals('Space clicks A where it went', 2, probe.LastClick);
+    FHdr.Sections.Exchange(1, 2);      // C A B: A at 1
+    FHdr.Key(VK_SPACE);
+    AssertEquals('and follows it as the second item', 1, probe.LastClick);
+    FHdr.Sections.Exchange(0, 2);      // B A C: neither is A, the keyboard stays
+    FHdr.Key(VK_SPACE);
+    AssertEquals('an exchange of two others leaves it', 1, probe.LastClick);
+    AssertEquals('it is A all along', 'A', FHdr.SectionText[probe.LastClick]);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure THeaderCaptureTest.AnIndexMoveTakesTheKeyboardSectionAlong;
+var
+  probe: TProbe;
+begin
+  probe := TProbe.Create;
+  try
+    FHdr.OnSectionClick := @probe.Click;
+    FHdr.SectionText[0] := 'A';
+    FHdr.SectionText[1] := 'B';
+    FHdr.SectionText[2] := 'C';
+    FHdr.Key(VK_HOME);                 // the keyboard is on A (0)
+    FHdr.Sections[0].Index := 2;       // B C A, through the collection, not MoveSection
+    FHdr.Key(VK_SPACE);
+    AssertEquals('Space clicks A where it went', 2, probe.LastClick);
+    FHdr.Sections[1].Index := 2;       // B A C: A shifted toward the start
+    FHdr.Key(VK_SPACE);
+    AssertEquals('a section shifted by another''s move keeps the keyboard', 1, probe.LastClick);
+    AssertEquals('it is A all along', 'A', FHdr.SectionText[probe.LastClick]);
   finally
     probe.Free;
   end;
