@@ -237,7 +237,13 @@ type
 
   { An edit the user asked for (a key, the menu) was not made; AReason says why. }
   TTyRichEditRefusedEvent = procedure(Sender: TObject; const AReason: string) of object;
+  { OnCopy, OnCut, OnPaste: AHandled True and the control does nothing more. While the handler
+    runs, the same action asked of the control (PasteFromClipboard(rpaText) from OnPaste) is the
+    control's own, without the event; another action's event still fires. }
   TTyRichClipboardEvent = procedure(Sender: TObject; var AHandled: Boolean) of object;
+  // (internal) the action whose clipboard event runs (TTyCustomRichEdit.ClipboardHandled)
+  TTyRichClipAction = (rcaCopy, rcaCut, rcaPaste);
+  TTyRichClipActions = set of TTyRichClipAction;
 
   { A click on a link (TTyCustomRichEdit.OnLinkClick): AURL is its target, AButton the button
     the click was made with. }
@@ -902,6 +908,8 @@ type
     FWantReturns, FHideSelection, FAutoURLDetect: Boolean;
     FMaxLength: Integer;
     FOnCopy, FOnCut, FOnPaste: TTyRichClipboardEvent;
+    // the actions whose event handler runs now: asked again from it, the default runs
+    FClipInHandler: TTyRichClipActions;
     FOnSpellCheck: TTyRichSpellCheckEvent;
     { Inside an edit the control makes itself (RunEdit, RunHistory, FinishEdit's Select): the
       document's change is heard (FEditHeard, FEditChange: what it reported) but neither
@@ -1698,7 +1706,7 @@ type
     procedure SetHideSelection(AValue: Boolean);
     procedure SetMaxLength(AValue: Integer);
     procedure SetOnSpellCheck(AValue: TTyRichSpellCheckEvent);
-    function ClipboardHandled(AEvent: TTyRichClipboardEvent): Boolean;
+    function ClipboardHandled(AAction: TTyRichClipAction): Boolean;
     function TypedLink(AEnd: TTyRichPos): TTyRichCommand;
     function RefusalReason: string;
     { AUser (a key, the menu): EditRefused; otherwise (code) ETyRichEdit is raised. }
@@ -11284,22 +11292,37 @@ begin
   Result := RangeText(GetSelStart, GetSelLength);
 end;
 
-function TTyCustomRichEdit.ClipboardHandled(AEvent: TTyRichClipboardEvent): Boolean;
+function TTyCustomRichEdit.ClipboardHandled(AAction: TTyRichClipAction): Boolean;
 var
   handled: Boolean;
   life: TTyRichLife;
+  event: TTyRichClipboardEvent;
   procedure Fire;
   begin
-    AEvent(Self, handled);
+    event(Self, handled);
   end;
   procedure Work;
   begin
     CallHandler(@Fire);
   end;
 begin
-  if not Assigned(AEvent) then Exit(False);
+  case AAction of
+    rcaCopy: event := FOnCopy;
+    rcaCut: event := FOnCut;
+  else
+    event := FOnPaste;
+  end;
+  { Asked again from its own handler (a paste as text from OnPaste): the control's default,
+    without the event - another action's event still fires. }
+  if not Assigned(event) or (AAction in FClipInHandler) then Exit(False);
   handled := False;
-  Guard(life, @Work);
+  Include(FClipInHandler, AAction);
+  try
+    Guard(life, @Work);
+  finally
+    // (a handler that freed the control: nothing of it is touched)
+    if not life.Gone then Exclude(FClipInHandler, AAction);
+  end;
   Result := life.Gone or handled;
 end;
 
@@ -11308,7 +11331,7 @@ begin
   // nothing selected: nothing put there, the clipboard keeps what it had (and nothing on a
   // page whose text is not to be taken: AllowSelection)
   if not HasSelection or not FAllowSelection then Exit;
-  if ClipboardHandled(FOnCopy) then Exit;
+  if ClipboardHandled(rcaCopy) then Exit;
   if not HasSelection or not FAllowSelection then Exit;
   { cells, not whole rows (those are the file's rows, as a copy of them always was): a small
     table of them }
@@ -13556,7 +13579,7 @@ begin
   { Cells (Word's way): copied, then what Backspace does to them - whole columns go, other
     cells are cleared, their rows and columns stay. Whole rows and the table are cut as the
     file's rows, as before (a copy of them is the file's rows, not a small table). }
-  if not HasSelection or ClipboardHandled(FOnCut) then Exit;
+  if not HasSelection or ClipboardHandled(rcaCut) then Exit;
   if FReadOnly or not IsEnabled or ViewBehind or not HasSelection then Exit;
   if FDoc.ProtectedRange(GetSelStart, GetSelLength) then
   begin
@@ -13965,7 +13988,7 @@ begin
   // the door of a user's edit: a composition goes in first
   EndCompositionForUser;
   if FReadOnly or not IsEnabled or ViewBehind then Exit;
-  if ClipboardHandled(FOnPaste) then Exit;
+  if ClipboardHandled(rcaPaste) then Exit;
   if FReadOnly or not IsEnabled or ViewBehind then Exit;
   have := ClipboardFlavours;
   if not (Wanted(rcfRtf) or Wanted(rcfPicture) or Wanted(rcfText)) then Exit;

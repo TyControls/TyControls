@@ -20,6 +20,13 @@ type
     procedure Intercept(Sender: TObject; var AHandled: Boolean);
     procedure CheckWord(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
     procedure Hook(const AName: string; AMethod: TMethod);
+  private
+    // the clipboard handlers' calls, and how deep a handler that calls the default may go
+    FPasteCalls, FCopyCalls: Integer;
+    procedure PasteAsText(Sender: TObject; var AHandled: Boolean);
+    procedure CopyThrough(Sender: TObject; var AHandled: Boolean);
+    procedure PasteCopies(Sender: TObject; var AHandled: Boolean);
+    procedure CountCopy(Sender: TObject; var AHandled: Boolean);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -41,6 +48,9 @@ type
     procedure TypingAtAHiddenBoundaryStaysVisible;
     procedure AHiddenRunHasOneCaretStop;
     procedure EnterKeyDoesNotDeleteAnOverLimitSelection;
+    procedure PasteHandlerCanAskForPlainText;
+    procedure CopyHandlerCanCallTheDefault;
+    procedure PasteHandlerThatCopiesFiresOnCopy;
   end;
 
 implementation
@@ -447,6 +457,78 @@ begin
   AssertEquals('shrink', 'abx', R.Lines[0]);
   R.Undo;
   AssertEquals('restore', 'abcd', R.Lines[0]);
+end;
+
+{ A handler of OnPaste that pastes as plain text through the control's own paste: the call
+  from inside it is the default (OnPaste is not fired again), and it reads the text. The
+  handler stops calling after three entries, so a control that fires the event again shows
+  the count instead of overflowing the stack. }
+procedure TTyRichVclTest.PasteAsText(Sender: TObject; var AHandled: Boolean);
+begin
+  Inc(FPasteCalls);
+  AHandled := True;
+  if FPasteCalls < 4 then R.PasteFromClipboard(rpaText);
+end;
+
+procedure TTyRichVclTest.CopyThrough(Sender: TObject; var AHandled: Boolean);
+begin
+  Inc(FCopyCalls);
+  AHandled := True;
+  if FCopyCalls < 4 then R.CopyToClipboard;
+end;
+
+procedure TTyRichVclTest.PasteCopies(Sender: TObject; var AHandled: Boolean);
+begin
+  Inc(FPasteCalls);
+  AHandled := True;
+  R.CopyToClipboard;
+end;
+
+procedure TTyRichVclTest.CountCopy(Sender: TObject; var AHandled: Boolean);
+begin
+  Inc(FCopyCalls);
+end;
+
+procedure TTyRichVclTest.PasteHandlerCanAskForPlainText;
+begin
+  R.Lines.Text := '';
+  R.ClipRtf := '{\rtf1 \b XY}';
+  R.ClipText := 'XY';
+  R.OnPaste := @PasteAsText;
+  R.PasteFromClipboard;
+  AssertEquals('the handler entered once', 1, FPasteCalls);
+  AssertEquals('pasted', 'XY', R.Lines[0]);
+  AssertEquals('as text: the text read', 1, R.TextReads);
+  AssertEquals('as text: no RTF read', 0, R.RtfReads);
+  R.SelStart := 0;
+  R.SelLength := 1;
+  AssertFalse('as text: not bold', fsBold in R.SelAttributes.Style);
+  AssertEquals('one step', 1, R.Document.UndoDepth);
+end;
+
+procedure TTyRichVclTest.CopyHandlerCanCallTheDefault;
+begin
+  R.Lines.Text := 'abc';
+  R.SelectAll;
+  R.OnCopy := @CopyThrough;
+  R.CopyToClipboard;
+  AssertEquals('the handler entered once', 1, FCopyCalls);
+  AssertEquals('the control''s copy', 1, R.ClipWrites);
+  AssertEquals('abc', R.ClipText);
+  AssertTrue('with its RTF', Pos('abc', R.ClipRtf) > 0);
+end;
+
+procedure TTyRichVclTest.PasteHandlerThatCopiesFiresOnCopy;
+begin
+  R.Lines.Text := 'abc';
+  R.SelectAll;
+  R.OnPaste := @PasteCopies;
+  R.OnCopy := @CountCopy;
+  R.PasteFromClipboard;
+  AssertEquals('OnPaste once', 1, FPasteCalls);
+  AssertEquals('OnCopy fired from the paste handler', 1, FCopyCalls);
+  AssertEquals('copied', 'abc', R.ClipText);
+  AssertEquals('nothing pasted', 'abc', R.Lines[0]);
 end;
 
 initialization

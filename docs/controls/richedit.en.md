@@ -86,7 +86,15 @@ Set these independently. `ConsistentAttributes` reports `caProtected`, `caHidden
 
 #### Clipboard, spelling and printing
 
-`OnCopy`, `OnCut` and `OnPaste` run before the default action. All three take `(Sender: TObject; var AHandled: Boolean)`. Set `AHandled` to True to take over the operation, including any change to the selection.
+`OnCopy`, `OnCut` and `OnPaste` run before the default action. All three take `(Sender: TObject; var AHandled: Boolean)`. Set `AHandled` to True to take over the operation, including any change to the selection. Calling the same operation from its handler runs the control's default without firing the event again. Any other operation still fires its own event. For example, to paste plain text only:
+
+```pascal
+procedure TForm1.RichEdit1Paste(Sender: TObject; var AHandled: Boolean);
+begin
+  AHandled := True;
+  RichEdit1.PasteFromClipboard(rpaText);
+end;
+```
 
 `OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` checks words on the line being painted. Supply your own dictionary and set the flag for a wavy underline. Only answer the query during painting. The marks stay out of undo, RTF and print. Reassign the event to refresh after a dictionary change.
 

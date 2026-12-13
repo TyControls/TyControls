@@ -86,7 +86,15 @@ RichEdit1.SelAttributes.Offset := 60;
 
 #### 剪贴板、拼写和打印
 
-`OnCopy`、`OnCut`、`OnPaste` 各自在默认操作前调用，签名均为 `(Sender: TObject; var AHandled: Boolean)`。应用程序处理后将 `AHandled` 设为 True，控件就不再读写剪贴板或改动选区。
+`OnCopy`、`OnCut`、`OnPaste` 各自在默认操作前调用，签名均为 `(Sender: TObject; var AHandled: Boolean)`。应用程序处理后将 `AHandled` 设为 True，控件就不再读写剪贴板或改动选区。事件处理过程中再调用同一个操作，执行的是控件自己的默认操作，不会再次触发这个事件；调用别的操作仍会触发它自己的事件。例如只粘贴纯文本：
+
+```pascal
+procedure TForm1.RichEdit1Paste(Sender: TObject; var AHandled: Boolean);
+begin
+  AHandled := True;
+  RichEdit1.PasteFromClipboard(rpaText);
+end;
+```
 
 `OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` 在绘制时检查行内的词。应用程序自行查词，返回 True 的词下方显示波浪线。回调只判断拼写，不修改控件。波浪线不进入撤销记录、RTF 和打印结果。更新词典后重新赋值事件即可刷新。
 
