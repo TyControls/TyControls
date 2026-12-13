@@ -278,6 +278,9 @@ type
     FChevronMenu: TPopupMenu;         // built on demand, rebuilt for every click
     FMenuTargets: array of TControl;  // the hidden buttons the menu's items stand for
     FInChevrons: Boolean;
+    { #549: tells a tool bar in a band whether the bar lays its height out (vertical, with a
+      band length given) or the tool bar sizes it. }
+    procedure SyncHostSizing(ACtl: TControl);
     procedure SetImages(AValue: TCustomImageList);
     procedure ImagesListChanged(Sender: TObject);
     procedure ImagesChanged;
@@ -391,6 +394,10 @@ type
       control bar's. }
     function BandGripAt(X, Y: Integer): TControl; override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
+  public
+    { #549: a tool bar taken off the bar sizes itself again. }
+    procedure RemoveControl(AControl: TControl); override;
+  protected
     { #478: what a band reserves between its gripper and its child: its icon (and the gap after
       it), then its caption when ShowText is on. }
     function BandLeadExtra(ABand: TTyCoolBand; const AStyle: TTyStyleSet): Integer;
@@ -1312,6 +1319,8 @@ begin
       a band the designer made 200 wide was 350 px after LCL's pass at 175% and snapped back
       to 200 px the moment its gripper was touched. }
     if bar <> nil then AValue := bar.RunPx(AValue);
+    { #549: before the length is written, so a tool bar does not grow back over it. }
+    if bar <> nil then bar.SyncHostSizing(FControl);
     if (bar <> nil) and bar.Vertical then FControl.Height := AValue
     else FControl.Width := AValue;
   end
@@ -1688,14 +1697,38 @@ begin
 end;
 
 procedure TTyCustomCoolBar.AlignControls(AControl: TControl; var ARect: TRect);
+var
+  i: Integer;
 begin
   { A chevron being placed asks for a layout pass of its own; it is no band, so nothing needs
     packing again -- and packing again from inside the placing set every band's bounds a second
     time in one cycle, which a band that will not take its height (a tool bar taller than
     RowSize) turned into the LCL's ChangeBounds loop. }
   if FInChevrons then Exit;
+  for i := 0 to ControlCount - 1 do SyncHostSizing(Controls[i]);
   inherited AlignControls(AControl, ARect);
   UpdateChevrons;
+end;
+
+procedure TTyCustomCoolBar.SyncHostSizing(ACtl: TControl);
+var
+  bnd: TTyCoolBand;
+begin
+  { #549. Vertically a band's length is its control's HEIGHT. A tool bar aligned alTop /
+    alBottom grows its height to its rows, so a length given to the band (TTyCoolBand.Width,
+    the gripper) was undone at its next layout. The bar used to make it alNone -- the user's
+    published Align, written into the form. Instead the tool bar is told the bar lays its
+    height out; its Align stays. With no length given it sizes itself, and the band takes
+    that natural length. Horizontally the tool bar always sizes its own height. }
+  if not (ACtl is TTyCustomToolBar) then Exit;
+  bnd := FBandList.FindBand(ACtl);
+  TTyCustomToolBar(ACtl).HostSizesHeight := FVertical and (bnd <> nil) and (bnd.Width > 0);
+end;
+
+procedure TTyCustomCoolBar.RemoveControl(AControl: TControl);
+begin
+  if AControl is TTyCustomToolBar then TTyCustomToolBar(AControl).HostSizesHeight := False;
+  inherited RemoveControl(AControl);
 end;
 
 procedure TTyCustomCoolBar.ChevronClicked(Sender: TObject);
@@ -2308,6 +2341,7 @@ begin
       past the bar's end like a horizontal row past a bar that cannot grow. }
     for i := 0 to High(ABands) do
       if (i <= High(Result)) and (inherited BandOwnHeight(ABands[i]) > 0)
+         and not ((ABands[i] is TTyCustomToolBar) and TTyCustomToolBar(ABands[i]).HostSizesHeight)
          and (Result[i].Bottom - Result[i].Top < ASizes[i].cy) then
         Result[i].Bottom := Result[i].Top + ASizes[i].cy;
   end

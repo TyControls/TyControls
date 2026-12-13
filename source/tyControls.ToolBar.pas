@@ -609,7 +609,10 @@ type
     { #228: the width bookkeeping of the buttons that are not tool buttons (those keep
       their own, FBarLentWidth / FBarNaturalWidth): one record per such child. }
     FLends: array of TTyToolWidthLend;
+    { #549: a host lays this bar's height out itself (HostSizesHeight). }
+    FHostSizesHeight: Boolean;
     function ContentFlooredWidth(ACtl: TControl): Integer;
+    procedure SetHostSizesHeight(AValue: Boolean);
     function GetDisplay: TTyToolBarDisplay;
     procedure SetDisplay(AValue: TTyToolBarDisplay);
     function GetIconSize: Integer;
@@ -735,6 +738,12 @@ type
     property Buttons[AIndex: Integer]: TTyCustomToolButton read GetButton;
     { Position of AButton in Buttons[], or -1 when it is not one of ours. }
     function IndexOfButton(AButton: TTyCustomToolButton): Integer;
+    { #549. Set by a host that lays this bar out along its HEIGHT -- a vertical TTyCoolBar, for
+      a band given a length (TTyCoolBand.Width, the gripper): the bar then does not grow its
+      height to its rows, even aligned alTop / alBottom, and the host's height stands. Not
+      published and never streamed: the host sets it while the bar is its band and clears it
+      when the bar leaves. Align is not touched. }
+    property HostSizesHeight: Boolean read FHostSizesHeight write SetHostSizesHeight;
     { Density-aware: unset follows --control-height (classic 24 / modern 38). A host/.lfm value
       pins it (streamed only when explicitly set -- stored FButtonHeightExplicit). }
     property ButtonHeight: Integer read GetButtonHeight write SetButtonHeight stored FButtonHeightExplicit;
@@ -2400,6 +2409,13 @@ begin
   else
     Result := 0;
 end;
+procedure TTyCustomToolBar.SetHostSizesHeight(AValue: Boolean);
+begin
+  if FHostSizesHeight = AValue then Exit;
+  FHostSizesHeight := AValue;
+  Relayout;   // given back: the bar grows to its rows again
+end;
+
 procedure TTyCustomToolBar.SetButtonHeight(AValue: Integer); begin FButtonHeightExplicit := True; if FButtonHeight = AValue then Exit; FButtonHeight := AValue; Relayout; end;
 procedure TTyCustomToolBar.SetButtonWidth(AValue: Integer);
 begin
@@ -2910,7 +2926,7 @@ begin
       and a single ForceLayout in a test would read the transient. }
     newH := padY*2 + rows*bh + (rows-1)*spacingPx;
     limitH := ClientHeight;
-    if (Align in [alTop, alBottom]) and (rows > 0) then
+    if (Align in [alTop, alBottom]) and not FHostSizesHeight and (rows > 0) then
       Inc(limitH, newH - Height);      { the grow at the end of this pass, applied in advance }
     bottomBorder := BottomBorderPx(Font.PixelsPerInch);
     rowShift := 0;
@@ -2949,8 +2965,8 @@ begin
       // two are the same number, so nothing moves until ButtonWidth is actually set.
       kids[i].SetBounds(rects[i].Left, rects[i].Top - rowShift + (bh - ih) div 2, sizes[i].cx, ih);
     end;
-    // grow the bar to fit the rows when alTop/alBottom
-    if (Align in [alTop, alBottom]) and (rows > 0) then
+    // grow the bar to fit the rows when alTop/alBottom (and no host lays its height out, #549)
+    if (Align in [alTop, alBottom]) and not FHostSizesHeight and (rows > 0) then
     begin
       // The VERTICAL pad closes the bar, top and bottom -- Indent is horizontal and has no
       // business in a height (a bar indented 24px to clear a logo was 48px taller for it).
