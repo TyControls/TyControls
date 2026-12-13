@@ -49,6 +49,9 @@ type
     FProtectStart, FProtectLen: TTyRichPos;
     FAllowProtect: Boolean;
     procedure AnswerProtect(Sender: TObject; AStart, ALength: TTyRichPos; var AAllow: Boolean);
+    procedure FreedInADoor(ADoor: Integer);
+  public
+    procedure FreeTheControl;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -92,6 +95,8 @@ type
     procedure ProtectAnswerDoesNotOutliveAFailedCut;
     procedure ADragMoveBetweenProtectedRunsAsksOnce;
     procedure AutoURLDetectNeverAsksOnProtectChange;
+    procedure ADoorTouchesNothingOfAControlItsHandlerFreed;
+    procedure AStaleAllowIsNotReusedByTheUserEditDoor;
   end;
 
 implementation
@@ -1318,6 +1323,148 @@ begin
   AssertEquals('not asked', 0, FProtectAsks);
   R.SelStart := 6;
   AssertFalse('no link', R.LinkAtSelection(s, n, target));
+end;
+
+{ ---- a handler that frees the control inside a door ----
+  The control's block is kept when it is freed, filled with $11 (a pattern that reads positive,
+  unlike the poison of test.richedit.control), so a write into it afterwards shows. }
+var
+  GKeepOld: TMemoryManager;
+  GKeepBlock: Pointer;
+  GKept: Boolean;
+
+function KeepFreeMem(P: Pointer): PtrUInt;
+begin
+  if (P <> nil) and (P = GKeepBlock) then
+  begin
+    FillChar(P^, GKeepOld.MemSize(P), $11);
+    GKept := True;
+    Result := 0;
+  end
+  else
+    Result := GKeepOld.FreeMem(P);
+end;
+
+function KeepFreeMemSize(P: Pointer; ASize: PtrUInt): PtrUInt;
+begin
+  Result := KeepFreeMem(P);
+end;
+
+type
+  TFreeingHandlers = class
+  public
+    Test: TTyRichVclTest;
+    procedure FreeOnClip(Sender: TObject; var AHandled: Boolean);
+    procedure FreeOnChange(Sender: TObject);
+  end;
+
+procedure TFreeingHandlers.FreeOnClip(Sender: TObject; var AHandled: Boolean);
+begin
+  AHandled := True;
+  Test.FreeTheControl;
+end;
+
+procedure TFreeingHandlers.FreeOnChange(Sender: TObject);
+begin
+  Test.FreeTheControl;
+end;
+
+procedure TTyRichVclTest.FreeTheControl;
+begin
+  FreeAndNil(R);
+end;
+
+{ ADoor's handler frees the control: afterwards nothing of the control's block was written
+  (it still reads $11 everywhere). }
+procedure TTyRichVclTest.FreedInADoor(ADoor: Integer);
+var
+  h: TFreeingHandlers;
+  mm: TMemoryManager;
+  size, i, bad: PtrUInt;
+  q: PByte;
+  what: string;
+begin
+  if R = nil then
+  begin
+    R := TEditProbe.Create(nil);
+    R.Controller := C;
+    R.Font.PixelsPerInch := 96;
+    R.SetBounds(0, 0, 400, 180);
+    R.UpdateView;
+  end;
+  h := TFreeingHandlers.Create;
+  try
+    h.Test := Self;
+    R.Lines.Text := 'abc';
+    Paint.Free;
+    case ADoor of
+      0: begin what := 'Cut'; R.SelectAll; R.OnCut := @h.FreeOnClip; end;
+      1: begin what := 'a typed key'; R.SelStart := 3; R.OnChange := @h.FreeOnChange; end;
+      2: begin what := 'the Delete key'; R.SelStart := 0; R.OnChange := @h.FreeOnChange; end;
+    else
+      begin what := 'a drop'; R.OnChange := @h.FreeOnChange; end;
+    end;
+    size := R.InstanceSize;
+    GKeepBlock := Pointer(R);
+    GKept := False;
+    GetMemoryManager(GKeepOld);
+    mm := GKeepOld;
+    mm.FreeMem := @KeepFreeMem;
+    mm.FreeMemSize := @KeepFreeMemSize;
+    SetMemoryManager(mm);
+    try
+      case ADoor of
+        0: R.CutToClipboard;
+        1: R.Key8('x');
+        2: R.Press(VK_DELETE, []);
+      else
+        DropText(R, 1, 'x');
+      end;
+    finally
+      SetMemoryManager(GKeepOld);
+    end;
+    AssertTrue(what + ': the handler freed the control', GKept and (R = nil));
+    q := GKeepBlock;
+    bad := 0;
+    for i := 0 to size - 1 do
+      if q[i] <> $11 then Inc(bad);
+    GKeepOld.FreeMem(GKeepBlock);
+    GKeepBlock := nil;
+    AssertEquals(what + ': bytes of the freed control written after its handler', 0, bad);
+  finally
+    h.Free;
+  end;
+end;
+
+procedure TTyRichVclTest.ADoorTouchesNothingOfAControlItsHandlerFreed;
+var
+  d: Integer;
+begin
+  for d := 0 to 3 do FreedInADoor(d);
+end;
+
+{ An allow left by a cut that stopped (its clipboard write failed) is not taken by the next
+  user edit through RunUserEdit - the door a picture's resize and a table edge's drag go
+  through (RunMade with a user's edit). }
+procedure TTyRichVclTest.AStaleAllowIsNotReusedByTheUserEditDoor;
+begin
+  Load('{\rtf1 a{\protect bc}d}');
+  R.OnProtectChange := @AnswerProtect;
+  FAllowProtect := True;
+  R.SelStart := 1;
+  R.SelLength := 2;
+  R.FailClip := True;
+  try
+    R.CutToClipboard;
+  except
+    on EInvalidOperation do ;
+  end;
+  R.FailClip := False;
+  AssertEquals('asked for the cut', 1, FProtectAsks);
+  FAllowProtect := False;
+  AssertFalse('the edit refused', R.RunUser(TTyRichDelete.Create(1, 2)));
+  AssertEquals('asked again', 2, FProtectAsks);
+  AssertEquals('abcd', R.Lines[0]);
 end;
 
 initialization

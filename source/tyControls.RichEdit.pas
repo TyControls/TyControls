@@ -1742,8 +1742,8 @@ type
     function ProtectGate(APos, ALen: TTyRichPos): Boolean;
     function UserProtectAllowed(APos, ALen: TTyRichPos): Boolean;
     procedure ForgetProtectAnswer;
-    procedure BeginProtectAction;
-    procedure EndProtectAction;
+    procedure BeginProtectAction(var ALife: TTyRichLife);
+    procedure EndProtectAction(var ALife: TTyRichLife);
     function DropCanChange(APos, ALen: TTyRichPos): Boolean;
     function ClipboardHandled(AAction: TTyRichClipAction): Boolean;
     function TypedLink(AEnd: TTyRichPos): TTyRichCommand;
@@ -9178,10 +9178,14 @@ var
     end;
   end;
 
+var
+  plife: TTyRichLife;
 begin
-  // a user action: OnProtectChange is asked at most once in it
-  BeginProtectAction;
+  { A user action: OnProtectChange is asked at most once in it. Its frame hears a
+    handler that frees the control - nothing of it is touched then. }
+  BeginProtectAction(plife);
   try
+    try
   Result := rdeNone;
   if FDropOffer = nil then Exit;
   e := DropOver(X, Y, AShift);
@@ -9225,8 +9229,12 @@ begin
   // (the control gone with what went in: nothing of the drop is kept)
   if wentIn and life.Gone then r := rdeNone;
   Result := r;
+    except
+      // (a handler freed the control: the door is the frame that hears it)
+      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+    end;
   finally
-    EndProtectAction;
+    EndProtectAction(plife);
   end;
 end;
 
@@ -11645,15 +11653,19 @@ begin
   FProtectAskedInRun := False;
 end;
 
-procedure TTyCustomRichEdit.BeginProtectAction;
+procedure TTyCustomRichEdit.BeginProtectAction(var ALife: TTyRichLife);
 begin
+  LifeEnter(ALife);
   // the outermost door: an answer of an action before (one that stopped half way) is gone
   if FProtectActionDepth = 0 then ForgetProtectAnswer;
   Inc(FProtectActionDepth);
 end;
 
-procedure TTyCustomRichEdit.EndProtectAction;
+procedure TTyCustomRichEdit.EndProtectAction(var ALife: TTyRichLife);
 begin
+  // (freed by a handler inside the door: nothing of the control is touched)
+  if ALife.Gone then Exit;
+  LifeLeave(ALife);
   if FProtectActionDepth > 0 then Dec(FProtectActionDepth);
 end;
 
@@ -12074,10 +12086,14 @@ function TTyCustomRichEdit.RunUserEdit(AMake: TTyRichEditMaker): Boolean;
 var
   ended: Boolean;
   reason: string;
+var
+  plife: TTyRichLife;
 begin
-  // a user action: OnProtectChange is asked at most once in it
-  BeginProtectAction;
+  { A user action: OnProtectChange is asked at most once in it. Its frame hears a
+    handler that frees the control - nothing of it is touched then. }
+  BeginProtectAction(plife);
   try
+    try
   Result := False;
   if FReadOnly or not IsEnabled or ViewBehind then Exit;
   ended := FComposing or FImeRefused;
@@ -12091,8 +12107,12 @@ begin
     Exit;
   end;
   Result := EditWith(AMake, True, ended);
+    except
+      // (a handler freed the control: the door is the frame that hears it)
+      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+    end;
   finally
-    EndProtectAction;
+    EndProtectAction(plife);
   end;
 end;
 
@@ -13825,10 +13845,14 @@ end;
 procedure TTyCustomRichEdit.CutToClipboard;
 var
   area: TTyRichCellArea;
+var
+  plife: TTyRichLife;
 begin
-  // a user action: OnProtectChange is asked at most once in it
-  BeginProtectAction;
+  { A user action: OnProtectChange is asked at most once in it. Its frame hears a
+    handler that frees the control - nothing of it is touched then. }
+  BeginProtectAction(plife);
   try
+    try
   // a user's action in an application's hands (EndCompositionForUser's list)
   EndCompositionForUser;
   if FReadOnly or not IsEnabled or ViewBehind then Exit;
@@ -13856,8 +13880,12 @@ begin
     Select(FDoc.Text.ParaStart(area.FirstPara), Math.Min(FDoc.Text.ParaStart(area.LastPara) +
       FDoc.Text.ParaLength(area.LastPara) + 1, FDoc.Text.Length), False);
   CutSelection(True);
+    except
+      // (a handler freed the control: the door is the frame that hears it)
+      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+    end;
   finally
-    EndProtectAction;
+    EndProtectAction(plife);
   end;
 end;
 
@@ -14243,10 +14271,14 @@ var
     Result := (AFlavour in have) and ((AAs = rpaBest) or (Ord(AAs) = Ord(AFlavour) + 1));
   end;
 
+var
+  plife: TTyRichLife;
 begin
-  // a user action: OnProtectChange is asked at most once in it
-  BeginProtectAction;
+  { A user action: OnProtectChange is asked at most once in it. Its frame hears a
+    handler that frees the control - nothing of it is touched then. }
+  BeginProtectAction(plife);
   try
+    try
   EndOwedLoad;
   // the door of a user's edit: a composition goes in first
   EndCompositionForUser;
@@ -14271,8 +14303,12 @@ begin
   finally
     offer.Free;
   end;
+    except
+      // (a handler freed the control: the door is the frame that hears it)
+      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+    end;
   finally
-    EndProtectAction;
+    EndProtectAction(plife);
   end;
 end;
 
@@ -16240,10 +16276,14 @@ end;
 procedure TTyCustomRichEdit.UTF8KeyPress(var UTF8Key: TUTF8Char);
 var
   imeFull: string;
+var
+  plife: TTyRichLife;
 begin
-  // a user action: OnProtectChange is asked at most once in it
-  BeginProtectAction;
+  { A user action: OnProtectChange is asked at most once in it. Its frame hears a
+    handler that frees the control - nothing of it is touched then. }
+  BeginProtectAction(plife);
   try
+    try
   if not IsEnabled or (csDesigning in ComponentState) then Exit;
   { GTK3: the backend cut an input method's commit to a TUTF8Char on its way here; the whole
     of it is still pending in the widgetset - that goes in instead, as one commit (the memo's
@@ -16270,8 +16310,12 @@ begin
   finally
     if TyKeyPressAsked(UTF8Key) then UTF8Key := '';
   end;
+    except
+      // (a handler freed the control: the door is the frame that hears it)
+      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+    end;
   finally
-    EndProtectAction;
+    EndProtectAction(plife);
   end;
 end;
 
@@ -16888,14 +16932,22 @@ var
     CommitCompositionIn(AText, life);
   end;
 
+var
+  plife: TTyRichLife;
 begin
-  // a user action: OnProtectChange is asked at most once in it
-  BeginProtectAction;
+  { A user action: OnProtectChange is asked at most once in it. Its frame hears a
+    handler that frees the control - nothing of it is touched then. }
+  BeginProtectAction(plife);
   try
+    try
   // (a commit's report: a handler that frees the control ends the call there)
   Guard(life, @Work);
+    except
+      // (a handler freed the control: the door is the frame that hears it)
+      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+    end;
   finally
-    EndProtectAction;
+    EndProtectAction(plife);
   end;
 end;
 
@@ -26595,10 +26647,14 @@ procedure TTyCustomRichEdit.KeyDown(var Key: Word; Shift: TShiftState);
 var
   ext, byWord, toDoc: Boolean;
   q: TTyRichPos;
+var
+  plife: TTyRichLife;
 begin
-  // a user action: OnProtectChange is asked at most once in it
-  BeginProtectAction;
+  { A user action: OnProtectChange is asked at most once in it. Its frame hears a
+    handler that frees the control - nothing of it is touched then. }
+  BeginProtectAction(plife);
   try
+    try
   // the form designer's keys are the designer's: nothing is edited or moved there
   if csDesigning in ComponentState then Exit;
   // (a key lets the menu come again: see FEatMenu)
@@ -26756,8 +26812,12 @@ begin
     Exit;
   end;
   Key := 0;
+    except
+      // (a handler freed the control: the door is the frame that hears it)
+      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+    end;
   finally
-    EndProtectAction;
+    EndProtectAction(plife);
   end;
 end;
 
