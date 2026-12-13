@@ -349,4 +349,4 @@ end;
 | `RowAt(X, Y; out AGroup, AItem): Boolean` | 客户区坐标处是哪一行（分组标题时 `AItem = -1`）。 |
 | `RowRect(AGroup, AItem): TRect` | 某一行此刻（含滚动）在客户区里的矩形，隐藏时为空。 |
 
-令牌见 [tycss-reference §3.13](../tycss-reference.md)。
+令牌见 [tycss-reference §3.17](../tycss-reference.md)。

@@ -104,7 +104,7 @@ Shape1.BrushStyle := sbsDiagCross;     // 斜网格
 Shape2.BrushStyle := sbsClear;         // 只要框
 ```
 
-令牌的完整说明见 [../tycss-reference.md](../tycss-reference.md) §3.13。
+令牌的完整说明见 [../tycss-reference.md](../tycss-reference.md) §3.15。
 
 ### 继承的通用成员
 

@@ -330,4 +330,4 @@ Tools.Buttons.AddButton('保存', 2).Hint := '保存当前文件';
 Tools.OnButtonClicked := @ToolsButtonClicked;
 ```
 
-令牌见 [tycss-reference §3.13](../tycss-reference.md)。
+令牌见 [tycss-reference §3.17](../tycss-reference.md)。

@@ -6,7 +6,6 @@
 本文件描述**当前真实状态**,不是路线图。每一条"能用"的都有守卫钉着;每一条"还不能用"的
 都是有意的边界,不是遗漏。逐控件的细节在各自的 `docs/controls/*.md` 里,本文件只讲跨控件的部分。
 
-镜像工作的分档与剩余代价见 [`plans/2026-08-04-rtl-mirroring-scope.md`](../plans/2026-08-04-rtl-mirroring-scope.md);
 想亲眼看的话跑 [`examples/classic/rtl`](../examples/classic/rtl/) —— 那个 example 存在的理由就是
 **测试在结构上够不到的那些东西**(GTK/Cocoa 上的字形整形、size grip 交给 OS 的边码、
 子菜单级联方向、LCL 对齐引擎、各 widgetset 的输入法)。
@@ -115,9 +114,7 @@ does **not** move to the right edge. That is correct, and it is asserted by
 
 - **Layout mirroring, for a form's worth of controls, its menus and its bars.** Set
   `BiDiMode := bdRightToLeft` from code (see the caveat below about it not being
-  *published*) and the following now lay themselves out right-to-left. This is
-  phases 0, 1, 2, 3 and 4 of `plans/2026-08-04-rtl-mirroring-scope.md`, plus §3.7,
-  §3.8, §3.9, §3.12, §3.14 and §3.15; the rest of that document is not built.
+  *published*) and the following now lay themselves out right-to-left.
 
   **`TTyTitleBar` is in the table but not in that document**, which never mentions
   the window chrome — as a phase, as a cost, or as an exclusion. It was simply not in

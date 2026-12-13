@@ -2,7 +2,7 @@
 
 ## 1. 概述
 
-TTyColorComboBox 是 [TTyCustomColorBox](colorbox.md) **加一个末尾"更多…"行**:选中它会弹出主题化的取色对话框([TTyColorDialog](../controls.md)),挑好的颜色被**插入到"更多…"之前并选中**。除此之外(色块+名、`Selected`、`Items.Objects` 存色、锁 `csDropDownList`)全部继承自 `TTyCustomColorBox`。
+TTyColorComboBox 是 [TTyCustomColorBox](colorbox.md) **加一个末尾"更多…"行**:选中它会弹出主题化的取色对话框([TTyColorDialog](dialogs.md#ttycolordialog)),挑好的颜色被**插入到"更多…"之前并选中**。除此之外(色块+名、`Selected`、`Items.Objects` 存色、锁 `csDropDownList`)全部继承自 `TTyCustomColorBox`。
 
 "更多…"行用 **`TyColorMoreMarker` 作哨兵**标记(不是 `clNone`:调色板可以有 `clNone` 这一行)——所以它渲染成**纯文字(无色块)**,也无需额外标志位就能识别;它始终保持在最后,新加的自定义色排到它上面。
 
