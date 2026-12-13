@@ -9,7 +9,8 @@ unit tyControls.Print.RichEdit.Preview;
 interface
 
 uses
-  Classes, SysUtils, Types, tyControls.Component, tyControls.RichEdit, tyControls.Painter,
+  Classes, SysUtils, Types, Graphics, BGRABitmap, tyControls.Component, tyControls.RichEdit,
+  tyControls.Painter,
   tyControls.Dialogs.Progress, tyControls.Print.Dialogs, tyControls.Print.RichEdit;
 
 type
@@ -17,14 +18,24 @@ type
     { Whole sheet and body at PPI, measured from the paper's top left. }
     Width, Height, PPI: Integer;
     Content: TRect;
-    { In printer pixels relative to the printable area's top left. }
-    OutputRect: TRect;
+    { In printer pixels relative to the printable area's top left: the body (OutputRect) and
+      the whole sheet (PaperRect, beyond the printable area where the printer cannot print). }
+    OutputRect, PaperRect: TRect;
     CanPrint: Boolean;
     PrinterName, PaperName: string;
   end;
 
+  { Draws on page APage of APageCount after its body was drawn: ACanvas is the whole sheet,
+    ASheet.Width x ASheet.Height pixels at ASheet.PPI, origin at the paper's top left, the
+    body at ASheet.Content - a header, a footer, a page number go in the margins. The preview
+    shows what it draws and the printer prints it. Page numbers are the document's (1 ..
+    APageCount), also when a range is printed. }
+  TTyRichPrintPageEvent = procedure(Sender: TObject; ACanvas: TCanvas;
+    const ASheet: TTyRichPrintSheet; APage, APageCount: Integer) of object;
+
   TTyRichEditPrinter = class(TTyComponent)
   private
+    FOnDrawPage: TTyRichPrintPageEvent;
     FEdit: TTyCustomRichEdit;
     FTitle: string;
     FPageDialog: TTyPageSetupDialog;
@@ -33,6 +44,7 @@ type
     FProgress: TTyProgressDialog;
     FProgressTick: QWord;
     procedure SetRichEdit(AValue: TTyCustomRichEdit);
+    procedure SheetPage(Sender: TTyRichPrintPages; ANumber: Integer; APage: TBGRABitmap);
     procedure PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
       ADone, ATotal: Integer; var ACancel: Boolean);
     { The end of counting or printing: the progress dialog goes. }
@@ -61,6 +73,9 @@ type
       and range first. Current page means the caret page or the displayed page. }
     function Print: Boolean;
     function Preview: Boolean;
+    { Pages AFirst .. ALast of the rich edit as the preview shows them and the printer prints
+      them: whole sheets, OnDrawPage drawn. }
+    procedure RenderPages(AFirst, ALast: Integer; APage: TTyRichPageEvent);
     property PageDialog: TTyPageSetupDialog read GetPageDialog;
     property PrintDialog: TTyPrintDialog read FPrintDialog;
     property PrinterDialog: TTyPrinterSetupDialog read FPrinterDialog;
@@ -68,13 +83,14 @@ type
     property Version;
     property RichEdit: TTyCustomRichEdit read FEdit write SetRichEdit;
     property Title: string read FTitle write FTitle;
+    property OnDrawPage: TTyRichPrintPageEvent read FOnDrawPage write FOnDrawPage;
   end;
 
 implementation
 
 uses
-  Math, Graphics, Controls, Forms, Dialogs, LCLType, Printers, OSPrinters, PrintersDlgs,
-  BGRABitmap, BGRABitmapTypes, tyControls.Dialogs, tyControls.TyLabel, tyControls.Button,
+  Math, Controls, Forms, Dialogs, LCLType, Printers, OSPrinters, PrintersDlgs,
+  BGRABitmapTypes, tyControls.Dialogs, tyControls.TyLabel, tyControls.Button,
   tyControls.SpinEdit, tyControls.ScrollBox, tyControls.GlyphButtons,
   tyControls.StrConsts, tyControls.Print.StrConsts;
 
@@ -122,6 +138,13 @@ begin
   end;
   Result := FPageDialog;
 end;
+
+type
+  { Pages that know the sheet they were laid out for (OnDrawPage gets it). }
+  TSheetPages = class(TTyRichPrintPages)
+  public
+    Sheet: TTyRichPrintSheet;
+  end;
 
 function TTyRichEditPrinter.Sheet: TTyRichPrintSheet;
 var
@@ -178,6 +201,10 @@ begin
       Printer.PageWidth - Round((m[tpsRight] - hw[tpsRight]) * Printer.XDPI),
       Printer.PageHeight - Round((m[tpsBottom] - hw[tpsBottom]) * Printer.YDPI));
     if IsRectEmpty(Result.OutputRect) then raise EPrinter.Create(rsPrnInvalidMargins);
+    Result.PaperRect.Left := -Round(hw[tpsLeft] * Printer.XDPI);
+    Result.PaperRect.Top := -Round(hw[tpsTop] * Printer.YDPI);
+    Result.PaperRect.Right := Result.PaperRect.Left + Round(w * Printer.XDPI);
+    Result.PaperRect.Bottom := Result.PaperRect.Top + Round(h * Printer.YDPI);
   end;
 end;
 
@@ -195,9 +222,24 @@ end;
 function TTyRichEditPrinter.NewPages(const ASheet: TTyRichPrintSheet;
   ASelection: Boolean): TTyRichPrintPages;
 begin
-  Result := TTyRichPrintPages.Create(FEdit, ASheet.Content.Width, ASheet.Content.Height,
+  Result := TSheetPages.Create(FEdit, ASheet.Content.Width, ASheet.Content.Height,
     ASheet.PPI, ASelection);
-  Result.OnProgress := @PagesProgress;
+  try
+    TSheetPages(Result).Sheet := ASheet;
+    Result.SetSheet(ASheet.Width, ASheet.Height, ASheet.Content.Left, ASheet.Content.Top);
+    Result.OnProgress := @PagesProgress;
+    Result.OnDrawPage := @SheetPage;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TTyRichEditPrinter.SheetPage(Sender: TTyRichPrintPages; ANumber: Integer;
+  APage: TBGRABitmap);
+begin
+  if not Assigned(FOnDrawPage) or not (Sender is TSheetPages) then Exit;
+  FOnDrawPage(Self, APage.Canvas, TSheetPages(Sender).Sheet, ANumber, Sender.PageCount);
 end;
 
 procedure TTyRichEditPrinter.PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
@@ -267,10 +309,23 @@ begin
       first := 1;
       last := pages.PageCount;
     end;
-    pages.Print(FTitle, first, last, target.OutputRect);
+    pages.Print(FTitle, first, last, target.PaperRect);
     Result := True;
   finally
     if pages <> APages then pages.Free;
+  end;
+end;
+
+procedure TTyRichEditPrinter.RenderPages(AFirst, ALast: Integer; APage: TTyRichPageEvent);
+var
+  pages: TTyRichPrintPages;
+begin
+  pages := NewPages(Sheet, False);
+  try
+    pages.Render(AFirst, ALast, APage);
+  finally
+    pages.Free;
+    EndProgress;
   end;
 end;
 
@@ -372,7 +427,7 @@ procedure TPreviewPaper.ReceivePage(ANumber: Integer; APage: TBGRABitmap);
 var
   r: TRect;
 begin
-  r := MarginRect;
+  r := PageRect;
   APage.ResampleFilter := rfLinear;
   FImage := APage.Resample(Max(1, r.Width), Max(1, r.Height), rmFineResample) as TBGRABitmap;
 end;
@@ -387,7 +442,7 @@ end;
 procedure TPreviewPaper.Paint;
 begin
   inherited Paint;
-  if FImage <> nil then FImage.Draw(Canvas, MarginRect, True);
+  if FImage <> nil then FImage.Draw(Canvas, PageRect, True);
 end;
 
 destructor TPreviewPaper.Destroy;

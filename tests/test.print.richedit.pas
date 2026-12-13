@@ -5,8 +5,8 @@ unit test.print.richedit;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
-  tyControls.Controller, tyControls.RichEdit;
+  Classes, SysUtils, Graphics, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
+  tyControls.Controller, tyControls.RichEdit, tyControls.Print.RichEdit.Preview;
 
 type
   TTyRichPrintTest = class(TTestCase)
@@ -14,9 +14,12 @@ type
     C: TTyStyleController;
     R: TTyRichEdit;
     Count, InkPages, FirstInkY: Integer;
-    Reds: string;
+    Reds, Drawn: string;
     Sums: array of Int64;
     Stop, SelectionCopy: Boolean;
+    procedure MarkPage(Sender: TObject; ACanvas: TCanvas; const ASheet: TTyRichPrintSheet;
+      APage, APageCount: Integer);
+    procedure SheetPage(ANumber: Integer; APage: TBGRABitmap);
     procedure Load(const ARtf: RawByteString);
     procedure Page(ANumber: Integer; APage: TBGRABitmap);
     procedure CheckLastCell(ANumber: Integer; APage: TBGRABitmap);
@@ -52,13 +55,14 @@ type
     procedure NoPrinterRaisesBeforeAnyLayout;
     procedure CancelWhileCountingPrintsNothing;
     procedure CancelDuringTheJobAbortsIt;
+    procedure DrawPageReachesPreviewAndPaper;
   end;
 
 implementation
 
 uses
-  Printers, Graphics, Types, Dialogs, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
-  tyControls.Print.RichEdit.Preview, test.print.fakeprinter;
+  Printers, Types, Dialogs, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
+  test.print.fakeprinter;
 
 type
   { The printer component with its seams answered: no dialog, no progress window. }
@@ -768,6 +772,67 @@ begin
     AssertFalse(fake.Printing);
     AssertEquals('title put back', 'saved', fake.Title);
     AssertFalse(R.Document.Saving);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ In the top margin, 0.5 - 0.6 in from the left, 0.25 - 0.3 in from the top (300 PPI). }
+procedure TTyRichPrintTest.MarkPage(Sender: TObject; ACanvas: TCanvas;
+  const ASheet: TTyRichPrintSheet; APage, APageCount: Integer);
+begin
+  Drawn := Drawn + Format('%d/%d ', [APage, APageCount]);
+  AssertEquals(300, ASheet.PPI);
+  ACanvas.Brush.Style := bsSolid;
+  ACanvas.Brush.Color := clRed;
+  ACanvas.FillRect(Rect(150, 75, 180, 90));
+end;
+
+procedure TTyRichPrintTest.SheetPage(ANumber: Integer; APage: TBGRABitmap);
+var
+  pixel: TBGRAPixel;
+begin
+  Inc(Count);
+  pixel := APage.GetPixel(165, 82);
+  if (pixel.red > 200) and (pixel.green < 60) then Reds := Reds + 'R' else Reds := Reds + '-';
+  // the body is at the sheet's content rectangle: its first line's ink below Content.Top
+  Inc(InkPages, Ord(APage.Width > 2000));
+end;
+
+procedure TTyRichPrintTest.DrawPageReachesPreviewAndPaper;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  canvas: TMemoryPrinterCanvas;
+begin
+  Load(CFourPages);
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    canvas := TMemoryPrinterCanvas(fake.Canvas);
+    job.RichEdit := R;
+    job.OnDrawPage := @MarkPage;
+    // the preview's pages: whole sheets with the mark
+    job.RenderPages(2, 3, @SheetPage);
+    AssertEquals('the document''s page numbers', '2/4 3/4 ', Drawn);
+    AssertEquals('the mark on the sheet', 'RR', Reds);
+    AssertEquals('whole sheets (A4 at 300 PPI)', 2, InkPages);
+    // on paper: 600 dpi, the printable area starts 100 px right and 120 px down
+    Drawn := '';
+    job.Answer := True;
+    job.Range := prPageNums;
+    job.FromPage := 3;
+    job.ToPage := 4;
+    AssertTrue(job.Print);
+    AssertEquals('3/4 4/4 ', Drawn);
+    AssertEquals('the mark on the printer''s canvas', ColorToRGB(clRed),
+      ColorToRGB(canvas.Image.Canvas.Pixels[230, 45]));
+    AssertEquals('nothing left of the mark', ColorToRGB(clWhite),
+      ColorToRGB(canvas.Image.Canvas.Pixels[180, 45]));
   finally
     job.Free;
     PutBackPrinter;

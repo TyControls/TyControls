@@ -26,6 +26,12 @@ type
   { The user cancelled counting or printing (an EAbort: silent where nobody catches it). }
   ETyRichPrintCancelled = class(EAbort);
 
+  TTyRichPrintPages = class;
+  { Page ANumber, painted, before it is handed on: a whole sheet when the pages have one
+    (TTyRichPrintPages.SetSheet). }
+  TTyRichSheetPageEvent = procedure(Sender: TTyRichPrintPages; ANumber: Integer;
+    APage: TBGRABitmap) of object;
+
   { A short-lived print layout. The editor must outlive it. Holds the document
     read-only, or owns an independent copy of just its selection. Only the
     paragraph and vertical offset at each page break are kept between calls. }
@@ -44,6 +50,8 @@ type
     FTable: TTyRichTable;
     FTableZoom: Single;
     FOnProgress: TTyRichPrintProgressEvent;
+    FOnDrawPage: TTyRichSheetPageEvent;
+    FSheetWidth, FSheetHeight, FLeft, FTop: Integer;
     function PrintZoom(APara: Integer): Single;
     procedure PageBreaks(ABlock: TTyBlockLayout; out ABreaks: TIntegerDynArray;
       out AAfter: Boolean);
@@ -66,6 +74,12 @@ type
     property OnProgress: TTyRichPrintProgressEvent read FOnProgress write FOnProgress;
     { Calls OnProgress; raises ETyRichPrintCancelled when it cancels. }
     procedure Report(AStage: TTyRichPrintStage; ADone, ATotal: Integer);
+    { Pages are whole sheets AWidth x AHeight (white paper) with the body at (ALeft, ATop),
+      instead of the body alone. }
+    procedure SetSheet(AWidth, AHeight, ALeft, ATop: Integer);
+    { Called with each painted page before the caller gets it: a header or a page number
+      drawn here is on the page the caller shows or prints. }
+    property OnDrawPage: TTyRichSheetPageEvent read FOnDrawPage write FOnDrawPage;
   end;
 
   TTyRichEditPrintHelper = class helper for TTyCustomRichEdit
@@ -320,7 +334,13 @@ var
     y := 0;
     if Assigned(APage) then
     begin
-      page.Fill(ColorToBGRA(ColorToRGB(FStyle.Ground)));
+      if FSheetWidth > 0 then
+      begin
+        page.Fill(BGRAWhite);
+        page.FillRect(FLeft, FTop, FLeft + FWidth, FTop + FHeight,
+          ColorToBGRA(ColorToRGB(FStyle.Ground)), dmSet);
+      end
+      else page.Fill(ColorToBGRA(ColorToRGB(FStyle.Ground)));
       FLayout.BeginPaintPass;
     end
     else
@@ -365,6 +385,12 @@ var
     Result := False;
   end;
 
+  procedure Emit;
+  begin
+    if Assigned(FOnDrawPage) then FOnDrawPage(Self, number, page);
+    APage(number, page);
+  end;
+
 begin
   page := nil;
   number := AFirst - 1;
@@ -383,7 +409,9 @@ begin
   end;
   pending := False;
   try
-    if Assigned(APage) then page := TBGRABitmap.Create(FWidth, FHeight);
+    if Assigned(APage) then
+      if FSheetWidth > 0 then page := TBGRABitmap.Create(FSheetWidth, FSheetHeight)
+      else page := TBGRABitmap.Create(FWidth, FHeight);
     StartPage;
     while para < FDocument.Text.ParaCount do
     begin
@@ -406,7 +434,7 @@ begin
         begin
           if (y > 0) and BreakAt(offset) then
           begin
-            if Assigned(APage) then APage(number, page);
+            if Assigned(APage) then Emit;
             if number = ALast then Exit;
             StartPage;
             Continue;
@@ -425,7 +453,8 @@ begin
           begin
             if (caretY >= offset) and (caretY < offset + take) then FCaretPage := number;
             if Assigned(APage) then
-              block.Paint(page, 0, y - offset, Rect(0, y, FWidth, y + take), FStyle, 0, 0);
+              block.Paint(page, FLeft, FTop + y - offset,
+                Rect(FLeft, FTop + y, FLeft + FWidth, FTop + y + take), FStyle, 0, 0);
             Inc(offset, take);
             Inc(y, take);
             if (block is TTyParaLayout) and
@@ -433,7 +462,7 @@ begin
           end;
           if (offset < block.Height) and not BreakAt(offset) then
           begin
-            if Assigned(APage) then APage(number, page);
+            if Assigned(APage) then Emit;
             if number = ALast then Exit;
             StartPage;
           end;
@@ -445,7 +474,7 @@ begin
         block.Release;
       end;
     end;
-    if Assigned(APage) then APage(number, page)
+    if Assigned(APage) then Emit
     else
     begin
       Report(rpsCounting, number, 0);
@@ -454,6 +483,17 @@ begin
   finally
     page.Free;
   end;
+end;
+
+procedure TTyRichPrintPages.SetSheet(AWidth, AHeight, ALeft, ATop: Integer);
+begin
+  if (ALeft < 0) or (ATop < 0) or (ALeft + FWidth > AWidth) or (ATop + FHeight > AHeight) or
+    (Int64(AWidth) * AHeight > MaxPagePixels) then
+    raise EArgumentException.Create(rsPrnInvalidPage);
+  FSheetWidth := AWidth;
+  FSheetHeight := AHeight;
+  FLeft := ALeft;
+  FTop := ATop;
 end;
 
 procedure TTyRichPrintPages.Report(AStage: TTyRichPrintStage; ADone, ATotal: Integer);
