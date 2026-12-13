@@ -77,143 +77,454 @@ begin
   SetLength(Result, n);
 end;
 
-{ Find a matching bracket, skipping escaped punctuation and nested pairs. }
-function Closing(const S: string; P: Integer; C: Char): Integer;
-var
-  depth, i: Integer;
-begin
-  depth := 1;
-  i := P + 1;
-  while i <= Length(S) do
-  begin
-    if S[i] = '\' then Inc(i)
-    else if S[i] = S[P] then Inc(depth)
-    else if S[i] = C then
-    begin
-      Dec(depth);
-      if depth = 0 then Exit(i);
-    end;
-    Inc(i);
-  end;
-  Result := 0;
-end;
-
-function CodeEnd(const S: string; P, N: Integer): Integer;
+{ A code span closes at the next backtick run of the same length. Once no run of
+  length N follows a place, none follows a later place either: NoCloser remembers
+  it, so a line of unmatched backticks is read once. }
+function CodeEnd(const S: string; P, N: Integer; var NoCloser: TBits): Integer;
 var
   len: Integer;
 begin
+  if (N < NoCloser.Size) and NoCloser[N] then Exit(0);
   repeat
     P := PosEx(#96, S, P);
-    if P = 0 then Exit(0);
+    if P = 0 then
+    begin
+      if N < NoCloser.Size then NoCloser[N] := True;
+      Exit(0);
+    end;
     len := RunLength(S, P, #96);
     if len = N then Exit(P);
     Inc(P, len);
   until False;
 end;
 
-procedure ReadInline(B: TTyRichBuilder; const S, AFileName: string; ABold: Boolean);
-var
-  styles, change: TFontStyles;
-  i, start, p, q, n: Integer;
-  code, target, caption: string;
-  image: Boolean;
-
-  procedure Flush;
-  begin
-    if i > start then B.Text(Copy(S, start, i - start));
+{ The inline reader resolves a paragraph as CommonMark does, in a teaching-size
+  subset: brackets are matched in one pass beforehand, emphasis is resolved with a
+  delimiter list at the end of the paragraph (or of a link's text), and a delimiter
+  that never closes stays text. }
+type
+  TPieceKind = (pkText, pkCode, pkImage, pkDelim);
+  TPiece = record
+    Kind: TPieceKind;
+    Text, Target, Link: string;
+    Ch: Char;
+    Count, Size: Integer;      // a delimiter: characters left, the run's length
+    CanOpen, CanClose: Boolean;
+    Prev, Next: Integer;       // the list of delimiters still open
+  end;
+  TMatch = record
+    First, Last: Integer;      // the pieces between them get Style
+    Style: TFontStyle;
   end;
 
+  TInlineReader = class
+  private
+    S: string;
+    Pieces: array of TPiece;
+    Count, Top: Integer;
+    Matches: array of TMatch;
+    MatchCount: Integer;
+    Bracket, Paren: array of Integer;
+    Buf: string;
+    BufLen: Integer;
+    NoCloser: TBits;
+    Context: TTyRichFormatContext;
+    Base, Total: Int64;
+    LastTick: Integer;
+    procedure MatchBrackets;
+    function Add(AKind: TPieceKind; const ALink: string): Integer;
+    procedure Put(C: Char);
+    procedure PutText(const T: string);
+    procedure FlushText(const ALink: string);
+    procedure Unlink(AIndex: Integer);
+    procedure Scan(AFrom, ATo: Integer; const ALink: string);
+    procedure Emphasis(ABottom: Integer);
+    procedure Emit(B: TTyRichBuilder; const AFileName: string; ABold: Boolean);
+  public
+    destructor Destroy; override;
+  end;
+
+destructor TInlineReader.Destroy;
 begin
-  styles := [];
-  B.Bold(ABold);
-  start := 1;
+  NoCloser.Free;
+  inherited Destroy;
+end;
+
+{ Each [ and ( against its partner, skipping escaped characters, in one pass. }
+procedure TInlineReader.MatchBrackets;
+var
+  brackets, parens: array of Integer;
+  nb, np, i: Integer;
+begin
+  SetLength(Bracket, Length(S) + 2);
+  SetLength(Paren, Length(S) + 2);
+  SetLength(brackets, Length(S) + 1);
+  SetLength(parens, Length(S) + 1);
+  nb := 0;
+  np := 0;
   i := 1;
   while i <= Length(S) do
   begin
-    if (S[i] = '\') and (i < Length(S)) and (S[i + 1] in Punctuation) then
-    begin
-      Flush;
-      Inc(i);
-      start := i;
-    end
-    else if S[i] = #96 then
-    begin
-      n := RunLength(S, i, #96);
-      p := CodeEnd(S, i + n, n);
-      if p = 0 then
-      begin
-        Inc(i, n);
-        Continue;
-      end;
-      Flush;
-      code := Copy(S, i + n, p - i - n);
-      if (Length(code) >= 2) and (code[1] = ' ') and (code[Length(code)] = ' ') and
-         (Trim(code) <> '') then code := Copy(code, 2, Length(code) - 2);
-      B.Font(CodeFont).Highlight(CodeShade).Text(code).Font('').Highlight(clNone);
-      i := p + n;
-      start := i;
-      Continue;
-    end
-    else if (S[i] = '[') or ((S[i] = '!') and (i < Length(S)) and (S[i + 1] = '[')) then
-    begin
-      image := S[i] = '!';
-      p := Closing(S, i + Ord(image), ']');
-      if (p > 0) and (p < Length(S)) and (S[p + 1] = '(') then
-      begin
-        q := Closing(S, p + 1, ')');
-        if q > 0 then
+    case S[i] of
+      '\': Inc(i);
+      '[':
         begin
-          Flush;
-          target := Unescape(Trim(Copy(S, p + 2, q - p - 2)));
-          if (Length(target) >= 2) and (target[1] = '<') and (target[Length(target)] = '>') then
-            target := Copy(target, 2, Length(target) - 2);
-          caption := Unescape(Copy(S, i + Ord(image) + 1, p - i - Ord(image) - 1));
-          if image then
-          begin
-            if not AddLocalImage(B, AFileName, target) then B.Text(Copy(S, i, q - i + 1));
-          end
-          else if (target <> '') and (target <> '#') and (Pos(#10, target) = 0) then
-            B.Link(caption, target)
-          else
-            B.Text(Copy(S, i, q - i + 1));
-          i := q + 1;
-          start := i;
-          Continue;
+          brackets[nb] := i;
+          Inc(nb);
         end;
-      end;
-    end
-    else if S[i] in ['*', '_', '~'] then
-    begin
-      n := RunLength(S, i, S[i]);
-      change := [];
-      if S[i] = '~' then
-      begin
-        if n = 2 then change := [fsStrikeOut];
-      end
-      else if n <= 3 then
-      begin
-        if Odd(n) then Include(change, fsItalic);
-        if n >= 2 then Include(change, fsBold);
-      end;
-      if (S[i] = '_') and (i > 1) and (S[i - 1] in WordChars) and
-         (i + n <= Length(S)) and (S[i + n] in WordChars) then change := [];
-      // A triple can close as two stars and a single star in either order.
-      if (change <> []) and ((styles * change <> []) or
-         ((i + n <= Length(S)) and (S[i + n] > ' ') and
-          (PosEx(Copy(S, i, Min(n, 2)), S, i + n) > 0))) then
-      begin
-        Flush;
-        styles := styles >< change;
-        B.Bold(ABold or (fsBold in styles)).Italic(fsItalic in styles)
-          .StrikeOut(fsStrikeOut in styles);
-        start := i + n;
-      end;
-      Inc(i, n);
-      Continue;
+      ']':
+        if nb > 0 then
+        begin
+          Dec(nb);
+          Bracket[brackets[nb]] := i;
+        end;
+      '(':
+        begin
+          parens[np] := i;
+          Inc(np);
+        end;
+      ')':
+        if np > 0 then
+        begin
+          Dec(np);
+          Paren[parens[np]] := i;
+        end;
     end;
     Inc(i);
   end;
-  Flush;
+end;
+
+function TInlineReader.Add(AKind: TPieceKind; const ALink: string): Integer;
+begin
+  if Count = Length(Pieces) then SetLength(Pieces, Count * 2 + 16);
+  Result := Count;
+  Pieces[Result] := Default(TPiece);
+  Pieces[Result].Kind := AKind;
+  Pieces[Result].Link := ALink;
+  Pieces[Result].Prev := -1;
+  Pieces[Result].Next := -1;
+  Inc(Count);
+end;
+
+procedure TInlineReader.Put(C: Char);
+begin
+  if BufLen = Length(Buf) then SetLength(Buf, BufLen * 2 + 64);
+  Inc(BufLen);
+  Buf[BufLen] := C;
+end;
+
+procedure TInlineReader.PutText(const T: string);
+var
+  c: Char;
+begin
+  for c in T do Put(c);
+end;
+
+procedure TInlineReader.FlushText(const ALink: string);
+var
+  k: Integer;
+begin
+  if BufLen = 0 then Exit;
+  k := Add(pkText, ALink);  // (Add can move Pieces: index it after the call)
+  Pieces[k].Text := Copy(Buf, 1, BufLen);
+  BufLen := 0;
+end;
+
+procedure TInlineReader.Unlink(AIndex: Integer);
+begin
+  with Pieces[AIndex] do
+  begin
+    if Prev >= 0 then Pieces[Prev].Next := Next;
+    if Next >= 0 then Pieces[Next].Prev := Prev;
+    if Top = AIndex then Top := Prev;
+    Prev := -1;
+    Next := -1;
+  end;
+end;
+
+procedure TInlineReader.Scan(AFrom, ATo: Integer; const ALink: string);
+const
+  Space = [' ', #9, #10, #13];
+var
+  i, n, o, p, q, k: Integer;
+  c, before, after: Char;
+  image, left, right: Boolean;
+  target, code: string;
+begin
+  i := AFrom;
+  while i <= ATo do
+  begin
+    if i - LastTick >= 65536 then
+    begin
+      LastTick := i;
+      if (Context <> nil) and not Context.Progress(Min(Base + i, Total - 1), Total) then Abort;
+    end;
+    c := S[i];
+    if (c = '\') and (i < ATo) and (S[i + 1] in Punctuation) then
+    begin
+      Put(S[i + 1]);
+      Inc(i, 2);
+      Continue;
+    end;
+    if c = #96 then
+    begin
+      n := RunLength(S, i, #96);
+      p := CodeEnd(S, i + n, n, NoCloser);
+      if (p = 0) or (p + n - 1 > ATo) then
+      begin
+        for k := 1 to n do Put(#96);
+        Inc(i, n);
+        Continue;
+      end;
+      FlushText(ALink);
+      code := Copy(S, i + n, p - i - n);
+      if (Length(code) >= 2) and (code[1] = ' ') and (code[Length(code)] = ' ') and
+         (Trim(code) <> '') then code := Copy(code, 2, Length(code) - 2);
+      k := Add(pkCode, ALink);
+      Pieces[k].Text := code;
+      i := p + n;
+      Continue;
+    end;
+    if (c = '[') or ((c = '!') and (i < ATo) and (S[i + 1] = '[')) then
+    begin
+      image := c = '!';
+      o := i + Ord(image);
+      p := Bracket[o];
+      // a link's text holds no other link, but it can hold an image
+      if (p > 0) and (p < ATo) and (S[p + 1] = '(') and (Paren[p + 1] > 0) and
+         (Paren[p + 1] <= ATo) and (image or (ALink = '')) then
+      begin
+        q := Paren[p + 1];
+        target := Unescape(Trim(Copy(S, p + 2, q - p - 2)));
+        if (Length(target) >= 2) and (target[1] = '<') and (target[Length(target)] = '>') then
+          target := Copy(target, 2, Length(target) - 2);
+        if image then
+        begin
+          FlushText(ALink);
+          k := Add(pkImage, ALink);
+          Pieces[k].Target := target;
+          Pieces[k].Text := Copy(S, i, q - i + 1);
+        end
+        else if (target <> '') and (target <> '#') and (Pos(#10, target) = 0) then
+        begin
+          FlushText(ALink);
+          k := Count;
+          Scan(o + 1, p - 1, target);
+          FlushText(target);
+          Emphasis(k - 1);
+        end
+        else PutText(Copy(S, i, q - i + 1));
+        i := q + 1;
+        Continue;
+      end;
+    end;
+    if c in ['*', '_', '~'] then
+    begin
+      n := 1;
+      while (i + n <= ATo) and (S[i + n] = c) do Inc(n);
+      if i > 1 then before := S[i - 1] else before := ' ';
+      if i + n <= Length(S) then after := S[i + n] else after := ' ';
+      left := not (after in Space) and
+        (not (after in Punctuation) or (before in Space) or (before in Punctuation));
+      right := not (before in Space) and
+        (not (before in Punctuation) or (after in Space) or (after in Punctuation));
+      if c = '_' then
+      begin
+        // inside a word an underscore is a letter
+        k := Ord(left and (not right or (before in Punctuation))) +
+          2 * Ord(right and (not left or (after in Punctuation)));
+        left := Odd(k);
+        right := k >= 2;
+      end;
+      if ((c = '~') and (n <> 2)) or not (left or right) then
+      begin
+        for k := 1 to n do Put(c);
+        Inc(i, n);
+        Continue;
+      end;
+      FlushText(ALink);
+      k := Add(pkDelim, ALink);
+      Pieces[k].Ch := c;
+      Pieces[k].Count := n;
+      Pieces[k].Size := n;
+      Pieces[k].CanOpen := left;
+      Pieces[k].CanClose := right;
+      Pieces[k].Prev := Top;
+      if Top >= 0 then Pieces[Top].Next := k;
+      Top := k;
+      Inc(i, n);
+      Continue;
+    end;
+    Put(c);
+    Inc(i);
+  end;
+end;
+
+{ Resolve the delimiters after piece ABottom (CommonMark's "process emphasis",
+  with its lower bounds so that a failed search is not repeated). What is left
+  open stays text. }
+procedure TInlineReader.Emphasis(ABottom: Integer);
+var
+  bottoms: array[0..2, Boolean, 0..2] of Integer;
+  c, j, use, nextC, kind, lower: Integer;
+  found: Boolean;
+
+  function KindOf(Ch: Char): Integer;
+  begin
+    case Ch of
+      '*': Result := 0;
+      '_': Result := 1;
+    else
+      Result := 2;
+    end;
+  end;
+
+  function Fits(AOpen, AClose: Integer): Boolean;
+  begin
+    with Pieces[AOpen] do
+      Result := CanOpen and (Ch = Pieces[AClose].Ch) and (Count > 0);
+    if not Result then Exit;
+    if Pieces[AClose].Ch = '~' then Exit(Pieces[AOpen].Count = 2);
+    // the rule of three, for a run that can both open and close
+    if (Pieces[AOpen].CanClose or Pieces[AClose].CanOpen) and
+       ((Pieces[AOpen].Size + Pieces[AClose].Size) mod 3 = 0) and
+       not ((Pieces[AOpen].Size mod 3 = 0) and (Pieces[AClose].Size mod 3 = 0)) then
+      Result := False;
+  end;
+
+begin
+  for kind := 0 to 2 do
+    for found := False to True do
+      for use := 0 to 2 do bottoms[kind, found, use] := ABottom;
+  // the first delimiter above the bottom
+  c := Top;
+  while (c >= 0) and (Pieces[c].Prev > ABottom) do c := Pieces[c].Prev;
+  if (c >= 0) and (c <= ABottom) then c := -1;
+  while c >= 0 do
+  begin
+    nextC := Pieces[c].Next;
+    if not Pieces[c].CanClose then
+    begin
+      c := nextC;
+      Continue;
+    end;
+    kind := KindOf(Pieces[c].Ch);
+    lower := Max(ABottom, bottoms[kind, Pieces[c].CanOpen, Pieces[c].Size mod 3]);
+    j := Pieces[c].Prev;
+    found := False;
+    while (j >= 0) and (j > lower) do
+    begin
+      if Fits(j, c) then
+      begin
+        found := True;
+        Break;
+      end;
+      j := Pieces[j].Prev;
+    end;
+    if not found then
+    begin
+      bottoms[kind, Pieces[c].CanOpen, Pieces[c].Size mod 3] := Max(lower, Pieces[c].Prev);
+      if not Pieces[c].CanOpen then Unlink(c);
+      c := nextC;
+      Continue;
+    end;
+    if Pieces[c].Ch = '~' then use := 2
+    else if (Pieces[j].Count >= 2) and (Pieces[c].Count >= 2) then use := 2
+    else use := 1;
+    if MatchCount = Length(Matches) then SetLength(Matches, MatchCount * 2 + 16);
+    Matches[MatchCount].First := j;
+    Matches[MatchCount].Last := c;
+    if Pieces[c].Ch = '~' then Matches[MatchCount].Style := fsStrikeOut
+    else if use = 2 then Matches[MatchCount].Style := fsBold
+    else Matches[MatchCount].Style := fsItalic;
+    Inc(MatchCount);
+    // the delimiters in between can no longer match
+    while Pieces[j].Next <> c do Unlink(Pieces[j].Next);
+    Dec(Pieces[j].Count, use);
+    Dec(Pieces[c].Count, use);
+    if Pieces[j].Count = 0 then Unlink(j);
+    if Pieces[c].Count = 0 then
+    begin
+      Unlink(c);
+      c := nextC;
+    end;
+  end;
+  // what stayed open is text
+  while (Top >= 0) and (Top > ABottom) do Unlink(Top);
+end;
+
+procedure TInlineReader.Emit(B: TTyRichBuilder; const AFileName: string; ABold: Boolean);
+var
+  depth: array[TFontStyle] of array of Integer;
+  active: array[TFontStyle] of Integer;
+  st: TFontStyle;
+  k: Integer;
+  text: string;
+
+  procedure Out(const T, ALink: string);
+  begin
+    if T = '' then Exit;
+    if ALink = '' then B.Text(T) else B.Link(T, ALink);
+  end;
+
+begin
+  B.Bold(ABold);
+  for st := Low(st) to High(st) do
+  begin
+    SetLength(depth[st], Count + 1);
+    active[st] := 0;
+  end;
+  for k := 0 to MatchCount - 1 do
+    with Matches[k] do
+    begin
+      Inc(depth[Style][First + 1]);
+      Dec(depth[Style][Last]);
+    end;
+  for k := 0 to Count - 1 do
+  begin
+    for st := Low(st) to High(st) do Inc(active[st], depth[st][k]);
+    B.Bold(ABold or (active[fsBold] > 0)).Italic(active[fsItalic] > 0)
+      .StrikeOut(active[fsStrikeOut] > 0);
+    with Pieces[k] do
+      case Kind of
+        pkText: Out(Text, Link);
+        pkDelim: if Count > 0 then Out(StringOfChar(Ch, Count), Link);
+        pkCode:
+          begin
+            B.Font(CodeFont).Highlight(CodeShade);
+            Out(Text, Link);
+            B.Font('').Highlight(clNone);
+          end;
+        pkImage:
+          // the builder links text only: a picture inside a link keeps the picture
+          if not AddLocalImage(B, AFileName, Target) then Out(Text, Link);
+      end;
+  end;
+end;
+
+{ ABase, ATotal: where S starts in the file and the file's length, in characters,
+  for the progress reported inside a long line. }
+procedure ReadInline(B: TTyRichBuilder; const S, AFileName: string; ABold: Boolean;
+  AContext: TTyRichFormatContext; ABase, ATotal: Int64);
+var
+  reader: TInlineReader;
+begin
+  reader := TInlineReader.Create;
+  try
+    reader.S := S;
+    reader.Top := -1;
+    reader.Context := AContext;
+    reader.Base := ABase;
+    reader.Total := Max(ATotal, ABase + 2);
+    reader.NoCloser := TBits.Create(256);
+    reader.MatchBrackets;
+    reader.Scan(1, Length(S), '');
+    reader.FlushText('');
+    reader.Emphasis(-1);
+    reader.Emit(B, AFileName, ABold);
+  finally
+    reader.Free;
+  end;
 end;
 
 { The outer pipes are optional. Protect an escaped pipe even in a code span:
@@ -276,19 +587,63 @@ begin
   end;
 end;
 
+function IsThematicBreak(const T: string): Boolean;
+var
+  c: Char;
+  n: Integer;
+begin
+  n := 0;
+  for c in T do
+    if c = T[1] then Inc(n)
+    else if not (c in [' ', #9]) then Exit(False);
+  Result := n >= 3;
+end;
+
+{ T (without leading whitespace) starts a block: a heading, a quote, a list item,
+  a fence or a thematic break. The result is where a backslash makes it text
+  (0: not a block): before the marker, or before the dot of "12." and "a.". }
+function BlockMarker(const T: string): Integer;
+var
+  n, p: Integer;
+begin
+  Result := 0;
+  if T = '' then Exit;
+  n := RunLength(T, 1, T[1]);
+  case T[1] of
+    '#': if (n <= High(HeadingSize)) and ((n = Length(T)) or (T[n + 1] in [' ', #9])) then Exit(1);
+    '>': Exit(1);
+    '~': if n >= 3 then Exit(1);
+    #96: if (n >= 3) and (PosEx(#96, T, n + 1) = 0) then Exit(1);
+  end;
+  if (T[1] in ['-', '+', '*']) and (Length(T) > 1) and (T[2] in [' ', #9]) then Exit(1);
+  if (T[1] in ['-', '*', '_']) and IsThematicBreak(T) then Exit(1);
+  // the reader's ordered items: up to nine digits, or one letter (the example's
+  // own extension), then the marker and a space
+  p := 1;
+  while (p <= Length(T)) and (T[p] in ['0'..'9']) do Inc(p);
+  if (p = 1) and (T[1] in Letters) then
+  begin
+    if (Length(T) >= 3) and (T[2] = '.') and (T[3] in [' ', #9]) then Result := 2;
+  end
+  else if (p > 1) and (p <= 10) and (p < Length(T)) and (T[p] in ['.', ')']) and
+     (T[p + 1] in [' ', #9]) then Result := p;
+end;
+
 procedure TMarkdownFormat.Load(AStream: TStream; ABuilder: TTyRichBuilder;
   AContext: TTyRichFormatContext);
 var
-  lines, cells: TStringList;
+  lines, cells, others: TStringList;
   i, n, heading, level: Integer;
   indents: array[0..CTyMaxListLevel] of Integer;
+  offsets: array of Int64;   // where each line starts, in characters
+  total, base: Int64;
   first, quote: Boolean;
-  s, next: string;
+  s, next, joined: string;
 
   procedure Advance;
   begin
     Inc(i);
-    if (i mod 128 = 0) and not AContext.Progress(i, lines.Count) then Abort;
+    if (i mod 128 = 0) and not AContext.Progress(offsets[i], total) then Abort;
   end;
 
   procedure ReadFence(C: Char; Width: Integer);
@@ -312,6 +667,14 @@ var
     end;
   end;
 
+  { T, the text of line AAt - 1, and the line AAt make a table's head. }
+  function TableStarts(const T: string; AAt: Integer): Boolean;
+  begin
+    Result := (AAt < lines.Count) and (Pos('|', T) > 0) and
+      SplitRow(Trim(lines[AAt]), cells) and IsDivider(cells) and
+      SplitRow(Trim(T), others) and (others.Count = cells.Count);
+  end;
+
   function ReadTable: Boolean;
   var
     cols, col: Integer;
@@ -330,7 +693,9 @@ var
       for col := 0 to cols - 1 do
       begin
         ABuilder.Cell.Reset;
-        if col < cells.Count then ReadInline(ABuilder, cells[col], AContext.FileName, header);
+        if col < cells.Count then
+          ReadInline(ABuilder, cells[col], AContext.FileName, header, AContext,
+            offsets[i - 1], total);
       end;
       header := False;
       if (i >= lines.Count) or not SplitRow(Trim(lines[i]), cells) then Break;
@@ -377,9 +742,18 @@ var
 begin
   lines := TStringList.Create;
   cells := TStringList.Create;
+  others := TStringList.Create;
   try
     lines.Text := AContext.ReadAllText(AStream);
-    if not AContext.Progress(0, lines.Count) then Abort;
+    SetLength(offsets, lines.Count + 1);
+    total := 0;
+    for i := 0 to lines.Count - 1 do
+    begin
+      offsets[i] := total;
+      Inc(total, Length(lines[i]) + 1);
+    end;
+    offsets[lines.Count] := total;
+    if not AContext.Progress(0, total) then Abort;
     first := True;
     level := 0;
     indents[0] := 0;
@@ -387,6 +761,7 @@ begin
     while i < lines.Count do
     begin
       s := TrimLeft(lines[i]);
+      base := offsets[i];
       Advance;
       if s = '' then Continue;
       if not first then ABuilder.Paragraph;
@@ -418,17 +793,31 @@ begin
           s := TrimLeft(Copy(s, n + 1, MaxInt));
         end;
       end;
-      while (i < lines.Count) and (Trim(lines[i]) <> '') and HardBreak(s) do
-      begin
-        next := TrimLeft(lines[i]);
-        if quote and (next[1] = '>') then next := TrimLeft(Copy(next, 2, MaxInt));
-        s := s + #10 + next;
-        Advance;
-      end;
-      ReadInline(ABuilder, TrimRight(s), AContext.FileName, heading <> 0);
+      if heading <> 0 then
+        // a heading is one line; the writer continues it only after a hard break
+        while (i < lines.Count) and (Trim(lines[i]) <> '') and HardBreak(s) do
+        begin
+          s := s + #10 + TrimLeft(lines[i]);
+          Advance;
+        end
+      else
+        // the following lines continue the paragraph (a list item's, a quote's,
+        // lazily too) until a blank line or a line that starts a block
+        while i < lines.Count do
+        begin
+          next := TrimLeft(lines[i]);
+          if quote and (next <> '') and (next[1] = '>') then next := TrimLeft(Copy(next, 2, MaxInt));
+          if (next = '') or (BlockMarker(next) > 0) or TableStarts(next, i + 1) then Break;
+          joined := s;
+          if HardBreak(joined) then s := joined + #10 + next
+          else s := TrimRight(s) + ' ' + next;
+          Advance;
+        end;
+      ReadInline(ABuilder, TrimRight(s), AContext.FileName, heading <> 0, AContext, base, total);
     end;
-    if not AContext.Progress(i, lines.Count) then Abort;
+    if not AContext.Progress(total, total) then Abort;
   finally
+    others.Free;
     cells.Free;
     lines.Free;
   end;
@@ -458,7 +847,23 @@ type
     FCode, FBold, FTable, FHeader, FList, FLastList, FWritten, FLinkOpen: Boolean;
     FColumns, FCell, FImage: Integer;
     FMarkStart: array[TFontStyle] of Integer;
+    { The styles a link's part was opened under (their marks are outside it), and
+      whether its end waits for a next link to the same address to continue it. }
+    FLinkStyles: TFontStyles;
+    FLinkPending: Boolean;
+    { The code span written last: where it starts in FLine, where it ends (-1: not
+      the last thing written) and its text. }
+    FCodeStart, FCodeEnd: Integer;
+    FCodeText: string;
+    { Where the lines after the paragraph's line breaks start in FLine. }
+    FLineStarts: array of Integer;
+    FLineStartCount: Integer;
+    { The pair of marks closed last: where its opening and closing delimiters are. }
+    FPairOpen, FPairClose, FPairLen: Integer;
     procedure WriteLine(const S: string; ASeparate: Boolean);
+    procedure Shift(APos, ALength: Integer);
+    procedure Protect(AStart: Integer);
+    procedure SettleLink;
     procedure SetMarks(AStyles: TFontStyles);
     procedure FormatRun(const AChar: TTyRichCharInfo);
     procedure FinishLinkPart;
@@ -533,6 +938,9 @@ begin
   FBold := FHeader;
   FCode := False;
   FList := False;
+  FCodeEnd := -1;
+  FLineStartCount := 0;
+  FPairLen := 0;
   if FTable and (FLine <> '') then FLine := FLine + ' ';
   if FTable then Exit;
   FList := APara.ListKind <> nsNone;
@@ -560,25 +968,24 @@ end;
 procedure TMarkdownWriter.EndParagraph;
 var
   fence: string;
-  p: Integer;
+  k: Integer;
 begin
+  SettleLink;
   FinishLinkPart;
   SetMarks([]);
+  FCodeEnd := -1;
   if FTable then Exit;
   if FCode then
   begin
     fence := Ticks(FLine, 3);
     FLine := fence + #10 + FLine + #10 + fence;
   end
-  else if (FPrefix = '') and (FLine <> '') then
+  else
   begin
-    // A paragraph of literal text must not turn into a block marker.
-    p := 1;
-    while (p <= Length(FLine)) and (FLine[p] in ['0'..'9']) do Inc(p);
-    if (FLine[1] in Letters) and (Length(FLine) > 1) and (FLine[2] = '.') then p := 2;
-    if (FLine[1] in ['#', '>']) or StartsStr('- ', FLine) or StartsStr('+ ', FLine) or
-       ((p > 1) and (p < Length(FLine)) and (FLine[p] in ['.', ')']) and
-        (FLine[p + 1] = ' ')) then Insert('\', FLine, p);
+    // Literal text must not turn into a block marker, at the start of the paragraph
+    // or of a line after a line break (the last first, so the places stay valid).
+    for k := FLineStartCount - 1 downto 0 do Protect(FLineStarts[k]);
+    if FPrefix = '' then Protect(1);
   end;
   if (FLine <> '') or (FPrefix <> '') then
     WriteLine(FPrefix + FLine, not (FList and FLastList));
@@ -592,7 +999,7 @@ procedure TMarkdownWriter.SetMarks(AStyles: TFontStyles);
 const
   mark: array[TFontStyle] of string = ('**', '*', '', '~~');
 var
-  pos: Integer;
+  pos, k: Integer;
   style, closing: TFontStyle;
   delimiter: string;
 
@@ -629,35 +1036,101 @@ begin
     // Reopening the inner style after *** must not make four or five stars.
     if (closing in [fsBold, fsItalic]) and FollowsTripleStar(pos) then
       delimiter := StringOfChar('_', Length(delimiter));
+    // Stars right after the stars that close the pair before would make one run that
+    // closes nothing (**a\***c*): that pair becomes underscores (__a\*__*c*) where an
+    // underscore can open it.
+    if (delimiter[1] = '*') and (FPairLen > 0) and (pos = FPairClose + FPairLen) and
+       (FLine[FPairClose] = '*') and ((FPairOpen = 1) or
+        ((FLine[FPairOpen - 1] in [' ', #9, #10] + Punctuation) and
+         not (FLine[FPairOpen - 1] in ['*', '_', '\']))) then
+      for k := 0 to FPairLen - 1 do
+      begin
+        FLine[FPairOpen + k] := '_';
+        FLine[FPairClose + k] := '_';
+      end;
     Insert(delimiter, FLine, pos);
+    Shift(pos, Length(delimiter));
     FLine := FLine + delimiter;
+    FPairOpen := pos;
+    FPairLen := Length(delimiter);
+    FPairClose := Length(FLine) - FPairLen + 1;
     FMarkStart[closing] := 0;
   until False;
   for style in AStyles do
     if FMarkStart[style] = 0 then FMarkStart[style] := Length(FLine) + 1;
 end;
 
+{ A mark inserted at APos moves the places recorded after it. }
+procedure TMarkdownWriter.Shift(APos, ALength: Integer);
+var
+  k: Integer;
+begin
+  for k := 0 to FLineStartCount - 1 do
+    if FLineStarts[k] > APos then Inc(FLineStarts[k], ALength);
+  if FPairOpen >= APos then Inc(FPairOpen, ALength);
+  if FPairClose >= APos then Inc(FPairClose, ALength);
+end;
+
+{ Escape the block marker the line at AStart begins with, after its spaces. }
+procedure TMarkdownWriter.Protect(AStart: Integer);
+var
+  o, e, at: Integer;
+begin
+  o := AStart;
+  while (o <= Length(FLine)) and (FLine[o] in [' ', #9]) do Inc(o);
+  if o > Length(FLine) then Exit;
+  e := PosEx(#10, FLine, o);
+  if e = 0 then e := Length(FLine) + 1;
+  at := BlockMarker(Copy(FLine, o, e - o));
+  if (at = 0) and (FLine[o] = '#') then at := 1;
+  if at > 0 then Insert('\', FLine, o + at - 1);
+end;
+
+{ A link ended: unless a link to the same address follows at once (the reader
+  makes one per run of its text), write its end. }
+procedure TMarkdownWriter.SettleLink;
+begin
+  if not FLinkPending then Exit;
+  FLinkPending := False;
+  FinishLinkPart;
+  FLinkEnd := '';
+end;
+
 procedure TMarkdownWriter.FormatRun(const AChar: TTyRichCharInfo);
 var
   styles: TFontStyles;
 begin
-  if FLinkOpen then Exit;
+  SettleLink;
   styles := [];
   if AChar.Bold and not FBold then Include(styles, fsBold);
   if AChar.Italic then Include(styles, fsItalic);
   if AChar.StrikeOut then Include(styles, fsStrikeOut);
+  if FLinkOpen then
+  begin
+    // more styles open inside the link and close before its end
+    if FLinkStyles <= styles then
+    begin
+      SetMarks(styles);
+      Exit;
+    end;
+    // a style the link was opened under ends inside it: continue in another part
+    FinishLinkPart;
+  end;
   SetMarks(styles);
   // Open on the first actual run of each paragraph, using its own format.
   if FLinkEnd <> '' then
   begin
     FLine := FLine + '[';
     FLinkOpen := True;
+    FLinkStyles := styles;
   end;
 end;
 
 procedure TMarkdownWriter.Text(const S: string; const AChar: TTyRichCharInfo);
 var
   tick, code: string;
+  merge: Boolean;
+  style: TFontStyle;
 begin
   if S = '' then Exit;
   if FCode and (FLine = '') and not SameText(AChar.FontName, CodeFont) then FCode := False;
@@ -669,18 +1142,32 @@ begin
   FormatRun(AChar);
   if SameText(AChar.FontName, CodeFont) and (AChar.Highlight = CodeShade) then
   begin
-    tick := Ticks(S, 1);
-    code := S;
-    if (S[1] = #96) or (S[Length(S)] = #96) or
-       ((S[1] = ' ') and (S[Length(S)] = ' ') and (Trim(S) <> '')) then
+    // Code right after code, nothing between and no mark starting here: one span
+    // (two spans side by side would read back as one with backticks in it).
+    merge := FCodeEnd = Length(FLine);
+    for style := Low(style) to High(style) do
+      if FMarkStart[style] = Length(FLine) + 1 then merge := False;
+    if merge then
+    begin
+      SetLength(FLine, FCodeStart - 1);
+      FCodeText := FCodeText + S;
+    end
+    else FCodeText := S;
+    FCodeStart := Length(FLine) + 1;
+    tick := Ticks(FCodeText, 1);
+    code := FCodeText;
+    if (code[1] = #96) or (code[Length(code)] = #96) or
+       ((code[1] = ' ') and (code[Length(code)] = ' ') and (Trim(code) <> '')) then
       code := ' ' + code + ' ';
     FLine := FLine + tick + code + tick;
+    FCodeEnd := Length(FLine);
   end
   else FLine := FLine + Escaped(S, ['\', '*', '_', '~', '[', ']', #96]);
 end;
 
 procedure TMarkdownWriter.LineBreak;
 begin
+  SettleLink;
   if FTable then FLine := FLine + ' '
   else if FCode then FLine := FLine + #10
   else
@@ -688,26 +1175,47 @@ begin
     FLine := FLine + '  '#10;
     if FPrefix = '> ' then FLine := FLine + FPrefix
     else if FList then FLine := FLine + StringOfChar(' ', Length(FPrefix));
+    if FLineStartCount = Length(FLineStarts) then
+      SetLength(FLineStarts, FLineStartCount * 2 + 4);
+    FLineStarts[FLineStartCount] := Length(FLine) + 1;
+    Inc(FLineStartCount);
   end;
 end;
 
 procedure TMarkdownWriter.BeginLink(const AURL: string);
+var
+  linkEnd: string;
 begin
-  if EndsStr('!', FLine) then Insert('\', FLine, Length(FLine));  // not an image
-  FLinkEnd := '](' + Escaped(AURL, ['\', '(', ')']) + ')';
+  linkEnd := '](' + Escaped(AURL, ['\', '(', ')']) + ')';
+  if FLinkPending and (linkEnd = FLinkEnd) then
+  begin
+    FLinkPending := False;  // the same link goes on
+    Exit;
+  end;
+  SettleLink;
+  if EndsStr('!', FLine) then
+  begin
+    Insert('\', FLine, Length(FLine));  // not an image
+    Shift(Length(FLine) - 1, 1);
+  end;
+  FLinkEnd := linkEnd;
 end;
 
 { A field can span paragraphs. Write one complete link per nonempty part. }
 procedure TMarkdownWriter.FinishLinkPart;
 begin
-  if FLinkOpen then FLine := FLine + FLinkEnd;
+  if FLinkOpen then
+  begin
+    SetMarks(FLinkStyles);  // close the marks opened inside
+    FLine := FLine + FLinkEnd;
+  end;
   FLinkOpen := False;
 end;
 
 procedure TMarkdownWriter.EndLink;
 begin
-  FinishLinkPart;
-  FLinkEnd := '';
+  if FLinkOpen then FLinkPending := True
+  else FLinkEnd := '';
 end;
 
 procedure TMarkdownWriter.Opaque(const AInfo: TTyRichOpaqueInfo);
@@ -733,6 +1241,8 @@ procedure TMarkdownWriter.EndCell;
 begin
   FRow := FRow + '| ' + StringReplace(FLine, '|', '\|', [rfReplaceAll]) + ' ';
   FLine := '';
+  FCodeEnd := -1;
+  FPairLen := 0;
   Inc(FCell);
 end;
 

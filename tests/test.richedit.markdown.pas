@@ -16,10 +16,15 @@ type
   private
     FRich: TTyRichEdit;
     FDir: string;
+    FInLine: Boolean;
     procedure CancelAfterPicture(Sender: TObject; ADone, ATotal: Int64; var ACancel: Boolean);
     procedure FailAfterPictures(Sender: TObject; ADone, ATotal: Int64; var ACancel: Boolean);
+    procedure CancelInLine(Sender: TObject; ADone, ATotal: Int64; var ACancel: Boolean);
     procedure LoadText(const S: string);
     function ExportText: string;
+    function Paragraphs: string;
+    procedure CheckStyles(const AWhat: string; AFrom, ATo: Integer; AStyles: TFontStyles);
+    procedure CheckLinkWithStyles;
     function RoundTrip(const S: string): string;
   protected
     procedure SetUp; override;
@@ -39,19 +44,29 @@ type
     procedure TestOnlyLocalPicturesAreRead;
     procedure TestCancelledSaveRemovesNewPicture;
     procedure TestFailedSaveKeepsExistingReusedAndChangedPictures;
+    procedure TestWrappedLinesAreOneParagraph;
+    procedure TestInlineMarkupInLinkText;
+    procedure TestUnclosedDelimitersStayText;
+    procedure TestEmphasisStylesPerCharacter;
+    procedure TestLongBracketLinesAreLinear;
+    procedure TestCancelInsideALongLine;
+    procedure TestAdjacentCodeRunsStayOneSpan;
+    procedure TestIndentedMarkerStaysText;
+    procedure TestTightItemEndingInSpaces;
   end;
 
 implementation
 
 uses
-  StrUtils, tyControls.RichEdit.Builder, tyControls.RichEdit.Formats,
-  tyControls.RichEdit.Visitor, umarkdown;
+  StrUtils, DateUtils, tyControls.RichEdit.Builder, tyControls.RichEdit.Formats,
+  tyControls.RichEdit.Visitor, urichmarkup, umarkdown;
 
 type
   TCheckContent = class(TTyRichVisitor)
     Pictures, Breaks, Cells, Lists, Links: Integer;
-    HasHeader, HasBoth, HasCode, HasStrike: Boolean;
-    URL: string;
+    HasHeader, HasBoth, HasCode, HasStrike, InLink: Boolean;
+    URL, Paras, Linked, Code, Styles: string;
+    procedure EndLink; override;
     procedure BeginParagraph(const APara: TTyRichParaInfo); override;
     procedure Text(const S: string; const AChar: TTyRichCharInfo); override;
     procedure Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo); override;
@@ -63,10 +78,23 @@ type
 procedure TCheckContent.BeginParagraph(const APara: TTyRichParaInfo);
 begin
   if APara.ListMarker <> '' then Inc(Lists);
+  if Paras <> '' then Paras := Paras + '|';
+  Paras := Paras + '<';
+end;
+
+procedure TCheckContent.EndLink;
+begin
+  InLink := False;
 end;
 
 procedure TCheckContent.Text(const S: string; const AChar: TTyRichCharInfo);
 begin
+  Paras := Paras + S;
+  if InLink then Linked := Linked + S;
+  // one letter per (ASCII) character: - plain, b bold, i italic, B both
+  Styles := Styles + StringOfChar(
+    '-biB'[1 + Ord(AChar.Bold) + 2 * Ord(AChar.Italic)], Length(S));
+  if SameText(AChar.FontName, CodeFont) then Code := Code + S;
   if S = 'Name' then HasHeader := AChar.Bold;
   if S = 'both' then HasBoth := AChar.Bold and AChar.Italic;
   if S = 'x*y' then HasCode := (AChar.Highlight <> clDefault) and not AChar.Italic;
@@ -81,6 +109,7 @@ end;
 procedure TCheckContent.LineBreak;
 begin
   Inc(Breaks);
+  Paras := Paras + '/';
 end;
 
 procedure TCheckContent.BeginCell(const ACell: TTyRichCellInfo);
@@ -92,6 +121,7 @@ procedure TCheckContent.BeginLink(const AURL: string);
 begin
   Inc(Links);
   URL := AURL;
+  InLink := True;
 end;
 
 function FileBytes(const AName: string): string;
@@ -185,6 +215,34 @@ begin
   AssertEquals('the second export', Result, ExportText);
 end;
 
+{ The paragraphs as '<' + text, joined by '|'; a line break is '/'. }
+function TTyRichMarkdownTest.Paragraphs: string;
+var
+  probe: TCheckContent;
+begin
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    Result := probe.Paras;
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.CheckStyles(const AWhat: string; AFrom, ATo: Integer;
+  AStyles: TFontStyles);
+var
+  i: Integer;
+begin
+  for i := AFrom to ATo do
+  begin
+    FRich.SelStart := i;
+    FRich.SelLength := 1;
+    AssertTrue(Format('%s: the style of character %d', [AWhat, i]),
+      FRich.SelAttributes.Style * [fsBold, fsItalic, fsStrikeOut] = AStyles);
+  end;
+end;
+
 procedure MakePng(const AName: string);
 var
   png: TPortableNetworkGraphic;
@@ -263,9 +321,9 @@ procedure TTyRichMarkdownTest.TestMixedEmphasisAndLiteralDelimiters;
 var
   s: string;
 begin
-  s := RoundTrip('***both*** and *one **two** three* and **[a\]b](https://e/x)**'#10 +
-    '\*plain\* \\ \[literal\] ' + #96#96'one ' + #96' two' + #96#96#10 +
-    '\# text'#10'\- text'#10'1\. text'#10'\![link](https://example.org)'#10'last\');
+  s := RoundTrip('***both*** and *one **two** three* and **[a\]b](https://e/x)**'#10#10 +
+    '\*plain\* \\ \[literal\] ' + #96#96'one ' + #96' two' + #96#96#10#10 +
+    '\# text'#10#10'\- text'#10#10'1\. text'#10#10'\![link](https://example.org)'#10#10'last\');
   AssertTrue('inner bold', Pos('**two**', s) > 0);
   AssertTrue('literal stars', Pos('\*plain\*', s) > 0);
   AssertTrue('literal backtick', Pos('one ' + #96' two', s) > 0);
@@ -540,6 +598,235 @@ begin
   AssertEquals('changed during save', 'changed', FileBytes(FDir + 'image-3.png'));
   AssertEquals('replacement with identical bytes', original, FileBytes(FDir + 'image-5.png'));
   AssertFalse('unchanged new picture rolled back', FileExists(FDir + 'image-4.png'));
+end;
+
+procedure TTyRichMarkdownTest.TestWrappedLinesAreOneParagraph;
+var
+  probe: TCheckContent;
+begin
+  LoadText('This is one'#10'paragraph wrapped'#10'at 80 columns.'#10);
+  AssertEquals('a wrapped paragraph', '<This is one paragraph wrapped at 80 columns.', Paragraphs);
+  LoadText('- first item'#10'  wraps here'#10'and lazily'#10'- second'#10);
+  AssertEquals('a wrapped list item', '<first item wraps here and lazily|<second', Paragraphs);
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('two items', 2, probe.Lists);
+  finally
+    probe.Free;
+  end;
+  LoadText('> a'#10'> b'#10'c'#10#10'after');
+  AssertEquals('a wrapped quote', '<a b c|<after', Paragraphs);
+  LoadText('one  '#10'two\'#10'three'#10'four');
+  AssertEquals('hard breaks stay line breaks', '<one/two/three four', Paragraphs);
+  LoadText('# Title'#10'text'#10'> quote'#10'more'#10'1. item'#10'```'#10'code'#10'```');
+  AssertEquals('blocks still interrupt a paragraph',
+    '<Title|<text|<quote more|<item|<code', Paragraphs);
+end;
+
+{ The text "bold and it after": "bold" bold, "it" italic, all but " after" a link to
+  https://e/x. }
+procedure TTyRichMarkdownTest.CheckLinkWithStyles;
+var
+  probe: TCheckContent;
+begin
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('the link text', '<bold and it after', probe.Paras);
+    AssertEquals('the styles', 'bbbb-----ii------', probe.Styles);
+    AssertEquals('the whole text linked', 'bold and it', probe.Linked);
+    AssertEquals('the target', 'https://e/x', probe.URL);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestInlineMarkupInLinkText;
+var
+  probe: TCheckContent;
+  s: string;
+begin
+  LoadText('[' + #96'TTyRichEdit'#96 + '](docs/controls/richedit.md)');
+  AssertEquals('the code text', '<TTyRichEdit', Paragraphs);
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('all of it linked', 'TTyRichEdit', probe.Linked);
+    AssertEquals('all of it code', 'TTyRichEdit', probe.Code);
+    AssertEquals('the target', 'docs/controls/richedit.md', probe.URL);
+  finally
+    probe.Free;
+  end;
+  AssertEquals('saved back as it was',
+    '[' + #96'TTyRichEdit'#96 + '](docs/controls/richedit.md)'#10, ExportText);
+  LoadText('[' + #96'code'#96 + ' and text](u)');
+  AssertEquals('code and text in one link saved back as it was',
+    '[' + #96'code'#96 + ' and text](u)'#10, ExportText);
+
+  LoadText('[**bold** and *it*](https://e/x) after');
+  CheckLinkWithStyles;
+  s := ExportText;
+  LoadText(s);
+  CheckLinkWithStyles;
+  AssertEquals('a stable export', s, ExportText);
+
+  MakePng(FDir + 'badge.png');
+  PutFile(FDir + 'badge.md', '[![build](badge.png)](https://e/ci)');
+  FRich.LoadFromFile(FDir + 'badge.md');
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('the badge is a picture', 1, probe.Pictures);
+    AssertEquals('no markup left as text', '<', probe.Paras);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestUnclosedDelimitersStayText;
+begin
+  LoadText('Use *args and **kwargs');
+  AssertEquals('the stars stay', '<Use *args and **kwargs', Paragraphs);
+  CheckStyles('no style', 0, Length('Use *args and **kwargs') - 1, []);
+  LoadText('_foo_bar');
+  AssertEquals('the underscores stay', '<_foo_bar', Paragraphs);
+  CheckStyles('no style', 0, 7, []);
+  LoadText('a ~~b and *c* d');
+  AssertEquals('an open strike stays text', '<a ~~b and c d', Paragraphs);
+  CheckStyles('before the italic', 0, 9, []);
+  CheckStyles('the closed italic', 10, 10, [fsItalic]);
+  CheckStyles('after the italic', 11, 12, []);
+  AssertEquals('the literal marks are written escaped', 'a \~\~b and *c* d'#10, ExportText);
+end;
+
+procedure TTyRichMarkdownTest.TestEmphasisStylesPerCharacter;
+begin
+  LoadText('***both** italic* and ***both* bold** and ~~**gone**~~');
+  AssertEquals('the text', '<both italic and both bold and gone', Paragraphs);
+  CheckStyles('both', 0, 3, [fsBold, fsItalic]);
+  CheckStyles(' italic', 4, 10, [fsItalic]);
+  CheckStyles(' and ', 11, 15, []);
+  CheckStyles('both', 16, 19, [fsBold, fsItalic]);
+  CheckStyles(' bold', 20, 24, [fsBold]);
+  CheckStyles(' and ', 25, 29, []);
+  CheckStyles('gone', 30, 33, [fsBold, fsStrikeOut]);
+end;
+
+procedure TTyRichMarkdownTest.TestLongBracketLinesAreLinear;
+const
+  Budget = 3000;  // ms; the linear reader needs well under a second
+var
+  start: TDateTime;
+  ms: Int64;
+  s: string;
+begin
+  s := StringOfChar('[', 200000);
+  start := Now;
+  LoadText(s);
+  ms := MilliSecondsBetween(Now, start);
+  AssertEquals('every bracket is text', 200000, Length(FRich.Text));
+  AssertTrue(Format('200,000 brackets read in %d ms', [ms]), ms < Budget);
+  s := DupeString('[a](b', 50000);
+  start := Now;
+  LoadText(s);
+  ms := MilliSecondsBetween(Now, start);
+  AssertEquals('every unclosed link is text', 250000, Length(FRich.Text));
+  AssertTrue(Format('50,000 unclosed links read in %d ms', [ms]), ms < Budget);
+end;
+
+procedure TTyRichMarkdownTest.CancelInLine(Sender: TObject; ADone, ATotal: Int64;
+  var ACancel: Boolean);
+begin
+  if (ADone > 0) and (ADone < ATotal) then
+  begin
+    FInLine := True;
+    ACancel := True;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestCancelInsideALongLine;
+begin
+  FRich.Text := 'old';
+  FRich.OnLoadProgress := @CancelInLine;
+  LoadText(DupeString('[a](b *c ', 100000));
+  AssertTrue('asked while the line was read', FInLine);
+  AssertEquals('the cancelled load leaves the document', 'old', FRich.Text);
+end;
+
+procedure TTyRichMarkdownTest.TestAdjacentCodeRunsStayOneSpan;
+var
+  b: TTyRichBuilder;
+  probe: TCheckContent;
+begin
+  b := TTyRichBuilder.Create;
+  try
+    b.Text('x ').Font(CodeFont).Highlight(CodeShade).Text('a').Underline.Text('b')
+      .Underline(False).Font('').Highlight(clNone).Text(' y');
+    FRich.SetContent(b);
+  finally
+    b.Free;
+  end;
+  LoadText(ExportText);
+  AssertEquals('the text', '<x ab y', Paragraphs);
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('both runs are code', 'ab', probe.Code);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestIndentedMarkerStaysText;
+var
+  b: TTyRichBuilder;
+  probe: TCheckContent;
+begin
+  b := TTyRichBuilder.Create;
+  try
+    b.Text('  # not a heading').Paragraph.Text('  - not a list').Paragraph
+      .Text('  12. not a number').Paragraph.Text('a'#10'# b'#10'  - c');
+    FRich.SetContent(b);
+  finally
+    b.Free;
+  end;
+  LoadText(ExportText);
+  AssertEquals('the text, as paragraphs',
+    '<# not a heading|<- not a list|<12. not a number|<a/# b/- c', Paragraphs);
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('no list', 0, probe.Lists);
+  finally
+    probe.Free;
+  end;
+  FRich.SelStart := 0;
+  FRich.SelLength := 1;
+  AssertFalse('not a heading', fsBold in FRich.SelAttributes.Style);
+end;
+
+procedure TTyRichMarkdownTest.TestTightItemEndingInSpaces;
+var
+  b: TTyRichBuilder;
+  probe: TCheckContent;
+begin
+  b := TTyRichBuilder.Create;
+  try
+    b.Bullet(0).Text('a  ').Paragraph.Bullet(0).Text('b');
+    FRich.SetContent(b);
+  finally
+    b.Free;
+  end;
+  LoadText(ExportText);
+  AssertEquals('two items', '<a|<b', Paragraphs);
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('both are items', 2, probe.Lists);
+  finally
+    probe.Free;
+  end;
 end;
 
 initialization
