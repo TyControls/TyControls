@@ -9,7 +9,7 @@ unit tyControls.Print.RichEdit.Preview;
 interface
 
 uses
-  Classes, SysUtils, Types, tyControls.Component, tyControls.RichEdit,
+  Classes, SysUtils, Types, tyControls.Component, tyControls.RichEdit, tyControls.Painter,
   tyControls.Print.Dialogs, tyControls.Print.RichEdit;
 
 type
@@ -60,7 +60,7 @@ implementation
 uses
   Math, Graphics, Controls, Forms, Dialogs, LCLType, Printers, OSPrinters, PrintersDlgs,
   BGRABitmap, BGRABitmapTypes, tyControls.Dialogs, tyControls.TyLabel, tyControls.Button,
-  tyControls.SpinEdit, tyControls.ScrollBox, tyControls.GlyphButtons, tyControls.Icons.Lucide,
+  tyControls.SpinEdit, tyControls.ScrollBox, tyControls.GlyphButtons,
   tyControls.StrConsts, tyControls.Print.StrConsts;
 
 constructor TTyRichEditPrinter.Create(AOwner: TComponent);
@@ -323,14 +323,15 @@ begin
 end;
 
 constructor TRichPreview.CreateFor(AJob: TTyRichEditPrinter);
-  function Icon(const AGlyph, AHint: string): TTyGlyphButton;
+  function ToolButton(AKind: TTyGlyphKind; const AHint: string;
+    const ACaption: string = ''): TTyGlyphButton;
   begin
     Result := TTyGlyphButton.Create(Self);
     Result.Parent := Self;
     Result.StyleClass := 'ghost';
-    Result.IconFont := TyLucideFont;
-    Result.GlyphName := AGlyph;
-    Result.ShowCaption := False;
+    Result.GlyphKind := AKind;
+    Result.Caption := ACaption;
+    Result.ShowCaption := ACaption <> '';
     Result.Hint := AHint;
     Result.ShowHint := True;
     Result.OnClick := @Command;
@@ -357,7 +358,7 @@ begin
   ClientWidth := Min(Px(1000), Screen.WorkAreaWidth - Px(40));
   ClientHeight := Min(Px(800), Screen.WorkAreaHeight - Px(48));
 
-  FPrev := Icon(TyIconChevronLeft, rsPrnPreviousPage);
+  FPrev := ToolButton(tgChevronLeft, rsPrnPreviousPage);
   FNumber := TTySpinEdit.Create(Self);
   FNumber.Parent := Self;
   FNumber.MinValue := 1;
@@ -366,13 +367,13 @@ begin
   FNumber.OnChange := @PageChanged;
   FTotal := TTyLabel.Create(Self);
   FTotal.Parent := Self;
-  FNext := Icon(TyIconChevronRight, rsPrnNextPage);
+  FNext := ToolButton(tgChevronRight, rsPrnNextPage);
 
-  FMinus := Icon(TyIconMinus, rsRichActZoomOutHint);
+  FMinus := ToolButton(tgNone, rsRichActZoomOutHint, '−');
   FZoom := TextButton('100%');
   FZoom.Hint := rsRichActZoomResetHint;
   FZoom.ShowHint := True;
-  FPlus := Icon(TyIconPlus, rsRichActZoomInHint);
+  FPlus := ToolButton(tgNone, rsRichActZoomInHint, '+');
   FFitPage := TextButton(rsPrnFitPage);
   FFitWidth := TextButton(rsPrnFitWidth);
 
