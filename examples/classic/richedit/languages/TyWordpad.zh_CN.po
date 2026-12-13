@@ -1809,6 +1809,15 @@ msgstr "已从可用应用列表移除 TyWordpad。"
 msgid "TyWordpad is an RTF editor built with TyControls %s."
 msgstr "TyWordpad 是使用 TyControls %s 开发的 RTF 编辑器。"
 
+#: umain.rsrecentmissing
+#, object-pascal-format
+msgid "\"%s\" no longer exists. Remove it from the recent files?"
+msgstr "“%s”已不存在。要从最近使用的文件中移除吗？"
+
+#: umain.rsstillunsaved
+msgid "Only a copy was exported: the document itself still has unsaved changes. Save it as RTF to keep everything, or choose not to save it."
+msgstr "只导出了一份副本，文档本身仍有未保存的修改。请另存为 RTF 以保留全部内容，或选择不保存。"
+
 #: uwordpadsession.rsconflict
 msgid "The file changed while it was being saved. Your changes are still open."
 msgstr "文件在保存过程中发生了变化。你的修改仍保留在编辑器里。"
@@ -1820,6 +1829,14 @@ msgstr "恢复副本不完整或已损坏。"
 #: uwordpadsession.rsinuse
 msgid "This recovery copy is already in use."
 msgstr "此恢复副本正在使用中。"
+
+#: uwordpadsession.rsendsessionkeep
+msgid "TyWordpad has unsaved changes. Keep a recovery copy of them and let the session end? Choose No to stay and save your work."
+msgstr "TyWordpad 有未保存的修改。要保留一份恢复副本并继续注销或关机吗？选择“否”可留下来保存你的工作。"
+
+#: uwordpadsession.rsendsessionlose
+msgid "TyWordpad cannot keep your unsaved changes. Let the session end and lose them? Choose No to stay and save your work."
+msgstr "TyWordpad 无法保留你未保存的修改。要继续注销或关机并放弃这些修改吗？选择“否”可留下来保存你的工作。"
 
 #: uwordpadassociation.rsregistrationerror
 msgid "Windows could not update the list of applications."

@@ -180,7 +180,7 @@ function Shoot($name, $stageDir, $exe) {
   if ($beforeSteps.ContainsKey($name)) { $env:TY_GALLERY_BEFORE = $beforeSteps[$name] } else { $env:TY_GALLERY_BEFORE = '' }
   if ($viewSteps.ContainsKey($name)) { $env:TY_GALLERY_VIEWS = ($viewSteps[$name] -join '|') } else { $env:TY_GALLERY_VIEWS = '' }
   try {
-    $p = Start-Process $exe.FullName -ArgumentList '--lang=en' -WorkingDirectory $exe.DirectoryName -PassThru
+    $p = Start-Process $exe.FullName -ArgumentList (@('--lang=en') + @(if ($name -eq 'richedit') { '--defaults' })) -WorkingDirectory $exe.DirectoryName -PassThru
     if (-not $p.WaitForExit($Timeout * 1000)) {
       Stop-Process -Id $p.Id -Force
       Write-Warning "${name}: still running after $Timeout s, stopped"

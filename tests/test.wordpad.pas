@@ -13,7 +13,11 @@ type
     Dir, Doc: string;
     S: TWordpadSession;
     R: TTyRichEdit;
+    FAnswer: Boolean;
+    FAsked: Integer;
     procedure WriteDoc(const AText: string);
+    function Ask(const AQuestion: string; ADefaultYes: Boolean): Boolean;
+    function Files: string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -24,6 +28,12 @@ type
     procedure TruncatedRecoveryKeepsCurrentDocument;
     procedure SettingsAndHistory;
     procedure LossySaveAsksForEveryFormatButRtf;
+    procedure DefaultsReadAndWriteNothing;
+    procedure EndSessionKeepsAFinalCopy;
+    procedure EndSessionAsksWithoutRecovery;
+    procedure EndSessionWithoutChanges;
+    procedure ForgetMissingRecentFile;
+    procedure LossyQuestionReachesTheOwnFile;
   end;
 
 implementation
@@ -64,6 +74,37 @@ end;
 class function TFullFormat.Lossless: Boolean;
 begin
   Result := True;
+end;
+
+function TWordpadTest.Ask(const AQuestion: string; ADefaultYes: Boolean): Boolean;
+begin
+  AssertTrue('a question', AQuestion <> '');
+  Inc(FAsked);
+  Result := FAnswer;
+end;
+
+{ The names, sizes and times of the files in Dir. }
+function TWordpadTest.Files: string;
+var
+  sr: TSearchRec;
+  names: TStringList;
+begin
+  names := TStringList.Create;
+  try
+    if FindFirst(Dir + '*', faAnyFile, sr) = 0 then
+    try
+      repeat
+        if sr.Attr and faDirectory = 0 then
+          names.Add(Format('%s %d %d', [sr.Name, sr.Size, sr.Time]));
+      until FindNext(sr) <> 0;
+    finally
+      FindClose(sr);
+    end;
+    names.Sort;
+    Result := names.Text;
+  finally
+    names.Free;
+  end;
 end;
 
 procedure TWordpadTest.WriteDoc(const AText: string);
@@ -228,6 +269,123 @@ begin
     TyUnregisterRichFormat(TFullFormat);
     TyUnregisterRichFormat(TCsvFormat);
   end;
+end;
+
+procedure TWordpadTest.DefaultsReadAndWriteNothing;
+var
+  d: TWordpadSession;
+  before: string;
+begin
+  S.Prefs.WriteInteger('View', 'Zoom', 125);
+  S.SavePreferences;
+  S.Remember(Doc);
+  R.SelText := 'draft';
+  S.Snapshot(R, 'Old.rtf');
+  FreeAndNil(S);  // as after a crash: the draft stays
+  before := Files;
+  d := TWordpadSession.Create(Dir, True);
+  try
+    AssertTrue(d.Defaults);
+    AssertEquals('no saved setting is read', 100, d.Prefs.ReadInteger('View', 'Zoom', 100));
+    AssertEquals('no recent file is read', 0, d.Recent.Count);
+    AssertEquals('no recovery copy is offered', '', d.LastDraft);
+    d.Prefs.WriteInteger('View', 'Zoom', 150);
+    d.SavePreferences;
+    d.Remember(Dir + 'other.rtf');
+    d.Snapshot(R, 'New.rtf');
+    d.ForgetAll;
+    FAnswer := True;
+    AssertTrue('the session ends when the user agrees', d.EndSession(R, 'New.rtf', True, @Ask));
+    AssertEquals('asked, since no copy can be kept', 1, FAsked);
+  finally
+    d.Free;
+  end;
+  AssertEquals('nothing written', before, Files);
+end;
+
+procedure TWordpadTest.EndSessionKeepsAFinalCopy;
+var
+  other: TWordpadSession;
+  path: string;
+begin
+  R.SelText := 'unsaved';
+  FAnswer := False;
+  AssertTrue('the session may end', S.EndSession(R, 'Doc.rtf', True, @Ask));
+  AssertEquals('nothing asked while recovery is on', 0, FAsked);
+  FreeAndNil(S);  // the system ends the program: no Discard
+  other := TWordpadSession.Create(Dir);
+  try
+    path := other.LastDraft;
+    AssertTrue('a recovery copy', path <> '');
+    AssertEquals('Doc.rtf', other.DraftName(path));
+    R.Clear;
+    other.Restore(R, path);
+    AssertEquals('unsaved', R.Text);
+    other.Discard;
+  finally
+    other.Free;
+  end;
+end;
+
+procedure TWordpadTest.EndSessionAsksWithoutRecovery;
+var
+  other: TWordpadSession;
+begin
+  R.SelText := 'unsaved';
+  FAnswer := False;
+  AssertFalse('a refusal cancels the session end', S.EndSession(R, '', False, @Ask));
+  AssertEquals('asked once', 1, FAsked);
+  FAnswer := True;
+  AssertTrue('agreed: the session may end', S.EndSession(R, '', False, @Ask));
+  AssertEquals('asked again', 2, FAsked);
+  FreeAndNil(S);
+  other := TWordpadSession.Create(Dir);
+  try
+    AssertTrue('a recovery copy after the agreement', other.LastDraft <> '');
+    other.DeleteDraft(other.LastDraft);
+  finally
+    other.Free;
+  end;
+end;
+
+procedure TWordpadTest.EndSessionWithoutChanges;
+var
+  other: TWordpadSession;
+begin
+  AssertTrue(S.EndSession(R, '', False, @Ask));
+  AssertEquals('nothing to ask', 0, FAsked);
+  FreeAndNil(S);
+  other := TWordpadSession.Create(Dir);
+  try
+    AssertEquals('no recovery copy', '', other.LastDraft);
+  finally
+    other.Free;
+  end;
+end;
+
+procedure TWordpadTest.ForgetMissingRecentFile;
+begin
+  S.Remember(Dir + 'a.rtf');
+  S.Remember(Dir + 'b.rtf');
+  S.Forget(Dir + 'a.rtf');
+  AssertEquals(1, S.Recent.Count);
+  AssertEquals(Dir + 'b.rtf', S.Recent[0]);
+  FreeAndNil(S);
+  S := TWordpadSession.Create(Dir);
+  AssertEquals('kept on disk', 1, S.Recent.Count);
+  AssertEquals(Dir + 'b.rtf', S.Recent[0]);
+end;
+
+procedure TWordpadTest.LossyQuestionReachesTheOwnFile;
+begin
+  AssertTrue('Markdown over its own file',
+    WordpadLossyQuestion(True, False, 'markdown', 'markdown') = wlqSaveAnyway);
+  // a .txt opened as text, edited with plain text turned off, saved over itself
+  AssertTrue('plain text over its own file',
+    WordpadLossyQuestion(True, False, 'text', 'text') = wlqSaveAnyway);
+  AssertTrue('another file', WordpadLossyQuestion(False, False, 'rtf', 'markdown') = wlqExportCopy);
+  AssertTrue('another format', WordpadLossyQuestion(True, False, 'rtf', 'markdown') = wlqExportCopy);
+  AssertTrue('an export', WordpadLossyQuestion(True, True, 'markdown', 'markdown') = wlqExportCopy);
 end;
 
 initialization

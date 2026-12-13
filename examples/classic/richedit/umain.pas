@@ -49,7 +49,11 @@ unit umain;
   - Settings covers recovery, history and editing. The example clipboard and
     spelling callbacks are opt-in under Samples. Format changes protection, visibility and baseline position.
     File > Page Setup, Printer Setup, Print Preview and Print share one TTyRichEditPrinter.
-  - With --demo, open the editable sample (ufeaturesample) on startup.
+  - With --demo, open the editable sample (ufeaturesample) on startup. With --defaults, start
+    from the default settings: no saved settings, recent files or recovery copy are read, and
+    nothing is written (the gallery pictures are taken this way).
+  - A logoff or shutdown closes no form: Application.OnQueryEndSession saves the preferences
+    and keeps a recovery copy of unsaved changes (uwordpadsession's EndSession).
   - View: zoom, wrap mode, read only, plain text, the ruler, the skins and their dark mode.
   The window, the menus, the tool bars and the actions are in umain.lfm; the code here is the
   application's part: files, the boxes, the status bar, the skin menu. }
@@ -603,7 +607,11 @@ type
     FQueued: Boolean;
     FOpening: Boolean;
     FSaveTypePicked: Boolean;
+    { The last WriteFile exported a copy: the document itself is still unsaved. }
+    FExported: Boolean;
     procedure LoadPreferences;
+    procedure AppQueryEndSession(var Cancel: Boolean);
+    function AskUser(const AQuestion: string; ADefaultYes: Boolean): Boolean;
     procedure SavePreferences;
     procedure RefreshHistory;
     procedure RefreshAfterClear(AData: PtrInt);
@@ -720,6 +728,8 @@ resourcestring
   rsUnregister = 'Remove TyWordpad from the Windows list of available applications?';
   rsRemoved = 'TyWordpad was removed from the list.';
   rsAbout = 'TyWordpad is an RTF editor built with TyControls %s.';
+  rsRecentMissing = '"%s" no longer exists. Remove it from the recent files?';
+  rsStillUnsaved = 'Only a copy was exported: the document itself still has unsaved changes. Save it as RTF to keep everything, or choose not to save it.';
 
 procedure TMainForm.FormCreate(Sender: TObject);
 var
@@ -746,12 +756,12 @@ begin
   DlgSave.Filter := TyRichFormatFilter(True);
   DlgSave.OnTypeChange := @SaveTypeChange;
   DlgSave.Options := DlgSave.Options + [ofOverwritePrompt, ofPathMustExist];
-  FSession := TWordpadSession.Create(GetAppConfigDir(False));
+  FSession := TWordpadSession.Create(GetAppConfigDir(False), Application.HasOption('defaults'));
   FTimer := TTimer.Create(Self);
   FTimer.Enabled := False;
   FTimer.OnTimer := @Snapshot;
   {$IFNDEF MSWINDOWS}MnuAssociations.Visible := False;{$ENDIF}
-  LoadPreferences;
+  if not FSession.Defaults then LoadPreferences;
   RefreshHistory;
   for i := Low(LineStyles) to High(LineStyles) do
     LineStyleBox.Items.Add(BorderStyleName(LineStyles[i]));
@@ -760,6 +770,7 @@ begin
   FBoxesAt := -1;
   FTableAt := -1;
   Application.AddOnIdleHandler(@AppIdle);
+  Application.AddOnQueryEndSessionHandler(@AppQueryEndSession);
   ShowCaret;
   ShowZoom;
   ShowTitle;
@@ -776,7 +787,7 @@ begin
     cmdFile := ParamStr(1);
   if cmdFile <> '' then QueueOpen(cmdFile)
   else if Application.HasOption('demo') then SampleClick(ActFeatures)
-  else if FTimer.Enabled then Application.QueueAsyncCall(@OfferRecovery, 0);
+  else if not FSession.Defaults then Application.QueueAsyncCall(@OfferRecovery, 0);
 end;
 
 procedure TMainForm.FormDestroy(Sender: TObject);
@@ -784,6 +795,7 @@ begin
   // (a queued open must not run on a form that is gone)
   Application.RemoveAsyncCalls(Self);
   Application.RemoveOnIdleHandler(@AppIdle);
+  Application.RemoveOnQueryEndSessionHandler(@AppQueryEndSession);
   if FTimer <> nil then FTimer.Enabled := False;
   FreeAndNil(FSession);
 end;
@@ -963,9 +975,25 @@ begin
 end;
 
 procedure TMainForm.RecentClick(Sender: TObject);
+var
+  path: string;
 begin
-  if TMenuItem(Sender).Tag < FSession.Recent.Count then
-    QueueOpen(FSession.Recent[TMenuItem(Sender).Tag]);
+  if TMenuItem(Sender).Tag >= FSession.Recent.Count then Exit;
+  path := FSession.Recent[TMenuItem(Sender).Tag];
+  // (before the question about the current document: there is nothing to open)
+  if not FileExists(path) then
+  begin
+    if TyMessageDlg(Format(rsRecentMissing, [path]), mtWarning, [mbYes, mbNo], 0, mbYes) <> mrYes then Exit;
+    try
+      FSession.Forget(path);
+    except
+      on E: Exception do Tell(Format(rsPrefsError, [E.Message]));
+    end;
+    // the clicked item belongs to the menu about to be rebuilt
+    Application.QueueAsyncCall(@RefreshAfterClear, 0);
+    Exit;
+  end;
+  QueueOpen(path);
 end;
 
 procedure TMainForm.ReloadClick(Sender: TObject);
@@ -1780,13 +1808,37 @@ begin
   case TyMessageDlg(rsSaveChanges, mtConfirmation, [mbYes, mbNo, mbCancel]) of
     mrYes:
       begin
+        FExported := False;
         ActSaveExecute(nil);
         Result := not Editor.Modified;
+        // an export to Markdown or HTML leaves the document unsaved: say why it stays open
+        if not Result and FExported then TyMessageDlg(rsStillUnsaved, mtInformation, [mbOK]);
       end;
     mrNo: Result := True;
   else
     Result := False;
   end;
+end;
+
+{ A logoff or shutdown asks the application, not its forms (no CloseQuery runs): keep the
+  preferences and the unsaved changes (a recovery copy, offered at the next start). }
+procedure TMainForm.AppQueryEndSession(var Cancel: Boolean);
+begin
+  if FWriting then
+  begin
+    Cancel := True;  // a save is running: let it finish first
+    Exit;
+  end;
+  SavePreferences;
+  Cancel := not FSession.EndSession(Editor, Editor.SourceFile, FTimer.Enabled, @AskUser);
+end;
+
+function TMainForm.AskUser(const AQuestion: string; ADefaultYes: Boolean): Boolean;
+var
+  button: TMsgDlgBtn;
+begin
+  if ADefaultYes then button := mbYes else button := mbNo;
+  Result := TyMessageDlg(AQuestion, mtWarning, [mbYes, mbNo], 0, button) = mrYes;
 end;
 
 procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
@@ -1940,7 +1992,7 @@ begin
     Editor.SourceFormatName);
   if lossy then
   begin
-    if original and not ACopy and (Editor.SourceFormatName = AFormat) and (AFormat <> 'text') then
+    if WordpadLossyQuestion(original, ACopy, Editor.SourceFormatName, AFormat) = wlqSaveAnyway then
     begin
       response := TyMessageDlg(rsLossy + LineEnding + rsLossySave, mtWarning, [mbYes, mbNo, mbCancel], 0, mbNo);
       if response = mrNo then Exit(SaveAs);
@@ -1973,6 +2025,7 @@ begin
       if ACopy then
       begin
         Editor.ExportToFile(APath, AFormat, @FSession.CheckTarget);
+        FExported := True;
         Tell(Format(rsExported, [APath]));
       end
       else

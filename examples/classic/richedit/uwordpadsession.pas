@@ -13,23 +13,32 @@ uses
 type
   EWordpadConflict = class(Exception);
 
+  { Asks the user AQuestion, Yes or No; ADefaultYes: the button Enter presses. }
+  TWordpadAsk = function(const AQuestion: string; ADefaultYes: Boolean): Boolean of object;
+
   TWordpadSession = class
   private
     FDir, FPath, FExpected, FDraft: string;
+    FDefaults: Boolean;
     FLock: TFileStream;
     FPrefs: TMemIniFile;
     FRecent: TStringList;
     function Claim(const APath: string): TFileStream;
     procedure SaveRecent;
   public
-    constructor Create(const ADir: string);
+    { ADefaults (the command line's --defaults): start from the default settings,
+      read no saved state, write none and offer no recovery copy. }
+    constructor Create(const ADir: string; ADefaults: Boolean = False);
     destructor Destroy; override;
+    property Defaults: Boolean read FDefaults;
     property Prefs: TMemIniFile read FPrefs;
     property Recent: TStringList read FRecent;
     procedure SavePreferences;
     procedure LoadRecent;
     procedure Remember(const APath: string);
     procedure ForgetAll;
+    { Removes APath from the recent files (it no longer exists). }
+    procedure Forget(const APath: string);
     procedure ExpectTarget(const APath, AVersion: string);
     procedure CheckTarget(const APath: string);
     procedure Snapshot(AEdit: TTyCustomRichEdit; const AName: string);
@@ -38,6 +47,12 @@ type
     procedure Restore(AEdit: TTyCustomRichEdit; const APath: string);
     procedure Discard;
     procedure DeleteDraft(const APath: string);
+    { The system is ending the session (logoff, shutdown), which closes no form.
+      Saves the preferences; with unsaved changes in AEdit keeps a recovery copy of
+      them - at once when ARecovery is on, else when the user agrees. False: the
+      user refused, the session end is to be cancelled. }
+    function EndSession(AEdit: TTyCustomRichEdit; const AName: string;
+      ARecovery: Boolean; AAsk: TWordpadAsk): Boolean;
   end;
 
 { A missing file and an existing empty file have distinct revisions. }
@@ -48,6 +63,15 @@ function FileRevision(const APath: string): string;
   document's own file and its format ('' when it has none). }
 function WordpadSaveIsLossy(const AFormat: string; APlainText: Boolean;
   const ASourceFile, ASourceFormat: string): Boolean;
+
+type
+  { What a lossy save asks: to write the document's own file in its own format
+    anyway (No saves as RTF), or to export a copy and keep the document as it is. }
+  TWordpadLossyQuestion = (wlqSaveAnyway, wlqExportCopy);
+
+{ AOriginal: the target is the document's own file; ACopy: an export was asked for. }
+function WordpadLossyQuestion(AOriginal, ACopy: Boolean;
+  const ASourceFormat, AFormat: string): TWordpadLossyQuestion;
 
 implementation
 
@@ -60,6 +84,8 @@ resourcestring
   rsConflict = 'The file changed while it was being saved. Your changes are still open.';
   rsBadDraft = 'This recovery copy is incomplete or damaged.';
   rsInUse = 'This recovery copy is already in use.';
+  rsEndSessionKeep = 'TyWordpad has unsaved changes. Keep a recovery copy of them and let the session end? Choose No to stay and save your work.';
+  rsEndSessionLose = 'TyWordpad cannot keep your unsaved changes. Let the session end and lose them? Choose No to stay and save your work.';
 
 const
   {$IFDEF MSWINDOWS}MOVEFILE_WRITE_THROUGH = $8;{$ENDIF}
@@ -98,6 +124,15 @@ begin
     Result := not APlainText or ((ASourceFile <> '') and (ASourceFormat <> 'text'))
   else
     Result := not TyRichFormatLossless(AFormat);
+end;
+
+function WordpadLossyQuestion(AOriginal, ACopy: Boolean;
+  const ASourceFormat, AFormat: string): TWordpadLossyQuestion;
+begin
+  if AOriginal and not ACopy and (ASourceFormat = AFormat) then
+    Result := wlqSaveAnyway
+  else
+    Result := wlqExportCopy;
 end;
 
 procedure TWordpadSession.ExpectTarget(const APath, AVersion: string);
@@ -168,11 +203,17 @@ begin
   end;
 end;
 
-constructor TWordpadSession.Create(const ADir: string);
+constructor TWordpadSession.Create(const ADir: string; ADefaults: Boolean);
 begin
   inherited Create;
+  FDefaults := ADefaults;
   FDir := IncludeTrailingPathDelimiter(ADir);
   FRecent := TStringList.Create;
+  if FDefaults then
+  begin
+    FPrefs := TMemIniFile.Create('');  // nothing read, nothing written
+    Exit;
+  end;
   try
     FPrefs := TMemIniFile.Create(FDir + 'settings.ini');
   except
@@ -193,6 +234,7 @@ procedure TWordpadSession.SavePreferences;
 var
   lines: TStringList;
 begin
+  if FDefaults then Exit;
   lines := TStringList.Create;
   try
     FPrefs.GetStrings(lines);
@@ -206,6 +248,7 @@ procedure TWordpadSession.LoadRecent;
 var
   path: string;
 begin
+  if FDefaults then Exit;
   FRecent.Clear;
   path := FDir + 'recent.txt';
   if not FileExists(path) then Exit;
@@ -219,7 +262,7 @@ end;
 
 procedure TWordpadSession.SaveRecent;
 begin
-  SaveList(FRecent, FDir + 'recent.txt');
+  if not FDefaults then SaveList(FRecent, FDir + 'recent.txt');
 end;
 
 procedure TWordpadSession.Remember(const APath: string);
@@ -239,6 +282,35 @@ procedure TWordpadSession.ForgetAll;
 begin
   FRecent.Clear;
   SaveRecent;
+end;
+
+procedure TWordpadSession.Forget(const APath: string);
+var
+  i: Integer;
+begin
+  LoadRecent;
+  for i := FRecent.Count - 1 downto 0 do
+    if SameFileName(FRecent[i], APath) then FRecent.Delete(i);
+  SaveRecent;
+end;
+
+function TWordpadSession.EndSession(AEdit: TTyCustomRichEdit; const AName: string;
+  ARecovery: Boolean; AAsk: TWordpadAsk): Boolean;
+begin
+  Result := True;
+  try
+    SavePreferences;
+  except
+    on E: Exception do ;  // the session ends anyway; the document matters more
+  end;
+  if not AEdit.Modified then Exit;
+  if FDefaults then Exit(AAsk(rsEndSessionLose, False));
+  if not ARecovery and not AAsk(rsEndSessionKeep, True) then Exit(False);
+  try
+    Snapshot(AEdit, AName);
+  except
+    on E: Exception do Result := AAsk(rsEndSessionLose, False);
+  end;
 end;
 
 function TWordpadSession.Claim(const APath: string): TFileStream;
@@ -263,6 +335,7 @@ var
   path: string;
   start, size: Int64;
 begin
+  if FDefaults then Exit;
   if FLock = nil then
   begin
     ForceDirectories(ExcludeTrailingPathDelimiter(FDir));
@@ -294,7 +367,7 @@ var
 begin
   Result := '';
   latest := 0;
-  if FindFirst(FDir + 'draft-*.twp', faAnyFile, sr) <> 0 then Exit;
+  if FDefaults or (FindFirst(FDir + 'draft-*.twp', faAnyFile, sr) <> 0) then Exit;
   try
     repeat
       path := FDir + sr.Name;
