@@ -47,7 +47,7 @@ Every example, every tab page, in light and dark: see the [gallery](docs/gallery
 
 - **222 components** cover buttons, inputs, lists, grids, virtual trees, ribbons, calendars, and shell browsing. The Dialogs palette page has 26 components and Data Controls has 24.
 - **Data-aware controls** in `tycontrols_db` connect to a dataset through `TDataSource`. Set `DataField` on field controls to choose a field. [`TTyDBGrid`](docs/controls/dbgrid.md) supports browsing and editing records much like LCL’s `TDBGrid`.
-- **Print dialogs**: a separate package, `tycontrols_print`, with themed print, printer setup and page setup dialogs that work on Lazarus's `Printer`
+- **Printing**. The main package includes themed print, printer setup and page setup dialogs, plus RichEdit print preview and page range printing.
 - **Property grid**: [`TTyPropertyGrid`](docs/controls/propertygrid.md) lists any object's published properties at run time and writes edits straight back, with multiselect, a name filter and categories
 - **Terminal**: [`TTyTerminalView`](docs/controls/terminal.md) parses output and encodes keys after xterm.js; in the example, hooked up to ConPTY / a PTY, it is a working shell window
 - **Made to be subclassed**: most controls come in two layers, `TTyCustomXxx` (the implementation, nothing published) and `TTyXxx` (the one on the palette), so a wrapper shows only the properties you choose; a subclass keeps its parent's theme styling and can register a theme key of its own to be styled separately, see [subclassing.en.md](docs/subclassing.en.md)
@@ -76,7 +76,7 @@ Requires Lazarus 3.0+, FPC 3.2.2+, and BGRABitmap (OPM package `BGRABitmapPack`)
 
 **1. Install the package**
 
-Open `tycontrols_dt.lpk` in Lazarus and click **Use → Install**; the IDE rebuilds and restarts. The runtime packages `tycontrols.lpk`, `tycontrols_db.lpk` (the data-aware controls) and `tycontrols_print.lpk` (the print dialogs) install automatically as dependencies.
+Open `tycontrols_dt.lpk` in Lazarus and click **Use → Install**; the IDE rebuilds and restarts. The main package `tycontrols.lpk` and the data-aware package `tycontrols_db.lpk` install automatically. The main package uses `Printer4Lazarus`, included with Lazarus.
 
 **2. New project**
 
@@ -412,9 +412,9 @@ The advanced chart is in a separate project, [TyAdvanceChart](https://github.com
 | [`TTyTaskDialog`](docs/controls/taskdialog.md) | Task dialog with command links, radio buttons, expandable details, and progress |
 | [`TTyNotification`](docs/controls/notification.md) | Notification that appears in a screen corner and closes automatically |
 | [`TTyIconBrowserDialog`](docs/controls/dialogs.md#ttyiconbrowserdialog) | Icon browser |
-| [`TTyPrintDialog`](docs/controls/printdialog.md) | Print dialog (`tycontrols_print` package) |
-| [`TTyPrinterSetupDialog`](docs/controls/printersetupdialog.md) | Printer setup dialog (`tycontrols_print` package) |
-| [`TTyPageSetupDialog`](docs/controls/pagesetupdialog.md) | Page setup dialog with a page preview (`tycontrols_print` package) |
+| [`TTyPrintDialog`](docs/controls/printdialog.md) | Print dialog |
+| [`TTyPrinterSetupDialog`](docs/controls/printersetupdialog.md) | Printer setup dialog |
+| [`TTyPageSetupDialog`](docs/controls/pagesetupdialog.md) | Page setup dialog with a page preview |
 
 Use the Lazarus New dialog to create a [`TTyForm`](docs/controls/ttyform.md) or [`TTyFrame`](docs/controls/frame.md).
 
@@ -505,10 +505,10 @@ Build any of the 62 examples with `lazbuild examples/<group>/<name>/<project>.lp
 | [labels](examples/classic/labels/) | Link, shadow and glow labels |
 | [listbox](examples/classic/listbox/) | [`TTyListBox`](docs/controls/listbox.md): multiselect, sorting, row height, selecting and scrolling from code |
 | [memo](examples/classic/memo/) | [`TTyMemo`](docs/controls/memo.md): word wrap, read-only, undo/redo, clipboard, Tab and Enter handling, a length cap, scroll bars |
-| [richedit](examples/classic/richedit/) | A small word processor built with [`TTyRichEdit`](docs/controls/richedit.en.md), with menu and toolbar actions, a ruler, a status bar, links, bookmarks, table properties, and sample documents. It reads and writes RTF and plain text. The example also registers Markdown and HTML formats and builds help and home pages in code |
+| [richedit](examples/classic/richedit/) | A small word processor built with [`TTyRichEdit`](docs/controls/richedit.en.md), with menu and toolbar actions, a ruler, a status bar, links, bookmarks, table properties, print preview, and sample documents. It reads and writes RTF and plain text. The example also registers Markdown and HTML formats and builds help and home pages in code |
 | [menu](examples/classic/menu/) | Menu bar, enhanced context menu, plain themed menu, and rolling the window up by double-clicking the title bar |
 | [panel](examples/classic/panel/) | [`TTyPanel`](docs/controls/panel.md): nesting, caption alignment, `StyleOverride`, hints and clicks |
-| [printdialogs](examples/classic/printdialogs/) | Print, printer setup and page setup dialogs using the optional `tycontrols_print` package. The example sends no print job |
+| [printdialogs](examples/classic/printdialogs/) | Print, printer setup and page setup dialogs from the main package. The example sends no print job |
 | [progressbar](examples/classic/progressbar/) | [`TTyProgressBar`](docs/controls/progressbar.md): animation, vertical, any range, click to seek, disabled |
 | [radiobutton](examples/classic/radiobutton/) | [`TTyRadioButton`](docs/controls/radiobutton.md): grouping, `GroupIndex`, mnemonics, `StyleOverride` |
 | [scrollbar](examples/classic/scrollbar/) | [`TTyScrollBar`](docs/controls/scrollbar.md): every scrolling gesture, `OnScroll` overruling the target, thumb animation, fading out when idle |
@@ -558,10 +558,10 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols', 'tyControls.StrConsts'
 
 Deploy `languages/tycontrols.<lang>.po` next to your own `.po` files. A few notes:
 
-- The deployed file name is `tycontrols.<lang>.po`, renamed from the source's `tycontrols.strconsts.<lang>.po`. The third argument must be `'tycontrols'` (no dot — LCL strips everything after a dot as an extension); the real unit name `tyControls.StrConsts` goes in the fourth.
+- The deployed file name is `tycontrols.<lang>.po`, renamed from the source's `tycontrols.strconsts.<lang>.po`. The example above passes `'tycontrols'` as the third argument and the unit name `tyControls.StrConsts` as the fourth.
 - English deployments should ship `tycontrols.en.po` too; it is the switch that makes the calendar's and date picker's month and weekday names follow the app language.
 - If you use the data-aware controls (`tycontrols_db`), add `TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrConsts')` and deploy `tycontrols.db.strconsts.<lang>.po` renamed to `tycontrols_db.<lang>.po`.
-- If you use the print dialogs (`tycontrols_print`), add `TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_print', 'tyControls.Print.StrConsts')` and deploy `tycontrols.print.strconsts.<lang>.po` renamed to `tycontrols_print.<lang>.po`.
+- For print dialogs or RichEdit print preview, deploy `tycontrols.print.strconsts.<lang>.po` under its original name. Call `TranslateUnitResourceStringsEx('', LangDir, 'tycontrols.print.strconsts.po', 'tyControls.Print.StrConsts')`. The `.po` suffix preserves the dots in the base name.
 
 Full example: [examples/classic/demo](examples/classic/demo/).
 

@@ -71,7 +71,7 @@ end;
 | 把第一行当列标题 | 在 `TTyStringGrid.Header.Columns` 中设置列标题，在 `Header.Options` 加入 `hoVisible`。只有列标题时设 `FixedRows = 0`，从数据行 0 开始填。`FixedRows` 冻结的数据行仍可选中。 |
 | 列表和树 | `TTyListBox.Count` 是属性。树的 `Selected` 是节点句柄，条目模式可用 `Tree.NodeItem[Tree.Selected]` 取得条目，先判断是否选中。用 `ScrollIntoView` 定位已展开分支中的节点。 |
 | 文本与文件 | `TTyMemo` 保留文本实际的末尾换行。需要固定行尾时，导出前显式处理。文件对话框的 `AutoRefresh` 默认关闭，打开后在对话框显示期间监听当前目录。 |
-| 数据感知和打印 | 数据控件使用 `tycontrols_db`。打印、打印机设置和页面设置对话框使用可选的 `tycontrols_print` 和 `Printer4Lazarus`。确认设置后，由应用提交打印任务。 |
+| 数据感知和打印 | 数据控件使用 `tycontrols_db`。主包 `tycontrols` 提供打印、打印机设置和页面设置对话框，使用 Lazarus 自带的 `Printer4Lazarus`。确认设置后，由应用提交打印任务。 |
 
 升级旧 TyControls 窗体还要检查几处代码。`TTyHeaderControl.Sections` 是集合，使用 `Sections.Add` 创建条目，再给属性赋值。`TTyLinkLabel` 和 `TTyDBImage` 现在是窗口控件，检查类型转换、焦点与 Tab 顺序。`TTyControlBar.BandGrippers` 默认开启，要保持原来的外观可显式关闭。
 

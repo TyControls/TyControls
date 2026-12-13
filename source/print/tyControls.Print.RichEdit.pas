@@ -1,6 +1,6 @@
 unit tyControls.Print.RichEdit;
 
-{ Only users of this optional package need Printer4Lazarus. See
+{ RichEdit printing uses Lazarus Printer4Lazarus. See
   tyControls.Print.RichEdit.Preview for the page setup and preview UI. }
 
 {$mode objfpc}{$H+}

@@ -332,12 +332,8 @@ begin
   end;
 end;
 
-{ The release number lives in THREE places: the TyVersion constant, and the <Version> element
-  of each .lpk — and the .lpk numbers are the ones Lazarus shows in the package manager and
-  would resolve dependencies against. Only the constant was pinned, so the packages could
-  (and historically did) drift a whole release behind without anything noticing. Parse them
-  and compare. Deliberately NOT hard-coded here: the pin lives in TestVersionConstantPinned,
-  and this test only asserts the three agree, so a release bump touches one literal.
+{ Lazarus uses each package's <Version> for display and dependency resolution.
+  Compare it with TyVersion, which TestVersionConstantPinned already checks.
 
   PRE-RELEASE LABELS. TyVersion may carry a semver pre-release suffix ('3.0.0-Beta') that the
   .lpk <Version> — three integers — cannot hold. That is by design: the .lpk keeps the clean
@@ -421,8 +417,6 @@ begin
     core, PackageVersion('tycontrols_dt.lpk'));
   AssertEquals('tycontrols_db.lpk version must match TyVersion''s release number',
     core, PackageVersion('tycontrols_db.lpk'));
-  AssertEquals('tycontrols_print.lpk version must match TyVersion''s release number',
-    core, PackageVersion('tycontrols_print.lpk'));
 end;
 
 { The design-time-reachability check in the sweep answers "does ACls descend from a class the
@@ -530,7 +524,7 @@ initialization
     TTyDBRadioGroup, TTyDBSegmented, TTyDBRating, TTyDBComboBox, TTyDBLookupComboBox,
     TTyDBListBox, TTyDBLookupListBox, TTyDBImage, TTyDBDateTimePicker, TTyDBCalendar,
     TTyDBGrid, TTyDBRichEdit, TTyDBCtrlGrid]);
-  { The print dialogs (tycontrols_print). }
+  { Print dialogs in the main runtime package. }
   Reg([TTyPrintDialog, TTyPrinterSetupDialog, TTyPageSetupDialog]);
   { The BASE classes the Version property editor is registered on. They are never dropped on
     a form, so nothing else registers them — but InheritsFromAnEditorBase resolves them by

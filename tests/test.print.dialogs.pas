@@ -2,7 +2,7 @@ unit test.print.dialogs;
 
 {$mode objfpc}{$H+}
 
-{ The printing package's dialogs (#444), against a printer the test builds
+{ The print dialogs (#444), against a printer the test builds
   (test.print.fakeprinter), and once against whatever printer this machine has.
 
   What is asked: that each dialog shows what the printer has -- its printers, papers, trays,

@@ -324,8 +324,10 @@ end;
 
 procedure TTyRichPrintTest.WideTableKeepsLastColumn;
 begin
+  { The row shrinks to 45%. Give LAST a fixed size so even a thin font
+    paints solid red pixels after scaling, independent of font fallback. }
   Load('{\rtf1{\colortbl;\red255\green0\blue0;}\trowd\cellx6000\cellx12000' +
-    '\pard\intbl first\cell\pard\intbl\cf1 LAST\cell\row}');
+    '\pard\intbl first\cell\pard\intbl\cf1\fs40 LAST\cell\row}');
   TyRichRenderPages(R, 360, 200, 96, @CheckLastCell);
   AssertEquals('right cell would be wholly outside the paper at 100%', 1, InkPages);
   AssertEquals('print layout does not edit the table', 12000,

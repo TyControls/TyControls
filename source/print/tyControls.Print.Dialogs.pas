@@ -2,7 +2,7 @@ unit tyControls.Print.Dialogs;
 
 {$mode objfpc}{$H+}
 
-{ The printing package's three dialogs, drawn by the library like every other dialog it has:
+{ The three printing dialogs, drawn by the library like every other dialog it has:
   TTyPrintDialog, TTyPrinterSetupDialog and TTyPageSetupDialog. They take the places of LCL's
   TPrintDialog, TPrinterSetupDialog and TPageSetupDialog (Printer4Lazarus, printersdlgs.pp), with
   LCL's property names, defaults and option sets, and they work on the same object LCL's do: the

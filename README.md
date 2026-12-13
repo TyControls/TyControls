@@ -47,7 +47,7 @@ TyControls 是面向 Lazarus 的跨平台控件库，提供 222 个组件。界�
 
 - **222 个组件**涵盖按钮、输入、列表、数据网格、虚拟树、Ribbon、日历和 Shell 文件浏览，其中对话框页有 26 个组件，数据感知页有 24 个组件。
 - **数据感知控件**由 `tycontrols_db` 包提供。通过 `TDataSource` 连接数据集，字段控件再用 `DataField` 选择字段。[`TTyDBGrid`](docs/controls/dbgrid.md) 提供类似 LCL `TDBGrid` 的记录浏览与编辑。
-- **打印对话框**:单独的 `tycontrols_print` 包,打印、打印机设置、页面设置三个对话框跟着主题走,读写 Lazarus 的 `Printer`
+- **打印**。主包提供跟随主题的打印、打印机设置和页面设置对话框，以及 RichEdit 打印预览和按页打印。
 - **属性表格**:[`TTyPropertyGrid`](docs/controls/propertygrid.md) 在程序运行时列出任意对象的 published 属性,改了直接写回,可多选、按名字过滤、分类显示
 - **终端**:[`TTyTerminalView`](docs/controls/terminal.md) 照 xterm.js 解析输出、编码按键;示例里接上 ConPTY / PTY 就是一个能用的 shell 窗口
 - **能派生**:大多数控件分成 `TTyCustomXxx`(实现,不发布属性)和 `TTyXxx`(面板上那个)两层,包装自己的控件时只露想露的属性;派生类自动沿用父类的主题样式,也能登记自己的主题键单独换肤,见 [subclassing.md](docs/subclassing.md)
@@ -76,7 +76,7 @@ TyControls 是面向 Lazarus 的跨平台控件库，提供 222 个组件。界�
 
 **1. 安装包**
 
-Lazarus 里打开 `tycontrols_dt.lpk`,点 **Use → Install**,IDE 重新编译并重启。运行期包 `tycontrols.lpk`、数据感知控件包 `tycontrols_db.lpk` 和打印对话框包 `tycontrols_print.lpk` 作为依赖自动安装。
+Lazarus 里打开 `tycontrols_dt.lpk`,点 **Use → Install**,IDE 重新编译并重启。主包 `tycontrols.lpk` 和数据感知控件包 `tycontrols_db.lpk` 会自动安装。主包使用 Lazarus 自带的 `Printer4Lazarus`。
 
 **2. 新建工程**
 
@@ -412,9 +412,9 @@ CharImage1.GlyphName := 'house';
 | [`TTyTaskDialog`](docs/controls/taskdialog.md) | 支持命令链接、单选项、可展开的详细信息和进度 |
 | [`TTyNotification`](docs/controls/notification.md) | 在屏幕角落显示并自动消失的通知 |
 | [`TTyIconBrowserDialog`](docs/controls/dialogs.md#ttyiconbrowserdialog) | 图标浏览器 |
-| [`TTyPrintDialog`](docs/controls/printdialog.md) | 打印对话框（`tycontrols_print` 包） |
-| [`TTyPrinterSetupDialog`](docs/controls/printersetupdialog.md) | 打印机设置对话框（`tycontrols_print` 包） |
-| [`TTyPageSetupDialog`](docs/controls/pagesetupdialog.md) | 带页面预览的页面设置对话框（`tycontrols_print` 包） |
+| [`TTyPrintDialog`](docs/controls/printdialog.md) | 打印对话框 |
+| [`TTyPrinterSetupDialog`](docs/controls/printersetupdialog.md) | 打印机设置对话框 |
+| [`TTyPageSetupDialog`](docs/controls/pagesetupdialog.md) | 带页面预览的页面设置对话框 |
 
 [`TTyForm`](docs/controls/ttyform.md) 和 [`TTyFrame`](docs/controls/frame.md) 通过 Lazarus 的新建向导创建。
 
@@ -505,10 +505,10 @@ CharImage1.GlyphName := 'house';
 | [labels](examples/classic/labels/) | 链接标签、投影标签、发光标签 |
 | [listbox](examples/classic/listbox/) | [`TTyListBox`](docs/controls/listbox.md):多选、排序、行高、程序选择与滚动 |
 | [memo](examples/classic/memo/) | [`TTyMemo`](docs/controls/memo.md):换行、只读、撤销重做、剪贴板、Tab 与回车键处理、长度上限、滚动条 |
-| [richedit](examples/classic/richedit/) | 用 [`TTyRichEdit`](docs/controls/richedit.md) 制作的写字板，含菜单与工具栏动作、标尺、状态栏、链接、书签、表格属性和示例文档。可读写 RTF 和纯文本，示例还注册了 Markdown 和 HTML 格式，并演示如何用代码构建帮助页和首页 |
+| [richedit](examples/classic/richedit/) | 用 [`TTyRichEdit`](docs/controls/richedit.md) 制作的写字板，含菜单与工具栏动作、标尺、状态栏、链接、书签、表格属性、打印预览和示例文档。可读写 RTF 和纯文本，示例还注册了 Markdown 和 HTML 格式，并演示如何用代码构建帮助页和首页 |
 | [menu](examples/classic/menu/) | 菜单栏、增强右键菜单、普通主题菜单,以及双击标题栏卷起窗口 |
 | [panel](examples/classic/panel/) | [`TTyPanel`](docs/controls/panel.md):嵌套、标题对齐、`StyleOverride`、提示与点击 |
-| [printdialogs](examples/classic/printdialogs/) | 打印、打印机设置和页面设置对话框。依赖可选的 `tycontrols_print` 包，示例不会发送打印任务 |
+| [printdialogs](examples/classic/printdialogs/) | 主包中的打印、打印机设置和页面设置对话框。示例不会发送打印任务 |
 | [progressbar](examples/classic/progressbar/) | [`TTyProgressBar`](docs/controls/progressbar.md):动画、竖向、任意范围、点击定位、禁用 |
 | [radiobutton](examples/classic/radiobutton/) | [`TTyRadioButton`](docs/controls/radiobutton.md):分组、`GroupIndex`、助记符、`StyleOverride` |
 | [scrollbar](examples/classic/scrollbar/) | [`TTyScrollBar`](docs/controls/scrollbar.md):各种滚动手势、`OnScroll` 改写目标值、滑块动画、闲置自动隐藏 |
@@ -558,10 +558,10 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols', 'tyControls.StrConsts'
 
 部署时把 `languages/tycontrols.<语言>.po` 与应用自己的 `.po` 放在同一个 `languages/` 目录。注意几点:
 
-- 部署文件名是 `tycontrols.<语言>.po`,由源码里的 `tycontrols.strconsts.<语言>.po` 改名而来。第三个参数必须传 `'tycontrols'`(不能带点,LCL 会把点号后面当扩展名剥掉),第四个参数传真实单元名 `tyControls.StrConsts`。
+- 部署文件名是 `tycontrols.<语言>.po`,由源码里的 `tycontrols.strconsts.<语言>.po` 改名而来。上例的第三个参数传 `'tycontrols'`,第四个参数传真实单元名 `tyControls.StrConsts`。
 - 英文部署也要带 `tycontrols.en.po`,它是日历和日期框的月份、星期名跟随应用语言的开关。
 - 用了数据感知控件(`tycontrols_db`)的,再加一行 `TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrConsts')`,部署 `tycontrols.db.strconsts.<语言>.po` 改名后的 `tycontrols_db.<语言>.po`。
-- 用了打印对话框(`tycontrols_print`)的,同样再加一行 `TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_print', 'tyControls.Print.StrConsts')`,部署 `tycontrols.print.strconsts.<语言>.po` 改名后的 `tycontrols_print.<语言>.po`。
+- 用到打印对话框或 RichEdit 打印预览时，按原名部署 `tycontrols.print.strconsts.<语言>.po`，并调用 `TranslateUnitResourceStringsEx('', LangDir, 'tycontrols.print.strconsts.po', 'tyControls.Print.StrConsts')`。末尾的 `.po` 使 LCL 保留文件名中的点。
 
 完整示例见 [examples/classic/demo](examples/classic/demo/)。
 

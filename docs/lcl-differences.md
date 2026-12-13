@@ -234,7 +234,7 @@ uses
 - **其他字符属性**。`Disabled`、`Link`、`Pitch`、`RevAuthor`、`UseForAllText` 随 RTF 原样保留。`SelAttributes` 支持 `&Protected`、`Hidden`、`Offset`（twip）以及对应的 `ConsistentAttributes` 成员。
 - **多行文本框的成员**:控件不是 `TCustomMemo`,所以没有 `WordWrap`(用 `WrapMode`)、`Alignment`(按段落设:`Paragraph.Alignment`)、`BorderStyle`、`Color` 和 `ParentColor`(颜色来自主题，用 `StyleOverride` 改)、`HideScrollBars`、`GetSelTextBuf`、`SetSelTextBuf`;`is TCustomEdit` 判断和 LCL 的标准编辑动作也认不出它，本库自己的动作(`tyControls.RichEdit.Actions`,见下)认得。右键菜单是本库的文本菜单。
 - **Delphi 的其他成员**:`OnProtectChange`、`OnSaveClipboard`、`EnableURLs`、`ShowURLHint`、`SelectionStreamMode`、`SpellChecking`、`ShowSpellCheckMenu`、`Transparent`、`EditMargins`、`ActiveLineNo`、`ScrollPosition`(用 `ScrollY`,视图顶端的像素位置，可以写入;`ScrollX` 读出水平偏移)、`RenderRange`、`PageRect`、`DefaultConverter`、`RegisterConversionFormat` 和 `SetSelTextToFriendlyURL`。
-- **打印**。引入 `tycontrols_print` 包和 `tyControls.Print.RichEdit` 单元后可用 `Print(Caption)` 和 `TyRichRenderPages`。
+- **打印**。主包的 `tyControls.Print.RichEdit` 单元提供 `Print(Caption)` 和 `TyRichRenderPages`。页面设置和预览使用 `tyControls.Print.RichEdit.Preview`。
 - **RichMemo 的其他成员**:`isLink`、`OnLinkAction`、`OnPrintAction`、`InDelInline`、`InitParaNumber`、`InitParaBullet`、第二个 `InitTabStopList`、`GetFontParams`、`InitPrintParams` 和 `InitTextUIParams`。
 - **替换当前匹配**:用 `SelText :=` 或 `InDelText`。
 - **`SetLink` 不是 RichMemo 的那个。** RichMemo 的 `SetLink(TextStart, TextLength, AIsLink, ALinkRef)` 标记一段范围；这里的 `SetLink(AURL, AText)` 改插入点所在的链接,`InsertLink(AURL, AText)` 用选区新建链接,`RemoveLink` 取消链接(见下面的"新增")。按 RichMemo 的写法调用编译不过。

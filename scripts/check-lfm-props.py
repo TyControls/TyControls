@@ -65,7 +65,7 @@ LCL_ROOTS = {
 
 
 def declared_properties():
-    """Property names from the main package and the optional DB and print packages."""
+    """Property names from the main package and the optional DB package."""
     names = set()
     for path in (glob.glob(os.path.join(ROOT, 'source', '*.pas'))
                  + glob.glob(os.path.join(ROOT, 'source', '*', '*.pas'))):

@@ -33,11 +33,8 @@ function RepoRoot: string;
   two levels down that holds an .lpi. }
 function ExampleProjectDirs: TStringList;
 { Every unit of the run-time library, as FindAllFiles hands them back (the caller frees the
-  list): source/*.pas, the tycontrols package, and source/db/*.pas, the tycontrols_db package.
-  The guards that hold library code to a rule read their population from here, so a unit in
-  the second package is not one they pass in silence for never having opened it -- nor one in
-  the third, source/print/*.pas, the tycontrols_print package. Not
-  recursive: an IDE backup/ folder under source/ is not library code.
+  list). Scan source/*.pas and source/print/*.pas for the main package and source/db/*.pas
+  for the data-aware package. Keep the search non-recursive to exclude IDE backup folders.
   The include files come with them (*.inc): a unit split into include files [S1] keeps its
   code in them, and a guard that opened only the .pas would pass that code unread. }
 function LibrarySourceFiles: TStringList;

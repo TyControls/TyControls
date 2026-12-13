@@ -59,6 +59,7 @@ type
   published
     procedure TheParserStillUnderstandsBothScripts;
     procedure EveryFileThePackagesNameIsShipped;
+    procedure RichEditSampleDocumentsShip;
     procedure EveryDesignTimeUnitIsShipped;
     procedure TheThirdPartyNoticeShipsWithTheFontItLicenses;
     procedure TheThirdPartyNoticeCoversTheUnicodeWidthPort;
@@ -82,7 +83,7 @@ type
 implementation
 
 uses
-  FileUtil, test.designregistry, tyControls.Terminal.ColorScheme;
+  FileUtil, fpjson, jsonparser, test.designregistry, tyControls.Terminal.ColorScheme;
 
 { ---------------------------------------------------------------- helpers ---------------- }
 
@@ -385,6 +386,28 @@ begin
   AssertFalse('nor do the scripts', IsShipped(FPs1, 'scripts/make-release.ps1'));
 end;
 
+procedure TReleaseManifestTest.RichEditSampleDocumentsShip;
+const
+  samples = 'examples/classic/richedit/samples/';
+var
+  files: TStringList;
+  i: Integer;
+  rel: string;
+begin
+  files := FindAllFiles(RepoRoot + SetDirSeparators(samples), '*.rtf;*.md;*.html', False);
+  try
+    AssertTrue('the example ships sample documents', files.Count > 0);
+    for i := 0 to files.Count - 1 do
+    begin
+      rel := samples + ExtractFileName(files[i]);
+      AssertTrue('PowerShell package missing ' + rel, IsShipped(FPs1, rel));
+      AssertTrue('Bash package missing ' + rel, IsShipped(FSh, rel));
+    end;
+  finally
+    files.Free;
+  end;
+end;
+
 procedure TReleaseManifestTest.EveryFileThePackagesNameIsShipped;
 var
   named: TStringList;
@@ -398,7 +421,6 @@ begin
     CollectLpkFiles('tycontrols.lpk', named);
     CollectLpkFiles('tycontrols_dt.lpk', named);
     CollectLpkFiles('tycontrols_db.lpk', named);
-    CollectLpkFiles('tycontrols_print.lpk', named);
     AssertTrue('the .lpk files name some units', named.Count > 50);
     bad := '';
     for i := 0 to named.Count - 1 do
@@ -483,7 +505,7 @@ begin
     CheckDir('source', 'tycontrols.lpk', bad);
     CheckDir('designtime', 'tycontrols_dt.lpk', bad);
     CheckDir('source' + PathDelim + 'db', 'tycontrols_db.lpk', bad);
-    CheckDir('source' + PathDelim + 'print', 'tycontrols_print.lpk', bad);
+    CheckDir('source' + PathDelim + 'print', 'tycontrols.lpk', bad);
     AssertEquals('units on disk that no package lists -- they compile via the '
       + 'search path and then go missing from the installed package:'
       + LineEnding + bad.Text, '', bad.Text);
@@ -512,7 +534,6 @@ begin
     CollectLpkFiles('tycontrols.lpk', todo);
     CollectLpkFiles('tycontrols_dt.lpk', todo);
     CollectLpkFiles('tycontrols_db.lpk', todo);
-    CollectLpkFiles('tycontrols_print.lpk', todo);
     bad := '';
     found := 0;
     while todo.Count > 0 do
@@ -995,37 +1016,67 @@ end;
   LAST release: make-release.ps1 -Opm rewrites it from the template, so it may lag a package
   added since (tycontrols_db until 4.0) but must never name one the template doesn't. }
 procedure TReleaseManifestTest.TheOpmFilesNameEveryPackage;
+
+  function Dependencies(const ALpk: string): string;
+  const
+    tag = '<PackageName Value="';
+  var
+    txt: string;
+    p, q: Integer;
+  begin
+    Result := '';
+    txt := ReadScript(RepoRoot + ALpk);
+    p := Pos(tag, txt);
+    while p > 0 do
+    begin
+      Inc(p, Length(tag));
+      q := PosEx('"', txt, p);
+      AssertTrue('malformed package dependency in ' + ALpk, q > p);
+      if Result <> '' then Result := Result + ', ';
+      Result := Result + Copy(txt, p, q - p);
+      p := PosEx(tag, txt, q + 1);
+    end;
+  end;
+
 var
   lpks: TStringList;
-  i: Integer;
-  tmpl, upd, nm, bad: string;
+  tmpl, upd: TJSONObject;
+  packages, updates: TJSONArray;
+  i, idx: Integer;
+  nm, text: string;
 begin
-  tmpl := ReadScript(RepoRoot + 'scripts' + PathDelim + 'opm' + PathDelim + 'TyControls.json.template');
-  upd := ReadScript(RepoRoot + 'update_TyControls.json');
+  text := ReadScript(RepoRoot + 'scripts' + PathDelim + 'opm' + PathDelim + 'TyControls.json.template');
+  { Give the two unquoted numeric placeholders valid JSON values. }
+  text := StringReplace(text, '@SIZE@', '0', [rfReplaceAll]);
+  text := StringReplace(text, '@DATE@', '0', [rfReplaceAll]);
+  tmpl := nil;
+  upd := nil;
   lpks := FindAllFiles(RepoRoot, '*.lpk', False);
   try
     AssertTrue('the root holds the three packages at least', lpks.Count >= 3);
-    bad := '';
-    for i := 0 to lpks.Count - 1 do
+    tmpl := GetJSON(text) as TJSONObject;
+    upd := GetJSON(ReadScript(RepoRoot + 'update_TyControls.json')) as TJSONObject;
+    packages := tmpl.Arrays['PackageFiles0'];
+    for i := 0 to lpks.Count - 1 do lpks[i] := ExtractFileName(lpks[i]);
+    AssertEquals('OPM must list exactly the packages on disk', lpks.Count, packages.Count);
+    for i := 0 to packages.Count - 1 do
     begin
-      nm := ExtractFileName(lpks[i]);
-      if Pos('"Name" : "' + nm + '"', tmpl) = 0 then bad := bad + ' ' + nm + '(template)';
+      nm := packages.Objects[i].Strings['Name'];
+      idx := lpks.IndexOf(nm);
+      AssertTrue('unknown or duplicate OPM package ' + nm, idx >= 0);
+      lpks.Delete(idx);
+      AssertEquals(nm + ' dependencies in OPM', Dependencies(nm),
+        packages.Objects[i].Strings['DependenciesAsString']);
     end;
-    { Every package update_TyControls.json names is one the template names, so a release's
-      rewrite never drops it. }
-    i := 1;
-    while Pos('"Name" : "', Copy(upd, i, MaxInt)) > 0 do
+    updates := upd.Arrays['UpdateLazPackages'];
+    for i := 0 to updates.Count - 1 do
     begin
-      i := i + Pos('"Name" : "', Copy(upd, i, MaxInt)) + Length('"Name" : "') - 1;
-      nm := Copy(upd, i, Pos('"', Copy(upd, i, MaxInt)) - 1);
-      if (ExtractFileExt(nm) = '.lpk') and (Pos('"Name" : "' + nm + '"', tmpl) = 0) then
-        bad := bad + ' ' + nm + '(update json only)';
+      nm := updates.Objects[i].Strings['Name'];
+      AssertTrue('missing package from the last release ' + nm, FileExists(RepoRoot + nm));
     end;
-    AssertEquals('packages the OPM files do not name:' + bad, '', bad);
-    { The design-time package's OPM dependencies are the .lpk's: OPM installs in that order. }
-    AssertTrue('the OPM template gives tycontrols_dt its tycontrols_db and tycontrols_print'
-      + ' dependencies', Pos('"tycontrols, tycontrols_db, tycontrols_print, IDEIntf, SynEdit"', tmpl) > 0);
   finally
+    upd.Free;
+    tmpl.Free;
     lpks.Free;
   end;
 end;

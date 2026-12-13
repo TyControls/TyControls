@@ -72,7 +72,6 @@ add_file COPYING.modifiedLGPL.txt
 add_file THIRD-PARTY-NOTICES.md
 add_file tycontrols.lpk
 add_file tycontrols_db.lpk
-add_file tycontrols_print.lpk
 add_file tycontrols_dt.lpk
 
 # source/ and designtime/ ship WHOLE -- both filters used to drop files silently. See the
@@ -97,6 +96,7 @@ echo "-- examples (source only)"
 # photo its url() points at, and without them that example shipped with a dead background.
 # rtf: the documents examples/classic/richedit opens from its Samples menu.
 add_tree examples "" pas lpr lpi lfm ico tycss inc po pot jpg jpeg png webp bmp gif svg rtf
+add_tree examples/classic/richedit/samples "" md html
 
 # --- archive ---------------------------------------------------------------
 echo "-- archiving"

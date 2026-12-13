@@ -46,14 +46,13 @@ TyControls 是一套面向 Lazarus 的**皮肤控件库**,让你的应用在 Win
    打开 `tycontrols_dt.lpk`,点击**安装**,IDE 将自动重建。
    重建完成后,组件面板出现 **"TyControls"** 分页,所有控件可直接拖放使用。
 
-> `tycontrols.lpk` 依赖:`BGRABitmapPack`、`LCL`
-> `tycontrols_db.lpk`(数据感知控件)依赖:`tycontrols`、`FCL`、`LCL`
-> `tycontrols_print.lpk`(打印对话框)依赖:`tycontrols`、`Printer4Lazarus`(Lazarus 自带)、`FCL`、`LCL`
-> `tycontrols_dt.lpk` 依赖:`tycontrols`、`tycontrols_db`、`tycontrols_print`、`IDEIntf`
+- 主包 `tycontrols.lpk` 包含打印对话框和 RichEdit 打印预览。它依赖 `BGRABitmapPack`、Lazarus 自带的 `Printer4Lazarus`、`FCL` 和 `LCL`。
+- 数据感知控件包 `tycontrols_db.lpk` 依赖 `tycontrols`、`FCL` 和 `LCL`。
+- 设计期包 `tycontrols_dt.lpk` 依赖 `tycontrols`、`tycontrols_db`、`IDEIntf` 和 `SynEdit`。
 
 ### 方案 B — 纯源码路径(无需安装包)
 
-在你的工程 `.lpi` 的 `OtherUnitFiles` 中加入 TyControls 的 `source/` 目录,示例工程就采用这种方式:
+在工程 `.lpi` 的 `OtherUnitFiles` 中加入 TyControls 的 `source/` 目录，按工程位置调整相对路径。
 
 ```xml
 <SearchPaths>
@@ -62,7 +61,7 @@ TyControls 是一套面向 Lazarus 的**皮肤控件库**,让你的应用在 Win
 </SearchPaths>
 ```
 
-同时在 `RequiredPackages` 中只列 `LCL` 和 `BGRABitmapPack`(无需 `tycontrols` 包条目)。
+在 `RequiredPackages` 中列出 `LCL` 和 `BGRABitmapPack`。纯源码工程如果要打印，还要把 `source/print/` 加入搜索路径，把 `Printer4Lazarus` 加入 `RequiredPackages`。使用 `tycontrols` 包的工程由主包处理这两项。
 
 ---
 

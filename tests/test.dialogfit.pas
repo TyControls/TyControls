@@ -78,7 +78,7 @@ type
     procedure UseDefaultTheme(ADensity: TTyDensity);
     procedure ScanDialog(const AName: string; ADlg: TTyDialog);
     procedure SweepAt(ADensity: TTyDensity; const AThemeName, AExtraCss: string);
-    { The print dialogs (tycontrols_print), every row shown, on the test printer
+    { The print dialogs, every row shown, on the test printer
       (test.print.fakeprinter): this machine's printer names are not the library's words. }
     procedure SweepPrint(const AWhere: string);
     { #440 / #443: the task dialog with every part it has, collapsed and expanded, and the

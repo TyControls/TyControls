@@ -15,14 +15,11 @@ echo "== TyControls build matrix =="
 echo "Root: $ROOT"
 echo "Widgetset override: ${WS:-<host default>}"
 
-echo "-- runtime package --"
+echo "-- runtime package (includes printing via Lazarus Printer4Lazarus) --"
 lazbuild $WS_ARG "$ROOT/tycontrols.lpk"
 
 echo "-- data-aware controls package --"
 lazbuild $WS_ARG "$ROOT/tycontrols_db.lpk"
-
-echo "-- printing dialogs package (needs Lazarus's Printer4Lazarus) --"
-lazbuild $WS_ARG "$ROOT/tycontrols_print.lpk"
 
 echo "-- design-time package --"
 lazbuild $WS_ARG "$ROOT/tycontrols_dt.lpk"

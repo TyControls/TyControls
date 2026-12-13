@@ -144,8 +144,7 @@ end;
   Failing entries are reported by name so the fix is either "add it to the .pot" or "give it
   a non-empty English baseline", decided per string.
 
-  Every package's string unit: tycontrols' StrConsts, tycontrols_db's DB.StrConsts and
-  tycontrols_print's Print.StrConsts. }
+  The main package has StrConsts and Print.StrConsts. The DB package has DB.StrConsts. }
 procedure TI18NTest.TestEveryStrConstsResourcestringIsInThePot;
 var
   root: string;

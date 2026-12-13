@@ -1260,7 +1260,7 @@ initialization
     'TTyDBNavigator', 'TTyDBGrid', 'TTyDBRichEdit', 'TTyDBCtrlGrid',
     // multi-thumb track bars (#36)
     'TTyRangeTrackBar', 'TTyMultiTrackBar', 'TTyGradientTrackBar',
-    // the print dialogs (tycontrols_print, #444): LCL splits them too (TCustomPrintDialog)
+    // the print dialogs (#444): LCL splits them too (TCustomPrintDialog)
     'TTyPrintDialog', 'TTyPrinterSetupDialog', 'TTyPageSetupDialog']);
 
   { CDemoted: base and intermediate classes that publish nothing beyond their LCL root. }

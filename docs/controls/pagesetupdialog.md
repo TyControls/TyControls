@@ -2,7 +2,7 @@
 
 ## 1. 概述
 
-`TTyPageSetupDialog` 让用户设纸张、方向和页边距，旁边有一个按比例画出的页面预览，对应 LCL 和 VCL 的 `TPageSetupDialog`。属性名、默认值、`Options` 和 `Units` 都和 LCL 的一样（LCL 的又和 VCL 的一样）。它在 `tycontrols_print` 包里，包的安装和界面语言见 [打印对话框](printdialog.md#2-包与安装)。
+`TTyPageSetupDialog` 让用户设纸张、方向和页边距，旁边有一个按比例画出的页面预览，对应 LCL 和 VCL 的 `TPageSetupDialog`。属性名、默认值、`Options` 和 `Units` 都和 LCL 的一样（LCL 的又和 VCL 的一样）。它随主包 `tycontrols` 提供。安装和界面语言见 [打印对话框](printdialog.md#2-包与安装)。
 
 ```pascal
 uses Printers, PrintersDlgs, tyControls.Print.Dialogs;

@@ -71,7 +71,7 @@ end;
 | Row zero used to hold column titles | Set up `TTyStringGrid.Header.Columns` and include `hoVisible` in `Header.Options`. For titles alone, set `FixedRows = 0` and put data in row zero. A frozen data row remains selectable. |
 | Lists and trees | `TTyListBox.Count` is a property. A tree's `Selected` is a node handle. In item mode, check for a selection before calling `Tree.NodeItem[Tree.Selected]`. Use `ScrollIntoView` to reach a node in an expanded branch. |
 | Text and files | `TTyMemo` preserves the actual final line ending. Set a specific file terminator explicitly on export if required. File dialogs watch the current directory while open when you opt in with `AutoRefresh`. |
-| Data binding and printing | Add `tycontrols_db` for data-aware controls. The print, printer setup and page setup dialogs use the optional `tycontrols_print` package and `Printer4Lazarus`. The application submits the print job after the user accepts the settings. |
+| Data binding and printing | Add `tycontrols_db` for data-aware controls. The main `tycontrols` package includes print, printer setup and page setup dialogs backed by Lazarus’s `Printer4Lazarus`. The application submits the print job after the user accepts the settings. |
 
 When upgrading older TyControls forms, review these changes too. `TTyHeaderControl.Sections` is a collection. Call `Sections.Add` and set properties on the returned item. `TTyLinkLabel` and `TTyDBImage` are now windowed controls. Check type casts, focus and tab order. Set `TTyControlBar.BandGrippers` to `False` to keep the previous appearance.
 

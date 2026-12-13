@@ -6,7 +6,7 @@
     <CompilerOptions>
       <Version Value="11"/>
       <SearchPaths>
-        <OtherUnitFiles Value="source"/>
+        <OtherUnitFiles Value="source;source/print"/>
         <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
       </SearchPaths>
       <Conditionals Value="if GetIDEValue(&apos;LAZ_FULLVERSION&apos;) &gt;= 4990000 then CustomOptions += &apos; -dTY_LCL_FROM_4_99&apos;;"/>
@@ -1081,6 +1081,22 @@ Homepage: https://tycontrols.github.io/"/>
         <Filename Value="source/tyControls.ShellChangeNotifier.pas"/>
         <UnitName Value="tyControls.ShellChangeNotifier"/>
       </Item>
+      <Item>
+        <Filename Value="source/print/tyControls.Print.Dialogs.pas"/>
+        <UnitName Value="tyControls.Print.Dialogs"/>
+      </Item>
+      <Item>
+        <Filename Value="source/print/tyControls.Print.RichEdit.pas"/>
+        <UnitName Value="tyControls.Print.RichEdit"/>
+      </Item>
+      <Item>
+        <Filename Value="source/print/tyControls.Print.RichEdit.Preview.pas"/>
+        <UnitName Value="tyControls.Print.RichEdit.Preview"/>
+      </Item>
+      <Item>
+        <Filename Value="source/print/tyControls.Print.StrConsts.pas"/>
+        <UnitName Value="tyControls.Print.StrConsts"/>
+      </Item>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>
@@ -1089,6 +1105,13 @@ Homepage: https://tycontrols.github.io/"/>
     <RequiredPkgs>
       <Item>
         <PackageName Value="BGRABitmapPack"/>
+      </Item>
+      <Item>
+        <PackageName Value="Printer4Lazarus"/>
+      </Item>
+      <Item>
+        <PackageName Value="FCL"/>
+        <MinVersion Major="1" Valid="True"/>
       </Item>
       <Item>
         <PackageName Value="LCL"/>

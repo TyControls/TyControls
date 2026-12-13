@@ -9,8 +9,8 @@ Runs from anywhere (it works in the repository this script sits in); no argument
 WHAT IT WRITES
 --------------
 For every class in CSplit (the AddAll(GSplit, [...]) block of tests/test.customclasses.pas) it
-finds `TTyXxx = class(TTyCustomXxx)` in source/*.pas, source/db/*.pas (the
-tycontrols_db package) and source/print/*.pas (tycontrols_print) and writes `TGenXxx = class(TTyCustomXxx)`
+finds `TTyXxx = class(TTyCustomXxx)` in source/*.pas and source/print/*.pas (the
+runtime package) and source/db/*.pas (tycontrols_db) and writes `TGenXxx = class(TTyCustomXxx)`
 with the final class's published section copied line by line (comments dropped). The guard
 TestGeneratedMimicsMatchTheirFinalClass then holds each pair to identical RTTI, fresh stream,
 type key, default size and resolved style -- i.e. a third party that publishes what the final
@@ -102,8 +102,7 @@ def main():
     names = split_names()
     wanted = set(names)
     found = {}
-    # The library's packages: tycontrols (source/), tycontrols_db (source/db/) and
-    # tycontrols_print (source/print/).
+    # Include the main package's print units and the optional data-aware package.
     files = (sorted(glob.glob(os.path.join('source', '*.pas')))
              + sorted(glob.glob(os.path.join('source', 'db', '*.pas')))
              + sorted(glob.glob(os.path.join('source', 'print', '*.pas'))))

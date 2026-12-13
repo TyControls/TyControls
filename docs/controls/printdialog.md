@@ -18,22 +18,20 @@ LCL 的打印机每选中一台就载入这台的默认设置（Windows 上是�
 
 | 项目 | 值 |
 |---|---|
-| 运行期包 | `tycontrols_print.lpk`（仓库根目录），依赖 `tycontrols`、`Printer4Lazarus`、`FCL`、`LCL` |
+| 运行期包 | `tycontrols.lpk`，依赖 `BGRABitmapPack`、`Printer4Lazarus`、`FCL` 和 `LCL` |
 | 单元 | `tyControls.Print.Dialogs`（三个对话框），`tyControls.Print.StrConsts`（界面文字） |
 | 组件面板 | `TyControls Dialogs` 页 |
 
-打印对话框单独成包，是因为它要用 Lazarus 自带的打印包 `Printer4Lazarus`（`components/printers`，Lazarus 3.0 起就有），不打印的程序不该带上它。
+主包使用 Lazarus 自带的 `Printer4Lazarus`（`components/printers`）。安装 `tycontrols_dt.lpk` 后，三个对话框会出现在 `TyControls Dialogs` 页上。RichEdit 的页面设置、预览和按页打印见 [TTyRichEdit](richedit.md#剪贴板拼写和打印)。
 
-不用另外安装：设计期包 `tycontrols_dt.lpk` 依赖 `tycontrols_print`，装好设计期包，三个打印对话框就出现在 `TyControls Dialogs` 页上。往窗体上拖一个时，IDE 会把 `tycontrols_print` 加进工程的依赖；不用它们的工程照旧只依赖 `tycontrols`。注意 `Printer4Lazarus` 装进 IDE 后，它自己的 `TPrintDialog` 等三个原生对话框也会出现在 `Dialogs` 页上。
+从使用独立打印包的开发版升级时，在工程查看器中移除旧打印包，保留或添加 `tycontrols`，然后重新编译。原来的 `tyControls.Print.*` 单元名、组件名和窗体文件均可沿用。
 
-**界面语言。** 对话框里的文字在 `tyControls.Print.StrConsts`，有自己的翻译文件（按钮上的"确定""取消""帮助"用的是主包的）。部署时把 `languages/tycontrols.print.strconsts.<语言>.po` 改名为 `tycontrols_print.<语言>.po`，和主包的翻译放在同一目录，启动时多加一行：
+打印对话框和预览的文字在 `tyControls.Print.StrConsts` 单元。将 `languages/tycontrols.print.strconsts.<语言>.po` 按原名放在主包语言文件旁。下面的调用与 RichEdit 示例一致，第三个参数末尾的 `.po` 让 LCL 保留文件名中间的点。
 
 ```pascal
 TranslateUnitResourceStringsEx('', LangDir, 'tycontrols', 'tyControls.StrConsts');
-TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_print', 'tyControls.Print.StrConsts');
+TranslateUnitResourceStringsEx('', LangDir, 'tycontrols.print.strconsts.po', 'tyControls.Print.StrConsts');
 ```
-
-第三个参数里不能有点，原因和数据感知控件包一样（见 [dbcontrols.md](dbcontrols.md)）。
 
 ---
 

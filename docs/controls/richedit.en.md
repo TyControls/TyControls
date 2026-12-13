@@ -8,7 +8,7 @@
 
 What it does not do:
 
-- **Continuous editing.** The editor has no paginated view, headers or footers. The optional `tycontrols_print` package provides print preview. Text wraps at the window's width, at the document's paper width and margins (`WrapMode = rwmPage`, WordPad's "wrap to ruler"), or not at all.
+- **Continuous editing.** The editor has no paginated view, headers or footers. The `tyControls.Print.RichEdit.Preview` unit in the main package provides print preview. Text wraps at the window's width, at the document's paper width and margins (`WrapMode = rwmPage`, WordPad's "wrap to ruler"), or not at all.
 - **The application supplies the spelling dictionary.** `OnSpellCheck` lets it mark misspellings for the control to underline (§2.1).
 - **Fields are read-only.** Links, a table of contents, page numbers and cross references show the result the file stores, as ordinary text and paragraphs. The control does not recalculate them, and the text of a result cannot be changed (select the whole field to delete it). A change there is refused, and the reason comes through `OnEditRefused`.
 - **Right-to-left text is not laid out.** A paragraph's right-to-left flag is read and written back, but the paragraph is still laid out from the left.
@@ -34,7 +34,7 @@ The whole example is `examples/classic/richedit`: a small word processor whose m
 
 Start with `richedit_example.exe --demo` or choose **File → Samples → Editing and borders** to open an editable sample. Select the highlighted text and click the lock to unlock it. Select both brackets and click the eye to reveal the note. Use **Format → Character position** to raise or lower text. **Options** controls the length limit, Enter, selection visibility, automatic links, spelling marks and clipboard interception. The example flags just three misspellings, `teh`, `recieve` and `adress`.
 
-Select cells and choose a line style on the first toolbar. Pick a color with the pen beside it, check the preview, then use the borders button to choose the edges. The toolbar remembers the style, color and edges. File offers Printer Setup, Page Setup, Print Preview (Ctrl+F2) and Print (Ctrl+P). Building this example requires the `tycontrols_print` package.
+Select cells and choose a line style on the first toolbar. Pick a color with the pen beside it, check the preview, then use the borders button to choose the edges. The toolbar remembers the style, color and edges. File offers Printer Setup, Page Setup, Print Preview (Ctrl+F2) and Print (Ctrl+P).
 
 ## 2. Two layers of API
 
@@ -81,7 +81,7 @@ Set these independently. `ConsistentAttributes` reports `caProtected`, `caHidden
 
 `OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` checks words on the line being painted. Supply your own dictionary and set the flag for a wavy underline. Only answer the query during painting. The marks stay out of undo, RTF and print. Reassign the event to refresh after a dictionary change.
 
-For setup and preview, add `tycontrols_print` to the project and `tyControls.Print.RichEdit.Preview` to `uses`. Keep a `TTyRichEditPrinter` on the form so the menu commands share settings.
+For page setup and preview, add the main package’s `tyControls.Print.RichEdit.Preview` unit to `uses`. Keep a `TTyRichEditPrinter` on the form so the menu commands share settings.
 
 ```pascal
 // Declare FPrinter: TTyRichEditPrinter on the form. Initialize it in FormCreate.

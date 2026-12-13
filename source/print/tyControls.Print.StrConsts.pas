@@ -4,11 +4,11 @@ unit tyControls.Print.StrConsts;
 
 interface
 
-{ The resourcestrings of the tycontrols_print package. English is the msgid; translations live in
-  languages/tycontrols.print.strconsts.<lang>.po, which an application loads beside the main
-  package's catalogue:
+{ The runtime package keeps printing strings in a separate unit. Load
+  languages/tycontrols.print.strconsts.<lang>.po alongside the main catalogue.
+  The .po suffix preserves the dotted base name in LCLTranslator.
 
-    TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_print', 'tyControls.Print.StrConsts');
+    TranslateUnitResourceStringsEx('', LangDir, 'tycontrols.print.strconsts.po', 'tyControls.Print.StrConsts');
 
   The OK, Cancel and Help buttons are the main package's (rsMsgBtnOK and its neighbours). }
 resourcestring

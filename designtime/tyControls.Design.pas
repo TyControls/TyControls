@@ -82,7 +82,7 @@ uses
   tyControls.DB.Edits, tyControls.DB.Choices, tyControls.DB.Lists, tyControls.DB.Image,
   tyControls.DB.DateTime, tyControls.DB.Navigator, tyControls.DB.Grid,
   tyControls.DB.RichEdit, tyControls.DB.CtrlGrid,
-  { The print dialogs (the tycontrols_print package). }
+  { Print dialogs in the main runtime package. }
   tyControls.Print.Dialogs,
   { The manager's registration needs its own unit (spec §16 step 7). }
   tyControls.ToolWindows, tyControls.ToolWindows.Manager,
@@ -294,7 +294,7 @@ begin
      TTyOpenPreviewDialog, TTySavePreviewDialog, TTyNotification,
      TTyIconBrowserDialog,
      TTyOpenTextFileDialog, TTySaveTextFileDialog, TTyTaskDialog,
-     { tycontrols_print }
+     { Print dialogs }
      TTyPrintDialog, TTyPrinterSetupDialog, TTyPageSetupDialog]);
   { The content host MUST be a registered component class, or deleting it is unrecoverable. The
     designer records a delete by SERIALIZING the component to LFM text (TDesigner.AddUndoAction ->

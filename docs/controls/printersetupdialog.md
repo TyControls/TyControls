@@ -2,7 +2,7 @@
 
 ## 1. 概述
 
-`TTyPrinterSetupDialog` 让用户选打印机，并设好这台打印机用的纸张大小、纸张来源（纸盒）和方向，对应 LCL 和 VCL 的 `TPrinterSetupDialog`。它在 `tycontrols_print` 包里，包的安装和界面语言见 [打印对话框](printdialog.md#2-包与安装)。
+`TTyPrinterSetupDialog` 让用户选打印机，并设好这台打印机用的纸张大小、纸张来源（纸盒）和方向，对应 LCL 和 VCL 的 `TPrinterSetupDialog`。它随主包 `tycontrols` 提供。安装和界面语言见 [打印对话框](printdialog.md#2-包与安装)。
 
 对话框读写 `Printers` 单元的 `Printer`：打开时显示当前打印机的设置，点"确定"把选中的打印机、纸张、来源、方向写回去；点取消，`Printer` 保持原样。
 

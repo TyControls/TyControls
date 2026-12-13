@@ -46,14 +46,13 @@ The layers are strictly decoupled: controls know nothing about colors, the engin
    Open `tycontrols_dt.lpk` and click **Install**; the IDE rebuilds automatically.
    After the rebuild, the component palette gains the **TyControls** pages and all controls can be dropped onto forms.
 
-> `tycontrols.lpk` depends on `BGRABitmapPack` and `LCL`.
-> `tycontrols_db.lpk` (the data-aware controls) depends on `tycontrols`, `FCL` and `LCL`.
-> `tycontrols_print.lpk` (the print dialogs) depends on `tycontrols`, `Printer4Lazarus` (part of Lazarus), `FCL` and `LCL`.
-> `tycontrols_dt.lpk` depends on `tycontrols`, `tycontrols_db`, `tycontrols_print` and `IDEIntf`.
+- The main package `tycontrols.lpk` includes the print dialogs and RichEdit print preview. It depends on `BGRABitmapPack`, `Printer4Lazarus` (included with Lazarus), `FCL` and `LCL`.
+- The data-aware package `tycontrols_db.lpk` depends on `tycontrols`, `FCL` and `LCL`.
+- The design-time package `tycontrols_dt.lpk` depends on `tycontrols`, `tycontrols_db`, `IDEIntf` and `SynEdit`.
 
 ### Option B — source-only (no package install)
 
-Add TyControls' `source/` directory to your project's `OtherUnitFiles` in the `.lpi`. The examples use this approach:
+Add TyControls' `source/` directory to your project's `OtherUnitFiles` in the `.lpi`. Adjust the relative path to suit your project.
 
 ```xml
 <SearchPaths>
@@ -62,7 +61,7 @@ Add TyControls' `source/` directory to your project's `OtherUnitFiles` in the `.
 </SearchPaths>
 ```
 
-List only `LCL` and `BGRABitmapPack` under `RequiredPackages` (no `tycontrols` package entry needed).
+List `LCL` and `BGRABitmapPack` under `RequiredPackages`. For printing in a source-only build, also add `source/print/` to the unit search path and `Printer4Lazarus` to `RequiredPackages`. Projects using `tycontrols` get both through the main package.
 
 ---
 

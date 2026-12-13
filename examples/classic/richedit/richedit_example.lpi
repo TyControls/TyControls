@@ -22,10 +22,9 @@
     <BuildModes Count="1">
       <Item1 Name="Default" Default="True"/>
     </BuildModes>
-    <RequiredPackages Count="3">
+    <RequiredPackages Count="2">
       <Item1><PackageName Value="LCL"/></Item1>
       <Item2><PackageName Value="tycontrols"/></Item2>
-      <Item3><PackageName Value="tycontrols_print"/></Item3>
     </RequiredPackages>
     <Units Count="15">
       <Unit0>
@@ -107,7 +106,6 @@
   <CompilerOptions>
     <Version Value="11"/>
     <SearchPaths>
-      <OtherUnitFiles Value=".;../../../source;../../../source/print"/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <SyntaxOptions>

@@ -806,7 +806,7 @@ begin
   RRect(b,13,16.8,18,18.6,1,Ink);
 end;
 
-{ --- Print dialogs (tycontrols_print) ------------------------------------------ }
+{ --- Print dialogs ------------------------------------------------------------- }
 
 { A printer: the paper going in at the top, the body, a sheet coming out at the front. Shared by
   the three print dialogs, which add their own mark. }

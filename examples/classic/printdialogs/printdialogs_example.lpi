@@ -18,7 +18,6 @@
     <RequiredPackages>
       <Item><PackageName Value="LCL"/></Item>
       <Item><PackageName Value="tycontrols"/></Item>
-      <Item><PackageName Value="tycontrols_print"/></Item>
     </RequiredPackages>
     <Units>
       <Unit>
@@ -37,7 +36,6 @@
   <CompilerOptions>
     <Version Value="11"/>
     <SearchPaths>
-      <OtherUnitFiles Value=".;../../../source;../../../source/print"/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Linking>

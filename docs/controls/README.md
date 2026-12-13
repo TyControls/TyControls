@@ -329,9 +329,9 @@
 | [TTyOpenTextFileDialog](filedialog.md#ttyopentextfiledialog) | 打开文本文件并选择编码 |
 | [TTySaveTextFileDialog](filedialog.md#ttysavetextfiledialog) | 保存文本文件并选择编码 |
 | [TTyTaskDialog](taskdialog.md) | 任务对话框，支持主说明、命令链接、单选项、展开详情、进度条和页脚 |
-| [TTyPrintDialog](printdialog.md) | 打印对话框（`tycontrols_print` 包）：打印机、份数、逐份、页面范围、打印到文件，读写 `Printer` |
-| [TTyPrinterSetupDialog](printersetupdialog.md) | 打印机设置对话框（`tycontrols_print` 包）：打印机、纸张大小和来源、方向 |
-| [TTyPageSetupDialog](pagesetupdialog.md) | 页面设置对话框（`tycontrols_print` 包）：纸张、方向、毫米或英寸的页边距、页面预览 |
+| [TTyPrintDialog](printdialog.md) | 打印对话框，打印机、份数、逐份、页面范围、打印到文件，读写 `Printer` |
+| [TTyPrinterSetupDialog](printersetupdialog.md) | 打印机设置对话框，打印机、纸张大小和来源、方向 |
+| [TTyPageSetupDialog](pagesetupdialog.md) | 页面设置对话框，纸张、方向、毫米或英寸的页边距、页面预览 |
 
 ## 主题与集成
 
