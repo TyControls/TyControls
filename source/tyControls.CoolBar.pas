@@ -2289,6 +2289,7 @@ begin
     if bnd <> nil then leads[i] := BandLeadExtra(bnd, S) else leads[i] := 0;
   end;
   if FVertical then
+  begin
     { AAvail is the run the bands travel along, so vertically it is the bar's HEIGHT, and the
       band's fixed extent is its width. The caller measures the horizontal case, so swap here
       -- and hand the width on separately, because mirroring a vertical rebar reverses the
@@ -2299,7 +2300,17 @@ begin
       a raw one and let a vertical rebar's last band run out under the bottom stroke. }
     Result := TyCoolBarPackVertical(ASizes, brks, leads,
       BandContentRect.Bottom - BandContentRect.Top, ABandHeight, AGripperW, ASpacing,
-      IsRightToLeft, AAvail)
+      IsRightToLeft, AAvail);
+    { #549: a band that sizes its own height (an alTop tool bar) keeps it as its length, as a
+      horizontal row keeps it as the row's height: the packer cut a band longer than the column
+      to the column, the tool bar grew back, and the two took turns for ever. The band is alone
+      in its column then (a longer one starts a new column), so it overlaps nothing; it runs
+      past the bar's end like a horizontal row past a bar that cannot grow. }
+    for i := 0 to High(ABands) do
+      if (i <= High(Result)) and (inherited BandOwnHeight(ABands[i]) > 0)
+         and (Result[i].Bottom - Result[i].Top < ASizes[i].cy) then
+        Result[i].Bottom := Result[i].Top + ASizes[i].cy;
+  end
   else
     { A band that sized itself (an alTop tool bar) keeps its height; its row grows to it. }
     Result := TyCoolBarPack(ASizes, brks, leads, AOwnHeights, AAvail, ABandHeight, AGripperW,
