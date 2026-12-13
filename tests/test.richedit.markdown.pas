@@ -53,6 +53,10 @@ type
     procedure TestAdjacentCodeRunsStayOneSpan;
     procedure TestIndentedMarkerStaysText;
     procedure TestTightItemEndingInSpaces;
+    procedure TestOnlyOneStartsAListInsideAParagraph;
+    procedure TestSetextHeadings;
+    procedure TestLinkDestinationsAndCodeInBrackets;
+    procedure TestLineBreakBeforeADividerStaysText;
   end;
 
 implementation
@@ -268,7 +272,7 @@ const
     '> quote *here*'#10#10 +
     '~~~pascal'#10'  **literal**'#10#10'  ' + #96#96#96#10'~~~'#10#10 +
     '| Name | Value |'#10'| :--- | ---: |'#10'| a\|b | **2** |'#10#10 +
-    'See ![sample](./tiny picture.png) now.'#10;
+    'See ![sample](<./tiny picture.png>) now.'#10;  // a space: the address in <...>
 var
   probe: TCheckContent;
   first, imageName, s: string;
@@ -841,6 +845,100 @@ begin
   try
     FRich.WalkContent(probe);
     AssertEquals('both are items', 2, probe.Lists);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestOnlyOneStartsAListInsideAParagraph;
+begin
+  LoadText('It happened in'#10'2004. Then more.');
+  AssertEquals('another number stays prose', '<It happened in 2004. Then more.', Paragraphs);
+  LoadText('We met'#10'I. Smith there.');
+  AssertEquals('a letter stays prose', '<We met I. Smith there.', Paragraphs);
+  LoadText('Steps:'#10'1. first'#10'2. second');
+  AssertEquals('"1." starts a list, its siblings follow', '<Steps:|<first|<second', Paragraphs);
+  LoadText('a. one'#10'b. two');
+  AssertEquals('letter items after letter items', '<one|<two', Paragraphs);
+end;
+
+procedure TTyRichMarkdownTest.TestSetextHeadings;
+begin
+  LoadText('Title'#10'====='#10'text'#10#10'Sub'#10'---'#10'more');
+  AssertEquals('underlined lines are headings', '<Title|<text|<Sub|<more', Paragraphs);
+  FRich.SelStart := 0;
+  FRich.SelLength := 1;
+  AssertTrue('level 1 is bold', fsBold in FRich.SelAttributes.Style);
+  AssertEquals('level 1 size', HeadingSize[1], FRich.SelAttributes.Size);
+  FRich.SelStart := Pos('Sub', FRich.Text) - 1;
+  FRich.SelLength := 1;
+  AssertEquals('level 2 size', HeadingSize[2], FRich.SelAttributes.Size);
+  AssertTrue('written as ATX headings', StartsStr('# Title'#10#10'text'#10#10'## Sub', ExportText));
+end;
+
+procedure TTyRichMarkdownTest.TestLinkDestinationsAndCodeInBrackets;
+var
+  probe: TCheckContent;
+  b: TTyRichBuilder;
+begin
+  LoadText('[a ' + #96']'#96 + ' b](u)');
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('a ] in code closes no bracket', 'a ] b', probe.Linked);
+    AssertEquals('the code', ']', probe.Code);
+    AssertEquals('u', probe.URL);
+  finally
+    probe.Free;
+  end;
+  LoadText('[a](https://e/x "a title") and [b](<my file.md> ''t'')');
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('both links', 2, probe.Links);
+    AssertEquals('the title is not part of the address', 'my file.md', probe.URL);
+    AssertEquals('ab', probe.Linked);
+  finally
+    probe.Free;
+  end;
+  LoadText('[a](b c)');
+  AssertEquals('a space ends the address: no link', '<[a](b c)', Paragraphs);
+  b := TTyRichBuilder.Create;
+  try
+    b.Link('x', 'my file.md');
+    FRich.SetContent(b);
+  finally
+    b.Free;
+  end;
+  LoadText(ExportText);
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('an address with a space survives the round trip', 'my file.md', probe.URL);
+  finally
+    probe.Free;
+  end;
+end;
+
+procedure TTyRichMarkdownTest.TestLineBreakBeforeADividerStaysText;
+var
+  b: TTyRichBuilder;
+  probe: TCheckContent;
+begin
+  b := TTyRichBuilder.Create;
+  try
+    b.Text('a|b'#10'---|---').Paragraph.Text('x'#10'a|b'#10'---|---').Paragraph
+      .Text('t'#10'===');
+    FRich.SetContent(b);
+  finally
+    b.Free;
+  end;
+  LoadText(ExportText);
+  AssertEquals('the text, as paragraphs', '<a|b/---|---|<x/a|b/---|---|<t/===', Paragraphs);
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('no table', 0, probe.Cells);
   finally
     probe.Free;
   end;

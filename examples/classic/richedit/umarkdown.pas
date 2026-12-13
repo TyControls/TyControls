@@ -154,7 +154,8 @@ end;
 procedure TInlineReader.MatchBrackets;
 var
   brackets, parens: array of Integer;
-  nb, np, i: Integer;
+  nb, np, i, n, e: Integer;
+  codes: TBits;  // CodeEnd's memory of this pass (Scan's starts again from the line start)
 begin
   SetLength(Bracket, Length(S) + 2);
   SetLength(Paren, Length(S) + 2);
@@ -162,11 +163,20 @@ begin
   SetLength(parens, Length(S) + 1);
   nb := 0;
   np := 0;
+  codes := TBits.Create(256);
+  try
   i := 1;
   while i <= Length(S) do
   begin
     case S[i] of
       '\': Inc(i);
+      #96:
+        begin
+          // a code span binds tighter than brackets: a ] in it closes nothing
+          n := RunLength(S, i, #96);
+          e := CodeEnd(S, i + n, n, codes);
+          if e > 0 then i := e + n - 1 else Inc(i, n - 1);
+        end;
       '[':
         begin
           brackets[nb] := i;
@@ -191,6 +201,9 @@ begin
         end;
     end;
     Inc(i);
+  end;
+  finally
+    codes.Free;
   end;
 end;
 
@@ -240,6 +253,43 @@ begin
     Prev := -1;
     Next := -1;
   end;
+end;
+
+{ What a link's parentheses hold: a destination (in <...> when it has spaces), then
+  nothing or a title in quotes or parentheses, which is not kept. False: not a link. }
+function Destination(const AInner: string; out ATarget: string): Boolean;
+var
+  s, rest: string;
+  e: Integer;
+begin
+  Result := False;
+  ATarget := '';
+  s := Trim(AInner);
+  if (s <> '') and (s[1] = '<') then
+  begin
+    e := 2;
+    while (e <= Length(s)) and (s[e] <> '>') do
+    begin
+      if s[e] = '\' then Inc(e);
+      Inc(e);
+    end;
+    if e > Length(s) then Exit;
+    ATarget := Copy(s, 2, e - 2);
+  end
+  else
+  begin
+    e := 1;
+    while (e <= Length(s)) and not (s[e] in [' ', #9, #10]) do Inc(e);
+    ATarget := Copy(s, 1, e - 1);
+    Dec(e);
+  end;
+  rest := Trim(Copy(s, e + 1, MaxInt));
+  if (rest <> '') and not ((Length(rest) >= 2) and
+     (((rest[1] = '"') and (rest[Length(rest)] = '"')) or
+      ((rest[1] = '''') and (rest[Length(rest)] = '''')) or
+      ((rest[1] = '(') and (rest[Length(rest)] = ')')))) then Exit;
+  ATarget := Unescape(ATarget);
+  Result := True;
 end;
 
 procedure TInlineReader.Scan(AFrom, ATo: Integer; const ALink: string);
@@ -292,12 +342,10 @@ begin
       p := Bracket[o];
       // a link's text holds no other link, but it can hold an image
       if (p > 0) and (p < ATo) and (S[p + 1] = '(') and (Paren[p + 1] > 0) and
-         (Paren[p + 1] <= ATo) and (image or (ALink = '')) then
+         (Paren[p + 1] <= ATo) and (image or (ALink = '')) and
+         Destination(Copy(S, p + 2, Paren[p + 1] - p - 2), target) then
       begin
         q := Paren[p + 1];
-        target := Unescape(Trim(Copy(S, p + 2, q - p - 2)));
-        if (Length(target) >= 2) and (target[1] = '<') and (target[Length(target)] = '>') then
-          target := Copy(target, 2, Length(target) - 2);
         if image then
         begin
           FlushText(ALink);
@@ -645,6 +693,30 @@ begin
      (T[p + 1] in [' ', #9]) then Result := p;
 end;
 
+{ T interrupts a paragraph that is not a list item's: a block starts, but of the
+  ordered items only "1." and "1)" (CommonMark's rule; prose wrapped before "2004."
+  or "I." stays prose). }
+function Interrupts(const T: string): Boolean;
+var
+  at: Integer;
+begin
+  at := BlockMarker(T);
+  if at = 0 then Exit(False);
+  if T[1] in ['0'..'9'] then Exit(Copy(T, 1, at - 1) = '1');
+  Result := not ((at = 2) and (T[1] in Letters));
+end;
+
+{ A setext underline: only "=" (a heading of level 1) or only "-" (level 2). }
+function SetextLevel(const T: string): Integer;
+var
+  s: string;
+begin
+  Result := 0;
+  s := TrimRight(T);
+  if (s = '') or not (s[1] in ['=', '-']) or (RunLength(s, 1, s[1]) <> Length(s)) then Exit;
+  if s[1] = '=' then Result := 1 else Result := 2;
+end;
+
 procedure TMarkdownFormat.Load(AStream: TStream; ABuilder: TTyRichBuilder;
   AContext: TTyRichFormatContext);
 var
@@ -653,7 +725,7 @@ var
   indents: array[0..CTyMaxListLevel] of Integer;
   offsets: array of Int64;   // where each line starts, in characters
   total, base: Int64;
-  first, quote: Boolean;
+  first, quote, item: Boolean;
   s, next, joined: string;
 
   procedure Advance;
@@ -792,7 +864,8 @@ begin
       if ReadTable then Continue;
       heading := 0;
       quote := s[1] = '>';
-      if not ReadList then
+      item := ReadList;
+      if not item then
       begin
         level := 0;
         indents[0] := 0;
@@ -823,7 +896,17 @@ begin
         begin
           next := TrimLeft(lines[i]);
           if quote and (next <> '') and (next[1] = '>') then next := TrimLeft(Copy(next, 2, MaxInt));
-          if (next = '') or (BlockMarker(next) > 0) or TableStarts(next, i + 1) then Break;
+          // an underline under a paragraph makes it a heading (setext)
+          if not item and not quote and (SetextLevel(next) > 0) then
+          begin
+            heading := SetextLevel(next);
+            ABuilder.Font('', HeadingSize[heading]).Spacing(12, 6);
+            Advance;
+            Break;
+          end;
+          // a sibling item ends a list item's paragraph; elsewhere only "1." starts a list
+          if (next = '') or TableStarts(next, i + 1) or
+             (item and (BlockMarker(next) > 0)) or (not item and Interrupts(next)) then Break;
           joined := s;
           if HardBreak(joined) then s := joined + #10 + next
           else s := TrimRight(s) + ' ' + next;
@@ -1091,14 +1174,29 @@ end;
 procedure TMarkdownWriter.Protect(AStart: Integer);
 var
   o, e, at: Integer;
+  line: string;
+  cells: TStringList;
 begin
   o := AStart;
   while (o <= Length(FLine)) and (FLine[o] in [' ', #9]) do Inc(o);
   if o > Length(FLine) then Exit;
   e := PosEx(#10, FLine, o);
   if e = 0 then e := Length(FLine) + 1;
-  at := BlockMarker(Copy(FLine, o, e - o));
+  line := Copy(FLine, o, e - o);
+  at := BlockMarker(line);
   if (at = 0) and (FLine[o] = '#') then at := 1;
+  // after a line break: an underline would make the line above a heading
+  if (at = 0) and (AStart > 1) and (SetextLevel(line) > 0) then at := 1;
+  if (at = 0) and (AStart > 1) and (Pos('|', line) > 0) then
+  begin
+    // ... and a divider row would make the line above a table's head
+    cells := TStringList.Create;
+    try
+      if SplitRow(Trim(line), cells) and IsDivider(cells) then at := 1;
+    finally
+      cells.Free;
+    end;
+  end;
   if at > 0 then Insert('\', FLine, o + at - 1);
 end;
 
@@ -1202,7 +1300,11 @@ procedure TMarkdownWriter.BeginLink(const AURL: string);
 var
   linkEnd: string;
 begin
-  linkEnd := '](' + Escaped(AURL, ['\', '(', ')']) + ')';
+  // a destination with spaces is written in <...> (else the space would end it)
+  if (Pos(' ', AURL) > 0) or (Pos(#9, AURL) > 0) then
+    linkEnd := '](<' + Escaped(AURL, ['\', '<', '>']) + '>)'
+  else
+    linkEnd := '](' + Escaped(AURL, ['\', '(', ')']) + ')';
   if FLinkPending and (linkEnd = FLinkEnd) then
   begin
     FLinkPending := False;  // the same link goes on
