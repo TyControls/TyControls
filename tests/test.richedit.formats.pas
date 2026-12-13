@@ -683,9 +683,17 @@ begin
   {$IFDEF MSWINDOWS}
   // On Windows link creation may require Developer Mode or an elevated token.
   if not CreateSymbolicLinkW(PWideChar(UnicodeString(Other)), PWideChar(UnicodeString(Doc)), 2) and
-     not CreateSymbolicLinkW(PWideChar(UnicodeString(Other)), PWideChar(UnicodeString(Doc)), 0) then Exit;
+     not CreateSymbolicLinkW(PWideChar(UnicodeString(Other)), PWideChar(UnicodeString(Doc)), 0) then
+  begin
+    Ignore('Skipped: this account cannot create a symbolic link (Developer Mode or elevation)');
+    Exit;
+  end;
   {$ELSE}
-  if fpSymlink(PChar(Doc), PChar(Other)) <> 0 then Exit;
+  if fpSymlink(PChar(Doc), PChar(Other)) <> 0 then
+  begin
+    Ignore('Skipped: a symbolic link cannot be created here');
+    Exit;
+  end;
   {$ENDIF}
   R.SaveToFile(Other);
   AssertEquals('small', R.SourceFormatName);
