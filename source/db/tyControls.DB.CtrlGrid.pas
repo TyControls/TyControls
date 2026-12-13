@@ -29,6 +29,13 @@ type
     FAllowInsert, FAllowDelete: Boolean;
     FUpdatingLayout, FUpdatingBar, FPaintingPanels: Boolean;
     FOnPaintPanel: TTyDBCtrlGridPaintPanelEvent;
+    { The replicas the other panels are painted with, one per panel index (#532): built once,
+      their data read again only when the record in that panel changed, all of them built again
+      when ReplicaKey (the template, the layout, the theme) changes. }
+    FReplicas: TFPList;
+    FReplicaSource: TDataSource;
+    FReplicaKey: string;
+    FLastCurrent: Integer;
     function GetDataSource: TDataSource;
     procedure SetDataSource(AValue: TDataSource);
     function GetPanelCount: Integer;
@@ -55,6 +62,12 @@ type
     function IsInternal(AControl: TControl): Boolean;
     procedure UpdateItemSources(AOld, ANew: TDataSource);
     procedure MoveInternalsLast;
+    procedure FreeReplicas;
+    procedure MarkReplicasDirty;
+    procedure MarkReplicaDirty(AIndex: Integer);
+    function ReplicaFor(AIndex: Integer): TObject;
+    function ReplicaKey: string;
+    function HasTemplateControls: Boolean;
     function GetEditMode: Boolean;
     procedure SetEditMode(AValue: Boolean);
     function IsTemplateControl(AControl: TControl): Boolean;
@@ -187,6 +200,7 @@ type
   protected
     procedure ActiveChanged; override;
     procedure DataSetChanged; override;
+    procedure DataSetScrolled(Distance: Integer); override;
     procedure RecordChanged(Field: TField); override;
   public
     constructor Create(AGrid: TTyCustomDBCtrlGrid);
@@ -204,23 +218,31 @@ type
     function GetStyleTypeKey: string; override;
   end;
 
-  { One detached replica per paint, reused for every non-current buffer. Refreshing
-    copies through their own links keeps focus, text selection and pending edits in
-    the live controls independent of painting. }
+  { A detached copy of the template for one non-current panel, kept between paints (#532).
+    Its controls read their own record through their own links (on the grid's replica
+    source), so focus, selection and pending edits in the live controls do not depend on
+    painting. The links' OnDataChange is held off between refreshes: the dataset's events
+    would make every replica read the current record again; Refresh reads the panel's own.
+    OnUpdateData is off for good: a replica never writes. }
   TPanelReplica = class
   private
     FGrid: TTyCustomDBCtrlGrid;
     FSource: TDataSource;
     FRoot: TRecordPanel;
     FOrigins, FCopies, FLinks: TFPList;
+    FHandlers: array of TNotifyEvent;
+    FDirty: Boolean;
     procedure SuppressMethods(Writer: TWriter; Instance: TPersistent;
       PropInfo: PPropInfo; const MethodValue, DefMethodValue: TMethod; var Handled: Boolean);
     procedure CopyChildren(ALive, ACopy: TWinControl);
     procedure CopyReferences(ALive, ACopy: TControl; ASource: TDataSource);
   public
-    constructor Create(AGrid: TTyCustomDBCtrlGrid);
+    constructor Create(AGrid: TTyCustomDBCtrlGrid; ASource: TDataSource);
     destructor Destroy; override;
+    { Read the record the grid's link has active now. }
+    procedure Refresh;
     procedure Paint(ACanvas: TCanvas; const ARect: TRect);
+    property Dirty: Boolean read FDirty write FDirty;
   end;
 
 function ControlLink(AControl: TControl): TDataLink;
@@ -267,7 +289,7 @@ begin
       FGrid.PanelIndex >= 0);
 end;
 
-constructor TPanelReplica.Create(AGrid: TTyCustomDBCtrlGrid);
+constructor TPanelReplica.Create(AGrid: TTyCustomDBCtrlGrid; ASource: TDataSource);
 var
   I: Integer;
 begin
@@ -284,18 +306,16 @@ begin
   FRoot.StyleClass := AGrid.StyleClass;
   FRoot.SetBounds(0, 0, AGrid.Panel.Width, AGrid.Panel.Height);
   FRoot.DisableAlign;
-  FSource := TDataSource.Create(nil);
-  FSource.AutoEdit := False;
-  FSource.DataSet := AGrid.FDataLink.DataSet;
+  FSource := ASource;
   CopyChildren(AGrid.ItemControls, FRoot);
   for I := 0 to FOrigins.Count - 1 do
     CopyReferences(TControl(FOrigins[I]), TControl(FCopies[I]), AGrid.DataSource);
+  FDirty := True;
 end;
 
 destructor TPanelReplica.Destroy;
 begin
   FRoot.Free;
-  FSource.Free;
   FLinks.Free;
   FCopies.Free;
   FOrigins.Free;
@@ -385,11 +405,42 @@ begin
   if (Link = nil) or (Link.DataSource <> ASource) then Exit;
   Link := ControlLink(ACopy);
   if Link = nil then Exit;
+  Index := FLinks.Add(Link);
+  SetLength(FHandlers, FLinks.Count);
+  FHandlers[Index] := nil;
+  if Link is TFieldDataLink then
+  begin
+    FHandlers[Index] := TFieldDataLink(Link).OnDataChange;
+    TFieldDataLink(Link).OnDataChange := nil;
+    TFieldDataLink(Link).OnUpdateData := nil;
+  end;
   if IsPublishedProp(ACopy, 'DataSource') then
     SetObjectProp(ACopy, 'DataSource', FSource)
   else
     Link.DataSource := FSource;
-  FLinks.Add(Link);
+end;
+
+procedure TPanelReplica.Refresh;
+var
+  I: Integer;
+  Link: TDataLink;
+begin
+  for I := 0 to FLinks.Count - 1 do
+  begin
+    Link := TDataLink(FLinks[I]);
+    if Link is TFieldDataLink then
+    begin
+      TFieldDataLink(Link).OnDataChange := FHandlers[I];
+      try
+        TDataLinkAccess(Link).RecordChanged(nil);
+      finally
+        TFieldDataLink(Link).OnDataChange := nil;
+      end;
+    end
+    else
+      TDataLinkAccess(Link).RecordChanged(nil);
+  end;
+  FDirty := False;
 end;
 
 procedure PaintReplicaChildren(ACanvas: TCanvas; AParent: TWinControl;
@@ -432,12 +483,10 @@ end;
 
 procedure TPanelReplica.Paint(ACanvas: TCanvas; const ARect: TRect);
 var
-  I, Saved: Integer;
+  Saved: Integer;
   DC: HDC;
   R: TRect;
 begin
-  for I := 0 to FLinks.Count - 1 do
-    TDataLinkAccess(FLinks[I]).RecordChanged(nil);
   DC := ACanvas.Handle;
   R := TyCanvasRect(ACanvas, ARect);
   Saved := SaveDC(DC);
@@ -460,18 +509,33 @@ end;
 procedure TTyDBCtrlGridLink.ActiveChanged;
 begin
   inherited ActiveChanged;
+  { The replicas' links hold the dataset's fields, which a close frees. }
+  FGrid.FreeReplicas;
   FGrid.UpdatePanels;
 end;
 
 procedure TTyDBCtrlGridLink.DataSetChanged;
 begin
   inherited DataSetChanged;
+  FGrid.MarkReplicasDirty;
+  FGrid.UpdatePanels;
+end;
+
+procedure TTyDBCtrlGridLink.DataSetScrolled(Distance: Integer);
+begin
+  { Distance 0: the window holds the same records, only the current one moved. The panel it
+    left may hold an edit made while it was live. }
+  if Distance <> 0 then
+    FGrid.MarkReplicasDirty
+  else
+    FGrid.MarkReplicaDirty(FGrid.FLastCurrent);
   FGrid.UpdatePanels;
 end;
 
 procedure TTyDBCtrlGridLink.RecordChanged(Field: TField);
 begin
   inherited RecordChanged(Field);
+  FGrid.MarkReplicaDirty(FGrid.PanelIndex);
   if Field <> nil then FGrid.Invalidate;
 end;
 
@@ -489,6 +553,8 @@ begin
   FPanelWidth := 200;
   FPanelHeight := 72;
   FPanelBorder := cgbSingle;
+  FReplicas := TFPList.Create;
+  FLastCurrent := -1;
   FDataLink := TTyDBCtrlGridLink.Create(Self);
   FPanel := TRecordPanel.Create(Self);
   TRecordPanel(FPanel).FGrid := Self;
@@ -508,6 +574,8 @@ begin
   if Application <> nil then Application.RemoveOnKeyDownBeforeHandler(@AppKeyDownBefore);
   if FPanel <> nil then TRecordPanel(FPanel).FGrid := nil;
   FreeAndNil(FDataLink);
+  FreeReplicas;
+  FreeAndNil(FReplicas);
   inherited Destroy;
 end;
 
@@ -687,6 +755,7 @@ end;
 procedure TTyCustomDBCtrlGrid.SetController(AValue: TTyCustomStyleController);
 begin
   inherited SetController(AValue);
+  FreeReplicas;
   if FPanel <> nil then TRecordPanel(FPanel).Controller := AValue;
   if FScrollBar <> nil then FScrollBar.Controller := AValue;
 end;
@@ -696,6 +765,7 @@ var
   Ink: TTyColor;
 begin
   inherited StyleLayoutChanged;
+  FreeReplicas;
   if FPanel <> nil then
   begin
     TRecordPanel(FPanel).StyleClass := StyleClass;
@@ -813,6 +883,7 @@ begin
   Index := PanelIndex;
   FPanel.BoundsRect := PanelRect(Max(0, Index));
   FPanel.Visible := (Index >= 0) and not (csDesigning in ComponentState);
+  FLastCurrent := Index;
   FPanel.Invalidate;
   UpdateScrollBar;
   Invalidate;
@@ -972,6 +1043,8 @@ var
   Painter: TTyPainter;
   I, Count, Current, Saved, PaintDC: Integer;
   R, ClipR: TRect;
+  UseReplicas: Boolean;
+  Key: string;
   Replica: TPanelReplica;
 begin
   if FPaintingPanels or (FVisibleRows * FVisibleCols = 0) then Exit;
@@ -985,10 +1058,18 @@ begin
   end;
   Count := PanelCount;
   Current := PanelIndex;
-  Replica := nil;
   FPaintingPanels := True;
   try
-    if (Count > 1) and (ItemControls.ControlCount > 0) then Replica := TPanelReplica.Create(Self);
+    UseReplicas := (Count > 1) and HasTemplateControls;
+    if UseReplicas then
+    begin
+      Key := ReplicaKey;
+      if Key <> FReplicaKey then
+      begin
+        FreeReplicas;
+        FReplicaKey := Key;
+      end;
+    end;
     for I := 0 to FVisibleRows * FVisibleCols - 1 do
     begin
       if (I = Current) and not (csDesigning in ComponentState) then Continue;
@@ -1010,7 +1091,12 @@ begin
           FDataLink.ActiveRecord := I;
           try
             DrawPanel(Canvas, I, R, False, True);
-            if Replica <> nil then Replica.Paint(Canvas, R);
+            if UseReplicas then
+            begin
+              Replica := TPanelReplica(ReplicaFor(I));
+              if Replica.Dirty then Replica.Refresh;
+              Replica.Paint(Canvas, R);
+            end;
           finally
             if FDataLink.Active then FDataLink.ActiveRecord := Saved;
           end;
@@ -1022,9 +1108,121 @@ begin
       end;
     end;
   finally
-    Replica.Free;
     FPaintingPanels := False;
   end;
+end;
+
+procedure TTyCustomDBCtrlGrid.FreeReplicas;
+var
+  I: Integer;
+begin
+  FReplicaKey := '';
+  if FReplicas = nil then Exit;
+  for I := 0 to FReplicas.Count - 1 do
+    TObject(FReplicas[I]).Free;
+  FReplicas.Clear;
+  FreeAndNil(FReplicaSource);
+end;
+
+procedure TTyCustomDBCtrlGrid.MarkReplicasDirty;
+var
+  I: Integer;
+begin
+  if FReplicas <> nil then
+    for I := 0 to FReplicas.Count - 1 do
+      if FReplicas[I] <> nil then TPanelReplica(FReplicas[I]).Dirty := True;
+end;
+
+procedure TTyCustomDBCtrlGrid.MarkReplicaDirty(AIndex: Integer);
+begin
+  if (FReplicas <> nil) and (AIndex >= 0) and (AIndex < FReplicas.Count) and
+    (FReplicas[AIndex] <> nil) then
+    TPanelReplica(FReplicas[AIndex]).Dirty := True;
+end;
+
+function TTyCustomDBCtrlGrid.ReplicaFor(AIndex: Integer): TObject;
+begin
+  if FReplicas.Count <= AIndex then FReplicas.Count := AIndex + 1;
+  Result := TObject(FReplicas[AIndex]);
+  if Result <> nil then Exit;
+  if FReplicaSource = nil then
+  begin
+    FReplicaSource := TDataSource.Create(nil);
+    FReplicaSource.AutoEdit := False;
+    FReplicaSource.DataSet := FDataLink.DataSet;
+  end;
+  Result := TPanelReplica.Create(Self, FReplicaSource);
+  FReplicas[AIndex] := Result;
+end;
+
+function TTyCustomDBCtrlGrid.HasTemplateControls: Boolean;
+var
+  I: Integer;
+  Items: TWinControl;
+begin
+  Items := ItemControls;
+  for I := 0 to Items.ControlCount - 1 do
+    if not IsInternal(Items.Controls[I]) and Items.Controls[I].Visible then Exit(True);
+  Result := False;
+end;
+
+{ What a replica copies from the template control, without writing it out: its class, place,
+  look and, for a control that shows no field, its text. A change here builds the replicas
+  again; a change of a data control's text is the record's, which Refresh reads. }
+function ReplicaControlKey(AControl: TControl): string;
+
+  function StrProp(const AName: string): string;
+  begin
+    Result := '';
+    if IsPublishedProp(AControl, AName) and
+      (PropType(AControl, AName) in [tkSString, tkLString, tkAString, tkUString]) then
+      Result := GetStrProp(AControl, AName);
+  end;
+
+var
+  F: TFont;
+  Style: Integer;
+begin
+  F := TControlAccess(AControl).Font;
+  Style := Ord(fsBold in F.Style) + 2 * Ord(fsItalic in F.Style) +
+    4 * Ord(fsUnderline in F.Style) + 8 * Ord(fsStrikeOut in F.Style);
+  Result := Format('%s:%d,%d,%d,%d,%d,%d,%s,%d,%d,%d,%d,%d', [AControl.ClassName,
+    AControl.Left, AControl.Top, AControl.Width, AControl.Height, Ord(AControl.Visible),
+    Ord(AControl.Enabled), F.Name, F.Size, Integer(F.Color), F.PixelsPerInch, Style,
+    Integer(TControlAccess(AControl).Color)]);
+  if ControlLink(AControl) = nil then
+    Result := Result + '"' + TControlAccess(AControl).Caption + '"';
+  Result := Result + '|' + StrProp('StyleClass') + '|' + StrProp('StyleOverride') + ';';
+end;
+
+function TTyCustomDBCtrlGrid.ReplicaKey: string;
+var
+  S: string;
+
+  procedure Walk(AParent: TWinControl);
+  var
+    I: Integer;
+    C: TControl;
+  begin
+    for I := 0 to AParent.ControlCount - 1 do
+    begin
+      C := AParent.Controls[I];
+      if IsInternal(C) or (C is TTyCustomDBCtrlGrid) then Continue;
+      S := S + ReplicaControlKey(C);
+      if C is TWinControl then
+      begin
+        S := S + '{';
+        Walk(TWinControl(C));
+        S := S + '}';
+      end;
+    end;
+  end;
+
+begin
+  S := Format('%d,%d,%d,%d,%d,%p,%s#', [FCellWidth, FCellHeight, FVisibleRows * FVisibleCols,
+    Font.PixelsPerInch, Ord(IsEnabled), Pointer(ActiveController), StyleClass]);
+  Walk(ItemControls);
+  Result := S;
 end;
 
 procedure TTyCustomDBCtrlGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);

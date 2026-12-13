@@ -38,6 +38,7 @@ type
     procedure TestDesignerDropLandsInTheFirstPanel;
     procedure TestOldFormTextLoadsInBothModes;
     procedure TestDesignedTemplateIsWrittenOnceAndStable;
+    procedure TestReplicasAreBuiltOnceAndRefreshedOnChange;
     procedure TestTabMovesBetweenControlsAndAcrossRecords;
     procedure TestEnterF2AndEscapeFromATemplateControl;
     procedure TestChildKeyTableFollowsVCL;
@@ -747,6 +748,88 @@ begin
   AssertTrue('F2', G.ChildGridKey(VK_F2, []) = cgkEditMode);
   AssertTrue('Escape', G.ChildGridKey(VK_ESCAPE, []) = cgkCancel);
   AssertTrue('arrows stay the control''s', G.ChildGridKey(VK_DOWN, []) = cgkNull);
+end;
+
+procedure TDBCtrlGridTest.TestReplicasAreBuiltOnceAndRefreshedOnChange;
+var
+  Probe: TCountingProbe;
+  Reads: TFieldReads;
+  Bmp: TBitmap;
+  Built, PerReplica, I, Row: Integer;
+
+  procedure PaintGrid;
+  begin
+    Bmp.SetSize(FGrid.Width, FGrid.Height);
+    FSeen.Clear;
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+  end;
+
+begin
+  ProbeCreates := 0;
+  Reads := TFieldReads.Create;
+  Bmp := TBitmap.Create;
+  PaintedText := FSeen;
+  try
+    Probe := TCountingProbe.Create(FForm);
+    Probe.Parent := FGrid.Panel;
+    Probe.SetBounds(8, 8, 145, 32);
+    Probe.DataField := 'Name';
+    AssertEquals('the template control', 1, ProbeCreates);
+    FFixture.DS.FieldByName('Name').OnGetText := @Reads.GetText;
+    PaintGrid;
+    Built := ProbeCreates;
+    AssertEquals('one replica for each other visible panel', 1 + 2, Built);
+    PerReplica := Reads.Count div 2;
+    AssertTrue('each replica read its record', PerReplica > 0);
+    Reads.Count := 0;
+    PaintGrid;
+    AssertEquals('a second paint builds nothing', Built, ProbeCreates);
+    AssertEquals('and reads no field', 0, Reads.Count);
+    AssertTrue('and still shows the records', FSeen.IndexOf('Row 03@96') >= 0);
+
+    FFixture.DS.MoveBy(1);   // inside the window
+    PaintGrid;
+    AssertEquals('the panel left behind gets its replica, once', Built + 1, ProbeCreates);
+    Built := ProbeCreates;
+    AssertTrue('it shows its record', FSeen.IndexOf('Row 01@96') >= 0);
+    AssertTrue(FSeen.IndexOf('Row 03@96') >= 0);
+    FFixture.DS.MoveBy(-1);
+    Reads.Count := 0;
+    PaintGrid;
+    AssertEquals('moving inside the window builds nothing', Built, ProbeCreates);
+    AssertEquals('only the panel left behind is read again', PerReplica, Reads.Count);
+    AssertTrue(FSeen.IndexOf('Row 02@96') >= 0);
+    FFixture.DS.MoveBy(1);
+
+    FFixture.DS.Edit;
+    FFixture.DS.FieldByName('Name').AsString := 'Edited';
+    FFixture.DS.Post;
+    FFixture.DS.MoveBy(1);
+    PaintGrid;
+    AssertTrue('a record edited while live shows its edit once left', FSeen.IndexOf('Edited@96') >= 0);
+
+    FFixture.DS.MoveBy(10);   // the window scrolls
+    PaintGrid;
+    AssertEquals('scrolling builds nothing', Built, ProbeCreates);
+    Row := FFixture.DS.FieldByName('ID').AsInteger;
+    for I := 0 to 2 do
+      if I <> FGrid.PanelIndex then
+        AssertTrue('panel ' + IntToStr(I) + ' shows its record',
+          FSeen.IndexOf(FixRowName(Row - FGrid.PanelIndex + I) + '@96') >= 0);
+
+    FGrid.RowCount := 4;
+    PaintGrid;
+    AssertEquals('a new layout builds them again', Built + 3, ProbeCreates);
+    Built := ProbeCreates;
+    Probe.Left := Probe.Left + 4;
+    PaintGrid;
+    AssertEquals('so does a change of the template', Built + 3, ProbeCreates);
+  finally
+    FFixture.DS.FieldByName('Name').OnGetText := nil;
+    PaintedText := nil;
+    Bmp.Free;
+    Reads.Free;
+  end;
 end;
 
 initialization
