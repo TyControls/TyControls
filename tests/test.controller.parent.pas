@@ -5,9 +5,10 @@ unit test.controller.parent;
   belongs in the object inspector and in a form file. }
 interface
 uses
-  Classes, SysUtils, Controls, Forms, ExtCtrls, LResources, fpcunit, testregistry,
+  Classes, SysUtils, Controls, Forms, Graphics, ExtCtrls, LResources, fpcunit, testregistry,
   tyControls.Controller, tyControls.Base, tyControls.Panel, tyControls.TyLabel,
-  tyControls.Frame, tyControls.Form, tyControls.Popup, tyControls.Grid, tyControls.Menu;
+  tyControls.Frame, tyControls.Form, tyControls.Popup, tyControls.Grid, tyControls.Menu,
+  tyControls.Alert;
 
 type
   TParentControllerTest = class(TTestCase)
@@ -34,6 +35,8 @@ type
     procedure TestInheritedControllerIsNotStreamed;
     procedure TestEmbeddedFormFollowsItsHost;
     procedure TestDetachedPopupContent;
+    procedure TestAlertOverrideFollowsEqualVersionSwitch;
+    procedure TestEmbeddedFormOverrideFollowsEqualVersionSwitch;
   end;
 
 implementation
@@ -52,6 +55,7 @@ type
   end;
   TScopeFrame = class(TTyFrame);
   TScopeGrid = class(TTyStringGrid);
+  TScopeAlert = class(TTyAlert);
 
 procedure TScopePanel.Invalidate;
 begin
@@ -71,8 +75,8 @@ begin
   FForm := TTyForm.CreateNew(nil);
   FA := TTyStyleController.Create(FForm);
   FB := TTyStyleController.Create(FForm);
-  FA.LoadThemeCss(':root { --edge: 3px; } TyForm { background: #203040; }');
-  FB.LoadThemeCss(':root { --edge: 6px; } TyForm { background: #506070; }');
+  FA.LoadThemeCss(':root { --edge: 3px; --probe: #FF0000; } TyForm { background: #203040; }');
+  FB.LoadThemeCss(':root { --edge: 6px; --probe: #00FF00; } TyForm { background: #506070; }');
 end;
 
 procedure TParentControllerTest.TearDown;
@@ -489,6 +493,45 @@ begin
   end;
   AssertNull('the owner keeps its content', lbl.Parent);
   AssertSame(TyDefaultController, lbl.ActiveController);
+end;
+
+{ #543: a control that keeps its own copy of the StyleOverride cache must drop it when
+  the theme it inherits moves to another controller whose model has the same version. }
+procedure TParentControllerTest.TestAlertOverrideFollowsEqualVersionSwitch;
+var
+  host: TScopePanel;
+  alert: TScopeAlert;
+begin
+  host := TScopePanel.Create(FForm);
+  host.Parent := FForm;
+  host.Controller := FA;
+  alert := TScopeAlert(TTyAlert.Create(FForm));
+  alert.Parent := host;
+  alert.StyleOverride := 'background: var(--probe);';
+  AssertEquals('setup', FA.Model.ThemeVersion, FB.Model.ThemeVersion);
+  AssertEquals('under A', $FF0000, alert.AlertStyle.Background.Color and $FFFFFF);
+  host.Controller := FB;
+  AssertEquals('under B', $00FF00, alert.AlertStyle.Background.Color and $FFFFFF);
+end;
+
+procedure TParentControllerTest.TestEmbeddedFormOverrideFollowsEqualVersionSwitch;
+var
+  embedded: TTyForm;
+  colA: TColor;
+begin
+  embedded := TTyForm.CreateNew(nil);
+  try
+    embedded.StyleOverride := 'background: var(--probe);';
+    embedded.Parent := FForm;
+    AssertEquals('setup', FA.Model.ThemeVersion, FB.Model.ThemeVersion);
+    FForm.Controller := FA;
+    colA := embedded.Color;
+    AssertEquals('under A', Integer(TColor($0000FF)), Integer(colA));
+    FForm.Controller := FB;
+    AssertEquals('under B', Integer(TColor($00FF00)), Integer(embedded.Color));
+  finally
+    embedded.Free;
+  end;
 end;
 
 initialization
