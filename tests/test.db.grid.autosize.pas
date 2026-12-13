@@ -17,7 +17,7 @@ interface
 uses
   Classes, SysUtils, Types, TypInfo, Graphics, Controls, Forms, DB, DBGrids,
   fpcunit, testregistry,
-  BGRABitmap, tyControls.Types, tyControls.Painter, tyControls.Columns, tyControls.Grid,
+  Math, Grids, BGRABitmap, tyControls.Types, tyControls.Painter, tyControls.Columns, tyControls.Grid,
   tyControls.DB.Grid, dbfixtures;
 
 type
@@ -25,6 +25,7 @@ type
   public
     function FitOf(ACol: Integer): Integer;
     function TitleFitOf(ACol: Integer): Integer;
+    function CellTextWidth(const AText: string; ASizeMul: Integer): Integer;
   end;
 
   TDBGridAutoSizeTest = class(TTestCase)
@@ -32,6 +33,8 @@ type
     FForm: TForm;
     FRows: TDbRowsFixture;
     FGrid: TFitDBGrid;
+    procedure DoubleRecord3(Sender: TObject; DataCol: Integer; Column: TTyDBGridColumn;
+      AState: TGridDrawState; var AStyle: TTyGridCellAppearance);
     function ColOf(const AFieldName: string): Integer;
     function WidthOf(const AFieldName: string): Integer;
   protected
@@ -47,6 +50,7 @@ type
     procedure TestTurnedOffTheFieldWidthsComeBack;
     procedure TestAutoFitColumnMeasuresTheRecords;
     procedure TestAutoSizeColumnsFitsThemAll;
+    procedure TestAPrepareCanvasHookIsFittedTo;
   end;
 
   { The text a part is drawn with, measured on its own: the expectation of the font style
@@ -54,12 +58,17 @@ type
   TStyleFitGrid = class(TTyStringGrid)
   public
     function Fit(ACol: Integer): Integer;
-    function TextWidthLogical(const APart, AText: string; AStyle: TFontStyles): Integer;
+    function TextWidthLogical(const APart, AText: string; AStyle: TFontStyles;
+      ASizeMul: Integer = 1): Integer;
   end;
 
   TStringGridAutoSizeColumnsTest = class(TTestCase)
   private
     FForm: TForm;
+    function LongRows(out AGrid: TStyleFitGrid): string;
+    procedure DoubleRow2(Sender: TObject; ACol, ARow: Integer; var ABackground: TTyFill;
+      var ATextColor: TTyColor; var AFontName: string; var AFontSize, AFontWeight: Integer;
+      var AHAlign: TAlignment; var AVAlign: TTextLayout);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -67,6 +76,8 @@ type
     procedure TestEveryVisibleColumnIsFitted;
     procedure TestABoldColumnIsFittedToItsBoldText;
     procedure TestABoldTitleIsFittedToItsBoldText;
+    procedure TestABoldCellIsFittedToItsBoldText;
+    procedure TestACellStyleHookIsFittedTo;
   end;
 
 implementation
@@ -286,7 +297,7 @@ begin
 end;
 
 function TStyleFitGrid.TextWidthLogical(const APart, AText: string;
-  AStyle: TFontStyles): Integer;
+  AStyle: TFontStyles; ASizeMul: Integer): Integer;
 var
   bmp: TBGRABitmap;
   sty: TTyStyleSet;
@@ -297,7 +308,22 @@ begin
   if AStyle <> [] then weight := TyFontWeightWithStyle(weight, AStyle);
   bmp := TBGRABitmap.Create(1, 1);
   try
-    TyConfigureTextFont(bmp, sty.FontName, ResolveFontSize(sty), weight, Dpi);
+    TyConfigureTextFont(bmp, sty.FontName, ResolveFontSize(sty) * ASizeMul, weight, Dpi);
+    Result := UnscaleI(bmp.TextSize(AText).cx);
+  finally
+    bmp.Free;
+  end;
+end;
+
+function TFitDBGrid.CellTextWidth(const AText: string; ASizeMul: Integer): Integer;
+var
+  bmp: TBGRABitmap;
+  sty: TTyStyleSet;
+begin
+  sty := GridPart('TyGridCell', []);
+  bmp := TBGRABitmap.Create(1, 1);
+  try
+    TyConfigureTextFont(bmp, sty.FontName, ResolveFontSize(sty) * ASizeMul, sty.FontWeight, Dpi);
     Result := UnscaleI(bmp.TextSize(AText).cx);
   finally
     bmp.Free;
@@ -414,6 +440,99 @@ begin
   AssertTrue('setup: bold title is measured wider', grow > 2);
   AssertTrue(Format('the fit grows with the bold title (plain %d, bold %d, measured %d)',
     [plain, bold, grow]), Abs((bold - plain) - grow) <= 1);
+end;
+
+{ A column of the same long text on rows 1..3 (row 0 holds the cursor). }
+function TStringGridAutoSizeColumnsTest.LongRows(out AGrid: TStyleFitGrid): string;
+var
+  col: TTyGridColumn;
+  r: Integer;
+begin
+  Result := 'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW';
+  AGrid := TStyleFitGrid.Create(FForm);
+  AGrid.Parent := FForm;
+  AGrid.Font.PixelsPerInch := 96;
+  col := AGrid.Header.Columns.Add as TTyGridColumn;
+  col.Text := 'C';
+  AGrid.RowCount := 4;
+  for r := 1 to 3 do AGrid.Cells[0, r] := Result;
+end;
+
+procedure TStringGridAutoSizeColumnsTest.DoubleRow2(Sender: TObject; ACol, ARow: Integer;
+  var ABackground: TTyFill; var ATextColor: TTyColor; var AFontName: string;
+  var AFontSize, AFontWeight: Integer; var AHAlign: TAlignment; var AVAlign: TTextLayout);
+begin
+  if ARow = 2 then AFontSize := AFontSize * 2;
+end;
+
+{ #533 review. One cell drawn bold (CellFontStyles) among plain ones: the fit grows by as much
+  as its bold text is measured wider. Mutation: ContentFitWidth measuring every cell with the
+  column's style alone. }
+procedure TStringGridAutoSizeColumnsTest.TestABoldCellIsFittedToItsBoldText;
+var
+  g: TStyleFitGrid;
+  txt: string;
+  plain, bold, grow: Integer;
+begin
+  txt := LongRows(g);
+  plain := g.Fit(0);
+  g.CellFontStyles[0, 2] := [fsBold];
+  bold := g.Fit(0);
+  grow := g.TextWidthLogical('TyGridCell', txt, [fsBold])
+    - g.TextWidthLogical('TyGridCell', txt, []);
+  AssertTrue('setup: bold is measured wider', grow > 4);
+  AssertTrue(Format('the fit holds the bold cell (plain %d, bold %d, measured %d)',
+    [plain, bold, grow]), Abs((bold - plain) - grow) <= 1);
+end;
+
+{ #533 review. An OnGetCellStyle hook that draws row 2 at twice the size: the fit holds that
+  row. Mutation: ContentFitWidth without the hook. }
+procedure TStringGridAutoSizeColumnsTest.TestACellStyleHookIsFittedTo;
+var
+  g: TStyleFitGrid;
+  txt: string;
+  plain, big, grow: Integer;
+begin
+  txt := LongRows(g);
+  plain := g.Fit(0);
+  g.OnGetCellStyle := @DoubleRow2;
+  big := g.Fit(0);
+  grow := g.TextWidthLogical('TyGridCell', txt, [], 2)
+    - g.TextWidthLogical('TyGridCell', txt, []);
+  AssertTrue('setup: twice the size is measured wider', grow > 20);
+  AssertTrue(Format('the fit holds the enlarged row (plain %d, hooked %d, measured %d)',
+    [plain, big, grow]), Abs((big - plain) - grow) <= 1);
+end;
+
+procedure TDBGridAutoSizeTest.DoubleRecord3(Sender: TObject; DataCol: Integer;
+  Column: TTyDBGridColumn; AState: TGridDrawState; var AStyle: TTyGridCellAppearance);
+begin
+  if (Column <> nil) and SameText(Column.FieldName, 'Name')
+     and (FRows.DS.FieldByName('ID').AsInteger = 3) then
+    AStyle.FontSize := AStyle.FontSize * 2;
+end;
+
+{ #533 review. The DB grid's OnPrepareCanvas draws record 3's name at twice the size (it reads
+  the record, which is the cell's while the event runs): the fit holds it. The expectation is
+  measured on its own bitmap: the hooked fit exceeds the plain one by the doubled name's width
+  less the widest plain name in the window. Mutation: ContentFitWidth without the hook. }
+procedure TDBGridAutoSizeTest.TestAPrepareCanvasHookIsFittedTo;
+var
+  c, r, plain, hooked, widest, big: Integer;
+begin
+  FGrid.DataSource := FRows.Src;
+  c := ColOf('Name');
+  plain := FGrid.FitOf(c);
+  widest := 0;
+  for r := 1 to FGrid.RowCount do
+    widest := Max(widest, FGrid.CellTextWidth(FixRowName(r), 1));
+  big := FGrid.CellTextWidth(FixRowName(3), 2);
+  AssertTrue('setup: record 3 is in the window', FGrid.RowCount >= 3);
+  FGrid.OnPrepareCanvas := @DoubleRecord3;
+  hooked := FGrid.FitOf(c);
+  AssertTrue(Format('the fit holds the enlarged name (plain %d, hooked %d, measured %d)',
+    [plain, hooked, big - widest]), Abs((hooked - plain) - (big - widest)) <= 1);
+  AssertEquals('the dataset is where it was', 1, FRows.DS.FieldByName('ID').AsInteger);
 end;
 
 initialization

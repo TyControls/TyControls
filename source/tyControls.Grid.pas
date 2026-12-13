@@ -20312,11 +20312,16 @@ begin
       c := StrToIntDef(Copy(k, 1, sep - 1), -1);
       if c <> ACol then Continue;
       r := StrToIntDef(Copy(k, sep + 1, MaxInt), -1);
-      ATexts.Add(GetCellText(ACol, r));
+      ATexts.AddObject(GetCellText(ACol, r), TObject(PtrInt(r)));
     end;
   finally
     keys.Free;
   end;
+end;
+
+function TTyCustomStringGrid.CellStylesVary: Boolean;
+begin
+  Result := Assigned(FOnGetCellStyle) or not FAttrs.IsEmpty;
 end;
 
 function TTyCustomStringGrid.ContentFitWidth(ACol: Integer): Integer;
@@ -20325,17 +20330,24 @@ var
   cSty, hSty: TTyStyleSet;
   texts: TStringList;
 
-  function TextW(const AText: string; const AStyle: TTyStyleSet): Integer;
+  function FontTextW(const AText, AFontName: string; AFontSize, AWeight: Integer): Integer;
   begin
     if AText = '' then Exit(0);
-    TyConfigureTextFont(bmp, AStyle.FontName, ResolveFontSize(AStyle),
-      AStyle.FontWeight, Dpi);
+    TyConfigureTextFont(bmp, AFontName, AFontSize, AWeight, Dpi);
     Result := bmp.TextSize(AText).cx;
   end;
 
+  function TextW(const AText: string; const AStyle: TTyStyleSet): Integer;
+  begin
+    if AText = '' then Exit(0);
+    Result := FontTextW(AText, AStyle.FontName, ResolveFontSize(AStyle), AStyle.FontWeight);
+  end;
+
 var
-  widest, w, i: Integer;
+  widest, w, i, r: Integer;
   gcol: TTyGridColumn;   { not col: the grid's Col property }
+  perCell: Boolean;
+  ap: TTyGridCellAppearance;
 begin
   Result := 0;
   if (ACol < 0) or (ACol >= Header.Columns.Count) then Exit;
@@ -20358,9 +20370,21 @@ begin
 
     widest := TextW(TTyColumn(Header.Columns.Items[ACol]).Text, hSty);
     CollectColumnTexts(ACol, texts);
+    { #533: a cell can be drawn in a font of its own -- its CellFontStyles, the host's
+      OnGetCellStyle (the DB grid's OnPrepareCanvas). Then each cell is measured in the font
+      it is painted with, which CellAppearance gives the paint path too. Without them every
+      cell has the column's font, measured as before. }
+    perCell := CellStylesVary;
     for i := 0 to texts.Count - 1 do
     begin
-      w := TextW(texts[i], cSty);
+      if perCell and (texts[i] <> '') then
+      begin
+        r := Integer(PtrInt(texts.Objects[i]));
+        ap := CellAppearance(ACol, r, r, cSty);
+        w := FontTextW(texts[i], ap.FontName, ap.FontSize, ap.FontWeight);
+      end
+      else
+        w := TextW(texts[i], cSty);
       if w > widest then widest := w;
     end;
   finally

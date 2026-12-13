@@ -442,6 +442,8 @@ type
       string grid's store, which this grid does not use. A check box column has its title
       only. }
     procedure CollectColumnTexts(ACol: Integer; ATexts: TStrings); override;
+    { #533: OnPrepareCanvas can draw a cell in a font of its own. }
+    function CellStylesVary: Boolean; override;
     { Does ACol show a boolean field as a check box (dgeCheckboxColumn)? }
     function IsCheckBoxColumn(ACol: Integer): Boolean;
     { What a cell of field AField shows, read on the current buffer record. }
@@ -1720,7 +1722,12 @@ var
   r: Integer;
 begin
   if ColumnShowsCheckBox(ACol) then Exit;
-  for r := 0 to RowCount - 1 do ATexts.Add(GetCellText(ACol, r));
+  for r := 0 to RowCount - 1 do ATexts.AddObject(GetCellText(ACol, r), TObject(PtrInt(r)));
+end;
+
+function TTyCustomDBGrid.CellStylesVary: Boolean;
+begin
+  Result := inherited CellStylesVary or Assigned(FOnPrepareCanvas);
 end;
 
 function TTyCustomDBGrid.ColumnField(ACol: Integer): TField;
