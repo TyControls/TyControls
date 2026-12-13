@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Controls, Forms, Graphics, ExtCtrls, Menus, LResources, fpcunit, testregistry,
   tyControls.Controller, tyControls.Base, tyControls.Panel, tyControls.TyLabel,
   tyControls.Frame, tyControls.Form, tyControls.Popup, tyControls.Grid, tyControls.Menu,
-  tyControls.Alert;
+  tyControls.Alert, test.danglingrefs;
 
 type
   TParentControllerTest = class(TTestCase)
@@ -46,6 +46,9 @@ type
     procedure RvDetachReattachAcrossAControllerChange;
     procedure RvAddressReuse;
     procedure TestRandomTreesMatchAFreshResolve;
+    procedure TestPopupMenuFallsBackToItsOwner;
+    procedure TestBorrowedControllerFreedWhileTheMenuIsOpen;
+    procedure TestPopupComponentFreedBeforeTheNextPopup;
   end;
 
 implementation
@@ -1094,6 +1097,92 @@ begin
   begin
     RunFuzz(FForm, Seeds[i], 3000, mism, reads, msg);
     AssertEquals(Format('seed %d, %d reads: %s', [Seeds[i], reads, msg]), 0, mism);
+  end;
+end;
+
+{ #543 review: a popup menu shown from code, with no PopupComponent, takes its owner's theme,
+  as ResolveRightToLeft takes its owner's direction. }
+procedure TParentControllerTest.TestPopupMenuFallsBackToItsOwner;
+var
+  panel: TScopePanel;
+  menu: TTyPopupMenu;
+begin
+  panel := TScopePanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := FA;
+  menu := TTyPopupMenu.Create(panel);
+  menu.Items.Add(TMenuItem.Create(menu));
+  AssertSame('owned by a themed panel', FA,
+    TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
+  menu := TTyPopupMenu.Create(FForm);
+  menu.Items.Add(TMenuItem.Create(menu));
+  FForm.Controller := FB;
+  AssertSame('owned by a themed form', FB,
+    TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
+end;
+
+{ #543 review: the pop-up keeps a controller it borrowed from its control; when that one is
+  freed while the menu is open, the next submenu must not be handed the freed object. }
+procedure TParentControllerTest.TestBorrowedControllerFreedWhileTheMenuIsOpen;
+var
+  panel: TScopePanel;
+  lbl: TScopeLabel;
+  menu: TTyPopupMenu;
+  sub: TMenuItem;
+  ctl: TTyStyleController;
+  r: TTyMenuPopup;
+begin
+  ctl := TTyStyleController.Create(nil);
+  panel := TScopePanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := ctl;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := panel;
+  menu := TTyPopupMenu.Create(FForm);
+  sub := TMenuItem.Create(menu);
+  sub.Caption := 'More';
+  menu.Items.Add(sub);
+  sub.Add(TMenuItem.Create(menu));
+  sub.Items[0].Caption := 'Inner';
+  menu.PopupComponent := lbl;
+  r := menu.RendererForTest;
+  AssertSame('borrowed', ctl, TScopeView(r.ViewForTest).ActiveController);
+  BeginPoison;
+  try
+    ctl.Free;
+    AssertNull('the pop-up let go of it', r.Controller);
+    r.ActivateRowForTest(0);   { opens the submenu: its view gets the pop-up's controller }
+  finally
+    EndPoison;
+  end;
+end;
+
+{ #543 review: LCL never clears PopupComponent; the control it names can be gone by the time
+  the menu is shown again from code. }
+procedure TParentControllerTest.TestPopupComponentFreedBeforeTheNextPopup;
+var
+  panel: TScopePanel;
+  lbl: TScopeLabel;
+  menu: TTyPopupMenu;
+begin
+  panel := TScopePanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := FA;
+  lbl := TScopeLabel.Create(nil);
+  lbl.Parent := panel;
+  menu := TTyPopupMenu.Create(FForm);
+  menu.Items.Add(TMenuItem.Create(menu));
+  menu.PopupComponent := lbl;
+  AssertSame('from the label', FA, TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
+  FForm.Controller := FB;
+  BeginPoison;
+  try
+    lbl.Free;
+    AssertNull('forgotten', menu.PopupComponent);
+    AssertSame('from the owner now', FB,
+      TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
+  finally
+    EndPoison;
   end;
 end;
 
