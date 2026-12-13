@@ -69,7 +69,7 @@ interface
 
 uses
   Classes, SysUtils, Types, DateUtils, Math, LazUTF8,
-  Controls, Graphics, LCLType, LCLIntf,
+  Controls, Graphics, LCLType, LCLIntf, LMessages,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.Controller, tyControls.Animation,
   tyControls.Popup, tyControls.Calendar, tyControls.TimeWheel;
@@ -591,6 +591,9 @@ type
       WithThemeSpace: Boolean); override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
+    { #532: an open drop-down uses Escape itself (it closes): a parent that takes keys from its
+      children first (TTyDBCtrlGrid) asks with CM_WANTSPECIALKEY and leaves the key. }
+    procedure CMWantSpecialKey(var Message: TLMKey); message CM_WANTSPECIALKEY;
     procedure DoEnter; override;
     procedure DoExit; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -2811,6 +2814,14 @@ begin
 end;
 
 { ── Keyboard ─────────────────────────────────────────────────────────────── }
+
+procedure TTyCustomDateTimePicker.CMWantSpecialKey(var Message: TLMKey);
+begin
+  if (Message.CharCode = VK_ESCAPE) and GetDroppedDown then
+    Message.Result := 1
+  else
+    inherited;
+end;
 
 procedure TTyCustomDateTimePicker.KeyDown(var Key: Word; Shift: TShiftState);
 var OldVal: TDateTime;
