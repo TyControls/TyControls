@@ -372,11 +372,16 @@ end;
 procedure TCalendarSizeTest.TestWeekNumbersKeepTheClassicSize;
 { #546: the weekday-name floor widens a day column only when a name does not fit it. With week
   numbers on, "Wed" (about 27 px) sits in a 30 px classic column: it fits, so the box is the one
-  classic always gave (240 / 300 / 360 wide), whatever the PPI or week-number setting. The
-  English and French names fit on any machine; how much room they leave depends on the font, so
-  a third set is made to measure: names that fit the week-number column with less than the floor's
-  air beside them -- the case that grew the box by a pixel or ten. Long names that do not fit
-  still widen the box, and then every name fits its column. }
+  classic always gave (240 / 300 / 360 wide), whatever the PPI or week-number setting. Long
+  names that do not fit still widen the box, and then every name fits its column.
+
+  KEEP THE MADE-UP "TIGHT" SET (lang 3). How much room English and French leave depends on the
+  font: the 241 / 310 of the report came from a real form's font, and in this suite's font the
+  EN / FR rows already give 240 / 300 / 360 on the unfixed code -- they cannot fail here. The
+  tight names are built to fit the week-number column with less than the floor's air, the case
+  that grew the box; they are what goes red on the unfixed code (lang 3, 144 ppi, week numbers 1:
+  360 expected, 393). A PPI where the font's widths step past the window gets no tight name, but
+  the test fails outright when no PPI does. }
 const
   EN: array[1..7] of string = ('Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat');
   FR: array[1..7] of string = ('dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.');
