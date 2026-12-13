@@ -459,7 +459,6 @@ var
   active: array[TFontStyle] of Integer;
   st: TFontStyle;
   k: Integer;
-  text: string;
 
   procedure Out(const T, ALink: string);
   begin
