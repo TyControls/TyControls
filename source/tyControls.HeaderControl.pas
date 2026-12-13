@@ -387,6 +387,8 @@ type
       keyboard's section is a SECTION, not a slot, and goes with its item; then
       SectionsRestructured. }
     procedure SectionMoved(AFrom, ATo: Integer);
+    { CancelPress if a press, drag or resize is in flight. }
+    procedure CallOffPress;
     procedure SectionsExchanged(AIndex1, AIndex2: Integer);
     { Call off the press in flight -- and a drag or a divider resize it became -- so that its
       release, if it ever comes, is no click and no drop. }
@@ -959,8 +961,11 @@ var
   h: TTyCustomHeaderControl;
 begin
   was := Index;
-  inherited SetIndex(Value);
   h := GetHeader;
+  { The press, drag or divider resize is called off while its indexes still name the
+    sections it is about: a resize reports the width of the section being dragged. }
+  if (h <> nil) and (Value <> was) then h.CallOffPress;
+  inherited SetIndex(Value);
   if (Index <> was) and (h <> nil) then h.SectionMoved(was, Index);
 end;
 
@@ -1214,6 +1219,7 @@ end;
 procedure TTyHeaderSections.Exchange(const Index1, Index2: Integer);
 begin
   if Index1 = Index2 then Exit;
+  if FHeader <> nil then FHeader.CallOffPress;   // before the swap: see TTyHeaderSection.SetIndex
   inherited Exchange(Index1, Index2);
   if FHeader <> nil then FHeader.SectionsExchanged(Index1, Index2);
 end;
@@ -1352,6 +1358,12 @@ begin
   if FDragging or FResizing or (FPressIndex >= 0) then CancelPress;
   FHotIndex := -1;
   Invalidate;
+end;
+
+procedure TTyCustomHeaderControl.CallOffPress;
+begin
+  if csDestroying in ComponentState then Exit;
+  if FDragging or FResizing or (FPressIndex >= 0) then CancelPress;
 end;
 
 procedure TTyCustomHeaderControl.SectionMoved(AFrom, ATo: Integer);

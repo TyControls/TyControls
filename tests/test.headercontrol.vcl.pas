@@ -146,6 +146,8 @@ type
     procedure AnExchangeMidPressIsNoClick;
     procedure AnExchangeTakesTheKeyboardSectionAlong;
     procedure AnIndexMoveTakesTheKeyboardSectionAlong;
+    procedure AnExchangeMidResizeReportsTheResizedSection;
+    procedure AnIndexMoveMidResizeReportsTheResizedSection;
   end;
 
   { The protected seams, opened for the tests. }
@@ -1946,6 +1948,44 @@ begin
   finally
     probe.Free;
   end;
+end;
+
+{ #539: the divider drag is closed before the sections move, so the width reported is the
+  section the user was dragging -- not whichever one slid into its slot. }
+procedure THeaderCaptureTest.AnExchangeMidResizeReportsTheResizedSection;
+begin
+  FForm.HandleNeeded;
+  FHdr.HandleNeeded;
+  FHdr.SectionWidth[1] := 70;
+  FHdr.Down(100, 12);     // the 0|1 boundary
+  FHdr.Move(120, 12);
+  AssertEquals('dragged wider', 120, FHdr.SectionWidth[0]);
+  FResizeProbeEnds := 0;
+  FResizeProbeResizes := 0;
+  FHdr.OnSectionTrack := @TrackSeen;
+  FHdr.OnSectionResize := @ResizeSeen;
+  FHdr.Sections.Exchange(0, 1);
+  AssertEquals('closed', 1, FResizeProbeEnds);
+  AssertEquals('reported once', 1, FResizeProbeResizes);
+  AssertEquals('the resized section''s width (120) is reported, not the other''s (70)', 120, FResizeProbeWidth);
+end;
+
+procedure THeaderCaptureTest.AnIndexMoveMidResizeReportsTheResizedSection;
+begin
+  FForm.HandleNeeded;
+  FHdr.HandleNeeded;
+  FHdr.SectionWidth[1] := 70;
+  FHdr.Down(100, 12);
+  FHdr.Move(120, 12);
+  AssertEquals('dragged wider', 120, FHdr.SectionWidth[0]);
+  FResizeProbeEnds := 0;
+  FResizeProbeResizes := 0;
+  FHdr.OnSectionTrack := @TrackSeen;
+  FHdr.OnSectionResize := @ResizeSeen;
+  FHdr.Sections[0].Index := 2;   // B C A: slot 0 is B (70) now
+  AssertEquals('closed', 1, FResizeProbeEnds);
+  AssertEquals('reported once', 1, FResizeProbeResizes);
+  AssertEquals('the resized section''s width', 120, FResizeProbeWidth);
 end;
 
 initialization
