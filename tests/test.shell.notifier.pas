@@ -6,11 +6,18 @@ unit test.shell.notifier;
   for has arrived or a timeout of a few seconds has passed. The waits end as soon as the
   answer is in, so a passing run is quick; a failing one says what never came.
 
-  The notifier tests are platform-neutral: the same ones run on Windows (ReadDirectoryChangesW)
-  and on Linux (inotify). Built with TYNOTIFIERONLY they need no LCL and no display -- only
-  FCL and LazUtils -- which is how they are run on Linux (#547):
-    fpc -dTYNOTIFIERONLY -Fu<source> -Fu<lazutils units> <a console fpcunit runner using this unit>
-  The AutoRefresh tests below need the LCL and are left out of that build. }
+  The notifier tests are platform-neutral. They run automatically on Windows
+  (ReadDirectoryChangesW), inside tytests. Built with TYNOTIFIERONLY they need no LCL and no
+  display -- only FCL and LazUtils -- and tests/nolcl/shellnotifiercheck.lpr runs them by
+  hand; that is how they are run on Linux (inotify), #547. From tests/nolcl:
+    Linux:   mkdir -p lib/shellnotifier && fpc -B -dTYNOTIFIERONLY -Fu../../source
+             -Fi../../source -Fu.. -Fu<lazarus>/components/lazutils/lib/x86_64-linux
+             -FUlib/shellnotifier -FElib/shellnotifier shellnotifiercheck.lpr
+             && lib/shellnotifier/shellnotifiercheck --all --format=plain
+    Windows: the same with -Fu<lazarus>/components/lazutils/lib/x86_64-win64 and
+             lib\shellnotifier\shellnotifiercheck.exe (in Git Bash, MSYS_NO_PATHCONV=1)
+  (<lazarus> is e.g. /usr/share/lazarus/4.8.0 or C:/lazarus.) The AutoRefresh tests below
+  need the LCL and are left out of that build. }
 {$mode objfpc}{$H+}
 interface
 
@@ -70,6 +77,7 @@ type
     procedure TestAFolderMadeInTheTreeIsWatchedToo;
     procedure TestAFolderMovedAwayIsRemovedAndNoLongerWatched;
     procedure TestAFolderRenamedInTheTreeIsWatchedUnderItsNewName;
+    procedure TestABatchPostedUnderAnOlderEpochIsDropped;
   end;
 
   {$IFNDEF TYNOTIFIERONLY}
@@ -93,6 +101,9 @@ type
   {$ENDIF}
 
 implementation
+
+type
+  TNotifierAccess = class(TTyShellChangeNotifier);
 
 {$IFNDEF TYNOTIFIERONLY}
 type
@@ -483,6 +494,8 @@ begin
   FN.Root := P('other');
   AssertTrue('setup: the new folder is watched', FN.Watching);
   Pump(300);
+  { Not the pin: freeing the thread took the old delivery off the queue, so this held before
+    the fix too. The pin is the next assertion: the notifier must not have gone silent. }
   AssertEquals('nothing of the old folder reaches OnChange', 0, FCalls);
   Touch('other' + PathDelim + 'new.txt');
   AssertTrue('the new root still reports', WaitSeen(sckAdded, P('other' + PathDelim + 'new.txt')));
@@ -548,6 +561,32 @@ begin
   Touch('after' + PathDelim + 'new.txt');
   AssertTrue('a file in it, under its new name',
     WaitSeen(sckAdded, P('after' + PathDelim + 'new.txt')));
+end;
+
+{ #547, the epoch guard. A batch posted with the epoch of a watch that has since been
+  stopped is dropped. (Post on the main thread delivers at once: TThread.Queue runs the call
+  in place there.) }
+procedure TVclShellNotifierTest.TestABatchPostedUnderAnOlderEpochIsDropped;
+var
+  batch: TTyShellChanges;
+  old: Cardinal;
+begin
+  ForceDirectoriesUTF8(P('other'));
+  Start;
+  old := TNotifierAccess(FN).Epoch;
+  SetLength(batch, 1);
+  batch[0].Kind := sckAdded;
+  batch[0].Path := P('fresh.txt');
+  TNotifierAccess(FN).Post(batch, old);
+  CheckSynchronize(0);
+  AssertTrue('setup: a batch of the current watch is delivered', Seen(sckAdded, P('fresh.txt')));
+  FN.Root := P('other');   { a new watch, a new epoch }
+  AssertTrue('setup: watching the new folder', FN.Watching);
+  batch[0].Path := P('stale.txt');
+  TNotifierAccess(FN).Post(batch, old);
+  CheckSynchronize(0);
+  Pump(100);
+  AssertFalse('a batch of the old watch is dropped', Seen(sckAdded, P('stale.txt')));
 end;
 
 {$IFNDEF TYNOTIFIERONLY}

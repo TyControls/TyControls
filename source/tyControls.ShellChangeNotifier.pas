@@ -18,8 +18,8 @@ unit tyControls.ShellChangeNotifier;
   message loop is; a console program calls CheckSynchronize).
 
   The backends are in the include files beside this unit, one per platform. The notifier tests
-  (tests/test.shell.notifier.pas) run against the Windows one and, built without the LCL,
-  against the Linux one (#547); the BSD one is compiled for its targets and kept small on
+  (tests/test.shell.notifier.pas) run against the Windows one in the suite and, by hand with
+  tests/nolcl/shellnotifiercheck.lpr, against the Linux one (#547); the BSD one is compiled for its targets and kept small on
   purpose. }
 
 interface
@@ -108,9 +108,12 @@ type
     FPending: TTyShellChanges;
     FQueued: Boolean;
     FStopping: Boolean;   { a watch is being stopped: nothing it gathered is delivered }
-    { #547: which watch the settings are on now. Bumped by every stop; a worker posts with
-      the epoch it was started under, and what an older watch posts, or left pending, is
-      dropped -- however late it arrives. Guarded by FLock. }
+    { #547: what keeps a stop clean is StopWatcher itself: it empties FPending, takes any
+      queued Deliver off the queue (RemoveQueuedEvents) and resets FQueued, so a delivery
+      the stopped worker queued can neither fire later nor leave the notifier believing one
+      is still on its way. The epoch is extra protection on top of that: bumped by every
+      stop, carried by each worker, and checked by Post and Deliver, so a batch of an older
+      watch is dropped however it gets through. Guarded by FLock. }
     FEpoch: Cardinal;
     FPendingEpoch: Cardinal;
     procedure SetRoot(const AValue: string);
@@ -128,6 +131,8 @@ type
     { Called by the worker: append AChanges to the pending batch and queue one delivery.
       AEpoch is the epoch the worker was started under; a batch of an older one is dropped. }
     procedure Post(const AChanges: TTyShellChanges; AEpoch: Cardinal);
+    { The epoch a worker started now would post under (read on the main thread). }
+    property Epoch: Cardinal read FEpoch;
     { Fire OnChange. Virtual so a descendant (the shell views' own) can act first. }
     procedure DoChange(const AChanges: TTyShellChanges); virtual;
     procedure Loaded; override;

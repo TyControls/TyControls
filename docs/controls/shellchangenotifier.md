@@ -81,8 +81,9 @@ end;
   改 `Root`、`WatchSubTree`、`NotifyFilters`、`Latency` 也一样：旧设置下攒的、还没交出去的变化全部作废，
   哪怕它晚到也不会报出来;新设置下的变化照常报。盯着的文件夹被删、监视自己结束之后再改设置，也是这样
   (以前这种情况下通知器会从此不再报任何变化，#547)。
-- **测过的平台。** 通知器的测试在 Windows 和 Linux(inotify)上都跑:新建、删除、改名、写入、
-  子文件夹新建/改名/移出、被盯文件夹本身被删。macOS / BSD 的 kqueue 只编译过，没跑过。
+- **测过的平台。** 通知器的测试(新建、删除、改名、写入、子文件夹新建/改名/移出、被盯文件夹本身被删)
+  在 Windows 上随测试套件自动跑。Linux(inotify)上是手动跑的：用 `tests/nolcl/shellnotifiercheck.lpr`
+  这个不带 LCL 的小程序，编译命令写在 `tests/test.shell.notifier.pas` 开头。macOS / BSD 的 kqueue 只编译过，没跑过。
 
 ## 消费者
 
