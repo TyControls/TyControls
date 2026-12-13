@@ -67,6 +67,7 @@ type
     procedure WidePictureIsScaledToTheBody;
     procedure PrinterListThatRaises;
     procedure ReentryDuringProgressIsRefused;
+    procedure SettingSideMarginsLeavesTheDocumentsMargins;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -1533,6 +1534,59 @@ begin
     end;
   finally
     watch.Free;
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ I1: a left or right margin set through the property or the page dialog (as TyWordpad
+  restores its saved margins) is used: DocumentMargins turns off. Streaming keeps both. }
+procedure TTyRichPrintTest.SettingSideMarginsLeavesTheDocumentsMargins;
+var
+  job, back: TTyRichEditPrinter;
+  fake: TFakePrinter;
+  stream: TMemoryStream;
+begin
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TTyRichEditPrinter.Create(nil);
+  back := nil;
+  stream := TMemoryStream.Create;
+  try
+    Load('{\rtf1\margl2880 x}');
+    job.RichEdit := R;
+    AssertEquals('the document''s 2 in', 600, job.Sheet.Content.Left);
+    job.PageDialog.MarginLeft := 1000;
+    AssertEquals('10 mm, as set in the page dialog', Round(1000 / 2540 * 300),
+      job.Sheet.Content.Left);
+    AssertFalse('DocumentMargins off', job.DocumentMargins);
+    job.DocumentMargins := True;
+    AssertEquals('on again: the document''s', 600, job.Sheet.Content.Left);
+    job.MarginRight := 1270;
+    AssertFalse('the property turns it off too', job.DocumentMargins);
+    AssertEquals(job.Sheet.Width - Round(1270 / 2540 * 300), job.Sheet.Content.Right);
+    AssertEquals('the left margin set before', Round(1000 / 2540 * 300), job.Sheet.Content.Left);
+    // stored: margins and DocumentMargins; True kept although the margins were changed
+    job.DocumentMargins := True;
+    stream.WriteComponent(job);
+    stream.Position := 0;
+    back := TTyRichEditPrinter.Create(nil);
+    stream.ReadComponent(back);
+    AssertEquals(1000, back.MarginLeft);
+    AssertTrue('read back on', back.DocumentMargins);
+    back.Free;
+    job.DocumentMargins := False;
+    stream.Clear;
+    stream.WriteComponent(job);
+    stream.Position := 0;
+    back := TTyRichEditPrinter.Create(nil);
+    stream.ReadComponent(back);
+    AssertFalse('read back off', back.DocumentMargins);
+    AssertEquals(1270, back.MarginRight);
+  finally
+    stream.Free;
+    back.Free;
     job.Free;
     PutBackPrinter;
     fake.Free;

@@ -42,6 +42,9 @@ type
   private
     FOnDrawPage: TTyRichPrintPageEvent;
     FDocumentMargins: Boolean;
+    { The page dialog's left and right margins when DocumentMargins was last turned on: other
+      values there mean somebody set them, which turns it off. }
+    FFollowLeft, FFollowRight: Integer;
     FEdit: TTyCustomRichEdit;
     FTitle: string;
     FPageDialog: TTyPageSetupDialog;
@@ -54,6 +57,9 @@ type
     FInProgress: Integer;
     FDisabledForms: TList;
     procedure CheckIdle;
+    function GetDocumentMargins: Boolean;
+    procedure SetDocumentMargins(AValue: Boolean);
+    procedure CheckDocumentMargins;
     procedure SetRichEdit(AValue: TTyCustomRichEdit);
     procedure SheetPage(Sender: TTyRichPrintPages; ANumber: Integer; APage: TBGRABitmap);
     procedure PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
@@ -68,6 +74,7 @@ type
       ACurrent: Integer): Boolean;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    procedure Loaded; override;
     { The pages of the rich edit (or of its selection) for ASheet's body. }
     function NewPages(const ASheet: TTyRichPrintSheet; ASelection: Boolean): TTyRichPrintPages; virtual;
     { Progress of counting the pages and of sending them (TTyRichPrintProgressEvent); False
@@ -124,9 +131,10 @@ type
     property MarginBottom: Integer index 3 read GetMargin write SetMargin default 2540;
     property Units: TPageMeasureUnits read GetUnits write SetUnits default pmMillimeters;
     { True: the left and right margins are the document's own (RTF \margl, \margr), read
-      each time - another document loaded brings its margins. Page Setup turns it off when
-      the user gives other left or right margins there. }
-    property DocumentMargins: Boolean read FDocumentMargins write FDocumentMargins default True;
+      each time - another document loaded brings its margins. A left or right margin set
+      through MarginLeft / MarginRight, PageDialog or Page Setup turns it off. }
+    property DocumentMargins: Boolean read GetDocumentMargins write SetDocumentMargins
+      default True;
     property OnDrawPage: TTyRichPrintPageEvent read FOnDrawPage write FOnDrawPage;
   end;
 
@@ -227,6 +235,35 @@ begin
   FPageDialog.MarginRight := 2540;
   FPageDialog.MarginBottom := 2540;
   FDocumentMargins := True;
+  FFollowLeft := 2540;
+  FFollowRight := 2540;
+end;
+
+procedure TTyCustomRichEditPrinter.CheckDocumentMargins;
+begin
+  if FDocumentMargins and not (csLoading in ComponentState) and
+    ((FPageDialog.MarginLeft <> FFollowLeft) or (FPageDialog.MarginRight <> FFollowRight)) then
+    FDocumentMargins := False;
+end;
+
+function TTyCustomRichEditPrinter.GetDocumentMargins: Boolean;
+begin
+  CheckDocumentMargins;
+  Result := FDocumentMargins;
+end;
+
+procedure TTyCustomRichEditPrinter.SetDocumentMargins(AValue: Boolean);
+begin
+  FDocumentMargins := AValue;
+  FFollowLeft := FPageDialog.MarginLeft;
+  FFollowRight := FPageDialog.MarginRight;
+end;
+
+procedure TTyCustomRichEditPrinter.Loaded;
+begin
+  inherited Loaded;
+  // the margins were read before DocumentMargins: they do not turn it off
+  if FDocumentMargins then SetDocumentMargins(True);
 end;
 
 function TTyCustomRichEditPrinter.GetMargin(AIndex: Integer): Integer;
@@ -249,6 +286,7 @@ begin
   else
     FPageDialog.MarginBottom := AValue;
   end;
+  CheckDocumentMargins;
 end;
 
 function TTyCustomRichEditPrinter.GetUnits: TPageMeasureUnits;
@@ -338,6 +376,7 @@ begin
   m[tpsRight] := dlg.MarginRight / perInch;
   m[tpsTop] := dlg.MarginTop / perInch;
   m[tpsBottom] := dlg.MarginBottom / perInch;
+  CheckDocumentMargins;
   if FDocumentMargins then
   begin
     m[tpsLeft] := FEdit.Document.MarginLeft / 1440;
@@ -380,6 +419,7 @@ var
   keptLeft, keptRight, docLeft, docRight: Integer;
 begin
   CheckIdle;
+  CheckDocumentMargins;
   keptLeft := FPageDialog.MarginLeft;
   keptRight := FPageDialog.MarginRight;
   docLeft := keptLeft;

@@ -834,6 +834,9 @@ begin
         MarginRight := EnsureRange(ReadInteger('Print', 'Right', MarginRight), 0, 100000);
         MarginBottom := EnsureRange(ReadInteger('Print', 'Bottom', MarginBottom), 0, 100000);
       end;
+    // after the margins: whether the document's own left and right margins print
+    if ValueExists('Print', 'DocumentMargins') then
+      FPrinter.DocumentMargins := ReadBool('Print', 'DocumentMargins', True);
     MnuRemember.Checked := ReadBool('Files', 'History', True);
     interval := FSession.RecoveryMinutes;
     for i := 0 to MnuInterval.Count - 1 do
@@ -891,6 +894,7 @@ begin
         WriteInteger('Print', 'Right', MarginRight);
         WriteInteger('Print', 'Bottom', MarginBottom);
       end;
+      WriteBool('Print', 'DocumentMargins', FPrinter.DocumentMargins);
     end;
     FSession.SavePreferences;
   except
