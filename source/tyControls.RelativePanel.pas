@@ -913,6 +913,18 @@ end;
 
 { --- TTyCustomRelativePanel ------------------------------------------------------ }
 
+{ #550: AControl's box with its BorderSpacing around it -- what the rules place, and what an
+  AutoSize panel holds. }
+function OuterBounds(AControl: TControl): TRect;
+var
+  bs: TControlBorderSpacing;
+begin
+  bs := AControl.BorderSpacing;
+  Result := AControl.BoundsRect;
+  Result := Rect(Result.Left - bs.Left - bs.Around, Result.Top - bs.Top - bs.Around,
+    Result.Right + bs.Right + bs.Around, Result.Bottom + bs.Bottom + bs.Around);
+end;
+
 constructor TTyCustomRelativePanel.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
@@ -1156,7 +1168,19 @@ var
   it: TTyRelativePanelControlItem;
   ctl, sib: TControl;
   r: TTyRelativeSibling;
-  b: TRect;
+  b, sp: TRect;
+  spaces: array of TRect;   // each child's BorderSpacing per side: Left, Top, Right, Bottom
+  bs: TControlBorderSpacing;
+
+  { A size constraint of the child as one of its outer box. 0 is none; with spacing, a minimum
+    of at least a pixel, so a stretch that the spacing eats leaves the child visible. }
+  function OuterLimit(AValue, ASpace: Integer; AMin: Boolean): Integer;
+  begin
+    if ASpace <= 0 then Exit(AValue);
+    if AMin and (AValue < 1) then AValue := 1;
+    if AValue > 0 then Result := AValue + ASpace else Result := 0;
+  end;
+
 begin
   if FInLayout or FInAutoSize or (FControlCollection = nil) then Exit;
   if [csLoading, csDestroying] * ComponentState <> [] then Exit;
@@ -1179,21 +1203,29 @@ begin
   if m = 0 then Exit;
 
   SetLength(nodes, m);
+  SetLength(spaces, m);
   for i := 0 to m - 1 do
   begin
     ctl := items[i].Control;
-    nodes[i].Left := ctl.Left;
-    nodes[i].Top := ctl.Top;
-    nodes[i].Width := ctl.Width;
-    nodes[i].Height := ctl.Height;
+    { #550: the rules place the child's OUTER box -- the child and its BorderSpacing (VCL's
+      Margins), as the flow and stack panels do. All zero, the outer box is the child. }
+    bs := ctl.BorderSpacing;
+    spaces[i] := Rect(bs.Left + bs.Around, bs.Top + bs.Around,
+      bs.Right + bs.Around, bs.Bottom + bs.Around);
+    sp := spaces[i];
+    nodes[i].Left := ctl.Left - sp.Left;
+    nodes[i].Top := ctl.Top - sp.Top;
+    nodes[i].Width := ctl.Width + sp.Left + sp.Right;
+    nodes[i].Height := ctl.Height + sp.Top + sp.Bottom;
     { A child that sizes itself is not stretched: LCL's autosizing would size it back after every
       layout, and the two would take turns for ever. }
     nodes[i].KeepSize := ctl.AutoSize;
-    { What a stretch will really give: siblings are placed against the child's real box. }
-    nodes[i].MinWidth := ctl.Constraints.MinWidth;
-    nodes[i].MaxWidth := ctl.Constraints.MaxWidth;
-    nodes[i].MinHeight := ctl.Constraints.MinHeight;
-    nodes[i].MaxHeight := ctl.Constraints.MaxHeight;
+    { What a stretch will really give: siblings are placed against the child's real box. A
+      stretch with spacing never leaves the child itself under a pixel. }
+    nodes[i].MinWidth := OuterLimit(ctl.Constraints.MinWidth, sp.Left + sp.Right, True);
+    nodes[i].MaxWidth := OuterLimit(ctl.Constraints.MaxWidth, sp.Left + sp.Right, False);
+    nodes[i].MinHeight := OuterLimit(ctl.Constraints.MinHeight, sp.Top + sp.Bottom, True);
+    nodes[i].MaxHeight := OuterLimit(ctl.Constraints.MaxHeight, sp.Top + sp.Bottom, False);
     nodes[i].PanelAlign := items[i].FPanelAlign;
     for r := Low(TTyRelativeSibling) to High(TTyRelativeSibling) do
     begin
@@ -1221,6 +1253,10 @@ begin
     begin
       if not items[i].HasRules then Continue;   // a child with no rules stays as it is put
       b := boxes[i];
+      sp := spaces[i];
+      b := Rect(b.Left + sp.Left, b.Top + sp.Top, b.Right - sp.Right, b.Bottom - sp.Bottom);
+      if b.Right < b.Left then b.Right := b.Left;
+      if b.Bottom < b.Top then b.Bottom := b.Top;
       items[i].Control.SetBounds(b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top);
     end;
   finally
@@ -1255,7 +1291,7 @@ begin
     begin
       c := Controls[i];
       if not c.Visible and not (csDesigning in ComponentState) then Continue;
-      if not any then ext := c.BoundsRect else UnionRect(ext, ext, c.BoundsRect);
+      if not any then ext := OuterBounds(c) else UnionRect(ext, ext, OuterBounds(c));
       any := True;
     end;
     if any then
@@ -1301,7 +1337,7 @@ begin
   begin
     c := Controls[i];
     if not c.Visible and not (csDesigning in ComponentState) then Continue;
-    if not any then ext := c.BoundsRect else UnionRect(ext, ext, c.BoundsRect);
+    if not any then ext := OuterBounds(c) else UnionRect(ext, ext, OuterBounds(c));
     any := True;
   end;
   if not any then

@@ -73,6 +73,11 @@ type
     procedure TestAChildTakenOffKeepsItsItem;
     procedure TestControlIndex;
     procedure TestItemsCannotBeAddedOrDeletedByHand;
+    procedure TestBorderSpacingKeepsAChildOffThePanelEdges;
+    procedure TestBorderSpacingStretchesTheOuterBox;
+    procedure TestBorderSpacingCentresTheOuterBox;
+    procedure TestBorderSpacingWidensTheGapToASibling;
+    procedure TestBorderSpacingAlignsTheOuterEdges;
   end;
 
   TTyRelativeRulesStreamTest = class(TTestCase)
@@ -458,6 +463,123 @@ begin
   Result := TPanel.Create(FForm);
   Result.SetBounds(AL, AT, AW, AH);
   Result.Parent := AP;
+end;
+
+{ #550: a child's BorderSpacing (VCL's Margins) is room around it that every rule respects, as
+  the flow and stack panels do: the rules place the child's OUTER box. }
+procedure TTyRelativeRulesPanelTest.TestBorderSpacingKeepsAChildOffThePanelEdges;
+var p: TTyRelativePanel; c: TPanel; it: TTyRelativePanelControlItem;
+begin
+  p := MakePanel;
+  c := Child(p, 100, 100, 40, 20);
+  c.BorderSpacing.Around := 5;
+  c.BorderSpacing.Left := 3;
+  c.BorderSpacing.Bottom := 2;
+  it := p.ControlCollection.ItemOf(c);
+  it.AlignLeftWithPanel := True;
+  it.AlignTopWithPanel := True;
+  AssertEquals('Left + Around off the left edge', 8, c.Left);
+  AssertEquals('Around off the top', 5, c.Top);
+  it.AlignLeftWithPanel := False;
+  it.AlignTopWithPanel := False;
+  it.AlignRightWithPanel := True;
+  it.AlignBottomWithPanel := True;
+  AssertEquals('Around off the right edge', 300 - 5 - 40, c.Left);
+  AssertEquals('Bottom + Around off the bottom', 200 - 7 - 20, c.Top);
+end;
+
+procedure TTyRelativeRulesPanelTest.TestBorderSpacingStretchesTheOuterBox;
+var p: TTyRelativePanel; c: TPanel; it: TTyRelativePanelControlItem;
+begin
+  p := MakePanel;
+  c := Child(p, 100, 100, 40, 20);
+  c.BorderSpacing.Left := 3;
+  c.BorderSpacing.Right := 7;
+  c.BorderSpacing.Top := 4;
+  c.BorderSpacing.Bottom := 6;
+  it := p.ControlCollection.ItemOf(c);
+  it.AlignLeftWithPanel := True;
+  it.AlignRightWithPanel := True;
+  it.AlignTopWithPanel := True;
+  it.AlignBottomWithPanel := True;
+  AssertEquals('left', 3, c.Left);
+  AssertEquals('the panel less both sides', 300 - 10, c.Width);
+  AssertEquals('top', 4, c.Top);
+  AssertEquals('the panel less top and bottom', 200 - 10, c.Height);
+end;
+
+procedure TTyRelativeRulesPanelTest.TestBorderSpacingCentresTheOuterBox;
+var p: TTyRelativePanel; c: TPanel; it: TTyRelativePanelControlItem;
+begin
+  p := MakePanel;
+  c := Child(p, 0, 0, 40, 20);
+  c.BorderSpacing.Left := 10;
+  c.BorderSpacing.Top := 20;
+  it := p.ControlCollection.ItemOf(c);
+  it.AlignHorizontalCenterWithPanel := True;
+  it.AlignVerticalCenterWithPanel := True;
+  AssertEquals('the 50 px outer box centred across', (300 - 50) div 2 + 10, c.Left);
+  AssertEquals('the 40 px outer box centred down', (200 - 40) div 2 + 20, c.Top);
+end;
+
+procedure TTyRelativeRulesPanelTest.TestBorderSpacingWidensTheGapToASibling;
+var p: TTyRelativePanel; a, m, k: TPanel; it: TTyRelativePanelControlItem;
+begin
+  p := MakePanel;
+  a := Child(p, 50, 40, 40, 20);
+  a.BorderSpacing.Right := 4;
+  a.BorderSpacing.Bottom := 3;
+  a.BorderSpacing.Left := 2;
+  a.BorderSpacing.Top := 1;
+  m := Child(p, 0, 0, 30, 20);
+  m.BorderSpacing.Left := 6;
+  m.BorderSpacing.Right := 5;
+  it := p.ControlCollection.ItemOf(m);
+  it.RightOf := a;
+  AssertEquals('RightOf: both spacings and the panel''s gap', 90 + 4 + 10 + 6, m.Left);
+  it.RightOf := nil;
+  it.LeftOf := a;
+  AssertEquals('LeftOf', 50 - 2 - 10 - 5 - 30, m.Left);
+  k := Child(p, 0, 0, 30, 20);
+  k.BorderSpacing.Top := 7;
+  k.BorderSpacing.Bottom := 8;
+  it := p.ControlCollection.ItemOf(k);
+  it.Below := a;
+  AssertEquals('Below', 60 + 3 + 10 + 7, k.Top);
+  it.Below := nil;
+  it.Above := a;
+  AssertEquals('Above', 40 - 1 - 10 - 8 - 20, k.Top);
+end;
+
+procedure TTyRelativeRulesPanelTest.TestBorderSpacingAlignsTheOuterEdges;
+var p: TTyRelativePanel; a, m: TPanel; it: TTyRelativePanelControlItem;
+begin
+  p := MakePanel;
+  a := Child(p, 50, 40, 60, 40);
+  a.BorderSpacing.Left := 4;
+  a.BorderSpacing.Top := 5;
+  a.BorderSpacing.Right := 6;
+  a.BorderSpacing.Bottom := 7;
+  m := Child(p, 200, 150, 20, 10);
+  m.BorderSpacing.Around := 2;
+  it := p.ControlCollection.ItemOf(m);
+  it.AlignLeftWith := a;
+  it.AlignTopWith := a;
+  AssertEquals('left edges of the outer boxes', 50 - 4 + 2, m.Left);
+  AssertEquals('top edges of the outer boxes', 40 - 5 + 2, m.Top);
+  it.AlignLeftWith := nil;
+  it.AlignTopWith := nil;
+  it.AlignRightWith := a;
+  it.AlignBottomWith := a;
+  AssertEquals('right edges', 110 + 6 - 2 - 20, m.Left);
+  AssertEquals('bottom edges', 80 + 7 - 2 - 10, m.Top);
+  it.AlignRightWith := nil;
+  it.AlignBottomWith := nil;
+  it.AlignHorizontalCenterWith := a;
+  it.AlignVerticalCenterWith := a;
+  { a's outer box: 46..116 across, 35..87 down; m's is 24 x 14. }
+  AssertEquals('centred across on the outer box', 46 + 70 div 2 - 24 div 2 + 2, m.Left);
+  AssertEquals('centred down on the outer box', 35 + 52 div 2 - 14 div 2 + 2, m.Top);
 end;
 
 procedure TTyRelativeRulesPanelTest.TestADroppedChildGetsAnItem;

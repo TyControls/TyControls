@@ -73,6 +73,18 @@ uses tyControls.RelativePanel;
 
 没有规则的轴保留子控件原来的位置。参照的兄弟可以没有自己的规则；它当前的边界仍参与计算。
 
+### 3.4 子控件的 `BorderSpacing`
+
+子控件的 `BorderSpacing`（`Around`、`Left`、`Top`、`Right`、`Bottom`，相当于 VCL 的 `Margins`）是它四周留出的空白，所有规则都按“控件加上这圈空白”的外框计算：
+
+- 贴面板边时，控件离内容区边缘隔着自己那一侧的 `BorderSpacing`；两边都贴时拉伸的是外框，控件本身再减去两侧空白。
+- 居中（对面板或对兄弟）时，居中的是外框。
+- 和兄弟对齐边时，对齐的是双方外框的边。
+- `RightOf` / `LeftOf` / `Below` / `Above` 的间隔 = 兄弟那一侧的 `BorderSpacing` + `Spacing` + 自己这一侧的 `BorderSpacing`。
+- `AutoSize = True` 时，面板按子控件的外框决定自己的大小。
+
+`BorderSpacing` 全为 0（默认）时布局和以前完全一样。流式面板和堆叠面板也是这样处理 `BorderSpacing` 的。
+
 ---
 
 ## 4. 属性表
@@ -82,7 +94,7 @@ uses tyControls.RelativePanel;
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `ControlCollection` | `TTyRelativePanelControlCollection` | 每个子控件一项 | 每个子控件的规则，见第 3 节。项随子控件增减：放上一个控件多一项，释放一个控件少一项；控件挪到别的容器，它那一项**留着**（不起作用），挪回来规则又生效。集合编辑器里不能手动加项、删项，可以调顺序（顺序只影响依赖环里谁让步，见第 6 节）。 |
-| `Spacing` | `Integer` | 跟随主题（`8`） | `RightOf` / `LeftOf` / `Below` / `Above` 在兄弟之间留的间距（逻辑像素）。**对齐规则不加间距。** 没有赋值时跟随主题的 `--spacing`，一经写入即固定并写进 `.lfm`。 |
+| `Spacing` | `Integer` | 跟随主题（`8`） | `RightOf` / `LeftOf` / `Below` / `Above` 在兄弟之间留的间距（逻辑像素），双方的 `BorderSpacing` 另外再加（见 3.4 节）。**对齐规则不加间距。** 没有赋值时跟随主题的 `--spacing`，一经写入即固定并写进 `.lfm`。 |
 
 ### 声明在父类、由 TTyRelativePanel 发布的成员
 
@@ -185,7 +197,7 @@ end;
 
 - **对象检查器里的兄弟列表**：`RightOf` 等属性列出窗体上的所有控件，选了不在本面板上的控件不起作用。
 - **规则说了算**：有规则的那条轴，位置由面板定，手动挪动会被摆回去；要换位置就改规则。
-- **从 VCL 窗体转换**：`ControlCollection` 使用同名规则。TyControls 以主题内容区为基准，并用 `Spacing` 控制兄弟之间的间距。循环依赖按第 6 节处理。
+- **从 VCL 窗体转换**：`ControlCollection` 使用同名规则。TyControls 以主题内容区为基准，并用 `Spacing` 控制兄弟之间的间距；VCL 的 `Margins` 对应子控件的 `BorderSpacing`，规则同样按外框计算。循环依赖按第 6 节处理。
 - **刻意借用 `TyPanel` 主题：** 改 `TyPanel` 样式会同时影响普通面板与相对布局面板，需要区分时用 `StyleClass` 加类选择器（如 `TyPanel.form { … }`）。
 
 ### 9.1 从 TyControls 3.x 升级
