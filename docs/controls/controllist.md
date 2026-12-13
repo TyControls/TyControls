@@ -43,4 +43,4 @@ end;
 
 `TyControlList`、`TyControlListItem` 和 `TyControlListButton` 分别继承 `TyListBox`、`TyListItem` 和 `TyButton` 的主题样式。行状态有 `:hover`、`:active`、`:focus` 和 `:disabled`。
 
-`ItemColor` 对应 `--controllist-item-color`。`ItemSelectionOptions` 的悬停、选中、焦点属性对应 `--controllist-hot-*`、`--controllist-selected-*`、`--controllist-focused-*`，后缀为 `color`（底色）、`ink`（文字色）和 `alpha`（底色不透明度，0 到 255）。颜色取 `clDefault` 时沿用主题。默认 `UseFontColorForLabels=True`，选中的标签跟随条目文字色。单个列表可在 `StyleOverride` 中输入裸声明，如 `--controllist-selected-alpha: 180;`。
+`ItemColor` 对应 `--controllist-item-color`。`ItemSelectionOptions` 的悬停、选中、焦点属性对应 `--controllist-hot-*`、`--controllist-selected-*`、`--controllist-focused-*`，后缀为 `color`（底色）、`ink`（文字色）和 `alpha`（底色不透明度，0 到 255）。颜色取 `clDefault` 时沿用主题。默认 `UseFontColorForLabels=True`，选中的标签跟随条目文字色。这个颜色只在绘制该行时临时借给标签，不改动标签的任何属性：标签的 `ParentFont` 保持原样，列表或窗体的字体照常传到标签，保存窗体也不会多写字体。单个列表可在 `StyleOverride` 中输入裸声明，如 `--controllist-selected-alpha: 180;`。

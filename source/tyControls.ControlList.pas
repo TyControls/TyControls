@@ -1866,6 +1866,37 @@ begin
   end;
 end;
 
+type
+  TTyInkLoan = record
+    OnChange: TNotifyEvent;
+    ParentFont, DesktopFont: Boolean;
+  end;
+
+{ #530. A label in a selected or hot row is painted in the row's ink, lent to it for the paint
+  through its Font.Color. Nothing of the loan may stay behind: a font change tells LCL that the
+  control has a font of its own (TControl.FontChanged clears ParentFont and DesktopFont), the
+  list's font would no longer reach the label, and a form saved afterwards would carry it. Up
+  to Lazarus 4.x the font reports through OnChange, which is unhooked while the ink is lent;
+  from 5.0 TControlFont reports to its control directly, and what that cleared is put back. }
+procedure LendInk(AControl: TControl; AInk: TColor; out ALoan: TTyInkLoan);
+begin
+  ALoan.ParentFont := TControlAccess(AControl).ParentFont;
+  ALoan.DesktopFont := TControlAccess(AControl).DesktopFont;
+  ALoan.OnChange := AControl.Font.OnChange;
+  AControl.Font.OnChange := nil;
+  AControl.Font.Color := AInk;
+end;
+
+procedure ReturnInk(AControl: TControl; AColor: TColor; const ALoan: TTyInkLoan);
+begin
+  AControl.Font.Color := AColor;
+  AControl.Font.OnChange := ALoan.OnChange;
+  if ALoan.ParentFont and not TControlAccess(AControl).ParentFont then
+    TControlAccess(AControl).ParentFont := True;
+  if ALoan.DesktopFont and not TControlAccess(AControl).DesktopFont then
+    TControlAccess(AControl).DesktopFont := True;
+end;
+
 procedure TTyCustomControlList.PaintTemplateControls(ACanvas: TCanvas; AIndex: Integer;
   const AState: TOwnerDrawState; AInk: TTyColor; AUseInk: Boolean);
 var
@@ -1875,6 +1906,7 @@ var
   wasEnabled, nowEnabled: Boolean;
   inkColor, oldColor: TColor;
   inked: Boolean;
+  loan: TTyInkLoan;
 begin
   dc := ACanvas.Handle;
   inkColor := TyColorToLCL(AInk);
@@ -1890,8 +1922,10 @@ begin
     if nowEnabled <> wasEnabled then c.Enabled := nowEnabled;
     inked := AUseInk and ((c is TCustomLabel) or (c is TTyCustomLabel));
     oldColor := c.Font.Color;
-    if inked and (oldColor <> inkColor) then c.Font.Color := inkColor
-    else inked := False;
+    if inked and (oldColor <> inkColor) then
+      LendInk(c, inkColor, loan)
+    else
+      inked := False;
     try
       saved := SaveDC(dc);
       try
@@ -1902,7 +1936,7 @@ begin
         RestoreDC(dc, saved);
       end;
     finally
-      if inked then c.Font.Color := oldColor;
+      if inked then ReturnInk(c, oldColor, loan);
       if c.Enabled <> wasEnabled then c.Enabled := wasEnabled;
     end;
   end;

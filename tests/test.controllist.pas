@@ -87,6 +87,7 @@ type
     procedure TestOnShowControlHidesPerItem;
     procedure TestOnEnableControlIsPerItemAndRestored;
     procedure TestSelectedItemIsFilledAndLabelTakesItsInk;
+    procedure TestPaintingLeavesTheTemplateUnchanged;
     procedure TestSelectionColorsAreTokenViews;
     procedure TestItemColorIsATokenView;
     procedure TestDisabledItemIsFaded;
@@ -304,6 +305,39 @@ var
 begin
   c := ColorToRGB(ABmp.Canvas.Pixels[X, Y]);
   Result := (Red(c) > 200) and (Green(c) < 60) and (Blue(c) < 60);
+end;
+
+{ Pixels in R that are light (all channels > 220) or dark (all < 110). }
+function CountShade(ABmp: TBitmap; const R: TRect; ALight: Boolean): Integer;
+var
+  x, y: Integer;
+  c: TColor;
+begin
+  Result := 0;
+  for y := R.Top to R.Bottom - 1 do
+    for x := R.Left to R.Right - 1 do
+    begin
+      c := ColorToRGB(ABmp.Canvas.Pixels[x, y]);
+      if ALight then
+      begin
+        if (Red(c) > 220) and (Green(c) > 220) and (Blue(c) > 220) then Inc(Result);
+      end
+      else if (Red(c) < 110) and (Green(c) < 110) and (Blue(c) < 110) then Inc(Result);
+    end;
+end;
+
+function CountLime(ABmp: TBitmap; const R: TRect): Integer;
+var
+  x, y: Integer;
+  c: TColor;
+begin
+  Result := 0;
+  for y := R.Top to R.Bottom - 1 do
+    for x := R.Left to R.Right - 1 do
+    begin
+      c := ColorToRGB(ABmp.Canvas.Pixels[x, y]);
+      if (Green(c) > 200) and (Red(c) < 90) and (Blue(c) < 90) then Inc(Result);
+    end;
 end;
 
 function SameRGB(A, B: TColor; ATol: Integer = 6): Boolean;
@@ -938,10 +972,101 @@ begin
     AssertFalse('the selected item has its own fill', SameRGB(rest, sel, 30));
     { The default theme's selection is the accent, a blue. }
     AssertTrue('the accent', Blue(ColorToRGB(sel)) > Red(ColorToRGB(sel)) + 60);
+    { The text itself, where the label is (x 60-140, y 10-40): the light theme's resting ink is
+      dark, the ink on the accent is white. }
+    AssertTrue('text at rest is dark',
+      CountShade(bmp, Rect(r0.Left + 60, r0.Top + 10, r0.Left + 140, r0.Top + 40), False) > 5);
+    AssertTrue('text on the selection is light',
+      CountShade(bmp, Rect(r1.Left + 60, r1.Top + 10, r1.Left + 140, r1.Top + 40), True) > 5);
+    AssertEquals('no resting ink on the selection', 0,
+      CountShade(bmp, Rect(r1.Left + 60, r1.Top + 10, r1.Left + 140, r1.Top + 40), False));
   finally
     bmp.Free;
   end;
   AssertTrue('the label''s own colour is back', lbl.Font.Color = clDefault);
+end;
+
+function StreamText(AComp: TComponent): string;
+var
+  bin, txt: TMemoryStream;
+begin
+  bin := TMemoryStream.Create;
+  txt := TMemoryStream.Create;
+  try
+    bin.WriteComponent(AComp);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    SetLength(Result, txt.Size);
+    if txt.Size > 0 then Move(txt.Memory^, Result[1], txt.Size);
+  finally
+    bin.Free;
+    txt.Free;
+  end;
+end;
+
+type
+  TParentFontAccess = class(TControl);
+
+{ #530. Red when painting a selected, hot or disabled row leaves a property of the template's
+  labels changed: ParentFont cleared (the list's font no longer reaches them) or anything else
+  a form file would carry. }
+procedure TControlListTest.TestPaintingLeavesTheTemplateUnchanged;
+var
+  L: TCLProbe;
+  tl: TTyLabel;
+  ll: TLabel;
+  before1, before2: string;
+  p: TPoint;
+  bmp: TBitmap;
+  r: TRect;
+begin
+  L := NewList(300, 300);
+  L.ItemHeight := 50;
+  L.ItemCount := 5;
+  L.Font.Size := 20;
+  tl := TTyLabel.Create(FForm);
+  tl.Name := 'TL';
+  tl.Controller := FCtl;
+  tl.Caption := 'WWWW';
+  tl.SetBounds(60, 5, 100, 40);
+  L.AddControlToItem(tl);
+  ll := TLabel.Create(FForm);
+  ll.Name := 'LL';
+  ll.Caption := 'WWWW';
+  ll.AutoSize := False;
+  ll.SetBounds(170, 5, 100, 40);
+  L.AddControlToItem(ll);
+  L.ItemSelectionOptions.SelectedFontColor := clLime;
+  L.ItemSelectionOptions.HotFontColor := clLime;
+  AssertTrue('TTyLabel takes the list font', TParentFontAccess(tl).ParentFont);
+  AssertTrue('TLabel takes the list font', TParentFontAccess(ll).ParentFont);
+  before1 := StreamText(tl);
+  before2 := StreamText(ll);
+  L.OnEnableItem := @OddItemsOff;
+  L.ItemIndex := 2;
+  p := L.ItemCentre(0);
+  L.Move(p.X, p.Y);
+  bmp := Shot(L);
+  try
+    r := L.ItemRect(2);
+    { The ink really is the item's: lime text in the selected row, in both kinds of label. }
+    AssertTrue('TTyLabel in the selected ink', CountLime(bmp, Rect(r.Left + 60, r.Top + 5,
+      r.Left + 160, r.Top + 45)) > 5);
+    AssertTrue('TLabel in the selected ink', CountLime(bmp, Rect(r.Left + 170, r.Top + 5,
+      r.Left + 270, r.Top + 45)) > 5);
+    r := L.ItemRect(4);
+    AssertEquals('a resting row keeps its ink', 0, CountLime(bmp, Rect(r.Left + 60, r.Top + 5,
+      r.Left + 270, r.Top + 45)));
+  finally
+    bmp.Free;
+  end;
+  AssertTrue('TTyLabel still takes the list font', TParentFontAccess(tl).ParentFont);
+  AssertTrue('TLabel still takes the list font', TParentFontAccess(ll).ParentFont);
+  AssertEquals('TTyLabel streams the same', before1, StreamText(tl));
+  AssertEquals('TLabel streams the same', before2, StreamText(ll));
+  L.Font.Size := 8;
+  AssertEquals('the list font reaches the TTyLabel', 8, tl.Font.Size);
+  AssertEquals('the list font reaches the TLabel', 8, ll.Font.Size);
 end;
 
 { Red when a SelectionOptions colour is not written to / read from its token, or not drawn. }
