@@ -108,6 +108,8 @@ type
     procedure TestAPostFromCodeBringsTheEditorBack;
     procedure TestAMaskedNullLeftUntouchedLetsTheRecordGo;
     procedure TestAMaskedFieldTypedShortStillRefuses;
+    procedure TestASecondEscCancelsTheRecord;
+    procedure TestEscOnAnUntouchedEditorCancelsTheRecord;
   end;
 
 implementation
@@ -942,6 +944,47 @@ begin
   except
   end;
   AssertEquals('the record stays', 2, DS.FieldByName('ID').AsInteger);
+  AssertTrue('the editor stays open', FGrid.EditorMode);
+end;
+
+{ #533. With the editor kept open, the first Esc drops what was typed and the editor shows the
+  field again; the second, on an editor with nothing typed, cancels the record, as Esc does
+  without the option once the editor has closed (VCL's TGridDataLink.Reset). Before, every Esc
+  only reopened the editor and the record could not be cancelled from the keyboard. Mutation:
+  the DB grid's EditorEscaped without its Cancel. }
+procedure TDBGridAlwaysShowTest.TestASecondEscCancelsTheRecord;
+begin
+  FGrid.Options := FGrid.Options + [dgAlwaysShowEditor];
+  FGrid.Col := NameCol;
+  FGrid.OpenAlwaysShown;
+  FGrid.SetEditorText('Zed');
+  AssertTrue('setup: the typing put the record in edit', DS.State = dsEdit);
+  FGrid.PressKeyInEditor(VK_ESCAPE);
+  AssertTrue('the first Esc: the editor is open again', FGrid.EditorMode);
+  AssertEquals('showing the field', FixRowName(1), FGrid.EditorText);
+  AssertTrue('the record is still in edit', DS.State = dsEdit);
+  FGrid.PressKeyInEditor(VK_ESCAPE);
+  AssertTrue('the second Esc cancelled the record', DS.State = dsBrowse);
+  AssertEquals('which keeps its value', FixRowName(1), DS.FieldByName('Name').AsString);
+  AssertTrue('the editor stays open', FGrid.EditorMode);
+  AssertEquals('on the same record', 1, DS.FieldByName('ID').AsInteger);
+end;
+
+{ #533. A record in edit (a change made elsewhere, here from code) and the editor kept open with
+  nothing typed: one Esc cancels the record. Mutation: EditorEscaped told "touched" for an
+  editor nobody typed into. }
+procedure TDBGridAlwaysShowTest.TestEscOnAnUntouchedEditorCancelsTheRecord;
+begin
+  FGrid.Options := FGrid.Options + [dgAlwaysShowEditor];
+  FGrid.Col := NameCol;
+  DS.Edit;
+  DS.FieldByName('Amount').AsFloat := 12345;
+  FGrid.OpenAlwaysShown;
+  AssertTrue('setup: editing', FGrid.EditorMode);
+  AssertTrue('setup: the record is in edit', DS.State = dsEdit);
+  FGrid.PressKeyInEditor(VK_ESCAPE);
+  AssertTrue('Esc cancelled the record', DS.State = dsBrowse);
+  AssertEquals('the change went', FixRowAmount(1), DS.FieldByName('Amount').AsFloat, 0.0001);
   AssertTrue('the editor stays open', FGrid.EditorMode);
 end;
 

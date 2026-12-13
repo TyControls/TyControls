@@ -410,6 +410,10 @@ type
     { #462: the first change in an editor dgAlwaysShowEditor opened puts the record in edit
       (LCL's EditorTextChanged); refused, the edit closes unwritten. }
     procedure EditedTextChanged; override;
+    { #533: Esc on an editor dgAlwaysShowEditor keeps open, with nothing typed into it, cancels
+      the record -- what Esc on the grid does once the editor has closed, and what VCL's
+      TGridDataLink.Reset does. With something typed, Esc only drops that, as before. }
+    procedure EditorEscaped(AUntouched: Boolean); override;
     { #329: a theme, the font, StyleOverride or the PPI may measure the row numbers wider. }
     procedure StyleLayoutChanged; override;
     { --- what the data link reports --- }
@@ -2605,6 +2609,14 @@ begin
   if (FDataLink = nil) or not FDataLink.Active or FDataLink.Editing then Exit;
   if not EditorMode or (Row <> FDataLink.ActiveRecord) then Exit;
   if not FDataLink.Edit then EndEdit(False);
+end;
+
+procedure TTyCustomDBGrid.EditorEscaped(AUntouched: Boolean);
+begin
+  inherited EditorEscaped(AUntouched);
+  if not AUntouched or not EditorAlwaysShown then Exit;
+  if (FDataLink = nil) or not FDataLink.Active then Exit;
+  if FDataLink.DataSet.State in dsEditModes then FDataLink.DataSet.Cancel;
 end;
 
 procedure TTyCustomDBGrid.ReopenEditor;

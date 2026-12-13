@@ -3576,6 +3576,11 @@ type
       OnEditChange. The default does nothing; the DB grid puts the dataset in dsEdit here
       when the editor opened without (OpeningAlwaysShownEditor). }
     procedure EditedTextChanged; virtual;
+    { #533: Esc has just dropped the open edit (EndEdit(False)), before goAlwaysShowEditor opens
+      the editor again. AUntouched: nothing had been typed into it (EditUntouched, read before
+      the edit ended). The default does nothing; the DB grid cancels the record there when the
+      option keeps the editor open, as Esc on the grid does once the editor has closed. }
+    procedure EditorEscaped(AUntouched: Boolean); virtual;
     { #463: the texts AutoFitColumn measures in column ACol, besides its title: the cells
       written to it (the store is sparse, so a million empty rows cost nothing). A grid whose
       cells live elsewhere lists its own -- the DB grid, the records in its window. }
@@ -25592,6 +25597,10 @@ procedure TTyCustomStringGrid.EditedTextChanged;
 begin
 end;
 
+procedure TTyCustomStringGrid.EditorEscaped(AUntouched: Boolean);
+begin
+end;
+
 procedure TTyCustomStringGrid.DoEnter;
 begin
   inherited DoEnter;
@@ -26923,8 +26932,9 @@ begin
                  else
                    ReportUnfilledMask;   { #67 }
                end;
-    VK_ESCAPE: begin EndEdit(False); Key := 0;
+    VK_ESCAPE: begin untouched := EditUntouched; EndEdit(False); Key := 0;
                  if HandleAllocated and CanFocus then SetFocus;
+                 EditorEscaped(untouched);   { #533 }
                  { #462: Esc drops what was typed; the editor that stays shows the cell again,
                    as LCL's and VCL's do. }
                  ShowAlwaysShownEditor(True); end;
@@ -26948,16 +26958,22 @@ end;
 
 procedure TTyCustomStringGrid.EditorCancelKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
+var
+  untouched: Boolean;
 begin
   if Key <> VK_ESCAPE then Exit;
+  untouched := EditUntouched;
   EndEdit(False);
   Key := 0;
   if HandleAllocated and CanFocus then SetFocus;
+  EditorEscaped(untouched);      { #533 }
   ShowAlwaysShownEditor(True);   { #462 }
 end;
 
 procedure TTyCustomStringGrid.PickEditorKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
+var
+  untouched: Boolean;
 begin
   { #59. A closed pick list leaves Up/Down to the grid, as LCL's TPickListCellEditor does:
     commit and move a row, as the text editor's arrows do through ChildKey (#52). The list
@@ -26977,9 +26993,11 @@ begin
   { An open dropdown owns the key -- Esc there means "close the list", not "abandon the cell",
     and swallowing it would make the two gestures indistinguishable. }
   if FPickEditor.DroppedDown then Exit;
+  untouched := EditUntouched;
   EndEdit(False);
   Key := 0;
   if HandleAllocated and CanFocus then SetFocus;
+  EditorEscaped(untouched);      { #533 }
   ShowAlwaysShownEditor(True);   { #462 }
 end;
 
