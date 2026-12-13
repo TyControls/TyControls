@@ -1,7 +1,7 @@
 unit test.dialogs.about;
 {$mode objfpc}{$H+}
 interface
-uses Classes, SysUtils, Graphics, Controls, Forms, LCLType, fpcunit, testregistry,
+uses Classes, SysUtils, Math, Graphics, Controls, Forms, LCLType, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes, test.devicescale.support, test.dpi.support,
   tyControls.Base, tyControls.Button, tyControls.ColorMath, tyControls.Controller,
   tyControls.Dialogs.About,
@@ -522,11 +522,13 @@ var d: TTyAboutForm;
     key: Word;
     work: TRect;
 begin
+  work := Screen.PrimaryMonitor.WorkareaRect;
   longDescription := '';
-  for i := 1 to 100 do longDescription := longDescription + 'More about this application' + LineEnding;
+  { Use enough lines to overflow on a tall monitor as well. }
+  for i := 1 to Max(100, (work.Bottom - work.Top) div 8) do
+    longDescription := longDescription + 'More about this application' + LineEnding;
   d := TyBuildAboutDialog('', 'MyApp', '', longDescription, '', '', '');
   try
-    work := Screen.PrimaryMonitor.WorkareaRect;
     AssertTrue('the window stays within the screen', d.Height <= work.Bottom - work.Top);
     page := FindPage(d);
     AssertNotNull('the page scrolls', page);

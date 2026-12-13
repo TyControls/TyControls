@@ -13,7 +13,7 @@ TyControls provides 222 components for Lazarus on Windows, Linux, and macOS. Its
 | **mail** folders, message list, reading pane<br>![mail](docs/images/modern-mail.png) | **music** albums, play queue, progress and volume<br>![music player](docs/images/modern-music.png) | **files** folder tree, tabs, path bar, preview<br>![file manager](docs/images/modern-files.png) |
 | **message** conversations and a chat<br>![messaging](docs/images/modern-message.png) | **calendar** week view with events<br>![calendar](docs/images/modern-calendar.png) | **recipes** servings-scaled ingredients, step-by-step method<br>![recipes](docs/images/modern-recipes.png) |
 
-The nine desktop apps in `examples/modern/` use the Modern density (`tdModern`) and a style sheet of their own, and all switch between light and dark. Every app, every view, in light and dark: see the [gallery](docs/gallery.en.md).
+The ten desktop apps in `examples/modern/` use the Modern density (`tdModern`) and a style sheet of their own, and all switch between light and dark. Every app, every view, in light and dark: see the [gallery](docs/gallery.en.md).
 
 ### Same program, different theme name
 
@@ -444,7 +444,7 @@ The repository also has a theme editor, `tools/themebuilder`: the preview follow
 
 ## Examples
 
-Build any of the 62 examples with `lazbuild examples/<group>/<name>/<project>.lpi`. There are 53 classic examples under `examples/classic/` and nine desktop apps using the Modern density (`tdModern`) under `examples/modern/`. They show English or Chinese text to match the OS. Each classic example has a theme picker and a dark mode switch in its title bar. The modern apps have their own stylesheets and also support dark mode.
+Build any of the 63 examples with `lazbuild examples/<group>/<name>/<project>.lpi`. There are 53 classic examples under `examples/classic/` and ten desktop apps using the Modern density (`tdModern`) under `examples/modern/`. They show English or Chinese text to match the OS. Each classic example has a theme picker and a dark mode switch in its title bar. The modern apps have their own stylesheets and also support dark mode.
 
 **Modern desktop apps** (`examples/modern/`)
 
@@ -454,6 +454,7 @@ Build any of the 62 examples with `lazbuild examples/<group>/<name>/<project>.lp
 | [board](examples/modern/board/) | Project board: to do, in progress, in review and done columns; filter by tag, search, edit a task and its checklist |
 | [calendar](examples/modern/calendar/) | Calendar: month and week views, calendars shown or hidden by check box; create, edit and delete events (all day, start and end, location, notes) |
 | [chat](examples/modern/chat/) | Chat and contacts with a conversation list, grouped contacts, and an emoji menu. Choose Enter or Ctrl+Enter in the settings window to send messages |
+| [energy](examples/modern/energy/) | Campus energy dashboard with live power flow, supply mix, zone loads and daily, weekly and monthly comparisons. Pause the simulation or press F11 for full screen |
 | [files](examples/modern/files/) | File manager: folder tree, tabs, a breadcrumb path, details and icon views, image and text preview on the right; ships a sample folder |
 | [mail](examples/modern/mail/) | Mail: folders, message list, reading pane; star, read and unread, archive, delete and restore; compose and reply ("sent" locally only) |
 | [message](examples/modern/message/) | Messaging: chats, contacts, favourites and discover pages; add friends, contact notes and permissions, preview and save photo and PDF attachments |

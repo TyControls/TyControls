@@ -13,7 +13,7 @@ TyControls 是面向 Lazarus 的跨平台控件库，提供 222 个组件。界�
 | **mail** 文件夹、邮件列表、阅读窗格<br>![邮件](docs/images/modern-mail.png) | **music** 专辑、播放队列、进度和音量<br>![音乐播放器](docs/images/modern-music.png) | **files** 文件夹树、多标签、路径导航、预览<br>![文件管理](docs/images/modern-files.png) |
 | **message** 会话列表和聊天窗口<br>![即时通讯](docs/images/modern-message.png) | **calendar** 周视图和日程<br>![日历](docs/images/modern-calendar.png) | **recipes** 按份数换算用料、分步做法<br>![菜谱](docs/images/modern-recipes.png) |
 
-`examples/modern/` 下的 9 个桌面应用都用 Modern 密度(`tdModern`)和自己的样式表,都能切亮暗。每个应用每个视图的亮色、暗色截图都在[图库](docs/gallery.md)里。
+`examples/modern/` 下的 10 个桌面应用都用 Modern 密度(`tdModern`)和自己的样式表,都能切亮暗。每个应用每个视图的亮色、暗色截图都在[图库](docs/gallery.md)里。
 
 ### 同一个程序,只换一个主题名
 
@@ -444,7 +444,7 @@ CharImage1.GlyphName := 'house';
 
 ## 示例
 
-62 个示例均可用 `lazbuild examples/<分组>/<名称>/<工程>.lpi` 独立构建。`examples/classic/` 下有 53 个经典示例，`examples/modern/` 下有 9 个使用 Modern 密度（`tdModern`）的桌面应用。界面跟随系统语言显示中文或英文。经典示例可以在标题栏切换主题和亮暗模式，Modern 示例各有自己的样式表，也能切换亮暗模式。
+63 个示例均可用 `lazbuild examples/<分组>/<名称>/<工程>.lpi` 独立构建。`examples/classic/` 下有 53 个经典示例，`examples/modern/` 下有 10 个使用 Modern 密度（`tdModern`）的桌面应用。界面跟随系统语言显示中文或英文。经典示例可以在标题栏切换主题和亮暗模式，Modern 示例各有自己的样式表，也能切换亮暗模式。
 
 **Modern 桌面应用**(`examples/modern/`)
 
@@ -454,6 +454,7 @@ CharImage1.GlyphName := 'house';
 | [board](examples/modern/board/) | 项目看板:待办、进行中、审核中、已完成四列任务,按标签筛选、搜索,编辑任务和清单 |
 | [calendar](examples/modern/calendar/) | 日历:月视图和周视图,勾选要显示的日历,新建、编辑、删除日程(全天、起止时间、地点、备注) |
 | [chat](examples/modern/chat/) | 聊天与联系人，含会话列表、分组联系人和表情菜单，可在设置窗口选择用 Enter 或 Ctrl+Enter 发送 |
+| [energy](examples/modern/energy/) | 园区能源运行大屏，演示实时能流、供电构成、分区负荷与日周月对比。可暂停模拟，按 F11 切换全屏 |
 | [files](examples/modern/files/) | 文件管理:文件夹树、多标签、路径导航条、详细信息和图标两种视图,右侧预览图片和文本;自带一套示例文件夹 |
 | [mail](examples/modern/mail/) | 邮件:文件夹、邮件列表、阅读窗格,星标、已读未读、归档、删除和恢复,写信和回复(只在本地"发送") |
 | [message](examples/modern/message/) | 即时通讯:聊天、通讯录、收藏、发现四页,加好友、联系人备注和权限,图片和 PDF 附件的预览与另存 |

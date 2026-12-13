@@ -56,6 +56,12 @@ The advanced chart is in a separate project, [TyAdvanceChart](https://github.com
 |---|---|
 | ![modern-chat](gallery/modern-chat/main-light.png) | ![modern-chat](gallery/modern-chat/main-dark.png) |
 
+### modern-energy
+
+| Light | Dark |
+|---|---|
+| ![modern-energy](gallery/modern-energy/main-light.png) | ![modern-energy](gallery/modern-energy/main-dark.png) |
+
 ### modern-files
 
 | Light | Dark |

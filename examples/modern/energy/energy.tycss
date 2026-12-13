@@ -1,0 +1,79 @@
+:root {
+  --accent: #23dafa;
+  --on-accent: #032237;
+  --surface: mix(#021022, var(--accent), 3%);
+  --card: mix(#061932, var(--accent), 5%);
+  --border: mix(var(--card), var(--accent), 34%);
+  --rule: mix(var(--card), var(--accent), 22%);
+  --track: mix(var(--card), var(--accent), 15%);
+  --ink: #f4f8ff;
+  --muted: #bfd5ed;
+  --grid-power: #308bff;
+  --solar: #4ae8a3;
+  --storage: #bf9bff;
+  --warning: #ffc04c;
+  --alarm: #ff786f;
+  --brand: #0786eb;
+  --brand-text: #ffffff;
+  --titlebar-bg: var(--surface);
+  --surface-chrome: var(--surface);
+  --surface-caption-hover: var(--track);
+  --surface-caption-active: var(--rule);
+  --on-surface: var(--ink);
+  --focus-ring: var(--accent);
+  --chart-donut-hole: 63;
+}
+@mode light {
+  :root {
+    --accent: #006cca;
+    --on-accent: #ffffff;
+    --surface: mix(#f6f9ff, var(--accent), 4%);
+    --card: #ffffff;
+    --border: mix(var(--card), var(--accent), 33%);
+    --rule: mix(var(--card), var(--accent), 20%);
+    --track: mix(var(--card), var(--accent), 11%);
+    --ink: #102c4b;
+    --muted: #445e79;
+    --grid-power: #196eda;
+    --solar: #00885a;
+    --storage: #7849cd;
+    --warning: #9f5c00;
+    --alarm: #ce3837;
+  }
+}
+
+TyForm, TyPanel { background: var(--surface); padding: 0; border-width: 0; color: var(--ink); }
+TyPanel.tile {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  font-size: 13px; font-weight: 600;
+}
+TyTitleBar { background: var(--surface); color: var(--ink); font-size: 11px; }
+TyButton {
+  background: transparent; color: var(--ink); border-width: 0; padding: 1px; border-radius: 6px;
+}
+TyButton:hover, TyButton:focus { background: var(--track); color: var(--accent); }
+TyComboBox {
+  background: var(--card); color: var(--ink); border: 1px solid var(--border);
+  border-radius: 6px; padding: 2px 8px; font-size: 10px;
+}
+TyComboBox:hover, TyComboBox:focus { border-color: var(--accent); }
+TySegmented {
+  background: var(--track); padding: 2px; border-width: 0; border-radius: 6px;
+}
+TySegmentedItem {
+  background: transparent; color: var(--ink); border-radius: 4px; padding: 0;
+}
+TySegmentedItem:hover { background: var(--rule); }
+TySegmentedItem:selected { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+TyChart, TyLabel { background: var(--card); color: var(--ink); border-width: 0; padding: 0; }
+TyLabel.total { font-weight: 700; }
+TyLabel.unit { color: var(--muted); }
+TyChartSeries1 { background: var(--grid-power); }
+TyChartSeries2 { background: var(--solar); }
+TyChartSeries3 { background: var(--storage); }
+TySparkline { background: var(--surface); border-width: 0; }
+TySparklineFill, TySparklineDot { background: var(--accent); }
+TySparklineFill.sun, TySparklineDot.sun { background: var(--solar); }
+TySparklineFill.cost, TySparklineDot.cost { background: var(--storage); }
+TyProgressBar { background: var(--track); border-width: 0; border-radius: 3px; }
+TyProgressFill { background: var(--grid-power); border-radius: 3px; }

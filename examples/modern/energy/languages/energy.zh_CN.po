@@ -1,0 +1,298 @@
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: energy_window.rsblue
+msgid "Blue"
+msgstr "蓝色"
+
+#: energy_window.rsjade
+msgid "Jade"
+msgstr "翠绿"
+
+#: energy_window.rsviolet
+msgid "Violet"
+msgstr "紫色"
+
+#: energy_window.rsamber
+msgid "Amber"
+msgstr "琥珀"
+
+#: energy_window.rsresume
+msgid "Resume simulation"
+msgstr "继续模拟"
+
+#: energy_window.rspause tenergyform.pausebutton.hint
+msgid "Pause simulation"
+msgstr "暂停模拟"
+
+#: energy_window.rsdark
+msgid "Switch to dark mode"
+msgstr "切换到深色模式"
+
+#: energy_window.rslight tenergyform.modebutton.hint
+msgid "Switch to light mode"
+msgstr "切换到浅色模式"
+
+#: energy_window.rsenter tenergyform.fullscreenbutton.hint
+msgid "Full screen (F11)"
+msgstr "全屏显示 (F11)"
+
+#: energy_window.rsleave
+msgid "Exit full screen (Esc)"
+msgstr "退出全屏 (Esc)"
+
+#: energy_window.rsday
+msgid "Day"
+msgstr "日"
+
+#: energy_window.rsweek
+msgid "Week"
+msgstr "周"
+
+#: energy_window.rsmonth
+msgid "Month"
+msgstr "月"
+
+#: energy_visuals.rsrunning
+msgid "Simulation"
+msgstr "模拟运行"
+
+#: energy_visuals.rspaused
+msgid "Paused"
+msgstr "已暂停"
+
+#: energy_visuals.rsload
+msgid "Total load"
+msgstr "实时负荷"
+
+#: energy_visuals.rspeak
+msgid "Peak today"
+msgstr "今日峰值"
+
+#: energy_visuals.rsenergy
+msgid "Energy today"
+msgstr "今日用电"
+
+#: energy_visuals.rssolartoday
+msgid "Solar today"
+msgstr "今日光伏"
+
+#: energy_visuals.rscost
+msgid "Cost today"
+msgstr "今日电费"
+
+#: energy_visuals.rsonline
+msgid "Devices online"
+msgstr "设备在线"
+
+#: energy_visuals.rsgrid
+msgid "Grid"
+msgstr "电网"
+
+#: energy_visuals.rssolar
+msgid "Solar"
+msgstr "光伏"
+
+#: energy_visuals.rsbattery
+msgid "Battery"
+msgstr "储能"
+
+#: energy_visuals.rscampus
+msgid "Campus"
+msgstr "园区"
+
+#: energy_visuals.rsdischarging
+msgid "Discharging"
+msgstr "放电中"
+
+#: energy_visuals.rsremaining
+msgid "Remaining"
+msgstr "剩余电量"
+
+#: energy_visuals.rspower
+msgid "Output"
+msgstr "放电功率"
+
+#: energy_visuals.rstemp
+msgid "Temperature"
+msgstr "电池温度"
+
+#: energy_visuals.rsproduction
+msgid "Production"
+msgstr "生产车间"
+
+#: energy_visuals.rsresearch
+msgid "R&D center"
+msgstr "研发中心"
+
+#: energy_visuals.rsoffice
+msgid "Offices"
+msgstr "办公楼"
+
+#: energy_visuals.rsutility
+msgid "Utilities"
+msgstr "公用设施"
+
+#: energy_visuals.rswarehouse
+msgid "Warehouse"
+msgstr "仓储区"
+
+#: energy_visuals.rstoday
+msgid "Today"
+msgstr "今日"
+
+#: energy_visuals.rsyesterday
+msgid "Yesterday"
+msgstr "昨日"
+
+#: energy_visuals.rsthisweek
+msgid "This week"
+msgstr "本周"
+
+#: energy_visuals.rslastweek
+msgid "Last week"
+msgstr "上周"
+
+#: energy_visuals.rsthismonth
+msgid "This month"
+msgstr "本月"
+
+#: energy_visuals.rslastmonth
+msgid "Last month"
+msgstr "上月"
+
+#: energy_visuals.rsmon
+msgid "Mon"
+msgstr "一"
+
+#: energy_visuals.rstue
+msgid "Tue"
+msgstr "二"
+
+#: energy_visuals.rswed
+msgid "Wed"
+msgstr "三"
+
+#: energy_visuals.rsthu
+msgid "Thu"
+msgstr "四"
+
+#: energy_visuals.rsfri
+msgid "Fri"
+msgstr "五"
+
+#: energy_visuals.rssat
+msgid "Sat"
+msgstr "六"
+
+#: energy_visuals.rssun
+msgid "Sun"
+msgstr "日"
+
+#: energy_visuals.rsnormal
+msgid "Normal"
+msgstr "正常"
+
+#: energy_visuals.rswarning
+msgid "Warning"
+msgstr "预警"
+
+#: energy_visuals.rsrestored
+msgid "Restored"
+msgstr "恢复"
+
+#: energy_visuals.rsalarm
+msgid "Alarm"
+msgstr "告警"
+
+#: energy_visuals.rseast
+msgid "East zone load down"
+msgstr "东区负荷回落"
+
+#: energy_visuals.rsinverter
+msgid "Inverter temp high"
+msgstr "逆变器温度偏高"
+
+#: energy_visuals.rsmeteroffline
+msgid "Meter 3 offline"
+msgstr "3 号电表离线"
+
+#: energy_visuals.rssolarrestored
+msgid "Solar output restored"
+msgstr "光伏出力恢复"
+
+#: energy_visuals.rscompressor
+msgid "Compressor load high"
+msgstr "空压机负荷偏高"
+
+#: energy_visuals.rsdischarge
+msgid "Discharge started"
+msgstr "储能站开始放电"
+
+#: energy_visuals.rsrecovered
+msgid "Compressor load normal"
+msgstr "空压机负荷恢复"
+
+#: energy_visuals.rsreport
+msgid "Meter readings saved"
+msgstr "电表读数已保存"
+
+#: energy_visuals.rsmeteronline
+msgid "Meter 3 online"
+msgstr "3 号电表恢复在线"
+
+#: energy_visuals.rsstable
+msgid "Load stable"
+msgstr "园区负荷平稳"
+
+#: tenergyform.caption tenergyform.windowbar.caption
+msgid "TyControls · Campus energy overview"
+msgstr "TyControls · 园区能源运行总览"
+
+#: tenergyform.headerpanel.caption
+msgid "Campus energy overview"
+msgstr "园区能源运行总览"
+
+#: tenergyform.metricspanel.caption
+msgid "Live readings"
+msgstr "实时指标"
+
+#: tenergyform.supplypanel.caption
+msgid "Supply mix"
+msgstr "供电构成"
+
+#: tenergyform.solarpanel.caption
+msgid "Solar output"
+msgstr "光伏出力"
+
+#: tenergyform.flowpanel.caption
+msgid "Live power flow"
+msgstr "实时能流"
+
+#: tenergyform.storagepanel.caption
+msgid "Battery storage"
+msgstr "储能系统"
+
+#: tenergyform.zonespanel.caption
+msgid "Load by zone"
+msgstr "分区负荷"
+
+#: tenergyform.energypanel.caption
+msgid "7-day energy use"
+msgstr "近七日用电量"
+
+#: tenergyform.comparepanel.caption
+msgid "Load comparison"
+msgstr "负荷对比"
+
+#: tenergyform.eventspanel.caption
+msgid "Recent events"
+msgstr "运行动态"
+
+#: tenergyform.accentpicker.hint
+msgid "Accent color"
+msgstr "强调色"

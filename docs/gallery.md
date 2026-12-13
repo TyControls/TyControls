@@ -56,6 +56,12 @@
 |---|---|
 | ![modern-chat](gallery/modern-chat/main-light.png) | ![modern-chat](gallery/modern-chat/main-dark.png) |
 
+### modern-energy
+
+| 亮色 | 暗色 |
+|---|---|
+| ![modern-energy](gallery/modern-energy/main-light.png) | ![modern-energy](gallery/modern-energy/main-dark.png) |
+
 ### modern-files
 
 | 亮色 | 暗色 |
