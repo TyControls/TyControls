@@ -24,12 +24,16 @@ type
     A key pressed with a combination of Shift / Ctrl / Alt that InvalidKeys lists gets
     Modifiers instead of the ones held (VCL's rule: by default a bare key or Shift+key becomes
     Alt+key). While only modifiers are held the field shows them ("Ctrl+"); letting go puts the
-    shortcut back. Every key is taken, the form's own shortcuts too, except:
-    - Tab and Shift+Tab, which move the focus on, as in VCL;
-    - Enter and Esc with no modifier, which go on to the form's default and cancel buttons;
-    - Backspace, Space and Delete with no modifier, which clear the hot key, as Windows' hot key
-      field does;
-    - the input method's process key (VK_PROCESSKEY).
+    shortcut back. Every key is taken, the form's own shortcuts too, as in VCL:
+    - Tab and Shift+Tab move the focus on;
+    - Enter and Esc with no modifier go on to the form when it has an enabled, visible default
+      control (Enter) or cancel control (Esc) -- the checks LCL's TApplication.DoReturnKey and
+      DoEscapeKey make; without one they are recorded as the bare key;
+    - Space and Delete are recorded as the key with only the modifiers held, without the
+      InvalidKeys rule (VCL's THotKey.KeyDown);
+    - Backspace with no modifier clears the hot key: the one difference from VCL, which records
+      "BkSp", and the only way to clear it from the keyboard;
+    - the input method's process key (VK_PROCESSKEY) is ignored.
     ReadOnly takes nothing: the keys go on to the form.
 
     It looks like an edit ('TyEdit', no keys of its own) and is one underneath: the text can be
@@ -46,6 +50,8 @@ type
     procedure SetUserHotKey(AValue: TShortCut);
     procedure ShowHotKey;
     procedure ShowModifiers(AShift: TShiftState);
+    { Would the form act on a bare Enter (its default control) or Esc (its cancel control)? }
+    function FormTakesKey(AKey: Word): Boolean;
   protected
     { The user never types here: the text is the shortcut's. }
     function UserInputLocked: Boolean; override;
@@ -140,7 +146,7 @@ type
 implementation
 
 uses
-  tyControls.StrConsts;
+  Forms, tyControls.StrConsts;
 
 const
   cModifierKeys = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL,
@@ -261,6 +267,16 @@ begin
   if ssMeta in m then Result := Result or scMeta;
 end;
 
+{ AKey with the modifiers in AShift as they are held: no InvalidKeys rule. }
+function HeldShortCut(AKey: Word; AShift: TShiftState): TShortCut;
+begin
+  Result := AKey and $FF;
+  if ssShift in AShift then Result := Result or scShift;
+  if ssCtrl in AShift then Result := Result or scCtrl;
+  if ssAlt in AShift then Result := Result or scAlt;
+  if ssMeta in AShift then Result := Result or scMeta;
+end;
+
 procedure TTyCustomHotKey.KeyDown(var Key: Word; Shift: TShiftState);
 var
   mods: TShiftState;
@@ -272,9 +288,15 @@ begin
   if (Key = 0) or ReadOnly then Exit;
   mods := Shift * [ssShift, ssCtrl, ssAlt, ssMeta];
   if (Key = VK_TAB) and (mods - [ssShift] = []) then Exit;   // the focus moves on, as in VCL
-  { #536: Enter and Esc on their own are the form's -- its default and cancel buttons -- as VCL
-    hands them to the dialog manager first. }
-  if ((Key = VK_RETURN) or (Key = VK_ESCAPE)) and (mods = []) then Exit;
+  { #536: Enter and Esc on their own are the form's when it has a default / cancel control to
+    take them, as VCL hands them to the dialog manager first; else they are the bare key. }
+  if ((Key = VK_RETURN) or (Key = VK_ESCAPE)) and (mods = []) then
+  begin
+    if FormTakesKey(Key) then Exit;
+    SetUserHotKey(Key);
+    Key := 0;
+    Exit;
+  end;
   { #536: an input method at work, not a key the user pressed: Windows' VK_PROCESSKEY ($E5, as the
     terminal sees it) or LCL's. }
   if (Key = cWinProcessKey) or (Key = VK_PROCESSKEY) then Exit;
@@ -284,12 +306,36 @@ begin
     Key := 0;
     Exit;
   end;
-  { Backspace, Space and Delete on their own clear, as Windows' hot key field does. }
-  if ((Key = VK_BACK) or (Key = VK_SPACE) or (Key = VK_DELETE)) and (mods = []) then
-    SetUserHotKey(0)
+  if (Key = VK_BACK) and (mods = []) then
+    SetUserHotKey(0)   // the keyboard's way to clear it (VCL records "BkSp")
+  else if (Key = VK_SPACE) or (Key = VK_DELETE) then
+    SetUserHotKey(HeldShortCut(Key, mods))   // #536: as VCL, the modifiers held and no rule
   else
     SetUserHotKey(ApplyRules(Key, mods));
   Key := 0;   // the form's shortcuts do not see it: it is being set, not used
+end;
+
+function TTyCustomHotKey.FormTakesKey(AKey: Word): Boolean;
+var
+  form: TCustomForm;
+  c: TControl;
+begin
+  Result := False;
+  form := GetParentForm(Self);
+  if form = nil then Exit;
+  if AKey = VK_RETURN then
+  begin
+    if not (anoReturnForDefaultControl in Application.Navigation) then Exit;
+    c := form.ActiveDefaultControl;
+    if c = nil then c := form.DefaultControl;
+    Result := (c <> nil) and ((c.Parent = nil) or c.Parent.CanFocus) and c.Enabled and c.Visible;
+  end
+  else
+  begin
+    if not (anoEscapeForCancelControl in Application.Navigation) then Exit;
+    c := form.CancelControl;
+    Result := (c <> nil) and c.Enabled and c.Visible;
+  end;
 end;
 
 procedure TTyCustomHotKey.KeyUp(var Key: Word; Shift: TShiftState);

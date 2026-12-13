@@ -21,8 +21,9 @@
 - 按下修饰键加一个键，`HotKey` 就是这个组合。所有按键都由它接收，窗体和动作的快捷键不会因此被触发。
 - 只按住修饰键时，框里显示已按住的部分，比如 `Ctrl+`;松开后恢复显示当前的快捷键。
 - **Tab** 和 **Shift+Tab** 不会被接收，照常移动焦点，这一点和 VCL 一样。`Ctrl+Tab` 这类带其他修饰键的会被接收。
-- 单按 **Enter** 和 **Esc** 不会被接收，照常交给窗体，触发默认按钮和取消按钮，和 VCL 一样。`Ctrl+Enter` 这类带修饰键的会被接收。
-- 单按 **Backspace**、**空格**或 **Delete** 清除快捷键(`HotKey` 变为 0),和 Windows 自带的快捷键输入框一样。带修饰键时(比如 `Ctrl+Backspace`、`Ctrl+Delete`)仍然可以设为快捷键。
+- 单按 **Enter**:窗体有默认控件(比如 `Default` 为 `True` 的按钮)并且它可用、可见时不接收，交给窗体去按默认按钮；没有这样的控件时记成快捷键 `Enter`。单按 **Esc** 同理，看的是窗体的取消控件(`Cancel` 为 `True` 的按钮)。判断条件和 LCL 的 `TApplication.DoReturnKey` / `DoEscapeKey` 一样，和 VCL 的行为也一样。`Ctrl+Enter` 这类带修饰键的总是被接收。
+- **空格**和 **Delete** 记成快捷键，只带实际按住的修饰键，不套用 `InvalidKeys` 的规则：单按空格就是 `Space`,`Shift+Delete` 就是 `Shift+Del`,和 VCL 一样。
+- 单按 **Backspace** 清除快捷键(`HotKey` 变为 0),这是用键盘清除的唯一办法。这一点和 VCL 不同，见下面的迁移说明。带修饰键的 Backspace(比如 `Ctrl+Backspace`)仍然可以设为快捷键。
 - 输入法正在处理按键时发来的 `VK_PROCESSKEY` 不会被设为快捷键。
 - 应用的 `OnKeyDown` 先运行，把 `Key` 清零后这个键就不会被设为快捷键。
 
@@ -45,4 +46,4 @@ end;
 
 - `HotKey` 默认是 0(显示「无」)。VCL 的默认值会显示成 `Alt+A`,迁移的窗体没有写 `HotKey` 这一行时会不一样。
 - `Modifiers` 里没有 `hkExt`,改为 `hkMeta`(Command / Win 键)。
-- 单按 Backspace、空格、Delete 是清除，不是设为快捷键。VCL 的 `THotKey` 会把这几个键单独记成快捷键。
+- 单按 Backspace 是清除快捷键。VCL 的 `THotKey` 会把它记成快捷键 `BkSp`,那样用户就没法用键盘清除了，所以这里有意保留了这个不同。空格、Delete、Enter、Esc、Tab 的处理和 VCL 一样。

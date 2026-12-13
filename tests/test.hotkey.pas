@@ -6,7 +6,7 @@ unit test.hotkey;
 interface
 
 uses
-  Classes, SysUtils, TypInfo, LCLType, LCLProc, LCLStrConsts, LMessages, Controls, fpcunit, testregistry,
+  Classes, SysUtils, TypInfo, LCLType, LCLProc, LCLStrConsts, LMessages, Controls, Forms, StdCtrls, ExtCtrls, fpcunit, testregistry,
   tyControls.Edit, tyControls.HotKey, tyControls.StrConsts;
 
 type
@@ -25,7 +25,7 @@ type
     procedure TestBackspaceClears;
     { #536 }
     procedure TestEnterAndEscGoToTheForm;
-    procedure TestSpaceAndDeleteClearAsBackspaceDoes;
+    procedure TestSpaceAndDeleteAreKeysAsInVcl;
     procedure TestAnInputMethodKeyIsIgnored;
     procedure TestModifiersShowWhileHeld;
     procedure TestNothingIsTyped;
@@ -228,52 +228,84 @@ end;
 
 procedure THotKeyTest.TestEnterAndEscGoToTheForm;
 var
+  f: TForm;
+  pnl: TPanel;
+  h: THkX;
+  ok, cancel: TButton;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    h := THkX.Create(f);
+    h.Parent := f;
+    { The buttons on a panel: LCL asks the default control's parent CanFocus, and a panel on a
+      form that is not shown can; the form itself cannot. }
+    pnl := TPanel.Create(f);
+    pnl.Parent := f;
+    ok := TButton.Create(f);
+    ok.Parent := pnl;
+    cancel := TButton.Create(f);
+    cancel.Parent := pnl;
+    h.HotKey := scCtrl or VK_S;
+    h.OnChange := @CountChange;
+    { No default or cancel control: VCL records the bare key. }
+    AssertEquals('no default button: Enter is taken', 0, h.Press(VK_RETURN));
+    AssertEquals('as the bare key, no Alt rule', VK_RETURN, h.HotKey);
+    AssertEquals('no cancel button: Esc is taken', 0, h.Press(VK_ESCAPE));
+    AssertEquals('as the bare key', VK_ESCAPE, h.HotKey);
+    AssertEquals('OnChange each time', 2, FChanges);
+    { With them: the form's. }
+    ok.Default := True;
+    cancel.Cancel := True;
+    AssertTrue('setup: the default control', f.DefaultControl = ok);
+    AssertTrue('setup: the cancel control', f.CancelControl = cancel);
+    h.HotKey := scCtrl or VK_S;
+    FChanges := 0;
+    AssertEquals('a default button: Enter is left to the form', VK_RETURN, h.Press(VK_RETURN));
+    AssertEquals('a cancel button: Esc is left to the form', VK_ESCAPE, h.Press(VK_ESCAPE));
+    AssertEquals('the hot key stays', scCtrl or VK_S, h.HotKey);
+    AssertEquals('no OnChange', 0, FChanges);
+    AssertEquals('the control does not ask for Enter itself', 0,
+      h.Perform(CM_WANTSPECIALKEY, VK_RETURN, 0));
+    AssertEquals('nor all keys from the dialog manager', 0,
+      h.Perform(LM_GETDLGCODE, VK_RETURN, 0) and DLGC_WANTALLKEYS);
+    AssertEquals('Ctrl+Enter is a shortcut even so', 0, h.Press(VK_RETURN, [ssCtrl]));
+    AssertEquals('taken', scCtrl or VK_RETURN, h.HotKey);
+    AssertEquals('Ctrl+Esc likewise', 0, h.Press(VK_ESCAPE, [ssCtrl]));
+    AssertEquals('taken', scCtrl or VK_ESCAPE, h.HotKey);
+    { A disabled or hidden one does not act: the key is recorded. }
+    ok.Enabled := False;
+    AssertEquals('a disabled default button: Enter is taken', 0, h.Press(VK_RETURN));
+    AssertEquals('recorded', VK_RETURN, h.HotKey);
+    cancel.Visible := False;
+    AssertEquals('a hidden cancel button: Esc is taken', 0, h.Press(VK_ESCAPE));
+    AssertEquals('recorded', VK_ESCAPE, h.HotKey);
+    ok.Enabled := True;
+    pnl.Enabled := False;
+    AssertEquals('a default button whose parent cannot take the focus: taken', 0, h.Press(VK_RETURN));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure THotKeyTest.TestSpaceAndDeleteAreKeysAsInVcl;
+var
   h: THkX;
 begin
   h := THkX.Create(nil);
   try
     h.HotKey := scCtrl or VK_S;
     h.OnChange := @CountChange;
-    AssertEquals('Enter is left to the form (its default button)', VK_RETURN, h.Press(VK_RETURN));
-    AssertEquals('Esc too (its cancel button)', VK_ESCAPE, h.Press(VK_ESCAPE));
-    AssertEquals('the hot key stays', scCtrl or VK_S, h.HotKey);
-    AssertEquals('shown as before', ShortCutToText(scCtrl or VK_S), h.Text);
-    AssertEquals('no OnChange', 0, FChanges);
-    AssertEquals('the control does not ask for Enter itself', 0,
-      h.Perform(CM_WANTSPECIALKEY, VK_RETURN, 0));
-    AssertEquals('nor all keys from the dialog manager', 0,
-      h.Perform(LM_GETDLGCODE, VK_RETURN, 0) and DLGC_WANTALLKEYS);
-    AssertEquals('Ctrl+Enter is a shortcut', 0, h.Press(VK_RETURN, [ssCtrl]));
-    AssertEquals('taken', scCtrl or VK_RETURN, h.HotKey);
-    AssertEquals('Ctrl+Esc likewise', 0, h.Press(VK_ESCAPE, [ssCtrl]));
-    AssertEquals('taken', scCtrl or VK_ESCAPE, h.HotKey);
-  finally
-    h.Free;
-  end;
-end;
-
-procedure THotKeyTest.TestSpaceAndDeleteClearAsBackspaceDoes;
-const
-  cKeys: array[0..2] of Word = (VK_SPACE, VK_DELETE, VK_BACK);
-var
-  h: THkX;
-  k: Word;
-begin
-  h := THkX.Create(nil);
-  try
-    for k in cKeys do
-    begin
-      h.HotKey := scCtrl or VK_S;
-      FChanges := 0;
-      h.OnChange := @CountChange;
-      AssertEquals(IntToStr(k) + ' is taken', 0, h.Press(k));
-      AssertEquals(IntToStr(k) + ' clears, as Windows'' hot key field', 0, h.HotKey);
-      AssertEquals(IntToStr(k) + ': "None" again', '', h.Text);
-      AssertEquals(IntToStr(k) + ': OnChange', 1, FChanges);
-      h.OnChange := nil;
-    end;
-    h.Press(VK_SPACE, [ssCtrl]);
-    AssertEquals('Ctrl+Space is a key', scCtrl or VK_SPACE, h.HotKey);
+    AssertEquals('Space is taken', 0, h.Press(VK_SPACE));
+    AssertEquals('as the bare key: no Alt rule', VK_SPACE, h.HotKey);
+    AssertEquals('Delete is taken', 0, h.Press(VK_DELETE));
+    AssertEquals('as the bare key', VK_DELETE, h.HotKey);
+    AssertEquals('OnChange each time', 2, FChanges);
+    h.Press(VK_SPACE, [ssShift]);
+    AssertEquals('Shift+Space: only the held modifiers, no rule', scShift or VK_SPACE, h.HotKey);
+    h.Press(VK_DELETE, [ssCtrl]);
+    AssertEquals('Ctrl+Delete', scCtrl or VK_DELETE, h.HotKey);
+    AssertEquals('Backspace still clears (the one difference from VCL)', 0, h.Press(VK_BACK));
+    AssertEquals('cleared', 0, h.HotKey);
   finally
     h.Free;
   end;
