@@ -254,13 +254,15 @@ end;
 |------|------|------|
 | `Caption` | `''` | 标题，支持 `&` 助记符。 |
 | `ImageName` / `ImageIndex` | `''` / `-1` | 图标，从控件的 `Images` 里取。规则和库里其他控件一样：名字为准，序号是名字的另一种写法。 |
-| `Hint` | `''` | 鼠标停在这个按钮上时显示（控件的 `ShowHint` 要打开）。 |
+| `Hint` | `''` | 鼠标停在这个按钮上时显示（控件的 `ShowHint` 要打开）。没有自己提示的按钮显示控件的 `Hint`，在这些按钮之间移动时提示不会重新弹出，移到有自己提示的按钮上才换。 |
 | `Enabled` | `True` | 禁用的按钮画成 `:disabled`，点不动，键盘也跳过它。 |
 | `Action` | `nil` | 点击时执行这个动作。标题、提示、图标序号、启用状态跟着动作走。 |
 | `Tag` | `0` | 给点击处理用的稳定标识，按钮增删、换位置都不变。 |
 | `Data` | `nil` | 运行时挂一个指针，不保存。 |
 
 `Items` 还是原来的 `TStrings`，只是现在它就是这些按钮的标题：`Items.Add('日')` 加一个按钮，`Items[1] := '周'` 改第二个按钮的标题，`Items.Objects[i]` 读写按钮的 `Data`，`Items.Move` / `Exchange` 移动的是整个按钮。所以原来的代码不用改。
+
+整体换标题（对象检查器里的字符串编辑器、`Items.Text := ...`、`Items.Assign(...)`）时，每一行先按标题认按钮（标题相同的按先后一一对应），所以插入或删除一行不影响其他按钮：它们的图标、提示、动作、`Tag` 和选中状态都跟着各自的标题走。标题对不上的行，如果它所在位置上的原按钮的标题也不在新列表里，就当作那个按钮改了名，保留它的数据；否则是一个只有标题的新按钮。新列表里没有对应行的按钮会被删掉。`Assign` 同时按 `TStrings` 的约定复制 `Objects[]`（即按钮的 `Data`），改 `Text` 不动 `Data`。`Items.CommaText`、`Items.DelimitedText` 和 `Items.Clear` 之后再逐行 `Add` 一样，是先清空全部按钮再重建，按钮的其他数据不保留。
 
 保存窗体时，如果每个按钮都只有标题，写出来的仍是原来的 `Items.Strings`，旧窗体再保存一次不会变样；只要有一个按钮带了图标、提示、动作、`Tag` 或被禁用，就改写成 `Buttons`。两种写法都能读。
 
@@ -270,7 +272,7 @@ end;
 
 | 选项 | 默认 | 作用 |
 |------|------|------|
-| `gboGroupStyle` | 开 | 点击会选中（单选的 `ItemIndex`，或多选时切换）。关掉后按钮是普通的命令按钮：点了只触发 `OnButtonClicked`，不留选中，`ItemIndex` 恒为 `-1`；键盘在按钮间移动，`Space` 或 `Enter` 点击。 |
+| `gboGroupStyle` | 开 | 点击会选中（单选的 `ItemIndex`，或多选时切换）。关掉后按钮是普通的命令按钮：点了只触发 `OnButtonClicked`，不留选中，`ItemIndex` 恒为 `-1`；键盘在按钮间移动，`Space` 或 `Enter` 点击；按住时画成主题的 `:active`。开着时按下就是选中，按住期间仍画成选中的样子，不套用 `:active`，和原来的分段条一样。 |
 | `gboShowCaptions` | 开 | 画标题。关掉后只画图标，没有自己提示的按钮把标题当提示。 |
 | `gboFullSize` | 关 | 一行一个按钮，宽度占满，竖成一列。 |
 | `gboAllowReorder` | 关 | 用户可以拖动按钮换位置。 |
@@ -291,7 +293,7 @@ end;
 
 ### 10.5 拖动排序
 
-打开 `gboAllowReorder` 后，按住一个按钮拖过系统的拖动阈值就开始拖动，按钮之间出现一条 `--accent` 颜色、`--buttongroup-insert-width` 粗的标记，指出松手后它会落在哪里。松手后按钮移过去，选中跟着它，然后触发 `OnReorderButton(OldIndex, NewIndex)`。拖动中按 `Esc` 取消。拖动不算点击，不触发 `OnButtonClicked`。按下仍和原来一样立即选中按钮。
+打开 `gboAllowReorder` 后，按住一个按钮拖过系统的拖动阈值就开始拖动，按钮之间出现一条 `--accent` 颜色、`--buttongroup-insert-width` 粗的标记，指出松手后它会落在哪里。松手后按钮移过去，选中跟着它，然后触发 `OnReorderButton(OldIndex, NewIndex)`。拖动中按 `Esc` 取消；鼠标捕获被别处拿走（比如弹出模态窗口）也会取消，不移动按钮。拖动不算点击，不触发 `OnButtonClicked`。按下仍和原来一样立即选中按钮。
 
 ### 10.6 自绘
 

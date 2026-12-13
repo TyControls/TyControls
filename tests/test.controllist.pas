@@ -30,6 +30,8 @@ type
     function Allowed(AClass: TClass): Boolean;
     function DesignArea: TRect;
     procedure Focus;
+    procedure LoseCapture;
+    function BasePressed: Boolean;
   end;
 
   TControlListTest = class(TTestCase)
@@ -41,6 +43,7 @@ type
     FClickIndex: Integer;
     FClicks: Integer;
     FShape: TShape;
+    FBtn: TControl;
     function NewList(AW: Integer = 300; AH: Integer = 200): TCLProbe;
     function Shot(AList: TTyCustomControlList): TBitmap;
     procedure NoteBefore(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
@@ -55,6 +58,9 @@ type
     procedure CaptionPerRow(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
       AState: TOwnerDrawState);
     procedure ItemHint(Sender: TObject; AIndex: Integer; var AHint: string);
+    procedure LoseOnItemClick(Sender: TObject);
+    procedure NotePressed(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -87,10 +93,14 @@ type
     procedure TestOnShowControlHidesPerItem;
     procedure TestOnEnableControlIsPerItemAndRestored;
     procedure TestSelectedItemIsFilledAndLabelTakesItsInk;
+    procedure TestPaintingLeavesTheTemplateUnchanged;
+    procedure TestRvDesktopFontLabel;
+    procedure TestPaintedLabelsStillHearTheirFonts;
     procedure TestSelectionColorsAreTokenViews;
     procedure TestItemColorIsATokenView;
     procedure TestDisabledItemIsFaded;
     procedure TestButtonClickReportsItsRow;
+    procedure TestLostCaptureLeavesNoButtonPressed;
     procedure TestReleaseElsewhereClicksNothing;
     procedure TestPressCancelledWhenRowChanges;
     procedure TestReleaseRechecksRowEnabled;
@@ -190,6 +200,18 @@ end;
 procedure TCLProbe.Focus;
 begin
   DoEnter;
+end;
+
+function TCLProbe.BasePressed: Boolean;
+begin
+  Result := FPressed;
+end;
+
+procedure TCLProbe.LoseCapture;
+begin
+  { What a modal dialog opened from a handler does to the press: the capture goes elsewhere
+    and the release never comes. }
+  CaptureChanged;
 end;
 
 { TControlListTest }
@@ -298,12 +320,61 @@ begin
   AHint := Format('item %d (%s)', [AIndex, AHint]);
 end;
 
+type
+  TListButtonAccess = class(TTyControlListButton);
+
+procedure TControlListTest.LoseOnItemClick(Sender: TObject);
+begin
+  FLog.Add('item ' + IntToStr(TTyCustomControlList(Sender).ItemIndex));
+  TCLProbe(Sender).LoseCapture;
+end;
+
+procedure TControlListTest.NotePressed(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  if (FBtn <> nil) and (tysActive in TListButtonAccess(FBtn).CurrentStates) then
+    FLog.Add('pressed ' + IntToStr(Index));
+end;
+
 function RedAt(ABmp: TBitmap; X, Y: Integer): Boolean;
 var
   c: TColor;
 begin
   c := ColorToRGB(ABmp.Canvas.Pixels[X, Y]);
   Result := (Red(c) > 200) and (Green(c) < 60) and (Blue(c) < 60);
+end;
+
+{ Pixels in R that are light (all channels > 220) or dark (all < 110). }
+function CountShade(ABmp: TBitmap; const R: TRect; ALight: Boolean): Integer;
+var
+  x, y: Integer;
+  c: TColor;
+begin
+  Result := 0;
+  for y := R.Top to R.Bottom - 1 do
+    for x := R.Left to R.Right - 1 do
+    begin
+      c := ColorToRGB(ABmp.Canvas.Pixels[x, y]);
+      if ALight then
+      begin
+        if (Red(c) > 220) and (Green(c) > 220) and (Blue(c) > 220) then Inc(Result);
+      end
+      else if (Red(c) < 110) and (Green(c) < 110) and (Blue(c) < 110) then Inc(Result);
+    end;
+end;
+
+function CountLime(ABmp: TBitmap; const R: TRect): Integer;
+var
+  x, y: Integer;
+  c: TColor;
+begin
+  Result := 0;
+  for y := R.Top to R.Bottom - 1 do
+    for x := R.Left to R.Right - 1 do
+    begin
+      c := ColorToRGB(ABmp.Canvas.Pixels[x, y]);
+      if (Green(c) > 200) and (Red(c) < 90) and (Blue(c) < 90) then Inc(Result);
+    end;
 end;
 
 function SameRGB(A, B: TColor; ATol: Integer = 6): Boolean;
@@ -938,10 +1009,187 @@ begin
     AssertFalse('the selected item has its own fill', SameRGB(rest, sel, 30));
     { The default theme's selection is the accent, a blue. }
     AssertTrue('the accent', Blue(ColorToRGB(sel)) > Red(ColorToRGB(sel)) + 60);
+    { The text itself, where the label is (x 60-140, y 10-40): the light theme's resting ink is
+      dark, the ink on the accent is white. }
+    AssertTrue('text at rest is dark',
+      CountShade(bmp, Rect(r0.Left + 60, r0.Top + 10, r0.Left + 140, r0.Top + 40), False) > 5);
+    AssertTrue('text on the selection is light',
+      CountShade(bmp, Rect(r1.Left + 60, r1.Top + 10, r1.Left + 140, r1.Top + 40), True) > 5);
+    AssertEquals('no resting ink on the selection', 0,
+      CountShade(bmp, Rect(r1.Left + 60, r1.Top + 10, r1.Left + 140, r1.Top + 40), False));
   finally
     bmp.Free;
   end;
   AssertTrue('the label''s own colour is back', lbl.Font.Color = clDefault);
+end;
+
+function StreamText(AComp: TComponent): string;
+var
+  bin, txt: TMemoryStream;
+begin
+  bin := TMemoryStream.Create;
+  txt := TMemoryStream.Create;
+  try
+    bin.WriteComponent(AComp);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    SetLength(Result, txt.Size);
+    if txt.Size > 0 then Move(txt.Memory^, Result[1], txt.Size);
+  finally
+    bin.Free;
+    txt.Free;
+  end;
+end;
+
+type
+  TParentFontAccess = class(TControl);
+
+{ #530. Red when painting a selected, hot or disabled row leaves a property of the template's
+  labels changed: ParentFont cleared (the list's font no longer reaches them) or anything else
+  a form file would carry. }
+procedure TControlListTest.TestPaintingLeavesTheTemplateUnchanged;
+var
+  L: TCLProbe;
+  tl: TTyLabel;
+  ll: TLabel;
+  before1, before2: string;
+  p: TPoint;
+  bmp: TBitmap;
+  r: TRect;
+begin
+  L := NewList(300, 300);
+  L.ItemHeight := 50;
+  L.ItemCount := 5;
+  L.Font.Size := 20;
+  tl := TTyLabel.Create(FForm);
+  tl.Name := 'TL';
+  tl.Controller := FCtl;
+  tl.Caption := 'WWWW';
+  tl.SetBounds(60, 5, 100, 40);
+  L.AddControlToItem(tl);
+  ll := TLabel.Create(FForm);
+  ll.Name := 'LL';
+  ll.Caption := 'WWWW';
+  ll.AutoSize := False;
+  ll.SetBounds(170, 5, 100, 40);
+  L.AddControlToItem(ll);
+  L.ItemSelectionOptions.SelectedFontColor := clLime;
+  L.ItemSelectionOptions.HotFontColor := clLime;
+  AssertTrue('TTyLabel takes the list font', TParentFontAccess(tl).ParentFont);
+  AssertTrue('TLabel takes the list font', TParentFontAccess(ll).ParentFont);
+  before1 := StreamText(tl);
+  before2 := StreamText(ll);
+  L.OnEnableItem := @OddItemsOff;
+  L.ItemIndex := 2;
+  p := L.ItemCentre(0);
+  L.Move(p.X, p.Y);
+  bmp := Shot(L);
+  try
+    r := L.ItemRect(2);
+    { The ink really is the item's: lime text in the selected row, in both kinds of label. }
+    AssertTrue('TTyLabel in the selected ink', CountLime(bmp, Rect(r.Left + 60, r.Top + 5,
+      r.Left + 160, r.Top + 45)) > 5);
+    AssertTrue('TLabel in the selected ink', CountLime(bmp, Rect(r.Left + 170, r.Top + 5,
+      r.Left + 270, r.Top + 45)) > 5);
+    r := L.ItemRect(4);
+    AssertEquals('a resting row keeps its ink', 0, CountLime(bmp, Rect(r.Left + 60, r.Top + 5,
+      r.Left + 270, r.Top + 45)));
+  finally
+    bmp.Free;
+  end;
+  AssertTrue('TTyLabel still takes the list font', TParentFontAccess(tl).ParentFont);
+  AssertTrue('TLabel still takes the list font', TParentFontAccess(ll).ParentFont);
+  AssertEquals('TTyLabel streams the same', before1, StreamText(tl));
+  AssertEquals('TLabel streams the same', before2, StreamText(ll));
+  L.Font.Size := 8;
+  AssertEquals('the list font reaches the TTyLabel', 8, tl.Font.Size);
+  AssertEquals('the list font reaches the TLabel', 8, ll.Font.Size);
+end;
+
+procedure TControlListTest.TestRvDesktopFontLabel;
+var
+  L: TCLProbe;
+  ll: TLabel;
+  tl: TTyLabel;
+  s1, s2, a1, a2: string;
+begin
+  L := NewList(300, 300);
+  L.ItemHeight := 50;
+  L.ItemCount := 5;
+  ll := TLabel.Create(FForm);
+  ll.Name := 'LL';
+  ll.Caption := 'WWWW';
+  ll.AutoSize := False;
+  ll.SetBounds(170, 5, 100, 40);
+  L.AddControlToItem(ll);
+  tl := TTyLabel.Create(FForm);
+  tl.Name := 'TL';
+  tl.Controller := FCtl;
+  tl.Caption := 'WWWW';
+  tl.SetBounds(60, 5, 100, 40);
+  L.AddControlToItem(tl);
+  L.ItemSelectionOptions.SelectedFontColor := clLime;
+  s1 := Format('TLabel PF=%s DF=%s name=%s size=%d h=%d | TTyLabel PF=%s DF=%s name=%s size=%d',
+    [BoolToStr(TParentFontAccess(ll).ParentFont, True), BoolToStr(TParentFontAccess(ll).DesktopFont, True),
+     ll.Font.Name, ll.Font.Size, ll.Font.Height,
+     BoolToStr(TParentFontAccess(tl).ParentFont, True), BoolToStr(TParentFontAccess(tl).DesktopFont, True),
+     tl.Font.Name, tl.Font.Size]);
+  a1 := StreamText(ll) + StreamText(tl);
+  L.ItemIndex := 0;
+  Shot(L).Free;
+  s2 := Format('TLabel PF=%s DF=%s name=%s size=%d h=%d | TTyLabel PF=%s DF=%s name=%s size=%d',
+    [BoolToStr(TParentFontAccess(ll).ParentFont, True), BoolToStr(TParentFontAccess(ll).DesktopFont, True),
+     ll.Font.Name, ll.Font.Size, ll.Font.Height,
+     BoolToStr(TParentFontAccess(tl).ParentFont, True), BoolToStr(TParentFontAccess(tl).DesktopFont, True),
+     tl.Font.Name, tl.Font.Size]);
+  a2 := StreamText(ll) + StreamText(tl);
+  AssertEquals('flags/font after a selected paint', s1, s2);
+  AssertEquals('stream', a1, a2);
+end;
+
+{ #530. Red when a label painted in a row's ink is left deaf afterwards: its font no longer
+  tells it of a change (OnChange not hooked back), its parent's font no longer reaches it
+  (WindowProc not given back), or the paint moved or resized an AutoSize label. The list keeps
+  the default font, as most lists do. }
+procedure TControlListTest.TestPaintedLabelsStillHearTheirFonts;
+var
+  L: TCLProbe;
+  ll: TLabel;
+  tl: TTyLabel;
+  rl, rt: TRect;
+begin
+  L := NewList(300, 300);
+  L.ItemHeight := 50;
+  L.ItemCount := 5;
+  ll := TLabel.Create(FForm);
+  ll.Caption := 'WWWW';
+  ll.AutoSize := True;
+  ll.SetBounds(170, 5, 100, 40);
+  L.AddControlToItem(ll);
+  tl := TTyLabel.Create(FForm);
+  tl.Controller := FCtl;
+  tl.Caption := 'WWWW';
+  tl.AutoSize := True;
+  tl.SetBounds(60, 5, 100, 40);
+  L.AddControlToItem(tl);
+  L.ItemSelectionOptions.SelectedFontColor := clLime;
+  L.ItemSelectionOptions.HotFontColor := clLime;
+  L.ItemIndex := 0;
+  L.Move(L.ItemCentre(2).X, L.ItemCentre(2).Y);
+  Shot(L).Free;   // lays the AutoSize labels out
+  rl := ll.BoundsRect;
+  rt := tl.BoundsRect;
+  Shot(L).Free;
+  AssertTrue('the TLabel kept its bounds', ll.BoundsRect = rl);
+  AssertTrue('the TTyLabel kept its bounds', tl.BoundsRect = rt);
+  L.Font.Size := 11;
+  AssertEquals('the list font still reaches the TLabel', 11, ll.Font.Size);
+  AssertEquals('the list font still reaches the TTyLabel', 11, tl.Font.Size);
+  AssertTrue('TLabel still takes the list font', TParentFontAccess(ll).ParentFont);
+  ll.Font.Color := clRed;
+  AssertFalse('the TLabel hears its own font again', TParentFontAccess(ll).ParentFont);
+  tl.Font.Color := clRed;
+  AssertFalse('the TTyLabel hears its own font again', TParentFontAccess(tl).ParentFont);
 end;
 
 { Red when a SelectionOptions colour is not written to / read from its token, or not drawn. }
@@ -1069,6 +1317,42 @@ begin
   AssertEquals('and row 5', 5, FClickIndex);
   L.ClickAt(r.Left + 20, r.Top + 25);
   AssertEquals('beside the button: no button click', 2, FClicks);
+end;
+
+{ #538. Red when OnItemClick opens a modal window (the capture goes to it, the release never
+  comes back) and the row's button is pressed all the same, or stays pressed. }
+procedure TControlListTest.TestLostCaptureLeavesNoButtonPressed;
+var
+  L: TCLProbe;
+  b: TTyControlListButton;
+  r: TRect;
+begin
+  L := NewList(300, 300);
+  L.ItemHeight := 50;
+  L.ItemCount := 10;
+  b := TTyControlListButton.Create(FForm);
+  b.Caption := 'Go';
+  b.SetBounds(200, 10, 60, 30);
+  b.OnClick := @NoteButtonClick;
+  L.AddControlToItem(b);
+  FBtn := b;
+  L.OnBeforeDrawItem := @NotePressed;
+  r := L.ItemRect(2);
+  L.Move(r.Left + 230, r.Top + 25);
+  { The control: a press without a handler is pressed until the release. }
+  L.Down(r.Left + 230, r.Top + 25);
+  Shot(L).Free;
+  AssertEquals('pressed while held', 'pressed 2', Trim(FLog.Text));
+  L.Up(r.Left + 230, r.Top + 25);
+  AssertEquals('a click', 1, FClicks);
+  FLog.Clear;
+  L.OnItemClick := @LoseOnItemClick;
+  L.Down(r.Left + 230, r.Top + 25);
+  Shot(L).Free;
+  AssertEquals('the window took the press: nothing pressed', 'item 2', Trim(FLog.Text));
+  AssertFalse('nor the list itself', L.BasePressed);
+  L.Up(r.Left + 230, r.Top + 25);
+  AssertEquals('and a stray release clicks nothing', 1, FClicks);
 end;
 
 { Red when a release away from the pressed control (or on another row) still clicks it. }

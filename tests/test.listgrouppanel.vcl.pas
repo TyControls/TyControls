@@ -19,6 +19,8 @@ type
     procedure Render(ACanvas: TCanvas; const ARect: TRect);
     function Bar: TTyScrollBar;
     function EditorKey(AKey: Word): Word;
+    procedure LoseCapture;
+    function BasePressed: Boolean;
   end;
 
   TListGroupVclTest = class(TTestCase)
@@ -60,6 +62,9 @@ type
     procedure TestHeaderTogglesOnReleaseWhileReorderIsOn;
     procedure TestNoDropIntoADisabledGroup;
     procedure TestEscapeCancelsADrag;
+    procedure TestLostCaptureEndsTheDrag;
+    procedure TestChangedGroupsEndTheDrag;
+    procedure TestRvHintScrolled;
     procedure TestRenameIsOptIn;
     procedure TestRenameAnItem;
     procedure TestRenameVetoAndCancel;
@@ -139,6 +144,16 @@ function TVclPanel.EditorKey(AKey: Word): Word;
 begin
   Result := AKey;
   if InlineEditor <> nil then InlineEditor.OnKeyDown(InlineEditor, Result, []);
+end;
+
+function TVclPanel.BasePressed: Boolean;
+begin
+  Result := FPressed;
+end;
+
+procedure TVclPanel.LoseCapture;
+begin
+  CaptureChanged;
 end;
 
 { TListGroupVclTest }
@@ -325,6 +340,7 @@ var
     info := Default(THintInfo);
     info.HintControl := P;
     info.HintStr := P.Hint;
+    info.CursorRect := P.ClientRect;   // what LCL starts with: the control
     info.CursorPos := Point(X, Y);
     P.Perform(CM_HINTSHOW, 0, LPARAM(@info));
     Result := info.HintStr;
@@ -339,6 +355,16 @@ begin
   AssertTrue('for its row', info.CursorRect = Rect(0, 50, 200, 74));
   AssertEquals('a header''s own', 'second', HintAt(100, 110));
   AssertEquals('none: the panel''s', 'panel', HintAt(100, 30));
+  { #538: the panel's own hint is one answer for every row without its own, so it does not
+    reopen per row: its rectangle reaches the nearest row that has one. }
+  AssertTrue('the panel''s, above b', info.CursorRect = Rect(0, 0, 200, 50));
+  AssertEquals('panel', HintAt(100, 160));
+  AssertTrue('the panel''s, below G1''s header', info.CursorRect = Rect(0, 124, 200, 200));
+  P.Groups[0].Items[1].Hint := '';
+  P.Groups[1].Hint := '';
+  AssertEquals('panel', HintAt(100, 30));
+  AssertTrue('no row with its own: the whole panel', info.CursorRect = Rect(0, 0, 200, 200));
+  P.Groups[0].Items[1].Hint := 'about b';
   P.ShowCaptions := False;
   AssertEquals('captions hidden: the caption', 'a', HintAt(100, 30));
 end;
@@ -449,6 +475,60 @@ begin
   P.Up(100, 92);
   AssertEquals('a', P.ItemCaption(0, 0));
   AssertEquals('nothing told', '', FLog);
+end;
+
+{ #538. Red when a drag whose capture was taken away stays armed, so a later release drops
+  the row. }
+procedure TListGroupVclTest.TestLostCaptureEndsTheDrag;
+var
+  P: TVclPanel;
+begin
+  P := NewPanel;
+  P.AllowReorder := True;
+  P.Down(100, 38);
+  P.MoveTo(100, 60);
+  P.MoveTo(100, 92);
+  P.LoseCapture;
+  AssertFalse('the panel is not left pressed', P.BasePressed);
+  P.Up(100, 92);
+  AssertEquals('a', P.ItemCaption(0, 0));
+  AssertEquals('nothing told', '', FLog);
+end;
+
+{ #538. Red when the groups change under a drag and the release then moves another row, or
+  reads a row that is gone (EListError). }
+procedure TListGroupVclTest.TestChangedGroupsEndTheDrag;
+var
+  P: TVclPanel;
+begin
+  P := NewPanel;
+  P.AllowReorder := True;
+  P.Down(100, 38);            // a
+  P.MoveTo(100, 60);
+  P.MoveTo(100, 92);
+  P.Groups.Delete(0);         // G0 goes: index 0 is G1 now
+  P.Up(100, 92);
+  AssertEquals('d', P.ItemCaption(0, 0));
+  AssertEquals('e', P.ItemCaption(0, 1));
+  AssertEquals('nothing told', '', FLog);
+  P := NewPanel;
+  P.AllowReorder := True;
+  P.Down(100, 86);            // c
+  P.MoveTo(100, 60);
+  P.MoveTo(100, 30);          // the upper half of a
+  P.Groups[0].Items.Delete(2);
+  P.Up(100, 30);              // no row 2 to read
+  AssertEquals('a', P.ItemCaption(0, 0));
+  AssertEquals('b', P.ItemCaption(0, 1));
+  AssertEquals('nothing told', '', FLog);
+  { A change that leaves the dragged row where it is keeps the drag. }
+  P.Down(100, 62);            // b
+  P.MoveTo(100, 40);
+  P.MoveTo(100, 30);
+  P.GroupCaption[1] := 'Second';
+  P.Up(100, 30);
+  AssertEquals('b', P.ItemCaption(0, 0));
+  AssertEquals('told', 'b:0.1>0.0;', FLog);
 end;
 
 { ---- renaming ---- }
@@ -614,31 +694,44 @@ begin
   end;
 end;
 
+{ Red when DrawDefaultItem does not paint the theme's row. The expectation is cCss itself:
+  white rows with black captions, the selected row blue with a white caption. }
 procedure TListGroupVclTest.TestDrawDefaultItemPaintsTheDefault;
 var
   P: TVclPanel;
-  A, B: TBitmap;
-  x, y, diff: Integer;
+  B: TBitmap;
+  x, y, lime, inkA, inkB: Integer;
+  c: TColor;
 begin
-  A := TBitmap.Create;
   B := TBitmap.Create;
   try
     P := NewPanel;
     P.SelectItem(0, 1);
-    A.PixelFormat := pf32bit;
-    A.SetSize(200, 200);
-    P.Render(A.Canvas, Rect(0, 0, 200, 200));
     P.OnDrawItem := @DrawDefault;
     B.PixelFormat := pf32bit;
     B.SetSize(200, 200);
+    B.Canvas.Brush.Color := clLime;
+    B.Canvas.FillRect(Rect(0, 0, 200, 200));
     P.Render(B.Canvas, Rect(0, 0, 200, 200));
-    diff := 0;
+    lime := 0;
+    inkA := 0;
+    inkB := 0;
     for y := 0 to 199 do
       for x := 0 to 199 do
-        if A.Canvas.Pixels[x, y] <> B.Canvas.Pixels[x, y] then Inc(diff);
-    AssertEquals('the handler painted what the panel paints', 0, diff);
+      begin
+        c := B.Canvas.Pixels[x, y];
+        if c = clLime then Inc(lime);
+        if (y >= 26) and (y < 50) and (x >= 20) and (c <> clWhite) then Inc(inkA);
+        if (y >= 50) and (y < 74) and (x >= 20) and (c <> clBlue) then Inc(inkB);
+      end;
+    AssertEquals('every row painted', 0, lime);
+    AssertEquals('a resting row is white', clWhite, B.Canvas.Pixels[195, 30]);
+    AssertEquals('the selected row is blue', clBlue, B.Canvas.Pixels[195, 52]);
+    AssertEquals('to its bottom', clBlue, B.Canvas.Pixels[195, 72]);
+    AssertEquals('the header is the panel''s', $EEEEEE, B.Canvas.Pixels[195, 13]);
+    AssertTrue('a caption on the resting row', inkA > 10);
+    AssertTrue('a caption on the selected row', inkB > 10);
   finally
-    A.Free;
     B.Free;
   end;
 end;
@@ -663,6 +756,35 @@ begin
   P.ShowScrollBar := False;
   AssertFalse('gone again', P.Bar.Visible);
   AssertEquals('full width again', 200, P.RowRect(0, 0).Right);
+end;
+
+procedure TListGroupVclTest.TestRvHintScrolled;
+var
+  P: TVclPanel;
+  i: Integer;
+  info: THintInfo;
+begin
+  P := NewPanel;
+  P.Hint := 'panel';
+  P.ShowHint := True;
+  for i := 0 to 9 do P.AddItem(1, 'more' + IntToStr(i));
+  P.Groups[0].Items[1].Hint := 'about b';
+  P.ShowScrollBar := True;
+  P.Bar.Position := 24;
+  info := Default(THintInfo);
+  info.HintControl := P;
+  info.HintStr := P.Hint;
+  info.CursorRect := P.ClientRect;
+  info.CursorPos := Point(100, 10);
+  P.Perform(CM_HINTSHOW, 0, LPARAM(@info));
+  AssertEquals('panel', info.HintStr);
+  AssertEquals('stops where b starts (scrolled)', 26, info.CursorRect.Bottom);
+  info.HintStr := P.Hint;
+  info.CursorRect := P.ClientRect;
+  info.CursorPos := Point(100, 30);
+  P.Perform(CM_HINTSHOW, 0, LPARAM(@info));
+  AssertEquals('about b', info.HintStr);
+  AssertEquals('b top', 26, info.CursorRect.Top);
 end;
 
 { TListGroupEditorVclTest }

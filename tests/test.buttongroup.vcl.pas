@@ -20,6 +20,13 @@ type
     function MaxScroll: Integer;
     function Wheel(ADelta: Integer): Boolean;
     function BarVisible: Boolean;
+    function KeyLeft(AKey: Word): Word;
+    procedure LoseCapture;
+    function BasePressed: Boolean;
+    function DrawState(AIndex: Integer): TTyButtonDrawState;
+  public
+    ForceFocus: Boolean;
+    function Focused: Boolean; override;
   end;
 
   TButtonGroupVclTest = class(TTestCase)
@@ -74,6 +81,13 @@ type
     procedure TestOnDrawButtonReplaces;
     procedure TestBeforeDrawIsUnderTheCaption;
     procedure TestDrawDefaultButtonPaintsTheDefault;
+    procedure TestPlainBarLeavesSpaceAlone;
+    procedure TestKeyboardButtonIsDrawnOnTop;
+    procedure TestPressedLookOnlyOnCommandButtons;
+    procedure TestLostCaptureEndsTheDrag;
+    procedure TestStaleDragIsNotReplayed;
+    procedure TestItemsAssignKeepsTheButtons;
+    procedure TestRvTextInsertKeepsSelection;
   end;
 
 implementation
@@ -138,6 +152,32 @@ begin
   Result := False;
   for i := 0 to ControlCount - 1 do
     if Controls[i].Visible then Exit(True);
+end;
+
+function TVclGroup.KeyLeft(AKey: Word): Word;
+begin
+  Result := AKey;
+  KeyDown(Result, []);
+end;
+
+function TVclGroup.BasePressed: Boolean;
+begin
+  Result := FPressed;
+end;
+
+procedure TVclGroup.LoseCapture;
+begin
+  CaptureChanged;
+end;
+
+function TVclGroup.DrawState(AIndex: Integer): TTyButtonDrawState;
+begin
+  Result := ButtonDrawState(AIndex);
+end;
+
+function TVclGroup.Focused: Boolean;
+begin
+  Result := ForceFocus or inherited Focused;
 end;
 
 { TButtonGroupVclTest }
@@ -592,12 +632,27 @@ begin
   AssertTrue('for the button''s rectangle', info.CursorRect = Rect(80, 0, 160, 30));
   info.HintStr := G.Hint;
   info.CursorPos := Point(20, 15);
+  info.CursorRect := G.ClientRect;   // what LCL starts with: the control
   G.Perform(CM_HINTSHOW, 0, LPARAM(@info));
   AssertEquals('a button with no hint leaves the group''s', 'the group', info.HintStr);
+  { #538: the group's hint is one answer for every button without its own, so it does not
+    reopen per button: its rectangle reaches the nearest button that has one. }
+  AssertTrue('the group''s, left of bee', info.CursorRect = Rect(0, 0, 80, 30));
+  info.CursorPos := Point(200, 15);
+  info.CursorRect := G.ClientRect;
+  G.Perform(CM_HINTSHOW, 0, LPARAM(@info));
+  AssertTrue('the group''s, right of bee', info.CursorRect = Rect(160, 0, 240, 30));
+  G.Buttons[1].Hint := '';
+  info.CursorRect := G.ClientRect;
+  G.Perform(CM_HINTSHOW, 0, LPARAM(@info));
+  AssertTrue('no button with its own: the whole bar', info.CursorRect = Rect(0, 0, 240, 30));
+  info.CursorPos := Point(20, 15);
   G.ButtonOptions := G.ButtonOptions - [gboShowCaptions];
   info.HintStr := G.Hint;
+  info.CursorRect := G.ClientRect;
   G.Perform(CM_HINTSHOW, 0, LPARAM(@info));
   AssertEquals('without captions the caption is the hint', 'a', info.HintStr);
+  AssertTrue('for the button''s rectangle', info.CursorRect = Rect(0, 0, 80, 30));
 end;
 
 procedure TButtonGroupVclTest.TestHotButtonEvent;
@@ -745,35 +800,237 @@ begin
   end;
 end;
 
+{ Red when DrawDefaultButton does not paint the theme's button. The expectation is cCss itself:
+  white buttons with black captions, the selected one blue with a white caption. }
 procedure TButtonGroupVclTest.TestDrawDefaultButtonPaintsTheDefault;
 var
   G: TVclGroup;
-  A, B: TBitmap;
-  x, y, diff: Integer;
+  B: TBitmap;
+  x, y, lime, ink0, ink1: Integer;
+  c: TColor;
 begin
-  A := TBitmap.Create;
   B := TBitmap.Create;
   try
     G := NewGroup(240, 30, ['one', 'two', 'three']);
     G.ItemIndex := 1;
-    A.PixelFormat := pf32bit;
-    A.SetSize(240, 30);
-    G.Render(A.Canvas, Rect(0, 0, 240, 30));
     G.OnDrawButton := @DrawDefault;
     B.PixelFormat := pf32bit;
     B.SetSize(240, 30);
     B.Canvas.Brush.Color := clLime;
     B.Canvas.FillRect(Rect(0, 0, 240, 30));
     G.Render(B.Canvas, Rect(0, 0, 240, 30));
-    diff := 0;
+    lime := 0;
+    ink0 := 0;
+    ink1 := 0;
     for y := 0 to 29 do
       for x := 0 to 239 do
-        if A.Canvas.Pixels[x, y] <> B.Canvas.Pixels[x, y] then Inc(diff);
-    AssertEquals('the handler painted what the bar paints', 0, diff);
+      begin
+        c := B.Canvas.Pixels[x, y];
+        if c = clLime then Inc(lime);
+        if (x < 80) and (c <> clWhite) then Inc(ink0);
+        if (x >= 80) and (x < 160) and (c <> clBlue) then Inc(ink1);
+      end;
+    AssertEquals('every button painted', 0, lime);
+    AssertEquals('a resting button is white', clWhite, B.Canvas.Pixels[2, 2]);
+    AssertEquals('the last one too', clWhite, B.Canvas.Pixels[237, 27]);
+    AssertEquals('the selected one is blue', clBlue, B.Canvas.Pixels[82, 2]);
+    AssertEquals('to its corner', clBlue, B.Canvas.Pixels[157, 27]);
+    AssertTrue('a caption on the resting one', ink0 > 10);
+    AssertTrue('a caption on the selected one', ink1 > 10);
   finally
-    A.Free;
     B.Free;
   end;
+end;
+
+{ #538. Red when a selection bar with no action and no OnButtonClicked takes Space: it is
+  left for the form, as it was before buttons could be commands. }
+procedure TButtonGroupVclTest.TestPlainBarLeavesSpaceAlone;
+var
+  G: TVclGroup;
+begin
+  G := NewGroup(240, 30, ['a', 'b']);
+  G.OnButtonClicked := nil;
+  G.ItemIndex := 1;
+  AssertEquals('Space is not taken', VK_SPACE, G.KeyLeft(VK_SPACE));
+  AssertEquals('the selection stays', 1, G.ItemIndex);
+  G.OnButtonClicked := @OnClicked;
+  AssertEquals('with a click handler Space clicks', 0, G.KeyLeft(VK_SPACE));
+  AssertEquals('1;', FClicked);
+end;
+
+const
+  cBorderCss = 'TyButtonGroup { background: #FFFFFF; color: #000000; border-width: 1px; ' +
+    'border-color: #808080; border-radius: 0px; padding: 0px 0px; font-size: 12px; } ' +
+    'TyButtonGroup:hover { border-color: #FF0000; } ' +
+    'TyButtonGroup:selected { background: #0000FF; color: #FFFFFF; } ' +
+    'TyButtonGroup:active { background: #00FF00; } ' +
+    ':root { --buttongroup-gap: 0px; }';
+
+{ #538 (a #196 regression). Red when the keyboard's button of a focused MultiSelect bar, drawn
+  hovered, is laid under the next one, whose border then covers its right edge. }
+procedure TButtonGroupVclTest.TestKeyboardButtonIsDrawnOnTop;
+var
+  G: TVclGroup;
+  B: TBitmap;
+begin
+  FCtl.LoadThemeCss(cBorderCss);
+  B := TBitmap.Create;
+  try
+    G := NewGroup(240, 30, ['a', 'b', 'c']);
+    G.MultiSelect := True;
+    G.ForceFocus := True;
+    G.Key(VK_RIGHT);
+    G.Key(VK_RIGHT);
+    AssertTrue('the keyboard is on the second', bdsFocused in G.DrawState(1));
+    B.PixelFormat := pf32bit;
+    B.SetSize(240, 30);
+    G.Render(B.Canvas, Rect(0, 0, 240, 30));
+    AssertEquals('its left edge in its own colour', clRed, B.Canvas.Pixels[79, 15]);
+    AssertEquals('and its right edge', clRed, B.Canvas.Pixels[159, 15]);
+    G.ForceFocus := False;
+    G.Render(B.Canvas, Rect(0, 0, 240, 30));
+    AssertEquals('unfocused, the shared line is the resting one', $808080, B.Canvas.Pixels[159, 15]);
+  finally
+    B.Free;
+  end;
+end;
+
+{ #538. Red when a press gives a selection bar's button the :active look it never had (every
+  existing bar would change while the mouse is down), or a command button loses it. }
+procedure TButtonGroupVclTest.TestPressedLookOnlyOnCommandButtons;
+var
+  G: TVclGroup;
+  B: TBitmap;
+begin
+  FCtl.LoadThemeCss(cBorderCss);
+  B := TBitmap.Create;
+  try
+    B.PixelFormat := pf32bit;
+    B.SetSize(240, 30);
+    G := NewGroup(240, 30, ['a', 'b', 'c']);
+    G.MoveTo(40, 15, False);
+    G.Down(40, 15);
+    AssertTrue('held down', bdsDown in G.DrawState(0));
+    G.Render(B.Canvas, Rect(0, 0, 240, 30));
+    AssertEquals('a selection bar: the selected look, as before', clBlue, B.Canvas.Pixels[5, 5]);
+    G.Up(40, 15);
+    G.ButtonOptions := [gboShowCaptions];
+    G.MoveTo(120, 15, False);
+    G.Down(120, 15);
+    G.Render(B.Canvas, Rect(0, 0, 240, 30));
+    AssertEquals('a command button: pressed', clLime, B.Canvas.Pixels[85, 5]);
+    G.Up(120, 15);
+  finally
+    B.Free;
+  end;
+end;
+
+{ #538. Red when a drag whose capture was taken away (a modal window, another control) stays
+  armed, so that the next release reorders, or a button stays pressed. }
+procedure TButtonGroupVclTest.TestLostCaptureEndsTheDrag;
+var
+  G: TVclGroup;
+begin
+  G := NewGroup(240, 30, ['a', 'b', 'c']);
+  G.ButtonOptions := G.ButtonOptions + [gboAllowReorder];
+  G.Down(40, 15);
+  G.MoveTo(220, 15);
+  AssertEquals('dragging', 0, G.DragIndex);
+  G.LoseCapture;
+  AssertEquals('the drag ended', -1, G.DragIndex);
+  AssertFalse('no insertion mark left', bdsInsertRight in G.DrawState(2));
+  G.Up(220, 15);
+  AssertEquals('order kept', 'a', G.Items[0]);
+  AssertEquals('nothing told', '', FReorder);
+  G.MoveTo(40, 15, False);
+  G.Down(40, 15);
+  G.LoseCapture;
+  AssertFalse('a lost press is not held', bdsDown in G.DrawState(0));
+  AssertFalse('nor the bar itself', G.BasePressed);
+  G.Up(40, 15);
+  AssertEquals('and not a click', '', FClicked);
+end;
+
+{ #538. Red when a drag left armed (its release never came) is replayed by the release of a
+  later press on a disabled button or on nothing. }
+procedure TButtonGroupVclTest.TestStaleDragIsNotReplayed;
+var
+  G: TVclGroup;
+begin
+  G := NewGroup(240, 30, ['a', 'b', 'c']);
+  G.ButtonOptions := G.ButtonOptions + [gboAllowReorder];
+  G.Buttons[1].Enabled := False;
+  G.Down(40, 15);
+  G.MoveTo(220, 15);
+  AssertEquals('dragging', 0, G.DragIndex);
+  G.Down(120, 15);             // the disabled one: no press of its own
+  G.Up(120, 15);
+  AssertEquals('order kept', 'a', G.Items[0]);
+  AssertEquals('nothing told', '', FReorder);
+end;
+
+{ #538. Red when assigning captions to Items (the Object Inspector's string editor, Text,
+  Assign) drops the image, hint, tag or action of the buttons that stay. }
+procedure TButtonGroupVclTest.TestItemsAssignKeepsTheButtons;
+var
+  G: TVclGroup;
+  SL: TStringList;
+  A: TAction;
+begin
+  G := NewGroup(240, 30, ['a', 'b', 'c']);
+  A := TAction.Create(FForm);
+  A.Caption := 'a';
+  G.Buttons[0].Action := A;
+  G.Buttons[1].Hint := 'bee';
+  G.Buttons[1].ImageIndex := 2;
+  G.Buttons[1].Tag := 7;
+  G.Buttons[2].Hint := 'sea';
+  SL := TStringList.Create;
+  try
+    SL.Text := 'A'#10'B';
+    G.Items.Assign(SL);
+  finally
+    SL.Free;
+  end;
+  AssertEquals('one row fewer', 2, G.Buttons.Count);
+  AssertEquals('A', G.Buttons[0].Caption);
+  AssertEquals('B', G.Buttons[1].Caption);
+  AssertTrue('the action stays', G.Buttons[0].Action = A);
+  AssertEquals('the hint stays', 'bee', G.Buttons[1].Hint);
+  AssertEquals('the image stays', 2, G.Buttons[1].ImageIndex);
+  AssertEquals('the tag stays', 7, G.Buttons[1].Tag);
+  G.Items.Text := 'x'#10'y'#10'z';
+  AssertEquals('a row more', 3, G.Buttons.Count);
+  AssertEquals('Text keeps them too', 'bee', G.Buttons[1].Hint);
+  AssertEquals('y', G.Buttons[1].Caption);
+  AssertEquals('the new row is plain', '', G.Buttons[2].Hint);
+  AssertEquals('z', G.Buttons[2].Caption);
+  { #171: a line is known by its caption first, so an inserted or deleted line leaves every
+    other button what it was. }
+  G.Items.Text := 'w'#10'x'#10'y'#10'z';
+  AssertEquals('an inserted line is a plain button', '', G.Buttons[0].Hint);
+  AssertTrue('and has no action', G.Buttons[0].Action = nil);
+  AssertTrue('x keeps its action', G.Buttons[1].Action = A);
+  AssertEquals('y keeps its hint', 'bee', G.Buttons[2].Hint);
+  G.Items.Text := 'x'#10'y';
+  AssertEquals('deleted lines take their buttons', 2, G.Buttons.Count);
+  AssertTrue('x still has its action', G.Buttons[0].Action = A);
+  AssertEquals('y still has its hint', 'bee', G.Buttons[1].Hint);
+  G.Items.Clear;
+  AssertEquals('Clear still clears', 0, G.Buttons.Count);
+end;
+
+procedure TButtonGroupVclTest.TestRvTextInsertKeepsSelection;
+var
+  G: TVclGroup;
+  SL: TStringList;
+begin
+  G := NewGroup(240, 30, ['A', 'B', 'C']);
+  G.ItemIndex := 1;
+  G.Buttons[1].Hint := 'hint-of-B';
+  G.Items.Text := 'X'#10'A'#10'B'#10'C';
+  AssertEquals('Text: the selection follows B', 'B', G.Items[G.ItemIndex]);
+  AssertEquals('Text: B keeps its hint', 'hint-of-B', G.Buttons[2].Hint);
 end;
 
 initialization

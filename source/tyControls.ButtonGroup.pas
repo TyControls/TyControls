@@ -162,8 +162,17 @@ type
     procedure Put(Index: Integer; const S: string); override;
     procedure PutObject(Index: Integer; AObject: TObject); override;
     procedure SetUpdateState(Updating: Boolean); override;
+    { A whole new list of captions (#538) is matched to the buttons there are, caption first
+      and then a rename in place (TyCarryItems, as #171 carries the selection): a button that
+      stays keeps what it carries (image, hint, action, tag); an inserted line is a plain new
+      button, a deleted line takes its button with it. }
+    procedure SetTextStr(const Value: string); override;
+    procedure AssignCaptions(ASource: TStrings; AObjects: Boolean);
   public
     constructor Create(AButtons: TTyButtonGroupButtons);
+    { From another TStrings (the Object Inspector's string editor, Items := ...): the captions
+      as SetTextStr puts them, and Objects[] (the buttons' Data) as TStrings.Assign does. }
+    procedure Assign(Source: TPersistent); override;
     procedure Clear; override;
     procedure Delete(Index: Integer); override;
     procedure Insert(Index: Integer; const S: string); override;
@@ -213,6 +222,7 @@ type
     FDragStart: TPoint;
     FDragging: Boolean;
     FDropIndex: Integer;           // where a drop would insert (0..Count), -1 = nowhere
+    FReleasingPointer: Boolean;    // inside an ordinary release (LCL drops the capture first)
     FScrollOffset: Integer;        // device px the rows are shifted up by (>= 0)
     FScrollBar: TTyScrollBar;      // nil until the rows first overflow
     FSyncingScroll: Boolean;
@@ -247,6 +257,10 @@ type
     function ButtonUsable(AIndex: Integer): Boolean;
     procedure ScrollBarChange(Sender: TObject);
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
+    procedure WMLButtonUp(var Message: TLMLButtonUp); message LM_LBUTTONUP;
+    { The text a hint over button AIndex shows of its own: its Hint, else (no captions shown)
+      its caption; '' when the bar's own hint is the answer there. }
+    function ButtonHintText(AIndex: Integer): string;
   protected
     function GetStyleTypeKey: string; override;
     { Applies an ItemIndex that was read before its Items. }
@@ -323,6 +337,8 @@ type
     procedure ScrollIntoView(AIndex: Integer);
     { The draw state of button AIndex as it is now. }
     function ButtonDrawState(AIndex: Integer): TTyButtonDrawState;
+    { The theme states button AIndex is drawn in, for AState (see PaintButton). }
+    function SegmentStates(AState: TTyButtonDrawState): TTyStateSet;
     { Paints button AIndex into ACell (painter space) in AState. ABody: the fill and border;
       AContent: the icon and caption. AFirst / ALast: its place in the bar, for the rounded
       outer corners of the segmented look. }
@@ -340,6 +356,9 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    { The capture went elsewhere mid-press (a modal window, another control): the press and
+      any drag end there, without a click or a reorder. }
+    procedure CaptureChanged; override;
     procedure MouseLeave; override;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
     { #142: the underlined letter of a segment picks it, as a click does. }
@@ -517,6 +536,11 @@ function TyButtonGroupLayout(ACount, AWidthPx, AHeightPx, AButtonW, AButtonH: In
 { The index of the first cell of ALayout that holds APt; -1 = none. PURE. }
 function TyButtonGroupHitTest(const ALayout: TTyRectArray; const APt: TPoint): Integer;
 
+{ Shrinks ARect, which holds APt, until it no longer overlaps AAvoid: of the four parts of ARect
+  beside AAvoid, the largest that still holds APt. A hint's CursorRect for the control's own
+  hint, kept clear of the parts that have hints of their own (#538). PURE. }
+procedure TyHintRectAvoid(var ARect: TRect; const AAvoid: TRect; const APt: TPoint);
+
 implementation
 
 uses
@@ -617,6 +641,30 @@ begin
   for i := 0 to High(ALayout) do
     if PtInRect(ALayout[i], APt) then Exit(i);
   Result := -1;
+end;
+
+procedure TyHintRectAvoid(var ARect: TRect; const AAvoid: TRect; const APt: TPoint);
+var
+  cand: array[0..3] of TRect;
+  best, area, i: Integer;
+  r: TRect;
+begin
+  if not IntersectRect(r, ARect, AAvoid) then Exit;
+  cand[0] := Rect(ARect.Left, ARect.Top, AAvoid.Left, ARect.Bottom);     // left of it
+  cand[1] := Rect(AAvoid.Right, ARect.Top, ARect.Right, ARect.Bottom);   // right of it
+  cand[2] := Rect(ARect.Left, ARect.Top, ARect.Right, AAvoid.Top);       // above it
+  cand[3] := Rect(ARect.Left, AAvoid.Bottom, ARect.Right, ARect.Bottom); // below it
+  best := -1;
+  area := -1;
+  for i := 0 to 3 do
+    if PtInRect(cand[i], APt)
+       and ((cand[i].Right - cand[i].Left) * (cand[i].Bottom - cand[i].Top) > area) then
+    begin
+      best := i;
+      area := (cand[i].Right - cand[i].Left) * (cand[i].Bottom - cand[i].Top);
+    end;
+  if best >= 0 then ARect := cand[best]
+  else ARect := Rect(APt.X, APt.Y, APt.X + 1, APt.Y + 1);   // APt inside AAvoid: ask again on any move
 end;
 
 { ---- TTyButtonGroupActionLink ---- }
@@ -949,6 +997,81 @@ end;
 procedure TTyButtonGroupCaptions.SetUpdateState(Updating: Boolean);
 begin
   if Updating then FButtons.BeginUpdate else FButtons.EndUpdate;
+end;
+
+procedure TTyButtonGroupCaptions.AssignCaptions(ASource: TStrings; AObjects: Boolean);
+var
+  old: array of string;
+  olds, order: array of TTyButtonGroupButton;
+  used: array of Boolean;
+  carry: TTyItemCarry;
+  i: Integer;
+  b: TTyButtonGroupButton;
+begin
+  { Which button each new line is (#171, TyCarryItems): its caption first, duplicates in
+    order, so an inserted or deleted line leaves every other button -- its image, hint, action,
+    tag and selection -- with its caption; a line whose caption is new is the button at its
+    place when that one's caption went too (a rename), else a plain new button. Buttons no line
+    took go. }
+  SetLength(old, FButtons.Count);
+  SetLength(olds, FButtons.Count);
+  SetLength(used, FButtons.Count);
+  for i := 0 to FButtons.Count - 1 do
+  begin
+    olds[i] := FButtons[i];
+    old[i] := olds[i].Caption;
+    used[i] := False;
+  end;
+  carry := TyCarryItems(old, ASource);
+  SetLength(order, ASource.Count);
+  FButtons.BeginUpdate;
+  try
+    for i := 0 to ASource.Count - 1 do
+    begin
+      if (carry[i] >= 0) and not used[carry[i]] then
+      begin
+        b := olds[carry[i]];
+        used[carry[i]] := True;
+      end
+      else
+      begin
+        b := FButtons.Add;
+        b.FCaption := ASource[i];
+      end;
+      { Only a caption that changes is written: one the button's action gave it stays linked. }
+      if b.Caption <> ASource[i] then b.Caption := ASource[i];
+      if AObjects then b.Data := Pointer(ASource.Objects[i]);
+      order[i] := b;
+    end;
+    for i := 0 to High(olds) do
+      if not used[i] then olds[i].Free;
+    for i := 0 to High(order) do
+      order[i].Index := i;
+  finally
+    FButtons.EndUpdate;
+  end;
+end;
+
+procedure TTyButtonGroupCaptions.SetTextStr(const Value: string);
+var
+  L: TStringList;
+begin
+  L := TStringList.Create;
+  try
+    L.Text := Value;
+    AssignCaptions(L, False);
+  finally
+    L.Free;
+  end;
+end;
+
+procedure TTyButtonGroupCaptions.Assign(Source: TPersistent);
+begin
+  if Source = Self then Exit;
+  if Source is TStrings then
+    AssignCaptions(TStrings(Source), True)
+  else
+    inherited Assign(Source);
 end;
 
 procedure TTyButtonGroupCaptions.Clear;
@@ -1797,6 +1920,9 @@ begin
   if not IsEnabled then Exit;
   inherited MouseDown(Button, Shift, X, Y);
   if Button <> mbLeft then Exit;
+  { A new press: whatever an earlier one left (its release never came) is over, so that this
+    press's release cannot replay that drag. }
+  CancelDrag;
   idx := IndexOfButtonAt(X, Y);
   if not ButtonUsable(idx) then Exit;
   FDownIndex := idx;
@@ -1885,6 +2011,33 @@ begin
   end;
 end;
 
+procedure TTyCustomButtonGroup.WMLButtonUp(var Message: TLMLButtonUp);
+begin
+  { LCL releases the capture before MouseUp for an ordinary release. }
+  FReleasingPointer := True;
+  try
+    inherited;
+  finally
+    FReleasingPointer := False;
+  end;
+end;
+
+procedure TTyCustomButtonGroup.CaptureChanged;
+begin
+  inherited CaptureChanged;
+  if FReleasingPointer or (GetCaptureControl = Self) or (csDestroying in ComponentState) then
+    Exit;
+  { The base class's pressed state ends with it (it shows a theme's :active on the control). }
+  if FPressed then
+  begin
+    FPressed := False;
+    PointerStateChanged;
+  end;
+  if (FDownIndex < 0) and (FDragIndex < 0) and not FDragging and (FDropIndex < 0) then Exit;
+  CancelDrag;
+  Invalidate;
+end;
+
 procedure TTyCustomButtonGroup.CancelDrag;
 begin
   FDragging := False;
@@ -1959,22 +2112,36 @@ end;
 procedure TTyCustomButtonGroup.CMHintShow(var Message: TLMessage);
 var
   info: PHintInfo;
-  idx: Integer;
+  idx, i: Integer;
   txt: string;
 begin
   inherited;
   info := PHintInfo(Message.LParam);
   if info = nil then Exit;
   idx := IndexOfButtonAt(info^.CursorPos.X, info^.CursorPos.Y);
-  if (idx < 0) or (idx >= Count) then Exit;
-  txt := FButtons[idx].Hint;
+  txt := '';
+  if (idx >= 0) and (idx < Count) then txt := ButtonHintText(idx);
+  if txt <> '' then
+  begin
+    info^.HintStr := Forms.GetShortHint(txt);
+    { The rectangle ends where the answer would change, so moving onto another button asks
+      again. }
+    info^.CursorRect := GetButtonRect(idx);
+    Exit;
+  end;
+  { The bar's own hint (#538): one answer for every button without a hint of its own, so it
+    is not reopened per button. Its rectangle stops only at the buttons that have one. }
+  for i := 0 to Count - 1 do
+    if ButtonHintText(i) <> '' then
+      TyHintRectAvoid(info^.CursorRect, GetButtonRect(i), info^.CursorPos);
+end;
+
+function TTyCustomButtonGroup.ButtonHintText(AIndex: Integer): string;
+begin
+  Result := FButtons[AIndex].Hint;
   { Without captions the caption is the hint, as VCL's button group does. }
-  if (txt = '') and not (gboShowCaptions in FButtonOptions) then
-    txt := FButtons[idx].Caption;
-  if txt <> '' then info^.HintStr := Forms.GetShortHint(txt);
-  { The rectangle ends where the answer would change, so moving onto another button asks
-    again. }
-  info^.CursorRect := GetButtonRect(idx);
+  if (Result = '') and not (gboShowCaptions in FButtonOptions) then
+    Result := FButtons[AIndex].Caption;
 end;
 
 { ---- measuring ---- }
@@ -2127,6 +2294,22 @@ begin
   end;
 end;
 
+function TTyCustomButtonGroup.SegmentStates(AState: TTyButtonDrawState): TTyStateSet;
+begin
+  { Disabled wins; else selected + hover (the keyboard's button too, while the mouse is
+    elsewhere) + pressed; otherwise normal. Pressed is a command button's look only (#538): a
+    selection bar shows the press as the selection it makes, as it always did, so the theme's
+    :active rules do not reach existing bars. }
+  Result := [];
+  if bdsDisabled in AState then Exit([tysDisabled]);
+  if bdsSelected in AState then Include(Result, tysSelected);
+  if (bdsHot in AState)
+     or ((FMultiSelect or not GroupStyle) and (FHoverSeg < 0) and (bdsFocused in AState)) then
+    Include(Result, tysHover);
+  if (bdsDown in AState) and not GroupStyle then Include(Result, tysActive);
+  if Result = [] then Include(Result, tysNormal);
+end;
+
 procedure TTyCustomButtonGroup.PaintButton(P: TTyPainter; AIndex: Integer; const ACell: TRect;
   AState: TTyButtonDrawState; ABody, AContent: Boolean);
 var
@@ -2148,20 +2331,7 @@ begin
   segmented := IsSegmented;
   captions := gboShowCaptions in FButtonOptions;
   disabled := bdsDisabled in AState;
-  // Per-button state set: disabled wins; else selected + hover (the keyboard's button too,
-  // while the mouse is elsewhere) + pressed; otherwise normal.
-  segStates := [];
-  if disabled then
-    Include(segStates, tysDisabled)
-  else
-  begin
-    if bdsSelected in AState then Include(segStates, tysSelected);
-    if (bdsHot in AState)
-       or ((FMultiSelect or not GroupStyle) and (FHoverSeg < 0) and (bdsFocused in AState)) then
-      Include(segStates, tysHover);
-    if bdsDown in AState then Include(segStates, tysActive);
-    if segStates = [] then Include(segStates, tysNormal);
-  end;
+  segStates := SegmentStates(AState);
 
   { The group's font and StyleOverride reach every segment (#113), except that the
     selected one keeps the theme's fill and ink -- an override that recoloured it too
@@ -2383,7 +2553,8 @@ begin
     if LW < W then P.Bitmap.ClipRect := P.Dev(Rect(0, 0, LW, H));   // layer px (#83)
     if not ownerDraw then
       { #196: neighbours share the line between them, each laid over the one before. A
-        selected or hovered segment goes on top, so all four of its edges show its own colour. }
+        selected or hovered segment goes on top, so all four of its edges show its own colour; the
+        keyboard's button, drawn hovered, too (#538). }
       for pass := 0 to 1 do
         for i := 0 to n - 1 do
         begin
@@ -2393,7 +2564,7 @@ begin
           st := ButtonDrawState(i);
           if segmented then
           begin
-            if (pass = 1) <> (st * [bdsSelected, bdsHot] <> []) then Continue;
+            if (pass = 1) <> (SegmentStates(st) * [tysSelected, tysHover] <> []) then Continue;
           end
           else if pass = 1 then
             Continue;

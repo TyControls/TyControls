@@ -312,8 +312,11 @@ type
     FAllowReorder: Boolean;
     FDragKind: TTyListGroupPartKind;
     FDragGroup, FDragItem: Integer; // the row pressed with AllowReorder on; -1 = none
+    FDragGroupID, FDragItemID: Integer;   // the same row by collection IDs (#538)
     FDragStart: TPoint;
+    FDragLast: TPoint;              // where the dragging pointer was last seen (client px)
     FDragging: Boolean;
+    FReleasingPointer: Boolean;     // inside an ordinary release (LCL drops the capture first)
     FDropGroup, FDropItem: Integer; // where a drop would go; FDropGroup -1 = nowhere
     FPendingToggle: Integer;        // a header pressed with AllowReorder on: toggles on release
     FReadOnly: Boolean;
@@ -347,6 +350,12 @@ type
     procedure EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure EditorExit(Sender: TObject);
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
+    procedure WMLButtonUp(var Message: TLMLButtonUp); message LM_LBUTTONUP;
+    { The text a hint over row AItem of group AGroup (-1 = its header) shows of its own; ''
+      when the panel's own hint is the answer there. }
+    function RowHintText(AGroup, AItem: Integer): string;
+    { Is the row a drag picked up still where it was, by its IDs, and still available? }
+    function DragSourceIntact: Boolean;
     procedure SetCollapsed(AValue: Boolean);
     procedure SetShowCollapseTrigger(AValue: Boolean);
     procedure SetCollapsedWidth(AValue: Integer);
@@ -427,6 +436,9 @@ type
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    { The capture went elsewhere mid-press (a modal window, another control): a drag or a
+      pending header toggle ends there, without a reorder. }
+    procedure CaptureChanged; override;
     { #143: Up and Down walk the rows, headers and the items of open groups, Home and End go
       to the ends; an item the keyboard reaches is selected, as a click selects it. Left goes
       from an item to its header and closes an open one, Right opens a closed header and goes
@@ -1079,7 +1091,30 @@ begin
 end;
 
 procedure TTyCustomListGroupPanel.GroupsChanged;
+var
+  g, idx: Integer;
 begin
+  { #538: a drag holds its row and its target as indexes. The groups changed under it: a row
+    that moved, went or became unavailable ends the drag; otherwise the target is aimed again
+    from where the pointer was, in the new layout. }
+  if FDragGroup >= 0 then
+  begin
+    if not DragSourceIntact then
+    begin
+      CancelDrag;
+      FPendingToggle := -1;
+    end
+    else if FDragging then
+    begin
+      if not DropTargetAt(FDragLast.X, FDragLast.Y, g, idx) then
+      begin
+        g := -1;
+        idx := -1;
+      end;
+      FDropGroup := g;
+      FDropItem := idx;
+    end;
+  end;
   FHoverKind := lgpHeader;
   FHoverGroup := -1;
   FHoverItem := -1;
@@ -1771,6 +1806,9 @@ begin
   inherited MouseDown(Button, Shift, X, Y);
   if Button <> mbLeft then Exit;
   if IsEditing then EndEdit(True);   // a click elsewhere commits, as focus loss would
+  { A new press: whatever an earlier one left (its release never came) is over. }
+  CancelDrag;
+  FPendingToggle := -1;
   bw := MulDiv(CurrentStyle.BorderWidth, Font.PixelsPerInch, 96);
   // The collapse-trigger band claims the bottom strip before any row hit-testing.
   if FShowCollapseTrigger and (Y >= Height - bw - EffTriggerHPx(Font.PixelsPerInch))
@@ -1797,7 +1835,12 @@ begin
       FDragKind := hit.Kind;
       FDragGroup := hit.GroupIndex;
       FDragItem := hit.ItemIndex;
+      FDragGroupID := FGroups[hit.GroupIndex].ID;
+      FDragItemID := -1;
+      if hit.ItemIndex >= 0 then
+        FDragItemID := FGroups[hit.GroupIndex].Items[hit.ItemIndex].ID;
       FDragStart := Point(X, Y);
+      FDragLast := FDragStart;
       FDragging := False;
     end;
     if hit.Kind = lgpHeader then
@@ -1895,6 +1938,7 @@ begin
     end;
     if FDragging then
     begin
+      FDragLast := Point(X, Y);
       { Within a row's height of the top or bottom the rows scroll under the pointer. }
       zone := EffItemHPx(Font.PixelsPerInch);
       step := zone div 3 + 1;
@@ -2733,32 +2777,97 @@ end;
 procedure TTyCustomListGroupPanel.CMHintShow(var Message: TLMessage);
 var
   info: PHintInfo;
-  g, it: Integer;
+  g, it, i, bw: Integer;
   txt: string;
-  shown: Boolean;
+  parts: TTyListGroupParts;
+  r: TRect;
 begin
   inherited;
   info := PHintInfo(Message.LParam);
   if info = nil then Exit;
-  if not RowAt(info^.CursorPos.X, info^.CursorPos.Y, g, it) then Exit;
-  if (g < 0) or (g >= FGroups.Count) then Exit;
-  if it < 0 then
+  txt := '';
+  if RowAt(info^.CursorPos.X, info^.CursorPos.Y, g, it) then txt := RowHintText(g, it);
+  if txt <> '' then
   begin
-    txt := FGroups[g].Hint;
-    shown := not FCollapsed;
-    if (txt = '') and not shown then txt := FGroups[g].Caption;
+    info^.HintStr := Forms.GetShortHint(txt);
+    { The rectangle ends where the answer would change, so the next row asks again. }
+    info^.CursorRect := RowRect(g, it);
+    Exit;
+  end;
+  { The panel's own hint (#538): one answer for every row without a hint of its own, so it is
+    not reopened per row. Its rectangle stops only at the rows that have one. }
+  parts := BuildLayout(Font.PixelsPerInch, LayoutWidth);
+  bw := MulDiv(CurrentStyle.BorderWidth, Font.PixelsPerInch, 96);
+  for i := 0 to High(parts) do
+    if (parts[i].Kind in [lgpHeader, lgpItem])
+       and (RowHintText(parts[i].GroupIndex, parts[i].ItemIndex) <> '') then
+    begin
+      r := parts[i].Rect;
+      Types.OffsetRect(r, 0, bw - FScrollOffset);
+      TyHintRectAvoid(info^.CursorRect, r, info^.CursorPos);
+    end;
+end;
+
+function TTyCustomListGroupPanel.RowHintText(AGroup, AItem: Integer): string;
+begin
+  Result := '';
+  if (AGroup < 0) or (AGroup >= FGroups.Count) then Exit;
+  if AItem < 0 then
+  begin
+    Result := FGroups[AGroup].Hint;
+    if (Result = '') and FCollapsed then Result := FGroups[AGroup].Caption;
   end
   else
   begin
-    if FGroups[g].Items[it].Kind <> lgikItem then Exit;
-    txt := FGroups[g].Items[it].Hint;
+    if AItem >= FGroups[AGroup].Items.Count then Exit;
+    if FGroups[AGroup].Items[AItem].Kind <> lgikItem then Exit;
+    Result := FGroups[AGroup].Items[AItem].Hint;
     { A caption that is not drawn -- the rail, or ShowCaptions off -- is the hint. }
-    shown := FShowCaptions and not FCollapsed;
-    if (txt = '') and not shown then txt := FGroups[g].Items[it].Caption;
+    if (Result = '') and not (FShowCaptions and not FCollapsed) then
+      Result := FGroups[AGroup].Items[AItem].Caption;
   end;
-  if txt <> '' then info^.HintStr := Forms.GetShortHint(txt);
-  { The rectangle ends where the answer would change, so the next row asks again. }
-  info^.CursorRect := RowRect(g, it);
+end;
+
+procedure TTyCustomListGroupPanel.WMLButtonUp(var Message: TLMLButtonUp);
+begin
+  { LCL releases the capture before MouseUp for an ordinary release. }
+  FReleasingPointer := True;
+  try
+    inherited;
+  finally
+    FReleasingPointer := False;
+  end;
+end;
+
+procedure TTyCustomListGroupPanel.CaptureChanged;
+begin
+  inherited CaptureChanged;
+  if FReleasingPointer or (GetCaptureControl = Self) or (csDestroying in ComponentState) then
+    Exit;
+  { The base class's pressed state ends with it (it shows a theme's :active on the control). }
+  if FPressed then
+  begin
+    FPressed := False;
+    PointerStateChanged;
+  end;
+  FPendingToggle := -1;
+  CancelDrag;
+end;
+
+function TTyCustomListGroupPanel.DragSourceIntact: Boolean;
+var
+  grp: TTyListGroup;
+begin
+  Result := False;
+  if (FDragGroup < 0) or (FDragGroup >= FGroups.Count) then Exit;
+  grp := FGroups[FDragGroup];
+  if grp.ID <> FDragGroupID then Exit;
+  if FDragItem >= 0 then
+  begin
+    if FDragItem >= grp.Items.Count then Exit;
+    if grp.Items[FDragItem].ID <> FDragItemID then Exit;
+  end;
+  Result := RowAvailable(FDragGroup, FDragItem);
 end;
 
 { ---- dragging ---- }
