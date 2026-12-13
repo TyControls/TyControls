@@ -5,7 +5,7 @@ unit test.controller.parent;
   belongs in the object inspector and in a form file. }
 interface
 uses
-  Classes, SysUtils, Controls, Forms, Graphics, ExtCtrls, LResources, fpcunit, testregistry,
+  Classes, SysUtils, Controls, Forms, Graphics, ExtCtrls, Menus, LResources, fpcunit, testregistry,
   tyControls.Controller, tyControls.Base, tyControls.Panel, tyControls.TyLabel,
   tyControls.Frame, tyControls.Form, tyControls.Popup, tyControls.Grid, tyControls.Menu,
   tyControls.Alert;
@@ -38,6 +38,7 @@ type
     procedure TestAlertOverrideFollowsEqualVersionSwitch;
     procedure TestEmbeddedFormOverrideFollowsEqualVersionSwitch;
     procedure TestEffectiveControllerForTheEditors;
+    procedure TestPopupMenuFollowsItsPopupComponent;
   end;
 
 implementation
@@ -57,6 +58,7 @@ type
   TScopeFrame = class(TTyFrame);
   TScopeGrid = class(TTyStringGrid);
   TScopeAlert = class(TTyAlert);
+  TScopeView = class(TTyMenuView);
 
 procedure TScopePanel.Invalidate;
 begin
@@ -572,6 +574,39 @@ begin
   end;
   AssertNull('not a control', TyEffectiveController(FA));
   AssertNull('nil', TyEffectiveController(nil));
+end;
+
+{ #543: a TTyPopupMenu without a Controller of its own themes like the control it pops up
+  from; its own Controller still wins. }
+procedure TParentControllerTest.TestPopupMenuFollowsItsPopupComponent;
+var
+  panel: TScopePanel;
+  lbl: TScopeLabel;
+  bridge: TPanel;
+  menu: TTyPopupMenu;
+begin
+  panel := TScopePanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := FA;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := panel;
+  bridge := TPanel.Create(FForm);
+  bridge.Parent := panel;
+  menu := TTyPopupMenu.Create(FForm);
+  menu.Items.Add(TMenuItem.Create(menu));
+  menu.Items[0].Caption := 'One';
+  menu.PopupComponent := lbl;
+  AssertSame('from a Ty control', FA, TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
+  menu.PopupComponent := bridge;
+  panel.Controller := FB;
+  AssertSame('from a plain control, re-read on each pop-up', FB,
+    TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
+  menu.Controller := FA;
+  AssertSame('its own Controller wins', FA, TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
+  menu.Controller := nil;
+  menu.PopupComponent := nil;
+  AssertSame('nothing to follow', TyDefaultController,
+    TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
 end;
 
 initialization

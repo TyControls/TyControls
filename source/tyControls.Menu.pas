@@ -740,6 +740,7 @@ type
       records in PopupComponent (include/control.inc:2496) before popping. Falls back to the
       owner, which is what a menu invoked from code (PopUp called directly) has. }
     function ResolveRightToLeft: Boolean;
+    function ResolveController: TTyCustomStyleController;
     procedure EnsureRenderer;
     { Wired to the renderer's OnClose so the LCL side of the protocol -- OnClose,
       and clearing the global ActivePopupMenu -- runs when the themed popup goes
@@ -779,7 +780,8 @@ type
     { Read-only library version (TyVersion); the design-time editor for this property opens
       the About dialog. }
     property Version: string read GetVersion;
-    { The .tycss style controller the themed popup resolves its tokens through. }
+    { The .tycss style controller the themed popup resolves its tokens through. Left empty, the
+      popup takes the theme of the control it pops up from (PopupComponent), else the default. }
     property Controller: TTyCustomStyleController read FController write SetController;
     { #451. VCL's TMenu.AutoHotkeys (LCL's TMenu has none): maAutomatic gives every level's
       items the access keys they lack, without duplicates, as VCL does (TyAutoHotkeyCaptions);
@@ -2553,6 +2555,7 @@ end;
 procedure TTyMenuPopup.ApplyViewOptions;
 begin
   if FView = nil then Exit;
+  FView.Controller := FController;         // the theme the owner picked for this pop-up
   FView.Images := FImages;                 // icon-column source
   FView.BannerCaption := FBannerCaption;   // decorative left banner (this level only)
   FView.BannerWidth := FBannerWidth;
@@ -2643,9 +2646,9 @@ var
   ParentForm: TCustomForm;
 begin
   EnsureForm;
-  FView.Controller := FController;
-  ApplyViewOptions;   // re-assert: EnsureForm early-exits on a re-open, so a host that
-                      // changed any of these between two popups must still be honoured
+  ApplyViewOptions;   // re-assert (the controller too): EnsureForm early-exits on a re-open,
+                      // so a host that changed any of these between two popups must still be
+                      // honoured
 
   ParentForm := nil;
   if (Owner <> nil) and (Owner is TControl) then
@@ -3761,11 +3764,21 @@ begin
   Result := (c is TControl) and TControl(c).IsRightToLeft;
 end;
 
+function TTyPopupMenu.ResolveController: TTyCustomStyleController;
+begin
+  { #543: the menu's own Controller; else the theme of the control it pops up from, as a
+    control without one takes its parent's; else the default. The view sits on a plain pop-up
+    form and has no themed parent to inherit from. }
+  Result := FController;
+  if Result = nil then Result := TyEffectiveController(PopupComponent);
+  if Result = TyDefaultController then Result := nil;
+end;
+
 procedure TTyPopupMenu.EnsureRenderer;
 begin
   if FRenderer = nil then
     FRenderer := TTyMenuPopup.Create(Self);
-  FRenderer.Controller := FController;
+  FRenderer.Controller := ResolveController;
   FRenderer.OnClose := @HandleRendererClosed;
   { The two inherited LCL knobs the themed renderer has to be told about. Both were
     published (TMenu.OwnerDraw, TPopupMenu.TrackButton), settable in the Object Inspector,
