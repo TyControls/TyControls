@@ -5,12 +5,28 @@ msgstr "Content-Type: text/plain; charset=UTF-8"
 msgid "Edit options..."
 msgstr ""
 
+#: tycontrols.design.compeditors.rsdtchecked
+msgid "Checked"
+msgstr ""
+
 #: tycontrols.design.compeditors.rsdtdialogpreview
 msgid "Preview"
 msgstr ""
 
+#: tycontrols.design.compeditors.rsdtenabled
+msgid "Enabled"
+msgstr ""
+
+#: tycontrols.design.compeditors.rsdtgrayed
+msgid "Partially checked"
+msgstr ""
+
 #: tycontrols.design.compeditors.rsdtgroupsedit
 msgid "Edit groups..."
+msgstr ""
+
+#: tycontrols.design.compeditors.rsdtheader
+msgid "Header"
 msgstr ""
 
 #: tycontrols.design.compeditors.rsdticonbrowse
@@ -39,6 +55,10 @@ msgstr ""
 
 #: tycontrols.design.compeditors.rsdtpageshowprev
 msgid "Show Previous Page"
+msgstr ""
+
+#: tycontrols.design.compeditors.rsdtrowstate
+msgid "Row state"
 msgstr ""
 
 #: tycontrols.design.compeditors.rsdtsurfacemoveout
@@ -103,5 +123,9 @@ msgstr ""
 
 #: tycontrols.design.compeditors.rsdttwshowwindow
 msgid "Show Window"
+msgstr ""
+
+#: tycontrols.design.compeditors.rsdtunchecked
+msgid "Unchecked"
 msgstr ""
 

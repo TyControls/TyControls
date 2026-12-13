@@ -1457,28 +1457,6 @@ msgstr ""
 msgid "Unknown or unsupported document format \"%s\"."
 msgstr ""
 
-#: tycontrols.strconsts.rsrichformatcannotload
-#, object-pascal-format
-msgid "Cannot load the %s format."
-msgstr ""
-
-#: tycontrols.strconsts.rsrichformatcannotsave
-#, object-pascal-format
-msgid "Cannot save the %s format."
-msgstr ""
-
-#: tycontrols.strconsts.rsrichformatdocuments
-msgid "All documents"
-msgstr ""
-
-#: tycontrols.strconsts.rsrichformatrtf
-msgid "Rich text"
-msgstr ""
-
-#: tycontrols.strconsts.rsrichformattext
-msgid "Text"
-msgstr ""
-
 #: tycontrols.strconsts.rsricheditbusy
 msgid "The document cannot be replaced now: it is being loaded or saved."
 msgstr ""
@@ -1731,6 +1709,28 @@ msgstr ""
 
 #: tycontrols.strconsts.rsricheditreplaceinedit
 msgid "The document cannot be replaced between BeginEdit and EndEdit: the block is one undo step, and a new content has no undo."
+msgstr ""
+
+#: tycontrols.strconsts.rsrichformatcannotload
+#, object-pascal-format
+msgid "Cannot load the %s format."
+msgstr ""
+
+#: tycontrols.strconsts.rsrichformatcannotsave
+#, object-pascal-format
+msgid "Cannot save the %s format."
+msgstr ""
+
+#: tycontrols.strconsts.rsrichformatdocuments
+msgid "All documents"
+msgstr ""
+
+#: tycontrols.strconsts.rsrichformatrtf
+msgid "Rich text"
+msgstr ""
+
+#: tycontrols.strconsts.rsrichformattext
+msgid "Text"
 msgstr ""
 
 #: tycontrols.strconsts.rsrichmodelnestedrow
