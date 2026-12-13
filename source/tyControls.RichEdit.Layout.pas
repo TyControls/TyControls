@@ -3971,22 +3971,28 @@ var
   pic: TTyRichPicture;
 
   { The original UTF-8, across changes of font. Only the visible line is checked.
-    No dictionary, formatting command, or change to the saved document. }
+    No dictionary, formatting command, or change to the saved document. The words are the
+    spelling rule's (TyRichSpellClass): an apostrophe between two letters stays in the word,
+    a run of a script without spaces is a word of its own, its punctuation is none. }
   procedure Spelling;
   var
-    j, b, last, pos, start, firstByte, step, left, right, x, y, dy: Integer;
+    j, b, last, pos, start, firstByte, step, left, right, x, y, dy, cls, kind: Integer;
+    aposByte, aposPos: Integer;
     code: Cardinal;
     bad: Boolean;
 
-    procedure FinishWord;
+    // the word from start (firstByte) up to AEndPos (AEndByte), if one is open
+    procedure FinishWord(AEndByte, AEndPos: Integer);
     begin
+      // (an apostrophe that waited for a letter: not the word's)
+      aposPos := -1;
       if start < 0 then Exit;
       bad := False;
-      AStyle.SpellCheck(AStyle.SpellSender, Copy(FText, firstByte, b - firstByte), bad);
+      AStyle.SpellCheck(AStyle.SpellSender, Copy(FText, firstByte, AEndByte - firstByte), bad);
       if bad then
       begin
         left := AX + XInLine(ALine, start);
-        right := AX + XInLine(ALine, pos);
+        right := AX + XInLine(ALine, AEndPos);
         y := Min(y1 - 2 * linePx, base + linePx);
         x := Max(left, AClip.Left);
         while x < Min(right, AClip.Right) do
@@ -4000,32 +4006,61 @@ var
       start := -1;
     end;
 
+    // the word ends here, or at the apostrophe that waited for a letter
+    procedure EndHere;
+    begin
+      if aposPos >= 0 then FinishWord(aposByte, aposPos) else FinishWord(b, pos);
+    end;
+
   begin
     start := -1;
+    kind := 0;
+    aposByte := 0;
+    aposPos := -1;
+    firstByte := 0;
     for j := ln^.FirstFrag to ln^.FirstFrag + ln^.FragCount - 1 do
     begin
       b := FFrags[j].ByteStart + 1;
       pos := FFrags[j].First;
       if FFrags[j].Kind <> rfkText then
       begin
-        FinishWord;
+        EndHere;
         Continue;
       end;
       last := b + FFrags[j].ByteLen;
       while b < last do
       begin
         step := DecodeAt(FText, b, code);
-        if TyRichWordClass(code) <> 1 then FinishWord
-        else if start < 0 then
-        begin
-          firstByte := b;
-          start := pos;
+        cls := TyRichSpellClass(code);
+        // an apostrophe followed by a letter of the word's script is the word's
+        if aposPos >= 0 then
+          if cls = 1 then aposPos := -1 else EndHere;
+        case cls of
+          1, 2:
+            begin
+              if (start >= 0) and (kind <> cls) then FinishWord(b, pos);
+              if start < 0 then
+              begin
+                firstByte := b;
+                start := pos;
+                kind := cls;
+              end;
+            end;
+          // inside a word of a spaced script: waits for the next character
+          3: if (start >= 0) and (kind = 1) then
+            begin
+              aposByte := b;
+              aposPos := pos;
+            end
+            else FinishWord(b, pos);
+        else
+          FinishWord(b, pos);
         end;
         Inc(b, step);
         Inc(pos);
       end;
     end;
-    FinishWord;
+    EndHere;
   end;
 
   // the fragment's place and some room for glyphs that reach past it; False: nothing of it

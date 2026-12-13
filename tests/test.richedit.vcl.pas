@@ -5,9 +5,10 @@ unit test.richedit.vcl;
 interface
 
 uses
-  Classes, SysUtils, Types, TypInfo, fpcunit, testregistry, Graphics, LCLType,
+  Classes, SysUtils, Types, TypInfo, fpcunit, testregistry, Graphics, LCLType, Forms,
   BGRABitmap, BGRABitmapTypes, tyControls.Controller, tyControls.RichEdit.Model,
-  tyControls.RichEdit.Text, tyControls.RichEdit.Layout, tyControls.RichEdit, test.richedit.edit;
+  tyControls.RichEdit.Text, tyControls.RichEdit.Layout, tyControls.RichEdit,
+  tyControls.Print.RichEdit, test.richedit.edit;
 
 type
   TTyRichVclTest = class(TTestCase)
@@ -27,6 +28,20 @@ type
     procedure CopyThrough(Sender: TObject; var AHandled: Boolean);
     procedure PasteCopies(Sender: TObject; var AHandled: Boolean);
     procedure CountCopy(Sender: TObject; var AHandled: Boolean);
+  private
+    // the spelling handlers: the words asked (each once, in order), the word flagged
+    FWords: TStringList;
+    FBadWord: string;
+    FSpellCalls, FCaught, FPages: Integer;
+    FPage: TBGRABitmap;
+    procedure CollectWord(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
+    procedure FlagWord(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
+    procedure RaiseOnWord(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
+    procedure CatchException(Sender: TObject; E: Exception);
+    procedure KeepPage(ANumber: Integer; APage: TBGRABitmap);
+    function WordsAsked(const AText: string): string;
+    function PaintFlagging(const AWord: string): TBGRABitmap;
+    function PaintKept: TBGRABitmap;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -51,6 +66,12 @@ type
     procedure PasteHandlerCanAskForPlainText;
     procedure CopyHandlerCanCallTheDefault;
     procedure PasteHandlerThatCopiesFiresOnCopy;
+    procedure SpellingWordsAreDictionaryWords;
+    procedure OnlyTheMisspelledWordIsMarked;
+    procedure PrintingDrawsNoSpellingMarks;
+    procedure ARaisingSpellCheckLetsThePaintFinish;
+    procedure SpellingChangedAsksAgain;
+    procedure TheSpellingTokenColoursTheMark;
   end;
 
 implementation
@@ -69,6 +90,8 @@ procedure TTyRichVclTest.TearDown;
 begin
   R.Free;
   C.Free;
+  FWords.Free;
+  FPage.Free;
 end;
 
 procedure TTyRichVclTest.Option(const AName: string; AValue: Integer);
@@ -529,6 +552,265 @@ begin
   AssertEquals('OnCopy fired from the paste handler', 1, FCopyCalls);
   AssertEquals('copied', 'abc', R.ClipText);
   AssertEquals('nothing pasted', 'abc', R.Lines[0]);
+end;
+
+procedure TTyRichVclTest.CollectWord(Sender: TObject; const AWord: string;
+  var AMisspelled: Boolean);
+begin
+  Inc(FSpellCalls);
+  if FWords.IndexOf(AWord) < 0 then FWords.Add(AWord);
+  AMisspelled := False;
+end;
+
+procedure TTyRichVclTest.FlagWord(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
+begin
+  Inc(FSpellCalls);
+  AMisspelled := AWord = FBadWord;
+end;
+
+procedure TTyRichVclTest.RaiseOnWord(Sender: TObject; const AWord: string;
+  var AMisspelled: Boolean);
+begin
+  Inc(FSpellCalls);
+  raise Exception.Create('the dictionary failed');
+end;
+
+procedure TTyRichVclTest.CatchException(Sender: TObject; E: Exception);
+begin
+  Inc(FCaught);
+end;
+
+procedure TTyRichVclTest.KeepPage(ANumber: Integer; APage: TBGRABitmap);
+begin
+  Inc(FPages);
+  if ANumber = 1 then
+  begin
+    FreeAndNil(FPage);
+    FPage := APage.Duplicate as TBGRABitmap;
+  end;
+end;
+
+// the words OnSpellCheck is asked for AText, each once, in order, joined by '|'
+function TTyRichVclTest.WordsAsked(const AText: string): string;
+var
+  pic: TBGRABitmap;
+  i: Integer;
+begin
+  if FWords = nil then
+  begin
+    FWords := TStringList.Create;
+    FWords.CaseSensitive := True;
+  end;
+  FWords.Clear;
+  R.OnSpellCheck := nil;
+  R.Lines.Text := AText;
+  R.OnSpellCheck := @CollectWord;
+  pic := Paint;
+  pic.Free;
+  Result := '';
+  for i := 0 to FWords.Count - 1 do
+  begin
+    if i > 0 then Result := Result + '|';
+    Result := Result + FWords[i];
+  end;
+end;
+
+// a window's paint: the kept surface, only what was marked dirty drawn again
+function TTyRichVclTest.PaintKept: TBGRABitmap;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(R.Width, R.Height);
+    R.PaintPart(bmp.Canvas, Rect(0, 0, R.Width, R.Height), True);
+    Result := R.Surf.Duplicate as TBGRABitmap;
+  finally
+    bmp.Free;
+  end;
+end;
+
+function TTyRichVclTest.PaintFlagging(const AWord: string): TBGRABitmap;
+begin
+  FBadWord := AWord;
+  R.OnSpellCheck := nil;
+  R.OnSpellCheck := @FlagWord;
+  Result := Paint;
+end;
+
+// the first and last column where A and B differ (-1, -1: none)
+procedure DiffColumns(A, B: TBGRABitmap; out ALeft, ARight: Integer);
+var
+  x, y: Integer;
+begin
+  ALeft := -1;
+  ARight := -1;
+  for y := 0 to A.Height - 1 do
+    for x := 0 to A.Width - 1 do
+      if A.GetPixel(x, y) <> B.GetPixel(x, y) then
+      begin
+        if (ALeft < 0) or (x < ALeft) then ALeft := x;
+        if x > ARight then ARight := x;
+      end;
+end;
+
+function HasColour(A: TBGRABitmap; ARed, AGreen, ABlue: Byte): Boolean;
+var
+  x, y: Integer;
+  c: TBGRAPixel;
+begin
+  for y := 0 to A.Height - 1 do
+    for x := 0 to A.Width - 1 do
+    begin
+      c := A.GetPixel(x, y);
+      if (c.red = ARed) and (c.green = AGreen) and (c.blue = ABlue) then Exit(True);
+    end;
+  Result := False;
+end;
+
+const
+  Apos = #$E2#$80#$99;                                  // U+2019
+  NiHao = #$E4#$BD#$A0#$E5#$A5#$BD;                     // U+4F60 U+597D
+  ShiJie = #$E4#$B8#$96#$E7#$95#$8C;                    // U+4E16 U+754C
+  FullComma = #$EF#$BC#$8C;                             // U+FF0C
+  IdeoStop = #$E3#$80#$82;                              // U+3002
+
+{ The words a dictionary can check: an apostrophe between letters stays in the word, the
+  punctuation of the scripts without spaces ends one, and such a script's run between its
+  punctuation is one word. }
+procedure TTyRichVclTest.SpellingWordsAreDictionaryWords;
+begin
+  AssertEquals('It|isn''t|here|' + NiHao + '|' + ShiJie + '|don''t',
+    WordsAsked('It isn''t here. ' + NiHao + FullComma + ShiJie + IdeoStop + ' don''t'));
+  AssertEquals('I' + Apos + 'm|dogs|ok', WordsAsked('I' + Apos + 'm dogs'' ok'));
+  AssertEquals('ok|' + NiHao, WordsAsked('ok' + NiHao));
+  AssertEquals('quoted', WordsAsked('''quoted'''));
+end;
+
+procedure TTyRichVclTest.OnlyTheMisspelledWordIsMarked;
+var
+  plain, none, bad, good: TBGRABitmap;
+  l1, r1, l2, r2: Integer;
+begin
+  R.Lines.Text := 'good bad';
+  plain := Paint;
+  none := PaintFlagging('zzz');
+  bad := PaintFlagging('bad');
+  good := PaintFlagging('good');
+  try
+    AssertTrue('no word flagged: nothing drawn', SamePixels(plain, none));
+    DiffColumns(none, bad, l1, r1);
+    DiffColumns(none, good, l2, r2);
+    AssertTrue('a mark for "bad"', l1 >= 0);
+    AssertTrue('a mark for "good"', l2 >= 0);
+    AssertTrue(Format('the marks apart: good %d..%d, bad %d..%d', [l2, r2, l1, r1]), r2 < l1);
+  finally
+    plain.Free;
+    none.Free;
+    bad.Free;
+    good.Free;
+  end;
+end;
+
+procedure TTyRichVclTest.PrintingDrawsNoSpellingMarks;
+var
+  plain: TBGRABitmap;
+begin
+  R.Lines.Text := 'bad bad';
+  TyRichRenderPages(R, 320, 150, 96, @KeepPage);
+  AssertTrue('a page', FPage <> nil);
+  plain := FPage;
+  FPage := nil;
+  try
+    FBadWord := 'bad';
+    R.OnSpellCheck := @FlagWord;
+    TyRichRenderPages(R, 320, 150, 96, @KeepPage);
+    AssertEquals('not asked when printing', 0, FSpellCalls);
+    AssertTrue('the same page', SamePixels(plain, FPage));
+  finally
+    plain.Free;
+  end;
+end;
+
+{ A handler that raises: reported once through the application, the paint finishes, and the
+  handler is not asked again until SpellingChanged. }
+procedure TTyRichVclTest.ARaisingSpellCheckLetsThePaintFinish;
+var
+  old: TExceptionEvent;
+  pic: TBGRABitmap;
+begin
+  R.Lines.Text := 'one two';
+  old := Application.OnException;
+  Application.OnException := @CatchException;
+  try
+    R.OnSpellCheck := @RaiseOnWord;
+    pic := Paint;
+    pic.Free;
+    AssertEquals('reported once', 1, FCaught);
+    AssertEquals('not asked again in that paint', 1, FSpellCalls);
+    R.Lines.Text := 'three four';
+    pic := Paint;
+    pic.Free;
+    AssertEquals('not asked in later paints', 1, FSpellCalls);
+    AssertEquals('reported once only', 1, FCaught);
+    R.SpellingChanged;
+    pic := Paint;
+    pic.Free;
+    AssertEquals('asked again after SpellingChanged', 2, FSpellCalls);
+    AssertEquals('reported again', 2, FCaught);
+  finally
+    Application.OnException := old;
+  end;
+end;
+
+procedure TTyRichVclTest.SpellingChangedAsksAgain;
+var
+  first, again: TBGRABitmap;
+  n: Integer;
+begin
+  R.Lines.Text := 'good bad';
+  FBadWord := 'bad';
+  R.OnSpellCheck := @FlagWord;
+  first := PaintKept;
+  try
+    n := FSpellCalls;
+    AssertTrue('asked', n > 0);
+    // the dictionary changes: "good" is the misspelled word now
+    FBadWord := 'good';
+    PaintKept.Free;
+    AssertEquals('the kept surface asks nothing', n, FSpellCalls);
+    R.SpellingChanged;
+    again := PaintKept;
+    try
+      AssertTrue('asked again', FSpellCalls > n);
+      AssertFalse('the marks moved', SamePixels(first, again));
+    finally
+      again.Free;
+    end;
+  finally
+    first.Free;
+  end;
+end;
+
+procedure TTyRichVclTest.TheSpellingTokenColoursTheMark;
+var
+  def, own, themed: TBGRABitmap;
+begin
+  R.Lines.Text := 'bad';
+  def := PaintFlagging('bad');
+  R.StyleOverride := '--richedit-spelling: #00C000;';
+  own := PaintFlagging('bad');
+  R.StyleOverride := '--richedit-spelling: #00C000; --richedit-colors: theme;';
+  themed := PaintFlagging('bad');
+  try
+    AssertFalse('the default is not the override', HasColour(def, 0, $C0, 0));
+    AssertTrue('the token''s colour, document look', HasColour(own, 0, $C0, 0));
+    AssertTrue('the token''s colour, theme look', HasColour(themed, 0, $C0, 0));
+  finally
+    def.Free;
+    own.Free;
+    themed.Free;
+  end;
 end;
 
 initialization

@@ -85,6 +85,8 @@ begin
     '  --paper-selection:  alpha(var(--accent), 0.30);' + LineEnding +
     '  --paper-link:       #0563C1;   /* Word 的"超链接"样式色 */' + LineEnding +
     '  --richedit-colors:  document;' + LineEnding +
+    '  /* 富文本拼写提示(OnSpellCheck)波浪线的颜色,文档外观和随主题外观都用它。 */' + LineEnding +
+    '  --richedit-spelling: var(--danger);' + LineEnding +
     '  /* 忙碌指示(TTyActivityIndicator)亮起部分的颜色。transparent 表示不另设:用' + LineEnding +
     '     TyActivityIndicatorFill 的 background。控件的 IndicatorColor 属性就是它在控件自己 StyleOverride 里的写法。 */' + LineEnding +
     '  --activity-indicator-color: transparent;' + LineEnding +

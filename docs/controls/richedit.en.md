@@ -96,7 +96,7 @@ begin
 end;
 ```
 
-`OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` checks words on the line being painted. Supply your own dictionary and set the flag for a wavy underline. Only answer the query during painting. The marks stay out of undo, RTF and print. Reassign the event to refresh after a dictionary change.
+`OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` checks words on the line being painted. Supply your own dictionary and set the flag for a wavy underline. Only answer the query during painting. The marks stay out of undo, RTF and print. Words are split by a spelling rule. An apostrophe (`'` or `’`) between two letters stays in the word, so `isn't` and `I’m` are one word each. Scripts written without spaces, such as Chinese, Japanese and Korean, are split at their punctuation, which is left out: `你好，世界。` gives `你好` and `世界`. Double-click selection and whole-word find keep their own rule. Call `SpellingChanged` after a dictionary change to repaint and ask again. If the handler raises, the control reports the exception once through `Application.HandleException` and finishes the paint. It then stops asking until you call `SpellingChanged` or assign the event again. The theme token `--richedit-spelling` (default `var(--danger)`) colours the marks in both looks.
 
 For page setup, preview and printing, drop a `TTyRichEditPrinter` (TyControls Dialogs page of the palette, next to the print dialogs) on the form and set its `RichEdit`. The menu commands then share its settings. Created in code, it needs the main package's `tyControls.Print.RichEdit.Preview` unit in `uses`.
 
@@ -321,6 +321,7 @@ A rich edit has two looks. The default is the **document look**: whatever the th
 | Selection | `--paper-selection` | The theme's selection |
 | "Automatic" links | `--paper-link` | The theme's link colour |
 | Picture handles | Filled with the paper | The theme's |
+| Spelling marks | `--richedit-spelling` | The same |
 
 | Property | Effect |
 |---|---|
@@ -337,7 +338,7 @@ Both properties are another way of writing a token in the control's own `StyleOv
 
 Every rich edit that does not set its own `ColorMode` then follows the theme. Likewise `:root { --paper: #F4ECD8; }` gives every document-look rich edit another paper; the theme look reads only the `--paper` in the control's own `StyleOverride`, so the ones used as interface text are not tinted.
 
-**A skin changes the colours on the paper** through these five tokens; it needs no rules for parts:
+**A skin changes the colours on the paper** through these six tokens; it needs no rules for parts:
 
 | Token | Default | What it sets |
 |---|---|---|
@@ -346,6 +347,7 @@ Every rich edit that does not set its own `ColorMode` then follows the theme. Li
 | `--paper-ink` | `#000000` | "Automatic" text |
 | `--paper-selection` | `alpha(var(--accent), 0.30)` | The selection's ground |
 | `--paper-link` | `#0563C1` | "Automatic" links |
+| `--richedit-spelling` | `var(--danger)` | Spelling marks (in both looks) |
 
 A `--richedit-colors` word other than `document` or `theme` is ignored and the layer above (theme, controller) decides; with none written, the document look. A fully transparent `--paper` (alpha 0) counts as not set: the control's own falls back to the theme layer's, the theme layer's gives white.
 

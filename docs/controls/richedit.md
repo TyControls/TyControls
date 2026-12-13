@@ -96,7 +96,7 @@ begin
 end;
 ```
 
-`OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` 在绘制时检查行内的词。应用程序自行查词，返回 True 的词下方显示波浪线。回调只判断拼写，不修改控件。波浪线不进入撤销记录、RTF 和打印结果。更新词典后重新赋值事件即可刷新。
+`OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` 在绘制时检查行内的词。应用程序自行查词，返回 True 的词下方显示波浪线。回调只判断拼写，不修改控件。波浪线不进入撤销记录、RTF 和打印结果。交给回调的词按拼写的规则切分：两个字母之间的撇号(`'` 或 `’`)留在词里，所以 `isn't`、`I’m` 是一个词；中文、日文、韩文等不用空格的文字以标点分词，标点不进词，`你好，世界。` 给出 `你好` 和 `世界`；双击选词和查找的“全字匹配”仍按原来的规则。更新词典后调用 `SpellingChanged`，控件重画并重新询问。回调抛出异常时，控件交给 `Application.HandleException` 报告一次，这次绘制照常完成，之后不再询问，直到调用 `SpellingChanged` 或重新赋值事件。波浪线的颜色是主题令牌 `--richedit-spelling`(默认 `var(--danger)`)，两种外观都用它。
 
 页面设置、打印预览和打印：把 `TTyRichEditPrinter`（组件面板 TyControls Dialogs 页，在几个打印对话框旁边）放到窗体上，设置它的 `RichEdit`，几个菜单命令就共用它的设置。在代码里创建时，`uses` 中要加入主包的 `tyControls.Print.RichEdit.Preview` 单元。
 
@@ -321,6 +321,7 @@ end;
 | 选区 | `--paper-selection` | 主题的选区 |
 | "自动"颜色的链接 | `--paper-link` | 主题的链接颜色 |
 | 图片手柄 | 纸色填充 | 主题的 |
+| 拼写提示的波浪线 | `--richedit-spelling` | 同左 |
 
 | 属性 | 作用 |
 |---|---|
@@ -337,7 +338,7 @@ end;
 
 程序里所有没自己设 `ColorMode` 的富文本都随主题。同样，`:root { --paper: #F4ECD8; }` 给所有文档外观的富文本换一张纸；随主题外观只认控件自己 `StyleOverride` 里的 `--paper`，所以当界面文字用的那些不会被染。
 
-**皮肤改纸上的颜色**，改这五个令牌，不用写部件的规则：
+**皮肤改纸上的颜色**，改这六个令牌，不用写部件的规则：
 
 | 令牌 | 默认 | 作用 |
 |---|---|---|
@@ -346,6 +347,7 @@ end;
 | `--paper-ink` | `#000000` | "自动"颜色的字 |
 | `--paper-selection` | `alpha(var(--accent), 0.30)` | 选区底色 |
 | `--paper-link` | `#0563C1` | "自动"颜色的链接 |
+| `--richedit-spelling` | `var(--danger)` | 拼写提示的波浪线(两种外观都用) |
 
 `--richedit-colors` 写了 `document` 和 `theme` 以外的词时，这个词被忽略，由上一层(主题、控制器)决定，都没写就是文档外观。`--paper` 完全透明(alpha 0)等于没设：控件自己的就用主题层的，主题层的就用白色。
 

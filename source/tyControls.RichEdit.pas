@@ -134,6 +134,9 @@ const
   TyRichPaperInkToken = '--paper-ink';
   TyRichPaperSelectionToken = '--paper-selection';
   TyRichPaperLinkToken = '--paper-link';
+  { The colour of a spelling mark (OnSpellCheck's wavy line), in both looks; the base theme
+    gives var(--danger). }
+  TyRichSpellingToken = '--richedit-spelling';
   { The most rectangles the surface keeps as dirty; more are merged (see MarkDirty). }
   CRichDirtyMax = 8;
   { The caret's half period, as the memo blinks it (TTyCustomMemo.EnsureBlinkTimer). }
@@ -911,6 +914,9 @@ type
     // the actions whose event handler runs now: asked again from it, the default runs
     FClipInHandler: TTyRichClipActions;
     FOnSpellCheck: TTyRichSpellCheckEvent;
+    { OnSpellCheck raised: not asked again (no marks) until SpellingChanged or a new handler -
+      the exception is reported once, not at every paint. }
+    FSpellFailed: Boolean;
     { Inside an edit the control makes itself (RunEdit, RunHistory, FinishEdit's Select): the
       document's change is heard (FEditHeard, FEditChange: what it reported) but neither
       moves the caret by arithmetic nor is reported - the edit places the caret and reports
@@ -1706,6 +1712,7 @@ type
     procedure SetHideSelection(AValue: Boolean);
     procedure SetMaxLength(AValue: Integer);
     procedure SetOnSpellCheck(AValue: TTyRichSpellCheckEvent);
+    procedure SpellCheckWord(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
     function ClipboardHandled(AAction: TTyRichClipAction): Boolean;
     function TypedLink(AEnd: TTyRichPos): TTyRichCommand;
     function RefusalReason: string;
@@ -2883,6 +2890,9 @@ type
       of its own (on Windows the text again as UTF-16, and each flavour in a global block) -
       a copy of a very large selection needs several times its size for a moment. }
     procedure CopyToClipboard;
+    { The application's dictionary changed: the shown lines are drawn again and OnSpellCheck
+      asked again for their words (after a handler raised, it is asked again from now on). }
+    procedure SpellingChanged;
     { Copy, then the selection goes: one undo step. Nothing selected: nothing. A user's action,
       as Ctrl+X: an open composition ends first; with ReadOnly or disabled nothing
       happens (nothing is copied); a refusal is told (EditRefused) before anything is
@@ -3841,7 +3851,9 @@ type
     property OnCopy: TTyRichClipboardEvent read FOnCopy write FOnCopy;
     property OnCut: TTyRichClipboardEvent read FOnCut write FOnCut;
     property OnPaste: TTyRichClipboardEvent read FOnPaste write FOnPaste;
-    { A drawing callback. Only decide whether to underline AWord. }
+    { A drawing callback. Only decide whether to underline AWord - a word of the spelling
+      rule (TyRichSpellClass). SpellingChanged asks again; a handler that raises is reported
+      once and asked no more until then. The mark's colour: --richedit-spelling. }
     property OnSpellCheck: TTyRichSpellCheckEvent read FOnSpellCheck write SetOnSpellCheck;
     { Not published by TTyRichEdit: a rich document cannot live in a form file as lines
       without its formats, so a form stores no content; an application sets the text or
@@ -5143,8 +5155,45 @@ end;
 procedure TTyCustomRichEdit.SetOnSpellCheck(AValue: TTyRichSpellCheckEvent);
 begin
   FOnSpellCheck := AValue;
+  SpellingChanged;
+end;
+
+procedure TTyCustomRichEdit.SpellingChanged;
+begin
+  FSpellFailed := False;
   InvalidateSurface;
   Invalidate;
+end;
+
+{ The paint's spelling query (TTyRichPaintStyle.SpellCheck): the application's handler through
+  the handler guard. One that raises is reported once (Application.HandleException) and asked
+  no more - this paint finishes without marks, the later ones too - until SpellingChanged. }
+procedure TTyCustomRichEdit.SpellCheckWord(Sender: TObject; const AWord: string;
+  var AMisspelled: Boolean);
+var
+  bad: Boolean;
+
+  procedure Fire;
+  begin
+    FOnSpellCheck(Self, AWord, bad);
+  end;
+
+begin
+  AMisspelled := False;
+  if FSpellFailed or not Assigned(FOnSpellCheck) then Exit;
+  bad := False;
+  try
+    CallHandler(@Fire);
+  except
+    on ETyRichGone do raise;
+    else
+    begin
+      FSpellFailed := True;
+      Application.HandleException(Self);
+      Exit;
+    end;
+  end;
+  AMisspelled := bad;
 end;
 
 procedure TTyCustomRichEdit.SetReadOnly(AValue: Boolean);
@@ -18666,11 +18715,14 @@ var
 begin
   AStyle := TyRichDefaultPaintStyle;
   model := ActiveController.Model;
-  if Assigned(FOnSpellCheck) then
+  // (a handler that raised is not asked until SpellingChanged: SpellCheckWord)
+  if Assigned(FOnSpellCheck) and not FSpellFailed then
   begin
-    AStyle.SpellCheck := FOnSpellCheck;
+    AStyle.SpellCheck := @SpellCheckWord;
     AStyle.SpellSender := Self;
-    AStyle.SpellColor := TyColorToBGRA(StyleColor('--danger', TyRGBA(239, 68, 68, 255)));
+    // a token of its own, the same in both looks (the base theme gives var(--danger))
+    AStyle.SpellColor := TyColorToBGRA(StyleColor(TyRichSpellingToken,
+      StyleColor('--danger', TyRGBA(239, 68, 68, 255))));
   end;
   { #385, the document look: the text on paper, whatever the theme. The paper tokens as this
     control reads them (its own StyleOverride, then the theme) take the place of the theme's

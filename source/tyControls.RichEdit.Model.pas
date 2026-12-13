@@ -2334,6 +2334,14 @@ function TyRichWordClass(C: Cardinal): Integer;
   (a find's whole word). The line breaker's set (tyControls.Painter's TyIsCJKCodepoint, a unit
   of the controls this one does not use; a test holds the two equal). }
 function TyRichNoSpaceScript(C: Cardinal): Boolean;
+{ The spelling word rule (the words OnSpellCheck is asked for), not the caret's: 0 no word -
+  TyRichWordClass's, the punctuation and symbols of the scripts without spaces (CJK symbols
+  and punctuation, the vertical, compatibility and full-width forms' punctuation, the
+  full-width signs), the general punctuation, the Latin-1 punctuation; 1 a word character of
+  a script written with spaces; 2 a word character of a script without spaces (a run of them
+  is one word, apart from the words of 1 beside it); 3 an apostrophe (U+0027, U+2019), which
+  stays in a word between two characters of 1 ("isn't") and is no word anywhere else. }
+function TyRichSpellClass(C: Cardinal): Integer;
 { Paragraph values alive in all documents together (for the tests that count what a document
   or its history lets go of). }
 function TyRichLiveParaValues: Int64;
@@ -2453,6 +2461,26 @@ begin
   else
     Result := 1;
   end;
+end;
+
+function TyRichSpellClass(C: Cardinal): Integer;
+begin
+  case C of
+    39, $2019: Exit(3);
+    // CJK symbols and punctuation (not the iteration marks, numerals and kana repeat marks)
+    $3000..$3004, $3008..$3020, $3030, $303D..$303F,
+    $30FB,                                  // katakana middle dot
+    $FE10..$FE1F,                           // vertical forms
+    $FE30..$FE4F,                           // CJK compatibility forms
+    $FF01..$FF0F, $FF1A..$FF20, $FF3B..$FF40, $FF5B..$FF65,  // full-width punctuation
+    $FFE0..$FFE6,                           // full-width signs
+    $2000..$2018, $201A..$206F,             // general punctuation (U+2019 above)
+    $A1, $A7, $AB, $B6, $B7, $BB, $BF:      // Latin-1 punctuation
+      Exit(0);
+  end;
+  if TyRichWordClass(C) <> 1 then Result := 0
+  else if TyRichNoSpaceScript(C) then Result := 2
+  else Result := 1;
 end;
 
 function TyRichObjectChar: UTF8String;
