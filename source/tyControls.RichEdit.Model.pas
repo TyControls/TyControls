@@ -2300,6 +2300,18 @@ function TyRichLineMultiple(const AFormat: TTyParaFormat): Double;
 { AFormat's lines AMultiple times their own height, to a 240th (what RTF holds): one of the
   four named rules where it is one of them, else lsMultiple. 0 or less: single. }
 procedure TyRichSetLineMultiple(var AFormat: TTyParaFormat; AMultiple: Double);
+
+type
+  TTyRichPaginationRule = (rprPageBreakBefore, rprKeepTogether, rprKeepWithNext);
+  TTyRichPaginationRules = set of TTyRichPaginationRule;
+
+{ What a paragraph asks of pagination, read from the RTF words its format keeps as they were
+  read (Extra): \pagebb a page break before it, \keep its lines on one page, \keepn it on the
+  page of the next paragraph. A word with the parameter 0 (\keepn0) asks nothing. Only read:
+  the format and what a writer writes stay as they are. }
+function TyRichPaginationRules(const AFormat: TTyParaFormat): TTyRichPaginationRules;
+{ AObject is a manual page break: the RTF \page the reader keeps as an object where it was. }
+function TyRichIsPageBreak(AObject: TTyRichObject): Boolean;
 { U+FFFC in UTF-8, the character an object occupies. }
 function TyRichObjectChar: UTF8String;
 { Paragraph AIndex is in one of the spans; asked with AIndex rising (S.Cur moves on). }
@@ -2707,6 +2719,49 @@ begin
     AFormat.LineSpacing := lsMultiple;
     AFormat.LineSpacingValue := n;
   end;
+end;
+
+{ AFragment is the RTF control word AName (letters, then the end, a space, a parameter or
+  whatever ends a word), and its parameter is not 0. }
+function RtfWordOn(const AFragment, AName: RawByteString): Boolean;
+var
+  n, i: Integer;
+begin
+  n := Length(AName);
+  Result := False;
+  if (Length(AFragment) < n + 1) or (AFragment[1] <> '\') or
+    (Copy(AFragment, 2, n) <> AName) then Exit;
+  i := n + 2;
+  if (i <= Length(AFragment)) and (AFragment[i] in ['a'..'z', 'A'..'Z']) then Exit;
+  if (i <= Length(AFragment)) and (AFragment[i] = '-') then Inc(i);
+  if (i <= Length(AFragment)) and (AFragment[i] in ['0'..'9']) then
+  begin
+    while (i <= Length(AFragment)) and (AFragment[i] = '0') do Inc(i);
+    // only zeros: \keepn0
+    if (i > Length(AFragment)) or not (AFragment[i] in ['1'..'9']) then Exit;
+  end;
+  Result := True;
+end;
+
+function TyRichPaginationRules(const AFormat: TTyParaFormat): TTyRichPaginationRules;
+var
+  i: Integer;
+  s: RawByteString;
+begin
+  Result := [];
+  for i := 0 to AFormat.Extra.Count - 1 do
+  begin
+    s := AFormat.Extra.Item(i);
+    if RtfWordOn(s, 'pagebb') then Include(Result, rprPageBreakBefore)
+    else if RtfWordOn(s, 'keepn') then Include(Result, rprKeepWithNext)
+    else if RtfWordOn(s, 'keep') then Include(Result, rprKeepTogether);
+  end;
+end;
+
+function TyRichIsPageBreak(AObject: TTyRichObject): Boolean;
+begin
+  Result := (AObject is TTyRichOpaque) and not (AObject is TTyRichBookmarkMark) and
+    RtfWordOn(TTyRichOpaque(AObject).Bytes, 'page');
 end;
 
 function TakeStyle(AStyles: TFontStyles; AStyle: TFontStyle; AFrom: TFontStyles): TFontStyles;

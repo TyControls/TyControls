@@ -34,6 +34,9 @@ type
     FTable: TTyRichTable;
     FTableZoom: Single;
     function PrintZoom(APara: Integer): Single;
+    procedure PageBreaks(ABlock: TTyBlockLayout; out ABreaks: TIntegerDynArray;
+      out AAfter: Boolean);
+    function MovesWhole(ABlock: TTyBlockLayout; AY: Integer): Boolean;
     procedure Walk(AFirst, ALast: Integer; APage: TTyRichPageEvent);
     function GetPageCount: Integer;
     function GetCaretPage: Integer;
@@ -163,11 +166,136 @@ begin
   Result := FTableZoom;
 end;
 
+{ Where paragraph block ABlock asks for a new page (block offsets, rising, each once), and
+  whether it asks for one after its end. A table row asks nothing: breaks inside a cell are
+  ignored, as Word ignores them. \pagebb: before the block. A \page: after the line that holds
+  it - before that line when nothing but breaks comes before it on the line and something
+  else after it (Word writes "\par \page Text"). }
+procedure TTyRichPrintPages.PageBreaks(ABlock: TTyBlockLayout; out ABreaks: TIntegerDynArray;
+  out AAfter: Boolean);
+var
+  p: TTyParaLayout;
+  runs: TTyRunArray;
+  marks: array of Integer;
+  i, j, n, c, line, first, stop, at: Integer;
+  before, after: Boolean;
+
+  procedure Add(AOffset: Integer);
+  begin
+    if (Length(ABreaks) > 0) and (ABreaks[High(ABreaks)] >= AOffset) then Exit;
+    SetLength(ABreaks, Length(ABreaks) + 1);
+    ABreaks[High(ABreaks)] := AOffset;
+  end;
+
+  function IsMark(APos: Integer): Boolean;
+  var
+    k: Integer;
+  begin
+    for k := 0 to n - 1 do
+      if marks[k] = APos then Exit(True);
+    Result := False;
+  end;
+
+begin
+  ABreaks := nil;
+  AAfter := False;
+  if not (ABlock is TTyParaLayout) or (FDocument.CellAt(ABlock.FirstPara) <> nil) then Exit;
+  p := TTyParaLayout(ABlock);
+  if rprPageBreakBefore in TyRichPaginationRules(
+    FDocument.Formats.ParaFormat(FDocument.ParaFormatOf(ABlock.FirstPara))) then Add(0);
+  runs := FDocument.RunsOf(ABlock.FirstPara);
+  n := 0;
+  marks := nil;
+  for i := 0 to High(runs) do
+    if TyRichIsPageBreak(runs[i].Obj) and (runs[i].Start < p.ShownChars) then
+    begin
+      SetLength(marks, n + 1);
+      marks[n] := runs[i].Start;
+      Inc(n);
+    end;
+  for i := 0 to n - 1 do
+  begin
+    c := marks[i];
+    line := p.LineOfPos(c);
+    first := p.Lines[line].First;
+    stop := first + p.Lines[line].Count;
+    before := True;
+    for j := first to c - 1 do
+      if not IsMark(j) then
+      begin
+        before := False;
+        Break;
+      end;
+    after := False;
+    if before then
+      for j := c + 1 to stop - 1 do
+        if not IsMark(j) then
+        begin
+          after := True;
+          Break;
+        end;
+    if before and after then
+    begin
+      if line = 0 then at := 0 else at := p.Lines[line].Top;
+      Add(at);
+    end
+    else if line < p.LineCount - 1 then Add(p.Lines[line + 1].Top)
+    else AAfter := True;
+  end;
+end;
+
+{ Paragraph ABlock, at the top of a block on a page already holding something (AY > 0), goes
+  to the next page whole: \keep - it would be split here and fits on a page; \keepn - it,
+  the \keepn paragraphs right after it and the first line of the paragraph after those would
+  not all fit here and fit on a page. }
+function TTyRichPrintPages.MovesWhole(ABlock: TTyBlockLayout; AY: Integer): Boolean;
+var
+  rules: TTyRichPaginationRules;
+  h, total, next: Integer;
+  nb: TTyBlockLayout;
+  more: Boolean;
+begin
+  Result := False;
+  if (AY <= 0) or not (ABlock is TTyParaLayout) or
+    (FDocument.CellAt(ABlock.FirstPara) <> nil) then Exit;
+  rules := TyRichPaginationRules(
+    FDocument.Formats.ParaFormat(FDocument.ParaFormatOf(ABlock.FirstPara)));
+  if rprKeepTogether in rules then
+  begin
+    h := ABlock.Height - TTyParaLayout(ABlock).SpaceAfter;
+    if (AY + h > FHeight) and (h <= FHeight) then Exit(True);
+  end;
+  if not (rprKeepWithNext in rules) then Exit;
+  total := ABlock.Height;
+  next := ABlock.LastPara + 1;
+  more := True;
+  while more and (total <= FHeight) do
+  begin
+    if next >= FDocument.Text.ParaCount then Exit;   // nothing to keep it with
+    nb := FLayout.LayoutBlock(FDocument, next, FWidth, FPPI, PrintZoom(next));
+    try
+      more := (nb is TTyParaLayout) and (FDocument.CellAt(next) = nil) and
+        (rprKeepWithNext in TyRichPaginationRules(
+          FDocument.Formats.ParaFormat(FDocument.ParaFormatOf(next))));
+      if more then Inc(total, nb.Height)
+      else if nb is TTyParaLayout then
+        Inc(total, TTyParaLayout(nb).Lines[0].Top + TTyParaLayout(nb).Lines[0].Height)
+      else Inc(total, nb.Height);
+      next := nb.LastPara + 1;
+    finally
+      nb.Release;
+    end;
+  end;
+  Result := (total <= FHeight) and (AY + total > FHeight);
+end;
+
 procedure TTyRichPrintPages.Walk(AFirst, ALast: Integer; APage: TTyRichPageEvent);
 var
   block: TTyBlockLayout;
   page: TBGRABitmap;
-  para, number, y, offset, take, caretPara, caretY: Integer;
+  para, number, y, offset, take, caretPara, caretY, next, i: Integer;
+  breaks: TIntegerDynArray;
+  breakAfter, pending: Boolean;
 
   procedure StartPage;
   begin
@@ -210,6 +338,15 @@ var
     Result := ASpace;
   end;
 
+  function BreakAt(AOffset: Integer): Boolean;
+  var
+    k: Integer;
+  begin
+    for k := 0 to High(breaks) do
+      if breaks[k] = AOffset then Exit(True);
+    Result := False;
+  end;
+
 begin
   page := nil;
   number := AFirst - 1;
@@ -226,6 +363,7 @@ begin
     caretPara := FDocument.Text.ParaOfPos(FCaretPos);
     FCaretPage := 1;
   end;
+  pending := False;
   try
     if Assigned(APage) then page := TBGRABitmap.Create(FWidth, FHeight);
     StartPage;
@@ -233,12 +371,38 @@ begin
     begin
       block := FLayout.LayoutBlock(FDocument, para, FWidth, FPPI, PrintZoom(para));
       try
+        PageBreaks(block, breaks, breakAfter);
+        { A break the block before asked for after itself, or a paragraph that goes to the
+          next page whole: a new page before this block (at the top of a page: nothing). }
+        if (offset = 0) and (pending or MovesWhole(block, y)) and not BreakAt(0) then
+        begin
+          SetLength(breaks, Length(breaks) + 1);
+          for i := High(breaks) downto 1 do breaks[i] := breaks[i - 1];
+          breaks[0] := 0;
+        end;
+        pending := False;
         caretY := -1;
         if (caretPara >= para) and (caretPara <= block.LastPara) then
           caretY := block.CaretRect(FCaretPos - FDocument.Text.ParaStart(para)).Top;
         while offset < block.Height do
         begin
-          take := Fit(FHeight - y);
+          if (y > 0) and BreakAt(offset) then
+          begin
+            if Assigned(APage) then APage(number, page);
+            if number = ALast then Exit;
+            StartPage;
+            Continue;
+          end;
+          { Up to the next break when that fits, else as much as fits. }
+          next := MaxInt;
+          for i := 0 to High(breaks) do
+            if breaks[i] > offset then
+            begin
+              next := breaks[i];
+              Break;
+            end;
+          if (next < MaxInt) and (next - offset <= FHeight - y) then take := next - offset
+          else take := Fit(FHeight - y);
           if take > 0 then
           begin
             if (caretY >= offset) and (caretY < offset + take) then FCaretPage := number;
@@ -249,13 +413,14 @@ begin
             if (block is TTyParaLayout) and
               (offset >= block.Height - TTyParaLayout(block).SpaceAfter) then Break;
           end;
-          if offset < block.Height then
+          if (offset < block.Height) and not BreakAt(offset) then
           begin
             if Assigned(APage) then APage(number, page);
             if number = ALast then Exit;
             StartPage;
           end;
         end;
+        pending := breakAfter;
         para := block.LastPara + 1;
         offset := 0;
       finally

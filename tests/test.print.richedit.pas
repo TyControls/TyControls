@@ -14,10 +14,18 @@ type
     C: TTyStyleController;
     R: TTyRichEdit;
     Count, InkPages, FirstInkY: Integer;
+    Reds: string;
+    Sums: array of Int64;
     Stop, SelectionCopy: Boolean;
     procedure Load(const ARtf: RawByteString);
     procedure Page(ANumber: Integer; APage: TBGRABitmap);
     procedure CheckLastCell(ANumber: Integer; APage: TBGRABitmap);
+    procedure RedPage(ANumber: Integer; APage: TBGRABitmap);
+    procedure SumPage(ANumber: Integer; APage: TBGRABitmap);
+    { Pages of ARtf at 96 dpi, AWidth x AHeight, one letter a page: R where it has red ink,
+      - where it has none. Also checks that the counted pages are what Render gives, whole
+      and page by page. }
+    function Paginate(const ARtf: RawByteString; AWidth, AHeight: Integer): string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -34,6 +42,12 @@ type
     procedure PreviewWithoutPrinter;
     procedure WideTableKeepsLastColumn;
     procedure SendOnlyRequestedPages;
+    procedure ManualPageBreakEndsThePage;
+    procedure PageBreakBeforeStartsAPage;
+    procedure KeepWithNextMovesTheParagraph;
+    procedure KeepTogetherMovesTheParagraph;
+    procedure PageBreaksThatChangeNothing;
+    procedure PageBreakBeforeTallerThanAPage;
   end;
 
 implementation
@@ -423,6 +437,165 @@ begin
     PutBackPrinter;
     fake.Free;
   end;
+end;
+
+procedure TTyRichPrintTest.RedPage(ANumber: Integer; APage: TBGRABitmap);
+var
+  x, y: Integer;
+  pixel: TBGRAPixel;
+begin
+  Inc(Count);
+  AssertEquals('pages in order', Count, ANumber);
+  for y := 0 to APage.Height - 1 do
+    for x := 0 to APage.Width - 1 do
+    begin
+      pixel := APage.GetPixel(x, y);
+      if (pixel.red > 180) and (pixel.green < 100) and (pixel.blue < 100) then
+      begin
+        Reds := Reds + 'R';
+        Exit;
+      end;
+    end;
+  Reds := Reds + '-';
+end;
+
+procedure TTyRichPrintTest.SumPage(ANumber: Integer; APage: TBGRABitmap);
+var
+  x, y: Integer;
+  sum: Int64;
+  pixel: TBGRAPixel;
+begin
+  sum := 0;
+  for y := 0 to APage.Height - 1 do
+    for x := 0 to APage.Width - 1 do
+    begin
+      pixel := APage.GetPixel(x, y);
+      sum := sum + (y * 7 + x * 3 + 1) * (pixel.red + 2 * pixel.green + 3 * pixel.blue);
+    end;
+  if ANumber > Length(Sums) then SetLength(Sums, ANumber);
+  Sums[ANumber - 1] := sum;
+end;
+
+function TTyRichPrintTest.Paginate(const ARtf: RawByteString; AWidth, AHeight: Integer): string;
+var
+  pages: TTyRichPrintPages;
+  whole: array of Int64;
+  i: Integer;
+begin
+  Load(ARtf);
+  Count := 0;
+  Reds := '';
+  pages := TTyRichPrintPages.Create(R, AWidth, AHeight, 96);
+  try
+    pages.Render(1, pages.PageCount, @RedPage);
+    AssertEquals('counted pages are the rendered pages', pages.PageCount, Count);
+    Sums := nil;
+    pages.Render(1, pages.PageCount, @SumPage);
+    whole := Copy(Sums);
+    for i := pages.PageCount downto 1 do
+    begin
+      Sums := nil;
+      SetLength(Sums, pages.PageCount);
+      pages.Render(i, i, @SumPage);
+      AssertEquals(Format('page %d rendered alone', [i]), whole[i - 1], Sums[i - 1]);
+    end;
+  finally
+    pages.Free;
+  end;
+  Result := Reds;
+end;
+
+const
+  { 96 dpi: each line 32 pixels high; a page 200 high holds six. Red: \cf1. }
+  CPageHead = '{\rtf1{\colortbl;\red255\green0\blue0;}\fs20\sl-480\slmult0 ';
+  CLine = '\pard\fs20\sl-480\slmult0 ';
+
+procedure TTyRichPrintTest.ManualPageBreakEndsThePage;
+begin
+  AssertEquals('one page without a break', 'R',
+    Paginate(CPageHead + 'one\par\cf1 two\par three}', 320, 200));
+  AssertEquals('the page ends after the line of the break', '-R',
+    Paginate(CPageHead + 'one\page\par\cf1 two\par three}', 320, 200));
+  AssertEquals('a break before the text of its line goes before the line', '-R',
+    Paginate(CPageHead + 'one\par\page\cf1 two\par three}', 320, 200));
+  AssertEquals('a break inside a paragraph, after a line', '-R',
+    Paginate(CPageHead + 'one\page\line\cf1 two}', 320, 200));
+  AssertEquals('a break inside a paragraph, before a line', '-R',
+    Paginate(CPageHead + 'one\line\page\cf1 two}', 320, 200));
+  AssertEquals('a paragraph of its own (Word: \par \page \par)', '-R',
+    Paginate(CPageHead + 'one\par\page\par\cf1 two}', 320, 200));
+  AssertEquals('before a table', '-R',
+    Paginate(CPageHead + 'one\page\par\trowd\cellx3000\pard\intbl\cf1 a\cell\row}', 320, 200));
+end;
+
+procedure TTyRichPrintTest.PageBreakBeforeStartsAPage;
+begin
+  AssertEquals('\pagebb', '-R',
+    Paginate(CPageHead + 'one\par\pagebb\cf1 two\par' + CLine + 'three}', 320, 200));
+  AssertEquals('\pagebb0 asks nothing', 'R',
+    Paginate(CPageHead + 'one\par\pagebb0\cf1 two}', 320, 200));
+end;
+
+procedure TTyRichPrintTest.KeepWithNextMovesTheParagraph;
+const
+  CFive = 'a\par b\par c\par d\par e\par ';
+begin
+  // the heading would be the last line of page 1, the body the first of page 2
+  AssertEquals('without \keepn', 'R-',
+    Paginate(CPageHead + CFive + '\cf1 heading\par' + CLine + '\cf0 body}', 320, 200));
+  AssertEquals('\keepn: with the next paragraph', '-R',
+    Paginate(CPageHead + CFive + '\keepn\cf1 heading\par' + CLine + '\cf0 body}', 320, 200));
+  AssertEquals('a chain of \keepn moves together', '-R',
+    Paginate(CPageHead + 'a\par b\par c\par d\par\keepn\cf1 h1\par h2\par' + CLine +
+      '\cf0 body}', 320, 200));
+  AssertEquals('it stays when the group fits', 'R',
+    Paginate(CPageHead + 'a\par b\par c\par\keepn\cf1 heading\par' + CLine + '\cf0 body}',
+      320, 200));
+  AssertEquals('the last paragraph has no next one', 'R',
+    Paginate(CPageHead + CFive + '\keepn\cf1 heading}', 320, 200));
+end;
+
+procedure TTyRichPrintTest.KeepTogetherMovesTheParagraph;
+const
+  CFive = 'a\par b\par c\par d\par e\par ';
+begin
+  AssertEquals('without \keep the paragraph is split', 'RR',
+    Paginate(CPageHead + CFive + '\cf1 one\line two}', 320, 200));
+  AssertEquals('\keep: whole on the next page', '-R',
+    Paginate(CPageHead + CFive + '\keep\cf1 one\line two}', 320, 200));
+  AssertEquals('taller than a page: split as before', 'RR',
+    Paginate(CPageHead + 'a\par\keep\cf1 1\line 2\line 3\line 4\line 5\line 6\line 7}',
+      320, 200));
+end;
+
+procedure TTyRichPrintTest.PageBreaksThatChangeNothing;
+begin
+  AssertEquals('a break at the very start makes no empty page', 'R',
+    Paginate(CPageHead + '\page\cf1 one\par two}', 320, 200));
+  AssertEquals('\pagebb on the first paragraph', 'R',
+    Paginate(CPageHead + '\pagebb\cf1 one\par' + CLine + 'two}', 320, 200));
+  AssertEquals('two breaks in a row are one break', '-R',
+    Paginate(CPageHead + 'one\par\page\page\cf1 two}', 320, 200));
+  AssertEquals('a break and a \pagebb are one break', '-R',
+    Paginate(CPageHead + 'one\page\par\pagebb\cf1 two}', 320, 200));
+  AssertEquals('a break at the end of the document makes no empty page', 'R',
+    Paginate(CPageHead + '\cf1 one\page}', 320, 200));
+  AssertEquals('ignored inside a table cell, as Word does', 'R',
+    Paginate(CPageHead + '\trowd\cellx3000\pard\intbl\fs20\sl-480\slmult0\cf1 a\page b' +
+      '\cell\row\trowd\cellx3000\pard\intbl\pagebb\fs20\sl-480\slmult0 c\cell\row}',
+      320, 200));
+end;
+
+procedure TTyRichPrintTest.PageBreakBeforeTallerThanAPage;
+var
+  s: RawByteString;
+  i: Integer;
+begin
+  s := CPageHead + 'one\par\pagebb\cf1 ';
+  for i := 1 to 13 do s := s + IntToStr(i) + '\line ';
+  s := s + 'end}';
+  // 14 lines of six a page after the first page
+  AssertEquals('-RRR', Paginate(s, 320, 200));
 end;
 
 initialization
