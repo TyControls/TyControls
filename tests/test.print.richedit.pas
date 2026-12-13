@@ -49,13 +49,58 @@ type
     procedure PageBreaksThatChangeNothing;
     procedure PageBreakBeforeTallerThanAPage;
     procedure LongParagraphPrintsWhole;
+    procedure NoPrinterRaisesBeforeAnyLayout;
+    procedure CancelWhileCountingPrintsNothing;
+    procedure CancelDuringTheJobAbortsIt;
   end;
 
 implementation
 
 uses
-  Printers, Graphics, Types, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
+  Printers, Graphics, Types, Dialogs, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
   tyControls.Print.RichEdit.Preview, test.print.fakeprinter;
+
+type
+  { The printer component with its seams answered: no dialog, no progress window. }
+  TProbePrinter = class(TTyRichEditPrinter)
+  public
+    Layouts, Dialogs, CancelAt: Integer;
+    CancelWhen: TTyRichPrintStage;
+    Cancels, Answer: Boolean;
+    Range: TPrintRange;
+    FromPage, ToPage: Integer;
+    Seen: string;
+  protected
+    function NewPages(const ASheet: TTyRichPrintSheet; ASelection: Boolean): TTyRichPrintPages; override;
+    function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; override;
+    function ExecutePrintDialog: Boolean; override;
+  end;
+
+function TProbePrinter.NewPages(const ASheet: TTyRichPrintSheet;
+  ASelection: Boolean): TTyRichPrintPages;
+begin
+  Inc(Layouts);
+  Result := inherited NewPages(ASheet, ASelection);
+end;
+
+function TProbePrinter.Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean;
+begin
+  if AStage = rpsCounting then Seen := Seen + Format('C%d ', [ADone])
+  else Seen := Seen + Format('P%d/%d ', [ADone, ATotal]);
+  Result := not (Cancels and (AStage = CancelWhen) and (ADone >= CancelAt));
+end;
+
+function TProbePrinter.ExecutePrintDialog: Boolean;
+begin
+  Inc(Dialogs);
+  PrintDialog.PrintRange := Range;
+  if Range = prPageNums then
+  begin
+    PrintDialog.FromPage := FromPage;
+    PrintDialog.ToPage := ToPage;
+  end;
+  Result := Answer;
+end;
 
 procedure TTyRichPrintTest.SetUp;
 begin
@@ -630,6 +675,103 @@ begin
     AssertEquals(CRichMaxParaLayoutChars, block.ShownChars);
   finally
     block.Release;
+  end;
+end;
+
+const
+  CFourPages = '{\rtf1 one\page\par two\page\par three\page\par four}';
+
+procedure TTyRichPrintTest.NoPrinterRaisesBeforeAnyLayout;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+begin
+  Load(CFourPages);
+  fake := NewEmptyFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    job.RichEdit := R;
+    job.Answer := True;
+    try
+      job.Print;
+      Fail('no printer');
+    except
+      on EPrinter do ;
+    end;
+    AssertEquals('no pages laid out', 0, job.Layouts);
+    AssertEquals('no dialog', 0, job.Dialogs);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+procedure TTyRichPrintTest.CancelWhileCountingPrintsNothing;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  canvas: TMemoryPrinterCanvas;
+begin
+  Load(CFourPages);
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    canvas := TMemoryPrinterCanvas(fake.Canvas);
+    job.RichEdit := R;
+    job.Answer := True;
+    job.Cancels := True;
+    job.CancelWhen := rpsCounting;
+    job.CancelAt := 2;
+    AssertFalse('cancelled', job.Print);
+    AssertEquals('counting reported', 'C1 C2 ', job.Seen);
+    AssertEquals('no print dialog after a cancel', 0, job.Dialogs);
+    AssertEquals('nothing printed', 0, canvas.Started);
+    AssertFalse(fake.Printing);
+    AssertFalse('the document is free again', R.Document.Saving);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+procedure TTyRichPrintTest.CancelDuringTheJobAbortsIt;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  canvas: TMemoryPrinterCanvas;
+begin
+  Load(CFourPages);
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    fake.Title := 'saved';
+    canvas := TMemoryPrinterCanvas(fake.Canvas);
+    job.RichEdit := R;
+    job.Title := 'job';
+    job.Answer := True;
+    job.Range := prAllPages;
+    job.Cancels := True;
+    job.CancelWhen := rpsPrinting;
+    job.CancelAt := 2;
+    AssertFalse('cancelled', job.Print);
+    AssertEquals('C1 C2 C3 C4 P1/4 P2/4 ', job.Seen);
+    AssertEquals('two pages started', 2, canvas.Started);
+    AssertTrue('the job aborted', canvas.WasAborted);
+    AssertEquals(1, canvas.Finished);
+    AssertFalse(fake.Printing);
+    AssertEquals('title put back', 'saved', fake.Title);
+    AssertFalse(R.Document.Saving);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
   end;
 end;
 

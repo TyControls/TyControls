@@ -5,6 +5,10 @@ msgstr "Content-Type: text/plain; charset=UTF-8"
 msgid "A print job is already in progress."
 msgstr ""
 
+#: tycontrols.print.strconsts.rsprncancelled
+msgid "Printing was cancelled."
+msgstr ""
+
 #: tycontrols.print.strconsts.rsprncannotuse
 #, object-pascal-format
 msgid "The printer \"%s\" cannot be used. %s"
@@ -16,6 +20,11 @@ msgstr ""
 
 #: tycontrols.print.strconsts.rsprncopiessection
 msgid "Copies"
+msgstr ""
+
+#: tycontrols.print.strconsts.rsprncountingpages
+#, object-pascal-format
+msgid "Counting pages... %d"
 msgstr ""
 
 #: tycontrols.print.strconsts.rsprnfilename
@@ -171,6 +180,11 @@ msgstr ""
 
 #: tycontrols.print.strconsts.rsprnprintersetuptitle
 msgid "Printer Setup"
+msgstr ""
+
+#: tycontrols.print.strconsts.rsprnprintingpage
+#, object-pascal-format
+msgid "Printing page %d of %d"
 msgstr ""
 
 #: tycontrols.print.strconsts.rsprnprinttitle

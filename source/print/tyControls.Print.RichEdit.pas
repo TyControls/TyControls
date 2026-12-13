@@ -16,6 +16,16 @@ type
     Page numbers start at 1. The document is read-only for the duration. }
   TTyRichPageEvent = procedure(ANumber: Integer; APage: TBGRABitmap) of object;
 
+  { Counting the pages, or sending them to the printer. }
+  TTyRichPrintStage = (rpsCounting, rpsPrinting);
+  { Asked after each page counted or sent: ADone pages so far, ATotal the pages a job sends
+    (0 while counting). ACancel True stops: counting or the job ends with
+    ETyRichPrintCancelled, a job aborted on the printer (Printer.Abort). }
+  TTyRichPrintProgressEvent = procedure(Sender: TObject; AStage: TTyRichPrintStage;
+    ADone, ATotal: Integer; var ACancel: Boolean) of object;
+  { The user cancelled counting or printing (an EAbort: silent where nobody catches it). }
+  ETyRichPrintCancelled = class(EAbort);
+
   { A short-lived print layout. The editor must outlive it. Holds the document
     read-only, or owns an independent copy of just its selection. Only the
     paragraph and vertical offset at each page break are kept between calls. }
@@ -33,6 +43,7 @@ type
     FCaretPage, FPageCount: Integer;
     FTable: TTyRichTable;
     FTableZoom: Single;
+    FOnProgress: TTyRichPrintProgressEvent;
     function PrintZoom(APara: Integer): Single;
     procedure PageBreaks(ABlock: TTyBlockLayout; out ABreaks: TIntegerDynArray;
       out AAfter: Boolean);
@@ -51,6 +62,10 @@ type
     procedure Print(const ACaption: string; AFirst, ALast: Integer; const ADestination: TRect);
     property PageCount: Integer read GetPageCount;
     property CaretPage: Integer read GetCaretPage;
+    { See TTyRichPrintProgressEvent. }
+    property OnProgress: TTyRichPrintProgressEvent read FOnProgress write FOnProgress;
+    { Calls OnProgress; raises ETyRichPrintCancelled when it cancels. }
+    procedure Report(AStage: TTyRichPrintStage; ADone, ATotal: Integer);
   end;
 
   TTyRichEditPrintHelper = class helper for TTyCustomRichEdit
@@ -313,6 +328,7 @@ var
       if number > Length(FStarts) then SetLength(FStarts, Max(16, 2 * Length(FStarts)));
       FStarts[number - 1].Para := para;
       FStarts[number - 1].Offset := offset;
+      if number > 1 then Report(rpsCounting, number - 1, 0);
     end;
   end;
 
@@ -430,10 +446,24 @@ begin
       end;
     end;
     if Assigned(APage) then APage(number, page)
-    else FPageCount := number;
+    else
+    begin
+      Report(rpsCounting, number, 0);
+      FPageCount := number;
+    end;
   finally
     page.Free;
   end;
+end;
+
+procedure TTyRichPrintPages.Report(AStage: TTyRichPrintStage; ADone, ATotal: Integer);
+var
+  cancel: Boolean;
+begin
+  if not Assigned(FOnProgress) then Exit;
+  cancel := False;
+  FOnProgress(Self, AStage, ADone, ATotal, cancel);
+  if cancel then raise ETyRichPrintCancelled.Create(rsPrnCancelled);
 end;
 
 function TTyRichPrintPages.GetPageCount: Integer;
@@ -481,6 +511,8 @@ type
     Device: TPrinter;
     Destination: TRect;
     FirstPage: Integer;
+    Pages: TTyRichPrintPages;
+    Done, Total: Integer;
     procedure Page(ANumber: Integer; APage: TBGRABitmap);
     procedure Run(const ACaption: string; AFirst, ALast: Integer;
       APages: TTyRichPrintPages; AEdit: TTyCustomRichEdit);
@@ -490,6 +522,9 @@ procedure TPrintJob.Page(ANumber: Integer; APage: TBGRABitmap);
 begin
   if ANumber > FirstPage then Device.NewPage;
   APage.Draw(Device.Canvas, Destination, True);
+  Inc(Done);
+  { A cancel raises here, between pages: Run aborts the job. }
+  if Assigned(Pages) then Pages.Report(rpsPrinting, Done, Total);
 end;
 
 procedure TPrintJob.Run(const ACaption: string; AFirst, ALast: Integer;
@@ -504,6 +539,9 @@ begin
     raise EPrinter.Create(rsPrnNoPrinter);
   if Device.Printing then raise EPrinter.Create(rsPrnBusy);
   FirstPage := AFirst;
+  Pages := APages;
+  Done := 0;
+  Total := ALast - AFirst + 1;
   savedTitle := Device.Title;
   try
     Device.Title := ACaption;

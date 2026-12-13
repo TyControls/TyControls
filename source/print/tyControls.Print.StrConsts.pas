@@ -38,6 +38,11 @@ resourcestring
   rsPrnPageAction = 'Page Setup...';
   rsPrnNoDevicePreview = 'Preview only';
   rsPrnInvalidMargins = 'The margins leave no room for text. Check Page Setup.';
+  rsPrnCancelled = 'Printing was cancelled.';
+  { The progress dialog while the pages are counted: the pages found so far. }
+  rsPrnCountingPages = 'Counting pages... %d';
+  { The progress dialog while printing: the page sent and the pages to send. }
+  rsPrnPrintingPage = 'Printing page %d of %d';
   // --- Printer rows ---
   rsPrnName      = 'Name:';
   rsPrnStatus    = 'Status:';

@@ -10,7 +10,7 @@ interface
 
 uses
   Classes, SysUtils, Types, tyControls.Component, tyControls.RichEdit, tyControls.Painter,
-  tyControls.Print.Dialogs, tyControls.Print.RichEdit;
+  tyControls.Dialogs.Progress, tyControls.Print.Dialogs, tyControls.Print.RichEdit;
 
 type
   TTyRichPrintSheet = record
@@ -30,13 +30,28 @@ type
     FPageDialog: TTyPageSetupDialog;
     FPrintDialog: TTyPrintDialog;
     FPrinterDialog: TTyPrinterSetupDialog;
+    FProgress: TTyProgressDialog;
+    FProgressTick: QWord;
     procedure SetRichEdit(AValue: TTyCustomRichEdit);
+    procedure PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
+      ADone, ATotal: Integer; var ACancel: Boolean);
+    { The end of counting or printing: the progress dialog goes. }
+    procedure EndProgress;
     function GetPageDialog: TTyPageSetupDialog;
-    function NewPages(const ASheet: TTyRichPrintSheet; ASelection: Boolean): TTyRichPrintPages;
     function PrintFrom(const ASheet: TTyRichPrintSheet; APages: TTyRichPrintPages;
+      ACurrent: Integer): Boolean;
+    function PrintPages(const ASheet: TTyRichPrintSheet; APages: TTyRichPrintPages;
       ACurrent: Integer): Boolean;
   protected
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    { The pages of the rich edit (or of its selection) for ASheet's body. }
+    function NewPages(const ASheet: TTyRichPrintSheet; ASelection: Boolean): TTyRichPrintPages; virtual;
+    { Progress of counting the pages and of sending them (TTyRichPrintProgressEvent); False
+      cancels. The default shows the package's progress dialog, with Cancel, once the work has
+      taken half a second. }
+    function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; virtual;
+    { Shows PrintDialog; True when the user chose to print. }
+    function ExecutePrintDialog: Boolean; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     function Sheet: TTyRichPrintSheet;
@@ -182,9 +197,35 @@ function TTyRichEditPrinter.NewPages(const ASheet: TTyRichPrintSheet;
 begin
   Result := TTyRichPrintPages.Create(FEdit, ASheet.Content.Width, ASheet.Content.Height,
     ASheet.PPI, ASelection);
+  Result.OnProgress := @PagesProgress;
+end;
+
+procedure TTyRichEditPrinter.PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
+  ADone, ATotal: Integer; var ACancel: Boolean);
+begin
+  ACancel := not Progress(AStage, ADone, ATotal);
+end;
+
+procedure TTyRichEditPrinter.EndProgress;
+begin
+  FProgressTick := 0;
+  if FProgress = nil then Exit;
+  FProgress.Close;
+  FreeAndNil(FProgress);
 end;
 
 function TTyRichEditPrinter.PrintFrom(const ASheet: TTyRichPrintSheet;
+  APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
+begin
+  try
+    Result := PrintPages(ASheet, APages, ACurrent);
+  except
+    on ETyRichPrintCancelled do Result := False;
+  end;
+  EndProgress;
+end;
+
+function TTyRichEditPrinter.PrintPages(const ASheet: TTyRichPrintSheet;
   APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
 var
   target: TTyRichPrintSheet;
@@ -200,7 +241,7 @@ begin
   FPrintDialog.FromPage := 1;
   FPrintDialog.ToPage := APages.PageCount;
   FPrintDialog.PrintRange := prAllPages;
-  if not FPrintDialog.Execute then Exit;
+  if not ExecutePrintDialog then Exit;
   { Properties in the print dialog can change paper or orientation. Reflow on
     that device, and check the chosen range again BEFORE opening a print job. }
   target := Sheet;
@@ -233,17 +274,50 @@ begin
   end;
 end;
 
+function TTyRichEditPrinter.Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean;
+begin
+  if FProgressTick = 0 then FProgressTick := GetTickCount64;
+  if FProgress = nil then
+  begin
+    // short work shows no window
+    if GetTickCount64 - FProgressTick < 500 then Exit(True);
+    FProgress := TTyProgressDialog.Create(Self);
+    if FTitle <> '' then FProgress.Caption := FTitle else FProgress.Caption := rsPrnPrintTitle;
+    FProgress.Cancelable := True;
+    FProgress.Show;
+  end;
+  if AStage = rpsPrinting then
+  begin
+    FProgress.Max := Max(1, ATotal);
+    FProgress.SetProgress(ADone, Format(rsPrnPrintingPage, [ADone, ATotal]));
+  end
+  else
+  begin
+    FProgress.Max := 100;
+    FProgress.SetProgress(0, Format(rsPrnCountingPages, [ADone]));
+  end;
+  Result := not FProgress.Cancelled;
+end;
+
+function TTyRichEditPrinter.ExecutePrintDialog: Boolean;
+begin
+  Result := FPrintDialog.Execute;
+end;
+
 function TTyRichEditPrinter.Print: Boolean;
 var
   settings: TTyRichPrintSheet;
   pages: TTyRichPrintPages;
 begin
   settings := Sheet;
+  { No printer: say so before any page is laid out. }
+  if not settings.CanPrint then raise EPrinter.Create(rsPrnNoPrinter);
   pages := NewPages(settings, False);
   try
     Result := PrintFrom(settings, pages, 0);
   finally
     pages.Free;
+    EndProgress;
   end;
 end;
 
@@ -626,8 +700,14 @@ begin
       if FJob.PrintFrom(FSheet, FPages, FCurrent) then ModalResult := mrOK;
     end;
   except
-    on E: Exception do TyMessageDlg(E.Message, mtError, [mbOK]);
+    on EAbort do FJob.EndProgress;   // cancelled: the pages before stay
+    on E: Exception do
+    begin
+      FJob.EndProgress;
+      TyMessageDlg(E.Message, mtError, [mbOK]);
+    end;
   end;
+  FJob.EndProgress;
 end;
 
 procedure TRichPreview.KeyDown(var Key: Word; Shift: TShiftState);
@@ -666,7 +746,15 @@ function TTyRichEditPrinter.Preview: Boolean;
 var
   form: TRichPreview;
 begin
-  form := TRichPreview.CreateFor(Self);
+  try
+    try
+      form := TRichPreview.CreateFor(Self);
+    except
+      on ETyRichPrintCancelled do Exit(False);
+    end;
+  finally
+    EndProgress;
+  end;
   try
     Result := form.ShowModal = mrOK;
   finally

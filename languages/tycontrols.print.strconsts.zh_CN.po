@@ -58,6 +58,18 @@ msgstr "仅预览"
 msgid "The margins leave no room for text. Check Page Setup."
 msgstr "页边距过大，没有空间容纳正文。请检查页面设置。"
 
+#: tycontrols.print.strconsts.rsprncancelled
+msgid "Printing was cancelled."
+msgstr "打印已取消。"
+
+#: tycontrols.print.strconsts.rsprncountingpages
+msgid "Counting pages... %d"
+msgstr "正在计算页数... %d"
+
+#: tycontrols.print.strconsts.rsprnprintingpage
+msgid "Printing page %d of %d"
+msgstr "正在打印第 %d 页，共 %d 页"
+
 #: tycontrols.print.strconsts.rsprnbusy
 msgid "A print job is already in progress."
 msgstr "已有打印任务在进行。"
