@@ -996,6 +996,9 @@ begin
           FTree.Width := Px(190);
           FTree.ShowPlaces := True;       { #245; before the event is wired: this rebuilds the top level }
           FTree.ShowHidden := ofForceShowHidden in FOptions;
+          { #551: the tree follows the list into a folder under a hidden one (AppData, a
+            dot folder), showing the hidden folders on that path and no others. }
+          FTree.RevealHiddenOnPath := True;
           FTree.OnPathChange := @TreePathChange;
         end;
         pane := FTree;

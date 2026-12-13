@@ -28,7 +28,9 @@ unit test.shelltreeview;
   navigates the visible tree (like the template's RevealPath), so with
   ShowHidden=False that hidden ancestor is never enumerated and the temp subtree
   cannot be reached. Every test that must navigate to the temp root therefore sets
-  ShowHidden:=True first. }
+  ShowHidden:=True first. (RevealHiddenOnPath, #551, would show only the hidden folders on
+  the path; the #551 tests scope the tree with Root instead and make their own hidden
+  folders.) }
 {$mode objfpc}{$H+}
 interface
 
@@ -126,6 +128,18 @@ type
       naming the wrong cause. The message must be about the shell tree, not about
       a node insertion. }
     procedure TestItemsAreRefusedBecauseThisTreeOwnsItsData;
+    { #551: a hidden folder on the path, default options (LCL's contract) and revealed. }
+    procedure TestUnderAHiddenFolderIsUnreachableByDefault;
+    procedure TestAHiddenFolderItselfIsUnreachableByDefault;
+    procedure TestAMissingPathIsNoSuchPathAndMovesNothing;
+    procedure TestRevealShowsTheHiddenFolderOnThePathAndNoOther;
+    procedure TestRevealReachesAHiddenFolderAnEmptyLookingFolderHolds;
+    procedure TestRevealReadsAgainAFolderAlreadyOpen;
+    procedure TestRevealSurvivesUpdateViewRefreshAndReopening;
+    procedure TestRevealKeepsOnlyThePathWhenShowHiddenGoesOff;
+    procedure TestRevealLeftBehindGoesAtTheNextRead;
+    procedure TestRevealReachesAHiddenFolderInsideAHiddenOne;
+    procedure TestRevealIsNotWrittenAtItsDefault;
   end;
 
 implementation
@@ -141,6 +155,20 @@ begin
   Result := SameFileName(ExcludeTrailingPathDelimiter(A),
                          ExcludeTrailingPathDelimiter(B))
             or SameFileName(A, B);
+end;
+
+{ #551: a hidden folder AName under AParent, made for the test: a dot name on Unix, the
+  hidden attribute on Windows. Returns its path. }
+function MakeHiddenDir(const AParent, AName: string): string;
+begin
+  {$IFDEF MSWINDOWS}
+  Result := AppendPathDelim(AParent) + AName;
+  ForceDirectoriesUTF8(Result);
+  FileSetAttrUTF8(Result, faHidden);
+  {$ELSE}
+  Result := AppendPathDelim(AParent) + '.' + AName;
+  ForceDirectoriesUTF8(Result);
+  {$ENDIF}
 end;
 
 { The display basename of a directory path (the last component). }
@@ -705,6 +733,220 @@ begin
   FTree.Invalidations := 0;
   FTree.PopulateRoots;
   AssertEquals('discard the old branch and seed the roots', 1, FTree.Invalidations);
+end;
+
+{ #551. LCL's TShellTreeView.SetPath raises EInvalidPath for a path with a hidden folder
+  below its Root unless otHidden is set; this tree, by default, does not reach it either:
+  SelectPath says speUnreachable and the Directory write raises. The tree is scoped to the
+  test's own folder, so nothing above it (AppData on Windows) is in the way. }
+procedure TShellTreeViewTest.TestUnderAHiddenFolderIsUnreachableByDefault;
+var
+  hid, inner: string;
+  raised: Boolean;
+begin
+  hid := MakeHiddenDir(FRoot, 'hid');
+  inner := AppendPathDelim(hid) + 'inner';
+  ForceDirectoriesUTF8(inner);
+  FTree.Root := FRoot;
+  AssertFalse('default: not reached', FTree.SelectPath(inner));
+  AssertEquals('unreachable', Ord(speUnreachable), Ord(FTree.LastPathError));
+  AssertTrue('the focus stays on the deepest folder it could show',
+    SamePath(FTree.SelectedPath, FRoot));
+  AssertFalse('the hidden folder is not listed', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  raised := False;
+  try
+    FTree.Directory := inner;
+  except
+    on ETyShellInvalidPath do raised := True;
+  end;
+  AssertTrue('a Directory write raises, as LCL''s SetPath does', raised);
+end;
+
+procedure TShellTreeViewTest.TestAHiddenFolderItselfIsUnreachableByDefault;
+var
+  hid: string;
+begin
+  hid := MakeHiddenDir(FRoot, 'hid');
+  FTree.Root := FRoot;
+  AssertFalse('default: not reached', FTree.SelectPath(hid));
+  AssertEquals('unreachable', Ord(speUnreachable), Ord(FTree.LastPathError));
+  FTree.RevealHiddenOnPath := True;
+  AssertTrue('revealed: reached', FTree.SelectPath(hid));
+  AssertTrue(SamePath(FTree.SelectedPath, hid));
+end;
+
+procedure TShellTreeViewTest.TestAMissingPathIsNoSuchPathAndMovesNothing;
+var
+  missing: string;
+  reveal: Boolean;
+begin
+  missing := AppendPathDelim(FRoot) + 'no-such-folder';
+  for reveal := False to True do
+  begin
+    FTree.RevealHiddenOnPath := reveal;
+    FTree.Root := FRoot;
+    AssertTrue('setup', FTree.SelectPath(FDirA));
+    AssertFalse('not reached', FTree.SelectPath(missing));
+    AssertEquals('no such path', Ord(speNoSuchPath), Ord(FTree.LastPathError));
+    AssertTrue('the selection did not move', SamePath(FTree.SelectedPath, FDirA));
+  end;
+end;
+
+procedure TShellTreeViewTest.TestRevealShowsTheHiddenFolderOnThePathAndNoOther;
+var
+  hid, sib, inner: string;
+begin
+  hid := MakeHiddenDir(FRoot, 'hid');
+  sib := MakeHiddenDir(FRoot, 'sib');
+  inner := AppendPathDelim(hid) + 'inner';
+  ForceDirectoriesUTF8(inner);
+  FTree.RevealHiddenOnPath := True;
+  FTree.Root := FRoot;
+  AssertTrue('reached', FTree.SelectPath(inner));
+  AssertEquals(Ord(speNone), Ord(FTree.LastPathError));
+  AssertTrue('selected', SamePath(FTree.SelectedPath, inner));
+  AssertTrue('the hidden folder on the path is listed', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  AssertFalse('its hidden sibling is not', ChildHasBaseName(FTree.GetFirst, BaseNameOf(sib)));
+  AssertTrue('the visible ones are', ChildHasBaseName(FTree.GetFirst, 'a'));
+  AssertFalse('ShowHidden stays off', FTree.ShowHidden);
+  FTree.Directory := FDirA;
+  FTree.Directory := inner;   { no exception }
+  AssertTrue('Directory reads it back', SamePath(FTree.Directory, inner));
+end;
+
+{ A folder whose only entry is a hidden folder got no arrow when its node was made, before
+  the path was asked for; the walk must still open it. }
+procedure TShellTreeViewTest.TestRevealReachesAHiddenFolderAnEmptyLookingFolderHolds;
+var
+  plain, only: string;
+begin
+  FTree.RevealHiddenOnPath := True;
+  FTree.Root := FRoot;
+  AssertTrue('setup', FTree.SelectPath(FDirA));
+  plain := AppendPathDelim(FRoot) + 'plain';
+  ForceDirectoriesUTF8(plain);
+  only := MakeHiddenDir(plain, 'only');
+  FTree.UpdateView;   { plain's node is made now, while the revealed path is elsewhere }
+  AssertTrue('setup: plain is listed', ChildHasBaseName(FTree.GetFirst, 'plain'));
+  AssertTrue('setup', FTree.SelectPath(FDirA));
+  AssertTrue('reached', FTree.SelectPath(only));
+  AssertTrue(SamePath(FTree.SelectedPath, only));
+end;
+
+{ The hidden folder on the selected path stays listed when its folder is read again, and
+  its hidden sibling stays out. }
+procedure TShellTreeViewTest.TestRevealSurvivesUpdateViewRefreshAndReopening;
+var
+  hid, sib, inner: string;
+begin
+  hid := MakeHiddenDir(FRoot, 'hid');
+  sib := MakeHiddenDir(FRoot, 'sib');
+  inner := AppendPathDelim(hid) + 'inner';
+  ForceDirectoriesUTF8(inner);
+  FTree.RevealHiddenOnPath := True;
+  FTree.Root := FRoot;
+  AssertTrue('setup', FTree.SelectPath(inner));
+  FTree.UpdateView;
+  AssertTrue('still selected after UpdateView', SamePath(FTree.SelectedPath, inner));
+  AssertTrue('listed after UpdateView', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  AssertFalse('sibling out after UpdateView', ChildHasBaseName(FTree.GetFirst, BaseNameOf(sib)));
+  FTree.Refresh(FTree.GetFirst);
+  AssertTrue('listed after Refresh', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  FTree.Expanded[FTree.GetFirst] := False;
+  FTree.Expanded[FTree.GetFirst] := True;
+  AssertTrue('listed after closing and opening', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  AssertFalse('sibling out after closing and opening',
+    ChildHasBaseName(FTree.GetFirst, BaseNameOf(sib)));
+end;
+
+{ ShowHidden on, then off again while standing in the hidden folder: only the path stays. }
+procedure TShellTreeViewTest.TestRevealKeepsOnlyThePathWhenShowHiddenGoesOff;
+var
+  hid, sib, inner: string;
+begin
+  hid := MakeHiddenDir(FRoot, 'hid');
+  sib := MakeHiddenDir(FRoot, 'sib');
+  inner := AppendPathDelim(hid) + 'inner';
+  ForceDirectoriesUTF8(inner);
+  FTree.RevealHiddenOnPath := True;
+  FTree.ShowHidden := True;
+  FTree.Root := FRoot;
+  AssertTrue('setup', FTree.SelectPath(inner));
+  AssertTrue('setup: the sibling with ShowHidden', ChildHasBaseName(FTree.GetFirst, BaseNameOf(sib)));
+  FTree.ShowHidden := False;
+  AssertTrue('still selected', SamePath(FTree.SelectedPath, inner));
+  AssertTrue('the path stays', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  AssertFalse('the sibling goes', ChildHasBaseName(FTree.GetFirst, BaseNameOf(sib)));
+end;
+
+{ Once a path elsewhere is selected and the folder read again, the hidden folder goes; it
+  comes back when it is selected again. }
+procedure TShellTreeViewTest.TestRevealLeftBehindGoesAtTheNextRead;
+var
+  hid, inner: string;
+begin
+  hid := MakeHiddenDir(FRoot, 'hid');
+  inner := AppendPathDelim(hid) + 'inner';
+  ForceDirectoriesUTF8(inner);
+  FTree.RevealHiddenOnPath := True;
+  FTree.Root := FRoot;
+  AssertTrue('setup', FTree.SelectPath(inner));
+  AssertTrue('setup', FTree.SelectPath(FDirA));
+  AssertTrue('not read again yet: still there', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  FTree.UpdateView;
+  AssertFalse('read again: gone', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  AssertTrue('selected again: back', FTree.SelectPath(inner));
+end;
+
+procedure TShellTreeViewTest.TestRevealReachesAHiddenFolderInsideAHiddenOne;
+var
+  hid, deep: string;
+begin
+  hid := MakeHiddenDir(FRoot, 'hid');
+  deep := MakeHiddenDir(hid, 'deep');
+  FTree.RevealHiddenOnPath := True;
+  FTree.Root := FRoot;
+  AssertTrue('reached', FTree.SelectPath(deep));
+  AssertTrue(SamePath(FTree.SelectedPath, deep));
+end;
+
+procedure TShellTreeViewTest.TestRevealIsNotWrittenAtItsDefault;
+var
+  ms: TMemoryStream;
+  s: string;
+begin
+  ms := TMemoryStream.Create;
+  try
+    ms.WriteComponent(FTree);
+    SetLength(s, ms.Size);
+    Move(ms.Memory^, s[1], ms.Size);
+    AssertEquals('not written at its default', 0, Pos('RevealHiddenOnPath', s));
+    FTree.RevealHiddenOnPath := True;
+    ms.Clear;
+    ms.WriteComponent(FTree);
+    SetLength(s, ms.Size);
+    Move(ms.Memory^, s[1], ms.Size);
+    AssertTrue('written when True', Pos('RevealHiddenOnPath', s) > 0);
+  finally
+    ms.Free;
+  end;
+end;
+
+{ The folder above the hidden one was open (read without it) before the path was asked for. }
+procedure TShellTreeViewTest.TestRevealReadsAgainAFolderAlreadyOpen;
+var
+  hid, inner: string;
+begin
+  hid := MakeHiddenDir(FRoot, 'hid');
+  inner := AppendPathDelim(hid) + 'inner';
+  ForceDirectoriesUTF8(inner);
+  FTree.RevealHiddenOnPath := True;
+  FTree.ExpandCollapseMode := ecmKeepChildren;
+  FTree.Root := FRoot;
+  AssertTrue('setup', FTree.SelectPath(FDirA));
+  AssertFalse('setup: read without it', ChildHasBaseName(FTree.GetFirst, BaseNameOf(hid)));
+  AssertTrue('reached', FTree.SelectPath(inner));
+  AssertTrue(SamePath(FTree.SelectedPath, inner));
 end;
 
 initialization

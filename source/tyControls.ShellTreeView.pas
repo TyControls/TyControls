@@ -178,6 +178,18 @@ type
     FAutoRefresh:    Boolean;
     FNotifier:       TTyShellChangeNotifier;
     FAutoContextMenus: Boolean;                { #447 }
+    { #551: RevealHiddenOnPath, and the path the last SelectPath went to with it on. The
+      hidden folders on that path (and only those) are listed while ShowHidden is off. }
+    FRevealHidden:   Boolean;
+    FRevealPath:     string;
+    { #551: APath is a folder strictly above FRevealPath (so its next folder down the path
+      is listed even when hidden); OnRevealPath: APath is FRevealPath or above it. }
+    function  IsRevealAncestor(const APath: string): Boolean;
+    function  OnRevealPath(const APath: string): Boolean;
+    { Whether a node of APath gets an expand arrow: it holds an entry ObjectTypes keeps, or
+      a hidden folder on the revealed path. }
+    function  HasShownEntry(const APath: string): Boolean;
+    procedure SetRevealHidden(AValue: Boolean);
 
     { #446: the system picture of a node of APath; -1 while UseSystemIcons is off or the
       system has none. A top-level node is a drive, a place or the scoped Root: its own. }
@@ -447,6 +459,18 @@ type
       happened to be re-expanded. LCL refreshes on the same kind of write
       (TCustomShellTreeView.SetObjectTypes -> UpdateView, shellctrls.pas:687). }
     property ShowHidden: Boolean read FShowHidden write SetShowHidden default False;
+    { #551. Whether selecting a path (SelectPath, Directory, Path) shows the hidden folders on
+      the way to it -- a hidden ancestor, or a hidden folder that is the target itself -- while
+      ShowHidden is off. Only the folders on that path appear; their hidden siblings stay
+      hidden, as in the navigation pane of Windows Explorer. They stay listed until a path
+      elsewhere is selected and their folder is read again.
+
+      Default False: LCL's contract (TShellTreeView.SetPath raises EInvalidPath for a hidden
+      path unless otHidden is in ObjectTypes). Off, SelectPath returns False with
+      speUnreachable and Directory / Path raise ETyShellInvalidPath. The file dialogs turn it
+      on, so their tree follows the file list into a folder under a hidden one. }
+    property RevealHiddenOnPath: Boolean read FRevealHidden write SetRevealHidden
+      default False;
     { How a node's children are ordered. Default fstNone (LCL's default too,
       shellctrls.pas:140) = the raw filesystem order FindFirst produced, which is
       roughly alphabetical on NTFS and effectively arbitrary on ext4. fstCustom
@@ -653,6 +677,7 @@ type
     property Root;
     property ObjectTypes;
     property ShowHidden;
+    property RevealHiddenOnPath;
     property FileSortType;
     property ExpandCollapseMode;
     property UseBuiltinIcons;
@@ -914,7 +939,22 @@ var
   keep: TTyFsEntryArray;
   can: Boolean;
 begin
-  Result := TyFsReadDirectory(APath, TyShellTreeMask, FObjectTypes);
+  if IsRevealAncestor(APath) then
+  begin
+    { #551: a folder on the way to a revealed path. Its hidden entries are read too, and
+      only the one on the path is kept. }
+    Result := TyFsReadDirectory(APath, TyShellTreeMask, FObjectTypes + [fotHidden]);
+    n := 0;
+    for i := 0 to High(Result) do
+      if not Result[i].IsHidden or OnRevealPath(Result[i].FullPath) then
+      begin
+        Result[n] := Result[i];
+        Inc(n);
+      end;
+    SetLength(Result, n);
+  end
+  else
+    Result := TyFsReadDirectory(APath, TyShellTreeMask, FObjectTypes);
 
   { Per-entry veto. The common case (no handler) costs nothing. }
   if Assigned(FOnAddItem) then
@@ -1020,7 +1060,7 @@ begin
     ObjectTypes would keep. The probe stops at the first hit -- it never enumerates
     the children (that waits for the first expand). A FILE leaf is never probed:
     it has nothing below it and a disk touch per file node would be pure waste. }
-  if NodeIsDir(Node) and TyFsHasEntry(NodePath(Node), FObjectTypes) then
+  if NodeIsDir(Node) and HasShownEntry(NodePath(Node)) then
     Include(AStates, ivsHasChildren);
   { inherited LAST so an application handler sees -- and may change -- what the shell
     decided, rather than being overwritten by it. }
@@ -1477,8 +1517,21 @@ function TTyCustomShellTreeView.SelectPath(const APath: string): Boolean;
   end;
 
 var
-  target, cur: string;
-  node, child, match: PTyTreeNode;
+  target: string;
+
+  { The child of ANode on the way to target, or nil. }
+  function ChildToward(ANode: PTyTreeNode): PTyTreeNode;
+  begin
+    Result := GetFirstChild(ANode);
+    while Result <> nil do
+    begin
+      if IsSelfOrAncestor(ExcludeTrailingPathDelimiter(NodePath(Result)), target) then Exit;
+      Result := GetNextSibling(Result);
+    end;
+  end;
+
+var
+  node, match: PTyTreeNode;
 begin
   Result := False;
   FLastPathError := speEmptyPath;
@@ -1502,6 +1555,8 @@ begin
       Exit;
     end;
   end;
+  { #551: the hidden folders on the way to it are listed from now on. }
+  if FRevealHidden then FRevealPath := target;
 
   Inc(FBusy);   { we are about to hold node pointers across expands }
   BeginUpdate;
@@ -1529,20 +1584,19 @@ begin
     node := match;
     while not SameFileName(ExcludeTrailingPathDelimiter(NodePath(node)), target) do
     begin
+      { #551: a folder whose only entry is a hidden one on the revealed path was given no
+        arrow, and Expanded does nothing on a node without one. }
+      if IsRevealAncestor(NodePath(node)) then Include(node^.States, nsHasChildren);
       Expanded[node] := True;
-      match := nil;
-      child := GetFirstChild(node);
-      while child <> nil do
+      match := ChildToward(node);
+      if (match = nil) and (node^.ChildCount > 0) and IsRevealAncestor(NodePath(node)) then
       begin
-        cur := ExcludeTrailingPathDelimiter(NodePath(child));
-        if IsSelfOrAncestor(cur, target) then
-        begin
-          match := child;
-          Break;
-        end;
-        child := GetNextSibling(child);
+        { Its children were read before the path was revealed: read them again. }
+        ResetBranch(node);
+        Expanded[node] := True;
+        match := ChildToward(node);
       end;
-      if match = nil then Break;   { a segment is missing (permissions / case) }
+      if match = nil then Break;   { a segment is missing (permissions / case / hidden) }
       node := match;
     end;
 
@@ -1576,7 +1630,7 @@ begin
     node that does not carry it -- so re-stamp the arrow from the same cheap
     probe DoInitNode uses, or a later expand silently does nothing at all and
     every previously-expanded node comes back collapsed and empty. }
-  if NodeIsDir(ANode) and TyFsHasEntry(NodePath(ANode), FObjectTypes) then
+  if NodeIsDir(ANode) and HasShownEntry(NodePath(ANode)) then
     Include(ANode^.States, nsHasChildren)
   else
     Exclude(ANode^.States, nsHasChildren);
@@ -1845,6 +1899,39 @@ begin
   UpdateView;
 end;
 
+function TTyCustomShellTreeView.IsRevealAncestor(const APath: string): Boolean;
+var
+  base: string;
+begin
+  Result := False;
+  if not FRevealHidden or (FRevealPath = '') or (fotHidden in FObjectTypes) then Exit;
+  base := AppendPathDelim(ExcludeTrailingPathDelimiter(APath));   { 'C:\', '/', 'D:\x\' }
+  Result := (Length(FRevealPath) >= Length(base)) and
+    SameFileName(Copy(FRevealPath, 1, Length(base)), base) and
+    not SameFileName(AppendPathDelim(FRevealPath), base);
+end;
+
+function TTyCustomShellTreeView.OnRevealPath(const APath: string): Boolean;
+begin
+  Result := IsRevealAncestor(APath) or
+    (FRevealHidden and (FRevealPath <> '') and
+     SameFileName(ExcludeTrailingPathDelimiter(APath), FRevealPath));
+end;
+
+function TTyCustomShellTreeView.HasShownEntry(const APath: string): Boolean;
+begin
+  Result := TyFsHasEntry(APath, FObjectTypes) or IsRevealAncestor(APath);
+end;
+
+procedure TTyCustomShellTreeView.SetRevealHidden(AValue: Boolean);
+begin
+  if FRevealHidden = AValue then Exit;
+  FRevealHidden := AValue;
+  { What is listed now changes at the next read of a folder (the next selection or
+    refresh); a hidden folder already shown is not taken away under the user's feet. }
+  if not AValue then FRevealPath := '';
+end;
+
 procedure TTyCustomShellTreeView.SetShowHidden(AValue: Boolean);
 begin
   if FShowHidden = AValue then Exit;
@@ -1998,7 +2085,7 @@ begin
       node := FindNode(d);
       if (node <> nil) and (node^.ChildCount = 0) and NodeIsDir(node) then
       begin
-        if TyFsHasEntry(NodePath(node), FObjectTypes) then
+        if HasShownEntry(NodePath(node)) then
           Include(node^.States, nsHasChildren)
         else
           Exclude(node^.States, nsHasChildren);

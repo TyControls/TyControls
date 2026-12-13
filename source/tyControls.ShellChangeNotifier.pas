@@ -17,9 +17,10 @@ unit tyControls.ShellChangeNotifier;
   and a handler never runs on the worker. The main thread must be pumping (an LCL program's
   message loop is; a console program calls CheckSynchronize).
 
-  The backends are in the include files beside this unit, one per platform. Only the Windows
-  one runs on the machine this library is developed on; the Linux and BSD ones are compiled
-  for those targets and kept small on purpose. }
+  The backends are in the include files beside this unit, one per platform. The notifier tests
+  (tests/test.shell.notifier.pas) run against the Windows one in the suite and, by hand with
+  tests/nolcl/shellnotifiercheck.lpr, against the Linux one (#547); the BSD one is compiled for its targets and kept small on
+  purpose. }
 
 interface
 
@@ -66,6 +67,7 @@ type
     FDeadline: QWord;
     FReady: SyncObjs.TEvent;
     FWatching: Boolean;
+    FEpoch: Cardinal;        { the owner's epoch when this watch was started (#547) }
   protected
     FRoot: string;           { the folder, no trailing delimiter }
     FSubTree: Boolean;
@@ -106,6 +108,14 @@ type
     FPending: TTyShellChanges;
     FQueued: Boolean;
     FStopping: Boolean;   { a watch is being stopped: nothing it gathered is delivered }
+    { #547: what keeps a stop clean is StopWatcher itself: it empties FPending, takes any
+      queued Deliver off the queue (RemoveQueuedEvents) and resets FQueued, so a delivery
+      the stopped worker queued can neither fire later nor leave the notifier believing one
+      is still on its way. The epoch is extra protection on top of that: bumped by every
+      stop, carried by each worker, and checked by Post and Deliver, so a batch of an older
+      watch is dropped however it gets through. Guarded by FLock. }
+    FEpoch: Cardinal;
+    FPendingEpoch: Cardinal;
     procedure SetRoot(const AValue: string);
     procedure SetWatchSubTree(AValue: Boolean);
     procedure SetFilters(AValue: TTyNotifyFilters);
@@ -118,8 +128,11 @@ type
     { On the main thread: take the batch and fire OnChange. }
     procedure Deliver;
   protected
-    { Called by the worker: append AChanges to the pending batch and queue one delivery. }
-    procedure Post(const AChanges: TTyShellChanges);
+    { Called by the worker: append AChanges to the pending batch and queue one delivery.
+      AEpoch is the epoch the worker was started under; a batch of an older one is dropped. }
+    procedure Post(const AChanges: TTyShellChanges; AEpoch: Cardinal);
+    { The epoch a worker started now would post under (read on the main thread). }
+    property Epoch: Cardinal read FEpoch;
     { Fire OnChange. Virtual so a descendant (the shell views' own) can act first. }
     procedure DoChange(const AChanges: TTyShellChanges); virtual;
     procedure Loaded; override;
@@ -216,6 +229,7 @@ begin
   FSubTree := AOwner.FWatchSubTree;
   FFilters := AOwner.FFilters;
   FLatency := AOwner.FLatency;
+  FEpoch := AOwner.FEpoch;   { main thread, before the thread starts }
   FReady := SyncObjs.TEvent.Create(nil, True, False, '');
   FreeOnTerminate := False;
   inherited Create(False);
@@ -275,7 +289,7 @@ procedure TTyShellWatcher.FlushIfDue(AForce: Boolean);
 begin
   if Length(FLocal) = 0 then Exit;
   if not AForce and (GetTickCount64 < FDeadline) then Exit;
-  FOwner.Post(FLocal);
+  FOwner.Post(FLocal, FEpoch);
   FLocal := nil;
 end;
 
@@ -325,18 +339,43 @@ end;
 
 procedure TTyCustomShellChangeNotifier.StopWatcher;
 begin
-  if FWatcher = nil then Exit;
-  { Nothing the stopping watch gathered is delivered, and above all not from in here. Shutdown
-    waits for the thread, and TThread.WaitFor runs the main thread's queued calls while it
-    waits (Windows and Unix alike): a delivery queued a moment before would fire OnChange
-    from inside Free, or from inside a Root / WatchSubTree / NotifyFilters / Latency write.
-    It runs, finds FStopping, and drops its batch. }
-  FStopping := True;
+  { #547: whatever the old settings' watch gathered is now stale. A new epoch first, so a
+    batch the worker posts while it winds down is dropped by Post. }
+  FLock.Enter;
   try
-    FWatcher.Shutdown;
-    FreeAndNil(FWatcher);
+    Inc(FEpoch);
+    FPending := nil;
   finally
-    FStopping := False;
+    FLock.Leave;
+  end;
+  if FWatcher <> nil then
+  begin
+    { Nothing the stopping watch gathered is delivered, and above all not from in here.
+      Shutdown waits for the thread, and TThread.WaitFor may run the main thread's queued
+      calls while it waits: a delivery queued a moment before would fire OnChange from inside
+      Free, or from inside a Root / WatchSubTree / NotifyFilters / Latency write. It runs,
+      finds FStopping (and nothing pending), and drops its batch. }
+    FStopping := True;
+    try
+      FWatcher.Shutdown;
+      FreeAndNil(FWatcher);
+    finally
+      FStopping := False;
+    end;
+  end;
+  { WaitFor runs queued calls only while the thread is still running (Unix: while not
+    FFinished; Windows: until the thread handle is signalled). A worker that had already
+    ended -- its folder was deleted -- leaves its delivery queued; freeing the thread then
+    removes it from the queue (TThread.Destroy -> RemoveQueuedEvents matches the posting
+    thread's id), and FQueued stayed True: no later batch was ever queued again and the
+    notifier went silent for good. Forget the old delivery, whichever way it went. }
+  TThread.RemoveQueuedEvents(@Deliver);
+  FLock.Enter;
+  try
+    FPending := nil;
+    FQueued := False;
+  finally
+    FLock.Leave;
   end;
 end;
 
@@ -391,13 +430,16 @@ begin
   Restart;
 end;
 
-procedure TTyCustomShellChangeNotifier.Post(const AChanges: TTyShellChanges);
+procedure TTyCustomShellChangeNotifier.Post(const AChanges: TTyShellChanges;
+  AEpoch: Cardinal);
 var
   i, n: Integer;
   queue: Boolean;
 begin
   FLock.Enter;
   try
+    if AEpoch <> FEpoch then Exit;   { a watch of settings since replaced: stale (#547) }
+    FPendingEpoch := AEpoch;
     n := Length(FPending);
     SetLength(FPending, n + Length(AChanges));
     for i := 0 to High(AChanges) do
@@ -419,6 +461,7 @@ begin
   FLock.Enter;
   try
     batch := FPending;
+    if FPendingEpoch <> FEpoch then batch := nil;   { gathered under older settings }
     FPending := nil;
     FQueued := False;
   finally

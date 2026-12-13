@@ -216,6 +216,10 @@ type
     procedure WhatOnPlacesAddsGoesUnderItsHeading;
     procedure ADialogTheProgramKeepsOpenNotesNothing;
     procedure ANameTypedWithItsFolderNotesThatFolder;
+    { #551: the tree follows the list under a hidden folder, with default options. }
+    procedure TheTreeFollowsTheListUnderAHiddenFolder;
+    procedure TheTreeFollowsTheListIntoAHiddenFolder;
+    procedure AMissingFolderMovesNeitherListNorTree;
   end;
 
   { the dialog components }
@@ -423,6 +427,35 @@ end;
 function TQuietFileDialog.ConfirmChoice(const AMsg: string): Boolean;
 begin
   Result := True;
+end;
+
+{ #551: a hidden folder AName under AParent, made for the test: a dot name on Unix, the
+  hidden attribute on Windows. Returns its path. }
+function MakeHiddenDir(const AParent, AName: string): string;
+begin
+  {$IFDEF MSWINDOWS}
+  Result := AppendPathDelim(AParent) + AName;
+  ForceDirectoriesUTF8(Result);
+  FileSetAttrUTF8(Result, faHidden);
+  {$ELSE}
+  Result := AppendPathDelim(AParent) + '.' + AName;
+  ForceDirectoriesUTF8(Result);
+  {$ENDIF}
+end;
+
+{ Whether ATree has a node (materialised, open or not) for APath. }
+function TreeHasPath(ATree: TTyShellTreeView; const APath: string): Boolean;
+var
+  n: PTyTreeNode;
+begin
+  n := ATree.GetFirst;
+  while n <> nil do
+  begin
+    if SameFileName(ChompPathDelim(ATree.GetPathFromNode(n)), ChompPathDelim(APath)) then
+      Exit(True);
+    n := ATree.GetNext(n);
+  end;
+  Result := False;
 end;
 
 { TPlacesTestBase }
@@ -1715,9 +1748,8 @@ end;
 procedure TFileDialogPlacesTest.TheFolderTreeOnRequest;
 begin
   Build;
-  { GetTempDir can be below a hidden ancestor, e.g. AppData on Windows.
-    Request a tree that can actually reach the test directory. }
-  FForm.Options := FForm.Options + [ofForceShowHidden];
+  { Default options: GetTempDir can be below a hidden folder (AppData on Windows), and the
+    dialog's tree reveals it (#551). }
   FForm.LeftPane := fdpFolderTree;
   AssertNotNull('the tree', FForm.ShellTree);
   AssertTrue(FForm.ShellTree.Visible);
@@ -1939,10 +1971,56 @@ procedure TFileDialogPlacesTest.ChoosingInTheTreeGoesThere;
 begin
   Dir('sub');
   Build;
-  FForm.Options := FForm.Options + [ofForceShowHidden];
   FForm.LeftPane := fdpFolderTree;
   AssertTrue(FForm.ShellTree.SelectPath(FTemp + PathDelim + 'sub'));
   AssertEquals('the list went along', FTemp + PathDelim + 'sub', ChompPathDelim(FForm.CurrentDirectory));
+end;
+
+{ #551. The list goes to a folder under a hidden one (InitialDir, a typed path); the tree,
+  without ofForceShowHidden, used to stop at the hidden folder's parent while the list went
+  on. It goes there too, showing the hidden folder on the way and not its hidden sibling. }
+procedure TFileDialogPlacesTest.TheTreeFollowsTheListUnderAHiddenFolder;
+var
+  hid, sib, inner: string;
+begin
+  hid := MakeHiddenDir(FTemp, 'hid');
+  sib := MakeHiddenDir(FTemp, 'sib');
+  inner := AppendPathDelim(hid) + 'inner';
+  ForceDirectoriesUTF8(inner);
+  Build;
+  FForm.LeftPane := fdpFolderTree;
+  FForm.InitialDir := inner;
+  AssertEquals('the list went there', inner, ChompPathDelim(FForm.CurrentDirectory));
+  AssertEquals('and the tree with it', inner, ChompPathDelim(FForm.ShellTree.SelectedPath));
+  AssertTrue('the hidden folder on the way is in the tree', TreeHasPath(FForm.ShellTree, hid));
+  AssertFalse('its hidden sibling is not', TreeHasPath(FForm.ShellTree, sib));
+  AssertFalse('hidden entries stay off', FForm.ShellTree.ShowHidden);
+end;
+
+procedure TFileDialogPlacesTest.TheTreeFollowsTheListIntoAHiddenFolder;
+var
+  hid: string;
+begin
+  hid := MakeHiddenDir(FTemp, 'hid');
+  Build;
+  FForm.LeftPane := fdpFolderTree;
+  FForm.InitialDir := hid;
+  AssertEquals('the list went there', hid, ChompPathDelim(FForm.CurrentDirectory));
+  AssertEquals('and the tree with it', hid, ChompPathDelim(FForm.ShellTree.SelectedPath));
+end;
+
+{ Before #551 SelectPath said "no such path" before it set anything; that stays so, and a
+  missing path reveals nothing. }
+procedure TFileDialogPlacesTest.AMissingFolderMovesNeitherListNorTree;
+begin
+  Build;
+  FForm.LeftPane := fdpFolderTree;
+  AssertEquals('setup', FTemp, ChompPathDelim(FForm.ShellTree.SelectedPath));
+  AssertFalse('the tree does not go there',
+    FForm.ShellTree.SelectPath(FTemp + PathDelim + 'no-such-folder'));
+  AssertEquals('no such path', Ord(speNoSuchPath), Ord(FForm.ShellTree.LastPathError));
+  AssertEquals('the tree stays', FTemp, ChompPathDelim(FForm.ShellTree.SelectedPath));
+  AssertEquals('the list stays', FTemp, ChompPathDelim(FForm.CurrentDirectory));
 end;
 
 procedure TFileDialogPlacesTest.ATreeBuiltBeforeAnyFolderIsShown;
@@ -2507,7 +2585,6 @@ var
   treeNode: PTyTreeNode;
 begin
   newDir := Dir('target');
-  FDialog.Options := FDialog.Options + [ofForceShowHidden];
   Build(True, fdpFolderTree);
   FForm.Show;
   CheckWatch;

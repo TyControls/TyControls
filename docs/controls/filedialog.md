@@ -212,7 +212,7 @@ end;
 | `ofPathMustExist` | 文件所在的文件夹不存在就报错、不关。 |
 | `ofCreatePrompt` | 文件不存在,先问要不要创建;选「否」不关。对话框本身不建文件。 |
 | `ofNoReadOnlyReturn` | 文件存在但不可写,或者是新文件而文件夹不可写,报错、不关。 |
-| `ofForceShowHidden` | 文件列表和目录树显示隐藏的文件和文件夹。 |
+| `ofForceShowHidden` | 文件列表和目录树显示隐藏的文件和文件夹。没有它时，目录树照样能跟着文件列表走进隐藏文件夹里面(比如 Windows 的 `AppData` 下面、Linux 的点目录下面):只显示这条路上的隐藏文件夹，别的隐藏项不显示。 |
 | `ofShowHelp` | 按钮栏多一个「帮助」,点了触发 `OnHelpClicked`,对话框不关。 |
 | `ofExtensionDifferent` | 输出位,不用自己设:确定后只选了一个文件、`DefaultExt` 不空且扩展名跟它不同时置上,否则清掉。 |
 | `ofNoChangeDir` | 没有它时,确定后 `InitialDir` 改成结果所在的文件夹(同 LCL);有它时 `InitialDir` 不动。 |
