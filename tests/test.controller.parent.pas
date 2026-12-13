@@ -39,6 +39,10 @@ type
     procedure TestEmbeddedFormOverrideFollowsEqualVersionSwitch;
     procedure TestEffectiveControllerForTheEditors;
     procedure TestPopupMenuFollowsItsPopupComponent;
+    procedure TestNativeMoveAboveTheBridgeIsSeen;
+    procedure TestHostInsideANativeChainChangesItsController;
+    procedure TestControllerFreedUnderANativeChain;
+    procedure TestNativeRootAttachedLater;
   end;
 
 implementation
@@ -607,6 +611,136 @@ begin
   menu.PopupComponent := nil;
   AssertSame('nothing to follow', TyDefaultController,
     TScopeView(menu.RendererForTest.ViewForTest).ActiveController);
+end;
+
+{ #543 item 4: the inherited controller is cached for controls under a plain LCL container.
+  Each test below is one way the answer can change; the cache must see every one of them, and
+  through the style reads too, not only ActiveController. }
+procedure TParentControllerTest.TestNativeMoveAboveTheBridgeIsSeen;
+var
+  a, b: TScopePanel;
+  pa, pb, outer, mid, inner: TPanel;
+  lbl: TScopeLabel;
+  box: TScopePanel;
+begin
+  { Moves between two plain panels: no Ty host hears of them (a Ty host that receives a
+    plain container does, through CM_CONTROLCHANGE). }
+  a := TScopePanel.Create(FForm);
+  a.Parent := FForm;
+  a.Controller := FA;
+  b := TScopePanel.Create(FForm);
+  b.Parent := FForm;
+  b.Controller := FB;
+  pa := TPanel.Create(FForm);
+  pa.Parent := a;
+  pb := TPanel.Create(FForm);
+  pb.Parent := b;
+  outer := TPanel.Create(FForm);
+  outer.Parent := pa;
+  mid := TPanel.Create(FForm);
+  mid.Parent := outer;
+  inner := TPanel.Create(FForm);
+  inner.Parent := mid;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := inner;
+  box := TScopePanel.Create(FForm);
+  box.Parent := inner;
+  lbl.StyleOverride := 'border-width: var(--edge);';
+  box.StyleOverride := lbl.StyleOverride;
+  AssertEquals('graphic, under A', 3, lbl.CurrentStyle.BorderWidth);
+  AssertEquals('windowed, under A', 3, box.CurrentStyle.BorderWidth);
+  AssertSame(FA, lbl.ActiveController);
+  { the top of three plain panels moves: nothing Ty is told }
+  outer.Parent := pb;
+  AssertEquals('graphic, three levels down', 6, lbl.CurrentStyle.BorderWidth);
+  AssertEquals('windowed, three levels down', 6, box.CurrentStyle.BorderWidth);
+  { the middle one moves back under A, past the top }
+  mid.Parent := pa;
+  AssertSame('a middle panel moved', FA, lbl.ActiveController);
+  AssertSame(FA, box.ActiveController);
+  { a plain container is put between the label and its parent: same theme, new chain }
+  outer.Parent := pa;
+  inner.Parent := outer;
+  AssertSame('same answer through a new chain', FA, lbl.ActiveController);
+  outer.Parent := pb;
+  AssertSame('and that chain is the one watched', FB, lbl.ActiveController);
+  AssertSame(FB, box.ActiveController);
+end;
+
+procedure TParentControllerTest.TestHostInsideANativeChainChangesItsController;
+var
+  a, host: TScopePanel;
+  top, bridge: TPanel;
+  lbl: TScopeLabel;
+begin
+  a := TScopePanel.Create(FForm);
+  a.Parent := FForm;
+  a.Controller := FA;
+  top := TPanel.Create(FForm);
+  top.Parent := a;
+  host := TScopePanel.Create(FForm);
+  host.Parent := top;
+  bridge := TPanel.Create(FForm);
+  bridge.Parent := host;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := bridge;
+  AssertSame('through two plain panels', FA, lbl.ActiveController);
+  host.Controller := FB;
+  AssertSame('the host between them set one', FB, lbl.ActiveController);
+  host.Controller := nil;
+  AssertSame('and cleared it', FA, lbl.ActiveController);
+  a.Controller := FB;
+  AssertSame('the outer host changed', FB, lbl.ActiveController);
+  FForm.Controller := FA;
+  a.Controller := nil;
+  AssertSame('up to the form', FA, lbl.ActiveController);
+end;
+
+procedure TParentControllerTest.TestControllerFreedUnderANativeChain;
+var
+  a: TScopePanel;
+  bridge: TPanel;
+  lbl: TScopeLabel;
+begin
+  FForm.Controller := FB;
+  a := TScopePanel.Create(FForm);
+  a.Parent := FForm;
+  a.Controller := FA;
+  bridge := TPanel.Create(FForm);
+  bridge.Parent := a;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := bridge;
+  lbl.StyleOverride := 'border-width: var(--edge);';
+  AssertEquals(3, lbl.CurrentStyle.BorderWidth);
+  FreeAndNil(FA);
+  AssertSame('falls back to the form', FB, lbl.ActiveController);
+  AssertEquals('and reads it', 6, lbl.CurrentStyle.BorderWidth);
+  FreeAndNil(FB);
+  AssertSame(TyDefaultController, lbl.ActiveController);
+end;
+
+procedure TParentControllerTest.TestNativeRootAttachedLater;
+var
+  a: TScopePanel;
+  pa, root, bridge: TPanel;
+  lbl: TScopeLabel;
+begin
+  a := TScopePanel.Create(FForm);
+  a.Parent := FForm;
+  a.Controller := FA;
+  pa := TPanel.Create(FForm);
+  pa.Parent := a;
+  root := TPanel.Create(FForm);
+  bridge := TPanel.Create(FForm);
+  bridge.Parent := root;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := bridge;
+  AssertSame('a detached plain tree', TyDefaultController, lbl.ActiveController);
+  root.Parent := pa;
+  AssertSame('attached under A', FA, lbl.ActiveController);
+  root.Parent := nil;
+  AssertSame('detached again', TyDefaultController, lbl.ActiveController);
+  root.Free;
 end;
 
 initialization
