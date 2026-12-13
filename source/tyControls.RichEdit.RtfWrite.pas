@@ -3633,7 +3633,21 @@ begin
   if (AObj is TTyRichBookmarkMark) and TTyRichBookmarkMark(AObj).Made then
     WriteMadeBookmark(TTyRichBookmarkMark(AObj))
   else if AObj is TTyRichOpaque then
-    RawUnder(TTyRichOpaque(AObj).Bytes, AObj.RawUc)
+  begin
+    RawUnder(TTyRichOpaque(AObj).Bytes, AObj.RawUc);
+    { A section break whose next section is continuous: that section's words were read
+      after it and are not in the model (Word's \plain clears them); a paragraph written from
+      the model - a copy, a selection, an edited paragraph - says so again. Kept bytes are
+      not written through here. }
+    if TyRichIsSectionBreak(AObj) and TTyRichOpaque(AObj).ContinuousSection then
+    begin
+      // in a group of their own: no character state of the text after them changes
+      Sym('{');
+      Word('sectd');
+      Word('sbknone');
+      Sym('}');
+    end;
+  end
   else if AObj is TTyRichPicture then
   begin
     if TTyRichPicture(AObj).RawRtfLength > 0 then RawPicture(TTyRichPicture(AObj))
