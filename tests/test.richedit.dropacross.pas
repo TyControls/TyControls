@@ -227,6 +227,11 @@ type
     FProtAllow: Boolean;
     FProtTargetText: string;
     procedure AskProtect(Sender: TObject; AStart, ALength: TTyRichPos; var AAllow: Boolean);
+  private
+    // the source's OnProtectChange that frees FA (FFreeSource) or FB, and allows
+    FFreeSource: Boolean;
+    procedure FreeOnProtect(Sender: TObject; AStart, ALength: TTyRichPos; var AAllow: Boolean);
+    procedure FreedInAMoveAcross(AFreeSource: Boolean);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -253,6 +258,8 @@ type
     procedure TestPicturesAfterChangedOnesStillShareTheirBytes;
     procedure TestPicturesOfTheSourcesFileAreMadeOnlyWhenTheyCouldMatch;
     procedure TestAProtectedMoveAcrossAsksTheSourceFirst;
+    procedure TestASourceHandlerThatFreesTheSourceInAMoveAcross;
+    procedure TestASourceHandlerThatFreesTheTargetInAMoveAcross;
     {$IFDEF LCLWin32}
     procedure TestEveryPictureFileIsSizedForTheDropPlace;
     procedure TestAControlFreedDuringAnOleDropStopsThere;
@@ -3408,6 +3415,108 @@ begin
   AssertEquals('allowed: asked once', 1, FProtAsks);
   AssertEquals('allowed: moved there', 'alpha twobeta', TextOf(FB));
   AssertEquals('allowed: gone here', 'one  three', TextOf(FA));
+end;
+
+{ ---- a control freed by the source's handler during a move across ----
+  The freed control's block is kept, filled with $11, so a write into it afterwards shows. }
+var
+  GKeepOld: TMemoryManager;
+  GKeepBlock: Pointer;
+  GKept: Boolean;
+
+function KeepFreeMem(P: Pointer): PtrUInt;
+begin
+  if (P <> nil) and (P = GKeepBlock) then
+  begin
+    FillChar(P^, GKeepOld.MemSize(P), $11);
+    GKept := True;
+    Result := 0;
+  end
+  else
+    Result := GKeepOld.FreeMem(P);
+end;
+
+function KeepFreeMemSize(P: Pointer; ASize: PtrUInt): PtrUInt;
+begin
+  Result := KeepFreeMem(P);
+end;
+
+procedure TTyRichDropAcrossTest.FreeOnProtect(Sender: TObject; AStart, ALength: TTyRichPos;
+  var AAllow: Boolean);
+begin
+  AAllow := True;
+  if FFreeSource then FreeAndNil(FA) else FreeAndNil(FB);
+end;
+
+procedure TTyRichDropAcrossTest.FreedInAMoveAcross(AFreeSource: Boolean);
+var
+  p: TPoint;
+  mm: TMemoryManager;
+  victim, other: TAcrossProbe;
+  size, i, bad: PtrUInt;
+  q: PByte;
+  what: string;
+  m: TRect;
+begin
+  LoadRtf(FA, '{\rtf1 one {\protect two} three}');
+  Load(FB, 'alpha beta');
+  FFreeSource := AFreeSource;
+  FA.OnProtectChange := @FreeOnProtect;
+  FA.SelStart := 4;
+  FA.SelLength := 3;
+  p := InB(Pt(FB, 6));
+  StartDrag(Mid(FA, 5), p);
+  AssertTrue('the verdict there: a move', FB.Effect = rdeMove);
+  if AFreeSource then
+  begin
+    what := 'the source freed';
+    victim := FA;
+    other := FB;
+  end
+  else
+  begin
+    what := 'the target freed';
+    victim := FB;
+    other := FA;
+  end;
+  size := victim.InstanceSize;
+  GKeepBlock := Pointer(victim);
+  GKept := False;
+  GetMemoryManager(GKeepOld);
+  mm := GKeepOld;
+  mm.FreeMem := @KeepFreeMem;
+  mm.FreeMemSize := @KeepFreeMemSize;
+  SetMemoryManager(mm);
+  try
+    FA.ReleaseWith(p.X, p.Y, []);
+  finally
+    SetMemoryManager(GKeepOld);
+  end;
+  AssertTrue(what + ': freed by the handler', GKept);
+  q := GKeepBlock;
+  bad := 0;
+  for i := 0 to size - 1 do
+    if q[i] <> $11 then Inc(bad);
+  GKeepOld.FreeMem(GKeepBlock);
+  GKeepBlock := nil;
+  AssertEquals(what + ': bytes of it written after the handler', 0, bad);
+  // the one left holds no session over the freed offer, and a drag over it reads nothing freed
+  AssertFalse(what + ': no session left there', other.DropActive);
+  AssertFalse(what + ': no mark left there', other.Mark(m));
+  if AFreeSource then
+    AssertEquals(what + ': the target as it was', 'alpha beta', TextOf(FB))
+  else
+    AssertEquals(what + ': the source as it was', 'one two three', TextOf(FA));
+end;
+
+procedure TTyRichDropAcrossTest.TestASourceHandlerThatFreesTheSourceInAMoveAcross;
+begin
+  FreedInAMoveAcross(True);
+end;
+
+procedure TTyRichDropAcrossTest.TestASourceHandlerThatFreesTheTargetInAMoveAcross;
+begin
+  FreedInAMoveAcross(False);
 end;
 
 initialization

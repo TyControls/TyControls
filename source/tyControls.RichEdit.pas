@@ -9139,6 +9139,7 @@ var
   own, wentIn: Boolean;
   e, r: TTyRichDropEffect;
   q, f, n: TTyRichPos;
+  pt: TPoint;
   peer: TTyCustomRichEdit;
   life: TTyRichLife;
 
@@ -9155,10 +9156,26 @@ var
         stretch before the target takes anything (the answer stands for the removal after it,
         this door's action); refused, nothing goes there and the drop reports nothing. }
       if (e = rdeMove) and Assigned(FOnProtectChange) and (o is TTyRichSelectionOffer) and
-        o.SourceRange(f, n) and FDoc.ProtectedRange(f, n) and not UserProtectAllowed(f, n) then
+        o.SourceRange(f, n) and FDoc.ProtectedRange(f, n) then
       begin
-        EditRefused(rsRichEditRefusedProtected);
-        Exit;
+        { The target's session over the offer ends before the handler runs (it may free
+          either control: no session is left over an offer that goes with this one); the
+          target, still there, takes it again at the same place. }
+        pt := peer.FDropPoint;
+        if peer.FDropOffer = o then peer.DropLeave;
+        if not UserProtectAllowed(f, n) then
+        begin
+          EditRefused(rsRichEditRefusedProtected);
+          Exit;
+        end;
+        peer := FDropPeer;
+        if peer = nil then Exit;
+        FPeerFeeding := True;
+        try
+          peer.DropEnter(o, pt.X, pt.Y, AShift);
+        finally
+          if not life.Gone then FPeerFeeding := False;
+        end;
       end;
       if peer.FDropOffer = o then
       begin
@@ -11647,12 +11664,20 @@ end;
 { A user's check of protected text that is not the document's (the cut's): asked as the
   document asks. }
 function TTyCustomRichEdit.UserProtectAllowed(APos, ALen: TTyRichPos): Boolean;
+var
+  life: TTyRichLife;
 begin
+  // (a handler that frees the control: nothing of it is written after that)
+  LifeEnter(life);
   Inc(FProtectDoor);
   try
     Result := ProtectGate(APos, ALen);
   finally
-    Dec(FProtectDoor);
+    if not life.Gone then
+    begin
+      Dec(FProtectDoor);
+      LifeLeave(life);
+    end;
   end;
 end;
 
@@ -16321,7 +16346,12 @@ begin
   end;
     except
       // (a handler freed the control: the door is the frame that hears it)
-      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+      on ETyRichGone do
+      begin
+        // (the caller's variable: the key is taken, nothing goes on with it)
+        if plife.Gone then UTF8Key := '';
+        if TyRichGonePasses(plife) then raise;
+      end;
     end;
   finally
     EndProtectAction(plife);
@@ -26823,7 +26853,12 @@ begin
   Key := 0;
     except
       // (a handler freed the control: the door is the frame that hears it)
-      on ETyRichGone do if TyRichGonePasses(plife) then raise;
+      on ETyRichGone do
+      begin
+        // (the caller's variable: the key is taken, nothing goes on with it)
+        if plife.Gone then Key := 0;
+        if TyRichGonePasses(plife) then raise;
+      end;
     end;
   finally
     EndProtectAction(plife);

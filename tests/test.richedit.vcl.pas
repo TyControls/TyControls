@@ -1356,7 +1356,19 @@ type
     Test: TTyRichVclTest;
     procedure FreeOnClip(Sender: TObject; var AHandled: Boolean);
     procedure FreeOnChange(Sender: TObject);
+    procedure FreeOnProtect(Sender: TObject; AStart, ALength: TTyRichPos; var AAllow: Boolean);
   end;
+
+  // the key doors as LCL calls them, the key variables kept
+  TKeyDoors = class(TEditProbe)
+  end;
+
+procedure TFreeingHandlers.FreeOnProtect(Sender: TObject; AStart, ALength: TTyRichPos;
+  var AAllow: Boolean);
+begin
+  AAllow := True;
+  Test.FreeTheControl;
+end;
 
 procedure TFreeingHandlers.FreeOnClip(Sender: TObject; var AHandled: Boolean);
 begin
@@ -1383,7 +1395,11 @@ var
   size, i, bad: PtrUInt;
   q: PByte;
   what: string;
+  k: TUTF8Char;
+  key: Word;
 begin
+  k := '';
+  key := 0;
   if R = nil then
   begin
     R := TEditProbe.Create(nil);
@@ -1401,6 +1417,14 @@ begin
       0: begin what := 'Cut'; R.SelectAll; R.OnCut := @h.FreeOnClip; end;
       1: begin what := 'a typed key'; R.SelStart := 3; R.OnChange := @h.FreeOnChange; end;
       2: begin what := 'the Delete key'; R.SelStart := 0; R.OnChange := @h.FreeOnChange; end;
+      4:
+        begin
+          what := 'a protected cut''s OnProtectChange';
+          Load('{\rtf1 a{\protect bc}d}');
+          R.SelStart := 1;
+          R.SelLength := 2;
+          R.OnProtectChange := @h.FreeOnProtect;
+        end;
     else
       begin what := 'a drop'; R.OnChange := @h.FreeOnChange; end;
     end;
@@ -1414,9 +1438,17 @@ begin
     SetMemoryManager(mm);
     try
       case ADoor of
-        0: R.CutToClipboard;
-        1: R.Key8('x');
-        2: R.Press(VK_DELETE, []);
+        0, 4: R.CutToClipboard;
+        1:
+          begin
+            k := 'x';
+            TKeyDoors(R).UTF8KeyPress(k);
+          end;
+        2:
+          begin
+            key := VK_DELETE;
+            TKeyDoors(R).KeyDown(key, []);
+          end;
       else
         DropText(R, 1, 'x');
       end;
@@ -1424,6 +1456,9 @@ begin
       SetMemoryManager(GKeepOld);
     end;
     AssertTrue(what + ': the handler freed the control', GKept and (R = nil));
+    // a key door whose handler freed the control: the key is taken, LCL goes no further
+    if ADoor = 1 then AssertEquals(what + ': the key taken', '', string(k));
+    if ADoor = 2 then AssertEquals(what + ': the key taken', 0, key);
     q := GKeepBlock;
     bad := 0;
     for i := 0 to size - 1 do
@@ -1440,7 +1475,7 @@ procedure TTyRichVclTest.ADoorTouchesNothingOfAControlItsHandlerFreed;
 var
   d: Integer;
 begin
-  for d := 0 to 3 do FreedInADoor(d);
+  for d := 0 to 4 do FreedInADoor(d);
 end;
 
 { An allow left by a cut that stopped (its clipboard write failed) is not taken by the next
