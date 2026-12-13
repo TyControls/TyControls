@@ -64,6 +64,9 @@ type
     procedure TestEscapeInANestedAlwaysShownEditor;
     procedure TestEscapeInANestedDBGridCancelsItsOwnRecordFirst;
     procedure TestEscapeInAnEditOrMemoCancelsTheRecord;
+    { #536 / #532: a hot key in the template, the form without a default / cancel button. }
+    procedure TestEnterInATemplateHotKeyLeavesEditMode;
+    procedure TestEscInATemplateHotKeyCancelsTheRecord;
   end;
 
 implementation
@@ -71,7 +74,7 @@ implementation
 uses
   LMessages, BufDataset, tyControls.TyLabel, tyControls.DB.Lists, tyControls.ComboBox,
   tyControls.DB.DateTime, tyControls.Grid, tyControls.Columns, tyControls.Edit,
-  tyControls.Memo, tyControls.DB.Grid;
+  tyControls.Memo, tyControls.DB.Grid, tyControls.HotKey;
 
 type
   TGridAccess = class(TTyDBCtrlGrid);
@@ -766,6 +769,66 @@ begin
   AssertTrue('Escape in a template control cancels the record', FFixture.DS.State = dsBrowse);
   AssertEquals('Row 01', FFixture.DS.FieldByName('Name').AsString);
   AssertSame('and leaves edit mode', TWinControl(FGrid), FForm.ActiveControl);
+end;
+
+{ VCL: THotKey answers WM_GETDLGCODE without DLGC_WANTALLKEYS, so the grid's CM_CHILDKEY takes
+  Enter before the hot key would record it. Mutation: the hot key recording the bare Enter in
+  KeyDown (before the parents' ChildKey) keeps the focus in it and records Enter. }
+procedure TDBCtrlGridTest.TestEnterInATemplateHotKeyLeavesEditMode;
+var
+  H: TTyHotKey;
+  E1: TTyDBEdit;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  H := TTyHotKey.Create(FForm);
+  H.Parent := FGrid.Panel;
+  H.SetBounds(8, 8, 80, 26);
+  H.HotKey := scCtrl or VK_S;
+  E1 := TTyDBEdit.Create(FForm);
+  E1.Parent := FGrid.Panel;
+  E1.SetBounds(100, 8, 80, 26);
+  E1.DataField := 'Name';
+  FForm.Show;
+  Application.ProcessMessages;
+  H.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('setup: a focused template control is edit mode', FGrid.EditMode);
+  AssertNull('setup: no default button', FForm.DefaultControl);
+  SendKey(H, VK_RETURN);
+  Application.ProcessMessages;
+  AssertSame('Enter goes to the grid, as VCL''s CM_CHILDKEY', TWinControl(FGrid),
+    FForm.ActiveControl);
+  AssertFalse('edit mode left', FGrid.EditMode);
+  AssertEquals('the hot key records nothing: $' + IntToHex(H.HotKey, 4), scCtrl or VK_S, H.HotKey);
+end;
+
+{ Escape is the grid's before the control sees it (its application key handler). }
+procedure TDBCtrlGridTest.TestEscInATemplateHotKeyCancelsTheRecord;
+var
+  H: TTyHotKey;
+  E1: TTyDBEdit;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  H := TTyHotKey.Create(FForm);
+  H.Parent := FGrid.Panel;
+  H.SetBounds(8, 8, 80, 26);
+  H.HotKey := scCtrl or VK_S;
+  E1 := TTyDBEdit.Create(FForm);
+  E1.Parent := FGrid.Panel;
+  E1.SetBounds(100, 8, 80, 26);
+  E1.DataField := 'Name';
+  FForm.Show;
+  Application.ProcessMessages;
+  H.SetFocus;
+  Application.ProcessMessages;
+  FFixture.DS.Edit;
+  FFixture.DS.FieldByName('Name').AsString := 'Changed';
+  SendKey(H, VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('Escape cancels the record', FFixture.DS.State = dsBrowse);
+  AssertEquals('Row 01', FFixture.DS.FieldByName('Name').AsString);
+  AssertSame('and leaves edit mode', TWinControl(FGrid), FForm.ActiveControl);
+  AssertEquals('the hot key records nothing', scCtrl or VK_S, H.HotKey);
 end;
 
 procedure TDBCtrlGridTest.TestChildKeyTableFollowsVCL;

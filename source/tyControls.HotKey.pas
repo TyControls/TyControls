@@ -26,9 +26,11 @@ type
     Alt+key). While only modifiers are held the field shows them ("Ctrl+"); letting go puts the
     shortcut back. Every key is taken, the form's own shortcuts too, as in VCL:
     - Tab and Shift+Tab move the focus on;
-    - Enter and Esc with no modifier go on to the form when it has an enabled, visible default
-      control (Enter) or cancel control (Esc) -- the checks LCL's TApplication.DoReturnKey and
-      DoEscapeKey make; without one they are recorded as the bare key;
+    - Enter and Esc with no modifier are offered on first, in VCL's order: to the parents
+      (LCL's ChildKey: a TTyDBCtrlGrid leaves edit mode on Enter, any container may take them),
+      then to the form when it has an enabled, visible default control (Enter) or cancel
+      control (Esc) -- the checks LCL's TApplication.DoReturnKey and DoEscapeKey make; only
+      when nobody takes them are they recorded as the bare key;
     - Space and Delete are recorded as the key with only the modifiers held, without the
       InvalidKeys rule (VCL's THotKey.KeyDown);
     - Backspace with no modifier clears the hot key: the one difference from VCL, which records
@@ -58,6 +60,8 @@ type
     { The key: see the class comment. The application's OnKeyDown runs first; zeroing Key there
       keeps it out. }
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    { A bare Enter or Esc no parent took (ChildKey) and the form will not use: recorded. }
+    procedure KeyDownAfterInterface(var Key: Word; Shift: TShiftState); override;
     { A modifier let go: the ones still held, or the shortcut again. }
     procedure KeyUp(var Key: Word; Shift: TShiftState); override;
     procedure UTF8KeyPress(var UTF8Key: TUTF8Char); override;
@@ -288,15 +292,10 @@ begin
   if (Key = 0) or ReadOnly then Exit;
   mods := Shift * [ssShift, ssCtrl, ssAlt, ssMeta];
   if (Key = VK_TAB) and (mods - [ssShift] = []) then Exit;   // the focus moves on, as in VCL
-  { #536: Enter and Esc on their own are the form's when it has a default / cancel control to
-    take them, as VCL hands them to the dialog manager first; else they are the bare key. }
-  if ((Key = VK_RETURN) or (Key = VK_ESCAPE)) and (mods = []) then
-  begin
-    if FormTakesKey(Key) then Exit;
-    SetUserHotKey(Key);
-    Key := 0;
-    Exit;
-  end;
+  { #536: Enter and Esc on their own are offered on first, as VCL sends CM_CHILDKEY and asks the
+    dialog manager before THotKey records them: LCL asks the parents (ChildKey) after KeyDown,
+    so they go on from here and are recorded in KeyDownAfterInterface if nobody took them. }
+  if ((Key = VK_RETURN) or (Key = VK_ESCAPE)) and (mods = []) then Exit;
   { #536: an input method at work, not a key the user pressed: Windows' VK_PROCESSKEY ($E5, as the
     terminal sees it) or LCL's. }
   if (Key = cWinProcessKey) or (Key = VK_PROCESSKEY) then Exit;
@@ -313,6 +312,21 @@ begin
   else
     SetUserHotKey(ApplyRules(Key, mods));
   Key := 0;   // the form's shortcuts do not see it: it is being set, not used
+end;
+
+procedure TTyCustomHotKey.KeyDownAfterInterface(var Key: Word; Shift: TShiftState);
+begin
+  inherited KeyDownAfterInterface(Key, Shift);
+  { Here the parents had the key (DoRemainingKeyDown asks ChildKey first) and passed on it. The
+    form's default / cancel control acts on the key's release (TApplication.ControlKeyUp), so
+    it is asked now and keeps the key when it would act. }
+  if ((Key = VK_RETURN) or (Key = VK_ESCAPE)) and
+    (Shift * [ssShift, ssCtrl, ssAlt, ssMeta] = []) and IsEnabled and not ReadOnly and
+    not FormTakesKey(Key) then
+  begin
+    SetUserHotKey(Key);
+    Key := 0;
+  end;
 end;
 
 function TTyCustomHotKey.FormTakesKey(AKey: Word): Boolean;
