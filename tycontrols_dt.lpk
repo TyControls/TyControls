@@ -26,6 +26,10 @@
         <UnitName Value="tyControls.Design.Css.Editor"/>
       </Item>
       <Item>
+        <Filename Value="designtime/tyControls.Design.Css.Reference.pas"/>
+        <UnitName Value="tyControls.Design.Css.Reference"/>
+      </Item>
+      <Item>
         <Filename Value="designtime/tyControls.Design.PropEditors.pas"/>
         <UnitName Value="tyControls.Design.PropEditors"/>
       </Item>
