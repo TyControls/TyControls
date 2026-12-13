@@ -4163,11 +4163,14 @@ function TyRichTurnDriverFor(APlatform: TLCLPlatform): TTyRichTurnDriver;
 type
   TTyRichReplaceFileFunc = function(AReplaced, AReplacement, ABackup: PWideChar; AFlags: DWord;
     AExclude, AReserved: Pointer): LongBool; stdcall;
+  TTyRichMoveFileFunc = function(AExisting, ANew: PWideChar; AFlags: DWord): LongBool; stdcall;
 
 var
   { The call that puts a saved file in its target's place: kernel32's ReplaceFileW. A test
     seam (a test makes it fail with an error of its choice); nothing else sets it. }
   TyRichReplaceFileW: TTyRichReplaceFileFunc;
+  { The plain rename a save falls back to: kernel32's MoveFileExW. The same kind of seam. }
+  TyRichMoveFileExW: TTyRichMoveFileFunc;
 {$ENDIF}
 
 { A cell border (tyControls.RichEdit.TableProps.TyRichBorder, here for a caller of this unit
@@ -21037,6 +21040,8 @@ const
 
 function ReplaceFileW(AReplaced, AReplacement, ABackup: PWideChar; AFlags: DWord;
   AExclude, AReserved: Pointer): LongBool; stdcall; external 'kernel32' name 'ReplaceFileW';
+function Kernel32MoveFileExW(AExisting, ANew: PWideChar; AFlags: DWord): LongBool; stdcall;
+  external 'kernel32' name 'MoveFileExW';
 function GetFileAttributesW(AName: PWideChar): DWord; stdcall;
   external 'kernel32' name 'GetFileAttributesW';
 {$ENDIF}
@@ -21103,15 +21108,18 @@ begin
     begin
       { Refused for the target's sake (no right to it, someone holds it): so it stays. Any other
         failure may be a volume that does not do ReplaceFileW (some network shares): the plain
-        replace, which keeps less of what the target was but saves. }
+        replace, which keeps less of what the target was but saves. A target that is gone
+        already (ReplaceFileW's ERROR_UNABLE_TO_MOVE_REPLACEMENT without a backup leaves it so)
+        has nothing left to keep: the new file takes its place. }
       err := GetLastOSError;
-      if (err <> ERROR_ACCESS_DENIED) and (err <> ERROR_SHARING_VIOLATION) then
-        Result := MoveFileExW(PWideChar(UnicodeString(ASource)), PWideChar(UnicodeString(ATarget)),
+      if ((err <> ERROR_ACCESS_DENIED) and (err <> ERROR_SHARING_VIOLATION)) or
+         not FileExists(ATarget) then
+        Result := TyRichMoveFileExW(PWideChar(UnicodeString(ASource)), PWideChar(UnicodeString(ATarget)),
           MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH);
     end;
   end
   else
-    Result := MoveFileExW(PWideChar(UnicodeString(ASource)), PWideChar(UnicodeString(ATarget)),
+    Result := TyRichMoveFileExW(PWideChar(UnicodeString(ASource)), PWideChar(UnicodeString(ATarget)),
       MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH);
   {$ELSE}
   if fpStat(ATarget, st) = 0 then
@@ -21234,7 +21242,9 @@ var
     tmp: string;
     fs: TFileStream;
     g: TGUID;
+    kept: Boolean;
   begin
+    kept := False;
     target := RealTarget(full);
     if TargetWriteProtected(target) then raise ETyRichEdit.CreateFmt(rsRichEditCannotWrite, [full]);
     // Write beside the target so the final rename stays on the same volume.
@@ -21265,9 +21275,15 @@ var
         if life.Gone then raise ETyRichGone.Create('The control was freed by its handler');
       end;
       if not ReplaceFile(tmp, target) then
+      begin
+        { The target is gone and the new file could not take its place: the new file is the
+          only copy left - it stays, and the message says where. }
+        kept := not FileExists(target) and FileExists(tmp);
+        if kept then raise ETyRichEdit.CreateFmt(rsRichEditReplaceKept, [full, tmp]);
         raise ETyRichEdit.CreateFmt(rsRichEditCannotReplace, [full]);
+      end;
     except
-      SysUtils.DeleteFile(tmp);
+      if not kept then SysUtils.DeleteFile(tmp);
       raise;
     end;
     // Saving rich content as plain text is still an export. A registered
@@ -27088,6 +27104,7 @@ end;
 initialization
   {$IFDEF MSWINDOWS}
   TyRichReplaceFileW := @ReplaceFileW;
+  TyRichMoveFileExW := @Kernel32MoveFileExW;
   {$ENDIF}
   TyTryRegisterTypeKeyParent('TyRichEdit', 'TyMemo');
 

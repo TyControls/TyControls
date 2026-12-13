@@ -464,6 +464,7 @@ resourcestring
   rsRichFormatRtf = 'Rich text';
   rsRichFormatText = 'Text';
   rsRichEditBadFormat     = 'Unknown or unsupported document format "%s".';
+  rsRichEditReplaceKept   = 'The file %s could not be replaced and is gone; the new content was kept in %s.';
   rsRichEditCannotWrite   = 'The file %s cannot be written; it was left as it was.';
   rsRichEditBusy          = 'The document cannot be replaced now: it is being loaded or saved.';
   rsRichEditReplaceInEdit = 'The document cannot be replaced between BeginEdit and EndEdit: the block is one undo step, and a new content has no undo.';

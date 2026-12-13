@@ -44,6 +44,9 @@ type
     procedure SaveInPlaceAfterSignature;
     procedure SaveInPlaceThroughHandlerClaimingTxt;
     procedure SaveInPlaceAfterSwitchingCustomFormatsOff;
+    {$IFDEF MSWINDOWS}
+    procedure FailedReplaceKeepsTheNewContent;
+    {$ENDIF}
     {$IF DEFINED(UNIX) OR DEFINED(MSWINDOWS)}
     procedure SaveThroughLinkUsesRequestedName;
     {$ENDIF}
@@ -319,6 +322,30 @@ begin
   ARich.SelLength := 1;
   Result := Result + Format('shown "%s" %d', [ARich.SelAttributes.Name, ARich.SelAttributes.Size]);
 end;
+
+{$IFDEF MSWINDOWS}
+var
+  GReplaceError: DWord;
+
+procedure Win32SetLastError(AError: DWord); stdcall; external 'kernel32' name 'SetLastError';
+function Win32DeleteFile(AName: PWideChar): LongBool; stdcall; external 'kernel32' name 'DeleteFileW';
+
+{ What ReplaceFileW leaves after ERROR_UNABLE_TO_MOVE_REPLACEMENT (1176) without a backup:
+  the replaced file no longer exists, the replacement is still under its own name. }
+function ReplaceLosingTarget(AReplaced, AReplacement, ABackup: PWideChar; AFlags: DWord;
+  AExclude, AReserved: Pointer): LongBool; stdcall;
+begin
+  Win32DeleteFile(AReplaced);
+  Win32SetLastError(GReplaceError);
+  Result := False;
+end;
+
+function FailingMove(AExisting, ANew: PWideChar; AFlags: DWord): LongBool; stdcall;
+begin
+  Win32SetLastError(5);
+  Result := False;
+end;
+{$ENDIF}
 
 procedure TTyRichFormatsTest.SetUp;
 var
@@ -802,6 +829,75 @@ begin
     DeleteFile(another);
   end;
 end;
+
+{$IFDEF MSWINDOWS}
+function TempsOf(const ATarget: string): TStringList;
+var
+  sr: TSearchRec;
+begin
+  Result := TStringList.Create;
+  if FindFirst(ExtractFilePath(ATarget) + '.' + ExtractFileName(ATarget) + '.*.tmp',
+    faAnyFile, sr) = 0 then
+  try
+    repeat
+      Result.Add(ExtractFilePath(ATarget) + sr.Name);
+    until FindNext(sr) <> 0;
+  finally
+    FindClose(sr);
+  end;
+end;
+
+{ A-I5: when the final replace fails after the target is gone, the new content is not
+  deleted: renamed to the target where that works, else kept and named in the message. }
+procedure TTyRichFormatsTest.FailedReplaceKeepsTheNewContent;
+var
+  savedReplace: TTyRichReplaceFileFunc;
+  savedMove: TTyRichMoveFileFunc;
+  temps: TStringList;
+  msg: string;
+  i: Integer;
+begin
+  Edited;
+  savedReplace := TyRichReplaceFileW;
+  savedMove := TyRichMoveFileExW;
+  temps := nil;
+  try
+    TyRichReplaceFileW := @ReplaceLosingTarget;
+    // refused for access after the target went: the rename still puts the new file there
+    GReplaceError := 5;
+    R.SaveToFile(Doc);
+    AssertEquals('renamed to the target', 'old*', ReadFileText(Doc));
+    AssertFalse('saved', R.Modified);
+    temps := TempsOf(Doc);
+    AssertEquals('no temporary file left', 0, temps.Count);
+    FreeAndNil(temps);
+    // the rename fails too: the temporary file stays and the message names it
+    R.SelStart := 0;
+    R.SelText := '+';
+    GReplaceError := 1176;
+    TyRichMoveFileExW := @FailingMove;
+    msg := '';
+    try
+      R.SaveToFile(Doc);
+      Fail('must raise');
+    except
+      on E: ETyRichEdit do msg := E.Message;
+    end;
+    AssertFalse('the target is gone', FileExists(Doc));
+    temps := TempsOf(Doc);
+    AssertEquals('the temporary file is kept', 1, temps.Count);
+    AssertEquals('it holds the new content', '+old*', ReadFileText(temps[0]));
+    AssertTrue('the message names it: ' + msg, Pos(temps[0], msg) > 0);
+    AssertTrue('still modified', R.Modified);
+  finally
+    TyRichReplaceFileW := savedReplace;
+    TyRichMoveFileExW := savedMove;
+    if temps = nil then temps := TempsOf(Doc);
+    for i := 0 to temps.Count - 1 do DeleteFile(temps[i]);
+    temps.Free;
+  end;
+end;
+{$ENDIF}
 
 initialization
   RegisterTest(TTyRichFormatsTest);

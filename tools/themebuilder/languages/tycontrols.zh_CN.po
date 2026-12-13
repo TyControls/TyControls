@@ -1342,6 +1342,11 @@ msgstr "无法写入文件 %s,原文件保持不变。"
 msgid "Unknown or unsupported document format \"%s\"."
 msgstr "未注册或不支持的文档格式“%s”。"
 
+#: tycontrols.strconsts.rsricheditreplacekept
+#, object-pascal-format
+msgid "The file %s could not be replaced and is gone; the new content was kept in %s."
+msgstr "无法替换文件 %s,原文件已不存在；新内容保存在 %s 中。"
+
 #: tycontrols.strconsts.rsrichformatcannotload
 #, object-pascal-format
 msgid "Cannot load the %s format."
