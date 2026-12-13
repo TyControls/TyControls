@@ -172,8 +172,11 @@ type
   end;
 
   { The parents a control's inherited controller was resolved through, nearest first, up to
-    the top. See TyBindController. }
-  TTyParentChain = array of TWinControl;
+    the top, and the controller generation it was resolved in. See TyBindController. }
+  TTyParentChain = record
+    Gen: Cardinal;
+    Parents: array of TWinControl;
+  end;
 
   TTyGraphicControl = class(TGraphicControl, ITyStyleable)
   private
@@ -1520,16 +1523,27 @@ end;
 { #543. Through a plain LCL container the answer can change with no message to any Ty control
   (6877249a9), so it used to be resolved again on every read: a Supports() per level on every
   StyleColor, StyleMetric and CurrentStyle. What it depends on is the parents and their own
-  controllers. A host's controller changing, or its controller being freed, already reaches
-  every control under it (TyUpdateChildControllers, through plain containers too); the parents
-  are what is left, and they are checked here by identity, which is a few compares. Every
-  parent up to the top is recorded, not just those up to the host that answered: a move above
-  it then costs one extra resolve, never a stale answer. }
-procedure RecordParentChain(AControl: TControl; var AChain: TTyParentChain);
+  controllers, so the answer is kept with both:
+    * the parents, by identity, up to the top (a move above the host that answered costs one
+      extra resolve, never a stale answer);
+    * the generation below, bumped whenever any host's controller may have changed. A host
+      tells the controls under it (TyUpdateChildControllers), but not a subtree that is out of
+      the tree at that moment and later goes back to the same parent, where the parents alone
+      would match again. }
+var
+  GTyControllerGen: Cardinal = 0;
+
+procedure BumpControllerGen; inline;
+begin
+  Inc(GTyControllerGen);
+end;
+
+procedure RecordParentChain(AControl: TControl; AGen: Cardinal; var AChain: TTyParentChain);
 var
   p: TWinControl;
   n: Integer;
 begin
+  AChain.Gen := AGen;
   n := 0;
   p := AControl.Parent;
   while p <> nil do
@@ -1537,12 +1551,12 @@ begin
     Inc(n);
     p := p.Parent;
   end;
-  SetLength(AChain, n);
+  SetLength(AChain.Parents, n);
   n := 0;
   p := AControl.Parent;
   while p <> nil do
   begin
-    AChain[n] := p;
+    AChain.Parents[n] := p;
     Inc(n);
     p := p.Parent;
   end;
@@ -1553,17 +1567,19 @@ var
   p: TWinControl;
   i: Integer;
 begin
+  if AChain.Gen <> GTyControllerGen then Exit(False);
   { A parent being destroyed fails the check: the resolve stops there, as it always did. }
   i := 0;
   p := AControl.Parent;
   while p <> nil do
   begin
-    if (i >= Length(AChain)) or (AChain[i] <> p) or (csDestroying in p.ComponentState) then
+    if (i >= Length(AChain.Parents)) or (AChain.Parents[i] <> p)
+       or (csDestroying in p.ComponentState) then
       Exit(False);
     Inc(i);
     p := p.Parent;
   end;
-  Result := i = Length(AChain);
+  Result := i = Length(AChain.Parents);
 end;
 
 function TyBindController(AControl: TControl;
@@ -1571,7 +1587,7 @@ function TyBindController(AControl: TControl;
 var
   chain: TTyParentChain;
 begin
-  chain := nil;
+  chain := Default(TTyParentChain);
   Result := TyBindController(AControl, ALocal, ASource, ANativePath, chain);
 end;
 
@@ -1581,16 +1597,20 @@ function TyBindController(AControl: TControl;
 var
   target: TTyCustomStyleController;
   native: Boolean;
+  gen: Cardinal;
 begin
   Result := False;
   if csDestroying in AControl.ComponentState then Exit;
+  { read before resolving: whatever changes from here on bumps it past this }
+  gen := GTyControllerGen;
   { An ancestor can tell us before our own opRemove arrives. Drop an explicit
     reference to the dying controller even when the inherited one is ready. }
   if (ALocal <> nil) and (csDestroying in ALocal.ComponentState) then ALocal := nil;
   target := ALocal;
   native := False;
   if target = nil then target := ResolveParentController(AControl, native);
-  if native then RecordParentChain(AControl, AChain) else AChain := nil;
+  if native then RecordParentChain(AControl, gen, AChain)
+  else AChain.Parents := nil;
   if target = ASource then
   begin
     { A bridge can appear without changing the theme. Its descendants must
@@ -1607,6 +1627,7 @@ begin
   if target <> TyDefaultController then target.FreeNotification(AControl);
   target.RegisterStyleable(AControl);
   Result := True;
+  BumpControllerGen;
 end;
 
 procedure TyUpdateChildControllers(AParent: TWinControl);
@@ -1615,6 +1636,9 @@ var
   c: TControl;
   host: ITyControllerHost;
 begin
+  { A host's controller may have changed: a cached answer anywhere, also in a subtree that is
+    out of the tree right now, has to be checked again. }
+  BumpControllerGen;
   { Also called before TWinControl.Destroy detaches children it does not own.
     That path removes the child without going through its SetParent. }
   for i := AParent.ControlCount - 1 downto 0 do

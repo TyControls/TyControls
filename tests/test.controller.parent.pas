@@ -43,6 +43,9 @@ type
     procedure TestHostInsideANativeChainChangesItsController;
     procedure TestControllerFreedUnderANativeChain;
     procedure TestNativeRootAttachedLater;
+    procedure RvDetachReattachAcrossAControllerChange;
+    procedure RvAddressReuse;
+    procedure TestRandomTreesMatchAFreshResolve;
   end;
 
 implementation
@@ -741,6 +744,357 @@ begin
   root.Parent := nil;
   AssertSame('detached again', TyDefaultController, lbl.ActiveController);
   root.Free;
+end;
+
+{ ---------------------------------------------------------------------------------------
+  #543 review round. A resolve with no cache at all: the oracle for the cache. }
+type
+  TRvCC = class(TTyCustomControl);
+  TRvGC = class(TTyGraphicControl);
+
+function RvBrute(C: TControl): TTyCustomStyleController;
+var
+  p: TWinControl;
+  host: ITyControllerHost;
+  r: TTyCustomStyleController;
+begin
+  if C is TTyCustomControl then r := TRvCC(C).Controller else r := TRvGC(C).Controller;
+  if (r <> nil) and not (csDestroying in r.ComponentState) then Exit(r);
+  p := C.Parent;
+  while (p <> nil) and not (csDestroying in p.ComponentState) do
+  begin
+    r := nil;
+    if p is TTyCustomControl then r := TRvCC(p).Controller
+    else if Supports(p, ITyControllerHost, host) then r := host.LocalController;
+    if (r <> nil) and not (csDestroying in r.ComponentState) then Exit(r);
+    p := p.Parent;
+  end;
+  Result := TyDefaultController;
+end;
+
+function RvActive(C: TControl): TTyCustomStyleController;
+begin
+  if C is TTyCustomControl then Result := TRvCC(C).ActiveController
+  else Result := TRvGC(C).ActiveController;
+end;
+
+{ reviewer: a native subtree taken out, the host above its old place changes theme, the
+  subtree goes back to the same native parent. No message reaches the label. }
+procedure TParentControllerTest.RvDetachReattachAcrossAControllerChange;
+var
+  host: TScopePanel;
+  g, p: TPanel;
+  lbl: TScopeLabel;
+begin
+  host := TScopePanel.Create(FForm);
+  host.Parent := FForm;
+  host.Controller := FA;
+  g := TPanel.Create(FForm);
+  g.Parent := host;
+  p := TPanel.Create(FForm);
+  p.Parent := g;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := p;
+  AssertSame('setup', FA, lbl.ActiveController);
+  p.Parent := nil;
+  host.Controller := FB;
+  p.Parent := g;
+  AssertSame('fresh resolution', FB, RvBrute(lbl));
+  AssertSame('cached answer after detach / theme change / reattach', FB, lbl.ActiveController);
+end;
+
+{ reviewer: a host and the plain panel in it are freed while a plain subtree is out; new ones
+  of the same classes take their memory; the subtree is put into the new plain panel. }
+procedure TParentControllerTest.RvAddressReuse;
+var
+  host, host2: TScopePanel;
+  g, g2, p: TPanel;
+  lbl: TScopeLabel;
+  hostAddr, gAddr: Pointer;
+  spare: TList;
+  i: Integer;
+begin
+  host := TScopePanel.Create(nil);
+  host.Parent := FForm;
+  host.Controller := FA;
+  g := TPanel.Create(nil);
+  g.Parent := host;
+  p := TPanel.Create(FForm);
+  p.Parent := g;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := p;
+  AssertSame('setup', FA, lbl.ActiveController);
+  hostAddr := host; gAddr := g;
+  p.Parent := nil;
+  g.Free;
+  host.Free;
+  spare := TList.Create;
+  host2 := TScopePanel.Create(nil);
+  while (Pointer(host2) <> hostAddr) and (spare.Count < 200) do
+  begin
+    spare.Add(host2);
+    host2 := TScopePanel.Create(nil);
+  end;
+  host2.Controller := FB;
+  host2.Parent := FForm;
+  g2 := TPanel.Create(nil);
+  while (Pointer(g2) <> gAddr) and (spare.Count < 400) do
+  begin
+    spare.Add(g2);
+    g2 := TPanel.Create(nil);
+  end;
+  for i := 0 to spare.Count - 1 do TObject(spare[i]).Free;
+  spare.Free;
+  g2.Parent := host2;
+  p.Parent := g2;
+  try
+    AssertTrue(Format('memory reused: host %s g %s', [BoolToStr(Pointer(host2) = hostAddr, True),
+      BoolToStr(Pointer(g2) = gAddr, True)]), (Pointer(host2) = hostAddr) and (Pointer(g2) = gAddr));
+    AssertSame('fresh resolution', FB, RvBrute(lbl));
+    AssertSame('cached answer through reused addresses', FB, lbl.ActiveController);
+  finally
+    p.Parent := nil;
+    g2.Free;
+    host2.Free;
+  end;
+end;
+
+{ Random trees against the uncached resolve (RvBrute). Reads come only now and then, so a stale
+  answer has time to survive: plain subtrees and Ty subtrees go out and back into the same
+  parent while the hosts above their old place change theme, controllers and containers are
+  freed and made again at once (often at the same address), and a leaf is read only by chance.
+  AMism counts reads where the cached answer and the fresh one differ. }
+procedure RunFuzz(AForm: TTyForm; ASeed: Cardinal; AOps: Integer; out AMism, AReads: Integer;
+  out AMsg: string);
+var
+  conts, leaves, own, ctls, stashC, stashP, anc: TList;
+  f2: TForm;
+  op, i, excs: Integer;
+  c, target: TWinControl;
+  l: TControl;
+  isTy: Boolean;
+
+  function RndCtl: TTyStyleController;
+  begin
+    if Random(4) = 0 then Result := nil else Result := TTyStyleController(ctls[Random(ctls.Count)]);
+  end;
+
+  function IsUnder(AChild, AAnc: TWinControl): Boolean;
+  begin
+    while AChild <> nil do
+    begin
+      if AChild = AAnc then Exit(True);
+      AChild := AChild.Parent;
+    end;
+    Result := False;
+  end;
+
+  function RndParent(AFor: TControl): TWinControl;
+  begin
+    Result := nil;
+    if Random(8) = 0 then Exit;
+    Result := TWinControl(conts[Random(conts.Count)]);
+    if (AFor is TWinControl) and IsUnder(Result, TWinControl(AFor)) then Result := nil;
+  end;
+
+  procedure ReadOne;
+  var cc: TControl; want, got: TTyCustomStyleController;
+  begin
+    if leaves.Count = 0 then Exit;
+    cc := TControl(leaves[Random(leaves.Count)]);
+    Inc(AReads);
+    want := RvBrute(cc);
+    got := RvActive(cc);
+    if want <> got then
+    begin
+      Inc(AMism);
+      if AMsg = '' then
+        AMsg := Format('op %d: %s fresh %p cached %p', [op, cc.ClassName, Pointer(want), Pointer(got)]);
+    end;
+  end;
+
+  function NewCtl(ATag: Integer): TTyStyleController;
+  begin
+    { no theme loaded: the answers are compared by identity, and loading one costs far more
+      than the whole tree }
+    Result := TTyStyleController.Create(nil);
+    Result.Tag := ATag;
+  end;
+
+  procedure Forget(AOld: TWinControl);
+  var k: Integer;
+  begin
+    conts.Remove(AOld); leaves.Remove(AOld); own.Remove(AOld);
+    for k := stashC.Count - 1 downto 0 do
+      if stashC[k] = Pointer(AOld) then
+      begin
+        stashC.Delete(k); stashP.Delete(k);
+      end
+      else if stashP[k] = Pointer(AOld) then
+        stashP[k] := nil;
+  end;
+
+  function NewContainer(ATy: Boolean): TWinControl;
+  begin
+    if ATy then
+    begin
+      Result := TTyPanel.Create(nil);
+      if Random(2) = 0 then TTyPanel(Result).Controller := RndCtl;
+      leaves.Add(Result);
+    end
+    else Result := TPanel.Create(nil);
+    own.Add(Result); conts.Add(Result);
+  end;
+
+begin
+  RandSeed := ASeed;
+  AMism := 0; AReads := 0; AMsg := ''; excs := 0;
+  conts := TList.Create; leaves := TList.Create; own := TList.Create; ctls := TList.Create;
+  stashC := TList.Create; stashP := TList.Create; anc := TList.Create;
+  f2 := TForm.CreateNew(nil);
+  try
+    for i := 0 to 2 do ctls.Add(NewCtl(i * 40 + 10));
+    conts.Add(AForm); conts.Add(f2);
+    for i := 0 to 11 do
+    begin
+      c := NewContainer(i mod 3 = 0);
+      c.Parent := RndParent(c);
+    end;
+    for i := 0 to 9 do
+    begin
+      l := TTyLabel.Create(nil);
+      own.Add(l); leaves.Add(l);
+      l.Parent := RndParent(nil);
+    end;
+    for op := 1 to AOps do
+    begin
+      try
+        case Random(24) of
+          0, 1:   { move anything }
+            begin
+              l := TControl(own[Random(own.Count)]);
+              l.Parent := RndParent(l);
+            end;
+          2..5:   { take a container out, remembering where it was }
+            if stashC.Count < 6 then
+            begin
+              l := TControl(own[Random(own.Count)]);
+              if (l is TWinControl) and (l.Parent <> nil) and (stashC.IndexOf(l) < 0) then
+              begin
+                stashC.Add(l); stashP.Add(l.Parent);
+                l.Parent := nil;
+              end;
+            end;
+          6..9:   { put one back where it was }
+            if stashC.Count > 0 then
+            begin
+              i := Random(stashC.Count);
+              c := TWinControl(stashC[i]); target := TWinControl(stashP[i]);
+              stashC.Delete(i); stashP.Delete(i);
+              if (target <> nil) and (c.Parent = nil) and not IsUnder(target, c) then
+                c.Parent := target;
+            end;
+          10..12: { a host changes its theme, attached or not }
+            begin
+              l := TControl(conts[Random(conts.Count)]);
+              if l is TTyPanel then TTyPanel(l).Controller := RndCtl
+              else if l = AForm then AForm.Controller := RndCtl;
+            end;
+          13:     { a controller freed and made again at once (rarely: making one is slow) }
+            if Random(40) = 0 then
+            begin
+              i := Random(ctls.Count);
+              TObject(ctls[i]).Free;
+              ctls[i] := NewCtl(op);
+            end;
+          14:     { a container freed and made again at once, same class, same parent; a
+                    subtree waiting to go back into the old one goes into the new one }
+            begin
+              l := TControl(own[Random(own.Count)]);
+              if l is TWinControl then
+              begin
+                target := l.Parent;
+                isTy := l is TTyPanel;
+                Forget(TWinControl(l));
+                l.Free;
+                c := NewContainer(isTy);
+                for i := 0 to stashP.Count - 1 do
+                  if stashP[i] = nil then stashP[i] := c;
+                if (target <> nil) and (conts.IndexOf(target) >= 0) then c.Parent := target;
+              end;
+            end;
+          15:     { a control's own theme }
+            begin
+              l := TControl(leaves[Random(leaves.Count)]);
+              if l is TTyCustomControl then TRvCC(l).Controller := RndCtl
+              else TRvGC(l).Controller := RndCtl;
+            end;
+          16:     { a whole plain form put into the tree and taken out }
+            if f2.Parent = nil then f2.Parent := RndParent(f2) else f2.Parent := nil;
+          20..23: { a subtree goes out, a host above its old place changes theme, and the
+                    subtree goes back to the same parent }
+            begin
+              l := TControl(leaves[Random(leaves.Count)]);
+              anc.Clear;
+              c := l.Parent;
+              while c <> nil do
+              begin
+                anc.Add(c);
+                c := c.Parent;
+              end;
+              if anc.Count >= 2 then
+              begin
+                i := Random(anc.Count - 1);
+                c := TWinControl(anc[i]);
+                target := c.Parent;
+                if (c <> AForm) then
+                begin
+                  c.Parent := nil;
+                  l := TControl(anc[i + 1 + Random(anc.Count - i - 1)]);
+                  if l is TTyPanel then TTyPanel(l).Controller := RndCtl
+                  else if l = AForm then AForm.Controller := RndCtl;
+                  c.Parent := target;
+                end;
+              end;
+            end;
+          17..19: ReadOne;
+        end;
+      except
+        on E: Exception do
+        begin
+          Inc(excs);
+          if AMsg = '' then AMsg := Format('op %d raised %s', [op, E.Message]);
+        end;
+      end;
+      if Random(8) = 0 then ReadOne;
+    end;
+    for i := 0 to leaves.Count - 1 do ReadOne;
+    Inc(AMism, excs);
+  finally
+    f2.Parent := nil;
+    for i := own.Count - 1 downto 0 do TControl(own[i]).Parent := nil;
+    for i := own.Count - 1 downto 0 do TObject(own[i]).Free;
+    f2.Free;
+    AForm.Controller := nil;
+    for i := 0 to ctls.Count - 1 do TObject(ctls[i]).Free;
+    conts.Free; leaves.Free; own.Free; ctls.Free; stashC.Free; stashP.Free; anc.Free;
+  end;
+end;
+
+{ #543: random trees against the uncached resolve (see RunFuzz). Fixed seeds, so a failure
+  repeats; before the controller generation, seeds 1, 2, 3 and 543 found stale answers. }
+procedure TParentControllerTest.TestRandomTreesMatchAFreshResolve;
+const
+  Seeds: array[0..5] of Cardinal = (1, 2, 3, 543, 20261214, 4242);
+var
+  i, mism, reads: Integer;
+  msg: string;
+begin
+  for i := 0 to High(Seeds) do
+  begin
+    RunFuzz(FForm, Seeds[i], 3000, mism, reads, msg);
+    AssertEquals(Format('seed %d, %d reads: %s', [Seeds[i], reads, msg]), 0, mism);
+  end;
 end;
 
 initialization
