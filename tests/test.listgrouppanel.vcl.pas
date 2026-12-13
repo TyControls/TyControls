@@ -64,6 +64,7 @@ type
     procedure TestEscapeCancelsADrag;
     procedure TestLostCaptureEndsTheDrag;
     procedure TestChangedGroupsEndTheDrag;
+    procedure TestRvHintScrolled;
     procedure TestRenameIsOptIn;
     procedure TestRenameAnItem;
     procedure TestRenameVetoAndCancel;
@@ -755,6 +756,35 @@ begin
   P.ShowScrollBar := False;
   AssertFalse('gone again', P.Bar.Visible);
   AssertEquals('full width again', 200, P.RowRect(0, 0).Right);
+end;
+
+procedure TListGroupVclTest.TestRvHintScrolled;
+var
+  P: TVclPanel;
+  i: Integer;
+  info: THintInfo;
+begin
+  P := NewPanel;
+  P.Hint := 'panel';
+  P.ShowHint := True;
+  for i := 0 to 9 do P.AddItem(1, 'more' + IntToStr(i));
+  P.Groups[0].Items[1].Hint := 'about b';
+  P.ShowScrollBar := True;
+  P.Bar.Position := 24;
+  info := Default(THintInfo);
+  info.HintControl := P;
+  info.HintStr := P.Hint;
+  info.CursorRect := P.ClientRect;
+  info.CursorPos := Point(100, 10);
+  P.Perform(CM_HINTSHOW, 0, LPARAM(@info));
+  AssertEquals('panel', info.HintStr);
+  AssertEquals('stops where b starts (scrolled)', 26, info.CursorRect.Bottom);
+  info.HintStr := P.Hint;
+  info.CursorRect := P.ClientRect;
+  info.CursorPos := Point(100, 30);
+  P.Perform(CM_HINTSHOW, 0, LPARAM(@info));
+  AssertEquals('about b', info.HintStr);
+  AssertEquals('b top', 26, info.CursorRect.Top);
 end;
 
 { TListGroupEditorVclTest }
