@@ -323,6 +323,8 @@ type
     procedure ScrollIntoView(AIndex: Integer);
     { The draw state of button AIndex as it is now. }
     function ButtonDrawState(AIndex: Integer): TTyButtonDrawState;
+    { The theme states button AIndex is drawn in, for AState (see PaintButton). }
+    function SegmentStates(AState: TTyButtonDrawState): TTyStateSet;
     { Paints button AIndex into ACell (painter space) in AState. ABody: the fill and border;
       AContent: the icon and caption. AFirst / ALast: its place in the bar, for the rounded
       outer corners of the segmented look. }
@@ -2127,6 +2129,22 @@ begin
   end;
 end;
 
+function TTyCustomButtonGroup.SegmentStates(AState: TTyButtonDrawState): TTyStateSet;
+begin
+  { Disabled wins; else selected + hover (the keyboard's button too, while the mouse is
+    elsewhere) + pressed; otherwise normal. Pressed is a command button's look only (#538): a
+    selection bar shows the press as the selection it makes, as it always did, so the theme's
+    :active rules do not reach existing bars. }
+  Result := [];
+  if bdsDisabled in AState then Exit([tysDisabled]);
+  if bdsSelected in AState then Include(Result, tysSelected);
+  if (bdsHot in AState)
+     or ((FMultiSelect or not GroupStyle) and (FHoverSeg < 0) and (bdsFocused in AState)) then
+    Include(Result, tysHover);
+  if (bdsDown in AState) and not GroupStyle then Include(Result, tysActive);
+  if Result = [] then Include(Result, tysNormal);
+end;
+
 procedure TTyCustomButtonGroup.PaintButton(P: TTyPainter; AIndex: Integer; const ACell: TRect;
   AState: TTyButtonDrawState; ABody, AContent: Boolean);
 var
@@ -2148,20 +2166,7 @@ begin
   segmented := IsSegmented;
   captions := gboShowCaptions in FButtonOptions;
   disabled := bdsDisabled in AState;
-  // Per-button state set: disabled wins; else selected + hover (the keyboard's button too,
-  // while the mouse is elsewhere) + pressed; otherwise normal.
-  segStates := [];
-  if disabled then
-    Include(segStates, tysDisabled)
-  else
-  begin
-    if bdsSelected in AState then Include(segStates, tysSelected);
-    if (bdsHot in AState)
-       or ((FMultiSelect or not GroupStyle) and (FHoverSeg < 0) and (bdsFocused in AState)) then
-      Include(segStates, tysHover);
-    if bdsDown in AState then Include(segStates, tysActive);
-    if segStates = [] then Include(segStates, tysNormal);
-  end;
+  segStates := SegmentStates(AState);
 
   { The group's font and StyleOverride reach every segment (#113), except that the
     selected one keeps the theme's fill and ink -- an override that recoloured it too
@@ -2383,7 +2388,8 @@ begin
     if LW < W then P.Bitmap.ClipRect := P.Dev(Rect(0, 0, LW, H));   // layer px (#83)
     if not ownerDraw then
       { #196: neighbours share the line between them, each laid over the one before. A
-        selected or hovered segment goes on top, so all four of its edges show its own colour. }
+        selected or hovered segment goes on top, so all four of its edges show its own colour; the
+        keyboard's button, drawn hovered, too (#538). }
       for pass := 0 to 1 do
         for i := 0 to n - 1 do
         begin
@@ -2393,7 +2399,7 @@ begin
           st := ButtonDrawState(i);
           if segmented then
           begin
-            if (pass = 1) <> (st * [bdsSelected, bdsHot] <> []) then Continue;
+            if (pass = 1) <> (SegmentStates(st) * [tysSelected, tysHover] <> []) then Continue;
           end
           else if pass = 1 then
             Continue;

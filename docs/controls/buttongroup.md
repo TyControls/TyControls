@@ -270,7 +270,7 @@ end;
 
 | 选项 | 默认 | 作用 |
 |------|------|------|
-| `gboGroupStyle` | 开 | 点击会选中（单选的 `ItemIndex`，或多选时切换）。关掉后按钮是普通的命令按钮：点了只触发 `OnButtonClicked`，不留选中，`ItemIndex` 恒为 `-1`；键盘在按钮间移动，`Space` 或 `Enter` 点击。 |
+| `gboGroupStyle` | 开 | 点击会选中（单选的 `ItemIndex`，或多选时切换）。关掉后按钮是普通的命令按钮：点了只触发 `OnButtonClicked`，不留选中，`ItemIndex` 恒为 `-1`；键盘在按钮间移动，`Space` 或 `Enter` 点击；按住时画成主题的 `:active`。开着时按下就是选中，按住期间仍画成选中的样子，不套用 `:active`，和原来的分段条一样。 |
 | `gboShowCaptions` | 开 | 画标题。关掉后只画图标，没有自己提示的按钮把标题当提示。 |
 | `gboFullSize` | 关 | 一行一个按钮，宽度占满，竖成一列。 |
 | `gboAllowReorder` | 关 | 用户可以拖动按钮换位置。 |

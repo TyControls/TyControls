@@ -20,6 +20,10 @@ type
     function MaxScroll: Integer;
     function Wheel(ADelta: Integer): Boolean;
     function BarVisible: Boolean;
+    function DrawState(AIndex: Integer): TTyButtonDrawState;
+  public
+    ForceFocus: Boolean;
+    function Focused: Boolean; override;
   end;
 
   TButtonGroupVclTest = class(TTestCase)
@@ -74,6 +78,8 @@ type
     procedure TestOnDrawButtonReplaces;
     procedure TestBeforeDrawIsUnderTheCaption;
     procedure TestDrawDefaultButtonPaintsTheDefault;
+    procedure TestKeyboardButtonIsDrawnOnTop;
+    procedure TestPressedLookOnlyOnCommandButtons;
   end;
 
 implementation
@@ -138,6 +144,16 @@ begin
   Result := False;
   for i := 0 to ControlCount - 1 do
     if Controls[i].Visible then Exit(True);
+end;
+
+function TVclGroup.DrawState(AIndex: Integer): TTyButtonDrawState;
+begin
+  Result := ButtonDrawState(AIndex);
+end;
+
+function TVclGroup.Focused: Boolean;
+begin
+  Result := ForceFocus or inherited Focused;
 end;
 
 { TButtonGroupVclTest }
@@ -772,6 +788,73 @@ begin
     AssertEquals('the handler painted what the bar paints', 0, diff);
   finally
     A.Free;
+    B.Free;
+  end;
+end;
+
+const
+  cBorderCss = 'TyButtonGroup { background: #FFFFFF; color: #000000; border-width: 1px; ' +
+    'border-color: #808080; border-radius: 0px; padding: 0px 0px; font-size: 12px; } ' +
+    'TyButtonGroup:hover { border-color: #FF0000; } ' +
+    'TyButtonGroup:selected { background: #0000FF; color: #FFFFFF; } ' +
+    'TyButtonGroup:active { background: #00FF00; } ' +
+    ':root { --buttongroup-gap: 0px; }';
+
+{ #538 (a #196 regression). Red when the keyboard's button of a focused MultiSelect bar, drawn
+  hovered, is laid under the next one, whose border then covers its right edge. }
+procedure TButtonGroupVclTest.TestKeyboardButtonIsDrawnOnTop;
+var
+  G: TVclGroup;
+  B: TBitmap;
+begin
+  FCtl.LoadThemeCss(cBorderCss);
+  B := TBitmap.Create;
+  try
+    G := NewGroup(240, 30, ['a', 'b', 'c']);
+    G.MultiSelect := True;
+    G.ForceFocus := True;
+    G.Key(VK_RIGHT);
+    G.Key(VK_RIGHT);
+    AssertTrue('the keyboard is on the second', bdsFocused in G.DrawState(1));
+    B.PixelFormat := pf32bit;
+    B.SetSize(240, 30);
+    G.Render(B.Canvas, Rect(0, 0, 240, 30));
+    AssertEquals('its left edge in its own colour', clRed, B.Canvas.Pixels[79, 15]);
+    AssertEquals('and its right edge', clRed, B.Canvas.Pixels[159, 15]);
+    G.ForceFocus := False;
+    G.Render(B.Canvas, Rect(0, 0, 240, 30));
+    AssertEquals('unfocused, the shared line is the resting one', $808080, B.Canvas.Pixels[159, 15]);
+  finally
+    B.Free;
+  end;
+end;
+
+{ #538. Red when a press gives a selection bar's button the :active look it never had (every
+  existing bar would change while the mouse is down), or a command button loses it. }
+procedure TButtonGroupVclTest.TestPressedLookOnlyOnCommandButtons;
+var
+  G: TVclGroup;
+  B: TBitmap;
+begin
+  FCtl.LoadThemeCss(cBorderCss);
+  B := TBitmap.Create;
+  try
+    B.PixelFormat := pf32bit;
+    B.SetSize(240, 30);
+    G := NewGroup(240, 30, ['a', 'b', 'c']);
+    G.MoveTo(40, 15, False);
+    G.Down(40, 15);
+    AssertTrue('held down', bdsDown in G.DrawState(0));
+    G.Render(B.Canvas, Rect(0, 0, 240, 30));
+    AssertEquals('a selection bar: the selected look, as before', clBlue, B.Canvas.Pixels[5, 5]);
+    G.Up(40, 15);
+    G.ButtonOptions := [gboShowCaptions];
+    G.MoveTo(120, 15, False);
+    G.Down(120, 15);
+    G.Render(B.Canvas, Rect(0, 0, 240, 30));
+    AssertEquals('a command button: pressed', clLime, B.Canvas.Pixels[85, 5]);
+    G.Up(120, 15);
+  finally
     B.Free;
   end;
 end;
