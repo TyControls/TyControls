@@ -51,7 +51,7 @@ type
     procedure PageBreakBeforeStartsAPage;
     procedure KeepWithNextMovesTheParagraph;
     procedure KeepTogetherMovesTheParagraph;
-    procedure PageBreaksThatChangeNothing;
+    procedure PageBreaksAsWordPrintsThem;
     procedure PageBreakBeforeTallerThanAPage;
     procedure LongParagraphPrintsWhole;
     procedure NoPrinterRaisesBeforeAnyLayout;
@@ -721,22 +721,53 @@ begin
       320, 200));
 end;
 
-procedure TTyRichPrintTest.PageBreaksThatChangeNothing;
+{ What Word 16 prints for the same RTF (measured): every \page is a page break of its own,
+  also at the top of a page and at the document's ends; \pagebb is soft; a section break is
+  a page break unless the next section is continuous (\sbknone). }
+procedure TTyRichPrintTest.PageBreaksAsWordPrintsThem;
+var
+  pages: TTyRichPrintPages;
+  s: RawByteString;
+  i: Integer;
+  t: QWord;
 begin
-  AssertEquals('a break at the very start makes no empty page', 'R',
-    Paginate(CPageHead + '\page\cf1 one\par two}', 320, 200));
-  AssertEquals('\pagebb on the first paragraph', 'R',
-    Paginate(CPageHead + '\pagebb\cf1 one\par' + CLine + 'two}', 320, 200));
-  AssertEquals('two breaks in a row are one break', '-R',
-    Paginate(CPageHead + 'one\par\page\page\cf1 two}', 320, 200));
-  AssertEquals('a break and a \pagebb are one break', '-R',
-    Paginate(CPageHead + 'one\page\par\pagebb\cf1 two}', 320, 200));
-  AssertEquals('a break at the end of the document makes no empty page', 'R',
+  AssertEquals('two breaks in a row: an empty page between', '--R',
+    Paginate(CPageHead + 'one\par\page\page \cf1 two}', 320, 200));
+  AssertEquals('the document''s first thing: an empty first page', '-R',
+    Paginate(CPageHead + '\page \cf1 one}', 320, 200));
+  AssertEquals('the document''s last thing: an empty last page', 'R-',
     Paginate(CPageHead + '\cf1 one\page}', 320, 200));
+  AssertEquals('text after the break in its paragraph starts the next page', '-R',
+    Paginate(CPageHead + 'one\page \cf1 two}', 320, 200));
+  AssertEquals('breaks in paragraphs of their own', '--R',
+    Paginate(CPageHead + 'one\par\page\par\page\par\cf1 two}', 320, 200));
+  AssertEquals('one break in a paragraph of its own', '-R',
+    Paginate(CPageHead + 'one\par\page\par\cf1 two}', 320, 200));
+  AssertEquals('\pagebb', '-R',
+    Paginate(CPageHead + 'one\par' + CLine + '\pagebb\cf1 two}', 320, 200));
+  AssertEquals('\pagebb on the first paragraph: no empty page', 'R',
+    Paginate(CPageHead + '\pagebb\cf1 one\par' + CLine + 'two}', 320, 200));
   AssertEquals('ignored inside a table cell, as Word does', 'R',
     Paginate(CPageHead + '\trowd\cellx3000\pard\intbl\fs20\sl-480\slmult0\cf1 a\page b' +
       '\cell\row\trowd\cellx3000\pard\intbl\pagebb\fs20\sl-480\slmult0 c\cell\row}',
       320, 200));
+  AssertEquals('a section break is a page break', '-R',
+    Paginate(CPageHead + 'one\par\sect \cf1 two}', 320, 200));
+  AssertEquals('a continuous section break is not', 'R',
+    Paginate(CPageHead + 'one\par\sect\sectd\sbknone \cf1 two}', 320, 200));
+  // a thousand breaks in one paragraph: a page each, counted at once
+  s := CPageHead + 'a';
+  for i := 1 to 1000 do s := s + '\page';
+  Load(s + ' b}');
+  t := GetTickCount64;
+  pages := TTyRichPrintPages.Create(R, 320, 200, 96);
+  try
+    AssertEquals(1001, pages.PageCount);
+  finally
+    pages.Free;
+  end;
+  AssertTrue(Format('a thousand breaks counted in %d ms', [GetTickCount64 - t]),
+    GetTickCount64 - t < 5000);
 end;
 
 procedure TTyRichPrintTest.PageBreakBeforeTallerThanAPage;

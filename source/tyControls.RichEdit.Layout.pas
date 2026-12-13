@@ -1042,6 +1042,7 @@ type
     FPictureDecodedPixels: Int64;
     FComp: TTyRichComposition;
     FMaxParaChars: Integer;
+    FEndLinesAtPageBreaks: Boolean;
     procedure SetMaxParaChars(AValue: Integer);
     { The cached block paragraph APara is in goes (Stale) - nothing else: no list number, no
       trust in the file's markers (a composition is no change of the document). }
@@ -1220,6 +1221,11 @@ type
       A layouter that prints sets CRichNoParaLimit: every paragraph whole. Changing it empties
       the caches. }
     property MaxParaChars: Integer read FMaxParaChars write SetMaxParaChars;
+    { A manual page break or a section break (RTF \page, \sect) ends its line, as U+000B
+      does, and a paragraph that ends with one has no empty line after it: what a layouter
+      that prints sets (the text after a break starts the next page). False, the view's
+      default: they are objects with no width. Set it before laying anything out. }
+    property EndLinesAtPageBreaks: Boolean read FEndLinesAtPageBreaks write FEndLinesAtPageBreaks;
     { Tried in order for a character the font in effect has no glyph for; the first that
       has it is used. Starts as the platform's list; change it freely. Changing the list, or
       naming another OnFallbackFont (asked first), empties the caches: the fonts found before
@@ -4799,6 +4805,10 @@ begin
     begin
       CObj[Runs[r].Start] := Runs[r].Obj;
       Kind[Runs[r].Start] := ckObject;
+      // printing: a page or section break ends its line (EndLinesAtPageBreaks)
+      if L.FEndLinesAtPageBreaks and (TyRichIsPageBreak(Runs[r].Obj) or
+        TyRichIsSectionBreak(Runs[r].Obj)) then
+        Kind[Runs[r].Start] := ckBreak;
     end;
   end;
   // characters before the first run (there are none in a well-formed paragraph)
@@ -5932,8 +5942,9 @@ begin
       if e <= s then e := ClusterEnd(s);
       EmitLine(s, e, k0, left, top, Kind[e - 1] = ckBreak, e >= N, CFmt[e - 1]);
       s := e;
-      // a paragraph that ends with U+000B has an empty line after it, for the caret
-      if (s = N) and (Kind[N - 1] = ckBreak) then
+      // a paragraph that ends with U+000B has an empty line after it, for the caret (not
+      // one that ends with a page break: the next page starts after it)
+      if (s = N) and (Kind[N - 1] = ckBreak) and (CObj[N - 1] = nil) then
       begin
         FirstLine := False;
         EmitLine(N, N, k, LeftPx, top, False, True, CFmt[N - 1]);

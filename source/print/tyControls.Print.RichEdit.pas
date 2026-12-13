@@ -161,6 +161,8 @@ begin
   FLayout.OnFallbackFont := AEdit.Layouter.OnFallbackFont;
   { Paper shows every paragraph whole: no cut (the view's guard) and no notice line. }
   FLayout.MaxParaChars := CRichNoParaLimit;
+  { A page break ends its line: the text after it starts the next page. }
+  FLayout.EndLinesAtPageBreaks := True;
   FStyle := TyRichDefaultPaintStyle;
   FStyle.HasGround := True;
   FStyle.Ground := AEdit.DocumentColor;
@@ -223,34 +225,25 @@ begin
   Result := FTableZoom;
 end;
 
-{ Where paragraph block ABlock asks for a new page (block offsets, rising, each once), and
-  whether it asks for one after its end. A table row asks nothing: breaks inside a cell are
-  ignored, as Word ignores them. \pagebb: before the block. A \page: after the line that holds
-  it - before that line when nothing but breaks comes before it on the line and something
-  else after it (Word writes "\par \page Text"). }
+{ Where paragraph block ABlock asks for a new page (block offsets, rising), and whether it
+  asks for one after its end, as Word 16 prints the same RTF. A table row asks nothing: breaks
+  inside a cell are ignored, as Word ignores them. \pagebb: before the block. A manual page
+  break (\page) or a section break (\sect, unless the section after it is continuous,
+  \sbknone) ends its line (the print layouter's EndLinesAtPageBreaks): the page ends after
+  that line, so each break is a page of its own. One pass over the paragraph's runs. }
 procedure TTyRichPrintPages.PageBreaks(ABlock: TTyBlockLayout; out ABreaks: TIntegerDynArray;
   out AAfter: Boolean);
 var
   p: TTyParaLayout;
-  runs: TTyRunArray;
-  marks: array of Integer;
-  i, j, n, c, line, first, stop, at: Integer;
-  before, after: Boolean;
+  runs, next: TTyRunArray;
+  i, line: Integer;
+  fmt: TTyCharFormatId;
 
   procedure Add(AOffset: Integer);
   begin
     if (Length(ABreaks) > 0) and (ABreaks[High(ABreaks)] >= AOffset) then Exit;
     SetLength(ABreaks, Length(ABreaks) + 1);
     ABreaks[High(ABreaks)] := AOffset;
-  end;
-
-  function IsMark(APos: Integer): Boolean;
-  var
-    k: Integer;
-  begin
-    for k := 0 to n - 1 do
-      if marks[k] = APos then Exit(True);
-    Result := False;
   end;
 
 begin
@@ -261,42 +254,24 @@ begin
   if rprPageBreakBefore in TyRichPaginationRules(
     FDocument.Formats.ParaFormat(FDocument.ParaFormatOf(ABlock.FirstPara))) then Add(0);
   runs := FDocument.RunsOf(ABlock.FirstPara);
-  n := 0;
-  marks := nil;
   for i := 0 to High(runs) do
-    if TyRichIsPageBreak(runs[i].Obj) and (runs[i].Start < p.ShownChars) then
-    begin
-      SetLength(marks, n + 1);
-      marks[n] := runs[i].Start;
-      Inc(n);
-    end;
-  for i := 0 to n - 1 do
   begin
-    c := marks[i];
-    line := p.LineOfPos(c);
-    first := p.Lines[line].First;
-    stop := first + p.Lines[line].Count;
-    before := True;
-    for j := first to c - 1 do
-      if not IsMark(j) then
-      begin
-        before := False;
-        Break;
-      end;
-    after := False;
-    if before then
-      for j := c + 1 to stop - 1 do
-        if not IsMark(j) then
-        begin
-          after := True;
-          Break;
-        end;
-    if before and after then
+    if (runs[i].Obj = nil) or (runs[i].Start >= p.ShownChars) then Continue;
+    if TyRichIsSectionBreak(runs[i].Obj) then
     begin
-      if line = 0 then at := 0 else at := p.Lines[line].Top;
-      Add(at);
+      // the format of what follows says whether the next section is continuous
+      if i < High(runs) then fmt := runs[i + 1].Format
+      else if ABlock.FirstPara + 1 < FDocument.Text.ParaCount then
+      begin
+        next := FDocument.RunsOf(ABlock.FirstPara + 1);
+        if Length(next) > 0 then fmt := next[0].Format else fmt := runs[i].Format;
+      end
+      else fmt := runs[i].Format;
+      if TyRichContinuousSection(FDocument.Formats.CharFormat(fmt)) then Continue;
     end
-    else if line < p.LineCount - 1 then Add(p.Lines[line + 1].Top)
+    else if not TyRichIsPageBreak(runs[i].Obj) then Continue;
+    line := p.LineOfPos(runs[i].Start);
+    if line < p.LineCount - 1 then Add(p.Lines[line + 1].Top)
     else AAfter := True;
   end;
 end;
@@ -499,6 +474,13 @@ begin
       finally
         block.Release;
       end;
+    end;
+    { A break at the document's end: an empty last page, as Word prints it. }
+    if pending then
+    begin
+      if Assigned(APage) then Emit;
+      if number = ALast then Exit;
+      StartPage;
     end;
     if Assigned(APage) then Emit
     else

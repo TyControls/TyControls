@@ -2326,6 +2326,11 @@ type
 function TyRichPaginationRules(const AFormat: TTyParaFormat): TTyRichPaginationRules;
 { AObject is a manual page break: the RTF \page the reader keeps as an object where it was. }
 function TyRichIsPageBreak(AObject: TTyRichObject): Boolean;
+{ AObject is a section break: the RTF \sect the reader keeps as an object where it was. }
+function TyRichIsSectionBreak(AObject: TTyRichObject): Boolean;
+{ A character format read after a section's own words that make it continuous (\sbknone,
+  kept in its Extra): the section break before it starts no page. }
+function TyRichContinuousSection(const AFormat: TTyCharFormat): Boolean;
 { U+FFFC in UTF-8, the character an object occupies. }
 function TyRichObjectChar: UTF8String;
 { Paragraph AIndex is in one of the spans; asked with AIndex rising (S.Cur moves on). }
@@ -2804,6 +2809,21 @@ function TyRichIsPageBreak(AObject: TTyRichObject): Boolean;
 begin
   Result := (AObject is TTyRichOpaque) and not (AObject is TTyRichBookmarkMark) and
     RtfWordOn(TTyRichOpaque(AObject).Bytes, 'page');
+end;
+
+function TyRichIsSectionBreak(AObject: TTyRichObject): Boolean;
+begin
+  Result := (AObject is TTyRichOpaque) and not (AObject is TTyRichBookmarkMark) and
+    RtfWordOn(TTyRichOpaque(AObject).Bytes, 'sect');
+end;
+
+function TyRichContinuousSection(const AFormat: TTyCharFormat): Boolean;
+var
+  i: Integer;
+begin
+  for i := 0 to AFormat.Extra.Count - 1 do
+    if RtfWordOn(AFormat.Extra.Item(i), 'sbknone') then Exit(True);
+  Result := False;
 end;
 
 function TakeStyle(AStyles: TFontStyles; AStyle: TFontStyle; AFrom: TFontStyles): TFontStyles;
