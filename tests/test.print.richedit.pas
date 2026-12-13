@@ -89,6 +89,7 @@ type
     procedure ContinuousBreakInASelectionAndACopy;
     procedure WordFixtureLoadedOnDemand;
     procedure ProgressDisablesShowingFormsAndGivesThemBack;
+    procedure ContinuousBreakWrittenAsWordWritesIt;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -2236,6 +2237,76 @@ begin
     keep.Free;
     modal.Free;
     open.Free;
+  end;
+end;
+
+function WordSectionsFixture: RawByteString;
+var
+  f: TMemoryStream;
+begin
+  f := TMemoryStream.Create;
+  try
+    f.LoadFromFile(RepoRoot + 'tests' + PathDelim + 'fixtures' + PathDelim + 'rtf' + PathDelim +
+      'word-sections-clean.rtf');
+    SetString(Result, PAnsiChar(f.Memory), f.Size);
+  finally
+    f.Free;
+  end;
+end;
+
+{ A paragraph written from the model writes a continuous section break as Word does:
+  \sect\sectd\sbknone, no group (Word reads {\sectd\sbknone} as a next-page break), then
+  \plain and the next run's formats, so the character state is clean after it. An edited
+  paragraph saved, loaded and saved again is the same, and still continuous. }
+procedure TTyRichPrintTest.ContinuousBreakWrittenAsWordWritesIt;
+var
+  ranged, first, second: TStringStream;
+  s: RawByteString;
+  i: Integer;
+  other: TTyRichEdit;
+  pages: TTyRichPrintPages;
+begin
+  Load(WordSectionsFixture);
+  ranged := TStringStream.Create('');
+  try
+    TyRichSaveRtfRange(R.Document, ranged, 0, R.Document.Text.ParaStart(1) + 4);
+    s := ranged.DataString;
+  finally
+    ranged.Free;
+  end;
+  i := Pos('\sectd\sbknone', s);
+  AssertTrue('the section''s words are written', i > 0);
+  Dec(i);
+  while (i > 0) and (s[i] in [' ', #13, #10]) do Dec(i);
+  AssertTrue('right after \sect, not in a group: ' + Copy(s, Max(1, i - 10), 40),
+    (i >= 5) and (Copy(s, i - 4, 5) = '\sect'));
+  // edited, saved, loaded, saved again
+  R.SelStart := R.Document.Text.ParaStart(1) + 1;
+  R.SelLength := 0;
+  R.SelText := 'x';
+  first := TStringStream.Create('');
+  second := TStringStream.Create('');
+  other := TTyRichEdit.Create(nil);
+  try
+    R.SaveToStream(first, rfRtf);
+    first.Position := 0;
+    other.Controller := C;
+    other.SetBounds(0, 0, 180, 80);
+    other.LoadFromStream(first, rfRtf);
+    other.FinishLoading;
+    other.SaveToStream(second, rfRtf);
+    AssertTrue('stable: the second save is the first', first.DataString = second.DataString);
+    pages := TTyRichPrintPages.Create(other, 600, 900, 96);
+    try
+      AssertEquals('still continuous: Word''s 2 pages', 2, pages.PageCount);
+      AssertEquals('"xtwo" on page 1', 1, pages.PageOfPos(other.Document.Text.ParaStart(1) + 1));
+    finally
+      pages.Free;
+    end;
+  finally
+    other.Free;
+    second.Free;
+    first.Free;
   end;
 end;
 

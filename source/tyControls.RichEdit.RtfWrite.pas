@@ -3637,15 +3637,16 @@ begin
     RawUnder(TTyRichOpaque(AObj).Bytes, AObj.RawUc);
     { A section break whose next section is continuous: that section's words were read
       after it and are not in the model (Word's \plain clears them); a paragraph written from
-      the model - a copy, a selection, an edited paragraph - says so again. Kept bytes are
-      not written through here. }
+      the model - a copy, a selection, an edited paragraph - says so again, as Word writes
+      it: \sectd\sbknone right after the \sect, not in a group (Word reads a group's
+      \sbknone as lost: a next-page break). The run after it is written from \plain (its
+      whole format again), which clears them from the character state, as Word's \pard\plain
+      does. Kept bytes are not written through here. }
     if TyRichIsSectionBreak(AObj) and TTyRichOpaque(AObj).ContinuousSection then
     begin
-      // in a group of their own: no character state of the text after them changes
-      Sym('{');
       Word('sectd');
       Word('sbknone');
-      Sym('}');
+      FCurChar := -1;
     end;
   end
   else if AObj is TTyRichPicture then
