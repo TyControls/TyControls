@@ -124,6 +124,8 @@ const
     past the cut show at the cut (TTyBlockLayout.Truncated, ShownChars, LastCaretPos). The
     layout cache counts such a paragraph by what it shows. }
   CRichMaxParaLayoutChars = 100000;
+  { TTyRichLayouter.MaxParaChars for no cut at all (a layouter that prints). }
+  CRichNoParaLimit = MaxInt div 4;
   { The least line-spacing multiple laid out (a file may say 1/240): lines at a tenth of their
     own height still advance, their glyphs overlapping. }
   CRichMinLineMultiple: Double = 0.1;
@@ -1039,6 +1041,8 @@ type
     FPictureScaleBudget: Int64;
     FPictureDecodedPixels: Int64;
     FComp: TTyRichComposition;
+    FMaxParaChars: Integer;
+    procedure SetMaxParaChars(AValue: Integer);
     { The cached block paragraph APara is in goes (Stale) - nothing else: no list number, no
       trust in the file's markers (a composition is no change of the document). }
     procedure DropBlockOf(APara: Integer);
@@ -1211,6 +1215,11 @@ type
       style here shows on all the text, as the base font's name and size show on the text
       that names none of its own. Changing it empties the caches, as the name does. }
     property BaseFontStyle: TFontStyles read FBaseFontStyle write SetBaseFontStyle;
+    { The longest paragraph laid out whole (characters); a longer one is cut there with the
+      notice line (see CRichMaxParaLayoutChars, the value it starts with and the view keeps).
+      A layouter that prints sets CRichNoParaLimit: every paragraph whole. Changing it empties
+      the caches. }
+    property MaxParaChars: Integer read FMaxParaChars write SetMaxParaChars;
     { Tried in order for a character the font in effect has no glyph for; the first that
       has it is used. Starts as the platform's list; change it freely. Changing the list, or
       naming another OnFallbackFont (asked first), empties the caches: the fonts found before
@@ -5841,11 +5850,11 @@ begin
     with millions of format changes in one paragraph, hostile input. A composition counts
     toward none of it: it is laid out whole, and the cap stays where the paragraph's own
     characters reach it (a paragraph at the cap takes no typing there, so none begins). }
-  if FullLen - CompLen > CRichMaxParaLayoutChars then
+  if FullLen - CompLen > L.FMaxParaChars then
   begin
-    e := Min(N, CRichMaxParaLayoutChars + CompLen);
+    e := Min(N, L.FMaxParaChars + CompLen);
     while (e > 0) and not ClStart[e] do Dec(e);
-    if e = 0 then e := Min(N, CRichMaxParaLayoutChars + CompLen);
+    if e = 0 then e := Min(N, L.FMaxParaChars + CompLen);
     N := e;
     Txt := Copy(Txt, 1, Bo[N]);
   end;
@@ -6670,6 +6679,7 @@ begin
   FDevice := ADevice;
   FOwnsDevice := AOwnsDevice;
   FBaseFontSizeHalfPt := 20;
+  FMaxParaChars := CRichMaxParaLayoutChars;
   FFallbackFonts := TStringList.Create;
   TyRichDefaultFallbackFonts(FFallbackFonts);
   FFallbackFonts.OnChange := @FallbackFontsChanged;
@@ -6751,6 +6761,14 @@ begin
   if AValue < 1 then AValue := 1;
   if FBaseFontSizeHalfPt = AValue then Exit;
   FBaseFontSizeHalfPt := AValue;
+  ClearLayouts;
+end;
+
+procedure TTyRichLayouter.SetMaxParaChars(AValue: Integer);
+begin
+  AValue := EnsureRange(AValue, 1, CRichNoParaLimit);
+  if FMaxParaChars = AValue then Exit;
+  FMaxParaChars := AValue;
   ClearLayouts;
 end;
 
@@ -7433,8 +7451,8 @@ begin
       start := t.ParaStart(AIndex);
       len := t.ParaLength(AIndex);
       // a paragraph past the cap: only what is laid out is read (and one character more)
-      if len > CRichMaxParaLayoutChars then
-        text := t.GetText(start, CRichMaxParaLayoutChars + 1)
+      if len > FMaxParaChars then
+        text := t.GetText(start, FMaxParaChars + 1)
       else
         text := t.GetText(start, len);
       b.L := Self;
@@ -7449,9 +7467,9 @@ begin
       if (FComp.Para = AIndex) and (FComp.Text <> '') then
         compLen := SpliceComposition(text, b.Runs);
       b.CompLen := compLen;
-      b.Decode(text, Min(len, CRichMaxParaLayoutChars + 1) + compLen);
+      b.Decode(text, Min(len, FMaxParaChars + 1) + compLen);
       Inc(FParaCharsDecoded, b.N - compLen);
-      if len > CRichMaxParaLayoutChars then b.FullLen := len + compLen else b.FullLen := b.N;
+      if len > FMaxParaChars then b.FullLen := len + compLen else b.FullLen := b.N;
       Result.FLength := b.FullLen;
       Result.FCompLen := compLen;
       if compLen > 0 then

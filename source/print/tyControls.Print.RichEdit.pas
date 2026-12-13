@@ -124,6 +124,8 @@ begin
   FLayout.BaseFontSizeHalfPt := AEdit.Layouter.BaseFontSizeHalfPt;
   FLayout.BaseFontStyle := AEdit.Layouter.BaseFontStyle;
   FLayout.OnFallbackFont := AEdit.Layouter.OnFallbackFont;
+  { Paper shows every paragraph whole: no cut (the view's guard) and no notice line. }
+  FLayout.MaxParaChars := CRichNoParaLimit;
   FStyle := TyRichDefaultPaintStyle;
   FStyle.HasGround := True;
   FStyle.Ground := AEdit.DocumentColor;

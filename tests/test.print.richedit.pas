@@ -48,13 +48,14 @@ type
     procedure KeepTogetherMovesTheParagraph;
     procedure PageBreaksThatChangeNothing;
     procedure PageBreakBeforeTallerThanAPage;
+    procedure LongParagraphPrintsWhole;
   end;
 
 implementation
 
 uses
-  Printers, Graphics, Types, tyControls.Print.RichEdit, tyControls.Print.RichEdit.Preview,
-  test.print.fakeprinter;
+  Printers, Graphics, Types, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
+  tyControls.Print.RichEdit.Preview, test.print.fakeprinter;
 
 procedure TTyRichPrintTest.SetUp;
 begin
@@ -596,6 +597,40 @@ begin
   s := s + 'end}';
   // 14 lines of six a page after the first page
   AssertEquals('-RRR', Paginate(s, 320, 200));
+end;
+
+{ A paragraph longer than the view lays out (CRichMaxParaLayoutChars) prints whole: its red
+  tail is on the last page, where a cut paragraph prints the "characters not shown" line. The
+  view still cuts it. }
+procedure TTyRichPrintTest.LongParagraphPrintsWhole;
+var
+  s: RawByteString;
+  i: Integer;
+  pages: TTyRichPrintPages;
+  block: TTyBlockLayout;
+begin
+  s := '';
+  for i := 1 to 30000 do s := s + 'abcd ';
+  Load('{\rtf1{\colortbl;\red255\green0\blue0;}\fs20 ' + s + '\cf1 TAIL}');
+  AssertTrue('longer than the view lays out',
+    R.Document.Text.ParaLength(0) > CRichMaxParaLayoutChars + 40000);
+  pages := TTyRichPrintPages.Create(R, 600, 2000, 96);
+  try
+    AssertTrue('several pages', pages.PageCount > 3);
+    Count := pages.PageCount - 1;
+    Reds := '';
+    pages.Render(pages.PageCount, pages.PageCount, @RedPage);
+    AssertEquals('the tail on the last page', 'R', Reds);
+  finally
+    pages.Free;
+  end;
+  block := R.Layouter.LayoutBlock(R.Document, 0, 600, 96, 1);
+  try
+    AssertTrue('the view still cuts it', block.Truncated);
+    AssertEquals(CRichMaxParaLayoutChars, block.ShownChars);
+  finally
+    block.Release;
+  end;
 end;
 
 initialization
