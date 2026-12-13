@@ -65,12 +65,58 @@ TySegmentedItem {
 }
 TySegmentedItem:hover { background: var(--rule); }
 TySegmentedItem:selected { background: var(--accent); color: var(--on-accent); font-weight: 600; }
-TyChart, TyLabel { background: var(--card); color: var(--ink); border-width: 0; padding: 0; }
-TyLabel.total { font-weight: 700; }
-TyLabel.unit { color: var(--muted); }
+TyLabel { background: transparent; color: var(--ink); padding: 0; border-width: 0; }
+TyLabel.bold { font-weight: 700; }
+TyLabel.strong { font-weight: 600; }
+TyLabel.muted { color: var(--muted); }
+TyLabel.brand { background: var(--brand); border-radius: 7px; color: var(--brand-text); font-weight: 700; }
+TyLabel.grid-value { color: var(--grid-power); font-weight: 700; }
+TyLabel.solar-value { color: var(--solar); font-weight: 700; }
+TyLabel.storage-value { color: var(--storage); font-weight: 700; }
+TyLabel.solar-strong { color: var(--solar); font-weight: 600; }
+
+TyImage, TyCharImage { background: transparent; border-width: 0; padding: 0; color: var(--accent); }
+TyCharImage.grid { color: var(--grid-power); }
+TyLabel.solar, TyCharImage.solar { color: var(--solar); }
+TyCharImage.storage { color: var(--storage); }
+TyLabel.normal, TyLabel.warning, TyLabel.alarm, TyLabel.restored {
+  border-radius: 5px; font-weight: 600;
+}
+TyLabel.normal, TyCharImage.normal {
+  background: mix(var(--card), var(--solar), 15%); color: var(--solar);
+}
+TyLabel.warning, TyCharImage.warning {
+  background: mix(var(--card), var(--warning), 15%); color: var(--warning);
+}
+TyLabel.alarm, TyCharImage.alarm {
+  background: mix(var(--card), var(--alarm), 15%); color: var(--alarm);
+}
+TyLabel.restored, TyCharImage.restored {
+  background: mix(var(--card), var(--accent), 15%); color: var(--accent);
+}
+
+TyShape { background: var(--rule); border-width: 0; border-radius: 2px; }
+TyShape.accent { background: var(--accent); }
+TyShape.grid { background: var(--grid-power); }
+TyShape.solar { background: var(--solar); }
+TyShape.storage { background: var(--storage); }
+TyShape.warning { background: var(--warning); }
+TyShape.track { background: var(--track); }
+TyShape.battery { background: transparent; border: 1px solid var(--muted); border-radius: 4px; }
+TyShape.grid-pulse { background: var(--ink); border: 2px solid var(--grid-power); }
+TyShape.solar-pulse { background: var(--ink); border: 2px solid var(--solar); }
+TyShape.storage-pulse { background: var(--ink); border: 2px solid var(--storage); }
+
+TyChart { background: var(--card); color: var(--muted); border-color: var(--border); border-width: 0; padding: 0; }
 TyChartSeries1 { background: var(--grid-power); }
 TyChartSeries2 { background: var(--solar); }
 TyChartSeries3 { background: var(--storage); }
+TyChartSeries1.solar { background: var(--solar); }
+TyChartSeries1.compare { background: var(--storage); }
+TyChartSeries1.violet { background: var(--warning); }
+TyChartSeries2.compare, TyChartSeries2.violet, TyChartSeries2.history {
+  background: var(--accent); color: var(--on-accent);
+}
 TySparkline { background: var(--surface); border-width: 0; }
 TySparklineFill, TySparklineDot { background: var(--accent); }
 TySparklineFill.sun, TySparklineDot.sun { background: var(--solar); }

@@ -1125,6 +1125,9 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure TestLiveSeriesRoundTrip;
+    procedure TestPartialIntervalAndFixedAxis;
+    procedure TestGradientBarsAndSmoothLines;
     procedure TestSaveToFilePngRoundTrips;
     procedure TestSaveToFileOtherFormatsWrite;
     procedure TestSaveToStreamWritesTheFormat;
@@ -1154,6 +1157,94 @@ end;
 function TChartExportTest.FileNameFor(const AExt: string): string;
 begin
   Result := FBase + AExt;
+end;
+
+procedure TChartExportTest.TestLiveSeriesRoundTrip;
+var
+  Stream: TMemoryStream;
+  Loaded: TTyChart;
+begin
+  Stream := TMemoryStream.Create;
+  Loaded := TTyChart.Create(nil);
+  try
+    FChart.AxisMaximum := 4500;
+    FChart.AxisDivisions := 3;
+    FChart.AxisOptions := [caoGroupThousands, caoCategoryGrid];
+    FChart.Series[0].Options := [csoSmooth, csoGradient, csoHideMarkers,
+      csoHighlightLast, csoLabelLast];
+    FChart.Series[0].LastPointOffset := 0.25;
+    Stream.WriteComponent(FChart);
+    Stream.Position := 0;
+    Stream.ReadComponent(Loaded);
+    AssertEquals(4500, Loaded.AxisMaximum);
+    AssertEquals(3, Loaded.AxisDivisions);
+    AssertTrue(Loaded.AxisOptions = FChart.AxisOptions);
+    AssertTrue(Loaded.Series[0].Options = FChart.Series[0].Options);
+    AssertEquals(0.25, Loaded.Series[0].LastPointOffset, 1e-9);
+    Loaded.Series[1].Assign(Loaded.Series[0]);
+    AssertTrue(Loaded.Series[1].Options = FChart.Series[0].Options);
+    AssertEquals(0.25, Loaded.Series[1].LastPointOffset, 1e-9);
+  finally
+    Loaded.Free;
+    Stream.Free;
+  end;
+end;
+
+procedure TChartExportTest.TestPartialIntervalAndFixedAxis;
+var
+  Plot: TRect;
+  A, B: TPoint;
+  Hit: TTyChartHit;
+begin
+  FChart.ShowLegend := False;
+  FChart.AxisMaximum := 100;
+  FChart.Series[0].Values := '20,80';
+  FChart.Series[0].LastPointOffset := 0.5;
+  Plot := TyChartLayoutFor(320, 200, False, False, 8, 0, 18, 38, 16).Plot;
+  A := TyChartPointCenter(1, 4, Plot, 80, 0, 100);
+  B := TyChartPointCenter(2, 4, Plot, 80, 0, 100);
+  Hit := FChart.HitTestAt((A.X + B.X) div 2, A.Y);
+  AssertEquals(0, Hit.SeriesIndex);
+  AssertEquals(1, Hit.PointIndex);
+  AssertFalse(TyChartHitValid(FChart.HitTestAt(A.X, A.Y)));
+  FChart.Series[0].LastPointOffset := 0;
+  AssertTrue(TyChartHitValid(FChart.HitTestAt(A.X, A.Y)));
+end;
+
+procedure TChartExportTest.TestGradientBarsAndSmoothLines;
+var
+  Stream: TMemoryStream;
+  Bitmap: TBGRABitmap;
+  Kind: TTyChartType;
+  Upper, Lower: TBGRAPixel;
+begin
+  FChart.Series.Delete(1);
+  FChart.ShowLegend := False;
+  FChart.ShowGrid := False;
+  FChart.AxisMaximum := 100;
+  FChart.Series[0].Values := '80,80,80';
+  FChart.Series[0].Color := $0000FF;
+  FChart.Series[0].Options := [csoSmooth, csoGradient, csoHideMarkers, csoHighlightLast];
+  for Kind := ctLine to ctBar do
+  begin
+    FChart.ChartType := Kind;
+    Stream := TMemoryStream.Create;
+    try
+      FChart.SaveToStream(Stream, ifPng);
+      Stream.Position := 0;
+      Bitmap := TBGRABitmap.Create(Stream);
+      try
+        Upper := Bitmap.GetPixel(179, 65);
+        Lower := Bitmap.GetPixel(179, 155);
+        AssertTrue('Red fades towards the baseline', Upper.red - Upper.green >
+          Lower.red - Lower.green);
+      finally
+        Bitmap.Free;
+      end;
+    finally
+      Stream.Free;
+    end;
+  end;
 end;
 
 procedure TChartExportTest.TestSaveToFilePngRoundTrips;

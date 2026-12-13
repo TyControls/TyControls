@@ -43,10 +43,13 @@ uses tyControls.Sparkline;
 | `AutoRange` | `Boolean` | `True` | `True` 时量程取数据的 min/max;`False` 时用 `MinValue`/`MaxValue`。 |
 | `MinValue` / `MaxValue` | `Double` | `0` / `100` | 手动量程(仅 `AutoRange=False` 时生效)。 |
 | `Count` | `Integer` | (只读) | 当前序列长度。 |
+| `Values` | `string` | 空串 | 在对象查看器输入逗号分隔的采样值，例如 `1.25,2,-0.5,3`。小数点固定用 `.`，空项和无效数字会被跳过。 |
 
 继承:`Font` / `Align` / `Anchors` / `StyleClass` / `Controller`。
 
 **方法:** `procedure SetValues(const AValues: array of Double)` —— 把 `AValues` **复制**进内部序列并重绘(不引用调用方数组)。
+
+`Values` 和 `SetValues` 共用同一组数据。设计时填写的值随窗体保存，打开 `.lfm` 即可看到曲线。运行时调用 `SetValues` 会替换整组数据，传入 `[]` 或设置 `Values := ''` 可清空。参见 [园区能源示例](../../examples/modern/energy/)。
 
 ---
 

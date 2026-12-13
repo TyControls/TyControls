@@ -17,11 +17,127 @@ uses
 
 type
   TExampleLfmTest = class(TTestCase)
+  private
+    procedure IgnoreHandler(Reader: TReader; const AName: string;
+      var Address: CodePointer; var Error: Boolean);
+    procedure FindControl(Reader: TReader; const AName: string;
+      var AClass: TComponentClass);
   published
     procedure TestItemIndexComesAfterItems;
+    procedure TestEnergyPreviewLoadsWithoutEvents;
   end;
 
 implementation
+
+uses
+  ExtCtrls, LResources, tyControls.Form, tyControls.Panel, tyControls.PaintPanel,
+  tyControls.Controller, tyControls.TyLabel, tyControls.Image, tyControls.Shape,
+  tyControls.CharImage, tyControls.Icons.Lucide, tyControls.ComboBox,
+  tyControls.Segmented, tyControls.GlyphButtons, tyControls.Chart,
+  tyControls.Sparkline, tyControls.ProgressBar;
+
+type
+  TDesignForm = class(TTyForm);
+
+procedure TExampleLfmTest.IgnoreHandler(Reader: TReader; const AName: string;
+  var Address: CodePointer; var Error: Boolean);
+begin
+  // The IDE loads components without linking the application's handlers.
+  Address := nil;
+  Error := False;
+end;
+
+procedure TExampleLfmTest.FindControl(Reader: TReader; const AName: string;
+  var AClass: TComponentClass);
+const
+  Controls: array[0..15] of TComponentClass = (
+    TTyTitleBar, TTyComboBox, TTyPanel, TTyPaintPanel, TTyLabel, TTyGlyphButton,
+    TTyChart, TTyShape, TTyCharImage, TTySparkline, TTyImage, TTySegmented,
+    TTyProgressBar, TTyLucideIconFont, TTimer, TTyStyleController);
+var
+  C: TComponentClass;
+begin
+  for C in Controls do
+    if SameText(C.ClassName, AName) then
+    begin
+      AClass := C;
+      Exit;
+    end;
+end;
+
+procedure TExampleLfmTest.TestEnergyPreviewLoadsWithoutEvents;
+var
+  Form: TDesignForm;
+  Source: TFileStream;
+  Binary: TMemoryStream;
+  Reader: TReader;
+  C: TComponent;
+  I, Charts, Trends, Pictures, Bars: Integer;
+begin
+  Form := TDesignForm.CreateNew(nil);
+  Binary := TMemoryStream.Create;
+  try
+    Form.SetDesigning(True, True);
+    Source := TFileStream.Create(RepoRoot + 'examples/modern/energy/energy_window.lfm',
+      fmOpenRead or fmShareDenyNone);
+    try
+      LRSObjectTextToBinary(Source, Binary);
+    finally
+      Source.Free;
+    end;
+    Binary.Position := 0;
+    Reader := TReader.Create(Binary, 4096);
+    try
+      Reader.OnFindMethod := @IgnoreHandler;
+      Reader.OnFindComponentClass := @FindControl;
+      Reader.ReadRootComponent(Form);
+    finally
+      Reader.Free;
+    end;
+
+    Charts := 0;
+    Trends := 0;
+    Pictures := 0;
+    Bars := 0;
+    for I := 0 to Form.ComponentCount - 1 do
+    begin
+      C := Form.Components[I];
+      if C is TTyChart then
+      begin
+        Inc(Charts);
+        AssertTrue(C.Name, TTyChart(C).Series.Count > 0);
+        AssertTrue(C.Name, Length(TTyChart(C).Series[0].ValueArray) > 1);
+      end
+      else if C is TTySparkline then
+      begin
+        Inc(Trends);
+        AssertTrue(C.Name, TTySparkline(C).Count > 1);
+      end
+      else if C is TTyImage then
+      begin
+        Inc(Pictures);
+        AssertTrue(C.Name, TTyImage(C).Picture.Width > 0);
+      end
+      else if C is TTyProgressBar then
+      begin
+        Inc(Bars);
+        AssertTrue(C.Name, TTyProgressBar(C).Position > 0);
+      end
+      else if C is TTimer then AssertFalse(C.Name, TTimer(C).Enabled);
+    end;
+    AssertEquals('Supply, solar, history and comparison', 4, Charts);
+    AssertEquals('Headline trends', 6, Trends);
+    AssertEquals('Power sources and campus', 4, Pictures);
+    AssertEquals('Zone loads', 5, Bars);
+    AssertEquals('The campus and total agree',
+      (Form.FindComponent('LoadValue') as TTyLabel).Caption + ' kW',
+      (Form.FindComponent('CampusPower') as TTyLabel).Caption);
+    AssertTrue('Events have text', (Form.FindComponent('Event1Text') as TTyLabel).Caption <> '');
+  finally
+    Binary.Free;
+    Form.Free;
+  end;
+end;
 
 procedure TExampleLfmTest.TestItemIndexComesAfterItems;
 var

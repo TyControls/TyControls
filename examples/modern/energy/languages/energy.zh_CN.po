@@ -57,195 +57,195 @@ msgstr "周"
 msgid "Month"
 msgstr "月"
 
-#: energy_visuals.rsrunning
+#: energy_window.rsrunning tenergyform.simulationstate.caption
 msgid "Simulation"
 msgstr "模拟运行"
 
-#: energy_visuals.rspaused
+#: energy_window.rspaused
 msgid "Paused"
 msgstr "已暂停"
 
-#: energy_visuals.rsload
+#: tenergyform.loadheading.caption
 msgid "Total load"
 msgstr "实时负荷"
 
-#: energy_visuals.rspeak
+#: tenergyform.peakheading.caption
 msgid "Peak today"
 msgstr "今日峰值"
 
-#: energy_visuals.rsenergy
+#: tenergyform.energyheading.caption
 msgid "Energy today"
 msgstr "今日用电"
 
-#: energy_visuals.rssolartoday
+#: tenergyform.solarheading.caption
 msgid "Solar today"
 msgstr "今日光伏"
 
-#: energy_visuals.rscost
+#: tenergyform.costheading.caption
 msgid "Cost today"
 msgstr "今日电费"
 
-#: energy_visuals.rsonline
+#: tenergyform.onlineheading.caption
 msgid "Devices online"
 msgstr "设备在线"
 
-#: energy_visuals.rsgrid
+#: tenergyform.gridname.caption tenergyform.gridsource.caption
 msgid "Grid"
 msgstr "电网"
 
-#: energy_visuals.rssolar
+#: tenergyform.solarname.caption tenergyform.solarsource.caption
 msgid "Solar"
 msgstr "光伏"
 
-#: energy_visuals.rsbattery
+#: tenergyform.batteryname.caption tenergyform.batterysource.caption
 msgid "Battery"
 msgstr "储能"
 
-#: energy_visuals.rscampus
+#: tenergyform.campusname.caption
 msgid "Campus"
 msgstr "园区"
 
-#: energy_visuals.rsdischarging
+#: tenergyform.batterystate.caption
 msgid "Discharging"
 msgstr "放电中"
 
-#: energy_visuals.rsremaining
+#: tenergyform.remainingheading.caption
 msgid "Remaining"
 msgstr "剩余电量"
 
-#: energy_visuals.rspower
+#: tenergyform.outputheading.caption
 msgid "Output"
 msgstr "放电功率"
 
-#: energy_visuals.rstemp
+#: tenergyform.temperatureheading.caption
 msgid "Temperature"
 msgstr "电池温度"
 
-#: energy_visuals.rsproduction
+#: tenergyform.productionname.caption
 msgid "Production"
 msgstr "生产车间"
 
-#: energy_visuals.rsresearch
+#: tenergyform.researchname.caption
 msgid "R&D center"
 msgstr "研发中心"
 
-#: energy_visuals.rsoffice
+#: tenergyform.officename.caption
 msgid "Offices"
 msgstr "办公楼"
 
-#: energy_visuals.rsutility
+#: tenergyform.utilityname.caption
 msgid "Utilities"
 msgstr "公用设施"
 
-#: energy_visuals.rswarehouse
+#: tenergyform.warehousename.caption
 msgid "Warehouse"
 msgstr "仓储区"
 
-#: energy_visuals.rstoday
+#: energy_window.rstoday tenergyform.currentname.caption
 msgid "Today"
 msgstr "今日"
 
-#: energy_visuals.rsyesterday
+#: energy_window.rsyesterday tenergyform.previousname.caption
 msgid "Yesterday"
 msgstr "昨日"
 
-#: energy_visuals.rsthisweek
+#: energy_window.rsthisweek
 msgid "This week"
 msgstr "本周"
 
-#: energy_visuals.rslastweek
+#: energy_window.rslastweek
 msgid "Last week"
 msgstr "上周"
 
-#: energy_visuals.rsthismonth
+#: energy_window.rsthismonth
 msgid "This month"
 msgstr "本月"
 
-#: energy_visuals.rslastmonth
+#: energy_window.rslastmonth
 msgid "Last month"
 msgstr "上月"
 
-#: energy_visuals.rsmon
+#: energy_window.rsmon
 msgid "Mon"
 msgstr "一"
 
-#: energy_visuals.rstue
+#: energy_window.rstue
 msgid "Tue"
 msgstr "二"
 
-#: energy_visuals.rswed
+#: energy_window.rswed
 msgid "Wed"
 msgstr "三"
 
-#: energy_visuals.rsthu
+#: energy_window.rsthu
 msgid "Thu"
 msgstr "四"
 
-#: energy_visuals.rsfri
+#: energy_window.rsfri
 msgid "Fri"
 msgstr "五"
 
-#: energy_visuals.rssat
+#: energy_window.rssat
 msgid "Sat"
 msgstr "六"
 
-#: energy_visuals.rssun
+#: energy_window.rssun
 msgid "Sun"
 msgstr "日"
 
-#: energy_visuals.rsnormal
+#: energy_window.rsnormal tenergyform.event1status.caption tenergyform.event6status.caption
 msgid "Normal"
 msgstr "正常"
 
-#: energy_visuals.rswarning
+#: energy_window.rswarning tenergyform.event2status.caption tenergyform.event5status.caption
 msgid "Warning"
 msgstr "预警"
 
-#: energy_visuals.rsrestored
+#: energy_window.rsrestored tenergyform.event3status.caption
 msgid "Restored"
 msgstr "恢复"
 
-#: energy_visuals.rsalarm
+#: energy_window.rsalarm tenergyform.event4status.caption
 msgid "Alarm"
 msgstr "告警"
 
-#: energy_visuals.rseast
+#: energy_window.rseast tenergyform.event6text.caption
 msgid "East zone load down"
 msgstr "东区负荷回落"
 
-#: energy_visuals.rsinverter
+#: energy_window.rsinverter tenergyform.event5text.caption
 msgid "Inverter temp high"
 msgstr "逆变器温度偏高"
 
-#: energy_visuals.rsmeteroffline
+#: energy_window.rsmeteroffline tenergyform.event4text.caption
 msgid "Meter 3 offline"
 msgstr "3 号电表离线"
 
-#: energy_visuals.rssolarrestored
+#: energy_window.rssolarrestored tenergyform.event3text.caption
 msgid "Solar output restored"
 msgstr "光伏出力恢复"
 
-#: energy_visuals.rscompressor
+#: energy_window.rscompressor tenergyform.event2text.caption
 msgid "Compressor load high"
 msgstr "空压机负荷偏高"
 
-#: energy_visuals.rsdischarge
+#: energy_window.rsdischarge tenergyform.event1text.caption
 msgid "Discharge started"
 msgstr "储能站开始放电"
 
-#: energy_visuals.rsrecovered
+#: energy_window.rsrecovered
 msgid "Compressor load normal"
 msgstr "空压机负荷恢复"
 
-#: energy_visuals.rsreport
+#: energy_window.rsreport
 msgid "Meter readings saved"
 msgstr "电表读数已保存"
 
-#: energy_visuals.rsmeteronline
+#: energy_window.rsmeteronline
 msgid "Meter 3 online"
 msgstr "3 号电表恢复在线"
 
-#: energy_visuals.rsstable
+#: energy_window.rsstable
 msgid "Load stable"
 msgstr "园区负荷平稳"
 
@@ -253,43 +253,39 @@ msgstr "园区负荷平稳"
 msgid "TyControls · Campus energy overview"
 msgstr "TyControls · 园区能源运行总览"
 
-#: tenergyform.headerpanel.caption
+#: tenergyform.overviewtitle.caption
 msgid "Campus energy overview"
 msgstr "园区能源运行总览"
 
-#: tenergyform.metricspanel.caption
-msgid "Live readings"
-msgstr "实时指标"
-
-#: tenergyform.supplypanel.caption
+#: tenergyform.supplytitle.caption
 msgid "Supply mix"
 msgstr "供电构成"
 
-#: tenergyform.solarpanel.caption
+#: tenergyform.solartitle.caption
 msgid "Solar output"
 msgstr "光伏出力"
 
-#: tenergyform.flowpanel.caption
+#: tenergyform.flowtitle.caption
 msgid "Live power flow"
 msgstr "实时能流"
 
-#: tenergyform.storagepanel.caption
+#: tenergyform.storagetitle.caption
 msgid "Battery storage"
 msgstr "储能系统"
 
-#: tenergyform.zonespanel.caption
+#: tenergyform.zonestitle.caption
 msgid "Load by zone"
 msgstr "分区负荷"
 
-#: tenergyform.energypanel.caption
+#: tenergyform.energytitle.caption
 msgid "7-day energy use"
 msgstr "近七日用电量"
 
-#: tenergyform.comparepanel.caption
+#: tenergyform.comparetitle.caption
 msgid "Load comparison"
 msgstr "负荷对比"
 
-#: tenergyform.eventspanel.caption
+#: tenergyform.eventstitle.caption
 msgid "Recent events"
 msgstr "运行动态"
 

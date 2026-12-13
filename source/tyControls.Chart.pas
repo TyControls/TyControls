@@ -216,6 +216,14 @@ const
 type
   TTyChart = class;
 
+  { Opt-in presentation of time series. An empty set preserves the original
+    line with all markers, or solid bars. }
+  TTyChartSeriesOption = (csoSmooth, csoGradient, csoHideMarkers,
+    csoHighlightLast, csoLabelLast);
+  TTyChartSeriesOptions = set of TTyChartSeriesOption;
+  TTyChartAxisOption = (caoGroupThousands, caoCategoryGrid);
+  TTyChartAxisOptions = set of TTyChartAxisOption;
+
   { One data series. Values is a comma-separated list of numbers (stream-friendly,
     designer-editable); ValueArray parses it. Color = clDefault -> the palette. }
   TTyChartSeriesItem = class(TCollectionItem)
@@ -223,6 +231,11 @@ type
     FName: string;
     FColor: TColor;
     FValues: string;
+    FOptions: TTyChartSeriesOptions;
+    FLastPointOffset: Double;
+    procedure SetOptions(AValue: TTyChartSeriesOptions);
+    procedure SetLastPointOffset(AValue: Double);
+    function HasLastPointOffset: Boolean;
     procedure SetName(const AValue: string);
     procedure SetColor(AValue: TColor);
     procedure SetValues(const AValue: string);
@@ -237,6 +250,10 @@ type
     property Name: string read FName write SetName;
     property Color: TColor read FColor write SetColor default clDefault;
     property Values: string read FValues write SetValues;
+    property Options: TTyChartSeriesOptions read FOptions write SetOptions default [];
+    { Fraction of the next category elapsed for the live end of a line. }
+    property LastPointOffset: Double read FLastPointOffset write SetLastPointOffset
+      stored HasLastPointOffset;
   end;
 
   { The series collection, owned by a TTyChart. }
@@ -272,6 +289,8 @@ type
     FTitle: TCaption;
     FShowLegend: Boolean;
     FShowGrid: Boolean;
+    FAxisMaximum, FAxisDivisions: Integer;
+    FAxisOptions: TTyChartAxisOptions;
     FShowValues: Boolean;
     FShowTooltip: Boolean;
     { The datum under the pointer, or a none-hit. Only ever set from MouseMove/MouseLeave;
@@ -279,6 +298,9 @@ type
       can shrink out from under a parked hit without the mouse moving. }
     FHoverHit: TTyChartHit;
     FOnGetTooltip: TTyChartTooltipEvent;
+    procedure SetAxisMaximum(AValue: Integer);
+    procedure SetAxisDivisions(AValue: Integer);
+    procedure SetAxisOptions(AValue: TTyChartAxisOptions);
     procedure SetChartType(AValue: TTyChartType);
     procedure SetSeries(AValue: TTyChartSeries);
     procedure SetCategories(AValue: TStrings);
@@ -383,6 +405,10 @@ type
     { Override the tooltip text. Named for its property (ShowTooltip), not OnGetHint, so the
       pair reads as one feature and neither collides with TControl's OnShowHint. }
     property OnGetTooltip: TTyChartTooltipEvent read FOnGetTooltip write FOnGetTooltip;
+    { Keep a stable zero-based scale while live data fits. Otherwise auto-range. }
+    property AxisMaximum: Integer read FAxisMaximum write SetAxisMaximum default 0;
+    property AxisDivisions: Integer read FAxisDivisions write SetAxisDivisions default 0;
+    property AxisOptions: TTyChartAxisOptions read FAxisOptions write SetAxisOptions default [];
   end;
 
   { TTyChart publishes TTyCustomChart's properties; everything lives in TTyCustomChart. }
@@ -438,6 +464,9 @@ type
     property OnGetTooltip;
     property Align;
     property Anchors;
+    property AxisMaximum;
+    property AxisDivisions;
+    property AxisOptions;
   end;
 
 implementation
@@ -669,7 +698,21 @@ begin
     end;
 end;
 
-function TyChartLineHitTest(X, Y: Integer; const ASeriesValues: TDoubleArrayArray;
+{ Painting, tooltip anchoring and hit testing must all agree about a
+  partial final interval. Regular samples retain their category centres. }
+function LinePoint(ASeries: TTyChartSeries; AIndex, APoint, ALast, ACount: Integer;
+  const APlot: TRect; AValue, AMin, AMax: Double): TPoint;
+var
+  Next: TPoint;
+begin
+  Result := TyChartPointCenter(APoint, ACount, APlot, AValue, AMin, AMax);
+  if (ASeries = nil) or (APoint <> ALast) or (APoint + 1 >= ACount) or
+     (ASeries[AIndex].LastPointOffset = 0) then Exit;
+  Next := TyChartPointCenter(APoint + 1, ACount, APlot, AValue, AMin, AMax);
+  Inc(Result.X, Round((Next.X - Result.X) * ASeries[AIndex].LastPointOffset));
+end;
+
+function LineHitTest(ASeries: TTyChartSeries; X, Y: Integer; const ASeriesValues: TDoubleArrayArray;
   ACatCount: Integer; const APlot: TRect; ANiceMin, ANiceMax: Double;
   ATolerance: Integer): TTyChartHit;
 var
@@ -686,7 +729,8 @@ begin
     for ptIdx := 0 to High(ASeriesValues[seriesIdx]) do
     begin
       if ptIdx >= ACatCount then Break;
-      ctr := TyChartPointCenter(ptIdx, ACatCount, APlot,
+      ctr := LinePoint(ASeries, seriesIdx, ptIdx, High(ASeriesValues[seriesIdx]),
+        ACatCount, APlot,
         ASeriesValues[seriesIdx][ptIdx], ANiceMin, ANiceMax);
       dist2 := Sqr(Double(X - ctr.X)) + Sqr(Double(Y - ctr.Y));
       // Strict '<' against the running best: a tie keeps the FIRST (lowest) series, so the
@@ -698,6 +742,14 @@ begin
         Result.PointIndex := ptIdx;
       end;
     end;
+end;
+
+function TyChartLineHitTest(X, Y: Integer; const ASeriesValues: TDoubleArrayArray;
+  ACatCount: Integer; const APlot: TRect; ANiceMin, ANiceMax: Double;
+  ATolerance: Integer): TTyChartHit;
+begin
+  Result := LineHitTest(nil, X, Y, ASeriesValues, ACatCount, APlot,
+    ANiceMin, ANiceMax, ATolerance);
 end;
 
 function TyChartPieHitTest(X, Y: Integer; ACX, ACY, AOuterRadius, AHoleRadius: Double;
@@ -825,6 +877,8 @@ begin
     FName := src.FName;
     FColor := src.FColor;
     FValues := src.FValues;
+    FOptions := src.FOptions;
+    FLastPointOffset := src.FLastPointOffset;
     Changed(False);
   end
   else
@@ -855,6 +909,27 @@ procedure TTyChartSeriesItem.SetValues(const AValue: string);
 begin
   if FValues = AValue then Exit;
   FValues := AValue;
+  Changed(False);
+end;
+
+procedure TTyChartSeriesItem.SetOptions(AValue: TTyChartSeriesOptions);
+begin
+  if FOptions = AValue then Exit;
+  FOptions := AValue;
+  Changed(False);
+end;
+
+function TTyChartSeriesItem.HasLastPointOffset: Boolean;
+begin
+  Result := FLastPointOffset <> 0;
+end;
+
+procedure TTyChartSeriesItem.SetLastPointOffset(AValue: Double);
+begin
+  if IsNan(AValue) then AValue := 0;
+  AValue := EnsureRange(AValue, 0.0, 1.0);
+  if FLastPointOffset = AValue then Exit;
+  FLastPointOffset := AValue;
   Changed(False);
 end;
 
@@ -980,6 +1055,29 @@ begin
   if FShowGrid = AValue then Exit;
   FShowGrid := AValue;
   Invalidate;
+end;
+
+procedure TTyCustomChart.SetAxisMaximum(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FAxisMaximum = AValue then Exit;
+  FAxisMaximum := AValue;
+  SeriesChanged(Self);
+end;
+
+procedure TTyCustomChart.SetAxisDivisions(AValue: Integer);
+begin
+  AValue := EnsureRange(AValue, 0, 100);
+  if FAxisDivisions = AValue then Exit;
+  FAxisDivisions := AValue;
+  SeriesChanged(Self);
+end;
+
+procedure TTyCustomChart.SetAxisOptions(AValue: TTyChartAxisOptions);
+begin
+  if FAxisOptions = AValue then Exit;
+  FAxisOptions := AValue;
+  SeriesChanged(Self);
 end;
 
 procedure TTyCustomChart.SetShowValues(AValue: Boolean);
@@ -1110,18 +1208,26 @@ end;
 
 function TTyCustomChart.LayoutFor(AWidth, AHeight, APPI: Integer): TTyChartLayout;
 var
-  titleH: Integer;
+  titleH, inset, gutter: Integer;
 begin
   if APPI <= 0 then APPI := 96;
   if FTitle <> '' then titleH := MulDiv(TextUnit(20), APPI, 96) else titleH := 0;
   // MulDiv(...,APPI,96) is the same logical->device conversion TTyPainter.Scale applies, so
   // the bands the hit-test measures are the bands the paint drew.
+  gutter := 38;
+  if caoGroupThousands in FAxisOptions then gutter := 44;
   Result := TyChartLayoutFor(AWidth, AHeight, FChartType in [ctPie, ctDonut], FShowLegend,
     MulDiv(8, APPI, 96),    // margin
     titleH,
     MulDiv(TextUnit(18), APPI, 96),   // legend strip
-    MulDiv(TextUnit(38), APPI, 96),   // Y tick-label gutter
+    MulDiv(TextUnit(gutter), APPI, 96),   // Y tick-label gutter
     MulDiv(TextUnit(16), APPI, 96));  // X category-label band
+  if (FChartType = ctLine) and (caoCategoryGrid in FAxisOptions) and
+    (Result.Plot.Width > 0) then
+  begin
+    inset := MulDiv(TextUnit(13), APPI, 96);
+    Result.Plot.Right := Max(Result.Plot.Left, Result.Plot.Right - inset);
+  end;
 end;
 
 function TTyCustomChart.AxesData(out ASeriesValues: TDoubleArrayArray; out ACatCount: Integer;
@@ -1140,7 +1246,18 @@ begin
   // bars/lines share a zero baseline so heights read honestly
   if dMin > 0 then dMin := 0;
   if dMax < 0 then dMax := 0;
-  TyChartNiceRange(dMin, dMax, 5, ANiceMin, ANiceMax, AStep);
+  if (FAxisMaximum > 0) and (dMin >= 0) and (dMax <= FAxisMaximum) then
+  begin
+    ANiceMin := 0;
+    ANiceMax := FAxisMaximum;
+    if FAxisDivisions > 0 then AStep := ANiceMax / FAxisDivisions
+    else AStep := ANiceMax / 5;
+  end
+  else
+  begin
+    TyChartNiceRange(dMin, dMax, 5, ANiceMin, ANiceMax, AStep);
+    if FAxisDivisions > 0 then AStep := (ANiceMax - ANiceMin) / FAxisDivisions;
+  end;
   ACatCount := maxLen;
   if FCategories.Count > ACatCount then ACatCount := FCategories.Count;
   if ACatCount < 1 then ACatCount := 1;
@@ -1207,7 +1324,7 @@ begin
     if FChartType = ctBar then
       Result := TyChartBarHitTest(X, Y, allVals, catCount, lay.Plot, niceMin, niceMax)
     else
-      Result := TyChartLineHitTest(X, Y, allVals, catCount, lay.Plot, niceMin, niceMax,
+      Result := LineHitTest(FSeries, X, Y, allVals, catCount, lay.Plot, niceMin, niceMax,
         MulDiv(ActiveController.Metric(TyChartHitRadiusVar, TyChartHitRadius), ppi, 96));
   end;
 end;
@@ -1375,12 +1492,16 @@ begin
     end
     else
     begin
-      ctr := TyChartPointCenter(ptIdx, catCount, ALayout.Plot,
+      ctr := LinePoint(FSeries, seriesIdx, ptIdx, High(allVals[seriesIdx]), catCount, ALayout.Plot,
         allVals[seriesIdx][ptIdx], niceMin, niceMax);
       AX := ctr.X;
       AY := ctr.Y;
     end;
-    ASwatch := SeriesColor(FSeries.Items[seriesIdx], seriesIdx);
+    if (FChartType = ctBar) and (ptIdx = High(allVals[seriesIdx])) and
+       (csoHighlightLast in FSeries[seriesIdx].Options) then
+      ASwatch := PaletteColor(seriesIdx + 1)
+    else
+      ASwatch := SeriesColor(FSeries.Items[seriesIdx], seriesIdx);
     // -1 percent: an axes chart's bars are read against the axis, not against each other,
     // so a share of the total would be a number the chart never claims.
     AText := TyChartDefaultTooltip(CategoryLabel(ptIdx), SeriesDisplayName(seriesIdx),
@@ -1470,15 +1591,95 @@ var
   allVals: TDoubleArrayArray;
   ctx: TBGRACanvas2D;
   gridPx, axisPx: TBGRAPixel;
-  y, cx0, cx1, px, py: Integer;
+  y, cx0, cx1, px, py, labelSize, labelWidth: Integer;
   vals: TDoubleArray;
   fs: TFormatSettings;
   lbl: string;
   seriesItem: TTyChartSeriesItem;
   seriesPx: TBGRAPixel;
-  first: Boolean;
+  mask: string;
   barR: TRect;
   ctr: TPoint;
+
+  function SamplePoint(AIndex: Integer): TPoint;
+  begin
+    Result := LinePoint(FSeries, si, AIndex, High(vals), catCount, APlot,
+      vals[AIndex], niceMin, niceMax);
+  end;
+
+  function FitSize(const AText: string; AWidth: Integer): Integer;
+  begin
+    Result := TextUnit(8);
+    if not (caoGroupThousands in FAxisOptions) then Exit;
+    while (Result > 1) and
+      (P.MeasureText(AText, S.FontName, Result, S.FontWeight).cx > AWidth - 2) do
+      Dec(Result);
+  end;
+
+  function Stop(AAlpha: Byte; APosition: Single): TTyGradStop;
+  begin
+    Result.Color := TyRGBA(seriesPx.red, seriesPx.green, seriesPx.blue, AAlpha);
+    Result.Pos := APosition;
+  end;
+
+  procedure DrawCurve;
+  var
+    J, Base: Integer;
+    Prev, Pt: TPoint;
+    MidX: Double;
+  begin
+    if Length(vals) = 0 then Exit;
+    Prev := SamplePoint(0);
+    P.BeginPath;
+    P.MoveTo(Prev.X, Prev.Y);
+    for J := 1 to High(vals) do
+    begin
+      Pt := SamplePoint(J);
+      if csoSmooth in seriesItem.Options then
+      begin
+        MidX := (Prev.X + Pt.X) / 2;
+        P.CurveTo(MidX, Prev.Y, MidX, Pt.Y, Pt.X, Pt.Y);
+      end
+      else P.LineTo(Pt.X, Pt.Y);
+      Prev := Pt;
+    end;
+    P.StrokePath(Stop(255, 0).Color, TextUnit(2));
+    if (csoGradient in seriesItem.Options) and (Length(vals) > 1) then
+    begin
+      Base := TyChartValueToY(0, niceMin, niceMax, APlot.Top, APlot.Bottom);
+      P.LineTo(Prev.X, Base);
+      P.LineTo(SamplePoint(0).X, Base);
+      P.ClosePath;
+      P.FillPathGradient([Stop(97, 0), Stop(7, 1)], 0, APlot.Top, 0, APlot.Bottom, 0);
+    end;
+  end;
+
+  procedure DrawLastLabel(const APoint: TPoint);
+  var
+    CaptionText: string;
+    Size: TSize;
+    Bounds: TRect;
+    W, H, X, Y: Integer;
+    Style: TTyStyleSet;
+    Ink: TTyColor;
+  begin
+    CaptionText := FormatFloat(mask, vals[High(vals)], fs);
+    Style := ActiveController.Model.ResolveStyle(GetStyleTypeKey + 'Series' +
+      IntToStr(1 + si mod Length(TyChartPalette)), StyleClass, []);
+    Size := P.MeasureText(CaptionText, S.FontName, TextUnit(9), 700);
+    W := Min(APlot.Width, Size.cx + P.Scale(TextUnit(12)));
+    H := Size.cy + P.Scale(TextUnit(3));
+    X := EnsureRange(APoint.X - W div 2, APlot.Left, APlot.Right - W);
+    Y := Max(0, APoint.Y - H - P.Scale(TextUnit(5)));
+    Bounds := Rect(X, Y, X + W, Y + H);
+    P.BeginPath;
+    P.RoundRectPath(Bounds.Left, Bounds.Top, Bounds.Right, Bounds.Bottom, P.Scale(4));
+    P.FillPath(Stop(255, 0).Color);
+    if tpTextColor in Style.Present then Ink := Style.TextColor else Ink := S.TextColor;
+    P.DrawText(Bounds, CaptionText, S.FontName, TextUnit(9), 700,
+      Ink, taCenter, tlCenter, False);
+  end;
+
 begin
   // One seam with the hit-test: same values, same category count, same [niceMin,niceMax].
   if not AxesData(allVals, catCount, niceMin, niceMax, step) then Exit;
@@ -1486,6 +1687,9 @@ begin
 
   fs := DefaultFormatSettings;
   fs.DecimalSeparator := '.';
+  fs.ThousandSeparator := ',';
+  if caoGroupThousands in FAxisOptions then mask := '#,##0.###'
+  else mask := '0.###';
 
   ctx := P.Bitmap.Canvas2D;
   gridPx := TyColorToBGRA(S.BorderColor);
@@ -1506,10 +1710,12 @@ begin
       ctx.strokeStyle(gridPx);
       TyCtxStroke(ctx);
     end;
-    if Abs(v) < 1e9 then lbl := FormatFloat('0.###', v, fs) else lbl := '';
-    P.DrawText(Rect(APlot.Left - P.Scale(TextUnit(34)), y - P.Scale(TextUnit(8)), APlot.Left - P.Scale(3),
-      y + P.Scale(TextUnit(8))),
-      lbl, S.FontName, TextUnit(8), S.FontWeight, S.TextColor, taRightJustify, tlCenter, False);
+    if Abs(v) < 1e9 then lbl := FormatFloat(mask, v, fs) else lbl := '';
+    cx0 := APlot.Left - P.Scale(TextUnit(34));
+    if caoGroupThousands in FAxisOptions then cx0 := P.Scale(2);
+    cx1 := APlot.Left - P.Scale(3);
+    P.DrawText(Rect(cx0, y - P.Scale(TextUnit(8)), cx1, y + P.Scale(TextUnit(8))),
+      lbl, S.FontName, FitSize(lbl, cx1 - cx0), S.FontWeight, S.TextColor, taRightJustify, tlCenter, False);
     v := v + step;
   end;
 
@@ -1527,6 +1733,23 @@ begin
   begin
     TyChartBarXRange(ci, catCount, APlot.Left, APlot.Right, cx0, cx1);
     lbl := CategoryLabel(ci);   // the same label the tooltip quotes
+    if (FChartType = ctLine) and (caoCategoryGrid in FAxisOptions) then
+    begin
+      // Sparse categories label a long series without labelling every sample.
+      if lbl = '' then Continue;
+      px := (cx0 + cx1) div 2;
+      if FShowGrid then
+      begin
+        ctx.beginPath;
+        ctx.moveTo(px + 0.5, APlot.Top);
+        ctx.lineTo(px + 0.5, APlot.Bottom);
+        ctx.lineWidth := 1;
+        ctx.strokeStyle(gridPx);
+        TyCtxStroke(ctx);
+      end;
+      cx0 := px - P.Scale(TextUnit(16));
+      cx1 := px + P.Scale(TextUnit(16));
+    end;
     P.DrawText(Rect(cx0 - P.Scale(4), APlot.Bottom + P.Scale(2), cx1 + P.Scale(4),
       APlot.Bottom + P.Scale(TextUnit(16))),
       lbl, S.FontName, TextUnit(8), S.FontWeight, S.TextColor, taCenter, tlCenter, False);
@@ -1546,48 +1769,85 @@ begin
       begin
         // The SAME rect the hit-test scans -- neither can drift from the other.
         barR := TyChartBarRect(ci, catCount, si, seriesCount, APlot, vals[ci], niceMin, niceMax);
-        P.Bitmap.FillRect(P.Dev(barR), seriesPx, dmSet);   // layer px (#83)
+        if (ci = High(vals)) and (csoHighlightLast in seriesItem.Options) then
+          seriesPx := ColorToBGRA(PaletteColor(si + 1));
+        if (csoGradient in seriesItem.Options) and (barR.Height > 0) then
+        begin
+          P.BeginPath;
+          P.RectPath(barR.Left, barR.Top, barR.Right, barR.Bottom);
+          P.FillPathGradient([Stop(255, 0), Stop(127, 1)],
+            0, barR.Top, 0, barR.Bottom, 0);
+        end
+        else P.Bitmap.FillRect(P.Dev(barR), seriesPx, dmSet);
         if FShowValues then
         begin
           // Anchored on the VALUE's y, not the bar's top: for a negative bar those differ,
           // and the label belongs by the value line either way.
           y := TyChartValueToY(vals[ci], niceMin, niceMax, APlot.Top, APlot.Bottom);
-          P.DrawText(Rect(barR.Left - P.Scale(6), y - P.Scale(TextUnit(14)), barR.Right + P.Scale(6),
-            y - P.Scale(1)),
-            FormatFloat('0.###', vals[ci], fs), S.FontName, TextUnit(8), S.FontWeight, S.TextColor,
-            taCenter, tlBottom, False);
+          lbl := FormatFloat(mask, vals[ci], fs);
+          cx0 := barR.Left - P.Scale(6);
+          cx1 := barR.Right + P.Scale(6);
+          if caoGroupThousands in FAxisOptions then
+          begin
+            // Let the label use the gap between bars, without crossing
+            // into the next label's slot.
+            labelWidth := APlot.Width div catCount div seriesCount;
+            cx0 := (barR.Left + barR.Right - labelWidth) div 2;
+            cx1 := cx0 + labelWidth;
+          end;
+          labelSize := FitSize(lbl, cx1 - cx0);
+          P.DrawText(Rect(cx0, y - P.Scale(TextUnit(14)), cx1, y - P.Scale(1)),
+            lbl, S.FontName, labelSize, S.FontWeight, S.TextColor, taCenter, tlBottom, False);
         end;
       end;
     end
     else  // ctLine
     begin
-      first := True;
-      ctx.beginPath;
-      ctx.lineWidth := P.Scale(2);
-      ctx.lineJoin := 'round';
-      ctx.strokeStyle(seriesPx);
-      for ci := 0 to High(vals) do
+      if [csoSmooth, csoGradient] * seriesItem.Options <> [] then
+        DrawCurve
+      else
       begin
-        ctr := TyChartPointCenter(ci, catCount, APlot, vals[ci], niceMin, niceMax);
-        if first then begin ctx.moveTo(ctr.X, ctr.Y); first := False; end
-        else ctx.lineTo(ctr.X, ctr.Y);
+        ctx.beginPath;
+        ctx.lineWidth := P.Scale(2);
+        ctx.lineJoin := 'round';
+        ctx.strokeStyle(seriesPx);
+        for ci := 0 to High(vals) do
+        begin
+          ctr := SamplePoint(ci);
+          if ci = 0 then ctx.moveTo(ctr.X, ctr.Y)
+          else ctx.lineTo(ctr.X, ctr.Y);
+        end;
+        TyCtxStroke(ctx);
       end;
-      TyCtxStroke(ctx);
       // point markers + optional values
       for ci := 0 to High(vals) do
       begin
         // The SAME centre the hit-test measures its grab radius from.
-        ctr := TyChartPointCenter(ci, catCount, APlot, vals[ci], niceMin, niceMax);
+        ctr := SamplePoint(ci);
         px := ctr.X;
         py := ctr.Y;
-        ctx.beginPath;
-        ctx.arc(px, py, P.Scale(3), 0, 2 * Pi, False);
-        ctx.fillStyle(seriesPx);
-        TyCtxFill(ctx);
-        if FShowValues then
+        if (ci = High(vals)) and (csoHighlightLast in seriesItem.Options) then
+        begin
+          P.BeginPath;
+          P.CirclePath(px, py, P.Scale(TextUnit(4)));
+          P.FillPath(S.TextColor);
+          P.BeginPath;
+          P.CirclePath(px, py, P.Scale(TextUnit(3)));
+          P.FillPath(Stop(255, 0).Color);
+        end
+        else if not (csoHideMarkers in seriesItem.Options) then
+        begin
+          ctx.beginPath;
+          ctx.arc(px, py, P.Scale(3), 0, 2 * Pi, False);
+          ctx.fillStyle(seriesPx);
+          TyCtxFill(ctx);
+        end;
+        if (ci = High(vals)) and (csoLabelLast in seriesItem.Options) then
+          DrawLastLabel(ctr)
+        else if FShowValues then
           P.DrawText(Rect(px - P.Scale(TextUnit(16)), py - P.Scale(TextUnit(15)),
             px + P.Scale(TextUnit(16)), py - P.Scale(2)),
-            FormatFloat('0.###', vals[ci], fs), S.FontName, TextUnit(8), S.FontWeight, S.TextColor,
+            FormatFloat(mask, vals[ci], fs), S.FontName, TextUnit(8), S.FontWeight, S.TextColor,
             taCenter, tlBottom, False);
       end;
     end;

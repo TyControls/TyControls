@@ -44,6 +44,8 @@ type
     procedure SetMinValue(const AValue: Double);
     procedure SetMaxValue(const AValue: Double);
     function GetCount: Integer;
+    function GetValuesText: string;
+    procedure SetValuesText(const AText: string);
     procedure ResolveRange(out AMin, AMax: Double);   // effective [min,max] over the data / props
     procedure DrawLine(P: TTyPainter; const R: TRect; AMin, AMax: Double; const AFillS: TTyStyleSet);
     procedure DrawBars(P: TTyPainter; const R: TRect; AMin, AMax: Double; const AFillS: TTyStyleSet);
@@ -55,6 +57,9 @@ type
     constructor Create(AOwner: TComponent); override;
     { Store a COPY of AValues into the internal series and repaint. }
     procedure SetValues(const AValues: array of Double);
+    { Designer view of the same samples. Use a dot for decimals regardless
+      of the locale in which the form is opened. }
+    property Values: string read GetValuesText write SetValuesText;
     property Count: Integer read GetCount;
     property Style: TTySparkStyle read FStyle write SetStyle default ssLine;
     property ShowLast: Boolean read FShowLast write SetShowLast default True;
@@ -112,6 +117,7 @@ type
     property MaxValue;
     property Align;
     property Anchors;
+    property Values;
   end;
 
 implementation
@@ -165,6 +171,45 @@ begin
   SetLength(FValues, Length(AValues));
   for i := 0 to High(AValues) do
     FValues[i] := AValues[i];      // copy in (never alias the caller's array)
+  Invalidate;
+end;
+
+function TTyCustomSparkline.GetValuesText: string;
+var
+  I: Integer;
+  FS: TFormatSettings;
+begin
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+  Result := '';
+  for I := 0 to High(FValues) do
+  begin
+    if I > 0 then Result := Result + ',';
+    Result := Result + FloatToStrF(FValues[I], ffGeneral, 17, 0, FS);
+  end;
+end;
+
+procedure TTyCustomSparkline.SetValuesText(const AText: string);
+var
+  Parts: TStringArray;
+  FS: TFormatSettings;
+  I, N: Integer;
+  Value: Double;
+begin
+  FS := DefaultFormatSettings;
+  FS.DecimalSeparator := '.';
+  FS.ThousandSeparator := #0;
+  Parts := AText.Split([',']);
+  SetLength(FValues, Length(Parts));
+  N := 0;
+  for I := 0 to High(Parts) do
+    if TryStrToFloat(Trim(Parts[I]), Value, FS) and
+       not IsNan(Value) and not IsInfinite(Value) then
+    begin
+      FValues[N] := Value;
+      Inc(N);
+    end;
+  SetLength(FValues, N);
   Invalidate;
 end;
 

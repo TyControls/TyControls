@@ -1,10 +1,12 @@
 unit test.sparkline;
 {$mode objfpc}{$H+}
 interface
-uses Classes, SysUtils, Math, fpcunit, testregistry, tyControls.Sparkline;
+uses Classes, SysUtils, Math, TypInfo, fpcunit, testregistry, tyControls.Sparkline;
 type
   TSparklineTest = class(TTestCase)
   published
+    procedure TestValuesInObjectInspector;
+    procedure TestSamplesRoundTrip;
     procedure TestMinMapsToBottom;
     procedure TestMaxMapsToTop;
     procedure TestMidpoint;
@@ -18,6 +20,53 @@ implementation
 const
   TOP = 10.0;
   H   = 100.0;   // band spans y = 10 (top) .. 110 (bottom)
+
+procedure TSparklineTest.TestValuesInObjectInspector;
+var
+  S: TTySparkline;
+  Saved: TFormatSettings;
+begin
+  S := TTySparkline.Create(nil);
+  Saved := DefaultFormatSettings;
+  try
+    DefaultFormatSettings.DecimalSeparator := ',';
+    AssertTrue('Editable samples', IsPublishedProp(S, 'Values'));
+    SetStrProp(S, 'Values', ' 1.25, , -2.5, 0, 3 ');
+    AssertEquals(4, S.Count);
+    AssertEquals('1.25,-2.5,0,3', GetStrProp(S, 'Values'));
+    S.SetValues([3.5, 0]);
+    AssertEquals('3.5,0', GetStrProp(S, 'Values'));
+    SetStrProp(S, 'Values', '');
+    AssertEquals(0, S.Count);
+  finally
+    DefaultFormatSettings := Saved;
+    S.Free;
+  end;
+end;
+
+procedure TSparklineTest.TestSamplesRoundTrip;
+var
+  S, Loaded: TTySparkline;
+  Stream: TMemoryStream;
+begin
+  S := TTySparkline.Create(nil);
+  Loaded := TTySparkline.Create(nil);
+  Stream := TMemoryStream.Create;
+  try
+    S.SetValues([1.25, -3, 0.5]);
+    Stream.WriteComponent(S);
+    Stream.Position := 0;
+    Stream.ReadComponent(Loaded);
+    AssertEquals(3, Loaded.Count);
+    AssertEquals('1.25,-3,0.5', GetStrProp(Loaded, 'Values'));
+    Loaded.SetValues([]);
+    AssertEquals('', GetStrProp(Loaded, 'Values'));
+  finally
+    Stream.Free;
+    Loaded.Free;
+    S.Free;
+  end;
+end;
 
 procedure TSparklineTest.TestMinMapsToBottom;
 begin

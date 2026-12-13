@@ -1331,6 +1331,9 @@ type
     property OnGetTooltip;
     property Align;
     property Anchors;
+    property AxisMaximum;
+    property AxisDivisions;
+    property AxisOptions;
   end;
 
   TGenCheckBox = class(TTyCustomCheckBox)
@@ -10997,6 +11000,7 @@ type
     property MaxValue;
     property Align;
     property Anchors;
+    property Values;
   end;
 
   TGenSpeedButton = class(TTyCustomSpeedButton)

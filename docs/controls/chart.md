@@ -51,11 +51,24 @@ uses tyControls.Chart;
 | `Title` | `string` | `''` | 标题，占据内容区顶部一条 20 逻辑像素的带。 |
 | `ShowLegend` | `Boolean` | `True` | 底部图例条。**关掉会把这条空间还给数据区**，不是只停止绘制。折线 / 柱的图例列各个系列；饼 / 环形的图例列**实际画出来的扇区**——第一个系列里大于 0 的每个值一项，名字取对应的 `Categories`（缺了就是序号），色块与扇区同色。 |
 | `ShowGrid` | `Boolean` | `True` | 水平网格线（折线 / 柱）。 |
+| `AxisMaximum` | `Integer` | `0` | 设为正数时，非负数据落在范围内就固定纵轴为 0 至指定上限。出现负数或超出上限时恢复自动量程。 |
+| `AxisDivisions` | `Integer` | `0` | 纵轴等分数（1 至 100）。0 表示自动，设置固定上限时默认等分为 5 段。 |
+| `AxisOptions` | `TTyChartAxisOptions` | `[]` | `caoGroupThousands` 在纵轴和数据标注中使用千位分隔符。`caoCategoryGrid` 让折线图按非空分类名标出横轴刻度，打开 `ShowGrid` 后也画对应竖线。 |
 | `ShowValues` | `Boolean` | `False` | 常驻数值标注（柱 / 折线为数值，饼 / 环形为百分比）。与 tooltip 相互独立。 |
 | `ShowTooltip` | `Boolean` | `True` | 悬停 tooltip 总开关。关掉时**立即**抹掉屏上已显示的 tooltip，不等下次鼠标移动。 |
 | `OnGetTooltip` | `TTyChartTooltipEvent` | `nil` | 见第 4 节。 |
 
 > **为什么叫 `ShowTooltip` 而不是 `ShowHint`？** `TControl` 已经 published 了 `ShowHint` / `Hint` / `OnShowHint`（整控件级的 OS 提示窗口），`TTyGraphicControl` 继承并暴露了它们——名字**已被占用**（Pascal 大小写不敏感，重名即编译错误）。而且两者本来就是不同的东西：`Hint` 是「这个图表是干嘛的」，`ShowTooltip` 是「指针下这个**数据点**是多少」。事件同理命名为 `OnGetTooltip`（与属性配对，且不与 `OnShowHint` 冲突）。
+
+### 系列外观与实时数据
+
+对象查看器中展开 `Series`，可以为每个系列单独选择 `Options`。默认空集保留原有画法。
+
+- `csoSmooth` 平滑连接折线上的相邻采样点。`csoHideMarkers` 隐藏常规圆点，鼠标仍能命中数据点。
+- `csoGradient` 在折线与零线之间填充渐变，柱状图则让每根柱子由上至下渐变。
+- `csoHighlightLast` 突出折线末点，或为最后一根柱使用调色板的下一个颜色。`csoLabelLast` 给折线末点添加数值标签，文字颜色取对应 `TyChartSeriesN` 的 `color`。
+
+如果折线最后一个采样点介于两个分类之间，将该系列的 `LastPointOffset` 设为已过区间的比例（0 至 1，默认 0）。例如每半小时一个刻度，14:45 的读数可以放在 14:30 处并设置偏移量 0.5。数据点、鼠标命中和提示框会一起移动。需要保留后续时间段时，可在 `Categories` 中填入尚未采样的分类。参见[园区能源示例](../../examples/modern/energy/)的负荷对比图。
 
 ### 继承的通用成员
 
