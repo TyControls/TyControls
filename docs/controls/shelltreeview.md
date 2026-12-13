@@ -47,6 +47,7 @@ List.ShellTreeView := Tree;   // 列表里进入文件夹 → 树跟着走(两�
 | `Root: string` | 把整棵树收窄到这一个目录;`''`(默认)= `TyFsRoots` 那套全机器"位置"。写它重建整棵树;目录不存在则抛 `ETyShellInvalidPath`(设计期/流式化不抛,同 LCL `shellctrls.pas:625`)。以前根本没有 —— 想做一棵限定在项目目录里的选择器只能派生。 |
 | `ObjectTypes: TTyFsObjectTypes` | 枚举哪几类条目。默认 `[fotFolders]`(同 LCL)。加 `fotFiles` 则文件作为**叶子**出现(没有展开箭头、不会去读盘)。**写入即刷新**。 |
 | `ShowHidden: Boolean` | 是否枚举隐藏项 —— 就是 `ObjectTypes` 里 `fotHidden` 那一位的另一个名字,两边**双向同步**。默认 `False`。**写入即刷新**。 |
+| `RevealHiddenOnPath: Boolean` | 选中一个路径(`SelectPath`、`Directory`、`Path`)时,把路上的隐藏文件夹也显示出来 —— 隐藏的上级，或者目标本身就是隐藏文件夹 —— 即使 `ShowHidden` 关着。只显示这条路上的那几个，它们旁边别的隐藏文件夹照样不显示，和 Windows 资源管理器左侧导航栏一样。默认 `False`,这时守 LCL 的规矩，见下节。文件对话框的目录树会打开它。4.0 新增(#551)。 |
 | `FileSortType: TTyFsFileSortType` | 子节点顺序:`fstNone`(默认,同 LCL —— 原始 `FindFirst` 顺序)/ `fstAlphabet` / `fstFoldersFirst` / `fstCustom`(交给 `OnSortCompare`)。以前没有任何排序,`TyFsSortEntries` 一直躺在模型单元里没人调。 |
 | `ExpandCollapseMode` | `ecmRefreshedExpanding`(默认,同 LCL:每次展开都重读)/ `ecmKeepChildren`(沿用已建好的子节点)。见下节 —— 本控件以前**写死**成比 `ecmKeepChildren` 还严的行为。 |
 | `UseBuiltinIcons: Boolean` | 是否用自带的文件夹/驱动器/文件图标。默认 `True`;关掉则 `Images := nil`。以前唯一的办法是构造完再覆盖 `Images`,而且没法要"完全不要图标"。 |
@@ -110,6 +111,13 @@ if not Tree.SelectPath(P) then
 `SetPath` 在 `:1549 / :1561 / :1580 / :1604` 抛),并且**设计期不抛**(`:621-624` 注释:「Delphi 会抛,但别把
 IDE 搞崩」)。本控件照抄了这个豁免:`csLoading` / `csDesigning` 下只记 `LastPathError`,不抛 —— 否则 `.lfm`
 里一个过期路径就能让窗体流式化失败。赋 `''` 也不抛:那是「没选」,不是「选失败」。
+
+**隐藏文件夹(#551)。** LCL 的 `SetPath` 在 `ObjectTypes` 里没有 `otHidden` 时，只要路径本身或它在
+`Root` 之下的某一级上级是隐藏的，就抛 `EInvalidPath`(4.4 和 3.0 都一样;`Root` 以上的上级不查)。本控件默认也走不到：
+`SelectPath` 返回 `False`、`LastPathError = speUnreachable`,写 `Directory` / `Path` 抛 `ETyShellInvalidPath`。
+和 LCL 不同的只有一点：失败时焦点落在能走到的最深上级(见上),LCL 则原地不动。要像资源管理器那样能走进去，
+把 `RevealHiddenOnPath` 设成 `True`:路上的隐藏文件夹会出现，别的隐藏项仍然不显示。路径不存在时两种设置都一样，
+是 `speNoSuchPath`,什么也不动。
 
 ## 就地重命名(4.0)
 
