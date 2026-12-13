@@ -54,6 +54,11 @@ type
     procedure TestFieldContentIsNotOfferedToRegisteredFormats;
     procedure TestClipboardKeysAHandlerTakesStartNoEdit;
     procedure TestEnterOnTheStandInGoesToTheFormWithoutWantReturns;
+    procedure TestAbortingBeforeEditAfterAChange;
+    procedure TestUndoWithNothingToUndo;
+    procedure TestARefusedCutIsTakenBack;
+    procedure TestAChangeOnAReadOnlyDatasetIsTakenBack;
+    procedure TestTabInATableStartsNoEdit;
   end;
 
 implementation
@@ -73,6 +78,10 @@ type
     class function Sniff(const AHead: TBytes; const AFileName: string): TTyRichSniff; override;
     procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
       AContext: TTyRichFormatContext); override;
+  end;
+
+  TAborter = class
+    procedure BeforeEdit(DataSet: TDataSet);
   end;
 
   TClipboardTaker = class
@@ -510,6 +519,108 @@ begin
   k := VK_RETURN;
   TRichInput(FCtl).KeyDown(k, []);
   AssertTrue('with WantReturns Enter loads it', Rich.MemoLoaded);
+end;
+
+procedure TAborter.BeforeEdit(DataSet: TDataSet);
+begin
+  Abort;
+end;
+
+procedure TDBRichEditTest.TestAbortingBeforeEditAfterAChange;
+var
+  ab: TAborter;
+  raised: string;
+begin
+  ab := TAborter.Create;
+  try
+    Bind('Note');
+    EnterControl;
+    Rich.FinishLoading;
+    FFix.DS.BeforeEdit := @ab.BeforeEdit;
+    raised := '';
+    try
+      Rich.SelectAll;
+      Rich.SelText := 'Pasted';   // what a Ctrl+V does once the key gate only asked
+    except
+      on X: Exception do raised := X.ClassName;
+    end;
+    Application.ProcessMessages;
+    Application.ProcessMessages;
+    AssertBrowsing('aborted edit');
+    AssertEquals('the refused change is taken back (raised '+raised+')', CFixNotes[1], Shown);
+  finally
+    FFix.DS.BeforeEdit := nil;
+    ab.Free;
+  end;
+end;
+
+procedure TDBRichEditTest.TestUndoWithNothingToUndo;
+begin
+  Bind('Note');
+  EnterControl;
+  Rich.FinishLoading;
+  Key(VK_Z, [ssModifier]);
+  AssertBrowsing('Ctrl+Z with nothing to undo');
+  Key(VK_Y, [ssModifier]);
+  AssertBrowsing('Ctrl+Y with nothing to redo');
+  AssertEquals(CFixNotes[1], Shown);
+end;
+
+procedure TDBRichEditTest.TestARefusedCutIsTakenBack;
+var
+  ab: TAborter;
+begin
+  ab := TAborter.Create;
+  try
+    Bind('Note');
+    EnterControl;
+    Rich.FinishLoading;
+    { A cut the record refuses after it was made. }
+    FFix.DS.BeforeEdit := @ab.BeforeEdit;
+    Rich.SelStart := 0;
+    Rich.SelLength := 6;
+    try
+      Rich.CutToClipboard;
+    except
+      on X: Exception do Fail('the cut raised ' + X.ClassName);
+    end;
+    Application.ProcessMessages;
+    AssertBrowsing('refused cut');
+    AssertEquals('the cut is taken back', CFixNotes[1], Shown);
+  finally
+    FFix.DS.BeforeEdit := nil;
+    ab.Free;
+  end;
+end;
+
+procedure TDBRichEditTest.TestAChangeOnAReadOnlyDatasetIsTakenBack;
+begin
+  Bind('Note');
+  Rich.FinishLoading;
+  FFix.DS.ReadOnly := True;
+  try
+    Rich.SelectAll;
+    Rich.SelText := 'Pasted';
+    Application.ProcessMessages;
+    AssertBrowsing('read-only dataset');
+    AssertEquals(CFixNotes[1], Shown);
+  finally
+    FFix.DS.ReadOnly := False;
+  end;
+end;
+
+procedure TDBRichEditTest.TestTabInATableStartsNoEdit;
+begin
+  PutNote('{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\f0\fs20\trowd\cellx1500\cellx3000 A\cell B\cell\row\pard Tail\par}');
+  Rich.WantTabs := True;
+  Bind('Note');
+  EnterControl;
+  Rich.FinishLoading;
+  Rich.SelStart := 0;
+  Rich.SelLength := 0;
+  Key(VK_TAB);
+  AssertBrowsing('Tab moving to the next cell');
+  AssertTrue('it moved', Rich.SelStart > 0);
 end;
 
 initialization

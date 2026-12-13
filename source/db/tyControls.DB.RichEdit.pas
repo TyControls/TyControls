@@ -51,6 +51,7 @@ type
       Nothing is typed into, or written back from, a control that does not. }
     FMemoLoaded: Boolean;
     FResetQueued: Boolean;
+    FDeferredError: string;
     function GetDataField: string;
     function GetDataSource: TDataSource;
     function GetField: TField;
@@ -62,6 +63,8 @@ type
     { Show AText as the document's plain text, as a load. }
     procedure ShowText(const AText: string);
     procedure DeferredReset(Data: PtrInt);
+    procedure DeferredRaise(Data: PtrInt);
+    procedure QueueReset;
     procedure CMGetDataLink(var Message: TLMessage); message CM_GETDATALINK;
   protected
     function GetStyleTypeKey: string; override;
@@ -416,21 +419,54 @@ begin
   if (FDataLink <> nil) and (FDataLink.Field <> nil) then FDataLink.Reset;
 end;
 
+procedure TTyCustomDBRichEdit.QueueReset;
+begin
+  if FResetQueued then Exit;
+  FResetQueued := True;
+  Application.QueueAsyncCall(@DeferredReset, 0);
+end;
+
+procedure TTyCustomDBRichEdit.DeferredRaise(Data: PtrInt);
+var
+  msg: string;
+begin
+  msg := FDeferredError;
+  FDeferredError := '';
+  if msg <> '' then raise EDatabaseError.Create(msg);
+end;
+
 procedure TTyCustomDBRichEdit.DoChange;
+var
+  allowed: Boolean;
 begin
   if not FLoading and not FInUserEdit and (FDataLink <> nil) and (FDataLink.Field <> nil)
     and not ([csLoading, csDestroying] * ComponentState <> []) then
   begin
-    if FMemoLoaded and TyDBEditAllowed(FDataLink, FInUserEdit) then
+    { The document has changed already (#535: the clipboard, undo and Tab keys only asked
+      whether an edit could begin; a menu's command or a drop asks nothing). When the record
+      cannot go into dsEdit now -- read-only, AutoEdit off, BeforeEdit aborting or failing --
+      the change cannot stay: the field is shown again once the rich edit has finished the
+      command that made it. An exception does not leave here, which would stop that command
+      half done; one that is not an Abort is raised again a turn of the loop later. }
+    allowed := False;
+    if FMemoLoaded then
+      try
+        allowed := TyDBEditAllowed(FDataLink, FInUserEdit);
+      except
+        on E: Exception do
+        begin
+          allowed := False;
+          if not (E is EAbort) and (FDeferredError = '') then
+          begin
+            FDeferredError := E.Message;
+            Application.QueueAsyncCall(@DeferredRaise, 0);
+          end;
+        end;
+      end;
+    if allowed then
       FDataLink.Modified
-    else if not FResetQueued then
-    begin
-      { The change cannot stay (the dataset cannot be edited, or it went into the '(Note)'
-        stand-in). The rich edit is still finishing the command that made it: the field is
-        shown again once it has. }
-      FResetQueued := True;
-      Application.QueueAsyncCall(@DeferredReset, 0);
-    end;
+    else
+      QueueReset;
   end;
   inherited DoChange;
 end;
@@ -459,6 +495,9 @@ begin
   case AKey of
     VK_X, VK_V, VK_Z, VK_Y: Result := AShift * [ssModifier, ssAlt] = [ssModifier];
     VK_INSERT, VK_DELETE: Result := AShift = [ssShift];   // paste, cut
+    { With WantTabs (the only way KeyEdits lets it here): in a table Tab only moves to the
+      next cell. }
+    VK_TAB: Result := True;
   else
     Result := False;
   end;
