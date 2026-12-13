@@ -115,7 +115,7 @@ var
   s: string;
 begin
   s := Format('Page %d of %d', [APage, APageCount]);
-  ACanvas.Font.Height := -MulDiv(9, ASheet.PPI, 72);
+  ACanvas.Font.Height := -Round(9 * ASheet.PPI / 72);
   ACanvas.Brush.Style := bsClear;
   ACanvas.TextOut((ASheet.Width - ACanvas.TextWidth(s)) div 2,
     ASheet.Content.Bottom + (ASheet.Height - ASheet.Content.Bottom - ACanvas.TextHeight(s)) div 2, s);
