@@ -15,6 +15,8 @@ type
     R: TTyRichEdit;
     FAnswer, FCopyWhenAsked: Boolean;
     FAsked: Integer;
+    FNow: TDateTime;
+    function TestClock: TDateTime;
     procedure WriteDoc(const AText: string);
     function Ask(const AQuestion: string; ADefaultYes: Boolean): Boolean;
     function Files: string;
@@ -34,13 +36,14 @@ type
     procedure EndSessionWithoutChanges;
     procedure ForgetMissingRecentFile;
     procedure DefaultsStillApplyTheDefaults;
+    procedure CloseAfterACancelledEndAsksAgain;
     procedure LossyQuestionReachesTheOwnFile;
   end;
 
 implementation
 
 uses
-  tyControls.RichEdit.Formats, umarkdown, uhtmlformat;
+  DateUtils, tyControls.RichEdit.Formats, umarkdown, uhtmlformat;
 
 type
   { A format an application adds, saying nothing about what it keeps. }
@@ -75,6 +78,11 @@ end;
 class function TFullFormat.Lossless: Boolean;
 begin
   Result := True;
+end;
+
+function TWordpadTest.TestClock: TDateTime;
+begin
+  Result := FNow;
 end;
 
 function TWordpadTest.Ask(const AQuestion: string; ADefaultYes: Boolean): Boolean;
@@ -339,11 +347,11 @@ begin
   AssertEquals('asked once', 1, FAsked);
   // the system may end the program while the question is up: the copy comes first
   AssertTrue('the recovery copy is kept before the question', FCopyWhenAsked);
-  AssertFalse('a refused end is no ending', S.Ending);
+  AssertFalse('a refused end: a close asks', S.CloseFollowsEnd);
   FAnswer := True;
   AssertTrue('agreed: the session may end', S.EndSession(R, '', False, @Ask));
   AssertEquals('asked again', 2, FAsked);
-  AssertTrue('the close that may follow asks nothing', S.Ending);
+  AssertTrue('the close that follows asks nothing', S.CloseFollowsEnd);
   FreeAndNil(S);
   other := TWordpadSession.Create(Dir);
   try
@@ -367,6 +375,26 @@ begin
   finally
     other.Free;
   end;
+end;
+
+{ The close question is skipped only for a close of the same session end (within 10 s of
+  the answered query); later - the system cancelled the end - a close asks again. }
+procedure TWordpadTest.CloseAfterACancelledEndAsksAgain;
+const
+  Second = 1 / 86400;
+begin
+  S.ClockSource := @TestClock;
+  FNow := EncodeDate(2026, 12, 14) + 0.5;
+  R.SelText := 'unsaved';
+  AssertTrue('the session may end', S.EndSession(R, '', True, @Ask));
+  FNow := FNow + 3 * Second;
+  AssertTrue('a close 3 s later belongs to the session end', S.CloseFollowsEnd);
+  FNow := FNow + 6 * Second;
+  AssertTrue('9 s after: still the same end', S.CloseFollowsEnd);
+  FNow := FNow + 2 * Second;
+  AssertFalse('11 s after: the end was cancelled, the close asks', S.CloseFollowsEnd);
+  FNow := FNow + 60 * Second;
+  AssertFalse('a minute later: asks', S.CloseFollowsEnd);
 end;
 
 procedure TWordpadTest.DefaultsStillApplyTheDefaults;

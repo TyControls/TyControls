@@ -1843,9 +1843,10 @@ end;
 
 procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
-  // the session is ending and its question was answered (Cocoa closes the main form
-  // after it): no second question, and the recovery copy stays for the next start
-  if FSession.Ending then
+  // a close of the session end just answered (Cocoa closes the main form after it, within
+  // seconds): no second question, and the recovery copy stays for the next start; a later
+  // close (the system cancelled the end) asks as any close does
+  if FSession.CloseFollowsEnd then
   begin
     CanClose := True;
     FTimer.Enabled := False;

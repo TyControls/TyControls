@@ -18,6 +18,9 @@ type
   TWordpadStartStep = (wssLoadPreferences, wssOfferRecovery);
   TWordpadStartSteps = set of TWordpadStartStep;
 
+  { The time now (Now, unless a test gives its own clock). }
+  TWordpadClock = function: TDateTime of object;
+
   { Asks the user AQuestion, Yes or No; ADefaultYes: the button Enter presses. }
   TWordpadAsk = function(const AQuestion: string; ADefaultYes: Boolean): Boolean of object;
 
@@ -25,9 +28,12 @@ type
   private
     FDir, FPath, FExpected, FDraft: string;
     FDefaults, FEnding: Boolean;
+    FEndedAt: TDateTime;
+    FClock: TWordpadClock;
     FLock: TFileStream;
     FPrefs: TMemIniFile;
     FRecent: TStringList;
+    function Clock: TDateTime;
     function Claim(const APath: string): TFileStream;
     procedure SaveRecent;
   public
@@ -41,9 +47,12 @@ type
       the preferences give, the documented defaults (1, 0) when they give none. }
     function RecoveryMinutes: Integer;
     function WrapIndex: Integer;
-    { EndSession let the session end: a close that follows (Cocoa closes the main form)
-      does not ask again and keeps the recovery copy. }
-    property Ending: Boolean read FEnding;
+    { A close now belongs to a session end EndSession let go on, less than
+      EndCloseSeconds ago (Cocoa closes the main form after it): it does not ask again and
+      keeps the recovery copy. A later close (the system cancelled the session end because
+      another application refused, and the user went on working) asks as any close does. }
+    function CloseFollowsEnd: Boolean;
+    property ClockSource: TWordpadClock read FClock write FClock;
     property Prefs: TMemIniFile read FPrefs;
     property Recent: TStringList read FRecent;
     procedure SavePreferences;
@@ -103,6 +112,7 @@ resourcestring
 const
   {$IFDEF MSWINDOWS}MOVEFILE_WRITE_THROUGH = $8;{$ENDIF}
   MaxRecent = 10;
+  EndCloseSeconds = 10;  // a close this soon after an answered session end is part of it
   DraftMagic = $31505754; // TWP1
 
 function FileRevision(const APath: string): string;
@@ -307,6 +317,17 @@ begin
   SaveRecent;
 end;
 
+function TWordpadSession.Clock: TDateTime;
+begin
+  if Assigned(FClock) then Result := FClock() else Result := Now;
+end;
+
+function TWordpadSession.CloseFollowsEnd: Boolean;
+begin
+  Result := FEnding and (Clock - FEndedAt >= 0) and
+    (Clock - FEndedAt <= EndCloseSeconds / SecsPerDay);
+end;
+
 function TWordpadSession.StartSteps: TWordpadStartSteps;
 begin
   // (a --defaults session reads nothing: loading the preferences gives the defaults)
@@ -348,6 +369,7 @@ begin
       end;
   end;
   FEnding := Result;
+  FEndedAt := Clock;
 end;
 
 function TWordpadSession.Claim(const APath: string): TFileStream;
