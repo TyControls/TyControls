@@ -27,6 +27,7 @@ type
   published
     procedure TestPictureBytesKeepTheImageFilesAndTheirDisplaySizes;
     procedure TestBadPictureBytesAddNothing;
+    procedure TestPictureBytesOfAFormatLookAtTheHeader;
     procedure TestNumberedKindsLevelsAndStarts;
     procedure TestNumberedRejectsOtherKindsAndBadLevels;
     procedure TestMinimumSpacingAndDirectionBelongToTheParagraph;
@@ -147,6 +148,61 @@ begin
   bad := Copy(png);
   FillChar(bad[33], 4, $FF);                // chunk length beyond the file
   Reject(bad);
+end;
+
+function Hex(const S: string): TBytes;
+var
+  i: Integer;
+begin
+  SetLength(Result, Length(S) div 2);
+  for i := 0 to High(Result) do Result[i] := StrToInt('$' + Copy(S, 2 * i + 1, 2));
+end;
+
+{ PictureBytes(bytes, format) takes no decoding, but looks at the header: bytes of another
+  format raise as for PNG and JPEG; a BITMAPCOREHEADER's sizes are 16-bit. }
+procedure TTyRichBuilderFormatsTest.TestPictureBytesOfAFormatLookAtTheHeader;
+var
+  bmp, dib, core, emf, wmf, plain: TBytes;
+
+  procedure Reject(const AWhat: string; const ABytes: TBytes; AFormat: TTyRichPictureFormat);
+  begin
+    try
+      B.PictureBytes(ABytes, AFormat, 10, 20);
+      Fail(AWhat + ': expected a picture error');
+    except
+      on E: ETyRichEdit do AssertTrue(AWhat + ': names the call', Pos('PictureBytes', E.Message) > 0);
+    end;
+    AssertTrue(AWhat + ': no object added', B.IsEmpty);
+  end;
+
+begin
+  bmp := TinyImage(ifBmp);
+  dib := Copy(bmp, 14, Length(bmp) - 14);
+  // BITMAPCOREHEADER: size 12, width 4, height 2 (16-bit), 1 plane, 24 bits; then pixels
+  core := Hex('0C000000' + '0400' + '0200' + '0100' + '1800' + StringOfChar('0', 48));
+  // EMR_HEADER (type 1, 88 bytes) with ' EMF' at 40
+  emf := Hex('01000000' + '58000000' + StringOfChar('0', 64) + '20454D46' + StringOfChar('0', 88));
+  wmf := Hex('D7CDC69A' + StringOfChar('0', 36));          // placeable
+  plain := Hex('010009000003' + StringOfChar('0', 30));     // a plain METAHEADER
+  Reject('PNG as BMP', TinyImage(ifPng), rpfBmp);
+  Reject('PNG as DIB', TinyImage(ifPng), rpfDib);
+  Reject('BMP file as DIB', bmp, rpfDib);
+  Reject('DIB as BMP', dib, rpfBmp);
+  Reject('BMP as EMF', bmp, rpfEmf);
+  Reject('EMF as WMF', emf, rpfWmf);
+  Reject('short EMF', Copy(emf, 0, 40), rpfEmf);
+  Reject('JPEG as PNG', TinyImage(ifJpeg), rpfPng);
+  B.PictureBytes(bmp, rpfBmp).PictureBytes(dib, rpfDib).PictureBytes(core, rpfDib);
+  B.PictureBytes(emf, rpfEmf, 30, 15).PictureBytes(wmf, rpfWmf, 30, 15);
+  B.PictureBytes(plain, rpfWmf, 30, 15);
+  D := B.MakeDocument;
+  FreeAndNil(B);
+  CheckPicture(0, rpfBmp, bmp, 60, 30);
+  CheckPicture(1, rpfDib, dib, 60, 30);
+  CheckPicture(2, rpfDib, core, 60, 30);
+  CheckPicture(3, rpfEmf, emf, 600, 300);
+  CheckPicture(4, rpfWmf, wmf, 600, 300);
+  CheckPicture(5, rpfWmf, plain, 600, 300);
 end;
 
 procedure TTyRichBuilderFormatsTest.TestNumberedKindsLevelsAndStarts;

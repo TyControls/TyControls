@@ -359,6 +359,10 @@ end;
 { ---- one walk ---- }
 
 type
+  // the builder's PictureBytesAsIs: a copy of what the document holds
+  TBuilderAccess = class(TTyRichBuilder)
+  end;
+
   TContentWalk = class(TTyRichDocBuilder)
   private
     FDoc: TTyRichDocument;
@@ -1196,8 +1200,8 @@ begin
   FlushLink;
   SetChar(AChar);
   // the image file's bytes as they are, whatever its format: nothing decoded or re-encoded
-  FBuilder.PictureBytes(APicture.FPicture.MakeImageData, APicture.PictureFormat,
-    APicture.WidthPt, APicture.HeightPt);
+  TBuilderAccess(FBuilder).PictureBytesAsIs(APicture.FPicture.MakeImageData,
+    APicture.PictureFormat, APicture.WidthPt, APicture.HeightPt);
 end;
 
 procedure TTyRichBuilderVisitor.BeginLink(const AURL: string);

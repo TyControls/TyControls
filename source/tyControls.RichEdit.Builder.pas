@@ -150,6 +150,12 @@ type
     function OpenCell(const ACall: string): Pointer;
     procedure TableProperties(ADoc: TTyRichDocument);
     function ColumnEdges(ATable: Integer; ACells: Integer): TTyRichEdges;
+  protected
+    { PictureBytes with AFormat, without looking at whether the bytes are of AFormat (PNG and
+      JPEG are still checked): a copy of a picture a document holds, whatever its bytes
+      (TTyRichBuilderVisitor). }
+    function PictureBytesAsIs(const ABytes: TBytes; AFormat: TTyRichPictureFormat;
+      AWidthPt, AHeightPt: Double): TTyRichBuilder;
   public
     { A builder of its own: the engine's defaults (the theme's font and size, no paragraph
       format of its own), a page text width of A4 with 1.25-inch margins (what a table of
@@ -260,9 +266,11 @@ type
       AHeightPt: Double = 0): TTyRichBuilder; overload;
     { An image file's bytes in AFormat, copied as they are. PNG and JPEG are checked as above.
       Any other format is taken without decoding (a BMP, a DIB, a metafile - also one the
-      control can only show as a placeholder): its display size as given, in points; with both
-      0, a BMP or a DIB is its pixels at 96 dpi (read from its header), anything else has no
-      size of its own. }
+      control can only show as a placeholder), after a look at its header: a BMP's 'BM' and
+      bitmap header, a DIB's header size (12, 40, 52, 56, 108 or 124), an EMF's signature, a
+      WMF's placeable key or plain header (bytes that are not of AFormat raise, as for PNG).
+      Its display size as given, in points; with both 0, a BMP or a DIB is its pixels at
+      96 dpi (read from its header), anything else has no size of its own. }
     function PictureBytes(const ABytes: TBytes; AFormat: TTyRichPictureFormat;
       AWidthPt: Double = 0; AHeightPt: Double = 0): TTyRichBuilder; overload;
     { A picture of the application's resources (RCDATA, by name). }
@@ -1048,10 +1056,82 @@ begin
   AddPicture('PictureBytes', TTyRichPicture.Create(fmt, Copy(ABytes), w, h));
 end;
 
+{ A BMP file's (AFormat rpfBmp: 'BM', then the bitmap header) or a DIB's bitmap header,
+  with a header size that exists; its pixels (BITMAPCOREHEADER: 16-bit sizes). }
+function BitmapPixels(const ABytes: TBytes; AFormat: TTyRichPictureFormat;
+  out AWidth, AHeight: Int64): Boolean;
+var
+  at, size: Int64;
+begin
+  Result := False;
+  AWidth := 0;
+  AHeight := 0;
+  at := 0;
+  if AFormat = rpfBmp then
+  begin
+    if (Length(ABytes) < 14) or (ABytes[0] <> Ord('B')) or (ABytes[1] <> Ord('M')) then Exit;
+    at := 14;
+  end;
+  if Length(ABytes) < at + 12 then Exit;
+  size := LEtoN(unaligned(PCardinal(@ABytes[at])^));
+  if size = 12 then
+  begin
+    AWidth := LEtoN(unaligned(PWord(@ABytes[at + 4])^));
+    AHeight := LEtoN(unaligned(PWord(@ABytes[at + 6])^));
+  end
+  else if (size = 40) or (size = 52) or (size = 56) or (size = 108) or (size = 124) then
+  begin
+    if Length(ABytes) < at + 16 then Exit;
+    AWidth := LEtoN(unaligned(PInteger(@ABytes[at + 4])^));
+    AHeight := Abs(Int64(LEtoN(unaligned(PInteger(@ABytes[at + 8])^))));
+  end
+  else
+    Exit;
+  Result := True;
+end;
+
+// what a look at the header can tell: the bytes are of AFormat (unknown: anything)
+function BytesOfFormat(const ABytes: TBytes; AFormat: TTyRichPictureFormat): Boolean;
+var
+  w, h: Int64;
+  kind, version: Word;
+begin
+  case AFormat of
+    rpfBmp, rpfDib: Result := BitmapPixels(ABytes, AFormat, w, h);
+    // EMR_HEADER first, ' EMF' at 40
+    rpfEmf: Result := (Length(ABytes) >= 44) and (LEtoN(unaligned(PCardinal(@ABytes[0])^)) = 1) and
+      (ABytes[40] = $20) and (ABytes[41] = $45) and (ABytes[42] = $4D) and (ABytes[43] = $46);
+    rpfWmf:
+      begin
+        Result := (Length(ABytes) >= 4) and (LEtoN(unaligned(PCardinal(@ABytes[0])^)) = $9AC6CDD7);
+        if not Result and (Length(ABytes) >= 18) then
+        begin
+          // a plain METAHEADER: type 1 or 2, header size 9 words, version 1 or 3
+          kind := LEtoN(unaligned(PWord(@ABytes[0])^));
+          version := LEtoN(unaligned(PWord(@ABytes[4])^));
+          Result := ((kind = 1) or (kind = 2)) and (LEtoN(unaligned(PWord(@ABytes[2])^)) = 9) and
+            ((version = $0100) or (version = $0300));
+        end;
+      end;
+    else Result := True;
+  end;
+end;
+
 function TTyRichBuilder.PictureBytes(const ABytes: TBytes; AFormat: TTyRichPictureFormat;
   AWidthPt, AHeightPt: Double): TTyRichBuilder;
+begin
+  Result := Self;
+  NeedTextPlace('PictureBytes');
+  if not (AFormat in [rpfPng, rpfJpeg]) and (Length(ABytes) > 0) and
+     not BytesOfFormat(ABytes, AFormat) then
+    Misuse('PictureBytes', 'the bytes are not of the format named');
+  PictureBytesAsIs(ABytes, AFormat, AWidthPt, AHeightPt);
+end;
+
+function TTyRichBuilder.PictureBytesAsIs(const ABytes: TBytes; AFormat: TTyRichPictureFormat;
+  AWidthPt, AHeightPt: Double): TTyRichBuilder;
 var
-  header, pxW, pxH: Int64;
+  pxW, pxH: Int64;
   w, h: Int64;
 begin
   Result := Self;
@@ -1065,20 +1145,12 @@ begin
   if Length(ABytes) = 0 then Misuse('PictureBytes', 'no picture data');
   w := Max(0, PtTwips(AWidthPt));
   h := Max(0, PtTwips(AHeightPt));
-  if (w = 0) and (h = 0) then
+  // a bitmap's pixels from its header (after the 14-byte file header of a BMP)
+  if (w = 0) and (h = 0) and (AFormat in [rpfBmp, rpfDib]) and
+     BitmapPixels(ABytes, AFormat, pxW, pxH) and (pxW > 0) and (pxH > 0) then
   begin
-    // a bitmap's pixels from its BITMAPINFOHEADER: after the 14-byte file header of a BMP
-    if AFormat = rpfBmp then header := 14 else header := 0;
-    if (AFormat in [rpfBmp, rpfDib]) and (Length(ABytes) >= header + 12) then
-    begin
-      pxW := LEtoN(unaligned(PInteger(@ABytes[header + 4])^));
-      pxH := Abs(Int64(LEtoN(unaligned(PInteger(@ABytes[header + 8])^))));
-      if (pxW > 0) and (pxH > 0) then
-      begin
-        w := pxW * 15;
-        h := pxH * 15;
-      end;
-    end;
+    w := pxW * 15;
+    h := pxH * 15;
   end;
   if (w > High(Integer)) or (h > High(Integer)) then Misuse('PictureBytes', 'picture too large');
   AddPicture('PictureBytes', TTyRichPicture.Create(AFormat, Copy(ABytes), w, h));
