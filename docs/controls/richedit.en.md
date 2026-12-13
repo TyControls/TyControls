@@ -90,24 +90,43 @@ Set these independently. `ConsistentAttributes` reports `caProtected`, `caHidden
 
 `OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` checks words on the line being painted. Supply your own dictionary and set the flag for a wavy underline. Only answer the query during painting. The marks stay out of undo, RTF and print. Reassign the event to refresh after a dictionary change.
 
-For page setup and preview, add the main package’s `tyControls.Print.RichEdit.Preview` unit to `uses`. Keep a `TTyRichEditPrinter` on the form so the menu commands share settings.
+For page setup, preview and printing, drop a `TTyRichEditPrinter` (TyControls Dialogs page of the palette, next to the print dialogs) on the form and set its `RichEdit`. The menu commands then share its settings. Created in code, it needs the main package's `tyControls.Print.RichEdit.Preview` unit in `uses`.
 
 ```pascal
-// Declare FPrinter: TTyRichEditPrinter on the form. Initialize it in FormCreate.
-FPrinter := TTyRichEditPrinter.Create(Self);
-FPrinter.RichEdit := RichEdit1;
-
-// Call this in the preview command.
-FPrinter.Title := 'Document title';
-FPrinter.Preview;
+// RichEditPrinter1 dropped on the form, RichEdit = RichEdit1 in the Object Inspector.
+procedure TForm1.PreviewClick(Sender: TObject);
+begin
+  RichEditPrinter1.Title := 'Document title';
+  RichEditPrinter1.Preview;
+end;
 ```
 
-- `PrinterSetup` selects the printer, paper, tray and orientation. `PageSetup` sets the margins. Initially the side margins come from the document and the top and bottom margins are 25.4 mm each. Margins belong to the printer instance and leave the RTF unchanged. They include the device's unprintable border.
+- The Object Inspector sets `MarginLeft`, `MarginTop`, `MarginRight`, `MarginBottom` and `Units`, as the page setup dialog has them: 2540 hundredths of a millimetre (25.4 mm) each by default. With `DocumentMargins` (the default) the left and right margins are the document's own, read each time, so a document loaded later brings its margins. `PageSetup` sets the margins. When the user changes the left or right margin there, `DocumentMargins` turns off. Margins belong to the printer component and leave the RTF unchanged. The device's unprintable border is the least margin.
+- `PrinterSetup` selects the printer, paper, tray and orientation. A paper the driver gives no size for (a roll) prints on the document's paper.
 - `Preview` offers fit page, fit width, zoom, page entry, Page Up / Page Down and Esc. The wheel turns pages in fit-page mode. Ctrl+wheel zooms. Changing paper, orientation or margins repaginates. Without a printer the preview uses the document's paper size.
-- `Print` opens the print dialog for all pages, the current page, a range or a selection. The current page follows the caret when printing directly and the displayed page when printing from preview. The selection keeps its formatting and paginates separately. Both `Preview` and `Print` return True only after sending a job.
-- Preview and output share pagination and painting. Tables wider than the text area scale as a whole. Preview caches only the displayed page image.
+- `Print` says at once when no printer is installed. It opens the print dialog for all pages, the current page, a range or a selection. The current page follows the caret when printing directly and the displayed page when printing from preview, found again when the dialog changed the paper. The selection keeps its formatting and paginates separately. When the driver cannot make copies, the job sends each copy. Both `Preview` and `Print` return True only after sending a job.
+- Counting the pages and printing show a progress window with Cancel once they take longer than half a second. Cancel while counting prints nothing. Cancel while printing aborts the job between pages. Override the virtual `Progress` to show progress your own way.
+- `OnDrawPage(Sender; ACanvas; const ASheet; APage, APageCount)` draws on each page after its body: `ACanvas` is the whole sheet (`ASheet.Width` x `ASheet.Height` pixels at `ASheet.PPI`, origin at the paper's top left, the body at `ASheet.Content`). The preview shows what it draws and the printer prints it. Page numbers are the document's, also when a range is printed. The document's own headers and footers (RTF `\header`, `\footer`) are kept in the file but not printed. Use this event instead.
 
-For direct printing of the whole document, include `tyControls.Print.RichEdit` in `uses`. Select a printer and call `RichEdit1.Print('Document title')`. It lays out the whole document in the printable rectangle and rasterises one page at a time at up to 300 dpi, independently of the view, selection and zoom. To receive pages yourself use `TyRichRenderPages(RichEdit1, Width, Height, PPI, @Page)` with dimensions in pixels. The callback `Page(ANumber: Integer; APage: TBGRABitmap)` receives a one-based page number and a bitmap valid for the call. Paragraphs break between lines. Table rows that fit on a fresh page stay together. A line or row taller than a page is drawn in slices.
+```pascal
+procedure TForm1.RichEditPrinter1DrawPage(Sender: TObject; ACanvas: TCanvas;
+  const ASheet: TTyRichPrintSheet; APage, APageCount: Integer);
+var
+  s: string;
+begin
+  s := Format('Page %d of %d', [APage, APageCount]);
+  ACanvas.Font.Height := -MulDiv(9, ASheet.PPI, 72);
+  ACanvas.Brush.Style := bsClear;
+  ACanvas.TextOut((ASheet.Width - ACanvas.TextWidth(s)) div 2,
+    ASheet.Content.Bottom + (ASheet.Height - ASheet.Content.Bottom - ACanvas.TextHeight(s)) div 2, s);
+end;
+```
+
+- Pagination follows the document like a word processor. A manual page break (RTF `\page`, Ctrl+Enter in Word) ends the page after its line. When the break comes first on a line, before its text, the page ends before that line. A paragraph with "page break before" (`\pagebb`) starts a page. A "keep with next" paragraph (`\keepn`) moves to the next page when it, the keep-with-next paragraphs right after it and the first line of the paragraph after those do not fit. A "keep lines together" paragraph (`\keep`) moves whole when it fits on one page. Breaks inside a table cell are ignored, as Word ignores them. Several breaks with nothing between them make one break. A break at the top of a page or at the end of the document makes no empty page. Widow and orphan control is not done. Paragraphs break between lines. Table rows that fit on a fresh page stay together. A line, picture or row taller than a page is drawn in slices. A paragraph longer than the view lays out (100,000 characters) prints whole.
+- Preview and output share pagination and painting. Tables, and paragraphs with a picture, wider than the text area scale as a whole. Preview caches only the displayed page image.
+- Output is raster: every page is one bitmap of the whole sheet at up to 300 dpi (less for very large paper), not text and lines drawn on the printer. On printers finer than 300 dpi, text is a little softer than a word processor prints it. A print to PDF gives pages as images, with no text to select or search. Each page goes to the spooler as an image, so print jobs are large.
+
+For direct printing of the whole document, include `tyControls.Print.RichEdit` in `uses`. Select a printer and call `RichEdit1.Print('Document title')`. It lays out the whole document in the printable rectangle and rasterises one page at a time at up to 300 dpi, independently of the view, selection and zoom. To receive pages yourself use `TyRichRenderPages(RichEdit1, Width, Height, PPI, @Page)` with dimensions in pixels. The callback `Page(ANumber: Integer; APage: TBGRABitmap)` receives a one-based page number and a bitmap valid for the call. The pagination is the same as above.
 
 ### 2.2 The document and its commands
 

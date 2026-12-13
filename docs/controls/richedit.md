@@ -90,24 +90,43 @@ RichEdit1.SelAttributes.Offset := 60;
 
 `OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` 在绘制时检查行内的词。应用程序自行查词，返回 True 的词下方显示波浪线。回调只判断拼写，不修改控件。波浪线不进入撤销记录、RTF 和打印结果。更新词典后重新赋值事件即可刷新。
 
-使用 `tycontrols` 主包时，在 `uses` 中加入 `tyControls.Print.RichEdit.Preview` 即可使用页面设置和预览。在窗体上保留一个 `TTyRichEditPrinter` 实例，让几个菜单命令共用设置。
+页面设置、打印预览和打印：把 `TTyRichEditPrinter`（组件面板 TyControls Dialogs 页，在几个打印对话框旁边）放到窗体上，设置它的 `RichEdit`，几个菜单命令就共用它的设置。在代码里创建时，`uses` 中要加入主包的 `tyControls.Print.RichEdit.Preview` 单元。
 
 ```pascal
-// 在窗体中声明 FPrinter: TTyRichEditPrinter，在 FormCreate 中初始化。
-FPrinter := TTyRichEditPrinter.Create(Self);
-FPrinter.RichEdit := RichEdit1;
-
-// 在打印预览菜单中调用。
-FPrinter.Title := '文档标题';
-FPrinter.Preview;
+// 窗体上已放 RichEditPrinter1，并在对象查看器中设 RichEdit = RichEdit1。
+procedure TForm1.PreviewClick(Sender: TObject);
+begin
+  RichEditPrinter1.Title := '文档标题';
+  RichEditPrinter1.Preview;
+end;
 ```
 
-- `PrinterSetup` 选择打印机、纸张、纸盒和方向。`PageSetup` 设置四边页边距。首次使用时，左右边距取自文档，上下各 25.4 毫米。设置保存在该实例中，不修改 RTF。设备的不可打印边缘已计入页边距。
+- 对象查看器中可设置 `MarginLeft`、`MarginTop`、`MarginRight`、`MarginBottom` 和 `Units`，含义与页面设置对话框相同，默认各为 2540（百分之一毫米，即 25.4 毫米）。`DocumentMargins` 默认为 True，此时左右边距每次都取文档自己的设置，之后载入的文档会带来它的边距。`PageSetup` 设置页边距，用户在其中改了左边距或右边距时，`DocumentMargins` 自动关闭。页边距属于打印组件，不修改 RTF。设备的不可打印边缘是最小页边距。
+- `PrinterSetup` 选择打印机、纸张、纸盒和方向。驱动给不出尺寸的纸张（如卷纸）按文档的纸张打印。
 - `Preview` 支持整页、适合页宽、缩放、输入页码、Page Up / Page Down 和 Esc。整页模式下用滚轮翻页，按住 Ctrl 滚动可缩放。调整纸张、方向或边距后会重新分页。没有安装打印机时，按文档纸张尺寸预览。
-- `Print` 打开打印对话框，可打印全部、当前页、页码范围或选中内容。直接打印以光标所在页为当前页，从预览打印以显示页为当前页。选中内容保留富文本格式并单独分页。`Preview` 和 `Print` 仅在发送打印任务后返回 True。
-- 预览和输出使用相同的分页与绘制逻辑。超过正文宽度的表格按整表统一缩放。预览时只缓存当前页的显示图像。
+- 没有安装打印机时，`Print` 立即提示。它打开打印对话框，可打印全部、当前页、页码范围或选中内容。直接打印以光标所在页为当前页，从预览打印以显示页为当前页；对话框改了纸张时，按新的分页重新找到这一页。选中内容保留富文本格式并单独分页。驱动不能自行打印多份时，由打印任务逐份发送。`Preview` 和 `Print` 仅在发送打印任务后返回 True。
+- 计算页数和打印超过半秒时，显示带“取消”按钮的进度窗口。计算页数时取消，什么也不打印；打印时取消，在两页之间中止打印任务。重写虚方法 `Progress` 可以用自己的方式显示进度。
+- `OnDrawPage(Sender; ACanvas; const ASheet; APage, APageCount)` 在每页正文画完后调用。`ACanvas` 是整张纸（`ASheet.Width` x `ASheet.Height` 像素，分辨率 `ASheet.PPI`，原点在纸的左上角，正文位于 `ASheet.Content`）。它画的内容在预览中可见，也会打印出来。页码是文档中的页码，只打印部分页时也一样。文档自带的页眉页脚（RTF `\header`、`\footer`）保存在文件中，但不打印，请改用这个事件。
 
-要直接输出全文，在 `uses` 里加 `tyControls.Print.RichEdit`，选择打印机后调用 `RichEdit1.Print('文档标题')`。它按当前打印机的可打印区域排整个文档，使用最高 300 dpi 的位图逐页输出，不受窗口大小、滚动、缩放或选区影响。应用程序也可调用 `TyRichRenderPages(RichEdit1, Width, Height, PPI, @Page)` 接收各页，宽高单位为像素。回调 `Page(ANumber: Integer; APage: TBGRABitmap)` 从第 1 页开始，位图只在回调中有效。普通段落按行分页，能放进一页的表格行保持完整，超过整页的一行分片输出。
+```pascal
+procedure TForm1.RichEditPrinter1DrawPage(Sender: TObject; ACanvas: TCanvas;
+  const ASheet: TTyRichPrintSheet; APage, APageCount: Integer);
+var
+  s: string;
+begin
+  s := Format('第 %d 页，共 %d 页', [APage, APageCount]);
+  ACanvas.Font.Height := -MulDiv(9, ASheet.PPI, 72);
+  ACanvas.Brush.Style := bsClear;
+  ACanvas.TextOut((ASheet.Width - ACanvas.TextWidth(s)) div 2,
+    ASheet.Content.Bottom + (ASheet.Height - ASheet.Content.Bottom - ACanvas.TextHeight(s)) div 2, s);
+end;
+```
+
+- 分页方式与文字处理软件一致。手动分页符（RTF `\page`，即 Word 中的 Ctrl+Enter）在它所在的行之后换页；分页符位于行首、后面还有文字时，在这一行之前换页。设了“段前分页”（`\pagebb`）的段落从新的一页开始。设了“与下段同页”（`\keepn`）的段落，如果它、紧随其后的同类段落和再下一段的第一行放不下，就整体移到下一页。设了“段中不分页”（`\keep`）的段落，只要一页放得下，就整段移到下一页。表格单元格中的分页符被忽略，与 Word 相同。中间没有内容的几个分页符只算一个。位于页首或文档末尾的分页符不产生空白页。不做孤行控制。普通段落按行分页，能放进一页的表格行保持完整，超过整页的一行、图片或表格行分片输出。超过屏幕排版上限（100,000 个字符）的长段落也完整打印。
+- 预览和输出使用相同的分页与绘制逻辑。超过正文宽度的表格，以及含有超宽图片的段落，整体按比例缩小。预览时只缓存当前页的显示图像。
+- 输出为位图：每页是一张整页位图，分辨率最高 300 dpi（纸张很大时更低），而不是在打印机上直接绘制文字和线条。在高于 300 dpi 的打印机上，文字比文字处理软件打印的略软。打印成 PDF 时，页面是图片，文字无法选择和搜索。每页以图片形式送入打印队列，打印任务较大。
+
+要直接输出全文，在 `uses` 里加 `tyControls.Print.RichEdit`，选择打印机后调用 `RichEdit1.Print('文档标题')`。它按当前打印机的可打印区域排整个文档，使用最高 300 dpi 的位图逐页输出，不受窗口大小、滚动、缩放或选区影响。应用程序也可调用 `TyRichRenderPages(RichEdit1, Width, Height, PPI, @Page)` 接收各页，宽高单位为像素。回调 `Page(ANumber: Integer; APage: TBGRABitmap)` 从第 1 页开始，位图只在回调中有效。分页方式同上。
 
 ### 2.2 文档和命令
 
