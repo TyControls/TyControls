@@ -262,6 +262,9 @@ type
     ParaFields: Integer;         // ... open where the current paragraph began
     ParaLow: Integer;            // ... the fewest open anywhere in it so far
     ParaMarked: Boolean;         // ... a field's mark is in it
+    { The character state was protected (\protect) somewhere in the current paragraph - its
+      start, or a change of the state in it (CharChanged): it may hold protected text. }
+    ParaProt: Boolean;
     { The list words the paragraph before ended with (its \lsN, or its {\*\pn} kind, level
       and start): an item with the same goes on from it - its start is not given again. }
     PrevLs: Integer;
@@ -337,6 +340,7 @@ type
     FieldDepth: Integer;         // fields open at its start (TTyRichFieldMark pairs)
     FieldLow: Integer;           // the fewest open anywhere in it, its start and end included
     Marked: Boolean;             // a field's mark is in it
+    Prot: Boolean;               // it may hold protected text (TTyRtfCore.ParaProt)
   end;
 
   TTyRtfRowRec = record
@@ -655,6 +659,8 @@ type
     procedure ParaDepths(AIndex: Integer; out AStart, ALow: Integer);
     // A field's mark is in paragraph AIndex - also when counting.
     function ParaMarked(AIndex: Integer): Boolean;
+    // Paragraph AIndex may hold protected text - also when counting.
+    function ParaProtected(AIndex: Integer): Boolean;
     // The first paragraph ParaRec still has.
     property FirstParaRec: Integer read FParaBase;
     // Forgets the records of the paragraphs before AIndex (an index scan keeps no record of
@@ -849,6 +855,9 @@ type
       offset: it holds one). }
     FMarkedSrc: array of Int64;
     FMarkedN: Integer;
+    // ... and the paragraphs that may hold protected text, the same way
+    FProtSrc: array of Int64;
+    FProtN: Integer;
     // the paragraph (its file offset) of each of the scan's bookmark ends, the first FBkmNoted
     FBkmPara: array of Int64;
     FBkmNoted: Integer;
@@ -957,6 +966,9 @@ type
     { The file's paragraph that begins at ASrcOffset holds a field's mark, as the index scan
       found it, without parsing it (a binary search). }
     function ParaHoldsMarks(ASrcOffset: Int64): Boolean;
+    { The file's paragraph that begins at ASrcOffset may hold protected text, as the index scan
+      found it, without parsing it (a binary search). False: it holds none. }
+    function ParaHoldsProtected(ASrcOffset: Int64): Boolean;
     { The file's paragraphs after the one at ASrcOffset that are alike in their fields (as
       ParaFieldDepths tells) end where the next one begins whose depths differ: its offset
       (False: none - they go on to the file's end). A writer passes a field's paragraphs by
@@ -2133,6 +2145,8 @@ end;
 
 procedure TTyRtfParser.CharChanged;
 begin
+  // (every change of the character state comes here: \protect, a group's end, a row's words)
+  if FS.Props.ProtectedText then FS.ParaProt := True;
   FCharValid[rccLoch] := False;
   FCharValid[rccHich] := False;
   FCharValid[rccDbch] := False;
@@ -5704,10 +5718,13 @@ begin
   rec^.FieldDepth := FS.ParaFields;
   rec^.FieldLow := FS.ParaLow;
   rec^.Marked := FS.ParaMarked;
+  rec^.Prot := FS.ParaProt;
   // (the paragraph that begins next: as deep as the field marks so far leave it)
   FS.ParaFields := FS.Fields;
   FS.ParaLow := FS.Fields;
   FS.ParaMarked := False;
+  // (... and protected from its start if the state is)
+  FS.ParaProt := FS.Props.ProtectedText;
   if not Counting then
   begin
     if FRunN = 0 then AddRun(CharFormatFor(rccLoch), nil);
@@ -6367,6 +6384,11 @@ begin
   Result := FParas[AIndex - FParaBase].Marked;
 end;
 
+function TTyRtfParser.ParaProtected(AIndex: Integer): Boolean;
+begin
+  Result := FParas[AIndex - FParaBase].Prot;
+end;
+
 { TTyRtfFieldVerdicts }
 
 procedure TTyRtfFieldVerdicts.Add(AStart, AStop: Int64; AShown: Boolean);
@@ -6545,6 +6567,8 @@ type
       out AStart, ALow: Integer): Boolean; override;
     function ParaHoldsMarks(ADoc: TTyRichDocument; AIndex: Integer;
       out AHolds: Boolean): Boolean; override;
+    function ParaHoldsProtected(ADoc: TTyRichDocument; AIndex: Integer;
+      out AHolds: Boolean): Boolean; override;
     function BookmarkIndexCount: Integer; override;
     procedure BookmarkIndexEntry(AIndex: Integer; out AKind: TTyRichBookmarkKind;
       out AHash: Cardinal; out AParaSrc, AGroupSrc: Int64); override;
@@ -6674,6 +6698,16 @@ begin
   AHolds := False;
   Result := ADoc.Text.ParaLazySource(AIndex, src, nbytes);
   if Result then AHolds := Load.ParaHoldsMarks(src);
+end;
+
+function TRtfLoader.ParaHoldsProtected(ADoc: TTyRichDocument; AIndex: Integer;
+  out AHolds: Boolean): Boolean;
+var
+  src, nbytes: Int64;
+begin
+  AHolds := True;
+  Result := ADoc.Text.ParaLazySource(AIndex, src, nbytes);
+  if Result then AHolds := Load.ParaHoldsProtected(src);
 end;
 
 function TyRichRtfLoadOf(ADoc: TTyRichDocument): TTyRtfLoad;
@@ -6852,6 +6886,12 @@ begin
     if FMarkedN = Length(FMarkedSrc) then SetLength(FMarkedSrc, FMarkedN * 2 + 16);
     FMarkedSrc[FMarkedN] := ASrcStart;
     Inc(FMarkedN);
+  end;
+  if FScan.ParaProtected(AIndex) <> Odd(FProtN) then
+  begin
+    if FProtN = Length(FProtSrc) then SetLength(FProtSrc, FProtN * 2 + 16);
+    FProtSrc[FProtN] := ASrcStart;
+    Inc(FProtN);
   end;
   FScan.ParaDepths(AIndex, ds, dl);
   if FDepthN > 0 then
@@ -7838,6 +7878,21 @@ begin
   begin
     m := (lo + hi) shr 1;
     if FMarkedSrc[m] <= ASrcOffset then lo := m + 1 else hi := m - 1;
+  end;
+  Result := Odd(lo);
+end;
+
+function TTyRtfLoad.ParaHoldsProtected(ASrcOffset: Int64): Boolean;
+var
+  lo, hi, m: Integer;
+begin
+  // (ParaHoldsMarks' way: an odd count of changes at or before it)
+  lo := 0;
+  hi := FProtN - 1;
+  while lo <= hi do
+  begin
+    m := (lo + hi) shr 1;
+    if FProtSrc[m] <= ASrcOffset then lo := m + 1 else hi := m - 1;
   end;
   Result := Odd(lo);
 end;

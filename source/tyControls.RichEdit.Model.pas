@@ -1157,6 +1157,11 @@ type
       parsing it. False by default: not known (the paragraph is parsed to tell). }
     function ParaHoldsMarks(ADoc: TTyRichDocument; AIndex: Integer;
       out AHolds: Boolean): Boolean; virtual;
+    { Whether paragraph AIndex, not parsed, may hold protected text, as the loader's index
+      knows it - without parsing it (AHolds False: it holds none; ProtectedRange
+      passes it over). False by default: not known (the paragraph is parsed to tell). }
+    function ParaHoldsProtected(ADoc: TTyRichDocument; AIndex: Integer;
+      out AHolds: Boolean): Boolean; virtual;
     { The bookmark ends its index found in the file, in the file's order - so a document read
       on demand finds a bookmark by name without parsing (tyControls.RichEdit.Bookmarks). -1 by
       default: no index (every paragraph's value is asked). }
@@ -4958,6 +4963,13 @@ begin
   Result := False;
 end;
 
+function TTyRichParaLoader.ParaHoldsProtected(ADoc: TTyRichDocument; AIndex: Integer;
+  out AHolds: Boolean): Boolean;
+begin
+  AHolds := True;
+  Result := False;
+end;
+
 { ---- TTyRichDocument: life ---- }
 
 constructor TTyRichDocument.Create;
@@ -5767,6 +5779,7 @@ var
   p, last, i: Integer;
   base, a, b, n: TTyRichPos;
   runs: TTyRunArray;
+  holds: Boolean;
 begin
   Result := False;
   if not FFormats.FHasProtected and ((FLoader = nil) or not FLoader.MayHaveProtectedText) then Exit;
@@ -5777,6 +5790,17 @@ begin
     Release each paragraph in turn so a large edit need not pin the entire file. }
   while (p <= last) and (AMaxParas > 0) do
   begin
+    { A paragraph not parsed (no value: never edited, never formatted) that the loader's index
+      says holds no protected text (as it knows its fields): passed over unparsed - a large
+      edit of a lazily read file with some protected text elsewhere parses only the
+      paragraphs that may hold it. }
+    if (FLoader <> nil) and (SlotData(p) = nil) and
+      FLoader.ParaHoldsProtected(Self, p, holds) and not holds then
+    begin
+      Inc(p);
+      Dec(AMaxParas);
+      Continue;
+    end;
     BeginRead;
     try
       base := FText.ParaStart(p);

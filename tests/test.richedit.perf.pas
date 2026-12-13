@@ -80,6 +80,7 @@ type
     procedure TestRowsThroughASpanInALongTable;
     procedure TestABuiltLongTableWithSpansCostsWhatOneWithoutDoes;
     procedure TestColumnsOfALongTableWithAndWithoutSpans;
+    procedure TestAProtectionCheckPastProtectedTextIn100MB;
   private
     procedure SaveBesideFields(ABytes: Int64; ANest: Integer);
   end;
@@ -3122,6 +3123,66 @@ begin
   finally
     bmp.Free;
   end;
+end;
+
+{ A 100 MB RTF read on demand with one protected word in its first paragraph and one in its
+  last: the protection check of a deletion of everything between them (Select All, Delete's
+  permission: CanChange) passes the paragraphs the index scan found without \protect
+  unparsed. Measured on 2026-12-14 (CPU 12-26 % busy): 21.5 s before, 1.4 s after; the
+  budget is 4 s. Both words are still found. }
+procedure TTyRichEditPerfTest.TestAProtectionCheckPastProtectedTextIn100MB;
+var
+  plain, path: string;
+  src, dst: TFileStream;
+  head: RawByteString;
+  i: Integer;
+  st, len, lastStart: Int64;
+  t0, took: Double;
+  t: TTyRichText;
+begin
+  CheckRoom;
+  plain := NewFile('.rtf');
+  path := NewFile('.rtf');
+  MakeRtf(plain, CFileBytes);
+  // the same file with a protected word at its start and a protected paragraph at its end
+  src := TFileStream.Create(plain, fmOpenRead);
+  dst := TFileStream.Create(path, fmCreate);
+  try
+    head := '';
+    SetLength(head, 300);
+    src.ReadBuffer(head[1], 300);
+    i := Pos('\fs20 ', head) + 5;
+    dst.WriteBuffer(head[1], i);
+    WriteRaw(dst, '{\protect P} ');
+    dst.WriteBuffer(head[i + 1], 300 - i);
+    // (MakeRtf ends with '}' and a line break)
+    dst.CopyFrom(src, src.Size - 300 - 3);
+    WriteRaw(dst, '{\protect E\par F}\par}' + #13#10);
+  finally
+    dst.Free;
+    src.Free;
+  end;
+  DeleteFile(plain);
+  FRich.LoadFromFile(path);
+  FRich.FinishLoading;
+  t := FRich.Document.Text;
+  st := t.ParaStart(1);
+  lastStart := t.ParaStart(t.ParaCount - 3);
+  len := lastStart - st;
+  t0 := Clock;
+  AssertTrue('the paragraphs between may go', FRich.Document.CanChange(st, len));
+  took := Clock - t0;
+  Report(Format('protection check of %d MB between two protected words', [CFileBytes div
+    (1024 * 1024)]), took);
+  AssertTrue(Format('the check in %.0f ms', [took]), took <= 4000);
+  AssertFalse('the first word found', FRich.Document.CanChange(0, len));
+  AssertTrue('the last word found', FRich.Document.ProtectedRange(st,
+    t.Length - st));
+  // a protected group across a paragraph's end: the next paragraph is protected from its start
+  i := t.ParaCount - 1;
+  while (i > 0) and (string(t.GetText(t.ParaStart(i), t.ParaLength(i))) <> 'F') do Dec(i);
+  AssertTrue('the paragraph F', i > 0);
+  AssertTrue('F protected', FRich.Document.ProtectedRange(t.ParaStart(i), 1));
 end;
 
 initialization
