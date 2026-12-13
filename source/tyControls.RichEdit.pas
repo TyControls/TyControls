@@ -3874,8 +3874,9 @@ type
       and Ctrl+Tab inserts the tab character. False (the default, as the memo): Tab is left
       to the form, which moves the focus, in a table too. }
     property WantTabs: Boolean read FWantTabs write FWantTabs default False;
-    { False: Enter and Shift+Enter are left to the form (a default button); Ctrl+Enter still
-      starts a new paragraph, as the memo's. }
+    { True (the default): Enter a new paragraph, Shift+Enter a line break; Ctrl+Enter (and Alt+
+      Enter) is left to the form (a default button), unlike the native memo. False: Enter and
+      Shift+Enter are left to the form; Ctrl+Enter still starts a new paragraph, as the memo's. }
     property WantReturns: Boolean read FWantReturns write FWantReturns default True;
     property HideSelection: Boolean read FHideSelection write SetHideSelection default False;
     { User edits, in document positions. Zero: no limit. Loading and undo are unaffected. }
