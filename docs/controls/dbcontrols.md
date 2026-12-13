@@ -109,7 +109,7 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 
 `TTyDBNumericEdit`、`TTyDBCurrencyEdit`、`TTyDBFloatSpinEdit`、`TTyDBSpinEdit` 按字段的类型用 `AsFloat`、`AsCurrency` 或 `AsInteger` 读写，**不经过文本**，所以系统小数点是逗号的环境里也不会读错。字段里的值超出 `MinValue`..`MaxValue` 时按范围显示；用户不动它就不写回，字段保持原值；用户一改，写回去的是范围内的值。
 
-它们也发布了数值框的 `AcceptExpressions`、`OnInvalidExpression`、`SmallStep`、`LargeStep`、`Wrap`、`DisplayFormat` 和 `EmptyAllowed`(小数微调框的小步长就是 `Increment`,不另设 `SmallStep`;整数微调框发布 `LargeStep` 和 `Wrap`),用法见 [TTyNumericEdit](numericedit.md)。步进和输入算式都和打字一样先问数据集：数据集或字段只读、不能进入编辑状态时什么也不做；能改时进入编辑状态，回车或离开时写回算出来的数。算式算不出来时写回原来的值。`EmptyAllowed` 在这几个控件上默认是 `True`:清空就是 NULL。设成 `False` 时，用户把有值的字段清空后，回车或离开写回 0(框里也显示 0),不写 NULL;字段本来就是 NULL 时框里显示空白，光是进出控件不会补 0,也不会让数据集进入编辑状态，用户输入了数字才算修改。回车和离开写回的都是框里显示的那个数：算式的结果先按 `Decimals` 舍入、显示出来，再写进字段，比如 `Decimals` 为 2 时 `10/3` 写回 3.33,之后离开不会再写一次。`DisplayFormat` 只影响显示，换一种方式显示同一个值不算用户修改。
+它们也发布了数值框的 `AcceptExpressions`、`OnInvalidExpression`、`SmallStep`、`LargeStep`、`Wrap`、`DisplayFormat` 和 `EmptyAllowed`(小数微调框的小步长就是 `Increment`,不另设 `SmallStep`;整数微调框发布 `LargeStep` 和 `Wrap`),用法见 [TTyNumericEdit](numericedit.md)。步进和输入算式都和打字一样先问数据集：数据集或字段只读、不能进入编辑状态时什么也不做；能改时进入编辑状态，回车或离开时写回算出来的数。算式算不出来时写回原来的值。`EmptyAllowed` 在这几个控件上默认是 `True`:清空就是 NULL。设成 `False` 时，用户把有值的字段清空后，回车或离开写回 0(框里也显示 0),不写 NULL;字段本来就是 NULL 时框里显示空白，光是进出控件不会补 0,也不会让数据集进入编辑状态，用户输入了数字才算修改。回车和离开写回的都是框里显示的那个数：算式的结果先按 `Decimals` 舍入、显示出来，再写进字段，比如 `Decimals` 为 2 时 `10/3` 写回 3.33,之后离开不会再写一次。整数字段的显示照旧按 `Decimals`(默认 2 位，显示成 `3.00`);输入带小数的数时写回四舍五入后的整数(2.5 写 3,-2.5 写 -3,3.5 写 4),写完框里改为显示字段里的数，比如输入 `2.5` 回车后显示 `3.00`。`DisplayFormat` 只影响显示，换一种方式显示同一个值不算用户修改。
 
 ### 选择
 

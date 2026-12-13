@@ -2063,18 +2063,32 @@ begin
 end;
 
 { What is written is the number shown: rounded to Decimals as the field shows it (#529). An
-  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528). }
+  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528).
+  A field of whole numbers takes that number rounded half away from zero, and the control then
+  shows what the field holds ('2.50' becomes '3.00'), so shown and stored stay one number. }
 procedure TTyCustomDBNumericEdit.UpdateData(Sender: TObject);
 var
-  toNull: Boolean;
+  toNull, was: Boolean;
   v: Double;
 begin
   toNull := IsBlank and KeepsEmpty;
-  v := HeldValue(Value);
+  v := TyDBStoredNumber(FDataLink.Field, HeldValue(Value));
   if toNull then
     FDataLink.Field.Clear
   else
+  begin
     TyDBWriteNumber(FDataLink.Field, v);
+    if v <> Value then
+    begin
+      was := FLoading;
+      FLoading := True;   // the field's number shown, not an edit
+      try
+        ShowValue(v, not FFocusedDisplay);
+      finally
+        FLoading := was;
+      end;
+    end;
+  end;
   FLoaded := TyDBLoadedNumber(v, toNull);   // what the field holds now: changing back is an edit again
 end;
 
@@ -2344,18 +2358,32 @@ begin
 end;
 
 { What is written is the number shown: rounded to Decimals as the field shows it (#529). An
-  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528). }
+  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528).
+  A field of whole numbers takes that number rounded half away from zero, and the control then
+  shows what the field holds ('2.50' becomes '3.00'), so shown and stored stay one number. }
 procedure TTyCustomDBCurrencyEdit.UpdateData(Sender: TObject);
 var
-  toNull: Boolean;
+  toNull, was: Boolean;
   v: Double;
 begin
   toNull := IsBlank and KeepsEmpty;
-  v := HeldValue(Value);
+  v := TyDBStoredNumber(FDataLink.Field, HeldValue(Value));
   if toNull then
     FDataLink.Field.Clear
   else
+  begin
     TyDBWriteNumber(FDataLink.Field, v);
+    if v <> Value then
+    begin
+      was := FLoading;
+      FLoading := True;   // the field's number shown, not an edit
+      try
+        ShowValue(v, not FFocusedDisplay);
+      finally
+        FLoading := was;
+      end;
+    end;
+  end;
   FLoaded := TyDBLoadedNumber(v, toNull);   // what the field holds now: changing back is an edit again
 end;
 
@@ -2625,18 +2653,32 @@ begin
 end;
 
 { What is written is the number shown: rounded to Decimals as the field shows it (#529). An
-  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528). }
+  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528).
+  A field of whole numbers takes that number rounded half away from zero, and the control then
+  shows what the field holds ('2.50' becomes '3.00'), so shown and stored stay one number. }
 procedure TTyCustomDBFloatSpinEdit.UpdateData(Sender: TObject);
 var
-  toNull: Boolean;
+  toNull, was: Boolean;
   v: Double;
 begin
   toNull := IsBlank and KeepsEmpty;
-  v := HeldValue(Value);
+  v := TyDBStoredNumber(FDataLink.Field, HeldValue(Value));
   if toNull then
     FDataLink.Field.Clear
   else
+  begin
     TyDBWriteNumber(FDataLink.Field, v);
+    if v <> Value then
+    begin
+      was := FLoading;
+      FLoading := True;   // the field's number shown, not an edit
+      try
+        ShowValue(v, not FFocusedDisplay);
+      finally
+        FLoading := was;
+      end;
+    end;
+  end;
   FLoaded := TyDBLoadedNumber(v, toNull);   // what the field holds now: changing back is an edit again
 end;
 
