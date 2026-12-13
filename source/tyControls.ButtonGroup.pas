@@ -162,8 +162,10 @@ type
     procedure Put(Index: Integer; const S: string); override;
     procedure PutObject(Index: Integer; AObject: TObject); override;
     procedure SetUpdateState(Updating: Boolean); override;
-    { New captions go onto the buttons there are, by position (#538): what a button carries
-      (image, hint, action, tag) stays; rows past the new count go, new rows are plain. }
+    { A whole new list of captions (#538) is matched to the buttons there are, caption first
+      and then a rename in place (TyCarryItems, as #171 carries the selection): a button that
+      stays keeps what it carries (image, hint, action, tag); an inserted line is a plain new
+      button, a deleted line takes its button with it. }
     procedure SetTextStr(const Value: string); override;
     procedure AssignCaptions(ASource: TStrings; AObjects: Boolean);
   public
@@ -999,17 +1001,38 @@ end;
 
 procedure TTyButtonGroupCaptions.AssignCaptions(ASource: TStrings; AObjects: Boolean);
 var
+  old: array of string;
+  olds, order: array of TTyButtonGroupButton;
+  used: array of Boolean;
+  carry: TTyItemCarry;
   i: Integer;
   b: TTyButtonGroupButton;
 begin
+  { Which button each new line is (#171, TyCarryItems): its caption first, duplicates in
+    order, so an inserted or deleted line leaves every other button -- its image, hint, action,
+    tag and selection -- with its caption; a line whose caption is new is the button at its
+    place when that one's caption went too (a rename), else a plain new button. Buttons no line
+    took go. }
+  SetLength(old, FButtons.Count);
+  SetLength(olds, FButtons.Count);
+  SetLength(used, FButtons.Count);
+  for i := 0 to FButtons.Count - 1 do
+  begin
+    olds[i] := FButtons[i];
+    old[i] := olds[i].Caption;
+    used[i] := False;
+  end;
+  carry := TyCarryItems(old, ASource);
+  SetLength(order, ASource.Count);
   FButtons.BeginUpdate;
   try
-    while FButtons.Count > ASource.Count do
-      FButtons.Delete(FButtons.Count - 1);
     for i := 0 to ASource.Count - 1 do
     begin
-      if i < FButtons.Count then
-        b := FButtons[i]
+      if (carry[i] >= 0) and not used[carry[i]] then
+      begin
+        b := olds[carry[i]];
+        used[carry[i]] := True;
+      end
       else
       begin
         b := FButtons.Add;
@@ -1018,7 +1041,12 @@ begin
       { Only a caption that changes is written: one the button's action gave it stays linked. }
       if b.Caption <> ASource[i] then b.Caption := ASource[i];
       if AObjects then b.Data := Pointer(ASource.Objects[i]);
+      order[i] := b;
     end;
+    for i := 0 to High(olds) do
+      if not used[i] then olds[i].Free;
+    for i := 0 to High(order) do
+      order[i].Index := i;
   finally
     FButtons.EndUpdate;
   end;

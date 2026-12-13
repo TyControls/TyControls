@@ -86,6 +86,7 @@ type
     procedure TestLostCaptureEndsTheDrag;
     procedure TestStaleDragIsNotReplayed;
     procedure TestItemsAssignKeepsTheButtons;
+    procedure TestRvTextInsertKeepsSelection;
   end;
 
 implementation
@@ -997,8 +998,32 @@ begin
   AssertEquals('y', G.Buttons[1].Caption);
   AssertEquals('the new row is plain', '', G.Buttons[2].Hint);
   AssertEquals('z', G.Buttons[2].Caption);
+  { #171: a line is known by its caption first, so an inserted or deleted line leaves every
+    other button what it was. }
+  G.Items.Text := 'w'#10'x'#10'y'#10'z';
+  AssertEquals('an inserted line is a plain button', '', G.Buttons[0].Hint);
+  AssertTrue('and has no action', G.Buttons[0].Action = nil);
+  AssertTrue('x keeps its action', G.Buttons[1].Action = A);
+  AssertEquals('y keeps its hint', 'bee', G.Buttons[2].Hint);
+  G.Items.Text := 'x'#10'y';
+  AssertEquals('deleted lines take their buttons', 2, G.Buttons.Count);
+  AssertTrue('x still has its action', G.Buttons[0].Action = A);
+  AssertEquals('y still has its hint', 'bee', G.Buttons[1].Hint);
   G.Items.Clear;
   AssertEquals('Clear still clears', 0, G.Buttons.Count);
+end;
+
+procedure TButtonGroupVclTest.TestRvTextInsertKeepsSelection;
+var
+  G: TVclGroup;
+  SL: TStringList;
+begin
+  G := NewGroup(240, 30, ['A', 'B', 'C']);
+  G.ItemIndex := 1;
+  G.Buttons[1].Hint := 'hint-of-B';
+  G.Items.Text := 'X'#10'A'#10'B'#10'C';
+  AssertEquals('Text: the selection follows B', 'B', G.Items[G.ItemIndex]);
+  AssertEquals('Text: B keeps its hint', 'hint-of-B', G.Buttons[2].Hint);
 end;
 
 initialization
