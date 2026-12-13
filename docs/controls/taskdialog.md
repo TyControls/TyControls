@@ -78,7 +78,7 @@ VCL 的 `CustomMainIcon` / `CustomFooterIcon` 是 `TIcon`；这里和库里其�
 | 选项 | 效果 |
 |---|---|
 | `tfAllowDialogCancellation` | 按 Esc 或点标题栏的关闭按钮等于点「取消」（`ModalResult` 是 `mrCancel`，同样先问 `OnButtonClicked`）。没有这一项、也没有「取消」按钮时，标题栏上没有关闭按钮，Esc 不起作用 |
-| `tfUseCommandLinks` | `Buttons` 显示成命令链接：左边一个箭头，标题在上，`CommandLinkHint` 小一号、用提示色写在下面，按需要折行 |
+| `tfUseCommandLinks` | `Buttons` 显示成命令链接：左边一个箭头，标题在上，`CommandLinkHint` 小一号、用提示色写在下面，按需要折行。标题长时对话框先变宽，让标题排在一行里，宽到正文栏的上限（96 PPI 下 520 像素）还放不下才折行；说明文字不撑宽对话框，按链接的宽度折行 |
 | `tfUseCommandLinksNoIcon` | 同上，不画箭头 |
 | `tfEnableHyperlinks` | `Text`、`ExpandedText`、`FooterText` 里的 `<a href="...">...</a>` 显示成链接，点了 `URL` 是那个地址，然后触发 `OnHyperlinkClicked`。不会自动打开网址，要打开就在事件里调 `OpenURL(TaskDialog1.URL)`。没有这一项时，标签按原样显示 |
 | `tfExpandedByDefault` | 打开时就展开详细信息 |

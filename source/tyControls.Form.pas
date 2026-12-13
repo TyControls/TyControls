@@ -673,6 +673,7 @@ type
     FOvrCache: TTyStyleSet;
     FOvrCacheText: string;
     FOvrCacheVer: Cardinal;
+    FOvrCacheModel: TObject;   // compared, never used: two models can have the same version (#543)
     FOvrCacheValid: Boolean;
     { #314. The mode the window's chrome was last set up for: True once it was taken off for an
       embedded form, False again once a top-level window got it back (SyncEmbedding). }
@@ -4413,6 +4414,7 @@ end;
 procedure TTyForm.ParentControllerChanged;
 begin
   if (FController <> nil) or (csDestroying in ComponentState) then Exit;
+  FOvrCacheValid := False;   // #543: the inherited controller may have changed
   UpdateThemeListener;
   KeepEmbeddedThemed(False);
   TyUpdateChildControllers(Self);
@@ -5626,10 +5628,12 @@ begin
   if FStyleOverride <> '' then
   begin
     if (not FOvrCacheValid) or (FOvrCacheText <> FStyleOverride)
+       or (FOvrCacheModel <> TObject(ACtrl.Model))
        or (FOvrCacheVer <> ACtrl.Model.ThemeVersion) then
     begin
       FOvrCache := ACtrl.Model.ResolveOverride(FStyleOverride);
       FOvrCacheText := FStyleOverride;
+      FOvrCacheModel := TObject(ACtrl.Model);
       FOvrCacheVer := ACtrl.Model.ThemeVersion;
       FOvrCacheValid := True;
     end;

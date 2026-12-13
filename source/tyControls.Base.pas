@@ -171,11 +171,19 @@ type
     function RasterHeight: Integer;
   end;
 
+  { The parents a control's inherited controller was resolved through, nearest first, up to
+    the top, and the controller generation it was resolved in. See TyBindController. }
+  TTyParentChain = record
+    Gen: Cardinal;
+    Parents: array of TWinControl;
+  end;
+
   TTyGraphicControl = class(TGraphicControl, ITyStyleable)
   private
     FStyleClass: string;
     FController, FStyleSource: TTyCustomStyleController;
     FNativeParentPath: Boolean;
+    FParentChain: TTyParentChain;
     { A9 per-instance StyleOverride: a bare CSS decl block layered on top of the resolved
       theme style. FOvrCache holds the parsed+evaluated set; recomputed only when the text
       or the model's ThemeVersion changes (so var(--...) re-binds on a theme switch). }
@@ -446,6 +454,7 @@ type
     FStyleClass: string;
     FController, FStyleSource: TTyCustomStyleController;
     FNativeParentPath: Boolean;
+    FParentChain: TTyParentChain;
     { A9 per-instance StyleOverride (mirrors the TTyGraphicControl twin — the two base
       classes share no ancestor, so the field + setter + cache are duplicated). }
     FStyleOverride: string;
@@ -1100,9 +1109,19 @@ function TyFrameChromeSignature(AControl: TControl; const AStyle: TTyStyleSet;
 function TyParentController(AControl: TControl): TTyCustomStyleController;
 procedure TyReleaseController(AControl: TControl; var ASource: TTyCustomStyleController);
 function TyBindController(AControl: TControl;
-  var ALocal, ASource: TTyCustomStyleController; var ANativePath: Boolean): Boolean;
+  var ALocal, ASource: TTyCustomStyleController; var ANativePath: Boolean): Boolean; overload;
+{ The same, and AChain gets the parents the answer came through when a plain LCL container is
+  among them (else it is emptied); TyParentChainCurrent then says whether it still holds. }
+function TyBindController(AControl: TControl;
+  var ALocal, ASource: TTyCustomStyleController; var ANativePath: Boolean;
+  var AChain: TTyParentChain): Boolean; overload;
+function TyParentChainCurrent(AControl: TControl; const AChain: TTyParentChain): Boolean;
 procedure TyUpdateChildControllers(AParent: TWinControl);
 procedure TyControllerHostMessage(const AMessage: TLMessage);
+{ The controller AObject is drawn with: its own Controller, else the nearest themed parent's,
+  else TyDefaultController. A plain LCL control answers for the Ty controls it would hold. nil
+  for anything that is not a control (a popover, a menu: they have their own rules). }
+function TyEffectiveController(AObject: TPersistent): TTyCustomStyleController;
 
 implementation
 
@@ -1501,20 +1520,97 @@ begin
   ASource := nil;
 end;
 
+{ #543. Through a plain LCL container the answer can change with no message to any Ty control
+  (6877249a9), so it used to be resolved again on every read: a Supports() per level on every
+  StyleColor, StyleMetric and CurrentStyle. What it depends on is the parents and their own
+  controllers, so the answer is kept with both:
+    * the parents, by identity, up to the top (a move above the host that answered costs one
+      extra resolve, never a stale answer);
+    * the generation below, bumped whenever any host's controller may have changed. A host
+      tells the controls under it (TyUpdateChildControllers), but not a subtree that is out of
+      the tree at that moment and later goes back to the same parent, where the parents alone
+      would match again. }
+var
+  GTyControllerGen: Cardinal = 0;
+
+procedure BumpControllerGen; inline;
+begin
+  Inc(GTyControllerGen);
+end;
+
+procedure RecordParentChain(AControl: TControl; AGen: Cardinal; var AChain: TTyParentChain);
+var
+  p: TWinControl;
+  n: Integer;
+begin
+  AChain.Gen := AGen;
+  n := 0;
+  p := AControl.Parent;
+  while p <> nil do
+  begin
+    Inc(n);
+    p := p.Parent;
+  end;
+  SetLength(AChain.Parents, n);
+  n := 0;
+  p := AControl.Parent;
+  while p <> nil do
+  begin
+    AChain.Parents[n] := p;
+    Inc(n);
+    p := p.Parent;
+  end;
+end;
+
+function TyParentChainCurrent(AControl: TControl; const AChain: TTyParentChain): Boolean;
+var
+  p: TWinControl;
+  i: Integer;
+begin
+  if AChain.Gen <> GTyControllerGen then Exit(False);
+  { A parent being destroyed fails the check: the resolve stops there, as it always did. }
+  i := 0;
+  p := AControl.Parent;
+  while p <> nil do
+  begin
+    if (i >= Length(AChain.Parents)) or (AChain.Parents[i] <> p)
+       or (csDestroying in p.ComponentState) then
+      Exit(False);
+    Inc(i);
+    p := p.Parent;
+  end;
+  Result := i = Length(AChain.Parents);
+end;
+
 function TyBindController(AControl: TControl;
   var ALocal, ASource: TTyCustomStyleController; var ANativePath: Boolean): Boolean;
 var
+  chain: TTyParentChain;
+begin
+  chain := Default(TTyParentChain);
+  Result := TyBindController(AControl, ALocal, ASource, ANativePath, chain);
+end;
+
+function TyBindController(AControl: TControl;
+  var ALocal, ASource: TTyCustomStyleController; var ANativePath: Boolean;
+  var AChain: TTyParentChain): Boolean;
+var
   target: TTyCustomStyleController;
   native: Boolean;
+  gen: Cardinal;
 begin
   Result := False;
   if csDestroying in AControl.ComponentState then Exit;
+  { read before resolving: whatever changes from here on bumps it past this }
+  gen := GTyControllerGen;
   { An ancestor can tell us before our own opRemove arrives. Drop an explicit
     reference to the dying controller even when the inherited one is ready. }
   if (ALocal <> nil) and (csDestroying in ALocal.ComponentState) then ALocal := nil;
   target := ALocal;
   native := False;
   if target = nil then target := ResolveParentController(AControl, native);
+  if native then RecordParentChain(AControl, gen, AChain)
+  else AChain.Parents := nil;
   if target = ASource then
   begin
     { A bridge can appear without changing the theme. Its descendants must
@@ -1531,6 +1627,7 @@ begin
   if target <> TyDefaultController then target.FreeNotification(AControl);
   target.RegisterStyleable(AControl);
   Result := True;
+  BumpControllerGen;
 end;
 
 procedure TyUpdateChildControllers(AParent: TWinControl);
@@ -1539,6 +1636,9 @@ var
   c: TControl;
   host: ITyControllerHost;
 begin
+  { A host's controller may have changed: a cached answer anywhere, also in a subtree that is
+    out of the tree right now, has to be checked again. }
+  BumpControllerGen;
   { Also called before TWinControl.Destroy detaches children it does not own.
     That path removes the child without going through its SetParent. }
   for i := AParent.ControlCount - 1 downto 0 do
@@ -1574,11 +1674,28 @@ begin
     TyUpdateChildControllers(TWinControl(child));
 end;
 
+function TyEffectiveController(AObject: TPersistent): TTyCustomStyleController;
+var
+  host: ITyControllerHost;
+begin
+  Result := nil;
+  if AObject is TTyGraphicControl then Exit(TTyGraphicControl(AObject).ActiveController);
+  if AObject is TTyCustomControl then Exit(TTyCustomControl(AObject).ActiveController);
+  if not (AObject is TControl) then Exit;
+  { a form or a frame: its own, else what is around it (an embedded form's host) }
+  if Supports(AObject, ITyControllerHost, host) then
+  begin
+    Result := host.LocalController;
+    if (Result <> nil) and (csDestroying in Result.ComponentState) then Result := nil;
+  end;
+  if Result = nil then Result := TyParentController(TControl(AObject));
+end;
+
 constructor TTyGraphicControl.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   TyBornAtDesignPPI(Font);     // see SetParent's declaration
-  TyBindController(Self, FController, FStyleSource, FNativeParentPath);
+  TyBindController(Self, FController, FStyleSource, FNativeParentPath, FParentChain);
 end;
 
 procedure TTyGraphicControl.FontChanged(Sender: TObject);
@@ -1662,7 +1779,7 @@ end;
 
 procedure TTyGraphicControl.UpdateController;
 begin
-  if not TyBindController(Self, FController, FStyleSource, FNativeParentPath) then Exit;
+  if not TyBindController(Self, FController, FStyleSource, FNativeParentPath, FParentChain) then Exit;
   { Two different models can have the same version. }
   FOvrCacheValid := False;
   FFitThemeVer := not FStyleSource.Model.ThemeVersion;
@@ -1689,7 +1806,7 @@ begin
   else if csDestroying in Result.ComponentState then
     Result := TyParentController(Self)
   else if FNativeParentPath and not (csDestroying in ComponentState)
-          and (TyParentController(Self) <> Result) then
+          and not TyParentChainCurrent(Self, FParentChain) then
   begin
     UpdateController;
     Result := FStyleSource;
@@ -3325,7 +3442,7 @@ begin
   // flash on every repaint (notably the 530ms caret-blink Invalidate). Pixel output
   // is unchanged; only the on-screen WMPaint path is affected (RenderTo bypasses it).
   DoubleBuffered := True;
-  TyBindController(Self, FController, FStyleSource, FNativeParentPath);
+  TyBindController(Self, FController, FStyleSource, FNativeParentPath, FParentChain);
 end;
 
 procedure TTyCustomControl.SetParent(AParent: TWinControl);
@@ -3605,7 +3722,7 @@ end;
 
 procedure TTyCustomControl.UpdateController;
 begin
-  if not TyBindController(Self, FController, FStyleSource, FNativeParentPath) then Exit;
+  if not TyBindController(Self, FController, FStyleSource, FNativeParentPath, FParentChain) then Exit;
   { Two different models can have the same version. }
   FOvrCacheValid := False;
   FFitThemeVer := not FStyleSource.Model.ThemeVersion;
@@ -3635,7 +3752,7 @@ begin
   else if csDestroying in Result.ComponentState then
     Result := TyParentController(Self)
   else if FNativeParentPath and not (csDestroying in ComponentState)
-          and (TyParentController(Self) <> Result) then
+          and not TyParentChainCurrent(Self, FParentChain) then
   begin
     UpdateController;
     Result := FStyleSource;

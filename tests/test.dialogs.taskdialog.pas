@@ -63,6 +63,7 @@ type
     procedure TestTheComponentForgetsItsForm;
     procedure TestAFormFileHoldsTheItems;
     procedure TestLongCaptionsWidenTheDialog;
+    procedure TestCommandLinksWidenTheDialogBeforeTheyWrap;
     procedure TestCreatedAndDestroyedComeInAPair;
     procedure TestCustomIconsReplaceTheStockOnes;
     procedure TestACustomIconByNameSurvivesAReorder;
@@ -678,6 +679,48 @@ begin
   FDlg.ExpandButtonCaption := 'Details: ' + Long;
   Build;
   Fits('the details button', FForm.ExpandButton);
+end;
+
+{ #544: the dialog grows with a command link's caption up to the widest its text column gets;
+  the caption wraps only beyond that. }
+procedure TTaskDialogTest.TestCommandLinksWidenTheDialogBeforeTheyWrap;
+const
+  Long = 'Install the update now and restart the program later';
+  VeryLong = 'Install the update now, restart the program when it is done, reopen the ' +
+    'documents that were open and carry on from where you were before the restart';
+var
+  shortW, shortH, longW, longH, veryW, veryH, plainW: Integer;
+
+  procedure BuildWith(const ACaption: string; out AWidth, AHeight: Integer);
+  begin
+    FDlg.Buttons.Clear;
+    FDlg.Buttons.Add.Caption := ACaption;
+    Build;
+    AWidth := FForm.Width;
+    AHeight := FForm.CommandLink(0).Height;
+  end;
+
+begin
+  FDlg.Text := 'Short.';
+  FDlg.CommonButtons := [];
+  FDlg.Flags := FDlg.Flags + [tfUseCommandLinks];
+  Build;
+  plainW := FForm.Width;   // no link at all: the OK button
+  BuildWith('Go', shortW, shortH);
+  AssertEquals('a short link keeps the dialog as it is without one', plainW, shortW);
+  BuildWith(Long, longW, longH);
+  AssertTrue(Format('a longer caption widens the dialog (%d -> %d)', [shortW, longW]),
+    longW > shortW);
+  AssertEquals('...and stays on one line', shortH, longH);
+  BuildWith(VeryLong, veryW, veryH);
+  AssertTrue(Format('a very long caption widens it further (%d -> %d)', [longW, veryW]),
+    veryW > longW);
+  AssertTrue(Format('...then wraps (%d -> %d px tall)', [shortH, veryH]), veryH > shortH);
+  AssertEquals('as tall as it needs at its width',
+    FForm.CommandLink(0).HeightFor(FForm.CommandLink(0).Width), veryH);
+  BuildWith(VeryLong + ' ' + VeryLong, longW, longH);
+  AssertEquals('no wider than the widest column', veryW, longW);
+  AssertTrue('and taller again', longH > veryH);
 end;
 
 { OnDialogCreated when the window is about to show (DoShow, which ShowModal runs), and

@@ -265,11 +265,10 @@ begin
   ctrl := nil;
   if ref.TypeKey <> '' then
   begin
-    { the control's own controller (published), or the process-wide default -- either way a model
-      whose base layer is the default theme, so DefaultValueFor resolves "theme, then default". }
-    if comp is TTyGraphicControl then ctrl := TTyGraphicControl(comp).Controller
-    else if comp is TTyCustomControl then ctrl := TTyCustomControl(comp).Controller
-    else if comp is TTyFrame then ctrl := TTyFrame(comp).Controller;
+    { the controller the control is drawn with -- its own, a themed parent's (#543), or the
+      process-wide default -- either way a model whose base layer is the default theme, so
+      DefaultValueFor resolves "theme, then default". }
+    ctrl := TyEffectiveController(comp);
     if ctrl = nil then ctrl := TyDefaultController;
   end;
   dlg := TTyStyleOverrideDialog.CreateFor(ctrl, ref);

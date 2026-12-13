@@ -157,6 +157,14 @@ type
     { #420. The command link's glyph edge in device px at APPI: '--commandlink-glyph-size'. A
       glyph button that was given a GlyphSize answers that. }
     function CommandLinkGlyphPx(APPI: Integer): Integer; virtual;
+  public
+    { #544. The width in device px at APPI a command link needs to show its caption without
+      wrapping it: the padding, the glyph and its gap, and the longest line of the caption at
+      the caption's size. The note does not count: it wraps to whatever width it gets. A
+      command link's preferred width stays 0 (it wraps in the width it is given); a container
+      that may grow, such as the task dialog, asks this. }
+    function CommandLinkUnwrappedWidth(APPI: Integer): Integer;
+  protected
     { #420. Draw the command link's glyph into ARect (layout px) in AColor: an arrow pointing
       the way the text reads. A glyph button draws its own picture there when it has one. }
     procedure DrawCommandLinkGlyph(APainter: TTyPainter; const ARect: TRect;
@@ -560,6 +568,48 @@ function TTyCustomButton.CommandLinkGlyphPx(APPI: Integer): Integer;
 begin
   Result := MulDiv(StyleMetric(TyCommandLinkGlyphSizeVar, TyCommandLinkGlyphSize), APPI, 96);
   if Result < 0 then Result := 0;
+end;
+
+function TTyCustomButton.CommandLinkUnwrappedWidth(APPI: Integer): Integer;
+var
+  S: TTyStyleSet;
+  pad: TRect;
+  capSize, glyphPx, glyphGap, w, i, mp: Integer;
+  disp: string;
+  meas: TBitmap;
+  lines: TStringList;
+begin
+  S := CurrentStyle;
+  pad := TyButtonPaddingPx(S, APPI);
+  { the same sizes LayoutCommandLink lays the caption out with }
+  capSize := ResolveFontSize(S) + StyleMetric(TyCommandLinkCaptionGrowVar, TyCommandLinkCaptionGrow);
+  if capSize < 1 then capSize := 1;
+  glyphPx := CommandLinkGlyphPx(APPI);
+  glyphGap := 0;
+  if glyphPx > 0 then
+    glyphGap := MulDiv(StyleMetric(TyCommandLinkGlyphGapVar, TyCommandLinkGlyphGap), APPI, 96);
+  if glyphGap < 0 then glyphGap := 0;
+  ResolveCaptionText(disp, mp);
+  { Measured on the canvas the wrap measures on, so the caption fits this width without a
+    break; and no narrower than the renderer draws it (see MeasureCaption). }
+  w := 0;
+  meas := TBitmap.Create;
+  lines := TStringList.Create;
+  try
+    meas.SetSize(1, 1);
+    TyConfigureMeasureFont(meas.Canvas, S.FontName, capSize, S.FontWeight, APPI);
+    TySplitTextLines(disp, lines);
+    for i := 0 to lines.Count - 1 do
+    begin
+      if meas.Canvas.TextWidth(lines[i]) > w then w := meas.Canvas.TextWidth(lines[i]);
+      mp := TyMeasureRenderedTextWidth(lines[i], S.FontName, capSize, S.FontWeight, APPI);
+      if mp > w then w := mp;
+    end;
+  finally
+    lines.Free;
+    meas.Free;
+  end;
+  Result := pad.Left + pad.Right + glyphPx + glyphGap + w;
 end;
 
 type

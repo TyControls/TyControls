@@ -34,6 +34,8 @@ type
     procedure FormatTidiesAndIsIdempotent;
     procedure FormatLineKeepsIndentAndAddsNoNewlines;
     procedure FormattingKeepsSelectorColons;
+    procedure FormattingSpacesEveryDeclaration;
+    procedure RvFormatterRoundTripsRealCss;
     procedure PropertyDefaultSerialisesScalarValues;
   end;
 
@@ -41,7 +43,8 @@ implementation
 
 uses
   tyControls.Types, tyControls.StyleModel, tyControls.Css.Values, tyControls.Css.Parser,
-  tyControls.Css.Catalog, tyControls.Css.Complete, tyControls.Css.AddOns, test.css.addons;
+  FileUtil, tyControls.Css.Catalog, tyControls.Css.Complete, tyControls.Css.AddOns,
+  test.css.addons;
 
 { True when the resolver RECOGNISES AProp -- it entered a branch. A clean False means "unknown
   property" (the else Result:=False). A raise means it entered a branch but disliked the value,
@@ -504,6 +507,238 @@ begin
   AssertTrue(Pos('--state: hover;', formatted) > 0);
   AssertTrue(Pos('color: red;', formatted) > 0);
   AssertEquals(formatted, TyCssFormat(formatted));
+end;
+
+{ #545: a declaration is spaced whatever precedes it on the line and whether or not its name
+  is one the catalog knows; what is inside a comment, a string or url(...) is left as written. }
+procedure TCssCatalogTest.FormattingSpacesEveryDeclaration;
+var formatted: string;
+begin
+  AssertEquals('after a comment', '/* c */ color: red;', TyCssFormatLine('/* c */ color:red;'));
+  AssertEquals('an unknown name', 'colr: red;', TyCssFormatLine('colr:red;'));
+  AssertEquals('a vendor-style name', '-x-thing: 1px;', TyCssFormatLine('-x-thing:1px;'));
+  AssertEquals('two on a line', 'colr: red; padding: 2px;', TyCssFormatLine('colr:red;padding:2px;'));
+  AssertEquals('a comment keeps its colon and spacing', '/* a:b  c */ colr: red;',
+    TyCssFormatLine('/* a:b  c */ colr:red;'));
+  AssertEquals('a string keeps its colon and semicolon', 'colr: "x:y;z";',
+    TyCssFormatLine('colr:"x:y;z";'));
+  AssertEquals('a type selector line stays a selector', 'TyButton:hover,',
+    TyCssFormatLine('TyButton:hover,'));
+  AssertEquals('a selector with a block', 'TyButton:hover { colr: red; }',
+    TyCssFormatLine('TyButton:hover{colr:red; }'));
+  formatted := TyCssFormat('TyButton { /* c */ colr:red; --icon:url(data:image/png;base64,AA==); }');
+  AssertTrue('unknown name in a block: ' + formatted, Pos('/* c */ colr: red;', formatted) > 0);
+  AssertTrue('url() kept whole: ' + formatted,
+    Pos('--icon: url(data:image/png;base64,AA==);', formatted) > 0);
+  AssertEquals('idempotent', formatted, TyCssFormat(formatted));
+  formatted := TyCssFormat('/* lead */ colr:red; color:blue;');
+  AssertTrue('bare block, unknown name: ' + formatted, Pos('colr: red;', formatted) > 0);
+  AssertTrue('bare block, known name: ' + formatted, Pos('color: blue;', formatted) > 0);
+end;
+
+function RvNorm(const S: string): string;
+var i: Integer; prevSp: Boolean;
+begin
+  Result := ''; prevSp := False;
+  for i := 1 to Length(S) do
+    if S[i] in [' ', #9, #10, #13] then prevSp := True
+    else begin
+      if prevSp and (Result <> '') then Result := Result + ' ';
+      prevSp := False;
+      Result := Result + S[i];
+    end;
+end;
+
+function RvDumpOvr(const S: string): string;
+var d: TTyCssDeclarationArray; i: Integer;
+begin
+  if not TyParseOverride(S, d) then Exit('<PARSEFAIL>');
+  Result := '';
+  for i := 0 to High(d) do
+    Result := Result + LowerCase(Trim(d[i].Prop)) + '=' + RvNorm(d[i].RawValue) + '|';
+end;
+
+function RvDumpSheet(const S: string): string;
+var p: TTyCssParser; sh: TTyCssStylesheet; i, j: Integer; r: TTyCssRule; mb: TTyCssModeBlock;
+begin
+  p := TTyCssParser.Create(S);
+  try
+    try
+      sh := p.Parse;
+    except
+      on E: Exception do Exit('<PARSEFAIL ' + E.Message + '>');
+    end;
+    try
+      Result := 'root:' + RvNorm(sh.RootVars.Text) + #10;
+      for i := 0 to High(sh.Imports) do Result := Result + 'imp:' + sh.Imports[i] + #10;
+      for i := 0 to sh.ModeBlocks.Count - 1 do
+      begin
+        mb := TTyCssModeBlock(sh.ModeBlocks[i]);
+        Result := Result + 'mode ' + mb.Mode + ':' + RvNorm(mb.Vars.Text) + #10;
+      end;
+      for i := 0 to sh.Rules.Count - 1 do
+      begin
+        r := TTyCssRule(sh.Rules[i]);
+        for j := 0 to High(r.Selectors) do
+          Result := Result + r.Selectors[j].TypeName + '.' + r.Selectors[j].Variant + ':' +
+            IntToStr(Ord(r.Selectors[j].State)) + BoolToStr(r.Selectors[j].HasState, '+', '-') + ',';
+        Result := Result + '{';
+        for j := 0 to High(r.Declarations) do
+          Result := Result + LowerCase(Trim(r.Declarations[j].Prop)) + '=' +
+            RvNorm(r.Declarations[j].RawValue) + '|';
+        Result := Result + '}' + #10;
+      end;
+    finally
+      sh.Free;
+    end;
+  finally
+    p.Free;
+  end;
+end;
+
+function RvCompress(const S: string): string;
+begin
+  Result := StringReplace(S, ': ', ':', [rfReplaceAll]);
+  Result := StringReplace(Result, '; ', ';', [rfReplaceAll]);
+  Result := StringReplace(Result, ' {', '{', [rfReplaceAll]);
+end;
+
+function RvLines(const S: string): string;
+var sl: TStringList; i: Integer;
+begin
+  sl := TStringList.Create;
+  try
+    sl.Text := S;
+    for i := 0 to sl.Count - 1 do sl[i] := TyCssFormatLine(sl[i]);
+    Result := sl.Text;
+  finally
+    sl.Free;
+  end;
+end;
+
+{ Every StyleOverride value written in the example form files: a form file writes a string as
+  quoted pieces ('...', with '' for a quote), #nnn characters and + between them, over one or
+  more lines. }
+procedure RvExampleOverrides(ADest: TStrings);
+var
+  files, lines: TStringList;
+  i, k, p: Integer;
+  expr, s, t: string;
+  ok: Boolean;
+begin
+  files := FindAllFiles(ExtractFilePath(ParamStr(0)) + '..' + PathDelim + 'examples', '*.lfm', True);
+  lines := TStringList.Create;
+  try
+    for i := 0 to files.Count - 1 do
+    begin
+      lines.LoadFromFile(files[i]);
+      k := 0;
+      while k < lines.Count do
+      begin
+        t := Trim(lines[k]);
+        if Pos('StyleOverride = ', t) <> 1 then begin Inc(k); Continue; end;
+        expr := Copy(t, Length('StyleOverride = ') + 1, MaxInt);
+        while (k + 1 < lines.Count) and ((expr = '') or (expr[Length(expr)] = '+')
+          or (Trim(lines[k + 1]) <> '') and (Trim(lines[k + 1])[1] in ['''', '#', '+'])) do
+        begin
+          Inc(k);
+          expr := expr + ' ' + Trim(lines[k]);
+        end;
+        s := ''; p := 1; ok := True;
+        while ok and (p <= Length(expr)) do
+          case expr[p] of
+            ' ', '+': Inc(p);
+            '''':
+              begin
+                Inc(p);
+                while p <= Length(expr) do
+                  if expr[p] = '''' then
+                  begin
+                    if (p < Length(expr)) and (expr[p + 1] = '''') then
+                    begin
+                      s := s + ''''; Inc(p, 2);
+                    end
+                    else begin Inc(p); Break; end;
+                  end
+                  else begin s := s + expr[p]; Inc(p); end;
+              end;
+            '#':
+              begin
+                Inc(p); t := '';
+                while (p <= Length(expr)) and (expr[p] in ['0'..'9']) do
+                begin
+                  t := t + expr[p]; Inc(p);
+                end;
+                if t = '' then ok := False else s := s + Chr(StrToInt(t));
+              end;
+          else
+            ok := False;
+          end;
+        if ok and (s <> '') then ADest.Add(s);
+        Inc(k);
+      end;
+    end;
+  finally
+    lines.Free;
+    files.Free;
+  end;
+end;
+
+{ #545 review: on real input -- every StyleOverride in the examples, and every theme file --
+  formatting (whole and line by line) is idempotent and leaves what the parser reads alone,
+  also squeezed, after a comment and with a comment inside. }
+procedure TCssCatalogTest.RvFormatterRoundTripsRealCss;
+var
+  ovr, raw, log, files: TStringList;
+  i, fails, checked: Integer;
+  cur, root: string;
+
+  procedure Check(const AWhat, AIn: string; ASheet: Boolean);
+  var f1, f2, l1, l2, d0, d1, dl: string;
+  begin
+    Inc(checked);
+    f1 := TyCssFormat(AIn);
+    f2 := TyCssFormat(f1);
+    l1 := RvLines(AIn);
+    l2 := RvLines(l1);
+    if ASheet then begin d0 := RvDumpSheet(AIn); d1 := RvDumpSheet(f1); dl := RvDumpSheet(l1); end
+    else begin d0 := RvDumpOvr(AIn); d1 := RvDumpOvr(f1); dl := RvDumpOvr(l1); end;
+    if f1 <> f2 then begin Inc(fails); log.Add('not idempotent: ' + AWhat); end;
+    if l1 <> l2 then begin Inc(fails); log.Add('line format not idempotent: ' + AWhat); end;
+    if d0 <> d1 then begin Inc(fails); log.Add('format changed the parse: ' + AWhat); end;
+    if d0 <> dl then begin Inc(fails); log.Add('line format changed the parse: ' + AWhat); end;
+  end;
+
+begin
+  log := TStringList.Create;
+  ovr := TStringList.Create;
+  raw := TStringList.Create;
+  files := nil;
+  fails := 0; checked := 0;
+  try
+    RvExampleOverrides(ovr);
+    AssertTrue('the examples have StyleOverride values', ovr.Count > 20);
+    for i := 0 to ovr.Count - 1 do
+    begin
+      cur := ovr[i];
+      Check('override ' + IntToStr(i) + ': ' + cur, cur, False);
+      Check('squeezed ' + IntToStr(i), RvCompress(cur), False);
+      Check('after a comment ' + IntToStr(i), '/* c */ ' + cur, False);
+      Check('comment inside ' + IntToStr(i), StringReplace(cur, ';', '; /* x:y; */', []), False);
+    end;
+    root := ExtractFilePath(ParamStr(0)) + '..' + PathDelim + 'themes';
+    files := FindAllFiles(root, '*.tycss', True);
+    AssertTrue('theme files found', files.Count > 5);
+    for i := 0 to files.Count - 1 do
+    begin
+      raw.LoadFromFile(files[i]);
+      Check(ExtractFileName(files[i]), raw.Text, True);
+      Check(ExtractFileName(files[i]) + ' squeezed', RvCompress(raw.Text), True);
+    end;
+    AssertEquals(Format('%d checked; %s', [checked, log.Text]), 0, fails);
+  finally
+    files.Free; raw.Free; ovr.Free; log.Free;
+  end;
 end;
 
 procedure TCssCatalogTest.PropertyDefaultSerialisesScalarValues;

@@ -1206,10 +1206,13 @@ begin
     if nat > FColW then FColW := nat;
   end;
   if FColW > Px(cColMaxW) then FColW := Px(cColMaxW);
+  { #544: a command link's caption on one line, up to the widest the column gets; beyond that
+    it wraps (its preferred width is 0: it wraps in whatever it is given). }
   for i := 0 to High(FLinks) do
   begin
-    pw := 0; ph := 0;
-    FLinks[i].GetPreferredSize(pw, ph, True);
+    ph := FLinks[i].Font.PixelsPerInch;
+    if ph <= 0 then ph := 96;
+    pw := Math.Min(FLinks[i].CommandLinkUnwrappedWidth(ph), Px(cColMaxW));
     if pw > FColW then FColW := pw;
   end;
   for i := 0 to High(FRadios) do
