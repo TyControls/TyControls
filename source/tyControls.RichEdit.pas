@@ -20757,7 +20757,9 @@ var
     Result := False;
     reader := nil;
     context := nil;
-    builder := NewBuilder;
+    { What a cleared document has (SetContent clears first): the engine's defaults and the
+      default page's text width. Not NewBuilder: those are the previous document's. }
+    builder := TTyRichBuilder.Create;
     try
       // Nothing is published until the handler returns. Keep the original
       // document read-only even inside a progress callback.

@@ -39,6 +39,7 @@ type
     procedure CancelCannotChangeTheSavedPoint;
     procedure LongRtfPreambleSurvivesDetection;
     procedure ShortReadsDoNotTruncateProbe;
+    procedure ImportStartsFromAClearedDocument;
     {$IF DEFINED(UNIX) OR DEFINED(MSWINDOWS)}
     procedure SaveThroughLinkUsesRequestedName;
     {$ENDIF}
@@ -76,6 +77,22 @@ type
       AContext: TTyRichFormatContext); override;
     procedure Save(ASource: TTyRichContent; AStream: TStream;
       AContext: TTyRichFormatContext); override;
+  end;
+
+  // Builds a paragraph and a table of equal columns: what the defaults it starts from show.
+  TTableFormat = class(TTyRichFormatHandler)
+    class function Name: string; override;
+    class function Extensions: string; override;
+    procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
+      AContext: TTyRichFormatContext); override;
+  end;
+
+  // What a walk shows of the defaults: the first run's font, the first paragraph, the table.
+  TFacts = class(TTyRichVisitor)
+    Value: string;
+    procedure BeginParagraph(const APara: TTyRichParaInfo); override;
+    procedure Text(const S: string; const AChar: TTyRichCharInfo); override;
+    procedure BeginTable(const ATable: TTyRichTableInfo); override;
   end;
 
 var
@@ -185,6 +202,59 @@ begin
   end;
 end;
 
+class function TTableFormat.Name: string;
+begin
+  Result := 'tabled';
+end;
+
+class function TTableFormat.Extensions: string;
+begin
+  Result := '.tbl';
+end;
+
+procedure TTableFormat.Load(AStream: TStream; ABuilder: TTyRichBuilder;
+  AContext: TTyRichFormatContext);
+begin
+  ABuilder.Text('word').Table([]).Cell.Text('a').Cell.Text('b').EndTable;
+end;
+
+procedure TFacts.BeginParagraph(const APara: TTyRichParaInfo);
+begin
+  if Value = '' then
+    Value := Format('align %d after %g;', [Ord(APara.Align), APara.SpaceAfterPt]);
+end;
+
+procedure TFacts.Text(const S: string; const AChar: TTyRichCharInfo);
+begin
+  if Pos('font', Value) = 0 then
+    Value := Value + Format('font "%s" %g;', [AChar.FontName, AChar.SizePt]);
+end;
+
+procedure TFacts.BeginTable(const ATable: TTyRichTableInfo);
+var
+  w: Integer;
+begin
+  Value := Value + 'columns';
+  for w in ATable.ColWidthsTwips do Value := Value + ' ' + IntToStr(w);
+  Value := Value + ';';
+end;
+
+function WalkFacts(ARich: TTyRichEdit): string;
+var
+  v: TFacts;
+begin
+  v := TFacts.Create;
+  try
+    ARich.WalkContent(v);
+    Result := v.Value;
+  finally
+    v.Free;
+  end;
+  ARich.SelStart := 0;
+  ARich.SelLength := 1;
+  Result := Result + Format('shown "%s" %d', [ARich.SelAttributes.Name, ARich.SelAttributes.Size]);
+end;
+
 procedure TTyRichFormatsTest.SetUp;
 var
   g: TGUID;
@@ -206,6 +276,7 @@ end;
 procedure TTyRichFormatsTest.TearDown;
 begin
   TyUnregisterRichFormat(TTestFormat);
+  TyUnregisterRichFormat(TTableFormat);
   R.Free;
   Control := nil;
   DeleteFile(Doc);
@@ -538,6 +609,38 @@ begin
   R.SaveToFile(Doc, 'small');
   AssertEquals('!rich', ReadFileText(Doc));
   AssertEquals('small', R.SourceFormatName);
+end;
+
+{ A-I1: an import is built from what a cleared document has, not from the defaults of the
+  document loaded before it (font, size, paragraph format, the width equal columns share). }
+procedure TTyRichFormatsTest.ImportStartsFromAClearedDocument;
+var
+  fresh: TTyRichEdit;
+  tbl, rtf, expected: string;
+begin
+  tbl := ChangeFileExt(Doc, '.tbl');
+  rtf := ChangeFileExt(Doc, '.rtf');
+  Put(tbl, 'anything');
+  Put(rtf, '{\rtf1\ansi\deff0{\fonttbl{\f0 Times New Roman;}}{\*\defchp\fs40}' +
+    '{\*\defpap\qc\sa600}\paperw8000\margl1000\margr1000\f0\fs40 letter\par}');
+  TyRegisterRichFormat(TTableFormat);
+  fresh := TTyRichEdit.Create(nil);
+  try
+    fresh.LoadFromFile(tbl);
+    AssertEquals('tabled', fresh.SourceFormatName);
+    expected := WalkFacts(fresh);
+    R.LoadFromFile(rtf);
+    AssertEquals('the letter''s text width', 6000, R.Document.TextWidthTwips);
+    AssertTrue('the letter''s font', Pos('Times New Roman', WalkFacts(R)) > 0);
+    R.LoadFromFile(tbl);
+    AssertEquals('tabled', R.SourceFormatName);
+    AssertEquals('as on a fresh control', expected, WalkFacts(R));
+  finally
+    fresh.Free;
+    TyUnregisterRichFormat(TTableFormat);
+    DeleteFile(tbl);
+    DeleteFile(rtf);
+  end;
 end;
 
 initialization
