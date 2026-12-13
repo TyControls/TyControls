@@ -2743,6 +2743,11 @@ type
       the cell's own value (FEditOpenOnCell), not on a draft a descendant put back. }
     FEditOpenText: string;
     FEditOpenOnCell: Boolean;
+    { #531. FEditAutoOpened: the open edit is one goAlwaysShowEditor opened (not F2, a click,
+      typing). FEditSerial: counts the edits opened, so a gesture can tell the edit it
+      started from one opened after it (the option's, on the cell the cursor reached). }
+    FEditAutoOpened: Boolean;
+    FEditSerial: Integer;
     FRefused: Boolean;
     FOnCanEditCell:  TTyGridCanEditEvent;
     FOnEditChange:   TTyGridEditChangeEvent;
@@ -3161,6 +3166,8 @@ type
       raised, so call it only from a key or mouse handler: LCL reports it from there as it
       reports the mask editor's own -- or from a post the refusal stops (the DB grid). }
     procedure ReportUnfilledMask;
+    { #531: the open edit still shows what it opened with, on the cell's own value. }
+    function EditUntouched: Boolean;
   private
     FSkipReadOnly: Boolean;
     { 窗体文件里先于列 / 行数读到的 Col / Row,留给 Loaded 落位。见 SetCol。 }
@@ -26227,7 +26234,16 @@ begin
   begin
     FEditOpenOnCell := EditorOpensOnTheCell;
     FEditOpenText := PendingEditText;
+    FEditAutoOpened := FAutoOpening;   { #531 }
+    Inc(FEditSerial);
   end;
+end;
+
+function TTyCustomStringGrid.EditUntouched: Boolean;
+begin
+  { The editor still shows what it opened with, on the cell's own value: nothing was typed
+    (or what was typed was taken back). }
+  Result := FEditing and FEditOpenOnCell and (PendingEditText = FEditOpenText);
 end;
 
 function TTyCustomStringGrid.EditorOpensOnTheCell: Boolean;
@@ -26643,7 +26659,12 @@ begin
     and every edit would be refused with nothing to report -- ValidateEdit has no mask to
     report against. The editor shows only while an edit is open, and never beside a host's. }
   Result := FMaskEditor.Visible and (FMaskEditor.Mask <> '')
-    and not FMaskEditor.IsComplete;
+    and not FMaskEditor.IsComplete
+    { #531: but an editor goAlwaysShowEditor opened by itself, which the user has not typed
+      into, is only passing through: refused, the user could not leave the cell with the keys
+      (an empty or short value is refused even untouched). It closes without writing anything
+      -- EditedText gives the cell's own value back. Typed into, the check stands. }
+    and not (FEditAutoOpened and EditUntouched);
 end;
 
 procedure TTyCustomStringGrid.ReportUnfilledMask;
@@ -26755,6 +26776,7 @@ end;
 function TTyCustomStringGrid.ChildKey(var Message: TLMKey): Boolean;
 var
   wasEditing, refused, back: Boolean;
+  serial: Integer;
 begin
   { #139: Tab in a cell editor is the grid's Tab -- commit and go to the next cell -- not the
     form's, which took the focus out of the grid. At the last cell it goes on out. }
@@ -26781,6 +26803,7 @@ begin
      (GetKeyShiftState * [ssShift, ssCtrl, ssAlt, ssMeta] = []) then
   begin
     wasEditing := FEditing;
+    serial := FEditSerial;
     if FEditing then
       case Message.CharCode of
         VK_UP:   MoveCursor(FCol, RowStep(FRow, -1));
@@ -26789,8 +26812,10 @@ begin
     if wasEditing and not FEditing and HandleAllocated and CanFocus then SetFocus;
     { #67: an Up/Down the edit turned down. Only Up/Down reach here from the mask editor --
       it takes Left/Right itself, even at either end of its text -- and for any other editor
-      ReportUnfilledMask has nothing to say, so the edit still being open is enough. }
-    refused := FEditing;
+      ReportUnfilledMask has nothing to say, so the edit still being open is enough.
+      #531: the same edit -- not the one goAlwaysShowEditor opened on the cell reached, which
+      nobody has asked anything of yet. }
+    refused := FEditing and (FEditSerial = serial);
     Message.CharCode := VK_UNKNOWN;
     if refused then ReportUnfilledMask;
     Exit(True);

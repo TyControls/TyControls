@@ -16,10 +16,10 @@ unit test.grid.alwaysshow;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Forms, StdCtrls, LCLType, LCLIntf, LMessages, DB, DBGrids,
+  Classes, SysUtils, Types, LazUTF8, Controls, Forms, StdCtrls, LCLType, LCLIntf, LMessages, DB, DBGrids,
   fpcunit, testregistry,
-  tyControls.Types, tyControls.Columns, tyControls.Edit, tyControls.Grid, tyControls.DB.Grid,
-  dbfixtures;
+  tyControls.Types, tyControls.Columns, tyControls.Edit, tyControls.MaskEdit, tyControls.Grid,
+  tyControls.DB.Grid, dbfixtures;
 
 type
   TAlwaysGrid = class(TTyStringGrid)
@@ -54,6 +54,8 @@ type
     procedure TestTabGoesOnEditingInTheNextCell;
     procedure TestTheEllipsisButtonStaysFree;
     procedure TestArrowsAtTheEndsOfTheTextMoveTheCell;
+    procedure TestAMaskedCellLeftUntouchedLetsTheCursorGo;
+    procedure TestAMaskedCellTypedShortStillRefuses;
   end;
 
   TGridAlwaysShowFocusTest = class(TTestCase)
@@ -103,6 +105,8 @@ type
     procedure TestTheBarTakesTheEditorAlong;
     procedure TestAMoveFromCodeKeepsTheEditor;
     procedure TestAPostFromCodeBringsTheEditorBack;
+    procedure TestAMaskedNullLeftUntouchedLetsTheRecordGo;
+    procedure TestAMaskedFieldTypedShortStillRefuses;
   end;
 
 implementation
@@ -388,6 +392,76 @@ begin
   AssertTrue('PgDn pages', FGrid.Row > 1);
   AssertTrue('editing on the row it reached', FGrid.Editing);
   AssertEquals('that row''s cell', Format('1.%d', [FGrid.Row]), FGrid.EditorText);
+end;
+
+{ #531. A masked column, the editor kept open: the user only arrows down it. The editor the
+  option opens on an empty cell (row 2) and on a short one (row 3) was refused for not filling
+  the mask -- arriving raised, and the cursor could not leave. Untouched, they let it go and
+  keep their values. Mutation: MaskUnfilled without the untouched-auto-opened exception, or
+  ChildKey reporting an editor that the move reopened. }
+procedure TGridAlwaysShowTest.TestAMaskedCellLeftUntouchedLetsTheCursorGo;
+var
+  col: TTyGridColumn;
+  i: Integer;
+  errors: string;
+begin
+  Build(3, 6);
+  col := FGrid.Header.Columns.Items[1] as TTyGridColumn;
+  col.EditorKind := gekMask;
+  col.EditMask := '000;0;_';
+  for i := 0 to 5 do FGrid.Cells[1, i] := '123';
+  FGrid.Cells[1, 2] := '';
+  FGrid.Cells[1, 3] := '12';
+  FGrid.Options := FGrid.Options + [goAlwaysShowEditor];
+  AssertTrue('setup: editing row 1', FGrid.BeginEdit(1, 1));
+  errors := '';
+  for i := 1 to 4 do
+    try
+      FGrid.KeyTo(FGrid.InplaceEditor, VK_DOWN);
+    except
+      on E: Exception do errors := errors + Format('[row %d: %s] ', [FGrid.Row, E.Message]);
+    end;
+  AssertEquals('no error on the way down', '', errors);
+  AssertEquals('four Downs reached row 5', 5, FGrid.Row);
+  AssertTrue('editing there', FGrid.Editing);
+  AssertEquals('the empty cell kept its value', '', FGrid.Cells[1, 2]);
+  AssertEquals('the short cell kept its value', '12', FGrid.Cells[1, 3]);
+end;
+
+{ #531. On a masked cell the option opened, a value the user typed that does not fill the
+  mask is refused as before: the mask's error, and the cursor stays. Mutation: skip the mask
+  check for every editor the option opened, typed into or not. }
+procedure TGridAlwaysShowTest.TestAMaskedCellTypedShortStillRefuses;
+var
+  col: TTyGridColumn;
+  i: Integer;
+  raised: string;
+begin
+  Build(3, 6);
+  col := FGrid.Header.Columns.Items[1] as TTyGridColumn;
+  col.EditorKind := gekMask;
+  col.EditMask := '000;0;_';
+  for i := 0 to 5 do FGrid.Cells[1, i] := '123';
+  FGrid.Cells[1, 2] := '';
+  FGrid.Options := FGrid.Options + [goAlwaysShowEditor];
+  AssertTrue('setup: editing row 1', FGrid.BeginEdit(1, 1));
+  try
+    FGrid.KeyTo(FGrid.InplaceEditor, VK_DOWN);
+  except
+  end;
+  AssertEquals('setup: on the empty cell', 2, FGrid.Row);
+  AssertTrue('setup: the option opened its editor', FGrid.InplaceEditor is TTyMaskEdit);
+  TTyMaskEdit(FGrid.InplaceEditor).Text := '4';
+  raised := '';
+  try
+    FGrid.KeyTo(FGrid.InplaceEditor, VK_DOWN);
+  except
+    on E: Exception do raised := E.ClassName;
+  end;
+  AssertEquals('the typed short value is reported', 'ETyMaskError', raised);
+  AssertEquals('and the cursor stays', 2, FGrid.Row);
+  AssertTrue('the edit stays open', FGrid.Editing);
+  AssertEquals('nothing written', '', FGrid.Cells[1, 2]);
 end;
 
 { ---- TGridAlwaysShowFocusTest: the real focus, on a shown form ---- }
@@ -727,6 +801,63 @@ begin
   AssertEquals('what was typed', 'Zed', DS.FieldByName('Name').AsString);
   AssertTrue('editing again', FGrid.EditorMode);
   AssertEquals('showing the record', 'Zed', FGrid.EditorText);
+end;
+
+{ #531. A masked field with a NULL (record 2) and a short value (record 3): the user arrows
+  down without typing. The editor the option opened was refused for not filling the mask and
+  the record could not be left, silently. Untouched, it lets the record go, and the values and
+  the records stay as they were. Mutation: MaskUnfilled without the untouched exception. }
+procedure TDBGridAlwaysShowTest.TestAMaskedNullLeftUntouchedLetsTheRecordGo;
+var
+  i: Integer;
+begin
+  DS.RecNo := 2;
+  DS.Edit;
+  DS.FieldByName('Name').Clear;
+  DS.Post;
+  DS.RecNo := 3;
+  DS.Edit;
+  DS.FieldByName('Name').AsString := 'Ro';
+  DS.Post;
+  DS.First;
+  DS.FieldByName('Name').EditMask := 'AAA AA;1;_';
+  FGrid.Options := FGrid.Options + [dgAlwaysShowEditor];
+  FGrid.Col := NameCol;
+  FGrid.OpenAlwaysShown;
+  AssertTrue('setup: editing record 1', FGrid.EditorMode);
+  for i := 1 to 4 do FGrid.ChildArrow(VK_DOWN);
+  AssertEquals('four Downs reached record 5', 5, DS.FieldByName('ID').AsInteger);
+  AssertTrue('editing there', FGrid.EditorMode);
+  AssertTrue('browsing', DS.State = dsBrowse);
+  DS.RecNo := 2;
+  AssertTrue('the NULL stayed NULL', DS.FieldByName('Name').IsNull);
+  DS.RecNo := 3;
+  AssertEquals('the short value stayed', 'Ro', DS.FieldByName('Name').AsString);
+end;
+
+{ #531. A short value the user typed into the editor the option opened is refused as before:
+  the record stays, in edit. Mutation: skip the check for every editor the option opened. }
+procedure TDBGridAlwaysShowTest.TestAMaskedFieldTypedShortStillRefuses;
+begin
+  DS.RecNo := 2;
+  DS.Edit;
+  DS.FieldByName('Name').Clear;
+  DS.Post;
+  DS.First;
+  DS.FieldByName('Name').EditMask := 'AAA AA;1;_';
+  FGrid.Options := FGrid.Options + [dgAlwaysShowEditor];
+  FGrid.Col := NameCol;
+  FGrid.OpenAlwaysShown;
+  FGrid.ChildArrow(VK_DOWN);
+  AssertEquals('setup: on record 2', 2, DS.FieldByName('ID').AsInteger);
+  AssertTrue('setup: the option opened a mask editor', FGrid.InplaceEditor is TTyMaskEdit);
+  TTyMaskEdit(FGrid.InplaceEditor).Text := 'x';
+  try
+    FGrid.ChildArrow(VK_DOWN);
+  except
+  end;
+  AssertEquals('the record stays', 2, DS.FieldByName('ID').AsInteger);
+  AssertTrue('the editor stays open', FGrid.EditorMode);
 end;
 
 initialization
