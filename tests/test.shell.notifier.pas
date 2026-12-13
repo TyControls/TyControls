@@ -6,17 +6,23 @@ unit test.shell.notifier;
   for has arrived or a timeout of a few seconds has passed. The waits end as soon as the
   answer is in, so a passing run is quick; a failing one says what never came.
 
-  The backend that runs here is Windows' (ReadDirectoryChangesW); the Linux and BSD ones are
-  compiled for their targets only. }
+  The notifier tests are platform-neutral: the same ones run on Windows (ReadDirectoryChangesW)
+  and on Linux (inotify). Built with TYNOTIFIERONLY they need no LCL and no display -- only
+  FCL and LazUtils -- which is how they are run on Linux (#547):
+    fpc -dTYNOTIFIERONLY -Fu<source> -Fu<lazutils units> <a console fpcunit runner using this unit>
+  The AutoRefresh tests below need the LCL and are left out of that build. }
 {$mode objfpc}{$H+}
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Forms,
+  Classes, SysUtils, Types,
   LazFileUtils, FileUtil,
   fpcunit, testregistry,
-  tyControls.FileSystem, tyControls.TreeView, tyControls.ShellChangeNotifier,
-  tyControls.ShellListView, tyControls.ShellTreeView;
+  {$IFNDEF TYNOTIFIERONLY}
+  Controls, Forms, tyControls.FileSystem, tyControls.TreeView,
+  tyControls.ShellListView, tyControls.ShellTreeView,
+  {$ENDIF}
+  tyControls.ShellChangeNotifier;
 
 type
   TVclNotifierTestBase = class(TTestCase)
@@ -59,8 +65,14 @@ type
     procedure TestRepeatsInABatchAreOne;
     procedure TestNothingIsDeliveredWhileItIsFreed;
     procedure TestARootChangeDeliversNothingOfTheOldRoot;
+    procedure TestTheWatchedFolderDeletedIsSaidAndEndsTheWatch;
+    procedure TestASettingChangeAfterTheWatchEndedDeliversNothingOld;
+    procedure TestAFolderMadeInTheTreeIsWatchedToo;
+    procedure TestAFolderMovedAwayIsRemovedAndNoLongerWatched;
+    procedure TestAFolderRenamedInTheTreeIsWatchedUnderItsNewName;
   end;
 
+  {$IFNDEF TYNOTIFIERONLY}
   TVclShellAutoRefreshTest = class(TVclNotifierTestBase)
   private
     function ListHas(AList: TTyShellListView; const AName: string): Boolean;
@@ -78,11 +90,14 @@ type
     procedure TestAnEmptyFolderGetsItsArrow;
     procedure TestTheTreeKeepsItsScrollPosition;
   end;
+  {$ENDIF}
 
 implementation
 
+{$IFNDEF TYNOTIFIERONLY}
 type
   TListCrack = class(TTyShellListView);
+{$ENDIF}
 
 { TVclNotifierTestBase }
 
@@ -415,6 +430,127 @@ begin
   AssertTrue('the new root is watched', WaitSeen(sckAdded, P('other' + PathDelim + 'new.txt')));
 end;
 
+{ The watched folder itself goes: one "look again" for it, and the watch is over (Watching
+  False). Windows reports it when its read fails, inotify with IN_DELETE_SELF on Root. }
+procedure TVclShellNotifierTest.TestTheWatchedFolderDeletedIsSaidAndEndsTheWatch;
+var
+  dir: string;
+  stop: QWord;
+begin
+  dir := P('watched');
+  ForceDirectoriesUTF8(dir);
+  FN := TTyShellChangeNotifier.Create(nil);
+  FN.Active := False;
+  FN.Latency := 0;
+  FN.OnChange := @Changed;
+  FN.Root := dir;
+  FN.Active := True;
+  AssertTrue('setup: watching', FN.Watching);
+  AssertTrue('setup: deleted', RemoveDirUTF8(dir));
+  AssertTrue('the folder is said to have changed', WaitSeen(sckChanged, dir));
+  stop := GetTickCount64 + 5000;
+  while FN.Watching and (GetTickCount64 < stop) do CheckSynchronize(10);
+  AssertFalse('and the watch is over', FN.Watching);
+end;
+
+{ #547. A watch that ended on its own (its folder went) has handed its last batch to the
+  main thread, which has not run it yet. A setting written now stops the finished worker; its
+  WaitFor returns at once without running queued calls (Windows: the thread handle is already
+  signalled; Unix: FFinished is already set), so the queued delivery used to survive the stop
+  and reach OnChange afterwards, a batch of the old Root. It must be dropped. }
+procedure TVclShellNotifierTest.TestASettingChangeAfterTheWatchEndedDeliversNothingOld;
+var
+  dir: string;
+  stop: QWord;
+begin
+  dir := P('going');
+  ForceDirectoriesUTF8(dir);
+  ForceDirectoriesUTF8(P('other'));
+  FN := TTyShellChangeNotifier.Create(nil);
+  FN.Active := False;
+  FN.Latency := 0;
+  FN.WatchSubTree := False;
+  FN.OnChange := @Changed;
+  FN.Root := dir;
+  FN.Active := True;
+  AssertTrue('setup: watching', FN.Watching);
+  AssertTrue('setup: deleted', RemoveDirUTF8(dir));
+  { No pumping: the worker reports the loss, queues its batch and ends. }
+  stop := GetTickCount64 + 5000;
+  while FN.Watching and (GetTickCount64 < stop) do Sleep(10);
+  AssertFalse('setup: the watch ended by itself', FN.Watching);
+  Sleep(300);   { and its thread has finished }
+  FN.Root := P('other');
+  AssertTrue('setup: the new folder is watched', FN.Watching);
+  Pump(300);
+  AssertEquals('nothing of the old folder reaches OnChange', 0, FCalls);
+  Touch('other' + PathDelim + 'new.txt');
+  AssertTrue('the new root still reports', WaitSeen(sckAdded, P('other' + PathDelim + 'new.txt')));
+  AssertFalse('and only it', Seen(sckChanged, dir));
+end;
+
+{ WatchSubTree follows folders made after the watch began (inotify adds a watch for each). }
+procedure TVclShellNotifierTest.TestAFolderMadeInTheTreeIsWatchedToo;
+begin
+  Start(True);
+  ForceDirectoriesUTF8(P('young'));
+  AssertTrue('setup: the folder arrives', WaitSeen(sckAdded, P('young')));
+  Touch('young' + PathDelim + 'inside.txt');
+  AssertTrue('a file made in it is reported',
+    WaitSeen(sckAdded, P('young' + PathDelim + 'inside.txt')));
+end;
+
+{ A folder moved out of the watched tree is removed, and what happens in it afterwards is not
+  reported under its old path (inotify drops the watches that went with it). }
+procedure TVclShellNotifierTest.TestAFolderMovedAwayIsRemovedAndNoLongerWatched;
+var
+  away: string;
+begin
+  ForceDirectoriesUTF8(P('tree' + PathDelim + 'leaving'));
+  away := FRoot + '_away';
+  if DirectoryExistsUTF8(away) then DeleteDirectory(away, False);
+  ForceDirectoriesUTF8(away);
+  try
+    FN := TTyShellChangeNotifier.Create(nil);
+    FN.Active := False;
+    FN.Latency := 50;
+    FN.OnChange := @Changed;
+    FN.Root := P('tree');
+    FN.Active := True;
+    AssertTrue('setup: watching', FN.Watching);
+    AssertTrue('setup: moved away', RenameFileUTF8(P('tree' + PathDelim + 'leaving'),
+      AppendPathDelim(away) + 'leaving'));
+    AssertTrue('the folder is removed', WaitSeen(sckRemoved, P('tree' + PathDelim + 'leaving')));
+    Touch('tree' + PathDelim + 'marker.txt');
+    AssertTrue('setup: still watching', WaitSeen(sckAdded, P('tree' + PathDelim + 'marker.txt')));
+    FAll := nil;
+    Touch('..' + PathDelim + ExtractFileName(away) + PathDelim + 'leaving' + PathDelim + 'late.txt');
+    Touch('tree' + PathDelim + 'marker2.txt');
+    AssertTrue('setup: still watching', WaitSeen(sckAdded, P('tree' + PathDelim + 'marker2.txt')));
+    Pump(200);
+    AssertFalse('nothing from the folder that left',
+      Seen(sckAdded, P('tree' + PathDelim + 'leaving' + PathDelim + 'late.txt')));
+    AssertEquals('only the marker', 1, Length(FAll));
+  finally
+    FreeAndNil(FN);
+    DeleteDirectory(away, False);
+  end;
+end;
+
+{ A folder renamed inside the tree is one rename, and a file made in it afterwards is
+  reported under the new name. }
+procedure TVclShellNotifierTest.TestAFolderRenamedInTheTreeIsWatchedUnderItsNewName;
+begin
+  ForceDirectoriesUTF8(P('before'));
+  Start(True);
+  AssertTrue('setup: renamed', RenameFileUTF8(P('before'), P('after')));
+  AssertTrue('one rename', WaitSeen(sckRenamed, P('after'), P('before')));
+  Touch('after' + PathDelim + 'new.txt');
+  AssertTrue('a file in it, under its new name',
+    WaitSeen(sckAdded, P('after' + PathDelim + 'new.txt')));
+end;
+
+{$IFNDEF TYNOTIFIERONLY}
 { TVclShellAutoRefreshTest }
 
 function TVclShellAutoRefreshTest.ListHas(AList: TTyShellListView; const AName: string): Boolean;
@@ -687,8 +823,11 @@ begin
     f.Free;
   end;
 end;
+{$ENDIF}
 
 initialization
   RegisterTest(TVclShellNotifierTest);
+  {$IFNDEF TYNOTIFIERONLY}
   RegisterTest(TVclShellAutoRefreshTest);
+  {$ENDIF}
 end.
