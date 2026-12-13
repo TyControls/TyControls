@@ -18,7 +18,7 @@ uses
   tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.BuiltinThemes, tyControls.StyleModel, tyControls.StrConsts,
   tyControls.RichEdit.Text, tyControls.RichEdit.Model, tyControls.RichEdit.Commands,
   tyControls.RichEdit.Layout, tyControls.RichEdit, tyControls.RichEdit.Actions,
-  test.richedit.fieldctl;
+  tyControls.RichEdit.Builder, test.richedit.fieldctl;
 
 type
   TTyRichLinksTest = class(TTestCase)
@@ -68,6 +68,7 @@ type
     procedure TestSetLinkKeepsTheOtherSwitches;
     procedure TestTheCommandRefusesALineBreakItself;
     procedure TestALinkEndedMidParagraphColoursNoMore;
+    procedure TestClickOnALinkedPicture;
   end;
 
 implementation
@@ -923,6 +924,40 @@ begin
   FRich.MUp(mbLeft, [], p.X, p.Y);
   AssertEquals('one click', 1, FClicks);
   AssertEquals('its target', 'https://例子.test/#b', FClickURL);
+end;
+
+{ A picture inside a link's result (the builder's LinkStart .. LinkEnd) follows the link when
+  clicked, as its text does. }
+procedure TTyRichLinksTest.TestClickOnALinkedPicture;
+var
+  b: TTyRichBuilder;
+  bmp: TBitmap;
+  r, r2: TRect;
+  p: TPoint;
+begin
+  b := TTyRichBuilder.Create;
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(40, 30);
+    bmp.Canvas.Brush.Color := clGreen;
+    bmp.Canvas.FillRect(0, 0, 40, 30);
+    b.Text('ab ').LinkStart('http://pic.test/').Picture(bmp).LinkEnd.Text(' cd');
+    FRich.SetContent(b);
+  finally
+    bmp.Free;
+    b.Free;
+  end;
+  FRich.ReadOnly := True;
+  FRich.UpdateView;
+  // the picture is the character after the open mark at 3
+  r := FRich.PositionRect(4);
+  r2 := FRich.PositionRect(5);
+  AssertTrue('the picture has a width', r2.Left - r.Left > 10);
+  p := Point((r.Left + r2.Left) div 2, (r.Top + r.Bottom) div 2);
+  FRich.MDown(mbLeft, [ssLeft], p.X, p.Y);
+  FRich.MUp(mbLeft, [], p.X, p.Y);
+  AssertEquals('one click', 1, FClicks);
+  AssertEquals('its target', 'http://pic.test/', FClickURL);
 end;
 
 { Insert link asks for the address and the text (the selection's; a link's own when the caret

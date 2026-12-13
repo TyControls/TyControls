@@ -459,14 +459,27 @@ var
   active: array[TFontStyle] of Integer;
   st: TFontStyle;
   k: Integer;
+  open: string;
+
+  { The link the next output goes into: one builder link over the pieces of one link's
+    text (text in its formats, code, a picture), opened at the first that shows. }
+  procedure Into(const ALink: string);
+  begin
+    if ALink = open then Exit;
+    if open <> '' then B.LinkEnd;
+    if ALink <> '' then B.LinkStart(ALink);
+    open := ALink;
+  end;
 
   procedure Out(const T, ALink: string);
   begin
     if T = '' then Exit;
-    if ALink = '' then B.Text(T) else B.Link(T, ALink);
+    Into(ALink);
+    B.Text(T);
   end;
 
 begin
+  open := '';
   B.Bold(ABold);
   for st := Low(st) to High(st) do
   begin
@@ -482,6 +495,9 @@ begin
   for k := 0 to Count - 1 do
   begin
     for st := Low(st) to High(st) do Inc(active[st], depth[st][k]);
+    with Pieces[k] do
+      if (Kind = pkImage) or ((Kind = pkDelim) and (Count > 0)) or (Text <> '') then
+        Into(Link);
     B.Bold(ABold or (active[fsBold] > 0)).Italic(active[fsItalic] > 0)
       .StrikeOut(active[fsStrikeOut] > 0);
     with Pieces[k] do
@@ -495,10 +511,11 @@ begin
             B.Font('').Highlight(clNone);
           end;
         pkImage:
-          // the builder links text only: a picture inside a link keeps the picture
+          // a picture inside a link's text is in the link (a badge)
           if not AddLocalImage(B, AFileName, Target) then Out(Text, Link);
       end;
   end;
+  Into('');
 end;
 
 { ABase, ATotal: where S starts in the file and the file's length, in characters,

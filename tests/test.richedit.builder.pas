@@ -58,13 +58,73 @@ type
     procedure TestABuilderAloneMakesADocument;
     procedure TestARefusedContentChangesNothing;
     procedure TestTheSelectionKeepsWhatItCovered;
+    procedure TestALinkScopeHoldsTextAndPictures;
   end;
 
 implementation
 
 uses
   tyControls.RichEdit.RowFormat, tyControls.RichEdit.TableProps, tyControls.RichEdit.Layout,
-  BGRABitmap, BGRABitmapTypes, tyControls.RichEdit.Bookmarks;
+  BGRABitmap, BGRABitmapTypes, tyControls.RichEdit.Bookmarks, tyControls.RichEdit.Visitor;
+
+type
+  { The content as a line: {text flags} (u underline, b bold, i italic), P a picture,
+    [url ... ] a link, | between paragraphs. }
+  TLinkTrace = class(TTyRichVisitor)
+    Value: string;
+    Paras: Integer;
+    procedure BeginParagraph(const APara: TTyRichParaInfo); override;
+    procedure Text(const S: string; const AChar: TTyRichCharInfo); override;
+    procedure Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo); override;
+    procedure BeginLink(const AURL: string); override;
+    procedure EndLink; override;
+  end;
+
+procedure TLinkTrace.BeginParagraph(const APara: TTyRichParaInfo);
+begin
+  if Paras > 0 then Value := Value + '|';
+  Inc(Paras);
+end;
+
+procedure TLinkTrace.Text(const S: string; const AChar: TTyRichCharInfo);
+var
+  flags: string;
+begin
+  flags := '';
+  if AChar.Underline then flags := flags + 'u';
+  if AChar.Bold then flags := flags + 'b';
+  if AChar.Italic then flags := flags + 'i';
+  if flags <> '' then flags := ' ' + flags;
+  Value := Value + '{' + S + flags + '}';
+end;
+
+procedure TLinkTrace.Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo);
+begin
+  Value := Value + 'P';
+end;
+
+procedure TLinkTrace.BeginLink(const AURL: string);
+begin
+  Value := Value + '[' + AURL;
+end;
+
+procedure TLinkTrace.EndLink;
+begin
+  Value := Value + ']';
+end;
+
+function Traced(AProbe: TTyCustomRichEdit): string;
+var
+  t: TLinkTrace;
+begin
+  t := TLinkTrace.Create;
+  try
+    AProbe.WalkContent(t);
+    Result := t.Value;
+  finally
+    t.Free;
+  end;
+end;
 
 const
   BS = #92;
@@ -249,6 +309,15 @@ begin
         8: B.Table([1000]).Cell.Cell;
         9: B.Style('nothing');
         10: B.Table([]).Cell.Row.EndTable;
+        11: B.LinkStart('http://x.test').Text('a').Paragraph;
+        12: B.Text('a').LinkEnd;
+        13: B.LinkStart('http://x.test').Link('b', 'http://y.test');
+        14: B.LinkStart('http://x.test').LinkStart('http://y.test');
+        15: begin B.LinkStart('http://x.test').Text('a'); B.MakeDocument.Free; end;
+        16: B.Table([1000, 1000]).Cell.LinkStart('http://x.test').Text('a').Cell;
+        17: B.Table([1000]).Cell.LinkStart('http://x.test').Text('a').Row;
+        18: B.Table([1000]).Cell.LinkStart('http://x.test').Text('a').EndTable;
+        19: B.LinkStart('');
       end;
     except
       on E: ETyRichEdit do msg := E.Message;
@@ -547,6 +616,46 @@ begin
   Raises('Cell', 8);
   Raises('Style', 9);
   Raises('EndTable', 10);
+  Raises('Paragraph', 11);
+  Raises('LinkEnd', 12);
+  Raises('Link', 13);
+  Raises('LinkStart', 14);
+  Raises('MakeDocument', 15);
+  Raises('Cell', 16);
+  Raises('Row', 17);
+  Raises('EndTable', 18);
+  Raises('LinkStart', 19);
+end;
+
+{ LinkStart .. LinkEnd: one link over text in several formats and a picture, every text run
+  underlined, the format before the link again after it; an empty scope shows the address.
+  The RTF written keeps the picture in the field's result. }
+procedure TTyRichBuilderTest.TestALinkScopeHoldsTextAndPictures;
+const
+  Expected = '{see }[http://x.test{a ub}{b ubi}P{c u}]{d b}|[http://e.test{http://e.test u}]';
+var
+  B: TTyRichBuilder;
+  bmp: TBitmap;
+begin
+  B := TTyRichBuilder.Create;
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(4, 3);
+    bmp.Canvas.Brush.Color := clRed;
+    bmp.Canvas.FillRect(0, 0, 4, 3);
+    B.Text('see ').Bold.LinkStart('http://x.test').Text('a').Italic.Text('b').Picture(bmp)
+      .Reset.Text('c').LinkEnd.Text('d');
+    B.Paragraph.Reset.LinkStart('http://e.test').LinkEnd;
+    FRich.SetContent(B);
+  finally
+    bmp.Free;
+    B.Free;
+  end;
+  AssertEquals('the built content', Expected, Traced(FRich));
+  AssertEquals('two links', 'HYPERLINK "http://x.test"|HYPERLINK "http://e.test"|',
+    Links(FRich.Document));
+  ReadBack(Saved);
+  AssertEquals('the same after an RTF save and load', Expected, Traced(FBack));
 end;
 
 procedure TTyRichBuilderTest.TestTheFormatsOfTheBuild;

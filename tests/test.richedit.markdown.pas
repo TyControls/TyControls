@@ -63,7 +63,7 @@ uses
 
 type
   TCheckContent = class(TTyRichVisitor)
-    Pictures, Breaks, Cells, Lists, Links: Integer;
+    Pictures, Breaks, Cells, Lists, Links, LinkedPictures: Integer;
     HasHeader, HasBoth, HasCode, HasStrike, InLink: Boolean;
     URL, Paras, Linked, Code, Styles: string;
     procedure EndLink; override;
@@ -104,6 +104,7 @@ end;
 procedure TCheckContent.Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo);
 begin
   Inc(Pictures);
+  if InLink then Inc(LinkedPictures);
 end;
 
 procedure TCheckContent.LineBreak;
@@ -679,6 +680,22 @@ begin
     FRich.WalkContent(probe);
     AssertEquals('the badge is a picture', 1, probe.Pictures);
     AssertEquals('no markup left as text', '<', probe.Paras);
+    AssertEquals('the picture keeps its link', 1, probe.LinkedPictures);
+    AssertEquals('the target', 'https://e/ci', probe.URL);
+  finally
+    probe.Free;
+  end;
+  // saved back as a badge, read again as one
+  FRich.SaveToFile(FDir + 'badge-out.md');
+  s := FileBytes(FDir + 'badge-out.md');
+  AssertTrue('a linked picture in the file: ' + s,
+    StartsStr('[![image](image-', s) and (Pos(')](https://e/ci)', s) > 0));
+  FRich.LoadFromFile(FDir + 'badge-out.md');
+  probe := TCheckContent.Create;
+  try
+    FRich.WalkContent(probe);
+    AssertEquals('the picture keeps its link on reload', 1, probe.LinkedPictures);
+    AssertEquals('one link', 1, probe.Links);
   finally
     probe.Free;
   end;

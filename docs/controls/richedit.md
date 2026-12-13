@@ -251,7 +251,7 @@ end;
 - **文字**:`Text`(`#9` 是制表符,`#10` 是段内换行)。
 - **列表**:`Bullet(级别, 符号)`、`Numbered(级别, 起始编号)`;0 级是最外层(最深 8 级),每一级有自己的悬挂缩进。给了起始编号的项从这个号开始一个新列表，不给(0)就接着同一级的前一项编：`Numbered(0, 5)`、`Numbered`、`Numbered` 是 5、6、7,后面再来一个 `Numbered(0, 1)` 又是 1;内层的项跟在外层的项后面从 1 开始。
 - **制表位**:`Tab(位置, 对齐, 前导符)`，比如目录行用 `Tab(300, rtaRight, rtlDot)`。
-- **链接和书签**:`Link(文字, 地址)`——文字在前，按页面的阅读顺序，和 `Text` 一样；控件的 `InsertLink(地址, 文字)` 地址在前，因为文字可以不给——`Bookmark(名字)`(一个点)、`BookmarkStart` / `BookmarkEnd`(一段范围)。指向 `'#名字'` 的链接点了就跳到那个书签，不用写代码(见 §7)。
+- **链接和书签**:`Link(文字, 地址)`——文字在前，按页面的阅读顺序，和 `Text` 一样；控件的 `InsertLink(地址, 文字)` 地址在前，因为文字可以不给——`Bookmark(名字)`(一个点)、`BookmarkStart` / `BookmarkEnd`(一段范围)。指向 `'#名字'` 的链接点了就跳到那个书签，不用写代码(见 §7)。链接要包含好几段文字或一张图片(徽章)时，把内容放在 `LinkStart(地址)` 和 `LinkEnd` 之间：其中每段文字都加下划线，其中的图片点击时也跟随链接，`LinkEnd` 之后的格式回到 `LinkStart` 之前的样子；两者之间什么都没有时显示地址。链接在开始的段落里结束，也不能套另一个链接：链接未结束时调用 `Paragraph`、`Cell`、`Row`、`EndTable` 或 `MakeDocument`，没有 `LinkStart` 就调 `LinkEnd`，或在链接里再调 `Link` / `LinkStart`，都会报错。
 - **图片**:`Picture` 可以来自 `TGraphic`、文件、流、图像列表加下标,`PictureResource` 来自程序的资源；大小用磅，给 0 就是它自己的大小(按 96 dpi 算像素)。PNG 和 JPEG 原样保存字节，其他格式转成 PNG。
 - **表格**:`Table(列宽)`(空数组就是平分正文宽度)，每个单元格的内容前面先 `Cell`(合并的格子用 `Cell(colSpan, rowSpan)`),`Row` 开始下一行(也可以给行高和它的规则),`EndTable` 结束；单元格里有 `Shading`、`CellBorders`、`CellPadding`、`CellVAlign`，表格有 `TableAlign`(§8，有例子)。每一行的单元格加上被跨格盖住的位置必须正好填满各列。紧跟在 `EndTable` 后面的 `Paragraph` 就是表格后面的那一段，不会多出一段。
 - **样式**:`DefineStyle(名字)` 把当前的字符格式和段落格式记在一个名字下,`Style(名字)` 两样一起套用。它们只是搭页面时的方便，不会进文档。

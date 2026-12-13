@@ -99,6 +99,9 @@ type
     FPictureCount: Integer;
     FLinks: array of UTF8String;
     FLinkCount: Integer;
+    { An open LinkStart: its format outside, and whether anything went in yet. }
+    FLinkOpen, FLinkEmpty: Boolean;
+    FLinkOutside: Integer;
     FBookmarks: array of UTF8String;
     FBookmarkCount: Integer;
     FTables: array of TBTable;
@@ -134,6 +137,9 @@ type
     procedure CloseParagraph;
     procedure OpenParagraph;
     procedure NeedTextPlace(const ACall: string);
+    procedure NoOpenLink(const ACall: string);
+    { The format a run takes: the current one, underlined inside a link. }
+    function RunCharId: Integer;
     procedure AddPicture(const ACall: string; APic: TTyRichPicture);
     function PictureOfGraphic(const ACall: string; AGraphic: TGraphic;
       AWidthPt, AHeightPt: Double): TTyRichPicture;
@@ -241,6 +247,14 @@ type
       order the page reads (as Text); the control's InsertLink(AURL, AText) takes the address
       first, its text being optional - mind the order. }
     function Link(const AText, AURL: string): TTyRichBuilder;
+    { A link to AURL over what follows (text, pictures) until LinkEnd: its result. Every
+      text run in it is underlined as Link's text is; after LinkEnd the character format is
+      the one before LinkStart. Nothing between the two shows the address (as Link('', AURL)).
+      A link holds no other link, and it ends in the paragraph it started in: a Paragraph,
+      Cell, Row, EndTable or MakeDocument while one is open, a LinkEnd without a LinkStart, a
+      Link or LinkStart inside a link raise. }
+    function LinkStart(const AURL: string): TTyRichBuilder;
+    function LinkEnd: TTyRichBuilder;
     { A bookmark AName at this place (a point: what a '#AName' link jumps to). Word's rule for
       the name (a letter first, letters, digits and '_', at most 40). }
     function Bookmark(const AName: string): TTyRichBuilder;
@@ -516,12 +530,28 @@ begin
     Misuse(ACall, 'inside a table, content goes into a cell: call Cell first');
 end;
 
+procedure TTyRichBuilder.NoOpenLink(const ACall: string);
+begin
+  if FLinkOpen then Misuse(ACall, 'a link is open: call LinkEnd first');
+end;
+
+function TTyRichBuilder.RunCharId: Integer;
+var
+  f: TTyCharFormat;
+begin
+  if not FLinkOpen or (fsUnderline in FCurChar.Style) then Exit(CharId);
+  f := FCurChar;
+  Include(f.Style, fsUnderline);
+  Result := FPool.InternChar(f);
+end;
+
 function TTyRichBuilder.Paragraph: TTyRichBuilder;
 var
   t, r, c: Integer;
 begin
   Result := Self;
   NeedTextPlace('Paragraph');
+  NoOpenLink('Paragraph');
   // (EndTable began the paragraph after the table: B.EndTable; B.Paragraph... is one)
   if FAfterTable and (FParas[FParaCount - 1].Chars = 0) then
   begin
@@ -586,7 +616,8 @@ begin
   SetLength(clean, n);
   if n = 0 then Exit;
   FAfterTable := False;
-  start := CharId;
+  start := RunCharId;
+  FLinkEmpty := False;
   AddRun(okNone, 0, start);
   AddBytes(clean);
   p := @FParas[FParaCount - 1];
@@ -832,45 +863,41 @@ begin
 end;
 
 function TTyRichBuilder.Link(const AText, AURL: string): TTyRichBuilder;
-var
-  outside, look: Integer;
-  f: TTyCharFormat;
 begin
   Result := Self;
   NeedTextPlace('Link');
+  if FLinkOpen then Misuse('Link', 'inside a link: a link holds no other link');
   if (AURL = '') or (AURL = '#') or (Pos(#10, AURL) > 0) or (Pos(#13, AURL) > 0) then
     Misuse('Link', Format('"%s" is no link address', [AURL]));
+  LinkStart(AURL).Text(AText).LinkEnd;
+end;
+
+function TTyRichBuilder.LinkStart(const AURL: string): TTyRichBuilder;
+begin
+  Result := Self;
+  NeedTextPlace('LinkStart');
+  if FLinkOpen then Misuse('LinkStart', 'inside a link: a link holds no other link');
+  if (AURL = '') or (AURL = '#') or (Pos(#10, AURL) > 0) or (Pos(#13, AURL) > 0) then
+    Misuse('LinkStart', Format('"%s" is no link address', [AURL]));
   if FLinkCount = Length(FLinks) then SetLength(FLinks, FLinkCount * 2 + 4);
   FLinks[FLinkCount] := AURL;
-  outside := CharId;
-  // the text underlined, its colour as it is (automatic: the theme's link colour)
-  f := FCurChar;
-  Include(f.Style, fsUnderline);
-  look := FPool.InternChar(f);
-  AddObject(okLinkOpen, FLinkCount, outside);
-  if AText <> '' then
-  begin
-    FCurChar := f;
-    FCurCharId := look;
-    try
-      Text(AText);
-    finally
-      FCurChar := FPool.CharFormat(outside);
-      FCurCharId := outside;
-    end;
-  end
-  else
-  begin
-    FCurChar := f;
-    FCurCharId := look;
-    try
-      Text(AURL);
-    finally
-      FCurChar := FPool.CharFormat(outside);
-      FCurCharId := outside;
-    end;
-  end;
-  AddObject(okLinkClose, FLinkCount, outside);
+  FLinkOutside := CharId;
+  AddObject(okLinkOpen, FLinkCount, FLinkOutside);
+  FLinkOpen := True;
+  FLinkEmpty := True;
+end;
+
+function TTyRichBuilder.LinkEnd: TTyRichBuilder;
+begin
+  Result := Self;
+  if not FLinkOpen then Misuse('LinkEnd', 'no link is open: call LinkStart first');
+  // nothing in it: the address shows (the text underlined, its colour as it is - automatic:
+  // the theme's link colour)
+  if FLinkEmpty then Text(FLinks[FLinkCount]);
+  AddObject(okLinkClose, FLinkCount, FLinkOutside);
+  FLinkOpen := False;
+  FCurChar := FPool.CharFormat(FLinkOutside);
+  FCurCharId := FLinkOutside;
   Inc(FLinkCount);
 end;
 
@@ -911,7 +938,8 @@ begin
   APic.AddRef;
   if FPictureCount = Length(FPictures) then SetLength(FPictures, FPictureCount * 2 + 4);
   FPictures[FPictureCount] := APic;
-  AddObject(okPicture, FPictureCount, CharId);
+  AddObject(okPicture, FPictureCount, RunCharId);
+  FLinkEmpty := False;
   Inc(FPictureCount);
 end;
 
@@ -1199,6 +1227,7 @@ var
   p: ^TBPara;
 begin
   Result := Self;
+  NoOpenLink('Table');
   if FTable >= 0 then Misuse('Table', 'a table inside a table cell is not made');
   for i := 0 to High(AColWidthsTwips) do
     if AColWidthsTwips[i] <= 0 then Misuse('Table', 'a column width must be above 0');
@@ -1232,6 +1261,7 @@ var
   t: ^TBTable;
 begin
   Result := Self;
+  NoOpenLink('Row');
   if FTable < 0 then Misuse('Row', 'no table: call Table first');
   if AHeightTwips < 0 then Misuse('Row', 'a height is 0 or more');
   FlushPlaces(True);
@@ -1524,6 +1554,7 @@ var
   bits: QWord;
 begin
   Result := Self;
+  NoOpenLink('Cell');
   if FTable < 0 then Misuse('Cell', 'no table: Cell is called inside Table .. EndTable');
   if (AColSpan < 1) or (ARowSpan < 1) then Misuse('Cell', 'a span is 1 or more');
   FlushPlaces(False);
@@ -1602,6 +1633,7 @@ var
   i, n: Integer;
 begin
   Result := Self;
+  NoOpenLink('EndTable');
   if FTable < 0 then Misuse('EndTable', 'no table to end');
   FlushPlaces(True);
   CloseRow('EndTable');
@@ -1742,6 +1774,7 @@ var
   end;
 
 begin
+  NoOpenLink('MakeDocument');
   if FTable >= 0 then raise ETyRichEdit.Create('TTyRichBuilder: a table is not ended (EndTable)');
   // the paragraph being built has its format as it is now (the builder goes on building)
   pf := FPool.InternPara(FCurPara);

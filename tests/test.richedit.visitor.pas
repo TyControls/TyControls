@@ -82,6 +82,7 @@ type
     procedure TestLazyParagraphsAreTemporary;
     procedure TestDocumentSettings;
     procedure TestBuilderMirror;
+    procedure TestMirrorKeepsTheLinkAroundAPicture;
     procedure TestMirrorCopiesEveryPictureAsItIs;
     procedure TestFileMarkersAfterAnEditAndASave;
     procedure TestMirrorOfASelectedCell;
@@ -610,6 +611,45 @@ begin
     back.SetContent(dest);
     second := Saved(back);
     AssertTrue('nonempty RTF', Length(first) > 100);
+    if first <> second then
+    begin
+      k := 1;
+      while (k <= Length(first)) and (k <= Length(second)) and (first[k] = second[k]) do Inc(k);
+      Fail(Format('RTF differs at byte %d: "%s" / "%s"', [k, Copy(first, k, 100),
+        Copy(second, k, 100)]));
+    end;
+  finally
+    mirror.Free;
+    dest.Free;
+    back.Free;
+    src.Free;
+  end;
+end;
+
+{ A link over a picture and text in two formats, in a paragraph and across two: the mirror
+  writes the same RTF (one field per link part, the picture in its result). }
+procedure TTyRichVisitorTest.TestMirrorKeepsTheLinkAroundAPicture;
+var
+  src, back: TTyRichEdit;
+  dest: TTyRichBuilder;
+  mirror: TTyRichBuilderVisitor;
+  first, second: RawByteString;
+  k: Integer;
+begin
+  B.Text('a ').LinkStart('http://x.test/').PictureBytes(TinyPng, 21.5, 14.5).Text(' badge')
+    .Bold.Text(' bold').LinkEnd.Text(' z');
+  src := TTyRichEdit.Create(nil);
+  back := TTyRichEdit.Create(nil);
+  dest := TTyRichBuilder.Create;
+  mirror := TTyRichBuilderVisitor.Create(dest);
+  try
+    src.SetContent(B);
+    first := Saved(src);
+    AssertTrue('the picture inside the field result',
+      Pos('\pict', Copy(first, Pos('\fldrslt', first), MaxInt)) > 0);
+    src.WalkContent(mirror);
+    back.SetContent(dest);
+    second := Saved(back);
     if first <> second then
     begin
       k := 1;

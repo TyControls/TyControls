@@ -141,10 +141,14 @@ type
     FListLevels: set of 0..CTyMaxListLevel;
     FRow, FCol: Integer;
     FOccupiedUntil: array of Integer;
-    FLinkURL, FLinkText: string;
+    { The link being walked, its format outside, and whether its part in this paragraph has
+      been opened in the builder (at its first content, so an empty part makes no link). }
+    FLinkURL: string;
     FLinkChar: TTyRichCharInfo;
+    FLinkBuilt: Boolean;
     procedure SetChar(const AChar: TTyRichCharInfo);
-    procedure FlushLink;
+    procedure OpenLink;
+    procedure CloseLink;
     procedure FillCells(ATo: Integer);
   public
     constructor Create(ABuilder: TTyRichBuilder);
@@ -1122,7 +1126,7 @@ begin
   FInTable := False;
   FListLevels := [];
   FLinkURL := '';
-  FLinkText := '';
+  FLinkBuilt := False;
   FBuilder.DefaultFont(AInfo.DefaultFontName, AInfo.DefaultSizePt);
   FBuilder.DocumentColor(AInfo.DocumentColor);
   FBuilder.PageSetup(AInfo.PaperWidthTwips, AInfo.PaperHeightTwips,
@@ -1177,17 +1181,14 @@ end;
 
 procedure TTyRichBuilderVisitor.EndParagraph;
 begin
-  FlushLink;
+  CloseLink;  // a field across paragraphs: one link per part, the next opened at its content
 end;
 
 procedure TTyRichBuilderVisitor.Text(const S: string; const AChar: TTyRichCharInfo);
 begin
-  if FLinkURL <> '' then FLinkText := FLinkText + S
-  else
-  begin
-    SetChar(AChar);
-    FBuilder.Text(S);
-  end;
+  OpenLink;
+  SetChar(AChar);
+  FBuilder.Text(S);
 end;
 
 procedure TTyRichBuilderVisitor.LineBreak;
@@ -1197,7 +1198,7 @@ end;
 
 procedure TTyRichBuilderVisitor.Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo);
 begin
-  FlushLink;
+  OpenLink;  // a picture in a link's result stays in it
   SetChar(AChar);
   // the image file's bytes as they are, whatever its format: nothing decoded or re-encoded
   TBuilderAccess(FBuilder).PictureBytesAsIs(APicture.FPicture.MakeImageData,
@@ -1206,35 +1207,42 @@ end;
 
 procedure TTyRichBuilderVisitor.BeginLink(const AURL: string);
 begin
-  FlushLink;
+  CloseLink;
   FLinkURL := AURL;
   FLinkChar := CurrentChar;
 end;
 
-procedure TTyRichBuilderVisitor.FlushLink;
+procedure TTyRichBuilderVisitor.OpenLink;
 begin
-  if FLinkText = '' then Exit;
+  if (FLinkURL = '') or FLinkBuilt then Exit;
   SetChar(FLinkChar);
-  FBuilder.Link(FLinkText, FLinkURL);
-  FLinkText := '';
+  FBuilder.LinkStart(FLinkURL);
+  FLinkBuilt := True;
+end;
+
+procedure TTyRichBuilderVisitor.CloseLink;
+begin
+  if not FLinkBuilt then Exit;
+  FBuilder.LinkEnd;
+  FLinkBuilt := False;
 end;
 
 procedure TTyRichBuilderVisitor.EndLink;
 begin
-  FlushLink;
+  CloseLink;
   FLinkURL := '';
 end;
 
 procedure TTyRichBuilderVisitor.BookmarkStart(const AName: string);
 begin
-  FlushLink;
+  CloseLink;
   SetChar(CurrentChar);
   FBuilder.BookmarkStart(AName);
 end;
 
 procedure TTyRichBuilderVisitor.BookmarkEnd(const AName: string);
 begin
-  FlushLink;
+  CloseLink;
   SetChar(CurrentChar);
   FBuilder.BookmarkEnd(AName);
 end;
