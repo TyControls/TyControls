@@ -1419,6 +1419,30 @@ msgstr "边框颜色，选择后用旁边的边框按钮应用"
 msgid "Line style for the next border command"
 msgstr "选择下一次设置边框时使用的线型"
 
+#: tmainform.actprintersetup.caption
+msgid "Printer Setup..."
+msgstr "打印机设置…"
+
+#: tmainform.actprintersetup.hint
+msgid "Choose a printer, paper and orientation"
+msgstr "选择打印机、纸张和方向"
+
+#: tmainform.actpagesetup.caption
+msgid "Page Setup..."
+msgstr "页面设置…"
+
+#: tmainform.actpagesetup.hint
+msgid "Set page margins, paper and orientation"
+msgstr "设置页边距、纸张和方向"
+
+#: tmainform.actprintpreview.caption
+msgid "Print Pre&view..."
+msgstr "打印预览(&V)…"
+
+#: tmainform.actprintpreview.hint
+msgid "Preview the document before printing"
+msgstr "预览文档的打印效果"
+
 #: tmainform.actprint.caption
 msgid "&Print..."
 msgstr "打印(&P)..."

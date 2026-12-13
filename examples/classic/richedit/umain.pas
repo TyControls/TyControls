@@ -48,7 +48,7 @@ unit umain;
     (upagesample), shown as a help page and as a home page;
   - Options: the length limit, Enter, focus, automatic links, the clipboard and the
     spelling callback. Format changes protection, visibility and baseline position.
-    File > Print opens the print dialog before handing the document to tycontrols_print.
+    File > Page Setup, Printer Setup, Print Preview and Print share one TTyRichEditPrinter.
   - With --demo, open the editable sample (ufeaturesample) on startup.
   - View: zoom, wrap mode, read only, plain text, the ruler, the skins and their dark mode.
   The window, the menus, the tool bars and the actions are in umain.lfm; the code here is the
@@ -64,7 +64,7 @@ uses
   tyControls.ToolBar, tyControls.GlyphButtons, tyControls.IconFont, tyControls.Icons.Lucide,
   tyControls.ComboBox, tyControls.FontComboBox, tyControls.FontSizeComboBox,
   tyControls.ColorToolButton,
-  tyControls.StatusBar, tyControls.Dialogs, tyControls.Print.Dialogs,
+  tyControls.StatusBar, tyControls.Dialogs, tyControls.Print.RichEdit.Preview,
   tyControls.Dialogs.FileDialog, tyControls.RichEdit.Model, tyControls.RichEdit.Attrs,
   tyControls.RichEdit.Layout, tyControls.ImageCollection,
   tyControls.RichEdit, tyControls.RichEdit.Ruler, tyControls.RichEdit.Actions,
@@ -135,7 +135,9 @@ type
     LucideFont: TTyLucideIconFont;
     DlgOpen: TTyOpenDialog;
     DlgSave: TTySaveDialog;
-    DlgPrint: TTyPrintDialog;
+    ActPrinterSetup: TAction;
+    ActPageSetup: TAction;
+    ActPrintPreview: TAction;
     ActPrint: TAction;
     ActFeatures: TAction;
     ActProtect: TAction;
@@ -210,6 +212,10 @@ type
     MnuOpen: TMenuItem;
     MnuSave: TMenuItem;
     MnuSaveAs: TMenuItem;
+    MnuPrintSep: TMenuItem;
+    MnuPrinterSetup: TMenuItem;
+    MnuPageSetup: TMenuItem;
+    MnuPrintPreview: TMenuItem;
     MnuPrint: TMenuItem;
     MnuSampleFeatures: TMenuItem;
     MnuSep1: TMenuItem;
@@ -573,6 +579,7 @@ type
     { The actions' record of the rich edit, and how many times it had asked when the boxes
       were last filled from it. }
     FBoxesAt: Integer;
+    FPrinter: TTyRichEditPrinter;
     { The same for the table's state: the caret is in a table (what the status bar shows). }
     FTableAt: Integer;
     FInTable: Boolean;
@@ -621,7 +628,7 @@ var
 implementation
 
 uses
-  Math, tyControls.Print.RichEdit, tyControls.RichEdit.Formats,
+  Math, tyControls.RichEdit.Formats,
   umarkdown, uhtmlformat, ufeaturesample;
 
 {$R *.lfm}
@@ -681,6 +688,8 @@ begin
     item.OnClick := @SkinClick;
     MnuSkin.Add(item);
   end;
+  FPrinter := TTyRichEditPrinter.Create(Self);
+  FPrinter.RichEdit := Editor;
   DlgOpen.Filter := TyRichFormatFilter(False);
   DlgSave.Filter := TyRichFormatFilter(True);
   DlgSave.OnTypeChange := @SaveTypeChange;
@@ -1019,15 +1028,17 @@ begin
 end;
 
 procedure TMainForm.ActPrintExecute(Sender: TObject);
-var
-  title: string;
 begin
   try
-    if not DlgPrint.Execute then Exit;
-    title := ExtractFileName(Editor.SourceFile);
-    if title = '' then title := rsUntitled;
-    Editor.Print(title);
-    Tell(rsPrinted);
+    FPrinter.Title := ExtractFileName(Editor.SourceFile);
+    if FPrinter.Title = '' then FPrinter.Title := rsUntitled;
+    if Sender = ActPrinterSetup then FPrinter.PrinterSetup
+    else if Sender = ActPageSetup then FPrinter.PageSetup
+    else if Sender = ActPrintPreview then
+    begin
+      if FPrinter.Preview then Tell(rsPrinted);
+    end
+    else if FPrinter.Print then Tell(rsPrinted);
   except
     on E: Exception do Tell(Format(rsPrintFailed, [E.Message]));
   end;

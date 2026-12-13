@@ -24,6 +24,10 @@
         <UnitName Value="tyControls.Print.RichEdit"/>
       </Item>
       <Item>
+        <Filename Value="source/print/tyControls.Print.RichEdit.Preview.pas"/>
+        <UnitName Value="tyControls.Print.RichEdit.Preview"/>
+      </Item>
+      <Item>
         <Filename Value="source/print/tyControls.Print.StrConsts.pas"/>
         <UnitName Value="tyControls.Print.StrConsts"/>
       </Item>

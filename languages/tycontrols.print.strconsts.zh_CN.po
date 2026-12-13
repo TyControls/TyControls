@@ -9,6 +9,55 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: tycontrols.print.strconsts.rsprninvalidrange
+#, object-pascal-format
+msgid "Page range is outside this document (1 to %d)."
+msgstr "页码超出范围，请输入 1 到 %d 之间的页码。"
+
+#: tycontrols.print.strconsts.rsprnpreviewtitle
+msgid "Print Preview"
+msgstr "打印预览"
+
+#: tycontrols.print.strconsts.rsprnfitpage
+msgid "Fit page"
+msgstr "整页"
+
+#: tycontrols.print.strconsts.rsprnfitwidth
+msgid "Fit width"
+msgstr "适合页宽"
+
+#: tycontrols.print.strconsts.rsprnnextpage
+msgid "Next page"
+msgstr "下一页"
+
+#: tycontrols.print.strconsts.rsprnpreviouspage
+msgid "Previous page"
+msgstr "上一页"
+
+#: tycontrols.print.strconsts.rsprnpagenumber
+msgid "Page number"
+msgstr "页码"
+
+#: tycontrols.print.strconsts.rsprnprintaction
+msgid "Print..."
+msgstr "打印…"
+
+#: tycontrols.print.strconsts.rsprnprinteraction
+msgid "Printer Setup..."
+msgstr "打印机设置…"
+
+#: tycontrols.print.strconsts.rsprnpageaction
+msgid "Page Setup..."
+msgstr "页面设置…"
+
+#: tycontrols.print.strconsts.rsprnnodevicepreview
+msgid "Preview only"
+msgstr "仅预览"
+
+#: tycontrols.print.strconsts.rsprninvalidmargins
+msgid "The margins leave no room for text. Check Page Setup."
+msgstr "页边距过大，没有空间容纳正文。请检查页面设置。"
+
 #: tycontrols.print.strconsts.rsprnbusy
 msgid "A print job is already in progress."
 msgstr "已有打印任务在进行。"

@@ -25,6 +25,19 @@ resourcestring
   rsPrnMarginsMmSection   = 'Margins (millimeters)';
   rsPrnMarginsInSection   = 'Margins (inches)';
   rsPrnPreviewSection     = 'Preview';
+  // --- RichEdit print preview ---
+  rsPrnInvalidRange = 'Page range is outside this document (1 to %d).';
+  rsPrnPreviewTitle = 'Print Preview';
+  rsPrnFitPage = 'Fit page';
+  rsPrnFitWidth = 'Fit width';
+  rsPrnNextPage = 'Next page';
+  rsPrnPreviousPage = 'Previous page';
+  rsPrnPageNumber = 'Page number';
+  rsPrnPrintAction = 'Print...';
+  rsPrnPrinterAction = 'Printer Setup...';
+  rsPrnPageAction = 'Page Setup...';
+  rsPrnNoDevicePreview = 'Preview only';
+  rsPrnInvalidMargins = 'The margins leave no room for text. Check Page Setup.';
   // --- Printer rows ---
   rsPrnName      = 'Name:';
   rsPrnStatus    = 'Status:';

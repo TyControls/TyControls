@@ -723,11 +723,6 @@ object MainForm: TMainForm
     Left = 200
     Top = 160
   end
-  object DlgPrint: TTyPrintDialog
-    Options = [poWarning]
-    Left = 200
-    Top = 220
-  end
   object Actions: TActionList
     Left = 280
     Top = 160
@@ -751,6 +746,25 @@ object MainForm: TMainForm
       Hint = 'Save'
       ShortCut = 16467
       OnExecute = ActSaveExecute
+    end
+    object ActPrinterSetup: TAction
+      Category = 'File'
+      Caption = 'Printer Setup...'
+      Hint = 'Choose a printer, paper and orientation'
+      OnExecute = ActPrintExecute
+    end
+    object ActPageSetup: TAction
+      Category = 'File'
+      Caption = 'Page Setup...'
+      Hint = 'Set page margins, paper and orientation'
+      OnExecute = ActPrintExecute
+    end
+    object ActPrintPreview: TAction
+      Category = 'File'
+      Caption = 'Print Pre&view...'
+      Hint = 'Preview the document before printing'
+      ShortCut = 16497
+      OnExecute = ActPrintExecute
     end
     object ActPrint: TAction
       Category = 'File'
@@ -1401,6 +1415,18 @@ object MainForm: TMainForm
       end
       object MnuSaveAs: TMenuItem
         Action = ActSaveAs
+      end
+      object MnuPrintSep: TMenuItem
+        Caption = '-'
+      end
+      object MnuPrinterSetup: TMenuItem
+        Action = ActPrinterSetup
+      end
+      object MnuPageSetup: TMenuItem
+        Action = ActPageSetup
+      end
+      object MnuPrintPreview: TMenuItem
+        Action = ActPrintPreview
       end
       object MnuPrint: TMenuItem
         Action = ActPrint
