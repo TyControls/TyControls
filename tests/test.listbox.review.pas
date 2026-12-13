@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Types, Graphics, Forms, Controls, LCLType, LCLIntf, StdCtrls,
   fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
-  tyControls.Types, tyControls.Base, tyControls.ScrollBar,
+  tyControls.Types, tyControls.Base, tyControls.ScrollBar, tyControls.Controller,
   tyControls.ListBox, tyControls.CheckListBox, tyControls.ValueListEditor,
   tyControls.FontListBox, tyControls.OfficeListBox;
 
@@ -66,6 +66,7 @@ type
     { and beside them }
     procedure TestDisabledCanvasComesWithTheDimmedColours;
     procedure TestDisabledDefaultGroundIsDimmed;
+    procedure TestDisabledGroundWithoutABaseMixesTowardsTheSurface;
     procedure TestHeadersTravelWithTheirRows;
     procedure TestHeadersDoNotSurviveClearOrAssign;
     procedure TestAHeaderReadsUncheckedWhateverObjectsSays;
@@ -506,6 +507,55 @@ begin
   finally Bmp.Free; end;
   AssertTrue(Format('the disabled ground (%.6x) is paler than the enabled one (%.6x)', [dis, en]),
     Red(dis) + Green(dis) + Blue(dis) > Red(en) + Green(en) + Blue(en) + 60);
+end;
+
+{ #541: with no parent ground and no ground of its own, a disabled list's rows were mixed towards
+  a hard-coded white. The base is the theme's --surface (two of them, so the base is seen to
+  follow the token). Drawn onto black so that "towards white" cannot pass for either. }
+procedure TListBoxReviewTest.TestDisabledGroundWithoutABaseMixesTowardsTheSurface;
+const
+  RULES = 'TyListBox { color: #000000; border-width: 0px; padding: 0px; } ' +
+    'TyListBox:disabled { opacity: 0.5; } ' +
+    'TyListItem { padding: 2px; border-radius: 0px; } ' +
+    'TyListItem:active { background: #0000FF; color: #FFFFFF; }';
+var
+  ctl: TTyStyleController;
+  l: TRvList;
+  Bmp: TBitmap;
+
+  function Ground(const ACss: string): TColor;
+  begin
+    ctl.LoadThemeCss(ACss);
+    Bmp.Canvas.Brush.Color := clBlack;
+    Bmp.Canvas.FillRect(0, 0, 100, 24);
+    l.DefaultDrawItem(Bmp.Canvas, 0, Rect(0, 0, 100, 24), [odSelected]);
+    Result := ColorToRGB(Bmp.Canvas.Pixels[95, 12]);
+  end;
+
+var
+  c: TColor;
+begin
+  ctl := TTyStyleController.Create(nil);
+  l := TRvList.Create(nil);      // no parent: there is no parent ground to mix towards
+  Bmp := TBitmap.Create;
+  try
+    l.Controller := ctl;
+    l.Font.PixelsPerInch := 96;
+    l.Items.Add('Alpha');
+    l.Enabled := False;
+    Bmp.PixelFormat := pf32bit;
+    Bmp.SetSize(100, 24);
+    c := Ground(':root { --surface: #00FF00; } ' + RULES);
+    AssertTrue(Format('mixed towards the theme''s green surface (%.6x)', [c]),
+      (Red(c) < 40) and (Green(c) > 90) and (Blue(c) > 90));
+    c := Ground(':root { --surface: #FF0000; } ' + RULES);
+    AssertTrue(Format('and towards a red one when the surface is red (%.6x)', [c]),
+      (Red(c) > 90) and (Green(c) < 40) and (Blue(c) > 90));
+  finally
+    Bmp.Free;
+    l.Free;
+    ctl.Free;
+  end;
 end;
 
 procedure TListBoxReviewTest.TestHeadersTravelWithTheirRows;

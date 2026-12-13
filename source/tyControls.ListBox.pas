@@ -405,6 +405,15 @@ type
       above it, Exchange, Move, a sort (Sorted, Sort, CustomSort). A row added by Add, Insert or
       Assign, or after Clear, has 0. TTyCheckListBox keeps its header flag here. }
     property RowTag[AIndex: Integer]: PtrInt read GetRowTag write SetRowTag;
+    { #541: True when Items := ASource is to leave each row that stays (by position) the
+      Objects[] word and RowTag it had -- the rows' own states, where a descendant keeps them.
+      The default is False: a list box's Objects[] are the application's and come from the
+      source, nil included, as TStrings.Assign has them. }
+    function KeepsRowStatesOnAssign(ASource: TStrings): Boolean; virtual;
+    { The list box whose Items AStrings is, or nil for any other TStrings. }
+    function ItemsOwner(AStrings: TStrings): TTyCustomListBox;
+    { True when Items := ASource.Items is to bring ASource's RowTag words with its rows. }
+    function TakesRowTagsFrom(ASource: TTyCustomListBox): Boolean; virtual;
     { --- the parts of one row ----------------------------------------------------------
       RenderTo fills a row's background and calls PaintItemContent, which is these three in
       turn: PaintItemChrome paints what the box keeps for itself even when the row is
@@ -892,20 +901,78 @@ begin
   Result := FItems;
 end;
 
+function TTyCustomListBox.KeepsRowStatesOnAssign(ASource: TStrings): Boolean;
+begin
+  Result := False;
+end;
+
+function TTyCustomListBox.ItemsOwner(AStrings: TStrings): TTyCustomListBox;
+begin
+  if AStrings is TTyListBoxItems then
+    Result := TTyListBoxItems(AStrings).FBox
+  else
+    Result := nil;
+end;
+
+function TTyCustomListBox.TakesRowTagsFrom(ASource: TTyCustomListBox): Boolean;
+begin
+  Result := False;
+end;
+
 procedure TTyCustomListBox.SetItems(const AValue: TStrings);
 var
-  wasIndex: Integer;
+  wasIndex, i: Integer;
+  keep: Boolean;
+  objs: array of TObject;
+  tags: array of PtrInt;
+  caps: array of string;
+  carry: TTyItemCarry;
+  src: TTyCustomListBox;
 begin
   { Rows handed over as Items are not virtual rows: back to the non-virtual twin of the
     Style, as VCL's SetItems does, and the assignment below fills the list. }
   if FStyle = lbVirtual then SetStyle(lbStandard)
   else if FStyle = lbVirtualOwnerDraw then SetStyle(lbOwnerDrawFixed);
   wasIndex := FItemIndex;
+  keep := (AValue <> nil) and (AValue <> FItems) and KeepsRowStatesOnAssign(AValue);
+  if keep then
+  begin
+    SetLength(objs, FItems.Count);
+    SetLength(tags, FItems.Count);
+    SetLength(caps, FItems.Count);
+    for i := 0 to FItems.Count - 1 do
+    begin
+      objs[i] := FItems.Objects[i];
+      tags[i] := GetRowTag(i);
+      caps[i] := FItems[i];
+    end;
+  end;
   // Drive the assignment ourselves; suppress the per-mutation ItemsChanged hook
   // so we do the clamping/selection bookkeeping exactly once below.
   FSuppressItemsChanged := True;
   try
     FItems.Assign(AValue);
+    if keep then
+    begin
+      { Each row is matched to the row it was: by caption first (duplicates pair off in
+        order), by position where the caption is new -- an insert or a delete leaves every
+        other row its state, a rename in place keeps it (TyCarryItems). }
+      carry := TyCarryItems(caps, FItems);
+      for i := 0 to High(carry) do
+        if carry[i] >= 0 then
+        begin
+          FItems.Objects[i] := objs[carry[i]];
+          if tags[carry[i]] <> 0 then SetRowTag(i, tags[carry[i]]);
+        end;
+    end
+    else
+    begin
+      { The row tags of a list of the same kind come with its rows (Assign copied Objects). }
+      src := ItemsOwner(AValue);
+      if (src <> nil) and (src <> Self) and TakesRowTagsFrom(src) then
+        for i := 0 to FItems.Count - 1 do
+          if src.GetRowTag(i) <> 0 then SetRowTag(i, src.GetRowTag(i));
+    end;
     // TStringList.Assign copies the source's Sorted flag, which would silently
     // drop our Sorted state. Re-apply it so an externally-set list stays sorted.
     if FItems.Sorted <> FSorted then
@@ -3027,6 +3094,10 @@ var
 
   function Dim(C: TTyColor): TTyColor;
   begin
+    { No base at all (alpha 0): the colour stays and only its alpha drops, as EndPaint dims
+      the box when it has no opaque base (TyApplyStyleOpacity). }
+    if TyAlphaOf(base) = 0 then
+      Exit(TyRGBA(TyRedOf(C), TyGreenOf(C), TyBlueOf(C), (TyAlphaOf(C) * a + 127) div 255));
     Result := TyRGBA(
       (TyRedOf(C) * a + TyRedOf(base) * (255 - a) + 127) div 255,
       (TyGreenOf(C) * a + TyGreenOf(base) * (255 - a) + 127) div 255,
@@ -3054,9 +3125,12 @@ begin
   if (tpOpacity in bs.Present) and (bs.Opacity < 1) then
   begin
     a := Round(bs.Opacity * 255);
+    { #541: with no parent ground and none of its own, the theme's surface -- the ground the
+      box stands on -- and not a colour of our own; a theme without one leaves base at 0. }
     if not TyResolveParentBg(Self, base) then
-      if tpBackground in bs.Present then base := bs.Background.Color
-      else base := TyRGBA(255, 255, 255, 255);
+      if (tpBackground in bs.Present) and (TyAlphaOf(bs.Background.Color) > 0) then
+        base := bs.Background.Color
+      else base := StyleColor('--surface', TyRGBA(0, 0, 0, 0));
     s.TextColor := Dim(s.TextColor);
     s.Background.Color := Dim(s.Background.Color);
   end;

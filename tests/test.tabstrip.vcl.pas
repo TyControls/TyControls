@@ -242,6 +242,7 @@ type
     FSet: TVclTabSet;
     FFreed: Integer;
     FChanges, FPins: Integer;
+    FCountAtChange: Integer;
     procedure Build;
     procedure Changed(Sender: TObject);
     procedure PinClicked(Sender: TObject; AIndex: Integer);
@@ -274,6 +275,12 @@ type
     procedure BatchedEditsCoalesceSelectionChanges;
     procedure SortedFindUsesTheLiveItems;
     procedure CollectionExchangeCarriesTheSelection;
+    procedure AssignedItemsDoNotShareOwnedObjects;
+    procedure AssigningItemsWithADisabledFirstRepairsOnce;
+    procedure ReplacingSortedTabsHonoursDuplicates;
+    procedure AnInsertOutOfRangeSaysSoInTheRtlWords;
+    procedure OwnedObjectsSurviveEitherSetGoingFirst;
+    procedure AssigningEmptyOrUnselectableItems;
     procedure SelectAllAndSelCountSkipHiddenTabs;
     procedure AFormStoresTheItemsAndNotTheStrings;
     procedure AFormWrittenWithTabsStringsStillLoads;
@@ -1899,6 +1906,7 @@ end;
 procedure TTabItemsTest.Changed(Sender: TObject);
 begin
   Inc(FChanges);
+  if FSet <> nil then FCountAtChange := FSet.TabItems.Count;
 end;
 
 procedure TTabItemsTest.PinClicked(Sender: TObject; AIndex: Integer);
@@ -2498,6 +2506,191 @@ begin
   CheckEquals(2, FSet.TabIndex, 'the index follows its item');
   CheckTrue(FSet.TabItems[FSet.TabIndex] = item, 'the selected item stays selected');
   CheckEquals(1, FChanges, 'the selection change is reported once');
+end;
+
+procedure TTabItemsTest.AssignedItemsDoNotShareOwnedObjects;
+var
+  other: TVclTabSet;
+  shared, own: TCountedObject;
+begin
+  Build;
+  TStringList(FSet.Tabs).OwnsObjects := True;
+  shared := Counted;
+  FSet.Tabs.Objects[0] := shared;
+  { #540: a target that owns its objects does not take the source's: two owners of one
+    object free it twice. }
+  other := TVclTabSet.Create(FForm);
+  other.Parent := FForm;
+  TStringList(other.Tabs).OwnsObjects := True;
+  other.TabItems := FSet.TabItems;
+  CheckEquals('A', other.TabItems[0].Caption, 'the items were copied');
+  CheckNull(other.Tabs.Objects[0], 'an owning target has no object for a copied item');
+  own := Counted;
+  other.Tabs.Objects[1] := own;
+  other.TabItems[1].Assign(FSet.TabItems[0]);
+  CheckEquals('A', other.TabItems[1].Caption, 'one item assigned');
+  CheckSame(own, other.Tabs.Objects[1], 'and it keeps the object it owns');
+  other.Free;
+  CheckEquals(1, FFreed, 'the target freed only its own object');
+  CheckSame(shared, FSet.Tabs.Objects[0], 'the source still has its object');
+  { A target that does not own objects keeps pointing at the source's, as TStringList.Assign. }
+  other := TVclTabSet.Create(FForm);
+  other.Parent := FForm;
+  other.TabItems := FSet.TabItems;
+  CheckSame(shared, other.Tabs.Objects[0], 'a target that owns nothing shares the pointer');
+  other.Free;
+  CheckEquals(1, FFreed, 'and does not free it');
+  FreeAndNil(FForm);
+  FSet := nil;
+  CheckEquals(2, FFreed, 'the source frees its object once');
+end;
+
+procedure TTabItemsTest.AssigningItemsWithADisabledFirstRepairsOnce;
+var
+  src: TVclTabSet;
+begin
+  Build;
+  src := TVclTabSet.Create(FForm);
+  src.Parent := FForm;
+  src.TabItems.Add.Caption := 'S0';
+  src.TabItems.Add.Caption := 'S1';
+  src.TabItems.Add.Caption := 'S2';
+  src.TabItems[0].Enabled := False;
+  FChanges := 0;
+  FCountAtChange := -1;
+  FSet.TabItems := src.TabItems;
+  CheckEquals('S0,S1,S2,', Caps, 'the items were assigned');
+  CheckEquals(1, FSet.TabIndex, 'the selection moves off the disabled tab, as disabling it would');
+  CheckEquals(1, FChanges, 'one change');
+  CheckEquals(3, FCountAtChange, 'told when every item is in place');
+end;
+
+procedure TTabItemsTest.ReplacingSortedTabsHonoursDuplicates;
+var
+  strings: TStringList;
+  sl: TStringList;
+  raised: Boolean;
+begin
+  Build;
+  strings := TStringList(FSet.Tabs);
+  strings.Clear;
+  strings.Sorted := True;
+  CheckTrue(strings.Duplicates = dupIgnore, 'a sorted list ignores duplicates by default');
+  strings.Add('A');
+  strings.Add('A');
+  CheckEquals(1, strings.Count, 'Add ignores the duplicate');
+  strings.Text := 'B' + LineEnding + 'A' + LineEnding + 'B';
+  CheckEquals('A,B,', Caps, 'Text ignores it too');
+  sl := TStringList.Create;
+  try
+    sl.Add('C'); sl.Add('C'); sl.Add('D');
+    strings.Assign(sl);
+    CheckEquals('C,D,', Caps, 'and Assign');
+    strings.Duplicates := dupError;
+    raised := False;
+    try
+      strings.Text := 'E' + LineEnding + 'E';
+    except
+      on EStringListError do raised := True;
+    end;
+    CheckTrue(raised, 'dupError refuses the duplicate in Text');
+    strings.Duplicates := dupAccept;
+    strings.Text := 'F' + LineEnding + 'F';
+    CheckEquals('F,F,', Caps, 'dupAccept keeps both');
+  finally
+    sl.Free;
+  end;
+end;
+
+function TranslateListIndexError(Name, Value: AnsiString; Hash: Longint; Arg: Pointer): AnsiString;
+begin
+  if SameText(Copy(Name, Length(Name) - Length('.slistindexerror') + 1, MaxInt), '.slistindexerror') then
+    Result := PAnsiString(Arg)^
+  else
+    Result := '';
+end;
+
+procedure TTabItemsTest.AnInsertOutOfRangeSaysSoInTheRtlWords;
+var
+  msg, xlated, original: string;
+begin
+  Build;
+  { #540: the message is the RTL's resourcestring, so a translated program says it in its own
+    language. Translate it here and see the translation come out. }
+  xlated := 'translated index %d';
+  original := 'List index (%d) out of bounds';
+  SetUnitResourceStrings('rtlconsts', @TranslateListIndexError, @xlated);
+  try
+    msg := '';
+    try
+      FSet.Tabs.Insert(9, 'Z');
+    except
+      on E: Exception do msg := E.Message;
+    end;
+  finally
+    SetUnitResourceStrings('rtlconsts', @TranslateListIndexError, @original);
+  end;
+  CheckEquals('translated index 9', msg, 'the RTL''s list index message');
+end;
+
+{ #540 (the review's probe): each set frees only its own objects, whichever goes first, and
+  re-assigning or clearing frees nothing that is not the target's. }
+procedure TTabItemsTest.OwnedObjectsSurviveEitherSetGoingFirst;
+var
+  other: TVclTabSet;
+  s0: TCountedObject;
+begin
+  Build;
+  TStringList(FSet.Tabs).OwnsObjects := True;
+  s0 := Counted;
+  FSet.Tabs.Objects[0] := s0;
+  other := TVclTabSet.Create(FForm);
+  other.Parent := FForm;
+  TStringList(other.Tabs).OwnsObjects := True;
+  other.TabItems.Add.Caption := 'x';
+  other.TabItems.Add.Caption := 'y';
+  other.Tabs.Objects[0] := Counted;
+  other.Tabs.Objects[1] := Counted;
+  other.TabItems := FSet.TabItems;
+  CheckEquals(2, FFreed, 'target frees its own two on assign');
+  other.TabItems := FSet.TabItems;
+  CheckEquals(2, FFreed, 're-assign frees nothing more');
+  other.Tabs.Objects[2] := Counted;
+  other.TabItems.Clear;
+  CheckEquals(3, FFreed, 'clear frees the target''s own');
+  other.TabItems := FSet.TabItems;
+  other.Free;
+  CheckEquals(3, FFreed, 'freeing the target first leaves the source''s');
+  CheckSame(s0, FSet.Tabs.Objects[0], 'source still holds it');
+  other := TVclTabSet.Create(FForm);
+  other.Parent := FForm;
+  TStringList(other.Tabs).OwnsObjects := True;
+  other.TabItems := FSet.TabItems;
+  FreeAndNil(FSet);
+  CheckEquals(4, FFreed, 'source frees s0 once');
+  other.Free;
+  CheckEquals(4, FFreed, 'target frees nothing');
+  FreeAndNil(FForm);
+end;
+
+procedure TTabItemsTest.AssigningEmptyOrUnselectableItems;
+var
+  src: TVclTabSet;
+begin
+  Build;
+  src := TVclTabSet.Create(FForm);
+  src.Parent := FForm;
+  FChanges := 0;
+  FSet.TabItems := src.TabItems;   // empty
+  CheckEquals(-1, FSet.TabIndex, 'empty: no selection');
+  CheckEquals(1, FChanges, 'empty: one change');
+  src.TabItems.Add.Caption := 'S0';
+  src.TabItems[0].Enabled := False;
+  FSet.TabIndex := -1;
+  FChanges := 0;
+  FSet.TabItems := src.TabItems;
+  CheckEquals(-1, FSet.TabIndex, 'none selected stays none');
+  CheckEquals(0, FChanges, 'no change when nothing selected');
 end;
 
 procedure TTabItemsTest.SelectAllAndSelCountSkipHiddenTabs;

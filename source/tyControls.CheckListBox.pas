@@ -88,6 +88,13 @@ type
     procedure PaintItemDefault(P: TTyPainter; const ARect: TRect; AIndex: Integer;
       const AStyle: TTyStyleSet); override;
     function ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet; override;
+    { #541: in the form designer, lines assigned to Items (the IDE's Items editor hands over
+      its memo's) leave each row that stays the states the row menu gave it -- check, grey,
+      header, disabled -- matched by caption, then by position. Another check list's Items
+      brings that list's states, defaults and headers included. At run time Items := a list
+      starts fresh, as LCL's TCheckListBox does. }
+    function KeepsRowStatesOnAssign(ASource: TStrings): Boolean; override;
+    function TakesRowTagsFrom(ASource: TTyCustomListBox): Boolean; override;
     { Header rows are captions: never selected, stepped over by the keys -- the same rule
       TTyOfficeListBox's group rows follow. }
     function RowSelectable(AIndex: Integer): Boolean; override;
@@ -609,6 +616,19 @@ begin
       is never the selection. Its band is the look. }
     Result := Result - [tysHover, tysActive] + [tysNormal];
   end;
+end;
+
+function TTyCustomCheckListBox.KeepsRowStatesOnAssign(ASource: TStrings): Boolean;
+begin
+  { By what the source is, not by whether it happens to carry objects: a check list whose
+    rows are all at their defaults has none, and still hands over its (default) states. }
+  Result := (csDesigning in ComponentState)
+    and not (ItemsOwner(ASource) is TTyCustomCheckListBox);
+end;
+
+function TTyCustomCheckListBox.TakesRowTagsFrom(ASource: TTyCustomListBox): Boolean;
+begin
+  Result := ASource is TTyCustomCheckListBox;   // its header flags
 end;
 
 function TTyCustomCheckListBox.RowSelectable(AIndex: Integer): Boolean;

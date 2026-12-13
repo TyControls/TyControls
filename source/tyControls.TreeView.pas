@@ -848,6 +848,14 @@ type
     function  NodeContentRect: TRect;
     { Visible height of the node area in logical pixels. }
     function  NodeViewHeight: Integer;
+    { #542: AViewPx device px of node area as a logical height, measured the way the rows are
+      drawn -- each row scaled on its own (MulDiv per row), the first one cut by the offset --
+      so that scrolled to the end, the last row's bottom is inside the viewport. One division
+      of AViewPx disagrees with the sum of rounded rows at 125/150/175/250 %. }
+    function  LogicalViewHeight(AViewPx: Integer): Integer;
+    { The same measurement up from AStart (its row at the viewport's bottom): the logical
+      height of the rows from AStart up that fit in AViewPx device px. }
+    function  LogicalViewHeightFrom(AStart: PTyTreeNode; AViewPx: Integer): Integer;
     function  GetScrolledTop: Integer;
     procedure SetScrolledTop(AValue: Integer);
     function  GetScrolledLeft: Integer;
@@ -3131,9 +3139,18 @@ begin
   if (info <> nil) and NodeHintsInUse then
   begin
     CR := ContentRect;
+    { Outside the rows' area there is no node: the header band and the padding over it, the
+      padding at either side and below (#542), each is one place with the tree's own hint --
+      a band from edge to edge, not a pixel at the pointer that has LCL ask again at every
+      move. The scrollbars are controls of their own and answer for themselves. }
     if info^.CursorPos.Y < CR.Top then
-      { The header band (and the padding over it): no node, one place, the tree's own hint. }
-      info^.CursorRect := Rect(CR.Left, 0, CR.Right, CR.Top)
+      info^.CursorRect := Rect(0, 0, Max(ClientWidth, CR.Right), CR.Top)
+    else if info^.CursorPos.Y >= CR.Bottom then
+      info^.CursorRect := Rect(0, CR.Bottom, Max(ClientWidth, CR.Right), Max(ClientHeight, CR.Bottom + 1))
+    else if info^.CursorPos.X < CR.Left then
+      info^.CursorRect := Rect(0, CR.Top, CR.Left, CR.Bottom)
+    else if info^.CursorPos.X >= CR.Right then
+      info^.CursorRect := Rect(CR.Right, CR.Top, Max(ClientWidth, CR.Right + 1), CR.Bottom)
     else
     begin
       node := GetNodeAtPoint(info^.CursorPos.X, info^.CursorPos.Y, part, col);
@@ -3727,10 +3744,10 @@ var
   n:       PTyTreeNode;
   accTop:  Integer;
   viewTop: Integer;      // viewport top in absolute coords = -FOffsetY (logical)
-  viewBot: Integer;      // viewport bottom in absolute coords (logical)
   viewH:   Integer;      // logical viewport height
   nodeTop: Integer;
   minOff:  Integer;
+  alignTop: Integer;     // the offset that bottom-aligns the node
 begin
   if (Node = nil) or (Node = FRoot) then Exit;
 
@@ -3754,20 +3771,25 @@ begin
   // Logical, like FOffsetY / FRangeY / NodeHeight, and below the header band.
   viewH   := NodeViewHeight;
   viewTop := -FOffsetY;
-  viewBot := viewTop + viewH;
 
   if nodeTop < viewTop then
   begin
     // Node is above the viewport — scroll up so node is at the top.
     FOffsetY := -nodeTop;
   end
-  else if nodeTop + Integer(Node^.NodeHeight) > viewBot then
-  begin
-    // Node is below the viewport — scroll down so the bottom of the node is at the bottom.
-    FOffsetY := -(nodeTop + Integer(Node^.NodeHeight) - viewH);
-  end
   else
-    Exit;   // already in view — nothing to do
+  begin
+    { #542: the offset that puts the node's bottom on the viewport's, measured up from the
+      node with the paint's per-row rounding -- the rows above IT, not the rows at the end of
+      the tree that viewH was measured on, which may be of another height. }
+    alignTop := nodeTop + Integer(Node^.NodeHeight)
+      - LogicalViewHeightFrom(Node, ContentRect.Height);
+    if viewTop < alignTop then
+      // Node is below the viewport — scroll down so the bottom of the node is at the bottom.
+      FOffsetY := -alignTop
+    else
+      Exit;   // already in view — nothing to do
+  end;
 
   // Clamp FOffsetY to [-(FRangeY - viewH), 0]
   minOff := viewH - FRangeY;
@@ -3875,7 +3897,7 @@ begin
     quantities accumulated by RenderTo via P.Scale — the X axis is already
     correct and must remain device throughout). }
   viewHPx := NodeContentRect.Height;
-  viewH := Max(0, Int64(viewHPx) * 96 div PPI);
+  viewH := LogicalViewHeight(viewHPx);
   viewW := ClientWidth;                      // device viewport width (X axis)
   contH := ContentHeight;
 
@@ -3887,7 +3909,7 @@ begin
   if wantVScroll then viewW := viewW - SBThick;
   wantHScroll := (FRangeX > viewW)
     and (FScrollBars in [ssHorizontal, ssBoth, ssAutoHorizontal, ssAutoBoth]);
-  if wantHScroll then viewH := Max(0, Int64(viewHPx - SBThick) * 96 div PPI);
+  if wantHScroll then viewH := LogicalViewHeight(viewHPx - SBThick);
   if (not wantVScroll) and (contH > viewH) then
   begin
     wantVScroll := True;
@@ -5951,31 +5973,32 @@ begin
 end;
 
 { GetPreviousVisibleNoInit: reverse screen-order predecessor (no init).
-  Walk to the previous sibling's last expanded descendant, or to the parent. }
+  The nearest SHOWN earlier sibling's last shown descendant (through expanded nodes), or, when
+  every earlier sibling is hidden, the parent. #542: it used to give up (nil) when the earlier
+  siblings were hidden, so Up from such a child went nowhere and a walk up the screen stopped. }
 function TTyCustomTreeView.GetPreviousVisibleNoInit(Node: PTyTreeNode): PTyTreeNode;
 var
-  prev: PTyTreeNode;
+  c: PTyTreeNode;
 begin
   if Node = nil then begin Result := nil; Exit; end;
 
-  // Try the previous sibling (then go down into its last expanded descendant)
-  if Node^.PrevSibling <> nil then
+  Result := Node^.PrevSibling;
+  while (Result <> nil) and not (nsVisible in Result^.States) do
+    Result := Result^.PrevSibling;
+  if Result <> nil then
   begin
-    Result := Node^.PrevSibling;
-    // Descend into the last expanded child chain
+    { down into its last shown child, as long as it is expanded }
     while (nsExpanded in Result^.States) and (Result^.LastChild <> nil) do
-      Result := Result^.LastChild;
-    // skip invisible (shouldn't happen in normal trees, but be safe)
-    while (Result <> nil) and not (nsVisible in Result^.States) do
     begin
-      prev := Result^.PrevSibling;
-      if prev <> nil then Result := prev
-      else begin Result := nil; Break; end;
+      c := Result^.LastChild;
+      while (c <> nil) and not (nsVisible in c^.States) do c := c^.PrevSibling;
+      if c = nil then Break;
+      Result := c;
     end;
     Exit;
   end;
 
-  // No previous sibling — go to parent (unless parent is root)
+  // No shown previous sibling — go to parent (unless parent is root)
   Result := Node^.Parent;
   if (Result = nil) or (Result = FRoot) or (Result = PTyTreeNode(Self)) then
     Result := nil;
@@ -10130,7 +10153,63 @@ function TTyCustomTreeView.NodeViewHeight: Integer;
 begin
   { ContentRect already excludes the header, padding and visible scrollbars.
     Round down so the logical viewport fits in the available device pixels. }
-  Result := Max(0, Int64(ContentRect.Height) * 96 div Font.PixelsPerInch);
+  Result := LogicalViewHeight(ContentRect.Height);
+end;
+
+function TTyCustomTreeView.LogicalViewHeight(AViewPx: Integer): Integer;
+var
+  n, c: PTyTreeNode;
+begin
+  if (AViewPx <= 0) or (Font.PixelsPerInch = 96) then Exit(Max(0, AViewPx));
+  { The last row in screen order: the last shown root, then down its last shown children while
+    expanded. Hidden siblings at the end are stepped over here, once per call. }
+  n := FRoot^.LastChild;
+  while (n <> nil) and not (nsVisible in n^.States) do n := n^.PrevSibling;
+  if n <> nil then
+    while (nsExpanded in n^.States) and (n^.LastChild <> nil) do
+    begin
+      c := n^.LastChild;
+      while (c <> nil) and not (nsVisible in c^.States) do c := c^.PrevSibling;
+      if c = nil then Break;
+      n := c;
+    end;
+  Result := LogicalViewHeightFrom(n, AViewPx);
+end;
+
+function TTyCustomTreeView.LogicalViewHeightFrom(AStart: PTyTreeNode; AViewPx: Integer): Integer;
+var
+  PPI, accPx, accLog, h, d, need, s: Integer;
+  n: PTyTreeNode;
+begin
+  PPI := Font.PixelsPerInch;
+  if AViewPx <= 0 then Exit(0);
+  if PPI = 96 then Exit(AViewPx);
+  { Walk up from AStart in screen order, adding each row's device height as the paint loop
+    adds it, until the viewport is full. }
+  n := AStart;
+  accPx := 0;
+  accLog := 0;
+  while (n <> nil) and (nsVisible in n^.States) do
+  begin
+    h := n^.NodeHeight;
+    d := MulDiv(h, PPI, 96);
+    if accPx + d > AViewPx then
+    begin
+      { This row is the first on screen, cut at the top by S logical px. RenderTo puts it at
+        -MulDiv(S) and its bottom at d - MulDiv(S): the smallest S that keeps the rows below
+        it inside the viewport. }
+      need := accPx + d - AViewPx;
+      s := Int64(need) * 96 div PPI;
+      while (s < h) and (MulDiv(s, PPI, 96) < need) do Inc(s);
+      while (s > 0) and (MulDiv(s - 1, PPI, 96) >= need) do Dec(s);
+      Exit(accLog + h - s);
+    end;
+    Inc(accPx, d);
+    Inc(accLog, h);
+    n := GetPreviousVisibleNoInit(n);
+  end;
+  { Every row fits: what is left of the viewport is empty space, by plain conversion. }
+  Result := accLog + Int64(AViewPx - accPx) * 96 div PPI;
 end;
 
 function TTyCustomTreeView.GetBottomItem: PTyTreeNode;
