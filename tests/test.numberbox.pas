@@ -199,6 +199,10 @@ begin
   Check('((4))', 4);
   Check('(1.5+0.5)*(3-1)', 4);
   Check(' 12 * ( 2 + 1 ) ', 36);
+  Check('1 + 2', 3);
+  Check('- 3 * 2', -6);
+  Check('2 * - 3', -6);
+  Check('( 1 + 2 ) * 3', 9);
   Check('7', 7);
   Check('100/(2*(3+2))', 10);
   Check('0.1*3', 0.3);
@@ -232,6 +236,13 @@ begin
   Refuse('1e400');
   Refuse('(1e400)');
   Refuse('1e308*1e10');
+  { #537: a space between two numbers is no operator. }
+  Refuse('1 2+1');
+  Refuse('1 2');
+  Refuse('(1 2)*3');
+  Refuse('1.5 .5');
+  Refuse('1e3 4');
+  Refuse('1'#9'2');
 end;
 
 procedure TNumberBoxTest.TestOperatorsAreTypedOnlyWithAcceptExpressions;

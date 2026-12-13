@@ -317,6 +317,31 @@ begin
   end;
 end;
 
+{ #537. Whether blanks stand between two parts of numbers ('1 2', '1e3 4', '1 .5'): the blanks are
+  taken out before the expression is read, and those would join into one number. Blanks around an
+  operator or a parenthesis are fine. }
+function SpaceSplitsANumber(const S: string): Boolean;
+const
+  cNumberChars = ['0'..'9', '.', 'e', 'E'];
+var
+  i, j: Integer;
+begin
+  Result := False;
+  i := 2;
+  while i <= Length(S) do
+  begin
+    if (S[i] in [' ', #9]) and (S[i - 1] in cNumberChars) then
+    begin
+      j := i;
+      while (j <= Length(S)) and (S[j] in [' ', #9]) do Inc(j);
+      if (j <= Length(S)) and (S[j] in cNumberChars) then Exit(True);
+      i := j;
+    end
+    else
+      Inc(i);
+  end;
+end;
+
 function TyEvalNumberExpr(const AExpr: string; out AValue: Double): Boolean;
 var
   s, inner: string;
@@ -326,6 +351,7 @@ var
 begin
   Result := False;
   AValue := 0;
+  if SpaceSplitsANumber(AExpr) then Exit;   // #537: '1 2' is no 12
   s := StringReplace(StringReplace(AExpr, ' ', '', [rfReplaceAll]), #9, '', [rfReplaceAll]);
   fs := DefaultFormatSettings;
   fs.DecimalSeparator := '.';
