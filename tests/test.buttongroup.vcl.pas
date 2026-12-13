@@ -617,12 +617,27 @@ begin
   AssertTrue('for the button''s rectangle', info.CursorRect = Rect(80, 0, 160, 30));
   info.HintStr := G.Hint;
   info.CursorPos := Point(20, 15);
+  info.CursorRect := G.ClientRect;   // what LCL starts with: the control
   G.Perform(CM_HINTSHOW, 0, LPARAM(@info));
   AssertEquals('a button with no hint leaves the group''s', 'the group', info.HintStr);
+  { #538: the group's hint is one answer for every button without its own, so it does not
+    reopen per button: its rectangle reaches the nearest button that has one. }
+  AssertTrue('the group''s, left of bee', info.CursorRect = Rect(0, 0, 80, 30));
+  info.CursorPos := Point(200, 15);
+  info.CursorRect := G.ClientRect;
+  G.Perform(CM_HINTSHOW, 0, LPARAM(@info));
+  AssertTrue('the group''s, right of bee', info.CursorRect = Rect(160, 0, 240, 30));
+  G.Buttons[1].Hint := '';
+  info.CursorRect := G.ClientRect;
+  G.Perform(CM_HINTSHOW, 0, LPARAM(@info));
+  AssertTrue('no button with its own: the whole bar', info.CursorRect = Rect(0, 0, 240, 30));
+  info.CursorPos := Point(20, 15);
   G.ButtonOptions := G.ButtonOptions - [gboShowCaptions];
   info.HintStr := G.Hint;
+  info.CursorRect := G.ClientRect;
   G.Perform(CM_HINTSHOW, 0, LPARAM(@info));
   AssertEquals('without captions the caption is the hint', 'a', info.HintStr);
+  AssertTrue('for the button''s rectangle', info.CursorRect = Rect(0, 0, 80, 30));
 end;
 
 procedure TButtonGroupVclTest.TestHotButtonEvent;

@@ -351,6 +351,9 @@ type
     procedure EditorExit(Sender: TObject);
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
     procedure WMLButtonUp(var Message: TLMLButtonUp); message LM_LBUTTONUP;
+    { The text a hint over row AItem of group AGroup (-1 = its header) shows of its own; ''
+      when the panel's own hint is the answer there. }
+    function RowHintText(AGroup, AItem: Integer): string;
     { Is the row a drag picked up still where it was, by its IDs, and still available? }
     function DragSourceIntact: Boolean;
     procedure SetCollapsed(AValue: Boolean);
@@ -2774,32 +2777,55 @@ end;
 procedure TTyCustomListGroupPanel.CMHintShow(var Message: TLMessage);
 var
   info: PHintInfo;
-  g, it: Integer;
+  g, it, i, bw: Integer;
   txt: string;
-  shown: Boolean;
+  parts: TTyListGroupParts;
+  r: TRect;
 begin
   inherited;
   info := PHintInfo(Message.LParam);
   if info = nil then Exit;
-  if not RowAt(info^.CursorPos.X, info^.CursorPos.Y, g, it) then Exit;
-  if (g < 0) or (g >= FGroups.Count) then Exit;
-  if it < 0 then
+  txt := '';
+  if RowAt(info^.CursorPos.X, info^.CursorPos.Y, g, it) then txt := RowHintText(g, it);
+  if txt <> '' then
   begin
-    txt := FGroups[g].Hint;
-    shown := not FCollapsed;
-    if (txt = '') and not shown then txt := FGroups[g].Caption;
+    info^.HintStr := Forms.GetShortHint(txt);
+    { The rectangle ends where the answer would change, so the next row asks again. }
+    info^.CursorRect := RowRect(g, it);
+    Exit;
+  end;
+  { The panel's own hint (#538): one answer for every row without a hint of its own, so it is
+    not reopened per row. Its rectangle stops only at the rows that have one. }
+  parts := BuildLayout(Font.PixelsPerInch, LayoutWidth);
+  bw := MulDiv(CurrentStyle.BorderWidth, Font.PixelsPerInch, 96);
+  for i := 0 to High(parts) do
+    if (parts[i].Kind in [lgpHeader, lgpItem])
+       and (RowHintText(parts[i].GroupIndex, parts[i].ItemIndex) <> '') then
+    begin
+      r := parts[i].Rect;
+      Types.OffsetRect(r, 0, bw - FScrollOffset);
+      TyHintRectAvoid(info^.CursorRect, r, info^.CursorPos);
+    end;
+end;
+
+function TTyCustomListGroupPanel.RowHintText(AGroup, AItem: Integer): string;
+begin
+  Result := '';
+  if (AGroup < 0) or (AGroup >= FGroups.Count) then Exit;
+  if AItem < 0 then
+  begin
+    Result := FGroups[AGroup].Hint;
+    if (Result = '') and FCollapsed then Result := FGroups[AGroup].Caption;
   end
   else
   begin
-    if FGroups[g].Items[it].Kind <> lgikItem then Exit;
-    txt := FGroups[g].Items[it].Hint;
+    if AItem >= FGroups[AGroup].Items.Count then Exit;
+    if FGroups[AGroup].Items[AItem].Kind <> lgikItem then Exit;
+    Result := FGroups[AGroup].Items[AItem].Hint;
     { A caption that is not drawn -- the rail, or ShowCaptions off -- is the hint. }
-    shown := FShowCaptions and not FCollapsed;
-    if (txt = '') and not shown then txt := FGroups[g].Items[it].Caption;
+    if (Result = '') and not (FShowCaptions and not FCollapsed) then
+      Result := FGroups[AGroup].Items[AItem].Caption;
   end;
-  if txt <> '' then info^.HintStr := Forms.GetShortHint(txt);
-  { The rectangle ends where the answer would change, so the next row asks again. }
-  info^.CursorRect := RowRect(g, it);
 end;
 
 procedure TTyCustomListGroupPanel.WMLButtonUp(var Message: TLMLButtonUp);

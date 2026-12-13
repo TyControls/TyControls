@@ -333,6 +333,7 @@ var
     info := Default(THintInfo);
     info.HintControl := P;
     info.HintStr := P.Hint;
+    info.CursorRect := P.ClientRect;   // what LCL starts with: the control
     info.CursorPos := Point(X, Y);
     P.Perform(CM_HINTSHOW, 0, LPARAM(@info));
     Result := info.HintStr;
@@ -347,6 +348,16 @@ begin
   AssertTrue('for its row', info.CursorRect = Rect(0, 50, 200, 74));
   AssertEquals('a header''s own', 'second', HintAt(100, 110));
   AssertEquals('none: the panel''s', 'panel', HintAt(100, 30));
+  { #538: the panel's own hint is one answer for every row without its own, so it does not
+    reopen per row: its rectangle reaches the nearest row that has one. }
+  AssertTrue('the panel''s, above b', info.CursorRect = Rect(0, 0, 200, 50));
+  AssertEquals('panel', HintAt(100, 160));
+  AssertTrue('the panel''s, below G1''s header', info.CursorRect = Rect(0, 124, 200, 200));
+  P.Groups[0].Items[1].Hint := '';
+  P.Groups[1].Hint := '';
+  AssertEquals('panel', HintAt(100, 30));
+  AssertTrue('no row with its own: the whole panel', info.CursorRect = Rect(0, 0, 200, 200));
+  P.Groups[0].Items[1].Hint := 'about b';
   P.ShowCaptions := False;
   AssertEquals('captions hidden: the caption', 'a', HintAt(100, 30));
 end;

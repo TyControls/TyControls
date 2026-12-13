@@ -256,6 +256,9 @@ type
     procedure ScrollBarChange(Sender: TObject);
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
     procedure WMLButtonUp(var Message: TLMLButtonUp); message LM_LBUTTONUP;
+    { The text a hint over button AIndex shows of its own: its Hint, else (no captions shown)
+      its caption; '' when the bar's own hint is the answer there. }
+    function ButtonHintText(AIndex: Integer): string;
   protected
     function GetStyleTypeKey: string; override;
     { Applies an ItemIndex that was read before its Items. }
@@ -531,6 +534,11 @@ function TyButtonGroupLayout(ACount, AWidthPx, AHeightPx, AButtonW, AButtonH: In
 { The index of the first cell of ALayout that holds APt; -1 = none. PURE. }
 function TyButtonGroupHitTest(const ALayout: TTyRectArray; const APt: TPoint): Integer;
 
+{ Shrinks ARect, which holds APt, until it no longer overlaps AAvoid: of the four parts of ARect
+  beside AAvoid, the largest that still holds APt. A hint's CursorRect for the control's own
+  hint, kept clear of the parts that have hints of their own (#538). PURE. }
+procedure TyHintRectAvoid(var ARect: TRect; const AAvoid: TRect; const APt: TPoint);
+
 implementation
 
 uses
@@ -631,6 +639,30 @@ begin
   for i := 0 to High(ALayout) do
     if PtInRect(ALayout[i], APt) then Exit(i);
   Result := -1;
+end;
+
+procedure TyHintRectAvoid(var ARect: TRect; const AAvoid: TRect; const APt: TPoint);
+var
+  cand: array[0..3] of TRect;
+  best, area, i: Integer;
+  r: TRect;
+begin
+  if not IntersectRect(r, ARect, AAvoid) then Exit;
+  cand[0] := Rect(ARect.Left, ARect.Top, AAvoid.Left, ARect.Bottom);     // left of it
+  cand[1] := Rect(AAvoid.Right, ARect.Top, ARect.Right, ARect.Bottom);   // right of it
+  cand[2] := Rect(ARect.Left, ARect.Top, ARect.Right, AAvoid.Top);       // above it
+  cand[3] := Rect(ARect.Left, AAvoid.Bottom, ARect.Right, ARect.Bottom); // below it
+  best := -1;
+  area := -1;
+  for i := 0 to 3 do
+    if PtInRect(cand[i], APt)
+       and ((cand[i].Right - cand[i].Left) * (cand[i].Bottom - cand[i].Top) > area) then
+    begin
+      best := i;
+      area := (cand[i].Right - cand[i].Left) * (cand[i].Bottom - cand[i].Top);
+    end;
+  if best >= 0 then ARect := cand[best]
+  else ARect := Rect(APt.X, APt.Y, APt.X + 1, APt.Y + 1);   // APt inside AAvoid: ask again on any move
 end;
 
 { ---- TTyButtonGroupActionLink ---- }
@@ -2046,22 +2078,36 @@ end;
 procedure TTyCustomButtonGroup.CMHintShow(var Message: TLMessage);
 var
   info: PHintInfo;
-  idx: Integer;
+  idx, i: Integer;
   txt: string;
 begin
   inherited;
   info := PHintInfo(Message.LParam);
   if info = nil then Exit;
   idx := IndexOfButtonAt(info^.CursorPos.X, info^.CursorPos.Y);
-  if (idx < 0) or (idx >= Count) then Exit;
-  txt := FButtons[idx].Hint;
+  txt := '';
+  if (idx >= 0) and (idx < Count) then txt := ButtonHintText(idx);
+  if txt <> '' then
+  begin
+    info^.HintStr := Forms.GetShortHint(txt);
+    { The rectangle ends where the answer would change, so moving onto another button asks
+      again. }
+    info^.CursorRect := GetButtonRect(idx);
+    Exit;
+  end;
+  { The bar's own hint (#538): one answer for every button without a hint of its own, so it
+    is not reopened per button. Its rectangle stops only at the buttons that have one. }
+  for i := 0 to Count - 1 do
+    if ButtonHintText(i) <> '' then
+      TyHintRectAvoid(info^.CursorRect, GetButtonRect(i), info^.CursorPos);
+end;
+
+function TTyCustomButtonGroup.ButtonHintText(AIndex: Integer): string;
+begin
+  Result := FButtons[AIndex].Hint;
   { Without captions the caption is the hint, as VCL's button group does. }
-  if (txt = '') and not (gboShowCaptions in FButtonOptions) then
-    txt := FButtons[idx].Caption;
-  if txt <> '' then info^.HintStr := Forms.GetShortHint(txt);
-  { The rectangle ends where the answer would change, so moving onto another button asks
-    again. }
-  info^.CursorRect := GetButtonRect(idx);
+  if (Result = '') and not (gboShowCaptions in FButtonOptions) then
+    Result := FButtons[AIndex].Caption;
 end;
 
 { ---- measuring ---- }
