@@ -107,10 +107,6 @@ implementation
 const
   BtnW = 44;
   BtnH = 28;
-  { Where the test form (never shown, but with a window) sits on the screen: far enough from
-    the work area's left edge for a card wider than the button to open to either side. }
-  FormX = 600;
-  FormY = 100;
 
 { ---- TCardHeadless ---- }
 
@@ -193,6 +189,9 @@ end;
 { ---- fixture ---- }
 
 procedure TColorToolButtonTest.SetUp;
+var
+  work: TRect;
+  anchor: TPoint;
 begin
   FLog := TStringList.Create;
   FApplied := clBlack;
@@ -200,12 +199,19 @@ begin
   FExecColor := clBlack;
   FForm := TForm.CreateNew(nil);
   FForm.BorderStyle := bsNone;
-  FForm.SetBounds(FormX, FormY, 400, 300);
+  FForm.SetBounds(0, 0, 400, 300);
   FBtn := TColorTool.Create(FForm);
   FBtn.Parent := FForm;
   FBtn.Caption := 'A';
   FBtn.SetBounds(10, 10, BtnW, BtnH);
   FBtn.HandleNeeded;   // the button drops its card through ShowFor once it has a window
+  { ShowFor uses the button's screen coordinates, which can include pending
+    bounds on a never-shown form. Centre that anchor in the work area so
+    neither placement has to clamp the palette against a screen edge. }
+  work := Screen.WorkAreaRect;
+  anchor := FBtn.ClientToScreen(Point(0, 0));
+  FForm.SetBounds(FForm.Left + work.Left + (work.Width - BtnW) div 2 - anchor.X,
+    FForm.Top + work.Top + work.Height div 8 - anchor.Y, FForm.Width, FForm.Height);
   FBtn.OnApplyColor := @LogApply;
   FBtn.OnChange := @LogChange;
   FBtn.OnClick := @LogClick;

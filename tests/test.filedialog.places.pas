@@ -1715,6 +1715,9 @@ end;
 procedure TFileDialogPlacesTest.TheFolderTreeOnRequest;
 begin
   Build;
+  { GetTempDir can be below a hidden ancestor, e.g. AppData on Windows.
+    Request a tree that can actually reach the test directory. }
+  FForm.Options := FForm.Options + [ofForceShowHidden];
   FForm.LeftPane := fdpFolderTree;
   AssertNotNull('the tree', FForm.ShellTree);
   AssertTrue(FForm.ShellTree.Visible);
@@ -1936,6 +1939,7 @@ procedure TFileDialogPlacesTest.ChoosingInTheTreeGoesThere;
 begin
   Dir('sub');
   Build;
+  FForm.Options := FForm.Options + [ofForceShowHidden];
   FForm.LeftPane := fdpFolderTree;
   AssertTrue(FForm.ShellTree.SelectPath(FTemp + PathDelim + 'sub'));
   AssertEquals('the list went along', FTemp + PathDelim + 'sub', ChompPathDelim(FForm.CurrentDirectory));
@@ -2503,6 +2507,7 @@ var
   treeNode: PTyTreeNode;
 begin
   newDir := Dir('target');
+  FDialog.Options := FDialog.Options + [ofForceShowHidden];
   Build(True, fdpFolderTree);
   FForm.Show;
   CheckWatch;
