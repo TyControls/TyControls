@@ -156,6 +156,8 @@ type
     procedure TestAllowHalfChangedShowsTheFieldAgain;
     procedure TestValueSetFromCodeIsAnEdit;
     procedure TestValueSetFromCodeIsRefusedLikeAClick;
+    procedure TestAHalfStarIsStoredAsTheFieldHoldsIt;
+    procedure TestArrowsStepWholeStarsOnAnIntegerField;
   end;
 
 implementation
@@ -1088,6 +1090,73 @@ begin
   FFix.DS.Edit;
   Stars.Value := 1;
   AssertEquals('the record in edit: taken', 1, BoundField.AsFloat, 0);
+end;
+
+{ #529: the stars show what the field stores. A click on the left half of the third star is
+  2.5 with halves, 3 without; a field of whole numbers stores 2.5 as 3 (half away from zero,
+  as the number edits), and the stars then show 3. Mutation: ChangeValue without
+  TyDBStoredNumber -- the integer field gets 2 (Round's even star) and the stars stay at 2.5. }
+procedure TDBRatingTest.TestAHalfStarIsStoredAsTheFieldHoldsIt;
+
+  procedure Check(const AField: string; AHalf: Boolean; AExpected: Double);
+  var
+    f: TField;
+    what: string;
+  begin
+    what := AField + BoolToStr(AHalf, ' with halves', ' whole');
+    if FFix.DS.State in dsEditModes then FFix.DS.Post;
+    Stars.AllowHalf := AHalf;
+    Bind(AField);
+    GoRow(1);
+    f := FFix.DS.FieldByName(AField);
+    FFix.DS.Edit;
+    f.Clear;
+    FFix.DS.Post;
+    AssertEquals(what + ': setup, no stars', '0.0', Shown);
+    TChoiceInput(FCtl).MouseDown(mbLeft, [ssLeft], (Stars.ClientWidth * 5) div (2 * Stars.Count) - 1, 10);
+    TChoiceInput(FCtl).MouseUp(mbLeft, [], (Stars.ClientWidth * 5) div (2 * Stars.Count) - 1, 10);
+    AssertEquals(what + ': stored', AExpected, f.AsFloat, 0.0001);
+    AssertEquals(what + ': the stars show it', AExpected, Stars.Value, 0.0001);
+    FFix.DS.Post;
+    AssertEquals(what + ': still after the post', AExpected, Stars.Value, 0.0001);
+  end;
+
+begin
+  Check('Qty', True, 3);
+  Check('Qty', False, 3);
+  Check('Stars', True, 2.5);
+  Check('Stars', False, 3);
+  Check('Price', True, 2.5);
+  Check('Price', False, 3);
+end;
+
+{ #529: on a field of whole numbers a half step could not be stored -- Left from 3 would be
+  2.5, stored as 3 again, and the stars would never go down. The arrows step whole stars
+  there; on a float field they keep the half step. }
+procedure TDBRatingTest.TestArrowsStepWholeStarsOnAnIntegerField;
+begin
+  Stars.AllowHalf := True;
+  Bind('Qty');
+  GoRow(1);
+  FFix.DS.Edit;
+  FFix.DS.FieldByName('Qty').AsInteger := 3;
+  FFix.DS.Post;
+  AssertEquals('setup', 3, Stars.Value, 0);
+  EnterControl;
+  Key(VK_LEFT);
+  AssertEquals('Left: one star down', 2, Stars.Value, 0);
+  AssertEquals('stored', 2, FFix.DS.FieldByName('Qty').AsInteger);
+  Key(VK_RIGHT);
+  Key(VK_RIGHT);
+  AssertEquals('Right twice: two up', 4, Stars.Value, 0);
+  AssertEquals('stored', 4, FFix.DS.FieldByName('Qty').AsInteger);
+  FFix.DS.Post;
+  Bind('Stars');
+  FFix.DS.Edit;
+  BoundField.AsFloat := 3;
+  FFix.DS.Post;
+  Key(VK_LEFT);
+  AssertEquals('a float field keeps the half step', 2.5, BoundField.AsFloat, 0.0001);
 end;
 
 initialization
