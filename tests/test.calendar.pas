@@ -6,7 +6,7 @@ uses
   fpcunit, testregistry,
   Translations,          // TPOFile — drive the name-source seam the way a real catalogue does
   BGRABitmap, BGRABitmapTypes,
-  tyControls.Types, tyControls.Controller, tyControls.Base,
+  tyControls.Types, tyControls.Controller, tyControls.Painter, tyControls.Base,
   tyControls.Calendar, tyControls.DateTimePicker, tyControls.StrConsts;
 
 type
@@ -53,6 +53,7 @@ type
     procedure TestClassicSizeIsUnchanged;
     procedure TestModernIsRoomierThanClassic;
     procedure TestControlDefaultAndHostSizeAgree;
+    procedure TestWeekNumbersKeepTheClassicSize;
   end;
 
   TCalendarGeomTest = class(TTestCase)
@@ -366,6 +367,146 @@ begin
     AssertEquals('host popup width matches the control default', cal.Width, sz.cx);
     AssertEquals('host popup height matches the control default', cal.Height, sz.cy);
   finally cal.Free; end;
+end;
+
+procedure TCalendarSizeTest.TestWeekNumbersKeepTheClassicSize;
+{ #546: the weekday-name floor widens a day column only when a name does not fit it. With week
+  numbers on, "Wed" (about 27 px) sits in a 30 px classic column: it fits, so the box is the one
+  classic always gave (240 / 300 / 360 wide), whatever the PPI or week-number setting. The
+  English and French names fit on any machine; how much room they leave depends on the font, so
+  a third set is made to measure: names that fit the week-number column with less than the floor's
+  air beside them -- the case that grew the box by a pixel or ten. Long names that do not fit
+  still widen the box, and then every name fits its column. }
+const
+  EN: array[1..7] of string = ('Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat');
+  FR: array[1..7] of string = ('dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.');
+  LONG: array[1..7] of string = ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
+    'Friday', 'Saturday');
+  PPIS: array[0..2] of Integer = (96, 120, 144);
+var
+  savedFmt: TFormatSettings;
+  savedSrc: TTyDateTimeNameSource;
+  lang, i, k, wk, ppi, colW, nameW, weight: Integer;
+  cal: TTyCalendar;
+  host: TForm;
+  sz: TSize;
+  r: TRect;
+  st: TTyStyleSet;
+  bmp: TBGRABitmap;
+  tag, tight: string;
+  tights: Integer;
+
+  { A name ABOUT 2 px narrower than the classic week-number column at APPI: it fits, with less
+    air than the floor's 2 x --pad-tight. '' when no word of these letters lands there. }
+  function TightName(APPI: Integer): string;
+  const
+    ABC = 'Wmeail.';
+  var
+    col, best: Integer;
+
+    procedure Try_(const S: string);
+    var
+      w, c: Integer;
+    begin
+      if best = 0 then Exit;
+      if S <> '' then
+      begin
+        w := bmp.TextSize(S).cx;
+        if w > col then Exit;   // longer words only get wider
+        if (w >= col - 3) and (w <= col - 1) and (Abs(w - (col - 2)) < best) then
+        begin
+          best := Abs(w - (col - 2));
+          Result := S;
+        end;
+      end;
+      if Length(S) < 6 then
+        for c := 1 to Length(ABC) do Try_(S + ABC[c]);
+    end;
+
+  begin
+    Result := '';
+    best := MaxInt;
+    col := (MulDiv(TyCalendarClassicW, APPI, 96) - MulDiv(24, APPI, 96)) div 7;
+    TyConfigureTextFont(bmp, st.FontName, st.FontSize, weight, APPI);
+    Try_('');
+  end;
+
+begin
+  TyDefaultController.Density := tdClassic;
+  savedFmt := DefaultFormatSettings;
+  savedSrc := TyDateTimeNameSource;
+  TyDateTimeNameSource := dnLocale;
+  st := TyDefaultController.Model.ResolveStyle('TyCalendarWeekday', '', [tysNormal]);
+  if st.FontSize <= 0 then
+    st.FontSize := TyDefaultController.Model.ResolveStyle('TyCalendar', '', []).FontSize;
+  if st.FontSize <= 0 then st.FontSize := TyFallbackFontSize;
+  weight := TyDefaultController.Model.ResolveStyle('TyCalendar', '', []).FontWeight;
+  if weight <= 0 then weight := 400;
+  bmp := TBGRABitmap.Create(1, 1);
+  tights := 0;
+  try
+    for lang := 0 to 3 do
+      for k := 0 to High(PPIS) do
+        for wk := 0 to 1 do
+        begin
+          ppi := PPIS[k];
+          tag := Format('lang %d, %d ppi, week numbers %d: ', [lang, ppi, wk]);
+          if lang = 3 then
+          begin
+            { Where the font's widths step past the window there is no such name at this PPI. }
+            tight := TightName(ppi);
+            if tight = '' then Continue;
+            Inc(tights);
+          end;
+          for i := 1 to 7 do
+            case lang of
+              0: DefaultFormatSettings.ShortDayNames[i] := EN[i];
+              1: DefaultFormatSettings.ShortDayNames[i] := FR[i];
+              2: DefaultFormatSettings.ShortDayNames[i] := LONG[i];
+            else
+              DefaultFormatSettings.ShortDayNames[i] := tight;
+            end;
+          host := TForm.CreateNew(nil);
+          cal := TTyCalendar.Create(host);
+          try
+            { As on a form: the font at the screen's PPI, the size asked at the target PPI -- the
+              way the drop-down and LCL's scaling ask it. }
+            cal.Parent := host;
+            cal.FirstDayOfWeek := wdMonday;
+            cal.Date := EncodeDate(2026, 12, 16);
+            if wk = 1 then
+              cal.DisplaySettings := cal.DisplaySettings + [dsShowWeekNumbers]
+            else
+              cal.DisplaySettings := cal.DisplaySettings - [dsShowWeekNumbers];
+            sz := cal.PreferredSize(ppi);
+            if lang <> 2 then
+              AssertEquals(tag + 'width', MulDiv(TyCalendarClassicW, ppi, 96), sz.cx)
+            else
+            begin
+              AssertTrue(tag + 'long names widen the box (' + IntToStr(sz.cx) + ')',
+                sz.cx > MulDiv(TyCalendarClassicW, ppi, 96));
+              if ppi <> cal.Font.PixelsPerInch then Continue;   // laid out at the font's PPI
+              cal.SetBounds(0, 0, sz.cx, sz.cy);
+              r := cal.DayItemRect(EncodeDate(2026, 12, 16));
+              colW := r.Right - r.Left;
+              TyConfigureTextFont(bmp, st.FontName, st.FontSize, weight, ppi);
+              for i := 1 to 7 do
+              begin
+                nameW := bmp.TextSize(LONG[i]).cx;
+                AssertTrue(Format('%s"%s" is %d px in a %d px column', [tag, LONG[i], nameW, colW]),
+                  nameW <= colW);
+              end;
+            end;
+          finally
+            host.Free;
+          end;
+        end;
+    AssertTrue('setup: a name that just fits at one PPI at least', tights > 0);
+  finally
+    bmp.Free;
+    DefaultFormatSettings := savedFmt;
+    TyDateTimeNameSource := savedSrc;
+  end;
 end;
 
 procedure TCalendarGeomTest.TestWeekdayOrderMonday;

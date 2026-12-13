@@ -2411,20 +2411,33 @@ end;
 function TTyCustomCalendar.PreferredSize(APPI: Integer): TSize;
 var
   logical: TSize;
-  col, wk, need: Integer;
+  col, wk, need, gaps, have, air: Integer;
 begin
   logical := TyCalendarSizeForLayout(ActiveController, FWeeksInView, FMonthColumns, FMonthRows);
   Result.cx := MulDiv(logical.cx, APPI, 96);
   Result.cy := MulDiv(logical.cy, APPI, 96);
   { A day column is never narrower than the weekday name over it. The modern box squares
     the cell on --row-height, and the modern font fills it: 周一 ... ran edge to edge, so the
-    weekday row read as one word. The floor is measured, from the names the row will draw. }
+    weekday row read as one word. The floor is measured, from the names the row will draw.
+    #546: the names have their air in the day columns of the box itself; the week numbers then
+    take their column out of the day columns, as they always did in classic, and the floor
+    widens the box for them only where a name would no longer fit at all. "Wed" keeps its air
+    in a 34 px classic column and fits the 30 px one beside the week numbers, so the box stays
+    the one it always was -- widening there moved classic sizes by a pixel at 96 PPI and by ten
+    at 120. }
   col := WeekdayColumnFloor(APPI);
   if col > 0 then
   begin
     if dsShowWeekNumbers in FDisplaySettings then wk := MulDiv(24, APPI, 96) else wk := 0;
-    need := FMonthColumns * (wk + 7 * col) + (FMonthColumns - 1) * PanelGap(APPI);
-    if need > Result.cx then Result.cx := need;
+    gaps := (FMonthColumns - 1) * PanelGap(APPI);
+    air := 2 * MulDiv(ActiveController.Metric('--pad-tight', 2), APPI, 96);
+    { The day column of a panel of this box, without the week numbers and (CalcLayout's) with. }
+    have := (Result.cx - gaps) div FMonthColumns;
+    if (col > have div 7) or (col - air > (have - wk) div 7) then
+    begin
+      need := FMonthColumns * (wk + 7 * col) + gaps;
+      if need > Result.cx then Result.cx := need;
+    end;
   end;
 end;
 
