@@ -241,6 +241,11 @@ win over the theme:
 --treeview-margin: 10px; --treeview-icon-gap: 6px;
 ```
 
+When you open `StyleOverride` in the Object Inspector, the lists of properties and tokens
+on the right reflect the selected control. For example, a tree lists `--treeview-margin`
+and a button omits it. The controller's stylesheet keeps the full lists. You can still
+type custom variables, and the editor preserves existing declarations.
+
 The `--` declarations in a control's `StyleOverride` are also variables for the block's other
 declarations, e.g. `--w: 2px; border-width: var(--w);`. A value that does not evaluate (a wrong
 unit, an undefined variable) has no effect and the theme's value stands. For a token that takes a

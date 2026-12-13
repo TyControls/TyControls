@@ -166,6 +166,7 @@ uses
   test.imagename,
   test.css.catalog,
   test.css.addons,
+  test.design.cssreference,
   test.controller.styleoverride,
   test.tabsheet,
   test.pagecontrol,
