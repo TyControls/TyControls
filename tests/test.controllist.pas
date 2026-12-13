@@ -93,6 +93,8 @@ type
     procedure TestOnEnableControlIsPerItemAndRestored;
     procedure TestSelectedItemIsFilledAndLabelTakesItsInk;
     procedure TestPaintingLeavesTheTemplateUnchanged;
+    procedure TestRvDesktopFontLabel;
+    procedure TestPaintedLabelsStillHearTheirFonts;
     procedure TestSelectionColorsAreTokenViews;
     procedure TestItemColorIsATokenView;
     procedure TestDisabledItemIsFaded;
@@ -1096,6 +1098,92 @@ begin
   L.Font.Size := 8;
   AssertEquals('the list font reaches the TTyLabel', 8, tl.Font.Size);
   AssertEquals('the list font reaches the TLabel', 8, ll.Font.Size);
+end;
+
+procedure TControlListTest.TestRvDesktopFontLabel;
+var
+  L: TCLProbe;
+  ll: TLabel;
+  tl: TTyLabel;
+  s1, s2, a1, a2: string;
+begin
+  L := NewList(300, 300);
+  L.ItemHeight := 50;
+  L.ItemCount := 5;
+  ll := TLabel.Create(FForm);
+  ll.Name := 'LL';
+  ll.Caption := 'WWWW';
+  ll.AutoSize := False;
+  ll.SetBounds(170, 5, 100, 40);
+  L.AddControlToItem(ll);
+  tl := TTyLabel.Create(FForm);
+  tl.Name := 'TL';
+  tl.Controller := FCtl;
+  tl.Caption := 'WWWW';
+  tl.SetBounds(60, 5, 100, 40);
+  L.AddControlToItem(tl);
+  L.ItemSelectionOptions.SelectedFontColor := clLime;
+  s1 := Format('TLabel PF=%s DF=%s name=%s size=%d h=%d | TTyLabel PF=%s DF=%s name=%s size=%d',
+    [BoolToStr(TParentFontAccess(ll).ParentFont, True), BoolToStr(TParentFontAccess(ll).DesktopFont, True),
+     ll.Font.Name, ll.Font.Size, ll.Font.Height,
+     BoolToStr(TParentFontAccess(tl).ParentFont, True), BoolToStr(TParentFontAccess(tl).DesktopFont, True),
+     tl.Font.Name, tl.Font.Size]);
+  a1 := StreamText(ll) + StreamText(tl);
+  L.ItemIndex := 0;
+  Shot(L).Free;
+  s2 := Format('TLabel PF=%s DF=%s name=%s size=%d h=%d | TTyLabel PF=%s DF=%s name=%s size=%d',
+    [BoolToStr(TParentFontAccess(ll).ParentFont, True), BoolToStr(TParentFontAccess(ll).DesktopFont, True),
+     ll.Font.Name, ll.Font.Size, ll.Font.Height,
+     BoolToStr(TParentFontAccess(tl).ParentFont, True), BoolToStr(TParentFontAccess(tl).DesktopFont, True),
+     tl.Font.Name, tl.Font.Size]);
+  a2 := StreamText(ll) + StreamText(tl);
+  AssertEquals('flags/font after a selected paint', s1, s2);
+  AssertEquals('stream', a1, a2);
+end;
+
+{ #530. Red when a label painted in a row's ink is left deaf afterwards: its font no longer
+  tells it of a change (OnChange not hooked back), its parent's font no longer reaches it
+  (WindowProc not given back), or the paint moved or resized an AutoSize label. The list keeps
+  the default font, as most lists do. }
+procedure TControlListTest.TestPaintedLabelsStillHearTheirFonts;
+var
+  L: TCLProbe;
+  ll: TLabel;
+  tl: TTyLabel;
+  rl, rt: TRect;
+begin
+  L := NewList(300, 300);
+  L.ItemHeight := 50;
+  L.ItemCount := 5;
+  ll := TLabel.Create(FForm);
+  ll.Caption := 'WWWW';
+  ll.AutoSize := True;
+  ll.SetBounds(170, 5, 100, 40);
+  L.AddControlToItem(ll);
+  tl := TTyLabel.Create(FForm);
+  tl.Controller := FCtl;
+  tl.Caption := 'WWWW';
+  tl.AutoSize := True;
+  tl.SetBounds(60, 5, 100, 40);
+  L.AddControlToItem(tl);
+  L.ItemSelectionOptions.SelectedFontColor := clLime;
+  L.ItemSelectionOptions.HotFontColor := clLime;
+  L.ItemIndex := 0;
+  L.Move(L.ItemCentre(2).X, L.ItemCentre(2).Y);
+  Shot(L).Free;   // lays the AutoSize labels out
+  rl := ll.BoundsRect;
+  rt := tl.BoundsRect;
+  Shot(L).Free;
+  AssertTrue('the TLabel kept its bounds', ll.BoundsRect = rl);
+  AssertTrue('the TTyLabel kept its bounds', tl.BoundsRect = rt);
+  L.Font.Size := 11;
+  AssertEquals('the list font still reaches the TLabel', 11, ll.Font.Size);
+  AssertEquals('the list font still reaches the TTyLabel', 11, tl.Font.Size);
+  AssertTrue('TLabel still takes the list font', TParentFontAccess(ll).ParentFont);
+  ll.Font.Color := clRed;
+  AssertFalse('the TLabel hears its own font again', TParentFontAccess(ll).ParentFont);
+  tl.Font.Color := clRed;
+  AssertFalse('the TTyLabel hears its own font again', TParentFontAccess(tl).ParentFont);
 end;
 
 { Red when a SelectionOptions colour is not written to / read from its token, or not drawn. }

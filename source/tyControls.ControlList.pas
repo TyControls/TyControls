@@ -1870,34 +1870,87 @@ begin
 end;
 
 type
+  { Stands in a label's WindowProc while the row's ink is lent to it: see LendInk. }
+  TTyInkLoanGate = class
+  private
+    FOld: TWndMethod;
+    procedure WndProc(var AMessage: TLMessage);
+  end;
+
   TTyInkLoan = record
+    Gate: TTyInkLoanGate;
     OnChange: TNotifyEvent;
+    Color: TColor;
     ParentFont, DesktopFont: Boolean;
   end;
+
+procedure TTyInkLoanGate.WndProc(var AMessage: TLMessage);
+begin
+  { A font notice about the lent colour, or about the two flags being put back, is not passed
+    on: the font is the label's own again by the time anyone could act on it, and acting on it
+    -- CM_PARENTFONTCHANGED copies the parent's font, CM_SYSFONTCHANGED the screen's -- would
+    change what the label has. Everything else (the paint itself) goes through. }
+  case AMessage.Msg of
+    CM_FONTCHANGED, CM_PARENTFONTCHANGED, CM_SYSFONTCHANGED: Exit;
+  end;
+  FOld(AMessage);
+end;
+
+{ Puts back ParentFont and DesktopFont as ALoan found them. Called with the gate in place, so
+  setting a flag sends a notice the gate swallows and the font itself is not touched. }
+procedure KeepInkLoanFlags(AControl: TControl; const ALoan: TTyInkLoan);
+begin
+  if ALoan.ParentFont <> TControlAccess(AControl).ParentFont then
+    TControlAccess(AControl).ParentFont := ALoan.ParentFont;
+  if ALoan.DesktopFont <> TControlAccess(AControl).DesktopFont then
+    TControlAccess(AControl).DesktopFont := ALoan.DesktopFont;
+end;
 
 { #530. A label in a selected or hot row is painted in the row's ink, lent to it for the paint
   through its Font.Color. Nothing of the loan may stay behind: a font change tells LCL that the
   control has a font of its own (TControl.FontChanged clears ParentFont and DesktopFont), the
-  list's font would no longer reach the label, and a form saved afterwards would carry it. Up
-  to Lazarus 4.x the font reports through OnChange, which is unhooked while the ink is lent;
-  from 5.0 TControlFont reports to its control directly, and what that cleared is put back. }
+  list's font would no longer reach the label, and a form saved afterwards would carry it.
+  Up to Lazarus 4.x the font reports through OnChange, which is unhooked while the ink is lent.
+  From 5.0 TControlFont calls the control's FontChanged directly: the two flags it cleared are
+  put back while the label's WindowProc is a gate that swallows the font notices, so neither
+  CM_FONTCHANGED nor the flags' own CM_PARENTFONTCHANGED / CM_SYSFONTCHANGED reach the label.
+  The rest of FontChanged cannot act here: the template has no parent and no window, so the
+  label's Invalidate has nothing to invalidate and its AdjustSize is delayed. The flags are
+  back before the paint too, so the label paints with the font size it has at rest. }
+procedure ReturnInk(AControl: TControl; var ALoan: TTyInkLoan); forward;
+
 procedure LendInk(AControl: TControl; AInk: TColor; out ALoan: TTyInkLoan);
 begin
+  ALoan.Color := AControl.Font.Color;
   ALoan.ParentFont := TControlAccess(AControl).ParentFont;
   ALoan.DesktopFont := TControlAccess(AControl).DesktopFont;
   ALoan.OnChange := AControl.Font.OnChange;
+  ALoan.Gate := TTyInkLoanGate.Create;
+  ALoan.Gate.FOld := AControl.WindowProc;
+  AControl.WindowProc := @ALoan.Gate.WndProc;
   AControl.Font.OnChange := nil;
-  AControl.Font.Color := AInk;
+  try
+    AControl.Font.Color := AInk;
+    KeepInkLoanFlags(AControl, ALoan);
+  except
+    ReturnInk(AControl, ALoan);
+    raise;
+  end;
 end;
 
-procedure ReturnInk(AControl: TControl; AColor: TColor; const ALoan: TTyInkLoan);
+procedure ReturnInk(AControl: TControl; var ALoan: TTyInkLoan);
 begin
-  AControl.Font.Color := AColor;
-  AControl.Font.OnChange := ALoan.OnChange;
-  if ALoan.ParentFont and not TControlAccess(AControl).ParentFont then
-    TControlAccess(AControl).ParentFont := True;
-  if ALoan.DesktopFont and not TControlAccess(AControl).DesktopFont then
-    TControlAccess(AControl).DesktopFont := True;
+  try
+    try
+      AControl.Font.Color := ALoan.Color;
+    finally
+      KeepInkLoanFlags(AControl, ALoan);
+    end;
+  finally
+    AControl.Font.OnChange := ALoan.OnChange;
+    AControl.WindowProc := ALoan.Gate.FOld;
+    FreeAndNil(ALoan.Gate);
+  end;
 end;
 
 procedure TTyCustomControlList.PaintTemplateControls(ACanvas: TCanvas; AIndex: Integer;
@@ -1939,7 +1992,7 @@ begin
         RestoreDC(dc, saved);
       end;
     finally
-      if inked then ReturnInk(c, oldColor, loan);
+      if inked then ReturnInk(c, loan);
       if c.Enabled <> wasEnabled then c.Enabled := wasEnabled;
     end;
   end;
