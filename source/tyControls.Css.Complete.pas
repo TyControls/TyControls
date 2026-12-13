@@ -45,7 +45,7 @@ function TyCssValidate(const ASource: string; ASelectorMode: Boolean): string;
 function TyCssFormat(const ASource: string): string;
 
 { Tidy ONE line in place (for format-on-line-leave): keep its leading indent, put a space after
-  ':' and none before ':' / ';', collapse internal whitespace, space before an opening brace. No newlines
+  a declaration colon and none before it or ';', collapse whitespace, space before a brace. No newlines
   added or removed -- so the editor can replace just that line, not reflow the whole document. }
 function TyCssFormatLine(const ALine: string): string;
 
@@ -155,12 +155,20 @@ begin
   end;
 end;
 
+function IsDeclarationName(const AName: string): Boolean;
+var prop: string;
+begin
+  if (Copy(AName, 1, 2) = '--') or SameText(AName, 'background-color') then Exit(True);
+  for prop in TyKnownStyleProps do
+    if SameText(prop, AName) then Exit(True);
+  Result := False;
+end;
+
 function TyCssUnknownProps(const ASource: string): string;
 var
   decls: TTyCssDeclarationArray;
-  i, j: Integer;
+  i: Integer;
   p: string;
-  known: Boolean;
 
   function BareDecls(const ASrc: string): string;
   var k, d: Integer; c: Char;
@@ -186,14 +194,7 @@ begin
   for i := 0 to High(decls) do
   begin
     if Trim(decls[i].Prop) = '' then Continue;
-    { a custom property is a variable, open by definition; a control's StyleOverride uses them
-      to set the theme tokens it reads (#98/#99) }
-    if Copy(Trim(decls[i].Prop), 1, 2) = '--' then Continue;
-    known := SameText(decls[i].Prop, 'background-color');   { the accepted alias }
-    if not known then
-      for j := 0 to High(TyKnownStyleProps) do
-        if SameText(decls[i].Prop, TyKnownStyleProps[j]) then begin known := True; Break; end;
-    if not known and
+    if not IsDeclarationName(Trim(decls[i].Prop)) and
        (Pos(LineEnding + '  ' + decls[i].Prop + LineEnding, LineEnding + Result + LineEnding) = 0) then
       Result := Result + '  ' + decls[i].Prop + LineEnding;
   end;
@@ -238,6 +239,17 @@ begin
   finally
     m.Free;
   end;
+end;
+
+{ A single line may have no braces yet, e.g. "TyButton:hover,". Space a
+  declaration's colon only, leaving selectors and colons in values alone. }
+function IsDeclarationColon(const S: string; APos: Integer): Boolean;
+var i: Integer;
+begin
+  i := APos - 1;
+  while (i > 0) and not (S[i] in ['{', '}', ';', ':', #10, #13]) do Dec(i);
+  if (i > 0) and (S[i] = ':') then Exit(False);
+  Result := IsDeclarationName(Trim(Copy(S, i + 1, APos - i - 1)));
 end;
 
 function TyCssFormat(const ASource: string): string;
@@ -289,10 +301,12 @@ begin
           Emit(';'); NewLine;
         end;
       ':':
+        if IsDeclarationColon(ASource, i) then
         begin
           if (out_ <> '') and (out_[Length(out_)] = ' ') then SetLength(out_, Length(out_) - 1);
           Emit(':'); Emit(' ');
-        end;
+        end
+        else Emit(':');
     else
       Emit(c);
     end;
@@ -322,10 +336,12 @@ begin
       #9, ' ':
         if (out_ <> '') and (out_[Length(out_)] <> ' ') then out_ := out_ + ' ';
       ':':
+        if IsDeclarationColon(body, i) then
         begin
           if (out_ <> '') and (out_[Length(out_)] = ' ') then SetLength(out_, Length(out_) - 1);
           out_ := out_ + ': ';
-        end;
+        end
+        else out_ := out_ + ':';
       ';':
         begin
           if (out_ <> '') and (out_[Length(out_)] = ' ') then SetLength(out_, Length(out_) - 1);
