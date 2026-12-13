@@ -1,4 +1,4 @@
-program richedit_example;
+program TyWordpad;
 
 {$mode objfpc}{$H+}
 
@@ -10,7 +10,7 @@ uses
 { The project resource: the XP manifest with its DPI-awareness declaration. }
 {$R *.res}
 
-function LangDir(const ACatalogue: string = 'richedit_example'): string;
+function LangDir(const ACatalogue: string = 'TyWordpad'): string;
 var Dir: string; i: Integer;
 begin
   Dir := ExtractFilePath(ExpandFileName(ParamStr(0)));
@@ -28,6 +28,7 @@ end;
 begin
   RequireDerivedFormResource := True;
   Application.Scaled := True;
+  Application.Title := 'TyWordpad';
   Application.Initialize;
   SetDefaultLang('', LangDir);
   TranslateUnitResourceStringsEx('', LangDir, 'tycontrols', 'tyControls.StrConsts');

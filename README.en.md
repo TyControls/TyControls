@@ -505,7 +505,7 @@ Build any of the 62 examples with `lazbuild examples/<group>/<name>/<project>.lp
 | [labels](examples/classic/labels/) | Link, shadow and glow labels |
 | [listbox](examples/classic/listbox/) | [`TTyListBox`](docs/controls/listbox.md): multiselect, sorting, row height, selecting and scrolling from code |
 | [memo](examples/classic/memo/) | [`TTyMemo`](docs/controls/memo.md): word wrap, read-only, undo/redo, clipboard, Tab and Enter handling, a length cap, scroll bars |
-| [richedit](examples/classic/richedit/) | A small word processor built with [`TTyRichEdit`](docs/controls/richedit.en.md), with menu and toolbar actions, a ruler, a status bar, links, bookmarks, table properties, print preview, and sample documents. It reads and writes RTF and plain text. The example also registers Markdown and HTML formats and builds help and home pages in code |
+| [richedit](examples/classic/richedit/) | TyWordpad is the [`TTyRichEdit`](docs/controls/richedit.en.md) example. It edits RTF and text, imports and exports Markdown and HTML, supports tables and print preview, and includes recent files, conflict detection and draft recovery. |
 | [menu](examples/classic/menu/) | Menu bar, enhanced context menu, plain themed menu, and rolling the window up by double-clicking the title bar |
 | [panel](examples/classic/panel/) | [`TTyPanel`](docs/controls/panel.md): nesting, caption alignment, `StyleOverride`, hints and clicks |
 | [printdialogs](examples/classic/printdialogs/) | Print, printer setup and page setup dialogs from the main package. The example sends no print job |

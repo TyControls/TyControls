@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Project-Id-Version: tycontrols-richedit_example 3.99\n"
+"Project-Id-Version: TyWordpad 3.99\n"
 "Language-Team: \n"
 "Last-Translator: \n"
 "Language: zh_CN\n"
@@ -10,14 +10,6 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 
 # --- umain.lfm captions/text/hints (msgid = the English source) ---
-
-#: tmainform.caption
-msgid "Rich edit example"
-msgstr "TTyRichEdit 示例"
-
-#: tmainform.bar.caption
-msgid "Rich edit  · TyControls"
-msgstr "富文本编辑  · TyControls"
 
 #: tmainform.fontbox.hint
 msgid "Font"
@@ -36,6 +28,7 @@ msgid "Open a document"
 msgstr "打开文档"
 
 #: tmainform.dlgsave.title
+#: umain.rssavetitle
 msgid "Save the document"
 msgstr "保存文档"
 
@@ -1500,8 +1493,8 @@ msgid "Lower by 3 pt"
 msgstr "下移 3 磅"
 
 #: tmainform.mnuoptions.caption
-msgid "Optio&ns"
-msgstr "选项(&N)"
+msgid "&Settings"
+msgstr "设置(&S)"
 
 #: tmainform.mnulimit.caption
 msgid "Text length limit..."
@@ -1579,8 +1572,8 @@ msgid "%s selected. Use the borders button to choose which edges to apply it to.
 msgstr "已选%s。请用旁边的边框按钮选择要应用的边。"
 
 #: umain.rssampleready
-msgid "Try the lock, eye and border buttons or open Options."
-msgstr "试试工具栏上的锁、眼睛和边框按钮，或打开“选项”菜单。"
+msgid "Try the lock, eye and border buttons or open Settings."
+msgstr "试试工具栏上的锁、眼睛和边框按钮，或打开“设置”菜单。"
 
 #: umain.rsprintfailed
 #, object-pascal-format
@@ -1592,8 +1585,8 @@ msgid "Document sent to the printer."
 msgstr "文档已发送到打印机。"
 
 #: ufeaturesample.rsintro
-msgid "Select text to try the Format menu. Use Options to change typing and clipboard behaviour."
-msgstr "选中文字后打开“格式”菜单，或在“选项”中调整输入和剪贴板设置。"
+msgid "Select text to try the Format menu. Change typing preferences in Settings."
+msgstr "选中文字后打开“格式”菜单，或在“设置”中调整输入选项。"
 
 #: ufeaturesample.rscharacters
 msgid "Character formatting"
@@ -1632,8 +1625,8 @@ msgid "Typing and spelling"
 msgstr "输入与拼写"
 
 #: ufeaturesample.rsspellingtip
-msgid "Correct these three words and watch the underlines disappear."
-msgstr "把这三个词改成 the、receive 和 address，波浪线就会消失。"
+msgid "Turn on sample spelling marks under File > Samples. Then correct the three words."
+msgstr "在“文件 → 示例文档”里勾选“拼写提示（示例）”，再改正这三个单词。"
 
 #: ufeaturesample.rslinktip
 msgid "Put the caret after the address and type a space to make a link."
@@ -1646,3 +1639,192 @@ msgstr "表格边框"
 #: ufeaturesample.rsbordertip
 msgid "Select cells, choose a line style and pen color on the toolbar, then choose which borders to draw."
 msgstr "选中单元格，在工具栏选线型，点画笔选颜色，再用右侧的边框按钮选择要画的边。"
+
+#: tmainform.mnurecent.caption
+msgid "Open &recent"
+msgstr "最近打开(&R)"
+
+#: tmainform.mnureload.caption
+msgid "Re&load from disk..."
+msgstr "从磁盘重新加载(&L)..."
+
+#: tmainform.mnuexport.caption
+msgid "Export a &copy..."
+msgstr "导出副本(&C)..."
+
+#: tmainform.mnurecover.caption
+msgid "Recover a &draft..."
+msgstr "恢复草稿(&D)..."
+
+#: tmainform.mnuremember.caption
+msgid "Remember recent files"
+msgstr "记住最近打开的文件"
+
+#: tmainform.mnuinterval.caption
+msgid "Save recovery copies"
+msgstr "保存恢复副本"
+
+#: tmainform.mnuminute.caption
+msgid "Every minute"
+msgstr "每分钟"
+
+#: tmainform.mnuthreeminutes.caption
+msgid "Every 3 minutes"
+msgstr "每 3 分钟"
+
+#: tmainform.mnufiveminutes.caption
+msgid "Every 5 minutes"
+msgstr "每 5 分钟"
+
+#: tmainform.mnunorecovery.caption
+msgid "Off"
+msgstr "关闭"
+
+#: tmainform.mnuassociations.caption
+msgid "File associations"
+msgstr "文件关联"
+
+#: tmainform.mnuregister.caption
+msgid "Add TyWordpad and choose defaults in Windows..."
+msgstr "添加 TyWordpad 并在 Windows 中选择默认应用..."
+
+#: tmainform.mnuunregister.caption
+msgid "Remove TyWordpad from the list..."
+msgstr "从可用应用列表移除 TyWordpad..."
+
+#: tmainform.mnuabout.caption
+msgid "&About TyWordpad..."
+msgstr "关于 TyWordpad(&A)..."
+
+#: umain.rsclearrecent
+msgid "Clear recent files"
+msgstr "清空最近打开的文件列表"
+
+#: umain.rsnorecent
+msgid "No recent files"
+msgstr "暂无最近打开的文件"
+
+#: umain.rsconfirmclear
+msgid "Clear the list of recent files? This leaves the documents on disk."
+msgstr "清空最近打开的文件列表吗？磁盘上的文件会保留。"
+
+#: umain.rsrecover
+#, object-pascal-format
+msgid "Recover the unsaved changes to \"%s\" as a new document? The original file will stay unchanged."
+msgstr "将“%s”未保存的内容恢复为新文档吗？原文件会保留。"
+
+#: umain.rsrecoverlater
+msgid "Choose No to keep the copy for later."
+msgstr "选择“否”可保留副本，稍后再恢复。"
+
+#: umain.rsdraftoptions
+msgid "Choose No to delete the copy, or Cancel to keep it for later."
+msgstr "选择“否”可以删除草稿，选择“取消”可保留草稿。"
+
+#: umain.rsnodraft
+msgid "No recovery copies were found."
+msgstr "没有找到可恢复的草稿。"
+
+#: umain.rsdeletedraft
+#, object-pascal-format
+msgid "Permanently delete the recovery copy of \"%s\"?"
+msgstr "永久删除“%s”的恢复副本吗？"
+
+#: umain.rsbadrecovery
+#, object-pascal-format
+msgid "This recovery copy could not be read. %s"
+msgstr "无法读取恢复副本。%s"
+
+#: umain.rsdrafterror
+#, object-pascal-format
+msgid "Could not update the recovery copy. Please save your work. %s"
+msgstr "无法更新恢复副本，请及时保存文档。%s"
+
+#: umain.rsprefserror
+#, object-pascal-format
+msgid "Could not save your preferences. %s"
+msgstr "无法保存设置。%s"
+
+#: umain.rsexported
+#, object-pascal-format
+msgid "Copy exported to %s. The current document is unchanged."
+msgstr "已将副本导出至 %s。当前文档保持不变。"
+
+#: umain.rscopytitle
+msgid "Export a copy"
+msgstr "导出副本"
+
+#: umain.rsdifferentname
+msgid "Choose a different file for the exported copy."
+msgstr "请为副本选择另一个文件名。"
+
+#: umain.rsdifferentformat
+#, object-pascal-format
+msgid "The file extension and the selected format differ. Write %s data to this file?"
+msgstr "扩展名与所选格式不同。仍要以 %s 格式写入吗？"
+
+#: umain.rschanged
+#, object-pascal-format
+msgid "Another program changed or deleted \"%s\". Save your version under a different name?"
+msgstr "“%s”已被其他程序修改或删除。要将你的版本另存为新文件吗？"
+
+#: umain.rsoverwritewarning
+msgid "Choosing No will let you confirm replacing the file on disk. Cancel keeps your edits open."
+msgstr "选择“否”可进一步确认是否覆盖磁盘文件，选择“取消”可返回编辑。"
+
+#: umain.rsconfirmreplace
+msgid "Replace the version on disk with your edits? This will discard any external changes."
+msgstr "要用你的版本覆盖磁盘文件吗？其他程序所做的修改将会丢失。"
+
+#: umain.rssaveproblem
+msgid "Save under a different name?"
+msgstr "要另存到其他位置吗？"
+
+#: umain.rslossy
+msgid "This format may lose formatting, images or merged cells."
+msgstr "这种格式可能会丢失部分格式、图片或合并单元格。"
+
+#: umain.rsascopy
+msgid "Export a copy and keep editing the original?"
+msgstr "要导出副本并继续编辑原文档吗？"
+
+#: umain.rslossysave
+msgid "Save to the original file anyway? Choose No to save as RTF instead."
+msgstr "仍然保存到原文件吗？选择“否”可另存为 RTF。"
+
+#: umain.rsregistration
+msgid "Add TyWordpad as an option for RTF, TXT, Markdown and HTML files for this Windows account? You can then choose defaults in Settings."
+msgstr "要将 TyWordpad 添加到当前 Windows 用户的 RTF、TXT、Markdown 和 HTML 可用应用列表吗？随后可在系统设置中选择默认应用。"
+
+#: umain.rsunregister
+msgid "Remove TyWordpad from the Windows list of available applications?"
+msgstr "要从 Windows 可用应用列表移除 TyWordpad 吗？"
+
+#: umain.rsremoved
+msgid "TyWordpad was removed from the list."
+msgstr "已从可用应用列表移除 TyWordpad。"
+
+#: umain.rsabout
+#, object-pascal-format
+msgid "TyWordpad is an RTF editor built with TyControls %s."
+msgstr "TyWordpad 是使用 TyControls %s 开发的 RTF 编辑器。"
+
+#: uwordpadsession.rsconflict
+msgid "The file changed while it was being saved. Your changes are still open."
+msgstr "文件在保存过程中发生了变化。你的修改仍保留在编辑器里。"
+
+#: uwordpadsession.rsbaddraft
+msgid "This recovery copy is incomplete or damaged."
+msgstr "恢复副本不完整或已损坏。"
+
+#: uwordpadsession.rsinuse
+msgid "This recovery copy is already in use."
+msgstr "此恢复副本正在使用中。"
+
+#: uwordpadassociation.rsregistrationerror
+msgid "Windows could not update the list of applications."
+msgstr "Windows 无法更新可用应用列表。"
+
+#: uwordpadassociation.rsopendefaults
+msgid "Open Default apps in Windows Settings and choose TyWordpad for the file types you want."
+msgstr "请在 Windows 设置中打开“默认应用”，为需要的文件类型选择 TyWordpad。"

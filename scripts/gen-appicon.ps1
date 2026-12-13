@@ -1,4 +1,4 @@
-# Renders the shared TyControls application mark and installs it into every example.
+# Render the TyControls example icons, including the TyWordpad document icon.
 #
 # Lazarus takes a project's icon from <projectname>.ico sitting beside the .lpi
 # (TProjectIcon.ReadFromProjectFile does ChangeFileExt(lpi, '.ico') and nothing
@@ -32,7 +32,11 @@ if ($LASTEXITCODE -ne 0) { throw 'genappicon build failed' }
 Write-Host '== rendering the mark =='
 & $genExe $tmpIco $tmpPngs
 if ($LASTEXITCODE -ne 0) { throw 'genappicon run failed' }
-$icoBytes = [System.IO.File]::ReadAllBytes($tmpIco)
+$defaultBytes = [System.IO.File]::ReadAllBytes($tmpIco)
+$padIco = Join-Path $tmpPngs 'TyWordpad.ico'
+& $genExe $padIco
+if ($LASTEXITCODE -ne 0) { throw 'TyWordpad icon generation failed' }
+$padBytes = [System.IO.File]::ReadAllBytes($padIco)
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $copied = 0; $iconFlag = 0; $dpiFixed = 0
@@ -44,6 +48,8 @@ $projects = Get-ChildItem -Path $examples -Recurse -Filter *.lpi |
 
 foreach ($lpi in $projects) {
   $ico = [System.IO.Path]::ChangeExtension($lpi.FullName, '.ico')
+  $icoBytes = $defaultBytes
+  if ($lpi.BaseName -eq 'TyWordpad') { $icoBytes = $padBytes }
   # Compare content, not length: two different marks can easily come out the same
   # size, and rewriting an identical file would churn 46 entries in every diff.
   $same = $false

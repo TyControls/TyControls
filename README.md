@@ -505,7 +505,7 @@ CharImage1.GlyphName := 'house';
 | [labels](examples/classic/labels/) | 链接标签、投影标签、发光标签 |
 | [listbox](examples/classic/listbox/) | [`TTyListBox`](docs/controls/listbox.md):多选、排序、行高、程序选择与滚动 |
 | [memo](examples/classic/memo/) | [`TTyMemo`](docs/controls/memo.md):换行、只读、撤销重做、剪贴板、Tab 与回车键处理、长度上限、滚动条 |
-| [richedit](examples/classic/richedit/) | 用 [`TTyRichEdit`](docs/controls/richedit.md) 制作的写字板，含菜单与工具栏动作、标尺、状态栏、链接、书签、表格属性、打印预览和示例文档。可读写 RTF 和纯文本，示例还注册了 Markdown 和 HTML 格式，并演示如何用代码构建帮助页和首页 |
+| [richedit](examples/classic/richedit/) | TyWordpad 写字板示例，使用 [`TTyRichEdit`](docs/controls/richedit.md) 编辑 RTF 和纯文本、读写 Markdown 和 HTML，支持表格、打印预览、最近文件、外部修改检测和草稿恢复。 |
 | [menu](examples/classic/menu/) | 菜单栏、增强右键菜单、普通主题菜单,以及双击标题栏卷起窗口 |
 | [panel](examples/classic/panel/) | [`TTyPanel`](docs/controls/panel.md):嵌套、标题对齐、`StyleOverride`、提示与点击 |
 | [printdialogs](examples/classic/printdialogs/) | 主包中的打印、打印机设置和页面设置对话框。示例不会发送打印任务 |

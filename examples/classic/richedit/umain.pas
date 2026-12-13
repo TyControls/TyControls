@@ -1,6 +1,6 @@
 unit umain;
 
-{ TTyRichEdit as a small word processor (a self-drawn TTyForm with its title bar and menu bar):
+{ TyWordpad, the TTyRichEdit example (a self-drawn TTyForm with its title bar and menu bar):
   - two tool bars and the menus are made of tyControls.RichEdit.Actions - the clipboard, undo
     and redo, find and replace, a picture and a table, zoom; the font, its size and its
     colours, the character styles, clearing them; alignment, lists, indent, line spacing; the
@@ -46,8 +46,8 @@ unit umain;
     and after (0, 6, 12 pt);
   - Samples > A Page Built from Code opens upageform: a page made entirely with the builder
     (upagesample), shown as a help page and as a home page;
-  - Options: the length limit, Enter, focus, automatic links, the clipboard and the
-    spelling callback. Format changes protection, visibility and baseline position.
+  - Settings covers recovery, history and editing. The example clipboard and
+    spelling callbacks are opt-in under Samples. Format changes protection, visibility and baseline position.
     File > Page Setup, Printer Setup, Print Preview and Print share one TTyRichEditPrinter.
   - With --demo, open the editable sample (ufeaturesample) on startup.
   - View: zoom, wrap mode, read only, plain text, the ruler, the skins and their dark mode.
@@ -60,7 +60,7 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, LCLIntf, LCLType, Forms, Controls, Graphics, Dialogs, Menus,
-  ActnList, tyControls.Controller, tyControls.Types, tyControls.Form, tyControls.BuiltinThemes, tyControls.Menu,
+  ActnList, ExtCtrls, uwordpadsession, tyControls.Controller, tyControls.Types, tyControls.Form, tyControls.BuiltinThemes, tyControls.Menu,
   tyControls.ToolBar, tyControls.GlyphButtons, tyControls.IconFont, tyControls.Icons.Lucide,
   tyControls.ComboBox, tyControls.FontComboBox, tyControls.FontSizeComboBox,
   tyControls.ColorToolButton,
@@ -79,8 +79,6 @@ type
     BtnOpen: TTySpeedButton;
     BtnSave: TTySpeedButton;
     BtnPrint: TTySpeedButton;
-    SepTools: TTyToolSeparator;
-    BtnSpell: TTySpeedButton;
     SepChars: TTyToolSeparator;
     BtnProtect: TTySpeedButton;
     BtnHideText: TTySpeedButton;
@@ -208,6 +206,10 @@ type
     ActDeleteTable: TTyRichEditDeleteTable;
     MainMenu1: TMainMenu;
     MnuFile: TMenuItem;
+    MnuRecent, MnuReload, MnuExport, MnuRecover: TMenuItem;
+    MnuRemember, MnuInterval, MnuMinute, MnuThreeMinutes, MnuFiveMinutes: TMenuItem;
+    MnuNoRecovery, MnuAssociations, MnuRegister, MnuUnregister: TMenuItem;
+    MnuSepPrefs, MnuSepDemo, MnuAbout: TMenuItem;
     MnuNew: TMenuItem;
     MnuOpen: TMenuItem;
     MnuSave: TMenuItem;
@@ -504,6 +506,14 @@ type
     PopBBorderInsideV: TMenuItem;
     BorderGlyphs: TTyVirtualImageList;
     procedure FormCreate(Sender: TObject);
+    procedure EditorChange(Sender: TObject);
+    procedure ReloadClick(Sender: TObject);
+    procedure ExportClick(Sender: TObject);
+    procedure RecoverClick(Sender: TObject);
+    procedure IntervalClick(Sender: TObject);
+    procedure HistoryClick(Sender: TObject);
+    procedure AssociationsClick(Sender: TObject);
+    procedure AboutClick(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure FormDropFiles(Sender: TObject; const FileNames: array of string);
@@ -579,6 +589,10 @@ type
     { The actions' record of the rich edit, and how many times it had asked when the boxes
       were last filled from it. }
     FBoxesAt: Integer;
+    FSession: TWordpadSession;
+    FTimer: TTimer;
+    FRevision: string;
+    FNeedSnapshot, FWriting, FWarned: Boolean;
     FPrinter: TTyRichEditPrinter;
     { The same for the table's state: the caret is in a table (what the status bar shows). }
     FTableAt: Integer;
@@ -589,6 +603,16 @@ type
     FQueued: Boolean;
     FOpening: Boolean;
     FSaveTypePicked: Boolean;
+    procedure LoadPreferences;
+    procedure SavePreferences;
+    procedure RefreshHistory;
+    procedure RefreshAfterClear(AData: PtrInt);
+    procedure RememberFile;
+    procedure RecentClick(Sender: TObject);
+    procedure Snapshot(Sender: TObject);
+    procedure OfferRecovery(AData: PtrInt);
+    procedure NewSession(const ARevision: string);
+    function WriteFile(const APath, AFormat: string; ACopy: Boolean): Boolean;
     { Opens AFileName into the editor as File > Open does (no question, no dialog). }
     procedure OpenFile(const AFileName: string; const AFormatName: string = '');
     procedure SaveTypeChange(Sender: TObject);
@@ -618,7 +642,7 @@ type
     procedure ApplyThemeEverywhere;
     { Asks to save a changed document first; False: the user cancelled. }
     function MaySetAside: Boolean;
-    function SaveAs: Boolean;
+    function SaveAs(ACopy: Boolean = False): Boolean;
     function SamplePath(const AFileName: string): string;
   end;
 
@@ -628,7 +652,7 @@ var
 implementation
 
 uses
-  Math, tyControls.RichEdit.Formats,
+  Math, LazUTF8, uwordpadassociation, tyControls.RichEdit.Formats,
   umarkdown, uhtmlformat, ufeaturesample;
 
 {$R *.lfm}
@@ -665,9 +689,37 @@ resourcestring
   rsPaste = 'Paste';
   rsBlocked = 'Clipboard operation blocked';
   rsStyleHint = '%s selected. Use the borders button to choose which edges to apply it to.';
-  rsSampleReady = 'Try the lock, eye and border buttons or open Options.';
+  rsSampleReady = 'Try the lock, eye and border buttons or open Settings.';
   rsPrintFailed = 'Printing failed. %s';
   rsPrinted = 'Document sent to the printer.';
+
+  rsClearRecent = 'Clear recent files';
+  rsNoRecent = 'No recent files';
+  rsConfirmClear = 'Clear the list of recent files? This leaves the documents on disk.';
+  rsRecover = 'Recover the unsaved changes to "%s" as a new document? The original file will stay unchanged.';
+  rsRecoverLater = 'Choose No to keep the copy for later.';
+  rsDraftOptions = 'Choose No to delete the copy, or Cancel to keep it for later.';
+  rsNoDraft = 'No recovery copies were found.';
+  rsDeleteDraft = 'Permanently delete the recovery copy of "%s"?';
+  rsBadRecovery = 'This recovery copy could not be read. %s';
+  rsDraftError = 'Could not update the recovery copy. Please save your work. %s';
+  rsPrefsError = 'Could not save your preferences. %s';
+  rsExported = 'Copy exported to %s. The current document is unchanged.';
+  rsCopyTitle = 'Export a copy';
+  rsDifferentName = 'Choose a different file for the exported copy.';
+  rsSaveTitle = 'Save the document';
+  rsDifferentFormat = 'The file extension and the selected format differ. Write %s data to this file?';
+  rsChanged = 'Another program changed or deleted "%s". Save your version under a different name?';
+  rsOverwriteWarning = 'Choosing No will let you confirm replacing the file on disk. Cancel keeps your edits open.';
+  rsConfirmReplace = 'Replace the version on disk with your edits? This will discard any external changes.';
+  rsSaveProblem = 'Save under a different name?';
+  rsLossy = 'This format may lose formatting, images or merged cells.';
+  rsAsCopy = 'Export a copy and keep editing the original?';
+  rsLossySave = 'Save to the original file anyway? Choose No to save as RTF instead.';
+  rsRegistration = 'Add TyWordpad as an option for RTF, TXT, Markdown and HTML files for this Windows account? You can then choose defaults in Settings.';
+  rsUnregister = 'Remove TyWordpad from the Windows list of available applications?';
+  rsRemoved = 'TyWordpad was removed from the list.';
+  rsAbout = 'TyWordpad is an RTF editor built with TyControls %s.';
 
 procedure TMainForm.FormCreate(Sender: TObject);
 var
@@ -693,8 +745,14 @@ begin
   DlgOpen.Filter := TyRichFormatFilter(False);
   DlgSave.Filter := TyRichFormatFilter(True);
   DlgSave.OnTypeChange := @SaveTypeChange;
-  SetSkin('default');
-  MnuWrapWindow.Checked := True;
+  DlgSave.Options := DlgSave.Options + [ofOverwritePrompt, ofPathMustExist];
+  FSession := TWordpadSession.Create(GetAppConfigDir(False));
+  FTimer := TTimer.Create(Self);
+  FTimer.Enabled := False;
+  FTimer.OnTimer := @Snapshot;
+  {$IFNDEF MSWINDOWS}MnuAssociations.Visible := False;{$ENDIF}
+  LoadPreferences;
+  RefreshHistory;
   for i := Low(LineStyles) to High(LineStyles) do
     LineStyleBox.Items.Add(BorderStyleName(LineStyles[i]));
   LineStyleBox.ItemIndex := 0;
@@ -717,7 +775,8 @@ begin
   if (cmdFile = '') and (ParamCount >= 1) and (Copy(ParamStr(1), 1, 1) <> '-') then
     cmdFile := ParamStr(1);
   if cmdFile <> '' then QueueOpen(cmdFile)
-  else if Application.HasOption('demo') then SampleClick(ActFeatures);
+  else if Application.HasOption('demo') then SampleClick(ActFeatures)
+  else if FTimer.Enabled then Application.QueueAsyncCall(@OfferRecovery, 0);
 end;
 
 procedure TMainForm.FormDestroy(Sender: TObject);
@@ -725,6 +784,326 @@ begin
   // (a queued open must not run on a form that is gone)
   Application.RemoveAsyncCalls(Self);
   Application.RemoveOnIdleHandler(@AppIdle);
+  if FTimer <> nil then FTimer.Enabled := False;
+  FreeAndNil(FSession);
+end;
+
+procedure TMainForm.LoadPreferences;
+var
+  skin: string;
+  i, interval, x, y, w, h: Integer;
+  area: TRect;
+begin
+  with FSession.Prefs do
+  begin
+    skin := ReadString('View', 'Theme', 'default');
+    i := 0;
+    while (i < MnuSkin.Count) and not SameText(MnuSkin.Items[i].Caption, skin) do Inc(i);
+    if i = MnuSkin.Count then skin := 'default';
+    SetSkin(skin);
+    if ReadBool('View', 'Dark', False) then DarkClick(nil);
+    Ruler.Visible := ReadBool('View', 'Ruler', True);
+    Editor.AutoURLDetect := ReadBool('Edit', 'Links', True);
+    Editor.WantReturns := ReadBool('Edit', 'Returns', Editor.WantReturns);
+    Editor.HideSelection := ReadBool('Edit', 'HideSelection', Editor.HideSelection);
+    Editor.Zoom := EnsureRange(ReadInteger('View', 'Zoom', 100), 10, 500);
+    case ReadInteger('View', 'Wrap', 0) of
+      1: WrapClick(MnuWrapPage);
+      2: WrapClick(MnuWrapNone);
+    else
+      WrapClick(MnuWrapWindow);
+    end;
+    if ValueExists('Print', 'Left') then
+      with FPrinter.PageDialog do
+      begin
+        MarginLeft := EnsureRange(ReadInteger('Print', 'Left', MarginLeft), 0, 100000);
+        MarginTop := EnsureRange(ReadInteger('Print', 'Top', MarginTop), 0, 100000);
+        MarginRight := EnsureRange(ReadInteger('Print', 'Right', MarginRight), 0, 100000);
+        MarginBottom := EnsureRange(ReadInteger('Print', 'Bottom', MarginBottom), 0, 100000);
+      end;
+    MnuRemember.Checked := ReadBool('Files', 'History', True);
+    interval := ReadInteger('Files', 'RecoveryMinutes', 1);
+    if not (interval in [0, 1, 3, 5]) then interval := 1;
+    for i := 0 to MnuInterval.Count - 1 do
+      if MnuInterval.Items[i].Tag = interval then IntervalClick(MnuInterval.Items[i]);
+    if ValueExists('Window', 'Width') then
+    begin
+      x := EnsureRange(ReadInteger('Window', 'Left', Left), -100000, 100000);
+      y := EnsureRange(ReadInteger('Window', 'Top', Top), -100000, 100000);
+      w := EnsureRange(ReadInteger('Window', 'Width', Width), 580, 32000);
+      h := EnsureRange(ReadInteger('Window', 'Height', Height), 400, 32000);
+      area := Screen.MonitorFromRect(Rect(x, y, x + w, y + h), mdNearest).WorkareaRect;
+      w := Min(w, area.Right - area.Left);
+      h := Min(h, area.Bottom - area.Top);
+      Position := poDesigned;
+      SetBounds(EnsureRange(x, area.Left, area.Right - w),
+        EnsureRange(y, area.Top, area.Bottom - h), w, h);
+    end;
+    if ReadBool('Window', 'Maximized', False) then WindowState := wsMaximized;
+  end;
+end;
+
+procedure TMainForm.SavePreferences;
+var
+  r: TRect;
+begin
+  if FSession = nil then Exit;
+  try
+    with FSession.Prefs do
+    begin
+      if WindowState = wsNormal then r := BoundsRect
+      else r := Bounds(RestoredLeft, RestoredTop, RestoredWidth, RestoredHeight);
+      if (r.Right > r.Left) and (r.Bottom > r.Top) then
+      begin
+        WriteInteger('Window', 'Left', r.Left);
+        WriteInteger('Window', 'Top', r.Top);
+        WriteInteger('Window', 'Width', r.Right - r.Left);
+        WriteInteger('Window', 'Height', r.Bottom - r.Top);
+      end;
+      WriteBool('Window', 'Maximized', WindowState = wsMaximized);
+      WriteString('View', 'Theme', TyDefaultController.ThemeName);
+      WriteBool('View', 'Dark', MnuDark.Checked);
+      WriteBool('View', 'Ruler', Ruler.Visible);
+      WriteInteger('View', 'Zoom', Editor.Zoom);
+      WriteInteger('View', 'Wrap', Ord(MnuWrapPage.Checked) + 2 * Ord(MnuWrapNone.Checked));
+      WriteBool('Edit', 'Links', Editor.AutoURLDetect);
+      WriteBool('Edit', 'Returns', Editor.WantReturns);
+      WriteBool('Edit', 'HideSelection', Editor.HideSelection);
+      WriteBool('Files', 'History', MnuRemember.Checked);
+      if FTimer.Enabled then WriteInteger('Files', 'RecoveryMinutes', FTimer.Interval div 60000)
+      else WriteInteger('Files', 'RecoveryMinutes', 0);
+      with FPrinter.PageDialog do
+      begin
+        WriteInteger('Print', 'Left', MarginLeft);
+        WriteInteger('Print', 'Top', MarginTop);
+        WriteInteger('Print', 'Right', MarginRight);
+        WriteInteger('Print', 'Bottom', MarginBottom);
+      end;
+    end;
+    FSession.SavePreferences;
+  except
+    on E: Exception do Tell(Format(rsPrefsError, [E.Message]));
+  end;
+end;
+
+procedure TMainForm.RefreshHistory;
+var
+  item: TMenuItem;
+  i: Integer;
+  path: string;
+begin
+  MnuRecent.Clear;
+  MnuRecent.Visible := MnuRemember.Checked;
+  if not MnuRemember.Checked then Exit;
+  for i := 0 to FSession.Recent.Count - 1 do
+  begin
+    path := FSession.Recent[i];
+    if UTF8Length(path) > 76 then path := '…' + UTF8Copy(path, UTF8Length(path) - 72, 73);
+    item := TMenuItem.Create(MnuRecent);
+    item.Caption := '&' + IntToStr((i + 1) mod 10) + '  ' +
+      StringReplace(path, '&', '&&', [rfReplaceAll]);
+    item.Tag := i;
+    item.OnClick := @RecentClick;
+    MnuRecent.Add(item);
+  end;
+  item := TMenuItem.Create(MnuRecent);
+  if MnuRecent.Count = 0 then
+  begin
+    item.Caption := rsNoRecent;
+    item.Enabled := False;
+  end
+  else
+  begin
+    item.Caption := '-';
+    MnuRecent.Add(item);
+    item := TMenuItem.Create(MnuRecent);
+    item.Caption := rsClearRecent;
+    item.OnClick := @HistoryClick;
+  end;
+  MnuRecent.Add(item);
+end;
+
+procedure TMainForm.HistoryClick(Sender: TObject);
+begin
+  if MnuRemember.Checked and (FSession.Recent.Count > 0) then
+  begin
+    if TyMessageDlg(rsConfirmClear, mtConfirmation, [mbYes, mbNo], 0, mbNo) <> mrYes then Exit;
+    try
+      FSession.ForgetAll;
+    except
+      on E: Exception do
+      begin
+        TyMessageDlg(Format(rsPrefsError, [E.Message]), mtError, [mbOK]);
+        Exit;
+      end;
+    end;
+  end;
+  if Sender = MnuRemember then MnuRemember.Checked := not MnuRemember.Checked;
+  // The Clear command itself belongs to the menu about to be rebuilt.
+  if Sender = MnuRemember then RefreshHistory
+  else Application.QueueAsyncCall(@RefreshAfterClear, 0);
+  SavePreferences;
+end;
+
+procedure TMainForm.RefreshAfterClear(AData: PtrInt);
+begin
+  RefreshHistory;
+end;
+
+procedure TMainForm.RememberFile;
+begin
+  Tell('');
+  if not MnuRemember.Checked then Exit;
+  try
+    FSession.Remember(Editor.SourceFile);
+    RefreshHistory;
+  except
+    on E: Exception do Tell(Format(rsPrefsError, [E.Message]));
+  end;
+end;
+
+procedure TMainForm.RecentClick(Sender: TObject);
+begin
+  if TMenuItem(Sender).Tag < FSession.Recent.Count then
+    QueueOpen(FSession.Recent[TMenuItem(Sender).Tag]);
+end;
+
+procedure TMainForm.ReloadClick(Sender: TObject);
+var
+  path, fmt: string;
+begin
+  path := Editor.SourceFile;
+  fmt := Editor.SourceFormatName;
+  if (path <> '') and MaySetAside then OpenFile(path, fmt);
+end;
+
+procedure TMainForm.IntervalClick(Sender: TObject);
+var
+  item: TMenuItem;
+begin
+  item := TMenuItem(Sender);
+  item.Checked := True;
+  FTimer.Enabled := False;
+  FWarned := False;
+  if item.Tag > 0 then
+  begin
+    FTimer.Interval := item.Tag * 60000;
+    FTimer.Enabled := True;
+    FNeedSnapshot := True;
+  end;
+  if Visible then SavePreferences;
+end;
+
+procedure TMainForm.NewSession(const ARevision: string);
+begin
+  FSession.Discard;
+  FRevision := ARevision;
+  FNeedSnapshot := Editor.Modified;
+  FWarned := False;
+end;
+
+procedure TMainForm.EditorChange(Sender: TObject);
+begin
+  FNeedSnapshot := True;
+end;
+
+procedure TMainForm.Snapshot(Sender: TObject);
+begin
+  if FWriting or FOpening or (Application.ModalLevel > 0) or Editor.Loading or
+    Editor.Incomplete or Editor.Document.Saving then Exit;
+  if not Editor.Modified then
+  begin
+    FSession.Discard;
+    Exit;
+  end;
+  if not FNeedSnapshot then Exit;
+  try
+    FSession.Snapshot(Editor, Editor.SourceFile);
+    FNeedSnapshot := False;
+    FWarned := False;
+  except
+    on E: Exception do
+    begin
+      if not FWarned then TyMessageDlg(Format(rsDraftError, [E.Message]), mtWarning, [mbOK]);
+      FWarned := True;
+    end;
+  end;
+end;
+
+procedure TMainForm.OfferRecovery(AData: PtrInt);
+begin
+  if not OpenBlocked and not FOpening and not FQueued and
+    (Editor.SourceFile = '') and not Editor.Modified then RecoverClick(nil);
+end;
+
+procedure TMainForm.RecoverClick(Sender: TObject);
+var
+  path, docName, msg: string;
+  choice: TModalResult;
+begin
+  path := FSession.LastDraft;
+  if path = '' then
+  begin
+    if Sender <> nil then TyMessageDlg(rsNoDraft, mtInformation, [mbOK]);
+    Exit;
+  end;
+  try
+    docName := FSession.DraftName(path);
+    if docName = '' then docName := rsUntitled;
+    msg := Format(rsRecover, [docName]);
+    if Sender = nil then
+      choice := TyMessageDlg(msg + LineEnding + rsRecoverLater, mtConfirmation, [mbYes, mbNo])
+    else
+      choice := TyMessageDlg(msg + LineEnding + rsDraftOptions, mtConfirmation, [mbYes, mbNo, mbCancel]);
+    if choice = mrYes then
+    begin
+      if not MaySetAside then Exit;
+      FSession.Restore(Editor, path);
+      FRevision := '';
+      FNeedSnapshot := True;
+      ShowTitle;
+      Tell(docName);
+    end
+    else if (choice = mrNo) and (Sender <> nil) and
+        (TyMessageDlg(Format(rsDeleteDraft, [docName]), mtWarning, [mbYes, mbNo], 0, mbNo) = mrYes) then
+      FSession.DeleteDraft(path);
+  except
+    on E: Exception do
+    begin
+      if Sender = nil then Tell(Format(rsBadRecovery, [E.Message]))
+      else if TyMessageDlg(Format(rsBadRecovery, [E.Message]) + LineEnding +
+        Format(rsDeleteDraft, [ExtractFileName(path)]), mtWarning, [mbYes, mbNo], 0, mbNo) = mrYes then
+        try
+          FSession.DeleteDraft(path);
+        except
+          on Err: Exception do TyMessageDlg(Err.Message, mtError, [mbOK]);
+        end;
+    end;
+  end;
+end;
+
+procedure TMainForm.AssociationsClick(Sender: TObject);
+begin
+  {$IFDEF MSWINDOWS}
+  try
+    if Sender = MnuRegister then
+    begin
+      if TyMessageDlg(rsRegistration, mtConfirmation, [mbYes, mbNo], 0, mbNo) = mrYes then RegisterWordpad;
+    end
+    else if TyMessageDlg(rsUnregister, mtConfirmation, [mbYes, mbNo], 0, mbNo) = mrYes then
+    begin
+      UnregisterWordpad;
+      Tell(rsRemoved);
+    end;
+  except
+    on E: Exception do TyMessageDlg(E.Message, mtError, [mbOK]);
+  end;
+  {$ENDIF}
+end;
+
+procedure TMainForm.AboutClick(Sender: TObject);
+begin
+  TyMessageDlg(Format(rsAbout, [TyVersion]), mtInformation, [mbOK]);
 end;
 
 { ---- the font box and the size box ---- }
@@ -1040,7 +1419,7 @@ begin
     end
     else if FPrinter.Print then Tell(rsPrinted);
   except
-    on E: Exception do Tell(Format(rsPrintFailed, [E.Message]));
+    on E: Exception do TyMessageDlg(Format(rsPrintFailed, [E.Message]), mtError, [mbOK]);
   end;
 end;
 
@@ -1303,9 +1682,12 @@ procedure TMainForm.ShowTitle;
 var
   s: string;
 begin
+  if (csLoading in ComponentState) or (csDestroying in ComponentState) then Exit;
   if Editor.SourceFile <> '' then s := ExtractFileName(Editor.SourceFile) else s := rsUntitled;
   if Editor.Modified then s := '* ' + s;
-  Bar.Caption := s + '  · TyControls';
+  Caption := s + '  · TyWordpad';
+  Bar.Caption := Caption;
+  MnuReload.Enabled := Editor.SourceFile <> '';
 end;
 
 procedure TMainForm.EditorEditRefused(Sender: TObject; const AReason: string);
@@ -1393,6 +1775,7 @@ end;
 function TMainForm.MaySetAside: Boolean;
 begin
   Result := True;
+  if FWriting then Exit(False);
   if not Editor.Modified then Exit;
   case TyMessageDlg(rsSaveChanges, mtConfirmation, [mbYes, mbNo, mbCancel]) of
     mrYes:
@@ -1411,6 +1794,9 @@ begin
   CanClose := MaySetAside;
   if CanClose then
   begin
+    SavePreferences;
+    FTimer.Enabled := False;
+    FSession.Discard;
     // (the user has settled the document: an open queued before must not ask again)
     FQueued := False;
     Application.RemoveAsyncCalls(Self);
@@ -1422,25 +1808,30 @@ begin
   if not MaySetAside then Exit;
   Editor.Clear;
   Editor.PlainText := False;
+  NewSession('');
   Tell('');
   ShowTitle;
 end;
 
 procedure TMainForm.ActOpenExecute(Sender: TObject);
 begin
-  if not MaySetAside then Exit;
   if not DlgOpen.Execute then Exit;
+  if not MaySetAside then Exit;
   OpenFile(DlgOpen.FileName, TyRichFormatOfFilterIndex(False, DlgOpen.FilterIndex));
 end;
 
 procedure TMainForm.OpenFile(const AFileName: string; const AFormatName: string);
+var
+  rev: string;
 begin
   try
+    rev := FileRevision(AFileName);
     if AFormatName = '' then Editor.LoadFromFile(AFileName)
     else Editor.LoadFromFile(AFileName, AFormatName);
-    Tell('');
+    NewSession(rev);
+    RememberFile;
   except
-    on E: Exception do Tell(Format(rsOpenFailed, [E.Message]));
+    on E: Exception do TyMessageDlg(Format(rsOpenFailed, [E.Message]), mtError, [mbOK]);
   end;
   ShowTitle;
 end;
@@ -1525,17 +1916,91 @@ end;
 
 procedure TMainForm.ActSaveExecute(Sender: TObject);
 begin
-  if Editor.SourceFile = '' then
+  if (Editor.SourceFile = '') or ((Editor.SourceFormatName = 'text') and not Editor.PlainText) then
+    SaveAs
+  else
+    WriteFile(Editor.SourceFile, Editor.SourceFormatName, False);
+end;
+
+procedure TMainForm.ExportClick(Sender: TObject);
+begin
+  SaveAs(True);
+end;
+
+function TMainForm.WriteFile(const APath, AFormat: string; ACopy: Boolean): Boolean;
+var
+  original, lossy: Boolean;
+  rev: string;
+  response: TModalResult;
+begin
+  Result := False;
+  if FWriting then Exit;
+  original := (Editor.SourceFile <> '') and SameFileName(ExpandFileName(APath), Editor.SourceFile);
+  lossy := (AFormat = 'markdown') or (AFormat = 'html') or
+    ((AFormat = 'text') and (not Editor.PlainText or
+      ((Editor.SourceFile <> '') and (Editor.SourceFormatName <> 'text'))));
+  if lossy then
   begin
-    SaveAs;
+    if original and not ACopy and (Editor.SourceFormatName = AFormat) and (AFormat <> 'text') then
+    begin
+      response := TyMessageDlg(rsLossy + LineEnding + rsLossySave, mtWarning, [mbYes, mbNo, mbCancel], 0, mbNo);
+      if response = mrNo then Exit(SaveAs);
+      if response <> mrYes then Exit;
+    end
+    else
+    begin
+      if TyMessageDlg(rsLossy + LineEnding + rsAsCopy, mtWarning, [mbYes, mbNo]) <> mrYes then Exit;
+      ACopy := True;
+    end;
+  end;
+  if original and ACopy then
+  begin
+    TyMessageDlg(rsDifferentName, mtWarning, [mbOK]);
     Exit;
   end;
   try
-    // in the format it was opened in (a text file stays text, an RTF file RTF)
-    Editor.SaveToFile(Editor.SourceFile, Editor.SourceFormatName);
-    Tell(Format(rsSaved, [Editor.SourceFile]));
+    rev := FileRevision(APath);
+    if original and (rev <> FRevision) then
+    begin
+      response := TyMessageDlg(Format(rsChanged, [APath]) + LineEnding +
+        rsOverwriteWarning, mtWarning, [mbYes, mbNo, mbCancel], 0, mbCancel);
+      if response = mrYes then Exit(SaveAs);
+      if response <> mrNo then Exit;
+      if TyMessageDlg(rsConfirmReplace, mtWarning, [mbYes, mbNo], 0, mbNo) <> mrYes then Exit;
+    end;
+    FSession.ExpectTarget(APath, rev);
+    FWriting := True;
+    try
+      if ACopy then
+      begin
+        Editor.ExportToFile(APath, AFormat, @FSession.CheckTarget);
+        Tell(Format(rsExported, [APath]));
+      end
+      else
+      begin
+        Editor.SaveToFile(APath, AFormat, @FSession.CheckTarget);
+        // The new RTF should be immediately editable with the formatting tools.
+        if AFormat = 'rtf' then Editor.PlainText := False;
+        // A successful write stays successful even if the target vanishes
+        // or becomes unreadable before we can establish the next baseline.
+        NewSession('?');
+        try
+          rev := FileRevision(APath);
+          if rev <> '' then FRevision := rev;
+        except
+          on E: EStreamError do ; // force the conflict prompt on the next save
+        end;
+        RememberFile;
+        Tell(Format(rsSaved, [APath]));
+      end;
+      Result := True;
+    finally
+      FWriting := False;
+    end;
   except
-    on E: Exception do Tell(Format(rsSaveFailed, [E.Message]));
+    on E: Exception do
+      if TyMessageDlg(Format(rsSaveFailed, [E.Message]) + LineEnding + rsSaveProblem,
+        mtError, [mbYes, mbNo]) = mrYes then Result := SaveAs(ACopy);
   end;
   ShowTitle;
 end;
@@ -1567,43 +2032,41 @@ begin
     TTyFileDialogForm(Screen.ActiveCustomForm).DefaultExt := DlgSave.DefaultExt;
 end;
 
-function TMainForm.SaveAs: Boolean;
+function TMainForm.SaveAs(ACopy: Boolean): Boolean;
 var
-  fmt, ext: string;
+  fmt, ext, fromExt, docName: string;
   handler: TTyRichFormatHandlerClass;
-  i: Integer;
 begin
   Result := False;
-  if Editor.PlainText then DlgSave.FilterIndex := 2 else DlgSave.FilterIndex := 1;
-  if Editor.SourceFormatName <> '' then
-    for i := 1 to TyRichFormatCount + 2 do
-      if SameText(TyRichFormatOfFilterIndex(True, i), Editor.SourceFormatName) then
-      begin
-        DlgSave.FilterIndex := i;
-        Break;
-      end;
+  if ACopy then DlgSave.Title := rsCopyTitle else DlgSave.Title := rsSaveTitle;
+  if Editor.PlainText and ((Editor.SourceFormatName = 'text') or (Editor.SourceFile = '')) then
+    DlgSave.FilterIndex := 2
+  else DlgSave.FilterIndex := 1;
   SaveTypeChange(nil);
+  docName := Editor.SourceFile;
+  if docName <> '' then
+  begin
+    docName := ChangeFileExt(docName, '');
+    if ACopy then docName := docName + '-copy';
+    // A bare seed lets the dialog follow the selected type as the user changes it.
+    if ExtractFileExt(docName) <> '' then docName := docName + '.' + DlgSave.DefaultExt;
+  end;
+  DlgSave.FileName := docName;
   if not DlgSave.Execute then Exit;
   fmt := TyRichFormatOfFilterIndex(True, DlgSave.FilterIndex);
-  // The initial type is a suggestion. Typing a known suffix can change it.
-  // A deliberate choice still permits writing Markdown or HTML to notes.txt.
-  if not FSaveTypePicked and not SameFileName(Editor.SourceFile, DlgSave.FileName) then
+  ext := ExtractFileExt(DlgSave.FileName);
+  handler := TyRichFormatForSave(DlgSave.FileName);
+  fromExt := '';
+  if handler <> nil then fromExt := handler.Name
+  else if SameText(ext, '.rtf') then fromExt := 'rtf'
+  else if SameText(ext, '.txt') then fromExt := 'text';
+  if (fromExt <> '') and (fromExt <> fmt) then
   begin
-    ext := ExtractFileExt(DlgSave.FileName);
-    handler := TyRichFormatForSave(DlgSave.FileName);
-    if handler <> nil then fmt := handler.Name
-    else if SameText(ext, '.rtf') then fmt := 'rtf'
-    else if SameText(ext, '.txt') then fmt := 'text';
+    if not FSaveTypePicked or (fmt = '') then fmt := fromExt
+    else if TyMessageDlg(Format(rsDifferentFormat, [fmt]), mtWarning, [mbYes, mbNo], 0, mbNo) <> mrYes then Exit;
   end;
-  try
-    if fmt = '' then Editor.SaveToFile(DlgSave.FileName)
-    else Editor.SaveToFile(DlgSave.FileName, fmt);
-    Tell(Format(rsSaved, [DlgSave.FileName]));
-    Result := True;
-  except
-    on E: Exception do Tell(Format(rsSaveFailed, [E.Message]));
-  end;
-  ShowTitle;
+  if fmt = '' then fmt := 'rtf';
+  Result := WriteFile(DlgSave.FileName, fmt, ACopy);
 end;
 
 procedure TMainForm.ActExitExecute(Sender: TObject);
@@ -1636,6 +2099,7 @@ begin
   if Sender = ActFeatures then
   begin
     ShowFeatureSample(Editor);
+    NewSession('');
     Tell(rsSampleReady);
     ShowTitle;
     Exit;
@@ -1644,6 +2108,7 @@ begin
   begin
     // made with the builder (utablesample): a new document, no file behind it
     ShowTableSample(Editor);
+    NewSession('');
     Tell('');
     ShowTitle;
     Exit;
@@ -1671,9 +2136,10 @@ begin
     finally
       f.Free;
     end;
+    NewSession('');
     Tell(sample);
   except
-    on E: Exception do Tell(Format(rsOpenFailed, [E.Message]));
+    on E: Exception do TyMessageDlg(Format(rsOpenFailed, [E.Message]), mtError, [mbOK]);
   end;
   ShowTitle;
 end;

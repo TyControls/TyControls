@@ -16,6 +16,7 @@ type
     procedure Cancel(Sender: TObject; ADone, ATotal: Int64; var ACancel: Boolean);
     procedure Edited;
     procedure StillEdited;
+    procedure RejectReplacement(const APath: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -30,6 +31,8 @@ type
     procedure SuccessfulImportPublishesOnlyCompletedContent;
     procedure FailedSaveAndCancelledSavePreserveTarget;
     procedure SavingUsesReadOnlyContent;
+    procedure ExportKeepsDocumentAndHistory;
+    procedure CheckBeforeReplaceCanRefuse;
     procedure WalkingGuardsDocumentAndReleasesOnException;
     procedure DisabledAutomaticSaveSkipsHandler;
     procedure RejectImportDuringLinesUpdate;
@@ -375,6 +378,32 @@ begin
   R.OnSaveProgress := @Cancel;
   try R.SaveToFile(Other); Fail('cancelled'); except on EAbort do ; end;
   AssertTrue(Calls > 0);
+  AssertEquals('new', ReadFileText(Other));
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.ExportKeepsDocumentAndHistory;
+begin
+  Edited;
+  R.ExportToFile(Other, 'small');
+  AssertEquals('!old*', ReadFileText(Other));
+  AssertEquals('old', ReadFileText(Doc));
+  StillEdited;
+end;
+
+procedure TTyRichFormatsTest.RejectReplacement(const APath: string);
+begin
+  Inc(Calls);
+  AssertEquals(Other, APath);
+  raise EBadInput.Create('changed externally');
+end;
+
+procedure TTyRichFormatsTest.CheckBeforeReplaceCanRefuse;
+begin
+  Edited;
+  try R.SaveToFile(Other, 'small', @RejectReplacement); Fail('save'); except on EBadInput do ; end;
+  try R.ExportToFile(Other, 'small', @RejectReplacement); Fail('export'); except on EBadInput do ; end;
+  AssertEquals(2, Calls);
   AssertEquals('new', ReadFileText(Other));
   StillEdited;
 end;

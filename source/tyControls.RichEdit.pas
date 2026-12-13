@@ -226,6 +226,10 @@ type
     rfCustom describes a source. To choose a specific handler pass its name. }
   TTyRichFormat = (rfAuto, rfRtf, rfText, rfCustom);
 
+  { Called after the temporary file has been flushed and immediately before
+    replacement. Raise to cancel, for example if another writer changed the file. }
+  TTyRichFileCheck = procedure(const AFileName: string) of object;
+
   { Loading: bytes of the file indexed; saving: paragraphs written (RTF) or characters (text).
     ACancel True stops it - a cancelled save leaves the file as it was. }
   TTyRichProgressEvent = procedure(Sender: TObject; ADone, ATotal: Int64;
@@ -1466,7 +1470,8 @@ type
     procedure ReadFrom(AStream: TStream; const AFileName: string;
       AFormat: TTyRichFormat; const AFormatName: string);
     procedure WriteTo(AStream: TStream; const AFileName: string;
-      AFormat: TTyRichFormat; const AFormatName: string);
+      AFormat: TTyRichFormat; const AFormatName: string;
+      AExport: Boolean = False; ACheck: TTyRichFileCheck = nil);
     procedure Visit(AFrom, ALength: TTyRichPos; AVisitor: TTyRichVisitor; AWhole: Boolean);
     function GetLines: TStrings;
     procedure SetLines(AValue: TStrings);
@@ -2714,6 +2719,10 @@ type
       File saves replace the target only after the whole write succeeds. }
     procedure SaveToFile(const AFileName: string; AFormat: TTyRichFormat = rfAuto); overload;
     procedure SaveToFile(const AFileName, AFormatName: string); overload;
+    procedure SaveToFile(const AFileName, AFormatName: string; ACheck: TTyRichFileCheck); overload;
+    { Same atomic write and file context as SaveToFile, without changing the
+      current file, format or undo saved point. }
+    procedure ExportToFile(const AFileName, AFormatName: string; ACheck: TTyRichFileCheck = nil);
     { Streams are exports and never become the document's file. }
     procedure SaveToStream(AStream: TStream; AFormat: TTyRichFormat = rfAuto); overload;
     procedure SaveToStream(AStream: TStream; const AFormatName: string); overload;
@@ -21005,6 +21014,18 @@ begin
   WriteTo(nil, AFileName, rfCustom, AFormatName);
 end;
 
+procedure TTyCustomRichEdit.SaveToFile(const AFileName, AFormatName: string;
+  ACheck: TTyRichFileCheck);
+begin
+  WriteTo(nil, AFileName, rfCustom, AFormatName, False, ACheck);
+end;
+
+procedure TTyCustomRichEdit.ExportToFile(const AFileName, AFormatName: string;
+  ACheck: TTyRichFileCheck);
+begin
+  WriteTo(nil, AFileName, rfCustom, AFormatName, True, ACheck);
+end;
+
 {$IFDEF MSWINDOWS}
 const
   REPLACEFILE_IGNORE_MERGE_ERRORS = 2;
@@ -21104,7 +21125,8 @@ begin
 end;
 
 procedure TTyCustomRichEdit.WriteTo(AStream: TStream; const AFileName: string;
-  AFormat: TTyRichFormat; const AFormatName: string);
+  AFormat: TTyRichFormat; const AFormatName: string;
+  AExport: Boolean; ACheck: TTyRichFileCheck);
 var
   life: TTyRichLife;
   full, target: string;
@@ -21213,6 +21235,16 @@ var
       finally
         fs.Free;
       end;
+      if Assigned(ACheck) then
+      begin
+        FDoc.BeginSave;
+        try
+          ACheck(full);
+        finally
+          if not life.Gone then FDoc.EndSave;
+        end;
+        if life.Gone then raise ETyRichGone.Create('The control was freed by its handler');
+      end;
       if not ReplaceFile(tmp, target) then
         raise ETyRichEdit.CreateFmt(rsRichEditCannotReplace, [full]);
     except
@@ -21221,7 +21253,7 @@ var
     end;
     // Saving rich content as plain text is still an export. A registered
     // format is the application's document format, even when it is lossy.
-    if (AFormat <> rfText) or FPlainText then
+    if not AExport and ((AFormat <> rfText) or FPlainText) then
     begin
       FSourceFile := full;
       FSourceFormat := AFormat;

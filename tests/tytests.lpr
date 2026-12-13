@@ -454,6 +454,7 @@ uses
   test.richedit.visitor,
   test.richedit.registry,
   test.richedit.formats,
+  test.wordpad,
   test.richedit.markdown,
   test.richedit.html,
   test.richedit.ime,

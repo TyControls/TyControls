@@ -3,7 +3,7 @@ object MainForm: TMainForm
   Height = 720
   Top = 0
   Width = 1100
-  Caption = 'Rich edit example'
+  Caption = 'TyWordpad'
   ClientHeight = 720
   ClientWidth = 1100
   AllowDropFiles = True
@@ -22,7 +22,7 @@ object MainForm: TMainForm
     Top = 0
     Width = 1100
     Align = alTop
-    Caption = 'Rich edit  · TyControls'
+    Caption = 'TyWordpad'
     TitleAlignment = taCenter
     ShowIcon = True
     object MainMenuBar: TTyMenuBar
@@ -322,23 +322,6 @@ object MainForm: TMainForm
       StyleClass = 'ghost'
       IconFont = LucideFont
       GlyphName = 'table-cells-split'
-      ShowCaption = False
-    end
-    object SepTools: TTyToolSeparator
-      Left = 876
-      Top = 4
-      Width = 8
-    end
-    object BtnSpell: TTySpeedButton
-      Left = 886
-      Top = 4
-      Width = 28
-      Action = ActSpell
-      AllowAllUp = True
-      ShowHint = True
-      StyleClass = 'ghost'
-      IconFont = LucideFont
-      GlyphName = 'spell-check'
       ShowCaption = False
     end
   end
@@ -698,7 +681,7 @@ object MainForm: TMainForm
     OnCopy = EditorCopy
     OnCut = EditorCut
     OnPaste = EditorPaste
-    OnSpellCheck = EditorSpellCheck
+    OnChange = EditorChange
     WrapMode = rwmWindow
     OnDropFiles = EditorDropFiles
     OnEditRefused = EditorEditRefused
@@ -807,6 +790,7 @@ object MainForm: TMainForm
       Category = 'File'
       Caption = 'Save &As...'
       Hint = 'Save under another name'
+      ShortCut = 24659
       OnExecute = ActSaveAsExecute
     end
     object ActExit: TAction
@@ -1410,11 +1394,22 @@ object MainForm: TMainForm
       object MnuOpen: TMenuItem
         Action = ActOpen
       end
+      object MnuRecent: TMenuItem
+        Caption = 'Open &recent'
+      end
+      object MnuReload: TMenuItem
+        Caption = 'Re&load from disk...'
+        OnClick = ReloadClick
+      end
       object MnuSave: TMenuItem
         Action = ActSave
       end
       object MnuSaveAs: TMenuItem
         Action = ActSaveAs
+      end
+      object MnuExport: TMenuItem
+        Caption = 'Export a &copy...'
+        OnClick = ExportClick
       end
       object MnuPrintSep: TMenuItem
         Caption = '-'
@@ -1433,6 +1428,10 @@ object MainForm: TMainForm
       end
       object MnuSep1: TMenuItem
         Caption = '-'
+      end
+      object MnuRecover: TMenuItem
+        Caption = 'Recover a &draft...'
+        OnClick = RecoverClick
       end
       object MnuSamples: TMenuItem
         Caption = 'Sa&mples'
@@ -1469,6 +1468,16 @@ object MainForm: TMainForm
         object MnuSamplePage: TMenuItem
           Caption = 'A Page Built from &Code...'
           OnClick = PageSampleClick
+        end
+        object MnuSepDemo: TMenuItem
+          Caption = '-'
+        end
+        object MnuBlockClipboard: TMenuItem
+          Caption = 'Block cut, copy and paste'
+          OnClick = OptionClick
+        end
+        object MnuSpell: TMenuItem
+          Action = ActSpell
         end
       end
       object MnuSep2: TMenuItem
@@ -1893,7 +1902,55 @@ object MainForm: TMainForm
       end
     end
     object MnuOptions: TMenuItem
-      Caption = 'Optio&ns'
+      Caption = '&Settings'
+      object MnuRemember: TMenuItem
+        Caption = 'Remember recent files'
+        OnClick = HistoryClick
+      end
+      object MnuInterval: TMenuItem
+        Caption = 'Save recovery copies'
+        object MnuMinute: TMenuItem
+          Caption = 'Every minute'
+          GroupIndex = 4
+          RadioItem = True
+          Tag = 1
+          OnClick = IntervalClick
+        end
+        object MnuThreeMinutes: TMenuItem
+          Caption = 'Every 3 minutes'
+          GroupIndex = 4
+          RadioItem = True
+          Tag = 3
+          OnClick = IntervalClick
+        end
+        object MnuFiveMinutes: TMenuItem
+          Caption = 'Every 5 minutes'
+          GroupIndex = 4
+          RadioItem = True
+          Tag = 5
+          OnClick = IntervalClick
+        end
+        object MnuNoRecovery: TMenuItem
+          Caption = 'Off'
+          GroupIndex = 4
+          RadioItem = True
+          OnClick = IntervalClick
+        end
+      end
+      object MnuAssociations: TMenuItem
+        Caption = 'File associations'
+        object MnuRegister: TMenuItem
+          Caption = 'Add TyWordpad and choose defaults in Windows...'
+          OnClick = AssociationsClick
+        end
+        object MnuUnregister: TMenuItem
+          Caption = 'Remove TyWordpad from the list...'
+          OnClick = AssociationsClick
+        end
+      end
+      object MnuSepPrefs: TMenuItem
+        Caption = '-'
+      end
       object MnuLimit: TMenuItem
         Caption = 'Text length limit...'
         OnClick = LimitClick
@@ -1913,12 +1970,9 @@ object MainForm: TMainForm
       object MnuSepOptions: TMenuItem
         Caption = '-'
       end
-      object MnuBlockClipboard: TMenuItem
-        Caption = 'Block cut, copy and paste'
-        OnClick = OptionClick
-      end
-      object MnuSpell: TMenuItem
-        Action = ActSpell
+      object MnuAbout: TMenuItem
+        Caption = '&About TyWordpad...'
+        OnClick = AboutClick
       end
     end
     object MnuView: TMenuItem

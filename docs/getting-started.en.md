@@ -284,7 +284,7 @@ The examples below live under `examples/classic/` and build UI in pure code (no 
 | `tabcontrol/` | `TTyPageControl` + `TTyTabSheet`: ActivePage, arrow keys, overflow scrolling, drag reorder | `lazbuild examples/classic/tabcontrol/tabcontrol_example.lpi` |
 | `spinedit/` | `TTySpinEdit` spinning, arrows / wheel, Min / Max / Increment | `lazbuild examples/classic/spinedit/spinedit_example.lpi` |
 | `memo/` | `TTyMemo` multi-line editing, navigation, scrolling | `lazbuild examples/classic/memo/memo_example.lpi` |
-| `richedit/` | `TTyRichEdit` as a small word processor: actions, the ruler, RTF and text files, links and bookmarks; a page built from code shown as a help page and as a home page | `lazbuild examples/classic/richedit/richedit_example.lpi` |
+| `richedit/` | TyWordpad, a [`TTyRichEdit`](controls/richedit.en.md) editor with tables, print preview and recovery. Use File → Samples to explore the control. | `lazbuild examples/classic/richedit/TyWordpad.lpi` |
 | `formchrome/` | `TTyForm` borderless custom window chrome | `lazbuild examples/formchrome/formchrome_example.lpi` |
 | `theming/` | a custom `.tycss` theme + runtime hot-swap | `lazbuild examples/classic/theming/theming_example.lpi` |
 | `demo/` | everything: all controls, three themes, custom chrome | `lazbuild examples/classic/demo/demo.lpi` |

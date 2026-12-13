@@ -23,7 +23,7 @@ uses
 
 resourcestring
   rsTitle = 'Editing and borders';
-  rsIntro = 'Select text to try the Format menu. Use Options to change typing and clipboard behaviour.';
+  rsIntro = 'Select text to try the Format menu. Change typing preferences in Settings.';
   rsCharacters = 'Character formatting';
   rsProtected = 'Protected text';
   rsProtectedTip = 'Try editing the highlighted words. Select them and click the lock to unlock them.';
@@ -34,7 +34,7 @@ resourcestring
   rsHidden = 'This note was hidden.';
   rsHiddenTip = 'Select both brackets and click the eye button to reveal a note.';
   rsTyping = 'Typing and spelling';
-  rsSpellingTip = 'Correct these three words and watch the underlines disappear.';
+  rsSpellingTip = 'Turn on sample spelling marks under File > Samples. Then correct the three words.';
   rsLinkTip = 'Put the caret after the address and type a space to make a link.';
   rsBorders = 'Table borders';
   rsBorderTip = 'Select cells, choose a line style and pen color on the toolbar, then choose which borders to draw.';

@@ -145,6 +145,54 @@ begin
   Quad(31.58, 21, 38.22, 21, 46.46, 38.3, 39.82, 38.3);
 end;
 
+{ TyWordpad. A folded sheet and a fountain pen, in the same blue as the
+  component library. Shorten the text and omit the fine detail below 32px. }
+procedure DrawWordpad(b: TBGRABitmap; Px: Integer);
+var
+  grad: TBGRAGradientScanner;
+  navy, blue, mint: TBGRAPixel;
+
+  function P(x, y: Single): TPointF;
+  begin
+    Result := PointF(S(x), S(y));
+  end;
+
+  procedure Rule(y, last: Single);
+  begin
+    b.FillRoundRectAntialias(S(17), S(y), S(last), S(y + 3.6), S(1.8), S(1.8), blue);
+  end;
+
+begin
+  GScale := Px / 64;
+  navy := BGRA(14, 39, 91);
+  blue := BGRA(45, 105, 220);
+  mint := BGRA(79, 230, 197);
+  grad := TBGRAGradientScanner.Create(BGRA(76, 164, 255), BGRA(24, 58, 181), gtLinear,
+    P(15, 1), P(40, 63));
+  try
+    b.FillRoundRectAntialias(S(1), S(1), S(63), S(63), S(14), S(14), grad);
+  finally
+    grad.Free;
+  end;
+  b.FillRoundRectAntialias(S(11), S(8), S(27), S(55), S(4), S(4), BGRAWhite);
+  b.FillPolyAntialias([P(23,8),P(36,8),P(47,19),P(47,28),P(24,55),P(23,55)], BGRAWhite);
+  b.FillPolyAntialias([P(36,8),P(47,19),P(36,19)], BGRA(175, 212, 255));
+  Rule(16, 30);
+  Rule(25, 38);
+  Rule(34, 29);
+  if Px >= 32 then Rule(43, 23);
+  b.FillPolyAntialias([P(24,58),P(28,40),P(49,19),P(58,19),P(63,25),
+    P(62,32),P(42,53)], navy);
+  b.FillPolyAntialias([P(28,54),P(31,42),P(39,50)], BGRAWhite);
+  b.FillPolyAntialias([P(32,40),P(51,21),P(55,21),P(60,26),P(60,30),P(42,49)], mint);
+  b.FillPolyAntialias([P(32,40),P(51,21),P(55,21),P(35,43)], BGRA(167, 255, 225));
+  if Px >= 32 then
+  begin
+    b.FillPolyAntialias([P(46,26),P(48,24),P(58,33),P(56,35)], navy);
+    b.FillPolyAntialias([P(28,54),P(33,48),P(34,49),P(30,54)], navy);
+  end;
+end;
+
 { ------------------------------------------------------------- .ico writing -- }
 
 procedure WriteWordLE(st: TStream; v: Word);
@@ -389,7 +437,10 @@ begin
   for i := 0 to n - 1 do
   begin
     Bmps[i] := TBGRABitmap.Create(Sizes[i], Sizes[i], BGRAPixelTransparent);
-    DrawMark(Bmps[i], Sizes[i]);
+    if SameText(ExtractFileName(OutIco), 'TyWordpad.ico') then
+      DrawWordpad(Bmps[i], Sizes[i])
+    else
+      DrawMark(Bmps[i], Sizes[i]);
     if PreviewDir <> '' then
       Bmps[i].SaveToFile(PreviewDir + 'ty-' + IntToStr(Sizes[i]) + '.png');
   end;

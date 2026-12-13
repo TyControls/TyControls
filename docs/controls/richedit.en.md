@@ -30,9 +30,16 @@ RichEdit1.SelAttributes.Bold := True;   // one undo step
 RichEdit1.SaveToFile('notes.rtf');
 ```
 
-The whole example is `examples/classic/richedit`: a small word processor whose menus, two toolbar rows and the editor's context menu are the actions of §4 - with a font box, a size box (half sizes too) and text and highlight colour buttons that open the package's colour dialog - with the ruler, a status bar and the skins; when the window is narrow a toolbar row wraps; its Samples menu opens a few documents (Chinese text and its formats, pictures, Word's table of contents with its links), a table built from code and a page built from code (§5) shown as a help page and as a home page (§6); Insert has a link and a bookmark form, and a double click on a picture shows it at its own size (§7); the Table menu, a borders drop-down, a shading button and a Table Properties form edit tables (§8). A document file dropped on the window, or named on the command line (`richedit_example.exe file.rtf`), is opened as File > Open opens it (a dropped picture is still inserted into the text by the control; the example takes the drop with `OnDropFiles` only for a document).
+**TyWordpad** is the RichEdit example. Build `examples/classic/richedit/TyWordpad.lpi` like the other examples. Open a document by dropping it on the window or running `TyWordpad.exe file.rtf`. Dropping an image inserts it at the drop position. The menus, toolbars and context menu use the actions in §4. The examples in File → Samples include tables, pictures, a Word table of contents, Markdown, HTML and the page built with the document builder (§5–6).
 
-Start with `richedit_example.exe --demo` or choose **File → Samples → Editing and borders** to open an editable sample. Select the highlighted text and click the lock to unlock it. Select both brackets and click the eye to reveal the note. Use **Format → Character position** to raise or lower text. **Options** controls the length limit, Enter, selection visibility, automatic links, spelling marks and clipboard interception. The example flags just three misspellings, `teh`, `recieve` and `adress`.
+- **Open recent** remembers up to ten paths. The menu can clear the list. Disable history under Settings to stop recording paths.
+- **Save** checks the file before writing and again before replacing it. If another program changed or removed the file, save under a new name, explicitly replace it, or cancel. File → Reload from disk reads the current version after asking about unsaved edits.
+- **Export a copy** keeps the working file and its unsaved edits. Rich documents default to RTF. Conversion to a less expressive format can drop details. Saving an opened Markdown or HTML file in place requires confirmation.
+- **Recovery** saves a private RTF copy of changed documents every minute by default. Settings offers one, three or five minutes, or Off. After an abnormal exit, start without a file to see the recovery prompt, or choose File → Recover a draft. Restored documents open as unsaved copies. Other running instances retain their own drafts.
+- **Preferences** include window bounds, zoom, wrap, ruler, theme and print margins. Settings and recovery copies live in the per-user application directory (`%LOCALAPPDATA%\TyWordpad` on Windows). Drafts contain document data.
+- **Windows file associations** are opt-in under Settings → File associations. After confirmation the program adds itself to the current user's application list and opens Windows Settings. Choose each default there. The same submenu removes the registration. Startup never registers the application or asks about associations.
+
+Start with `TyWordpad.exe --demo` or choose **File → Samples → Editing and borders** to open an editable sample. Select the highlighted text and click the lock to unlock it. Select both brackets and click the eye to reveal the note. Use **Format → Character position** to raise or lower text. **Settings** controls typing and automatic links. Under File → Samples you can enable clipboard blocking and spelling marks for the three demonstration words `teh`, `recieve` and `adress`. Both switches start off.
 
 Select cells and choose a line style on the first toolbar. Pick a color with the pen beside it, check the preview, then use the borders button to choose the edges. The toolbar remembers the style, color and edges. File offers Printer Setup, Page Setup, Print Preview (Ctrl+F2) and Print (Ctrl+P).
 
@@ -480,6 +487,8 @@ Editor.LoadFromFile('tea.htm');
 Editor.SaveToFile('tea.md', 'markdown');
 Editor.SaveToFile('tea.html', 'html');
 ```
+
+`ExportToFile(Path, 'markdown')` gives a format handler the destination path so it can save adjacent images. It preserves `SourceFile`, `SourceFormatName`, `Modified` and the undo save point. Both `ExportToFile` and the named-format overload of `SaveToFile` accept a third argument of type `TTyRichFileCheck`. The callback runs after the temporary file has been flushed and immediately before replacement. Raise an exception to abort. TyWordpad uses this hook to check for concurrent edits.
 
 The first two calls edit a Markdown document with a .txt suffix and write it back as Markdown. The third opens Markdown source for editing as plain text. All four methods accept names. A name takes priority over detection and the control's `CustomFormats` switch. An unknown name or an unsupported direction raises `ETyRichEdit`. Inspect `SourceFormatName` for the chosen format. `SourceFormat = rfCustom` distinguishes an application format from the built-ins `'text'` and `'rtf'`.
 

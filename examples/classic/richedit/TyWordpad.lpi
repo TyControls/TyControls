@@ -5,9 +5,9 @@
     <General>
       <Flags>
         <MainUnitHasCreateFormStatements Value="True"/>
-        <MainUnitHasTitleStatement Value="False"/>
+        <MainUnitHasTitleStatement Value="True"/>
       </Flags>
-      <Title Value="Rich edit"/>
+      <Title Value="TyWordpad"/>
       <Scaled Value="True"/>
       <UseXPManifest Value="True"/>
       <XPManifest>
@@ -26,9 +26,9 @@
       <Item1><PackageName Value="LCL"/></Item1>
       <Item2><PackageName Value="tycontrols"/></Item2>
     </RequiredPackages>
-    <Units Count="15">
+    <Units Count="17">
       <Unit0>
-        <Filename Value="richedit_example.lpr"/>
+        <Filename Value="TyWordpad.lpr"/>
         <IsPartOfProject Value="True"/>
       </Unit0>
       <Unit1>
@@ -101,6 +101,16 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="urichmarkup"/>
       </Unit14>
+      <Unit15>
+        <Filename Value="uwordpadsession.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uwordpadsession"/>
+      </Unit15>
+      <Unit16>
+        <Filename Value="uwordpadassociation.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uwordpadassociation"/>
+      </Unit16>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
