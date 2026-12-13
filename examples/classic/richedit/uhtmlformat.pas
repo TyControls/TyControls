@@ -344,6 +344,7 @@ type
     procedure Words(const Text: string; const S: TStyle);
     procedure Image(N: TDOMNode; const S: TStyle);
     procedure Table(N: TDOMNode; const S: TStyle);
+    procedure Flatten(N: TDOMNode; const S: TStyle);
     procedure Children(N: TDOMNode; const S: TStyle; Depth: Integer);
   public
     procedure Read(Doc: THTMLDocument; ABuilder: TTyRichBuilder; AContext: TTyRichFormatContext);
@@ -641,7 +642,7 @@ begin
     Collect(N);
     if not WalkRows(False) then
     begin
-      Words(UTF8Encode(N.TextContent), S);
+      Flatten(N, S);
       Exit;
     end;
     if Length(widths) <> cols then widths := nil;
@@ -664,6 +665,63 @@ begin
     FTable := False;
     B.EndTable;
     FNext := True;
+  finally
+    rows.Free;
+  end;
+end;
+
+{ A table the builder cannot hold (more columns than it takes, spans that overlap, a
+  table in a cell) as text: its cells apart by tabs, its rows on lines. }
+procedure THTMLImport.Flatten(N: TDOMNode; const S: TStyle);
+var
+  rows: TList;
+  r: Integer;
+  cell: TDOMNode;
+  first: Boolean;
+
+  procedure Collect(Container: TDOMNode);
+  var
+    child: TDOMNode;
+  begin
+    child := Container.FirstChild;
+    while child <> nil do
+    begin
+      case Tag(child) of
+        'thead', 'tbody', 'tfoot': if Container = N then Collect(child);
+        'tr': rows.Add(child);
+      end;
+      child := child.NextSibling;
+    end;
+  end;
+
+  procedure Separate(const C: string);
+  begin
+    FPendingSpace := False;
+    Put(C, S);
+    FAtStart := True;
+  end;
+
+begin
+  rows := TList.Create;
+  try
+    Collect(N);
+    for r := 0 to rows.Count - 1 do
+    begin
+      if r > 0 then Separate(#10);
+      first := True;
+      cell := TDOMNode(rows[r]).FirstChild;
+      while cell <> nil do
+      begin
+        if (Tag(cell) = 'td') or (Tag(cell) = 'th') then
+        begin
+          if not first then Separate(#9);
+          first := False;
+          Words(UTF8Encode(cell.TextContent), S);
+        end;
+        cell := cell.NextSibling;
+      end;
+    end;
+    FPendingSpace := False;
   finally
     rows.Free;
   end;
@@ -702,7 +760,7 @@ begin
         'table':
           begin
             NewBlock;
-            if FTable then Words(UTF8Encode(child.TextContent), st) else Table(child, st);
+            if FTable then Flatten(child, st) else Table(child, st);
             NewBlock;
           end;
         else

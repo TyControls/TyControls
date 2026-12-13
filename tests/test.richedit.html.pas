@@ -29,6 +29,8 @@ type
     procedure TestHiddenTextSurvives;
     procedure TestSpacesAndBareAmpersands;
     procedure TestSignatureAndTextFile;
+    procedure TestUnmodelledTableKeepsCellsApart;
+    procedure TestOtherPicturesAreWrittenAsPng;
   end;
 
 implementation
@@ -39,7 +41,7 @@ uses
 
 type
   TProbe = class(TTyRichVisitor)
-    Link: string;
+    Link, All: string;
     Cell, Lists, Pictures, Breaks: Integer;
     HasHeading, HasBoth, HasColor, Centered, Nested, HasSpan, HasRowSpan: Boolean;
     Top, Left: TTyRichBorder;
@@ -59,6 +61,7 @@ end;
 
 procedure TProbe.Text(const S: string; const AChar: TTyRichCharInfo);
 begin
+  All := All + S;
   if Pos('标题', S) <> 0 then HasHeading := AChar.Bold and (AChar.SizePt >= 20);
   if Pos('both', S) <> 0 then HasBoth := AChar.Bold and AChar.Italic;
   if Pos('blue', S) <> 0 then HasColor := (AChar.Color = $AD7130) and AChar.Underline;
@@ -77,6 +80,7 @@ end;
 
 procedure TProbe.BeginParagraph(const APara: TTyRichParaInfo);
 begin
+  if All <> '' then All := All + '|';
   if APara.Align = paraCenter then Centered := True;
   if APara.ListKind <> lkNone then Inc(Lists);
   if APara.ListLevel = 1 then Nested := True;
@@ -90,6 +94,7 @@ end;
 procedure TProbe.LineBreak;
 begin
   Inc(Breaks);
+  All := All + '/';
 end;
 
 procedure TTyRichHTMLTest.SetUp;
@@ -348,6 +353,59 @@ begin
   R.OnLoadProgress := @Cancel;
   Read('<p>new</p>');
   AssertEquals('old', R.Text);
+end;
+
+function ProbeText(R: TTyRichEdit): string;
+var
+  p: TProbe;
+begin
+  p := TProbe.Create;
+  try
+    R.WalkContent(p);
+    Result := p.All;
+  finally
+    p.Free;
+  end;
+end;
+
+procedure TTyRichHTMLTest.TestUnmodelledTableKeepsCellsApart;
+var
+  s: string;
+begin
+  // a row span the next row's column span overlaps: no grid
+  Read('<table><tr><td>A</td><td rowspan="2">B b</td></tr>' +
+    '<tr><td colspan="2">C</td><td> D </td></tr></table><p>after</p>');
+  AssertEquals('cells apart, rows on lines', 'A'#9'B b/C'#9'D|after', ProbeText(R));
+  // a table in a table cell
+  Read('<table><tr><td>x</td><td><table><tr><td>A</td><td>B</td></tr>' +
+    '<tr><td>C</td><td>D</td></tr></table></td></tr></table>');
+  s := ProbeText(R);
+  AssertTrue('the inner table''s cells apart: ' + s, Pos('A'#9'B/C'#9'D', s) > 0);
+end;
+
+{ A 2 x 2 bitmap (a DIB) as RTF keeps it. }
+const
+  DibPicture = '{\rtf1\ansi{\pict\dibitmap0\picw2\pich2\picwgoal900\pichgoal600 ' +
+    '28000000020000000200000001001800000000000000000000000000000000000000000000000000' +
+    '7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f}}';
+
+procedure TTyRichHTMLTest.TestOtherPicturesAreWrittenAsPng;
+var
+  s: string;
+  p: TProbe;
+begin
+  Read(DibPicture, 'rtf');
+  s := Written;
+  AssertTrue('a PNG data address', Pos('data:image/png;base64,', s) > 0);
+  AssertEquals('not a placeholder', 0, Pos('[image]', s));
+  Read(s);
+  p := TProbe.Create;
+  try
+    R.WalkContent(p);
+    AssertEquals('the picture comes back', 1, p.Pictures);
+  finally
+    p.Free;
+  end;
 end;
 
 initialization

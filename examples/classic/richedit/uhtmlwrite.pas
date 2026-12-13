@@ -336,6 +336,8 @@ const
 var
   data: TStringStream;
   mime, css: string;
+  pic: TPicture;
+  asPng: TPortableNetworkGraphic;
 begin
   data := TStringStream.Create('');
   try
@@ -344,8 +346,24 @@ begin
     else if Copy(data.DataString, 1, Length(JPEG)) = JPEG then mime := 'image/jpeg'
     else
     begin
-      Text('[image]', AChar);
-      Exit;
+      // a bitmap or a metafile the control can draw becomes a PNG, as in Markdown
+      pic := TPicture.Create;
+      asPng := TPortableNetworkGraphic.Create;
+      try
+        APicture.AssignTo(pic);
+        if (pic.Graphic = nil) or pic.Graphic.Empty then
+        begin
+          Text('[image]', AChar);
+          Exit;
+        end;
+        asPng.Assign(pic.Graphic);
+        data.Clear;
+        asPng.SaveToStream(data);
+      finally
+        asPng.Free;
+        pic.Free;
+      end;
+      mime := 'image/png';
     end;
     css := '';
     if APicture.WidthPt > 0 then css := 'width: ' + Pt(APicture.WidthPt) + ';';
