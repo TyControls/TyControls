@@ -1176,23 +1176,12 @@ begin
 end;
 
 procedure TTyRichBuilderVisitor.Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo);
-var
-  pic: TPicture;
 begin
   FlushLink;
   SetChar(AChar);
-  if APicture.PictureFormat in [rpfPng, rpfJpeg] then
-    FBuilder.PictureBytes(APicture.FPicture.MakeImageData, APicture.WidthPt, APicture.HeightPt)
-  else
-  begin
-    pic := TPicture.Create;
-    try
-      APicture.AssignTo(pic);
-      FBuilder.Picture(pic.Graphic, APicture.WidthPt, APicture.HeightPt);
-    finally
-      pic.Free;
-    end;
-  end;
+  // the image file's bytes as they are, whatever its format: nothing decoded or re-encoded
+  FBuilder.PictureBytes(APicture.FPicture.MakeImageData, APicture.PictureFormat,
+    APicture.WidthPt, APicture.HeightPt);
 end;
 
 procedure TTyRichBuilderVisitor.BeginLink(const AURL: string);

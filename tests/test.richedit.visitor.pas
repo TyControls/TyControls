@@ -82,6 +82,7 @@ type
     procedure TestLazyParagraphsAreTemporary;
     procedure TestDocumentSettings;
     procedure TestBuilderMirror;
+    procedure TestMirrorCopiesEveryPictureAsItIs;
     procedure TestMirrorOfASelectedCell;
     procedure TestMirrorStartsAtTheSelectedNumber;
     procedure TestSpanAcrossEveryRow;
@@ -621,6 +622,103 @@ begin
     back.Free;
     src.Free;
   end;
+end;
+
+type
+  // Every picture's format, display size and bytes, in document order.
+  TPictures = class(TTyRichVisitor)
+    Value: string;
+    procedure Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo); override;
+  end;
+
+procedure TPictures.Picture(APicture: TTyRichPictureView; const AChar: TTyRichCharInfo);
+var
+  stream: TStringStream;
+begin
+  stream := TStringStream.Create('');
+  try
+    APicture.SaveToStream(stream);
+    Value := Value + Format('[%d %gx%g %d:', [Ord(APicture.PictureFormat), APicture.WidthPt,
+      APicture.HeightPt, stream.Size]) + stream.DataString + ']';
+  finally
+    stream.Free;
+  end;
+end;
+
+function TinyBmp: TBytes;
+var
+  bmp: TBGRABitmap;
+  stream: TBytesStream;
+begin
+  bmp := TBGRABitmap.Create(3, 2, BGRA(50, 90, 120, 255));
+  stream := TBytesStream.Create;
+  try
+    bmp.SaveToStreamAs(stream, ifBmp);
+    Result := Copy(stream.Bytes, 0, stream.Size);
+  finally
+    stream.Free;
+    bmp.Free;
+  end;
+end;
+
+function HexOf(const ABytes: TBytes): string;
+var
+  b: Byte;
+begin
+  Result := '';
+  for b in ABytes do Result := Result + LowerCase(IntToHex(b, 2));
+end;
+
+{ A-I4: the builder visitor copies a picture's bytes as they are, whatever its format: a BMP
+  is not re-encoded, a metafile the control draws as a placeholder does not raise. }
+procedure TTyRichVisitorTest.TestMirrorCopiesEveryPictureAsItIs;
+
+  procedure Check(const AWhat, APict: string);
+  var
+    src: TTyRichEdit;
+    dest: TTyRichBuilder;
+    mirror: TTyRichBuilderVisitor;
+    stream: TStringStream;
+    before, after: TPictures;
+    doc: TTyRichDocument;
+    content: TTyRichContent;
+  begin
+    src := TTyRichEdit.Create(nil);
+    dest := TTyRichBuilder.Create;
+    mirror := TTyRichBuilderVisitor.Create(dest);
+    before := TPictures.Create;
+    after := TPictures.Create;
+    doc := nil;
+    content := nil;
+    stream := TStringStream.Create('{\rtf1\ansi a' + APict + 'b\par}');
+    try
+      src.LoadFromStream(stream, rfRtf);
+      src.WalkContent(before);
+      AssertTrue(AWhat + ': one picture', Pos('[', before.Value) = 1);
+      src.WalkContent(mirror);
+      doc := dest.MakeDocument;
+      content := TTyRichContent.Create(doc);
+      content.Walk(after);
+      AssertTrue(AWhat + ': format, size and bytes kept', before.Value = after.Value);
+    finally
+      content.Free;
+      doc.Free;
+      stream.Free;
+      after.Free;
+      before.Free;
+      mirror.Free;
+      dest.Free;
+      src.Free;
+    end;
+  end;
+
+begin
+  Check('BMP', '{\pict\wbitmap0\picw3\pich2\picwgoal45\pichgoal30 ' + HexOf(TinyBmp) + '}');
+  // not a metafile anything here draws: shown as a placeholder
+  Check('EMF', '{\pict\emfblip\picw100\pich100\picwgoal600\pichgoal600 ' +
+    '0100000084000000deadbeefdeadbeefcafebabecafebabe0e000000140000000000000010000000}');
+  Check('WMF', '{\pict\wmetafile8\picw100\pich100\picwgoal600\pichgoal600 ' +
+    '010009000003deadbeef0000cafebabe00000300000000000000}');
 end;
 
 procedure TTyRichVisitorTest.TestMirrorOfASelectedCell;

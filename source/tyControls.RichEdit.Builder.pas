@@ -257,7 +257,14 @@ type
     { A PNG or JPEG file, copied as it is, without decoding and re-encoding its pixels.
       The display size is in points, as for Picture. }
     function PictureBytes(const ABytes: TBytes; AWidthPt: Double = 0;
-      AHeightPt: Double = 0): TTyRichBuilder;
+      AHeightPt: Double = 0): TTyRichBuilder; overload;
+    { An image file's bytes in AFormat, copied as they are. PNG and JPEG are checked as above.
+      Any other format is taken without decoding (a BMP, a DIB, a metafile - also one the
+      control can only show as a placeholder): its display size as given, in points; with both
+      0, a BMP or a DIB is its pixels at 96 dpi (read from its header), anything else has no
+      size of its own. }
+    function PictureBytes(const ABytes: TBytes; AFormat: TTyRichPictureFormat;
+      AWidthPt: Double = 0; AHeightPt: Double = 0): TTyRichBuilder; overload;
     { A picture of the application's resources (RCDATA, by name). }
     function PictureResource(const AResName: string; AWidthPt: Double = 0;
       AHeightPt: Double = 0): TTyRichBuilder;
@@ -1039,6 +1046,42 @@ begin
     h := Max(1, Round(w * pixels.Y / pixels.X));
   if (w > High(Integer)) or (h > High(Integer)) then Misuse('PictureBytes', 'picture too large');
   AddPicture('PictureBytes', TTyRichPicture.Create(fmt, Copy(ABytes), w, h));
+end;
+
+function TTyRichBuilder.PictureBytes(const ABytes: TBytes; AFormat: TTyRichPictureFormat;
+  AWidthPt, AHeightPt: Double): TTyRichBuilder;
+var
+  header, pxW, pxH: Int64;
+  w, h: Int64;
+begin
+  Result := Self;
+  NeedTextPlace('PictureBytes');
+  if AFormat in [rpfPng, rpfJpeg] then
+  begin
+    if (AFormat = rpfPng) <> ((Length(ABytes) >= 2) and (ABytes[0] = $89) and (ABytes[1] = $50)) then
+      Misuse('PictureBytes', 'the bytes are not of the format named');
+    Exit(PictureBytes(ABytes, AWidthPt, AHeightPt));
+  end;
+  if Length(ABytes) = 0 then Misuse('PictureBytes', 'no picture data');
+  w := Max(0, PtTwips(AWidthPt));
+  h := Max(0, PtTwips(AHeightPt));
+  if (w = 0) and (h = 0) then
+  begin
+    // a bitmap's pixels from its BITMAPINFOHEADER: after the 14-byte file header of a BMP
+    if AFormat = rpfBmp then header := 14 else header := 0;
+    if (AFormat in [rpfBmp, rpfDib]) and (Length(ABytes) >= header + 12) then
+    begin
+      pxW := LEtoN(unaligned(PInteger(@ABytes[header + 4])^));
+      pxH := Abs(Int64(LEtoN(unaligned(PInteger(@ABytes[header + 8])^))));
+      if (pxW > 0) and (pxH > 0) then
+      begin
+        w := pxW * 15;
+        h := pxH * 15;
+      end;
+    end;
+  end;
+  if (w > High(Integer)) or (h > High(Integer)) then Misuse('PictureBytes', 'picture too large');
+  AddPicture('PictureBytes', TTyRichPicture.Create(AFormat, Copy(ABytes), w, h));
 end;
 
 function TTyRichBuilder.Picture(AImages: TCustomImageList; AIndex: Integer; AWidthPt,
