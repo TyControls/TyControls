@@ -56,6 +56,7 @@ type
       nothing that lays the pages out or frees the window may start. }
     FInProgress: Integer;
     FDisabledForms: TList;
+    FProgressDelay: Cardinal;
     // a preview is laying a page out (OnDrawPage failures are reported once, not raised)
     FPreviewing: Integer;
     FDrawFailed: Boolean;
@@ -95,6 +96,12 @@ type
     { Disables the application's forms but AExcept until EndProgress, as a modal form does:
       while the progress window shows, nothing else takes input. }
     procedure DisableOtherForms(AExcept: TCustomForm);
+    { Shows the progress window the default Progress made: a seam for a test, which builds
+      everything else without a window. }
+    procedure ShowProgressWindow(ADialog: TTyProgressDialog); virtual;
+    { How long counting or printing runs before the default Progress shows its window, in
+      milliseconds (500). }
+    property ProgressDelay: Cardinal read FProgressDelay write FProgressDelay;
     { The preview window Preview shows, built and not shown. }
     function CreatePreviewForm: TTyRichPreviewForm; virtual;
     { OnDrawPage raised while the preview showed a page: called once a preview window, after
@@ -246,6 +253,7 @@ begin
   FDocumentMargins := True;
   FFollowLeft := 2540;
   FFollowRight := 2540;
+  FProgressDelay := 500;
 end;
 
 procedure TTyCustomRichEditPrinter.CheckDocumentMargins;
@@ -327,7 +335,6 @@ procedure TTyCustomRichEditPrinter.Notification(AComponent: TComponent; Operatio
 begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and (AComponent = FEdit) then FEdit := nil;
-  if (Operation = opRemove) and (FDisabledForms <> nil) then FDisabledForms.Remove(AComponent);
 end;
 
 
@@ -509,21 +516,11 @@ begin
 end;
 
 procedure TTyCustomRichEditPrinter.EndProgress;
-var
-  i: Integer;
 begin
   // inside a progress call's message pump: the outermost end closes it
   if FInProgress > 0 then Exit;
   FProgressTick := 0;
-  if FDisabledForms <> nil then
-  begin
-    for i := 0 to FDisabledForms.Count - 1 do
-    begin
-      TCustomForm(FDisabledForms[i]).RemoveFreeNotification(Self);
-      TCustomForm(FDisabledForms[i]).Enabled := True;
-    end;
-    FreeAndNil(FDisabledForms);
-  end;
+  if FDisabledForms <> nil then Screen.EnableForms(FDisabledForms);
   if FProgress = nil then Exit;
   FProgress.Close;
   FreeAndNil(FProgress);
@@ -615,13 +612,13 @@ begin
   if FProgress = nil then
   begin
     // short work shows no window
-    if GetTickCount64 - FProgressTick < 500 then Exit(True);
+    if GetTickCount64 - FProgressTick < FProgressDelay then Exit(True);
     FProgress := TTyProgressDialog.Create(Self);
     if FTitle <> '' then FProgress.Caption := FTitle else FProgress.Caption := rsPrnPrintTitle;
     FProgress.Cancelable := True;
     // as a modal window: only the progress window takes input while it shows
     DisableOtherForms(FProgress.BuildForm);
-    FProgress.Show;
+    ShowProgressWindow(FProgress);
   end;
   if AStage = rpsPrinting then
   begin
@@ -655,22 +652,16 @@ begin
 end;
 
 procedure TTyCustomRichEditPrinter.DisableOtherForms(AExcept: TCustomForm);
-var
-  i: Integer;
-  f: TCustomForm;
 begin
-  if FDisabledForms <> nil then Exit;
-  FDisabledForms := TList.Create;
-  for i := 0 to Screen.CustomFormCount - 1 do
-  begin
-    f := Screen.CustomForms[i];
-    if (f <> AExcept) and f.HandleAllocated and f.Enabled then
-    begin
-      f.Enabled := False;
-      FDisabledForms.Add(f);
-      f.FreeNotification(Self);
-    end;
-  end;
+  { By window, as LCL's modal forms do (Screen.DisableForms): a window already disabled - by
+    a modal form such as the preview, or by the application - is left alone, and only the
+    windows disabled here are enabled again. }
+  if FDisabledForms = nil then FDisabledForms := Screen.DisableForms(AExcept);
+end;
+
+procedure TTyCustomRichEditPrinter.ShowProgressWindow(ADialog: TTyProgressDialog);
+begin
+  ADialog.Show;
 end;
 
 procedure TTyCustomRichEditPrinter.DrawPageFailed(E: Exception);

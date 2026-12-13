@@ -77,6 +77,7 @@ type
     procedure DrawPageErrorInThePreviewShownOnce;
     procedure SelectionStartingAtTheBreak;
     procedure HugeParagraphRefusedBeforePrinting;
+    procedure ProgressLeavesAModalsDisabledWindowsAlone;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -89,7 +90,7 @@ type
 implementation
 
 uses
-  Math, Forms, Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout,
+  Math, Forms, LCLIntf, tyControls.Dialogs.Progress, Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout,
   tyControls.Print.StrConsts, tyControls.BuiltinThemes, test.print.fakeprinter,
   test.designregistry;
 
@@ -164,7 +165,6 @@ begin
   begin
     Reenter := False;
     DisableOtherForms(nil);
-    if (WatchForm <> nil) and not WatchForm.Enabled then Log := Log + 'disabled;';
     try
       Print;
       Log := Log + 'printed;';
@@ -1574,7 +1574,7 @@ begin
     // during a print job's counting
     job.Reenter := True;
     AssertTrue('the outer job completes', job.Print);
-    AssertEquals('disabled;busy;end;', job.Log);
+    AssertEquals('busy;end;', job.Log);
     AssertTrue('the other forms take input again', watch.Enabled);
     AssertFalse('job ended', fake.Printing);
     AssertFalse('unlocked', R.Document.Saving);
@@ -1586,7 +1586,7 @@ begin
       job.Reenter := True;
       job.MarginTop := 2 * 2540;
       form.RefreshPages;
-      AssertEquals('disabled;busy;ignored;end;', job.Log);
+      AssertEquals('busy;ignored;end;', job.Log);
       AssertTrue('enabled after the recount', watch.Enabled);
       form.NextButton.OnClick(form.NextButton);
       AssertEquals('commands work again afterwards', 2, form.CurrentPage);
@@ -1802,6 +1802,82 @@ begin
   AssertTrue(Format('refused at once (%d ms), nothing laid out', [GetTickCount64 - t]),
     GetTickCount64 - t < 2000);
   AssertFalse('the document is free again', R.Document.Saving);
+end;
+
+type
+  { The default Progress path, all of it but showing the window. }
+  TQuietProgressPrinter = class(TTyRichEditPrinter)
+  public
+    Shown: Integer;
+    WasDisabled, Built: Boolean;
+    Watch: TForm;
+    procedure DisableOtherFormsFor(AExcept: TCustomForm);
+    procedure EndProgressNow;
+  protected
+    procedure ShowProgressWindow(ADialog: TTyProgressDialog); override;
+    function ExecutePrintDialog: Boolean; override;
+  end;
+
+procedure TQuietProgressPrinter.DisableOtherFormsFor(AExcept: TCustomForm);
+begin
+  DisableOtherForms(AExcept);
+end;
+
+procedure TQuietProgressPrinter.EndProgressNow;
+begin
+  EndProgress;
+end;
+
+procedure TQuietProgressPrinter.ShowProgressWindow(ADialog: TTyProgressDialog);
+begin
+  Inc(Shown);
+  Built := (ADialog.BuildForm <> nil) and ADialog.Cancelable and not ADialog.Cancelled;
+  WasDisabled := not IsWindowEnabled(Watch.Handle);
+end;
+
+function TQuietProgressPrinter.ExecutePrintDialog: Boolean;
+begin
+  PrintDialog.PrintRange := prAllPages;
+  Result := True;
+end;
+
+{ I-2 / m8: a modal form disables the other windows by window (EnableWindow), not by Enabled.
+  The default progress path (window not shown) leaves such a window disabled when it ends;
+  it never enables a window it did not disable. }
+procedure TTyRichPrintTest.ProgressLeavesAModalsDisabledWindowsAlone;
+var
+  job: TQuietProgressPrinter;
+  fake: TFakePrinter;
+  watch: TForm;
+begin
+  Load(CFourPages);
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  watch := TForm.CreateNew(nil);
+  job := TQuietProgressPrinter.Create(nil);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    watch.HandleNeeded;
+    EnableWindow(watch.Handle, False);   // what ShowModal does to the other windows
+    AssertTrue('Enabled stays True', watch.Enabled);
+    job.Watch := watch;
+    job.RichEdit := R;
+    job.ProgressDelay := 0;
+    AssertTrue(job.Print);
+    AssertEquals('the default path reached the window', 1, job.Shown);
+    AssertTrue('a built, cancelable progress dialog', job.Built);
+    AssertTrue('disabled while the progress shows', job.WasDisabled);
+    AssertFalse('still disabled after it: the modal form''s', IsWindowEnabled(watch.Handle));
+    // directly too
+    job.DisableOtherFormsFor(nil);
+    job.EndProgressNow;
+    AssertFalse('still disabled', IsWindowEnabled(watch.Handle));
+  finally
+    job.Free;
+    watch.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
 end;
 
 initialization
