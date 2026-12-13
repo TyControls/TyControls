@@ -41,6 +41,9 @@ type
     procedure ShortReadsDoNotTruncateProbe;
     procedure ImportStartsFromAClearedDocument;
     procedure HandlerConstructorRuns;
+    procedure SaveInPlaceAfterSignature;
+    procedure SaveInPlaceThroughHandlerClaimingTxt;
+    procedure SaveInPlaceAfterSwitchingCustomFormatsOff;
     {$IF DEFINED(UNIX) OR DEFINED(MSWINDOWS)}
     procedure SaveThroughLinkUsesRequestedName;
     {$ENDIF}
@@ -78,6 +81,12 @@ type
       AContext: TTyRichFormatContext); override;
     procedure Save(ASource: TTyRichContent; AStream: TStream;
       AContext: TTyRichFormatContext); override;
+  end;
+
+  // Claims .txt besides .tiny: what a Markdown handler with '.md;.txt' does.
+  TTxtFormat = class(TTestFormat)
+    class function Name: string; override;
+    class function Extensions: string; override;
   end;
 
   // Builds a paragraph and a table of equal columns: what the defaults it starts from show.
@@ -218,6 +227,16 @@ begin
   end;
 end;
 
+class function TTxtFormat.Name: string;
+begin
+  Result := 'smalltxt';
+end;
+
+class function TTxtFormat.Extensions: string;
+begin
+  Result := '.tiny;.txt';
+end;
+
 class function TTableFormat.Name: string;
 begin
   Result := 'tabled';
@@ -322,6 +341,7 @@ end;
 procedure TTyRichFormatsTest.TearDown;
 begin
   TyUnregisterRichFormat(TTestFormat);
+  TyUnregisterRichFormat(TTxtFormat);
   TyUnregisterRichFormat(TTableFormat);
   TyUnregisterRichFormat(TCtorFormat);
   R.Free;
@@ -711,6 +731,75 @@ begin
   finally
     TyUnregisterRichFormat(TCtorFormat);
     DeleteFile(f);
+  end;
+end;
+
+{ A-I3 (a): a file without an extension detected by its signature is saved in place in
+  that format, not as RTF. }
+procedure TTyRichFormatsTest.SaveInPlaceAfterSignature;
+var
+  bare: string;
+begin
+  bare := ChangeFileExt(Doc, '');
+  Put(bare, '!abc');
+  try
+    R.LoadFromFile(bare);
+    AssertEquals('small', R.SourceFormatName);
+    AssertEquals('import !abc', R.Lines[0]);
+    R.SelStart := 0;
+    R.SelText := '+';
+    R.SaveToFile(R.SourceFile);
+    AssertEquals('!+import !abc', ReadFileText(bare));
+    AssertEquals('small', R.SourceFormatName);
+    AssertFalse(R.Modified);
+  finally
+    DeleteFile(bare);
+  end;
+end;
+
+{ A-I3 (b): a handler that claims .txt loads notes.txt; saving in place goes through it.
+  A .txt that no handler loaded still saves as text. }
+procedure TTyRichFormatsTest.SaveInPlaceThroughHandlerClaimingTxt;
+begin
+  Edited;
+  R.SaveToFile(R.SourceFile);
+  AssertEquals('a plain .txt saves as before', 'old*', ReadFileText(Doc));
+  AssertEquals('text', R.SourceFormatName);
+  TyRegisterRichFormat(TTxtFormat);
+  Put(Doc, 'notes');
+  R.LoadFromFile(Doc);
+  AssertEquals('smalltxt', R.SourceFormatName);
+  AssertEquals('import notes', R.Lines[0]);
+  R.SelStart := 0;
+  R.SelText := '+';
+  R.SaveToFile(R.SourceFile);
+  AssertEquals('!+import notes', ReadFileText(Doc));
+  AssertEquals('smalltxt', R.SourceFormatName);
+  AssertFalse(R.Modified);
+end;
+
+{ A-I3 (c): the switch turned off after the load does not change the format of an
+  in-place save. }
+procedure TTyRichFormatsTest.SaveInPlaceAfterSwitchingCustomFormatsOff;
+var
+  another: string;
+begin
+  R.LoadFromFile(Other);
+  AssertEquals('small', R.SourceFormatName);
+  R.CustomFormats := False;
+  R.SelStart := 0;
+  R.SelText := '+';
+  R.SaveToFile(R.SourceFile);
+  AssertEquals('!+import new', ReadFileText(Other));
+  AssertEquals('small', R.SourceFormatName);
+  AssertFalse(R.Modified);
+  // a new file still follows the switch: RTF, not the handler of its extension
+  another := ChangeFileExt(Doc, '.2.tiny');
+  R.SaveToFile(another);
+  try
+    AssertEquals('{\rtf', Copy(ReadFileText(another), 1, 5));
+  finally
+    DeleteFile(another);
   end;
 end;
 

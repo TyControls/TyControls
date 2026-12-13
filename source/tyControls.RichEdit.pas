@@ -2714,7 +2714,8 @@ type
     procedure LoadFromFile(const AFileName, AFormatName: string); overload;
     procedure LoadFromStream(AStream: TStream; AFormat: TTyRichFormat = rfAuto); overload;
     procedure LoadFromStream(AStream: TStream; const AFormatName: string); overload;
-    { rfAuto follows an explicit PlainText, a named source saved in place, then
+    { rfAuto follows an explicit PlainText; saved in place, the source's format when it was
+      named or is an application format that can save (however the load chose it); then
       .rtf / .txt / registered extensions, then the document's plain/rich state.
       File saves replace the target only after the whole write succeeds. }
     procedure SaveToFile(const AFileName: string; AFormat: TTyRichFormat = rfAuto); overload;
@@ -21135,6 +21136,14 @@ var
   byName: Boolean;
   handler: TTyRichFormatHandlerClass;
 
+  // a registered format of that name that can save: then it is the handler
+  function SavesAs(const AName: string): Boolean;
+  begin
+    handler := TyFindRichFormat(AName);
+    if (handler <> nil) and not handler.CanSave then handler := nil;
+    Result := handler <> nil;
+  end;
+
   procedure ChooseFormat;
   var
     ext: string;
@@ -21150,6 +21159,14 @@ var
       // Re-saving notes.txt opened as Markdown must not silently turn it into text.
       AFormat := NamedFormat(FSourceFormatName, True, handler);
       byName := True;
+    end
+    else if (full <> '') and (FSourceFormat = rfCustom) and (FSourceFile <> '') and
+        SameFileName(full, FSourceFile) and SavesAs(FSourceFormatName) then
+    begin
+      { The same for a format the load found itself - by a signature, by an extension the
+        built-ins know too - also with CustomFormats switched off since: the file is in that
+        format, and an automatic save in place keeps it. }
+      AFormat := rfCustom;
     end
     else if full <> '' then
     begin

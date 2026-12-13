@@ -35,7 +35,7 @@ type
 implementation
 
 uses
-  tyControls.FileSystem;
+  tyControls.FileSystem, tyControls.RichEdit.Builder, tyControls.RichEdit.Visitor;
 
 type
   TNotesFormat = class(TTyRichFormatHandler)
@@ -55,6 +55,10 @@ type
     class function Name: string; override;
     class function Extensions: string; override;
     class function Sniff(const AHead: TBytes; const AFileName: string): TTyRichSniff; override;
+    procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
+      AContext: TTyRichFormatContext); override;
+    procedure Save(ASource: TTyRichContent; AStream: TStream;
+      AContext: TTyRichFormatContext); override;
   end;
 
   TImportFormat = class(TTaggedFormat)
@@ -116,6 +120,18 @@ begin
   if Length(AHead) = 0 then Exit(rsnMaybe);
   if (Length(AHead) <= 4096) and (AHead[0] = $A5) then Exit(rsnYes);
   Result := rsnNo;
+end;
+
+procedure TTaggedFormat.Load(AStream: TStream; ABuilder: TTyRichBuilder;
+  AContext: TTyRichFormatContext);
+begin
+  ABuilder.Text('tagged');
+end;
+
+procedure TTaggedFormat.Save(ASource: TTyRichContent; AStream: TStream;
+  AContext: TTyRichFormatContext);
+begin
+  AStream.WriteByte($A5);
 end;
 
 class function TImportFormat.Name: string;
@@ -221,13 +237,46 @@ begin
   AssertTrue(TyRichFormatFor('file.tnote', nil) = nil);
 end;
 
+{ By extension alone, a new .rtf or .txt file is the built-ins' on save. A file that a
+  handler loaded (here a .txt it claims) is saved in place through that handler. }
 procedure TTyRichRegistryTest.TestBuiltInExtensionsOnLoadAndSave;
+var
+  rich: TTyRichEdit;
+  f: string;
+  st: TFileStream;
+  g: TGUID;
 begin
   TyRegisterRichFormat(TTaggedFormat);
   AssertTrue(TyRichFormatFor('file.Rtf', nil) = TTaggedFormat);
   AssertTrue(TyRichFormatFor('file.TXT', nil) = TTaggedFormat);
   AssertTrue(TyRichFormatForSave('file.Rtf') = nil);
   AssertTrue(TyRichFormatForSave('file.TXT') = nil);
+  CreateGUID(g);
+  f := IncludeTrailingPathDelimiter(GetTempDir(False)) + GUIDToString(g) + '.txt';
+  st := TFileStream.Create(f, fmCreate);
+  try
+    st.WriteByte($A5);
+    st.WriteByte(Ord('x'));
+  finally
+    st.Free;
+  end;
+  rich := TTyRichEdit.Create(nil);
+  try
+    rich.LoadFromFile(f);
+    AssertEquals('test-tagged', rich.SourceFormatName);
+    rich.SaveToFile(rich.SourceFile);
+    AssertEquals('test-tagged', rich.SourceFormatName);
+    st := TFileStream.Create(f, fmOpenRead or fmShareDenyNone);
+    try
+      AssertEquals('saved through the handler', Int64(1), st.Size);
+      AssertEquals($A5, st.ReadByte);
+    finally
+      st.Free;
+    end;
+  finally
+    rich.Free;
+    DeleteFile(f);
+  end;
 end;
 
 procedure TTyRichRegistryTest.TestHandlerDefaults;
