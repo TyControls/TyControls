@@ -40,6 +40,7 @@ type
     FAsked: Integer;
     FAskedKey: string;
     FAskedRow: TTyValueRow;
+    FAskedSelected: TTyValueRow;
     procedure PickList(Sender: TObject; const KeyName: string; Values: TStrings);
     function StreamText(AComponent: TComponent): string;
     procedure ReadText(AComponent: TComponent; const AText: string);
@@ -154,7 +155,8 @@ procedure TValueListVclTest.PickList(Sender: TObject; const KeyName: string; Val
 begin
   Inc(FAsked);
   FAskedKey := KeyName;
-  FAskedRow := (Sender as TTyValueListEditor).SelectedRow;
+  FAskedRow := (Sender as TTyValueListEditor).EditedRow;
+  FAskedSelected := (Sender as TTyValueListEditor).SelectedRow;
   Values.Add('Dyn-' + KeyName);
 end;
 
@@ -389,7 +391,9 @@ begin
 end;
 
 { #534: the old event passed the row; the key alone does not tell two child rows with the same
-  key apart. While the event runs the row whose list drops is the selected one. }
+  key apart. While the event runs the row whose list drops is EditedRow -- also when the list
+  is opened from code (BeginEdit) on a row that is not the selected one. Mutation: EditedRow
+  answering the selected row. }
 procedure TValueListVclTest.TestGetPickListOnARepeatedKeyFindsItsRow;
 var
   a, b, ca, cb: TTyValueRow;
@@ -407,11 +411,14 @@ begin
   FVle.UpdateRows;
   FVle.OnGetPickList := @PickList;
   AssertTrue('setup: the second child is shown', FVle.DisplayIndexOf(cb) > 0);
-  FVle.ClickValue(FVle.DisplayIndexOf(cb));
+  FVle.ItemIndex := FVle.DisplayIndexOf(ca);
+  AssertTrue('setup: the first child is selected', FVle.SelectedRow = ca);
+  AssertNull('no edit open, no edited row', FVle.EditedRow);
+  FVle.BeginEdit(FVle.DisplayIndexOf(cb));
   AssertEquals('asked', 1, FAsked);
   AssertEquals('the key', 'Size', FAskedKey);
-  AssertTrue('the selected row is the one whose list drops', FAskedRow = cb);
-  AssertFalse('not the other row with that key', FAskedRow = ca);
+  AssertTrue('setup: the selection stayed on the other row', FAskedSelected = ca);
+  AssertTrue('EditedRow is the row whose list drops', FAskedRow = cb);
 end;
 
 { A pick-list row with TextEditable opens as text: what is typed is written. Mutation:

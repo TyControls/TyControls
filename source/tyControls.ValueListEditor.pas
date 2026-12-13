@@ -119,7 +119,8 @@ type
     the items a pick-list row (vekEnum) offers, asked each time its list is about to drop.
     KeyName is the row's Key; Values arrives holding the row's EnumValues, and the handler
     fills it, changes it or leaves it. The row itself, for keys that repeat (child rows under
-    different parents), is the editor's SelectedRow. }
+    different parents), is the editor's EditedRow while the event runs -- not SelectedRow,
+    which a list opened from code (BeginEdit) leaves where it was. }
   TTyGetPickListEvent = procedure(Sender: TObject; const KeyName: string; Values: TStrings)
     of object;
 
@@ -597,6 +598,9 @@ type
     function DisplayIndexOf(ARow: TTyValueRow): Integer;
     { The row the selection is on, nil when none. }
     function SelectedRow: TTyValueRow;
+    { #534: the row EditingRow is on -- the row whose editor (or pick list) is open -- nil when
+      no edit is open. Not always SelectedRow: BeginEdit opens a row without selecting it. }
+    function EditedRow: TTyValueRow;
     { Which rows are open, by path, kept across a rebuild of the rows. SaveExpanded brings a
       list up to date with the rows there are: an open row's path goes on it, a closed row's
       comes off, and a path no row has now stays for the next rows that do. RestoreExpanded
@@ -1929,6 +1933,12 @@ end;
 function TTyCustomValueListEditor.SelectedRow: TTyValueRow;
 begin
   Result := DisplayRow(ItemIndex);
+end;
+
+function TTyCustomValueListEditor.EditedRow: TTyValueRow;
+begin
+  if FEditFlat < 0 then Exit(nil);
+  Result := DisplayRow(FEditFlat);
 end;
 
 procedure TTyCustomValueListEditor.SaveExpanded(APaths: TStrings);
