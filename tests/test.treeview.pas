@@ -3847,23 +3847,29 @@ type
     With no controller the padding is 0, so existing headless tests are unaffected. }
   TTreeContentRectPaddingTest = class(TTestCase)
   private
-    procedure CheckLastRow(APPI: Integer; AWithHeader, AWithHorizontalBar: Boolean);
+    procedure CheckLastRow(APPI: Integer; AWithHeader, AWithHorizontalBar: Boolean;
+      AHeight: Integer = 20);
   published
     procedure TestContentRectInsetsThemedPadding;
     procedure TestLastRowFitsPaddedViewport;
     procedure TestLastRowFitsPaddedViewportWithHeader;
     procedure TestLastRowFitsAboveHorizontalBar;
+    procedure TestLastRowFitsAtFractionalScales;
   end;
 
 procedure TTreeContentRectPaddingTest.CheckLastRow(APPI: Integer;
-  AWithHeader, AWithHorizontalBar: Boolean);
+  AWithHeader, AWithHorizontalBar: Boolean; AHeight: Integer);
 var
   f: TForm;
   ctl: TTyStyleController;
   tree: TTyTreeView;
-  last: PTyTreeNode;
+  last, mid: PTyTreeNode;
   row, viewport: TRect;
+  i: Integer;
+  where: string;
 begin
+  where := Format('%d PPI, height %d, header %s, bar %s: ', [APPI, AHeight,
+    BoolToStr(AWithHeader, True), BoolToStr(AWithHorizontalBar, True)]);
   f := TForm.CreateNew(nil);
   ctl := TTyStyleController.Create(f);
   try
@@ -3872,14 +3878,14 @@ begin
     tree.Parent := f;
     tree.Controller := ctl;
     tree.Font.PixelsPerInch := APPI;
-    tree.DefaultNodeHeight := 20;
+    tree.DefaultNodeHeight := AHeight;
     tree.ScrollBars := ssVertical;
     tree.SetBounds(0, 0, 240, 301);
-    if AWithHeader then
+    if AWithHeader or AWithHorizontalBar then
     begin
       (tree.Header.Columns.Add as TTyColumn).Width := 100;
       tree.Header.Height := 23;
-      tree.Header.Options := [hoVisible];
+      if AWithHeader then tree.Header.Options := [hoVisible];
     end;
     if AWithHorizontalBar then
     begin
@@ -3888,20 +3894,35 @@ begin
     end;
     tree.RootNodeCount := 50;
     last := tree.RootNode^.LastChild;
+    { a row in the middle first, scrolled to from the top: its bottom lands on the viewport's }
+    mid := tree.RootNode^.FirstChild;
+    for i := 1 to 30 do mid := mid^.NextSibling;
+    tree.ScrollIntoView(mid);
+    viewport := tree.ContentRect;
+    AssertTrue(where + 'row 30 intersects the viewport', tree.DisplayRect(mid, False, row));
+    AssertTrue(Format(where + 'row 30 %d..%d fits inside %d..%d',
+      [row.Top, row.Bottom, viewport.Top, viewport.Bottom]),
+      (row.Top >= viewport.Top) and (row.Bottom <= viewport.Bottom));
     tree.ScrollIntoView(last);
     viewport := tree.ContentRect;
     if AWithHorizontalBar then
       AssertTrue('horizontal bar also insets the viewport',
         viewport.Bottom < tree.ClientHeight - MulDiv(7, APPI, 96));
-    AssertTrue('last node intersects the viewport', tree.DisplayRect(last, False, row));
-    AssertTrue(Format('%d PPI: last row %d..%d fits inside %d..%d',
-      [APPI, row.Top, row.Bottom, viewport.Top, viewport.Bottom]),
+    AssertTrue(where + 'last node intersects the viewport', tree.DisplayRect(last, False, row));
+    AssertTrue(Format(where + 'last row %d..%d fits inside %d..%d',
+      [row.Top, row.Bottom, viewport.Top, viewport.Bottom]),
       (row.Top >= viewport.Top) and (row.Bottom <= viewport.Bottom));
-    AssertTrue('bottom item is the last node', tree.BottomItem = last);
+    AssertTrue(where + 'bottom item is the last node', tree.BottomItem = last);
     tree.ScrolledTop := MaxInt;
-    AssertTrue('restored offset also shows the last row', tree.DisplayRect(last, False, row));
-    AssertTrue('the last row is still fully visible',
+    AssertTrue(where + 'restored offset also shows the last row', tree.DisplayRect(last, False, row));
+    AssertTrue(Format(where + 'the last row %d..%d is still fully visible in %d..%d',
+      [row.Top, row.Bottom, viewport.Top, viewport.Bottom]),
       (row.Top >= viewport.Top) and (row.Bottom <= viewport.Bottom));
+    { and the scroll range is not longer than it has to be: one logical unit less and the last
+      row's bottom would not reach the viewport's }
+    AssertTrue(Format(where + 'the last row %d..%d ends near the viewport''s end %d',
+      [row.Top, row.Bottom, viewport.Bottom]),
+      row.Bottom > viewport.Bottom - MulDiv(2, APPI, 96) - 1);
   finally
     f.Free;
   end;
@@ -3922,6 +3943,22 @@ end;
 procedure TTreeContentRectPaddingTest.TestLastRowFitsAboveHorizontalBar;
 begin
   CheckLastRow(144, True, True);
+end;
+
+{ #542: rows are scaled one at a time, so at 125/150/175/250 % their device heights do not add
+  up to the viewport converted in one go. Every scale, several row heights whose scaled
+  height is not a whole pixel, and the three bar setups. }
+procedure TTreeContentRectPaddingTest.TestLastRowFitsAtFractionalScales;
+const
+  PPIS: array[0..5] of Integer = (96, 120, 144, 168, 192, 240);
+  HS: array[0..4] of Integer = (17, 20, 21, 22, 23);
+var
+  i, j, k: Integer;
+begin
+  for i := 0 to High(PPIS) do
+    for j := 0 to High(HS) do
+      for k := 0 to 2 do
+        CheckLastRow(PPIS[i], k = 1, k = 2, HS[j]);
 end;
 
 procedure TTreeContentRectPaddingTest.TestContentRectInsetsThemedPadding;
