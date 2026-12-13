@@ -125,7 +125,7 @@ const
 var
   GParagraphScans: Int64;
   // the last whole document whose paragraphs passed the length check, and its content
-  GCheckedDoc: Pointer;
+  GCheckedDoc: Int64;
   GCheckedState: Int64;
   GCheckedParas: Integer;
   GCheckedLength: Int64;
@@ -192,9 +192,9 @@ begin
   { Paper shows every paragraph whole: no cut (the view's guard) and no notice line. A
     paragraph longer than printing lays out is refused here, before any page. }
   { The walk is one lookup a paragraph: a document's content that passed it once (the same
-    document, ContentState, paragraph count and length) is not walked again. A selection's copy is
+    document (its Serial), ContentState, paragraph count and length) is not walked again. A selection's copy is
     new each time and small. }
-  if FSelection or (GCheckedDoc <> Pointer(FDocument)) or
+  if FSelection or (GCheckedDoc <> FDocument.Serial) or
     (GCheckedState <> FDocument.ContentState) or (GCheckedParas <> FDocument.Text.ParaCount) or
     (GCheckedLength <> FDocument.Text.Length) then
   begin
@@ -205,7 +205,7 @@ begin
           [i + 1, Int64(FDocument.Text.ParaLength(i)), CRichPrintMaxParaChars]);
     if not FSelection then
     begin
-      GCheckedDoc := FDocument;
+      GCheckedDoc := FDocument.Serial;
       GCheckedState := FDocument.ContentState;
       GCheckedParas := FDocument.Text.ParaCount;
       GCheckedLength := FDocument.Text.Length;

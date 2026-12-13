@@ -1625,6 +1625,7 @@ type
       loaded or saved (-1: none it can come back to). A step remembers the numbers before and
       after it, so an undo or a redo brings back the number with the content. }
     FState, FSavedState, FNextState: Int64;
+    FSerial: Int64;
     FModifiedSeen: Boolean;
     FOnModifiedChange: TNotifyEvent;
     function NewState: Int64;
@@ -2281,6 +2282,9 @@ type
       content. What a reader may remember an answer by (the control's
       ConsistentAttributes). A lazy load's slices and parses change no content and keep it. }
     property ContentState: Int64 read FState;
+    { A number no other document of the process had or will have: what a reader keeps an
+      answer about a document by, where the document's address could be another's later. }
+    property Serial: Int64 read FSerial;
     property OnChange: TTyRichChangeEvent read FOnChange write FOnChange;
 
     { Where the content came from, so a text file goes back out as it came in; set by the
@@ -5033,8 +5037,13 @@ begin
   Init;
 end;
 
+var
+  GDocumentSerial: Int64;
+
 procedure TTyRichDocument.Init;
 begin
+  Inc(GDocumentSerial);
+  FSerial := GDocumentSerial;
   FFormats := TTyFormatPool.Create;
   FDefaultParaId := FFormats.InternPara(TyDefaultParaFormat);
   SetDefaults(TyDefaultCharFormat);
