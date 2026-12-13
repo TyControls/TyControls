@@ -3027,6 +3027,10 @@ var
 
   function Dim(C: TTyColor): TTyColor;
   begin
+    { No base at all (alpha 0): the colour stays and only its alpha drops, as EndPaint dims
+      the box when it has no opaque base (TyApplyStyleOpacity). }
+    if TyAlphaOf(base) = 0 then
+      Exit(TyRGBA(TyRedOf(C), TyGreenOf(C), TyBlueOf(C), (TyAlphaOf(C) * a + 127) div 255));
     Result := TyRGBA(
       (TyRedOf(C) * a + TyRedOf(base) * (255 - a) + 127) div 255,
       (TyGreenOf(C) * a + TyGreenOf(base) * (255 - a) + 127) div 255,
@@ -3054,9 +3058,12 @@ begin
   if (tpOpacity in bs.Present) and (bs.Opacity < 1) then
   begin
     a := Round(bs.Opacity * 255);
+    { #541: with no parent ground and none of its own, the theme's surface -- the ground the
+      box stands on -- and not a colour of our own; a theme without one leaves base at 0. }
     if not TyResolveParentBg(Self, base) then
-      if tpBackground in bs.Present then base := bs.Background.Color
-      else base := TyRGBA(255, 255, 255, 255);
+      if (tpBackground in bs.Present) and (TyAlphaOf(bs.Background.Color) > 0) then
+        base := bs.Background.Color
+      else base := StyleColor('--surface', TyRGBA(0, 0, 0, 0));
     s.TextColor := Dim(s.TextColor);
     s.Background.Color := Dim(s.Background.Color);
   end;
