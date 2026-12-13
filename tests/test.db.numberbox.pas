@@ -9,7 +9,7 @@ interface
 
 uses
   Classes, SysUtils, Controls, Forms, LCLType, DB, TypInfo, fpcunit, testregistry,
-  dbfixtures, tyControls.DB.Edits;
+  dbfixtures, tyControls.Edit, tyControls.NumericEdit, tyControls.DB.Edits;
 
 type
   TDBNumberBoxTest = class(TTestCase)
@@ -19,6 +19,7 @@ type
     FInvalid, FChanges: Integer;
     procedure CountInvalid(Sender: TObject);
     procedure CountChange(Sender: TObject);
+    procedure CountFieldChange(Sender: TField);
     function Bound(AControl: TWinControl; const AField: string): TWinControl;
     procedure Key(AControl: TWinControl; AKey: Word; AShift: TShiftState = []);
     procedure TypeText(AControl: TWinControl; const S: string);
@@ -34,12 +35,28 @@ type
     procedure TestABadExpressionWritesTheOldValue;
     procedure TestTheDisplayFormatShowsTheFieldWithoutAnEdit;
     procedure TestTheSpinEditsLargeStepAndWrapEditTheRecord;
+    { #528 }
+    procedure TestFocusLeavesANullFieldAlone;
+    procedure TestAnEmptiedFieldWritesItsZeroWhenEmptyIsNotAllowed;
+    procedure TestAnEmptiedFieldIsNullWhenEmptyIsAllowed;
+    { #529 }
+    procedure TestAFractionalResultIsWrittenAsShownOnce;
+    { #529 review: a field of whole numbers under the default Decimals 2 }
+    procedure TestAWholeNumberFieldGetsTheShownValueRoundedHalfAway;
+    { #528 / #529 review probes, kept as regression tests }
+    procedure TestEscOnANullFieldLeavesItNull;
+    procedure TestLeavingAnEmptiedFieldWritesTheClampedZeroShown;
+    procedure TestNothingEditsWithAutoEditOff;
+    procedure TestNothingEditsAReadOnlyDataSet;
+    procedure TestScrollingAwayWritesTheRoundedResult;
+    procedure TestARequiredFieldEmptiedAndLeftPosts;
   end;
 
 implementation
 
 type
   TWinAccess = class(TWinControl);
+  TEditAccess = class(TTyCustomEdit);
 
 procedure TDBNumberBoxTest.SetUp;
 begin
@@ -62,6 +79,11 @@ begin
 end;
 
 procedure TDBNumberBoxTest.CountChange(Sender: TObject);
+begin
+  Inc(FChanges);
+end;
+
+procedure TDBNumberBoxTest.CountFieldChange(Sender: TField);
 begin
   Inc(FChanges);
 end;
@@ -261,6 +283,327 @@ begin
   Key(s, VK_NEXT);
   AssertEquals('a read-only field: Page Down refused', 0, s.Value);
   AssertEquals('before it moved anything', 0, FChanges);
+end;
+
+{ The three data-aware number edits that publish EmptyAllowed, bound to AField. }
+function NewNumberEdit(AKind: Integer; AOwner: TComponent): TWinControl;
+begin
+  case AKind of
+    0: Result := TTyDBNumericEdit.Create(AOwner);
+    1: Result := TTyDBCurrencyEdit.Create(AOwner);
+  else
+    Result := TTyDBFloatSpinEdit.Create(AOwner);
+  end;
+end;
+
+function NumberField(AKind: Integer): string;
+begin
+  if AKind = 1 then Result := 'Price' else Result := 'Amount';
+end;
+
+procedure TDBNumberBoxTest.TestFocusLeavesANullFieldAlone;
+var
+  k: Integer;
+  e: TWinControl;
+  f: TField;
+begin
+  for k := 0 to 2 do
+  begin
+    e := NewNumberEdit(k, FForm);
+    SetOrdProp(e, 'EmptyAllowed', Ord(False));
+    Bound(e, NumberField(k));
+    f := FFix.DS.FieldByName(NumberField(k));
+    AssertTrue('setup: row 3 found', FFix.DS.Locate('ID', 3, []));
+    AssertTrue(e.ClassName + ' setup: the field is NULL', f.IsNull);
+    AssertEquals(e.ClassName + ': a NULL field shows empty', '', TEditAccess(e).Text);
+    TWinAccess(e).DoEnter;
+    AssertEquals(e.ClassName + ': entering does not fill in a zero', '', TEditAccess(e).Text);
+    AssertTrue(e.ClassName + ': entering is no edit', FFix.DS.State = dsBrowse);
+    TWinAccess(e).DoExit;
+    AssertTrue(e.ClassName + ': leaving is no edit', FFix.DS.State = dsBrowse);
+    AssertTrue(e.ClassName + ': the field stays NULL', f.IsNull);
+    FreeAndNil(e);
+  end;
+end;
+
+procedure TDBNumberBoxTest.TestAnEmptiedFieldWritesItsZeroWhenEmptyIsNotAllowed;
+var
+  k: Integer;
+  e: TWinControl;
+  f: TField;
+begin
+  for k := 0 to 2 do
+  begin
+    e := NewNumberEdit(k, FForm);
+    SetOrdProp(e, 'EmptyAllowed', Ord(False));
+    Bound(e, NumberField(k));
+    f := FFix.DS.FieldByName(NumberField(k));
+    AssertTrue('setup: row 1 found', FFix.DS.Locate('ID', 1, []));
+    TWinAccess(e).DoEnter;
+    TEditAccess(e).SelectAll;
+    Key(e, VK_BACK);
+    AssertEquals(e.ClassName + ' setup: emptied', '', TEditAccess(e).Text);
+    Key(e, VK_RETURN);
+    AssertFalse(e.ClassName + ': Enter writes a number, not NULL', f.IsNull);
+    AssertEquals(e.ClassName + ': the zero', 0, f.AsFloat, 0);
+    AssertTrue(e.ClassName + ': and shows it', TEditAccess(e).Text <> '');
+    FFix.DS.Post;   // a required field would refuse NULL here
+    TWinAccess(e).DoExit;
+    FreeAndNil(e);
+    FFix.DS.Locate('ID', 1, []);
+    FFix.DS.Edit;
+    f.AsFloat := CFixAmounts[1];
+    if k = 1 then f.AsCurrency := CFixPrices[1];
+    FFix.DS.Post;
+  end;
+end;
+
+procedure TDBNumberBoxTest.TestAnEmptiedFieldIsNullWhenEmptyIsAllowed;
+var
+  k: Integer;
+  e: TWinControl;
+  f: TField;
+begin
+  for k := 0 to 2 do
+  begin
+    e := NewNumberEdit(k, FForm);
+    Bound(e, NumberField(k));
+    f := FFix.DS.FieldByName(NumberField(k));
+    AssertTrue('setup: row 1 found', FFix.DS.Locate('ID', 1, []));
+    TWinAccess(e).DoEnter;
+    TEditAccess(e).SelectAll;
+    Key(e, VK_BACK);
+    Key(e, VK_RETURN);
+    AssertTrue(e.ClassName + ': EmptyAllowed (the default) writes NULL', f.IsNull);
+    AssertEquals(e.ClassName + ': and stays empty', '', TEditAccess(e).Text);
+    FFix.DS.Cancel;
+    TWinAccess(e).DoExit;
+    FreeAndNil(e);
+  end;
+end;
+
+procedure TDBNumberBoxTest.TestAFractionalResultIsWrittenAsShownOnce;
+
+  procedure Run(AKind: Integer; const AField: string; ADecimals: Integer; const AExpr: string;
+    AWant: Double; const AWantText: string);
+  var
+    e: TWinControl;
+    f: TField;
+  begin
+    e := NewNumberEdit(AKind, FForm);
+    SetOrdProp(e, 'AcceptExpressions', Ord(True));
+    SetOrdProp(e, 'Decimals', ADecimals);
+    Bound(e, AField);
+    f := FFix.DS.FieldByName(AField);
+    AssertTrue('setup: row 1 found', FFix.DS.Locate('ID', 1, []));
+    f.OnChange := @CountFieldChange;
+    FChanges := 0;
+    TWinAccess(e).DoEnter;
+    TEditAccess(e).SelectAll;
+    TypeText(e, AExpr);
+    Key(e, VK_RETURN);
+    AssertEquals(e.ClassName + ' ' + AField + ' ' + AExpr + ': the field gets the shown value',
+      AWant, f.AsFloat, 1e-12);
+    AssertEquals(e.ClassName + ' ' + AField + ': which is the number shown', AWant,
+      TTyCustomNumericEdit(e).Value, 1e-12);
+    if AWantText <> '' then
+      AssertEquals(e.ClassName + ' ' + AField + ': shown as', AWantText, TEditAccess(e).Text);
+    AssertEquals(e.ClassName + ' ' + AField + ': written once', 1, FChanges);
+    TWinAccess(e).DoExit;
+    AssertEquals(e.ClassName + ' ' + AField + ': leaving writes nothing more', 1, FChanges);
+    AssertEquals(e.ClassName + ' ' + AField + ': the value stays', AWant, f.AsFloat, 1e-12);
+    FFix.DS.Post;
+    AssertTrue(e.ClassName + ' ' + AField + ': posted, browsing', FFix.DS.State = dsBrowse);
+    TWinAccess(e).DoEnter;
+    TWinAccess(e).DoExit;
+    AssertTrue(e.ClassName + ' ' + AField + ': focus again starts no edit', FFix.DS.State = dsBrowse);
+    f.OnChange := nil;
+    FreeAndNil(e);
+  end;
+
+begin
+  Run(0, 'Qty', 0, '5/2', 3, '3');
+  Run(0, 'Amount', 2, '10/3', 3.33, '3.33');
+  Run(1, 'Price', 2, '10/3', 3.33, '');
+  Run(2, 'Amount', 2, '20/3', 6.67, '6.67');
+  Run(2, 'Qty', 0, '7/2', 4, '4');
+end;
+
+procedure TDBNumberBoxTest.TestAWholeNumberFieldGetsTheShownValueRoundedHalfAway;
+
+  { AHow: 0 Enter, 1 leaving, 2 a Post while the text is still typed. }
+  procedure Run(AKind, AHow: Integer; const ATyped: string; AWant: Integer; const AWantText: string);
+  var
+    e: TWinControl;
+    f: TField;
+    tag: string;
+  begin
+    e := NewNumberEdit(AKind, FForm);
+    Bound(e, 'Qty');
+    f := FFix.DS.FieldByName('Qty');
+    tag := e.ClassName + ' "' + ATyped + '" how ' + IntToStr(AHow);
+    AssertTrue('setup: row 1 found', FFix.DS.Locate('ID', 1, []));
+    AssertEquals(tag + ' setup: Decimals 2 by default', 2, GetOrdProp(e, 'Decimals'));
+    TWinAccess(e).DoEnter;
+    TEditAccess(e).SelectAll;
+    TypeText(e, ATyped);
+    case AHow of
+      0: Key(e, VK_RETURN);
+      1: TWinAccess(e).DoExit;
+    else
+      FFix.DS.Post;
+    end;
+    AssertEquals(tag + ': the field gets the shown value rounded half away from zero', AWant, f.AsInteger);
+    AssertEquals(tag + ': and the edit shows what the field holds', AWant, TTyCustomNumericEdit(e).Value, 0);
+    if AWantText <> '' then
+      AssertEquals(tag + ': shown as', AWantText, TEditAccess(e).Text);
+    if AHow = 0 then TWinAccess(e).DoExit;
+    AssertEquals(tag + ': leaving changes nothing more', AWant, f.AsInteger);
+    if FFix.DS.State in dsEditModes then FFix.DS.Post;
+    TWinAccess(e).DoEnter;
+    TWinAccess(e).DoExit;
+    AssertTrue(tag + ': focus again starts no edit', FFix.DS.State = dsBrowse);
+    FreeAndNil(e);
+  end;
+
+var
+  k: Integer;
+begin
+  for k := 0 to 2 do
+  begin
+    Run(k, 0, '2.5', 3, '');
+    Run(k, 0, '3.5', 4, '');
+    Run(k, 0, '-2.5', -3, '');
+    Run(k, 1, '2.5', 3, '');
+    Run(k, 2, '6.5', 7, '');
+  end;
+  Run(0, 0, '2.5', 3, '3.00');
+  Run(0, 1, '-2.5', -3, '-3.00');
+end;
+
+procedure TDBNumberBoxTest.TestEscOnANullFieldLeavesItNull;
+var
+  e: TTyDBNumericEdit;
+  f: TField;
+begin
+  e := TTyDBNumericEdit.Create(FForm);
+  e.EmptyAllowed := False;
+  Bound(e, 'Amount');
+  f := FFix.DS.FieldByName('Amount');
+  FFix.DS.Locate('ID', 3, []);
+  TWinAccess(e).DoEnter;
+  TypeText(e, '7');
+  AssertTrue('typed: an edit', FFix.DS.State = dsEdit);
+  Key(e, VK_ESCAPE);
+  AssertEquals('Esc shows the field again: empty', '', e.Text);
+  TWinAccess(e).DoExit;
+  AssertTrue('still NULL', f.IsNull);
+  AssertEquals('still empty', '', e.Text);
+end;
+
+procedure TDBNumberBoxTest.TestLeavingAnEmptiedFieldWritesTheClampedZeroShown;
+var
+  e: TTyDBNumericEdit;
+  f: TField;
+begin
+  e := TTyDBNumericEdit.Create(FForm);
+  e.EmptyAllowed := False;
+  e.MinValue := 1;
+  e.MaxValue := 100;
+  Bound(e, 'Amount');
+  f := FFix.DS.FieldByName('Amount');
+  FFix.DS.Locate('ID', 1, []);
+  TWinAccess(e).DoEnter;
+  TEditAccess(e).SelectAll;
+  Key(e, VK_BACK);
+  TWinAccess(e).DoExit;
+  AssertEquals('shown ' + e.Text + ', field ' + f.AsString, 1, f.AsFloat, 1e-9);
+  AssertEquals('the zero clamped to MinValue, shown', '1.00', e.Text);
+  AssertFalse('not NULL', f.IsNull);
+end;
+
+procedure TDBNumberBoxTest.TestNothingEditsWithAutoEditOff;
+var
+  e: TTyDBNumericEdit;
+  r: Integer;
+begin
+  FFix.Src.AutoEdit := False;
+  e := TTyDBNumericEdit.Create(FForm);
+  e.EmptyAllowed := False;
+  e.AcceptExpressions := True;
+  Bound(e, 'Amount');
+  for r := 1 to 3 do
+  begin
+    FFix.DS.Locate('ID', r, []);
+    TWinAccess(e).DoEnter;
+    TypeText(e, '1+');
+    Key(e, VK_BACK);
+    Key(e, VK_RETURN);
+    TWinAccess(e).DoExit;
+    AssertTrue('AutoEdit off, row ' + IntToStr(r), FFix.DS.State = dsBrowse);
+  end;
+end;
+
+procedure TDBNumberBoxTest.TestNothingEditsAReadOnlyDataSet;
+var
+  e: TTyDBCurrencyEdit;
+  r: Integer;
+begin
+  FFix.DS.ReadOnly := True;
+  e := TTyDBCurrencyEdit.Create(FForm);
+  e.EmptyAllowed := False;
+  e.AcceptExpressions := True;
+  Bound(e, 'Price');
+  for r := 1 to 3 do
+  begin
+    FFix.DS.Locate('ID', r, []);
+    TWinAccess(e).DoEnter;
+    TypeText(e, '9');
+    Key(e, VK_BACK);
+    Key(e, VK_RETURN);
+    TWinAccess(e).DoExit;
+    AssertTrue('read-only data set, row ' + IntToStr(r), FFix.DS.State = dsBrowse);
+  end;
+end;
+
+procedure TDBNumberBoxTest.TestScrollingAwayWritesTheRoundedResult;
+var
+  e: TTyDBNumericEdit;
+  f: TField;
+begin
+  e := TTyDBNumericEdit.Create(FForm);
+  e.AcceptExpressions := True;
+  Bound(e, 'Amount');
+  f := FFix.DS.FieldByName('Amount');
+  FFix.DS.Locate('ID', 1, []);
+  TWinAccess(e).DoEnter;
+  TEditAccess(e).SelectAll;
+  TypeText(e, '10/3');
+  FFix.DS.Next;
+  FFix.DS.Locate('ID', 1, []);
+  AssertEquals('the scroll wrote the result as it is shown', 3.33, f.AsFloat, 1e-9);
+  AssertEquals('shown', '3.33', e.Text);
+end;
+
+procedure TDBNumberBoxTest.TestARequiredFieldEmptiedAndLeftPosts;
+var
+  e: TTyDBNumericEdit;
+  f: TField;
+begin
+  f := FFix.DS.FieldByName('Amount');
+  f.Required := True;
+  e := TTyDBNumericEdit.Create(FForm);
+  e.EmptyAllowed := False;
+  Bound(e, 'Amount');
+  FFix.DS.Locate('ID', 1, []);
+  TWinAccess(e).DoEnter;
+  TEditAccess(e).SelectAll;
+  Key(e, VK_BACK);
+  TypeText(e, '5');
+  Key(e, VK_BACK);
+  TWinAccess(e).DoExit;
+  FFix.DS.Post;
+  AssertEquals('the zero shown is what posts', 0, f.AsFloat, 1e-9);
 end;
 
 initialization

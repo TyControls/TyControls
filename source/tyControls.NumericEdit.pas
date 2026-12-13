@@ -64,8 +64,6 @@ type
     { What the field shows for AValue: DisplayFormat's text for the grouped (unfocused) form when
       one is set, else Formatted. }
     function ShowForm(AValue: Double; AGroup: Boolean): string;
-    { AValue rounded as the field holds it: to Decimals. }
-    function HeldValue(AValue: Double): Double;
     { Remember AText as DisplayFormat's display of AValue, or forget it (any other text). Before
       the text is written: OnChange may read Value. }
     procedure NoteDisplay(const AText: string; AValue: Double; AGroup: Boolean);
@@ -78,6 +76,15 @@ type
     // Re-derive the displayed text from the current value (AGroup = grouped display form).
     // Protected so a subclass can refresh after changing a display-affecting property.
     procedure Reformat(AGroup: Boolean);
+    { Whether an empty field stays empty when it is shown again (Reformat): EmptyAllowed. A
+      data-aware edit also keeps a NULL field empty that the user has not typed in (#528). }
+    function KeepsEmpty: Boolean; virtual;
+    { AValue rounded as the field holds it: to Decimals. }
+    function HeldValue(AValue: Double): Double;
+    { #529. What a commit (Enter) shows: with AcceptExpressions, a typed expression's result in
+      place of it, rounded as the field holds it. EditingDone does it first; a data-aware edit
+      calls it before it writes the record, so the record gets the number shown. }
+    procedure ShowCommitted;
     { Display AValue (AGroup = the grouped blur form), keeping Modified as it was. Does nothing
       while the form is being read: Loaded displays once, when every property has arrived. }
     procedure ShowValue(AValue: Double; AGroup: Boolean);
@@ -317,6 +324,31 @@ begin
   end;
 end;
 
+{ #537. Whether blanks stand between two parts of numbers ('1 2', '1e3 4', '1 .5'): the blanks are
+  taken out before the expression is read, and those would join into one number. Blanks around an
+  operator or a parenthesis are fine. }
+function SpaceSplitsANumber(const S: string): Boolean;
+const
+  cNumberChars = ['0'..'9', '.', 'e', 'E'];
+var
+  i, j: Integer;
+begin
+  Result := False;
+  i := 2;
+  while i <= Length(S) do
+  begin
+    if (S[i] in [' ', #9]) and (S[i - 1] in cNumberChars) then
+    begin
+      j := i;
+      while (j <= Length(S)) and (S[j] in [' ', #9]) do Inc(j);
+      if (j <= Length(S)) and (S[j] in cNumberChars) then Exit(True);
+      i := j;
+    end
+    else
+      Inc(i);
+  end;
+end;
+
 function TyEvalNumberExpr(const AExpr: string; out AValue: Double): Boolean;
 var
   s, inner: string;
@@ -326,6 +358,7 @@ var
 begin
   Result := False;
   AValue := 0;
+  if SpaceSplitsANumber(AExpr) then Exit;   // #537: '1 2' is no 12
   s := StringReplace(StringReplace(AExpr, ' ', '', [rfReplaceAll]), #9, '', [rfReplaceAll]);
   fs := DefaultFormatSettings;
   fs.DecimalSeparator := '.';
@@ -524,7 +557,7 @@ end;
 
 procedure TTyCustomNumericEdit.Reformat(AGroup: Boolean);
 begin
-  if FEmptyAllowed and (Trim(Text) = '') then Exit;   { "no value" is not a zero }
+  if KeepsEmpty and (Trim(Text) = '') then Exit;   { "no value" is not a zero }
   { Re-deriving the DISPLAY from the value the field already holds is the control's own
     bookkeeping, not the program overwriting the user's work — but it goes through the
     published Text setter, whose contract is to clear Modified. So save and restore the
@@ -766,7 +799,12 @@ begin
   if not ReadNumber(Text, v) then InvalidExpression;
 end;
 
-procedure TTyCustomNumericEdit.EditingDone;
+function TTyCustomNumericEdit.KeepsEmpty: Boolean;
+begin
+  Result := FEmptyAllowed;
+end;
+
+procedure TTyCustomNumericEdit.ShowCommitted;
 begin
   if FAcceptExpressions and not IsEmpty then
   begin
@@ -774,6 +812,11 @@ begin
     { The result in place of what was typed: the plain number, as the focused field shows. }
     Reformat(not Focused);
   end;
+end;
+
+procedure TTyCustomNumericEdit.EditingDone;
+begin
+  ShowCommitted;
   inherited EditingDone;
 end;
 

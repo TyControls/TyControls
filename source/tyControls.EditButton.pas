@@ -722,7 +722,9 @@ end;
 procedure TTyEditSecondButton.SetDropDownMenu(AValue: TTyPopupMenu);
 begin
   if FDropDownMenu = AValue then Exit;
-  if FDropDownMenu <> nil then FDropDownMenu.RemoveFreeNotification(FEdit);
+  { #537: the main button may hold the same menu, and needs to hear when it goes. }
+  if (FDropDownMenu <> nil) and (FEdit.FDropDownMenu <> FDropDownMenu) then
+    FDropDownMenu.RemoveFreeNotification(FEdit);
   FDropDownMenu := AValue;
   if FDropDownMenu <> nil then FDropDownMenu.FreeNotification(FEdit);
 end;
@@ -906,7 +908,9 @@ end;
 procedure TTyCustomEditButton.SetDropDownMenu(AValue: TTyPopupMenu);
 begin
   if FDropDownMenu = AValue then Exit;
-  if FDropDownMenu <> nil then FDropDownMenu.RemoveFreeNotification(Self);
+  { #537: the second button may hold the same menu, and needs to hear when it goes. }
+  if (FDropDownMenu <> nil) and ((FSecond = nil) or (FSecond.FDropDownMenu <> FDropDownMenu)) then
+    FDropDownMenu.RemoveFreeNotification(Self);
   FDropDownMenu := AValue;
   if FDropDownMenu <> nil then FDropDownMenu.FreeNotification(Self);
 end;

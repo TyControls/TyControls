@@ -90,7 +90,7 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 - <a name="ttydbedit"></a>**`TTyDBEdit`**：获得焦点并且可以编辑时显示 `Field.Text`，其余时候显示 `Field.DisplayText`（比如带 `DisplayFormat` 的数值字段，没焦点时显示格式化后的样子）。写回 `Field.Text := Text`。字符串字段、`MaxLength` 为 0 时取字段的 `Size`；程序在绑定之后自己设的 `MaxLength` 保留，换行、换字段都不会被字段的 `Size` 盖掉。对齐方式跟字段的 `Alignment`。
 - <a name="ttydbmaskedit"></a>**`TTyDBMaskEdit`**：`CustomEditMask` 为 False（默认，照 LCL）时用字段的 `EditMask`，为 True 时用控件自己的 `EditMask`。字段的掩码解析不了（比如一个可编辑位都没有）就不套掩码，不报错。
 - <a name="ttydbmemo"></a>**`TTyDBMemo`**：备注（blob）字段用 `AsString` 装载，字段有 `OnGetText` / `OnSetText` 时用 `Text`。`AutoDisplay` 为 False 时先显示 `(字段名)` 这样的占位，按 Enter（或调用 `LoadMemo`）才装载，适合一屏显示很多大文本的场合。
-- <a name="ttydbtext"></a>**`TTyDBText`**：只读，显示 `Field.DisplayText`。设计期没绑字段时显示自己的 `Name`，运行时为空。`ShowAccelChar` 默认 `False`(和 VCL 的 `TDBText` 一样，LCL 的是 `True`):字段值里的 `&` 照原样显示，不当成快捷键标记;`EllipsisPosition` 可以让放不下的值以 `...` 结尾。
+- <a name="ttydbtext"></a>**`TTyDBText`**：只读，显示 `Field.DisplayText`。设计期没绑字段时显示自己的 `Name`，运行时为空。`ShowAccelChar` 默认 `False`(和 VCL 的 `TDBText` 一样，LCL 的是 `True`):字段值里的 `&` 照原样显示，不当成快捷键标记。这是 4.0 改的：之前的版本里 `&` 会被吃掉，后面那个字带下划线，旧窗体要保留原来的样子就把 `ShowAccelChar` 设成 `True`;`EllipsisPosition` 可以让放不下的值以 `...` 结尾。
 
 ### TTyDBRichEdit
 
@@ -109,7 +109,7 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 
 `TTyDBNumericEdit`、`TTyDBCurrencyEdit`、`TTyDBFloatSpinEdit`、`TTyDBSpinEdit` 按字段的类型用 `AsFloat`、`AsCurrency` 或 `AsInteger` 读写，**不经过文本**，所以系统小数点是逗号的环境里也不会读错。字段里的值超出 `MinValue`..`MaxValue` 时按范围显示；用户不动它就不写回，字段保持原值；用户一改，写回去的是范围内的值。
 
-它们也发布了数值框的 `AcceptExpressions`、`OnInvalidExpression`、`SmallStep`、`LargeStep`、`Wrap`、`DisplayFormat` 和 `EmptyAllowed`(小数微调框的小步长就是 `Increment`,不另设 `SmallStep`;整数微调框发布 `LargeStep` 和 `Wrap`),用法见 [TTyNumericEdit](numericedit.md)。步进和输入算式都和打字一样先问数据集：数据集或字段只读、不能进入编辑状态时什么也不做；能改时进入编辑状态，回车或离开时写回算出来的数。算式算不出来时写回原来的值。`EmptyAllowed` 在这几个控件上默认是 `True`:清空就是 NULL。`DisplayFormat` 只影响显示，换一种方式显示同一个值不算用户修改。
+它们也发布了数值框的 `AcceptExpressions`、`OnInvalidExpression`、`SmallStep`、`LargeStep`、`Wrap`、`DisplayFormat` 和 `EmptyAllowed`(小数微调框的小步长就是 `Increment`,不另设 `SmallStep`;整数微调框发布 `LargeStep` 和 `Wrap`),用法见 [TTyNumericEdit](numericedit.md)。步进和输入算式都和打字一样先问数据集：数据集或字段只读、不能进入编辑状态时什么也不做；能改时进入编辑状态，回车或离开时写回算出来的数。算式算不出来时写回原来的值。`EmptyAllowed` 在这几个控件上默认是 `True`:清空就是 NULL。设成 `False` 时，用户把有值的字段清空后，回车或离开写回 0(框里也显示 0),不写 NULL;字段本来就是 NULL 时框里显示空白，光是进出控件不会补 0,也不会让数据集进入编辑状态，用户输入了数字才算修改。回车和离开写回的都是框里显示的那个数：算式的结果先按 `Decimals` 舍入、显示出来，再写进字段，比如 `Decimals` 为 2 时 `10/3` 写回 3.33,之后离开不会再写一次。整数字段的显示照旧按 `Decimals`(默认 2 位，显示成 `3.00`);输入带小数的数时写回四舍五入后的整数(2.5 写 3,-2.5 写 -3,3.5 写 4),写完框里改为显示字段里的数，比如输入 `2.5` 回车后显示 `3.00`。`DisplayFormat` 只影响显示，换一种方式显示同一个值不算用户修改。
 
 ### 选择
 

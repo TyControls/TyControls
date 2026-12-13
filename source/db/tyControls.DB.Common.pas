@@ -100,6 +100,11 @@ function TyDBFirstWord(const AWords: string): string;
   through AsCurrency, everything else through AsFloat. }
 function TyDBReadNumber(AField: TField): Double;
 procedure TyDBWriteNumber(AField: TField; AValue: Double);
+{ #529. The number AField holds once AValue is written: for a field of whole numbers AValue
+  rounded half away from zero (2.5 -> 3, -2.5 -> -3), as a number shown with fixed places
+  rounds; AValue itself for any other field. The number edits write this and show it, so what
+  is shown is what is stored. }
+function TyDBStoredNumber(AField: TField; AValue: Double): Double;
 
 implementation
 
@@ -240,6 +245,15 @@ begin
     Result := AField.AsCurrency
   else
     Result := AField.AsFloat;
+end;
+
+function TyDBStoredNumber(AField: TField; AValue: Double): Double;
+begin
+  if not IsIntegerField(AField) then Exit(AValue);
+  if AValue < 0 then
+    Result := -Int(-AValue + 0.5)
+  else
+    Result := Int(AValue + 0.5);
 end;
 
 procedure TyDBWriteNumber(AField: TField; AValue: Double);
