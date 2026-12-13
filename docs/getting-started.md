@@ -235,7 +235,9 @@ HelpButton.Controller := TyDefaultController;  // 让这个按钮单独跟随全
 HelpButton.Controller := nil;                  // 恢复继承
 ```
 
-继承时，子控件的 `Controller` 仍为 `nil`，保存窗体也不会把父级的值写到子控件上。更换父容器、替换控制器或释放控制器后，控件重新查找主题。原有表单如果依赖局部主题下的某个子控件继续使用全局主题，请像上例一样显式指定 `TyDefaultController`。非可视组件没有可视父级，按需单独设置。
+继承时，子控件的 `Controller` 仍为 `nil`，保存窗体也不会把父级的值写到子控件上。更换父容器、替换控制器或释放控制器后，控件重新查找主题。原有表单如果依赖局部主题下的某个子控件继续使用全局主题，请像上例一样显式指定 `TyDefaultController`。非可视组件没有可视父级，按需单独设置;没指定 `Controller` 的 `TTyPopupMenu` 用弹出它的那个控件的主题。
+
+> **4.0 起的变化。** 3.x 及以前，没指定 `Controller` 的控件一律用全局主题，不管所在容器设了什么。4.0 起，设了 `Controller` 的 `TTyForm`、`TTyPanel`、`TTyFrame` 会让里面没指定控制器的子控件都跟随它，所以容器上设过局部主题的旧窗体，升级后外观可能会变。想让某个子控件保持原样，把它的 `Controller` 设为 `TyDefaultController`。
 
 ### 主题文件格式
 

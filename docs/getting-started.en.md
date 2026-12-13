@@ -232,7 +232,9 @@ HelpButton.Controller := TyDefaultController;  // Keep the global theme on this 
 HelpButton.Controller := nil;                  // Resume inheritance.
 ```
 
-An inherited `Controller` still reads as `nil` and adds no entry to the child's form file. Moving the control, replacing a controller or freeing it updates the binding. When migrating a form that relies on a child retaining the global theme under a locally themed container, assign `TyDefaultController` explicitly. Nonvisual components have no visual parent and can be configured separately.
+An inherited `Controller` still reads as `nil` and adds no entry to the child's form file. Moving the control, replacing a controller or freeing it updates the binding. When migrating a form that relies on a child retaining the global theme under a locally themed container, assign `TyDefaultController` explicitly. Nonvisual components have no visual parent and can be configured separately; a `TTyPopupMenu` without its own `Controller` uses the theme of the control it pops up from.
+
+> **Changed in 4.0.** Up to 3.x a control without its own `Controller` always used the global theme, whatever its container had. From 4.0 a `TTyForm`, `TTyPanel` or `TTyFrame` with a `Controller` themes every child that has none, so an existing form with a locally themed container can look different after the upgrade. To keep the old look on a child, set its `Controller` to `TyDefaultController`.
 
 ### Theme file format
 
