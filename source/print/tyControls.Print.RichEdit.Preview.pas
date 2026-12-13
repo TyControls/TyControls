@@ -9,7 +9,7 @@ unit tyControls.Print.RichEdit.Preview;
 interface
 
 uses
-  Classes, SysUtils, Types, Graphics, Dialogs, PrintersDlgs, BGRABitmap, tyControls.Component,
+  Classes, SysUtils, Types, Graphics, Forms, Dialogs, PrintersDlgs, BGRABitmap, tyControls.Component,
   tyControls.RichEdit, tyControls.Painter, tyControls.Dialogs, tyControls.TyLabel,
   tyControls.Button, tyControls.SpinEdit, tyControls.ScrollBox, tyControls.GlyphButtons,
   tyControls.Dialogs.Progress, tyControls.Print.Dialogs, tyControls.Print.RichEdit;
@@ -49,12 +49,15 @@ type
     FPrinterDialog: TTyPrinterSetupDialog;
     FProgress: TTyProgressDialog;
     FProgressTick: QWord;
+    { Progress calls on the stack: above 0 the progress window's message pump is running, and
+      nothing that lays the pages out or frees the window may start. }
+    FInProgress: Integer;
+    FDisabledForms: TList;
+    procedure CheckIdle;
     procedure SetRichEdit(AValue: TTyCustomRichEdit);
     procedure SheetPage(Sender: TTyRichPrintPages; ANumber: Integer; APage: TBGRABitmap);
     procedure PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
       ADone, ATotal: Integer; var ACancel: Boolean);
-    { The end of counting or printing: the progress dialog goes. }
-    procedure EndProgress;
     function GetMargin(AIndex: Integer): Integer;
     procedure SetMargin(AIndex: Integer; AValue: Integer);
     function GetUnits: TPageMeasureUnits;
@@ -73,6 +76,13 @@ type
     function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; virtual;
     { Shows PrintDialog; True when the user chose to print. }
     function ExecutePrintDialog: Boolean; virtual;
+    { The end of counting or printing: the progress dialog goes and the other forms take
+      input again. Called while a Progress call is still running (from inside its message
+      pump), it waits for the outermost end. }
+    procedure EndProgress;
+    { Disables the application's forms but AExcept until EndProgress, as a modal form does:
+      while the progress window shows, nothing else takes input. }
+    procedure DisableOtherForms(AExcept: TCustomForm);
     { The preview window Preview shows, built and not shown. }
     function CreatePreviewForm: TTyRichPreviewForm; virtual;
     { Asks for the range in PrintDialog and prints APages (laid out for ASheet), laid out
@@ -83,6 +93,11 @@ type
       ACurrent: Integer): Boolean;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    { A progress call is running (its window pumps messages): Print, Preview, PrintFrom,
+      PageSetup, PrinterSetup and RenderPages raise EPrinter (busy), the preview's commands
+      do nothing. }
+    function Busy: Boolean;
     function Sheet: TTyRichPrintSheet;
     function PrinterSetup: Boolean;
     function PageSetup: Boolean;
@@ -195,7 +210,7 @@ type
 implementation
 
 uses
-  Math, Controls, Forms, LCLType, Printers, OSPrinters,
+  Math, Controls, LCLType, Printers, OSPrinters,
   BGRABitmapTypes, tyControls.StrConsts, tyControls.Print.StrConsts;
 
 constructor TTyCustomRichEditPrinter.Create(AOwner: TComponent);
@@ -265,6 +280,7 @@ procedure TTyCustomRichEditPrinter.Notification(AComponent: TComponent; Operatio
 begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and (AComponent = FEdit) then FEdit := nil;
+  if (Operation = opRemove) and (FDisabledForms <> nil) then FDisabledForms.Remove(AComponent);
 end;
 
 
@@ -354,6 +370,7 @@ end;
 
 function TTyCustomRichEditPrinter.PrinterSetup: Boolean;
 begin
+  CheckIdle;
   if TyPrinterCount(Printer) = 0 then raise EPrinter.Create(rsPrnNoPrinter);
   Result := FPrinterDialog.Execute;
 end;
@@ -362,6 +379,7 @@ function TTyCustomRichEditPrinter.PageSetup: Boolean;
 var
   keptLeft, keptRight, docLeft, docRight: Integer;
 begin
+  CheckIdle;
   keptLeft := FPageDialog.MarginLeft;
   keptRight := FPageDialog.MarginRight;
   docLeft := keptLeft;
@@ -411,12 +429,30 @@ end;
 procedure TTyCustomRichEditPrinter.PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
   ADone, ATotal: Integer; var ACancel: Boolean);
 begin
-  ACancel := not Progress(AStage, ADone, ATotal);
+  Inc(FInProgress);
+  try
+    ACancel := not Progress(AStage, ADone, ATotal);
+  finally
+    Dec(FInProgress);
+  end;
 end;
 
 procedure TTyCustomRichEditPrinter.EndProgress;
+var
+  i: Integer;
 begin
+  // inside a progress call's message pump: the outermost end closes it
+  if FInProgress > 0 then Exit;
   FProgressTick := 0;
+  if FDisabledForms <> nil then
+  begin
+    for i := 0 to FDisabledForms.Count - 1 do
+    begin
+      TCustomForm(FDisabledForms[i]).RemoveFreeNotification(Self);
+      TCustomForm(FDisabledForms[i]).Enabled := True;
+    end;
+    FreeAndNil(FDisabledForms);
+  end;
   if FProgress = nil then Exit;
   FProgress.Close;
   FreeAndNil(FProgress);
@@ -425,6 +461,7 @@ end;
 function TTyCustomRichEditPrinter.PrintFrom(const ASheet: TTyRichPrintSheet;
   APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
 begin
+  CheckIdle;
   try
     Result := PrintPages(ASheet, APages, ACurrent);
   except
@@ -490,6 +527,7 @@ procedure TTyCustomRichEditPrinter.RenderPages(AFirst, ALast: Integer; APage: TT
 var
   pages: TTyRichPrintPages;
 begin
+  CheckIdle;
   pages := NewPages(Sheet, False);
   try
     pages.Render(AFirst, ALast, APage);
@@ -509,6 +547,8 @@ begin
     FProgress := TTyProgressDialog.Create(Self);
     if FTitle <> '' then FProgress.Caption := FTitle else FProgress.Caption := rsPrnPrintTitle;
     FProgress.Cancelable := True;
+    // as a modal window: only the progress window takes input while it shows
+    DisableOtherForms(FProgress.BuildForm);
     FProgress.Show;
   end;
   if AStage = rpsPrinting then
@@ -522,6 +562,42 @@ begin
     FProgress.SetProgress(0, Format(rsPrnCountingPages, [ADone]));
   end;
   Result := not FProgress.Cancelled;
+end;
+
+destructor TTyCustomRichEditPrinter.Destroy;
+begin
+  FInProgress := 0;
+  EndProgress;
+  inherited Destroy;
+end;
+
+function TTyCustomRichEditPrinter.Busy: Boolean;
+begin
+  Result := FInProgress > 0;
+end;
+
+procedure TTyCustomRichEditPrinter.CheckIdle;
+begin
+  if FInProgress > 0 then raise EPrinter.Create(rsPrnBusy);
+end;
+
+procedure TTyCustomRichEditPrinter.DisableOtherForms(AExcept: TCustomForm);
+var
+  i: Integer;
+  f: TCustomForm;
+begin
+  if FDisabledForms <> nil then Exit;
+  FDisabledForms := TList.Create;
+  for i := 0 to Screen.CustomFormCount - 1 do
+  begin
+    f := Screen.CustomForms[i];
+    if (f <> AExcept) and f.HandleAllocated and f.Enabled then
+    begin
+      f.Enabled := False;
+      FDisabledForms.Add(f);
+      f.FreeNotification(Self);
+    end;
+  end;
 end;
 
 function TTyCustomRichEditPrinter.CreatePreviewForm: TTyRichPreviewForm;
@@ -539,6 +615,7 @@ var
   settings: TTyRichPrintSheet;
   pages: TTyRichPrintPages;
 begin
+  CheckIdle;
   settings := Sheet;
   { No printer: say so before any page is laid out. }
   if not settings.CanPrint then raise EPrinter.Create(rsPrnNoPrinter);
@@ -676,14 +753,19 @@ var
   m: TTyPageMargins;
   desc, orient: string;
 begin
+  if FJob.Busy then Exit;
   settings := FJob.Sheet;
   pages := FJob.NewPages(settings, False);
   try
-    count := pages.PageCount;
-    if FCurrent = 0 then FCurrent := pages.CaretPage;
-  except
-    pages.Free;
-    raise;
+    try
+      count := pages.PageCount;
+      if FCurrent = 0 then FCurrent := pages.CaretPage;
+    except
+      pages.Free;
+      raise;
+    end;
+  finally
+    FJob.EndProgress;
   end;
   FPages.Free;
   FPages := pages;
@@ -814,7 +896,8 @@ begin
   if (FPaper.Width <> w) or (FPaper.Height <> h) then FPaperDirty := True;
   if FPaperDirty then FBox.ScrollTo(0, 0);
   FPaper.SetBounds(x - FBox.ScrollX, y - FBox.ScrollY, w, h);
-  if FPaperDirty then
+  // not while the pages are counted or printed: the page comes with the next layout
+  if FPaperDirty and not FJob.Busy then
   begin
     FBox.UpdateScrollRange;
     FPaper.Display(FPages, FCurrent);
@@ -834,6 +917,7 @@ end;
 
 procedure TTyRichPreviewForm.SetZoomMode(AMode: TTyRichPreviewZoom);
 begin
+  if FJob.Busy then Exit;
   if AMode = rpzPercent then
   begin
     ChangeZoom(0);
@@ -845,13 +929,13 @@ end;
 
 procedure TTyRichPreviewForm.PageChanged(Sender: TObject);
 begin
-  if not FUpdating then GoToPage(FNumber.Value);
+  if not FUpdating and not FJob.Busy then GoToPage(FNumber.Value);
 end;
 
 procedure TTyRichPreviewForm.Wheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
   MousePos: TPoint; var Handled: Boolean);
 begin
-  if (WheelDelta = 0) or (FPages = nil) then Exit;
+  if (WheelDelta = 0) or (FPages = nil) or FJob.Busy then Exit;
   if ssCtrl in Shift then ChangeZoom(10 * Sign(WheelDelta))
   else if (FMode = rpzPage) and (Shift = []) then GoToPage(FCurrent - Sign(WheelDelta))
   else Exit;  // normal scrolling in the enlarged page
@@ -860,6 +944,7 @@ end;
 
 procedure TTyRichPreviewForm.GoToPage(ANumber: Integer);
 begin
+  if FJob.Busy then Exit;
   ANumber := EnsureRange(ANumber, 1, FPages.PageCount);
   if ANumber = FCurrent then Exit;
   FCurrent := ANumber;
@@ -872,6 +957,7 @@ end;
 
 procedure TTyRichPreviewForm.ChangeZoom(ADelta: Integer);
 begin
+  if FJob.Busy then Exit;
   FMode := rpzPercent;
   if ADelta = 0 then FPercent := 100
   else FPercent := EnsureRange(FPercent + ADelta, 10, 300);
@@ -880,6 +966,8 @@ end;
 
 procedure TTyRichPreviewForm.Command(Sender: TObject);
 begin
+  // a click let through while the pages are counted or printed
+  if FJob.Busy then Exit;
   try
     if Sender = FPrev then GoToPage(FCurrent - 1)
     else if Sender = FNext then GoToPage(FCurrent + 1)
@@ -915,6 +1003,11 @@ end;
 
 procedure TTyRichPreviewForm.KeyDown(var Key: Word; Shift: TShiftState);
 begin
+  if FJob.Busy then
+  begin
+    Key := 0;
+    Exit;
+  end;
   if Shift = [ssCtrl] then
     case Key of
       VK_P: Command(FPrint);
@@ -949,6 +1042,7 @@ function TTyCustomRichEditPrinter.Preview: Boolean;
 var
   form: TTyRichPreviewForm;
 begin
+  CheckIdle;
   try
     try
       form := CreatePreviewForm;

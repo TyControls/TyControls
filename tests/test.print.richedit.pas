@@ -66,6 +66,7 @@ type
     procedure CopiesTheDriverCannotMake;
     procedure WidePictureIsScaledToTheBody;
     procedure PrinterListThatRaises;
+    procedure ReentryDuringProgressIsRefused;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -78,7 +79,7 @@ type
 implementation
 
 uses
-  Math, Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
+  Math, Forms, Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
   tyControls.Print.StrConsts, tyControls.BuiltinThemes, test.print.fakeprinter,
   test.designregistry;
 
@@ -114,6 +115,12 @@ type
     Range: TPrintRange;
     FromPage, ToPage: Integer;
     Seen: string;
+    { Re-entry from inside a progress call, as a click in the progress window's message
+      pump would: what happened is logged. }
+    Reenter: Boolean;
+    ReenterForm: TTyRichPreviewForm;
+    WatchForm: TForm;
+    Log: string;
     function PrintShown(APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
     function PagesFor(const ASheet: TTyRichPrintSheet): TTyRichPrintPages;
     function NewPreview: TTyRichPreviewForm;
@@ -131,9 +138,34 @@ begin
 end;
 
 function TProbePrinter.Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean;
+var
+  page: Integer;
 begin
   if AStage = rpsCounting then Seen := Seen + Format('C%d ', [ADone])
   else Seen := Seen + Format('P%d/%d ', [ADone, ATotal]);
+  if Reenter then
+  begin
+    Reenter := False;
+    DisableOtherForms(nil);
+    if (WatchForm <> nil) and not WatchForm.Enabled then Log := Log + 'disabled;';
+    try
+      Print;
+      Log := Log + 'printed;';
+    except
+      on E: EPrinter do Log := Log + 'busy;';
+    end;
+    if ReenterForm <> nil then
+    begin
+      page := ReenterForm.CurrentPage;
+      ReenterForm.NextButton.OnClick(ReenterForm.NextButton);
+      ReenterForm.GoToPage(page + 2);
+      ReenterForm.SetZoomMode(rpzWidth);
+      if (ReenterForm.CurrentPage = page) and (ReenterForm.ZoomMode = rpzPage) then
+        Log := Log + 'ignored;';
+    end;
+    EndProgress;
+    Log := Log + 'end;';
+  end;
   Result := not (Cancels and (AStage = CancelWhen) and (ADone >= CancelAt));
 end;
 
@@ -1449,6 +1481,58 @@ begin
     AssertEquals('white before it', ColorToRGB(clWhite),
       ColorToRGB(canvas.Image.Canvas.Pixels[150, 5]));
   finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ X1: while a progress call runs (the progress window pumps messages), Print, Preview and the
+  preview's commands are refused or ignored, EndProgress waits for the outermost end, the
+  other forms are disabled and enabled again afterwards. }
+procedure TTyRichPrintTest.ReentryDuringProgressIsRefused;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  form: TTyRichPreviewForm;
+  watch: TForm;
+begin
+  Load(ManyLines(90));
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  watch := TForm.CreateNew(nil);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    watch.HandleNeeded;
+    job.WatchForm := watch;
+    job.RichEdit := R;
+    job.Answer := True;
+    // during a print job's counting
+    job.Reenter := True;
+    AssertTrue('the outer job completes', job.Print);
+    AssertEquals('disabled;busy;end;', job.Log);
+    AssertTrue('the other forms take input again', watch.Enabled);
+    AssertFalse('job ended', fake.Printing);
+    AssertFalse('unlocked', R.Document.Saving);
+    // during the preview's recount after a page setup change
+    job.Log := '';
+    form := job.NewPreview;
+    try
+      job.ReenterForm := form;
+      job.Reenter := True;
+      job.MarginTop := 2 * 2540;
+      form.RefreshPages;
+      AssertEquals('disabled;busy;ignored;end;', job.Log);
+      AssertTrue('enabled after the recount', watch.Enabled);
+      form.NextButton.OnClick(form.NextButton);
+      AssertEquals('commands work again afterwards', 2, form.CurrentPage);
+    finally
+      job.ReenterForm := nil;
+      form.Free;
+    end;
+  finally
+    watch.Free;
     job.Free;
     PutBackPrinter;
     fake.Free;
