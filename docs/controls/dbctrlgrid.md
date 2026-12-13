@@ -3,7 +3,7 @@
 `TTyDBCtrlGrid` 把同一套控件排版用于多条数据记录。它在 `tycontrols_db` 包的 “TyControls Data Controls” 工具栏中，适合显示联系人卡片、带预览图的条目，或者每条记录需要几个编辑器的表单。
 
 1. 把 `TTyDBCtrlGrid` 放到窗体上，设置 `DataSource`。
-2. 在设计器里把 `TTyDBEdit`、`TTyDBText` 等 TyControls 放进左上角的第一块面板。给数据感知控件设置 `DataField`。它们可以直接使用网格的 `DataSource`，也可以绑定独立数据源。
+2. 在设计器里把 `TTyDBEdit`、`TTyDBText` 等 TyControls 放进左上角的第一块面板。给数据感知控件设置 `DataField`。它们可以直接使用网格的 `DataSource`，也可以绑定独立数据源。设计器里这些控件就是网格的子控件，可以照常移动、选中和删除；窗体文件把它们存为网格的子控件，运行时读入后放进活动面板。
 3. 用 `RowCount`、`ColCount` 和 `PanelWidth`、`PanelHeight` 设置可见布局。宽高以 96 PPI 为单位。默认是一列三行，每块 200 × 72。
 
 代码创建子控件时，把 `Parent` 设为网格的 `Panel`，通常仍以窗体为 `Owner`。窗体文件只保存这套模板。活动面板随当前记录移动，模板控件可以获得焦点和编辑。其余面板使用同一布局离屏绘制，点击后切换当前记录。需要处理子控件的运行时事件时，将事件绑定在模板控件上。需要给每条记录绘制自定义内容时，使用 `OnPaintPanel`。

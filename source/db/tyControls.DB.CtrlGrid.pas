@@ -45,8 +45,17 @@ type
     procedure UpdateScrollBar;
     procedure ScrollBarChanged(Sender: TObject);
     procedure UpdateChildSources(AControl: TControl; AOld, ANew: TDataSource);
+    { The template's controls: the grid's own children in the designer, the live panel's at
+      run time. IsInternal: the panel and the scroll bar, which are never part of it. }
+    function ItemControls: TWinControl;
+    function IsInternal(AControl: TControl): Boolean;
+    procedure UpdateItemSources(AOld, ANew: TDataSource);
+    procedure MoveInternalsLast;
     procedure CMGetDataLink(var Message: TLMessage); message CM_GETDATALINK;
+    procedure CMControlListChange(var Message: TLMessage); message CM_CONTROLLISTCHANGE;
+    procedure CMControlChange(var Message: TLMessage); message CM_CONTROLCHANGE;
   protected
+    procedure AdjustClientRect(var ARect: TRect); override;
     function GetChildParent: TComponent; override;
     procedure GetChildren(Proc: TGetChildProc; Root: TComponent); override;
     procedure Loaded; override;
@@ -178,6 +187,7 @@ type
     the live controls independent of painting. }
   TPanelReplica = class
   private
+    FGrid: TTyCustomDBCtrlGrid;
     FSource: TDataSource;
     FRoot: TRecordPanel;
     FOrigins, FCopies, FLinks: TFPList;
@@ -199,7 +209,10 @@ end;
 constructor TRecordPanel.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  ControlStyle := ControlStyle + [csAcceptsControls, csNoDesignSelectable] - [csSetCaption];
+  { csNoDesignVisible: the designer shows a hidden control unless told not to, and there the
+    template is the grid's own children (#532). }
+  ControlStyle := ControlStyle + [csAcceptsControls, csNoDesignSelectable, csNoDesignVisible]
+    - [csSetCaption];
   TabStop := False;
 end;
 
@@ -240,6 +253,7 @@ begin
   FOrigins := TFPList.Create;
   FCopies := TFPList.Create;
   FLinks := TFPList.Create;
+  FGrid := AGrid;
   FRoot := TRecordPanel.Create(nil);
   FRoot.Font.PixelsPerInch := AGrid.Panel.Font.PixelsPerInch;
   FRoot.Font.Assign(AGrid.Panel.Font);
@@ -251,7 +265,7 @@ begin
   FSource := TDataSource.Create(nil);
   FSource.AutoEdit := False;
   FSource.DataSet := AGrid.FDataLink.DataSet;
-  CopyChildren(AGrid.Panel, FRoot);
+  CopyChildren(AGrid.ItemControls, FRoot);
   for I := 0 to FOrigins.Count - 1 do
     CopyReferences(TControl(FOrigins[I]), TControl(FCopies[I]), AGrid.DataSource);
 end;
@@ -283,7 +297,7 @@ begin
   for I := 0 to ALive.ControlCount - 1 do
   begin
     Live := ALive.Controls[I];
-    if not Live.Visible or (Live is TTyCustomDBCtrlGrid) then Continue;
+    if not Live.Visible or (Live is TTyCustomDBCtrlGrid) or FGrid.IsInternal(Live) then Continue;
     if (I < BuiltIns) and (Live.Owner = ALive) and
       (Live.ClassType = ACopy.Controls[I].ClassType) then Continue;
     Copy := TControlClass(Live.ClassType).Create(FRoot);
@@ -442,7 +456,9 @@ end;
 constructor TTyCustomDBCtrlGrid.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  ControlStyle := ControlStyle - [csAcceptsControls, csSetCaption] + [csOpaque];
+  { The designer drops a control only into a container the form owns: the grid (#532). At run
+    time nothing is dropped, and a form read there puts the template into the live panel. }
+  ControlStyle := ControlStyle - [csSetCaption] + [csAcceptsControls, csOpaque];
   TabStop := True;
   FAllowInsert := True;
   FAllowDelete := True;
@@ -476,20 +492,93 @@ begin
   Result := 'TyDBCtrlGrid';
 end;
 
+{ #532. In the designer the template's controls are the grid's own children, laid out in the
+  first panel (AdjustClientRect), so the designer can drop, move, select and delete them; at
+  run time a form read puts them into the live panel. Either way they are written once, as the
+  grid's children: the same form text in both, and the text forms written before. }
 function TTyCustomDBCtrlGrid.GetChildParent: TComponent;
 begin
-  Result := FPanel;
+  Result := ItemControls;
 end;
 
 procedure TTyCustomDBCtrlGrid.GetChildren(Proc: TGetChildProc; Root: TComponent);
 begin
-  TWinControlAccess(FPanel).GetChildren(Proc, Root);
+  { TWinControl.GetChildren passes only what Root owns: the panel and the scroll bar, the
+    grid's own, never go out. }
+  if csDesigning in ComponentState then
+    inherited GetChildren(Proc, Root)
+  else
+    TWinControlAccess(FPanel).GetChildren(Proc, Root);
+end;
+
+function TTyCustomDBCtrlGrid.ItemControls: TWinControl;
+begin
+  if csDesigning in ComponentState then Result := Self else Result := FPanel;
+end;
+
+function TTyCustomDBCtrlGrid.IsInternal(AControl: TControl): Boolean;
+begin
+  Result := (AControl <> nil) and ((AControl = FPanel) or (AControl = FScrollBar));
+end;
+
+procedure TTyCustomDBCtrlGrid.UpdateItemSources(AOld, ANew: TDataSource);
+var
+  I: Integer;
+  Items: TWinControl;
+begin
+  Items := ItemControls;
+  for I := 0 to Items.ControlCount - 1 do
+    if not IsInternal(Items.Controls[I]) then
+      UpdateChildSources(Items.Controls[I], AOld, ANew);
+end;
+
+{ The template's tab order in the designer is what the panel has at run time: the panel and the
+  scroll bar, which the grid holds before any of them, go after them. }
+procedure TTyCustomDBCtrlGrid.MoveInternalsLast;
+begin
+  if (FPanel = nil) or (FScrollBar = nil) then Exit;
+  FPanel.TabOrder := High(TTabOrder);
+  FScrollBar.TabOrder := High(TTabOrder);
+end;
+
+procedure TTyCustomDBCtrlGrid.CMControlListChange(var Message: TLMessage);
+var
+  Child: TControl;
+begin
+  inherited;
+  if not (csDesigning in ComponentState) or (csDestroying in ComponentState) or
+    (FPanel = nil) or (FScrollBar = nil) then Exit;
+  Child := TControl(Pointer(Message.WParam));
+  if IsInternal(Child) then Exit;
+  if Message.LParam <> 0 then
+    UpdateChildSources(Child, nil, DataSource)
+  else if DataSource <> nil then
+    UpdateChildSources(Child, DataSource, nil);
+  Invalidate;
+end;
+
+procedure TTyCustomDBCtrlGrid.CMControlChange(var Message: TLMessage);
+begin
+  inherited;
+  if (csDesigning in ComponentState) and (Message.LParam <> 0) and
+    not IsInternal(TControl(Pointer(Message.WParam))) then
+    MoveInternalsLast;
+end;
+
+procedure TTyCustomDBCtrlGrid.AdjustClientRect(var ARect: TRect);
+begin
+  inherited AdjustClientRect(ARect);
+  { In the designer the children are the first panel's: an Align or an Anchor is relative to
+    it, as it is to the live panel at run time. }
+  if csDesigning in ComponentState then
+    ARect := Rect(0, 0, MulDiv(FPanelWidth, Font.PixelsPerInch, TyDesignPPI),
+      MulDiv(FPanelHeight, Font.PixelsPerInch, TyDesignPPI));
 end;
 
 procedure TTyCustomDBCtrlGrid.Loaded;
 begin
   inherited Loaded;
-  UpdateChildSources(FPanel, nil, DataSource);
+  UpdateItemSources(nil, DataSource);
   UpdateLayout;
 end;
 
@@ -523,7 +612,7 @@ begin
   Old := DataSource;
   if Old = AValue then Exit;
   ChangeDataSource(Self, FDataLink, AValue);
-  UpdateChildSources(FPanel, Old, AValue);
+  UpdateItemSources(Old, AValue);
   UpdatePanels;
 end;
 
@@ -561,6 +650,8 @@ begin
     SetBounds(Left, Top, W, H);
   end;
   UpdateLayout;
+  { The designer's item area (AdjustClientRect) follows the panel size. }
+  if csDesigning in ComponentState then ReAlign;
 end;
 
 procedure TTyCustomDBCtrlGrid.Resize;
@@ -697,7 +788,7 @@ begin
     (csLoading in ComponentState) or (csDestroying in ComponentState) then Exit;
   Index := PanelIndex;
   FPanel.BoundsRect := PanelRect(Max(0, Index));
-  FPanel.Visible := (Index >= 0) or (csDesigning in ComponentState);
+  FPanel.Visible := (Index >= 0) and not (csDesigning in ComponentState);
   FPanel.Invalidate;
   UpdateScrollBar;
   Invalidate;
@@ -873,13 +964,19 @@ begin
   Replica := nil;
   FPaintingPanels := True;
   try
-    if (Count > 1) and (FPanel.ControlCount > 0) then Replica := TPanelReplica.Create(Self);
+    if (Count > 1) and (ItemControls.ControlCount > 0) then Replica := TPanelReplica.Create(Self);
     for I := 0 to FVisibleRows * FVisibleCols - 1 do
     begin
-      if (I = Current) or ((I = 0) and (csDesigning in ComponentState)) then Continue;
+      if (I = Current) and not (csDesigning in ComponentState) then Continue;
       R := PanelRect(I);
       ClipR := TyCanvasRect(Canvas, R);
       if not RectVisible(Canvas.Handle, ClipR) then Continue;
+      if (I = 0) and (csDesigning in ComponentState) then
+      begin
+        { The template's own panel: its controls, the grid's children, paint themselves. }
+        DrawPanel(Canvas, Max(Current, 0), R, Current >= 0, Current >= 0);
+        Continue;
+      end;
       PaintDC := SaveDC(Canvas.Handle);
       try
         IntersectClipRect(Canvas.Handle, ClipR.Left, ClipR.Top, ClipR.Right, ClipR.Bottom);

@@ -34,27 +34,180 @@ type
     procedure TestSelectedColorPaintsTheLivePanel;
     procedure TestDarkSelectionUsesDarkSurface;
     procedure TestInactivePanelAndChildDrawAtDeviceScale;
+    { #532 }
+    procedure TestDesignerDropLandsInTheFirstPanel;
+    procedure TestOldFormTextLoadsInBothModes;
+    procedure TestDesignedTemplateIsWrittenOnceAndStable;
   end;
 
 implementation
+
+uses
+  LMessages, tyControls.TyLabel;
 
 type
   TGridAccess = class(TTyDBCtrlGrid);
   TWindowAccess = class(TTyCustomDBEdit);
   TCustomControlAccess = class(TCustomControl);
+  TComponentAccess = class(TComponent);
 
   TRecordPaintProbe = class(TTyDBEdit)
   protected
     procedure Paint; override;
   end;
 
+  { Counts every instance made: the live template control and each replica of it. }
+  TCountingProbe = class(TRecordPaintProbe)
+  public
+    constructor Create(AOwner: TComponent); override;
+  end;
+
+  TFieldReads = class
+    Count: Integer;
+    procedure GetText(Sender: TField; var aText: string; DisplayText: Boolean);
+  end;
+
 var
   PaintedText: TStringList;
+  ProbeCreates: Integer;
 
 procedure TRecordPaintProbe.Paint;
 begin
   if PaintedText <> nil then PaintedText.Add(Text + '@' + IntToStr(Font.PixelsPerInch));
   inherited Paint;
+end;
+
+constructor TCountingProbe.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Inc(ProbeCreates);
+end;
+
+procedure TFieldReads.GetText(Sender: TField; var aText: string; DisplayText: Boolean);
+begin
+  Inc(Count);
+  aText := Sender.AsString;
+end;
+
+const
+  { A form as today's code writes it (the example's cards): the template's controls are the
+    grid's children in the file. }
+  COldForm =
+    'object Form1: TForm'#10 +
+    '  Left = 0'#10 +
+    '  Height = 400'#10 +
+    '  Top = 0'#10 +
+    '  Width = 500'#10 +
+    '  object Grid: TTyDBCtrlGrid'#10 +
+    '    Left = 8'#10 +
+    '    Height = 300'#10 +
+    '    Top = 8'#10 +
+    '    Width = 360'#10 +
+    '    TabOrder = 0'#10 +
+    '    PanelWidth = 344'#10 +
+    '    PanelHeight = 96'#10 +
+    '    object CardNameLabel: TTyLabel'#10 +
+    '      Left = 12'#10 +
+    '      Height = 28'#10 +
+    '      Top = 10'#10 +
+    '      Width = 88'#10 +
+    '      Caption = ''Full name'''#10 +
+    '    end'#10 +
+    '    object CardName: TTyDBEdit'#10 +
+    '      Left = 112'#10 +
+    '      Height = 30'#10 +
+    '      Top = 10'#10 +
+    '      Width = 216'#10 +
+    '      TabOrder = 0'#10 +
+    '      DataField = ''Name'''#10 +
+    '    end'#10 +
+    '    object CardAmount: TTyDBEdit'#10 +
+    '      Left = 112'#10 +
+    '      Height = 30'#10 +
+    '      Top = 52'#10 +
+    '      Width = 216'#10 +
+    '      TabOrder = 1'#10 +
+    '      DataField = ''Amount'''#10 +
+    '    end'#10 +
+    '  end'#10 +
+    'end'#10;
+
+function NewForm(ADesigning: Boolean): TForm;
+begin
+  Result := TForm.CreateNew(nil);
+  if ADesigning then TComponentAccess(Result).SetDesigning(True);
+end;
+
+procedure ReadFormText(AForm: TForm; const AText: string);
+var
+  Src, Bin: TStringStream;
+begin
+  RegisterClasses([TTyDBEdit, TTyLabel, TTyDBCtrlGrid]);
+  Src := TStringStream.Create(AText);
+  Bin := TStringStream.Create('');
+  try
+    ObjectTextToBinary(Src, Bin);
+    Bin.Position := 0;
+    Bin.ReadComponent(AForm);
+  finally
+    Bin.Free;
+    Src.Free;
+  end;
+end;
+
+{ The grid's part of the form text (it is the form's last child). }
+function GridText(AForm: TForm): string;
+var
+  Bin, Txt: TStringStream;
+begin
+  Bin := TStringStream.Create('');
+  Txt := TStringStream.Create('');
+  try
+    Bin.WriteComponent(AForm);
+    Bin.Position := 0;
+    ObjectBinaryToText(Bin, Txt);
+    Result := Txt.DataString;
+  finally
+    Txt.Free;
+    Bin.Free;
+  end;
+  Result := Copy(Result, Pos('object Grid', Result), MaxInt);
+end;
+
+function Occurrences(const ANeedle, AHay: string): Integer;
+var
+  P: Integer;
+begin
+  Result := 0;
+  P := Pos(ANeedle, AHay);
+  while P > 0 do
+  begin
+    Inc(Result);
+    P := Pos(ANeedle, AHay, P + 1);
+  end;
+end;
+
+{ Lazarus's own rule for where a dropped control goes (designer.pp AddComponent, propedits.pp
+  ControlAcceptsStreamableChildComponent): from the windowed control under the mouse, up to
+  the first one that accepts controls, allows the class, and is the form or owned by it. }
+function DesignerDropTarget(AForm: TForm; AGrid: TWinControl; const P: TPoint;
+  AClass: TControlClass): TWinControl;
+var
+  Under: TControl;
+begin
+  Under := AGrid.ControlAtPos(P, [capfAllowWinControls, capfOnlyWinControls, capfRecursive]);
+  if Under is TWinControl then Result := TWinControl(Under) else Result := AGrid;
+  while (Result <> nil) and not ((csAcceptsControls in Result.ControlStyle) and
+    Result.CheckChildClassAllowed(AClass, False) and
+    ((Result = AForm) or (Result.Owner = AForm))) do
+    Result := Result.Parent;
+end;
+
+procedure SendKey(AControl: TWinControl; AKey: Word);
+begin
+  { As the widgetset delivers it: CN_KEYDOWN, then LM_KEYDOWN while the key still stands. }
+  if AControl.Perform(CN_KEYDOWN, AKey, 0) = 0 then
+    AControl.Perform(LM_KEYDOWN, AKey, 0);
 end;
 
 procedure TDBCtrlGridTest.SetUp;
@@ -237,18 +390,24 @@ begin
 end;
 
 procedure TDBCtrlGridTest.TestDesignerProvidesTheTemplateWhenUnbound;
+var
+  R: TRect;
 begin
   FGrid.DataSource := nil;
   FGrid.Parent := nil;
   TGridAccess(FGrid).SetDesigning(True);
   try
     FGrid.Parent := FForm;
-    AssertTrue('the design-time panel is visible', FGrid.Panel.Visible);
-    AssertTrue('the panel accepts controls', csAcceptsControls in FGrid.Panel.ControlStyle);
-    AssertFalse('the surrounding grid does not accept controls',
-      csAcceptsControls in FGrid.ControlStyle);
-    AssertEquals(0, FGrid.Panel.Left);
-    AssertEquals(0, FGrid.Panel.Top);
+    { #532: the designer drops into the grid itself (the form owns it), not into the internal
+      panel, which it would refuse; the panel is not shown there. }
+    AssertTrue('the grid accepts controls', csAcceptsControls in FGrid.ControlStyle);
+    AssertFalse('the internal panel is hidden in the designer', FGrid.Panel.Visible);
+    AssertTrue('even where the designer shows hidden controls',
+      csNoDesignVisible in FGrid.Panel.ControlStyle);
+    R := FGrid.ClientRect;
+    TGridAccess(FGrid).AdjustClientRect(R);
+    AssertTrue('children are aligned in the first panel', EqualRect(FGrid.PanelRect(0), R));
+    AssertTrue('which is narrower than the grid', R.Right < FGrid.ClientWidth);
   finally
     FGrid.Parent := nil;
     TGridAccess(FGrid).SetDesigning(False);
@@ -363,6 +522,142 @@ begin
       ColorToRGB(Raster.Canvas.Pixels[2 * (PanelBounds.Left + 42), 2 * (PanelBounds.Top + 35)]));
   finally
     Raster.Free;
+  end;
+end;
+
+function FormText(AForm: TForm): string;
+var
+  Bin, Txt: TStringStream;
+begin
+  Bin := TStringStream.Create('');
+  Txt := TStringStream.Create('');
+  try
+    Bin.WriteComponent(AForm);
+    Bin.Position := 0;
+    ObjectBinaryToText(Bin, Txt);
+    Result := Txt.DataString;
+  finally
+    Txt.Free;
+    Bin.Free;
+  end;
+end;
+
+procedure TDBCtrlGridTest.TestDesignerDropLandsInTheFirstPanel;
+var
+  D: TForm;
+  G: TTyDBCtrlGrid;
+  Target: TWinControl;
+  E: TTyDBEdit;
+  R: TRect;
+begin
+  D := NewForm(True);
+  try
+    G := TTyDBCtrlGrid.Create(D);
+    G.Name := 'Grid';
+    G.Parent := D;
+    G.DataSource := FFixture.Src;
+    R := G.PanelRect(0);
+    Target := DesignerDropTarget(D, G, Point(R.Left + 40, R.Top + 30), TTyDBEdit);
+    AssertSame('a control dropped on the first panel goes into the grid', TWinControl(G), Target);
+    E := TTyDBEdit.Create(D);
+    E.Name := 'Dropped';
+    E.Parent := Target;
+    E.SetBounds(40, 30, 120, 26);
+    AssertTrue('it sits in the first panel', (E.Left >= R.Left) and (E.Top >= R.Top) and
+      (E.Left + E.Width <= R.Right) and (E.Top + E.Height <= R.Bottom));
+    AssertTrue('it is shown in the designer', E.IsVisible);
+    AssertSame('it takes the grid''s data source', FFixture.Src, E.DataSource);
+    AssertSame('a second drop on top of it goes into the grid too', TWinControl(G),
+      DesignerDropTarget(D, G, Point(E.Left + 5, E.Top + 5), TTyDBEdit));
+    E.SetBounds(50, 44, 120, 26);
+    AssertEquals('moved', 50, E.Left);
+    AssertEquals('written once, as a child of the grid', 1, Occurrences('object Dropped', GridText(D)));
+    E.Free;
+    AssertEquals('deleted', 0, Occurrences('object Dropped', GridText(D)));
+  finally
+    D.Free;
+  end;
+end;
+
+procedure TDBCtrlGridTest.TestOldFormTextLoadsInBothModes;
+var
+  F: TForm;
+  G: TTyDBCtrlGrid;
+  E, A: TTyDBEdit;
+  L: TTyLabel;
+  Designing: Boolean;
+begin
+  for Designing := False to True do
+  begin
+    F := NewForm(Designing);
+    try
+      ReadFormText(F, COldForm);
+      G := F.FindComponent('Grid') as TTyDBCtrlGrid;
+      E := F.FindComponent('CardName') as TTyDBEdit;
+      A := F.FindComponent('CardAmount') as TTyDBEdit;
+      L := F.FindComponent('CardNameLabel') as TTyLabel;
+      if Designing then
+      begin
+        AssertSame('designer: in the grid', TWinControl(G), E.Parent);
+        AssertSame('designer: the label too', TWinControl(G), L.Parent);
+        AssertEquals('designer: tab order as written', 0, E.TabOrder);
+        AssertEquals('designer: tab order as written', 1, A.TabOrder);
+      end
+      else
+      begin
+        AssertSame('run time: in the live panel', G.Panel, E.Parent);
+        AssertSame('run time: the label too', G.Panel, L.Parent);
+      end;
+      AssertEquals('same place', 112, E.Left);
+      AssertEquals('same place', 52, A.Top);
+      AssertEquals('same place', 12, L.Left);
+      AssertEquals(344, G.PanelWidth);
+    finally
+      F.Free;
+    end;
+  end;
+end;
+
+procedure TDBCtrlGridTest.TestDesignedTemplateIsWrittenOnceAndStable;
+var
+  D, R, D2: TForm;
+  G: TTyDBCtrlGrid;
+  E: TTyDBEdit;
+  S1, S2, S3: string;
+begin
+  D := nil;
+  R := nil;
+  D2 := nil;
+  try
+    D := NewForm(True);
+    ReadFormText(D, COldForm);
+    G := D.FindComponent('Grid') as TTyDBCtrlGrid;
+    E := TTyDBEdit.Create(D);
+    E.Name := 'Added';
+    E.Parent := DesignerDropTarget(D, G, Point(20, 66), TTyDBEdit);
+    E.SetBounds(12, 60, 90, 26);
+    E.DataField := 'ID';
+    S1 := GridText(D);
+    AssertEquals('the dropped control once', 1, Occurrences('object Added', S1));
+    AssertEquals('the loaded ones once', 1, Occurrences('object CardName:', S1));
+    AssertEquals('the grid and its four controls, nothing internal', 1 + 4,
+      Occurrences('object ', S1));
+
+    R := NewForm(False);
+    ReadFormText(R, FormText(D));
+    AssertSame('read at run time into the live panel',
+      (R.FindComponent('Grid') as TTyDBCtrlGrid).Panel, (R.FindComponent('Added') as TControl).Parent);
+    S2 := GridText(R);
+    AssertEquals('written at run time as the designer wrote it', S1, S2);
+
+    D2 := NewForm(True);
+    ReadFormText(D2, FormText(R));
+    S3 := GridText(D2);
+    AssertEquals('and the designer writes it the same again', S1, S3);
+  finally
+    D2.Free;
+    R.Free;
+    D.Free;
   end;
 end;
 
