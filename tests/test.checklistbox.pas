@@ -1,7 +1,7 @@
 unit test.checklistbox;
 {$mode objfpc}{$H+}
 interface
-uses Classes, SysUtils, fpcunit, testregistry, tyControls.CheckListBox;
+uses Classes, SysUtils, TypInfo, fpcunit, testregistry, tyControls.ListBox, tyControls.CheckListBox;
 type
   TCheckListBoxTest = class(TTestCase)
   private
@@ -20,6 +20,10 @@ type
     procedure TestRowStatesBeforeItemsAndShorterList;
     procedure TestInheritedRowStatesCanBeClearedOrReapplied;
     procedure TestInvalidStatesDoNotLeakIntoOtherRows;
+    procedure TestTheIdeItemsEditorKeepsRowStates;
+    procedure TestAssigningAnotherCheckListCopiesItsStates;
+    procedure TestAtRunTimeAssigningStringsStartsFresh;
+    procedure TestAPlainListBoxTakesTheSourcesObjects;
   end;
 implementation
 uses StdCtrls;
@@ -30,6 +34,44 @@ type
     Invalidations: Integer;
     procedure Invalidate; override;
   end;
+
+type
+  { A list as the form designer holds it. }
+  TDesignCheckList = class(TTyCheckListBox)
+  public
+    procedure MakeDesigning;
+  end;
+
+  TDesignListBox = class(TTyListBox)
+  public
+    procedure MakeDesigning;
+  end;
+
+procedure TDesignCheckList.MakeDesigning;
+begin
+  SetDesigning(True);
+end;
+
+procedure TDesignListBox.MakeDesigning;
+begin
+  SetDesigning(True);
+end;
+
+{ What the IDE's strings editor does on OK: TStringsPropertyEditor.SetPtrValue(Memo.Lines),
+  the property's setter through RTTI with a list whose rows carry no objects. }
+procedure EditItemsLikeTheIde(AList: TTyCustomListBox; const ALines: array of string);
+var
+  memo: TStringList;
+  s: string;
+begin
+  memo := TStringList.Create;
+  try
+    for s in ALines do memo.Add(s);
+    SetObjectProp(AList, 'Items', memo);
+  finally
+    memo.Free;
+  end;
+end;
 
 procedure TCountedCheckList.Invalidate;
 begin
@@ -337,6 +379,79 @@ begin
     c.Checked[99] := True;   // must be a safe no-op
     AssertEquals('no phantom item', 1, c.Items.Count);
   finally c.Free; end;
+end;
+
+{ #541: the row menu's states (check, grey, header, disabled) were dropped by any caption edit
+  in the IDE's Items editor, which assigns its memo's plain lines. }
+procedure TCheckListBoxTest.TestTheIdeItemsEditorKeepsRowStates;
+var c: TDesignCheckList;
+begin
+  c := TDesignCheckList.Create(nil);
+  try
+    c.MakeDesigning;
+    c.Items.Add('A'); c.Items.Add('B'); c.Items.Add('C'); c.Items.Add('D');
+    c.Checked[0] := True;
+    c.State[1] := cbGrayed;
+    c.ItemEnabled[2] := False;
+    c.Header[3] := True;
+    EditItemsLikeTheIde(c, ['A renamed', 'B', 'C', 'D', 'E']);
+    AssertEquals('the captions are the editor''s', 'A renamed', c.Items[0]);
+    AssertEquals(5, c.Items.Count);
+    AssertTrue('row 0 stays checked', c.Checked[0]);
+    AssertTrue('row 1 stays grey', c.State[1] = cbGrayed);
+    AssertFalse('row 2 stays disabled', c.ItemEnabled[2]);
+    AssertTrue('row 3 stays a header', c.Header[3]);
+    AssertTrue('the new row is a plain one', not c.Checked[4] and c.ItemEnabled[4] and not c.Header[4]);
+    EditItemsLikeTheIde(c, ['A', 'B']);
+    AssertTrue('the rows that stay keep theirs', c.Checked[0] and (c.State[1] = cbGrayed));
+    EditItemsLikeTheIde(c, ['A', 'B', 'C', 'D']);
+    AssertTrue('rows that come back are new rows: nothing stale',
+      c.ItemEnabled[2] and not c.Header[3] and not c.Checked[2] and not c.Checked[3]);
+  finally c.Free; end;
+end;
+
+procedure TCheckListBoxTest.TestAssigningAnotherCheckListCopiesItsStates;
+var src: TTyCheckListBox; c: TDesignCheckList;
+begin
+  src := TTyCheckListBox.Create(nil);
+  c := TDesignCheckList.Create(nil);
+  try
+    src.Items.Add('X'); src.Items.Add('Y');
+    src.State[1] := cbGrayed;
+    c.MakeDesigning;
+    c.Items.Add('A'); c.Items.Add('B');
+    c.Checked[0] := True;
+    c.Items := src.Items;
+    AssertFalse('a list with states hands over its own', c.Checked[0]);
+    AssertTrue('all of them', c.State[1] = cbGrayed);
+  finally c.Free; src.Free; end;
+end;
+
+procedure TCheckListBoxTest.TestAtRunTimeAssigningStringsStartsFresh;
+var c: TTyCheckListBox;
+begin
+  { At run time Items := a list of strings is a new list, as in LCL's and VCL's TCheckListBox:
+    a program that refills the list does not find old rows' checks on new rows. }
+  c := TTyCheckListBox.Create(nil);
+  try
+    c.Items.Add('A'); c.Items.Add('B');
+    c.Checked[0] := True;
+    EditItemsLikeTheIde(c, ['P', 'Q']);
+    AssertFalse('nothing carried over', c.Checked[0]);
+  finally c.Free; end;
+end;
+
+procedure TCheckListBoxTest.TestAPlainListBoxTakesTheSourcesObjects;
+var l: TDesignListBox;
+begin
+  { A list box's Objects[] are the application's: an assignment takes the source's, nil included. }
+  l := TDesignListBox.Create(nil);
+  try
+    l.MakeDesigning;
+    l.Items.AddObject('A', TObject(PtrInt(5)));
+    EditItemsLikeTheIde(l, ['A']);
+    AssertTrue('the source''s nil', l.Items.Objects[0] = nil);
+  finally l.Free; end;
 end;
 
 initialization

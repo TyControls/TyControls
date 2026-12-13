@@ -10,7 +10,7 @@ Edit the captions in `Items` first. Right-click the target row in the form desig
 
 Choose **Unchecked**, **Checked**, **Partially checked** or **Header**. Clear **Enabled** to prevent the user from toggling the row. To turn a header back into an ordinary row, right-click it and choose a check state.
 
-The form saves these settings by row in `ItemStates`. A list with default rows needs no extra data. Older forms load with enabled, unchecked rows. Replacing the whole `Items` list creates new rows. Changes made while the application runs do not update the form file.
+The form saves these settings by row in `ItemStates`. A list with default rows needs no extra data. Older forms load with enabled, unchecked rows. Editing the text in the Object Inspector's `Items` editor afterwards keeps each remaining row's state by position; added rows start plain. At run time, assigning a list of strings to `Items` creates new rows with no states, as LCL's `TCheckListBox` does; assigning another check list's `Items` brings that list's check states. Changes made while the application runs do not update the form file.
 
 ## Set row properties in code
 

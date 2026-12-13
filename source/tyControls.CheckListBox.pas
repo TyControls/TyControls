@@ -88,6 +88,11 @@ type
     procedure PaintItemDefault(P: TTyPainter; const ARect: TRect; AIndex: Integer;
       const AStyle: TTyStyleSet); override;
     function ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet; override;
+    { #541: in the form designer, plain lines assigned to Items (the IDE's Items editor hands
+      over its memo's) leave each row that stays the states the row menu gave it -- check,
+      grey, header, disabled. A source with objects (another check list's Items) brings its
+      own states. At run time Items := a list starts fresh, as LCL's TCheckListBox does. }
+    function KeepsRowStatesOnAssign(ASource: TStrings): Boolean; override;
     { Header rows are captions: never selected, stepped over by the keys -- the same rule
       TTyOfficeListBox's group rows follow. }
     function RowSelectable(AIndex: Integer): Boolean; override;
@@ -609,6 +614,16 @@ begin
       is never the selection. Its band is the look. }
     Result := Result - [tysHover, tysActive] + [tysNormal];
   end;
+end;
+
+function TTyCustomCheckListBox.KeepsRowStatesOnAssign(ASource: TStrings): Boolean;
+var
+  i: Integer;
+begin
+  Result := csDesigning in ComponentState;
+  if Result then
+    for i := 0 to ASource.Count - 1 do
+      if ASource.Objects[i] <> nil then Exit(False);
 end;
 
 function TTyCustomCheckListBox.RowSelectable(AIndex: Integer): Boolean;

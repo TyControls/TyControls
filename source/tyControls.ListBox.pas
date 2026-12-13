@@ -405,6 +405,11 @@ type
       above it, Exchange, Move, a sort (Sorted, Sort, CustomSort). A row added by Add, Insert or
       Assign, or after Clear, has 0. TTyCheckListBox keeps its header flag here. }
     property RowTag[AIndex: Integer]: PtrInt read GetRowTag write SetRowTag;
+    { #541: True when Items := ASource is to leave each row that stays (by position) the
+      Objects[] word and RowTag it had -- the rows' own states, where a descendant keeps them.
+      The default is False: a list box's Objects[] are the application's and come from the
+      source, nil included, as TStrings.Assign has them. }
+    function KeepsRowStatesOnAssign(ASource: TStrings): Boolean; virtual;
     { --- the parts of one row ----------------------------------------------------------
       RenderTo fills a row's background and calls PaintItemContent, which is these three in
       turn: PaintItemChrome paints what the box keeps for itself even when the row is
@@ -892,20 +897,46 @@ begin
   Result := FItems;
 end;
 
+function TTyCustomListBox.KeepsRowStatesOnAssign(ASource: TStrings): Boolean;
+begin
+  Result := False;
+end;
+
 procedure TTyCustomListBox.SetItems(const AValue: TStrings);
 var
-  wasIndex: Integer;
+  wasIndex, i: Integer;
+  keep: Boolean;
+  objs: array of TObject;
+  tags: array of PtrInt;
 begin
   { Rows handed over as Items are not virtual rows: back to the non-virtual twin of the
     Style, as VCL's SetItems does, and the assignment below fills the list. }
   if FStyle = lbVirtual then SetStyle(lbStandard)
   else if FStyle = lbVirtualOwnerDraw then SetStyle(lbOwnerDrawFixed);
   wasIndex := FItemIndex;
+  keep := (AValue <> nil) and (AValue <> FItems) and KeepsRowStatesOnAssign(AValue);
+  if keep then
+  begin
+    SetLength(objs, FItems.Count);
+    SetLength(tags, FItems.Count);
+    for i := 0 to FItems.Count - 1 do
+    begin
+      objs[i] := FItems.Objects[i];
+      tags[i] := GetRowTag(i);
+    end;
+  end;
   // Drive the assignment ourselves; suppress the per-mutation ItemsChanged hook
   // so we do the clamping/selection bookkeeping exactly once below.
   FSuppressItemsChanged := True;
   try
     FItems.Assign(AValue);
+    if keep then
+      for i := 0 to High(objs) do
+      begin
+        if i >= FItems.Count then Break;
+        FItems.Objects[i] := objs[i];
+        if tags[i] <> 0 then SetRowTag(i, tags[i]);
+      end;
     // TStringList.Assign copies the source's Sorted flag, which would silently
     // drop our Sorted state. Re-apply it so an externally-set list stays sorted.
     if FItems.Sorted <> FSorted then
