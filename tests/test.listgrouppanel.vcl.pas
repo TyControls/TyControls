@@ -20,6 +20,7 @@ type
     function Bar: TTyScrollBar;
     function EditorKey(AKey: Word): Word;
     procedure LoseCapture;
+    function BasePressed: Boolean;
   end;
 
   TListGroupVclTest = class(TTestCase)
@@ -142,6 +143,11 @@ function TVclPanel.EditorKey(AKey: Word): Word;
 begin
   Result := AKey;
   if InlineEditor <> nil then InlineEditor.OnKeyDown(InlineEditor, Result, []);
+end;
+
+function TVclPanel.BasePressed: Boolean;
+begin
+  Result := FPressed;
 end;
 
 procedure TVclPanel.LoseCapture;
@@ -482,6 +488,7 @@ begin
   P.MoveTo(100, 60);
   P.MoveTo(100, 92);
   P.LoseCapture;
+  AssertFalse('the panel is not left pressed', P.BasePressed);
   P.Up(100, 92);
   AssertEquals('a', P.ItemCaption(0, 0));
   AssertEquals('nothing told', '', FLog);

@@ -2439,6 +2439,12 @@ begin
     the press had not reached yet is not pressed at all (MouseDown checks FDownControl). }
   if FReleasingPointer or (GetCaptureControl = Self) or (csDestroying in ComponentState) then
     Exit;
+  { The base class's pressed state ends with it (it shows a theme's :active on the control). }
+  if FPressed then
+  begin
+    FPressed := False;
+    PointerStateChanged;
+  end;
   if (FDownIndex < 0) and (FDownControl = nil) then Exit;
   idx := FDownIndex;
   FDownIndex := -1;

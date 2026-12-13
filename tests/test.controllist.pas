@@ -31,6 +31,7 @@ type
     function DesignArea: TRect;
     procedure Focus;
     procedure LoseCapture;
+    function BasePressed: Boolean;
   end;
 
   TControlListTest = class(TTestCase)
@@ -199,6 +200,11 @@ end;
 procedure TCLProbe.Focus;
 begin
   DoEnter;
+end;
+
+function TCLProbe.BasePressed: Boolean;
+begin
+  Result := FPressed;
 end;
 
 procedure TCLProbe.LoseCapture;
@@ -1344,6 +1350,7 @@ begin
   L.Down(r.Left + 230, r.Top + 25);
   Shot(L).Free;
   AssertEquals('the window took the press: nothing pressed', 'item 2', Trim(FLog.Text));
+  AssertFalse('nor the list itself', L.BasePressed);
   L.Up(r.Left + 230, r.Top + 25);
   AssertEquals('and a stray release clicks nothing', 1, FClicks);
 end;

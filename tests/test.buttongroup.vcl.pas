@@ -22,6 +22,7 @@ type
     function BarVisible: Boolean;
     function KeyLeft(AKey: Word): Word;
     procedure LoseCapture;
+    function BasePressed: Boolean;
     function DrawState(AIndex: Integer): TTyButtonDrawState;
   public
     ForceFocus: Boolean;
@@ -157,6 +158,11 @@ function TVclGroup.KeyLeft(AKey: Word): Word;
 begin
   Result := AKey;
   KeyDown(Result, []);
+end;
+
+function TVclGroup.BasePressed: Boolean;
+begin
+  Result := FPressed;
 end;
 
 procedure TVclGroup.LoseCapture;
@@ -940,6 +946,7 @@ begin
   G.Down(40, 15);
   G.LoseCapture;
   AssertFalse('a lost press is not held', bdsDown in G.DrawState(0));
+  AssertFalse('nor the bar itself', G.BasePressed);
   G.Up(40, 15);
   AssertEquals('and not a click', '', FClicked);
 end;
