@@ -90,6 +90,7 @@ procedure TTextGroundTest.TearDown;
 begin
   {$IFDEF LCLWin32}
   TyDesktopClearTypeForceForTest(-1);
+  TyGdiTextQualityForTest(fqDefault);
   {$ENDIF}
   FreeAndNil(FHost);
   FreeAndNil(FForm);
@@ -303,6 +304,7 @@ end;
 
 procedure TTextGroundTest.TestALineOnALayerIsTheLineOnTheGround;
 begin
+  TyGdiTextQualityForTest(fqCleartype);
   TyDesktopClearTypeForceForTest(1);
   MakeHost(pf24bit, clWhite);
   CheckLayerIsTextOnTheGround('dark on white', CMixed, TyRGBA(0, 0, 0, 255));
@@ -315,6 +317,7 @@ end;
 
 procedure TTextGroundTest.TestRightToLeftOnALayerIsTheLineOnTheGround;
 begin
+  TyGdiTextQualityForTest(fqCleartype);
   TyDesktopClearTypeForceForTest(1);
   MakeHost(pf24bit, clWhite);
   CheckLayerIsTextOnTheGround('right to left', 'مرحبا بالعالم Acme 3.0', TyRGBA(0, 0, 0, 255));
@@ -406,6 +409,7 @@ begin
     corner, with the first row's words in it, and on black. It has to be on a screen, since a
     window wholly off one is never sent a paint: shown for the length of one paint. }
   Forms.Application.Initialize;
+  TyGdiTextQualityForTest(fqCleartype);
   TyDesktopClearTypeForceForTest(1);
   FCtl.LoadThemeCss('TyLabel { color: #000000; font-family: ' + CFont + '; font-size: 9px; }');
   frm := TForm.CreateNew(nil);
@@ -768,6 +772,7 @@ procedure TTextGroundTest.TestAnHtmlLabelHasSubpixels;
 var
   lbl: TTyHtmlLabel;
 begin
+  TyGdiTextQualityForTest(fqCleartype);
   TyDesktopClearTypeForceForTest(1);
   FCtl.LoadThemeCss('TyHtmlLabel { color: #000000; font-family: ' + CFont + '; font-size: 9px; }');
   lbl := THtmlAccess.Create(FForm);

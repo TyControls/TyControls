@@ -526,6 +526,7 @@ var
 begin
   x := 0;
   y := 0;
+  TyGdiTextQualityForTest(fqCleartype);
   TyDesktopClearTypeForceForTest(1);
   try
     CheckInk('ClearType on', BGRA(255, 255, 255, 255), TyRGBA(0, 0, 0, 255));
@@ -541,6 +542,7 @@ begin
     AssertEquals('as it was', chroma, Chroma1);
   finally
     TyDesktopClearTypeForceForTest(-1);
+    TyGdiTextQualityForTest(fqDefault);
   end;
   AssertEquals(0, x + y);
 end;
