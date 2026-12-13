@@ -3429,6 +3429,14 @@ type
     procedure CancelChipPress;
     procedure WMLButtonUp(var Message: TLMLButtonUp); message LM_LBUTTONUP;
     procedure LMGridCancelMode(var Message: TLMessage); message LM_CANCELMODE;
+    { #532: a container that takes keys from its children first (TTyDBCtrlGrid) asks with
+      CM_WANTSPECIALKEY, from the focused control (the cell editor) up through its parents.
+      Escape is the grid's while an edit is open that Escape drops -- not the editor
+      goAlwaysShowEditor opened that nothing has changed -- and F2, which opens the editor,
+      while the grid can edit. Protected: the DB grid adds its record's Escape. }
+  protected
+    procedure CMWantSpecialKey(var Message: TLMKey); message CM_WANTSPECIALKEY;
+  private
     { --- #353: groups ordered by a subtotal --- }
     procedure SetGroupSortColumn(AValue: Integer);
     { GroupSortColumn names a column with an aggregate someone computes, on a grouped grid }
@@ -21724,6 +21732,17 @@ procedure TTyCustomStringGrid.LMGridCancelMode(var Message: TLMessage);
 begin
   inherited;
   CancelChipPress;
+end;
+
+procedure TTyCustomStringGrid.CMWantSpecialKey(var Message: TLMKey);
+begin
+  if (Message.CharCode = VK_ESCAPE) and FEditing
+     and not (FEditAutoOpened and EditNeverChanged) then
+    Message.Result := 1
+  else if (Message.CharCode = VK_F2) and not FReadOnly and IsEnabled then
+    Message.Result := 1
+  else
+    inherited;
 end;
 
 procedure TTyCustomStringGrid.CaptureChanged;

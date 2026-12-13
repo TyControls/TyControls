@@ -393,6 +393,9 @@ type
     procedure FitColumnsToContent;
     procedure ForgetColumnFits;
     procedure CMGetDataLink(var Message: TLMessage); message CM_GETDATALINK;
+    { #532: the string grid's answer, and Escape with no editor open while the grid's record is
+      in edit: KeyDown cancels it, so a container asking first (TTyDBCtrlGrid) leaves it. }
+    procedure CMWantSpecialKey(var Message: TLMKey); message CM_WANTSPECIALKEY;
     { #488 }
     function GetSelectedField: TField;
     procedure SetSelectedField(AValue: TField);
@@ -1599,6 +1602,17 @@ end;
 procedure TTyCustomDBGrid.CMGetDataLink(var Message: TLMessage);
 begin
   Message.Result := PtrUInt(FDataLink);
+end;
+
+procedure TTyCustomDBGrid.CMWantSpecialKey(var Message: TLMKey);
+begin
+  inherited;
+  { An edit open is the string grid's answer; an untouched editor dgAlwaysShowEditor keeps
+    open cancels the record as well (EditorEscaped). }
+  if (Message.Result = 0) and (Message.CharCode = VK_ESCAPE) and Enabled
+     and (FDataLink <> nil) and FDataLink.Active
+     and (FDataLink.DataSet.State in dsEditModes) then
+    Message.Result := 1;
 end;
 
 procedure TTyCustomDBGrid.Loaded;
