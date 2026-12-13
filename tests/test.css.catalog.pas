@@ -34,6 +34,7 @@ type
     procedure FormatTidiesAndIsIdempotent;
     procedure FormatLineKeepsIndentAndAddsNoNewlines;
     procedure FormattingKeepsSelectorColons;
+    procedure FormattingSpacesEveryDeclaration;
     procedure PropertyDefaultSerialisesScalarValues;
   end;
 
@@ -504,6 +505,33 @@ begin
   AssertTrue(Pos('--state: hover;', formatted) > 0);
   AssertTrue(Pos('color: red;', formatted) > 0);
   AssertEquals(formatted, TyCssFormat(formatted));
+end;
+
+{ #545: a declaration is spaced whatever precedes it on the line and whether or not its name
+  is one the catalog knows; what is inside a comment, a string or url(...) is left as written. }
+procedure TCssCatalogTest.FormattingSpacesEveryDeclaration;
+var formatted: string;
+begin
+  AssertEquals('after a comment', '/* c */ color: red;', TyCssFormatLine('/* c */ color:red;'));
+  AssertEquals('an unknown name', 'colr: red;', TyCssFormatLine('colr:red;'));
+  AssertEquals('a vendor-style name', '-x-thing: 1px;', TyCssFormatLine('-x-thing:1px;'));
+  AssertEquals('two on a line', 'colr: red; padding: 2px;', TyCssFormatLine('colr:red;padding:2px;'));
+  AssertEquals('a comment keeps its colon and spacing', '/* a:b  c */ colr: red;',
+    TyCssFormatLine('/* a:b  c */ colr:red;'));
+  AssertEquals('a string keeps its colon and semicolon', 'colr: "x:y;z";',
+    TyCssFormatLine('colr:"x:y;z";'));
+  AssertEquals('a type selector line stays a selector', 'TyButton:hover,',
+    TyCssFormatLine('TyButton:hover,'));
+  AssertEquals('a selector with a block', 'TyButton:hover { colr: red; }',
+    TyCssFormatLine('TyButton:hover{colr:red; }'));
+  formatted := TyCssFormat('TyButton { /* c */ colr:red; --icon:url(data:image/png;base64,AA==); }');
+  AssertTrue('unknown name in a block: ' + formatted, Pos('/* c */ colr: red;', formatted) > 0);
+  AssertTrue('url() kept whole: ' + formatted,
+    Pos('--icon: url(data:image/png;base64,AA==);', formatted) > 0);
+  AssertEquals('idempotent', formatted, TyCssFormat(formatted));
+  formatted := TyCssFormat('/* lead */ colr:red; color:blue;');
+  AssertTrue('bare block, unknown name: ' + formatted, Pos('colr: red;', formatted) > 0);
+  AssertTrue('bare block, known name: ' + formatted, Pos('color: blue;', formatted) > 0);
 end;
 
 procedure TCssCatalogTest.PropertyDefaultSerialisesScalarValues;

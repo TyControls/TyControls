@@ -241,23 +241,138 @@ begin
   end;
 end;
 
-{ A single line may have no braces yet, e.g. "TyButton:hover,". Space a
-  declaration's colon only, leaving selectors and colons in values alone. }
-function IsDeclarationColon(const S: string; APos: Integer): Boolean;
-var i: Integer;
+{ #545. The end of a run the formatters copy as written, starting at S[APos]: a comment, a
+  quoted string, or a parenthesised group (url(...), rgba(...)) with any strings in it. APos
+  itself when none starts there. An unterminated one runs to the end: a line being typed. }
+function VerbatimEnd(const S: string; APos: Integer): Integer;
+var
+  q: Char;
+  depth: Integer;
 begin
-  i := APos - 1;
-  while (i > 0) and not (S[i] in ['{', '}', ';', ':', #10, #13]) do Dec(i);
-  if (i > 0) and (S[i] = ':') then Exit(False);
-  Result := IsDeclarationName(Trim(Copy(S, i + 1, APos - i - 1)));
+  Result := APos;
+  if APos > Length(S) then Exit;
+  if (S[APos] = '/') and (APos < Length(S)) and (S[APos + 1] = '*') then
+  begin
+    Result := Pos('*/', Copy(S, APos + 2, MaxInt));
+    if Result = 0 then Result := Length(S) + 1 else Result := APos + 2 + Result + 1;
+  end
+  else if S[APos] in ['"', ''''] then
+  begin
+    q := S[APos];
+    Result := APos + 1;
+    while (Result <= Length(S)) and (S[Result] <> q) do
+    begin
+      if (S[Result] = '\') and (Result < Length(S)) then Inc(Result);
+      Inc(Result);
+    end;
+    if Result <= Length(S) then Inc(Result);
+  end
+  else if S[APos] = '(' then
+  begin
+    depth := 0;
+    Result := APos;
+    while Result <= Length(S) do
+    begin
+      if S[Result] in ['"', ''''] then
+      begin
+        Result := VerbatimEnd(S, Result);
+        Continue;
+      end;
+      if S[Result] = '(' then Inc(depth)
+      else if S[Result] = ')' then
+      begin
+        Dec(depth);
+        if depth = 0 then Exit(Result + 1);
+      end;
+      Inc(Result);
+    end;
+  end;
+end;
+
+function StripCssComments(const S: string): string;
+var
+  i, e: Integer;
+begin
+  Result := '';
+  i := 1;
+  while i <= Length(S) do
+  begin
+    if (S[i] = '/') and (i < Length(S)) and (S[i + 1] = '*') then
+    begin
+      e := VerbatimEnd(S, i);
+      Result := Result + ' ';
+      i := e;
+      Continue;
+    end;
+    Result := Result + S[i];
+    Inc(i);
+  end;
+end;
+
+function IsCssIdent(const S: string): Boolean;
+var
+  i: Integer;
+begin
+  Result := (S <> '') and not (S[1] in ['0'..'9']);
+  if not Result then Exit;
+  for i := 1 to Length(S) do
+    if not (S[i] in ['a'..'z', 'A'..'Z', '0'..'9', '-', '_']) then Exit(False);
+end;
+
+function HasUpperCase(const S: string): Boolean;
+var
+  i: Integer;
+begin
+  for i := 1 to Length(S) do
+    if S[i] in ['A'..'Z'] then Exit(True);
+  Result := False;
+end;
+
+// An opening brace before the statement that goes on after APos ends: what came before it
+// is a selector.
+function BlockAhead(const S: string; APos: Integer): Boolean;
+var
+  i, e: Integer;
+begin
+  i := APos + 1;
+  while i <= Length(S) do
+  begin
+    e := VerbatimEnd(S, i);
+    if e > i then
+    begin
+      i := e;
+      Continue;
+    end;
+    case S[i] of
+      '{': Exit(True);
+      ';', '}': Exit(False);
+    end;
+    Inc(i);
+  end;
+  Result := False;
+end;
+
+{ Whether the colon at S[APos] -- the first one of the statement that starts at S[AStart] -- is
+  a declaration's. What stands before it, comments aside, must be one name. A statement that
+  opens a block is a selector ("TyEdit:focus" before its block). Inside a rule every name is a property, known
+  or not. Without a brace to go by (a bare control-level block, or one line being tidied) a known
+  property, a custom property or any lower-case name is one; a capitalised name is a type key, so
+  "TyButton:hover," stays a selector. }
+function IsDeclarationColon(const S: string; APos, AStart: Integer; AInBlock: Boolean): Boolean;
+var
+  name: string;
+begin
+  name := Trim(StripCssComments(Copy(S, AStart, APos - AStart)));
+  if not IsCssIdent(name) or BlockAhead(S, APos) then Exit(False);
+  Result := AInBlock or IsDeclarationName(name) or not HasUpperCase(name);
 end;
 
 function TyCssFormat(const ASource: string): string;
 var
-  i, depth: Integer;
+  i, e, depth, stmt: Integer;
   c: Char;
   out_: string;
-  atLineStart: Boolean;
+  atLineStart, colonSeen: Boolean;
 
   procedure NewLine;
   var d: Integer;
@@ -275,9 +390,19 @@ var
 
 begin
   out_ := ''; depth := 0; atLineStart := True;
+  stmt := 1; colonSeen := False;
   i := 1;
   while i <= Length(ASource) do
   begin
+    { a comment, a string, url(...): as written }
+    e := VerbatimEnd(ASource, i);
+    if e > i then
+    begin
+      out_ := out_ + Copy(ASource, i, e - i);
+      atLineStart := False;
+      i := e;
+      Continue;
+    end;
     c := ASource[i];
     case c of
       #10, #13, #9, ' ':
@@ -301,14 +426,22 @@ begin
           Emit(';'); NewLine;
         end;
       ':':
-        if IsDeclarationColon(ASource, i) then
         begin
-          if (out_ <> '') and (out_[Length(out_)] = ' ') then SetLength(out_, Length(out_) - 1);
-          Emit(':'); Emit(' ');
-        end
-        else Emit(':');
+          if not colonSeen and IsDeclarationColon(ASource, i, stmt, depth > 0) then
+          begin
+            if (out_ <> '') and (out_[Length(out_)] = ' ') then SetLength(out_, Length(out_) - 1);
+            Emit(':'); Emit(' ');
+          end
+          else Emit(':');
+          colonSeen := True;
+        end;
     else
       Emit(c);
+    end;
+    if c in ['{', '}', ';'] then
+    begin
+      stmt := i + 1;
+      colonSeen := False;
     end;
     Inc(i);
   end;
@@ -317,9 +450,10 @@ end;
 
 function TyCssFormatLine(const ALine: string): string;
 var
-  i: Integer;
+  i, e, stmt: Integer;
   indent, body, out_: string;
   c: Char;
+  colonSeen: Boolean;
 begin
   { keep the leading indent verbatim }
   i := 1;
@@ -328,20 +462,36 @@ begin
   body := Copy(ALine, i, MaxInt);
 
   out_ := '';
+  stmt := 1; colonSeen := False;
   i := 1;
   while i <= Length(body) do
   begin
+    e := VerbatimEnd(body, i);
+    if e > i then
+    begin
+      out_ := out_ + Copy(body, i, e - i);
+      i := e;
+      Continue;
+    end;
     c := body[i];
+    if c in ['{', '}', ';'] then
+    begin
+      stmt := i + 1;
+      colonSeen := False;
+    end;
     case c of
       #9, ' ':
         if (out_ <> '') and (out_[Length(out_)] <> ' ') then out_ := out_ + ' ';
       ':':
-        if IsDeclarationColon(body, i) then
         begin
-          if (out_ <> '') and (out_[Length(out_)] = ' ') then SetLength(out_, Length(out_) - 1);
-          out_ := out_ + ': ';
-        end
-        else out_ := out_ + ':';
+          if not colonSeen and IsDeclarationColon(body, i, stmt, False) then
+          begin
+            if (out_ <> '') and (out_[Length(out_)] = ' ') then SetLength(out_, Length(out_) - 1);
+            out_ := out_ + ': ';
+          end
+          else out_ := out_ + ':';
+          colonSeen := True;
+        end;
       ';':
         begin
           if (out_ <> '') and (out_[Length(out_)] = ' ') then SetLength(out_, Length(out_) - 1);
