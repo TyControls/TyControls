@@ -222,6 +222,11 @@ type
     {$ENDIF}
   private
     FTemp: string;
+    // the source's OnProtectChange: its calls, its answer, the target's text when it was asked
+    FProtAsks: Integer;
+    FProtAllow: Boolean;
+    FProtTargetText: string;
+    procedure AskProtect(Sender: TObject; AStart, ALength: TTyRichPos; var AAllow: Boolean);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -247,6 +252,7 @@ type
     procedure TestACommandTheDoorDidNotTakeGoesWithTheControl;
     procedure TestPicturesAfterChangedOnesStillShareTheirBytes;
     procedure TestPicturesOfTheSourcesFileAreMadeOnlyWhenTheyCouldMatch;
+    procedure TestAProtectedMoveAcrossAsksTheSourceFirst;
     {$IFDEF LCLWin32}
     procedure TestEveryPictureFileIsSizedForTheDropPlace;
     procedure TestAControlFreedDuringAnOleDropStopsThere;
@@ -3360,6 +3366,49 @@ begin
   stm := nil;
 end;
 {$ENDIF}
+
+procedure TTyRichDropAcrossTest.AskProtect(Sender: TObject; AStart, ALength: TTyRichPos;
+  var AAllow: Boolean);
+begin
+  Inc(FProtAsks);
+  FProtTargetText := TextOf(FB);
+  AAllow := FProtAllow;
+end;
+
+{ Protected text moved into another control: the source's OnProtectChange is asked before the
+  target takes anything; refused, both stay as they were and the drop reports nothing moved;
+  allowed, it is asked once and the move goes through. }
+procedure TTyRichDropAcrossTest.TestAProtectedMoveAcrossAsksTheSourceFirst;
+var
+  p: TPoint;
+begin
+  LoadRtf(FA, '{\rtf1 one {\protect two} three}');
+  Load(FB, 'alpha beta');
+  FA.OnProtectChange := @AskProtect;
+  FProtAllow := False;
+  FA.SelStart := 4;
+  FA.SelLength := 3;
+  p := InB(Pt(FB, 6));
+  StartDrag(Mid(FA, 5), p);
+  AssertTrue('the verdict there: a move', FB.Effect = rdeMove);
+  FA.ReleaseWith(p.X, p.Y, []);
+  AssertEquals('asked once', 1, FProtAsks);
+  AssertEquals('asked before the target took it', 'alpha beta', FProtTargetText);
+  AssertEquals('refused: the target as it was', 'alpha beta', TextOf(FB));
+  AssertEquals('refused: the source as it was', 'one two three', TextOf(FA));
+  AssertEquals('refused: no step there', 0, FB.Document.UndoDepth);
+  AssertEquals('refused: no step here', 0, FA.Document.UndoDepth);
+  // allowed: once, and moved
+  FProtAllow := True;
+  FProtAsks := 0;
+  FA.SelStart := 4;
+  FA.SelLength := 3;
+  StartDrag(Mid(FA, 5), p);
+  FA.ReleaseWith(p.X, p.Y, []);
+  AssertEquals('allowed: asked once', 1, FProtAsks);
+  AssertEquals('allowed: moved there', 'alpha twobeta', TextOf(FB));
+  AssertEquals('allowed: gone here', 'one  three', TextOf(FA));
+end;
 
 initialization
   RegisterTest(TTyRichDropAcrossTest);

@@ -9151,6 +9151,15 @@ var
   begin
     if peer <> nil then
     begin
+      { A move of protected text there: this control's OnProtectChange is asked for its
+        stretch before the target takes anything (the answer stands for the removal after it,
+        this door's action); refused, nothing goes there and the drop reports nothing. }
+      if (e = rdeMove) and Assigned(FOnProtectChange) and (o is TTyRichSelectionOffer) and
+        o.SourceRange(f, n) and FDoc.ProtectedRange(f, n) and not UserProtectAllowed(f, n) then
+      begin
+        EditRefused(rsRichEditRefusedProtected);
+        Exit;
+      end;
       if peer.FDropOffer = o then
       begin
         FPeerFeeding := True;
