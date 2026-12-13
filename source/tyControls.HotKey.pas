@@ -26,7 +26,10 @@ type
     Alt+key). While only modifiers are held the field shows them ("Ctrl+"); letting go puts the
     shortcut back. Every key is taken, the form's own shortcuts too, except:
     - Tab and Shift+Tab, which move the focus on, as in VCL;
-    - Backspace with no modifier, which clears the hot key (VCL keeps Backspace as a key).
+    - Enter and Esc with no modifier, which go on to the form's default and cancel buttons;
+    - Backspace, Space and Delete with no modifier, which clear the hot key, as Windows' hot key
+      field does;
+    - the input method's process key (VK_PROCESSKEY).
     ReadOnly takes nothing: the keys go on to the form.
 
     It looks like an edit ('TyEdit', no keys of its own) and is one underneath: the text can be
@@ -142,6 +145,7 @@ uses
 const
   cModifierKeys = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL,
     VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN];
+  cWinProcessKey = $E5;
 
 constructor TTyCustomHotKey.Create(AOwner: TComponent);
 begin
@@ -268,13 +272,20 @@ begin
   if (Key = 0) or ReadOnly then Exit;
   mods := Shift * [ssShift, ssCtrl, ssAlt, ssMeta];
   if (Key = VK_TAB) and (mods - [ssShift] = []) then Exit;   // the focus moves on, as in VCL
+  { #536: Enter and Esc on their own are the form's -- its default and cancel buttons -- as VCL
+    hands them to the dialog manager first. }
+  if ((Key = VK_RETURN) or (Key = VK_ESCAPE)) and (mods = []) then Exit;
+  { #536: an input method at work, not a key the user pressed: Windows' VK_PROCESSKEY ($E5, as the
+    terminal sees it) or LCL's. }
+  if (Key = cWinProcessKey) or (Key = VK_PROCESSKEY) then Exit;
   if Key in cModifierKeys then
   begin
     ShowModifiers(mods);
     Key := 0;
     Exit;
   end;
-  if (Key = VK_BACK) and (mods = []) then
+  { Backspace, Space and Delete on their own clear, as Windows' hot key field does. }
+  if ((Key = VK_BACK) or (Key = VK_SPACE) or (Key = VK_DELETE)) and (mods = []) then
     SetUserHotKey(0)
   else
     SetUserHotKey(ApplyRules(Key, mods));

@@ -6,7 +6,7 @@ unit test.hotkey;
 interface
 
 uses
-  Classes, SysUtils, TypInfo, LCLType, LCLProc, LCLStrConsts, fpcunit, testregistry,
+  Classes, SysUtils, TypInfo, LCLType, LCLProc, LCLStrConsts, LMessages, Controls, fpcunit, testregistry,
   tyControls.Edit, tyControls.HotKey, tyControls.StrConsts;
 
 type
@@ -23,6 +23,10 @@ type
     procedure TestAnInvalidCombinationGetsTheModifiers;
     procedure TestTabMovesOnAsInVcl;
     procedure TestBackspaceClears;
+    { #536 }
+    procedure TestEnterAndEscGoToTheForm;
+    procedure TestSpaceAndDeleteClearAsBackspaceDoes;
+    procedure TestAnInputMethodKeyIsIgnored;
     procedure TestModifiersShowWhileHeld;
     procedure TestNothingIsTyped;
     procedure TestReadOnlyAndAVetoTakeNothing;
@@ -217,6 +221,77 @@ begin
     AssertEquals('with a modifier it is a key', scCtrl or VK_BACK, h.HotKey);
     h.Press(VK_DELETE, [ssCtrl]);
     AssertEquals('Ctrl+Delete too', scCtrl or VK_DELETE, h.HotKey);
+  finally
+    h.Free;
+  end;
+end;
+
+procedure THotKeyTest.TestEnterAndEscGoToTheForm;
+var
+  h: THkX;
+begin
+  h := THkX.Create(nil);
+  try
+    h.HotKey := scCtrl or VK_S;
+    h.OnChange := @CountChange;
+    AssertEquals('Enter is left to the form (its default button)', VK_RETURN, h.Press(VK_RETURN));
+    AssertEquals('Esc too (its cancel button)', VK_ESCAPE, h.Press(VK_ESCAPE));
+    AssertEquals('the hot key stays', scCtrl or VK_S, h.HotKey);
+    AssertEquals('shown as before', ShortCutToText(scCtrl or VK_S), h.Text);
+    AssertEquals('no OnChange', 0, FChanges);
+    AssertEquals('the control does not ask for Enter itself', 0,
+      h.Perform(CM_WANTSPECIALKEY, VK_RETURN, 0));
+    AssertEquals('nor all keys from the dialog manager', 0,
+      h.Perform(LM_GETDLGCODE, VK_RETURN, 0) and DLGC_WANTALLKEYS);
+    AssertEquals('Ctrl+Enter is a shortcut', 0, h.Press(VK_RETURN, [ssCtrl]));
+    AssertEquals('taken', scCtrl or VK_RETURN, h.HotKey);
+    AssertEquals('Ctrl+Esc likewise', 0, h.Press(VK_ESCAPE, [ssCtrl]));
+    AssertEquals('taken', scCtrl or VK_ESCAPE, h.HotKey);
+  finally
+    h.Free;
+  end;
+end;
+
+procedure THotKeyTest.TestSpaceAndDeleteClearAsBackspaceDoes;
+const
+  cKeys: array[0..2] of Word = (VK_SPACE, VK_DELETE, VK_BACK);
+var
+  h: THkX;
+  k: Word;
+begin
+  h := THkX.Create(nil);
+  try
+    for k in cKeys do
+    begin
+      h.HotKey := scCtrl or VK_S;
+      FChanges := 0;
+      h.OnChange := @CountChange;
+      AssertEquals(IntToStr(k) + ' is taken', 0, h.Press(k));
+      AssertEquals(IntToStr(k) + ' clears, as Windows'' hot key field', 0, h.HotKey);
+      AssertEquals(IntToStr(k) + ': "None" again', '', h.Text);
+      AssertEquals(IntToStr(k) + ': OnChange', 1, FChanges);
+      h.OnChange := nil;
+    end;
+    h.Press(VK_SPACE, [ssCtrl]);
+    AssertEquals('Ctrl+Space is a key', scCtrl or VK_SPACE, h.HotKey);
+  finally
+    h.Free;
+  end;
+end;
+
+procedure THotKeyTest.TestAnInputMethodKeyIsIgnored;
+var
+  h: THkX;
+begin
+  h := THkX.Create(nil);
+  try
+    h.HotKey := scCtrl or VK_S;
+    h.OnChange := @CountChange;
+    h.Press($E5);   // Windows' VK_PROCESSKEY, what an input method sends
+    h.Press(VK_PROCESSKEY);   // LCL's
+    AssertEquals('the input method''s key sets nothing', scCtrl or VK_S, h.HotKey);
+    AssertEquals('shown as before', ShortCutToText(scCtrl or VK_S), h.Text);
+    AssertEquals('no OnChange', 0, FChanges);
   finally
     h.Free;
   end;
