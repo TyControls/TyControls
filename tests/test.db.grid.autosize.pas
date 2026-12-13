@@ -15,9 +15,10 @@ unit test.db.grid.autosize;
 interface
 
 uses
-  Classes, SysUtils, Types, TypInfo, Controls, Forms, DB, DBGrids,
+  Classes, SysUtils, Types, TypInfo, Graphics, Controls, Forms, DB, DBGrids,
   fpcunit, testregistry,
-  tyControls.Columns, tyControls.Grid, tyControls.DB.Grid, dbfixtures;
+  BGRABitmap, tyControls.Types, tyControls.Painter, tyControls.Columns, tyControls.Grid,
+  tyControls.DB.Grid, dbfixtures;
 
 type
   TFitDBGrid = class(TTyDBGrid)
@@ -48,6 +49,14 @@ type
     procedure TestAutoSizeColumnsFitsThemAll;
   end;
 
+  { The text a part is drawn with, measured on its own: the expectation of the font style
+    tests does not come from ContentFitWidth. }
+  TStyleFitGrid = class(TTyStringGrid)
+  public
+    function Fit(ACol: Integer): Integer;
+    function TextWidthLogical(const APart, AText: string; AStyle: TFontStyles): Integer;
+  end;
+
   TStringGridAutoSizeColumnsTest = class(TTestCase)
   private
     FForm: TForm;
@@ -56,6 +65,8 @@ type
     procedure TearDown; override;
   published
     procedure TestEveryVisibleColumnIsFitted;
+    procedure TestABoldColumnIsFittedToItsBoldText;
+    procedure TestABoldTitleIsFittedToItsBoldText;
   end;
 
 implementation
@@ -267,6 +278,32 @@ begin
     AssertEquals('column ' + FGrid.Columns[i].FieldName, FGrid.FitOf(i), FGrid.Columns[i].Width);
 end;
 
+{ ---- TStyleFitGrid ---- }
+
+function TStyleFitGrid.Fit(ACol: Integer): Integer;
+begin
+  Result := ContentFitWidth(ACol);
+end;
+
+function TStyleFitGrid.TextWidthLogical(const APart, AText: string;
+  AStyle: TFontStyles): Integer;
+var
+  bmp: TBGRABitmap;
+  sty: TTyStyleSet;
+  weight: Integer;
+begin
+  sty := GridPart(APart, []);
+  weight := sty.FontWeight;
+  if AStyle <> [] then weight := TyFontWeightWithStyle(weight, AStyle);
+  bmp := TBGRABitmap.Create(1, 1);
+  try
+    TyConfigureTextFont(bmp, sty.FontName, ResolveFontSize(sty), weight, Dpi);
+    Result := UnscaleI(bmp.TextSize(AText).cx);
+  finally
+    bmp.Free;
+  end;
+end;
+
 { ---- TStringGridAutoSizeColumnsTest ---- }
 
 procedure TStringGridAutoSizeColumnsTest.SetUp;
@@ -318,6 +355,65 @@ begin
   AssertTrue('fitted narrower than they were', TTyColumn(g.Header.Columns.Items[1]).Width < 200);
   AssertEquals('the hidden column is left alone', 200,
     TTyColumn(g.Header.Columns.Items[2]).Width);
+end;
+
+{ #533. A column drawn bold (#488 FontStyle) is fitted to its bold text: the fit grows by as
+  much as the bold text is measured wider than the plain one, on its own bitmap. Before, the
+  fit measured the theme's plain cell font, and the bold text did not fit. Mutation:
+  ContentFitWidth without the column's FontStyle. }
+procedure TStringGridAutoSizeColumnsTest.TestABoldColumnIsFittedToItsBoldText;
+const
+  CText = 'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW';
+var
+  g: TStyleFitGrid;
+  col: TTyGridColumn;
+  plain, bold, grow: Integer;
+begin
+  g := TStyleFitGrid.Create(FForm);
+  g.Parent := FForm;
+  g.Font.PixelsPerInch := 96;
+  col := g.Header.Columns.Add as TTyGridColumn;
+  col.Text := 'C';
+  g.RowCount := 2;
+  g.Cells[0, 1] := CText;
+  plain := g.Fit(0);
+  col.FontStyle := [fsBold];
+  bold := g.Fit(0);
+  grow := g.TextWidthLogical('TyGridCell', CText, [fsBold])
+    - g.TextWidthLogical('TyGridCell', CText, []);
+  AssertTrue('setup: bold text is measured wider', grow > 4);
+  AssertTrue(Format('the fit grows with the bold text (plain %d, bold %d, measured %d)',
+    [plain, bold, grow]), Abs((bold - plain) - grow) <= 1);
+  g.AutoFitColumn(0);
+  AssertTrue('the column fitted holds the bold text',
+    col.Width >= g.TextWidthLogical('TyGridCell', CText, [fsBold]));
+end;
+
+{ #533. The same for a bold title (TitleFontStyle) when the title is the widest text. Mutation:
+  ContentFitWidth without the column's TitleFontStyle. }
+procedure TStringGridAutoSizeColumnsTest.TestABoldTitleIsFittedToItsBoldText;
+const
+  CTitle = 'A rather long column title';
+var
+  g: TStyleFitGrid;
+  col: TTyGridColumn;
+  plain, bold, grow: Integer;
+begin
+  g := TStyleFitGrid.Create(FForm);
+  g.Parent := FForm;
+  g.Font.PixelsPerInch := 96;
+  col := g.Header.Columns.Add as TTyGridColumn;
+  col.Text := CTitle;
+  g.RowCount := 2;
+  g.Cells[0, 1] := 'x';
+  plain := g.Fit(0);
+  col.TitleFontStyle := [fsBold];
+  bold := g.Fit(0);
+  grow := g.TextWidthLogical('TyGridHeader', CTitle, [fsBold])
+    - g.TextWidthLogical('TyGridHeader', CTitle, []);
+  AssertTrue('setup: bold title is measured wider', grow > 2);
+  AssertTrue(Format('the fit grows with the bold title (plain %d, bold %d, measured %d)',
+    [plain, bold, grow]), Abs((bold - plain) - grow) <= 1);
 end;
 
 initialization

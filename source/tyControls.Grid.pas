@@ -20330,6 +20330,7 @@ var
 
 var
   widest, w, i: Integer;
+  gcol: TTyGridColumn;   { not col: the grid's Col property }
 begin
   Result := 0;
   if (ACol < 0) or (ACol >= Header.Columns.Count) then Exit;
@@ -20339,6 +20340,16 @@ begin
   try
     cSty := GridPart('TyGridCell', []);
     hSty := GridPart('TyGridHeader', []);
+    { #533: as the column is drawn -- its FontStyle on the cells, its TitleFontStyle on the
+      title (#488), laid on the theme's weight the way the painting lays them. }
+    gcol := GridColumn(ACol);
+    if gcol <> nil then
+    begin
+      if gcol.FontStyle <> [] then
+        cSty.FontWeight := TyFontWeightWithStyle(cSty.FontWeight, gcol.FontStyle);
+      if gcol.TitleFontStyle <> [] then
+        hSty.FontWeight := TyFontWeightWithStyle(hSty.FontWeight, gcol.TitleFontStyle);
+    end;
 
     widest := TextW(TTyColumn(Header.Columns.Items[ACol]).Text, hSty);
     CollectColumnTexts(ACol, texts);
