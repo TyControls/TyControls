@@ -8,7 +8,9 @@
 
 代码创建子控件时，把 `Parent` 设为网格的 `Panel`，通常仍以窗体为 `Owner`。窗体文件只保存这套模板。活动面板随当前记录移动，模板控件可以获得焦点和编辑。其余面板使用同一布局离屏绘制，点击后切换当前记录。需要处理子控件的运行时事件时，将事件绑定在模板控件上。需要给每条记录绘制自定义内容时，使用 `OnPaintPanel`。
 
-默认 `Orientation = cgoVertical`，每行从左到右填满后进入下一行，滚动条在右侧。`cgoHorizontal` 先填满一列，再进入下一列，滚动条在下方。点击、滚轮以及网格取得焦点后的方向键和 Page Up / Page Down 都可切换记录。Home 和 End 跳到首末记录。Insert、Delete 分别受 `AllowInsert`、`AllowDelete` 和数据集的可修改状态限制。双向数据集支持记录面板。
+默认 `Orientation = cgoVertical`，每行从左到右填满后进入下一行，滚动条在右侧。`cgoHorizontal` 先填满一列，再进入下一列，滚动条在下方。点击、滚轮以及网格取得焦点后的方向键和 Page Up / Page Down 都可切换记录。Home 和 End 跳到首末记录。Insert、Delete 分别受 `AllowInsert`、`AllowDelete` 和数据集的可修改状态限制，Ctrl+Insert 在末尾追加记录，Ctrl+Delete 也删除当前记录。网格有焦点时按 Enter 或 F2 进入第一个模板控件（编辑状态）。双向数据集支持记录面板。
+
+焦点在模板控件里时，按键和 VCL 的 `TDBCtrlGrid` 一样处理：Tab、Shift+Tab 在模板控件间移动，越过最后（第一）个控件时转到下一条（上一条）记录，在最后一条记录之后且 `AllowInsert` 为 True 时追加新记录；Enter 和 F2 回到网格；Esc 取消当前记录的修改并回到网格。自己要用 Tab 或 Enter 的控件（如 `WantTabs`、`WantReturns` 的备注框）仍然自己处理这两个键。网格的 `OnKeyDown` 也会收到模板控件里的按键，此时 `Sender` 是那个控件。`EditMode` 表示焦点是否在模板控件里，`DoKey` 可在代码里执行同样的动作。
 
 | 外观 | 调整方式 |
 |---|---|

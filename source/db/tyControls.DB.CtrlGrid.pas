@@ -4,12 +4,16 @@ unit tyControls.DB.CtrlGrid;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Graphics, DB, LMessages,
+  Classes, SysUtils, Types, Controls, Graphics, DB, LMessages, Forms,
   tyControls.Base, tyControls.Controller, tyControls.ScrollBar;
 
 type
   TTyDBCtrlGridOrientation = (cgoVertical, cgoHorizontal);
   TTyDBCtrlGridBorder = (cgbNone, cgbSingle);
+  { What a key does in the grid (VCL's TDBCtrlGridKey): DoKey runs one. }
+  TTyDBCtrlGridKey = (cgkNull, cgkEditMode, cgkPriorTab, cgkNextTab, cgkLeft, cgkRight, cgkUp,
+    cgkDown, cgkScrollUp, cgkScrollDown, cgkPageUp, cgkPageDown, cgkHome, cgkEnd, cgkInsert,
+    cgkAppend, cgkDelete, cgkCancel);
   TTyDBCtrlGridPaintPanelEvent = procedure(Sender: TObject; ACanvas: TCanvas;
     AIndex: Integer; const ARect: TRect; ASelected: Boolean) of object;
 
@@ -51,6 +55,15 @@ type
     function IsInternal(AControl: TControl): Boolean;
     procedure UpdateItemSources(AOld, ANew: TDataSource);
     procedure MoveInternalsLast;
+    function GetEditMode: Boolean;
+    procedure SetEditMode(AValue: Boolean);
+    function IsTemplateControl(AControl: TControl): Boolean;
+    function FirstTemplateControl: TWinControl;
+    function FindNextTemplate(AStart: TWinControl; AForward: Boolean;
+      out AWrap: Integer): TWinControl;
+    procedure SelectNextTemplate(AForward: Boolean);
+    procedure ScrollRecord(AInc: Integer);
+    procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure CMGetDataLink(var Message: TLMessage); message CM_GETDATALINK;
     procedure CMControlListChange(var Message: TLMessage); message CM_CONTROLLISTCHANGE;
     procedure CMControlChange(var Message: TLMessage); message CM_CONTROLCHANGE;
@@ -73,7 +86,16 @@ type
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint): Boolean; override;
+    function ChildKey(var Message: TLMKey): Boolean; override;
+    { What a key pressed in a template control does (VCL's CMChildKey table): Tab and Shift+Tab
+      move between the controls and across records, Enter and F2 leave edit mode, Escape
+      cancels the record. Anything else stays the control's (cgkNull). }
+    function ChildGridKey(AKey: Word; AShift: TShiftState): TTyDBCtrlGridKey; virtual;
   public
+    procedure DoKey(AKey: TTyDBCtrlGridKey); virtual;
+    { A template control has the focus. Setting it True focuses the first one, False the
+      grid. }
+    property EditMode: Boolean read GetEditMode write SetEditMode;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function GetStyleTypeKey: string; override;
@@ -478,10 +500,12 @@ begin
   FScrollBar.AnimationsEnabled := False;
   FScrollBar.OnChange := @ScrollBarChanged;
   ResizeToPanels;
+  if Application <> nil then Application.AddOnKeyDownBeforeHandler(@AppKeyDownBefore);
 end;
 
 destructor TTyCustomDBCtrlGrid.Destroy;
 begin
+  if Application <> nil then Application.RemoveOnKeyDownBeforeHandler(@AppKeyDownBefore);
   if FPanel <> nil then TRecordPanel(FPanel).FGrid := nil;
   FreeAndNil(FDataLink);
   inherited Destroy;
@@ -1012,32 +1036,278 @@ end;
 
 procedure TTyCustomDBCtrlGrid.KeyDown(var Key: Word; Shift: TShiftState);
 var
-  ColStep, RowStep: Integer;
+  GridKey: TTyDBCtrlGridKey;
   Data: TDataSet;
 begin
   inherited KeyDown(Key, Shift);
   Data := FDataLink.DataSet;
-  if FPaintingPanels or (Data = nil) or not FDataLink.Active or Data.IsUniDirectional or
-    (Shift <> []) then Exit;
-  ColStep := 1;
-  RowStep := 1;
-  if FOrientation = cgoVertical then RowStep := FVisibleCols else ColStep := FVisibleRows;
-  case Key of
-    VK_LEFT: FDataLink.DataSet.MoveBy(-ColStep);
-    VK_RIGHT: FDataLink.DataSet.MoveBy(ColStep);
-    VK_UP: FDataLink.DataSet.MoveBy(-RowStep);
-    VK_DOWN: FDataLink.DataSet.MoveBy(RowStep);
-    VK_PRIOR: FDataLink.DataSet.MoveBy(-FDataLink.BufferCount);
-    VK_NEXT: FDataLink.DataSet.MoveBy(FDataLink.BufferCount);
-    VK_HOME: Data.First;
-    VK_END: Data.Last;
-    VK_INSERT: if FAllowInsert and Data.CanModify then Data.Insert;
-    VK_DELETE: if FAllowDelete and Data.CanModify and not Data.IsEmpty then Data.Delete;
-    VK_ESCAPE: if Data.State in dsEditModes then Data.Cancel;
-  else
-    Exit;
-  end;
+  if (Key = 0) or FPaintingPanels or (Data = nil) or not FDataLink.Active or
+    Data.IsUniDirectional then Exit;
+  GridKey := cgkNull;
+  if Shift = [] then
+    case Key of
+      VK_LEFT: GridKey := cgkLeft;
+      VK_RIGHT: GridKey := cgkRight;
+      VK_UP: GridKey := cgkUp;
+      VK_DOWN: GridKey := cgkDown;
+      VK_PRIOR: GridKey := cgkPageUp;
+      VK_NEXT: GridKey := cgkPageDown;
+      VK_HOME: GridKey := cgkHome;
+      VK_END: GridKey := cgkEnd;
+      VK_INSERT: GridKey := cgkInsert;
+      VK_DELETE: GridKey := cgkDelete;
+      { Not taken while browsing: the form's Cancel button still gets it. }
+      VK_ESCAPE: if Data.State in dsEditModes then GridKey := cgkCancel;
+      { Into the first template control; with none, Enter stays the form's. }
+      VK_RETURN, VK_F2: if FirstTemplateControl <> nil then GridKey := cgkEditMode;
+    end
+  else if Shift = [ssCtrl] then
+    case Key of
+      VK_INSERT: GridKey := cgkAppend;
+      VK_DELETE: GridKey := cgkDelete;
+    end;
+  if GridKey = cgkNull then Exit;
+  DoKey(GridKey);
   Key := 0;
+end;
+
+procedure TTyCustomDBCtrlGrid.DoKey(AKey: TTyDBCtrlGridKey);
+var
+  Data: TDataSet;
+  HInc, VInc: Integer;
+begin
+  Data := FDataLink.DataSet;
+  if FPaintingPanels or (Data = nil) or not FDataLink.Active or Data.IsUniDirectional then Exit;
+  if FOrientation = cgoVertical then
+  begin
+    HInc := 1;
+    VInc := FVisibleCols;
+  end
+  else
+  begin
+    HInc := FVisibleRows;
+    VInc := 1;
+  end;
+  case AKey of
+    cgkEditMode: EditMode := not EditMode;
+    cgkPriorTab: SelectNextTemplate(False);
+    cgkNextTab: SelectNextTemplate(True);
+    cgkLeft: Data.MoveBy(-HInc);
+    cgkRight: Data.MoveBy(HInc);
+    cgkUp, cgkScrollUp: Data.MoveBy(-VInc);
+    cgkDown, cgkScrollDown: Data.MoveBy(VInc);
+    cgkPageUp: Data.MoveBy(-FDataLink.BufferCount);
+    cgkPageDown: Data.MoveBy(FDataLink.BufferCount);
+    cgkHome: Data.First;
+    cgkEnd: Data.Last;
+    cgkInsert, cgkAppend:
+      if FAllowInsert and Data.CanModify then
+      begin
+        if AKey = cgkInsert then Data.Insert else Data.Append;
+        EditMode := True;
+      end;
+    cgkDelete:
+      if FAllowDelete and Data.CanModify and not Data.IsEmpty then
+      begin
+        Data.Delete;
+        EditMode := False;
+      end;
+    cgkCancel:
+      begin
+        if Data.State in dsEditModes then Data.Cancel;
+        EditMode := False;
+      end;
+  end;
+end;
+
+{ #532: keys pressed in a template control, VCL's CMChildKey. VCL sends CM_CHILDKEY before the
+  control's own KeyDown; LCL offers a key to the parents (ChildKey) only after the control
+  passed on it. So Escape and F2 are taken before the control sees them (AppKeyDownBefore): a
+  data control would use Escape to show its field again, where VCL's grid cancels the whole
+  record. Tab and Enter come through ChildKey: a control that uses them itself (a memo with
+  WantTabs or WantReturns -- VCL asks WM_GETDLGCODE) keeps them. }
+function TTyCustomDBCtrlGrid.ChildGridKey(AKey: Word; AShift: TShiftState): TTyDBCtrlGridKey;
+begin
+  Result := cgkNull;
+  if AShift * [ssCtrl, ssAlt, ssMeta] <> [] then Exit;
+  case AKey of
+    VK_TAB: if ssShift in AShift then Result := cgkPriorTab else Result := cgkNextTab;
+    VK_RETURN, VK_F2: Result := cgkEditMode;
+    VK_ESCAPE: Result := cgkCancel;
+  end;
+end;
+
+function TTyCustomDBCtrlGrid.IsTemplateControl(AControl: TControl): Boolean;
+begin
+  Result := (AControl <> nil) and (AControl <> FPanel) and
+    not (csDesigning in ComponentState) and FPanel.ContainsControl(AControl);
+end;
+
+procedure TTyCustomDBCtrlGrid.AppKeyDownBefore(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+var
+  Copy: Word;
+  GridKey: TTyDBCtrlGridKey;
+begin
+  if (Key = 0) or FPaintingPanels or not FDataLink.Active or not (Sender is TControl) or
+    not IsTemplateControl(TControl(Sender)) then Exit;
+  { As VCL: the grid's OnKeyDown sees every key of a template control, Sender the control. }
+  if Assigned(OnKeyDown) then
+  begin
+    Copy := Key;
+    OnKeyDown(Sender, Copy, Shift);
+  end;
+  if (Key <> VK_ESCAPE) and (Key <> VK_F2) then Exit;
+  { An open drop-down closes itself on Escape. }
+  if IsPublishedProp(Sender, 'DroppedDown') and (GetOrdProp(Sender, 'DroppedDown') <> 0) then
+    Exit;
+  GridKey := ChildGridKey(Key, Shift);
+  if GridKey = cgkNull then Exit;
+  Key := 0;
+  DoKey(GridKey);
+end;
+
+function TTyCustomDBCtrlGrid.ChildKey(var Message: TLMKey): Boolean;
+var
+  Form: TCustomForm;
+  GridKey: TTyDBCtrlGridKey;
+begin
+  if not FPaintingPanels and FDataLink.Active and
+    ((Message.CharCode = VK_TAB) or (Message.CharCode = VK_RETURN)) then
+  begin
+    Form := GetParentForm(Self);
+    if (Form <> nil) and IsTemplateControl(Form.ActiveControl) then
+    begin
+      GridKey := ChildGridKey(Message.CharCode, GetKeyShiftState);
+      if GridKey <> cgkNull then
+      begin
+        Message.CharCode := VK_UNKNOWN;
+        DoKey(GridKey);
+        Exit(True);
+      end;
+    end;
+  end;
+  Result := inherited ChildKey(Message);
+end;
+
+function TTyCustomDBCtrlGrid.GetEditMode: Boolean;
+var
+  Form: TCustomForm;
+begin
+  Form := GetParentForm(Self);
+  Result := (Form <> nil) and IsTemplateControl(Form.ActiveControl);
+end;
+
+function TTyCustomDBCtrlGrid.FirstTemplateControl: TWinControl;
+var
+  Wrap: Integer;
+begin
+  Result := FindNextTemplate(nil, True, Wrap);
+end;
+
+procedure TTyCustomDBCtrlGrid.SetEditMode(AValue: Boolean);
+var
+  Control: TWinControl;
+begin
+  if GetEditMode = AValue then Exit;
+  if AValue then
+  begin
+    Control := FirstTemplateControl;
+    if (Control <> nil) and Control.CanFocus then Control.SetFocus;
+  end
+  else if CanFocus then
+    SetFocus;
+end;
+
+{ VCL's FindNext: the next control of the live panel in tab order that can take the focus.
+  AWrap is 1 (or -1) when the search went past the last (first) control. nil when the panel
+  has none. }
+function TTyCustomDBCtrlGrid.FindNextTemplate(AStart: TWinControl; AForward: Boolean;
+  out AWrap: Integer): TWinControl;
+var
+  List: TFPList;
+  I, Start: Integer;
+  Found: Boolean;
+begin
+  Result := nil;
+  AWrap := 0;
+  List := TFPList.Create;
+  try
+    FPanel.GetTabOrderList(List);
+    if List.Count = 0 then Exit;
+    Start := List.IndexOf(AStart);
+    if Start < 0 then
+      if AForward then Start := List.Count - 1 else Start := 0;
+    I := Start;
+    repeat
+      if AForward then
+      begin
+        Inc(I);
+        if I = List.Count then I := 0;
+      end
+      else
+      begin
+        if I = 0 then I := List.Count;
+        Dec(I);
+      end;
+      Found := TWinControl(List[I]).CanFocus and TWinControl(List[I]).TabStop;
+    until Found or (I = Start);
+    if not Found then Exit;
+    Result := TWinControl(List[I]);
+    if AStart <> nil then
+      if AForward then
+      begin
+        if I <= Start then AWrap := 1;
+      end
+      else if I >= Start then
+        AWrap := -1;
+  finally
+    List.Free;
+  end;
+end;
+
+procedure TTyCustomDBCtrlGrid.SelectNextTemplate(AForward: Boolean);
+var
+  Form: TCustomForm;
+  Active, Control: TWinControl;
+  Wrap: Integer;
+begin
+  Form := GetParentForm(Self);
+  if Form = nil then Exit;
+  Active := Form.ActiveControl;
+  if not IsTemplateControl(Active) then Exit;
+  Control := FindNextTemplate(Active, AForward, Wrap);
+  if Control = nil then Exit;
+  if Wrap <> 0 then
+    try
+      ScrollRecord(Wrap);
+    except
+      if Active.CanFocus then Active.SetFocus;
+      raise;
+    end;
+  if not Control.CanFocus then Control := FindNextTemplate(Control, AForward, Wrap);
+  if (Control <> nil) and Control.CanFocus then Control.SetFocus;
+end;
+
+{ VCL's Scroll for a Tab past either end: the edit is posted first; past the last record a new
+  one is appended when AllowInsert lets it. }
+procedure TTyCustomDBCtrlGrid.ScrollRecord(AInc: Integer);
+var
+  Data: TDataSet;
+begin
+  Data := FDataLink.DataSet;
+  if Data.State = dsInsert then
+  begin
+    Data.UpdateRecord;
+    if Data.Modified then Data.Post
+    else if (AInc < 0) or not Data.EOF then Data.Cancel;
+  end
+  else
+  begin
+    Data.CheckBrowseMode;
+    Data.MoveBy(AInc);
+    if (AInc = 1) and Data.EOF and FAllowInsert and Data.CanModify then Data.Append;
+  end;
 end;
 
 function TTyCustomDBCtrlGrid.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;

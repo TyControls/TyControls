@@ -38,6 +38,9 @@ type
     procedure TestDesignerDropLandsInTheFirstPanel;
     procedure TestOldFormTextLoadsInBothModes;
     procedure TestDesignedTemplateIsWrittenOnceAndStable;
+    procedure TestTabMovesBetweenControlsAndAcrossRecords;
+    procedure TestEnterF2AndEscapeFromATemplateControl;
+    procedure TestChildKeyTableFollowsVCL;
   end;
 
 implementation
@@ -659,6 +662,91 @@ begin
     R.Free;
     D.Free;
   end;
+end;
+
+procedure TDBCtrlGridTest.TestTabMovesBetweenControlsAndAcrossRecords;
+var
+  E1, E2: TTyDBEdit;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  E1 := TTyDBEdit.Create(FForm);
+  E1.Parent := FGrid.Panel;
+  E1.SetBounds(8, 8, 80, 26);
+  E1.DataField := 'Name';
+  E2 := TTyDBEdit.Create(FForm);
+  E2.Parent := FGrid.Panel;
+  E2.SetBounds(100, 8, 80, 26);
+  E2.DataField := 'Amount';
+  FForm.Show;
+  Application.ProcessMessages;
+  E1.SetFocus;
+  Application.ProcessMessages;
+  AssertSame('the first control holds the focus', TWinControl(E1), FForm.ActiveControl);
+  SendKey(E1, VK_TAB);
+  Application.ProcessMessages;
+  AssertSame('Tab goes to the next control of the panel', TWinControl(E2), FForm.ActiveControl);
+  AssertEquals(1, FFixture.DS.FieldByName('ID').AsInteger);
+  SendKey(E2, VK_TAB);
+  Application.ProcessMessages;
+  AssertEquals('Tab after the last control goes to the next record', 2,
+    FFixture.DS.FieldByName('ID').AsInteger);
+  AssertSame('and to its first control', TWinControl(E1), FForm.ActiveControl);
+  FGrid.DoKey(cgkPriorTab);
+  Application.ProcessMessages;
+  AssertEquals('Shift+Tab before the first control goes back a record', 1,
+    FFixture.DS.FieldByName('ID').AsInteger);
+  AssertSame('to its last control', TWinControl(E2), FForm.ActiveControl);
+end;
+
+procedure TDBCtrlGridTest.TestEnterF2AndEscapeFromATemplateControl;
+var
+  E1: TTyDBEdit;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  E1 := TTyDBEdit.Create(FForm);
+  E1.Parent := FGrid.Panel;
+  E1.SetBounds(8, 8, 80, 26);
+  E1.DataField := 'Name';
+  FForm.Show;
+  Application.ProcessMessages;
+  E1.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('a focused template control is edit mode', FGrid.EditMode);
+  SendKey(E1, VK_RETURN);
+  Application.ProcessMessages;
+  AssertSame('Enter in a template control gives the focus to the grid', TWinControl(FGrid),
+    FForm.ActiveControl);
+  AssertFalse(FGrid.EditMode);
+  SendKey(FGrid, VK_RETURN);
+  Application.ProcessMessages;
+  AssertSame('Enter on the grid goes into the first control', TWinControl(E1), FForm.ActiveControl);
+  SendKey(E1, VK_F2);
+  Application.ProcessMessages;
+  AssertSame('F2 leaves edit mode', TWinControl(FGrid), FForm.ActiveControl);
+  SendKey(FGrid, VK_F2);
+  Application.ProcessMessages;
+  AssertSame('F2 on the grid enters it', TWinControl(E1), FForm.ActiveControl);
+  FFixture.DS.Edit;
+  FFixture.DS.FieldByName('Name').AsString := 'Changed';
+  SendKey(E1, VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('Escape in a template control cancels the record', FFixture.DS.State = dsBrowse);
+  AssertEquals('Row 01', FFixture.DS.FieldByName('Name').AsString);
+  AssertSame('and leaves edit mode', TWinControl(FGrid), FForm.ActiveControl);
+end;
+
+procedure TDBCtrlGridTest.TestChildKeyTableFollowsVCL;
+var
+  G: TGridAccess;
+begin
+  G := TGridAccess(FGrid);
+  AssertTrue('Tab', G.ChildGridKey(VK_TAB, []) = cgkNextTab);
+  AssertTrue('Shift+Tab', G.ChildGridKey(VK_TAB, [ssShift]) = cgkPriorTab);
+  AssertTrue('Ctrl+Tab is not the grid''s', G.ChildGridKey(VK_TAB, [ssCtrl]) = cgkNull);
+  AssertTrue('Enter', G.ChildGridKey(VK_RETURN, []) = cgkEditMode);
+  AssertTrue('F2', G.ChildGridKey(VK_F2, []) = cgkEditMode);
+  AssertTrue('Escape', G.ChildGridKey(VK_ESCAPE, []) = cgkCancel);
+  AssertTrue('arrows stay the control''s', G.ChildGridKey(VK_DOWN, []) = cgkNull);
 end;
 
 initialization
