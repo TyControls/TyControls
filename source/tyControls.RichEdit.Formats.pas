@@ -44,6 +44,10 @@ type
     class function Extensions: string; virtual; abstract;  // e.g. '.md;.markdown'
     class function CanLoad: Boolean; virtual;
     class function CanSave: Boolean; virtual;
+    { False (the default): saving in this format can lose what a document holds, so
+      an application asks before it replaces a document's own file with it. A
+      handler that writes everything the control keeps answers True. }
+    class function Lossless: Boolean; virtual;
     { rsnYes identifies the content, rsnMaybe needs a matching extension,
       rsnNo rules the handler out even if the extension matches. }
     class function Sniff(const AHead: TBytes; const AFileName: string): TTyRichSniff; virtual;
@@ -76,6 +80,9 @@ function TyRichFormatForSave(const AFileName: string): TTyRichFormatHandlerClass
   for automatic detection. The built-in names are 'rtf' and 'text'. }
 function TyRichFormatFilter(AForSave: Boolean): string;
 function TyRichFormatOfFilterIndex(AForSave: Boolean; AIndex: Integer): string;
+{ Whether saving in the format AName keeps everything a document holds: 'rtf' True,
+  'text' False, a registered handler's Lossless, an unknown name False. }
+function TyRichFormatLossless(const AName: string): Boolean;
 
 implementation
 
@@ -142,6 +149,11 @@ function ExtensionEntry(const AEntry: string): string;
 begin
   Result := Trim(AEntry);
   if (Result <> '') and (Result[1] <> '.') then Result := '.' + Result;
+end;
+
+class function TTyRichFormatHandler.Lossless: Boolean;
+begin
+  Result := False;
 end;
 
 function MatchesExtension(const AExt, AExtensions: string): Boolean;
@@ -346,6 +358,15 @@ function TyRichFormatOfFilterIndex(AForSave: Boolean; AIndex: Integer): string;
 begin
   if AIndex < 1 then Exit('');
   BuildFilter(AForSave, AIndex, Result);
+end;
+
+function TyRichFormatLossless(const AName: string): Boolean;
+var
+  handler: TTyRichFormatHandlerClass;
+begin
+  if SameText(Trim(AName), 'rtf') then Exit(True);
+  handler := TyFindRichFormat(AName);
+  Result := (handler <> nil) and handler.Lossless;   // 'text' is reserved: never found
 end;
 
 end.

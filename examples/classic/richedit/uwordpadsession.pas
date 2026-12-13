@@ -43,10 +43,16 @@ type
 { A missing file and an existing empty file have distinct revisions. }
 function FileRevision(const APath: string): string;
 
+{ Saving the document in AFormat can lose what it holds, so the user is asked
+  first. APlainText: the editor's plain-text mode; ASourceFile, ASourceFormat: the
+  document's own file and its format ('' when it has none). }
+function WordpadSaveIsLossy(const AFormat: string; APlainText: Boolean;
+  const ASourceFile, ASourceFormat: string): Boolean;
+
 implementation
 
 uses
-  md5
+  md5, tyControls.RichEdit.Formats
   {$IFDEF MSWINDOWS}, Windows{$ENDIF}
   {$IFDEF UNIX}, BaseUnix, Unix{$ENDIF};
 
@@ -82,6 +88,16 @@ begin
   finally
     f.Free;
   end;
+end;
+
+function WordpadSaveIsLossy(const AFormat: string; APlainText: Boolean;
+  const ASourceFile, ASourceFormat: string): Boolean;
+begin
+  // plain text keeps a plain-text document; every other format answers for itself
+  if AFormat = 'text' then
+    Result := not APlainText or ((ASourceFile <> '') and (ASourceFormat <> 'text'))
+  else
+    Result := not TyRichFormatLossless(AFormat);
 end;
 
 procedure TWordpadSession.ExpectTarget(const APath, AVersion: string);

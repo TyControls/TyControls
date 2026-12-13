@@ -32,6 +32,7 @@ type
     procedure TestProgressStaysCancelled;
     procedure TestReadAllText;
     procedure TestReadUtf8BeforeAnsi;
+    procedure TestLossless;
   end;
 
 implementation
@@ -95,6 +96,11 @@ type
   TBareExtFormat = class(TNotesFormat)
     class function Name: string; override;
     class function Extensions: string; override;
+  end;
+
+  TLosslessFormat = class(TNotesFormat)
+    class function Name: string; override;
+    class function Lossless: Boolean; override;
   end;
 
 class function TNotesFormat.Name: string;
@@ -212,6 +218,16 @@ begin
   Result := 'tbare; tbares ';
 end;
 
+class function TLosslessFormat.Name: string;
+begin
+  Result := 'test-lossless';
+end;
+
+class function TLosslessFormat.Lossless: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TTyRichRegistryTest.TearDown;
 begin
   TyUnregisterRichFormat(TNotesFormat);
@@ -223,6 +239,7 @@ begin
   TyUnregisterRichFormat(TTextName);
   TyUnregisterRichFormat(TEmptyName);
   TyUnregisterRichFormat(TBareExtFormat);
+  TyUnregisterRichFormat(TLosslessFormat);
   inherited TearDown;
 end;
 
@@ -556,6 +573,22 @@ begin
   finally
     rich.Free;
   end;
+end;
+
+procedure TTyRichRegistryTest.TestLossless;
+begin
+  AssertFalse('a handler loses by default', TNotesFormat.Lossless);
+  AssertTrue('RTF keeps everything', TyRichFormatLossless('rtf'));
+  AssertTrue('names are case insensitive', TyRichFormatLossless(' RTF '));
+  AssertFalse('plain text loses', TyRichFormatLossless('text'));
+  AssertFalse('an unknown name', TyRichFormatLossless('test-notes'));
+  AssertFalse('the automatic choice is no format', TyRichFormatLossless(''));
+  TyRegisterRichFormat(TNotesFormat);
+  TyRegisterRichFormat(TLosslessFormat);
+  AssertFalse('a registered handler that loses', TyRichFormatLossless('test-notes'));
+  AssertTrue('a handler that answers True', TyRichFormatLossless('Test-Lossless'));
+  TyUnregisterRichFormat(TLosslessFormat);
+  AssertFalse('unregistered, unknown again', TyRichFormatLossless('test-lossless'));
 end;
 
 initialization

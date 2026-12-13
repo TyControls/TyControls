@@ -23,9 +23,48 @@ type
     procedure RecoveryIsPrivateUntilExit;
     procedure TruncatedRecoveryKeepsCurrentDocument;
     procedure SettingsAndHistory;
+    procedure LossySaveAsksForEveryFormatButRtf;
   end;
 
 implementation
+
+uses
+  tyControls.RichEdit.Formats, umarkdown, uhtmlformat;
+
+type
+  { A format an application adds, saying nothing about what it keeps. }
+  TCsvFormat = class(TTyRichFormatHandler)
+  public
+    class function Name: string; override;
+    class function Extensions: string; override;
+  end;
+
+  { One that says it keeps everything. }
+  TFullFormat = class(TCsvFormat)
+  public
+    class function Name: string; override;
+    class function Lossless: Boolean; override;
+  end;
+
+class function TCsvFormat.Name: string;
+begin
+  Result := 'csv';
+end;
+
+class function TCsvFormat.Extensions: string;
+begin
+  Result := '.csv';
+end;
+
+class function TFullFormat.Name: string;
+begin
+  Result := 'full';
+end;
+
+class function TFullFormat.Lossless: Boolean;
+begin
+  Result := True;
+end;
 
 procedure TWordpadTest.WriteDoc(const AText: string);
 var
@@ -167,6 +206,28 @@ begin
   S.ForgetAll;
   S.LoadRecent;
   AssertEquals(0, S.Recent.Count);
+end;
+
+procedure TWordpadTest.LossySaveAsksForEveryFormatButRtf;
+begin
+  TyRegisterRichFormat(TCsvFormat);
+  TyRegisterRichFormat(TFullFormat);
+  try
+    AssertFalse('RTF', WordpadSaveIsLossy('rtf', False, '', ''));
+    AssertTrue('Markdown', WordpadSaveIsLossy(TMarkdownFormat.Name, False, '', ''));
+    AssertTrue('HTML', WordpadSaveIsLossy(THTMLFormat.Name, False, '', ''));
+    AssertTrue('a format the application added', WordpadSaveIsLossy('csv', False, Doc, 'csv'));
+    AssertTrue('a format nobody registered', WordpadSaveIsLossy('odt', False, '', ''));
+    AssertFalse('a handler that keeps everything', WordpadSaveIsLossy('full', False, Doc, 'full'));
+    // plain text as before: lossless only from plain-text mode, for a text document
+    AssertFalse('plain text of a text file', WordpadSaveIsLossy('text', True, Doc, 'text'));
+    AssertFalse('plain text, untitled', WordpadSaveIsLossy('text', True, '', ''));
+    AssertTrue('text from rich mode', WordpadSaveIsLossy('text', False, Doc, 'text'));
+    AssertTrue('text of an RTF file', WordpadSaveIsLossy('text', True, Doc, 'rtf'));
+  finally
+    TyUnregisterRichFormat(TFullFormat);
+    TyUnregisterRichFormat(TCsvFormat);
+  end;
 end;
 
 initialization

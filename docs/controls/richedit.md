@@ -511,6 +511,8 @@ Editor.SaveToFile('tea.html', 'html');
 
 `Name` 是稳定的名字，`DisplayName` 显示在对话框里，`Extensions` 给出 `.md;.markdown` 这样的列表。只读格式覆盖 `CanSave` 返回 False，只写格式相应覆盖 `CanLoad`。调用 `TyRegisterRichFormat(TMarkdownFormat)` 注册，同名时后注册的类生效。同一个类再注册一次不会有任何变化，位置也不变。名字为空、`'rtf'` 或 `'text'` 时抛出 `ETyRichEdit`。扩展名漏写点号（`'md'`）时按 `.md` 处理。注销用 `TyUnregisterRichFormat(TMarkdownFormat)`。注册表由整个程序共享，每次读写都通过类引用创建新的处理器实例。处理器的字段需要初始化时，覆盖虚构造函数 `Create`。
 
+大多数格式保存时都会丢掉一些东西：Markdown 没有颜色，纯文本没有格式。`Lossless` 说明处理器能否保留控件里的全部内容，不覆盖时为 False。`TyRichFormatLossless(AName)` 按格式名回答：`'rtf'` 为 True，`'text'` 和未知的名字为 False，其余由处理器自己回答。程序在用别的格式覆盖文档本身的文件之前可以先问它，TyWordpad 的"可能丢失格式"提问就是这样做的。
+
 自动识别时，控件把当前位置起最多 4 KB 的字节和文件名传给 `Sniff`。后注册的先问。`rsnYes` 表示能确定，优先于任何扩展名匹配。`rsnMaybe` 只有扩展名也匹配时才有效。`rsnNo` 排除这个处理器。没有文件名的流需要明确的签名或调用方点名。给单个控件设 `CustomFormats := False` 可以关掉自动识别，点名仍然有效。
 
 示例使用 `TyRichFormatFilter(False)` 和 `TyRichFormatFilter(True)` 生成打开、另存为的过滤器。把从 1 开始的 `FilterIndex` 传给 `TyRichFormatOfFilterIndex`。返回空串时调用不带名字的方法，其余情况按返回的名字打开或保存。这样选择“所有文件”可以自动识别，选择 Markdown 就能按 Markdown 读 .txt 文件。

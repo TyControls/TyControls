@@ -1936,9 +1936,8 @@ begin
   Result := False;
   if FWriting then Exit;
   original := (Editor.SourceFile <> '') and SameFileName(ExpandFileName(APath), Editor.SourceFile);
-  lossy := (AFormat = 'markdown') or (AFormat = 'html') or
-    ((AFormat = 'text') and (not Editor.PlainText or
-      ((Editor.SourceFile <> '') and (Editor.SourceFormatName <> 'text'))));
+  lossy := WordpadSaveIsLossy(AFormat, Editor.PlainText, Editor.SourceFile,
+    Editor.SourceFormatName);
   if lossy then
   begin
     if original and not ACopy and (Editor.SourceFormatName = AFormat) and (AFormat <> 'text') then
