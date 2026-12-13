@@ -36,6 +36,9 @@ type
 
   TTyRichFormatHandler = class
   public
+    { The control makes a handler through its class reference, for each load and save:
+      override Create to set up the handler's fields. }
+    constructor Create; virtual;
     class function Name: string; virtual; abstract;
     class function DisplayName: string; virtual;
     class function Extensions: string; virtual; abstract;  // e.g. '.md;.markdown'
@@ -110,6 +113,11 @@ begin
   finally
     doc.Free;
   end;
+end;
+
+constructor TTyRichFormatHandler.Create;
+begin
+  inherited Create;
 end;
 
 class function TTyRichFormatHandler.DisplayName: string;

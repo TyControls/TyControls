@@ -40,6 +40,7 @@ type
     procedure LongRtfPreambleSurvivesDetection;
     procedure ShortReadsDoNotTruncateProbe;
     procedure ImportStartsFromAClearedDocument;
+    procedure HandlerConstructorRuns;
     {$IF DEFINED(UNIX) OR DEFINED(MSWINDOWS)}
     procedure SaveThroughLinkUsesRequestedName;
     {$ENDIF}
@@ -87,6 +88,20 @@ type
       AContext: TTyRichFormatContext); override;
   end;
 
+  // Sets a field in its own constructor; the control makes it through the class reference.
+  TCtorFormat = class(TTyRichFormatHandler)
+  private
+    FReady: Boolean;
+  public
+    constructor Create; override;
+    class function Name: string; override;
+    class function Extensions: string; override;
+    procedure Load(AStream: TStream; ABuilder: TTyRichBuilder;
+      AContext: TTyRichFormatContext); override;
+    procedure Save(ASource: TTyRichContent; AStream: TStream;
+      AContext: TTyRichFormatContext); override;
+  end;
+
   // What a walk shows of the defaults: the first run's font, the first paragraph, the table.
   TFacts = class(TTyRichVisitor)
     Value: string;
@@ -100,6 +115,7 @@ var
   Control: TTyRichEdit;
   LastFile: string;
   Sniffs, HeadSize, Refused: Integer;
+  CtorLoad, CtorSave: string;
 
 function TShortStream.Read(var Buffer; Count: LongInt): LongInt;
 begin
@@ -218,6 +234,36 @@ begin
   ABuilder.Text('word').Table([]).Cell.Text('a').Cell.Text('b').EndTable;
 end;
 
+constructor TCtorFormat.Create;
+begin
+  inherited Create;
+  FReady := True;
+end;
+
+class function TCtorFormat.Name: string;
+begin
+  Result := 'ctor';
+end;
+
+class function TCtorFormat.Extensions: string;
+begin
+  Result := '.ctor';
+end;
+
+procedure TCtorFormat.Load(AStream: TStream; ABuilder: TTyRichBuilder;
+  AContext: TTyRichFormatContext);
+begin
+  CtorLoad := BoolToStr(FReady, 'ready', 'not ready');
+  ABuilder.Text('x');
+end;
+
+procedure TCtorFormat.Save(ASource: TTyRichContent; AStream: TStream;
+  AContext: TTyRichFormatContext);
+begin
+  CtorSave := BoolToStr(FReady, 'ready', 'not ready');
+  AStream.WriteByte(Ord('x'));
+end;
+
 procedure TFacts.BeginParagraph(const APara: TTyRichParaInfo);
 begin
   if Value = '' then
@@ -277,6 +323,7 @@ procedure TTyRichFormatsTest.TearDown;
 begin
   TyUnregisterRichFormat(TTestFormat);
   TyUnregisterRichFormat(TTableFormat);
+  TyUnregisterRichFormat(TCtorFormat);
   R.Free;
   Control := nil;
   DeleteFile(Doc);
@@ -640,6 +687,30 @@ begin
     TyUnregisterRichFormat(TTableFormat);
     DeleteFile(tbl);
     DeleteFile(rtf);
+  end;
+end;
+
+{ A-I2: the control makes handlers through the class reference; a handler's own
+  constructor runs for a load and for a save. }
+procedure TTyRichFormatsTest.HandlerConstructorRuns;
+var
+  f: string;
+begin
+  f := ChangeFileExt(Doc, '.ctor');
+  Put(f, 'abc');
+  CtorLoad := '';
+  CtorSave := '';
+  TyRegisterRichFormat(TCtorFormat);
+  try
+    R.LoadFromFile(f);
+    AssertEquals('ctor', R.SourceFormatName);
+    AssertEquals('Load', 'ready', CtorLoad);
+    R.SaveToFile(f);
+    AssertEquals('Save', 'ready', CtorSave);
+    AssertEquals('x', ReadFileText(f));
+  finally
+    TyUnregisterRichFormat(TCtorFormat);
+    DeleteFile(f);
   end;
 end;
 
