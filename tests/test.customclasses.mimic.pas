@@ -10894,6 +10894,7 @@ type
     property Root;
     property ObjectTypes;
     property ShowHidden;
+    property RevealHiddenOnPath;
     property FileSortType;
     property ExpandCollapseMode;
     property UseBuiltinIcons;
