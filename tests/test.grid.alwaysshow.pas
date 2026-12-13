@@ -56,6 +56,7 @@ type
     procedure TestArrowsAtTheEndsOfTheTextMoveTheCell;
     procedure TestAMaskedCellLeftUntouchedLetsTheCursorGo;
     procedure TestAMaskedCellTypedShortStillRefuses;
+    procedure TestRightToLeftArrowsLeaveAtTheEdgeOnScreen;
   end;
 
   TGridAlwaysShowFocusTest = class(TTestCase)
@@ -462,6 +463,90 @@ begin
   AssertEquals('and the cursor stays', 2, FGrid.Row);
   AssertTrue('the edit stays open', FGrid.Editing);
   AssertEquals('nothing written', '', FGrid.Cells[1, 2]);
+end;
+
+{ #533. In a right-to-left grid the arrows the editor sends on are tested against where the
+  caret is on screen, not against the text's logical start and end: TTyEdit moves its caret
+  visually, and the grid mirrors the arrows. For Hebrew and for Latin text, with the caret at
+  each visual edge: the arrow pointing into the text stays the editor's, the arrow pointing
+  out moves the cell on that side. The edges are found from where the editor draws its caret,
+  and the cell moved to from where it sits on screen. Mutation: ForwardsToTheGrid testing
+  Left against the logical start and Right against the logical end. }
+procedure TGridAlwaysShowTest.TestRightToLeftArrowsLeaveAtTheEdgeOnScreen;
+const
+  CHebrew = #$D7#$90#$D7#$91#$D7#$92#$D7#$93;   { alef bet gimel dalet }
+var
+  texts: array[0..1] of string;
+  t, i, len, x, minX, maxX, leftIdx, rightIdx, before: Integer;
+  ed: TTyEdit;
+  what: string;
+
+  procedure Arrive;
+  begin
+    FGrid.Col := 1;
+    FGrid.Row := 1;
+    if not FGrid.Editing then FGrid.BeginEdit(1, 1);
+    AssertTrue(what + 'setup: editing the middle cell', FGrid.Editing and (FGrid.Col = 1));
+    ed := FGrid.InplaceEditor as TTyEdit;
+  end;
+
+  procedure PlaceCaret(AIndex: Integer);
+  begin
+    ed.SelLength := 0;
+    ed.SelStart := AIndex;
+  end;
+
+begin
+  texts[0] := CHebrew;
+  texts[1] := 'abcd';
+  Build(3, 3);
+  FGrid.BiDiMode := bdRightToLeft;
+  FGrid.Options := FGrid.Options + [goAlwaysShowEditor];
+  for t := 0 to 1 do
+  begin
+    if t = 0 then what := 'Hebrew: ' else what := 'Latin: ';
+    FGrid.Cells[1, 1] := texts[t];
+    if FGrid.Editing then FGrid.EndEdit(False);
+    Arrive;
+    AssertEquals(what + 'setup: the editor has the text', texts[t], ed.Text);
+    AssertTrue(what + 'setup: the editor reads right to left', ed.BiDiMode = bdRightToLeft);
+    len := UTF8Length(ed.Text);
+    minX := MaxInt;
+    maxX := -MaxInt;
+    leftIdx := -1;
+    rightIdx := -1;
+    for i := 0 to len do
+    begin
+      PlaceCaret(i);
+      x := ed.CaretDrawX(ed.Font.PixelsPerInch);
+      if x < minX then begin minX := x; leftIdx := i; end;
+      if x > maxX then begin maxX := x; rightIdx := i; end;
+    end;
+    AssertTrue(what + 'setup: two visual edges', (leftIdx >= 0) and (leftIdx <> rightIdx));
+
+    { the caret at the right edge on screen }
+    PlaceCaret(rightIdx);
+    FGrid.PressInEditor(VK_LEFT, []);
+    AssertEquals(what + 'at the right edge, Left goes into the text', 1, FGrid.Col);
+    Arrive;
+    PlaceCaret(rightIdx);
+    before := FGrid.CellBox(1, 1).Left;
+    FGrid.PressInEditor(VK_RIGHT, []);
+    AssertTrue(what + 'at the right edge, Right leaves the cell', FGrid.Col <> 1);
+    AssertTrue(what + 'for the cell on its right', FGrid.CellBox(FGrid.Col, 1).Left > before);
+
+    { the caret at the left edge on screen }
+    Arrive;
+    PlaceCaret(leftIdx);
+    FGrid.PressInEditor(VK_RIGHT, []);
+    AssertEquals(what + 'at the left edge, Right goes into the text', 1, FGrid.Col);
+    Arrive;
+    PlaceCaret(leftIdx);
+    before := FGrid.CellBox(1, 1).Left;
+    FGrid.PressInEditor(VK_LEFT, []);
+    AssertTrue(what + 'at the left edge, Left leaves the cell', FGrid.Col <> 1);
+    AssertTrue(what + 'for the cell on its left', FGrid.CellBox(FGrid.Col, 1).Left < before);
+  end;
 end;
 
 { ---- TGridAlwaysShowFocusTest: the real focus, on a shown form ---- }

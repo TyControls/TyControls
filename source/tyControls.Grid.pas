@@ -26842,11 +26842,34 @@ procedure TTyCustomStringGrid.EditorKeyDown(Sender: TObject; var Key: Word;
     at the start of the text, Right / End at its end -- all of it selected counts as both,
     as LCL's TStringCellEditor counts it -- Ctrl+Home / Ctrl+End, PgUp / PgDn. Inside the
     text they stay the editor's. }
+  { #533. Left and Right move TTyEdit's caret on screen (right-to-left text runs the other way
+    through the string), and the grid mirrors them in a right-to-left grid: so they leave the
+    text at the edge they point at on screen -- not at its logical start and end. The edges
+    are where the editor draws its caret furthest left and right; for text without a
+    right-to-left run they are its start and its end, as before. }
+  function CaretAtScreenEdge(ed: TTyCustomEdit; ALeft: Boolean): Boolean;
+  var
+    ppi, len, i, x, caretX, edge: Integer;
+  begin
+    ppi := ed.Font.PixelsPerInch;
+    len := UTF8Length(ed.Text);
+    caretX := ed.CaretDrawX(ppi);
+    if ALeft then edge := MaxInt else edge := -MaxInt;
+    for i := 0 to len do
+    begin
+      x := ed.CaretDrawXAt(i, ppi, True);
+      if ALeft then edge := Min(edge, x) else edge := Max(edge, x);
+      x := ed.CaretDrawXAt(i, ppi, False);
+      if ALeft then edge := Min(edge, x) else edge := Max(edge, x);
+    end;
+    if ALeft then Result := caretX <= edge else Result := caretX >= edge;
+  end;
+
   function ForwardsToTheGrid: Boolean;
   var
     ed: TTyCustomEdit;
     len: Integer;
-    atStart, atEnd: Boolean;
+    atStart, atEnd, whole: Boolean;
   begin
     Result := False;
     if not EditorAlwaysShown or not (Sender is TTyCustomEdit) then Exit;
@@ -26854,17 +26877,21 @@ procedure TTyCustomStringGrid.EditorKeyDown(Sender: TObject; var Key: Word;
     ed := TTyCustomEdit(Sender);
     len := UTF8Length(ed.Text);
     atStart := ed.SelStart = 0;
-    atEnd := ((ed.SelStart >= len) and (ed.SelLength = 0))
-      or ((ed.SelLength > 0) and (ed.SelLength = len));
+    whole := (ed.SelLength > 0) and (ed.SelLength = len);
+    atEnd := ((ed.SelStart >= len) and (ed.SelLength = 0)) or whole;
     case Key of
       VK_PRIOR, VK_NEXT: Result := True;
       VK_HOME: Result := (ssCtrl in Shift) or ((Shift = []) and atStart);
       VK_END:  Result := (ssCtrl in Shift) or ((Shift = []) and atEnd);
-      VK_LEFT:  Result := (Shift = []) and atStart;
-      VK_RIGHT: Result := (Shift = []) and atEnd;
+      { A part selected: the arrow collapses it, in the editor. }
+      VK_LEFT, VK_RIGHT:
+        Result := (Shift = []) and (whole or ((ed.SelLength = 0)
+          and CaretAtScreenEdge(ed, Key = VK_LEFT)));
     end;
   end;
 
+var
+  untouched: Boolean;
 begin
   if ForwardsToTheGrid then
   begin
