@@ -16,9 +16,13 @@ type
     FFixture: TDbRowsFixture;
     FGrid: TTyDBCtrlGrid;
     FSeen: TStringList;
+    FKeysSeen: Integer;
     procedure PaintPanel(Sender: TObject; ACanvas: TCanvas; AIndex: Integer;
       const ARect: TRect; ASelected: Boolean);
     procedure Press(AKey: Word);
+    procedure CtrlPress(AKey: Word);
+    procedure CountKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure EatEsc(Sender: TObject; var Key: Word; Shift: TShiftState);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -42,18 +46,32 @@ type
     procedure TestTabMovesBetweenControlsAndAcrossRecords;
     procedure TestEnterF2AndEscapeFromATemplateControl;
     procedure TestChildKeyTableFollowsVCL;
+    procedure TestCloseAfterReplicaPaint;
+    procedure TestLaterSourceStillHearsClose;
+    procedure TestEscapeClosesComboDropDownFirst;
+    procedure TestOnKeyDownCanTakeEscape;
+    procedure TestKeyHandlerGoneWithGrid;
+    procedure TestReplicasSurviveSourceAndDataSetChanges;
+    procedure TestEscapeClosesDatePickerDropDownFirst;
+    procedure TestOnKeyDownWithoutDataAndNotForAlt;
+    procedure TestDesignerAreaIsTheRunTimeCell;
+    procedure TestDesignerHatchesTheOtherPanels;
+    procedure TestInheritedFormKeepsTheTemplate;
+    procedure TestInvalidateReplicasRebuilds;
   end;
 
 implementation
 
 uses
-  LMessages, tyControls.TyLabel;
+  LMessages, BufDataset, tyControls.TyLabel, tyControls.DB.Lists, tyControls.ComboBox,
+  tyControls.DB.DateTime;
 
 type
   TGridAccess = class(TTyDBCtrlGrid);
   TWindowAccess = class(TTyCustomDBEdit);
   TCustomControlAccess = class(TCustomControl);
   TComponentAccess = class(TComponent);
+  TFieldDataLinkAccessHack = TDataLink;
 
   TRecordPaintProbe = class(TTyDBEdit)
   protected
@@ -349,11 +367,18 @@ begin
   Press(VK_ESCAPE);
   AssertTrue(FFixture.DS.State = dsBrowse);
   FGrid.AllowDelete := False;
-  Press(VK_DELETE);
+  CtrlPress(VK_DELETE);
   AssertEquals(CFixRowCount, FFixture.DS.RecordCount);
   FGrid.AllowDelete := True;
   Press(VK_DELETE);
-  AssertEquals(CFixRowCount - 1, FFixture.DS.RecordCount);
+  AssertEquals('VCL: Delete alone deletes nothing', CFixRowCount, FFixture.DS.RecordCount);
+  CtrlPress(VK_DELETE);
+  AssertEquals('Ctrl+Delete deletes', CFixRowCount - 1, FFixture.DS.RecordCount);
+end;
+
+procedure TDBCtrlGridTest.CtrlPress(AKey: Word);
+begin
+  TGridAccess(FGrid).KeyDown(AKey, [ssCtrl]);
 end;
 
 procedure TDBCtrlGridTest.TestTemplateChildrenRoundTrip;
@@ -829,6 +854,506 @@ begin
     PaintedText := nil;
     Bmp.Free;
     Reads.Free;
+  end;
+end;
+
+procedure TDBCtrlGridTest.EatEsc(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_ESCAPE then Key := 0;
+end;
+
+procedure TDBCtrlGridTest.TestCloseAfterReplicaPaint;
+var
+  E: TTyDBEdit;
+  Bmp: TBitmap;
+begin
+  E := TTyDBEdit.Create(FForm);
+  E.Parent := FGrid.Panel;
+  E.SetBounds(8, 8, 120, 26);
+  E.DataField := 'Name';
+  Bmp := TBitmap.Create;
+  try
+    Bmp.SetSize(FGrid.Width, FGrid.Height);
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+  finally
+    Bmp.Free;
+  end;
+  FFixture.DS.Close;   // must not raise
+  AssertFalse(FFixture.DS.Active);
+end;
+
+procedure TDBCtrlGridTest.TestLaterSourceStillHearsClose;
+var
+  E, Outside: TTyDBEdit;
+  Src2: TDataSource;
+  Bmp: TBitmap;
+begin
+  E := TTyDBEdit.Create(FForm);
+  E.Parent := FGrid.Panel;
+  E.SetBounds(8, 8, 120, 26);
+  E.DataField := 'Name';
+  Bmp := TBitmap.Create;
+  try
+    Bmp.SetSize(FGrid.Width, FGrid.Height);
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+  finally
+    Bmp.Free;
+  end;
+  Src2 := TDataSource.Create(FForm);
+  Src2.DataSet := FFixture.DS;
+  Outside := TTyDBEdit.Create(FForm);
+  Outside.Parent := FForm;
+  Outside.DataField := 'Name';
+  Outside.DataSource := Src2;
+  AssertEquals('Row 01', Outside.Text);
+  try
+    FFixture.DS.Close;
+  except
+    on X: Exception do Fail('Close raised ' + X.ClassName + ': ' + X.Message);
+  end;
+  AssertTrue('a data source registered after the replicas'' one hears the close',
+    TFieldDataLinkAccessHack(Pointer(Outside.Perform(CM_GETDATALINK, 0, 0))).Active = False);
+end;
+
+procedure TDBCtrlGridTest.TestEscapeClosesComboDropDownFirst;
+var
+  C: TTyDBComboBox;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  C := TTyDBComboBox.Create(FForm);
+  C.Parent := FGrid.Panel;
+  C.SetBounds(8, 8, 120, 26);
+  C.DataField := 'Name';
+  C.Items.Add('A');
+  C.Items.Add('B');
+  FForm.Show;
+  Application.ProcessMessages;
+  C.SetFocus;
+  Application.ProcessMessages;
+  FFixture.DS.Edit;
+  FFixture.DS.FieldByName('Name').AsString := 'Changed';
+  C.DroppedDown := True;
+  Application.ProcessMessages;
+  AssertTrue('dropped down', C.DroppedDown);
+  AssertSame('combo still focused', TWinControl(C), FForm.ActiveControl);
+  SendKey(C, VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('Escape with the list open keeps the record in edit', FFixture.DS.State = dsEdit);
+  AssertFalse('and closes the list', C.DroppedDown);
+end;
+
+procedure TDBCtrlGridTest.TestOnKeyDownCanTakeEscape;
+var
+  E1: TTyDBEdit;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  E1 := TTyDBEdit.Create(FForm);
+  E1.Parent := FGrid.Panel;
+  E1.SetBounds(8, 8, 80, 26);
+  E1.DataField := 'Name';
+  FGrid.OnKeyDown := @EatEsc;
+  FForm.Show;
+  Application.ProcessMessages;
+  E1.SetFocus;
+  Application.ProcessMessages;
+  FFixture.DS.Edit;
+  FFixture.DS.FieldByName('Name').AsString := 'Changed';
+  SendKey(E1, VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('VCL: OnKeyDown setting Key := 0 keeps the grid from cancelling',
+    FFixture.DS.State = dsEdit);
+end;
+
+procedure TDBCtrlGridTest.TestKeyHandlerGoneWithGrid;
+var
+  E1, Other: TTyDBEdit;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  E1 := TTyDBEdit.Create(FForm);
+  E1.Parent := FGrid.Panel;
+  E1.SetBounds(8, 8, 80, 26);
+  E1.DataField := 'Name';
+  Other := TTyDBEdit.Create(FForm);
+  Other.Parent := FForm;
+  Other.SetBounds(8, 330, 80, 26);
+  FForm.Show;
+  Application.ProcessMessages;
+  E1.SetFocus;
+  Application.ProcessMessages;
+  FGrid.Free;
+  FGrid := nil;
+  Application.ProcessMessages;
+  Other.SetFocus;
+  SendKey(Other, VK_ESCAPE);
+  SendKey(Other, VK_F2);
+  Application.ProcessMessages;
+end;
+
+procedure TDBCtrlGridTest.CountKey(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  Inc(FKeysSeen);
+end;
+
+procedure TDBCtrlGridTest.TestReplicasSurviveSourceAndDataSetChanges;
+var
+  E: TTyDBEdit;
+  Bmp: TBitmap;
+  Own: TBufDataset;
+  OwnSrc: TDataSource;
+
+  procedure PaintGrid;
+  begin
+    Bmp.SetSize(FGrid.Width, FGrid.Height);
+    FSeen.Clear;
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+  end;
+
+begin
+  E := TRecordPaintProbe.Create(FForm);
+  E.Parent := FGrid.Panel;
+  E.SetBounds(8, 8, 120, 26);
+  E.DataField := 'Name';
+  Bmp := TBitmap.Create;
+  PaintedText := FSeen;
+  Own := TBufDataset.Create(nil);
+  OwnSrc := TDataSource.Create(nil);
+  try
+    PaintGrid;
+    FFixture.Src.DataSet := nil;          // the data source switched away
+    PaintGrid;
+    FFixture.Src.DataSet := FFixture.DS;  // and back
+    PaintGrid;
+    AssertTrue('back on the dataset, the panels read it', FSeen.IndexOf('Row 02@96') >= 0);
+    FFixture.DS.Filter := 'ID > 2';
+    FFixture.DS.Filtered := True;         // a filter change
+    PaintGrid;
+    AssertTrue('the filtered records', FSeen.IndexOf('Row 04@96') >= 0);
+    AssertTrue('not the ones filtered out', FSeen.IndexOf('Row 02@96') < 0);
+    FFixture.DS.Filtered := False;
+    FFixture.DS.First;
+    PaintGrid;
+    AssertTrue(FSeen.IndexOf('Row 02@96') >= 0);
+    { A dataset of the grid's own, freed before the grid. }
+    Own.FieldDefs.Add('Name', ftString, 20);
+    Own.CreateDataset;
+    Own.AppendRecord(['One']);
+    Own.AppendRecord(['Two']);
+    Own.First;
+    OwnSrc.DataSet := Own;
+    FGrid.DataSource := OwnSrc;
+    PaintGrid;
+    AssertTrue('the other dataset', FSeen.IndexOf('Two@96') >= 0);
+    FreeAndNil(Own);
+    PaintGrid;
+    FGrid.DataSource := FFixture.Src;
+    PaintGrid;
+    AssertTrue(FSeen.IndexOf('Row 02@96') >= 0);
+    { The grid freed while its dataset is open, after its replicas were built. }
+    FreeAndNil(FGrid);
+    FFixture.DS.Next;
+    FFixture.DS.Close;
+    FFixture.DS.Open;
+  finally
+    PaintedText := nil;
+    OwnSrc.Free;
+    Own.Free;
+    Bmp.Free;
+  end;
+end;
+
+procedure TDBCtrlGridTest.TestEscapeClosesDatePickerDropDownFirst;
+var
+  P: TTyDBDateTimePicker;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  P := TTyDBDateTimePicker.Create(FForm);
+  P.Parent := FGrid.Panel;
+  P.SetBounds(8, 8, 150, 26);
+  FForm.Show;
+  Application.ProcessMessages;
+  P.SetFocus;
+  Application.ProcessMessages;
+  FFixture.DS.Edit;
+  FFixture.DS.FieldByName('Name').AsString := 'Changed';
+  P.DroppedDown := True;
+  Application.ProcessMessages;
+  if not P.DroppedDown then Fail('the picker would not drop down here');
+  SendKey(TWinControl(FForm.ActiveControl), VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('Escape with the calendar open keeps the record in edit', FFixture.DS.State = dsEdit);
+  AssertFalse('and closes it', P.DroppedDown);
+  SendKey(TWinControl(FForm.ActiveControl), VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('closed, Escape cancels the record', FFixture.DS.State = dsBrowse);
+end;
+
+procedure TDBCtrlGridTest.TestOnKeyDownWithoutDataAndNotForAlt;
+var
+  E1: TTyDBEdit;
+begin
+  FGrid.DataSource := nil;
+  FForm.SetBounds(0, 0, 500, 400);
+  E1 := TTyDBEdit.Create(FForm);
+  E1.Parent := FGrid.Panel;
+  E1.SetBounds(8, 8, 80, 26);
+  FGrid.OnKeyDown := @CountKey;
+  FGrid.Panel.Visible := True;
+  FForm.Show;
+  Application.ProcessMessages;
+  FKeysSeen := 0;
+  E1.Perform(CN_KEYDOWN, VK_A, 0);
+  AssertEquals('VCL: OnKeyDown sees a template control''s key with no data', 1, FKeysSeen);
+  E1.Perform(CN_SYSKEYDOWN, VK_A, $20000000);   // Alt+A
+  AssertEquals('but not an Alt key', 1, FKeysSeen);
+end;
+
+procedure TDBCtrlGridTest.TestDesignerAreaIsTheRunTimeCell;
+var
+  D: TForm;
+  G: TTyDBCtrlGrid;
+  R: TRect;
+begin
+  D := NewForm(True);
+  try
+    G := TTyDBCtrlGrid.Create(D);
+    G.Parent := D;
+    G.PanelWidth := 300;
+    G.Width := 180;   // narrower than a panel
+    R := G.ClientRect;
+    TGridAccess(G).AdjustClientRect(R);
+    AssertTrue('the designer lays out in the cell the panel gets at run time',
+      EqualRect(G.PanelRect(0), R));
+    AssertTrue('which is clamped', R.Right < 300);
+  finally
+    D.Free;
+  end;
+end;
+
+procedure TDBCtrlGridTest.TestDesignerHatchesTheOtherPanels;
+var
+  F: TForm;
+  G: TTyDBCtrlGrid;
+  Bmp: TBitmap;
+  R: TRect;
+  Designing: Boolean;
+  X, Y, Differ: Integer;
+  Plain: array of TColor;
+begin
+  Plain := nil;
+  for Designing := False to True do
+  begin
+    F := NewForm(Designing);
+    Bmp := TBitmap.Create;
+    try
+      G := TTyDBCtrlGrid.Create(F);
+      G.Parent := F;
+      Bmp.SetSize(G.Width, G.Height);
+      TGridAccess(G).PaintWindow(Bmp.Canvas.Handle);
+      R := G.PanelRect(1);
+      if not Designing then
+      begin
+        SetLength(Plain, (R.Right - R.Left) * (R.Bottom - R.Top));
+        for Y := R.Top to R.Bottom - 1 do
+          for X := R.Left to R.Right - 1 do
+            Plain[(Y - R.Top) * (R.Right - R.Left) + X - R.Left] := Bmp.Canvas.Pixels[X, Y];
+      end
+      else
+      begin
+        Differ := 0;
+        for Y := R.Top to R.Bottom - 1 do
+          for X := R.Left to R.Right - 1 do
+            if Bmp.Canvas.Pixels[X, Y] <> Plain[(Y - R.Top) * (R.Right - R.Left) + X - R.Left] then
+              Inc(Differ);
+        AssertTrue('the second panel is hatched in the designer (' + IntToStr(Differ) + ')',
+          Differ > (R.Right - R.Left) * 2);
+      end;
+    finally
+      Bmp.Free;
+      F.Free;
+    end;
+  end;
+end;
+
+const
+  CAncestor =
+    'object Form1: TForm'#10 +
+    '  Left = 0'#10 +
+    '  Height = 400'#10 +
+    '  Top = 0'#10 +
+    '  Width = 500'#10 +
+    '  object Grid: TTyDBCtrlGrid'#10 +
+    '    Left = 8'#10 +
+    '    Height = 300'#10 +
+    '    Top = 8'#10 +
+    '    Width = 360'#10 +
+    '    TabOrder = 0'#10 +
+    '    PanelWidth = 344'#10 +
+    '    PanelHeight = 96'#10 +
+    '    object A1: TTyDBEdit'#10 +
+    '      Left = 8'#10 +
+    '      Height = 26'#10 +
+    '      Top = 8'#10 +
+    '      Width = 90'#10 +
+    '      TabOrder = 0'#10 +
+    '    end'#10 +
+    '    object A2: TTyDBEdit'#10 +
+    '      Left = 108'#10 +
+    '      Height = 26'#10 +
+    '      Top = 8'#10 +
+    '      Width = 90'#10 +
+    '      TabOrder = 1'#10 +
+    '    end'#10 +
+    '    object A3: TTyDBEdit'#10 +
+    '      Left = 208'#10 +
+    '      Height = 26'#10 +
+    '      Top = 8'#10 +
+    '      Width = 90'#10 +
+    '      TabOrder = 2'#10 +
+    '    end'#10 +
+    '  end'#10 +
+    'end'#10;
+  { The descendant moves A3 first, puts A1 last in the tab order and adds one. }
+  CDescendant =
+    'inherited Form1: TForm'#10 +
+    '  inherited Grid: TTyDBCtrlGrid'#10 +
+    '    inherited A1: TTyDBEdit'#10 +
+    '      Top = 50'#10 +
+    '      TabOrder = 2'#10 +
+    '    end'#10 +
+    '    inherited A3: TTyDBEdit [0]'#10 +
+    '      TabOrder = 0'#10 +
+    '    end'#10 +
+    '    object Added: TTyDBEdit [3]'#10 +
+    '      Left = 8'#10 +
+    '      Height = 26'#10 +
+    '      Top = 60'#10 +
+    '      Width = 90'#10 +
+    '      TabOrder = 3'#10 +
+    '    end'#10 +
+    '  end'#10 +
+    'end'#10;
+
+function ByTabOrder(A, B: Pointer): Integer;
+begin
+  Result := TWinControl(A).TabOrder - TWinControl(B).TabOrder;
+end;
+
+function TemplateOrder(AForm: TForm): string;
+var
+  G: TTyDBCtrlGrid;
+  Items: TWinControl;
+  I: Integer;
+  L: TFPList;
+begin
+  G := AForm.FindComponent('Grid') as TTyDBCtrlGrid;
+  if csDesigning in G.ComponentState then Items := G else Items := G.Panel;
+  Result := '';
+  L := TFPList.Create;
+  try
+    { The template's controls in tab order (their TabOrder, the panel and the scroll bar left
+      out). }
+    for I := 0 to Items.ControlCount - 1 do
+      if (Items.Controls[I] is TWinControl) and (Items.Controls[I].Owner = AForm) then
+        L.Add(Items.Controls[I]);
+    L.Sort(@ByTabOrder);
+    for I := 0 to L.Count - 1 do
+      Result := Result + TWinControl(L[I]).Name + ' ';
+  finally
+    L.Free;
+  end;
+  Result := Result + '/';
+  for I := 0 to Items.ControlCount - 1 do
+    if Items.Controls[I].Owner = AForm then
+      Result := Result + Format(' %s@%d,%d', [Items.Controls[I].Name, Items.Controls[I].Left,
+        Items.Controls[I].Top]);
+end;
+
+function DescendantText(AForm, AAncestor: TForm): string;
+var
+  Bin, Txt: TStringStream;
+begin
+  Bin := TStringStream.Create('');
+  Txt := TStringStream.Create('');
+  try
+    Bin.WriteDescendent(AForm, AAncestor);
+    Bin.Position := 0;
+    ObjectBinaryToText(Bin, Txt);
+    Result := Txt.DataString;
+  finally
+    Txt.Free;
+    Bin.Free;
+  end;
+  { The root's line carries the reader's made-up form name at run time; the rest is the grid. }
+  Result := 'inherited Form1: TForm' + LineEnding +
+    Copy(Result, Pos('  inherited Grid', Result), MaxInt);
+end;
+
+procedure TDBCtrlGridTest.TestInheritedFormKeepsTheTemplate;
+var
+  Anc, F: array[Boolean] of TForm;
+  Order, Delta: array[Boolean] of string;
+  Designing: Boolean;
+begin
+  for Designing := False to True do
+  begin
+    Anc[Designing] := nil;
+    F[Designing] := nil;
+  end;
+  try
+    for Designing := False to True do
+    begin
+      Anc[Designing] := NewForm(Designing);
+      ReadFormText(Anc[Designing], CAncestor);
+      F[Designing] := NewForm(Designing);
+      ReadFormText(F[Designing], CAncestor);    // as InitInheritedComponent: the ancestor,
+      ReadFormText(F[Designing], CDescendant);  // then the descendant into the same form
+      Order[Designing] := TemplateOrder(F[Designing]);
+      Delta[Designing] := DescendantText(F[Designing], Anc[Designing]);
+    end;
+    AssertEquals('the descendant''s tab order and places', 'A3 A2 A1 Added /',
+      Copy(Order[False], 1, Length('A3 A2 A1 Added /')));
+    AssertEquals('the designer reads the descendant as run time does', Order[False], Order[True]);
+    AssertEquals('and writes the same descendant text', Delta[False], Delta[True]);
+    AssertEquals('the added control once', 1, Occurrences('object Added', Delta[True]));
+    { Saved and read again. }
+    F[True].Free;
+    F[True] := NewForm(True);
+    ReadFormText(F[True], CAncestor);
+    ReadFormText(F[True], Delta[False]);
+    AssertEquals('stable', Order[False], TemplateOrder(F[True]));
+    AssertEquals('stable text', Delta[False], DescendantText(F[True], Anc[True]));
+  finally
+    for Designing := False to True do
+    begin
+      F[Designing].Free;
+      Anc[Designing].Free;
+    end;
+  end;
+end;
+
+procedure TDBCtrlGridTest.TestInvalidateReplicasRebuilds;
+var
+  Probe: TCountingProbe;
+  Bmp: TBitmap;
+  Built: Integer;
+begin
+  ProbeCreates := 0;
+  Probe := TCountingProbe.Create(FForm);
+  Probe.Parent := FGrid.Panel;
+  Probe.SetBounds(8, 8, 145, 32);
+  Probe.DataField := 'Name';
+  Bmp := TBitmap.Create;
+  try
+    Bmp.SetSize(FGrid.Width, FGrid.Height);
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+    Built := ProbeCreates;
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+    AssertEquals(Built, ProbeCreates);
+    FGrid.InvalidateReplicas;
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+    AssertEquals('InvalidateReplicas builds them again', Built + (Built - 1), ProbeCreates);
+  finally
+    Bmp.Free;
   end;
 end;
 
