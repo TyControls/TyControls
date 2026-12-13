@@ -2748,6 +2748,11 @@ type
       started from one opened after it (the option's, on the cell the cursor reached). }
     FEditAutoOpened: Boolean;
     FEditSerial: Integer;
+    FEdgeSearchCount: Integer;
+    FProbingEditorArrow: Boolean;
+    { #533: the user changed what the open editor holds since it opened (typed, pasted,
+      deleted -- erased back to what it showed counts too, as VCL's FModified). }
+    FEditChanged: Boolean;
     FRefused: Boolean;
     FOnCanEditCell:  TTyGridCanEditEvent;
     FOnEditChange:   TTyGridEditChangeEvent;
@@ -3168,6 +3173,12 @@ type
     procedure ReportUnfilledMask;
     { #531: the open edit still shows what it opened with, on the cell's own value. }
     function EditUntouched: Boolean;
+    { #533: the open edit opened on the cell's own value and nothing has changed it since --
+      not even a change taken back. What Esc asks (EditorEscaped). }
+    function EditNeverChanged: Boolean;
+    { #533: how many times Left/Right in the always-shown editor had to ask the editor whether
+      its caret is at the text's edge on screen (right-to-left text only). For tests. }
+    property EditorEdgeSearchCount: Integer read FEdgeSearchCount write FEdgeSearchCount;
   private
     FSkipReadOnly: Boolean;
     { 窗体文件里先于列 / 行数读到的 Col / Row,留给 Loaded 落位。见 SetCol。 }
@@ -3577,14 +3588,19 @@ type
       when the editor opened without (OpeningAlwaysShownEditor). }
     procedure EditedTextChanged; virtual;
     { #533: Esc has just dropped the open edit (EndEdit(False)), before goAlwaysShowEditor opens
-      the editor again. AUntouched: nothing had been typed into it (EditUntouched, read before
-      the edit ended). The default does nothing; the DB grid cancels the record there when the
+      the editor again. AUntouched: nothing had changed it since it opened (EditNeverChanged,
+      read before the edit ended). The default does nothing; the DB grid cancels the record there when the
       option keeps the editor open, as Esc on the grid does once the editor has closed. }
     procedure EditorEscaped(AUntouched: Boolean); virtual;
     { #463: the texts AutoFitColumn measures in column ACol, besides its title: the cells
       written to it (the store is sparse, so a million empty rows cost nothing). A grid whose
-      cells live elsewhere lists its own -- the DB grid, the records in its window. }
+      cells live elsewhere lists its own -- the DB grid, the records in its window.
+      #533: each text's Objects[] is its row (TObject(PtrInt(row))), the row CellAppearance
+      paints it with. }
     procedure CollectColumnTexts(ACol: Integer; ATexts: TStrings); virtual;
+    { #533: can a cell of this grid be drawn in a font other than its column's -- a cell
+      font style set, or a style hook? ContentFitWidth then measures each cell in its own. }
+    function CellStylesVary: Boolean; virtual;
     { #463: the width (logical px) that fits column ACol's title and CollectColumnTexts in
       the cell and header fonts, with the cell's padding -- what AutoFitColumn gives it. }
     function ContentFitWidth(ACol: Integer): Integer;
@@ -5318,6 +5334,8 @@ type
   { UTF8KeyPress is protected on TWinControl: TypeIntoCell hands the key that opened an
     editor to it through this. }
   TTyEditorKeyAccess = class(TWinControl);
+  { #533: UsesBidiCaret is protected on TTyCustomEdit. }
+  TTyEditBidiAccess = class(TTyCustomEdit);
 
   { #67. The grid's mask editor. A mask editor checks itself when it loses the focus and
     raises on a required slot left empty (maskedit.md 5.2) -- in a cell, at the wrong times.
@@ -26148,14 +26166,22 @@ procedure TTyCustomStringGrid.AnyEditorChanged(Sender: TObject);
 begin
   { #168:每一种编辑器的改动都是 OnEditChange —— 从前只有文本框那一个(文本、数字、密码)
     接了线。文字取 PendingEditText,与提交时读的同一个口径。 }
-  if FEditing then EditedTextChanged;   { #462 }
+  if FEditing then
+  begin
+    FEditChanged := True;   { #533 }
+    EditedTextChanged;      { #462 }
+  end;
   if FEditing and Assigned(FOnEditChange) then
     FOnEditChange(Self, FEditCol, FEditRow, PendingEditText);
 end;
 
 procedure TTyCustomStringGrid.EditorTextChanged(Sender: TObject);
 begin
-  if FEditing then EditedTextChanged;   { #462 }
+  if FEditing then
+  begin
+    FEditChanged := True;   { #533 }
+    EditedTextChanged;      { #462 }
+  end;
   if FEditing and Assigned(FOnEditChange) then
     FOnEditChange(Self, FEditCol, FEditRow, FEditor.Text);
 end;
@@ -26280,7 +26306,13 @@ begin
     FEditOpenText := PendingEditText;
     FEditAutoOpened := FAutoOpening;   { #531 }
     Inc(FEditSerial);
+    FEditChanged := False;             { #533 }
   end;
+end;
+
+function TTyCustomStringGrid.EditNeverChanged: Boolean;
+begin
+  Result := FEditing and FEditOpenOnCell and not FEditChanged;
 end;
 
 function TTyCustomStringGrid.EditUntouched: Boolean;
@@ -26875,34 +26907,41 @@ procedure TTyCustomStringGrid.EditorKeyDown(Sender: TObject; var Key: Word;
     at the start of the text, Right / End at its end -- all of it selected counts as both,
     as LCL's TStringCellEditor counts it -- Ctrl+Home / Ctrl+End, PgUp / PgDn. Inside the
     text they stay the editor's. }
-  { #533. Left and Right move TTyEdit's caret on screen (right-to-left text runs the other way
-    through the string), and the grid mirrors them in a right-to-left grid: so they leave the
-    text at the edge they point at on screen -- not at its logical start and end. The edges
-    are where the editor draws its caret furthest left and right; for text without a
-    right-to-left run they are its start and its end, as before. }
-  function CaretAtScreenEdge(ed: TTyCustomEdit; ALeft: Boolean): Boolean;
+  { #533. TTyEdit moves its caret on screen, and in text with a right-to-left run the screen
+    and the string run opposite ways (a right-to-left grid mirrors the arrows too): there the
+    text's logical start and end are not the edges Left and Right reach. So for such text,
+    with nothing selected, the editor takes the arrow first; when its caret did not move, it
+    was at the edge the arrow points at, and the arrow goes on to the grid. One key press
+    through the editor, no search over the text. Text without a right-to-left run keeps the
+    index test below, at no cost. }
+  function ArrowLeavesOnScreen(ed: TTyCustomEdit): Boolean;
   var
-    ppi, len, i, x, caretX, edge: Integer;
+    ppi, pos, x: Integer;
+    k: Word;
   begin
+    Inc(FEdgeSearchCount);
     ppi := ed.Font.PixelsPerInch;
-    len := UTF8Length(ed.Text);
-    caretX := ed.CaretDrawX(ppi);
-    if ALeft then edge := MaxInt else edge := -MaxInt;
-    for i := 0 to len do
-    begin
-      x := ed.CaretDrawXAt(i, ppi, True);
-      if ALeft then edge := Min(edge, x) else edge := Max(edge, x);
-      x := ed.CaretDrawXAt(i, ppi, False);
-      if ALeft then edge := Min(edge, x) else edge := Max(edge, x);
+    pos := ed.CaretPos;
+    x := ed.CaretDrawX(ppi);
+    k := Key;
+    FProbingEditorArrow := True;
+    try
+      TTyEditorKeyAccess(ed).KeyDown(k, Shift);
+    finally
+      FProbingEditorArrow := False;
     end;
-    if ALeft then Result := caretX <= edge else Result := caretX >= edge;
+    Result := (ed.CaretPos = pos) and (ed.CaretDrawX(ppi) = x);
+    if not Result then Key := 0;   { the editor moved its caret: the key is spent }
   end;
 
+  { LCL's TStringCellEditor rule (grids.pas, KeyDown): Left / Home whenever the selection
+    starts at the text's start, a part selected too; Right / End at its end with nothing
+    selected, or with all of it selected. }
   function ForwardsToTheGrid: Boolean;
   var
     ed: TTyCustomEdit;
     len: Integer;
-    atStart, atEnd, whole: Boolean;
+    atStart, atEnd: Boolean;
   begin
     Result := False;
     if not EditorAlwaysShown or not (Sender is TTyCustomEdit) then Exit;
@@ -26910,22 +26949,30 @@ procedure TTyCustomStringGrid.EditorKeyDown(Sender: TObject; var Key: Word;
     ed := TTyCustomEdit(Sender);
     len := UTF8Length(ed.Text);
     atStart := ed.SelStart = 0;
-    whole := (ed.SelLength > 0) and (ed.SelLength = len);
-    atEnd := ((ed.SelStart >= len) and (ed.SelLength = 0)) or whole;
+    atEnd := ((ed.SelStart >= len) and (ed.SelLength = 0))
+      or ((ed.SelLength > 0) and (ed.SelLength = len));
     case Key of
       VK_PRIOR, VK_NEXT: Result := True;
       VK_HOME: Result := (ssCtrl in Shift) or ((Shift = []) and atStart);
       VK_END:  Result := (ssCtrl in Shift) or ((Shift = []) and atEnd);
-      { A part selected: the arrow collapses it, in the editor. }
       VK_LEFT, VK_RIGHT:
-        Result := (Shift = []) and (whole or ((ed.SelLength = 0)
-          and CaretAtScreenEdge(ed, Key = VK_LEFT)));
+        if Shift <> [] then
+          Result := False
+        else if (ed.SelLength = 0)
+          and TTyEditBidiAccess(ed).UsesBidiCaret(ed.Font.PixelsPerInch) then
+          Result := ArrowLeavesOnScreen(ed)
+        else if Key = VK_LEFT then
+          Result := atStart
+        else
+          Result := atEnd;
     end;
   end;
 
 var
   untouched: Boolean;
 begin
+  { The editor's own key, which ArrowLeavesOnScreen is asking it to take: not the grid's. }
+  if FProbingEditorArrow then Exit;
   if ForwardsToTheGrid then
   begin
     if not TryEndEdit(True) then
@@ -26956,7 +27003,7 @@ begin
                  else
                    ReportUnfilledMask;   { #67 }
                end;
-    VK_ESCAPE: begin untouched := EditUntouched; EndEdit(False); Key := 0;
+    VK_ESCAPE: begin untouched := EditNeverChanged; EndEdit(False); Key := 0;
                  if HandleAllocated and CanFocus then SetFocus;
                  EditorEscaped(untouched);   { #533 }
                  { #462: Esc drops what was typed; the editor that stays shows the cell again,
@@ -26986,7 +27033,7 @@ var
   untouched: Boolean;
 begin
   if Key <> VK_ESCAPE then Exit;
-  untouched := EditUntouched;
+  untouched := EditNeverChanged;
   EndEdit(False);
   Key := 0;
   if HandleAllocated and CanFocus then SetFocus;
@@ -27017,7 +27064,7 @@ begin
   { An open dropdown owns the key -- Esc there means "close the list", not "abandon the cell",
     and swallowing it would make the two gestures indistinguishable. }
   if FPickEditor.DroppedDown then Exit;
-  untouched := EditUntouched;
+  untouched := EditNeverChanged;
   EndEdit(False);
   Key := 0;
   if HandleAllocated and CanFocus then SetFocus;

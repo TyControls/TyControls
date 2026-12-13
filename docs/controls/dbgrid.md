@@ -44,7 +44,7 @@
 | `dgMultiselect`、`dgPersistentMultiSelect` | 见第 8 节 |
 | `dgHeaderHotTracking`、`dgHeaderPushedLook`、`dgCellHints`、`dgTruncCellHints`、`dgCellEllipsis`、`dgRowHighlight`、`dgThumbTracking`、`dgDblClickAutoSize` | 对应底层表格的同名能力 |
 | `dgDisplayMemoText` | 备注字段显示内容（否则显示 `(MEMO)`），并且可以就地编辑 |
-| `dgAlwaysShowEditor` | 编辑器常开：表格拿着焦点时，当前格一直开着编辑器，跟着当前记录和列走。只是开着编辑器不会让记录进入编辑，第一次改动才 `Edit`（和 LCL 一样）；数据源不 `AutoEdit` 时不开。`dgRowSelect` 下自动去掉（照 LCL）。`Esc` 先丢掉刚敲的内容；编辑器里什么都没敲时再按 `Esc`，取消整条记录的修改（和不开这一项时编辑器关掉后再按 `Esc` 一样，也和 VCL 一样）。字段带 `EditMask` 时，只是经过、没敲字的记录照样能离开。其余规矩同底层表格的 `goAlwaysShowEditor`，见 [grid.md](grid.md) |
+| `dgAlwaysShowEditor` | 编辑器常开：表格拿着焦点时，当前格一直开着编辑器，跟着当前记录和列走。只是开着编辑器不会让记录进入编辑，第一次改动才 `Edit`（和 LCL 一样）；数据源不 `AutoEdit` 时不开。`dgRowSelect` 下自动去掉（照 LCL）。`Esc` 先丢掉刚敲的内容；编辑器打开以后一直没改动过时（敲了又删回原样也算改动过）按 `Esc`，取消整条记录的修改（和不开这一项时编辑器关掉后再按 `Esc` 一样，也和 VCL 一样），所以改动过就要按两次。字段带 `EditMask` 时，只是经过、值和打开时一样的记录照样能离开。其余规矩同底层表格的 `goAlwaysShowEditor`，见 [grid.md](grid.md) |
 | `dgAutoSizeColumns` | 数据集每打开一次，各可见列按标题和窗口里的记录适宽一次（照 LCL）；之后用户拖过的列保持用户的宽度，到下一次打开再适宽。适出来的宽度算作列的默认宽度，不写进 `.lfm`，保存记录、刷新也不会把它改回字段的宽度。关掉这一项，列回到字段 `DisplayWidth` 给的宽度。设计器里不适宽（那里的宽度是要写进窗体的）。见第 4 节 |
 | `dgAnyButtonCanSelect` | 照收、读回，**没有效果** |
 | `dgeAutoColumns`、`dgeCheckboxColumn` | 没有设计期列时按字段自动建列；布尔字段画成勾选框 |
