@@ -162,8 +162,15 @@ type
     procedure Put(Index: Integer; const S: string); override;
     procedure PutObject(Index: Integer; AObject: TObject); override;
     procedure SetUpdateState(Updating: Boolean); override;
+    { New captions go onto the buttons there are, by position (#538): what a button carries
+      (image, hint, action, tag) stays; rows past the new count go, new rows are plain. }
+    procedure SetTextStr(const Value: string); override;
+    procedure AssignCaptions(ASource: TStrings; AObjects: Boolean);
   public
     constructor Create(AButtons: TTyButtonGroupButtons);
+    { From another TStrings (the Object Inspector's string editor, Items := ...): the captions
+      as SetTextStr puts them, and Objects[] (the buttons' Data) as TStrings.Assign does. }
+    procedure Assign(Source: TPersistent); override;
     procedure Clear; override;
     procedure Delete(Index: Integer); override;
     procedure Insert(Index: Integer; const S: string); override;
@@ -956,6 +963,55 @@ end;
 procedure TTyButtonGroupCaptions.SetUpdateState(Updating: Boolean);
 begin
   if Updating then FButtons.BeginUpdate else FButtons.EndUpdate;
+end;
+
+procedure TTyButtonGroupCaptions.AssignCaptions(ASource: TStrings; AObjects: Boolean);
+var
+  i: Integer;
+  b: TTyButtonGroupButton;
+begin
+  FButtons.BeginUpdate;
+  try
+    while FButtons.Count > ASource.Count do
+      FButtons.Delete(FButtons.Count - 1);
+    for i := 0 to ASource.Count - 1 do
+    begin
+      if i < FButtons.Count then
+        b := FButtons[i]
+      else
+      begin
+        b := FButtons.Add;
+        b.FCaption := ASource[i];
+      end;
+      { Only a caption that changes is written: one the button's action gave it stays linked. }
+      if b.Caption <> ASource[i] then b.Caption := ASource[i];
+      if AObjects then b.Data := Pointer(ASource.Objects[i]);
+    end;
+  finally
+    FButtons.EndUpdate;
+  end;
+end;
+
+procedure TTyButtonGroupCaptions.SetTextStr(const Value: string);
+var
+  L: TStringList;
+begin
+  L := TStringList.Create;
+  try
+    L.Text := Value;
+    AssignCaptions(L, False);
+  finally
+    L.Free;
+  end;
+end;
+
+procedure TTyButtonGroupCaptions.Assign(Source: TPersistent);
+begin
+  if Source = Self then Exit;
+  if Source is TStrings then
+    AssignCaptions(TStrings(Source), True)
+  else
+    inherited Assign(Source);
 end;
 
 procedure TTyButtonGroupCaptions.Clear;

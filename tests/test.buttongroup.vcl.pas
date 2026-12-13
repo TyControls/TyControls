@@ -83,6 +83,7 @@ type
     procedure TestPressedLookOnlyOnCommandButtons;
     procedure TestLostCaptureEndsTheDrag;
     procedure TestStaleDragIsNotReplayed;
+    procedure TestItemsAssignKeepsTheButtons;
   end;
 
 implementation
@@ -908,6 +909,46 @@ begin
   G.Up(120, 15);
   AssertEquals('order kept', 'a', G.Items[0]);
   AssertEquals('nothing told', '', FReorder);
+end;
+
+{ #538. Red when assigning captions to Items (the Object Inspector's string editor, Text,
+  Assign) drops the image, hint, tag or action of the buttons that stay. }
+procedure TButtonGroupVclTest.TestItemsAssignKeepsTheButtons;
+var
+  G: TVclGroup;
+  SL: TStringList;
+  A: TAction;
+begin
+  G := NewGroup(240, 30, ['a', 'b', 'c']);
+  A := TAction.Create(FForm);
+  A.Caption := 'a';
+  G.Buttons[0].Action := A;
+  G.Buttons[1].Hint := 'bee';
+  G.Buttons[1].ImageIndex := 2;
+  G.Buttons[1].Tag := 7;
+  G.Buttons[2].Hint := 'sea';
+  SL := TStringList.Create;
+  try
+    SL.Text := 'A'#10'B';
+    G.Items.Assign(SL);
+  finally
+    SL.Free;
+  end;
+  AssertEquals('one row fewer', 2, G.Buttons.Count);
+  AssertEquals('A', G.Buttons[0].Caption);
+  AssertEquals('B', G.Buttons[1].Caption);
+  AssertTrue('the action stays', G.Buttons[0].Action = A);
+  AssertEquals('the hint stays', 'bee', G.Buttons[1].Hint);
+  AssertEquals('the image stays', 2, G.Buttons[1].ImageIndex);
+  AssertEquals('the tag stays', 7, G.Buttons[1].Tag);
+  G.Items.Text := 'x'#10'y'#10'z';
+  AssertEquals('a row more', 3, G.Buttons.Count);
+  AssertEquals('Text keeps them too', 'bee', G.Buttons[1].Hint);
+  AssertEquals('y', G.Buttons[1].Caption);
+  AssertEquals('the new row is plain', '', G.Buttons[2].Hint);
+  AssertEquals('z', G.Buttons[2].Caption);
+  G.Items.Clear;
+  AssertEquals('Clear still clears', 0, G.Buttons.Count);
 end;
 
 initialization
