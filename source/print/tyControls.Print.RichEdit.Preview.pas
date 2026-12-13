@@ -10,7 +10,8 @@ interface
 
 uses
   Classes, SysUtils, Types, Graphics, Dialogs, PrintersDlgs, BGRABitmap, tyControls.Component,
-  tyControls.RichEdit, tyControls.Painter,
+  tyControls.RichEdit, tyControls.Painter, tyControls.Dialogs, tyControls.TyLabel,
+  tyControls.Button, tyControls.SpinEdit, tyControls.ScrollBox, tyControls.GlyphButtons,
   tyControls.Dialogs.Progress, tyControls.Print.Dialogs, tyControls.Print.RichEdit;
 
 type
@@ -32,6 +33,8 @@ type
     APageCount), also when a range is printed. }
   TTyRichPrintPageEvent = procedure(Sender: TObject; ACanvas: TCanvas;
     const ASheet: TTyRichPrintSheet; APage, APageCount: Integer) of object;
+
+  TTyRichPreviewForm = class;
 
   { Prints a rich edit: page setup, printer setup, print preview and print, with the page's
     margins kept across commands. TTyRichEditPrinter publishes it. }
@@ -70,6 +73,8 @@ type
     function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; virtual;
     { Shows PrintDialog; True when the user chose to print. }
     function ExecutePrintDialog: Boolean; virtual;
+    { The preview window Preview shows, built and not shown. }
+    function CreatePreviewForm: TTyRichPreviewForm; virtual;
     { Asks for the range in PrintDialog and prints APages (laid out for ASheet), laid out
       again when the dialog changed the paper. ACurrent: the page the preview shows, 0 for
       the caret's - "Current page" prints the page that holds its start after any reflow.
@@ -124,13 +129,74 @@ type
     property OnDrawPage;
   end;
 
+  { The same paper, shadow and margin geometry as the page setup dialog.
+    Cache only the visible page, at its display size. }
+  TTyRichPreviewPaper = class(TTyPagePreview)
+  private
+    FImage: TBGRABitmap;
+    procedure ReceivePage(ANumber: Integer; APage: TBGRABitmap);
+  protected
+    procedure Paint; override;
+  public
+    destructor Destroy; override;
+    procedure Display(APages: TTyRichPrintPages; ANumber: Integer);
+  end;
+
+  { How the preview sizes the page: the whole page, its width, or a percentage. }
+  TTyRichPreviewZoom = (rpzPage, rpzWidth, rpzPercent);
+
+  TTyRichPreviewForm = class(TTyDialog)
+  private
+    FJob: TTyCustomRichEditPrinter;
+    FSheet: TTyRichPrintSheet;
+    FPages: TTyRichPrintPages;
+    FBox: TTyScrollBox;
+    FPaper: TTyRichPreviewPaper;
+    FPrev, FNext, FMinus, FPlus: TTyGlyphButton;
+    FNumber: TTySpinEdit;
+    FTotal, FInfo: TTyLabel;
+    FZoom, FFitPage, FFitWidth, FSetup, FPrinter, FPrint: TTyButton;
+    FMode: TTyRichPreviewZoom;
+    FPaperDirty: Boolean;
+    FPercent, FCurrent: Integer;
+    FUpdating: Boolean;
+    procedure Command(Sender: TObject);
+    procedure PageChanged(Sender: TObject);
+    procedure Wheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
+      MousePos: TPoint; var Handled: Boolean);
+    procedure SizePaper;
+    function GetPageCount: Integer;
+    function GetPageImage: TBGRABitmap;
+  protected
+    procedure LayoutContent; override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+  public
+    constructor CreateFor(AJob: TTyCustomRichEditPrinter);
+    destructor Destroy; override;
+    { Lays the pages out again: after the page setup or the printer changed. }
+    procedure RefreshPages;
+    procedure GoToPage(ANumber: Integer);
+    { ADelta percent larger or smaller; 0: 100 %. }
+    procedure ChangeZoom(ADelta: Integer);
+    procedure SetZoomMode(AMode: TTyRichPreviewZoom);
+    property CurrentPage: Integer read FCurrent;
+    property PageCount: Integer read GetPageCount;
+    property ZoomMode: TTyRichPreviewZoom read FMode;
+    property ZoomPercent: Integer read FPercent;
+    { The page as the preview shows it (its display size); nil before the first. }
+    property PageImage: TBGRABitmap read GetPageImage;
+    property PreviousButton: TTyGlyphButton read FPrev;
+    property NextButton: TTyGlyphButton read FNext;
+    property PrintButton: TTyButton read FPrint;
+    property PageSetupButton: TTyButton read FSetup;
+    property PrinterButton: TTyButton read FPrinter;
+  end;
+
 implementation
 
 uses
   Math, Controls, Forms, LCLType, Printers, OSPrinters,
-  BGRABitmapTypes, tyControls.Dialogs, tyControls.TyLabel, tyControls.Button,
-  tyControls.SpinEdit, tyControls.ScrollBox, tyControls.GlyphButtons,
-  tyControls.StrConsts, tyControls.Print.StrConsts;
+  BGRABitmapTypes, tyControls.StrConsts, tyControls.Print.StrConsts;
 
 constructor TTyCustomRichEditPrinter.Create(AOwner: TComponent);
 begin
@@ -458,6 +524,11 @@ begin
   Result := not FProgress.Cancelled;
 end;
 
+function TTyCustomRichEditPrinter.CreatePreviewForm: TTyRichPreviewForm;
+begin
+  Result := TTyRichPreviewForm.CreateFor(Self);
+end;
+
 function TTyCustomRichEditPrinter.ExecutePrintDialog: Boolean;
 begin
   Result := FPrintDialog.Execute;
@@ -480,54 +551,7 @@ begin
   end;
 end;
 
-type
-  { The same paper, shadow and margin geometry as the page setup dialog.
-    Cache only the visible page, at its display size. }
-  TPreviewPaper = class(TTyPagePreview)
-  private
-    FImage: TBGRABitmap;
-    procedure ReceivePage(ANumber: Integer; APage: TBGRABitmap);
-  protected
-    procedure Paint; override;
-  public
-    destructor Destroy; override;
-    procedure Display(APages: TTyRichPrintPages; ANumber: Integer);
-  end;
-
-  TZoomMode = (zmPage, zmWidth, zmPercent);
-
-  TRichPreview = class(TTyDialog)
-  private
-    FJob: TTyCustomRichEditPrinter;
-    FSheet: TTyRichPrintSheet;
-    FPages: TTyRichPrintPages;
-    FBox: TTyScrollBox;
-    FPaper: TPreviewPaper;
-    FPrev, FNext, FMinus, FPlus: TTyGlyphButton;
-    FNumber: TTySpinEdit;
-    FTotal, FInfo: TTyLabel;
-    FZoom, FFitPage, FFitWidth, FSetup, FPrinter, FPrint: TTyButton;
-    FMode: TZoomMode;
-    FPaperDirty: Boolean;
-    FPercent, FCurrent: Integer;
-    FUpdating: Boolean;
-    procedure Command(Sender: TObject);
-    procedure PageChanged(Sender: TObject);
-    procedure Wheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
-      MousePos: TPoint; var Handled: Boolean);
-    procedure GoToPage(ANumber: Integer);
-    procedure ChangeZoom(ADelta: Integer);
-    procedure SizePaper;
-    procedure RefreshPages;
-  protected
-    procedure LayoutContent; override;
-    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
-  public
-    constructor CreateFor(AJob: TTyCustomRichEditPrinter);
-    destructor Destroy; override;
-  end;
-
-procedure TPreviewPaper.ReceivePage(ANumber: Integer; APage: TBGRABitmap);
+procedure TTyRichPreviewPaper.ReceivePage(ANumber: Integer; APage: TBGRABitmap);
 var
   r: TRect;
 begin
@@ -536,26 +560,26 @@ begin
   FImage := APage.Resample(Max(1, r.Width), Max(1, r.Height), rmFineResample) as TBGRABitmap;
 end;
 
-procedure TPreviewPaper.Display(APages: TTyRichPrintPages; ANumber: Integer);
+procedure TTyRichPreviewPaper.Display(APages: TTyRichPrintPages; ANumber: Integer);
 begin
   FreeAndNil(FImage);
   APages.Render(ANumber, ANumber, @ReceivePage);
   Invalidate;
 end;
 
-procedure TPreviewPaper.Paint;
+procedure TTyRichPreviewPaper.Paint;
 begin
   inherited Paint;
   if FImage <> nil then FImage.Draw(Canvas, PageRect, True);
 end;
 
-destructor TPreviewPaper.Destroy;
+destructor TTyRichPreviewPaper.Destroy;
 begin
   FImage.Free;
   inherited Destroy;
 end;
 
-constructor TRichPreview.CreateFor(AJob: TTyCustomRichEditPrinter);
+constructor TTyRichPreviewForm.CreateFor(AJob: TTyCustomRichEditPrinter);
   function ToolButton(AKind: TTyGlyphKind; const AHint: string;
     const ACaption: string = ''): TTyGlyphButton;
   begin
@@ -615,7 +639,7 @@ begin
   FBox.OnMouseWheel := @Wheel;
   FBox.VertScrollBar.Increment := Px(48);
   FBox.StyleOverride := 'background: var(--surface-sunk); border-radius: 0;';
-  FPaper := TPreviewPaper.Create(Self);
+  FPaper := TTyRichPreviewPaper.Create(Self);
   FPaper.Parent := FBox;
   FPaper.DrawsContent := False;
 
@@ -638,13 +662,13 @@ begin
   RefreshPages;
 end;
 
-destructor TRichPreview.Destroy;
+destructor TTyRichPreviewForm.Destroy;
 begin
   FreeAndNil(FPages);
   inherited Destroy;
 end;
 
-procedure TRichPreview.RefreshPages;
+procedure TTyRichPreviewForm.RefreshPages;
 var
   settings: TTyRichPrintSheet;
   pages: TTyRichPrintPages;
@@ -696,7 +720,7 @@ begin
   LayoutContent;
 end;
 
-procedure TRichPreview.LayoutContent;
+procedure TTyRichPreviewForm.LayoutContent;
 var
   r: TRect;
   x, y, h, gap, right: Integer;
@@ -756,7 +780,7 @@ begin
   end;
 end;
 
-procedure TRichPreview.SizePaper;
+procedure TTyRichPreviewForm.SizePaper;
 var
   w, h, pad, vw, vh, x, y: Integer;
   scale, base, limit: Double;
@@ -768,9 +792,9 @@ begin
   vh := Max(1, FBox.Height - 2 * pad);
   base := Px(96) / FSheet.PPI;
   case FMode of
-    zmPage: scale := Min(vw / FSheet.Width, vh / FSheet.Height);
-    zmWidth: scale := Max(1, vw - Px(18)) / FSheet.Width;
-    zmPercent: scale := base * FPercent / 100;
+    rpzPage: scale := Min(vw / FSheet.Width, vh / FSheet.Height);
+    rpzWidth: scale := Max(1, vw - Px(18)) / FSheet.Width;
+    rpzPercent: scale := base * FPercent / 100;
   end;
   { Bound the display bitmap too, especially with a plotter or a high-DPI screen. }
   limit := Sqrt((16.0 * 1024 * 1024) / FSheet.Width / FSheet.Height);
@@ -779,8 +803,8 @@ begin
   FZoom.Caption := IntToStr(FPercent) + '%';
   FMinus.Enabled := FPercent > 10;
   FPlus.Enabled := (FPercent < 300) and (scale < limit);
-  FFitPage.Down := FMode = zmPage;
-  FFitWidth.Down := FMode = zmWidth;
+  FFitPage.Down := FMode = rpzPage;
+  FFitWidth.Down := FMode = rpzWidth;
   w := Round(FSheet.Width * scale) + Px(16);
   h := Round(FSheet.Height * scale) + Px(16);
   x := Max(0, (FBox.Width - w) div 2);
@@ -798,22 +822,43 @@ begin
   end;
 end;
 
-procedure TRichPreview.PageChanged(Sender: TObject);
+function TTyRichPreviewForm.GetPageCount: Integer;
+begin
+  if FPages = nil then Result := 0 else Result := FPages.PageCount;
+end;
+
+function TTyRichPreviewForm.GetPageImage: TBGRABitmap;
+begin
+  Result := FPaper.FImage;
+end;
+
+procedure TTyRichPreviewForm.SetZoomMode(AMode: TTyRichPreviewZoom);
+begin
+  if AMode = rpzPercent then
+  begin
+    ChangeZoom(0);
+    Exit;
+  end;
+  FMode := AMode;
+  LayoutContent;
+end;
+
+procedure TTyRichPreviewForm.PageChanged(Sender: TObject);
 begin
   if not FUpdating then GoToPage(FNumber.Value);
 end;
 
-procedure TRichPreview.Wheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
+procedure TTyRichPreviewForm.Wheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
   MousePos: TPoint; var Handled: Boolean);
 begin
   if (WheelDelta = 0) or (FPages = nil) then Exit;
   if ssCtrl in Shift then ChangeZoom(10 * Sign(WheelDelta))
-  else if (FMode = zmPage) and (Shift = []) then GoToPage(FCurrent - Sign(WheelDelta))
+  else if (FMode = rpzPage) and (Shift = []) then GoToPage(FCurrent - Sign(WheelDelta))
   else Exit;  // normal scrolling in the enlarged page
   Handled := True;
 end;
 
-procedure TRichPreview.GoToPage(ANumber: Integer);
+procedure TTyRichPreviewForm.GoToPage(ANumber: Integer);
 begin
   ANumber := EnsureRange(ANumber, 1, FPages.PageCount);
   if ANumber = FCurrent then Exit;
@@ -825,15 +870,15 @@ begin
   FPaper.Display(FPages, FCurrent);
 end;
 
-procedure TRichPreview.ChangeZoom(ADelta: Integer);
+procedure TTyRichPreviewForm.ChangeZoom(ADelta: Integer);
 begin
-  FMode := zmPercent;
+  FMode := rpzPercent;
   if ADelta = 0 then FPercent := 100
   else FPercent := EnsureRange(FPercent + ADelta, 10, 300);
   LayoutContent;
 end;
 
-procedure TRichPreview.Command(Sender: TObject);
+procedure TTyRichPreviewForm.Command(Sender: TObject);
 begin
   try
     if Sender = FPrev then GoToPage(FCurrent - 1)
@@ -843,8 +888,7 @@ begin
     else if Sender = FZoom then ChangeZoom(0)
     else if (Sender = FFitPage) or (Sender = FFitWidth) then
     begin
-      if Sender = FFitPage then FMode := zmPage else FMode := zmWidth;
-      LayoutContent;
+      if Sender = FFitPage then SetZoomMode(rpzPage) else SetZoomMode(rpzWidth);
     end
     else if Sender = FSetup then
     begin
@@ -869,7 +913,7 @@ begin
   FJob.EndProgress;
 end;
 
-procedure TRichPreview.KeyDown(var Key: Word; Shift: TShiftState);
+procedure TTyRichPreviewForm.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   if Shift = [ssCtrl] then
     case Key of
@@ -903,11 +947,11 @@ end;
 
 function TTyCustomRichEditPrinter.Preview: Boolean;
 var
-  form: TRichPreview;
+  form: TTyRichPreviewForm;
 begin
   try
     try
-      form := TRichPreview.CreateFor(Self);
+      form := CreatePreviewForm;
     except
       on ETyRichPrintCancelled do Exit(False);
     end;

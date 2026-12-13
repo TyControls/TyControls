@@ -66,13 +66,42 @@ type
     procedure CopiesTheDriverCannotMake;
     procedure WidePictureIsScaledToTheBody;
     procedure PrinterListThatRaises;
+    procedure PreviewFormWithoutShowingIt;
+    procedure PreviewFormWithoutPrinter;
+    procedure PrintDialogRangeMapsToPages;
+    procedure DarkThemeStillPrintsOnWhitePaper;
+    procedure DocumentPageColourReachesThePage;
+    procedure TallerThanAPageIsSliced;
+    procedure PrintDrawsAtTheOutputRect;
   end;
 
 implementation
 
 uses
-  Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
-  tyControls.Print.StrConsts, test.print.fakeprinter, test.designregistry;
+  Math, Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
+  tyControls.Print.StrConsts, tyControls.BuiltinThemes, test.print.fakeprinter,
+  test.designregistry;
+
+{ A picture of AWidthTwips x AHeightTwips, one colour. }
+function PictureRtf(AWidthTwips, AHeightTwips: Integer; AColor: TBGRAPixel): RawByteString;
+var
+  png: TBGRABitmap;
+  st: TMemoryStream;
+  i: Integer;
+begin
+  png := TBGRABitmap.Create(2, 2, AColor);
+  st := TMemoryStream.Create;
+  try
+    png.SaveToStreamAsPng(st);
+    Result := Format('{\pict\pngblip\picw2\pich2\picwgoal%d\pichgoal%d ',
+      [AWidthTwips, AHeightTwips]);
+    for i := 0 to st.Size - 1 do Result := Result + IntToHex(PByte(st.Memory)[i], 2);
+    Result := Result + '}';
+  finally
+    st.Free;
+    png.Free;
+  end;
+end;
 
 type
   { The printer component with its seams answered: no dialog, no progress window. }
@@ -87,6 +116,7 @@ type
     Seen: string;
     function PrintShown(APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
     function PagesFor(const ASheet: TTyRichPrintSheet): TTyRichPrintPages;
+    function NewPreview: TTyRichPreviewForm;
   protected
     function NewPages(const ASheet: TTyRichPrintSheet; ASelection: Boolean): TTyRichPrintPages; override;
     function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; override;
@@ -110,6 +140,11 @@ end;
 function TProbePrinter.PrintShown(APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
 begin
   Result := PrintFrom(Sheet, APages, ACurrent);
+end;
+
+function TProbePrinter.NewPreview: TTyRichPreviewForm;
+begin
+  Result := CreatePreviewForm;
 end;
 
 function TProbePrinter.PagesFor(const ASheet: TTyRichPrintSheet): TTyRichPrintPages;
@@ -170,6 +205,7 @@ procedure TTyRichPrintTest.WholeDocumentAcrossPages;
 var
   s: TStringList;
   i: Integer;
+  scroll, caret: Int64;
 begin
   s := TStringList.Create;
   try
@@ -181,11 +217,19 @@ begin
   R.SelStart := 2;
   R.SelLength := 2;
   R.Zoom := 200;
+  R.ScrollY := 40;
+  R.Modified := False;
+  scroll := R.ScrollY;
+  caret := R.CaretIndex;
+  AssertTrue('the view scrolled', scroll > 0);
   TyRichRenderPages(R, 320, 150, 96, @Page);
   AssertTrue('the last page beyond the view', Count > 1);
   AssertEquals('no blank page', Count, InkPages);
   AssertEquals('ne', R.SelText);
   AssertEquals(200, R.Zoom);
+  AssertEquals('the scroll position stays', scroll, R.ScrollY);
+  AssertEquals('the caret stays', caret, R.CaretIndex);
+  AssertFalse('the document is not modified', R.Modified);
 end;
 
 procedure TTyRichPrintTest.Load(const ARtf: RawByteString);
@@ -1134,6 +1178,278 @@ begin
       on E: EPrinter do AssertEquals(rsPrnNoPrinter, E.Message);
     end;
   finally
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+function ManyLines(ACount: Integer): RawByteString;
+var
+  i: Integer;
+begin
+  Result := '{\rtf1{\colortbl;\red255\green0\blue0;}\fs20\sl-480\slmult0 ';
+  for i := 1 to ACount do Result := Result + 'line ' + IntToStr(i) + '\par ';
+  Result := Result + 'end}';
+end;
+
+{ The preview window built and driven without being shown. }
+procedure TTyRichPrintTest.PreviewFormWithoutShowingIt;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  form: TTyRichPreviewForm;
+  before, x, y: Integer;
+  pixel: TBGRAPixel;
+begin
+  Load(ManyLines(90));
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    job.RichEdit := R;
+    job.OnDrawPage := @MarkPage;
+    R.CaretIndex := 0;
+    form := job.NewPreview;
+    try
+      AssertFalse('never shown', form.Visible);
+      before := form.PageCount;
+      AssertTrue('several pages', before > 2);
+      AssertEquals('opens at the caret''s page', 1, form.CurrentPage);
+      AssertFalse(form.PreviousButton.Enabled);
+      AssertTrue(form.PrintButton.Enabled);
+      AssertNotNull('the page is shown', form.PageImage);
+      // the mark OnDrawPage drew, where the sheet has it
+      x := Round(165 * form.PageImage.Width / 2480);
+      y := Round(82 * form.PageImage.Height / 3508);
+      pixel := form.PageImage.GetPixel(x, y);
+      AssertTrue('the handler''s mark in the preview', (pixel.red > 150) and (pixel.green < 150));
+      form.NextButton.OnClick(form.NextButton);
+      AssertEquals('next page', 2, form.CurrentPage);
+      AssertTrue(form.PreviousButton.Enabled);
+      form.PreviousButton.OnClick(form.PreviousButton);
+      AssertEquals('previous page', 1, form.CurrentPage);
+      form.GoToPage(1000);
+      AssertEquals('the last page', before, form.CurrentPage);
+      AssertFalse(form.NextButton.Enabled);
+      AssertEquals('fit page at first', Ord(rpzPage), Ord(form.ZoomMode));
+      form.SetZoomMode(rpzWidth);
+      AssertEquals(Ord(rpzWidth), Ord(form.ZoomMode));
+      form.ChangeZoom(0);
+      AssertEquals(Ord(rpzPercent), Ord(form.ZoomMode));
+      AssertEquals(100, form.ZoomPercent);
+      form.ChangeZoom(10);
+      AssertEquals(110, form.ZoomPercent);
+      form.ChangeZoom(-1000);
+      AssertEquals('at least 10 %', 10, form.ZoomPercent);
+      // the page setup changed: three-inch top and bottom margins
+      job.MarginTop := 3 * 2540;
+      job.MarginBottom := 3 * 2540;
+      form.RefreshPages;
+      AssertTrue('laid out again', form.PageCount > before);
+      AssertEquals('stays on a page that exists', before, form.CurrentPage);
+    finally
+      form.Free;
+    end;
+    AssertFalse(R.Document.Saving);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+procedure TTyRichPrintTest.PreviewFormWithoutPrinter;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  form: TTyRichPreviewForm;
+begin
+  Load(ManyLines(10));
+  fake := NewEmptyFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    job.RichEdit := R;
+    form := job.NewPreview;
+    try
+      AssertEquals(1, form.PageCount);
+      AssertFalse('no Print without a printer', form.PrintButton.Enabled);
+      AssertFalse(form.PrinterButton.Enabled);
+      AssertFalse(form.PageSetupButton.Enabled);
+      AssertNotNull('still a preview', form.PageImage);
+    finally
+      form.Free;
+    end;
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ What the print dialog answers becomes the pages printed: all, from - to, the current page
+  (the caret's, or the one the preview shows), the selection. }
+procedure TTyRichPrintTest.PrintDialogRangeMapsToPages;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  pages: TTyRichPrintPages;
+begin
+  Load(CFourPages);
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    job.RichEdit := R;
+    job.OnDrawPage := @MarkPage;
+    job.Answer := True;
+    job.Range := prAllPages;
+    AssertTrue(job.Print);
+    AssertEquals('all', '1/4 2/4 3/4 4/4 ', Drawn);
+    Drawn := '';
+    job.Range := prPageNums;
+    job.FromPage := 2;
+    job.ToPage := 3;
+    AssertTrue(job.Print);
+    AssertEquals('from - to', '2/4 3/4 ', Drawn);
+    Drawn := '';
+    job.Range := prCurrentPage;
+    R.CaretIndex := 10;   // in "three"
+    AssertTrue(job.Print);
+    AssertEquals('the caret''s page', '3/4 ', Drawn);
+    Drawn := '';
+    pages := job.PagesFor(job.Sheet);
+    try
+      AssertTrue(job.PrintShown(pages, 2));
+    finally
+      pages.Free;
+    end;
+    AssertEquals('the page the preview shows', '2/4 ', Drawn);
+    Drawn := '';
+    R.SelStart := R.Document.Text.ParaStart(1);
+    R.SelLength := 3;
+    AssertEquals('two', R.SelText);
+    job.Range := prSelection;
+    AssertTrue(job.Print);
+    AssertEquals('the selection on its own pages', '1/1 ', Drawn);
+    job.Answer := False;
+    Drawn := '';
+    AssertFalse('the dialog cancelled', job.Print);
+    AssertEquals('', Drawn);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ #385: the theme, its dark mode, ColorMode = rcmTheme and a PaperColor tint are the view's:
+  a page is white paper with black automatic text. }
+procedure TTyRichPrintTest.DarkThemeStillPrintsOnWhitePaper;
+var
+  pages: TTyRichPrintPages;
+  x, y, darkest: Integer;
+  pixel: TBGRAPixel;
+begin
+  TyRegisterBuiltinThemes;
+  C.ThemeName := 'default';
+  C.Mode := 'dark';
+  R.ColorMode := rcmTheme;
+  R.PaperColor := $203040;
+  Load('{\rtf1\fs40 Automatic text}');
+  FPage := TBGRABitmap.Create(1, 1);
+  pages := TTyRichPrintPages.Create(R, 320, 100, 96);
+  try
+    pages.Render(1, 1, @KeepPage);
+    AssertTrue('a white ground', FPage.GetPixel(300, 90) = BGRAWhite);
+    darkest := 255;
+    for y := 0 to FPage.Height - 1 do
+      for x := 0 to FPage.Width - 1 do
+      begin
+        pixel := FPage.GetPixel(x, y);
+        darkest := Min(darkest, Max(pixel.red, Max(pixel.green, pixel.blue)));
+      end;
+    AssertTrue(Format('black text (darkest %d)', [darkest]), darkest < 60);
+  finally
+    pages.Free;
+    FreeAndNil(FPage);
+  end;
+end;
+
+procedure TTyRichPrintTest.DocumentPageColourReachesThePage;
+var
+  pages: TTyRichPrintPages;
+begin
+  Load('{\rtf1 text}');
+  R.DocumentColor := RGBToColor($C0, $FF, $C0);
+  FPage := TBGRABitmap.Create(1, 1);
+  pages := TTyRichPrintPages.Create(R, 320, 100, 96);
+  try
+    pages.Render(1, 1, @KeepPage);
+    AssertTrue('the document''s page colour', FPage.GetPixel(300, 90) = BGRA($C0, $FF, $C0));
+  finally
+    pages.Free;
+    FreeAndNil(FPage);
+  end;
+end;
+
+{ A picture, a line and a table row taller than the page are sliced, and the count agrees
+  with what Render gives. }
+procedure TTyRichPrintTest.TallerThanAPageIsSliced;
+var
+  pages: TTyRichPrintPages;
+begin
+  // 3 in high on pages 1 in high (96 px)
+  AssertEquals('a picture', 'RRR',
+    Paginate('{\rtf1 ' + PictureRtf(1440, 3 * 1440, BGRA(255, 0, 0)) + '}', 320, 96));
+  AssertEquals('a table row', 'RR',
+    Paginate(CPageHead + '\trowd\cellx3000\pard\intbl\fs20\sl-480\slmult0\cf1 ' +
+      '1\line 2\line 3\line 4\line 5\line 6\line 7\line 8\line 9\line 10\cell\row}', 320, 200));
+  Load('{\rtf1\fs800 X}');
+  pages := TTyRichPrintPages.Create(R, 320, 60, 96);
+  try
+    AssertTrue('a 400 pt line', pages.PageCount > 2);
+  finally
+    pages.Free;
+  end;
+  Paginate('{\rtf1\fs800 X}', 320, 60);
+end;
+
+{ The job draws the body at the sheet's OutputRect: with no margins at the printable area's
+  corner, with half an inch on the left 200 device pixels further (600 dpi, the device's
+  unprintable left border is 1/6 in). }
+procedure TTyRichPrintTest.PrintDrawsAtTheOutputRect;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  canvas: TMemoryPrinterCanvas;
+begin
+  Load('{\rtf1 ' + PictureRtf(288, 288, BGRA(255, 0, 0)) + '}');
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    canvas := TMemoryPrinterCanvas(fake.Canvas);
+    job.RichEdit := R;
+    job.Answer := True;
+    job.DocumentMargins := False;
+    job.MarginLeft := 0;
+    job.MarginTop := 0;
+    AssertEquals(0, job.Sheet.OutputRect.Left);
+    AssertTrue(job.Print);
+    AssertEquals('the body at the printable corner', ColorToRGB(clRed),
+      ColorToRGB(canvas.Image.Canvas.Pixels[5, 5]));
+    job.MarginLeft := 1270;
+    AssertEquals(200, job.Sheet.OutputRect.Left);
+    AssertTrue(job.Print);
+    AssertEquals('moved with the margin', ColorToRGB(clRed),
+      ColorToRGB(canvas.Image.Canvas.Pixels[205, 5]));
+    AssertEquals('white before it', ColorToRGB(clWhite),
+      ColorToRGB(canvas.Image.Canvas.Pixels[150, 5]));
+  finally
+    job.Free;
     PutBackPrinter;
     fake.Free;
   end;
