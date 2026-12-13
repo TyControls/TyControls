@@ -38,7 +38,9 @@ type
     FForm: TForm;
     FVle: TVclVle;
     FAsked: Integer;
-    procedure PickList(Sender: TObject; ARow: TTyValueRow; AValues: TStrings);
+    FAskedKey: string;
+    FAskedRow: TTyValueRow;
+    procedure PickList(Sender: TObject; const KeyName: string; Values: TStrings);
     function StreamText(AComponent: TComponent): string;
     procedure ReadText(AComponent: TComponent; const AText: string);
   protected
@@ -54,6 +56,8 @@ type
     procedure TestAMaskedRowIsTypedThroughItsMask;
     procedure TestEnterOnAnUnfilledMaskStays;
     procedure TestGetPickListGivesTheItems;
+    procedure TestGetPickListHasLclsSignature;
+    procedure TestGetPickListOnARepeatedKeyFindsItsRow;
     procedure TestATypedPickListRowTakesText;
     procedure TestATypedPickListRowStillPicks;
     procedure TestADialogRowCanBeTyped;
@@ -146,10 +150,12 @@ begin
   FVle := nil;
 end;
 
-procedure TValueListVclTest.PickList(Sender: TObject; ARow: TTyValueRow; AValues: TStrings);
+procedure TValueListVclTest.PickList(Sender: TObject; const KeyName: string; Values: TStrings);
 begin
   Inc(FAsked);
-  AValues.Add('Dyn-' + ARow.Key);
+  FAskedKey := KeyName;
+  FAskedRow := (Sender as TTyValueListEditor).SelectedRow;
+  Values.Add('Dyn-' + KeyName);
 end;
 
 function TValueListVclTest.StreamText(AComponent: TComponent): string;
@@ -362,6 +368,50 @@ begin
   AssertEquals('the event''s last', 'Dyn-Size', FVle.Dropped.Items[2]);
   FVle.Dropped.SelectItem(2);
   AssertEquals('picked from it', 'Dyn-Size', r.Value);
+end;
+
+{ #534: OnGetPickList has LCL's signature (TGetPickListEvent: Sender, const KeyName, Values) --
+  a handler written for LCL's TValueListEditor is assigned unchanged. The handler above is
+  that signature; the compiler checks it. The key the event is given is the row's. }
+procedure TValueListVclTest.TestGetPickListHasLclsSignature;
+var
+  r: TTyValueRow;
+  h: TTyGetPickListEvent;
+begin
+  h := @PickList;
+  FVle.OnGetPickList := h;
+  r := FVle.AddRow('Colour', 'red');
+  r.EditorKind := vekEnum;
+  r.EnumValues := 'red' + LineEnding + 'blue';
+  FVle.ClickValue(0);
+  AssertEquals('asked', 1, FAsked);
+  AssertEquals('with the row''s key', 'Colour', FAskedKey);
+end;
+
+{ #534: the old event passed the row; the key alone does not tell two child rows with the same
+  key apart. While the event runs the row whose list drops is the selected one. }
+procedure TValueListVclTest.TestGetPickListOnARepeatedKeyFindsItsRow;
+var
+  a, b, ca, cb: TTyValueRow;
+begin
+  a := FVle.AddRow('Front', '');
+  ca := a.AddChild('Size', 'S');
+  ca.EditorKind := vekEnum;
+  ca.EnumValues := 'S' + LineEnding + 'M';
+  a.Expanded := True;
+  b := FVle.AddRow('Back', '');
+  cb := b.AddChild('Size', 'M');
+  cb.EditorKind := vekEnum;
+  cb.EnumValues := 'S' + LineEnding + 'M';
+  b.Expanded := True;
+  FVle.UpdateRows;
+  FVle.OnGetPickList := @PickList;
+  AssertTrue('setup: the second child is shown', FVle.DisplayIndexOf(cb) > 0);
+  FVle.ClickValue(FVle.DisplayIndexOf(cb));
+  AssertEquals('asked', 1, FAsked);
+  AssertEquals('the key', 'Size', FAskedKey);
+  AssertTrue('the selected row is the one whose list drops', FAskedRow = cb);
+  AssertFalse('not the other row with that key', FAskedRow = ca);
 end;
 
 { A pick-list row with TextEditable opens as text: what is typed is written. Mutation:

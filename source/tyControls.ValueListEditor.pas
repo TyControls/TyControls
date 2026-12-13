@@ -115,10 +115,12 @@ type
     "More…". }
   TTyRowColorsEvent = procedure(Sender: TObject; ARow: TTyValueRow; AColors: TStrings) of object;
 
-  { #464 (LCL's and VCL's OnGetPickList): the items a pick-list row (vekEnum) offers, asked
-    each time its list is about to drop. AValues arrives holding the row's EnumValues; the
-    handler fills it, changes it or leaves it. }
-  TTyValueGetPickListEvent = procedure(Sender: TObject; ARow: TTyValueRow; AValues: TStrings)
+  { #464 (LCL's and VCL's OnGetPickList, #534 with their signature -- LCL's TGetPickListEvent):
+    the items a pick-list row (vekEnum) offers, asked each time its list is about to drop.
+    KeyName is the row's Key; Values arrives holding the row's EnumValues, and the handler
+    fills it, changes it or leaves it. The row itself, for keys that repeat (child rows under
+    different parents), is the editor's SelectedRow. }
+  TTyGetPickListEvent = procedure(Sender: TObject; const KeyName: string; Values: TStrings)
     of object;
 
   { Input restriction for the inline editor: vnmInteger allows only digits + a leading '-';
@@ -306,7 +308,7 @@ type
     FOnFilterRow: TTyFilterRowEvent;
     FOnGetRowColors: TTyRowColorsEvent;
     { #464 }
-    FOnGetPickList: TTyValueGetPickListEvent;
+    FOnGetPickList: TTyGetPickListEvent;
     FItemProps: TTyValueItemProps;
     FTitleCaptions: TStrings;
     FDisplayOptions: TTyValueListDisplayOptions;
@@ -726,8 +728,8 @@ type
       TTyRowColorsEvent. }
     property OnGetRowColors: TTyRowColorsEvent read FOnGetRowColors write FOnGetRowColors;
     { #464: the items a pick-list row offers, asked as its list drops -- see
-      TTyValueGetPickListEvent. }
-    property OnGetPickList: TTyValueGetPickListEvent read FOnGetPickList write FOnGetPickList;
+      TTyGetPickListEvent. }
+    property OnGetPickList: TTyGetPickListEvent read FOnGetPickList write FOnGetPickList;
   end;
 
   { TTyValueListEditor publishes TTyCustomValueListEditor's properties; everything lives in TTyCustomValueListEditor. }
@@ -2574,7 +2576,7 @@ end;
 procedure TTyCustomValueListEditor.GetRowPickList(ARow: TTyValueRow; AItems: TStrings);
 begin
   AItems.Text := StringReplace(ARow.EnumValues, LineEnding, #10, [rfReplaceAll]);
-  if Assigned(FOnGetPickList) then FOnGetPickList(Self, ARow, AItems);
+  if Assigned(FOnGetPickList) then FOnGetPickList(Self, ARow.Key, AItems);
 end;
 
 { #464: the list of a pick-list row whose text is typed too, dropped from its editor: a pick
