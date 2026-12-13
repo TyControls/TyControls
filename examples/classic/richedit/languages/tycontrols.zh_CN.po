@@ -1434,6 +1434,10 @@ msgstr "这段文字受保护。"
 msgid "The change would exceed the maximum text length."
 msgstr "修改后会超过文字长度上限。"
 
+#: tycontrols.strconsts.rsricheditdefattrsrefused
+msgid "DefAttributes has no background colour, vertical position, hidden or protected text, or raised or lowered text."
+msgstr "DefAttributes 不能带背景色、上下标、隐藏或保护属性，也不能提升或降低位置。"
+
 #: tycontrols.strconsts.rsricheditrefusedfield
 msgid "This text is a field's result (a link, a page number, a table of contents). It cannot be changed here; select the whole field to delete it."
 msgstr "这段文字是域的结果（链接、页码、目录），不能在这里修改；要删除它，请选中整个域。"

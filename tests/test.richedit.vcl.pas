@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, Types, TypInfo, fpcunit, testregistry, Graphics, LCLType, Forms,
   BGRABitmap, BGRABitmapTypes, tyControls.Controller, tyControls.RichEdit.Model,
   tyControls.RichEdit.Text, tyControls.RichEdit.Layout, tyControls.RichEdit,
-  tyControls.RichEdit.Commands, tyControls.Print.RichEdit, test.richedit.edit;
+  tyControls.RichEdit.Commands, tyControls.Print.RichEdit, tyControls.StrConsts,
+  test.richedit.edit;
 
 type
   TTyRichVclTest = class(TTestCase)
@@ -83,6 +84,7 @@ type
     procedure ProtectChangeAsksForACommitAndAMove;
     procedure ProtectChangeIsNotAskedForCode;
     procedure CtrlEnterInsertsALineWithoutWantReturns;
+    procedure DefAttributesRefusalNamesWhatItRefuses;
   end;
 
 implementation
@@ -964,6 +966,34 @@ begin
   R.ReadOnly := True;
   R.Press(VK_RETURN, [ssCtrl]);
   AssertEquals('read-only: nothing', 2, R.Lines.Count);
+end;
+
+// the message DefAttributes raises for a write it cannot hold ('' when it raised nothing)
+function DefRefusal(AEdit: TTyRichEdit; AWhich: Integer): string;
+begin
+  Result := '';
+  try
+    case AWhich of
+      0: AEdit.DefAttributes.Hidden := True;
+      1: AEdit.DefAttributes.&Protected := True;
+      2: AEdit.DefAttributes.Offset := 60;
+    end;
+  except
+    on E: ETyRichEdit do Result := E.Message;
+  end;
+end;
+
+procedure TTyRichVclTest.DefAttributesRefusalNamesWhatItRefuses;
+var
+  m: string;
+begin
+  m := DefRefusal(R, 0);
+  AssertEquals('hidden refused with the catalogued sentence', rsRichEditDefAttrsRefused, m);
+  AssertTrue('names hidden text: ' + m, Pos('hidden', LowerCase(m)) > 0);
+  AssertTrue('names protected text: ' + m, Pos('protect', LowerCase(m)) > 0);
+  AssertTrue('names raised or lowered text: ' + m, Pos('raised', LowerCase(m)) > 0);
+  AssertEquals('protected', rsRichEditDefAttrsRefused, DefRefusal(R, 1));
+  AssertEquals('offset', rsRichEditDefAttrsRefused, DefRefusal(R, 2));
 end;
 
 initialization

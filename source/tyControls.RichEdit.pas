@@ -14746,7 +14746,7 @@ begin
     ((cffProtected in AMask) and AValue.ProtectedText) or
     ((cffOffset in AMask) and (AValue.OffsetHalfPt <> 0)) or
     ((cffVertAlign in AMask) and (AValue.VertAlign <> vaNone)) then
-    raise ETyRichEdit.Create('DefAttributes has no background colour and no vertical position');
+    raise ETyRichEdit.Create(rsRichEditDefAttrsRefused);
   // the control's Font is the base (TyApplyControlFont lays it over the theme): one truth
   Font.BeginUpdate;
   try
