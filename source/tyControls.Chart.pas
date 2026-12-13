@@ -1608,12 +1608,16 @@ var
   end;
 
   function FitSize(const AText: string; AWidth: Integer): Integer;
+  var w: Integer;
   begin
     Result := TextUnit(8);
     if not (caoGroupThousands in FAxisOptions) then Exit;
-    while (Result > 1) and
-      (P.MeasureText(AText, S.FontName, Result, S.FontWeight).cx > AWidth - 2) do
+    while Result > 1 do
+    begin
+      w := P.MeasureText(AText, S.FontName, Result, S.FontWeight).cx;
+      if w <= AWidth - 2 then Break;
       Dec(Result);
+    end;
   end;
 
   function Stop(AAlpha: Byte; APosition: Single): TTyGradStop;
