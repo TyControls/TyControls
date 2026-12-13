@@ -2708,7 +2708,8 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    { An explicit name bypasses detection, including PlainText and CustomFormats.
+    { An explicit name bypasses detection, including PlainText and CustomFormats; an empty
+      name is the automatic choice, and rfCustom (which names nothing) raises ETyRichEdit.
       Streams start at their current position and are never retained. }
     procedure LoadFromFile(const AFileName: string); overload;
     procedure LoadFromFile(const AFileName, AFormatName: string); overload;
@@ -20846,14 +20847,28 @@ begin
   end;
 end;
 
+{ An application format is named: rfCustom alone says none (refused before anything is
+  touched). }
+procedure NeedNoCustom(AFormat: TTyRichFormat);
+begin
+  if AFormat = rfCustom then raise ETyRichEdit.Create(rsRichEditFormatNeedsName);
+end;
+
+// The format of a name: '' (or blanks) is the automatic choice.
+function FormatOfName(const AFormatName: string): TTyRichFormat;
+begin
+  if Trim(AFormatName) = '' then Result := rfAuto else Result := rfCustom;
+end;
+
 procedure TTyCustomRichEdit.LoadFromStream(AStream: TStream; AFormat: TTyRichFormat);
 begin
+  NeedNoCustom(AFormat);
   ReadFrom(AStream, '', AFormat, '');
 end;
 
 procedure TTyCustomRichEdit.LoadFromStream(AStream: TStream; const AFormatName: string);
 begin
-  ReadFrom(AStream, '', rfCustom, AFormatName);
+  ReadFrom(AStream, '', FormatOfName(AFormatName), AFormatName);
 end;
 
 procedure TTyCustomRichEdit.LoadFromFile(const AFileName: string);
@@ -20863,7 +20878,7 @@ end;
 
 procedure TTyCustomRichEdit.LoadFromFile(const AFileName, AFormatName: string);
 begin
-  ReadFrom(nil, AFileName, rfCustom, AFormatName);
+  ReadFrom(nil, AFileName, FormatOfName(AFormatName), AFormatName);
 end;
 
 procedure TTyCustomRichEdit.SetPlainText(const AText: string);
@@ -20977,6 +20992,8 @@ begin
   if FDoc.Incomplete then raise ETyRichEdit.Create(rsRichEditIncomplete);
   NameDocBase;
   content := TTyRichContent.Create(FDoc);
+  // the list markers the view shows (an edit renumbers; a save does not undo that)
+  content.FileMarkersBefore := FLayouter.TrustFrom;
   Inc(FSaving);
   FDoc.BeginSave;
   try
@@ -21002,34 +21019,36 @@ end;
 
 procedure TTyCustomRichEdit.SaveToStream(AStream: TStream; AFormat: TTyRichFormat);
 begin
+  NeedNoCustom(AFormat);
   WriteTo(AStream, '', AFormat, '');
 end;
 
 procedure TTyCustomRichEdit.SaveToStream(AStream: TStream; const AFormatName: string);
 begin
-  WriteTo(AStream, '', rfCustom, AFormatName);
+  WriteTo(AStream, '', FormatOfName(AFormatName), AFormatName);
 end;
 
 procedure TTyCustomRichEdit.SaveToFile(const AFileName: string; AFormat: TTyRichFormat);
 begin
+  NeedNoCustom(AFormat);
   WriteTo(nil, AFileName, AFormat, '');
 end;
 
 procedure TTyCustomRichEdit.SaveToFile(const AFileName, AFormatName: string);
 begin
-  WriteTo(nil, AFileName, rfCustom, AFormatName);
+  WriteTo(nil, AFileName, FormatOfName(AFormatName), AFormatName);
 end;
 
 procedure TTyCustomRichEdit.SaveToFile(const AFileName, AFormatName: string;
   ACheck: TTyRichFileCheck);
 begin
-  WriteTo(nil, AFileName, rfCustom, AFormatName, False, ACheck);
+  WriteTo(nil, AFileName, FormatOfName(AFormatName), AFormatName, False, ACheck);
 end;
 
 procedure TTyCustomRichEdit.ExportToFile(const AFileName, AFormatName: string;
   ACheck: TTyRichFileCheck);
 begin
-  WriteTo(nil, AFileName, rfCustom, AFormatName, True, ACheck);
+  WriteTo(nil, AFileName, FormatOfName(AFormatName), AFormatName, True, ACheck);
 end;
 
 {$IFDEF MSWINDOWS}
@@ -21203,6 +21222,7 @@ var
     FDoc.BeginSave;
     try
       content := TTyRichContent.Create(FDoc);
+      content.FileMarkersBefore := FLayouter.TrustFrom;
       context := TTyRichFormatContext.Create(Self, full, @SaveProgress);
       content.OnProgress := @context.Progress;
       writer := handler.Create;

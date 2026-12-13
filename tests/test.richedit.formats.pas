@@ -44,6 +44,8 @@ type
     procedure SaveInPlaceAfterSignature;
     procedure SaveInPlaceThroughHandlerClaimingTxt;
     procedure SaveInPlaceAfterSwitchingCustomFormatsOff;
+    procedure EmptyNameMeansAutomatic;
+    procedure CustomFormatInEnumOverloadsNeedsAName;
     {$IFDEF MSWINDOWS}
     procedure FailedReplaceKeepsTheNewContent;
     {$ENDIF}
@@ -56,7 +58,8 @@ implementation
 
 uses
   {$IFDEF UNIX} BaseUnix, {$ENDIF}
-  tyControls.RichEdit.Builder, tyControls.RichEdit.Visitor, tyControls.RichEdit.Formats;
+  tyControls.RichEdit.Builder, tyControls.RichEdit.Visitor, tyControls.RichEdit.Formats,
+  tyControls.StrConsts;
 
 {$IFDEF MSWINDOWS}
 function CreateSymbolicLinkW(Link, Target: PWideChar; Flags: LongWord): ByteBool; stdcall;
@@ -828,6 +831,71 @@ begin
   finally
     DeleteFile(another);
   end;
+end;
+
+{ A-M3: in the overloads that take a format name, '' is the automatic choice. }
+procedure TTyRichFormatsTest.EmptyNameMeansAutomatic;
+var
+  st: TStringStream;
+  exported: string;
+begin
+  R.LoadFromFile(Other, '');
+  AssertEquals('small', R.SourceFormatName);
+  AssertEquals('import new', R.Lines[0]);
+  R.SelStart := 0;
+  R.SelText := '+';
+  try R.SaveToFile(R.SourceFile, '', @RejectReplacement); Fail('refused'); except on EBadInput do ; end;
+  AssertEquals('the check ran', 1, Calls);
+  AssertEquals('new', ReadFileText(Other));
+  exported := ChangeFileExt(Doc, '.out.txt');
+  R.ExportToFile(exported, '', nil);
+  try
+    AssertEquals('+import new', ReadFileText(exported));
+  finally
+    DeleteFile(exported);
+  end;
+  AssertEquals(Other, R.SourceFile);
+  AssertTrue(R.Modified);
+  st := TStringStream.Create('');
+  try
+    R.SaveToStream(st, '');
+    AssertEquals('{\rtf', Copy(st.DataString, 1, 5));
+    st.Size := 0;
+    st.WriteString('xyz');
+    st.Position := 0;
+    R.LoadFromStream(st, '');
+    AssertEquals('text', R.SourceFormatName);
+    AssertEquals('xyz', R.Lines[0]);
+  finally
+    st.Free;
+  end;
+end;
+
+{ A-M3: rfCustom passed to an overload without a name says to name the format, before
+  anything is touched. }
+procedure TTyRichFormatsTest.CustomFormatInEnumOverloadsNeedsAName;
+var
+  s: TStringStream;
+
+  procedure Expect(const AWhat: string; E: Exception);
+  begin
+    AssertEquals(AWhat, rsRichEditFormatNeedsName, E.Message);
+  end;
+
+begin
+  Edited;
+  try R.SaveToFile(Other, rfCustom); Fail('file save'); except on E: ETyRichEdit do Expect('file save', E); end;
+  s := TStringStream.Create('abc');
+  try
+    try R.LoadFromStream(s, rfCustom); Fail('stream load'); except on E: ETyRichEdit do Expect('stream load', E); end;
+    try R.SaveToStream(s, rfCustom); Fail('stream save'); except on E: ETyRichEdit do Expect('stream save', E); end;
+    AssertEquals(Int64(0), s.Position);
+    AssertEquals('abc', s.DataString);
+  finally
+    s.Free;
+  end;
+  AssertEquals('new', ReadFileText(Other));
+  StillEdited;
 end;
 
 {$IFDEF MSWINDOWS}

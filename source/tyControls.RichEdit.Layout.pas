@@ -1200,6 +1200,9 @@ type
       load: it trusts every file list marker again (CRichListWalkParas) - set after edits
       that renumbered, it would show the file's markers beside numbers counted since. }
     property Document: TTyRichDocument read FDoc write SetDocument;
+    { The first paragraph whose file list marker is no longer shown (MaxInt: none such):
+      the ones before it show the file's marker, the rest their counted number. }
+    property TrustFrom: Integer read FTrustFrom;
     { The font a character format with no name / no size gets: the control's theme font. }
     property BaseFontName: string read FBaseFontName write SetBaseFontName;
     property BaseFontSizeHalfPt: Integer read FBaseFontSizeHalfPt write SetBaseFontSizeHalfPt;

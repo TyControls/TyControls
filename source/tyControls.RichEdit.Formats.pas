@@ -55,9 +55,11 @@ type
   TTyRichFormatHandlerClass = class of TTyRichFormatHandler;
 
 { Application formats only, indexed from zero in registration order. Names
-  are case insensitive. The empty name, 'rtf' and 'text' are reserved.
-  A new registration replaces the old class of the same name. Unregister
-  by class identity, so an old class cannot remove its replacement. }
+  are case insensitive. The empty name, 'rtf' and 'text' are reserved: such a
+  class is refused with ETyRichEdit. A new class replaces the old class of the
+  same name; a class registered again keeps its place. An extension written
+  without its dot ('md') is taken as '.md'. Unregister by class identity, so
+  an old class cannot remove its replacement. }
 procedure TyRegisterRichFormat(AClass: TTyRichFormatHandlerClass);
 procedure TyUnregisterRichFormat(AClass: TTyRichFormatHandlerClass);
 function TyRichFormatCount: Integer;
@@ -135,13 +137,20 @@ begin
   Result := True;
 end;
 
+{ One entry of Extensions as it is matched: trimmed, with its dot ('md' is '.md'). }
+function ExtensionEntry(const AEntry: string): string;
+begin
+  Result := Trim(AEntry);
+  if (Result <> '') and (Result[1] <> '.') then Result := '.' + Result;
+end;
+
 function MatchesExtension(const AExt, AExtensions: string): Boolean;
 var
   ext: string;
 begin
   if AExt <> '' then
     for ext in SplitString(AExtensions, ';') do
-      if SameText(AExt, Trim(ext)) then Exit(True);
+      if SameText(AExt, ExtensionEntry(ext)) then Exit(True);
   Result := False;
 end;
 
@@ -167,10 +176,14 @@ end;
 procedure TyRegisterRichFormat(AClass: TTyRichFormatHandlerClass);
 var
   name: string;
+  handler: TTyRichFormatHandlerClass;
 begin
   if AClass = nil then Exit;
   name := Trim(AClass.Name);
-  if (name = '') or SameText(name, 'rtf') or SameText(name, 'text') then Exit;
+  if (name = '') or SameText(name, 'rtf') or SameText(name, 'text') then
+    raise ETyRichEdit.CreateFmt(rsRichFormatBadName, [AClass.Name]);
+  for handler in Handlers do
+    if handler = AClass then Exit;
   TyUnregisterRichFormat(TyFindRichFormat(name));
   SetLength(Handlers, Length(Handlers) + 1);
   Handlers[High(Handlers)] := AClass;
@@ -268,7 +281,7 @@ begin
     if (Trim(ext) <> '') and (Pos('|', ext) = 0) then
     begin
       if Result <> '' then Result := Result + ';';
-      Result := Result + '*' + Trim(ext);
+      Result := Result + '*' + ExtensionEntry(ext);
     end;
 end;
 

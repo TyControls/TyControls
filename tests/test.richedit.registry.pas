@@ -22,6 +22,8 @@ type
   published
     procedure TestReplacementAndUnregister;
     procedure TestBuiltInNamesAreReserved;
+    procedure TestSameClassKeepsItsPlace;
+    procedure TestExtensionWithoutDot;
     procedure TestBuiltInExtensionsOnLoadAndSave;
     procedure TestHandlerDefaults;
     procedure TestSniffAnswersAndOrder;
@@ -83,6 +85,16 @@ type
 
   TTextName = class(TNotesFormat)
     class function Name: string; override;
+  end;
+
+  TEmptyName = class(TNotesFormat)
+    class function Name: string; override;
+  end;
+
+  // Extensions written without their dot, one with spaces around it.
+  TBareExtFormat = class(TNotesFormat)
+    class function Name: string; override;
+    class function Extensions: string; override;
   end;
 
 class function TNotesFormat.Name: string;
@@ -185,6 +197,21 @@ begin
   Result := 'TEXT';
 end;
 
+class function TEmptyName.Name: string;
+begin
+  Result := ' ';
+end;
+
+class function TBareExtFormat.Name: string;
+begin
+  Result := 'test-bare';
+end;
+
+class function TBareExtFormat.Extensions: string;
+begin
+  Result := 'tbare; tbares ';
+end;
+
 procedure TTyRichRegistryTest.TearDown;
 begin
   TyUnregisterRichFormat(TNotesFormat);
@@ -194,6 +221,8 @@ begin
   TyUnregisterRichFormat(TExportFormat);
   TyUnregisterRichFormat(TRtfName);
   TyUnregisterRichFormat(TTextName);
+  TyUnregisterRichFormat(TEmptyName);
+  TyUnregisterRichFormat(TBareExtFormat);
   inherited TearDown;
 end;
 
@@ -224,17 +253,70 @@ begin
   AssertTrue(TyRichFormats(-1) = nil);
 end;
 
+{ An empty or reserved name is a mistake of the application: refused with ETyRichEdit,
+  nothing registered. }
 procedure TTyRichRegistryTest.TestBuiltInNamesAreReserved;
 var
   n: Integer;
+
+  procedure Refused(AClass: TTyRichFormatHandlerClass);
+  begin
+    try
+      TyRegisterRichFormat(AClass);
+      Fail('registered "' + AClass.Name + '"');
+    except
+      on ETyRichEdit do ;
+    end;
+  end;
+
 begin
   n := TyRichFormatCount;
-  TyRegisterRichFormat(TRtfName);
-  TyRegisterRichFormat(TTextName);
+  Refused(TRtfName);
+  Refused(TTextName);
+  Refused(TEmptyName);
   AssertEquals(n, TyRichFormatCount);
   AssertTrue(TyFindRichFormat('rtf') = nil);
   AssertTrue(TyFindRichFormat('text') = nil);
   AssertTrue(TyRichFormatFor('file.tnote', nil) = nil);
+end;
+
+{ Registering a class that is already registered changes nothing, its place included. }
+procedure TTyRichRegistryTest.TestSameClassKeepsItsPlace;
+var
+  n: Integer;
+begin
+  n := TyRichFormatCount;
+  TyRegisterRichFormat(TNotesFormat);
+  TyRegisterRichFormat(TTaggedFormat);
+  TyRegisterRichFormat(TNotesFormat);
+  AssertEquals(n + 2, TyRichFormatCount);
+  AssertTrue('kept its place', TyRichFormats(n) = TNotesFormat);
+  AssertTrue(TyRichFormats(n + 1) = TTaggedFormat);
+  AssertTrue('still behind the newer one', TyRichFormatFor('a.tnote', nil) = TTaggedFormat);
+end;
+
+{ 'tbare' is taken as '.tbare': on load, on save and in the filter. }
+procedure TTyRichRegistryTest.TestExtensionWithoutDot;
+var
+  specs: TTyFsFilterSpecArray;
+  spec: TTyFsFilterSpec;
+  found: Boolean;
+begin
+  TyRegisterRichFormat(TBareExtFormat);
+  AssertTrue('load', TyRichFormatFor('a.TBare', nil) = TBareExtFormat);
+  AssertTrue('second', TyRichFormatFor('a.tbares', nil) = TBareExtFormat);
+  AssertTrue('save', TyRichFormatForSave('a.tbare') = TBareExtFormat);
+  AssertEquals(Ord(rsnMaybe), Ord(TBareExtFormat.Sniff(nil, 'a.tbare')));
+  AssertTrue('not a suffix match', TyRichFormatFor('atbare', nil) = nil);
+  found := False;
+  specs := TyFsParseFilter(TyRichFormatFilter(True));
+  for spec in specs do
+    if Pos('test-bare', spec.Caption) > 0 then
+    begin
+      found := True;
+      AssertEquals('*.tbare;*.tbares', spec.Patterns);
+    end;
+  AssertTrue('in the save filter', found);
 end;
 
 { By extension alone, a new .rtf or .txt file is the built-ins' on save. A file that a

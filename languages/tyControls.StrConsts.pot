@@ -1475,6 +1475,10 @@ msgstr ""
 msgid "The file %s cannot be written; it was left as it was."
 msgstr ""
 
+#: tycontrols.strconsts.rsricheditformatneedsname
+msgid "An application format is chosen by its name: pass the format's name instead of rfCustom."
+msgstr ""
+
 #: tycontrols.strconsts.rsricheditincomplete
 msgid "The document was not loaded completely, so it cannot be saved."
 msgstr ""
@@ -1709,6 +1713,16 @@ msgstr ""
 
 #: tycontrols.strconsts.rsricheditreplaceinedit
 msgid "The document cannot be replaced between BeginEdit and EndEdit: the block is one undo step, and a new content has no undo."
+msgstr ""
+
+#: tycontrols.strconsts.rsricheditreplacekept
+#, object-pascal-format
+msgid "The file %s could not be replaced and is gone; the new content was kept in %s."
+msgstr ""
+
+#: tycontrols.strconsts.rsrichformatbadname
+#, object-pascal-format
+msgid "A file format cannot be registered under the name \"%s\": the name must not be empty, \"rtf\" or \"text\"."
 msgstr ""
 
 #: tycontrols.strconsts.rsrichformatcannotload

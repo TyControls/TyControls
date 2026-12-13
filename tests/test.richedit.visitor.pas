@@ -83,6 +83,7 @@ type
     procedure TestDocumentSettings;
     procedure TestBuilderMirror;
     procedure TestMirrorCopiesEveryPictureAsItIs;
+    procedure TestFileMarkersAfterAnEditAndASave;
     procedure TestMirrorOfASelectedCell;
     procedure TestMirrorStartsAtTheSelectedNumber;
     procedure TestSpanAcrossEveryRow;
@@ -719,6 +720,49 @@ begin
     '0100000084000000deadbeefdeadbeefcafebabecafebabe0e000000140000000000000010000000}');
   Check('WMF', '{\pict\wmetafile8\picw100\pich100\picwgoal600\pichgoal600 ' +
     '010009000003deadbeef0000cafebabe00000300000000000000}');
+end;
+
+{ A-M4: ListMarker is the file's marker only while the control would show it. Deleting the
+  first item of "1. 2. 3." renumbers the rest; a save does not bring the old markers back. }
+procedure TTyRichVisitorTest.TestFileMarkersAfterAnEditAndASave;
+var
+  rich: TTyRichEdit;
+  stream: TStringStream;
+  path: string;
+  g: TGUID;
+
+  function Markers: string;
+  begin
+    V.Markers := '';
+    rich.WalkContent(V);
+    Result := V.Markers;
+  end;
+
+begin
+  rich := TTyRichEdit.Create(nil);
+  { as WordPad writes a list (the paragraphs after the first keep its \pn), with markers of the
+    file's own that differ from the control's ("1)" where the control makes "1.") }
+  stream := TStringStream.Create('{\rtf1\ansi' +
+    '\pard{\pntext 1)\tab}{\*\pn\pnlvlbody\pnindent0\pnstart1\pndec{\pntxta.}}' +
+    '\fi-360\li720 one\par{\pntext 2)\tab}two\par{\pntext 3)\tab}three}');
+  CreateGUID(g);
+  path := IncludeTrailingPathDelimiter(GetTempDir(False)) + GUIDToString(g) + '.rtf';
+  try
+    rich.LoadFromStream(stream, rfRtf);
+    AssertEquals('the file''s markers', '1=1)/2=2)/3=3)/', Markers);
+    rich.SelStart := 0;
+    rich.SelLength := Length('one') + 1;
+    rich.SelText := '';
+    AssertEquals('two', rich.Lines[0]);
+    AssertEquals('renumbered after the edit', '1=1./2=2./', Markers);
+    rich.SaveToFile(path);
+    AssertFalse(rich.Modified);
+    AssertEquals('still after the save', '1=1./2=2./', Markers);
+  finally
+    stream.Free;
+    rich.Free;
+    DeleteFile(path);
+  end;
 end;
 
 procedure TTyRichVisitorTest.TestMirrorOfASelectedCell;

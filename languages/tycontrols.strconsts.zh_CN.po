@@ -1342,10 +1342,19 @@ msgstr "无法写入文件 %s,原文件保持不变。"
 msgid "Unknown or unsupported document format \"%s\"."
 msgstr "未注册或不支持的文档格式“%s”。"
 
+#: tycontrols.strconsts.rsricheditformatneedsname
+msgid "An application format is chosen by its name: pass the format's name instead of rfCustom."
+msgstr "应用程序注册的格式要按名称指定：请传入格式名，不要传 rfCustom。"
+
 #: tycontrols.strconsts.rsricheditreplacekept
 #, object-pascal-format
 msgid "The file %s could not be replaced and is gone; the new content was kept in %s."
 msgstr "无法替换文件 %s,原文件已不存在；新内容保存在 %s 中。"
+
+#: tycontrols.strconsts.rsrichformatbadname
+#, object-pascal-format
+msgid "A file format cannot be registered under the name \"%s\": the name must not be empty, \"rtf\" or \"text\"."
+msgstr "不能以“%s”为名注册文件格式：名称不能为空，也不能是“rtf”或“text”。"
 
 #: tycontrols.strconsts.rsrichformatcannotload
 #, object-pascal-format

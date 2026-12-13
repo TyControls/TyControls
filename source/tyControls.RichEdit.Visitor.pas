@@ -119,6 +119,7 @@ type
   private
     FDocument: TTyRichDocument;
     FOnProgress: TTyRichWalkProgress;
+    FMarkersBefore: Integer;
   public
     constructor Create(ADocument: TTyRichDocument);
     procedure Walk(AVisitor: TTyRichVisitor);
@@ -127,6 +128,10 @@ type
     procedure WalkRange(AFrom, ALength: TTyRichPos; AVisitor: TTyRichVisitor);
     function ParagraphCount: Integer;
     property OnProgress: TTyRichWalkProgress read FOnProgress write FOnProgress;
+    { ListMarker gives a paragraph's file marker (Word's {\listtext}) only before this
+      paragraph; from it on the counted marker. A control's walk sets it to what its view
+      shows; -1 (the default): the file's markers while the document is unmodified. }
+    property FileMarkersBefore: Integer read FMarkersBefore write FMarkersBefore;
   end;
 
   TTyRichBuilderVisitor = class(TTyRichVisitor)
@@ -375,6 +380,9 @@ type
     FOriginalCols: array of TTyRichEdges;
     FSelectedFirst: Integer;
     FEarlier: array of TTyRichGridCell;
+    FMarkersBefore: Integer;
+    // the file's list marker of paragraph AIndex is not what is shown (FileMarkersBefore)
+    function FileMarkerGone(AIndex: Integer): Boolean;
     procedure ExpandCells;
     procedure FindOwners(AFirstCell, ALastCell: TTyRichCell);
     function Selected(AIndex: Integer; ACell: TTyRichCell): Boolean;
@@ -984,6 +992,12 @@ begin
   if Assigned(FProgress) and not FProgress(ADone, FLast - FFirst + 1) then Abort;
 end;
 
+function TContentWalk.FileMarkerGone(AIndex: Integer): Boolean;
+begin
+  if FMarkersBefore >= 0 then Result := AIndex >= FMarkersBefore
+  else Result := FDoc.Modified;
+end;
+
 procedure TContentWalk.Paragraph(AIndex: Integer; AData: Pointer; AText: PByte;
   ALen: PtrInt; var AContinue: Boolean);
 var
@@ -1011,7 +1025,7 @@ begin
     try
       if VisitCell(AIndex, cell) then
       begin
-        if (marker <> '') and FDoc.Modified then marker := '';
+        if (marker <> '') and FileMarkerGone(AIndex) then marker := '';
         first := 0;
         stop := High(TTyRichPos);
         if AIndex = FFirst then first := FFrom;
@@ -1034,6 +1048,7 @@ procedure TContentWalk.Run(AContent: TTyRichContent; AVisitor: TTyRichVisitor;
   AWhole: Boolean; AFrom, ALength: TTyRichPos);
 begin
   FDoc := AContent.FDocument;
+  FMarkersBefore := AContent.FileMarkersBefore;
   FProgress := AContent.OnProgress;
   FVisitor := AVisitor;
   FWhole := AWhole;
@@ -1059,6 +1074,7 @@ constructor TTyRichContent.Create(ADocument: TTyRichDocument);
 begin
   inherited Create;
   FDocument := ADocument;
+  FMarkersBefore := -1;
 end;
 
 function TTyRichContent.ParagraphCount: Integer;

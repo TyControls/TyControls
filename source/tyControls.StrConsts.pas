@@ -464,7 +464,9 @@ resourcestring
   rsRichFormatRtf = 'Rich text';
   rsRichFormatText = 'Text';
   rsRichEditBadFormat     = 'Unknown or unsupported document format "%s".';
+  rsRichEditFormatNeedsName = 'An application format is chosen by its name: pass the format''s name instead of rfCustom.';
   rsRichEditReplaceKept   = 'The file %s could not be replaced and is gone; the new content was kept in %s.';
+  rsRichFormatBadName     = 'A file format cannot be registered under the name "%s": the name must not be empty, "rtf" or "text".';
   rsRichEditCannotWrite   = 'The file %s cannot be written; it was left as it was.';
   rsRichEditBusy          = 'The document cannot be replaced now: it is being loaded or saved.';
   rsRichEditReplaceInEdit = 'The document cannot be replaced between BeginEdit and EndEdit: the block is one undo step, and a new content has no undo.';
