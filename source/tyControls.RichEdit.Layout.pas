@@ -4052,6 +4052,8 @@ var
                 kind := cls;
               end;
             end;
+          // inside the word it is in (a joiner, a middle dot, a soft hyphen); no word alone
+          4: if start < 0 then FinishWord(b, pos);
           // inside a word of a spaced script: waits for the next character
           3: if (start >= 0) and (kind = 1) then
             begin

@@ -813,6 +813,10 @@ type
     FAutoHeight: Boolean;
     FOnContentSizeChange: TNotifyEvent;
     FSizeCall: TTyRichQueuedCall;
+    { OnSpellCheck raised during a paint: the exception (kept, FSpellError) is reported after
+      the paint, from this queued call (ReportSpellFailure). }
+    FSpellCall: TTyRichQueuedCall;
+    FSpellError: TObject;
     FReportedW, FReportedH: Integer;
     FSizingSelf: Boolean;
     FPressNoFocus: Boolean;
@@ -1734,6 +1738,7 @@ type
     procedure SetMaxLength(AValue: Integer);
     procedure SetOnSpellCheck(AValue: TTyRichSpellCheckEvent);
     procedure SpellCheckWord(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
+    procedure ReportSpellFailure;
     function ProtectGate(APos, ALen: TTyRichPos): Boolean;
     function UserProtectAllowed(APos, ALen: TTyRichPos): Boolean;
     procedure ForgetProtectAnswer;
@@ -4947,6 +4952,7 @@ begin
   FFindSlice := CRichFindMinStepChars;
   FFindCall := TTyRichQueuedCall.Create(Self);
   FSizeCall := TTyRichQueuedCall.Create(Self);
+  FSpellCall := TTyRichQueuedCall.Create(Self);
   {$IFDEF LCLCocoa}
   { Before the handle: LCL-Cocoa asks for it (LM_IM_COMPOSITION) inside CreateHandle. It holds
     the control as an ITyImeEditable whose _AddRef does nothing (the memo's way). }
@@ -5009,12 +5015,15 @@ begin
   if FSelCall <> nil then CancelCall(FSelCall);
   if FFindCall <> nil then CancelCall(FFindCall);
   if FSizeCall <> nil then CancelCall(FSizeCall);
+  if FSpellCall <> nil then CancelCall(FSpellCall);
+  FreeAndNil(FSpellError);
   FreeAndNil(FTurnTimer);
   FreeAndNil(FBackstop);
   FreeAndNil(FStepCall);
   FreeAndNil(FSelCall);
   FreeAndNil(FFindCall);
   FreeAndNil(FSizeCall);
+  FreeAndNil(FSpellCall);
   FreeAndNil(FBlinkTimer);
   FreeAndNil(FDragTimer);
   FreeAndNil(FTextMenu);
@@ -5201,6 +5210,20 @@ begin
   SpellingChanged;
 end;
 
+procedure TTyCustomRichEdit.ReportSpellFailure;
+var
+  e: TObject;
+begin
+  e := FSpellError;
+  FSpellError := nil;
+  if e = nil then Exit;
+  try
+    raise e;
+  except
+    Application.HandleException(Self);
+  end;
+end;
+
 procedure TTyCustomRichEdit.SpellingChanged;
 begin
   FSpellFailed := False;
@@ -5209,8 +5232,10 @@ begin
 end;
 
 { The paint's spelling query (TTyRichPaintStyle.SpellCheck): the application's handler through
-  the handler guard. One that raises is reported once (Application.HandleException) and asked
-  no more - this paint finishes without marks, the later ones too - until SpellingChanged. }
+  the handler guard. One that raises is asked no more - this paint finishes without marks, the
+  later ones too - until SpellingChanged; its exception is kept and reported once after the
+  paint, from a queued call (ReportSpellFailure: Application.HandleException), never from
+  inside the paint, where a message box would let the half drawn surface be painted again. }
 procedure TTyCustomRichEdit.SpellCheckWord(Sender: TObject; const AWord: string;
   var AMisspelled: Boolean);
 var
@@ -5232,7 +5257,11 @@ begin
     else
     begin
       FSpellFailed := True;
-      Application.HandleException(Self);
+      if FSpellError = nil then
+      begin
+        FSpellError := TObject(AcquireExceptionObject);
+        ScheduleCall(FSpellCall);
+      end;
       Exit;
     end;
   end;
@@ -19612,6 +19641,8 @@ begin
     DoSelectionChange
   else if ACall = FSizeCall then
     CheckContentSize(False)
+  else if ACall = FSpellCall then
+    ReportSpellFailure
   else if ACall = FFindCall then
     try
       PayFindOwed;

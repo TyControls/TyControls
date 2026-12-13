@@ -2359,7 +2359,10 @@ function TyRichNoSpaceScript(C: Cardinal): Boolean;
   full-width signs), the general punctuation, the Latin-1 punctuation; 1 a word character of
   a script written with spaces; 2 a word character of a script without spaces (a run of them
   is one word, apart from the words of 1 beside it); 3 an apostrophe (U+0027, U+2019), which
-  stays in a word between two characters of 1 ("isn't") and is no word anywhere else. }
+  stays in a word between two characters of 1 ("isn't") and is no word anywhere else; 4 a
+  character that is inside the word it is in and starts none - the joiners U+200C (ZWNJ, in
+  Persian spelling), U+200D, U+2060, the middle dot U+00B7 (Catalan l-dot-l), the soft
+  hyphen U+00AD. }
 function TyRichSpellClass(C: Cardinal): Integer;
 { Paragraph values alive in all documents together (for the tests that count what a document
   or its history lets go of). }
@@ -2486,6 +2489,7 @@ function TyRichSpellClass(C: Cardinal): Integer;
 begin
   case C of
     39, $2019: Exit(3);
+    $200C, $200D, $2060, $B7, $AD: Exit(4);
     // CJK symbols and punctuation (not the iteration marks, numerals and kana repeat marks)
     $3000..$3004, $3008..$3020, $3030, $303D..$303F,
     $30FB,                                  // katakana middle dot
@@ -2493,8 +2497,9 @@ begin
     $FE30..$FE4F,                           // CJK compatibility forms
     $FF01..$FF0F, $FF1A..$FF20, $FF3B..$FF40, $FF5B..$FF65,  // full-width punctuation
     $FFE0..$FFE6,                           // full-width signs
-    $2000..$2018, $201A..$206F,             // general punctuation (U+2019 above)
-    $A1, $A7, $AB, $B6, $B7, $BB, $BF:      // Latin-1 punctuation
+    // general punctuation (U+2019 and the joiners above)
+    $2000..$200B, $200E..$2018, $201A..$205F, $2061..$206F,
+    $A1, $A7, $AB, $B6, $BB, $BF:           // Latin-1 punctuation
       Exit(0);
   end;
   if TyRichWordClass(C) <> 1 then Result := 0

@@ -710,6 +710,8 @@ const
   ShiJie = #$E4#$B8#$96#$E7#$95#$8C;                    // U+4E16 U+754C
   FullComma = #$EF#$BC#$8C;                             // U+FF0C
   IdeoStop = #$E3#$80#$82;                              // U+3002
+  // U+0645 U+06CC U+200C U+062E U+0648 U+0627 U+0647 U+0645: a Persian word with a ZWNJ
+  Persian = #$D9#$85#$DB#$8C#$E2#$80#$8C#$D8#$AE#$D9#$88#$D8#$A7#$D9#$87#$D9#$85;
 
 { The words a dictionary can check: an apostrophe between letters stays in the word, the
   punctuation of the scripts without spaces ends one, and such a script's run between its
@@ -721,6 +723,11 @@ begin
   AssertEquals('I' + Apos + 'm|dogs|ok', WordsAsked('I' + Apos + 'm dogs'' ok'));
   AssertEquals('ok|' + NiHao, WordsAsked('ok' + NiHao));
   AssertEquals('quoted', WordsAsked('''quoted'''));
+  // joiners, the Catalan middle dot and the soft hyphen are inside a word
+  AssertEquals('col' + #$C2#$B7 + 'lecci' + #$C3#$B3, WordsAsked('col' + #$C2#$B7 + 'lecci' + #$C3#$B3));
+  AssertEquals(Persian, WordsAsked(Persian));
+  AssertEquals('Wort' + #$C2#$AD + 'trennung', WordsAsked('Wort' + #$C2#$AD + 'trennung'));
+  AssertEquals('a' + #$E2#$81#$A0 + 'b', WordsAsked('a' + #$E2#$81#$A0 + 'b'));
 end;
 
 procedure TTyRichVclTest.OnlyTheMisspelledWordIsMarked;
@@ -768,31 +775,44 @@ begin
   end;
 end;
 
-{ A handler that raises: reported once through the application, the paint finishes, and the
+{ A handler that raises: the paint finishes without marks, the failure is reported once
+  through the application from a queued call after the paint (never from inside it), and the
   handler is not asked again until SpellingChanged. }
+type
+  // the application's queue of calls, run without pumping any message
+  TAppQueueAccess = class(TApplication)
+  end;
+
 procedure TTyRichVclTest.ARaisingSpellCheckLetsThePaintFinish;
 var
   old: TExceptionEvent;
   pic: TBGRABitmap;
+  posts: Integer;
 begin
   R.Lines.Text := 'one two';
   old := Application.OnException;
   Application.OnException := @CatchException;
   try
     R.OnSpellCheck := @RaiseOnWord;
+    posts := R.Posts;
     pic := Paint;
     pic.Free;
-    AssertEquals('reported once', 1, FCaught);
+    AssertEquals('not reported inside the paint', 0, FCaught);
     AssertEquals('not asked again in that paint', 1, FSpellCalls);
+    AssertEquals('the report queued', posts + 1, R.Posts);
+    TAppQueueAccess(Application).ProcessAsyncCallQueue;
+    AssertEquals('reported once, after the paint', 1, FCaught);
     R.Lines.Text := 'three four';
     pic := Paint;
     pic.Free;
+    TAppQueueAccess(Application).ProcessAsyncCallQueue;
     AssertEquals('not asked in later paints', 1, FSpellCalls);
     AssertEquals('reported once only', 1, FCaught);
     R.SpellingChanged;
     pic := Paint;
     pic.Free;
     AssertEquals('asked again after SpellingChanged', 2, FSpellCalls);
+    TAppQueueAccess(Application).ProcessAsyncCallQueue;
     AssertEquals('reported again', 2, FCaught);
   finally
     Application.OnException := old;

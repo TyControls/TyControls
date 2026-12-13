@@ -96,7 +96,7 @@ begin
 end;
 ```
 
-`OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` 在绘制时检查行内的词。应用程序自行查词，返回 True 的词下方显示波浪线。回调只判断拼写，不修改控件。波浪线不进入撤销记录、RTF 和打印结果。交给回调的词按拼写的规则切分：两个字母之间的撇号(`'` 或 `’`)留在词里，所以 `isn't`、`I’m` 是一个词；中文、日文、韩文等不用空格的文字以标点分词，标点不进词，`你好，世界。` 给出 `你好` 和 `世界`；双击选词和查找的“全字匹配”仍按原来的规则。更新词典后调用 `SpellingChanged`，控件重画并重新询问。回调抛出异常时，控件交给 `Application.HandleException` 报告一次，这次绘制照常完成，之后不再询问，直到调用 `SpellingChanged` 或重新赋值事件。波浪线的颜色是主题令牌 `--richedit-spelling`(默认 `var(--danger)`)，两种外观都用它。
+`OnSpellCheck(Sender: TObject; const AWord: string; var AMisspelled: Boolean)` 在绘制时检查行内的词。应用程序自行查词，返回 True 的词下方显示波浪线。回调只判断拼写，不修改控件。波浪线不进入撤销记录、RTF 和打印结果。交给回调的词按拼写的规则切分：两个字母之间的撇号(`'` 或 `’`)留在词里，所以 `isn't`、`I’m` 是一个词；零宽不连字(U+200C，波斯文常用)、零宽连字(U+200D)、U+2060、中点(U+00B7，加泰罗尼亚文 `col·lecció`)和软连字符(U+00AD)算在词里；中文、日文、韩文等不用空格的文字以标点分词，标点不进词，`你好，世界。` 给出 `你好` 和 `世界`；双击选词和查找的“全字匹配”仍按原来的规则。更新词典后调用 `SpellingChanged`，控件重画并重新询问。回调抛出异常时，这次绘制照常完成(不画波浪线)，控件在绘制结束后通过排队的调用交给 `Application.HandleException` 报告一次，之后不再询问，直到调用 `SpellingChanged` 或重新赋值事件。波浪线的颜色是主题令牌 `--richedit-spelling`(默认 `var(--danger)`)，两种外观都用它。
 
 页面设置、打印预览和打印：把 `TTyRichEditPrinter`（组件面板 TyControls Dialogs 页，在几个打印对话框旁边）放到窗体上，设置它的 `RichEdit`，几个菜单命令就共用它的设置。在代码里创建时，`uses` 中要加入主包的 `tyControls.Print.RichEdit.Preview` 单元。
 
