@@ -104,6 +104,8 @@ type
     procedure TestAPrinterVisitedTwiceKeepsItsSettings;
     procedure TestAPrinterThatCannotBeOpenedIsReportedAndLeftAlone;
     procedure TestCancelUndoesWhatThePrintersSheetChanged;
+    procedure TestCancelForgetsTheSheetOfAPrinterFirstSelectedHere;
+    procedure TestOKKeepsTheSheetOfAPrinterFirstSelectedHere;
   end;
 
   TPageSetupFormTest = class(TTestCase)
@@ -954,6 +956,51 @@ begin
     AssertEquals('its copies', 3, FFake.Device(0).Copies);
     AssertTrue('its orientation', FFake.Device(0).Orientation = poPortrait);
     AssertEquals('the second printer''s copies', 2, FFake.Device(1).Copies);
+  finally
+    FakeHasSheet := False;
+  end;
+end;
+
+{ #548: a printer never selected before the dialog has no settings block (Windows: no DEVMODE)
+  for the form to keep. Selecting it makes one from the driver's defaults and its sheet changes
+  that; Cancel must leave it as it was -- with no settings of its own, so the next selection,
+  the application's or TySelectPrinterKeepingSettings', loads the driver's defaults again. }
+procedure TPrinterSetupFormTest.TestCancelForgetsTheSheetOfAPrinterFirstSelectedHere;
+begin
+  FakeHasSheet := True;
+  try
+    FFake.Device(2).HasSettings := False;
+    FForm := TTyPrinterSetupForm.CreateFor(nil, FFake);
+    FForm.SelectPrinter(2);
+    AssertTrue('precondition: selecting made its settings', FFake.Device(2).HasSettings);
+    FForm.PropertiesButton.Click;
+    AssertEquals('precondition: the sheet changed it', 7, FFake.Device(2).Copies);
+    FreeAndNil(FForm);
+    AssertEquals('Cancel puts the first printer back', 0, FFake.PrinterIndex);
+    AssertFalse('the third printer has no settings of its own again', FFake.Device(2).HasSettings);
+    TySelectPrinterKeepingSettings(FFake, 2);
+    AssertEquals('selected again: the driver''s copies', 1, FFake.Device(2).Copies);
+    AssertTrue('and its orientation', FFake.Device(2).Orientation = poPortrait);
+  finally
+    FakeHasSheet := False;
+  end;
+end;
+
+procedure TPrinterSetupFormTest.TestOKKeepsTheSheetOfAPrinterFirstSelectedHere;
+begin
+  FakeHasSheet := True;
+  try
+    FFake.Device(2).HasSettings := False;
+    FForm := TTyPrinterSetupForm.CreateFor(nil, FFake);
+    FForm.SelectPrinter(2);
+    FForm.PropertiesButton.Click;
+    FForm.WriteTo(nil);
+    FreeAndNil(FForm);
+    AssertEquals('OK keeps the printer', 2, FFake.PrinterIndex);
+    AssertEquals('and what its sheet set', 7, FFake.Device(2).Copies);
+    TySelectPrinterKeepingSettings(FFake, 0);
+    TySelectPrinterKeepingSettings(FFake, 2);
+    AssertEquals('which it keeps', 7, FFake.Device(2).Copies);
   finally
     FakeHasSheet := False;
   end;
