@@ -853,6 +853,9 @@ type
       so that scrolled to the end, the last row's bottom is inside the viewport. One division
       of AViewPx disagrees with the sum of rounded rows at 125/150/175/250 %. }
     function  LogicalViewHeight(AViewPx: Integer): Integer;
+    { The same measurement up from AStart (its row at the viewport's bottom): the logical
+      height of the rows from AStart up that fit in AViewPx device px. }
+    function  LogicalViewHeightFrom(AStart: PTyTreeNode; AViewPx: Integer): Integer;
     function  GetScrolledTop: Integer;
     procedure SetScrolledTop(AValue: Integer);
     function  GetScrolledLeft: Integer;
@@ -3741,10 +3744,10 @@ var
   n:       PTyTreeNode;
   accTop:  Integer;
   viewTop: Integer;      // viewport top in absolute coords = -FOffsetY (logical)
-  viewBot: Integer;      // viewport bottom in absolute coords (logical)
   viewH:   Integer;      // logical viewport height
   nodeTop: Integer;
   minOff:  Integer;
+  alignTop: Integer;     // the offset that bottom-aligns the node
 begin
   if (Node = nil) or (Node = FRoot) then Exit;
 
@@ -3768,20 +3771,25 @@ begin
   // Logical, like FOffsetY / FRangeY / NodeHeight, and below the header band.
   viewH   := NodeViewHeight;
   viewTop := -FOffsetY;
-  viewBot := viewTop + viewH;
 
   if nodeTop < viewTop then
   begin
     // Node is above the viewport — scroll up so node is at the top.
     FOffsetY := -nodeTop;
   end
-  else if nodeTop + Integer(Node^.NodeHeight) > viewBot then
-  begin
-    // Node is below the viewport — scroll down so the bottom of the node is at the bottom.
-    FOffsetY := -(nodeTop + Integer(Node^.NodeHeight) - viewH);
-  end
   else
-    Exit;   // already in view — nothing to do
+  begin
+    { #542: the offset that puts the node's bottom on the viewport's, measured up from the
+      node with the paint's per-row rounding -- the rows above IT, not the rows at the end of
+      the tree that viewH was measured on, which may be of another height. }
+    alignTop := nodeTop + Integer(Node^.NodeHeight)
+      - LogicalViewHeightFrom(Node, ContentRect.Height);
+    if viewTop < alignTop then
+      // Node is below the viewport — scroll down so the bottom of the node is at the bottom.
+      FOffsetY := -alignTop
+    else
+      Exit;   // already in view — nothing to do
+  end;
 
   // Clamp FOffsetY to [-(FRangeY - viewH), 0]
   minOff := viewH - FRangeY;
@@ -5965,31 +5973,32 @@ begin
 end;
 
 { GetPreviousVisibleNoInit: reverse screen-order predecessor (no init).
-  Walk to the previous sibling's last expanded descendant, or to the parent. }
+  The nearest SHOWN earlier sibling's last shown descendant (through expanded nodes), or, when
+  every earlier sibling is hidden, the parent. #542: it used to give up (nil) when the earlier
+  siblings were hidden, so Up from such a child went nowhere and a walk up the screen stopped. }
 function TTyCustomTreeView.GetPreviousVisibleNoInit(Node: PTyTreeNode): PTyTreeNode;
 var
-  prev: PTyTreeNode;
+  c: PTyTreeNode;
 begin
   if Node = nil then begin Result := nil; Exit; end;
 
-  // Try the previous sibling (then go down into its last expanded descendant)
-  if Node^.PrevSibling <> nil then
+  Result := Node^.PrevSibling;
+  while (Result <> nil) and not (nsVisible in Result^.States) do
+    Result := Result^.PrevSibling;
+  if Result <> nil then
   begin
-    Result := Node^.PrevSibling;
-    // Descend into the last expanded child chain
+    { down into its last shown child, as long as it is expanded }
     while (nsExpanded in Result^.States) and (Result^.LastChild <> nil) do
-      Result := Result^.LastChild;
-    // skip invisible (shouldn't happen in normal trees, but be safe)
-    while (Result <> nil) and not (nsVisible in Result^.States) do
     begin
-      prev := Result^.PrevSibling;
-      if prev <> nil then Result := prev
-      else begin Result := nil; Break; end;
+      c := Result^.LastChild;
+      while (c <> nil) and not (nsVisible in c^.States) do c := c^.PrevSibling;
+      if c = nil then Break;
+      Result := c;
     end;
     Exit;
   end;
 
-  // No previous sibling — go to parent (unless parent is root)
+  // No shown previous sibling — go to parent (unless parent is root)
   Result := Node^.Parent;
   if (Result = nil) or (Result = FRoot) or (Result = PTyTreeNode(Self)) then
     Result := nil;
@@ -10149,22 +10158,35 @@ end;
 
 function TTyCustomTreeView.LogicalViewHeight(AViewPx: Integer): Integer;
 var
+  n, c: PTyTreeNode;
+begin
+  if (AViewPx <= 0) or (Font.PixelsPerInch = 96) then Exit(Max(0, AViewPx));
+  { The last row in screen order: the last shown root, then down its last shown children while
+    expanded. Hidden siblings at the end are stepped over here, once per call. }
+  n := FRoot^.LastChild;
+  while (n <> nil) and not (nsVisible in n^.States) do n := n^.PrevSibling;
+  if n <> nil then
+    while (nsExpanded in n^.States) and (n^.LastChild <> nil) do
+    begin
+      c := n^.LastChild;
+      while (c <> nil) and not (nsVisible in c^.States) do c := c^.PrevSibling;
+      if c = nil then Break;
+      n := c;
+    end;
+  Result := LogicalViewHeightFrom(n, AViewPx);
+end;
+
+function TTyCustomTreeView.LogicalViewHeightFrom(AStart: PTyTreeNode; AViewPx: Integer): Integer;
+var
   PPI, accPx, accLog, h, d, need, s: Integer;
   n: PTyTreeNode;
 begin
   PPI := Font.PixelsPerInch;
   if AViewPx <= 0 then Exit(0);
   if PPI = 96 then Exit(AViewPx);
-  { Walk up from the last row in screen order, adding each row's device height as the paint
-    loop adds it, until the viewport is full. }
-  n := FRoot^.LastChild;
-  while (n <> nil) and not (nsVisible in n^.States) do n := n^.PrevSibling;
-  if n <> nil then
-    while (nsExpanded in n^.States) and (n^.LastChild <> nil) do
-    begin
-      n := n^.LastChild;
-      while (n^.PrevSibling <> nil) and not (nsVisible in n^.States) do n := n^.PrevSibling;
-    end;
+  { Walk up from AStart in screen order, adding each row's device height as the paint loop
+    adds it, until the viewport is full. }
+  n := AStart;
   accPx := 0;
   accLog := 0;
   while (n <> nil) and (nsVisible in n^.States) do
