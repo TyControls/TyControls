@@ -2743,6 +2743,16 @@ type
       the cell's own value (FEditOpenOnCell), not on a draft a descendant put back. }
     FEditOpenText: string;
     FEditOpenOnCell: Boolean;
+    { #531. FEditAutoOpened: the open edit is one goAlwaysShowEditor opened (not F2, a click,
+      typing). FEditSerial: counts the edits opened, so a gesture can tell the edit it
+      started from one opened after it (the option's, on the cell the cursor reached). }
+    FEditAutoOpened: Boolean;
+    FEditSerial: Integer;
+    FEdgeSearchCount: Integer;
+    FProbingEditorArrow: Boolean;
+    { #533: the user changed what the open editor holds since it opened (typed, pasted,
+      deleted -- erased back to what it showed counts too, as VCL's FModified). }
+    FEditChanged: Boolean;
     FRefused: Boolean;
     FOnCanEditCell:  TTyGridCanEditEvent;
     FOnEditChange:   TTyGridEditChangeEvent;
@@ -3161,6 +3171,14 @@ type
       raised, so call it only from a key or mouse handler: LCL reports it from there as it
       reports the mask editor's own -- or from a post the refusal stops (the DB grid). }
     procedure ReportUnfilledMask;
+    { #531: the open edit still shows what it opened with, on the cell's own value. }
+    function EditUntouched: Boolean;
+    { #533: the open edit opened on the cell's own value and nothing has changed it since --
+      not even a change taken back. What Esc asks (EditorEscaped). }
+    function EditNeverChanged: Boolean;
+    { #533: how many times Left/Right in the always-shown editor had to ask the editor whether
+      its caret is at the text's edge on screen (right-to-left text only). For tests. }
+    property EditorEdgeSearchCount: Integer read FEdgeSearchCount write FEdgeSearchCount;
   private
     FSkipReadOnly: Boolean;
     { 窗体文件里先于列 / 行数读到的 Col / Row,留给 Loaded 落位。见 SetCol。 }
@@ -3569,10 +3587,20 @@ type
       OnEditChange. The default does nothing; the DB grid puts the dataset in dsEdit here
       when the editor opened without (OpeningAlwaysShownEditor). }
     procedure EditedTextChanged; virtual;
+    { #533: Esc has just dropped the open edit (EndEdit(False)), before goAlwaysShowEditor opens
+      the editor again. AUntouched: nothing had changed it since it opened (EditNeverChanged,
+      read before the edit ended). The default does nothing; the DB grid cancels the record there when the
+      option keeps the editor open, as Esc on the grid does once the editor has closed. }
+    procedure EditorEscaped(AUntouched: Boolean); virtual;
     { #463: the texts AutoFitColumn measures in column ACol, besides its title: the cells
       written to it (the store is sparse, so a million empty rows cost nothing). A grid whose
-      cells live elsewhere lists its own -- the DB grid, the records in its window. }
+      cells live elsewhere lists its own -- the DB grid, the records in its window.
+      #533: each text's Objects[] is its row (TObject(PtrInt(row))), the row CellAppearance
+      paints it with. }
     procedure CollectColumnTexts(ACol: Integer; ATexts: TStrings); virtual;
+    { #533: can a cell of this grid be drawn in a font other than its column's -- a cell
+      font style set, or a style hook? ContentFitWidth then measures each cell in its own. }
+    function CellStylesVary: Boolean; virtual;
     { #463: the width (logical px) that fits column ACol's title and CollectColumnTexts in
       the cell and header fonts, with the cell's padding -- what AutoFitColumn gives it. }
     function ContentFitWidth(ACol: Integer): Integer;
@@ -5306,6 +5334,8 @@ type
   { UTF8KeyPress is protected on TWinControl: TypeIntoCell hands the key that opened an
     editor to it through this. }
   TTyEditorKeyAccess = class(TWinControl);
+  { #533: UsesBidiCaret is protected on TTyCustomEdit. }
+  TTyEditBidiAccess = class(TTyCustomEdit);
 
   { #67. The grid's mask editor. A mask editor checks itself when it loses the focus and
     raises on a required slot left empty (maskedit.md 5.2) -- in a cell, at the wrong times.
@@ -20300,11 +20330,16 @@ begin
       c := StrToIntDef(Copy(k, 1, sep - 1), -1);
       if c <> ACol then Continue;
       r := StrToIntDef(Copy(k, sep + 1, MaxInt), -1);
-      ATexts.Add(GetCellText(ACol, r));
+      ATexts.AddObject(GetCellText(ACol, r), TObject(PtrInt(r)));
     end;
   finally
     keys.Free;
   end;
+end;
+
+function TTyCustomStringGrid.CellStylesVary: Boolean;
+begin
+  Result := Assigned(FOnGetCellStyle) or not FAttrs.IsEmpty;
 end;
 
 function TTyCustomStringGrid.ContentFitWidth(ACol: Integer): Integer;
@@ -20313,16 +20348,24 @@ var
   cSty, hSty: TTyStyleSet;
   texts: TStringList;
 
-  function TextW(const AText: string; const AStyle: TTyStyleSet): Integer;
+  function FontTextW(const AText, AFontName: string; AFontSize, AWeight: Integer): Integer;
   begin
     if AText = '' then Exit(0);
-    TyConfigureTextFont(bmp, AStyle.FontName, ResolveFontSize(AStyle),
-      AStyle.FontWeight, Dpi);
+    TyConfigureTextFont(bmp, AFontName, AFontSize, AWeight, Dpi);
     Result := bmp.TextSize(AText).cx;
   end;
 
+  function TextW(const AText: string; const AStyle: TTyStyleSet): Integer;
+  begin
+    if AText = '' then Exit(0);
+    Result := FontTextW(AText, AStyle.FontName, ResolveFontSize(AStyle), AStyle.FontWeight);
+  end;
+
 var
-  widest, w, i: Integer;
+  widest, w, i, r: Integer;
+  gcol: TTyGridColumn;   { not col: the grid's Col property }
+  perCell: Boolean;
+  ap: TTyGridCellAppearance;
 begin
   Result := 0;
   if (ACol < 0) or (ACol >= Header.Columns.Count) then Exit;
@@ -20332,12 +20375,34 @@ begin
   try
     cSty := GridPart('TyGridCell', []);
     hSty := GridPart('TyGridHeader', []);
+    { #533: as the column is drawn -- its FontStyle on the cells, its TitleFontStyle on the
+      title (#488), laid on the theme's weight the way the painting lays them. }
+    gcol := GridColumn(ACol);
+    if gcol <> nil then
+    begin
+      if gcol.FontStyle <> [] then
+        cSty.FontWeight := TyFontWeightWithStyle(cSty.FontWeight, gcol.FontStyle);
+      if gcol.TitleFontStyle <> [] then
+        hSty.FontWeight := TyFontWeightWithStyle(hSty.FontWeight, gcol.TitleFontStyle);
+    end;
 
     widest := TextW(TTyColumn(Header.Columns.Items[ACol]).Text, hSty);
     CollectColumnTexts(ACol, texts);
+    { #533: a cell can be drawn in a font of its own -- its CellFontStyles, the host's
+      OnGetCellStyle (the DB grid's OnPrepareCanvas). Then each cell is measured in the font
+      it is painted with, which CellAppearance gives the paint path too. Without them every
+      cell has the column's font, measured as before. }
+    perCell := CellStylesVary;
     for i := 0 to texts.Count - 1 do
     begin
-      w := TextW(texts[i], cSty);
+      if perCell and (texts[i] <> '') then
+      begin
+        r := Integer(PtrInt(texts.Objects[i]));
+        ap := CellAppearance(ACol, r, r, cSty);
+        w := FontTextW(texts[i], ap.FontName, ap.FontSize, ap.FontWeight);
+      end
+      else
+        w := TextW(texts[i], cSty);
       if w > widest then widest := w;
     end;
   finally
@@ -25574,6 +25639,10 @@ procedure TTyCustomStringGrid.EditedTextChanged;
 begin
 end;
 
+procedure TTyCustomStringGrid.EditorEscaped(AUntouched: Boolean);
+begin
+end;
+
 procedure TTyCustomStringGrid.DoEnter;
 begin
   inherited DoEnter;
@@ -26097,14 +26166,22 @@ procedure TTyCustomStringGrid.AnyEditorChanged(Sender: TObject);
 begin
   { #168:每一种编辑器的改动都是 OnEditChange —— 从前只有文本框那一个(文本、数字、密码)
     接了线。文字取 PendingEditText,与提交时读的同一个口径。 }
-  if FEditing then EditedTextChanged;   { #462 }
+  if FEditing then
+  begin
+    FEditChanged := True;   { #533 }
+    EditedTextChanged;      { #462 }
+  end;
   if FEditing and Assigned(FOnEditChange) then
     FOnEditChange(Self, FEditCol, FEditRow, PendingEditText);
 end;
 
 procedure TTyCustomStringGrid.EditorTextChanged(Sender: TObject);
 begin
-  if FEditing then EditedTextChanged;   { #462 }
+  if FEditing then
+  begin
+    FEditChanged := True;   { #533 }
+    EditedTextChanged;      { #462 }
+  end;
   if FEditing and Assigned(FOnEditChange) then
     FOnEditChange(Self, FEditCol, FEditRow, FEditor.Text);
 end;
@@ -26227,7 +26304,22 @@ begin
   begin
     FEditOpenOnCell := EditorOpensOnTheCell;
     FEditOpenText := PendingEditText;
+    FEditAutoOpened := FAutoOpening;   { #531 }
+    Inc(FEditSerial);
+    FEditChanged := False;             { #533 }
   end;
+end;
+
+function TTyCustomStringGrid.EditNeverChanged: Boolean;
+begin
+  Result := FEditing and FEditOpenOnCell and not FEditChanged;
+end;
+
+function TTyCustomStringGrid.EditUntouched: Boolean;
+begin
+  { The editor still shows what it opened with, on the cell's own value: nothing was typed
+    (or what was typed was taken back). }
+  Result := FEditing and FEditOpenOnCell and (PendingEditText = FEditOpenText);
 end;
 
 function TTyCustomStringGrid.EditorOpensOnTheCell: Boolean;
@@ -26643,7 +26735,12 @@ begin
     and every edit would be refused with nothing to report -- ValidateEdit has no mask to
     report against. The editor shows only while an edit is open, and never beside a host's. }
   Result := FMaskEditor.Visible and (FMaskEditor.Mask <> '')
-    and not FMaskEditor.IsComplete;
+    and not FMaskEditor.IsComplete
+    { #531: but an editor goAlwaysShowEditor opened by itself, which the user has not typed
+      into, is only passing through: refused, the user could not leave the cell with the keys
+      (an empty or short value is refused even untouched). It closes without writing anything
+      -- EditedText gives the cell's own value back. Typed into, the check stands. }
+    and not (FEditAutoOpened and EditUntouched);
 end;
 
 procedure TTyCustomStringGrid.ReportUnfilledMask;
@@ -26755,6 +26852,7 @@ end;
 function TTyCustomStringGrid.ChildKey(var Message: TLMKey): Boolean;
 var
   wasEditing, refused, back: Boolean;
+  serial: Integer;
 begin
   { #139: Tab in a cell editor is the grid's Tab -- commit and go to the next cell -- not the
     form's, which took the focus out of the grid. At the last cell it goes on out. }
@@ -26781,6 +26879,7 @@ begin
      (GetKeyShiftState * [ssShift, ssCtrl, ssAlt, ssMeta] = []) then
   begin
     wasEditing := FEditing;
+    serial := FEditSerial;
     if FEditing then
       case Message.CharCode of
         VK_UP:   MoveCursor(FCol, RowStep(FRow, -1));
@@ -26789,8 +26888,10 @@ begin
     if wasEditing and not FEditing and HandleAllocated and CanFocus then SetFocus;
     { #67: an Up/Down the edit turned down. Only Up/Down reach here from the mask editor --
       it takes Left/Right itself, even at either end of its text -- and for any other editor
-      ReportUnfilledMask has nothing to say, so the edit still being open is enough. }
-    refused := FEditing;
+      ReportUnfilledMask has nothing to say, so the edit still being open is enough.
+      #531: the same edit -- not the one goAlwaysShowEditor opened on the cell reached, which
+      nobody has asked anything of yet. }
+    refused := FEditing and (FEditSerial = serial);
     Message.CharCode := VK_UNKNOWN;
     if refused then ReportUnfilledMask;
     Exit(True);
@@ -26806,6 +26907,36 @@ procedure TTyCustomStringGrid.EditorKeyDown(Sender: TObject; var Key: Word;
     at the start of the text, Right / End at its end -- all of it selected counts as both,
     as LCL's TStringCellEditor counts it -- Ctrl+Home / Ctrl+End, PgUp / PgDn. Inside the
     text they stay the editor's. }
+  { #533. TTyEdit moves its caret on screen, and in text with a right-to-left run the screen
+    and the string run opposite ways (a right-to-left grid mirrors the arrows too): there the
+    text's logical start and end are not the edges Left and Right reach. So for such text,
+    with nothing selected, the editor takes the arrow first; when its caret did not move, it
+    was at the edge the arrow points at, and the arrow goes on to the grid. One key press
+    through the editor, no search over the text. Text without a right-to-left run keeps the
+    index test below, at no cost. }
+  function ArrowLeavesOnScreen(ed: TTyCustomEdit): Boolean;
+  var
+    ppi, pos, x: Integer;
+    k: Word;
+  begin
+    Inc(FEdgeSearchCount);
+    ppi := ed.Font.PixelsPerInch;
+    pos := ed.CaretPos;
+    x := ed.CaretDrawX(ppi);
+    k := Key;
+    FProbingEditorArrow := True;
+    try
+      TTyEditorKeyAccess(ed).KeyDown(k, Shift);
+    finally
+      FProbingEditorArrow := False;
+    end;
+    Result := (ed.CaretPos = pos) and (ed.CaretDrawX(ppi) = x);
+    if not Result then Key := 0;   { the editor moved its caret: the key is spent }
+  end;
+
+  { LCL's TStringCellEditor rule (grids.pas, KeyDown): Left / Home whenever the selection
+    starts at the text's start, a part selected too; Right / End at its end with nothing
+    selected, or with all of it selected. }
   function ForwardsToTheGrid: Boolean;
   var
     ed: TTyCustomEdit;
@@ -26824,12 +26955,24 @@ procedure TTyCustomStringGrid.EditorKeyDown(Sender: TObject; var Key: Word;
       VK_PRIOR, VK_NEXT: Result := True;
       VK_HOME: Result := (ssCtrl in Shift) or ((Shift = []) and atStart);
       VK_END:  Result := (ssCtrl in Shift) or ((Shift = []) and atEnd);
-      VK_LEFT:  Result := (Shift = []) and atStart;
-      VK_RIGHT: Result := (Shift = []) and atEnd;
+      VK_LEFT, VK_RIGHT:
+        if Shift <> [] then
+          Result := False
+        else if (ed.SelLength = 0)
+          and TTyEditBidiAccess(ed).UsesBidiCaret(ed.Font.PixelsPerInch) then
+          Result := ArrowLeavesOnScreen(ed)
+        else if Key = VK_LEFT then
+          Result := atStart
+        else
+          Result := atEnd;
     end;
   end;
 
+var
+  untouched: Boolean;
 begin
+  { The editor's own key, which ArrowLeavesOnScreen is asking it to take: not the grid's. }
+  if FProbingEditorArrow then Exit;
   if ForwardsToTheGrid then
   begin
     if not TryEndEdit(True) then
@@ -26860,8 +27003,9 @@ begin
                  else
                    ReportUnfilledMask;   { #67 }
                end;
-    VK_ESCAPE: begin EndEdit(False); Key := 0;
+    VK_ESCAPE: begin untouched := EditNeverChanged; EndEdit(False); Key := 0;
                  if HandleAllocated and CanFocus then SetFocus;
+                 EditorEscaped(untouched);   { #533 }
                  { #462: Esc drops what was typed; the editor that stays shows the cell again,
                    as LCL's and VCL's do. }
                  ShowAlwaysShownEditor(True); end;
@@ -26885,16 +27029,22 @@ end;
 
 procedure TTyCustomStringGrid.EditorCancelKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
+var
+  untouched: Boolean;
 begin
   if Key <> VK_ESCAPE then Exit;
+  untouched := EditNeverChanged;
   EndEdit(False);
   Key := 0;
   if HandleAllocated and CanFocus then SetFocus;
+  EditorEscaped(untouched);      { #533 }
   ShowAlwaysShownEditor(True);   { #462 }
 end;
 
 procedure TTyCustomStringGrid.PickEditorKeyDown(Sender: TObject; var Key: Word;
   Shift: TShiftState);
+var
+  untouched: Boolean;
 begin
   { #59. A closed pick list leaves Up/Down to the grid, as LCL's TPickListCellEditor does:
     commit and move a row, as the text editor's arrows do through ChildKey (#52). The list
@@ -26914,9 +27064,11 @@ begin
   { An open dropdown owns the key -- Esc there means "close the list", not "abandon the cell",
     and swallowing it would make the two gestures indistinguishable. }
   if FPickEditor.DroppedDown then Exit;
+  untouched := EditNeverChanged;
   EndEdit(False);
   Key := 0;
   if HandleAllocated and CanFocus then SetFocus;
+  EditorEscaped(untouched);      { #533 }
   ShowAlwaysShownEditor(True);   { #462 }
 end;
 

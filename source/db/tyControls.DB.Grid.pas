@@ -410,6 +410,10 @@ type
     { #462: the first change in an editor dgAlwaysShowEditor opened puts the record in edit
       (LCL's EditorTextChanged); refused, the edit closes unwritten. }
     procedure EditedTextChanged; override;
+    { #533: Esc on an editor dgAlwaysShowEditor keeps open, with nothing typed into it, cancels
+      the record -- what Esc on the grid does once the editor has closed, and what VCL's
+      TGridDataLink.Reset does. With something typed, Esc only drops that, as before. }
+    procedure EditorEscaped(AUntouched: Boolean); override;
     { #329: a theme, the font, StyleOverride or the PPI may measure the row numbers wider. }
     procedure StyleLayoutChanged; override;
     { --- what the data link reports --- }
@@ -438,6 +442,8 @@ type
       string grid's store, which this grid does not use. A check box column has its title
       only. }
     procedure CollectColumnTexts(ACol: Integer; ATexts: TStrings); override;
+    { #533: OnPrepareCanvas can draw a cell in a font of its own. }
+    function CellStylesVary: Boolean; override;
     { Does ACol show a boolean field as a check box (dgeCheckboxColumn)? }
     function IsCheckBoxColumn(ACol: Integer): Boolean;
     { What a cell of field AField shows, read on the current buffer record. }
@@ -1716,7 +1722,12 @@ var
   r: Integer;
 begin
   if ColumnShowsCheckBox(ACol) then Exit;
-  for r := 0 to RowCount - 1 do ATexts.Add(GetCellText(ACol, r));
+  for r := 0 to RowCount - 1 do ATexts.AddObject(GetCellText(ACol, r), TObject(PtrInt(r)));
+end;
+
+function TTyCustomDBGrid.CellStylesVary: Boolean;
+begin
+  Result := inherited CellStylesVary or Assigned(FOnPrepareCanvas);
 end;
 
 function TTyCustomDBGrid.ColumnField(ACol: Integer): TField;
@@ -2605,6 +2616,14 @@ begin
   if (FDataLink = nil) or not FDataLink.Active or FDataLink.Editing then Exit;
   if not EditorMode or (Row <> FDataLink.ActiveRecord) then Exit;
   if not FDataLink.Edit then EndEdit(False);
+end;
+
+procedure TTyCustomDBGrid.EditorEscaped(AUntouched: Boolean);
+begin
+  inherited EditorEscaped(AUntouched);
+  if not AUntouched or not EditorAlwaysShown then Exit;
+  if (FDataLink = nil) or not FDataLink.Active then Exit;
+  if FDataLink.DataSet.State in dsEditModes then FDataLink.DataSet.Cancel;
 end;
 
 procedure TTyCustomDBGrid.ReopenEditor;
