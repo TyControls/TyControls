@@ -508,7 +508,8 @@ type
 
   { A number edit bound to a field. Loads and writes the field as a number (AsFloat, AsCurrency
     or AsInteger by its type; never through Text, so the locale's DecimalSeparator does not
-    matter). NULL shows as an empty field and an emptied field writes NULL. A value outside
+    matter). NULL shows as an empty field and an emptied field writes NULL (with EmptyAllowed
+    False: the zero it then shows; a NULL field stays empty until the user types). A value outside
     MinValue..MaxValue shows clamped; it is only written back if the user changes it. }
   TTyCustomDBNumericEdit = class(TTyCustomNumericEdit)
   private
@@ -546,6 +547,9 @@ type
     procedure UTF8KeyPress(var UTF8Key: TUTF8Char); override;
     procedure DoEnter; override;
     procedure DoExit; override;
+    { #528: a NULL field the user has not typed in stays empty -- entering and leaving it
+      neither fill in a zero nor edit the record -- whatever EmptyAllowed says. }
+    function KeepsEmpty: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -690,6 +694,9 @@ type
     procedure UTF8KeyPress(var UTF8Key: TUTF8Char); override;
     procedure DoEnter; override;
     procedure DoExit; override;
+    { #528: a NULL field the user has not typed in stays empty -- entering and leaving it
+      neither fill in a zero nor edit the record -- whatever EmptyAllowed says. }
+    function KeepsEmpty: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -836,6 +843,9 @@ type
     procedure UTF8KeyPress(var UTF8Key: TUTF8Char); override;
     procedure DoEnter; override;
     procedure DoExit; override;
+    { #528: a NULL field the user has not typed in stays empty -- entering and leaving it
+      neither fill in a zero nor edit the record -- whatever EmptyAllowed says. }
+    function KeepsEmpty: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -2052,13 +2062,26 @@ begin
   end;
 end;
 
+{ What is written is the number shown: rounded to Decimals as the field shows it (#529). An
+  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528). }
 procedure TTyCustomDBNumericEdit.UpdateData(Sender: TObject);
+var
+  toNull: Boolean;
+  v: Double;
 begin
-  if IsBlank then
+  toNull := IsBlank and KeepsEmpty;
+  v := HeldValue(Value);
+  if toNull then
     FDataLink.Field.Clear
   else
-    TyDBWriteNumber(FDataLink.Field, Value);
-  FLoaded := TyDBLoadedNumber(Value, IsBlank);   // what the field holds now: changing back is an edit again
+    TyDBWriteNumber(FDataLink.Field, v);
+  FLoaded := TyDBLoadedNumber(v, toNull);   // what the field holds now: changing back is an edit again
+end;
+
+function TTyCustomDBNumericEdit.KeepsEmpty: Boolean;
+begin
+  Result := inherited KeepsEmpty
+    or ((FDataLink <> nil) and (FDataLink.Field <> nil) and FLoaded.IsNull);
 end;
 
 procedure TTyCustomDBNumericEdit.ValueChanged(Sender: TObject);
@@ -2131,6 +2154,10 @@ end;
 
 procedure TTyCustomDBNumericEdit.EditingDone;
 begin
+  { #529: the number shown first -- an expression's result rounded to Decimals, an emptied
+    field's zero where it does not keep empty -- then that number into the record, once. }
+  ShowCommitted;
+  if IsBlank and not KeepsEmpty then Reformat(not Focused);
   if (FDataLink <> nil) and FDataLink.Editing then
     FDataLink.UpdateRecord;
   inherited EditingDone;
@@ -2316,13 +2343,26 @@ begin
   end;
 end;
 
+{ What is written is the number shown: rounded to Decimals as the field shows it (#529). An
+  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528). }
 procedure TTyCustomDBCurrencyEdit.UpdateData(Sender: TObject);
+var
+  toNull: Boolean;
+  v: Double;
 begin
-  if IsBlank then
+  toNull := IsBlank and KeepsEmpty;
+  v := HeldValue(Value);
+  if toNull then
     FDataLink.Field.Clear
   else
-    TyDBWriteNumber(FDataLink.Field, Value);
-  FLoaded := TyDBLoadedNumber(Value, IsBlank);   // what the field holds now: changing back is an edit again
+    TyDBWriteNumber(FDataLink.Field, v);
+  FLoaded := TyDBLoadedNumber(v, toNull);   // what the field holds now: changing back is an edit again
+end;
+
+function TTyCustomDBCurrencyEdit.KeepsEmpty: Boolean;
+begin
+  Result := inherited KeepsEmpty
+    or ((FDataLink <> nil) and (FDataLink.Field <> nil) and FLoaded.IsNull);
 end;
 
 procedure TTyCustomDBCurrencyEdit.ValueChanged(Sender: TObject);
@@ -2395,6 +2435,10 @@ end;
 
 procedure TTyCustomDBCurrencyEdit.EditingDone;
 begin
+  { #529: the number shown first -- an expression's result rounded to Decimals, an emptied
+    field's zero where it does not keep empty -- then that number into the record, once. }
+  ShowCommitted;
+  if IsBlank and not KeepsEmpty then Reformat(not Focused);
   if (FDataLink <> nil) and FDataLink.Editing then
     FDataLink.UpdateRecord;
   inherited EditingDone;
@@ -2580,13 +2624,26 @@ begin
   end;
 end;
 
+{ What is written is the number shown: rounded to Decimals as the field shows it (#529). An
+  emptied field is NULL where it keeps empty, else the zero it shows (EmptyAllowed False, #528). }
 procedure TTyCustomDBFloatSpinEdit.UpdateData(Sender: TObject);
+var
+  toNull: Boolean;
+  v: Double;
 begin
-  if IsBlank then
+  toNull := IsBlank and KeepsEmpty;
+  v := HeldValue(Value);
+  if toNull then
     FDataLink.Field.Clear
   else
-    TyDBWriteNumber(FDataLink.Field, Value);
-  FLoaded := TyDBLoadedNumber(Value, IsBlank);   // what the field holds now: changing back is an edit again
+    TyDBWriteNumber(FDataLink.Field, v);
+  FLoaded := TyDBLoadedNumber(v, toNull);   // what the field holds now: changing back is an edit again
+end;
+
+function TTyCustomDBFloatSpinEdit.KeepsEmpty: Boolean;
+begin
+  Result := inherited KeepsEmpty
+    or ((FDataLink <> nil) and (FDataLink.Field <> nil) and FLoaded.IsNull);
 end;
 
 procedure TTyCustomDBFloatSpinEdit.ValueChanged(Sender: TObject);
@@ -2662,6 +2719,10 @@ end;
 
 procedure TTyCustomDBFloatSpinEdit.EditingDone;
 begin
+  { #529: the number shown first -- an expression's result rounded to Decimals, an emptied
+    field's zero where it does not keep empty -- then that number into the record, once. }
+  ShowCommitted;
+  if IsBlank and not KeepsEmpty then Reformat(not Focused);
   if (FDataLink <> nil) and FDataLink.Editing then
     FDataLink.UpdateRecord;
   inherited EditingDone;
