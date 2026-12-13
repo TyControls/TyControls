@@ -22,6 +22,8 @@ type
     procedure TestInvalidStatesDoNotLeakIntoOtherRows;
     procedure TestTheIdeItemsEditorKeepsRowStates;
     procedure TestAssigningAnotherCheckListCopiesItsStates;
+    procedure TestTheEditorsInsertOrDeleteKeepsEachRowsState;
+    procedure TestADefaultCheckListStillBringsItsStates;
     procedure TestAtRunTimeAssigningStringsStartsFresh;
     procedure TestAPlainListBoxTakesTheSourcesObjects;
   end;
@@ -424,6 +426,52 @@ begin
     c.Items := src.Items;
     AssertFalse('a list with states hands over its own', c.Checked[0]);
     AssertTrue('all of them', c.State[1] = cbGrayed);
+  finally c.Free; src.Free; end;
+end;
+
+{ A row inserted or deleted in the editor: every other row keeps its own state -- the rows are
+  matched by caption first (duplicates in order), by position only where a caption is new. }
+procedure TCheckListBoxTest.TestTheEditorsInsertOrDeleteKeepsEachRowsState;
+var c: TDesignCheckList;
+begin
+  c := TDesignCheckList.Create(nil);
+  try
+    c.MakeDesigning;
+    c.Items.Add('A'); c.Items.Add('B'); c.Items.Add('C'); c.Items.Add('B');
+    c.Checked[0] := True;
+    c.Header[2] := True;
+    c.State[3] := cbGrayed;
+    EditItemsLikeTheIde(c, ['X', 'A', 'B', 'C', 'B']);
+    AssertFalse('the inserted row is plain', c.Checked[0] or c.Header[0]);
+    AssertTrue('A keeps its check', c.Checked[1]);
+    AssertTrue('the first B stays plain', c.State[2] = cbUnchecked);
+    AssertTrue('C stays a header', c.Header[3]);
+    AssertTrue('the second B stays grey', c.State[4] = cbGrayed);
+    EditItemsLikeTheIde(c, ['A', 'C', 'B', 'B']);
+    AssertTrue('deleting X and moving a B: A keeps its check', c.Checked[0]);
+    AssertTrue('C keeps its header', c.Header[1]);
+    AssertTrue('the B rows pair off in order', (c.State[2] = cbUnchecked) and (c.State[3] = cbGrayed));
+  finally c.Free; end;
+end;
+
+{ Another check list brings its states even when they are all defaults (no objects at all). }
+procedure TCheckListBoxTest.TestADefaultCheckListStillBringsItsStates;
+var src: TTyCheckListBox; c: TDesignCheckList;
+begin
+  src := TTyCheckListBox.Create(nil);
+  c := TDesignCheckList.Create(nil);
+  try
+    src.Items.Add('A'); src.Items.Add('B');
+    c.MakeDesigning;
+    c.Items.Add('A'); c.Items.Add('B');
+    c.Checked[0] := True;
+    c.Header[1] := True;
+    c.Items := src.Items;
+    AssertFalse('the source''s unchecked row', c.Checked[0]);
+    AssertFalse('the source''s item row', c.Header[1]);
+    src.Header[0] := True;
+    c.Items := src.Items;
+    AssertTrue('and a header the source has', c.Header[0]);
   finally c.Free; src.Free; end;
 end;
 

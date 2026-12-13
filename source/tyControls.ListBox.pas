@@ -410,6 +410,10 @@ type
       The default is False: a list box's Objects[] are the application's and come from the
       source, nil included, as TStrings.Assign has them. }
     function KeepsRowStatesOnAssign(ASource: TStrings): Boolean; virtual;
+    { The list box whose Items AStrings is, or nil for any other TStrings. }
+    function ItemsOwner(AStrings: TStrings): TTyCustomListBox;
+    { True when Items := ASource.Items is to bring ASource's RowTag words with its rows. }
+    function TakesRowTagsFrom(ASource: TTyCustomListBox): Boolean; virtual;
     { --- the parts of one row ----------------------------------------------------------
       RenderTo fills a row's background and calls PaintItemContent, which is these three in
       turn: PaintItemChrome paints what the box keeps for itself even when the row is
@@ -902,12 +906,28 @@ begin
   Result := False;
 end;
 
+function TTyCustomListBox.ItemsOwner(AStrings: TStrings): TTyCustomListBox;
+begin
+  if AStrings is TTyListBoxItems then
+    Result := TTyListBoxItems(AStrings).FBox
+  else
+    Result := nil;
+end;
+
+function TTyCustomListBox.TakesRowTagsFrom(ASource: TTyCustomListBox): Boolean;
+begin
+  Result := False;
+end;
+
 procedure TTyCustomListBox.SetItems(const AValue: TStrings);
 var
   wasIndex, i: Integer;
   keep: Boolean;
   objs: array of TObject;
   tags: array of PtrInt;
+  caps: array of string;
+  carry: TTyItemCarry;
+  src: TTyCustomListBox;
 begin
   { Rows handed over as Items are not virtual rows: back to the non-virtual twin of the
     Style, as VCL's SetItems does, and the assignment below fills the list. }
@@ -919,10 +939,12 @@ begin
   begin
     SetLength(objs, FItems.Count);
     SetLength(tags, FItems.Count);
+    SetLength(caps, FItems.Count);
     for i := 0 to FItems.Count - 1 do
     begin
       objs[i] := FItems.Objects[i];
       tags[i] := GetRowTag(i);
+      caps[i] := FItems[i];
     end;
   end;
   // Drive the assignment ourselves; suppress the per-mutation ItemsChanged hook
@@ -931,12 +953,26 @@ begin
   try
     FItems.Assign(AValue);
     if keep then
-      for i := 0 to High(objs) do
-      begin
-        if i >= FItems.Count then Break;
-        FItems.Objects[i] := objs[i];
-        if tags[i] <> 0 then SetRowTag(i, tags[i]);
-      end;
+    begin
+      { Each row is matched to the row it was: by caption first (duplicates pair off in
+        order), by position where the caption is new -- an insert or a delete leaves every
+        other row its state, a rename in place keeps it (TyCarryItems). }
+      carry := TyCarryItems(caps, FItems);
+      for i := 0 to High(carry) do
+        if carry[i] >= 0 then
+        begin
+          FItems.Objects[i] := objs[carry[i]];
+          if tags[carry[i]] <> 0 then SetRowTag(i, tags[carry[i]]);
+        end;
+    end
+    else
+    begin
+      { The row tags of a list of the same kind come with its rows (Assign copied Objects). }
+      src := ItemsOwner(AValue);
+      if (src <> nil) and (src <> Self) and TakesRowTagsFrom(src) then
+        for i := 0 to FItems.Count - 1 do
+          if src.GetRowTag(i) <> 0 then SetRowTag(i, src.GetRowTag(i));
+    end;
     // TStringList.Assign copies the source's Sorted flag, which would silently
     // drop our Sorted state. Re-apply it so an externally-set list stays sorted.
     if FItems.Sorted <> FSorted then
