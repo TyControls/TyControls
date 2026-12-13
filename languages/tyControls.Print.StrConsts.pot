@@ -145,6 +145,11 @@ msgstr ""
 msgid "Source:"
 msgstr ""
 
+#: tycontrols.print.strconsts.rsprnparagraphtoolong
+#, object-pascal-format
+msgid "Paragraph %d has %d characters. Printing takes paragraphs of up to %d characters."
+msgstr ""
+
 #: tycontrols.print.strconsts.rsprnportrait
 msgid "Portrait"
 msgstr ""
