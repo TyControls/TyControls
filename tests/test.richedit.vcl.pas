@@ -89,6 +89,9 @@ type
     procedure ProtectedEdgesRefuseEveryDoor;
     procedure MaxLengthCountsACommitADropAndASurrogatePair;
     procedure AutoURLDetectWithReadOnlyAndAfterALink;
+    procedure ProtectAnswerDoesNotOutliveAFailedCut;
+    procedure ADragMoveBetweenProtectedRunsAsksOnce;
+    procedure AutoURLDetectNeverAsksOnProtectChange;
   end;
 
 implementation
@@ -1180,6 +1183,121 @@ begin
     i := Pos('HYPERLINK', rtf);
   end;
   AssertEquals('two links, none wrapped again', 2, links);
+end;
+
+{ An "allow" belongs to the action it was given for: a cut whose clipboard write fails stops
+  after its check; the Delete key after it is asked again. }
+procedure TTyRichVclTest.ProtectAnswerDoesNotOutliveAFailedCut;
+begin
+  Load('{\rtf1 a{\protect bc}d}');
+  R.OnProtectChange := @AnswerProtect;
+  FAllowProtect := True;
+  R.SelStart := 1;
+  R.SelLength := 2;
+  R.FailClip := True;
+  try
+    R.CutToClipboard;
+  except
+    on EInvalidOperation do ;
+  end;
+  R.FailClip := False;
+  AssertEquals('the cut stopped', 'abcd', R.Lines[0]);
+  AssertEquals('asked for the cut', 1, FProtectAsks);
+  R.SelStart := 1;
+  R.SelLength := 2;
+  R.Press(VK_DELETE, []);
+  AssertEquals('asked again for the Delete key', 2, FProtectAsks);
+  AssertEquals('ad', R.Lines[0]);
+end;
+
+type
+  // the control's own selection offered to its drop: a move
+  TOwnMoveOffer = class(TTyRichDropOffer)
+  public
+    Owner: TTyCustomRichEdit;
+    From, Len: TTyRichPos;
+    function Flavours: TTyRichClipFlavours; override;
+    function Source: TTyCustomRichEdit; override;
+    function SourceRange(out AFrom, ALen: TTyRichPos): Boolean; override;
+    function Allowed: TTyRichDropEffects; override;
+  end;
+
+function TOwnMoveOffer.Flavours: TTyRichClipFlavours;
+begin
+  Result := [rcfText];
+end;
+
+function TOwnMoveOffer.Source: TTyCustomRichEdit;
+begin
+  Result := Owner;
+end;
+
+function TOwnMoveOffer.SourceRange(out AFrom, ALen: TTyRichPos): Boolean;
+begin
+  AFrom := From;
+  ALen := Len;
+  Result := True;
+end;
+
+function TOwnMoveOffer.Allowed: TTyRichDropEffects;
+begin
+  Result := [rdeCopy, rdeMove];
+end;
+
+{ A drag-move out of one protected run into another: one question, for the source stretch. }
+procedure TTyRichVclTest.ADragMoveBetweenProtectedRunsAsksOnce;
+var
+  o: TOwnMoveOffer;
+  eff: TTyRichDropEffect;
+  r0: TRect;
+  x, y: Integer;
+  p: TBGRABitmap;
+begin
+  Load('{\rtf1 a{\protect bc}d{\protect ef}}');
+  p := Paint;
+  p.Free;
+  R.OnProtectChange := @AnswerProtect;
+  FAllowProtect := True;
+  R.SelStart := 1;
+  R.SelLength := 2;
+  o := TOwnMoveOffer.Create;
+  try
+    o.Owner := R;
+    o.From := 1;
+    o.Len := 2;
+    r0 := R.PositionRect(5);
+    x := r0.Left + 1;
+    y := (r0.Top + r0.Bottom) div 2;
+    R.DropEnter(o, x, y, []);
+    eff := R.DropOn(x, y, []);
+    AssertTrue(Format('moved: effect %d, text %s, asks %d', [Ord(eff), R.Lines[0], FProtectAsks]),
+      eff = rdeMove);
+  finally
+    o.Free;
+  end;
+  AssertEquals('adebcf', R.Lines[0]);
+  AssertEquals('asked once', 1, FProtectAsks);
+  AssertEquals('for the source', 1, FProtectStart);
+  AssertEquals(2, FProtectLen);
+end;
+
+{ The automatic link conversion over a protected address is left out without asking; the
+  typed space goes in by the normal rule. }
+procedure TTyRichVclTest.AutoURLDetectNeverAsksOnProtectChange;
+var
+  s, n: TTyRichPos;
+  target: string;
+begin
+  Load('{\rtf1 see {\protect https://a.example}}');
+  R.AutoURLDetect := True;
+  R.OnProtectChange := @AnswerProtect;
+  FAllowProtect := True;
+  R.SelStart := R.Document.Text.Length;
+  R.Key8(' ');
+  AssertEquals('the space typed', 'see https://a.example ', R.Lines[0]);
+  AssertEquals('not asked', 0, FProtectAsks);
+  R.SelStart := 6;
+  AssertFalse('no link', R.LinkAtSelection(s, n, target));
 end;
 
 initialization

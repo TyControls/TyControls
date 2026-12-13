@@ -932,6 +932,10 @@ type
     FProtectInRun, FProtectAsked, FProtectAskedInRun, FProtectAllow: Boolean;
     // inside a step of the history (RunHistoryIn): a redo takes protected text through
     FProtectHistory: Boolean;
+    { Inside a user action's door (a key, a paste, a cut, a drop, a commit, RunUserEdit):
+      an answer of OnProtectChange stands for the rest of that action only - forgotten when
+      the outermost door begins (BeginProtectAction). }
+    FProtectActionDepth: Integer;
     FProtectRunState, FProtectState: Int64;
     FProtectPos, FProtectLen: TTyRichPos;
     { Inside an edit the control makes itself (RunEdit, RunHistory, FinishEdit's Select): the
@@ -1733,6 +1737,9 @@ type
     function ProtectGate(APos, ALen: TTyRichPos): Boolean;
     function UserProtectAllowed(APos, ALen: TTyRichPos): Boolean;
     procedure ForgetProtectAnswer;
+    procedure BeginProtectAction;
+    procedure EndProtectAction;
+    function DropCanChange(APos, ALen: TTyRichPos): Boolean;
     function ClipboardHandled(AAction: TTyRichClipAction): Boolean;
     function TypedLink(AEnd: TTyRichPos): TTyRichCommand;
     function RefusalReason: string;
@@ -3882,7 +3889,11 @@ type
       edit, with the stretch it changes, before it is refused; AAllow True lets that one edit
       through (one undo step; the protected text it leaves stays protected, text typed inside
       a protected run is protected too). Not asked for edits from code (SelText, Lines, the
-      façades), undo, redo or formatting. Without a handler every such edit is refused. }
+      façades), undo, redo or formatting. Without a handler every such edit is refused.
+      One question per user action: a drag-move asks for its source stretch, the drop's
+      place is not asked again. AutoURLDetect's conversion never asks (an address touching
+      protected text is not converted). The handler may run inside a user's command (a move,
+      a table action): it must not edit the document (an answer given meanwhile is False). }
     property OnProtectChange: TTyRichProtectChangeEvent read FOnProtectChange
       write FOnProtectChange;
     { Not published by TTyRichEdit: a rich document cannot live in a form file as lines
@@ -8960,7 +8971,7 @@ begin
     else if rdeMove in al then Result := rdeMove
     else if rdeCopy in al then Result := rdeCopy;
   end;
-  if (Result <> rdeNone) and not FDoc.CanChange(APos, 0) then Result := rdeNone;
+  if (Result <> rdeNone) and not DropCanChange(APos, 0) then Result := rdeNone;
 end;
 
 function TTyCustomRichEdit.DropEnter(AOffer: TTyRichDropOffer; X, Y: Integer;
@@ -9000,7 +9011,7 @@ begin
   begin
     FDoc.BeginRead;
     try
-      FDropCuttable := FDoc.UserRangeAllowed(f, n) and (n > 0) and FDoc.CanChange(f, n);
+      FDropCuttable := FDoc.UserRangeAllowed(f, n) and (n > 0) and DropCanChange(f, n);
     finally
       FDoc.EndRead;
     end;
@@ -9138,6 +9149,9 @@ var
   end;
 
 begin
+  // a user action: OnProtectChange is asked at most once in it
+  BeginProtectAction;
+  try
   Result := rdeNone;
   if FDropOffer = nil then Exit;
   e := DropOver(X, Y, AShift);
@@ -9181,6 +9195,9 @@ begin
   // (the control gone with what went in: nothing of the drop is kept)
   if wentIn and life.Gone then r := rdeNone;
   Result := r;
+  finally
+    EndProtectAction;
+  end;
 end;
 
 function TTyCustomRichEdit.DropInto(AOffer: TTyRichDropOffer; APos: TTyRichPos;
@@ -11536,10 +11553,14 @@ end;
   The document asks ProtectGate before it refuses a change that touches protected text
   (TTyRichDocument.ChangeRefusal). It says False except while a user's edit checks or runs
   (FProtectDoor: EditAllowed, the cut's check, RunEdit for a user): then the handler is asked
-  once, and its answer stands for the rest of that edit - a later check inside the stretch it
-  was asked for at the same content, and every check of the run after the run's first change
-  or after an answer given inside the run. The answer is forgotten when the run ends and when
-  a refusal is told. Code's edits, undo and redo never open the door. }
+  once, and its answer stands for the rest of that user action (its door: a key, a paste, a
+  cut, a drop, a commit, RunUserEdit - BeginProtectAction forgets the answer when the outermost
+  door begins, so it never outlives the action). Outside such a door (a descendant's own call):
+  a later check inside the stretch it was asked for at the same content, and every check of
+  the run after the run's first change or after an answer given inside the run; forgotten when
+  the run ends. A refusal told forgets it too. Code's edits, undo and redo never open the door.
+  The handler may run inside a command of the user's (a move, a table action): it must not
+  edit the document (an answer given while the content changed is False). }
 
 function TTyCustomRichEdit.ProtectGate(APos, ALen: TTyRichPos): Boolean;
 var
@@ -11557,6 +11578,8 @@ begin
   Result := False;
   if (FProtectDoor <= 0) or not Assigned(FOnProtectChange) then Exit;
   state := FDoc.ContentState;
+  // (one question per user action: its answer covers every stretch the action checks)
+  if FProtectAsked and (FProtectActionDepth > 0) then Exit(FProtectAllow);
   if FProtectAsked and ((FProtectInRun and ((state <> FProtectRunState) or FProtectAskedInRun)) or
     ((state = FProtectState) and (APos >= FProtectPos) and
     (APos + ALen <= FProtectPos + FProtectLen))) then
@@ -11590,6 +11613,27 @@ procedure TTyCustomRichEdit.ForgetProtectAnswer;
 begin
   FProtectAsked := False;
   FProtectAskedInRun := False;
+end;
+
+procedure TTyCustomRichEdit.BeginProtectAction;
+begin
+  // the outermost door: an answer of an action before (one that stopped half way) is gone
+  if FProtectActionDepth = 0 then ForgetProtectAnswer;
+  Inc(FProtectActionDepth);
+end;
+
+procedure TTyCustomRichEdit.EndProtectAction;
+begin
+  if FProtectActionDepth > 0 then Dec(FProtectActionDepth);
+end;
+
+{ A drop's place or a drag's source as the pointer moves over them (no question asked then):
+  protected text counts as changeable when OnProtectChange may let the drop through - the
+  question comes at the drop. }
+function TTyCustomRichEdit.DropCanChange(APos, ALen: TTyRichPos): Boolean;
+begin
+  Result := FDoc.CanChange(APos, ALen) or
+    (Assigned(FOnProtectChange) and (FDoc.ChangeRefusal(APos, ALen) = rcrProtected));
 end;
 
 function TTyCustomRichEdit.EditAllowed(APos, ALen: TTyRichPos; AInsert, AUser: Boolean): Boolean;
@@ -11718,7 +11762,8 @@ begin
     Inc(FProtectDoor);
     FProtectInRun := True;
     FProtectRunState := state;
-    if FProtectAsked and (FProtectState <> state) then ForgetProtectAnswer;
+    if FProtectAsked and (FProtectActionDepth = 0) and (FProtectState <> state) then
+      ForgetProtectAnswer;
   end
   else
   begin
@@ -11758,8 +11803,8 @@ begin
     Dec(FEditing);
     FProtectDoor := doorWas;
     FProtectInRun := inRunWas;
-    // (the user's edit has run: the next one is asked again)
-    if AUser then ForgetProtectAnswer;
+    // (the user's edit has run: the next one is asked again - inside a door, at its next start)
+    if AUser and (FProtectActionDepth = 0) then ForgetProtectAnswer;
   end;
   // a table edit's step refused at its edit: the edit's own reason
   if partRefused and (RefusalReason = '') then
@@ -12000,6 +12045,9 @@ var
   ended: Boolean;
   reason: string;
 begin
+  // a user action: OnProtectChange is asked at most once in it
+  BeginProtectAction;
+  try
   Result := False;
   if FReadOnly or not IsEnabled or ViewBehind then Exit;
   ended := FComposing or FImeRefused;
@@ -12013,6 +12061,9 @@ begin
     Exit;
   end;
   Result := EditWith(AMake, True, ended);
+  finally
+    EndProtectAction;
+  end;
 end;
 
 function TTyCustomRichEdit.RunMade(ACmd: TTyRichCommand; const APlace: TTyRichEditPlace;
@@ -13745,6 +13796,9 @@ procedure TTyCustomRichEdit.CutToClipboard;
 var
   area: TTyRichCellArea;
 begin
+  // a user action: OnProtectChange is asked at most once in it
+  BeginProtectAction;
+  try
   // a user's action in an application's hands (EndCompositionForUser's list)
   EndCompositionForUser;
   if FReadOnly or not IsEnabled or ViewBehind then Exit;
@@ -13772,6 +13826,9 @@ begin
     Select(FDoc.Text.ParaStart(area.FirstPara), Math.Min(FDoc.Text.ParaStart(area.LastPara) +
       FDoc.Text.ParaLength(area.LastPara) + 1, FDoc.Text.Length), False);
   CutSelection(True);
+  finally
+    EndProtectAction;
+  end;
 end;
 
 { ---- pasting ---- }
@@ -14157,6 +14214,9 @@ var
   end;
 
 begin
+  // a user action: OnProtectChange is asked at most once in it
+  BeginProtectAction;
+  try
   EndOwedLoad;
   // the door of a user's edit: a composition goes in first
   EndCompositionForUser;
@@ -14180,6 +14240,9 @@ begin
     InsertOffer(offer, have, s, n, AAs, rsRichUndoPaste);
   finally
     offer.Free;
+  end;
+  finally
+    EndProtectAction;
   end;
 end;
 
@@ -16148,6 +16211,9 @@ procedure TTyCustomRichEdit.UTF8KeyPress(var UTF8Key: TUTF8Char);
 var
   imeFull: string;
 begin
+  // a user action: OnProtectChange is asked at most once in it
+  BeginProtectAction;
+  try
   if not IsEnabled or (csDesigning in ComponentState) then Exit;
   { GTK3: the backend cut an input method's commit to a TUTF8Char on its way here; the whole
     of it is still pending in the widgetset - that goes in instead, as one commit (the memo's
@@ -16173,6 +16239,9 @@ begin
     TypeKey(UTF8Key);
   finally
     if TyKeyPressAsked(UTF8Key) then UTF8Key := '';
+  end;
+  finally
+    EndProtectAction;
   end;
 end;
 
@@ -16790,8 +16859,14 @@ var
   end;
 
 begin
+  // a user action: OnProtectChange is asked at most once in it
+  BeginProtectAction;
+  try
   // (a commit's report: a handler that frees the control ends the call there)
   Guard(life, @Work);
+  finally
+    EndProtectAction;
+  end;
 end;
 
 procedure TTyCustomRichEdit.CommitCompositionIn(const AText: string; var ALife: TTyRichLife);
@@ -26489,6 +26564,9 @@ var
   ext, byWord, toDoc: Boolean;
   q: TTyRichPos;
 begin
+  // a user action: OnProtectChange is asked at most once in it
+  BeginProtectAction;
+  try
   // the form designer's keys are the designer's: nothing is edited or moved there
   if csDesigning in ComponentState then Exit;
   // (a key lets the menu come again: see FEatMenu)
@@ -26646,6 +26724,9 @@ begin
     Exit;
   end;
   Key := 0;
+  finally
+    EndProtectAction;
+  end;
 end;
 
 function TTyCustomRichEdit.WheelScrolls(AVertical: Boolean): Boolean;
