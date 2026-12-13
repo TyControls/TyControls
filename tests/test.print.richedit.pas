@@ -17,9 +17,11 @@ type
     Reds, Drawn: string;
     Sums: array of Int64;
     Stop, SelectionCopy: Boolean;
+    FPage: TBGRABitmap;
     procedure MarkPage(Sender: TObject; ACanvas: TCanvas; const ASheet: TTyRichPrintSheet;
       APage, APageCount: Integer);
     procedure SheetPage(ANumber: Integer; APage: TBGRABitmap);
+    procedure KeepPage(ANumber: Integer; APage: TBGRABitmap);
     procedure Load(const ARtf: RawByteString);
     procedure Page(ANumber: Integer; APage: TBGRABitmap);
     procedure CheckLastCell(ANumber: Integer; APage: TBGRABitmap);
@@ -58,24 +60,33 @@ type
     procedure DrawPageReachesPreviewAndPaper;
     procedure PageSettingsArePublished;
     procedure MarginsFollowTheDocument;
+    procedure PaperWithoutSizeUsesTheDocumentsPaper;
+    procedure NoRichEditHasItsOwnMessage;
+    procedure CurrentPageAfterThePaperChanged;
+    procedure CopiesTheDriverCannotMake;
+    procedure WidePictureIsScaledToTheBody;
+    procedure PrinterListThatRaises;
   end;
 
 implementation
 
 uses
   Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
-  test.print.fakeprinter, test.designregistry;
+  tyControls.Print.StrConsts, test.print.fakeprinter, test.designregistry;
 
 type
   { The printer component with its seams answered: no dialog, no progress window. }
   TProbePrinter = class(TTyRichEditPrinter)
   public
     Layouts, Dialogs, CancelAt: Integer;
+    Landscape: Boolean;
     CancelWhen: TTyRichPrintStage;
     Cancels, Answer: Boolean;
     Range: TPrintRange;
     FromPage, ToPage: Integer;
     Seen: string;
+    function PrintShown(APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
+    function PagesFor(const ASheet: TTyRichPrintSheet): TTyRichPrintPages;
   protected
     function NewPages(const ASheet: TTyRichPrintSheet; ASelection: Boolean): TTyRichPrintPages; override;
     function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; override;
@@ -96,9 +107,21 @@ begin
   Result := not (Cancels and (AStage = CancelWhen) and (ADone >= CancelAt));
 end;
 
+function TProbePrinter.PrintShown(APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
+begin
+  Result := PrintFrom(Sheet, APages, ACurrent);
+end;
+
+function TProbePrinter.PagesFor(const ASheet: TTyRichPrintSheet): TTyRichPrintPages;
+begin
+  Result := NewPages(ASheet, False);
+end;
+
 function TProbePrinter.ExecutePrintDialog: Boolean;
 begin
   Inc(Dialogs);
+  // what the dialog's printer properties can do: another orientation
+  if Landscape then Printer.Orientation := poLandscape;
   PrintDialog.PrintRange := Range;
   if Range = prPageNums then
   begin
@@ -793,6 +816,11 @@ begin
   ACanvas.FillRect(Rect(150, 75, 180, 90));
 end;
 
+procedure TTyRichPrintTest.KeepPage(ANumber: Integer; APage: TBGRABitmap);
+begin
+  FPage.Assign(APage);
+end;
+
 procedure TTyRichPrintTest.SheetPage(ANumber: Integer; APage: TBGRABitmap);
 var
   pixel: TBGRAPixel;
@@ -909,6 +937,203 @@ begin
     AssertEquals(job.Sheet.Width - 300, job.Sheet.Content.Right);
   finally
     job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ A printer whose paper the driver cannot measure (Gamma PDF's Roll): the sheet is the
+  document's paper, so the preview still opens. }
+procedure TTyRichPrintTest.PaperWithoutSizeUsesTheDocumentsPaper;
+var
+  job: TTyRichEditPrinter;
+  fake: TFakePrinter;
+  sheet: TTyRichPrintSheet;
+begin
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TTyRichEditPrinter.Create(nil);
+  try
+    fake.PrinterIndex := 2;
+    fake.PaperSize.PaperName := 'Roll';
+    Load('{\rtf1\paperw12240\paperh15840 x}');
+    job.RichEdit := R;
+    sheet := job.Sheet;
+    AssertTrue(sheet.CanPrint);
+    AssertEquals('8.5 in', Round(8.5 * sheet.PPI), sheet.Width);
+    AssertEquals('11 in', 11 * sheet.PPI, sheet.Height);
+    AssertEquals('the body on the device', Round(R.Document.MarginLeft / 1440 * fake.XDPI),
+      sheet.OutputRect.Left);
+    AssertEquals('the whole paper', Round(8.5 * fake.XDPI), sheet.PaperRect.Right);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+procedure TTyRichPrintTest.NoRichEditHasItsOwnMessage;
+var
+  job: TTyRichEditPrinter;
+begin
+  job := TTyRichEditPrinter.Create(nil);
+  try
+    try
+      job.Sheet;
+      Fail('no rich edit');
+    except
+      on E: EArgumentException do
+        AssertEquals(rsPrnNoRichEdit, E.Message);
+    end;
+  finally
+    job.Free;
+  end;
+end;
+
+{ "Current page" from the preview after the print dialog turned the paper: the page that now
+  holds what the shown page began with. 40 lines of 1/3 in: two pages portrait, three
+  landscape; a break puts the red paragraph at the top of page 3, then of page 4. }
+procedure TTyRichPrintTest.CurrentPageAfterThePaperChanged;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  pages: TTyRichPrintPages;
+  s: RawByteString;
+  i: Integer;
+begin
+  s := '{\rtf1{\colortbl;\red255\green0\blue0;}\fs20\sl-480\slmult0 ';
+  for i := 1 to 40 do s := s + 'line ' + IntToStr(i) + '\par ';
+  s := s + '\page\cf1 X\par\cf0 after}';
+  Load(s);
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    job.RichEdit := R;
+    job.OnDrawPage := @MarkPage;
+    pages := job.PagesFor(job.Sheet);
+    try
+      AssertEquals('portrait', 3, pages.PageCount);
+      job.Answer := True;
+      job.Landscape := True;
+      job.Range := prCurrentPage;
+      AssertTrue(job.PrintShown(pages, 3));
+      AssertEquals('the page that holds it now', '4/4 ', Drawn);
+    finally
+      pages.Free;
+    end;
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+procedure TTyRichPrintTest.CopiesTheDriverCannotMake;
+var
+  pages: TTyRichPrintPages;
+  fake: TFakePrinter;
+  canvas: TMemoryPrinterCanvas;
+begin
+  Load('{\rtf1\fs20\sl-480\slmult0 one\par two\par three\par four}');
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    canvas := TMemoryPrinterCanvas(fake.Canvas);
+    fake.Copies := 3;
+    pages := TTyRichPrintPages.Create(R, 320, 50, 96);
+    try
+      pages.Print('copies', 2, 3, Rect(10, 15, 330, 65));
+      AssertEquals('the driver makes the copies', 2, canvas.Started);
+      fake.CannotRenderCopies := True;
+      pages.Print('copies', 2, 3, Rect(10, 15, 330, 65));
+      AssertEquals('the job sends them', 2 + 6, canvas.Started);
+    finally
+      pages.Free;
+    end;
+  finally
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ A picture 10 in wide on a 3.3 in body: scaled as a wide table is, so its right half (blue)
+  is on paper and it is a third of its height. }
+procedure TTyRichPrintTest.WidePictureIsScaledToTheBody;
+var
+  png: TBGRABitmap;
+  st: TMemoryStream;
+  hex: string;
+  i, x, y, rows, blue: Integer;
+  pixel: TBGRAPixel;
+  pages: TTyRichPrintPages;
+begin
+  png := TBGRABitmap.Create(2, 1);
+  st := TMemoryStream.Create;
+  try
+    png.SetPixel(0, 0, BGRA(255, 0, 0));
+    png.SetPixel(1, 0, BGRA(0, 0, 255));
+    png.SaveToStreamAsPng(st);
+    hex := '';
+    for i := 0 to st.Size - 1 do hex := hex + IntToHex(PByte(st.Memory)[i], 2);
+  finally
+    st.Free;
+    png.Free;
+  end;
+  Load('{\rtf1{\pict\pngblip\picw2\pich1\picwgoal14400\pichgoal1440 ' + hex + '}}');
+  Count := 0;
+  Sums := nil;
+  pages := TTyRichPrintPages.Create(R, 320, 400, 96);
+  try
+    AssertEquals(1, pages.PageCount);
+    FPage := TBGRABitmap.Create(1, 1);
+    pages.Render(1, 1, @KeepPage);
+    rows := 0;
+    blue := 0;
+    for y := 0 to FPage.Height - 1 do
+      for x := 0 to FPage.Width - 1 do
+      begin
+        pixel := FPage.GetPixel(x, y);
+        if (pixel.blue > 200) and (pixel.red < 60) then Inc(blue);
+        if (x = 2) and (pixel.red > 200) and (pixel.blue < 60) then Inc(rows);
+      end;
+    AssertTrue('its right half is printed', blue > 100);
+    AssertTrue(Format('a third of its height (%d rows)', [rows]), (rows > 20) and (rows < 45));
+  finally
+    FreeAndNil(FPage);
+    pages.Free;
+  end;
+end;
+
+type
+  { A printer implementation whose printer list raises, as some do. }
+  TRaisingPrinter = class(TFakePrinter)
+  protected
+    procedure DoEnumPrinters(Lst: TStrings); override;
+  end;
+
+procedure TRaisingPrinter.DoEnumPrinters(Lst: TStrings);
+begin
+  raise Exception.Create('the spooler is not running');
+end;
+
+procedure TTyRichPrintTest.PrinterListThatRaises;
+var
+  fake: TRaisingPrinter;
+begin
+  R.Lines.Text := 'abc';
+  fake := TRaisingPrinter.Create;
+  UseFakePrinter(fake);
+  try
+    try
+      R.Print('job');
+      Fail('no printer');
+    except
+      on E: EPrinter do AssertEquals(rsPrnNoPrinter, E.Message);
+    end;
+  finally
     PutBackPrinter;
     fake.Free;
   end;

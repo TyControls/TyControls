@@ -58,8 +58,6 @@ type
     procedure SetUnits(AValue: TPageMeasureUnits);
     { The dialog's measure: its units in an inch. }
     function UnitsPerInch: Double;
-    function PrintFrom(const ASheet: TTyRichPrintSheet; APages: TTyRichPrintPages;
-      ACurrent: Integer): Boolean;
     function PrintPages(const ASheet: TTyRichPrintSheet; APages: TTyRichPrintPages;
       ACurrent: Integer): Boolean;
   protected
@@ -72,6 +70,12 @@ type
     function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; virtual;
     { Shows PrintDialog; True when the user chose to print. }
     function ExecutePrintDialog: Boolean; virtual;
+    { Asks for the range in PrintDialog and prints APages (laid out for ASheet), laid out
+      again when the dialog changed the paper. ACurrent: the page the preview shows, 0 for
+      the caret's - "Current page" prints the page that holds its start after any reflow.
+      False when the user cancelled. }
+    function PrintFrom(const ASheet: TTyRichPrintSheet; APages: TTyRichPrintPages;
+      ACurrent: Integer): Boolean;
   public
     constructor Create(AOwner: TComponent); override;
     function Sheet: TTyRichPrintSheet;
@@ -213,28 +217,34 @@ var
   w, h, perInch: Double;
   dpi: Integer;
   dlg: TTyPageSetupDialog;
+  docPaper: Boolean;
 begin
-  if FEdit = nil then raise EArgumentException.Create(rsPrnInvalidPage);
+  if FEdit = nil then raise EArgumentException.Create(rsPrnNoRichEdit);
   Result := Default(TTyRichPrintSheet);
   setup := TyReadPrintSetup(Printer);
   Result.CanPrint := setup.PrinterIndex >= 0;
   hw := Default(TTyPageMargins);
+  docPaper := not Result.CanPrint;
+  dpi := 300;
   if Result.CanPrint then
   begin
     Result.PrinterName := Printer.Printers[setup.PrinterIndex];
     Result.PaperName := setup.PaperName;
-    if not TyPaperSizeInches(Printer, setup.PaperName, setup.Orientation, w, h) or
-      not TyPrinterMinMarginsInches(Printer, setup.Orientation, hw) then
-      raise EPrinter.Create(rsPrnInvalidPage);
+    { A paper the driver gives no size (a roll): the document's paper, printed from the
+      paper's corner. Unknown unprintable borders: none. }
+    if not TyPaperSizeInches(Printer, setup.PaperName, setup.Orientation, w, h) then
+      docPaper := True
+    else if not TyPrinterMinMarginsInches(Printer, setup.Orientation, hw) then
+      hw := Default(TTyPageMargins);
     dpi := Min(Printer.XDPI, Printer.YDPI);
-  end
-  else
+  end;
+  if docPaper then
   begin
     { With no device installed, the document itself supplies the paper. }
     w := FEdit.Document.PaperWidth / 1440;
     h := FEdit.Document.PaperHeight / 1440;
+    if w <= 0 then w := 210 / 25.4;
     if h <= 0 then h := 297 / 25.4;
-    dpi := 300;
   end;
   Result.PPI := TyRichPrintPPI(w, h, dpi);
   Result.Width := Round(w * Result.PPI);
@@ -255,7 +265,13 @@ begin
   Result.Content := Rect(Round(m[tpsLeft] * Result.PPI), Round(m[tpsTop] * Result.PPI),
     Round((w - m[tpsRight]) * Result.PPI), Round((h - m[tpsBottom]) * Result.PPI));
   if IsRectEmpty(Result.Content) then raise EPrinter.Create(rsPrnInvalidMargins);
-  if Result.CanPrint then
+  if Result.CanPrint and docPaper then
+  begin
+    Result.OutputRect := Rect(Round(m[tpsLeft] * Printer.XDPI), Round(m[tpsTop] * Printer.YDPI),
+      Round((w - m[tpsRight]) * Printer.XDPI), Round((h - m[tpsBottom]) * Printer.YDPI));
+    Result.PaperRect := Rect(0, 0, Round(w * Printer.XDPI), Round(h * Printer.YDPI));
+  end
+  else if Result.CanPrint then
   begin
     { LCL canvas (0,0) is already inside the unprintable border. }
     Result.OutputRect := Rect(Round((m[tpsLeft] - hw[tpsLeft]) * Printer.XDPI),
@@ -381,7 +397,11 @@ begin
     case FPrintDialog.PrintRange of
       prCurrentPage:
         begin
-          if ACurrent = 0 then first := pages.CaretPage else first := ACurrent;
+          { The caret's page, or the shown page's start found again on the pages as they
+            are now (the dialog may have changed the paper). }
+          if ACurrent = 0 then first := pages.CaretPage
+          else if pages <> APages then first := pages.PageOfPos(APages.PagePos(ACurrent))
+          else first := ACurrent;
           last := first;
         end;
       prPageNums:

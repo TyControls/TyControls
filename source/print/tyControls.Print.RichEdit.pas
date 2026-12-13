@@ -72,6 +72,11 @@ type
     property CaretPage: Integer read GetCaretPage;
     { See TTyRichPrintProgressEvent. }
     property OnProgress: TTyRichPrintProgressEvent read FOnProgress write FOnProgress;
+    { The document position at the top of page APage, and the page position APos is on
+      (both after counting; positions of the printed document - the selection's copy for
+      selection pages). }
+    function PagePos(APage: Integer): Int64;
+    function PageOfPos(APos: Int64): Integer;
     { Calls OnProgress; raises ETyRichPrintCancelled when it cancels. }
     procedure Report(AStage: TTyRichPrintStage; ADone, ATotal: Integer);
     { Pages are whole sheets AWidth x AHeight (white paper) with the body at (ALeft, ATop),
@@ -95,7 +100,8 @@ function TyRichPrintPPI(AWidth, AHeight: Double; ADevicePPI: Integer): Integer;
 implementation
 
 uses
-  Math, Graphics, Printers, OSPrinters, BGRABitmapTypes, tyControls.RichEdit.RtfWrite,
+  Math, Graphics, Printers, OSPrinters, BGRABitmapTypes, tyControls.Print.Dialogs,
+  tyControls.RichEdit.RtfWrite,
   tyControls.RichEdit.RtfRead, tyControls.StrConsts, tyControls.Print.StrConsts;
 
 const
@@ -177,10 +183,30 @@ function TTyRichPrintPages.PrintZoom(APara: Integer): Single;
 var
   cell: TTyRichCell;
   edges: TTyRichEdges;
-  i, widest: Integer;
+  runs: TTyRunArray;
+  pf: TTyParaFormat;
+  i, widest, ow, oh: Integer;
+  need: Int64;
 begin
   cell := FDocument.CellAt(APara);
-  if cell = nil then Exit(1);
+  if cell = nil then
+  begin
+    { A paragraph with an object (a picture) wider than the body: one scale for the
+      paragraph, as for a wide table, so the picture is on paper whole. }
+    Result := 1;
+    widest := 0;
+    runs := FDocument.RunsOf(APara);
+    for i := 0 to High(runs) do
+      if (runs[i].Obj <> nil) and runs[i].Obj.DisplaySize(ow, oh) then
+        widest := Max(widest, ow);
+    if widest = 0 then Exit;
+    pf := FDocument.Formats.ParaFormat(FDocument.ParaFormatOf(APara));
+    need := Int64(widest) + Max(0, pf.LeftIndent + Max(0, pf.FirstIndent)) +
+      Max(0, pf.RightIndent);
+    if TyRichTwipsToPx(need, FPPI, 1) > FWidth then
+      Result := FWidth * 1440.0 / (Double(need) * FPPI);
+    Exit;
+  end;
   if cell.Row.Table <> FTable then
   begin
     FTable := cell.Row.Table;
@@ -485,6 +511,45 @@ begin
   end;
 end;
 
+function TTyRichPrintPages.PagePos(APage: Integer): Int64;
+var
+  block: TTyBlockLayout;
+  para: Integer;
+begin
+  CheckRange(APage, APage);
+  para := FStarts[APage - 1].Para;
+  if para >= FDocument.Text.ParaCount then Exit(FDocument.Text.Length);
+  block := FLayout.LayoutBlock(FDocument, para, FWidth, FPPI, PrintZoom(para));
+  try
+    Result := FDocument.Text.ParaStart(para) + block.PosAtPoint(0, FStarts[APage - 1].Offset);
+  finally
+    block.Release;
+  end;
+end;
+
+function TTyRichPrintPages.PageOfPos(APos: Int64): Integer;
+var
+  block: TTyBlockLayout;
+  para, first, y, i: Integer;
+begin
+  GetPageCount;
+  APos := EnsureRange(APos, 0, FDocument.Text.Length);
+  para := FDocument.Text.ParaOfPos(APos);
+  block := FLayout.LayoutBlock(FDocument, para, FWidth, FPPI, PrintZoom(para));
+  try
+    first := block.FirstPara;
+    y := block.CaretRect(APos - FDocument.Text.ParaStart(first)).Top;
+  finally
+    block.Release;
+  end;
+  Result := 1;
+  for i := 2 to FPageCount do
+    if (FStarts[i - 1].Para < first) or
+      ((FStarts[i - 1].Para = first) and (FStarts[i - 1].Offset <= y)) then
+      Result := i
+    else Break;
+end;
+
 procedure TTyRichPrintPages.SetSheet(AWidth, AHeight, ALeft, ATop: Integer);
 begin
   if (ALeft < 0) or (ATop < 0) or (ALeft + FWidth > AWidth) or (ATop + FHeight > AHeight) or
@@ -560,7 +625,7 @@ type
 
 procedure TPrintJob.Page(ANumber: Integer; APage: TBGRABitmap);
 begin
-  if ANumber > FirstPage then Device.NewPage;
+  if Done > 0 then Device.NewPage;
   APage.Draw(Device.Canvas, Destination, True);
   Inc(Done);
   { A cancel raises here, between pages: Run aborts the job. }
@@ -573,22 +638,25 @@ var
   savedTitle: string;
   dpi: Integer;
   w, h: Double;
+  copies, c: Integer;
 begin
   Device := Printer;
-  if (Device = nil) or (Device.Printers.Count = 0) then
-    raise EPrinter.Create(rsPrnNoPrinter);
+  if TyPrinterCount(Device) = 0 then raise EPrinter.Create(rsPrnNoPrinter);
   if Device.Printing then raise EPrinter.Create(rsPrnBusy);
+  { A driver that cannot make copies gets each one sent, collated. }
+  copies := 1;
+  if not Device.CanRenderCopies then copies := Max(1, Device.Copies);
   FirstPage := AFirst;
   Pages := APages;
   Done := 0;
-  Total := ALast - AFirst + 1;
+  Total := (ALast - AFirst + 1) * copies;
   savedTitle := Device.Title;
   try
     Device.Title := ACaption;
     try
       Device.BeginDoc;
       if Assigned(APages) then
-        APages.Render(AFirst, ALast, @Page)
+        for c := 1 to copies do APages.Render(AFirst, ALast, @Page)
       else
       begin
         { The original Print helper uses the whole printable rectangle. }
@@ -598,7 +666,8 @@ begin
         w := Destination.Right / Device.XDPI;
         h := Destination.Bottom / Device.YDPI;
         dpi := TyRichPrintPPI(w, h, Min(Device.XDPI, Device.YDPI));
-        TyRichRenderPages(AEdit, Round(w * dpi), Round(h * dpi), dpi, @Page);
+        for c := 1 to copies do
+          TyRichRenderPages(AEdit, Round(w * dpi), Round(h * dpi), dpi, @Page);
       end;
       Device.EndDoc;
     except

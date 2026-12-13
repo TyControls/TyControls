@@ -93,7 +93,10 @@ type
     function GetCanPrint: Boolean; override;
     function GetXDPI: Integer; override;
     function GetYDPI: Integer; override;
+    function GetCanRenderCopies: Boolean; override;
   public
+    { The driver makes no copies itself (Printer.CanRenderCopies False); False by default. }
+    CannotRenderCopies: Boolean;
     constructor Create; override;
     destructor Destroy; override;
     function AddDevice(const AName: string): TFakeDevice;
@@ -216,6 +219,11 @@ begin
   inherited Destroy;   // DoDestroy still asks the printer list
   for i := 0 to FDevices.Count - 1 do TFakeDevice(FDevices[i]).Free;
   FDevices.Free;
+end;
+
+function TFakePrinter.GetCanRenderCopies: Boolean;
+begin
+  Result := not CannotRenderCopies;
 end;
 
 function TFakePrinter.AddDevice(const AName: string): TFakeDevice;

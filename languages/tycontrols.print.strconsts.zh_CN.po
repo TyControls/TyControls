@@ -62,6 +62,10 @@ msgstr "页边距过大，没有空间容纳正文。请检查页面设置。"
 msgid "Printing was cancelled."
 msgstr "打印已取消。"
 
+#: tycontrols.print.strconsts.rsprnnorichedit
+msgid "No rich edit is assigned to print."
+msgstr "没有指定要打印的富文本编辑框。"
+
 #: tycontrols.print.strconsts.rsprncountingpages
 msgid "Counting pages... %d"
 msgstr "正在计算页数... %d"
