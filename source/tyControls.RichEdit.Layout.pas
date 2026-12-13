@@ -4807,9 +4807,9 @@ begin
     begin
       CObj[Runs[r].Start] := Runs[r].Obj;
       Kind[Runs[r].Start] := ckObject;
-      // printing: a page or section break ends its line (EndLinesAtPageBreaks)
-      if L.FEndLinesAtPageBreaks and (TyRichIsPageBreak(Runs[r].Obj) or
-        TyRichIsSectionBreak(Runs[r].Obj)) then
+      // printing: a page break ends its line (EndLinesAtPageBreaks) - not a continuous
+      // section break, not one in a table cell: what the print walker takes as a break
+      if L.FEndLinesAtPageBreaks and not Layout.FInCell and TyRichIsPrintBreak(Runs[r].Obj) then
         Kind[Runs[r].Start] := ckBreak;
     end;
   end;

@@ -1271,6 +1271,9 @@ begin
       // it alone - the row and its text are not there for it -, where the reader keeps the
       // row's two cells; there is nothing paragraph by paragraph to compare)
       if names[i] = 'hand-end-inrow.rtf' then Continue;
+      // (made to show section breaks: the control ends a paragraph at each \sect, where the
+      // reader keeps the \sect as an object inside the paragraph - more paragraphs for it)
+      if names[i] = 'word-sections-clean.rtf' then Continue;
       b := ReadFileBytes(FixtureDir + names[i]);
       AssertTrue(names[i] + ': the control reads the sample', RichEditText(b, original));
       d := LoadDoc(b, False);

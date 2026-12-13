@@ -477,6 +477,10 @@ type
     FExtents: array of TTyRtfTableExtent;
     FExtentN: Integer;
     FObjects: TFPList;           // every object made, for freeing the ones not used
+    { The section break (\sect) made last in this paragraph: the section words read after it
+      (\sectd, \sbknone, \sbkpage...) are its next section's, and say whether that section
+      is continuous (TTyRichOpaque.ContinuousSection) - where \plain cannot clear it. }
+    FLastSect: TTyRichOpaque;
     FKeepSnapshots: Boolean;
     FSnapshotEvery: Int64;
     FNextSnapshotAt: Int64;
@@ -546,6 +550,7 @@ type
     procedure EnsureBody;
     procedure StartContent;
     procedure EndParagraph(AKind: TTyRtfParaKind);
+    procedure NoteSectionBreakKind;
     procedure DoRow;
     procedure FinishRow;
     procedure CloseTable;
@@ -2232,6 +2237,7 @@ end;
 
 procedure TTyRtfParser.Parse;
 begin
+  FLastSect := nil;
   ParseUntil(High(PtrInt), -1);
 end;
 
@@ -4883,6 +4889,8 @@ begin
         EmitOpaque(FTok.Start, FTok.Stop, '');
       end;
   else
+    // the next section's break kind, kept on the section break before it (nothing written)
+    if (FLastSect <> nil) and (FS.Fields = 0) then NoteSectionBreakKind;
     // a word of a table row, or one this reader does not know
     if IsRowWord(@FBuf[FTok.NameStart], FTok.NameLen, FS.InRowDef) then
     begin
@@ -5202,6 +5210,7 @@ begin
   if FBuf[AStart] = Ord('{') then uc := FS.Props.Uc else uc := 1;
   o := TTyRichOpaque.Create(Fragment(Range(AStart, AStop)), ADisplay, uc);
   FObjects.Add(o);
+  if TyRichIsSectionBreak(o) then FLastSect := o;
   EmitObject(o);
 end;
 
@@ -5319,6 +5328,18 @@ const
   // fields nested deeper than this, counted from the body (a field in a field's result is one
   // deeper), stay one object of their bytes
   CRtfMaxShownFields = 8;
+
+procedure TTyRtfParser.NoteSectionBreakKind;
+begin
+  if (FTok.NameLen = 7) and (CompareByte(FBuf[FTok.NameStart], PChar('sbknone')^, 7) = 0) then
+    FLastSect.ContinuousSection := True
+  else if ((FTok.NameLen = 5) and (CompareByte(FBuf[FTok.NameStart], PChar('sectd')^, 5) = 0)) or
+    ((FTok.NameLen = 7) and ((CompareByte(FBuf[FTok.NameStart], PChar('sbkpage')^, 7) = 0) or
+    (CompareByte(FBuf[FTok.NameStart], PChar('sbkeven')^, 7) = 0))) or
+    ((FTok.NameLen = 6) and ((CompareByte(FBuf[FTok.NameStart], PChar('sbkcol')^, 6) = 0) or
+    (CompareByte(FBuf[FTok.NameStart], PChar('sbkodd')^, 6) = 0))) then
+    FLastSect.ContinuousSection := False;
+end;
 
 function NameIs(ABuf: PByte; const T: TTyRtfToken; const AName: string): Boolean; inline;
 begin
@@ -5701,6 +5722,7 @@ var
   inTable: Boolean;
   i: Integer;
 begin
+  FLastSect := nil;
   if FS.InRowDef then EndRowDef;
   Flush;
   EnsureBody;

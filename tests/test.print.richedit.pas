@@ -78,6 +78,10 @@ type
     procedure SelectionStartingAtTheBreak;
     procedure HugeParagraphRefusedBeforePrinting;
     procedure ProgressLeavesAModalsDisabledWindowsAlone;
+    procedure WordsContinuousSectionBreak;
+    procedure SectionBreakKindsBelongToTheirSection;
+    procedure BreaksThatAreNoBreaksKeepTheirLine;
+    procedure HiddenPageBreakIsNoBreak;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -1878,6 +1882,70 @@ begin
     PutBackPrinter;
     fake.Free;
   end;
+end;
+
+{ I-3: a file Word wrote (tests/fixtures/rtf/word-sections-clean.rtf): "one", a continuous
+  section break, "two", a next-page section break, "three". Word prints 2 pages, "two" on
+  page 1, "three" on page 2. Word writes \pard\plain after each \sectd, which clears the
+  character state. }
+procedure TTyRichPrintTest.WordsContinuousSectionBreak;
+var
+  f: TMemoryStream;
+  s: RawByteString;
+  pages: TTyRichPrintPages;
+begin
+  f := TMemoryStream.Create;
+  try
+    f.LoadFromFile(RepoRoot + 'tests' + PathDelim + 'fixtures' + PathDelim + 'rtf' + PathDelim +
+      'word-sections-clean.rtf');
+    SetString(s, PAnsiChar(f.Memory), f.Size);
+  finally
+    f.Free;
+  end;
+  Load(s);
+  AssertTrue('"two" in paragraph 2', Pos('two', R.Lines[1]) > 0);
+  AssertTrue('"three" in paragraph 3', Pos('three', R.Lines[2]) > 0);
+  pages := TTyRichPrintPages.Create(R, 600, 900, 96);
+  try
+    AssertEquals('Word: 2 pages', 2, pages.PageCount);
+    AssertEquals('"two" on page 1', 1, pages.PageOfPos(R.Document.Text.ParaStart(1) + 1));
+    AssertEquals('"three" on page 2', 2, pages.PageOfPos(R.Document.Text.ParaStart(2) + 1));
+  finally
+    pages.Free;
+  end;
+end;
+
+{ I-3, m3: a section's break kind is its own: \plain after \sectd\sbknone keeps it
+  continuous; a first section's \sbknone does not make a later next-page break continuous. }
+procedure TTyRichPrintTest.SectionBreakKindsBelongToTheirSection;
+begin
+  AssertEquals('continuous, \plain after it', 'R',
+    Paginate(CPageHead + 'one\par\sect\sectd\sbknone\pard\plain\cf1 two}', 320, 200));
+  AssertEquals('continuous, no \plain', 'R',
+    Paginate(CPageHead + 'one\par\sect\sectd\sbknone \cf1 two}', 320, 200));
+  AssertEquals('a next-page break after a continuous first section', '-R',
+    Paginate('{\rtf1{\colortbl;\red255\green0\blue0;}\sectd\sbknone\fs20\sl-480\slmult0 ' +
+      'one\par\sect\sectd \cf1 two}', 320, 200));
+  AssertEquals('continuous, then next page', '-R',
+    Paginate(CPageHead + 'one\par\sect\sectd\sbknone\pard\plain two\par\sect\sectd\pard\plain' +
+      '\cf1 three}', 320, 200));
+end;
+
+{ m4: in print, a continuous section break and a \page in a table cell are no breaks: they do
+  not end their line (one line fits the page, two do not). }
+procedure TTyRichPrintTest.BreaksThatAreNoBreaksKeepTheirLine;
+begin
+  AssertEquals('a continuous section break inside a line', 'R',
+    Paginate(CPageHead + '\cf1 a\sect\sectd\sbknone b}', 320, 40));
+  AssertEquals('a \page in a table cell', 'R',
+    Paginate(CPageHead + '\trowd\cellx3000\pard\intbl\fs20\sl-480\slmult0\cf1 a\page b\cell\row}',
+      320, 40));
+end;
+
+{ m5: a \page in hidden text is no page break. }
+procedure TTyRichPrintTest.HiddenPageBreakIsNoBreak;
+begin
+  AssertEquals('R', Paginate(CPageHead + 'one{\v\page}\par\cf1 two}', 320, 200));
 end;
 
 initialization

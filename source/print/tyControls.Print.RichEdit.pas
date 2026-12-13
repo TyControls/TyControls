@@ -253,9 +253,8 @@ procedure TTyRichPrintPages.PageBreaks(ABlock: TTyBlockLayout; out ABreaks: TInt
   out AAfter: Boolean);
 var
   p: TTyParaLayout;
-  runs, next: TTyRunArray;
+  runs: TTyRunArray;
   i, line: Integer;
-  fmt: TTyCharFormatId;
 
   procedure Add(AOffset: Integer);
   begin
@@ -274,20 +273,10 @@ begin
   runs := FDocument.RunsOf(ABlock.FirstPara);
   for i := 0 to High(runs) do
   begin
-    if (runs[i].Obj = nil) or (runs[i].Start >= p.ShownChars) then Continue;
-    if TyRichIsSectionBreak(runs[i].Obj) then
-    begin
-      // the format of what follows says whether the next section is continuous
-      if i < High(runs) then fmt := runs[i + 1].Format
-      else if ABlock.FirstPara + 1 < FDocument.Text.ParaCount then
-      begin
-        next := FDocument.RunsOf(ABlock.FirstPara + 1);
-        if Length(next) > 0 then fmt := next[0].Format else fmt := runs[i].Format;
-      end
-      else fmt := runs[i].Format;
-      if TyRichContinuousSection(FDocument.Formats.CharFormat(fmt)) then Continue;
-    end
-    else if not TyRichIsPageBreak(runs[i].Obj) then Continue;
+    if (runs[i].Obj = nil) or (runs[i].Start >= p.ShownChars) or
+      not TyRichIsPrintBreak(runs[i].Obj) then Continue;
+    // hidden text is not laid out: a break in it is none (as the print layouter has it)
+    if FDocument.Formats.CharFormat(runs[i].Format).Hidden then Continue;
     line := p.LineOfPos(runs[i].Start);
     if line < p.LineCount - 1 then Add(p.Lines[line + 1].Top)
     else AAfter := True;

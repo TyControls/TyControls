@@ -423,6 +423,7 @@ type
     FDisplayText: UTF8String;
     FPicture: TTyRichKeptPicture;
     FPictureSought: Boolean;
+    FContinuousSection: Boolean;
   public
     constructor Create(const ABytes: RawByteString; const ADisplayText: UTF8String = '';
       ARawUc: Integer = 1);
@@ -446,6 +447,10 @@ type
     property Bytes: RawByteString read FBytes;
     // what stands for it on screen, as plain text: a field's result ('' for most blocks)
     property DisplayText: UTF8String read FDisplayText;
+    { For a section break (\sect): the section after it starts on the same page (its own
+      \sbknone, read after the break). Set by the RTF reader as it reads that section's
+      words, which \plain does not reach; read by printing; never written (the bytes are). }
+    property ContinuousSection: Boolean read FContinuousSection write FContinuousSection;
   end;
 
   TTyRichBookmarkKind = (rbmStart, rbmEnd);
@@ -2336,9 +2341,10 @@ function TyRichPaginationRules(const AFormat: TTyParaFormat): TTyRichPaginationR
 function TyRichIsPageBreak(AObject: TTyRichObject): Boolean;
 { AObject is a section break: the RTF \sect the reader keeps as an object where it was. }
 function TyRichIsSectionBreak(AObject: TTyRichObject): Boolean;
-{ A character format read after a section's own words that make it continuous (\sbknone,
-  kept in its Extra): the section break before it starts no page. }
-function TyRichContinuousSection(const AFormat: TTyCharFormat): Boolean;
+{ AObject breaks the page in print: a manual page break, or a section break whose next
+  section is not continuous (TTyRichOpaque.ContinuousSection). What the print walker and
+  the print layouter (EndLinesAtPageBreaks) both ask; neither takes one in a table cell. }
+function TyRichIsPrintBreak(AObject: TTyRichObject): Boolean;
 { U+FFFC in UTF-8, the character an object occupies. }
 function TyRichObjectChar: UTF8String;
 { Paragraph AIndex is in one of the spans; asked with AIndex rising (S.Cur moves on). }
@@ -2830,13 +2836,10 @@ begin
     RtfWordOn(TTyRichOpaque(AObject).Bytes, 'sect');
 end;
 
-function TyRichContinuousSection(const AFormat: TTyCharFormat): Boolean;
-var
-  i: Integer;
+function TyRichIsPrintBreak(AObject: TTyRichObject): Boolean;
 begin
-  for i := 0 to AFormat.Extra.Count - 1 do
-    if RtfWordOn(AFormat.Extra.Item(i), 'sbknone') then Exit(True);
-  Result := False;
+  Result := TyRichIsPageBreak(AObject) or
+    (TyRichIsSectionBreak(AObject) and not TTyRichOpaque(AObject).ContinuousSection);
 end;
 
 function TakeStyle(AStyles: TFontStyles; AStyle: TFontStyle; AFrom: TFontStyles): TFontStyles;
@@ -3424,6 +3427,7 @@ end;
 function TTyRichOpaque.Clone: TTyRichObject;
 begin
   Result := TTyRichOpaque.Create(FBytes, FDisplayText, FRawUc);
+  TTyRichOpaque(Result).FContinuousSection := FContinuousSection;
 end;
 
 destructor TTyRichOpaque.Destroy;
