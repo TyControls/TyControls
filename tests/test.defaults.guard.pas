@@ -68,10 +68,10 @@ uses
   tyControls.ToolGroupPanel, tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TrackBar,
   tyControls.TrackEdit, tyControls.Transfer, tyControls.TreeSelect, tyControls.TreeView,
   tyControls.TyLabel, tyControls.LabeledEdit, tyControls.SearchBox, tyControls.HotKey, tyControls.UpDown, tyControls.URLEdit, tyControls.ValueListEditor,
-  tyControls.Print.Dialogs;
+  tyControls.Print.Dialogs, tyControls.Print.RichEdit.Preview;
 
 const
-  Palette: array[0..285] of TComponentClass = (
+  Palette: array[0..286] of TComponentClass = (
     TTyAboutDialog, TTyAccordion, TTyPageScroller, TTyActivityBar, TTyActivityIndicator,
     TTyAdvancedComboBox, TTyAdvancedListBox, TTyAlert, TTyAnalogClock,
     TTyArrow, TTyBadge, TTyBalloonHint, TTyBevel,
@@ -110,7 +110,7 @@ const
     TTyOfficeListBox, TTyOpenDialog, TTyOpenPictureDialog, TTyOpenPreviewDialog,
     TTyOpenTextFileDialog, TTySaveTextFileDialog, TTyTaskDialog,
     TTyPageControl, TTyPageSetupDialog, TTyPagination, TTyPaintPanel, TTyPanel,
-    TTyPrintDialog, TTyPrinterSetupDialog,
+    TTyPrintDialog, TTyPrinterSetupDialog, TTyRichEditPrinter,
     TTyPasswordDialog, TTyPopover, TTyPopupMenu, TTyPreviewBox,
     TTyProgressBar, TTyProgressDialog, TTyPropertyGrid, TTyRadioButton,
     TTyRadioGroup, TTyRangeTrackBar, TTyRating, TTyRelativePanel,

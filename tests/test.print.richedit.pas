@@ -56,13 +56,15 @@ type
     procedure CancelWhileCountingPrintsNothing;
     procedure CancelDuringTheJobAbortsIt;
     procedure DrawPageReachesPreviewAndPaper;
+    procedure PageSettingsArePublished;
+    procedure MarginsFollowTheDocument;
   end;
 
 implementation
 
 uses
-  Printers, Types, Dialogs, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
-  test.print.fakeprinter;
+  Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
+  test.print.fakeprinter, test.designregistry;
 
 type
   { The printer component with its seams answered: no dialog, no progress window. }
@@ -316,6 +318,7 @@ begin
     AssertEquals(300, sheet.PPI);
     AssertEquals(300, sheet.Content.Top);
     AssertEquals('subtract device offset once', 600 - 120, sheet.OutputRect.Top);
+    job.DocumentMargins := False;
     job.PageDialog.MarginLeft := 0;
     job.PageDialog.MarginTop := 0;
     sheet := job.Sheet;
@@ -833,6 +836,77 @@ begin
       ColorToRGB(canvas.Image.Canvas.Pixels[230, 45]));
     AssertEquals('nothing left of the mark', ColorToRGB(clWhite),
       ColorToRGB(canvas.Image.Canvas.Pixels[180, 45]));
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ The page settings can be set in the Object Inspector and are stored in the form file; the
+  component is on the palette. }
+procedure TTyRichPrintTest.PageSettingsArePublished;
+const
+  CNames: array[0..5] of string = ('MarginLeft', 'MarginTop', 'MarginRight', 'MarginBottom',
+    'Units', 'DocumentMargins');
+var
+  job, back: TTyRichEditPrinter;
+  info: PPropInfo;
+  i: Integer;
+  stream: TMemoryStream;
+  palette: TStringList;
+begin
+  job := TTyRichEditPrinter.Create(nil);
+  back := TTyRichEditPrinter.Create(nil);
+  stream := TMemoryStream.Create;
+  palette := TStringList.Create;
+  try
+    for i := 0 to High(CNames) do
+    begin
+      info := GetPropInfo(job, CNames[i]);
+      AssertNotNull(CNames[i] + ' is published', info);
+      AssertEquals(CNames[i] + ': the declared default is the constructor''s value',
+        info^.Default, GetOrdProp(job, info));
+    end;
+    SetOrdProp(job, 'MarginTop', 1000);
+    SetOrdProp(job, 'DocumentMargins', 0);
+    SetOrdProp(job, 'MarginLeft', 1500);
+    stream.WriteComponent(job);
+    stream.Position := 0;
+    stream.ReadComponent(back);
+    AssertEquals('stored', 1000, GetOrdProp(back, 'MarginTop'));
+    AssertEquals('stored', 1500, GetOrdProp(back, 'MarginLeft'));
+    AssertEquals('stored', 0, GetOrdProp(back, 'DocumentMargins'));
+    AssertEquals('the page dialog shows them', 1000, back.PageDialog.MarginTop);
+    CollectPaletteClassNames(palette);
+    AssertTrue('on the palette', palette.IndexOf('TTyRichEditPrinter') >= 0);
+  finally
+    palette.Free;
+    stream.Free;
+    back.Free;
+    job.Free;
+  end;
+end;
+
+{ The left and right margins are the document's, read each time: another document loaded, or
+  the rich edit assigned after the page dialog was first used, gives its own. }
+procedure TTyRichPrintTest.MarginsFollowTheDocument;
+var
+  job: TTyRichEditPrinter;
+  fake: TFakePrinter;
+begin
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TTyRichEditPrinter.Create(nil);
+  try
+    AssertEquals(2540, job.PageDialog.MarginTop);
+    Load('{\rtf1\margl2880\margr720 x}');
+    job.RichEdit := R;
+    AssertEquals('2 in at 300 PPI', 600, job.Sheet.Content.Left);
+    AssertEquals('0.5 in', job.Sheet.Width - 150, job.Sheet.Content.Right);
+    Load('{\rtf1\margl1440\margr1440 x}');
+    AssertEquals('the next document''s', 300, job.Sheet.Content.Left);
+    AssertEquals(job.Sheet.Width - 300, job.Sheet.Content.Right);
   finally
     job.Free;
     PutBackPrinter;

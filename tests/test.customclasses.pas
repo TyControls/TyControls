@@ -1261,7 +1261,9 @@ initialization
     // multi-thumb track bars (#36)
     'TTyRangeTrackBar', 'TTyMultiTrackBar', 'TTyGradientTrackBar',
     // the print dialogs (#444): LCL splits them too (TCustomPrintDialog)
-    'TTyPrintDialog', 'TTyPrinterSetupDialog', 'TTyPageSetupDialog']);
+    'TTyPrintDialog', 'TTyPrinterSetupDialog', 'TTyPageSetupDialog',
+    // the rich edit's printer (#520)
+    'TTyRichEditPrinter']);
 
   { CDemoted: base and intermediate classes that publish nothing beyond their LCL root. }
   AddAll(GDemoted, ['TTyCustomControl', 'TTyGraphicControl', 'TTyComponent', 'TTyGlyphButtonBase', 'TTyCustomTabStrip', 'TTyCustomGrid',

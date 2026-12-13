@@ -50,20 +50,20 @@ uses
   tyControls.NumericEdit, tyControls.OfficeComboBox, tyControls.OfficeListBox,
   tyControls.PageControl, tyControls.PageScroller, tyControls.Pagination, tyControls.PaintPanel,
   tyControls.Panel, tyControls.Popover, tyControls.PreviewBox, tyControls.Print.Dialogs,
-  tyControls.ProgressBar, tyControls.PropertyGrid, tyControls.RadioGroup, tyControls.Rating,
-  tyControls.RelativePanel, tyControls.Ribbon, tyControls.RibbonAppMenu,
-  tyControls.RibbonBackstage, tyControls.RibbonGallery, tyControls.RibbonQuickAccess,
-  tyControls.RichEdit, tyControls.RichEdit.Ruler, tyControls.ScrollBar, tyControls.ScrollBox,
-  tyControls.ScrollContent, tyControls.ScrollPanel, tyControls.SearchBox, tyControls.Segmented,
-  tyControls.ShadowLabel, tyControls.Shape, tyControls.ShellChangeNotifier,
-  tyControls.ShellComboBox, tyControls.ShellListView, tyControls.ShellTreeView, tyControls.SizeBox,
-  tyControls.Sparkline, tyControls.SpinEdit, tyControls.SplitView, tyControls.Splitter,
-  tyControls.StackPanel, tyControls.StarShape, tyControls.StatusBar, tyControls.Steps,
-  tyControls.TabSet, tyControls.TabSheet, tyControls.Tag, tyControls.Terminal,
-  tyControls.ToggleSwitch, tyControls.ToolBar, tyControls.ToolBarEx, tyControls.ToolGroupPanel,
-  tyControls.ToolWindows, tyControls.TrackBar, tyControls.TrackEdit, tyControls.Transfer,
-  tyControls.TreeSelect, tyControls.TreeView, tyControls.TyLabel, tyControls.URLEdit,
-  tyControls.UpDown, tyControls.ValueListEditor;
+  tyControls.Print.RichEdit.Preview, tyControls.ProgressBar, tyControls.PropertyGrid,
+  tyControls.RadioGroup, tyControls.Rating, tyControls.RelativePanel, tyControls.Ribbon,
+  tyControls.RibbonAppMenu, tyControls.RibbonBackstage, tyControls.RibbonGallery,
+  tyControls.RibbonQuickAccess, tyControls.RichEdit, tyControls.RichEdit.Ruler,
+  tyControls.ScrollBar, tyControls.ScrollBox, tyControls.ScrollContent, tyControls.ScrollPanel,
+  tyControls.SearchBox, tyControls.Segmented, tyControls.ShadowLabel, tyControls.Shape,
+  tyControls.ShellChangeNotifier, tyControls.ShellComboBox, tyControls.ShellListView,
+  tyControls.ShellTreeView, tyControls.SizeBox, tyControls.Sparkline, tyControls.SpinEdit,
+  tyControls.SplitView, tyControls.Splitter, tyControls.StackPanel, tyControls.StarShape,
+  tyControls.StatusBar, tyControls.Steps, tyControls.TabSet, tyControls.TabSheet, tyControls.Tag,
+  tyControls.Terminal, tyControls.ToggleSwitch, tyControls.ToolBar, tyControls.ToolBarEx,
+  tyControls.ToolGroupPanel, tyControls.ToolWindows, tyControls.TrackBar, tyControls.TrackEdit,
+  tyControls.Transfer, tyControls.TreeSelect, tyControls.TreeView, tyControls.TyLabel,
+  tyControls.URLEdit, tyControls.UpDown, tyControls.ValueListEditor;
 
 type
   TGenAboutDialog = class(TTyCustomAboutDialog)
@@ -10015,6 +10015,20 @@ type
     property OnEndDrag;
   end;
 
+  TGenRichEditPrinter = class(TTyCustomRichEditPrinter)
+  published
+    property Version;
+    property RichEdit;
+    property Title;
+    property MarginLeft;
+    property MarginTop;
+    property MarginRight;
+    property MarginBottom;
+    property Units;
+    property DocumentMargins;
+    property OnDrawPage;
+  end;
+
   TGenRichEditRuler = class(TTyCustomRichEditRuler)
   published
     property Version;
@@ -13377,7 +13391,7 @@ type
 
 const
   { (mimic, final class) }
-  CGenMimics: array[0..209, 0..1] of TClass = (
+  CGenMimics: array[0..210, 0..1] of TClass = (
     (TGenAboutDialog, TTyAboutDialog),
     (TGenAccordion, TTyAccordion),
     (TGenActivityBar, TTyActivityBar),
@@ -13537,6 +13551,7 @@ const
     (TGenRibbonPage, TTyRibbonPage),
     (TGenRibbonQuickAccess, TTyRibbonQuickAccess),
     (TGenRichEdit, TTyRichEdit),
+    (TGenRichEditPrinter, TTyRichEditPrinter),
     (TGenRichEditRuler, TTyRichEditRuler),
     (TGenScrollBar, TTyScrollBar),
     (TGenScrollBox, TTyScrollBox),

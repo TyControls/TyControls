@@ -26,7 +26,7 @@ uses
   tyControls.DB.Edits, tyControls.DB.Choices, tyControls.DB.Lists, tyControls.DB.Image,
   tyControls.DB.DateTime, tyControls.DB.Navigator, tyControls.DB.Grid,
   tyControls.DB.RichEdit, tyControls.DB.CtrlGrid,
-  tyControls.Print.Dialogs,
+  tyControls.Print.Dialogs, tyControls.Print.RichEdit.Preview,
   tyControls.Divider, tyControls.DropButtons, tyControls.Edit, tyControls.Empty,
   tyControls.ExPanel, tyControls.Accordion, tyControls.PageScroller, tyControls.FilterComboBox, tyControls.FloatSpinEdit, tyControls.FlowPanel,
   tyControls.FontComboBox,
@@ -525,7 +525,7 @@ initialization
     TTyDBListBox, TTyDBLookupListBox, TTyDBImage, TTyDBDateTimePicker, TTyDBCalendar,
     TTyDBGrid, TTyDBRichEdit, TTyDBCtrlGrid]);
   { Print dialogs in the main runtime package. }
-  Reg([TTyPrintDialog, TTyPrinterSetupDialog, TTyPageSetupDialog]);
+  Reg([TTyPrintDialog, TTyPrinterSetupDialog, TTyPageSetupDialog, TTyRichEditPrinter]);
   { The BASE classes the Version property editor is registered on. They are never dropped on
     a form, so nothing else registers them — but InheritsFromAnEditorBase resolves them by
     name, and an unresolvable base would make that check quietly answer False for everything

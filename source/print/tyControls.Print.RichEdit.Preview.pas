@@ -9,8 +9,8 @@ unit tyControls.Print.RichEdit.Preview;
 interface
 
 uses
-  Classes, SysUtils, Types, Graphics, BGRABitmap, tyControls.Component, tyControls.RichEdit,
-  tyControls.Painter,
+  Classes, SysUtils, Types, Graphics, Dialogs, PrintersDlgs, BGRABitmap, tyControls.Component,
+  tyControls.RichEdit, tyControls.Painter,
   tyControls.Dialogs.Progress, tyControls.Print.Dialogs, tyControls.Print.RichEdit;
 
 type
@@ -33,9 +33,12 @@ type
   TTyRichPrintPageEvent = procedure(Sender: TObject; ACanvas: TCanvas;
     const ASheet: TTyRichPrintSheet; APage, APageCount: Integer) of object;
 
-  TTyRichEditPrinter = class(TTyComponent)
+  { Prints a rich edit: page setup, printer setup, print preview and print, with the page's
+    margins kept across commands. TTyRichEditPrinter publishes it. }
+  TTyCustomRichEditPrinter = class(TTyComponent)
   private
     FOnDrawPage: TTyRichPrintPageEvent;
+    FDocumentMargins: Boolean;
     FEdit: TTyCustomRichEdit;
     FTitle: string;
     FPageDialog: TTyPageSetupDialog;
@@ -49,7 +52,12 @@ type
       ADone, ATotal: Integer; var ACancel: Boolean);
     { The end of counting or printing: the progress dialog goes. }
     procedure EndProgress;
-    function GetPageDialog: TTyPageSetupDialog;
+    function GetMargin(AIndex: Integer): Integer;
+    procedure SetMargin(AIndex: Integer; AValue: Integer);
+    function GetUnits: TPageMeasureUnits;
+    procedure SetUnits(AValue: TPageMeasureUnits);
+    { The dialog's measure: its units in an inch. }
+    function UnitsPerInch: Double;
     function PrintFrom(const ASheet: TTyRichPrintSheet; APages: TTyRichPrintPages;
       ACurrent: Integer): Boolean;
     function PrintPages(const ASheet: TTyRichPrintSheet; APages: TTyRichPrintPages;
@@ -76,33 +84,106 @@ type
     { Pages AFirst .. ALast of the rich edit as the preview shows them and the printer prints
       them: whole sheets, OnDrawPage drawn. }
     procedure RenderPages(AFirst, ALast: Integer; APage: TTyRichPageEvent);
-    property PageDialog: TTyPageSetupDialog read GetPageDialog;
+    { The page setup dialog: it holds the margins and their unit (the properties below are
+      its values). }
+    property PageDialog: TTyPageSetupDialog read FPageDialog;
     property PrintDialog: TTyPrintDialog read FPrintDialog;
     property PrinterDialog: TTyPrinterSetupDialog read FPrinterDialog;
-  published
-    property Version;
     property RichEdit: TTyCustomRichEdit read FEdit write SetRichEdit;
     property Title: string read FTitle write FTitle;
+    { The page's margins in Units (hundredths of a millimetre or thousandths of an inch, as
+      the page setup dialog has them). Top and bottom always; left and right when
+      DocumentMargins is False. }
+    property MarginLeft: Integer index 0 read GetMargin write SetMargin default 2540;
+    property MarginTop: Integer index 1 read GetMargin write SetMargin default 2540;
+    property MarginRight: Integer index 2 read GetMargin write SetMargin default 2540;
+    property MarginBottom: Integer index 3 read GetMargin write SetMargin default 2540;
+    property Units: TPageMeasureUnits read GetUnits write SetUnits default pmMillimeters;
+    { True: the left and right margins are the document's own (RTF \margl, \margr), read
+      each time - another document loaded brings its margins. Page Setup turns it off when
+      the user gives other left or right margins there. }
+    property DocumentMargins: Boolean read FDocumentMargins write FDocumentMargins default True;
     property OnDrawPage: TTyRichPrintPageEvent read FOnDrawPage write FOnDrawPage;
+  end;
+
+  TTyRichEditPrinter = class(TTyCustomRichEditPrinter)
+  published
+    property Version;
+    property RichEdit;
+    property Title;
+    property MarginLeft;
+    property MarginTop;
+    property MarginRight;
+    property MarginBottom;
+    property Units;
+    property DocumentMargins;
+    property OnDrawPage;
   end;
 
 implementation
 
 uses
-  Math, Controls, Forms, Dialogs, LCLType, Printers, OSPrinters, PrintersDlgs,
+  Math, Controls, Forms, LCLType, Printers, OSPrinters,
   BGRABitmapTypes, tyControls.Dialogs, tyControls.TyLabel, tyControls.Button,
   tyControls.SpinEdit, tyControls.ScrollBox, tyControls.GlyphButtons,
   tyControls.StrConsts, tyControls.Print.StrConsts;
 
-constructor TTyRichEditPrinter.Create(AOwner: TComponent);
+constructor TTyCustomRichEditPrinter.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FPrinterDialog := TTyPrinterSetupDialog.Create(Self);
   FPrintDialog := TTyPrintDialog.Create(Self);
   FPrintDialog.Options := [poWarning, poPageNums, poPrintToFile];
+  FPageDialog := TTyPageSetupDialog.Create(Self);
+  FPageDialog.Options := [psoMargins, psoDefaultMinMargins, psoWarning];
+  FPageDialog.Units := pmMillimeters;
+  FPageDialog.MarginLeft := 2540;
+  FPageDialog.MarginTop := 2540;
+  FPageDialog.MarginRight := 2540;
+  FPageDialog.MarginBottom := 2540;
+  FDocumentMargins := True;
 end;
 
-procedure TTyRichEditPrinter.SetRichEdit(AValue: TTyCustomRichEdit);
+function TTyCustomRichEditPrinter.GetMargin(AIndex: Integer): Integer;
+begin
+  case AIndex of
+    0: Result := FPageDialog.MarginLeft;
+    1: Result := FPageDialog.MarginTop;
+    2: Result := FPageDialog.MarginRight;
+  else
+    Result := FPageDialog.MarginBottom;
+  end;
+end;
+
+procedure TTyCustomRichEditPrinter.SetMargin(AIndex: Integer; AValue: Integer);
+begin
+  case AIndex of
+    0: FPageDialog.MarginLeft := AValue;
+    1: FPageDialog.MarginTop := AValue;
+    2: FPageDialog.MarginRight := AValue;
+  else
+    FPageDialog.MarginBottom := AValue;
+  end;
+end;
+
+function TTyCustomRichEditPrinter.GetUnits: TPageMeasureUnits;
+begin
+  Result := FPageDialog.Units;
+end;
+
+procedure TTyCustomRichEditPrinter.SetUnits(AValue: TPageMeasureUnits);
+begin
+  FPageDialog.Units := AValue;
+end;
+
+function TTyCustomRichEditPrinter.UnitsPerInch: Double;
+begin
+  if (FPageDialog.Units = pmInches) or ((FPageDialog.Units = pmDefault) and TyLocaleUsesInches) then
+    Result := 1000
+  else Result := 2540;
+end;
+
+procedure TTyCustomRichEditPrinter.SetRichEdit(AValue: TTyCustomRichEdit);
 begin
   if FEdit = AValue then Exit;
   if Assigned(FEdit) then FEdit.RemoveFreeNotification(Self);
@@ -110,34 +191,12 @@ begin
   if Assigned(FEdit) then FEdit.FreeNotification(Self);
 end;
 
-procedure TTyRichEditPrinter.Notification(AComponent: TComponent; Operation: TOperation);
+procedure TTyCustomRichEditPrinter.Notification(AComponent: TComponent; Operation: TOperation);
 begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and (AComponent = FEdit) then FEdit := nil;
 end;
 
-function TTyRichEditPrinter.GetPageDialog: TTyPageSetupDialog;
-begin
-  if FPageDialog = nil then
-  begin
-    FPageDialog := TTyPageSetupDialog.Create(Self);
-    FPageDialog.Options := [psoMargins, psoDefaultMinMargins, psoWarning];
-    FPageDialog.Units := pmMillimeters;
-    FPageDialog.MarginTop := 2540;
-    FPageDialog.MarginBottom := 2540;
-    if FEdit <> nil then
-    begin
-      FPageDialog.MarginLeft := Round(FEdit.Document.MarginLeft * (2540 / 1440));
-      FPageDialog.MarginRight := Round(FEdit.Document.MarginRight * (2540 / 1440));
-    end
-    else
-    begin
-      FPageDialog.MarginLeft := 2540;
-      FPageDialog.MarginRight := 2540;
-    end;
-  end;
-  Result := FPageDialog;
-end;
 
 type
   { Pages that know the sheet they were laid out for (OnDrawPage gets it). }
@@ -146,12 +205,12 @@ type
     Sheet: TTyRichPrintSheet;
   end;
 
-function TTyRichEditPrinter.Sheet: TTyRichPrintSheet;
+function TTyCustomRichEditPrinter.Sheet: TTyRichPrintSheet;
 var
   setup: TTyPrintSetup;
   hw, m: TTyPageMargins;
   side: TTyPageSide;
-  w, h, units: Double;
+  w, h, perInch: Double;
   dpi: Integer;
   dlg: TTyPageSetupDialog;
 begin
@@ -181,14 +240,17 @@ begin
   Result.Width := Round(w * Result.PPI);
   Result.Height := Round(h * Result.PPI);
 
-  dlg := PageDialog;
-  if (dlg.Units = pmInches) or ((dlg.Units = pmDefault) and TyLocaleUsesInches) then
-    units := 1000
-  else units := 2540;
-  m[tpsLeft] := dlg.MarginLeft / units;
-  m[tpsRight] := dlg.MarginRight / units;
-  m[tpsTop] := dlg.MarginTop / units;
-  m[tpsBottom] := dlg.MarginBottom / units;
+  dlg := FPageDialog;
+  perInch := UnitsPerInch;
+  m[tpsLeft] := dlg.MarginLeft / perInch;
+  m[tpsRight] := dlg.MarginRight / perInch;
+  m[tpsTop] := dlg.MarginTop / perInch;
+  m[tpsBottom] := dlg.MarginBottom / perInch;
+  if FDocumentMargins then
+  begin
+    m[tpsLeft] := FEdit.Document.MarginLeft / 1440;
+    m[tpsRight] := FEdit.Document.MarginRight / 1440;
+  end;
   for side := Low(side) to High(side) do m[side] := Max(hw[side], m[side]);
   Result.Content := Rect(Round(m[tpsLeft] * Result.PPI), Round(m[tpsTop] * Result.PPI),
     Round((w - m[tpsRight]) * Result.PPI), Round((h - m[tpsBottom]) * Result.PPI));
@@ -208,18 +270,40 @@ begin
   end;
 end;
 
-function TTyRichEditPrinter.PrinterSetup: Boolean;
+function TTyCustomRichEditPrinter.PrinterSetup: Boolean;
 begin
   if TyPrinterCount(Printer) = 0 then raise EPrinter.Create(rsPrnNoPrinter);
   Result := FPrinterDialog.Execute;
 end;
 
-function TTyRichEditPrinter.PageSetup: Boolean;
+function TTyCustomRichEditPrinter.PageSetup: Boolean;
+var
+  keptLeft, keptRight, docLeft, docRight: Integer;
 begin
-  Result := PageDialog.Execute;
+  keptLeft := FPageDialog.MarginLeft;
+  keptRight := FPageDialog.MarginRight;
+  docLeft := keptLeft;
+  docRight := keptRight;
+  if FDocumentMargins and (FEdit <> nil) then
+  begin
+    { The dialog shows the margins the pages have: the document's. }
+    docLeft := Round(FEdit.Document.MarginLeft / 1440 * UnitsPerInch);
+    docRight := Round(FEdit.Document.MarginRight / 1440 * UnitsPerInch);
+    FPageDialog.MarginLeft := docLeft;
+    FPageDialog.MarginRight := docRight;
+  end;
+  Result := FPageDialog.Execute;
+  if FDocumentMargins and (FEdit <> nil) then
+    if Result and ((FPageDialog.MarginLeft <> docLeft) or (FPageDialog.MarginRight <> docRight)) then
+      FDocumentMargins := False   // the user's own margins from now on
+    else
+    begin
+      FPageDialog.MarginLeft := keptLeft;
+      FPageDialog.MarginRight := keptRight;
+    end;
 end;
 
-function TTyRichEditPrinter.NewPages(const ASheet: TTyRichPrintSheet;
+function TTyCustomRichEditPrinter.NewPages(const ASheet: TTyRichPrintSheet;
   ASelection: Boolean): TTyRichPrintPages;
 begin
   Result := TSheetPages.Create(FEdit, ASheet.Content.Width, ASheet.Content.Height,
@@ -235,20 +319,20 @@ begin
   end;
 end;
 
-procedure TTyRichEditPrinter.SheetPage(Sender: TTyRichPrintPages; ANumber: Integer;
+procedure TTyCustomRichEditPrinter.SheetPage(Sender: TTyRichPrintPages; ANumber: Integer;
   APage: TBGRABitmap);
 begin
   if not Assigned(FOnDrawPage) or not (Sender is TSheetPages) then Exit;
   FOnDrawPage(Self, APage.Canvas, TSheetPages(Sender).Sheet, ANumber, Sender.PageCount);
 end;
 
-procedure TTyRichEditPrinter.PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
+procedure TTyCustomRichEditPrinter.PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
   ADone, ATotal: Integer; var ACancel: Boolean);
 begin
   ACancel := not Progress(AStage, ADone, ATotal);
 end;
 
-procedure TTyRichEditPrinter.EndProgress;
+procedure TTyCustomRichEditPrinter.EndProgress;
 begin
   FProgressTick := 0;
   if FProgress = nil then Exit;
@@ -256,7 +340,7 @@ begin
   FreeAndNil(FProgress);
 end;
 
-function TTyRichEditPrinter.PrintFrom(const ASheet: TTyRichPrintSheet;
+function TTyCustomRichEditPrinter.PrintFrom(const ASheet: TTyRichPrintSheet;
   APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
 begin
   try
@@ -267,7 +351,7 @@ begin
   EndProgress;
 end;
 
-function TTyRichEditPrinter.PrintPages(const ASheet: TTyRichPrintSheet;
+function TTyCustomRichEditPrinter.PrintPages(const ASheet: TTyRichPrintSheet;
   APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
 var
   target: TTyRichPrintSheet;
@@ -316,7 +400,7 @@ begin
   end;
 end;
 
-procedure TTyRichEditPrinter.RenderPages(AFirst, ALast: Integer; APage: TTyRichPageEvent);
+procedure TTyCustomRichEditPrinter.RenderPages(AFirst, ALast: Integer; APage: TTyRichPageEvent);
 var
   pages: TTyRichPrintPages;
 begin
@@ -329,7 +413,7 @@ begin
   end;
 end;
 
-function TTyRichEditPrinter.Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean;
+function TTyCustomRichEditPrinter.Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean;
 begin
   if FProgressTick = 0 then FProgressTick := GetTickCount64;
   if FProgress = nil then
@@ -354,12 +438,12 @@ begin
   Result := not FProgress.Cancelled;
 end;
 
-function TTyRichEditPrinter.ExecutePrintDialog: Boolean;
+function TTyCustomRichEditPrinter.ExecutePrintDialog: Boolean;
 begin
   Result := FPrintDialog.Execute;
 end;
 
-function TTyRichEditPrinter.Print: Boolean;
+function TTyCustomRichEditPrinter.Print: Boolean;
 var
   settings: TTyRichPrintSheet;
   pages: TTyRichPrintPages;
@@ -394,7 +478,7 @@ type
 
   TRichPreview = class(TTyDialog)
   private
-    FJob: TTyRichEditPrinter;
+    FJob: TTyCustomRichEditPrinter;
     FSheet: TTyRichPrintSheet;
     FPages: TTyRichPrintPages;
     FBox: TTyScrollBox;
@@ -419,7 +503,7 @@ type
     procedure LayoutContent; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
-    constructor CreateFor(AJob: TTyRichEditPrinter);
+    constructor CreateFor(AJob: TTyCustomRichEditPrinter);
     destructor Destroy; override;
   end;
 
@@ -451,7 +535,7 @@ begin
   inherited Destroy;
 end;
 
-constructor TRichPreview.CreateFor(AJob: TTyRichEditPrinter);
+constructor TRichPreview.CreateFor(AJob: TTyCustomRichEditPrinter);
   function ToolButton(AKind: TTyGlyphKind; const AHint: string;
     const ACaption: string = ''): TTyGlyphButton;
   begin
@@ -797,7 +881,7 @@ begin
   Key := 0;
 end;
 
-function TTyRichEditPrinter.Preview: Boolean;
+function TTyCustomRichEditPrinter.Preview: Boolean;
 var
   form: TRichPreview;
 begin

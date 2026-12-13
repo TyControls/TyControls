@@ -82,8 +82,8 @@ uses
   tyControls.DB.Edits, tyControls.DB.Choices, tyControls.DB.Lists, tyControls.DB.Image,
   tyControls.DB.DateTime, tyControls.DB.Navigator, tyControls.DB.Grid,
   tyControls.DB.RichEdit, tyControls.DB.CtrlGrid,
-  { Print dialogs in the main runtime package. }
-  tyControls.Print.Dialogs,
+  { Print dialogs and the rich edit's printer in the main runtime package. }
+  tyControls.Print.Dialogs, tyControls.Print.RichEdit.Preview,
   { The manager's registration needs its own unit (spec §16 step 7). }
   tyControls.ToolWindows, tyControls.ToolWindows.Manager,
   { The vocabulary source of the theme dropdowns, published into the IDE process here. }
@@ -294,8 +294,8 @@ begin
      TTyOpenPreviewDialog, TTySavePreviewDialog, TTyNotification,
      TTyIconBrowserDialog,
      TTyOpenTextFileDialog, TTySaveTextFileDialog, TTyTaskDialog,
-     { Print dialogs }
-     TTyPrintDialog, TTyPrinterSetupDialog, TTyPageSetupDialog]);
+     { Print dialogs, and the rich edit's page setup, preview and print }
+     TTyPrintDialog, TTyPrinterSetupDialog, TTyPageSetupDialog, TTyRichEditPrinter]);
   { The content host MUST be a registered component class, or deleting it is unrecoverable. The
     designer records a delete by SERIALIZING the component to LFM text (TDesigner.AddUndoAction ->
     CopySelectionToStream) and undoes it by PASTING that text back —so undo runs through the same

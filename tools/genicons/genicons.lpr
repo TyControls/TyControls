@@ -845,6 +845,16 @@ begin
   Line(b,9.5,14,13,14,Faint,1.1);
 end;
 
+{ TTyRichEditPrinter: the printer, a document printed on its sheet - an accent heading over
+  lines of text }
+procedure GTyRichEditPrinter(b: TBGRABitmap);
+begin
+  PrinterBody(b);
+  Line(b,9,16.6,15,16.6,Acc,1.6);
+  Line(b,9,18.5,15,18.5,Ink,1.1);
+  Line(b,9,20,13,20,Ink,1.1);
+end;
+
 { TTyTabSet: a pure tab strip — one selected tab + two unselected + baseline }
 procedure GTabSet(b: TBGRABitmap); begin FillRRect(b,3,5,9,11,1.5,Acc); RRect(b,9.5,5,15.5,11,1.5,Ink); RRect(b,16,5,21,11,1.5,Ink); Line(b,3,11,21,11,Ink,1.4); end;
 
@@ -1265,7 +1275,7 @@ begin
 end;
 
 const
-  Glyphs: array[0..221] of TGlyph = (
+  Glyphs: array[0..222] of TGlyph = (
     (Name:'TTyButton';          Draw:@GButton),
     (Name:'TTyLabel';           Draw:@GLabel),
     (Name:'TTyEdit';            Draw:@GEdit),
@@ -1399,6 +1409,7 @@ const
     (Name:'TTyPrintDialog';        Draw:@GTyPrintDialog),
     (Name:'TTyPrinterSetupDialog'; Draw:@GTyPrinterSetupDialog),
     (Name:'TTyPageSetupDialog';    Draw:@GTyPageSetupDialog),
+    (Name:'TTyRichEditPrinter';    Draw:@GTyRichEditPrinter),
     (Name:'TTyTabSet';            Draw:@GTabSet),
     (Name:'TTyBevel';             Draw:@GBevel),
     (Name:'TTyDivider';           Draw:@GDivider),

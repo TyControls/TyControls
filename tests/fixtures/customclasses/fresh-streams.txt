@@ -1183,6 +1183,8 @@
     Width = 320
     TabOrder = 0
   end
+# TTyRichEditPrinter
+  end
 # TTyRichEditRuler
     Left = 0
     Height = 33

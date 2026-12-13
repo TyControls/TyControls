@@ -24,7 +24,7 @@ $classes = @(
   'TTySelectValueDialog','TTySelectPathDialog','TTyColorDialog','TTyFontDialog',
   'TTyFindDialog','TTyReplaceDialog','TTyProgressDialog','TTyAboutDialog','TTyIconBrowserDialog',
   # Print dialogs in the 'TyControls Dialogs' palette group
-  'TTyPrintDialog','TTyPrinterSetupDialog','TTyPageSetupDialog',
+  'TTyPrintDialog','TTyPrinterSetupDialog','TTyPageSetupDialog','TTyRichEditPrinter',
   # Phase 5 containers & layout
   'TTyBevel','TTyDivider','TTyPaintPanel','TTySizeBox',
   'TTyRadioGroup','TTyCheckGroup','TTyToolGroupPanel',
