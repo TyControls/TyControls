@@ -1475,6 +1475,10 @@ msgstr ""
 msgid "The file %s cannot be written; it was left as it was."
 msgstr ""
 
+#: tycontrols.strconsts.rsricheditdefattrsrefused
+msgid "DefAttributes has no background colour, vertical position, hidden or protected text, or raised or lowered text."
+msgstr ""
+
 #: tycontrols.strconsts.rsricheditformatneedsname
 msgid "An application format is chosen by its name: pass the format's name instead of rfCustom."
 msgstr ""
