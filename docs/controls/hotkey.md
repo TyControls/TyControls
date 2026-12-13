@@ -18,10 +18,17 @@
 
 ## 按键规则
 
-- 按下修饰键加一个键，`HotKey` 就是这个组合。所有按键都由它接收，窗体和动作的快捷键不会因此被触发。
+- 按下修饰键加一个键，`HotKey` 就是这个组合。所有按键都由它接收，窗体和动作的快捷键不会因此被触发(单按 Enter、Esc 例外，见下)。
 - 只按住修饰键时，框里显示已按住的部分，比如 `Ctrl+`;松开后恢复显示当前的快捷键。
 - **Tab** 和 **Shift+Tab** 不会被接收，照常移动焦点，这一点和 VCL 一样。`Ctrl+Tab` 这类带其他修饰键的会被接收。
-- 单按 **Enter**:窗体有默认控件(比如 `Default` 为 `True` 的按钮)并且它可用、可见时不接收，交给窗体去按默认按钮；没有这样的控件时记成快捷键 `Enter`。单按 **Esc** 同理，看的是窗体的取消控件(`Cancel` 为 `True` 的按钮)。判断条件和 LCL 的 `TApplication.DoReturnKey` / `DoEscapeKey` 一样，和 VCL 的行为也一样。`Ctrl+Enter` 这类带修饰键的总是被接收。
+- 单按 **Enter** 和 **Esc** 先交给别人，没人要才记成快捷键，顺序和 VCL 一样：
+  1. 先问外层容器(LCL 的 `ChildKey`,从父控件一路往外问)。比如放在 `TTyDBCtrlGrid` 面板里时，Enter 由网格接走、退出编辑状态,Esc 由网格接走、取消当前记录；自己写的容器重写 `ChildKey` 接走这两个键也一样。
+  2. 再看窗体：Enter 看默认控件(比如 `Default` 为 `True` 的按钮),Esc 看取消控件(`Cancel` 为 `True` 的按钮),它可用、可见时不接收，交给窗体去按这个按钮。判断条件和 LCL 的 `TApplication.DoReturnKey` / `DoEscapeKey` 一样。
+  3. 都没人要时，记成快捷键 `Enter` 或 `Esc`。
+
+  如果窗体或动作把单按 Enter / Esc 设成了快捷键，它会先于这三步触发，和 VCL 一样。
+
+  `Ctrl+Enter` 这类带修饰键的总是被接收。
 - **空格**和 **Delete** 记成快捷键，只带实际按住的修饰键，不套用 `InvalidKeys` 的规则：单按空格就是 `Space`,`Shift+Delete` 就是 `Shift+Del`,和 VCL 一样。
 - 单按 **Backspace** 清除快捷键(`HotKey` 变为 0),这是用键盘清除的唯一办法。这一点和 VCL 不同，见下面的迁移说明。带修饰键的 Backspace(比如 `Ctrl+Backspace`)仍然可以设为快捷键。
 - 输入法正在处理按键时发来的 `VK_PROCESSKEY` 不会被设为快捷键。

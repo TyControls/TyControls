@@ -7,7 +7,7 @@ interface
 
 uses
   Classes, SysUtils, TypInfo, LCLType, LCLProc, LCLStrConsts, LMessages, Controls, Forms, StdCtrls, ExtCtrls, fpcunit, testregistry,
-  tyControls.Edit, tyControls.HotKey, tyControls.StrConsts;
+  tyControls.Edit, tyControls.HotKey, tyControls.Panel, tyControls.StrConsts;
 
 type
   THotKeyTest = class(TTestCase)
@@ -25,6 +25,8 @@ type
     procedure TestBackspaceClears;
     { #536 }
     procedure TestEnterAndEscGoToTheForm;
+    procedure TestEnterAndEscInAPlainPanelAreRecorded;
+    procedure TestAParentThatTakesEnterOrEscGetsItFirst;
     procedure TestSpaceAndDeleteAreKeysAsInVcl;
     procedure TestAnInputMethodKeyIsIgnored;
     procedure TestModifiersShowWhileHeld;
@@ -43,6 +45,16 @@ type
     procedure TypeChar(const C: TUTF8Char);
     function TypeKey: string;
     function ReadClipboardText: string; override;
+    { The key as the widgetset delivers it: CN_KEYDOWN, then LM_KEYDOWN while it still stands --
+      the parents' ChildKey and LCL's key handling in their places, not KeyDown alone. }
+    procedure Deliver(AKey: Word);
+  end;
+
+  { A container of the user's that takes a bare Enter and Esc from its children. }
+  TKeyTaker = class(TPanel)
+  public
+    Taken: Integer;
+    function ChildKey(var Message: TLMKey): Boolean; override;
   end;
 
   THolder = class(TComponent)
@@ -78,6 +90,23 @@ end;
 function THkX.ReadClipboardText: string;
 begin
   Result := 'pasted';   // never the real clipboard
+end;
+
+procedure THkX.Deliver(AKey: Word);
+begin
+  if Perform(CN_KEYDOWN, AKey, 0) = 0 then
+    Perform(LM_KEYDOWN, AKey, 0);
+end;
+
+function TKeyTaker.ChildKey(var Message: TLMKey): Boolean;
+begin
+  if (Message.CharCode = VK_RETURN) or (Message.CharCode = VK_ESCAPE) then
+  begin
+    Inc(Taken);
+    Message.CharCode := VK_UNKNOWN;
+    Exit(True);
+  end;
+  Result := inherited ChildKey(Message);
 end;
 
 procedure THolder.GetChildren(Proc: TGetChildProc; Root: TComponent);
@@ -248,10 +277,11 @@ begin
     h.HotKey := scCtrl or VK_S;
     h.OnChange := @CountChange;
     { No default or cancel control: VCL records the bare key. }
-    AssertEquals('no default button: Enter is taken', 0, h.Press(VK_RETURN));
-    AssertEquals('as the bare key, no Alt rule', VK_RETURN, h.HotKey);
-    AssertEquals('no cancel button: Esc is taken', 0, h.Press(VK_ESCAPE));
-    AssertEquals('as the bare key', VK_ESCAPE, h.HotKey);
+    h.Deliver(VK_RETURN);
+    AssertEquals('no default button: Enter is recorded as the bare key, no Alt rule', VK_RETURN,
+      h.HotKey);
+    h.Deliver(VK_ESCAPE);
+    AssertEquals('no cancel button: Esc is recorded as the bare key', VK_ESCAPE, h.HotKey);
     AssertEquals('OnChange each time', 2, FChanges);
     { With them: the form's. }
     ok.Default := True;
@@ -262,6 +292,8 @@ begin
     FChanges := 0;
     AssertEquals('a default button: Enter is left to the form', VK_RETURN, h.Press(VK_RETURN));
     AssertEquals('a cancel button: Esc is left to the form', VK_ESCAPE, h.Press(VK_ESCAPE));
+    h.Deliver(VK_RETURN);
+    h.Deliver(VK_ESCAPE);
     AssertEquals('the hot key stays', scCtrl or VK_S, h.HotKey);
     AssertEquals('no OnChange', 0, FChanges);
     AssertEquals('the control does not ask for Enter itself', 0,
@@ -274,14 +306,76 @@ begin
     AssertEquals('taken', scCtrl or VK_ESCAPE, h.HotKey);
     { A disabled or hidden one does not act: the key is recorded. }
     ok.Enabled := False;
-    AssertEquals('a disabled default button: Enter is taken', 0, h.Press(VK_RETURN));
-    AssertEquals('recorded', VK_RETURN, h.HotKey);
+    h.Deliver(VK_RETURN);
+    AssertEquals('a disabled default button: Enter is recorded', VK_RETURN, h.HotKey);
     cancel.Visible := False;
-    AssertEquals('a hidden cancel button: Esc is taken', 0, h.Press(VK_ESCAPE));
-    AssertEquals('recorded', VK_ESCAPE, h.HotKey);
+    h.Deliver(VK_ESCAPE);
+    AssertEquals('a hidden cancel button: Esc is recorded', VK_ESCAPE, h.HotKey);
     ok.Enabled := True;
     pnl.Enabled := False;
-    AssertEquals('a default button whose parent cannot take the focus: taken', 0, h.Press(VK_RETURN));
+    h.Deliver(VK_RETURN);
+    AssertEquals('a default button whose parent cannot take the focus: recorded', VK_RETURN,
+      h.HotKey);
+  finally
+    f.Free;
+  end;
+end;
+
+{ A container that does nothing with the keys: they come back and are recorded. }
+procedure THotKeyTest.TestEnterAndEscInAPlainPanelAreRecorded;
+var
+  f: TForm;
+  p: TTyPanel;
+  h: THkX;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    p := TTyPanel.Create(f);
+    p.Parent := f;
+    h := THkX.Create(f);
+    h.Parent := p;
+    h.HotKey := scCtrl or VK_S;
+    h.OnChange := @CountChange;
+    h.Deliver(VK_RETURN);
+    AssertEquals('Enter recorded', VK_RETURN, h.HotKey);
+    h.Deliver(VK_ESCAPE);
+    AssertEquals('Esc recorded', VK_ESCAPE, h.HotKey);
+    AssertEquals('OnChange each time', 2, FChanges);
+  finally
+    f.Free;
+  end;
+end;
+
+{ VCL offers a key to the parents (CM_CHILDKEY) before THotKey records it; LCL's ChildKey is that
+  offer. Mutation: recording the bare Enter / Esc in KeyDown, before DoRemainingKeyDown asks the
+  parents, leaves Taken at 0 and records the key. }
+procedure THotKeyTest.TestAParentThatTakesEnterOrEscGetsItFirst;
+var
+  f: TForm;
+  outer: TKeyTaker;
+  inner: TPanel;
+  h: THkX;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    outer := TKeyTaker.Create(f);
+    outer.Parent := f;
+    inner := TPanel.Create(f);   // not the direct parent: the whole chain is asked
+    inner.Parent := outer;
+    h := THkX.Create(f);
+    h.Parent := inner;
+    h.HotKey := scCtrl or VK_S;
+    h.OnChange := @CountChange;
+    h.Deliver(VK_RETURN);
+    AssertEquals('the parent took Enter', 1, outer.Taken);
+    h.Deliver(VK_ESCAPE);
+    AssertEquals('and Esc', 2, outer.Taken);
+    AssertEquals('the hot key recorded neither', scCtrl or VK_S, h.HotKey);
+    AssertEquals('no OnChange', 0, FChanges);
+    h.Deliver(VK_F5);
+    AssertEquals('other keys are not offered first: recorded with the rule', scAlt or VK_F5,
+      h.HotKey);
+    AssertEquals('not offered to the parent', 2, outer.Taken);
   finally
     f.Free;
   end;
