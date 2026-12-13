@@ -83,6 +83,7 @@ type
     procedure BreaksThatAreNoBreaksKeepTheirLine;
     procedure HiddenPageBreakIsNoBreak;
     procedure CancelledPageSetupChangesNothing;
+    procedure LengthCheckOncePerContent;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -2002,6 +2003,24 @@ begin
     PutBackPrinter;
     fake.Free;
   end;
+end;
+
+{ m6: the check for a paragraph too long to print walks the paragraphs once per content: a
+  second set of pages for the same content does not walk them again; an edit does. }
+procedure TTyRichPrintTest.LengthCheckOncePerContent;
+var
+  before: Int64;
+begin
+  Load(ManyLines(50));
+  TTyRichPrintPages.Create(R, 320, 200, 96).Free;
+  before := TyRichPrintParagraphScans;
+  TTyRichPrintPages.Create(R, 320, 200, 96).Free;
+  TTyRichPrintPages.Create(R, 320, 200, 96).Free;
+  AssertEquals('the same content: not walked again', before, TyRichPrintParagraphScans);
+  R.SelStart := 0;
+  R.SelText := 'x';
+  TTyRichPrintPages.Create(R, 320, 200, 96).Free;
+  AssertEquals('changed content: walked once', before + 1, TyRichPrintParagraphScans);
 end;
 
 initialization

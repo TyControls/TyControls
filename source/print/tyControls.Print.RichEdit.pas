@@ -102,6 +102,10 @@ const
     bounded (the view lays out CRichMaxParaLayoutChars and shows a notice line instead). }
   CRichPrintMaxParaChars = 2000000;
 
+{ How many times a document's paragraphs were walked for one longer than
+  CRichPrintMaxParaChars (for the tests: once per content). }
+function TyRichPrintParagraphScans: Int64;
+
 { Width and height are the printable rectangle in pixels at APPI. }
 procedure TyRichRenderPages(AEdit: TTyCustomRichEdit; AWidth, AHeight, APPI: Integer;
   APage: TTyRichPageEvent);
@@ -117,6 +121,19 @@ uses
 
 const
   MaxPagePixels = 16 * 1024 * 1024;
+
+var
+  GParagraphScans: Int64;
+  // the last whole document whose paragraphs passed the length check, and its content
+  GCheckedDoc: Pointer;
+  GCheckedState: Int64;
+  GCheckedParas: Integer;
+  GCheckedLength: Int64;
+
+function TyRichPrintParagraphScans: Int64;
+begin
+  Result := GParagraphScans;
+end;
 
 function TyRichPrintPPI(AWidth, AHeight: Double; ADevicePPI: Integer): Integer;
 begin
@@ -174,10 +191,26 @@ begin
   FLayout.OnFallbackFont := AEdit.Layouter.OnFallbackFont;
   { Paper shows every paragraph whole: no cut (the view's guard) and no notice line. A
     paragraph longer than printing lays out is refused here, before any page. }
-  for i := 0 to FDocument.Text.ParaCount - 1 do
-    if FDocument.Text.ParaLength(i) > CRichPrintMaxParaChars then
-      raise EPrinter.CreateFmt(rsPrnParagraphTooLong,
-        [i + 1, Int64(FDocument.Text.ParaLength(i)), CRichPrintMaxParaChars]);
+  { The walk is one lookup a paragraph: a document's content that passed it once (the same
+    document, ContentState, paragraph count and length) is not walked again. A selection's copy is
+    new each time and small. }
+  if FSelection or (GCheckedDoc <> Pointer(FDocument)) or
+    (GCheckedState <> FDocument.ContentState) or (GCheckedParas <> FDocument.Text.ParaCount) or
+    (GCheckedLength <> FDocument.Text.Length) then
+  begin
+    Inc(GParagraphScans);
+    for i := 0 to FDocument.Text.ParaCount - 1 do
+      if FDocument.Text.ParaLength(i) > CRichPrintMaxParaChars then
+        raise EPrinter.CreateFmt(rsPrnParagraphTooLong,
+          [i + 1, Int64(FDocument.Text.ParaLength(i)), CRichPrintMaxParaChars]);
+    if not FSelection then
+    begin
+      GCheckedDoc := FDocument;
+      GCheckedState := FDocument.ContentState;
+      GCheckedParas := FDocument.Text.ParaCount;
+      GCheckedLength := FDocument.Text.Length;
+    end;
+  end;
   FLayout.MaxParaChars := CRichPrintMaxParaChars;
   { A page break ends its line: the text after it starts the next page. }
   FLayout.EndLinesAtPageBreaks := True;
