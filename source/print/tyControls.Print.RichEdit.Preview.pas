@@ -9,7 +9,8 @@ unit tyControls.Print.RichEdit.Preview;
 interface
 
 uses
-  Classes, SysUtils, Types, Graphics, Forms, Dialogs, PrintersDlgs, BGRABitmap, tyControls.Component,
+  Classes, SysUtils, Types, Graphics, Controls, Forms, Dialogs, PrintersDlgs, BGRABitmap,
+  tyControls.Component,
   tyControls.RichEdit, tyControls.Painter, tyControls.Dialogs, tyControls.TyLabel,
   tyControls.Button, tyControls.SpinEdit, tyControls.ScrollBox, tyControls.GlyphButtons,
   tyControls.Dialogs.Progress, tyControls.Print.Dialogs, tyControls.Print.RichEdit;
@@ -46,7 +47,7 @@ type
       values there mean somebody set them, which turns it off. }
     FFollowLeft, FFollowRight: Integer;
     FEdit: TTyCustomRichEdit;
-    FTitle: string;
+    FTitle: TCaption;
     FPageDialog: TTyPageSetupDialog;
     FPrintDialog: TTyPrintDialog;
     FPrinterDialog: TTyPrinterSetupDialog;
@@ -141,7 +142,8 @@ type
     property PrintDialog: TTyPrintDialog read FPrintDialog;
     property PrinterDialog: TTyPrinterSetupDialog read FPrinterDialog;
     property RichEdit: TTyCustomRichEdit read FEdit write SetRichEdit;
-    property Title: string read FTitle write FTitle;
+    { A caption, so a form's translation reaches it as it reaches the print dialogs' titles. }
+    property Title: TCaption read FTitle write FTitle;
     { The page's margins in Units (hundredths of a millimetre or thousandths of an inch, as
       the page setup dialog has them). Top and bottom always; left and right when
       DocumentMargins is False. }
@@ -239,7 +241,7 @@ type
 implementation
 
 uses
-  Math, Controls, LCLType, LCLIntf, Printers, OSPrinters,
+  Math, LCLType, LCLIntf, Printers, OSPrinters,
   BGRABitmapTypes, tyControls.StrConsts, tyControls.Print.StrConsts;
 
 constructor TTyCustomRichEditPrinter.Create(AOwner: TComponent);
