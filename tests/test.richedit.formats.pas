@@ -48,6 +48,7 @@ type
     procedure CustomFormatInEnumOverloadsNeedsAName;
     {$IFDEF MSWINDOWS}
     procedure FailedReplaceKeepsTheNewContent;
+    procedure FailedRenameOfANewFileKeepsNothing;
     {$ENDIF}
     {$IF DEFINED(UNIX) OR DEFINED(MSWINDOWS)}
     procedure SaveThroughLinkUsesRequestedName;
@@ -971,6 +972,46 @@ begin
     if temps = nil then temps := TempsOf(Doc);
     for i := 0 to temps.Count - 1 do DeleteFile(temps[i]);
     temps.Free;
+  end;
+end;
+
+{ A file that did not exist before the save: a failed rename lost nothing (the document is
+  still in memory, modified). The control's refusal, no temporary file left behind. }
+procedure TTyRichFormatsTest.FailedRenameOfANewFileKeepsNothing;
+var
+  savedMove: TTyRichMoveFileFunc;
+  temps: TStringList;
+  target, msg: string;
+  i: Integer;
+  g: TGUID;
+begin
+  CreateGUID(g);
+  target := ExtractFilePath(Doc) + GUIDToString(g) + '.txt';
+  R.Lines.Text := 'x';
+  R.SelStart := 1;
+  R.SelText := 'y';
+  savedMove := TyRichMoveFileExW;
+  temps := nil;
+  try
+    TyRichMoveFileExW := @FailingMove;
+    msg := '';
+    try
+      R.SaveToFile(target);
+      Fail('must raise');
+    except
+      on E: ETyRichEdit do msg := E.Message;
+    end;
+    AssertEquals('the control''s refusal', Format(rsRichEditCannotReplace, [target]), msg);
+    AssertFalse('no file made', FileExists(target));
+    temps := TempsOf(target);
+    AssertEquals('no temporary file left', 0, temps.Count);
+    AssertTrue('still modified', R.Modified);
+  finally
+    TyRichMoveFileExW := savedMove;
+    if temps = nil then temps := TempsOf(target);
+    for i := 0 to temps.Count - 1 do DeleteFile(temps[i]);
+    temps.Free;
+    DeleteFile(target);
   end;
 end;
 {$ENDIF}

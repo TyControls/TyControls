@@ -21469,7 +21469,7 @@ var
     tmp: string;
     fs: TFileStream;
     g: TGUID;
-    kept: Boolean;
+    kept, existed: Boolean;
   begin
     kept := False;
     target := RealTarget(full);
@@ -21501,11 +21501,13 @@ var
         end;
         if life.Gone then raise ETyRichGone.Create('The control was freed by its handler');
       end;
+      existed := FileExists(target);
       if not ReplaceFile(tmp, target) then
       begin
-        { The target is gone and the new file could not take its place: the new file is the
-          only copy left - it stays, and the message says where. }
-        kept := not FileExists(target) and FileExists(tmp);
+        { The target was there and is gone, and the new file could not take its place: the new
+          file is the only copy left - it stays, and the message says where. A target that never
+          existed lost nothing (the document is still here): the temporary file goes. }
+        kept := existed and not FileExists(target) and FileExists(tmp);
         if kept then raise ETyRichEdit.CreateFmt(rsRichEditReplaceKept, [full, tmp]);
         raise ETyRichEdit.CreateFmt(rsRichEditCannotReplace, [full]);
       end;
