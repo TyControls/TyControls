@@ -1463,6 +1463,19 @@ end;
 procedure TTyCustomDBRating.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   SyncReadOnly;   // AutoEdit may have changed since, and a data source does not say so
+  { #529: a field of whole numbers cannot hold the half step -- Left from 3 would be 2.5,
+    stored as 3 again, and the stars would never go down. The arrows step whole stars there. }
+  if AllowHalf and IsEnabled and not TTyCustomRating(Self).ReadOnly
+     and (FDataLink.Field <> nil) and (TyDBStoredNumber(FDataLink.Field, 0.5) <> 0.5)
+     and (Key in [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN]) then
+  begin
+    if Assigned(OnKeyDown) then OnKeyDown(Self, Key, Shift);
+    if Key = 0 then Exit;
+    if Key in [VK_RIGHT, VK_UP] then Value := Floor(Value) + 1
+    else Value := Ceil(Value) - 1;
+    Key := 0;
+    Exit;
+  end;
   inherited KeyDown(Key, Shift);
 end;
 
@@ -1481,7 +1494,9 @@ begin
     Exit;
   end;
   if not TyDBEditAllowed(FDataLink, FInUserEdit) then Exit;
-  inherited ChangeValue(AValue);
+  { #529: the stars show what the field will hold -- a field of whole numbers takes 2.5 as 3
+    (half away from zero, as the number edits store it), so 3 stars, not 2.5 over a 2. }
+  inherited ChangeValue(TyDBStoredNumber(FDataLink.Field, AValue));
   TyDBChoiceChanged(FDataLink, FInUserEdit);
 end;
 

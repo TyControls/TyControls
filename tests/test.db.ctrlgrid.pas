@@ -58,13 +58,20 @@ type
     procedure TestDesignerHatchesTheOtherPanels;
     procedure TestInheritedFormKeepsTheTemplate;
     procedure TestInvalidateReplicasRebuilds;
+    { #532 leftover: a grid in the panel }
+    procedure TestEscapeInANestedGridCancelsTheCellFirst;
+    procedure TestF2InANestedGridOpensItsEditor;
+    procedure TestEscapeInANestedAlwaysShownEditor;
+    procedure TestEscapeInANestedDBGridCancelsItsOwnRecordFirst;
+    procedure TestEscapeInAnEditOrMemoCancelsTheRecord;
   end;
 
 implementation
 
 uses
   LMessages, BufDataset, tyControls.TyLabel, tyControls.DB.Lists, tyControls.ComboBox,
-  tyControls.DB.DateTime;
+  tyControls.DB.DateTime, tyControls.Grid, tyControls.Columns, tyControls.Edit,
+  tyControls.Memo, tyControls.DB.Grid;
 
 type
   TGridAccess = class(TTyDBCtrlGrid);
@@ -1355,6 +1362,187 @@ begin
   finally
     Bmp.Free;
   end;
+end;
+
+{ #532 leftover. A string grid placed in the panel, two columns, three rows. }
+function NestedGrid(AForm: TForm; AGrid: TTyDBCtrlGrid): TTyStringGrid;
+var
+  I, R: Integer;
+  C: TTyColumn;
+begin
+  Result := TTyStringGrid.Create(AForm);
+  Result.Parent := AGrid.Panel;
+  Result.SetBounds(8, 8, 300, 80);
+  for I := 0 to 1 do
+  begin
+    C := Result.Header.Columns.Add as TTyColumn;
+    C.Width := 90;
+    C.Text := 'C' + IntToStr(I);
+  end;
+  Result.RowCount := 3;
+  for R := 0 to 2 do
+    for I := 0 to 1 do
+      Result.Cells[I, R] := Format('%d.%d', [I, R]);
+end;
+
+{ Esc in the open cell editor drops the cell's edit and is not the outer grid's: the record
+  stays in edit and the focus in the panel. With the editor closed, Esc on the inner grid is
+  the outer grid's again: the record is cancelled. Mutation: no CM_WANTSPECIALKEY answer in
+  the string grid -- the first Esc cancels the record and leaves the cell editor open. }
+procedure TDBCtrlGridTest.TestEscapeInANestedGridCancelsTheCellFirst;
+var
+  G: TTyStringGrid;
+  Ed: TWinControl;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  G := NestedGrid(FForm, FGrid);
+  FForm.Show;
+  Application.ProcessMessages;
+  G.SetFocus;
+  Application.ProcessMessages;
+  FFixture.DS.Edit;
+  FFixture.DS.FieldByName('Name').AsString := 'Changed';
+  AssertTrue('setup: editing the cell', G.BeginEdit(0, 1));
+  Application.ProcessMessages;
+  Ed := G.EditorControl as TWinControl;
+  AssertSame('setup: the cell editor has the focus', Ed, TWinControl(FForm.ActiveControl));
+  (Ed as TTyEdit).Text := 'typed';
+  SendKey(Ed, VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertFalse('Escape in the cell editor closes it', G.Editing);
+  AssertEquals('and drops what was typed', '0.1', G.Cells[0, 1]);
+  AssertTrue('the outer record stays in edit', FFixture.DS.State = dsEdit);
+  AssertEquals('with its change', 'Changed', FFixture.DS.FieldByName('Name').AsString);
+  AssertSame('the inner grid keeps the focus', TWinControl(G), FForm.ActiveControl);
+  SendKey(G, VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('no editor open: Escape cancels the record', FFixture.DS.State = dsBrowse);
+  AssertSame('and leaves edit mode', TWinControl(FGrid), FForm.ActiveControl);
+end;
+
+{ F2 on the inner grid opens its cell editor; it does not take the panel out of edit mode.
+  Mutation: no F2 answer -- the focus goes to the outer grid and no editor opens. }
+procedure TDBCtrlGridTest.TestF2InANestedGridOpensItsEditor;
+var
+  G: TTyStringGrid;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  G := NestedGrid(FForm, FGrid);
+  FForm.Show;
+  Application.ProcessMessages;
+  G.SetFocus;
+  Application.ProcessMessages;
+  G.Row := 2;
+  SendKey(G, VK_F2);
+  Application.ProcessMessages;
+  AssertTrue('F2 opens the cell editor', G.Editing);
+  AssertSame('which has the focus', TWinControl(G.EditorControl), FForm.ActiveControl);
+  AssertTrue('the panel stays in edit mode', FGrid.EditMode);
+  AssertEquals('on the cursor''s cell', '0.2', (G.EditorControl as TTyEdit).Text);
+end;
+
+{ goAlwaysShowEditor: the editor the option opened, untouched, has nothing for Esc to drop, so
+  Esc is the outer grid's; typed into, Esc drops the typing first. }
+procedure TDBCtrlGridTest.TestEscapeInANestedAlwaysShownEditor;
+var
+  G: TTyStringGrid;
+  Ed: TWinControl;
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  G := NestedGrid(FForm, FGrid);
+  G.Options := G.Options + [goAlwaysShowEditor];
+  FForm.Show;
+  Application.ProcessMessages;
+  G.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('setup: the option opened the editor', G.Editing);
+  FFixture.DS.Edit;
+  FFixture.DS.FieldByName('Name').AsString := 'Changed';
+  Ed := G.EditorControl as TWinControl;
+  (Ed as TTyEdit).Text := 'typed';
+  SendKey(Ed, VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('typed into: Escape keeps the outer record in edit', FFixture.DS.State = dsEdit);
+  AssertTrue('the editor shows the cell again', G.Editing);
+  AssertEquals('0.0', (G.EditorControl as TTyEdit).Text);
+  SendKey(TWinControl(FForm.ActiveControl), VK_ESCAPE);
+  Application.ProcessMessages;
+  AssertTrue('untouched: Escape cancels the outer record', FFixture.DS.State = dsBrowse);
+end;
+
+{ A DB grid on a dataset of its own: with no editor open, Esc cancels its own record first (its
+  KeyDown does), the outer one on the next Esc. }
+procedure TDBCtrlGridTest.TestEscapeInANestedDBGridCancelsItsOwnRecordFirst;
+var
+  Inner: TDbRowsFixture;
+  DG: TTyDBGrid;
+begin
+  Inner := NewRowsFixture(nil);
+  try
+    FForm.SetBounds(0, 0, 500, 400);
+    DG := TTyDBGrid.Create(FForm);
+    DG.Parent := FGrid.Panel;
+    DG.SetBounds(8, 8, 300, 80);
+    DG.DataSource := Inner.Src;
+    FForm.Show;
+    Application.ProcessMessages;
+    DG.SetFocus;
+    Application.ProcessMessages;
+    AssertFalse('setup: no editor open', DG.EditorMode);
+    FFixture.DS.Edit;
+    FFixture.DS.FieldByName('Name').AsString := 'Changed';
+    Inner.DS.Edit;
+    Inner.DS.FieldByName('Name').AsString := 'Inner';
+    SendKey(DG, VK_ESCAPE);
+    Application.ProcessMessages;
+    AssertTrue('Escape cancels the inner grid''s record', Inner.DS.State = dsBrowse);
+    AssertTrue('not the outer one', FFixture.DS.State = dsEdit);
+    SendKey(TWinControl(FForm.ActiveControl), VK_ESCAPE);
+    Application.ProcessMessages;
+    AssertTrue('then the outer one', FFixture.DS.State = dsBrowse);
+    FForm.Hide;
+    DG.DataSource := nil;
+  finally
+    Inner.Free;
+  end;
+end;
+
+{ An edit and a memo have nothing Esc cancels: Esc there cancels the record, as before. }
+procedure TDBCtrlGridTest.TestEscapeInAnEditOrMemoCancelsTheRecord;
+var
+  E: TTyEdit;
+  M: TTyMemo;
+  DM: TTyDBMemo;
+
+  procedure Check(const AWhat: string; AControl: TWinControl);
+  begin
+    AControl.SetFocus;
+    Application.ProcessMessages;
+    AssertSame('setup: ' + AWhat + ' focused', AControl, FForm.ActiveControl);
+    FFixture.DS.Edit;
+    FFixture.DS.FieldByName('Name').AsString := 'Changed';
+    SendKey(AControl, VK_ESCAPE);
+    Application.ProcessMessages;
+    AssertTrue('Escape in ' + AWhat + ' cancels the record', FFixture.DS.State = dsBrowse);
+  end;
+
+begin
+  FForm.SetBounds(0, 0, 500, 400);
+  E := TTyEdit.Create(FForm);
+  E.Parent := FGrid.Panel;
+  E.SetBounds(8, 8, 100, 26);
+  M := TTyMemo.Create(FForm);
+  M.Parent := FGrid.Panel;
+  M.SetBounds(120, 8, 100, 60);
+  DM := TTyDBMemo.Create(FForm);
+  DM.Parent := FGrid.Panel;
+  DM.SetBounds(230, 8, 100, 60);
+  DM.DataField := 'Note';
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('an edit', E);
+  Check('a memo', M);
+  Check('a DB memo', DM);
 end;
 
 initialization
