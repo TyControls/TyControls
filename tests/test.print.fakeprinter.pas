@@ -54,6 +54,10 @@ type
     { What selecting the device loads. }
     DefaultPaper, DefaultBin: string;
     DefaultOrientation: TPrinterOrientation;
+    { Whether the device has a settings block of its own, as TWinPrinter's DEVMODE: a printer
+      never selected has none (SaveSettings cannot read it), and selecting it makes one from the
+      defaults. True for the standard devices; a test clears it for "never selected yet". }
+    HasSettings: Boolean;
     constructor Create;
     destructor Destroy; override;
     function PaperIndex(const AName: string): Integer;
@@ -103,6 +107,7 @@ type
   public
     function SaveSettings(APrinter: TPrinter; AIndex: Integer; out ASettings: TBytes): Boolean; override;
     procedure RestoreSettings(APrinter: TPrinter; AIndex: Integer; const ASettings: TBytes); override;
+    procedure ForgetSettings(APrinter: TPrinter; AIndex: Integer); override;
     function SetCollate(APrinter: TPrinter; ACollate: Boolean): Boolean; override;
     function PrintsToFile(APrinter: TPrinter): Boolean; override;
     { FakeHasSheet: a sheet that sets the open device to 7 copies, landscape, as a driver's
@@ -153,6 +158,7 @@ begin
   State := psReady;
   Orientation := poPortrait;
   DefaultOrientation := poPortrait;
+  HasSettings := True;
 end;
 
 destructor TFakeDevice.Destroy;
@@ -257,6 +263,7 @@ begin
       end;
       FCur := i;
       TFakeDevice(FDevices[i]).LoadDefaults;
+      TFakeDevice(FDevices[i]).HasSettings := True;
       Exit(i);
     end;
 end;
@@ -401,6 +408,8 @@ begin
   Result := (AIndex >= 0) and (AIndex < TFakePrinter(APrinter).DeviceCount);
   if not Result then Exit;
   d := TFakePrinter(APrinter).Device(AIndex);
+  Result := d.HasSettings;
+  if not Result then Exit;
   s := d.Paper + CSep + d.Bin + CSep + IntToStr(Ord(d.Orientation)) + CSep + IntToStr(d.Copies)
     + CSep + BoolToStr(d.Collate, '1', '0');
   SetLength(ASettings, Length(s));
@@ -438,6 +447,24 @@ begin
   finally
     parts.Free;
   end;
+end;
+
+procedure TFakePrinterDriver.ForgetSettings(APrinter: TPrinter; AIndex: Integer);
+var
+  d: TFakeDevice;
+begin
+  if not (APrinter is TFakePrinter) then
+  begin
+    inherited ForgetSettings(APrinter, AIndex);
+    Exit;
+  end;
+  if (AIndex < 0) or (AIndex >= TFakePrinter(APrinter).DeviceCount)
+    or (AIndex = TFakePrinter(APrinter).OpenDevice) then Exit;
+  d := TFakePrinter(APrinter).Device(AIndex);
+  d.HasSettings := False;
+  { What it was set to means nothing now: the next selection loads the defaults. Scrambled, so
+    a test that reads it without selecting sees that nobody put it back. }
+  d.Copies := 0;
 end;
 
 function TFakePrinterDriver.SetCollate(APrinter: TPrinter; ACollate: Boolean): Boolean;

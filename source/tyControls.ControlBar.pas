@@ -29,8 +29,10 @@ unit tyControls.ControlBar;
   band keeps its height and its row grows to it, the way a rebar row is as tall as its tallest
   band. Every other band is stretched to its row. Forcing the row height on such a band was a
   layout loop: the bar set RowSize, the tool bar set its rows back, and on a shown form the LCL
-  stopped the pair with "ChangeBounds loop detected". A bar that cannot let a band size itself
-  (TTyCoolBar.Vertical) makes it alNone, as the LCL's TCoolBand does with every band.
+  stopped the pair with "ChangeBounds loop detected". The band's Align is never changed: it is
+  the user's published property, and is saved with the form (#549). On a vertical TTyCoolBar
+  the band's Width is its length down the column: a tool bar is told the bar lays its height out
+  (TTyCustomToolBar.HostSizesHeight); with no Width given it keeps its own height as the length.
 
   It descends from TTyCustomPanel (GetStyleTypeKey='TyPanel') — reusing the panel's themed frame —
   and adds the band packing. The PACKING is a pure unit-level function (TyControlBarPack)
@@ -132,7 +134,7 @@ type
     { The height a band gives itself, which the bar keeps (device px), or 0 for a band the bar
       stretches to its row. A band aligned alTop / alBottom sizes its own height -- a TTyToolBar
       grows to its rows -- so it keeps it. TTyCoolBar.Vertical answers 0: a band there runs DOWN
-      the column, and its height is the band's length. }
+      the column, so its height is the band's length, not its row's height (#549). }
     function BandOwnHeight(AControl: TControl): Integer; virtual;
     { The last layout had a band of its own height, so its rows may differ in height. }
     property RowsVary: Boolean read FRowsVary;
@@ -1042,13 +1044,12 @@ begin
         { A band that sizes its own height keeps it, and its row grows to it. A TTyToolBar is
           alTop by default and grows to its rows: forced to RowSize it set its rows' height back
           after every pass of the bar, and on a shown form the LCL stopped the pair with
-          "ChangeBounds loop detected". Where the bar cannot let it (BandOwnHeight 0), it is
-          not aligned at all -- as the LCL's TCoolBand sets Align := alNone. }
+          "ChangeBounds loop detected". Its Align is the user's and is left alone (#549): it is
+          a published property, and a bar that rewrote it wrote alNone into the form file. A
+          vertical TTyCoolBar tells a tool bar it lays its height out instead (SyncHostSizing). }
         own[N] := BandOwnHeight(ctl);
         if own[N] > 0 then
-          FRowsVary := True
-        else if ctl.Align in [alTop, alBottom] then
-          ctl.Align := alNone;
+          FRowsVary := True;
         list[N] := ctl;
         Inc(N);
       end;

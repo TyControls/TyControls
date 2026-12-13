@@ -104,6 +104,10 @@ type
     function SaveSettings(APrinter: TPrinter; AIndex: Integer; out ASettings: TBytes): Boolean; virtual;
     { Gives printer AIndex the settings SaveSettings read. }
     procedure RestoreSettings(APrinter: TPrinter; AIndex: Integer; const ASettings: TBytes); virtual;
+    { Puts printer AIndex back to having no settings of its own -- as a printer never selected
+      is, for which SaveSettings answers False -- so selecting it next loads the driver's
+      defaults. Leaves the selected printer alone. }
+    procedure ForgetSettings(APrinter: TPrinter; AIndex: Integer); virtual;
     { Tells the selected printer to collate its copies or not; False when it cannot be told. }
     function SetCollate(APrinter: TPrinter; ACollate: Boolean): Boolean; virtual;
     { Whether the printer writes what is printed into Printer.FileName when it is set: the
@@ -877,6 +881,23 @@ begin
   {$ENDIF}
 end;
 
+procedure TTyPrinterDriver.ForgetSettings(APrinter: TPrinter; AIndex: Integer);
+{$IFDEF TyWinPrinter}
+var
+  d: TPrinterDevice;
+{$ENDIF}
+begin
+  {$IFDEF TyWinPrinter}
+  if AIndex = APrinter.PrinterIndex then Exit;
+  d := WinDevice(APrinter, AIndex);
+  if d = nil then Exit;
+  { As the printer was before it was ever selected: no DEVMODE. TWinPrinter's next selection
+    makes one from the driver's defaults (UpdateDevMode). }
+  ReallocMem(d.DevModeW, 0);
+  d.DevModeSize := 0;
+  {$ENDIF}
+end;
+
 function TTyPrinterDriver.SetCollate(APrinter: TPrinter; ACollate: Boolean): Boolean;
 {$IFDEF TyWinPrinter}
 var
@@ -1476,7 +1497,10 @@ var
 begin
   for i := 0 to High(FKept) do
     if FKept[i].Index = AIndex then Exit;
-  if not TyPrinterDriver.SaveSettings(FTarget, AIndex, st) then Exit;
+  { #548: a printer with no settings of its own yet (never selected: no DEVMODE) is kept too,
+    with none -- Cancel puts it back to having none, so its next selection loads the driver's
+    defaults and not what its sheet changed here. }
+  if not TyPrinterDriver.SaveSettings(FTarget, AIndex, st) then st := nil;
   SetLength(FKept, Length(FKept) + 1);
   FKept[High(FKept)].Index := AIndex;
   FKept[High(FKept)].Settings := st;
@@ -1678,7 +1702,10 @@ begin
     on EPrinter do ;
   end;
   for i := 0 to High(FKept) do
-    TyPrinterDriver.RestoreSettings(FTarget, FKept[i].Index, FKept[i].Settings);
+    if Length(FKept[i].Settings) = 0 then
+      TyPrinterDriver.ForgetSettings(FTarget, FKept[i].Index)
+    else
+      TyPrinterDriver.RestoreSettings(FTarget, FKept[i].Index, FKept[i].Settings);
   { And where the driver keeps nothing, the part of the settings the form knows. }
   TyApplyPrintSetup(FTarget, FOriginal);
   FTouched := False;

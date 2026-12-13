@@ -466,7 +466,7 @@ begin
       give the bar, so it does not move up for one frame and back the next. }
     newH := padY * 2 + rowH;
     limitH := ClientHeight;
-    if Align in [alTop, alBottom] then Inc(limitH, newH - Height);
+    if (Align in [alTop, alBottom]) and not HostSizesHeight then Inc(limitH, newH - Height);
     rowTop := padY;
     if rowTop + rowH > limitH - bottomBorder then
       rowTop := limitH - bottomBorder - rowH;
@@ -504,7 +504,7 @@ begin
     end
     else if FMoreBtn <> nil then
       FMoreBtn.Visible := False;
-    if (Align in [alTop, alBottom]) and (Height <> newH) then
+    if (Align in [alTop, alBottom]) and not HostSizesHeight and (Height <> newH) then
       Height := newH;
   finally
     FInExLayout := False;

@@ -29,6 +29,8 @@ type
     function LeadPx(ACtl: TControl): Integer;
     function GripPx: Integer;
     procedure Pack;
+    { The gripper resize's last step, SetBandRunExtent. }
+    procedure Extend(ACtl: TControl; AValue: Integer);
     procedure PaintBandsTo(ACanvas: TCanvas);
     procedure Down(X, Y: Integer);
     procedure MoveTo(X, Y: Integer);
@@ -72,6 +74,11 @@ type
     procedure ARowBelowATallBandStartsBelowIt;
     procedure ABandsRowIsCountedOffTheLayout;
     procedure AVerticalBarLaysTheToolBarOutItself;
+    procedure ABandsAlignIsNeverWrittenByTheBar;
+    procedure AVerticalBandsWidthSetsAToolBarsLength;
+    procedure AVerticalGripperResizeSticksOnAToolBar;
+    procedure AVerticalToolBarBandSettles;
+    procedure AnAlNoneToolBarAndOneTakenOff;
     procedure ThePackerGrowsARowToABandOfItsOwnHeight;
     { the chevron }
     procedure NoChevronUnlessAsked;
@@ -134,6 +141,11 @@ var
 begin
   r := Rect(0, 0, Width, Height);
   AlignControls(nil, r);
+end;
+
+procedure TCoolVclProbe.Extend(ACtl: TControl; AValue: Integer);
+begin
+  SetBandRunExtent(ACtl, AValue);
 end;
 
 procedure TCoolVclProbe.PaintBandsTo(ACanvas: TCanvas);
@@ -586,19 +598,152 @@ var
   tb: TToolBarLayout;
   w: Integer;
 begin
-  { Vertically a band runs DOWN its column: its height is the band's length, which the bar
-    sets. A tool bar may not size its height there, so it is made alNone -- the LCL's TCoolBand
-    does that to every band -- and the bar's layout stands. }
+  { #549: vertically a band runs DOWN its column, and a top-aligned tool bar sizes its own
+    height -- the band's length there. The bar used to set its Align to alNone, which rewrote
+    the user's published property and was saved with the form. With no length given to the band
+    the tool bar keeps its Align and the length it gives itself, as a horizontal row keeps a tool
+    bar's own height; the bar does not cut it either, even where it runs past the bar's bottom,
+    or the two would set the height back and forth. (A length given wins: next tests.) }
   FBar.Vertical := True;
+  FBar.Height := 40;
+  tb := MakeToolBar(FBar, FBar);
+  FBar.Pack;
+  AssertFalse('no length given: the tool bar sizes itself', tb.HostSizesHeight);
+  AssertTrue('still top-aligned', tb.Align = alTop);
+  tb.RunOwnLayout;
+  w := tb.Height;
+  AssertTrue(Format('setup: the tool bar runs past the bar (%d + %d > %d)',
+    [tb.Top, w, FBar.ClientHeight]), tb.Top + w > FBar.ClientHeight);
+  FBar.Pack;
+  AssertEquals('the bar leaves it the length it gave itself', w, tb.Height);
+  tb.RunOwnLayout;
+  AssertEquals('so its own layout changes nothing', w, tb.Height);
+  FBar.Pack;
+  AssertEquals('nor does the next pass of the bar', w, tb.Height);
+  AssertTrue('and it is still top-aligned', tb.Align = alTop);
+end;
+
+{ #549: a vertical band's Width is its length, also for a tool bar left at alTop (TTyToolBar's
+  default): the tool bar does not grow back over it, and its Align stays alTop. }
+procedure TCoolBarVclTest.AVerticalBandsWidthSetsAToolBarsLength;
+var
+  tb: TToolBarLayout;
+begin
+  FBar.Vertical := True;
+  FBar.Height := 300;
   tb := MakeToolBar(FBar, FBar);
   FBar.SetBandWidth(tb, 150);
+  FBar.Pack; tb.RunOwnLayout; FBar.Pack;
+  AssertEquals('Width 150', 150, tb.Height);
+  FBar.SetBandWidth(tb, 220);
+  FBar.Pack; tb.RunOwnLayout; FBar.Pack;
+  AssertEquals('Width 220', 220, tb.Height);
+  AssertTrue('top-aligned as the form set it', tb.Align = alTop);
+  FBar.SetBandWidth(tb, 0);
+  FBar.Pack; tb.RunOwnLayout; FBar.Pack;
+  AssertTrue(Format('no length: back to its own rows (%d)', [tb.Height]), tb.Height < 150);
+  FBar.Vertical := False;
+  FBar.SetBandWidth(tb, 150);
   FBar.Pack;
-  AssertTrue('not aligned any more', tb.Align = alNone);
-  w := tb.Height;
-  tb.RunOwnLayout;
-  AssertEquals('its own layout leaves the length alone', w, tb.Height);
+  AssertFalse('horizontally the tool bar always sizes its own height', tb.HostSizesHeight);
+end;
+
+{ #549: the gripper's resize writes the length through SetBandRunExtent; it sticks. }
+procedure TCoolBarVclTest.AVerticalGripperResizeSticksOnAToolBar;
+var
+  tb: TToolBarLayout;
+begin
+  FBar.Vertical := True;
+  FBar.Height := 300;
+  tb := MakeToolBar(FBar, FBar);
+  FBar.Pack; tb.RunOwnLayout; FBar.Pack;
+  FBar.Extend(tb, 180);
+  FBar.Pack; tb.RunOwnLayout; FBar.Pack;
+  AssertEquals('the dragged length', 180, tb.Height);
+  AssertTrue('Align untouched', tb.Align = alTop);
+end;
+
+{ #549: once settled, further passes of the bar and the tool bar change nothing -- no loop. }
+procedure TCoolBarVclTest.AVerticalToolBarBandSettles;
+var
+  tb: TToolBarLayout;
+  i: Integer;
+begin
+  FBar.Vertical := True;
+  FBar.Height := 300;
+  tb := MakeToolBar(FBar, FBar);
+  tb.OnResize := @CountClick;
+  FBar.SetBandWidth(tb, 150);
+  FBar.Pack; tb.RunOwnLayout; FBar.Pack;
+  FClicks := 0;
+  for i := 1 to 5 do
+  begin
+    tb.RunOwnLayout;
+    FBar.Pack;
+  end;
+  AssertEquals('no resize after it settled', 0, FClicks);
+  AssertEquals('at its length', 150, tb.Height);
+end;
+
+{ #549: a form saved by the old code carries Align = alNone on the tool bar: it lays out as it
+  did then, its band's Width its length. Taken off the bar, a tool bar sizes itself again. }
+procedure TCoolBarVclTest.AnAlNoneToolBarAndOneTakenOff;
+var
+  tb: TToolBarLayout;
+begin
+  FBar.Vertical := True;
+  FBar.Height := 300;
+  tb := MakeToolBar(FBar, FBar);
+  tb.Align := alNone;
+  FBar.SetBandWidth(tb, 150);
+  FBar.Pack; tb.RunOwnLayout; FBar.Pack;
+  AssertEquals('alNone: the band''s length', 150, tb.Height);
+  tb.Align := alTop;
   FBar.Pack;
-  AssertEquals('and so does the bar', w, tb.Height);
+  AssertTrue('precondition: the bar lays its height out', tb.HostSizesHeight);
+  tb.Parent := FForm;
+  AssertFalse('taken off: it sizes itself again', tb.HostSizesHeight);
+end;
+
+{ #549: in either orientation the bar places a tool bar without touching its Align, so the form
+  file gets nothing it did not have. }
+procedure TCoolBarVclTest.ABandsAlignIsNeverWrittenByTheBar;
+var
+  tb: TToolBarLayout;
+  vert: Boolean;
+  bin: TMemoryStream;
+  txt: TStringStream;
+  s: string;
+begin
+  FBar.Name := 'Bar';
+  for vert := False to True do
+  begin
+    FBar.Vertical := vert;
+    tb := MakeToolBar(FBar, FBar);
+    tb.Name := 'TB';
+    FBar.SetBandWidth(tb, 150);
+    FBar.Pack;
+    tb.RunOwnLayout;
+    FBar.Pack;
+    AssertTrue(Format('vertical %s: the Align the form set', [BoolToStr(vert, True)]),
+      tb.Align = alTop);
+    bin := TMemoryStream.Create;
+    txt := TStringStream.Create('');
+    try
+      bin.WriteComponent(FBar);
+      bin.Position := 0;
+      ObjectBinaryToText(bin, txt);
+      s := txt.DataString;
+    finally
+      txt.Free;
+      bin.Free;
+    end;
+    AssertTrue('setup: the tool bar is written', Pos('object TB', s) > 0);
+    s := Copy(s, Pos('object TB', s), MaxInt);   // the tool bar's own part
+    AssertEquals(Format('vertical %s: no Align written: %s', [BoolToStr(vert, True), s]),
+      0, Pos('Align =', s));
+    tb.Free;
+  end;
 end;
 
 procedure TCoolBarVclTest.ThePackerGrowsARowToABandOfItsOwnHeight;
