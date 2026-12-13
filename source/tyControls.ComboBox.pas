@@ -418,6 +418,9 @@ type
     procedure Resize; override;
     { After streaming: bounds are final only now, so the csSimple layout (field zone +
       docked list) is re-run against the Height the .lfm actually carried. }
+    { #532: an open drop-down uses Escape itself (it closes): a parent that takes keys from its
+      children first (TTyDBCtrlGrid) asks with CM_WANTSPECIALKEY and leaves the key. }
+    procedure CMWantSpecialKey(var Message: TLMKey); message CM_WANTSPECIALKEY;
     procedure Loaded; override;
     procedure Click; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -2750,6 +2753,14 @@ begin
     CloseUp
   else if GetTickCount64 - FCloseUpTick > 200 then
     DropDown;
+end;
+
+procedure TTyCustomComboBox.CMWantSpecialKey(var Message: TLMKey);
+begin
+  if (Message.CharCode = VK_ESCAPE) and (FStyle <> csSimple) and DroppedDown then
+    Message.Result := 1
+  else
+    inherited;
 end;
 
 procedure TTyCustomComboBox.KeyDown(var Key: Word; Shift: TShiftState);

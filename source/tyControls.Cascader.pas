@@ -45,7 +45,7 @@ unit tyControls.Cascader;
                         TySegmentedItem relationship. }
 interface
 uses
-  Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType,
+  Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType, LMessages,
   tyControls.Types, tyControls.Painter, tyControls.Base,
   tyControls.Controller, tyControls.StyleModel, tyControls.Popup, tyControls.QtWS, tyControls.PlatformWS;
 
@@ -492,6 +492,9 @@ type
     procedure SetController(AValue: TTyCustomStyleController); override;
     function LayoutFor(AWidth, AHeight, APPI: Integer): TTyCascaderFieldLayout;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
+    { #532: an open drop-down uses Escape itself (it closes): a parent that takes keys from its
+      children first (TTyDBCtrlGrid) asks with CM_WANTSPECIALKEY and leaves the key. }
+    procedure CMWantSpecialKey(var Message: TLMKey); message CM_WANTSPECIALKEY;
     procedure Paint; override;
     procedure Click; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -2131,6 +2134,14 @@ begin
     CloseUp
   else if GetTickCount64 - FCloseUpTick > 200 then
     DropDown;
+end;
+
+procedure TTyCustomCascader.CMWantSpecialKey(var Message: TLMKey);
+begin
+  if (Message.CharCode = VK_ESCAPE) and DroppedDown then
+    Message.Result := 1
+  else
+    inherited;
 end;
 
 procedure TTyCustomCascader.KeyDown(var Key: Word; Shift: TShiftState);

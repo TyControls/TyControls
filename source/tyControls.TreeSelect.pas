@@ -30,7 +30,7 @@ unit tyControls.TreeSelect;
   'TyTextHint' ink (TTyEdit's hint key — same hint, same colour). }
 interface
 uses
-  Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType, LCLIntf,
+  Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType, LCLIntf, LMessages,
   tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.Controller,
   tyControls.StyleModel, tyControls.Popup, tyControls.TreeView;
 
@@ -200,6 +200,9 @@ type
     procedure DoDropDown; virtual;
     procedure DoCloseUp; virtual;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
+    { #532: an open drop-down uses Escape itself (it closes): a parent that takes keys from its
+      children first (TTyDBCtrlGrid) asks with CM_WANTSPECIALKEY and leaves the key. }
+    procedure CMWantSpecialKey(var Message: TLMKey); message CM_WANTSPECIALKEY;
     procedure Paint; override;
     procedure Click; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -786,6 +789,14 @@ begin
     CloseUp
   else if GetTickCount64 - FCloseUpTick > 200 then
     DropDown;
+end;
+
+procedure TTyCustomTreeSelect.CMWantSpecialKey(var Message: TLMKey);
+begin
+  if (Message.CharCode = VK_ESCAPE) and DroppedDown then
+    Message.Result := 1
+  else
+    inherited;
 end;
 
 procedure TTyCustomTreeSelect.KeyDown(var Key: Word; Shift: TShiftState);
