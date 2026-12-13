@@ -387,17 +387,15 @@ var
   i: Integer;
 begin
   // Dynamic + per control type: list exactly the variants the active theme defines for
-  // THIS control's typeKey, read from its controller's model (else the global default,
-  // which always carries the built-in defaults). No more hard-coded cross-control list.
+  // THIS control's typeKey, read from the model of the controller it is drawn with -- its
+  // own, a themed parent's (#543), else the global default, which always carries the built-in
+  // defaults. No more hard-coded cross-control list.
   comp := GetComponent(0);
   ctrl := nil;
   if Supports(comp, ITyStyleable, sty) then
   begin
     key := sty.GetStyleTypeKey;
-    // Both base classes expose a published Controller but share no ancestor.
-    if comp is TTyGraphicControl then ctrl := TTyGraphicControl(comp).Controller
-    else if comp is TTyCustomControl then ctrl := TTyCustomControl(comp).Controller
-    else if comp is TTyFrame then ctrl := TTyFrame(comp).Controller;
+    ctrl := TyEffectiveController(comp);
   end
   else if comp is TTyCustomPopover then   { any popover, a third party's too }
   begin

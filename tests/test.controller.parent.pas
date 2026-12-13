@@ -37,6 +37,7 @@ type
     procedure TestDetachedPopupContent;
     procedure TestAlertOverrideFollowsEqualVersionSwitch;
     procedure TestEmbeddedFormOverrideFollowsEqualVersionSwitch;
+    procedure TestEffectiveControllerForTheEditors;
   end;
 
 implementation
@@ -532,6 +533,45 @@ begin
   finally
     embedded.Free;
   end;
+end;
+
+{ #543: the StyleClass and StyleOverride editors read the theme the control is drawn with,
+  not only its own Controller property. }
+procedure TParentControllerTest.TestEffectiveControllerForTheEditors;
+var
+  panel: TScopePanel;
+  lbl: TScopeLabel;
+  frame: TTyFrame;
+  bridge: TPanel;
+  embedded: TTyForm;
+begin
+  panel := TScopePanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := FA;
+  lbl := TScopeLabel.Create(FForm);
+  lbl.Parent := panel;
+  frame := TTyFrame.Create(FForm);
+  frame.Parent := panel;
+  bridge := TPanel.Create(FForm);
+  bridge.Parent := panel;
+  AssertSame('windowed, own', FA, TyEffectiveController(panel));
+  AssertSame('graphic, inherited', FA, TyEffectiveController(lbl));
+  AssertSame('frame, inherited', FA, TyEffectiveController(frame));
+  AssertSame('a plain LCL control', FA, TyEffectiveController(bridge));
+  lbl.Controller := FB;
+  AssertSame('own wins', FB, TyEffectiveController(lbl));
+  AssertSame('top-level form without one', TyDefaultController, TyEffectiveController(FForm));
+  FForm.Controller := FB;
+  AssertSame('form, own', FB, TyEffectiveController(FForm));
+  embedded := TTyForm.CreateNew(nil);
+  try
+    embedded.Parent := panel;
+    AssertSame('embedded form, from its host', FA, TyEffectiveController(embedded));
+  finally
+    embedded.Free;
+  end;
+  AssertNull('not a control', TyEffectiveController(FA));
+  AssertNull('nil', TyEffectiveController(nil));
 end;
 
 initialization

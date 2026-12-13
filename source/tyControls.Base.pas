@@ -1103,6 +1103,10 @@ function TyBindController(AControl: TControl;
   var ALocal, ASource: TTyCustomStyleController; var ANativePath: Boolean): Boolean;
 procedure TyUpdateChildControllers(AParent: TWinControl);
 procedure TyControllerHostMessage(const AMessage: TLMessage);
+{ The controller AObject is drawn with: its own Controller, else the nearest themed parent's,
+  else TyDefaultController. A plain LCL control answers for the Ty controls it would hold. nil
+  for anything that is not a control (a popover, a menu: they have their own rules). }
+function TyEffectiveController(AObject: TPersistent): TTyCustomStyleController;
 
 implementation
 
@@ -1572,6 +1576,23 @@ begin
      and not (csDestroying in child.ComponentState) and (TWinControl(child).ControlCount > 0)
      and not Supports(child, ITyControllerHost, host) then
     TyUpdateChildControllers(TWinControl(child));
+end;
+
+function TyEffectiveController(AObject: TPersistent): TTyCustomStyleController;
+var
+  host: ITyControllerHost;
+begin
+  Result := nil;
+  if AObject is TTyGraphicControl then Exit(TTyGraphicControl(AObject).ActiveController);
+  if AObject is TTyCustomControl then Exit(TTyCustomControl(AObject).ActiveController);
+  if not (AObject is TControl) then Exit;
+  { a form or a frame: its own, else what is around it (an embedded form's host) }
+  if Supports(AObject, ITyControllerHost, host) then
+  begin
+    Result := host.LocalController;
+    if (Result <> nil) and (csDestroying in Result.ComponentState) then Result := nil;
+  end;
+  if Result = nil then Result := TyParentController(TControl(AObject));
 end;
 
 constructor TTyGraphicControl.Create(AOwner: TComponent);
