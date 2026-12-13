@@ -244,6 +244,11 @@ type
     runs, the same action asked of the control (PasteFromClipboard(rpaText) from OnPaste) is the
     control's own, without the event; another action's event still fires. }
   TTyRichClipboardEvent = procedure(Sender: TObject; var AHandled: Boolean) of object;
+  { A user's edit would change protected text (TTyCustomRichEdit.OnProtectChange): AStart and
+    ALength the stretch it changes (ALength 0: an insert at AStart); AAllow True lets that one
+    edit through. }
+  TTyRichProtectChangeEvent = procedure(Sender: TObject; AStart, ALength: TTyRichPos;
+    var AAllow: Boolean) of object;
   // (internal) the action whose clipboard event runs (TTyCustomRichEdit.ClipboardHandled)
   TTyRichClipAction = (rcaCopy, rcaCut, rcaPaste);
   TTyRichClipActions = set of TTyRichClipAction;
@@ -917,6 +922,18 @@ type
     { OnSpellCheck raised: not asked again (no marks) until SpellingChanged or a new handler -
       the exception is reported once, not at every paint. }
     FSpellFailed: Boolean;
+    FOnProtectChange: TTyRichProtectChangeEvent;
+    { OnProtectChange (ProtectGate): FProtectDoor > 0 while a user's edit checks or runs (the
+      only time the handler is asked); FProtectInRun inside RunEdit's run of it, from
+      content state FProtectRunState. The answer given (FProtectAsked): FProtectAllow, for
+      the stretch FProtectPos / FProtectLen at content state FProtectState - the edit's later
+      checks take it instead of asking again (FProtectAskedInRun: given inside the run). }
+    FProtectDoor: Integer;
+    FProtectInRun, FProtectAsked, FProtectAskedInRun, FProtectAllow: Boolean;
+    // inside a step of the history (RunHistoryIn): a redo takes protected text through
+    FProtectHistory: Boolean;
+    FProtectRunState, FProtectState: Int64;
+    FProtectPos, FProtectLen: TTyRichPos;
     { Inside an edit the control makes itself (RunEdit, RunHistory, FinishEdit's Select): the
       document's change is heard (FEditHeard, FEditChange: what it reported) but neither
       moves the caret by arithmetic nor is reported - the edit places the caret and reports
@@ -1713,6 +1730,9 @@ type
     procedure SetMaxLength(AValue: Integer);
     procedure SetOnSpellCheck(AValue: TTyRichSpellCheckEvent);
     procedure SpellCheckWord(Sender: TObject; const AWord: string; var AMisspelled: Boolean);
+    function ProtectGate(APos, ALen: TTyRichPos): Boolean;
+    function UserProtectAllowed(APos, ALen: TTyRichPos): Boolean;
+    procedure ForgetProtectAnswer;
     function ClipboardHandled(AAction: TTyRichClipAction): Boolean;
     function TypedLink(AEnd: TTyRichPos): TTyRichCommand;
     function RefusalReason: string;
@@ -3855,6 +3875,14 @@ type
       rule (TyRichSpellClass). SpellingChanged asks again; a handler that raises is reported
       once and asked no more until then. The mark's colour: --richedit-spelling. }
     property OnSpellCheck: TTyRichSpellCheckEvent read FOnSpellCheck write SetOnSpellCheck;
+    { A user's edit of the text (typing, a key, paste, cut, a drop, an input method's commit)
+      would change protected text: asked once for that
+      edit, with the stretch it changes, before it is refused; AAllow True lets that one edit
+      through (one undo step; the protected text it leaves stays protected, text typed inside
+      a protected run is protected too). Not asked for edits from code (SelText, Lines, the
+      façades), undo, redo or formatting. Without a handler every such edit is refused. }
+    property OnProtectChange: TTyRichProtectChangeEvent read FOnProtectChange
+      write FOnProtectChange;
     { Not published by TTyRichEdit: a rich document cannot live in a form file as lines
       without its formats, so a form stores no content; an application sets the text or
       loads a file at run time. A descendant that publishes it stores only what was set as
@@ -4086,6 +4114,7 @@ type
     property OnCut;
     property OnPaste;
     property OnSpellCheck;
+    property OnProtectChange;
     property OnLinkClick;
     property FollowBookmarkLinks;
     property OnFollowLink;
@@ -4878,6 +4907,7 @@ begin
   FText := FDoc.Text;
   FDoc.OnChange := @DocChanged;
   FDoc.OnUpdatingEnd := @DocUpdatingEnded;
+  FDoc.ProtectGate := @ProtectGate;
   FDoc.OnModifiedChange := @DocModifiedChanged;
   FSelAttributes := TTyRichSelAttrs.Create(Self);
   FDefAttributes := TTyRichDefAttrs.Create(Self);
@@ -11494,7 +11524,70 @@ procedure TTyCustomRichEdit.EditRefused(const AReason: string);
   end;
 
 begin
+  // (the user's edit is over: the next one is asked again - OnProtectChange)
+  ForgetProtectAnswer;
   if Assigned(FOnEditRefused) then CallHandler(@Fire);
+end;
+
+{ ---- OnProtectChange ----
+
+  The document asks ProtectGate before it refuses a change that touches protected text
+  (TTyRichDocument.ChangeRefusal). It says False except while a user's edit checks or runs
+  (FProtectDoor: EditAllowed, the cut's check, RunEdit for a user): then the handler is asked
+  once, and its answer stands for the rest of that edit - a later check inside the stretch it
+  was asked for at the same content, and every check of the run after the run's first change
+  or after an answer given inside the run. The answer is forgotten when the run ends and when
+  a refusal is told. Code's edits, undo and redo never open the door. }
+
+function TTyCustomRichEdit.ProtectGate(APos, ALen: TTyRichPos): Boolean;
+var
+  allow: Boolean;
+  state: Int64;
+
+  procedure Fire;
+  begin
+    FOnProtectChange(Self, APos, ALen, allow);
+  end;
+
+begin
+  // a redo puts back an edit that was let through (an undo never asks)
+  if FProtectHistory then Exit(True);
+  Result := False;
+  if (FProtectDoor <= 0) or not Assigned(FOnProtectChange) then Exit;
+  state := FDoc.ContentState;
+  if FProtectAsked and ((FProtectInRun and ((state <> FProtectRunState) or FProtectAskedInRun)) or
+    ((state = FProtectState) and (APos >= FProtectPos) and
+    (APos + ALen <= FProtectPos + FProtectLen))) then
+    Exit(FProtectAllow);
+  allow := False;
+  CallHandler(@Fire);
+  // (a handler that changed the document meanwhile: the edit is not the one it was asked for)
+  if FDoc.ContentState <> state then allow := False;
+  FProtectAsked := True;
+  FProtectAskedInRun := FProtectInRun;
+  FProtectAllow := allow;
+  FProtectState := state;
+  FProtectPos := APos;
+  FProtectLen := ALen;
+  Result := allow;
+end;
+
+{ A user's check of protected text that is not the document's (the cut's): asked as the
+  document asks. }
+function TTyCustomRichEdit.UserProtectAllowed(APos, ALen: TTyRichPos): Boolean;
+begin
+  Inc(FProtectDoor);
+  try
+    Result := ProtectGate(APos, ALen);
+  finally
+    Dec(FProtectDoor);
+  end;
+end;
+
+procedure TTyCustomRichEdit.ForgetProtectAnswer;
+begin
+  FProtectAsked := False;
+  FProtectAskedInRun := False;
 end;
 
 function TTyCustomRichEdit.EditAllowed(APos, ALen: TTyRichPos; AInsert, AUser: Boolean): Boolean;
@@ -11502,22 +11595,28 @@ var
   reason: string;
 begin
   reason := RefusalReason;
-  { Asked before the command is made: a composite (a selection typed over) that the engine
-    refused half way would be reverted, but would have reported a change on the way (Modified
-    stays: the history numbers only a content it kept). }
-  if (reason = '') and (ALen > 0) and not FDoc.CanChange(APos, ALen) then
-  begin
-    reason := ChangeRefusalText(APos, ALen);
-    { A user's edit of a selection that cuts a field (takes one of its marks without the
-      other): nothing changes, the selection grows to the smallest range that holds every
-      field it cut, whole - the next attempt acts on what is shown selected - and the refusal
-      is told once, below. An edit from code is refused as it is. }
-    if AUser and (reason = rsRichEditRefusedField) and (APos = GetSelStart) and
-      (ALen = GetSelLength) and not InsideOneResult(APos, APos + ALen) then
-      GrowOverFields(APos, ALen);
+  // a user's edit: protected text it touches is the application's to let through
+  if AUser then Inc(FProtectDoor);
+  try
+    { Asked before the command is made: a composite (a selection typed over) that the engine
+      refused half way would be reverted, but would have reported a change on the way (Modified
+      stays: the history numbers only a content it kept). }
+    if (reason = '') and (ALen > 0) and not FDoc.CanChange(APos, ALen) then
+    begin
+      reason := ChangeRefusalText(APos, ALen);
+      { A user's edit of a selection that cuts a field (takes one of its marks without the
+        other): nothing changes, the selection grows to the smallest range that holds every
+        field it cut, whole - the next attempt acts on what is shown selected - and the refusal
+        is told once, below. An edit from code is refused as it is. }
+      if AUser and (reason = rsRichEditRefusedField) and (APos = GetSelStart) and
+        (ALen = GetSelLength) and not InsideOneResult(APos, APos + ALen) then
+        GrowOverFields(APos, ALen);
+    end;
+    if (reason = '') and AInsert and not FDoc.CanChange(APos, 0) then
+      reason := ChangeRefusalText(APos, 0);
+  finally
+    if AUser then Dec(FProtectDoor);
   end;
-  if (reason = '') and AInsert and not FDoc.CanChange(APos, 0) then
-    reason := ChangeRefusalText(APos, 0);
   Result := reason = '';
   if not Result then Refuse(reason, AUser);
 end;
@@ -11538,6 +11637,8 @@ var
   xfer: Boolean;
   xFrom, xLen, xTo: TTyRichPos;
   xMove: Boolean;
+  doorWas: Integer;
+  inRunWas: Boolean;
 begin
   Result := False;
   refusal := '';
@@ -11606,6 +11707,22 @@ begin
   marks.Before.AtLineEnd := atEnd;
   ACmd.Marks := marks;
   state := FDoc.ContentState;
+  { OnProtectChange: asked inside a user's run (an answer of its checks before stands, at the
+    same content); never inside code's (ProtectGate). }
+  doorWas := FProtectDoor;
+  inRunWas := FProtectInRun;
+  if AUser then
+  begin
+    Inc(FProtectDoor);
+    FProtectInRun := True;
+    FProtectRunState := state;
+    if FProtectAsked and (FProtectState <> state) then ForgetProtectAnswer;
+  end
+  else
+  begin
+    FProtectDoor := 0;
+    FProtectInRun := False;
+  end;
   Inc(FEditing);
   try
     try
@@ -11637,6 +11754,10 @@ begin
     end;
   finally
     Dec(FEditing);
+    FProtectDoor := doorWas;
+    FProtectInRun := inRunWas;
+    // (the user's edit has run: the next one is asked again)
+    if AUser then ForgetProtectAnswer;
   end;
   // a table edit's step refused at its edit: the edit's own reason
   if partRefused and (RefusalReason = '') then
@@ -13630,7 +13751,8 @@ begin
     file's rows, as before (a copy of them is the file's rows, not a small table). }
   if not HasSelection or ClipboardHandled(rcaCut) then Exit;
   if FReadOnly or not IsEnabled or ViewBehind or not HasSelection then Exit;
-  if FDoc.ProtectedRange(GetSelStart, GetSelLength) then
+  if FDoc.ProtectedRange(GetSelStart, GetSelLength) and
+    not UserProtectAllowed(GetSelStart, GetSelLength) then
   begin
     EditRefused(rsRichEditRefusedProtected);
     Exit;
@@ -14321,6 +14443,8 @@ begin
   FEditHeard := False;
   FEditStep := nil;
   Inc(FEditing);
+  // (a step of the history puts back what was let through: protected text asks nothing)
+  FProtectHistory := True;
   try
     try
       if ARedo then FDoc.Redo else FDoc.Undo;
@@ -14333,6 +14457,7 @@ begin
       end;
     end;
   finally
+    FProtectHistory := False;
     Dec(FEditing);
   end;
   // (told outside the bracket, as RunEdit tells it)

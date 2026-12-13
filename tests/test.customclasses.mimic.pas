@@ -9970,6 +9970,7 @@ type
     property OnCut;
     property OnPaste;
     property OnSpellCheck;
+    property OnProtectChange;
     property OnLinkClick;
     property FollowBookmarkLinks;
     property OnFollowLink;

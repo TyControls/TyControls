@@ -1566,8 +1566,13 @@ type
   // the object keys a gathering has met (or skips)
   TTyRichKeySet = specialize TDictionary<Int64, Boolean>;
 
+  { (TTyRichDocument.ProtectGate) A change at APos (ALen: a deletion's length) touches
+    protected text: True lets it through. }
+  TTyRichProtectGate = function(APos, ALen: TTyRichPos): Boolean of object;
+
   TTyRichDocument = class
   private
+    FProtectGate: TTyRichProtectGate;
     // history
     FUndo: array of TTyRichHistoryEntry;
     FUndoCount: Integer;
@@ -2026,6 +2031,10 @@ type
     function ChangeRefusal(APos, ALen: TTyRichPos): TTyRichChangeRefusal;
     { A deletion touching protected characters, or an insertion strictly inside them. }
     function ProtectedRange(APos, ALen: TTyRichPos; AMaxParas: Integer = MaxInt): Boolean;
+    { Asked by ChangeRefusal for a change that touches protected text, before it refuses it
+      (rcrProtected): True lets the change through. The control's: it answers for a user's
+      edit (OnProtectChange) and says False to everything else. nil: refused. }
+    property ProtectGate: TTyRichProtectGate read FProtectGate write FProtectGate;
     function BesideHidden(APos: TTyRichPos): Boolean;
     { Fields: how many are open at position APos - 0 outside every field's result. A place
       right before an open mark or right after a close mark is outside that field; one right
@@ -5804,7 +5813,10 @@ begin
   if (APos < 0) or (ALen < 0) or (APos + ALen > FText.Length) then Exit;
   if RowRefused(APos, ALen) then Result := rcrFixedRow
   else if FieldRefused(APos, ALen) then Result := rcrField
-  else if ProtectedRange(APos, ALen) then Result := rcrProtected;
+  // (a user's edit the application lets through: ProtectGate)
+  else if ProtectedRange(APos, ALen) and
+    not (Assigned(FProtectGate) and FProtectGate(APos, ALen)) then
+    Result := rcrProtected;
 end;
 
 procedure TTyRichDocument.RaiseRefused(APos, ALen: TTyRichPos);

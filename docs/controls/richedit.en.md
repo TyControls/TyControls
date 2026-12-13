@@ -80,7 +80,7 @@ RichEdit1.SelAttributes.Hidden := True;
 RichEdit1.SelAttributes.Offset := 60;
 ```
 
-Set these independently. `ConsistentAttributes` reports `caProtected`, `caHidden` and `caOffset`. Users can copy protected text. Edits to it are refused and Replace All skips it. Clear `SelAttributes.&Protected` from code to allow editing again. Hidden text takes no space but remains addressable, copyable and saved. Do not use it to redact sensitive data. `Offset` is in twips (1/20 pt), rounded to the nearest RTF half-point. A value of 60 raises text by 3 pt, a negative value lowers it, and the font size stays the same. The RTF words are `\protect`, `\v`, `\upN` and `\dnN`.
+Set these independently. `ConsistentAttributes` reports `caProtected`, `caHidden` and `caOffset`. Users can copy protected text. Edits to it are refused and Replace All skips it. Clear `SelAttributes.&Protected` from code to allow editing again. To allow single user edits, handle `OnProtectChange(Sender: TObject; AStart, ALength: TTyRichPos; var AAllow: Boolean)`. When a user's edit would change protected text, the control asks once before refusing it. This covers typing, deleting, pasting, cutting, dropping and an input method's commit. `AStart` and `ALength` give the stretch the edit changes; a length of 0 is an insertion at `AStart`. Set `AAllow` to True to let that one edit through. It is still one undo step, the rest of the text stays protected, and text typed inside a protected run is protected too. Assigning `SelText` or `Lines` from code, undo, redo and formatting never ask. Without a handler, every such edit is refused. Hidden text takes no space but remains addressable, copyable and saved. Do not use it to redact sensitive data. `Offset` is in twips (1/20 pt), rounded to the nearest RTF half-point. A value of 60 raises text by 3 pt, a negative value lowers it, and the font size stays the same. The RTF words are `\protect`, `\v`, `\upN` and `\dnN`.
 
 **Protected ranges in other editors.** The control preserves `\protect` when saving and loading RTF. In a round trip through Word 16.0, saving as RTF removed this marker, leaving the text editable. Applications that require protection should keep the ranges separately and reapply them after loading.
 
@@ -656,7 +656,7 @@ The full list is the last section of [LCL differences](../lcl-differences.en.md)
 - positions are code points, not UTF-16 units;
 - `ReadOnly` stops the user only, a program's writes still change the document; the user's actions called by code (`CutToClipboard`, `Undo` ...) do nothing with it, as in Delphi;
 - `PlainText` is the document's state, and loading a text file makes it `True`;
-- `OnEditRefused` reports attempts to edit protected text. There is no per-edit override like `OnProtectChange`. Clipboard writes are immediate. Use `OnCopy`, `OnCut` or `OnPaste` to take over an operation. There is no delayed `OnSaveClipboard` event. For `OnResizeRequest`, use `OnContentSizeChange` and `ContentHeight` (§6).
+- `OnEditRefused` reports attempts to edit protected text. `OnProtectChange` can let a single edit through. Its second and third parameters are a start and a length, not Delphi's start and end positions (§2.1). Clipboard writes are immediate. Use `OnCopy`, `OnCut` or `OnPaste` to take over an operation. There is no delayed `OnSaveClipboard` event. For `OnResizeRequest`, use `OnContentSizeChange` and `ContentHeight` (§6).
 - RichMemo's `Search` goes backward by the rule of RichMemo's back ends; `ZoomFactor` is `Zoom / 100`.
 
 ## 12. Extension points

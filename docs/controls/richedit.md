@@ -80,7 +80,7 @@ RichEdit1.SelAttributes.Hidden := True;
 RichEdit1.SelAttributes.Offset := 60;
 ```
 
-三项可以分别设置，对应 `ConsistentAttributes` 的 `caProtected`、`caHidden`、`caOffset`。受保护的文字可以复制，用户不能改写，批量替换会跳过它。用 `SelAttributes.&Protected := False` 解除保护。隐藏的文字不占显示宽度，仍在文档中，可按位置选中、复制和保存。隐藏不用于遮盖敏感内容。`Offset` 的单位是 twip（1/20 磅），按 RTF 精度舍入到最接近的半磅。60 上移 3 磅，负数下移，字号不变。RTF 对应 `\protect`、`\v`、`\upN` 和 `\dnN`。
+三项可以分别设置，对应 `ConsistentAttributes` 的 `caProtected`、`caHidden`、`caOffset`。受保护的文字可以复制，用户不能改写，批量替换会跳过它。用 `SelAttributes.&Protected := False` 解除保护。要按次放行用户的修改，处理 `OnProtectChange(Sender: TObject; AStart, ALength: TTyRichPos; var AAllow: Boolean)`：用户的一次文字修改(输入、删除、粘贴、剪切、拖放、输入法提交)要改动受保护的文字时，控件在拒绝前询问一次，`AStart`、`ALength` 是这次修改的范围(长度 0 表示在 `AStart` 处插入)。设 `AAllow := True` 只放行这一次，仍是一个撤销步骤，剩下的文字照旧受保护，在受保护文字中间输入的字也受保护。程序给 `SelText`、`Lines` 赋值、撤销、重做和设置格式都不询问。没有处理程序时一律拒绝。隐藏的文字不占显示宽度，仍在文档中，可按位置选中、复制和保存。隐藏不用于遮盖敏感内容。`Offset` 的单位是 twip（1/20 磅），按 RTF 精度舍入到最接近的半磅。60 上移 3 磅，负数下移，字号不变。RTF 对应 `\protect`、`\v`、`\upN` 和 `\dnN`。
 
 **保护范围的兼容性。** 本控件保存和重新载入 RTF 时保留 `\protect`。实测 Word 16.0 另存为 RTF 会移除这个标记，再次载入后文字可以编辑。需要强制保护时，应用应另行记录保护范围并在载入后重新应用。
 
@@ -658,7 +658,7 @@ Editor.WalkContent(Editor.SelStart, Editor.SelLength, Visitor);
 - 位置是码点，不是 UTF-16 单元；
 - `ReadOnly` 只挡用户，程序的写照样能改；用户的操作(`CutToClipboard`、`Undo` ……)在只读时什么都不做，和 Delphi 一样；
 - `PlainText` 是文档的状态，载入文本文件会把它设成 `True`；
-- 保护区域的写入会被拒绝，`OnEditRefused` 会报告原因。控件不提供 `OnProtectChange` 的逐次放行功能。剪贴板在操作时立即写入，可通过 `OnCopy`、`OnCut`、`OnPaste` 接管操作，迁移时无需处理延迟写入的 `OnSaveClipboard`。`OnResizeRequest` 换成 `OnContentSizeChange` 加 `ContentHeight`（§6）。
+- 保护区域的写入会被拒绝，`OnEditRefused` 会报告原因。`OnProtectChange` 可以逐次放行，第二、三个参数是起点和长度，不是 Delphi 的起点和终点(§2.1)。剪贴板在操作时立即写入，可通过 `OnCopy`、`OnCut`、`OnPaste` 接管操作，迁移时无需处理延迟写入的 `OnSaveClipboard`。`OnResizeRequest` 换成 `OnContentSizeChange` 加 `ContentHeight`（§6）。
 - RichMemo 的 `Search` 向后找的规则照 RichMemo 的后端来；`ZoomFactor` 是 `Zoom / 100`。
 
 ## 12. 扩展点

@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Types, TypInfo, fpcunit, testregistry, Graphics, LCLType, Forms,
   BGRABitmap, BGRABitmapTypes, tyControls.Controller, tyControls.RichEdit.Model,
   tyControls.RichEdit.Text, tyControls.RichEdit.Layout, tyControls.RichEdit,
-  tyControls.Print.RichEdit, test.richedit.edit;
+  tyControls.RichEdit.Commands, tyControls.Print.RichEdit, test.richedit.edit;
 
 type
   TTyRichVclTest = class(TTestCase)
@@ -42,6 +42,12 @@ type
     function WordsAsked(const AText: string): string;
     function PaintFlagging(const AWord: string): TBGRABitmap;
     function PaintKept: TBGRABitmap;
+  private
+    // OnProtectChange: the calls, the last stretch asked, the answer given
+    FProtectAsks: Integer;
+    FProtectStart, FProtectLen: TTyRichPos;
+    FAllowProtect: Boolean;
+    procedure AnswerProtect(Sender: TObject; AStart, ALength: TTyRichPos; var AAllow: Boolean);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -72,6 +78,10 @@ type
     procedure ARaisingSpellCheckLetsThePaintFinish;
     procedure SpellingChangedAsksAgain;
     procedure TheSpellingTokenColoursTheMark;
+    procedure ProtectChangeLetsOneEditThrough;
+    procedure ProtectChangeCanRefuse;
+    procedure ProtectChangeAsksForACommitAndAMove;
+    procedure ProtectChangeIsNotAskedForCode;
   end;
 
 implementation
@@ -811,6 +821,129 @@ begin
     own.Free;
     themed.Free;
   end;
+end;
+
+procedure TTyRichVclTest.AnswerProtect(Sender: TObject; AStart, ALength: TTyRichPos;
+  var AAllow: Boolean);
+begin
+  Inc(FProtectAsks);
+  FProtectStart := AStart;
+  FProtectLen := ALength;
+  AAllow := FAllowProtect;
+end;
+
+procedure TTyRichVclTest.ProtectChangeLetsOneEditThrough;
+begin
+  Load('{\rtf1 a{\protect bc}d}');
+  Hook('OnProtectChange', TMethod(TTyRichProtectChangeEvent(@AnswerProtect)));
+  FAllowProtect := True;
+  R.SelStart := 2;
+  R.Key8('X');
+  AssertEquals('let through', 'abXcd', R.Lines[0]);
+  AssertEquals('asked once', 1, FProtectAsks);
+  AssertEquals('the insert''s place', 2, FProtectStart);
+  AssertEquals('an insert', 0, FProtectLen);
+  AssertEquals('one step', 1, R.Document.UndoDepth);
+  AssertEquals('not refused', 0, R.Refused);
+  R.SelStart := 1;
+  R.SelLength := 1;
+  AssertTrue('the rest stays protected', R.SelAttributes.&Protected);
+  R.SelStart := 2;
+  AssertTrue('typed inside: protected too', R.SelAttributes.&Protected);
+  // the next edit is asked again: Backspace after the c
+  R.SelLength := 0;
+  R.SelStart := 4;
+  R.Press(VK_BACK, []);
+  AssertEquals('abXd', R.Lines[0]);
+  AssertEquals('asked again', 2, FProtectAsks);
+  AssertEquals('the deletion''s start', 3, FProtectStart);
+  AssertEquals('the deletion''s length', 1, FProtectLen);
+  R.Undo;
+  AssertEquals('abXcd', R.Lines[0]);
+  R.Undo;
+  AssertEquals('one undo step restores', 'abcd', R.Lines[0]);
+  R.Redo;
+  AssertEquals('abXcd', R.Lines[0]);
+  AssertEquals('undo and redo ask nothing', 2, FProtectAsks);
+  R.SelStart := 2;
+  R.SelLength := 1;
+  AssertTrue('restored protected', R.SelAttributes.&Protected);
+  // a cut of protected text, let through
+  R.SelStart := 1;
+  R.SelLength := 3;
+  R.CutToClipboard;
+  AssertEquals('ad', R.Lines[0]);
+  AssertEquals('bXc', R.ClipText);
+  AssertEquals('asked once for the cut', 3, FProtectAsks);
+  AssertEquals(1, FProtectStart);
+  AssertEquals(3, FProtectLen);
+end;
+
+procedure TTyRichVclTest.ProtectChangeCanRefuse;
+begin
+  Load('{\rtf1 a{\protect bc}d}');
+  R.OnProtectChange := @AnswerProtect;
+  FAllowProtect := False;
+  R.SelStart := 2;
+  R.Key8('X');
+  AssertEquals('refused', 'abcd', R.Lines[0]);
+  AssertEquals('asked once', 1, FProtectAsks);
+  AssertEquals('told once', 1, R.Refused);
+  AssertEquals('no step', 0, R.Document.UndoDepth);
+  R.Key8('X');
+  AssertEquals('asked again for the next key', 2, FProtectAsks);
+  R.ClipText := 'Z';
+  R.PasteFromClipboard;
+  AssertEquals('paste refused', 'abcd', R.Lines[0]);
+  AssertEquals('asked for the paste', 3, FProtectAsks);
+  R.SelStart := 1;
+  R.SelLength := 2;
+  R.Press(VK_DELETE, []);
+  AssertEquals('delete refused', 'abcd', R.Lines[0]);
+  AssertEquals('asked for the delete', 4, FProtectAsks);
+  AssertEquals(1, FProtectStart);
+  AssertEquals(2, FProtectLen);
+end;
+
+procedure TTyRichVclTest.ProtectChangeAsksForACommitAndAMove;
+begin
+  Load('{\rtf1 a{\protect bc}d}');
+  R.OnProtectChange := @AnswerProtect;
+  FAllowProtect := False;
+  R.SelStart := 2;
+  R.CommitComposition('Q');
+  AssertEquals('commit refused', 'abcd', R.Lines[0]);
+  AssertEquals('asked for the commit', 1, FProtectAsks);
+  AssertFalse('a move out of it refused', R.RunUser(TTyRichMove.Create(1, 2, 4)));
+  AssertEquals('abcd', R.Lines[0]);
+  AssertEquals('asked for the move', 2, FProtectAsks);
+  AssertEquals('the move''s source', 1, FProtectStart);
+  AssertEquals(2, FProtectLen);
+  FAllowProtect := True;
+  AssertTrue('a move let through', R.RunUser(TTyRichMove.Create(1, 2, 4)));
+  AssertEquals('adbc', R.Lines[0]);
+  AssertEquals('asked once for it', 3, FProtectAsks);
+  R.Undo;
+  AssertEquals('abcd', R.Lines[0]);
+end;
+
+procedure TTyRichVclTest.ProtectChangeIsNotAskedForCode;
+var
+  raised: Boolean;
+begin
+  Load('{\rtf1 a{\protect bc}d}');
+  R.OnProtectChange := @AnswerProtect;
+  FAllowProtect := True;
+  R.SelStart := 2;
+  raised := False;
+  try
+    R.SelText := 'Y';
+  except
+    on ETyRichEdit do raised := True;
+  end;
+  AssertTrue('code is refused', raised);
+  AssertEquals('abcd', R.Lines[0]);
+  AssertEquals('not asked for code', 0, FProtectAsks);
 end;
 
 initialization
