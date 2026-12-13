@@ -1158,10 +1158,12 @@ type
     function ParaHoldsMarks(ADoc: TTyRichDocument; AIndex: Integer;
       out AHolds: Boolean): Boolean; virtual;
     { Whether paragraph AIndex, not parsed, may hold protected text, as the loader's index
-      knows it - without parsing it (AHolds False: it holds none; ProtectedRange
-      passes it over). False by default: not known (the paragraph is parsed to tell). }
+      knows it - without parsing it (AHolds False: it holds none; ProtectedRange passes it
+      over, and with it the file's untouched paragraphs after it whose source offset is below
+      AStopSrc - where the index's next paragraph that may hold some begins, High(Int64)
+      none). False by default: not known (the paragraph is parsed to tell). }
     function ParaHoldsProtected(ADoc: TTyRichDocument; AIndex: Integer;
-      out AHolds: Boolean): Boolean; virtual;
+      out AHolds: Boolean; out AStopSrc: Int64): Boolean; virtual;
     { The bookmark ends its index found in the file, in the file's order - so a document read
       on demand finds a bookmark by name without parsing (tyControls.RichEdit.Bookmarks). -1 by
       default: no index (every paragraph's value is asked). }
@@ -1578,6 +1580,12 @@ type
   TTyRichDocument = class
   private
     FProtectGate: TTyRichProtectGate;
+    { ProtectedRange's last whole answer (no budget), for the same range of the same content
+      outside a command's run: one user action asks it at its check, its command's check and
+      its refusal's reason - the same question, answered once. }
+    FProtKnown, FProtAnswer: Boolean;
+    FProtPos, FProtLen, FProtTextLen: TTyRichPos;
+    FProtState: Int64;
     // history
     FUndo: array of TTyRichHistoryEntry;
     FUndoCount: Integer;
@@ -4989,9 +4997,10 @@ begin
 end;
 
 function TTyRichParaLoader.ParaHoldsProtected(ADoc: TTyRichDocument; AIndex: Integer;
-  out AHolds: Boolean): Boolean;
+  out AHolds: Boolean; out AStopSrc: Int64): Boolean;
 begin
   AHolds := True;
+  AStopSrc := -1;
   Result := False;
 end;
 
@@ -5805,10 +5814,28 @@ var
   base, a, b, n: TTyRichPos;
   runs: TTyRunArray;
   holds: Boolean;
+  stop: Int64;
+  k: Integer;
 begin
   Result := False;
   if not FFormats.FHasProtected and ((FLoader = nil) or not FLoader.MayHaveProtectedText) then Exit;
   if (APos < 0) or (ALen < 0) or (APos > FText.Length - ALen) then Exit;
+  // the same whole question of the same content, asked again (not inside a command's run)
+  if (AMaxParas = MaxInt) and (FRunning = nil) and FProtKnown and (FProtState = FState) and
+    (FProtPos = APos) and (FProtLen = ALen) and (FProtTextLen = FText.Length) then
+    Exit(FProtAnswer);
+  if (AMaxParas = MaxInt) and (FRunning = nil) then
+  begin
+    // (MaxInt - 1: the same whole walk, past this cache)
+    Result := ProtectedRange(APos, ALen, MaxInt - 1);
+    FProtKnown := True;
+    FProtAnswer := Result;
+    FProtState := FState;
+    FProtPos := APos;
+    FProtLen := ALen;
+    FProtTextLen := FText.Length;
+    Exit;
+  end;
   p := FText.ParaOfPos(APos);
   last := FText.ParaOfPos(APos + ALen);
   { Idle action queries have a budget. The actual edit always checks the full range.
@@ -5820,10 +5847,14 @@ begin
       edit of a lazily read file with some protected text elsewhere parses only the
       paragraphs that may hold it. }
     if (FLoader <> nil) and (SlotData(p) = nil) and
-      FLoader.ParaHoldsProtected(Self, p, holds) and not holds then
+      FLoader.ParaHoldsProtected(Self, p, holds, stop) and not holds then
     begin
-      Inc(p);
-      Dec(AMaxParas);
+      { ... with the run of the file's untouched paragraphs after it that the index keeps
+        clean too: one walk along the text, no lookup per paragraph }
+      k := FText.LazyCleanRun(p, Integer(Math.Min(Int64(last), Int64(p) + AMaxParas - 1)), stop);
+      if k < 1 then k := 1;
+      Inc(p, k);
+      Dec(AMaxParas, k);
       Continue;
     end;
     BeginRead;

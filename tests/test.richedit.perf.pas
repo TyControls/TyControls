@@ -3126,17 +3126,19 @@ begin
 end;
 
 { A 100 MB RTF read on demand with one protected word in its first paragraph and one in its
-  last: the protection check of a deletion of everything between them (Select All, Delete's
-  permission: CanChange) passes the paragraphs the index scan found without \protect
-  unparsed. Measured on 2026-12-14 (CPU 12-26 % busy): 21.5 s before, 1.4 s after; the
-  budget is 4 s. Both words are still found. }
+  last: the protection check of a deletion of everything between them (Delete's permission:
+  CanChange) passes the runs of paragraphs the index scan found without \protect, unparsed,
+  in one walk; the Delete key over them checks once. Measured on 2026-12-14: the check 21.5 s
+  at first, 1.4 s with a lookup per paragraph, 30 ms with the runs; the key 104 s, 7.2 s,
+  155 ms (a file without \protect: 120 ms). Budgets 500 ms and 1.5 s. The words are still
+  found. }
 procedure TTyRichEditPerfTest.TestAProtectionCheckPastProtectedTextIn100MB;
 var
   plain, path: string;
   src, dst: TFileStream;
   head: RawByteString;
   i: Integer;
-  st, len, lastStart: Int64;
+  st, len, lastStart, whole: Int64;
   t0, took: Double;
   t: TTyRichText;
 begin
@@ -3174,7 +3176,7 @@ begin
   took := Clock - t0;
   Report(Format('protection check of %d MB between two protected words', [CFileBytes div
     (1024 * 1024)]), took);
-  AssertTrue(Format('the check in %.0f ms', [took]), took <= 4000);
+  AssertTrue(Format('the check in %.0f ms', [took]), took <= 500);
   AssertFalse('the first word found', FRich.Document.CanChange(0, len));
   AssertTrue('the last word found', FRich.Document.ProtectedRange(st,
     t.Length - st));
@@ -3183,6 +3185,16 @@ begin
   while (i > 0) and (string(t.GetText(t.ParaStart(i), t.ParaLength(i))) <> 'F') do Dec(i);
   AssertTrue('the paragraph F', i > 0);
   AssertTrue('F protected', FRich.Document.ProtectedRange(t.ParaStart(i), 1));
+  // the Delete key over everything between: the check, the deletion and its paint
+  FRich.SelStart := st;
+  FRich.SelLength := len;
+  whole := t.Length;
+  t0 := Clock;
+  TPerfRich(FRich).Key(VK_DELETE, []);
+  took := Clock - t0;
+  Report('the Delete key over 100 MB between two protected words', took);
+  AssertEquals('deleted', whole - len, FRich.Document.Text.Length);
+  AssertTrue(Format('the Delete key in %.0f ms', [took]), took <= 1500);
 end;
 
 initialization

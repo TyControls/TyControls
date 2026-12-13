@@ -80,6 +80,7 @@ type
     procedure TestAPlainParagraphUndoneAfterItsIntervalWentIsTheFilesOwn;
     procedure TestKeptValuesCostLittleInAnyOrder;
     procedure TestTheDefaultFontNamedAgainInTheBody;
+    procedure TestTheProtectionIndexPassesOnlyUntouchedCleanParagraphs;
   end;
 
 implementation
@@ -3063,6 +3064,52 @@ begin
     end;
     CheckIndex(Names[i], b);
     CheckLazyAgainstFull(Names[i], b, True);
+  end;
+end;
+
+{ The index scan notes the paragraphs that may hold protected text; the protection check passes
+  runs of the file's untouched paragraphs it keeps clean, unparsed - but never one that holds a
+  value of its own (protected later, edited) nor one the index marks. }
+procedure TTyRtfLazyTest.TestTheProtectionIndexPassesOnlyUntouchedCleanParagraphs;
+var
+  bb: TByteBuilder;
+  d: TTyRichDocument;
+  i: Integer;
+  t: TTyRichText;
+  f: TTyCharFormat;
+  s1, mid: TTyRichPos;
+  load: TTyRtfLoad;
+  n: Integer;
+begin
+  bb := Default(TByteBuilder);
+  bb.Add('{\rtf1\ansi\deff0{\fonttbl{\f0 Arial;}}\pard {\protect P} first\par' + #13#10);
+  for i := 1 to 100000 do bb.Add('Paragraph ' + IntToStr(i) + ' of plain text.\par' + #13#10);
+  bb.Add('{\protect E\par F}\par}');
+  SetLength(bb.Data, bb.Len);
+  d := LoadWith(bb.Data, False);
+  try
+    t := d.Text;
+    s1 := t.ParaStart(1);
+    load := TyRichRtfLoadOf(d);
+    n := load.ParseCount;
+    AssertFalse('the clean middle', d.ProtectedRange(s1, t.ParaStart(99999) - s1));
+    AssertEquals('passed over unparsed', n, load.ParseCount);
+    AssertTrue('the protected first paragraph', d.ProtectedRange(0, 3));
+    AssertTrue('the protected end', d.ProtectedRange(s1, t.Length - s1));
+    i := t.ParaCount - 1;
+    while (i > 0) and (string(t.GetText(t.ParaStart(i), t.ParaLength(i))) <> 'F') do Dec(i);
+    AssertTrue('F, protected from its start', (i > 0) and d.ProtectedRange(t.ParaStart(i), 1));
+    // a middle paragraph protected afterwards: it has a value of its own, never passed over
+    mid := t.ParaStart(50000);
+    f := TyDefaultCharFormat;
+    f.ProtectedText := True;
+    AssertTrue(d.Execute(TTyRichSetCharFormat.Create(TyRichRange(mid, 3), [cffProtected], f)));
+    AssertTrue('the paragraph protected later', d.ProtectedRange(s1, t.ParaStart(99999) - s1));
+    AssertFalse('before it', d.ProtectedRange(s1, mid - s1));
+    d.Undo;
+    AssertFalse('undone', d.ProtectedRange(s1, t.ParaStart(99999) - s1));
+  finally
+    d.Free;
   end;
 end;
 

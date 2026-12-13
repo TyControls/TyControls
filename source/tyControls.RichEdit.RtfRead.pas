@@ -967,8 +967,9 @@ type
       found it, without parsing it (a binary search). }
     function ParaHoldsMarks(ASrcOffset: Int64): Boolean;
     { The file's paragraph that begins at ASrcOffset may hold protected text, as the index scan
-      found it, without parsing it (a binary search). False: it holds none. }
-    function ParaHoldsProtected(ASrcOffset: Int64): Boolean;
+      found it, without parsing it (a binary search). False: it holds none. ANextSrc: where
+      that changes next (the next paragraph that differs begins), High(Int64) never. }
+    function ParaHoldsProtected(ASrcOffset: Int64; out ANextSrc: Int64): Boolean;
     { The file's paragraphs after the one at ASrcOffset that are alike in their fields (as
       ParaFieldDepths tells) end where the next one begins whose depths differ: its offset
       (False: none - they go on to the file's end). A writer passes a field's paragraphs by
@@ -6568,7 +6569,7 @@ type
     function ParaHoldsMarks(ADoc: TTyRichDocument; AIndex: Integer;
       out AHolds: Boolean): Boolean; override;
     function ParaHoldsProtected(ADoc: TTyRichDocument; AIndex: Integer;
-      out AHolds: Boolean): Boolean; override;
+      out AHolds: Boolean; out AStopSrc: Int64): Boolean; override;
     function BookmarkIndexCount: Integer; override;
     procedure BookmarkIndexEntry(AIndex: Integer; out AKind: TTyRichBookmarkKind;
       out AHash: Cardinal; out AParaSrc, AGroupSrc: Int64); override;
@@ -6701,13 +6702,14 @@ begin
 end;
 
 function TRtfLoader.ParaHoldsProtected(ADoc: TTyRichDocument; AIndex: Integer;
-  out AHolds: Boolean): Boolean;
+  out AHolds: Boolean; out AStopSrc: Int64): Boolean;
 var
   src, nbytes: Int64;
 begin
   AHolds := True;
+  AStopSrc := -1;
   Result := ADoc.Text.ParaLazySource(AIndex, src, nbytes);
-  if Result then AHolds := Load.ParaHoldsProtected(src);
+  if Result then AHolds := Load.ParaHoldsProtected(src, AStopSrc);
 end;
 
 function TyRichRtfLoadOf(ADoc: TTyRichDocument): TTyRtfLoad;
@@ -7882,7 +7884,7 @@ begin
   Result := Odd(lo);
 end;
 
-function TTyRtfLoad.ParaHoldsProtected(ASrcOffset: Int64): Boolean;
+function TTyRtfLoad.ParaHoldsProtected(ASrcOffset: Int64; out ANextSrc: Int64): Boolean;
 var
   lo, hi, m: Integer;
 begin
@@ -7895,6 +7897,8 @@ begin
     if FProtSrc[m] <= ASrcOffset then lo := m + 1 else hi := m - 1;
   end;
   Result := Odd(lo);
+  // (the first change after it)
+  if lo < FProtN then ANextSrc := FProtSrc[lo] else ANextSrc := High(Int64);
 end;
 
 function TTyRtfLoad.NextDepthChange(ASrcOffset: Int64; out ANextOffset: Int64): Boolean;

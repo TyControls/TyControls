@@ -368,6 +368,11 @@ type
       root-to-leaf walk: lazy pieces stay in the order of their offsets (edits make new
       pieces; a restore puts pieces back where they were). }
     function ParaOfLazySource(ASrcOffset: Int64): Integer;
+    { How many paragraphs from AFirst on (at most ALast - AFirst + 1) are, one after the other,
+      unedited lazy paragraphs with no value set (ParaData nil: never parsed or formatted)
+      whose source offsets rise and stay below AStopSrc - one walk along the leaves, no descent per
+      paragraph. The text's last paragraph is never counted. 0: AFirst itself is not one. }
+    function LazyCleanRun(AFirst, ALast: Integer; AStopSrc: Int64): Integer;
     { Lets the decoded text of the lazy paragraph from ASrcOffset go (it is decoded again
       when it is read again); does nothing when it is not decoded. }
     procedure ForgetDecoded(ASrcOffset: Int64);
@@ -2515,6 +2520,40 @@ begin
     ASrcOffset := POff(it^);
     ASrcBytes := it^.FBytes;
   end;
+end;
+
+function TTyRichText.LazyCleanRun(AFirst, ALast: Integer; AStopSrc: Int64): Integer;
+var
+  p: TTyRichPath;
+  before: TTyRichSum;
+  it: PTyRichPiece;
+  prev: Int64;
+begin
+  Result := 0;
+  prev := -1;
+  CheckPara(AFirst);
+  if ALast >= FTotal.Seps then ALast := FTotal.Seps - 1;
+  if AFirst > ALast then Exit;
+  if AFirst = 0 then
+  begin
+    if FTotal.Entries = 0 then Exit;
+    Find(rskEntry, 0, p, before);
+  end
+  else
+  begin
+    Find(rskSep, AFirst - 1, p, before);
+    if not Advance(p) then Exit;
+  end;
+  repeat
+    it := ItemAt(p);
+    // a lazy piece is a whole paragraph and carries its separator and value
+    // (and in the order of the file, as lazy pieces always are)
+    if not IsLazy(it^) or (PSep(it^) = sNone) or (it^.FData <> nil) or
+      (POff(it^) >= AStopSrc) or (POff(it^) <= prev) then
+      Exit;
+    prev := POff(it^);
+    Inc(Result);
+  until (AFirst + Result > ALast) or not Advance(p);
 end;
 
 function TTyRichText.ParaOfLazySource(ASrcOffset: Int64): Integer;
