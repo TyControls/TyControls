@@ -72,7 +72,7 @@ What compiles but does something else than in Delphi or RichMemo is listed item 
 
 `MaxLength` defaults to 0 (unlimited). Each Unicode code point, paragraph separator, object or field mark counts as one document position. Typing, pasting and dropping check the length after replacing the selection. An over-limit edit is refused as a whole, preserving the selection and undo history. Lowering the limit keeps existing content and still allows shortening it. Loading, assigning `Lines` or `SelText` from code, undo and redo are unrestricted.
 
-`WantReturns` defaults to True. Turn it off to leave Enter to the form. `HideSelection` defaults to False. When enabled, it hides the highlight on focus loss and keeps the range selected. `AutoURLDetect` defaults to False. Enable it to convert a typed `http://`, `https://`, `ftp://` or `www.` address into a rich text link (§7) on space, tab or a line or paragraph break. Common Chinese punctuation and trailing ASCII punctuation stay outside the link. One undo removes the delimiter and the conversion together.
+`WantReturns` defaults to True. Turn it off to leave Enter and Shift+Enter to the form. Ctrl+Enter still starts a new paragraph, as in the VCL and LCL memo. `HideSelection` defaults to False. When enabled, it hides the highlight on focus loss and keeps the range selected. `AutoURLDetect` defaults to False. Enable it to convert a typed `http://`, `https://`, `ftp://` or `www.` address into a rich text link (§7) on space, tab or a line or paragraph break. Common Chinese punctuation and trailing ASCII punctuation stay outside the link. One undo removes the delimiter and the conversion together.
 
 ```pascal
 RichEdit1.SelAttributes.&Protected := True;

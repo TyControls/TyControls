@@ -3862,6 +3862,8 @@ type
       and Ctrl+Tab inserts the tab character. False (the default, as the memo): Tab is left
       to the form, which moves the focus, in a table too. }
     property WantTabs: Boolean read FWantTabs write FWantTabs default False;
+    { False: Enter and Shift+Enter are left to the form (a default button); Ctrl+Enter still
+      starts a new paragraph, as the memo's. }
     property WantReturns: Boolean read FWantReturns write FWantReturns default True;
     property HideSelection: Boolean read FHideSelection write SetHideSelection default False;
     { User edits, in document positions. Zero: no limit. Loading and undo are unaffected. }
@@ -16106,8 +16108,13 @@ function TTyCustomRichEdit.IsEditKey(AKey: Word; AShift: TShiftState): Boolean;
 begin
   case AKey of
     VK_BACK, VK_DELETE: Result := True;
-    // Enter with Ctrl or Alt is the form's (a default button's), and a viewer's Enter too
-    VK_RETURN: Result := FWantReturns and not FReadOnly and (AShift * [ssCtrl, ssAlt, ssMeta] = []);
+    { Enter with Ctrl or Alt is the form's (a default button's), and a viewer's Enter too.
+      WantReturns False: Enter and Shift+Enter are the form's, Ctrl+Enter still a new line
+      (the memo's of VCL and LCL). }
+    VK_RETURN:
+      if FReadOnly then Result := False
+      else if FWantReturns then Result := AShift * [ssCtrl, ssAlt, ssMeta] = []
+      else Result := AShift * [ssCtrl, ssShift, ssAlt, ssMeta] = [ssCtrl];
     VK_TAB: Result := FWantTabs;
     VK_X, VK_Y, VK_Z: Result := TyIsShortcutShift(AShift);
   else

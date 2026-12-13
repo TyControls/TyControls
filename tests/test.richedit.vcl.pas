@@ -82,6 +82,7 @@ type
     procedure ProtectChangeCanRefuse;
     procedure ProtectChangeAsksForACommitAndAMove;
     procedure ProtectChangeIsNotAskedForCode;
+    procedure CtrlEnterInsertsALineWithoutWantReturns;
   end;
 
 implementation
@@ -944,6 +945,25 @@ begin
   AssertTrue('code is refused', raised);
   AssertEquals('abcd', R.Lines[0]);
   AssertEquals('not asked for code', 0, FProtectAsks);
+end;
+
+{ As the memo of VCL and LCL: with WantReturns False, Enter and Shift+Enter go to the form,
+  Ctrl+Enter still inserts a line. }
+procedure TTyRichVclTest.CtrlEnterInsertsALineWithoutWantReturns;
+begin
+  R.Lines.Text := 'first';
+  Option('WantReturns', 0);
+  R.SelStart := 5;
+  R.Press(VK_RETURN, []);
+  AssertEquals('Enter: the form''s', 1, R.Lines.Count);
+  R.Press(VK_RETURN, [ssShift]);
+  AssertEquals('Shift+Enter: the form''s', 1, R.Lines.Count);
+  R.Press(VK_RETURN, [ssCtrl]);
+  AssertEquals('Ctrl+Enter: a new line', 2, R.Lines.Count);
+  AssertEquals('first', R.Lines[0]);
+  R.ReadOnly := True;
+  R.Press(VK_RETURN, [ssCtrl]);
+  AssertEquals('read-only: nothing', 2, R.Lines.Count);
 end;
 
 initialization
