@@ -341,7 +341,9 @@ end;
 | `Data`（代码） | 随你用的指针，就是 `Tabs.Objects[I]` |
 | `Selected`（代码） | 是否在多选的选中集合里 |
 
-`Tabs` 还在，是这些项标题的视图，原来的代码照常工作：`Tabs.Add`、`Tabs[I] := …`、`Tabs.Objects[I]`、`Tabs.Delete`、`Tabs.Move` 都直接作用在项上。`TStringList(Bar.Tabs).OwnsObjects := True` 这种写法也照旧：删掉页签或替换列表时，已经离开列表的对象会被释放。`TStringList(Bar.Tabs).Sort` 按标题给项排序。`Sorted = True` 也会排序，通过 `Tabs.Add` 新增时会按顺序插入。如果从 `TabItems` 直接改标题或调整顺序，可调用 `Sort` 恢复排序；`IndexOf` 仍能找到当前标题。
+`Tabs` 还在，是这些项标题的视图，原来的代码照常工作：`Tabs.Add`、`Tabs[I] := …`、`Tabs.Objects[I]`、`Tabs.Delete`、`Tabs.Move` 都直接作用在项上。`TStringList(Bar.Tabs).OwnsObjects := True` 这种写法也照旧：删掉页签或替换列表时，已经离开列表的对象会被释放。`TStringList(Bar.Tabs).Sort` 按标题给项排序。`Sorted = True` 也会排序，通过 `Tabs.Add` 新增时会按顺序插入，`Duplicates` 照 `TStringList` 的规矩办：`Add`、`Text`、`Assign` 遇到重复标题时，`dupIgnore` 丢掉、`dupError` 报错、`dupAccept` 照收。如果从 `TabItems` 直接改标题或调整顺序，可调用 `Sort` 恢复排序；`IndexOf` 仍能找到当前标题。
+
+把一个页签条的项赋给另一个（`B.TabItems := A.TabItems`，或 `B.TabItems[I].Assign(A.TabItems[J])`）时，标题、图标、提示等设置都会复制过去，`Data` 要看目标：目标的 `Tabs` 拥有对象（`OwnsObjects = True`）时不接收源的对象，否则同一个对象有两个主人，会被释放两次。整体赋值得到的新项没有对象，单项赋值则保留它原有的对象。目标不拥有对象时，和 `TStringList.Assign` 一样指向同一个对象。整体赋值里如果有项是禁用的，选中会等全部项到位后再修正一次，`OnChange` 最多触发一次，效果和直接禁用那个页签一样。
 
 只设置标题的窗体继续读写 `Tabs.Strings`，3.0 可以打开。任一页签使用非默认的图标、提示、宽度、可见性等设置时，窗体会改写为 `TabItems`，需用 4.0 或更高版本打开。
 

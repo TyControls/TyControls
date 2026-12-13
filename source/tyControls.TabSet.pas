@@ -101,6 +101,9 @@ type
   { The tab set's TabItems. }
   TTyTabItems = class(TOwnedCollection)
   private
+    { Inside Assign: the items arrive one by one, and the selection is repaired once, when they
+      are all in place (the collection's EndUpdate), not by each item's Enabled on its way in. }
+    FAssigning: Integer;
     function GetItem(AIndex: Integer): TTyTabItem;
     procedure SetItem(AIndex: Integer; AValue: TTyTabItem);
   protected
@@ -110,6 +113,7 @@ type
     function Add: TTyTabItem;
     function Insert(AIndex: Integer): TTyTabItem;
     procedure Exchange(const Index1, Index2: Integer); reintroduce;
+    procedure Assign(Source: TPersistent); override;
     property Items[AIndex: Integer]: TTyTabItem read GetItem write SetItem; default;
   end;
 
@@ -362,6 +366,9 @@ type
     FSet: TTyCustomTabSet;
     FStage: TStringList;
     procedure Reconcile(AReplacement: TStrings);
+    { The list Assign and Text collect into: sorted as this one is, with its Duplicates, so a
+      replacement drops or refuses the duplicates Add would. }
+    function NewStage: TStringList;
     procedure EndReplacement;
     { Puts the items in the order of AIdx -- the indexes a sort produced, read off the list
       before anything moved. }
@@ -542,7 +549,7 @@ var
   it: TTyTabItem;
 begin
   if (Index < 0) or (Index > FSet.FItems.Count) then
-    Error('List index (%d) out of bounds', Index);
+    Error(SListIndexError, Index);
   { One change for the list: the item arrives with its caption, at its place. }
   FSet.FItems.BeginUpdate;
   try
@@ -600,7 +607,7 @@ begin
   end;
   BeginUpdate;
   try
-    FStage := TStringList.Create;
+    FStage := NewStage;
     try
       inherited Assign(Source);  // also copies the TStrings formatting and encoding options
       EndReplacement;
@@ -616,7 +623,7 @@ procedure TTyTabSetStrings.SetTextStr(const Value: string);
 begin
   BeginUpdate;
   try
-    FStage := TStringList.Create;
+    FStage := NewStage;
     try
       inherited SetTextStr(Value);
       EndReplacement;
@@ -625,6 +632,18 @@ begin
     end;
   finally
     EndUpdate;
+  end;
+end;
+
+function TTyTabSetStrings.NewStage: TStringList;
+begin
+  Result := TStringList.Create;
+  if Sorted then
+  begin
+    Result.CaseSensitive := CaseSensitive;
+    Result.UseLocale := UseLocale;
+    Result.Duplicates := Duplicates;
+    Result.Sorted := True;
   end;
 end;
 
@@ -747,6 +766,7 @@ end;
 procedure TTyTabItem.Assign(Source: TPersistent);
 var
   s: TTyTabItem;
+  ts: TTyCustomTabSet;
 begin
   if not (Source is TTyTabItem) then
   begin
@@ -766,9 +786,22 @@ begin
   FPreview := s.FPreview;
   FPinned := s.FPinned;
   FTag := s.FTag;
-  FData := s.FData;
+  { #540: a set whose Tabs own their objects does not take another item's object -- two owners
+    would free it twice. The item keeps the object it has (none, for one an Assign of the whole
+    collection has just made). A set that owns nothing points at the same object, as
+    TStringList.Assign does. }
+  ts := TabSet;
+  if not ((ts <> nil) and (ts.FTabs is TStringList) and TStringList(ts.FTabs).OwnsObjects) then
+    FData := s.FData;
   SetControl(s.FControl);
-  if FEnabled <> s.FEnabled then
+  if (Collection is TTyTabItems) and (TTyTabItems(Collection).FAssigning > 0) then
+  begin
+    { Part of an Assign of the whole collection: the selection is repaired when every item is
+      in place (TTyTabItems.Assign), not half-way through. }
+    FEnabled := s.FEnabled;
+    Changed(False);
+  end
+  else if FEnabled <> s.FEnabled then
     SetEnabled(s.FEnabled)
   else
     Changed(False);
@@ -962,6 +995,19 @@ begin
     inherited Exchange(Index1, Index2);
   finally
     EndUpdate;
+  end;
+end;
+
+procedure TTyTabItems.Assign(Source: TPersistent);
+begin
+  { TCollection.Assign clears and adds the items one at a time inside BeginUpdate / EndUpdate;
+    the EndUpdate's Update(nil) is where the tab set moves the selection once, if it has to,
+    and reports it once (ItemsChanged). }
+  Inc(FAssigning);
+  try
+    inherited Assign(Source);
+  finally
+    Dec(FAssigning);
   end;
 end;
 
