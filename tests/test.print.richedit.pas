@@ -84,6 +84,11 @@ type
     procedure HiddenPageBreakIsNoBreak;
     procedure CancelledPageSetupChangesNothing;
     procedure LengthCheckOncePerContent;
+    procedure PageSetupDialogThatRaises;
+    procedure LengthCheckNotFooledByANewDocument;
+    procedure ContinuousBreakInASelectionAndACopy;
+    procedure WordFixtureLoadedOnDemand;
+    procedure ProgressDisablesShowingFormsAndGivesThemBack;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -98,7 +103,7 @@ implementation
 uses
   Math, Forms, LCLIntf, tyControls.Dialogs.Progress, Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout,
   tyControls.Print.StrConsts, tyControls.BuiltinThemes, test.print.fakeprinter,
-  test.designregistry;
+  test.designregistry, tyControls.RichEdit.RtfRead, tyControls.RichEdit.RtfWrite;
 
 { A picture of AWidthTwips x AHeightTwips, one colour. }
 function PictureRtf(AWidthTwips, AHeightTwips: Integer; AColor: TBGRAPixel): RawByteString;
@@ -1955,7 +1960,7 @@ type
     then OK or Cancel, with a left margin given. }
   TPageSetupProbe = class(TTyRichEditPrinter)
   public
-    Answer: Boolean;
+    Answer, Raises: Boolean;
     NewLeft: Integer;
     ReadWhileUp: string;
   protected
@@ -1966,6 +1971,7 @@ function TPageSetupProbe.ExecutePageDialog: Boolean;
 begin
   ReadWhileUp := ReadWhileUp + BoolToStr(DocumentMargins, 'on', 'off') + ' ';
   if NewLeft > 0 then PageDialog.MarginLeft := NewLeft;
+  if Raises then raise Exception.Create('the dialog failed');
   Result := Answer;
 end;
 
@@ -2021,6 +2027,216 @@ begin
   R.SelText := 'x';
   TTyRichPrintPages.Create(R, 320, 200, 96).Free;
   AssertEquals('changed content: walked once', before + 1, TyRichPrintParagraphScans);
+end;
+
+{ Fix round 4, item 1: a page dialog that raises leaves the margins and DocumentMargins as
+  they were (the result PageSetup decides by is set before the dialog runs). }
+procedure TTyRichPrintTest.PageSetupDialogThatRaises;
+var
+  job: TPageSetupProbe;
+  fake: TFakePrinter;
+begin
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TPageSetupProbe.Create(nil);
+  try
+    Load('{\rtf1\margl2880 x}');
+    job.RichEdit := R;
+    job.Answer := True;
+    job.Raises := True;
+    job.NewLeft := 1000;
+    try
+      job.PageSetup;
+      Fail('the dialog raised');
+    except
+      on E: Exception do AssertEquals('the dialog failed', E.Message);
+    end;
+    AssertTrue('still on', job.DocumentMargins);
+    AssertEquals('the left margin as it was', 2540, job.MarginLeft);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+function TwoParagraphs(AFirst, ASecond: Integer): RawByteString;
+var
+  a, b: RawByteString;
+  i: Integer;
+begin
+  SetLength(a, AFirst);
+  for i := 1 to AFirst do
+    if i mod 5 = 0 then a[i] := ' ' else a[i] := 'a';
+  SetLength(b, ASecond);
+  for i := 1 to ASecond do
+    if i mod 5 = 0 then b[i] := ' ' else b[i] := 'b';
+  Result := '{\rtf1 ' + a + '\par ' + b + '}';
+end;
+
+{ Item 2: a document checked once and freed, then a new one - same paragraph count, same
+  length, loaded the same way, likely at the same address - with a paragraph over the cap:
+  refused. }
+procedure TTyRichPrintTest.LengthCheckNotFooledByANewDocument;
+var
+  st: TStringStream;
+begin
+  st := TStringStream.Create(TwoParagraphs(1500000, 1500000));
+  try
+    R.LoadFromStream(st, rfRtf);
+    R.FinishLoading;
+  finally
+    st.Free;
+  end;
+  TTyRichPrintPages.Create(R, 320, 200, 96).Free;   // passes: two of 1,500,000
+  FreeAndNil(R);
+  R := TTyRichEdit.Create(nil);
+  R.Controller := C;
+  R.SetBounds(0, 0, 180, 80);
+  st := TStringStream.Create(TwoParagraphs(2900000, 100000));
+  try
+    R.LoadFromStream(st, rfRtf);
+    R.FinishLoading;
+  finally
+    st.Free;
+  end;
+  try
+    TTyRichPrintPages.Create(R, 320, 200, 96).Free;
+    Fail('a 2,900,000-character paragraph must be refused');
+  except
+    on E: EPrinter do ;
+  end;
+end;
+
+{ Item 3: a selection that spans the continuous section break of Word's file prints the text
+  after the break on the same page; so does that range copied (its RTF flavour) and pasted
+  into a document of its own. }
+procedure TTyRichPrintTest.ContinuousBreakInASelectionAndACopy;
+var
+  f: TMemoryStream;
+  s: RawByteString;
+  pages: TTyRichPrintPages;
+  copy: TStringStream;
+  other: TTyRichEdit;
+begin
+  f := TMemoryStream.Create;
+  try
+    f.LoadFromFile(RepoRoot + 'tests' + PathDelim + 'fixtures' + PathDelim + 'rtf' + PathDelim +
+      'word-sections-clean.rtf');
+    SetString(s, PAnsiChar(f.Memory), f.Size);
+  finally
+    f.Free;
+  end;
+  Load(s);
+  // "one" through "two": the continuous break inside
+  R.SelStart := 0;
+  R.SelLength := R.Document.Text.ParaStart(1) + 4;
+  SelectionCopy := True;
+  pages := TTyRichPrintPages.Create(R, 600, 900, 96, True);
+  try
+    AssertEquals('the selection: one page', 1, pages.PageCount);
+  finally
+    pages.Free;
+  end;
+  copy := TStringStream.Create('');
+  other := TTyRichEdit.Create(nil);
+  try
+    TyRichSaveRtfRange(R.Document, copy, R.SelStart, R.SelLength);
+    copy.Position := 0;
+    other.Controller := C;
+    other.SetBounds(0, 0, 180, 80);
+    other.LoadFromStream(copy, rfRtf);
+    other.FinishLoading;
+    pages := TTyRichPrintPages.Create(other, 600, 900, 96);
+    try
+      AssertEquals('the copy: one page', 1, pages.PageCount);
+    finally
+      pages.Free;
+    end;
+  finally
+    other.Free;
+    copy.Free;
+  end;
+end;
+
+{ Item 4: the Word fixture read on demand (TyRichLoadRtf, paragraphs parsed when asked) gives
+  the pages the whole parse gives. }
+procedure TTyRichPrintTest.WordFixtureLoadedOnDemand;
+var
+  f: TMemoryStream;
+  pages: TTyRichPrintPages;
+  rtfLoad: TTyRtfLoad;
+begin
+  f := TMemoryStream.Create;
+  try
+    f.LoadFromFile(RepoRoot + 'tests' + PathDelim + 'fixtures' + PathDelim + 'rtf' + PathDelim +
+      'word-sections-clean.rtf');
+    f.Position := 0;
+    TyRichLoadRtf(R.Document, f);
+  finally
+    f.Free;
+  end;
+  rtfLoad := TyRichRtfLoadOf(R.Document);
+  AssertTrue('read on demand', (rtfLoad <> nil) and not rtfLoad.Whole);
+  pages := TTyRichPrintPages.Create(R, 600, 900, 96);
+  try
+    AssertEquals('Word: 2 pages', 2, pages.PageCount);
+    AssertEquals('"two" on page 1', 1, pages.PageOfPos(R.Document.Text.ParaStart(1) + 1));
+    AssertEquals('"three" on page 2', 2, pages.PageOfPos(R.Document.Text.ParaStart(2) + 1));
+  finally
+    pages.Free;
+  end;
+end;
+
+type
+  { Which forms show is the test's: two forms with handles, never shown, taken as showing. }
+  TShowingProbe = class(TQuietProgressPrinter)
+  public
+    Showing: TList;
+  protected
+    function WindowShowing(AForm: TCustomForm): Boolean; override;
+  end;
+
+function TShowingProbe.WindowShowing(AForm: TCustomForm): Boolean;
+begin
+  Result := (Showing <> nil) and (Showing.IndexOf(AForm) >= 0);
+end;
+
+{ Item 5: the progress window disables a showing, enabled form and enables it again; it
+  leaves alone a form a modal one disabled, and the form it was told to keep. }
+procedure TTyRichPrintTest.ProgressDisablesShowingFormsAndGivesThemBack;
+var
+  job: TShowingProbe;
+  open, modal, keep: TForm;
+begin
+  open := TForm.CreateNew(nil);
+  modal := TForm.CreateNew(nil);
+  keep := TForm.CreateNew(nil);
+  job := TShowingProbe.Create(nil);
+  job.Showing := TList.Create;
+  try
+    open.HandleNeeded;
+    modal.HandleNeeded;
+    keep.HandleNeeded;
+    job.Showing.Add(open);
+    job.Showing.Add(modal);
+    job.Showing.Add(keep);
+    EnableWindow(modal.Handle, False);
+    job.DisableOtherFormsFor(keep);
+    AssertFalse('the showing form is disabled', IsWindowEnabled(open.Handle));
+    AssertTrue('the kept form (the progress window) takes input', IsWindowEnabled(keep.Handle));
+    AssertFalse(IsWindowEnabled(modal.Handle));
+    job.EndProgressNow;
+    AssertTrue('enabled again', IsWindowEnabled(open.Handle));
+    AssertFalse('the modal form''s stays disabled', IsWindowEnabled(modal.Handle));
+    AssertTrue(IsWindowEnabled(keep.Handle));
+  finally
+    job.Showing.Free;
+    job.Free;
+    keep.Free;
+    modal.Free;
+    open.Free;
+  end;
 end;
 
 initialization
