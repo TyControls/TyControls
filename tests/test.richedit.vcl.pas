@@ -85,6 +85,10 @@ type
     procedure ProtectChangeIsNotAskedForCode;
     procedure CtrlEnterInsertsALineWithoutWantReturns;
     procedure DefAttributesRefusalNamesWhatItRefuses;
+    procedure HideSelectionKeepsTheHighlightWhileFocused;
+    procedure ProtectedEdgesRefuseEveryDoor;
+    procedure MaxLengthCountsACommitADropAndASurrogatePair;
+    procedure AutoURLDetectWithReadOnlyAndAfterALink;
   end;
 
 implementation
@@ -257,6 +261,22 @@ begin
   AssertTrue(Pos('\protect', R.ClipRtf) > 0);
 end;
 
+{ AWord ('\v') as a control word of its own: not the start of a longer one (\viewkind4 is in
+  every header), nor with a number (\v0 turns it off). }
+function HasControlWord(const ARtf, AWord: string): Boolean;
+var
+  i, k: Integer;
+begin
+  Result := False;
+  i := Pos(AWord, ARtf);
+  while i > 0 do
+  begin
+    k := i + Length(AWord);
+    if (k > Length(ARtf)) or not (ARtf[k] in ['a'..'z', 'A'..'Z', '0'..'9']) then Exit(True);
+    i := Pos(AWord, ARtf, k);
+  end;
+end;
+
 procedure TTyRichVclTest.HiddenAndShiftedRunsKeepTheirPositions;
 var
   p: TTyParaLayout;
@@ -282,7 +302,7 @@ begin
   end;
   R.SelectAll;
   R.CopyToClipboard;
-  AssertTrue(Pos('\v', R.ClipRtf) > 0);
+  AssertTrue('hidden written ' + R.ClipRtf, HasControlWord(R.ClipRtf, '\v'));
   AssertTrue(Pos('\up6', R.ClipRtf) > 0);
   AssertTrue(Pos('\dn6', R.ClipRtf) > 0);
 end;
@@ -360,7 +380,7 @@ begin
   R.CopyToClipboard;
   rtf := R.ClipRtf;
   AssertTrue('exported protection ' + rtf, Pos('\protect', rtf) > 0);
-  AssertTrue('exported hiding ' + rtf, Pos('\v', rtf) > 0);
+  AssertTrue('exported hiding ' + rtf, HasControlWord(rtf, '\v'));
   AssertTrue('twips to half-points ' + rtf, Pos('\dn5 ', rtf) > 0);
   Load(rtf);
   R.SelStart := 1;
@@ -994,6 +1014,172 @@ begin
   AssertTrue('names raised or lowered text: ' + m, Pos('raised', LowerCase(m)) > 0);
   AssertEquals('protected', rsRichEditDefAttrsRefused, DefRefusal(R, 1));
   AssertEquals('offset', rsRichEditDefAttrsRefused, DefRefusal(R, 2));
+end;
+
+procedure TTyRichVclTest.HideSelectionKeepsTheHighlightWhileFocused;
+var
+  shown, focused, hidden: TBGRABitmap;
+begin
+  R.Lines.Text := 'word';
+  R.SelectAll;
+  R.ForceFocus := True;
+  shown := Paint;
+  Option('HideSelection', 1);
+  focused := Paint;
+  R.ForceFocus := False;
+  hidden := Paint;
+  try
+    AssertTrue('focused: the highlight as without HideSelection', SamePixels(shown, focused));
+    AssertFalse('unfocused: hidden', SamePixels(shown, hidden));
+  finally
+    shown.Free;
+    focused.Free;
+    hidden.Free;
+  end;
+end;
+
+type
+  TTextOffer = class(TTyRichDropOffer)
+  public
+    Text: string;
+    function Flavours: TTyRichClipFlavours; override;
+    function ReadText: string; override;
+  end;
+
+function TTextOffer.Flavours: TTyRichClipFlavours;
+begin
+  Result := [rcfText];
+end;
+
+function TTextOffer.ReadText: string;
+begin
+  Result := Text;
+end;
+
+// a drop of AText from elsewhere at APos
+function DropText(AEdit: TEditProbe; APos: TTyRichPos; const AText: string): TTyRichDropEffect;
+var
+  o: TTextOffer;
+  r: TRect;
+  x, y: Integer;
+begin
+  o := TTextOffer.Create;
+  try
+    o.Text := AText;
+    r := AEdit.PositionRect(APos);
+    x := r.Left + 1;
+    y := (r.Top + r.Bottom) div 2;
+    AEdit.DropEnter(o, x, y, []);
+    Result := AEdit.DropOn(x, y, []);
+  finally
+    o.Free;
+  end;
+end;
+
+{ Protected text without a handler: refused at both edges by the key that would take it, by a
+  paste, an input method's commit and a move out of it; the key away from it works. }
+procedure TTyRichVclTest.ProtectedEdgesRefuseEveryDoor;
+begin
+  Load('{\rtf1 a{\protect bc}d}');
+  R.SelStart := 1;
+  R.Press(VK_DELETE, []);
+  AssertEquals('Delete before it', 'abcd', R.Lines[0]);
+  AssertEquals(1, R.Refused);
+  R.Press(VK_BACK, []);
+  AssertEquals('Backspace before it takes the a', 'bcd', R.Lines[0]);
+  R.Undo;
+  R.SelStart := 3;
+  R.Press(VK_BACK, []);
+  AssertEquals('Backspace after it', 'abcd', R.Lines[0]);
+  AssertEquals(2, R.Refused);
+  R.SelStart := 3;
+  R.Press(VK_DELETE, []);
+  AssertEquals('Delete after it takes the d', 'abc', R.Lines[0]);
+  R.Undo;
+  R.SelStart := 2;
+  R.ClipText := 'Z';
+  R.PasteFromClipboard;
+  AssertEquals('paste into it', 'abcd', R.Lines[0]);
+  AssertEquals(3, R.Refused);
+  R.SelStart := 2;
+  R.CommitComposition('Q');
+  AssertEquals('commit into it', 'abcd', R.Lines[0]);
+  AssertEquals(4, R.Refused);
+  AssertFalse('a move out of it', R.RunUser(TTyRichMove.Create(1, 2, 4)));
+  AssertEquals('abcd', R.Lines[0]);
+end;
+
+procedure TTyRichVclTest.MaxLengthCountsACommitADropAndASurrogatePair;
+const
+  Smile = #$F0#$9F#$98#$80;   // U+1F600: four bytes, one position
+var
+  p: TBGRABitmap;
+begin
+  R.Lines.Text := 'ab';
+  Option('MaxLength', 3);
+  R.SelStart := 2;
+  R.CommitComposition('xy');
+  AssertEquals('a commit over the limit', 'ab', R.Lines[0]);
+  AssertEquals(1, R.Refused);
+  R.CommitComposition('x');
+  AssertEquals('a commit to the limit', 'abx', R.Lines[0]);
+  R.Lines.Text := 'ab';
+  R.SelStart := 2;
+  R.Key8(Smile);
+  AssertEquals('a surrogate pair is one position', 'ab' + Smile, R.Lines[0]);
+  AssertEquals(3, R.Document.Text.Length);
+  R.Key8(Smile);
+  AssertEquals('the next is over', 'ab' + Smile, R.Lines[0]);
+  R.Lines.Text := 'ab';
+  p := Paint;
+  p.Free;
+  AssertTrue('a drop over the limit refused', DropText(R, 1, 'xyz') = rdeNone);
+  AssertEquals('ab', R.Lines[0]);
+  AssertTrue('a drop to the limit', DropText(R, 1, 'x') <> rdeNone);
+  AssertEquals('axb', R.Lines[0]);
+end;
+
+procedure TTyRichVclTest.AutoURLDetectWithReadOnlyAndAfterALink;
+var
+  s, n: TTyRichPos;
+  target: string;
+  i, links: Integer;
+  rtf: string;
+begin
+  R.AutoURLDetect := True;
+  R.Lines.Text := 'see https://a.example';
+  R.ReadOnly := True;
+  R.SelStart := R.Document.Text.Length;
+  R.Key8(' ');
+  AssertEquals('read-only: nothing typed', 'see https://a.example', R.Lines[0]);
+  R.SelStart := 6;
+  AssertFalse('read-only: no link', R.LinkAtSelection(s, n, target));
+  R.ReadOnly := False;
+  R.SelStart := R.Document.Text.Length;
+  R.Key8(' ');
+  // a second address right after the first link, and a space after it again
+  for i := 1 to Length('https://b.example') do R.Key8('https://b.example'[i]);
+  R.Key8(' ');
+  R.Key8(' ');
+  R.SelStart := 6;
+  AssertTrue('the first', R.LinkAtSelection(s, n, target));
+  AssertEquals('https://a.example', target);
+  R.SelStart := R.Document.Text.Length - 4;
+  AssertTrue('the second', R.LinkAtSelection(s, n, target));
+  AssertEquals('https://b.example', target);
+  R.SelectAll;
+  R.CopyToClipboard;
+  AssertEquals('see https://a.example https://b.example  ', R.ClipText);
+  rtf := R.ClipRtf;
+  links := 0;
+  i := Pos('HYPERLINK', rtf);
+  while i > 0 do
+  begin
+    Inc(links);
+    rtf := Copy(rtf, i + 9, MaxInt);
+    i := Pos('HYPERLINK', rtf);
+  end;
+  AssertEquals('two links, none wrapped again', 2, links);
 end;
 
 initialization
