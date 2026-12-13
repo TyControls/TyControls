@@ -89,6 +89,8 @@ type
     function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; virtual;
     { Shows PrintDialog; True when the user chose to print. }
     function ExecutePrintDialog: Boolean; virtual;
+    { Shows PageDialog for PageSetup; True when the user confirmed it. }
+    function ExecutePageDialog: Boolean; virtual;
     { The end of counting or printing: the progress dialog goes and the other forms take
       input again. Called while a Progress call is still running (from inside its message
       pump), it waits for the outermost end. }
@@ -432,31 +434,46 @@ end;
 
 function TTyCustomRichEditPrinter.PageSetup: Boolean;
 var
-  keptLeft, keptRight, docLeft, docRight: Integer;
+  keptLeft, keptRight, keptFollowLeft, keptFollowRight, docLeft, docRight: Integer;
+  following: Boolean;
 begin
   CheckIdle;
   CheckDocumentMargins;
   keptLeft := FPageDialog.MarginLeft;
   keptRight := FPageDialog.MarginRight;
+  keptFollowLeft := FFollowLeft;
+  keptFollowRight := FFollowRight;
+  following := FDocumentMargins and (FEdit <> nil);
   docLeft := keptLeft;
   docRight := keptRight;
-  if FDocumentMargins and (FEdit <> nil) then
+  if following then
   begin
-    { The dialog shows the margins the pages have: the document's. }
+    { The dialog shows the margins the pages have: the document's. While it is up, those
+      are what DocumentMargins follows, so a read of it changes nothing. }
     docLeft := Round(FEdit.Document.MarginLeft / 1440 * UnitsPerInch);
     docRight := Round(FEdit.Document.MarginRight / 1440 * UnitsPerInch);
     FPageDialog.MarginLeft := docLeft;
     FPageDialog.MarginRight := docRight;
+    FFollowLeft := docLeft;
+    FFollowRight := docRight;
   end;
-  Result := FPageDialog.Execute;
-  if FDocumentMargins and (FEdit <> nil) then
-    if Result and ((FPageDialog.MarginLeft <> docLeft) or (FPageDialog.MarginRight <> docRight)) then
-      FDocumentMargins := False   // the user's own margins from now on
-    else
-    begin
-      FPageDialog.MarginLeft := keptLeft;
-      FPageDialog.MarginRight := keptRight;
-    end;
+  try
+    Result := ExecutePageDialog;
+  finally
+    if following then
+      if Result and ((FPageDialog.MarginLeft <> docLeft) or
+        (FPageDialog.MarginRight <> docRight)) then
+        FDocumentMargins := False   // the user's own margins from now on
+      else
+      begin
+        // cancelled, or the document's margins kept: everything as it was
+        FPageDialog.MarginLeft := keptLeft;
+        FPageDialog.MarginRight := keptRight;
+        FFollowLeft := keptFollowLeft;
+        FFollowRight := keptFollowRight;
+        FDocumentMargins := True;
+      end;
+  end;
 end;
 
 function TTyCustomRichEditPrinter.NewPages(const ASheet: TTyRichPrintSheet;
@@ -674,6 +691,11 @@ end;
 function TTyCustomRichEditPrinter.CreatePreviewForm: TTyRichPreviewForm;
 begin
   Result := TTyRichPreviewForm.CreateFor(Self);
+end;
+
+function TTyCustomRichEditPrinter.ExecutePageDialog: Boolean;
+begin
+  Result := FPageDialog.Execute;
 end;
 
 function TTyCustomRichEditPrinter.ExecutePrintDialog: Boolean;

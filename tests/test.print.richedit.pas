@@ -82,6 +82,7 @@ type
     procedure SectionBreakKindsBelongToTheirSection;
     procedure BreaksThatAreNoBreaksKeepTheirLine;
     procedure HiddenPageBreakIsNoBreak;
+    procedure CancelledPageSetupChangesNothing;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -1946,6 +1947,61 @@ end;
 procedure TTyRichPrintTest.HiddenPageBreakIsNoBreak;
 begin
   AssertEquals('R', Paginate(CPageHead + 'one{\v\page}\par\cf1 two}', 320, 200));
+end;
+
+type
+  { The page dialog answered without a window: what DocumentMargins reads while it is up,
+    then OK or Cancel, with a left margin given. }
+  TPageSetupProbe = class(TTyRichEditPrinter)
+  public
+    Answer: Boolean;
+    NewLeft: Integer;
+    ReadWhileUp: string;
+  protected
+    function ExecutePageDialog: Boolean; override;
+  end;
+
+function TPageSetupProbe.ExecutePageDialog: Boolean;
+begin
+  ReadWhileUp := ReadWhileUp + BoolToStr(DocumentMargins, 'on', 'off') + ' ';
+  if NewLeft > 0 then PageDialog.MarginLeft := NewLeft;
+  Result := Answer;
+end;
+
+{ m1: reading DocumentMargins while the page setup dialog is up does not turn it off, and a
+  cancelled page setup leaves the margins and DocumentMargins as they were. }
+procedure TTyRichPrintTest.CancelledPageSetupChangesNothing;
+var
+  job: TPageSetupProbe;
+  fake: TFakePrinter;
+begin
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TPageSetupProbe.Create(nil);
+  try
+    Load('{\rtf1\margl2880 x}');
+    job.RichEdit := R;
+    job.Answer := False;
+    AssertFalse(job.PageSetup);
+    AssertEquals('read while the dialog is up', 'on ', job.ReadWhileUp);
+    AssertTrue('still on after Cancel', job.DocumentMargins);
+    AssertEquals('the left margin as it was', 2540, job.MarginLeft);
+    AssertEquals('the document''s margins print', 600, job.Sheet.Content.Left);
+    // OK with the document's margins unchanged: still on
+    job.Answer := True;
+    AssertTrue(job.PageSetup);
+    AssertTrue('OK without a change: still on', job.DocumentMargins);
+    AssertEquals(2540, job.MarginLeft);
+    // OK with another left margin: off, the user's margin
+    job.NewLeft := 1000;
+    AssertTrue(job.PageSetup);
+    AssertFalse('a margin given: off', job.DocumentMargins);
+    AssertEquals(1000, job.MarginLeft);
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
 end;
 
 initialization
