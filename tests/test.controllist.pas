@@ -30,6 +30,7 @@ type
     function Allowed(AClass: TClass): Boolean;
     function DesignArea: TRect;
     procedure Focus;
+    procedure LoseCapture;
   end;
 
   TControlListTest = class(TTestCase)
@@ -41,6 +42,7 @@ type
     FClickIndex: Integer;
     FClicks: Integer;
     FShape: TShape;
+    FBtn: TControl;
     function NewList(AW: Integer = 300; AH: Integer = 200): TCLProbe;
     function Shot(AList: TTyCustomControlList): TBitmap;
     procedure NoteBefore(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
@@ -55,6 +57,9 @@ type
     procedure CaptionPerRow(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
       AState: TOwnerDrawState);
     procedure ItemHint(Sender: TObject; AIndex: Integer; var AHint: string);
+    procedure LoseOnItemClick(Sender: TObject);
+    procedure NotePressed(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -92,6 +97,7 @@ type
     procedure TestItemColorIsATokenView;
     procedure TestDisabledItemIsFaded;
     procedure TestButtonClickReportsItsRow;
+    procedure TestLostCaptureLeavesNoButtonPressed;
     procedure TestReleaseElsewhereClicksNothing;
     procedure TestPressCancelledWhenRowChanges;
     procedure TestReleaseRechecksRowEnabled;
@@ -191,6 +197,13 @@ end;
 procedure TCLProbe.Focus;
 begin
   DoEnter;
+end;
+
+procedure TCLProbe.LoseCapture;
+begin
+  { What a modal dialog opened from a handler does to the press: the capture goes elsewhere
+    and the release never comes. }
+  CaptureChanged;
 end;
 
 { TControlListTest }
@@ -297,6 +310,22 @@ end;
 procedure TControlListTest.ItemHint(Sender: TObject; AIndex: Integer; var AHint: string);
 begin
   AHint := Format('item %d (%s)', [AIndex, AHint]);
+end;
+
+type
+  TListButtonAccess = class(TTyControlListButton);
+
+procedure TControlListTest.LoseOnItemClick(Sender: TObject);
+begin
+  FLog.Add('item ' + IntToStr(TTyCustomControlList(Sender).ItemIndex));
+  TCLProbe(Sender).LoseCapture;
+end;
+
+procedure TControlListTest.NotePressed(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  if (FBtn <> nil) and (tysActive in TListButtonAccess(FBtn).CurrentStates) then
+    FLog.Add('pressed ' + IntToStr(Index));
 end;
 
 function RedAt(ABmp: TBitmap; X, Y: Integer): Boolean;
@@ -1194,6 +1223,41 @@ begin
   AssertEquals('and row 5', 5, FClickIndex);
   L.ClickAt(r.Left + 20, r.Top + 25);
   AssertEquals('beside the button: no button click', 2, FClicks);
+end;
+
+{ #538. Red when OnItemClick opens a modal window (the capture goes to it, the release never
+  comes back) and the row's button is pressed all the same, or stays pressed. }
+procedure TControlListTest.TestLostCaptureLeavesNoButtonPressed;
+var
+  L: TCLProbe;
+  b: TTyControlListButton;
+  r: TRect;
+begin
+  L := NewList(300, 300);
+  L.ItemHeight := 50;
+  L.ItemCount := 10;
+  b := TTyControlListButton.Create(FForm);
+  b.Caption := 'Go';
+  b.SetBounds(200, 10, 60, 30);
+  b.OnClick := @NoteButtonClick;
+  L.AddControlToItem(b);
+  FBtn := b;
+  L.OnBeforeDrawItem := @NotePressed;
+  r := L.ItemRect(2);
+  L.Move(r.Left + 230, r.Top + 25);
+  { The control: a press without a handler is pressed until the release. }
+  L.Down(r.Left + 230, r.Top + 25);
+  Shot(L).Free;
+  AssertEquals('pressed while held', 'pressed 2', Trim(FLog.Text));
+  L.Up(r.Left + 230, r.Top + 25);
+  AssertEquals('a click', 1, FClicks);
+  FLog.Clear;
+  L.OnItemClick := @LoseOnItemClick;
+  L.Down(r.Left + 230, r.Top + 25);
+  Shot(L).Free;
+  AssertEquals('the window took the press: nothing pressed', 'item 2', Trim(FLog.Text));
+  L.Up(r.Left + 230, r.Top + 25);
+  AssertEquals('and a stray release clicks nothing', 1, FClicks);
 end;
 
 { Red when a release away from the pressed control (or on another row) still clicks it. }

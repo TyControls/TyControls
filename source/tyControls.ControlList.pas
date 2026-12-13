@@ -207,6 +207,7 @@ type
     FHotControl: TControl;
     FDownIndex: Integer;
     FDownControl: TControl;
+    FReleasingPointer: Boolean;   // inside an ordinary release (LCL drops the capture first)
     FMousePos: TPoint;
     FMouseKnown: Boolean;
     FScrollPos: Integer;
@@ -293,6 +294,7 @@ type
     procedure ScrollIntoView(AIndex: Integer);
     procedure DoItemClick;
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
+    procedure WMLButtonUp(var Message: TLMLButtonUp); message LM_LBUTTONUP;
   protected
     function GetStyleTypeKey: string; override;   // 'TyControlList', child of 'TyListBox'
     { The item's type key, 'TyControlListItem' (child of 'TyListItem'). }
@@ -314,6 +316,7 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure CaptureChanged; override;
     procedure MouseEnter; override;
     procedure MouseLeave; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -2360,6 +2363,34 @@ begin
     FDownControl := nil;
   end;
   TControlAccess(downC).Click;
+end;
+
+procedure TTyCustomControlList.WMLButtonUp(var Message: TLMLButtonUp);
+begin
+  { LCL releases the capture before MouseUp for an ordinary release. }
+  FReleasingPointer := True;
+  try
+    inherited;
+  finally
+    FReleasingPointer := False;
+  end;
+end;
+
+procedure TTyCustomControlList.CaptureChanged;
+var
+  idx: Integer;
+begin
+  inherited CaptureChanged;
+  { The capture went elsewhere with the button still down -- a modal window opened from
+    OnItemClick, say: the release will not come here, so the press ends now. A row button
+    the press had not reached yet is not pressed at all (MouseDown checks FDownControl). }
+  if FReleasingPointer or (GetCaptureControl = Self) or (csDestroying in ComponentState) then
+    Exit;
+  if (FDownIndex < 0) and (FDownControl = nil) then Exit;
+  idx := FDownIndex;
+  FDownIndex := -1;
+  FDownControl := nil;
+  if idx >= 0 then UpdateItem(idx);
 end;
 
 function TTyCustomControlList.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;

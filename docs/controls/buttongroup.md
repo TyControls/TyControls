@@ -291,7 +291,7 @@ end;
 
 ### 10.5 拖动排序
 
-打开 `gboAllowReorder` 后，按住一个按钮拖过系统的拖动阈值就开始拖动，按钮之间出现一条 `--accent` 颜色、`--buttongroup-insert-width` 粗的标记，指出松手后它会落在哪里。松手后按钮移过去，选中跟着它，然后触发 `OnReorderButton(OldIndex, NewIndex)`。拖动中按 `Esc` 取消。拖动不算点击，不触发 `OnButtonClicked`。按下仍和原来一样立即选中按钮。
+打开 `gboAllowReorder` 后，按住一个按钮拖过系统的拖动阈值就开始拖动，按钮之间出现一条 `--accent` 颜色、`--buttongroup-insert-width` 粗的标记，指出松手后它会落在哪里。松手后按钮移过去，选中跟着它，然后触发 `OnReorderButton(OldIndex, NewIndex)`。拖动中按 `Esc` 取消；鼠标捕获被别处拿走（比如弹出模态窗口）也会取消，不移动按钮。拖动不算点击，不触发 `OnButtonClicked`。按下仍和原来一样立即选中按钮。
 
 ### 10.6 自绘
 

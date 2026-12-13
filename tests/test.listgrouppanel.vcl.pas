@@ -19,6 +19,7 @@ type
     procedure Render(ACanvas: TCanvas; const ARect: TRect);
     function Bar: TTyScrollBar;
     function EditorKey(AKey: Word): Word;
+    procedure LoseCapture;
   end;
 
   TListGroupVclTest = class(TTestCase)
@@ -60,6 +61,8 @@ type
     procedure TestHeaderTogglesOnReleaseWhileReorderIsOn;
     procedure TestNoDropIntoADisabledGroup;
     procedure TestEscapeCancelsADrag;
+    procedure TestLostCaptureEndsTheDrag;
+    procedure TestChangedGroupsEndTheDrag;
     procedure TestRenameIsOptIn;
     procedure TestRenameAnItem;
     procedure TestRenameVetoAndCancel;
@@ -139,6 +142,11 @@ function TVclPanel.EditorKey(AKey: Word): Word;
 begin
   Result := AKey;
   if InlineEditor <> nil then InlineEditor.OnKeyDown(InlineEditor, Result, []);
+end;
+
+procedure TVclPanel.LoseCapture;
+begin
+  CaptureChanged;
 end;
 
 { TListGroupVclTest }
@@ -449,6 +457,59 @@ begin
   P.Up(100, 92);
   AssertEquals('a', P.ItemCaption(0, 0));
   AssertEquals('nothing told', '', FLog);
+end;
+
+{ #538. Red when a drag whose capture was taken away stays armed, so a later release drops
+  the row. }
+procedure TListGroupVclTest.TestLostCaptureEndsTheDrag;
+var
+  P: TVclPanel;
+begin
+  P := NewPanel;
+  P.AllowReorder := True;
+  P.Down(100, 38);
+  P.MoveTo(100, 60);
+  P.MoveTo(100, 92);
+  P.LoseCapture;
+  P.Up(100, 92);
+  AssertEquals('a', P.ItemCaption(0, 0));
+  AssertEquals('nothing told', '', FLog);
+end;
+
+{ #538. Red when the groups change under a drag and the release then moves another row, or
+  reads a row that is gone (EListError). }
+procedure TListGroupVclTest.TestChangedGroupsEndTheDrag;
+var
+  P: TVclPanel;
+begin
+  P := NewPanel;
+  P.AllowReorder := True;
+  P.Down(100, 38);            // a
+  P.MoveTo(100, 60);
+  P.MoveTo(100, 92);
+  P.Groups.Delete(0);         // G0 goes: index 0 is G1 now
+  P.Up(100, 92);
+  AssertEquals('d', P.ItemCaption(0, 0));
+  AssertEquals('e', P.ItemCaption(0, 1));
+  AssertEquals('nothing told', '', FLog);
+  P := NewPanel;
+  P.AllowReorder := True;
+  P.Down(100, 86);            // c
+  P.MoveTo(100, 60);
+  P.MoveTo(100, 30);          // the upper half of a
+  P.Groups[0].Items.Delete(2);
+  P.Up(100, 30);              // no row 2 to read
+  AssertEquals('a', P.ItemCaption(0, 0));
+  AssertEquals('b', P.ItemCaption(0, 1));
+  AssertEquals('nothing told', '', FLog);
+  { A change that leaves the dragged row where it is keeps the drag. }
+  P.Down(100, 62);            // b
+  P.MoveTo(100, 40);
+  P.MoveTo(100, 30);
+  P.GroupCaption[1] := 'Second';
+  P.Up(100, 30);
+  AssertEquals('b', P.ItemCaption(0, 0));
+  AssertEquals('told', 'b:0.1>0.0;', FLog);
 end;
 
 { ---- renaming ---- }

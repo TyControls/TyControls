@@ -213,6 +213,7 @@ type
     FDragStart: TPoint;
     FDragging: Boolean;
     FDropIndex: Integer;           // where a drop would insert (0..Count), -1 = nowhere
+    FReleasingPointer: Boolean;    // inside an ordinary release (LCL drops the capture first)
     FScrollOffset: Integer;        // device px the rows are shifted up by (>= 0)
     FScrollBar: TTyScrollBar;      // nil until the rows first overflow
     FSyncingScroll: Boolean;
@@ -247,6 +248,7 @@ type
     function ButtonUsable(AIndex: Integer): Boolean;
     procedure ScrollBarChange(Sender: TObject);
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
+    procedure WMLButtonUp(var Message: TLMLButtonUp); message LM_LBUTTONUP;
   protected
     function GetStyleTypeKey: string; override;
     { Applies an ItemIndex that was read before its Items. }
@@ -342,6 +344,9 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    { The capture went elsewhere mid-press (a modal window, another control): the press and
+      any drag end there, without a click or a reorder. }
+    procedure CaptureChanged; override;
     procedure MouseLeave; override;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; override;
     { #142: the underlined letter of a segment picks it, as a click does. }
@@ -1799,6 +1804,9 @@ begin
   if not IsEnabled then Exit;
   inherited MouseDown(Button, Shift, X, Y);
   if Button <> mbLeft then Exit;
+  { A new press: whatever an earlier one left (its release never came) is over, so that this
+    press's release cannot replay that drag. }
+  CancelDrag;
   idx := IndexOfButtonAt(X, Y);
   if not ButtonUsable(idx) then Exit;
   FDownIndex := idx;
@@ -1885,6 +1893,27 @@ begin
     Invalidate;
     if IndexOfButtonAt(X, Y) = down then DoButtonClicked(down);
   end;
+end;
+
+procedure TTyCustomButtonGroup.WMLButtonUp(var Message: TLMLButtonUp);
+begin
+  { LCL releases the capture before MouseUp for an ordinary release. }
+  FReleasingPointer := True;
+  try
+    inherited;
+  finally
+    FReleasingPointer := False;
+  end;
+end;
+
+procedure TTyCustomButtonGroup.CaptureChanged;
+begin
+  inherited CaptureChanged;
+  if FReleasingPointer or (GetCaptureControl = Self) or (csDestroying in ComponentState) then
+    Exit;
+  if (FDownIndex < 0) and (FDragIndex < 0) and not FDragging and (FDropIndex < 0) then Exit;
+  CancelDrag;
+  Invalidate;
 end;
 
 procedure TTyCustomButtonGroup.CancelDrag;

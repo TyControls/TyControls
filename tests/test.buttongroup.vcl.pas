@@ -20,6 +20,7 @@ type
     function MaxScroll: Integer;
     function Wheel(ADelta: Integer): Boolean;
     function BarVisible: Boolean;
+    procedure LoseCapture;
     function DrawState(AIndex: Integer): TTyButtonDrawState;
   public
     ForceFocus: Boolean;
@@ -80,6 +81,8 @@ type
     procedure TestDrawDefaultButtonPaintsTheDefault;
     procedure TestKeyboardButtonIsDrawnOnTop;
     procedure TestPressedLookOnlyOnCommandButtons;
+    procedure TestLostCaptureEndsTheDrag;
+    procedure TestStaleDragIsNotReplayed;
   end;
 
 implementation
@@ -144,6 +147,11 @@ begin
   Result := False;
   for i := 0 to ControlCount - 1 do
     if Controls[i].Visible then Exit(True);
+end;
+
+procedure TVclGroup.LoseCapture;
+begin
+  CaptureChanged;
 end;
 
 function TVclGroup.DrawState(AIndex: Integer): TTyButtonDrawState;
@@ -857,6 +865,49 @@ begin
   finally
     B.Free;
   end;
+end;
+
+{ #538. Red when a drag whose capture was taken away (a modal window, another control) stays
+  armed, so that the next release reorders, or a button stays pressed. }
+procedure TButtonGroupVclTest.TestLostCaptureEndsTheDrag;
+var
+  G: TVclGroup;
+begin
+  G := NewGroup(240, 30, ['a', 'b', 'c']);
+  G.ButtonOptions := G.ButtonOptions + [gboAllowReorder];
+  G.Down(40, 15);
+  G.MoveTo(220, 15);
+  AssertEquals('dragging', 0, G.DragIndex);
+  G.LoseCapture;
+  AssertEquals('the drag ended', -1, G.DragIndex);
+  AssertFalse('no insertion mark left', bdsInsertRight in G.DrawState(2));
+  G.Up(220, 15);
+  AssertEquals('order kept', 'a', G.Items[0]);
+  AssertEquals('nothing told', '', FReorder);
+  G.MoveTo(40, 15, False);
+  G.Down(40, 15);
+  G.LoseCapture;
+  AssertFalse('a lost press is not held', bdsDown in G.DrawState(0));
+  G.Up(40, 15);
+  AssertEquals('and not a click', '', FClicked);
+end;
+
+{ #538. Red when a drag left armed (its release never came) is replayed by the release of a
+  later press on a disabled button or on nothing. }
+procedure TButtonGroupVclTest.TestStaleDragIsNotReplayed;
+var
+  G: TVclGroup;
+begin
+  G := NewGroup(240, 30, ['a', 'b', 'c']);
+  G.ButtonOptions := G.ButtonOptions + [gboAllowReorder];
+  G.Buttons[1].Enabled := False;
+  G.Down(40, 15);
+  G.MoveTo(220, 15);
+  AssertEquals('dragging', 0, G.DragIndex);
+  G.Down(120, 15);             // the disabled one: no press of its own
+  G.Up(120, 15);
+  AssertEquals('order kept', 'a', G.Items[0]);
+  AssertEquals('nothing told', '', FReorder);
 end;
 
 initialization

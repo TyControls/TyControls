@@ -31,7 +31,7 @@ end;
 | `ItemRect`、`ItemAtPos`、`ItemControlAtPos` | 在客户区设备像素坐标和条目、模板控件之间换算 |
 | `MakeItemVisible(Index)` | 滚动到指定条目。也可以用滚轮、方向键、Home、End、Page Up 和 Page Down |
 
-`OnChange` 通知当前下标变化。`OnItemClick`、`OnItemDblClick` 处理条目操作。`OnEnableItem` 逐行控制可用性，`MarkDisabledItem` 控制禁用行的淡化效果。`OnGetItemHint` 按条目提供提示。
+`OnChange` 通知当前下标变化。`OnItemClick`、`OnItemDblClick` 处理条目操作。在 `OnItemClick` 里弹出模态窗口时，这次按下随之结束，行里的按钮不会停在按下的样子，也不会被点击。`OnEnableItem` 逐行控制可用性，`MarkDisabledItem` 控制禁用行的淡化效果。`OnGetItemHint` 按条目提供提示。
 
 ## 条目内的按钮
 
