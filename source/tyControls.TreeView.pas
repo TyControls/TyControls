@@ -3136,9 +3136,18 @@ begin
   if (info <> nil) and NodeHintsInUse then
   begin
     CR := ContentRect;
+    { Outside the rows' area there is no node: the header band and the padding over it, the
+      padding at either side and below (#542), each is one place with the tree's own hint --
+      a band from edge to edge, not a pixel at the pointer that has LCL ask again at every
+      move. The scrollbars are controls of their own and answer for themselves. }
     if info^.CursorPos.Y < CR.Top then
-      { The header band (and the padding over it): no node, one place, the tree's own hint. }
-      info^.CursorRect := Rect(CR.Left, 0, CR.Right, CR.Top)
+      info^.CursorRect := Rect(0, 0, Max(ClientWidth, CR.Right), CR.Top)
+    else if info^.CursorPos.Y >= CR.Bottom then
+      info^.CursorRect := Rect(0, CR.Bottom, Max(ClientWidth, CR.Right), Max(ClientHeight, CR.Bottom + 1))
+    else if info^.CursorPos.X < CR.Left then
+      info^.CursorRect := Rect(0, CR.Top, CR.Left, CR.Bottom)
+    else if info^.CursorPos.X >= CR.Right then
+      info^.CursorRect := Rect(CR.Right, CR.Top, Max(ClientWidth, CR.Right + 1), CR.Bottom)
     else
     begin
       node := GetNodeAtPoint(info^.CursorPos.X, info^.CursorPos.Y, part, col);

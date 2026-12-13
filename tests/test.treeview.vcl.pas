@@ -135,6 +135,7 @@ type
     procedure TestTheItemsHintIsCopiedWithIt;
     procedure TestRowsWithoutAHintShareOneRect;
     procedure TestTheHeaderBandIsOneRect;
+    procedure TestThePaddingIsOneRectPerSide;
   end;
 
   TTreeSaveLoadTest = class(TTreeVclTestBase)
@@ -1341,6 +1342,56 @@ begin
   AssertEquals('the tree''s', 'the tree', t);
   AssertTrue(Format('the band (%d,%d,%d,%d)', [r.Left, r.Top, r.Right, r.Bottom]),
     EqualRect(Rect(cr.Left, 0, cr.Right, cr.Top), r));
+end;
+
+{ #542: breaks when the tree's padding, outside ContentRect, names a rect of one pixel at the
+  pointer (LCL then asks again at every move and the tree's own hint walks with it), or when
+  the band above the rows leaves out the padding at its sides. }
+procedure TTreeNodeHintTest.TestThePaddingIsOneRectPerSide;
+var
+  t: string;
+  r, r2, cr: TRect;
+
+  procedure Ask(X, Y: Integer; const AWhere: string);
+  begin
+    AskHint(X, Y, t, r);
+    AssertEquals(AWhere + ': the tree''s own', 'the tree', t);
+    AssertTrue(Format('%s: the rect (%d,%d,%d,%d) holds the pointer (%d,%d)',
+      [AWhere, r.Left, r.Top, r.Right, r.Bottom, X, Y]), PtInRect(r, Point(X, Y)));
+    AssertTrue(AWhere + ': more than a pixel', (r.Right - r.Left > 1) and (r.Bottom - r.Top > 1));
+  end;
+
+begin
+  FTree.Hint := 'the tree';
+  FTree.StyleOverride := '--treeview-margin: 0px; padding: 8px';
+  FTree.Items.AddChild(nil, 'A').Hint := 'about A';
+  FTree.Items.AddChild(nil, 'B');
+  cr := FTree.ContentRect;
+  AssertTrue('precondition: padding on every side', (cr.Left >= 8) and (cr.Top >= 8)
+    and (cr.Right <= FTree.ClientWidth - 8) and (cr.Bottom <= FTree.ClientHeight - 8));
+  { left padding, beside a row with a hint and one without }
+  Ask(3, MidY(N(0)), 'left');
+  r2 := r;
+  Ask(5, MidY(N(1)) + 3, 'left again');
+  AssertTrue('the left padding is one rect', EqualRect(r2, r));
+  { right padding }
+  Ask(FTree.ClientWidth - 3, MidY(N(0)), 'right');
+  r2 := r;
+  Ask(FTree.ClientWidth - 5, 120, 'right again');
+  AssertTrue('the right padding is one rect', EqualRect(r2, r));
+  { bottom padding }
+  Ask(30, FTree.ClientHeight - 3, 'bottom');
+  r2 := r;
+  Ask(200, FTree.ClientHeight - 6, 'bottom again');
+  AssertTrue('the bottom padding is one rect', EqualRect(r2, r));
+  { top padding, at a corner: the band above the rows is the client's width }
+  Ask(3, 3, 'top corner');
+  r2 := r;
+  Ask(150, 5, 'top middle');
+  AssertTrue('the top padding is one rect', EqualRect(r2, r));
+  { and over a row with a hint, inside the content, the row's hint as before }
+  AskHint(cr.Left + 10, MidY(N(0)), t, r);
+  AssertEquals('the row''s own', 'about A', t);
 end;
 
 { Breaks when the item's Hint is lost in an Assign (the node editor's copy, a form copy). }
