@@ -279,6 +279,8 @@ type
     procedure AssigningItemsWithADisabledFirstRepairsOnce;
     procedure ReplacingSortedTabsHonoursDuplicates;
     procedure AnInsertOutOfRangeSaysSoInTheRtlWords;
+    procedure OwnedObjectsSurviveEitherSetGoingFirst;
+    procedure AssigningEmptyOrUnselectableItems;
     procedure SelectAllAndSelCountSkipHiddenTabs;
     procedure AFormStoresTheItemsAndNotTheStrings;
     procedure AFormWrittenWithTabsStringsStillLoads;
@@ -2629,6 +2631,66 @@ begin
     SetUnitResourceStrings('rtlconsts', @TranslateListIndexError, @original);
   end;
   CheckEquals('translated index 9', msg, 'the RTL''s list index message');
+end;
+
+{ #540 (the review's probe): each set frees only its own objects, whichever goes first, and
+  re-assigning or clearing frees nothing that is not the target's. }
+procedure TTabItemsTest.OwnedObjectsSurviveEitherSetGoingFirst;
+var
+  other: TVclTabSet;
+  s0: TCountedObject;
+begin
+  Build;
+  TStringList(FSet.Tabs).OwnsObjects := True;
+  s0 := Counted;
+  FSet.Tabs.Objects[0] := s0;
+  other := TVclTabSet.Create(FForm);
+  other.Parent := FForm;
+  TStringList(other.Tabs).OwnsObjects := True;
+  other.TabItems.Add.Caption := 'x';
+  other.TabItems.Add.Caption := 'y';
+  other.Tabs.Objects[0] := Counted;
+  other.Tabs.Objects[1] := Counted;
+  other.TabItems := FSet.TabItems;
+  CheckEquals(2, FFreed, 'target frees its own two on assign');
+  other.TabItems := FSet.TabItems;
+  CheckEquals(2, FFreed, 're-assign frees nothing more');
+  other.Tabs.Objects[2] := Counted;
+  other.TabItems.Clear;
+  CheckEquals(3, FFreed, 'clear frees the target''s own');
+  other.TabItems := FSet.TabItems;
+  other.Free;
+  CheckEquals(3, FFreed, 'freeing the target first leaves the source''s');
+  CheckSame(s0, FSet.Tabs.Objects[0], 'source still holds it');
+  other := TVclTabSet.Create(FForm);
+  other.Parent := FForm;
+  TStringList(other.Tabs).OwnsObjects := True;
+  other.TabItems := FSet.TabItems;
+  FreeAndNil(FSet);
+  CheckEquals(4, FFreed, 'source frees s0 once');
+  other.Free;
+  CheckEquals(4, FFreed, 'target frees nothing');
+  FreeAndNil(FForm);
+end;
+
+procedure TTabItemsTest.AssigningEmptyOrUnselectableItems;
+var
+  src: TVclTabSet;
+begin
+  Build;
+  src := TVclTabSet.Create(FForm);
+  src.Parent := FForm;
+  FChanges := 0;
+  FSet.TabItems := src.TabItems;   // empty
+  CheckEquals(-1, FSet.TabIndex, 'empty: no selection');
+  CheckEquals(1, FChanges, 'empty: one change');
+  src.TabItems.Add.Caption := 'S0';
+  src.TabItems[0].Enabled := False;
+  FSet.TabIndex := -1;
+  FChanges := 0;
+  FSet.TabItems := src.TabItems;
+  CheckEquals(-1, FSet.TabIndex, 'none selected stays none');
+  CheckEquals(0, FChanges, 'no change when nothing selected');
 end;
 
 procedure TTabItemsTest.SelectAllAndSelCountSkipHiddenTabs;
