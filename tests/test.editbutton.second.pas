@@ -44,6 +44,7 @@ type
     procedure TestASecondButtonThatIsOffDoesNothing;
     procedure TestADropDownMenuOpensOnThePressAfterTheEvent;
     procedure TestAFreedMenuIsDropped;
+    procedure TestASharedMenuFreedAfterOneLetGoIsDropped;
     procedure TestTheSecondButtonStreams;
     procedure TestTheHintOverTheSecondButton;
     procedure TestTheCursorOverTheSecondButton;
@@ -436,6 +437,31 @@ begin
   AssertEquals('no menu: the press does nothing yet', '', FLog);
   TEdX2(FEd).DoRelease(SecondCenter.X, SecondCenter.Y);
   AssertEquals('the release clicks', 'second;', FLog);
+end;
+
+procedure TEditSecondButtonTest.TestASharedMenuFreedAfterOneLetGoIsDropped;
+var
+  e: TTyEditButton;
+  menu: TTyPopupMenu;
+  i: Integer;
+begin
+  { #537. No owner: nothing but the edit's own free notification tells it the menu went. }
+  for i := 0 to 1 do
+  begin
+    e := TTyEditButton.Create(nil);
+    menu := TTyPopupMenu.Create(nil);
+    try
+      e.DropDownMenu := menu;
+      e.SecondButton.DropDownMenu := menu;
+      if i = 0 then e.DropDownMenu := nil else e.SecondButton.DropDownMenu := nil;
+      FreeAndNil(menu);
+      AssertTrue(IntToStr(i) + ': the button still holding the shared menu lets it go',
+        (e.DropDownMenu = nil) and (e.SecondButton.DropDownMenu = nil));
+    finally
+      menu.Free;
+      e.Free;
+    end;
+  end;
 end;
 
 procedure TEditSecondButtonTest.TestAFreedMenuIsDropped;
