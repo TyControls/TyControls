@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Graphics, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
-  tyControls.Controller, tyControls.RichEdit, tyControls.Print.RichEdit.Preview;
+  tyControls.Controller, tyControls.RichEdit, tyControls.Print.RichEdit,
+  tyControls.Print.RichEdit.Preview;
 
 type
   TTyRichPrintTest = class(TTestCase)
@@ -22,6 +23,9 @@ type
       APage, APageCount: Integer);
     procedure SheetPage(ANumber: Integer; APage: TBGRABitmap);
     procedure KeepPage(ANumber: Integer; APage: TBGRABitmap);
+    procedure NoteDrawn(Sender: TTyRichPrintPages; ANumber: Integer; APage: TBGRABitmap);
+    procedure FailingDraw(Sender: TObject; ACanvas: TCanvas; const ASheet: TTyRichPrintSheet;
+      APage, APageCount: Integer);
     procedure Load(const ARtf: RawByteString);
     procedure Page(ANumber: Integer; APage: TBGRABitmap);
     procedure CheckLastCell(ANumber: Integer; APage: TBGRABitmap);
@@ -68,6 +72,10 @@ type
     procedure PrinterListThatRaises;
     procedure ReentryDuringProgressIsRefused;
     procedure SettingSideMarginsLeavesTheDocumentsMargins;
+    procedure KeepWithNextBeforeAPageBreakBefore;
+    procedure CopiesTheJobMakesFollowCollate;
+    procedure DrawPageErrorInThePreviewShownOnce;
+    procedure SelectionStartingAtTheBreak;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -80,7 +88,7 @@ type
 implementation
 
 uses
-  Math, Forms, Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout, tyControls.Print.RichEdit,
+  Math, Forms, Printers, Types, Dialogs, TypInfo, tyControls.RichEdit.Layout,
   tyControls.Print.StrConsts, tyControls.BuiltinThemes, test.print.fakeprinter,
   test.designregistry;
 
@@ -122,14 +130,21 @@ type
     ReenterForm: TTyRichPreviewForm;
     WatchForm: TForm;
     Log: string;
+    DrawFailures: Integer;
     function PrintShown(APages: TTyRichPrintPages; ACurrent: Integer): Boolean;
     function PagesFor(const ASheet: TTyRichPrintSheet): TTyRichPrintPages;
     function NewPreview: TTyRichPreviewForm;
   protected
+    procedure DrawPageFailed(E: Exception); override;
     function NewPages(const ASheet: TTyRichPrintSheet; ASelection: Boolean): TTyRichPrintPages; override;
     function Progress(AStage: TTyRichPrintStage; ADone, ATotal: Integer): Boolean; override;
     function ExecutePrintDialog: Boolean; override;
   end;
+
+procedure TProbePrinter.DrawPageFailed(E: Exception);
+begin
+  Inc(DrawFailures);
+end;
 
 function TProbePrinter.NewPages(const ASheet: TTyRichPrintSheet;
   ASelection: Boolean): TTyRichPrintPages;
@@ -1412,6 +1427,7 @@ end;
   a page is white paper with black automatic text. }
 procedure TTyRichPrintTest.DarkThemeStillPrintsOnWhitePaper;
 var
+  view: TBitmap;
   pages: TTyRichPrintPages;
   x, y, darkest: Integer;
   pixel: TBGRAPixel;
@@ -1422,6 +1438,20 @@ begin
   R.ColorMode := rcmTheme;
   R.PaperColor := $203040;
   Load('{\rtf1\fs40 Automatic text}');
+  // the view really is dark: otherwise the page proves nothing
+  view := TBitmap.Create;
+  try
+    view.PixelFormat := pf32bit;
+    view.SetSize(R.Width, R.Height);
+    view.Canvas.Brush.Color := clFuchsia;
+    view.Canvas.FillRect(0, 0, R.Width, R.Height);
+    R.RenderTo(view.Canvas, Rect(0, 0, R.Width, R.Height), 96);
+    pixel := ColorToBGRA(ColorToRGB(view.Canvas.Pixels[R.Width - 20, R.Height - 10]));
+    AssertTrue(Format('the view''s ground is dark (%d %d %d)', [pixel.red, pixel.green, pixel.blue]),
+      Max(pixel.red, Max(pixel.green, pixel.blue)) < 110);
+  finally
+    view.Free;
+  end;
   FPage := TBGRABitmap.Create(1, 1);
   pages := TTyRichPrintPages.Create(R, 320, 100, 96);
   try
@@ -1621,6 +1651,123 @@ begin
     job.Free;
     PutBackPrinter;
     fake.Free;
+  end;
+end;
+
+procedure TTyRichPrintTest.NoteDrawn(Sender: TTyRichPrintPages; ANumber: Integer;
+  APage: TBGRABitmap);
+begin
+  Drawn := Drawn + IntToStr(ANumber) + ' ';
+end;
+
+procedure TTyRichPrintTest.FailingDraw(Sender: TObject; ACanvas: TCanvas;
+  const ASheet: TTyRichPrintSheet; APage, APageCount: Integer);
+begin
+  raise Exception.Create('the handler failed');
+end;
+
+{ Minor 1: keep-with-next is moot before a paragraph that starts a page anyway: no page
+  holding the heading alone. }
+procedure TTyRichPrintTest.KeepWithNextBeforeAPageBreakBefore;
+begin
+  AssertEquals('-R', Paginate(CPageHead + 'a\par b\par c\par d\par e\par\keepn H\par' + CLine +
+    '\pagebb\cf1 P}', 320, 200));
+end;
+
+{ Minor 5: copies the job makes itself are collated only when Collate says so; uncollated,
+  each page is laid out once and sent Copies times. }
+procedure TTyRichPrintTest.CopiesTheJobMakesFollowCollate;
+var
+  pages: TTyRichPrintPages;
+  fake: TFakePrinter;
+  canvas: TMemoryPrinterCanvas;
+begin
+  Load('{\rtf1\fs20\sl-480\slmult0 one\par two\par three\par four}');
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  try
+    fake.CanvasClass := TMemoryPrinterCanvas;
+    canvas := TMemoryPrinterCanvas(fake.Canvas);
+    fake.Copies := 2;
+    fake.CannotRenderCopies := True;
+    pages := TTyRichPrintPages.Create(R, 320, 50, 96);
+    try
+      pages.OnDrawPage := @NoteDrawn;
+      AssertTrue('collated by default', pages.Collate);
+      pages.Print('copies', 2, 3, Rect(10, 15, 330, 65));
+      AssertEquals('collated: the range twice', '2 3 2 3 ', Drawn);
+      AssertEquals(4, canvas.Started);
+      Drawn := '';
+      pages.Collate := False;
+      pages.Print('copies', 2, 3, Rect(10, 15, 330, 65));
+      AssertEquals('uncollated: each page once, sent twice', '2 3 ', Drawn);
+      AssertEquals(4 + 4, canvas.Started);
+    finally
+      pages.Free;
+    end;
+  finally
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ Minor 10: a handler of OnDrawPage that raises while the preview shows its pages is reported
+  once, however often the preview lays its page out again; the page still shows. }
+procedure TTyRichPrintTest.DrawPageErrorInThePreviewShownOnce;
+var
+  job: TProbePrinter;
+  fake: TFakePrinter;
+  form: TTyRichPreviewForm;
+begin
+  Load(ManyLines(90));
+  fake := NewStandardFakePrinter;
+  UseFakePrinter(fake);
+  job := TProbePrinter.Create(nil);
+  try
+    job.RichEdit := R;
+    job.OnDrawPage := @FailingDraw;
+    form := job.NewPreview;
+    try
+      AssertNotNull('the page shows', form.PageImage);
+      form.SetZoomMode(rpzWidth);
+      form.GoToPage(2);
+      form.ChangeZoom(10);
+      AssertNotNull(form.PageImage);
+      AssertEquals('reported once', 1, job.DrawFailures);
+    finally
+      form.Free;
+    end;
+  finally
+    job.Free;
+    PutBackPrinter;
+    fake.Free;
+  end;
+end;
+
+{ Named risk 2: a selection that starts at the \page object takes it along (its own page,
+  then the text). A selection start put at the separator after it rests before the object
+  (the caret's resting place before a run of objects with no width), so it is the same
+  selection. }
+procedure TTyRichPrintTest.SelectionStartingAtTheBreak;
+var
+  pages: TTyRichPrintPages;
+  upTo, at: Int64;
+begin
+  Load(CFourPages);
+  upTo := R.Document.Text.ParaStart(1) + 3;
+  for at := R.Document.Text.ParaStart(1) - 2 to R.Document.Text.ParaStart(1) - 1 do
+  begin
+    R.SelStart := at;
+    R.SelLength := upTo - R.SelStart;
+    AssertEquals('the selection starts at the break', R.Document.Text.ParaStart(1) - 2,
+      R.SelStart);
+    SelectionCopy := True;
+    pages := TTyRichPrintPages.Create(R, 320, 200, 96, True);
+    try
+      AssertEquals('the break''s page, then the text', 2, pages.PageCount);
+    finally
+      pages.Free;
+    end;
   end;
 end;
 

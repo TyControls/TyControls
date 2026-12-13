@@ -56,7 +56,12 @@ type
       nothing that lays the pages out or frees the window may start. }
     FInProgress: Integer;
     FDisabledForms: TList;
+    // a preview is laying a page out (OnDrawPage failures are reported once, not raised)
+    FPreviewing: Integer;
+    FDrawFailed: Boolean;
+    FDrawError: string;
     procedure CheckIdle;
+    procedure ShowDrawError(AData: PtrInt);
     function GetDocumentMargins: Boolean;
     procedure SetDocumentMargins(AValue: Boolean);
     procedure CheckDocumentMargins;
@@ -92,6 +97,9 @@ type
     procedure DisableOtherForms(AExcept: TCustomForm);
     { The preview window Preview shows, built and not shown. }
     function CreatePreviewForm: TTyRichPreviewForm; virtual;
+    { OnDrawPage raised while the preview showed a page: called once a preview window, after
+      the paint; the default shows the message. }
+    procedure DrawPageFailed(E: Exception); virtual;
     { Asks for the range in PrintDialog and prints APages (laid out for ASheet), laid out
       again when the dialog changed the paper. ACurrent: the page the preview shows, 0 for
       the caret's - "Current page" prints the page that holds its start after any reflow.
@@ -188,6 +196,7 @@ type
     procedure Wheel(Sender: TObject; Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint; var Handled: Boolean);
     procedure SizePaper;
+    procedure ShowPage;
     function GetPageCount: Integer;
     function GetPageImage: TBGRABitmap;
   protected
@@ -463,7 +472,29 @@ procedure TTyCustomRichEditPrinter.SheetPage(Sender: TTyRichPrintPages; ANumber:
   APage: TBGRABitmap);
 begin
   if not Assigned(FOnDrawPage) or not (Sender is TSheetPages) then Exit;
-  FOnDrawPage(Self, APage.Canvas, TSheetPages(Sender).Sheet, ANumber, Sender.PageCount);
+  if FPreviewing = 0 then
+  begin
+    // on paper: the job aborts
+    FOnDrawPage(Self, APage.Canvas, TSheetPages(Sender).Sheet, ANumber, Sender.PageCount);
+    Exit;
+  end;
+  { In the preview the page is laid out again by every zoom, resize and page turn: report
+    the first failure once, show the page without the handler's drawing. }
+  try
+    FOnDrawPage(Self, APage.Canvas, TSheetPages(Sender).Sheet, ANumber, Sender.PageCount);
+  except
+    on E: Exception do
+      if not FDrawFailed then
+      begin
+        FDrawFailed := True;
+        DrawPageFailed(E);
+      end;
+  end;
+end;
+
+procedure TTyCustomRichEditPrinter.ShowDrawError(AData: PtrInt);
+begin
+  TyMessageDlg(FDrawError, mtError, [mbOK]);
 end;
 
 procedure TTyCustomRichEditPrinter.PagesProgress(Sender: TObject; AStage: TTyRichPrintStage;
@@ -556,6 +587,7 @@ begin
       first := 1;
       last := pages.PageCount;
     end;
+    pages.Collate := FPrintDialog.Collate;
     pages.Print(FTitle, first, last, target.PaperRect);
     Result := True;
   finally
@@ -606,6 +638,7 @@ end;
 
 destructor TTyCustomRichEditPrinter.Destroy;
 begin
+  Application.RemoveAsyncCalls(Self);
   FInProgress := 0;
   EndProgress;
   inherited Destroy;
@@ -638,6 +671,13 @@ begin
       f.FreeNotification(Self);
     end;
   end;
+end;
+
+procedure TTyCustomRichEditPrinter.DrawPageFailed(E: Exception);
+begin
+  // after the paint, not from inside it
+  FDrawError := E.Message;
+  Application.QueueAsyncCall(@ShowDrawError, 0);
 end;
 
 function TTyCustomRichEditPrinter.CreatePreviewForm: TTyRichPreviewForm;
@@ -723,6 +763,7 @@ constructor TTyRichPreviewForm.CreateFor(AJob: TTyCustomRichEditPrinter);
 begin
   inherited CreateNew(Application, 0);
   FJob := AJob;
+  FJob.FDrawFailed := False;
   Caption := rsPrnPreviewTitle;
   if AJob.Title <> '' then Caption := Caption + '  —  ' + AJob.Title;
   Resizable := True;
@@ -940,7 +981,7 @@ begin
   if FPaperDirty and not FJob.Busy then
   begin
     FBox.UpdateScrollRange;
-    FPaper.Display(FPages, FCurrent);
+    ShowPage;
     FPaperDirty := False;
   end;
 end;
@@ -965,6 +1006,16 @@ begin
   end;
   FMode := AMode;
   LayoutContent;
+end;
+
+procedure TTyRichPreviewForm.ShowPage;
+begin
+  Inc(FJob.FPreviewing);
+  try
+    FPaper.Display(FPages, FCurrent);
+  finally
+    Dec(FJob.FPreviewing);
+  end;
 end;
 
 procedure TTyRichPreviewForm.PageChanged(Sender: TObject);
@@ -992,7 +1043,7 @@ begin
   FPrev.Enabled := FCurrent > 1;
   FNext.Enabled := FCurrent < FPages.PageCount;
   FBox.ScrollTo(FBox.ScrollX, 0);
-  FPaper.Display(FPages, FCurrent);
+  ShowPage;
 end;
 
 procedure TTyRichPreviewForm.ChangeZoom(ADelta: Integer);

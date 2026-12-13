@@ -52,6 +52,7 @@ type
     FOnProgress: TTyRichPrintProgressEvent;
     FOnDrawPage: TTyRichSheetPageEvent;
     FSheetWidth, FSheetHeight, FLeft, FTop: Integer;
+    FCollate: Boolean;
     function PrintZoom(APara: Integer): Single;
     procedure PageBreaks(ABlock: TTyBlockLayout; out ABreaks: TIntegerDynArray;
       out AAfter: Boolean);
@@ -85,6 +86,10 @@ type
     { Called with each painted page before the caller gets it: a header or a page number
       drawn here is on the page the caller shows or prints. }
     property OnDrawPage: TTyRichSheetPageEvent read FOnDrawPage write FOnDrawPage;
+    { Copies the job sends itself (the driver cannot make them, Printer.CanRenderCopies
+      False): True, the range again for each copy; False, each page Copies times. True by
+      default; TTyRichEditPrinter sets the print dialog's Collate. }
+    property Collate: Boolean read FCollate write FCollate;
   end;
 
   TTyRichEditPrintHelper = class helper for TTyCustomRichEdit
@@ -125,6 +130,7 @@ var
   stream: TMemoryStream;
 begin
   inherited Create;
+  FCollate := True;
   if (AEdit = nil) or (AWidth <= 0) or (AHeight <= 0) or (APPI <= 0) or
     (Int64(AWidth) * AHeight > MaxPagePixels) then
     raise EArgumentException.Create(rsPrnInvalidPage);
@@ -306,6 +312,10 @@ begin
     if next >= FDocument.Text.ParaCount then Exit;   // nothing to keep it with
     nb := FLayout.LayoutBlock(FDocument, next, FWidth, FPPI, PrintZoom(next));
     try
+      { The next paragraph starts a page anyway (\pagebb): keeping with it is moot. }
+      if (nb is TTyParaLayout) and (FDocument.CellAt(next) = nil) and
+        (rprPageBreakBefore in TyRichPaginationRules(
+          FDocument.Formats.ParaFormat(FDocument.ParaFormatOf(next)))) then Exit(False);
       more := (nb is TTyParaLayout) and (FDocument.CellAt(next) = nil) and
         (rprKeepWithNext in TyRichPaginationRules(
           FDocument.Formats.ParaFormat(FDocument.ParaFormatOf(next))));
@@ -600,18 +610,25 @@ type
     FirstPage: Integer;
     Pages: TTyRichPrintPages;
     Done, Total: Integer;
+    { Times each page is sent (copies the job makes, not collated). }
+    Repeats: Integer;
     procedure Page(ANumber: Integer; APage: TBGRABitmap);
     procedure Run(const ACaption: string; AFirst, ALast: Integer;
       APages: TTyRichPrintPages; AEdit: TTyCustomRichEdit);
   end;
 
 procedure TPrintJob.Page(ANumber: Integer; APage: TBGRABitmap);
+var
+  i: Integer;
 begin
-  if Done > 0 then Device.NewPage;
-  APage.Draw(Device.Canvas, Destination, True);
-  Inc(Done);
-  { A cancel raises here, between pages: Run aborts the job. }
-  if Assigned(Pages) then Pages.Report(rpsPrinting, Done, Total);
+  for i := 1 to Max(1, Repeats) do
+  begin
+    if Done > 0 then Device.NewPage;
+    APage.Draw(Device.Canvas, Destination, True);
+    Inc(Done);
+    { A cancel raises here, between pages: Run aborts the job. }
+    if Assigned(Pages) then Pages.Report(rpsPrinting, Done, Total);
+  end;
 end;
 
 procedure TPrintJob.Run(const ACaption: string; AFirst, ALast: Integer;
@@ -638,7 +655,13 @@ begin
     try
       Device.BeginDoc;
       if Assigned(APages) then
-        for c := 1 to copies do APages.Render(AFirst, ALast, @Page)
+        if not APages.Collate then
+        begin
+          Repeats := copies;
+          APages.Render(AFirst, ALast, @Page);
+        end
+        else
+          for c := 1 to copies do APages.Render(AFirst, ALast, @Page)
       else
       begin
         { The original Print helper uses the whole printable rectangle. }
