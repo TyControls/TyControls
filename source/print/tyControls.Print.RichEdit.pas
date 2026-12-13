@@ -96,6 +96,12 @@ type
     procedure Print(const ACaption: string);
   end;
 
+const
+  { The longest paragraph that prints, in characters: a longer one is refused (EPrinter,
+    rsPrnParagraphTooLong) before any page is laid out, so the memory a layout takes stays
+    bounded (the view lays out CRichMaxParaLayoutChars and shows a notice line instead). }
+  CRichPrintMaxParaChars = 2000000;
+
 { Width and height are the printable rectangle in pixels at APPI. }
 procedure TyRichRenderPages(AEdit: TTyCustomRichEdit; AWidth, AHeight, APPI: Integer;
   APage: TTyRichPageEvent);
@@ -128,6 +134,7 @@ constructor TTyRichPrintPages.Create(AEdit: TTyCustomRichEdit; AWidth, AHeight,
   APPI: Integer; ASelection: Boolean);
 var
   stream: TMemoryStream;
+  i: Integer;
 begin
   inherited Create;
   FCollate := True;
@@ -165,8 +172,13 @@ begin
   FLayout.BaseFontSizeHalfPt := AEdit.Layouter.BaseFontSizeHalfPt;
   FLayout.BaseFontStyle := AEdit.Layouter.BaseFontStyle;
   FLayout.OnFallbackFont := AEdit.Layouter.OnFallbackFont;
-  { Paper shows every paragraph whole: no cut (the view's guard) and no notice line. }
-  FLayout.MaxParaChars := CRichNoParaLimit;
+  { Paper shows every paragraph whole: no cut (the view's guard) and no notice line. A
+    paragraph longer than printing lays out is refused here, before any page. }
+  for i := 0 to FDocument.Text.ParaCount - 1 do
+    if FDocument.Text.ParaLength(i) > CRichPrintMaxParaChars then
+      raise EPrinter.CreateFmt(rsPrnParagraphTooLong,
+        [i + 1, Int64(FDocument.Text.ParaLength(i)), CRichPrintMaxParaChars]);
+  FLayout.MaxParaChars := CRichPrintMaxParaChars;
   { A page break ends its line: the text after it starts the next page. }
   FLayout.EndLinesAtPageBreaks := True;
   FStyle := TyRichDefaultPaintStyle;

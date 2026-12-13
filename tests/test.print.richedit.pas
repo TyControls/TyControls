@@ -76,6 +76,7 @@ type
     procedure CopiesTheJobMakesFollowCollate;
     procedure DrawPageErrorInThePreviewShownOnce;
     procedure SelectionStartingAtTheBreak;
+    procedure HugeParagraphRefusedBeforePrinting;
     procedure PreviewFormWithoutShowingIt;
     procedure PreviewFormWithoutPrinter;
     procedure PrintDialogRangeMapsToPages;
@@ -1769,6 +1770,38 @@ begin
       pages.Free;
     end;
   end;
+end;
+
+{ I2 (the fallback): a paragraph longer than printing lays out (CRichPrintMaxParaChars) is
+  refused with a clear error before any page is laid out or printed, naming it and its
+  length; nothing grows without bound. }
+procedure TTyRichPrintTest.HugeParagraphRefusedBeforePrinting;
+var
+  s: RawByteString;
+  i: Integer;
+  pages: TTyRichPrintPages;
+  t: QWord;
+begin
+  SetLength(s, 3000000);
+  for i := 1 to Length(s) do
+    if i mod 5 = 0 then s[i] := ' ' else s[i] := 'a';
+  Load('{\rtf1 first\par ' + s + '}');
+  AssertEquals(3000000, R.Document.Text.ParaLength(1));
+  t := GetTickCount64;
+  try
+    pages := TTyRichPrintPages.Create(R, 600, 800, 96);
+    pages.Free;
+    Fail('a 3,000,000-character paragraph must be refused');
+  except
+    on E: EPrinter do
+    begin
+      AssertEquals(Format(rsPrnParagraphTooLong, [2, Int64(3000000), CRichPrintMaxParaChars]),
+        E.Message);
+    end;
+  end;
+  AssertTrue(Format('refused at once (%d ms), nothing laid out', [GetTickCount64 - t]),
+    GetTickCount64 - t < 2000);
+  AssertFalse('the document is free again', R.Document.Saving);
 end;
 
 initialization

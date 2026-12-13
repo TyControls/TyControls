@@ -40,6 +40,8 @@ resourcestring
   rsPrnInvalidMargins = 'The margins leave no room for text. Check Page Setup.';
   rsPrnCancelled = 'Printing was cancelled.';
   rsPrnNoRichEdit = 'No rich edit is assigned to print.';
+  { A paragraph too long to print: its number (from 1), its length, the longest that prints. }
+  rsPrnParagraphTooLong = 'Paragraph %d has %d characters. Printing takes paragraphs of up to %d characters.';
   { The progress dialog while the pages are counted: the pages found so far. }
   rsPrnCountingPages = 'Counting pages... %d';
   { The progress dialog while printing: the page sent and the pages to send. }

@@ -66,11 +66,18 @@ msgstr "打印已取消。"
 msgid "No rich edit is assigned to print."
 msgstr "没有指定要打印的富文本编辑框。"
 
+#: tycontrols.print.strconsts.rsprnparagraphtoolong
+#, object-pascal-format
+msgid "Paragraph %d has %d characters. Printing takes paragraphs of up to %d characters."
+msgstr "第 %d 段有 %d 个字符。打印时每段最多 %d 个字符。"
+
 #: tycontrols.print.strconsts.rsprncountingpages
+#, object-pascal-format
 msgid "Counting pages... %d"
 msgstr "正在计算页数... %d"
 
 #: tycontrols.print.strconsts.rsprnprintingpage
+#, object-pascal-format
 msgid "Printing page %d of %d"
 msgstr "正在打印第 %d 页，共 %d 页"
 
