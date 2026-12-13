@@ -6,7 +6,7 @@ unit tyControls.Design.Css.Editor;
   bare string box. Design-time ONLY -- the runtime library never sees SynEdit.
 
   Two levels, one editor: a CONTROL's StyleOverride is a bare declaration block (no selectors);
-  the CONTROLLER's is full tycss WITH selectors. ASelectorMode / FSelectorMode carries which. }
+  the CONTROLLER's is full tycss WITH selectors. The reference carries which. }
 
 interface
 
@@ -28,9 +28,8 @@ uses
   Forms, Controls, StdCtrls, ExtCtrls, ComCtrls, Graphics, Dialogs, TypInfo,
   SynEdit,
   tyControls.Types, tyControls.Base, tyControls.Frame, tyControls.StyleModel,
-  tyControls.Css.Values, tyControls.Css.Parser, tyControls.Css.Catalog,
-  tyControls.Css.Complete, tyControls.Css.AddOns, tyControls.Controller, tyControls.Dialogs,
-  tyControls.Design.CssEditKit;
+  tyControls.Css.Values, tyControls.Css.Parser, tyControls.Css.Complete,
+  tyControls.Controller, tyControls.Dialogs, tyControls.Design.Css.Reference, tyControls.Design.CssEditKit;
 
 resourcestring
   rsCssEdTitle        = 'StyleOverride (tycss)';
@@ -56,28 +55,28 @@ type
     FSelectorMode: Boolean;
     FController: TTyCustomStyleController;   // source of the theme's CURRENT value for an inserted prop
     FTypeKey: string;                 // the target control's typeKey ('' = controller level)
-    procedure BuildRefList;
+    procedure BuildRefList(const AReference: TTyOverrideReference);
     procedure ListDblClick(Sender: TObject);
     procedure EditChange(Sender: TObject);
     procedure ValidateClick(Sender: TObject);
     procedure FormatClick(Sender: TObject);
     function DefaultValueFor(const AProp: string): string;
   public
-    constructor CreateFor(AController: TTyCustomStyleController; const ATypeKey: string;
-      ASelectorMode: Boolean); reintroduce;
+    constructor CreateFor(AController: TTyCustomStyleController;
+      const AReference: TTyOverrideReference); reintroduce;
     function Execute(var AText: string): Boolean;
   end;
 
 constructor TTyStyleOverrideDialog.CreateFor(AController: TTyCustomStyleController;
-  const ATypeKey: string; ASelectorMode: Boolean);
+  const AReference: TTyOverrideReference);
 var
   panel: TPanel;
   ok, cancel, validate, format_: TButton;
 begin
   inherited CreateNew(nil);
-  FSelectorMode := ASelectorMode;
+  FSelectorMode := AReference.SelectorMode;
   FController := AController;
-  FTypeKey := ATypeKey;
+  FTypeKey := AReference.TypeKey;
   Caption := rsCssEdTitle;
   Width := 720; Height := 460;
   Position := poScreenCenter;
@@ -126,12 +125,12 @@ begin
     (Ctrl+Space and as an identifier is typed), the caret kept on real text, and the line the
     caret leaves tidied. It chains to the OnChange above. }
   FKit := TTyCssEditKit.Create(Self);
-  FKit.Attach(FEdit, ASelectorMode);
+  FKit.Attach(FEdit, FSelectorMode);
 
-  BuildRefList;
+  BuildRefList(AReference);
 end;
 
-procedure TTyStyleOverrideDialog.BuildRefList;
+procedure TTyStyleOverrideDialog.BuildRefList(const AReference: TTyOverrideReference);
   function Cat(const ATitle: string; const AItems: array of string): TTreeNode;
   var s: string;
   begin
@@ -145,7 +144,7 @@ var
 begin
   FList.Items.BeginUpdate;
   try
-    Cat(rsCssEdCatProps, TyKnownStyleProps);
+    Cat(rsCssEdCatProps, AReference.Properties);
     Cat(rsCssEdCatFuncs, TyKnownColorFns);
     if FSelectorMode then
     begin
@@ -162,7 +161,7 @@ begin
       end;
       Cat(rsCssEdCatPseudo, TyKnownPseudoStates);
     end;
-    Cat(rsCssEdCatTokens, TyCatalogAllTokens);
+    if Length(AReference.Tokens) > 0 then Cat(rsCssEdCatTokens, AReference.Tokens);
   finally
     FList.Items.EndUpdate;
   end;
@@ -258,17 +257,14 @@ var
   dlg: TTyStyleOverrideDialog;
   comp: TPersistent;
   ctrl: TTyCustomStyleController;
-  typeKey, s: string;
-  selectorMode: Boolean;
-  styleable: ITyStyleable;
+  ref: TTyOverrideReference;
+  s: string;
 begin
   comp := GetComponent(0);
-  ctrl := nil; typeKey := ''; selectorMode := False;
-  if comp is TTyCustomStyleController then   { any controller, a third party's too }
-    selectorMode := True   { controller level: full tycss with selectors, no single typeKey }
-  else if Supports(comp, ITyStyleable, styleable) then
+  ref := TyOverrideReference(comp);
+  ctrl := nil;
+  if ref.TypeKey <> '' then
   begin
-    typeKey := styleable.GetStyleTypeKey;
     { the control's own controller (published), or the process-wide default -- either way a model
       whose base layer is the default theme, so DefaultValueFor resolves "theme, then default". }
     if comp is TTyGraphicControl then ctrl := TTyGraphicControl(comp).Controller
@@ -276,7 +272,7 @@ begin
     else if comp is TTyFrame then ctrl := TTyFrame(comp).Controller;
     if ctrl = nil then ctrl := TyDefaultController;
   end;
-  dlg := TTyStyleOverrideDialog.CreateFor(ctrl, typeKey, selectorMode);
+  dlg := TTyStyleOverrideDialog.CreateFor(ctrl, ref);
   try
     s := GetStrValue;
     if dlg.Execute(s) then SetStrValue(s);

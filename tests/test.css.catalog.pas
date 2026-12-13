@@ -33,6 +33,7 @@ type
     procedure ValidateCatchesBadTycss;
     procedure FormatTidiesAndIsIdempotent;
     procedure FormatLineKeepsIndentAndAddsNoNewlines;
+    procedure FormattingKeepsSelectorColons;
     procedure PropertyDefaultSerialisesScalarValues;
   end;
 
@@ -484,6 +485,25 @@ begin
   AssertEquals('no newline is introduced', 0,
     Pos(#10, TyCssFormatLine('color:#fff;border-width:2px;')));
   AssertEquals('indent survives', '    padding: 4px;', TyCssFormatLine('    padding:4px;'));
+end;
+
+procedure TCssCatalogTest.FormattingKeepsSelectorColons;
+const
+  css = ':root{--state:hover;} TyButton.primary:hover, TyEdit:focus{color:red;}';
+var formatted: string;
+begin
+  AssertEquals(':root { --custom: red; }', TyCssFormatLine(':root { --custom: red; }'));
+  AssertEquals('  TyButton.primary:hover,', TyCssFormatLine('  TyButton.primary:hover,'));
+  AssertEquals('TyEdit:focus { color: red; }', TyCssFormatLine('TyEdit:focus{color:red; }'));
+  AssertEquals('background-color: red;', TyCssFormatLine('background-color:red;'));
+  AssertEquals('--icon: url(https://example.com/a.png);',
+    TyCssFormatLine('--icon:url(https://example.com/a.png);'));
+  formatted := TyCssFormat(css);
+  AssertTrue(Pos(':root {', formatted) > 0);
+  AssertTrue(Pos('TyButton.primary:hover, TyEdit:focus {', formatted) > 0);
+  AssertTrue(Pos('--state: hover;', formatted) > 0);
+  AssertTrue(Pos('color: red;', formatted) > 0);
+  AssertEquals(formatted, TyCssFormat(formatted));
 end;
 
 procedure TCssCatalogTest.PropertyDefaultSerialisesScalarValues;
