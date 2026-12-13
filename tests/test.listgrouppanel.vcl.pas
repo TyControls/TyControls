@@ -686,31 +686,44 @@ begin
   end;
 end;
 
+{ Red when DrawDefaultItem does not paint the theme's row. The expectation is cCss itself:
+  white rows with black captions, the selected row blue with a white caption. }
 procedure TListGroupVclTest.TestDrawDefaultItemPaintsTheDefault;
 var
   P: TVclPanel;
-  A, B: TBitmap;
-  x, y, diff: Integer;
+  B: TBitmap;
+  x, y, lime, inkA, inkB: Integer;
+  c: TColor;
 begin
-  A := TBitmap.Create;
   B := TBitmap.Create;
   try
     P := NewPanel;
     P.SelectItem(0, 1);
-    A.PixelFormat := pf32bit;
-    A.SetSize(200, 200);
-    P.Render(A.Canvas, Rect(0, 0, 200, 200));
     P.OnDrawItem := @DrawDefault;
     B.PixelFormat := pf32bit;
     B.SetSize(200, 200);
+    B.Canvas.Brush.Color := clLime;
+    B.Canvas.FillRect(Rect(0, 0, 200, 200));
     P.Render(B.Canvas, Rect(0, 0, 200, 200));
-    diff := 0;
+    lime := 0;
+    inkA := 0;
+    inkB := 0;
     for y := 0 to 199 do
       for x := 0 to 199 do
-        if A.Canvas.Pixels[x, y] <> B.Canvas.Pixels[x, y] then Inc(diff);
-    AssertEquals('the handler painted what the panel paints', 0, diff);
+      begin
+        c := B.Canvas.Pixels[x, y];
+        if c = clLime then Inc(lime);
+        if (y >= 26) and (y < 50) and (x >= 20) and (c <> clWhite) then Inc(inkA);
+        if (y >= 50) and (y < 74) and (x >= 20) and (c <> clBlue) then Inc(inkB);
+      end;
+    AssertEquals('every row painted', 0, lime);
+    AssertEquals('a resting row is white', clWhite, B.Canvas.Pixels[195, 30]);
+    AssertEquals('the selected row is blue', clBlue, B.Canvas.Pixels[195, 52]);
+    AssertEquals('to its bottom', clBlue, B.Canvas.Pixels[195, 72]);
+    AssertEquals('the header is the panel''s', $EEEEEE, B.Canvas.Pixels[195, 13]);
+    AssertTrue('a caption on the resting row', inkA > 10);
+    AssertTrue('a caption on the selected row', inkB > 10);
   finally
-    A.Free;
     B.Free;
   end;
 end;

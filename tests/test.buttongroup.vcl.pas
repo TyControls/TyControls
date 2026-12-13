@@ -20,6 +20,7 @@ type
     function MaxScroll: Integer;
     function Wheel(ADelta: Integer): Boolean;
     function BarVisible: Boolean;
+    function KeyLeft(AKey: Word): Word;
     procedure LoseCapture;
     function DrawState(AIndex: Integer): TTyButtonDrawState;
   public
@@ -79,6 +80,7 @@ type
     procedure TestOnDrawButtonReplaces;
     procedure TestBeforeDrawIsUnderTheCaption;
     procedure TestDrawDefaultButtonPaintsTheDefault;
+    procedure TestPlainBarLeavesSpaceAlone;
     procedure TestKeyboardButtonIsDrawnOnTop;
     procedure TestPressedLookOnlyOnCommandButtons;
     procedure TestLostCaptureEndsTheDrag;
@@ -148,6 +150,12 @@ begin
   Result := False;
   for i := 0 to ControlCount - 1 do
     if Controls[i].Visible then Exit(True);
+end;
+
+function TVclGroup.KeyLeft(AKey: Word): Word;
+begin
+  Result := AKey;
+  KeyDown(Result, []);
 end;
 
 procedure TVclGroup.LoseCapture;
@@ -785,35 +793,62 @@ begin
   end;
 end;
 
+{ Red when DrawDefaultButton does not paint the theme's button. The expectation is cCss itself:
+  white buttons with black captions, the selected one blue with a white caption. }
 procedure TButtonGroupVclTest.TestDrawDefaultButtonPaintsTheDefault;
 var
   G: TVclGroup;
-  A, B: TBitmap;
-  x, y, diff: Integer;
+  B: TBitmap;
+  x, y, lime, ink0, ink1: Integer;
+  c: TColor;
 begin
-  A := TBitmap.Create;
   B := TBitmap.Create;
   try
     G := NewGroup(240, 30, ['one', 'two', 'three']);
     G.ItemIndex := 1;
-    A.PixelFormat := pf32bit;
-    A.SetSize(240, 30);
-    G.Render(A.Canvas, Rect(0, 0, 240, 30));
     G.OnDrawButton := @DrawDefault;
     B.PixelFormat := pf32bit;
     B.SetSize(240, 30);
     B.Canvas.Brush.Color := clLime;
     B.Canvas.FillRect(Rect(0, 0, 240, 30));
     G.Render(B.Canvas, Rect(0, 0, 240, 30));
-    diff := 0;
+    lime := 0;
+    ink0 := 0;
+    ink1 := 0;
     for y := 0 to 29 do
       for x := 0 to 239 do
-        if A.Canvas.Pixels[x, y] <> B.Canvas.Pixels[x, y] then Inc(diff);
-    AssertEquals('the handler painted what the bar paints', 0, diff);
+      begin
+        c := B.Canvas.Pixels[x, y];
+        if c = clLime then Inc(lime);
+        if (x < 80) and (c <> clWhite) then Inc(ink0);
+        if (x >= 80) and (x < 160) and (c <> clBlue) then Inc(ink1);
+      end;
+    AssertEquals('every button painted', 0, lime);
+    AssertEquals('a resting button is white', clWhite, B.Canvas.Pixels[2, 2]);
+    AssertEquals('the last one too', clWhite, B.Canvas.Pixels[237, 27]);
+    AssertEquals('the selected one is blue', clBlue, B.Canvas.Pixels[82, 2]);
+    AssertEquals('to its corner', clBlue, B.Canvas.Pixels[157, 27]);
+    AssertTrue('a caption on the resting one', ink0 > 10);
+    AssertTrue('a caption on the selected one', ink1 > 10);
   finally
-    A.Free;
     B.Free;
   end;
+end;
+
+{ #538. Red when a selection bar with no action and no OnButtonClicked takes Space: it is
+  left for the form, as it was before buttons could be commands. }
+procedure TButtonGroupVclTest.TestPlainBarLeavesSpaceAlone;
+var
+  G: TVclGroup;
+begin
+  G := NewGroup(240, 30, ['a', 'b']);
+  G.OnButtonClicked := nil;
+  G.ItemIndex := 1;
+  AssertEquals('Space is not taken', VK_SPACE, G.KeyLeft(VK_SPACE));
+  AssertEquals('the selection stays', 1, G.ItemIndex);
+  G.OnButtonClicked := @OnClicked;
+  AssertEquals('with a click handler Space clicks', 0, G.KeyLeft(VK_SPACE));
+  AssertEquals('1;', FClicked);
 end;
 
 const
