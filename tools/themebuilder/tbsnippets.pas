@@ -4,10 +4,11 @@ unit tbsnippets;
   folder, or a zip for a theme that refers to no other file), and compiled in, registered
   under a name (the text becomes a Pascal function).
 
-  Every snippet goes in the main form's OnCreate and ends with ApplyChromeTheme, as the
-  examples do. A bundle is registered under a name and chosen with ThemeName, never loaded
-  into the model by hand (Model.LoadFromSource): a density change reloads the controller's
-  theme layer from ThemeFile / ThemeName, and a theme put in any other way would be dropped.
+  Every snippet goes in the main form's OnCreate, as in the examples. A TTyForm follows its
+  controller by itself (#568), so none of them calls ApplyChromeTheme. A bundle is registered
+  under a name and chosen with ThemeName, never loaded into the model by hand
+  (Model.LoadFromSource): a density change reloads the controller's theme layer from ThemeFile /
+  ThemeName, and a theme put in any other way would be dropped.
 
   The snippets are compiled: tests/test.themebuilder.snippets.pas holds each one as real code
   in a TTyForm, and a test compares it line by line with what this unit produces -- change
@@ -137,7 +138,6 @@ begin
         Line('  TyDefaultController.ThemeName := ''' + n + ''';');
       end;
   end;
-  Line('  ApplyChromeTheme(TyDefaultController);');
   Line('end;');
 end;
 

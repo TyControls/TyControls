@@ -78,7 +78,6 @@ procedure TSnippetHost.FromFile;
 // >>> file
 begin
   TyDefaultController.ThemeFile := ExtractFilePath(ParamStr(0)) + 'mytheme.tycss';
-  ApplyChromeTheme(TyDefaultController);
 end;
 // <<< file
 
@@ -87,7 +86,6 @@ procedure TSnippetHost.FromFolder;
 begin
   TyRegisterThemeFolder('mytheme', ExtractFilePath(ParamStr(0)) + 'mytheme');
   TyDefaultController.ThemeName := 'mytheme';
-  ApplyChromeTheme(TyDefaultController);
 end;
 // <<< folder
 
@@ -99,7 +97,6 @@ begin
   bundle := TTyThemeZipSource.Create(ExtractFilePath(ParamStr(0)) + 'mytheme.zip');
   TyRegisterThemeCss('mytheme', bundle.RootCss);
   TyDefaultController.ThemeName := 'mytheme';
-  ApplyChromeTheme(TyDefaultController);
 end;
 // <<< zip
 
@@ -108,7 +105,6 @@ procedure TSnippetHost.Registered;
 begin
   TyRegisterThemeCss('mytheme', ThemeCss);
   TyDefaultController.ThemeName := 'mytheme';
-  ApplyChromeTheme(TyDefaultController);
 end;
 // <<< register
 
