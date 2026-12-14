@@ -32,6 +32,12 @@ type
     FModalForm: TTyForm;
     FModalState: TWindowState;
     FModalBounds: TRect;
+    FRequestForm: TTyForm;
+    FRequestState: TWindowState;
+    FRequestThroughTForm: Boolean;
+    FRequestDone: Boolean;
+    procedure RequestOnResize(Sender: TObject);
+    procedure UseMonitors(const AMon0, AWa0: TRect);
     procedure StateChanged(Sender: TObject);
     procedure FullScreenOnShow(Sender: TObject);
     procedure NormalWhenFullScreen(Sender: TObject);
@@ -86,6 +92,15 @@ type
     procedure TestMinimizeAndRestoreThroughTheWidgetset;
     procedure TestHideAndShow;
     procedure TestRecreateWnd;
+    // the second review of #575
+    procedure TestNativeMaximizedHiddenThenFullScreenThenMaximized;
+    procedure TestAMinimizedFullScreenTFormMaximize;
+    procedure TestAMinimizedFullScreenTFormFullScreen;
+    procedure TestARequestDuringASwitchIsDoneAfterIt;
+    procedure TestATFormRequestDuringASwitchIsDoneAfterIt;
+    procedure TestAMoveFromCodeIsRefitted;
+    procedure TestAMoveToAnotherMonitorIsRefitted;
+    procedure TestADisplayChangeWhileMinimized;
   end;
 {$ENDIF}
 
@@ -178,6 +193,7 @@ procedure TFormFullScreenTest.TearDown;
 var i: Integer;
 begin
   TyResetTestPlatform;
+  TyTestMonitors := Default(TTyTestMonitors);
   for i := FForms.Count - 1 downto 0 do
     TObject(FForms[i]).Free;
   FForms.Free;
@@ -283,18 +299,14 @@ end;
 procedure TFormFullScreenTest.TestTheTaskbarAreaIsCoveredToo;
 var
   f: TTyForm;
-  mon, wa: TRect;
 begin
+  // The monitor's rects from the seam, a taskbar 40 px high at the bottom: on every machine.
+  UseMonitors(Types.Rect(0, 0, 1920, 1080), Types.Rect(0, 0, 1920, 1040));
   f := NewShownForm;
   f.WindowState := wsFullScreen;
-  mon := f.Monitor.BoundsRect;
-  wa := f.Monitor.WorkareaRect;
-  // A monitor without a taskbar area (no work area cut off) cannot tell: said so, not passed
-  // silently.
-  if Types.EqualRect(mon, wa) then
-    Ignore('This monitor has no area outside its work area: "the monitor, not the work area" '
-      + 'cannot be told apart here');
-  AssertFalse('the monitor, not the work area', Types.EqualRect(wa, f.BoundsRect));
+  AssertRect('the monitor, not the work area', Types.Rect(0, 0, 1920, 1080), f.BoundsRect);
+  f.WindowState := wsMaximized;   // the engine's maximize: the work area
+  AssertRect('maximized: the work area', Types.Rect(0, 0, 1920, 1040), f.BoundsRect);
 end;
 
 procedure TFormFullScreenTest.TestNormalToFullScreenToNormal;
@@ -632,6 +644,8 @@ begin
   LCLIntf.ShowWindow(df.Handle, SW_SHOWFULLSCREEN);
   AssertTrue('designer: not the form''s own full screen', df.ResizableInForce);
   AssertTrue('designer: the LCL showed it as it does (maximized)', IsZoomed(df.Handle));
+  Windows.ShowWindow(df.Handle, SW_RESTORE);   // not left maximized and shown for the teardown
+  Windows.ShowWindow(df.Handle, SW_HIDE);
   df.WindowState := wsNormal;
   df.ForceDesigning(False);
 end;
@@ -789,38 +803,42 @@ procedure TFormFullScreenTest.TestADisplayChangeRefitsTheWindow;
 var
   f: TTyForm;
 begin
-  // Red (R8): nothing re-fits the window when the display changes under it. (No real display
-  // change is possible here: the window is moved off the monitor rect, then told.)
+  // Red (R8): nothing re-fits the window when the display changes under it. The monitor's rects
+  // come from the seam (no real display change is possible here): 1600 x 900, then 1280 x 720.
+  UseMonitors(Types.Rect(0, 0, 1600, 900), Types.Rect(0, 0, 1600, 860));
   f := NewShownForm;
   f.WindowState := wsFullScreen;
-  f.BoundsRect := Types.Rect(0, 0, 800, 600);   // what a resolution change leaves
-  SendMessage(f.Handle, WM_DISPLAYCHANGE, 32, MAKELPARAM(1920, 1080));
+  AssertRect('setup: the seam''s monitor', Types.Rect(0, 0, 1600, 900), f.BoundsRect);
+  UseMonitors(Types.Rect(0, 0, 1280, 720), Types.Rect(0, 0, 1280, 680));
+  SendMessage(f.Handle, WM_DISPLAYCHANGE, 32, MAKELPARAM(1280, 720));
   Application.ProcessMessages;
-  AssertFullScreen('covering its monitor again', f);
+  AssertRect('the new resolution', Types.Rect(0, 0, 1280, 720), f.BoundsRect);
+  AssertEquals('still full screen', Ord(wsFullScreen), Ord(f.WindowState));
 end;
 
 procedure TFormFullScreenTest.TestADpiChangeRefitsAndScalesTheRestore;
 var
   f: TTyForm;
-  b0: TRect;
-  ppi: Integer;
+  n: Cardinal;
 begin
   // Red (R8): the DPI change rescales the bounds (the window shrinks off the monitor) and the
-  // normal bounds come back at the old scale.
-  f := NewShownForm;
-  b0 := f.BoundsRect;
-  ppi := f.Font.PixelsPerInch;
+  // normal bounds come back at the old scale. (LParam 0: Lazarus 3.0, 4.4 and 5.0 all check it
+  // before reading the suggested rect.)
+  f := NewShownForm;   // 400 x 300 at 64,64
+  if f.Font.PixelsPerInch <> 96 then
+    Ignore('The form is not at 96 PPI here: the literal sizes below are for 96 -> 144');
   f.WindowState := wsFullScreen;
-  { What TCustomForm.WMDPIChanged does for a move to a monitor at 1.5 x the PPI, then the
-    message the window gets with it. }
-  f.AutoAdjustLayout(lapAutoAdjustForDPI, ppi, ppi * 3 div 2, f.Width, f.Width * 3 div 2);
-  SendMessage(f.Handle, WM_DPICHANGED, MAKEWPARAM(ppi * 3 div 2, ppi * 3 div 2), 0);
+  n := TyWindowEffectApplies;
+  { What TCustomForm.WMDPIChanged does for a move to a monitor at 144 PPI, then the message the
+    window gets with it. }
+  f.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, f.Width, f.Width * 3 div 2);
+  SendMessage(f.Handle, WM_DPICHANGED, MAKEWPARAM(144, 144), 0);
   Application.ProcessMessages;
   AssertFullScreen('covering its monitor again', f);
+  AssertEquals('the corners do not change: no effect applied', n, TyWindowEffectApplies);
   f.WindowState := wsNormal;
-  AssertEquals('normal: the width at the new scale', b0.Width * 3 div 2, f.Width);
-  AssertEquals('normal: the height at the new scale', b0.Height * 3 div 2, f.Height);
-  AssertEquals('normal: where it was', b0.Left, f.Left);
+  AssertEquals('normal: the width at the new scale', 600, f.Width);
+  AssertEquals('normal: the height at the new scale', 450, f.Height);
 end;
 
 procedure TFormFullScreenTest.TestOneEffectApplyPerTransition;
@@ -828,15 +846,19 @@ var
   f: TTyForm;
   n: Cardinal;
 begin
-  // Red (R9): entering applied the effect twice, and the next move once more.
+  { Red (R9): entering applied the effect twice, and the next move once more. Only this test's
+    form exists (the others are freed in TearDown), so nothing else applies an effect between
+    the counts. }
   f := NewShownForm;
   n := TyWindowEffectApplies;
   f.WindowState := wsFullScreen;
   AssertEquals('entering: once', n + 1, TyWindowEffectApplies);
-  f.Left := f.Left;   // a no-op
-  f.BoundsRect := f.Monitor.BoundsRect;
+  f.Left := f.Left + 50;   // real moves, refitted (F5): the corners stay as they are
   Application.ProcessMessages;
-  AssertEquals('nothing after it', n + 1, TyWindowEffectApplies);
+  f.BoundsRect := Types.Rect(100, 100, 700, 500);
+  Application.ProcessMessages;
+  AssertFullScreen('refitted', f);
+  AssertEquals('nothing applied for the moves', n + 1, TyWindowEffectApplies);
   f.WindowState := wsNormal;
   AssertEquals('leaving: once', n + 2, TyWindowEffectApplies);
   NativeMaximize(f);
@@ -937,7 +959,11 @@ procedure TFormFullScreenTest.TestShowModal;
 begin
   FModalForm := NewForm;
   FModalForm.OnShow := @ModalOnShow;
-  AssertEquals('closed', Ord(mrOk), FModalForm.ShowModal);
+  try
+    AssertEquals('closed', Ord(mrOk), FModalForm.ShowModal);
+  finally
+    Application.RemoveAsyncCalls(Self);   // never left pending for a later suite
+  end;
   AssertEquals('it was full screen in the modal loop', Ord(wsFullScreen), Ord(FModalState));
   AssertRect('covering its monitor', FModalForm.Monitor.BoundsRect, FModalBounds);
 end;
@@ -986,14 +1012,20 @@ end;
 
 procedure TFormFullScreenTest.TestFreedInFullScreen;
 var
-  f: TTyForm;
+  f, other: TTyForm;
+  b0: TRect;
 begin
   f := NewShownForm;
   f.WindowState := wsFullScreen;
+  f.Left := f.Left + 50;   // posts the refit (CM_TYMONITORCHANGED) ...
+  PostMessage(f.Handle, CM_TYMONITORCHANGED, 0, 0);   // ... and one more, as a display change would
   FForms.Remove(f);
-  f.Free;
-  Application.ProcessMessages;   // a posted message for a window that is gone
-  AssertTrue('no exception', True);
+  f.Free;                  // ... freed with both pending
+  other := NewShownForm;   // a window that may get the freed one's handle value
+  b0 := other.BoundsRect;
+  Application.ProcessMessages;
+  AssertEquals('the other window is left alone', Ord(wsNormal), Ord(other.WindowState));
+  AssertRect('and where it is', b0, other.BoundsRect);
 end;
 
 procedure TFormFullScreenTest.TestMinimizeAndRestoreThroughTheWidgetset;
@@ -1044,6 +1076,194 @@ begin
   AssertFullScreen('a new window', f);
   AssertFalse('no sizing frame on it', HasThickFrame(f));
   AssertEquals('nothing told', 0, FChanges);
+end;
+
+
+{ ===== the second review of #575 ===== }
+
+procedure TFormFullScreenTest.UseMonitors(const AMon0, AWa0: TRect);
+begin
+  TyTestMonitors.Active := True;
+  TyTestMonitors.Count := 1;
+  TyTestMonitors.Bounds[0] := AMon0;
+  TyTestMonitors.WorkArea[0] := AWa0;
+end;
+
+procedure TFormFullScreenTest.RequestOnResize(Sender: TObject);
+begin
+  if FRequestDone or (FRequestForm = nil) then Exit;
+  FRequestDone := True;
+  if FRequestThroughTForm then
+    TCustomForm(FRequestForm).WindowState := FRequestState
+  else
+    FRequestForm.WindowState := FRequestState;
+end;
+
+procedure TFormFullScreenTest.TestNativeMaximizedHiddenThenFullScreenThenMaximized;
+var
+  f: TTyForm;
+  b0, bMax: TRect;
+begin
+  // R1 straight to wsMaximized: the system's maximize again, its normal bounds kept.
+  f := NewShownForm;
+  b0 := f.BoundsRect;
+  NativeMaximize(f);
+  bMax := f.BoundsRect;
+  f.Visible := False;
+  f.WindowState := wsFullScreen;
+  f.Visible := True;
+  Application.ProcessMessages;
+  AssertFullScreen('shown full screen', f);
+  f.WindowState := wsMaximized;
+  AssertTrue('the system''s maximize', IsZoomed(f.Handle));
+  AssertRect('as the system maximized it', bMax, f.BoundsRect);
+  f.WindowState := wsNormal;
+  AssertRect('normal: from before the maximize', b0, f.BoundsRect);
+end;
+
+procedure TFormFullScreenTest.TestAMinimizedFullScreenTFormMaximize;
+var
+  f: TTyForm;
+begin
+  // Red (F2): SW_SHOWMAXIMIZED on the minimized window went through: maximized by the system
+  // and still in its own full screen.
+  f := NewShownForm;
+  f.WindowState := wsFullScreen;
+  f.WindowState := wsMinimized;
+  f.OnWindowStateChange := @StateChanged;
+  TCustomForm(f).WindowState := wsMaximized;
+  AssertFalse('on the screen', IsIconic(f.Handle));
+  AssertEquals('maximized', Ord(wsMaximized), Ord(f.WindowState));
+  AssertTrue('out of the full screen: the sizing frame', HasThickFrame(f));
+  AssertRect('the work area', f.Monitor.WorkareaRect, f.BoundsRect);
+  AssertEquals('told once', 1, FChanges);
+end;
+
+procedure TFormFullScreenTest.TestAMinimizedFullScreenTFormFullScreen;
+var
+  f: TTyForm;
+begin
+  // Red (F3): the window came back with no event (LCL's setter had written the state already).
+  f := NewShownForm;
+  f.WindowState := wsFullScreen;
+  f.WindowState := wsMinimized;
+  f.OnWindowStateChange := @StateChanged;
+  TCustomForm(f).WindowState := wsFullScreen;
+  AssertFullScreen('back', f);
+  AssertEquals('told once', 1, FChanges);
+  AssertEquals('with wsFullScreen in it', Ord(wsFullScreen), Ord(FSeen));
+end;
+
+{ A control on the form whose OnResize -- synchronous, during the form's own bounds change --
+  asks for a window state while a switch is under way. }
+procedure TFormFullScreenTest.TestARequestDuringASwitchIsDoneAfterIt;
+var
+  f: TTyForm;
+  pnl: TPanel;
+begin
+  // Red (F4): a request inside the switch was lost or left the field without a full screen.
+  f := NewShownForm;
+  pnl := TPanel.Create(f);
+  pnl.Align := alClient;
+  pnl.Parent := f;
+  f.WindowState := wsFullScreen;
+  FRequestForm := f;
+  FRequestState := wsMaximized;
+  FRequestThroughTForm := True;
+  pnl.OnResize := @RequestOnResize;
+  f.OnWindowStateChange := @StateChanged;
+  f.WindowState := wsNormal;   // the panel shrinks during the switch and asks for wsMaximized
+  Application.ProcessMessages;
+  AssertTrue('setup: the request was made', FRequestDone);
+  AssertEquals('done after the switch: maximized', Ord(wsMaximized), Ord(f.WindowState));
+  AssertTrue('out of the full screen: the sizing frame', HasThickFrame(f));
+  AssertTrue('maximized as wsMaximized does from normal (the system''s)', IsZoomed(f.Handle));
+  { One: leaving. A wsMaximized set in code on a normal window is the LCL's own setter, which
+    writes the state before the system's report, so it tells nothing -- as without the switch. }
+  AssertEquals('out of the full screen: told', 1, FChanges);
+  AssertEquals('with wsNormal in it, before the maximize', Ord(wsNormal), Ord(FSeen));
+end;
+
+procedure TFormFullScreenTest.TestATFormRequestDuringASwitchIsDoneAfterIt;
+var
+  f: TTyForm;
+  pnl: TPanel;
+  b0: TRect;
+begin
+  // Red (F4): a request through TTyForm.WindowState inside the switch ran inside it.
+  f := NewShownForm;
+  b0 := f.BoundsRect;
+  pnl := TPanel.Create(f);
+  pnl.Align := alClient;
+  pnl.Parent := f;
+  FRequestForm := f;
+  FRequestState := wsNormal;
+  FRequestThroughTForm := False;
+  pnl.OnResize := @RequestOnResize;
+  f.OnWindowStateChange := @StateChanged;
+  f.WindowState := wsFullScreen;   // the panel grows during the switch and asks for wsNormal
+  Application.ProcessMessages;
+  AssertTrue('setup: the request was made', FRequestDone);
+  AssertEquals('normal', Ord(wsNormal), Ord(f.WindowState));
+  AssertRect('where it was', b0, f.BoundsRect);
+  AssertTrue('the sizing frame', HasThickFrame(f));
+  AssertEquals('in, then out: two', 2, FChanges);
+end;
+
+procedure TFormFullScreenTest.TestAMoveFromCodeIsRefitted;
+var
+  f: TTyForm;
+begin
+  // Red (F5): the window stayed where the code put it, still saying wsFullScreen.
+  f := NewShownForm;
+  f.WindowState := wsFullScreen;
+  f.Left := f.Left + 50;
+  Application.ProcessMessages;
+  AssertFullScreen('Left := ...', f);
+  f.BoundsRect := Types.Rect(100, 100, 600, 500);
+  Application.ProcessMessages;
+  AssertFullScreen('BoundsRect := ...', f);
+end;
+
+procedure TFormFullScreenTest.TestAMoveToAnotherMonitorIsRefitted;
+var
+  f: TTyForm;
+begin
+  { Red (F5): moved to another monitor (Win+Shift+Arrow), the window was not refitted there, and
+    its normal bounds stayed on the first one. Two monitors from the seam, side by side. }
+  TyTestMonitors.Active := True;
+  TyTestMonitors.Count := 2;
+  TyTestMonitors.Bounds[0] := Types.Rect(0, 0, 1920, 1080);
+  TyTestMonitors.WorkArea[0] := Types.Rect(0, 0, 1920, 1040);
+  TyTestMonitors.Bounds[1] := Types.Rect(1920, 0, 3200, 1024);
+  TyTestMonitors.WorkArea[1] := Types.Rect(1920, 0, 3200, 984);
+  f := NewShownForm;   // 400 x 300 at 64,64: on monitor 0
+  f.WindowState := wsFullScreen;
+  AssertRect('setup: monitor 0', Types.Rect(0, 0, 1920, 1080), f.BoundsRect);
+  f.BoundsRect := Types.Rect(1920, 0, 3840, 1080);   // what the system's move to monitor 1 does
+  Application.ProcessMessages;
+  AssertRect('refitted to monitor 1', Types.Rect(1920, 0, 3200, 1024), f.BoundsRect);
+  f.WindowState := wsNormal;
+  AssertRect('normal: on monitor 1, moved by the monitors'' offset',
+    Types.Rect(1984, 64, 2384, 364), f.BoundsRect);
+end;
+
+procedure TFormFullScreenTest.TestADisplayChangeWhileMinimized;
+var
+  f: TTyForm;
+begin
+  // Red (F5): the refit skipped the minimized window and nothing ran it at the restore.
+  UseMonitors(Types.Rect(0, 0, 1600, 900), Types.Rect(0, 0, 1600, 860));
+  f := NewShownForm;
+  f.WindowState := wsFullScreen;
+  f.WindowState := wsMinimized;
+  UseMonitors(Types.Rect(0, 0, 1280, 720), Types.Rect(0, 0, 1280, 680));
+  SendMessage(f.Handle, WM_DISPLAYCHANGE, 32, MAKELPARAM(1280, 720));
+  Application.ProcessMessages;
+  f.WindowState := wsFullScreen;   // restored
+  Application.ProcessMessages;
+  AssertRect('the new resolution', Types.Rect(0, 0, 1280, 720), f.BoundsRect);
+  AssertEquals('full screen', Ord(wsFullScreen), Ord(f.WindowState));
 end;
 
 {$ENDIF}

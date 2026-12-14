@@ -562,7 +562,7 @@ end;
 
 procedure TTyChromeEngine.MaximizeToWorkArea;
 var
-  Wa: TRect;
+  Wa, MonR: TRect;
   Mon: TMonitor;
   Inv: TPoint;
 begin
@@ -582,6 +582,8 @@ begin
     Wa := Mon.WorkareaRect
   else
     Wa := Screen.WorkAreaRect;
+  if TyTestMonitors.Active then   // #575: the test seam's monitors
+    TyMonitorRectsAt(FForm.BoundsRect, MonR, Wa);
   {$IFDEF LCLGtk2}
   { #304: the resize zone off first. LCL-GTK2 sizes the window around the client, so with its
     ring still on the window would come out 2 * zone larger than the work area -- larger than the

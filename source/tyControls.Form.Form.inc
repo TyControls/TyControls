@@ -1166,8 +1166,15 @@ begin
     FEngine.HandleChangeBounds;
   { #575: the corners follow a window the application sized to its whole monitor -- applied only
     when the answer changes, not on every move. }
-  if HandleAllocated and not FSwitchingState and (CoversMonitorNow <> FCoversMonitor) then
-    ApplyWindowEffects;
+  { #575: and a window in its own full screen that no longer has the full screen's bounds is
+    refitted (QueueRefit) -- its corners are square whatever it covers. }
+  if HandleAllocated and not FSwitchingState then
+  begin
+    if FOwnFullScreen then
+      QueueRefit
+    else if CoversMonitorNow <> FCoversMonitor then
+      ApplyWindowEffects;
+  end;
 end;
 
 procedure TTyForm.Resizing(State: TWindowState);
@@ -1245,6 +1252,8 @@ begin
     wsMaximized: FEngine.SyncNativeMaximized(True);
     wsNormal:    FEngine.SyncNativeMaximized(False);
   end;
+  { #575: a full screen back from minimized may have to fit a monitor that changed meanwhile. }
+  if FOwnFullScreen and (State = wsNormal) then QueueRefit;
   { The system's full screen gives its own title bar its own look back (TyApplyWindowFrame).
     The widgetset reports going in and coming out here and nowhere else. }
   if not FOwnFullScreen and ((State = wsFullScreen) <> FFullScreen) then   // #575: ours is not reported
@@ -1508,6 +1517,11 @@ begin
 end;
 
 procedure TTyForm.SetWindowStateTy(AValue: TWindowState);
+var
+  hold: Boolean;
+  {$IFDEF LCLWin32}
+  switchHold: Boolean;
+  {$ENDIF}
 begin
   { #314: an embedded form is not a window -- Windows maximized it over its parent's client and
     minimized it into an MDI-style icon. It stays wsNormal; a value streamed from the .lfm is
@@ -1518,6 +1532,14 @@ begin
     window is shown the value is only kept, as for wsMaximized (AdoptInitialWindowState). }
   if not (csDesigning in ComponentState) then
   begin
+    if FSwitchingState then
+    begin
+      { Asked while a switch is under way (a control's OnResize on the way): done once the switch
+        has said its own state (ApplyPendingState), not in the middle of it. }
+      FPendingState := AValue;
+      FHasPendingState := True;
+      Exit;
+    end;
     if FOwnFullScreen then
       case AValue of
         wsFullScreen:
@@ -1525,11 +1547,12 @@ begin
             // a minimized full screen comes back as the form left it; its report says so
             if HandleAllocated and LCLIntf.IsIconic(Handle) then
             begin
+              hold := FInSetWindowState;
               FInSetWindowState := True;
               try
                 LCLIntf.ShowWindow(Handle, SW_RESTORE);
               finally
-                FInSetWindowState := False;
+                FInSetWindowState := hold;
               end;
             end;
             Exit;
@@ -1547,6 +1570,7 @@ begin
     end;
   end;
   {$ENDIF}
+  hold := FInSetWindowState;
   FInSetWindowState := True;
   try
     // Let WM_SIZE report a native restore so LCL fires OnWindowStateChange. Assigning
@@ -1557,23 +1581,31 @@ begin
       normal, it finds it normal already and does nothing -- so the engine undoes its own. }
     if (AValue = wsNormal) and EngineOwnsMaximize then
     begin
+      {$IFDEF LCLWin32}
       if (inherited WindowState = wsMinimized) and Showing then
       begin
         { a minimized window is the system's to bring back first: as the engine left it,
           maximized. #575: one switch, told once -- the restore's report (wsMaximized) is not
-          the state the application asked for. }
-        FSwitchingState := True;
+          the state the application asked for. Windows only: LCL's SW_RESTORE does nothing on
+          Qt and GTK3 and Cocoa, the setter below brings the window back everywhere. }
+        switchHold := BeginStateSwitch;
         try
           LCLIntf.ShowWindow(Handle, SW_RESTORE);
           FEngine.RestoreFromWorkArea;
         finally
-          FSwitchingState := False;
+          EndStateSwitch(switchHold);
         end;
-        ApplyWindowEffects;
-        OwnFullScreenStateChanged(wsNormal);
+        if not switchHold then
+        begin
+          ApplyWindowEffects;
+          OwnFullScreenStateChanged(wsNormal);
+          ApplyPendingState;
+        end;
       end
       else
+      {$ENDIF}
       begin
+        // a minimized window is the system's to bring back first: as the engine left it, maximized
         if inherited WindowState = wsMinimized then
           inherited WindowState := wsNormal;
         FEngine.RestoreFromWorkArea;
@@ -1582,7 +1614,7 @@ begin
     else
       inherited WindowState := AValue;
   finally
-    FInSetWindowState := False;
+    FInSetWindowState := hold;
   end;
 end;
 
@@ -2679,17 +2711,114 @@ end;
 
 { The whole rect of the monitor AForm's window is on (the primary one before it has a window). }
 function TyFormMonitorRect(AForm: TCustomForm): TRect;
-var mon: TMonitor;
+var wa: TRect;
 begin
-  mon := nil;
-  if AForm.HandleAllocated then mon := Screen.MonitorFromWindow(AForm.Handle, mdNearest);
-  if mon <> nil then Result := mon.BoundsRect else Result := Screen.PrimaryMonitor.BoundsRect;
+  TyMonitorRectsAt(AForm.BoundsRect, Result, wa);
+end;
+
+procedure TyMonitorRectsAt(const ARect: TRect; out ABounds, AWorkArea: TRect);
+var
+  i, n, best: Integer;
+  area, bestArea: Int64;
+  r: TRect;
+  mon: TMonitor;
+begin
+  if TyTestMonitors.Active and (TyTestMonitors.Count > 0) then
+  begin
+    best := 0;
+    bestArea := -1;
+    n := TyTestMonitors.Count;
+    if n > 2 then n := 2;
+    for i := 0 to n - 1 do
+      if IntersectRect(r, ARect, TyTestMonitors.Bounds[i]) then
+      begin
+        area := Int64(r.Right - r.Left) * (r.Bottom - r.Top);
+        if area > bestArea then
+        begin
+          bestArea := area;
+          best := i;
+        end;
+      end;
+    ABounds := TyTestMonitors.Bounds[best];
+    AWorkArea := TyTestMonitors.WorkArea[best];
+    Exit;
+  end;
+  mon := Screen.MonitorFromRect(ARect, mdNearest);
+  if mon = nil then mon := Screen.PrimaryMonitor;
+  if mon <> nil then
+  begin
+    ABounds := mon.BoundsRect;
+    AWorkArea := mon.WorkareaRect;
+  end
+  else
+  begin
+    ABounds := Screen.WorkAreaRect;
+    AWorkArea := ABounds;
+  end;
+end;
+
+function TTyForm.BeginStateSwitch: Boolean;
+begin
+  Result := FSwitchingState;
+  if not Result then FPreSwitchState := inherited WindowState;
+  FSwitchingState := True;
+end;
+
+procedure TTyForm.EndStateSwitch(AHold: Boolean);
+begin
+  FSwitchingState := AHold;
+end;
+
+procedure TTyForm.ApplyPendingState;
+var s: TWindowState;
+begin
+  if FSwitchingState or not FHasPendingState then Exit;
+  FHasPendingState := False;
+  s := FPendingState;
+  WindowState := s;
+end;
+
+function TTyForm.FullScreenBounds: TRect;
+var
+  mon: TRect;
+  w, h: Integer;
+begin
+  mon := TyFormMonitorRect(Self);
+  w := mon.Right - mon.Left;
+  h := mon.Bottom - mon.Top;
+  { As the system's maximize holds a constrained window (MaximizedWindowRect): that size, at the
+    monitor's corner. }
+  with Constraints do
+  begin
+    if (MaxWidth > 0) and (MaxWidth < w) then w := MaxWidth;
+    if (MaxHeight > 0) and (MaxHeight < h) then h := MaxHeight;
+    if MinWidth > w then w := MinWidth;
+    if MinHeight > h then h := MinHeight;
+  end;
+  Result := Rect(mon.Left, mon.Top, mon.Left + w, mon.Top + h);
+end;
+
+procedure TTyForm.QueueRefit;
+var r, target: TRect;
+begin
+  if not FOwnFullScreen or FSwitchingState or FRefitPosted or not HandleAllocated then Exit;
+  {$IFDEF LCLWin32}
+  if LCLIntf.IsIconic(Handle) then Exit;   // the restore asks again (Resizing)
+  {$ENDIF}
+  r := BoundsRect;
+  target := FullScreenBounds;
+  if EqualRect(r, target) then Exit;
+  // the last refit could not get there (LCL held the window to something else): not again
+  if EqualRect(r, FRefitBounds) and EqualRect(target, FRefitTarget) then Exit;
+  FRefitPosted := True;
+  LCLIntf.PostMessage(Handle, CM_TYMONITORCHANGED, 0, 0);
 end;
 
 procedure TTyForm.EnterOwnFullScreen;
+var hold: Boolean;
 begin
   if (FEngine = nil) or FOwnFullScreen or IsEmbedded or TyFormIsDesigning(Self) then Exit;
-  FSwitchingState := True;
+  hold := BeginStateSwitch;
   try
     {$IFDEF LCLWin32}
     { A minimized window comes back first, as it was (maximized included), as LCL brings back a
@@ -2732,23 +2861,26 @@ begin
     FOwnFullScreen := True;
     FFullScreen := True;
     ApplyResizeStrategy;   // no frame, zone, caption band or maximize box (ResizableInForce False)
-    BoundsRect := TyFormMonitorRect(Self);
+    BoundsRect := FullScreenBounds;
+    FRefitBounds := Rect(0, 0, 0, 0);
     if (FTitleBar <> nil) and (FTitleBar.MaxButton <> nil) then
       FTitleBar.MaxButton.Kind := cbkRestore;   // what a maximized window's bar shows
   finally
-    FSwitchingState := False;
+    EndStateSwitch(hold);
   end;
+  if hold then Exit;   // nested: the outer switch says its state and applies the effect
   ApplyWindowEffects;
   OwnFullScreenStateChanged(wsFullScreen);
+  ApplyPendingState;
 end;
 
 procedure TTyForm.LeaveOwnFullScreen(ATo: TWindowState);
 var
   saved: TRect;
-  native: Boolean;
+  native, hold: Boolean;
 begin
   if not FOwnFullScreen then Exit;
-  FSwitchingState := True;
+  hold := BeginStateSwitch;
   try
     {$IFDEF LCLWin32}
     // a minimized full screen comes back first: its restore is part of this switch (one event)
@@ -2786,10 +2918,12 @@ begin
         FTitleBar.MaxButton.Kind := cbkMax;
     end;
   finally
-    FSwitchingState := False;
+    EndStateSwitch(hold);
   end;
+  if hold then Exit;
   ApplyWindowEffects;
   OwnFullScreenStateChanged(ATo);
+  ApplyPendingState;
 end;
 
 procedure TTyForm.OwnFullScreenStateChanged(AState: TWindowState);
@@ -2819,11 +2953,18 @@ begin
     inherited WindowState := AState;   // hidden: the field alone
 end;
 
+{ #575. One rule for every way the window can stop covering its monitor while in its own full
+  screen -- a move from code, the system moving it to another monitor (Win+Shift+Arrow), the LCL's
+  own DPI resize, a display change, one that came while it was minimized: it is refitted to what
+  the full screen gives on the monitor it is on now. The corners do not change for it (a full
+  screen is square whatever it covers), so no effect is applied. }
 procedure TTyForm.RefitOwnFullScreen;
 var
   ppi: Integer;
-  r: TRect;
+  r, target, nb, nwa, ob, owa, tmp: TRect;
+  hold: Boolean;
 begin
+  FRefitPosted := False;
   if not FOwnFullScreen or FSwitchingState or not HandleAllocated then Exit;
   { The normal bounds follow the PPI as LCL scales a normal window's: the size by the ratio, the
     position kept. }
@@ -2837,15 +2978,30 @@ begin
   end;
   if ppi > 0 then FFullScreenPPI := ppi;
   {$IFDEF LCLWin32}
-  if LCLIntf.IsIconic(Handle) then Exit;   // a minimized window has no bounds to fit
+  if LCLIntf.IsIconic(Handle) then Exit;   // a minimized window has no bounds to fit; the restore asks again
   {$ENDIF}
-  FSwitchingState := True;
-  try
-    BoundsRect := TyFormMonitorRect(Self);
-  finally
-    FSwitchingState := False;
+  target := FullScreenBounds;
+  { On another monitor now: the normal bounds go along when they are not on the new monitor's
+    work area -- moved by the difference of the two monitors' origins. }
+  TyMonitorRectsAt(target, nb, nwa);
+  if not IntersectRect(tmp, FFullScreenRestore, nwa) then
+  begin
+    TyMonitorRectsAt(FFullScreenRestore, ob, owa);
+    OffsetRect(FFullScreenRestore, nb.Left - ob.Left, nb.Top - ob.Top);
   end;
-  if CoversMonitorNow <> FCoversMonitor then ApplyWindowEffects;
+  if not EqualRect(BoundsRect, target) then
+  begin
+    hold := BeginStateSwitch;
+    try
+      BoundsRect := target;
+    finally
+      EndStateSwitch(hold);
+    end;
+    if not hold then ApplyPendingState;
+  end;
+  // what LCL made of it, when that is not the target: not refitted again for the same two
+  FRefitBounds := BoundsRect;
+  FRefitTarget := target;
 end;
 
 procedure TTyForm.CMTyMonitorChanged(var Message: TLMessage);
@@ -2856,8 +3012,7 @@ end;
 function TTyForm.CoversMonitorNow: Boolean;
 {$IFDEF LCLWin32}
 var
-  wr, mr: TRect;
-  mon: TMonitor;
+  wr, mr, wa: TRect;
 {$ENDIF}
 begin
   Result := False;
@@ -2869,9 +3024,7 @@ begin
     contains -- covering the monitor with them, the window does. Whatever the state: a full
     screen covers its monitor too, so one transition flips the answer once. }
   wr := BoundsRect;
-  mon := Screen.MonitorFromRect(wr, mdNearest);
-  if mon = nil then Exit;
-  mr := mon.BoundsRect;
+  TyMonitorRectsAt(wr, mr, wa);
   Result := (wr.Left <= mr.Left) and (wr.Top <= mr.Top)
     and (wr.Right >= mr.Right) and (wr.Bottom >= mr.Bottom);
   {$ENDIF}
@@ -2882,6 +3035,7 @@ function TyFormShowWindow(AForm: TCustomForm; ACmd: Integer; out AShowAs: Intege
 var
   f: TTyForm;
   real: TWindowState;
+  iconic: Boolean;
 {$ENDIF}
 begin
   Result := False;
@@ -2890,17 +3044,42 @@ begin
   if not (AForm is TTyForm) or TyFormIsDesigning(AForm) or TyFormIsEmbedded(AForm) then Exit;
   f := TTyForm(AForm);
   if (f.FEngine = nil) or not f.HandleAllocated then Exit;
+  if (ACmd <> SW_SHOWFULLSCREEN) and (ACmd <> SW_SHOWNORMAL) and (ACmd <> SW_SHOWMAXIMIZED) then Exit;
+  { The form's own show commands come only from a show (FShowingUp) and SetWindowStateTy; any
+    other one of these three is TCustomForm's own WindowState setter (code holding the form as a
+    TForm, SetRestoredBounds, ShowOnTop, TCustomForm.Show's repeat), which has written the state
+    already. }
+  if f.FShowingUp or f.FInSetWindowState then Exit(False);
+  iconic := LCLIntf.IsIconic(f.Handle);
+  if f.FSwitchingState then
+  begin
+    { Asked during a switch (a control's OnResize on the way): the field goes back to what it
+      was, and the state asked for is done once the switch has said its own. }
+    f.SetStateSilently(f.FPreSwitchState);
+    case ACmd of
+      SW_SHOWNORMAL: f.FPendingState := wsNormal;
+      SW_SHOWMAXIMIZED: f.FPendingState := wsMaximized;
+    else
+      f.FPendingState := wsFullScreen;
+    end;
+    f.FHasPendingState := True;
+    AShowAs := -1;
+    Exit(True);
+  end;
   if ACmd = SW_SHOWFULLSCREEN then
   begin
     Result := True;
-    if f.FOwnFullScreen or f.FSwitchingState then
+    if f.FOwnFullScreen then
     begin
-      AShowAs := SW_SHOWNORMAL;   // TCustomForm.Show's repeat; a minimized one comes back
+      { TCustomForm.Show's repeat, or a minimized full screen brought back: the field goes back to
+        wsMinimized first, so that the restore's report tells the change (once). }
+      if iconic then f.SetStateSilently(wsMinimized);
+      AShowAs := SW_SHOWNORMAL;
       Exit;
     end;
-    { TCustomForm's own setter (a TForm reference, SetRestoredBounds) wrote wsFullScreen before
-      it asked: the field goes back to what the window is, and the full screen says it once. }
-    if LCLIntf.IsIconic(f.Handle) then real := wsMinimized
+    { Into the full screen: the field goes back to what the window is, and the full screen says
+      it once. }
+    if iconic then real := wsMinimized
     else if LCLIntf.IsZoomed(f.Handle) or f.FEngine.Maximized then real := wsMaximized
     else real := wsNormal;
     f.SetStateSilently(real);
@@ -2908,18 +3087,15 @@ begin
     AShowAs := -1;
     Exit;
   end;
-  { TCustomForm's own setter asking a full screen for wsNormal / wsMaximized: the form's own show
-    commands come only from a show (FShowingUp), a switch, or SetWindowStateTy, and a minimized
-    window's restore (Application.Restore, ShowOnTop) is the system's to do. }
-  if ((ACmd = SW_SHOWNORMAL) or (ACmd = SW_SHOWMAXIMIZED)) and f.FOwnFullScreen
-     and not f.FSwitchingState and not f.FShowingUp and not f.FInSetWindowState
-     and not LCLIntf.IsIconic(f.Handle) then
-  begin
-    f.SetStateSilently(wsFullScreen);
-    if ACmd = SW_SHOWMAXIMIZED then f.LeaveOwnFullScreen(wsMaximized)
-    else f.LeaveOwnFullScreen(wsNormal);
-    AShowAs := -1;
-    Result := True;
-  end;
+  { wsNormal / wsMaximized asked of a full screen: out of it, told once. A minimized one asked for
+    wsNormal is only the system's restore (Application.Restore, ShowOnTop): it comes back full
+    screen, its report says so. }
+  if not f.FOwnFullScreen then Exit(False);
+  if iconic and (ACmd = SW_SHOWNORMAL) then Exit(False);
+  if iconic then f.SetStateSilently(wsMinimized) else f.SetStateSilently(wsFullScreen);
+  if ACmd = SW_SHOWMAXIMIZED then f.LeaveOwnFullScreen(wsMaximized)
+  else f.LeaveOwnFullScreen(wsNormal);
+  AShowAs := -1;
+  Result := True;
   {$ENDIF}
 end;

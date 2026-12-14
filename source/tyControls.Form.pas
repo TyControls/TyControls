@@ -771,6 +771,13 @@ type
       window effect waits; the switch says the new state once, at its end. }
     FSwitchingState: Boolean;
     FInSetWindowState: Boolean;       // #575: SetWindowStateTy's own show commands: not the LCL setter's
+    FPreSwitchState: TWindowState;    // #575: WindowState when the outermost switch began
+    { #575: a WindowState asked for while a switch was under way, done once the switch has said
+      its own (ApplyPendingState). }
+    FHasPendingState: Boolean;
+    FPendingState: TWindowState;
+    FRefitPosted: Boolean;            // #575: a CM_TYMONITORCHANGED is on its way
+    FRefitBounds, FRefitTarget: TRect;   // #575: what the last refit left and aimed for (no second try)
     FPreFullScreenNative: Boolean;    // #575: the maximize before the full screen was the system's
     FFullScreenPPI: Integer;          // #575: the PPI FFullScreenRestore is at
     FFullScreenAdopted: Boolean;      // #575: entered for a wsFullScreen the form had before its show (no event)
@@ -886,6 +893,18 @@ type
       normal bounds as LCL scales a normal window's). }
     procedure RefitOwnFullScreen;
     procedure CMTyMonitorChanged(var Message: TLMessage); message CM_TYMONITORCHANGED;
+    { #575. A switch begins (True: it is nested in one already) and ends (back to what Begin
+      answered: a nested switch never ends the outer one). }
+    function BeginStateSwitch: Boolean;
+    procedure EndStateSwitch(AHold: Boolean);
+    { #575: the state asked for during the switch that has just ended, if any. }
+    procedure ApplyPendingState;
+    { #575: in its own full screen, a window whose bounds are not what the full screen gives on
+      the monitor it is on now is refitted -- posted, so not inside the bounds change. }
+    procedure QueueRefit;
+    { #575: the bounds the full screen gives on the monitor the window is on now: that monitor's
+      whole rect, held to Constraints as the system's maximize holds a window. }
+    function FullScreenBounds: TRect;
     { #575: a top-level, normal window whose bounds (the visible window, inside its window rect)
       cover its whole monitor (Windows; False elsewhere): it gets the square corners of a
       maximized one. A minimized window keeps the last answer. }
@@ -1342,6 +1361,24 @@ function TyFormIsEmbedded(AForm: TCustomForm): Boolean;
   give the window instead, or -1 for none. False (AShowAs = ACmd) for everything else. Called by
   tyControls.Win32WS; False on every other widgetset. }
 function TyFormShowWindow(AForm: TCustomForm; ACmd: Integer; out AShowAs: Integer): Boolean;
+
+type
+  { #575. TEST SEAM. While Active, the monitors the full screen and the chrome engine's maximize
+    read (TyMonitorRectsAt) are these Count (1 or 2) rects instead of the system's, so a test can
+    give a monitor a taskbar area, a new resolution, or a second monitor. Library code only reads
+    it. }
+  TTyTestMonitors = record
+    Active: Boolean;
+    Count: Integer;
+    Bounds, WorkArea: array[0..1] of TRect;
+  end;
+
+var
+  TyTestMonitors: TTyTestMonitors;
+
+{ #575. The whole rect and the work area of the monitor ARect is on (the one it overlaps most,
+  else the nearest), as the system answers them, or as TyTestMonitors does while it is Active. }
+procedure TyMonitorRectsAt(const ARect: TRect; out ABounds, AWorkArea: TRect);
 
 type
   { What a resize zone AZone px wide, kept as TySetResizeEdges answered, means for the form. }
