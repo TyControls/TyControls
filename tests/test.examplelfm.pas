@@ -13,12 +13,13 @@ unit test.examplelfm;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, test.designregistry;
+  Classes, SysUtils, StrUtils, fpcunit, testregistry, test.designregistry;
 
 type
   TExampleLfmTest = class(TTestCase)
   published
     procedure TestItemIndexComesAfterItems;
+    procedure TestGiteeLinksNameTheMirror;
   end;
 
 implementation
@@ -114,6 +115,68 @@ begin
   finally
     lines.Free;
     files.Free;
+  end;
+end;
+
+{ #552. A link to the Gitee mirror names the mirror, gitee.com/actom/... The sweep that renamed
+  the GitHub repository in every address took the mirror's owner along, and the HTML label
+  example linked a page that is not there. }
+procedure TExampleLfmTest.TestGiteeLinksNameTheMirror;
+const
+  HOST = 'gitee.com/';
+  OWNER = 'actom/';
+var
+  dirs, lines: TStringList;
+  sr: TSearchRec;
+  root, dir, s, bad: string;
+  i, p, scanned, links: Integer;
+begin
+  root := IncludeTrailingPathDelimiter(RepoRoot) + 'examples' + PathDelim;
+  dirs := TStringList.Create;
+  lines := TStringList.Create;
+  bad := '';
+  scanned := 0;
+  links := 0;
+  try
+    if FindFirst(root + '*', faDirectory, sr) = 0 then
+    try
+      repeat
+        if (sr.Name <> '.') and (sr.Name <> '..') and ((sr.Attr and faDirectory) <> 0) then
+          dirs.Add(root + sr.Name);
+      until FindNext(sr) <> 0;
+    finally
+      FindClose(sr);
+    end;
+    for i := 0 to dirs.Count - 1 do
+    begin
+      dir := IncludeTrailingPathDelimiter(dirs[i]);
+      if FindFirst(dir + '*.lfm', faAnyFile, sr) <> 0 then Continue;
+      try
+        repeat
+          Inc(scanned);
+          lines.LoadFromFile(dir + sr.Name);
+          s := lines.Text;
+          p := Pos(HOST, s);
+          while p > 0 do
+          begin
+            Inc(links);
+            if LowerCase(Copy(s, p + Length(HOST), Length(OWNER))) <> OWNER then
+              bad := bad + LineEnding + '  ' + ExtractFileName(dirs[i]) + '/' + sr.Name + ': ' +
+                Copy(s, p, 40);
+            p := PosEx(HOST, s, p + 1);
+          end;
+        until FindNext(sr) <> 0;
+      finally
+        FindClose(sr);
+      end;
+    end;
+    AssertTrue(Format('the sweep must read the example forms, and it read %d', [scanned]),
+      scanned > 20);
+    AssertTrue('and it must meet the link it is about', links > 0);
+    AssertEquals('Gitee links that do not name the mirror:' + LineEnding + bad, '', bad);
+  finally
+    lines.Free;
+    dirs.Free;
   end;
 end;
 

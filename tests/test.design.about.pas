@@ -158,8 +158,9 @@ var
   info: TTyAboutInfo;
 begin
   info := TyDesignAboutInfo;
-  AssertEquals('homepage', TyHomepageUrl, info.Homepage);
-  AssertEquals('issues', TyHomepageUrl + '/issues', info.IssueURL);
+  { #552: the website is the home page; the issues are the repository's, not a path under it. }
+  AssertEquals('homepage', 'https://tycontrols.github.io/', info.Homepage);
+  AssertEquals('issues', 'https://github.com/TyControls/TyControls/issues', info.IssueURL);
   AssertEquals('no support address', '', info.SupportURL);
 end;
 

@@ -578,7 +578,7 @@ begin
   info.Description := rsAboutDesc;
   info.Copyright := 'Copyright (c) 2025-2026 ACTom';
   info.Homepage := TyHomepageUrl;
-  info.IssueURL := TyHomepageUrl + '/issues';
+  info.IssueURL := TyIssuesUrl;
   info.License := rsAboutLicense;
   info.ReleaseNotes := rsAboutNotes;
   info.Credits := rsAboutCredits;

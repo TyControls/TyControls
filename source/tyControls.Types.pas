@@ -157,7 +157,11 @@ const
   // line (kept above every 2.2.x, below 3.0.0); 3.0.0 is now the first official release,
   // shipping first as 3.0.0-Beta.
   TyVersion     = '3.0.5';
-  TyHomepageUrl = 'https://github.com/TyControls/TyControls';
+  // #552: the website is the home page. The repository and its issues have addresses of their
+  // own -- an issue link is not a path under the home page.
+  TyHomepageUrl   = 'https://tycontrols.github.io/';
+  TyRepositoryUrl = 'https://github.com/TyControls/TyControls';
+  TyIssuesUrl     = TyRepositoryUrl + '/issues';
 
   // The same version as numbers code can compare (#206), built the way LCL builds
   // lcl_fullversion: 3.0.5 is 3000500. A project tells versions apart with

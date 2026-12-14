@@ -2,7 +2,7 @@
 
 A custom-drawn component library for Lazarus. All 165 controls are rendered with BGRABitmap and styled by `.tycss` text themes, so your UI looks exactly the same on Windows, Linux, and macOS.
 
-> **中文:** [README.md](README.md) · **Changelog:** [CHANGELOG.en.md](CHANGELOG.en.md)
+> [中文](README.md) · [Website](https://tycontrols.github.io/) · [GitHub](https://github.com/TyControls/TyControls) · [Changelog](CHANGELOG.en.md)
 
 ![Ant Design Pro layout example](docs/images/antd-antdesign.png)
 

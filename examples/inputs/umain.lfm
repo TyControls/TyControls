@@ -128,7 +128,7 @@ object MainForm: TMainForm
       Height = 28
       Top = 272
       Width = 180
-      Text = 'https://github.com/TyControls/TyControls'
+      Text = 'https://tycontrols.github.io/'
     end
     object L7: TTyLabel
       Left = 24

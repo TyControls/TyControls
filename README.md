@@ -2,7 +2,7 @@
 
 Lazarus 自绘控件库。165 个控件全部由 BGRABitmap 绘制,外观由 `.tycss` 文本主题统一控制,在 Windows、Linux、macOS 上显示效果完全一致。
 
-> **English:** [README.en.md](README.en.md) · **更新日志:** [CHANGELOG.md](CHANGELOG.md)
+> [English](README.en.md) · [官网](https://tycontrols.github.io/) · [GitHub](https://github.com/TyControls/TyControls) · [更新日志](CHANGELOG.md)
 
 ![Ant Design Pro 布局示例](docs/images/antd-antdesign.png)
 

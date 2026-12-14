@@ -444,7 +444,7 @@ begin
     // Informational only (read-only content): pop the library's own read-only About dialog; leave ARow.Value unchanged.
     TyShowAbout(rsVleAbout, rsAboutTitle, 'v' + TyVersion,
       rsAboutDesc, '© 2026 ACTom', 'MIT License',
-      'https://github.com/TyControls/TyControls')
+      TyHomepageUrl)
   else
   begin
     // Pop the [library's own] path dialog (not the native one), then write the result back into ARow.Value (which updates the display).
