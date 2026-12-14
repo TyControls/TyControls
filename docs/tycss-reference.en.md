@@ -204,6 +204,7 @@ and text controls to reference. They are ordinary `--` variables and theme autho
 | `--paper-ink` | `#000000` | "Automatic" text in the document look, and automatic table borders; the control's own font colour (`Font.Color`) wins when set; an ink with poor contrast against the paper is drawn in its opposite (text stays readable on dark paper); the caret and the column-drag line take the colour automatic text gets on the paper. The page setup dialog's preview draws its lines of text and the sheet's shadow in it, faded (the sheet's edge in `--border`, the margins in `--accent`) |
 | `--paper-selection` | `alpha(var(--accent), 0.30)` | The document look's selection ground |
 | `--paper-link` | `#0563C1` | "Automatic" links in the document look; change it too for dark paper |
+| `--caption-ink-inactive` | none (not in the base layer) | The colour of the caption text and the caption button glyphs of an inactive window (§4.3 `:inactive`). The win10, adwaita, breeze and ubuntu skins define it (the caption ink at 60% opacity) and use it in `TyTitleBar:inactive` and `TyCaptionButton:inactive`; with those skins, change it to make the dimming lighter or darker |
 
 ```css
 :root {
@@ -910,7 +911,9 @@ A control computes its current state set on every repaint:
   bar (a menu bar, tabs) do not. A `TTyForm` embedded in another form follows the top-level `TTyForm` it sits in, and is
   never inactive when that one is a plain `TForm`. Disabled wins: a window that is both disabled and deactivated carries
   `disabled` only. The built-in skins that mimic an operating system (win10, win11, macos, adwaita, breeze, ubuntu,
-  fluent) dim the caption text of an inactive window; the other themes have no such rule and look as before. In a theme
+  fluent) dim the caption text and the caption button glyphs of an inactive window (win10, adwaita, breeze and ubuntu
+  take the colour from the token `--caption-ink-inactive`, see §3.3); the other themes have no such rule and look as
+  before. In a theme
   of your own: `TyTitleBar:inactive { color: #8A8A8A; }` and `TyCaptionButton:inactive { color: #8A8A8A; }`.
   `TyForm:inactive` works too, but it makes the form repaint its background on every window switch; usually only the
   title bar is styled.
@@ -1077,9 +1080,9 @@ A typeKey with no registered parent works as before: it gets only the rules a th
 
 The engine recognizes 24 properties (plus `background-color` as an alias of `background`); every other property name is
 silently ignored. This section covers the 16 general-purpose ones. The other 8 are window-chrome / material properties this
-manual does not yet cover individually (`render-style` is covered in §9 item 17; `window-shadow` and `window-frame` in [ttyform.md](controls/ttyform.md) §8; for the rest,
-`background-size`, `background-blur`, `glass-blur`, `glass-tint`, and
-`background-under-titlebar`, the source `TyApplyDeclaration` is currently the reference).
+manual does not yet cover individually (`render-style` is covered in §9 item 17; `window-shadow` and `window-frame` in [ttyform.md](controls/ttyform.md) §8;
+`background-under-titlebar` in §5.2.1; for the rest, `background-size`, `background-blur`, `glass-blur` and `glass-tint`,
+the source `TyApplyDeclaration` is currently the reference).
 All lengths are **logical pixels** (96 DPI baseline), scaled to the control's actual DPI when drawing.
 A length may be written `6px` or bare `6` (the `px` suffix is optional), or as `var(--x)` / bare `--x`.
 
@@ -1125,6 +1128,33 @@ background-image: url(<path>) slice(<top> <right> <bottom> <left>) [repeat] ;
 
 ```css
 TyPanel { background-image: url(assets/panel.png) slice(8 8 8 8); }
+```
+
+#### 5.2.1 `background-under-titlebar` — the form's picture under the title bar
+
+```
+background-under-titlebar: true | false ;
+```
+
+Meaningful on `TyForm` only (in a theme's `TyForm` rule or in the form's `StyleOverride`); the default is `false`.
+When the form has a picture background, whether the controls in its title bar (a theme switcher, buttons) show the
+form's picture goes by these rules:
+
+- the form's rule says `background-under-titlebar: true`: they show the picture, whatever the title bar's own background;
+- the title bar's own background does not cover it (none, `transparent`, or translucent): they show the picture too, no
+  switch needed. So `TyTitleBar { background: transparent; }` is enough;
+- the bar has an opaque background and the switch is off: the picture stays out of the title bar, and a transparent
+  caption button on it shows the bar's colour.
+
+A gradient or solid form background does not need it: under a transparent title bar is the form's background. It works
+in the designer too.
+
+```css
+TyForm {
+  background-image: url(assets/background.jpg);
+  background-size: cover;
+  background-under-titlebar: true;
+}
 ```
 
 ### 5.3 `color` — foreground / text color
@@ -1551,7 +1581,7 @@ entry, and covers every stylesheet under `themes/` and `examples/classic/theming
 
 | typeKey | What it paints | Resolved by | States / variants |
 |---|---|---|---|
-| `TyForm` | Form background; written into the form's `Color` via `ApplyChromeTheme`. Built-in `background: var(--form-bg)`, slightly darker than content surfaces. Window corners (`border-radius`), shadow (`window-shadow`) and, on Windows, the system frame (`window-frame`: `auto` / `system`): see [ttyform.md](controls/ttyform.md) §8. On macOS the system draws the window's corners and `border-radius` has no effect there; `window-shadow` still applies | `TTyForm` | — |
+| `TyForm` | Form background. The form resolves it itself (with the global default controller when it has no `Controller`) and follows a theme change by itself; its LCL `Color` follows it (a solid background gives that colour, a gradient or picture the colour at its centre), only while `Color` is `clDefault` or still the value the theme gave last, and the theme's colour is not written to the `.lfm`; `Font.Color` is left alone. `TTyDialog` resolves with the variant `.dialog` after the user's variants (`TyForm.dialog { }`). Built-in `background: var(--form-bg)`, slightly darker than content surfaces. Window corners (`border-radius`), shadow (`window-shadow`) and, on Windows, the system frame (`window-frame`: `auto` / `system`): see [ttyform.md](controls/ttyform.md) §8. On macOS the system draws the window's corners and `border-radius` has no effect there; `window-shadow` still applies | `TTyForm` | `:inactive`, `:disabled`; variant `.dialog` (`TTyDialog`) |
 | `TyFormSurface` | **Deliberately undefined** (§8.4) | `TTyFormSurface` (only in forms written for 3.x; deprecated) | — |
 | `TyFrame` | **Deliberately undefined** (§8.4) | `TTyFrame` | — |
 | `TyTitleBar` | The self-drawn title bar strip (shares one rule block with `TyRibbonQuickAccess`; `:inactive` is the title bar's only) | `TTyTitleBar` | `:inactive` (the OS-mimic skins) |

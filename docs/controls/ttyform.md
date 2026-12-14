@@ -85,7 +85,10 @@ TTyChromeEngine（由 TTyForm 拥有/释放）     // 与窗体无关的窗口�
 
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `TitleHeight` | `Integer` | `32` | 标题栏高度（逻辑像素）。写入时重新布局顶部条带（`TitleBar.Height`）。 |
+| `Controller` | `TTyCustomStyleController` | `nil` | 窗体用的样式控制器。不设也行：嵌在别的控件里时用宿主的，否则用全局的 `TyDefaultController`。窗体上没设控制器的控件跟着窗体走。见 §7。 |
+| `StyleClass` | `string` | `''` | 窗体的变体，空格分隔，和控件的 `StyleClass` 一样：写 `'tool'`，主题里的 `TyForm.tool { }` 就对这个窗体生效。见 §7。 |
+| `StyleOverride` | `string` | `''` | 只给这个窗体的样式声明，叠在主题之上。见 §8「运行时按窗覆盖」。 |
+| `TitleHeight` | `Integer` | 跟主题 | 主标题栏的高度（逻辑像素）。不设时跟主题和密度走（经典密度 32，现代密度取 `--titlebar-height`），这个高度不写进 `.lfm`。设成大于 0 的数就固定下来，写进 `.lfm`，换主题也不变；设成 0（或负数）又跟主题走。见 §6「标题栏高度」。 |
 | `BorderIcons` | `TBorderIcons` | `[biSystemMenu, biMinimize, biMaximize]` | 决定窗口**提供**哪些标题栏按钮：`biSystemMenu`→关闭、`biMinimize`→最小化、`biMaximize`→最大化（仅当 `Resizable`）。变更时即时同步到关联的标题栏。标题栏自己的 `ShowMinimize`/`ShowMaximize`/`ShowClose` 是另一道门：按钮只在两边都允许时显示，这里的同步不覆盖它们。 |
 | `Resizable` | `Boolean` | `True` | 是否允许边缘拖拽缩放；同时门控最大化按钮（`False` 时即使含 `biMaximize` 也隐藏最大化）。 |
 | `BorderStyle` | `TFormBorderStyle` | `bsNone` | 窗口本身永远无边框、自绘窗框；4.0 起 `BorderStyle` 决定这个窗框提供什么，照 VCL 的边框样式（见 §4.1）。`bsNone` 是到目前为止所有 `TTyForm` 存的值，行为不变。 |
@@ -141,19 +144,20 @@ VCL 窗体靠 `BorderStyle` 定能不能拉大小、有没有最小化最大化�
 
 #### `procedure ApplyChromeTheme(AController: TTyCustomStyleController)`
 
-从 `TyForm` 主题令牌解析窗体背景：调用 `AController.Model.ResolveStyle('TyForm', '', [])`，若解析出 `tpBackground` 且为纯色（`tfkSolid`），将该颜色赋给窗体 `Color`/背景。用于让无边框窗体的背景与主题保持一致（遵守"视觉由主题令牌驱动"的硬性原则——背景不在控件代码里写死）。
+把 `AController` 设成窗体的 `Controller`（标题栏和标题栏按钮也一起设上），然后按它重新给窗体上主题。
 
-通常在窗体的 `OnCreate`/`OnShow` 中、加载主题后调用一次：
+4.0 起一般用不着它了：窗体自己会跟着控制器走，换主题、换明暗、换强调色、换密度，窗体的背景、颜色、标题栏高度、窗口效果都会自己更新（见 §7）。想让窗体用某个控制器，直接设 `Controller`（在对象检查器里设，或者 `Controller := StyleCtrl;`）就行：
 
 ```pascal
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
   StyleCtrl := TTyStyleController.Create(Self);
   StyleCtrl.LoadThemeCss(GetThemesDir + 'light.tycss');
-  ApplyChromeTheme(StyleCtrl);     // 背景取自 TyForm 主题令牌
-  TitleBar.Caption := Caption;     // 同步窗体标题到标题栏
+  Controller := StyleCtrl;         // 窗体和上面的控件都用它，以后换主题也跟着
 end;
 ```
+
+为兼容旧代码，这个方法保留，行为也没变：照样设 `Controller`。换完主题再调它，什么都没变的话只是把颜色和标题栏高度重新给一遍，开销可以忽略；所以旧程序每次换主题后都调一次也没关系，删掉也不影响显示。
 
 ### 标题栏系统按钮的行为接线
 
@@ -185,10 +189,24 @@ macOS 上默认显示的是窗口自己的红黄绿按钮（`TTyTitleBar.MacTraf
 
 ## 6. 设计期行为（重要）
 
-`TTyForm` 在 Lazarus 设计器中是**布局级 WYSIWYG**：
+`TTyForm` 在 Lazarus 设计器里看到的就是运行时的样子：
 
-- **几何/布局是真实的**——标题栏占据顶部条带；你拖到窗体上的控件在设计期就位于条带**下方**，与运行期一致。这正是用 `TTyForm` 取代控制器方案的核心收益。
-- **标题栏皮肤在设计期是未换肤（unthemed）的**——和**所有**其它 tyControl 一样，设计器没有运行期主题上下文，因此标题栏的自绘**皮肤**在设计期以内置默认外观呈现，而非你运行时加载的 `.tycss` 主题。**这不是 bug**，请勿把设计期未换肤的标题栏当成缺陷。
+- **几何/布局是真实的**——标题栏占据顶部条带；你拖到窗体上的控件在设计期就位于条带**下方**，与运行期一致。
+- **窗体背景照主题画。** 设计器里窗体画的是它的主题背景（纯色、渐变、图片都画），`StyleOverride` 也算，在对象检查器里改了马上就能看到；画法和运行时一样，用的是同一份缓存的背景图。背景不会画到窗体上的控件上面。`OnPaint` 在设计器里不触发。
+- **用的是设计期解析到的主题。** 设计器里没有运行时代码加载的主题（`OnCreate` 里的 `ThemeName := ...` 不会执行），窗体和控件用的是它们在设计期能找到的控制器：没设 `Controller` 时是全局默认控制器，也就是内置默认主题。想在设计器里预览别的样子，在窗体上放一个 `TTyStyleController`，设好它的 `StyleOverride`、`Mode`、`Density`，再把窗体的 `Controller` 设成它——现代风格的示例（`examples/modern`）都是这样做的（`PreviewTheme`）。
+- **窗体的 `Color` 也照主题给**，和运行时同一条规则（见 §7「窗体的 `Color`」），所以放在窗体上的普通 LCL 控件在设计器里的颜色也对。这个颜色不写进 `.lfm`。
+- **失去激活的样子（`:inactive`）设计器里没有**，窗体和标题栏总是按激活的样子画。
+- **出了问题可以关掉。** 万一某个版本的设计器里背景画得不对，在设计期包里（或任何在 IDE 里加载的单元的初始化段里）设 `TyFormDesignBackground := False`（`tyControls.Form` 单元里的全局变量，默认 `True`），设计器就回到以前的画法：只用窗体的 LCL `Color` 擦底。
+
+### 标题栏高度
+
+主标题栏（窗体的 `TitleBar`，在顶部的那一条）的高度归窗体管：
+
+- 没设 `TitleHeight` 时，高度跟主题和密度走，设计器里显示的也是运行时的高度。这个高度是推出来的，不写进 `.lfm`，以后换主题、换密度它会跟着变。
+- 要固定高度，设窗体的 `TitleHeight`（大于 0，逻辑像素）：写进 `.lfm`，换主题也不变。设回 0 又跟主题走。
+- 在设计器里拖标题栏改它的高度**不算固定**：松手后弹回主题给的高度。要改高度请设 `TitleHeight`。
+- 别的标题栏（副标题栏、不在顶部的）照旧把自己的 `Height` 写进 `.lfm`。
+- 旧窗体 `.lfm` 里标题栏写着的 `Height = 32` 之类不算固定，读进来后照主题的高度显示；只有 `TitleHeight` 写在 `.lfm` 里才固定。
 
 > **流式化（streaming）说明：** 标题栏来自 `.lfm`，不是构造函数创建的。这一点很要紧：
 > **`.lfm` 必须显式写 `TitleBar = <标题栏名字>`**——那是一个关联属性，不写则窗体没有标题栏可拖，
@@ -197,7 +215,94 @@ macOS 上默认显示的是窗口自己的红黄绿按钮（`TTyTitleBar.MacTraf
 
 ## 7. 状态与主题
 
-`TTyForm` 自身的窗体背景来自 `TyForm` 主题令牌（经 `ApplyChromeTheme` 应用）。其两个子组件各有自己的 typeKey 与主题规则：
+窗体和 Ty 控件一样参与主题：它的 typeKey 是 `TyForm`，背景、窗口圆角、阴影等都从 `TyForm` 规则解析，再叠上自己的 `StyleOverride`。
+
+### 用哪个控制器
+
+- 设了 `Controller` 就用它；没设时，嵌在别的控件里的窗体用宿主的控制器（见 §9），顶层窗体用全局的 `TyDefaultController`。所以不设 `Controller` 的窗体画的也是主题背景。
+- 窗体上没设 `Controller` 的 Ty 控件跟着窗体用同一个控制器。
+- 窗体一直登记在它所用的控制器上：换主题、切明暗、改强调色、换密度、热重载主题文件、跟随系统明暗时系统切换了，窗体都自己更新——背景、`Color`、标题栏的高度和颜色、窗口圆角和阴影、Windows 上的窗框都跟着变，不用再调 `ApplyChromeTheme`。
+- 控制器跟随系统（`Follow = tfFollowSystem`）时，窗体每 0.75 秒查一次系统的明暗和强调色，没设 `Controller` 的窗体也一样（用的是全局默认控制器的设置）。设计器里不查。
+
+### `StyleClass` 和对话框的 `dialog` 变体
+
+窗体的 `StyleClass` 和控件的一样，是空格分隔的变体名，主题里用 `TyForm.变体名 { }` 写：
+
+```css
+TyForm.tool { background: var(--surface); }
+```
+
+`TTyDialog`（库里的对话框窗体，见 [dialogs.md](dialogs.md)）在你写的变体之后自动加上 `dialog`，所以主题可以单独给对话框写 `TyForm.dialog { }`。主题没写这条时，对话框和普通窗体一样。
+
+派生类要让窗体按自己的规则带变体，重写受保护的 `StyleClasses` 函数（默认返回 `StyleClass`，`TTyDialog` 在后面加 `dialog`）；返回值在 `StyleClass` 之外的原因下变了，调用 `StyleClassesChanged`，窗体按新的变体重新上主题。
+
+### 失去激活的窗口：`:inactive`
+
+顶层 `TTyForm` 的窗口不是当前激活的窗口时（用户切到了别的窗口或别的程序），窗体解析成 `:inactive` 状态，它的所有标题栏和标题栏按钮也一样；嵌在别的窗体里的 `TTyForm` 跟着它所在的顶层窗体走。设计器里永远不算失去激活；从没激活过的窗体（比如离屏绘制）也不算。禁用的窗体只带 `:disabled`。
+
+层叠时 `:inactive` 排在其他状态前面（inactive → selected → hover → focus → active → disabled，后面的胜），所以失去激活的窗口里，指针移到标题栏按钮上照样显示 `:hover` 的样子。
+
+仿操作系统的内置皮肤（win10、win11、macos、adwaita、breeze、ubuntu、fluent）会把失去激活的窗口的标题文字和标题栏按钮的图标调暗，其中 win10、adwaita、breeze、ubuntu 用的颜色是令牌 `--caption-ink-inactive`，改它就能调深浅。别的主题没有 `:inactive` 规则，看上去和以前一样。自己的主题这样写：
+
+```css
+TyTitleBar:inactive      { color: #8A8A8A; }
+TyCaptionButton:inactive { color: #8A8A8A; }
+```
+
+`TyForm:inactive` 也能写，但窗体每次切换激活都要重画背景，一般只调标题栏。
+
+### 窗体的 `Color`
+
+窗体画的背景是主题给的，LCL 的 `Color` 另外跟着它走，放在窗体上的普通 LCL 控件（`ParentColor = True` 时）就不会露出系统灰：
+
+- 主题背景是纯色时，`Color` 就是这个颜色；是渐变或图片时，取窗体中心那一点的颜色。
+- 只在 `Color` 还是 `clDefault`、或者还是主题上次给的颜色时才跟。你在代码里或 `.lfm` 里设过的 `Color` 归你：保留，照常写进 `.lfm`。主题给的颜色不写进 `.lfm`。
+- 把 `Color` 设回 `clDefault`，马上又是主题的颜色。
+- 主题给窗体的规则里没有背景时，主题给过的颜色退回 `clDefault`。
+- 设计器里也是这条规则。
+
+**想让窗体固定一个颜色**，最好写在样式里，背景和 `Color` 就都是它：
+
+```pascal
+Form1.StyleOverride := 'background: #F4F1EA;';
+```
+
+只设 `Color` 不够：窗体画的仍是主题背景，`Color` 只影响放在上面的普通 LCL 控件。
+
+**透出窗体背景的普通控件。** `TGroupBox`、`ParentBackground = True` 的面板、复选框这类控件，`ParentColor = True` 时画的是父控件的背景。LCL 给它们的父控件设 `Color` 时会顺手关掉 `ParentBackground`；主题化的 `TTyForm` 给自己设颜色时不会，所以它们透出的是窗体真正画出来的渐变或图片，不是一块平色。运行时和设计器里都是这样。你自己设过 `Color` 的窗体，照 LCL 原来的规矩。
+
+**普通 LCL 控件的字体颜色不跟主题。** 窗体只给自己的 `Color` 上主题，`Font.Color` 不动：`TEdit`、`TMemo`、`TComboBox` 这类控件通过 `ParentFont` 继承窗体的字体，底色却一直是系统的 `clWindow`，深色主题的浅色字放在上面就看不清了。要给普通 LCL 控件整体上主题（底色和字一起），用 [`TTyNativeStyler`](nativestyler.md)。
+
+### 派生类：重新上主题时做点别的
+
+窗体每次重新上主题（换主题、换控制器、改 `StyleOverride` / `StyleClass`）都调用一次受保护的虚方法 `ChromeThemeChanged`；只是状态变了（失去激活、禁用）不调它，只重新给状态影响到的部分。派生类要在这时跟着改点东西，重写它并调用 `inherited`。不叫 `ThemeChanged` 是有意的：很多程序在自己的窗体上已经有一个叫 `ThemeChanged` 的方法（比如控制器的变更监听），同名会把它遮住。
+
+### 背景图延伸到标题栏下面
+
+窗体用图片背景时，标题栏默认盖着自己的底色，图片从标题栏下面开始。要让图片一直铺到窗口顶上、标题栏里的控件也透出图片，让标题栏不画底色就行：
+
+```css
+TyForm     { background-image: url(assets/background.jpg); background-size: cover; }
+TyTitleBar { background: transparent; }
+```
+
+- 标题栏没有背景、背景是 `transparent` 或半透明时，标题栏里的控件（主题切换框、按钮等）都透出窗体的图片。
+- 标题栏的背景要保留，也可以在窗体的规则里写 `background-under-titlebar: true`，标题栏里的控件同样透出图片。
+- 标题栏背景不透明、又没有这个开关时，图片不进标题栏，标题栏上透明的按钮显示的是标题栏的颜色。
+- 窗体背景是渐变或纯色时，透明的标题栏下面直接就是窗体的背景，不需要开关。
+- 写在窗体的 `StyleOverride` 里也行（`Form1.StyleOverride := 'background-under-titlebar: true;'`），设计器里也看得到。
+
+### 从 3.x 升级
+
+下面这些是 4.0 里看得见的变化：
+
+1. **没设 `Controller` 的顶层窗体也画主题背景**（全局默认控制器的），不再是 LCL 的 `Color`。窗体要保持某个颜色，写 `StyleOverride := 'background: #RRGGBB;'`。
+2. **换主题时窗体自己更新**（标题栏高度、颜色、窗口效果）。以前靠"换主题后不调 `ApplyChromeTheme`"来保留旧窗框的程序，现在会跟着变。
+3. **`TTyState` 多了一个成员 `tysInactive`**（排在最后）。对它写 `case` 又没有 `else` 的代码，编译时会多一条警告。
+4. **`TTyDialog` 在 `TyForm` 之后还解析 `TyForm.dialog`。** 主题里本来就有 `.dialog` 变体规则的，会作用到对话框上。
+5. **标题栏的高度不再写进 `.lfm`**（除非设了 `TitleHeight`），设计器里显示的就是运行时的高度。
+
+各子组件有自己的 typeKey 与主题规则：
 
 | typeKey | 子组件 | 内置默认 |
 |---------|--------|----------|
@@ -205,7 +310,7 @@ macOS 上默认显示的是窗口自己的红黄绿按钮（`TTyTitleBar.MacTraf
 | `TyFormSurface` | 3.x 窗体的 `Surface`（`TTyFormSurface`，已废弃） | **随库主题刻意不定义**——`Surface` 画的就是窗体自己的主题背景（`TyForm` 令牌），它自身不该再叠一层表面色。见 [tycss-reference §8.4](../tycss-reference.md) |
 | `TyCaptionButton` | 标题栏系统按钮 | 透明背景，hover/active 着色；`close` 变体 hover 变红 —— 详见 [captionbutton.md](captionbutton.md) |
 
-`TyForm` 令牌在内置主题中为 `background: darken(--surface, 4%)`（窗体背景）。
+内置基础层的 `TyForm` 规则是 `background: var(--form-bg)`（比内容表面略深）。
 
 ## 8. 窗口圆角与原生投影阴影
 
@@ -230,7 +335,7 @@ Form1.StyleOverride := 'window-shadow: false; border-radius: 0;';  // 本窗关�
 Form1.StyleOverride := '';                                         // 恢复主题默认
 ```
 
-覆盖会到达窗体背景绘制、玻璃底图重建、标题栏回退色、`ThemedBgColor` 与 OS 窗口特效的**全部**消费点。注意：主题化背景绘制仍遵守既有规则（仅在赋了 `Controller` 时绘制）；OS 阴影/圆角路径无 Controller 时也生效（走内置默认控制器）。
+覆盖会到达窗体背景绘制、玻璃底图重建、标题栏回退色、窗体的 `Color`、窗体上控件透出的背景与 OS 窗口特效的**全部**消费点，设没设 `Controller` 都一样（没设时叠在全局默认控制器的主题上）。
 
 ### 8.1 颜色键：`TransparentColor`（4.0）
 
@@ -272,7 +377,7 @@ Form1.TransparentColor := True;                    // 只剩上面的控件和�
 - **半径映射：** Win11 的 DWM 只接受枚举（round≈8px / small≈4px / none），无法精确到任意像素，`border-radius` 据此映射到 round/small。macOS 的圆角由系统决定，不读 `border-radius`。
 - **阴影开关的真实机制（Windows）：** 可缩放的 `TTyForm` 是 `WS_CAPTION|WS_THICKFRAME` 窗口，其阴影是 DWM 为"有窗框的窗口"画的**标准窗框阴影**，与 `DwmExtendFrameIntoClientArea` 的 margins 完全无关——这正是 3.0-alpha 里 `window-shadow: false` 曾经完全无效的根因（margins 清零根本删不掉标准阴影）。现在关阴影 = `DWMWA_NCRENDERING_POLICY := DISABLED`（per-window 关掉 DWM 非客户区渲染）；同时由于关渲染后留给系统的窗框带会被旧式 GDI 画成一圈经典残框，`WM_NCCALCSIZE` 在关阴影期间改为**全窗框吞并**（client = 整个窗口矩形），残框带不复存在。关阴影后，窗口边缘照样能拖动缩放：拖边区里的子窗口把鼠标让给窗体（见上面的"Windows 上的窗口外框"）。开阴影 = `ENABLED`（显式设置，同一 HWND 上可反复实时翻转）；`ENABLED` 而非默认值还顺带修好了固定尺寸窗口（`WS_POPUP`）从未有过阴影的老缺口——弹出式窗框不渲染非客户区，玻璃扩展在默认策略下是死的。
 - **最大化变方角：** 最大化时圆角自动关闭（否则四角会露出桌面），还原时恢复——由 chrome 引擎的 `ToggleMaximize` 触发重新应用。
-- **应用时机：** 首次显示（`DoShow`）、`Loaded`、主题切换（`ApplyChromeTheme`）、`StyleOverride` 赋值、最大化/还原时各应用一次。半径为逻辑像素，故 DPI 变化无需重新应用。
+- **应用时机：** 首次显示（`DoShow`）、`Loaded`、主题切换（窗体自己跟着控制器）、`StyleOverride` 赋值、最大化/还原时各应用一次。半径为逻辑像素，故 DPI 变化无需重新应用。
 - **架构隔离：** 窗体只调 `TyApplyWindowEffects` 一个入口。Windows 的 DWM 代码在 `tyControls.WindowEffects`；macOS 的代码在 `tyControls.CocoaWS`，经 `tyControls.PlatformWS` 的门面调用（`TyApplyWindowAppearance`）。Linux 各 widgetset 留有 widgetset-aware 扩展口（Qt 透明窗 + 自绘抗锯齿圆角 + 自定义阴影是未来最有希望的路径）。
 
 ### Windows 上的窗口外框（`window-frame`）
@@ -416,9 +521,9 @@ end;
 1. **唯一自绘窗框路径：** 自绘窗框只通过继承 `TTyForm` 获得；普通 `TForm` 是原生（无窗框）路径。不存在"把窗框挂到既有 `TForm` 上"的控制器（旧 `TTyFormChrome` 已移除）。
 2. **控件直接放在窗体上：** 图形控件（`TTyLabel` / `TTyShape` 等）也一样。3.x 带 `Surface` 的窗体见「从 3.x 过来」。
 3. **标题文本独立：** `TitleBar.Caption` 与窗体 `Caption` 是独立属性；修改窗体 `Caption` 不会自动更新标题栏，需手动 `TitleBar.Caption := Caption`。
-4. **背景来自主题：** 用 `ApplyChromeTheme` 让窗体背景取自 `TyForm` 令牌，不要在代码里写死颜色。
+4. **背景来自主题：** 窗体背景取自 `TyForm` 规则，不用另外调用什么；要固定颜色写 `StyleOverride := 'background: ...'`，不要只设 `Color`（见 §7「窗体的 `Color`」）。
 5. **缩放最小尺寸：** 边缘缩放硬编码最小宽度 80px、高度 60px（在引擎中），不可经属性配置。
-6. **设计期标题栏皮肤未换肤：** 见第 6 节——这是 tyControls 全库一致的设计期行为，不是缺陷。
+6. **设计期用的是设计期的主题：** 运行时代码加载的主题设计器里看不到；要预览，给窗体设一个放在窗体上的控制器。见第 6 节。
 7. **最大化避让任务栏：** 引擎 `ToggleMaximize` 使用当前显示器工作区（`Screen.MonitorFromWindow(...).WorkareaRect`），最大化窗口自然避让任务栏。
 8. **原生窗口行为：** Windows Aero Snap（贴边平铺 + 拖到顶端最大化）**已实现**——标题栏拖拽交给系统的原生标题栏移动循环，窗口样式也换成 shell 认可的普通顶层窗口样式；系统自己发起的最大化（Aero Snap / Win+↑ / 任务栏菜单）会被窗框采纳，最大化后仍可拖动（拖动即还原并继续跟随鼠标）。Vista/Win7 与固定尺寸（`Resizable := False`）窗口不参与。Windows DWM 原生投影阴影与圆角**已实现**（见第 8 节「窗口圆角与原生投影阴影」）。
 9. **设计期 `WindowState = wsMaximized` 走引擎最大化：** `.lfm` 里（或显示前代码里）设的 `wsMaximized`，首次显示时由窗框交给引擎的工作区最大化——和标题栏最大化按钮同一条路：避让任务栏、记住还原矩形、按钮变还原、圆角变方角。widgetset 显示窗口的那一刻，`WindowState` 暂时是 `wsNormal`——不然它会对一个无边框 `WS_POPUP` 窗口发 `SW_SHOWMAXIMIZED`：Windows 上铺满整个显示器、连任务栏一起盖住，GTK/Qt 的窗口管理器则直接忽略。窗口显示出来后 `WindowState` 回到 `wsMaximized`，不触发 `OnWindowStateChange`（它一直是最大化的）。`Resizable = False` 的窗口照旧不最大化（与按钮规则一致），只复位成 `wsNormal`；设计器里不动这个值。

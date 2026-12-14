@@ -61,7 +61,7 @@ Controller.ThemeName := 'dracula';
 >
 > 现在由 `TestNoOpDarkThemesAreModeInvariant` 兜住,而且**不需要任何阈值**——这正是它值得存在的原因:一套主题的深色表面如果解析出来是浅的,它就已经声明了 dark 是 no-op,那 no-op 就必须是彻底的。于是逐键比较两个模式的解析结果,**背景 + 边框 + 文字色**三样(种子喂的正是这三样)全部要求相等。真去深色的主题根本走不到这个比较;声明什么都不做的主题也就没什么可解释的。今天走到这个分支的是 classic / showcase / xp 三套。
 
-> **"只画底色"的键必须有值。** 上面那套断言默认对**透明**表面宽容——透明是合法样式(如 base 的 TyGroupBox),跳过即可。但有一类控件**除了自己解析出来的底色什么都不画**(`TTyScrollContent` 就是:`Paint` 只做一次 `FillBackground`,还包在 `if tpBackground in S.Present` 里)。对这类键,"解析不到"不是"透明样式",而是**屏幕上留着宿主未主题化的擦除色**——而 `TTyForm.ApplyChromeTheme` 只为**纯色**窗体底重新播种那个擦除色,所以渐变底皮肤(aero)会把一块陈旧的浅灰留在那儿:暗色模式下就是一圈**亮斑**。这类键登记在 `cMustPaintKeys` 里,改用**不透明下限**而不是宽容跳过。`TyScrollContent` 正是因此加入的——它此前在**任何一层都没有规则**,于是滚动井的视口一个像素都不画。新增"只画底色"的控件时,记得把它的键一并登进这张表。
+> **"只画底色"的键必须有值。** 上面那套断言默认对**透明**表面宽容——透明是合法样式(如 base 的 TyGroupBox),跳过即可。但有一类控件**除了自己解析出来的底色什么都不画**(`TTyScrollContent` 就是:`Paint` 只做一次 `FillBackground`,还包在 `if tpBackground in S.Present` 里)。对这类键,"解析不到"不是"透明样式",而是**屏幕上留着宿主未主题化的擦除色**——窗体把那个擦除色(它的 `Color`)跟着主题背景走:纯色底就是这个颜色，渐变或图片底只能取中心点的**一个平色**。以前它只为纯色底重新播种，渐变底皮肤(aero)会把一块陈旧的浅灰留在那儿，暗色模式下就是一圈**亮斑**;现在虽然换成了渐变中心色，那仍是一块和周围渐变对不上的平色。这类键登记在 `cMustPaintKeys` 里,改用**不透明下限**而不是宽容跳过。`TyScrollContent` 正是因此加入的——它此前在**任何一层都没有规则**,于是滚动井的视口一个像素都不画。新增"只画底色"的控件时,记得把它的键一并登进这张表。
 
 另一道守卫管**借来的 typeKey**:几十个从别的控件拆分出来的键(TyCoolBar/TyControlBar→TyPanel、TyListView→TyTreeView 等)被 `tests/test.themes.pas` 钉死为在每套出厂主题里与其 donor 逐字节同解析,防止皮肤**无意间**分叉它们。想让某个键**有意**走自己的样式,唯一通路是在该文件的 `ALIAS_EXEMPTIONS` 表登记(主题, 键, 理由)——理由必填,守卫失败时会连表带扩展方法一起打印;aero 的 rebar(TyCoolBar/TyControlBar 改走 `--chrome-bar-bg` 命令带)是首个案例。
 

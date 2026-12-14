@@ -22,7 +22,7 @@
 | `Chrome.OnMinimize/OnMaximize/OnRestore` | **已废弃**——改用标准 `TForm` 生命周期（最大化由引擎处理，最小化即 `WindowState`）|
 | `Chrome.OnCloseQuery` / `OnClose` | 直接用窗体自带的标准 `OnCloseQuery` / `OnClose` |
 | `TTyTitleBar` 在调色板上单独拖放 | 标题栏是 `TTyForm` 的子组件，**不再**单独出现在调色板 |
-| 设置窗体背景色 | `ApplyChromeTheme(AController)`（背景取自 `TyForm` 主题令牌）|
+| 设置窗体背景色 | 不用设：窗体背景取自 `TyForm` 主题规则，换主题自己更新；要用某个控制器就设窗体的 `Controller`，要固定颜色写 `StyleOverride` |
 
 迁移示例：
 
@@ -44,7 +44,7 @@ type
 
 procedure TMainForm.FormCreate(Sender: TObject);
 begin
-  ApplyChromeTheme(StyleCtrl);       // 背景取自 TyForm 主题令牌
+  Controller := StyleCtrl;           // 背景取自 TyForm 主题规则，换主题自己跟着
   TitleBar.Caption := Caption;       // 同步标题
   // BorderIcons / Resizable / TitleHeight 可在对象查看器或此处设置
 end;

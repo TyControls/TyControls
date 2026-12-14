@@ -304,6 +304,6 @@ end;
 2. **按钮宽度可配：** `ButtonWidth` 现为 published 属性（默认 46）；写入后自动重排按钮并刷新右侧内缩，无需子类化。
 3. **Caption 与窗体 Caption 不同步：** `TTyTitleBar.Caption` 与窗体 `Caption` 是独立属性，修改窗体 `Caption` 不会自动更新标题栏，需手动赋值 `TitleBar.Caption := Caption`。
 4. **子按钮 StyleClass 自动设置：** 三个 `TTyCaptionButton` 子控件的 `StyleClass` 由其 `Kind` 属性自动设置（`'min'`、`'max'`/`'restore'`、`'close'`），无需手动干预。
-5. **设计期皮肤未换肤：** 与全库一致，标题栏自绘**皮肤**在 Lazarus 设计器中以内置默认外观呈现（设计器无运行期主题），布局/几何则是 WYSIWYG 的。详见 [ttyform.md](ttyform.md) 第 6 节。
+5. **设计期的皮肤和高度：** 设计器里标题栏用设计期解析到的主题画（运行时代码加载的主题看不到，默认是内置默认主题），布局/几何是 WYSIWYG 的；主标题栏的高度是运行时的高度，不写进 `.lfm`，在设计器里拖它的高度会弹回去，要固定高度设窗体的 `TitleHeight`。详见 [ttyform.md](ttyform.md) 第 6 节。
 6. **macOS 的设计期与运行期：** 设计器里只有主栏或独立栏显示自己的按钮，没有系统按钮的槽位；运行时（`MacTrafficLights = True`）换成窗口的红黄绿按钮，标题和左侧子控件会右移一个槽位的宽度。在 macOS 上布置靠左的标题栏子控件时，留意运行时这段位移。
 7. **窗体放进页签时：** 标题栏所在的 `TTyForm` 被放到另一个控件上（嵌入）时，标题栏只是一个标题条：拖不动、顶边不缩放、双击没有反应，最小化和最大化按钮隐藏，关闭按钮调用窗体的 `Close`；它从不作用到宿主窗口。窗体拿下来变回窗口后一切恢复。见 [ttyform.md](ttyform.md) 第 9 节。

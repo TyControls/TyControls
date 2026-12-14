@@ -202,6 +202,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 | `--paper-ink` | `#000000` | 文档外观里"自动"颜色的字,以及表格自动框线;控件自己的字体颜色(`Font.Color`)设了就用它;墨色和纸对比太弱时画成它的反色(深色的纸上字仍清楚);光标和拖列宽的竖线取"自动"字落在纸上的颜色。页面设置对话框的预览用它淡化后画示意的文字行和纸的阴影(纸的边框用 `--border`,页边距的框用 `--accent`) |
 | `--paper-selection` | `alpha(var(--accent), 0.30)` | 文档外观的选区底色 |
 | `--paper-link` | `#0563C1` | 文档外观里"自动"颜色的链接;深色的纸要同时改它 |
+| `--caption-ink-inactive` | 无(基础层不定义) | 失去激活的窗口的标题文字和标题栏按钮图标的颜色(§4.3 `:inactive`)。win10、adwaita、breeze、ubuntu 四套皮肤定义它(标题墨色的 60% 不透明度),并在 `TyTitleBar:inactive`、`TyCaptionButton:inactive` 里引用;用这几套皮肤时改它就能调深浅 |
 
 ```css
 :root {
@@ -854,7 +855,8 @@ TyEdit:focus, TyComboBox:focus { ... }   /* 逗号列表:同一组声明注册�
   窗体里所有的标题栏(含副标题栏)都跟着它的窗体走;标题栏上放的其他控件(菜单栏、页签等)不带。
   嵌在别的窗体里的 `TTyForm` 跟着它所在的顶层 `TTyForm` 走,顶层是普通 `TForm` 时永远不算 inactive。
   禁用优先:又禁用又失去激活的窗口只带 `disabled`。仿操作系统的内置皮肤(win10、win11、macos、
-  adwaita、breeze、ubuntu、fluent)把失去激活的标题文字调暗,别的主题不写这条,看上去和以前一样。
+  adwaita、breeze、ubuntu、fluent)把失去激活的标题文字和标题栏按钮的图标调暗(win10、adwaita、breeze、
+  ubuntu 用的颜色是令牌 `--caption-ink-inactive`,见 §3.3),别的主题不写这条,看上去和以前一样。
   自己的主题里这样写:`TyTitleBar:inactive { color: #8A8A8A; }`、`TyCaptionButton:inactive { color: #8A8A8A; }`;
   `TyForm:inactive` 也能写,但它会让窗体在每次切换窗口时重画背景,一般只调标题栏。
 
@@ -1012,8 +1014,8 @@ TagButton:hover { background: #BBF7D0; }   /* 想要自己的悬停色,就写这
 引擎可识别的属性共 24 个(另有 `background-color` 作为 `background` 的别名),其余属性名一律被静默忽略。
 本节展开其中通用的 16 个。另外 8 个是窗框 / 材质专用,本手册尚未逐条展开
 (`render-style` 见 §9 第 17 条;`window-shadow`、`window-frame` 见 [ttyform.md](controls/ttyform.md) §8;
-其余 `background-size`、`background-blur`、`glass-blur`、`glass-tint`、
-`background-under-titlebar` 目前只有源码 `TyApplyDeclaration` 为准)。
+`background-under-titlebar` 见 §5.2.1;其余 `background-size`、`background-blur`、`glass-blur`、
+`glass-tint` 目前只有源码 `TyApplyDeclaration` 为准)。
 所有长度均为**逻辑像素**(96 DPI 基准),绘制时按控件实际 DPI 缩放。
 长度值可写 `6px` 或裸 `6`(`px` 后缀可省略),也可用 `var(--x)` / 裸 `--x`。
 
@@ -1059,6 +1061,32 @@ background-image: url(<路径>) slice(<上> <右> <下> <左>) [repeat] ;
 ```css
 TyPanel { background-image: url(assets/panel.png) slice(8 8 8 8); }
 ```
+
+#### 5.2.1 `background-under-titlebar` — 窗体的背景图延伸到标题栏下面
+
+```
+background-under-titlebar: true | false ;
+```
+
+只对 `TyForm` 有意义(写在主题的 `TyForm` 规则里或窗体的 `StyleOverride` 里),默认 `false`。
+窗体用图片背景时,标题栏里的控件(主题切换框、按钮等)透不透出窗体的图片,按下面的规则:
+
+- 窗体规则写了 `background-under-titlebar: true`:透出图片,标题栏自己有没有底色都一样;
+- 标题栏自己的背景盖不住(没有背景、`transparent`、半透明):也透出图片,不需要这个开关。
+  所以只写 `TyTitleBar { background: transparent; }` 就够了;
+- 标题栏背景不透明、又没有这个开关:图片不进标题栏,标题栏上透明的按钮显示的是标题栏的颜色。
+
+窗体背景是渐变或纯色时用不着它:透明的标题栏下面就是窗体的背景。设计器里同样生效。
+
+```css
+TyForm {
+  background-image: url(assets/background.jpg);
+  background-size: cover;
+  background-under-titlebar: true;
+}
+```
+
+配方见 [ttyform.md](controls/ttyform.md) §7「背景图延伸到标题栏下面」。
 
 ### 5.3 `color` — 前景/文字颜色
 
@@ -1480,7 +1508,7 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 
 | typeKey | 画什么 | 谁解析 | 状态 / 变体 |
 |---|---|---|---|
-| `TyForm` | 窗体背景;经 `ApplyChromeTheme` 写进窗体 `Color`。内置 `background: var(--form-bg)`,比内容表面略深。窗口圆角 `border-radius`、阴影 `window-shadow`、Windows 上的系统窗框 `window-frame`(`auto` / `system`)见 [ttyform.md](controls/ttyform.md) §8;macOS 上窗口圆角由系统决定,`border-radius` 不起作用,`window-shadow` 照样生效 | `TTyForm` | — |
+| `TyForm` | 窗体背景。窗体自己解析(没设 `Controller` 时用全局默认控制器),换主题时自己更新;LCL 的 `Color` 跟着它(纯色取这个颜色,渐变 / 图片取中心点的颜色),只在 `Color` 还是 `clDefault` 或主题上次给的值时才跟,主题给的颜色不写进 `.lfm`;`Font.Color` 不跟。`TTyDialog` 在用户变体之后自动带 `.dialog` 变体(`TyForm.dialog { }`)。内置 `background: var(--form-bg)`,比内容表面略深。窗口圆角 `border-radius`、阴影 `window-shadow`、Windows 上的系统窗框 `window-frame`(`auto` / `system`)见 [ttyform.md](controls/ttyform.md) §8;macOS 上窗口圆角由系统决定,`border-radius` 不起作用,`window-shadow` 照样生效 | `TTyForm` | `:inactive`、`:disabled`;变体 `.dialog`(`TTyDialog`) |
 | `TyFormSurface` | **刻意不定义**(§8.4) | `TTyFormSurface`(为 3.x 写的窗体才有,已废弃) | — |
 | `TyFrame` | **刻意不定义**(§8.4) | `TTyFrame` | — |
 | `TyTitleBar` | 自绘标题栏条带(与 `TyRibbonQuickAccess` 共用一个规则块;`:inactive` 只给标题栏) | `TTyTitleBar` | `:inactive`(仿系统的皮肤) |

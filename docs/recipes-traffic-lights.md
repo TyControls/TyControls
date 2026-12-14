@@ -125,7 +125,7 @@ begin
     'TyCaptionButton.max:hover { background: #1BA02E; color: #003D0F; }'
   );
 
-  ApplyChromeTheme(StyleCtrl);     // 窗体背景取自 TyForm 主题令牌
+  Controller := StyleCtrl;         // 窗体和标题栏用这个控制器，背景取自 TyForm 规则
   TitleBar.Caption := '我的应用';
 
   // 启用 hover-only 图标显示
