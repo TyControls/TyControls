@@ -186,19 +186,32 @@ begin
   Result.SetBounds(0, 0, AW, AH);
 end;
 
-{ The component as the IDE writes it: binary, then text. }
+{ The component as the IDE writes it: binary, then text. Without the form's LCLVersion line:
+  Lazarus 3.0 gives a form that was read from a stream its own version and writes it, later
+  versions do not, and no test here is about it. }
 function Dump(AComp: TComponent): string;
 var
   bin, txt: TMemoryStream;
+  lines: TStringList;
+  i: Integer;
 begin
   bin := TMemoryStream.Create;
   txt := TMemoryStream.Create;
+  lines := TStringList.Create;
   try
     bin.WriteComponent(AComp);
     bin.Position := 0;
     ObjectBinaryToText(bin, txt);
     SetString(Result, PChar(txt.Memory), txt.Size);
+    if Pos('LCLVersion = ', Result) > 0 then
+    begin
+      lines.Text := Result;
+      for i := lines.Count - 1 downto 0 do
+        if Pos('LCLVersion = ', TrimLeft(lines[i])) = 1 then lines.Delete(i);
+      Result := lines.Text;
+    end;
   finally
+    lines.Free;
     txt.Free;
     bin.Free;
   end;
