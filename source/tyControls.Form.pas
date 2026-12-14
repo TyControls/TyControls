@@ -780,6 +780,7 @@ type
     FThemedColor, FThemedBarColor: TColor;
     FRestoringEmbedded: Boolean;   // #314: Resizing is putting an embedded window back to normal
     FEmbedCheckQueued: Boolean;    // #314: CheckEmbeddedWindow is queued
+    FPaintForChild: Boolean;       // #562: this paint is a child's request for its parent's background (WMPaint)
     procedure RestoreEmbeddedWindow(Data: PtrInt);
     { #314. ParentWindow set on a window that already exists only re-parents it (the LCL makes no
       new window and tells the form nothing): it is still a top-level window under another one.
@@ -963,6 +964,11 @@ type
     { #562: cut the bounds of every windowed control the form shows (the designer shows one with
       Visible = False too, unless csNoDesignVisible) out of ADC's clip. Graphic ones stay. }
     procedure ExcludeWindowedChildren(ADC: HDC);
+    { #562: notes whether this paint is the form's own or a child's request to have its
+      parent's background painted into the child's DC (a TGroupBox, a TPanel with
+      ParentBackground, themed check boxes: WM_PRINTCLIENT on Win32). No child is cut out of
+      that one: the DC is the child's. Elsewhere every paint is the form's own. }
+    procedure WMPaint(var Msg: TLMPaint); message LM_PAINT;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -1445,7 +1451,7 @@ var
 implementation
 
 uses
-  LCLIntf,                // SaveDC / ExcludeClipRect / RestoreDC: the design-time paint (#562)
+  LCLIntf,                // ExcludeClipRect: the design-time paint (#562)
   tyControls.Transitions, // TyFormOpacitySetter: the fade keeps a TTyForm's colour key (#452)
   tyControls.ImageDraw,   // TyImageListWarningProc: a TTyForm's design-time message about Images
   tyControls.TabStrip,   // the tab strip's context hit test

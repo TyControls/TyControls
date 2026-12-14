@@ -40,6 +40,8 @@ type
     procedure TestTheSwitchTakesTheDesignBackgroundBack;
     procedure TestOnPaintIsNotFiredAndTheGridComesAfter;
     procedure TestAStyleOverrideSetInTheDesignerShowsAtOnce;
+    procedure TestAThemedColorKeepsTheChildrensParentBackground;
+    procedure TestAChildThatShowsItsParentsBackgroundGetsTheThemedOne;
     { #565 }
     procedure TestTheBarHasItsRunTimeHeightInTheDesigner;
     procedure TestAPinnedTitleHeightIsWrittenAndReadBack;
@@ -743,6 +745,107 @@ begin
   finally
     f.Free;
   end;
+end;
+
+procedure TFormDesignTest.TestAThemedColorKeepsTheChildrensParentBackground;
+var
+  f: TDesignForm;
+  before, after: TGroupBox;
+  pnl: TPanel;
+  s: string;
+begin
+  // Red without TyParentBgChildren / the InsertControl check: TControl.SetColor turns
+  // ParentBackground off whenever a ParentColor child copies its parent's colour, so every
+  // TGroupBox / TPanel on a themed form became opaque and showed the flat themed colour instead
+  // of the form's background -- and the designer wrote 'ParentBackground = False' for it.
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    f.StyleOverride := 'background: #102030;';
+    AssertEquals('setup: the theme gave the form a colour', ColStr(Hex($10, $20, $30)), ColStr(f.Color));
+    before := TGroupBox.Create(f);
+    before.Name := 'GroupBox1';
+    AssertTrue('setup: a new box shows its parent''s background', before.ParentBackground);
+    before.Parent := f;             // copies the form's themed colour (InsertControl)
+    pnl := TPanel.Create(f);
+    pnl.Name := 'Panel1';
+    pnl.ParentBackground := True;   // a TPanel shows its parent's background on request
+    pnl.Parent := f;
+    AssertTrue('put on a themed form: the box keeps ParentBackground', before.ParentBackground);
+    AssertTrue('... and the panel', pnl.ParentBackground);
+    f.StyleOverride := cGradient;   // the theme gives the form another colour: they copy it
+    AssertTrue('setup: the new colour copied', before.Color = f.Color);
+    after := TGroupBox.Create(f);
+    after.Name := 'GroupBox2';
+    after.Parent := f;              // put on a form whose colour is the theme's: copies it
+    AssertEquals('setup: copied on insert', ColStr(f.Color), ColStr(after.Color));
+    AssertTrue('a theme change: the box keeps ParentBackground', before.ParentBackground);
+    AssertTrue('... and the panel', pnl.ParentBackground);
+    AssertTrue('a box put on afterwards keeps it', after.ParentBackground);
+    AssertFalse('the box is not opaque (LCL would cut it out of the form''s paint)',
+      csOpaque in before.ControlStyle);
+    s := Dump(f);
+    AssertFalse('nothing written for GroupBox1', HasProp(s, 'GroupBox1', 'ParentBackground'));
+    AssertFalse('nothing written for GroupBox2', HasProp(s, 'GroupBox2', 'ParentBackground'));
+    AssertFalse('Panel1: not written as False', PropLine(s, 'Panel1', 'ParentBackground') = 'ParentBackground = False');
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAChildThatShowsItsParentsBackgroundGetsTheThemedOne;
+{$IFDEF LCLWin32}
+const
+  WM_PRINTCLIENT = $0318;
+  PRF_CLIENT = $0004;
+var
+  f: TDesignForm;
+  gb: TGroupBox;
+  bmp: Graphics.TBitmap;
+  dc: HDC;
+  top, bottom: TColor;
+{$ENDIF}
+begin
+  {$IFDEF LCLWin32}
+  // Red when the form cuts the requesting child out of the paint it asked for: a TGroupBox (a
+  // TPanel with ParentBackground, a themed check box) has its parent paint into the child's own
+  // DC (DrawThemeParentBackground -> WM_PRINTCLIENT), shifted to the child's position -- the
+  // clip exclusion of the form's own paint then removes every pixel of it, and the designer
+  // shows the plain LCL Color behind the box where run time shows the gradient.
+  f := NewForm;
+  bmp := Graphics.TBitmap.Create;
+  try
+    f.ForceDesigning;
+    f.StyleOverride := cGradient;
+    gb := TGroupBox.Create(f);
+    gb.Parent := f;
+    gb.SetBounds(110, 10, 80, 180);
+    AssertTrue('setup: it shows its parent''s background', gb.ParentBackground
+      and not (csOpaque in gb.ControlStyle));
+    f.HandleNeeded;
+    bmp.PixelFormat := pf24bit;
+    bmp.SetSize(gb.Width, gb.Height);
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Brush.Color := S1;
+    bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+    dc := bmp.Canvas.Handle;
+    { what DrawParentBackground does: the child's DC, its origin moved to the child's place in
+      the parent, then the parent asked to paint its client into it }
+    SetViewPortOrgEx(dc, -gb.Left, -gb.Top, nil);
+    SendMessage(f.Handle, WM_PRINTCLIENT, WParam(dc), PRF_CLIENT);
+    SetViewPortOrgEx(dc, 0, 0, nil);
+    { 90deg: red at the top of the form, blue at its bottom (see PaintDesigned) }
+    top := bmp.Canvas.Pixels[bmp.Width div 2, 5];
+    bottom := bmp.Canvas.Pixels[bmp.Width div 2, bmp.Height - 5];
+    AssertTrue('the box''s top: the gradient''s red, ' + ColStr(top), RedSide(top));
+    AssertTrue('the box''s bottom: its blue, ' + ColStr(bottom), BlueSide(bottom));
+  finally
+    bmp.Free;
+    f.Free;
+  end;
+  {$ELSE}
+  Ignore('the parent-background request (WM_PRINTCLIENT) is a Win32 path');
+  {$ENDIF}
 end;
 
 { ===== #565: the title bar's height ======================================== }

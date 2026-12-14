@@ -302,9 +302,49 @@ begin
   SyncCaptionButtons;   // streamed BorderIcons + bar: sync after all components loaded
 end;
 
-procedure TTyForm.InsertControl(AControl: TControl; Index: Integer);
+type
+  TTyParentBgAccess = class(TControl);
+
+{ #562. The LCL turns ParentBackground off in TControl.SetColor -- also when a ParentColor
+  control is only copying its parent's colour. A colour the theme gives the form is not one the
+  form paints (it paints its style), so a TGroupBox, a TPanel or a check box that showed its
+  parent's background must keep doing so: the children that have it before such a colour change
+  are given it back after (through the virtual setter, so a TGroupBox / TPanel updates csOpaque),
+  and nothing new is written to the form file. }
+function TyParentBgChildren(AParent: TWinControl): TFPList;
+var
+  i: Integer;
 begin
+  Result := TFPList.Create;
+  for i := 0 to AParent.ControlCount - 1 do
+    if csParentBackground in AParent.Controls[i].ControlStyle then
+      Result.Add(AParent.Controls[i]);
+end;
+
+procedure TyGiveParentBgBack(AList: TFPList);
+var
+  i: Integer;
+begin
+  try
+    for i := 0 to AList.Count - 1 do
+      if not (csParentBackground in TControl(AList[i]).ControlStyle) then
+        TTyParentBgAccess(AList[i]).ParentBackground := True;
+  finally
+    AList.Free;
+  end;
+end;
+
+procedure TTyForm.InsertControl(AControl: TControl; Index: Integer);
+var
+  keep: Boolean;
+begin
+  { #562: the themed colour copied into a ParentColor child here does not cost it its
+    ParentBackground (TyParentBgChildren) }
+  keep := (AControl <> nil) and (csParentBackground in AControl.ControlStyle)
+    and (ColorIsThemed or (FEmbeddedChrome and (Color <> clDefault) and (Color = FThemedColor)));
   inherited InsertControl(AControl, Index);
+  if keep and not (csParentBackground in AControl.ControlStyle) then
+    TTyParentBgAccess(AControl).ParentBackground := True;
   // A control just became a DIRECT child of the form (bypassing the Surface). We do NOT block it —
   // library users must be free to parent to the form in code — but at DESIGN time a GRAPHIC control
   // there paints onto the form's canvas and is hidden behind the alClient Surface, so warn. Gated on
@@ -819,6 +859,7 @@ var
   ctrl: TTyCustomStyleController;
   bg, tbBg: TTyStyleSet;
   emb, designing: Boolean;
+  keep: TFPList;
   c: TColor;
   r: TRect;
 begin
@@ -886,7 +927,9 @@ begin
     c := TyColorToLCL(TyFillCentreColor(bg.Background, r));
     if emb or (Color = clDefault) or ColorIsThemed then
     begin
+      keep := TyParentBgChildren(Self);   // #562: they keep showing the form's background
       Color := c;
+      TyGiveParentBgBack(keep);
       if not emb then FChromeColor := c;
     end;
   end;
@@ -1680,10 +1723,33 @@ begin
   end;
 end;
 
-procedure TTyForm.Paint;
+{$IFDEF LCLWin32}
+function TyWindowFromDC(ADC: HDC): HWND; stdcall; external 'user32' name 'WindowFromDC';
+{$ENDIF}
+
+procedure TTyForm.WMPaint(var Msg: TLMPaint);
 var
-  dc: HDC;
-  saved: Integer;
+  was: Boolean;
+begin
+  was := FPaintForChild;
+  {$IFDEF LCLWin32}
+  { The widgetset hands the form's own paint the DC of the form's BeginPaint in the paint
+    struct (the message's DC may be a memory DC of the double buffer); a WM_PRINTCLIENT from a
+    child that shows its parent's background (DrawThemeParentBackground) hands the child's DC
+    there -- the child's window, or a memory DC of its own double buffer. }
+  FPaintForChild := HandleAllocated and (Msg.PaintStruct <> nil)
+    and (TyWindowFromDC(Msg.PaintStruct^.hdc) <> Handle);
+  {$ELSE}
+  FPaintForChild := False;
+  {$ENDIF}
+  try
+    inherited;
+  finally
+    FPaintForChild := was;
+  end;
+end;
+
+procedure TTyForm.Paint;
 begin
   { #562. THE DESIGN SURFACE paints the themed background too -- what the designer shows is what
     runs. History: in July 2026, on the Lazarus main (5.0) design surface, every control on a
@@ -1692,23 +1758,26 @@ begin
     design time from then on (6ec64b492). A read of the LCL 4.4 and 5.0 sources (2026-12-14) found
     no such order -- the form has WS_CLIPCHILDREN in the designer too, and TWinControl.PaintHandler
     calls PaintWindow before it paints the graphic children -- so the cause is not known, and the
-    fill is made safe whatever it was: every windowed child's bounds are cut out of the clip
-    before it draws, so it cannot land on one in any paint order. Graphic children are painted by
-    the LCL after PaintWindow, over the background, as at run time. TyFormDesignBackground := False
-    gives the old behaviour (the plain LCL Color erase) back.
+    fill is made safe whatever it was: in the form's own paint every windowed child's bounds are
+    cut out of the clip before it draws, so it cannot land on one in any paint order. Graphic
+    children are painted by the LCL after PaintWindow, over the background, as at run time.
+    TyFormDesignBackground := False gives the old behaviour (the plain LCL Color erase) back.
     OnPaint is not fired in the designer (PaintWindow); nothing here touches DWM, the frame or a
     timer, and the run-time cache is not used (PaintBackgroundCached renders directly there). }
   if TyFormIsDesigning(Self) then
   begin
     if not TyFormDesignBackground then Exit;
-    dc := Canvas.Handle;
-    saved := LCLIntf.SaveDC(dc);
+    { SaveHandleState, not a bare SaveDC: TCanvas keeps its own record of the objects selected
+      into the DC in step. A child that asked for its parent's background (FPaintForChild,
+      WMPaint) gets it whole: the DC is that child's, cutting the child out would leave it
+      nothing but the plain erase. }
+    Canvas.SaveHandleState;
     try
-      ExcludeWindowedChildren(dc);
+      if not FPaintForChild then ExcludeWindowedChildren(Canvas.Handle);
       EnsureBackdrop;
       PaintBackgroundCached(Canvas, ClientWidth, ClientHeight);
     finally
-      LCLIntf.RestoreDC(dc, saved);
+      Canvas.RestoreHandleState;
     end;
     Exit;
   end;
