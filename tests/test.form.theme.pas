@@ -20,7 +20,7 @@ uses
   BGRABitmap, BGRABitmapTypes,
   fpcunit, testregistry,
   tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form,
-  tyControls.Dialogs, tyControls.Button;
+  tyControls.Dialogs, tyControls.Button, tyControls.WindowEffects;
 
 type
   TFormThemeTest = class(TTestCase)
@@ -38,6 +38,11 @@ type
     procedure TestApplyChromeThemeStillBindsAndThemes;
     { A3 }
     procedure TestAStyleClassesAnswerThatFlipsReappliesTheChrome;
+    { A4 }
+    procedure TestAStateWithoutARuleCostsNoChrome;
+    procedure TestAStateRuleRecoloursAndKeepsTheBarHeight;
+    procedure TestApplyChromeThemeAfterASwitchDoesNotRedoIt;
+    procedure TestAPPIChangeDoesNotReapplyTheChrome;
   end;
 
 implementation
@@ -510,7 +515,9 @@ begin
     AssertEquals('the bar themed', Hex($77, $66, $55), bar.Color);
     n := f.Changes;
     f.ApplyChromeTheme(ctl);
-    AssertEquals('called again: forced once more', 1, f.Changes - n);
+    { A4 (review of Task 4): called again with nothing moved, it re-applies nothing -- it used to
+      force a second whole re-apply (TestApplyChromeThemeAfterASwitchDoesNotRedoIt). }
+    AssertEquals('called again, nothing moved: no second re-apply', 0, f.Changes - n);
     AssertTrue('still bound', f.Controller = ctl);
     AssertEquals('still themed', Hex($55, $66, $77), f.Color);
     n := f.Changes;
@@ -551,6 +558,164 @@ begin
     AssertEquals('flipped: one re-apply', 1, f.Changes - n);
     f.SetFlip(False);
     AssertEquals('back: Color', Hex($F0, $E0, $D0), f.Color);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+{ ===== A4: what a state change costs ============================================ }
+
+procedure TFormThemeTest.TestAStateWithoutARuleCostsNoChrome;
+var
+  f: TThemeForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  n: Integer;
+  fx: Cardinal;
+begin
+  // Red when a state change runs the whole chrome: ChromeThemeChanged (window effects, backdrop,
+  // frame model, every child invalidated) for a disabled form on a theme that has no
+  // TyForm:disabled, and the bar height derived again, undoing the one the application set.
+  // Mutation: the state branch of ApplyTheme calls ChromeThemeChanged.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #F0F0F0; } TyTitleBar { background: #E0E0E0; }');
+    bar := f.MakeTitleBar;
+    f.Controller := ctl;
+    f.HandleNeeded;   // window effects are applied to a window only
+    bar.Height := 57;   // set in code, not pinned through TitleHeight
+    n := f.Changes;
+    fx := TyWindowEffectApplies;
+    f.Enabled := False;
+    f.Invalidate;   // whatever else invalidates it: the key stays where it is now
+    AssertTrue('precondition: disabled', not f.Enabled);
+    AssertEquals('no chrome re-apply', 0, f.Changes - n);
+    AssertEquals('no window-effect apply', 0, Integer(TyWindowEffectApplies - fx));
+    AssertEquals('the bar height the application set survives', 57, bar.Height);
+    AssertEquals('Color as before', Hex($F0, $F0, $F0), f.Color);
+    f.Enabled := True;
+    AssertEquals('enabled again: no re-apply either', 0, f.Changes - n);
+    AssertEquals('... and the height still', 57, bar.Height);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestAStateRuleRecoloursAndKeepsTheBarHeight;
+var
+  f: TThemeForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  painted, db: Boolean;
+  fx: Cardinal;
+begin
+  // Red when a state that changes the style is not applied (Color, the painted background), or
+  // when applying it derives the bar height again. Mutation: ThemeChromeColors called with the
+  // bar height on the state branch.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #F0F0F0; } TyForm:disabled { background: #303132; }');
+    bar := f.MakeTitleBar;
+    f.Controller := ctl;
+    f.HandleNeeded;
+    bar.Height := 57;
+    fx := TyWindowEffectApplies;
+    f.Enabled := False;
+    AssertEquals('disabled: Color', Hex($30, $31, $32), f.Color);
+    AssertEquals('disabled: painted', Hex($30, $31, $32), IntoCentre(f, painted));
+    for db := False to True do
+      AssertEquals('disabled: through the cache, DoubleBuffered=' + BoolToStr(db, True),
+        Hex($30, $31, $32), CachedCentre(f, db));
+    AssertEquals('the bar height survives', 57, bar.Height);
+    AssertTrue('the window effects follow the new style (border colour)',
+      TyWindowEffectApplies - fx >= 1);
+    f.Enabled := True;
+    AssertEquals('enabled: Color back', Hex($F0, $F0, $F0), f.Color);
+    AssertEquals('... the height still', 57, bar.Height);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+function GreenTheme: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + '..' + PathDelim + 'themes' + PathDelim + 'green.tycss';
+end;
+
+procedure TFormThemeTest.TestApplyChromeThemeAfterASwitchDoesNotRedoIt;
+var
+  f: TThemeForm;
+  bar: TTyTitleBar;
+  ctl, other: TTyStyleController;
+  n, b: Integer;
+begin
+  // Red when ApplyChromeTheme with the controller the form already follows re-applies the whole
+  // chrome after the form has followed the switch by itself: two backdrop builds per switch on
+  // an image theme. Mutation: ApplyChromeTheme forces the re-apply (ApplyTheme(True)).
+  AssertTrue('green.tycss is there', FileExists(GreenTheme));
+  ctl := TTyStyleController.Create(nil);
+  other := TTyStyleController.Create(nil);
+  f := NewForm(320, 240);
+  try
+    bar := f.MakeTitleBar;
+    ctl.ThemeFile := GreenTheme;   // an image theme: the form builds a backdrop
+    n := f.Changes;
+    b := f.BackdropBuilds;
+    f.ApplyChromeTheme(ctl);   // (b) never themed by it: themed
+    AssertEquals('first: one re-apply', 1, f.Changes - n);
+    AssertEquals('first: one backdrop', 1, f.BackdropBuilds - b);
+    // the application's switch: the form follows by itself ...
+    ctl.ThemeFile := '';
+    ctl.ThemeFile := GreenTheme;
+    n := f.Changes;
+    b := f.BackdropBuilds;
+    f.ApplyChromeTheme(ctl);   // ... and the application calls this after it
+    AssertEquals('after a switch it followed: no second re-apply', 0, f.Changes - n);
+    AssertEquals('... and no second backdrop', 0, f.BackdropBuilds - b);
+    // (a) the contract still holds: the controller is assigned to the bar and its buttons
+    bar.Controller := other;
+    bar.CloseButton.Controller := other;
+    f.ApplyChromeTheme(ctl);
+    AssertTrue('(a) the bar has it again', bar.Controller = ctl);
+    AssertTrue('(a) its close button too', bar.CloseButton.Controller = ctl);
+    // (c) a change made on the model directly (no Changed): the version moved, re-applied
+    ctl.Model.LoadFromCss('TyForm { background: #123123; }');
+    n := f.Changes;
+    f.ApplyChromeTheme(ctl);
+    AssertEquals('(c) a model change: re-applied', 1, f.Changes - n);
+    AssertEquals('(c) ... the new colour', Hex($12, $31, $23), f.Color);
+  finally
+    f.Free;
+    other.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestAPPIChangeDoesNotReapplyTheChrome;
+var
+  f: TThemeForm;
+  ctl: TTyStyleController;
+  n: Integer;
+begin
+  // Red while the PPI is in the theme key: a monitor change re-applied the whole chrome
+  // (colours, effects, backdrop, bar height) although none of it depends on the PPI -- the
+  // backdrop keys on it itself (RebuildBackdrop), the bar height has DoAutoAdjustLayout, the
+  // window effects carry no length. Mutation: the PPI back in the key.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #405060; }');
+    f.Controller := ctl;
+    n := f.Changes;
+    f.Font.PixelsPerInch := 144;
+    f.Invalidate;
+    AssertEquals('no re-apply for a PPI change', 0, f.Changes - n);
+    AssertEquals('Color as before', Hex($40, $50, $60), f.Color);
   finally
     f.Free;
     ctl.Free;

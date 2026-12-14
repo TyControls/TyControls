@@ -654,16 +654,21 @@ type
     FStyleSource: TTyCustomStyleController;
     FNativeParentPath: Boolean;
     { What the chrome was last themed from (ApplyTheme): the controller, its model and theme
-      version, the states, the PPI, embedded or not. FThemeKeyValid False -- set by the
-      StyleOverride / StyleClass setters and at creation -- makes the next Invalidate re-apply. }
+      version, the OS-follow policy, embedded or not -- the theme -- and the states.
+      FThemeKeyValid False -- set by the StyleOverride / StyleClass setters (StyleClassesChanged)
+      and at creation -- makes the next Invalidate re-apply. No PPI: nothing the re-apply does
+      depends on it (RebuildBackdrop keys on it itself, DoAutoAdjustLayout re-derives the bar
+      height, the window effects carry no length). }
     FThemeKeyValid: Boolean;
     FThemeKeyCtrl: TTyCustomStyleController;
     FThemeKeyModel: TObject;
     FThemeKeyVer: Cardinal;
     FThemeKeyStates: TTyStateSet;
-    FThemeKeyPPI: Integer;
     FThemeKeyEmbedded: Boolean;
     FThemeKeyFollow: TTyThemeFollow;
+    { The states the form's style last differed for (ChromeStateChanged): what BackgroundCacheKey
+      keys on, so a state that changes nothing the form shows keeps the rendered background. }
+    FChromeStates: TTyStateSet;
     FInChromeThemeChanged: Boolean;   // inside ChromeThemeChanged: an Invalidate from there re-applies nothing
     FThemeHold: Boolean;        // Loaded: no re-apply before its own one
     { The LCL colours ThemeChromeColors last gave the form, its title bar and its font (clNone:
@@ -675,9 +680,21 @@ type
     procedure SetStyleClass(const AValue: string);
     { TyBindController for the form; True when the controller it is bound to changed. }
     function RebindController: Boolean;
-    { Re-apply the chrome (ChromeThemeChanged, once) when the theme key moved, or always with AForce.
-      Not while loading or destroying, nor from inside ChromeThemeChanged. }
-    procedure ApplyTheme(AForce: Boolean);
+    { Re-apply the chrome when the theme key moved, or always with AForce: the whole of it
+      (ChromeThemeChanged, once) when the theme moved, only what the new states change
+      (ChromeStateChanged) when only the states did. Not while loading or destroying, nor from
+      inside either. True when it re-applied anything. }
+    function ApplyTheme(AForce: Boolean): Boolean;
+    { The form's style for AStates: CurrentStyle is StyleFor(CurrentStates). }
+    function StyleFor(const AStates: TTyStateSet): TTyStyleSet;
+    { Only the states moved, from AOld (disabled; an inactive window). Nothing when the style for
+      the new states shows the same as for the old (background, border, radius, window shadow and
+      frame, glass, text colour); otherwise the colours, the window effects and a repaint -- the
+      backdrop and the frame's edge colour only when the background changed. Never the bar
+      height: one the application set stays. }
+    procedure ChromeStateChanged(const AOld: TTyStateSet);
+    { Invalidate every control on the form, at any depth (they re-sample its background). }
+    procedure InvalidateChildren(AParent: TWinControl);
   private
     FTitleBar: TTyCustomTitleBar;
     FBars: TFPList;
@@ -765,10 +782,11 @@ type
       top-level again, as if it had been created top-level. }
     procedure SyncEmbedding;
     { The colours and the bar height the theme gives the form, from CurrentStyle and
-      ActiveController (the bar height at run time only). Color and the bar's Color only while
-      they are clDefault or still the theme's (FChromeColor), at design time too -- embedded
-      (#314) always; Font.Color at run time only, by the same rule (#564). }
-    procedure ThemeChromeColors;
+      ActiveController (the bar height at run time only, and only with AWithBarHeight). Color and
+      the bar's Color only while they are clDefault or still the theme's (FChromeColor), at
+      design time too -- embedded (#314) always; Font.Color at run time only, by the same rule
+      (#564). }
+    procedure ThemeChromeColors(AWithBarHeight: Boolean);
     procedure SetStyleOverride(const AValue: string);
     procedure DoFollowTick(Sender: TObject);
     { Deferred so the dialog runs AFTER the designer's delete finishes. Showing it straight from
