@@ -4,7 +4,8 @@ unit test.design.cssreference;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, tyControls.Design.Css.Reference;
+  Classes, SysUtils, StrUtils, FileUtil, fpcunit, testregistry, test.designregistry,
+  tyControls.Design.Css.Reference;
 
 type
   TStyleOverrideReferenceTest = class(TTestCase)
@@ -19,6 +20,8 @@ type
     procedure GridIncludesPartsButNotThemeOnlyMetrics;
     procedure TabsOfferTheirLocalCloseButtonSettings;
     procedure APageHasNoRibbonTabsOfItsOwn;
+    procedure AKeyAloneGetsTheControlsReference;
+    procedure EveryTokenAControlReadsIsOffered;
   end;
 
 implementation
@@ -171,6 +174,253 @@ begin
   AssertTrue(Has(ref.Properties, 'background'));
   AssertFalse(Has(ref.Properties, 'font-size'));
   AssertFalse(Has(ref.Tokens, '--tab-close-size'));
+end;
+
+procedure TStyleOverrideReferenceTest.AKeyAloneGetsTheControlsReference;
+var
+  byKey, byControl: TTyOverrideReference;
+  i: Integer;
+begin
+  byControl := ReferenceFor(TTyButton.Create(nil));
+  byKey := TyOverrideReferenceForKey('TyButton');
+  AssertEquals('TyButton', byKey.TypeKey);
+  AssertFalse(byKey.SelectorMode);
+  AssertEquals('as many properties', Length(byControl.Properties), Length(byKey.Properties));
+  AssertEquals('as many tokens', Length(byControl.Tokens), Length(byKey.Tokens));
+  for i := 0 to High(byKey.Tokens) do
+    AssertEquals('the same tokens', byControl.Tokens[i], byKey.Tokens[i]);
+  AssertEquals('a key nobody listed keeps the catalogue', Length(TyCatalogTokens),
+    Length(TyOverrideReferenceForKey('ThirdPartyButton').Tokens));
+end;
+
+{ ---- #558: what the controls read, from their sources ------------------------------------- }
+
+{ S with its comments blanked ({ } nests in this dialect), the string literals kept. }
+function CodeOf(const S: string): string;
+var
+  i, n, depth: Integer;
+begin
+  Result := S;
+  n := Length(S);
+  i := 1;
+  while i <= n do
+    if S[i] = '''' then
+    begin
+      Inc(i);
+      while (i <= n) and (S[i] <> '''') do Inc(i);
+      Inc(i);
+    end
+    else if S[i] = '{' then
+    begin
+      depth := 0;
+      repeat
+        if S[i] = '{' then Inc(depth)
+        else if S[i] = '}' then Dec(depth);
+        if not (S[i] in [#10, #13]) then Result[i] := ' ';
+        Inc(i);
+      until (i > n) or (depth = 0);
+    end
+    else if (S[i] = '/') and (i < n) and (S[i + 1] = '/') then
+      while (i <= n) and not (S[i] in [#10, #13]) do
+      begin
+        Result[i] := ' ';
+        Inc(i);
+      end
+    else if (S[i] = '(') and (i < n) and (S[i + 1] = '*') then
+    begin
+      while (i <= n) and not ((S[i] = '*') and (i < n) and (S[i + 1] = ')')) do
+      begin
+        if not (S[i] in [#10, #13]) then Result[i] := ' ';
+        Inc(i);
+      end;
+      if i < n then
+      begin
+        Result[i] := ' ';
+        Result[i + 1] := ' ';
+      end;
+      Inc(i, 2);
+    end
+    else
+      Inc(i);
+end;
+
+function IsIdentChar(c: Char): Boolean;
+begin
+  Result := c in ['A'..'Z', 'a'..'z', '0'..'9', '_'];
+end;
+
+{ Every "Name = '--token'" (or "Name: string = '--token'") of ACode into AConsts, the name in
+  lower case: the constants a token is read through. }
+procedure CollectTokenConsts(const ACode: string; AConsts: TStrings);
+var
+  p, q, e: Integer;
+  name: string;
+begin
+  p := Pos('''--', ACode);
+  while p > 0 do
+  begin
+    e := PosEx('''', ACode, p + 1);
+    q := p - 1;
+    while (q > 0) and (ACode[q] in [' ', #9]) do Dec(q);
+    if (e > 0) and (q > 0) and (ACode[q] = '=') then
+    begin
+      Dec(q);
+      while (q > 0) and (ACode[q] in [' ', #9]) do Dec(q);
+      name := '';
+      while (q > 0) and IsIdentChar(ACode[q]) do
+      begin
+        name := ACode[q] + name;
+        Dec(q);
+      end;
+      while (q > 0) and (ACode[q] in [' ', #9]) do Dec(q);
+      if (q > 0) and (ACode[q] = ':') then   { a typed constant: the name is before the type }
+      begin
+        Dec(q);
+        while (q > 0) and (ACode[q] in [' ', #9]) do Dec(q);
+        name := '';
+        while (q > 0) and IsIdentChar(ACode[q]) do
+        begin
+          name := ACode[q] + name;
+          Dec(q);
+        end;
+      end;
+      if name <> '' then
+        AConsts.Values[LowerCase(name)] := Copy(ACode, p + 1, e - p - 1);
+    end;
+    p := PosEx('''--', ACode, p + 1);
+  end;
+end;
+
+{ The tokens ACode reads through StyleMetric / StyleToken / StyleColor, which ask the control's
+  own StyleOverride first: the first argument, a literal or one of AConsts. A name that comes in
+  as a parameter is not followed. }
+procedure CollectTokenReads(const ACode: string; AConsts, AReads: TStrings);
+const
+  Readers: array[0..2] of string = ('stylemetric(', 'styletoken(', 'stylecolor(');
+var
+  lc, arg: string;
+  k, p, q, e: Integer;
+begin
+  lc := LowerCase(ACode);
+  for k := Low(Readers) to High(Readers) do
+  begin
+    p := Pos(Readers[k], lc);
+    while p > 0 do
+    begin
+      q := p + Length(Readers[k]);
+      while (q <= Length(lc)) and (lc[q] in [' ', #9, #10, #13]) do Inc(q);
+      arg := '';
+      if (q <= Length(lc)) and (lc[q] = '''') then
+      begin
+        e := PosEx('''', ACode, q + 1);
+        if e > 0 then arg := Copy(ACode, q + 1, e - q - 1);
+      end
+      else
+      begin
+        e := q;
+        while (e <= Length(lc)) and IsIdentChar(lc[e]) do Inc(e);
+        arg := AConsts.Values[Copy(lc, q, e - q)];
+      end;
+      if (Copy(arg, 1, 2) = '--') and (AReads.IndexOf(arg) < 0) then AReads.Add(arg);
+      p := PosEx(Readers[k], lc, p + 1);
+    end;
+  end;
+end;
+
+{ The style keys of the controls a unit holds: 'Ty' and the unit's name, but for the units that
+  hold something else. Empty: not a control with a StyleOverride to edit (the dialogs). }
+function KeysOfUnit(const AUnit: string): TStringArray;
+begin
+  Result := nil;
+  if Copy(AUnit, 1, 8) = 'Dialogs.' then Exit;
+  case AUnit of
+    'TabStrip': Result := TStringArray.Create('TyTabSet', 'TyPageControl');
+    'Form':     Result := TStringArray.Create('TyTitleBar');
+  else
+    Result := TStringArray.Create('Ty' + AUnit);
+  end;
+end;
+
+{ #558. The lists in tyControls.Design.Css.Reference are written by hand, and the tests above
+  only say what the lists say. This one reads the sources: a token a control reads from its own
+  StyleOverride has to be in the reference that control gets -- or the editor stops offering a
+  token that works, and nothing says so. tyControls.Base serves every control, so what it reads
+  has to be offered to at least one of them. }
+procedure TStyleOverrideReferenceTest.EveryTokenAControlReadsIsOffered;
+const
+  Prefix = 'tyControls.';
+var
+  files, consts, reads, allKeys: TStringList;
+  code: array of string;
+  units: array of string;
+  keys: TStringArray;
+  i, j, k, total: Integer;
+  missing: string;
+  offered: Boolean;
+  s: TStringList;
+begin
+  files := FindAllFiles(RepoRoot + 'source', Prefix + '*.pas', False);
+  consts := TStringList.Create;
+  reads := TStringList.Create;
+  allKeys := TStringList.Create;
+  s := TStringList.Create;
+  missing := '';
+  total := 0;
+  try
+    files.Sort;
+    SetLength(code, files.Count);
+    SetLength(units, files.Count);
+    for i := 0 to files.Count - 1 do
+    begin
+      s.LoadFromFile(files[i]);
+      code[i] := CodeOf(s.Text);
+      units[i] := ExtractFileName(files[i]);
+      units[i] := Copy(units[i], Length(Prefix) + 1, Length(units[i]) - Length(Prefix) - 4);
+      CollectTokenConsts(code[i], consts);
+      keys := KeysOfUnit(units[i]);
+      for k := 0 to High(keys) do allKeys.Add(keys[k]);
+    end;
+    for i := 0 to files.Count - 1 do
+    begin
+      reads.Clear;
+      CollectTokenReads(code[i], consts, reads);
+      Inc(total, reads.Count);
+      if units[i] = 'Base' then
+        keys := allKeys.ToStringArray
+      else
+        keys := KeysOfUnit(units[i]);
+      if Length(keys) = 0 then Continue;
+      for j := 0 to reads.Count - 1 do
+      begin
+        { Base: any control; a unit of its own: every control it holds. }
+        offered := units[i] <> 'Base';
+        for k := 0 to High(keys) do
+          if Has(TyOverrideReferenceForKey(keys[k]).Tokens, reads[j]) then
+          begin
+            if units[i] = 'Base' then offered := True;
+          end
+          else if units[i] <> 'Base' then
+          begin
+            offered := False;
+            missing := missing + LineEnding + '  ' + units[i] + ' reads ' + reads[j] +
+              ', which the reference of ' + keys[k] + ' does not offer';
+          end;
+        if (units[i] = 'Base') and not offered then
+          missing := missing + LineEnding + '  Base reads ' + reads[j] +
+            ', which no control''s reference offers';
+      end;
+    end;
+    AssertTrue(Format('the sweep must read the sources, and it read %d units', [files.Count]),
+      files.Count > 50);
+    AssertTrue(Format('and find what the controls read: %d tokens', [total]), total > 40);
+    AssertEquals('tokens a control reads and its reference does not offer:' + missing, '', missing);
+  finally
+    s.Free;
+    allKeys.Free;
+    reads.Free;
+    consts.Free;
+    files.Free;
+  end;
 end;
 
 initialization

@@ -15,6 +15,9 @@ type
   end;
 
 function TyOverrideReference(ATarget: TPersistent): TTyOverrideReference;
+{ #558. The same for a control known by its style key only: what a control of that key is
+  offered. '' is the stylesheet's reference, the whole catalogue. }
+function TyOverrideReferenceForKey(const ATypeKey: string): TTyOverrideReference;
 
 implementation
 
@@ -159,17 +162,16 @@ begin
   end;
 end;
 
-function TyOverrideReference(ATarget: TPersistent): TTyOverrideReference;
+function ReferenceOf(const ATypeKey: string; ASelectorMode: Boolean;
+  ATarget: TPersistent): TTyOverrideReference;
 var
-  styleable: ITyStyleable;
   features: TFeatures;
   names: TStringList;
   name: string;
 begin
   Result := Default(TTyOverrideReference);
-  Result.SelectorMode := ATarget is TTyStyleController;
-  if not Result.SelectorMode and Supports(ATarget, ITyStyleable, styleable) then
-    Result.TypeKey := styleable.GetStyleTypeKey;
+  Result.SelectorMode := ASelectorMode;
+  Result.TypeKey := ATypeKey;
   features := FeaturesFor(Result.TypeKey, ATarget);
   names := TStringList.Create;
   try
@@ -190,6 +192,24 @@ begin
   finally
     names.Free;
   end;
+end;
+
+function TyOverrideReference(ATarget: TPersistent): TTyOverrideReference;
+var
+  styleable: ITyStyleable;
+  key: string;
+  selectors: Boolean;
+begin
+  key := '';
+  selectors := ATarget is TTyStyleController;
+  if not selectors and Supports(ATarget, ITyStyleable, styleable) then
+    key := styleable.GetStyleTypeKey;
+  Result := ReferenceOf(key, selectors, ATarget);
+end;
+
+function TyOverrideReferenceForKey(const ATypeKey: string): TTyOverrideReference;
+begin
+  Result := ReferenceOf(ATypeKey, False, nil);
 end;
 
 end.
