@@ -41,13 +41,14 @@ type
     procedure AboutSitsInHelpAndOpensTheAboutDialog;
     procedure AboutMovesToTheApplicationMenu;
     procedure AboutLeavesAHelpMenuThatHasMore;
+    procedure TheEditorHasSquareCorners;
   end;
 
 implementation
 
 uses
-  DateUtils, Menus, tyControls.RichEdit.Formats, umarkdown, uhtmlformat, uwordpadmenu,
-  test.designregistry;
+  DateUtils, Menus, tyControls.Types, tyControls.RichEdit.Formats, umarkdown, uhtmlformat,
+  uwordpadmenu, test.designregistry;
 
 type
   { A format an application adds, saying nothing about what it keeps. }
@@ -589,6 +590,87 @@ begin
   finally
     menu.Free;
   end;
+end;
+
+type
+  TRichStyleAccess = class(TTyRichEdit);
+
+{ The value of a string property of one object in a form file: its quoted pieces, joined (the
+  form writer breaks a long string over lines that end with "+"). '' when the object or the
+  property is not there. }
+function LfmStringOf(ALines: TStrings; const AObject, AClass, AProp: string): string;
+var
+  i, depth: Integer;
+  ln, rest: string;
+  more: Boolean;
+begin
+  Result := '';
+  i := 0;
+  while (i < ALines.Count) and (Trim(ALines[i]) <> 'object ' + AObject + ': ' + AClass) do Inc(i);
+  Inc(i);
+  depth := 0;
+  while i < ALines.Count do
+  begin
+    ln := Trim(ALines[i]);
+    if (Pos('object ', ln) = 1) or (ln = 'item') then Inc(depth)
+    else if (ln = 'end') or (ln = 'end>') then
+    begin
+      if depth = 0 then Exit;   // the object's own end: the property is not there
+      Dec(depth);
+    end
+    else if (depth = 0) and (Pos(AProp + ' = ', ln) = 1) then
+    begin
+      rest := Copy(ln, Length(AProp) + 4, MaxInt);
+      repeat
+        more := (rest <> '') and (rest[Length(rest)] = '+');
+        if more then rest := TrimRight(Copy(rest, 1, Length(rest) - 1));
+        Result := Result + AnsiDequotedStr(rest, '''');
+        if more then
+        begin
+          Inc(i);
+          rest := Trim(ALines[i]);
+        end;
+      until not more;
+      Exit;
+    end;
+    Inc(i);
+  end;
+end;
+
+{ #580: the editor fills the window between the ruler and the status bar, so its frame is square:
+  the theme's rounded corners would leave notches of the form at the ends of both. What the form
+  file gives the editor is put on a rich edit whose frame is rounded, and read back. }
+procedure TWordpadTest.TheEditorHasSquareCorners;
+var
+  lines: TStringList;
+  css: string;
+  st: TTyStyleSet;
+begin
+  lines := TStringList.Create;
+  try
+    lines.LoadFromFile(RepoRoot + 'examples' + PathDelim + 'classic' + PathDelim + 'richedit' +
+      PathDelim + 'umain.lfm');
+    css := LfmStringOf(lines, 'Editor', 'TTyRichEdit', 'StyleOverride');
+  finally
+    lines.Free;
+  end;
+  AssertTrue('the editor in the form file has a StyleOverride', css <> '');
+  // whatever the theme of this run gives a rich edit, this frame is rounded - and seen as that
+  R.StyleOverride := 'border-radius: 9;';
+  st := TRichStyleAccess(R).CurrentStyle;
+  AssertEquals('a rounded frame is seen as rounded', 9, st.BorderRadius);
+  AssertEquals('at each corner', 9, st.Radius.BL);
+  // the editor's own override after it, as the form file has it
+  R.StyleOverride := 'border-radius: 9; ' + css;
+  st := TRichStyleAccess(R).CurrentStyle;
+  AssertEquals('the largest corner', 0, st.BorderRadius);
+  AssertEquals('top left', 0, st.Radius.TL);
+  AssertEquals('top right', 0, st.Radius.TR);
+  AssertEquals('bottom right', 0, st.Radius.BR);
+  AssertEquals('bottom left', 0, st.Radius.BL);
+  // and what the override had before is still there
+  AssertTrue('the border keeps the input border colour', Pos('border-color: var(--input-border)', css) > 0);
+  AssertTrue('no focus ring around the document', Pos('outline: 0px transparent', css) > 0);
 end;
 
 initialization

@@ -674,7 +674,7 @@ object MainForm: TMainForm
     Width = 1100
     Align = alClient
     PopupMenu = PopEditor
-    StyleOverride = 'border-color: var(--input-border); outline: 0px transparent;'
+    StyleOverride = 'border-color: var(--input-border); border-radius: 0; outline: 0px transparent;'
     TabOrder = 0
     WantTabs = True
     AutoURLDetect = True
