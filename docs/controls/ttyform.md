@@ -302,7 +302,7 @@ Form1.StyleOverride := 'background: #F4F1EA;';
 
 只设 `Color` 不够：窗体画的仍是主题背景，`Color` 只影响放在上面的普通 LCL 控件。
 
-**透出窗体背景的普通控件。** `TGroupBox`、`ParentBackground = True` 的面板、复选框这类控件，`ParentColor = True` 时画的是父控件的背景。LCL 给它们的父控件设 `Color` 时会顺手关掉 `ParentBackground`；主题化的 `TTyForm` 给自己设颜色时不会，所以它们透出的是窗体真正画出来的渐变或图片，不是一块平色。运行时和设计器里都是这样。你自己设过 `Color` 的窗体，照 LCL 原来的规矩。只管得到直接放在窗体上的控件，以及随窗体一起读进来的：运行时或在设计器里把这类控件放进另一个 `ParentColor = True` 的容器（比如面板里再放面板），LCL 照旧会关掉它的 `ParentBackground`，设计器还会把 `ParentBackground = False` 写进 `.lfm`——放好之后把 `ParentBackground` 设回 `True` 就行。
+**透出窗体背景的普通控件。** `TGroupBox`、`ParentBackground = True` 的面板、复选框这类控件，`ParentColor = True` 时画的是父控件的背景。LCL 给它们的父控件设 `Color` 时会顺手关掉 `ParentBackground`；主题化的 `TTyForm` 给自己设颜色时不会，所以它们透出的是窗体真正画出来的渐变，不是一块平色。运行时和设计器里都是这样。窗体是图片背景时 `Color` 是 `clDefault`，这类控件画的是系统默认的底色，透不出图片；要让它们融进图片，换成 Ty 控件（`TTyGroupBox`、`TTyPanel`）。你自己设过 `Color` 的窗体，照 LCL 原来的规矩。只管得到直接放在窗体上的控件，以及随窗体一起读进来的：运行时或在设计器里把这类控件放进另一个 `ParentColor = True` 的容器（比如面板里再放面板），LCL 照旧会关掉它的 `ParentBackground`，设计器还会把 `ParentBackground = False` 写进 `.lfm`——放好之后把 `ParentBackground` 设回 `True` 就行。
 
 **普通 LCL 控件的字体颜色不跟主题。** 窗体只给自己的 `Color` 上主题，`Font.Color` 不动：`TEdit`、`TMemo`、`TComboBox` 这类控件通过 `ParentFont` 继承窗体的字体，底色却一直是系统的 `clWindow`，深色主题的浅色字放在上面就看不清了。要给普通 LCL 控件整体上主题（底色和字一起），用 [`TTyNativeStyler`](nativestyler.md)。
 

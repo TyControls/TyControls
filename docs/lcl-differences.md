@@ -59,7 +59,7 @@ TyControls 的属性名和语义尽量与 LCL 一致，从 Lazarus 移植的代�
 - **渐变只能给一个平色。** 普通 LCL 控件只会画一种颜色。要在渐变宿主上看不出接缝，把视图做成 [TTyFrame](controls/frame.md),它画的是宿主背景在自己位置上的那一片。
 - 自己写的容器不想要这个行为，重写 `ThemesChildBackdrop` 返回 `False`。
 
-窗体(`TTyForm`)也这样做，不用调用什么:它的 `Color` 跟着它画的背景走(纯色取这个颜色，渐变取中心点的颜色，图片背景时是 `clDefault`),设计器里也是。归谁管看窗体的 `ThemedColor`(默认 `True`,用法同 `ParentColor`):给 `Color` 赋值它就变 `False`,这个颜色归你并写进 `.lfm`;主题给的颜色不写进 `.lfm`,旧 `.lfm` 里没带 `ThemedColor = False` 的 `Color` 读进来按主题走。`TGroupBox`、`ParentBackground` 的面板、复选框这类透出父控件背景的控件，在主题化的窗体上仍然透出窗体画的渐变或图片。窗体不改 `Font.Color`:普通 LCL 控件的字和底色要整体跟主题，用 [TTyNativeStyler](controls/nativestyler.md)。详见 [ttyform.md](controls/ttyform.md) §7。
+窗体(`TTyForm`)也这样做，不用调用什么:它的 `Color` 跟着它画的背景走(纯色取这个颜色，渐变取中心点的颜色，图片背景时是 `clDefault`),设计器里也是。归谁管看窗体的 `ThemedColor`(默认 `True`,用法同 `ParentColor`):给 `Color` 赋值它就变 `False`,这个颜色归你并写进 `.lfm`;主题给的颜色不写进 `.lfm`,旧 `.lfm` 里没带 `ThemedColor = False` 的 `Color` 读进来按主题走。`TGroupBox`、`ParentBackground` 的面板、复选框这类透出父控件背景的控件，在主题化的窗体上仍然透出窗体画的渐变(图片背景时它们画的是系统默认底色)。窗体不改 `Font.Color`:普通 LCL 控件的字和底色要整体跟主题，用 [TTyNativeStyler](controls/nativestyler.md)。详见 [ttyform.md](controls/ttyform.md) §7。
 
 **`.gif` 文件读成 `TTyAnimatedGif`(4.0 起)。** 用了 TyControls 的程序里，`TPicture` 读 `.gif` 一律得到
 `TTyAnimatedGif`(BGRABitmap 的 `TBGRAAnimatedGif` 的子类，保留全部帧),不再是 LCL 的 `TGIFImage`(`TTyImage`
