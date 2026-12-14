@@ -698,6 +698,8 @@ type
     FOwnColor: TColor;
     { #564: ThemeChromeColors is setting the form's Color: not a colour set from outside. }
     FSettingOwnColor: Boolean;
+    { #564: the LCL is copying the parent's colour (ParentColor): not a colour set from outside. }
+    FCopyingParentColor: Boolean;
     { The form's Color is the theme's (ThemedColor, #564): not written to the form file. }
     function ColorIsThemed: Boolean;
     procedure SetThemedColor(AValue: Boolean);
@@ -1000,6 +1002,9 @@ type
     { #564: a Color set from outside decides ThemedColor (any colour: False, even one equal to
       the theme's; clDefault: True, and the theme's colour at once, as on a Ty control). }
     procedure SetColor(Value: TColor); override;
+    { #564: ParentColor's copy of the parent's colour is not a colour the application chose:
+      ThemedColor does not change (FCopyingParentColor). }
+    procedure CMParentColorChanged(var Message: TLMessage); message CM_PARENTCOLORCHANGED;
     procedure FormIconChanged(Sender: TObject);
     { Build (or refresh) FSharpBackdrop/FGlassBackdrop — the photo snapshot every glass
       child SAMPLES — OFFSCREEN, without a paint cycle. Keyed on imagepath|WxH|blurDev so

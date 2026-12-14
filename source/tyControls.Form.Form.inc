@@ -921,6 +921,23 @@ begin
     ThemeChromeColors(False);
 end;
 
+procedure TTyForm.CMParentColorChanged(var Message: TLMessage);
+var
+  was: Boolean;
+begin
+  { TControl.CMParentColorChanged sets Color := Parent.Color while ParentColor is True (an
+    embedded form, ParentColor := True, or such a form put on a page): a copy, not the
+    application's choice -- ThemedColor stays as it is. On a top-level form there is no parent
+    and nothing is copied, as in the LCL. }
+  was := FCopyingParentColor;
+  FCopyingParentColor := True;
+  try
+    inherited;
+  finally
+    FCopyingParentColor := was;
+  end;
+end;
+
 function TTyForm.ColorIsStored: Boolean;
 begin
   { #564: a colour the theme gave is derived, not set: not written to the form file (at design
@@ -938,7 +955,8 @@ begin
     SetColor drops an unchanged value), clDefault is the theme's again, now and not at the next
     theme change. Not while the form itself moves its colour (its theming, a re-apply,
     SyncEmbedding) nor while it is read (Loaded decides). }
-  outside := not FSettingOwnColor and (FEngine <> nil) and not FInChromeThemeChanged
+  outside := not FSettingOwnColor and not FCopyingParentColor and (FEngine <> nil)
+    and not FInChromeThemeChanged
     and not FThemeHold and ([csLoading, csDestroying] * ComponentState = []);
   if outside and (Value <> clDefault) then
   begin

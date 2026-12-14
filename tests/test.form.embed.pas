@@ -58,6 +58,7 @@ type
     procedure TestTheLclColorFollowsEverySourceOfTheBackground;
     procedure TestTakenOffItGetsItsColorsBack;
     procedure TestTheApplicationsColorIsTheWindowsWheneverItWasSet;
+    procedure TestAColorCopiedFromTheParentIsNotTheApplications;
     procedure TestClearingTheControllerListensToTheDefaultAgain;
     procedure TestTheControllerCanGoFirst;
     procedure TestAHiddenEmbeddedFormReadsWsNormalAtOnce;
@@ -832,6 +833,35 @@ begin
   finally
     ctl.Free;
   end;
+end;
+
+procedure TFormEmbedTest.TestAColorCopiedFromTheParentIsNotTheApplications;
+var
+  f, top: TEmbedForm;
+begin
+  // Red when ParentColor's copy of the parent's colour (CM_PARENTCOLORCHANGED: ParentColor :=
+  // True on an embedded form, or a ParentColor form put on a page) is taken for a colour the
+  // application chose: ThemedColor went False, and the copied colour stayed when the form was a
+  // window again.
+  FPage.Color := clLime;
+  f := TEmbedForm(NewEmbedded(True));
+  AssertTrue('setup: themed', f.ThemedColor);
+  f.ParentColor := True;   // copies the page's colour now
+  AssertEquals('setup: copied', clLime, f.Color);
+  AssertTrue('ParentColor := True: still the theme''s', f.ThemedColor);
+  f.Parent := nil;
+  AssertTrue('a window again: still the theme''s', f.ThemedColor);
+  AssertEquals('... and themed', ThemeFormColor(TyDefaultController), f.Color);
+  { a form with ParentColor put on a page: InsertControl sends the same message }
+  f.ParentColor := True;   // top-level: no parent, nothing is copied (the LCL's way)
+  AssertTrue('ParentColor on a window: nothing flips', f.ThemedColor);
+  f.Parent := FPage;
+  AssertTrue('put on a page with ParentColor: still the theme''s', f.ThemedColor);
+  { a top-level form that never was embedded }
+  top := TEmbedForm.CreateNew(nil);
+  FForms.Add(top);
+  top.ParentColor := True;
+  AssertTrue('a top-level form: nothing flips', top.ThemedColor);
 end;
 
 procedure TFormEmbedTest.TestClearingTheControllerListensToTheDefaultAgain;
