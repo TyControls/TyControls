@@ -301,7 +301,8 @@ end;
 
 function ColStr(C: TColor): string;
 begin
-  Result := '$' + IntToHex(ColorToRGB(C), 6);
+  C := ColorToRGB(C);
+  Result := Format('#%.2x%.2x%.2x', [Red(C), Green(C), Blue(C)]);
 end;
 
 { ===== #564: Color ========================================================= }
@@ -566,7 +567,7 @@ end;
 
 { Paint the form under design through its real PaintWindow into a bitmap filled with S1, the
   button's rectangle pre-filled with S2. Asserts the button keeps S2 on every sampled pixel and
-  answers the two pixels left and right of the children. }
+  answers two pixels away from the children: ALeft near the top, ARight near the bottom. }
 procedure PaintDesigned(AForm: TDesignForm; ABtn: TControl; ADoubleBuffered: Boolean;
   out ALeft, ARight, AInLabel: TColor; out AButtonOk: Boolean; out ABad: string);
 var
@@ -614,8 +615,10 @@ begin
         ABad := Format('corner (%d,%d)=%s', [x, y, ColStr(bmp.Canvas.Pixels[x, y])]);
       end;
     end;
-    ALeft := bmp.Canvas.Pixels[20, bmp.Height - 20];
-    ARight := bmp.Canvas.Pixels[bmp.Width - 20, bmp.Height - 20];
+    { 90deg is this painter's vertical axis (a plain math angle, see test.formgradientbg):
+      red at the top, blue at the bottom }
+    ALeft := bmp.Canvas.Pixels[bmp.Width - 50, 15];
+    ARight := bmp.Canvas.Pixels[bmp.Width - 50, bmp.Height - 15];
     AInLabel := bmp.Canvas.Pixels[15, 15];
   finally
     bmp.Free;
@@ -656,8 +659,8 @@ begin
       // red with the clip exclusion gone: the fill lands on the button's pixels
       ATest.AssertTrue('the windowed child keeps every pixel ' + bad + tag, ok);
       // red with the early exit restored: S1 stays
-      ATest.AssertTrue('left of the children: the gradient''s red, ' + ColStr(left) + tag, RedSide(left));
-      ATest.AssertTrue('right of them: its blue, ' + ColStr(right) + tag, BlueSide(right));
+      ATest.AssertTrue('above the children: the gradient''s red, ' + ColStr(left) + tag, RedSide(left));
+      ATest.AssertTrue('below them: its blue, ' + ColStr(right) + tag, BlueSide(right));
       // a graphic child is not cut out: LCL paints it over the background, as at run time
       ATest.AssertTrue('under the graphic child: painted, ' + ColStr(inLbl) + tag, inLbl <> S1);
     end;
@@ -724,7 +727,7 @@ begin
     f.StyleOverride := cGradient;
     f.OnPaint := @f.CountPaint;
     d := TGridDesigner.Create(f);
-    d.UnderAt := Point(20, f.ClientHeight - 20);
+    d.UnderAt := Point(f.ClientWidth - 50, 15);   // the gradient's red end (top)
     f.Designer := d;
     bmp := Graphics.TBitmap.Create;
     try

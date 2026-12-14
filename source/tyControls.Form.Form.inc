@@ -1628,21 +1628,57 @@ begin
   ACanvas.FillRect(ARect);
 end;
 
-procedure TTyForm.Paint;
+procedure TTyForm.ExcludeWindowedChildren(ADC: HDC);
+var
+  i: Integer;
+  c: TControl;
+  r: TRect;
 begin
-  { DESIGN SURFACE: skip the full-client fill. On the Lazarus main IDE design surface the designer
-    ends up drawing the form's children into the SAME DC before this runs, and this fill is a BGRA
-    blit that overwrites whatever is already on the DC — so it painted OVER every child. The symptom
-    was brutal and misleading: EVERY control inside a TTyForm vanished in the designer, including
-    plain LCL ones (a bare TButton), while the identical form rendered perfectly at run time and
-    under a headless csDesigning render, and TTy controls dropped on a plain TForm were fine.
-    (Lazarus 4.4's designer paints in an order where this was harmless, which is why it only showed
-    up on main.) At run time children are separate HWNDs clipped out of the parent DC, so the fill
-    can't reach them and the themed background is still painted normally. The design-time background
-    then comes from the form's ordinary LCL Color erase, which participates in child clipping. }
-  { OnPaint is not fired there either (PaintWindow), for the same reason: what a handler draws
-    would land in the same DC over the children the designer has just drawn. }
-  if TyFormIsDesigning(Self) then Exit;
+  for i := 0 to ControlCount - 1 do
+  begin
+    c := Controls[i];
+    if not (c is TWinControl) then Continue;   // graphic: LCL paints it over the background
+    { what the designer shows: a control with Visible = False too, unless it opts out }
+    if not (c.Visible or ((csDesigning in c.ComponentState)
+       and not (csNoDesignVisible in c.ControlStyle))) then Continue;
+    r := c.BoundsRect;
+    if (r.Right > r.Left) and (r.Bottom > r.Top) then
+      LCLIntf.ExcludeClipRect(ADC, r.Left, r.Top, r.Right, r.Bottom);
+  end;
+end;
+
+procedure TTyForm.Paint;
+var
+  dc: HDC;
+  saved: Integer;
+begin
+  { #562. THE DESIGN SURFACE paints the themed background too -- what the designer shows is what
+    runs. History: in July 2026, on the Lazarus main (5.0) design surface, every control on a
+    TTyForm vanished, a plain TButton included, and this full-client BGRA blit was blamed (the
+    designer was thought to draw the children into the same DC first); Paint returned here at
+    design time from then on (6ec64b492). A read of the LCL 4.4 and 5.0 sources (2026-12-14) found
+    no such order -- the form has WS_CLIPCHILDREN in the designer too, and TWinControl.PaintHandler
+    calls PaintWindow before it paints the graphic children -- so the cause is not known, and the
+    fill is made safe whatever it was: every windowed child's bounds are cut out of the clip
+    before it draws, so it cannot land on one in any paint order. Graphic children are painted by
+    the LCL after PaintWindow, over the background, as at run time. TyFormDesignBackground := False
+    gives the old behaviour (the plain LCL Color erase) back.
+    OnPaint is not fired in the designer (PaintWindow); nothing here touches DWM, the frame or a
+    timer, and the run-time cache is not used (PaintBackgroundCached renders directly there). }
+  if TyFormIsDesigning(Self) then
+  begin
+    if not TyFormDesignBackground then Exit;
+    dc := Canvas.Handle;
+    saved := LCLIntf.SaveDC(dc);
+    try
+      ExcludeWindowedChildren(dc);
+      EnsureBackdrop;
+      PaintBackgroundCached(Canvas, ClientWidth, ClientHeight);
+    finally
+      LCLIntf.RestoreDC(dc, saved);
+    end;
+    Exit;
+  end;
   // Keep the glass snapshot current and paint the themed background on the form's own DC, from
   // the kept copy when nothing it depends on changed (#301). Only a 3.x form that still streams the
   // deprecated TTyFormSurface has one; it covers the client and paints the same background through
