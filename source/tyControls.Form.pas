@@ -160,6 +160,9 @@ type
     FAutoSecondary: Boolean;
     FBarHost: TTyForm;
     FPrimaryForm: TTyForm;  // inverse of TitleBar, even while the parent or engine is nil
+    { #564. The Color the form's theme gave the bar last (TTyForm.ThemeChromeColors; clNone:
+      none). Derived, so not written to a form file by a descendant that publishes Color. }
+    FChromeColor: TColor;
     procedure Unbind;
     procedure UpdateBarHost;
     procedure SetAutoSecondary(AValue: Boolean);
@@ -288,6 +291,9 @@ type
     { #152: a ButtonWidth set to 46 on purpose is saved with 'ButtonWidthPinned', as a
       ButtonWidth = 46 alone is what every form 3.0.0..3.0.3 wrote and reads as no pin. }
     procedure DefineProperties(Filer: TFiler); override;
+    { #564: not while Color is the one the form's theme gave the bar (FChromeColor). TTyTitleBar
+      does not publish Color; a descendant that does writes only a colour of its own. }
+    function ColorIsStored: Boolean; override;
     procedure SetParent(AParent: TWinControl); override;
     procedure Loaded; override;
     procedure LayoutButtons;
@@ -642,10 +648,12 @@ type
     FThemeKeyFollow: TTyThemeFollow;
     FInThemeChanged: Boolean;   // inside ThemeChanged: an Invalidate from there re-applies nothing
     FThemeHold: Boolean;        // Loaded: no re-apply before its own one
-    { The LCL colours ThemeChromeColors last gave the form and its title bar (clNone: none yet).
-      A top-level form without a Controller of its own takes the theme's colour only while its
-      colour is clDefault or still this one (#563: one the application set stays). }
-    FChromeColor, FChromeBarColor: TColor;
+    { The LCL colours ThemeChromeColors last gave the form, its title bar and its font (clNone:
+      none yet). The theme gives a colour only while it is clDefault or still this one: one the
+      application or the .lfm set stays (#564). }
+    FChromeColor, FChromeBarColor, FChromeFontColor: TColor;
+    { The form's Color is the one the theme gave it (#564): not written to the form file. }
+    function ColorIsThemed: Boolean;
     procedure SetStyleClass(const AValue: string);
     { TyBindController for the form; True when the controller it is bound to changed. }
     function RebindController: Boolean;
@@ -736,11 +744,10 @@ type
       changed: take the window chrome off an embedded form, give it back to a form that is
       top-level again, as if it had been created top-level. }
     procedure SyncEmbedding;
-    { The colours and the bar height the theme gives the form (the bar height at run time only),
-      from CurrentStyle and ActiveController. With its own Controller, or embedded (#314), the
-      colours are always the theme's, as ApplyChromeTheme always made them; a top-level form
-      without one takes them only while they are clDefault or still the theme's (FChromeColor),
-      and not at design time. }
+    { The colours and the bar height the theme gives the form, from CurrentStyle and
+      ActiveController (the bar height at run time only). Color and the bar's Color only while
+      they are clDefault or still the theme's (FChromeColor), at design time too -- embedded
+      (#314) always; Font.Color at run time only, by the same rule (#564). }
     procedure ThemeChromeColors;
     procedure SetStyleOverride(const AValue: string);
     procedure DoFollowTick(Sender: TObject);
@@ -837,6 +844,10 @@ type
       window frame or a timer at design time, nor the window of an embedded form. Assigns no
       controller (the caller may be looping over the registry). }
     procedure ThemeChanged; virtual;
+    { Whether the OS-follow poll is armed now (UpdateFollowWatch). For the tests. }
+    function FollowWatchArmed: Boolean;
+    { #564: False while Color is the one the theme gave (ColorIsThemed). }
+    function ColorIsStored: Boolean; override;
   protected
     { The window-behavior engine. Protected so a test access subclass can read its
       drag/maximize state through it. }
@@ -1344,6 +1355,14 @@ function TyTitleBarDeviceHeight(AForm: TCustomForm; ABar: TTyCustomTitleBar; APP
   TyImageListWarningProc, as this unit installs it) now instead of when the application is next
   idle. For the tests. }
 procedure TyFlushImageListWarnings;
+
+var
+  { #562. True (the default): a TTyForm in the designer paints its themed background -- solid,
+    gradient, image, border, StyleOverride -- as it does at run time, around its windowed
+    controls (their bounds are cut out of the paint first). False: the designer shows the form's
+    plain LCL Color there, as before 4.0; for a designer that misbehaves, set it from a design-time
+    package's initialization without waiting for a release. Run time is not affected. }
+  TyFormDesignBackground: Boolean = True;
 
 implementation
 

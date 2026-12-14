@@ -1,0 +1,1011 @@
+unit test.form.design;
+
+{$mode objfpc}{$H+}
+
+{ #564 #562 #565 (+ #568's follow poll): what a TTyForm looks like and writes in the designer.
+
+  #564 -- the LCL Color and Font.Color follow the theme, and a colour the theme gave is not
+  written to the form file; one the application or the .lfm set is left alone and is written.
+  #562 -- the designer paints the themed background, never over a windowed child (their bounds
+  are cut out of the clip first), and TyFormDesignBackground := False takes it back.
+  #565 -- the title bar has its run-time height in the designer, the derived height is not
+  written, and a height the user gives the bar there pins the form's TitleHeight.
+
+  Every test names the change it is red for. }
+
+interface
+
+uses
+  Classes, SysUtils, Types, Graphics, Controls, Forms, StdCtrls, ExtCtrls, LCLType, LCLIntf,
+  LMessages,
+  fpcunit, testregistry,
+  tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form,
+  tyControls.Button, tyControls.TyLabel, tyControls.StyleModel;
+
+type
+  TFormDesignTest = class(TTestCase)
+  published
+    { #564 }
+    procedure TestAThemedColorIsNotWritten;
+    procedure TestAGradientGivesTheCentreColour;
+    procedure TestAThemedColorIsGivenAndNotWrittenInTheDesigner;
+    procedure TestABarThatPublishesColorDoesNotWriteTheThemedOne;
+    procedure TestAColorTheApplicationSetIsKeptAndWritten;
+    procedure TestAColorReadFromTheFormFileIsKept;
+    procedure TestFontColorFollowsTheTheme;
+    procedure TestFontColorIsLeftAloneInTheDesigner;
+    { #562 }
+    procedure TestTheDesignerPaintsTheBackgroundAroundAWindowedChild;
+    procedure TestTheDockedDesignerPaintsTheBackgroundAroundAWindowedChild;
+    procedure TestTheSwitchTakesTheDesignBackgroundBack;
+    procedure TestOnPaintIsNotFiredAndTheGridComesAfter;
+    procedure TestAStyleOverrideSetInTheDesignerShowsAtOnce;
+    { #565 }
+    procedure TestTheBarHasItsRunTimeHeightInTheDesigner;
+    procedure TestAPinnedTitleHeightIsWrittenAndReadBack;
+    procedure TestSizingTheBarInTheDesignerPinsIt;
+    procedure TestAnOldFormFileHeightIsNotAPin;
+    procedure TestOtherBarsWriteTheirHeightAsBefore;
+    { #568 }
+    procedure TestTheDefaultControllersFollowArmsThePoll;
+  end;
+
+implementation
+
+type
+  { A descendant bar that publishes Color, as a third party may. }
+  TColorBar = class(TTyTitleBar)
+  published
+    property Color;
+  end;
+
+  TLabelAcc = class(TTyLabel)
+  public
+    function Ink: TTyColor;
+  end;
+
+  TDesignForm = class(TTyForm)
+  public
+    Paints: Integer;
+    procedure ForceDesigning(AValue: Boolean = True);
+    procedure MarkDesignInstance;
+    procedure PaintWindowTo(ADC: HDC);
+    function MakeTitleBar(const AName: string = 'Bar1'): TTyTitleBar;
+    function FollowArmed: Boolean;
+    procedure CountPaint(Sender: TObject);
+  end;
+
+  { A designer that answers what TCustomForm asks of it and records PaintGrid: how often, and
+    what the form had painted under the grid by then. }
+  TGridDesigner = class(TIDesigner)
+  public
+    Form: TDesignForm;
+    Grids: Integer;
+    Under: TColor;
+    UnderAt: TPoint;
+    constructor Create(AForm: TDesignForm);
+    function IsDesignMsg(Sender: TControl; var Message: TLMessage): Boolean; override;
+    procedure UTF8KeyPress(var UTF8Key: TUTF8Char); override;
+    procedure Modified; override;
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    procedure PaintGrid; override;
+    procedure ValidateRename(AComponent: TComponent; const CurName, NewName: string); override;
+    function GetShiftState: TShiftState; override;
+    procedure SelectOnlyThisComponent(AComponent: TComponent); override;
+    function UniqueName(const BaseName: string): string; override;
+    procedure PrepareFreeDesigner(AFreeComponent: Boolean); override;
+  end;
+
+function TLabelAcc.Ink: TTyColor;
+begin
+  Result := CurrentStyle.TextColor;
+end;
+
+procedure TDesignForm.ForceDesigning(AValue: Boolean);
+begin
+  SetDesigning(AValue, False);
+end;
+
+procedure TDesignForm.MarkDesignInstance;
+begin
+  SetDesignInstance(True);
+end;
+
+procedure TDesignForm.PaintWindowTo(ADC: HDC);
+begin
+  PaintWindow(ADC);
+end;
+
+function TDesignForm.MakeTitleBar(const AName: string): TTyTitleBar;
+begin
+  Result := TTyTitleBar.Create(Self);   // owned: auto-associates (Notification)
+  Result.Name := AName;
+  Result.Parent := Self;
+  Result.Align := alTop;
+end;
+
+function TDesignForm.FollowArmed: Boolean;
+begin
+  Result := FollowWatchArmed;
+end;
+
+procedure TDesignForm.CountPaint(Sender: TObject);
+begin
+  Inc(Paints);
+end;
+
+constructor TGridDesigner.Create(AForm: TDesignForm);
+begin
+  inherited Create;
+  Form := AForm;
+  FLookupRoot := AForm;
+  Under := clNone;
+end;
+
+function TGridDesigner.IsDesignMsg(Sender: TControl; var Message: TLMessage): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TGridDesigner.UTF8KeyPress(var UTF8Key: TUTF8Char); begin end;
+procedure TGridDesigner.Modified; begin end;
+procedure TGridDesigner.Notification(AComponent: TComponent; Operation: TOperation); begin end;
+
+procedure TGridDesigner.PaintGrid;
+begin
+  Inc(Grids);
+  { the form's Canvas is on the DC being painted while PaintWindow runs }
+  Under := Form.Canvas.Pixels[UnderAt.X, UnderAt.Y];
+end;
+
+procedure TGridDesigner.ValidateRename(AComponent: TComponent; const CurName, NewName: string); begin end;
+function TGridDesigner.GetShiftState: TShiftState; begin Result := []; end;
+procedure TGridDesigner.SelectOnlyThisComponent(AComponent: TComponent); begin end;
+function TGridDesigner.UniqueName(const BaseName: string): string; begin Result := BaseName + '1'; end;
+procedure TGridDesigner.PrepareFreeDesigner(AFreeComponent: Boolean); begin end;
+
+const
+  S1 = clFuchsia;   // sentinel: nothing painted here
+  S2 = clLime;      // sentinel: the windowed child's own pixels
+  cGradient = 'background: linear-gradient(90deg, #ff0000, #0000ff);';
+
+function Hex(R, G, B: Byte): TColor;
+begin
+  Result := RGBToColor(R, G, B);
+end;
+
+function NewForm(AW: Integer = 300; AH: Integer = 200): TDesignForm;
+begin
+  Result := TDesignForm.CreateNew(nil);
+  Result.Name := 'DesignForm1';
+  Result.SetBounds(0, 0, AW, AH);
+end;
+
+{ The component as the IDE writes it: binary, then text. }
+function Dump(AComp: TComponent): string;
+var
+  bin, txt: TMemoryStream;
+begin
+  bin := TMemoryStream.Create;
+  txt := TMemoryStream.Create;
+  try
+    bin.WriteComponent(AComp);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    SetString(Result, PChar(txt.Memory), txt.Size);
+  finally
+    txt.Free;
+    bin.Free;
+  end;
+end;
+
+{ The property lines of the object AName in a text dump ('' for the root), without the lines of
+  the objects nested in it. }
+function Props(const ADump, AName: string): TStringList;
+var
+  all: TStringList;
+  i, depth: Integer;
+  t: string;
+  inside: Boolean;
+begin
+  Result := TStringList.Create;
+  all := TStringList.Create;
+  try
+    all.Text := ADump;
+    inside := False;
+    depth := 0;
+    for i := 0 to all.Count - 1 do
+    begin
+      t := Trim(all[i]);
+      if (Copy(t, 1, 7) = 'object ') or (Copy(t, 1, 10) = 'inherited ') then
+      begin
+        Inc(depth);
+        if (not inside) and (((AName = '') and (depth = 1))
+           or ((AName <> '') and (Pos(' ' + AName + ':', ' ' + Copy(t, 8, MaxInt)) = 1))) then
+        begin
+          inside := True;
+          depth := 1;
+        end;
+        Continue;
+      end;
+      if t = 'end' then
+      begin
+        Dec(depth);
+        if inside and (depth = 0) then Break;
+        Continue;
+      end;
+      if inside and (depth = 1) then Result.Add(t);
+    end;
+  finally
+    all.Free;
+  end;
+end;
+
+function HasProp(const ADump, AName, AProp: string): Boolean;
+var
+  l: TStringList;
+  i: Integer;
+begin
+  Result := False;
+  l := Props(ADump, AName);
+  try
+    for i := 0 to l.Count - 1 do
+      if Copy(l[i], 1, Length(AProp) + 3) = AProp + ' = ' then Exit(True);
+  finally
+    l.Free;
+  end;
+end;
+
+function PropLine(const ADump, AName, AProp: string): string;
+var
+  l: TStringList;
+  i: Integer;
+begin
+  Result := '';
+  l := Props(ADump, AName);
+  try
+    for i := 0 to l.Count - 1 do
+      if Copy(l[i], 1, Length(AProp) + 3) = AProp + ' = ' then Exit(l[i]);
+  finally
+    l.Free;
+  end;
+end;
+
+procedure ReadInto(AForm: TComponent; const ALfm: string);
+var
+  txt, bin: TStringStream;
+begin
+  RegisterClass(TTyTitleBar);
+  RegisterClass(TTyStyleController);
+  txt := TStringStream.Create(ALfm);
+  bin := TStringStream.Create('');
+  try
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    bin.ReadComponent(AForm);
+  finally
+    bin.Free;
+    txt.Free;
+  end;
+end;
+
+function RedSide(C: TColor): Boolean;
+begin
+  Result := (Red(C) > 150) and (Blue(C) < 110) and (Green(C) < 40);
+end;
+
+function BlueSide(C: TColor): Boolean;
+begin
+  Result := (Blue(C) > 150) and (Red(C) < 110) and (Green(C) < 40);
+end;
+
+function ColStr(C: TColor): string;
+begin
+  Result := '$' + IntToHex(ColorToRGB(C), 6);
+end;
+
+{ ===== #564: Color ========================================================= }
+
+procedure TFormDesignTest.TestAThemedColorIsNotWritten;
+var
+  f: TDesignForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  s: string;
+begin
+  // Red without the ColorIsStored override: the themed colour is written as the form's own
+  // (TCustomForm stores any Color <> clDefault), and comes back as a colour the user set.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #102030; } TyTitleBar { background: #405060; }');
+    bar := f.MakeTitleBar;
+    f.Controller := ctl;
+    AssertEquals('setup: Color themed', Hex($10, $20, $30), f.Color);
+    AssertEquals('setup: the bar''s Color themed', Hex($40, $50, $60), bar.Color);
+    s := Dump(f);
+    AssertFalse('no Color for the form: ' + PropLine(s, '', 'Color'), HasProp(s, '', 'Color'));
+    AssertFalse('no Color for the bar', HasProp(s, 'Bar1', 'Color'));
+    AssertFalse('no ParentColor for the bar', HasProp(s, 'Bar1', 'ParentColor'));
+    // a theme switch: still the theme's, still not written
+    ctl.LoadThemeCss('TyForm { background: #A0B0C0; }');
+    AssertEquals('switched: Color follows', Hex($A0, $B0, $C0), f.Color);
+    AssertFalse('switched: no Color written', HasProp(Dump(f), '', 'Color'));
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAGradientGivesTheCentreColour;
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+begin
+  // Red when Color follows a SOLID background only (the old ThemeChromeColors): a gradient
+  // StyleOverride left the previous, solid theme colour in Color.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #F0F0F0; }');
+    f.Controller := ctl;
+    AssertEquals('setup', Hex($F0, $F0, $F0), f.Color);
+    f.StyleOverride := cGradient;
+    { the middle of red -> blue: both channels well up, no green }
+    AssertTrue('the centre of the gradient: ' + ColStr(f.Color),
+      (Red(f.Color) in [60..200]) and (Blue(f.Color) in [60..200]) and (Green(f.Color) < 40));
+    AssertFalse('not written', HasProp(Dump(f), '', 'Color'));
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAThemedColorIsGivenAndNotWrittenInTheDesigner;
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+  pnl: TPanel;
+  s: string;
+begin
+  // Red when the designer's form keeps its LCL Color (a plain TPanel with ParentColor previews
+  // grey on a dark form) or when the colour it is given there is written to the .lfm.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    ctl.LoadThemeCss('TyForm { background: #203040; }');
+    pnl := TPanel.Create(f);
+    pnl.Name := 'Panel1';
+    pnl.Parent := f;
+    f.Controller := ctl;
+    AssertEquals('Color themed in the designer', Hex($20, $30, $40), f.Color);
+    AssertEquals('a ParentColor TPanel shows it', Hex($20, $30, $40), pnl.Color);
+    s := Dump(f);
+    AssertFalse('no Color for the form: ' + PropLine(s, '', 'Color'), HasProp(s, '', 'Color'));
+    AssertFalse('nor for the panel', HasProp(s, 'Panel1', 'Color'));
+    f.StyleOverride := cGradient;
+    AssertTrue('a gradient: its centre: ' + ColStr(f.Color),
+      (Red(f.Color) in [60..200]) and (Blue(f.Color) in [60..200]));
+    AssertFalse('still not written', HasProp(Dump(f), '', 'Color'));
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestABarThatPublishesColorDoesNotWriteTheThemedOne;
+var
+  f: TDesignForm;
+  bar: TColorBar;
+  ctl: TTyStyleController;
+  s: string;
+begin
+  // Red without TTyCustomTitleBar.ColorIsStored: in the designer (where the bar's own
+  // KeepColorThemed never runs) the colour the form's theme gives the bar is written by a bar
+  // that publishes Color.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    ctl.LoadThemeCss('TyForm { background: #102030; } TyTitleBar { background: #405060; }');
+    bar := TColorBar.Create(f);
+    bar.Name := 'Bar1';
+    bar.Parent := f;
+    AssertTrue('setup: the primary bar', f.TitleBar = bar);
+    f.Controller := ctl;
+    AssertEquals('the bar themed in the designer', Hex($40, $50, $60), bar.Color);
+    s := Dump(f);
+    AssertFalse('no Color for the bar: ' + PropLine(s, 'Bar1', 'Color'), HasProp(s, 'Bar1', 'Color'));
+    // one set on the bar is its own, and is written
+    bar.Color := clRed;
+    f.ApplyChromeTheme(ctl);
+    AssertEquals('kept', clRed, bar.Color);
+    AssertEquals('written', 'Color = clRed', PropLine(Dump(f), 'Bar1', 'Color'));
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAColorTheApplicationSetIsKeptAndWritten;
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+  s: string;
+begin
+  // Review focus 5. Red when the theme overwrites a colour that is not its own (the old rule
+  // for a form with a Controller: always), or when such a colour is not written.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #102030; }');
+    f.Controller := ctl;
+    f.Color := clRed;
+    ctl.LoadThemeCss('TyForm { background: #405060; }');
+    AssertEquals('kept over a theme switch', clRed, f.Color);
+    f.ApplyChromeTheme(ctl);
+    AssertEquals('kept over ApplyChromeTheme', clRed, f.Color);
+    f.StyleOverride := 'background: #0A0B0C;';
+    AssertEquals('kept over a StyleOverride', clRed, f.Color);
+    s := Dump(f);
+    AssertEquals('written', 'Color = clRed', PropLine(s, '', 'Color'));
+    // set back to clDefault: the theme's again
+    f.Color := clDefault;
+    f.ApplyChromeTheme(ctl);
+    AssertEquals('handed back with clDefault', Hex($0A, $0B, $0C), f.Color);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+const
+  cRedLfm =
+    'object DesignForm1: TDesignForm' + LineEnding +
+    '  Left = 0' + LineEnding +
+    '  Top = 0' + LineEnding +
+    '  Width = 300' + LineEnding +
+    '  Height = 200' + LineEnding +
+    '  Color = clRed' + LineEnding +
+    '  Controller = Ctl1' + LineEnding +
+    '  object Ctl1: TTyStyleController' + LineEnding +
+    '  end' + LineEnding +
+    'end' + LineEnding;
+
+procedure TFormDesignTest.TestAColorReadFromTheFormFileIsKept;
+var
+  f: TDesignForm;
+begin
+  // Red when Loaded's re-apply overwrites a streamed Color (the old rule with a Controller).
+  f := TDesignForm.CreateNew(nil);
+  try
+    ReadInto(f, cRedLfm);
+    AssertNotNull('the controller streamed', f.Controller);
+    AssertEquals('kept', clRed, f.Color);
+    TTyStyleController(f.Controller).LoadThemeCss('TyForm { background: #405060; }');
+    AssertEquals('kept over a switch', clRed, f.Color);
+    AssertEquals('written back', 'Color = clRed', PropLine(Dump(f), '', 'Color'));
+  finally
+    f.Free;
+  end;
+end;
+
+{ ===== #564: Font.Color ==================================================== }
+
+procedure TFormDesignTest.TestFontColorFollowsTheTheme;
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+  lbl: TLabel;
+  tl: TLabelAcc;
+  inkBefore: TTyColor;
+begin
+  // Red without the Font.Color step: the form's font stays clDefault, so a plain TLabel with
+  // ParentFont stays black on a dark theme.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    tl := TLabelAcc.Create(f);
+    tl.Parent := f;
+    tl.Controller := ctl;
+    ctl.LoadThemeCss('TyForm { background: #000000; } TyLabel { color: #ABCDEF; }');
+    inkBefore := tl.Ink;
+    lbl := TLabel.Create(f);
+    lbl.Parent := f;
+    AssertTrue('precondition: a fresh form''s Font.Color is the default',
+      (f.Font.Color = clDefault) or (f.Font.Color = clWindowText));
+    // a theme with TyForm { color }: that
+    ctl.LoadThemeCss('TyForm { background: #000000; color: #123456; } TyLabel { color: #ABCDEF; }');
+    f.Controller := ctl;
+    AssertEquals('TyForm color', Hex($12, $34, $56), f.Font.Color);
+    AssertEquals('a ParentFont TLabel has it', Hex($12, $34, $56), lbl.Font.Color);
+    AssertEquals('a TTyLabel keeps the theme''s ink (an attribute set on the form is not the control''s)',
+      Integer(inkBefore), Integer(tl.Ink));
+    // without: what a TyLabel is inked with
+    ctl.LoadThemeCss('TyForm { background: #000000; } TyLabel { color: #654321; }');
+    AssertEquals('the TyLabel ink', Hex($65, $43, $21), f.Font.Color);
+    AssertEquals('TTyLabel: the new theme''s ink', Hex($65, $43, $21), TyColorToLCL(tl.Ink));
+    // one the application set stays
+    f.Font.Color := clRed;
+    ctl.LoadThemeCss('TyForm { background: #000000; color: #0F0F0F; }');
+    AssertEquals('the application''s Font.Color kept', clRed, f.Font.Color);
+    f.Font.Color := clDefault;
+    f.ApplyChromeTheme(ctl);
+    AssertEquals('handed back with clDefault', Hex($0F, $0F, $0F), f.Font.Color);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestFontColorIsLeftAloneInTheDesigner;
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+  c0: TColor;
+begin
+  // Red when the designer's form is given the theme's Font.Color: TFont has no stored hook per
+  // attribute, so it would be written into the .lfm.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    c0 := f.Font.Color;
+    ctl.LoadThemeCss('TyForm { background: #000000; color: #123456; }');
+    f.Controller := ctl;
+    AssertEquals('Font.Color untouched', ColStr(c0), ColStr(f.Font.Color));
+    AssertFalse('nothing written', Pos('Font.Color', Dump(f)) > 0);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+{ ===== #562: the design surface ============================================ }
+
+{ Paint the form under design through its real PaintWindow into a bitmap filled with S1, the
+  button's rectangle pre-filled with S2. Asserts the button keeps S2 on every sampled pixel and
+  answers the two pixels left and right of the children. }
+procedure PaintDesigned(AForm: TDesignForm; ABtn: TControl; ADoubleBuffered: Boolean;
+  out ALeft, ARight, AInLabel: TColor; out AButtonOk: Boolean; out ABad: string);
+var
+  bmp: Graphics.TBitmap;
+  x, y, i: Integer;
+  r: TRect;
+begin
+  AForm.DoubleBuffered := ADoubleBuffered;
+  bmp := Graphics.TBitmap.Create;
+  try
+    bmp.PixelFormat := pf24bit;
+    bmp.SetSize(AForm.ClientWidth, AForm.ClientHeight);
+    bmp.Canvas.Brush.Style := bsSolid;
+    bmp.Canvas.Brush.Color := S1;
+    bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+    r := ABtn.BoundsRect;
+    bmp.Canvas.Brush.Color := S2;
+    bmp.Canvas.FillRect(r);
+    AForm.PaintWindowTo(bmp.Canvas.Handle);
+    AButtonOk := True;
+    ABad := '';
+    y := r.Top;
+    while y < r.Bottom do
+    begin
+      x := r.Left;
+      while x < r.Right do
+      begin
+        if bmp.Canvas.Pixels[x, y] <> S2 then
+        begin
+          AButtonOk := False;
+          ABad := Format('(%d,%d)=%s', [x, y, ColStr(bmp.Canvas.Pixels[x, y])]);
+        end;
+        Inc(x, 4);
+      end;
+      Inc(y, 4);
+    end;
+    // the corners exactly
+    for i := 0 to 3 do
+    begin
+      if Odd(i) then x := r.Right - 1 else x := r.Left;
+      if i >= 2 then y := r.Bottom - 1 else y := r.Top;
+      if bmp.Canvas.Pixels[x, y] <> S2 then
+      begin
+        AButtonOk := False;
+        ABad := Format('corner (%d,%d)=%s', [x, y, ColStr(bmp.Canvas.Pixels[x, y])]);
+      end;
+    end;
+    ALeft := bmp.Canvas.Pixels[20, bmp.Height - 20];
+    ARight := bmp.Canvas.Pixels[bmp.Width - 20, bmp.Height - 20];
+    AInLabel := bmp.Canvas.Pixels[15, 15];
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure DesignPaintCase(ATest: TFormDesignTest; ADocked: Boolean);
+var
+  f: TDesignForm;
+  btn: TButton;
+  lbl: TLabel;
+  left, right, inLbl: TColor;
+  ok, db: Boolean;
+  bad, tag: string;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    if ADocked then
+    begin
+      { Lazarus's docked designer: csDesignInstance kept, the root's csDesigning cleared }
+      f.MarkDesignInstance;
+      f.ForceDesigning(False);
+    end;
+    f.StyleOverride := cGradient;
+    btn := TButton.Create(f);
+    btn.Parent := f;
+    btn.SetBounds(110, 70, 80, 40);
+    lbl := TLabel.Create(f);
+    lbl.Parent := f;
+    lbl.AutoSize := False;
+    lbl.SetBounds(10, 10, 40, 16);
+    lbl.Caption := '';
+    for db := False to True do
+    begin
+      tag := Format(' (docked=%s, DoubleBuffered=%s)', [BoolToStr(ADocked, True), BoolToStr(db, True)]);
+      PaintDesigned(f, btn, db, left, right, inLbl, ok, bad);
+      // red with the clip exclusion gone: the fill lands on the button's pixels
+      ATest.AssertTrue('the windowed child keeps every pixel ' + bad + tag, ok);
+      // red with the early exit restored: S1 stays
+      ATest.AssertTrue('left of the children: the gradient''s red, ' + ColStr(left) + tag, RedSide(left));
+      ATest.AssertTrue('right of them: its blue, ' + ColStr(right) + tag, BlueSide(right));
+      // a graphic child is not cut out: LCL paints it over the background, as at run time
+      ATest.AssertTrue('under the graphic child: painted, ' + ColStr(inLbl) + tag, inLbl <> S1);
+    end;
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestTheDesignerPaintsTheBackgroundAroundAWindowedChild;
+begin
+  DesignPaintCase(Self, False);
+end;
+
+procedure TFormDesignTest.TestTheDockedDesignerPaintsTheBackgroundAroundAWindowedChild;
+begin
+  DesignPaintCase(Self, True);
+end;
+
+procedure TFormDesignTest.TestTheSwitchTakesTheDesignBackgroundBack;
+var
+  f: TDesignForm;
+  btn: TButton;
+  left, right, inLbl: TColor;
+  ok: Boolean;
+  bad: string;
+begin
+  // Red when TyFormDesignBackground has no effect (an option without effect is a bug).
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    f.StyleOverride := cGradient;
+    btn := TButton.Create(f);
+    btn.Parent := f;
+    btn.SetBounds(110, 70, 80, 40);
+    TyFormDesignBackground := False;
+    try
+      PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    finally
+      TyFormDesignBackground := True;
+    end;
+    AssertTrue('the button untouched ' + bad, ok);
+    AssertEquals('nothing themed painted (left)', ColStr(S1), ColStr(left));
+    AssertEquals('nothing themed painted (right)', ColStr(S1), ColStr(right));
+    // and on again
+    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    AssertTrue('on again: painted', RedSide(left));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestOnPaintIsNotFiredAndTheGridComesAfter;
+var
+  f: TDesignForm;
+  d: TGridDesigner;
+  bmp: Graphics.TBitmap;
+begin
+  // Red when OnPaint fires on the design surface, or when the grid is painted before the
+  // background (then the background would cover it).
+  f := NewForm;
+  d := nil;
+  try
+    f.ForceDesigning;
+    f.StyleOverride := cGradient;
+    f.OnPaint := @f.CountPaint;
+    d := TGridDesigner.Create(f);
+    d.UnderAt := Point(20, f.ClientHeight - 20);
+    f.Designer := d;
+    bmp := Graphics.TBitmap.Create;
+    try
+      bmp.PixelFormat := pf24bit;
+      bmp.SetSize(f.ClientWidth, f.ClientHeight);
+      bmp.Canvas.Brush.Color := S1;
+      bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+      f.PaintWindowTo(bmp.Canvas.Handle);
+    finally
+      bmp.Free;
+    end;
+    AssertEquals('OnPaint not fired in the designer', 0, f.Paints);
+    AssertEquals('PaintGrid called once', 1, d.Grids);
+    AssertTrue('the background was there when the grid was drawn: ' + ColStr(d.Under), RedSide(d.Under));
+  finally
+    f.Designer := nil;
+    f.Free;
+    d.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAStyleOverrideSetInTheDesignerShowsAtOnce;
+var
+  f: TDesignForm;
+  btn: TTyButton;
+  plain: TButton;
+  fill: TTyFill;
+  left, right, inLbl: TColor;
+  ok: Boolean;
+  bad: string;
+begin
+  // Red when the designer's form paints what it painted before the StyleOverride, or when the
+  // controls on it take a different background from the one it paints.
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    plain := TButton.Create(f);
+    plain.Parent := f;
+    plain.SetBounds(110, 70, 80, 40);
+    btn := TTyButton.Create(f);
+    btn.Parent := f;
+    btn.SetBounds(0, 0, 60, 24);
+    f.StyleOverride := 'background: #102030;';
+    PaintDesigned(f, plain, False, left, right, inLbl, ok, bad);
+    AssertEquals('painted: the override', ColStr(Hex($10, $20, $30)), ColStr(right));
+    AssertTrue('resolved', TyResolveParentBgFill(btn, Rect(0, 0, btn.Width, btn.Height), fill, True));
+    AssertEquals('the child agrees', ColStr(Hex($10, $20, $30)), ColStr(TyColorToLCL(fill.Color)));
+    f.StyleOverride := 'background: #405060;';
+    PaintDesigned(f, plain, False, left, right, inLbl, ok, bad);
+    AssertEquals('changed: painted', ColStr(Hex($40, $50, $60)), ColStr(right));
+    AssertTrue('resolved again', TyResolveParentBgFill(btn, Rect(0, 0, btn.Width, btn.Height), fill, True));
+    AssertEquals('changed: the child agrees', ColStr(Hex($40, $50, $60)), ColStr(TyColorToLCL(fill.Color)));
+  finally
+    f.Free;
+  end;
+end;
+
+{ ===== #565: the title bar's height ======================================== }
+
+function ModernController(AOwner: TComponent = nil): TTyStyleController;
+begin
+  Result := TTyStyleController.Create(AOwner);
+  Result.Name := 'Ctl1';
+  Result.Density := tdModern;
+  Result.LoadThemeCss('TyForm { background: #F0F0F0; }');
+  Result.LoadThemeCssAdditive(':root { --titlebar-height: 40px; }');   // over the density pack's
+end;
+
+procedure TFormDesignTest.TestTheBarHasItsRunTimeHeightInTheDesigner;
+var
+  f: TDesignForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  s: string;
+begin
+  // Red when the bar's height is derived at run time only (the designer showed the classic 32
+  // under a modern theme), or when the derived height is written to the .lfm.
+  ctl := ModernController;
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    bar := f.MakeTitleBar;
+    f.Controller := ctl;
+    AssertEquals('the density height in the designer', MulDiv(40, bar.Font.PixelsPerInch, 96), bar.Height);
+    s := Dump(f);
+    AssertFalse('no Height for the bar: ' + PropLine(s, 'Bar1', 'Height'), HasProp(s, 'Bar1', 'Height'));
+    AssertFalse('no TitleHeight for the form', HasProp(s, '', 'TitleHeight'));
+    // the theme moves: so does the bar, still unwritten
+    ctl.LoadThemeCssAdditive(':root { --titlebar-height: 44px; }');
+    AssertEquals('follows the theme', MulDiv(44, bar.Font.PixelsPerInch, 96), bar.Height);
+    AssertFalse('still no Height', HasProp(Dump(f), 'Bar1', 'Height'));
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAPinnedTitleHeightIsWrittenAndReadBack;
+var
+  f, g: TDesignForm;
+  ctl: TTyStyleController;
+  s: string;
+begin
+  // Red when a pinned height is not written (the stored rule answering False for a pin).
+  f := NewForm;
+  g := nil;
+  try
+    f.ForceDesigning;
+    ctl := ModernController(f);   // owned: streamed with the form
+    f.MakeTitleBar;
+    f.Controller := ctl;
+    f.TitleHeight := 50;
+    s := Dump(f);
+    AssertEquals('TitleHeight written', 'TitleHeight = 50', PropLine(s, '', 'TitleHeight'));
+    AssertEquals('the bar''s Height written', 'Height = 50', PropLine(s, 'Bar1', 'Height'));
+    // round trip
+    g := TDesignForm.CreateNew(nil);
+    ReadInto(g, s);
+    AssertNotNull('the bar read', g.TitleBar);
+    AssertEquals('read back pinned', 50, g.TitleBar.Height);
+    AssertEquals('TitleHeight', 50, g.TitleHeight);
+  finally
+    g.Free;
+    f.Free;   // and the controller it owns
+  end;
+end;
+
+procedure TFormDesignTest.TestSizingTheBarInTheDesignerPinsIt;
+var
+  f: TDesignForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  s: string;
+begin
+  // Red when a height the user gives the bar in the designer is not a pin: the next theme
+  // re-apply puts the derived height back, and nothing is written.
+  ctl := ModernController;
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    bar := f.MakeTitleBar;
+    f.Controller := ctl;
+    AssertEquals('setup: derived', MulDiv(40, bar.Font.PixelsPerInch, 96), bar.Height);
+    bar.Height := 60;   // the Object Inspector, or a drag of its edge
+    AssertEquals('pinned: TitleHeight', 60, f.TitleHeight);
+    ctl.LoadThemeCssAdditive(':root { --titlebar-height: 44px; }');
+    AssertEquals('survives a theme switch', 60, bar.Height);
+    s := Dump(f);
+    AssertEquals('written as a pin', 'TitleHeight = 60', PropLine(s, '', 'TitleHeight'));
+    AssertEquals('the bar''s Height written', 'Height = 60', PropLine(s, 'Bar1', 'Height'));
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+const
+  cOldBarLfm =
+    'object DesignForm1: TDesignForm' + LineEnding +
+    '  Left = 0' + LineEnding +
+    '  Top = 0' + LineEnding +
+    '  Width = 320' + LineEnding +
+    '  Height = 200' + LineEnding +
+    '  Controller = Ctl1' + LineEnding +
+    '  TitleBar = Bar1' + LineEnding +
+    '  object Ctl1: TTyStyleController' + LineEnding +
+    '    Density = tdModern' + LineEnding +
+    '  end' + LineEnding +
+    '  object Bar1: TTyTitleBar' + LineEnding +
+    '    Left = 0' + LineEnding +
+    '    Top = 0' + LineEnding +
+    '    Width = 320' + LineEnding +
+    '    Height = 32' + LineEnding +
+    '    Align = alTop' + LineEnding +
+    '  end' + LineEnding +
+    'end' + LineEnding;
+
+procedure TFormDesignTest.TestAnOldFormFileHeightIsNotAPin;
+var
+  f: TDesignForm;
+  designing: Boolean;
+begin
+  // Red when a Height read from the form file counts as a pin (in the designer, or at run time
+  // as before): an old .lfm with 'Height = 32' and no TitleHeight ends at the density height.
+  for designing := False to True do
+  begin
+    f := TDesignForm.CreateNew(nil);
+    try
+      if designing then f.ForceDesigning;
+      ReadInto(f, cOldBarLfm);
+      AssertNotNull('the bar read', f.TitleBar);
+      { the modern density pack's --titlebar-height is 48 }
+      AssertEquals('the density height, designing=' + BoolToStr(designing, True),
+        MulDiv(48, f.TitleBar.Font.PixelsPerInch, 96), f.TitleBar.Height);
+      AssertFalse('not pinned: no TitleHeight written', HasProp(Dump(f), '', 'TitleHeight'));
+    finally
+      f.Free;
+    end;
+  end;
+end;
+
+procedure TFormDesignTest.TestOtherBarsWriteTheirHeightAsBefore;
+var
+  f: TDesignForm;
+  plain: TForm;
+  bar2, bar3: TTyTitleBar;
+  ctl: TTyStyleController;
+begin
+  // Red when the stored rule drops the Height of a bar whose height is its own: a secondary bar
+  // of a TTyForm, a bar on a plain TForm.
+  ctl := ModernController;
+  f := NewForm;
+  plain := TForm.CreateNew(nil);
+  try
+    f.ForceDesigning;
+    f.MakeTitleBar;
+    f.Controller := ctl;
+    bar2 := TTyTitleBar.Create(f);
+    bar2.Name := 'Bar2';
+    bar2.Parent := f;
+    bar2.Align := alBottom;
+    bar2.Height := 33;
+    AssertTrue('setup: Bar2 is not the primary', f.TitleBar <> bar2);
+    AssertEquals('a secondary bar: Height written', 'Height = 33', PropLine(Dump(f), 'Bar2', 'Height'));
+    AssertFalse('... and no pin from it', HasProp(Dump(f), '', 'TitleHeight'));
+    plain.Name := 'Plain1';
+    bar3 := TTyTitleBar.Create(plain);
+    bar3.Name := 'Bar3';
+    bar3.Parent := plain;
+    bar3.Height := 37;
+    AssertEquals('a bar on a TForm: Height written', 'Height = 37', PropLine(Dump(plain), 'Bar3', 'Height'));
+  finally
+    plain.Free;
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+{ ===== #568: the OS-follow poll ============================================= }
+
+procedure TFormDesignTest.TestTheDefaultControllersFollowArmsThePoll;
+var
+  f, d: TDesignForm;
+  savedFollow: TTyThemeFollow;
+  savedMode: TTySystemModeHook;
+  savedAccent: TTySystemAccentHook;
+begin
+  // Red when the poll is armed for the form's own Controller only: a form themed by the
+  // default controller never followed the OS while that controller asked to.
+  savedFollow := TyDefaultController.Follow;
+  savedMode := TySystemModeHook;
+  savedAccent := TySystemAccentHook;
+  TySystemModeHook := nil;     // an unreadable OS: following changes no theme
+  TySystemAccentHook := nil;
+  f := NewForm;
+  d := NewForm;
+  try
+    d.ForceDesigning;
+    AssertTrue('precondition: no Controller', f.Controller = nil);
+    TyDefaultController.Follow := tfManual;
+    f.Invalidate;
+    AssertFalse('manual: not armed', f.FollowArmed);
+    TyDefaultController.Follow := tfFollowSystem;
+    f.Invalidate;
+    d.Invalidate;
+    AssertTrue('the default controller follows: armed', f.FollowArmed);
+    AssertFalse('never in the designer', d.FollowArmed);
+    TyDefaultController.Follow := tfManual;
+    f.Invalidate;
+    AssertFalse('manual again: disarmed', f.FollowArmed);
+  finally
+    d.Free;
+    f.Free;
+    TyDefaultController.Follow := savedFollow;
+    TySystemModeHook := savedMode;
+    TySystemAccentHook := savedAccent;
+    TyDefaultController.LoadThemeCss('');
+  end;
+end;
+
+initialization
+  RegisterTest(TFormDesignTest);
+
+end.

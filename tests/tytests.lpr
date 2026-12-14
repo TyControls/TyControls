@@ -107,6 +107,7 @@ uses
   test.form.bgcache,
   test.form.embed,
   test.form.theme,
+  test.form.design,
   test.newproject,
   test.edgepassthrough,
   test.release,

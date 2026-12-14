@@ -12,6 +12,7 @@ begin
   BorderIcons := [biSystemMenu, biMinimize, biMaximize];
   FChromeColor := clNone;
   FChromeBarColor := clNone;
+  FChromeFontColor := clNone;
   { Registered with the controller it resolves from from the start, top-level or not (#568): a
     Controller streamed in later moves the registration (SetController). }
   RebindController;
@@ -345,6 +346,11 @@ begin
   end
   else
     FreeAndNil(FFollowTimer);
+end;
+
+function TTyForm.FollowWatchArmed: Boolean;
+begin
+  Result := (FFollowTimer <> nil) and FFollowTimer.Enabled;
 end;
 
 procedure TTyForm.DoFollowTick(Sender: TObject);
@@ -702,15 +708,13 @@ begin
       begin
         if FEngine <> nil then
           FEngine.CaptureInstalledPPI;   // a window again: the monitor's PPI is the authority again
-        { Its colours as a window: the Controller's, as ApplyChromeTheme gives them (the re-apply
-          below); without one, the ones it had before it was embedded -- unless something else set
-          them meanwhile. The re-apply leaves those alone (ThemeChromeColors). }
-        if FController = nil then
-        begin
-          if Color = FThemedColor then Color := FPreEmbedColor;
-          if (FTitleBar <> nil) and (FTitleBar.Color = FThemedBarColor) then
-            FTitleBar.Color := FPreEmbedBarColor;
-        end;
+        { Its colours as a window: the ones it had before it was embedded -- unless something
+          else set them meanwhile. The re-apply below themes them again when they were the
+          theme's (clDefault, or FChromeColor) and leaves them alone when they were the
+          application's (#564: one rule, with or without a Controller). }
+        if Color = FThemedColor then Color := FPreEmbedColor;
+        if (FTitleBar <> nil) and (FTitleBar.Color = FThemedBarColor) then
+          FTitleBar.Color := FPreEmbedBarColor;
       end;
       SyncCaptionButtons;              // embedded: close only; a window: what BorderIcons offers
       if FTitleBar <> nil then FTitleBar.SyncSystemButtons;
@@ -777,23 +781,36 @@ begin
   end;
 end;
 
+function TTyForm.ColorIsThemed: Boolean;
+begin
+  Result := (FChromeColor <> clNone) and (Color = FChromeColor);
+end;
+
+function TTyForm.ColorIsStored: Boolean;
+begin
+  { #564: a colour the theme gave is derived, not set: not written to the form file (at design
+    time, where ThemeChromeColors gives it too, least of all). }
+  Result := inherited ColorIsStored and not ColorIsThemed;
+end;
+
 procedure TTyForm.ThemeChromeColors;
 var
   ctrl: TTyCustomStyleController;
-  bg, tbBg: TTyStyleSet;
-  always, emb: Boolean;
+  bg, tbBg, lbl: TTyStyleSet;
+  emb, designing, ours: Boolean;
   c: TColor;
+  r: TRect;
 begin
   ctrl := ActiveController;
-  { With its own Controller, or embedded (#314), the theme's colours always, as before. A
-    top-level form without a Controller paints the default theme since #563; its LCL colours
-    follow that only while they are not the application's: clDefault, or still the ones this
-    gave it last -- and not at design time, where nothing themed them before. }
+  designing := TyFormIsDesigning(Self);
+  { #564. The LCL colours follow the theme while they are not somebody else's: clDefault, or
+    still the ones this gave last (FChromeColor / FChromeBarColor). One the application or the
+    .lfm set stays, with or without a Controller, and is written; the theme's is not
+    (ColorIsStored). At design time too, so a plain LCL control with ParentColor previews right.
+    Embedded (#314) the colours are always the host theme's: the form is a part of the page then,
+    and SyncEmbedding gives its own colours back when it is a window again -- so what an embedded
+    form is given is not remembered as the window's (FChromeColor stays the window's). }
   emb := IsEmbedded;
-  always := (FController <> nil) or emb;
-  { What an embedded form is given is not remembered as the window's: given back its own colours
-    when it is a window again (SyncEmbedding), it goes on following the theme only if they were
-    the theme's. }
   bg := CurrentStyle;
   if FTitleBar <> nil then
   begin
@@ -814,27 +831,58 @@ begin
       // TyForm fallback: the form's OWN style -- StyleOverride included, so an overridden
       // window background carries into the bar's erase colour too.
       tbBg := bg;
+    { At design time too: TTyTitleBar does not publish Color, and the bar does not store the
+      colour given here where a descendant does (TTyCustomTitleBar.ColorIsStored). }
     if (tpBackground in tbBg.Present) and (tbBg.Background.Kind = tfkSolid) then
     begin
       c := TyColorToLCL(tbBg.Background.Color);
-      if always or (not TyFormIsDesigning(Self)
-         and ((FTitleBar.Color = clDefault) or (FTitleBar.Color = FChromeBarColor))) then
+      if emb or (FTitleBar.Color = clDefault) or (FTitleBar.Color = FChromeBarColor) then
       begin
         FTitleBar.Color := c;
+        FTitleBar.FChromeColor := c;
         if not emb then FChromeBarColor := c;
       end;
     end;
   end;
-  if (tpBackground in bg.Present) and (bg.Background.Kind = tfkSolid) then
+  { The form's: its background of any kind -- solid, the colour; a gradient or an image, the
+    colour at the centre of the client, as a TTyFrame takes it (TyFillCentreColor). }
+  if tpBackground in bg.Present then
   begin
-    c := TyColorToLCL(bg.Background.Color);
-    if always or (not TyFormIsDesigning(Self)
-       and ((Color = clDefault) or (Color = FChromeColor))) then
+    r := Rect(0, 0, ClientWidth, ClientHeight);
+    if (r.Right <= 0) or (r.Bottom <= 0) then r := Rect(0, 0, Width, Height);
+    c := TyColorToLCL(TyFillCentreColor(bg.Background, r));
+    if emb or (Color = clDefault) or ColorIsThemed then
     begin
       Color := c;
       if not emb then FChromeColor := c;
     end;
   end;
+  { #564. Font.Color at run time only: TFont has no stored hook per attribute, so a colour given
+    in the designer would be written into the .lfm. The form's own `color`, else the ink a TyLabel
+    has on this controller -- so a plain LCL label with ParentFont reads on a dark theme. Only
+    while it is the default or still the one this gave; name and size are never touched. The
+    default is clDefault: every LCL from 3.0 on is built with UseCLDefault (lcl_defines.inc), so
+    a clWindowText there was set by somebody and is theirs. A Ty control is not affected: an
+    attribute of the form's font is not one set below the form (TyFontAttrSetBelowForm), so it
+    keeps its theme ink. }
+  if designing then Exit;
+  ours := (Font.Color = clDefault)
+    or ((FChromeFontColor <> clNone) and (Font.Color = FChromeFontColor));
+  if not ours then Exit;
+  if tpTextColor in bg.Present then
+    c := TyColorToLCL(bg.TextColor)
+  else
+  begin
+    lbl := ctrl.Model.ResolveStyle('TyLabel', '', []);
+    if tpTextColor in lbl.Present then
+      c := TyColorToLCL(lbl.TextColor)
+    else if FChromeFontColor <> clNone then
+      c := clDefault     // the theme has none now: hand the default back
+    else
+      Exit;
+  end;
+  if Font.Color <> c then Font.Color := c;
+  if c = clDefault then FChromeFontColor := clNone else FChromeFontColor := c;
 end;
 
 { The minimize button's action, and the double-click's when the platform says minimize. }

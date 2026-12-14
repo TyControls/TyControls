@@ -731,6 +731,10 @@ begin
   try
     ctl.LoadThemeCss('TyForm { background: #2060A0; }');
     f.Controller := ctl;
+    { #564: a Color the application set stays with a Controller too (it used to be overwritten
+      by any form with one); handed back with clDefault, the theme's again. }
+    AssertEquals('with a Controller: the application''s Color stays (#564)', clYellow, f.Color);
+    f.Color := clDefault;
     f.Parent := FPage;
     ctl.LoadThemeCss('TyForm { background: #A06020; }');
     f.Parent := nil;

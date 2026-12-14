@@ -32,6 +32,7 @@ begin
   FAutoSecondary := True;
   FIcon.OnChange := @IconChanged;
   FMacTrafficLights := True;
+  FChromeColor := clNone;
   SetBounds(0, 0, 200, TyTitleBarHeightFor(ActiveController));
   { csNoDesignVisible on each: the designer still draws a control whose Visible is False unless
     it opts out, and a switched-off button left on screen covers the one that moved into its
@@ -74,6 +75,12 @@ begin
   if MinButton <> nil then MinButton.OnClick := nil;
   if MaxButton <> nil then MaxButton.OnClick := nil;
   if CloseButton <> nil then CloseButton.OnClick := nil;
+end;
+
+function TTyCustomTitleBar.ColorIsStored: Boolean;
+begin
+  Result := inherited ColorIsStored
+    and not ((FChromeColor <> clNone) and (Color = FChromeColor));
 end;
 
 function TTyCustomTitleBar.GetStyleTypeKey: string;
