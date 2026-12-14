@@ -854,6 +854,17 @@ begin
   Result := inherited ColorIsStored and not ColorIsThemed;
 end;
 
+procedure TTyForm.CMColorChanged(var Message: TLMessage);
+begin
+  inherited;
+  { #564: a colour set back to clDefault -- by the application, or in the Object Inspector -- is
+    the theme's again now, not at the next theme change (TTyCustomControl.WndProc does the same).
+    Not while the form itself moves its colour: a re-apply, SyncEmbedding, loading. }
+  if (Color = clDefault) and (FEngine <> nil) and not FInChromeThemeChanged and not FThemeHold
+     and ([csLoading, csDestroying] * ComponentState = []) then
+    ThemeChromeColors(False);   // the colours only: the bar keeps its height
+end;
+
 procedure TTyForm.ThemeChromeColors(AWithBarHeight: Boolean);
 var
   ctrl: TTyCustomStyleController;
@@ -932,6 +943,15 @@ begin
       TyGiveParentBgBack(keep);
       if not emb then FChromeColor := c;
     end;
+  end
+  else if not emb and ColorIsThemed then
+  begin
+    { #564: the theme gives the form no background now -- the colour it gave last is not the
+      theme's any more, nor anybody's: handed back (RenderBackgroundTo would paint it). }
+    FChromeColor := clNone;
+    keep := TyParentBgChildren(Self);
+    Color := clDefault;
+    TyGiveParentBgBack(keep);
   end;
   { #564. Font.Color is not touched: every native edit-type child (TEdit, TMemo, TComboBox...)
     inherits it through ParentFont while its background stays the system's clWindow, so a dark

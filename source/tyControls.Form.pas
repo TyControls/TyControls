@@ -952,6 +952,8 @@ type
       application's did (LCL sends CM_ICONCHANGED to every form): LCL's own handling, then the
       title bars, whose icon falls back to these two. }
     procedure CMIconChanged(var Message: TLMessage); message CM_ICONCHANGED;
+    { #564: Color := clDefault hands the colour back to the theme at once, as on a Ty control. }
+    procedure CMColorChanged(var Message: TLMessage); message CM_COLORCHANGED;
     procedure FormIconChanged(Sender: TObject);
     { Build (or refresh) FSharpBackdrop/FGlassBackdrop — the photo snapshot every glass
       child SAMPLES — OFFSCREEN, without a paint cycle. Keyed on imagepath|WxH|blurDev so

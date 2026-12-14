@@ -33,6 +33,7 @@ type
     procedure TestABarThatPublishesColorDoesNotWriteTheThemedOne;
     procedure TestAColorTheApplicationSetIsKeptAndWritten;
     procedure TestAColorReadFromTheFormFileIsKept;
+    procedure TestAThemeWithoutABackgroundHandsTheColorBack;
     procedure TestTheFormLeavesFontColorAlone;
     { #562 }
     procedure TestTheDesignerPaintsTheBackgroundAroundAWindowedChild;
@@ -382,6 +383,13 @@ begin
     AssertTrue('a gradient: its centre: ' + ColStr(f.Color),
       (Red(f.Color) in [60..200]) and (Blue(f.Color) in [60..200]));
     AssertFalse('still not written', HasProp(Dump(f), '', 'Color'));
+    // the Object Inspector: a colour, then clDefault again -- the theme's at once
+    f.Color := clRed;
+    AssertEquals('written', 'Color = clRed', PropLine(Dump(f), '', 'Color'));
+    f.Color := clDefault;
+    AssertTrue('clDefault in the designer: the theme''s again: ' + ColStr(f.Color),
+      (Red(f.Color) in [60..200]) and (Blue(f.Color) in [60..200]));
+    AssertFalse('... and not written', HasProp(Dump(f), '', 'Color'));
   finally
     f.Free;
     ctl.Free;
@@ -444,10 +452,11 @@ begin
     AssertEquals('kept over a StyleOverride', clRed, f.Color);
     s := Dump(f);
     AssertEquals('written', 'Color = clRed', PropLine(s, '', 'Color'));
-    // set back to clDefault: the theme's again
+    // set back to clDefault: the theme's again, at once (red when it waits for the theme key to
+    // move: nothing else here moves it)
     f.Color := clDefault;
-    f.ApplyChromeTheme(ctl);
     AssertEquals('handed back with clDefault', Hex($0A, $0B, $0C), f.Color);
+    AssertFalse('... and not written', HasProp(Dump(f), '', 'Color'));
   finally
     f.Free;
     ctl.Free;
@@ -629,6 +638,46 @@ begin
     end;
   finally
     f.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAThemeWithoutABackgroundHandsTheColorBack;
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+  btn: TButton;
+  left, right, inLbl: TColor;
+  ok: Boolean;
+  bad: string;
+begin
+  // Red when a switch to a theme that gives the form no background leaves the previous theme's
+  // colour in Color while it still counts as themed: RenderBackgroundTo paints that stale colour,
+  // and it is never the application's to keep.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    btn := TButton.Create(f);
+    btn.Parent := f;
+    btn.SetBounds(110, 70, 80, 40);
+    ctl.LoadThemeCss('TyForm { background: #102030; }');
+    f.Controller := ctl;
+    AssertEquals('setup: themed', Hex($10, $20, $30), f.Color);
+    { a theme that dresses TyForm without a background (it takes the key over from the base
+      layer: no background at all) }
+    ctl.LoadThemeCss('TyForm { color: #000000; }');
+    AssertFalse('setup: the theme gives the form no background',
+      tpBackground in f.CurrentStyle.Present);
+    AssertTrue('handed back: ' + ColStr(f.Color), f.Color = clDefault);
+    AssertFalse('not written', HasProp(Dump(f), '', 'Color'));
+    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    AssertFalse('the old theme''s colour is not painted: ' + ColStr(right),
+      ColStr(right) = ColStr(Hex($10, $20, $30)));
+    // and a theme with one again: themed again
+    ctl.LoadThemeCss('TyForm { background: #405060; }');
+    AssertEquals('themed again', Hex($40, $50, $60), f.Color);
+  finally
+    f.Free;
+    ctl.Free;
   end;
 end;
 
