@@ -344,7 +344,14 @@ begin
     nothing, ApplyTheme at the end does it once. }
   FThemeHold := True;
   try
-    inherited Loaded;
+    { TControl.Loaded copies the parent's colour into a ParentColor form (#564: not a colour the
+      application set -- SetColor) }
+    FCopyingParentColor := True;
+    try
+      inherited Loaded;
+    finally
+      FCopyingParentColor := False;
+    end;
     // A form has no content host unless a 3.x .lfm streams one (`object Surface: TTyFormSurface`,
     // deprecated, kept until 5.0, hosting that form's controls as its children). When it does, it
     // is already wired: Notification(opInsert) took it as
@@ -953,11 +960,14 @@ begin
     Inspector -- decides ThemedColor, as setting a control's Color clears its ParentColor: any
     colour is the application's (even one equal to the theme's: decided here, before the LCL's
     SetColor drops an unchanged value), clDefault is the theme's again, now and not at the next
-    theme change. Not while the form itself moves its colour (its theming, a re-apply,
-    SyncEmbedding) nor while it is read (Loaded decides). }
+    theme change. Not while the form itself moves its colour (its theming, SyncEmbedding, the
+    LCL's ParentColor copy) nor while it is read (Loaded decides). }
+  { Told apart by the form's own writes alone (FSettingOwnColor, FCopyingParentColor), not by the
+    wider re-apply / hold windows: application events fire inside those too (the title bar's
+    OnResize / OnChangeBounds when the theme changes its height), and a Color set there is the
+    application's. }
   outside := not FSettingOwnColor and not FCopyingParentColor and (FEngine <> nil)
-    and not FInChromeThemeChanged
-    and not FThemeHold and ([csLoading, csDestroying] * ComponentState = []);
+    and ([csLoading, csDestroying] * ComponentState = []);
   if outside and (Value <> clDefault) then
   begin
     FColorThemed := False;

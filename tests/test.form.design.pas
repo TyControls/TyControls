@@ -37,6 +37,7 @@ type
     procedure TestAnOwnColorIsKeptAndReadBackIdentically;
     procedure TestTheObjectInspectorDecidesThemedColor;
     procedure TestAColorSetInOnCreateIsKept;
+    procedure TestAColorSetDuringAThemeSwitchIsKept;
     procedure TestAThemeWithoutABackgroundHandsTheColorBack;
     procedure TestTheFormLeavesFontColorAlone;
     procedure TestAPictureBackgroundDoesNotThemeTheColor;
@@ -1256,6 +1257,58 @@ begin
   Result.Density := tdModern;
   Result.LoadThemeCss('TyForm { background: #F0F0F0; }');
   Result.LoadThemeCssAdditive(':root { --titlebar-height: 40px; }');   // over the density pack's
+end;
+
+type
+  TControlCrack = class(TControl);
+
+  { An application's handler that sets the form's Color once, from an event the theme switch
+    itself fires. }
+  TColorInHandler = class
+  public
+    Form: TTyForm;
+    Armed, Fired: Boolean;
+    procedure Resized(Sender: TObject);
+  end;
+
+procedure TColorInHandler.Resized(Sender: TObject);
+begin
+  if Armed and not Fired then
+  begin
+    Fired := True;
+    Form.Color := clRed;
+  end;
+end;
+
+procedure TFormDesignTest.TestAColorSetDuringAThemeSwitchIsKept;
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+  h: TColorInHandler;
+begin
+  // Red when a Color the application sets from an event that fires inside the form's own
+  // re-apply (here: the title bar's OnChangeBounds / OnResize, caused by its new height) is not
+  // taken as the application's: ThemedColor stayed True and the colour step of the same re-apply
+  // put the theme's colour over it.
+  ctl := ModernController;
+  f := NewForm;
+  h := TColorInHandler.Create;
+  try
+    f.MakeTitleBar;
+    f.Controller := ctl;
+    h.Form := f;
+    TControlCrack(f.TitleBar).OnChangeBounds := @h.Resized;   // the bar's new height
+    TControlCrack(f.TitleBar).OnResize := @h.Resized;
+    h.Armed := True;
+    ctl.LoadThemeCssAdditive(':root { --titlebar-height: 44px; }');   // the bar grows: OnResize
+    AssertTrue('setup: the handler ran during the switch', h.Fired);
+    AssertEquals('the application''s colour kept', ColStr(clRed), ColStr(f.Color));
+    AssertFalse('... as the application''s', f.ThemedColor);
+  finally
+    f.Free;
+    ctl.Free;
+    h.Free;
+  end;
 end;
 
 procedure TFormDesignTest.TestTheBarHasItsRunTimeHeightInTheDesigner;
