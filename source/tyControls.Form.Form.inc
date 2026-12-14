@@ -816,11 +816,21 @@ begin
   begin
     { Density axis: with no explicit TitleHeight, re-derive the bar height from the active
       controller -- classic keeps 32 (byte-identical no-op), modern grows to --titlebar-height.
-      Runtime only (the designer must not mutate the streamed bar's Height). DPI-scaled the same way
-      EffectiveButtonWidthPx scales its metric (MulDiv by Font.PixelsPerInch), so it agrees with the
-      HandleChangeBounds cross-monitor rescale instead of clobbering it. }
-    if (not FTitleHeightExplicit) and not TyFormIsDesigning(Self) then
-      FTitleBar.Height := MulDiv(TyTitleBarHeightFor(ctrl), FTitleBar.Font.PixelsPerInch, 96);
+      DPI-scaled the same way EffectiveButtonWidthPx scales its metric (MulDiv by
+      Font.PixelsPerInch), so it agrees with the HandleChangeBounds cross-monitor rescale instead
+      of clobbering it. #565: in the designer too, for the primary top bar, whose derived height
+      is not written to the .lfm (TTyCustomTitleBar.IsHeightStored) -- the designer shows the
+      height run time gives it. A bar aligned otherwise keeps its streamed height there. This is
+      not a pin (FSettingBarHeight). }
+    if (not FTitleHeightExplicit) and (not designing or FTitleBar.HeightIsTheForms) then
+    begin
+      FSettingBarHeight := True;
+      try
+        FTitleBar.Height := MulDiv(TyTitleBarHeightFor(ctrl), FTitleBar.Font.PixelsPerInch, 96);
+      finally
+        FSettingBarHeight := False;
+      end;
+    end;
     { Theme the title bar's OWN LCL Color, not just the form's. A windowed control hosted on
       the bar (a theme switcher, a light/dark toggle, a ghost button in its transparent state)
       erases its unpainted background to its PARENT's LCL Color -- if that stays the default
@@ -1197,7 +1207,15 @@ begin
   if FTitleBar <> nil then ppi := FTitleBar.Font.PixelsPerInch;
   if ppi <= 0 then ppi := 96;
   FTitleHeightLogical := MulDiv(AValue, 96, ppi);
-  if (FTitleBar <> nil) and (FTitleBar.Height <> AValue) then FTitleBar.Height := AValue;
+  if (FTitleBar <> nil) and (FTitleBar.Height <> AValue) then
+  begin
+    FSettingBarHeight := True;   // #565: already the pin
+    try
+      FTitleBar.Height := AValue;
+    finally
+      FSettingBarHeight := False;
+    end;
+  end;
 end;
 
 procedure TTyForm.SetResizable(AValue: Boolean);

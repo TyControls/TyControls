@@ -55,6 +55,7 @@ begin
     exist. The TTyForm-side method is design-time/nil guarded. }
   if (AOwner is TTyForm) and (TTyForm(AOwner).TitleBar = Self) then
     TTyForm(AOwner).WireTitleBarButtons;
+  FHeightPinArmed := True;   // #565: from here on a new height in the designer is the user's
 end;
 
 destructor TTyCustomTitleBar.Destroy;
@@ -75,6 +76,32 @@ begin
   if MinButton <> nil then MinButton.OnClick := nil;
   if MaxButton <> nil then MaxButton.OnClick := nil;
   if CloseButton <> nil then CloseButton.OnClick := nil;
+end;
+
+function TTyCustomTitleBar.HeightIsTheForms: Boolean;
+begin
+  Result := (FPrimaryForm <> nil) and (FPrimaryForm.TitleBar = Self) and (Align = alTop);
+end;
+
+function TTyCustomTitleBar.IsHeightStored: Boolean;
+begin
+  Result := not HeightIsTheForms or FPrimaryForm.FTitleHeightExplicit;
+end;
+
+procedure TTyCustomTitleBar.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
+var
+  pin: Boolean;
+begin
+  { What counts as the user's: a different height, in the designer, on the bar whose height is
+    the form's, with nothing being read or freed, outside a DPI pass (LCL scales the bar there)
+    and not from the form's own derive (FSettingBarHeight) -- nor from this constructor. }
+  pin := FHeightPinArmed and (AHeight <> Height) and (csDesigning in ComponentState)
+    and ([csLoading, csDestroying] * ComponentState = []) and not InDpiAdjust
+    and HeightIsTheForms and not FPrimaryForm.FSettingBarHeight
+    and ([csLoading, csDestroying] * FPrimaryForm.ComponentState = []);
+  inherited SetBounds(ALeft, ATop, AWidth, AHeight);
+  if pin and (FPrimaryForm <> nil) and (Height = AHeight) then
+    FPrimaryForm.SetTitleHeight(Height);
 end;
 
 function TTyCustomTitleBar.ColorIsStored: Boolean;

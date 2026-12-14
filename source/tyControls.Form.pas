@@ -163,6 +163,14 @@ type
     { #564. The Color the form's theme gave the bar last (TTyForm.ThemeChromeColors; clNone:
       none). Derived, so not written to a form file by a descendant that publishes Color. }
     FChromeColor: TColor;
+    { #565. Set at the end of the constructor: the height the constructor gives the bar is not
+      the user's. }
+    FHeightPinArmed: Boolean;
+    { #565. The bar's height is the form's TitleHeight: the primary, top-aligned bar of a TTyForm. }
+    function HeightIsTheForms: Boolean;
+    { #565. Height is written only when it is not derived from the theme: a bar that is not its
+      form's primary top bar (HeightIsTheForms), or one whose form pins TitleHeight. }
+    function IsHeightStored: Boolean;
     procedure Unbind;
     procedure UpdateBarHost;
     procedure SetAutoSecondary(AValue: Boolean);
@@ -330,6 +338,10 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { #565. In the designer, a new height given to the form's primary top bar -- the Object
+      Inspector, a drag of its edge -- pins the form's TitleHeight to it. Not while anything is
+      being read, not in a DPI pass, not when the form itself sets the height. }
+    procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
     function GetStyleTypeKey: string; override;
     { #9. The built-in window menu -- Restore, Minimize, Maximize, a separator, Close --
       refreshed to the window's state now (TyWindowMenuStateFor) and themed by this bar's
@@ -424,6 +436,12 @@ type
       system's and keeps these, which then minimize into the Dock and zoom the way the system's
       would. Only on the bar a TTyForm is associated with: the buttons belong to its window. }
     property MacTrafficLights: Boolean read FMacTrafficLights write SetMacTrafficLights default True;
+  published
+    { #565. The primary top bar of a TTyForm has the height the theme gives it (density, PPI)
+      unless the form pins TitleHeight: that height is not written to the form file, so a form
+      saved under one theme does not keep its bar height under another. Every other bar writes
+      its Height as before (IsHeightStored). }
+    property Height stored IsHeightStored;
   end;
 
   { TTyTitleBar publishes TTyCustomTitleBar's properties; everything lives in TTyCustomTitleBar. }
@@ -665,6 +683,7 @@ type
     FBars: TFPList;
     FSyncingBars: Boolean;
     FTitleHeightExplicit: Boolean;    // True once TitleHeight is set in code/.lfm (pins it; else follows density)
+    FSettingBarHeight: Boolean;       // #565: the form is setting the bar's height (not a pin)
     { a6256. The pinned title-bar height in LOGICAL (96-PPI) px. A pinned height must scale
       with the monitor like the theme-driven one does, and it must come BACK to the same
       number when the window returns to a 96-PPI monitor -- so what is remembered is the
