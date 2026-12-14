@@ -324,7 +324,8 @@ begin
     AssertEquals('setup: the bar''s Color themed', Hex($40, $50, $60), bar.Color);
     s := Dump(f);
     AssertFalse('no Color for the form: ' + PropLine(s, '', 'Color'), HasProp(s, '', 'Color'));
-    AssertFalse('no Color for the bar', HasProp(s, 'Bar1', 'Color'));
+    { the bar's Color: TTyTitleBar does not publish it, so a dump of it could never show one --
+      TestABarThatPublishesColorDoesNotWriteTheThemedOne checks it on a bar that does }
     AssertFalse('no ParentColor for the bar', HasProp(s, 'Bar1', 'ParentColor'));
     // a theme switch: still the theme's, still not written
     ctl.LoadThemeCss('TyForm { background: #A0B0C0; }');
@@ -543,15 +544,18 @@ end;
 
 { Paint the form under design through its real PaintWindow into a bitmap filled with S1, the
   button's rectangle pre-filled with S2. Asserts the button keeps S2 on every sampled pixel and
-  answers two pixels away from the children: ALeft near the top, ARight near the bottom. }
-procedure PaintDesigned(AForm: TDesignForm; ABtn: TControl; ADoubleBuffered: Boolean;
+  answers two pixels away from the children: ALeft near the top, ARight near the bottom.
+  PaintWindow straight onto the bitmap's DC: the form's own paint as the widgetset delivers it
+  after its own double buffer (Win32 forces one in the designer, SendPaintMessage) or without
+  one -- either way the form gets a DC to paint on, so DoubleBuffered changes nothing here and
+  is not varied. The parent-background path (WM_PRINTCLIENT) has its own test. }
+procedure PaintDesigned(AForm: TDesignForm; ABtn: TControl;
   out ALeft, ARight, AInLabel: TColor; out AButtonOk: Boolean; out ABad: string);
 var
   bmp: Graphics.TBitmap;
   x, y, i: Integer;
   r: TRect;
 begin
-  AForm.DoubleBuffered := ADoubleBuffered;
   bmp := Graphics.TBitmap.Create;
   try
     bmp.PixelFormat := pf24bit;
@@ -607,7 +611,7 @@ var
   btn: TButton;
   lbl: TLabel;
   left, right, inLbl: TColor;
-  ok, db: Boolean;
+  ok: Boolean;
   bad, tag: string;
 begin
   f := NewForm;
@@ -628,18 +632,15 @@ begin
     lbl.AutoSize := False;
     lbl.SetBounds(10, 10, 40, 16);
     lbl.Caption := '';
-    for db := False to True do
-    begin
-      tag := Format(' (docked=%s, DoubleBuffered=%s)', [BoolToStr(ADocked, True), BoolToStr(db, True)]);
-      PaintDesigned(f, btn, db, left, right, inLbl, ok, bad);
-      // red with the clip exclusion gone: the fill lands on the button's pixels
-      ATest.AssertTrue('the windowed child keeps every pixel ' + bad + tag, ok);
-      // red with the early exit restored: S1 stays
-      ATest.AssertTrue('above the children: the gradient''s red, ' + ColStr(left) + tag, RedSide(left));
-      ATest.AssertTrue('below them: its blue, ' + ColStr(right) + tag, BlueSide(right));
-      // a graphic child is not cut out: LCL paints it over the background, as at run time
-      ATest.AssertTrue('under the graphic child: painted, ' + ColStr(inLbl) + tag, inLbl <> S1);
-    end;
+    tag := Format(' (docked=%s)', [BoolToStr(ADocked, True)]);
+    PaintDesigned(f, btn, left, right, inLbl, ok, bad);
+    // red with the clip exclusion gone: the fill lands on the button's pixels
+    ATest.AssertTrue('the windowed child keeps every pixel ' + bad + tag, ok);
+    // red with the early exit restored: S1 stays
+    ATest.AssertTrue('above the children: the gradient''s red, ' + ColStr(left) + tag, RedSide(left));
+    ATest.AssertTrue('below them: its blue, ' + ColStr(right) + tag, BlueSide(right));
+    // a graphic child is not cut out: LCL paints it over the background, as at run time
+    ATest.AssertTrue('under the graphic child: painted, ' + ColStr(inLbl) + tag, inLbl <> S1);
   finally
     f.Free;
   end;
@@ -673,7 +674,7 @@ begin
       tpBackground in f.CurrentStyle.Present);
     AssertTrue('handed back: ' + ColStr(f.Color), f.Color = clDefault);
     AssertFalse('not written', HasProp(Dump(f), '', 'Color'));
-    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    PaintDesigned(f, btn, left, right, inLbl, ok, bad);
     AssertFalse('the old theme''s colour is not painted: ' + ColStr(right),
       ColStr(right) = ColStr(Hex($10, $20, $30)));
     // and a theme with one again: themed again
@@ -713,7 +714,7 @@ begin
     btn.SetBounds(110, 70, 80, 40);
     TyFormDesignBackground := False;
     try
-      PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+      PaintDesigned(f, btn, left, right, inLbl, ok, bad);
     finally
       TyFormDesignBackground := True;
     end;
@@ -721,7 +722,7 @@ begin
     AssertEquals('nothing themed painted (left)', ColStr(S1), ColStr(left));
     AssertEquals('nothing themed painted (right)', ColStr(S1), ColStr(right));
     // and on again
-    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    PaintDesigned(f, btn, left, right, inLbl, ok, bad);
     AssertTrue('on again: painted', RedSide(left));
   finally
     f.Free;
@@ -787,12 +788,12 @@ begin
     btn.Parent := f;
     btn.SetBounds(0, 0, 60, 24);
     f.StyleOverride := 'background: #102030;';
-    PaintDesigned(f, plain, False, left, right, inLbl, ok, bad);
+    PaintDesigned(f, plain, left, right, inLbl, ok, bad);
     AssertEquals('painted: the override', ColStr(Hex($10, $20, $30)), ColStr(right));
     AssertTrue('resolved', TyResolveParentBgFill(btn, Rect(0, 0, btn.Width, btn.Height), fill, True));
     AssertEquals('the child agrees', ColStr(Hex($10, $20, $30)), ColStr(TyColorToLCL(fill.Color)));
     f.StyleOverride := 'background: #405060;';
-    PaintDesigned(f, plain, False, left, right, inLbl, ok, bad);
+    PaintDesigned(f, plain, left, right, inLbl, ok, bad);
     AssertEquals('changed: painted', ColStr(Hex($40, $50, $60)), ColStr(right));
     AssertTrue('resolved again', TyResolveParentBgFill(btn, Rect(0, 0, btn.Width, btn.Height), fill, True));
     AssertEquals('changed: the child agrees', ColStr(Hex($40, $50, $60)), ColStr(TyColorToLCL(fill.Color)));
@@ -923,15 +924,15 @@ begin
     btn.SetBounds(110, 70, 80, 40);
     f.StyleOverride := 'background: #102030;';
     n0 := f.BackgroundRenders;
-    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
-    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    PaintDesigned(f, btn, left, right, inLbl, ok, bad);
+    PaintDesigned(f, btn, left, right, inLbl, ok, bad);
     AssertEquals('two paints, nothing changed: rendered once, then the kept copy', 1,
       f.BackgroundRenders - n0);
     AssertEquals('the kept copy painted', ColStr(Hex($10, $20, $30)), ColStr(right));
     AssertTrue('the button still cut out ' + bad, ok);
     f.StyleOverride := 'background: #405060;';
     n0 := f.BackgroundRenders;
-    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    PaintDesigned(f, btn, left, right, inLbl, ok, bad);
     AssertEquals('a StyleOverride: rendered again', 1, f.BackgroundRenders - n0);
     AssertEquals('... and the new look painted', ColStr(Hex($40, $50, $60)), ColStr(right));
   finally
@@ -1201,41 +1202,54 @@ end;
 
 procedure TFormDesignTest.TestTheDefaultControllersFollowArmsThePoll;
 var
-  f, d: TDesignForm;
+  f, d, docked: TDesignForm;
   savedFollow: TTyThemeFollow;
+  savedThemeMode: string;
   savedMode: TTySystemModeHook;
   savedAccent: TTySystemAccentHook;
 begin
   // Red when the poll is armed for the form's own Controller only: a form themed by the
-  // default controller never followed the OS while that controller asked to.
+  // default controller never followed the OS while that controller asked to. And red when
+  // UpdateFollowWatch arms it on Lazarus's docked designer surface (csDesignInstance, the root's
+  // csDesigning cleared): ThemeChanged's own csDesigning guard lets that one through, so only
+  // UpdateFollowWatch's check keeps a timer off it. The change reaches the forms the way a real
+  // one does, through the default controller's notification (Changed).
   savedFollow := TyDefaultController.Follow;
+  savedThemeMode := TyDefaultController.Mode;
   savedMode := TySystemModeHook;
   savedAccent := TySystemAccentHook;
   TySystemModeHook := nil;     // an unreadable OS: following changes no theme
   TySystemAccentHook := nil;
   f := NewForm;
   d := NewForm;
+  docked := NewForm;
   try
     d.ForceDesigning;
+    docked.ForceDesigning;
+    docked.MarkDesignInstance;
+    docked.ForceDesigning(False);
     AssertTrue('precondition: no Controller', f.Controller = nil);
     TyDefaultController.Follow := tfManual;
-    f.Invalidate;
+    TyDefaultController.Changed;
     AssertFalse('manual: not armed', f.FollowArmed);
-    TyDefaultController.Follow := tfFollowSystem;
-    f.Invalidate;
-    d.Invalidate;
+    TyDefaultController.Follow := tfFollowSystem;   // RefreshFromSystem: Changed
     AssertTrue('the default controller follows: armed', f.FollowArmed);
     AssertFalse('never in the designer', d.FollowArmed);
+    AssertFalse('nor on the docked designer surface', docked.FollowArmed);
     TyDefaultController.Follow := tfManual;
-    f.Invalidate;
+    TyDefaultController.Changed;
     AssertFalse('manual again: disarmed', f.FollowArmed);
   finally
+    docked.Free;
     d.Free;
     f.Free;
+    { the default controller is shared by every suite in the process: what this changed is
+      put back, nothing else is touched (no theme load) }
     TyDefaultController.Follow := savedFollow;
     TySystemModeHook := savedMode;
     TySystemAccentHook := savedAccent;
-    TyDefaultController.LoadThemeCss('');
+    if TyDefaultController.Mode <> savedThemeMode then
+      TyDefaultController.Mode := savedThemeMode;
   end;
 end;
 

@@ -746,6 +746,31 @@ begin
   finally
     ctl.Free;
   end;
+  { And a form that never had a colour of its own: themed as a window, embedded under theme A,
+    taken off its page under theme B -- it shows B's colour. The colour given back
+    (FPreEmbedColor) is the one the theme gave the window, so it still counts as the theme's
+    (ColorIsThemed) and the re-apply themes it again; red when the colour given back is kept as
+    if it were the application's (the window would show the colour it had before it was
+    embedded). }
+  ctl := TTyStyleController.Create(nil);
+  try
+    ctl.LoadThemeCss('TyForm { background: #102030; }');
+    f := TEmbedForm.CreateNew(nil);
+    FForms.Add(f);
+    f.SetBounds(0, 0, 300, 200);
+    f.MakeTitleBar;
+    f.Controller := ctl;
+    AssertEquals('setup: a themed window, no colour of its own', RGBToColor($10, $20, $30), f.Color);
+    ctl.LoadThemeCss('TyForm { background: #2060A0; }');   // theme A
+    f.Parent := FPage;
+    AssertEquals('embedded under theme A', RGBToColor($20, $60, $A0), f.Color);
+    ctl.LoadThemeCss('TyForm { background: #A06020; }');   // theme B
+    f.Parent := nil;
+    AssertEquals('taken off under theme B: B''s colour', RGBToColor($A0, $60, $20), f.Color);
+    f.Controller := nil;
+  finally
+    ctl.Free;
+  end;
 end;
 
 procedure TFormEmbedTest.TestClearingTheControllerListensToTheDefaultAgain;
