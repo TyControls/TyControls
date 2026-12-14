@@ -88,8 +88,15 @@
 
 /* --- window + chrome ----------------------------------------------------- */
 TyForm            { background: var(--window); }
+/* #567: secondary ink for an inactive caption, from the per-mode ink: the skin's own
+   disabled ink is too faint on the title bar (under 3:1). */
+:root { --caption-ink-inactive: alpha(var(--ink), 0.60); }
 TyTitleBar, TyRibbonQuickAccess        { background: var(--header); color: var(--ink); border-bottom: 1px solid var(--border); border-radius: 0; }
+/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only
+   the title bar and its caption buttons carry :inactive (not a ribbon's quick-access bar). */
+TyTitleBar:inactive { color: var(--caption-ink-inactive); }
 TyCaptionButton   { render-style: flat; background: transparent; color: var(--ink); border-radius: 6; }
+TyCaptionButton:inactive { color: var(--caption-ink-inactive); }
 TyCaptionButton:hover  { background: var(--ghost-hover);  color: var(--ink); }
 TyCaptionButton:active { background: var(--ghost-active); color: var(--ink); }
 TyCaptionButton.close:hover  { background: var(--ghost-hover);  color: var(--ink); }

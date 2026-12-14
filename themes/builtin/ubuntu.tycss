@@ -86,8 +86,15 @@ TyLabel, TyHtmlLabel, TyLinkLabel, TyShadowLabel, TyGlowLabel, TyDivider, TyChar
 TyLinkLabel:focus, TyHtmlLabel:focus { outline: 1px var(--focus-ring); outline-offset: -2px; }   /* #426: round the link that has the keyboard */
 
 /* Title bar — light headerbar matching the window, flat and square. */
+/* #567: secondary ink for an inactive caption, from the per-mode ink: the skin's own
+   disabled ink is too faint on the title bar (under 3:1). */
+:root { --caption-ink-inactive: alpha(var(--title-ink), 0.60); }
 TyTitleBar, TyRibbonQuickAccess      { background: var(--headerbar); color: var(--title-ink); border-radius: 0; }
+/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only
+   the title bar and its caption buttons carry :inactive (not a ribbon's quick-access bar). */
+TyTitleBar:inactive { color: var(--caption-ink-inactive); }
 TyCaptionButton { background: transparent; color: var(--title-ink); border-radius: 5px; }
+TyCaptionButton:inactive { color: var(--caption-ink-inactive); }
 TyCaptionButton:hover  { background: alpha(var(--title-ink), 0.10); color: var(--title-ink); }
 TyCaptionButton:active { background: var(--accent); color: on(var(--accent)); }
 TyCaptionButton.close:hover  { background: var(--accent); color: on(var(--accent)); }

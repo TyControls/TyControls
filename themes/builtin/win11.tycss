@@ -147,9 +147,13 @@ TyForm { background: var(--mica); }
 
 /* Title bar: same Mica surface with primary ink — no coloured band (very Win 11). */
 TyTitleBar, TyRibbonQuickAccess { background: var(--mica); color: var(--ink); border-radius: 0; }
+/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only
+   the title bar and its caption buttons carry :inactive (not a ribbon's quick-access bar). */
+TyTitleBar:inactive { color: var(--ink-dim); }
 
 /* Caption buttons: square, full-height, transparent → soft hover; close → red. */
 TyCaptionButton              { background: alpha(#FFFFFF, 0); color: var(--ink); border-radius: 0; }
+TyCaptionButton:inactive { color: var(--ink-dim); }
 TyCaptionButton:hover        { background: var(--hover-fill); }
 TyCaptionButton:active       { background: var(--active-fill); }
 TyCaptionButton.close:hover  { background: #C42B1C; color: #FFFFFF; }

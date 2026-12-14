@@ -199,7 +199,9 @@ begin
   skins := TyBuiltinSkinNames;
   AssertTrue('there is a built-in skin', Length(skins) > 0);
   themes[0] := '';          // the default theme
-  themes[1] := skins[0];
+  { #567: the OS-mimic skins (adwaita, the first by name, among them) now write :inactive on the
+    title bar and its buttons; classic mimics no OS and does not }
+  themes[1] := 'classic';
   for t := 0 to High(themes) do
   begin
     c := TTyStyleController.Create(nil);

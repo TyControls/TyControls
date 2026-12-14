@@ -1440,8 +1440,15 @@ begin
     '' + LineEnding +
     '/* --- window + chrome ----------------------------------------------------- */' + LineEnding +
     'TyForm            { background: var(--window); }' + LineEnding +
+    '/* #567: secondary ink for an inactive caption, from the per-mode ink: the skin''s own' + LineEnding +
+    '   disabled ink is too faint on the title bar (under 3:1). */' + LineEnding +
+    ':root { --caption-ink-inactive: alpha(var(--ink), 0.60); }' + LineEnding +
     'TyTitleBar, TyRibbonQuickAccess        { background: var(--header); color: var(--ink); border-bottom: 1px solid var(--border); border-radius: 0; }' + LineEnding +
+    '/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only' + LineEnding +
+    '   the title bar and its caption buttons carry :inactive (not a ribbon''s quick-access bar). */' + LineEnding +
+    'TyTitleBar:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
     'TyCaptionButton   { render-style: flat; background: transparent; color: var(--ink); border-radius: 6; }' + LineEnding +
+    'TyCaptionButton:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
     'TyCaptionButton:hover  { background: var(--ghost-hover);  color: var(--ink); }' + LineEnding +
     'TyCaptionButton:active { background: var(--ghost-active); color: var(--ink); }' + LineEnding +
     'TyCaptionButton.close:hover  { background: var(--ghost-hover);  color: var(--ink); }' + LineEnding +
@@ -3118,8 +3125,15 @@ begin
     'TyForm          { background: var(--surface); }' + LineEnding +
     '' + LineEnding +
     '/* Title bar: header band, a hair darker than the window, with high-contrast ink. */' + LineEnding +
+    '/* #567: secondary ink for an inactive caption, from the per-mode ink: the skin''s own' + LineEnding +
+    '   disabled ink is too faint on the title bar (under 3:1). */' + LineEnding +
+    ':root { --caption-ink-inactive: alpha(var(--ink), 0.60); }' + LineEnding +
     'TyTitleBar, TyRibbonQuickAccess      { background: var(--titlebar); color: var(--ink); border-radius: 3; }' + LineEnding +
+    '/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only' + LineEnding +
+    '   the title bar and its caption buttons carry :inactive (not a ribbon''s quick-access bar). */' + LineEnding +
+    'TyTitleBar:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
     'TyCaptionButton { render-style: flat; background: transparent; color: var(--ink); border-radius: 3; }' + LineEnding +
+    'TyCaptionButton:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
     'TyCaptionButton:hover        { background: var(--caption-hover); color: var(--ink); }' + LineEnding +
     'TyCaptionButton:active       { background: var(--caption-active); color: var(--ink); }' + LineEnding +
     'TyCaptionButton:disabled     { background: transparent; color: var(--ink-disabled); }' + LineEnding +
@@ -3742,9 +3756,13 @@ begin
     '  color: var(--ink);' + LineEnding +
     '  border-radius: 0;' + LineEnding +
     '}' + LineEnding +
+    '/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only' + LineEnding +
+    '   the title bar and its caption buttons carry :inactive (not a ribbon''s quick-access bar). */' + LineEnding +
+    'TyTitleBar:inactive { color: var(--muted); }' + LineEnding +
     '' + LineEnding +
     '/* Caption buttons: transparent, square hover wash; close goes Fluent-red. */' + LineEnding +
     'TyCaptionButton        { background: transparent; color: var(--ink); border-radius: 0; }' + LineEnding +
+    'TyCaptionButton:inactive { color: var(--muted); }' + LineEnding +
     'TyCaptionButton:hover  { background: var(--ghost-hover); }' + LineEnding +
     'TyCaptionButton:active { background: var(--pressed); }' + LineEnding +
     'TyCaptionButton.close:hover  { background: var(--danger); color: #FFFFFF; }' + LineEnding +
@@ -4155,7 +4173,11 @@ begin
     '/* Window + unified title bar (flat system grey, hairline-rounded top). */' + LineEnding +
     'TyForm          { background: var(--surface); }' + LineEnding +
     'TyTitleBar, TyRibbonQuickAccess      { background: var(--titlebar-bg); color: var(--titlebar-ink); border-radius: 6 6 0 0; }' + LineEnding +
+    '/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only' + LineEnding +
+    '   the title bar and its caption buttons carry :inactive (not a ribbon''s quick-access bar). */' + LineEnding +
+    'TyTitleBar:inactive { color: var(--caption-ink); }' + LineEnding +
     'TyCaptionButton { background: transparent; color: var(--caption-ink); border-radius: 4; }' + LineEnding +
+    'TyCaptionButton:inactive { color: var(--btn-disabled-ink); }' + LineEnding +
     'TyCaptionButton:hover  { background: alpha(var(--overlay), 0.08); color: var(--caption-ink-hover); }' + LineEnding +
     'TyCaptionButton:active { background: alpha(var(--overlay), 0.14); }' + LineEnding +
     '' + LineEnding +
@@ -5697,8 +5719,15 @@ begin
     'TyLinkLabel:focus, TyHtmlLabel:focus { outline: 1px var(--focus-ring); outline-offset: -2px; }   /* #426: round the link that has the keyboard */' + LineEnding +
     '' + LineEnding +
     '/* Title bar — light headerbar matching the window, flat and square. */' + LineEnding +
+    '/* #567: secondary ink for an inactive caption, from the per-mode ink: the skin''s own' + LineEnding +
+    '   disabled ink is too faint on the title bar (under 3:1). */' + LineEnding +
+    ':root { --caption-ink-inactive: alpha(var(--title-ink), 0.60); }' + LineEnding +
     'TyTitleBar, TyRibbonQuickAccess      { background: var(--headerbar); color: var(--title-ink); border-radius: 0; }' + LineEnding +
+    '/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only' + LineEnding +
+    '   the title bar and its caption buttons carry :inactive (not a ribbon''s quick-access bar). */' + LineEnding +
+    'TyTitleBar:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
     'TyCaptionButton { background: transparent; color: var(--title-ink); border-radius: 5px; }' + LineEnding +
+    'TyCaptionButton:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
     'TyCaptionButton:hover  { background: alpha(var(--title-ink), 0.10); color: var(--title-ink); }' + LineEnding +
     'TyCaptionButton:active { background: var(--accent); color: on(var(--accent)); }' + LineEnding +
     'TyCaptionButton.close:hover  { background: var(--accent); color: on(var(--accent)); }' + LineEnding +
@@ -5971,8 +6000,15 @@ begin
     '' + LineEnding +
     '/* Title bar: solid bar (white in light, near-black in dark) with a single hairline' + LineEnding +
     '   divider all round. Flat, square. */' + LineEnding +
+    '/* #567: secondary ink for an inactive caption, from the per-mode ink: the skin''s own' + LineEnding +
+    '   disabled ink is too faint on the title bar (under 3:1). */' + LineEnding +
+    ':root { --caption-ink-inactive: alpha(var(--ink), 0.60); }' + LineEnding +
     'TyTitleBar, TyRibbonQuickAccess      { background: var(--titlebar-bg); color: var(--ink); border: 1px solid var(--titlebar-border); border-radius: 0; }' + LineEnding +
+    '/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only' + LineEnding +
+    '   the title bar and its caption buttons carry :inactive (not a ribbon''s quick-access bar). */' + LineEnding +
+    'TyTitleBar:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
     'TyCaptionButton { render-style: flat; background: transparent; color: var(--ink); border-radius: 0; }' + LineEnding +
+    'TyCaptionButton:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
     'TyCaptionButton:hover        { background: var(--caption-hover); color: var(--ink); }' + LineEnding +
     'TyCaptionButton:active       { background: var(--caption-active); color: var(--ink); }' + LineEnding +
     'TyCaptionButton.close:hover  { background: #E81123; color: #FFFFFF; }' + LineEnding +
@@ -6287,9 +6323,13 @@ begin
     '' + LineEnding +
     '/* Title bar: same Mica surface with primary ink — no coloured band (very Win 11). */' + LineEnding +
     'TyTitleBar, TyRibbonQuickAccess { background: var(--mica); color: var(--ink); border-radius: 0; }' + LineEnding +
+    '/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only' + LineEnding +
+    '   the title bar and its caption buttons carry :inactive (not a ribbon''s quick-access bar). */' + LineEnding +
+    'TyTitleBar:inactive { color: var(--ink-dim); }' + LineEnding +
     '' + LineEnding +
     '/* Caption buttons: square, full-height, transparent → soft hover; close → red. */' + LineEnding +
     'TyCaptionButton              { background: alpha(#FFFFFF, 0); color: var(--ink); border-radius: 0; }' + LineEnding +
+    'TyCaptionButton:inactive { color: var(--ink-dim); }' + LineEnding +
     'TyCaptionButton:hover        { background: var(--hover-fill); }' + LineEnding +
     'TyCaptionButton:active       { background: var(--active-fill); }' + LineEnding +
     'TyCaptionButton.close:hover  { background: #C42B1C; color: #FFFFFF; }' + LineEnding +

@@ -122,8 +122,15 @@ TyForm { background: var(--surface); }
 
 /* Title bar: solid bar (white in light, near-black in dark) with a single hairline
    divider all round. Flat, square. */
+/* #567: secondary ink for an inactive caption, from the per-mode ink: the skin's own
+   disabled ink is too faint on the title bar (under 3:1). */
+:root { --caption-ink-inactive: alpha(var(--ink), 0.60); }
 TyTitleBar, TyRibbonQuickAccess      { background: var(--titlebar-bg); color: var(--ink); border: 1px solid var(--titlebar-border); border-radius: 0; }
+/* #567: the caption of a window that is not active is dimmed, as the system dims it. Only
+   the title bar and its caption buttons carry :inactive (not a ribbon's quick-access bar). */
+TyTitleBar:inactive { color: var(--caption-ink-inactive); }
 TyCaptionButton { render-style: flat; background: transparent; color: var(--ink); border-radius: 0; }
+TyCaptionButton:inactive { color: var(--caption-ink-inactive); }
 TyCaptionButton:hover        { background: var(--caption-hover); color: var(--ink); }
 TyCaptionButton:active       { background: var(--caption-active); color: var(--ink); }
 TyCaptionButton.close:hover  { background: #E81123; color: #FFFFFF; }
