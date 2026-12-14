@@ -282,6 +282,30 @@ Homepage: https://tycontrols.github.io/"/>
         <UnitName Value="tyControls.Form"/>
       </Item>
       <Item>
+        <Filename Value="source/tyControls.Form.Helpers.inc"/>
+        <Type Value="Include"/>
+      </Item>
+      <Item>
+        <Filename Value="source/tyControls.Form.CaptionButton.inc"/>
+        <Type Value="Include"/>
+      </Item>
+      <Item>
+        <Filename Value="source/tyControls.Form.TitleBar.inc"/>
+        <Type Value="Include"/>
+      </Item>
+      <Item>
+        <Filename Value="source/tyControls.Form.Engine.inc"/>
+        <Type Value="Include"/>
+      </Item>
+      <Item>
+        <Filename Value="source/tyControls.Form.Form.inc"/>
+        <Type Value="Include"/>
+      </Item>
+      <Item>
+        <Filename Value="source/tyControls.Form.Warnings.inc"/>
+        <Type Value="Include"/>
+      </Item>
+      <Item>
         <Filename Value="source/tyControls.FormSurface.pas"/>
         <UnitName Value="tyControls.FormSurface"/>
       </Item>
