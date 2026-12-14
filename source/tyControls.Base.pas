@@ -3081,7 +3081,10 @@ end;
 
 procedure TyApplyStyleOpacity(AControl: TControl; APainter: TTyPainter;
   const AStyle: TTyStyleSet);
-var pc: TTyColor;
+var
+  pc: TTyColor;
+  host: ITyGlassHost;
+  off: TPoint;
 begin
   if tpOpacity in AStyle.Present then
   begin
@@ -3089,6 +3092,14 @@ begin
     // Dim TOWARD the opaque parent/surface bg, not toward transparency (see EndPaint):
     // a disabled control must not expose the Win10 DWM glass. 0 base = plain alpha-reduce.
     if TyResolveParentBg(AControl, pc) then APainter.OpacityBase := pc;
+    { #579: on a picture-backed form there is no one colour (the resolver answers the form's LCL
+      Color): the control is dimmed toward the picture it lies on, the same slice its frame's
+      ground is (TyFillParentBgScoped). }
+    if TyResolveGlassHost(AControl, host, off) then
+    begin
+      APainter.OpacityBaseImage := host.GlassSharpBackdrop;
+      APainter.OpacityBaseOffset := off;
+    end;
   end;
 end;
 

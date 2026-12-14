@@ -212,6 +212,11 @@ type
   public
     Opacity: Single;
     OpacityBase: TTyColor;   // when Opacity<1, dim TOWARD this opaque colour (0 = old alpha-reduce)
+    { #579. When Opacity<1 and the control lies on a picture: dim toward the picture instead --
+      the slice of this bitmap (not owned; at the device scale, as FillImageSlice takes it) whose
+      top-left is OpacityBaseOffset, in layout pixels, for the painter's (0,0). nil: the colour. }
+    OpacityBaseImage: TBGRABitmap;
+    OpacityBaseOffset: TPoint;
     destructor Destroy; override;
     { ARightToLeft arms this frame's MIRRORING. It says one thing only: the alignments the
       caller is about to pass are LOGICAL -- taLeftJustify means "the reading start", not
@@ -3277,6 +3282,7 @@ begin
   FRasterDepth := 0;
   Opacity := 1.0;
   OpacityBase := 0;   // 0 alpha = "not set" -> EndPaint uses the old alpha-reduce path
+  OpacityBaseImage := nil;
   FBmp := TBGRABitmap.Create((ARect.Right - ARect.Left) * FScale, (ARect.Bottom - ARect.Top) * FScale);
   FOwnsBmp := True;
   FGroundTried := False;
@@ -3315,6 +3321,7 @@ begin
   FRasterDepth := 0;
   Opacity := 1.0;
   OpacityBase := 0;
+  OpacityBaseImage := nil;
   FBmp := ABmp;
   { **不清空** —— 上一帧的像素正是要复用的东西;清哪一块由调用方决定。
     The raster rect has to fit: a bitmap smaller than it is grown (a resized surface holds
@@ -3533,7 +3540,7 @@ begin
     try
     if Assigned(FCanvas) then
     begin
-      if (Opacity < 1.0) and (TyAlphaOf(OpacityBase) > 0) then
+      if (Opacity < 1.0) and ((TyAlphaOf(OpacityBase) > 0) or (OpacityBaseImage <> nil)) then
       begin
         // Dim the control TOWARD an opaque base colour (its themed parent/surface background)
         // rather than reducing the whole bitmap's alpha. A disabled control on the Win10 DWM
@@ -3546,6 +3553,11 @@ begin
         c.alpha := 255;
         baseBmp := TBGRABitmap.Create(layer.Width, layer.Height, c);
         try
+          { #579: on a picture the base is the picture itself, so what the layer leaves
+            untouched (the corners outside a rounded body) is the picture, not a flat colour }
+          if OpacityBaseImage <> nil then
+            baseBmp.PutImage(-OpacityBaseOffset.X * FScale, -OpacityBaseOffset.Y * FScale,
+              OpacityBaseImage, dmSet);
           if FScale = 1 then
             baseBmp.Draw(FCanvas, FRect.Left, FRect.Top, True)
           else

@@ -110,6 +110,7 @@ uses
   test.form.design,
   test.form.inactive,
   test.form.titlebarbg,
+  test.picturehost,
   test.newproject,
   test.edgepassthrough,
   test.release,
