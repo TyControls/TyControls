@@ -653,6 +653,15 @@ begin
     ctl.LoadThemeCss('TyForm { background: #A06020; }');
     AssertTrue('a change on its own Controller reaches it', f.Invalidates > n);
     AssertEquals('... and is painted', RGBToColor($A0, $60, $20), PaintedCentre(f));
+    { The host without a Controller (the default-controller path): a notification there that
+      moves no theme re-applies nothing on the host (its key is unchanged), so only a
+      registration of this form with the default controller could count. }
+    AssertNull('setup: the host has no Controller', TEmbedForm(FHost).Controller);
+    TyDefaultController.Changed;   // settles a host whose key was not taken yet
+    n := f.Invalidates;
+    TyDefaultController.Changed;
+    AssertEquals('default-controller host: the default controller does not invalidate it', n,
+      f.Invalidates);
     { #568: the host form, without a Controller, now follows the default controller and its
       re-apply repaints the controls on it, this form included; given one of its own, only a
       registration of this form with the default controller could count below. }

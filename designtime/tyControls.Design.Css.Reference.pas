@@ -109,7 +109,9 @@ begin
     'TyToolSeparator': Result := Fill + [edge, ink];
     'TyScrollContent': Result := Fill;
     { #570: any background, the themed frame stroke (colour, width, radius; no style), the
-      window switches, and the ink the form's Font.Color follows. }
+      window switches, and `color`: the form does not theme its Font.Color, but DarkStyle
+      (tyControls.WindowEffects) reads it for the window's light / dark appearance when the
+      background is a picture or absent. }
     'TyForm': Result := Fill + [edge, edgeWidth, radius, ink, window];
     { #574: the bubble's fill (the arrow is its solid colour carried out), border colour / width
       and radius (TyBorderVisible only knows border-style none, the stroke has no style),

@@ -121,6 +121,16 @@ begin
   FA.Changed;
   AssertTrue('windowed listener', child.Changes > 0);
   AssertTrue('graphic listener', lbl.Changes > 0);
+  { The host form without a Controller (the default-controller path): a notification there that
+    moves no theme re-applies nothing on the form (its key is unchanged), so only a wrong
+    registration of the child or the label could count. }
+  AssertNull('setup: the form has no Controller', FForm.Controller);
+  TyDefaultController.Changed;   // the form's first apply (its key was never taken) repaints all
+  child.Changes := 0;
+  lbl.Changes := 0;
+  TyDefaultController.Changed;
+  AssertEquals('default-controller host: not on the global listener list', 0, child.Changes);
+  AssertEquals('default-controller host: nor is the label', 0, lbl.Changes);
   { #568: the form, without a Controller, now follows the default controller itself and its
     re-apply repaints every control on it; given one of its own, only a wrong registration of
     the child or the label could count below. }

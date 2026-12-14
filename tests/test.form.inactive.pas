@@ -223,8 +223,8 @@ begin
   try
     for round := 0 to 1 do
     begin
-      { a TyForm:inactive colour would also give the form's Font.Color, which LCL passes to every
-        control with ParentFont (another repaint): the background alone here }
+      { the background alone here: the form does not theme its Font.Color, so a TyForm:inactive
+        `color` would only feed DarkStyle (the window's light / dark appearance) }
       if round = 0 then css := StringReplace(cCss, ' color: #0D0E0F;', '', [])
       else css := 'TyForm { background: #F0F0F0; } TyTitleBar { color: #111111; } ' +
         'TyTitleBar:inactive { color: #010203; }';
