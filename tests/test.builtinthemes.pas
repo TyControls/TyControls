@@ -33,6 +33,10 @@ type
     procedure TestDraculaPalette;
     procedure TestNordPalette;
     procedure TestAccentButtonInkSurvivesHover;
+    { #581: a selected ghost button (a tool bar's check button that is down, a speed button
+      with Down, the selected segment of a ghost button group) does not look like an
+      unselected one, in every built-in theme and mode. }
+    procedure TestASelectedGhostButtonLooksSelectedInEveryTheme;
   end;
 
   TControllerThemeNameTest = class(TTestCase)
@@ -499,6 +503,77 @@ begin
     AssertEquals('accent (primary) buttons whose ink flips on hover/active -> unreadable dark-on-accent:'
       + LineEnding + bad.Text, 0, bad.Count);
   finally bad.Free; end;
+end;
+
+procedure TBuiltinThemesTest.TestASelectedGhostButtonLooksSelectedInEveryTheme;
+const
+  CKeys: array[0..4] of string = ('TyButton', 'TySpeedButton', 'TyGlyphContainerButton',
+    'TyRibbonAppMenu', 'TyButtonGroup');
+  CModes: array[0..1] of string = ('light', 'dark');
+  { Below this a fill or a line is not seen. }
+  CSeen = 8;
+var
+  n: TStringArray;
+  i, mode, k: Integer;
+  m: TTyStyleModel;
+  rest, sel: TTyStyleSet;
+  fill, line, bevel: Boolean;
+  bad: TStringList;
+
+  function FillAlpha(const S: TTyStyleSet): Integer;
+  begin
+    case S.Background.Kind of
+      tfkNone: Result := 0;
+      tfkSolid: Result := TyAlphaOf(S.Background.Color);
+    else
+      Result := 255;
+    end;
+  end;
+
+  function LineAlpha(const S: TTyStyleSet): Integer;
+  begin
+    if S.BorderWidth <= 0 then Exit(0);
+    Result := TyAlphaOf(S.BorderColor);
+  end;
+
+begin
+  bad := TStringList.Create;
+  try
+    n := TyBuiltinThemeNames;
+    for i := 0 to High(n) do
+    begin
+      m := TTyStyleModel.Create;
+      try
+        m.LoadFromCss(TyBuiltinThemeCss(n[i]));
+        for mode := 0 to 1 do
+        begin
+          m.SetMode(CModes[mode]);
+          for k := 0 to High(CKeys) do
+          begin
+            rest := m.ResolveStyle(CKeys[k], 'ghost', []);
+            sel := m.ResolveStyle(CKeys[k], 'ghost', [tysSelected]);
+            { A fill, a line or a bevel the rest style does not have. Ink alone does not
+              count: a checked tool button is told from its neighbours by its face, not by a
+              shade of its text. }
+            fill := (FillAlpha(sel) > CSeen) and ((FillAlpha(rest) <= CSeen)
+              or (sel.Background.Kind <> rest.Background.Kind)
+              or (sel.Background.Color <> rest.Background.Color));
+            line := (LineAlpha(sel) > CSeen) and ((LineAlpha(rest) <= CSeen)
+              or (sel.BorderColor <> rest.BorderColor));
+            bevel := sel.RenderStyle <> rest.RenderStyle;
+            if not (fill or line or bevel) then
+              bad.Add(Format('  %s/%s %s.ghost: selected shows nothing (fill alpha %d, line alpha %d)',
+                [n[i], CModes[mode], CKeys[k], FillAlpha(sel), LineAlpha(sel)]));
+          end;
+        end;
+      finally
+        m.Free;
+      end;
+    end;
+    AssertEquals('ghost buttons whose Down does not show:' + LineEnding + bad.Text, 0, bad.Count);
+  finally
+    bad.Free;
+  end;
 end;
 
 procedure TControllerThemeNameTest.TestThemeNameLoadsBuiltinCss;

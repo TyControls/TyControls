@@ -216,7 +216,7 @@ Btn.Caption := '悬停我';
 
 ### 9.1 Ghost（透明）变体与选中态
 
-`StyleClass := 'ghost'` 让按钮平时**透明无边框**（类似 VS Code 活动栏/工具栏按钮），仅在 `:hover` / `:active` / **选中** 时显示底色与边框。
+`StyleClass := 'ghost'` 让按钮平时**透明无边框**（类似 VS Code 活动栏/工具栏按钮），仅在 `:hover` / `:active` / **选中** 时显示底色与边框。**选中**（`Down`，比如工具条上按下的开关式按钮）时，每套内置主题都画出和没选中不一样的样子，一般就是“按下”的底色，classic 是凹陷的（3.0.6 起；之前 adwaita、antdesign、bootstrap、breeze、classic、macos、office、ubuntu、win10 这九套里选中和没选中一样）。
 
 - **选中是常驻状态**：`Button.Down := True;` 触发主题 `:selected` 规则（`TyButton.ghost:selected`），区别于瞬时的 hover/active。`Down` 为 `False` 时清除。`Enabled = False` 时 `Down` 不生效（disabled 优先）。
 - **互斥分组**（同组仅一个选中，如活动栏）由应用在 `OnClick` 里自行切换各按钮的 `Down`；本控件不内建 `GroupIndex`。
