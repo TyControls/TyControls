@@ -33,6 +33,8 @@ Windows、macOS、Qt5 和 Qt6 支持跟随系统外观。GTK2 和 GTK3 的限制
 
 `adwaita` · `aero` · `antdesign` · `bootstrap` · `breeze` · `classic` · `fluent` · `macos` · `material3` · `office` · `showcase` · `ubuntu` · `win10` · `win11` · `xp`
 
+按钮的 `ghost` 变体在每套内置主题里含义相同：静止和禁用时没有底色、边框、立体边和阴影，悬停或按下才显出来。工具条的命令按钮用的就是它。`bootstrap` 主题另有 `outline` 变体，是蓝字蓝边的描边按钮。
+
 ## 可选调色板
 
 [themes/palettes/](../themes/palettes/) 下的 10 个文件都导入 [auto.tycss](../themes/auto.tycss)，并为浅色和深色模式各设置五个基础颜色。发布程序时，请将用到的调色板和 `auto.tycss` 按原目录结构一起分发。

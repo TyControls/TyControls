@@ -2540,7 +2540,8 @@ begin
     '/* Bootstrap — an original ty-controls skin faithful to Bootstrap 5''s flat web look, DUAL-MODE.' + LineEnding +
     '   White body (BS default body IS #fff, not gray-100), 6px (.375rem) field/button radii, soft grey field' + LineEnding +
     '   borders (#CED4DA) with a lightened-accent focus border + a 4px .25-alpha accent ring. Default button = btn-light' + LineEnding +
-    '   (light-grey face, dark ink, normal weight), primary = solid #0D6EFD brand blue, ghost = btn-outline-primary.' + LineEnding +
+    '   (light-grey face, dark ink, normal weight), primary = solid #0D6EFD brand blue, ghost = a text button' + LineEnding +
+    '   (no face or border until hovered), outline = btn-outline-primary.' + LineEnding +
     '   LIGHT: white surfaces + white body, #212529 ink. DARK (data-bs-theme=dark): #212529 body, #2B3035 field wells,' + LineEnding +
     '   #495057 borders, #343A40 button face, light #DEE2E6 ink. Only the PALETTE flips per @mode — every radius,' + LineEnding +
     '   padding, border-width, render-style and font-weight is shared. --accent stays the #0D6EFD brand seed in BOTH' + LineEnding +
@@ -2730,8 +2731,37 @@ begin
     '  opacity: 0.65;' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
-    '/* Ghost = btn-outline-primary: transparent, blue ink + blue border; fills on hover */' + LineEnding +
+    '/* Ghost = a text button (btn-link without the underline): no face and no border at rest or' + LineEnding +
+    '   disabled, blue ink, the light hover fill under it on hover. A tool bar''s buttons are ghost. */' + LineEnding +
     'TyButton.ghost, TySpeedButton.ghost, TyGlyphContainerButton.ghost, TyRibbonAppMenu.ghost, TyButtonGroup.ghost, TyUpDown.ghost {' + LineEnding +
+    '  background: transparent;' + LineEnding +
+    '  color: var(--accent);' + LineEnding +
+    '  border: 1px solid transparent;' + LineEnding +
+    '  border-radius: 6px;' + LineEnding +
+    '  render-style: flat;' + LineEnding +
+    '  font-weight: normal;' + LineEnding +
+    '  padding: 6px 10px;' + LineEnding +
+    '}' + LineEnding +
+    'TyButton.ghost:hover, TySpeedButton.ghost:hover, TyGlyphContainerButton.ghost:hover, TyRibbonAppMenu.ghost:hover, TyButtonGroup.ghost:hover, TyUpDown.ghost:hover {' + LineEnding +
+    '  background: var(--subtle);' + LineEnding +
+    '  border-color: transparent;' + LineEnding +
+    '}' + LineEnding +
+    'TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active {' + LineEnding +
+    '  background: var(--btn-active);' + LineEnding +
+    '  border-color: transparent;' + LineEnding +
+    '}' + LineEnding +
+    'TyButton.ghost:focus, TySpeedButton.ghost:focus, TyGlyphContainerButton.ghost:focus, TyRibbonAppMenu.ghost:focus, TyButtonGroup.ghost:focus, TyUpDown.ghost:focus {' + LineEnding +
+    '  outline: 4px alpha(var(--accent), 0.5);' + LineEnding +
+    '  outline-offset: 0px;' + LineEnding +
+    '}TyButton.ghost:disabled, TySpeedButton.ghost:disabled, TyGlyphContainerButton.ghost:disabled, TyRibbonAppMenu.ghost:disabled, TyButtonGroup.ghost:disabled, TyUpDown.ghost:disabled {' + LineEnding +
+    '  background: transparent;' + LineEnding +
+    '  color: var(--accent);' + LineEnding +
+    '  border-color: transparent;' + LineEnding +
+    '  opacity: 0.65;' + LineEnding +
+    '}' + LineEnding +
+    '' + LineEnding +
+    '/* Outline = btn-outline-primary: transparent, blue ink + blue border; fills on hover */' + LineEnding +
+    'TyButton.outline, TySpeedButton.outline, TyGlyphContainerButton.outline, TyRibbonAppMenu.outline, TyButtonGroup.outline, TyUpDown.outline {' + LineEnding +
     '  background: transparent;' + LineEnding +
     '  color: var(--accent);' + LineEnding +
     '  border: 1px solid var(--accent);' + LineEnding +
@@ -2740,20 +2770,20 @@ begin
     '  font-weight: normal;' + LineEnding +
     '  padding: 6px 10px;' + LineEnding +
     '}' + LineEnding +
-    'TyButton.ghost:hover, TySpeedButton.ghost:hover, TyGlyphContainerButton.ghost:hover, TyRibbonAppMenu.ghost:hover, TyButtonGroup.ghost:hover, TyUpDown.ghost:hover {' + LineEnding +
+    'TyButton.outline:hover, TySpeedButton.outline:hover, TyGlyphContainerButton.outline:hover, TyRibbonAppMenu.outline:hover, TyButtonGroup.outline:hover, TyUpDown.outline:hover {' + LineEnding +
     '  background: var(--accent);' + LineEnding +
     '  color: on(var(--accent));' + LineEnding +
     '  border-color: var(--accent);' + LineEnding +
     '}' + LineEnding +
-    'TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active {' + LineEnding +
+    'TyButton.outline:active, TySpeedButton.outline:active, TyGlyphContainerButton.outline:active, TyRibbonAppMenu.outline:active, TyButtonGroup.outline:active, TyUpDown.outline:active {' + LineEnding +
     '  background: darken(var(--accent), 8);' + LineEnding +
     '  color: on(var(--accent));' + LineEnding +
     '  border-color: darken(var(--accent), 8);' + LineEnding +
     '}' + LineEnding +
-    'TyButton.ghost:focus, TySpeedButton.ghost:focus, TyGlyphContainerButton.ghost:focus, TyRibbonAppMenu.ghost:focus, TyButtonGroup.ghost:focus, TyUpDown.ghost:focus {' + LineEnding +
+    'TyButton.outline:focus, TySpeedButton.outline:focus, TyGlyphContainerButton.outline:focus, TyRibbonAppMenu.outline:focus, TyButtonGroup.outline:focus, TyUpDown.outline:focus {' + LineEnding +
     '  outline: 4px alpha(var(--accent), 0.5);' + LineEnding +
     '  outline-offset: 0px;' + LineEnding +
-    '}TyButton.ghost:disabled, TySpeedButton.ghost:disabled, TyGlyphContainerButton.ghost:disabled, TyRibbonAppMenu.ghost:disabled, TyButtonGroup.ghost:disabled, TyUpDown.ghost:disabled {' + LineEnding +
+    '}TyButton.outline:disabled, TySpeedButton.outline:disabled, TyGlyphContainerButton.outline:disabled, TyRibbonAppMenu.outline:disabled, TyButtonGroup.outline:disabled, TyUpDown.outline:disabled {' + LineEnding +
     '  background: transparent;' + LineEnding +
     '  color: var(--accent);' + LineEnding +
     '  border-color: var(--accent);' + LineEnding +
@@ -3467,7 +3497,9 @@ begin
     '   the plain TyButton:hover/:active rules above also set ''color'' and are applied AFTER' + LineEnding +
     '   TyButton.danger, so an unstated colour would fall back to --ink. */' + LineEnding +
     'TyButton.danger, TySpeedButton.danger, TyGlyphContainerButton.danger, TyRibbonAppMenu.danger, TyButtonGroup.danger, TyUpDown.danger         { render-style: bevel3d; background: var(--face); color: var(--danger); }TyButton.danger:hover, TySpeedButton.danger:hover, TyGlyphContainerButton.danger:hover, TyRibbonAppMenu.danger:hover, TyButtonGroup.danger:hover, TyUpDown.danger:hover   { render-style: bevel3d; background: var(--face-hover); color: var(--danger); }TyButton.danger:active, TySpeedButton.danger:active, TyGlyphContainerButton.danger:active, TyRibbonAppMenu.danger:active, TyButtonGroup.danger:active, TyUpDown.danger:active  { render-style: inset3d;  background: var(--face); color: var(--danger); }' + LineEnding +
-    'TyButton.ghost, TySpeedButton.ghost, TyGlyphContainerButton.ghost, TyRibbonAppMenu.ghost, TyButtonGroup.ghost, TyUpDown.ghost          { render-style: bevel3d; background: var(--face); color: var(--ink); }TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active   { render-style: inset3d;  background: var(--face); }' + LineEnding +
+    '/* Ghost = the Windows 98 / 2000 flat tool bar button: nothing round it at rest or disabled,' + LineEnding +
+    '   the raised face under the pointer, the sunken one while pressed. */' + LineEnding +
+    'TyButton.ghost, TySpeedButton.ghost, TyGlyphContainerButton.ghost, TyRibbonAppMenu.ghost, TyButtonGroup.ghost, TyUpDown.ghost          { render-style: flat; background: transparent; color: var(--ink); }TyButton.ghost:hover, TySpeedButton.ghost:hover, TyGlyphContainerButton.ghost:hover, TyRibbonAppMenu.ghost:hover, TyButtonGroup.ghost:hover, TyUpDown.ghost:hover    { render-style: bevel3d; background: var(--face); }TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active   { render-style: inset3d;  background: var(--face); }TyButton.ghost:disabled, TySpeedButton.ghost:disabled, TyGlyphContainerButton.ghost:disabled, TyRibbonAppMenu.ghost:disabled, TyButtonGroup.ghost:disabled, TyUpDown.ghost:disabled { render-style: flat; background: transparent; color: var(--ink-disabled); }' + LineEnding +
     '' + LineEnding +
     '/* Fields: sunken white wells. */' + LineEnding +
     'TyEdit          { render-style: inset3d; background: var(--field); color: var(--ink); padding: 4px 6px; }' + LineEnding +

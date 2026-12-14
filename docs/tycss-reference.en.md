@@ -1608,6 +1608,13 @@ The following six keys **share one rule block** with byte-identical values, each
 States: `:hover` `:focus` `:active` `:disabled`.
 Variants: `.primary` (`:hover`/`:active`), `.danger` (`:hover`/`:active`),
 `.ghost` (transparent at rest; full set of `:hover`/`:active`/`:selected`/`:focus`/`:disabled`).
+In every built-in theme a `ghost` button has no background, border, bevel or shadow at rest and
+when disabled; it shows them only when hovered or pressed. A tool bar's command buttons are ghost
+buttons. In a theme of your own, `TyButton.ghost` inherits the shadow and border of `TyButton`, so
+clear them in so many words (`shadow: 0 0 0 transparent`, `border-color: transparent`), and clear
+again in `TyButton.ghost:disabled` what `TyButton:disabled` puts back.
+The bootstrap theme also has an `.outline` variant: the outlined button with blue text and a blue
+border (Bootstrap's `btn-outline-primary`) that fills on hover.
 
 One more family member sits in a block of its own:
 

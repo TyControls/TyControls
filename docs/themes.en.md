@@ -33,6 +33,8 @@ Switching themes preserves the current `Mode`.
 
 `adwaita` · `aero` · `antdesign` · `bootstrap` · `breeze` · `classic` · `fluent` · `macos` · `material3` · `office` · `showcase` · `ubuntu` · `win10` · `win11` · `xp`
 
+A button's `ghost` variant means the same in every built-in theme: no background, border, bevel or shadow at rest and when disabled, shown only when hovered or pressed. A tool bar's command buttons are ghost buttons. The `bootstrap` theme also has an `outline` variant, the outlined button with blue text and a blue border.
+
 ## Optional color palettes
 
 The 10 files in [themes/palettes/](../themes/palettes/) import [auto.tycss](../themes/auto.tycss) and override five colors for each mode. Distribute the palettes you use with `auto.tycss`, keeping the same directory structure.

@@ -155,6 +155,7 @@ uses
   test.themelint,
   test.menu,
   test.builtinthemes,
+  test.ghostbuttons,
   test.builtinskins,
   test.modecoherence,
   test.paletteicons,

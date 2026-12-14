@@ -1534,6 +1534,12 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 状态:`:hover` `:focus` `:active` `:disabled`。
 变体:`.primary`(`:hover`/`:active`)、`.danger`(`:hover`/`:active`)、
 `.ghost`(平时透明,`:hover`/`:active`/`:selected`/`:focus`/`:disabled` 齐全)。
+每个内置主题里,`ghost` 按钮静止和禁用时都没有底色、边框、立体边和阴影,悬停或按下才显出来;
+工具条的命令按钮用的就是它。自己写主题时,`TyButton.ghost` 继承 `TyButton` 的阴影和边框,
+要清掉的得写明(`shadow: 0 0 0 transparent`、`border-color: transparent`),`TyButton:disabled`
+套回来的边框和底色也要在 `TyButton.ghost:disabled` 里再清一次。
+bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap 的 `btn-outline-primary`),
+悬停时填满。
 
 同族但独立成块的还有一个:
 
