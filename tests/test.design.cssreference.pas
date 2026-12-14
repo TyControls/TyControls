@@ -24,6 +24,7 @@ type
     procedure TabsOfferTheirLocalCloseButtonSettings;
     procedure APageHasNoRibbonTabsOfItsOwn;
     procedure ATitleBarOffersItsCaptionWord;
+    procedure ARichEditOffersItsSpellingColour;
   end;
 
 implementation
@@ -238,6 +239,17 @@ begin
   AssertEquals('TyTitleBar', ref.TypeKey);
   AssertTrue(Has(ref.Tokens, '--titlebar-caption'));
   AssertFalse(Has(ref.Tokens, '--memo-tab-size'));
+end;
+
+{ The colour of the spelling marks is read from the control's own StyleOverride before the
+  theme (tyControls.RichEdit, TyRichSpellingToken), so the editor has to offer it; #561. }
+procedure TStyleOverrideReferenceTest.ARichEditOffersItsSpellingColour;
+var ref: TTyOverrideReference;
+begin
+  ref := ReferenceFor(TTyRichEdit.Create(nil));
+  AssertEquals('TyRichEdit', ref.TypeKey);
+  AssertTrue('the name the control reads', Has(ref.Tokens, TyRichSpellingToken));
+  AssertTrue('and the other words of its own stay', Has(ref.Tokens, '--richedit-colors'));
 end;
 
 initialization

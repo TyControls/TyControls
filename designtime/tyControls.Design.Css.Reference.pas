@@ -192,7 +192,7 @@ begin
     'TyRichEdit':
       ANames.AddStrings(['--accent', '--border', '--danger', '--on-surface', '--scrollbar-size',
         '--selection', '--surface', '--surface-sunk', '--paper', '--paper-ink', '--paper-link',
-        '--paper-selection', '--richedit-colors']);
+        '--paper-selection', '--richedit-colors', '--richedit-spelling']);
     'TyShape': ANames.AddStrings(['--shape-pen-style', '--shape-brush-style',
       '--shape-hatch-size', '--shape-hatch-width']);
     'TySplitView': ANames.Add('--splitview-animation-duration');
