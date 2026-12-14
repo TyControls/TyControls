@@ -706,6 +706,13 @@ object MainForm: TMainForm
     Left = 200
     Top = 160
   end
+  object AboutDlg: TTyAboutDialog
+    Title = 'About TyWordpad'
+    AppName = 'TyWordpad'
+    Description = 'A rich text editor built with TyControls.'
+    Left = 200
+    Top = 224
+  end
   object Actions: TActionList
     Left = 280
     Top = 160
@@ -1967,13 +1974,6 @@ object MainForm: TMainForm
         Caption = 'Turn typed addresses into links'
         OnClick = OptionClick
       end
-      object MnuSepOptions: TMenuItem
-        Caption = '-'
-      end
-      object MnuAbout: TMenuItem
-        Caption = '&About TyWordpad...'
-        OnClick = AboutClick
-      end
     end
     object MnuView: TMenuItem
       Caption = '&View'
@@ -2028,6 +2028,13 @@ object MainForm: TMainForm
       object MnuDark: TMenuItem
         Caption = '&Dark'
         OnClick = DarkClick
+      end
+    end
+    object MnuHelp: TMenuItem
+      Caption = '&Help'
+      object MnuAbout: TMenuItem
+        Caption = '&About TyWordpad'
+        OnClick = AboutClick
       end
     end
   end

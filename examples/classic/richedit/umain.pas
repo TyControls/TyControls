@@ -56,6 +56,8 @@ unit umain;
     and keeps a recovery copy of unsaved changes (uwordpadsession's EndSession). The LCL
     reports a session end on Windows, Qt and Cocoa, not on GTK2 / GTK3.
   - View: zoom, wrap mode, read only, plain text, the ruler, the skins and their dark mode.
+  - Help > About opens the TTyAboutDialog set up in the form file. On macOS the item moves to
+    the application menu and Help, left empty, does not show (uwordpadmenu).
   The window, the menus, the tool bars and the actions are in umain.lfm; the code here is the
   application's part: files, the boxes, the status bar, the skin menu. }
 
@@ -65,11 +67,12 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, LCLIntf, LCLType, Forms, Controls, Graphics, Dialogs, Menus,
-  ActnList, ExtCtrls, uwordpadsession, tyControls.Controller, tyControls.Types, tyControls.Form, tyControls.BuiltinThemes, tyControls.Menu,
+  ActnList, ExtCtrls, uwordpadsession, uwordpadmenu, tyControls.Controller, tyControls.Types, tyControls.Form, tyControls.BuiltinThemes, tyControls.Menu,
   tyControls.ToolBar, tyControls.GlyphButtons, tyControls.IconFont, tyControls.Icons.Lucide,
   tyControls.ComboBox, tyControls.FontComboBox, tyControls.FontSizeComboBox,
   tyControls.ColorToolButton,
-  tyControls.StatusBar, tyControls.Dialogs, tyControls.Print.RichEdit.Preview,
+  tyControls.StatusBar, tyControls.Dialogs, tyControls.Dialogs.About,
+  tyControls.Print.RichEdit.Preview,
   tyControls.Dialogs.FileDialog, tyControls.RichEdit.Model, tyControls.RichEdit.Attrs,
   tyControls.RichEdit.Layout, tyControls.ImageCollection,
   tyControls.RichEdit, tyControls.RichEdit.Ruler, tyControls.RichEdit.Actions,
@@ -138,6 +141,7 @@ type
     LucideFont: TTyLucideIconFont;
     DlgOpen: TTyOpenDialog;
     DlgSave: TTySaveDialog;
+    AboutDlg: TTyAboutDialog;
     ActPrinterSetup: TAction;
     ActPageSetup: TAction;
     ActPrintPreview: TAction;
@@ -214,7 +218,7 @@ type
     MnuRecent, MnuReload, MnuExport, MnuRecover: TMenuItem;
     MnuRemember, MnuInterval, MnuMinute, MnuThreeMinutes, MnuFiveMinutes: TMenuItem;
     MnuNoRecovery, MnuAssociations, MnuRegister, MnuUnregister: TMenuItem;
-    MnuSepPrefs, MnuSepDemo, MnuAbout: TMenuItem;
+    MnuSepPrefs, MnuSepDemo, MnuHelp, MnuAbout: TMenuItem;
     MnuNew: TMenuItem;
     MnuOpen: TMenuItem;
     MnuSave: TMenuItem;
@@ -313,7 +317,6 @@ type
     MnuReturns: TMenuItem;
     MnuHideSelection: TMenuItem;
     MnuURL: TMenuItem;
-    MnuSepOptions: TMenuItem;
     MnuBlockClipboard: TMenuItem;
     MnuSpell: TMenuItem;
     MnuView: TMenuItem;
@@ -728,7 +731,7 @@ resourcestring
   rsRegistration = 'Add TyWordpad as an option for RTF, TXT, Markdown and HTML files for this Windows account? You can then choose defaults in Settings.';
   rsUnregister = 'Remove TyWordpad from the Windows list of available applications?';
   rsRemoved = 'TyWordpad was removed from the list.';
-  rsAbout = 'TyWordpad is an RTF editor built with TyControls %s.';
+  rsLicense = 'Modified LGPL';
   rsRecentMissing = '"%s" no longer exists. Remove it from the recent files?';
   rsStillUnsaved = 'Only a copy was exported: the document itself still has unsaved changes. Save it as RTF to keep everything, or choose not to save it.';
 
@@ -762,6 +765,15 @@ begin
   FTimer.Enabled := False;
   FTimer.OnTimer := @Snapshot;
   {$IFNDEF MSWINDOWS}MnuAssociations.Visible := False;{$ENDIF}
+  // what the form file cannot say: the library's own version and addresses, a translated name
+  AboutDlg.Version := TyVersion;
+  AboutDlg.License := rsLicense;
+  AboutDlg.Homepage := TyHomepageUrl;
+  AboutDlg.IssueURL := TyIssuesUrl;
+  {$IFDEF DARWIN}
+  // macOS keeps About in the application menu; Help, left with nothing, does not show
+  WordpadAboutToApplicationMenu(MainMenu1, MnuAbout, MnuHelp);
+  {$ENDIF}
   if wssLoadPreferences in FSession.StartSteps then LoadPreferences;
   RefreshHistory;
   for i := Low(LineStyles) to High(LineStyles) do
@@ -1135,7 +1147,7 @@ end;
 
 procedure TMainForm.AboutClick(Sender: TObject);
 begin
-  TyMessageDlg(Format(rsAbout, [TyVersion]), mtInformation, [mbOK]);
+  AboutDlg.Execute;
 end;
 
 { ---- the font box and the size box ---- }

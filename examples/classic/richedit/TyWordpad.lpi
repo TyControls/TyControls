@@ -26,7 +26,7 @@
       <Item1><PackageName Value="LCL"/></Item1>
       <Item2><PackageName Value="tycontrols"/></Item2>
     </RequiredPackages>
-    <Units Count="17">
+    <Units Count="18">
       <Unit0>
         <Filename Value="TyWordpad.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -111,6 +111,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="uwordpadassociation"/>
       </Unit16>
+      <Unit17>
+        <Filename Value="uwordpadmenu.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="uwordpadmenu"/>
+      </Unit17>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

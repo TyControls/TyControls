@@ -1692,9 +1692,21 @@ msgstr "添加 TyWordpad 并在 Windows 中选择默认应用..."
 msgid "Remove TyWordpad from the list..."
 msgstr "从可用应用列表移除 TyWordpad..."
 
+#: tmainform.mnuhelp.caption
+msgid "&Help"
+msgstr "帮助(&H)"
+
 #: tmainform.mnuabout.caption
-msgid "&About TyWordpad..."
-msgstr "关于 TyWordpad(&A)..."
+msgid "&About TyWordpad"
+msgstr "关于 TyWordpad(&A)"
+
+#: tmainform.aboutdlg.title
+msgid "About TyWordpad"
+msgstr "关于 TyWordpad"
+
+#: tmainform.aboutdlg.description
+msgid "A rich text editor built with TyControls."
+msgstr "使用 TyControls 开发的富文本编辑器。"
 
 #: umain.rsclearrecent
 msgid "Clear recent files"
@@ -1804,10 +1816,9 @@ msgstr "要从 Windows 可用应用列表移除 TyWordpad 吗？"
 msgid "TyWordpad was removed from the list."
 msgstr "已从可用应用列表移除 TyWordpad。"
 
-#: umain.rsabout
-#, object-pascal-format
-msgid "TyWordpad is an RTF editor built with TyControls %s."
-msgstr "TyWordpad 是使用 TyControls %s 开发的 RTF 编辑器。"
+#: umain.rslicense
+msgid "Modified LGPL"
+msgstr "修改版 LGPL"
 
 #: umain.rsrecentmissing
 #, object-pascal-format

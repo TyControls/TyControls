@@ -38,12 +38,16 @@ type
     procedure DefaultsStillApplyTheDefaults;
     procedure CloseAfterACancelledEndAsksAgain;
     procedure LossyQuestionReachesTheOwnFile;
+    procedure AboutSitsInHelpAndOpensTheAboutDialog;
+    procedure AboutMovesToTheApplicationMenu;
+    procedure AboutLeavesAHelpMenuThatHasMore;
   end;
 
 implementation
 
 uses
-  DateUtils, tyControls.RichEdit.Formats, umarkdown, uhtmlformat;
+  DateUtils, Menus, tyControls.RichEdit.Formats, umarkdown, uhtmlformat, uwordpadmenu,
+  test.designregistry;
 
 type
   { A format an application adds, saying nothing about what it keeps. }
@@ -441,6 +445,150 @@ begin
   AssertTrue('another file', WordpadLossyQuestion(False, False, 'rtf', 'markdown') = wlqExportCopy);
   AssertTrue('another format', WordpadLossyQuestion(True, False, 'rtf', 'markdown') = wlqExportCopy);
   AssertTrue('an export', WordpadLossyQuestion(True, True, 'markdown', 'markdown') = wlqExportCopy);
+end;
+
+{ The main form, read as text: the object each object sits in, the order of the menus, and what
+  the About command's handler does. Running the form would show it. }
+procedure TWordpadTest.AboutSitsInHelpAndOpensTheAboutDialog;
+const
+  CAboutTexts: array[0..4] of string = ('&Help', '&About TyWordpad', 'About TyWordpad',
+    'A rich text editor built with TyControls.', 'Modified LGPL');
+var
+  lines, stack, menus: TStringList;
+  src, ln, obj, cls, aboutPath, aboutCaption, dialogs, body: string;
+  i, k, p: Integer;
+begin
+  src := RepoRoot + 'examples' + PathDelim + 'classic' + PathDelim + 'richedit' + PathDelim;
+  lines := TStringList.Create;
+  stack := TStringList.Create;
+  menus := TStringList.Create;
+  try
+    lines.LoadFromFile(src + 'umain.lfm');
+    aboutPath := '';
+    aboutCaption := '';
+    dialogs := '';
+    for i := 0 to lines.Count - 1 do
+    begin
+      ln := Trim(lines[i]);
+      if Pos('object ', ln) = 1 then
+      begin
+        p := Pos(':', ln);
+        obj := Trim(Copy(ln, 8, p - 8));
+        cls := Trim(Copy(ln, p + 1, MaxInt));
+        if (stack.Count = 2) and (stack[1] = 'MainMenu1') then menus.Add(obj);
+        if cls = 'TTyAboutDialog' then dialogs := dialogs + obj + ' ';
+        stack.Add(obj);
+        if obj = 'MnuAbout' then
+        begin
+          aboutPath := '';
+          for k := 1 to stack.Count - 1 do aboutPath := aboutPath + '/' + stack[k];
+        end;
+      end
+      else if ln = 'item' then stack.Add('(item)')   // an item of a collection ends with "end" too
+      else if (ln = 'end') or (ln = 'end>') then
+      begin
+        if stack.Count > 0 then stack.Delete(stack.Count - 1);
+      end
+      else if (stack.Count > 0) and (stack[stack.Count - 1] = 'MnuAbout') and (Pos('Caption = ', ln) = 1) then
+        aboutCaption := ln;
+    end;
+    AssertEquals('About is in the Help menu', '/MainMenu1/MnuHelp/MnuAbout', aboutPath);
+    AssertTrue('there are menus', menus.Count > 0);
+    AssertEquals('Help is the last menu', 'MnuHelp', menus[menus.Count - 1]);
+    AssertEquals('one About dialog on the form', 'AboutDlg ', dialogs);
+    AssertEquals('no ellipsis: the command asks for nothing more',
+      'Caption = ''&About TyWordpad''', aboutCaption);
+
+    lines.LoadFromFile(src + 'umain.pas');
+    body := '';
+    i := 0;
+    while (i < lines.Count) and (Pos('procedure TMainForm.AboutClick(', lines[i]) <> 1) do Inc(i);
+    AssertTrue('the handler exists', i < lines.Count);
+    repeat
+      body := body + lines[i] + LineEnding;
+      Inc(i);
+    until (i >= lines.Count) or (lines[i - 1] = 'end;');
+    AssertTrue('the handler opens the dialog: ' + body, Pos('AboutDlg.Execute', body) > 0);
+    AssertEquals('and no message box: ' + body, 0, Pos('MessageDlg', body));
+
+    // what the menu and the dialog say is in the Chinese catalogue
+    lines.LoadFromFile(src + 'languages' + PathDelim + 'TyWordpad.zh_CN.po');
+    for k := 0 to High(CAboutTexts) do
+    begin
+      i := lines.IndexOf('msgid "' + CAboutTexts[k] + '"');
+      AssertTrue('"' + CAboutTexts[k] + '" is in the catalogue', i >= 0);
+      AssertTrue('"' + CAboutTexts[k] + '" is translated', (i + 1 < lines.Count) and
+        (Pos('msgstr "', lines[i + 1]) = 1) and (lines[i + 1] <> 'msgstr ""'));
+    end;
+  finally
+    menus.Free;
+    stack.Free;
+    lines.Free;
+  end;
+end;
+
+{ macOS. The menu the form hands to the system: File, Help with About in it. }
+procedure TWordpadTest.AboutMovesToTheApplicationMenu;
+var
+  menu: TMainMenu;
+  first, help, about: TMenuItem;
+begin
+  menu := TMainMenu.Create(nil);
+  try
+    first := TMenuItem.Create(menu);
+    first.Caption := '&File';
+    menu.Items.Add(first);
+    help := TMenuItem.Create(menu);
+    help.Caption := '&Help';
+    menu.Items.Add(help);
+    about := TMenuItem.Create(menu);
+    about.Caption := '&About TyWordpad';
+    help.Add(about);
+
+    WordpadAboutToApplicationMenu(menu, about, help);
+    AssertEquals('the application menu is the first', CWordpadAppleMenu, menu.Items[0].Caption);
+    AssertTrue('About is in it', about.Parent = menu.Items[0]);
+    AssertEquals('File follows', '&File', menu.Items[1].Caption);
+    AssertFalse('Help, left empty, does not show', help.Visible);
+
+    // a second call finds the menu the first one made
+    WordpadAboutToApplicationMenu(menu, about, help);
+    AssertEquals('one application menu, File and Help', 3, menu.Items.Count);
+    AssertEquals('one About in it', 1, menu.Items[0].Count);
+  finally
+    menu.Free;
+  end;
+end;
+
+procedure TWordpadTest.AboutLeavesAHelpMenuThatHasMore;
+var
+  menu: TMainMenu;
+  help, about, other, line: TMenuItem;
+begin
+  menu := TMainMenu.Create(nil);
+  try
+    help := TMenuItem.Create(menu);
+    help.Caption := '&Help';
+    menu.Items.Add(help);
+    other := TMenuItem.Create(menu);
+    other.Caption := '&Keyboard shortcuts';
+    help.Add(other);
+    line := TMenuItem.Create(menu);
+    line.Caption := '-';
+    help.Add(line);
+    about := TMenuItem.Create(menu);
+    about.Caption := '&About TyWordpad';
+    help.Add(about);
+
+    WordpadAboutToApplicationMenu(menu, about, help);
+    AssertEquals('the application menu is the first', CWordpadAppleMenu, menu.Items[0].Caption);
+    AssertTrue('About left for it', about.Parent = menu.Items[0]);
+    AssertTrue('Help still has a command to show', help.Visible);
+    AssertTrue('the command stays', other.Visible);
+    AssertFalse('the line that divided it from About goes: nothing follows it', line.Visible);
+  finally
+    menu.Free;
+  end;
 end;
 
 initialization
