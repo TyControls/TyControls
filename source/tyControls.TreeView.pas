@@ -3880,7 +3880,7 @@ end;
 procedure TTyCustomTreeView.UpdateScrollBars;
 var
   SBThick, viewW, viewH, viewHPx, contH, PPI: Integer;
-  wantVScroll, wantHScroll: Boolean;
+  wantVScroll, wantHScroll, mayV, mayH: Boolean;
 begin
   if FUpdateDepth > 0 then
   begin
@@ -3901,29 +3901,27 @@ begin
   viewW := ClientWidth;                      // device viewport width (X axis)
   contH := ContentHeight;
 
+  { LCL parity: ScrollBars gates which axes may have a bar at all (comctrls.pp:3777).
+    ssAuto* behave like their plain counterparts here: our bars are already auto
+    (they appear only when the content overflows), so ssAutoBoth == ssBoth. }
+  mayV := FScrollBars in [ssVertical, ssBoth, ssAutoVertical, ssAutoBoth];
+  mayH := FScrollBars in [ssHorizontal, ssBoth, ssAutoHorizontal, ssAutoBoth];
+
   { Decide which bars are needed.  The presence of a vertical bar steals width
     from the horizontal viewport (device), and the presence of a horizontal bar
     steals height from the vertical viewport. Use the prospective horizontal
-    bar, since its current visibility may come from the previous layout. }
-  wantVScroll := contH > viewH;
+    bar, since its current visibility may come from the previous layout.
+    #559: a bar that may not show takes no room. The vertical one used to be struck out
+    only after the horizontal one had been decided against the width less a bar, so content
+    exactly as wide as the tree got a horizontal bar with nothing to scroll. }
+  wantVScroll := mayV and (contH > viewH);
   if wantVScroll then viewW := viewW - SBThick;
-  wantHScroll := (FRangeX > viewW)
-    and (FScrollBars in [ssHorizontal, ssBoth, ssAutoHorizontal, ssAutoBoth]);
+  wantHScroll := mayH and (FRangeX > viewW);
   if wantHScroll then viewH := LogicalViewHeight(viewHPx - SBThick);
-  if (not wantVScroll) and (contH > viewH) then
+  if mayV and (not wantVScroll) and (contH > viewH) then
   begin
     wantVScroll := True;
     viewW := ClientWidth - SBThick;
-  end;
-
-  { LCL parity: ScrollBars gates which axes may have a bar at all (comctrls.pp:3777).
-    When it forbids the vertical bar, give its reserved width back.
-    ssAuto* behave like their plain counterparts here: our bars are already auto
-    (they appear only when the content overflows), so ssAutoBoth == ssBoth. }
-  if not (FScrollBars in [ssVertical, ssBoth, ssAutoVertical, ssAutoBoth]) then
-  begin
-    if wantVScroll then viewW := viewW + SBThick;
-    wantVScroll := False;
   end;
 
   { 两条都**贴边**,右下角那一格两条都不占。条盖住的边框和焦点环由条自己画回去

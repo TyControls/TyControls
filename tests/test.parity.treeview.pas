@@ -123,6 +123,8 @@ type
     procedure TestScrollBarsNoneSuppressesBothBars;
     { ssHorizontal forbids the vertical bar even when the content overflows }
     procedure TestScrollBarsHorizontalForbidsVerticalBar;
+    { #559: and the bar that may not show takes no room from the other one }
+    procedure TestABarNotAllowedTakesNoRoomFromTheOther;
     { ssBoth (the default) still shows the bar a tall tree needs }
     procedure TestScrollBarsDefaultStillScrolls;
     { AutoExpand opens the focused node and closes the one it left }
@@ -595,6 +597,27 @@ begin
   FT.SetBounds(0, 0, 200, 40);
   FT.ScrollBars := ssHorizontal;
   AssertFalse('ssHorizontal forbids the vertical bar', FT.VScroll.Visible);
+end;
+
+{ #559. The room a bar takes is taken only by a bar that shows. With the vertical one not
+  allowed, its width was still counted off the viewport the horizontal one is decided against:
+  content exactly as wide as the tree got a horizontal bar, with nothing for it to scroll. }
+procedure TTreeParityBehaviourTest.TestABarNotAllowedTakesNoRoomFromTheOther;
+var
+  c: TTyColumn;
+begin
+  FT.SetBounds(0, 0, 200, 40);    { the rows overflow: 10 x 18 > 40 }
+  c := FT.Header.Columns.Add as TTyColumn;
+  c.Width := 200;
+  AssertEquals('the fixture: content as wide as the tree', FT.ClientWidth, FT.RangeX);
+  AssertTrue('beside a vertical bar it needs a horizontal one',
+    FT.VScroll.Visible and FT.HScroll.Visible);
+  FT.ScrollBars := ssHorizontal;
+  AssertFalse('no vertical bar', FT.VScroll.Visible);
+  AssertFalse('so nothing comes off the width, and the content fits', FT.HScroll.Visible);
+  FT.ScrollBars := ssBoth;
+  AssertTrue('and with both allowed again, both are back',
+    FT.VScroll.Visible and FT.HScroll.Visible);
 end;
 
 { ── AutoExpand ───────────────────────────────────────────────────────────── }
