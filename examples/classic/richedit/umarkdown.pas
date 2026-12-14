@@ -1461,6 +1461,19 @@ end;
 { A progress callback may have replaced or edited a new file. Remove it only
   if both its identity and its bytes are still ours. }
 procedure TImageData.Rollback(const AName: string);
+{$IFNDEF MSWINDOWS}
+const
+  { FPC 3.2's BaseUnix declares O_NOFOLLOW for Linux, Solaris, FreeBSD and DragonFly only.
+    macOS has it as 0x0100 (<sys/fcntl.h>). Elsewhere the link is followed, and the identity
+    check below still tells a file that is not ours. }
+  {$IF DECLARED(O_NOFOLLOW)}
+  cNoFollow = O_NOFOLLOW;
+  {$ELSEIF DEFINED(DARWIN)}
+  cNoFollow = $0100;
+  {$ELSE}
+  cNoFollow = 0;
+  {$ENDIF}
+{$ENDIF}
 var
   h: THandle;
   {$IFDEF MSWINDOWS}
@@ -1473,7 +1486,7 @@ begin
   h := CreateFileW(PWideChar(UTF8Decode(AName)), GENERIC_READ or DeleteAccess, 0,
     nil, OPEN_EXISTING, $00200000, 0);  // FILE_FLAG_OPEN_REPARSE_POINT
   {$ELSE}
-  h := fpOpen(AName, O_RDONLY or O_NOFOLLOW or O_NONBLOCK);
+  h := fpOpen(AName, O_RDONLY or cNoFollow or O_NONBLOCK);
   {$ENDIF}
   if h = THandle(-1) then Exit;
   try
