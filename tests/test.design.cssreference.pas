@@ -27,6 +27,7 @@ type
     procedure ARichEditOffersItsSpellingColour;
     procedure AFormOffersWhatAWindowPaints;
     procedure ADialogUsesTheFormReference;
+    procedure APopoverOffersWhatItsBubblePaints;
   end;
 
 implementation
@@ -37,7 +38,8 @@ uses
   tyControls.ColorPalette, tyControls.RichEdit,
   tyControls.Shape, tyControls.CharImage, tyControls.ShellTreeView, tyControls.ListGroupPanel,
   tyControls.CheckBox,
-  tyControls.Grid, tyControls.PageControl, tyControls.Ribbon, tyControls.Form, tyControls.Dialogs;
+  tyControls.Grid, tyControls.PageControl, tyControls.Ribbon, tyControls.Form, tyControls.Dialogs,
+  tyControls.Popover;
 
 type
   TThirdPartyButton = class(TTyCustomButton)
@@ -294,6 +296,45 @@ begin
   AssertEquals(Length(form.Properties), Length(dialog.Properties));
   AssertTrue(Has(dialog.Properties, 'window-frame'));
   AssertFalse(Has(dialog.Properties, 'padding'));
+end;
+
+{ #574: a popover is not ITyStyleable, so its key comes from its class function. The reference
+  lists what RenderTo, LayoutIn and TitleFont read off the resolved set -- background, border
+  colour / width / radius, padding, opacity, and the title's ink and font -- and the popover's
+  own '--' metrics; not what it never draws (a drop shadow, glass, an outline, a border style)
+  nor a control's or a window's settings. }
+procedure TStyleOverrideReferenceTest.APopoverOffersWhatItsBubblePaints;
+var ref: TTyOverrideReference;
+begin
+  ref := ReferenceFor(TTyPopover.Create(nil));
+  AssertFalse(ref.SelectorMode);
+  AssertEquals('TyPopover', ref.TypeKey);
+  AssertTrue(Has(ref.Properties, 'background'));
+  AssertTrue(Has(ref.Properties, 'background-image'));
+  AssertTrue(Has(ref.Properties, 'border'));
+  AssertTrue(Has(ref.Properties, 'border-color'));
+  AssertTrue(Has(ref.Properties, 'border-width'));
+  AssertTrue(Has(ref.Properties, 'border-radius'));
+  AssertTrue(Has(ref.Properties, 'padding'));
+  AssertTrue(Has(ref.Properties, 'opacity'));
+  AssertTrue(Has(ref.Properties, 'color'));
+  AssertTrue(Has(ref.Properties, 'font-family'));
+  AssertTrue(Has(ref.Properties, 'font-size'));
+  AssertTrue(Has(ref.Properties, 'font-weight'));
+  AssertFalse(Has(ref.Properties, 'shadow'));
+  AssertFalse(Has(ref.Properties, 'glass-blur'));
+  AssertFalse(Has(ref.Properties, 'outline'));
+  AssertFalse(Has(ref.Properties, 'border-style'));
+  AssertFalse(Has(ref.Properties, 'render-style'));
+  AssertFalse(Has(ref.Properties, 'window-shadow'));
+  AssertTrue(Has(ref.Tokens, TyPopoverArrowSizeVar));
+  AssertTrue(Has(ref.Tokens, TyPopoverOffsetVar));
+  AssertTrue(Has(ref.Tokens, TyPopoverTitleGapVar));
+  AssertTrue(Has(ref.Tokens, TyPopoverMoveDistanceVar));
+  AssertTrue(Has(ref.Tokens, TyPopoverShowDurationVar));
+  AssertTrue(Has(ref.Tokens, TyPopoverHideDurationVar));
+  AssertEquals('only the popover''s own tokens', 6, Length(ref.Tokens));
+  AssertFalse(Has(ref.Tokens, '--over-parent-chrome'));
 end;
 
 initialization

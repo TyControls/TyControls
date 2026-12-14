@@ -29,7 +29,7 @@ uses
   tyControls.HeaderControl,
   tyControls.Dialogs.TaskDialog, tyControls.Design.ImageEditKit,
   { The SynEdit-backed tycss editor for StyleOverride (design-time only). }
-  tyControls.Design.Css.Editor;
+  tyControls.Design.Css.Editor, tyControls.Design.Css.Reference;
 
 type
   TTyStyleClassPropertyEditor = class(TStringPropertyEditor)
@@ -379,7 +379,6 @@ end;
 procedure TTyStyleClassPropertyEditor.GetValues(Proc: TGetStrProc);
 var
   comp: TPersistent;
-  sty: ITyStyleable;
   ctrl: TTyCustomStyleController;
   model: TTyStyleModel;
   list: TStringList;
@@ -391,24 +390,11 @@ begin
   // own, a themed parent's (#543), else the global default, which always carries the built-in
   // defaults. No more hard-coded cross-control list.
   comp := GetComponent(0);
-  ctrl := nil;
-  if Supports(comp, ITyStyleable, sty) then
-  begin
-    key := sty.GetStyleTypeKey;
-    ctrl := TyEffectiveController(comp);
-  end
-  else if comp is TTyCustomPopover then   { any popover, a third party's too }
-  begin
-    { A popover is NOT ITyStyleable — the controller's styleable registry holds TControls and
-      a non-visual component is not one — so it publishes its typeKey as a class function
-      instead. Same StyleClass property, same variants, same dropdown; only the way in
-      differs. Its own title key (TyPopoverTitle) is resolved with the SAME StyleClass, so
-      there is nothing extra to offer. }
-    key := TTyCustomPopover.StyleTypeKey;
-    ctrl := TTyCustomPopover(comp).Controller;
-  end
-  else
-    Exit;
+  { A popover is NOT ITyStyleable: TyDesignStyleTarget takes its class-function typeKey and its
+    own Controller. Same StyleClass property, same variants, same dropdown; only the way in
+    differs. Its own title key (TyPopoverTitle) is resolved with the SAME StyleClass, so there
+    is nothing extra to offer. }
+  if not TyDesignStyleTarget(comp, key, ctrl) then Exit;
   if ctrl <> nil then model := ctrl.Model else model := TyDefaultController.Model;
   list := TStringList.Create;
   try
@@ -990,6 +976,8 @@ begin
     TTyStyleOverrideProperty);       // control-level, as on the two bases
   RegisterPropertyEditor(TypeInfo(string), TTyForm, 'StyleOverride',
     TTyStyleOverrideProperty);       // #570: control-level, the reference of key 'TyForm'
+  RegisterPropertyEditor(TypeInfo(string), TTyCustomPopover, 'StyleOverride',
+    TTyStyleOverrideProperty);       // #574: declarations only, the reference of key 'TyPopover'
   // Both bundled Lucide components carry their attribution: '...' pops the full ISC + MIT text.
   // On the custom classes (plan D2), so a third-party Lucide list or font that publishes
   // License gets the same '...'.

@@ -5,7 +5,7 @@ unit tyControls.Design.Css.Reference;
   on the control. Parsing, completion and the user's declarations stay unrestricted. }
 interface
 
-uses Classes, SysUtils;
+uses Classes, SysUtils, tyControls.Controller;
 
 type
   TTyOverrideReference = record
@@ -16,12 +16,20 @@ type
 
 function TyOverrideReference(ATarget: TPersistent): TTyOverrideReference;
 
+{ The typeKey a design-time editor resolves for ATarget, and the controller it is drawn with
+  (nil: the process-wide default). A control, a form or a frame answers through ITyStyleable
+  and TyEffectiveController; a popover -- a non-visual component, NOT ITyStyleable: the
+  controller's styleable registry holds TControls -- through its class function and its own
+  Controller. False for anything else, the stylesheet controller included. }
+function TyDesignStyleTarget(ATarget: TPersistent; out AKey: string;
+  out AController: TTyCustomStyleController): Boolean;
+
 implementation
 
 uses
-  tyControls.Base, tyControls.Controller, tyControls.StyleModel, tyControls.Css.Catalog,
+  tyControls.Base, tyControls.StyleModel, tyControls.Css.Catalog,
   tyControls.Css.AddOns, tyControls.Button, tyControls.GlyphButtons,
-  tyControls.CheckListBox, tyControls.ToolBar, tyControls.Ribbon;
+  tyControls.CheckListBox, tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover;
 
 type
   { A solid brush and a complete fill have the same tpBackground in the model,
@@ -94,6 +102,10 @@ begin
     { #570: any background, the themed frame stroke (colour, width, radius; no style), the
       window switches, and the ink the form's Font.Color follows. }
     'TyForm': Result := Fill + [edge, edgeWidth, radius, ink, window];
+    { #574: the bubble's fill (the arrow is its solid colour carried out), border colour / width
+      and radius (TyBorderVisible only knows border-style none, the stroke has no style),
+      padding, opacity; color and font-* style the title. No shadow, glass or outline. }
+    'TyPopover': Result := Fill + Text + [edge, edgeWidth, radius, padding, opacity];
     else Result := [];
   end;
 end;
@@ -233,12 +245,40 @@ begin
       ANames.AddStrings(['--treeview-margin', '--treeview-icon-gap', '--treeview-lines',
         '--treeview-lines-color', '--treeview-lines-style', '--treeview-expander']);
     'TyGrid': AddGridTokens(ANames);
+    { what TTyCustomPopover.StyleMetric is asked for: a '--' line in its override wins }
+    'TyPopover':
+      ANames.AddStrings([TyPopoverArrowSizeVar, TyPopoverOffsetVar, TyPopoverTitleGapVar,
+        TyPopoverMoveDistanceVar, TyPopoverShowDurationVar, TyPopoverHideDurationVar]);
   end;
+end;
+
+function TyDesignStyleTarget(ATarget: TPersistent; out AKey: string;
+  out AController: TTyCustomStyleController): Boolean;
+var
+  styleable: ITyStyleable;
+begin
+  AKey := '';
+  AController := nil;
+  Result := True;
+  if Supports(ATarget, ITyStyleable, styleable) then
+  begin
+    AKey := styleable.GetStyleTypeKey;
+    AController := TyEffectiveController(ATarget);
+  end
+  else if ATarget is TTyCustomPopover then   { any popover, a third party's too }
+  begin
+    { Its own title key (TyPopoverTitle) is resolved with the SAME StyleClass and takes the
+      override's text properties, so the body key stands for both. }
+    AKey := TTyCustomPopover.StyleTypeKey;
+    AController := TTyCustomPopover(ATarget).Controller;
+  end
+  else
+    Result := False;
 end;
 
 function TyOverrideReference(ATarget: TPersistent): TTyOverrideReference;
 var
-  styleable: ITyStyleable;
+  ctrl: TTyCustomStyleController;
   features: TFeatures;
   names: TStringList;
   name, key, baseKey: string;
@@ -246,8 +286,8 @@ var
 begin
   Result := Default(TTyOverrideReference);
   Result.SelectorMode := ATarget is TTyCustomStyleController;
-  if not Result.SelectorMode and Supports(ATarget, ITyStyleable, styleable) then
-    Result.TypeKey := styleable.GetStyleTypeKey;
+  if not Result.SelectorMode and TyDesignStyleTarget(ATarget, key, ctrl) then
+    Result.TypeKey := key;
   { Keep the original key for resolving property defaults. A data-aware
     descendant or a registered package can inherit the base reference. }
   chain := TyTypeKeyChain(Result.TypeKey);

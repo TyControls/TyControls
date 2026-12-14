@@ -714,9 +714,6 @@ begin
       cls := TClass(pop.Objects[i]);
       if cls = nil then Continue;
       Check('StyleClass', 'TTyStyleClassPropertyEditor');
-      { KNOWN GAP, outside #570: TTyPopover's StyleOverride has no editor either (only its
-        StyleClass is registered). Left for its own issue; remove this guard with that fix. }
-      if cls.InheritsFrom(TTyCustomPopover) then Continue;
       Check('StyleOverride', 'TTyStyleOverrideProperty');
     end;
     { Anti-vacuity, and the classes that started this check, by name: the population must hold
@@ -726,6 +723,9 @@ begin
     AssertTrue('TTyDialog.StyleOverride was not checked', checked.IndexOf('TTyDialog.StyleOverride') >= 0);
     AssertTrue('TTyDialog.StyleClass was not checked', checked.IndexOf('TTyDialog.StyleClass') >= 0);
     AssertTrue('TTyFrame.StyleClass was not checked', checked.IndexOf('TTyFrame.StyleClass') >= 0);
+    { #574: the non-visual popover publishes both too, off the control tree. }
+    AssertTrue('TTyPopover.StyleOverride was not checked', checked.IndexOf('TTyPopover.StyleOverride') >= 0);
+    AssertTrue('TTyPopover.StyleClass was not checked', checked.IndexOf('TTyPopover.StyleClass') >= 0);
     AssertTrue(Format('only %d StyleClass / StyleOverride properties were checked', [checked.Count]),
       checked.Count >= 100);
     AssertEquals('registered classes whose StyleClass / StyleOverride no editor covers (a bare edit'
