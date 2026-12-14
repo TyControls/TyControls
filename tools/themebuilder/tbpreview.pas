@@ -398,8 +398,8 @@ end;
   once the combined resolve below has failed }
 function LocateFailure(AModel: TTyStyleModel; const AKey: string; AVariants: TStrings): string;
 const
-  cStates: array[0..5] of TTyStateSet = ([], [tysHover], [tysActive], [tysFocused],
-    [tysDisabled], [tysSelected]);
+  cStates: array[0..6] of TTyStateSet = ([], [tysHover], [tysActive], [tysFocused],
+    [tysDisabled], [tysSelected], [tysInactive]);
 var
   v, s: Integer;
   cls: string;
@@ -434,7 +434,7 @@ end;
   chain, so whatever rule the chain reaches is evaluated here too. }
 function TbProbeResolve(AModel: TTyStyleModel; out AError: string): Boolean;
 const
-  cEveryState: TTyStateSet = [tysSelected, tysHover, tysFocused, tysActive, tysDisabled];
+  cEveryState: TTyStateSet = [tysInactive, tysSelected, tysHover, tysFocused, tysActive, tysDisabled];
 var
   k, v: Integer;
   variants, keys: TStringList;

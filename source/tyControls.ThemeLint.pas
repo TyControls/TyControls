@@ -539,7 +539,7 @@ end;
 function SelectorText(const ASel: TTyCssSelector): string;
 const
   cStateName: array[TTyState] of string =
-    ('', 'hover', 'active', 'focus', 'disabled', 'selected');
+    ('', 'hover', 'active', 'focus', 'disabled', 'selected', 'inactive');
 begin
   Result := ASel.TypeName;
   if ASel.Variant <> '' then

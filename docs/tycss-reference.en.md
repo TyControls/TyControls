@@ -868,7 +868,7 @@ selector-list ::= selector { "," selector }
 - **Type name**: the control's typeKey (see section 8), e.g. `TyButton`;
 - **Variant name** (optional): any identifier, matching a token in the control's `StyleClass` property, e.g. `.primary`;
   **at most one** variant per selector;
-- **State name** (optional): only the five names `hover`, `active`, `focus`, `disabled`, `selected` are allowed
+- **State name** (optional): only the six names `hover`, `active`, `focus`, `disabled`, `selected`, `inactive` are allowed
   (`checked` is an alias of `selected` and parses to the same state); any other pseudo-class name is a parse error.
   At most one state per selector; chaining such as `:selected:disabled` is **not allowed**.
 
@@ -904,6 +904,9 @@ A control computes its current state set on every repaint:
   `TTyProgressBar`, the gauge family, and so on) have **no** focus state; every windowed control that can take focus supports it;
 - `selected`: a **selectable part** (item / cell / tab) is in its selected state. It is supplied by the sub-part's resolve site
   (e.g. `TyListViewItem`, `TyCalendarCell`, `TyGridCell`, `TySegmentedItem`), not by the control's own momentary state.
+- `inactive`: the window it is in has been deactivated (the user switched to another window). Only window-level parts
+  carry it (`TyForm`, `TyTitleBar` and the caption buttons); a form that was never activated (in the designer, painted
+  offscreen) is not inactive.
 
 Several states can hold at once (hovering over a focused button = hover + focus).
 Which states a key supports depends on **what its resolve site passes**. Section 8 lists the pseudo-classes the built-in theme
@@ -919,8 +922,10 @@ it **explicitly declares**:
 2. **Variant layer**: each whitespace-separated token in the control's `StyleClass`, applying `Type.variant { }` in the order
    the tokens appear in the `StyleClass` string (`StyleClass` may hold several variants, e.g. `"primary large"`);
 3. **State layer**: for each state currently in effect, processed in the fixed order
-   **selected → hover → focus → active → disabled**;
+   **inactive → selected → hover → focus → active → disabled**;
    within each state, `Type:state { }` applies first, then `Type.variant:state { }` in variant order.
+   `inactive` comes first so that every other state wins over it: a caption button hovered in an inactive window
+   still shows its `:hover` rule.
    Putting `selected` first is deliberate: it is a **static resident layer**, so hover/active can override its conflicting
    properties one by one, while properties only selected declares (say, a `border-color` no one else sets) still survive.
 
@@ -977,7 +982,7 @@ TagButton { border-radius: var(--radius-pill); }
 ```
 
 The child's rules are interleaved with the parent's by the **stages** of §4.4: plain rule → variants → each state
-(selected → hover → focus → active → disabled), parent first and child second within a stage. So:
+(inactive → selected → hover → focus → active → disabled), parent first and child second within a stage. So:
 
 - a child rule overrides what the parent wrote at the **same or an earlier stage**: `TagButton { }` beats `TyButton { }`,
   `TagButton.primary` beats `TyButton.primary`, `TagButton:hover` beats `TyButton:hover`;

@@ -813,7 +813,7 @@ background: var(--accent); --shape-brush-style: diagcross; --shape-pen-style: do
 - **类型名**:控件的 typeKey(见第 8 节),如 `TyButton`;
 - **变体名**(可选):任意标识符,对应控件 `StyleClass` 属性中的某个 token,如 `.primary`;
   每个选择器**最多一个**变体;
-- **状态名**(可选):只能是 `hover`、`active`、`focus`、`disabled`、`selected` 五个之一
+- **状态名**(可选):只能是 `hover`、`active`、`focus`、`disabled`、`selected`、`inactive` 六个之一
   (`checked` 是 `selected` 的别名,解析成同一个状态),其他伪类名直接解析报错。
   每个选择器最多一个状态 —— **不能链式书写** `:selected:disabled`。
 
@@ -849,6 +849,8 @@ TyEdit:focus, TyComboBox:focus { ... }   /* 逗号列表:同一组声明注册�
   `TTyProgressBar`、仪表族等)**没有** focus 状态;能取得焦点的窗口化控件都支持它;
 - `selected`:条目/单元格/页签一类**可选中的部件**处于选中态。它由子部件的解析点给出
   (如 `TyListViewItem`、`TyCalendarCell`、`TyGridCell`、`TySegmentedItem`),而不是控件整体的瞬时状态。
+- `inactive`:所在的窗口已失去激活(用户切到了别的窗口)。只有窗口一级的部件会带上它
+  (`TyForm`、`TyTitleBar` 和标题栏按钮);从没激活过的窗体(设计器里、离屏绘制)不算 inactive。
 
 多个状态可同时成立(如鼠标悬停在已聚焦的按钮上 = hover + focus)。
 一个键支持哪些状态,取决于**它的解析点传了什么** —— 第 8 节逐键列出内置主题实际写过的伪类,
@@ -862,8 +864,10 @@ TyEdit:focus, TyComboBox:focus { ... }   /* 逗号列表:同一组声明注册�
 2. **变体层**:控件 `StyleClass` 中的每个空格分隔 token,按其在 `StyleClass`
    字符串中的文本顺序依次应用 `Type.变体 { }`(`StyleClass` 可含多个变体,如 `"primary large"`);
 3. **状态层**:对当前成立的每个状态,按固定顺序
-   **selected → hover → focus → active → disabled** 依次处理;
+   **inactive → selected → hover → focus → active → disabled** 依次处理;
    每个状态内先应用 `Type:状态 { }`,再按变体顺序应用 `Type.变体:状态 { }`。
+   `inactive` 排在最前,所以别的状态都盖得过它:失去激活的窗口里，指针移到标题栏按钮上,
+   照样显示 `:hover` 的样子。
    `selected` 排在最前是有意的:它是**静态的驻留层**,让 hover/active 能逐属性盖掉它冲突的部分,
    而 selected 独有的属性(例如只有它声明的 `border-color`)仍然留下来。
 
@@ -919,8 +923,8 @@ TyRegisterTypeKeyParent('TagButton', 'TyButton');   // 在 tyControls.StyleModel
 TagButton { border-radius: var(--radius-pill); }
 ```
 
-子键的规则按 §4.4 的**阶段**和父键交错:普通规则 → 变体 → 各状态(selected → hover → focus →
-active → disabled),每个阶段里先父后子。所以:
+子键的规则按 §4.4 的**阶段**和父键交错:普通规则 → 变体 → 各状态(inactive → selected → hover →
+focus → active → disabled),每个阶段里先父后子。所以:
 
 - 子键的规则盖过父键**同一阶段或更早阶段**写的值:`TagButton { }` 盖过 `TyButton { }`,
   `TagButton.primary` 盖过 `TyButton.primary`,`TagButton:hover` 盖过 `TyButton:hover`;

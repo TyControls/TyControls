@@ -99,7 +99,9 @@ type
   // are unchanged; the cascade application order is set by cStateOrder in StyleModel,
   // not by this enum order. Driven by TTyButton.Down; matched by the ':selected'
   // (alias ':checked') pseudo-class.
-  TTyState = (tysNormal, tysHover, tysActive, tysFocused, tysDisabled, tysSelected);
+  // #567: tysInactive is appended after it for the same reason: a top-level window the user
+  // deactivated (':inactive'). It is applied FIRST among the states, so any other state wins.
+  TTyState = (tysNormal, tysHover, tysActive, tysFocused, tysDisabled, tysSelected, tysInactive);
   TTyStateSet = set of TTyState;
 
   TTyFillKind = (tfkNone, tfkSolid, tfkLinearGradient, tfkNineSlice, tfkImage);

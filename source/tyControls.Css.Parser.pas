@@ -119,9 +119,10 @@ const
   { The pseudo-class names a selector may carry -- an enumerable mirror of PseudoToState (this
     unit). Unknown pseudo-classes raise, so this is what an editor should offer for the ':' part
     of a selector. 'checked' is an alias of 'selected' (both -> tysSelected). test.css.catalog
-    pins it: each parses in a selector, an unknown one fails. }
-  TyKnownPseudoStates: array[0..5] of string =
-    ('hover', 'active', 'focus', 'disabled', 'selected', 'checked');
+    pins it: each parses in a selector, an unknown one fails. 'inactive' (#567): a deactivated
+    window. }
+  TyKnownPseudoStates: array[0..6] of string =
+    ('hover', 'active', 'focus', 'disabled', 'selected', 'checked', 'inactive');
 
 implementation
 
@@ -210,6 +211,8 @@ begin
     Result := tysDisabled
   else if (n = 'selected') or (n = 'checked') then
     Result := tysSelected
+  else if n = 'inactive' then
+    Result := tysInactive
   else
   begin
     Error(Format(rsCssUnknownPseudoClass, [AName]), ATok);

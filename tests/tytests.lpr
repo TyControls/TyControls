@@ -165,6 +165,7 @@ uses
   test.imageink.hosts,
   test.imagename,
   test.css.catalog,
+  test.style.inactive,
   test.css.addons,
   test.design.cssreference,
   test.controller.styleoverride,

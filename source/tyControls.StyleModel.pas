@@ -2203,8 +2203,11 @@ const
   // fixed state application order: selected (resting layer) first, then the
   // transient feedback states, then disabled last (highest precedence). selected
   // goes first so hover/active can override its conflicting props per-property
-  // while selected-only props (e.g. a border-color) survive.
-  cStateOrder: array[0..4] of TTyState = (tysSelected, tysHover, tysFocused, tysActive, tysDisabled);
+  // while selected-only props (e.g. a border-color) survive. #567: inactive (a deactivated
+  // window) goes before even selected, so every other state wins over it: a caption button
+  // hovered in an inactive window shows its :hover rule.
+  cStateOrder: array[0..5] of TTyState =
+    (tysInactive, tysSelected, tysHover, tysFocused, tysActive, tysDisabled);
 var
   variants: TStringList;
   vi, si: Integer;
@@ -2262,9 +2265,9 @@ end;
   parent exactly as the parent looks. With no child rules nothing is written below the root
   and the result is the parent's, byte for byte. }
 const
-  cTierStates: array[0..4] of TTyState =   // = ResolveLayer's cStateOrder; keep in step
-    (tysSelected, tysHover, tysFocused, tysActive, tysDisabled);
-  cTierCount = 7;   // tier 0, tier 1, then the five cTierStates
+  cTierStates: array[0..5] of TTyState =   // = ResolveLayer's cStateOrder; keep in step
+    (tysInactive, tysSelected, tysHover, tysFocused, tysActive, tysDisabled);
+  cTierCount = 2 + High(cTierStates) + 1;   // tier 0, tier 1, then one per cTierStates entry
 
 function TTyStyleModel.EntryProps(AEntry: TTyStyleRuleEntry): TTyPropSet;
 { The properties AEntry writes. Its Present flags, plus the three sub-field declarations that
@@ -2487,8 +2490,9 @@ end;
 
 function TTyStyleModel.ResolveCacheKey(const ATypeKey, AStyleClass: string;
   AStates: TTyStateSet): string;
-{ The full identity of a resolve request. States are a set of at most 8 members, so a
-  byte carries them exactly; '|' cannot occur in a typeKey or a class token. }
+{ The full identity of a resolve request. States are a set of at most 8 members (seven
+  since #567's tysInactive: ordinals 0..6), so a byte carries them exactly; '|' cannot
+  occur in a typeKey or a class token. }
 var b: Byte; st: TTyState;
 begin
   b := 0;

@@ -3907,7 +3907,7 @@ end;
 
 const
   CStateName: array[TTyState] of string =
-    ('normal', 'hover', 'active', 'focused', 'disabled', 'selected');
+    ('normal', 'hover', 'active', 'focused', 'disabled', 'selected', 'inactive');
 
 procedure FillInk(P: TTyPainter; const R: TRect; AR, AG, AB: Byte);
 var
