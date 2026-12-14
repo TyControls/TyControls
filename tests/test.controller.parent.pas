@@ -99,6 +99,7 @@ end;
 
 procedure TParentControllerTest.TestVisualParentNotOwner;
 var
+  ver: Cardinal;
   scope, child: TScopePanel;
   bridge: TPanel;
   lbl: TScopeLabel;
@@ -125,10 +126,14 @@ begin
     moves no theme re-applies nothing on the form (its key is unchanged), so only a wrong
     registration of the child or the label could count. }
   AssertNull('setup: the form has no Controller', FForm.Controller);
+  ver := TyDefaultController.Model.ThemeVersion;
   TyDefaultController.Changed;   // the form's first apply (its key was never taken) repaints all
   child.Changes := 0;
   lbl.Changes := 0;
   TyDefaultController.Changed;
+  { what makes the check meaningful, and what keeps the shared controller as other suites
+    find it: a notification moves no theme }
+  AssertEquals('setup: Changed moves no theme version', ver, TyDefaultController.Model.ThemeVersion);
   AssertEquals('default-controller host: not on the global listener list', 0, child.Changes);
   AssertEquals('default-controller host: nor is the label', 0, lbl.Changes);
   { #568: the form, without a Controller, now follows the default controller itself and its

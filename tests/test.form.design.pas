@@ -532,9 +532,16 @@ begin
       if designing then f.ForceDesigning;
       ReadInto(f, cOldColorLfm);
       AssertNotNull('setup: the controller streamed', f.Controller);
+      { a form read from text without a ThemedColor line has the declared default -- the
+        streamed equivalent of Create with a form resource }
+      AssertEquals('ThemedColor: the declared default, designing=' + BoolToStr(designing, True),
+        GetPropInfo(f, 'ThemedColor')^.Default, Ord(f.ThemedColor));
       AssertTrue('ThemedColor, designing=' + BoolToStr(designing, True), f.ThemedColor);
-      AssertFalse('the streamed colour replaced, designing=' + BoolToStr(designing, True),
-        f.Color = clRed);
+      AssertEquals('setup: the controller''s theme is solid', Ord(tfkSolid),
+        Ord(f.CurrentStyle.Background.Kind));
+      AssertEquals('the streamed colour replaced by the theme''s, designing=' + BoolToStr(designing, True),
+        ColStr(TyColorToLCL(f.CurrentStyle.Background.Color)), ColStr(f.Color));
+      AssertFalse('... not the streamed one', f.Color = clRed);
       TTyStyleController(f.Controller).LoadThemeCss('TyForm { background: #405060; }');
       AssertEquals('follows a switch, designing=' + BoolToStr(designing, True),
         ColStr(Hex($40, $50, $60)), ColStr(f.Color));

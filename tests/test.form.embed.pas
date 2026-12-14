@@ -637,6 +637,7 @@ end;
 
 procedure TFormEmbedTest.TestAnOwnControllerOrStyleOverrideWins;
 var
+  ver: Cardinal;
   f: TEmbedForm;
   ctl: TTyStyleController;
   n: Integer;
@@ -659,9 +660,13 @@ begin
       moves no theme re-applies nothing on the host (its key is unchanged), so only a
       registration of this form with the default controller could count. }
     AssertNull('setup: the host has no Controller', TEmbedForm(FHost).Controller);
+    ver := TyDefaultController.Model.ThemeVersion;
     TyDefaultController.Changed;   // settles a host whose key was not taken yet
     n := f.Invalidates;
     TyDefaultController.Changed;
+    { what makes the check meaningful, and what keeps the shared controller as other suites
+      find it: a notification moves no theme }
+    AssertEquals('setup: Changed moves no theme version', ver, TyDefaultController.Model.ThemeVersion);
     AssertEquals('default-controller host: the default controller does not invalidate it', n,
       f.Invalidates);
     { #568: the host form, without a Controller, now follows the default controller and its
