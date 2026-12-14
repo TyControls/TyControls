@@ -1695,7 +1695,7 @@ begin
 
   { 宿主整个被 :disabled 的 opacity 压暗时,本条跟它一起暗 —— 用宿主自己的样式、宿主自己
     的 OpacityBase,与宿主画它那几百个像素时一模一样。 }
-  TyApplyStyleOpacity(host, APainter, hs);
+  TyApplyStyleOpacityAt(host, APainter, hs, origin);   // #579: this painter's (0,0) is the bar's corner
 
   { ---- 底层:宿主在这几个像素上的样子,去掉框线 ----
     宿主背后的背景(圆角外面那几块)+ 宿主的阴影与底色。宿主画自己的时候也是这两步,

@@ -898,6 +898,11 @@ procedure TyFillParentBg(AControl: TControl; APainter: TTyPainter; const ARect: 
   and DrawFrame's note. A no-op when AStyle has no opacity. }
 procedure TyApplyStyleOpacity(AControl: TControl; APainter: TTyPainter;
   const AStyle: TTyStyleSet);
+{ The same for a painter that draws AControl for it, with AControl's (0,0) at AOrigin in the
+  painter (an embedded scroll bar painting its host's pixels: TyFillParentBgAt's origin). On a
+  picture-backed form the dim base is the picture slice under the PAINTER's pixels (#579). }
+procedure TyApplyStyleOpacityAt(AControl: TControl; APainter: TTyPainter;
+  const AStyle: TTyStyleSet; const AOrigin: TPoint);
 { v3/C5. Draw a control glyph: if the active theme sets ATokenName (e.g. '--glyph-check')
   to a valid override '"Family" "\cp"', render that icon-font glyph; otherwise draw the
   built-in vector AVectorKind. A valid override is honoured even if it yields no ink (the
@@ -3079,8 +3084,38 @@ begin
   end;
 end;
 
+{ #579. Whether the form's picture is what lies behind AControl: every container between it and
+  the picture's host lets the picture through. A themed container with an opaque body (a panel
+  with a solid or gradient background) does not, and neither is assumed of a container of
+  another lineage (a plain LCL panel paints its own Color). }
+function TyPictureReaches(AControl: TControl): Boolean;
+var
+  p: TControl;
+  st: TTyStyleSet;
+  corners: TTyCorners;
+begin
+  Result := False;
+  p := AControl.Parent;
+  while (p <> nil) and not Supports(p, ITyGlassHost) do
+  begin
+    if not (p is TTyCustomControl) then Exit;
+    st := TTyCustomControl(p).CurrentStyle;
+    corners := TyEffectiveCorners(st);
+    TyApplyRenderStyle(st, corners);
+    if TyFrameBodyCovers(st) then Exit;
+    p := p.Parent;
+  end;
+  Result := p <> nil;
+end;
+
 procedure TyApplyStyleOpacity(AControl: TControl; APainter: TTyPainter;
   const AStyle: TTyStyleSet);
+begin
+  TyApplyStyleOpacityAt(AControl, APainter, AStyle, Point(0, 0));
+end;
+
+procedure TyApplyStyleOpacityAt(AControl: TControl; APainter: TTyPainter;
+  const AStyle: TTyStyleSet; const AOrigin: TPoint);
 var
   pc: TTyColor;
   host: ITyGlassHost;
@@ -3094,11 +3129,13 @@ begin
     if TyResolveParentBg(AControl, pc) then APainter.OpacityBase := pc;
     { #579: on a picture-backed form there is no one colour (the resolver answers the form's LCL
       Color): the control is dimmed toward the picture it lies on, the same slice its frame's
-      ground is (TyFillParentBgScoped). }
-    if TyResolveGlassHost(AControl, host, off) then
+      ground is (TyFillParentBgScoped) -- where the picture is what lies behind it; behind an
+      opaque container the colour above is the container's and stays the base. The painter's
+      (0,0) is AControl's (-AOrigin), so that is where the slice starts. }
+    if TyResolveGlassHost(AControl, host, off) and TyPictureReaches(AControl) then
     begin
       APainter.OpacityBaseImage := host.GlassSharpBackdrop;
-      APainter.OpacityBaseOffset := off;
+      APainter.OpacityBaseOffset := Point(off.X - AOrigin.X, off.Y - AOrigin.Y);
     end;
   end;
 end;

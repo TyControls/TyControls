@@ -34,6 +34,7 @@ undefined variable --font-size-base
 undefined variable --on-surface
 unknown property 'border-bottom'
 undefined variable --focus-ring
+undefined variable --on-accent
 undefined variable --disabled-opacity
 undefined variable --surface
 undefined variable --on-surface
@@ -286,6 +287,7 @@ undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --focus-ring
+undefined variable --on-accent
 undefined variable --disabled-opacity
 undefined variable --on-surface
 undefined variable --input-border-width
@@ -410,6 +412,7 @@ undefined variable --overlay-hover
 undefined variable --pad-container
 == themes/builtin/ubuntu.tycss
 undefined variable --focus-ring
+undefined variable --on-accent
 undefined variable --disabled-opacity
 undefined variable --on-surface
 undefined variable --input-border-width
@@ -447,6 +450,7 @@ undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --focus-ring
+undefined variable --on-accent
 undefined variable --disabled-opacity
 undefined variable --on-surface
 undefined variable --border
