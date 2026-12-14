@@ -49,7 +49,7 @@ uses tyControls.TreeView, tyControls.Columns;
 | `ToggleOnDblClick` | `Boolean` | `True` | 双击一行是否展开 / 折叠该节点（双击展开按钮或复选框不算，那两处每次按下已经各自生效） |
 | `HotTrack` | `Boolean` | `False` | 是否高亮鼠标悬停行（`:hover` 状态） |
 | `SearchTimeout` | `Integer` | `1000` | 键入查找（type-to-find）缓冲区空闲多少毫秒后自动重置 |
-| `ScrollBars` | `TScrollStyle` | `ssBoth` | 允许出现哪些方向的滚动条。`ssNone` = 视口固定（嵌在外层滚动容器里时用）；被禁掉的那一轴偏移会归零 |
+| `ScrollBars` | `TScrollStyle` | `ssBoth` | 允许出现哪些方向的滚动条。只管滚动条显不显示：被禁掉的方向上，键盘、滚轮、`ScrollIntoView`、`ScrolledTop` / `ScrolledLeft` 照样能滚，和 LCL 的 `TTreeView` 一致。`ssNone` 适合嵌在外层滚动容器里、高度跟着内容走的树 |
 | `AutoExpand` | `Boolean` | `False` | 焦点移入的节点自动展开、移出的自动折叠（新焦点在旧节点子树内时不折叠） |
 | `RightClickSelect` | `Boolean` | `True` | 右键按下是否把焦点移到点中的节点。**默认与 LCL 不同**：LCL 默认 `False`，本控件一直是"右键跟随"，故保留 `True`；要 LCL 行为设 `False` |
 | `HideSelection` | `Boolean` | `True` | 控件失去焦点时是否隐藏选中高亮（并排两棵树不会都显示强高亮）。隐藏＝该行按普通行的主题样式绘制，不在控件里凭空造颜色 |

@@ -599,7 +599,8 @@ type
     { LCL parity block — every one of these exists on TCustomTreeView.
       FScrollBars      comctrls.pp:3777, default ssBoth. Ours always created both bars
                        and decided visibility purely from content extent, so ssNone
-                       (a tree inside an outer scroller) was unreachable.
+                       (a tree inside an outer scroller) was unreachable. It says which
+                       bars may show; the content scrolls either way (#559).
       FAutoExpand      comctrls.pp:3654, default False.
       FRightClickSelect
                        comctrls.pp:3695. NOTE the default: LCL ships False, ours has
@@ -3220,6 +3221,27 @@ begin
     viewW := ClientWidth - SBThick;
   end;
 
+  { #559: the offsets are held to the content here, bar or no bar. They used to be held
+    inside the two bar blocks below, and a bar that did not show put its offset back to 0 --
+    so in a direction whose bar ScrollBars does not allow nothing scrolled at all: not
+    ScrollIntoView, not the wheel, not ScrolledTop / ScrolledLeft. ScrollBars says which bars
+    may show and no more, as in the LCL (treeview.inc: SetScrolledTop asks GetMaxScrollTop
+    and nothing else). Content that fits is still shown from its start. }
+  if contH > viewH then
+  begin
+    if FOffsetY < -(contH - viewH) then FOffsetY := -(contH - viewH);
+  end
+  else
+    FOffsetY := 0;   // content fits in the viewport
+  if FOffsetY > 0 then FOffsetY := 0;
+  if FRangeX > viewW then
+  begin
+    if FOffsetX < -(FRangeX - viewW) then FOffsetX := -(FRangeX - viewW);
+  end
+  else
+    FOffsetX := 0;
+  if FOffsetX > 0 then FOffsetX := 0;
+
   { ── Vertical bar ────────────────────────────────────────────────────────── }
   if wantVScroll then
   begin
@@ -3234,15 +3256,6 @@ begin
       else
         FVScroll.SetBounds(Width - SBThick, 0, SBThick, Height);
     end;
-
-    { Clamp FOffsetY to [-(contentH - viewH), 0] before syncing the thumb. }
-    if contH > viewH then
-    begin
-      if FOffsetY < -(contH - viewH) then FOffsetY := -(contH - viewH);
-    end
-    else
-      FOffsetY := 0;   // content fits in the viewport
-    if FOffsetY > 0 then FOffsetY := 0;
 
     if not FVScroll.Dragging then
     begin
@@ -3264,10 +3277,7 @@ begin
     FVScroll.Visible := True;
   end
   else
-  begin
-    FVScroll.Visible := False;
-    FOffsetY := 0;
-  end;
+    FVScroll.Visible := False;   { the offset stays: no bar is not no scrolling (#559) }
 
   { ── Horizontal bar ─────────────────────────────────────────────────────── }
   if wantHScroll then
@@ -3289,9 +3299,6 @@ begin
         FHScroll.SetBounds(0, Height - SBThick, Width, SBThick);
     end;
 
-    if FOffsetX < -(FRangeX - viewW) then FOffsetX := -(FRangeX - viewW);
-    if FOffsetX > 0 then FOffsetX := 0;
-
     if not FHScroll.Dragging then
     begin
       FSyncingScroll := True;
@@ -3307,10 +3314,7 @@ begin
     FHScroll.Visible := True;
   end
   else
-  begin
     FHScroll.Visible := False;
-    FOffsetX := 0;
-  end;
   { ContentRect now excludes the bars the final node count requires. }
   if FAutoSizePending and not FAutoSizing then
   try
@@ -8819,9 +8823,9 @@ procedure TTyTreeView.SetScrollBars(AValue: TScrollStyle);
 begin
   if FScrollBars = AValue then Exit;
   FScrollBars := AValue;
-  { A bar that is no longer permitted must give its offset back, or the content
-    stays scrolled with nothing left to scroll it. UpdateScrollBars zeroes the
-    offset of any bar it hides. }
+  { The view stays where it is: the keyboard, the wheel, ScrollIntoView and ScrolledTop /
+    ScrolledLeft scroll it with or without a bar (#559). UpdateScrollBars shows and hides
+    the bars and holds the offsets to the content. }
   UpdateScrollBars;
   RequestRepaint;
 end;
