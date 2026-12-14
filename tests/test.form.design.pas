@@ -43,6 +43,7 @@ type
     procedure TestOnPaintIsNotFiredAndTheGridComesAfter;
     procedure TestAStyleOverrideSetInTheDesignerShowsAtOnce;
     procedure TestAThemedColorKeepsTheChildrensParentBackground;
+    procedure TestAFormReadInTheDesignerKeepsTheChildrensParentBackground;
     procedure TestAChildThatShowsItsParentsBackgroundGetsTheThemedOne;
     procedure TestTheDesignerBlitsTheKeptBackground;
     { #565 }
@@ -805,11 +806,11 @@ end;
 procedure TFormDesignTest.TestAThemedColorKeepsTheChildrensParentBackground;
 var
   f: TDesignForm;
-  before, after: TGroupBox;
-  pnl: TPanel;
+  before, after, inner: TGroupBox;
+  pnl, outer: TPanel;
   s: string;
 begin
-  // Red without TyParentBgChildren / the InsertControl check: TControl.SetColor turns
+  // Red without TyParentBgControls / the InsertControl check: TControl.SetColor turns
   // ParentBackground off whenever a ParentColor child copies its parent's colour, so every
   // TGroupBox / TPanel on a themed form became opaque and showed the flat themed colour instead
   // of the form's background -- and the designer wrote 'ParentBackground = False' for it.
@@ -828,6 +829,13 @@ begin
     pnl.Parent := f;
     AssertTrue('put on a themed form: the box keeps ParentBackground', before.ParentBackground);
     AssertTrue('... and the panel', pnl.ParentBackground);
+    { a box in a ParentColor panel: the colour goes on down to it }
+    outer := TPanel.Create(f);
+    inner := TGroupBox.Create(f);
+    inner.Parent := outer;
+    outer.Parent := f;
+    AssertEquals('setup: the colour went down', ColStr(f.Color), ColStr(inner.Color));
+    AssertTrue('a box in a panel put on a themed form keeps it', inner.ParentBackground);
     f.StyleOverride := cGradient;   // the theme gives the form another colour: they copy it
     AssertTrue('setup: the new colour copied', before.Color = f.Color);
     after := TGroupBox.Create(f);
@@ -837,6 +845,7 @@ begin
     AssertTrue('a theme change: the box keeps ParentBackground', before.ParentBackground);
     AssertTrue('... and the panel', pnl.ParentBackground);
     AssertTrue('a box put on afterwards keeps it', after.ParentBackground);
+    AssertTrue('a theme change: the box in the panel keeps it', inner.ParentBackground);
     AssertFalse('the box is not opaque (LCL would cut it out of the form''s paint)',
       csOpaque in before.ControlStyle);
     s := Dump(f);
@@ -845,6 +854,80 @@ begin
     AssertFalse('Panel1: not written as False', PropLine(s, 'Panel1', 'ParentBackground') = 'ParentBackground = False');
   finally
     f.Free;
+  end;
+end;
+
+const
+  cParentBgLfm =
+    'object DesignForm1: TDesignForm' + LineEnding +
+    '  Left = 0' + LineEnding +
+    '  Top = 0' + LineEnding +
+    '  Width = 300' + LineEnding +
+    '  Height = 200' + LineEnding +
+    '  StyleOverride = ''background: linear-gradient(90deg, #ff0000, #0000ff);''' + LineEnding +
+    '  object GroupBox1: TGroupBox' + LineEnding +
+    '    Left = 10' + LineEnding +
+    '    Top = 10' + LineEnding +
+    '    Width = 100' + LineEnding +
+    '    Height = 100' + LineEnding +
+    '  end' + LineEnding +
+    '  object Panel2: TPanel' + LineEnding +
+    '    Left = 150' + LineEnding +
+    '    Top = 10' + LineEnding +
+    '    Width = 100' + LineEnding +
+    '    Height = 100' + LineEnding +
+    '    ParentBackground = True' + LineEnding +
+    '  end' + LineEnding +
+    '  object Panel3: TPanel' + LineEnding +
+    '    Left = 10' + LineEnding +
+    '    Top = 120' + LineEnding +
+    '    Width = 200' + LineEnding +
+    '    Height = 70' + LineEnding +
+    '    object GroupBox3: TGroupBox' + LineEnding +
+    '      Left = 5' + LineEnding +
+    '      Top = 5' + LineEnding +
+    '      Width = 100' + LineEnding +
+    '      Height = 50' + LineEnding +
+    '    end' + LineEnding +
+    '  end' + LineEnding +
+    'end' + LineEnding;
+
+procedure TFormDesignTest.TestAFormReadInTheDesignerKeepsTheChildrensParentBackground;
+var
+  f: TDesignForm;
+  gb, pnl, nested: TControl;
+  designing: Boolean;
+begin
+  // Red when a form read from its .lfm (as the designer opens it, or at run time) leaves a
+  // TGroupBox / a TPanel with ParentBackground opaque: the themed colour copied into them on the
+  // way turned ParentBackground off (TControl.SetColor).
+  RegisterClass(TGroupBox);
+  RegisterClass(TPanel);
+  for designing := False to True do
+  begin
+    f := TDesignForm.CreateNew(nil);
+    try
+      if designing then f.ForceDesigning;
+      ReadInto(f, cParentBgLfm);
+      gb := f.FindComponent('GroupBox1') as TControl;
+      pnl := f.FindComponent('Panel2') as TControl;
+      nested := f.FindComponent('GroupBox3') as TControl;
+      AssertTrue('setup: themed ' + ColStr(f.Color), f.Color <> clDefault);
+      AssertTrue('the box keeps ParentBackground, designing=' + BoolToStr(designing, True),
+        csParentBackground in gb.ControlStyle);
+      AssertTrue('the panel keeps it, designing=' + BoolToStr(designing, True),
+        csParentBackground in pnl.ControlStyle);
+      AssertTrue('a box in a ParentColor panel keeps it, designing=' + BoolToStr(designing, True),
+        csParentBackground in nested.ControlStyle);
+      AssertEquals('... and has the form''s colour (ParentColor)', ColStr(f.Color), ColStr(nested.Color));
+      AssertFalse('nothing written for GroupBox1', HasProp(Dump(f), 'GroupBox1', 'ParentBackground'));
+      f.HandleNeeded;
+      AssertTrue('... with a window too, designing=' + BoolToStr(designing, True),
+        (csParentBackground in gb.ControlStyle) and (csParentBackground in pnl.ControlStyle)
+        and (csParentBackground in nested.ControlStyle));
+    finally
+      f.Free;
+    end;
   end;
 end;
 

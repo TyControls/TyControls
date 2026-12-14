@@ -266,6 +266,77 @@ begin
   ApplyResizeStrategy;
 end;
 
+type
+  TTyParentBgAccess = class(TControl);
+
+{ #562. The LCL turns ParentBackground off in TControl.SetColor -- also when a ParentColor
+  control is only copying its parent's colour. A colour the theme gives the form is not one the
+  form paints (it paints its style), so a TGroupBox, a TPanel or a check box that showed its
+  parent's background must keep doing so, nested in ParentColor containers too: the controls
+  that have it before such a colour reaches them are given it back after (through the virtual
+  setter, so a TGroupBox / TPanel updates csOpaque), and nothing new is written to the form
+  file. TyParentBgControls lists them: AControl's own children, and their children while the
+  colour goes on down (ParentColor). }
+procedure TyAddParentBgControls(AControl: TWinControl; AList: TFPList);
+var
+  i: Integer;
+  c: TControl;
+begin
+  for i := 0 to AControl.ControlCount - 1 do
+  begin
+    c := AControl.Controls[i];
+    if csParentBackground in c.ControlStyle then AList.Add(c);
+    if (c is TWinControl) and TTyParentBgAccess(c).ParentColor then
+      TyAddParentBgControls(TWinControl(c), AList);
+  end;
+end;
+
+function TyParentBgControls(AControl: TWinControl): TFPList;
+begin
+  Result := TFPList.Create;
+  TyAddParentBgControls(AControl, Result);
+end;
+
+procedure TyGiveParentBgBack(AList: TFPList);
+var
+  i: Integer;
+begin
+  try
+    for i := 0 to AList.Count - 1 do
+      if not (csParentBackground in TControl(AList[i]).ControlStyle) then
+        TTyParentBgAccess(AList[i]).ParentBackground := True;
+  finally
+    AList.Free;
+  end;
+end;
+
+{ #562. The form's Loaded runs before its controls' own Loaded, and TControl.Loaded copies the
+  parent's colour into a ParentColor control -- after the form was themed, that copy turns
+  ParentBackground off. So the copy is made here, parents first, with ParentBackground given
+  straight back: the controls' own Loaded then copies the colour they already have and changes
+  nothing. }
+procedure TyCopyColorKeepingParentBg(AControl: TWinControl);
+var
+  i: Integer;
+  c: TControl;
+  pb: Boolean;
+begin
+  for i := 0 to AControl.ControlCount - 1 do
+  begin
+    c := AControl.Controls[i];
+    if not TTyParentBgAccess(c).ParentColor then Continue;
+    if (csLoading in c.ComponentState) and (c.Color <> AControl.Color) then
+    begin
+      pb := csParentBackground in c.ControlStyle;
+      TTyParentBgAccess(c).Color := AControl.Color;
+      TTyParentBgAccess(c).ParentColor := True;
+      if pb and not (csParentBackground in c.ControlStyle) then
+        TTyParentBgAccess(c).ParentBackground := True;
+    end;
+    if c is TWinControl then TyCopyColorKeepingParentBg(TWinControl(c));
+  end;
+end;
+
 procedure TTyForm.Loaded;
 begin
   { Exactly one chrome application for a streamed form, whatever it streams (Controller,
@@ -299,52 +370,30 @@ begin
   end;
   RebindController;
   ApplyTheme(True);     // colours, window effects, backdrop...; a form without a Controller too (#563)
+  { #562: the themed colour reaches the controls still being read without costing them their
+    ParentBackground (one the application set keeps the plain LCL behaviour) }
+  if ColorIsThemed or (FEmbeddedChrome and (Color <> clDefault) and (Color = FThemedColor)) then
+    TyCopyColorKeepingParentBg(Self);
   SyncCaptionButtons;   // streamed BorderIcons + bar: sync after all components loaded
-end;
-
-type
-  TTyParentBgAccess = class(TControl);
-
-{ #562. The LCL turns ParentBackground off in TControl.SetColor -- also when a ParentColor
-  control is only copying its parent's colour. A colour the theme gives the form is not one the
-  form paints (it paints its style), so a TGroupBox, a TPanel or a check box that showed its
-  parent's background must keep doing so: the children that have it before such a colour change
-  are given it back after (through the virtual setter, so a TGroupBox / TPanel updates csOpaque),
-  and nothing new is written to the form file. }
-function TyParentBgChildren(AParent: TWinControl): TFPList;
-var
-  i: Integer;
-begin
-  Result := TFPList.Create;
-  for i := 0 to AParent.ControlCount - 1 do
-    if csParentBackground in AParent.Controls[i].ControlStyle then
-      Result.Add(AParent.Controls[i]);
-end;
-
-procedure TyGiveParentBgBack(AList: TFPList);
-var
-  i: Integer;
-begin
-  try
-    for i := 0 to AList.Count - 1 do
-      if not (csParentBackground in TControl(AList[i]).ControlStyle) then
-        TTyParentBgAccess(AList[i]).ParentBackground := True;
-  finally
-    AList.Free;
-  end;
 end;
 
 procedure TTyForm.InsertControl(AControl: TControl; Index: Integer);
 var
-  keep: Boolean;
+  keep: TFPList;
 begin
-  { #562: the themed colour copied into a ParentColor child here does not cost it its
-    ParentBackground (TyParentBgChildren) }
-  keep := (AControl <> nil) and (csParentBackground in AControl.ControlStyle)
-    and (ColorIsThemed or (FEmbeddedChrome and (Color <> clDefault) and (Color = FThemedColor)));
+  { #562: the themed colour copied into a ParentColor control put on the form (and on down into
+    its own ParentColor children) does not cost them their ParentBackground }
+  keep := nil;
+  if (AControl <> nil)
+     and (ColorIsThemed or (FEmbeddedChrome and (Color <> clDefault) and (Color = FThemedColor))) then
+  begin
+    keep := TFPList.Create;
+    if csParentBackground in AControl.ControlStyle then keep.Add(AControl);
+    if (AControl is TWinControl) and TTyParentBgAccess(AControl).ParentColor then
+      TyAddParentBgControls(TWinControl(AControl), keep);
+  end;
   inherited InsertControl(AControl, Index);
-  if keep and not (csParentBackground in AControl.ControlStyle) then
-    TTyParentBgAccess(AControl).ParentBackground := True;
+  if keep <> nil then TyGiveParentBgBack(keep);
   // A control just became a DIRECT child of the form (bypassing the Surface). We do NOT block it —
   // library users must be free to parent to the form in code — but at DESIGN time a GRAPHIC control
   // there paints onto the form's canvas and is hidden behind the alClient Surface, so warn. Gated on
@@ -938,7 +987,7 @@ begin
     c := TyColorToLCL(TyFillCentreColor(bg.Background, r));
     if emb or (Color = clDefault) or ColorIsThemed then
     begin
-      keep := TyParentBgChildren(Self);   // #562: they keep showing the form's background
+      keep := TyParentBgControls(Self);   // #562: they keep showing the form's background
       Color := c;
       TyGiveParentBgBack(keep);
       if not emb then FChromeColor := c;
@@ -949,7 +998,7 @@ begin
     { #564: the theme gives the form no background now -- the colour it gave last is not the
       theme's any more, nor anybody's: handed back (RenderBackgroundTo would paint it). }
     FChromeColor := clNone;
-    keep := TyParentBgChildren(Self);
+    keep := TyParentBgControls(Self);
     Color := clDefault;
     TyGiveParentBgBack(keep);
   end;
