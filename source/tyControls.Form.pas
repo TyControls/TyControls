@@ -560,6 +560,9 @@ type
       moves, resizes, maximizes, minimizes or rolls it up -- and above all nothing reaches past it
       to the window it sits in. FormResizable and FormMaximizable answer False for it. }
     function FormEmbedded: Boolean;
+    { #575. The form is in its own full screen (TTyForm.FOwnFullScreen, Windows): no drag, and the
+      maximize gesture leaves it. }
+    function FormOwnFullScreen: Boolean;
     { Whether the engine's MANUAL (BoundsRect-drag) edge resize is active. False where the system
       resizes from the edges itself (ftrNativeResize: Windows' WS_THICKFRAME + WM_NCHITTEST, see
       tyControls.Win32WS, and macOS's titled window), so the two never double-handle it;
@@ -746,7 +749,16 @@ type
       BorderIconsInForce. }
     FBorderStyleTy: TFormBorderStyle;
     FRolledUp: Boolean;               // window-shade state (rolled to the title bar)
-    FFullScreen: Boolean;             // in the system's full screen, as the widgetset last reported (Resizing)
+    FFullScreen: Boolean;             // in full screen: the system's, as the widgetset last reported (Resizing), or the form's own (FOwnFullScreen)
+    { #575. LCL-Win32 has no full screen (it maximizes for wsFullScreen): there the form covers
+      its monitor itself, a plain SetBounds as the engine's own maximize is, with the window's
+      sizing frame, caption band and maximize box off. Never set on another widgetset. }
+    FOwnFullScreen: Boolean;
+    FFullScreenSwitching: Boolean;    // #575: going in or out: the size reports that causes change no WindowState
+    FFullScreenAdopted: Boolean;      // #575: entered for a wsFullScreen the form had before its show (no event)
+    FPreFullScreenState: TWindowState;   // #575: wsNormal or wsMaximized, what the maximize button goes back to
+    FFullScreenRestore: TRect;        // #575: the normal bounds from before the maximize / full screen
+    FCoversMonitor: Boolean;          // #575: the window covered its whole monitor at the last ApplyWindowEffects
     FShowingUp: Boolean;              // #193: inside CMShowingChanged's show -- see EngineMaximizeChanged
     { #301: the background as last rendered and what it was rendered from (PaintBackgroundCached).
       One cache for the form, used by its own Paint and by a Surface's. }
@@ -841,6 +853,18 @@ type
     { The engine's own maximize began (True) or ended: WindowState and OnWindowStateChange say
       so, as the widgetset makes them say it of the system's maximize. }
     procedure EngineMaximizeChanged(AMaximized: Boolean);
+    { #575. The form's own full screen (FOwnFullScreen), Windows only: in, from wsNormal or either
+      maximize, and out to wsNormal (the bounds from before any maximize) or wsMaximized (the
+      engine's). WindowState and OnWindowStateChange say so once, after the window is there. }
+    procedure EnterOwnFullScreen;
+    procedure LeaveOwnFullScreen(ATo: TWindowState);
+    { WindowState is AState now, as EngineMaximizeChanged says it: the event while shown, the
+      field alone while hidden, nothing while a show is under way (CMShowingChanged says it). }
+    procedure OwnFullScreenStateChanged(AState: TWindowState);
+    { #575: a top-level, normal window whose bounds (the visible window, inside its window rect)
+      cover its whole monitor (Windows; False elsewhere): it gets the square corners of a
+      maximized one. A minimized window keeps the last answer. }
+    function CoversMonitorNow: Boolean;
     procedure SyncTitleBars;
     function SplitSystemSlot(out Slot: TRect): Boolean;
     procedure DetachTitleBars;
@@ -1067,7 +1091,8 @@ type
     function ApplyTransparentColor: Boolean;
     { #486. Whether the window can be resized by its edges now: Resizable, unless BorderStyle
       is one VCL draws without a sizing border (bsSingle, bsDialog, bsToolWindow). Maximizing
-      is a separate question (CanMaximize): VCL's bsSingle keeps its maximize box. }
+      is a separate question (CanMaximize): VCL's bsSingle keeps its maximize box.
+      False while the form is in its own full screen (Windows, #575). }
     function ResizableInForce: Boolean;
     { #486. The buttons the window offers now: BorderIcons, less minimize and maximize for the
       border styles VCL draws without them (bsDialog, bsToolWindow, bsSizeToolWin). }
@@ -1207,7 +1232,10 @@ type
     { #193: wsMaximized while the window is maximized, whether the system or the chrome engine
       did it; wsNormal set in code undoes the engine's maximize, which the system cannot.
       #314: always wsNormal on an embedded form -- another value set while it is embedded is
-      ignored, one streamed from the .lfm is dropped when it is shown embedded. }
+      ignored, one streamed from the .lfm is dropped when it is shown embedded.
+      #575: wsFullScreen on Windows covers the whole monitor, taskbar included (LCL-Win32 itself
+      only maximizes): square corners, no resize zone, no title-bar drag; wsNormal / wsMaximized
+      bring back the window from before it, as do the restore button and the double-click. }
     property WindowState: TWindowState read GetWindowStateTy write SetWindowStateTy default wsNormal;
     { #452. VCL's colour key: every pixel of the window painted exactly TransparentColorValue
       (its RGB; a system colour is taken as it is now) is not drawn, and a click on it goes to
@@ -1267,6 +1295,11 @@ function TyFormEdgeZone(AZone: Integer; AResizable, AMaximized, ARolledUp, AFull
   designer hosts the form it edits in its own way, and the chrome leaves the design surface
   alone already. Derived from the form's state each time it is asked, never stored. }
 function TyFormIsEmbedded(AForm: TCustomForm): Boolean;
+{ #575. The widgetset is asked to show AForm full screen (LCL's SW_SHOWFULLSCREEN, which LCL-Win32
+  turns into a maximize): True when AForm is a TTyForm that covers its monitor itself -- a top-level
+  one at run time, then in its own full screen -- and the window is to be shown as it is. Called
+  by tyControls.Win32WS; False on every other widgetset. }
+function TyFormShowFullScreen(AForm: TCustomForm): Boolean;
 
 type
   { What a resize zone AZone px wide, kept as TySetResizeEdges answered, means for the form. }

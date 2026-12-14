@@ -989,6 +989,11 @@ type
   TTyWin32WidgetSet = class(TWin32WidgetSet)
   public
     function GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean; override;
+    { #575. The LCL shows a form whose WindowState is wsFullScreen with SW_SHOWFULLSCREEN
+      (TCustomForm.Show, and TCustomForm's own WindowState setter, which code holding the form as
+      a TForm reaches), and LCL-Win32 turns it into a maximize. A TTyForm covers its monitor
+      itself (TyFormShowFullScreen); its window is then shown as it is. }
+    function ShowWindow(hWnd: HWND; nCmdShow: Integer): Boolean; override;
   end;
 
   TTyWin32WSForm = class(TWin32WSForm)
@@ -1140,6 +1145,20 @@ begin
     Height := Max(0, Height - ins.cy);
   end;
   Result := True;
+end;
+
+function TTyWin32WidgetSet.ShowWindow(hWnd: HWND; nCmdShow: Integer): Boolean;
+const
+  LclShowFullScreen = 11;   // LCLType.SW_SHOWFULLSCREEN (LCLType is kept out: it re-declares Windows' types)
+var ctl: TWinControl;
+begin
+  if nCmdShow = LclShowFullScreen then
+  begin
+    ctl := FindControl(hWnd);
+    if (ctl is TCustomForm) and TyFormShowFullScreen(TCustomForm(ctl)) then
+      Exit(Boolean(Windows.ShowWindow(hWnd, SW_SHOWNORMAL)));
+  end;
+  Result := inherited ShowWindow(hWnd, nCmdShow);
 end;
 
 { What a size WRITTEN to the TTyForm window AWnd leaves out of the window: what

@@ -261,7 +261,7 @@ uses
   test.enteresc,
   test.keyrepeat,
   test.loadevents,
-  test.keypressfilter, test.savedvalues, test.keyboardreach, test.stylelayout, test.popupmonitor, test.rtlreach, test.onclicklcl, test.spinselect, test.spinedit.textengine, test.formwindowstate,
+  test.keypressfilter, test.savedvalues, test.keyboardreach, test.stylelayout, test.popupmonitor, test.rtlreach, test.onclicklcl, test.spinselect, test.spinedit.textengine, test.formwindowstate, test.form.fullscreen,
   test.analogclock,
   test.sparkline,
   test.rating,

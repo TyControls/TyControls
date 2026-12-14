@@ -31,6 +31,11 @@ begin
   Result := TyFormIsEmbedded(FForm);
 end;
 
+function TTyChromeEngine.FormOwnFullScreen: Boolean;
+begin
+  Result := (FForm is TTyForm) and TTyForm(FForm).FOwnFullScreen;
+end;
+
 function TTyChromeEngine.FormResizable: Boolean;
 begin
   if FormEmbedded then
@@ -101,6 +106,9 @@ begin
     Win32's caption loop and GTK2's begin_move_drag take the TOPMOST window, the manual move
     writes screen coordinates into a child's bounds. }
   if (FForm = nil) or FormEmbedded then Exit;
+  { #575: a window in full screen stays where it is -- the system's move loop would carry it off
+    its monitor, and a full screen is not torn loose as a maximize is. }
+  if FormOwnFullScreen then Exit;
   { A MAXIMIZED window has no position to drag, so nothing is handed to the WM on the press —
     it only ARMS the drag. TitleBarDragUpdate tears the window loose (restore under the pointer,
     then carry on dragging) once the pointer has actually travelled, so a plain click and the
@@ -485,6 +493,13 @@ begin
   // A double-click that maximizes presses the title bar first (arming a drag); cancel it so a
   // trailing MouseMove can't move the just-maximized window.
   FDragging := False;
+  { #575: in full screen the restore button and the double-click leave it, back to what the
+    window was before (a maximize included), whether or not the window may maximize. }
+  if FormOwnFullScreen then
+  begin
+    TTyForm(FForm).LeaveOwnFullScreen(TTyForm(FForm).FPreFullScreenState);
+    Exit;
+  end;
   // A window that offers no maximize button can't be maximized by a gesture either. This gates
   // BOTH entry points (the title-bar double-click via TitleBarDblClick and the max button) on
   // TTyForm.CanMaximize -- Resizable, biMaximize, the bar's ShowMaximize -- the three
