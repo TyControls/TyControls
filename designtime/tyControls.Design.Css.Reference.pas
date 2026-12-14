@@ -27,7 +27,10 @@ type
   { A solid brush and a complete fill have the same tpBackground in the model,
     but only the latter can display an image. }
   TFeature = (solid, imageFill, glass, shadow, ink, edge, edgeWidth, edgeStyle,
-    radius, renderStyle, padding, font, outline, outlineOffset, opacity);
+    radius, renderStyle, padding, font, outline, outlineOffset, opacity,
+    { the window-only switches a TTyForm reads (background-under-titlebar, window-shadow,
+      window-frame) }
+    window);
   TFeatures = set of TFeature;
 
 function FeaturesFor(const AKey: string; ATarget: TPersistent): TFeatures;
@@ -88,6 +91,9 @@ begin
     'TyToolBar': Result := Fill + [edge, edgeWidth];
     'TyToolSeparator': Result := Fill + [edge, ink];
     'TyScrollContent': Result := Fill;
+    { #570: any background, the themed frame stroke (colour, width, radius; no style), the
+      window switches, and the ink the form's Font.Color follows. }
+    'TyForm': Result := Fill + [edge, edgeWidth, radius, ink, window];
     else Result := [];
   end;
 end;
@@ -111,6 +117,8 @@ begin
     'outline': Result := outline in AFeatures;
     'outline-offset': Result := outlineOffset in AFeatures;
     'opacity': Result := opacity in AFeatures;
+    'background-under-titlebar', 'window-shadow', 'window-frame':
+      Result := window in AFeatures;
     else Result := False;
   end;
 end;

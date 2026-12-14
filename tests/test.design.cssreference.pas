@@ -25,6 +25,8 @@ type
     procedure APageHasNoRibbonTabsOfItsOwn;
     procedure ATitleBarOffersItsCaptionWord;
     procedure ARichEditOffersItsSpellingColour;
+    procedure AFormOffersWhatAWindowPaints;
+    procedure ADialogUsesTheFormReference;
   end;
 
 implementation
@@ -35,7 +37,7 @@ uses
   tyControls.ColorPalette, tyControls.RichEdit,
   tyControls.Shape, tyControls.CharImage, tyControls.ShellTreeView, tyControls.ListGroupPanel,
   tyControls.CheckBox,
-  tyControls.Grid, tyControls.PageControl, tyControls.Ribbon, tyControls.Form;
+  tyControls.Grid, tyControls.PageControl, tyControls.Ribbon, tyControls.Form, tyControls.Dialogs;
 
 type
   TThirdPartyButton = class(TTyCustomButton)
@@ -250,6 +252,48 @@ begin
   AssertEquals('TyRichEdit', ref.TypeKey);
   AssertTrue('the name the control reads', Has(ref.Tokens, TyRichSpellingToken));
   AssertTrue('and the other words of its own stay', Has(ref.Tokens, '--richedit-colors'));
+end;
+
+{ #570: the StyleOverride editor on a TTyForm lists what the window consumes -- every kind of
+  background, the themed frame stroke, the window switches and the ink -- and nothing a control
+  paints that a form does not (padding, font, outline, a control's drop shadow, glass on itself). }
+procedure TStyleOverrideReferenceTest.AFormOffersWhatAWindowPaints;
+var ref: TTyOverrideReference;
+begin
+  ref := ReferenceFor(TTyForm.CreateNew(nil));
+  AssertFalse(ref.SelectorMode);
+  AssertEquals('TyForm', ref.TypeKey);
+  AssertTrue(Has(ref.Properties, 'background'));
+  AssertTrue(Has(ref.Properties, 'background-image'));
+  AssertTrue(Has(ref.Properties, 'background-size'));
+  AssertTrue(Has(ref.Properties, 'border'));
+  AssertTrue(Has(ref.Properties, 'border-color'));
+  AssertTrue(Has(ref.Properties, 'border-width'));
+  AssertTrue(Has(ref.Properties, 'border-radius'));
+  AssertTrue(Has(ref.Properties, 'window-shadow'));
+  AssertTrue(Has(ref.Properties, 'window-frame'));
+  AssertTrue(Has(ref.Properties, 'background-under-titlebar'));
+  AssertTrue(Has(ref.Properties, 'color'));
+  AssertFalse(Has(ref.Properties, 'padding'));
+  AssertFalse(Has(ref.Properties, 'font-size'));
+  AssertFalse(Has(ref.Properties, 'outline'));
+  AssertFalse(Has(ref.Properties, 'shadow'));
+  AssertFalse(Has(ref.Properties, 'glass-blur'));
+  AssertFalse(Has(ref.Properties, 'border-style'));
+  AssertFalse(Has(ref.Tokens, '--over-parent-chrome'));
+  AssertFalse(Has(ref.Tokens, '--grid-hover'));
+end;
+
+{ TTyDialog resolves the same key with its own variant: same reference. }
+procedure TStyleOverrideReferenceTest.ADialogUsesTheFormReference;
+var form, dialog: TTyOverrideReference;
+begin
+  form := ReferenceFor(TTyForm.CreateNew(nil));
+  dialog := ReferenceFor(TTyDialog.CreateNew(nil));
+  AssertEquals('TyForm', dialog.TypeKey);
+  AssertEquals(Length(form.Properties), Length(dialog.Properties));
+  AssertTrue(Has(dialog.Properties, 'window-frame'));
+  AssertFalse(Has(dialog.Properties, 'padding'));
 end;
 
 initialization

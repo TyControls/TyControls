@@ -54,6 +54,7 @@ type
     procedure TestEditorsSitOnTheCustomClass;
     procedure TestNeverStoredPropertiesHideOnTheCustomClass;
     procedure TestEveryImageNameAndIndexHasItsEditor;
+    procedure TestEveryStyleClassAndOverrideHasItsEditor;
   end;
 
 implementation
@@ -660,6 +661,77 @@ begin
     AssertEquals('palette classes whose ImageName / ImageIndex no editor covers:' + LineEnding +
       gaps.Text, 0, j);
   finally
+    gaps.Free;
+    pop.Free;
+    regs.Free;
+  end;
+end;
+
+{ #570: TTyForm published StyleOverride and (since #566) StyleClass with no editor -- a bare edit
+  box where every control and TTyFrame open the tycss dialog and list the theme's variants. Every
+  registered class (palette and designer base classes: TTyForm, TTyDialog, TTyFrame) that
+  publishes either property is covered by a registration of the library's editor on itself or an
+  ancestor (the IDE matches by InheritsFrom), unless the property is hidden there on purpose
+  (TTyFormSurface: a Hidden registration on the class or an ancestor). }
+procedure TDesignEditorsTest.TestEveryStyleClassAndOverrideHasItsEditor;
+var
+  regs, pop, gaps, checked: TStringList;
+  i: Integer;
+  ty, base, prop, ed: string;
+  cls, bcls: TClass;
+
+  function Covered(const AProp, AEditor: string): Boolean;
+  var
+    k: Integer;
+  begin
+    Result := False;
+    for k := 0 to regs.Count - 1 do
+    begin
+      if not SplitEditorRegistration(regs[k], ty, base, prop, ed) then Continue;
+      if not SameText(Squeezed(prop), AProp) then Continue;
+      if not SameText(Squeezed(ed), AEditor) then Continue;
+      bcls := GetClass(Squeezed(base));
+      if (bcls <> nil) and cls.InheritsFrom(bcls) then Exit(True);
+    end;
+  end;
+
+  procedure Check(const AProp, AEditor: string);
+  begin
+    if not IsPlainString(GetPropInfo(cls, AProp)) then Exit;
+    if Covered(AProp, 'THiddenPropertyEditor') then Exit;   // hidden on purpose
+    checked.Add(cls.ClassName + '.' + AProp);
+    if not Covered(AProp, AEditor) then gaps.Add(cls.ClassName + '.' + AProp);
+  end;
+
+begin
+  regs := Registrations;
+  pop := RegisteredPopulation;
+  gaps := TStringList.Create;
+  checked := TStringList.Create;
+  try
+    for i := 0 to pop.Count - 1 do
+    begin
+      cls := TClass(pop.Objects[i]);
+      if cls = nil then Continue;
+      Check('StyleClass', 'TTyStyleClassPropertyEditor');
+      { KNOWN GAP, outside #570: TTyPopover's StyleOverride has no editor either (only its
+        StyleClass is registered). Left for its own issue; remove this guard with that fix. }
+      if cls.InheritsFrom(TTyCustomPopover) then Continue;
+      Check('StyleOverride', 'TTyStyleOverrideProperty');
+    end;
+    { Anti-vacuity, and the classes that started this check, by name: the population must hold
+      the form base classes and they must publish both properties. }
+    AssertTrue('TTyForm.StyleOverride was not checked', checked.IndexOf('TTyForm.StyleOverride') >= 0);
+    AssertTrue('TTyForm.StyleClass was not checked', checked.IndexOf('TTyForm.StyleClass') >= 0);
+    AssertTrue('TTyDialog.StyleOverride was not checked', checked.IndexOf('TTyDialog.StyleOverride') >= 0);
+    AssertTrue('TTyDialog.StyleClass was not checked', checked.IndexOf('TTyDialog.StyleClass') >= 0);
+    AssertTrue('TTyFrame.StyleClass was not checked', checked.IndexOf('TTyFrame.StyleClass') >= 0);
+    AssertTrue(Format('only %d StyleClass / StyleOverride properties were checked', [checked.Count]),
+      checked.Count >= 100);
+    AssertEquals('registered classes whose StyleClass / StyleOverride no editor covers (a bare edit'
+      + ' box in the Object Inspector):' + LineEnding + gaps.Text, 0, gaps.Count);
+  finally
+    checked.Free;
     gaps.Free;
     pop.Free;
     regs.Free;

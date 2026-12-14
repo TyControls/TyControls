@@ -954,6 +954,11 @@ begin
   // TTyFrame descends from TFrame, off both control bases; it is styleable like them.
   RegisterPropertyEditor(TypeInfo(string), TTyFrame, 'StyleClass',
     TTyStyleClassPropertyEditor);
+  // #570: TTyForm descends from TForm, off the control bases too. It is ITyStyleable (key
+  // 'TyForm'), so the editor lists the theme's TyForm.<variant> rules through the same route as
+  // a frame. Covers TTyDialog and every form a project derives from TTyForm.
+  RegisterPropertyEditor(TypeInfo(string), TTyForm, 'StyleClass',
+    TTyStyleClassPropertyEditor);
   { === Guided string properties ===============================================================
     A published string with a KNOWN vocabulary is unusable in the Object Inspector until an
     editor offers it: the inspector shows a bare edit box, and nothing on screen says what may
@@ -983,6 +988,8 @@ begin
     TTyStyleOverrideProperty);
   RegisterPropertyEditor(TypeInfo(string), TTyFrame, 'StyleOverride',
     TTyStyleOverrideProperty);       // control-level, as on the two bases
+  RegisterPropertyEditor(TypeInfo(string), TTyForm, 'StyleOverride',
+    TTyStyleOverrideProperty);       // #570: control-level, the reference of key 'TyForm'
   // Both bundled Lucide components carry their attribution: '...' pops the full ISC + MIT text.
   // On the custom classes (plan D2), so a third-party Lucide list or font that publishes
   // License gets the same '...'.
