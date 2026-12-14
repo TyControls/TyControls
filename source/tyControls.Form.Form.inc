@@ -376,7 +376,15 @@ begin
     FThemeHold := False;
   end;
   RebindController;
-  if not FColorThemed then FOwnColor := Color;   // #564: a streamed colour of the application's
+  { #564: the pair as read. ThemedColor = False with Color = clDefault is no colour of its own:
+    an inherited form whose colour equalled its ancestor's (the themed one) gets only the flag
+    written, the writer skipping a Color equal to the ancestor's -- it is themed, which is the
+    colour that was picked. Otherwise a streamed colour of the application's. Code may still set
+    ThemedColor := False with Color = clDefault at run time: only the read pair is repaired. }
+  if not FColorThemed and (Color = clDefault) then
+    FColorThemed := True
+  else if not FColorThemed then
+    FOwnColor := Color;
   ApplyTheme(True);     // colours, window effects, backdrop...; a form without a Controller too (#563)
   { #562: the themed colour reaches the controls still being read without costing them their
     ParentBackground (one the application set keeps the plain LCL behaviour) }

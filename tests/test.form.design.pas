@@ -38,6 +38,7 @@ type
     procedure TestTheObjectInspectorDecidesThemedColor;
     procedure TestAColorSetInOnCreateIsKept;
     procedure TestAColorSetDuringAThemeSwitchIsKept;
+    procedure TestAnInheritedFormsOwnColorReadsBackConsistently;
     procedure TestAThemeWithoutABackgroundHandsTheColorBack;
     procedure TestTheFormLeavesFontColorAlone;
     procedure TestAPictureBackgroundDoesNotThemeTheColor;
@@ -1277,6 +1278,75 @@ begin
   begin
     Fired := True;
     Form.Color := clRed;
+  end;
+end;
+
+const
+  cAncestorLfm =
+    'object DesignForm1: TDesignForm' + LineEnding +
+    '  Left = 0' + LineEnding +
+    '  Top = 0' + LineEnding +
+    '  Width = 300' + LineEnding +
+    '  Height = 200' + LineEnding +
+    '  StyleOverride = ''background: #102030;''' + LineEnding +
+    'end' + LineEnding;
+
+function DescendantDump(AForm, AAncestor: TComponent): string;
+var
+  bin, txt: TMemoryStream;
+begin
+  bin := TMemoryStream.Create;
+  txt := TMemoryStream.Create;
+  try
+    bin.WriteDescendent(AForm, AAncestor);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    SetString(Result, PChar(txt.Memory), txt.Size);
+  finally
+    txt.Free;
+    bin.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAnInheritedFormsOwnColorReadsBackConsistently;
+var
+  anc, d, g: TDesignForm;
+  delta: string;
+begin
+  // Red when the pair an inherited form's file carries is inconsistent after reading: a
+  // descendant whose own colour equals the ancestor's (its themed colour) gets only
+  // 'ThemedColor = False' written -- the writer skips a Color equal to the ancestor's -- and,
+  // read as InitInheritedComponent reads it (ancestor, then descendant, one Loaded at the end),
+  // came back as ThemedColor False with Color clDefault: no colour of its own.
+  anc := TDesignForm.CreateNew(nil);
+  d := TDesignForm.CreateNew(nil);
+  g := nil;
+  try
+    ReadInto(anc, cAncestorLfm);
+    ReadInto(d, cAncestorLfm);
+    AssertEquals('setup: the ancestor themed', ColStr(Hex($10, $20, $30)), ColStr(anc.Color));
+    d.Color := Hex($10, $20, $30);   // the user picks the colour the form shows now
+    AssertFalse('setup: the descendant''s own', d.ThemedColor);
+    delta := DescendantDump(d, anc);
+    AssertEquals('setup: only the flag written', 'ThemedColor = False', PropLine(delta, '', 'ThemedColor'));
+    AssertFalse('setup: no Color written', HasProp(delta, '', 'Color'));
+    g := TDesignForm.CreateNew(nil);
+    BeginGlobalLoading;   // as InitInheritedComponent
+    try
+      ReadInto(g, cAncestorLfm);
+      ReadInto(g, delta);
+      NotifyGlobalLoading;
+    finally
+      EndGlobalLoading;
+    end;
+    AssertFalse('no own colour (clDefault) is not ThemedColor False: ' + ColStr(g.Color),
+      (not g.ThemedColor) and (g.Color = clDefault));
+    AssertTrue('ThemedColor again', g.ThemedColor);
+    AssertEquals('themed: the colour the user had picked', ColStr(Hex($10, $20, $30)), ColStr(g.Color));
+  finally
+    g.Free;
+    d.Free;
+    anc.Free;
   end;
 end;
 
