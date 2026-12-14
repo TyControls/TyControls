@@ -94,6 +94,9 @@ const
     composition switched on / off, Vista / 7): the form chooses its model again (#313). Far above
     the LCL's own CM_ numbers. }
   CM_TYNCENVIRONMENTCHANGED = CM_BASE + $313;
+  { #575: the monitor under the window may have changed (WM_DISPLAYCHANGE, WM_DPICHANGED), posted
+    by tyControls.Win32WS: a full screen covers its monitor again. }
+  CM_TYMONITORCHANGED = CM_BASE + $575;
 
 type
 
@@ -758,7 +761,13 @@ type
       its monitor itself, a plain SetBounds as the engine's own maximize is, with the window's
       sizing frame, caption band and maximize box off. Never set on another widgetset. }
     FOwnFullScreen: Boolean;
-    FFullScreenSwitching: Boolean;    // #575: going in or out: the size reports that causes change no WindowState
+    { #575. A switch of window state is under way (into or out of the full screen, out of a
+      minimized maximize): the size reports and maximize changes it causes say nothing, and the
+      window effect waits; the switch says the new state once, at its end. }
+    FSwitchingState: Boolean;
+    FInSetWindowState: Boolean;       // #575: SetWindowStateTy's own show commands: not the LCL setter's
+    FPreFullScreenNative: Boolean;    // #575: the maximize before the full screen was the system's
+    FFullScreenPPI: Integer;          // #575: the PPI FFullScreenRestore is at
     FFullScreenAdopted: Boolean;      // #575: entered for a wsFullScreen the form had before its show (no event)
     FPreFullScreenState: TWindowState;   // #575: wsNormal or wsMaximized, what the maximize button goes back to
     FFullScreenRestore: TRect;        // #575: the normal bounds from before the maximize / full screen
@@ -865,6 +874,13 @@ type
     { WindowState is AState now, as EngineMaximizeChanged says it: the event while shown, the
       field alone while hidden, nothing while a show is under way (CMShowingChanged says it). }
     procedure OwnFullScreenStateChanged(AState: TWindowState);
+    { #575. WindowState is AState again without an event (CMShowingChanged's way): undoes what
+      TCustomForm's own setter wrote before the show command the full screen takes over. }
+    procedure SetStateSilently(AState: TWindowState);
+    { #575: cover the monitor again after it changed under the window (a DPI change scales the
+      normal bounds as LCL scales a normal window's). }
+    procedure RefitOwnFullScreen;
+    procedure CMTyMonitorChanged(var Message: TLMessage); message CM_TYMONITORCHANGED;
     { #575: a top-level, normal window whose bounds (the visible window, inside its window rect)
       cover its whole monitor (Windows; False elsewhere): it gets the square corners of a
       maximized one. A minimized window keeps the last answer. }
@@ -1310,11 +1326,14 @@ function TyFormEdgeZone(AZone: Integer; AResizable, AMaximized, ARolledUp, AFull
   designer hosts the form it edits in its own way, and the chrome leaves the design surface
   alone already. Derived from the form's state each time it is asked, never stored. }
 function TyFormIsEmbedded(AForm: TCustomForm): Boolean;
-{ #575. The widgetset is asked to show AForm full screen (LCL's SW_SHOWFULLSCREEN, which LCL-Win32
-  turns into a maximize): True when AForm is a TTyForm that covers its monitor itself -- a top-level
-  one at run time, then in its own full screen -- and the window is to be shown as it is. Called
-  by tyControls.Win32WS; False on every other widgetset. }
-function TyFormShowFullScreen(AForm: TCustomForm): Boolean;
+{ #575. The widgetset is asked to show AForm with the LCL show command ACmd. A top-level TTyForm
+  at run time takes over three of them (True): SW_SHOWFULLSCREEN, which LCL-Win32 turns into a
+  maximize -- it covers its monitor itself; and, while in its own full screen, SW_SHOWNORMAL /
+  SW_SHOWMAXIMIZED from TCustomForm's own WindowState setter (code holding it as a TForm,
+  SetRestoredBounds) -- it leaves the full screen for that state. AShowAs is then the command to
+  give the window instead, or -1 for none. False (AShowAs = ACmd) for everything else. Called by
+  tyControls.Win32WS; False on every other widgetset. }
+function TyFormShowWindow(AForm: TCustomForm; ACmd: Integer; out AShowAs: Integer): Boolean;
 
 type
   { What a resize zone AZone px wide, kept as TySetResizeEdges answered, means for the form. }
@@ -1507,6 +1526,7 @@ uses
   tyControls.TabStrip,   // the tab strip's context hit test
   tyControls.StyleModel   // ResolveOverride + TyMergeStyleSet: the ONE StyleOverride parse/merge
   {$IFDEF LCLCOCOA}, CocoaAll{$ENDIF}
+  {$IFDEF LCLWin32}, tyControls.Win32WS{$ENDIF}   // TyWin32LeaveZoomHidden: a hidden window's maximize (#575)
   {$IFDEF WINDOWS}, strings{$ENDIF}   // StrComp(PAnsiChar) for the WM_SETTINGCHANGE area check
   ;
 

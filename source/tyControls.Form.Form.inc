@@ -1115,7 +1115,8 @@ begin
     FEngine.HandleChangeBounds;
   { #575: the corners follow a window the application sized to its whole monitor -- applied only
     when the answer changes, not on every move. }
-  if HandleAllocated and (CoversMonitorNow <> FCoversMonitor) then ApplyWindowEffects;
+  if HandleAllocated and not FSwitchingState and (CoversMonitorNow <> FCoversMonitor) then
+    ApplyWindowEffects;
 end;
 
 procedure TTyForm.Resizing(State: TWindowState);
@@ -1167,7 +1168,7 @@ begin
       nothing yet: the switch says the new state once it is done. }
     if (State = wsNormal) and FOwnFullScreen then
       reportedState := wsFullScreen;
-    if not (FFullScreenSwitching and (State = wsNormal)) then
+    if not FSwitchingState then
     begin
       inherited Resizing(reportedState);
       {$IFDEF LCLWin32}
@@ -1331,6 +1332,7 @@ var
   th: Integer;
 begin
   if IsEmbedded then Exit;   // #314: its height is its parent's to give (Align, anchors)
+  if FOwnFullScreen then Exit;   // #575: a full screen is not rolled up
   th := GetTitleHeight;
   if th <= 0 then Exit;   // no title bar -> nothing to roll up to
   if FRolledUp then
@@ -1466,41 +1468,71 @@ begin
   if not (csDesigning in ComponentState) then
   begin
     if FOwnFullScreen then
-    begin
-      // a minimized full screen is the system's to bring back first: as the form left it
-      if (AValue <> wsMinimized) and (inherited WindowState = wsMinimized) then
-        inherited WindowState := wsNormal;
       case AValue of
-        wsFullScreen: Exit;
+        wsFullScreen:
+          begin
+            // a minimized full screen comes back as the form left it; its report says so
+            if HandleAllocated and LCLIntf.IsIconic(Handle) then
+            begin
+              FInSetWindowState := True;
+              try
+                LCLIntf.ShowWindow(Handle, SW_RESTORE);
+              finally
+                FInSetWindowState := False;
+              end;
+            end;
+            Exit;
+          end;
         wsNormal, wsMaximized:
           begin
             LeaveOwnFullScreen(AValue);
             Exit;
           end;
-      end;
-    end
-    else if (AValue = wsFullScreen) and (Showing or FShowingUp) then
+      end   // wsMinimized: below, as for any window
+    else if (AValue = wsFullScreen) and Showing then
     begin
       EnterOwnFullScreen;
       Exit;
     end;
   end;
   {$ENDIF}
-  // Let WM_SIZE report a native restore so LCL fires OnWindowStateChange. Assigning
-  // the inherited property would write the new state before the report arrives.
-  if (AValue = wsNormal) and (inherited WindowState = wsMaximized) and
-     not (csDesigning in ComponentState) and TyToggleNativeMaximize(Self, True) then Exit;
-  { #193: the system holds no maximize of the engine's to undo -- asked to show the window
-    normal, it finds it normal already and does nothing -- so the engine undoes its own. }
-  if (AValue = wsNormal) and EngineOwnsMaximize then
-  begin
-    // a minimized window is the system's to bring back first: as the engine left it, maximized
-    if inherited WindowState = wsMinimized then
-      inherited WindowState := wsNormal;
-    FEngine.RestoreFromWorkArea;
-  end
-  else
-    inherited WindowState := AValue;
+  FInSetWindowState := True;
+  try
+    // Let WM_SIZE report a native restore so LCL fires OnWindowStateChange. Assigning
+    // the inherited property would write the new state before the report arrives.
+    if (AValue = wsNormal) and (inherited WindowState = wsMaximized) and
+       not (csDesigning in ComponentState) and TyToggleNativeMaximize(Self, True) then Exit;
+    { #193: the system holds no maximize of the engine's to undo -- asked to show the window
+      normal, it finds it normal already and does nothing -- so the engine undoes its own. }
+    if (AValue = wsNormal) and EngineOwnsMaximize then
+    begin
+      if (inherited WindowState = wsMinimized) and Showing then
+      begin
+        { a minimized window is the system's to bring back first: as the engine left it,
+          maximized. #575: one switch, told once -- the restore's report (wsMaximized) is not
+          the state the application asked for. }
+        FSwitchingState := True;
+        try
+          LCLIntf.ShowWindow(Handle, SW_RESTORE);
+          FEngine.RestoreFromWorkArea;
+        finally
+          FSwitchingState := False;
+        end;
+        ApplyWindowEffects;
+        OwnFullScreenStateChanged(wsNormal);
+      end
+      else
+      begin
+        if inherited WindowState = wsMinimized then
+          inherited WindowState := wsNormal;
+        FEngine.RestoreFromWorkArea;
+      end;
+    end
+    else
+      inherited WindowState := AValue;
+  finally
+    FInSetWindowState := False;
+  end;
 end;
 
 function TTyForm.EngineOwnsMaximize: Boolean;
@@ -1516,7 +1548,7 @@ begin
   { Not while a show is under way: the widgetset is about to read WindowState and would maximize
     the window itself (AdoptInitialWindowState). CMShowingChanged says it afterwards. }
   if FShowingUp then Exit;
-  if FFullScreenSwitching then Exit;   // #575: leaving a full screen for this maximize says it itself
+  if FSwitchingState then Exit;   // #575: the switch this maximize is part of says it itself
   if Showing then
     inherited Resizing(States[AMaximized])   // what the widgetset calls for the system's maximize
   else
@@ -2445,6 +2477,7 @@ begin
   { #314: no corners, shadow or appearance for an embedded form: DWM attributes are for top-level
     windows (they fail on a child), and on macOS the window is the host's. }
   if IsEmbedded then Exit;
+  if FSwitchingState then Exit;   // #575: the switch applies it once, at its end
   // TyResolveWindowEffect supplies the radius/shadow defaults whichever controller resolves
   // the style (CurrentStyle: the default one for a form without a Controller).
   // The chrome engine fakes maximize via BoundsRect, so read ITS flag (not WindowState).
@@ -2589,24 +2622,46 @@ end;
   the shell puts the taskbar under. The system's maximize is not used for it: its WM_NCCALCSIZE /
   WM_WINDOWPOSCHANGING handling pins a maximized window to the work area (#326 / #327), and Win+Up,
   Aero Snap and the restore rect would all treat the window as maximized.
-  The size reports the switch causes are held back (FFullScreenSwitching); WindowState says the new
-  state once the window is there (OwnFullScreenStateChanged). }
+  A switch holds back the size reports it causes and the window effect (FSwitchingState); at its
+  end the effect is applied once and WindowState says the new state once
+  (OwnFullScreenStateChanged), the window already where it goes. }
+
+{ The whole rect of the monitor AForm's window is on (the primary one before it has a window). }
+function TyFormMonitorRect(AForm: TCustomForm): TRect;
+var mon: TMonitor;
+begin
+  mon := nil;
+  if AForm.HandleAllocated then mon := Screen.MonitorFromWindow(AForm.Handle, mdNearest);
+  if mon <> nil then Result := mon.BoundsRect else Result := Screen.PrimaryMonitor.BoundsRect;
+end;
+
 procedure TTyForm.EnterOwnFullScreen;
-var
-  mon: TMonitor;
-  r: TRect;
 begin
   if (FEngine = nil) or FOwnFullScreen or IsEmbedded or TyFormIsDesigning(Self) then Exit;
-  FFullScreenSwitching := True;
+  FSwitchingState := True;
   try
+    {$IFDEF LCLWin32}
+    { A minimized window comes back first, as it was (maximized included), as LCL brings back a
+      minimized window asked to maximize. }
+    if HandleAllocated and LCLIntf.IsIconic(Handle) then
+      LCLIntf.ShowWindow(Handle, SW_RESTORE);
+    {$ENDIF}
+    if FRolledUp then ToggleRollUp;   // the bounds to come back to are the unrolled ones
+    FPreFullScreenNative := False;
     if FEngine.Maximized then
     begin
       FPreFullScreenState := wsMaximized;
       if FEngine.NativeMaximized then
       begin
         { The system's maximize holds the normal bounds: it is undone through the system first
-          (its report reconciles the chrome), and the bounds read off the window then. }
-        TyToggleNativeMaximize(Self, True);
+          -- a hidden window (a show adopting wsFullScreen) has its placement put back without
+          being shown, the system restores only a visible one -- and the bounds read then. }
+        FPreFullScreenNative := True;
+        {$IFDEF LCLWin32}
+        if not TyWin32LeaveZoomHidden(Self) then
+        {$ENDIF}
+          TyToggleNativeMaximize(Self, True);
+        FEngine.SyncNativeMaximized(False);   // the chrome, whether or not a report came
         FFullScreenRestore := BoundsRect;
       end
       else
@@ -2622,37 +2677,54 @@ begin
       FPreFullScreenState := wsNormal;
       FFullScreenRestore := BoundsRect;
     end;
+    FFullScreenPPI := Font.PixelsPerInch;
     FOwnFullScreen := True;
     FFullScreen := True;
     ApplyResizeStrategy;   // no frame, zone, caption band or maximize box (ResizableInForce False)
-    mon := nil;
-    if HandleAllocated then mon := Screen.MonitorFromWindow(Handle, mdNearest);
-    if mon <> nil then r := mon.BoundsRect else r := Screen.PrimaryMonitor.BoundsRect;
-    BoundsRect := r;
+    BoundsRect := TyFormMonitorRect(Self);
     if (FTitleBar <> nil) and (FTitleBar.MaxButton <> nil) then
       FTitleBar.MaxButton.Kind := cbkRestore;   // what a maximized window's bar shows
-    ApplyWindowEffects;
   finally
-    FFullScreenSwitching := False;
+    FSwitchingState := False;
   end;
+  ApplyWindowEffects;
   OwnFullScreenStateChanged(wsFullScreen);
 end;
 
 procedure TTyForm.LeaveOwnFullScreen(ATo: TWindowState);
 var
   saved: TRect;
+  native: Boolean;
 begin
   if not FOwnFullScreen then Exit;
-  FFullScreenSwitching := True;
+  FSwitchingState := True;
   try
+    {$IFDEF LCLWin32}
+    // a minimized full screen comes back first: its restore is part of this switch (one event)
+    if HandleAllocated and LCLIntf.IsIconic(Handle) then
+      LCLIntf.ShowWindow(Handle, SW_RESTORE);
+    {$ENDIF}
     FOwnFullScreen := False;
     FFullScreen := False;
     ApplyResizeStrategy;   // the frame back first: the bounds below are the visible window's
     if (ATo = wsMaximized) and FResizable then
     begin
-      saved := FFullScreenRestore;
-      FEngine.MaximizeToWorkArea;   // the restore glyph, the corners, the frame
-      FEngine.SavedBounds := saved; // the normal bounds, not the monitor's
+      { The kind of maximize the window had: the system's when it was the system's (its restore
+        rect, Win+Down and Aero Snap are then the system's again), else the engine's. }
+      native := False;
+      if FPreFullScreenNative and Showing then
+      begin
+        BoundsRect := FFullScreenRestore;   // what the system's restore will come back to
+        if (FTitleBar <> nil) and (GetCaptureControl = FTitleBar) then
+          SetCaptureControl(nil);   // a double-click's press: the system ignores the command under it
+        native := TyToggleNativeMaximize(Self);
+      end;
+      if not native then
+      begin
+        saved := FFullScreenRestore;
+        FEngine.MaximizeToWorkArea;   // the restore glyph, the frame
+        FEngine.SavedBounds := saved; // the normal bounds, not the monitor's
+      end;
       ATo := wsMaximized;
     end
     else
@@ -2661,11 +2733,11 @@ begin
       BoundsRect := FFullScreenRestore;
       if (FTitleBar <> nil) and (FTitleBar.MaxButton <> nil) then
         FTitleBar.MaxButton.Kind := cbkMax;
-      ApplyWindowEffects;
     end;
   finally
-    FFullScreenSwitching := False;
+    FSwitchingState := False;
   end;
+  ApplyWindowEffects;
   OwnFullScreenStateChanged(ATo);
 end;
 
@@ -2678,6 +2750,58 @@ begin
     inherited WindowState := AState;
 end;
 
+procedure TTyForm.SetStateSilently(AState: TWindowState);
+var h: TNotifyEvent;
+begin
+  if inherited WindowState = AState then Exit;
+  if Showing then
+  begin
+    h := OnWindowStateChange;
+    OnWindowStateChange := nil;
+    try
+      inherited Resizing(AState);
+    finally
+      OnWindowStateChange := h;
+    end;
+  end
+  else
+    inherited WindowState := AState;   // hidden: the field alone
+end;
+
+procedure TTyForm.RefitOwnFullScreen;
+var
+  ppi: Integer;
+  r: TRect;
+begin
+  if not FOwnFullScreen or FSwitchingState or not HandleAllocated then Exit;
+  { The normal bounds follow the PPI as LCL scales a normal window's: the size by the ratio, the
+    position kept. }
+  ppi := Font.PixelsPerInch;
+  if (FFullScreenPPI > 0) and (ppi > 0) and (ppi <> FFullScreenPPI) then
+  begin
+    r := FFullScreenRestore;
+    FFullScreenRestore := Rect(r.Left, r.Top,
+      r.Left + MulDiv(r.Right - r.Left, ppi, FFullScreenPPI),
+      r.Top + MulDiv(r.Bottom - r.Top, ppi, FFullScreenPPI));
+  end;
+  if ppi > 0 then FFullScreenPPI := ppi;
+  {$IFDEF LCLWin32}
+  if LCLIntf.IsIconic(Handle) then Exit;   // a minimized window has no bounds to fit
+  {$ENDIF}
+  FSwitchingState := True;
+  try
+    BoundsRect := TyFormMonitorRect(Self);
+  finally
+    FSwitchingState := False;
+  end;
+  if CoversMonitorNow <> FCoversMonitor then ApplyWindowEffects;
+end;
+
+procedure TTyForm.CMTyMonitorChanged(var Message: TLMessage);
+begin
+  RefitOwnFullScreen;
+end;
+
 function TTyForm.CoversMonitorNow: Boolean;
 {$IFDEF LCLWin32}
 var
@@ -2688,10 +2812,11 @@ begin
   Result := False;
   {$IFDEF LCLWin32}
   if not HandleAllocated or IsEmbedded or TyFormIsDesigning(Self) then Exit;
-  if inherited WindowState <> wsNormal then Exit(FCoversMonitor and (inherited WindowState = wsMinimized));
+  if LCLIntf.IsIconic(Handle) then Exit(FCoversMonitor);   // a minimized window keeps its answer
   { The bounds the form holds, not the window's rect: a change of bounds is told (DoOnChangeBounds)
     before the window has been moved there. They are the visible window, which the window rect
-    contains -- covering the monitor with them, the window does. }
+    contains -- covering the monitor with them, the window does. Whatever the state: a full
+    screen covers its monitor too, so one transition flips the answer once. }
   wr := BoundsRect;
   mon := Screen.MonitorFromRect(wr, mdNearest);
   if mon = nil then Exit;
@@ -2701,13 +2826,49 @@ begin
   {$ENDIF}
 end;
 
-function TyFormShowFullScreen(AForm: TCustomForm): Boolean;
+function TyFormShowWindow(AForm: TCustomForm; ACmd: Integer; out AShowAs: Integer): Boolean;
+{$IFDEF LCLWin32}
+var
+  f: TTyForm;
+  real: TWindowState;
+{$ENDIF}
 begin
   Result := False;
+  AShowAs := ACmd;
   {$IFDEF LCLWin32}
   if not (AForm is TTyForm) or TyFormIsDesigning(AForm) or TyFormIsEmbedded(AForm) then Exit;
-  if TTyForm(AForm).FEngine = nil then Exit;
-  TTyForm(AForm).EnterOwnFullScreen;
-  Result := TTyForm(AForm).FOwnFullScreen;
+  f := TTyForm(AForm);
+  if (f.FEngine = nil) or not f.HandleAllocated then Exit;
+  if ACmd = SW_SHOWFULLSCREEN then
+  begin
+    Result := True;
+    if f.FOwnFullScreen or f.FSwitchingState then
+    begin
+      AShowAs := SW_SHOWNORMAL;   // TCustomForm.Show's repeat; a minimized one comes back
+      Exit;
+    end;
+    { TCustomForm's own setter (a TForm reference, SetRestoredBounds) wrote wsFullScreen before
+      it asked: the field goes back to what the window is, and the full screen says it once. }
+    if LCLIntf.IsIconic(f.Handle) then real := wsMinimized
+    else if LCLIntf.IsZoomed(f.Handle) or f.FEngine.Maximized then real := wsMaximized
+    else real := wsNormal;
+    f.SetStateSilently(real);
+    f.EnterOwnFullScreen;
+    AShowAs := -1;
+    Exit;
+  end;
+  { TCustomForm's own setter asking a full screen for wsNormal / wsMaximized: the form's own show
+    commands come only from a show (FShowingUp), a switch, or SetWindowStateTy, and a minimized
+    window's restore (Application.Restore, ShowOnTop) is the system's to do. }
+  if ((ACmd = SW_SHOWNORMAL) or (ACmd = SW_SHOWMAXIMIZED)) and f.FOwnFullScreen
+     and not f.FSwitchingState and not f.FShowingUp and not f.FInSetWindowState
+     and not LCLIntf.IsIconic(f.Handle) then
+  begin
+    f.SetStateSilently(wsFullScreen);
+    if ACmd = SW_SHOWMAXIMIZED then f.LeaveOwnFullScreen(wsMaximized)
+    else f.LeaveOwnFullScreen(wsNormal);
+    AShowAs := -1;
+    Result := True;
+  end;
   {$ENDIF}
 end;

@@ -129,6 +129,9 @@ procedure TyWin32BeginTopResize(AForm: TCustomForm);
   repositioning. Mirrors the Qt/GTK system-move. }
 function TyWin32StartSystemMove(AForm: TCustomForm): Boolean;
 function TyWin32ToggleNativeMaximize(AForm: TCustomForm; ARestoreOnly: Boolean): Boolean;
+{ #575. A HIDDEN window the system has maximized is put back at its normal placement without being
+  shown (TyWin32ToggleNativeMaximize restores only a visible one): True when it did. }
+function TyWin32LeaveZoomHidden(AForm: TCustomForm): Boolean;
 
 { Toggle WS_EX_NOACTIVATE on AForm's window so a passive popup (autocomplete dropdown) doesn't steal
   focus even through ShowWindow(SW_SHOW). Realizes the handle if needed; call before Show. }
@@ -614,6 +617,7 @@ begin
       end;
     WM_DPICHANGED:
       begin
+        PostMessage(Wnd, CM_TYMONITORCHANGED, 0, 0);   // #575: a full screen covers its monitor again
         // The invisible frame is DPI-sized: the inset is the new DPI's before the LCL lays the
         // window out for it (through TTyWin32WSForm.SetBounds), not after ApplyResizeStrategy.
         st^.NormalInset := ModelNormalInset(Wnd, st^.Resizable, st^.Model);
@@ -651,6 +655,8 @@ begin
         end;
         {$ENDIF}
       end;
+    WM_DISPLAYCHANGE:
+      PostMessage(Wnd, CM_TYMONITORCHANGED, 0, 0);   // #575: the resolution changed under it
     WM_DWMCOMPOSITIONCHANGED:
       // Vista / 7 can switch composition off and on at run time, and the frame model depends on
       // it (TyNcFrameFor: off means legacy painting, so nfmNoFrame). The form chooses again,
@@ -991,8 +997,9 @@ type
     function GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean; override;
     { #575. The LCL shows a form whose WindowState is wsFullScreen with SW_SHOWFULLSCREEN
       (TCustomForm.Show, and TCustomForm's own WindowState setter, which code holding the form as
-      a TForm reaches), and LCL-Win32 turns it into a maximize. A TTyForm covers its monitor
-      itself (TyFormShowFullScreen); its window is then shown as it is. }
+      a TForm reaches), and LCL-Win32 turns it into a maximize; that setter also asks a full
+      screen for SW_SHOWNORMAL / SW_SHOWMAXIMIZED. A TTyForm answers those itself
+      (TyFormShowWindow). }
     function ShowWindow(hWnd: HWND; nCmdShow: Integer): Boolean; override;
   end;
 
@@ -1150,13 +1157,18 @@ end;
 function TTyWin32WidgetSet.ShowWindow(hWnd: HWND; nCmdShow: Integer): Boolean;
 const
   LclShowFullScreen = 11;   // LCLType.SW_SHOWFULLSCREEN (LCLType is kept out: it re-declares Windows' types)
-var ctl: TWinControl;
+var
+  ctl: TWinControl;
+  showAs: Integer;
 begin
-  if nCmdShow = LclShowFullScreen then
+  if (nCmdShow = LclShowFullScreen) or (nCmdShow = SW_SHOWNORMAL) or (nCmdShow = SW_SHOWMAXIMIZED) then
   begin
     ctl := FindControl(hWnd);
-    if (ctl is TCustomForm) and TyFormShowFullScreen(TCustomForm(ctl)) then
-      Exit(Boolean(Windows.ShowWindow(hWnd, SW_SHOWNORMAL)));
+    if (ctl is TCustomForm) and TyFormShowWindow(TCustomForm(ctl), nCmdShow, showAs) then
+    begin
+      if showAs < 0 then Exit(True);
+      Exit(Boolean(Windows.ShowWindow(hWnd, showAs)));
+    end;
   end;
   Result := inherited ShowWindow(hWnd, nCmdShow);
 end;
@@ -1456,6 +1468,27 @@ begin
   else
     SendMessage(Wnd, WM_SYSCOMMAND, Command, 0);
   Result := True;
+end;
+
+function TyWin32LeaveZoomHidden(AForm: TCustomForm): Boolean;
+var
+  Wnd: HWND;
+  wp: WINDOWPLACEMENT;
+begin
+  Result := False;
+  if (AForm = nil) or not AForm.HandleAllocated then Exit;
+  Wnd := AForm.Handle;
+  if IsWindowVisible(Wnd) or not IsZoomed(Wnd) then Exit;
+  wp.length := SizeOf(wp);
+  if not GetWindowPlacement(Wnd, @wp) then Exit;
+  { The maximized state is the style bit; without it the placement below lays the window out at
+    its normal rect, still hidden (SW_HIDE shows nothing), and the size report brings the LCL's
+    bounds and the chrome along. }
+  SetWindowLongPtr(Wnd, GWL_STYLE, GetWindowLongPtr(Wnd, GWL_STYLE) and not WS_MAXIMIZE);
+  wp.flags := 0;
+  wp.showCmd := SW_HIDE;
+  SetWindowPlacement(Wnd, @wp);
+  Result := not IsZoomed(Wnd);
 end;
 
 function TyWin32StartSystemMove(AForm: TCustomForm): Boolean;
