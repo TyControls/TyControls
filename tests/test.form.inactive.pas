@@ -20,7 +20,7 @@ uses
   Classes, SysUtils, Types, Graphics, Controls, Forms, ExtCtrls, LCLType, LCLIntf, LMessages,
   fpcunit, testregistry,
   tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form,
-  tyControls.WindowEffects, tyControls.BuiltinThemes;
+  tyControls.WindowEffects, tyControls.BuiltinThemes, Menus, tyControls.Menu;
 
 type
   TFormInactiveTest = class(TTestCase)
@@ -35,6 +35,16 @@ type
     procedure TestDisabledWinsOverInactive;
     procedure TestTheWindowGoingClearsIt;
     procedure TestOsSkinsDimTheCaption;
+  end;
+
+  { #577: a menu bar in a title bar dims its top-level items with the bar's :inactive. }
+  TMenuBarInactiveTest = class(TTestCase)
+  published
+    procedure TestTheItemsDimWithTheirTitleBar;
+    procedure TestHoverAndOpenWinOverInactive;
+    procedure TestNotInactiveOffTheTitleBarOrInTheDesigner;
+    procedure TestAnActivationChangeRepaintsTheBarsMenus;
+    procedure TestOsSkinsDimTheMenuWithTheCaption;
   end;
 
 implementation
@@ -590,7 +600,344 @@ begin
   end;
 end;
 
+{ ===== TMenuBarInactiveTest (#577) ============================================== }
+
+type
+  { A menu bar that counts its Invalidates and reaches its protected paint and geometry. }
+  TCountMenuBar = class(TTyMenuBar)
+  public
+    Invalidates: Integer;
+    procedure Invalidate; override;
+  end;
+
+procedure TCountMenuBar.Invalidate;
+begin
+  Inc(Invalidates);
+  inherited Invalidate;
+end;
+
+const
+  { Every ink distinct, so the one painted names the rule. TyMenuItem:inactive is there to show a
+    bar that is not on a title bar never resolves :inactive. }
+  cMenuCss =
+    'TyTitleBar { background: #202020; color: #FFFFFF; } ' +
+    'TyTitleBar:inactive { color: #808080; } ' +
+    'TyMenuBar { background: transparent; padding: 0px; } ' +
+    'TyMenuItem { background: transparent; color: #102030; padding: 2px 6px; font-size: 14px; font-weight: 700; } ' +
+    'TyMenuItem:inactive { color: #0A0B0C; } ' +
+    'TyMenuItem:hover { background: #C8C8C8; color: #203040; } ' +
+    'TyMenuItem:active { background: #A0A0A0; color: #304050; } ' +
+    'TyMenuItem.on-titlebar { color: #E0F0A0; } ' +
+    'TyMenuItem.on-titlebar:inactive { color: #E03070; } ' +
+    'TyMenuItem.on-titlebar:hover { background: #405060; color: #F0E0B0; } ' +
+    'TyMenuItem.on-titlebar:active { background: #506070; color: #F0D0C0; }';
+
+function NewMenu: TMainMenu;
+begin
+  Result := TMainMenu.Create(nil);
+  Result.Items.Add(NewSubMenu('MMMM', 0, '', [NewItem('WWWW', 0, False, True, nil, 0, '')]));
+end;
+
+function AddMenuBar(AOwner: TComponent; AParent: TWinControl; ACtl: TTyStyleController;
+  AMenu: TMainMenu): TCountMenuBar;
+begin
+  Result := TCountMenuBar.Create(AOwner);
+  Result.Controller := ACtl;
+  Result.Parent := AParent;
+  Result.Align := alNone;
+  Result.Menu := AMenu;
+  Result.SetBounds(0, 0, 160, 30);
+end;
+
+{ How many pixels of the bar's first top cell, painted into a magenta bitmap, are within a small
+  distance of AInk (a $BBGGRR TColor). }
+function CellInk(ABar: TCountMenuBar; AInk: TColor): Integer;
+var
+  bmp: TBitmap;
+  x, y, x0, x1: Integer;
+  c: TColor;
+begin
+  Result := 0;
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf24bit;
+    bmp.SetSize(ABar.Width, ABar.Height);
+    bmp.Canvas.Brush.Color := TColor($FF00FF);
+    bmp.Canvas.FillRect(Rect(0, 0, ABar.Width, ABar.Height));
+    ABar.RenderTo(bmp.Canvas, Rect(0, 0, ABar.Width, ABar.Height), 96);
+    x0 := ABar.TopLeft(0, 96);
+    x1 := x0 + ABar.TopCellWidth(0, 96);
+    if x1 > bmp.Width then x1 := bmp.Width;
+    for y := 0 to bmp.Height - 1 do
+      for x := x0 to x1 - 1 do
+      begin
+        c := ColorToRGB(bmp.Canvas.Pixels[x, y]);
+        if Abs(Red(c) - Red(AInk)) + Abs(Green(c) - Green(AInk)) + Abs(Blue(c) - Blue(AInk)) <= 24 then
+          Inc(Result);
+      end;
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TMenuBarInactiveTest.TestTheItemsDimWithTheirTitleBar;
+var
+  f: TInForm;
+  bar: TCountBar;
+  mb: TCountMenuBar;
+  ctl: TTyStyleController;
+  mm: TMainMenu;
+begin
+  // Red when the menu bar's items do not ask their title bar (mutation: RenderTo never adds
+  // tysInactive): the item keeps the active ink in an inactive window.
+  ctl := TTyStyleController.Create(nil);
+  mm := NewMenu;
+  f := NewForm;
+  try
+    ctl.LoadThemeCss(cMenuCss);
+    bar := AddBar(f, False);
+    f.Controller := ctl;
+    mb := AddMenuBar(f, bar, ctl, mm);
+    AssertFalse('active: the bar is not inactive', TyTitleBarInactive(mb));
+    AssertTrue('active: the on-titlebar ink', CellInk(mb, $A0F0E0 {#E0F0A0}) > 0);
+    AssertEquals('active: not the inactive ink', 0, CellInk(mb, $7030E0 {#E03070}));
+    SendActivate(f, False);
+    AssertTrue('inactive: the bar says so', TyTitleBarInactive(mb));
+    AssertTrue('inactive: the on-titlebar:inactive ink', CellInk(mb, $7030E0 {#E03070}) > 0);
+    AssertEquals('inactive: not the active ink', 0, CellInk(mb, $A0F0E0 {#E0F0A0}));
+    SendActivate(f, True);
+    AssertTrue('activated again: the on-titlebar ink', CellInk(mb, $A0F0E0 {#E0F0A0}) > 0);
+    AssertEquals('activated again: not the inactive ink', 0, CellInk(mb, $7030E0 {#E03070}));
+  finally
+    f.Free;
+    mm.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TMenuBarInactiveTest.TestHoverAndOpenWinOverInactive;
+var
+  f: TInForm;
+  bar: TCountBar;
+  mb: TCountMenuBar;
+  ctl: TTyStyleController;
+  mm: TMainMenu;
+begin
+  // Red when :inactive replaces the cell's own state (mutation: the inactive cell resolves
+  // [tysInactive] alone): a hovered or open item in an inactive window would be dimmed.
+  ctl := TTyStyleController.Create(nil);
+  mm := NewMenu;
+  f := NewForm;
+  try
+    ctl.LoadThemeCss(cMenuCss);
+    bar := AddBar(f, False);
+    f.Controller := ctl;
+    mb := AddMenuBar(f, bar, ctl, mm);
+    SendActivate(f, False);
+    TCtlAccess(mb).MouseMove([], mb.TopLeft(0, 96) + 2, 5);
+    AssertTrue('hovered in an inactive window: :hover', CellInk(mb, $B0E0F0 {#F0E0B0}) > 0);
+    AssertEquals('hovered: not the inactive ink', 0, CellInk(mb, $7030E0 {#E03070}));
+    mb.OpenTopForTest(0);
+    AssertEquals('setup: open', 0, mb.OpenIndexForTest);
+    AssertTrue('open in an inactive window: :active', CellInk(mb, $C0D0F0 {#F0D0C0}) > 0);
+    AssertEquals('open: not the inactive ink', 0, CellInk(mb, $7030E0 {#E03070}));
+  finally
+    f.Free;
+    mm.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TMenuBarInactiveTest.TestNotInactiveOffTheTitleBarOrInTheDesigner;
+var
+  f: TInForm;
+  bar: TCountBar;
+  plain, mb: TCountMenuBar;
+  ctl: TTyStyleController;
+  mm: TMainMenu;
+begin
+  // Red when a menu bar off a title bar takes the form's flag (mutation: TyTitleBarInactive asks
+  // the form instead of the nearest title bar), or the designer's form dims it (the bar answers
+  // from TTyForm.WindowInactive, whose design-time check TestNeverInactiveInTheDesigner pins).
+  ctl := TTyStyleController.Create(nil);
+  mm := NewMenu;
+  f := NewForm;
+  try
+    ctl.LoadThemeCss(cMenuCss);
+    bar := AddBar(f, False);
+    f.Controller := ctl;
+    plain := AddMenuBar(f, f, ctl, mm);
+    plain.Top := 100;
+    mb := AddMenuBar(f, bar, ctl, mm);
+    SendActivate(f, False);
+    AssertFalse('off a title bar: never inactive', TyTitleBarInactive(plain));
+    AssertTrue('off a title bar: the plain ink', CellInk(plain, $302010 {#102030}) > 0);
+    AssertEquals('off a title bar: not TyMenuItem:inactive', 0, CellInk(plain, $0C0B0A {#0A0B0C}));
+    SendActivate(f, True);
+    TCompAccess(f).SetDesigning(True, False);
+    TCompAccess(mb).SetDesigning(True, False);
+    SendActivate(f, False);
+    AssertFalse('designing: never inactive', TyTitleBarInactive(mb));
+    AssertTrue('designing: the on-titlebar ink', CellInk(mb, $A0F0E0 {#E0F0A0}) > 0);
+    AssertEquals('designing: not the inactive ink', 0, CellInk(mb, $7030E0 {#E03070}));
+    TCompAccess(mb).SetDesigning(False, False);
+    TCompAccess(f).SetDesigning(False, False);
+  finally
+    f.Free;
+    mm.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TMenuBarInactiveTest.TestAnActivationChangeRepaintsTheBarsMenus;
+var
+  f: TInForm;
+  bar: TCountBar;
+  plain, mb: TCountMenuBar;
+  ctl: TTyStyleController;
+  mm: TMainMenu;
+  n, p, b: Integer;
+  pnl: TPanel;
+begin
+  // Red when the window's activation does not reach a menu bar in a title bar (mutation: the
+  // form invalidates only the bars and their buttons), or reaches it more than once, or repaints
+  // a menu bar that is not on a title bar. The menu bar sits in a panel on the bar: any depth.
+  ctl := TTyStyleController.Create(nil);
+  mm := NewMenu;
+  f := NewForm;
+  try
+    ctl.LoadThemeCss(cMenuCss);
+    bar := AddBar(f, False);
+    f.Controller := ctl;
+    pnl := TPanel.Create(f);
+    pnl.Parent := bar;
+    pnl.SetBounds(0, 0, 200, 30);
+    mb := AddMenuBar(f, pnl, ctl, mm);
+    plain := AddMenuBar(f, f, ctl, mm);
+    plain.Top := 100;
+    f.HandleNeeded;
+    n := mb.Invalidates;
+    p := plain.Invalidates;
+    b := bar.Invalidates;
+    SendActivate(f, False);
+    AssertEquals('deactivated: the menu bar on the title bar once', 1, mb.Invalidates - n);
+    AssertEquals('deactivated: the one off it not at all', 0, plain.Invalidates - p);
+    AssertEquals('deactivated: the title bar still once', 1, bar.Invalidates - b);
+    n := mb.Invalidates;
+    SendActivate(f, False);
+    AssertEquals('again inactive: nothing', 0, mb.Invalidates - n);
+    SendActivate(f, True);
+    AssertEquals('activated: once', 1, mb.Invalidates - n);
+    AssertEquals('activated: the one off it not at all', 0, plain.Invalidates - p);
+  finally
+    f.Free;
+    mm.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TMenuBarInactiveTest.TestOsSkinsDimTheMenuWithTheCaption;
+type
+  TSkin = record
+    Name, Token: string;
+  end;
+const
+  cSkins: array[0..6] of TSkin = (
+    (Name: 'win10';   Token: '--caption-ink-inactive'),
+    (Name: 'win11';   Token: '--ink-dim'),
+    (Name: 'macos';   Token: '--caption-ink'),
+    (Name: 'adwaita'; Token: '--caption-ink-inactive'),
+    (Name: 'breeze';  Token: '--caption-ink-inactive'),
+    (Name: 'ubuntu';  Token: '--caption-ink-inactive'),
+    (Name: 'fluent';  Token: '--muted'));
+  cModes: array[0..1] of string = ('light', 'dark');
+var
+  c: TTyStyleController;
+  names: TStringArray;
+  i, m, s: Integer;
+  dims: Boolean;
+  tag: string;
+  act, ina, tb, mbar: TTyStyleSet;
+  back: TTyColor;
+  cr: Double;
+
+  function Over(AFg, ABg: TTyColor): TTyColor;
+  var a: Double;
+  begin
+    a := TyAlphaOf(AFg) / 255;
+    Result := TyRGBA(Round(TyRedOf(AFg) * a + TyRedOf(ABg) * (1 - a)),
+      Round(TyGreenOf(AFg) * a + TyGreenOf(ABg) * (1 - a)),
+      Round(TyBlueOf(AFg) * a + TyBlueOf(ABg) * (1 - a)), 255);
+  end;
+
+  function Fill(const AStyle: TTyStyleSet; ABg: TTyColor): TTyColor;
+  begin
+    Result := ABg;
+    if tpBackground in AStyle.Present then Result := Over(AStyle.Background.Color, ABg);
+  end;
+
+  procedure Same(const AWhat: string; const AStates: TTyStateSet);
+  var x, y: TTyStyleSet;
+  begin
+    x := c.Model.ResolveStyle('TyMenuItem', 'on-titlebar', AStates);
+    y := c.Model.ResolveStyle('TyMenuItem', 'on-titlebar', AStates + [tysInactive]);
+    AssertEquals(tag + ': ' + AWhat + ' inactive, the ink of an active window',
+      IntToHex(x.TextColor, 8), IntToHex(y.TextColor, 8));
+    AssertEquals(tag + ': ' + AWhat + ' inactive, the fill of an active window',
+      IntToHex(x.Background.Color, 8), IntToHex(y.Background.Color, 8));
+  end;
+
+begin
+  // Red when one of the seven OS skins has no TyMenuItem.on-titlebar:inactive rule, dims with
+  // another ink than its caption's, dims below 3:1 on its inactive bar, or lets the dim ink win
+  // over :hover / :active (its hover rule restates no colour); or when one of the other themes
+  // dims the menu at all. Mutation: a skin's :inactive rule removed (the data regenerated).
+  TyRegisterBuiltinThemes;
+  names := TyBuiltinThemeNames;
+  c := TTyStyleController.Create(nil);
+  try
+    for i := 0 to High(names) do
+    begin
+      dims := False;
+      for s := 0 to High(cSkins) do
+        if cSkins[s].Name = names[i] then begin dims := True; Break; end;
+      for m := 0 to High(cModes) do
+      begin
+        c.ThemeName := names[i];
+        c.Mode := cModes[m];
+        tag := names[i] + '/' + cModes[m];
+        act := c.Model.ResolveStyle('TyMenuItem', 'on-titlebar', [tysNormal]);
+        ina := c.Model.ResolveStyle('TyMenuItem', 'on-titlebar', [tysInactive]);
+        if dims then
+        begin
+          AssertEquals(tag + ': the caption''s token ' + cSkins[s].Token,
+            IntToHex(c.Model.ResolveColorToken(cSkins[s].Token, 0), 8), IntToHex(ina.TextColor, 8));
+          AssertTrue(tag + ': dimmed', ina.TextColor <> act.TextColor);
+          tb := c.Model.ResolveStyle('TyTitleBar', '', [tysInactive]);
+          mbar := c.Model.ResolveStyle('TyMenuBar', 'on-titlebar', []);
+          back := Fill(ina, Fill(mbar, Over(tb.Background.Color,
+            Over(c.Model.ResolveStyle('TyForm', '', [tysInactive]).Background.Color,
+              TyRGBA(255, 255, 255, 255)))));
+          cr := Contrast(ina.TextColor, back);
+          AssertTrue(Format('%s: contrast %.2f on the inactive bar >= 3', [tag, cr]), cr >= 3.0);
+        end
+        else
+        begin
+          AssertEquals(tag + ': not dimmed', IntToHex(act.TextColor, 8), IntToHex(ina.TextColor, 8));
+          AssertEquals(tag + ': fill as before', IntToHex(act.Background.Color, 8),
+            IntToHex(ina.Background.Color, 8));
+        end;
+        Same('hovered', [tysHover]);
+        Same('open', [tysActive]);
+      end;
+    end;
+  finally
+    c.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TFormInactiveTest);
+  RegisterTest(TMenuBarInactiveTest);
 
 end.

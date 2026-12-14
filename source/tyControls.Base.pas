@@ -46,6 +46,14 @@ type
     ['{A1B2C3D4-0001-0002-0003-000000000003}']
   end;
 
+  { #577. A title bar's state, asked by a control that sits in it (TyTitleBarInactive) without
+    Base depending on the Form unit. Implemented by TTyCustomTitleBar next to ITyTitleBarTag. }
+  ITyTitleBarState = interface
+    ['{5E0B7C2A-9D41-4F6B-8A3E-1C77D5A90577}']
+    { The bar resolves :inactive: its window is not the active one. }
+    function TitleBarInactive: Boolean;
+  end;
+
   { A container whose chrome -- its frame, its focus ring, the separators between its bands --
     stays whole on top of its children. A windowed child owns its pixels and a
     graphic child is painted after its parent, so either one placed on the frame or across a
@@ -986,6 +994,10 @@ function TyOnTitleBar(AControl: TControl): Boolean;
   a title bar stays a ghost button and only its ink moves. A theme that says nothing about
   .on-titlebar is unaffected: the variant matches no rule. }
 function TyStyleClassFor(AControl: TControl; const AStyleClass: string): string;
+{ #577. Whether the nearest title bar AControl sits in resolves :inactive (its window is not
+  the active one; never in the designer: the bar answers through ITyTitleBarState). False for a
+  control on no title bar, and for a bar that does not say. }
+function TyTitleBarInactive(AControl: TControl): Boolean;
 
 {$IFDEF LCLWin32}
 procedure TyBeginChromeLayout;
@@ -1256,6 +1268,23 @@ begin
   if not TyOnTitleBar(AControl) then Exit;
   if Result = '' then Result := 'on-titlebar'
   else Result := Result + ' on-titlebar';
+end;
+
+function TyTitleBarInactive(AControl: TControl): Boolean;
+var
+  p: TControl;
+  tag: ITyTitleBarTag;
+  st: ITyTitleBarState;
+begin
+  Result := False;
+  if AControl = nil then Exit;
+  p := AControl.Parent;
+  while p <> nil do
+  begin
+    if Supports(p, ITyTitleBarTag, tag) then
+      Exit(Supports(p, ITyTitleBarState, st) and st.TitleBarInactive);
+    p := p.Parent;
+  end;
 end;
 
 function TyChromeWidthLogical(const AStyle: TTyStyleSet): Integer;

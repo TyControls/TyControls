@@ -323,6 +323,12 @@ TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
 TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
   color: var(--on-titlebar);
 }
+/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive
+   window. Hovered or open they look as in an active one: these restate the colour, which
+   the base layer's :hover / :active would otherwise lose to :inactive here. */
+TyMenuItem.on-titlebar:inactive { color: var(--muted); }
+TyMenuItem.on-titlebar:hover    { color: var(--on-titlebar); }
+TyMenuItem.on-titlebar:active   { color: var(--on-accent); }
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */

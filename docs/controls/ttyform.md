@@ -273,12 +273,17 @@ TyForm.tool { background: var(--surface); }
 
 层叠时 `:inactive` 排在其他状态前面（inactive → selected → hover → focus → active → disabled，后面的胜），所以失去激活的窗口里，指针移到标题栏按钮上照样显示 `:hover` 的样子。
 
-仿操作系统的内置皮肤（win10、win11、macos、adwaita、breeze、ubuntu、fluent）会把失去激活的窗口的标题文字和标题栏按钮的图标调暗，其中 win10、adwaita、breeze、ubuntu 用的颜色是令牌 `--caption-ink-inactive`，改它就能调深浅。别的主题没有 `:inactive` 规则，看上去和以前一样。自己的主题这样写：
+标题栏里的菜单栏也跟着标题栏走：它的顶层单元格解析成 `TyMenuItem.on-titlebar:inactive`。标题栏上的其他控件不带这个状态；不在标题栏里的菜单栏也不带。
+
+仿操作系统的内置皮肤（win10、win11、macos、adwaita、breeze、ubuntu、fluent）会把失去激活的窗口的标题文字、标题栏按钮的图标和标题栏里菜单栏的文字调暗，其中 win10、adwaita、breeze、ubuntu 用的颜色是令牌 `--caption-ink-inactive`，改它就能调深浅。别的主题没有 `:inactive` 规则，看上去和以前一样。自己的主题这样写：
 
 ```css
-TyTitleBar:inactive      { color: #8A8A8A; }
-TyCaptionButton:inactive { color: #8A8A8A; }
+TyTitleBar:inactive              { color: #8A8A8A; }
+TyCaptionButton:inactive         { color: #8A8A8A; }
+TyMenuItem.on-titlebar:inactive  { color: #8A8A8A; }
 ```
+
+菜单项的 `:hover`、`:active` 规则里要写上 `color`，悬停和展开的项才保持激活时的样子。
 
 `TyForm:inactive` 也能写，但窗体每次切换激活都要重画背景，一般只调标题栏。
 

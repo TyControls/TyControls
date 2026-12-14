@@ -129,6 +129,11 @@ begin
   Result := (f <> nil) and not (csDestroying in f.ComponentState) and f.WindowInactive;
 end;
 
+function TTyCustomTitleBar.TitleBarInactive: Boolean;
+begin
+  Result := tysInactive in CurrentStates;
+end;
+
 function TTyCustomTitleBar.CurrentStates: TTyStateSet;
 begin
   Result := inherited CurrentStates;

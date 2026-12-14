@@ -1562,6 +1562,12 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
+    '   window. Hovered or open they look as in an active one: these restate the colour, which' + LineEnding +
+    '   the base layer''s :hover / :active would otherwise lose to :inactive here. */' + LineEnding +
+    'TyMenuItem.on-titlebar:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { color: var(--on-accent); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -3301,6 +3307,12 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
+    '   window. Hovered or open they look as in an active one: these restate the colour, which' + LineEnding +
+    '   the base layer''s :hover / :active would otherwise lose to :inactive here. */' + LineEnding +
+    'TyMenuItem.on-titlebar:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { color: var(--on-accent); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -4007,6 +4019,12 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
+    '   window. Hovered or open they look as in an active one: these restate the colour, which' + LineEnding +
+    '   the base layer''s :hover / :active would otherwise lose to :inactive here. */' + LineEnding +
+    'TyMenuItem.on-titlebar:inactive { color: var(--muted); }' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { color: var(--on-accent); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -4329,6 +4347,12 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
+    '   window. Hovered or open they look as in an active one: these restate the colour, which' + LineEnding +
+    '   the base layer''s :hover / :active would otherwise lose to :inactive here. */' + LineEnding +
+    'TyMenuItem.on-titlebar:inactive { color: var(--caption-ink); }' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { color: var(--on-accent); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -5878,6 +5902,12 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
+    '   window. Hovered or open they look as in an active one: these restate the colour, which' + LineEnding +
+    '   the base layer''s :hover / :active would otherwise lose to :inactive here. */' + LineEnding +
+    'TyMenuItem.on-titlebar:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { color: var(--on-accent); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -6176,6 +6206,12 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
+    '   window. Hovered or open they look as in an active one: these restate the colour, which' + LineEnding +
+    '   the base layer''s :hover / :active would otherwise lose to :inactive here. */' + LineEnding +
+    'TyMenuItem.on-titlebar:inactive { color: var(--caption-ink-inactive); }' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { color: var(--on-accent); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -6504,6 +6540,12 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
+    '   window. Hovered or open they look as in an active one: these restate the colour, which' + LineEnding +
+    '   the base layer''s :hover / :active would otherwise lose to :inactive here. */' + LineEnding +
+    'TyMenuItem.on-titlebar:inactive { color: var(--ink-dim); }' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { color: var(--on-accent); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +

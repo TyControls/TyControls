@@ -3696,7 +3696,7 @@ var
   R, CellRect, CapRect: TRect;
   i, cellL, cellW, padL: Integer;
   CellStates: TTyStateSet;
-  rtl: Boolean;
+  rtl, inactive: Boolean;
 begin
   P := TTyPainter.Create;
   try
@@ -3710,6 +3710,7 @@ begin
     S := CurrentStyle;
     DrawFrame(P, R, S);
 
+    inactive := TyTitleBarInactive(Self);
     for i := 0 to TopCount - 1 do
     begin
       cellL := TopLeft(i, APPI);
@@ -3723,12 +3724,18 @@ begin
         would otherwise invite exactly that click. }
       if not TopEnabled(i) then
         Include(CellStates, tysDisabled)
-      else if i = FOpenIndex then
-        Include(CellStates, tysActive)
-      else if i = FHotIndex then
-        Include(CellStates, tysHover)
       else
-        Include(CellStates, tysNormal);
+      begin
+        { #577: dimmed with the title bar it sits in while the window is inactive; hover and
+          open come after it in the tier order, so they still win. }
+        if inactive then Include(CellStates, tysInactive);
+        if i = FOpenIndex then
+          Include(CellStates, tysActive)
+        else if i = FHotIndex then
+          Include(CellStates, tysHover)
+        else if not inactive then
+          Include(CellStates, tysNormal);
+      end;
       CellStyle := TopItemStyle(CellStates);
 
       CellRect := Types.Rect(R.Left + cellL, R.Top, R.Left + cellL + cellW, R.Bottom);

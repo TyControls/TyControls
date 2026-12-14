@@ -908,13 +908,15 @@ A control computes its current state set on every repaint:
 - `inactive`: the window it is in has been deactivated (the user switched to another window). Only window-level parts
   carry it (`TyForm`, `TyTitleBar` and the caption buttons); a form that was never activated (in the designer, painted
   offscreen) is not inactive. Every title bar of a form follows it, secondary bars included; other controls placed on a
-  bar (a menu bar, tabs) do not. A `TTyForm` embedded in another form follows the top-level `TTyForm` it sits in, and is
+  bar (tabs and the like) do not, with one exception: the top-level cells of a menu bar in a title bar carry `:inactive`
+  with that bar, selector `TyMenuItem.on-titlebar:inactive` (a menu bar on no title bar never does). A `TTyForm` embedded in another form follows the top-level `TTyForm` it sits in, and is
   never inactive when that one is a plain `TForm`. Disabled wins: a window that is both disabled and deactivated carries
   `disabled` only. The built-in skins that mimic an operating system (win10, win11, macos, adwaita, breeze, ubuntu,
-  fluent) dim the caption text and the caption button glyphs of an inactive window (win10, adwaita, breeze and ubuntu
-  take the colour from the token `--caption-ink-inactive`, see §3.3); the other themes have no such rule and look as
-  before. In a theme
-  of your own: `TyTitleBar:inactive { color: #8A8A8A; }` and `TyCaptionButton:inactive { color: #8A8A8A; }`.
+  fluent) dim the caption text, the caption button glyphs and the text of a menu bar in the title bar of an inactive
+  window (win10, adwaita, breeze and ubuntu take the colour from the token `--caption-ink-inactive`, see §3.3); the
+  other themes have no such rule and look as before. In a theme of your own: `TyTitleBar:inactive { color: #8A8A8A; }`,
+  `TyCaptionButton:inactive { color: #8A8A8A; }` and `TyMenuItem.on-titlebar:inactive { color: #8A8A8A; }` (give the
+  menu item's `:hover` / `:active` rules a `color` so a hovered or open item keeps its active look).
   `TyForm:inactive` works too, but it makes the form repaint its background on every window switch; usually only the
   title bar is styled.
 

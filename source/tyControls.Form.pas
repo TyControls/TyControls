@@ -134,7 +134,7 @@ type
       tcaNone     — do nothing. }
   TTyCaptionAction = (tcaMaximize, tcaRollUp, tcaNone);
 
-  TTyCustomTitleBar = class(TTyCustomControl, ITyTitleBarTag)
+  TTyCustomTitleBar = class(TTyCustomControl, ITyTitleBarTag, ITyTitleBarState)
   private
     FCaption: TCaption;
     { #485. The bar shows its form's Caption (LCL's ParentFont idiom): True until a Caption of
@@ -179,6 +179,9 @@ type
     { #567: the TTyForm this bar belongs to (FBarHost, else FPrimaryForm) is an inactive window.
       False for a bar on no TTyForm. Its caption buttons ask it too. }
     function FormWindowInactive: Boolean;
+    { #577, ITyTitleBarState: the bar resolves :inactive (CurrentStates), asked by the controls
+      in it (a menu bar's items, TyTitleBarInactive). }
+    function TitleBarInactive: Boolean;
     procedure SetAutoSecondary(AValue: Boolean);
     function GetSecondary: Boolean;
     function ActionBar: TTyCustomTitleBar;

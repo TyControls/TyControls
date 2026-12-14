@@ -852,12 +852,16 @@ TyEdit:focus, TyComboBox:focus { ... }   /* 逗号列表:同一组声明注册�
   (如 `TyListViewItem`、`TyCalendarCell`、`TyGridCell`、`TySegmentedItem`),而不是控件整体的瞬时状态。
 - `inactive`:所在的窗口已失去激活(用户切到了别的窗口)。只有窗口一级的部件会带上它
   (`TyForm`、`TyTitleBar` 和标题栏按钮);从没激活过的窗体(设计器里、离屏绘制)不算 inactive。
-  窗体里所有的标题栏(含副标题栏)都跟着它的窗体走;标题栏上放的其他控件(菜单栏、页签等)不带。
+  窗体里所有的标题栏(含副标题栏)都跟着它的窗体走;标题栏上放的其他控件(页签等)不带，只有一个例外:
+  标题栏里的菜单栏，它的顶层单元格跟着所在的标题栏带上 `:inactive`,选择器是
+  `TyMenuItem.on-titlebar:inactive`(不在标题栏里的菜单栏永远不带)。
   嵌在别的窗体里的 `TTyForm` 跟着它所在的顶层 `TTyForm` 走,顶层是普通 `TForm` 时永远不算 inactive。
   禁用优先:又禁用又失去激活的窗口只带 `disabled`。仿操作系统的内置皮肤(win10、win11、macos、
-  adwaita、breeze、ubuntu、fluent)把失去激活的标题文字和标题栏按钮的图标调暗(win10、adwaita、breeze、
+  adwaita、breeze、ubuntu、fluent)把失去激活的标题文字、标题栏按钮的图标和标题栏里菜单栏的文字调暗(win10、adwaita、breeze、
   ubuntu 用的颜色是令牌 `--caption-ink-inactive`,见 §3.3),别的主题不写这条,看上去和以前一样。
-  自己的主题里这样写:`TyTitleBar:inactive { color: #8A8A8A; }`、`TyCaptionButton:inactive { color: #8A8A8A; }`;
+  自己的主题里这样写:`TyTitleBar:inactive { color: #8A8A8A; }`、`TyCaptionButton:inactive { color: #8A8A8A; }`、
+  `TyMenuItem.on-titlebar:inactive { color: #8A8A8A; }`(菜单项的 `:hover` / `:active` 规则要写上 `color`,
+  悬停和展开的项才保持激活时的样子);
   `TyForm:inactive` 也能写,但它会让窗体在每次切换窗口时重画背景,一般只调标题栏。
 
 多个状态可同时成立(如鼠标悬停在已聚焦的按钮上 = hover + focus)。

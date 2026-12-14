@@ -2528,6 +2528,24 @@ procedure TTyForm.WindowActiveChanged;
     end;
   end;
 
+  { #577: the menu bars in a title bar dim with it. They are windowed children the bar's own
+    Invalidate does not reach; nothing else in the bar takes part, so nothing else repaints. }
+  procedure InvalidateMenuBars(AParent: TWinControl);
+  var
+    j: Integer;
+    c: TControl;
+  begin
+    for j := 0 to AParent.ControlCount - 1 do
+    begin
+      c := AParent.Controls[j];
+      if csDestroying in c.ComponentState then Continue;
+      if c is TTyCustomMenuBar then
+        c.Invalidate
+      else if c is TWinControl then
+        InvalidateMenuBars(TWinControl(c));
+    end;
+  end;
+
 var
   i: Integer;
   bar: TTyCustomTitleBar;
@@ -2548,6 +2566,7 @@ begin
       if bar.MinButton <> nil then bar.MinButton.Invalidate;
       if bar.MaxButton <> nil then bar.MaxButton.Invalidate;
       if bar.CloseButton <> nil then bar.CloseButton.Invalidate;
+      InvalidateMenuBars(bar);
     end;
   TellEmbedded(Self);
 end;
