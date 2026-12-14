@@ -51,6 +51,7 @@ type
   TTreeParityAccess = class(TTyTreeView)
   public
     procedure XMouseDown(ABtn: TMouseButton; AShift: TShiftState; X, Y: Integer);
+    function XWheel(ADelta: Integer): Boolean;
   end;
 
   { ---------------------------------------------------------------------------
@@ -119,8 +120,15 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    { ScrollBars = ssNone leaves a tall tree with no bars and no offset }
+    { ScrollBars = ssNone leaves a tall tree with no bars }
     procedure TestScrollBarsNoneSuppressesBothBars;
+    { #559: a bar that may not show does not stop the content moving that way }
+    procedure TestWithNoBarsTheTreeStillScrollsToANode;
+    procedure TestWithNoBarsScrolledTopHasTheSameRange;
+    procedure TestWithNoBarsTheWheelScrolls;
+    procedure TestWithNoHorizontalBarTheTreeStillScrollsSideways;
+    { ... and the offsets are still held to the content with no bar to hold them }
+    procedure TestWithNoBarsContentThatFitsComesBack;
     { ssHorizontal forbids the vertical bar even when the content overflows }
     procedure TestScrollBarsHorizontalForbidsVerticalBar;
     { #559: and the bar that may not show takes no room from the other one }
@@ -293,6 +301,11 @@ procedure TTreeParityAccess.XMouseDown(ABtn: TMouseButton; AShift: TShiftState;
   X, Y: Integer);
 begin
   MouseDown(ABtn, AShift, X, Y);
+end;
+
+function TTreeParityAccess.XWheel(ADelta: Integer): Boolean;
+begin
+  Result := DoMouseWheel([], ADelta, Point(10, 10));
 end;
 
 { ── TTreeParityNameTest ──────────────────────────────────────────────────── }
@@ -589,7 +602,118 @@ begin
   FT.ScrollBars := ssNone;
   AssertFalse('ssNone: no vertical bar',   FT.VScroll.Visible);
   AssertFalse('ssNone: no horizontal bar', FT.HScroll.Visible);
-  AssertEquals('and the viewport is pinned at the top', 0, FT.OffsetY);
+  AssertEquals('and nothing has scrolled yet', 0, FT.OffsetY);
+end;
+
+{ #559. ScrollBars says which bars may show. It also kept the tree from moving at all in a
+  direction whose bar may not show: every pass over the bars put that offset back to 0, so the
+  row the keyboard went to stayed out of sight. LCL's tree scrolls with its bars hidden
+  (treeview.inc, SetScrolledTop asks GetMaxScrollTop and nothing else). What "as far as it
+  goes" is, is taken from the same tree with its bars allowed. }
+procedure TTreeParityBehaviourTest.TestWithNoBarsTheTreeStillScrollsToANode;
+var
+  withBar: Integer;
+begin
+  FT.SetBounds(0, 0, 200, 40);   { 10 rows x 18 = 180 > 40 }
+  FT.ScrollIntoView(FN[9]);
+  withBar := FT.ScrolledTop;
+  AssertTrue('the fixture scrolls', withBar > 0);
+  FT.ScrolledTop := 0;
+  FT.ScrollBars := ssNone;
+  FT.ScrollIntoView(FN[9]);
+  AssertFalse('still no vertical bar', FT.VScroll.Visible);
+  AssertEquals('as far as with the bar shown', withBar, FT.ScrolledTop);
+  AssertTrue('and the last row is the bottom one', FT.BottomItem = FN[9]);
+  FT.ScrollBars := ssHorizontal;   { forbids the vertical bar the same way }
+  AssertEquals('another ScrollBars leaves the view where it is', withBar, FT.ScrolledTop);
+  FT.ScrollIntoView(FN[0]);
+  AssertEquals('and back to the first row', 0, FT.ScrolledTop);
+end;
+
+procedure TTreeParityBehaviourTest.TestWithNoBarsScrolledTopHasTheSameRange;
+var
+  withBar: Integer;
+begin
+  FT.SetBounds(0, 0, 200, 40);
+  FT.ScrolledTop := 100000;
+  withBar := FT.ScrolledTop;
+  AssertTrue('the fixture scrolls', withBar >= 54);
+  FT.ScrolledTop := 0;
+  FT.ScrollBars := ssNone;
+  FT.ScrolledTop := 100000;
+  AssertEquals('the same end as with the bar shown', withBar, FT.ScrolledTop);
+  FT.ScrolledTop := 54;
+  AssertEquals('a place in between is kept', 54, FT.ScrolledTop);
+  AssertTrue('and row 3 is the top one', FT.TopItem = FN[3]);
+end;
+
+procedure TTreeParityBehaviourTest.TestWithNoBarsTheWheelScrolls;
+var
+  withBar: Integer;
+begin
+  FT.SetBounds(0, 0, 200, 40);
+  FT.ScrolledTop := 100000;
+  withBar := FT.ScrolledTop;
+  AssertTrue('the fixture: less than three notches to the end',
+    (withBar > 2 * 54) and (withBar < 3 * 54));
+  FT.ScrolledTop := 0;
+  FT.ScrollBars := ssNone;
+  AssertTrue('the wheel is taken', FT.XWheel(-120));
+  AssertEquals('one notch down, three rows', 3 * 18, FT.ScrolledTop);
+  FT.XWheel(-120);
+  FT.XWheel(-120);
+  AssertEquals('and it stops where the content does', withBar, FT.ScrolledTop);
+  FT.XWheel(120);
+  FT.XWheel(120);
+  FT.XWheel(120);
+  AssertEquals('and up again, to the top and no further', 0, FT.ScrolledTop);
+end;
+
+procedure TTreeParityBehaviourTest.TestWithNoHorizontalBarTheTreeStillScrollsSideways;
+var
+  c: TTyColumn;
+  withBar: Integer;
+begin
+  FT.SetBounds(0, 0, 200, 300);   { every row fits: nothing to scroll down }
+  c := FT.Header.Columns.Add as TTyColumn;
+  c.Width := 400;
+  AssertEquals('the fixture: content twice as wide as the tree', 400, FT.RangeX);
+  FT.ScrolledLeft := 100000;
+  withBar := FT.ScrolledLeft;
+  AssertTrue('and with its bar it scrolls sideways', FT.HScroll.Visible);
+  { said as a number, not only as "the same as with the bar": a tree that holds neither end
+    agrees with itself }
+  AssertEquals('as far as the content is wider than the tree', 400 - FT.ClientWidth, withBar);
+  FT.ScrolledLeft := 0;
+  FT.ScrollBars := ssVertical;
+  AssertFalse('no horizontal bar', FT.HScroll.Visible);
+  FT.ScrolledLeft := 100000;
+  AssertEquals('the same end as with the bar shown', withBar, FT.ScrolledLeft);
+  FT.ScrolledLeft := 60;
+  AssertEquals('a place in between is kept', 60, FT.ScrolledLeft);
+  FT.ScrollBars := ssNone;
+  AssertEquals('another ScrollBars leaves the view where it is', 60, FT.ScrolledLeft);
+end;
+
+{ The bars used to be what held the offsets to the content. With none showing, the tree does
+  it itself: content that has come to fit is shown from its start. }
+procedure TTreeParityBehaviourTest.TestWithNoBarsContentThatFitsComesBack;
+var
+  c: TTyColumn;
+begin
+  FT.ScrollBars := ssNone;
+  FT.SetBounds(0, 0, 200, 40);
+  c := FT.Header.Columns.Add as TTyColumn;
+  c.Width := 400;
+  FT.ScrolledTop := 100000;
+  FT.ScrolledLeft := 100000;
+  AssertTrue('the fixture: scrolled both ways', (FT.ScrolledTop > 0) and (FT.ScrolledLeft > 0));
+  FT.SetBounds(0, 0, 200, 300);   { now every row fits }
+  AssertEquals('rows that fit start at the top', 0, FT.ScrolledTop);
+  AssertTrue('the width is as it was, so that way stays scrolled', FT.ScrolledLeft > 0);
+  c.Width := 150;                 { and now the column fits too }
+  AssertEquals('a column that fits starts at the left', 0, FT.ScrolledLeft);
+  AssertFalse('all of it with no bar', FT.VScroll.Visible or FT.HScroll.Visible);
 end;
 
 procedure TTreeParityBehaviourTest.TestScrollBarsHorizontalForbidsVerticalBar;
