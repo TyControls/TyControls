@@ -166,9 +166,6 @@ type
     { #564. The Color the form's theme gave the bar last (TTyForm.ThemeChromeColors; clNone:
       none). Derived, so not written to a form file by a descendant that publishes Color. }
     FChromeColor: TColor;
-    { #565. Set at the end of the constructor: the height the constructor gives the bar is not
-      the user's. }
-    FHeightPinArmed: Boolean;
     { #565. The bar's height is the form's TitleHeight: the primary, top-aligned bar of a TTyForm. }
     function HeightIsTheForms: Boolean;
     { #565. Height is written only when it is not derived from the theme: a bar that is not its
@@ -347,9 +344,10 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    { #565. In the designer, a new height given to the form's primary top bar -- the Object
-      Inspector, a drag of its edge -- pins the form's TitleHeight to it. Not while anything is
-      being read, not in a DPI pass, not when the form itself sets the height. }
+    { #565. In the designer the form's primary top bar keeps the form's TitleHeight -- the
+      theme's, or the pinned one: a height given to the bar itself (the Object Inspector, a drag
+      of its edge, a palette drop) goes back to it. Pin with the form's TitleHeight. Not while
+      anything is being read, not in a DPI pass, not when the form itself sets the height. }
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
     function GetStyleTypeKey: string; override;
     { #9. The built-in window menu -- Restore, Minimize, Maximize, a separator, Close --
@@ -1175,7 +1173,8 @@ type
     property MenuBar: TTyCustomMenuBar read FMenuBar write SetMenuBar;
     { Title-bar height. Unset, it follows the density axis (classic 32 / modern --control-height,
       applied by ApplyChromeTheme); an explicit value pins it. Streamed only when explicitly set
-      (stored FTitleHeightExplicit) so a density-driven height is never baked into the .lfm. }
+      (stored FTitleHeightExplicit) so a density-driven height is never baked into the .lfm.
+      0 (or less) un-pins it: the height follows the theme again and is not stored (#565). }
     property TitleHeight: Integer read GetTitleHeight write SetTitleHeight stored FTitleHeightExplicit;
     { Whether the window can be edge-resized. Default True (the borderless window is
       resizable — the fix for the long-standing "no TTyForm could resize" bug). Setting

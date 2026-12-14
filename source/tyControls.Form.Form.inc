@@ -1271,6 +1271,24 @@ end;
 procedure TTyForm.SetTitleHeight(AValue: Integer);
 var ppi: Integer;
 begin
+  if AValue <= 0 then
+  begin
+    { #565: 0 (or less) un-pins: the height follows the theme again and is not stored. }
+    FTitleHeightExplicit := False;
+    FTitleHeightLogical := 0;
+    if (FTitleBar <> nil) and ([csLoading, csDestroying] * ComponentState = [])
+       and (not TyFormIsDesigning(Self) or FTitleBar.HeightIsTheForms) then
+    begin
+      FSettingBarHeight := True;
+      try
+        FTitleBar.Height := MulDiv(TyTitleBarHeightFor(ActiveController),
+          FTitleBar.Font.PixelsPerInch, 96);
+      finally
+        FSettingBarHeight := False;
+      end;
+    end;
+    Exit;
+  end;
   FTitleHeightExplicit := True;   // an explicit set (code/.lfm) pins the height, overriding the density metric
   { a6256. Remember the pin in LOGICAL px so a later monitor crossing can DERIVE the device
     height from it (see TyTitleBarDeviceHeight) instead of multiplying the running value.

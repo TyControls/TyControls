@@ -55,7 +55,6 @@ begin
     exist. The TTyForm-side method is design-time/nil guarded. }
   if (AOwner is TTyForm) and (TTyForm(AOwner).TitleBar = Self) then
     TTyForm(AOwner).WireTitleBarButtons;
-  FHeightPinArmed := True;   // #565: from here on a new height in the designer is the user's
 end;
 
 destructor TTyCustomTitleBar.Destroy;
@@ -89,19 +88,25 @@ begin
 end;
 
 procedure TTyCustomTitleBar.SetBounds(ALeft, ATop, AWidth, AHeight: Integer);
-var
-  pin: Boolean;
 begin
-  { What counts as the user's: a different height, in the designer, on the bar whose height is
-    the form's, with nothing being read or freed, outside a DPI pass (LCL scales the bar there)
-    and not from the form's own derive (FSettingBarHeight) -- nor from this constructor. }
-  pin := FHeightPinArmed and (AHeight <> Height) and (csDesigning in ComponentState)
-    and ([csLoading, csDestroying] * ComponentState = []) and not InDpiAdjust
-    and HeightIsTheForms and not FPrimaryForm.FSettingBarHeight
-    and ([csLoading, csDestroying] * FPrimaryForm.ComponentState = []);
+  { #565. In the designer the height of the bar whose height is the form's IS the form's
+    TitleHeight, as at run time: the theme's (density, PPI) while TitleHeight is not explicit,
+    the pinned one when it is. A height typed or dragged on the bar -- or drawn when it is
+    dropped from the palette, or given by AutoSize or an Undo -- goes back to it, as the width of
+    an alTop control goes back to its parent's; pinning is done with the form's TitleHeight. Not
+    while anything is read or freed, not in a DPI pass (LCL scales the bar there), not when the
+    form itself sets the height (FSettingBarHeight). }
+  if (csDesigning in ComponentState) and HeightIsTheForms
+     and ([csLoading, csDestroying] * ComponentState = []) and not InDpiAdjust
+     and not FPrimaryForm.FSettingBarHeight
+     and ([csLoading, csDestroying] * FPrimaryForm.ComponentState = []) then
+  begin
+    if FPrimaryForm.FTitleHeightExplicit then
+      AHeight := Height   // the pin stands
+    else
+      AHeight := MulDiv(TyTitleBarHeightFor(FPrimaryForm.ActiveController), Font.PixelsPerInch, 96);
+  end;
   inherited SetBounds(ALeft, ATop, AWidth, AHeight);
-  if pin and (FPrimaryForm <> nil) and (Height = AHeight) then
-    FPrimaryForm.SetTitleHeight(Height);
 end;
 
 function TTyCustomTitleBar.ColorIsStored: Boolean;

@@ -539,7 +539,10 @@ begin
   f.ForceDesigning;
   f.MarkDesignInstance;
   bar := f.MakeTitleBar;
-  bar.Height := DesignedHeight;
+  { #565: the designed height is the form's TitleHeight (a height given to the bar itself goes
+    back to it in the designer) }
+  f.TitleHeight := DesignedHeight;
+  AssertEquals('setup: pinned', DesignedHeight, bar.Height);
 
   // Lazarus keeps csDesignInstance but clears the root's csDesigning while setting Parent.
   f.ForceDesigning(False);

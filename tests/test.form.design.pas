@@ -9,8 +9,9 @@ unit test.form.design;
   never touched (plain LCL controls are themed by TTyNativeStyler).
   #562 -- the designer paints the themed background, never over a windowed child (their bounds
   are cut out of the clip first), and TyFormDesignBackground := False takes it back.
-  #565 -- the title bar has its run-time height in the designer, the derived height is not
-  written, and a height the user gives the bar there pins the form's TitleHeight.
+  #565 -- the title bar has its run-time height in the designer and the derived height is not
+  written; a height given to the bar itself goes back to the form's TitleHeight, which alone pins
+  it (TitleHeight := 0 un-pins).
 
   Every test names the change it is red for. }
 
@@ -47,7 +48,9 @@ type
     { #565 }
     procedure TestTheBarHasItsRunTimeHeightInTheDesigner;
     procedure TestAPinnedTitleHeightIsWrittenAndReadBack;
-    procedure TestSizingTheBarInTheDesignerPinsIt;
+    procedure TestSizingTheBarInTheDesignerSnapsBack;
+    procedure TestAPaletteDropIsNotAPin;
+    procedure TestTitleHeightZeroFollowsTheThemeAgain;
     procedure TestAnOldFormFileHeightIsNotAPin;
     procedure TestOtherBarsWriteTheirHeightAsBefore;
     { #568 }
@@ -172,6 +175,7 @@ function NewForm(AW: Integer = 300; AH: Integer = 200): TDesignForm;
 begin
   Result := TDesignForm.CreateNew(nil);
   Result.Name := 'DesignForm1';
+  Result.Font.PixelsPerInch := 96;   // the bar heights below are literal 96-PPI values
   Result.SetBounds(0, 0, AW, AH);
 end;
 
@@ -961,13 +965,14 @@ begin
     f.ForceDesigning;
     bar := f.MakeTitleBar;
     f.Controller := ctl;
-    AssertEquals('the density height in the designer', MulDiv(40, bar.Font.PixelsPerInch, 96), bar.Height);
+    AssertEquals('setup: 96 PPI', 96, bar.Font.PixelsPerInch);
+    AssertEquals('the density height in the designer', 40, bar.Height);
     s := Dump(f);
     AssertFalse('no Height for the bar: ' + PropLine(s, 'Bar1', 'Height'), HasProp(s, 'Bar1', 'Height'));
     AssertFalse('no TitleHeight for the form', HasProp(s, '', 'TitleHeight'));
     // the theme moves: so does the bar, still unwritten
     ctl.LoadThemeCssAdditive(':root { --titlebar-height: 44px; }');
-    AssertEquals('follows the theme', MulDiv(44, bar.Font.PixelsPerInch, 96), bar.Height);
+    AssertEquals('follows the theme', 44, bar.Height);
     AssertFalse('still no Height', HasProp(Dump(f), 'Bar1', 'Height'));
   finally
     f.Free;
@@ -1005,32 +1010,106 @@ begin
   end;
 end;
 
-procedure TFormDesignTest.TestSizingTheBarInTheDesignerPinsIt;
+procedure TFormDesignTest.TestSizingTheBarInTheDesignerSnapsBack;
 var
   f: TDesignForm;
   bar: TTyTitleBar;
   ctl: TTyStyleController;
   s: string;
 begin
-  // Red when a height the user gives the bar in the designer is not a pin: the next theme
-  // re-apply puts the derived height back, and nothing is written.
+  // Red when a height given to the bar itself in the designer pins the form's TitleHeight (the
+  // pin-on-resize of Task 5): the bar's height IS the form's TitleHeight -- typed or dragged on
+  // the bar it goes back to the theme's, as the width of an alTop control goes back to its
+  // parent's; pinning is the form's TitleHeight.
   ctl := ModernController;
   f := NewForm;
   try
     f.ForceDesigning;
     bar := f.MakeTitleBar;
     f.Controller := ctl;
-    AssertEquals('setup: derived', MulDiv(40, bar.Font.PixelsPerInch, 96), bar.Height);
+    AssertEquals('setup: 96 PPI', 96, bar.Font.PixelsPerInch);
+    AssertEquals('setup: derived', 40, bar.Height);
     bar.Height := 60;   // the Object Inspector, or a drag of its edge
-    AssertEquals('pinned: TitleHeight', 60, f.TitleHeight);
-    ctl.LoadThemeCssAdditive(':root { --titlebar-height: 44px; }');
-    AssertEquals('survives a theme switch', 60, bar.Height);
+    AssertEquals('back to the derived height', 40, bar.Height);
     s := Dump(f);
-    AssertEquals('written as a pin', 'TitleHeight = 60', PropLine(s, '', 'TitleHeight'));
-    AssertEquals('the bar''s Height written', 'Height = 60', PropLine(s, 'Bar1', 'Height'));
+    AssertFalse('TitleHeight not explicit: ' + PropLine(s, '', 'TitleHeight'), HasProp(s, '', 'TitleHeight'));
+    AssertFalse('no Height for the bar', HasProp(s, 'Bar1', 'Height'));
+    ctl.LoadThemeCssAdditive(':root { --titlebar-height: 44px; }');
+    AssertEquals('still follows the theme', 44, bar.Height);
+    // pinned with the form's TitleHeight: a height given to the bar does not move the pin
+    f.TitleHeight := 50;
+    bar.Height := 70;
+    AssertEquals('the pin stands', 50, bar.Height);
+    AssertEquals('TitleHeight', 50, f.TitleHeight);
   finally
     f.Free;
     ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAPaletteDropIsNotAPin;
+var
+  f: TDesignForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  s: string;
+begin
+  // Red when the rectangle drawn to drop the bar from the palette pins its height: the IDE
+  // creates the bar (which the form takes as its title bar), parents it, then gives it the
+  // drawn bounds (customformeditor.pp, SetBounds after the auto-association).
+  ctl := ModernController;
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    f.Controller := ctl;
+    bar := TTyTitleBar.Create(f);
+    bar.Name := 'Bar1';
+    bar.Parent := f;
+    AssertTrue('setup: the form took it', f.TitleBar = bar);
+    bar.SetBounds(10, 10, 200, 60);
+    AssertEquals('the derived height, not the drawn one', 40, bar.Height);
+    s := Dump(f);
+    AssertFalse('not pinned: ' + PropLine(s, '', 'TitleHeight'), HasProp(s, '', 'TitleHeight'));
+    AssertFalse('no Height for the bar', HasProp(s, 'Bar1', 'Height'));
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestTitleHeightZeroFollowsTheThemeAgain;
+var
+  f: TDesignForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  designing: Boolean;
+  s: string;
+begin
+  // Red when an explicit TitleHeight cannot be taken back: nothing made it follow the theme
+  // again, and TitleHeight := 0 gave the bar a height of 0.
+  for designing := False to True do
+  begin
+    ctl := ModernController;
+    f := NewForm;
+    try
+      if designing then f.ForceDesigning;
+      bar := f.MakeTitleBar;
+      f.Controller := ctl;
+      f.TitleHeight := 50;
+      AssertEquals('setup: pinned', 'TitleHeight = 50', PropLine(Dump(f), '', 'TitleHeight'));
+      f.TitleHeight := 0;
+      AssertEquals('0: the derived height again, designing=' + BoolToStr(designing, True), 40, bar.Height);
+      s := Dump(f);
+      AssertFalse('nothing stored: ' + PropLine(s, '', 'TitleHeight'), HasProp(s, '', 'TitleHeight'));
+      AssertFalse('no Height for the bar', HasProp(s, 'Bar1', 'Height'));
+      ctl.LoadThemeCssAdditive(':root { --titlebar-height: 44px; }');
+      AssertEquals('follows the theme again', 44, bar.Height);
+      f.TitleHeight := -1;   // as 0
+      AssertEquals('a negative value is 0', 44, bar.Height);
+    finally
+      f.Free;
+      ctl.Free;
+    end;
   end;
 end;
 
@@ -1066,12 +1145,14 @@ begin
   begin
     f := TDesignForm.CreateNew(nil);
     try
+      f.Font.PixelsPerInch := 96;
       if designing then f.ForceDesigning;
       ReadInto(f, cOldBarLfm);
       AssertNotNull('the bar read', f.TitleBar);
+      AssertEquals('setup: 96 PPI', 96, f.TitleBar.Font.PixelsPerInch);
       { the modern density pack's --titlebar-height is 48 }
       AssertEquals('the density height, designing=' + BoolToStr(designing, True),
-        MulDiv(48, f.TitleBar.Font.PixelsPerInch, 96), f.TitleBar.Height);
+        48, f.TitleBar.Height);
       AssertFalse('not pinned: no TitleHeight written', HasProp(Dump(f), '', 'TitleHeight'));
     finally
       f.Free;
