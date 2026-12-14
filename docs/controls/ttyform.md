@@ -88,6 +88,7 @@ TTyChromeEngine（由 TTyForm 拥有/释放）     // 与窗体无关的窗口�
 | `Controller` | `TTyCustomStyleController` | `nil` | 窗体用的样式控制器。不设也行：嵌在别的控件里时用宿主的，否则用全局的 `TyDefaultController`。窗体上没设控制器的控件跟着窗体走。见 §7。 |
 | `StyleClass` | `string` | `''` | 窗体的变体，空格分隔，和控件的 `StyleClass` 一样：写 `'tool'`，主题里的 `TyForm.tool { }` 就对这个窗体生效。见 §7。 |
 | `StyleOverride` | `string` | `''` | 只给这个窗体的样式声明，叠在主题之上。见 §8「运行时按窗覆盖」。 |
+| `ThemedColor` | `Boolean` | `True` | 窗体的 `Color` 归主题管（`True`）还是归你管（`False`）。给 `Color` 赋值它自动变 `False`；`False` 时 `Color` 照常写进 `.lfm`。只影响放在窗体上的普通 LCL 控件，窗体画的背景始终来自主题。见 §7「窗体的 `Color`」。 |
 | `TitleHeight` | `Integer` | 跟主题 | 主标题栏的高度（逻辑像素）。不设时跟主题和密度走（经典密度 32，现代密度取 `--titlebar-height`），这个高度不写进 `.lfm`。设成大于 0 的数就固定下来，写进 `.lfm`，换主题也不变；设成 0（或负数）又跟主题走。见 §6「标题栏高度」。 |
 | `BorderIcons` | `TBorderIcons` | `[biSystemMenu, biMinimize, biMaximize]` | 决定窗口**提供**哪些标题栏按钮：`biSystemMenu`→关闭、`biMinimize`→最小化、`biMaximize`→最大化（仅当 `Resizable`）。变更时即时同步到关联的标题栏。标题栏自己的 `ShowMinimize`/`ShowMaximize`/`ShowClose` 是另一道门：按钮只在两边都允许时显示，这里的同步不覆盖它们。 |
 | `Resizable` | `Boolean` | `True` | 是否允许边缘拖拽缩放；同时门控最大化按钮（`False` 时即使含 `biMaximize` 也隐藏最大化）。 |
@@ -255,11 +256,12 @@ TyCaptionButton:inactive { color: #8A8A8A; }
 
 窗体画的背景是主题给的，LCL 的 `Color` 另外跟着它走，放在窗体上的普通 LCL 控件（`ParentColor = True` 时）就不会露出系统灰：
 
-- 主题背景是纯色时，`Color` 就是这个颜色；是渐变或图片时，取窗体中心那一点的颜色。
-- 只在 `Color` 还是 `clDefault`、或者还是主题上次给的颜色时才跟。你在代码里或 `.lfm` 里设过的 `Color` 归你：保留，照常写进 `.lfm`。主题给的颜色不写进 `.lfm`。
-- 把 `Color` 设回 `clDefault`，马上又是主题的颜色。
-- 主题给窗体的规则里没有背景时，主题给过的颜色退回 `clDefault`。
+- 主题背景是纯色时，`Color` 就是这个颜色；是渐变时，取窗体中心那一点的颜色；是图片或者主题没给窗体背景时，`Color` 是 `clDefault`。
+- 颜色归谁管由 `ThemedColor` 说了算，用法和 LCL 的 `ParentColor` 一样。默认 `True`：`Color` 是主题的，换主题跟着变，不写进 `.lfm`。
+- 给 `Color` 赋值（代码里或对象检查器里），`ThemedColor` 自动变成 `False`：这个颜色归你，换主题也不动，`Color` 和 `ThemedColor = False` 一起写进 `.lfm`。赋的值恰好和主题的颜色一样也算你的。
+- 把 `Color` 设回 `clDefault`，或者把 `ThemedColor` 设回 `True`，马上又是主题的颜色。
 - 设计器里也是这条规则。
+- 3.x 的设计器会把当时主题的底色写进 `.lfm`（窗体设了 `Controller` 时）。这样的 `.lfm` 里只有 `Color`、没有 `ThemedColor = False`，读进来时按主题的颜色走，和 3.x 运行时的表现一样；下次保存这一行就没有了。真想保留 `.lfm` 里的颜色，把 `ThemedColor` 设成 `False`。
 
 **想让窗体固定一个颜色**，最好写在样式里，背景和 `Color` 就都是它：
 
@@ -269,7 +271,7 @@ Form1.StyleOverride := 'background: #F4F1EA;';
 
 只设 `Color` 不够：窗体画的仍是主题背景，`Color` 只影响放在上面的普通 LCL 控件。
 
-**透出窗体背景的普通控件。** `TGroupBox`、`ParentBackground = True` 的面板、复选框这类控件，`ParentColor = True` 时画的是父控件的背景。LCL 给它们的父控件设 `Color` 时会顺手关掉 `ParentBackground`；主题化的 `TTyForm` 给自己设颜色时不会，所以它们透出的是窗体真正画出来的渐变或图片，不是一块平色。运行时和设计器里都是这样。你自己设过 `Color` 的窗体，照 LCL 原来的规矩。
+**透出窗体背景的普通控件。** `TGroupBox`、`ParentBackground = True` 的面板、复选框这类控件，`ParentColor = True` 时画的是父控件的背景。LCL 给它们的父控件设 `Color` 时会顺手关掉 `ParentBackground`；主题化的 `TTyForm` 给自己设颜色时不会，所以它们透出的是窗体真正画出来的渐变或图片，不是一块平色。运行时和设计器里都是这样。你自己设过 `Color` 的窗体，照 LCL 原来的规矩。只管得到直接放在窗体上的控件，以及随窗体一起读进来的：运行时或在设计器里把这类控件放进另一个 `ParentColor = True` 的容器（比如面板里再放面板），LCL 照旧会关掉它的 `ParentBackground`，设计器还会把 `ParentBackground = False` 写进 `.lfm`——放好之后把 `ParentBackground` 设回 `True` 就行。
 
 **普通 LCL 控件的字体颜色不跟主题。** 窗体只给自己的 `Color` 上主题，`Font.Color` 不动：`TEdit`、`TMemo`、`TComboBox` 这类控件通过 `ParentFont` 继承窗体的字体，底色却一直是系统的 `clWindow`，深色主题的浅色字放在上面就看不清了。要给普通 LCL 控件整体上主题（底色和字一起），用 [`TTyNativeStyler`](nativestyler.md)。
 
@@ -300,7 +302,8 @@ TyTitleBar { background: transparent; }
 2. **换主题时窗体自己更新**（标题栏高度、颜色、窗口效果）。以前靠"换主题后不调 `ApplyChromeTheme`"来保留旧窗框的程序，现在会跟着变。
 3. **`TTyState` 多了一个成员 `tysInactive`**（排在最后）。对它写 `case` 又没有 `else` 的代码，编译时会多一条警告。
 4. **`TTyDialog` 在 `TyForm` 之后还解析 `TyForm.dialog`。** 主题里本来就有 `.dialog` 变体规则的，会作用到对话框上。
-5. **标题栏的高度不再写进 `.lfm`**（除非设了 `TitleHeight`），设计器里显示的就是运行时的高度。
+5. **`.lfm` 里的窗体 `Color` 不再算数，除非同时有 `ThemedColor = False`。** 3.x 设计器写进去的主题底色因此照旧跟着主题变；自己选的颜色要保留，设 `ThemedColor = False`（在 4.0 的对象检查器里重新设一次 `Color` 就会带上）。
+6. **标题栏的高度不再写进 `.lfm`**（除非设了 `TitleHeight`），设计器里显示的就是运行时的高度。
 
 各子组件有自己的 typeKey 与主题规则：
 

@@ -1512,7 +1512,7 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 
 | typeKey | 画什么 | 谁解析 | 状态 / 变体 |
 |---|---|---|---|
-| `TyForm` | 窗体背景。窗体自己解析(没设 `Controller` 时用全局默认控制器),换主题时自己更新;LCL 的 `Color` 跟着它(纯色取这个颜色,渐变 / 图片取中心点的颜色),只在 `Color` 还是 `clDefault` 或主题上次给的值时才跟,主题给的颜色不写进 `.lfm`;`Font.Color` 不跟。`TTyDialog` 在用户变体之后自动带 `.dialog` 变体(`TyForm.dialog { }`)。内置 `background: var(--form-bg)`,比内容表面略深。窗口圆角 `border-radius`、阴影 `window-shadow`、Windows 上的系统窗框 `window-frame`(`auto` / `system`)见 [ttyform.md](controls/ttyform.md) §8;macOS 上窗口圆角由系统决定,`border-radius` 不起作用,`window-shadow` 照样生效 | `TTyForm` | `:inactive`、`:disabled`;变体 `.dialog`(`TTyDialog`) |
+| `TyForm` | 窗体背景。窗体自己解析(没设 `Controller` 时用全局默认控制器),换主题时自己更新;LCL 的 `Color` 跟着它(纯色取这个颜色,渐变取中心点的颜色,图片时是 `clDefault`),窗体的 `ThemedColor` 为 `True`(默认)时才跟,主题给的颜色不写进 `.lfm`;`Font.Color` 不跟。`TTyDialog` 在用户变体之后自动带 `.dialog` 变体(`TyForm.dialog { }`)。内置 `background: var(--form-bg)`,比内容表面略深。窗口圆角 `border-radius`、阴影 `window-shadow`、Windows 上的系统窗框 `window-frame`(`auto` / `system`)见 [ttyform.md](controls/ttyform.md) §8;macOS 上窗口圆角由系统决定,`border-radius` 不起作用,`window-shadow` 照样生效 | `TTyForm` | `:inactive`、`:disabled`;变体 `.dialog`(`TTyDialog`) |
 | `TyFormSurface` | **刻意不定义**(§8.4) | `TTyFormSurface`(为 3.x 写的窗体才有,已废弃) | — |
 | `TyFrame` | **刻意不定义**(§8.4) | `TTyFrame` | — |
 | `TyTitleBar` | 自绘标题栏条带(与 `TyRibbonQuickAccess` 共用一个规则块;`:inactive` 只给标题栏) | `TTyTitleBar` | `:inactive`(仿系统的皮肤) |
