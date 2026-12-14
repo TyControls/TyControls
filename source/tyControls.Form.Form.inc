@@ -48,7 +48,13 @@ end;
 
 destructor TTyForm.Destroy;
 begin
-  TyUpdateChildControllers(Self);
+  { Shut down after tyControls.Controller's finalization (a form without an owner, freed in a
+    later finalization): the controller it is bound to may be the freed default one, and asking
+    for the default one again would make a new one nobody frees. Let go, touch nothing. }
+  if TyDefaultControllerFinalized then
+    FStyleSource := nil
+  else
+    TyUpdateChildControllers(Self);
   {$IFDEF LCLCocoa}
   if FMenuBar <> nil then FMenuBar.RemoveHandlerOnMenuChange(@CocoaMenuBarChanged);
   {$ENDIF}
@@ -406,7 +412,10 @@ begin
       the one it inherits, or the default one, registered with it and themed by it. }
     if AComponent = FController then FController := nil;
     TyReleaseController(Self, FStyleSource);   // it is going: nothing to unregister from
-    if not (csDestroying in ComponentState) then ParentControllerChanged;
+    { Not while the application shuts down (the default controller is being freed, or already
+      is): a rebind would make a new default controller and re-theme a window on its way out. }
+    if not (csDestroying in ComponentState) and not TyDefaultControllerFinalized then
+      ParentControllerChanged;
   end;
   if (Operation = opInsert) and not (csLoading in ComponentState)
      and (FTitleBar = nil) and (AComponent.Owner = Self)
@@ -1743,7 +1752,7 @@ var
   emb: Boolean;
 begin
   if FInChromeThemeChanged or FThemeHold or (FEngine = nil)
-     or ([csLoading, csDestroying] * ComponentState <> []) then Exit;
+     or ([csLoading, csDestroying] * ComponentState <> []) or TyDefaultControllerFinalized then Exit;
   ctrl := ActiveController;
   model := ctrl.Model;
   st := CurrentStates;

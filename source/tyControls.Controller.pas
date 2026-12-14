@@ -184,6 +184,12 @@ const
 
 function TyDefaultController: TTyStyleController;
 
+{ True once this unit's finalization has begun to free the default controller. Whatever is still
+  alive then (a form without an owner, freed in a later finalization) is being shut down: it
+  must not rebind, re-theme or call TyDefaultController -- that would make a new controller
+  nobody frees -- nor touch the controller it was bound to, which may be the freed one. }
+function TyDefaultControllerFinalized: Boolean;
+
 { Density-aware default height for an interactive control, read once in its constructor.
   Classic returns the control's own classic default verbatim (byte-identical -- the token is
   NOT consulted, so mixed classic defaults stay put); modern returns --control-height, the
@@ -214,6 +220,7 @@ implementation
 
 var
   GDefaultController: TTyStyleController = nil;
+  GDefaultFinalized: Boolean = False;
 
 constructor TTyCustomStyleController.Create(AOwner: TComponent);
 begin
@@ -718,6 +725,11 @@ begin
   Result := GDefaultController;
 end;
 
+function TyDefaultControllerFinalized: Boolean;
+begin
+  Result := GDefaultFinalized;
+end;
+
 function TyDensityMetric(AController: TTyCustomStyleController; AClassicVal: Integer;
   const AToken: string): Integer;
 var
@@ -747,5 +759,6 @@ begin
 end;
 
 finalization
+  GDefaultFinalized := True;   // before: its free notifications run inside the FreeAndNil
   FreeAndNil(GDefaultController);
 end.
