@@ -147,6 +147,7 @@ uses
   Math, Graphics,
   tyControls.WindowEffects,   // TyOsSizingFrameVisible
   InterfaceBase, WSLCLClasses, Win32Int, Win32WSControls, Win32WSForms,   // TTyForm's size (#313)
+  LCLVersion,        // LCL_FULLVERSION: the DPI change of Lazarus 5.0 (#554)
   Types,             // AFTER Windows (interface), so Types.Rect/Point (functions) shadow Windows' TYPES
   tyControls.Win32ClientBuffer,   // WM_PAINT at the real client size (#300)
   tyControls.Base,
@@ -290,6 +291,7 @@ procedure UpdateEdgeHooks; forward;
 function RuleInForce: Boolean; forward;
 function ModelNormalInset(Wnd: HWND; AResizable: Boolean; AModel: TTyNcFrameModel): TRect; forward;
 function InsetSize(const R: TRect): TSize; forward;
+function WrittenInset(AWnd: HWND; out AInset: TSize): Boolean; forward;
 
 { #326 / #327. The rect the system gives a window it maximizes is right for an ordinary window --
   the work area, with the window's invisible frame hung around it -- and wrong for a TTyForm in
@@ -351,6 +353,9 @@ var
   pos: PWindowPos;     // WM_WINDOWPOSCHANGING
   maxRect: TRect;      // ..the rect a maximized window is given (MaximizedWindowRect)
   seen: TRect;         // WM_NCCALCSIZE: the part of a maximized window that is seen
+  {$IF LCL_FULLVERSION >= 4990000}
+  frame: TSize;        // WM_DPICHANGED: what the LCL takes off the suggested rect
+  {$ENDIF}
 begin
   st := FindState(Wnd);
   if st = nil then
@@ -608,9 +613,36 @@ begin
         Exit;
       end;
     WM_DPICHANGED:
-      // The invisible frame is DPI-sized: the inset is the new DPI's before the LCL lays the
-      // window out for it (through TTyWin32WSForm.SetBounds), not after ApplyResizeStrategy.
-      st^.NormalInset := ModelNormalInset(Wnd, st^.Resizable, st^.Model);
+      begin
+        // The invisible frame is DPI-sized: the inset is the new DPI's before the LCL lays the
+        // window out for it (through TTyWin32WSForm.SetBounds), not after ApplyResizeStrategy.
+        st^.NormalInset := ModelNormalInset(Wnd, st^.Resizable, st^.Model);
+        {$IF LCL_FULLVERSION >= 4990000}
+        { #554. From Lazarus 5.0 on (LCL issue 41236) the LCL takes the rect the system suggests:
+          win32callback takes the frame of the window's STYLE off its size
+          (AdjustWindowSizeToFormClient) and TCustomForm.WMDPIChanged sets what is left as the
+          form's bounds. A TTyForm's size is the visible window, and the frame of its style is
+          not its frame (#313): the window came out that frame smaller on every DPI change --
+          460 x 300 told to be 690 x 450 was 674 x 411. So the LCL is handed a rect from which its
+          own subtraction leaves the size TTyWin32WSForm.SetBounds turns back into the suggested
+          window: the suggested size, less what SetBounds adds, plus what the LCL takes off --
+          asked of the LCL's own function, the one its subtraction calls. Earlier versions do
+          not read the rect at all. }
+        if (LP <> 0) and RuleInForce and WrittenInset(Wnd, ins) then
+        begin
+          wr := Windows.PRECT(LP)^;
+          if (wr.Right <> wr.Left) and (wr.Bottom <> wr.Top) then
+          begin
+            frame.cx := 0;
+            frame.cy := 0;
+            AdjustFormClientToWindowSize(Wnd, frame);
+            wr.Right := wr.Right - ins.cx + frame.cx;
+            wr.Bottom := wr.Bottom - ins.cy + frame.cy;
+            Exit(CallWindowProc(orig, Wnd, Msg, WP, LPARAM(@wr)));
+          end;
+        end;
+        {$ENDIF}
+      end;
     WM_DWMCOMPOSITIONCHANGED:
       // Vista / 7 can switch composition off and on at run time, and the frame model depends on
       // it (TyNcFrameFor: off means legacy painting, so nfmNoFrame). The form chooses again,
@@ -1102,26 +1134,34 @@ begin
   Result := True;
 end;
 
+{ What a size WRITTEN to the TTyForm window AWnd leaves out of the window: what
+  TTyWin32WSForm.SetBounds adds to it. False as TyWin32FormInset.
+
+  The reading's inset while the SYSTEM has the window maximized: a size written to it then (a
+  Height := Height - 1 after Aero Snap / Win+Up) keeps it covering the work area -- with the
+  normal inset it came out 16 px short, the work area's right and bottom edges showing. Every
+  other write is for the window laid out normally, the engine's own maximize and restore
+  included (the restore comes while the client is still pinned): the normal inset. }
+function WrittenInset(AWnd: HWND; out AInset: TSize): Boolean;
+begin
+  Result := TyWin32FormInset(AWnd, AInset);
+  if Result and not IsZoomed(AWnd) then
+    AInset := InsetSize(FindState(AWnd)^.NormalInset);
+end;
+
 class procedure TTyWin32WSForm.SetBounds(const AWinControl: TWinControl;
   const ALeft, ATop, AWidth, AHeight: Integer);
 var
   ins: TSize;
 begin
   if (not AWinControl.HandleAllocated) or (not RuleInForce)
-     or not TyWin32FormInset(AWinControl.Handle, ins) then
+     or not WrittenInset(AWinControl.Handle, ins) then
   begin
     // not (yet) ours, or the rule not in force: the LCL's own way, frame from the style -- the
     // window of a form not yet given its frame is still the WS_POPUP the LCL made, with none
     TWin32WSCustomForm.SetBounds(AWinControl, ALeft, ATop, AWidth, AHeight);
     Exit;
   end;
-  { The reading's inset while the SYSTEM has the window maximized: a size written to it then (a
-    Height := Height - 1 after Aero Snap / Win+Up) keeps it covering the work area -- with the
-    normal inset it came out 16 px short, the work area's right and bottom edges showing. Every
-    other write is for the window laid out normally, the engine's own maximize and restore
-    included (the restore comes while the client is still pinned): the normal inset. }
-  if not IsZoomed(AWinControl.Handle) then
-    ins := InsetSize(FindState(AWinControl.Handle)^.NormalInset);
   TWin32WSWinControl.SetBounds(AWinControl, ALeft, ATop, AWidth + ins.cx, AHeight + ins.cy);
 end;
 

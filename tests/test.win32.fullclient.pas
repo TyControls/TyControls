@@ -75,7 +75,7 @@ implementation
 
 {$IFDEF LCLWin32}
 uses
-  LCLIntf, Windows, Types, Controls, Forms, Graphics, StdCtrls, ExtCtrls,
+  LCLIntf, LCLVersion, Windows, Types, Controls, Forms, Graphics, StdCtrls, ExtCtrls,
   tyControls.Types, tyControls.Form, tyControls.WindowEffects, tyControls.Win32WS;
 
 type
@@ -837,6 +837,13 @@ begin
     AssertTrue('144 dpi: about one and a half times, ' + RectStr(r0) + ' -> ' + RectStr(r),
       (Abs(r.Width - MulDiv(r0.Width, 144, 96)) <= 12) and (Abs(r.Height - MulDiv(r0.Height, 144, 96)) <= 24));
     AssertEquals('144 dpi: the client is the window', r.Width, ClientSize(f.Handle).X);
+    {$IF LCL_FULLVERSION >= 4990000}
+    // #554. Lazarus 5.0 takes the suggested rect, less the frame of the window's style, as the
+    // form's bounds: red if that frame is not given back -- the window was 16 x 39 smaller than
+    // suggested, 674 x 411 for 690 x 450, and again on every further change.
+    AssertEquals('5.0: the suggested width exactly', MulDiv(r0.Width, 144, 96), r.Width);
+    AssertEquals('5.0: the suggested height exactly', MulDiv(r0.Height, 144, 96), r.Height);
+    {$ENDIF}
     wr.Left := r0.Left; wr.Top := r0.Top; wr.Right := r0.Right; wr.Bottom := r0.Bottom;
     SendMessage(f.Handle, WM_DPICHANGED, MAKEWPARAM(96, 96), LPARAM(@wr));
     Pump;
