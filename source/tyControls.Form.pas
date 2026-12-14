@@ -693,6 +693,9 @@ type
     FChromeBarColor: TColor;
     { #564: ThemedColor -- the form's Color is the theme's (True) or the application's. }
     FColorThemed: Boolean;
+    { #564: the application's colour for the window while ThemedColor is False -- set before the
+      form was embedded or while it was; SyncEmbedding gives it back when it is a window again. }
+    FOwnColor: TColor;
     { #564: ThemeChromeColors is setting the form's Color: not a colour set from outside. }
     FSettingOwnColor: Boolean;
     { The form's Color is the theme's (ThemedColor, #564): not written to the form file. }
@@ -796,10 +799,10 @@ type
     { #314. The mode the window's chrome was last set up for: True once it was taken off for an
       embedded form, False again once a top-level window got it back (SyncEmbedding). }
     FEmbeddedChrome: Boolean;
-    { The form's and its title bar's LCL colours from before it was embedded, given back when it is
-      a window again unless something else set them meanwhile (FThemedColor / FThemedBarColor are
-      what the theme last set while it was embedded). }
-    FPreEmbedColor, FPreEmbedBarColor: TColor;
+    { The title bar's LCL colour from before the form was embedded, given back when it is a
+      window again unless something else set it meanwhile (FThemedColor / FThemedBarColor are
+      what the theme last set while it was embedded). The form's own: FOwnColor. }
+    FPreEmbedBarColor: TColor;
     FThemedColor, FThemedBarColor: TColor;
     FRestoringEmbedded: Boolean;   // #314: Resizing is putting an embedded window back to normal
     FEmbedCheckQueued: Boolean;    // #314: CheckEmbeddedWindow is queued

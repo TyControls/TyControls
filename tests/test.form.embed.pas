@@ -57,6 +57,7 @@ type
     procedure TestAnOwnControllerOrStyleOverrideWins;
     procedure TestTheLclColorFollowsEverySourceOfTheBackground;
     procedure TestTakenOffItGetsItsColorsBack;
+    procedure TestTheApplicationsColorIsTheWindowsWheneverItWasSet;
     procedure TestClearingTheControllerListensToTheDefaultAgain;
     procedure TestTheControllerCanGoFirst;
     procedure TestAHiddenEmbeddedFormReadsWsNormalAtOnce;
@@ -777,6 +778,57 @@ begin
     f.Parent := nil;
     AssertEquals('taken off under theme B: B''s colour', RGBToColor($A0, $60, $20), f.Color);
     f.Controller := nil;
+  finally
+    ctl.Free;
+  end;
+end;
+
+procedure TFormEmbedTest.TestTheApplicationsColorIsTheWindowsWheneverItWasSet;
+var
+  f: TEmbedForm;
+  ctl: TTyStyleController;
+  when: Integer;
+  tag: string;
+begin
+  // Red when a colour the application sets while the form is embedded is lost: the host's
+  // theme change overwrites it with the host's colour, and taking the form off then gave it the
+  // colour it had before it was embedded (an old theme's), with ThemedColor still False. A
+  // colour the application set is the window's whenever it was set; one never set is the
+  // window's theme's.
+  ctl := TTyStyleController.Create(nil);
+  try
+    ctl.LoadThemeCss('TyForm { background: #2060A0; }');
+    TEmbedForm(FHost).Controller := ctl;
+    for when := 0 to 2 do   // 0: set before embedding, 1: set while embedded, 2: never set
+    begin
+      tag := Format(' (case %d)', [when]);
+      ctl.LoadThemeCss('TyForm { background: #2060A0; }');
+      f := TEmbedForm.CreateNew(nil);
+      FForms.Add(f);
+      f.SetBounds(0, 0, 300, 200);
+      f.MakeTitleBar;
+      f.Invalidate;   // themed as a window by the default controller
+      if when = 0 then f.Color := clRed;
+      f.Parent := FPage;
+      AssertEquals('embedded: the host''s' + tag, RGBToColor($20, $60, $A0), f.Color);
+      if when = 1 then f.Color := clRed;
+      ctl.LoadThemeCss('TyForm { background: #A06020; }');   // the host's theme moves
+      AssertEquals('embedded after the host''s switch: the host''s' + tag,
+        RGBToColor($A0, $60, $20), f.Color);
+      f.Parent := nil;
+      if when < 2 then
+      begin
+        AssertEquals('a window again: the application''s colour' + tag, clRed, f.Color);
+        AssertFalse('... still the application''s' + tag, f.ThemedColor);
+      end
+      else
+      begin
+        AssertEquals('a window again: the window''s theme' + tag,
+          ThemeFormColor(TyDefaultController), f.Color);
+        AssertTrue('... still the theme''s' + tag, f.ThemedColor);
+      end;
+    end;
+    TEmbedForm(FHost).Controller := nil;
   finally
     ctl.Free;
   end;

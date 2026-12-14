@@ -369,6 +369,7 @@ begin
     FThemeHold := False;
   end;
   RebindController;
+  if not FColorThemed then FOwnColor := Color;   // #564: a streamed colour of the application's
   ApplyTheme(True);     // colours, window effects, backdrop...; a form without a Controller too (#563)
   { #562: the themed colour reaches the controls still being read without costing them their
     ParentBackground (one the application set keeps the plain LCL behaviour) }
@@ -814,7 +815,6 @@ begin
         end;
         FFullScreen := False;
         if inherited WindowState <> wsNormal then inherited WindowState := wsNormal;
-        FPreEmbedColor := Color;
         FThemedColor := Color;
         if FTitleBar <> nil then FPreEmbedBarColor := FTitleBar.Color else FPreEmbedBarColor := clDefault;
         FThemedBarColor := FPreEmbedBarColor;
@@ -823,11 +823,19 @@ begin
       begin
         if FEngine <> nil then
           FEngine.CaptureInstalledPPI;   // a window again: the monitor's PPI is the authority again
-        { Its colours as a window: the ones it had before it was embedded -- unless something
-          else set them meanwhile. The re-apply below themes them again when they were the
-          theme's (ThemedColor) and leaves them alone when they were the application's (#564:
-          one rule, with or without a Controller). }
-        if Color = FThemedColor then Color := FPreEmbedColor;
+        { Its colour as a window (#564): the application's (FOwnColor) when ThemedColor is False
+          -- set before it was embedded or while it was -- else the theme's, which the re-apply
+          below gives. The bar's: the one it had before it was embedded, unless something else
+          set it meanwhile. }
+        if not FColorThemed then
+        begin
+          FSettingOwnColor := True;
+          try
+            Color := FOwnColor;
+          finally
+            FSettingOwnColor := False;
+          end;
+        end;
         if (FTitleBar <> nil) and (FTitleBar.Color = FThemedBarColor) then
           FTitleBar.Color := FPreEmbedBarColor;
       end;
@@ -905,6 +913,7 @@ procedure TTyForm.SetThemedColor(AValue: Boolean);
 begin
   if FColorThemed = AValue then Exit;
   FColorThemed := AValue;
+  if not AValue then FOwnColor := Color;
   { True: the theme's colour at once. False: the colour it has now is the application's.
     While the form is read nothing moves: Loaded themes it once (a streamed Color stays only
     with ThemedColor = False). }
@@ -931,7 +940,13 @@ begin
     SyncEmbedding) nor while it is read (Loaded decides). }
   outside := not FSettingOwnColor and (FEngine <> nil) and not FInChromeThemeChanged
     and not FThemeHold and ([csLoading, csDestroying] * ComponentState = []);
-  if outside and (Value <> clDefault) then FColorThemed := False;
+  if outside and (Value <> clDefault) then
+  begin
+    FColorThemed := False;
+    { the window's colour, also when it is set while the form is embedded: SyncEmbedding gives
+      it back when the form is a window again (#564) }
+    FOwnColor := Value;
+  end;
   inherited SetColor(Value);
   if outside and (Value = clDefault) then
   begin
