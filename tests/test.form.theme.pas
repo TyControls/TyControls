@@ -20,7 +20,7 @@ uses
   BGRABitmap, BGRABitmapTypes,
   fpcunit, testregistry,
   tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form,
-  tyControls.Dialogs, tyControls.Button, tyControls.WindowEffects;
+  tyControls.Dialogs, tyControls.Button, tyControls.WindowEffects, test.danglingrefs;
 
 type
   TFormThemeTest = class(TTestCase)
@@ -43,6 +43,10 @@ type
     procedure TestAStateRuleRecoloursAndKeepsTheBarHeight;
     procedure TestApplyChromeThemeAfterASwitchDoesNotRedoIt;
     procedure TestAPPIChangeDoesNotReapplyTheChrome;
+    { A5 }
+    procedure TestADialogWithoutADialogRuleResolvesTheBaseStyle;
+    procedure TestADialogTakesItsOwnersController;
+    procedure TestAChangeAfterTheFormWasFreedDoesNotTouchIt;
   end;
 
 implementation
@@ -64,6 +68,20 @@ type
     Changes: Integer;
   end;
 
+  { The streamed form: something invalidates it inside its inherited Loaded, after csLoading is
+    gone -- here a Resize that repaints, as an application's OnResize can: a form file written by
+    the IDE streams ClientWidth / ClientHeight, which TControl.Loaded turns into a size there.
+    Without FThemeHold that Invalidate re-applied the chrome a second time (A5). }
+  TStreamForm = class(TThemeForm)
+  private
+    FInLoaded: Boolean;
+  protected
+    procedure Loaded; override;
+    procedure Resize; override;
+  public
+    LoadedInvalidates: Integer;
+  end;
+
   { A3: a descendant whose StyleClasses answer changes without StyleClass changing. }
   TFlipForm = class(TThemeForm)
   protected
@@ -72,6 +90,26 @@ type
     Flip: Boolean;
     procedure SetFlip(AValue: Boolean);
   end;
+
+procedure TStreamForm.Loaded;
+begin
+  FInLoaded := True;
+  try
+    inherited Loaded;
+  finally
+    FInLoaded := False;
+  end;
+end;
+
+procedure TStreamForm.Resize;
+begin
+  inherited Resize;
+  if FInLoaded and not (csLoading in ComponentState) then
+  begin
+    Inc(LoadedInvalidates);
+    Invalidate;
+  end;
+end;
 
 function TFlipForm.StyleClasses: string;
 begin
@@ -387,11 +425,11 @@ end;
 
 const
   cStreamLfm =
-    'object ThemeStreamForm: TThemeForm' + LineEnding +
+    'object ThemeStreamForm: TStreamForm' + LineEnding +
     '  Left = 0' + LineEnding +
     '  Top = 0' + LineEnding +
-    '  Width = 320' + LineEnding +
-    '  Height = 200' + LineEnding +
+    '  ClientWidth = 320' + LineEnding +
+    '  ClientHeight = 200' + LineEnding +
     '  Controller = Ctl1' + LineEnding +
     '  StyleOverride = ''border-width: 0;''' + LineEnding +
     '  StyleClass = ''x''' + LineEnding +
@@ -409,7 +447,7 @@ const
 
 procedure TFormThemeTest.TestAStreamedFormIsThemedOnceInLoaded;
 var
-  f: TThemeForm;
+  f: TStreamForm;
   txt, bin: TStringStream;
   outBin, outTxt: TMemoryStream;
   s: string;
@@ -417,9 +455,10 @@ var
 begin
   // Review focus 1. Red when Loaded themes the form more than once (Controller + StyleOverride +
   // a title bar used to give three chrome applications), or when StyleClass is not streamed.
+  // Mutation (A5): FThemeHold removed -- the Invalidate inside inherited Loaded re-applies.
   RegisterClass(TTyTitleBar);
   RegisterClass(TTyStyleController);
-  f := TThemeForm.CreateNew(nil);
+  f := TStreamForm.CreateNew(nil);
   txt := TStringStream.Create(cStreamLfm);
   bin := TStringStream.Create('');
   outBin := TMemoryStream.Create;
@@ -429,6 +468,7 @@ begin
     bin.Position := 0;
     n := f.Changes;
     bin.ReadComponent(f);
+    AssertTrue('the fixture invalidated the form inside Loaded', f.LoadedInvalidates > 0);
     AssertEquals('exactly one ChromeThemeChanged for the streamed form', 1, f.Changes - n);
     AssertEquals('StyleClass read', 'x', f.StyleClass);
     AssertNotNull('the controller streamed', f.Controller);
@@ -719,6 +759,103 @@ begin
   finally
     f.Free;
     ctl.Free;
+  end;
+end;
+
+{ ===== A5: tests the review found missing ======================================= }
+
+procedure TFormThemeTest.TestADialogWithoutADialogRuleResolvesTheBaseStyle;
+var
+  d: TThemeDialog;
+  f: TThemeForm;
+  ctl: TTyStyleController;
+  sd, sf: TTyStyleSet;
+begin
+  // Red when the 'dialog' class changes anything on a theme that has no TyForm.dialog rule (a
+  // class match that falls through to another rule, a lost declaration). Mutation:
+  // TTyDialog.StyleClasses answers 'dialog x'... any class a theme rule matches.
+  ctl := TTyStyleController.Create(nil);
+  d := TThemeDialog.CreateNew(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #E1E2E3; color: #102030; border-color: #405060; ' +
+      'border-width: 2px; border-radius: 6px; window-shadow: false; } TyForm.x { background: #000001; }');
+    d.Controller := ctl;
+    f.Controller := ctl;
+    sd := d.CurrentStyle;
+    sf := f.CurrentStyle;
+    AssertTrue('the same declarations', sd.Present = sf.Present);
+    AssertEquals('background', Integer(sf.Background.Color), Integer(sd.Background.Color));
+    AssertEquals('background kind', Ord(sf.Background.Kind), Ord(sd.Background.Kind));
+    AssertEquals('color', Integer(sf.TextColor), Integer(sd.TextColor));
+    AssertEquals('border colour', Integer(sf.BorderColor), Integer(sd.BorderColor));
+    AssertEquals('border width', sf.BorderWidth, sd.BorderWidth);
+    AssertEquals('radius', sf.BorderRadius, sd.BorderRadius);
+    AssertEquals('window shadow', sf.WindowShadow, sd.WindowShadow);
+    AssertEquals('and it is the base rule''s', Hex($E1, $E2, $E3), TyColorToLCL(sd.Background.Color));
+  finally
+    f.Free;
+    d.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestADialogTakesItsOwnersController;
+var
+  owner: TThemeForm;
+  d: TThemeDialog;
+  ctl: TTyStyleController;
+begin
+  // Red when ApplyOwnerController (what the dialog's DoShow runs) does not bind the dialog to
+  // the controller of the form that owns it, or its title bar does not follow. Mutation: the
+  // dialog keeps the default controller.
+  ctl := TTyStyleController.Create(nil);
+  owner := NewForm(400, 300);
+  try
+    ctl.LoadThemeCss('TyForm { background: #213243; } TyTitleBar { background: #435465; }');
+    owner.Controller := ctl;
+    d := TThemeDialog.CreateNew(owner);
+    AssertTrue('precondition: not yet', d.ActiveController <> ctl);
+    d.ApplyOwnerController;
+    AssertTrue('the owner''s controller', d.Controller = ctl);
+    AssertTrue('resolves from it', d.ActiveController = ctl);
+    AssertEquals('themed by it', Hex($21, $32, $43), d.Color);
+    AssertNotNull('the dialog has a title bar', d.TitleBar);
+    AssertTrue('its bar follows', d.TitleBar.Controller = ctl);
+    AssertEquals('... the bar''s colour', Hex($43, $54, $65), d.TitleBar.Color);
+    ctl.LoadThemeCss('TyForm { background: #657687; } TyTitleBar { background: #879809; }');
+    AssertEquals('and follows a switch', Hex($65, $76, $87), d.Color);
+    AssertEquals('... the bar too', Hex($87, $98, $09), d.TitleBar.Color);
+  finally
+    owner.Free;   // frees the dialog it owns
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestAChangeAfterTheFormWasFreedDoesNotTouchIt;
+var
+  f, g: TThemeForm;
+  ctl: TTyStyleController;
+begin
+  // Red when a freed form stays registered with the controller it resolved from: the next
+  // Changed calls Invalidate on freed memory (poisoned here, so it cannot pass by luck).
+  // Mutation: Destroy does not TyReleaseController.
+  ctl := TTyStyleController.Create(nil);
+  BeginPoison;
+  try
+    f := NewForm;
+    f.Controller := ctl;          // its own controller
+    g := NewForm;                 // the default one
+    g.Invalidate;
+    f.Free;
+    g.Free;
+    ctl.LoadThemeCss('TyForm { background: #010101; }');
+    TyDefaultController.LoadThemeCss('TyForm { background: #020202; }');
+    AssertTrue('no freed form was touched', True);
+  finally
+    EndPoison;
+    ctl.Free;
+    TyDefaultController.LoadThemeCss('');
   end;
 end;
 
