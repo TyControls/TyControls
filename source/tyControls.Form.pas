@@ -1095,7 +1095,8 @@ type
       control), and after DropBackgroundCache / Invalidate; otherwise only the canvas's clip box
       is copied from it. A background with any translucent pixel is never kept: it is composited
       onto whatever the window holds, which a snapshot cannot reproduce, so it is rendered every
-      time. Used by Paint and, through the form, by a TTyFormSurface: one cache per form. }
+      time. Used by Paint and, through the form, by a TTyFormSurface: one cache per form. In the
+      designer too (#562). }
     procedure PaintBackgroundCached(ACanvas: TCanvas; AWidth, AHeight: Integer);
     { Marks the kept background stale (a Surface's Invalidate calls this too). }
     procedure DropBackgroundCache;

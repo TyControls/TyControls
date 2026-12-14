@@ -1763,7 +1763,7 @@ begin
     children are painted by the LCL after PaintWindow, over the background, as at run time.
     TyFormDesignBackground := False gives the old behaviour (the plain LCL Color erase) back.
     OnPaint is not fired in the designer (PaintWindow); nothing here touches DWM, the frame or a
-    timer, and the run-time cache is not used (PaintBackgroundCached renders directly there). }
+    timer. The background comes from the same kept copy as at run time (PaintBackgroundCached). }
   if TyFormIsDesigning(Self) then
   begin
     if not TyFormDesignBackground then Exit;
@@ -1980,8 +1980,11 @@ var
   themed: Boolean;
   sc: TTyCanvasScale;
 begin
-  { The designer repaints rarely and streams while it does, so the cache is for run time only. }
-  if TyFormIsDesigning(Self) or (AWidth <= 0) or (AHeight <= 0) then
+  { #562: the designer too -- it repaints the form at every step of a control dragged over it.
+    The key holds everything the look depends on there as well (controller, theme version,
+    StyleOverride, StyleClass, Color, PPI, states); a new size or scale renders again
+    (NeedsRender), and every Invalidate lets the kept copy go. }
+  if (AWidth <= 0) or (AHeight <= 0) then
   begin
     RenderBackgroundTo(ACanvas, Rect(0, 0, AWidth, AHeight));
     Exit;

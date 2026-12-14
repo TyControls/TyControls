@@ -42,6 +42,7 @@ type
     procedure TestAStyleOverrideSetInTheDesignerShowsAtOnce;
     procedure TestAThemedColorKeepsTheChildrensParentBackground;
     procedure TestAChildThatShowsItsParentsBackgroundGetsTheThemedOne;
+    procedure TestTheDesignerBlitsTheKeptBackground;
     { #565 }
     procedure TestTheBarHasItsRunTimeHeightInTheDesigner;
     procedure TestAPinnedTitleHeightIsWrittenAndReadBack;
@@ -846,6 +847,43 @@ begin
   {$ELSE}
   Ignore('the parent-background request (WM_PRINTCLIENT) is a Win32 path');
   {$ENDIF}
+end;
+
+procedure TFormDesignTest.TestTheDesignerBlitsTheKeptBackground;
+var
+  f: TDesignForm;
+  btn: TButton;
+  left, right, inLbl: TColor;
+  ok: Boolean;
+  bad: string;
+  n0: Integer;
+begin
+  // Red when the design-time paint renders the whole client into a fresh bitmap on every paint
+  // (the designer repaints the form at each step of a control dragged over it): nothing is kept,
+  // BackgroundRenders never moves. And red when the kept copy outlives a StyleOverride set in the
+  // Object Inspector: the old colour is painted.
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    btn := TButton.Create(f);
+    btn.Parent := f;
+    btn.SetBounds(110, 70, 80, 40);
+    f.StyleOverride := 'background: #102030;';
+    n0 := f.BackgroundRenders;
+    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    AssertEquals('two paints, nothing changed: rendered once, then the kept copy', 1,
+      f.BackgroundRenders - n0);
+    AssertEquals('the kept copy painted', ColStr(Hex($10, $20, $30)), ColStr(right));
+    AssertTrue('the button still cut out ' + bad, ok);
+    f.StyleOverride := 'background: #405060;';
+    n0 := f.BackgroundRenders;
+    PaintDesigned(f, btn, False, left, right, inLbl, ok, bad);
+    AssertEquals('a StyleOverride: rendered again', 1, f.BackgroundRenders - n0);
+    AssertEquals('... and the new look painted', ColStr(Hex($40, $50, $60)), ColStr(right));
+  finally
+    f.Free;
+  end;
 end;
 
 { ===== #565: the title bar's height ======================================== }
