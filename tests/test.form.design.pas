@@ -36,6 +36,7 @@ type
     procedure TestAColorReadFromTheFormFileIsKept;
     procedure TestAThemeWithoutABackgroundHandsTheColorBack;
     procedure TestTheFormLeavesFontColorAlone;
+    procedure TestAPictureBackgroundDoesNotThemeTheColor;
     { #562 }
     procedure TestTheDesignerPaintsTheBackgroundAroundAWindowedChild;
     procedure TestTheDockedDesignerPaintsTheBackgroundAroundAWindowedChild;
@@ -1020,6 +1021,77 @@ begin
     AssertEquals('... and the new look painted', ColStr(Hex($40, $50, $60)), ColStr(right));
   finally
     f.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAPictureBackgroundDoesNotThemeTheColor;
+const
+  cPic = 'background-image: url(none.png);';
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+  btn: TTyButton;
+  fill: TTyFill;
+  designing, viaOverride, withColor: Boolean;
+  css, tag: string;
+begin
+  // Red when a picture background gives the form a Color: TyFillCentreColor answers the fill's
+  // Color for anything but a gradient, which the parser leaves 0 for a picture -- the form turned
+  // black, its ParentColor children with it, and a Ty control without a backdrop yet painted its
+  // corners black. A picture background hands the colour back (clDefault), as no background does.
+  for designing := False to True do
+    for viaOverride := False to True do
+      for withColor := False to True do
+      begin
+        tag := Format(' (designing=%s override=%s colour=%s)', [BoolToStr(designing, True),
+          BoolToStr(viaOverride, True), BoolToStr(withColor, True)]);
+        css := cPic;
+        if withColor then css := 'background: #336699; ' + css;
+        ctl := TTyStyleController.Create(nil);
+        f := NewForm;
+        try
+          if designing then f.ForceDesigning;
+          btn := TTyButton.Create(f);
+          btn.Parent := f;
+          btn.SetBounds(10, 10, 60, 24);
+          if viaOverride then
+          begin
+            ctl.LoadThemeCss('TyForm { background: #F0F0F0; }');
+            f.Controller := ctl;
+            f.StyleOverride := css;
+          end
+          else
+          begin
+            ctl.LoadThemeCss('TyForm { ' + css + ' }');
+            f.Controller := ctl;
+          end;
+          AssertTrue('setup: a picture' + tag,
+            f.CurrentStyle.Background.Kind in [tfkImage, tfkNineSlice]);
+          AssertTrue('Color handed back, not black: ' + ColStr(f.Color) + tag, f.Color = clDefault);
+          AssertFalse('nothing written' + tag, HasProp(Dump(f), '', 'Color'));
+          AssertTrue('resolved' + tag,
+            TyResolveParentBgFill(btn, Rect(0, 0, btn.Width, btn.Height), fill, True));
+          AssertFalse('a Ty control''s parent fill is not black' + tag,
+            ColStr(TyColorToLCL(fill.Color)) = '#000000');
+        finally
+          f.Free;
+          ctl.Free;
+        end;
+      end;
+  // solid -> picture -> solid
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #102030; }');
+    f.Controller := ctl;
+    AssertEquals('solid', ColStr(Hex($10, $20, $30)), ColStr(f.Color));
+    ctl.LoadThemeCss('TyForm { background: #336699; ' + cPic + ' }');
+    AssertTrue('picture: handed back ' + ColStr(f.Color), f.Color = clDefault);
+    ctl.LoadThemeCss('TyForm { background: #405060; }');
+    AssertEquals('solid again', ColStr(Hex($40, $50, $60)), ColStr(f.Color));
+  finally
+    f.Free;
+    ctl.Free;
   end;
 end;
 

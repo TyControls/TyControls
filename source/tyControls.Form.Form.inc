@@ -983,9 +983,12 @@ begin
       end;
     end;
   end;
-  { The form's: its background of any kind -- solid, the colour; a gradient or an image, the
-    colour at the centre of the client, as a TTyFrame takes it (TyFillCentreColor). }
-  if tpBackground in bg.Present then
+  { The form's: a solid background, the colour; a gradient, the colour at the centre of the
+    client, as a TTyFrame takes it (TyFillCentreColor). A picture (image, nine-slice) has no
+    colour of its own -- the parser leaves the fill's Color 0 there -- so it themes no Color, as
+    before 4.0: handed back, as for no background at all. }
+  if (tpBackground in bg.Present)
+     and (bg.Background.Kind in [tfkSolid, tfkLinearGradient]) then
   begin
     r := Rect(0, 0, ClientWidth, ClientHeight);
     if (r.Right <= 0) or (r.Bottom <= 0) then r := Rect(0, 0, Width, Height);
@@ -998,11 +1001,12 @@ begin
       if not emb then FChromeColor := c;
     end;
   end
-  else if not emb and ColorIsThemed then
+  else if (emb and (Color <> clDefault)) or (not emb and ColorIsThemed) then
   begin
-    { #564: the theme gives the form no background now -- the colour it gave last is not the
-      theme's any more, nor anybody's: handed back (RenderBackgroundTo would paint it). }
-    FChromeColor := clNone;
+    { #564: the theme gives the form no background (or a picture) now -- the colour it gave
+      last is not the theme's any more, nor anybody's: handed back (RenderBackgroundTo would
+      paint it). Embedded, the host's theme says so. }
+    if not emb then FChromeColor := clNone;
     keep := TyParentBgControls(Self);
     Color := clDefault;
     TyGiveParentBgBack(keep);
