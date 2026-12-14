@@ -211,6 +211,11 @@ TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:
   background: var(--btn-active);
   border-color: transparent;
 }
+/* #581: a selected ghost button (a tool bar's check button that is down) wears the pressed look. */
+TyButton.ghost:selected, TySpeedButton.ghost:selected, TyGlyphContainerButton.ghost:selected, TyRibbonAppMenu.ghost:selected, TyButtonGroup.ghost:selected, TyUpDown.ghost:selected {
+  background: var(--btn-active);
+  border-color: transparent;
+}
 TyButton.ghost:focus, TySpeedButton.ghost:focus, TyGlyphContainerButton.ghost:focus, TyRibbonAppMenu.ghost:focus, TyButtonGroup.ghost:focus, TyUpDown.ghost:focus {
   outline: 4px alpha(var(--accent), 0.5);
   outline-offset: 0px;

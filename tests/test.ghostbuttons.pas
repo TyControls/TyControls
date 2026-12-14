@@ -20,10 +20,11 @@ type
   TGhostButtonThemesTest = class(TTestCase)
   private
     FBad: TStringList;
-    procedure ForEachButton(AHover: Boolean);
+    procedure ForEachButton(AWhat: Integer);   // 0 rest + disabled, 1 hover, 2 selected
   published
     procedure TestGhostIsBareAtRestAndDisabledInEveryTheme;
     procedure TestGhostHoverIsVisibleInEveryTheme;
+    procedure TestGhostSelectedIsVisibleInEveryTheme;
   end;
 
 implementation
@@ -127,7 +128,24 @@ begin
       [AWho, BgAlpha(AHover), BorderAlpha(AHover), InkStr(AHover.TextColor), InkStr(ARest.TextColor)]));
 end;
 
-procedure TGhostButtonThemesTest.ForEachButton(AHover: Boolean);
+{ #581. A selected (down, checked) ghost button must not look like an unselected one: a fill, a
+  line or a bevel the rest style does not have. Ink alone does not count: a checked tool button
+  is told from its neighbours by its face, not by a shade of its text. }
+procedure CheckSelected(ABad: TStringList; const AWho: string; const ARest, ASel: TTyStyleSet);
+var
+  fill, line, bevel: Boolean;
+begin
+  fill := (BgAlpha(ASel) > TyGhostMaxAlpha) and
+    ((BgAlpha(ARest) <= TyGhostMaxAlpha) or (ASel.Background.Color <> ARest.Background.Color));
+  line := (BorderAlpha(ASel) > TyGhostMaxAlpha) and
+    ((BorderAlpha(ARest) <= TyGhostMaxAlpha) or (ASel.BorderColor <> ARest.BorderColor));
+  bevel := (tpRenderStyle in ASel.Present) and (ASel.RenderStyle <> trsFlat);
+  if not (fill or line or bevel) then
+    ABad.Add(Format('%s: selected shows nothing (bg alpha %d, border alpha %d)',
+      [AWho, BgAlpha(ASel), BorderAlpha(ASel)]));
+end;
+
+procedure TGhostButtonThemesTest.ForEachButton(AWhat: Integer);
 const
   KINDS = 8;   // 0..6 stand-alone classes, 7 a tool button on a flat tool bar
 var
@@ -186,10 +204,15 @@ begin
             who := Format('%s/%s %s', [names[i], mode, ctl.ClassName]);
             if k = 7 then who := who + ' (on a tool bar)';
             rest := TCtlAccess(ctl).CurrentStyle;
-            if AHover then
+            if AWhat = 1 then
             begin
               hov := TCtlAccess(ctl).StyleInState([tysHover]);
               CheckHover(FBad, who, rest, hov);
+            end
+            else if AWhat = 2 then
+            begin
+              hov := TCtlAccess(ctl).StyleInState([tysSelected]);
+              CheckSelected(FBad, who, rest, hov);
             end
             else
             begin
@@ -213,7 +236,7 @@ procedure TGhostButtonThemesTest.TestGhostIsBareAtRestAndDisabledInEveryTheme;
 begin
   FBad := TStringList.Create;
   try
-    ForEachButton(False);
+    ForEachButton(0);
     AssertEquals('ghost buttons that still look like buttons at rest or disabled:'
       + LineEnding + FBad.Text, 0, FBad.Count);
   finally
@@ -225,8 +248,21 @@ procedure TGhostButtonThemesTest.TestGhostHoverIsVisibleInEveryTheme;
 begin
   FBad := TStringList.Create;
   try
-    ForEachButton(True);
+    ForEachButton(1);
     AssertEquals('ghost buttons with no hover feedback:' + LineEnding + FBad.Text, 0, FBad.Count);
+  finally
+    FreeAndNil(FBad);
+  end;
+end;
+
+procedure TGhostButtonThemesTest.TestGhostSelectedIsVisibleInEveryTheme;
+begin
+  // #581. Red for a theme with no TyButton.ghost:selected rule (and no plain :selected one):
+  // a tool bar's check button that is down looks like one that is up.
+  FBad := TStringList.Create;
+  try
+    ForEachButton(2);
+    AssertEquals('selected ghost buttons that look unselected:' + LineEnding + FBad.Text, 0, FBad.Count);
   finally
     FreeAndNil(FBad);
   end;

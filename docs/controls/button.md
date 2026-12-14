@@ -225,7 +225,7 @@ Btn.Caption := '悬停我';
 
 ### 9.1 Ghost（透明）变体与选中态
 
-`StyleClass := 'ghost'` 让按钮平时**透明无边框**（类似 VS Code 活动栏/工具栏按钮），悬停、按下时才显示底色或边框。每套内置主题都是这样：静止和禁用时没有底色、边框、立体边和阴影（classic 悬停时凸起、按下时凹陷，和 Windows 98 的平面工具条按钮一样）。**选中**（`Down`）状态的样子由主题决定：aero、fluent、showcase、win11、xp、material3 和默认主题给了单独的底色，其余内置主题目前选中和没选中一样。工具条的命令按钮就是 ghost 按钮。想要蓝字蓝边的描边按钮，`bootstrap` 主题有单独的 `outline` 变体（`StyleClass := 'outline'`）。
+`StyleClass := 'ghost'` 让按钮平时**透明无边框**（类似 VS Code 活动栏/工具栏按钮），悬停、按下时才显示底色或边框。每套内置主题都是这样：静止和禁用时没有底色、边框、立体边和阴影（classic 悬停时凸起、按下时凹陷，和 Windows 98 的平面工具条按钮一样）。**选中**（`Down`，比如工具条上按下的开关式按钮）时，每套内置主题都画出和没选中不一样的样子，一般就是“按下”的底色，classic 是凹陷的。工具条的命令按钮就是 ghost 按钮。想要蓝字蓝边的描边按钮，`bootstrap` 主题有单独的 `outline` 变体（`StyleClass := 'outline'`）。
 
 - **选中是常驻状态**：`Button.Down := True;` 触发主题 `:selected` 规则（`TyButton.ghost:selected`），区别于瞬时的 hover/active。`Down` 为 `False` 时清除。`Enabled = False` 时 `Down` 不生效（disabled 优先）。
 - **互斥分组**（同组仅一个选中，如活动栏）由应用在 `OnClick` 里自行切换各按钮的 `Down`；本控件不内建 `GroupIndex`。
