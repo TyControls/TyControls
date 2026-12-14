@@ -676,7 +676,8 @@ begin
     'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
     'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
     'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
+    'TyMenuItem.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -3583,6 +3584,11 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that' + LineEnding +
+    '   ink when hovered or open, as the caption buttons are: the surface fills would hide it. */' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { background: alpha(var(--on-titlebar), 0.30); color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:disabled { color: alpha(var(--on-titlebar), 0.55); }' + LineEnding +
     '' + LineEnding +
     '/* ── The controls the base layer draws, in this skin''s shapes ─────────────────────────────' + LineEnding +
     '   Each rule below replaces the base layer''s whole rule set for its keys, so it restates what' + LineEnding +
@@ -4972,6 +4978,11 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that' + LineEnding +
+    '   ink when hovered or open, as the caption buttons are: the surface fills would hide it. */' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { background: alpha(var(--on-titlebar), 0.30); color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:disabled { color: alpha(var(--on-titlebar), 0.55); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -5628,9 +5639,15 @@ begin
     'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
     'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
     'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
+    'TyMenuItem.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that' + LineEnding +
+    '   ink when hovered or open, as the caption buttons are: the surface fills would hide it. */' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { background: alpha(var(--on-titlebar), 0.30); color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:disabled { color: alpha(var(--on-titlebar), 0.55); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -6899,6 +6916,11 @@ begin
     'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that' + LineEnding +
+    '   ink when hovered or open, as the caption buttons are: the surface fills would hide it. */' + LineEnding +
+    'TyMenuItem.on-titlebar:hover    { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:active   { background: alpha(var(--on-titlebar), 0.30); color: var(--on-titlebar); }' + LineEnding +
+    'TyMenuItem.on-titlebar:disabled { color: alpha(var(--on-titlebar), 0.55); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +

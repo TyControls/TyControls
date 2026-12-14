@@ -584,6 +584,12 @@ type
       that gives F10 a job of its own keeps it, and only for a key pressed in the bar's form. }
     procedure AppKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     function AccelPos(AIndex: Integer): Integer;   // gated mnemonic pos via the shared facility
+    { #577. A top-level item in AStates: TyMenuItem with the bar's own style classes -- its
+      StyleClass, plus 'on-titlebar' when the bar sits in a title bar -- as a control resolves
+      its own style. Every place the bar resolves a top item asks this, so measuring and
+      painting agree. The rows of the drop-downs are a menu of their own and keep the plain
+      TyMenuItem. }
+    function TopItemStyle(const AStates: TTyStateSet): TTyStyleSet;
   protected
     function GetStyleTypeKey: string; override;
     { Pure top-cell geometry seams (device px), driven by theme tokens. }
@@ -3149,6 +3155,12 @@ begin
   Result := 'TyMenuBar';
 end;
 
+function TTyCustomMenuBar.TopItemStyle(const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := ActiveController.Model.ResolveStyle('TyMenuItem', TyStyleClassFor(Self, StyleClass),
+    AStates);
+end;
+
 procedure TTyCustomMenuBar.SetMenu(AValue: TMainMenu);
 begin
   if FMenu = AValue then Exit;
@@ -3308,7 +3320,7 @@ var
   effSize, padLR, capW: Integer;
   cap: string;
 begin
-  RowStyle := ActiveController.Model.ResolveStyle('TyMenuItem', '', []);
+  RowStyle := TopItemStyle([]);
   effSize := ResolveFontSize(RowStyle);
   padLR := MulDiv(RowStyle.Padding.Left, APPI, 96) + MulDiv(RowStyle.Padding.Right, APPI, 96);
   cap := TopCaption(AIndex);
@@ -3717,7 +3729,7 @@ begin
         Include(CellStates, tysHover)
       else
         Include(CellStates, tysNormal);
-      CellStyle := ActiveController.Model.ResolveStyle('TyMenuItem', '', CellStates);
+      CellStyle := TopItemStyle(CellStates);
 
       CellRect := Types.Rect(R.Left + cellL, R.Top, R.Left + cellL + cellW, R.Bottom);
       if tpBackground in CellStyle.Present then

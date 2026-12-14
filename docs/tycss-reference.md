@@ -1771,7 +1771,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | `TyMenuBar` | 顶部应用菜单条 | `TTyMenuBar` | — |
 | `TyMenuView` | 下拉/右键弹出体 | `TTyMenuView` | — |
 | `TyMenuPopup` | 弹出宿主(与 `TyMenuView` 同值的镜像键) | `TTyMenuView` | — |
-| `TyMenuItem` | 一行菜单项 / 菜单条单元;基础态的 `border-color` 就是分隔线墨色 | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled` |
+| `TyMenuItem` | 一行菜单项 / 菜单条单元;基础态的 `border-color` 就是分隔线墨色。菜单条的单元带着菜单条自己的 `StyleClass`,菜单条放在标题栏里时再带 `.on-titlebar`;下拉出来的行不带 | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled`;变体 `.on-titlebar`(只给菜单条的单元) |
 
 #### 8.2.13 日历与日期
 
@@ -1916,6 +1916,14 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 
 - 按钮族的 `.primary` / `.danger` / `.ghost`;
 - `TyCaptionButton` 的 `.close` / `.min` / `.max`(由窗体镶边自动赋给三个标题栏按钮);
+- `.on-titlebar`:放在标题栏(`TTyTitleBar`)里的控件自动带上它,排在自己的 `StyleClass` 后面。
+  内置主题给按钮族、`TyLabel`、`TyCheckBox`、`TyToggleSwitch` 和菜单条的单元(`TyMenuItem`)写了
+  `color: var(--on-titlebar)`;标题栏是浓重颜色的皮肤(office、classic、xp、showcase)还给菜单条的单元写了
+  悬停、展开和禁用时的样子。菜单条下拉出来的行在自己的弹出窗里，不带这个变体。改菜单条单元在标题栏上的
+  悬停底色，例如:
+  ```css
+  TyMenuItem.on-titlebar:hover { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }
+  ```
 - `TyTag` 的 `.accent` / `.danger`;
 - `TyAlert` / `TyNotification` 的 `.info` / `.success` / `.warning` / `.error`
   —— 这四个是**硬契约**,控件的 `AlertType` / `NotificationType` 直接映射到这四个名字并据此画图标。

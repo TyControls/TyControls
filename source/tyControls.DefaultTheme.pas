@@ -1869,9 +1869,14 @@ begin
     'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
     'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
     'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
+    'TyMenuItem.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #577: the top items of a menu bar on the title bar take its ink too (the rows of its' + LineEnding +
+    '   drop-downs do not). Hovered, open and disabled they keep the plain TyMenuItem rules,' + LineEnding +
+    '   fills made for the surface; a skin whose bar is a strong colour says what they become' + LineEnding +
+    '   there with TyMenuItem.on-titlebar:hover / :active / :disabled. */' + LineEnding +
     '' + LineEnding +
     '/* #118: a disabled control reads as disabled. A container and its aliases grey their' + LineEnding +
     '   ink (an opacity would leave each windowed child filled with the undimmed colour behind' + LineEnding +

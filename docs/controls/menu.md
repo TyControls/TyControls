@@ -261,6 +261,12 @@ TyMenuItem:active   { background: var(--accent); color: var(--on-accent); }  /* 
 TyMenuItem:disabled { color: var(--muted); }                          /* 禁用项灰化 */
 ```
 
+**菜单条的单元按菜单条自己的类解析。** 顶层单元格解析 `TyMenuItem` 时带上菜单条的 `StyleClass`，和控件解析自己的样式一样；菜单条放在标题栏（`TTyTitleBar`）里时再带上 `.on-titlebar`。所以内置主题里，标题栏上的菜单文字和标题栏上的按钮一样用 `--on-titlebar` 的墨色；office、classic、xp、showcase 这几套标题栏颜色浓重的皮肤，悬停和展开时在标题栏上铺一层这种墨色的淡底，不用给窗体表面配的那种底色。下拉出来的行在自己的弹出窗里，不带这些类。想自己调，写 `TyMenuItem.on-titlebar` 的规则：
+
+```css
+TyMenuItem.on-titlebar:hover { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }
+```
+
 ### 5.3 渲染细节
 
 - **布局度量常量**（逻辑像素，96-PPI 基线，各调用点用 `TTyPainter.Scale` / `MulDiv` 缩放到设备 PPI）：`TyMenuSeparatorHeight = 7`（分隔线槽高）、`TyMenuArrowSlot = 16`（右侧子菜单 > 标记预留宽）、`TyMenuCheckSlot = 18`（左侧勾选/单选字形预留宽）、`TyMenuShortcutGap = 24`（标题与右对齐快捷键文本间最小间距）、`TyMenuHoverOpenDelay = 350`（子菜单悬停自动展开的毫秒延迟）。这些是**尺寸/间距令牌，不是颜色**——颜色一律来自 `.tycss`。

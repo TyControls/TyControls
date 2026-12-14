@@ -1836,9 +1836,14 @@ TyToolWindowDropZone:hover { background: var(--toolwindow-dropzone-bg-hover); }
 TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,
 TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,
 TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
-TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
+TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,
+TyMenuItem.on-titlebar {
   color: var(--on-titlebar);
 }
+/* #577: the top items of a menu bar on the title bar take its ink too (the rows of its
+   drop-downs do not). Hovered, open and disabled they keep the plain TyMenuItem rules,
+   fills made for the surface; a skin whose bar is a strong colour says what they become
+   there with TyMenuItem.on-titlebar:hover / :active / :disabled. */
 
 /* #118: a disabled control reads as disabled. A container and its aliases grey their
    ink (an opacity would leave each windowed child filled with the undimmed colour behind

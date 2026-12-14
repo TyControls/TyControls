@@ -1849,7 +1849,7 @@ ListView / ValueListEditor do not do this.
 | `TyMenuBar` | The application menu bar at the top | `TTyMenuBar` | — |
 | `TyMenuView` | The dropdown/context popup body | `TTyMenuView` | — |
 | `TyMenuPopup` | The popup host (a mirror key holding the same values as `TyMenuView`) | `TTyMenuView` | — |
-| `TyMenuItem` | One menu row / menu bar cell; the base-state `border-color` is the separator ink | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled` |
+| `TyMenuItem` | One menu row / menu bar cell; the base-state `border-color` is the separator ink. A menu bar's cells carry the bar's own `StyleClass`, plus `.on-titlebar` when the bar sits in a title bar; the rows of its drop-downs do not | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled`; variant `.on-titlebar` (menu bar cells only) |
 
 #### 8.2.13 Calendar and dates
 
@@ -1996,6 +1996,14 @@ Any identifier can be a variant; it matches as soon as the control's `StyleClass
 
 - The button family's `.primary` / `.danger` / `.ghost`;
 - `TyCaptionButton`'s `.close` / `.min` / `.max` (assigned to the three title bar buttons automatically by the form chrome);
+- `.on-titlebar`: a control placed in a title bar (`TTyTitleBar`) gets it automatically, after its own `StyleClass`.
+  The built-in themes give the button family, `TyLabel`, `TyCheckBox`, `TyToggleSwitch` and the menu bar's cells
+  (`TyMenuItem`) `color: var(--on-titlebar)`; the skins with a strongly coloured title bar (office, classic, xp,
+  showcase) also say how a menu bar cell looks there hovered, open and disabled. The rows a menu bar drops down are in
+  their own popup window and do not get the variant. To change a menu bar cell's hover fill on the title bar, for example:
+  ```css
+  TyMenuItem.on-titlebar:hover { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }
+  ```
 - `TyTag`'s `.accent` / `.danger`;
 - The `.info` / `.success` / `.warning` / `.error` of `TyAlert` / `TyNotification`:
   these four are a **hard contract**; the control's `AlertType` / `NotificationType` maps directly onto the four names

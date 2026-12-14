@@ -604,9 +604,15 @@ TyTagClose.danger:hover { color: var(--on-danger); }
 TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,
 TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,
 TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
-TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
+TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,
+TyMenuItem.on-titlebar {
   color: var(--on-titlebar);
 }
+/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that
+   ink when hovered or open, as the caption buttons are: the surface fills would hide it. */
+TyMenuItem.on-titlebar:hover    { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }
+TyMenuItem.on-titlebar:active   { background: alpha(var(--on-titlebar), 0.30); color: var(--on-titlebar); }
+TyMenuItem.on-titlebar:disabled { color: alpha(var(--on-titlebar), 0.55); }
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */

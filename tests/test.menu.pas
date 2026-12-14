@@ -106,10 +106,21 @@ type
     procedure TestPopupRoutesToThemedRendererAndFires;
   end;
 
+  { #577. A menu bar in a title bar: its top-level items resolve with the bar's style classes,
+    'on-titlebar' included, as a control's own style does; the rows of its drop-downs do not. }
+  TMenuBarOnTitleBarTest = class(TTestCase)
+  published
+    procedure TestTopItemsPaintTheTitleBarInk;
+    procedure TestAPlainBarAndTheDropDownRowsKeepThePlainInk;
+    procedure TestTheBarsStyleClassReachesItsItems;
+    procedure TestEveryBuiltinThemeReadsOnItsTitleBar;
+  end;
+
 implementation
 
 uses
-  Graphics, BGRABitmap, BGRABitmapTypes, tyControls.Controller;
+  Graphics, BGRABitmap, BGRABitmapTypes, tyControls.Controller,
+  ExtCtrls, tyControls.Types, tyControls.Base, tyControls.Form, tyControls.BuiltinThemes;
 
 procedure TMenuModelTest.TestBuildRowsMapsFields;
 var mm: TMainMenu; top, sub: TMenuItem; rows: TTyMenuRowArray;
@@ -1000,6 +1011,394 @@ begin
   end;
 end;
 
+{ ===== #577: TMenuBarOnTitleBarTest ============================================ }
+
+type
+  { Reaches the bar's protected paint, mouse and geometry. }
+  TBar577 = class(TTyMenuBar);
+  TView577 = class(TTyMenuView);
+
+const
+  { Every ink is distinct, so the one painted names the rule it came from. The bar and the
+    items are transparent at rest: the backdrop is the parent's. }
+  c577Css =
+    'TyTitleBar { background: #202020; color: #FFFFFF; } ' +
+    'TyMenuBar { background: transparent; padding: 0px; } ' +
+    'TyMenuView { background: #F0F0F0; border-width: 0px; } ' +
+    'TyMenuItem { background: transparent; color: #102030; padding: 2px 6px; font-size: 14px; font-weight: 700; } ' +
+    'TyMenuItem:hover { background: #C8C8C8; color: #203040; } ' +
+    'TyMenuItem:active { background: #A0A0A0; color: #304050; } ' +
+    'TyMenuItem.on-titlebar { color: #E0F0A0; } ' +
+    'TyMenuItem.on-titlebar:hover { background: #405060; color: #F0E0B0; } ' +
+    'TyMenuItem.on-titlebar:active { background: #506070; color: #F0D0C0; } ' +
+    'TyMenuItem.compact { color: #A01010; }';
+  c577Sentinel = TColor($FF00FF);   // magenta: no rule above paints it
+
+function NewMenu577: TMainMenu;
+begin
+  Result := TMainMenu.Create(nil);
+  Result.Items.Add(NewSubMenu('MMMM', 0, '', [NewItem('WWWW', 0, False, True, nil, 0, '')]));
+  Result.Items.Add(NewSubMenu('Edit', 0, '', [NewItem('Cut', 0, False, True, nil, 0, '')]));
+end;
+
+{ How many pixels of ABmp's columns AX0..AX1-1 are within a small distance of AInk. }
+function InkPixels(ABmp: TBitmap; AX0, AX1: Integer; AInk: TColor): Integer;
+var
+  x, y, r, g, b: Integer;
+  c: TColor;
+begin
+  Result := 0;
+  for y := 0 to ABmp.Height - 1 do
+    for x := AX0 to AX1 - 1 do
+    begin
+      c := ColorToRGB(ABmp.Canvas.Pixels[x, y]);
+      r := Abs(Red(c) - Red(AInk));
+      g := Abs(Green(c) - Green(AInk));
+      b := Abs(Blue(c) - Blue(AInk));
+      if r + g + b <= 24 then Inc(Result);
+    end;
+end;
+
+function NewSentinel577(AW, AH: Integer): TBitmap;
+begin
+  Result := TBitmap.Create;
+  Result.PixelFormat := pf24bit;
+  Result.SetSize(AW, AH);
+  Result.Canvas.Brush.Color := c577Sentinel;
+  Result.Canvas.FillRect(Rect(0, 0, AW, AH));
+end;
+
+{ Paint ABar into a fresh sentinel bitmap: how many pixels of its first top cell carry AInk. }
+function CellPixels577(ABar: TBar577; AInk: TColor): Integer;
+var
+  bmp: TBitmap;
+  x0, x1: Integer;
+begin
+  bmp := NewSentinel577(ABar.Width, ABar.Height);
+  try
+    ABar.RenderTo(bmp.Canvas, Rect(0, 0, ABar.Width, ABar.Height), 96);
+    x0 := ABar.TopLeft(0, 96);
+    x1 := x0 + ABar.TopCellWidth(0, 96);
+    if x1 > bmp.Width then x1 := bmp.Width;
+    Result := InkPixels(bmp, x0, x1, AInk);
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ How many pixels of the first top cell carry AInk, and how many AWrong. }
+procedure PaintCell577(ABar: TBar577; AInk, AWrong: TColor; out AGot, AGotWrong: Integer);
+begin
+  AGot := CellPixels577(ABar, AInk);
+  AGotWrong := CellPixels577(ABar, AWrong);
+end;
+
+procedure TMenuBarOnTitleBarTest.TestTopItemsPaintTheTitleBarInk;
+var
+  c: TTyStyleController;
+  frm: TTyForm;
+  tb: TTyTitleBar;
+  bar: TBar577;
+  mm: TMainMenu;
+  got, wrong: Integer;
+begin
+  { Red when the bar resolves its top items with an empty class (the cell is painted in the
+    plain TyMenuItem ink). Mutation: RenderTo back to ResolveStyle('TyMenuItem', '', ...). }
+  c := TTyStyleController.Create(nil);
+  mm := NewMenu577;
+  frm := TTyForm.CreateNew(nil);
+  try
+    c.LoadThemeCss(c577Css);
+    tb := TTyTitleBar.Create(frm);
+    tb.Controller := c;
+    tb.Parent := frm;
+    tb.Align := alTop;
+    bar := TBar577.Create(frm);
+    bar.Controller := c;
+    bar.Parent := tb;
+    bar.Menu := mm;
+    bar.SetBounds(0, 0, 200, 30);
+    AssertTrue('setup: the bar is on a title bar', TyOnTitleBar(bar));
+
+    PaintCell577(bar, $A0F0E0 {#E0F0A0}, $302010 {#102030}, got, wrong);
+    AssertTrue(Format('at rest: the on-titlebar ink is painted (%d px)', [got]), got > 0);
+    AssertEquals('at rest: no pixel of the plain ink', 0, wrong);
+
+    bar.MouseMove([], bar.TopLeft(0, 96) + 2, 5);
+    PaintCell577(bar, $B0E0F0 {#F0E0B0}, $403020 {#203040}, got, wrong);
+    AssertTrue(Format('hovered: the on-titlebar:hover ink is painted (%d px)', [got]), got > 0);
+    AssertEquals('hovered: no pixel of the plain :hover ink', 0, wrong);
+    AssertTrue('hovered: the on-titlebar:hover background is painted',
+      CellPixels577(bar, $605040 {#405060}) > 0);
+
+    bar.OpenTopForTest(0);
+    AssertEquals('setup: the first menu is open', 0, bar.OpenIndexForTest);
+    PaintCell577(bar, $C0D0F0 {#F0D0C0}, $504030 {#304050}, got, wrong);
+    AssertTrue(Format('open: the on-titlebar:active ink is painted (%d px)', [got]), got > 0);
+    AssertEquals('open: no pixel of the plain :active ink', 0, wrong);
+  finally
+    frm.Free;
+    mm.Free;
+    c.Free;
+  end;
+end;
+
+procedure TMenuBarOnTitleBarTest.TestAPlainBarAndTheDropDownRowsKeepThePlainInk;
+var
+  c: TTyStyleController;
+  frm: TTyForm;
+  tb: TTyTitleBar;
+  pnl: TPanel;
+  bar, onBar: TBar577;
+  mm: TMainMenu;
+  view: TView577;
+  bmp: TBitmap;
+  got, wrong, h: Integer;
+begin
+  { Red when every menu bar, or the drop-down rows, take 'on-titlebar' (a class appended
+    without asking where the bar is, or handed on to the popup). Mutation: TopItemStyle always
+    appending 'on-titlebar'. }
+  c := TTyStyleController.Create(nil);
+  mm := NewMenu577;
+  frm := TTyForm.CreateNew(nil);
+  try
+    c.LoadThemeCss(c577Css);
+    pnl := TPanel.Create(frm);
+    pnl.Parent := frm;
+    pnl.SetBounds(0, 40, 250, 40);
+    bar := TBar577.Create(frm);
+    bar.Controller := c;
+    bar.Parent := pnl;
+    bar.Menu := mm;
+    bar.SetBounds(0, 0, 200, 30);
+    AssertFalse('setup: this bar is not on a title bar', TyOnTitleBar(bar));
+    PaintCell577(bar, $302010 {#102030}, $A0F0E0 {#E0F0A0}, got, wrong);
+    AssertTrue(Format('a plain bar: the plain ink is painted (%d px)', [got]), got > 0);
+    AssertEquals('a plain bar: no pixel of the on-titlebar ink', 0, wrong);
+
+    { The drop-down of a bar that IS on a title bar: its rows are a menu of their own. }
+    tb := TTyTitleBar.Create(frm);
+    tb.Controller := c;
+    tb.Parent := frm;
+    tb.Align := alTop;
+    onBar := TBar577.Create(frm);
+    onBar.Controller := c;
+    onBar.Parent := tb;
+    onBar.Menu := mm;
+    onBar.SetBounds(0, 0, 200, 30);
+    onBar.OpenTopForTest(0);
+    AssertTrue('setup: the drop-down exists', onBar.PopupForTest <> nil);
+    view := TView577(onBar.PopupForTest.ViewForTest);
+    h := view.MeasureHeight(96);
+    bmp := NewSentinel577(200, h);
+    try
+      view.RenderTo(bmp.Canvas, Rect(0, 0, 200, h), 96);
+      { Whichever state the row is in (a drop-down may open with its first row picked out),
+        its ink is one of the plain TyMenuItem inks and none of the on-titlebar ones. }
+      got := InkPixels(bmp, 0, 200, $302010 {#102030}) + InkPixels(bmp, 0, 200, $403020 {#203040})
+        + InkPixels(bmp, 0, 200, $504030 {#304050});
+      wrong := InkPixels(bmp, 0, 200, $A0F0E0 {#E0F0A0}) + InkPixels(bmp, 0, 200, $B0E0F0 {#F0E0B0})
+        + InkPixels(bmp, 0, 200, $C0D0F0 {#F0D0C0});
+      AssertTrue(Format('a drop-down row: a plain ink is painted (%d px)', [got]), got > 0);
+      AssertEquals('a drop-down row: no pixel of an on-titlebar ink', 0, wrong);
+    finally
+      bmp.Free;
+    end;
+  finally
+    frm.Free;
+    mm.Free;
+    c.Free;
+  end;
+end;
+
+procedure TMenuBarOnTitleBarTest.TestTheBarsStyleClassReachesItsItems;
+var
+  c: TTyStyleController;
+  frm: TTyForm;
+  bar: TBar577;
+  mm: TMainMenu;
+  got, wrong: Integer;
+begin
+  { The bar's own StyleClass is a class of its items too, as on a control. Red when the items
+    resolve with an empty class. Mutation: TopItemStyle passing only 'on-titlebar'. }
+  c := TTyStyleController.Create(nil);
+  mm := NewMenu577;
+  frm := TTyForm.CreateNew(nil);
+  try
+    c.LoadThemeCss(c577Css);
+    bar := TBar577.Create(frm);
+    bar.Controller := c;
+    bar.Parent := frm;
+    bar.Menu := mm;
+    bar.StyleClass := 'compact';
+    bar.SetBounds(0, 0, 200, 30);
+    PaintCell577(bar, $1010A0 {#A01010}, $302010 {#102030}, got, wrong);
+    AssertTrue(Format('the .compact ink is painted (%d px)', [got]), got > 0);
+    AssertEquals('no pixel of the plain ink', 0, wrong);
+  finally
+    frm.Free;
+    mm.Free;
+    c.Free;
+  end;
+end;
+
+{ WCAG contrast of AFg (alpha composited over ABg) on ABg; ABg is opaque. }
+function Lin577(AByte: Byte): Double;
+var
+  v: Double;
+begin
+  v := AByte / 255;
+  if v <= 0.03928 then Result := v / 12.92
+  else Result := Exp(2.4 * Ln((v + 0.055) / 1.055));
+end;
+
+function Over577(AFg, ABg: TTyColor): TTyColor;
+var
+  a: Double;
+begin
+  a := TyAlphaOf(AFg) / 255;
+  Result := TyRGBA(Round(TyRedOf(AFg) * a + TyRedOf(ABg) * (1 - a)),
+    Round(TyGreenOf(AFg) * a + TyGreenOf(ABg) * (1 - a)),
+    Round(TyBlueOf(AFg) * a + TyBlueOf(ABg) * (1 - a)), 255);
+end;
+
+function Contrast577(AFg, ABg: TTyColor): Double;
+var
+  f: TTyColor;
+  l1, l2, t: Double;
+begin
+  f := Over577(AFg, ABg);
+  l1 := 0.2126 * Lin577(TyRedOf(f)) + 0.7152 * Lin577(TyGreenOf(f)) + 0.0722 * Lin577(TyBlueOf(f));
+  l2 := 0.2126 * Lin577(TyRedOf(ABg)) + 0.7152 * Lin577(TyGreenOf(ABg)) + 0.0722 * Lin577(TyBlueOf(ABg));
+  if l1 < l2 then begin t := l1; l1 := l2; l2 := t; end;
+  Result := (l1 + 0.05) / (l2 + 0.05);
+end;
+
+{ AStyle's fill over ABg (a gradient by its first stop; the title bar's stops are walked by the
+  caller). }
+function FillOver577(const AStyle: TTyStyleSet; ABg: TTyColor): TTyColor;
+begin
+  Result := ABg;
+  if not (tpBackground in AStyle.Present) then Exit;
+  if AStyle.Background.Kind in [tfkSolid, tfkImage, tfkNineSlice] then
+    Result := Over577(AStyle.Background.Color, ABg)
+  else if AStyle.Background.Kind = tfkLinearGradient then
+    Result := Over577(AStyle.Background.GradFrom, ABg);
+end;
+
+{ The colour of gradient AFill at APos (0..1 along its axis). }
+function GradAt577(const AFill: TTyFill; APos: Double): TTyColor;
+var
+  k: Integer;
+  a, b: TTyGradStop;
+  t: Double;
+begin
+  Result := AFill.GradStops[0].Color;
+  if APos <= AFill.GradStops[0].Pos then Exit;
+  for k := 1 to High(AFill.GradStops) do
+  begin
+    a := AFill.GradStops[k - 1];
+    b := AFill.GradStops[k];
+    if APos <= b.Pos then
+    begin
+      if b.Pos <= a.Pos then Exit(b.Color);
+      t := (APos - a.Pos) / (b.Pos - a.Pos);
+      Exit(TyRGBA(Round(TyRedOf(a.Color) + (TyRedOf(b.Color) - TyRedOf(a.Color)) * t),
+        Round(TyGreenOf(a.Color) + (TyGreenOf(b.Color) - TyGreenOf(a.Color)) * t),
+        Round(TyBlueOf(a.Color) + (TyBlueOf(b.Color) - TyBlueOf(a.Color)) * t),
+        Round(TyAlphaOf(a.Color) + (TyAlphaOf(b.Color) - TyAlphaOf(a.Color)) * t)));
+    end;
+  end;
+  Result := AFill.GradStops[High(AFill.GradStops)].Color;
+end;
+
+procedure TMenuBarOnTitleBarTest.TestEveryBuiltinThemeReadsOnItsTitleBar;
+const
+  cModes: array[0..1] of string = ('light', 'dark');
+  cStates: array[0..1] of string = ('at rest', 'hovered');
+var
+  c: TTyStyleController;
+  names: TStringArray;
+  stops: array of TTyColor;
+  i, m, s, k: Integer;
+  bar, mbar, item: TTyStyleSet;
+  st: TTyStateSet;
+  back, formBg: TTyColor;
+  cr: Double;
+  bad, tag: string;
+begin
+  { Every built-in theme, both modes: a menu bar's top item on that theme's title bar, at rest and
+    hovered, is 3:1 or better against what is behind its text -- the item's own fill over the
+    bar's over the title bar's. A title bar gradient is sampled where the text is: a top-to-bottom
+    one across the middle half of its height, a left-to-right one at its leading end, where a menu
+    bar sits after the icon. Red when a theme's title bar ink differs from its surface ink and the
+    items do not follow it (office: dark ink on the blue bar), or when they follow it onto a hover
+    fill made for the surface. Mutation: a theme's TyMenuItem.on-titlebar rules removed (the
+    regenerated data then lacks them). }
+  TyRegisterBuiltinThemes;
+  names := TyBuiltinThemeNames;
+  bad := '';
+  c := TTyStyleController.Create(nil);
+  try
+    for i := 0 to High(names) do
+      for m := 0 to High(cModes) do
+      begin
+        c.ThemeName := names[i];
+        c.Mode := cModes[m];
+        bar := c.Model.ResolveStyle('TyTitleBar', '', []);
+        SetLength(stops, 0);
+        if (tpBackground in bar.Present) and (bar.Background.Kind = tfkLinearGradient)
+          and (Length(bar.Background.GradStops) > 0) then
+        begin
+          if Abs(Sin(bar.Background.GradAngleDeg * Pi / 180)) > 0.5 then
+          begin
+            SetLength(stops, 3);
+            stops[0] := GradAt577(bar.Background, 0.25);
+            stops[1] := GradAt577(bar.Background, 0.5);
+            stops[2] := GradAt577(bar.Background, 0.75);
+          end
+          else
+          begin
+            SetLength(stops, 1);
+            if Cos(bar.Background.GradAngleDeg * Pi / 180) >= 0 then
+              stops[0] := GradAt577(bar.Background, 0)
+            else
+              stops[0] := GradAt577(bar.Background, 1);
+          end;
+        end
+        else
+        begin
+          SetLength(stops, 1);
+          stops[0] := bar.Background.Color;
+        end;
+        mbar := c.Model.ResolveStyle('TyMenuBar', 'on-titlebar', []);
+        { A translucent title bar shows the window behind it. }
+        formBg := Over577(c.Model.ResolveStyle('TyForm', '', []).Background.Color,
+          TyRGBA(255, 255, 255, 255));
+        for s := 0 to High(cStates) do
+        begin
+          if s = 0 then st := [tysNormal] else st := [tysHover];
+          item := c.Model.ResolveStyle('TyMenuItem', 'on-titlebar', st);
+          for k := 0 to High(stops) do
+          begin
+            back := FillOver577(item, FillOver577(mbar, Over577(stops[k], formBg)));
+            cr := Contrast577(item.TextColor, back);
+            if cr < 3.0 then
+            begin
+              tag := Format('%s/%s %s: %.2f (ink %s on %s)', [names[i], cModes[m], cStates[s], cr,
+                IntToHex(item.TextColor, 8), IntToHex(back, 8)]);
+              if Pos(names[i] + '/' + cModes[m] + ' ' + cStates[s] + ':', bad) = 0 then
+                bad := bad + LineEnding + tag;
+            end;
+          end;
+        end;
+      end;
+  finally
+    c.Free;
+  end;
+  AssertEquals('menu bar items under 3:1 on their title bar:' + bad, '', bad);
+end;
+
 initialization
   RegisterTest(TMenu175Test);
   RegisterTest(TMenuModelTest);
@@ -1007,4 +1406,5 @@ initialization
   RegisterTest(TMenuPopupTest);
   RegisterTest(TMenuBarTest);
   RegisterTest(TPopupMenuTest);
+  RegisterTest(TMenuBarOnTitleBarTest);
 end.
