@@ -57,6 +57,9 @@ type
       loading, and the strip, which is not in the file, is put after them. }
     procedure Loaded; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    { #566: StyleClass, then 'dialog' -- after the user's classes, as 'on-titlebar' comes after
+      a control's -- so a theme can write `TyForm.dialog { }` for every dialog. }
+    function StyleClasses: string; override;
     procedure Paint; override;
     procedure LayoutContent; virtual;
     // Assign the controller to styleable descendants and repaint them.
@@ -598,6 +601,12 @@ procedure TTyDialog.Loaded;
 begin
   inherited Loaded;
   ButtonsLastInTabOrder;
+end;
+
+function TTyDialog.StyleClasses: string;
+begin
+  Result := inherited StyleClasses;
+  if Result = '' then Result := 'dialog' else Result := Result + ' dialog';
 end;
 
 procedure TTyDialog.TextChanged;

@@ -2580,8 +2580,9 @@ begin
   end
   { A themed container of another lineage (TTyFrame): the same rules, on the background it
     says is its own. Asked before ITyThemedBackground, which such a container may answer
-    too and which carries one colour only. }
-  else if Supports(par, ITyBackgroundHost, bh) then
+    too and which carries one colour only. Not a TTyForm (the glass host): its solid colour,
+    its image and its lack of a background keep the answers below. }
+  else if Supports(par, ITyBackgroundHost, bh) and not Supports(par, ITyGlassHost) then
   begin
     st := Default(TTyStyleSet);
     if bh.OwnBackground(st.Background) then Include(st.Present, tpBackground);
@@ -2589,12 +2590,35 @@ begin
   end
   // A TTyForm parent: use its THEMED TyForm bg (correct at design time too — the LCL
   // Color is only themed by ApplyChromeTheme at runtime). Same value as Color at runtime.
-  // Solid via the interface; a GRADIENT via TyThemedFormGradient (the interface's out-param
-  // is one colour — see that function for why, and for the aero black-corner history).
+  // Solid via the interface; a GRADIENT from the background the form paints (#569: its
+  // StyleOverride's too) when it is a background host, else via TyThemedFormGradient (the
+  // interface's out-param is one colour — see that function for why, and for the aero
+  // black-corner history).
   else if Supports(par, ITyThemedBackground, tb) then
   begin
     if tb.ThemedBgColor(AFill.Color) then
       Result := True
+    else if Supports(par, ITyBackgroundHost, bh) then
+    begin
+      st := Default(TTyStyleSet);
+      if bh.OwnBackground(st.Background) and (st.Background.Kind = tfkLinearGradient) then
+      begin
+        Include(st.Present, tpBackground);
+        { the slice over the form's client rect, alpha flattened onto what is behind the form
+          (white for a window), as TyThemedFormGradient does }
+        Result := TyStyledBackdropFill(par, st, cr, AFill, ARest);
+      end
+      else
+      begin
+        { An image bg with no live backdrop (headless), or no bg at all: the LCL colour,
+          resolved -- as below. }
+        RedGreenBlue(ColorToRGB(par.GetColorResolvingParent), r, g, b);
+        AFill := Default(TTyFill);
+        AFill.Kind := tfkSolid;
+        AFill.Color := TyRGB(r, g, b);
+        Result := True;
+      end;
+    end
     else if TyThemedFormGradient(AChild, pr, cr, AFill) then
       Result := True
     else

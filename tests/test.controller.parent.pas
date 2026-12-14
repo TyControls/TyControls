@@ -121,6 +121,10 @@ begin
   FA.Changed;
   AssertTrue('windowed listener', child.Changes > 0);
   AssertTrue('graphic listener', lbl.Changes > 0);
+  { #568: the form, without a Controller, now follows the default controller itself and its
+    re-apply repaints every control on it; given one of its own, only a wrong registration of
+    the child or the label could count below. }
+  FForm.Controller := FB;
   child.Changes := 0;
   lbl.Changes := 0;
   TyDefaultController.Changed;

@@ -106,7 +106,7 @@ type
     procedure PositionSubPage;
     procedure RowEntered(Sender: TObject);
     procedure WatchTheme;
-    procedure ThemeChanged(Sender: TObject);
+    procedure LayoutThemeChanged(Sender: TObject);
     procedure UpdatePageStyle;
     function LayoutMetric(const AName: string; AFallback: Integer): Integer;
     function PageGutter: Integer;
@@ -866,7 +866,7 @@ begin
   FWatchingTheme := False;
   FLayoutBusy := True;
   if FFitPending then Application.RemoveAsyncCalls(Self);
-  if FLayoutController <> nil then FLayoutController.RemoveChangeListener(@ThemeChanged);
+  if FLayoutController <> nil then FLayoutController.RemoveChangeListener(@LayoutThemeChanged);
   inherited Destroy;
 end;
 
@@ -1021,12 +1021,12 @@ begin
   if c = FLayoutController then Exit;
   if FLayoutController <> nil then
   begin
-    FLayoutController.RemoveChangeListener(@ThemeChanged);
+    FLayoutController.RemoveChangeListener(@LayoutThemeChanged);
     FLayoutController.RemoveFreeNotification(Self);
   end;
   FLayoutController := c;
   c.FreeNotification(Self);
-  c.AddChangeListener(@ThemeChanged);
+  c.AddChangeListener(@LayoutThemeChanged);
 end;
 
 procedure TTyAboutForm.ControllerChanged;
@@ -1050,7 +1050,7 @@ begin
   inherited Notification(AComponent, Operation);
 end;
 
-procedure TTyAboutForm.ThemeChanged(Sender: TObject);
+procedure TTyAboutForm.LayoutThemeChanged(Sender: TObject);
 begin
   if Controller = FLayoutController then ApplyChromeTheme(FLayoutController);
   FitContent;

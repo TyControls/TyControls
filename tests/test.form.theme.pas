@@ -1,0 +1,509 @@
+unit test.form.theme;
+
+{$mode objfpc}{$H+}
+
+{ #563 #566 #568 #569: a TTyForm resolves and follows its theme the way a control does.
+
+  ONE controller answer (ActiveController: its own Controller, else the inherited one when it is
+  embedded, else the default controller -- never nil); ONE resolve (CurrentStyle: typeKey +
+  StyleClasses + CurrentStates + StyleOverride); the form is a registered styleable of that
+  controller, so a theme change made on it reaches the form by itself (Invalidate compares a key
+  and runs ThemeChanged once when it moved); and the form is an ITyBackgroundHost, so the
+  controls on it take the background it really paints, a StyleOverride gradient included.
+
+  Every test names the change it is red for. }
+
+interface
+
+uses
+  Classes, SysUtils, Types, Graphics, Controls, Forms, ExtCtrls, LCLType, LCLIntf,
+  BGRABitmap, BGRABitmapTypes,
+  fpcunit, testregistry,
+  tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form,
+  tyControls.Dialogs, tyControls.Button;
+
+type
+  TFormThemeTest = class(TTestCase)
+  published
+    procedure TestNoControllerPaintsTheDefaultTheme;
+    procedure TestASwitchOnItsOwnControllerReachesTheForm;
+    procedure TestASwitchOnTheDefaultControllerReachesTheForm;
+    procedure TestStyleClassResolves;
+    procedure TestADialogResolvesTheDialogVariant;
+    procedure TestADisabledFormResolvesDisabled;
+    procedure TestAnOverrideGradientReachesTheControlsOnTheForm;
+    procedure TestAFreedControllerFallsBackAndKeepsFollowing;
+    procedure TestAStreamedFormIsThemedOnceInLoaded;
+    procedure TestAnEmbeddedFormFollowsItsHostsController;
+    procedure TestApplyChromeThemeStillBindsAndThemes;
+  end;
+
+implementation
+
+type
+  { The form under test: counts ThemeChanged, the one re-apply. }
+  TThemeForm = class(TTyForm)
+  protected
+    procedure ThemeChanged; override;
+  public
+    Changes: Integer;
+    function MakeTitleBar: TTyTitleBar;
+  end;
+
+  TThemeDialog = class(TTyDialog)
+  protected
+    procedure ThemeChanged; override;
+  public
+    Changes: Integer;
+  end;
+
+procedure TThemeForm.ThemeChanged;
+begin
+  Inc(Changes);
+  inherited ThemeChanged;
+end;
+
+function TThemeForm.MakeTitleBar: TTyTitleBar;
+begin
+  Result := TTyTitleBar.Create(Self);   // owned: auto-associates (Notification)
+  Result.Parent := Self;
+  Result.Align := alTop;
+end;
+
+procedure TThemeDialog.ThemeChanged;
+begin
+  Inc(Changes);
+  inherited ThemeChanged;
+end;
+
+function Hex(R, G, B: Byte): TColor;
+begin
+  Result := RGBToColor(R, G, B);
+end;
+
+{ The form's background through PaintBackgroundInto onto a sentinel-filled bitmap: the centre
+  pixel as an LCL colour, or clFuchsia (the sentinel) when nothing was painted. }
+function IntoCentre(AForm: TTyForm; out APainted: Boolean): TColor;
+var
+  bmp: TBGRABitmap;
+  px: TBGRAPixel;
+begin
+  bmp := TBGRABitmap.Create(AForm.ClientWidth, AForm.ClientHeight, BGRA(255, 0, 255, 255));
+  try
+    APainted := AForm.PaintBackgroundInto(bmp, 1);
+    px := bmp.GetPixel(bmp.Width div 2, bmp.Height div 2);
+    Result := RGBToColor(px.red, px.green, px.blue);
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ The same through PaintBackgroundCached, onto a canvas, with DoubleBuffered as given. }
+function CachedCentre(AForm: TTyForm; ADoubleBuffered: Boolean): TColor;
+var
+  bmp: Graphics.TBitmap;
+begin
+  AForm.DoubleBuffered := ADoubleBuffered;
+  AForm.DropBackgroundCache;
+  bmp := Graphics.TBitmap.Create;
+  try
+    bmp.PixelFormat := pf24bit;
+    bmp.SetSize(AForm.ClientWidth, AForm.ClientHeight);
+    bmp.Canvas.Brush.Color := clFuchsia;   // sentinel: what nothing painted
+    bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+    AForm.PaintBackgroundCached(bmp.Canvas, bmp.Width, bmp.Height);
+    Result := bmp.Canvas.Pixels[bmp.Width div 2, bmp.Height div 2];
+  finally
+    bmp.Free;
+  end;
+end;
+
+function NewForm(AW: Integer = 240; AH: Integer = 160): TThemeForm;
+begin
+  Result := TThemeForm.CreateNew(nil);
+  Result.SetBounds(0, 0, AW, AH);
+end;
+
+{ ===== TFormThemeTest ======================================================== }
+
+procedure TFormThemeTest.TestNoControllerPaintsTheDefaultTheme;
+var
+  f: TThemeForm;
+  painted, db: Boolean;
+begin
+  // #563. Red on ActiveController answering nil for a top-level form (the old early exit in
+  // PaintBackgroundInto): nothing themed is painted and the LCL Color shows.
+  TyDefaultController.LoadThemeCss('TyForm { background: #123456; }');
+  f := NewForm;
+  try
+    AssertTrue('precondition: no Controller', f.Controller = nil);
+    AssertTrue('the active controller is the default one', f.ActiveController = TyDefaultController);
+    AssertEquals('painted from the default theme', Hex($12, $34, $56), IntoCentre(f, painted));
+    AssertTrue('PaintBackgroundInto answers True', painted);
+    for db := False to True do
+      AssertEquals('through the cache, DoubleBuffered=' + BoolToStr(db, True),
+        Hex($12, $34, $56), CachedCentre(f, db));
+  finally
+    f.Free;
+    TyDefaultController.LoadThemeCss('');
+  end;
+end;
+
+procedure TFormThemeTest.TestASwitchOnItsOwnControllerReachesTheForm;
+var
+  f: TThemeForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  n: Integer;
+begin
+  // #568. Red when the top-level form is not a registered styleable of its controller: a
+  // switch made on it without ApplyChromeTheme leaves Color, the bar's Color and height stale.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.Density := tdModern;
+    ctl.LoadThemeCss('TyForm { background: #102030; } TyTitleBar { background: #405060; }');
+    ctl.LoadThemeCssAdditive(':root { --titlebar-height: 40px; }');   // over the density pack's
+    bar := f.MakeTitleBar;
+    f.Controller := ctl;
+    AssertEquals('A: Color', Hex($10, $20, $30), f.Color);
+    AssertEquals('A: the bar''s Color', Hex($40, $50, $60), bar.Color);
+    AssertEquals('A: the bar''s height', MulDiv(40, bar.Font.PixelsPerInch, 96), bar.Height);
+    n := f.Changes;
+    // B: the density pack's 48 px, other colours -- and no ApplyChromeTheme
+    ctl.LoadThemeCss('TyForm { background: #A0B0C0; } TyTitleBar { background: #C0B0A0; }');
+    AssertEquals('B: ThemeChanged ran once for the switch', 1, f.Changes - n);
+    AssertEquals('B: Color', Hex($A0, $B0, $C0), f.Color);
+    AssertEquals('B: the bar''s Color', Hex($C0, $B0, $A0), bar.Color);
+    AssertEquals('B: CurrentStyle', Hex($A0, $B0, $C0), TyColorToLCL(f.CurrentStyle.Background.Color));
+    AssertEquals('B: the bar''s height', MulDiv(48, bar.Font.PixelsPerInch, 96), bar.Height);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestASwitchOnTheDefaultControllerReachesTheForm;
+var
+  f: TThemeForm;
+  bar: TTyTitleBar;
+  n: Integer;
+begin
+  // #563 + #568. Red when the form without a Controller is not registered with the default
+  // controller: the switch reaches its controls but not the form.
+  f := NewForm;
+  try
+    bar := f.MakeTitleBar;
+    f.Invalidate;
+    n := f.Changes;
+    TyDefaultController.LoadThemeCss('TyForm { background: #2A3B4C; } TyTitleBar { background: #4C3B2A; }');
+    AssertEquals('ThemeChanged ran once', 1, f.Changes - n);
+    AssertEquals('Color', Hex($2A, $3B, $4C), f.Color);
+    AssertEquals('the bar''s Color', Hex($4C, $3B, $2A), bar.Color);
+    AssertEquals('CurrentStyle', Hex($2A, $3B, $4C), TyColorToLCL(f.CurrentStyle.Background.Color));
+  finally
+    f.Free;
+    TyDefaultController.LoadThemeCss('');   // shared: put it back
+  end;
+end;
+
+procedure TFormThemeTest.TestStyleClassResolves;
+var
+  f: TThemeForm;
+  ctl: TTyStyleController;
+  painted: Boolean;
+begin
+  // #566. Red when CurrentStyle resolves without StyleClasses (the old ResolveChromeStyle passed '').
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #F0E0D0; } TyForm.x { background: #010203; }');
+    f.Controller := ctl;
+    AssertEquals('setup', Hex($F0, $E0, $D0), IntoCentre(f, painted));
+    f.StyleClass := 'x';
+    AssertEquals('StyleClass x: painted', Hex($01, $02, $03), IntoCentre(f, painted));
+    AssertEquals('StyleClass x: Color', Hex($01, $02, $03), f.Color);
+    f.StyleClass := '';
+    AssertEquals('cleared: painted', Hex($F0, $E0, $D0), IntoCentre(f, painted));
+    AssertEquals('cleared: Color', Hex($F0, $E0, $D0), f.Color);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestADialogResolvesTheDialogVariant;
+var
+  d: TThemeDialog;
+  f: TThemeForm;
+  ctl: TTyStyleController;
+  st: TTyStyleSet;
+begin
+  // #566. Red when TTyDialog.StyleClasses does not append 'dialog', or puts it in place of the
+  // user's StyleClass.
+  ctl := TTyStyleController.Create(nil);
+  d := TThemeDialog.CreateNew(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #F0F0F0; color: #000000; } ' +
+      'TyForm.dialog { background: #0A0B0C; } TyForm.x { color: #112233; }');
+    d.Controller := ctl;
+    f.Controller := ctl;
+    AssertEquals('a dialog: TyForm.dialog', Hex($0A, $0B, $0C),
+      TyColorToLCL(d.CurrentStyle.Background.Color));
+    AssertEquals('a form on the same controller: not', Hex($F0, $F0, $F0),
+      TyColorToLCL(f.CurrentStyle.Background.Color));
+    d.StyleClass := 'x';
+    st := d.CurrentStyle;
+    AssertEquals('StyleClass x on a dialog: dialog still', Hex($0A, $0B, $0C),
+      TyColorToLCL(st.Background.Color));
+    AssertEquals('... and x too', Hex($11, $22, $33), TyColorToLCL(st.TextColor));
+  finally
+    f.Free;
+    d.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestADisabledFormResolvesDisabled;
+var
+  f: TThemeForm;
+  ctl: TTyStyleController;
+  painted: Boolean;
+begin
+  // #566 (states). Red when CurrentStates answers [] for a disabled form.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #F0F0F0; } TyForm:disabled { background: #303132; }');
+    f.Controller := ctl;
+    f.Enabled := False;
+    AssertEquals('disabled: CurrentStyle', Hex($30, $31, $32),
+      TyColorToLCL(f.CurrentStyle.Background.Color));
+    AssertEquals('disabled: painted', Hex($30, $31, $32), IntoCentre(f, painted));
+    AssertEquals('disabled: Color', Hex($30, $31, $32), f.Color);
+    f.Enabled := True;
+    AssertEquals('enabled again: Color', Hex($F0, $F0, $F0), f.Color);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestAnOverrideGradientReachesTheControlsOnTheForm;
+var
+  f: TThemeForm;
+  ctl: TTyStyleController;
+  btn: TTyButton;
+  fill: TTyFill;
+begin
+  // #569. Red when the form is not a background host (OwnBackground False / not asked): the
+  // child rebuilt the form's background from the theme's bare TyForm rule -- a solid -- and
+  // never saw the gradient the form's StyleOverride paints.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm(300, 200);
+  try
+    ctl.LoadThemeCss('TyForm { background: #F0F0F0; }');
+    f.Controller := ctl;
+    f.StyleOverride := 'background: linear-gradient(90deg, #FF0000, #0000FF);';
+    btn := TTyButton.Create(f);
+    btn.Controller := ctl;
+    btn.Parent := f;
+    btn.SetBounds(0, 40, 120, 30);   // at the left edge: the slice starts where the ramp does
+    AssertTrue('resolved', TyResolveParentBgFill(btn, Rect(0, 0, btn.Width, btn.Height), fill, True));
+    AssertEquals('a gradient, not the theme''s solid', Ord(tfkLinearGradient), Ord(fill.Kind));
+    AssertTrue('starts on the override''s red side: ' + IntToHex(fill.GradFrom, 8),
+      (TyRedOf(fill.GradFrom) > TyBlueOf(fill.GradFrom) + 100) and (TyGreenOf(fill.GradFrom) < 30));
+    AssertTrue('runs towards its blue: ' + IntToHex(fill.GradTo, 8),
+      (TyBlueOf(fill.GradTo) > TyBlueOf(fill.GradFrom) + 20)
+      and (TyRedOf(fill.GradTo) < TyRedOf(fill.GradFrom) - 20));
+    // a solid override: the colour, as before
+    f.StyleOverride := 'background: #0C0D0E;';
+    AssertTrue('resolved (solid)', TyResolveParentBgFill(btn, Rect(0, 0, btn.Width, btn.Height), fill, True));
+    AssertEquals('solid: the colour', Ord(tfkSolid), Ord(fill.Kind));
+    AssertEquals('solid: the override''s', Hex($0C, $0D, $0E), TyColorToLCL(fill.Color));
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestAFreedControllerFallsBackAndKeepsFollowing;
+var
+  f: TThemeForm;
+  ctl: TTyStyleController;
+  n: Integer;
+begin
+  // Review focus 2. Red when the free notification leaves the form unbound: it would resolve
+  // from the default controller (ActiveController) but no switch on it would reach the form.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #405060; }');
+    f.Controller := ctl;
+    AssertEquals('setup', Hex($40, $50, $60), f.Color);
+    ctl.Free;
+    ctl := nil;
+    AssertTrue('Controller cleared', f.Controller = nil);
+    AssertTrue('the default controller answers', f.ActiveController = TyDefaultController);
+    n := f.Changes;
+    TyDefaultController.LoadThemeCss('TyForm { background: #0F1E2D; }');
+    AssertEquals('a switch on the default one reaches it', 1, f.Changes - n);
+    AssertEquals('... CurrentStyle', Hex($0F, $1E, $2D), TyColorToLCL(f.CurrentStyle.Background.Color));
+    AssertEquals('... Color (the theme''s, so it follows)', Hex($0F, $1E, $2D), f.Color);
+  finally
+    f.Free;
+    ctl.Free;
+    TyDefaultController.LoadThemeCss('');
+  end;
+end;
+
+const
+  cStreamLfm =
+    'object ThemeStreamForm: TThemeForm' + LineEnding +
+    '  Left = 0' + LineEnding +
+    '  Top = 0' + LineEnding +
+    '  Width = 320' + LineEnding +
+    '  Height = 200' + LineEnding +
+    '  Controller = Ctl1' + LineEnding +
+    '  StyleOverride = ''border-width: 0;''' + LineEnding +
+    '  StyleClass = ''x''' + LineEnding +
+    '  TitleBar = Bar1' + LineEnding +
+    '  object Ctl1: TTyStyleController' + LineEnding +
+    '  end' + LineEnding +
+    '  object Bar1: TTyTitleBar' + LineEnding +
+    '    Left = 0' + LineEnding +
+    '    Top = 0' + LineEnding +
+    '    Width = 320' + LineEnding +
+    '    Height = 32' + LineEnding +
+    '    Align = alTop' + LineEnding +
+    '  end' + LineEnding +
+    'end' + LineEnding;
+
+procedure TFormThemeTest.TestAStreamedFormIsThemedOnceInLoaded;
+var
+  f: TThemeForm;
+  txt, bin: TStringStream;
+  outBin, outTxt: TMemoryStream;
+  s: string;
+  n: Integer;
+begin
+  // Review focus 1. Red when Loaded themes the form more than once (Controller + StyleOverride +
+  // a title bar used to give three chrome applications), or when StyleClass is not streamed.
+  RegisterClass(TTyTitleBar);
+  RegisterClass(TTyStyleController);
+  f := TThemeForm.CreateNew(nil);
+  txt := TStringStream.Create(cStreamLfm);
+  bin := TStringStream.Create('');
+  outBin := TMemoryStream.Create;
+  outTxt := TMemoryStream.Create;
+  try
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    n := f.Changes;
+    bin.ReadComponent(f);
+    AssertEquals('exactly one ThemeChanged for the streamed form', 1, f.Changes - n);
+    AssertEquals('StyleClass read', 'x', f.StyleClass);
+    AssertNotNull('the controller streamed', f.Controller);
+    AssertNotNull('the bar streamed', f.TitleBar);
+    AssertTrue('the bar themed by it', f.TitleBar.Controller = f.Controller);
+    outBin.WriteComponent(f);
+    outBin.Position := 0;
+    ObjectBinaryToText(outBin, outTxt);
+    SetString(s, PChar(outTxt.Memory), outTxt.Size);
+    AssertTrue('StyleClass written back', Pos('StyleClass = ''x''', s) > 0);
+  finally
+    outTxt.Free;
+    outBin.Free;
+    bin.Free;
+    txt.Free;
+    f.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestAnEmbeddedFormFollowsItsHostsController;
+var
+  host, g: TThemeForm;
+  page: TPanel;
+  ctl: TTyStyleController;
+  bar: TTyTitleBar;
+  n: Integer;
+begin
+  // #568 with #314. Red when the embedded form is not bound to the controller it inherits (the
+  // host's), or when un-parenting does not give its own colours back.
+  ctl := TTyStyleController.Create(nil);
+  host := NewForm(640, 480);
+  g := NewForm(300, 200);
+  try
+    ctl.LoadThemeCss('TyForm { background: #203040; } TyTitleBar { background: #405020; }');
+    host.Controller := ctl;
+    page := TPanel.Create(host);
+    page.Align := alClient;
+    page.Parent := host;
+    bar := g.MakeTitleBar;
+    g.Color := clRed;
+    bar.Color := clLime;
+    g.Parent := page;
+    AssertTrue('embedded', g.IsEmbedded);
+    AssertTrue('inherits the host''s controller', g.ActiveController = ctl);
+    AssertEquals('themed by it', Hex($20, $30, $40), g.Color);
+    n := g.Changes;
+    ctl.LoadThemeCss('TyForm { background: #607080; } TyTitleBar { background: #807060; }');
+    AssertEquals('the host''s switch reaches it once', 1, g.Changes - n);
+    AssertEquals('Color follows', Hex($60, $70, $80), g.Color);
+    AssertEquals('the bar''s too', Hex($80, $70, $60), bar.Color);
+    g.Parent := nil;
+    AssertEquals('taken off: its Color back', clRed, g.Color);
+    AssertEquals('... and the bar''s', clLime, bar.Color);
+    AssertTrue('a window again: the default controller', g.ActiveController = TyDefaultController);
+    n := g.Changes;
+    ctl.LoadThemeCss('TyForm { background: #102010; }');
+    AssertEquals('the host''s controller no longer reaches it', 0, g.Changes - n);
+  finally
+    g.Free;
+    host.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormThemeTest.TestApplyChromeThemeStillBindsAndThemes;
+var
+  f: TThemeForm;
+  bar: TTyTitleBar;
+  ctl: TTyStyleController;
+  n: Integer;
+begin
+  // Red when ApplyChromeTheme stops assigning the controller (to the form, the bar and its
+  // buttons -- its documented contract) or stops forcing the re-apply.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  try
+    ctl.LoadThemeCss('TyForm { background: #556677; } TyTitleBar { background: #776655; }');
+    bar := f.MakeTitleBar;
+    f.ApplyChromeTheme(ctl);
+    AssertTrue('bound', f.Controller = ctl);
+    AssertTrue('the bar too', bar.Controller = ctl);
+    AssertTrue('its close button too', bar.CloseButton.Controller = ctl);
+    AssertEquals('themed', Hex($55, $66, $77), f.Color);
+    AssertEquals('the bar themed', Hex($77, $66, $55), bar.Color);
+    n := f.Changes;
+    f.ApplyChromeTheme(ctl);
+    AssertEquals('called again: forced once more', 1, f.Changes - n);
+    AssertTrue('still bound', f.Controller = ctl);
+    AssertEquals('still themed', Hex($55, $66, $77), f.Color);
+    n := f.Changes;
+    ctl.LoadThemeCss('TyForm { background: #112211; }');
+    AssertEquals('registered once: one ThemeChanged per switch', 1, f.Changes - n);
+    AssertEquals('follows', Hex($11, $22, $11), f.Color);
+    f.ApplyChromeTheme(nil);   // nil: nothing happens
+    AssertTrue('nil changes nothing', f.Controller = ctl);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+initialization
+  RegisterTest(TFormThemeTest);
+
+end.

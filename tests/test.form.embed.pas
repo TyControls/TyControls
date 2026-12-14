@@ -583,12 +583,15 @@ begin
   finally
     TyDefaultController.LoadThemeCss('');
   end;
-  // A top-level form without one keeps its old rule: its LCL Color.
+  // #563: a top-level form without one is themed by the default controller too (it used to
+  // paint its LCL Color); a Color the application set stays its LCL Color.
   top := TEmbedForm.CreateNew(nil);
   FForms.Add(top);
   top.SetBounds(0, 0, 200, 100);
   top.Color := clRed;
-  AssertEquals('top-level without a Controller: its Color, as before', clRed, PaintedCentre(top));
+  AssertEquals('top-level without a Controller: the default theme (#563)',
+    ThemeFormColor(TyDefaultController), PaintedCentre(top));
+  AssertEquals('... its Color stays the application''s', clRed, top.Color);
 end;
 
 procedure TFormEmbedTest.TestAThemeChangeReachesTheEmbeddedForm;
@@ -619,7 +622,9 @@ begin
   n := f.Invalidates;
   TyDefaultController.LoadThemeCss('TyForm { background: #654321; }');
   try
-    AssertEquals('top-level again: no longer listening', n, f.Invalidates);
+    // #568: a top-level form follows the default controller too (it used to listen only while
+    // embedded).
+    AssertTrue('top-level again: still following the default controller (#568)', f.Invalidates > n);
   finally
     TyDefaultController.LoadThemeCss('');
   end;
@@ -645,9 +650,14 @@ begin
     ctl.LoadThemeCss('TyForm { background: #A06020; }');
     AssertTrue('a change on its own Controller reaches it', f.Invalidates > n);
     AssertEquals('... and is painted', RGBToColor($A0, $60, $20), PaintedCentre(f));
+    { #568: the host form, without a Controller, now follows the default controller and its
+      re-apply repaints the controls on it, this form included; given one of its own, only a
+      registration of this form with the default controller could count below. }
+    TEmbedForm(FHost).Controller := ctl;
     n := f.Invalidates;
     TyDefaultController.LoadThemeCss('');   // a change on the default one is not its business
     AssertEquals('the default controller no longer invalidates it', n, f.Invalidates);
+    TEmbedForm(FHost).Controller := nil;
     f.Controller := nil;
   finally
     ctl.Free;
@@ -705,7 +715,10 @@ begin
   AssertEquals('setup: embedded, themed', ThemeFormColor(TyDefaultController), f.Color);
   f.Parent := nil;
   AssertEquals('taken off: its Color again', clRed, f.Color);
-  AssertEquals('... painted', clRed, PaintedCentre(f));
+  // #563: a top-level form without a Controller paints the default theme (it used to paint
+  // its LCL Color); its Color is still the one given back.
+  AssertEquals('... painted from the default theme (#563)', ThemeFormColor(TyDefaultController),
+    PaintedCentre(f));
   AssertEquals('... and its title bar''s', clLime, f.TitleBar.Color);
   // A Color set while it was embedded is the application's, and stays.
   f.Parent := FPage;

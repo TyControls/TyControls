@@ -106,6 +106,7 @@ uses
   test.form.nosurface,
   test.form.bgcache,
   test.form.embed,
+  test.form.theme,
   test.newproject,
   test.edgepassthrough,
   test.release,

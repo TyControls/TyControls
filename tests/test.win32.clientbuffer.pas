@@ -292,7 +292,12 @@ begin
   f := TBufForm.CreateNew(nil);
   FForms.Add(f);
   f.DoubleBuffered := True;
-  if not AShadow then f.StyleOverride := 'window-shadow: false';
+  { #563: a TTyForm without a Controller paints the default theme, not its LCL Color; the
+    background this suite reads is given the way the BREAKING note says to keep a colour. }
+  if AShadow then
+    f.StyleOverride := 'background: #30A050;'
+  else
+    f.StyleOverride := 'window-shadow: false; background: #30A050;';
   f.Color := cBg;
   f.SetBounds(-4000, -4000, AWidth, AHeight);
   f.Visible := True;
