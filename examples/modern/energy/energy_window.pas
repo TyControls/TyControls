@@ -79,9 +79,6 @@ type
     FZoneValues: array of TTyLabel;
     FElapsed, FLastTick: QWord;
     FPreviousState: TWindowState;
-    {$IFDEF LCLWin32}
-    FPreviousBounds: TRect;
-    {$ENDIF}
     FReady, FFullScreen: Boolean;
     procedure Appearance(ADark: Boolean);
     procedure UpdateReadings;
@@ -295,36 +292,18 @@ begin
 end;
 
 procedure TEnergyForm.FullScreenButtonClick(Sender: TObject);
-{$IFDEF LCLWin32}
-var
-  Display: TRect;
-{$ENDIF}
 begin
   FFullScreen := not FFullScreen;
   if FFullScreen then
   begin
     FPreviousState := WindowState;
     WindowBar.Hide;
-    {$IFDEF LCLWin32}
-    // LCL maps wsFullScreen to SW_SHOWMAXIMIZED on Windows. A borderless
-    // window must cover the whole monitor, including the taskbar area.
-    Display := Monitor.BoundsRect;
-    WindowState := wsNormal;
-    FPreviousBounds := BoundsRect;
-    Resizable := False;
-    BoundsRect := Display;
-    {$ELSE}
     WindowState := wsFullScreen;
-    {$ENDIF}
     FullScreenButton.GlyphName := TyIconMinimize;
     FullScreenButton.Hint := rsLeave;
   end
   else
   begin
-    {$IFDEF LCLWin32}
-    Resizable := True;
-    BoundsRect := FPreviousBounds;
-    {$ENDIF}
     WindowBar.Show;
     WindowState := FPreviousState;
     FullScreenButton.GlyphName := TyIconMaximize;
