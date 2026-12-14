@@ -23,13 +23,22 @@ function TyOverrideReference(ATarget: TPersistent): TTyOverrideReference;
   Controller. False for anything else, the stylesheet controller included. }
 function TyDesignStyleTarget(ATarget: TPersistent; out AKey: string;
   out AController: TTyCustomStyleController): Boolean;
+{ The controller ATarget is drawn with, as TyDesignStyleTarget finds it, else the process-wide
+  default: never nil. Its model's base layer is the default theme. }
+function TyDesignController(ATarget: TPersistent): TTyCustomStyleController;
+{ The theme's CURRENT value of AProp for typeKey AKey under AController, as the StyleOverride
+  editor seeds an inserted declaration with it. '' when the theme defines nothing usable there,
+  with no controller, or with no single typeKey (controller level). }
+function TyOverrideCurrentValue(AController: TTyCustomStyleController;
+  const AKey, AProp: string): string;
 
 implementation
 
 uses
   tyControls.Base, tyControls.StyleModel, tyControls.Css.Catalog,
   tyControls.Css.AddOns, tyControls.Button, tyControls.GlyphButtons,
-  tyControls.CheckListBox, tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover;
+  tyControls.CheckListBox, tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover,
+  tyControls.Css.Complete;
 
 type
   { A solid brush and a complete fill have the same tpBackground in the model,
@@ -274,6 +283,25 @@ begin
   end
   else
     Result := False;
+end;
+
+function TyDesignController(ATarget: TPersistent): TTyCustomStyleController;
+var key: string;
+begin
+  if not TyDesignStyleTarget(ATarget, key, Result) then Result := nil;
+  if Result = nil then Result := TyDefaultController;
+end;
+
+function TyOverrideCurrentValue(AController: TTyCustomStyleController;
+  const AKey, AProp: string): string;
+begin
+  Result := '';
+  if (AController <> nil) and (AKey <> '') then
+    try
+      Result := TyCssPropertyDefault(AProp, AController.Model.ResolveStyle(AKey, '', []));
+    except
+      Result := '';   { a control that dislikes being resolved at design time falls back to a hint }
+    end;
 end;
 
 function TyOverrideReference(ATarget: TPersistent): TTyOverrideReference;

@@ -28,6 +28,7 @@ type
     procedure AFormOffersWhatAWindowPaints;
     procedure ADialogUsesTheFormReference;
     procedure APopoverOffersWhatItsBubblePaints;
+    procedure APopoverSeedsValuesFromItsOwnController;
   end;
 
 implementation
@@ -335,6 +336,36 @@ begin
   AssertTrue(Has(ref.Tokens, TyPopoverHideDurationVar));
   AssertEquals('only the popover''s own tokens', 6, Length(ref.Tokens));
   AssertFalse(Has(ref.Tokens, '--over-parent-chrome'));
+end;
+
+{ #574: the value the editor seeds a declaration with comes from the popover's OWN controller,
+  not the process-wide default (TyEffectiveController answers nil for a non-control). }
+procedure TStyleOverrideReferenceTest.APopoverSeedsValuesFromItsOwnController;
+const
+  Mark = '#123456';
+var
+  pop: TTyPopover;
+  own: TTyStyleController;
+  key: string;
+  ctrl: TTyCustomStyleController;
+begin
+  own := TTyStyleController.Create(nil);
+  pop := TTyPopover.Create(nil);
+  try
+    own.StyleOverride := 'TyPopover { border-color: ' + Mark + '; }';
+    AssertTrue('the default theme must not already answer the mark',
+      TyOverrideCurrentValue(TyDefaultController, 'TyPopover', 'border-color') <> Mark);
+    AssertTrue(TyDefaultController = TyDesignController(pop));   // no Controller of its own
+    pop.Controller := own;
+    AssertTrue(TyDesignStyleTarget(pop, key, ctrl));
+    AssertEquals('TyPopover', key);
+    AssertTrue(own = ctrl);
+    AssertTrue(own = TyDesignController(pop));
+    AssertEquals(Mark, TyOverrideCurrentValue(TyDesignController(pop), key, 'border-color'));
+  finally
+    pop.Free;
+    own.Free;
+  end;
 end;
 
 initialization

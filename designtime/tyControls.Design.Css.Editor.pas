@@ -172,13 +172,7 @@ begin
   { The theme's CURRENT value for this property on the target control -- ResolveStyle's base layer
     IS the default theme, so "theme, then default theme" is already resolved. '' when the theme
     defines nothing usable there, or at controller level (no single typeKey). }
-  Result := '';
-  if (FController <> nil) and (FTypeKey <> '') then
-    try
-      Result := TyCssPropertyDefault(AProp, FController.Model.ResolveStyle(FTypeKey, '', []));
-    except
-      Result := '';   { a control that dislikes being resolved at design time falls back to a hint }
-    end;
+  Result := TyOverrideCurrentValue(FController, FTypeKey, AProp);
 end;
 
 procedure TTyStyleOverrideDialog.ListDblClick(Sender: TObject);
@@ -264,13 +258,10 @@ begin
   ref := TyOverrideReference(comp);
   ctrl := nil;
   if ref.TypeKey <> '' then
-  begin
-    { the controller the control is drawn with -- its own, a themed parent's (#543), or the
-      process-wide default -- either way a model whose base layer is the default theme, so
-      DefaultValueFor resolves "theme, then default". }
-    ctrl := TyEffectiveController(comp);
-    if ctrl = nil then ctrl := TyDefaultController;
-  end;
+    { the controller the target is drawn with -- a control's own or a themed parent's (#543),
+      a popover's own (#574), or the process-wide default -- either way a model whose base
+      layer is the default theme, so DefaultValueFor resolves "theme, then default". }
+    ctrl := TyDesignController(comp);
   dlg := TTyStyleOverrideDialog.CreateFor(ctrl, ref);
   try
     s := GetStrValue;
