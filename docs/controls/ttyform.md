@@ -288,6 +288,7 @@ TyCaptionButton:inactive { color: #8A8A8A; }
 - 颜色归谁管由 `ThemedColor` 说了算，用法和 LCL 的 `ParentColor` 一样。默认 `True`：`Color` 是主题的，换主题跟着变，不写进 `.lfm`。
 - 给 `Color` 赋值（代码里或对象检查器里），`ThemedColor` 自动变成 `False`：这个颜色归你，换主题也不动，`Color` 和 `ThemedColor = False` 一起写进 `.lfm`。赋的值恰好和主题的颜色一样也算你的。
 - 把 `Color` 设回 `clDefault`，或者把 `ThemedColor` 设回 `True`，马上又是主题的颜色。
+- 嵌在别的控件里的窗体（§9）显示宿主的颜色；你给它设过的颜色记着，不管是嵌入之前还是嵌入期间设的，它重新成为独立窗口时用回这个颜色。嵌入时 LCL 从父控件复制过来的颜色（`ParentColor`）不算你设的。
 - 设计器里也是这条规则。
 - 3.x 的设计器会把当时主题的底色写进 `.lfm`（窗体设了 `Controller` 时）。这样的 `.lfm` 里只有 `Color`、没有 `ThemedColor = False`，读进来时按主题的颜色走，和 3.x 运行时的表现一样；下次保存这一行就没有了。真想保留 `.lfm` 里的颜色，把 `ThemedColor` 设成 `False`。
 
