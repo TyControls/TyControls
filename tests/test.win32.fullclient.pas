@@ -61,6 +61,8 @@ type
     procedure TestTheEnginePutsTheVisibleRectOnTheWorkArea;
     procedure TestAnEmptyWindowReadsAsEmpty;
     procedure TestADpiChangeLandsOnTheSuggestedRect;
+    procedure TestADpiChangeWithAnInvisibleFrameLandsOnTheSuggestedRect;
+    procedure TestADpiChangeOfAnUnscaledFormIsLeftToTheSystem;
     procedure TestTheCompositionMessageMakesTheFormChooseAgain;
     procedure TestAnEntryCutOutOfTheChainIsDroppedWithItsWindow;
     procedure TestAChildMadeTopLevelInPlaceIsReleased;
@@ -850,6 +852,85 @@ begin
     r := WinRect(f.Handle);
     AssertEquals('96 dpi again: the width it had', r0.Width, r.Width);
     AssertEquals('and the height', r0.Height, r.Height);
+  finally
+    Application.Scaled := wasScaled;
+  end;
+end;
+
+procedure TWin32FullClientTest.TestADpiChangeWithAnInvisibleFrameLandsOnTheSuggestedRect;
+var
+  f: TFcForm;
+  r0, r, want: TRect;
+  wr: Windows.RECT;
+  wasScaled: Boolean;
+begin
+  // #554, the model that leaves part of the window out of the form's size (top-only on 10: the
+  // invisible sizing frame left, right and below). Red with Lazarus 5.0 if the rect handed to the
+  // LCL forgets that part, or takes it the wrong way -- the full-client form of the test above
+  // has none and cannot tell -- or if the window moves.
+  wasScaled := Application.Scaled;
+  Application.Scaled := True;
+  try
+    f := TFcForm(NewForm('window-frame: system'));
+    AssertTrue('the premise: part of the window is left out', TyWin32FormInsetOf(f).cx > 0);
+    r0 := WinRect(f.Handle);
+    wr.Left := r0.Left; wr.Top := r0.Top;
+    wr.Right := r0.Left + MulDiv(r0.Width, 144, 96); wr.Bottom := r0.Top + MulDiv(r0.Height, 144, 96);
+    want := Rect(wr.Left, wr.Top, wr.Right, wr.Bottom);
+    SendMessage(f.Handle, WM_DPICHANGED, MAKEWPARAM(144, 144), LPARAM(@wr));
+    Pump;
+    r := WinRect(f.Handle);
+    {$IF LCL_FULLVERSION >= 4990000}
+    AssertEquals('144 dpi: the suggested rect, ' + RectStr(r0) + ' -> ' + RectStr(r), RectStr(want), RectStr(r));
+    {$ELSE}
+    // before 5.0 the LCL scales the form's own size: the window, within the rounding of the frame
+    AssertTrue('144 dpi: about one and a half times, ' + RectStr(r0) + ' -> ' + RectStr(r),
+      (Abs(r.Width - want.Width) <= 12) and (Abs(r.Height - want.Height) <= 24));
+    {$ENDIF}
+    wr.Left := r0.Left; wr.Top := r0.Top; wr.Right := r0.Right; wr.Bottom := r0.Bottom;
+    SendMessage(f.Handle, WM_DPICHANGED, MAKEWPARAM(96, 96), LPARAM(@wr));
+    Pump;
+    r := WinRect(f.Handle);
+    {$IF LCL_FULLVERSION >= 4990000}
+    AssertEquals('96 dpi again: the rect it had', RectStr(r0), RectStr(r));
+    {$ELSE}
+    AssertTrue('96 dpi again: the size it had, ' + RectStr(r0) + ' -> ' + RectStr(r),
+      (Abs(r.Width - r0.Width) <= 2) and (Abs(r.Height - r0.Height) <= 2));
+    {$ENDIF}
+  finally
+    Application.Scaled := wasScaled;
+  end;
+end;
+
+procedure TWin32FullClientTest.TestADpiChangeOfAnUnscaledFormIsLeftToTheSystem;
+var
+  f, g: TFcForm;
+  r0, r, rSys: TRect;
+  wr: Windows.RECT;
+  wasScaled: Boolean;
+begin
+  // #554: the LCL does not use the rect of a form that is not scaled, so the rect goes on as the
+  // system sent it. The form must end where the system's default handling alone puts a window of
+  // its kind -- asked of DefWindowProc on a second form like it. (Red without the condition only
+  // if that default handling acts on the rect; where it ignores the rect both forms stay put.)
+  wasScaled := Application.Scaled;
+  Application.Scaled := True;
+  try
+    f := TFcForm(NewForm);
+    f.Scaled := False;
+    g := TFcForm(NewForm);
+    g.Scaled := False;
+    r0 := WinRect(f.Handle);
+    AssertEquals('the premise: two forms alike', RectStr(r0), RectStr(WinRect(g.Handle)));
+    wr.Left := r0.Left; wr.Top := r0.Top;
+    wr.Right := r0.Left + MulDiv(r0.Width, 144, 96); wr.Bottom := r0.Top + MulDiv(r0.Height, 144, 96);
+    DefWindowProc(g.Handle, WM_DPICHANGED, MAKEWPARAM(144, 144), LPARAM(@wr));
+    Pump;
+    rSys := WinRect(g.Handle);
+    SendMessage(f.Handle, WM_DPICHANGED, MAKEWPARAM(144, 144), LPARAM(@wr));
+    Pump;
+    r := WinRect(f.Handle);
+    AssertEquals('an unscaled form: where the system alone puts it', RectStr(rSys), RectStr(r));
   finally
     Application.Scaled := wasScaled;
   end;

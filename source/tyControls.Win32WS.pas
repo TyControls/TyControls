@@ -627,8 +627,16 @@ begin
           own subtraction leaves the size TTyWin32WSForm.SetBounds turns back into the suggested
           window: the suggested size, less what SetBounds adds, plus what the LCL takes off --
           asked of the LCL's own function, the one its subtraction calls. Earlier versions do
-          not read the rect at all. }
-        if (LP <> 0) and RuleInForce and WrittenInset(Wnd, ins) then
+          not read the rect at all.
+
+          Only where the LCL will use the rect -- TCustomForm.WMDPIChanged's own conditions, the
+          form's PixelsPerInch still being the old one here: an unscaled form's rect goes on as
+          the system sent it, to whatever else reads it (DefWindowProc, a subclass below). }
+        ctl := FindControl(Wnd);
+        if (LP <> 0) and RuleInForce and (ctl is TCustomForm) and (ctl.Parent = nil)
+           and Application.Scaled and TCustomForm(ctl).Scaled
+           and (Integer(HiWord(Cardinal(WP))) <> TCustomForm(ctl).PixelsPerInch)
+           and WrittenInset(Wnd, ins) then
         begin
           wr := Windows.PRECT(LP)^;
           if (wr.Right <> wr.Left) and (wr.Bottom <> wr.Top) then
