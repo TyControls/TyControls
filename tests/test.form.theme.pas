@@ -36,6 +36,8 @@ type
     procedure TestAStreamedFormIsThemedOnceInLoaded;
     procedure TestAnEmbeddedFormFollowsItsHostsController;
     procedure TestApplyChromeThemeStillBindsAndThemes;
+    { A3 }
+    procedure TestAStyleClassesAnswerThatFlipsReappliesTheChrome;
   end;
 
 implementation
@@ -56,6 +58,26 @@ type
   public
     Changes: Integer;
   end;
+
+  { A3: a descendant whose StyleClasses answer changes without StyleClass changing. }
+  TFlipForm = class(TThemeForm)
+  protected
+    function StyleClasses: string; override;
+  public
+    Flip: Boolean;
+    procedure SetFlip(AValue: Boolean);
+  end;
+
+function TFlipForm.StyleClasses: string;
+begin
+  if Flip then Result := 'flip' else Result := inherited StyleClasses;
+end;
+
+procedure TFlipForm.SetFlip(AValue: Boolean);
+begin
+  Flip := AValue;
+  StyleClassesChanged;   // the documented way to say so
+end;
 
 procedure TThemeForm.ChromeThemeChanged;
 begin
@@ -497,6 +519,38 @@ begin
     AssertEquals('follows', Hex($11, $22, $11), f.Color);
     f.ApplyChromeTheme(nil);   // nil: nothing happens
     AssertTrue('nil changes nothing', f.Controller = ctl);
+  finally
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+{ ===== A3: StyleClasses that a descendant changes ============================== }
+
+procedure TFormThemeTest.TestAStyleClassesAnswerThatFlipsReappliesTheChrome;
+var
+  f: TFlipForm;
+  ctl: TTyStyleController;
+  painted: Boolean;
+  n: Integer;
+begin
+  // Red when a changed StyleClasses answer re-applies nothing: the paint path already resolves
+  // the new classes, the form's Color (and bar, effects, backdrop) stay the old ones. Mutation:
+  // StyleClassesChanged no longer clears the key.
+  ctl := TTyStyleController.Create(nil);
+  f := TFlipForm.CreateNew(nil);
+  try
+    f.SetBounds(0, 0, 240, 160);
+    ctl.LoadThemeCss('TyForm { background: #F0E0D0; } TyForm.flip { background: #0A1B2C; }');
+    f.Controller := ctl;
+    AssertEquals('setup: Color', Hex($F0, $E0, $D0), f.Color);
+    n := f.Changes;
+    f.SetFlip(True);
+    AssertEquals('flipped: painted', Hex($0A, $1B, $2C), IntoCentre(f, painted));
+    AssertEquals('flipped: Color re-applied', Hex($0A, $1B, $2C), f.Color);
+    AssertEquals('flipped: one re-apply', 1, f.Changes - n);
+    f.SetFlip(False);
+    AssertEquals('back: Color', Hex($F0, $E0, $D0), f.Color);
   finally
     f.Free;
     ctl.Free;

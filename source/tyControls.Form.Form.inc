@@ -1576,6 +1576,7 @@ begin
         FGlassBackdrop := FSharpBackdrop.Duplicate as TBGRABitmap;
     end;
     FGlassKey := newKey;
+    Inc(FBackdropBuilds);
     P.EndPaint;   // nil canvas -> no blit, just frees P.Bitmap (avoids the leak)
   finally
     P.Free;
@@ -1984,8 +1985,13 @@ procedure TTyForm.SetStyleClass(const AValue: string);
 begin
   if FStyleClass = AValue then Exit;
   FStyleClass := AValue;
-  FThemeKeyValid := False;
-  if csLoading in ComponentState then Exit;
+  StyleClassesChanged;
+end;
+
+procedure TTyForm.StyleClassesChanged;
+begin
+  FThemeKeyValid := False;   // the next Invalidate re-applies the whole chrome
+  if csLoading in ComponentState then Exit;   // Loaded themes once the .lfm is in
   Invalidate;
 end;
 

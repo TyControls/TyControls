@@ -721,6 +721,7 @@ type
     FBgCache: TTyPaintCache;
     FBgKey: string;
     FBgRenders: Integer;              // renders, not blits (read by the tests)
+    FBackdropBuilds: Integer;         // photo snapshots RebuildBackdrop built (read by the tests)
     FUnrolledHeight: Integer;         // full height saved while rolled up
     FSavedMinHeight: Integer;         // Constraints.MinHeight saved while rolled up
     { A9 per-instance StyleOverride for the window chrome (the TyForm typeKey), mirroring
@@ -846,8 +847,12 @@ type
     function GetStyleTypeKey: string; virtual;
     { The classes the form resolves with: StyleClass, then what a descendant appends after the
       user's (TTyDialog: 'dialog'). A descendant whose answer can change without StyleClass
-      changing calls Invalidate after it. }
+      changing calls StyleClassesChanged after it (Invalidate alone repaints, but re-applies
+      nothing: the answer is not compared on every Invalidate). }
     function StyleClasses: string; virtual;
+    { The StyleClasses answer changed: the chrome (colours, bar, window effects, backdrop) is
+      re-applied from the new classes, and the form repainted. }
+    procedure StyleClassesChanged;
     { [tysDisabled] while not Enabled, else []. }
     function CurrentStates: TTyStateSet; virtual;
     { ITyBackgroundHost: the background the form paints (CurrentStyle's, any kind), for the
@@ -1049,6 +1054,8 @@ type
     procedure Invalidate; override;
     { How many times PaintBackgroundCached has rendered (not copied) the background. }
     property BackgroundRenders: Integer read FBgRenders;
+    { How many times RebuildBackdrop has built the photo snapshot (an image theme's backdrop). }
+    property BackdropBuilds: Integer read FBackdropBuilds;
     { Public trigger for RebuildBackdrop, so the surface can keep the glass snapshot current from its
       own paint cycle (the form's own Paint no longer fires once the surface covers the client). }
     procedure EnsureBackdrop;
