@@ -23,6 +23,7 @@ type
     procedure GridIncludesPartsButNotThemeOnlyMetrics;
     procedure TabsOfferTheirLocalCloseButtonSettings;
     procedure APageHasNoRibbonTabsOfItsOwn;
+    procedure ATitleBarOffersItsCaptionWord;
   end;
 
 implementation
@@ -33,7 +34,7 @@ uses
   tyControls.ColorPalette, tyControls.RichEdit,
   tyControls.Shape, tyControls.CharImage, tyControls.ShellTreeView, tyControls.ListGroupPanel,
   tyControls.CheckBox,
-  tyControls.Grid, tyControls.PageControl, tyControls.Ribbon;
+  tyControls.Grid, tyControls.PageControl, tyControls.Ribbon, tyControls.Form;
 
 type
   TThirdPartyButton = class(TTyCustomButton)
@@ -227,6 +228,16 @@ begin
   AssertTrue(Has(ref.Properties, 'background'));
   AssertFalse(Has(ref.Properties, 'font-size'));
   AssertFalse(Has(ref.Tokens, '--tab-close-size'));
+end;
+
+{ #557: the word a title bar reads from its own StyleOverride. }
+procedure TStyleOverrideReferenceTest.ATitleBarOffersItsCaptionWord;
+var ref: TTyOverrideReference;
+begin
+  ref := ReferenceFor(TTyTitleBar.Create(nil));
+  AssertEquals('TyTitleBar', ref.TypeKey);
+  AssertTrue(Has(ref.Tokens, '--titlebar-caption'));
+  AssertFalse(Has(ref.Tokens, '--memo-tab-size'));
 end;
 
 initialization

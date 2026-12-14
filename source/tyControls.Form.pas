@@ -79,6 +79,11 @@ const
   TyTitleBarIconSizeDef = 16;
   TyTitleBarIconGapVar  = '--titlebar-icon-gap';
   TyTitleBarIconGapDef  = 6;
+  { #557. The 3.0 line's way to keep a primary bar empty, where there is no ParentCaption to
+    switch off: 'own' shows nothing but a Caption of the bar's own; 'form', the default and any
+    other word, leaves it to ParentCaption. A word, read from the bar's StyleOverride first and
+    then from the theme -- read here too, so a 3.0 form that carries it shows the same. }
+  TyTitleBarCaptionVar  = '--titlebar-caption';
   { #9. Where each item sits in TTyCustomTitleBar.DefaultWindowMenu.Items. }
   TyWindowMenuRestoreIndex   = 0;
   TyWindowMenuMinimizeIndex  = 1;
@@ -2207,7 +2212,9 @@ end;
 
 function TTyCustomTitleBar.GetCaption: TCaption;
 begin
-  if FParentCaption and (FPrimaryForm <> nil) then
+  { #557: unless the bar, or the theme, says it shows a Caption of its own only. }
+  if FParentCaption and (FPrimaryForm <> nil)
+     and not SameText(Trim(StyleToken(TyTitleBarCaptionVar, 'form')), 'own') then
     Result := FPrimaryForm.Caption
   else
     Result := FCaption;

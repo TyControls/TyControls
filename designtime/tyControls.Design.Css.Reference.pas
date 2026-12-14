@@ -156,6 +156,7 @@ begin
   if (AKey = 'TyTreeView') or (AKey = 'TyListView') or (AKey = 'TyGrid') then
     ANames.AddStrings(['--sort-glyph', '--sort-glyph-color', '--sort-glyph-size']);
   case AKey of
+    'TyTitleBar': ANames.Add('--titlebar-caption');
     'TyMemo': ANames.Add('--memo-tab-size');
     'TyScrollBox': ANames.Add('--scrollbox-bars');
     'TyToolBar': ANames.AddStrings(['--toolbar-icon-size', '--toolbar-display']);

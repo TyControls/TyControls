@@ -781,6 +781,24 @@ background: var(--accent); --shape-brush-style: diagcross; --shape-pen-style: do
 
 4.0 新增。
 
+### 3.18 主标题栏不显示窗体的标题
+
+窗体的主标题栏(`TTyForm.TitleBar` 指的那一条)默认显示窗体的 `Caption`。4.0 里要它保持空白,把标题栏的
+`ParentCaption` 设为 False 就行。3.0 没有这个属性,用的是令牌 `--titlebar-caption`;4.0 也读它,所以带着它的
+3.0 窗体迁过来外观不变。和 §3.4 的令牌一样,可以写在主题里,也可以只写进某一条标题栏的 `StyleOverride`。
+
+| 令牌 | 取值 | 默认 | 含义 |
+|---|---|---|---|
+| `--titlebar-caption` | `form` \| `own` | `form` | `form`:由 `ParentCaption` 决定,默认显示窗体的标题。`own`:只显示标题栏自己的 `Caption`,空的就保持空白。 |
+
+标题栏有自己的 `Caption` 时,两种取值都显示它自己的。不是这两个词的值按 `form` 处理。
+
+```text
+--titlebar-caption: own;
+```
+
+3.0.6 新增。
+
 ---
 
 ## 4. 选择器与样式解析

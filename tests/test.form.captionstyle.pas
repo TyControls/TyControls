@@ -21,6 +21,7 @@ type
     procedure TestOwnCaptionWins;
     procedure TestParentCaptionBackOn;
     procedure TestEmptyOwnCaptionNeedsTheSwitch;
+    procedure TestTheTokenKeepsAnEmptyBarEmpty;
     procedure TestUnassociatedBarShowsItsOwn;
     procedure TestStreamingKeepsOldFormsAsTheyWere;
     procedure TestStreamingOfTheSwitch;
@@ -174,6 +175,43 @@ begin
     b.Caption := '';
     AssertFalse('an empty caption set here is its own too', b.ParentCaption);
     AssertEquals('still no title', '', b.Caption);
+  finally
+    f.Free;
+  end;
+end;
+
+{ #557. The 3.0 line has no ParentCaption to switch off; a bar there stays empty by a word in
+  its StyleOverride, or in the theme. A form that carries the word shows the same here. }
+procedure TTitleBarParentCaptionTest.TestTheTokenKeepsAnEmptyBarEmpty;
+var
+  f: TTyForm;
+  b: TTyTitleBar;
+  ctl: TTyStyleController;
+begin
+  f := NewForm;
+  try
+    f.Caption := 'Document 1';
+    b := AddBar(f);
+    AssertEquals('by default the form''s', 'Document 1', b.Caption);
+    b.StyleOverride := '--titlebar-caption: own;';
+    AssertEquals('own: no caption of its own, no title', '', b.Caption);
+    AssertTrue('the switch is not touched', b.ParentCaption);
+    b.StyleOverride := '--titlebar-caption: form;';
+    AssertEquals('form: the form''s again', 'Document 1', b.Caption);
+    b.StyleOverride := '--titlebar-caption: sideways;';
+    AssertEquals('a word it does not know is the default', 'Document 1', b.Caption);
+    b.StyleOverride := '';
+    AssertEquals('and so is no word at all', 'Document 1', b.Caption);
+
+    ctl := TTyStyleController.Create(f);
+    ctl.LoadThemeCss(':root { --titlebar-caption: own; }');
+    b.Controller := ctl;
+    AssertEquals('own from the theme', '', b.Caption);
+    b.StyleOverride := '--titlebar-caption: form;';
+    AssertEquals('the bar''s own word wins over the theme''s', 'Document 1', b.Caption);
+    b.StyleOverride := '--titlebar-caption: own;';
+    b.Caption := 'Mine';
+    AssertEquals('a caption of its own shows under either word', 'Mine', b.Caption);
   finally
     f.Free;
   end;

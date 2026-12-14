@@ -834,6 +834,26 @@ Both marks are drawn in `--accent`. The list group panel's other size tokens are
 
 New in 4.0.
 
+### 3.18 A primary title bar that does not show the form's title
+
+A form's primary title bar (the one `TTyForm.TitleBar` names) shows the form's `Caption` by default.
+In 4.0, set the bar's `ParentCaption` to False to keep it blank. 3.0 has no such property and uses
+a token, `--titlebar-caption`; 4.0 reads it too, so a 3.0 form that carries it looks the same after
+the move. Like the tokens of §3.4 it goes in the theme, or in the `StyleOverride` of one title bar.
+
+| Token | Value | Default | Meaning |
+|---|---|---|---|
+| `--titlebar-caption` | `form` \| `own` | `form` | `form`: `ParentCaption` decides, and by default the bar shows the form's title. `own`: the bar shows only a `Caption` of its own, so an empty one stays blank. |
+
+A bar that has a `Caption` of its own shows that one under either value. A value that is neither
+word means `form`.
+
+```text
+--titlebar-caption: own;
+```
+
+New in 3.0.6.
+
 ---
 
 ## 4. Selectors and Style Resolution
