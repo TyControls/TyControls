@@ -39,7 +39,6 @@ type
     BtnCancel: TTyButton;
     DlgFolder: TTySelectPathDialog;
     DlgZip: TTySaveDialog;
-    procedure FormCreate(Sender: TObject);
     procedure FormatChange(Sender: TObject);
     procedure BtnBrowseClick(Sender: TObject);
     procedure BtnExportClick(Sender: TObject);
@@ -66,11 +65,6 @@ implementation
 
 const
   cZipExt = '.zip';
-
-procedure TTbExportForm.FormCreate(Sender: TObject);
-begin
-  ApplyChromeTheme(TyDefaultController);
-end;
 
 function TTbExportForm.ChosenFormat: TTbBundleFormat;
 begin

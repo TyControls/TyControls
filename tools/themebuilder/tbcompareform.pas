@@ -90,7 +90,6 @@ const
 
 procedure TTbCompareForm.FormCreate(Sender: TObject);
 begin
-  ApplyChromeTheme(TyDefaultController);
   { the editor's highlighting; no completion in a read-only pane }
   FKitLeft := TTyCssEditKit.Create(Self);
   FKitLeft.AutoComplete := False;

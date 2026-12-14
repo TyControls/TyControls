@@ -103,7 +103,6 @@ begin
   WindowChrome.Caption := ATitle;
   PopupParent := AOwner;
   AutoScale;
-  ApplyChromeTheme(TyDefaultController);
   WorkArea := AOwner.Monitor.WorkAreaRect;
   ClientWidth := Min(ClientWidth, Max(1, WorkArea.Width - Scale96ToForm(26)));
   ClientHeight := Min(ClientHeight, Max(1, WorkArea.Height - Scale96ToForm(24)));

@@ -433,7 +433,6 @@ begin
     ThemeCombo.Items.Add(names[i]);
   ThemeCombo.ItemIndex := ThemeCombo.Items.IndexOf('default');
   TyDefaultController.ThemeName := 'default';
-  ApplyChromeTheme(TyDefaultController);
 
   { The font box starts on nothing chosen (its hint says "Theme font"): until the user picks a
     family the terminal keeps the one its theme gives it. Wired here, not in the .lfm, so that
@@ -514,7 +513,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
@@ -523,7 +521,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.LoadCast(const AFileName: string);

@@ -313,16 +313,12 @@ begin
   // child-layout pass), kept only as an explicit demonstration of the public method.
   ScrollDemo.UpdateScrollRange;
   PanDemo.UpdateScrollRange;
-
-  // Apply the window chrome theme (title bar + rounded corners/shadow), equivalent to building it in code.
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
   BuildListIcons;                          // re-tint the list icons with the new skin's text colour
 end;
 
@@ -333,7 +329,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
   BuildListIcons;                          // dark/light flips the icon tint too
 end;
 

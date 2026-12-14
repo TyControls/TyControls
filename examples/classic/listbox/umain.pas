@@ -101,7 +101,6 @@ begin
     ThemeCombo.Items.Add(names[i]);
   ThemeCombo.ItemIndex := ThemeCombo.Items.IndexOf('default');
   TyDefaultController.ThemeName := 'default';
-  ApplyChromeTheme(TyDefaultController);   // theme the window chrome + background
 
   // Fill the list box (30 items, too short to show them all -> the built-in scrollbar
   // appears automatically), then select the first item by default.
@@ -116,7 +115,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
@@ -126,7 +124,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.UpdateStatus;

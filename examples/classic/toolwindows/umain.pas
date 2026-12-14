@@ -212,7 +212,6 @@ begin
     ThemeCombo.Items.Add(names[i]);
   ThemeCombo.ItemIndex := ThemeCombo.Items.IndexOf('default');
   TyDefaultController.ThemeName := 'default';
-  ApplyChromeTheme(TyDefaultController);
   // Initial checks live here, not in the .lfm (a streamed Checked would fire handlers early).
   MnuDensityClassic.Checked := TyDefaultController.Density = tdClassic;
   MnuDensityModern.Checked := TyDefaultController.Density = tdModern;
@@ -243,7 +242,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
@@ -252,7 +250,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 { ---- log ---- }

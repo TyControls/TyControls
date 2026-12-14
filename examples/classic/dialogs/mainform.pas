@@ -313,8 +313,8 @@ end;
 
 procedure TDialogsMainForm.InitThemes;
 begin
-  // Register the compiled-in theme pack, pick 'default', and push it into the window chrome so the
-  // form AND the dialogs (which fall back to the same default controller) share one look.
+  // Register the compiled-in theme pack and pick 'default', so the form AND the dialogs (which
+  // fall back to the default controller) share one look.
   TyRegisterBuiltinThemes;
   ApplyBuiltin('default');
 end;
@@ -322,7 +322,6 @@ end;
 procedure TDialogsMainForm.ApplyBuiltin(const AName: string);
 begin
   TyController.ThemeName := AName;
-  ApplyChromeTheme(TyController);
 end;
 
 procedure TDialogsMainForm.Log(const AMsg: string);
@@ -362,7 +361,6 @@ begin
     TyController.Mode := 'dark'
   else
     TyController.Mode := 'light';
-  ApplyChromeTheme(TyController);
   if DarkSwitch.Checked then Log(Format(rsModeApplied, ['dark']))
                         else Log(Format(rsModeApplied, ['light']));
 end;

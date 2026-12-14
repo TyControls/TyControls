@@ -76,7 +76,6 @@ var
   Category: TCalendarCategory;
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(Controller);
   for Category := Low(TCalendarCategory) to High(TCalendarCategory) do
     CategoryPicker.Items.Add(CategoryName(Category));
   TitleEdit.AccessibleName := TitleLabel.Caption;

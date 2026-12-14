@@ -178,7 +178,6 @@ var
   Id: TRecipeId;
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(Controller);
   FCards[0] := Card0; FCards[1] := Card1; FCards[2] := Card2;
   FCards[3] := Card3; FCards[4] := Card4; FCards[5] := Card5;
   FCovers[0] := Cover0; FCovers[1] := Cover1; FCovers[2] := Cover2;
@@ -257,7 +256,6 @@ begin
   if (Selection <= 0) or (Selection > High(LightAccents)) then Controller.ResetAccent
   else if Controller.Mode = 'light' then Controller.SetAccent(LightAccents[Selection])
   else Controller.SetAccent(DarkAccents[Selection]);
-  ApplyChromeTheme(Controller);
 end;
 
 procedure TRecipesForm.ViewChange(Sender: TObject);

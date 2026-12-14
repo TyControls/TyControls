@@ -623,7 +623,6 @@ var
   WorkArea: TRect;
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(TyDefaultController);
   AutoScale;
   WorkArea := Screen.WorkAreaRect;
   Constraints.MinWidth := Min(Constraints.MinWidth,
@@ -747,7 +746,6 @@ begin
     Controller.SetAccent(LightAccentValues[TMessageAccent(Selection)])
   else
     Controller.SetAccent(DarkAccentValues[TMessageAccent(Selection)]);
-  ApplyChromeTheme(Controller);
 end;
 
 procedure TMessageForm.SeedConversations;

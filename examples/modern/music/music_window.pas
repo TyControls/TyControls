@@ -258,7 +258,6 @@ var
   I: Integer;
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(Controller);
   AutoScale;
   WorkArea := Screen.WorkAreaRect;
   Constraints.MinWidth := Min(Constraints.MinWidth,
@@ -369,7 +368,6 @@ begin
     Controller.SetAccent(LightAccents[TMusicAccent(Index)])
   else
     Controller.SetAccent(DarkAccents[TMusicAccent(Index)]);
-  ApplyChromeTheme(Controller);
 end;
 
 procedure TMusicForm.LoadCover(AAlbum: TAlbumId; AImage: TTyImage;

@@ -49,7 +49,6 @@ procedure TTbCoverageForm.FormCreate(Sender: TObject);
 begin
   FNotShownKeys := TStringList.Create;
   FDefaultKeys := TStringList.Create;
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TTbCoverageForm.FormDestroy(Sender: TObject);

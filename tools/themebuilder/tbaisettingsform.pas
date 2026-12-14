@@ -132,7 +132,6 @@ uses
 
 procedure TTbAiSettingsForm.FormCreate(Sender: TObject);
 begin
-  ApplyChromeTheme(TyDefaultController);
   FKeys := TStringList.Create;
   FSel := -1;
   EdtKey.PasswordChar := #$E2#$80#$A2;   { a bullet }

@@ -213,8 +213,6 @@ begin
   ChkAutoRefreshChange(ChkAutoRefresh);
   { A pinned folder is a runtime path too. It is listed under "Pinned" in the Save dialog. }
   DlgSave.PinnedFolders.Add(ExcludeTrailingPathDelimiter(GetTempDir));
-
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 { The Open dialog has listed its places and is about to show them: the example puts its own
@@ -540,7 +538,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
@@ -550,7 +547,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 end.

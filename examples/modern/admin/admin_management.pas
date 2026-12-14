@@ -795,7 +795,6 @@ begin
     else if AIndex >= 0 then FEditor.Caption := rsEditRecord
     else FEditor.Caption := NewButton.Caption;
     FEditor.DialogTitleBar.Caption := FEditor.Caption;
-    FEditor.ApplyChromeTheme(TyDefaultController);
     FEditor.NameLabel.Caption := RecordsGrid.Header.Columns[ColName].Text;
     FEditor.CodeLabel.Caption := RecordsGrid.Header.Columns[ColCode].Text;
     FEditor.DetailLabel.Caption := RecordsGrid.Header.Columns[ColDetail].Text;

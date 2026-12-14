@@ -251,7 +251,6 @@ begin
     ModeButton.GlyphName := TyIconMoon;
     SetButtonDescription(ModeButton, rsSwitchToDark);
   end;
-  ApplyChromeTheme(Styles);
 end;
 
 procedure TMailWindow.ToggleMode(Sender: TObject);

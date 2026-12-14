@@ -116,7 +116,6 @@ begin
     ThemeCombo.Items.Add(names[i]);
   ThemeCombo.ItemIndex := ThemeCombo.Items.IndexOf('default');
   TyDefaultController.ThemeName := 'default';
-  ApplyChromeTheme(TyDefaultController);   // theme the window chrome + background
 
   { Refill both strips from the resourcestrings above: the .lfm's Tabs.Strings is what the
     designer shows, but it arrives untranslated because it is a TStrings. Assigning the whole
@@ -140,7 +139,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
@@ -150,7 +148,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 { Tab-switch callback: update the status label to show the current tab caption }

@@ -993,7 +993,6 @@ begin
     ThemeCombo.Items.Add(names[i]);
   ThemeCombo.ItemIndex := ThemeCombo.Items.IndexOf('default');
   TyDefaultController.ThemeName := 'default';
-  ApplyChromeTheme(TyDefaultController);
 
   FNoteLink := TNoteEditLink.Create;
   FBackBmp := nil;
@@ -2853,7 +2852,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 { 主题色(强调色):覆盖 --accent,整套交互色跟着走,且跨主题、跨明暗都保持。
@@ -2865,7 +2863,6 @@ begin
   if TyDefaultController.AccentOverride <> '' then
   begin
     TyDefaultController.ResetAccent;
-    ApplyChromeTheme(TyDefaultController);
     Status(rsAccentRestored);
     Exit;
   end;
@@ -2873,7 +2870,6 @@ begin
   if TySelectColor(rsChooseAccent, c) then
   begin
     TyDefaultController.SetAccent(TyColorToHex(c, False));
-    ApplyChromeTheme(TyDefaultController);
     Status(Format(rsAccentChangedFmt, [TyColorToHex(c, False)]));
   end;
 end;
@@ -2882,7 +2878,6 @@ procedure TMainForm.DarkSwitchChange(Sender: TObject);
 begin
   if DarkSwitch.Checked then TyDefaultController.Mode := 'dark'
   else TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 { ============ 页 7:单元格能力 ============

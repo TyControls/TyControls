@@ -93,7 +93,6 @@ var
   LabelTag: TBoardTag;
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(Controller);
   FSelected := -1;
   FDownTask := -1;
   FDropColumn := -1;
@@ -144,7 +143,6 @@ begin
   if (Selection <= 0) or (Selection > High(LightAccents)) then Controller.ResetAccent
   else if Controller.Mode = 'light' then Controller.SetAccent(LightAccents[Selection])
   else Controller.SetAccent(DarkAccents[Selection]);
-  ApplyChromeTheme(Controller);
 end;
 
 procedure TBoardForm.SearchChange(Sender: TObject);

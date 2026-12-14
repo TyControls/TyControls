@@ -192,7 +192,6 @@ var
   Category: TCalendarCategory;
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(Controller);
   Area := Screen.WorkAreaRect;
   ClientWidth := Min(ClientWidth, Max(Constraints.MinWidth, Area.Width - Scale96ToForm(32)));
   ClientHeight := Min(ClientHeight, Max(Constraints.MinHeight, Area.Height - Scale96ToForm(40)));
@@ -290,7 +289,6 @@ begin
   if Accent <= Ord(caDefault) then Controller.ResetAccent
   else if Controller.Mode = 'light' then Controller.SetAccent(LightAccents[TCalendarAccent(Accent)])
   else Controller.SetAccent(DarkAccents[TCalendarAccent(Accent)]);
-  ApplyChromeTheme(Controller);
   ReadPalette;
   MonthGrid.Invalidate;
   WeekGrid.Invalidate;

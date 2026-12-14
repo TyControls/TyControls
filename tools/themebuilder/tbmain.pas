@@ -1710,7 +1710,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
   for i := 0 to MnuAppearance.Count - 1 do
     MnuAppearance.Items[i].Checked := SameText(MnuAppearance.Items[i].Hint, ATheme);
   MnuEditorDark.Checked := ADark;

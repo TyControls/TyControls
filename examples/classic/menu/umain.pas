@@ -147,7 +147,6 @@ begin
     ThemeCombo.Items.Add(names[i]);
   ThemeCombo.ItemIndex := ThemeCombo.Items.IndexOf('default');
   TyDefaultController.ThemeName := 'default';
-  ApplyChromeTheme(TyDefaultController);   // theme the window chrome + background
 
   // The enhanced context menu's icon column: draw the three rounded-square icons into the
   // (designed) IconColl at runtime -- procedural bitmaps can't be expressed in the .lfm.
@@ -161,7 +160,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
@@ -171,7 +169,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.MenuItemClicked(Sender: TObject);

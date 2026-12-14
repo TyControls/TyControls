@@ -57,7 +57,6 @@ procedure TTbSnippetsForm.FormCreate(Sender: TObject);
 var
   mono: string;
 begin
-  ApplyChromeTheme(TyDefaultController);
   mono := TbEditorColors(TyDefaultController).FontName;
   MemoFile.Font.Name := mono;
   MemoFolder.Font.Name := mono;

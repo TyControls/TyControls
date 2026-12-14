@@ -262,7 +262,6 @@ var
   WorkArea: TRect;
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(Controller);
   AutoScale;
   WorkArea := Screen.WorkAreaRect;
   Constraints.MinWidth := Min(Constraints.MinWidth,
@@ -356,7 +355,6 @@ begin
     Controller.SetAccent(LightAccents[TFilesAccent(Preset)])
   else
     Controller.SetAccent(DarkAccents[TFilesAccent(Preset)]);
-  ApplyChromeTheme(Controller);
 end;
 
 procedure TFilesForm.StartSample;

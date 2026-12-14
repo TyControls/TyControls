@@ -51,7 +51,6 @@ var
   Check: TBoardCheck;
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(Controller);
   if Creating then Caption := rsNewTask else Caption := rsEditTask;
   WindowBar.Caption := Caption;
   for Lane := Low(TBoardLane) to High(TBoardLane) do LanePicker.Items.Add(LaneName(Lane));

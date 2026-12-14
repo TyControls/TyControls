@@ -128,8 +128,6 @@ begin
   FOpenPic.Title := rsOpenPicture;
   FOpenPic.InitialDir := ExcludeTrailingPathDelimiter(GetUserDir);
 
-  ApplyChromeTheme(TyDefaultController);
-
   TyRegisterBuiltinThemes;
   names := TyBuiltinThemeNames;
   for i := 0 to High(names) do
@@ -141,7 +139,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
@@ -151,7 +148,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.BtnOpenClick(Sender: TObject);

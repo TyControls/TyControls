@@ -556,7 +556,6 @@ begin
   OrdersIcons.GlyphColor := Theme.Model.ResolveColorToken('--admin-violet-ink', TyRGB(112, 78, 185));
   RevenueIcons.GlyphColor := Theme.Model.ResolveColorToken('--admin-amber-ink', TyRGB(158, 95, 12));
   if Assigned(FNewRequest) then FNewRequest.ApplyAppearance;
-  ApplyChromeTheme(Theme);
 end;
 
 procedure TAdminMainForm.ToggleAppearance(Sender: TObject);
@@ -1419,7 +1418,6 @@ begin
       Dialog.EntryActive.Caption := rsEnableRole;
     end;
     Dialog.DialogTitleBar.Caption := Dialog.Caption;
-    Dialog.ApplyChromeTheme(TyDefaultController);
     Dialog.SaveButton.OnClick := @ValidateEntry;
 
     Dialog.NameBox.Text := Entry.Name;

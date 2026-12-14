@@ -8,7 +8,6 @@ object TbExportForm: TTbExportForm
   ClientWidth = 560
   Position = poOwnerFormCenter
   LCLVersion = '4.4.0.0'
-  OnCreate = FormCreate
   TitleBar = Bar
   object Bar: TTyTitleBar
     Left = 0

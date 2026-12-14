@@ -41,7 +41,6 @@ begin
     Dialog.DialogTitleBar.Caption := ATitle;
     Dialog.ConfirmationMessage.Caption := APrompt;
     Dialog.DisableButton.Caption := AButton;
-    Dialog.ApplyChromeTheme(TyDefaultController);
     Result := Dialog.ShowModal = mrYes;
   finally
     Dialog.Free;

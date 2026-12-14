@@ -548,7 +548,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
   ReinkTitleBar;
 end;
 
@@ -559,7 +558,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
   ReinkTitleBar;
 end;
 
@@ -596,7 +594,6 @@ begin
   end
   else
     TyDefaultController.SetAccent(sel);                   // an Office-app preset
-  ApplyChromeTheme(TyDefaultController);
   ReinkTitleBar;
 end;
 
@@ -1087,8 +1084,6 @@ begin
   AccentCombo.Items.Add('Custom…');
   AccentCombo.ItemIndex := 0;
 
-  ApplyChromeTheme(TyDefaultController);   // theme the window chrome + background
-
   // Everything the .lfm cannot express (icon-fed command buttons, the QAT, the backstage,
   // the document tabs, the status bar) is wired onto the streamed skeleton here.
   BuildEditor;
@@ -1202,7 +1197,6 @@ begin
   FDocPages.Controller := TyDefaultController;
   FDocPages.OnChange := @PageChanged;
 
-  ApplyChromeTheme(TyDefaultController);   // re-theme the fully-built shell
   ReinkTitleBar;                           // QAT icons + switch -> caption ink (visible on Office's band)
 
   // Start with one empty document.

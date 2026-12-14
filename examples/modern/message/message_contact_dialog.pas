@@ -105,7 +105,6 @@ end;
 procedure TMessageContactDialog.FormCreate(Sender: TObject);
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(TyDefaultController);
   DialogPages.TabHeight := 0;
   LookupEdit.AccessibleName := LookupEdit.TextHint;
   NoteEdit.AccessibleName := NoteEdit.TextHint;

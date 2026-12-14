@@ -5,7 +5,7 @@ unit umain;
   - the three preset buttons jump to light / dark (built-in) and green (a FILE image-theme shipped
     in this example's own folder, so it is self-contained), updating the status label;
   - switching internally re-Invalidates every registered control, so the sample buttons / edit /
-    checkbox / progress bar recolor "live", and ApplyChromeTheme reskins the window chrome + background;
+    checkbox / progress bar recolor "live", and the TTyForm re-themes its own chrome + background;
   - the status label shows the current theme in real time.
   Below the sample strip the OTHER four layers of the same system are exercised:
   - Follow: 'Auto' sets Follow := tfFollowSystem so the controller tracks the OS light/dark scheme
@@ -18,7 +18,7 @@ unit umain;
     and 'Custom file' loads this example's own custom.tycss;
   - StyleOverride: BtnOverride carries its own per-instance CSS block (the last cascade layer),
     written in the .lfm -- it still uses var(--accent), so it recolours with the theme;
-  - AddChangeListener: FormCreate hooks ThemeChanged, which is what re-skins the window chrome
+  - AddChangeListener: FormCreate hooks ThemeChanged, which keeps the accent reset button in step
     for changes NOTHING in this file triggers directly (a hot-reload save, an OS scheme flip).
   The window, every control and the theme switcher are designed in umain.lfm (a TTyForm + TTyTitleBar);
   the code here is theme setup + the switch handlers only. }
@@ -84,9 +84,9 @@ type
     procedure UpdateAccentBtn;
     { Registered with TyDefaultController.AddChangeListener: every theme / mode / accent /
       density / hot-reload change funnels through the controller's Changed, which repaints the
-      registered CONTROLS but knows nothing about this window's chrome. Hooking it here is what
-      re-skins the title bar + background for the changes no handler in this unit triggers
-      directly -- a hot-reload save on disk, or the OS flipping to dark while Follow is on. }
+      registered controls and the window itself. Hooking it here keeps the application's own
+      state in step for the changes no handler in this unit triggers directly -- a hot-reload
+      save on disk, or the OS flipping to dark while Follow is on. }
     procedure ThemeChanged(Sender: TObject);
   end;
 
@@ -174,10 +174,8 @@ begin
   end;
   ThemeCombo.ItemIndex := ThemeCombo.Items.IndexOf('default');
   TyDefaultController.ThemeName := 'default';
-  ApplyChromeTheme(TyDefaultController);   // theme the window chrome + background
   UpdateAccentBtn;
-  { Last, so the initial setup above stays a single explicit apply: from here on EVERY change to
-    the controller (whoever makes it) re-skins this window through the listener. }
+  { From here on EVERY change to the controller (whoever makes it) reaches the listener. }
   TyDefaultController.AddChangeListener(@ThemeChanged);
 end;
 
@@ -192,7 +190,6 @@ end;
 
 procedure TMainForm.ThemeChanged(Sender: TObject);
 begin
-  ApplyChromeTheme(TyDefaultController);
   UpdateAccentBtn;
 end;
 
@@ -200,7 +197,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
   LblStatus.Caption := Format(rsCurThemeFmt, [ThemeCombo.Items[ThemeCombo.ItemIndex]]);
   UpdateAccentBtn;   // a theme switch clears any accent override (D2)
 end;
@@ -208,14 +204,11 @@ end;
 { Light/Dark toggle the mode of the CURRENTLY-active theme (NOT a switch to the default theme),
   so the picked skin stays and a custom accent survives (a mode change keeps the override).
   Picking a mode by hand is also what leaves OS-follow: Follow goes back to tfManual FIRST, so
-  the next poll tick cannot pull the OS scheme back over the choice just made. The explicit
-  ApplyChromeTheme is what disarms TTyForm's follow timer (UpdateFollowWatch runs inside it) --
-  the change listener alone would not, because a no-op Mode set fires no Changed. }
+  the next poll tick cannot pull the OS scheme back over the choice just made. }
 procedure TMainForm.SwitchLight(Sender: TObject);
 begin
   TyDefaultController.Follow := tfManual;
   TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
   LblStatus.Caption := rsModeLight;
 end;
 
@@ -223,17 +216,15 @@ procedure TMainForm.SwitchDark(Sender: TObject);
 begin
   TyDefaultController.Follow := tfManual;
   TyDefaultController.Mode := 'dark';
-  ApplyChromeTheme(TyDefaultController);
   LblStatus.Caption := rsModeDark;
 end;
 
 { The third appearance state: hand the light/dark axis back to the OS. Setting Follow immediately
-  pulls the current OS scheme + accent in (SetFollow -> RefreshFromSystem), and ApplyChromeTheme
-  arms TTyForm's 750 ms poll so a LATER change to the OS setting is picked up too. }
+  pulls the current OS scheme + accent in (SetFollow -> RefreshFromSystem), and the TTyForm arms
+  its 750 ms poll so a LATER change to the OS setting is picked up too. }
 procedure TMainForm.SwitchAuto(Sender: TObject);
 begin
   TyDefaultController.Follow := tfFollowSystem;
-  ApplyChromeTheme(TyDefaultController);
   LblStatus.Caption := rsFollowsOS;
 end;
 
@@ -243,7 +234,6 @@ begin
     own folder (green.tycss + assets/background.jpg) so it survives future edits to the repo's
     themes/. Loading it as a FILE resolves its url(assets/background.jpg) relative to that copy. }
   TyDefaultController.ThemeFile := LocalThemeFile('green.tycss');
-  ApplyChromeTheme(TyDefaultController);
   LblStatus.Caption := rsThemeGreen;
   UpdateAccentBtn;
 end;
@@ -254,7 +244,6 @@ end;
 procedure TMainForm.SwitchCustom(Sender: TObject);
 begin
   TyDefaultController.ThemeFile := LocalThemeFile('custom.tycss');
-  ApplyChromeTheme(TyDefaultController);
   LblStatus.Caption := rsThemeCustom;
   UpdateAccentBtn;
 end;
@@ -274,12 +263,11 @@ begin
     TyDefaultController.Density := tdClassic;
     LblStatus.Caption := rsDensityClassic;
   end;
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 { HotReload watches the theme FILE, so a compiled-in ThemeName has nothing to watch: arming it
   switches to the file theme shipped here first. From then on the controller polls green.tycss
-  every 750 ms and reloads it on any save -- the chrome follows because ThemeChanged is hooked. }
+  every 750 ms and reloads it on any save -- the window and its controls follow by themselves. }
 procedure TMainForm.HotReloadChange(Sender: TObject);
 begin
   if ChkHotReload.Checked then
@@ -295,7 +283,6 @@ begin
     TyDefaultController.HotReload := False;
     LblStatus.Caption := rsHotOff;
   end;
-  ApplyChromeTheme(TyDefaultController);
   UpdateAccentBtn;
 end;
 
@@ -305,7 +292,6 @@ end;
 procedure TMainForm.OverlayClick(Sender: TObject);
 begin
   TyDefaultController.LoadThemeCssAdditive(':root { --accent: #7C3AED; --radius: 12px; }');
-  ApplyChromeTheme(TyDefaultController);
   LblStatus.Caption := rsOverlayDone;
 end;
 
@@ -332,7 +318,6 @@ begin
       hex := '#' + IntToHex(TyRedOf(dlg.Color), 2) + IntToHex(TyGreenOf(dlg.Color), 2)
                  + IntToHex(TyBlueOf(dlg.Color), 2);
       TyDefaultController.SetAccent(hex);          // recolours every registered control + chrome
-      ApplyChromeTheme(TyDefaultController);
       LblStatus.Caption := Format(rsAccentFmt, [hex]);
     end;
   finally
@@ -344,7 +329,6 @@ end;
 procedure TMainForm.ResetAccentClick(Sender: TObject);
 begin
   TyDefaultController.ResetAccent;                 // back to the theme's own accent
-  ApplyChromeTheme(TyDefaultController);
   LblStatus.Caption := rsAccentReset;
   UpdateAccentBtn;
 end;

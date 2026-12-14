@@ -68,14 +68,12 @@ procedure TMainForm.ThemeBoxChange(Sender: TObject);
 begin
   if ThemeBox.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeBox.Items[ThemeBox.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
 begin
   if DarkSwitch.Checked then TyDefaultController.Mode := 'dark'
   else TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TMainForm.PreviewWithoutPrinter(AForm: TCustomForm);

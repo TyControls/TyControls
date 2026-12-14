@@ -250,7 +250,6 @@ begin
   Index := AccentPicker.ItemIndex;
   if Index > 0 then Controller.SetAccent(Accents[ADark, Index])
   else Controller.ResetAccent;
-  ApplyChromeTheme(Controller);
   if Index = 2 then
   begin
     CompareChart.StyleClass := 'violet';

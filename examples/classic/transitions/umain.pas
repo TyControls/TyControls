@@ -80,7 +80,6 @@ begin
   // Built-in themes are compiled in, so the switcher works without locating a themes/ folder.
   TyRegisterBuiltinThemes;
   TyDefaultController.ThemeName := 'default';
-  ApplyChromeTheme(TyDefaultController);
   names := TyBuiltinThemeNames;
   for i := 0 to High(names) do
     ThemeCombo.Items.Add(names[i]);
@@ -91,7 +90,6 @@ procedure TMainForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
 end;
 
 procedure TMainForm.DarkSwitchChange(Sender: TObject);
@@ -101,7 +99,6 @@ begin
     TyDefaultController.Mode := 'dark'
   else
     TyDefaultController.Mode := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 { Re-show the panel with the chosen transition. No Visible := True here: the reveal is

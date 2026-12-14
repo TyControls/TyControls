@@ -647,8 +647,6 @@ begin
     ModeButton.Hint := rsSwitchToDark;
   end;
   ModeButton.AccessibleName := ModeButton.Hint;
-  ApplyChromeTheme(TyDefaultController);
-  if FSettings <> nil then FSettings.ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TChatForm.ToggleAppearance(Sender: TObject);
@@ -680,7 +678,6 @@ begin
     FSettings.AppearanceCombo.OnChange := @AppearanceChanged;
     FSettings.SendOnEnter.Checked := FEnterSends;
     FSettings.SendOnEnter.OnChange := @ShortcutChanged;
-    FSettings.ApplyChromeTheme(TyDefaultController);
     FSettings.ShowModal;
   finally
     FreeAndNil(FSettings);

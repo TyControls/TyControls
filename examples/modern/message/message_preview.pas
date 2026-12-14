@@ -57,7 +57,6 @@ uses
 procedure TMessagePreviewForm.FormCreate(Sender: TObject);
 begin
   Controller := TyDefaultController;
-  ApplyChromeTheme(TyDefaultController);
   PreviewPages.TabHeight := 0;
 end;
 

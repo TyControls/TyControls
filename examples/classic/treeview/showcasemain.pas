@@ -503,7 +503,6 @@ begin
   TyDefaultController.ThemeName := 'default';
   TyDefaultController.Follow    := tfManual;
   TyDefaultController.Mode      := 'light';
-  ApplyChromeTheme(TyDefaultController);   // theme the window chrome + background
 
   { Status bar: two panels (the bar is streamed; the panels are data, added
     here). Panel 0 is the running commentary every handler writes to; panel 1
@@ -547,7 +546,6 @@ procedure TShowcaseForm.ThemeComboChange(Sender: TObject);
 begin
   if ThemeCombo.ItemIndex < 0 then Exit;
   TyDefaultController.ThemeName := ThemeCombo.Items[ThemeCombo.ItemIndex];
-  ApplyChromeTheme(TyDefaultController);   // re-theme the shell on every skin change
 end;
 
 { -----------------------------------------------------------------------
@@ -557,14 +555,12 @@ procedure TShowcaseForm.LightClick(Sender: TObject);
 begin
   TyDefaultController.Follow := tfManual;
   TyDefaultController.Mode   := 'light';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 procedure TShowcaseForm.DarkClick(Sender: TObject);
 begin
   TyDefaultController.Follow := tfManual;
   TyDefaultController.Mode   := 'dark';
-  ApplyChromeTheme(TyDefaultController);
 end;
 
 { =======================================================================

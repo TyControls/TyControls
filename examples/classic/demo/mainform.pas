@@ -437,7 +437,6 @@ procedure TDemoMainForm.ApplyBuiltin(const AName: string);
 begin
   // Swap the theme only; leave Follow/Mode alone (the appearance axis is owned by the tri-state buttons).
   TyController.ThemeName := AName;
-  ApplyChromeTheme(TyController);
   UpdateAccentBtn;   // a theme switch clears any accent override (D2)
   UpdateHotReloadChk;  // ThemeName clears ThemeFile, so there is nothing left to watch
 end;
@@ -477,7 +476,6 @@ begin
     TyController.Density := tdModern
   else
     TyController.Density := tdClassic;
-  ApplyChromeTheme(TyController);
   StatusBar1.Panels[0].Text := Format(rsDensityFmt, [DensityCombo.Text]);
 end;
 
@@ -520,7 +518,6 @@ begin
   begin
     hex := '#' + IntToHex(Red(col), 2) + IntToHex(Green(col), 2) + IntToHex(Blue(col), 2);
     TyController.SetAccent(hex);                      // recolours every registered control + chrome
-    ApplyChromeTheme(TyController);
     UpdateAccentBtn;
   end;
 end;
@@ -528,7 +525,6 @@ end;
 procedure TDemoMainForm.ResetAccentClick(Sender: TObject);
 begin
   TyController.ResetAccent;                           // back to the theme's own accent
-  ApplyChromeTheme(TyController);
   UpdateAccentBtn;
 end;
 
@@ -561,7 +557,6 @@ begin
     if dlg.Execute then
     begin
       TyController.ThemeFile := dlg.FileName;   // custom file (REPLACE)
-      ApplyChromeTheme(TyController);
       UpdateAccentBtn;                          // REPLACE clears the accent override (D2)
       UpdateHotReloadChk;                       // a file theme is what HotReload can watch
     end;
@@ -577,7 +572,6 @@ begin
   BtnApLight.Down := (ASelected = BtnApLight);
   BtnApDark.Down  := (ASelected = BtnApDark);
   BtnApAuto.Down  := (ASelected = BtnApAuto);
-  ApplyChromeTheme(TyController);
 end;
 
 procedure TDemoMainForm.ApLightClick(Sender: TObject);
