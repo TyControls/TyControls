@@ -26,7 +26,8 @@ uses
   {$IFDEF MSWINDOWS}
   Windows,
   {$ENDIF}
-  Classes, SysUtils, Types, Math, Graphics, Controls, Forms, Dialogs,
+  { LCLType for MulDiv: Windows has one of its own, the other platforms only this one. }
+  Classes, SysUtils, Types, Math, LCLType, Graphics, Controls, Forms, Dialogs,
   Printers, OSPrinters, PrintersDlgs,
   tyControls.Types, tyControls.Base, tyControls.Component, tyControls.Painter,
   tyControls.Dialogs, tyControls.TyLabel, tyControls.Button, tyControls.CheckBox,
