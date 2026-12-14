@@ -70,6 +70,10 @@ const
   TyTitleBarIconSizeDef = 16;
   TyTitleBarIconGapVar  = '--titlebar-icon-gap';
   TyTitleBarIconGapDef  = 6;
+  { #557. What a form's primary bar shows while its Caption is empty: 'form' (the default) is
+    the form's Caption (#485); 'own' is nothing but a Caption of its own, so an empty one stays
+    empty. A word, read from the bar's StyleOverride first and then from the theme. }
+  TyTitleBarCaptionVar  = '--titlebar-caption';
   { #9. Where each item sits in TTyTitleBar.DefaultWindowMenu.Items. }
   TyWindowMenuRestoreIndex   = 0;
   TyWindowMenuMinimizeIndex  = 1;
@@ -1688,7 +1692,9 @@ end;
   local so saving a form never turns a borrowed title into a fixed one. }
 function TTyTitleBar.DisplayedCaption: TCaption;
 begin
-  if (FCaption = '') and (FPrimaryForm <> nil) then
+  { #557: unless the bar, or the theme, says it shows a Caption of its own only. }
+  if (FCaption = '') and (FPrimaryForm <> nil)
+     and not SameText(Trim(StyleToken(TyTitleBarCaptionVar, 'form')), 'own') then
     Result := FPrimaryForm.Caption
   else
     Result := FCaption;

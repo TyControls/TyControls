@@ -187,6 +187,7 @@ type
     procedure TestThePaintPutsTheCaptionWhereTheSpanSays;
     procedure TestEmptyPrimaryCaptionFollowsTheForm;
     procedure TestFormCaptionChangeRepaintsOnlyAFollowingBar;
+    procedure TestTheTokenKeepsAnEmptyPrimaryBarEmpty;
   end;
 
   { ===== a6256: the cross-monitor DPI contract for the title bar ==============
@@ -4186,6 +4187,31 @@ begin
   c.SetBounds(AL, 4, AW, 26);
 end;
 
+{ How much of an 800 x 34 bar's first 200 px is not its ground: the caption's ink, when the
+  caption is drawn there (the fixtures below put a strip at 200). }
+function GapBarInk(ABar: TGapBarAccess): Integer;
+var
+  bmp: TBitmap;
+  x, y: Integer;
+  ground: TColor;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(800, 34);
+    ABar.Shoot(bmp.Canvas, Rect(0, 0, 800, 34));
+    Result := 0;
+    for y := 4 to 29 do
+    begin
+      ground := bmp.Canvas.Pixels[2, y];
+      for x := 8 to 199 do
+        if bmp.Canvas.Pixels[x, y] <> ground then Inc(Result);
+    end;
+  finally
+    bmp.Free;
+  end;
+end;
+
 { #485. A 3.0 bar keeps its own Caption for streaming. Test the visible title
   and its layout, including the change back to an empty caption. }
 procedure TTitleBarCaptionGapTest.TestEmptyPrimaryCaptionFollowsTheForm;
@@ -4195,26 +4221,8 @@ var
   l, r, ink: Integer;
 
   function CaptionInk: Integer;
-  var
-    bmp: TBitmap;
-    x, y: Integer;
-    ground: TColor;
   begin
-    bmp := TBitmap.Create;
-    try
-      bmp.PixelFormat := pf32bit;
-      bmp.SetSize(800, 34);
-      b.Shoot(bmp.Canvas, Rect(0, 0, 800, 34));
-      Result := 0;
-      for y := 4 to 29 do
-      begin
-        ground := bmp.Canvas.Pixels[2, y];
-        for x := 8 to 199 do
-          if bmp.Canvas.Pixels[x, y] <> ground then Inc(Result);
-      end;
-    finally
-      bmp.Free;
-    end;
+    Result := GapBarInk(b);
   end;
 
 begin
@@ -4244,6 +4252,60 @@ begin
     AssertEquals('the changed form title is painted', ink, CaptionInk);
     f.TitleBar := nil;
     AssertEquals('a detached bar has no form title', 0, CaptionInk);
+  finally
+    f.Free;
+  end;
+end;
+
+{ #557. A bar left empty on purpose -- one that carries its own label or tabs -- had no way to
+  stay empty once #485 lent it the form's title. --titlebar-caption: own says so, in the bar's
+  own StyleOverride or, for every bar, in the theme. What "empty" lays out and paints as is taken
+  from the same bar on a form with no title. }
+procedure TTitleBarCaptionGapTest.TestTheTokenKeepsAnEmptyPrimaryBarEmpty;
+var
+  f: TTyForm;
+  b: TGapBarAccess;
+  ctl: TTyStyleController;
+  l0, r0, l, r, ink: Integer;
+begin
+  f := TTyForm.CreateNew(nil);
+  try
+    b := TGapBarAccess.Create(f);
+    b.Parent := f;
+    b.Align := alNone;
+    b.SetBounds(0, 0, 800, 34);
+    b.Lay;
+    Kid(b, 200, 100);
+    f.TitleBar := b;
+    f.Caption := '';
+    b.CaptionSpan(800, l0, r0);
+    AssertEquals('the fixture: no title, no ink', 0, GapBarInk(b));
+    f.Caption := 'Order 42';
+    ink := GapBarInk(b);
+    AssertTrue('by default the form title is painted', ink > 0);
+
+    b.StyleOverride := '--titlebar-caption: own;';
+    AssertEquals('own: the empty caption paints nothing', 0, GapBarInk(b));
+    b.CaptionSpan(800, l, r);
+    AssertEquals('and is laid out as no caption: left', l0, l);
+    AssertEquals('and is laid out as no caption: right', r0, r);
+    b.Caption := 'Order 42';
+    AssertEquals('a caption of its own still shows', ink, GapBarInk(b));
+    b.Caption := '';
+    b.StyleOverride := '--titlebar-caption: form;';
+    AssertEquals('form: the form title again', ink, GapBarInk(b));
+    b.StyleOverride := '--titlebar-caption: sideways;';
+    AssertEquals('a word it does not know is the default', ink, GapBarInk(b));
+    b.StyleOverride := '';
+    AssertEquals('and so is no word at all', ink, GapBarInk(b));
+
+    { The theme says it for every bar; a bar's own word still wins. }
+    ctl := TTyStyleController.Create(f);
+    ctl.LoadThemeCss(':root { --titlebar-caption: own; }');
+    b.Controller := ctl;
+    AssertEquals('own from the theme', 0, GapBarInk(b));
+    b.StyleOverride := '--titlebar-caption: form;';
+    AssertTrue('the bar''s own word wins over the theme''s', GapBarInk(b) > 0);
   finally
     f.Free;
   end;

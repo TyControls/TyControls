@@ -600,6 +600,29 @@ section 5 of [controls/scrollbox.md](controls/scrollbox.md).
 
 New in 3.0.5. Earlier versions ignore the token.
 
+### 3.12 What a primary title bar shows while its `Caption` is empty
+
+A form's primary title bar (the one `TTyForm.TitleBar` names) shows the form's `Caption` while its
+own is empty, and follows it as it changes. `--titlebar-caption` says whether it does; like the
+tokens of §3.4 it goes in the theme, or in the `StyleOverride` of one title bar.
+
+| Token | Value | Default | Meaning |
+|---|---|---|---|
+| `--titlebar-caption` | `form` \| `own` | `form` | `form`: a primary bar with an empty `Caption` shows the form's title. `own`: the bar shows only a `Caption` of its own, so an empty one stays blank. |
+
+A bar that has a `Caption` of its own shows that one under either value. A value that is neither
+word means `form`.
+
+```text
+--titlebar-caption: own;
+```
+
+With this line in its `StyleOverride`, a title bar does not show the window title: for a bar that
+carries its own label, tabs or search box.
+
+New in 3.0.6. Earlier versions ignore the token; up to 3.0.5 a primary bar did not show the form's
+title in the first place.
+
 ---
 
 ## 4. Selectors and Style Resolution
