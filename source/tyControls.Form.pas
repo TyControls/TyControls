@@ -664,7 +664,7 @@ type
     FThemeKeyPPI: Integer;
     FThemeKeyEmbedded: Boolean;
     FThemeKeyFollow: TTyThemeFollow;
-    FInThemeChanged: Boolean;   // inside ThemeChanged: an Invalidate from there re-applies nothing
+    FInChromeThemeChanged: Boolean;   // inside ChromeThemeChanged: an Invalidate from there re-applies nothing
     FThemeHold: Boolean;        // Loaded: no re-apply before its own one
     { The LCL colours ThemeChromeColors last gave the form, its title bar and its font (clNone:
       none yet). The theme gives a colour only while it is clDefault or still this one: one the
@@ -675,8 +675,8 @@ type
     procedure SetStyleClass(const AValue: string);
     { TyBindController for the form; True when the controller it is bound to changed. }
     function RebindController: Boolean;
-    { Re-apply the chrome (ThemeChanged, once) when the theme key moved, or always with AForce.
-      Not while loading or destroying, nor from inside ThemeChanged. }
+    { Re-apply the chrome (ChromeThemeChanged, once) when the theme key moved, or always with AForce.
+      Not while loading or destroying, nor from inside ChromeThemeChanged. }
     procedure ApplyTheme(AForce: Boolean);
   private
     FTitleBar: TTyCustomTitleBar;
@@ -861,8 +861,10 @@ type
       theme key, from Invalidate -- how a controller announces a change to its styleables --
       by Loaded, and by ApplyChromeTheme. Each step guards itself: nothing touches DWM, the
       window frame or a timer at design time, nor the window of an embedded form. Assigns no
-      controller (the caller may be looping over the registry). }
-    procedure ThemeChanged; virtual;
+      controller (the caller may be looping over the registry).
+      Not called ThemeChanged: applications already declare a ThemeChanged of their own on their
+      forms (a change listener, say), which would hide this one or, with override, replace it. }
+    procedure ChromeThemeChanged; virtual;
     { Whether the OS-follow poll is armed now (UpdateFollowWatch). For the tests. }
     function FollowWatchArmed: Boolean;
     { #564: False while Color is the one the theme gave (ColorIsThemed). }

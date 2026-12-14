@@ -8,7 +8,7 @@ unit test.form.theme;
   embedded, else the default controller -- never nil); ONE resolve (CurrentStyle: typeKey +
   StyleClasses + CurrentStates + StyleOverride); the form is a registered styleable of that
   controller, so a theme change made on it reaches the form by itself (Invalidate compares a key
-  and runs ThemeChanged once when it moved); and the form is an ITyBackgroundHost, so the
+  and runs ChromeThemeChanged once when it moved); and the form is an ITyBackgroundHost, so the
   controls on it take the background it really paints, a StyleOverride gradient included.
 
   Every test names the change it is red for. }
@@ -41,10 +41,10 @@ type
 implementation
 
 type
-  { The form under test: counts ThemeChanged, the one re-apply. }
+  { The form under test: counts ChromeThemeChanged, the one re-apply. }
   TThemeForm = class(TTyForm)
   protected
-    procedure ThemeChanged; override;
+    procedure ChromeThemeChanged; override;
   public
     Changes: Integer;
     function MakeTitleBar: TTyTitleBar;
@@ -52,15 +52,15 @@ type
 
   TThemeDialog = class(TTyDialog)
   protected
-    procedure ThemeChanged; override;
+    procedure ChromeThemeChanged; override;
   public
     Changes: Integer;
   end;
 
-procedure TThemeForm.ThemeChanged;
+procedure TThemeForm.ChromeThemeChanged;
 begin
   Inc(Changes);
-  inherited ThemeChanged;
+  inherited ChromeThemeChanged;
 end;
 
 function TThemeForm.MakeTitleBar: TTyTitleBar;
@@ -70,10 +70,10 @@ begin
   Result.Align := alTop;
 end;
 
-procedure TThemeDialog.ThemeChanged;
+procedure TThemeDialog.ChromeThemeChanged;
 begin
   Inc(Changes);
-  inherited ThemeChanged;
+  inherited ChromeThemeChanged;
 end;
 
 function Hex(R, G, B: Byte): TColor;
@@ -172,7 +172,7 @@ begin
     n := f.Changes;
     // B: the density pack's 48 px, other colours -- and no ApplyChromeTheme
     ctl.LoadThemeCss('TyForm { background: #A0B0C0; } TyTitleBar { background: #C0B0A0; }');
-    AssertEquals('B: ThemeChanged ran once for the switch', 1, f.Changes - n);
+    AssertEquals('B: ChromeThemeChanged ran once for the switch', 1, f.Changes - n);
     AssertEquals('B: Color', Hex($A0, $B0, $C0), f.Color);
     AssertEquals('B: the bar''s Color', Hex($C0, $B0, $A0), bar.Color);
     AssertEquals('B: CurrentStyle', Hex($A0, $B0, $C0), TyColorToLCL(f.CurrentStyle.Background.Color));
@@ -197,7 +197,7 @@ begin
     f.Invalidate;
     n := f.Changes;
     TyDefaultController.LoadThemeCss('TyForm { background: #2A3B4C; } TyTitleBar { background: #4C3B2A; }');
-    AssertEquals('ThemeChanged ran once', 1, f.Changes - n);
+    AssertEquals('ChromeThemeChanged ran once', 1, f.Changes - n);
     AssertEquals('Color', Hex($2A, $3B, $4C), f.Color);
     AssertEquals('the bar''s Color', Hex($4C, $3B, $2A), bar.Color);
     AssertEquals('CurrentStyle', Hex($2A, $3B, $4C), TyColorToLCL(f.CurrentStyle.Background.Color));
@@ -402,7 +402,7 @@ begin
     bin.Position := 0;
     n := f.Changes;
     bin.ReadComponent(f);
-    AssertEquals('exactly one ThemeChanged for the streamed form', 1, f.Changes - n);
+    AssertEquals('exactly one ChromeThemeChanged for the streamed form', 1, f.Changes - n);
     AssertEquals('StyleClass read', 'x', f.StyleClass);
     AssertNotNull('the controller streamed', f.Controller);
     AssertNotNull('the bar streamed', f.TitleBar);
@@ -493,7 +493,7 @@ begin
     AssertEquals('still themed', Hex($55, $66, $77), f.Color);
     n := f.Changes;
     ctl.LoadThemeCss('TyForm { background: #112211; }');
-    AssertEquals('registered once: one ThemeChanged per switch', 1, f.Changes - n);
+    AssertEquals('registered once: one ChromeThemeChanged per switch', 1, f.Changes - n);
     AssertEquals('follows', Hex($11, $22, $11), f.Color);
     f.ApplyChromeTheme(nil);   // nil: nothing happens
     AssertTrue('nil changes nothing', f.Controller = ctl);

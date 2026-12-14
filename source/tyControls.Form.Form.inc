@@ -1742,7 +1742,7 @@ var
   ppi: Integer;
   emb: Boolean;
 begin
-  if FInThemeChanged or FThemeHold or (FEngine = nil)
+  if FInChromeThemeChanged or FThemeHold or (FEngine = nil)
      or ([csLoading, csDestroying] * ComponentState <> []) then Exit;
   ctrl := ActiveController;
   model := ctrl.Model;
@@ -1764,15 +1764,15 @@ begin
   FThemeKeyEmbedded := emb;
   FThemeKeyFollow := ctrl.Follow;
   FThemeKeyValid := True;
-  FInThemeChanged := True;
+  FInChromeThemeChanged := True;
   try
-    ThemeChanged;
+    ChromeThemeChanged;
   finally
-    FInThemeChanged := False;
+    FInChromeThemeChanged := False;
   end;
 end;
 
-procedure TTyForm.ThemeChanged;
+procedure TTyForm.ChromeThemeChanged;
 
   { Theme-switch glass-backdrop ordering: the form (parent) paints first and rebuilds the photo/
     glass backdrop that windowed children SAMPLE for their own glass corners; force the children
