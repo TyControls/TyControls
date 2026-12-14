@@ -331,9 +331,22 @@ procedure TTyForm.UpdateFollowWatch;
   drops WM_DWMCOLORIZATIONCOLORCHANGED (< WM_USER) outright — so an overridden WndProc can
   never see either. The tick is cheap (PollSystemTheme no-ops until the OS scheme/accent
   actually moves), and re-evaluated on every ApplyChromeTheme so a Light/Dark button (which
-  sets Follow:=tfManual) disarms it and an Auto/System button (tfFollowSystem) re-arms it. }
+  sets Follow:=tfManual) disarms it and an Auto/System button (tfFollowSystem) re-arms it.
+  #568: the controller the form is themed by (ActiveController), so a form without a Controller
+  of its own follows the default controller's policy too -- a top-level one: an embedded form
+  without one is themed through its host, whose poll serves it. Never in the designer. }
+var
+  ctrl: TTyCustomStyleController;
 begin
-  if (FController <> nil) and (FController.Follow = tfFollowSystem) then
+  ctrl := nil;
+  if not TyFormIsDesigning(Self) then
+  begin
+    if FController <> nil then
+      ctrl := FController
+    else if not IsEmbedded then
+      ctrl := ActiveController;
+  end;
+  if (ctrl <> nil) and (ctrl.Follow = tfFollowSystem) then
   begin
     if FFollowTimer = nil then
     begin
@@ -362,7 +375,7 @@ procedure TTyForm.DoFollowTick(Sender: TObject);
 begin
   { The change already reached the form as an Invalidate (it is registered with the controller);
     this only makes sure, and is a no-op when it did. }
-  if (FController <> nil) and FController.PollSystemTheme then
+  if ActiveController.PollSystemTheme then
     ApplyTheme(False);
 end;
 
