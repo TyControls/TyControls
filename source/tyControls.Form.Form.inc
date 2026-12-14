@@ -12,7 +12,6 @@ begin
   BorderIcons := [biSystemMenu, biMinimize, biMaximize];
   FChromeColor := clNone;
   FChromeBarColor := clNone;
-  FChromeFontColor := clNone;
   { Registered with the controller it resolves from from the start, top-level or not (#568): a
     Controller streamed in later moves the registration (SetController). }
   RebindController;
@@ -818,8 +817,8 @@ end;
 procedure TTyForm.ThemeChromeColors(AWithBarHeight: Boolean);
 var
   ctrl: TTyCustomStyleController;
-  bg, tbBg, lbl: TTyStyleSet;
-  emb, designing, ours: Boolean;
+  bg, tbBg: TTyStyleSet;
+  emb, designing: Boolean;
   c: TColor;
   r: TRect;
 begin
@@ -891,32 +890,10 @@ begin
       if not emb then FChromeColor := c;
     end;
   end;
-  { #564. Font.Color at run time only: TFont has no stored hook per attribute, so a colour given
-    in the designer would be written into the .lfm. The form's own `color`, else the ink a TyLabel
-    has on this controller -- so a plain LCL label with ParentFont reads on a dark theme. Only
-    while it is the default or still the one this gave; name and size are never touched. The
-    default is clDefault: every LCL from 3.0 on is built with UseCLDefault (lcl_defines.inc), so
-    a clWindowText there was set by somebody and is theirs. A Ty control is not affected: an
-    attribute of the form's font is not one set below the form (TyFontAttrSetBelowForm), so it
-    keeps its theme ink. }
-  if designing then Exit;
-  ours := (Font.Color = clDefault)
-    or ((FChromeFontColor <> clNone) and (Font.Color = FChromeFontColor));
-  if not ours then Exit;
-  if tpTextColor in bg.Present then
-    c := TyColorToLCL(bg.TextColor)
-  else
-  begin
-    lbl := ctrl.Model.ResolveStyle('TyLabel', '', []);
-    if tpTextColor in lbl.Present then
-      c := TyColorToLCL(lbl.TextColor)
-    else if FChromeFontColor <> clNone then
-      c := clDefault     // the theme has none now: hand the default back
-    else
-      Exit;
-  end;
-  if Font.Color <> c then Font.Color := c;
-  if c = clDefault then FChromeFontColor := clNone else FChromeFontColor := c;
+  { #564. Font.Color is not touched: every native edit-type child (TEdit, TMemo, TComboBox...)
+    inherits it through ParentFont while its background stays the system's clWindow, so a dark
+    theme's light ink would be unreadable there. The theme's `color` on TyForm is not consumed
+    by the form; plain LCL controls are themed, font and background together, by TTyNativeStyler. }
 end;
 
 { The minimize button's action, and the double-click's when the platform says minimize. }

@@ -4,8 +4,9 @@ unit test.form.design;
 
 { #564 #562 #565 (+ #568's follow poll): what a TTyForm looks like and writes in the designer.
 
-  #564 -- the LCL Color and Font.Color follow the theme, and a colour the theme gave is not
-  written to the form file; one the application or the .lfm set is left alone and is written.
+  #564 -- the LCL Color follows the theme, and a colour the theme gave is not written to the
+  form file; one the application or the .lfm set is left alone and is written. Font.Color is
+  never touched (plain LCL controls are themed by TTyNativeStyler).
   #562 -- the designer paints the themed background, never over a windowed child (their bounds
   are cut out of the clip first), and TyFormDesignBackground := False takes it back.
   #565 -- the title bar has its run-time height in the designer, the derived height is not
@@ -32,8 +33,7 @@ type
     procedure TestABarThatPublishesColorDoesNotWriteTheThemedOne;
     procedure TestAColorTheApplicationSetIsKeptAndWritten;
     procedure TestAColorReadFromTheFormFileIsKept;
-    procedure TestFontColorFollowsTheTheme;
-    procedure TestFontColorIsLeftAloneInTheDesigner;
+    procedure TestTheFormLeavesFontColorAlone;
     { #562 }
     procedure TestTheDesignerPaintsTheBackgroundAroundAWindowedChild;
     procedure TestTheDockedDesignerPaintsTheBackgroundAroundAWindowedChild;
@@ -57,11 +57,6 @@ type
   TColorBar = class(TTyTitleBar)
   published
     property Color;
-  end;
-
-  TLabelAcc = class(TTyLabel)
-  public
-    function Ink: TTyColor;
   end;
 
   TDesignForm = class(TTyForm)
@@ -95,11 +90,6 @@ type
     function UniqueName(const BaseName: string): string; override;
     procedure PrepareFreeDesigner(AFreeComponent: Boolean); override;
   end;
-
-function TLabelAcc.Ink: TTyColor;
-begin
-  Result := CurrentStyle.TextColor;
-end;
 
 procedure TDesignForm.ForceDesigning(AValue: Boolean);
 begin
@@ -494,72 +484,42 @@ end;
 
 { ===== #564: Font.Color ==================================================== }
 
-procedure TFormDesignTest.TestFontColorFollowsTheTheme;
+procedure TFormDesignTest.TestTheFormLeavesFontColorAlone;
 var
   f: TDesignForm;
   ctl: TTyStyleController;
-  lbl: TLabel;
-  tl: TLabelAcc;
-  inkBefore: TTyColor;
+  ed: TEdit;
+  designing: Boolean;
+  c0, e0: TColor;
 begin
-  // Red without the Font.Color step: the form's font stays clDefault, so a plain TLabel with
-  // ParentFont stays black on a dark theme.
-  ctl := TTyStyleController.Create(nil);
-  f := NewForm;
-  try
-    tl := TLabelAcc.Create(f);
-    tl.Parent := f;
-    tl.Controller := ctl;
-    ctl.LoadThemeCss('TyForm { background: #000000; } TyLabel { color: #ABCDEF; }');
-    inkBefore := tl.Ink;
-    lbl := TLabel.Create(f);
-    lbl.Parent := f;
-    AssertTrue('precondition: a fresh form''s Font.Color is the default',
-      (f.Font.Color = clDefault) or (f.Font.Color = clWindowText));
-    // a theme with TyForm { color }: that
-    ctl.LoadThemeCss('TyForm { background: #000000; color: #123456; } TyLabel { color: #ABCDEF; }');
-    f.Controller := ctl;
-    AssertEquals('TyForm color', Hex($12, $34, $56), f.Font.Color);
-    AssertEquals('a ParentFont TLabel has it', Hex($12, $34, $56), lbl.Font.Color);
-    AssertEquals('a TTyLabel keeps the theme''s ink (an attribute set on the form is not the control''s)',
-      Integer(inkBefore), Integer(tl.Ink));
-    // without: what a TyLabel is inked with
-    ctl.LoadThemeCss('TyForm { background: #000000; } TyLabel { color: #654321; }');
-    AssertEquals('the TyLabel ink', Hex($65, $43, $21), f.Font.Color);
-    AssertEquals('TTyLabel: the new theme''s ink', Hex($65, $43, $21), TyColorToLCL(tl.Ink));
-    // one the application set stays
-    f.Font.Color := clRed;
-    ctl.LoadThemeCss('TyForm { background: #000000; color: #0F0F0F; }');
-    AssertEquals('the application''s Font.Color kept', clRed, f.Font.Color);
-    f.Font.Color := clDefault;
-    f.ApplyChromeTheme(ctl);
-    AssertEquals('handed back with clDefault', Hex($0F, $0F, $0F), f.Font.Color);
-  finally
-    f.Free;
-    ctl.Free;
-  end;
-end;
-
-procedure TFormDesignTest.TestFontColorIsLeftAloneInTheDesigner;
-var
-  f: TDesignForm;
-  ctl: TTyStyleController;
-  c0: TColor;
-begin
-  // Red when the designer's form is given the theme's Font.Color: TFont has no stored hook per
-  // attribute, so it would be written into the .lfm.
-  ctl := TTyStyleController.Create(nil);
-  f := NewForm;
-  try
-    f.ForceDesigning;
-    c0 := f.Font.Color;
-    ctl.LoadThemeCss('TyForm { background: #000000; color: #123456; }');
-    f.Controller := ctl;
-    AssertEquals('Font.Color untouched', ColStr(c0), ColStr(f.Font.Color));
-    AssertFalse('nothing written', Pos('Font.Color', Dump(f)) > 0);
-  finally
-    f.Free;
-    ctl.Free;
+  // Red when the form writes the theme's ink into Font.Color: a native TEdit with ParentFont
+  // takes it while its background stays the system's clWindow -- light text on white on a dark
+  // theme. Plain LCL controls are themed by TTyNativeStyler, font and background together.
+  for designing := False to True do
+  begin
+    ctl := TTyStyleController.Create(nil);
+    f := NewForm;
+    try
+      if designing then f.ForceDesigning;
+      ed := TEdit.Create(f);
+      ed.Parent := f;
+      c0 := f.Font.Color;
+      e0 := ed.Font.Color;
+      AssertEquals('precondition: the default', Integer(clDefault), Integer(c0));
+      ctl.LoadThemeCss('TyForm { background: #000000; } TyLabel { color: #F0F0F0; }');
+      f.Controller := ctl;
+      AssertEquals('a dark theme: Font.Color unchanged, designing=' + BoolToStr(designing, True),
+        Integer(c0), Integer(f.Font.Color));
+      ctl.LoadThemeCss('TyForm { background: #000000; color: #123456; }');
+      AssertEquals('TyForm { color }: Font.Color unchanged, designing=' + BoolToStr(designing, True),
+        Integer(c0), Integer(f.Font.Color));
+      AssertEquals('the ParentFont TEdit unchanged', Integer(e0), Integer(ed.Font.Color));
+      AssertTrue('the TEdit still follows the form''s font', ed.ParentFont);
+      AssertFalse('nothing written', Pos('Font.Color', Dump(f)) > 0);
+    finally
+      f.Free;
+      ctl.Free;
+    end;
   end;
 end;
 

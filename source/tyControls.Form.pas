@@ -684,10 +684,10 @@ type
     FWindowInactive: Boolean;
     FChildrenRepainted: Boolean;   // ChromeStateChanged invalidated every control on the form
     FThemeHold: Boolean;        // Loaded: no re-apply before its own one
-    { The LCL colours ThemeChromeColors last gave the form, its title bar and its font (clNone:
-      none yet). The theme gives a colour only while it is clDefault or still this one: one the
-      application or the .lfm set stays (#564). }
-    FChromeColor, FChromeBarColor, FChromeFontColor: TColor;
+    { The LCL colours ThemeChromeColors last gave the form and its title bar (clNone: none yet).
+      The theme gives a colour only while it is clDefault or still this one: one the application
+      or the .lfm set stays (#564). }
+    FChromeColor, FChromeBarColor: TColor;
     { The form's Color is the one the theme gave it (#564): not written to the form file. }
     function ColorIsThemed: Boolean;
     { #567: WindowInactive may have changed: the states re-applied (ChromeStateChanged, cheap
@@ -801,8 +801,8 @@ type
     { The colours and the bar height the theme gives the form, from CurrentStyle and
       ActiveController (the bar height at run time only, and only with AWithBarHeight). Color and
       the bar's Color only while they are clDefault or still the theme's (FChromeColor), at
-      design time too -- embedded (#314) always; Font.Color at run time only, by the same rule
-      (#564). }
+      design time too -- embedded (#314) always. Font.Color is never touched (#564): plain LCL
+      controls take font and background together from TTyNativeStyler. }
     procedure ThemeChromeColors(AWithBarHeight: Boolean);
     procedure SetStyleOverride(const AValue: string);
     procedure DoFollowTick(Sender: TObject);
