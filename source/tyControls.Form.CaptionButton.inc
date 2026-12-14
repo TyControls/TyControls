@@ -19,6 +19,19 @@ begin
   Result := 'TyCaptionButton';
 end;
 
+function TTyCaptionButton.CurrentStates: TTyStateSet;
+begin
+  Result := inherited CurrentStates;
+  { #567: the window of the bar it sits on is inactive. Applied before the other states, so a
+    hovered or pressed button still shows :hover / :active. }
+  if not (tysDisabled in Result) and (Parent is TTyCustomTitleBar)
+     and TTyCustomTitleBar(Parent).FormWindowInactive then
+  begin
+    Exclude(Result, tysNormal);
+    Include(Result, tysInactive);
+  end;
+end;
+
 function TTyCaptionButton.KindVariant: string;
 begin
   case FKind of

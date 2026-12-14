@@ -110,6 +110,9 @@ type
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
     procedure Click; override;
+    { #567: plus tysInactive while the window of the bar it sits on is inactive
+      (TTyForm.WindowInactive), unless the button is disabled. }
+    function CurrentStates: TTyStateSet; override;
   public
     function GetStyleTypeKey: string; override;
     function KindVariant: string;
@@ -173,6 +176,9 @@ type
     function IsHeightStored: Boolean;
     procedure Unbind;
     procedure UpdateBarHost;
+    { #567: the TTyForm this bar belongs to (FBarHost, else FPrimaryForm) is an inactive window.
+      False for a bar on no TTyForm. Its caption buttons ask it too. }
+    function FormWindowInactive: Boolean;
     procedure SetAutoSecondary(AValue: Boolean);
     function GetSecondary: Boolean;
     function ActionBar: TTyCustomTitleBar;
@@ -299,6 +305,9 @@ type
     { #152: a ButtonWidth set to 46 on purpose is saved with 'ButtonWidthPinned', as a
       ButtonWidth = 46 alone is what every form 3.0.0..3.0.3 wrote and reads as no pin. }
     procedure DefineProperties(Filer: TFiler); override;
+    { #567: plus tysInactive while its form is an inactive window (FormWindowInactive), unless
+      the bar is disabled. The controls on the bar do not get it. }
+    function CurrentStates: TTyStateSet; override;
     { #564: not while Color is the one the form's theme gave the bar (FChromeColor). TTyTitleBar
       does not publish Color; a descendant that does writes only a colour of its own. }
     function ColorIsStored: Boolean; override;
@@ -670,6 +679,10 @@ type
       keys on, so a state that changes nothing the form shows keeps the rendered background. }
     FChromeStates: TTyStateSet;
     FInChromeThemeChanged: Boolean;   // inside ChromeThemeChanged: an Invalidate from there re-applies nothing
+    { #567. The window was deactivated (LM_ACTIVATE, WA_INACTIVE) and not activated since; cleared
+      with the window (DestroyWnd). Never set at design time. WindowInactive answers from it. }
+    FWindowInactive: Boolean;
+    FChildrenRepainted: Boolean;   // ChromeStateChanged invalidated every control on the form
     FThemeHold: Boolean;        // Loaded: no re-apply before its own one
     { The LCL colours ThemeChromeColors last gave the form, its title bar and its font (clNone:
       none yet). The theme gives a colour only while it is clDefault or still this one: one the
@@ -677,6 +690,10 @@ type
     FChromeColor, FChromeBarColor, FChromeFontColor: TColor;
     { The form's Color is the one the theme gave it (#564): not written to the form file. }
     function ColorIsThemed: Boolean;
+    { #567: WindowInactive may have changed: the states re-applied (ChromeStateChanged, cheap
+      without a TyForm:inactive rule), the bars and their caption buttons repainted once, and
+      the TTyForms embedded in this one told. }
+    procedure WindowActiveChanged;
     procedure SetStyleClass(const AValue: string);
     { TyBindController for the form; True when the controller it is bound to changed. }
     function RebindController: Boolean;
@@ -871,7 +888,7 @@ type
     { The StyleClasses answer changed: the chrome (colours, bar, window effects, backdrop) is
       re-applied from the new classes, and the form repainted. }
     procedure StyleClassesChanged;
-    { [tysDisabled] while not Enabled, else []. }
+    { [tysDisabled] while not Enabled, else [tysInactive] while WindowInactive (#567), else []. }
     function CurrentStates: TTyStateSet; virtual;
     { ITyBackgroundHost: the background the form paints (CurrentStyle's, any kind), for the
       controls on it -- a gradient its StyleOverride gives it included (#569). False when it
@@ -890,6 +907,10 @@ type
     procedure ChromeThemeChanged; virtual;
     { Whether the OS-follow poll is armed now (UpdateFollowWatch). For the tests. }
     function FollowWatchArmed: Boolean;
+    { #567. What every widgetset sends a top-level form when its window is activated or
+      deactivated -- the whole application losing the focus included, which TCustomForm.Deactivate
+      is not called for (LCL calls it only when another form of the application gets the focus). }
+    procedure LMActivate(var Message: TLMActivate); message LM_ACTIVATE;
     { #564: False while Color is the one the theme gave (ColorIsThemed). }
     function ColorIsStored: Boolean; override;
   protected
@@ -951,6 +972,10 @@ type
       chrome did not perform — Aero Snap to the top edge, Win+Up, the taskbar's system menu —
       reaches the engine; see TTyChromeEngine.SyncNativeMaximized for what it does with it. }
     procedure Resizing(State: TWindowState); override;
+    { The window goes: on GTK / Qt the resize zone is taken off it first; everywhere an inactive
+      window is not inactive any more (#567) -- a form shown again with a new window starts as
+      the system activates it. }
+    procedure DestroyWnd; override;
     { The minimum size goes into the frame (TTyWindowFrame.MinSize). }
     procedure DoConstraintsChange(Sender: TObject); override;
     {$IF DEFINED(LCLGtk2) or DEFINED(LCLGtk3) or DEFINED(LCLQt5) or DEFINED(LCLQt6)}
@@ -958,7 +983,6 @@ type
       Both preserve the coordinates of placed and aligned children (#304). Refresh
       it when the handle, window state, resize policy or PPI changes. }
     procedure ApplyResizeEdges(AMaximizing: Boolean = False);
-    procedure DestroyWnd; override;
     {$IFDEF LCLGtk2}
     { LCL-GTK2 under a compositing window manager answers a borderless form's own Left / Top for
       where its client is (GetWidgetClientOrigin, a workaround for compiz) -- right only while the
@@ -1091,6 +1115,11 @@ type
     { #314. Placed on another control (or into another window) at run time: a themed container,
       not a window -- see TyFormIsEmbedded. Derived from Parent / ParentWindow each time. }
     function IsEmbedded: Boolean;
+    { #567. The window was deactivated and has not been activated since: the form, its title bars
+      and their caption buttons resolve :inactive. An embedded form answers for the top-level
+      TTyForm it sits in (False on a plain TForm). False for a form never activated -- a headless
+      or offscreen one, the designer's (never at design time). }
+    function WindowInactive: Boolean;
     { The fully-resolved chrome style this window is rendered from, and the only resolve of it:
       ActiveController's rule for GetStyleTypeKey, StyleClasses and CurrentStates, with
       StyleOverride merged on top. The background paint, the backdrop, the colours, the window

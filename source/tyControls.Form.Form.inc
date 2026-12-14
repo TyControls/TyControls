@@ -1076,6 +1076,25 @@ begin
   end;
 end;
 
+procedure TTyForm.DestroyWnd;
+begin
+  {$IF DEFINED(LCLGtk2) or DEFINED(LCLGtk3) or DEFINED(LCLQt5) or DEFINED(LCLQt6)}
+  { Off the window while it is still there: the widgetset's hooks are on its widgets. }
+  if HandleAllocated and not (csDesigning in ComponentState) then
+    TySetResizeEdges(Self, 0, nil);
+  FClientInset := 0;
+  FEdgeGutter := False;   // #314: the next window answers for itself (ApplyResizeEdges)
+  if FEngine <> nil then FEngine.EdgesByWidgetset := False;
+  {$ENDIF}
+  inherited DestroyWnd;
+  { #567: an inactive window is gone with its window }
+  if FWindowInactive then
+  begin
+    FWindowInactive := False;
+    WindowActiveChanged;
+  end;
+end;
+
 procedure TTyForm.DoConstraintsChange(Sender: TObject);
 begin
   inherited DoConstraintsChange(Sender);
@@ -1157,16 +1176,6 @@ begin
 end;
 {$ENDIF}
 
-procedure TTyForm.DestroyWnd;
-begin
-  { Off the window while it is still there: the widgetset's hooks are on its widgets. }
-  if HandleAllocated and not (csDesigning in ComponentState) then
-    TySetResizeEdges(Self, 0, nil);
-  FClientInset := 0;
-  FEdgeGutter := False;   // #314: the next window answers for itself (ApplyResizeEdges)
-  if FEngine <> nil then FEngine.EdgesByWidgetset := False;
-  inherited DestroyWnd;
-end;
 
 procedure TTyForm.CMMouseEnter(var Message: TLMessage);
 begin
@@ -1874,7 +1883,11 @@ begin
     RebuildBackdrop;
   end;
   Invalidate;   // re-applies nothing from in here (ApplyTheme)
-  if bgMoved then InvalidateChildren(Self);   // they take the form's background as theirs
+  if bgMoved then
+  begin
+    InvalidateChildren(Self);   // they take the form's background as theirs
+    FChildrenRepainted := True;
+  end;
 end;
 
 procedure TTyForm.ChromeThemeChanged;
@@ -2122,7 +2135,83 @@ end;
 
 function TTyForm.CurrentStates: TTyStateSet;
 begin
-  if Enabled then Result := [] else Result := [tysDisabled];
+  { disabled first: a disabled window that is also inactive is disabled only, as a control is }
+  if not Enabled then Result := [tysDisabled]
+  else if WindowInactive then Result := [tysInactive]
+  else Result := [];
+end;
+
+function TTyForm.WindowInactive: Boolean;
+var
+  host: TCustomForm;
+begin
+  Result := False;
+  if TyFormIsDesigning(Self) then Exit;
+  if IsEmbedded then
+  begin
+    { no window activation of its own (its window is a child): the top-level form's }
+    host := GetParentForm(Self, True);
+    if (host <> nil) and (host <> Self) and (host is TTyForm) then
+      Result := TTyForm(host).WindowInactive;
+  end
+  else
+    Result := FWindowInactive;
+end;
+
+procedure TTyForm.LMActivate(var Message: TLMActivate);
+var
+  inactive: Boolean;
+begin
+  inherited;
+  { The designer's form is deactivated whenever the Object Inspector takes the focus: never
+    inactive there. An embedded form gets no activation of its own. }
+  if TyFormIsDesigning(Self) or IsEmbedded then Exit;
+  inactive := Message.Active = WA_INACTIVE;
+  if inactive = FWindowInactive then Exit;
+  FWindowInactive := inactive;
+  WindowActiveChanged;
+end;
+
+procedure TTyForm.WindowActiveChanged;
+
+  procedure TellEmbedded(AParent: TWinControl);
+  var
+    i: Integer;
+    c: TControl;
+  begin
+    for i := 0 to AParent.ControlCount - 1 do
+    begin
+      c := AParent.Controls[i];
+      if not (c is TWinControl) or (csDestroying in c.ComponentState) then Continue;
+      if c is TTyForm then
+        TTyForm(c).WindowActiveChanged   // it tells the ones inside it
+      else
+        TellEmbedded(TWinControl(c));
+    end;
+  end;
+
+var
+  i: Integer;
+  bar: TTyCustomTitleBar;
+begin
+  if csDestroying in ComponentState then Exit;
+  { The form's own states: a TyForm:inactive rule re-colours it (and repaints every control on
+    it); without one this costs a resolve or two and nothing else -- no backdrop, no DWM call,
+    no repaint of the form. }
+  FChildrenRepainted := False;
+  ApplyTheme(False);
+  { The bars and their caption buttons, once each (already done when every control was). }
+  if not FChildrenRepainted and (FBars <> nil) then
+    for i := 0 to FBars.Count - 1 do
+    begin
+      bar := TTyCustomTitleBar(FBars[i]);
+      if csDestroying in bar.ComponentState then Continue;
+      bar.Invalidate;
+      if bar.MinButton <> nil then bar.MinButton.Invalidate;
+      if bar.MaxButton <> nil then bar.MaxButton.Invalidate;
+      if bar.CloseButton <> nil then bar.CloseButton.Invalidate;
+    end;
+  TellEmbedded(Self);
 end;
 
 procedure TTyForm.ApplyWindowEffects;

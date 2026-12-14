@@ -108,6 +108,7 @@ uses
   test.form.embed,
   test.form.theme,
   test.form.design,
+  test.form.inactive,
   test.newproject,
   test.edgepassthrough,
   test.release,

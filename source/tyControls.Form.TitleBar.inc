@@ -115,6 +115,25 @@ begin
   Result := 'TyTitleBar';
 end;
 
+function TTyCustomTitleBar.FormWindowInactive: Boolean;
+var
+  f: TTyForm;
+begin
+  f := FBarHost;
+  if f = nil then f := FPrimaryForm;
+  Result := (f <> nil) and not (csDestroying in f.ComponentState) and f.WindowInactive;
+end;
+
+function TTyCustomTitleBar.CurrentStates: TTyStateSet;
+begin
+  Result := inherited CurrentStates;
+  if not (tysDisabled in Result) and FormWindowInactive then
+  begin
+    Exclude(Result, tysNormal);
+    Include(Result, tysInactive);
+  end;
+end;
+
 { The engine belongs to the form. Only the primary stores a pointer to it.
   Resolve through the nearest form, including when a bar is inside a frame. }
 function TTyCustomTitleBar.ActionBar: TTyCustomTitleBar;

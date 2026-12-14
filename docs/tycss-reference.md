@@ -851,6 +851,12 @@ TyEdit:focus, TyComboBox:focus { ... }   /* 逗号列表:同一组声明注册�
   (如 `TyListViewItem`、`TyCalendarCell`、`TyGridCell`、`TySegmentedItem`),而不是控件整体的瞬时状态。
 - `inactive`:所在的窗口已失去激活(用户切到了别的窗口)。只有窗口一级的部件会带上它
   (`TyForm`、`TyTitleBar` 和标题栏按钮);从没激活过的窗体(设计器里、离屏绘制)不算 inactive。
+  窗体里所有的标题栏(含副标题栏)都跟着它的窗体走;标题栏上放的其他控件(菜单栏、页签等)不带。
+  嵌在别的窗体里的 `TTyForm` 跟着它所在的顶层 `TTyForm` 走,顶层是普通 `TForm` 时永远不算 inactive。
+  禁用优先:又禁用又失去激活的窗口只带 `disabled`。仿操作系统的内置皮肤(win10、win11、macos、
+  adwaita、breeze、ubuntu、fluent)把失去激活的标题文字调暗,别的主题不写这条,看上去和以前一样。
+  自己的主题里这样写:`TyTitleBar:inactive { color: #8A8A8A; }`、`TyCaptionButton:inactive { color: #8A8A8A; }`;
+  `TyForm:inactive` 也能写,但它会让窗体在每次切换窗口时重画背景,一般只调标题栏。
 
 多个状态可同时成立(如鼠标悬停在已聚焦的按钮上 = hover + focus)。
 一个键支持哪些状态,取决于**它的解析点传了什么** —— 第 8 节逐键列出内置主题实际写过的伪类,
@@ -1477,8 +1483,8 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 | `TyForm` | 窗体背景;经 `ApplyChromeTheme` 写进窗体 `Color`。内置 `background: var(--form-bg)`,比内容表面略深。窗口圆角 `border-radius`、阴影 `window-shadow`、Windows 上的系统窗框 `window-frame`(`auto` / `system`)见 [ttyform.md](controls/ttyform.md) §8;macOS 上窗口圆角由系统决定,`border-radius` 不起作用,`window-shadow` 照样生效 | `TTyForm` | — |
 | `TyFormSurface` | **刻意不定义**(§8.4) | `TTyFormSurface`(为 3.x 写的窗体才有,已废弃) | — |
 | `TyFrame` | **刻意不定义**(§8.4) | `TTyFrame` | — |
-| `TyTitleBar` | 自绘标题栏条带(与 `TyRibbonQuickAccess` 共用一个规则块) | `TTyTitleBar` | — |
-| `TyCaptionButton` | 标题栏系统按钮 | `TTyCaptionButton` | `:hover` `:active`;变体 `.close`(`:hover`/`:active`)、`.min`(`:hover`)、`.max`(`:hover`) |
+| `TyTitleBar` | 自绘标题栏条带(与 `TyRibbonQuickAccess` 共用一个规则块;`:inactive` 只给标题栏) | `TTyTitleBar` | `:inactive`(仿系统的皮肤) |
+| `TyCaptionButton` | 标题栏系统按钮 | `TTyCaptionButton` | `:hover` `:active` `:inactive`(仿系统的皮肤);变体 `.close`(`:hover`/`:active`)、`.min`(`:hover`)、`.max`(`:hover`) |
 
 #### 8.2.2 按钮族
 

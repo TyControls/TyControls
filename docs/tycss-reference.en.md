@@ -906,7 +906,14 @@ A control computes its current state set on every repaint:
   (e.g. `TyListViewItem`, `TyCalendarCell`, `TyGridCell`, `TySegmentedItem`), not by the control's own momentary state.
 - `inactive`: the window it is in has been deactivated (the user switched to another window). Only window-level parts
   carry it (`TyForm`, `TyTitleBar` and the caption buttons); a form that was never activated (in the designer, painted
-  offscreen) is not inactive.
+  offscreen) is not inactive. Every title bar of a form follows it, secondary bars included; other controls placed on a
+  bar (a menu bar, tabs) do not. A `TTyForm` embedded in another form follows the top-level `TTyForm` it sits in, and is
+  never inactive when that one is a plain `TForm`. Disabled wins: a window that is both disabled and deactivated carries
+  `disabled` only. The built-in skins that mimic an operating system (win10, win11, macos, adwaita, breeze, ubuntu,
+  fluent) dim the caption text of an inactive window; the other themes have no such rule and look as before. In a theme
+  of your own: `TyTitleBar:inactive { color: #8A8A8A; }` and `TyCaptionButton:inactive { color: #8A8A8A; }`.
+  `TyForm:inactive` works too, but it makes the form repaint its background on every window switch; usually only the
+  title bar is styled.
 
 Several states can hold at once (hovering over a focused button = hover + focus).
 Which states a key supports depends on **what its resolve site passes**. Section 8 lists the pseudo-classes the built-in theme
@@ -1547,8 +1554,8 @@ entry, and covers every stylesheet under `themes/` and `examples/classic/theming
 | `TyForm` | Form background; written into the form's `Color` via `ApplyChromeTheme`. Built-in `background: var(--form-bg)`, slightly darker than content surfaces. Window corners (`border-radius`), shadow (`window-shadow`) and, on Windows, the system frame (`window-frame`: `auto` / `system`): see [ttyform.md](controls/ttyform.md) §8. On macOS the system draws the window's corners and `border-radius` has no effect there; `window-shadow` still applies | `TTyForm` | — |
 | `TyFormSurface` | **Deliberately undefined** (§8.4) | `TTyFormSurface` (only in forms written for 3.x; deprecated) | — |
 | `TyFrame` | **Deliberately undefined** (§8.4) | `TTyFrame` | — |
-| `TyTitleBar` | The self-drawn title bar strip (shares one rule block with `TyRibbonQuickAccess`) | `TTyTitleBar` | — |
-| `TyCaptionButton` | Title bar system buttons | `TTyCaptionButton` | `:hover` `:active`; variants `.close` (`:hover`/`:active`), `.min` (`:hover`), `.max` (`:hover`) |
+| `TyTitleBar` | The self-drawn title bar strip (shares one rule block with `TyRibbonQuickAccess`; `:inactive` is the title bar's only) | `TTyTitleBar` | `:inactive` (the OS-mimic skins) |
+| `TyCaptionButton` | Title bar system buttons | `TTyCaptionButton` | `:hover` `:active` `:inactive` (the OS-mimic skins); variants `.close` (`:hover`/`:active`), `.min` (`:hover`), `.max` (`:hover`) |
 
 #### 8.2.2 The button family
 
