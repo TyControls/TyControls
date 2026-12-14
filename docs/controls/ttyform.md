@@ -126,6 +126,34 @@ VCL 窗体靠 `BorderStyle` 定能不能拉大小、有没有最小化最大化�
   所以 `bsNone` 保留原来的意思。不要标题栏就不放 `TTyTitleBar`。
 - 旧窗体：都存 `bsNone` 或不存，读进来行为和以前一样。
 
+### 4.2 全屏：`WindowState := wsFullScreen`（4.0）
+
+LCL 在 Windows 上没有全屏，`wsFullScreen` 只是最大化，任务栏还在。`TTyForm` 自己把它做成真正的全屏：
+
+```pascal
+WindowState := wsFullScreen;   // 进入
+WindowState := wsNormal;       // 退出（或者设回进入前记下的状态）
+```
+
+- **盖满窗口所在的整块显示器**，任务栏那一块也盖住。四角是直角，没有阴影，边缘不能拖着改大小，标题栏不能拖动，
+  Win+↑ 不起作用。
+- **怎么退出。** 设回 `wsNormal`，得到最大化、全屏之前的位置和大小；设回 `wsMaximized`，得到最大化的窗口（之前是
+  系统的最大化，回来还是系统的最大化）。标题栏还在的话，还原按钮、窗口菜单里的「还原」、双击标题栏都回到进入前
+  的状态；对话框和 `Resizable = False` 的窗体没有还原按钮，双击标题栏或用代码退出。标题栏要不要在全屏时藏起来由
+  你决定（`TitleBar.Hide`），窗体不替你藏。
+- **在哪儿设都行。** 写在 `.lfm` 里、第一次显示之前、`OnCreate` 或 `OnShow` 里、窗口隐藏或最小化的时候、通过一个
+  `TForm` 类型的引用，结果都一样。每次进入、退出各触发一次 `OnWindowStateChange`；显示之前就设好的不触发。
+- **全屏期间保持全屏。** 最小化再还原、`Hide` 再 `Show`、分辨率或 DPI 变了，回来仍然盖满显示器（DPI 变了，退出
+  后的大小跟着缩放）。`SetRestoredBounds` 不退出全屏，只改退出后的位置和大小。
+- **`Constraints.MaxWidth` / `MaxHeight`** 照样生效：窗口以这个最大尺寸停在显示器一角，和系统的最大化对受限窗口
+  的做法一样。
+- **全屏的窗口不卷起**（`ToggleRollUp` 不起作用）；卷起的窗口进入全屏前先展开。
+- **自己把窗口设成整块显示器大小的老写法**（`BoundsRect := Monitor.BoundsRect`）也照顾到了：这样的普通窗口四角
+  也是直角。新代码直接用 `wsFullScreen`。
+- 其他平台没有变化：`wsFullScreen` 是系统自己的全屏。
+
+`examples/modern/energy` 的全屏按钮（F11）就是这样写的。
+
 ### public 只读属性（non-published）
 
 | 属性 | 类型 | 说明 |
@@ -303,7 +331,8 @@ TyTitleBar { background: transparent; }
 3. **`TTyState` 多了一个成员 `tysInactive`**（排在最后）。对它写 `case` 又没有 `else` 的代码，编译时会多一条警告。
 4. **`TTyDialog` 在 `TyForm` 之后还解析 `TyForm.dialog`。** 主题里本来就有 `.dialog` 变体规则的，会作用到对话框上。
 5. **`.lfm` 里的窗体 `Color` 不再算数，除非同时有 `ThemedColor = False`。** 3.x 设计器写进去的主题底色因此照旧跟着主题变；自己选的颜色要保留，设 `ThemedColor = False`（在 4.0 的对象检查器里重新设一次 `Color` 就会带上）。
-6. **标题栏的高度不再写进 `.lfm`**（除非设了 `TitleHeight`），设计器里显示的就是运行时的高度。
+6. **Windows 上 `WindowState := wsFullScreen` 是真正的全屏**（盖住任务栏），以前只是最大化。见 §4.2。
+7. **标题栏的高度不再写进 `.lfm`**（除非设了 `TitleHeight`），设计器里显示的就是运行时的高度。
 
 各子组件有自己的 typeKey 与主题规则：
 

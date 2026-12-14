@@ -37,6 +37,7 @@ TyControls 的属性名和语义尽量与 LCL 一致，从 Lazarus 移植的代�
 - **`TTyScrollPanel.AutoPan` 需要宿主驱动。** 拖动经过时在 `OnDragOver` 里调用 `AutoPanTo`,拖动结束时调用 `StopAutoPan`。
 - **`TTyColorDialog.Color` 是 `TTyColor`(`$AARRGGBB`,带透明度),不是 `TColor`。** 直接把 `clRed` 赋给它，得到的是一个透明的蓝色;要按 `TColor` 读写，用 `LCLColor`。
 - **在 `TTyDateTimePicker` 里按 `Delete` 会把整个日期清成 NULL**,和 `N` 键一样(LCL 只认 `N`)。不想让用户清空，设 `NullInputAllowed := False`。
+- **Windows 上 `TTyForm` 的 `WindowState := wsFullScreen` 是真正的全屏**(4.0 起):盖满窗口所在的整块显示器，任务栏也盖住，直角、不能拖边改大小。LCL 在 Windows 上把 `wsFullScreen` 当最大化。设回 `wsNormal` / `wsMaximized` 退出。详见 [ttyform.md](controls/ttyform.md) §4.2。
 - **Windows 上顶层 `TTyForm` 的 `Width` / `Height` 是看得见的窗口**(4.0 起)。LCL 的窗体尺寸是窗口减去按窗口样式推算的边框，`TTyForm` 没有那圈边框，照 LCL 算会每次保存再设回都缩小;现在写进去、读回来都是看得见的大小，`ClientWidth` / `ClientHeight` 和 `Constraints` 也一样。`Left` / `Top` 仍是窗口坐标。设计期照 LCL 的规矩，嵌入的窗体窗口就是它的大小。详见 [ttyform.md](controls/ttyform.md) §8。
 
 ## 与普通 LCL 控件混用
