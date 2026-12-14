@@ -520,7 +520,7 @@ end;
 
 1. **唯一自绘窗框路径：** 自绘窗框只通过继承 `TTyForm` 获得；普通 `TForm` 是原生（无窗框）路径。不存在"把窗框挂到既有 `TForm` 上"的控制器（旧 `TTyFormChrome` 已移除）。
 2. **控件直接放在窗体上：** 图形控件（`TTyLabel` / `TTyShape` 等）也一样。3.x 带 `Surface` 的窗体见「从 3.x 过来」。
-3. **标题文本独立：** `TitleBar.Caption` 与窗体 `Caption` 是独立属性；修改窗体 `Caption` 不会自动更新标题栏，需手动 `TitleBar.Caption := Caption`。
+3. **标题文本跟着窗体：** 主标题栏默认显示窗体的 `Caption`（`ParentCaption = True`），运行时改 `Caption` 标题栏跟着变；给 `TitleBar.Caption` 赋值就是标题栏自己的文字，同时关掉 `ParentCaption`。见 [titlebar.md](titlebar.md)。
 4. **背景来自主题：** 窗体背景取自 `TyForm` 规则，不用另外调用什么；要固定颜色写 `StyleOverride := 'background: ...'`，不要只设 `Color`（见 §7「窗体的 `Color`」）。
 5. **缩放最小尺寸：** 边缘缩放硬编码最小宽度 80px、高度 60px（在引擎中），不可经属性配置。
 6. **设计期用的是设计期的主题：** 运行时代码加载的主题设计器里看不到；要预览，给窗体设一个放在窗体上的控制器。见第 6 节。

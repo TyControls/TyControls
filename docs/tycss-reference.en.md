@@ -1107,13 +1107,17 @@ TyButton { background: linear-gradient(90deg, lighten(--accent, 10%), var(--acce
 TyEdit { background-color: rgb(255, 255, 255); }   /* same as background: rgb(255, 255, 255); */
 ```
 
-### 5.2 `background-image` — nine-slice image
+### 5.2 `background-image` — a whole picture or a nine-slice image
 
 ```
-background-image: url(<path>) slice(<top> <right> <bottom> <left>) [repeat] ;
+background-image: url(<path>) ;                                              /* a whole picture */
+background-image: url(<path>) slice(<top> <right> <bottom> <left>) [repeat] ;   /* nine-slice */
 ```
 
-- `url()` and `slice()` are **both mandatory**; omitting either raises;
+- `url()` alone is a **whole picture**: by default it covers the rect (`cover`: scaled up in proportion, centered,
+  the overflow cropped); `background-size: stretch` stretches it over the rect instead, and `center` centers it at its
+  own size; `background-blur: <px>` blurs it (Gaussian). A form's background picture is written this way (see §5.2.1);
+- With `slice()` it is a **nine-slice image**, which the points below describe; `url()` can never be left out;
 - The four `slice` values are integer pixels in the fixed order **top right bottom left** (the CSS four-value order),
   giving the width of the non-stretching border on each edge of the source image;
 - An optional trailing `repeat` (v3) **tiles** the four edges and the center (1:1 repetition) instead of stretching them,
@@ -1122,8 +1126,9 @@ background-image: url(<path>) slice(<top> <right> <bottom> <left>) [repeat] ;
 - The path may be quoted or unquoted, but **must never contain spaces**: the lexer inserts spaces into unquoted paths
   (`panel.png` becomes `panel. png`) and the engine recovers by deleting all spaces unconditionally, so real spaces are
   deleted too and the path silently reads wrong. Keep directory and file names free of spaces;
-- Relative paths resolve against the **process's current working directory** (there is no "relative to the theme file"
-  resolution); if the file does not exist, the fill is silently skipped (no error, nothing drawn);
+- A relative path is tried as written first (against the **process's current working directory**), then in the
+  **folder of the theme file** (a theme loaded from a file or a bundle has one); if neither exists, the fill is silently
+  skipped (no error, nothing drawn);
 - `var()` is not supported.
 
 ```css
