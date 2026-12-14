@@ -2656,6 +2656,24 @@ begin
   if Result then AColor := TyFillCentreColor(f, r);
 end;
 
+function TyFrameBodyCovers(const AEff: TTyStyleSet): Boolean; forward;
+
+{ #576. Whether the title bar ABar paints a body that hides what lies under it: an opaque solid
+  or gradient, as DrawFrame judges it (render style applied). A bar with no background, a
+  transparent or a translucent one does not -- what shows there is the form. A bar of another
+  lineage is taken to cover. }
+function TyTitleBarCovers(ABar: TControl): Boolean;
+var
+  st: TTyStyleSet;
+  corners: TTyCorners;
+begin
+  if not (ABar is TTyCustomControl) then Exit(True);
+  st := TTyCustomControl(ABar).CurrentStyle;
+  corners := TyEffectiveCorners(st);
+  TyApplyRenderStyle(st, corners);
+  Result := TyFrameBodyCovers(st);
+end;
+
 { True when AControl sits on an image-backed TTyForm (a glass host with a live
   backdrop) AND passes the title-bar gate; then AOffset is the control's top-left in
   the form's backdrop space. False -> caller uses the plain solid parent fill:
@@ -2681,8 +2699,10 @@ begin
     AHost := nil;  // no image backdrop (plain form / headless) — solid fill stands
     Exit;
   end;
-  // Title-bar gate: controls in the title bar only see the photo when the theme
-  // extended the background under the bar.
+  // Title-bar gate: controls in the title bar see the photo when the theme extended the
+  // background under the bar (background-under-titlebar), or when the bar does not cover
+  // itself (#576: a transparent bar showed a flat band over the form's picture). A bar with an
+  // opaque body keeps the photo out, so a transparent caption button on it shows the bar.
   inTitle := False;
   p := AControl;
   while p <> nil do
@@ -2690,7 +2710,11 @@ begin
     if Supports(p, ITyTitleBarTag, tag) then begin inTitle := True; Break; end;
     p := p.Parent;
   end;
-  if inTitle and not AHost.GlassUnderTitlebar then begin AHost := nil; Exit; end;
+  if inTitle and not AHost.GlassUnderTitlebar and TyTitleBarCovers(p) then
+  begin
+    AHost := nil;
+    Exit;
+  end;
   co := AControl.ClientOrigin;    // control client (0,0) in screen px
   fo := AHost.GlassClientOrigin;  // form client (0,0) in screen px
   AOffset := Point(co.X - fo.X, co.Y - fo.Y);

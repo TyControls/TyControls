@@ -109,6 +109,7 @@ uses
   test.form.theme,
   test.form.design,
   test.form.inactive,
+  test.form.titlebarbg,
   test.newproject,
   test.edgepassthrough,
   test.release,
