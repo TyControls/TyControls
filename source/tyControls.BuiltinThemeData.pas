@@ -3763,8 +3763,8 @@ begin
     '/* Caption buttons: transparent, square hover wash; close goes Fluent-red. */' + LineEnding +
     'TyCaptionButton        { background: transparent; color: var(--ink); border-radius: 0; }' + LineEnding +
     'TyCaptionButton:inactive { color: var(--muted); }' + LineEnding +
-    'TyCaptionButton:hover  { background: var(--ghost-hover); }' + LineEnding +
-    'TyCaptionButton:active { background: var(--pressed); }' + LineEnding +
+    'TyCaptionButton:hover  { background: var(--ghost-hover); color: var(--ink); }' + LineEnding +
+    'TyCaptionButton:active { background: var(--pressed); color: var(--ink); }' + LineEnding +
     'TyCaptionButton.close:hover  { background: var(--danger); color: #FFFFFF; }' + LineEnding +
     'TyCaptionButton.close:active { background: darken(var(--danger), 10%); color: #FFFFFF; }' + LineEnding +
     '' + LineEnding +
@@ -6330,8 +6330,8 @@ begin
     '/* Caption buttons: square, full-height, transparent → soft hover; close → red. */' + LineEnding +
     'TyCaptionButton              { background: alpha(#FFFFFF, 0); color: var(--ink); border-radius: 0; }' + LineEnding +
     'TyCaptionButton:inactive { color: var(--ink-dim); }' + LineEnding +
-    'TyCaptionButton:hover        { background: var(--hover-fill); }' + LineEnding +
-    'TyCaptionButton:active       { background: var(--active-fill); }' + LineEnding +
+    'TyCaptionButton:hover        { background: var(--hover-fill); color: var(--ink); }' + LineEnding +
+    'TyCaptionButton:active       { background: var(--active-fill); color: var(--ink); }' + LineEnding +
     'TyCaptionButton.close:hover  { background: #C42B1C; color: #FFFFFF; }' + LineEnding +
     'TyCaptionButton.close:active { background: #B0271A; color: #FFFFFF; }' + LineEnding +
     '' + LineEnding +

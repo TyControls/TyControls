@@ -549,16 +549,25 @@ begin
           IntToHex(c.Model.ResolveColorToken(cSkins[i].ButtonToken, 0), 8), IntToHex(bina.TextColor, 8));
         AssertEquals(tag + ': a button''s background unchanged',
           IntToHex(bact.Background.Color, 8), IntToHex(bina.Background.Color, 8));
-        { hovered: the :hover rule applies over :inactive (its background; its colour where it
-          sets one -- a hover rule that sets none leaves the dimmed glyph, as written) }
+        { hovered or pressed: the button looks as it does in an active window, glyph included --
+          the system lights the button under the pointer whichever window it is in. Red when a
+          skin's :hover / :active rule sets no colour (the dimmed glyph then stays). }
         bina := c.Model.ResolveStyle('TyCaptionButton', '', [tysInactive, tysHover]);
         bact := c.Model.ResolveStyle('TyCaptionButton', '', [tysHover]);
         AssertEquals(tag + ': hovered, the :hover background', IntToHex(bact.Background.Color, 8),
           IntToHex(bina.Background.Color, 8));
+        AssertEquals(tag + ': hovered, the glyph of an active window', IntToHex(bact.TextColor, 8),
+          IntToHex(bina.TextColor, 8));
+        bina := c.Model.ResolveStyle('TyCaptionButton', '', [tysInactive, tysHover, tysActive]);
+        bact := c.Model.ResolveStyle('TyCaptionButton', '', [tysHover, tysActive]);
+        AssertEquals(tag + ': pressed, the glyph of an active window', IntToHex(bact.TextColor, 8),
+          IntToHex(bina.TextColor, 8));
         bina := c.Model.ResolveStyle('TyCaptionButton', 'close', [tysInactive, tysHover]);
         bact := c.Model.ResolveStyle('TyCaptionButton', 'close', [tysHover]);
         AssertEquals(tag + ': close hovered, its :hover background', IntToHex(bact.Background.Color, 8),
           IntToHex(bina.Background.Color, 8));
+        AssertEquals(tag + ': close hovered, its glyph', IntToHex(bact.TextColor, 8),
+          IntToHex(bina.TextColor, 8));
       end;
     // themes that mimic no OS: as before
     for i := 0 to 2 do

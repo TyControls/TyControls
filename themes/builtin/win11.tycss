@@ -154,8 +154,8 @@ TyTitleBar:inactive { color: var(--ink-dim); }
 /* Caption buttons: square, full-height, transparent → soft hover; close → red. */
 TyCaptionButton              { background: alpha(#FFFFFF, 0); color: var(--ink); border-radius: 0; }
 TyCaptionButton:inactive { color: var(--ink-dim); }
-TyCaptionButton:hover        { background: var(--hover-fill); }
-TyCaptionButton:active       { background: var(--active-fill); }
+TyCaptionButton:hover        { background: var(--hover-fill); color: var(--ink); }
+TyCaptionButton:active       { background: var(--active-fill); color: var(--ink); }
 TyCaptionButton.close:hover  { background: #C42B1C; color: #FFFFFF; }
 TyCaptionButton.close:active { background: #B0271A; color: #FFFFFF; }
 

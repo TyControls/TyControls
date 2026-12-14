@@ -118,8 +118,8 @@ TyTitleBar:inactive { color: var(--muted); }
 /* Caption buttons: transparent, square hover wash; close goes Fluent-red. */
 TyCaptionButton        { background: transparent; color: var(--ink); border-radius: 0; }
 TyCaptionButton:inactive { color: var(--muted); }
-TyCaptionButton:hover  { background: var(--ghost-hover); }
-TyCaptionButton:active { background: var(--pressed); }
+TyCaptionButton:hover  { background: var(--ghost-hover); color: var(--ink); }
+TyCaptionButton:active { background: var(--pressed); color: var(--ink); }
 TyCaptionButton.close:hover  { background: var(--danger); color: #FFFFFF; }
 TyCaptionButton.close:active { background: darken(var(--danger), 10%); color: #FFFFFF; }
 
