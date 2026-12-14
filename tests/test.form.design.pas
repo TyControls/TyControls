@@ -18,7 +18,7 @@ unit test.form.design;
 interface
 
 uses
-  Classes, SysUtils, Types, Graphics, Controls, Forms, StdCtrls, ExtCtrls, LCLType, LCLIntf,
+  Classes, SysUtils, Types, TypInfo, Graphics, Controls, Forms, StdCtrls, ExtCtrls, LCLType, LCLIntf,
   LMessages,
   fpcunit, testregistry,
   tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form,
@@ -33,7 +33,10 @@ type
     procedure TestAThemedColorIsGivenAndNotWrittenInTheDesigner;
     procedure TestABarThatPublishesColorDoesNotWriteTheThemedOne;
     procedure TestAColorTheApplicationSetIsKeptAndWritten;
-    procedure TestAColorReadFromTheFormFileIsKept;
+    procedure TestAnOldFormFileColorFollowsTheTheme;
+    procedure TestAnOwnColorIsKeptAndReadBackIdentically;
+    procedure TestTheObjectInspectorDecidesThemedColor;
+    procedure TestAColorSetInOnCreateIsKept;
     procedure TestAThemeWithoutABackgroundHandsTheColorBack;
     procedure TestTheFormLeavesFontColorAlone;
     procedure TestAPictureBackgroundDoesNotThemeTheColor;
@@ -471,7 +474,9 @@ begin
 end;
 
 const
-  cRedLfm =
+  { as a 3.0 / 3.99 designer wrote a form whose Controller was set in the Object Inspector: the
+    design-time theme's background in Color, no ThemedColor }
+  cOldColorLfm =
     'object DesignForm1: TDesignForm' + LineEnding +
     '  Left = 0' + LineEnding +
     '  Top = 0' + LineEnding +
@@ -482,22 +487,169 @@ const
     '  object Ctl1: TTyStyleController' + LineEnding +
     '  end' + LineEnding +
     'end' + LineEnding;
+  { written by this version for a colour the application chose }
+  cOwnColorLfm =
+    'object DesignForm1: TDesignForm' + LineEnding +
+    '  Left = 0' + LineEnding +
+    '  Top = 0' + LineEnding +
+    '  Width = 300' + LineEnding +
+    '  Height = 200' + LineEnding +
+    '  Color = clRed' + LineEnding +
+    '  ThemedColor = False' + LineEnding +
+    '  Controller = Ctl1' + LineEnding +
+    '  object Ctl1: TTyStyleController' + LineEnding +
+    '  end' + LineEnding +
+    'end' + LineEnding;
 
-procedure TFormDesignTest.TestAColorReadFromTheFormFileIsKept;
+type
+  { Sets Color where an application's OnCreate would. }
+  TOnCreateColorForm = class(TDesignForm)
+  protected
+    procedure DoCreate; override;
+  end;
+
+procedure TOnCreateColorForm.DoCreate;
+begin
+  inherited DoCreate;
+  Color := clRed;
+end;
+
+procedure TFormDesignTest.TestAnOldFormFileColorFollowsTheTheme;
 var
   f: TDesignForm;
+  designing: Boolean;
+  s: string;
 begin
-  // Red when Loaded's re-apply overwrites a streamed Color (the old rule with a Controller).
+  // Red while a Color read from the form file counts as the application's: every form whose
+  // Controller was set in an older designer carries the design-time theme's colour there, and
+  // kept it through every theme switch after the upgrade (3.0 overwrote it at each apply).
+  for designing := False to True do
+  begin
+    f := TDesignForm.CreateNew(nil);
+    try
+      if designing then f.ForceDesigning;
+      ReadInto(f, cOldColorLfm);
+      AssertNotNull('setup: the controller streamed', f.Controller);
+      AssertTrue('ThemedColor, designing=' + BoolToStr(designing, True), f.ThemedColor);
+      AssertFalse('the streamed colour replaced, designing=' + BoolToStr(designing, True),
+        f.Color = clRed);
+      TTyStyleController(f.Controller).LoadThemeCss('TyForm { background: #405060; }');
+      AssertEquals('follows a switch, designing=' + BoolToStr(designing, True),
+        ColStr(Hex($40, $50, $60)), ColStr(f.Color));
+      s := Dump(f);
+      AssertFalse('no Color written: ' + PropLine(s, '', 'Color'), HasProp(s, '', 'Color'));
+      AssertFalse('no ThemedColor written', HasProp(s, '', 'ThemedColor'));
+    finally
+      f.Free;
+    end;
+  end;
+end;
+
+procedure TFormDesignTest.TestAnOwnColorIsKeptAndReadBackIdentically;
+var
+  f, g: TDesignForm;
+  s: string;
+begin
+  // Red when a colour marked as the application's (ThemedColor = False) is themed at Loaded or
+  // by a switch, or when what this version writes does not read back to the same text.
   f := TDesignForm.CreateNew(nil);
+  g := nil;
   try
-    ReadInto(f, cRedLfm);
-    AssertNotNull('the controller streamed', f.Controller);
+    ReadInto(f, cOwnColorLfm);
+    AssertFalse('ThemedColor read', f.ThemedColor);
     AssertEquals('kept', clRed, f.Color);
     TTyStyleController(f.Controller).LoadThemeCss('TyForm { background: #405060; }');
     AssertEquals('kept over a switch', clRed, f.Color);
-    AssertEquals('written back', 'Color = clRed', PropLine(Dump(f), '', 'Color'));
+    s := Dump(f);
+    AssertEquals('Color written', 'Color = clRed', PropLine(s, '', 'Color'));
+    AssertEquals('ThemedColor written', 'ThemedColor = False', PropLine(s, '', 'ThemedColor'));
+    FreeAndNil(f);   // its name is taken while it lives (the reader would rename the copy)
+    g := TDesignForm.CreateNew(nil);
+    ReadInto(g, s);
+    AssertEquals('read back to the same text', s, Dump(g));
+  finally
+    g.Free;
+    f.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestTheObjectInspectorDecidesThemedColor;
+var
+  f, g: TDesignForm;
+  ctl: TTyStyleController;
+  s: string;
+begin
+  // Red when a Color typed in the Object Inspector does not make the colour the application's
+  // (it would be replaced at the next load), when a colour equal to the theme's is still taken
+  // for the theme's, or when ThemedColor := True / Color := clDefault do not give the theme's
+  // colour back at once with nothing written.
+  ctl := TTyStyleController.Create(nil);
+  f := NewForm;
+  g := nil;
+  try
+    f.ForceDesigning;
+    ctl.LoadThemeCss('TyForm { background: #102030; }');
+    f.Controller := ctl;
+    AssertTrue('setup: themed', f.ThemedColor);
+    AssertEquals('setup: the theme''s', ColStr(Hex($10, $20, $30)), ColStr(f.Color));
+    AssertTrue('declared default = constructor value',
+      GetPropInfo(f, 'ThemedColor')^.Default = Ord(True));
+    s := Dump(f);
+    AssertFalse('a form that touched neither: no Color', HasProp(s, '', 'Color'));
+    AssertFalse('... no ThemedColor', HasProp(s, '', 'ThemedColor'));
+    f.Color := clRed;
+    AssertFalse('Color set: the application''s', f.ThemedColor);
+    s := Dump(f);
+    AssertEquals('Color written', 'Color = clRed', PropLine(s, '', 'Color'));
+    AssertEquals('ThemedColor written', 'ThemedColor = False', PropLine(s, '', 'ThemedColor'));
+    f.ThemedColor := True;
+    AssertEquals('ThemedColor := True: the theme''s at once', ColStr(Hex($10, $20, $30)), ColStr(f.Color));
+    s := Dump(f);
+    AssertFalse('neither written: Color', HasProp(s, '', 'Color'));
+    AssertFalse('neither written: ThemedColor', HasProp(s, '', 'ThemedColor'));
+    f.Color := Hex($10, $20, $30);   // exactly the theme's value, set on purpose
+    AssertFalse('a colour equal to the theme''s is still the application''s', f.ThemedColor);
+    ctl.LoadThemeCss('TyForm { background: #405060; }');
+    AssertEquals('kept over a switch', ColStr(Hex($10, $20, $30)), ColStr(f.Color));
+    f.Color := clDefault;
+    AssertTrue('clDefault: the theme''s again', f.ThemedColor);
+    AssertEquals('... at once', ColStr(Hex($40, $50, $60)), ColStr(f.Color));
+    f.ThemedColor := False;
+    AssertEquals('ThemedColor := False keeps the colour', ColStr(Hex($40, $50, $60)), ColStr(f.Color));
+    ctl.LoadThemeCss('TyForm { background: #708090; }');
+    AssertEquals('... as the application''s', ColStr(Hex($40, $50, $60)), ColStr(f.Color));
+    // a themed form written by this version reads back to the same text
+    f.ThemedColor := True;
+    s := Dump(f);
+    FreeAndNil(f);   // its name is taken while it lives (the reader would rename the copy)
+    g := TDesignForm.CreateNew(nil);
+    ReadInto(g, s);
+    AssertEquals('read back to the same text', s, Dump(g));
+  finally
+    g.Free;
+    f.Free;
+    ctl.Free;
+  end;
+end;
+
+procedure TFormDesignTest.TestAColorSetInOnCreateIsKept;
+var
+  f: TDesignForm;
+  ctl: TTyStyleController;
+begin
+  // Red when a colour the application sets in OnCreate is taken for the theme's (replaced by the
+  // next theme change).
+  ctl := TTyStyleController.Create(nil);
+  f := TOnCreateColorForm.CreateNew(nil);
+  try
+    AssertEquals('setup: set in OnCreate', clRed, f.Color);
+    AssertFalse('the application''s', f.ThemedColor);
+    ctl.LoadThemeCss('TyForm { background: #102030; }');
+    f.Controller := ctl;
+    AssertEquals('kept', clRed, f.Color);
   finally
     f.Free;
+    ctl.Free;
   end;
 end;
 

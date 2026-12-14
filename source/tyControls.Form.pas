@@ -685,12 +685,16 @@ type
     FWindowInactive: Boolean;
     FChildrenRepainted: Boolean;   // ChromeStateChanged invalidated every control on the form
     FThemeHold: Boolean;        // Loaded: no re-apply before its own one
-    { The LCL colours ThemeChromeColors last gave the form and its title bar (clNone: none yet).
-      The theme gives a colour only while it is clDefault or still this one: one the application
-      or the .lfm set stays (#564). }
-    FChromeColor, FChromeBarColor: TColor;
-    { The form's Color is the one the theme gave it (#564): not written to the form file. }
+    { The LCL colour ThemeChromeColors last gave the title bar (clNone: none yet). The theme
+      gives it only while it is clDefault or still this one (#564). }
+    FChromeBarColor: TColor;
+    { #564: ThemedColor -- the form's Color is the theme's (True) or the application's. }
+    FColorThemed: Boolean;
+    { #564: ThemeChromeColors is setting the form's Color: not a colour set from outside. }
+    FSettingOwnColor: Boolean;
+    { The form's Color is the theme's (ThemedColor, #564): not written to the form file. }
     function ColorIsThemed: Boolean;
+    procedure SetThemedColor(AValue: Boolean);
     { #567: WindowInactive may have changed: the states re-applied (ChromeStateChanged, cheap
       without a TyForm:inactive rule), the bars and their caption buttons repainted once, and
       the TTyForms embedded in this one told. }
@@ -810,9 +814,9 @@ type
       top-level again, as if it had been created top-level. }
     procedure SyncEmbedding;
     { The colours and the bar height the theme gives the form, from CurrentStyle and
-      ActiveController (the bar height at run time only, and only with AWithBarHeight). Color and
-      the bar's Color only while they are clDefault or still the theme's (FChromeColor), at
-      design time too -- embedded (#314) always. Font.Color is never touched (#564): plain LCL
+      ActiveController (the bar height at run time only, and only with AWithBarHeight). Color
+      while ThemedColor, the bar's Color while it is clDefault or still the theme's
+      (FChromeBarColor), at design time too -- embedded (#314) always. Font.Color is never touched (#564): plain LCL
       controls take font and background together from TTyNativeStyler. }
     procedure ThemeChromeColors(AWithBarHeight: Boolean);
     procedure SetStyleOverride(const AValue: string);
@@ -974,8 +978,9 @@ type
       application's did (LCL sends CM_ICONCHANGED to every form): LCL's own handling, then the
       title bars, whose icon falls back to these two. }
     procedure CMIconChanged(var Message: TLMessage); message CM_ICONCHANGED;
-    { #564: Color := clDefault hands the colour back to the theme at once, as on a Ty control. }
-    procedure CMColorChanged(var Message: TLMessage); message CM_COLORCHANGED;
+    { #564: a Color set from outside decides ThemedColor (any colour: False, even one equal to
+      the theme's; clDefault: True, and the theme's colour at once, as on a Ty control). }
+    procedure SetColor(Value: TColor); override;
     procedure FormIconChanged(Sender: TObject);
     { Build (or refresh) FSharpBackdrop/FGlassBackdrop — the photo snapshot every glass
       child SAMPLES — OFFSCREEN, without a paint cycle. Keyed on imagepath|WxH|blurDev so
@@ -1190,6 +1195,16 @@ type
     { The variant classes the form resolves with, as on every Ty control: 'x' selects the
       theme's `TyForm.x { }`. A TTyDialog appends `dialog` after them. }
     property StyleClass: string read FStyleClass write SetStyleClass;
+    { #564. True (the default): the form's LCL Color is the theme's -- a solid background's
+      colour, a gradient's centre colour, clDefault for a picture or no background -- follows
+      every theme change and is not written to the form file; a Color read from a form file
+      without ThemedColor = False (written by an older designer) is replaced when the form is
+      loaded. False: Color is the application's, kept through theme changes and written.
+      Setting Color (in code or the Object Inspector) to anything but clDefault sets it False;
+      Color := clDefault or ThemedColor := True gives the theme's colour back at once, as
+      ParentColor does for a control. What the form paints never depends on Color: it feeds the
+      plain LCL controls with ParentColor. }
+    property ThemedColor: Boolean read FColorThemed write SetThemedColor default True;
     property TitleBar: TTyCustomTitleBar read FTitleBar write SetTitleBar;
     { Designate the primary application menu bar. Non-mac: the bar stays visible and
       owns shortcut dispatch (IsShortcut forwards to its TMainMenu). Mac: the bar's
