@@ -1,5 +1,6 @@
 unit tyControls.Base;
 {$mode objfpc}{$H+}
+{$modeswitch advancedrecords}
 interface
 uses
   Classes, SysUtils, Types, Controls, Graphics, LMessages, LCLType, LCLVersion,
@@ -178,6 +179,24 @@ type
     Parents: array of TWinControl;
   end;
 
+  { The parsed StyleOverride of one control, kept until the text, the model or the model's
+    ThemeVersion changes: two models can have the same ThemeVersion (#543), so the version
+    alone could serve a set parsed against another theme. A zero-initialised record is the
+    empty cache. Shared by the two control bases and the frame (#571). }
+  TTyOverrideCache = record
+  private
+    FSet: TTyStyleSet;
+    FText: string;
+    FModel: TTyStyleModel;   // compared, never used; nil = nothing cached
+    FVer: Cardinal;
+  public
+    { The parsed set for AText (<> '') on AModel; parsed again when the text, the model or
+      its ThemeVersion differ from the last call. }
+    function Resolve(AModel: TTyStyleModel; const AText: string): TTyStyleSet;
+    { Forget the set: the next Resolve parses again. }
+    procedure Drop;
+  end;
+
   TTyGraphicControl = class(TGraphicControl, ITyStyleable)
   private
     FStyleClass: string;
@@ -185,13 +204,10 @@ type
     FNativeParentPath: Boolean;
     FParentChain: TTyParentChain;
     { A9 per-instance StyleOverride: a bare CSS decl block layered on top of the resolved
-      theme style. FOvrCache holds the parsed+evaluated set; recomputed only when the text
-      or the model's ThemeVersion changes (so var(--...) re-binds on a theme switch). }
+      theme style. FOvr holds the parsed+evaluated set; recomputed only when the text, the
+      model or its ThemeVersion changes (so var(--...) re-binds on a theme switch). }
     FStyleOverride: string;
-    FOvrCache: TTyStyleSet;
-    FOvrCacheText: string;
-    FOvrCacheVer: Cardinal;
-    FOvrCacheValid: Boolean;
+    FOvr: TTyOverrideCache;
     { #98/#99: what StyleMetric read -- 'name|default' -> px in Objects -- for this override
       text, model and theme version }
     FOvrMetrics: TStringList;
@@ -239,8 +255,6 @@ type
       tysActive passes AInk itself, since the control's own tysActive means pressed. Measure with the same call you draw with. }
     function PartStyle(const AKey, AClass: string; const AStates: TTyStateSet;
       AInk: Boolean = True): TTyStyleSet;
-    { FOvrCache, parsed again only when the override text or the theme changed. }
-    procedure RefreshOverride(AModel: TTyStyleModel);
     { #225. What this control's OWN StyleOverride says for a token, the theme left out: False
       when the override does not declare it, or declares a value that leads nowhere
       (OwnStyleToken), is no colour (OwnStyleColor) or no length (OwnStyleMetric). For a
@@ -456,12 +470,10 @@ type
     FNativeParentPath: Boolean;
     FParentChain: TTyParentChain;
     { A9 per-instance StyleOverride (mirrors the TTyGraphicControl twin — the two base
-      classes share no ancestor, so the field + setter + cache are duplicated). }
+      classes share no ancestor, so the field + setter are duplicated; the cache is one
+      TTyOverrideCache). }
     FStyleOverride: string;
-    FOvrCache: TTyStyleSet;
-    FOvrCacheText: string;
-    FOvrCacheVer: Cardinal;
-    FOvrCacheValid: Boolean;
+    FOvr: TTyOverrideCache;
     { #98/#99: what StyleMetric read -- 'name|default' -> px in Objects -- for this override
       text, model and theme version }
     FOvrMetrics: TStringList;
@@ -572,8 +584,6 @@ type
       tysActive passes AInk itself, since the control's own tysActive means pressed. Measure with the same call you draw with. }
     function PartStyle(const AKey, AClass: string; const AStates: TTyStateSet;
       AInk: Boolean = True): TTyStyleSet;
-    { FOvrCache, parsed again only when the override text or the theme changed. }
-    procedure RefreshOverride(AModel: TTyStyleModel);
     { #225. What this control's OWN StyleOverride says for a token, the theme left out: False
       when the override does not declare it, or declares a value that leads nowhere
       (OwnStyleToken), is no colour (OwnStyleColor) or no length (OwnStyleMetric). For a
@@ -1311,6 +1321,27 @@ begin
     Result := Result + '|o' + FloatToStr(AStyle.Opacity);
 end;
 
+{ TTyOverrideCache }
+
+function TTyOverrideCache.Resolve(AModel: TTyStyleModel; const AText: string): TTyStyleSet;
+begin
+  if (FModel <> AModel) or (FText <> AText) or (FVer <> AModel.ThemeVersion) then
+  begin
+    FSet := AModel.ResolveOverride(AText);
+    FText := AText;
+    FModel := AModel;
+    FVer := AModel.ThemeVersion;
+  end;
+  Result := FSet;
+end;
+
+procedure TTyOverrideCache.Drop;
+begin
+  FModel := nil;
+  FText := '';
+  FSet := Default(TTyStyleSet);
+end;
+
 
 { #224. What one control's own StyleOverride answered for the word and colour tokens it read:
   for one override text, under one theme version of one model. Answering parses the override
@@ -1766,7 +1797,7 @@ procedure TTyGraphicControl.SetStyleOverride(const AValue: string);
 begin
   if FStyleOverride = AValue then Exit;
   FStyleOverride := AValue;
-  FOvrCacheValid := False;   // force a re-parse on the next CurrentStyle
+  FOvr.Drop;   // force a re-parse on the next CurrentStyle
   Invalidate;
 end;
 
@@ -1781,7 +1812,7 @@ procedure TTyGraphicControl.UpdateController;
 begin
   if not TyBindController(Self, FController, FStyleSource, FNativeParentPath, FParentChain) then Exit;
   { Two different models can have the same version. }
-  FOvrCacheValid := False;
+  FOvr.Drop;
   FFitThemeVer := not FStyleSource.Model.ThemeVersion;
   Invalidate;
 end;
@@ -2022,20 +2053,7 @@ begin
   // the override text changed or the theme version bumped (so var(--...) re-binds).
   if FStyleOverride <> '' then
   begin
-    RefreshOverride(model);
-    TyMergeStyleSet(Result, FOvrCache);   // override wins per Present flag (§3.3)
-  end;
-end;
-
-procedure TTyGraphicControl.RefreshOverride(AModel: TTyStyleModel);
-begin
-  if (not FOvrCacheValid) or (FOvrCacheText <> FStyleOverride)
-     or (FOvrCacheVer <> AModel.ThemeVersion) then
-  begin
-    FOvrCache := AModel.ResolveOverride(FStyleOverride);
-    FOvrCacheText := FStyleOverride;
-    FOvrCacheVer := AModel.ThemeVersion;
-    FOvrCacheValid := True;
+    TyMergeStyleSet(Result, FOvr.Resolve(model, FStyleOverride));   // override wins per Present flag (§3.3)
   end;
 end;
 
@@ -2050,8 +2068,7 @@ begin
   TyApplyControlFontInk(Result, Self, AStates, AInk);
   if FStyleOverride <> '' then
   begin
-    RefreshOverride(model);
-    TyMergeTextDecls(Result, FOvrCache, AInk);
+    TyMergeTextDecls(Result, FOvr.Resolve(model, FStyleOverride), AInk);
   end;
 end;
 
@@ -3600,7 +3617,7 @@ procedure TTyCustomControl.SetStyleOverride(const AValue: string);
 begin
   if FStyleOverride = AValue then Exit;
   FStyleOverride := AValue;
-  FOvrCacheValid := False;   // force a re-parse on the next CurrentStyle
+  FOvr.Drop;   // force a re-parse on the next CurrentStyle
   FStyleLayoutDirty := True;   // #146
   Invalidate;
 end;
@@ -3724,7 +3741,7 @@ procedure TTyCustomControl.UpdateController;
 begin
   if not TyBindController(Self, FController, FStyleSource, FNativeParentPath, FParentChain) then Exit;
   { Two different models can have the same version. }
-  FOvrCacheValid := False;
+  FOvr.Drop;
   FFitThemeVer := not FStyleSource.Model.ThemeVersion;
   FStyleLayoutDirty := True;
   {$IFDEF LCLGTK3}
@@ -3913,8 +3930,7 @@ begin
   // the override text changed or the theme version bumped (so var(--...) re-binds).
   if FStyleOverride <> '' then
   begin
-    RefreshOverride(model);
-    TyMergeStyleSet(Result, FOvrCache);   // override wins per Present flag (§3.3)
+    TyMergeStyleSet(Result, FOvr.Resolve(model, FStyleOverride));   // override wins per Present flag (§3.3)
   end;
   if (BorderWidth > 0) and BorderWidthIsPadding then   // #115: on top of whatever padding won
   begin
@@ -3923,18 +3939,6 @@ begin
     Inc(Result.Padding.Right, BorderWidth);
     Inc(Result.Padding.Bottom, BorderWidth);
     Include(Result.Present, tpPadding);
-  end;
-end;
-
-procedure TTyCustomControl.RefreshOverride(AModel: TTyStyleModel);
-begin
-  if (not FOvrCacheValid) or (FOvrCacheText <> FStyleOverride)
-     or (FOvrCacheVer <> AModel.ThemeVersion) then
-  begin
-    FOvrCache := AModel.ResolveOverride(FStyleOverride);
-    FOvrCacheText := FStyleOverride;
-    FOvrCacheVer := AModel.ThemeVersion;
-    FOvrCacheValid := True;
   end;
 end;
 
@@ -3949,8 +3953,7 @@ begin
   TyApplyControlFontInk(Result, Self, AStates, AInk);
   if FStyleOverride <> '' then
   begin
-    RefreshOverride(model);
-    TyMergeTextDecls(Result, FOvrCache, AInk);
+    TyMergeTextDecls(Result, FOvr.Resolve(model, FStyleOverride), AInk);
   end;
 end;
 

@@ -27,13 +27,10 @@ type
     FStyleClass: string;
     FController, FStyleSource: TTyCustomStyleController;
     FNativeParentPath: Boolean;
-    { The per-instance StyleOverride, parsed again only when its text or the theme changes
-      (TTyCustomControl's, which shares no ancestor with a frame). }
+    { The per-instance StyleOverride, parsed again only when its text, the model or the
+      theme changes (the TTyOverrideCache the two control bases use). }
     FStyleOverride: string;
-    FOvrCache: TTyStyleSet;
-    FOvrCacheText: string;
-    FOvrCacheVer: Cardinal;
-    FOvrCacheValid: Boolean;
+    FOvr: TTyOverrideCache;
     { The rendered frame, kept between the paints a child's damage asks for (TTyPaintCache),
       and what it was rendered for. }
     FPaintCache: TTyPaintCache;
@@ -240,7 +237,7 @@ procedure TTyFrame.SetStyleOverride(const AValue: string);
 begin
   if FStyleOverride = AValue then Exit;
   FStyleOverride := AValue;
-  FOvrCacheValid := False;   // parsed again on the next CurrentStyle
+  FOvr.Drop;   // parsed again on the next CurrentStyle
   Invalidate;
 end;
 
@@ -272,7 +269,7 @@ end;
 procedure TTyFrame.ParentControllerChanged;
 begin
   if not TyBindController(Self, FController, FStyleSource, FNativeParentPath) then Exit;
-  FOvrCacheValid := False;
+  FOvr.Drop;
   TyUpdateChildControllers(Self);
   Invalidate;
 end;
@@ -322,17 +319,7 @@ begin
   Result := model.ResolveStyle(GetStyleTypeKey, FStyleClass,
     TyStatesUnlessDisabled(Self, [tysNormal]));
   if FStyleOverride <> '' then
-  begin
-    if (not FOvrCacheValid) or (FOvrCacheText <> FStyleOverride)
-       or (FOvrCacheVer <> model.ThemeVersion) then
-    begin
-      FOvrCache := model.ResolveOverride(FStyleOverride);
-      FOvrCacheText := FStyleOverride;
-      FOvrCacheVer := model.ThemeVersion;
-      FOvrCacheValid := True;
-    end;
-    TyMergeStyleSet(Result, FOvrCache);
-  end;
+    TyMergeStyleSet(Result, FOvr.Resolve(model, FStyleOverride));
 end;
 
 function TTyFrame.IsDesignRoot: Boolean;
