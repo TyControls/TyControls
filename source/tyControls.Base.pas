@@ -482,6 +482,10 @@ type
       TTyOverrideCache). }
     FStyleOverride: string;
     FOvr: TTyOverrideCache;
+    { #582: the control paints no background of its own. A field of ours, not LCL's
+      csParentBackground: TControl.SetColor clears that flag, and with it set the Win32
+      widgetset paints the parent into the control before the control paints. }
+    FParentBackground: Boolean;
     { #98/#99: what StyleMetric read -- 'name|default' -> px in Objects -- for this override
       text, model and theme version }
     FOvrMetrics: TStringList;
@@ -508,6 +512,7 @@ type
     FChromeCacheKey: string;
     procedure SetStyleClass(const AValue: string);
     procedure SetStyleOverride(const AValue: string);
+    procedure SetOwnParentBackground(AValue: Boolean);
   private
     FFitThemeVer: Cardinal;    // theme version the AutoSize answer was last fitted for (#114)
     FRefittingStyle: Boolean;
@@ -630,6 +635,13 @@ type
       悬停换了边框色、禁用、换 StyleClass),而窗口化子控件那块矩形父控件自己画不进去,
       不跟着重画就会留着上一帧的框。默认 False。今天只有贴边的内嵌滚动条答 True。 }
     function PaintsParentFrame: Boolean; virtual;
+    { #582. True for a control that is a part of its parent's body and shows through with it:
+      a scroll box's viewport, whose parent has ParentBackground. It is then resolved as if
+      the property were its own. }
+    function InheritsParentBackground: Boolean; virtual;
+    { Whether AStyle's body hides what lies under it: an opaque solid or gradient, as DrawFrame
+      judges it (render style applied). }
+    function BodyCovers(const AStyle: TTyStyleSet): Boolean;
   public
     { 见 PaintsParentFrame:父控件的框一变,替它画框的子控件一起重画。GTK3 下还要先给
       擦除色一次机会(见 RefreshGtk3EraseColor)。 }
@@ -658,6 +670,12 @@ type
       so they read as the form's photo on image themes. A no-op (False) off-image and
       headless, so the caller's existing opaque/transparent path is left untouched. }
     function FillSharpBackdrop(APainter: TTyPainter; const ARect: TRect): Boolean;
+    { What lies under a body this control fills itself, without DrawFrame (a tool bar, a
+      status bar): the form's picture where there is one, as FillSharpBackdrop lays it; else,
+      when AStyle's body does not cover (none, transparent, translucent: #582), the parent's
+      background. Nothing for an opaque body on a form without a picture. }
+    procedure FillGroundUnderBody(APainter: TTyPainter; const ARect: TRect;
+      const AStyle: TTyStyleSet);
     { FillSharpBackdrop with this control's (0,0) at AOrigin on APainter: ARect is still the
       control's own slice, drawn AOrigin further on -- for a chrome layer laid over a child. }
     function FillSharpBackdropAt(APainter: TTyPainter; const ARect: TRect;
@@ -744,6 +762,13 @@ type
       only. May reference var(--...) tokens (resolved against the active theme); a
       malformed value is skipped, never fatal. }
     property StyleOverride: string read FStyleOverride write SetStyleOverride;
+    { #582: True = this control paints no background of its own, in any state -- no fill and
+      no glass -- and what is behind it shows through; border, radius, shadow and text stay
+      the theme's. False = the theme decides. Order: theme < ParentBackground < a background
+      written in StyleOverride. Public here and published by the containers. It hides
+      TControl.ParentBackground (LCL's flag), which no themed painting reads. }
+    property ParentBackground: Boolean read FParentBackground write SetOwnParentBackground
+      default False;
     property Controller: TTyCustomStyleController read FController write SetController;
   end;
 
@@ -3747,6 +3772,30 @@ begin
   Invalidate;
 end;
 
+procedure TyInvalidateTree(AControl: TWinControl); forward;
+
+procedure TTyCustomControl.SetOwnParentBackground(AValue: Boolean);
+var
+  i: Integer;
+begin
+  if FParentBackground = AValue then Exit;
+  FParentBackground := AValue;
+  { as a StyleOverride that changes the background does: the colour the plain LCL children
+    take from this control (KeepColorThemed) is derived from it }
+  FStyleLayoutDirty := True;
+  for i := 0 to ControlCount - 1 do
+    if Controls[i] is TTyCustomControl then   // a viewport that shows through with it
+      TTyCustomControl(Controls[i]).FStyleLayoutDirty := True;
+  Invalidate;
+  { the children paint this control's background into their own corners }
+  if HandleAllocated and not (csDestroying in ComponentState) then TyInvalidateTree(Self);
+end;
+
+function TTyCustomControl.InheritsParentBackground: Boolean;
+begin
+  Result := False;
+end;
+
 function TTyCustomControl.PaintsParentFrame: Boolean;
 begin
   Result := False;
@@ -4051,6 +4100,20 @@ begin
     if cls = '' then cls := AExtraClass else cls := cls + ' ' + AExtraClass;
   Result := model.ResolveStyle(GetStyleTypeKey, cls, AStates);
   TyApplyControlFont(Result, Self, AStates);   // #92, #112
+  { #582: no background of the control's own, whatever the state: what the theme resolved for
+    it is replaced by the transparent fill `background: transparent` gives, and the glass
+    (a blurred, tinted pane is a background too) goes with it. Here, between the theme and
+    the override, so a background or a glass written in StyleOverride is painted; and in the
+    one place a child asks for its parent's background (TyResolveParentBgFill), so the
+    children take what is behind this control as their backdrop. }
+  if FParentBackground or InheritsParentBackground then
+  begin
+    Result.Background := Default(TTyFill);
+    Result.Background.Kind := tfkSolid;
+    Result.Background.Color := tyTransparent;
+    Include(Result.Present, tpBackground);
+    Exclude(Result.Present, tpGlass);
+  end;
   // A9 layer 2: overlay the per-instance override last. Recompute only when stale —
   // the override text changed or the theme version bumped (so var(--...) re-binds).
   if FStyleOverride <> '' then
@@ -4425,6 +4488,26 @@ begin
     // ARect is control-local; shift the backdrop sample by the sub-rect's origin.
     APainter.FillImageSlice(ARect, host.GlassSharpBackdrop,
       Point(off.X + ARect.Left, off.Y + ARect.Top));
+end;
+
+function TTyCustomControl.BodyCovers(const AStyle: TTyStyleSet): Boolean;
+var
+  corners: TTyCorners;
+  eff: TTyStyleSet;
+begin
+  corners := TyEffectiveCorners(AStyle);
+  eff := AStyle;
+  TyApplyRenderStyle(eff, corners);
+  Result := TyFrameBodyCovers(eff);
+end;
+
+procedure TTyCustomControl.FillGroundUnderBody(APainter: TTyPainter; const ARect: TRect;
+  const AStyle: TTyStyleSet);
+begin
+  if FillSharpBackdrop(APainter, ARect) then Exit;
+  if not BodyCovers(AStyle) then
+    TyFillParentBgScoped(Self, APainter, ARect, Point(0, 0), AStyle, sscWhole,
+      Default(TTyCorners));
 end;
 
 function TTyCustomControl.FillSharpBackdropAt(APainter: TTyPainter; const ARect: TRect;
@@ -4981,6 +5064,16 @@ begin
      and (TyReachesAncestorChrome(Self, old) or TyReachesAncestorChrome(Self, BoundsRect))
      and not TyOverParentChrome(Self) then
     TyInvalidateTree(Self);
+  { #582: a control that shows what is behind it shows something else once it has moved (a
+    gradient, a picture), and so do the corners of its children. A panel keeps its picture
+    in a cache that only its own Invalidate drops. }
+  if (FParentBackground or InheritsParentBackground) and (Parent <> nil)
+     and ((old.Left <> Left) or (old.Top <> Top))
+     and not (csDestroying in ComponentState) then
+  begin
+    Invalidate;
+    if HandleAllocated then TyInvalidateTree(Self);
+  end;
 end;
 
 procedure TTyCustomControl.CheckChromeChanged;

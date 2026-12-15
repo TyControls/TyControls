@@ -45,6 +45,7 @@ TTyPanel 的实现在 `TTyCustomPanel`（继承自 `TTyCustomControl`，`tyContr
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `StyleClass` | `string` | `''` | CSS 类名，对应 `.tycss` 选择器的 `.classname` 部分 |
+| `ParentBackground` | `Boolean` | `False` | `True` 时控件不画自己的底(所有状态，毛玻璃也不画),露出后面的内容;边框、圆角、阴影照主题。`False` 由主题决定。见[与 LCL 的差异](../lcl-differences.md#容器的-parentbackground) |
 | `Controller` | `TTyCustomStyleController` | `nil`（使用全局 `TyDefaultController`） | 指定使用哪个样式控制器 |
 
 **状态跟踪字段（protected，不 published）：**

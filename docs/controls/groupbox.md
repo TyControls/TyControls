@@ -37,6 +37,7 @@ uses tyControls.GroupBox;
 | `Align` | `TAlign` | — | 父容器内的停靠方式。 |
 | `Anchors` | `TAnchors` | — | 锚点布局。 |
 | `StyleClass` | `string` | `''` | CSS 变体类名。 |
+| `ParentBackground` | `Boolean` | `False` | `True` 时控件不画自己的底(所有状态，毛玻璃也不画),露出后面的内容;边框、圆角、阴影照主题。`False` 由主题决定。见[与 LCL 的差异](../lcl-differences.md#容器的-parentbackground) |
 | `Controller` | `TTyCustomStyleController` | `nil`（全局默认） | 关联的样式控制器。 |
 
 ### 继承的通用成员

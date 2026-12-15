@@ -409,6 +409,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;   // #582
     property Controller;
     { Caption is TControl's; the custom class draws it in the header band. }
     property Caption;

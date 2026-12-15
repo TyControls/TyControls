@@ -44,6 +44,7 @@ uses tyControls.Card;
 | `ShowHeader` | `Boolean` | `True` | 是否绘制标题条**并**从子控件区中扣除它。**标志是权威,不是 `Title` 文字**:`Title` 为空时标题条依然占位,所以清空标题不会让主体跳动。 |
 | `ShowActions` | `Boolean` | `False` | 是否绘制底部操作条**并**从子控件区中扣除它。 |
 | `Align` / `Anchors` / `StyleClass` / `Controller` | — | — | 继承自基类的通用容器成员。 |
+| `ParentBackground` | `Boolean` | `False` | `True` 时卡片不画自己的底，标题条和操作栏的底也不画，露出后面的内容;边框、圆角、阴影、分隔线照主题。见[与 LCL 的差异](../lcl-differences.md#容器的-parentbackground) |
 
 ### public 方法
 

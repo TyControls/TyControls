@@ -69,6 +69,7 @@ uses tyControls.ExPanel;
 | `TabStop` | `Boolean` | `False` | 设为 `True` 后标题栏能用 Tab 走到、点击标题栏也会拿到焦点，键盘操作见第 7 节。默认值没有变，老窗体的 Tab 顺序不受影响。 |
 | `Caption` | `string` | `''` | **继承自 `TTyCustomPanel`**。绘制在标题栏内、箭头右侧，垂直居中。 |
 | `Align` / `Anchors` / `StyleClass` / `Controller` | — | — | 继承自基类的通用容器成员。 |
+| `ParentBackground` | `Boolean` | `False` | `True` 时面板不画自己的底，露出后面的内容;标题条照主题画。见[与 LCL 的差异](../lcl-differences.md#容器的-parentbackground) |
 
 ### public 属性
 

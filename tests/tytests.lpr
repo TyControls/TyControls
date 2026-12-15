@@ -157,6 +157,7 @@ uses
   test.menu,
   test.builtinthemes,
   test.ghostbuttons,
+  test.parentbackground,
   test.builtinskins,
   test.modecoherence,
   test.paletteicons,

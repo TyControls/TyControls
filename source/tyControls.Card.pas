@@ -173,6 +173,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;   // #582
     property Controller;
     property Title;
     property TitleAlignment;
@@ -477,7 +478,8 @@ var
       if bandCorners.TR < 0 then bandCorners.TR := 0;
       if bandCorners.BR < 0 then bandCorners.BR := 0;
       if bandCorners.BL < 0 then bandCorners.BL := 0;
-      if fillRect.Bottom > fillRect.Top then
+      { #582: the strips are the card's surface too }
+      if (fillRect.Bottom > fillRect.Top) and not ParentBackground then
         P.FillBackground(fillRect, AStyle.Background, bandCorners);
     end;
     { The separator is drawn by PaintSeparators, after the strips: it is chrome, and the

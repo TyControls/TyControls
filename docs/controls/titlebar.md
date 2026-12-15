@@ -88,6 +88,7 @@ LeftBar.ShowIcon := True;
 | 成员 | 说明 |
 |------|------|
 | `StyleClass` | CSS 变体类名 |
+| `ParentBackground` | `True` 时不画自己的底，露出后面的内容(图片背景的窗体上就是图片);默认 `False`,由主题决定。见[与 LCL 的差异](../lcl-differences.md#容器的-parentbackground) |
 | `Controller` | 关联的样式控制器 |
 | `Enabled` | 启用/禁用（影响状态渲染） |
 | `Align` / `Anchors` | 布局属性 |

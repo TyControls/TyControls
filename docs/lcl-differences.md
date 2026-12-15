@@ -18,6 +18,7 @@ TyControls 的属性名和语义尽量与 LCL 一致，从 Lazarus 移植的代�
 | `TTyRadioButton.TabStop` | `True` | `False` | 每个单选按钮都能用 Tab 到达 |
 | `TTySpeedButton.Spacing` | `-1` | `4` | `-1` 表示图标与文字的间距由主题的 `--glyph-button-gap` 决定 |
 | `TTyCoolBar.ShowText`、`TTyCoolBand.Break` | `False` | `True` | |
+| `ParentBackground`(容器) | `False` | `True`(`TPanel`、`TGroupBox`) | `False` 表示底色由主题决定，见下面[容器的 `ParentBackground`](#容器的-parentbackground) |
 | `TTyStatusBar.SimplePanel` | `False` | `True` | 没有面板的状态栏照样显示 `SimpleText` |
 | `TTyTreeView.RightClickSelect` | `True` | `False` | 右键先选中节点，再弹出菜单 |
 | `TTyListView.ReadOnly` | `True` | `False` | 需要原地改名时设为 `False` |
@@ -39,6 +40,20 @@ TyControls 的属性名和语义尽量与 LCL 一致，从 Lazarus 移植的代�
 - **在 `TTyDateTimePicker` 里按 `Delete` 会把整个日期清成 NULL**,和 `N` 键一样(LCL 只认 `N`)。不想让用户清空，设 `NullInputAllowed := False`。
 - **Windows 上 `TTyForm` 的 `WindowState := wsFullScreen` 是真正的全屏**(4.0 起):盖满窗口所在的整块显示器，任务栏也盖住，直角、不能拖边改大小。LCL 在 Windows 上把 `wsFullScreen` 当最大化。设回 `wsNormal` / `wsMaximized` 退出。详见 [ttyform.md](controls/ttyform.md) §4.2。
 - **Windows 上顶层 `TTyForm` 的 `Width` / `Height` 是看得见的窗口**(4.0 起)。LCL 的窗体尺寸是窗口减去按窗口样式推算的边框，`TTyForm` 没有那圈边框，照 LCL 算会每次保存再设回都缩小;现在写进去、读回来都是看得见的大小，`ClientWidth` / `ClientHeight` 和 `Constraints` 也一样。`Left` / `Top` 仍是窗口坐标。设计期照 LCL 的规矩，嵌入的窗体窗口就是它的大小。详见 [ttyform.md](controls/ttyform.md) §8。
+
+## 容器的 `ParentBackground`
+
+容器控件有 `ParentBackground`(4.0 起),名字和 LCL 一样，对象检查器里能勾，代码里也照常写 `Panel1.ParentBackground := True`:
+
+- **`True`:控件不画自己的底。** 所有状态都不画，主题给的毛玻璃也不画，后面的内容(父控件的底色、渐变，或者窗体的背景图)透出来;边框、圆角、阴影、文字照主题。放在它上面的控件也拿后面的内容当背景。
+- **`False`(默认):主题说了算。** 这一点和 LCL 不同:`TPanel` 默认是 `True`。TyControls 的面板、卡片的底色是主题的一部分，默认 `True` 的话它们都没了。所以 `False` 的意思是"照主题"，不是"一定不透明"，比如分组框在内置主题里本来就没有底色。
+- **`StyleOverride` 里写的 `background` 优先。** 顺序是:主题 < `ParentBackground` < `StyleOverride`。
+- **给 `Color` 赋值不会把它关掉。** LCL 里一给 `Color` 赋值，`ParentBackground` 就变回 `False`;这里两者互不影响(控件的底色本来也不看 `Color`)。
+- 和 `StyleOverride := 'background: transparent;'` 相比有两点不同:它是一个单独的属性，窗体文件里只有 `ParentBackground = True`,`StyleOverride` 不变;它连主题的毛玻璃一起去掉，`background: transparent` 只去掉填充。
+- **控件里的部件:** 卡片的标题条和操作栏跟着一起不画底;滚动框里的视口(`TTyScrollContent`)跟着滚动框;折叠面板(`TTyExPanel`)的标题条是能点的，照主题画。
+- 运行时改这个属性，控件上普通 LCL 控件(`ParentColor = True` 的)取到的底色也跟着变。
+
+有这个属性的:`TTyPanel`、`TTyScrollBox`、`TTyGroupBox`、`TTyCard`、`TTyExPanel`、`TTyGridPanel`、`TTyFlowPanel`、`TTyToolBar`、`TTyStatusBar`、`TTyMenuBar`、`TTyControlBar`、`TTyCoolBar`、`TTyPageScroller`、`TTyTabSheet`、`TTyTitleBar`。标题栏设成 `True`,图片背景的窗体就把图片一直铺到窗口顶上(见 [TTyForm](controls/ttyform.md) 的「背景图延伸到标题栏下面」)。按钮不发布这个属性，用 `ghost` 变体。`TTyFrame` 的 `ParentBackground` 是从 `TFrame` 继承来的那个，不是这里说的属性。
 
 ## 与普通 LCL 控件混用
 

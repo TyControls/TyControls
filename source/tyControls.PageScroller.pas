@@ -204,6 +204,7 @@ type
     property OnPaint;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;   // #582
     property Controller;
     property Control;
     property Orientation;

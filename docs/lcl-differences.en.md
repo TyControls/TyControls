@@ -18,6 +18,7 @@ See [Porting Delphi VCL forms](vcl-migration.en.md) for a document-tab alternati
 | `TTyRadioButton.TabStop` | `True` | `False` | Every radio button is reachable with Tab |
 | `TTySpeedButton.Spacing` | `-1` | `4` | `-1` lets the theme's `--glyph-button-gap` set the gap between icon and text |
 | `TTyCoolBar.ShowText`, `TTyCoolBand.Break` | `False` | `True` | |
+| `ParentBackground` (containers) | `False` | `True` (`TPanel`, `TGroupBox`) | `False` means the theme decides the background; see [ParentBackground on containers](#parentbackground-on-containers) below |
 | `TTyStatusBar.SimplePanel` | `False` | `True` | A bar with no panels still shows `SimpleText` |
 | `TTyTreeView.RightClickSelect` | `True` | `False` | A right click selects the node before the menu opens |
 | `TTyListView.ReadOnly` | `True` | `False` | Set it to `False` for in-place renaming |
@@ -39,6 +40,20 @@ See [Porting Delphi VCL forms](vcl-migration.en.md) for a document-tab alternati
 - **`Delete` in a `TTyDateTimePicker` clears the whole date to NULL**, as `N` does (LCL knows only `N`). Set `NullInputAllowed := False` to keep the user from clearing it.
 - **On Windows a `TTyForm`'s `WindowState := wsFullScreen` is a real full screen** (from 4.0): it covers the whole monitor the window is on, taskbar included, with square corners and no edge resizing. LCL maximizes for `wsFullScreen` on Windows. `wsNormal` / `wsMaximized` leave it. See [ttyform.md](controls/ttyform.md) §4.2.
 - **On Windows a top-level `TTyForm`'s `Width` / `Height` are the visible window** (from 4.0). LCL's form size is the window less a frame worked out from the window style; a `TTyForm` has no such frame, so by LCL's rule its size shrank on every save and restore. Now what you write and read is the visible size, and `ClientWidth` / `ClientHeight` and `Constraints` follow it. `Left` / `Top` are still window coordinates. At design time the LCL's rule applies; an embedded form's window is its size. See [ttyform.md](controls/ttyform.md) §8.
+
+## `ParentBackground` on containers
+
+The container controls have `ParentBackground` (since 4.0), named as in LCL: tick it in the Object Inspector, or write `Panel1.ParentBackground := True` as before.
+
+- **`True`: the control paints no background of its own.** Not in any state, and not the theme's frosted glass either; what is behind it (the parent's colour or gradient, or the form's picture) shows through. Border, radius, shadow and text stay the theme's. Controls placed on it take what is behind it as their backdrop too.
+- **`False` (the default): the theme decides.** This differs from LCL, where a `TPanel` defaults to `True`. In TyControls the surface of a panel or a card is part of the theme, and a default of `True` would remove all of them. So `False` means "as the theme says", not "always opaque": a group box has no background in the built-in themes anyway.
+- **A `background` written in `StyleOverride` wins.** The order is theme < `ParentBackground` < `StyleOverride`.
+- **Assigning `Color` does not switch it off.** LCL sets `ParentBackground` back to `False` whenever `Color` is assigned; here the two are independent (a control's background does not come from `Color` in the first place).
+- It differs from `StyleOverride := 'background: transparent;'` in two ways: it is a property of its own (the form file holds `ParentBackground = True` and `StyleOverride` is left alone), and it removes the theme's frosted glass too, where `background: transparent` removes only the fill.
+- **Parts inside a control:** a card's header strip and actions rail lose their fill with it; a scroll box's viewport (`TTyScrollContent`) follows the box; the header of a `TTyExPanel` is clickable and stays the theme's.
+- Changed at run time, it also moves the colour that plain LCL controls with `ParentColor = True` take from the control.
+
+The controls that have it: `TTyPanel`, `TTyScrollBox`, `TTyGroupBox`, `TTyCard`, `TTyExPanel`, `TTyGridPanel`, `TTyFlowPanel`, `TTyToolBar`, `TTyStatusBar`, `TTyMenuBar`, `TTyControlBar`, `TTyCoolBar`, `TTyPageScroller`, `TTyTabSheet`, `TTyTitleBar`. On a title bar, `True` lets the picture of a picture-backed form run to the top of the window (see [TTyForm](controls/ttyform.md)). Buttons do not publish it; use the `ghost` variant. `TTyFrame`'s `ParentBackground` is the one it inherits from `TFrame`, not the property described here.
 
 ## Mixing in plain LCL controls
 

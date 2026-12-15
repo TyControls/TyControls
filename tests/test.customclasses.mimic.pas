@@ -1159,6 +1159,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Title;
     property TitleAlignment;
@@ -2484,6 +2485,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property Alignment;
@@ -2668,6 +2670,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property Alignment;
@@ -5290,6 +5293,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property Alignment;
@@ -5637,6 +5641,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property Alignment;
@@ -6540,6 +6545,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property Alignment;
@@ -6615,6 +6621,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property Alignment;
@@ -7916,6 +7923,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Menu;
     property AutoSizeWidth;
@@ -8601,6 +8609,7 @@ type
     property OnPaint;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Control;
     property Orientation;
@@ -8819,6 +8828,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property Alignment;
@@ -10190,6 +10200,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property Alignment;
@@ -11469,6 +11480,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Panels;
     property SimplePanel;
@@ -11900,6 +11912,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property PageIndex;
@@ -12149,6 +12162,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property Caption;
     property ParentCaption;
@@ -12280,6 +12294,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;
     property Controller;
     property ButtonHeight;
     property ButtonWidth;

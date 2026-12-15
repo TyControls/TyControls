@@ -64,6 +64,7 @@ uses tyControls.CoolBar, tyControls.ControlBar, tyControls.Panel;
 | `OnChevronClick` | `TTyCoolBandChevronEvent` | `nil` | 点了某条带的溢出箭头。把 `AHandled` 设为 `True` 表示自己处理（比如弹出自己的菜单）；不处理时，带里是工具条的就弹出被遮住的按钮菜单。 |
 | `Align` / `Anchors` | — | — | 停靠 / 锚点（继承）。 |
 | `StyleClass` / `Controller` | — | — | CSS 类名 / 样式控制器（继承）。 |
+| `ParentBackground` | `Boolean` | `False` | `True` 时不画自己的底，露出后面的内容。见[与 LCL 的差异](../lcl-differences.md#容器的-parentbackground) |
 
 ### 3.1.1 带的图标、溢出箭头（4.0 起，#478）
 

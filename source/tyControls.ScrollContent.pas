@@ -38,6 +38,9 @@ type
     FContentW, FContentH: Integer;
   protected
     function GetStyleTypeKey: string; override;
+    { #582: the viewport is the box's body. With ParentBackground on the box it shows through
+      too, or the box would change only under its scroll bars. }
+    function InheritsParentBackground: Boolean; override;
     { THE CONTAINER CONTRACT, one level down from the box.
 
       The moment a box is given a viewport, the content lives HERE -- so the three layout
@@ -194,6 +197,11 @@ begin
   Result := 'TyScrollContent';
 end;
 
+function TTyCustomScrollContent.InheritsParentBackground: Boolean;
+begin
+  Result := (Parent is TTyCustomControl) and TTyCustomControl(Parent).ParentBackground;
+end;
+
 procedure TTyCustomScrollContent.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
@@ -203,6 +211,9 @@ begin
   try
     P.BeginPaint(ACanvas, ARect, APPI);
     S := CurrentStyle;
+    { #582: under a body that does not cover, what is behind the viewport }
+    if not BodyCovers(S) then
+      TyFillParentBg(Self, P, Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top), S);
     if tpBackground in S.Present then
       P.FillBackground(Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top),
         S.Background, 0);

@@ -69,6 +69,7 @@ uses tyControls.ScrollBox;
 | `Align` | `TAlign` | `alNone` | 父容器内的停靠方式；常设为 `alClient` 让滚动框填满宿主区域。 |
 | `Anchors` | `TAnchors` | `[akLeft, akTop]` | 锚点布局。 |
 | `StyleClass` | `string` | `''` | CSS 类名，对应 `.tycss` 中 `TyScrollBox.classname` 选择器。 |
+| `ParentBackground` | `Boolean` | `False` | `True` 时控件不画自己的底(所有状态，毛玻璃也不画),露出后面的内容;边框、圆角、阴影照主题。`False` 由主题决定。见[与 LCL 的差异](../lcl-differences.md#容器的-parentbackground) |
 | `Controller` | `TTyCustomStyleController` | `nil`（全局 `TyDefaultController`） | 指定样式控制器；该值会立即传播给两个内嵌滚动条。 |
 | `OnConstrainedResize` | `TConstrainedResizeEvent` | `nil` | 尺寸协商钩子，照 `TScrollBox` republish。它在 `TControl` 上是 **protected**，所以此前不只是对象检视器里没有——**代码里也够不着**，能表达的尺寸限制只有静态的 `Constraints` 值；"这一栏永远不超过窗体的一半"这类依赖运行期数值的限制无从表达。 |
 

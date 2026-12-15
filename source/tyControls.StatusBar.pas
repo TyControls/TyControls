@@ -289,6 +289,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;   // #582
     property Controller;
     property Panels;
     property SimplePanel;
@@ -901,7 +902,7 @@ begin
     fs := ResolveFontSize(S);
     // Lay the form's photo down FIRST so an alpha CSS background tints the photo (glass),
     // like TTyPanel. No-op (False) on solid/non-image themes -> their look is unchanged.
-    FillSharpBackdrop(P, Rect(0, 0, W, H));
+    FillGroundUnderBody(P, Rect(0, 0, W, H), S);   // #582: and the parents background under a body that does not cover
     // background fill (whole) + a 1px top border line (status-bar look — not a full frame).
     // Paint S.Background directly (not a solid bg.Color rebuild) so an alpha() background is
     // honored OVER the backdrop instead of replacing it with an opaque tint.

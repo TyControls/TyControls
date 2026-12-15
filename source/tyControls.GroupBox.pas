@@ -100,6 +100,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;   // #582
     property Controller;
     property Caption;
     property Alignment;

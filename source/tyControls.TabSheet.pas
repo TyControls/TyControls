@@ -179,6 +179,7 @@ type
     property OnEditingDone;
     property StyleClass;
     property StyleOverride;
+    property ParentBackground;   // #582
     property Controller;
     { Caption is TControl's, not a second string of our own.
 
