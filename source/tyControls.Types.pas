@@ -199,11 +199,14 @@ const
   TyGlyphColorDefault = tyTransparent;
 
   // Library identity — surfaced by every component's read-only `Version` property and
-  // the design-time About dialog. Bump TyVersion on each release. The stable line is
-  // 3-part (major.minor.patch); a pre-release appends a `-Beta`/`-RC` suffix, which is
-  // DISPLAY ONLY — the .lpk <Version> stays numeric (3.0.0). 2.99.x was the 3.0 alpha
-  // line (kept above every 2.2.x, below 3.0.0); 3.0.0 is now the first official release,
-  // shipping first as 3.0.0-Beta; main is the 4.0 feature line, numbered 3.99 until 4.0 ships (3.0 fixes live on branch 3.0-fixes).
+  // the design-time About dialog: the NAME of the release, the same as its tag. Bump it on
+  // each release. A release is named major.minor.patch; a pre-release adds a label.
+  // The NUMBERS below (and each .lpk <Version>) are what Lazarus, OPM and code compare, and
+  // they only rise. A release and a release candidate are named after their numbers
+  // ('4.0.0-RC1' is 4.0.0). An alpha or a beta is named after the release it leads to while
+  // its numbers stay on the .99 line below, one more in the third place each time (#583):
+  // '4.0.0-alpha1' is 3.99.1, the next pre-release 3.99.2, and RC1 takes the numbers to 4.0.0.
+  // (2.99.x was the 3.0 alpha line the same way; 3.0 fixes live on branch 3.0-fixes.)
   TyVersion     = '3.99.0';
   TyHomepageUrl   = 'https://tycontrols.github.io/';
   TyRepositoryUrl = 'https://github.com/TyControls/TyControls';
@@ -213,7 +216,8 @@ const
   // lcl_fullversion: 3.0.5 is 3000500. A project tells versions apart with
   //   {$IF DECLARED(TyFullVersion)} {$IF TyFullVersion >= 3000500} ... {$ENDIF} {$ENDIF}
   // (DECLARED: releases before 3.0.5 have no such constant). They carry no pre-release
-  // label; bump them with TyVersion -- tests/test.version checks the three agree.
+  // label; bump them with TyVersion -- tests/test.version checks them against it and
+  // against the three packages.
   TyVersionMajor   = 3;
   TyVersionMinor   = 99;
   TyVersionRelease = 0;

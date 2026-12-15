@@ -67,7 +67,7 @@
     <RequiredPkgs>
       <Item>
         <PackageName Value="tycontrols"/>
-        <MinVersion Major="3" Minor="1" Valid="True"/>
+        <MinVersion Major="3" Minor="99" Valid="True"/>
       </Item>
       <Item>
         <PackageName Value="FCL"/>

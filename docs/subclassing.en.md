@@ -9,7 +9,7 @@ Since 4.0 most controls come in two layers, the way LCL does `TCustomEdit` / `TE
 
 To wrap a control and show your users only some of its properties, derive from `TTyCustomXxx`. To keep everything and add a few of your own, derive from `TTyXxx` — that works exactly as it did in 3.0.
 
-This page covers how to derive, then the limits, and ends with what changes when you upgrade from 3.0.
+This page covers how to derive, then the limits, then what changes when you upgrade from 3.0 (section 7), and ends with how code can tell which version of the library it has (section 8).
 
 ---
 
@@ -542,3 +542,21 @@ A control that derives straight from `TTyCustomControl` / `TTyGraphicControl` / 
 
 - `TTyIconFont.Version: Integer` (the glyph change counter) is now `ChangeStamp`; `Version` is the library version string, as on every other component.
 - The long comments in `Base.pas` that explained why the base classes published these properties are gone; their content is in the per-line notes of the section 6 listing and in [events.en.md](events.en.md).
+
+## 8. Telling which version of the library you have
+
+When your package has to build against more than one version of TyControls, compare the numeric constants in `tyControls.Types` at compile time:
+
+```pascal
+uses tyControls.Types;
+
+{$IF DECLARED(TyFullVersion)} {$IF TyFullVersion >= 3990100}
+  // things that exist from 4.0.0-alpha1 on
+{$ENDIF} {$ENDIF}
+```
+
+`TyFullVersion` is built the way LCL builds `lcl_fullversion`: 3.0.5 is 3000500, 4.0.0 is 4000000. The three numbers are also there one by one: `TyVersionMajor`, `TyVersionMinor`, `TyVersionRelease`. Releases before 3.0.5 have none of these constants, hence the outer `DECLARED`.
+
+The alpha and beta releases of 4.0 keep their numbers on 3.99 and add one in the third place each time: 4.0.0-alpha1 is 3.99.1 (3990100), the next one 3.99.2. The numbers become 4.0.0 with RC1. The three `.lpk` files carry the same numbers, so a package dependency can simply name a minimum version such as 3.99.1.
+
+`TyVersion`, and the `Version` property of every component, is the name people read (`4.0.0-alpha1`), the same as the release tag. Do not parse that string to compare versions.

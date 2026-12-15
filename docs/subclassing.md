@@ -9,7 +9,7 @@
 
 想包一个自己的控件、只给用户看一部分属性，就从 `TTyCustomXxx` 派生；想要全部属性再加几个，就从 `TTyXxx` 派生。后一种跟 3.0 一样，什么都不用改。
 
-本页先讲怎么派生，后面是限制，最后一节是从 3.0 升级要注意的地方。
+本页先讲怎么派生，后面是限制，第 7 节是从 3.0 升级要注意的地方，第 8 节是怎么在代码里判断库的版本。
 
 ---
 
@@ -542,3 +542,21 @@ TControlAccess(C).OnMouseDown := @MyMouseDown;   // 对一切 TControl 都成立
 
 - `TTyIconFont.Version: Integer`（字形变更计数）改名 `ChangeStamp`；`Version` 现在是库版本字符串，跟其他组件一样。
 - `Base.pas` 里原来解释「基类为什么发布这些属性」的长注释删了，内容并进了第 6 节那段代码的逐行说明和 [events.md](events.md)。
+
+## 8. 判断库的版本
+
+你的控件包要同时支持几个版本的 TyControls 时，用 `tyControls.Types` 里的数字常量在编译期判断：
+
+```pascal
+uses tyControls.Types;
+
+{$IF DECLARED(TyFullVersion)} {$IF TyFullVersion >= 3990100}
+  // 4.0.0-alpha1 起才有的东西
+{$ENDIF} {$ENDIF}
+```
+
+`TyFullVersion` 的算法和 LCL 的 `lcl_fullversion` 一样：3.0.5 是 3000500，4.0.0 是 4000000。分开的三个数是 `TyVersionMajor`、`TyVersionMinor`、`TyVersionRelease`。3.0.5 之前没有这组常量，所以外面要套一层 `DECLARED`。
+
+4.0 的 alpha 和 beta 版，数字留在 3.99 上，每出一个第三位加一：4.0.0-alpha1 是 3.99.1（3990100），下一个是 3.99.2。到 RC1 数字才变成 4.0.0。三个 `.lpk` 的版本和这组数字一致，所以包的依赖里也可以直接写最低版本，比如 3.99.1。
+
+`TyVersion` 和每个组件的 `Version` 属性是给人看的名字（`4.0.0-alpha1`），和发布的 tag 一样。不要解析这个字符串来比较版本。

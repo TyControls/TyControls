@@ -332,23 +332,60 @@ begin
   end;
 end;
 
-{ Lazarus uses each package's <Version> for display and dependency resolution.
-  Compare it with TyVersion, which TestVersionConstantPinned already checks.
+{ TWO VERSIONS, ONE RULE BETWEEN THEM (#583).
 
-  PRE-RELEASE LABELS. TyVersion may carry a semver pre-release suffix ('3.0.0-Beta') that the
-  .lpk <Version> — three integers — cannot hold. That is by design: the .lpk keeps the clean
-  RELEASE number Lazarus resolves against, and the suffix is display-only. So the comparison is
-  against TyVersion's numeric CORE (everything before the first '-'), not the whole string. }
-{ #206: the numbers say what TyVersion says (its numeric core, any -RC label dropped), and
-  TyFullVersion is built from them as LCL builds lcl_fullversion. }
+  The NUMBERS -- TyVersionMajor / Minor / Release, TyFullVersion and each package's <Version> --
+  are what Lazarus resolves dependencies against, what OPM orders releases by and what code
+  compares. They only ever rise.
+
+  The NAME -- TyVersion -- is what the About dialog and every component's Version property show,
+  and what the tag is called.
+
+  A release without a label, and a release candidate ('4.0.0-RC1'), is named after its numbers.
+  An alpha or a beta is named after the release it leads to ('4.0.0-alpha1') while its numbers
+  stay on the line below it, counting up in the third place: 3.99.1, 3.99.2, ... The numbers
+  reach 4.0.0 with RC1. Named after its numbers, an alpha would be '3.99.1' and nobody would
+  know it as the 4.0 alpha; numbered after its name, 4.0.0 itself could not be told from it. }
+function VersionName(out ALabel: string): string;
+var
+  p: Integer;
+begin
+  Result := TyVersion;
+  ALabel := '';
+  p := Pos('-', Result);
+  if p = 0 then Exit;
+  ALabel := LowerCase(Copy(Result, p + 1, MaxInt));
+  Result := Copy(Result, 1, p - 1);
+end;
+
+function LeadsToARelease(const ALabel: string): Boolean;
+begin
+  Result := (Copy(ALabel, 1, 5) = 'alpha') or (Copy(ALabel, 1, 4) = 'beta');
+end;
+
+function NumbersAsText: string;
+begin
+  Result := Format('%d.%d.%d', [TyVersionMajor, TyVersionMinor, TyVersionRelease]);
+end;
+
+{ #206: TyFullVersion is built from the numbers as LCL builds lcl_fullversion.
+  #583: the numbers and the name agree by the rule above. }
 procedure TVersionTest.TestNumericVersionMatchesTyVersion;
 var
-  core: string;
+  core, lbl: string;
 begin
-  core := TyVersion;
-  if Pos('-', core) > 0 then core := Copy(core, 1, Pos('-', core) - 1);
-  AssertEquals('TyVersionMajor.Minor.Release must be TyVersion''s release number', core,
-    Format('%d.%d.%d', [TyVersionMajor, TyVersionMinor, TyVersionRelease]));
+  core := VersionName(lbl);
+  if LeadsToARelease(lbl) then
+  begin
+    AssertEquals('an alpha or a beta is named after the major release it leads to',
+      Format('%d.0.0', [TyVersionMajor + 1]), core);
+    AssertEquals('...and its numbers are on the .99 line below that release', 99, TyVersionMinor);
+    AssertTrue('...counting from 1 in the third place (0 is the line before any pre-release)',
+      TyVersionRelease >= 1);
+  end
+  else
+    AssertEquals('TyVersionMajor.Minor.Release must be TyVersion''s release number', core,
+      NumbersAsText);
   AssertEquals('TyVersionPatch', 0, TyVersionPatch);
   AssertEquals('TyFullVersion',
     ((TyVersionMajor * 100 + TyVersionMinor) * 100 + TyVersionRelease) * 100 + TyVersionPatch,
@@ -405,18 +442,14 @@ procedure TVersionTest.TestPackageVersionsMatchTyVersion;
     Result := Attr('Major') + '.' + Attr('Minor') + '.' + Attr('Release');
   end;
 
-var
-  core: string;
 begin
-  { TyVersion's numeric core: drop any '-Beta'/'-RC' pre-release label the .lpk cannot express. }
-  core := TyVersion;
-  if Pos('-', core) > 0 then core := Copy(core, 1, Pos('-', core) - 1);
-  AssertEquals('tycontrols.lpk version must match TyVersion''s release number',
-    core, PackageVersion('tycontrols.lpk'));
-  AssertEquals('tycontrols_dt.lpk version must match TyVersion''s release number',
-    core, PackageVersion('tycontrols_dt.lpk'));
-  AssertEquals('tycontrols_db.lpk version must match TyVersion''s release number',
-    core, PackageVersion('tycontrols_db.lpk'));
+  { the packages carry the NUMBERS, never the name (#583): Lazarus and OPM order by them }
+  AssertEquals('tycontrols.lpk version must be TyVersionMajor.Minor.Release',
+    NumbersAsText, PackageVersion('tycontrols.lpk'));
+  AssertEquals('tycontrols_dt.lpk version must be TyVersionMajor.Minor.Release',
+    NumbersAsText, PackageVersion('tycontrols_dt.lpk'));
+  AssertEquals('tycontrols_db.lpk version must be TyVersionMajor.Minor.Release',
+    NumbersAsText, PackageVersion('tycontrols_db.lpk'));
 end;
 
 { The design-time-reachability check in the sweep answers "does ACls descend from a class the
