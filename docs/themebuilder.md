@@ -6,6 +6,10 @@
 
 它是仓库里的一个工具，不是库的一部分，不对外承诺接口。
 
+## 下载
+
+从 4.0.0-alpha1 起，每个版本的[发布页](https://github.com/TyControls/TyControls/releases)上有编好的主题编辑器，文件名是 `TyControls-<版本>-themebuilder-<平台>`：Windows（64 位、32 位）、Linux（x86_64、arm64，各有 GTK2 和 Qt6 两种）、macOS（Apple 芯片、Intel 芯片）。解开就能用，不用装 Lazarus；预览里是那一版的控件。
+
 ## 编译与运行
 
 不用先在 IDE 里装包，工程直接引用 `source/` 与 `designtime/` 下的源码：

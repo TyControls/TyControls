@@ -6,6 +6,10 @@
 
 It is a tool in the repository, not part of the library, and its code is not a public API.
 
+## Download
+
+From 4.0.0-alpha1 on, every [release](https://github.com/TyControls/TyControls/releases) has the theme builder ready to run, as `TyControls-<version>-themebuilder-<platform>`: Windows (64-bit and 32-bit), Linux (x86_64 and arm64, each for GTK2 and for Qt6) and macOS (Apple silicon and Intel). Unpack it and start it; Lazarus is not needed. The preview shows the controls of that version.
+
 ## Building and running
 
 No package needs installing first: the project uses the sources under `source/` and `designtime/` directly.
