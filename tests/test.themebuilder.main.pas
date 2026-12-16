@@ -92,6 +92,7 @@ type
     procedure TestTheCoverageCheckGoesToAnyRuleOfTheType;
     procedure TestASplitKeepsTheModernRadius;
     procedure TestTheSeedsPageWaitsTillItIsShown;
+    procedure TestTheSeedsPageIsReadyWhenTheWindowOpens;
     procedure TestRadiusStepsAreOneUndoStep;
     procedure TestAWaitingRadiusIsSaved;
     procedure TestALongNoteTakesASecondLine;
@@ -1376,6 +1377,8 @@ begin
   WriteBytes(FDir + 'auto.tycss', ReadBytes(TbThemesDir + 'auto.tycss'));
   AssertTrue('opened', FForm.OpenFile(FDir + 'auto.tycss'));
   dir := FForm.Doc.BaseDir;
+  { another side page in front: the whole refresh below is the one with the seeds hidden }
+  FForm.SideBar.ActivateWindow(FForm.ProblemsWin);
   base := TStringList.Create;
   try
     TbBaseVarNames(base);
@@ -1415,29 +1418,48 @@ begin
   AssertTrue('a refresh in reasonable time', MedianOf(total) < 1500);
 end;
 
-{ The page is hidden (here: the window is never shown): a refresh takes the text and loads
-  nothing; the page works it through when it is shown (the side bar window's OnShow), or
-  when something is asked of it; the same text again loads nothing. }
+{ The page is hidden (another side page is in front): a refresh takes the text and loads
+  nothing; the page works it through when it is shown again (the side bar brings it back,
+  its window's OnShow), or when something is asked of it; the same text again loads
+  nothing. }
 procedure TTbMainFormTests.TestTheSeedsPageWaitsTillItIsShown;
 var
   n: Integer;
 begin
   AssertEquals('two columns', 2, Length(FForm.Seeds.Columns));
   n := FForm.Seeds.EvalLoads;
+  FForm.SideBar.ActivateWindow(FForm.ProblemsWin);
   FForm.Editor.Lines.Text := '@mode light { :root { --accent: #ABCDEF; } }'#10 +
     '@mode dark { :root { --accent: #222222; } }';
   FForm.RefreshNow;
   AssertEquals('K2: hidden: nothing loaded', n, FForm.Seeds.EvalLoads);
-  FForm.SeedsWin.OnShow(FForm.SeedsWin);
+  FForm.SideBar.ActivateWindow(FForm.SeedsWin);
   AssertEquals('K2: shown: loaded', n + 1, FForm.Seeds.EvalLoads);
   AssertEquals('K2: the new value', '#ABCDEF', FForm.Seeds.ResolvedText(0, 0));
+  FForm.SideBar.ActivateWindow(FForm.ProblemsWin);
   FForm.RefreshNow;
-  FForm.SeedsWin.OnShow(FForm.SeedsWin);
+  FForm.SideBar.ActivateWindow(FForm.SeedsWin);
   AssertEquals('K2: the same text: nothing loaded', n + 1, FForm.Seeds.EvalLoads);
+  FForm.SideBar.ActivateWindow(FForm.ProblemsWin);
   FForm.Editor.Lines.Text := '@mode light { :root { --accent: #ABCDEE; } }'#10 +
     '@mode dark { :root { --accent: #222222; } }';
   FForm.RefreshNow;
+  AssertEquals('K2: hidden again: nothing loaded', n + 1, FForm.Seeds.EvalLoads);
   AssertEquals('K2: asked: worked through', '#ABCDEE', FForm.Seeds.ResolvedText(0, 0));
+end;
+
+{ #586: the first text reaches the page while the window is being built, before it is
+  shown, and nothing shows the page a second time once the window is up. So that text is
+  worked through at once when the seeds are the side page in front: the window opens on
+  the seeds, not on the "fix the errors first" note. Nothing is asked of the page here
+  before the counts are read -- asking would work the text through and hide the fault. }
+procedure TTbMainFormTests.TestTheSeedsPageIsReadyWhenTheWindowOpens;
+begin
+  AssertFalse('the window is not shown in the tests', FForm.Visible);
+  AssertTrue('the seeds are the page in front', FForm.SideBar.ActiveWindow = FForm.SeedsWin);
+  AssertEquals('#586: the start text was loaded', 1, FForm.Seeds.EvalLoads);
+  AssertTrue('#586: the rows show', FForm.Seeds.Scroll.Visible);
+  AssertEquals('#586: no note over them', '', FForm.Seeds.ModeNote.Caption);
 end;
 
 { Radius steps one after another are one undo step back to where the first one started; a
