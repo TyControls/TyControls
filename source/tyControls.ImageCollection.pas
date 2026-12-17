@@ -571,6 +571,8 @@ procedure TyFadeBitmapAlpha(ABmp: TBGRABitmap; AFactor: Byte);
 
 implementation
 
+uses tyControls.PlatformWS;
+
 { Scale every pixel's alpha by AFactor/255, so a masked icon fades evenly and its
   antialiased edges fade with it. }
 procedure TyFadeBitmapAlpha(ABmp: TBGRABitmap; AFactor: Byte);
@@ -1770,7 +1772,7 @@ begin
     AGhosted := False;
   if not AGhosted then
   begin
-    bmp.Draw(ACanvas, AX, AY, False);
+    TyDrawBitmap(ACanvas, bmp, AX, AY, False);
     Exit;
   end;
   { The cached bitmap is SHARED -- dimming it in place would ghost the icon everywhere it
@@ -1778,7 +1780,7 @@ begin
   dim := bmp.Duplicate as TBGRABitmap;
   try
     TyFadeBitmapAlpha(dim, TyGhostedAlpha);
-    dim.Draw(ACanvas, AX, AY, False);
+    TyDrawBitmap(ACanvas, dim, AX, AY, False);
   finally
     dim.Free;
   end;

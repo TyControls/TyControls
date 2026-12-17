@@ -1155,7 +1155,7 @@ function TyFrameChromeSignature(AControl: TControl; const AStyle: TTyStyleSet;
 implementation
 
 uses
-  ActnList, LCLIntf;
+  ActnList, LCLIntf, tyControls.PlatformWS;
 
 procedure TyParentChainFontChanged(AControl: TControl); forward;
 
@@ -2372,7 +2372,7 @@ end;
 function TyResolveGlassHost(AControl: TControl; out AHost: ITyGlassHost;
   out AOffset: TPoint): Boolean;
 var
-  p: TControl;
+  p, hostControl: TControl;
   tag: ITyTitleBarTag;
   co, fo: TPoint;
   inTitle: Boolean;
@@ -2390,6 +2390,7 @@ begin
     AHost := nil;  // no image backdrop (plain form / headless) — solid fill stands
     Exit;
   end;
+  hostControl := p;
   // Title-bar gate: controls in the title bar only see the photo when the theme
   // extended the background under the bar.
   inTitle := False;
@@ -2400,6 +2401,7 @@ begin
     p := p.Parent;
   end;
   if inTitle and not AHost.GlassUnderTitlebar then begin AHost := nil; Exit; end;
+  if TyUnmappedOffset(AControl, hostControl, AOffset) then Exit(True);
   co := AControl.ClientOrigin;    // control client (0,0) in screen px
   fo := AHost.GlassClientOrigin;  // form client (0,0) in screen px
   AOffset := Point(co.X - fo.X, co.Y - fo.Y);

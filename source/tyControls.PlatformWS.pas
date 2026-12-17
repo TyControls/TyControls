@@ -18,7 +18,17 @@ unit tyControls.PlatformWS;
 interface
 
 uses
-  Classes, Controls, Forms, Graphics, Types, LCLType, tyControls.Types;
+  Classes, Controls, Forms, Graphics, BGRABitmapTypes, Types, LCLType, tyControls.Types;
+
+{ A child on a picture before the window can report its client origin. }
+function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean; inline;
+
+{ BGRA's Draw, compositing over what is already on the canvas. AOpaque ignores
+  the bitmap's alpha. Neither draw may clear pixels outside the bitmap. }
+procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  AX, AY: Integer; AOpaque: Boolean); overload; inline;
+procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  const ADst: TRect; AOpaque: Boolean); overload; inline;
 
 { ---- platform facts ---------------------------------------------------------------------- }
 
@@ -289,6 +299,35 @@ end;
 function TySysColorsTrackDesktop: Boolean;
 begin
   {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)} Result := True; {$ELSE} Result := False; {$IFEND}
+end;
+
+function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;
+begin
+  {$IFDEF LCLGTK3}
+  Result := TyGtk3UnmappedOffset(AControl, AHost, AOffset);
+  {$ELSE}
+  Result := False;
+  {$ENDIF}
+end;
+
+procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  AX, AY: Integer; AOpaque: Boolean);
+begin
+  {$IFDEF LCLGTK3}
+  TyGtk3DrawBitmap(ACanvas, ABitmap, AX, AY, AOpaque);
+  {$ELSE}
+  ABitmap.Draw(ACanvas, AX, AY, AOpaque);
+  {$ENDIF}
+end;
+
+procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  const ADst: TRect; AOpaque: Boolean);
+begin
+  {$IFDEF LCLGTK3}
+  TyGtk3DrawBitmap(ACanvas, ABitmap, ADst, AOpaque);
+  {$ELSE}
+  ABitmap.Draw(ACanvas, ADst, AOpaque);
+  {$ENDIF}
 end;
 
 procedure TyPreparePopupWindow(AForm: TCustomForm);

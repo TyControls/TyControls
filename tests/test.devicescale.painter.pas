@@ -156,6 +156,10 @@ function PxStr(const C: TBGRAPixel): string;
 
 implementation
 
+{$IFDEF LCLGTK3}
+uses Gtk3Objects, LazCairo1;
+{$ENDIF}
+
 function IsRed(const C: TBGRAPixel): Boolean;
 begin
   Result := (C.red > 200) and (C.green < 60) and (C.blue < 60);
@@ -509,6 +513,11 @@ begin
     ref.Canvas.FillRect(0, 0, 40, 30);
     direct.FillRect(3, 4, 20, 18, BGRA(200, 30, 40, 160), dmSet);
     direct.FillRect(10, 10, 35, 25, BGRA(20, 60, 220, 255), dmDrawWithTransparency);
+    {$IFDEF LCLGTK3}
+    { The reference is a straight alpha blend. The copy pen's SOURCE would
+      replace the sentinel with transparent pixels instead. }
+    cairo_set_operator(TGtk3DeviceContext(ref.Canvas.Handle).pcr, CAIRO_OPERATOR_OVER);
+    {$ENDIF}
     direct.Draw(ref.Canvas, 0, 0, False);
     a := TBGRABitmap.Create(FCanvasBmp);
     b := TBGRABitmap.Create(ref);

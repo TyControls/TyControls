@@ -2270,9 +2270,9 @@ end;
 procedure TTyPainter.BlitScaled(ABmp: TBGRABitmap; AOpaque: Boolean);
 begin
   if FDeviceUnits then
-    ABmp.Draw(FCanvas, FRect.Left * FScale, FRect.Top * FScale, AOpaque)
+    TyDrawBitmap(FCanvas, ABmp, FRect.Left * FScale, FRect.Top * FScale, AOpaque)
   else
-    ABmp.Draw(FCanvas, FRect, AOpaque);
+    TyDrawBitmap(FCanvas, ABmp, FRect, AOpaque);
 end;
 
 function TTyPainter.GetRasterPPI: Integer;
@@ -2452,7 +2452,7 @@ begin
         baseBmp := TBGRABitmap.Create(FBmp.Width, FBmp.Height, c);
         try
           if FScale = 1 then
-            baseBmp.Draw(FCanvas, FRect.Left, FRect.Top, True)
+            TyDrawBitmap(FCanvas, baseBmp, FRect.Left, FRect.Top, True)
           else
             BlitScaled(baseBmp, True);
         finally
@@ -2460,7 +2460,7 @@ begin
         end;
         FBmp.ApplyGlobalOpacity(Round(Opacity * 255));
         if FScale = 1 then
-          FBmp.Draw(FCanvas, FRect.Left, FRect.Top, False)
+          TyDrawBitmap(FCanvas, FBmp, FRect.Left, FRect.Top, False)
         else
           BlitScaled(FBmp, False);
         if FOwnsBmp then FreeAndNil(FBmp) else FBmp := nil;
@@ -2470,7 +2470,7 @@ begin
       if Opacity < 1.0 then
         FBmp.ApplyGlobalOpacity(Round(Opacity * 255));
       if FScale = 1 then
-        FBmp.Draw(FCanvas, FRect.Left, FRect.Top, False)
+        TyDrawBitmap(FCanvas, FBmp, FRect.Left, FRect.Top, False)
       else
         BlitScaled(FBmp, False);
     end;
