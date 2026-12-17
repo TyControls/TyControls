@@ -3359,9 +3359,9 @@ end;
 procedure TTyPainter.BlitScaled(ABmp: TBGRABitmap; AOpaque: Boolean);
 begin
   if FDeviceUnits then
-    ABmp.Draw(FCanvas, FRect.Left * FScale, FRect.Top * FScale, AOpaque)
+    TyDrawBitmap(FCanvas, ABmp, FRect.Left * FScale, FRect.Top * FScale, AOpaque)
   else
-    ABmp.Draw(FCanvas, FRect, AOpaque);
+    TyDrawBitmap(FCanvas, ABmp, FRect, AOpaque);
 end;
 
 function TTyPainter.GetRasterPPI: Integer;
@@ -3559,7 +3559,7 @@ begin
             baseBmp.PutImage(-OpacityBaseOffset.X * FScale, -OpacityBaseOffset.Y * FScale,
               OpacityBaseImage, dmSet);
           if FScale = 1 then
-            baseBmp.Draw(FCanvas, FRect.Left, FRect.Top, True)
+            TyDrawBitmap(FCanvas, baseBmp, FRect.Left, FRect.Top, True)
           else
             BlitScaled(baseBmp, True);
         finally
@@ -3567,7 +3567,7 @@ begin
         end;
         layer.ApplyGlobalOpacity(Round(Opacity * 255));
         if FScale = 1 then
-          layer.Draw(FCanvas, FRect.Left, FRect.Top, False)
+          TyDrawBitmap(FCanvas, layer, FRect.Left, FRect.Top, False)
         else
           BlitScaled(layer, False);
         if FOwnsBmp then FreeAndNil(FBmp) else FBmp := nil;
@@ -3577,7 +3577,7 @@ begin
       if Opacity < 1.0 then
         layer.ApplyGlobalOpacity(Round(Opacity * 255));
       if FScale = 1 then
-        layer.Draw(FCanvas, FRect.Left, FRect.Top, False)
+        TyDrawBitmap(FCanvas, layer, FRect.Left, FRect.Top, False)
       else
         BlitScaled(layer, False);
     end;
@@ -5797,10 +5797,10 @@ begin
   if (ACanvas = nil) or (ABmp = nil) then Exit;
   sc := TyCanvasDeviceScale(ACanvas);
   if (sc.Scale <= 1) or sc.DeviceUnits then
-    ABmp.Draw(ACanvas, TyCanvasRect(ACanvas, ALayout).Left, TyCanvasRect(ACanvas, ALayout).Top,
+    TyDrawBitmap(ACanvas, ABmp, TyCanvasRect(ACanvas, ALayout).Left, TyCanvasRect(ACanvas, ALayout).Top,
       AOpaque)
   else
-    ABmp.Draw(ACanvas, ALayout, AOpaque);
+    TyDrawBitmap(ACanvas, ABmp, ALayout, AOpaque);
 end;
 
 function TyRegisteredRasterScale(ACanvas: TCanvas): Integer;

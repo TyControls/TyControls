@@ -1178,7 +1178,7 @@ function TyEffectiveController(AObject: TPersistent): TTyCustomStyleController;
 implementation
 
 uses
-  ActnList, LCLIntf;
+  ActnList, LCLIntf, tyControls.PlatformWS;
 
 {$IFDEF LCLWin32}
 threadvar
@@ -2740,7 +2740,7 @@ end;
 function TyResolveGlassHost(AControl: TControl; out AHost: ITyGlassHost;
   out AOffset: TPoint): Boolean;
 var
-  p: TControl;
+  p, hostControl: TControl;
   tag: ITyTitleBarTag;
   co, fo: TPoint;
   inTitle: Boolean;
@@ -2758,6 +2758,7 @@ begin
     AHost := nil;  // no image backdrop (plain form / headless) — solid fill stands
     Exit;
   end;
+  hostControl := p;
   // Title-bar gate: controls in the title bar see the photo when the theme extended the
   // background under the bar (background-under-titlebar), or when the bar does not cover
   // itself (#576: a transparent bar showed a flat band over the form's picture). A bar with an
@@ -2774,6 +2775,7 @@ begin
     AHost := nil;
     Exit;
   end;
+  if TyUnmappedOffset(AControl, hostControl, AOffset) then Exit(True);
   co := AControl.ClientOrigin;    // control client (0,0) in screen px
   fo := AHost.GlassClientOrigin;  // form client (0,0) in screen px
   AOffset := Point(co.X - fo.X, co.Y - fo.Y);

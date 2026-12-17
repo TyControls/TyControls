@@ -224,7 +224,7 @@ type
 implementation
 
 uses
-  tyControls.StrConsts;
+  tyControls.StrConsts, tyControls.PlatformWS;
 
 type
   { The wrong-class references refused while forms are read at design time, gathered per form
@@ -463,9 +463,9 @@ procedure PutOnCanvas(ACanvas: TCanvas; ABmp: TBGRABitmap; const ADst: TRect;
   const AScale: TTyCanvasScale);
 begin
   if AScale.DeviceUnits then
-    ABmp.Draw(ACanvas, ADst.Left * AScale.Scale, ADst.Top * AScale.Scale, False)
+    TyDrawBitmap(ACanvas, ABmp, ADst.Left * AScale.Scale, ADst.Top * AScale.Scale, False)
   else
-    ABmp.Draw(ACanvas, ADst, False);
+    TyDrawBitmap(ACanvas, ABmp, ADst, False);
 end;
 
 procedure TyDrawImage(ACanvas: TCanvas; AList: TCustomImageList; AIndex: Integer;
@@ -518,7 +518,7 @@ begin
       if bmp = nil then Exit;
       { The square is already ASizePx (RenderMaster centres the aspect-preserved master in it),
         so no second centring. False = blend with alpha, do not paint opaque. }
-      bmp.Draw(ACanvas, AX, AY, False);
+      TyDrawBitmap(ACanvas, bmp, AX, AY, False);
     finally
       dim.Free;
     end;

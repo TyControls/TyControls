@@ -31,6 +31,10 @@ type
     procedure TestColorToBGRATransparent;
     procedure TestSolidFillCenter;
     procedure TestSolidFillCornerTransparent;
+    {$IFDEF LCLGTK3}
+    procedure TestGtk3TransparentLayerKeepsTheBackdrop;
+    procedure TestGtk3DimmedLayerKeepsItsBaseAndNeighbours;
+    {$ENDIF}
     procedure TestLinearGradientVertical;
     procedure TestBorderPixelColor;
     procedure TestDropShadowAlpha;
@@ -81,6 +85,10 @@ type
   end;
 
 implementation
+
+{$IFDEF LCLGTK3}
+uses Gtk3Objects, LazCairo1;
+{$ENDIF}
 
 function TPainterTest.MakePainter(AWidth, AHeight, APPI: Integer): TRect;
 begin
@@ -187,6 +195,64 @@ begin
   px := PixelAt(0, 0);
   AssertEquals('corner alpha transparent', 0, px.alpha);
 end;
+
+{$IFDEF LCLGTK3}
+{ The LCL's copy pen leaves SOURCE on the Cairo context. A Wayland window presents the
+  resulting alpha directly. Check the destination, not just the painter's layer. }
+procedure TPainterTest.TestGtk3TransparentLayerKeepsTheBackdrop;
+var
+  cr: Pcairo_t;
+  drawn: TBGRABitmap;
+  px: TBGRAPixel;
+begin
+  MakePainter(20, 12, 96);
+  FHost.Canvas.Brush.Color := clBlue;
+  FHost.Canvas.FillRect(0, 0, 20, 12);
+  cr := TGtk3DeviceContext(FHost.Canvas.Handle).pcr;
+  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  FPainter.Bitmap.SetPixel(10, 6, BGRA(255, 0, 0, 128));
+  FPainter.EndPaint;
+  AssertEquals('the caller keeps its operator', Ord(CAIRO_OPERATOR_SOURCE), Ord(cairo_get_operator(cr)));
+  drawn := TBGRABitmap.Create(FHost);
+  try
+    AssertEquals('a transparent label leaves the blue behind it', 255, drawn.GetPixel(2, 2).blue);
+    px := drawn.GetPixel(10, 6);
+    AssertEquals('the blended pixel stays opaque', 255, px.alpha);
+    AssertTrue('half red over blue', (Abs(px.red - 128) <= 1) and (Abs(px.blue - 127) <= 1));
+  finally
+    drawn.Free;
+  end;
+end;
+
+procedure TPainterTest.TestGtk3DimmedLayerKeepsItsBaseAndNeighbours;
+var
+  cr: Pcairo_t;
+  drawn: TBGRABitmap;
+  px: TBGRAPixel;
+begin
+  FHost := TBitmap.Create;
+  FHost.SetSize(20, 12);
+  FHost.Canvas.Brush.Color := clLime;
+  FHost.Canvas.FillRect(0, 0, 20, 12);
+  cr := TGtk3DeviceContext(FHost.Canvas.Handle).pcr;
+  cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  FPainter := TTyPainter.Create;
+  FPainter.BeginPaint(FHost.Canvas, Rect(4, 2, 16, 10), 96);
+  FPainter.OpacityBase := TyRGB(0, 0, 255);
+  FPainter.Opacity := 0.5;
+  FPainter.Bitmap.Fill(BGRA(255, 0, 0, 255));
+  FPainter.EndPaint;
+  drawn := TBGRABitmap.Create(FHost);
+  try
+    px := drawn.GetPixel(10, 6);
+    AssertEquals('the disabled control stays opaque', 255, px.alpha);
+    AssertTrue('dim toward the blue base', (px.red > 120) and (px.blue > 120) and (px.green = 0));
+    AssertEquals('neither draw clears the rest of the canvas', 255, drawn.GetPixel(1, 1).green);
+  finally
+    drawn.Free;
+  end;
+end;
+{$ENDIF}
 
 procedure TPainterTest.TestLinearGradientVertical;
 var

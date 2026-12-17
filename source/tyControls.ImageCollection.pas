@@ -765,6 +765,8 @@ procedure TyDisableBitmap(ABmp: TBGRABitmap; AOpacity: Byte; AGrayscale: Boolean
 
 implementation
 
+uses tyControls.PlatformWS;
+
 { Scale every pixel's alpha by AFactor/255, so a masked icon fades evenly and its
   antialiased edges fade with it. }
 procedure TyFadeBitmapAlpha(ABmp: TBGRABitmap; AFactor: Byte);
@@ -2485,7 +2487,7 @@ begin
     // index / missing name) — where we previously blitted a fully transparent square,
     // which was a visual no-op anyway. The False keeps the icon's alpha.
     bmp := CachedIndex(AIndex, ASizePx, AInk);
-    if bmp <> nil then bmp.Draw(ACanvas, AX, AY, False);
+    if bmp <> nil then TyDrawBitmap(ACanvas, bmp, AX, AY, False);
     Exit;
   end;
   { The disabled picture (#421): the pair, or a copy faded / greyed -- never the SHARED cached
@@ -2493,7 +2495,7 @@ begin
     glyph drawn in the host's ink is not dimmed as well: see the declaration. }
   dim := RenderDisabledIndex(AIndex, ASizePx, AInk);
   try
-    if dim <> nil then dim.Draw(ACanvas, AX, AY, False);
+    if dim <> nil then TyDrawBitmap(ACanvas, dim, AX, AY, False);
   finally
     dim.Free;
   end;

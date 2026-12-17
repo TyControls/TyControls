@@ -260,6 +260,16 @@ function TyControlDeviceScale(AControl: TControl): Double;
 
 { ---- drawing a bitmap (#94) -------------------------------------------------------------- }
 
+{ A child on a picture before the window can report its client origin. }
+function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean; inline;
+
+{ BGRA's Draw, compositing over what is already on the canvas. AOpaque ignores
+  the bitmap's alpha. Neither draw may clear pixels outside the bitmap. }
+procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  AX, AY: Integer; AOpaque: Boolean); overload; inline;
+procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  const ADst: TRect; AOpaque: Boolean); overload; inline;
+
 { Draw ASrc (ABitmap's pixels) into ADst (ACanvas's units) opaque -- the alpha channel ignored,
   as BGRA's Draw(..., True) does -- with less copying than BGRA's DrawPart, which copies the part
   on every widgetset but GTK and, on Cocoa, twice more in its Draw. Cocoa: the part copied once
@@ -743,6 +753,35 @@ begin
     Exit(TyTestPlatform.DeviceScale);
   if AControl = nil then Exit(1);
   Result := AControl.GetCanvasScaleFactor;
+end;
+
+function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;
+begin
+  {$IFDEF LCLGTK3}
+  Result := TyGtk3UnmappedOffset(AControl, AHost, AOffset);
+  {$ELSE}
+  Result := False;
+  {$ENDIF}
+end;
+
+procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  AX, AY: Integer; AOpaque: Boolean);
+begin
+  {$IFDEF LCLGTK3}
+  TyGtk3DrawBitmap(ACanvas, ABitmap, AX, AY, AOpaque);
+  {$ELSE}
+  ABitmap.Draw(ACanvas, AX, AY, AOpaque);
+  {$ENDIF}
+end;
+
+procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  const ADst: TRect; AOpaque: Boolean);
+begin
+  {$IFDEF LCLGTK3}
+  TyGtk3DrawBitmap(ACanvas, ABitmap, ADst, AOpaque);
+  {$ELSE}
+  ABitmap.Draw(ACanvas, ADst, AOpaque);
+  {$ENDIF}
 end;
 
 function TyDrawOpaquePart(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap; const ASrc, ADst: TRect): Boolean;

@@ -99,6 +99,8 @@ type
 
 implementation
 
+uses tyControls.PlatformWS;
+
 constructor TTyCustomGlyphImageList.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
@@ -183,7 +185,7 @@ begin
     // Alpha only: a disabled glyph keeps its colour and loses its presence. Nothing is
     // shared here (RenderIndex hands back an owned bitmap), so this fades in place.
     if not AEnabled then TyFadeBitmapAlpha(bmp, TyGhostedAlpha);
-    bmp.Draw(ACanvas, AX, AY, False);
+    TyDrawBitmap(ACanvas, bmp, AX, AY, False);
   finally
     bmp.Free;
   end;
@@ -197,11 +199,11 @@ begin
   if ACanvas = nil then Exit;
   if ASizePx < 1 then ASizePx := 1;
   // RenderIndex always returns a non-nil bitmap (empty when unrenderable), so the
-  // blit is safe even with no IconFont / a bad index. bmp.Draw blends onto the LCL
+  // blit is safe even with no IconFont / a bad index. TyDrawBitmap blends onto the LCL
   // canvas at (AX, AY); the False keeps its alpha (transparent background).
   bmp := RenderIndex(AIndex, ASizePx, AColor);
   try
-    bmp.Draw(ACanvas, AX, AY, False);
+    TyDrawBitmap(ACanvas, bmp, AX, AY, False);
   finally
     bmp.Free;
   end;

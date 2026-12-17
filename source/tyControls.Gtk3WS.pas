@@ -5,16 +5,18 @@ unit tyControls.Gtk3WS;
   is an EMPTY unit (no code, no cross-platform stubs) -- tyControls.PlatformWS references these
   functions only from inside its own {$IFDEF LCLGTK3}, so nothing off GTK3 ever names them.
 
-  This is deliberately NOT a copy of the GTK2 helpers -- only the facilities that are both needed
-  and portable to GTK3 are here (WM-driven moves and resizes, Wayland popups, and the IME
-  take-commit read). The library's GTK3 dependency has three tiers, and only one moves: (1) the
-  LCL's cross-platform API; (2) GTK3's frozen native C entry points; (3) LCL-GTK3's INTERNAL classes,
-  reached in exactly ONE place (Gtk3NativeWidget) -- so an upstream change is a one-function repair. }
+  Keep the GTK3 widgetset internals and the native Cairo context here. }
 
 interface
 
 {$IFDEF LCLGTK3}
-uses Classes, Types, Forms, Controls, tyControls.Types;   // Classes: TNotifyEvent; tyControls.Types: TRect / TTyPopupAnchorMode / IME types
+uses Classes, Types, Forms, Controls, Graphics, BGRABitmapTypes, tyControls.Types;
+
+procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  AX, AY: Integer; AOpaque: Boolean); overload;
+procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  const ADst: TRect; AOpaque: Boolean); overload;
+function TyGtk3UnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;
 
 { Begin a WM-driven interactive move of AForm's window (mouse-DOWN, button held). Returns True when
   the system move started -- the caller must NOT then reposition by hand. }
@@ -65,10 +67,60 @@ implementation
 
 {$IFDEF LCLGTK3}
 uses
-  SysUtils, Math, LCLMessageGlue, LazGtk3, LazGdk3, LazGLib2, LazGObject2, gtk3int, gtk3procs, gtk3widgets,
-  tyControls.PlatformWS;   // TyEdgePressResizesInForm -- implementation-section cycle, legal
+  SysUtils, Math, LCLMessageGlue, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
+  gtk3int, gtk3procs, gtk3widgets, gtk3objects,
+  tyControls.PlatformWS;   // implementation-section cycle, legal
 
-{ The native GtkWidget behind an LCL handle. This is the whole of tier 3: under GTK3 the Handle is a
+procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  AX, AY: Integer; AOpaque: Boolean);
+begin
+  TyGtk3DrawBitmap(ACanvas, ABitmap, Bounds(AX, AY, ABitmap.Width, ABitmap.Height), AOpaque);
+end;
+
+procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
+  const ADst: TRect; AOpaque: Boolean);
+var
+  cr: Pcairo_t;
+  copyMode: Boolean;
+begin
+  if (ABitmap.Width = 0) or (ABitmap.Height = 0) or (ADst.Left = ADst.Right)
+    or (ADst.Top = ADst.Bottom) or (ACanvas.Handle = 0) then Exit;
+  cr := TGtk3DeviceContext(ACanvas.Handle).pcr;
+  if cr = nil then Exit;
+  { LCL's copy pen leaves SOURCE on the DC. BGRA uses cairo_paint with that operator:
+    a transparent pixel replaces the backdrop, exposing the desktop on Wayland. Even
+    an opaque base is transparent OUTSIDE the source bitmap, up to the current clip.
+    Composite both draws over the destination and leave the caller's DC as it was. }
+  copyMode := cairo_get_operator(cr) = CAIRO_OPERATOR_SOURCE;
+  if copyMode then cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+  try
+    ABitmap.Draw(ACanvas, ADst, AOpaque);
+  finally
+    if copyMode then cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+  end;
+  { Only BGRA's opaque path calls Changed on GTK3. For a bitmap canvas this
+    invalidates the cached raw pixels before the next read. }
+  if not AOpaque then ACanvas.Changed;
+end;
+
+{ GTK3 cannot translate every child to the top-level window before it is
+  shown. ClientOrigin may be (0,0) halfway across the picture. Sample the
+  backdrop at the child's layout position until it has a mapped window. }
+function TyGtk3UnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;
+begin
+  Result := (AHost is TWinControl) and not TWinControl(AHost).Showing;
+  if not Result then Exit;
+  AOffset := Point(0, 0);
+  while AControl <> AHost do
+  begin
+    if AControl = nil then Exit(False);
+    Inc(AOffset.X, AControl.Left);
+    Inc(AOffset.Y, AControl.Top);
+    AControl := AControl.Parent;
+  end;
+end;
+
+{ The native GtkWidget behind an LCL handle. Under GTK3 the Handle is a
   TGtk3Widget INSTANCE that owns the widget, so a raw cast would read an object header as a widget. }
 function Gtk3NativeWidget(AControl: TWinControl): PGtkWidget;
 begin

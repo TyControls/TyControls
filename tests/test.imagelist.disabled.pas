@@ -362,7 +362,7 @@ var
   b: TPeekButton;
   can: TBitmap;
   img: TBGRABitmap;
-  x, y, grey, red: Integer;
+  x, y, grey, redCount: Integer;
   p: TBGRAPixel;
 begin
   ctl := TTyStyleController.Create(nil);
@@ -390,7 +390,7 @@ begin
     b.Render(can.Canvas, 40, 28);
     img := TBGRABitmap.Create(can);
     grey := 0;
-    red := 0;
+    redCount := 0;
     for y := 0 to img.Height - 1 do
       for x := 0 to img.Width - 1 do
       begin
@@ -400,12 +400,12 @@ begin
           alpha); the exact luma is pinned on the helpers above. }
         if (p.red > 40) and (Abs(p.red - p.green) <= 3) and (Abs(p.green - p.blue) <= 3) then
           Inc(grey);
-        if (p.red > p.green + 40) then Inc(red);
+        if (p.red > p.green + 40) then Inc(redCount);
       end;
     p := img.GetPixel(20, 14);
     AssertTrue(Format('the disabled button draws the grey square (%d px; centre %d,%d,%d)',
       [grey, p.red, p.green, p.blue]), grey >= 200);
-    AssertEquals('and no red', 0, red);
+    AssertEquals('and no red', 0, redCount);
   finally
     img.Free;
     can.Free;
