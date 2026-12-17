@@ -32,6 +32,18 @@ type
   end;
   TTyVisualRowArray = array of TTyVisualRow;
 
+  { #592. What has been worked out about wrapping one line: the width of its first i
+    characters in Prefix[i], -1 where nobody has asked, and where its rows end (columns) in a
+    content Width px wide. Wrapping asks for a few widths around each row's end; all of them
+    would cost the square of the line's length. }
+  TTyMemoLineWrap = class
+  public
+    Prefix: TTyIntArray;
+    Width: Integer;
+    Ends: TTyIntArray;
+    UsedBy: Cardinal;     // the last build of the rows that had this line
+  end;
+
   { One same-direction stretch of a laid-out VISUAL ROW: a contiguous half-open range of
     codepoints [First, Last) -- counted from the ROW's first codepoint, not the logical
     line's -- that the bidirectional algorithm placed at [Left, Right) px from the row's
@@ -203,6 +215,15 @@ type
     // drop discipline. WidestLineWidth sums it into a cheap per-line ESTIMATE so that only the few
     // lines that could be the widest are measured whole; see WidestLineWidth for the bound.
     FCharWidthCache: specialize TDictionary<string, Integer>;
+    { #592. The wrap of each line, by its text, so that an edit works out the edited line
+      only; FWrapTexts is what each line was at the last build, whose widths the edited one
+      has up to the edit. }
+    FWraps: specialize TDictionary<string, TTyMemoLineWrap>;
+    FWrapTexts: array of string;
+    FWrapBuild: Cardinal;
+    { #592. One character's advance in 1/16 px, to guess a row's end by; see CharAdvance. }
+    FAsciiAdvance: array[0..127] of Integer;
+    FCharAdvance: specialize TDictionary<string, Integer>;
     // Memoised widest logical-line width (px) + the font signature it was computed for. Cleared by
     // InvalidateVisualRows (every text mutation funnels through it), so a scroll/paint/scrollbar
     // pass does not re-scan all lines. FWidestWidthValid=False => recompute on next WidestLineWidth.
@@ -400,6 +421,8 @@ type
     FMeasureLineWidthsCalls: Integer;
     // diagnostic: whole-line TextSize calls made by MeasureLineTotalWidth (perf test)
     FLineTotalMeasures: Integer;
+    // diagnostic: prefixes of a line measured one at a time (perf test, #592)
+    FPrefixMeasures: Integer;
     // Diagnostic: how many times the RTL gate actually SCANNED a line (memo misses only).
     // The perf guard asserts a thousand left-to-right lines cost the caret no more scans
     // than one line does -- i.e. that the gate is per line, not per document.
@@ -490,6 +513,25 @@ type
     // measurement matches drawing (lifted from TTyEdit.MeasureCodepointWidths,
     // generalised to take the line as a parameter — no per-line cache).
     function MeasureLineWidths(const ALine: string; APPI: Integer): TTyIntArray;
+    { MeasureLineWidths(ALine)[ACol], without measuring the other prefixes (#592). }
+    function PrefixWidthAt(const ALine: string; ACol, APPI: Integer): Integer;
+    { ALine has to have all its prefixes measured: a tab's width depends on where it falls, a
+      shaped character can make a prefix narrower than the one before it, and the characters
+      of malformed UTF-8 are not counted alike by everyone. }
+    function NeedsEveryWidth(const ALine: string): Boolean;
+    { Diagnostic (#592): the lines whose wrap is kept, and the characters whose widths are. }
+    procedure WrapsKept(out ALines, AWidths: Integer);
+    { Drop everything measured when the font or the tab stop is no longer the one it was
+      measured with. }
+    procedure SyncWidthCaches(const S: TTyStyleSet; APPI: Integer);
+    procedure ForgetWraps;
+    { The shared measuring bitmap, with the font S draws in. }
+    procedure PrepareMeasure(const S: TTyStyleSet; APPI: Integer);
+    { The advance of one character, 1/16 px. The caller has prepared the measuring. }
+    function CharAdvance(const ACh: string): Integer;
+    { Where ALine's rows end in a content AWidth px wide, APrev being a text whose wrap may
+      be known and that may start like it. }
+    function WrapLine(const ALine, APrev: string; AWidth, APPI: Integer): TTyMemoLineWrap;
     { #97. The distance between tab stops, in px at APPI: --memo-tab-size as CSS reads
       tab-size -- a number of spaces (TyMemoTabSize by default) or a length such as 32px.
       Read per control (StyleToken), so one memo can set it in its StyleOverride. }
@@ -1110,12 +1152,16 @@ begin
   FLineWidthCache := specialize TDictionary<string, TTyIntArray>.Create;
   FLineTotalWidthCache := specialize TDictionary<string, Integer>.Create;
   FCharWidthCache := specialize TDictionary<string, Integer>.Create;
+  FWraps := specialize TDictionary<string, TTyMemoLineWrap>.Create;
+  FCharAdvance := specialize TDictionary<string, Integer>.Create;
+  FillChar(FAsciiAdvance, SizeOf(FAsciiAdvance), $FF);   // -1: not measured
   FWidthCacheSig := '';
   FWidestWidth := 0;
   FWidestWidthValid := False;
   FWidestWidthSig := '';
   FMeasureLineWidthsCalls := 0;
   FLineTotalMeasures := 0;
+  FPrefixMeasures := 0;
   FBidiGateCalls := 0;
   FBidiRowLookups := 0;
   FBidiLayoutBuilds := 0;
@@ -1185,6 +1231,9 @@ begin
   FreeAndNil(FLineWidthCache);
   FreeAndNil(FLineTotalWidthCache);
   FreeAndNil(FCharWidthCache);
+  ForgetWraps;
+  FreeAndNil(FWraps);
+  FreeAndNil(FCharAdvance);
   FreeAndNil(FRowBidiCache);
   FreeAndNil(FLines);
   FreeAndNil(FOnChangeHandlers);
@@ -2013,7 +2062,6 @@ function TTyMemo.RowAlignOffset(AVisualRow, AContentWidth, APPI: Integer): Integ
 var
   RL, RS, RE, w: Integer;
   Line: string;
-  Widths: TTyIntArray;
 begin
   Result := 0;
   { Left-justified is the default and the hot path: exit before measuring anything, so an
@@ -2024,11 +2072,10 @@ begin
   RS := FVisualRows[AVisualRow].StartCol;
   RE := FVisualRows[AVisualRow].EndCol;
   if RL < FLines.Count then Line := FLines[RL] else Line := '';
-  { The per-line width cache is what makes this affordable per paint: the measure is keyed by
-    line CONTENT, so after the first pass every visible row is a dictionary hit. (The selection
-    band on the same row already measures the same line the same way.) }
-  Widths := MeasureLineWidths(Line, APPI);
-  w := Widths[RE] - Widths[RS];
+  { Affordable per paint: where a wrapped row starts and ends was measured by the wrap, and
+    the width of a whole line is cached by its content. }
+  if (RS = 0) and (RE = UTF8Length(Line)) then w := MeasureLineTotalWidth(Line, APPI)
+  else w := PrefixWidthAt(Line, RE, APPI) - PrefixWidthAt(Line, RS, APPI);
   if w >= AContentWidth then Exit;   // overflowing row: scroll owns the origin
   if FAlignment = taCenter then
     Result := (AContentWidth - w) div 2
@@ -2391,15 +2438,7 @@ begin
   n := FLines.Count;
   if n > 0 then
   begin
-    if sig <> FWidthCacheSig then
-    begin
-      FLineWidthCache.Clear;
-      FLineTotalWidthCache.Clear;
-      FCharWidthCache.Clear;
-      FLastMeasuredLine := '';
-      FLastMeasuredWidths := nil;
-      FWidthCacheSig := sig;
-    end;
+    SyncWidthCaches(S, APPI);
     SetLength(est, n);
     SetLength(order, n);
     slack := 0;
@@ -3419,12 +3458,35 @@ end;
 
 // ---- Pure visual-row model ----
 
-function TTyMemo.BuildVisualRows(AContentWidth, APPI: Integer): TTyVisualRowArray;
-// Greedy wrap. For each logical line, when WordWrap=False emit one full-width
-// row [0,LineLen). When WordWrap=True pack codepoints into the content width:
-//   - measure cumulative prefix widths once per line;
+function TTyMemo.CharAdvance(const ACh: string): Integer;
+{ Sixteen of them measured at once, so that the pixel a width is rounded up to is shared. }
+var
+  i: Integer;
+  many: string;
+begin
+  if (Length(ACh) = 1) and (ACh[1] < #128) then
+  begin
+    Result := FAsciiAdvance[Ord(ACh[1])];
+    if Result < 0 then
+    begin
+      Result := FMeasureBmp.TextSize(StringOfChar(ACh[1], 16)).cx;
+      FAsciiAdvance[Ord(ACh[1])] := Result;
+    end;
+    Exit;
+  end;
+  if FCharAdvance.TryGetValue(ACh, Result) then Exit;
+  many := '';
+  for i := 1 to 16 do many := many + ACh;
+  Result := FMeasureBmp.TextSize(many).cx;
+  FCharAdvance.Add(ACh, Result);
+end;
+
+function TTyMemo.WrapLine(const ALine, APrev: string; AWidth, APPI: Integer): TTyMemoLineWrap;
+// Greedy wrap of one line:
+//   - widths are cumulative prefix widths, of which only the ones around each row's end are
+//     measured (#592), unless the line needs them all;
 //   - from a segment StartCol, find Fit = the largest col whose width relative to
-//     StartCol still fits AContentWidth (at least StartCol+1 so progress is
+//     StartCol still fits AWidth (at least StartCol+1 so progress is
 //     guaranteed even for an over-long single glyph);
 //   - prefer the LATEST legal break in (StartCol, Fit]: the last word boundary
 //     (cut at a space, not mid-word), or the last CJK-adjacent position — every
@@ -3433,112 +3495,295 @@ function TTyMemo.BuildVisualRows(AContentWidth, APPI: Integer): TTyVisualRowArra
 //     of emitting a stub up to the space, and moves a Latin word after a CJK run
 //     to the next row whole instead of splitting it;
 //   - with no legal break past StartCol within the fit, char-break at Fit.
-// An empty logical line (or a degenerate non-positive width) emits one row.
 var
-  li, n, Len, StartCol, Fit, BreakCol, Cand, BaseX, bp, cl, cpLen, pcol: Integer;
-  Line: string;
-  Widths: TTyIntArray;
+  S: TTyStyleSet;
+  wrap, prev: TTyMemoLineWrap;
+  n, Len, StartCol, Fit, BreakCol, Cand, bp, cpLen, pcol, i, same: Integer;
+  every, prepared: Boolean;
+  Est: array of Int64;       // the sum of the advances, 1/16 px, to guess a row's end by
+  ByteEnd: TTyIntArray;      // the last byte of each prefix
   CPs: array of Cardinal;
+
+  procedure EndRow(ACol: Integer);
+  begin
+    if n >= Length(wrap.Ends) then SetLength(wrap.Ends, n + n div 2 + 4);
+    wrap.Ends[n] := ACol;
+    Inc(n);
+  end;
+
+  procedure Prepare;
+  begin
+    if not prepared then PrepareMeasure(S, APPI);
+    prepared := True;
+  end;
+
+  function PrefixWidth(ACol: Integer): Integer;
+  begin
+    Result := wrap.Prefix[ACol];
+    if Result >= 0 then Exit;
+    Prepare;
+    Result := FMeasureBmp.TextSize(Copy(ALine, 1, ByteEnd[ACol])).cx;
+    Inc(FPrefixMeasures);
+    wrap.Prefix[ACol] := Result;
+  end;
+
+  { The largest column whose prefix is no wider than AWidth past StartCol's: guessed from the
+    advances, then settled by the widths themselves. }
+  function FitFromStart: Integer;
+  var
+    base, lo, hi, m: Integer;
+    room: Int64;
+  begin
+    base := PrefixWidth(StartCol);
+    Result := StartCol;
+    if not every then
+    begin
+      room := Est[StartCol] + Int64(AWidth) * 16;
+      lo := StartCol;
+      hi := Len;
+      while lo < hi do
+      begin
+        m := (lo + hi + 1) div 2;
+        if Est[m] <= room then lo := m else hi := m - 1;
+      end;
+      Result := lo;
+      while (Result > StartCol) and (PrefixWidth(Result) - base > AWidth) do
+        Dec(Result);
+    end;
+    while (Result < Len) and (PrefixWidth(Result + 1) - base <= AWidth) do
+      Inc(Result);
+  end;
+
+  { NextWordBoundary, by the bytes already counted instead of from the line's start. }
+  function NextBoundary(AFrom: Integer): Integer;
+
+    function IsWordAt(ACol: Integer): Boolean;
+    begin
+      Result := IsWordCodepoint(Copy(ALine, ByteEnd[ACol] + 1, ByteEnd[ACol + 1] - ByteEnd[ACol]));
+    end;
+
+  begin
+    Result := AFrom;
+    while (Result < Len) and IsWordAt(Result) do Inc(Result);
+    while (Result < Len) and not IsWordAt(Result) do Inc(Result);
+  end;
+
+begin
+  if FWraps.TryGetValue(ALine, wrap) then
+  begin
+    if wrap.Width = AWidth then Exit(wrap);
+  end
+  else
+  begin
+    wrap := TTyMemoLineWrap.Create;
+    wrap.Width := -1;
+    FWraps.Add(ALine, wrap);
+  end;
+  Result := wrap;
+  S := CurrentStyle;
+  prepared := False;
+  n := 0;
+  wrap.Ends := nil;
+  wrap.Width := -1;   // until the rows are complete
+
+  // Decode the line's codepoints once (O(Len)) for the CJK-adjacent break rule
+  // below — probing per candidate with UTF8Copy would be quadratic on long lines.
+  Len := UTF8Length(ALine);
+  SetLength(CPs, Len);
+  SetLength(ByteEnd, Len + 1);
+  ByteEnd[0] := 0;
+  bp := 1;
+  for i := 0 to Len - 1 do
+  begin
+    if bp <= Length(ALine) then
+    begin
+      CPs[i] := UTF8CodepointToUnicode(@ALine[bp], cpLen);
+      if cpLen < 1 then cpLen := 1;
+      Inc(bp, cpLen);
+      if bp > Length(ALine) + 1 then bp := Length(ALine) + 1;
+    end;
+    ByteEnd[i + 1] := bp - 1;
+  end;
+
+  every := NeedsEveryWidth(ALine);
+  if every then
+    wrap.Prefix := MeasureLineWidths(ALine, APPI)
+  else
+  begin
+    if wrap.Prefix = nil then
+    begin
+      SetLength(wrap.Prefix, Len + 1);
+      FillChar(wrap.Prefix[0], (Len + 1) * SizeOf(Integer), $FF);   // -1: not measured
+      wrap.Prefix[0] := 0;
+      { An edited line keeps what was measured of it up to the edit. }
+      if (APrev <> '') and FWraps.TryGetValue(APrev, prev) and (prev <> wrap) then
+      begin
+        same := 0;
+        while (same < Length(ALine)) and (same < Length(APrev))
+          and (ALine[same + 1] = APrev[same + 1]) do Inc(same);
+        i := 1;
+        while (i <= Len) and (i <= High(prev.Prefix)) and (ByteEnd[i] <= same) do
+        begin
+          wrap.Prefix[i] := prev.Prefix[i];
+          Inc(i);
+        end;
+      end;
+    end;
+    Prepare;
+    SetLength(Est, Len + 1);
+    Est[0] := 0;
+    for i := 1 to Len do
+      Est[i] := Est[i - 1]
+        + CharAdvance(Copy(ALine, ByteEnd[i - 1] + 1, ByteEnd[i] - ByteEnd[i - 1]));
+  end;
+
+  StartCol := 0;
+  while StartCol < Len do
+  begin
+    Fit := FitFromStart;
+    // Guarantee progress: at least one codepoint per row even if it overflows.
+    if Fit = StartCol then
+      Fit := StartCol + 1;
+    if Fit >= Len then
+    begin
+      EndRow(Len);
+      Break;
+    end;
+    // Prefer the last word boundary in (StartCol, Fit]. NextWordBoundary walks
+    // forward to the end of the next word run; collect candidates up to Fit.
+    // #339: no break before a closing mark or after an opening one (kinsoku), whichever
+    // kind of break it is -- the word before the mark goes down with it.
+    BreakCol := 0;
+    Cand := NextBoundary(StartCol);
+    while (Cand <= Fit) and (Cand > StartCol) do
+    begin
+      if TyKinsokuAllowsBreak(CPs[Cand - 1], CPs[Cand]) then
+        BreakCol := Cand;
+      if Cand >= Len then Break;
+      Cand := NextBoundary(Cand);
+      if Cand <= BreakCol then Break;   // no further progress (defensive)
+    end;
+    // CJK: every position beside a CJK codepoint is a legal break too. Take the
+    // LATEST legal break of the two kinds — a CJK-adjacent break at/near Fit beats
+    // an early space (no stub rows before a CJK run), and a break after the last
+    // fitting CJK glyph beats char-breaking inside the Latin word that follows.
+    // Pure-Latin lines find no CJK candidate and keep today's rows byte-identical.
+    for pcol := Fit downto StartCol + 1 do
+      if (TyIsCJKCodepoint(CPs[pcol - 1])
+         or ((pcol < Len) and TyIsCJKCodepoint(CPs[pcol])))
+         and TyKinsokuAllowsBreak(CPs[pcol - 1], CPs[pcol]) then
+      begin
+        if pcol > BreakCol then BreakCol := pcol;
+        Break;
+      end;
+    if (BreakCol > StartCol) and (BreakCol <= Fit) then
+      EndRow(BreakCol)    // break at the latest legal boundary
+    else
+    begin
+      // char-break (one unbreakable over-long word) -- still not on a kinsoku spot
+      BreakCol := Fit;
+      while (BreakCol > StartCol + 1) and
+        not TyKinsokuAllowsBreak(CPs[BreakCol - 1], CPs[BreakCol]) do
+        Dec(BreakCol);
+      EndRow(BreakCol);
+    end;
+    StartCol := wrap.Ends[n - 1];
+  end;
+  SetLength(wrap.Ends, n);
+  wrap.Width := AWidth;
+end;
+
+function TTyMemo.BuildVisualRows(AContentWidth, APPI: Integer): TTyVisualRowArray;
+// For each logical line, when WordWrap=False emit one full-width row [0,LineLen). When
+// WordWrap=True, the rows WrapLine breaks it into. An empty logical line (or a degenerate
+// non-positive width) emits one row.
+const
+  { Characters whose widths are kept (4 bytes each) for the next width and the next edit. The
+    lines past it keep where their rows end, and are measured again when the width changes. }
+  KeptWidths = 1000000;
+var
+  li, n, i, start, used, kept: Integer;
+  Line, prev: string;
+  wrap: TTyMemoLineWrap;
 
   procedure AddRow(ALine, ASC, AEC: Integer);
   begin
-    SetLength(Result, n + 1);
+    if n >= Length(Result) then SetLength(Result, n + n div 2 + 16);
     Result[n].Line := ALine;
     Result[n].StartCol := ASC;
     Result[n].EndCol := AEC;
     Inc(n);
   end;
 
+  { The wraps of lines that are no longer in the text. }
+  procedure ForgetUnused;
+  var
+    dead: TStringList;
+    key: string;
+  begin
+    dead := TStringList.Create;
+    try
+      for key in FWraps.Keys do
+        if FWraps[key].UsedBy <> FWrapBuild then dead.Add(key);
+      for key in dead do
+      begin
+        FWraps[key].Free;
+        FWraps.Remove(key);
+      end;
+    finally
+      dead.Free;
+    end;
+  end;
+
 begin
   Result := nil;
   n := 0;
-  for li := 0 to LineCountLogical - 1 do
+  if FWordWrap and (AContentWidth > 0) then
   begin
-    if li < FLines.Count then
-      Line := FLines[li]
-    else
-      Line := '';
-    Len := UTF8Length(Line);
-
-    if (not FWordWrap) or (Len = 0) or (AContentWidth <= 0) then
+    SyncWidthCaches(CurrentStyle, APPI);
+    {$push}{$Q-}{$R-}Inc(FWrapBuild);{$pop}
+    used := 0;
+    kept := 0;
+    for li := 0 to LineCountLogical - 1 do
     begin
-      // No-wrap (identity), empty line, or unusable width => one full row.
-      AddRow(li, 0, Len);
-      Continue;
-    end;
-
-    Widths := MeasureLineWidths(Line, APPI);
-    // Decode the line's codepoints once (O(Len)) for the CJK-adjacent break rule
-    // below — probing per candidate with UTF8Copy would be quadratic on long lines.
-    SetLength(CPs, Len);
-    bp := 1; cl := 0;
-    while (bp <= Length(Line)) and (cl < Len) do
-    begin
-      CPs[cl] := UTF8CodepointToUnicode(@Line[bp], cpLen);
-      if cpLen < 1 then cpLen := 1;
-      Inc(bp, cpLen); Inc(cl);
-    end;
-    StartCol := 0;
-    while StartCol < Len do
-    begin
-      BaseX := Widths[StartCol];
-      // Largest Fit in (StartCol, Len] with (Widths[Fit]-BaseX) <= AContentWidth.
-      Fit := StartCol;
-      while (Fit < Len) and (Widths[Fit + 1] - BaseX <= AContentWidth) do
-        Inc(Fit);
-      // Guarantee progress: at least one codepoint per row even if it overflows.
-      if Fit = StartCol then
-        Fit := StartCol + 1;
-      if Fit >= Len then
+      if li < FLines.Count then Line := FLines[li] else Line := '';
+      if Line = '' then
       begin
-        AddRow(li, StartCol, Len);
-        StartCol := Len;
+        AddRow(li, 0, 0);
         Continue;
       end;
-      // Prefer the last word boundary in (StartCol, Fit]. NextWordBoundary walks
-      // forward to the end of the next word run; collect candidates up to Fit.
-      // #339: no break before a closing mark or after an opening one (kinsoku), whichever
-      // kind of break it is -- the word before the mark goes down with it.
-      BreakCol := 0;
-      Cand := NextWordBoundary(Line, StartCol);
-      while (Cand <= Fit) and (Cand > StartCol) do
+      if li < Length(FWrapTexts) then prev := FWrapTexts[li] else prev := '';
+      wrap := WrapLine(Line, prev, AContentWidth, APPI);
+      if wrap.UsedBy <> FWrapBuild then
       begin
-        if TyKinsokuAllowsBreak(CPs[Cand - 1], CPs[Cand]) then
-          BreakCol := Cand;
-        if Cand >= Len then Break;
-        Cand := NextWordBoundary(Line, Cand);
-        if Cand <= BreakCol then Break;   // no further progress (defensive)
+        wrap.UsedBy := FWrapBuild;
+        Inc(used);
+        if kept < KeptWidths then Inc(kept, Length(wrap.Prefix))
+        else wrap.Prefix := nil;
       end;
-      // CJK: every position beside a CJK codepoint is a legal break too. Take the
-      // LATEST legal break of the two kinds — a CJK-adjacent break at/near Fit beats
-      // an early space (no stub rows before a CJK run), and a break after the last
-      // fitting CJK glyph beats char-breaking inside the Latin word that follows.
-      // Pure-Latin lines find no CJK candidate and keep today's rows byte-identical.
-      for pcol := Fit downto StartCol + 1 do
-        if (TyIsCJKCodepoint(CPs[pcol - 1])
-           or ((pcol < Len) and TyIsCJKCodepoint(CPs[pcol])))
-           and TyKinsokuAllowsBreak(CPs[pcol - 1], CPs[pcol]) then
-        begin
-          if pcol > BreakCol then BreakCol := pcol;
-          Break;
-        end;
-      if (BreakCol > StartCol) and (BreakCol <= Fit) then
-        AddRow(li, StartCol, BreakCol)    // break at the latest legal boundary
-      else
+      start := 0;
+      for i := 0 to High(wrap.Ends) do
       begin
-        // char-break (one unbreakable over-long word) -- still not on a kinsoku spot
-        BreakCol := Fit;
-        while (BreakCol > StartCol + 1) and
-          not TyKinsokuAllowsBreak(CPs[BreakCol - 1], CPs[BreakCol]) do
-          Dec(BreakCol);
-        AddRow(li, StartCol, BreakCol);
+        AddRow(li, start, wrap.Ends[i]);
+        start := wrap.Ends[i];
       end;
-      StartCol := Result[n - 1].EndCol;
     end;
+    { After the loop: an edited line looks up what its index held before. }
+    SetLength(FWrapTexts, FLines.Count);
+    for li := 0 to FLines.Count - 1 do FWrapTexts[li] := FLines[li];
+    if FWraps.Count > used + 64 then ForgetUnused;
+  end
+  else
+  begin
+    if not FWordWrap then ForgetWraps;
+    for li := 0 to LineCountLogical - 1 do
+      if li < FLines.Count then AddRow(li, 0, UTF8Length(FLines[li]))
+      else AddRow(li, 0, 0);
   end;
   // Defensive: a non-empty FLines must always yield at least one row.
   if n = 0 then
     AddRow(0, 0, 0);
+  SetLength(Result, n);
 end;
 
 function TTyMemo.ContentWidthFor(APPI: Integer): Integer;
@@ -4037,6 +4282,88 @@ begin
     Result := 1;
 end;
 
+procedure TTyMemo.SyncWidthCaches(const S: TTyStyleSet; APPI: Integer);
+var
+  sig: string;
+begin
+  sig := WidthSig(S, APPI);
+  if sig = FWidthCacheSig then Exit;
+  FLineWidthCache.Clear;
+  FLineTotalWidthCache.Clear;
+  FCharWidthCache.Clear;
+  FLastMeasuredLine := '';
+  FLastMeasuredWidths := nil;
+  ForgetWraps;
+  FCharAdvance.Clear;
+  FillChar(FAsciiAdvance, SizeOf(FAsciiAdvance), $FF);
+  FWidthCacheSig := sig;
+end;
+
+procedure TTyMemo.WrapsKept(out ALines, AWidths: Integer);
+var
+  w: TTyMemoLineWrap;
+begin
+  ALines := FWraps.Count;
+  AWidths := 0;
+  for w in FWraps.Values do Inc(AWidths, Length(w.Prefix));
+end;
+
+procedure TTyMemo.ForgetWraps;
+var
+  w: TTyMemoLineWrap;
+begin
+  for w in FWraps.Values do w.Free;
+  FWraps.Clear;
+  FWrapTexts := nil;
+end;
+
+procedure TTyMemo.PrepareMeasure(const S: TTyStyleSet; APPI: Integer);
+begin
+  if FMeasureBmp = nil then
+    FMeasureBmp := TBGRABitmap.Create(1, 1);
+  TyConfigureTextFont(FMeasureBmp, S.FontName, EffectiveFontSize(S), S.FontWeight, APPI);
+end;
+
+function TTyMemo.NeedsEveryWidth(const ALine: string): Boolean;
+var
+  i, k: Integer;
+begin
+  i := 1;
+  while i <= Length(ALine) do
+    if ALine[i] = #9 then Exit(True)
+    else if ALine[i] < #128 then Inc(i)
+    else
+    begin
+      if TyNeedsWholeLineShaping(UTF8CodepointToUnicode(@ALine[i], k)) then Exit(True);
+      if k < 1 then k := 1;
+      Inc(i, k);
+    end;
+  Result := FindInvalidUTF8Codepoint(PChar(ALine), Length(ALine)) >= 0;
+end;
+
+function TTyMemo.PrefixWidthAt(const ALine: string; ACol, APPI: Integer): Integer;
+var
+  S: TTyStyleSet;
+  all: TTyIntArray;
+  wrap: TTyMemoLineWrap;
+begin
+  if (ACol <= 0) or (ALine = '') then Exit(0);
+  S := CurrentStyle;
+  SyncWidthCaches(S, APPI);
+  if FLineWidthCache.ContainsKey(ALine) or (Pos(#9, ALine) > 0) then
+  begin
+    all := MeasureLineWidths(ALine, APPI);
+    if ACol > High(all) then ACol := High(all);
+    Exit(all[ACol]);
+  end;
+  if not FWraps.TryGetValue(ALine, wrap) or (ACol > High(wrap.Prefix)) then wrap := nil;
+  if (wrap <> nil) and (wrap.Prefix[ACol] >= 0) then Exit(wrap.Prefix[ACol]);
+  PrepareMeasure(S, APPI);
+  Result := FMeasureBmp.TextSize(UTF8Copy(ALine, 1, ACol)).cx;
+  Inc(FPrefixMeasures);
+  if wrap <> nil then wrap.Prefix[ACol] := Result;
+end;
+
 function TTyMemo.MeasureLineWidths(const ALine: string; APPI: Integer): TTyIntArray;
 // Cumulative prefix x positions (px), length = UTF8Length(ALine)+1, measured on
 // the shared lazy bitmap. Lifted from TTyEdit.MeasureCodepointWidths. CACHED by line
@@ -4046,22 +4373,11 @@ var
   S: TTyStyleSet;
   EffSize: Integer;
   i, Len, lastLen, lastBLen, aBLen: Integer;
-  sig: string;
 begin
   Inc(FMeasureLineWidthsCalls);   // diagnostic: entries into the O(L^2) per-char path (perf test)
   S := CurrentStyle;
   EffSize := EffectiveFontSize(S);
-  // Drop the caches if the font (name/size/weight/PPI) changed — all widths would be stale.
-  sig := WidthSig(S, APPI);
-  if sig <> FWidthCacheSig then
-  begin
-    FLineWidthCache.Clear;
-    FLineTotalWidthCache.Clear;
-    FCharWidthCache.Clear;
-    FLastMeasuredLine := '';
-    FLastMeasuredWidths := nil;
-    FWidthCacheSig := sig;
-  end;
+  SyncWidthCaches(S, APPI);
   if FLineWidthCache.TryGetValue(ALine, Result) then
     Exit;   // cache hit — unchanged line, no re-measure
 
@@ -4123,24 +4439,13 @@ function TTyMemo.MeasureLineTotalWidth(const ALine: string; APPI: Integer): Inte
 var
   S: TTyStyleSet;
   EffSize: Integer;
-  sig: string;
   cachedW: TTyIntArray;
 begin
   Result := 0;
   if ALine = '' then Exit;   // empty line has zero width (matches MeasureLineWidths[0] = 0)
   S := CurrentStyle;
   EffSize := EffectiveFontSize(S);
-  sig := WidthSig(S, APPI);
-  if sig <> FWidthCacheSig then
-  begin
-    // Font changed: both caches are stale. Mirror MeasureLineWidths' reset so they stay coherent.
-    FLineWidthCache.Clear;
-    FLineTotalWidthCache.Clear;
-    FCharWidthCache.Clear;
-    FLastMeasuredLine := '';
-    FLastMeasuredWidths := nil;
-    FWidthCacheSig := sig;
-  end;
+  SyncWidthCaches(S, APPI);
   if FLineTotalWidthCache.TryGetValue(ALine, Result) then
     Exit;   // cache hit — no measurement
   // Reuse an already-cached per-char array if present (its last element is the total) — avoids a
@@ -4249,7 +4554,6 @@ end;
 
 function TTyMemo.ColPixelXAt(const ALine: string; ACol, APPI: Integer): Integer;
 var
-  Widths: TTyIntArray;
   Len: Integer;
 begin
   Len := UTF8Length(ALine);
@@ -4258,8 +4562,7 @@ begin
   Result := TextStartX(APPI);
   if Len = 0 then
     Exit;
-  Widths := MeasureLineWidths(ALine, APPI);
-  Result := Result + Widths[ACol];
+  Result := Result + PrefixWidthAt(ALine, ACol, APPI);
 end;
 
 // ---- Bidirectional row layout -------------------------------------------------------
@@ -4517,7 +4820,6 @@ var
   RB: TTyMemoRowBidi;
   Line: string;
   RS, n: Integer;
-  Widths: TTyIntArray;
 begin
   Result := 0;
   if (AVisualRow < 0) or (AVisualRow > High(FVisualRows)) then Exit;
@@ -4541,10 +4843,10 @@ begin
   else
     Line := '';
   if Line = '' then Exit;
-  Widths := MeasureLineWidths(Line, APPI);
+  n := UTF8Length(Line);
   if RS + ARowCol < 0 then ARowCol := -RS;
-  if RS + ARowCol > High(Widths) then ARowCol := High(Widths) - RS;
-  Result := Widths[RS + ARowCol] - Widths[RS];
+  if RS + ARowCol > n then ARowCol := n - RS;
+  Result := PrefixWidthAt(Line, RS + ARowCol, APPI) - PrefixWidthAt(Line, RS, APPI);
 end;
 
 procedure TTyMemo.RowVisualEdge(AVisualRow, ASide, APPI: Integer;
@@ -4663,13 +4965,31 @@ function TTyMemo.ColIndexAtX(const ALine: string; AX, APPI: Integer): Integer;
 // text fits or WordWrap=True, so this reduces to the un-scrolled hit-test exactly.
 var
   Widths: TTyIntArray;
-  StartX, RelX, Len, i, MidPoint: Integer;
+  StartX, RelX, Len, i, MidPoint, lo, hi: Integer;
 begin
   StartX := TextStartX(APPI);
   RelX := AX - StartX + FScrollX;
   Len := UTF8Length(ALine);
   if RelX <= 0 then
     Exit(0);
+  if not NeedsEveryWidth(ALine) then
+  begin
+    if RelX >= MeasureLineTotalWidth(ALine, APPI) then
+      Exit(Len);
+    { No prefix is narrower than the one before it: halve the line down to the first column
+      whose midpoint is not left of RelX, as the walk below finds it. }
+    lo := 0;
+    hi := Len;
+    while lo < hi do
+    begin
+      i := (lo + hi) div 2;
+      if RelX <= (PrefixWidthAt(ALine, i, APPI) + PrefixWidthAt(ALine, i + 1, APPI)) div 2 then
+        hi := i
+      else
+        lo := i + 1;
+    end;
+    Exit(lo);
+  end;
   Widths := MeasureLineWidths(ALine, APPI);
   if RelX >= Widths[Len] then
     Exit(Len);
@@ -4709,7 +5029,6 @@ var
   // Per-run band state for a reordered row (one band per run; see the band block).
   RowRB: TTyMemoRowBidi;
   RunIdx, SelA, SelB, BandSwap, bandEffEnd: Integer;
-  Widths: TTyIntArray;
   BandFill: TTyFill;
   BandColor: TTyColor;
   DrawBand, ShowSel: Boolean;
@@ -4842,8 +5161,7 @@ begin
       // codepoint sits at ContentRect.Left.
       if ShowSel and (RL >= SL) and (RL <= EL) then
       begin
-        Widths := MeasureLineWidths(Line, APPI);
-        RowBaseW := Widths[RS];
+        RowBaseW := PrefixWidthAt(Line, RS, APPI);
         DrawBand := True;
         // Left edge: selection start column on this row.
         if (RL = SL) and (SC > RS) then
@@ -4928,11 +5246,11 @@ begin
             // so it is NOT shifted. Clamp both edges into the content rect so the
             // band never paints over the padding/scrollbar when scrolled. FScrollX=0
             // leaves the band geometry byte-identical to today.
-            X1 := ContentRect.Left + (Widths[bandStartCol] - RowBaseW) - FScrollX + AOff;
+            X1 := ContentRect.Left + (PrefixWidthAt(Line, bandStartCol, APPI) - RowBaseW) - FScrollX + AOff;
             if bandEndCol < 0 then
               X2 := ContentRect.Right - SBWidth
             else
-              X2 := ContentRect.Left + (Widths[bandEndCol] - RowBaseW) - FScrollX + AOff;
+              X2 := ContentRect.Left + (PrefixWidthAt(Line, bandEndCol, APPI) - RowBaseW) - FScrollX + AOff;
             if X1 < ContentRect.Left then X1 := ContentRect.Left;
             if X2 > ContentRect.Right - SBWidth then X2 := ContentRect.Right - SBWidth;
             if X1 < X2 then
