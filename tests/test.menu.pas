@@ -64,11 +64,18 @@ type
   TMenuPopupTest = class(TTestCase)
   private
     FFired: Boolean;
+    {$IFDEF LCLGTK3}
+    FCloseCount: Integer;
+    procedure MenuClosed(Sender: TObject);
+    {$ENDIF}
     procedure LeafClick(Sender: TObject);
   published
     procedure TestActivateLeafFiresItemOnClick;
     procedure TestComputeBoundsFlipsNearScreenEdges;
     procedure TestOpenSubmenuParentDoesNotRaiseAndPopulatesChild;
+    {$IFDEF LCLGTK3}
+    procedure TestWaylandPanelPressDismissesMenuAndCascade;
+    {$ENDIF}
   end;
 
   { Probe subclass: exposes TTyMenuBar's protected top-cell geometry seams so the
@@ -109,6 +116,7 @@ type
 implementation
 
 uses
+  {$IFDEF LCLGTK3}tyControls.Form, tyControls.Types, LazGtk3, LazGdk3, LazGObject2, gtk3widgets, tyControls.PlatformWS, tyControls.Panel,{$ENDIF}
   Graphics, BGRABitmap, BGRABitmapTypes, tyControls.Controller;
 
 procedure TMenuModelTest.TestBuildRowsMapsFields;
@@ -486,8 +494,8 @@ end;
 procedure TMenuViewTest.TestTheBannerCaptionIsCentredInItsStrip;
 const
   Strip = 26;
-  Blue: TBGRAPixel = (blue: 255; green: 0; red: 0; alpha: 255);
 var
+  Blue: TBGRAPixel;
   v: TTyMenuViewAccess;
   mm: TMainMenu;
   top: TMenuItem;
@@ -497,6 +505,7 @@ var
   i, x, y, first, last, h: Integer;
   ink: Boolean;
 begin
+  Blue := BGRA(0, 0, 255);  // TBGRAPixel field order depends on the widgetset
   ctl := TTyStyleController.Create(nil);
   mm := TMainMenu.Create(nil);
   host := TBitmap.Create;
@@ -548,6 +557,96 @@ begin
 end;
 
 { TMenuPopupTest }
+
+{$IFDEF LCLGTK3}
+procedure TMenuPopupTest.MenuClosed(Sender: TObject);
+begin
+  Inc(FCloseCount);
+end;
+
+procedure TMenuPopupTest.TestWaylandPanelPressDismissesMenuAndCascade;
+var
+  host: TTyForm;
+  panel: TTyPanel;
+  bar: TTyMenuBar;
+  pop: TTyMenuPopupAccess;
+  menu: TMainMenu;
+  anchor: TRect;
+
+  procedure OpenMenu;
+  begin
+    pop.SetWaylandAnchor(host, anchor, pamBelow);
+    pop.Popup(anchor);
+    Application.ProcessMessages;
+    AssertTrue('the menu opened', pop.IsOpen);
+  end;
+
+  { Dispatch through GTK, including the grab and the LCL event handler. A bare
+    panel has no focus change to help the popup decide where the press went. }
+  procedure Press(target: TWinControl);
+  var
+    win: PGdkWindow;
+    ev: PGdkEvent;
+  begin
+    win := gtk_widget_get_window(TGtk3Widget(target.Handle).GetContainerWidget);
+    ev := gdk_event_new(GDK_BUTTON_PRESS);
+    try
+      ev^.button.window := PGdkWindow(g_object_ref(PGObject(win)));
+      ev^.button.button := 1;
+      gdk_event_set_device(ev, gdk_seat_get_pointer(gdk_display_get_default_seat(gdk_window_get_display(win))));
+      gtk_main_do_event(ev);
+    finally
+      gdk_event_free(ev);
+    end;
+    Application.ProcessMessages;
+  end;
+
+begin
+  if not TyIsGtk3Wayland then Exit;
+  host := TTyForm.CreateNew(nil);
+  try
+    bar := TTyMenuBar.Create(host);
+    bar.Parent := host;
+    bar.Align := alTop;
+    panel := TTyPanel.Create(host);
+    panel.Parent := host;
+    panel.Align := alClient;
+    menu := TMainMenu.Create(host);
+    menu.Items.Add(NewSubMenu('File', 0, '', [NewItem('Open', 0, False, True, nil, 0, '')]));
+    bar.Menu := menu;
+    host.Show;
+    Application.ProcessMessages;
+    anchor := Rect(0, 0, 60, bar.Height);
+    pop := TTyMenuPopupAccess.Create(bar);
+    pop.SetRoot(menu.Items);
+    FCloseCount := 0;
+    pop.OnClose := @MenuClosed;
+    OpenMenu;
+    TTyMenuViewAccess(pop.ViewForTest).SimulateHoverOnto(0);
+    Press(panel);
+    AssertFalse('one press on the panel dismisses the menu', pop.IsOpen);
+    TTyMenuViewAccess(pop.ViewForTest).TickHover;
+    AssertEquals('a pending hover cannot reopen a child', -1, pop.ChildRowCountForTest);
+    AssertEquals('one close notification', 1, FCloseCount);
+    OpenMenu;
+    OpenMenu;   // the bar reuses the popup across a hover switch
+    Press(bar);
+    AssertTrue('switching on the bar keeps the reused popup', pop.IsOpen);
+    pop.ActivateRowForTest(0);
+    Application.ProcessMessages;
+    AssertEquals('submenu opened', 1, pop.ChildRowCountForTest);
+    Press(pop.ViewForTest);
+    AssertTrue('the parent menu belongs to the cascade', pop.IsOpen);
+    AssertEquals('the press stayed inside the cascade', 1, pop.ChildRowCountForTest);
+    Press(panel);
+    AssertFalse('a press outside the cascade dismisses its root', pop.IsOpen);
+    AssertEquals('the child is gone too', -1, pop.ChildRowCountForTest);
+    AssertEquals('one notification per dismissal', 2, FCloseCount);
+  finally
+    host.Free;
+  end;
+end;
+{$ENDIF}
 
 procedure TMenuPopupTest.LeafClick(Sender: TObject);
 begin

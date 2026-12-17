@@ -8,7 +8,7 @@ Known issues in the current release, grouped by platform. Platforms not listed h
 
 GTK3 is fully functional under X11. The following issues appear only in **Wayland** sessions.
 
-- **Menus do not dismiss on empty-space clicks.** Clicking a focusable control (a button, an edit, …) or pressing `Esc` closes them; dropdowns are unaffected and close on any outside click.
+- **A menu can stay open when you click the desktop.** If the compositor sends the application no click and leaves its window focused, the menu cannot detect the click. Click an empty area inside the application window or press `Esc` to close it.
 - **Popup corners are square.** Wayland has no XShape, so dropdowns, menus, and balloons cannot be given a rounded mask.
 
 **Recommendation:** use an X11 session with GTK3, or use Qt5 / Qt6.
