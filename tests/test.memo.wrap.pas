@@ -40,6 +40,8 @@ type
     procedure ProbeWrapsKept(out ALines, AWidths: Integer);
     function ProbeLineWidthsCalls: Integer;
     procedure ProbeClick(X, Y: Integer);
+    procedure ProbePress(X, Y: Integer);
+    procedure ProbeDrag(X, Y: Integer);
   end;
 
   TTyMemoWrapTest = class(TTestCase)
@@ -56,6 +58,8 @@ type
     function BandHasLightPixel(ABmp: TBGRABitmap; Y, X0, X1, AThresh: Integer): Boolean;
     { The rows FMemo has are those of a memo that is given its text now. }
     procedure AssertRowsAsFresh(const AMsg: string);
+    { The widths of ALine's prefixes, by a memo that has no part in the test. }
+    function WidthsByAnother(const ALine: string): TTyIntArray;
   protected
     procedure TearDown; override;
   published
@@ -78,6 +82,11 @@ type
     procedure TestAClickOnALongLineMeasuresLittle;
     procedure TestWhatWasTypedOverIsForgotten;
     procedure TestALargeTextKeepsABoundedNumberOfWidths;
+    procedure TestADragAlongALineMeasuresItOnce;
+    procedure TestADragAcrossLinesMeasuresThemOnce;
+    procedure TestAPrefixIsCountedInCharacters;
+    procedure TestAWrappedRowIsAlignedByItsOwnWidth;
+    procedure TestTheSelectionOfAWrappedRowIsWhereItsTextIs;
   end;
 
 implementation
@@ -198,6 +207,16 @@ procedure TTyMemoWrapProbe.ProbeClick(X, Y: Integer);
 begin
   MouseDown(mbLeft, [ssLeft], X, Y);
   MouseUp(mbLeft, [], X, Y);
+end;
+
+procedure TTyMemoWrapProbe.ProbePress(X, Y: Integer);
+begin
+  MouseDown(mbLeft, [ssLeft], X, Y);
+end;
+
+procedure TTyMemoWrapProbe.ProbeDrag(X, Y: Integer);
+begin
+  MouseMove([ssLeft], X, Y);
 end;
 
 { TTyMemoWrapTest }
@@ -1019,6 +1038,196 @@ begin
   AssertEquals('every line knows its rows', 1300, lines);
   AssertTrue(Format('%d widths kept', [widths]), (widths > 900000) and (widths < 1100000));
   AssertEquals('and the same rows again', rows, Length(FMemo.ProbeBuildVisualRows(19000, 96)));
+end;
+
+function TTyMemoWrapTest.WidthsByAnother(const ALine: string): TTyIntArray;
+var
+  other: TTyMemoWrapProbe;
+begin
+  other := TTyMemoWrapProbe.Create(nil);
+  try
+    other.Controller := FCtl;
+    other.StyleOverride := FMemo.StyleOverride;
+    other.Font.PixelsPerInch := 96;
+    Result := other.ProbeMeasureLineWidths(ALine, 96);
+  finally
+    other.Free;
+  end;
+end;
+
+{ A line that is not wrapped has no wrap to keep its widths in, and a drag asks for the same
+  ones at every move of the mouse. }
+procedure TTyMemoWrapTest.TestADragAlongALineMeasuresItOnce;
+const
+  Other = 'WAVE To it, ' + Prose;   // does not start like the line of the drag
+var
+  line: string;
+  W: TTyIntArray;
+  i, before: Integer;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 400, 100);
+  line := '';
+  for i := 1 to 20 do line := line + Prose;
+  LoadLines([line, Other]);
+  FMemo.ProbePress(5, 5);
+  for i := 0 to 40 do FMemo.ProbeDrag(5 + i * 9, 5);
+  AssertTrue('setup: the drag selected', FMemo.SelLength > 20);
+  before := FMemo.ProbePrefixMeasures;
+  for i := 40 downto 0 do FMemo.ProbeDrag(5 + i * 9, 5);
+  AssertEquals('the way back', before, FMemo.ProbePrefixMeasures);
+  AssertEquals('not every prefix', 0, FMemo.ProbeLineWidthsCalls);
+  { And what is kept is this line's, in this font. }
+  W := WidthsByAnother(Other);
+  for i := 0 to High(W) do
+    AssertEquals('another line, column ' + IntToStr(i), W[i], FMemo.ProbePrefixWidthAt(Other, i));
+  FMemo.StyleOverride := 'font-size: 24px;';
+  AssertTrue('setup: wider', WidthsByAnother(Other)[30] > W[30]);
+  W := WidthsByAnother(Other);
+  for i := 0 to High(W) do
+    AssertEquals('24 px, column ' + IntToStr(i), W[i], FMemo.ProbePrefixWidthAt(Other, i));
+end;
+
+{ The paint asks for a width of the line the selection starts in and of the one it ends in, so
+  one line's are not enough to keep. Nor is every line's kept for good. }
+procedure TTyMemoWrapTest.TestADragAcrossLinesMeasuresThemOnce;
+var
+  i, pass, before, lines, widths: Integer;
+  bmp: TBitmap;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 400, 100);
+  LoadLines([Prose, 'one ' + Prose, 'two ' + Prose, 'three ' + Prose, 'four ' + Prose]);
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(400, 100);
+    before := 0;
+    for pass := 1 to 2 do
+    begin
+      before := FMemo.ProbePrefixMeasures;
+      FMemo.ProbePress(50, 5);
+      for i := 0 to 40 do
+      begin
+        FMemo.ProbeDrag(5 + i * 9, 5 + ((i + 3) mod 4) * FMemo.ProbeLineHeight(96));   // ends in the fourth
+        FMemo.ProbeRenderTo(bmp.Canvas, Rect(0, 0, 400, 100), 96);
+      end;
+    end;
+    AssertTrue('setup: over more lines than one', FMemo.SelLength > Length(Prose));
+    AssertEquals('the same drag again', before, FMemo.ProbePrefixMeasures);
+  finally
+    bmp.Free;
+  end;
+  for i := 1 to 500 do FMemo.ProbePrefixWidthAt(IntToStr(i) + Prose, 3);
+  FMemo.ProbeWrapsKept(lines, widths);
+  AssertTrue(Format('%d lines kept', [lines]), (lines > 0) and (lines <= 64));
+end;
+
+procedure TTyMemoWrapTest.TestAPrefixIsCountedInCharacters;
+const
+  Line = 'naïve café, 漢字かな and кириллица end';
+var
+  W: TTyIntArray;
+  i: Integer;
+  wrapped: Boolean;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 400, 100);
+  W := WidthsByAnother(Line);
+  for wrapped := False to True do
+  begin
+    FMemo.ProbeSetWordWrap(wrapped);
+    LoadLines([Line]);
+    FMemo.ProbeTotalVisualRows(96);
+    for i := 0 to High(W) do
+      AssertEquals(Format('wrap %s, column %d', [BoolToStr(wrapped, True), i]),
+        W[i], FMemo.ProbePrefixWidthAt(Line, i));
+  end;
+  AssertEquals('setup: no shortcut through all the widths', 0, FMemo.ProbeLineWidthsCalls);
+end;
+
+procedure TTyMemoWrapTest.TestAWrappedRowIsAlignedByItsOwnWidth;
+var
+  rows: TTyVisualRowArray;
+  W: TTyIntArray;
+  bmp: TBGRABitmap;
+  LH, r, x, y, first, want: Integer;
+begin
+  SetUpMemo('TyMemo { background:#101010; color:#F0F0F0; border-width:0px; padding:0px; font-family:Arial; font-size:14px; }',
+    200, 300);
+  FMemo.ProbeSetWordWrap(True);
+  FMemo.Alignment := taRightJustify;
+  LoadLines([Prose]);
+  rows := FMemo.ProbeBuildVisualRows(200, 96);
+  AssertTrue('setup: three rows at least', Length(rows) >= 3);
+  W := WidthsByAnother(Prose);
+  LH := FMemo.ProbeLineHeight(96);
+  bmp := RenderToBGRA(200, 300);
+  try
+    for r := 0 to High(rows) do
+    begin
+      want := 200 - (W[rows[r].EndCol] - W[rows[r].StartCol]);
+      AssertTrue('setup: the row is shorter than the memo', want > 0);
+      first := -1;
+      for x := 0 to 199 do
+      begin
+        for y := r * LH to (r + 1) * LH - 1 do
+          if BandHasLightPixel(bmp, y, x, x, 100) then begin first := x; Break; end;
+        if first >= 0 then Break;
+      end;
+      AssertTrue(Format('row %d starts at %d, its width says %d', [r, first, want]),
+        (first >= want - 1) and (first <= want + 3));
+    end;
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TTyMemoWrapTest.TestTheSelectionOfAWrappedRowIsWhereItsTextIs;
+var
+  rows: TTyVisualRowArray;
+  W: TTyIntArray;
+  bmp: TBGRABitmap;
+  LH, r, a, b, left, right, y: Integer;
+
+  function Blue(AX: Integer): Boolean;
+  var
+    p: TBGRAPixel;
+  begin
+    p := bmp.GetPixel(AX, y);
+    Result := (p.blue > 200) and (p.red < 60) and (p.green < 60);
+  end;
+
+begin
+  SetUpMemo('TyMemo { background:#101010; color:#F0F0F0; border-width:0px; padding:0px; font-family:Arial; font-size:14px; }'
+    + ' TyTextSelection { background:#0000FF; }', 200, 300);
+  FMemo.ProbeSetWordWrap(True);
+  FMemo.HideSelection := False;
+  LoadLines([Prose]);
+  rows := FMemo.ProbeBuildVisualRows(200, 96);
+  AssertTrue('setup: three rows at least', Length(rows) >= 3);
+  W := WidthsByAnother(Prose);
+  LH := FMemo.ProbeLineHeight(96);
+  { from the fifth character of the first row to the fifth of the last one }
+  a := 5;
+  b := rows[High(rows)].StartCol + 5;
+  FMemo.SelStart := a;
+  FMemo.SelLength := b - a;
+  bmp := RenderToBGRA(200, 300);
+  try
+    for r := 0 to High(rows) do
+    begin
+      y := r * LH;   // above the letters
+      left := 0;
+      if r = 0 then left := W[a];
+      right := W[rows[r].EndCol] - W[rows[r].StartCol];
+      if r = High(rows) then right := W[b] - W[rows[r].StartCol];
+      AssertTrue(Format('row %d: selected from %d', [r, left]), Blue(left));
+      AssertTrue(Format('row %d: selected up to %d', [r, right]), Blue(right - 1));
+      if left > 0 then
+        AssertFalse(Format('row %d: not before %d', [r, left]), Blue(left - 1));
+      AssertFalse(Format('row %d: not after %d', [r, right]), Blue(right));
+    end;
+  finally
+    bmp.Free;
+  end;
 end;
 
 initialization
