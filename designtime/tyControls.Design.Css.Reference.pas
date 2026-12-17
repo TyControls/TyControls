@@ -23,7 +23,7 @@ implementation
 
 uses
   tyControls.Base, tyControls.Controller, tyControls.StyleModel, tyControls.Css.Catalog,
-  tyControls.Ribbon;
+  tyControls.Ribbon, tyControls.CheckListBox, tyControls.CheckComboBox;
 
 type
   { A solid brush and a complete fill have the same tpBackground in the model,
@@ -127,11 +127,14 @@ begin
     '--sort-glyph-unsorted-color']);
 end;
 
-procedure AddLocalTokens(const AKey: string; ANames: TStrings);
+procedure AddLocalTokens(const AKey: string; ATarget: TPersistent; ANames: TStrings);
 begin
   { Both base classes read this one. Other tokens belong here if the control
     consults its override, even when no built-in theme defines the token. }
   ANames.Add('--over-parent-chrome');
+  { #590. Both share the key of a control without check boxes. }
+  if (ATarget is TTyCheckListBox) or (ATarget is TTyCheckComboBox) then
+    ANames.Add('--checkbox-size');
   if (AKey = 'TyTreeView') or (AKey = 'TyListView') or (AKey = 'TyGrid') then
     ANames.AddStrings(['--sort-glyph', '--sort-glyph-color', '--sort-glyph-size']);
   case AKey of
@@ -187,7 +190,7 @@ begin
     begin
       names.Sorted := True;
       names.Duplicates := dupIgnore;
-      AddLocalTokens(Result.TypeKey, names);
+      AddLocalTokens(Result.TypeKey, ATarget, names);
     end;
     Result.Tokens := names.ToStringArray;
   finally

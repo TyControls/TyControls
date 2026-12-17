@@ -41,6 +41,9 @@ type
       Protected so a guard can assert it against the box PaintItemContent actually drew --
       the two agreeing is the whole point of TyCheckBoxSlotRect. }
     function CheckZoneRect: TRect;
+    { The side of the check box in 96-ppi px: the theme's --checkbox-size, or the control's own
+      from StyleOverride. }
+    function CheckBoxSize: Integer; virtual;
     procedure PaintItemContent(P: TTyPainter; const ARowRect: TRect; AIndex: Integer;
       const AStyle: TTyStyleSet); override;
     function ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet; override;
@@ -88,20 +91,23 @@ type
   agreeing only because both happened to start from zero.
 
   APad is the scaled gap between the row edge and the box, and between the box and the text.
-  The square is the row height less a pad top and bottom, floored so a very short row still
-  gets something clickable. }
+  ASize is the side of the square in device px, the theme's --checkbox-size in this control
+  (#590: it used to be whatever the row left, so a tall row had a huge box). A row too short
+  for it makes it smaller -- the row height less a pad top and bottom, floored so a very short
+  row still gets something clickable -- and 0 asks for as much as the row has. }
 function TyCheckBoxSlotRect(const ARowRect: TRect; APad: Integer;
-  ARightToLeft: Boolean): TRect;
+  ARightToLeft: Boolean; ASize: Integer = 0): TRect;
 
 implementation
 
 function TyCheckBoxSlotRect(const ARowRect: TRect; APad: Integer;
-  ARightToLeft: Boolean): TRect;
+  ARightToLeft: Boolean; ASize: Integer = 0): TRect;
 var
   sz, rowH, boxTop: Integer;
 begin
   rowH := ARowRect.Bottom - ARowRect.Top;
   sz := rowH - 2 * APad;
+  if (ASize > 0) and (sz > ASize) then sz := ASize;
   if sz < 6 then sz := 6;
   boxTop := ARowRect.Top + (rowH - sz) div 2;
   if ARightToLeft then
@@ -246,6 +252,11 @@ begin
   end;
 end;
 
+function TTyCheckListBox.CheckBoxSize: Integer;
+begin
+  Result := StyleMetric('--checkbox-size', TyCheckBoxBox);
+end;
+
 function TTyCheckListBox.CheckZoneRect: TRect;
 var
   ppi, pad, sh, l, r: Integer;
@@ -261,7 +272,7 @@ begin
   pad := MulDiv(4, ppi, 96);
   sh  := MulDiv(ItemHeight, ppi, 96);
   RowContentBounds(ClientWidth, ppi, l, r);
-  slot := TyCheckBoxSlotRect(Rect(l, 0, r, sh), pad, RtlRowLayout);
+  slot := TyCheckBoxSlotRect(Rect(l, 0, r, sh), pad, RtlRowLayout, MulDiv(CheckBoxSize, ppi, 96));
   if RtlRowLayout then
     Result := Rect(slot.Left - pad, 0, ClientWidth, ClientHeight)
   else
@@ -279,7 +290,7 @@ var
 begin
   st := GetState(AIndex);
   pad := P.Scale(4);
-  boxR := TyCheckBoxSlotRect(ARowRect, pad, RtlRowLayout);
+  boxR := TyCheckBoxSlotRect(ARowRect, pad, RtlRowLayout, P.Scale(CheckBoxSize));
   // Checkbox chrome from the 'TyCheckBox' token. Both non-empty states resolve :active, so
   // a grayed box carries the same accent chrome as a checked one and differs by its glyph
   // -- which is how TTyCheckBox itself renders indeterminate.

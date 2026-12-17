@@ -40,6 +40,8 @@ type
     procedure Paint; override;
     { Per-row heights, for the same reason and by the same route. }
     function RowHeight(AIndex: Integer): Integer; override;
+    { The combo's --checkbox-size: its StyleOverride is the one a program can write. }
+    function CheckBoxSize: Integer; override;
   public
     { The twin of TTyComboPopupList.RenderWithOwnerDraw: canvas-taking, so a headless test
       can drive the whole post-composite dispatch into a bitmap. Paint needs a window. }
@@ -191,7 +193,7 @@ var
   combo: TTyCheckComboBox;
   st: TCheckBoxState;
   rowEnabled: Boolean;
-  pad, sz, boxTop: Integer;
+  pad: Integer;
   boxR, textR: TRect;
   states: TTyStateSet;
   ink: TTyColor;
@@ -216,10 +218,7 @@ begin
   rowEnabled := combo.RowEnabled(AIndex);
 
   pad := P.Scale(4);
-  sz := (ARowRect.Bottom - ARowRect.Top) - 2 * pad;
-  if sz < P.Scale(6) then sz := P.Scale(6);
-  boxTop := ARowRect.Top + ((ARowRect.Bottom - ARowRect.Top) - sz) div 2;
-  boxR := Rect(ARowRect.Left + pad, boxTop, ARowRect.Left + pad + sz, boxTop + sz);
+  boxR := TyCheckBoxSlotRect(ARowRect, pad, False, P.Scale(CheckBoxSize));
 
   { Box chrome from the shared 'TyCheckBox' token, exactly as TTyCheckListBox resolves it
     -- ticked AND grayed are both "engaged", so both take :active; a disabled row asks the
@@ -249,6 +248,14 @@ begin
     ARowRect.Right - P.Scale(AStyle.Padding.Right), ARowRect.Bottom);
   P.DrawText(textR, Items[AIndex], AStyle.FontName, ResolveFontSize(AStyle),
     AStyle.FontWeight, ink, taLeftJustify, tlCenter, True);
+end;
+
+function TTyCheckComboPopupList.CheckBoxSize: Integer;
+begin
+  if Owner is TTyCheckComboBox then
+    Result := TTyCheckComboBox(Owner).StyleMetric('--checkbox-size', TyCheckBoxBox)
+  else
+    Result := inherited CheckBoxSize;
 end;
 
 procedure TTyCheckComboPopupList.RenderWithOwnerDraw(ACanvas: TCanvas; const ARect: TRect;

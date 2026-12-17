@@ -20,6 +20,7 @@ type
     procedure GridIncludesPartsButNotThemeOnlyMetrics;
     procedure TabsOfferTheirLocalCloseButtonSettings;
     procedure APageHasNoRibbonTabsOfItsOwn;
+    procedure ListsWithCheckBoxesOfferTheirSize;
     procedure AKeyAloneGetsTheControlsReference;
     procedure EveryTokenAControlReadsIsOffered;
   end;
@@ -29,7 +30,8 @@ implementation
 uses
   tyControls.StyleModel, tyControls.Css.Catalog, tyControls.Controller, tyControls.Button,
   tyControls.Shape, tyControls.CharImage, tyControls.ShellTreeView, tyControls.ListGroupPanel,
-  tyControls.CheckBox,
+  tyControls.CheckBox, tyControls.ListBox, tyControls.ComboBox, tyControls.CheckListBox,
+  tyControls.CheckComboBox,
   tyControls.Grid, tyControls.PageControl, tyControls.Ribbon;
 
 type
@@ -174,6 +176,15 @@ begin
   AssertTrue(Has(ref.Properties, 'background'));
   AssertFalse(Has(ref.Properties, 'font-size'));
   AssertFalse(Has(ref.Tokens, '--tab-close-size'));
+end;
+
+{ #590. They have the style key of a plain list and a plain combo box, which have no check box. }
+procedure TStyleOverrideReferenceTest.ListsWithCheckBoxesOfferTheirSize;
+begin
+  AssertTrue('check list', Has(ReferenceFor(TTyCheckListBox.Create(nil)).Tokens, '--checkbox-size'));
+  AssertTrue('check combo', Has(ReferenceFor(TTyCheckComboBox.Create(nil)).Tokens, '--checkbox-size'));
+  AssertFalse('list', Has(ReferenceFor(TTyListBox.Create(nil)).Tokens, '--checkbox-size'));
+  AssertFalse('combo', Has(ReferenceFor(TTyComboBox.Create(nil)).Tokens, '--checkbox-size'));
 end;
 
 procedure TStyleOverrideReferenceTest.AKeyAloneGetsTheControlsReference;
@@ -327,18 +338,37 @@ begin
   end;
 end;
 
-{ The style keys of the controls a unit holds: 'Ty' and the unit's name, but for the units that
-  hold something else. Empty: not a control with a StyleOverride to edit (the dialogs). }
-function KeysOfUnit(const AUnit: string): TStringArray;
+type
+  TReferences = array of TTyOverrideReference;
+
+{ The references of the controls a unit holds: by the style key 'Ty' and the unit's name, but for
+  the units that hold something else, and by the control itself where its key is another
+  control's. Empty: not a control with a StyleOverride to edit (the dialogs). }
+function ReferencesOfUnit(const AUnit: string): TReferences;
 begin
   Result := nil;
   if Copy(AUnit, 1, 8) = 'Dialogs.' then Exit;
+  SetLength(Result, 1);
   case AUnit of
-    'TabStrip': Result := TStringArray.Create('TyTabSet', 'TyPageControl');
-    'Form':     Result := TStringArray.Create('TyTitleBar');
+    'TabStrip':
+      begin
+        SetLength(Result, 2);
+        Result[0] := TyOverrideReferenceForKey('TyTabSet');
+        Result[1] := TyOverrideReferenceForKey('TyPageControl');
+      end;
+    'Form':          Result[0] := TyOverrideReferenceForKey('TyTitleBar');
+    'CheckListBox':  Result[0] := ReferenceFor(TTyCheckListBox.Create(nil));
+    'CheckComboBox': Result[0] := ReferenceFor(TTyCheckComboBox.Create(nil));
   else
-    Result := TStringArray.Create('Ty' + AUnit);
+    Result[0] := TyOverrideReferenceForKey('Ty' + AUnit);
   end;
+end;
+
+{ A key the reference does not list gets the whole catalogue: that offers every token, and says
+  nothing about the control. }
+function IsListed(const ARef: TTyOverrideReference): Boolean;
+begin
+  Result := Length(ARef.Tokens) < Length(TyCatalogTokens);
 end;
 
 { #558. The lists in tyControls.Design.Css.Reference are written by hand, and the tests above
@@ -350,10 +380,10 @@ procedure TStyleOverrideReferenceTest.EveryTokenAControlReadsIsOffered;
 const
   Prefix = 'tyControls.';
 var
-  files, consts, reads, allKeys: TStringList;
+  files, consts, reads: TStringList;
   code: array of string;
   units: array of string;
-  keys: TStringArray;
+  refs, allRefs: TReferences;
   i, j, k, total: Integer;
   missing: string;
   offered: Boolean;
@@ -362,7 +392,7 @@ begin
   files := FindAllFiles(RepoRoot + 'source', Prefix + '*.pas', False);
   consts := TStringList.Create;
   reads := TStringList.Create;
-  allKeys := TStringList.Create;
+  allRefs := nil;
   s := TStringList.Create;
   missing := '';
   total := 0;
@@ -377,8 +407,9 @@ begin
       units[i] := ExtractFileName(files[i]);
       units[i] := Copy(units[i], Length(Prefix) + 1, Length(units[i]) - Length(Prefix) - 4);
       CollectTokenConsts(code[i], consts);
-      keys := KeysOfUnit(units[i]);
-      for k := 0 to High(keys) do allKeys.Add(keys[k]);
+      refs := ReferencesOfUnit(units[i]);
+      for k := 0 to High(refs) do
+        if IsListed(refs[k]) then Insert(refs[k], allRefs, Length(allRefs));
     end;
     for i := 0 to files.Count - 1 do
     begin
@@ -386,16 +417,16 @@ begin
       CollectTokenReads(code[i], consts, reads);
       Inc(total, reads.Count);
       if units[i] = 'Base' then
-        keys := allKeys.ToStringArray
+        refs := allRefs
       else
-        keys := KeysOfUnit(units[i]);
-      if Length(keys) = 0 then Continue;
+        refs := ReferencesOfUnit(units[i]);
+      if Length(refs) = 0 then Continue;
       for j := 0 to reads.Count - 1 do
       begin
         { Base: any control; a unit of its own: every control it holds. }
         offered := units[i] <> 'Base';
-        for k := 0 to High(keys) do
-          if Has(TyOverrideReferenceForKey(keys[k]).Tokens, reads[j]) then
+        for k := 0 to High(refs) do
+          if IsListed(refs[k]) and Has(refs[k].Tokens, reads[j]) then
           begin
             if units[i] = 'Base' then offered := True;
           end
@@ -403,7 +434,7 @@ begin
           begin
             offered := False;
             missing := missing + LineEnding + '  ' + units[i] + ' reads ' + reads[j] +
-              ', which the reference of ' + keys[k] + ' does not offer';
+              ', which the reference of ' + refs[k].TypeKey + ' does not offer';
           end;
         if (units[i] = 'Base') and not offered then
           missing := missing + LineEnding + '  Base reads ' + reads[j] +
@@ -416,7 +447,6 @@ begin
     AssertEquals('tokens a control reads and its reference does not offer:' + missing, '', missing);
   finally
     s.Free;
-    allKeys.Free;
     reads.Free;
     consts.Free;
     files.Free;

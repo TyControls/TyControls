@@ -259,7 +259,8 @@ length token it reads -- `--listview-*`, `--row-height` and `--scrollbar-size`; 
 §3.5; `TTyMemo`, for `--memo-tab-size`; `TTyTabSet` and `TTyPageControl`, for the close-button
 tokens of §3.8; `TTyToolBar`, for `--toolbar-icon-size` (§3.9); `TTyTrackBar`, for the three thumb
 tokens of §3.10; `TTyScrollBox` (and `TTyScrollPanel`), for `--scrollbox-bars` (§3.11); the grids,
-for their `--grid-*` tokens, the tree column's `--grid-tree-*` among them (§3.7). Other
+for their `--grid-*` tokens, the tree column's `--grid-tree-*` among them (§3.7); `TTyCheckListBox`
+and `TTyCheckComboBox`, for `--checkbox-size`. Other
 controls take the theme's values only, for now --
 except for `--over-parent-chrome` (§3.6), which every control reads.
 Versions before 3.0.4 ignore `--`
@@ -1719,7 +1720,7 @@ Engine-level limitations (each expanded in the sections above):
     `margin`/`gap` properties; control size and placement belong to `.lfm`/LCL), but the **intrinsic geometry** of some
     controls can be tuned with named length tokens in `:root`. Controls read them by name and fall back to built-in
     constants when unset (so goldens do not change):
-    - `--checkbox-size` / `--checkbox-gap` — check box indicator side length / gap to the caption (defaults 16 / 6);
+    - `--checkbox-size` / `--checkbox-gap` — check box indicator side length / gap to the caption (defaults 16 / 6); the boxes in the rows of `TTyCheckListBox` and of `TTyCheckComboBox`'s list take `--checkbox-size` too, and are smaller only in a row too short for it;
     - `--radio-size` / `--radio-gap` — the same for radio buttons (the dot scales proportionally with the box);
     - `--groupbox-caption-height` — the GroupBox top caption band height (default 16).
     - `--listview-text-margin` / `--listview-icon-gap` — where a list view's report row starts its

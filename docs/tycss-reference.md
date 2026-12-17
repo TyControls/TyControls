@@ -252,7 +252,8 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 `--treeview-margin`、`--treeview-icon-gap` 和 §3.5 的四个树线令牌;`TTyMemo` 的 `--memo-tab-size`;
 `TTyTabSet` 和 `TTyPageControl` 的关闭按钮令牌(§3.8);`TTyToolBar` 的 `--toolbar-icon-size`(§3.9);
 `TTyTrackBar` 的三个滑块令牌(§3.10);`TTyScrollBox`(含 `TTyScrollPanel`)的 `--scrollbox-bars`(§3.11);
-表格的 `--grid-*` 令牌,包括树形列的 `--grid-tree-*`(§3.7)。
+表格的 `--grid-*` 令牌,包括树形列的 `--grid-tree-*`(§3.7);
+`TTyCheckListBox` 和 `TTyCheckComboBox` 的 `--checkbox-size`。
 其他控件暂时只认主题里的值。另外,每个控件都认 §3.6 的 `--over-parent-chrome`。
 3.0.4 以前的版本会忽略控件 `StyleOverride` 里的 `--` 声明,用新版本保存的窗体在旧版本里照样能打开。
 
@@ -1672,7 +1673,7 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 15. **度量令牌(metric tokens,v3)**:虽然主题**不能**做通用布局(无 `width`/`height`/
     `margin`/`gap` 属性,控件尺寸与排布归 `.lfm`/LCL),但部分控件的**内在几何**可用
     `:root` 里的命名长度令牌调整,控件按名读取、未设时回退到内置常数(故 golden 不变):
-    - `--checkbox-size` / `--checkbox-gap` — 复选框指示框边长 / 与标题的间距(默认 16 / 6);
+    - `--checkbox-size` / `--checkbox-gap` — 复选框指示框边长 / 与标题的间距(默认 16 / 6);`TTyCheckListBox` 和 `TTyCheckComboBox` 列表里的方框也按 `--checkbox-size`,行太矮放不下时才缩小;
     - `--radio-size` / `--radio-gap` — 单选钮同上(圆点随框尺寸等比缩放);
     - `--groupbox-caption-height` — GroupBox 顶部标题带高度(默认 16)。
     - `--listview-text-margin` / `--listview-icon-gap` — 列表视图报表行内容的起点 / 图标与文字的
