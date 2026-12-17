@@ -2,7 +2,7 @@ unit test.memo.wrap;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Graphics, LCLType, LazUTF8,
+  Classes, SysUtils, Types, Controls, Graphics, LCLType, LazUTF8,
   BGRABitmap, BGRABitmapTypes, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base,
   tyControls.ScrollBar, tyControls.Memo;
@@ -35,6 +35,11 @@ type
     // SBWidth-feedback path in isolation (no prior convergence call), so the range
     // it leaves must already cover every settled (narrow-width) visual row.
     procedure ProbeForceHiddenThenUpdateOnce;
+    function ProbePrefixMeasures: Integer;
+    function ProbePrefixWidthAt(const ALine: string; ACol: Integer): Integer;
+    procedure ProbeWrapsKept(out ALines, AWidths: Integer);
+    function ProbeLineWidthsCalls: Integer;
+    procedure ProbeClick(X, Y: Integer);
   end;
 
   TTyMemoWrapTest = class(TTestCase)
@@ -49,6 +54,8 @@ type
     // True if any pixel in horizontal band [X0..X1] at row Y is "light" (all
     // channels above AThresh) — i.e. text glyphs painted there over a dark bg.
     function BandHasLightPixel(ABmp: TBGRABitmap; Y, X0, X1, AThresh: Integer): Boolean;
+    { The rows FMemo has are those of a memo that is given its text now. }
+    procedure AssertRowsAsFresh(const AMsg: string);
   protected
     procedure TearDown; override;
   published
@@ -60,6 +67,17 @@ type
     procedure TestFirstCreationScrollbarRangeCoversAllRows; // (e2)
     procedure TestWrapBreaksAtCJKNotEarlySpace;        // (f)
     procedure TestWrapKeepsCJKPunctuationOffTheEdges;  // (g) #339
+    // #592: widths are measured where a row can end, not at every character
+    procedure TestEveryRowIsAsLongAsItsWidthAllows;
+    procedure TestAWordWiderThanTheMemoIsCutAtEveryWidth;
+    procedure TestALongTextIsWrappedWithFewMeasurements;
+    procedure TestAnEditMeasuresItsOwnLineOnly;
+    procedure TestEditedRowsAreThoseOfTheTextSetAfresh;
+    procedure TestAnEditKeepsTheWidthsUpToItAndNoMore;
+    procedure TestAnotherFontWrapsAnew;
+    procedure TestAClickOnALongLineMeasuresLittle;
+    procedure TestWhatWasTypedOverIsForgotten;
+    procedure TestALargeTextKeepsABoundedNumberOfWidths;
   end;
 
 implementation
@@ -154,6 +172,32 @@ begin
     SB.Visible := False;           // pretend the bar was hidden going in
   InvalidateVisualRows;            // next build runs at the WIDE content width
   UpdateScrollBar;                 // single hidden->visible flip (the SBWidth path)
+end;
+
+function TTyMemoWrapProbe.ProbePrefixMeasures: Integer;
+begin
+  Result := FPrefixMeasures;
+end;
+
+function TTyMemoWrapProbe.ProbePrefixWidthAt(const ALine: string; ACol: Integer): Integer;
+begin
+  Result := PrefixWidthAt(ALine, ACol, 96);
+end;
+
+procedure TTyMemoWrapProbe.ProbeWrapsKept(out ALines, AWidths: Integer);
+begin
+  WrapsKept(ALines, AWidths);
+end;
+
+function TTyMemoWrapProbe.ProbeLineWidthsCalls: Integer;
+begin
+  Result := FMeasureLineWidthsCalls;
+end;
+
+procedure TTyMemoWrapProbe.ProbeClick(X, Y: Integer);
+begin
+  MouseDown(mbLeft, [ssLeft], X, Y);
+  MouseUp(mbLeft, [], X, Y);
 end;
 
 { TTyMemoWrapTest }
@@ -643,6 +687,338 @@ begin
   W := FMemo.ProbeMeasureLineWidths(Line, 96);
   Rows := FMemo.ProbeBuildVisualRows(W[5], 96);
   AssertEquals('plain CJK still breaks at the fit', 5, Rows[0].EndCol);
+end;
+
+const
+  { A font is named: the default one of a test run is monospaced on some systems, where a wrong
+    width is the same number as the right one. }
+  WrapCss = 'TyMemo { background:#FFFFFF; color:#000000; padding:0px; font-family:Arial; font-size:%dpx; }';
+  Prose = 'The quick brown fox jumps over the lazy dog, and 42 others WAVE To it from the far side of a wide river. ';
+
+{ #592. The row's end is found from a guess, so what is asked of it is what the widths say: the
+  row fits, and the word that follows would not have. }
+procedure TTyMemoWrapTest.TestEveryRowIsAsLongAsItsWidthAllows;
+var
+  line: string;
+  W: TTyIntArray;
+  rows: TTyVisualRowArray;
+  i, cw, size, next, n, checked: Integer;
+begin
+  checked := 0;
+  for size := 9 to 16 do
+  begin
+    SetUpMemo(Format(WrapCss, [size]), 300, 120);
+    FMemo.ProbeSetWordWrap(True);
+    line := Prose + Prose + Prose;
+    LoadLines([line]);
+    W := FMemo.ProbeMeasureLineWidths(line, 96);
+    n := UTF8Length(line);
+    for i := 0 to 12 do
+    begin
+      cw := 90 + i * 37;
+      { Not the memo that has every width cached: one that has to find them. }
+      FreeAndNil(FMemo);
+      FMemo := TTyMemoWrapProbe.Create(nil);
+      FMemo.Controller := FCtl;
+      FMemo.Font.PixelsPerInch := 96;
+      FMemo.ProbeSetWordWrap(True);
+      LoadLines([line]);
+      rows := FMemo.ProbeBuildVisualRows(cw, 96);
+      AssertEquals('the rows cover the line', n, rows[High(rows)].EndCol);
+      for next := 0 to High(rows) do
+      begin
+        AssertTrue(Format('%d px font, %d px: row %d fits', [size, cw, next]),
+          W[rows[next].EndCol] - W[rows[next].StartCol] <= cw);
+        if next = High(rows) then Break;
+        AssertEquals('the rows follow each other', rows[next].EndCol, rows[next + 1].StartCol);
+        { the next word, with the blank after it, which counts as the wrap counts it }
+        n := rows[next].EndCol;
+        while (n < Length(line)) and (line[n + 1] in ['A'..'Z', 'a'..'z', '0'..'9']) do Inc(n);
+        while (n < Length(line)) and not (line[n + 1] in ['A'..'Z', 'a'..'z', '0'..'9']) do Inc(n);
+        AssertTrue(Format('%d px font, %d px: the word after row %d does not fit', [size, cw, next]),
+          W[n] - W[rows[next].StartCol] > cw);
+        Inc(checked);
+      end;
+      n := UTF8Length(line);
+    end;
+    FreeAndNil(FMemo);
+    FreeAndNil(FCtl);
+  end;
+  AssertTrue('setup: there were rows to check', checked > 500);
+end;
+
+{ With no blank to break at, a row ends on the very character the width allows: a guess that is
+  one off, to either side, shows at once. }
+procedure TTyMemoWrapTest.TestAWordWiderThanTheMemoIsCutAtEveryWidth;
+var
+  line: string;
+  W: TTyIntArray;
+  rows: TTyVisualRowArray;
+  i, cw: Integer;
+begin
+  SetUpMemo(Format(WrapCss, [13]), 300, 120);
+  FMemo.ProbeSetWordWrap(True);
+  line := '';
+  for i := 1 to 12 do line := line + 'WAVEillmTofijMqwT' + IntToStr(i);
+  W := FMemo.ProbeMeasureLineWidths(line, 96);
+  { The widths are taken by another memo: this one would find them cached. }
+  FreeAndNil(FMemo);
+  FMemo := TTyMemoWrapProbe.Create(nil);
+  FMemo.Controller := FCtl;
+  FMemo.Font.PixelsPerInch := 96;
+  FMemo.ProbeSetWordWrap(True);
+  LoadLines([line]);
+  for cw := 60 to 260 do
+  begin
+    rows := FMemo.ProbeBuildVisualRows(cw, 96);
+    for i := 0 to High(rows) do
+    begin
+      AssertTrue(Format('%d px: row %d fits', [cw, i]),
+        W[rows[i].EndCol] - W[rows[i].StartCol] <= cw);
+      if i < High(rows) then
+        AssertTrue(Format('%d px: one character more in row %d does not', [cw, i]),
+          W[rows[i].EndCol + 1] - W[rows[i].StartCol] > cw);
+    end;
+  end;
+end;
+
+procedure TTyMemoWrapTest.TestALongTextIsWrappedWithFewMeasurements;
+var
+  L: TStringList;
+  i, rows: Integer;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 400, 200);
+  FMemo.ProbeSetWordWrap(True);
+  L := TStringList.Create;
+  try
+    for i := 1 to 60 do L.Add(IntToStr(i) + ' ' + Prose + Prose);
+    FMemo.Text := L.Text;
+  finally
+    L.Free;
+  end;
+  rows := FMemo.ProbeTotalVisualRows(96);
+  AssertTrue(Format('setup: the lines wrap (%d rows)', [rows]), rows > 180);
+  AssertEquals('no line had every prefix measured', 0, FMemo.ProbeLineWidthsCalls);
+  { 12 600 characters. Two layouts: without the scroll bar, and with it. }
+  AssertTrue(Format('%d measurements for %d rows', [FMemo.ProbePrefixMeasures, rows]),
+    FMemo.ProbePrefixMeasures < rows * 12);
+end;
+
+procedure TTyMemoWrapTest.AssertRowsAsFresh(const AMsg: string);
+var
+  fresh: TTyMemoWrapProbe;
+  a, b: TTyVisualRowArray;
+  i: Integer;
+begin
+  fresh := TTyMemoWrapProbe.Create(nil);
+  try
+    fresh.Controller := FCtl;
+    fresh.StyleOverride := FMemo.StyleOverride;
+    fresh.Font.PixelsPerInch := 96;
+    fresh.ProbeSetWordWrap(True);
+    fresh.Text := FMemo.Text;
+    a := fresh.ProbeBuildVisualRows(250, 96);
+    b := FMemo.ProbeBuildVisualRows(250, 96);
+    AssertEquals(AMsg + ': rows', Length(a), Length(b));
+    for i := 0 to High(a) do
+    begin
+      AssertEquals(AMsg + ': line of row ' + IntToStr(i), a[i].Line, b[i].Line);
+      AssertEquals(AMsg + ': start of row ' + IntToStr(i), a[i].StartCol, b[i].StartCol);
+      AssertEquals(AMsg + ': end of row ' + IntToStr(i), a[i].EndCol, b[i].EndCol);
+    end;
+  finally
+    fresh.Free;
+  end;
+end;
+
+procedure TTyMemoWrapTest.TestAnEditMeasuresItsOwnLineOnly;
+var
+  L: TStringList;
+  i, before: Integer;
+  long: string;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 400, 200);
+  FMemo.ProbeSetWordWrap(True);
+  L := TStringList.Create;
+  try
+    { more lines than any of the width caches holds }
+    for i := 1 to 1500 do L.Add(IntToStr(i) + ' ' + Prose);
+    FMemo.Text := L.Text;
+  finally
+    L.Free;
+  end;
+  FMemo.ProbeTotalVisualRows(96);
+  FMemo.SetCaret(700, 60);
+  FMemo.ProbeTotalVisualRows(96);
+  before := FMemo.ProbePrefixMeasures;
+  FMemo.InjectChar('x');
+  FMemo.ProbeTotalVisualRows(96);
+  AssertTrue(Format('a key took %d measurements', [FMemo.ProbePrefixMeasures - before]),
+    FMemo.ProbePrefixMeasures - before <= 16);
+  AssertTrue('and was typed', Pos('x', FMemo.Lines[700]) > 0);
+
+  { A long paragraph, typed at its end: the rows before the edit are known. }
+  long := '';
+  for i := 1 to 20 do long := long + Prose;
+  LoadLines([long]);
+  i := FMemo.ProbeTotalVisualRows(96);
+  AssertTrue('setup: many rows', i > 30);
+  FMemo.SetCaret(0, Length(long));
+  FMemo.ProbeTotalVisualRows(96);
+  before := FMemo.ProbePrefixMeasures;
+  FMemo.InjectChar('y');
+  FMemo.ProbeTotalVisualRows(96);
+  AssertTrue(Format('a key at the end of %d rows took %d measurements', [i,
+    FMemo.ProbePrefixMeasures - before]), FMemo.ProbePrefixMeasures - before <= 16);
+end;
+
+procedure TTyMemoWrapTest.TestEditedRowsAreThoseOfTheTextSetAfresh;
+var
+  i: Integer;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 250, 200);
+  FMemo.ProbeSetWordWrap(True);
+  LoadLines([Prose + Prose, '漢字かな交じり文、テスト。ABC漢字DEF' + Prose, Prose]);
+  FMemo.ProbeBuildVisualRows(250, 96);
+  for i := 0 to 11 do
+  begin
+    FMemo.SetCaret(i mod 3, 12 + 7 * i);
+    if i mod 4 = 3 then FMemo.InjectBackspace else FMemo.InjectChar('é');
+    AssertRowsAsFresh('edit ' + IntToStr(i));
+  end;
+  FMemo.SetCaret(1, 20);
+  FMemo.InjectKey(VK_RETURN, []);
+  AssertEquals('setup: a line more', 4, FMemo.Lines.Count);
+  AssertRowsAsFresh('a line split');
+  FMemo.SetCaret(1, 0);
+  FMemo.InjectBackspace;
+  AssertRowsAsFresh('two lines joined');
+end;
+
+procedure TTyMemoWrapTest.TestAnEditKeepsTheWidthsUpToItAndNoMore;
+var
+  line: string;
+  W: TTyIntArray;
+  i: Integer;
+  other: TTyMemoWrapProbe;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 250, 200);
+  FMemo.ProbeSetWordWrap(True);
+  LoadLines([Prose]);
+  FMemo.ProbeTotalVisualRows(96);
+  for i := 0 to Length(Prose) do FMemo.ProbePrefixWidthAt(Prose, i);   // all known
+  FMemo.SetCaret(0, 10);
+  FMemo.InjectChar('W');
+  FMemo.ProbeTotalVisualRows(96);
+  line := FMemo.Lines[0];
+  AssertEquals('setup: typed', Length(Prose) + 1, Length(line));
+  other := TTyMemoWrapProbe.Create(nil);
+  try
+    other.Controller := FCtl;
+    other.Font.PixelsPerInch := 96;
+    W := other.ProbeMeasureLineWidths(line, 96);
+  finally
+    other.Free;
+  end;
+  for i := 0 to High(W) do
+    AssertEquals('column ' + IntToStr(i), W[i], FMemo.ProbePrefixWidthAt(line, i));
+end;
+
+procedure TTyMemoWrapTest.TestAnotherFontWrapsAnew;
+var
+  was: Integer;
+begin
+  SetUpMemo(Format(WrapCss, [12]), 250, 200);
+  FMemo.ProbeSetWordWrap(True);
+  LoadLines([Prose + Prose, 'short', Prose]);
+  was := Length(FMemo.ProbeBuildVisualRows(250, 96));
+  FMemo.StyleOverride := 'font-size: 24px;';
+  AssertTrue('a larger font takes more rows', Length(FMemo.ProbeBuildVisualRows(250, 96)) > was);
+  AssertRowsAsFresh('24 px');
+  FMemo.StyleOverride := '';
+  AssertEquals('and back', was, Length(FMemo.ProbeBuildVisualRows(250, 96)));
+  AssertRowsAsFresh('12 px');
+end;
+
+procedure TTyMemoWrapTest.TestAClickOnALongLineMeasuresLittle;
+var
+  line: string;
+  W: TTyIntArray;
+  i, x, want, before: Integer;
+  clicked: array[0..9] of Integer;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 400, 100);
+  line := '';
+  for i := 1 to 20 do line := line + Prose;
+  LoadLines([line]);
+  before := FMemo.ProbePrefixMeasures;
+  for i := 0 to 9 do
+  begin
+    FMemo.ProbeClick(3 + i * 37, 5);
+    clicked[i] := FMemo.CaretCol;
+  end;
+  AssertEquals('not every prefix', 0, FMemo.ProbeLineWidthsCalls);
+  AssertTrue(Format('%d measurements for ten clicks', [FMemo.ProbePrefixMeasures - before]),
+    FMemo.ProbePrefixMeasures - before < 600);
+  { the column whose boundary is nearest, by all the widths }
+  W := FMemo.ProbeMeasureLineWidths(line, 96);
+  for i := 0 to 9 do
+  begin
+    x := 3 + i * 37;
+    want := 0;
+    while (want < High(W)) and (x > (W[want] + W[want + 1]) div 2) do Inc(want);
+    AssertEquals('click at ' + IntToStr(x), want, clicked[i]);
+  end;
+end;
+
+{ The blank lines have no wrap of their own: counted as if they had, they would let as many
+  texts of the edited line pile up. }
+procedure TTyMemoWrapTest.TestWhatWasTypedOverIsForgotten;
+var
+  L: TStringList;
+  i, lines, widths: Integer;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 250, 200);
+  FMemo.ProbeSetWordWrap(True);
+  L := TStringList.Create;
+  try
+    L.Add(Prose);
+    for i := 1 to 400 do L.Add('');
+    FMemo.Text := L.Text;
+  finally
+    L.Free;
+  end;
+  for i := 1 to 200 do
+  begin
+    FMemo.SetCaret(0, 10);
+    FMemo.InjectChar('x');
+    FMemo.ProbeTotalVisualRows(96);
+  end;
+  FMemo.ProbeWrapsKept(lines, widths);
+  AssertTrue(Format('%d texts kept for one line', [lines]), lines <= 70);
+end;
+
+procedure TTyMemoWrapTest.TestALargeTextKeepsABoundedNumberOfWidths;
+var
+  L: TStringList;
+  i, lines, widths, rows: Integer;
+begin
+  SetUpMemo(Format(WrapCss, [14]), 20000, 200);
+  FMemo.ProbeSetWordWrap(True);
+  L := TStringList.Create;
+  try
+    { One row to a line, so that it is the keeping that is tested, not the speed. }
+    for i := 1 to 1300 do L.Add(IntToStr(i) + StringOfChar('i', 1000));
+    FMemo.Lines := L;
+  finally
+    L.Free;
+  end;
+  rows := Length(FMemo.ProbeBuildVisualRows(19000, 96));
+  AssertEquals('setup: a row to a line', 1300, rows);
+  FMemo.ProbeWrapsKept(lines, widths);
+  AssertEquals('every line knows its rows', 1300, lines);
+  AssertTrue(Format('%d widths kept', [widths]), (widths > 900000) and (widths < 1100000));
+  AssertEquals('and the same rows again', rows, Length(FMemo.ProbeBuildVisualRows(19000, 96)));
 end;
 
 initialization
