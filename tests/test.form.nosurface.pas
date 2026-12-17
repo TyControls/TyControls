@@ -30,6 +30,9 @@ type
     FCtl: TObject;
     procedure Pump;
     function NewForm(AShadow, ASurface: Boolean; ACss: string = ''): TObject;
+    {$IFDEF LCLGTK3}
+    procedure CheckWaylandModal(APreallocate: Boolean);
+    {$ENDIF}
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -44,6 +47,8 @@ type
     {$IFDEF LCLGTK3}
     procedure TestGtk3ResizeZonesFollowWindowState;
     procedure TestGtk3SavesMovedWindowPositionOnMaximize;
+    procedure TestWaylandModalIsAMovableToplevel;
+    procedure TestWaylandModalWithAnExistingPopupHandle;
     {$ENDIF}
     procedure TestPlacedControlKeepsItsOffsetFromTitleBar;
     procedure TestTheSolidBackgroundPicturesAreTheSame;
@@ -69,6 +74,11 @@ type
   public
     Host: TWinControl;     // the form, or its Surface
     Panel: TTyPanel;       // a windowed child aligned alClient
+    {$IFDEF LCLGTK3}
+    WasToplevel, WasModal, HadParent, HadDecoration: Boolean;
+    procedure ModalShown(Sender: TObject);
+    procedure InspectModal(Data: PtrInt);
+    {$ENDIF}
     function Zone: Integer;
   end;
 
@@ -162,6 +172,62 @@ begin
 end;
 
 {$IFDEF LCLGTK3}
+procedure TNsForm.ModalShown(Sender: TObject);
+begin
+  Application.QueueAsyncCall(@InspectModal, 0);
+end;
+
+procedure TNsForm.InspectModal(Data: PtrInt);
+var
+  w: PGtkWindow;
+begin
+  { OnShow runs before ShowHide. Inspect the mapped window inside the modal loop. }
+  w := PGtkWindow(TGtk3Widget(Handle).Widget);
+  WasToplevel := gtk_widget_get_mapped(PGtkWidget(w))
+    and (gtk_window_get_window_type(w) = GTK_WINDOW_TOPLEVEL);
+  WasModal := gtk_window_get_modal(w);
+  HadParent := gtk_window_get_transient_for(w) = PGtkWindow(TGtk3Widget(TNsForm(Owner).Handle).Widget);
+  HadDecoration := gtk_window_get_decorated(w);
+  ModalResult := mrOK;
+end;
+
+procedure TFormNoSurfaceTest.CheckWaylandModal(APreallocate: Boolean);
+var
+  host, dlg: TNsForm;
+begin
+  if not TyIsGtk3Wayland then Exit;
+  host := TNsForm(NewForm(True, False));
+  dlg := TNsForm.CreateNew(host);
+  try
+    dlg.SetBounds(0, 0, 240, 120);
+    if APreallocate then
+    begin
+      dlg.PopupMode := pmExplicit;
+      dlg.PopupParent := host;
+      dlg.HandleNeeded;
+    end;
+    dlg.OnShow := @dlg.ModalShown;
+    AssertEquals('normal modal result', Ord(mrOK), dlg.ShowModal);
+    AssertTrue('a popup cannot request xdg_toplevel.move', dlg.WasToplevel);
+    AssertTrue('the dialog remains modal', dlg.WasModal);
+    AssertTrue('the dialog stays attached to its parent', dlg.HadParent);
+    AssertFalse('only the TyControls title bar', dlg.HadDecoration);
+    AssertTrue('the LCL border style is unchanged', TCustomForm(dlg).BorderStyle = bsNone);
+  finally
+    dlg.Free;
+  end;
+end;
+
+procedure TFormNoSurfaceTest.TestWaylandModalIsAMovableToplevel;
+begin
+  CheckWaylandModal(False);
+end;
+
+procedure TFormNoSurfaceTest.TestWaylandModalWithAnExistingPopupHandle;
+begin
+  CheckWaylandModal(True);
+end;
+
 procedure TFormNoSurfaceTest.TestGtk3ResizeZonesFollowWindowState;
 var
   f: TNsForm;

@@ -911,6 +911,7 @@ end;
 
 procedure TTyForm.UpdateShowing;
 begin
+  TyPrepareModalWindow(Self);
   inherited UpdateShowing;
   QueueEmbeddedCheck;
 end;

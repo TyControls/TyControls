@@ -98,10 +98,11 @@ procedure TyNcApplyResize(AForm: TCustomForm; AResizable: Boolean;
   AModel: TTyNcFrameModel; ACaption, AZoneInClient: Boolean);
 procedure TyNcBeginTopResize(AForm: TCustomForm);
 procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
-{ #313: register what makes TTyForm's LCL Width / Height its visible window on Win32 (a widgetset
-  class of its own and the read side of its size). Called from TTyForm.WSRegisterClass with
-  TTyForm. No-op off Win32. }
+{ TTyForm's widgetset class handles the visible size on Win32 (#313) and keeps
+  modal forms movable on GTK3/Wayland. }
 procedure TyRegisterFormWidgetset(AClass: TComponentClass);
+{ Before mapping a form, give its widgetset a chance to prepare a modal handle. }
+procedure TyPrepareModalWindow(AForm: TCustomForm); inline;
 { #313. The part of AForm's window left of and above its visible rect: Left / Top are window
   coordinates, Width / Height the visible size. (0, 0) on every widgetset but Win32, and there for
   every frame model but top-only. }
@@ -518,6 +519,12 @@ end;
 procedure TyRegisterFormWidgetset(AClass: TComponentClass);
 begin
   {$IFDEF LCLWin32} TyWin32RegisterForm(AClass); {$ENDIF}
+  {$IFDEF LCLGTK3} TyGtk3RegisterForm(AClass); {$ENDIF}
+end;
+
+procedure TyPrepareModalWindow(AForm: TCustomForm);
+begin
+  {$IFDEF LCLGTK3} TyGtk3PrepareModalWindow(AForm); {$ENDIF}
 end;
 
 function TyFormInvisibleLeftTop(AForm: TCustomForm): TPoint;
