@@ -97,6 +97,7 @@ procedure TyNcApplyResize(AForm: TCustomForm; AResizable: Boolean;
   ABorderZone, ACaptionHeight: Integer; AMaximized, AAllowMaximize: Boolean;
   AModel: TTyNcFrameModel; ACaption, AZoneInClient: Boolean);
 procedure TyNcBeginTopResize(AForm: TCustomForm);
+procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
 { #313: register what makes TTyForm's LCL Width / Height its visible window on Win32 (a widgetset
   class of its own and the read side of its size). Called from TTyForm.WSRegisterClass with
   TTyForm. No-op off Win32. }
@@ -507,6 +508,11 @@ end;
 procedure TyNcBeginTopResize(AForm: TCustomForm);
 begin
   {$IFDEF LCLWin32} TyWin32BeginTopResize(AForm); {$ENDIF}
+end;
+
+procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
+begin
+  {$IFDEF LCLGTK3} TyGtk3RegisterCustomControl(AClass); {$ENDIF}
 end;
 
 procedure TyRegisterFormWidgetset(AClass: TComponentClass);

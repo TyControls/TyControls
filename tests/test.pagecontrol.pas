@@ -38,6 +38,9 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    {$IFDEF LCLGTK3}
+    procedure TestX11NativePagePresentsOneFrame;
+    {$ENDIF}
     procedure TestAddPageParentedAndOwnedByForm;
     procedure TestFirstPageAutoSelected;
     procedure TestShowControlActivatesThePage;
@@ -73,6 +76,9 @@ type
 implementation
 
 uses
+  {$IFDEF LCLGTK3}
+  LazGtk3, LazGdk3, LazGObject2, LazGLib2, LazCairo1, gtk3widgets,
+  {$ENDIF}
   tyControls.BuiltinThemes;
 
 const
@@ -126,6 +132,70 @@ procedure TPageControlTest.TearDown;
 begin
   FForm.Free;
 end;
+
+{$IFDEF LCLGTK3}
+type
+  PPageProbe = ^TPageProbe;
+  TPageProbe = record
+    Paints: Integer;
+    Buffered: Boolean;
+  end;
+
+function ProbePageDraw(Widget: PGtkWidget; Cr: Pcairo_t; Data: gpointer): gboolean; cdecl;
+var
+  probe: PPageProbe;
+begin
+  probe := PPageProbe(Data);
+  Inc(probe^.Paints);
+  { The page must still be painting into the parent's offscreen group.
+    Sampling the X11 window itself would depend on visibility and WM timing. }
+  probe^.Buffered := cairo_get_group_target(Cr) <> cairo_get_target(Cr);
+  Result := False;
+end;
+
+procedure TPageControlTest.TestX11NativePagePresentsOneFrame;
+var
+  display: PGdkDisplay;
+  page: TTyTabSheet;
+  window: PGdkWindow;
+  host, child: PGtkWidget;
+  clip: Pcairo_region_t;
+  frame: PGdkDrawingContext;
+  probe: TPageProbe;
+  handler: gulong;
+begin
+  display := gdk_display_get_default;
+  if (display = nil) or (g_type_name(PGTypeInstance(display)^.g_class^.g_type) <> 'GdkX11Display') then Exit;
+  page := FPC.AddPage('A');
+  FPC.AddPage('B');
+  FForm.Show;
+  Application.ProcessMessages;
+  gtk_container_check_resize(PGtkContainer(TGtk3Widget(FForm.Handle).Widget));
+  host := TGtk3Widget(FPC.Handle).PaintWidget;
+  window := gtk_widget_get_window(host);
+  child := TGtk3Widget(page.Handle).PaintWidget;
+  { Reproduce the native child window created by XIM without requiring an IM server. }
+  AssertTrue('native page control', gdk_window_ensure_native(window));
+  probe := Default(TPageProbe);
+  handler := g_signal_connect_data(PGObject(child), 'draw', TGCallback(@ProbePageDraw),
+    @probe, nil, [G_CONNECT_AFTER]);
+  clip := gdk_window_get_clip_region(window);
+  try
+    { Drive one frame synchronously, independent of the compositor's clock. }
+    frame := gdk_window_begin_draw_frame(window, clip);
+    try
+      gtk_widget_draw(host, gdk_drawing_context_get_cairo_context(frame));
+    finally
+      gdk_window_end_draw_frame(window, frame);
+    end;
+    AssertEquals('one child paint per frame', 1, probe.Paints);
+    AssertTrue('the page is buffered along with the tab strip', probe.Buffered);
+  finally
+    cairo_region_destroy(clip);
+    g_signal_handler_disconnect(PGObject(child), handler);
+  end;
+end;
+{$ENDIF}
 
 procedure TPageControlTest.TestAddPageParentedAndOwnedByForm;
 var

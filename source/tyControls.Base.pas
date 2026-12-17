@@ -630,6 +630,7 @@ type
       hands its remaining clear a colour to work with, ONCE per theme change. }
     procedure RefreshGtk3EraseColor;
     {$ENDIF}
+    class procedure WSRegisterClass; override;
     { 这个子控件在自己的矩形上**替父控件画了一截框**(边框、焦点环、父控件的底色)。
       答 True 的子控件在父控件 Invalidate 时跟着重画 —— 父控件的框变了(获得焦点出了焦点环、
       悬停换了边框色、禁用、换 StyleClass),而窗口化子控件那块矩形父控件自己画不进去,
@@ -3850,6 +3851,12 @@ begin
   finally
     FRefittingStyle := False;
   end;
+end;
+
+class procedure TTyCustomControl.WSRegisterClass;
+begin
+  inherited WSRegisterClass;
+  TyRegisterCustomControlWidgetset(TTyCustomControl);
 end;
 
 {$IFDEF LCLGTK3}

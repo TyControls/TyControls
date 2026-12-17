@@ -18,6 +18,8 @@ procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   const ADst: TRect; AOpaque: Boolean); overload;
 function TyGtk3UnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;
 
+procedure TyGtk3RegisterCustomControl(AClass: TComponentClass);
+
 { Begin a WM-driven interactive move of AForm's window (mouse-DOWN, button held). Returns True when
   the system move started -- the caller must NOT then reposition by hand. }
 function TyGtk3StartSystemMove(AForm: TCustomForm): Boolean;
@@ -68,7 +70,7 @@ implementation
 {$IFDEF LCLGTK3}
 uses
   SysUtils, Math, LCLMessageGlue, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
-  gtk3int, gtk3procs, gtk3widgets, gtk3objects,
+  LCLType, WSLCLClasses, gtk3int, gtk3procs, gtk3widgets, gtk3objects, gtk3wscontrols,
   tyControls.PlatformWS;   // implementation-section cycle, legal
 
 procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
@@ -147,6 +149,68 @@ begin
   Result := (d <> nil)
     and (CompareText(g_type_name(PGTypeInstance(d)^.g_class^.g_type), 'GdkWaylandDisplay') = 0);
   {$ENDIF}
+end;
+
+type
+  TTyGtk3Handle = {$IF DECLARED(TLCLHandle)}TLCLHandle{$ELSE}TLCLIntfHandle{$ENDIF};
+
+  { An XID request (e.g. from XIM on focus) can turn a layout into a native
+    X11 child window. GDK buffers toplevel frames only, so the parent's
+    background can become visible before GTK paints its pages or scrollbars. }
+  TTyGtk3CustomControl = class(TGtk3CustomControl)
+  public
+    function GtkEventPaint(Sender: PGtkWidget; AContext: Pcairo_t): Boolean; override; cdecl;
+  end;
+  TTyGtk3WSCustomControl = class(TGtk3WSCustomControl)
+  published
+    class function CreateHandle(const AWinControl: TWinControl;
+      const AParams: TCreateParams): TTyGtk3Handle; override;
+  end;
+
+function TTyGtk3CustomControl.GtkEventPaint(Sender: PGtkWidget; AContext: Pcairo_t): Boolean; cdecl;
+var
+  win: PGdkWindow;
+  frame: PGdkDrawingContext;
+  handled: gboolean;
+begin
+  win := gtk_widget_get_window(Sender);
+  frame := gdk_cairo_get_drawing_context(AContext);
+  if (frame = nil) or (win = nil) or (gdk_drawing_context_get_window(frame) <> win)
+    or not gdk_window_has_native(win) or (gdk_window_get_window_type(win) <> GDK_WINDOW_CHILD)
+    or (cairo_get_group_target(AContext) <> cairo_get_target(AContext)) then
+    Exit(inherited GtkEventPaint(Sender, AContext));
+
+  { LCL paints before GTK dispatches draw to the children. Run the whole
+    signal in a clipped group on the original drawing context so GTK still
+    filters native descendants. The changed group target sends the inner
+    call to inherited. Consume the outer signal to avoid painting twice. }
+  cairo_push_group(AContext);
+  if cairo_status(AContext) <> CAIRO_STATUS_SUCCESS then Exit(False);
+  try
+    handled := False;
+    g_signal_emit_by_name(PGObject(Sender), 'draw', [AContext, @handled]);
+  finally
+    cairo_pop_group_to_source(AContext);
+  end;
+  cairo_paint(AContext);
+  Result := True;
+end;
+
+class function TTyGtk3WSCustomControl.CreateHandle(const AWinControl: TWinControl;
+  const AParams: TCreateParams): TTyGtk3Handle;
+begin
+  if csDesigning in AWinControl.ComponentState then
+    Exit(inherited CreateHandle(AWinControl, AParams));
+  Result := TTyGtk3Handle(TTyGtk3CustomControl.Create(AWinControl, AParams));
+end;
+
+procedure TyGtk3RegisterCustomControl(AClass: TComponentClass);
+var
+  display: PGdkDisplay;
+begin
+  display := gdk_display_get_default;
+  if (display <> nil) and (g_type_name(PGTypeInstance(display)^.g_class^.g_type) = 'GdkX11Display') then
+    RegisterWSComponent(AClass, TTyGtk3WSCustomControl);
 end;
 
 function TyGtk3StartSystemMove(AForm: TCustomForm): Boolean;
