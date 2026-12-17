@@ -121,6 +121,7 @@ uses
   test.listbox.virtual,
   test.listbox.columns,
   test.checklistbox.headers,
+  test.checklistbox.boxsize,
   test.listbox.review,
   test.form.colorkey,
   test.form.captionstyle,

@@ -74,10 +74,13 @@ type
       Protected so a guard can assert it against the box PaintItemContent actually drew --
       the two agreeing is the whole point of TyCheckBoxSlotRect. }
     function CheckZoneRect: TRect;
+    { The side of the check box in 96-ppi px: the theme's --checkbox-size, or the control's own
+      from StyleOverride. }
+    function CheckBoxSize: Integer; virtual;
     { The same zone for one row, measured on that row's own rect -- the one the click is
       tested against. It is CheckZoneRect's band cut to the row where every row has the one
-      height in one column; a row that is taller (lbOwnerDrawVariable) has a larger square,
-      and with Columns each cell has a check box of its own. }
+      height in one column; a row too short for the box (lbOwnerDrawVariable) has a smaller
+      one, and with Columns each cell has a check box of its own. }
     function CheckZoneRectOf(ARow: Integer): TRect;
     { The look of a header row in AStates: the theme's TyCheckListHeader, with the control's
       own HeaderColor / HeaderBackgroundColor over it. }
@@ -236,10 +239,12 @@ type
   agreeing only because both happened to start from zero.
 
   APad is the scaled gap between the row edge and the box, and between the box and the text.
-  The square is the row height less a pad top and bottom, floored so a very short row still
-  gets something clickable. }
+  ASize is the side of the square in device px, the theme's --checkbox-size in this control
+  (#590: it used to be whatever the row left, so a tall row had a huge box). A row too short
+  for it makes it smaller -- the row height less a pad top and bottom, floored so a very short
+  row still gets something clickable -- and 0 asks for as much as the row has. }
 function TyCheckBoxSlotRect(const ARowRect: TRect; APad: Integer;
-  ARightToLeft: Boolean): TRect;
+  ARightToLeft: Boolean; ASize: Integer = 0): TRect;
 
 const
   { The header rows' ink and band: the theme sets them on :root and TyCheckListHeader reads
@@ -253,12 +258,13 @@ uses
   TypInfo, tyControls.Css.Parser;   // TyOverrideWith -- HeaderColor / HeaderBackgroundColor write StyleOverride
 
 function TyCheckBoxSlotRect(const ARowRect: TRect; APad: Integer;
-  ARightToLeft: Boolean): TRect;
+  ARightToLeft: Boolean; ASize: Integer = 0): TRect;
 var
   sz, rowH, boxTop: Integer;
 begin
   rowH := ARowRect.Bottom - ARowRect.Top;
   sz := rowH - 2 * APad;
+  if (ASize > 0) and (sz > ASize) then sz := ASize;
   if sz < 6 then sz := 6;
   boxTop := ARowRect.Top + (rowH - sz) div 2;
   if ARightToLeft then
@@ -659,6 +665,11 @@ begin
   Result := False;   // the checks live in Items; see the class comment
 end;
 
+function TTyCustomCheckListBox.CheckBoxSize: Integer;
+begin
+  Result := StyleMetric('--checkbox-size', TyCheckBoxBox);
+end;
+
 function TTyCustomCheckListBox.CheckZoneRect: TRect;
 var
   ppi, pad, sh, l, r: Integer;
@@ -674,7 +685,7 @@ begin
   pad := MulDiv(4, ppi, 96);
   sh  := MulDiv(ItemHeight, ppi, 96);
   RowContentBounds(ClientWidth, ppi, l, r);
-  slot := TyCheckBoxSlotRect(Rect(l, 0, r, sh), pad, RtlRowLayout);
+  slot := TyCheckBoxSlotRect(Rect(l, 0, r, sh), pad, RtlRowLayout, MulDiv(CheckBoxSize, ppi, 96));
   if RtlRowLayout then
     Result := Rect(slot.Left - pad, 0, ClientWidth, ClientHeight)
   else
@@ -694,7 +705,8 @@ begin
     cell. }
   pad := MulDiv(4, Font.PixelsPerInch, 96);
   cell := ItemContentRect(ARow);
-  slot := TyCheckBoxSlotRect(cell, pad, RtlRowLayout);
+  slot := TyCheckBoxSlotRect(cell, pad, RtlRowLayout,
+    MulDiv(CheckBoxSize, Font.PixelsPerInch, 96));
   if RtlRowLayout then
   begin
     Result := Rect(slot.Left - pad, cell.Top, cell.Right, cell.Bottom);
@@ -737,7 +749,7 @@ begin
   end;
   st := GetState(AIndex);
   pad := P.Scale(4);
-  boxR := TyCheckBoxSlotRect(ARowRect, pad, RtlRowLayout);
+  boxR := TyCheckBoxSlotRect(ARowRect, pad, RtlRowLayout, P.Scale(CheckBoxSize));
   // Checkbox chrome from the 'TyCheckBox' token. Both non-empty states resolve :active, so
   // a grayed box carries the same accent chrome as a checked one and differs by its glyph
   // -- which is how TTyCheckBox itself renders indeterminate.

@@ -265,7 +265,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 `--toolbar-indeterminate-opacity`;
 `TTyColorPalette` 的五个 `--colorpalette-*` 令牌;`TTyFlowPanel` 的 `--flowpanel-spacing`、`TTyStackPanel` 的 `--stackpanel-spacing`(两个面板的 `Spacing` 属性就是读写它);表格的 `--grid-*` 令牌,包括树形列的 `--grid-tree-*`(§3.7);
 `TTyHeaderControl` 的 `--headercontrol-icon-size`、`--headercontrol-icon-gap`,以及它读来画分节复选框的
-`--checkbox-size`、`--checkbox-gap`;
+`--checkbox-size`、`--checkbox-gap`;`TTyCheckListBox` 和 `TTyCheckComboBox` 的 `--checkbox-size`;
 `TTyNavigationView` 的 `--navview-*` 尺寸令牌和 `--navview-selection-style`;`TTySplitView` 的 `--splitview-animation-duration`。
 其他控件暂时只认主题里的值。另外,每个控件都认 §3.6 的 `--over-parent-chrome`。
 3.0.4 以前的版本会忽略控件 `StyleOverride` 里的 `--` 声明,用新版本保存的窗体在旧版本里照样能打开。
@@ -2069,7 +2069,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 15. **度量令牌(metric tokens,v3)**:虽然主题**不能**做通用布局(无 `width`/`height`/
     `margin`/`gap` 属性,控件尺寸与排布归 `.lfm`/LCL),但部分控件的**内在几何**可用
     `:root` 里的命名长度令牌调整,控件按名读取、未设时回退到内置常数(故 golden 不变):
-    - `--checkbox-size` / `--checkbox-gap` — 复选框指示框边长 / 与标题的间距(默认 16 / 6);
+    - `--checkbox-size` / `--checkbox-gap` — 复选框指示框边长 / 与标题的间距(默认 16 / 6);`TTyCheckListBox` 和 `TTyCheckComboBox` 列表里的方框也按 `--checkbox-size`,行太矮放不下时才缩小;
     - `--radio-size` / `--radio-gap` — 单选钮同上(圆点随框尺寸等比缩放);
     - `--groupbox-caption-height` — GroupBox 顶部标题带高度(默认 16)。
     - `--calendar-month-gap` / `--calendar-mark-size` — 日历并排几个月时月与月的间距 / 标记日圆点的直径(默认 12 / 4)。
