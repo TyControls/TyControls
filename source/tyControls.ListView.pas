@@ -1224,7 +1224,7 @@ type
 implementation
 
 uses
-  LazUTF8, LCLIntf, Forms, LCLVersion;
+  LazUTF8, LCLIntf, Forms, LCLVersion, tyControls.PlatformWS;
 
 const
   { Logical-px (96-PPI baseline) layout constants; each is scaled per-DPI. }
@@ -1291,16 +1291,14 @@ end;
   drawn on its ground: ClearType needs the colour under it, which the painter reads back
   only from a control's canvas (PrepareTextGround, Win32). Starting the layer from the
   canvas gives every canvas that ground -- a bitmap RenderTo paints into as well -- and
-  makes the layer's blend the one-pass paint's blend exactly. Win32 only, where reading a
-  DC back is the BitBlt the painter itself relies on, and at one device pixel per layout
-  pixel; elsewhere the layer starts empty, as every layer of the library does there. }
+  makes the layer's blend the one-pass paint's blend exactly. Only use a readable
+  target at one device pixel per layout pixel. }
 function LvCanReadBack(ACanvas: TCanvas): Boolean;
 begin
   {$IFDEF LCLWin32}
   Result := (ACanvas <> nil) and (TyCanvasDeviceScale(ACanvas).Scale = 1);
   {$ELSE}
-  Result := False;
-  if ACanvas = nil then ;
+  Result := TyCanCopyLayerGround(ACanvas) and (TyCanvasDeviceScale(ACanvas).Scale = 1);
   {$ENDIF}
 end;
 
@@ -1339,6 +1337,16 @@ begin
     FreeAndNil(Result);        { a printer, a metafile: no pixels to read }
   end;
   {$ENDIF}
+  if TyCanCopyLayerGround(ACanvas) and (TyCanvasDeviceScale(ACanvas).Scale = 1) then
+  begin
+    Result := TBGRABitmap.Create(ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
+    if TyCopyLayerGround(ACanvas, ARect, Result) then
+    begin
+      P.BeginPaintOn(ACanvas, ARect, APPI, Result, ARightToLeft);
+      Exit;
+    end;
+    FreeAndNil(Result);
+  end;
   P.BeginPaint(ACanvas, ARect, APPI, ARightToLeft);
 end;
 

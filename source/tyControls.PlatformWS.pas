@@ -270,6 +270,11 @@ function TyControlDeviceScale(AControl: TControl): Double;
 
 { ---- drawing a bitmap (#94) -------------------------------------------------------------- }
 
+{ Copy the opaque ground for text drawn in a later layer. An unsupported
+  canvas leaves the transparent layer alone. }
+function TyCanCopyLayerGround(ACanvas: TCanvas): Boolean;
+function TyCopyLayerGround(ACanvas: TCanvas; const ARect: TRect; ALayer: TBGRACustomBitmap): Boolean;
+
 { A child on a picture before the window can report its client origin. }
 function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean; inline;
 
@@ -805,6 +810,16 @@ begin
     Exit(TyTestPlatform.DeviceScale);
   if AControl = nil then Exit(1);
   Result := AControl.GetCanvasScaleFactor;
+end;
+
+function TyCanCopyLayerGround(ACanvas: TCanvas): Boolean;
+begin
+  {$IFDEF LCLGTK3} Result := TyGtk3CanCopyLayerGround(ACanvas); {$ELSE} Result := False; {$ENDIF}
+end;
+
+function TyCopyLayerGround(ACanvas: TCanvas; const ARect: TRect; ALayer: TBGRACustomBitmap): Boolean;
+begin
+  {$IFDEF LCLGTK3} Result := TyGtk3CopyLayerGround(ACanvas, ARect, ALayer); {$ELSE} Result := False; {$ENDIF}
 end;
 
 function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;

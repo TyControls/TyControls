@@ -688,6 +688,10 @@ begin
     da := Count(a, RowRect(plain, 1), @IsDark);
     db := Count(b, RowRect(lv, 1), @IsDark);
     AssertTrue('setup: the plain row has a caption', da > 10);
+    { Two empty black bitmaps have identical dark-pixel counts too. }
+    AssertTrue('the caption leaves some ground visible',
+      da < (RowRect(plain, 1).Right - RowRect(plain, 1).Left) *
+           (RowRect(plain, 1).Bottom - RowRect(plain, 1).Top));
     AssertTrue(Format('the default row is painted (%d vs %d dark px)', [db, da]),
       (db * 10 >= da * 7) and (db * 10 <= da * 13));
     AssertEquals('it is the same caption, in the same place',

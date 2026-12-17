@@ -16,6 +16,8 @@ procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   AX, AY: Integer; AOpaque: Boolean); overload;
 procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   const ADst: TRect; AOpaque: Boolean); overload;
+function TyGtk3CanCopyLayerGround(ACanvas: TCanvas): Boolean;
+function TyGtk3CopyLayerGround(ACanvas: TCanvas; const ARect: TRect; ALayer: TBGRACustomBitmap): Boolean;
 function TyGtk3UnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;
 
 procedure TyGtk3RegisterCustomControl(AClass: TComponentClass);
@@ -84,7 +86,7 @@ implementation
 {$IFDEF LCLGTK3}
 uses
   SysUtils, Math, LCLVersion, LCLMessageGlue, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
-  LCLType, WSLCLClasses, gtk3int, gtk3procs, gtk3widgets, gtk3objects, gtk3wscontrols, gtk3wsforms,
+  LCLIntf, LCLType, WSLCLClasses, gtk3int, gtk3procs, gtk3widgets, gtk3objects, gtk3wscontrols, gtk3wsforms,
   tyControls.Menu, tyControls.TextMenu, tyControls.PlatformWS;   // implementation-section cycle, legal
 
 procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
@@ -117,6 +119,82 @@ begin
   { Only BGRA's opaque path calls Changed on GTK3. For a bitmap canvas this
     invalidates the cached raw pixels before the next read. }
   if not AOpaque then ACanvas.Changed;
+end;
+
+{ Read from the active group, including the buffer of a native X11 child.
+  GdkWindow readback misses pending draws and a bitmap has no window at all. }
+function LayerSource(ACanvas: TCanvas): Pcairo_surface_t;
+var
+  cr: Pcairo_t;
+  surface: Pcairo_surface_t;
+  matrix: Tcairo_matrix_t;
+begin
+  Result := nil;
+  if (ACanvas = nil) or (ACanvas.Handle = 0) then Exit;
+  cr := TGtk3DeviceContext(ACanvas.Handle).pcr;
+  if (cr = nil) or (cairo_status(cr) <> CAIRO_STATUS_SUCCESS) then Exit;
+  surface := cairo_get_group_target(cr);
+  if (surface = nil) or not (cairo_surface_get_type(surface) in
+    [CAIRO_SURFACE_TYPE_IMAGE, CAIRO_SURFACE_TYPE_XLIB, CAIRO_SURFACE_TYPE_XCB]) then Exit;
+  cairo_get_matrix(cr, @matrix);
+  if (matrix.xx <> 1) or (matrix.yy <> 1) or (matrix.xy <> 0) or (matrix.yx <> 0) then Exit;
+  Result := surface;
+end;
+
+function TyGtk3CanCopyLayerGround(ACanvas: TCanvas): Boolean;
+begin
+  Result := LayerSource(ACanvas) <> nil;
+end;
+
+function TyGtk3CopyLayerGround(ACanvas: TCanvas; const ARect: TRect; ALayer: TBGRACustomBitmap): Boolean;
+var
+  cr: Pcairo_t;
+  source, image: Pcairo_surface_t;
+  pt: TPoint;
+  x, y: Integer;
+  row: PBGRAPixel;
+  argb: Cardinal;
+begin
+  Result := False;
+  if (ALayer = nil) or (ALayer.Width <= 0) or (ALayer.Height <= 0)
+    or (ALayer.Width <> ARect.Right - ARect.Left) or (ALayer.Height <> ARect.Bottom - ARect.Top)
+    or (ALayer.Data <> ALayer.ScanLine[0]) then Exit;
+  source := LayerSource(ACanvas);
+  if source = nil then Exit;
+  pt := ARect.TopLeft;
+  if not LPtoDP(ACanvas.Handle, pt, 1) then Exit;
+  image := cairo_image_surface_create_for_data(ALayer.DataByte, CAIRO_FORMAT_ARGB32,
+    ALayer.Width, ALayer.Height, ALayer.Width * 4);
+  try
+    cr := cairo_create(image);
+    try
+      cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+      cairo_set_source_surface(cr, source, -pt.X, -pt.Y);
+      cairo_paint(cr);
+      if cairo_status(cr) <> CAIRO_STATUS_SUCCESS then Exit;
+    finally
+      cairo_destroy(cr);
+    end;
+    cairo_surface_flush(image);
+  finally
+    cairo_surface_destroy(image);
+  end;
+  { Text drawn on its opaque ground gets the same subpixel coverage as in a
+    single pass. Leave translucent pixels empty so their alpha is applied once. }
+  for y := 0 to ALayer.Height - 1 do
+  begin
+    row := ALayer.ScanLine[y];
+    for x := 0 to ALayer.Width - 1 do
+    begin
+      argb := PCardinal(@row[x])^;
+      if argb shr 24 = 255 then
+        row[x] := BGRA(Byte(argb shr 16), Byte(argb shr 8), Byte(argb))
+      else
+        row[x] := BGRAPixelTransparent;
+    end;
+  end;
+  ALayer.InvalidateBitmap;
+  Result := True;
 end;
 
 { GTK3 cannot translate every child to the top-level window before it is
