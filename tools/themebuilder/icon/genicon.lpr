@@ -5,9 +5,11 @@ program genicon;
     <out.ico>   16, 24, 32, 48, 64 (32bpp DIB) and 256 (PNG) -- Windows: the exe's MAINICON
                 (themebuilder.lpi, <Icon Value="0"/>, so the file sits beside the .lpi and is
                 named after the project), the task bar, and the title bar (TTbMainForm.ShowAppIcon
-                takes it from Application.Icon);
-    <out.png>   the 256 px picture alone -- Linux / macOS, where a program's icon comes from a
-                desktop entry or an app bundle, not from the executable.
+                takes it from Application.Icon). On Linux LCL reads the same resource, so the
+                running window and its button in the task bar have it there too;
+    <256.png>, <1024.png>   the picture alone, for what shows the program while it is not
+                running: the desktop entry on Linux (256) and the app bundle on macOS, whose
+                .icns also wants 512 and 1024 px (TyControls/build-ci makes both).
 
   Every size is DRAWN at its own pixel size (the square, then the glyph from the bundled Lucide
   font at that size), never downscaled from 256 -- the same rule as tools/genappicon, and the
@@ -21,7 +23,7 @@ program genicon;
 
   Rebuild and rerun after changing anything here:
     lazbuild -B tools/themebuilder/icon/genicon.lpi
-    tools/themebuilder/icon/genicon.exe tools/themebuilder/themebuilder.ico tools/themebuilder/icon/themebuilder-256.png [<preview-dir>]
+    tools/themebuilder/icon/genicon.exe tools/themebuilder/themebuilder.ico tools/themebuilder/icon/themebuilder-256.png tools/themebuilder/icon/themebuilder-1024.png [<preview-dir>]
   (from the repository root; scripts/gen-themebuilder-icon.ps1 does both). Then rebuild the
   theme builder: lazbuild links the .ico into its resource. }
 {$mode objfpc}{$H+}
@@ -32,6 +34,7 @@ uses
 
 const
   Sizes: array[0..5] of Integer = (16, 24, 32, 48, 64, 256);
+  BigPx = 1024;
   IcoDibMax = 64;            { at or below: 32bpp DIB; above: PNG (LCL reads PNG only at 256) }
   cGlyph = 'palette';
   cAccent: TBGRAPixel = (blue: $F6; green: $82; red: $3B; alpha: 255);     { --accent, light.tycss }
@@ -303,21 +306,23 @@ begin
 end;
 
 var
-  OutIco, OutPng, PreviewDir: string;
+  OutIco, OutPng, OutBig, PreviewDir: string;
   Bmps: array of TBGRABitmap;
+  Big: TBGRABitmap;
   i: Integer;
   Total: Int64;
 begin
-  if ParamCount < 2 then
+  if ParamCount < 3 then
   begin
-    writeln('usage: genicon <out.ico> <out-256.png> [<preview-dir>]');
+    writeln('usage: genicon <out.ico> <out-256.png> <out-1024.png> [<preview-dir>]');
     Halt(1);
   end;
   Application.Initialize;     { the font is registered through the widgetset }
   OutIco := ExpandFileName(ParamStr(1));
   OutPng := ExpandFileName(ParamStr(2));
-  if (ParamCount >= 3) and (ParamStr(3) <> '') then
-    PreviewDir := IncludeTrailingPathDelimiter(ExpandFileName(ParamStr(3)))
+  OutBig := ExpandFileName(ParamStr(3));
+  if (ParamCount >= 4) and (ParamStr(4) <> '') then
+    PreviewDir := IncludeTrailingPathDelimiter(ExpandFileName(ParamStr(4)))
   else
     PreviewDir := '';
   if not TyLucideFont.Available then
@@ -327,6 +332,7 @@ begin
   end;
   ForceDirectories(ExtractFileDir(OutIco));
   ForceDirectories(ExtractFileDir(OutPng));
+  ForceDirectories(ExtractFileDir(OutBig));
   if PreviewDir <> '' then ForceDirectories(PreviewDir);
 
   SetLength(Bmps, Length(Sizes));
@@ -339,8 +345,15 @@ begin
   end;
   if PreviewDir <> '' then WriteSheet(PreviewDir + 'sheet.png', Bmps);
   Bmps[High(Bmps)].SaveToFile(OutPng);
+  Big := TBGRABitmap.Create(BigPx, BigPx, BGRAPixelTransparent);
+  try
+    DrawIcon(Big, BigPx);
+    Big.SaveToFile(OutBig);
+  finally
+    Big.Free;
+  end;
   Total := WriteIco(OutIco, Bmps);
   for i := 0 to High(Bmps) do Bmps[i].Free;
-  writeln('Wrote ', OutIco, ' (', Length(Sizes), ' sizes, ', Total, ' bytes) and ', OutPng);
+  writeln('Wrote ', OutIco, ' (', Length(Sizes), ' sizes, ', Total, ' bytes), ', OutPng, ' and ', OutBig);
   SelfCheck(OutIco, Length(Sizes));
 end.

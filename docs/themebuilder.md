@@ -10,6 +10,8 @@
 
 从 4.0.0-alpha1 起，每个版本的[发布页](https://github.com/TyControls/TyControls/releases)上有编好的主题编辑器，文件名是 `TyControls-<版本>-themebuilder-<平台>`：Windows（64 位、32 位）、Linux（x86_64、arm64，各有 GTK2 和 Qt6 两种）、macOS（Apple 芯片、Intel 芯片）。解开就能用，不用装 Lazarus；预览里是那一版的控件。
 
+Linux 上想在应用菜单里看到它，在解开的文件夹里运行一次 `./add-to-menu.sh`（4.0.0-alpha2 起包里有）。它只给当前用户加一个菜单项，不复制程序；文件夹挪了位置就再运行一次，`./add-to-menu.sh --remove` 去掉菜单项。
+
 ## 编译与运行
 
 不用先在 IDE 里装包，工程直接引用 `source/` 与 `designtime/` 下的源码：
@@ -22,7 +24,7 @@ Linux 上按需要的 widgetset 加参数，例如 `--ws=gtk2`、`--ws=qt6`；ma
 
 界面跟随系统语言，中文系统下是中文。
 
-**图标**：Windows 上图标编进了程序（`tools/themebuilder/themebuilder.ico`，任务栏、标题栏左边都是它）。Linux / macOS 的程序文件不带图标，要的话用 `tools/themebuilder/icon/themebuilder-256.png`：Linux 在 `.desktop` 文件里写 `Icon=<这张图的路径>`；macOS 打成 `.app` 时用它做 `.icns`（工具没有现成的 `.icns`）。图标由 `scripts/gen-themebuilder-icon.ps1` 生成，改了图标重跑它再重编工具。
+**图标**：图标编进了程序（`tools/themebuilder/themebuilder.ico`）。Windows 和 Linux 上，运行时的任务栏和标题栏左边都是它。程序没运行时，Linux 的应用菜单和 macOS 的访达、程序坞不看程序文件里的图标，要用 `tools/themebuilder/icon/` 里的 PNG：Linux 在 `.desktop` 文件里写 `Icon=<themebuilder-256.png 的路径>`；macOS 打成 `.app` 时用 256 和 1024 两张做 `.icns`。发布页上的包已经弄好了。图标由 `scripts/gen-themebuilder-icon.ps1` 生成，改了图标重跑它再重编工具。
 
 单击标题栏左边的图标，或者在标题栏上点右键，会弹出窗口菜单（还原、最小化、最大化、关闭）；双击图标关闭窗口。
 

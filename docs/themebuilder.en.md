@@ -10,6 +10,8 @@ It is a tool in the repository, not part of the library, and its code is not a p
 
 From 4.0.0-alpha1 on, every [release](https://github.com/TyControls/TyControls/releases) has the theme builder ready to run, as `TyControls-<version>-themebuilder-<platform>`: Windows (64-bit and 32-bit), Linux (x86_64 and arm64, each for GTK2 and for Qt6) and macOS (Apple silicon and Intel). Unpack it and start it; Lazarus is not needed. The preview shows the controls of that version.
 
+On Linux, run `./add-to-menu.sh` once in the unpacked folder to have the tool in your applications menu (the archives have the script from 4.0.0-alpha2 on). It adds a menu entry for your user only and copies nothing; run it again after moving the folder, and `./add-to-menu.sh --remove` takes the entry out.
+
 ## Building and running
 
 No package needs installing first: the project uses the sources under `source/` and `designtime/` directly.
@@ -22,7 +24,7 @@ On Linux add the widgetset you want, for example `--ws=gtk2` or `--ws=qt6`; on m
 
 The interface follows the system language (English and Chinese).
 
-**Icon**: on Windows the icon is built into the program (`tools/themebuilder/themebuilder.ico`; the task bar and the left of the title bar show it). On Linux and macOS a program file carries no icon; if you want one, use `tools/themebuilder/icon/themebuilder-256.png` — on Linux as `Icon=<path to it>` in a `.desktop` file, on macOS to make the `.icns` of an `.app` bundle (the tool has no ready `.icns`). `scripts/gen-themebuilder-icon.ps1` renders the icon; after changing it, run that and rebuild the tool.
+**Icon**: the icon is built into the program (`tools/themebuilder/themebuilder.ico`). On Windows and Linux the task bar and the left of the title bar show it while the tool runs. The applications menu on Linux, and the Finder and the Dock on macOS, do not read it from the program file; they need the PNGs in `tools/themebuilder/icon/`: on Linux as `Icon=<path to themebuilder-256.png>` in a `.desktop` file, on macOS the 256 and 1024 px ones to make the `.icns` of an `.app` bundle. The archives on the release page have this done. `scripts/gen-themebuilder-icon.ps1` renders the icon; after changing it, run that and rebuild the tool.
 
 Click the icon at the left of the title bar, or right-click the title bar, for the window menu (Restore, Minimize, Maximize, Close); double-click the icon to close the window.
 

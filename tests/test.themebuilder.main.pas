@@ -2762,14 +2762,16 @@ end;
 { M27: the tool has an icon. The .ico sits beside the .lpi under the project's name with
   <Icon Value="0"/> (the only place Lazarus looks: lazbuild links it as MAINICON, which
   Application.Icon and the task bar take), it holds the six sizes and LCL's own reader -- the
-  one that runs at start-up -- reads them all; the 256 px PNG for Linux / macOS is there; and
-  the window's title bar shows the application's icon at its left: since 4.0 (#9) that is the
-  title bar's own ShowIcon, which draws Application.Icon in the size nearest its slot (the
-  window has no icon of its own) and opens the window menu on a click -- no picture of the
-  tool's own any more. With no icon anywhere the slot stays empty. }
+  one that runs at start-up -- reads them all; the PNGs for Linux / macOS are there, 256 px
+  and 1024 px (#587: a Mac asks for 512 and 1024); and the window's title bar shows the
+  application's icon at its left: since 4.0 (#9) that is the title bar's own ShowIcon, which
+  draws Application.Icon in the size nearest its slot (the window has no icon of its own) and
+  opens the window menu on a click -- no picture of the tool's own any more. With no icon
+  anywhere the slot stays empty. }
 procedure TTbMainFormTests.TestTheToolHasAnIcon;
 const
   cSizes: array[0..5] of Integer = (16, 24, 32, 48, 64, 256);
+  cPngs: array[0..1] of Integer = (256, 1024);
 var
   ico, keep: TIcon;
   png: TPortableNetworkGraphic;
@@ -2804,13 +2806,16 @@ begin
   finally
     ico.Free;
   end;
-  png := TPortableNetworkGraphic.Create;
-  try
-    png.LoadFromFile(ToolDir + 'icon' + PathDelim + 'themebuilder-256.png');
-    AssertEquals('M27: the PNG is 256 wide', 256, png.Width);
-    AssertEquals('M27: and 256 high', 256, png.Height);
-  finally
-    png.Free;
+  for k := 0 to High(cPngs) do
+  begin
+    png := TPortableNetworkGraphic.Create;
+    try
+      png.LoadFromFile(ToolDir + 'icon' + PathDelim + Format('themebuilder-%d.png', [cPngs[k]]));
+      AssertEquals(Format('M27: the %d px PNG''s width', [cPngs[k]]), cPngs[k], png.Width);
+      AssertEquals(Format('M27: the %d px PNG''s height', [cPngs[k]]), cPngs[k], png.Height);
+    finally
+      png.Free;
+    end;
   end;
 
   keep := TIcon.Create;
