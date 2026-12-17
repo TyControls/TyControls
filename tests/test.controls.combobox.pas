@@ -28,6 +28,7 @@ type
   TEditCrack = class(TTyEdit);
   TListCrack = class(TTyListBox);
   TTreeSelectCrack = class(TTyTreeSelect);
+  TCascaderCrack = class(TTyCascader);
   TComponentCrack = class(TComponent);
   { #163: answers the "more…" dialog without one. }
   TMoreProbe = class(TTyColorComboBox)
@@ -65,6 +66,10 @@ type
     procedure TestOneTabStopPerCombo;
     procedure TestTypeAheadKeepsTheCurrentItemWhileThePrefixGrows;
     procedure TestTypeAheadStartsOverAfterAPauseOnItsClock;
+    procedure TestSpaceOpensAClosedPickOnlyCombo;
+    procedure TestSpaceIsALetterOfTheNameBeingTyped;
+    procedure TestSpaceInAFieldIsASpace;
+    procedure TestSpaceOpensACascaderAndATreeSelect;
     procedure TestItemsChangedWhileOpenArePickedRight;
     procedure TestNoCloseUpWithNothingOpen;
     procedure TestAnOpenListIsNotOpenedAgain;
@@ -961,6 +966,115 @@ begin
   Inc(GTypeAheadNow, TyTypeAheadPauseMs + 1);
   c.DoTypeChar('a');
   AssertEquals('a longer pause starts over: "a" alone moves on to the next a', 'Apricot', c.Text);
+end;
+
+{ #591. Red when Space does nothing on a closed pick-only combo, picks something, or is taken
+  when there is no list to open or a modifier is held. }
+procedure TComboKeysTest.TestSpaceOpensAClosedPickOnlyCombo;
+var
+  c: TComboAccess;
+  k: Word;
+begin
+  c := NewCombo(csDropDownList);
+  c.ItemIndex := 1;
+  c.OnChange := @Count;
+  k := VK_SPACE;
+  c.DoKeyDown(k, [ssCtrl]);
+  AssertFalse('Ctrl+Space opens nothing', c.DroppedDown);
+  AssertEquals('and goes on', VK_SPACE, k);
+  k := VK_SPACE;
+  c.DoKeyDown(k, []);
+  AssertTrue('Space opens the list', c.DroppedDown);
+  AssertEquals('and is used up', 0, k);
+  AssertEquals('on the selected row', 1, c.PopupList.ItemIndex);
+  AssertEquals('which stays the selected one', 1, c.ItemIndex);
+  AssertEquals('so nobody is told', 0, FCount);
+  c.CloseUp;
+  c.AgeCloseUpTick;
+  c.Enabled := False;
+  k := VK_SPACE;
+  c.DoKeyDown(k, []);
+  AssertFalse('a disabled combo stays closed', c.DroppedDown);
+  c.Enabled := True;
+  c.Items.Clear;
+  k := VK_SPACE;
+  c.DoKeyDown(k, []);
+  AssertFalse('no items, no list', c.DroppedDown);
+  AssertEquals('and the key goes on', VK_SPACE, k);
+end;
+
+{ "New York": the space in it, typed without a pause, belongs to the name. }
+procedure TComboKeysTest.TestSpaceIsALetterOfTheNameBeingTyped;
+var
+  c: TComboAccess;
+  k: Word;
+  s: string;
+  i: Integer;
+begin
+  c := NewCombo(csDropDownList);
+  c.Items.Clear;
+  c.Items.Add('Newcastle');
+  c.Items.Add('New York');
+  s := 'new y';
+  for i := 1 to Length(s) do
+  begin
+    if s[i] = ' ' then
+    begin
+      k := VK_SPACE;
+      c.DoKeyDown(k, []);
+      AssertFalse('mid-name Space opens nothing', c.DroppedDown);
+      AssertEquals('it goes on to the search', VK_SPACE, k);
+    end;
+    c.DoTypeChar(s[i]);
+  end;
+  AssertEquals('the name is found', 'New York', c.Text);
+  Inc(GTypeAheadNow, TyTypeAheadPauseMs + 1);
+  k := VK_SPACE;
+  c.DoKeyDown(k, []);
+  AssertTrue('after the pause Space opens the list', c.DroppedDown);
+  c.CloseUp;
+end;
+
+procedure TComboKeysTest.TestSpaceInAFieldIsASpace;
+var
+  c: TComboAccess;
+  k: Word;
+begin
+  c := NewCombo(csDropDown);
+  k := VK_SPACE;
+  c.DoKeyDown(k, []);
+  AssertFalse('an editable combo', c.DroppedDown);
+  AssertEquals('the key goes on', VK_SPACE, k);
+end;
+
+procedure TComboKeysTest.TestSpaceOpensACascaderAndATreeSelect;
+var
+  cas: TTyCascader;
+  ts: TTyTreeSelect;
+  k: Word;
+begin
+  cas := TTyCascader.Create(FForm);
+  cas.Parent := FForm;
+  cas.Nodes.AddNode('One');
+  k := VK_SPACE;
+  TCascaderCrack(cas).KeyDown(k, [ssCtrl]);
+  AssertFalse('cascader: not with Ctrl', cas.DroppedDown);
+  k := VK_SPACE;
+  TCascaderCrack(cas).KeyDown(k, []);
+  AssertTrue('cascader: open', cas.DroppedDown);
+  AssertEquals('cascader: the key is used up', 0, k);
+  cas.CloseUp;
+  ts := TTyTreeSelect.Create(FForm);
+  ts.Parent := FForm;
+  ts.Items.AddChild(nil, 'One');
+  k := VK_SPACE;
+  TTreeSelectCrack(ts).KeyDown(k, [ssCtrl]);
+  AssertFalse('tree select: not with Ctrl', ts.DroppedDown);
+  k := VK_SPACE;
+  TTreeSelectCrack(ts).KeyDown(k, []);
+  AssertTrue('tree select: open', ts.DroppedDown);
+  AssertEquals('tree select: the key is used up', 0, k);
+  ts.CloseUp;
 end;
 
 procedure TComboKeysTest.TestItemsChangedWhileOpenArePickedRight;

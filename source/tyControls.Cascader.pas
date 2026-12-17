@@ -2160,6 +2160,12 @@ begin
   begin
     if DroppedDown then CloseUp else DropDown;
     Key := 0;
+  end
+  // Space opens it too, as it does a pick-only combo box (#591).
+  else if (Key = VK_SPACE) and (Shift = []) and not DroppedDown then
+  begin
+    DropDown;
+    if DroppedDown then Key := 0;
   end;
 end;
 

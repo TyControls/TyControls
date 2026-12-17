@@ -2797,6 +2797,20 @@ begin
         Exit;
       end;
     end;
+    { #591: Space opens the list of a combo nothing can be typed into, as browsers, Qt and GTK
+      do (a native Win32 combo does not). While a name is being typed it is a letter of the
+      name: 'New York'. A list that does not open leaves the key as it was. }
+    if (Key = VK_SPACE) and (Shift = []) and not DroppedDown
+       and not TyComboStyleHasEditBox(FStyle)
+       and ((FTypeAhead = '') or (TyTypeAheadTicks - FTypeAheadTick > TyTypeAheadPauseMs)) then
+    begin
+      DropDown;
+      if DroppedDown then
+      begin
+        Key := 0;
+        Exit;
+      end;
+    end;
   end;
   Cnt := FItems.Count;
   if Cnt = 0 then Exit;
