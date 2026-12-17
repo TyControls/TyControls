@@ -48,6 +48,10 @@ function TyGtk3ApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
   IM leaves the whole composed string in TGtk3WidgetSet.IMCommitStr; the control reads it here. }
 function TyGtk3TakeImeCommit(const ATruncated: string): string;
 
+{ Position a context menu over its invoking component before Show. }
+procedure TyGtk3PrepareMenuPopup(APopup: TCustomForm; AOwner: TComponent;
+  const APoint: TPoint; ARightToLeft: Boolean);
+
 { Anchor APopup under AAnchor (drop below) via gdk_window_move_to_rect, so the compositor places it
   by the anchor. Call BEFORE Show. }
 procedure TyGtk3MakePopup(APopup: TCustomForm; AAnchor: TControl);
@@ -75,7 +79,7 @@ implementation
 uses
   SysUtils, Math, LCLMessageGlue, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
   LCLType, WSLCLClasses, gtk3int, gtk3procs, gtk3widgets, gtk3objects, gtk3wscontrols, gtk3wsforms,
-  tyControls.PlatformWS;   // implementation-section cycle, legal
+  tyControls.Menu, tyControls.PlatformWS;   // implementation-section cycle, legal
 
 procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   AX, AY: Integer; AOpaque: Boolean);
@@ -767,6 +771,35 @@ begin
   gtk_widget_queue_draw(widget);
 end;
 
+type
+  PTyPopupAnchor = ^TTyPopupAnchor;
+  TTyPopupAnchor = record
+    Rect: TGdkRectangle;
+    RectAnchor, WinAnchor: TGdkGravity;
+    Handler: gulong;
+  end;
+
+procedure FreePopupAnchor(data: gpointer; closure: PGClosure); cdecl;
+begin
+  Dispose(PTyPopupAnchor(data));
+end;
+
+{ GtkWindow.show runs check-resize, then maps the window. Its resize
+  replays LCL's screen position, discarding any earlier move_to_rect.
+  Restore the parent-relative anchor after that last move and before map.
+  The signal owns only value data, including when a show is cancelled. }
+procedure PositionPopup(widget: PGtkWidget; data: gpointer); cdecl;
+var
+  a: PTyPopupAnchor;
+begin
+  if not gtk_widget_get_visible(widget) then Exit;
+  a := PTyPopupAnchor(data);
+  if gtk_widget_get_realized(widget) and not gtk_widget_get_mapped(widget) then
+    gdk_window_move_to_rect(gtk_widget_get_window(widget), @a^.Rect, a^.RectAnchor, a^.WinAnchor,
+      GDK_ANCHOR_FLIP + GDK_ANCHOR_SLIDE, 0, 0);
+  g_signal_handler_disconnect(PGObject(widget), a^.Handler);
+end;
+
 procedure TyGtk3MakePopupRect(APopup, AParent: TCustomForm; const AAnchorInParent: TRect;
   AMode: TTyPopupAnchorMode);
 var
@@ -774,10 +807,9 @@ var
   gdkWin, parentGdkWin: PGdkWindow;
   r: TGdkRectangle;
   rectAnchor, winAnchor: TGdkGravity;
+  a: PTyPopupAnchor;
 begin
-  { Every step bails out silently on failure -> worst case is the pre-fix centred flyout, never a
-    crash. HandleNeeded realizes the popup's window while it is still hidden, so the parent +
-    move_to_rect apply before Show maps it as the xdg_popup. }
+  { Realize while hidden to bind the transient parent before the first map. }
   if (APopup = nil) or (AParent = nil) then Exit;
   APopup.HandleNeeded;
   if (not APopup.HandleAllocated) or (not AParent.HandleAllocated) then Exit;
@@ -810,8 +842,40 @@ begin
   r.x := AAnchorInParent.Left; r.y := AAnchorInParent.Top;
   r.width := AAnchorInParent.Right - AAnchorInParent.Left;
   r.height := AAnchorInParent.Bottom - AAnchorInParent.Top;
+  if TyGtk3IsWayland and not gtk_widget_get_visible(popW) then
+  begin
+    New(a);
+    a^.Rect := r;
+    a^.RectAnchor := rectAnchor;
+    a^.WinAnchor := winAnchor;
+    a^.Handler := g_signal_connect_data(PGObject(popW), 'check-resize',
+      TGCallback(@PositionPopup), a, @FreePopupAnchor, [G_CONNECT_AFTER]);
+    Exit;
+  end;
   gdk_window_move_to_rect(gdkWin, @r, rectAnchor, winAnchor,
     GDK_ANCHOR_FLIP + GDK_ANCHOR_SLIDE, 0, 0);
+end;
+
+procedure TyGtk3PrepareMenuPopup(APopup: TCustomForm; AOwner: TComponent;
+  const APoint: TPoint; ARightToLeft: Boolean);
+var
+  source: TComponent;
+  parent: TCustomForm;
+  pt: TPoint;
+begin
+  if (APopup = nil) or not TyGtk3IsWayland then Exit;
+
+  if not (AOwner is TTyPopupMenu) then Exit;
+  source := TTyPopupMenu(AOwner).PopupComponent;
+  if not (source is TControl) then Exit;
+  parent := GetParentForm(TControl(source));
+  if (parent = nil) or not parent.HandleAllocated then Exit;
+  { Undo LCL's ClientToScreen on the original point. The monitor-clamped
+    bounds can already refer to another output. Wayland requires a non-empty
+    anchor rectangle, even for a single click. }
+  pt := parent.ScreenToClient(APoint);
+  if ARightToLeft then Dec(pt.X, APopup.Width);
+  TyGtk3MakePopupRect(APopup, parent, Rect(pt.X, pt.Y, pt.X + 1, pt.Y + 1), pamBelow);
 end;
 
 procedure TyGtk3MakePopup(APopup: TCustomForm; AAnchor: TControl);

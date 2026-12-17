@@ -75,6 +75,8 @@ type
     procedure TestOpenSubmenuParentDoesNotRaiseAndPopulatesChild;
     {$IFDEF LCLGTK3}
     procedure TestWaylandPanelPressDismissesMenuAndCascade;
+    procedure TestWaylandKeepsParentAnchorAtMap;
+    procedure TestWaylandContextMenuUsesPopupComponent;
     {$ENDIF}
   end;
 
@@ -573,6 +575,96 @@ end;
 procedure TMenuPopupTest.MenuClosed(Sender: TObject);
 begin
   Inc(FCloseCount);
+end;
+
+procedure AnchorApplied(window: PGdkWindow; flipped, placed: PGdkRectangle;
+  flipX, flipY: LongBool; data: Pointer); cdecl;
+begin
+  if placed <> nil then PBoolean(data)^ := True;
+end;
+
+procedure WaitForAnchor(win: PGdkWindow; var anchored: Boolean);
+var
+  i: Integer;
+begin
+  for i := 1 to 5 do
+  begin
+    gdk_display_sync(gdk_window_get_display(win));
+    Application.ProcessMessages;
+    if anchored then Break;
+  end;
+end;
+
+procedure TMenuPopupTest.TestWaylandKeepsParentAnchorAtMap;
+var
+  host: TTyForm;
+  child: TForm;
+  win: PGdkWindow;
+  anchored: Boolean;
+begin
+  if not TyIsGtk3Wayland then Exit;
+  host := TTyForm.CreateNew(nil);
+  try
+    host.SetBounds(20, 20, 320, 200);
+    host.Show;
+    Application.ProcessMessages;
+    child := TForm.CreateNew(host);
+    child.BorderStyle := bsNone;
+    child.Position := poDesigned;
+    { Deliberately disagree with the parent-relative row, as when the
+      screen-based placement clamps a submenu to a second monitor. }
+    child.SetBounds(2560, 172, 109, 48);
+    TyAnchorPopupRect(child, host, Rect(0, 24, 159, 44), pamRightOf);
+    win := gtk_widget_get_window(TGtk3Widget(child.Handle).Widget);
+    anchored := False;
+    { GDK only emits moved-to-rect for a rectangle placement. A last
+      minute window move from GtkWindow.show silently cancels it. }
+    g_signal_connect_data(PGObject(win), 'moved-to-rect', TGCallback(@AnchorApplied),
+      @anchored, nil, []);
+    child.Show;
+    WaitForAnchor(win, anchored);
+    AssertTrue('the compositor positioned the child from the row', anchored);
+    child.Hide;
+  finally
+    host.Free;
+  end;
+end;
+
+procedure TMenuPopupTest.TestWaylandContextMenuUsesPopupComponent;
+var
+  host: TTyForm;
+  title: TTyTitleBar;
+  menu: TTyPopupMenu;
+  popup: TCustomForm;
+  win: PGdkWindow;
+  pt: TPoint;
+  anchored: Boolean;
+begin
+  if not TyIsGtk3Wayland then Exit;
+  host := TTyForm.CreateNew(nil);
+  try
+    host.SetBounds(20, 20, 420, 220);
+    title := TTyTitleBar.Create(host);
+    title.Parent := host;
+    title.Align := alTop;
+    menu := TTyPopupMenu.Create(host);
+    menu.Items.Add(NewItem('Item', 0, False, True, nil, 0, ''));
+    menu.PopupComponent := title;
+    host.Show;
+    Application.ProcessMessages;
+    popup := GetParentForm(menu.RendererForTest.ViewForTest);
+    win := gtk_widget_get_window(TGtk3Widget(popup.Handle).Widget);
+    anchored := False;
+    g_signal_connect_data(PGObject(win), 'moved-to-rect', TGCallback(@AnchorApplied),
+      @anchored, nil, []);
+    pt := title.ClientToScreen(Point(120, 12));
+    menu.PopUp(pt.X, pt.Y);
+    WaitForAnchor(win, anchored);
+    AssertTrue('a title-bar context menu uses a parent-relative anchor', anchored);
+    menu.Close;
+  finally
+    host.Free;
+  end;
 end;
 
 procedure TMenuPopupTest.TestWaylandPanelPressDismissesMenuAndCascade;

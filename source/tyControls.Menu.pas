@@ -2722,6 +2722,7 @@ begin
     TyAnchorPopupRect(FForm, FWlParent, FWlRect, FWlMode);
     FWlParent := nil;   // consume: a later screen-anchored reopen must not reuse a stale rect
   end;
+  TyPrepareMenuPopup(FForm, Owner, AAnchor.TopLeft, FRightToLeft);
   TyRaisePopupWindow(FForm);   // macOS: above a modal dialog it opens in (#104)
   FForm.Show;
   cascade := RootPopup;
