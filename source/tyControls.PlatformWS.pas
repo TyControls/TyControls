@@ -119,6 +119,10 @@ function TyPopupNeedsSquareSurface: Boolean;
 procedure TyBeginPopupPaint(AForm: TCustomForm);
 { True if the host should skip SetWindowRgn. ARadius is in client pixels. }
 function TyApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
+
+{ Position a context menu before Show. }
+procedure TyPrepareMenuPopup(APopup: TCustomForm; AOwner: TComponent;
+  const APoint: TPoint; ARightToLeft: Boolean);
 { Re-type AForm as a native popup so it maps app-positioned and grabs like a menu (Qt only). }
 procedure TyPreparePopupNative(AForm: TCustomForm);
 { GTK3/Wayland: anchor APopup under AAnchor (drop below). No-op elsewhere. }
@@ -483,6 +487,12 @@ begin
   {$ELSE}
   Result := TyPopupNeedsSquareSurface;
   {$ENDIF}
+end;
+
+procedure TyPrepareMenuPopup(APopup: TCustomForm; AOwner: TComponent;
+  const APoint: TPoint; ARightToLeft: Boolean);
+begin
+  {$IFDEF LCLGTK3} TyGtk3PrepareMenuPopup(APopup, AOwner, APoint, ARightToLeft); {$ENDIF}
 end;
 
 procedure TyPreparePopupNative(AForm: TCustomForm);
