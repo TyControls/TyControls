@@ -49,5 +49,5 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
 }
 [void]$sb.Append("end;`r`n`r`nend.`r`n")
 
-[IO.File]::WriteAllText((Join-Path $root 'source\tyControls.DefaultTheme.pas'), $sb.ToString(), $enc)
+[IO.File]::WriteAllText((Join-Path $root 'source\tyControls.DefaultTheme.pas'), $sb.ToString().Replace("`r`n", "`n"), $enc)
 Write-Output ("Regenerated DefaultTheme.pas from light.tycss (" + $lines.Count + " content lines)")

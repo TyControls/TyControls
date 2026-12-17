@@ -114,7 +114,7 @@ const
     above pins the INPUTS; this pins the TRANSFORMATION, so a hand-edit of this generated
     file -- or a generator change nobody re-ran -- is a red test instead of a silent
     mismatch between the script and its output. }
-  TyLucideGeneratorDigest = '746D82B6AF414834A4E2B597AA9C11D9CD2E8EF7';
+  TyLucideGeneratorDigest = '907EE5817BDC6876EFAB696189DA1BA6A5EDCDF6';
   { Icons in the bundled font (names plus upstream aliases). }
   TyLucideGlyphCount = 2022;
   { One-liner shown in the object inspector for TTyLucideImageList.License; the '...' pops

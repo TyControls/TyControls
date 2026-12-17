@@ -80,5 +80,5 @@ implementation
 end.
 "@
 
-[System.IO.File]::WriteAllText($out, $body, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($out, $body.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
 Write-Host ("Wrote {0}: {1} tokens, {2} typeKeys" -f $out, $tokens.Count, $typeKeys.Count)

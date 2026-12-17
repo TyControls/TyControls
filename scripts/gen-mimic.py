@@ -186,11 +186,11 @@ def main():
     out.append('')
     out.append('end.')
     text = '\n'.join(out) + '\n'
-    with io.open(OUT, 'w', encoding='utf-8', newline='\r\n') as f:
+    with io.open(OUT, 'w', encoding='utf-8', newline='\n') as f:
         f.write(text)
     with io.open(OUT, 'rb') as f:
         data = f.read()
-    assert data.count(b'\r\n') == data.count(b'\n'), 'mixed line endings in ' + OUT
+    assert b'\r' not in data, 'a CR in ' + OUT
     print('%s: %d mimics -- now review: git diff %s' % (OUT, len(found), OUT.replace(os.sep, '/')))
 
 

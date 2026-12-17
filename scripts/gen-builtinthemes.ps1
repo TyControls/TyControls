@@ -69,5 +69,5 @@ foreach ($name in $skinNames) {
 }
 [void]$u.Append("  Result := '';`r`nend;`r`n`r`n")
 [void]$u.Append("end.`r`n")
-[IO.File]::WriteAllText((Join-Path $root 'source\tyControls.BuiltinThemeData.pas'), $u.ToString(), $enc)
+[IO.File]::WriteAllText((Join-Path $root 'source\tyControls.BuiltinThemeData.pas'), $u.ToString().Replace("`r`n", "`n"), $enc)
 Write-Output "Regenerated BuiltinThemeData.pas (auto + system + $($skinNames.Count) skins: $($skinNames -join ', '))"

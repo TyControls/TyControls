@@ -307,8 +307,8 @@ function Write-Pages {
       [void]$sb.AppendLine('')
     }
   }
-  [IO.File]::WriteAllText((Join-Path $root 'docs\gallery.md'), $zh.ToString(), $utf8)
-  [IO.File]::WriteAllText((Join-Path $root 'docs\gallery.en.md'), $en.ToString(), $utf8)
+  [IO.File]::WriteAllText((Join-Path $root 'docs\gallery.md'), $zh.ToString().Replace("`r`n", "`n"), $utf8)
+  [IO.File]::WriteAllText((Join-Path $root 'docs\gallery.en.md'), $en.ToString().Replace("`r`n", "`n"), $utf8)
   'pages: docs\gallery.md, docs\gallery.en.md'
 }
 

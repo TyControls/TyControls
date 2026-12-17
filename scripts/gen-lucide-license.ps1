@@ -25,5 +25,5 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
   [void]$sb.AppendLine("    '" + $esc + "'" + $tail)
 }
 
-[System.IO.File]::WriteAllText($out, $sb.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($out, $sb.ToString().Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
 Write-Host ("Wrote {0}: {1} lines" -f $out, $lines.Count)

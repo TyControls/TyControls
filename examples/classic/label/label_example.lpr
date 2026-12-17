@@ -4,7 +4,7 @@ program label_example;
 
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
-  Interfaces, Forms, umain, LCLTranslator, SysUtils;
+  Interfaces, Forms, umain, LCLTranslator, SysUtils;
 
 { Without this the project resource -- where the XP manifest lives -- is never
   linked, so UseXPManifest in the .lpi has no effect: no common-controls v6 and

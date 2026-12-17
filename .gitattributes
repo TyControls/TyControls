@@ -1,3 +1,8 @@
+# Text files are LF in the repository and in every checkout, Windows included, whatever
+# core.autocrlf says. Lazarus keeps the line ends a file has; git turns a new file's CRLF into LF.
+# The rules below win over this one.
+*      text=auto eol=lf
+
 # Shell scripts must keep LF endings or they fail on macOS/Linux ("bad interpreter: bash\r").
 *.sh   text eol=lf
 
