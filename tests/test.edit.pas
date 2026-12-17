@@ -2,7 +2,7 @@ unit test.edit;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, fpcunit, testregistry, Forms, Controls, Graphics, LCLType, LCLIntf,
+  Classes, SysUtils, fpcunit, testregistry, Forms, Controls, Graphics, LCLType, LCLIntf, LCLVersion,
   StdCtrls,
   LazUTF8,
   BGRABitmap, BGRABitmapTypes,
@@ -90,6 +90,9 @@ type
   TEditCursorTest = class(TTestCase)
   published
     procedure TestEditUsesIBeam;
+    {$IF DEFINED(LCLGTK3) AND (LCL_FULLVERSION >= 4990000)}
+    procedure TestWaylandImeUsesTheActiveEditorsCaret;
+    {$ENDIF}
   end;
 
   TEditTest = class(TTestCase)
@@ -208,6 +211,69 @@ type
     procedure CountOnChange(Sender: TObject);
   end;
 implementation
+
+{$IF DEFINED(LCLGTK3) AND (LCL_FULLVERSION >= 4990000)}
+uses LazGtk3, LazGdk3, LazGObject2, gtk3int, gtk3widgets, tyControls.PlatformWS;
+
+var
+  LastImeArea: TGdkRectangle;
+  ImeUpdates: Integer;
+
+procedure RecordImeArea(context: PGtkIMContext; area: PGdkRectangle); cdecl;
+begin
+  LastImeArea := area^;
+  Inc(ImeUpdates);
+end;
+
+procedure TEditCursorTest.TestWaylandImeUsesTheActiveEditorsCaret;
+var
+  host: TForm;
+  active, other: TTyEdit;
+  im: PGtkIMContext;
+  cls: PGtkIMContextClass;
+  savedTarget: TObject;
+  savedLocation: procedure(context: PGtkIMContext; area: PGdkRectangle); cdecl;
+  x, y: Integer;
+begin
+  if not TyIsGtk3Wayland then Exit;
+  host := TForm.CreateNew(nil);
+  try
+    active := TTyEdit.Create(host);
+    active.Parent := host;
+    other := TTyEdit.Create(host);
+    other.Parent := host;
+    host.HandleNeeded;
+    active.HandleNeeded;
+    im := GTK3WidgetSet.IMContext;
+    AssertNotNull('GTK input context', im);
+    x := 0;
+    y := 0;
+    if gtk_im_multicontext_get_context_id(PGtkIMMulticontext(im)) = 'wayland' then
+      gdk_window_get_origin(gtk_widget_get_window(TGtk3Widget(host.Handle).Widget), @x, @y);
+    { Observe only the synchronous calls, before a paint has cached the caret.
+      Restore GTK's class callback and target before processing any events. }
+    cls := PGtkIMContextClass(PGTypeInstance(im)^.g_class);
+    savedLocation := cls^.set_cursor_location;
+    savedTarget := GTK3WidgetSet.IMTarget;
+    ImeUpdates := 0;
+    try
+      GTK3WidgetSet.IMTarget := TGtk3Widget(active.Handle);
+      cls^.set_cursor_location := @RecordImeArea;
+      TySetImeCaretPos(active, 23, 7);
+      TySetImeCaretPos(other, 80, 50);
+    finally
+      cls^.set_cursor_location := savedLocation;
+      GTK3WidgetSet.IMTarget := savedTarget;
+    end;
+    AssertEquals('only the focused editor updates the IM', 1, ImeUpdates);
+    AssertEquals('caret x', 23 - x, LastImeArea.x);
+    AssertEquals('caret y', 7 - y, LastImeArea.y);
+    AssertTrue('nonempty caret', LastImeArea.height > 0);
+  finally
+    host.Free;
+  end;
+end;
+{$ENDIF}
 
 procedure TTyEditAccess.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 begin

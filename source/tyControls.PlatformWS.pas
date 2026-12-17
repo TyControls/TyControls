@@ -259,15 +259,14 @@ function TyImeInstall(AControl: TWinControl; AOnCommit: TTyImeCommitEvent;
   ACaretQuery: TTyImeCaretQuery): TObject;
 { Tear an install down (Qt); nils the handle. }
 procedure TyImeUninstall(var AHandle: TObject);
-{ GTK2: tell the own IM context the control gained/lost focus. No-op elsewhere. }
+{ Notify GTK2 of focus changes and restore the GTK3 Wayland candidate position on focus. }
 procedure TyImeSetFocus(AHandle: TObject; AFocused: Boolean);
-{ Qt: reposition the candidate window at the caret. No-op elsewhere. }
+{ Reposition the Qt or GTK3 Wayland candidate window at the painted caret. }
 procedure TyImeUpdateCaret;
 { GTK3: the FULL commit the backend delivered when the control got a truncated copy through
   UTF8KeyPress; '' otherwise (so the call site needs no IFDEF). }
 function TyImeTakeCommit(const ATruncated: string): string;
-{ Win32: follow the caret with the IMM32 candidate window (HWND-based IME). No-op elsewhere -- Qt/GTK
-  own-context IMEs installed via TyImeInstall place their own candidate window. }
+{ Update the insertion point for IMM32 and GTK3 Wayland before the first paint. }
 procedure TySetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integer);
 
 implementation
@@ -621,11 +620,13 @@ end;
 
 procedure TyImeSetFocus(AHandle: TObject; AFocused: Boolean);
 begin
+  {$IFDEF LCLGTK3} if AFocused then TyGtk3ImeUpdateCaret(True); {$ENDIF}
   {$IFDEF LCLGTK2} TyGtk2ImeSetFocus(AHandle, AFocused); {$ENDIF}
 end;
 
 procedure TyImeUpdateCaret;
 begin
+  {$IFDEF LCLGTK3} TyGtk3ImeUpdateCaret; {$ENDIF}
   {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)} TyQtImeUpdateCaret; {$IFEND}
 end;
 
@@ -636,6 +637,7 @@ end;
 
 procedure TySetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integer);
 begin
+  {$IFDEF LCLGTK3} TyGtk3ImeUpdateCaret(False, AControl, AClientX, AClientY); {$ENDIF}
   {$IFDEF LCLWin32} TyWin32SetImeCaretPos(AControl, AClientX, AClientY); {$ENDIF}
 end;
 
