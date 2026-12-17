@@ -43,6 +43,11 @@ function TyGtk3IsWayland: Boolean;
 procedure TyGtk3BeginPopupPaint(AForm: TCustomForm);
 function TyGtk3ApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
 
+{ Report the custom caret to the focused GTK input context. Before the first
+  paint an editor may already know the insertion point but not its height. }
+procedure TyGtk3ImeUpdateCaret(AOnFocus: Boolean = False; AControl: TWinControl = nil;
+  AX: Integer = 0; AY: Integer = 0);
+
 { The FULL input-method commit the GTK3 backend just delivered, when the string the control got
   through UTF8KeyPress was a truncated (TUTF8Char = String[7]) copy of it; '' otherwise. LCL-GTK3's
   IM leaves the whole composed string in TGtk3WidgetSet.IMCommitStr; the control reads it here. }
@@ -78,9 +83,9 @@ implementation
 
 {$IFDEF LCLGTK3}
 uses
-  SysUtils, Math, LCLMessageGlue, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
+  SysUtils, Math, LCLVersion, LCLMessageGlue, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
   LCLType, WSLCLClasses, gtk3int, gtk3procs, gtk3widgets, gtk3objects, gtk3wscontrols, gtk3wsforms,
-  tyControls.Menu, tyControls.PlatformWS;   // implementation-section cycle, legal
+  tyControls.Menu, tyControls.TextMenu, tyControls.PlatformWS;   // implementation-section cycle, legal
 
 procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   AX, AY: Integer; AOpaque: Boolean);
@@ -605,6 +610,64 @@ begin
   else
     gtk_window_set_geometry_hints(PGtkWindow(Top), nil, @Geometry, []);
   g_object_set_data(PGObject(Top), MinSizeDataKey, Pointer(PtrUInt(Ord(AHas))));
+end;
+
+procedure TyGtk3ImeUpdateCaret(AOnFocus: Boolean; AControl: TWinControl; AX, AY: Integer);
+{$IF LCL_FULLVERSION >= 4990000}
+var
+  im: PGtkIMContext;
+  native: Boolean;
+  w: TGtk3Widget;
+  edit: ITyImeEditable;
+  r: TRect;
+  caret: TGdkRectangle;
+  top: PGdkWindow;
+  x, y: gint;
+{$ENDIF}
+begin
+  {$IF LCL_FULLVERSION >= 4990000}
+  { LCL owns one GtkIMMulticontext. Its client window is the focused
+    widget, so a repaint in another editor must not supply the caret. }
+  if (GTK3WidgetSet = nil) or not TyGtk3IsWayland or (GTK3WidgetSet.IMContext = nil)
+    or not (GTK3WidgetSet.IMTarget is TGtk3Widget) then Exit;
+  w := TGtk3Widget(GTK3WidgetSet.IMTarget);
+  if (AControl <> nil) and (w.LCLObject <> AControl) then Exit;
+  if not Supports(w.LCLObject, ITyImeEditable, edit) then Exit;
+  im := GTK3WidgetSet.IMContext;
+  native := gtk_im_multicontext_get_context_id(PGtkIMMulticontext(im)) = 'wayland';
+  r := edit.ImeCaretBoundClient;
+  if AControl <> nil then
+  begin
+    { A key can move the caret before the next paint updates its bounds. }
+    if IsRectEmpty(r) then
+      r := Bounds(AX, AY, 1, Max(1, Abs(AControl.Font.Height)))
+    else
+      OffsetRect(r, AX - r.Left, 0);
+  end;
+  if not IsRectEmpty(r) then
+  begin
+    caret.x := r.Left;
+    caret.y := r.Top;
+    caret.width := r.Right - r.Left;
+    caret.height := r.Bottom - r.Top;
+    { GTK's Wayland IM converts client coordinates to GDK root coordinates,
+      but text-input-v3 needs surface coordinates. Cancel only the fictitious
+      toplevel origin. Other IM modules expect unadjusted client coordinates. }
+    if native then
+    begin
+      top := gtk_widget_get_window(gtk_widget_get_toplevel(w.Widget));
+      if top = nil then Exit;
+      gdk_window_get_origin(top, @x, @y);
+      Dec(caret.x, x);
+      Dec(caret.y, y);
+    end;
+    gtk_im_context_set_cursor_location(im, @caret);
+  end;
+  { GTK otherwise keeps the previous editor's rectangle until a key event.
+    Start the new session with the position just supplied by the editor.
+    Never reset on paint or keypress, which would cancel composition. }
+  if native and AOnFocus then gtk_im_context_reset(im);
+  {$ENDIF}
 end;
 
 function TyGtk3TakeImeCommit(const ATruncated: string): string;
