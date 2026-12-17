@@ -484,6 +484,7 @@ type
     FMenuBar: TTyMenuBar;             // the primary menu bar (shortcut dispatch / mac global bar)
     {$IFDEF LCLCocoa}
     FCocoaBarMenu: TMainMenu;         // the last Form.Menu supplied by the bar
+    FCocoaAppMenu: TMainMenu;         // #589: the empty menu of a main form that has none
     {$ENDIF}
     FTakenMenu: TMainMenu;            // #78: a menu taken out of Form.Menu; still serves its shortcuts
     FResizable: Boolean;              // window edge-resize opt-out (default True); see SetResizable
@@ -532,6 +533,7 @@ type
     procedure SetMenuBar(AValue: TTyMenuBar);
     {$IFDEF LCLCocoa}
     procedure CocoaMenuBarChanged(Sender: TObject);
+    procedure EnsureCocoaAppMenu;
     {$ENDIF}
     procedure WireTitleBarButtons;
     procedure ArmEngine;
@@ -3261,6 +3263,7 @@ destructor TTyForm.Destroy;
 begin
   {$IFDEF LCLCocoa}
   if FMenuBar <> nil then FMenuBar.RemoveHandlerOnMenuChange(@CocoaMenuBarChanged);
+  FreeAndNil(FCocoaAppMenu);   // Form.Menu lets go of it by its free notification
   {$ENDIF}
   // FSurface is owned by the form (streamed) — the inherited destructor frees it; just drop our ref.
   FSurface := nil;
@@ -3363,6 +3366,9 @@ begin
     AValue.Visible := False;
     {$ENDIF}
   end;
+  {$IFDEF LCLCocoa}
+  EnsureCocoaAppMenu;
+  {$ENDIF}
 end;
 
 {$IFDEF LCLCocoa}
@@ -3376,6 +3382,26 @@ begin
     only clears a menu that this association supplied. }
   if (barMenu <> nil) or (Menu = FCocoaBarMenu) then Menu := barMenu;
   FCocoaBarMenu := barMenu;
+  EnsureCocoaAppMenu;
+end;
+
+{ #589. The application menu (Hide, Quit, Cmd+Q) is LCL-Cocoa's to add, and it adds it only to
+  a menu that comes from a TMainMenu: for a form without one it installs an empty menu, and the
+  program is left with the Apple menu alone. So the main form, when nothing has given it a
+  menu, gets an empty one. LCL uses the main form's menu for windows that have none, so one
+  form is enough. Any menu set later, by the program or by MenuBar, takes its place, and when
+  that one is freed the empty one is back (Notification).
+  With no main form yet, any form on show gets one: it may be the main form, which
+  Application.CreateForm knows only once its constructor is through (Visible = True in the
+  .lfm, a Show in OnCreate), or a splash or login window ahead of it. Nothing is done before
+  the window exists: until then the .lfm may still bring a menu. }
+procedure TTyForm.EnsureCocoaAppMenu;
+begin
+  if (Menu <> nil) or not HandleAllocated or (Parent <> nil) or (ParentWindow <> 0)
+     or ((Application.MainForm <> nil) and (Application.MainForm <> Self))
+     or (ComponentState * [csDesigning, csDesignInstance, csDestroying] <> []) then Exit;
+  if FCocoaAppMenu = nil then FCocoaAppMenu := TMainMenu.Create(nil);
+  Menu := FCocoaAppMenu;
 end;
 {$ENDIF}
 
@@ -3531,7 +3557,18 @@ end;
 
 procedure TTyForm.Notification(AComponent: TComponent; Operation: TOperation);
 begin
+  {$IFDEF LCLCocoa}
+  { #589: LCL makes a TMainMenu the form owns its Form.Menu while it has none. The empty one
+    does not count. }
+  if (Operation = opInsert) and (FCocoaAppMenu <> nil) and (Menu = FCocoaAppMenu)
+     and (AComponent is TMainMenu) and (AComponent.Owner = Self) then
+    Menu := nil;
+  {$ENDIF}
   inherited Notification(AComponent, Operation);
+  {$IFDEF LCLCocoa}
+  if (Operation = opRemove) and (AComponent is TMainMenu) and (AComponent <> FCocoaAppMenu) then
+    EnsureCocoaAppMenu;
+  {$ENDIF}
   if (Operation = opInsert) and not (csLoading in ComponentState)
      and (FTitleBar = nil) and (AComponent.Owner = Self)
      and (AComponent is TTyTitleBar) then
@@ -3554,6 +3591,9 @@ begin
     FCocoaBarMenu := nil;
     {$ENDIF}
     FMenuBar := nil;
+    {$IFDEF LCLCocoa}
+    EnsureCocoaAppMenu;
+    {$ENDIF}
   end
   else if (Operation = opInsert) and (FSurface = nil) and (AComponent.Owner = Self)
      and (AComponent is TTyFormSurface) then
@@ -4406,6 +4446,9 @@ begin
   { Before inherited: TCustomForm.DoShow reads WindowState (it skips OnShow on a first show
     that is still maximized), and the widgetset reads it the moment this returns. }
   AdoptInitialWindowState;
+  {$IFDEF LCLCOCOA}
+  EnsureCocoaAppMenu;   // before the window is activated, which is when LCL installs its menu
+  {$ENDIF}
   inherited DoShow;
   {$IFDEF LCLCOCOA}
   // macOS multi-monitor fix. LCL's (0,0) is the top-left of the virtual-desktop UNION (the top of
