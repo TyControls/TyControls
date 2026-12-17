@@ -217,6 +217,7 @@ type
     FColBar: array of Boolean;
     FScrollY: Integer;   { #175: device px the rows are scrolled up by, in a menu taller than its window }
     procedure EnsureHoverTimer;
+    procedure CancelHoverOpen;
     procedure HandleHoverTimer(Sender: TObject);
     procedure SetOwnerDraw(AValue: Boolean);
     procedure InvalidateMeasure;
@@ -413,6 +414,8 @@ type
     procedure HandleNavigateLeft(Sender: TObject);
     function IsSubmenuLevel: Boolean;
     function RootPopup: TTyMenuPopup;
+    procedure HandleOutsideClick(Sender: TObject);
+    procedure DeferredOutsideClick(Data: PtrInt);
     procedure FormDeactivate(Sender: TObject);
     procedure DeferredDismiss(Data: PtrInt);
     procedure DeferredForceClose(Data: PtrInt);
@@ -1351,6 +1354,12 @@ begin
   end;
 end;
 
+procedure TTyMenuView.CancelHoverOpen;
+begin
+  FHoverPending := -1;
+  if FHoverTimer <> nil then FHoverTimer.Enabled := False;
+end;
+
 procedure TTyMenuView.HandleHoverTimer(Sender: TObject);
 begin
   // One-shot: disarm the wall-clock timer, then run the (re-checked) open.
@@ -1385,8 +1394,7 @@ begin
     // Non-submenu (or no) row: cancel any pending open and ask the host to close any
     // already-open CHILD cascade (not this level) — the new highlight has no submenu of
     // its own, so a sibling submenu opened earlier should collapse while this stays up.
-    FHoverPending := -1;
-    if FHoverTimer <> nil then FHoverTimer.Enabled := False;
+    CancelHoverOpen;
     if Assigned(FOnCloseChild) then FOnCloseChild(Self);
   end;
 end;
@@ -1996,8 +2004,7 @@ begin
   inherited MouseLeave;
   // Cancel any pending hover-open; don't fire OnCloseRequested here, because the mouse
   // may be travelling INTO an open child cascade (closing it would collapse the path).
-  FHoverPending := -1;
-  if FHoverTimer <> nil then FHoverTimer.Enabled := False;
+  CancelHoverOpen;
   SetHighlight(-1);
 end;
 
@@ -2674,6 +2681,8 @@ var
   ppi, w, h: Integer;
   R: TRect;
   ParentForm: TCustomForm;
+  cascade: TTyMenuPopup;
+  bar: TTyCustomMenuBar;
 begin
   EnsureForm;
   ApplyViewOptions;   // re-assert (the controller too): EnsureForm early-exits on a re-open,
@@ -2718,6 +2727,10 @@ begin
   end;
   TyRaisePopupWindow(FForm);   // macOS: above a modal dialog it opens in (#104)
   FForm.Show;
+  cascade := RootPopup;
+  bar := nil;
+  if cascade.Owner is TTyCustomMenuBar then bar := TTyCustomMenuBar(cascade.Owner);
+  TyGrabPopup(FForm, @cascade.HandleOutsideClick, cascade, False, bar);
   // Qt/X11 may still RE-PLACE + un-mask a frameless window at MAP time; re-assert now AND again next
   // event-loop turn (DeferredReapplyGeometry), once the native window settles. No-op on Win32/GTK2.
   FForm.SetBounds(R.Left, R.Top, R.Right - R.Left, R.Bottom - R.Top);
@@ -3026,6 +3039,19 @@ begin
   Result := Self;
   while (Result.Owner <> nil) and (Result.Owner is TTyMenuPopup) do
     Result := TTyMenuPopup(Result.Owner);
+end;
+
+procedure TTyMenuPopup.HandleOutsideClick(Sender: TObject);
+begin
+  { A press can arrive without MouseLeave. Disarm the root's pending submenu
+    before it can open under a hidden form. Let the press finish before freeing a child. }
+  FView.CancelHoverOpen;
+  Application.QueueAsyncCall(@DeferredOutsideClick, 0);
+end;
+
+procedure TTyMenuPopup.DeferredOutsideClick(Data: PtrInt);
+begin
+  if IsOpen then CloseAll;   // focus loss may already have closed it
 end;
 
 procedure TTyMenuPopup.FormDeactivate(Sender: TObject);

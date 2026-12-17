@@ -59,10 +59,9 @@ procedure TyGtk3MakePopupRect(APopup, AParent: TCustomForm; const AAnchorInParen
   release it, so the pointer stays captured by the vanished surface. }
 procedure TyGtk3ReleasePopupGrab(APopup: TCustomForm);
 
-{ Seat-grab APopup and dismiss (AOnDismiss) on a button-press outside its widget tree -- exactly how
-  LCL's GtkMenu dismisses. AGroupId keeps a menu cascade's sibling levels "inside"; ASeatGrab adds
-  the compositor grab (a menu passes False and rides LCL's own gtk_grab); AExcludeCtl (a menu bar)
-  is treated as "inside" so clicking it switches menus instead of dismissing. }
+{ Watch for presses outside APopup. A dropdown takes a seat grab. A menu relies on
+  LCL's own GTK grab and counts its whole cascade (AGroupId) and bar (AExcludeCtl)
+  as inside, so the bar can switch between menus. }
 procedure TyGtk3GrabPopup(APopup: TCustomForm; AOnDismiss: TNotifyEvent; AGroupId: Pointer = nil;
   ASeatGrab: Boolean = True; AExcludeCtl: TWinControl = nil);
 {$ENDIF}
@@ -714,19 +713,30 @@ begin
 end;
 
 type
-  PTyNotify = ^TNotifyEvent;
+  PTyPopupDismiss = ^TTyPopupDismiss;
+  TTyPopupDismiss = record
+    OnDismiss: TNotifyEvent;
+    Host: PGtkWindow;  // weak, a shared menu may outlive its first host
+    ActiveId: gulong;
+  end;
 
 { unmap-signal trampoline: the compositor dismissed the grabbing popup (or we hid it ourselves) --
   fire the stored dismiss handler. Idempotent on the LCL side, so a self-hide is harmless. }
 procedure TyGtk3PopupUnmapCb(widget: PGtkWidget; data: gpointer); cdecl;
 begin
-  if (data <> nil) and Assigned(PTyNotify(data)^) then
-    PTyNotify(data)^(nil);
+  if (data <> nil) and Assigned(PTyPopupDismiss(data)^.OnDismiss) then
+    PTyPopupDismiss(data)^.OnDismiss(nil);
 end;
 
-procedure TyGtk3PopupDismissFree(data: gpointer; closure: PGClosure); cdecl;
+procedure TyGtk3PopupDismissFree(data: gpointer); cdecl;
+var
+  dismiss: PTyPopupDismiss;
 begin
-  if data <> nil then Dispose(PTyNotify(data));
+  dismiss := PTyPopupDismiss(data);
+  { g_signal_connect_object drops the handler when the popup dies. }
+  if dismiss^.Host <> nil then
+    g_object_remove_weak_pointer(PGObject(dismiss^.Host), Pgpointer(@dismiss^.Host));
+  Dispose(dismiss);
 end;
 
 { button-press-event trampoline. While the popup holds the grab, every click is reported here. Walk
@@ -758,18 +768,39 @@ begin
     grpClick := g_object_get_data(PGObject(top), PChar('ty_popup_group'));
     if grpClick = grpSelf then Exit;
   end;
-  if (data <> nil) and Assigned(PTyNotify(data)^) then
-    PTyNotify(data)^(nil);
+  if (data <> nil) and Assigned(PTyPopupDismiss(data)^.OnDismiss) then
+    PTyPopupDismiss(data)^.OnDismiss(nil);
+end;
+
+{ LCL-GTK3 can consume a press in 'event' while deactivating the menu. A panel
+  takes no focus, so Screen.ActiveForm can still be the popup and GTK skips
+  'button-press-event'. 'event-after' still carries the original target. }
+procedure TyGtk3MenuEventAfter(widget: PGtkWidget; event: PGdkEvent; data: gpointer); cdecl;
+begin
+  if (event <> nil) and (event^.type_ = GDK_BUTTON_PRESS) and gtk_widget_get_mapped(widget) then
+    TyGtk3PopupButtonPressCb(widget, event, data);
+end;
+
+{ A click in another application never reaches the popup. Wayland takes focus
+  from the host window instead. Only watch the root, and only while mapped. }
+procedure TyGtk3MenuHostActive(host: PGtkWindow; spec: PGParamSpec; popup: PGtkWidget); cdecl;
+var
+  dismiss: PTyPopupDismiss;
+begin
+  if gtk_window_is_active(host) or not gtk_widget_get_mapped(popup) then Exit;
+  dismiss := PTyPopupDismiss(g_object_get_data(PGObject(popup), 'ty_popup_dismiss'));
+  if (dismiss <> nil) and Assigned(dismiss^.OnDismiss) then dismiss^.OnDismiss(nil);
 end;
 
 procedure TyGtk3GrabPopup(APopup: TCustomForm; AOnDismiss: TNotifyEvent; AGroupId: Pointer;
   ASeatGrab: Boolean; AExcludeCtl: TWinControl);
 var
   popW, exclW: PGtkWidget;
+  host: PGtkWindow;
   gdkWin: PGdkWindow;
   disp: PGdkDisplay;
   seat: PGdkSeat;
-  d, d2: PTyNotify;
+  dismiss: PTyPopupDismiss;
 begin
   if (not TyGtk3IsWayland) or (APopup = nil) or (not APopup.HandleAllocated) then Exit;
   popW := Gtk3NativeWidget(APopup);
@@ -795,21 +826,49 @@ begin
         gdk_seat_grab(seat, gdkWin, GDK_SEAT_CAPABILITY_ALL, gboolean(True), nil, nil, nil, nil);
     end;
   end;
-  { Wire the dismiss handlers once per widget. destroy_data frees the heap TMethod when the widget is
-    destroyed. unmap catches a compositor-driven hide; button-press catches an outside click. }
-  if g_object_get_data(PGObject(popW), PChar('ty_dismiss_wired')) = nil then
+  { The native window owns one shared callback across reopens. }
+  dismiss := PTyPopupDismiss(g_object_get_data(PGObject(popW), 'ty_popup_dismiss'));
+  if dismiss = nil then
   begin
-    New(d);
-    d^ := AOnDismiss;
-    g_signal_connect_data(PGObject(popW), PChar('unmap'), TGCallback(@TyGtk3PopupUnmapCb),
-      d, TGClosureNotify(@TyGtk3PopupDismissFree), []);
-    New(d2);
-    d2^ := AOnDismiss;
-    g_signal_connect_data(PGObject(popW), PChar('button-press-event'), TGCallback(@TyGtk3PopupButtonPressCb),
-      d2, TGClosureNotify(@TyGtk3PopupDismissFree), []);
-    g_object_set_data(PGObject(popW), PChar('ty_dismiss_wired'), Pointer(1));
+    New(dismiss);
+    dismiss^ := Default(TTyPopupDismiss);
+    g_object_set_data_full(PGObject(popW), 'ty_popup_dismiss', dismiss, @TyGtk3PopupDismissFree);
+    if ASeatGrab then
+    begin
+      g_signal_connect_data(PGObject(popW), 'unmap', TGCallback(@TyGtk3PopupUnmapCb), dismiss, nil, []);
+      g_signal_connect_data(PGObject(popW), 'button-press-event', TGCallback(@TyGtk3PopupButtonPressCb), dismiss, nil, []);
+    end
+    else
+      { A bar hides and re-shows the same window on a hover switch. Its unmap
+        must never dismiss the next menu. Leave LCL's GTK grab alone. }
+      g_signal_connect_data(PGObject(popW), 'event-after', TGCallback(@TyGtk3MenuEventAfter), dismiss, nil, []);
+  end;
+  dismiss^.OnDismiss := AOnDismiss;
+  if ASeatGrab then Exit;
+
+  { A menu shared by two forms keeps its native popup across opens. Follow
+    the current host without accumulating callbacks on earlier windows. }
+  host := gtk_window_get_transient_for(PGtkWindow(popW));
+  {$IF DECLARED(GetActiveGtkWindow)}
+  if host = nil then host := GetActiveGtkWindow;
+  {$ENDIF}
+  if (host = PGtkWindow(popW)) or ((host <> nil) and
+     (g_object_get_data(PGObject(host), 'ty_popup_group') = AGroupId)) then host := nil;
+  if host = dismiss^.Host then Exit;
+  if dismiss^.Host <> nil then
+  begin
+    g_signal_handler_disconnect(PGObject(dismiss^.Host), dismiss^.ActiveId);
+    g_object_remove_weak_pointer(PGObject(dismiss^.Host), Pgpointer(@dismiss^.Host));
+  end;
+  dismiss^.Host := host;
+  if host <> nil then
+  begin
+    g_object_add_weak_pointer(PGObject(host), Pgpointer(@dismiss^.Host));
+    dismiss^.ActiveId := g_signal_connect_object(PGTypeInstance(host), 'notify::is-active',
+      TGCallback(@TyGtk3MenuHostActive), PGObject(popW), []);
   end;
 end;
+
 {$ENDIF}
 
 end.
