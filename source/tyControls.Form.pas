@@ -746,6 +746,7 @@ type
     FMenuBar: TTyCustomMenuBar;       // the primary menu bar (shortcut dispatch / mac global bar)
     {$IFDEF LCLCocoa}
     FCocoaBarMenu: TMainMenu;         // the last Form.Menu supplied by the bar
+    FCocoaAppMenu: TMainMenu;         // #589: the empty menu of a main form that has none
     {$ENDIF}
     FTakenMenu: TMainMenu;            // #78: a menu taken out of Form.Menu; still serves its shortcuts
     FResizable: Boolean;              // window edge-resize opt-out (default True); see SetResizable
@@ -863,6 +864,7 @@ type
     procedure SetMenuBar(AValue: TTyCustomMenuBar);
     {$IFDEF LCLCocoa}
     procedure CocoaMenuBarChanged(Sender: TObject);
+    procedure EnsureCocoaAppMenu;
     {$ENDIF}
     procedure WireTitleBarButtons;
     procedure ArmEngine;
