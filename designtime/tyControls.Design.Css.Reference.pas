@@ -37,7 +37,7 @@ implementation
 uses
   tyControls.Base, tyControls.StyleModel, tyControls.Css.Catalog,
   tyControls.Css.AddOns, tyControls.Button, tyControls.GlyphButtons,
-  tyControls.CheckListBox, tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover,
+  tyControls.CheckListBox, tyControls.CheckComboBox, tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover,
   tyControls.Css.Complete;
 
 type
@@ -184,6 +184,8 @@ begin
       '--toolbar-marked-background']);
   if ATarget is TTyCustomCheckListBox then
     ANames.AddStrings(['--checklist-header-background', '--checklist-header-color']);
+  if (ATarget is TTyCustomCheckListBox) or (ATarget is TTyCustomCheckComboBox) then
+    ANames.Add('--checkbox-size');
   if (AKey = 'TyTreeView') or (AKey = 'TyListView') or (AKey = 'TyGrid') then
     ANames.AddStrings(['--sort-glyph', '--sort-glyph-color', '--sort-glyph-size']);
   case AKey of

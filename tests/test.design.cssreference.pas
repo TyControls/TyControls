@@ -35,7 +35,8 @@ implementation
 
 uses
   tyControls.StyleModel, tyControls.Css.AddOns, tyControls.Controller, tyControls.Button,
-  tyControls.DB.Edits, tyControls.CheckListBox, tyControls.ListBox, tyControls.ToolBar,
+  tyControls.DB.Edits, tyControls.CheckListBox, tyControls.CheckComboBox,
+  tyControls.ComboBox, tyControls.ListBox, tyControls.ToolBar,
   tyControls.ColorPalette, tyControls.RichEdit,
   tyControls.Shape, tyControls.CharImage, tyControls.ShellTreeView, tyControls.ListGroupPanel,
   tyControls.CheckBox,
@@ -123,6 +124,13 @@ begin
   AssertEquals(plain.TypeKey, checks.TypeKey);
   AssertFalse(Has(plain.Tokens, '--checklist-header-color'));
   AssertTrue(Has(checks.Tokens, '--checklist-header-color'));
+  AssertFalse(Has(plain.Tokens, '--checkbox-size'));
+  AssertTrue(Has(checks.Tokens, '--checkbox-size'));
+  plain := ReferenceFor(TTyComboBox.Create(nil));
+  checks := ReferenceFor(TTyCheckComboBox.Create(nil));
+  AssertEquals(plain.TypeKey, checks.TypeKey);
+  AssertFalse(Has(plain.Tokens, '--checkbox-size'));
+  AssertTrue(Has(checks.Tokens, '--checkbox-size'));
   plain := ReferenceFor(TTyButton.Create(nil));
   checks := ReferenceFor(TTyToolButton.Create(nil));
   AssertFalse(Has(plain.Tokens, '--toolbar-marked-background'));
