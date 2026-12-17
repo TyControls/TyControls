@@ -31,6 +31,9 @@ procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   const ADst: TRect; AOpaque: Boolean); overload; inline;
 
 procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
+procedure TyRegisterFormWidgetset(AClass: TComponentClass);
+{ Before mapping a form, give its widgetset a chance to prepare a modal handle. }
+procedure TyPrepareModalWindow(AForm: TCustomForm); inline;
 
 { ---- platform facts ---------------------------------------------------------------------- }
 
@@ -335,6 +338,16 @@ end;
 procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
 begin
   {$IFDEF LCLGTK3} TyGtk3RegisterCustomControl(AClass); {$ENDIF}
+end;
+
+procedure TyRegisterFormWidgetset(AClass: TComponentClass);
+begin
+  {$IFDEF LCLGTK3} TyGtk3RegisterForm(AClass); {$ENDIF}
+end;
+
+procedure TyPrepareModalWindow(AForm: TCustomForm);
+begin
+  {$IFDEF LCLGTK3} TyGtk3PrepareModalWindow(AForm); {$ENDIF}
 end;
 
 procedure TyPreparePopupWindow(AForm: TCustomForm);

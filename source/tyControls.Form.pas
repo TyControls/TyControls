@@ -583,6 +583,8 @@ type
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure TextChanged; override;
     procedure Loaded; override;
+    class procedure WSRegisterClass; override;
+    procedure UpdateShowing; override;
     procedure CreateWnd; override;
     procedure TakeFormMenu;
     { DESIGN-TIME hint (not a block): a control dropped straight onto the form — bypassing the content
@@ -3644,6 +3646,18 @@ begin
   FTakenMenu := Menu;
   Menu := nil;
   {$ENDIF}
+end;
+
+class procedure TTyForm.WSRegisterClass;
+begin
+  inherited WSRegisterClass;
+  TyRegisterFormWidgetset(TTyForm);
+end;
+
+procedure TTyForm.UpdateShowing;
+begin
+  TyPrepareModalWindow(Self);
+  inherited UpdateShowing;
 end;
 
 procedure TTyForm.CreateWnd;

@@ -8,7 +8,6 @@ Known issues in the current release, grouped by platform. Platforms not listed h
 
 GTK3 is fully functional under X11. The following issues appear only in **Wayland** sessions.
 
-- **Modal dialogs cannot be dragged.** LCL creates a borderless modal form as a Wayland `xdg_popup`, which has no move request.
 - **Menus do not dismiss on empty-space clicks.** Clicking a focusable control (a button, an edit, …) or pressing `Esc` closes them; dropdowns are unaffected and close on any outside click.
 - **Popup corners are square.** Wayland has no XShape, so dropdowns, menus, and balloons cannot be given a rounded mask.
 

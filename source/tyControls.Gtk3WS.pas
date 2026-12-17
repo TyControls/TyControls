@@ -19,6 +19,8 @@ procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
 function TyGtk3UnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;
 
 procedure TyGtk3RegisterCustomControl(AClass: TComponentClass);
+procedure TyGtk3RegisterForm(AClass: TComponentClass);
+procedure TyGtk3PrepareModalWindow(AForm: TCustomForm);
 
 { Begin a WM-driven interactive move of AForm's window (mouse-DOWN, button held). Returns True when
   the system move started -- the caller must NOT then reposition by hand. }
@@ -61,7 +63,7 @@ implementation
 {$IFDEF LCLGTK3}
 uses
   SysUtils, Math, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
-  LCLType, WSLCLClasses, gtk3int, gtk3procs, gtk3widgets, gtk3objects, gtk3wscontrols;
+  LCLType, WSLCLClasses, gtk3int, gtk3procs, gtk3widgets, gtk3objects, gtk3wscontrols, gtk3wsforms;
 
 procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   AX, AY: Integer; AOpaque: Boolean);
@@ -203,6 +205,91 @@ begin
     RegisterWSComponent(AClass, TTyGtk3WSCustomControl);
 end;
 
+{ LCL-GTK3 chooses GTK_WINDOW_POPUP for bsNone on Wayland. Once a dialog has
+  that role its parent makes it an xdg_popup, which cannot start a system move.
+  Ask for a toplevel at creation and turn off GTK's decorations before mapping.
+  Only the two widgetset calls see this style. Going through the BorderStyle
+  setter would change the caption buttons and recreate the handle. }
+type
+  TFormAccess = class(TCustomForm);
+  TTyGtk3WSForm = class(TGtk3WSForm)
+  published
+    class function CreateHandle(const AWinControl: TWinControl;
+      const AParams: TCreateParams): TTyGtk3Handle; override;
+    class procedure ShowHide(const AWinControl: TWinControl); override;
+  end;
+
+function IsBorderlessModal(F: TCustomForm): Boolean;
+begin
+  Result := (fsModal in F.FormState) and (F.BorderStyle = bsNone)
+    and (F.Parent = nil) and (F.ParentWindow = 0) and not (csDesigning in F.ComponentState);
+end;
+
+class function TTyGtk3WSForm.CreateHandle(const AWinControl: TWinControl;
+  const AParams: TCreateParams): TTyGtk3Handle;
+var
+  f: TFormAccess;
+  widget: PGtkWidget;
+begin
+  f := TFormAccess(AWinControl);
+  if not IsBorderlessModal(f) then Exit(inherited CreateHandle(AWinControl, AParams));
+  f.FFormBorderStyle := bsSizeable;
+  try
+    Result := inherited CreateHandle(AWinControl, AParams);
+  finally
+    f.FFormBorderStyle := bsNone;
+  end;
+  if Result <> 0 then
+  begin
+    widget := TGtk3Widget(Result).Widget;
+    gtk_window_set_decorated(PGtkWindow(widget), False);
+    { The temporary style also skipped LCL's bsNone CSD announcement. Without
+      it KWin adds a server title bar even when GtkWindow.decorated is false. }
+    {$IF DECLARED(gdk_wayland_window_announce_csd)}
+    if gtk_widget_get_realized(widget) then
+      gdk_wayland_window_announce_csd(gtk_widget_get_window(widget));
+    {$ENDIF}
+  end;
+end;
+
+class procedure TTyGtk3WSForm.ShowHide(const AWinControl: TWinControl);
+var
+  f: TFormAccess;
+begin
+  f := TFormAccess(AWinControl);
+  if not IsBorderlessModal(f) then
+  begin
+    inherited ShowHide(AWinControl);
+    Exit;
+  end;
+  { ShowHide otherwise treats it as a menu and drops native modality. }
+  f.FFormBorderStyle := bsSizeable;
+  try
+    inherited ShowHide(AWinControl);
+  finally
+    f.FFormBorderStyle := bsNone;
+  end;
+end;
+
+procedure TyGtk3RegisterForm(AClass: TComponentClass);
+begin
+  if TyGtk3IsWayland then RegisterWSComponent(AClass, TTyGtk3WSForm);
+end;
+
+procedure TyGtk3PrepareModalWindow(AForm: TCustomForm);
+var
+  w: PGtkWidget;
+begin
+  { ShowModal recreates an existing handle for pmNone only. With a popup
+    parent it may still be a popup. Replace it before the first map. }
+  if not IsBorderlessModal(AForm) or AForm.Showing or not AForm.HandleAllocated
+    or not AForm.HandleObjectShouldBeVisible or not TyGtk3IsWayland then Exit;
+  w := Gtk3NativeWidget(AForm);
+  if (w <> nil) and Gtk3IsGtkWindow(PGObject(w))
+    and (gtk_window_get_window_type(PGtkWindow(w)) = GTK_WINDOW_POPUP) then
+    RecreateWnd(AForm);
+end;
+
 function TyGtk3StartSystemMove(AForm: TCustomForm): Boolean;
 var
   W, Top: PGtkWidget;
@@ -215,9 +302,7 @@ begin
   if W = nil then Exit;
   Top := gtk_widget_get_toplevel(W);
   if (Top = nil) or (not Gtk3IsGtkWindow(PGObject(Top))) then Exit;
-  { NOTE: a GTK_WINDOW_POPUP passes Gtk3IsGtkWindow too, and a modal dialog is mapped as an
-    unmovable xdg_popup -- which is why dialogs cannot be dragged on Wayland (an LCL-GTK3 limitation,
-    documented in the README). Guarding on the window type stopped the MAIN window dragging too. }
+  { A parentless GTK_WINDOW_POPUP can still be the main xdg_toplevel. }
   P := Mouse.CursorPos;   // LCL screen coords == root-window coords
   gtk_window_begin_move_drag(PGtkWindow(Top), 1, P.X, P.Y, gtk_get_current_event_time());
   Result := True;
