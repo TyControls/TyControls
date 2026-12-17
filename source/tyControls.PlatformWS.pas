@@ -37,9 +37,7 @@ procedure TyPrepareModalWindow(AForm: TCustomForm); inline;
 
 { ---- platform facts ---------------------------------------------------------------------- }
 
-{ True when the session is a Wayland one. Wayland gives a client no way to place its own
-  top-levels and has no shape extension, so popups can't be hand-positioned or cut to a rounded
-  silhouette and must degrade. Answering False when the truth is True is the dangerous direction. }
+{ True when the session is a Wayland one. The compositor positions top-level windows. }
 function TyIsWayland: Boolean;
 
 { True for an LCL-GTK3 build. }
@@ -115,6 +113,12 @@ procedure TyNcSetFormWindowRect(AForm: TCustomForm; const ARect: TRect);
 
 { ---- popups (Qt::Popup / Wayland xdg_popup) ---------------------------------------------- }
 
+{ A square surface is the fallback on backends with neither window masks nor popup alpha. }
+function TyPopupNeedsSquareSurface: Boolean;
+{ Prepare the canvas of a popup that paints its own outline, including any pointer. }
+procedure TyBeginPopupPaint(AForm: TCustomForm);
+{ True if the host should skip SetWindowRgn. ARadius is in client pixels. }
+function TyApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
 { Re-type AForm as a native popup so it maps app-positioned and grabs like a menu (Qt only). }
 procedure TyPreparePopupNative(AForm: TCustomForm);
 { GTK3/Wayland: anchor APopup under AAnchor (drop below). No-op elsewhere. }
@@ -456,6 +460,29 @@ begin
   fh := 0;
   {$IFDEF LCLWin32} TyWin32FormFrame(AForm, fw, fh); {$ENDIF}
   AForm.SetBounds(ARect.Left, ARect.Top, ARect.Right - ARect.Left - fw, ARect.Bottom - ARect.Top - fh);
+end;
+
+function TyPopupNeedsSquareSurface: Boolean;
+begin
+  {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)}
+  Result := TyQtIsWayland;
+  {$ELSE}
+  Result := False;
+  {$IFEND}
+end;
+
+procedure TyBeginPopupPaint(AForm: TCustomForm);
+begin
+  {$IFDEF LCLGTK3} TyGtk3BeginPopupPaint(AForm); {$ENDIF}
+end;
+
+function TyApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
+begin
+  {$IFDEF LCLGTK3}
+  Result := TyGtk3ApplyPopupCorners(AForm, ARadius);
+  {$ELSE}
+  Result := TyPopupNeedsSquareSurface;
+  {$ENDIF}
 end;
 
 procedure TyPreparePopupNative(AForm: TCustomForm);

@@ -1367,7 +1367,7 @@ begin
   FPopupList.Parent := nil;
   if FPopup <> nil then
     FPopup.SetContent(FPopupList);     // re-home into the popup form (alClient again)
-  FPopupList.ForceSquareSurface := TyIsWayland;   // the popup rule, as EnsurePopup set it
+  FPopupList.ForceSquareSurface := TyPopupNeedsSquareSurface;
   FPopupList.Visible := True;          // the popup form's Show/Hide is the gate again
 end;
 
@@ -2040,7 +2040,7 @@ begin
     happens here. DropDown's csSimple guard means this never runs while the list is
     docked, so re-pointing the surface rule and the parent is safe. }
   EnsureListBox;
-  FPopupList.ForceSquareSurface := TyIsWayland;
+  FPopupList.ForceSquareSurface := TyPopupNeedsSquareSurface;
 
   { Wire the list into the helper's form (alClient; SetContent swaps stale content out). }
   FPopup.SetContent(FPopupList);

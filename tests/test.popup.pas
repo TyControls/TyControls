@@ -14,15 +14,22 @@ type
     procedure TestFlipsAboveWhenNoRoom;
   end;
 
-  { Smoke test for TTyDropdownPopup: Create/Destroy + IsOpen, no real window. }
+  { Popup lifetime and native window painting. }
   TPopupSmokeTest = class(TTestCase)
   private
     FCloses: Integer;
     procedure OnClose(Sender: TObject);
+    {$IFDEF LCLGTK3}
+    procedure CheckPopupPixels(AForm: TCustomForm; ARounded: Boolean);
+    {$ENDIF}
   published
     procedure TestCreateDestroyNoRaise;
     procedure TestCloseOnHiddenIsNoOp;
     procedure TestSetContentSwaps;
+    {$IFDEF LCLGTK3}
+    procedure TestWaylandPopupClipsChildrenAndClearsOldRadius;
+    procedure TestWaylandBalloonKeepsItsPointer;
+    {$ENDIF}
   end;
 
   { #104: the window level TyRaisePopupWindow gives a popup about to show, run against the
@@ -42,6 +49,130 @@ type
   end;
 
 implementation
+
+{$IFDEF LCLGTK3}
+uses Controls, ExtCtrls, Graphics, gtk3widgets, LazGtk3, LazCairo1,
+  tyControls.BalloonHint, tyControls.Controller;
+
+procedure TPopupSmokeTest.CheckPopupPixels(AForm: TCustomForm; ARounded: Boolean);
+var
+  widget: PGtkWidget;
+  surface: Pcairo_surface_t;
+  cr: Pcairo_t;
+  w, h, stride, x, painted: Integer;
+
+  function Pixel(AX, AY: Integer): Cardinal;
+  begin
+    Result := PCardinal(cairo_image_surface_get_data(surface) + AY * stride + AX * 4)^;
+  end;
+
+begin
+  Application.ProcessMessages;
+  widget := TGtk3Widget(AForm.Handle).Widget;
+  gtk_container_check_resize(PGtkContainer(widget));
+  w := gtk_widget_get_allocated_width(widget);
+  h := gtk_widget_get_allocated_height(widget);
+  AssertTrue('the popup is laid out', (w > 32) and (h > 32));
+  surface := cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+  cr := cairo_create(surface);
+  try
+    { Replay the entire GTK window over opaque black. Leaving a corner
+      unpainted would retain that background. }
+    cairo_paint(cr);
+    gtk_widget_draw(widget, cr);
+    cairo_surface_flush(surface);
+    stride := cairo_image_surface_get_stride(surface);
+    AssertEquals('content stays opaque', 255, Pixel(w div 2, h div 2) shr 24);
+    if ARounded then
+    begin
+      AssertEquals('top left', 0, Pixel(0, 0) shr 24);
+      AssertEquals('top right', 0, Pixel(w - 1, 0) shr 24);
+      AssertEquals('bottom left', 0, Pixel(0, h - 1) shr 24);
+      AssertEquals('bottom right', 0, Pixel(w - 1, h - 1) shr 24);
+    end
+    else
+      AssertEquals('radius zero restores the rectangle', 255, Pixel(0, 0) shr 24);
+    if AForm is TTyBalloonWindow then
+    begin
+      painted := 0;
+      for x := 0 to w - 1 do
+        if Pixel(x, 2) shr 24 > 0 then Inc(painted);
+      AssertTrue('only the pointer crosses the top strip', (painted > 0) and (painted < w div 2));
+    end
+    else
+    begin
+      AssertTrue('the panel was painted', (Pixel(w div 2, h div 2) and $00FF0000) <> 0);
+      AssertEquals('the top edge stays opaque', 255, Pixel(w div 2, 0) shr 24);
+    end;
+  finally
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+  end;
+end;
+
+procedure TPopupSmokeTest.TestWaylandPopupClipsChildrenAndClearsOldRadius;
+var
+  host: TForm;
+  popup: TTyDropdownPopup;
+  anchor, panel: TPanel;
+
+  procedure CheckRadius(ARadius: Integer);
+  begin
+    popup.CornerRadiusLogical := ARadius;
+    popup.Popup(anchor, 140, 60);
+    CheckPopupPixels(popup.Form, ARadius > 0);
+    popup.Close;
+    Application.ProcessMessages;
+  end;
+
+begin
+  if not TyIsGtk3Wayland then Exit;
+  host := TForm.CreateNew(nil);
+  popup := TTyDropdownPopup.Create;
+  try
+    anchor := TPanel.Create(host);
+    anchor.Parent := host;
+    anchor.SetBounds(10, 10, 140, 24);
+    panel := TPanel.Create(host);
+    panel.Color := clRed;
+    popup.SetContent(panel);
+    host.Show;
+    Application.ProcessMessages;
+    CheckRadius(14);
+    CheckRadius(0);
+  finally
+    popup.Free;
+    host.Free;
+  end;
+end;
+
+procedure TPopupSmokeTest.TestWaylandBalloonKeepsItsPointer;
+var
+  balloon: TTyBalloonHint;
+  ctl: TTyStyleController;
+  i: Integer;
+begin
+  if not TyIsGtk3Wayland then Exit;
+  balloon := TTyBalloonHint.Create(nil);
+  try
+    ctl := TTyStyleController.Create(balloon);
+    ctl.LoadThemeCss('TyHint { background: #135FAB; border-radius: 12px; padding: 14px; }');
+    balloon.Controller := ctl;
+    balloon.Title := 'Pointer';
+    balloon.HideInterval := 0;
+    balloon.ShowAt(Rect(100, 10, 180, 30));
+    for i := 0 to Screen.CustomFormCount - 1 do
+      if (Screen.CustomForms[i] is TTyBalloonWindow) and Screen.CustomForms[i].Visible then
+      begin
+        CheckPopupPixels(Screen.CustomForms[i], True);
+        Exit;
+      end;
+    Fail('balloon window did not open');
+  finally
+    balloon.Free;
+  end;
+end;
+{$ENDIF}
 
 procedure TPopupGeomTest.TestDropsBelowWhenRoom;
 var

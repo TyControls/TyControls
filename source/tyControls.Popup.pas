@@ -399,10 +399,7 @@ end;
 // Private implementation
 // ---------------------------------------------------------------------------
 
-{ Shape the popup window with a rounded region matching CornerRadiusLogical
-  (scaled to the popup's device PPI).  Cross-platform via LCLIntf
-  CreateRoundRectRgn / SetWindowRgn.  No-op when radius=0 or on Wayland
-  (no XShape).  Re-applied on every Popup so it follows size/PPI/theme. }
+{ Reapply the popup corners on every open so they follow size, PPI and theme. }
 procedure TTyDropdownPopup.ApplyRegion(AWidth, AHeight: Integer);
 var
   S : TTyStyleSet;
@@ -421,14 +418,9 @@ begin
       FForm.Color := TyColorToLCL(S.Background.Color);
   end;
 
-  // Wayland ignores window masks (no XShape): the content must paint square
-  // corners (ForceSquareSurface was set on the content control in Popup), so
-  // we skip shaping and keep a clean rectangle.
-  if TyIsWayland then Exit;
-
-  // Scale logical radius to device pixels; the rounded-rect region uses the
-  // full corner diameter (2 × radius).
-  d := MulDiv(FCornerRadiusLogical, FForm.Font.PixelsPerInch, 96) * 2;
+  d := MulDiv(FCornerRadiusLogical, FForm.Font.PixelsPerInch, 96);
+  if TyApplyPopupCorners(FForm, d) then Exit;
+  d := d * 2;   // CreateRoundRectRgn takes a diameter
   if d <= 0 then
   begin
     // Radius 0: leave rectangular (clear any stale mask from a prior show).

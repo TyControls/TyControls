@@ -308,9 +308,7 @@ type
     property ItemsList: TStringList read FItems;
     property Selected[AIndex: Integer]: Boolean read GetSelected write SetSelected;
   public
-    { When True, the box surface is painted with SQUARE corners (frame radius forced to 0). The
-      ComboBox dropdown sets this on Wayland, where the popup window can't be shape-masked, so a
-      square paint matches the square window. Default False — embedded listboxes keep their radius. }
+    { Match a square popup or a list docked below a simple combo. Default False. }
     ForceSquareSurface: Boolean;
   published
     { Typed TStrings, as LCL types it (stdctrls.pp:435/:647). It was TStringList, which made
@@ -1624,8 +1622,7 @@ begin
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
     P.BeginPaint(ACanvas, ARect, APPI);
     BoxStyle := CurrentStyle;
-    // Wayland popup: the window can't be shape-masked, so paint square corners to match it. Per-corner
-    // Radius wins in TyEffectiveCorners, so zero it AND BorderRadius (row caps key off BorderRadius).
+    // Zero the per-corner radius as well as the radius the row caps use.
     if ForceSquareSurface then
     begin
       BoxStyle.BorderRadius := 0;

@@ -26,10 +26,13 @@ procedure TyGtk3PrepareModalWindow(AForm: TCustomForm);
   the system move started -- the caller must NOT then reposition by hand. }
 function TyGtk3StartSystemMove(AForm: TCustomForm): Boolean;
 
-{ True when this GTK3 build is running under a Wayland compositor. Wayland forbids a client from
-  placing its own top-levels and has no shape extension, so popups must be positioned by the
-  compositor and cut to square corners. }
+{ True when this GTK3 build is running under a Wayland compositor. }
 function TyGtk3IsWayland: Boolean;
+
+{ Self-painted popups supply their own alpha. Menus and dropdowns need a
+  rounded clip after their children draw. Both paths are Wayland-only. }
+procedure TyGtk3BeginPopupPaint(AForm: TCustomForm);
+function TyGtk3ApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
 
 { The FULL input-method commit the GTK3 backend just delivered, when the string the control got
   through UTF8KeyPress was a truncated (TUTF8Char = String[7]) copy of it; '' otherwise. LCL-GTK3's
@@ -330,6 +333,146 @@ begin
   {$ELSE}
   { A released backend keeps no copy of the full commit: the control has what LCL delivered. }
   {$ENDIF}
+end;
+
+{ Wayland has no XShape. The GTK window already has an alpha channel, but
+  GTK advertises the whole rectangle as opaque. Let the compositor use the
+  actual alpha, including the antialiasing along the edge. }
+procedure UsePopupAlpha(widget: PGtkWidget);
+var
+  win: PGdkWindow;
+begin
+  win := gtk_widget_get_window(widget);
+  if win <> nil then gdk_window_set_opaque_region(win, nil);
+end;
+
+{ Hints, balloons, cards and popovers paint their own silhouette, including
+  the arrow. Clear the form's erase colour in the current damage clip so
+  the painter's normal OVER leaves the gaps transparent. }
+procedure TyGtk3BeginPopupPaint(AForm: TCustomForm);
+var
+  widget: PGtkWidget;
+  cr: Pcairo_t;
+begin
+  if not TyGtk3IsWayland then Exit;
+  widget := Gtk3NativeWidget(AForm);
+  if (widget = nil) or (AForm.Canvas.Handle = 0) then Exit;
+  cr := TGtk3DeviceContext(AForm.Canvas.Handle).pcr;
+  if cr = nil then Exit;
+  UsePopupAlpha(widget);
+  cairo_save(cr);
+  cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+  cairo_paint(cr);
+  cairo_restore(cr);
+end;
+
+type
+  PTyPopupCorners = ^TTyPopupCorners;
+  TTyPopupCorners = record
+    Radius, Width, Height: Integer;
+  end;
+
+procedure PopupOutline(cr: Pcairo_t; w, h, r: Integer);
+begin
+  cairo_new_sub_path(cr);
+  cairo_arc(cr, r, r, r, Pi, 1.5 * Pi);
+  cairo_arc(cr, w - r, r, r, 1.5 * Pi, 2 * Pi);
+  cairo_arc(cr, w - r, h - r, r, 0, 0.5 * Pi);
+  cairo_arc(cr, r, h - r, r, 0.5 * Pi, Pi);
+  cairo_close_path(cr);
+end;
+
+{ Transparent corners should not take clicks. GTK takes a copy of the input
+  region. Rebuild it only on a change of allocation or theme radius. }
+procedure SetPopupInput(widget: PGtkWidget; w, h, r: Integer);
+var
+  mask: Pcairo_surface_t;
+  cr: Pcairo_t;
+  region: Pcairo_region_t;
+begin
+  mask := cairo_image_surface_create(CAIRO_FORMAT_A1, w, h);
+  cr := cairo_create(mask);
+  PopupOutline(cr, w, h, r);
+  cairo_fill(cr);
+  cairo_destroy(cr);
+  region := gdk_cairo_region_create_from_surface(mask);
+  cairo_surface_destroy(mask);
+  gtk_widget_input_shape_combine_region(widget, region);
+  cairo_region_destroy(region);
+end;
+
+{ A menu or dropdown has windowed children covering the form. Cut the
+  corners AFTER GTK has painted the children, even on a child-only redraw.
+  GTK gives us logical widget coordinates at the actual surface scale. }
+function PopupDrawAfter(widget: PGtkWidget; cr: Pcairo_t; data: gpointer): gboolean; cdecl;
+var
+  corners: PTyPopupCorners;
+  w, h, r: Integer;
+begin
+  Result := False;
+  corners := PTyPopupCorners(data);
+  w := gtk_widget_get_allocated_width(widget);
+  h := gtk_widget_get_allocated_height(widget);
+  r := Min(corners^.Radius, Min(w, h) div 2);
+  if (corners^.Width <> w) or (corners^.Height <> h) then
+  begin
+    if r > 0 then SetPopupInput(widget, w, h, r)
+    else gtk_widget_input_shape_combine_region(widget, nil);
+    corners^.Width := w;
+    corners^.Height := h;
+  end;
+  if r <= 0 then Exit;
+  UsePopupAlpha(widget);
+  cairo_save(cr);
+  cairo_new_path(cr);
+  cairo_rectangle(cr, 0, 0, w, h);
+  PopupOutline(cr, w, h, r);
+  cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+  cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+  cairo_fill(cr);
+  cairo_restore(cr);
+end;
+
+{ GTK can reuse the widget for another wl_surface of exactly the same
+  size. Drop the old input mask so the new surface receives it too. }
+procedure PopupCornersUnmap(widget: PGtkWidget; data: gpointer); cdecl;
+begin
+  PTyPopupCorners(data)^.Width := -1;
+  gtk_widget_input_shape_combine_region(widget, nil);
+end;
+
+procedure PopupCornersFree(data: gpointer); cdecl;
+begin
+  Dispose(PTyPopupCorners(data));
+end;
+
+function TyGtk3ApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
+const
+  Key = 'tycontrols-popup-corners';
+var
+  widget: PGtkWidget;
+  corners: PTyPopupCorners;
+begin
+  Result := TyGtk3IsWayland;
+  if not Result then Exit;
+  widget := Gtk3NativeWidget(AForm);
+  if widget = nil then Exit;
+  corners := PTyPopupCorners(g_object_get_data(PGObject(widget), Key));
+  if corners = nil then
+  begin
+    if ARadius <= 0 then Exit;
+    New(corners);
+    corners^ := Default(TTyPopupCorners);
+    g_object_set_data_full(PGObject(widget), Key, corners, @PopupCornersFree);
+    g_signal_connect_data(PGObject(widget), 'draw', TGCallback(@PopupDrawAfter),
+      corners, nil, [G_CONNECT_AFTER]);
+    g_signal_connect_data(PGObject(widget), 'unmap', TGCallback(@PopupCornersUnmap),
+      corners, nil, []);
+  end;
+  if corners^.Radius = ARadius then Exit;
+  corners^.Radius := ARadius;
+  corners^.Width := -1;  // refresh the input region even if only the radius changed
+  gtk_widget_queue_draw(widget);
 end;
 
 procedure TyGtk3MakePopupRect(APopup, AParent: TCustomForm; const AAnchorInParent: TRect;

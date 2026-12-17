@@ -618,7 +618,7 @@ begin
   try
     c.Style := csDropDownList;
     AssertTrue('the docked square-surface rule is rolled back to the popup rule',
-      c.PopupList.ForceSquareSurface = TyIsWayland);
+      c.PopupList.ForceSquareSurface = TyPopupNeedsSquareSurface);
     { The list must be reachable by the popup again: DropDown re-homes and shows it. }
     c.DropDown;
     try
