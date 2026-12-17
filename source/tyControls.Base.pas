@@ -623,6 +623,7 @@ type
       hands its remaining clear a colour to work with, ONCE per theme change. }
     procedure RefreshGtk3EraseColor;
     {$ENDIF}
+    class procedure WSRegisterClass; override;
   public
     procedure Invalidate; override;
   protected
@@ -3294,6 +3295,12 @@ begin
   finally
     FRefittingStyle := False;
   end;
+end;
+
+class procedure TTyCustomControl.WSRegisterClass;
+begin
+  inherited WSRegisterClass;
+  TyRegisterCustomControlWidgetset(TTyCustomControl);
 end;
 
 {$IFDEF LCLGTK3}

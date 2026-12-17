@@ -30,6 +30,8 @@ procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
 procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   const ADst: TRect; AOpaque: Boolean); overload; inline;
 
+procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
+
 { ---- platform facts ---------------------------------------------------------------------- }
 
 { True when the session is a Wayland one. Wayland gives a client no way to place its own
@@ -328,6 +330,11 @@ begin
   {$ELSE}
   ABitmap.Draw(ACanvas, ADst, AOpaque);
   {$ENDIF}
+end;
+
+procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
+begin
+  {$IFDEF LCLGTK3} TyGtk3RegisterCustomControl(AClass); {$ENDIF}
 end;
 
 procedure TyPreparePopupWindow(AForm: TCustomForm);
