@@ -39,7 +39,8 @@ function TyGtk3ApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
   IM leaves the whole composed string in TGtk3WidgetSet.IMCommitStr; the control reads it here. }
 function TyGtk3TakeImeCommit(const ATruncated: string): string;
 
-{ Position a context menu over its invoking component before Show. }
+{ Before Show, hand pointer capture from a bar to its dropdown or anchor
+  a context menu at the point supplied to PopUp. }
 procedure TyGtk3PrepareMenuPopup(APopup: TCustomForm; AOwner: TComponent;
   const APoint: TPoint; ARightToLeft: Boolean);
 
@@ -573,6 +574,17 @@ var
   pt: TPoint;
 begin
   if (APopup = nil) or not TyGtk3IsWayland then Exit;
+
+  { A menu bar opens its dropdown on mouse-down. GTK sends mouse-up to
+    the popup, leaving the bar's capture underneath the popup grabs.
+    Release that capture while it is still current, before Show. }
+  if AOwner is TTyMenuBar then
+  begin
+    if (GetCaptureControl = AOwner)
+      and (gtk_grab_get_current = Gtk3NativeWidget(TTyMenuBar(AOwner))) then
+      SetCaptureControl(nil);
+    Exit;
+  end;
 
   if not (AOwner is TTyPopupMenu) then Exit;
   source := TTyPopupMenu(AOwner).PopupComponent;

@@ -120,7 +120,7 @@ procedure TyBeginPopupPaint(AForm: TCustomForm);
 { True if the host should skip SetWindowRgn. ARadius is in client pixels. }
 function TyApplyPopupCorners(AForm: TCustomForm; ARadius: Integer): Boolean;
 
-{ Position a context menu before Show. }
+{ Hand off the menu-bar press or position a context menu before Show. }
 procedure TyPrepareMenuPopup(APopup: TCustomForm; AOwner: TComponent;
   const APoint: TPoint; ARightToLeft: Boolean);
 { Re-type AForm as a native popup so it maps app-positioned and grabs like a menu (Qt only). }
