@@ -76,6 +76,7 @@ type
     {$IFDEF LCLGTK3}
     procedure TestWaylandPanelPressDismissesMenuAndCascade;
     procedure TestWaylandKeepsParentAnchorAtMap;
+    procedure TestWaylandSubmenuReleasesBarCapture;
     procedure TestWaylandContextMenuUsesPopupComponent;
     {$ENDIF}
   end;
@@ -625,6 +626,49 @@ begin
     WaitForAnchor(win, anchored);
     AssertTrue('the compositor positioned the child from the row', anchored);
     child.Hide;
+  finally
+    host.Free;
+  end;
+end;
+
+procedure TMenuPopupTest.TestWaylandSubmenuReleasesBarCapture;
+var
+  host: TTyForm;
+  bar: TTyMenuBar;
+  menu: TMainMenu;
+  pop: TTyMenuPopupAccess;
+begin
+  if not TyIsGtk3Wayland then Exit;
+  host := TTyForm.CreateNew(nil);
+  try
+    bar := TTyMenuBar.Create(host);
+    bar.Parent := host;
+    bar.Align := alTop;
+    menu := TMainMenu.Create(host);
+    menu.Items.Add(NewSubMenu('View', 0, '', [NewSubMenu('More', 0, '',
+      [NewItem('Item', 0, False, True, @LeafClick, 0, '')])]));
+    bar.Menu := menu;
+    host.Show;
+    Application.ProcessMessages;
+    { LCL captures the bar on mouse-down, before it opens the dropdown.
+      GTK routes the release to the dropdown. }
+    SetCaptureControl(bar);
+    AssertTrue('the bar captured the press', GetCaptureControl = bar);
+    bar.OpenTopForTest(0);
+    pop := TTyMenuPopupAccess(bar.PopupForTest);
+    AssertNotNull('dropdown', pop);
+    pop.ActivateRowForTest(0);
+    AssertNotNull('submenu', pop.ChildForTest);
+    { The leaf takes a fresh capture on press and releases it before Click. }
+    SetCaptureControl(pop.ChildForTest.ViewForTest);
+    SetCaptureControl(nil);
+    FFired := False;
+    pop.ChildForTest.ActivateRowForTest(0);
+    Application.ProcessMessages;
+    AssertTrue('the submenu item ran', FFired);
+    AssertFalse('the full cascade closed', pop.IsOpen);
+    AssertFalse('the bar must not intercept the next click',
+      gtk_widget_has_grab(TGtk3Widget(bar.Handle).Widget));
   finally
     host.Free;
   end;
