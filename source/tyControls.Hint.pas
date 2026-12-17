@@ -226,10 +226,10 @@ begin
   R := ClientRect;
   cW := R.Right - R.Left;
   cH := R.Bottom - R.Top;
-  // Blend corner gaps outside the rounded fill (and Wayland, where the region is
-  // a no-op) with the surface color instead of the default form Color.
+  // Match the erase colour to the hint where the window is rectangular.
   if S.Background.Kind = tfkSolid then
     Color := TyColorToLCL(S.Background.Color);
+  TyBeginPopupPaint(Self);
   P := TTyPainter.Create;
   Lines := TStringList.Create;
   try
@@ -258,8 +258,7 @@ end;
 { Shape the hint window with a rounded region matching the themed radius (scaled
   to device PPI). Re-applied on every Paint so it follows size/PPI/theme changes
   (a hint window is tiny and short-lived, so the redundant re-apply is cheap and
-  avoids a stale shape after a theme switch). No-op on Wayland (no XShape) — the
-  surface-colored Color keeps square corners clean. }
+  avoids a stale shape after a theme switch). }
 procedure TTyHintWindow.ApplyRoundRegion;
 var
   S: TTyStyleSet;

@@ -355,10 +355,7 @@ type
     FSide: TTyPopoverSide;
     FTipLocal: Integer;
     FNativeTransparency: Boolean;
-    { Cut the window to the body's rounded silhouette OR-ed with the arrow triangle, so the
-      pixels outside it are not the form's Color in a square block. No-op on Wayland (no
-      XShape — the popup simply keeps square corners and a square arrow strip), which is
-      TTyBalloonHint's rule verbatim. }
+    { Combine the rounded body and arrow on backends that support window regions. }
     procedure ApplyShape;
     procedure DoDeactivate(Sender: TObject);
   protected
@@ -1342,7 +1339,8 @@ var
 begin
   if FOwnerPop = nil then Exit;
   R := ClientRect;
-  if FNativeTransparency then TyClearPopupCanvas(Canvas, R);
+  if FNativeTransparency then TyClearPopupCanvas(Canvas, R)
+  else TyBeginPopupPaint(Self);
   FOwnerPop.RenderTo(Canvas, R, FSide, FTipLocal, Font.PixelsPerInch);
   if not FNativeTransparency then ApplyShape;
 end;
@@ -1357,7 +1355,7 @@ var
   pts: array[0..2] of TPoint;
 begin
   if (FOwnerPop = nil) or not HandleAllocated then Exit;
-  if TyIsWayland then Exit;   // no XShape: square corners, as TTyBalloonHint degrades
+  if TyIsWayland then Exit;
   Lay := FOwnerPop.LayoutIn(ClientWidth, ClientHeight, FSide, FTipLocal, Font.PixelsPerInch);
   if Lay.BodyRect.Right <= Lay.BodyRect.Left then Exit;
   S := FOwnerPop.PopoverStyle;

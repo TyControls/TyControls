@@ -260,9 +260,8 @@ type
     FDragSelect: Boolean;
     function ItemsStored: Boolean;
     function GetStyleTypeKey: string; override;
-    { 本控件画框用的样式 —— RenderTo 自己读它,贴边的内嵌条(ITyScrollBarFrameHost)也读它,
-      所以两边画出来的框是同一份。Wayland 弹层上的方角处理就在这里面,条替它画的那一截框
-      也跟着是方的。 }
+    { The list and its inset scrollbars share one frame style, including any
+      square corners required by the popup. }
     function ScrollBarFrameStyle: TTyStyleSet;
     { ITyScrollBarFrameHost:这两条是本控件自己的内嵌条(点它们焦点归本控件)。 }
     function EmbedsScrollBar(ABar: TTyScrollBar): Boolean;
@@ -521,9 +520,7 @@ type
     property ItemsList: TStringList read FItems;
     property Selected[AIndex: Integer]: Boolean read GetSelected write SetSelected;
   public
-    { When True, the box surface is painted with SQUARE corners (frame radius forced to 0). The
-      ComboBox dropdown sets this on Wayland, where the popup window can't be shape-masked, so a
-      square paint matches the square window. Default False — embedded listboxes keep their radius. }
+    { Match a square popup or a list docked below a simple combo. Default False. }
     ForceSquareSurface: Boolean;
     property TabStop default True;
     { Typed TStrings, as LCL types it (stdctrls.pp:435/:647). It was TStringList, which made
@@ -2461,8 +2458,7 @@ end;
 function TTyCustomListBox.ScrollBarFrameStyle: TTyStyleSet;
 begin
   Result := CurrentStyle;
-  // Wayland popup: the window can't be shape-masked, so paint square corners to match it. Per-corner
-  // Radius wins in TyEffectiveCorners, so zero it AND BorderRadius (row caps key off BorderRadius).
+  // Per-corner Radius wins in TyEffectiveCorners, so zero it AND BorderRadius (row caps use it).
   if ForceSquareSurface then
   begin
     Result.BorderRadius := 0;

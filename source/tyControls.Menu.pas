@@ -335,9 +335,7 @@ type
       tbRightButton = both buttons select, tbLeftButton = left only. }
     function ActivatesOn(AButton: TMouseButton): Boolean;
   public
-    { When True, the popup surface is painted with SQUARE corners (frame radius forced to 0). The
-      host popup sets this on Wayland, where the window can't be shape-masked, so a square paint
-      matches the square window and avoids the rounded-paint-vs-square-window edge artifact. }
+    { Match the frame to the window on backends that can only show a square popup. }
     ForceSquareSurface: Boolean;
     { Icon-column source: when set, an item's ImageIndex renders in the left slot (unless the
       item is checked, where the check glyph wins). Set transiently by the host each popup. }
@@ -2179,7 +2177,6 @@ begin
     P.BeginPaint(ACanvas, ARect, APPI, rtl);
     // Surface: the TyMenuView (popup) background/border/radius from its own tokens.
     S := CurrentStyle;
-    // Wayland: the window can't be shape-masked, so paint the surface SQUARE to match it (no edge).
     // Per-corner Radius wins in TyEffectiveCorners, so zero BOTH it and BorderRadius.
     if ForceSquareSurface then
     begin
@@ -2577,7 +2574,7 @@ begin
   FView.Parent := FForm;
   FView.Align := alClient;
   ApplyViewOptions;          // Images / banner / OwnerDraw / TrackButton, before the rows render
-  FView.ForceSquareSurface := TyIsWayland;   // Wayland can't shape-mask the window -> square paint
+  FView.ForceSquareSurface := TyPopupNeedsSquareSurface;
 
   FView.OnActivateRow := @HandleActivateRow;
   FView.OnOpenSubmenu := @HandleOpenSubmenu;
@@ -2749,8 +2746,7 @@ begin
   FWlMode := AMode;
 end;
 
-{ Shape the popup window with a rounded region matching the popup's themed
-  BorderRadius (TyMenuPopup, scaled to device PPI). Non-Windows: graceful no-op. }
+{ Match the popup outline to TyMenuPopup's BorderRadius at the current PPI. }
 procedure TTyMenuPopup.ApplyFormRegion(AWidth, AHeight: Integer);
 var
   S: TTyStyleSet;
@@ -2767,10 +2763,9 @@ begin
   // is a no-op; on widgetsets where the region clips (win32/gtk2/qt), the gaps are hidden anyway.
   if S.Background.Kind = tfkSolid then
     FForm.Color := TyColorToLCL(S.Background.Color);
-  // Wayland ignores window masks (no XShape): skip shaping entirely — the view paints square corners
-  // (ForceSquareSurface) so the popup is a clean rectangle instead of rounded-paint-on-square-window.
-  if TyIsWayland then Exit;
-  d := MulDiv(S.BorderRadius, FForm.Font.PixelsPerInch, 96) * 2;
+  d := MulDiv(S.BorderRadius, FForm.Font.PixelsPerInch, 96);
+  if TyApplyPopupCorners(FForm, d) then Exit;
+  d := d * 2;
   if d <= 0 then
   begin
     { Radius 0: leave rectangular (clear any region carried over from a prior open). On Qt, deep-clear

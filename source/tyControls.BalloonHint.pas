@@ -7,9 +7,8 @@ unit tyControls.BalloonHint;
   replaces the passive tooltip app-wide) a balloon is shown explicitly via
   ShowFor / ShowAt and auto-hides after HideInterval ms.
 
-  The window is shaped (rounded body + pointer triangle) with a combined region;
-  on Wayland (no XShape) it degrades to a plain rounded body (the pointer strip is
-  still painted, just not cut to shape).
+  The rounded body and pointer share one outline. The popup uses per-pixel
+  transparency or a combined window region where supported.
 
   Only the pure placement geometry (TyBalloonPlacement) is unit-testable
   headlessly — verify the rendered look on a real machine. }
@@ -309,6 +308,7 @@ begin
   S := FOwnerHint.HintStyle;
   if S.Background.Kind = tfkSolid then Color := TyColorToLCL(S.Background.Color);
   ppi := Font.PixelsPerInch; if ppi <= 0 then ppi := 96;
+  TyBeginPopupPaint(Self);
   FOwnerHint.RenderTo(Canvas, ClientWidth, ClientHeight, ppi, FPlacement, FPointerH);
   ApplyShape;
 end;

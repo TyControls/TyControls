@@ -398,11 +398,7 @@ type
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint): Boolean; override;
   public
-    { When True the panel surface is painted with SQUARE corners (frame radius forced to 0).
-      The field sets it on Wayland, where the popup window cannot be shape-masked, so a
-      square paint matches the square window. Default False. (TTyListBox's flag, same rule.)
-      A public FIELD, not a property, and first in this section: FPC requires fields to
-      precede methods within one visibility block. }
+    { Match a popup that can only show a square surface, as TTyListBox does. }
     ForceSquareSurface: Boolean;
     constructor Create(AOwner: TComponent); override;
     { The option tree this panel shows. A REFERENCE to the field's Nodes — the panel never
@@ -1677,7 +1673,6 @@ begin
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
     P.BeginPaint(ACanvas, ARect, APPI);
     S := CurrentStyle;
-    // Wayland popup: the window cannot be shape-masked, so paint square corners to match it.
     // Per-corner Radius wins in TyEffectiveCorners, so zero it AND BorderRadius.
     if ForceSquareSurface then
     begin
@@ -1999,14 +1994,14 @@ begin
     tyControls.Popup. It does not show: the panel is alClient and paints its whole rect
     opaque, so the form colour can only ever appear in the gaps outside the panel's rounded
     corners, and those are exactly what ApplyRegion's window region cuts away. Where it
-    cannot (Wayland, no XShape) ForceSquareSurface removes the gaps instead. }
+    cannot, ForceSquareSurface removes the gaps instead. }
   FPopup.Controller := ActiveController;
   FPanel.Controller := Controller;
   { #146: the field's variant and overrides reach the panel, as they reach its rows }
   FPanel.StyleClass := StyleClass;
   FPanel.StyleOverride := StyleOverride;
   FPanel.BiDiMode := BiDiMode;   // #153
-  FPanel.ForceSquareSurface := TyIsWayland;
+  FPanel.ForceSquareSurface := TyPopupNeedsSquareSurface;
   FPanel.Root := FNodes;
   FPanel.Path := FPath;   // seed the DRAFT from the committed value
 end;

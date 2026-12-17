@@ -200,9 +200,7 @@ type
   TTyNotificationWindow = class(TForm)
   private
     FOwnerNote: TTyCustomNotification;
-    { Cut the window to the card's themed rounded silhouette. Without it the pixels outside
-      the radius show the form's Color as square corners. No-op on Wayland (no XShape — the
-      card simply keeps square corners), which is TTyBalloonHint's rule verbatim. }
+    { Match the card's outline on backends that support window regions. }
     procedure ApplyShape;
   protected
     procedure Paint; override;
@@ -705,6 +703,7 @@ end;
 procedure TTyNotificationWindow.Paint;
 begin
   if FOwnerNote = nil then Exit;
+  TyBeginPopupPaint(Self);
   FOwnerNote.RenderTo(Canvas, ClientRect, Font.PixelsPerInch);
   ApplyShape;
 end;
@@ -716,7 +715,7 @@ var
   rgn: HRGN;
 begin
   if (FOwnerNote = nil) or not HandleAllocated then Exit;
-  if TyIsWayland then Exit;   // no XShape: square corners, as TTyBalloonHint degrades
+  if TyIsWayland then Exit;
   S := FOwnerNote.CardStyle;
   d := MulDiv(TyEffectiveCorners(S).TL, Font.PixelsPerInch, 96) * 2;
   if d > 0 then
@@ -1260,11 +1259,7 @@ begin
   if csDesigning in ComponentState then Exit;   // a toast is a runtime event, not a preview
   BeginShowing;
   NeedWindow;
-  { The TTyPopupSurface lesson: a bare borderless form never sets Color, so it keeps the OS
-    default clBtnFace — which is near-BLACK on a dark-mode OS. Every pixel the card does not
-    cover erases to it: the corners outside the themed radius, and (on Wayland, where the shape
-    region is silently ignored) the whole silhouette. Paint the window with the card's own
-    surface colour so those pixels read as the card instead of a black notch. }
+  { Match the card's erase colour on backends that leave the window rectangular. }
   S := CardStyle;
   if (tpBackground in S.Present) and (S.Background.Kind = tfkSolid) then
     FWin.Color := TyColorToLCL(S.Background.Color);
