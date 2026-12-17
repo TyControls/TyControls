@@ -4,7 +4,8 @@ unit test.design.cssreference;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, tyControls.Design.Css.Reference;
+  Classes, SysUtils, StrUtils, Forms, fpcunit, testregistry, test.designregistry,
+  tyControls.Design.Css.Reference;
 
 type
   TStyleOverrideReferenceTest = class(TTestCase)
@@ -29,6 +30,7 @@ type
     procedure ADialogUsesTheFormReference;
     procedure APopoverOffersWhatItsBubblePaints;
     procedure APopoverSeedsValuesFromItsOwnController;
+    procedure EveryTokenAControlReadsIsOffered;
   end;
 
 implementation
@@ -373,6 +375,301 @@ begin
   finally
     pop.Free;
     own.Free;
+  end;
+end;
+
+{ ---- #558: what the controls read, from their sources ------------------------------------- }
+
+{ S with its comments blanked ({ } nests in this dialect), the string literals kept. }
+function CodeOf(const S: string): string;
+var
+  i, n, depth: Integer;
+begin
+  Result := S;
+  n := Length(S);
+  i := 1;
+  while i <= n do
+    if S[i] = '''' then
+    begin
+      Inc(i);
+      while (i <= n) and (S[i] <> '''') do Inc(i);
+      Inc(i);
+    end
+    else if S[i] = '{' then
+    begin
+      depth := 0;
+      repeat
+        if S[i] = '{' then Inc(depth)
+        else if S[i] = '}' then Dec(depth);
+        if not (S[i] in [#10, #13]) then Result[i] := ' ';
+        Inc(i);
+      until (i > n) or (depth = 0);
+    end
+    else if (S[i] = '/') and (i < n) and (S[i + 1] = '/') then
+      while (i <= n) and not (S[i] in [#10, #13]) do
+      begin
+        Result[i] := ' ';
+        Inc(i);
+      end
+    else if (S[i] = '(') and (i < n) and (S[i + 1] = '*') then
+    begin
+      while (i <= n) and not ((S[i] = '*') and (i < n) and (S[i + 1] = ')')) do
+      begin
+        if not (S[i] in [#10, #13]) then Result[i] := ' ';
+        Inc(i);
+      end;
+      if i < n then
+      begin
+        Result[i] := ' ';
+        Result[i + 1] := ' ';
+      end;
+      Inc(i, 2);
+    end
+    else
+      Inc(i);
+end;
+
+function IsIdentChar(c: Char): Boolean;
+begin
+  Result := c in ['A'..'Z', 'a'..'z', '0'..'9', '_'];
+end;
+
+{ The code of AFile with its comments blanked: the implementation part, for a unit. }
+function SourceCode(const AFile: string; AWhole: Boolean): string;
+var
+  s: TStringList;
+  p: Integer;
+begin
+  s := TStringList.Create;
+  try
+    s.LoadFromFile(AFile);
+    Result := CodeOf(s.Text);
+  finally
+    s.Free;
+  end;
+  if AWhole or not SameText(ExtractFileExt(AFile), '.pas') then Exit;
+  p := Pos(#10'implementation', LowerCase(Result));
+  if p > 0 then Delete(Result, 1, p);
+end;
+
+{ The identifier at AAt in S, '' when there is none. }
+function IdentAt(const S: string; AAt: Integer): string;
+var e: Integer;
+begin
+  e := AAt;
+  while (e <= Length(S)) and (S[e] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) do Inc(e);
+  Result := Copy(S, AAt, e - AAt);
+end;
+
+{ Every token literal of S between AFrom and ATo. }
+procedure AddLiterals(const S: string; AFrom, ATo: Integer; ADest: TStrings);
+var p, e: Integer;
+begin
+  p := PosEx('''--', S, AFrom);
+  while (p > 0) and (p < ATo) do
+  begin
+    e := PosEx('''', S, p + 1);
+    if e = 0 then Exit;
+    ADest.Add(Copy(S, p + 1, e - p - 1));
+    p := PosEx('''--', S, e + 1);
+  end;
+end;
+
+{ The tokens the constant AName stands for, in ACode: one for a string, all of them for an array
+  (whose items may be constants themselves). Nothing for what is no constant: a parameter, a
+  variable or a function's result is not followed. }
+procedure ResolveConst(const ACode, ALower, AName: string; ADest: TStrings; ADepth: Integer = 0);
+var
+  p, q, e, i: Integer;
+  list, item: string;
+begin
+  if (AName = '') or (ADepth > 2) then Exit;
+  p := Pos(LowerCase(AName), ALower);
+  while p > 0 do
+  begin
+    q := p + Length(AName);
+    if ((p = 1) or not (ALower[p - 1] in ['a'..'z', '0'..'9', '_', '.'])) and
+       (IdentAt(ALower, p) = LowerCase(AName)) then
+    begin
+      { "= 'x'", ": string = 'x'" or ": array[..] of string = (" }
+      while (q <= Length(ALower)) and (ALower[q] <= ' ') do Inc(q);
+      if (q < Length(ALower)) and (ALower[q] = ':') and (ALower[q + 1] <> '=') then
+        while (q <= Length(ALower)) and not (ALower[q] in ['=', ';', ')']) do Inc(q);
+      if (q <= Length(ALower)) and (ALower[q] = '=') then
+      begin
+        Inc(q);
+        while (q <= Length(ALower)) and (ALower[q] <= ' ') do Inc(q);
+        if Copy(ACode, q, 3) = '''--' then
+        begin
+          e := PosEx('''', ACode, q + 1);
+          ADest.Add(Copy(ACode, q + 1, e - q - 1));
+          Exit;
+        end;
+        if (q <= Length(ALower)) and (ALower[q] = '(') then
+        begin
+          e := PosEx(')', ACode, q);
+          AddLiterals(ACode, q, e, ADest);
+          list := Copy(ACode, q + 1, e - q - 1);
+          for i := 1 to WordCount(list, [',']) do
+          begin
+            item := Trim(ExtractWord(i, list, [',']));
+            if (item <> '') and (item[1] in ['A'..'Z', 'a'..'z', '_']) then
+              ResolveConst(ACode, ALower, item, ADest, ADepth + 1);
+          end;
+          Exit;
+        end;
+      end;
+    end;
+    p := PosEx(LowerCase(AName), ALower, p + 1);
+  end;
+end;
+
+{ The class whose method the code at AAt is in: the last header "procedure TFoo.Bar" at the start
+  of a line before it. A routine of no class answers with its own name. }
+function OwnerAt(const ACode: string; AAt: Integer): string;
+const
+  Heads: array[0..3] of string = ('procedure ', 'function ', 'constructor ', 'destructor ');
+var
+  ls, i: Integer;
+  line: string;
+begin
+  Result := '';
+  ls := AAt;
+  while ls > 1 do
+  begin
+    Dec(ls);
+    while (ls > 1) and (ACode[ls - 1] <> #10) do Dec(ls);
+    line := Copy(ACode, ls, 200);
+    if AnsiStartsText('class ', line) then Delete(line, 1, 6);
+    for i := Low(Heads) to High(Heads) do
+      if AnsiStartsText(Heads[i], line) then Exit(IdentAt(line, Length(Heads[i]) + 1));
+  end;
+end;
+
+{ #558. The lists in tyControls.Design.Css.Reference are written by hand, and the tests above
+  only say what the lists say. This one reads the sources: every token a class reads through
+  StyleMetric, StyleToken or StyleColor -- which ask the control's own StyleOverride first -- has
+  to be in the reference of every registered control that is one, or the editor stops offering a
+  token that works, and nothing says so. What the common bases read serves the controls that use
+  it, so one control offering it is enough. }
+procedure TStyleOverrideReferenceTest.EveryTokenAControlReadsIsOffered;
+const
+  Readers: array[0..5] of string = ('stylemetric(', 'styletoken(', 'stylecolor(',
+    'ownstylemetric(', 'ownstyletoken(', 'ownstylecolor(');
+  { Classes and routines that read tokens and that no registered control is or descends from:
+    the parts inside a control, and the rows of the About dialog. A new name here means a class
+    this test cannot check: register it, or see to its control's list by hand. }
+  Parts = ';TTyDBLookupPopupList;TTyPagePreview;LayoutCommandLink;TTyCheckComboPopupList;' +
+    'TTyAboutRow;TTyAboutForm;TTyTabCloseButton;TTyScrollBoxBar;TyOverParentChrome;' +
+    'TTyControlListSelectionOptions;';
+var
+  files, found, names, reads, seen: TStringList;
+  all, lower, code, lc, owner, token, missing: string;
+  i, k, p, q, swept: Integer;
+  cls: TPersistentClass;
+  walk: TClass;
+  form: TForm;
+  ref: TTyOverrideReference;
+
+  function IsBase(const AName: string): Boolean;
+  begin
+    Result := SameText(AName, 'TTyCustomControl') or SameText(AName, 'TTyGraphicControl');
+  end;
+
+begin
+  files := LibrarySourceFiles;
+  found := TStringList.Create;
+  names := TStringList.Create;
+  reads := TStringList.Create;    { owner=token }
+  seen := TStringList.Create;     { the reads some registered control answers for }
+  reads.Sorted := True;
+  reads.Duplicates := dupIgnore;
+  seen.Sorted := True;
+  seen.Duplicates := dupIgnore;
+  missing := '';
+  try
+    files.Sort;
+    all := '';
+    for i := 0 to files.Count - 1 do
+      if Pos('.Icons.Lucide', files[i]) = 0 then
+        all := all + SourceCode(files[i], True) + #10;
+    lower := LowerCase(all);
+    for i := 0 to files.Count - 1 do
+    begin
+      if Pos('.Icons.Lucide', files[i]) > 0 then Continue;
+      code := SourceCode(files[i], False);
+      lc := LowerCase(code);
+      for k := Low(Readers) to High(Readers) do
+      begin
+        p := Pos(Readers[k], lc);
+        while p > 0 do
+        begin
+          if (p = 1) or not (lc[p - 1] in ['a'..'z', '0'..'9', '_']) then
+          begin
+            q := p + Length(Readers[k]);
+            while (q <= Length(lc)) and (lc[q] <= ' ') do Inc(q);
+            found.Clear;
+            if Copy(code, q, 3) = '''--' then
+              found.Add(Copy(code, q + 1, PosEx('''', code, q + 1) - q - 1))
+            else
+              ResolveConst(all, lower, IdentAt(code, q), found);
+            if found.Count > 0 then
+            begin
+              owner := OwnerAt(code, p);
+              for token in found do reads.Add(owner + '=' + token);
+            end;
+          end;
+          p := PosEx(Readers[k], lc, p + 1);
+        end;
+      end;
+    end;
+    AssertTrue(Format('the sweep finds what the controls read: %d tokens', [reads.Count]),
+      reads.Count > 150);
+
+    CollectRegisteredClassNames(names);
+    swept := 0;
+    for i := 0 to names.Count - 1 do
+    begin
+      cls := GetClass(names[i]);
+      if (cls = nil) or not cls.InheritsFrom(TComponent) or cls.InheritsFrom(TCustomForm) then
+        Continue;
+      form := TForm.CreateNew(nil);
+      try
+        ref := TyOverrideReference(TComponentClass(cls).Create(form));
+      finally
+        form.Free;
+      end;
+      if ref.SelectorMode or (ref.TypeKey = '') then Continue;
+      Inc(swept);
+      for k := 0 to reads.Count - 1 do
+      begin
+        walk := cls;
+        while (walk <> nil) and not SameText(walk.ClassName, reads.Names[k]) do
+          walk := walk.ClassParent;
+        if walk = nil then Continue;
+        token := reads.ValueFromIndex[k];
+        if Has(ref.Tokens, token) then
+          seen.Add(reads[k])
+        else if not IsBase(reads.Names[k]) then
+        begin
+          seen.Add(reads[k]);
+          missing := missing + LineEnding + '  ' + names[i] + ' (' + ref.TypeKey + '): ' + token +
+            ', read by ' + reads.Names[k];
+        end;
+      end;
+    end;
+    AssertTrue(Format('the sweep covers the palette: %d controls', [swept]), swept > 100);
+    for k := 0 to reads.Count - 1 do
+      if (seen.IndexOf(reads[k]) < 0) and (Pos(';' + reads.Names[k] + ';', Parts) = 0) then
+        missing := missing + LineEnding + '  ' + reads[k] + ': no registered control offers it';
+    AssertEquals('tokens a control reads and its StyleOverride reference does not offer:' +
+      missing, '', missing);
+  finally
+    seen.Free;
+    reads.Free;
+    names.Free;
+    found.Free;
+    files.Free;
   end;
 end;
 

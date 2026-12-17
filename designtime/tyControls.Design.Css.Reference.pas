@@ -37,7 +37,8 @@ implementation
 uses
   tyControls.Base, tyControls.StyleModel, tyControls.Css.Catalog,
   tyControls.Css.AddOns, tyControls.Button, tyControls.GlyphButtons,
-  tyControls.CheckListBox, tyControls.CheckComboBox, tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover,
+  tyControls.ListBox, tyControls.CheckListBox, tyControls.CheckComboBox, tyControls.TabStrip,
+  tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover,
   tyControls.Css.Complete;
 
 type
@@ -182,6 +183,15 @@ begin
   if ATarget is TTyCustomToolButton then
     ANames.AddStrings(['--toolbar-drop-arrow-width', '--toolbar-indeterminate-opacity',
       '--toolbar-marked-background']);
+  { By class, as the pages of a ribbon share its key and have no tabs of their own. }
+  if ATarget is TTyCustomTabStrip then
+    ANames.AddStrings(['--tab-close-show', '--tab-close-size', '--tab-close-radius',
+      '--tab-close-color', '--tab-close-background', '--tab-close-hover-color',
+      '--tab-close-hover-background', '--glyph-tab-close', '--muted', '--tab-button-size',
+      '--tab-button-width', '--tab-max-width', '--tab-min-width', '--tab-modified-dot-size',
+      '--tab-preview-font-style', '--tab-width']);
+  if ATarget is TTyCustomListBox then
+    ANames.Add('--surface');
   if ATarget is TTyCustomCheckListBox then
     ANames.AddStrings(['--checklist-header-background', '--checklist-header-color']);
   if (ATarget is TTyCustomCheckListBox) or (ATarget is TTyCustomCheckComboBox) then
@@ -236,12 +246,6 @@ begin
           '--track-thumb-thickness', '--track-tip-gap']);
         if AKey <> 'TyTrackBar' then ANames.AddStrings(['--track-thickness', '--track-remove-distance']);
       end;
-    'TyTabSet', 'TyPageControl':
-      ANames.AddStrings(['--tab-close-show', '--tab-close-size', '--tab-close-radius',
-        '--tab-close-color', '--tab-close-background', '--tab-close-hover-color',
-        '--tab-close-hover-background', '--glyph-tab-close', '--muted', '--tab-button-size',
-        '--tab-button-width', '--tab-max-width', '--tab-min-width', '--tab-modified-dot-size',
-        '--tab-preview-font-style', '--tab-width']);
     'TyListGroupPanel':
       ANames.AddStrings(['--listgroup-header-height', '--listgroup-item-height',
         '--listgroup-separator-height', '--listgroup-item-indent', '--listgroup-item-inset',
