@@ -234,10 +234,16 @@ end;
   a menu that comes from a TMainMenu: for a form without one it installs an empty menu, and the
   program is left with the Apple menu alone. So the main form, when nothing has given it a
   menu, gets an empty one. LCL uses the main form's menu for windows that have none, so one
-  form is enough. Any menu set later, by the program or by MenuBar, takes its place. }
+  form is enough. Any menu set later, by the program or by MenuBar, takes its place, and when
+  that one is freed the empty one is back (Notification).
+  With no main form yet, any form on show gets one: it may be the main form, which
+  Application.CreateForm knows only once its constructor is through (Visible = True in the
+  .lfm, a Show in OnCreate), or a splash or login window ahead of it. Nothing is done before
+  the window exists: until then the .lfm may still bring a menu. }
 procedure TTyForm.EnsureCocoaAppMenu;
 begin
-  if (Menu <> nil) or (Application.MainForm <> Self) or IsEmbedded
+  if (Menu <> nil) or not HandleAllocated or IsEmbedded
+     or ((Application.MainForm <> nil) and (Application.MainForm <> Self))
      or TyFormIsDesigning(Self) or (csDestroying in ComponentState) then Exit;
   if FCocoaAppMenu = nil then FCocoaAppMenu := TMainMenu.Create(nil);
   Menu := FCocoaAppMenu;
@@ -527,7 +533,18 @@ end;
 
 procedure TTyForm.Notification(AComponent: TComponent; Operation: TOperation);
 begin
+  {$IFDEF LCLCocoa}
+  { #589: LCL makes a TMainMenu the form owns its Form.Menu while it has none. The empty one
+    does not count. }
+  if (Operation = opInsert) and (FCocoaAppMenu <> nil) and (Menu = FCocoaAppMenu)
+     and (AComponent is TMainMenu) and (AComponent.Owner = Self) then
+    Menu := nil;
+  {$ENDIF}
   inherited Notification(AComponent, Operation);
+  {$IFDEF LCLCocoa}
+  if (Operation = opRemove) and (AComponent is TMainMenu) and (AComponent <> FCocoaAppMenu) then
+    EnsureCocoaAppMenu;
+  {$ENDIF}
   if (Operation = opRemove) and (AComponent = FStyleSource) then
   begin
     { The controller the form resolves from is going -- its own, or the inherited one: back to
