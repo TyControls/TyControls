@@ -1,0 +1,63 @@
+# Instructions for coding agents
+
+TyControls is a cross-platform, themeable control library for Lazarus / Free Pascal.
+
+**Read [CONTRIBUTING.en.md](CONTRIBUTING.en.md) in full before you change anything.** Its rules
+apply to you as they do to everyone else, and they are not repeated here in full. This page lists
+the ones agents most often miss and what applies to agents only. If the two ever disagree,
+CONTRIBUTING wins.
+
+## Before you start
+
+- Find or open the GitHub issue for any change users can notice. If you can't open issues, write
+  the text in English and Chinese and ask the person you work for to post it.
+- Pick the right base. A fix for a released version goes on its maintenance branch
+  (`3.0-fixes`); everything else goes on `main`. Changes move between the two by cherry-pick only.
+- `main` is the 4.0 line and `3.0-fixes` promises 3.x compatibility: read "Versions and support"
+  in CONTRIBUTING before touching a public API or a published property there.
+
+## While you work
+
+- Make the change that was asked for. Report other problems you notice instead of fixing them in
+  the same commit.
+- Files use LF line endings, on Windows too. Make sure your tools don't write CRLF. A diff that
+  touches every line of a file is a mistake.
+- No `{$IFDEF LCL...}` or operating system calls in control units: go through
+  `source/tyControls.PlatformWS.pas`, as CONTRIBUTING describes. Some older code doesn't; don't
+  copy it.
+- A new theme token or style key also goes in the theme reference and in the list behind the
+  `StyleOverride` editor, `designtime/tyControls.Design.Css.Reference.pas`.
+- Design the forms of the examples in their `.lfm`. Don't build the user interface in code.
+- Don't edit generated files by hand. The header says which script writes them.
+- Write code, comments and commit messages in English.
+- A bug fix needs a test that fails without the fix. Run it once without the fix and see it fail.
+- If a test that was already there goes red, find out why. Don't change what it expects, skip it or
+  delete it to make it pass.
+
+## Build and test
+
+Install BGRABitmap first ([docs/getting-started.en.md](docs/getting-started.en.md)), then:
+
+```
+lazbuild tests/tytests.lpi
+tests/tytests --suite=TMyTest --format=plain
+tests/tytests --all --format=plain
+```
+
+Run single suites while you work and the full run before you hand over; it can take the better
+part of an hour. Check that the build succeeded before you run the tests: after a failed build the
+old executable is still there and will happily pass.
+
+## Committing
+
+- One commit per fix or feature: `type(scope): summary`, then why, then `Fixes #N` on its own line.
+- Credit yourself in a trailer: `Co-Authored-By: <agent name> <email>`.
+- Leave CHANGELOG alone; it is written at release time.
+- Don't push to this repository, merge, tag or publish a release unless the person you work for
+  told you to for this very change. A finished task is not permission to push.
+
+## Handing over
+
+Say what you changed, which tests you ran and their result, and what you did not check, such as
+platforms, widgetsets or Lazarus versions you could not build on. Report a failing test as failing.
+Point out anything that changes existing behaviour, even when the issue asked for it.

@@ -72,19 +72,35 @@ lazbuild tests/tytests.lpi
 tests/tytests --all --format=plain
 ```
 
-修 bug 请附一个修复前会失败的测试。
+修 bug 请附一个修复前会失败的测试。`--all` 换成 `--suite=测试类名` 可以只跑一个测试类；每个测试类单独跑和全量一起跑，结果必须一样。
+
+提交 PR 时写明在哪些系统、widgetset 和 Lazarus 版本上试过，没试过的也说一声。
 
 **几条硬规矩**:
 
 - 颜色、尺寸、圆角等视觉值走主题 token,不写死在代码里。
+- 新增 token 或样式键（typeKey）时，下面两处也要更新：
+  - `docs/tycss-reference.md` 和英文版。
+  - `designtime/tyControls.Design.Css.Reference.pas`。对象检查器的 `StyleOverride` 编辑器靠它列出当前控件能用的属性和 token。控件从自己的 `StyleOverride` 读取的 token（用 `StyleMetric`、`StyleToken`、`StyleColor` 读的）加进 `AddLocalTokens`，新样式键用到哪些属性写进 `FeaturesFor`。漏了的话，token 能用，编辑器里却看不到。
+- 生成的文件不手改，改源文件再跑脚本，两边一起提交。主题相关的有三个：
+  - 改 `themes/light.tycss`：跑 `scripts/gen-defaulttheme.ps1` 和 `scripts/gen-tycss-catalog.ps1`。
+  - 改 `themes/auto.tycss`、`themes/system.tycss` 或 `themes/builtin/`：跑 `scripts/gen-builtinthemes.ps1`。
 - 自绘界面里不用原生 LCL 控件(`TEdit`、`TButton` 等)。
 - 运行期单元（含 `source/print/`）加入 `tycontrols.lpk`，数据感知控件加入 `tycontrols_db.lpk`，设计期单元加入 `tycontrols_dt.lpk`。修改包依赖时同步更新 OPM 模板。
 - 新控件一开始就拆成两个类:`TTyCustomXxx` 放全部实现,`TTyXxx` 只有一段 `published`(做法见 [docs/subclassing.md](docs/subclassing.md))。不拆的要在 `tests/test.customclasses.pas` 的 `CNotSplit` 里写明理由,否则测试会红。拆好的类加进同一个文件的 `CSplit`,再做两步,各看一遍 diff:
   - 跑 `python scripts/gen-mimic.py`,重新生成 `tests/test.customclasses.mimic.pas`(第三方模拟子类)。diff 里只该多出新类。脚本照抄每个最终类**当前**的发布段,要是别的类也有行变了,说明那个类的发布顺序被意外改了——重新生成只会把错的顺序抄过去,不会让它变对。
   - 在 `tests/` 下跑 `TY_WRITE_FRESH_STREAMS=1 ./tytests --suite=TTyCustomClassesGuardTest.TestFreshFormFileTextUnchanged`(PowerShell 里先 `$env:TY_WRITE_FRESH_STREAMS='1'`),把新类写进 `tests/fixtures/customclasses/fresh-streams.txt`。diff 里只该多出新类那一段;别的类的行变了,就是那个类新实例写进窗体文件的东西变了。
-- 用户可见的文字用 `resourcestring`,并同步更新 `languages/` 下的 zh_CN `.po`。
-- 新示例用 `.lfm` 窗体,带标题栏,能在运行时换主题。
-- 不用比 Lazarus 3.0 更新的 LCL API;必须用时,按 `LCL_FULLVERSION` 给旧版本留一条路。
+- 用户可见的文字用 `resourcestring`,并同步更新 `languages/` 下的 zh_CN `.po`。`languages/tycontrols.strconsts.zh_CN.po` 有两份必须逐字节相同的副本，改了要一起覆盖：`examples/classic/richedit/languages/tycontrols.zh_CN.po` 和 `tools/themebuilder/languages/tycontrols.zh_CN.po`。
+- 示例的界面画在 `.lfm` 里：控件、布局和固定的属性都放窗体文件，不在代码里创建和设置，这样才能用设计器打开修改。代码只写事件处理，以及要按数据动态生成的部分。每个示例都有带文字的标题栏，能在运行时换主题。
+- 不用比 Lazarus 3.0 更新的 LCL API;必须用时,按 `LCL_FULLVERSION` 给旧版本留一条路。新版 Lazarus 已经删掉的也不要用，比如 Cocoa 的 `RectToCGRect`（改用 `CGRectMake`）。
+- 平台相关的代码走 `source/tyControls.PlatformWS.pas` 这个门面：
+  - 控件单元只调用门面里的函数，不写 `{$IFDEF LCL...}`，也不直接引用 `tyControls.Win32WS`、`QtWS`、`Gtk2WS`、`Gtk3WS`、`CocoaWS`。缺什么就在门面里加一个函数，实现放进对应 widgetset 的单元，其他平台上调用它没有效果。
+  - 少数控件单元里还有旧的条件编译，比如输入法和窗口消息的处理，不要拿它们当先例。
+  - 窗口句柄、窗口消息这类代码按 widgetset 判断（`LCLWin32`），不按操作系统判断（`WINDOWS`）：在 Windows 上也能用 Qt 编译。只和操作系统有关的才用 `WINDOWS`，比如盘符和注册表。
+  - 只为某个平台加的缓存，只在那个平台上占内存。
+- `main` 上的不兼容改动，在 issue 里说明，并在提交正文里用 `BREAKING:` 开头写一段：什么会编译不过或载入出错，使用者要怎么改。更新日志按这些整理。
+- 文档有英文版（`.en.md`）的，中英文一起改。
+- 源码和文档一律用 LF 换行，Windows 上也是，`.gitattributes` 会保证检出就是 LF。例外只有那里列出的几类，比如 `.ps1` 和逐字节比对的测试样本。脚本生成的文件也写 LF。
 - 其余照周围代码的写法来。
 
 **提交信息**用英文，标题采用 `类型(范围): 说明` 的格式，例如 `fix(grid): header loses focus after sort`。分多次提交时，中间提交可用 `Refs #N`，完成需求或修复的那次提交在正文中写 `Fixes #N`。

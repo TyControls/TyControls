@@ -72,19 +72,35 @@ lazbuild tests/tytests.lpi
 tests/tytests --all --format=plain
 ```
 
-Bug fixes should come with a test that fails without the fix.
+Bug fixes should come with a test that fails without the fix. Replace `--all` with `--suite=TestClassName` to run a single test class; each class must give the same result on its own as in the full run.
+
+In the PR, say which systems, widgetsets and Lazarus versions you tried, and which you didn't.
 
 **Ground rules**:
 
 - Visual values (colors, sizes, radii) come from theme tokens, never hard-coded.
+- When you add a token or a style key (typeKey), update these two as well:
+  - `docs/tycss-reference.en.md` and its Chinese version.
+  - `designtime/tyControls.Design.Css.Reference.pas`, which tells the `StyleOverride` editor in the Object Inspector what the selected control can use. A token the control reads from its own `StyleOverride` (through `StyleMetric`, `StyleToken` or `StyleColor`) goes in `AddLocalTokens`; the properties a new style key uses go in `FeaturesFor`. If you leave one out, the token works but the editor never shows it.
+- Don't edit generated files by hand: change the source, run the script and commit both. For themes:
+  - After changing `themes/light.tycss`, run `scripts/gen-defaulttheme.ps1` and `scripts/gen-tycss-catalog.ps1`.
+  - After changing `themes/auto.tycss`, `themes/system.tycss` or `themes/builtin/`, run `scripts/gen-builtinthemes.ps1`.
 - No native LCL controls (`TEdit`, `TButton`, …) inside owner-drawn UI.
 - Add runtime units, including those under `source/print/`, to `tycontrols.lpk`. Data-aware controls belong in `tycontrols_db.lpk`, and design-time units in `tycontrols_dt.lpk`. Keep the OPM template in sync with package dependencies.
 - A new control is split from the start: `TTyCustomXxx` holds the implementation, `TTyXxx` is just a `published` section (see [docs/subclassing.en.md](docs/subclassing.en.md)). A control that is not split goes in `CNotSplit` in `tests/test.customclasses.pas` with its reason, or the tests fail. Add the split class to `CSplit` in the same file, then do two more steps and read each diff:
   - Run `python scripts/gen-mimic.py` to regenerate `tests/test.customclasses.mimic.pas` (the third-party mimics). The diff should only add the new class. The script copies each final class's *current* published section, so if lines change for any other class, that class's publish order was changed by accident; regenerating copies the wrong order, it doesn't fix it.
   - From `tests/`, run `TY_WRITE_FRESH_STREAMS=1 ./tytests --suite=TTyCustomClassesGuardTest.TestFreshFormFileTextUnchanged` (in PowerShell, set `$env:TY_WRITE_FRESH_STREAMS='1'` first) to add the new class to `tests/fixtures/customclasses/fresh-streams.txt`. The diff should only add the new class's section; a changed line under any other class means what a fresh instance of it writes to a form file has changed.
-- User-visible text goes in a `resourcestring`, with the zh_CN `.po` under `languages/` updated to match.
-- New examples use `.lfm` forms, have a title bar and can switch themes at runtime.
-- Don't use LCL API newer than Lazarus 3.0; where you must, keep a path for older versions behind `LCL_FULLVERSION`.
+- User-visible text goes in a `resourcestring`, with the zh_CN `.po` under `languages/` updated to match. `languages/tycontrols.strconsts.zh_CN.po` has two copies that must stay byte-for-byte identical, so overwrite them too: `examples/classic/richedit/languages/tycontrols.zh_CN.po` and `tools/themebuilder/languages/tycontrols.zh_CN.po`.
+- The user interface of an example is designed in its `.lfm`: controls, layout and fixed properties belong in the form file and are not created or set in code, so that the form can be opened and edited in the designer. Code is for event handlers and for parts that depend on data. Every example has a title bar with a caption and can switch themes at runtime.
+- Don't use LCL API newer than Lazarus 3.0; where you must, keep a path for older versions behind `LCL_FULLVERSION`. Don't use API that newer Lazarus versions have removed either, such as Cocoa's `RectToCGRect` (use `CGRectMake`).
+- Platform-specific code goes through the facade, `source/tyControls.PlatformWS.pas`:
+  - A control unit only calls functions of the facade. It has no `{$IFDEF LCL...}` and doesn't use `tyControls.Win32WS`, `QtWS`, `Gtk2WS`, `Gtk3WS` or `CocoaWS` directly. If something is missing, add a function to the facade and implement it in that widgetset's unit; on other platforms the call does nothing.
+  - A few control units still contain older conditional code, such as input method and window message handling. Don't take it as a precedent.
+  - Code that touches window handles or window messages tests for the widgetset (`LCLWin32`), not the operating system (`WINDOWS`), because a Windows build can use Qt too. Use `WINDOWS` only for what depends on the system itself, such as drive letters and the registry.
+  - A cache added for one platform takes memory on that platform only.
+- Describe an incompatible change on `main` in its issue, and in a paragraph of the commit body that starts with `BREAKING:`: what stops compiling or loading, and what users have to change. The changelog is written from these.
+- When a document has both a Chinese and an English version (`.en.md`), update both.
+- Source code and documents use LF line endings, on Windows too; `.gitattributes` makes every checkout LF. The only exceptions are the ones listed there, such as `.ps1` files and test samples compared byte for byte. Scripts that generate files write LF as well.
 - Otherwise, follow the code around you.
 
 Write **commit messages** in English. Use `type(scope): summary` for the subject, for example `fix(grid): header loses focus after sort`. If the work spans several commits, you can use `Refs #N` in intermediate commits. Put `Fixes #N` in the body of the commit that completes the feature or fix.
