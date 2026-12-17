@@ -221,6 +221,9 @@ type
     FWraps: specialize TDictionary<string, TTyMemoLineWrap>;
     FWrapTexts: array of string;
     FWrapBuild: Cardinal;
+    { #592. The widths asked of lines that have no wrap to keep them in (WordWrap off), by the
+      line's text, -1 where nobody has asked: a drag asks for the same ones at every move. }
+    FAskedWidths: specialize TDictionary<string, TTyIntArray>;
     { #592. One character's advance in 1/16 px, to guess a row's end by; see CharAdvance. }
     FAsciiAdvance: array[0..127] of Integer;
     FCharAdvance: specialize TDictionary<string, Integer>;
@@ -519,7 +522,8 @@ type
       shaped character can make a prefix narrower than the one before it, and the characters
       of malformed UTF-8 are not counted alike by everyone. }
     function NeedsEveryWidth(const ALine: string): Boolean;
-    { Diagnostic (#592): the lines whose wrap is kept, and the characters whose widths are. }
+    { Diagnostic (#592): the lines something is kept of, their wrap or widths asked of them,
+      and the characters whose widths are. }
     procedure WrapsKept(out ALines, AWidths: Integer);
     { Drop everything measured when the font or the tab stop is no longer the one it was
       measured with. }
@@ -1153,6 +1157,7 @@ begin
   FLineTotalWidthCache := specialize TDictionary<string, Integer>.Create;
   FCharWidthCache := specialize TDictionary<string, Integer>.Create;
   FWraps := specialize TDictionary<string, TTyMemoLineWrap>.Create;
+  FAskedWidths := specialize TDictionary<string, TTyIntArray>.Create;
   FCharAdvance := specialize TDictionary<string, Integer>.Create;
   FillChar(FAsciiAdvance, SizeOf(FAsciiAdvance), $FF);   // -1: not measured
   FWidthCacheSig := '';
@@ -1233,6 +1238,7 @@ begin
   FreeAndNil(FCharWidthCache);
   ForgetWraps;
   FreeAndNil(FWraps);
+  FreeAndNil(FAskedWidths);
   FreeAndNil(FCharAdvance);
   FreeAndNil(FRowBidiCache);
   FreeAndNil(FLines);
@@ -4294,6 +4300,7 @@ begin
   FLastMeasuredLine := '';
   FLastMeasuredWidths := nil;
   ForgetWraps;
+  FAskedWidths.Clear;
   FCharAdvance.Clear;
   FillChar(FAsciiAdvance, SizeOf(FAsciiAdvance), $FF);
   FWidthCacheSig := sig;
@@ -4302,10 +4309,12 @@ end;
 procedure TTyMemo.WrapsKept(out ALines, AWidths: Integer);
 var
   w: TTyMemoLineWrap;
+  asked: TTyIntArray;
 begin
-  ALines := FWraps.Count;
+  ALines := FWraps.Count + FAskedWidths.Count;
   AWidths := 0;
   for w in FWraps.Values do Inc(AWidths, Length(w.Prefix));
+  for asked in FAskedWidths.Values do Inc(AWidths, Length(asked));
 end;
 
 procedure TTyMemo.ForgetWraps;
@@ -4342,9 +4351,11 @@ begin
 end;
 
 function TTyMemo.PrefixWidthAt(const ALine: string; ACol, APPI: Integer): Integer;
+const
+  AskedLines = 64;   // more than a drag goes back and forth over
 var
   S: TTyStyleSet;
-  all: TTyIntArray;
+  all, known: TTyIntArray;
   wrap: TTyMemoLineWrap;
 begin
   if (ACol <= 0) or (ALine = '') then Exit(0);
@@ -4356,12 +4367,21 @@ begin
     if ACol > High(all) then ACol := High(all);
     Exit(all[ACol]);
   end;
-  if not FWraps.TryGetValue(ALine, wrap) or (ACol > High(wrap.Prefix)) then wrap := nil;
-  if (wrap <> nil) and (wrap.Prefix[ACol] >= 0) then Exit(wrap.Prefix[ACol]);
+  if FWraps.TryGetValue(ALine, wrap) and (ACol <= High(wrap.Prefix)) then
+    known := wrap.Prefix
+  else if not FAskedWidths.TryGetValue(ALine, known) then
+  begin
+    if FAskedWidths.Count >= AskedLines then FAskedWidths.Clear;
+    known := nil;
+    SetLength(known, UTF8Length(ALine) + 1);
+    FillChar(known[0], Length(known) * SizeOf(Integer), $FF);
+    FAskedWidths.Add(ALine, known);
+  end;
+  if (ACol <= High(known)) and (known[ACol] >= 0) then Exit(known[ACol]);
   PrepareMeasure(S, APPI);
   Result := FMeasureBmp.TextSize(UTF8Copy(ALine, 1, ACol)).cx;
   Inc(FPrefixMeasures);
-  if wrap <> nil then wrap.Prefix[ACol] := Result;
+  if ACol <= High(known) then known[ACol] := Result;   // the array that is kept, not a copy
 end;
 
 function TTyMemo.MeasureLineWidths(const ALine: string; APPI: Integer): TTyIntArray;
