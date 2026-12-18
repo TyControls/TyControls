@@ -12,8 +12,10 @@ CONTRIBUTING wins.
 - Find or open the GitHub issue for any change users can notice. If you can't open issues, write
   the text in English and Chinese and ask the person you work for to post it.
 - This is `3.0-fixes`, the maintenance branch of the 3.0 long-term support release. It takes bug
-  fixes for 3.0.x; features and everything else go on `main`, which is the 4.0 line. Changes move
-  between the two by cherry-pick only.
+  fixes for 3.0.x, and they come from `main`, the 4.0 line: a bug is fixed there first, and the
+  fix is cherry-picked here when 3.0 has the same bug. Only a bug that `main` no longer has is
+  fixed here directly. Features and everything else stay on `main`. Changes move between the two
+  by cherry-pick only.
 - This branch promises 3.x compatibility: read "Versions and support" in CONTRIBUTING before
   touching a public API or a published property. It gets no new published properties: if a fix has
   to give users something to adjust, make it a theme token.
@@ -74,5 +76,6 @@ If you changed an example, or something it uses, build that example and run it y
 
 Say what you changed, which tests you ran and their result, and what you did not check, such as
 platforms, widgetsets or Lazarus versions you could not build on. Report a failing test as failing.
-Point out anything that changes existing behavior, even when the issue asked for it. Say whether
-`main` has the same bug, so that the fix can be cherry-picked there.
+Point out anything that changes existing behavior, even when the issue asked for it. Say what you
+adapted in a commit taken from `main`. For a bug fixed here directly, say how you know that
+`main` no longer has it.

@@ -8,7 +8,7 @@ Bug reports, suggestions and pull requests are all welcome. We track library fea
 
 1. **Open an issue before starting work.** Every user-visible feature, behavior change or bug fix must have a GitHub issue before development begins. Search first. If an existing issue covers the same request or bug, add any details there to avoid duplicates.
 2. **Write the issue body in both Chinese and English.** The title is in English. The body has the English text first, then a line with `---`, then the Chinese text; both cover the same points. For a problem reported elsewhere, such as on a forum, add the link and who reported it. For a feature, describe the use case and expected behavior. For a bug, include steps to reproduce, the actual result and the expected result.
-3. **Close the issue automatically with the commit that completes the work.** Put `Fixes #N` on its own line in the commit body, replacing `N` with the issue number. [GitHub closes the issue automatically](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) when the commit is pushed or merged into the default branch, `main`. Verify that the issue closed after the push. A push to Gitee or a maintenance branch alone leaves the issue open. Keep the closing line when cherry-picking a fix to `main`.
+3. **Close the issue automatically with the commit that completes the work.** Put `Fixes #N` on its own line in the commit body, replacing `N` with the issue number. [GitHub closes the issue automatically](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) when the commit is pushed or merged into the default branch, `main`. Verify that the issue closed after the push. A push to Gitee or a maintenance branch alone leaves the issue open. Keep the closing line when a fix is cherry-picked to another branch.
 
 ## Reporting a bug
 
@@ -63,7 +63,7 @@ So when you hit a problem, upgrading to the latest minor version gets you the fi
 
 Read the [development conventions](#development-conventions) first. Follow the [issue workflow](#issue-workflow) for user-visible changes. For other substantial changes, discuss the approach in a new or existing issue before starting.
 
-**Branches**: a fix for a released version goes on the maintenance branch, `major.minor-fixes`, of the newest release that still has the bug (a 3.0.x bug goes on `3.0-fixes`). The maintainer cherry-picks fixes to the other maintenance branches and to `main`; maintenance branches are never merged with any other branch. Features and everything else go on `main`; larger features are built on a feature branch and merged back into `main`.
+**Branches**: everything is based on `main`, bug fixes included. When a released version has the same bug, the maintainer cherry-picks the fix from `main` to its maintenance branch, `major.minor-fixes` (`3.0-fixes` for 3.0.x). Only a bug that `main` no longer has is fixed on a maintenance branch directly: the newest one that still has it. Maintenance branches are never merged with any other branch. Larger features are built on a feature branch and merged back into `main`.
 
 **Build and test**:
 

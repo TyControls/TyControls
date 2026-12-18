@@ -8,7 +8,7 @@
 
 1. **先开 issue，再动手。** 每项用户能感知的新功能、行为变更或 bug 修复，都必须在开发前有对应的 GitHub issue。先搜索已有 issue，找到同一需求或问题时直接在原 issue 下补充说明，避免重复建单。
 2. **同一条 issue 的正文必须同时提供中文和英文。** 标题用英文；正文先英文，隔一行 `---`，再中文，两种语言说明同一件事。从论坛等别处转来的问题，写上原帖地址和反馈人。功能需求写清使用场景和预期行为，bug 写清复现步骤、实际结果和预期结果。
-3. **用完成该项工作的提交自动关闭 issue。** 在提交正文中单独写一行 `Fixes #N`，将 `N` 换成实际编号。提交推送或合并到 GitHub 默认分支 `main` 后，[GitHub 会自动关闭对应的 issue](https://docs.github.com/zh/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)。推送后请核对关闭状态。仅推送到 Gitee 或维护分支不会触发关闭，从维护分支 cherry-pick 到 `main` 时请保留这一行。
+3. **用完成该项工作的提交自动关闭 issue。** 在提交正文中单独写一行 `Fixes #N`，将 `N` 换成实际编号。提交推送或合并到 GitHub 默认分支 `main` 后，[GitHub 会自动关闭对应的 issue](https://docs.github.com/zh/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)。推送后请核对关闭状态。仅推送到 Gitee 或维护分支不会触发关闭，把修复 cherry-pick 到别的分支时请保留这一行。
 
 ## 报告 bug
 
@@ -63,7 +63,7 @@ TyControls 是跨平台、多主题的通用控件库,内置皮肤用来验证�
 
 动手前先看[开发约定](#开发约定)。用户可感知的改动按上面的 [Issue 流程](#issue-流程)执行。其他较大的改动也请先在新建或已有的 issue 下讨论方案。
 
-**分支**:修已发布版本的 bug,基于还有这个 bug 的最新发布版本的维护分支 `主版本.次版本-fixes`(比如 3.0.x 的 bug 基于 `3.0-fixes`);维护者会把修复 cherry-pick 到其他维护分支和 `main`,维护分支不与其他分支互相 merge。新功能和其他改动基于 `main`,较大的功能在特性分支上做完再 merge 回 `main`。
+**分支**:所有改动都基于 `main`,修 bug 也一样。已发布的版本有同样的 bug 时,维护者把修复从 `main` cherry-pick 到它的维护分支 `主版本.次版本-fixes`(3.0.x 是 `3.0-fixes`)。只有 `main` 上已经没有的 bug 才直接在维护分支上修,基于还有这个 bug 的最新维护分支。维护分支不与其他分支互相 merge。较大的功能在特性分支上做完再 merge 回 `main`。
 
 **编译和测试**:
 
