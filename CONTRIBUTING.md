@@ -2,7 +2,13 @@
 
 > English: [CONTRIBUTING.en.md](CONTRIBUTING.en.md)
 
-欢迎报告问题、提建议、提交代码。issue 统一提在 [GitHub](https://github.com/TyControls/TyControls/issues),中英文都可以。Gitee 只是镜像。
+欢迎报告问题、提建议、提交代码。控件库的需求和 bug 统一在 [GitHub Issues](https://github.com/TyControls/TyControls/issues) 跟踪，Gitee 是镜像。[官网](https://tycontrols.github.io/)的页面和构建脚本在[独立仓库](https://github.com/TyControls/tycontrols.github.io)维护。
+
+## Issue 流程
+
+1. **先开 issue，再动手。** 每项用户能感知的新功能、行为变更或 bug 修复，都必须在开发前有对应的 GitHub issue。先搜索已有 issue，找到同一需求或问题时直接在原 issue 下补充说明，避免重复建单。
+2. **同一条 issue 的正文必须同时提供中文和英文。** 标题用英文；正文先英文，隔一行 `---`，再中文，两种语言说明同一件事。从论坛等别处转来的问题，写上原帖地址和反馈人。功能需求写清使用场景和预期行为，bug 写清复现步骤、实际结果和预期结果。
+3. **用完成该项工作的提交自动关闭 issue。** 在提交正文中单独写一行 `Fixes #N`，将 `N` 换成实际编号。提交推送或合并到 GitHub 默认分支 `main` 后，[GitHub 会自动关闭对应的 issue](https://docs.github.com/zh/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)。推送后请核对关闭状态。仅推送到 Gitee 或维护分支不会触发关闭，从维护分支 cherry-pick 到 `main` 时请保留这一行。
 
 ## 报告 bug
 
@@ -55,7 +61,7 @@ TyControls 是跨平台、多主题的通用控件库,内置皮肤用来验证�
 
 ## 提交代码
 
-改动较大的话,先开 issue 或在已有的 issue 下说一声,免得做完发现方向不合。
+动手前先看[开发约定](#开发约定)。用户可感知的改动按上面的 [Issue 流程](#issue-流程)执行。其他较大的改动也请先在新建或已有的 issue 下讨论方案。
 
 **分支**:修已发布版本的 bug,基于还有这个 bug 的最新发布版本的维护分支 `主版本.次版本-fixes`(比如 3.0.x 的 bug 基于 `3.0-fixes`);维护者会把修复 cherry-pick 到其他维护分支和 `main`,维护分支不与其他分支互相 merge。新功能和其他改动基于 `main`,较大的功能在特性分支上做完再 merge 回 `main`。
 
@@ -66,23 +72,83 @@ lazbuild tests/tytests.lpi
 tests/tytests --all --format=plain
 ```
 
-修 bug 请附一个修复前会失败的测试。
+测试程序不编译设计期包，改过 `designtime/` 还要跑 `lazbuild tycontrols_dt.lpk`。
 
-**几条硬规矩**:
+修 bug 请附一个修复前会失败的测试。`--all` 换成 `--suite=测试类名` 可以只跑一个测试类；每个测试类单独跑和全量一起跑，结果必须一样。
+
+提交 PR 时写明在哪些系统、widgetset 和 Lazarus 版本上试过，没试过的也说一声。
+
+**提交信息**用英文，标题采用 `类型(范围): 说明` 的格式，例如 `fix(grid): header loses focus after sort`。分多次提交时，中间提交可用 `Refs #N`，完成需求或修复的那次提交在正文中写 `Fixes #N`。
+
+## 开发约定
+
+### 控件设计
+
+- 行为、属性名和事件向对应的 LCL 控件看齐，LCL 没有的参考 Delphi VCL。平台有自己习惯的照平台来。
+- 能用属性表达的就做成 `published` 属性，让人在对象检查器里设，不用写代码。条目、分组、页这类集合要能在设计期编辑。这条只针对 `main`，维护分支不加新的 `published` 属性：之前的修订版载入带新属性的窗体文件会出错。修复里需要让使用者能调的，做成 token，不认识它的版本会忽略它。
+- 属性和选项设了就要起作用。某种情况下没有效果，就是 bug。
+- 新的数值属性用 `-1` 表示「未设置，跟随主题」，`0` 就是 0。
+- 给使用者留调整的余地：外观做成 token，能在主题或控件的 `StyleOverride` 里改；内置功能没覆盖到的，能用事件或虚方法补上，不用改库的源码。用户的事件先于内置行为执行，并且能拦住它。
+- 相同的元素在所有控件里长得一样，比如下拉箭头、展开符号、输入框的留白。
+- 子控件不能盖住容器的边框和分隔线。出现这种情况要改容器，不是调子控件的大小。
+- 控件内部的滚动条不拿焦点，键盘滚动由控件自己处理。对话框打开时，焦点放在主要的输入控件上。
+- 用户的正文内容原样保留：载入后不修改直接保存，结果要和原来逐字节相同。有格式限制的输入（比如掩码、数值）不在此列。
+- 自绘界面里不用原生 LCL 控件(`TEdit`、`TButton` 等)。
+
+### 主题
 
 - 颜色、尺寸、圆角等视觉值走主题 token,不写死在代码里。
-- 自绘界面里不用原生 LCL 控件(`TEdit`、`TButton` 等)。
-- 新单元要加进 `tycontrols.lpk`(设计期的加进 `tycontrols_dt.lpk`;带来新依赖的放进自己的包,比如数据感知控件在 `tycontrols_db.lpk`)。
-- 新控件一开始就拆成两个类:`TTyCustomXxx` 放全部实现,`TTyXxx` 只有一段 `published`(做法见 [docs/subclassing.md](docs/subclassing.md))。不拆的要在 `tests/test.customclasses.pas` 的 `CNotSplit` 里写明理由,否则测试会红。拆好的类加进同一个文件的 `CSplit`,再做两步,各看一遍 diff:
-  - 跑 `python scripts/gen-mimic.py`,重新生成 `tests/test.customclasses.mimic.pas`(第三方模拟子类)。diff 里只该多出新类。脚本照抄每个最终类**当前**的发布段,要是别的类也有行变了,说明那个类的发布顺序被意外改了——重新生成只会把错的顺序抄过去,不会让它变对。
-  - 在 `tests/` 下跑 `TY_WRITE_FRESH_STREAMS=1 ./tytests --suite=TTyCustomClassesGuardTest.TestFreshFormFileTextUnchanged`(PowerShell 里先 `$env:TY_WRITE_FRESH_STREAMS='1'`),把新类写进 `tests/fixtures/customclasses/fresh-streams.txt`。diff 里只该多出新类那一段;别的类的行变了,就是那个类新实例写进窗体文件的东西变了。
-- 用户可见的文字用 `resourcestring`,并同步更新 `languages/` 下的 zh_CN `.po`。
-- 新示例用 `.lfm` 窗体,带标题栏,能在运行时换主题。
-- 不用比 Lazarus 3.0 更新的 LCL API;必须用时,按 `LCL_FULLVERSION` 给旧版本留一条路。
-- 其余照周围代码的写法来。
+- 新增 token 或样式键（typeKey）时，下面两处也要更新：
+  - `docs/tycss-reference.md` 和英文版。
+  - `designtime/tyControls.Design.Css.Reference.pas`。对象检查器的 `StyleOverride` 编辑器靠它列出当前控件能用的属性和 token。控件从自己的 `StyleOverride` 读取的 token（用 `StyleMetric`、`StyleToken`、`StyleColor` 读的）加进 `AddLocalTokens`，新样式键用到哪些属性写进 `FeaturesFor`。漏了的话，token 能用，编辑器里却看不到。
+- 新增或改动控件样式时，所有内置主题的浅色和深色都要看一遍，测试也不能只测默认主题。
+- 生成的文件不手改，改源文件再跑脚本，两边一起提交。主题相关的有三个：
+  - 改 `themes/light.tycss`：跑 `scripts/gen-defaulttheme.ps1` 和 `scripts/gen-tycss-catalog.ps1`。
+  - 改 `themes/auto.tycss`、`themes/system.tycss` 或 `themes/builtin/`：跑 `scripts/gen-builtinthemes.ps1`。
 
-**提交信息**用英文,格式 `类型(范围): 说明`,例如 `fix(grid): header loses focus after sort`。修复某个 issue 的,正文里写 `Fixes #N`。
+### 平台和依赖
+
+- 不用比 Lazarus 3.0 更新的 LCL API;必须用时,按 `LCL_FULLVERSION` 给旧版本留一条路。新版 Lazarus 已经删掉的也不要用，比如 Cocoa 的 `RectToCGRect`（改用 `CGRectMake`）。
+- 平台相关的代码走 `source/tyControls.PlatformWS.pas` 这个门面：
+  - 控件单元只调用门面里的函数，不写 `{$IFDEF LCL...}`，也不直接引用 `tyControls.Win32WS`、`QtWS`、`Gtk2WS`、`Gtk3WS`、`CocoaWS`。缺什么就在门面里加一个函数，实现放进对应 widgetset 的单元，其他平台上调用它没有效果。
+  - 少数控件单元里还有旧的条件编译，比如输入法和窗口消息的处理，不要拿它们当先例。
+  - 窗口句柄、窗口消息这类代码按 widgetset 判断（`LCLWin32`），不按操作系统判断（`WINDOWS`）：在 Windows 上也能用 Qt 编译。只和操作系统有关的才用 `WINDOWS`，比如盘符和注册表。
+  - 只为某个平台加的缓存，只在那个平台上占内存。
+- 只在某个平台起作用的属性，名字里带上平台名。
+- 代码要能编译成 32 位。`Integer` 运算在 64 位上不溢出，在 32 位上会。
+- 不引入第三方运行时库，需要的功能移植成 Pascal，或用脚本生成常量表。确实绕不开的先在 issue 里讨论。
+- 不照抄许可证不允许的代码。用到第三方的代码或素材，把许可信息写进 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+### 包、文字和文件
+
+- 运行期单元加入 `tycontrols.lpk`，设计期单元加入 `tycontrols_dt.lpk`。修改包依赖时同步更新 OPM 模板。
+- 用户可见的文字用 `resourcestring`,并同步更新 `languages/` 下的 zh_CN `.po`。
+- 维护分支不做不兼容的改动，见[版本与维护](#版本与维护)。`main` 上的不兼容改动，在 issue 里说明，并在提交正文里用 `BREAKING:` 开头写一段：什么会编译不过或载入出错，使用者要怎么改。更新日志按这些整理。
+- 行为或接口变了，对应的文档一起改。暂时解决不了的平台限制写进[已知问题](docs/known-issues.md)，不写进 README。
+- 文档有英文版（`.en.md`）的，中英文一起改。
+- 源码和文档一律用 LF 换行，Windows 上也是，`.gitattributes` 会保证检出就是 LF。例外只有那里列出的几类，比如 `.ps1` 和原样存放的图标字体文件。脚本生成的文件也写 LF。
+- 主仓库不放 GitHub Actions，工作流都在 [TyControls/build-ci](https://github.com/TyControls/build-ci)。
+
+### 示例
+
+- 示例有两个用处：告诉别人控件怎么用，以及看到测试测不了的东西，比如真实窗口里的焦点和布局。展示控件的主要特点就够，不用把每个属性都放上去。
+- 示例的界面画在 `.lfm` 里：控件、布局和固定的属性都放窗体文件，不在代码里创建和设置，这样才能用设计器打开修改。代码只写事件处理，以及要按数据动态生成的部分。每个示例都有带文字的标题栏，能在运行时换主题。
+- 每个示例有自己的图标。主题下拉框不能盖住标题栏上的最小化、最大化和关闭按钮。
+- 英文界面要完整显示，不能被截断。英文菜单写 `&File`，不写 `File(&F)`。
+- 不为了示例的效果去改控件库。示例里发现控件有 bug，就去修控件，不在示例里绕过去。
+- 改过的示例要能在 Lazarus 设计器里打开，并且实际运行一遍。编译通过不代表窗体能载入。`scripts/check-lfm-props.py` 和 `scripts/smoke-launch-examples.ps1` 可以帮忙检查。
+
+### 测试
+
+- 测试要走真实的调用路径，从控件的外部表现去验证。只测一个没人调用的函数，发现不了功能没接上。
+- 测试不依赖系统语言、已安装的字体和别的测试留下的状态。
+- 旧测试变红时先弄清它为什么这么要求。如果它固定的正是要修的错误行为，可以改，并在提交里说明。
+- 新的置顶弹出窗口加进 `tests/test.popup.pas` 的 `TPopupLevelTest`。
+
+- 其余照周围代码的写法来。
 
 ## 更新日志
 
 每个版本的变化记在 [CHANGELOG.md](CHANGELOG.md)。只记用户能感受到的变化,每条都链接对应的 issue;文档、重构、测试这类改动不记。PR 里不用改 CHANGELOG,发版时统一整理。
+
+按新增、变更、修复归类，每条用一句话说清对使用者的影响，不写内部实现和原因。
