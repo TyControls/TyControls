@@ -218,6 +218,7 @@ type
     procedure TearDown; override;
     procedure ThumbMoved(Sender: TObject; AIndex: Integer);
     procedure Changed(Sender: TObject);
+    procedure EditDone(Sender: TObject);
     procedure ThumbSelected(Sender: TObject; AIndex: Integer);
     function ValuesOf(ABar: TTyMultiTrackBarBase): string;
     { The form file text of AHost, as the IDE writes it. }
@@ -268,6 +269,8 @@ type
       and a SetThumbValue in the same batch, and EndUpdate sorts them out against the new
       range. }
     procedure TestABatchKeepsItsValuesThroughARangeChange;
+    { #608: a span dragged whole and a range added by a press end with OnEditingDone. }
+    procedure TestASpanDragAndAnAddedRangeEndWithEditingDone;
   end;
 
   TMultiAccess = class(TTyMultiTrackBar);
@@ -282,6 +285,8 @@ type
   TTyMultiTrackBarTest = class(TMultiTrackFinalBase)
   private
     FBar: TTyMultiTrackBar;
+    FReleaseAt: TPoint;         // ChangedThenRelease: the button-up it delivers, once
+    FRelease: Boolean;
     function Values: string;
     { Every item: value, colour (as $hex, or 'def'), hint, enabled (+/-), style class. }
     function ThumbsText(ABar: TTyMultiTrackBar): string;
@@ -291,7 +296,11 @@ type
     procedure Selected(Sender: TObject; AIndex: Integer);
     procedure DeleteBeyondFour(Sender: TObject);
     procedure DeleteTheSeventy(Sender: TObject);
-    procedure EditDone(Sender: TObject);
+    procedure AddAThumbThere(Sender: TObject; AValue: Integer; var AHandled: Boolean);
+    procedure EditDoneThenSet(Sender: TObject);
+    procedure SetOnMouse(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+      X, Y: Integer);
+    procedure ChangedThenRelease(Sender: TObject);
   protected
     procedure SetUp; override;
   published
@@ -325,6 +334,12 @@ type
     { #182: OnEditingDone after each user change -- a press and drag once released, a key, a
       wheel notch, a removal -- as LCL's TTrackBar; not for what changed nothing. }
     procedure TestEditingDoneFollowsEachUserChange;
+    { #608: ... and only for what the press itself did: a value set from code while the button
+      is held is not the user's change. }
+    procedure TestAChangeFromCodeDuringAPressIsNotTheUsers;
+    { Every way a press changes the bar ends with it: a jump, a drag whose capture was taken
+      away, a thumb added, a thumb dragged off, what OnTrackClick did with the press. }
+    procedure TestEveryKindOfPressEndsWithEditingDone;
   end;
 
   TTyMultiTrackKeyboardTest = class(TMultiTrackInputBase)
@@ -723,6 +738,8 @@ type
     procedure TestOnEditStopColorHandledOpensNoDialog;
     { #182: handled with AColor left as it came, a stop of no colour of its own keeps none. }
     procedure TestOnEditStopColorHandledUnchangedChangesNothing;
+    { #608: the colour is the user's change: the press that edited it ends with OnEditingDone. }
+    procedure TestAColourEditedByADoubleClickEndsWithEditingDone;
     procedure TestStopsCrossAndAreRemovedDownToTwo;
     procedure TestStopsRoundTripThroughAFormFile;
   end;
@@ -2484,6 +2501,11 @@ begin
   FLog := FLog + 'C ';
 end;
 
+procedure TMultiTrackFinalBase.EditDone(Sender: TObject);
+begin
+  FLog := FLog + 'E ';
+end;
+
 procedure TMultiTrackFinalBase.ThumbSelected(Sender: TObject; AIndex: Integer);
 begin
   FLog := FLog + 'S' + IntToStr(AIndex) + ' ';
@@ -3142,6 +3164,42 @@ begin
   TRangeAccess(FBar).MouseUp(mbLeft, [], q.X + 20, q.Y);
 end;
 
+procedure TTyRangeTrackBarTest.TestASpanDragAndAnAddedRangeEndWithEditingDone;
+var
+  q: TPoint;
+begin
+  FBar.DraggableRanges := True;
+  FBar.Ranges.BeginUpdate;
+  try
+    FBar.Ranges.Clear;
+    with FBar.Ranges.Add do begin Low := 10; High := 20; end;
+    with FBar.Ranges.Add do begin Low := 40; High := 50; end;
+  finally
+    FBar.Ranges.EndUpdate;
+  end;
+  FBar.OnChange := @Changed;
+  FBar.OnEditingDone := @EditDone;
+  FLog := '';
+  q := Point((FBar.ThumbRect(2).Right + FBar.ThumbRect(3).Left) div 2,
+    (FBar.ThumbRect(2).Top + FBar.ThumbRect(2).Bottom) div 2);
+  TRangeAccess(FBar).MouseDown(mbLeft, [ssLeft], q.X, q.Y);
+  AssertEquals('setup: the press on a span moves nothing', '', FLog);
+  TRangeAccess(FBar).MouseMove([ssLeft], q.X + 20, q.Y);
+  AssertTrue('setup: the span went along', FBar.Ranges[1].Low > 40);
+  AssertEquals('setup: one change', 'C ', FLog);
+  TRangeAccess(FBar).MouseUp(mbLeft, [], q.X + 20, q.Y);
+  AssertEquals('a span dragged', 'C E ', FLog);
+  { A range added by a press on the bare track. }
+  FBar.AllowUserRanges := True;
+  FLog := '';
+  q.X := (FBar.ThumbRect(1).Right + FBar.ThumbRect(2).Left) div 2;
+  TRangeAccess(FBar).MouseDown(mbLeft, [ssLeft], q.X, q.Y);
+  AssertEquals('setup: added', 3, FBar.Ranges.Count);
+  AssertEquals('setup: one change', 'C ', FLog);
+  TRangeAccess(FBar).MouseUp(mbLeft, [], q.X, q.Y);
+  AssertEquals('a range added', 'C E ', FLog);
+end;
+
 { TMultiCounting }
 
 procedure TMultiCounting.Invalidate;
@@ -3704,9 +3762,39 @@ begin
   end;
 end;
 
-procedure TTyMultiTrackBarTest.EditDone(Sender: TObject);
+procedure TTyMultiTrackBarTest.EditDoneThenSet(Sender: TObject);
 begin
   FLog := FLog + 'E ';
+  FBar.Thumbs[2].Value := FBar.Thumbs[2].Value - 1;
+end;
+
+procedure TTyMultiTrackBarTest.SetOnMouse(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  FBar.Thumbs[2].Value := FBar.Thumbs[2].Value - 1;
+end;
+
+{ An OnChange handler that runs the message loop (a live preview calling
+  Application.ProcessMessages): the button-up waiting there is delivered before the handler
+  returns. }
+procedure TTyMultiTrackBarTest.ChangedThenRelease(Sender: TObject);
+begin
+  FLog := FLog + 'C ';
+  if not FRelease then Exit;
+  FRelease := False;
+  TMultiAccess(FBar).MouseUp(mbLeft, [], FReleaseAt.X, FReleaseAt.Y);
+end;
+
+procedure TTyMultiTrackBarTest.AddAThumbThere(Sender: TObject; AValue: Integer;
+  var AHandled: Boolean);
+begin
+  FBar.Thumbs.BeginUpdate;
+  try
+    FBar.Thumbs.Add.Value := AValue;
+  finally
+    FBar.Thumbs.EndUpdate;
+  end;
+  AHandled := True;
 end;
 
 procedure TTyMultiTrackBarTest.TestEditingDoneFollowsEachUserChange;
@@ -3750,6 +3838,142 @@ begin
   k := VK_DELETE;
   TMultiAccess(FBar).KeyDown(k, []);
   AssertEquals('a removal', 'C E ', FLog);
+end;
+
+procedure TTyMultiTrackBarTest.TestAChangeFromCodeDuringAPressIsNotTheUsers;
+var
+  p: TPoint;
+begin
+  FBar.OnChange := @Changed;
+  FBar.OnEditingDone := @EditDone;
+  AssertEquals('setup', '25,50,75', Values);
+  p := Centre(1);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  AssertEquals('setup: a press on a thumb moves nothing', '', FLog);
+  FBar.Thumbs[2].Value := 90;
+  AssertEquals('setup: the change from code', 'C ', FLog);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X, p.Y);
+  AssertEquals('released: the press itself changed nothing', 'C ', FLog);
+  { With a drag beside it, the press ends as any drag does. }
+  FLog := '';
+  p := Centre(1);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  FBar.Thumbs[2].Value := 95;
+  TMultiAccess(FBar).MouseMove([ssLeft], p.X + 20, p.Y);
+  AssertEquals('setup: one change from code, one by the drag', 'C C ', FLog);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X + 20, p.Y);
+  AssertEquals('a drag beside it: the user''s', 'C C E ', FLog);
+  { A drag step that moves nothing beside it: still nothing of the user's. }
+  FLog := '';
+  p := Centre(1);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  FBar.Thumbs[2].Value := 99;
+  TMultiAccess(FBar).MouseMove([ssLeft], p.X, p.Y);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X, p.Y);
+  AssertEquals('a drag step that moved nothing', 'C ', FLog);
+  { A press whose button-up never came, then another: only what the second did counts. }
+  FLog := '';
+  p := Centre(0);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  TMultiAccess(FBar).MouseMove([ssLeft], p.X + 10, p.Y);
+  AssertEquals('setup: dragged', 'C ', FLog);
+  p := Centre(0);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X, p.Y);
+  AssertEquals('the second press moved nothing', 'C ', FLog);
+  { A value the OnEditingDone handler sets is not a change of the press that just ended: the
+    button-up that follows a lost capture reports nothing more. }
+  FBar.OnEditingDone := @EditDoneThenSet;
+  FLog := '';
+  p := Centre(0);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  TMultiAccess(FBar).MouseMove([ssLeft], p.X - 10, p.Y);
+  TMultiAccess(FBar).CaptureChanged;
+  TMultiAccess(FBar).MouseMove([], p.X - 10, p.Y);
+  AssertEquals('setup: the drag ended, the handler set a value', 'C E C ', FLog);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X - 10, p.Y);
+  AssertEquals('the handler''s change is not the press''s', 'C E C ', FLog);
+  { Nor is what an OnMouseDown or OnMouseUp handler sets: only the bar's own answer to the
+    press is the user's change. }
+  FBar.OnEditingDone := @EditDone;
+  FBar.OnMouseDown := @SetOnMouse;
+  FBar.OnMouseUp := @SetOnMouse;
+  FLog := '';
+  p := Centre(0);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X, p.Y);
+  AssertEquals('set in OnMouseDown and in OnMouseUp', 'C C ', FLog);
+end;
+
+procedure TTyMultiTrackBarTest.TestEveryKindOfPressEndsWithEditingDone;
+var
+  p, q: TPoint;
+begin
+  FBar.OnChange := @Changed;
+  FBar.OnEditingDone := @EditDone;
+  { A press on the groove: the nearest thumb comes to it. }
+  p := Centre(1);
+  q := Point(p.X + 30, p.Y);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], q.X, q.Y);
+  AssertTrue('setup: the thumb jumped: ' + Values, FBar.Thumbs[1].Value > 50);
+  AssertEquals('setup: one change', 'C ', FLog);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], q.X, q.Y);
+  AssertEquals('a jump', 'C E ', FLog);
+  { The capture taken away mid-drag: the drag ends at the next move. }
+  FLog := '';
+  p := Centre(0);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  TMultiAccess(FBar).MouseMove([ssLeft], p.X - 20, p.Y);
+  AssertEquals('setup: dragged', 'C ', FLog);
+  TMultiAccess(FBar).CaptureChanged;
+  TMultiAccess(FBar).MouseMove([], p.X - 20, p.Y);
+  AssertEquals('the capture lost', 'C E ', FLog);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X - 20, p.Y);
+  AssertEquals('and the button-up that follows adds nothing', 'C E ', FLog);
+  { What OnTrackClick does with the press is the press's. }
+  FBar.OnTrackClick := @AddAThumbThere;
+  FLog := '';
+  q := Point(Centre(2).X + 40, p.Y);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], q.X, q.Y);
+  AssertEquals('setup: the handler added a thumb', 4, FBar.Thumbs.Count);
+  AssertEquals('setup: one change', 'C ', FLog);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], q.X, q.Y);
+  AssertEquals('OnTrackClick''s change', 'C E ', FLog);
+  FBar.OnTrackClick := nil;
+  { AllowUserThumbs: a thumb added by a press on the bare track ... }
+  FBar.AllowUserThumbs := True;
+  FLog := '';
+  q := Point((Centre(0).X + Centre(1).X) div 2, p.Y);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], q.X, q.Y);
+  AssertEquals('setup: added', 5, FBar.Thumbs.Count);
+  AssertEquals('setup: one change', 'C ', FLog);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], q.X, q.Y);
+  AssertEquals('a thumb added', 'C E ', FLog);
+  { ... and one dragged off the track, which goes when it is released. The bar is 24 high;
+    the distance is 24 below its last row. }
+  FLog := '';
+  p := Centre(0);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  TMultiAccess(FBar).MouseMove([ssLeft], p.X, 23 + 24 + 10);
+  AssertEquals('setup: off the track it stays where it was', '', FLog);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X, 23 + 24 + 10);
+  AssertEquals('setup: gone', 4, FBar.Thumbs.Count);
+  AssertEquals('a thumb dragged off', 'C E ', FLog);
+  { The button-up delivered while OnChange runs: the jump it interrupts is still reported,
+    and nothing is left over for the press after it. }
+  FBar.AllowUserThumbs := False;
+  FBar.OnChange := @ChangedThenRelease;
+  FLog := '';
+  q := Point(Centre(1).X + 30, p.Y);
+  FReleaseAt := q;
+  FRelease := True;
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], q.X, q.Y);
+  AssertEquals('the button-up came in while OnChange ran', 'C E ', FLog);
+  FLog := '';
+  p := Centre(0);
+  TMultiAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  TMultiAccess(FBar).MouseUp(mbLeft, [], p.X, p.Y);
+  AssertEquals('the press after it, which moved nothing', '', FLog);
 end;
 
 procedure TTyMultiTrackBarTest.TestABatchKeepsItsValuesThroughARangeChange;
@@ -8091,6 +8315,17 @@ begin
   AssertEquals('edit:0:$000000 C ', FLog);
   AssertEquals('dialog:$00FFFF ', FBar.Log);
   AssertEquals('0:$0000FF;100:$FF0000', StopsText);
+end;
+
+procedure TTyGradientTrackBarTest.TestAColourEditedByADoubleClickEndsWithEditingDone;
+begin
+  FBar.OnChange := @Changed;
+  FBar.OnEditingDone := @EditDone;
+  FBar.OnEditStopColor := @EditColor;
+  FHandleEdit := True;
+  FEditTo := clBlue;
+  Click(Centre(1), True);
+  AssertEquals('edit:1:$FFFFFF C E ', FLog);
 end;
 
 procedure TTyGradientTrackBarTest.TestOnEditStopColorHandledUnchangedChangesNothing;

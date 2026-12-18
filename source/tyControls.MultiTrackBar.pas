@@ -198,17 +198,23 @@ type
       the span drag and the hover were on when a rebuild began (-1 = nothing). }
     FThumbKeys: array of Integer;
     FHeldDrag, FHeldSpan, FHeldHover: Integer;
-    { #182: OnChange fired so far, and how many had fired when the left button went down (-1 =
-      no press): a press that changed something ends with EditingDone. }
+    { #182: OnChange fired so far. A press that changed something ends with EditingDone. #608:
+      only what the bar did with the press counts -- an OnChange fired while the bar is acting
+      on it (FPressActs > 0) and the press is not over (FPressLive) -- not a value set from
+      code while the button is held. Noted when it fires, not afterwards: a handler that runs
+      the message loop can bring the button-up in before the act returns. }
     FChangeCount: Integer;
-    FPressChanges: Integer;
+    FPressActs: Integer;
+    FPressLive: Boolean;
+    FPressChanged: Boolean;
     FPositionToolTip: TTyTrackPositionToolTip;
     FPositionToolTipFormat: string;
     FOnFormatPositionToolTip: TTyTrackFormatValueEvent;
     FTipWnd: THintWindow;   // #425: lazy; the value tip while a thumb is dragged
     { The press is over: EditingDone if it changed anything. }
     procedure EndPress;
-    { The body of MouseDown / MouseMove; the overrides add the value tip after it (#425). }
+    { The body of MouseDown / MouseMove, after the inherited call; the overrides add the value
+      tip after it (#425). }
     procedure PressAt(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DragAt(Shift: TShiftState; X, Y: Integer);
     { End a drag whose button-up went elsewhere: nothing moves, nothing is removed. }
@@ -1200,7 +1206,6 @@ begin
   FDragThumb := -1;
   FHoverThumb := -1;
   FDragSpan := -1;
-  FPressChanges := -1;
   FOrientation := toHorizontal;
   FTickMarks := ttmBottomRight;
   FTickStyle := ttsAuto;
@@ -1962,18 +1967,20 @@ end;
 procedure TTyMultiTrackBarBase.DoChange;
 begin
   Inc(FChangeCount);
+  if FPressLive and (FPressActs > 0) then FPressChanged := True;   // #608
   if Assigned(FOnChange) then FOnChange(Self);
 end;
 
 procedure TTyMultiTrackBarBase.EndPress;
 var
-  c: Integer;
+  did: Boolean;
 begin
-  c := FPressChanges;
-  FPressChanges := -1;
+  did := FPressChanged;
+  FPressLive := False;
+  FPressChanged := False;
   { #182: as LCL's TTrackBar, OnEditingDone after a user change -- here once the press that
     made it (a drag, a jump, an add, a removal) is over, not at every step of a drag. }
-  if (c >= 0) and (c <> FChangeCount) then EditingDone;
+  if did then EditingDone;
 end;
 
 procedure TTyMultiTrackBarBase.SetMin(const AValue: Integer);
@@ -2747,7 +2754,16 @@ end;
 
 procedure TTyMultiTrackBarBase.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  PressAt(Button, Shift, X, Y);
+  if IsEnabled then
+  begin
+    inherited MouseDown(Button, Shift, X, Y);
+    Inc(FPressActs);   // #608: what the bar does with the press is the user's change
+    try
+      PressAt(Button, Shift, X, Y);
+    finally
+      Dec(FPressActs);
+    end;
+  end;
   { #425: not on the further presses of a multi-click, and gone if it was up: the second press
     of a double-click on a gradient stop opens a modal colour dialog (TTyGradientTrackBar's
     MouseDown, after this one), which the topmost tip would stand over. A drag that follows
@@ -2760,7 +2776,16 @@ end;
 
 procedure TTyMultiTrackBarBase.MouseMove(Shift: TShiftState; X, Y: Integer);
 begin
-  DragAt(Shift, X, Y);
+  if IsEnabled then
+  begin
+    inherited MouseMove(Shift, X, Y);
+    Inc(FPressActs);   // #608
+    try
+      DragAt(Shift, X, Y);
+    finally
+      Dec(FPressActs);
+    end;
+  end;
   UpdatePositionTip;
 end;
 
@@ -2795,12 +2820,11 @@ var
   idx, pos: Integer;
   onThumb, handled: Boolean;
 begin
-  if not IsEnabled then Exit;
-  inherited MouseDown(Button, Shift, X, Y);
   if Button <> mbLeft then Exit;
   FDragSpan := -1;
   FCaptureLost := False;
-  FPressChanges := FChangeCount;
+  FPressLive := True;
+  FPressChanged := False;
   { The further presses of a multi-click whose first press OnTrackClick took: the same click. }
   if Shift * [ssDouble, ssTriple, ssQuad] = [] then FTrackClickTaken := False
   else if FTrackClickTaken then Exit;
@@ -2876,8 +2900,6 @@ var
   pos, v, i, j, h: Integer;
   off: Boolean;
 begin
-  if not IsEnabled then Exit;
-  inherited MouseMove(Shift, X, Y);
   if ((FDragThumb >= 0) or (FDragSpan >= 0)) and (FCaptureLost or not (ssLeft in Shift)) then
     EndLostDrag;
   if FDragSpan >= 0 then
@@ -2953,7 +2975,15 @@ begin
     FCaptureLost := False;
     HidePositionTip;   // #425: the drag is over
     Invalidate;
-    if off then UserRemoveThumb(i);
+    if off then
+    begin
+      Inc(FPressActs);   // #608
+      try
+        UserRemoveThumb(i);
+      finally
+        Dec(FPressActs);
+      end;
+    end;
     EndPress;
   end;
 end;
@@ -4264,7 +4294,12 @@ begin
     i := FDragThumb;
     FDragThumb := -1;
     Invalidate;
-    EditStopColor(i);
+    Inc(FPressActs);   // #608: the colour is the press's change
+    try
+      EditStopColor(i);
+    finally
+      Dec(FPressActs);
+    end;
   end;
 end;
 
