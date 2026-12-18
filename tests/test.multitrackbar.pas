@@ -149,6 +149,10 @@ type
       TickLabels, ShowValue or TickMarks change, and when a paint has measured a different
       label strip or readout: it never stays the answer from before. }
     procedure TestThePreferredSizeHeldIsAskedAgain;
+    { #609: ... and when the bar is turned. A bar that is not square swaps its bounds, and LCL
+      asks again by itself; a square one changes none. }
+    procedure TestASquareBarTurnedIsAskedAgain;
+    procedure TestAnAutoSizedSquareBarTurnedReFits;
   end;
 
   TTyMultiTrackPaintTest = class(TMultiTrackPaintBase)
@@ -1428,6 +1432,49 @@ begin
   FCtl.LoadThemeCss(CPaintCss + 'TyTrackBar { padding: 10px 0; }');
   AssertTrue('setup: the padding makes it thicker', Fresh > before);
   AssertEquals('the theme changed: asked again', Fresh, Held);
+end;
+
+procedure TTyMultiTrackGeometryTest.TestASquareBarTurnedIsAskedAgain;
+var
+  pw, ph, lying: Integer;
+begin
+  { Padding that is not the same on both axes: the two orientations ask for different
+    thicknesses. }
+  FBar.StyleOverride := 'padding: 2px 10px;';
+  FBar.Put([30, 70]);
+  FBar.SetBounds(0, 0, 100, 100);
+  pw := 0;
+  ph := 0;
+  FBar.GetPreferredSize(pw, ph, True, False);
+  AssertEquals('setup: lying, it asks for no width', 0, pw);
+  lying := ph;
+  FBar.Orientation := toVertical;
+  AssertEquals('setup: the turn changed no bounds', '100x100',
+    Format('%dx%d', [FBar.Width, FBar.Height]));
+  pw := 0;
+  ph := 0;
+  FBar.GetPreferredSize(pw, ph, True, False);
+  AssertEquals('standing, it asks for no height', 0, ph);
+  AssertEquals('and for its thickness with the padding of the other axis', lying + 16, pw);
+end;
+
+procedure TTyMultiTrackGeometryTest.TestAnAutoSizedSquareBarTurnedReFits;
+var
+  pw, ph, thick: Integer;
+begin
+  FBar.StyleOverride := 'padding: 2px 10px;';
+  FBar.Put([30, 70]);
+  FBar.AutoSize := True;
+  FForm.Show;
+  Application.ProcessMessages;
+  thick := FBar.Height;
+  FBar.PreferredSize(pw, ph);
+  AssertEquals('setup: as thick as it asks to be', ph, thick);
+  FBar.Width := thick;
+  AssertEquals('setup: square', thick, FBar.Width);
+  FBar.Orientation := toVertical;
+  AssertEquals('as wide as a standing bar asks to be', thick + 16, FBar.Width);
+  AssertEquals('and as long as it was', thick, FBar.Height);
 end;
 
 procedure TTyMultiTrackGeometryTest.TestPreferredCrossSizeIsTheTrackBars;

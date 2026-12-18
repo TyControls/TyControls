@@ -2032,6 +2032,9 @@ begin
     if ((AValue = toVertical) and (w > h)) or ((AValue = toHorizontal) and (h > w)) then
       SetBounds(Left, Top, h, w);
   end;
+  { #609: the thickness is across the other axis now. A square bar swapped no bounds, so
+    nothing else makes LCL ask again. }
+  PreferredSizeChanged;
   Invalidate;
 end;
 
