@@ -41,6 +41,14 @@ type
     FPosAnim: TTyAnimator;      // 0..1 traversal driving FAnimFrom -> FAnimTo
     FAnimFrom, FAnimTo: Single; // displayed-thumb-position endpoints (Min..Max units)
     FTimer: TTimer;             // lazy; only created when actually animating
+    { #604: how many times Position has changed, and whether the pointer has changed it during
+      the press in progress: a press that did ends with EditingDone. }
+    FChangeCount: Integer;
+    FPressChanged: Boolean;
+    { The pointer at X, Y takes the thumb there, during a press. }
+    procedure PressTo(X, Y: Integer);
+    { The press is over: EditingDone if the pointer changed Position. }
+    procedure EndPress;
     procedure SetMin(const AValue: Integer);
     procedure SetMax(const AValue: Integer);
     procedure SetPosition(const AValue: Integer);
@@ -565,8 +573,28 @@ begin
   end;
   FPosition := Clamped;
   Invalidate;
+  Inc(FChangeCount);
   if Assigned(FOnChange) then
     FOnChange(Self);
+end;
+
+procedure TTyTrackBar.PressTo(X, Y: Integer);
+var
+  c: Integer;
+begin
+  c := FChangeCount;
+  if FOrientation = toVertical then DragTo(Y) else DragTo(X);
+  if FChangeCount <> c then FPressChanged := True;
+end;
+
+procedure TTyTrackBar.EndPress;
+begin
+  { #604: as LCL's TTrackBar, OnEditingDone after a change the user makes -- here once the
+    press that made it (a jump to the pointer, a drag) is over, not at every step of a drag.
+    What code did to Position meanwhile is not the user's change. }
+  if not FPressChanged then Exit;
+  FPressChanged := False;
+  EditingDone;
 end;
 
 procedure TTyTrackBar.SetOrientation(const AValue: TTyTrackOrientation);
@@ -617,9 +645,11 @@ end;
 procedure TTyTrackBar.KeyDown(var Key: Word; Shift: TShiftState);
 var
   DecKey, IncKey, DecKey2, IncKey2: Word;
+  c: Integer;
 begin
   if not IsEnabled then Exit;
   inherited KeyDown(Key, Shift);
+  c := FChangeCount;
   if FOrientation = toVertical then
   begin
     DecKey := VK_DOWN;
@@ -677,6 +707,8 @@ begin
           Key := 0;
         end;
     end;
+  { #604: as LCL's TTrackBar, OnEditingDone after each change the user makes. }
+  if FChangeCount <> c then EditingDone;
 end;
 
 procedure TTyTrackBar.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -686,7 +718,8 @@ begin
   if Button = mbLeft then
   begin
     FDragging := True;
-    if FOrientation = toVertical then DragTo(Y) else DragTo(X);
+    FPressChanged := False;
+    PressTo(X, Y);
     Invalidate;
   end;
 end;
@@ -702,7 +735,7 @@ begin
   if FDragging and not (ssLeft in Shift) then EndDragLost;
   if FDragging then
   begin
-    if FOrientation = toVertical then DragTo(Y) else DragTo(X);
+    PressTo(X, Y);
     Invalidate;
   end
   else
@@ -723,6 +756,7 @@ begin
   begin
     FDragging := False;
     Invalidate;
+    EndPress;
   end;
 end;
 
@@ -739,6 +773,7 @@ procedure TTyTrackBar.EndDragLost;
 begin
   FDragging := False;
   Invalidate;
+  EndPress;
 end;
 
 procedure TTyTrackBar.MouseLeave;
@@ -752,6 +787,8 @@ end;
 
 function TTyTrackBar.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
   MousePos: TPoint): Boolean;
+var
+  c: Integer;
 begin
   // Let the published OnMouseWheel/Up/Down events fire first; if a handler marks
   // the wheel handled, honor that and do not step.
@@ -760,7 +797,9 @@ begin
   if not IsEnabled then Exit;
   // Convention: match the native LCL TTrackBar slider -> wheel-up
   // (WheelDelta > 0) INCREASES Position by LineSize; wheel-down decreases it.
+  c := FChangeCount;
   Position := Position + Sign(WheelDelta) * FLineSize;
+  if FChangeCount <> c then EditingDone;   // #604, as a key
   Result := True;
 end;
 

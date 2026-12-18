@@ -40,6 +40,7 @@ uses tyControls.TrackBar;
 | `PageSize` | `Integer` | `10` | `PageUp`/`PageDown` 翻页步进量（每次 ±`PageSize`）。最小为 1（赋值 <1 被夹为 1）。 |
 | `ShowValue` | `Boolean` | `False` | 在滑轨旁显示当前值（横向在右、纵向在下），字体与颜色取轨道样式 `TyTrackBar` 的 `color`。默认关——打开会占掉一条空间，滑轨相应变短（几何与命中都跟着变）。 |
 | `OnChange` | `TNotifyEvent` | `nil` | `Position` 真实变化时触发（含拖动、点击定位、方向键/翻页键步进、直接赋值）。 |
+| `OnEditingDone` | `TNotifyEvent` | `nil` | 用户改完一次就触发，同 LCL 的 `TTrackBar`：鼠标操作（点轨道让滑块跳过来、拖动）在松开时触发一次，按键和滚轮每次都触发；数值没变就不触发，代码里给 `Position` 赋值也不触发。焦点离开控件时也触发。 |
 | `TabStop` | `Boolean` | `True` | 是否参与 Tab 键导航（构造时自动置为 `True`）。 |
 | `Align` | `TAlign` | — | 父容器内的停靠方式。 |
 | `Anchors` | `TAnchors` | — | 锚点布局。 |
