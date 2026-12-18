@@ -242,9 +242,9 @@ begin
     'TyValueListEditor': ANames.AddStrings(['--grid-header-padding-end', '--grid-header-padding-start']);
     'TyTrackBar', 'TyRangeTrackBar', 'TyMultiTrackBar', 'TyGradientTrackBar':
       begin
-        ANames.AddStrings(['--track-thumb-length', '--track-thumb-radius',
+        ANames.AddStrings(['--track-thickness', '--track-thumb-length', '--track-thumb-radius',
           '--track-thumb-thickness', '--track-tip-gap']);
-        if AKey <> 'TyTrackBar' then ANames.AddStrings(['--track-thickness', '--track-remove-distance']);
+        if AKey <> 'TyTrackBar' then ANames.Add('--track-remove-distance');
       end;
     'TyListGroupPanel':
       ANames.AddStrings(['--listgroup-header-height', '--listgroup-item-height',

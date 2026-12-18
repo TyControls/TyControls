@@ -2482,8 +2482,8 @@ begin
     SlideR := TyTrackSlideRect(CR, FOrientation, FTickMarks, Ticks.TickBand + Ticks.LabelBand,
       FValueAreaPx);
 
-    { TyTrackGrooveThickness's --track-thickness, read through StyleMetric (#182) so the bar's
-      own StyleOverride can set it. }
+    { --track-thickness, read through StyleMetric (#182) so the bar's own StyleOverride can
+      set it. }
     GrooveR := TyTrackGrooveRect(SlideR, FOrientation, MLen,
       P.Scale(StyleMetric('--track-thickness', TyTrackThickness)));
     { The track -- the groove and the fills on it -- unless the owner draws it. }

@@ -436,8 +436,6 @@ function TyTrackContentRect(const AClient, AInsets: TRect): TRect;
   on the slider band ASlide. Left as it is when the band is no wider than that. }
 procedure TyTrackFitThumbAcross(const ASlide: TRect; AOrientation: TTyTrackOrientation;
   AThicknessPx: Integer; var AThumb: TRect);
-{ The groove's thickness across the track, in device px: the theme's --track-thickness. }
-function TyTrackGrooveThickness(APainter: TTyPainter; AController: TTyCustomStyleController): Integer;
 { The band the thumb rides in: AR less the tick strips (ABand -- ticks plus labels -- on each
   side AMarks names) and the readout strip (AValueArea, at the right / bottom end). A control
   too short to hold both keeps the whole of AR rather than an inverted band. }
@@ -646,12 +644,6 @@ begin
     AThumb.Top := mid - AThicknessPx div 2;
     AThumb.Bottom := AThumb.Top + AThicknessPx;
   end;
-end;
-
-function TyTrackGrooveThickness(APainter: TTyPainter; AController: TTyCustomStyleController): Integer;
-begin
-  Result := APainter.Scale(AController.Metric('--track-thickness', TyTrackThickness));
-  if Result < 1 then Result := 1;
 end;
 
 function TyTrackSlideRect(const AR: TRect; AOrientation: TTyTrackOrientation;
@@ -1744,7 +1736,9 @@ begin
     { THE GROOVE. Its own theme key, because the recess is a part of the control and not the
       control: TyTrackBar itself now declares no background and inherits the parent surface. }
     GrooveS := ActiveController.Model.ResolveStyle('TyTrackGroove', '', []);
-    GrooveTh := TyTrackGrooveThickness(P, ActiveController);
+    { #603: --track-thickness through StyleMetric, so the bar's own StyleOverride can set it. }
+    GrooveTh := P.Scale(StyleMetric('--track-thickness', TyTrackThickness));
+    if GrooveTh < 1 then GrooveTh := 1;
     GrooveR := TyTrackGrooveRect(SlideR, FOrientation, MLen, GrooveTh);
     TyFillSubElement(P, GrooveR, GrooveS, TyUniformCorners(GrooveS.BorderRadius));
     { THE SELECTION RANGE (LCL SelStart/SelEnd): the groove filled between the two values, under
