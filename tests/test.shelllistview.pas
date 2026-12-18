@@ -62,6 +62,11 @@ type
     FEdited, FTextChanges: Integer;   { #165 }
     procedure HandleEdited(Sender: TObject; AIndex: Integer; var AText: string);
     procedure HandleChange(Sender: TObject; AIndex: Integer; AChange: TTyItemChange);
+    { #607: handlers under which the folder is read again }
+    procedure HandleEditedAddingAFile(Sender: TObject; AIndex: Integer; var AText: string);
+    procedure HandleEditedDeletingTheFile(Sender: TObject; AIndex: Integer; var AText: string);
+    procedure HandleEditedOpeningAFolder(Sender: TObject; AIndex: Integer; var AText: string);
+    function OnDisk(const AName: string): Boolean;
     { --- column indices per the four-column contract (Name/Size/Type/Modified) --- }
     const COL_NAME = 0; COL_SIZE = 1; COL_TYPE = 2; COL_MODIFIED = 3;
   private
@@ -76,6 +81,11 @@ type
     procedure TearDown; override;
   published
     procedure TestAnF2RenameIsOnEditedAndATextChange;   // #165
+    { #607: OnEdited may read the folder again; the file that was edited is the one renamed,
+      and none is when it is no longer listed. }
+    procedure TestARenameKeepsItsFileWhenOnEditedReadsTheFolderAgain;
+    procedure TestARenameIsDroppedWhenOnEditedDeletesItsFile;
+    procedure TestARenameIsDroppedWhenOnEditedOpensAnotherFolder;
     procedure TestAutoSizeLeavesTheVerticalBarItsRoom;  // #165
     { #144: Enter opens a folder; on a file with no handler it goes on to the default button. }
     procedure TestEnterOpensAFolderAndLeavesAFileAlone;
@@ -821,6 +831,107 @@ begin
   AssertEquals('OnEdited is asked', 1, FEdited);
   AssertTrue('and its name is the one used', FileExistsUTF8(AppendPathDelim(FRoot) + 'xrenamed.zzz'));
   AssertEquals('the rename is an OnChange(ctText)', 1, FTextChanges);
+end;
+
+function TShellListViewTest.OnDisk(const AName: string): Boolean;
+begin
+  Result := FileExistsUTF8(AppendPathDelim(FRoot) + AName);
+end;
+
+procedure TShellListViewTest.HandleEditedAddingAFile(Sender: TObject; AIndex: Integer;
+  var AText: string);
+begin
+  Inc(FEdited);
+  WriteBytes(AppendPathDelim(FRoot) + '0new.txt', 1);   // lists before a.txt
+  FLV.UpdateView;
+end;
+
+procedure TShellListViewTest.HandleEditedDeletingTheFile(Sender: TObject; AIndex: Integer;
+  var AText: string);
+begin
+  Inc(FEdited);
+  DeleteFileUTF8(FLV.Entries[AIndex].FullPath);
+  FLV.UpdateView;
+end;
+
+procedure TShellListViewTest.HandleEditedOpeningAFolder(Sender: TObject; AIndex: Integer;
+  var AText: string);
+begin
+  Inc(FEdited);
+  FLV.LoadDirectory(AppendPathDelim(FRoot) + 'dir_a');
+end;
+
+procedure TShellListViewTest.TestARenameIsDroppedWhenOnEditedOpensAnotherFolder;
+begin
+  WriteBytes(AppendPathDelim(FRoot) + 'dir_a' + PathDelim + 'inner.txt', 1);
+  FLV.LoadDirectory(FRoot);
+  FLV.OnEdited := @HandleEditedOpeningAFolder;
+  FLV.OnChange := @HandleChange;
+  FEdited := 0;
+  FTextChanges := 0;
+  FLV.XCommitEdit(ItemIndexOfName('a.txt'), 'renamed.zzz');
+  AssertEquals('setup: the handler ran', 1, FEdited);
+  AssertEquals('setup: the list shows the other folder',
+    AppendPathDelim(FRoot) + 'dir_a', FLV.Directory);
+  AssertTrue('a.txt stays where it was, under its name', OnDisk('a.txt'));
+  AssertFalse('it is not moved into the folder shown',
+    FileExistsUTF8(AppendPathDelim(FRoot) + 'dir_a' + PathDelim + 'renamed.zzz'));
+  AssertTrue('and the file shown there keeps its name',
+    FileExistsUTF8(AppendPathDelim(FRoot) + 'dir_a' + PathDelim + 'inner.txt'));
+  AssertEquals('no OnChange(ctText)', 0, FTextChanges);
+end;
+
+procedure TShellListViewTest.TestARenameKeepsItsFileWhenOnEditedReadsTheFolderAgain;
+var
+  i: Integer;
+begin
+  FLV.LoadDirectory(FRoot);
+  FLV.OnEdited := @HandleEditedAddingAFile;
+  FLV.OnChange := @HandleChange;
+  FEdited := 0;
+  FTextChanges := 0;
+  i := ItemIndexOfName('a.txt');
+  FLV.XCommitEdit(i, 'renamed.zzz');
+  AssertEquals('setup: the handler ran', 1, FEdited);
+  AssertTrue('setup: another file has the row a.txt had', ItemIndexOfName('renamed.zzz') <> i);
+  AssertTrue('a.txt is the file renamed', OnDisk('renamed.zzz') and not OnDisk('a.txt'));
+  AssertTrue('the others keep their names',
+    OnDisk('0new.txt') and OnDisk('b.txt') and OnDisk('c.md') and OnDisk('small.dat')
+    and OnDisk('large.dat'));
+  AssertTrue('and the folders theirs', DirectoryExistsUTF8(AppendPathDelim(FRoot) + 'dir_a')
+    and DirectoryExistsUTF8(AppendPathDelim(FRoot) + 'dir_b'));
+  AssertEquals('one OnChange(ctText)', 1, FTextChanges);
+end;
+
+procedure TShellListViewTest.TestARenameIsDroppedWhenOnEditedDeletesItsFile;
+var
+  i, last: Integer;
+  lastName: string;
+begin
+  FLV.LoadDirectory(FRoot);
+  FLV.OnEdited := @HandleEditedDeletingTheFile;
+  FLV.OnChange := @HandleChange;
+  FEdited := 0;
+  FTextChanges := 0;
+  i := ItemIndexOfName('a.txt');
+  AssertTrue('setup: a.txt is not the last row', i < FLV.XGetItemCount - 1);
+  FLV.XCommitEdit(i, 'renamed.zzz');
+  AssertEquals('setup: the handler ran', 1, FEdited);
+  AssertFalse('setup: the handler deleted a.txt', OnDisk('a.txt'));
+  AssertFalse('nothing is renamed', OnDisk('renamed.zzz'));
+  AssertTrue('the others keep their names',
+    OnDisk('b.txt') and OnDisk('c.md') and OnDisk('small.dat') and OnDisk('large.dat'));
+  AssertTrue('and the folders theirs', DirectoryExistsUTF8(AppendPathDelim(FRoot) + 'dir_a')
+    and DirectoryExistsUTF8(AppendPathDelim(FRoot) + 'dir_b'));
+  AssertEquals('no OnChange(ctText)', 0, FTextChanges);
+  { The last row: its index is past the end of the list afterwards. }
+  last := FLV.XGetItemCount - 1;
+  lastName := FLV.XGetItemText(last, COL_NAME);
+  FLV.XCommitEdit(last, 'renamed.zzz');
+  AssertEquals('setup: the handler ran again', 2, FEdited);
+  AssertFalse('setup: the handler deleted the last one', OnDisk(lastName));
+  AssertFalse('nothing is renamed for the last row either', OnDisk('renamed.zzz'));
+  AssertEquals('still no OnChange(ctText)', 0, FTextChanges);
 end;
 
 { #165: AutoSizeColumns shares out the rows' width -- the client less a visible vertical bar. }

@@ -769,7 +769,7 @@ end;
 
 procedure TTyShellListView.CommitEdit(AIndex: Integer; const AText: string);
 var
-  newPath, s: string;
+  oldPath, newPath, s: string;
   i: Integer;
 begin
   { OwnerData's base default writes nowhere; this is where a rename actually lands, on disk.
@@ -777,8 +777,20 @@ begin
     or blank it to abandon -- and a rename done is an OnChange(ctText); neither fired. }
   if (AIndex < 0) or (AIndex > High(FEntries)) then Exit;
   s := AText;
+  { #607: the folder may be read again while OnEdited runs -- the handler calls UpdateView, or
+    opens another folder -- so the file is held by its path, and its row is looked up again
+    afterwards. }
+  oldPath := FEntries[AIndex].FullPath;
   if Assigned(OnEdited) then OnEdited(Self, AIndex, s);
   if s = '' then Exit;                                 { blank -> abandon }
+  AIndex := -1;
+  for i := 0 to High(FEntries) do
+    if SameFileName(FEntries[i].FullPath, oldPath) then
+    begin
+      AIndex := i;
+      Break;
+    end;
+  if AIndex < 0 then Exit;   { deleted, or the list shows another folder: nothing to rename }
   if s = FEntries[AIndex].Name then Exit;              { unchanged (case-sensitive, so a
                                                          case-only rename is allowed) }
   { A rename must stay a leaf name: reject anything carrying a path separator (it would
@@ -788,8 +800,8 @@ begin
   newPath := AppendPathDelim(FDirectory) + s;
   { A name already taken is refused here, on every platform: Windows refuses it anyway, but
     the POSIX rename of Linux and macOS replaces an existing file or empty folder silently. }
-  if not TyFsRenameIsFree(FEntries[AIndex].FullPath, newPath) then Exit;
-  if not RenameFileUTF8(FEntries[AIndex].FullPath, newPath) then Exit;
+  if not TyFsRenameIsFree(oldPath, newPath) then Exit;
+  if not RenameFileUTF8(oldPath, newPath) then Exit;
     { UpdateView, not Refresh. This said Refresh, and when Refresh stopped being the
       re-read and went back to meaning "repaint" it silently became one: the file was
       renamed on disk and the row kept showing the old name until something else
