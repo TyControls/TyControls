@@ -377,7 +377,7 @@ def build():
     a("  { Sorted by name, so the lookup below can binary-search it. }")
     a("  LucideMap: array[0..%d] of TLucideEntry = (" % (len(names) - 1))
     rows = ["    (Name: '%s'; Codepoint: $%04X)" % (n, cps[n]) for n in names]
-    a(",\r\n".join(rows))
+    a(",\n".join(rows))
     a("  );")
     a("")
     a("  { The font itself: DEFLATE, then base64, as an ARRAY of literals.")
@@ -388,7 +388,7 @@ def build():
     a("    is an expression tree deep enough to defeat the compiler.")
     a("    Decoded and inflated once, on first use. }")
     a("  LucideB64: array[0..%d] of string = (" % (len(chunks) - 1))
-    a(",\r\n".join("    '%s'" % c for c in chunks))
+    a(",\n".join("    '%s'" % c for c in chunks))
     a("  );")
     a("")
     a("var")
@@ -537,7 +537,7 @@ def build():
     a("  FreeAndNil(GFont);")
     a("")
     a("end.")
-    return "\r\n".join(w) + "\r\n"
+    return "\n".join(w) + "\n"
 
 
 def main():
