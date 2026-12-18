@@ -214,6 +214,10 @@ type
       the thickness is what the theme's thumb, ticks and readout actually need. }
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
+    { #605: something CalculatePreferredSize reads has changed -- a switch, a size a paint
+      measured, the style: LCL asks again, and AutoSize re-fits. }
+    procedure PreferredSizeChanged;
+    procedure StyleLayoutChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -1075,6 +1079,7 @@ begin
   if FShowValue = AValue then Exit;
   FShowValue := AValue;
   if not FShowValue then FValueAreaPx := 0;
+  PreferredSizeChanged;
   Invalidate;
 end;
 
@@ -1104,6 +1109,7 @@ begin
   if FTickLabels = AValue then Exit;
   FTickLabels := AValue;
   if not FTickLabels then FTickLabelPx := 0;
+  PreferredSizeChanged;
   Invalidate;
 end;
 
@@ -1177,6 +1183,7 @@ procedure TTyCustomTrackBar.SetTickMarks(const AValue: TTyTrackTickMark);
 begin
   if FTickMarks = AValue then Exit;
   FTickMarks := AValue;
+  PreferredSizeChanged;
   Invalidate;
 end;
 
@@ -1256,6 +1263,18 @@ begin
     PreferredWidth := 0;
     PreferredHeight := cross;
   end;
+end;
+
+procedure TTyCustomTrackBar.PreferredSizeChanged;
+begin
+  InvalidatePreferredSize;
+  AdjustSize;
+end;
+
+procedure TTyCustomTrackBar.StyleLayoutChanged;
+begin
+  inherited StyleLayoutChanged;
+  PreferredSizeChanged;
 end;
 
 procedure TTyCustomTrackBar.EnsureTimer;
@@ -1429,6 +1448,7 @@ begin
     if ((AValue = toVertical) and (w > h)) or ((AValue = toHorizontal) and (h > w)) then
       SetBounds(Left, Top, h, w);
   end;
+  PreferredSizeChanged;   // #605: the thickness is across the other axis now
   Invalidate;
 end;
 
@@ -1663,7 +1683,10 @@ var
   Ticks: TTyTrackTicks;
   Band, GrooveTh: Integer;
   vs, vw: TSize;
+  oldLabelPx, oldTextPx: Integer;
 begin
+  oldLabelPx := FTickLabelPx;
+  oldTextPx := FValueTextPx;
   P := TTyPainter.Create;
   try
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
@@ -1813,6 +1836,8 @@ begin
   finally
     P.Free;
   end;
+  { #605: the label strip and the readout are measured here: a new size is a new answer. }
+  if (FTickLabelPx <> oldLabelPx) or (FValueTextPx <> oldTextPx) then PreferredSizeChanged;
 end;
 
 procedure TTyCustomTrackBar.Paint;
