@@ -407,9 +407,17 @@ type
     FVetoEditing: Boolean;
     FUseRewrite: Boolean;
     FRewriteTo: string;
+    FTextChanges: string;
     procedure Populate(const ACaps: array of string);
+    function Captions: string;
     procedure HEditing(Sender: TObject; AIndex: Integer; var AAllow: Boolean);
     procedure HEdited(Sender: TObject; AIndex: Integer; var AText: string);
+    procedure HInsertFirst(Sender: TObject; AIndex: Integer; var AText: string);
+    procedure HDeleteFirst(Sender: TObject; AIndex: Integer; var AText: string);
+    procedure HMoveToEnd(Sender: TObject; AIndex: Integer; var AText: string);
+    procedure HDeleteEdited(Sender: TObject; AIndex: Integer; var AText: string);
+    procedure HReplaceEdited(Sender: TObject; AIndex: Integer; var AText: string);
+    procedure HLogText(Sender: TObject; AIndex: Integer; AChange: TTyItemChange);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -431,6 +439,14 @@ type
     procedure TestDestroyingControlMidEditDoesNotCommitOrCrash;
     procedure TestOnEditedBlankingTextAbandonsCommit;
     procedure TestUserClearedFieldAlsoAbandonsCommit;
+    { #606: OnEdited may add, remove or move items; the text goes to the item that was edited,
+      wherever it is afterwards, and OnChange reports that index. }
+    procedure TestRenameFollowsItsItemWhenOnEditedInsertsBeforeIt;
+    procedure TestRenameFollowsItsItemWhenOnEditedDeletesBeforeIt;
+    procedure TestRenameFollowsItsItemWhenOnEditedMovesIt;
+    { #606: the handler removed the item: nothing is written, nothing is reported. }
+    procedure TestRenameIsDroppedWhenOnEditedDeletesItsItem;
+    procedure TestRenameIsDroppedWhenOnEditedReplacesItsItem;
   end;
 
   { -----------------------------------------------------------------------
@@ -2209,6 +2225,7 @@ begin
   FVetoEditing := False;
   FUseRewrite := False;
   FRewriteTo := '';
+  FTextChanges := '';
 end;
 
 procedure TListViewRenameTest.TearDown;
@@ -2493,6 +2510,120 @@ begin
   AssertTrue('OnEdited still fired', FEditedEvents = 1);
   AssertEquals('an empty name is a cancel, not a rename to nothing', 'b', FLV.Items[1].Caption);
   AssertFalse('editing is over', FLV.Editing);
+end;
+
+function TListViewRenameTest.Captions: string;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 0 to FLV.Items.Count - 1 do
+    Result := Result + FLV.Items[i].Caption + ' ';
+end;
+
+procedure TListViewRenameTest.HInsertFirst(Sender: TObject; AIndex: Integer; var AText: string);
+begin
+  (FLV.Items.Insert(0) as TTyListItem).Caption := 'new';
+end;
+
+procedure TListViewRenameTest.HDeleteFirst(Sender: TObject; AIndex: Integer; var AText: string);
+begin
+  FLV.Items.Delete(0);
+end;
+
+procedure TListViewRenameTest.HMoveToEnd(Sender: TObject; AIndex: Integer; var AText: string);
+begin
+  FLV.Items[AIndex].Index := FLV.Items.Count - 1;
+end;
+
+procedure TListViewRenameTest.HDeleteEdited(Sender: TObject; AIndex: Integer; var AText: string);
+begin
+  FLV.Items.Delete(AIndex);
+end;
+
+procedure TListViewRenameTest.HReplaceEdited(Sender: TObject; AIndex: Integer; var AText: string);
+begin
+  { The item that comes in is very likely the block of memory the one that went had. }
+  FLV.Items.Delete(AIndex);
+  (FLV.Items.Insert(AIndex) as TTyListItem).Caption := 'fresh';
+end;
+
+procedure TListViewRenameTest.HLogText(Sender: TObject; AIndex: Integer; AChange: TTyItemChange);
+begin
+  if AChange = ctText then FTextChanges := FTextChanges + IntToStr(AIndex) + ' ';
+end;
+
+procedure TListViewRenameTest.TestRenameFollowsItsItemWhenOnEditedInsertsBeforeIt;
+begin
+  Populate(['a', 'b', 'c']);
+  FLV.ReadOnly := False;
+  FLV.OnEdited := @HInsertFirst;
+  FLV.OnChange := @HLogText;
+  FLV.BeginEdit(1);
+  FLV.XEditor.Text := 'B';
+  FLV.EndEdit(True);
+  AssertEquals('b is renamed, a is not', 'new a B c ', Captions);
+  AssertEquals('OnChange names the item where it is now', '2 ', FTextChanges);
+end;
+
+procedure TListViewRenameTest.TestRenameFollowsItsItemWhenOnEditedDeletesBeforeIt;
+begin
+  Populate(['a', 'b', 'c']);
+  FLV.ReadOnly := False;
+  FLV.OnEdited := @HDeleteFirst;
+  FLV.OnChange := @HLogText;
+  FLV.BeginEdit(1);
+  FLV.XEditor.Text := 'B';
+  FLV.EndEdit(True);
+  AssertEquals('b is renamed, c is not', 'B c ', Captions);
+  AssertEquals('OnChange names the item where it is now', '0 ', FTextChanges);
+  { The last item: its old index is past the end afterwards. }
+  FTextChanges := '';
+  FLV.BeginEdit(1);
+  FLV.XEditor.Text := 'C';
+  FLV.EndEdit(True);
+  AssertEquals('the last item, renamed after the one before it went', 'C ', Captions);
+  AssertEquals('0 ', FTextChanges);
+end;
+
+procedure TListViewRenameTest.TestRenameFollowsItsItemWhenOnEditedMovesIt;
+begin
+  Populate(['a', 'b', 'c']);
+  FLV.ReadOnly := False;
+  FLV.OnEdited := @HMoveToEnd;
+  FLV.OnChange := @HLogText;
+  FLV.BeginEdit(0);
+  FLV.XEditor.Text := 'A';
+  FLV.EndEdit(True);
+  AssertEquals('a is renamed where the handler put it', 'b c A ', Captions);
+  AssertEquals('2 ', FTextChanges);
+end;
+
+procedure TListViewRenameTest.TestRenameIsDroppedWhenOnEditedDeletesItsItem;
+begin
+  Populate(['a', 'b', 'c']);
+  FLV.ReadOnly := False;
+  FLV.OnEdited := @HDeleteEdited;
+  FLV.OnChange := @HLogText;
+  FLV.BeginEdit(1);
+  FLV.XEditor.Text := 'B';
+  FLV.EndEdit(True);
+  AssertEquals('c, which took its place, keeps its caption', 'a c ', Captions);
+  AssertEquals('no text changed', '', FTextChanges);
+  AssertFalse('editing is over', FLV.Editing);
+end;
+
+procedure TListViewRenameTest.TestRenameIsDroppedWhenOnEditedReplacesItsItem;
+begin
+  Populate(['a', 'b', 'c']);
+  FLV.ReadOnly := False;
+  FLV.OnEdited := @HReplaceEdited;
+  FLV.OnChange := @HLogText;
+  FLV.BeginEdit(1);
+  FLV.XEditor.Text := 'B';
+  FLV.EndEdit(True);
+  AssertEquals('the item put in its place is another item', 'a fresh c ', Captions);
+  AssertEquals('no text changed', '', FTextChanges);
 end;
 
 { ===========================================================================

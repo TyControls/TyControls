@@ -2840,26 +2840,32 @@ end;
 procedure TTyListView.CommitEdit(AIndex: Integer; const AText: string);
 var
   s: string;
-  col: Integer;
+  col, id: Integer;
+  item: TTyListItem;
 begin
   if (AIndex < 0) or (AIndex >= GetItemCount) then Exit;
   s := AText;
+  { #606: OnEdited may add, remove or move items, so the edited item is found again afterwards
+    by its ID -- unique in the collection and never given out twice, where a pointer could be
+    a new item in the memory the old one had. }
+  id := -1;
+  if not FOwnerData and (AIndex < FItems.Count) then id := FItems[AIndex].ID;
   if Assigned(FOnEdited) then FOnEdited(Self, AIndex, s);   { item index; app may rewrite text }
   if s = '' then Exit;                 { '' after the handler means "abandon" (per contract) }
   { Collection mode writes the caption; OwnerData does nothing — the app updated its own store
     inside OnEdited. Same single-writer discipline as SetItemChecked. }
   if not FOwnerData then
   begin
-    if (AIndex >= 0) and (AIndex < FItems.Count) then
+    item := TTyListItem(FItems.FindItemID(id));
+    if item = nil then Exit;   // the handler took the item away: nothing to rename or report
+    AIndex := item.Index;      // where it is now
+    col := EditColumn;   // the column the editor was over (#125)
+    if col = 0 then
+      item.Caption := s
+    else
     begin
-      col := EditColumn;   // the column the editor was over (#125)
-      if col = 0 then
-        FItems[AIndex].Caption := s
-      else
-      begin
-        while FItems[AIndex].SubItems.Count < col do FItems[AIndex].SubItems.Add('');
-        FItems[AIndex].SubItems[col - 1] := s;
-      end;
+      while item.SubItems.Count < col do item.SubItems.Add('');
+      item.SubItems[col - 1] := s;
     end;
   end;
   { The one place this control produces a TEXT change, and the reason OnChange carries a
