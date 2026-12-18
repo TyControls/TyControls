@@ -108,6 +108,10 @@ type
       the thickness is what the theme's thumb, ticks and readout actually need. }
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
+    { #605: something CalculatePreferredSize reads has changed -- a switch, a size a paint
+      measured, the style: LCL asks again, and AutoSize re-fits. }
+    procedure PreferredSizeChanged;
+    procedure StyleLayoutChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -339,6 +343,7 @@ begin
   if FShowValue = AValue then Exit;
   FShowValue := AValue;
   if not FShowValue then FValueAreaPx := 0;
+  PreferredSizeChanged;
   Invalidate;
 end;
 
@@ -440,6 +445,18 @@ begin
     PreferredWidth := 0;
     PreferredHeight := cross;
   end;
+end;
+
+procedure TTyTrackBar.PreferredSizeChanged;
+begin
+  InvalidatePreferredSize;
+  AdjustSize;
+end;
+
+procedure TTyTrackBar.StyleLayoutChanged;
+begin
+  inherited StyleLayoutChanged;
+  PreferredSizeChanged;
 end;
 
 procedure TTyTrackBar.EnsureTimer;
@@ -613,6 +630,7 @@ begin
     if ((AValue = toVertical) and (w > h)) or ((AValue = toHorizontal) and (h > w)) then
       SetBounds(Left, Top, h, w);
   end;
+  PreferredSizeChanged;   // #605: the thickness is across the other axis now
   Invalidate;
 end;
 
@@ -815,6 +833,7 @@ var
   V, Stride: Int64;
   Band, GrooveTh, Mid: Integer;
   vs, vw: TSize;
+  oldTextPx: Integer;
 
   { One tick at cross-axis-independent offset AC along the track, on whichever side(s)
     TickMarks names. Nested so the two generators (auto/manual) cannot drift apart on
@@ -842,6 +861,7 @@ var
   end;
 
 begin
+  oldTextPx := FValueTextPx;
   P := TTyPainter.Create;
   try
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
@@ -1025,6 +1045,8 @@ begin
   finally
     P.Free;
   end;
+  { #605: the readout is measured here: a new size is a new answer. }
+  if FValueTextPx <> oldTextPx then PreferredSizeChanged;
 end;
 
 procedure TTyTrackBar.Paint;

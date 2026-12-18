@@ -72,6 +72,12 @@ type
     procedure AutoSizeFollowsTheThumbsThickness;
     { #603: '--track-thickness' in the bar's own StyleOverride sets its groove. }
     procedure TheGrooveThicknessFollowsTheBarsStyleOverride;
+    { #605: what LCL holds as the preferred size (AutoSize's answer) is asked again when
+      ShowValue changes, when a paint has measured a different readout, and when the style
+      changes. }
+    procedure ThePreferredSizeHeldIsAskedAgain;
+    { #605: and on a form that is shown the bar takes the new thickness. }
+    procedure AnAutoSizedBarReFitsOnAShownForm;
   end;
 
 implementation
@@ -732,6 +738,76 @@ begin
   b.Orientation := toVertical;
   g := Box(b, piGroove);
   AssertEquals('across a vertical bar', 10, g.Right - g.Left);
+end;
+
+procedure TTrackBarFrameTest.ThePreferredSizeHeldIsAskedAgain;
+var
+  b: TFrameBar;
+  before: Integer;
+
+  function Held: Integer;
+  var
+    w, h: Integer;
+  begin
+    w := 0;
+    h := 0;
+    b.GetPreferredSize(w, h, True, False);
+    if b.Orientation = toVertical then Result := w else Result := h;
+  end;
+
+begin
+  b := NewBar(False, False);
+  b.AutoSize := True;
+  before := Held;
+  b.ShowValue := True;
+  AssertEquals('before a paint the readout is not measured yet', before, Held);
+  Picture(b).Free;               // the readout is measured when the bar paints
+  AssertTrue('setup: the readout makes it thicker', b.PrefCross > before);
+  AssertEquals('the readout measured: asked again', b.PrefCross, Held);
+  before := Held;
+  b.ShowValue := False;
+  AssertTrue('setup: the readout off, thinner', b.PrefCross < before);
+  AssertEquals('the readout off: asked again', b.PrefCross, Held);
+  { A theme whose padding is not the one before. }
+  before := Held;
+  FCtl.LoadThemeCss(cThemeNoRing + 'TyTrackBar { padding: 10px 0px; }');
+  AssertTrue('setup: the padding makes it thicker', b.PrefCross > before);
+  AssertEquals('the theme changed: asked again', b.PrefCross, Held);
+  before := Held;
+  b.StyleOverride := '--track-thumb-thickness: 30px;';
+  AssertTrue('setup: a thicker thumb makes it thicker', b.PrefCross > before);
+  AssertEquals('the bar''s own style changed: asked again', b.PrefCross, Held);
+  { Turned, it answers for the other axis. Square, so that the turn changes no bounds. }
+  b.SetBounds(0, 0, 100, 100);
+  AssertEquals('setup: held before the turn', b.PrefCross, Held);
+  b.Orientation := toVertical;
+  AssertEquals('turned: asked again', b.PrefCross, Held);
+end;
+
+procedure TTrackBarFrameTest.AnAutoSizedBarReFitsOnAShownForm;
+var
+  b: TFrameBar;
+  bare: Integer;
+begin
+  b := NewBar(False, False);
+  b.AutoSize := True;
+  FForm.Show;
+  Application.ProcessMessages;
+  bare := b.Height;
+  AssertEquals('setup: as thick as it asks to be', b.PrefCross, bare);
+  b.ShowValue := True;
+  Picture(b).Free;               // the readout is measured when the bar paints
+  AssertTrue('the readout measured: thicker', b.Height > bare);
+  AssertEquals('as thick as it asks to be with it', b.PrefCross, b.Height);
+  b.ShowValue := False;
+  AssertEquals('the readout off: as it was', bare, b.Height);
+  b.StyleOverride := 'padding: 5px 0px;';
+  AssertEquals('padding in the bar''s own style', bare + 10, b.Height);
+  b.StyleOverride := '';
+  AssertEquals('setup: 200 long', 200, b.Width);
+  b.Orientation := toVertical;
+  AssertEquals('turned: the thickness is its width', bare, b.Width);
+  AssertEquals('and the length is the one it had', 200, b.Height);
 end;
 
 initialization
