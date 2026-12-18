@@ -11,8 +11,10 @@ CONTRIBUTING wins.
 
 - Find or open the GitHub issue for any change users can notice. If you can't open issues, write
   the text in English and Chinese and ask the person you work for to post it.
-- Pick the right base. A fix for a released version goes on its maintenance branch
-  (`3.0-fixes`); everything else goes on `main`. Changes move between the two by cherry-pick only.
+- Pick the right base. Everything goes on `main`, bug fixes included. If a released version has
+  the same bug, the fix is cherry-picked from `main` to its maintenance branch (`3.0-fixes`)
+  afterwards. Only a bug that `main` no longer has is fixed on the maintenance branch directly.
+  Changes move between the two by cherry-pick only.
 - `main` is the 4.0 line and `3.0-fixes` promises 3.x compatibility: read "Versions and support"
   in CONTRIBUTING before touching a public API or a published property there.
 
