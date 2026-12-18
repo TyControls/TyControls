@@ -153,6 +153,37 @@ begin
   Result := False;
 end;
 
+{ TGtk3Widget.PaintWidget, which is this, only exists from Lazarus 5.0. }
+function PaintWidgetOf(AControl: TWinControl): PGtkWidget;
+begin
+  Result := TGtk3Widget(AControl.Handle).GetContainerWidget;
+  if Result = nil then Result := TGtk3Widget(AControl.Handle).Widget;
+end;
+
+{ A window manager maps and sizes a window some time after Show, and until its answer has
+  been laid out GTK refuses to draw the widget. Wait until the size has stopped changing. }
+procedure WaitForLayout(AWidget: PGtkWidget);
+var
+  deadline: QWord;
+  w, h, calm: Integer;
+begin
+  deadline := GetTickCount64 + 3000;
+  w := -1;
+  h := -1;
+  calm := 0;
+  repeat
+    Application.ProcessMessages;
+    if gtk_widget_get_mapped(AWidget) and (gtk_widget_get_allocated_width(AWidget) = w)
+      and (gtk_widget_get_allocated_height(AWidget) = h) then
+      Inc(calm)
+    else
+      calm := 0;
+    w := gtk_widget_get_allocated_width(AWidget);
+    h := gtk_widget_get_allocated_height(AWidget);
+    Sleep(10);
+  until (calm >= 10) or (GetTickCount64 > deadline);
+end;
+
 procedure TPageControlTest.TestX11NativePagePresentsOneFrame;
 var
   display: PGdkDisplay;
@@ -170,10 +201,11 @@ begin
   FPC.AddPage('B');
   FForm.Show;
   Application.ProcessMessages;
+  host := PaintWidgetOf(FPC);
+  WaitForLayout(host);
   gtk_container_check_resize(PGtkContainer(TGtk3Widget(FForm.Handle).Widget));
-  host := TGtk3Widget(FPC.Handle).PaintWidget;
   window := gtk_widget_get_window(host);
-  child := TGtk3Widget(page.Handle).PaintWidget;
+  child := PaintWidgetOf(page);
   { Reproduce the native child window created by XIM without requiring an IM server. }
   AssertTrue('native page control', gdk_window_ensure_native(window));
   probe := Default(TPageProbe);
