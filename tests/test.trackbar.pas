@@ -13,6 +13,9 @@ type
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure SimulateKeyDown(var Key: Word);
     procedure SimulateMouseDown(X, Y: Integer);
+    procedure SimulateMouseMove(X, Y: Integer);
+    procedure SimulateMouseUp(X, Y: Integer);
+    procedure SimulateCaptureLost;
     function SimulateMouseWheel(WheelDelta: Integer): Boolean;
     // Animation seams (mirror ScrollBar's TScrollAccess) so tests can step the
     // thumb ease without a wall clock and force the animating/dragging paths.
@@ -42,6 +45,9 @@ type
     FForm: TForm;
     FBar: TTyTrackBar;
     FCounter: TChangeCounter;
+    FLog: string;
+    procedure LogChange(Sender: TObject);
+    procedure LogEditingDone(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -64,6 +70,10 @@ type
       an unreversed bar of the same orientation -- the screen decides, as LCL's TTrackBar on
       Windows -- so they change Position the other way. Horizontal and vertical. }
     procedure TestReversedKeysAndWheelFollowTheScreen;
+    { #604: OnEditingDone after each change the user makes, as LCL's TTrackBar -- a key, a
+      wheel notch, and a press once it is over rather than at every step of the drag; not for
+      what changed nothing, and not for a change from code. }
+    procedure TestEditingDoneFollowsEachUserChange;
   end;
 
   TTyTrackBarPixelTest = class(TTestCase)
@@ -121,6 +131,21 @@ end;
 procedure TTyTrackBarProbe.SimulateMouseDown(X, Y: Integer);
 begin
   MouseDown(mbLeft, [], X, Y);
+end;
+
+procedure TTyTrackBarProbe.SimulateMouseMove(X, Y: Integer);
+begin
+  MouseMove([ssLeft], X, Y);
+end;
+
+procedure TTyTrackBarProbe.SimulateMouseUp(X, Y: Integer);
+begin
+  MouseUp(mbLeft, [], X, Y);
+end;
+
+procedure TTyTrackBarProbe.SimulateCaptureLost;
+begin
+  CaptureChanged;
 end;
 
 function TTyTrackBarProbe.SimulateMouseWheel(WheelDelta: Integer): Boolean;
@@ -288,6 +313,83 @@ procedure TTyTrackBarControlTest.TearDown;
 begin
   FCounter.Free;
   FForm.Free;
+end;
+
+procedure TTyTrackBarControlTest.LogChange(Sender: TObject);
+begin
+  FLog := FLog + 'C ';
+end;
+
+procedure TTyTrackBarControlTest.LogEditingDone(Sender: TObject);
+begin
+  FLog := FLog + 'E ';
+end;
+
+procedure TTyTrackBarControlTest.TestEditingDoneFollowsEachUserChange;
+var
+  bar: TTyTrackBarProbe;
+  k: Word;
+begin
+  bar := TTyTrackBarProbe.Create(FForm);
+  bar.Parent := FForm;
+  bar.SetBounds(0, 40, 200, 24);
+  bar.Font.PixelsPerInch := 96;
+  bar.OnChange := @LogChange;
+  bar.OnEditingDone := @LogEditingDone;
+  FLog := '';
+  bar.SimulateMouseDown(100, 12);
+  bar.SimulateMouseMove(120, 12);
+  bar.SimulateMouseMove(140, 12);
+  AssertEquals('not while the drag goes on', 'C C C ', FLog);
+  bar.SimulateMouseUp(140, 12);
+  AssertEquals('once, when it is released', 'C C C E ', FLog);
+  FLog := '';
+  bar.SimulateMouseDown(140, 12);
+  bar.SimulateMouseUp(140, 12);
+  AssertEquals('a press where the thumb already is: none', '', FLog);
+  bar.SimulateMouseUp(140, 12);
+  AssertEquals('a release with no press before it: none', '', FLog);
+  bar.SimulateMouseDown(140, 12);
+  bar.SimulateMouseMove(160, 12);
+  AssertEquals('setup: the press moved nothing, the drag did', 'C ', FLog);
+  bar.SimulateMouseUp(160, 12);
+  AssertEquals('a press on the thumb, then a drag', 'C E ', FLog);
+  FLog := '';
+  k := VK_RIGHT;
+  bar.SimulateKeyDown(k);
+  AssertEquals('a key', 'C E ', FLog);
+  FLog := '';
+  k := VK_HOME;
+  bar.SimulateKeyDown(k);
+  k := VK_HOME;
+  bar.SimulateKeyDown(k);
+  AssertEquals('Home, then Home again where it already is', 'C E ', FLog);
+  FLog := '';
+  bar.SimulateMouseWheel(120);
+  AssertEquals('a wheel notch', 'C E ', FLog);
+  bar.SimulateMouseWheel(-120);
+  FLog := '';
+  bar.SimulateMouseWheel(-120);
+  AssertEquals('a notch at the end of the track: none', '', FLog);
+  { #147: the capture taken away ends the press as the button-up would. }
+  bar.SimulateMouseDown(100, 12);
+  AssertEquals('setup: the press moved the thumb', 'C ', FLog);
+  bar.SimulateCaptureLost;
+  AssertEquals('the capture taken away mid-drag', 'C E ', FLog);
+  bar.SimulateMouseUp(100, 12);
+  AssertEquals('and the button-up that follows adds nothing', 'C E ', FLog);
+  FLog := '';
+  bar.Position := 77;
+  AssertEquals('a change from code', 'C ', FLog);
+  { And one made while the button is held is not the user's either. }
+  bar.SimulateMouseDown(100, 12);
+  bar.SimulateMouseUp(100, 12);
+  FLog := '';
+  bar.SimulateMouseDown(100, 12);
+  AssertEquals('setup: a press where the thumb already is', '', FLog);
+  bar.Position := 5;
+  bar.SimulateMouseUp(100, 12);
+  AssertEquals('a change from code during a press that moved nothing', 'C ', FLog);
 end;
 
 procedure TTyTrackBarControlTest.TestTypeKey;

@@ -49,6 +49,7 @@ uses tyControls.TrackBar;
 | `PositionToolTipFormat` | `string` | `''` | （#425）提示文字的 `Format` 模式，参数是当前值：`'%d %%'`、`'第 %d 级'`。为空时只显示数字；模式不是「一个整数」的格式（比如 `'%s'`）时也只显示数字。 |
 | `OnFormatPositionToolTip` | `TTyTrackFormatValueEvent` | — | （#425）最后决定提示文字：在 `PositionToolTipFormat` 之后调用，`AText` 改成什么就显示什么（`'低'` / `'中'` / `'高'`）。 |
 | `OnChange` | `TNotifyEvent` | `nil` | `Position` 真实变化时触发（含拖动、点击定位、方向键/翻页键步进、直接赋值）。 |
+| `OnEditingDone` | `TNotifyEvent` | `nil` | 用户改完一次就触发，同 LCL 的 `TTrackBar`：鼠标操作（点轨道让滑块跳过来、拖动）在松开时触发一次，按键和滚轮每次都触发；数值没变就不触发，代码里给 `Position` 赋值也不触发。焦点离开控件时也触发。 |
 | `TabStop` | `Boolean` | `True` | 是否参与 Tab 键导航（构造时自动置为 `True`）。 |
 | `Align` | `TAlign` | — | 父容器内的停靠方式。 |
 | `Anchors` | `TAnchors` | — | 锚点布局。 |

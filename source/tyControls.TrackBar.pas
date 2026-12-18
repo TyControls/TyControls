@@ -125,6 +125,14 @@ type
     FPositionToolTipFormat: string;
     FOnFormatPositionToolTip: TTyTrackFormatValueEvent;
     FTipWnd: THintWindow;       // #425: lazy; the value tip while a thumb is dragged
+    { #604: how many times Position has changed, and whether the pointer has changed it during
+      the press in progress: a press that did ends with EditingDone. }
+    FChangeCount: Integer;
+    FPressChanged: Boolean;
+    { The pointer at X, Y takes the thumb there, during a press. }
+    procedure PressTo(X, Y: Integer);
+    { The press is over: EditingDone if the pointer changed Position. }
+    procedure EndPress;
     procedure SetMin(const AValue: Integer);
     procedure SetMax(const AValue: Integer);
     procedure SetPosition(const AValue: Integer);
@@ -1389,8 +1397,28 @@ begin
   end;
   FPosition := Clamped;
   Invalidate;
+  Inc(FChangeCount);
   if Assigned(FOnChange) then
     FOnChange(Self);
+end;
+
+procedure TTyCustomTrackBar.PressTo(X, Y: Integer);
+var
+  c: Integer;
+begin
+  c := FChangeCount;
+  if FOrientation = toVertical then DragTo(Y) else DragTo(X);
+  if FChangeCount <> c then FPressChanged := True;
+end;
+
+procedure TTyCustomTrackBar.EndPress;
+begin
+  { #604: as LCL's TTrackBar, OnEditingDone after a change the user makes -- here once the
+    press that made it (a jump to the pointer, a drag) is over, not at every step of a drag.
+    What code did to Position meanwhile is not the user's change. }
+  if not FPressChanged then Exit;
+  FPressChanged := False;
+  EditingDone;
 end;
 
 procedure TTyCustomTrackBar.SetOrientation(const AValue: TTyTrackOrientation);
@@ -1441,9 +1469,11 @@ end;
 procedure TTyCustomTrackBar.KeyDown(var Key: Word; Shift: TShiftState);
 var
   DecKey, IncKey, DecKey2, IncKey2: Word;
+  c: Integer;
 begin
   if not IsEnabled then Exit;
   inherited KeyDown(Key, Shift);
+  c := FChangeCount;
   if FOrientation = toVertical then
   begin
     DecKey := VK_DOWN;
@@ -1504,6 +1534,8 @@ begin
           Key := 0;
         end;
     end;
+  { #604: as LCL's TTrackBar, OnEditingDone after each change the user makes. }
+  if FChangeCount <> c then EditingDone;
 end;
 
 procedure TTyCustomTrackBar.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -1513,7 +1545,8 @@ begin
   if Button = mbLeft then
   begin
     FDragging := True;
-    if FOrientation = toVertical then DragTo(Y) else DragTo(X);
+    FPressChanged := False;
+    PressTo(X, Y);
     UpdatePositionTip;
     Invalidate;
   end;
@@ -1555,7 +1588,7 @@ begin
   if FDragging and not (ssLeft in Shift) then EndDragLost;
   if FDragging then
   begin
-    if FOrientation = toVertical then DragTo(Y) else DragTo(X);
+    PressTo(X, Y);
     UpdatePositionTip;
     Invalidate;
   end
@@ -1578,6 +1611,7 @@ begin
     FDragging := False;
     UpdatePositionTip;   // the drag is over: the tip goes
     Invalidate;
+    EndPress;
   end;
 end;
 
@@ -1595,6 +1629,7 @@ begin
   FDragging := False;
   UpdatePositionTip;
   Invalidate;
+  EndPress;
 end;
 
 procedure TTyCustomTrackBar.MouseLeave;
@@ -1608,6 +1643,8 @@ end;
 
 function TTyCustomTrackBar.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
   MousePos: TPoint): Boolean;
+var
+  c: Integer;
 begin
   // Let the published OnMouseWheel/Up/Down events fire first; if a handler marks
   // the wheel handled, honor that and do not step.
@@ -1617,7 +1654,9 @@ begin
   // Convention: match the native LCL TTrackBar slider -> wheel-up
   // (WheelDelta > 0) INCREASES Position by LineSize; wheel-down decreases it.
   // #182: on a Reversed bar the thumb moves the same way on screen, so the other way in value.
+  c := FChangeCount;
   Position := Position + TyTrackInputStep(Sign(WheelDelta) * FLineSize, FReversed);
+  if FChangeCount <> c then EditingDone;   // #604, as a key
   Result := True;
 end;
 
