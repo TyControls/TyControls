@@ -556,6 +556,7 @@ or in the `StyleOverride` of one track bar.
 | `--track-thumb-length` | length | `12px` | The size of the thumb along the track. |
 | `--track-thumb-thickness` | length | fills the track's band | The size of the thumb across the track. More than the band is the band. |
 | `--track-thumb-radius` | length | the `border-radius` of the `TyTrackThumb` rule | The corner radius of the thumb. |
+| `--track-thickness` | length | `4px` | How thick the groove is. In the `StyleOverride` of one track bar it takes effect from 3.0.6; earlier versions read it from the theme only. |
 
 A circle: as long as it is thick, with the default radius.
 

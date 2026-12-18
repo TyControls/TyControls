@@ -533,6 +533,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 | `--track-thumb-length` | 长度 | `12px` | 滑块沿滑轨方向的大小。 |
 | `--track-thumb-thickness` | 长度 | 占满滑轨所在的带 | 滑块垂直于滑轨方向的大小。超过那条带就按带算。 |
 | `--track-thumb-radius` | 长度 | `TyTrackThumb` 规则的 `border-radius` | 滑块的圆角。 |
+| `--track-thickness` | 长度 | `4px` | 凹槽的粗细。写在某一个滑动条的 `StyleOverride` 里从 3.0.6 起生效,更早的版本只从主题读。 |
 
 圆形:长和厚相等,圆角用默认值。
 

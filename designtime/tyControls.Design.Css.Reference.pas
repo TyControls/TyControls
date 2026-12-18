@@ -142,8 +142,8 @@ begin
     'TyMemo': ANames.Add('--memo-tab-size');
     'TyScrollBox': ANames.Add('--scrollbox-bars');
     'TyToolBar': ANames.Add('--toolbar-icon-size');
-    'TyTrackBar': ANames.AddStrings(['--track-thumb-length', '--track-thumb-radius',
-      '--track-thumb-thickness']);
+    'TyTrackBar': ANames.AddStrings(['--track-thickness', '--track-thumb-length',
+      '--track-thumb-radius', '--track-thumb-thickness']);
     'TyTabSet', 'TyPageControl':
       ANames.AddStrings(['--tab-close-show', '--tab-close-size', '--tab-close-radius',
         '--tab-close-color', '--tab-close-background', '--tab-close-hover-color',

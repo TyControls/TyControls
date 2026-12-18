@@ -143,6 +143,8 @@ Bar.StyleOverride := '--track-thumb-length: 6px; --track-thumb-radius: 2px;';
 TyDefaultController.StyleOverride := ':root { --track-thumb-length: 16px; --track-thumb-thickness: 16px; }';
 ```
 
+凹槽的粗细是 `--track-thickness`（默认 `4px`），同样先读控件自己的 `StyleOverride`，再读主题：`Bar.StyleOverride := '--track-thickness: 8px;';`。3.0.6 以前只从主题读，写在控件的 `StyleOverride` 里不起作用（#603）。
+
 方向换成垂直时，“长”仍然沿着滑轨、“厚”仍然垂直于滑轨。滑块的颜色仍由主题的 `TyTrackThumb` 规则决定。三角形和自绘滑块 3.0 没有。
 
 ### 滑块子部件：typeKey `TyTrackThumb`

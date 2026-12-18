@@ -908,7 +908,8 @@ begin
     { THE GROOVE. Its own theme key, because the recess is a part of the control and not the
       control: TyTrackBar itself now declares no background and inherits the parent surface. }
     GrooveS := ActiveController.Model.ResolveStyle('TyTrackGroove', '', []);
-    GrooveTh := P.Scale(ActiveController.Metric('--track-thickness', TyTrackThickness));
+    { #603: --track-thickness through StyleMetric, so the bar's own StyleOverride can set it. }
+    GrooveTh := P.Scale(StyleMetric('--track-thickness', TyTrackThickness));
     if GrooveTh < 1 then GrooveTh := 1;
     if FOrientation = toVertical then
     begin

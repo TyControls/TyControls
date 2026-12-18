@@ -70,6 +70,8 @@ type
     procedure TheTokensTurnWithAVerticalBar;
     procedure TheThemeSetsTheThumbForEveryBarAndABarForItself;
     procedure AutoSizeFollowsTheThumbsThickness;
+    { #603: '--track-thickness' in the bar's own StyleOverride sets its groove. }
+    procedure TheGrooveThicknessFollowsTheBarsStyleOverride;
   end;
 
 implementation
@@ -707,6 +709,29 @@ begin
   bare := b.PrefCross;
   b.StyleOverride := '--track-thumb-thickness: 30px;';
   AssertEquals('eighteen more than the twelve it asks by default', bare + 18, b.PrefCross);
+end;
+
+procedure TTrackBarFrameTest.TheGrooveThicknessFollowsTheBarsStyleOverride;
+const
+  cSix = cThemeNoRing + ':root { --track-thickness: 6px; }';
+var
+  a, b: TFrameBar;
+  g: TRect;
+begin
+  b := NewBar(False, False);
+  g := Box(b, piGroove);
+  AssertEquals('setup: the default thickness', TyTrackThickness, g.Bottom - g.Top);
+  a := NewBarOn(cSix);
+  g := Box(b, piGroove);
+  AssertEquals('the theme''s token reaches a bar', 6, g.Bottom - g.Top);
+  b.StyleOverride := '--track-thickness: 10px;';
+  g := Box(b, piGroove);
+  AssertEquals('a bar''s own wins', 10, g.Bottom - g.Top);
+  g := Box(a, piGroove);
+  AssertEquals('and leaves the other alone', 6, g.Bottom - g.Top);
+  b.Orientation := toVertical;
+  g := Box(b, piGroove);
+  AssertEquals('across a vertical bar', 10, g.Right - g.Left);
 end;
 
 initialization
