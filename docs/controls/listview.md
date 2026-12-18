@@ -255,7 +255,7 @@ LV.SmallImages := ImgList;                                        // 或 LV.Head
 | `BeginEdit(AIndex)` / `EndEdit(ACommit)` / `Editing` | 行内重命名 |
 | `OnItemChecked` | 勾选变化,收 item index |
 | `OnEditing(Sender; AIndex; var AAllow)` | `AAllow := False` 否决改名 |
-| `OnEdited(Sender; AIndex; var AText)` | 提交前触发;可改写 `AText`;**置 `''` 视为放弃**(用户自己清空也一样) |
+| `OnEdited(Sender; AIndex; var AText)` | 提交前触发;可改写 `AText`;**置 `''` 视为放弃**(用户自己清空也一样)。处理函数里可以增、删、移动条目:文字写到被编辑的那个条目上,不管它之后在哪;把它删了就什么都不写,也不报 `OnChange` |
 
 ### 结构通知(内置集合模式)
 
