@@ -215,7 +215,12 @@ begin
   AssertEquals('the caller keeps its operator', Ord(CAIRO_OPERATOR_SOURCE), Ord(cairo_get_operator(cr)));
   drawn := TBGRABitmap.Create(FHost);
   try
-    AssertEquals('a transparent label leaves the blue behind it', 255, drawn.GetPixel(2, 2).blue);
+    { Some GTK3 setups (Lazarus 4.8 is one) read a bitmap back with red and blue exchanged,
+      so the fill is told by its shape: opaque, one of the two full, the other and green empty. }
+    px := drawn.GetPixel(2, 2);
+    AssertEquals('a transparent label leaves the backdrop opaque', 255, px.alpha);
+    AssertTrue('and leaves the blue behind it', (px.green = 0)
+      and (((px.blue = 255) and (px.red = 0)) or ((px.red = 255) and (px.blue = 0))));
     px := drawn.GetPixel(10, 6);
     AssertEquals('the blended pixel stays opaque', 255, px.alpha);
     AssertTrue('half red over blue', (Abs(px.red - 128) <= 1) and (Abs(px.blue - 127) <= 1));
