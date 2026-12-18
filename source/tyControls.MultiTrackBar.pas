@@ -4300,6 +4300,9 @@ begin
     finally
       Dec(FPressActs);
     end;
+    { #610: the press is over here, not at its button-up -- it drags nothing, and the colour
+      dialog, being modal, took the capture: that button-up does not come back to the bar. }
+    EndPress;
   end;
 end;
 

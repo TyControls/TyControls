@@ -740,6 +740,9 @@ type
     procedure TestOnEditStopColorHandledUnchangedChangesNothing;
     { #608: the colour is the user's change: the press that edited it ends with OnEditingDone. }
     procedure TestAColourEditedByADoubleClickEndsWithEditingDone;
+    { #610: ... without waiting for the button-up: the colour dialog is modal and takes the
+      capture, so the button-up of the double-click does not come back to the bar. }
+    procedure TestAColourEditedIsReportedWithoutTheButtonUp;
     procedure TestStopsCrossAndAreRemovedDownToTwo;
     procedure TestStopsRoundTripThroughAFormFile;
   end;
@@ -8326,6 +8329,29 @@ begin
   FEditTo := clBlue;
   Click(Centre(1), True);
   AssertEquals('edit:1:$FFFFFF C E ', FLog);
+end;
+
+procedure TTyGradientTrackBarTest.TestAColourEditedIsReportedWithoutTheButtonUp;
+var
+  p: TPoint;
+begin
+  FBar.OnChange := @Changed;
+  FBar.OnEditingDone := @EditDone;
+  FBar.Pick := clRed;
+  p := Centre(1);
+  TBaseAccess(FBar).MouseDown(mbLeft, [ssLeft], p.X, p.Y);
+  TBaseAccess(FBar).MouseUp(mbLeft, [], p.X, p.Y);
+  AssertEquals('setup: the first click changes nothing', '', FLog);
+  TBaseAccess(FBar).MouseDown(mbLeft, [ssLeft, ssDouble], p.X, p.Y);
+  AssertEquals('setup: the dialog was shown', 'dialog:$FFFFFF ', FBar.Log);
+  AssertEquals('reported once the dialog has closed', 'C E ', FLog);
+  TBaseAccess(FBar).MouseUp(mbLeft, [], p.X, p.Y);
+  AssertEquals('a button-up that does come adds nothing', 'C E ', FLog);
+  { Cancelled, nothing changed: nothing is reported. }
+  FBar.Cancel := True;
+  FLog := '';
+  Click(p, True);
+  AssertEquals('cancelled', '', FLog);
 end;
 
 procedure TTyGradientTrackBarTest.TestOnEditStopColorHandledUnchangedChangesNothing;

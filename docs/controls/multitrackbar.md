@@ -163,7 +163,7 @@ TTyEditStopColorEvent = procedure(Sender: TObject; AIndex: Integer; var AColor: 
 - `AColor` 进来时是色标现在的颜色（`clDefault` 的色标给的是渐变在那里的颜色）。
 - `AHandled := True`：控件不弹对话框，色标取你留下的 `AColor`；不改就什么都不变。用自己的取色器时这样写。
 - 不处理：控件以 `AColor` 打开 `TTyColorDialog`——处理函数可以只改 `AColor`、不置 `AHandled`，给对话框预设一个颜色。对话框没有 `Controller` 属性，按全局主题显示。
-- 颜色真变了才触发 `OnChange`。
+- 颜色真变了才触发 `OnChange`，接着触发 `OnEditingDone`，不等鼠标松开（对话框是模态的，那次松开回不到控件）。
 - 在空白处双击：第一下加一个色标，第二下编辑它的颜色。
 
 **`clDefault` 的色标**没有自己的颜色：不进 `Gradient`，滑块按主题画。
