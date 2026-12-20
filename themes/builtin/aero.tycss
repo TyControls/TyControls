@@ -319,6 +319,7 @@ TyButton:active, TySpeedButton:active, TyGlyphContainerButton:active, TyRibbonAp
   border-color: var(--field-focus);
   shadow: 0 1 1 var(--btn-shadow);
 }
+TyButton:selected, TySpeedButton:selected, TyGlyphContainerButton:selected, TyRibbonAppMenu:selected, TyButtonGroup:selected, TyUpDown:selected { background: linear-gradient(90deg, var(--btn-a1), var(--btn-a2)); border-color: var(--field-focus); shadow: 0 1 1 var(--btn-shadow); }
 TyButton:focus, TySpeedButton:focus, TyGlyphContainerButton:focus, TyRibbonAppMenu:focus, TyButtonGroup:focus, TyUpDown:focus    { border-color: var(--accent); outline: 2px var(--focus-ring); outline-offset: 1px; }
 TyButton:disabled, TySpeedButton:disabled, TyGlyphContainerButton:disabled, TyRibbonAppMenu:disabled, TyButtonGroup:disabled, TyUpDown:disabled { opacity: 0.5; }
 
@@ -335,7 +336,9 @@ TyButton.primary, TySpeedButton.primary, TyGlyphContainerButton.primary, TyRibbo
   background: linear-gradient(90deg, darken(var(--accent), 4%), darken(var(--accent), 12%));
   border-color: darken(var(--accent), 16%);
   shadow: 0 1 1 var(--primary-shadow);
-}TyButton.primary:disabled, TySpeedButton.primary:disabled, TyGlyphContainerButton.primary:disabled, TyRibbonAppMenu.primary:disabled, TyButtonGroup.primary:disabled, TyUpDown.primary:disabled { opacity: 0.5; }
+}
+TyButton.primary:selected, TySpeedButton.primary:selected, TyGlyphContainerButton.primary:selected, TyRibbonAppMenu.primary:selected, TyButtonGroup.primary:selected, TyUpDown.primary:selected { background: linear-gradient(90deg, darken(var(--accent), 4%), darken(var(--accent), 12%)); border-color: darken(var(--accent), 16%); shadow: 0 1 1 var(--primary-shadow); }
+TyButton.primary:disabled, TySpeedButton.primary:disabled, TyGlyphContainerButton.primary:disabled, TyRibbonAppMenu.primary:disabled, TyButtonGroup.primary:disabled, TyUpDown.primary:disabled { opacity: 0.5; }
 
 /* Danger: the same wet-glass gloss as primary, driven by the destructive red instead of the accent. */
 TyButton.danger, TySpeedButton.danger, TyGlyphContainerButton.danger, TyRibbonAppMenu.danger, TyButtonGroup.danger, TyUpDown.danger {
@@ -351,7 +354,9 @@ TyButton.danger:hover, TySpeedButton.danger:hover, TyGlyphContainerButton.danger
   background: linear-gradient(90deg, darken(var(--danger), 4%), darken(var(--danger), 12%));
   border-color: darken(var(--danger), 16%);
   shadow: 0 1 1 var(--danger-shadow);
-}TyButton.danger:disabled, TySpeedButton.danger:disabled, TyGlyphContainerButton.danger:disabled, TyRibbonAppMenu.danger:disabled, TyButtonGroup.danger:disabled, TyUpDown.danger:disabled { opacity: 0.5; }
+}
+TyButton.danger:selected, TySpeedButton.danger:selected, TyGlyphContainerButton.danger:selected, TyRibbonAppMenu.danger:selected, TyButtonGroup.danger:selected, TyUpDown.danger:selected { background: linear-gradient(90deg, darken(var(--danger), 4%), darken(var(--danger), 12%)); border-color: darken(var(--danger), 16%); shadow: 0 1 1 var(--danger-shadow); }
+TyButton.danger:disabled, TySpeedButton.danger:disabled, TyGlyphContainerButton.danger:disabled, TyRibbonAppMenu.danger:disabled, TyButtonGroup.danger:disabled, TyUpDown.danger:disabled { opacity: 0.5; }
 
 /* Ghost: transparent with accent text; fades into a faint glass panel on hover/press. */
 TyButton.ghost, TySpeedButton.ghost, TyGlyphContainerButton.ghost, TyRibbonAppMenu.ghost, TyButtonGroup.ghost, TyUpDown.ghost {
@@ -362,7 +367,7 @@ TyButton.ghost, TySpeedButton.ghost, TyGlyphContainerButton.ghost, TyRibbonAppMe
   border-radius: 3px;
   padding: 6px;
   font-weight: normal;
-}TyButton.ghost:hover, TySpeedButton.ghost:hover, TyGlyphContainerButton.ghost:hover, TyRibbonAppMenu.ghost:hover, TyButtonGroup.ghost:hover, TyUpDown.ghost:hover    { background: var(--ghost-hover-bg); border-color: var(--field-focus); }TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active   { background: alpha(var(--btn-a1), 0.9); border-color: var(--field-focus); }TyButton.ghost:selected, TySpeedButton.ghost:selected, TyGlyphContainerButton.ghost:selected, TyRibbonAppMenu.ghost:selected, TyButtonGroup.ghost:selected, TyUpDown.ghost:selected { background: alpha(var(--btn-a1), 0.95); border-color: var(--accent); }TyButton.ghost:focus, TySpeedButton.ghost:focus, TyGlyphContainerButton.ghost:focus, TyRibbonAppMenu.ghost:focus, TyButtonGroup.ghost:focus, TyUpDown.ghost:focus    { outline: 2px var(--focus-ring); outline-offset: 1px; }TyButton.ghost:disabled, TySpeedButton.ghost:disabled, TyGlyphContainerButton.ghost:disabled, TyRibbonAppMenu.ghost:disabled, TyButtonGroup.ghost:disabled, TyUpDown.ghost:disabled { opacity: 0.5; }
+}TyButton.ghost:hover, TySpeedButton.ghost:hover, TyGlyphContainerButton.ghost:hover, TyRibbonAppMenu.ghost:hover, TyButtonGroup.ghost:hover, TyUpDown.ghost:hover    { background: var(--ghost-hover-bg); border-color: var(--field-focus); }TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active   { background: alpha(var(--btn-a1), 0.9); border-color: var(--field-focus); }TyButton.ghost:selected, TySpeedButton.ghost:selected, TyGlyphContainerButton.ghost:selected, TyRibbonAppMenu.ghost:selected, TyButtonGroup.ghost:selected, TyUpDown.ghost:selected { background: alpha(var(--btn-a1), 0.95); border-color: var(--accent); shadow: 0 1 2 var(--btn-shadow); }TyButton.ghost:focus, TySpeedButton.ghost:focus, TyGlyphContainerButton.ghost:focus, TyRibbonAppMenu.ghost:focus, TyButtonGroup.ghost:focus, TyUpDown.ghost:focus    { outline: 2px var(--focus-ring); outline-offset: 1px; }TyButton.ghost:disabled, TySpeedButton.ghost:disabled, TyGlyphContainerButton.ghost:disabled, TyRibbonAppMenu.ghost:disabled, TyButtonGroup.ghost:disabled, TyUpDown.ghost:disabled { opacity: 0.5; }
 
 /* Fields: crisp white wells, cool blue border, 3px corners, blue focus glow. */
 TyEdit {

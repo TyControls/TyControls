@@ -37,6 +37,14 @@ type
       with Down, the selected segment of a ghost button group) does not look like an
       unselected one, in every built-in theme and mode. }
     procedure TestASelectedGhostButtonLooksSelectedInEveryTheme;
+    { #611: a button with Down set (:selected) looks pressed in every theme, with or without a
+      variant, not only as .ghost: the base layer, every built-in theme and the theme files,
+      in both modes. }
+    procedure TestAPressedButtonLooksPressedInEveryTheme;
+    { #611: ... and a pressed ghost button (a tool button that is down) keeps the look it had:
+      what the plain :selected rule sets and a theme's .ghost:selected never did is stated in
+      the ghost rule. }
+    procedure TestAPressedGhostButtonKeepsItsLook;
   end;
 
   TControllerThemeNameTest = class(TTestCase)
@@ -573,6 +581,262 @@ begin
     AssertEquals('ghost buttons whose Down does not show:' + LineEnding + bad.Text, 0, bad.Count);
   finally
     bad.Free;
+  end;
+end;
+
+procedure TBuiltinThemesTest.TestAPressedButtonLooksPressedInEveryTheme;
+const
+  { The controls that have Down, and the button group, whose selected segment takes the same
+    state. }
+  CKeys: array[0..4] of string = ('TyButton', 'TySpeedButton', 'TyGlyphContainerButton',
+    'TyRibbonAppMenu', 'TyButtonGroup');
+  CCls: array[0..2] of string = ('', 'primary', 'danger');
+  CFiles: array[0..2] of string = ('light', 'dark', 'green');
+var
+  bad: TStringList;
+
+  { What a button is painted from: fill, ink, border, shadow, the 3-D preset. }
+  function Look(const S: TTyStyleSet): string;
+  begin
+    Result := IntToStr(Ord(S.Background.Kind));
+    case S.Background.Kind of
+      tfkSolid: Result := Result + '/' + IntToHex(Cardinal(S.Background.Color), 8);
+      tfkLinearGradient: Result := Result + '/' + IntToHex(Cardinal(S.Background.GradFrom), 8) +
+        '>' + IntToHex(Cardinal(S.Background.GradTo), 8);
+    end;
+    Result := Result + ' ink=' + IntToHex(Cardinal(S.TextColor), 8) +
+      ' border=' + IntToHex(Cardinal(S.BorderColor), 8) + '/' + IntToStr(S.BorderWidth) +
+      ' shadow=' + IntToHex(Cardinal(S.ShadowColor), 8) + '/' + IntToStr(S.ShadowBlur) + '/' +
+        IntToStr(S.ShadowOffset.X) + ',' + IntToStr(S.ShadowOffset.Y) +
+      ' render=' + IntToStr(Ord(S.RenderStyle));
+  end;
+
+  { The largest step between two colours on any channel; a colour that fades in or out counts
+    for half of its alpha. }
+  function Step(A, B: TTyColor): Integer;
+  begin
+    Result := Abs(TyRedOf(A) - TyRedOf(B));
+    if Abs(TyGreenOf(A) - TyGreenOf(B)) > Result then Result := Abs(TyGreenOf(A) - TyGreenOf(B));
+    if Abs(TyBlueOf(A) - TyBlueOf(B)) > Result then Result := Abs(TyBlueOf(A) - TyBlueOf(B));
+    Inc(Result, Abs(TyAlphaOf(A) - TyAlphaOf(B)) div 2);
+  end;
+
+  { How far apart two looks are to the eye: the largest step in the fill, the border (where
+    one is drawn) or the ink; a 3-D preset that changes is as far as it gets. }
+  function Apart(const A, B: TTyStyleSet): Integer;
+  var
+    d: Integer;
+  begin
+    if A.RenderStyle <> B.RenderStyle then Exit(255);
+    if (A.Background.Kind = tfkLinearGradient) or (B.Background.Kind = tfkLinearGradient) then
+    begin
+      if A.Background.Kind <> B.Background.Kind then Exit(255);
+      Result := Step(A.Background.GradFrom, B.Background.GradFrom);
+      d := Step(A.Background.GradTo, B.Background.GradTo);
+      if d > Result then Result := d;
+    end
+    else
+      Result := Step(A.Background.Color, B.Background.Color);
+    if (A.BorderWidth > 0) or (B.BorderWidth > 0) then
+    begin
+      d := Step(A.BorderColor, B.BorderColor);
+      if d > Result then Result := d;
+    end;
+    d := Step(A.TextColor, B.TextColor);
+    if d > Result then Result := d;
+  end;
+
+  { AAlways: in this theme the pressed look also has to show while the pointer is over the
+    button and while it has the focus -- :hover and :focus are applied over :selected, and
+    there is no selector for both at once. }
+  procedure Check(m: TTyStyleModel; const AWhere: string; AAlways: Boolean);
+  const
+    { A press is over in a moment and may be faint; Down stays, and has to be seen at a glance:
+      the default dark theme's pressed fill is 2 steps of 255 from its resting one. }
+    CSeen = 20;
+  var
+    k, c, far: Integer;
+    rest, sel, act: string;
+  begin
+    for k := 0 to High(CKeys) do
+      for c := 0 to High(CCls) do
+      begin
+        rest := Look(m.ResolveStyle(CKeys[k], CCls[c], []));
+        sel := Look(m.ResolveStyle(CKeys[k], CCls[c], [tysSelected]));
+        act := Look(m.ResolveStyle(CKeys[k], CCls[c], [tysActive]));
+        if sel = rest then
+          bad.Add(Format('  %s %s.%s: pressed looks as unpressed (%s)', [AWhere, CKeys[k],
+            CCls[c], sel]));
+        if CCls[c] = '' then
+        begin
+          far := Apart(m.ResolveStyle(CKeys[k], '', []), m.ResolveStyle(CKeys[k], '', [tysSelected]));
+          if far < CSeen then
+            bad.Add(Format('  %s %s: pressed is only %d steps of 255 from unpressed',
+              [AWhere, CKeys[k], far]));
+        end;
+        if (CCls[c] = '') and AAlways then
+        begin
+          far := Apart(m.ResolveStyle(CKeys[k], '', [tysHover]),
+            m.ResolveStyle(CKeys[k], '', [tysSelected, tysHover]));
+          if far < CSeen then
+            bad.Add(Format('  %s %s: under the pointer, pressed is only %d steps from unpressed',
+              [AWhere, CKeys[k], far]));
+          far := Apart(m.ResolveStyle(CKeys[k], '', [tysFocused]),
+            m.ResolveStyle(CKeys[k], '', [tysSelected, tysFocused]));
+          if far < CSeen then
+            bad.Add(Format('  %s %s: with the focus, pressed is only %d steps from unpressed',
+              [AWhere, CKeys[k], far]));
+        end;
+        { A variant keeps its own pressed look: the plain :selected rule alone would put the
+          plain button's fill under the variant's ink. Only where the theme has the variant:
+          one it does not style is the plain button. }
+        if (CCls[c] <> '') and (rest <> Look(m.ResolveStyle(CKeys[k], '', []))) and (sel <> act) then
+          bad.Add(Format('  %s %s.%s: pressed (%s) is not the variant''s own pressed look (%s)',
+            [AWhere, CKeys[k], CCls[c], sel, act]));
+      end;
+  end;
+
+  procedure BothModes(m: TTyStyleModel; const AWhere: string; AAlways: Boolean);
+  begin
+    m.SetMode('light');
+    Check(m, AWhere + '/light', AAlways);
+    m.SetMode('dark');
+    Check(m, AWhere + '/dark', AAlways);
+  end;
+
+  { The default theme and the ones built on it, and fluent. }
+  function ShowsAlways(const AName: string): Boolean;
+  begin
+    Result := (AName = 'default') or (AName = 'system') or (AName = 'showcase') or (AName = 'fluent');
+  end;
+
+var
+  n: TStringArray;
+  i: Integer;
+  m: TTyStyleModel;
+begin
+  bad := TStringList.Create;
+  try
+    m := TTyStyleModel.Create;
+    try
+      Check(m, 'the base layer', True);
+    finally
+      m.Free;
+    end;
+    n := TyBuiltinThemeNames;
+    for i := 0 to High(n) do
+    begin
+      m := TTyStyleModel.Create;
+      try
+        m.LoadFromCss(TyBuiltinThemeCss(n[i]));
+        BothModes(m, n[i], ShowsAlways(n[i]));
+      finally
+        m.Free;
+      end;
+    end;
+    for i := 0 to High(CFiles) do
+    begin
+      m := TTyStyleModel.Create;
+      try
+        m.LoadFromFile(ThemesPath(CFiles[i] + '.tycss'));
+        BothModes(m, CFiles[i] + '.tycss', True);
+      finally
+        m.Free;
+      end;
+    end;
+    AssertEquals('buttons whose Down does not show:' + LineEnding + bad.Text, 0, bad.Count);
+  finally
+    bad.Free;
+  end;
+end;
+
+procedure TBuiltinThemesTest.TestAPressedGhostButtonKeepsItsLook;
+const
+  { The themes whose plain :selected rule sets the accent ink. }
+  COwnInk: array[0..2] of string = ('default', 'system', 'showcase');
+  { The themes whose .ghost:selected rule says nothing about the border: the plain rule's
+    must not show through. }
+  CKeepBorder: array[0..10] of string = ('adwaita', 'antdesign', 'breeze', 'classic', 'fluent',
+    'macos', 'material3', 'office', 'ubuntu', 'win10', 'win11');
+  { ... and the ones whose rule says nothing about the ink. }
+  CKeepInk: array[0..7] of string = ('default', 'system', 'showcase', 'aero', 'xp', 'adwaita',
+    'classic', 'macos');
+  CModes: array[0..1] of string = ('light', 'dark');
+var
+  m: TTyStyleModel;
+  n: TStringArray;
+  i, mode: Integer;
+  rest, sel: TTyStyleSet;
+  who: string;
+
+  function Border(const S: TTyStyleSet): string;
+  begin
+    { A line nobody sees is no line, whatever colour it has. }
+    if (S.BorderWidth <= 0) or (TyAlphaOf(S.BorderColor) = 0) then Exit('none');
+    Result := IntToHex(Cardinal(S.BorderColor), 8) + '/' + IntToStr(S.BorderWidth);
+  end;
+
+  function Shadow(const S: TTyStyleSet): string;
+  begin
+    if TyAlphaOf(S.ShadowColor) = 0 then Exit('none');
+    Result := IntToHex(Cardinal(S.ShadowColor), 8) + '/' + IntToStr(S.ShadowBlur) + '/' +
+      IntToStr(S.ShadowOffset.X) + ',' + IntToStr(S.ShadowOffset.Y);
+  end;
+
+  function Listed(const AName: string; const AList: array of string): Boolean;
+  var j: Integer;
+  begin
+    Result := False;
+    for j := 0 to High(AList) do
+      if AList[j] = AName then Exit(True);
+  end;
+
+begin
+  for mode := 0 to 1 do
+  begin
+    for i := 0 to High(COwnInk) do
+    begin
+      m := TTyStyleModel.Create;
+      try
+        m.LoadFromCss(TyBuiltinThemeCss(COwnInk[i]));
+        m.SetMode(CModes[mode]);
+        AssertEquals(COwnInk[i] + '/' + CModes[mode] + ': on a title bar a pressed ghost button keeps the bar''s ink',
+          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'ghost on-titlebar', []).TextColor), 8),
+          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'ghost on-titlebar',
+            [tysSelected]).TextColor), 8));
+        AssertEquals(COwnInk[i] + '/' + CModes[mode] + ': and so does a plain button there',
+          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'on-titlebar', []).TextColor), 8),
+          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'on-titlebar', [tysSelected]).TextColor), 8));
+      finally
+        m.Free;
+      end;
+    end;
+    n := TyBuiltinThemeNames;
+    for i := 0 to High(n) do
+    begin
+      m := TTyStyleModel.Create;
+      try
+        m.LoadFromCss(TyBuiltinThemeCss(n[i]));
+        m.SetMode(CModes[mode]);
+        who := n[i] + '/' + CModes[mode];
+        rest := m.ResolveStyle('TySpeedButton', 'ghost', []);
+        sel := m.ResolveStyle('TySpeedButton', 'ghost', [tysSelected]);
+        { No .ghost:selected rule sets a shadow of its own: the plain rule's must not show
+          through. (material3 had a plain :selected rule before, and its pressed ghost button
+          has worn that rule's shadow since.) }
+        if n[i] <> 'material3' then
+          AssertEquals(who + ': the shadow of a pressed ghost button is its resting one',
+            Shadow(rest), Shadow(sel));
+        if Listed(n[i], CKeepBorder) then
+          AssertEquals(who + ': the border of a pressed ghost button is its resting one',
+            Border(rest), Border(sel));
+        if Listed(n[i], CKeepInk) then
+          AssertEquals(who + ': the ink of a pressed ghost button is its resting one',
+            IntToHex(Cardinal(rest.TextColor), 8), IntToHex(Cardinal(sel.TextColor), 8));
+      finally
+        m.Free;
+      end;
+    end;
   end;
 end;
 

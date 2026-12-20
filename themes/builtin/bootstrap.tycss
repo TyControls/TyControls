@@ -127,6 +127,7 @@ TyButton:active, TySpeedButton:active, TyGlyphContainerButton:active, TyRibbonAp
   background: var(--btn-active);
   border-color: var(--btn-active-border);
 }
+TyButton:selected, TySpeedButton:selected, TyGlyphContainerButton:selected, TyRibbonAppMenu:selected, TyButtonGroup:selected, TyUpDown:selected { background: var(--btn-active); border-color: var(--accent); }
 TyButton:focus, TySpeedButton:focus, TyGlyphContainerButton:focus, TyRibbonAppMenu:focus, TyButtonGroup:focus, TyUpDown:focus {
   outline: 4px alpha(var(--btn-border), 0.5);
   outline-offset: 0px;
@@ -153,7 +154,9 @@ TyButton.primary, TySpeedButton.primary, TyGlyphContainerButton.primary, TyRibbo
 }TyButton.primary:active, TySpeedButton.primary:active, TyGlyphContainerButton.primary:active, TyRibbonAppMenu.primary:active, TyButtonGroup.primary:active, TyUpDown.primary:active {
   background: darken(var(--accent), 11);
   border-color: darken(var(--accent), 15);
-}TyButton.primary:focus, TySpeedButton.primary:focus, TyGlyphContainerButton.primary:focus, TyRibbonAppMenu.primary:focus, TyButtonGroup.primary:focus, TyUpDown.primary:focus {
+}
+TyButton.primary:selected, TySpeedButton.primary:selected, TyGlyphContainerButton.primary:selected, TyRibbonAppMenu.primary:selected, TyButtonGroup.primary:selected, TyUpDown.primary:selected { background: darken(var(--accent), 11); border-color: darken(var(--accent), 15); }
+TyButton.primary:focus, TySpeedButton.primary:focus, TyGlyphContainerButton.primary:focus, TyRibbonAppMenu.primary:focus, TyButtonGroup.primary:focus, TyUpDown.primary:focus {
   outline: 4px alpha(var(--accent), 0.5);
   outline-offset: 0px;
 }TyButton.primary:disabled, TySpeedButton.primary:disabled, TyGlyphContainerButton.primary:disabled, TyRibbonAppMenu.primary:disabled, TyButtonGroup.primary:disabled, TyUpDown.primary:disabled {
@@ -180,6 +183,7 @@ TyButton.danger:hover, TySpeedButton.danger:hover, TyGlyphContainerButton.danger
   background: darken(var(--danger), 11);
   border-color: darken(var(--danger), 15);
 }
+TyButton.danger:selected, TySpeedButton.danger:selected, TyGlyphContainerButton.danger:selected, TyRibbonAppMenu.danger:selected, TyButtonGroup.danger:selected, TyUpDown.danger:selected { background: darken(var(--danger), 11); border-color: darken(var(--danger), 15); }
 TyButton.danger:focus, TySpeedButton.danger:focus, TyGlyphContainerButton.danger:focus, TyRibbonAppMenu.danger:focus, TyButtonGroup.danger:focus, TyUpDown.danger:focus {
   outline: 4px alpha(var(--danger), 0.5);
   outline-offset: 0px;

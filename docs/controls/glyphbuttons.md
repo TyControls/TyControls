@@ -153,7 +153,7 @@ function TyGlyphButtonIconOnlyRect(const AContentRect: TRect; AGlyphPx: Integer)
 
 ## 5. 状态与主题
 
-伪类状态与 [[TTyButton]] 完全一致：`:hover` / `:focus` / `:active` / `:disabled` / `:selected`（由 `Down` 驱动，`TTySpeedButton` 分组用它做单选高亮）。
+伪类状态与 [[TTyButton]] 完全一致：`:hover` / `:focus` / `:active` / `:disabled` / `:selected`（由 `Down` 驱动，`TTySpeedButton` 分组用它做单选高亮；内置主题里不设 `StyleClass` 也画得出按下的样子，见 [[TTyButton]] 9.1 节）。
 
 内建主题让三者与 `TyButton` 共写规则，所以**默认外观就是一个普通按钮**。要改扁平/瓷砖观感，有两条路：
 
