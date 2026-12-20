@@ -80,6 +80,77 @@ type
     procedure Handle(Sender: TObject; AIndex: Integer);
   end;
 
+  { #616. A strip whose captions carry a suffix it is never told about, as a descendant whose
+    getter simply answers differently next time. }
+  TLiveStrip = class(TStateStrip)
+  protected
+    function GetTabCaption(AIndex: Integer): string; override;
+    function GetTabVisibleAt(AIndex: Integer): Boolean; override;
+  public
+    Suffix: string;
+    StaleAsks: Integer;   // questions about a tab that is not there (any more)
+  end;
+
+  { #616. Answers OnGetTabState by index, counts the calls, and records the rect each tab is
+    painted at (OnDrawTab). It can also change the tabs in the middle of a paint. }
+  TCostProbe = class
+  public
+    Strip: TLiveStrip;
+    Calls: Integer;
+    ModifiedIndex, PreviewIndex, WidthIndex, WidthValue: Integer;
+    { On the Nth OnGetTabState call (1-based; 0 = never): remove the last tab, or add one. }
+    RemoveOnCall, AddOnCall: Integer;
+    { In OnDrawTab: remove the last tab, then hand the tab to DefaultDrawTab. }
+    RemoveInDraw: Boolean;
+    Painted: array of TRect;
+    { The geometry a handler sees right after it changed the tabs: the added tab's rect, the
+      removed one's. }
+    AddedRect, RemovedRect: TRect;
+    { On the Nth call remove the FIRST tab, and say nothing more; with AskGeometry every later
+      call asks for its tab's rect, and the first answer per tab after the removal is kept. }
+    RemoveFirstOnCall: Integer;
+    AskGeometry, Removed: Boolean;
+    FirstAsk: array of TRect;
+    HaveAsk: array of Boolean;
+    constructor Create;
+    procedure GetState(Sender: TObject; AIndex: Integer; var AState: TTyTabState);
+    procedure DrawTab(Sender: TObject; ACanvas: TCanvas; AIndex: Integer; ARect: TRect;
+      AState: TTyTabDrawState);
+  end;
+
+  { #616: what a paint and a hit test cost, and that what they cost less did not make them
+    stale. Every input of the layout is changed here WITHOUT telling the strip, right after a
+    paint, and the very next paint and hit test have to show it. }
+  TTabLayoutCostTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FCtl: TTyStyleController;
+    FStrip: TLiveStrip;
+    FProbe: TCostProbe;
+    FCacheWas: Boolean;
+    procedure Build(ACount: Integer; AWidth: Integer = 967; const ACss: string = '');
+    procedure Paint(APPI: Integer = 96);
+    function  PaintedWidth(AIndex: Integer): Integer;
+    function  HitWidth(AIndex: Integer): Integer;
+    function  Misses: Int64;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure APaintAsksEachTabsStateAtMostTwice;
+    procedure ALayoutMeasuresEachCaptionOnceAndThenNotAgain;
+    procedure AWrappedStripMeasuresNothingAgainWhenNothingChanged;
+    procedure MovingTheMouseAcrossTheStripLaysItOutOncePerMove;
+    procedure AnOwnerDrawPaintLaysTheStripOutOnce;
+    procedure ACaptionChangedBehindTheStripsBackShowsOnTheNextPaint;
+    procedure AStateChangedBehindTheStripsBackShowsOnTheNextPaint;
+    procedure AFontChangeShowsOnTheNextPaint;
+    procedure AStyleOverrideTokenShowsOnTheNextPaint;
+    procedure ThePPIShowsOnTheNextPaintAndAPaintAtAnotherPPILeavesNothingBehind;
+    procedure AHandlerThatChangesTheTabsDuringAPaintDoesNotCrash;
+    procedure AHandlerAskingForGeometryDuringAPaintGetsTheCurrentLayout;
+  end;
+
   TTabStatesTest = class(TTestCase)
   private
     FForm: TForm;
@@ -1741,6 +1812,466 @@ begin
   AssertEquals('Beta', p.Pages[1].Caption);
 end;
 
+{ TLiveStrip }
+
+function TLiveStrip.GetTabCaption(AIndex: Integer): string;
+begin
+  Result := inherited GetTabCaption(AIndex) + Suffix;
+end;
+
+function TLiveStrip.GetTabVisibleAt(AIndex: Integer): Boolean;
+begin
+  if (AIndex < 0) or (AIndex >= TabCount) then Inc(StaleAsks);
+  Result := inherited GetTabVisibleAt(AIndex);
+end;
+
+{ TCostProbe }
+
+constructor TCostProbe.Create;
+begin
+  inherited Create;
+  ModifiedIndex := -1;
+  PreviewIndex := -1;
+  WidthIndex := -1;
+end;
+
+procedure TCostProbe.GetState(Sender: TObject; AIndex: Integer; var AState: TTyTabState);
+begin
+  Inc(Calls);
+  if AIndex = ModifiedIndex then AState.Modified := True;
+  if AIndex = PreviewIndex then AState.Preview := True;
+  if AIndex = WidthIndex then AState.Width := WidthValue;
+  if (RemoveOnCall > 0) and (Calls = RemoveOnCall) then
+  begin
+    Strip.RemoveTabForStates(Strip.TabCount - 1);
+    RemovedRect := Strip.TabRect(Strip.TabCount);
+  end;
+  if (AddOnCall > 0) and (Calls = AddOnCall) then
+  begin
+    Strip.AddCap('added_late.pas');
+    AddedRect := Strip.TabRect(Strip.TabCount - 1);
+  end;
+  if (RemoveFirstOnCall > 0) and (Calls = RemoveFirstOnCall) then
+  begin
+    Strip.RemoveTabForStates(0);
+    Removed := True;
+    Exit;
+  end;
+  if AskGeometry and Removed then
+  begin
+    if AIndex >= Length(FirstAsk) then
+    begin
+      SetLength(FirstAsk, AIndex + 1);
+      SetLength(HaveAsk, AIndex + 1);
+    end;
+    if not HaveAsk[AIndex] then
+    begin
+      FirstAsk[AIndex] := Strip.TabRect(AIndex);
+      HaveAsk[AIndex] := True;
+    end;
+  end;
+end;
+
+procedure TCostProbe.DrawTab(Sender: TObject; ACanvas: TCanvas; AIndex: Integer;
+  ARect: TRect; AState: TTyTabDrawState);
+begin
+  if AIndex >= Length(Painted) then SetLength(Painted, AIndex + 1);
+  Painted[AIndex] := ARect;
+  if RemoveInDraw and (Strip.TabCount > 0) then
+    Strip.RemoveTabForStates(Strip.TabCount - 1);
+  Strip.DefaultDrawTab(ACanvas, AIndex, ARect, AState);
+end;
+
+{ TTabLayoutCostTest }
+
+procedure TTabLayoutCostTest.SetUp;
+begin
+  FCacheWas := TyTextMeasureCacheEnabled;
+  TyTextMeasureCacheEnabled := True;
+  FProbe := TCostProbe.Create;
+end;
+
+procedure TTabLayoutCostTest.TearDown;
+begin
+  if FForm <> nil then FForm.Free;
+  FForm := nil; FStrip := nil; FCtl := nil;
+  FreeAndNil(FProbe);
+  TyTextMeasureCacheEnabled := FCacheWas;
+end;
+
+procedure TTabLayoutCostTest.Build(ACount: Integer; AWidth: Integer; const ACss: string);
+var
+  i: Integer;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, AWidth + 40, 300);
+  FCtl := TTyStyleController.Create(FForm);
+  FCtl.LoadThemeCss(StateCss + ACss);
+  FStrip := TLiveStrip.Create(FForm);
+  FStrip.Parent := FForm;
+  FStrip.Controller := FCtl;
+  FStrip.Font.PixelsPerInch := 96;
+  FStrip.TabHeight := 28;
+  FStrip.SetBounds(0, 0, AWidth, 35);
+  { Distinct file names, as an editor's tabs are: every caption is its own measurement. }
+  for i := 0 to ACount - 1 do
+    FStrip.AddCap(Format('unit_file_%d.pas', [i]));
+  FProbe.Strip := FStrip;
+  FStrip.OnGetTabState := @FProbe.GetState;
+  FStrip.OnDrawTab := @FProbe.DrawTab;
+end;
+
+procedure TTabLayoutCostTest.Paint(APPI: Integer);
+var
+  host: TBitmap;
+begin
+  SetLength(FProbe.Painted, 0);
+  host := TBitmap.Create;
+  try
+    host.PixelFormat := pf32bit;
+    host.SetSize(FStrip.Width, FStrip.Height);
+    FStrip.Render(host.Canvas, Rect(0, 0, FStrip.Width, FStrip.Height), APPI);
+  finally
+    host.Free;
+  end;
+end;
+
+function TTabLayoutCostTest.PaintedWidth(AIndex: Integer): Integer;
+begin
+  AssertTrue('tab painted', AIndex < Length(FProbe.Painted));
+  Result := FProbe.Painted[AIndex].Right - FProbe.Painted[AIndex].Left;
+end;
+
+function TTabLayoutCostTest.HitWidth(AIndex: Integer): Integer;
+var
+  r: TRect;
+begin
+  r := FStrip.TabRect(AIndex);
+  Result := r.Right - r.Left;
+end;
+
+function TTabLayoutCostTest.Misses: Int64;
+var
+  h: Int64;
+  e: Integer;
+begin
+  TyTextMeasureCacheStats(h, Result, e);
+end;
+
+procedure TTabLayoutCostTest.APaintAsksEachTabsStateAtMostTwice;
+begin
+  { Once for the layout, once to draw the tab. It was once per tab per tab: every tab's rect
+    laid the whole strip out again -- 960 calls for 30 tabs. }
+  Build(30);
+  FStrip.OnDrawTab := nil;
+  Paint;
+  FProbe.Calls := 0;
+  Paint;
+  AssertTrue(Format('OnGetTabState per paint of 30 tabs: %d', [FProbe.Calls]),
+    FProbe.Calls <= 2 * 30);
+  AssertTrue('the paint still asks', FProbe.Calls >= 30);
+end;
+
+procedure TTabLayoutCostTest.ALayoutMeasuresEachCaptionOnceAndThenNotAgain;
+var
+  m0: Int64;
+  i: Integer;
+begin
+  Build(30);
+  { A cold memo: laying the strip out measures each of the 30 captions -- through the memo,
+    so the misses count them -- and nothing twice. }
+  TyInvalidateTextMeasureCache;
+  m0 := Misses;
+  FStrip.TabRect(0);
+  AssertTrue(Format('every caption measured: %d', [Misses - m0]), Misses - m0 >= 30);
+  AssertTrue(Format('and none twice: %d', [Misses - m0]), Misses - m0 <= 30 + 2);
+  { Nothing changed: no layout, paint or hit test measures anything again. }
+  m0 := Misses;
+  for i := 0 to 29 do FStrip.TabRect(i);
+  Paint;
+  Paint;
+  for i := 0 to 29 do FStrip.IndexOfTabAt(FStrip.TabRect(i).Left + 2, 17);
+  AssertEquals('nothing measured again', 0, Misses - m0);
+end;
+
+procedure TTabLayoutCostTest.AWrappedStripMeasuresNothingAgainWhenNothingChanged;
+var
+  m0: Int64;
+  i, h0: Integer;
+begin
+  { Squeezed captions broken into lines (#430): the wrap is measured once, then remembered. }
+  Build(10, 2000);
+  FStrip.TabWordWrap := True;
+  FStrip.TabMaxWidth := 50;
+  TyInvalidateTextMeasureCache;
+  FStrip.TabRect(0);
+  h0 := FStrip.TabRect(0).Bottom - FStrip.TabRect(0).Top;
+  AssertTrue('the captions wrapped', h0 > 28);
+  m0 := Misses;
+  for i := 0 to 9 do FStrip.TabRect(i);
+  Paint;
+  AssertEquals('nothing measured again', 0, Misses - m0);
+  { ... and a caption that changed is wrapped again: the strip grows a line. }
+  FStrip.Suffix := '_with_more_and_more_words_to_wrap';
+  Paint;
+  AssertTrue('a longer caption, a taller tab',
+    FStrip.TabRect(0).Bottom - FStrip.TabRect(0).Top > h0);
+end;
+
+procedure TTabLayoutCostTest.MovingTheMouseAcrossTheStripLaysItOutOncePerMove;
+var
+  i, n: Integer;
+  r: TRect;
+  m0: Int64;
+begin
+  Build(30, 4000);   // all 30 on screen: every move lands on a tab
+  FStrip.TabRect(0);
+  m0 := Misses;
+  FProbe.Calls := 0;
+  n := 0;
+  for i := 0 to 29 do
+  begin
+    r := FStrip.TabRect(i);
+    FStrip.CallMouseMove((r.Left + r.Right) div 2, 17);
+    Inc(n);
+  end;
+  { TabRect lays out once, the move once: two layouts of 30 states per step, and a state or
+    two more for the tab under the pointer. It was one layout per tab up to the hovered one. }
+  AssertTrue(Format('OnGetTabState for %d moves: %d', [n, FProbe.Calls]),
+    FProbe.Calls <= n * (2 * 30 + 2));
+  AssertEquals('the moves measured nothing', 0, Misses - m0);
+  { ... and the press, which scans the same way. }
+  FProbe.Calls := 0;
+  r := FStrip.TabRect(29);
+  FStrip.CallMouseDown(mbLeft, (r.Left + r.Right) div 2, 17);
+  FStrip.CallMouseUp(mbLeft, (r.Left + r.Right) div 2, 17);
+  AssertEquals('the press selected the last tab', 29, FStrip.TabIndex);
+  AssertTrue(Format('OnGetTabState for a click on the last tab: %d', [FProbe.Calls]),
+    FProbe.Calls <= 4 * 30);
+end;
+
+procedure TTabLayoutCostTest.AnOwnerDrawPaintLaysTheStripOutOnce;
+begin
+  { An OnDrawTab handler that hands every tab back to DefaultDrawTab, which asks where the
+    tab's slot and icon are: still one layout for the whole paint. }
+  Build(30);
+  Paint;
+  FProbe.Calls := 0;
+  Paint;
+  AssertEquals('every tab painted', 30, Length(FProbe.Painted));
+  AssertTrue(Format('OnGetTabState per owner-drawn paint: %d', [FProbe.Calls]),
+    FProbe.Calls <= 2 * 30);
+end;
+
+procedure TTabLayoutCostTest.ACaptionChangedBehindTheStripsBackShowsOnTheNextPaint;
+var
+  w0, h0: Integer;
+begin
+  Build(5, 2000);
+  Paint;
+  w0 := PaintedWidth(2);
+  h0 := HitWidth(2);
+  AssertEquals('paint and hit test agree', w0, h0);
+  FStrip.Suffix := '_and_a_much_longer_name';   // the getter answers differently; nobody says so
+  Paint;
+  AssertTrue('the paint follows the caption', PaintedWidth(2) > w0 + 40);
+  AssertEquals('and the hit test', PaintedWidth(2), HitWidth(2));
+  FStrip.Suffix := '';
+  AssertEquals('and back, hit test first', h0, HitWidth(2));
+  Paint;
+  AssertEquals('and back, painted', w0, PaintedWidth(2));
+end;
+
+procedure TTabLayoutCostTest.AStateChangedBehindTheStripsBackShowsOnTheNextPaint;
+var
+  w1, w2, w3: Integer;
+begin
+  Build(5, 2000, UprightPreviewCss + 'TyTab.preview { font-size: 20px; font-weight: 700; }');
+  Paint;
+  w1 := PaintedWidth(1);
+  w2 := PaintedWidth(2);
+  w3 := PaintedWidth(3);
+  { Modified: the tab grows the slot (close size + gap) to hold its dot. }
+  FProbe.ModifiedIndex := 1;
+  Paint;
+  AssertEquals('a modified tab grows its slot', w1 + CloseSize + CloseGap, PaintedWidth(1));
+  AssertEquals('hit test too', PaintedWidth(1), HitWidth(1));
+  { Preview: measured in the preview font, much larger here. }
+  FProbe.PreviewIndex := 2;
+  Paint;
+  AssertTrue('a preview tab is measured in its font', PaintedWidth(2) > w2 + 15);
+  AssertEquals('hit test too', PaintedWidth(2), HitWidth(2));
+  { Width: the tab's own. }
+  FProbe.WidthIndex := 3;
+  FProbe.WidthValue := 211;
+  Paint;
+  AssertEquals('a tab''s own width', 211, PaintedWidth(3));
+  AssertEquals('hit test too', 211, HitWidth(3));
+  { And all three gone again. }
+  FProbe.ModifiedIndex := -1;
+  FProbe.PreviewIndex := -1;
+  FProbe.WidthIndex := -1;
+  Paint;
+  AssertEquals(w1, PaintedWidth(1));
+  AssertEquals(w2, PaintedWidth(2));
+  AssertEquals(w3, PaintedWidth(3));
+end;
+
+procedure TTabLayoutCostTest.AFontChangeShowsOnTheNextPaint;
+var
+  w0, w1: Integer;
+begin
+  Build(5, 2000);
+  Paint;
+  w0 := PaintedWidth(2);
+  FStrip.Font.Size := 20;
+  Paint;
+  w1 := PaintedWidth(2);
+  AssertTrue(Format('a larger font, a wider tab: %d -> %d', [w0, w1]), w1 > w0 + 10);
+  AssertEquals('hit test too', w1, HitWidth(2));
+  FStrip.Font.Style := [fsBold];
+  Paint;
+  AssertTrue(Format('a bold font, a wider tab: %d -> %d', [w1, PaintedWidth(2)]),
+    PaintedWidth(2) > w1);
+  AssertEquals('hit test too', PaintedWidth(2), HitWidth(2));
+  w1 := PaintedWidth(2);
+  FStrip.Font.Name := 'Times New Roman';
+  Paint;
+  AssertTrue(Format('another face, another width: %d -> %d', [w1, PaintedWidth(2)]),
+    PaintedWidth(2) <> w1);
+  AssertEquals('hit test too', PaintedWidth(2), HitWidth(2));
+end;
+
+procedure TTabLayoutCostTest.AStyleOverrideTokenShowsOnTheNextPaint;
+var
+  w0: Integer;
+begin
+  Build(5, 2000);
+  Paint;
+  w0 := PaintedWidth(2);
+  FStrip.StyleOverride := '--tab-width: 150px';
+  Paint;
+  AssertEquals('--tab-width', 150, PaintedWidth(2));
+  AssertEquals('hit test too', 150, HitWidth(2));
+  FStrip.StyleOverride := '--tab-close-size: 30px';
+  FProbe.ModifiedIndex := 2;
+  Paint;
+  AssertEquals('--tab-close-size widens the slot', w0 + 30 + CloseGap, PaintedWidth(2));
+  AssertEquals('hit test too', PaintedWidth(2), HitWidth(2));
+  FStrip.StyleOverride := '';
+  FProbe.ModifiedIndex := -1;
+  Paint;
+  AssertEquals('and back', w0, PaintedWidth(2));
+end;
+
+procedure TTabLayoutCostTest.ThePPIShowsOnTheNextPaintAndAPaintAtAnotherPPILeavesNothingBehind;
+var
+  w96, h96, w144: Integer;
+  r96: TRect;
+begin
+  Build(5, 2000);
+  Paint;
+  w96 := PaintedWidth(2);
+  h96 := HitWidth(2);
+  r96 := FStrip.TabRect(2);
+  { A paint at another PPI than the strip's own (a print, a test) leaves the strip's own
+    layout as it was for the next hit test and the next paint. }
+  Paint(144);
+  { The headers of a paint at another PPI come from the layout at the strip's own
+    (HeaderRectShifted asks at Font.PixelsPerInch) -- as before #616: the paint's own layout
+    at 144 is not reused for them. }
+  AssertEquals('a paint at 144 draws the headers of the strip''s own layout', w96,
+    PaintedWidth(2));
+  AssertEquals('hit test after a paint at 144', h96, HitWidth(2));
+  AssertEquals(r96.Left, FStrip.TabRect(2).Left);
+  Paint;
+  AssertEquals('paint after a paint at 144', w96, PaintedWidth(2));
+  { The strip's own PPI changes: the next paint and hit test are laid out at it. }
+  FStrip.Font.PixelsPerInch := 144;
+  Paint(144);
+  w144 := PaintedWidth(2);
+  AssertTrue(Format('laid out at 144: %d -> %d', [w96, w144]), w144 > w96 + w96 div 3);
+  AssertEquals('hit test too', w144, HitWidth(2));
+  FStrip.Font.PixelsPerInch := 96;
+  Paint;
+  AssertEquals('and back at 96', w96, PaintedWidth(2));
+  AssertEquals('hit test too', w96, HitWidth(2));
+end;
+
+procedure TTabLayoutCostTest.AHandlerThatChangesTheTabsDuringAPaintDoesNotCrash;
+var
+  i: Integer;
+begin
+  { OnGetTabState removing a tab in the middle of a paint (it should not, but nothing stops
+    it): the paint finishes, and the next one is of the tabs that are left. }
+  Build(10, 2000);
+  FStrip.OnDrawTab := nil;
+  Paint;
+  FProbe.Calls := 0;
+  FProbe.RemoveOnCall := 15;   // inside the drawing loop: the layout took the first 10
+  FStrip.StaleAsks := 0;
+  Paint;
+  AssertEquals('one tab gone', 9, FStrip.TabCount);
+  AssertEquals('the paint asked nothing about the tab that went', 0, FStrip.StaleAsks);
+  AssertTrue('the handler saw it gone at once', IsRectEmpty(FProbe.RemovedRect));
+  FProbe.RemoveOnCall := 0;
+  Paint;
+  AssertEquals(9, FStrip.TabCount);
+  { ... adding one ... }
+  FProbe.Calls := 0;
+  FProbe.AddOnCall := 13;
+  Paint;
+  AssertEquals('one tab added', 10, FStrip.TabCount);
+  AssertFalse('the handler saw it at once', IsRectEmpty(FProbe.AddedRect));
+  AssertEquals(FStrip.TabRect(9).Left, FProbe.AddedRect.Left);
+  FProbe.AddOnCall := 0;
+  { ... and OnDrawTab removing tabs, then asking DefaultDrawTab for the tab it was given. }
+  FStrip.OnDrawTab := @FProbe.DrawTab;
+  FProbe.RemoveInDraw := True;
+  Paint;
+  FProbe.RemoveInDraw := False;
+  AssertTrue('tabs were removed', FStrip.TabCount < 10);
+  { The geometry is that of the tabs that are left. }
+  Paint;
+  AssertEquals(FStrip.TabCount, Length(FProbe.Painted));
+  for i := 0 to FStrip.TabCount - 1 do
+    AssertEquals('tab ' + IntToStr(i), FProbe.Painted[i].Left, FStrip.TabRect(i).Left);
+end;
+
+procedure TTabLayoutCostTest.AHandlerAskingForGeometryDuringAPaintGetsTheCurrentLayout;
+var
+  i: Integer;
+begin
+  { A handler removes the FIRST tab while the tabs are drawn, so every tab after it moves; the
+    paint lays the strip out again, and a handler that asks where its tab is from inside that
+    layout (it should not -- see TabState) gets the new place, not the old one. }
+  Build(0, 2000);
+  { Captions of very different widths, so a tab that moved is not where the old one was. }
+  FStrip.AddCap('a.pas');
+  FStrip.AddCap('a_much_longer_file_name.pas');
+  FStrip.AddCap('b.pas');
+  FStrip.AddCap('another_long_one.pas');
+  FStrip.AddCap('c.pas');
+  FStrip.AddCap('d.pas');
+  FStrip.OnDrawTab := nil;
+  Paint;
+  FProbe.Calls := 0;
+  FProbe.RemoveFirstOnCall := 8;   // drawing tab 1: the layout took the first 6 calls
+  FProbe.AskGeometry := True;
+  Paint;
+  FProbe.AskGeometry := False;
+  FProbe.RemoveFirstOnCall := 0;
+  AssertEquals('one tab gone', 5, FStrip.TabCount);
+  for i := 0 to FStrip.TabCount - 1 do
+  begin
+    AssertTrue('tab ' + IntToStr(i) + ' was asked about',
+      (i < Length(FProbe.HaveAsk)) and FProbe.HaveAsk[i]);
+    AssertEquals('tab ' + IntToStr(i) + ' left', FStrip.TabRect(i).Left, FProbe.FirstAsk[i].Left);
+    AssertEquals('tab ' + IntToStr(i) + ' right', FStrip.TabRect(i).Right, FProbe.FirstAsk[i].Right);
+  end;
+end;
+
 initialization
   RegisterTest(TTabStatesTest);
+  RegisterTest(TTabLayoutCostTest);
 end.

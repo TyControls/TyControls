@@ -958,7 +958,8 @@ procedure TyWrapTextCJK(const AText: string; AMaxWidthPx: Integer;
 { The same wrap for a caller that has a font and a width but no canvas: returns
   AText with real line breaks inserted. Measures on the shared measurement
   surface, so a caller wrapping one string per axis label does not allocate a
-  bitmap per label -- which is what the chart's own version was doing. }
+  bitmap per label -- which is what the chart's own version was doing. Memoised with the
+  two measurements below (#616). }
 function TyWrapTextToWidth(const AText, AFontName: string;
   AFontSizeLogical, AWeight, APPI, AMaxWidthPx: Integer): string;
 { True for codepoints that participate in inter-character line breaking: Han, kana, hangul,
@@ -1041,7 +1042,8 @@ function TyMeasureRenderedTextWidth(const AText, AFontName: string;
   AFontSizeLogical, AWeight, APPI: Integer): Integer;
 
 { ===== The caption-measurement memo (af881) ==================================
-  Both measurement functions above are memoised. This block is the ARGUMENT that the
+  Both measurement functions above are memoised, and so is TyWrapTextToWidth (#616), on the
+  same key with the wrap width in its wrap field. This block is the ARGUMENT that the
   memo cannot go stale; read it before changing either of them, because the risk here
   was never performance, it was staleness -- a theme change reaches these controls as a
   bare Invalidate, so a memo keyed on too little silently keeps the previous theme's
@@ -1115,7 +1117,7 @@ procedure TyInvalidateTextMeasureCache;
 { Memo counters, for the A/B in the plan and for the tests that pin the invalidation
   wiring (an entry count of 0 right after a theme switch is what proves the hook fired --
   a value assertion alone cannot tell "dropped and recomputed" from "never cached").
-  AEntries is both caches' live entries; ResetStats zeroes the counters, not the caches. }
+  AEntries is every cache's live entries; ResetStats zeroes the counters, not the caches. }
 procedure TyTextMeasureCacheStats(out AHits, AMisses: Int64; out AEntries: Integer);
 procedure TyResetTextMeasureCacheStats;
 { How many times TyInvalidateTextMeasureCache has run. A cache kept outside this unit
@@ -1367,6 +1369,11 @@ type
     W, H: Integer;
   end;
 
+  { One memoised TyWrapTextToWidth answer (#616): the text with its line breaks put in. }
+  TTyTextWrapResult = class
+    Text: string;
+  end;
+
 const
   { A cap, because the key contains the CAPTION: a caller that measures a stream of
     distinct strings (a data grid walking a column) would otherwise grow this without
@@ -1380,6 +1387,7 @@ const
 var
   GBlockCache: TStringList = nil;    // sorted; Objects[] OWN TTyTextBlockMeasure
   GRenderCache: TStringList = nil;   // sorted; Objects[] hold a plain Integer width
+  GWrapCache: TStringList = nil;     // sorted; Objects[] OWN TTyTextWrapResult (#616)
   GMeasHits: Int64 = 0;
   GMeasGeneration: Cardinal = 0;
   GMeasMisses: Int64 = 0;
@@ -1426,6 +1434,12 @@ begin
   end;
   if GRenderCache <> nil then
     GRenderCache.Clear;             // Objects[] here are plain ints, nothing to free
+  if GWrapCache <> nil then
+  begin
+    for i := 0 to GWrapCache.Count - 1 do
+      GWrapCache.Objects[i].Free;
+    GWrapCache.Clear;
+  end;
   { The scratch surfaces too. Not because they can hold a stale FONT -- every
     caller reassigns all four properties before measuring -- but because this is
     the hook for item (10) of the enumeration above: registering a font file
@@ -1444,6 +1458,7 @@ begin
   AEntries := 0;
   if GBlockCache <> nil then Inc(AEntries, GBlockCache.Count);
   if GRenderCache <> nil then Inc(AEntries, GRenderCache.Count);
+  if GWrapCache <> nil then Inc(AEntries, GWrapCache.Count);
 end;
 
 function TyTextMeasureGeneration: Cardinal;
@@ -3133,9 +3148,34 @@ function TyWrapTextToWidth(const AText, AFontName: string;
   AFontSizeLogical, AWeight, APPI, AMaxWidthPx: Integer): string;
 var
   lines: TStringList;
+  key: string;
+  idx: Integer;
+  cache: TStringList;
+  box: TTyTextWrapResult;
 begin
   Result := AText;
   if (AText = '') or (AMaxWidthPx <= 0) then Exit;
+
+  { #616: memoised like the two measurements -- a wrapped tab caption is broken into lines on
+    every layout, and a tab strip lays itself out on every hit test. The same key, the same
+    folding of the font name and size (see TyInvalidateTextMeasureCache); the wrap width is
+    the key's wrap field, and the line-height field, which a wrap does not read, is 0. A cache
+    of its own, as the other two have, because the answer is a string. }
+  key := '';
+  if TyTextMeasureCacheEnabled then
+  begin
+    key := TyTextMeasureKey(AText, TyEffectiveFontName(AFontName),
+      TyEffectiveFontSizeLogical(AFontSizeLogical), AWeight, APPI, AMaxWidthPx, 0);
+    cache := TyTextMeasureCacheList(GWrapCache);
+    idx := cache.IndexOf(key);
+    if idx >= 0 then
+    begin
+      Inc(GMeasHits);
+      Exit(TTyTextWrapResult(cache.Objects[idx]).Text);
+    end;
+    Inc(GMeasMisses);
+  end;
+
   lines := TStringList.Create;
   try
     TyConfigureMeasureFont(BlockScratch.Canvas, AFontName, AFontSizeLogical,
@@ -3144,6 +3184,19 @@ begin
     if lines.Count > 0 then Result := TrimRight(lines.Text);
   finally
     lines.Free;
+  end;
+
+  if TyTextMeasureCacheEnabled then
+  begin
+    cache := TyTextMeasureCacheList(GWrapCache);
+    if cache.Count >= TY_TEXT_MEASURE_CACHE_MAX then
+      TyInvalidateTextMeasureCache;
+    if cache.IndexOf(key) < 0 then
+    begin
+      box := TTyTextWrapResult.Create;
+      box.Text := Result;
+      cache.AddObject(key, box);
+    end;
   end;
 end;
 
@@ -9406,6 +9459,7 @@ finalization
   TyInvalidateTextMeasureCache;   // frees the boxed block measurements
   FreeAndNil(GBlockCache);
   FreeAndNil(GRenderCache);
+  FreeAndNil(GWrapCache);
   { a painter still alive at exit would have let go of its entries already: the
     pool's masks are no state's now }
   ClipPoolFreeAll;

@@ -73,6 +73,9 @@ type
     procedure InvalidateEmptiesTheCache;
     procedure CacheIsBoundedAndNeverGrowsWithoutLimit;
     procedure DisablingTheMemoStopsItCachingAndAnswersTheSame;
+    // --- #616: the wrap is memoised on the same key ---------------------------
+    procedure AWrapIsServedFromTheMemoAndNeverChangesAnAnswer;
+    procedure AWrapIsKeyedByEveryInput;
   end;
 
 implementation
@@ -495,6 +498,82 @@ begin
   TyTextMeasureCacheEnabled := True;
   AssertEquals('enabling changes nothing about the answer', a,
     BlockW(CAP, 'Arial', 9, 400, 96, 0, 0));
+end;
+
+{ ===== #616: the wrap ======================================================= }
+
+const
+  WRAPCAP = 'Measure me and wrap me at the width I am given';
+
+procedure TMeasureCacheTest.AWrapIsServedFromTheMemoAndNeverChangesAnAnswer;
+{ A tab strip wraps a squeezed caption on every layout, and lays itself out on every hit
+  test: the second identical wrap must not reach the font engine -- and must be the same
+  text the wrap gives with the memo off. }
+var
+  off, miss, hit: string;
+  m0, h0: Int64;
+begin
+  TyTextMeasureCacheEnabled := False;
+  off := TyWrapTextToWidth(WRAPCAP, 'Arial', 9, 400, 96, 80);
+  AssertTrue('the caption does wrap', Pos(#10, off) > 0);
+  TyTextMeasureCacheEnabled := True;
+  m0 := Misses;
+  h0 := Hits;
+  miss := TyWrapTextToWidth(WRAPCAP, 'Arial', 9, 400, 96, 80);
+  AssertEquals('the first wrap is a miss', m0 + 1, Misses);
+  AssertEquals('and stored', 1, Entries);
+  hit := TyWrapTextToWidth(WRAPCAP, 'Arial', 9, 400, 96, 80);
+  AssertEquals('the repeat is a hit', h0 + 1, Hits);
+  AssertEquals('and no miss', m0 + 1, Misses);
+  AssertEquals('miss vs memo off', off, miss);
+  AssertEquals('HIT vs memo off', off, hit);
+  TyInvalidateTextMeasureCache;
+  AssertEquals('invalidate empties it', 0, Entries);
+end;
+
+procedure TMeasureCacheTest.AWrapIsKeyedByEveryInput;
+{ Each input changed alone, after the base configuration is already in the memo, gives what
+  the memo-off wrap gives for it: an input missing from the key would hand back the base
+  answer. The width is searched for, per input, so that the two configurations really wrap
+  differently -- a pair that wraps alike would prove nothing. }
+type
+  TCfg = record F: string; Sz, W, P, Dw: Integer; end;
+const
+  CFG: array[0..4] of TCfg = (
+    (F: 'Arial';           Sz:  9; W: 400; P:  96; Dw: 40),   // the width itself
+    (F: 'Arial';           Sz: 18; W: 400; P:  96; Dw:  0),   // size
+    (F: 'Arial';           Sz:  9; W: 700; P:  96; Dw:  0),   // weight
+    (F: 'Arial';           Sz:  9; W: 400; P: 192; Dw:  0),   // PPI
+    (F: 'Times New Roman'; Sz:  9; W: 400; P:  96; Dw:  0)    // family
+  );
+var
+  i, wr: Integer;
+  base, off, live: string;
+begin
+  for i := Low(CFG) to High(CFG) do
+  begin
+    TyTextMeasureCacheEnabled := False;
+    wr := 30;
+    repeat
+      base := TyWrapTextToWidth(WRAPCAP, 'Arial', 9, 400, 96, wr);
+      off := TyWrapTextToWidth(WRAPCAP, CFG[i].F, CFG[i].Sz, CFG[i].W, CFG[i].P, wr + CFG[i].Dw);
+      if off <> base then Break;
+      Inc(wr);
+    until wr > 400;
+    AssertTrue(Format('cfg %d: a width where it wraps differently from the base', [i]),
+      off <> base);
+    TyTextMeasureCacheEnabled := True;
+    TyInvalidateTextMeasureCache;
+    AssertEquals(Format('cfg %d: base', [i]), base,
+      TyWrapTextToWidth(WRAPCAP, 'Arial', 9, 400, 96, wr));
+    live := TyWrapTextToWidth(WRAPCAP, CFG[i].F, CFG[i].Sz, CFG[i].W, CFG[i].P, wr + CFG[i].Dw);
+    AssertEquals(Format('cfg %d', [i]), off, live);
+  end;
+  { and the caption itself }
+  TyInvalidateTextMeasureCache;
+  base := TyWrapTextToWidth(WRAPCAP, 'Arial', 9, 400, 96, 80);
+  AssertTrue('a longer caption, another answer',
+    TyWrapTextToWidth(WRAPCAP + ' and more', 'Arial', 9, 400, 96, 80) <> base);
 end;
 
 procedure TMeasureCacheTest.AReusedSurfaceNeverChangesAnAnswer;
