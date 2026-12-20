@@ -34,7 +34,7 @@ uses tyControls.Button;
 | `Cancel` | `Boolean` | `False` | **（API parity 新增）** 为 `True` 时在宿主窗体上按 Esc 触发本按钮的 `Click`（注册到窗体 `CancelControl`）；同样在 `Loaded` 中重新注册。 |
 | `ModalResult` | `TModalResult` | `mrNone` | **（API parity 新增）** 非 `mrNone` 时，`Click` 在调用 `inherited Click`（即触发 `OnClick`）**之前**先把宿主窗体的 `ModalResult` 设为本值——遵循原生 `TButton` 语义，使 `OnClick` 处理器可通过 `Form.ModalResult := mrNone` 否决关闭。 |
 | `AnimationsEnabled` | `Boolean` | `True` | **（API parity 新增 published）** 控制悬停背景淡入动画（约 120 ms，EaseOutCubic）；详见第 7 节。 |
-| `Down` | `Boolean` | `False` | **（v1.11 新增）** 常驻**选中态**：为 `True` 时 `CurrentStates` 注入 `tysSelected`，触发主题 `:selected` 规则（如 `TyButton.ghost:selected`）。`Enabled = False` 时不生效（disabled 优先）。互斥分组由应用在 `OnClick` 里自行切换各按钮的 `Down`（不内建 `GroupIndex`）。详见第 9 节。 |
+| `Down` | `Boolean` | `False` | **（v1.11 新增）** 常驻**选中态**：为 `True` 时 `CurrentStates` 注入 `tysSelected`，触发主题 `:selected` 规则。每套内置主题都给它画了按下的样子，带不带变体都有（见 9.1 节）。`Enabled = False` 时不生效（disabled 优先）。互斥分组由应用在 `OnClick` 里自行切换各按钮的 `Down`（不内建 `GroupIndex`）。详见第 9 节。 |
 | `ShowBadge` | `Boolean` | `False` | **（v1.11 新增）** 角标总开关。详见第 9 节。 |
 | `BadgeValue` | `Integer` | `0` | **（v1.11 新增）** 角标数值；仅数字，`>99` 显示 `99+`。 |
 | `BadgePosition` | `TTyBadgePosition` | `bpBottomRight` | **（v1.11 新增）** 角标所在角：`bpTopLeft / bpTopRight / bpBottomLeft / bpBottomRight`。窗口控件不能越界,角标内嵌于按钮内并稍作内缩。 |
@@ -227,7 +227,9 @@ Btn.Caption := '悬停我';
 
 `StyleClass := 'ghost'` 让按钮平时**透明无边框**（类似 VS Code 活动栏/工具栏按钮），悬停、按下时才显示底色或边框。每套内置主题都是这样：静止和禁用时没有底色、边框、立体边和阴影（classic 悬停时凸起、按下时凹陷，和 Windows 98 的平面工具条按钮一样）。**选中**（`Down`，比如工具条上按下的开关式按钮）时，每套内置主题都画出和没选中不一样的样子，一般就是“按下”的底色，classic 是凹陷的。工具条的命令按钮就是 ghost 按钮。想要蓝字蓝边的描边按钮，`bootstrap` 主题有单独的 `outline` 变体（`StyleClass := 'outline'`）。
 
-- **选中是常驻状态**：`Button.Down := True;` 触发主题 `:selected` 规则（`TyButton.ghost:selected`），区别于瞬时的 hover/active。`Down` 为 `False` 时清除。`Enabled = False` 时 `Down` 不生效（disabled 优先）。
+- **选中是常驻状态**：`Button.Down := True;` 触发主题 `:selected` 规则（`TyButton.ghost:selected`），区别于瞬时的 hover/active。
+- **不是 ghost 的按钮也看得出按下**：内置主题里 `TyButton:selected`、`.primary:selected`、`.danger:selected` 用的是各自按住（`:active`）时的样子；按住的底色和平时差得太少的主题（默认主题和基于它的 system、showcase、`dark.tycss`、`green.tycss`，以及 adwaita、bootstrap、fluent、macos、office、ubuntu、win11）另外加一圈强调色边框。自己写的主题只要写过 `TyButton` 的规则，就得自己写 `TyButton:selected`，内置层不再兜底。
+- **悬停和聚焦时**：`:hover`、`:focus` 的属性盖在 `:selected` 上面，样式表里也没有「既选中又悬停」的写法，所以按下态要靠这两条规则不设的属性才留得住。默认主题那一族和 fluent 的普通按钮按下时文字（和字体图标）用强调色，悬停、聚焦时照样看得出；其余主题里鼠标停在按下的按钮上看到的是悬停的样子，移开才是按下的样子，ghost 按钮在所有主题里都是这样。`Down` 为 `False` 时清除。`Enabled = False` 时 `Down` 不生效（disabled 优先）。
 - **互斥分组**（同组仅一个选中，如活动栏）由应用在 `OnClick` 里自行切换各按钮的 `Down`；本控件不内建 `GroupIndex`。
 - ghost 的 base 用 `alpha(<令牌>, 0)`（透明但仍是纯色），使既有的悬停背景淡入动画（alpha `0→255`）继续生效；透明边框保留 `border-width`，避免 hover 时尺寸跳动。所有内置主题均提供 `TyButton.ghost`。
 

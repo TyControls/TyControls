@@ -85,6 +85,8 @@ type
   TSpeedButtonAccess = class(TTySpeedButton)
   public
     procedure CallPreferred(out AW, AH: Integer);
+    { The button painted over a magenta ground. }
+    function Picture: TBGRABitmap;
   end;
 
   TGlyphButtonTest = class(TTestCase)
@@ -140,6 +142,9 @@ type
     procedure TestRoomierThemeWidensThroughItsOwnKey;
     procedure TestAutoSizeSurvivesAHeightPinningToolBar;
     procedure TestFloorSurvivesAHeightPinningToolBar;
+    { #611: a speed button used on its own as a toggle -- no StyleClass -- is painted
+      differently when it is down, under every built-in theme, light and dark. }
+    procedure TestADownButtonIsPaintedDifferentlyInEveryTheme;
   end;
 implementation
 
@@ -1483,6 +1488,86 @@ begin
     B.Free;
     Icons.Free;
   end;
+end;
+
+function TSpeedButtonAccess.Picture: TBGRABitmap;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(Width, Height);
+    bmp.Canvas.Brush.Color := clFuchsia;
+    bmp.Canvas.FillRect(0, 0, Width, Height);
+    RenderTo(bmp.Canvas, Rect(0, 0, Width, Height), 96);
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TSpeedButtonTest.TestADownButtonIsPaintedDifferentlyInEveryTheme;
+var
+  form: TForm;
+  ctl: TTyStyleController;
+  b: TSpeedButtonAccess;
+  names: TStringArray;
+  bad: string;
+  i, mode, x, y, differ: Integer;
+  up, down: TBGRABitmap;
+  a, c: TBGRAPixel;
+  modeName: string;
+begin
+  bad := '';
+  names := TyBuiltinThemeNames;
+  form := TForm.CreateNew(nil);
+  ctl := TTyStyleController.Create(nil);
+  try
+    b := TSpeedButtonAccess.Create(form);
+    b.Parent := form;
+    b.Controller := ctl;
+    b.Font.PixelsPerInch := 96;
+    b.Caption := 'Aa';
+    b.ShowCaption := True;
+    b.GroupIndex := 1;
+    b.AllowAllUp := True;
+    b.SetBounds(0, 0, 64, 30);
+    for i := 0 to High(names) do
+      for mode := 0 to 1 do
+      begin
+        if mode = 0 then modeName := 'light' else modeName := 'dark';
+        ctl.LoadThemeCss(TyBuiltinThemeCss(names[i]));
+        ctl.Mode := modeName;
+        b.Down := False;
+        up := b.Picture;
+        b.Down := True;
+        down := b.Picture;
+        try
+          differ := 0;
+          for y := 0 to up.Height - 1 do
+            for x := 0 to up.Width - 1 do
+            begin
+              { A step the eye sees, not any step: 20 of 255 on some channel. }
+              a := up.GetPixel(x, y);
+              c := down.GetPixel(x, y);
+              if (Abs(a.red - c.red) >= 20) or (Abs(a.green - c.green) >= 20)
+                 or (Abs(a.blue - c.blue) >= 20) then Inc(differ);
+            end;
+        finally
+          up.Free;
+          down.Free;
+        end;
+        { The fill or the frame, not a stray pixel: a twentieth of the button at least. }
+        if differ < (64 * 30) div 20 then
+          bad := bad + Format('  %s/%s: %d pixels differ', [names[i], modeName, differ]) +
+            LineEnding;
+      end;
+  finally
+    ctl.Free;
+    form.Free;
+  end;
+  AssertEquals('themes in which a down speed button is painted as an up one:' + LineEnding + bad,
+    '', bad);
 end;
 
 initialization

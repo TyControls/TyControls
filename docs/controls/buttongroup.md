@@ -117,8 +117,8 @@ uses tyControls.ButtonGroup;
 > （唯一例外 `system.tycss` 没有 `:disabled`，但那是因为它**连 `TyButton:disabled` 都没写**，
 > 两者一致，非本控件特有。）
 >
-> **裸 `TyButtonGroup:selected` 仍未定义**——随库主题只给 `.ghost` 变体写了选中态。想让默认变体
-> 也有可见选中反馈，在自己的主题里补一条：
+> **默认变体的选中段也看得出来**：`TyButtonGroup:selected` 和 `TyButton:selected` 写在同一条规则里，
+> 是按钮按住时的样子，底色差得太少的主题另加强调色边框。默认主题里就是：
 >
 > ```css
 > TyButtonGroup:selected { background: var(--surface-active); border-color: var(--accent); }
