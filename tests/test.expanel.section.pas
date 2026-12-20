@@ -13,16 +13,27 @@ unit test.expanel.section;
 interface
 
 uses
+  {$IFDEF LCLWin32}Windows,{$ENDIF}   { first: every unit after it wins a name they share }
   Classes, SysUtils, Types, TypInfo, Graphics, Forms, Controls, LCLType, LMessages,
   fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.StyleModel,
-  tyControls.BuiltinThemes, tyControls.Panel, tyControls.ExPanel;
+  tyControls.BuiltinThemes, tyControls.Panel, tyControls.ExPanel, tyControls.Accordion;
 
 type
   TSectionProbe = class(TTyExPanel)
+  protected
+    procedure InvalidateBand(const ARect: TRect); override;
   public
     FakeFocus: Boolean;
     Pointer: TPoint;
+    { #620: whole repaints, the rects of the band repaints, and the layout requests that came
+      up from the children, since ResetCounts. }
+    NWhole, NAdjust: Integer;
+    Bands: array of TRect;
+    procedure ResetCounts;
+    procedure Invalidate; override;
+    procedure AdjustSize; override;
+    procedure PointerIn;
     function CurrentStates: TTyStateSet; override;
     function PointerPos: TPoint; override;
     procedure CallAlign;
@@ -49,6 +60,15 @@ type
   TTabChild = class(TCustomControl)
   public
     constructor Create(AOwner: TComponent); override;
+  end;
+
+  { #620: a control of the body, counting what reaches it. }
+  TBodyProbe = class(TTabChild)
+  protected
+    procedure Resize; override;
+  public
+    NInvalidate, NResize: Integer;
+    procedure Invalidate; override;
   end;
 
   { What a stacking container is to the panel, and a record of what the panel told it. }
@@ -117,6 +137,14 @@ type
     procedure TestHoverOnlyActionsShowWhileTheFocusIsInside;
     procedure TestThePointerOnTheActionsLightsTheHeader;
     procedure TestTheCaptionTakesTheRoomOfHiddenActions;
+    { #620: a change of the band's look repaints the band, and nothing is laid out for it }
+    procedure TestAHoverRepaintsTheBandAlone;
+    procedure TestTheFocusRepaintsTheBandAlone;
+    procedure TestActionsShownAlwaysAreLeftWhereTheyAre;
+    procedure TestAPanelWhoseOwnLookFollowsThePointerIsRepaintedWhole;
+    procedure TestTheBandShowsItsNewLookAtOnceInEveryLayout;
+    procedure TestTheBandShowsItsNewLookAtOnceInAnAccordion;
+    procedure TestTheWindowsOfTheBodyAreNotInvalidated;
     { keyboard }
     procedure TestSpaceAndEnterToggle;
     procedure TestLeftCollapsesAndRightExpands;
@@ -180,6 +208,37 @@ begin
 end;
 
 { TSectionProbe }
+
+procedure TSectionProbe.InvalidateBand(const ARect: TRect);
+begin
+  SetLength(Bands, Length(Bands) + 1);
+  Bands[High(Bands)] := ARect;
+  inherited InvalidateBand(ARect);
+end;
+
+procedure TSectionProbe.ResetCounts;
+begin
+  NWhole := 0;
+  NAdjust := 0;
+  Bands := nil;
+end;
+
+procedure TSectionProbe.Invalidate;
+begin
+  Inc(NWhole);
+  inherited Invalidate;
+end;
+
+procedure TSectionProbe.AdjustSize;
+begin
+  Inc(NAdjust);
+  inherited AdjustSize;
+end;
+
+procedure TSectionProbe.PointerIn;
+begin
+  MouseEnter;
+end;
 
 function TSectionProbe.CurrentStates: TTyStateSet;
 begin
@@ -323,6 +382,20 @@ constructor TTabChild.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   TabStop := True;
+end;
+
+{ TBodyProbe }
+
+procedure TBodyProbe.Resize;
+begin
+  Inc(NResize);
+  inherited Resize;
+end;
+
+procedure TBodyProbe.Invalidate;
+begin
+  Inc(NInvalidate);
+  inherited Invalidate;
 end;
 
 { THostProbe }
@@ -1013,6 +1086,344 @@ begin
   FPanel.ActionsVisibility := eavAlways;
   AssertEquals('and back', 26, act.Width);
 end;
+
+{ ---- #620: the band alone ---- }
+
+const
+  { Three colours apart: the body, the band at rest and the band hovered. }
+  CBand =
+    ':root { --expander-actions-pad: 3px; --expander-actions-gap: 5px; }' +
+    'TyExPanel { background: #FFFFFF; color: #000000; border-width: 0px; ' +
+    '  border-radius: 0px; padding: 0px; }' +
+    'TyExPanelHeader { color: #000000; background: #2040C0; }' +
+    'TyExPanelHeader:hover { background: #C04020; }';
+
+procedure CheckOnlyTheBand(ATest: TTestCase; const AWhat: string; APanel: TSectionProbe;
+  ABody: TBodyProbe);
+var
+  i: Integer;
+  hdr: TRect;
+begin
+  hdr := APanel.HeaderRect;
+  ATest.AssertEquals(AWhat + ': no whole repaint', 0, APanel.NWhole);
+  ATest.AssertTrue(AWhat + ': the band is repainted', Length(APanel.Bands) > 0);
+  for i := 0 to High(APanel.Bands) do
+    ATest.AssertTrue(AWhat + ': the header band and no more',
+      EqualRect(APanel.Bands[i], hdr));
+  ATest.AssertEquals(AWhat + ': nothing asked the form for a layout pass', 0, APanel.NAdjust);
+  if ABody <> nil then
+  begin
+    ATest.AssertEquals(AWhat + ': the body''s control is not invalidated', 0, ABody.NInvalidate);
+    ATest.AssertEquals(AWhat + ': nor resized', 0, ABody.NResize);
+  end;
+end;
+
+procedure TTyExPanelSectionTest.TestAHoverRepaintsTheBandAlone;
+var
+  act: TTyCustomExPanelActions;
+  kid: TTabChild;
+  body: TBodyProbe;
+begin
+  FCtl.LoadThemeCss(CBand);
+  act := FPanel.EnsureHeaderActions;
+  kid := NewChild(act, 20, 20);
+  body := TBodyProbe.Create(FForm);
+  body.Parent := FPanel;
+  body.SetBounds(0, 26, 200, 114);
+  FPanel.ActionsVisibility := eavHoverOrFocus;
+  FPanel.CallAlign;
+  AssertEquals('setup: hidden', 0, act.Width);
+  FPanel.ResetCounts;
+  body.NInvalidate := 0;
+  body.NResize := 0;
+  FPanel.Pointer := Point(60, 13);
+  FPanel.PointerIn;
+  FPanel.MoveTo(60, 13);
+  CheckOnlyTheBand(Self, 'onto the header', FPanel, body);
+  AssertEquals('the actions show at once', 26, act.Width);
+  AssertEquals('at the trailing end', 200, act.Left + act.Width);
+  AssertEquals('their row is laid out again: the button is a pad in', 3, kid.Left);
+  AssertEquals('the caption ends where they start', act.Left, FPanel.HeaderGeom.Caption.Right);
+  FPanel.ResetCounts;
+  FPanel.MoveTo(60, 80);
+  CheckOnlyTheBand(Self, 'onto the body', FPanel, body);
+  AssertEquals('the actions are gone at once', 0, act.Width);
+  AssertEquals('the caption runs to the end', 200, FPanel.HeaderGeom.Caption.Right);
+  FPanel.MoveTo(60, 13);
+  FPanel.ResetCounts;
+  FPanel.Pointer := Point(-1, -1);
+  FPanel.Leave;
+  CheckOnlyTheBand(Self, 'out of the panel', FPanel, body);
+  AssertEquals('gone', 0, act.Width);
+end;
+
+procedure TTyExPanelSectionTest.TestTheFocusRepaintsTheBandAlone;
+var
+  act: TTyCustomExPanelActions;
+  body: TBodyProbe;
+begin
+  FCtl.LoadThemeCss(CBand);
+  act := FPanel.EnsureHeaderActions;
+  NewChild(act, 20, 20);
+  body := TBodyProbe.Create(FForm);
+  body.Parent := FPanel;
+  body.SetBounds(0, 26, 200, 114);
+  FPanel.ActionsVisibility := eavHoverOrFocus;
+  FPanel.CallAlign;
+  FPanel.ResetCounts;
+  body.NInvalidate := 0;
+  body.NResize := 0;
+  FPanel.Enter;
+  CheckOnlyTheBand(Self, 'the focus came in', FPanel, body);
+  AssertEquals('the actions show', 26, act.Width);
+  FPanel.ResetCounts;
+  FPanel.Exit_;
+  CheckOnlyTheBand(Self, 'the focus left', FPanel, body);
+  AssertEquals('they hide', 0, act.Width);
+end;
+
+procedure TTyExPanelSectionTest.TestActionsShownAlwaysAreLeftWhereTheyAre;
+var
+  act: TTyCustomExPanelActions;
+  was: TRect;
+begin
+  FCtl.LoadThemeCss(CBand);
+  act := FPanel.EnsureHeaderActions;
+  NewChild(act, 20, 20);
+  FPanel.CallAlign;
+  was := act.BoundsRect;
+  FPanel.ResetCounts;
+  FPanel.Pointer := Point(60, 13);
+  FPanel.PointerIn;
+  FPanel.MoveTo(60, 13);
+  CheckOnlyTheBand(Self, 'eavAlways, onto the header', FPanel, nil);
+  AssertTrue('the area did not move', EqualRect(was, act.BoundsRect));
+  FPanel.ResetCounts;
+  FPanel.MoveTo(60, 80);
+  CheckOnlyTheBand(Self, 'eavAlways, onto the body', FPanel, nil);
+  AssertTrue('nor now', EqualRect(was, act.BoundsRect));
+end;
+
+procedure TTyExPanelSectionTest.TestAPanelWhoseOwnLookFollowsThePointerIsRepaintedWhole;
+begin
+  { the theme gives the panel itself a hover and a focus look: then the body changes too }
+  FCtl.LoadThemeCss(CBand + 'TyExPanel:hover { background: #E0FFE0; }' +
+    'TyExPanel:focus { border-color: #FF0000; border-width: 2px; }');
+  FPanel.Invalidate;   // what the panel is drawn from now
+  FPanel.ResetCounts;
+  FPanel.Pointer := Point(60, 13);
+  FPanel.PointerIn;
+  AssertTrue('the pointer came in: the whole panel', FPanel.NWhole > 0);
+  FPanel.ResetCounts;
+  FPanel.Pointer := Point(-1, -1);
+  FPanel.Leave;
+  AssertTrue('and went: the whole panel again', FPanel.NWhole > 0);
+  FPanel.ResetCounts;
+  FPanel.FakeFocus := True;
+  FPanel.Enter;
+  AssertTrue('focused: the whole panel', FPanel.NWhole > 0);
+end;
+
+procedure TTyExPanelSectionTest.TestTheBandShowsItsNewLookAtOnceInEveryLayout;
+var
+  act: TTyCustomExPanelActions;
+  shot: TBGRABitmap;
+  collapsed, trailing, rtl: Boolean;
+  what: string;
+
+  procedure CheckBand(const AStep: string; AR, AG, AB: Byte; AShowing: Boolean);
+  var
+    g: TTyExPanelHeaderGeom;
+    p: TBGRAPixel;
+    x: Integer;
+  begin
+    g := FPanel.HeaderGeom;
+    AssertTrue(what + AStep + ': the caption has room', g.Caption.Right > g.Caption.Left + 4);
+    FPanel.Shot(shot);
+    x := (g.Caption.Left + g.Caption.Right) div 2;
+    p := shot.GetPixel(x, 13);
+    AssertEquals(what + AStep + ': band red', AR, p.red);
+    AssertEquals(what + AStep + ': band green', AG, p.green);
+    AssertEquals(what + AStep + ': band blue', AB, p.blue);
+    if AShowing then
+    begin
+      AssertEquals(what + AStep + ': the actions show', 26, act.Width);
+      AssertTrue(what + AStep + ': where the header puts them',
+        EqualRect(act.BoundsRect, g.Actions));
+    end
+    else
+      AssertEquals(what + AStep + ': the actions are hidden', 0, act.Width);
+  end;
+
+begin
+  FCtl.LoadThemeCss(CBand);
+  act := FPanel.EnsureHeaderActions;
+  NewChild(act, 20, 20);
+  FPanel.ActionsVisibility := eavHoverOrFocus;
+  shot := TBGRABitmap.Create(200, 140);
+  try
+    for collapsed := False to True do
+      for trailing := False to True do
+        for rtl := False to True do
+        begin
+          what := Format('collapsed %s, chevron trailing %s, rtl %s: ',
+            [BoolToStr(collapsed, True), BoolToStr(trailing, True), BoolToStr(rtl, True)]);
+          FPanel.Collapsed := collapsed;
+          if trailing then FPanel.ChevronAlignment := taRightJustify
+          else FPanel.ChevronAlignment := taLeftJustify;
+          if rtl then FPanel.BiDiMode := bdRightToLeft else FPanel.BiDiMode := bdLeftToRight;
+          FPanel.Pointer := Point(-1, -1);
+          FPanel.Leave;
+          FPanel.CallAlign;
+          CheckBand('at rest', $20, $40, $C0, False);
+          FPanel.ResetCounts;
+          FPanel.Pointer := Point(100, 13);
+          FPanel.PointerIn;
+          FPanel.MoveTo(100, 13);
+          CheckOnlyTheBand(Self, what + 'hovered', FPanel, nil);
+          CheckBand('hovered', $C0, $40, $20, True);
+          FPanel.ResetCounts;
+          FPanel.Pointer := Point(-1, -1);
+          FPanel.Leave;
+          CheckOnlyTheBand(Self, what + 'left', FPanel, nil);
+          CheckBand('left', $20, $40, $C0, False);
+        end;
+  finally
+    shot.Free;
+  end;
+end;
+
+type
+  TAccHost = class(TTyAccordion)
+  public
+    procedure Lay;
+  end;
+
+procedure TAccHost.Lay;
+var
+  r: TRect;
+begin
+  r := ClientRect;
+  AlignControls(nil, r);
+end;
+
+procedure TTyExPanelSectionTest.TestTheBandShowsItsNewLookAtOnceInAnAccordion;
+var
+  acc: TAccHost;
+  a, b: TSectionProbe;
+  act: TTyCustomExPanelActions;
+  body: TBodyProbe;
+  shot: TBGRABitmap;
+  bTop: Integer;
+begin
+  FCtl.LoadThemeCss(CBand);
+  FPanel.Parent := nil;
+  acc := TAccHost.Create(FForm);
+  acc.Parent := FForm;
+  acc.Controller := FCtl;
+  acc.Font.PixelsPerInch := 96;
+  acc.SetBounds(0, 0, 200, 300);
+  a := NewPanel(acc);
+  b := NewPanel(acc);
+  act := a.EnsureHeaderActions;
+  NewChild(act, 20, 20);
+  a.ActionsVisibility := eavHoverOrFocus;
+  body := TBodyProbe.Create(FForm);
+  body.Parent := a;
+  body.SetBounds(0, 26, 200, 50);
+  acc.Lay;
+  a.CallAlign;
+  bTop := b.Top;
+  a.ResetCounts;
+  body.NInvalidate := 0;
+  body.NResize := 0;
+  a.Pointer := Point(60, 13);
+  a.PointerIn;
+  a.MoveTo(60, 13);
+  CheckOnlyTheBand(Self, 'a section of an accordion, hovered', a, body);
+  AssertEquals('the actions show', 26, act.Width);
+  AssertEquals('the other section stays where it was', bTop, b.Top);
+  shot := TBGRABitmap.Create(a.Width, a.Height);
+  try
+    a.Shot(shot);
+    AssertEquals('the band is hovered', $C0, shot.GetPixel(100, 13).red);
+    a.ResetCounts;
+    a.Pointer := Point(-1, -1);
+    a.Leave;
+    CheckOnlyTheBand(Self, 'and left', a, body);
+    a.Shot(shot);
+    AssertEquals('the band is at rest', $20, shot.GetPixel(100, 13).red);
+    AssertEquals('the actions are hidden', 0, act.Width);
+  finally
+    shot.Free;
+  end;
+end;
+
+procedure TTyExPanelSectionTest.TestTheWindowsOfTheBodyAreNotInvalidated;
+{$IFDEF LCLWin32}
+var
+  act: TTyCustomExPanelActions;
+  body: TBodyProbe;
+  r: TRect;
+
+  procedure Settle;
+  begin
+    Windows.RedrawWindow(FForm.Handle, nil, 0, RDW_VALIDATE or RDW_ALLCHILDREN);
+  end;
+
+begin
+  { Asked of the window system itself: on Win32 LCL's InvalidateRect invalidates the child
+    windows too, so a whole repaint of the panel reached every window in its body. }
+  FCtl.LoadThemeCss(CBand);
+  act := FPanel.EnsureHeaderActions;
+  NewChild(act, 20, 20);
+  FPanel.ActionsVisibility := eavHoverOrFocus;
+  body := TBodyProbe.Create(FForm);
+  body.Parent := FPanel;
+  body.SetBounds(0, 26, 200, 114);
+  FForm.HandleNeeded;
+  FPanel.HandleNeeded;
+  act.HandleNeeded;
+  body.HandleNeeded;
+  FPanel.CallAlign;
+  { A hidden window keeps no update region: shown, far off the screen and not activated. }
+  Windows.SetWindowPos(FForm.Handle, 0, -6000, -6000, 0, 0,
+    SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  Windows.ShowWindow(FPanel.Handle, SW_SHOWNA);
+  Windows.ShowWindow(act.Handle, SW_SHOWNA);
+  Windows.ShowWindow(body.Handle, SW_SHOWNA);
+  Settle;
+  AssertTrue('setup: nothing to paint in the body',
+    not Windows.GetUpdateRect(body.Handle, @r, False));
+  FPanel.ResetCounts;
+  FPanel.Pointer := Point(60, 13);
+  FPanel.PointerIn;
+  FPanel.MoveTo(60, 13);
+  AssertEquals('the actions show', 26, act.Width);
+  Windows.GetClientRect(act.Handle, @r);
+  AssertEquals('and their window has that width too', 26, r.Right - r.Left);
+  AssertEquals('hovered: no whole repaint', 0, FPanel.NWhole);
+  AssertFalse('hovered: the body''s window has nothing to paint',
+    Windows.GetUpdateRect(body.Handle, @r, False));
+  AssertTrue('the panel has', Windows.GetUpdateRect(FPanel.Handle, @r, False));
+  AssertTrue('in its header band only', r.Bottom <= FPanel.HeaderRect.Bottom);
+  Settle;
+  FPanel.ResetCounts;
+  FPanel.MoveTo(60, 80);
+  FPanel.Pointer := Point(-1, -1);
+  FPanel.Leave;
+  AssertEquals('the actions are hidden', 0, act.Width);
+  AssertEquals('left: no whole repaint', 0, FPanel.NWhole);
+  AssertFalse('left: the body''s window has nothing to paint',
+    Windows.GetUpdateRect(body.Handle, @r, False));
+  AssertTrue('the panel has', Windows.GetUpdateRect(FPanel.Handle, @r, False));
+  AssertTrue('in its header band only', r.Bottom <= FPanel.HeaderRect.Bottom);
+end;
+{$ELSE}
+begin
+  Ignore('asks the Win32 window system for the update regions');
+end;
+{$ENDIF}
 
 { ---- keyboard ---- }
 

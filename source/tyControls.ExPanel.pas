@@ -93,6 +93,11 @@ type
   TTyCustomExPanelActions = class(TTyCustomControl)
   private
     FInLayout: Boolean;
+    FPlacingQuietly: Boolean;
+    { #620: put at AR (the panel's client coordinates) by the header alone, when only whether
+      it shows changed: its own row is laid out again and both go to the window system, but
+      nothing above it is -- no layout pass of the form, no realign of the panel's body. }
+    procedure PlaceQuietly(const AR: TRect);
     function OwnPPI: Integer;
     function HasVisibleChild: Boolean;
     function MetricPx(const AName: string; ADefault, APPI: Integer): Integer;
@@ -203,6 +208,10 @@ type
     FPlacingActions: Boolean;
     FImageRef: TTyImageRef;        // #480: the header's icon (Images, ImageName, ImageIndex)
     FChevronAlignment: TLeftRight; // #480: which end of the header the chevron is at
+    { #620: the panel's own style as of its last whole repaint: a change of state that leaves
+      it as it is changes the header band alone. }
+    FSurface: TTyStyleSet;
+    FSurfaceKnown: Boolean;
     function GetImages: TCustomImageList;
     procedure SetImages(AValue: TCustomImageList);
     function GetImageName: string;
@@ -222,6 +231,10 @@ type
       against and where the action area is put. }
     function HeaderGeomAt(const AClient: TRect; APPI: Integer): TTyExPanelHeaderGeom;
     procedure SetHeaderHover(AValue: Boolean);
+    { #620: the pointer or the focus came or went, and with it maybe the band's look and,
+      with eavHoverOrFocus, the action area (AWasShowing: whether it showed before). The area
+      is placed again on its own and the band repainted; the body is left alone. }
+    procedure HeaderStateChanged(AWasShowing: Boolean);
     { A child's enter and leave come up to the parent (TControl.CMMouseEnter): the pointer
       on the action area is on the header. }
     procedure CMMouseEnter(var Message: TLMessage); message CM_MOUSEENTER;
@@ -267,6 +280,13 @@ type
     procedure UserToggle; virtual;
     procedure DoEnter; override;
     procedure DoExit; override;
+    { #620: the pointer came, went, pressed or let go, or the focus moved: the whole panel is
+      repainted only when its own style changed with it, otherwise its header band. }
+    procedure PointerStateChanged; override;
+    { #620: repaints ARect of the panel (client coordinates, the header band) and the action
+      area on it, and nothing else: not the body, and not the windows of the controls there.
+      Virtual so that a test sees what was asked for. }
+    procedure InvalidateBand(const ARect: TRect); virtual;
     { Where the pointer is, in client coordinates: asked when the pointer leaves the panel
       or its action area, to tell "onto the buttons" from "away". }
     function PointerPos: TPoint; virtual;
@@ -491,7 +511,45 @@ function TyExPanelHeightAt(ACollapsedH, AExpandedH: Integer; t: Single): Integer
 implementation
 
 uses
-  Forms;
+  Forms, LCLIntf;
+
+{ #620: the same style, in every field: what the panel's look is drawn from. Text and font
+  are compared too, though the body draws none -- an extra repaint is cheap, a missing one is
+  a stale picture. }
+function TySameStyleSet(const A, B: TTyStyleSet): Boolean;
+
+  function SameFill(const F, G: TTyFill): Boolean;
+  var
+    i: Integer;
+  begin
+    Result := (F.Kind = G.Kind) and (F.Color = G.Color) and (F.GradFrom = G.GradFrom)
+      and (F.GradTo = G.GradTo) and (F.GradAngleDeg = G.GradAngleDeg)
+      and (F.ImagePath = G.ImagePath) and EqualRect(F.SliceInsets, G.SliceInsets)
+      and (F.SliceRepeat = G.SliceRepeat) and (F.ImageMode = G.ImageMode)
+      and (F.Blur = G.Blur) and (F.GlassBlur = G.GlassBlur) and (F.GlassTint = G.GlassTint)
+      and (Length(F.GradStops) = Length(G.GradStops));
+    if not Result then Exit;
+    for i := 0 to High(F.GradStops) do
+      if (F.GradStops[i].Color <> G.GradStops[i].Color)
+         or (F.GradStops[i].Pos <> G.GradStops[i].Pos) then Exit(False);
+  end;
+
+begin
+  Result := (A.Present = B.Present) and SameFill(A.Background, B.Background)
+    and (A.BackgroundUnderTitlebar = B.BackgroundUnderTitlebar)
+    and (A.WindowShadow = B.WindowShadow) and (A.WindowFrame = B.WindowFrame)
+    and (A.TextColor = B.TextColor) and (A.BorderColor = B.BorderColor)
+    and (A.BorderWidth = B.BorderWidth) and (A.BorderStyle = B.BorderStyle)
+    and (A.RenderStyle = B.RenderStyle) and (A.BorderRadius = B.BorderRadius)
+    and (A.Radius.TL = B.Radius.TL) and (A.Radius.TR = B.Radius.TR)
+    and (A.Radius.BR = B.Radius.BR) and (A.Radius.BL = B.Radius.BL)
+    and EqualRect(A.Padding, B.Padding) and (A.FontName = B.FontName)
+    and (A.FontSize = B.FontSize) and (A.FontWeight = B.FontWeight)
+    and (A.Opacity = B.Opacity) and (A.ShadowColor = B.ShadowColor)
+    and (A.ShadowBlur = B.ShadowBlur) and (A.ShadowOffset.X = B.ShadowOffset.X)
+    and (A.ShadowOffset.Y = B.ShadowOffset.Y) and (A.OutlineColor = B.OutlineColor)
+    and (A.OutlineWidth = B.OutlineWidth) and (A.OutlineOffset = B.OutlineOffset);
+end;
 
 { ---- pure geometry ---- }
 
@@ -787,12 +845,34 @@ end;
 
 procedure TTyCustomExPanelActions.AdjustSize;
 begin
+  { Placed by the header itself (PlaceQuietly): the header has made its room already, and
+    going on up would run a layout pass of the whole form for one width. }
+  if FPlacingQuietly then Exit;
   inherited AdjustSize;
   { A child added, removed, shown, hidden or resized ends here (TControl.AdjustSize goes up
     to the parent): the header gives the area its new width and the caption what is left. }
   if (Parent is TTyCustomExPanel)
      and ([csDestroying, csLoading] * Parent.ComponentState = []) then
     TTyCustomExPanel(Parent).HeaderActionsChanged;
+end;
+
+procedure TTyCustomExPanelActions.PlaceQuietly(const AR: TRect);
+var
+  r: TRect;
+begin
+  FPlacingQuietly := True;
+  try
+    { LCL's SetBounds ends in AdjustSize, which goes up to the form; this one stops here (see
+      AdjustSize). The children's own SetBounds below end there as well. }
+    SetBounds(AR.Left, AR.Top, AR.Right - AR.Left, AR.Bottom - AR.Top);
+    r := Rect(0, 0, Width, Height);
+    AlignControls(nil, r);
+    { What the form's layout pass would have done last: the new bounds to the window system.
+      Inside the guard: the size message that comes back ends in AdjustSize too. }
+    RealizeBoundsRecursive;
+  finally
+    FPlacingQuietly := False;
+  end;
 end;
 
 procedure TTyCustomExPanelActions.AlignControls(AControl: TControl;
@@ -1301,11 +1381,58 @@ begin
 end;
 
 procedure TTyCustomExPanel.SetHeaderHover(AValue: Boolean);
+var
+  was: Boolean;
 begin
   if FHeaderHover = AValue then Exit;
+  was := ActionsShowing;
   FHeaderHover := AValue;
   // Hover-only actions come and go with it, and the band's ':hover' repaints.
-  HeaderActionsChanged;
+  HeaderStateChanged(was);
+end;
+
+procedure TTyCustomExPanel.HeaderStateChanged(AWasShowing: Boolean);
+var
+  act: TTyCustomExPanelActions;
+begin
+  if [csDestroying, csLoading] * ComponentState <> [] then Exit;
+  { Nothing about the header's room changed but whether the area shows: the same box
+    HeaderActionsChanged would give it, without the layout pass of the whole form that a
+    plain SetBounds sets off. A hidden area still keeps its place at no width, so the focus
+    can be tabbed into it -- which shows it. }
+  act := HeaderActions;
+  if (act <> nil) and (ActionsShowing <> AWasShowing) and not FPlacingActions then
+  begin
+    FPlacingActions := True;
+    try
+      act.PlaceQuietly(HeaderGeom.Actions);
+    finally
+      FPlacingActions := False;
+    end;
+  end;
+  InvalidateBand(HeaderRect);   // its ':hover' / ':focus', and the caption ends elsewhere
+end;
+
+procedure TTyCustomExPanel.PointerStateChanged;
+begin
+  { inherited would repaint the whole panel, and on Win32 every window in its body with it
+    (LCL's InvalidateRect there invalidates the children too). }
+  if FSurfaceKnown and TySameStyleSet(CurrentStyle, FSurface) then
+    InvalidateBand(HeaderRect)
+  else
+    Invalidate;
+end;
+
+procedure TTyCustomExPanel.InvalidateBand(const ARect: TRect);
+var
+  act: TTyCustomExPanelActions;
+begin
+  if not HandleAllocated or ([csDestroying, csLoading] * ComponentState <> []) then Exit;
+  LCLIntf.InvalidateRect(Handle, @ARect, False);
+  { The action area draws its stretch of the band, and a child window is not repainted with
+    its parent everywhere. }
+  act := HeaderActions;
+  if (act <> nil) and act.HandleAllocated then act.Invalidate;
 end;
 
 function TTyCustomExPanel.HeaderHot: Boolean;
@@ -1314,17 +1441,23 @@ begin
 end;
 
 procedure TTyCustomExPanel.DoEnter;
+var
+  was: Boolean;
 begin
+  was := ActionsShowing;
   FFocusInside := True;
   inherited DoEnter;
-  HeaderActionsChanged;
+  HeaderStateChanged(was);
 end;
 
 procedure TTyCustomExPanel.DoExit;
+var
+  was: Boolean;
 begin
+  was := ActionsShowing;
   FFocusInside := False;
   inherited DoExit;
-  HeaderActionsChanged;
+  HeaderStateChanged(was);
 end;
 
 procedure TTyCustomExPanel.UserToggle;
@@ -1508,6 +1641,9 @@ begin
     child window does not repaint with its parent. Every change of the band ends in an
     Invalidate, so this is the one place that misses none of them. }
   if csDestroying in ComponentState then Exit;
+  { #620: what the whole panel is now drawn from, for PointerStateChanged to compare with. }
+  FSurfaceKnown := not (csLoading in ComponentState);
+  if FSurfaceKnown then FSurface := CurrentStyle;
   act := HeaderActions;
   if (act <> nil) and act.HandleAllocated then act.Invalidate;
 end;
