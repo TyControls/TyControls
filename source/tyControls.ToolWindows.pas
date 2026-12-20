@@ -185,6 +185,8 @@ type
     { 标签行区域里的提示问栏(HeaderHint);区域外走继承。**不改**窗口的 ShowHint(spec §3.6):
       LCL 只把 CM_HINTSHOW 发给 ShowHint 为真的那一级控件。 }
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
+    { 焦点进到本窗口里(从栏本身或栏外):告诉所在的栏,它记着的键盘焦点项作废(#618)。 }
+    procedure CMEnter(var Message: TLMessage); message CM_ENTER;
     { 设计期(spec §3.6 / §7.4):标签行区域让位给栏 —— 答 1,设计器跳过本窗口、落到栏上,
       栏的 CM_DESIGNHITTEST 在栏坐标里认标签。别处、翻不了坐标时答 0(「在我身上」,也是
       没有这个处理器时 TControl 的答案)。写法照 TTyShape.CMMaskHitTest。本窗口的
@@ -1425,6 +1427,13 @@ type
     function DefaultStop(const AStops: TTyToolWindowStripStops): TTyToolWindowStripStop;
     { 写焦点项并重画(不检查它是不是一站)。 }
     procedure SetKeyStop(const AStop: TTyToolWindowStripStop);
+    { 焦点进到某一页里(那一页收到 CM_ENTER;栏自己收不到,它一直在焦点链上):记着的焦点项
+      作废,下次栏本身拿到焦点(WMSetFocus)时重新落在当前页的图标上(#618)。 }
+    procedure ContentTookFocus;
+    { 栏本身得到 / 失去键盘焦点。焦点在栏和它自己的正文之间来回时 LCL 不发 CM_ENTER /
+      CM_EXIT(DoEnter / DoExit 不跑),这两条是那条边界上唯一的信号(#618)。 }
+    procedure WMSetFocus(var Message: TLMSetFocus); message LM_SETFOCUS;
+    procedure WMKillFocus(var Message: TLMKillFocus); message LM_KILLFOCUS;
     { 那一站在栏上的格子。 }
     function StopRect(const AStop: TTyToolWindowStripStop): TRect;
     { 在焦点项上「右键」:按那一格的中心走 DoContextPopup(设 ContextWindow / ContextCommand、
@@ -3143,6 +3152,17 @@ end;
 procedure TTyCustomToolWindow.StartLclAutoDrag;
 begin
   inherited BeginAutoDrag;
+end;
+
+procedure TTyCustomToolWindow.CMEnter(var Message: TLMessage);
+var
+  host: TTyCustomToolWindowBar;
+begin
+  { 焦点从栏本身进到这里时栏收不到 CM_EXIT(customform.inc 的 SendEnterExitLoop 只给不包含
+    新焦点的那几级发),这一声是栏唯一知道的时候。 }
+  host := GetBar;
+  if host <> nil then host.ContentTookFocus;
+  inherited;
 end;
 
 procedure TTyCustomToolWindow.CMHintShow(var Message: TLMessage);
@@ -6303,8 +6323,9 @@ begin
     if HostsTabRow then RowDown(TabRowHost, Button, Shift, X, Y);
     Exit;
   end;
-  { 键盘的焦点项跟着按下的那一项走(栏拿着焦点时才看得见;TabStop 开着的话,继承的 MouseDown
-    刚把焦点拿过来、落在默认的那一站上)。按在不是一站的东西上(禁用的)不动。 }
+  { 键盘的焦点项跟着按下的那一项走 —— 只在栏本身拿着焦点时(TabStop 开着的话,继承的
+    MouseDown 刚把焦点拿过来、落在默认的那一站上)。没拿着时不碰它:焦点在正文里点了命令项,
+    之后焦点回到栏本身时得落在当前页的图标上(#618)。按在不是一站的东西上(禁用的)不动。 }
   stop := Default(TTyToolWindowStripStop);
   case part of
     twbpItem:
@@ -6319,7 +6340,7 @@ begin
         stop.Command := FCommands[idx];
       end;
   end;
-  if stop.Kind <> twskNone then FocusStop(stop);
+  if (stop.Kind <> twskNone) and StripHasFocus then FocusStop(stop);
   if part in [twbpItem, twbpOverflow] then
   begin
     { 按下只武装,什么都不激活(spec §9.3「为什么松开才切」)。多击的按下照常武装
@@ -8469,8 +8490,8 @@ end;
 
 procedure TTyCustomToolWindowBar.DoEnter;
 begin
-  { 每次进来都落在当前页的图标上(没有就第一站),不记上一次停在哪;鼠标点进来的,MouseDown
-    接着把它挪到按下的那一项。 }
+  { 每次从栏外进来都落在当前页的图标上(没有就第一站),不记上一次停在哪;鼠标点进来的,
+    MouseDown 接着把它挪到按下的那一项。从自己的正文回来的不走这里,见 WMSetFocus。 }
   FKeyStop := DefaultStop(StripStops);
   inherited DoEnter;
 end;
@@ -8480,6 +8501,31 @@ begin
   { 按着的键跟着焦点走了,松开不会再到这里。 }
   FKeyArmed := 0;
   inherited DoExit;
+end;
+
+procedure TTyCustomToolWindowBar.ContentTookFocus;
+begin
+  FKeyStop := Default(TTyToolWindowStripStop);
+end;
+
+procedure TTyCustomToolWindowBar.WMSetFocus(var Message: TLMSetFocus);
+begin
+  inherited;
+  { LCL 在 WndProc 里先 SetFocusedControl(从栏外进来的,DoEnter 刚落过点),再分派到这里。
+    从自己的正文回来的没有 DoEnter,而焦点进正文那一刻焦点项已经作废(ContentTookFocus):
+    在这里落到当前页的图标上。切到别的程序再切回来、模态窗口关掉回来,焦点没在别处停过,
+    焦点项照旧停在原来那一站。 }
+  if FKeyStop.Kind = twskNone then FKeyStop := DefaultStop(StripStops);
+  { 焦点环只在栏本身拿着焦点时画;从正文回来没有 DoEnter 那一次重画。 }
+  if not (csDestroying in ComponentState) then Invalidate;
+end;
+
+procedure TTyCustomToolWindowBar.WMKillFocus(var Message: TLMKillFocus);
+begin
+  { 焦点去了哪儿(栏外、栏自己的正文、别的程序)都一样:按着的键的松开不会再到这里。 }
+  FKeyArmed := 0;
+  inherited;
+  if not (csDestroying in ComponentState) then Invalidate;
 end;
 
 { --- TTyToolWindowGesture ------------------------------------------------------ }

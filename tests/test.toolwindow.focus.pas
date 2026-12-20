@@ -88,9 +88,27 @@ type
       点图标把焦点拿过来,方向键 / Enter / 菜单键被栏吃掉(CN_KEYDOWN / CN_KEYUP 答 1),
       焦点留在栏上。 }
     procedure TestTheStripTakesTheFocusOnlyAsATabStopAndEatsItsKeys;
+    { #618:焦点从栏自己的内容回到栏本身(LCL 不发 CM_ENTER),焦点项照样是当前页的图标,
+      焦点环重画;焦点从栏进到内容里(LCL 不发 CM_EXIT),按着的键作废。 }
+    procedure TestTheStopIsTheActiveIconWhenTheFocusComesBackFromTheContent;
+    procedure TestAKeyHeldWhenTheFocusGoesIntoTheContentIsDropped;
   end;
 
 implementation
+
+type
+  { 夹具的栏:只多数一个「整栏 Invalidate 几次」,别的都是 TTyToolWindowBar 本身。 }
+  TFocusCountBar = class(TTyToolWindowBar)
+  public
+    Invalidates: Integer;
+    procedure Invalidate; override;
+  end;
+
+procedure TFocusCountBar.Invalidate;
+begin
+  Inc(Invalidates);
+  inherited Invalidate;
+end;
 
 var
   ToolWindowWidgetSetReady: Boolean = False;
@@ -136,7 +154,7 @@ begin
   FCtl := TTyStyleController.Create(FForm);
   FBefore := NewEditIn(FForm, 8);
   FBefore.Left := 300;
-  FBar := TTyToolWindowBar.Create(FForm);
+  FBar := TFocusCountBar.Create(FForm);
   FBar.Parent := FForm;
   FBar.Controller := FCtl;
   FWin := TTyToolWindow.Create(FForm);
@@ -648,6 +666,76 @@ begin
   AssertTrue('焦点项是按下的那个图标', FBar.FocusedStop.Window = TTyCustomToolWindow(FWin2));
   FBar.Perform(LM_LBUTTONUP, 0, Coords(p));
   AssertNothingRaised('TabStop 开着点图标');
+end;
+
+procedure TTyToolWindowFocusTests.TestTheStopIsTheActiveIconWhenTheFocusComesBackFromTheContent;
+var
+  bar: TFocusCountBar;
+begin
+  bar := FBar as TFocusCountBar;
+  FBar.TabStop := True;
+  FBar.TabOrder := FBefore.TabOrder + 1;
+  { #618 的步骤:A 是当前页,让栏拿到焦点。 }
+  FBar.SetFocus;
+  AssertTrue('前提:栏拿着焦点', FForm.ActiveControl = TWinControl(FBar));
+  AssertTrue('前提:焦点项在 A 的图标上', FBar.FocusedStop.Window = TTyCustomToolWindow(FWin));
+  { 代码里把当前页换成 B,焦点放进 B 的正文。 }
+  FBar.ActiveWindow := FWin2;
+  bar.Invalidates := 0;
+  FEdit2.SetFocus;
+  AssertSame('前提:焦点在 B 的正文里', FEdit2, FForm.ActiveControl);
+  { 焦点离开栏本身:环得收掉,栏要重画。 }
+  AssertTrue('焦点进到正文里:栏重画(收掉焦点环)', bar.Invalidates > 0);
+  { 调栏的 SetFocus:焦点从正文回到栏本身,LCL 不发 CM_ENTER。 }
+  bar.Invalidates := 0;
+  FBar.SetFocus;
+  AssertNothingRaised('SetFocus');
+  AssertTrue('前提:焦点回到栏本身', FForm.ActiveControl = TWinControl(FBar));
+  AssertTrue('焦点项在 B 的图标上,不是上一次的 A',
+    FBar.FocusedStop.Window = TTyCustomToolWindow(FWin2));
+  AssertTrue('焦点环画在那里:栏重画了', bar.Invalidates > 0);
+  { Shift+Tab 那一路:当前页换回 A(焦点在栏上,切页不挪它),焦点进 A 的正文,再 Shift+Tab。 }
+  FBar.ActiveWindow := FWin;
+  AssertTrue('前提:焦点还在栏上', FForm.ActiveControl = TWinControl(FBar));
+  FEdit.SetFocus;
+  AssertSame('前提:焦点在 A 的正文里', FEdit, FForm.ActiveControl);
+  FForm.SelectNext(FEdit, False, True);
+  AssertNothingRaised('Shift+Tab');
+  AssertTrue('前提:Shift+Tab 回到栏本身', FForm.ActiveControl = TWinControl(FBar));
+  AssertTrue('Shift+Tab 回来:焦点项在 A 的图标上',
+    FBar.FocusedStop.Window = TTyCustomToolWindow(FWin));
+  { 回来时落的点是那一刻的当前页图标,之后同从栏外进来一样:栏拿着焦点时代码切页,焦点项不跟。 }
+  FBar.ActiveWindow := FWin2;
+  AssertTrue('前提:焦点还在栏上', FForm.ActiveControl = TWinControl(FBar));
+  AssertTrue('栏拿着焦点时代码切页:焦点项留在原来那一项',
+    FBar.FocusedStop.Window = TTyCustomToolWindow(FWin));
+  { 焦点没在别处停过就回来(切到别的程序再切回来、模态窗口关掉):焦点项照旧。 }
+  AssertTrue('前提:Down 被吃掉', FBar.Perform(CN_KEYDOWN, VK_DOWN, 0) <> 0);
+  AssertTrue('前提:焦点项挪到 B 的图标', FBar.FocusedStop.Window = TTyCustomToolWindow(FWin2));
+  FBar.ActiveWindow := FWin;
+  FBar.Perform(LM_KILLFOCUS, 0, 0);
+  FBar.Perform(LM_SETFOCUS, 0, 0);
+  AssertNothingRaised('失焦再得焦');
+  AssertTrue('焦点没去过别处:焦点项还是 B 的图标,不回到当前页',
+    FBar.FocusedStop.Window = TTyCustomToolWindow(FWin2));
+end;
+
+procedure TTyToolWindowFocusTests.TestAKeyHeldWhenTheFocusGoesIntoTheContentIsDropped;
+begin
+  FBar.TabStop := True;
+  FBar.SetFocus;
+  AssertTrue('前提:栏拿着焦点', FForm.ActiveControl = TWinControl(FBar));
+  AssertTrue('前提:焦点项是当前页的图标', FBar.FocusedStop.Window = TTyCustomToolWindow(FWin));
+  AssertTrue('前提:Enter 按下被吃掉(武装)', FBar.Perform(CN_KEYDOWN, VK_RETURN, 0) <> 0);
+  { 焦点进到当前页的正文里(LCL 不发 CM_EXIT),再回来。 }
+  FEdit.SetFocus;
+  AssertSame('前提:焦点在正文里', FEdit, FForm.ActiveControl);
+  FBar.SetFocus;
+  AssertTrue('前提:焦点回到栏本身', FForm.ActiveControl = TWinControl(FBar));
+  AssertTrue('那一下按下作废:松开不归栏管', FBar.Perform(CN_KEYUP, VK_RETURN, 0) = 0);
+  AssertNothingRaised('松开 Enter');
+  AssertFalse('也没有去点当前页的图标(收起)', FBar.Collapsed);
+  AssertSame('当前页没动', TTyCustomToolWindow(FWin), FBar.ActiveWindow);
 end;
 
 initialization

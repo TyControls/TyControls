@@ -52,6 +52,7 @@ type
     procedure TestTheFocusedItemPaintsItsFocusRingOnlyWhileTheBarHasTheFocus;
     procedure TestTheFocusRingShowsInABuiltinSkinToo;
     procedure TestAPressMovesTheKeyboardItemToThePressedOne;
+    procedure TestAPressWhileTheBarDoesNotHoldTheFocusLeavesTheKeyboardItemAlone;
     procedure TestLeavingWhileAKeyIsHeldDropsIt;
     procedure TestAStopThatGoesAwayFallsBackToTheDefault;
     procedure TestFocusStopAndActivateStopRejectWhatIsNotAStop;
@@ -668,6 +669,22 @@ begin
   AssertEquals('按在窗口图标上:跟过去', 'w0', Here);
   FBar.CallMouseUp(p.X, p.Y);
   AssertSame('前提:c0 没被这些按下点到', c0, FBar.Commands[0]);
+end;
+
+procedure TTyToolWindowKeyboardTests.TestAPressWhileTheBarDoesNotHoldTheFocusLeavesTheKeyboardItemAlone;
+var
+  p: TPoint;
+begin
+  { #618:焦点在栏的正文里时点了命令项(不挪焦点),之后焦点从正文回到栏本身 —— 那时焦点项得是
+    当前页的图标,不是那次按下留下的命令项。栏没拿着焦点时,按下不碰焦点项。 }
+  NewWindow;
+  NewWindow;
+  NewCommand('Manage');
+  AssertFalse('前提:栏没拿着焦点', FBar.FakeFocus);
+  p := FBar.CommandRect(0).CenterPoint;
+  FBar.CallMouseDown(p.X, p.Y);
+  FBar.CallMouseUp(p.X, p.Y);
+  AssertEquals('焦点项还是当前页的图标', 'w1', Here);
 end;
 
 procedure TTyToolWindowKeyboardTests.TestLeavingWhileAKeyIsHeldDropsIt;
