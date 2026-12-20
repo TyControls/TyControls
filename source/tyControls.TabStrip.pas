@@ -116,6 +116,12 @@ type
     FImages: TCustomImageList;
     FImagesWidth: Integer;
     FOnGetImageIndex: TTyTabGetImageIndexEvent;
+    { #616. FLayoutHold > 0 while RenderTo runs: the layout it built is reused by the rest of
+      that paint instead of being built again per tab. FLayoutPPI is the PPI the arrays were
+      last built at, 0 while a build is under way or before the paint's first one. See
+      RebuildLayout. }
+    FLayoutHold: Integer;
+    FLayoutPPI: Integer;
 
     { Drag-reorder gesture state. FDragTab is the collection index of the tab a
       press armed as a drag candidate (-1 = none). FDragStartMain is the device-px
@@ -163,6 +169,9 @@ type
     function  IconPx(APPI: Integer): Integer;
     function  TabCaptionWidth(const ACaption: string;
                               const AStyle: TTyStyleSet; APPI: Integer): Integer;
+    { HeaderRectShifted without laying the strip out again: for a scan that has just called
+      RebuildLayout and runs no outside code before it is done with the rects. }
+    function  ShiftedHeaderOf(AIndex: Integer): TRect;
     { Half-open point-in-rect, spelled out rather than borrowed from Types.PtInRect so the
       [Left,Right) x [Top,Bottom) convention every hit test in this unit already uses is
       visible at the one place it is now shared from. }
@@ -979,23 +988,38 @@ begin
     Result := '';
 end;
 
-{ Measure the rendered caption width using a scratch TBitmap canvas so CJK and
-  variable-width fonts are handled correctly (same pattern as TTyGroupBox). }
+{ Measure the rendered caption width on an LCL canvas so CJK and variable-width fonts are
+  handled correctly (same pattern as TTyGroupBox).
+
+  #616: through the library's caption memo (TyMeasureTextBlock), which keys every input the
+  width depends on -- the caption, the effective font name and size, the weight, the PPI --
+  so a layout with nothing changed costs no measurement at all, and anything that did change
+  is a different key and is measured. A caption without line breaks is one line, and the
+  block's width is then exactly this canvas's TextWidth of it, on a canvas configured the same
+  way. A caption WITH breaks keeps the one-string measurement it always had (the block would
+  take the widest line instead); it is rare, and not worth a second memo. }
 function TTyCustomTabStrip.TabCaptionWidth(const ACaption: string;
   const AStyle: TTyStyleSet; APPI: Integer): Integer;
 var
   MeasBmp: TBitmap;
+  H: Integer;
 begin
-  MeasBmp := TBitmap.Create;
-  try
-    MeasBmp.SetSize(1, 1);
+  if (Pos(#10, ACaption) = 0) and (Pos(#13, ACaption) = 0) then
     // The weight too: the caption is DRAWN with TabStyle.FontWeight, and a bold caption
     // measured as regular makes a tab narrower than its own ink.
-    TyConfigureMeasureFont(MeasBmp.Canvas, AStyle.FontName, ResolveFontSize(AStyle),
-      AStyle.FontWeight, APPI);
-    Result := MeasBmp.Canvas.TextWidth(ACaption);
-  finally
-    MeasBmp.Free;
+    TyMeasureTextBlock(ACaption, AStyle.FontName, ResolveFontSize(AStyle),
+      AStyle.FontWeight, APPI, 0, 0, Result, H)
+  else
+  begin
+    MeasBmp := TBitmap.Create;
+    try
+      MeasBmp.SetSize(1, 1);
+      TyConfigureMeasureFont(MeasBmp.Canvas, AStyle.FontName, ResolveFontSize(AStyle),
+        AStyle.FontWeight, APPI);
+      Result := MeasBmp.Canvas.TextWidth(ACaption);
+    finally
+      MeasBmp.Free;
+    end;
   end;
   if Result < 1 then Result := 1;
 end;
@@ -1223,7 +1247,23 @@ end;
   stack of uniform-height rows whose common width has to hold the longest label. That is
   one `if` inside one loop, which is the whole cost of being axis-generic; a second builder
   would have had to duplicate the measuring, the min-width floor, the close-slot reserve,
-  the overflow test and the scroll clamp to buy nothing. }
+  the overflow test and the scroll clamp to buy nothing.
+
+  #616. NOT CACHED ACROSS CALLS, on purpose: the captions, visibility, images and closability
+  come from virtual getters and an event that tell the strip nothing when they answer
+  differently, and the theme, the StyleOverride tokens, the font, the PPI and the size all
+  feed in too -- so every geometry question and every hit test lays the strip out afresh.
+  What made that expensive was measuring the captions, and that goes through the caption memo
+  (TabCaptionWidth), keyed by everything a width depends on: a layout with nothing changed is
+  arithmetic.
+  The one exception is a paint: RenderTo holds the layout (FLayoutHold) so that the n tabs it
+  draws do not lay the strip out n times. Inside the hold the arrays are reused while they
+  were built at the PPI asked for and still have one entry per tab; a handler that adds or
+  removes tabs during the paint therefore gets a fresh layout, never an index past the end.
+  Anything else a handler changes in the middle of a paint (a caption, an image) shows from
+  the next paint on, as the tabs the paint already drew would anyway.
+  FLayoutPPI is cleared while a build runs, so a handler that asks for geometry from inside
+  the build still gets one of its own, as it always did. }
 procedure TTyCustomTabStrip.RebuildLayout(APPI: Integer);
 var
   TabH, Pad, MinW, CloseSize, Gap, CloseSlot, Margin: Integer;
@@ -1240,6 +1280,9 @@ var
   dispCap: string;
   mpm: Integer;
 begin
+  if (FLayoutHold > 0) and (FLayoutPPI = APPI) and (Length(FHeaderRects) = GetTabCount) then
+    Exit;
+  FLayoutPPI := 0;
   SetLength(FHeaderRects, GetTabCount);
   SetLength(FCloseRects, GetTabCount);
   SetLength(FIconRects, GetTabCount);
@@ -1524,6 +1567,7 @@ begin
   if MaxScroll < 0 then MaxScroll := 0;
   if FHeaderScroll > MaxScroll then FHeaderScroll := MaxScroll;
   if FHeaderScroll < 0 then FHeaderScroll := 0;
+  FLayoutPPI := APPI;   // #616: complete -- a paint holding the layout may reuse it
 end;
 
 function TTyCustomTabStrip.TyTabHeaderRect(AIndex: Integer): TRect;
@@ -1596,6 +1640,11 @@ end;
 function TTyCustomTabStrip.HeaderRectShifted(AIndex: Integer): TRect;
 begin
   RebuildLayout(Font.PixelsPerInch);
+  Result := ShiftedHeaderOf(AIndex);
+end;
+
+function TTyCustomTabStrip.ShiftedHeaderOf(AIndex: Integer): TRect;
+begin
   if (AIndex < 0) or (AIndex >= Length(FHeaderRects)) then
     Exit(Rect(0, 0, 0, 0));
   Result := ToScreenRect(FHeaderRects[AIndex]);
@@ -2265,6 +2314,12 @@ var
   mp: Integer;
   Rtl: Boolean;
 begin
+  { #616: one layout for the whole paint -- the band, every tab, the arrows -- instead of one
+    per geometry question (see RebuildLayout). A layout built before the paint is not one of
+    its own: the first question builds afresh. }
+  if FLayoutHold = 0 then FLayoutPPI := 0;
+  Inc(FLayoutHold);
+  try
   P := TTyPainter.Create;
   try
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
@@ -2340,6 +2395,9 @@ begin
     LookRead := False;
     for I := 0 to GetTabCount - 1 do
     begin
+      { #616: a handler called while drawing (an image event, a getter) may have taken tabs
+        away; the loop's bound was read before it did. }
+      if I >= GetTabCount then Break;
       if not GetTabVisibleAt(I) then Continue;   // zero-wide, but skip the ink too
       HdrRect   := HeaderRectShifted(I);
       CloseRect := FCloseRects[I];
@@ -2520,6 +2578,9 @@ begin
   finally
     P.Free;
   end;
+  finally
+    Dec(FLayoutHold);
+  end;
 end;
 
 procedure TTyCustomTabStrip.Paint;
@@ -2638,7 +2699,8 @@ begin
 
       for I := 0 to GetTabCount - 1 do
       begin
-        HdrRect := HeaderRectShifted(I);
+        { #616: laid out just above, and nothing runs before the hit: no layout per tab }
+        HdrRect := ShiftedHeaderOf(I);
         if HitRect(HdrRect, X, Y) then     // both axes -- see IndexOfTabAt
         begin
           CloseRect := ToScreenRect(FCloseRects[I]);
@@ -2734,7 +2796,8 @@ begin
     if not OverArrow then
       for I := 0 to GetTabCount - 1 do
       begin
-        HdrRect := HeaderRectShifted(I);
+        { #616: laid out just above, and nothing runs before the hit: no layout per tab }
+        HdrRect := ShiftedHeaderOf(I);
         if HitRect(HdrRect, X, Y) then     // both axes -- see IndexOfTabAt
         begin
           NewHover := I;
