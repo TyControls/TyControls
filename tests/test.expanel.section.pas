@@ -17,7 +17,8 @@ uses
   Classes, SysUtils, Types, TypInfo, Graphics, Forms, Controls, LCLType, LMessages,
   fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.StyleModel,
-  tyControls.BuiltinThemes, tyControls.Panel, tyControls.ExPanel, tyControls.Accordion;
+  tyControls.BuiltinThemes, tyControls.Panel, tyControls.ExPanel, tyControls.Accordion,
+  tyControls.GlyphButtons;
 
 type
   TSectionProbe = class(TTyExPanel)
@@ -60,6 +61,14 @@ type
   TTabChild = class(TCustomControl)
   public
     constructor Create(AOwner: TComponent); override;
+  end;
+
+  { #621: a ghost button that can be painted off screen and counts its repaints. }
+  TGhostProbe = class(TTySpeedButton)
+  public
+    NInvalidate: Integer;
+    procedure Invalidate; override;
+    procedure Shot(ABmp: TBGRABitmap);
   end;
 
   { #620: a control of the body, counting what reaches it. }
@@ -145,6 +154,11 @@ type
     procedure TestTheBandShowsItsNewLookAtOnceInEveryLayout;
     procedure TestTheBandShowsItsNewLookAtOnceInAnAccordion;
     procedure TestTheWindowsOfTheBodyAreNotInvalidated;
+    { #621: a control with no background in the actions stands on the band }
+    procedure TestAGhostButtonInTheActionsShowsTheBandInEveryState;
+    procedure TestTheActionsChildrenRepaintWhenTheBandChanges;
+    procedure TestAControlNestedInTheActionsRepaintsWithTheBand;
+    procedure TestABandThatIsAPictureLeavesTheBackdropToThePanel;
     { keyboard }
     procedure TestSpaceAndEnterToggle;
     procedure TestLeftCollapsesAndRightExpands;
@@ -382,6 +396,31 @@ constructor TTabChild.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   TabStop := True;
+end;
+
+{ TGhostProbe }
+
+procedure TGhostProbe.Invalidate;
+begin
+  Inc(NInvalidate);
+  inherited Invalidate;
+end;
+
+procedure TGhostProbe.Shot(ABmp: TBGRABitmap);
+var
+  host: TBitmap;
+begin
+  host := TBitmap.Create;
+  try
+    host.PixelFormat := pf32bit;
+    host.SetSize(ABmp.Width, ABmp.Height);
+    host.Canvas.Brush.Color := clFuchsia;
+    host.Canvas.FillRect(0, 0, ABmp.Width, ABmp.Height);
+    RenderTo(host.Canvas, Rect(0, 0, ABmp.Width, ABmp.Height), 96);
+    ABmp.Assign(host);
+  finally
+    host.Free;
+  end;
 end;
 
 { TBodyProbe }
@@ -1424,6 +1463,248 @@ begin
   Ignore('asks the Win32 window system for the update regions');
 end;
 {$ENDIF}
+
+{ ---- #621: what a control in the actions stands on ---- }
+
+type
+  TBandPalette = record
+    Body, Normal, Hover, Focus, Disabled, Embedded: string;
+  end;
+
+const
+  CLightBands: TBandPalette = (Body: 'FFFFFF'; Normal: '2040C0'; Hover: 'C04020';
+    Focus: '30A050'; Disabled: '707070'; Embedded: '6020A0');
+  CDarkBands: TBandPalette = (Body: '202428'; Normal: '34404C'; Hover: '50606C';
+    Focus: '2C5040'; Disabled: '404040'; Embedded: '403050');
+
+function BandCss(const P: TBandPalette): string;
+begin
+  Result :=
+    ':root { --expander-actions-pad: 3px; --expander-actions-gap: 5px; }' +
+    'TyExPanel { background: #' + P.Body + '; color: #000000; border-width: 0px; ' +
+    '  border-radius: 0px; padding: 0px; }' +
+    'TyExPanelHeader { color: #000000; background: #' + P.Normal + '; }' +
+    'TyExPanelHeader:hover { background: #' + P.Hover + '; }' +
+    'TyExPanelHeader:focus { background: #' + P.Focus + '; }' +
+    'TyExPanelHeader:disabled { background: #' + P.Disabled + '; }' +
+    'TyExPanelHeader.embedded { background: #' + P.Embedded + '; }' +
+    'TyExPanelHeader.grad { background: linear-gradient(0deg, #000000, #FFFFFF); }' +
+    'TyExPanelHeader.bare { background: transparent; }';
+end;
+
+function HexPixel(const AHex: string): TBGRAPixel;
+begin
+  Result := BGRA(StrToInt('$' + Copy(AHex, 1, 2)), StrToInt('$' + Copy(AHex, 3, 2)),
+    StrToInt('$' + Copy(AHex, 5, 2)));
+end;
+
+function Near(const A, B: TBGRAPixel; ATol: Integer): Boolean;
+begin
+  Result := (Abs(A.red - B.red) <= ATol) and (Abs(A.green - B.green) <= ATol)
+    and (Abs(A.blue - B.blue) <= ATol);
+end;
+
+function PixelText(const A: TBGRAPixel): string;
+begin
+  Result := Format('#%.2x%.2x%.2x', [A.red, A.green, A.blue]);
+end;
+
+procedure TTyExPanelSectionTest.TestAGhostButtonInTheActionsShowsTheBandInEveryState;
+var
+  act: TActionsProbe;
+  btn: TGhostProbe;
+  pal: TBandPalette;
+  dark: Boolean;
+  bs, ps: TBGRABitmap;
+
+  procedure Check(const AState: string; const AWant: string; AExact: Boolean);
+  const
+    Spots: array[0..2] of TPoint = ((X: 0; Y: 0), (X: 10; Y: 10), (X: 19; Y: 19));
+  var
+    i, ox, oy: Integer;
+    got, under: TBGRAPixel;
+    what: string;
+  begin
+    act.CallAlign;
+    btn.Shot(bs);
+    FPanel.Shot(ps);
+    ox := act.Left + btn.Left;
+    oy := act.Top + btn.Top;
+    for i := 0 to High(Spots) do
+    begin
+      what := Format('%s, %s, at (%d,%d) of the button: ', [BoolToStr(dark, 'dark', 'light'),
+        AState, Spots[i].X, Spots[i].Y]);
+      got := bs.GetPixel(Spots[i].X, Spots[i].Y);
+      under := ps.GetPixel(ox + Spots[i].X, oy + Spots[i].Y);
+      if AWant <> '' then
+        AssertTrue(what + 'the band''s ' + AWant + ', not ' + PixelText(got),
+          Near(got, HexPixel(AWant), 1));
+      if AExact then
+        AssertTrue(what + 'what the panel paints there, ' + PixelText(under) + ', not ' +
+          PixelText(got), Near(got, under, 3));
+    end;
+  end;
+
+begin
+  act := TActionsProbe.Create(FForm);
+  act.Parent := FPanel;
+  btn := TGhostProbe.Create(FForm);
+  btn.StyleClass := 'ghost';
+  btn.Parent := act;
+  btn.SetBounds(0, 0, 20, 20);
+  bs := TBGRABitmap.Create(20, 20);
+  ps := TBGRABitmap.Create(200, 140);
+  try
+    for dark := False to True do
+    begin
+      if dark then pal := CDarkBands else pal := CLightBands;
+      FCtl.LoadThemeCss(BandCss(pal));
+      FPanel.StyleClass := '';
+      FPanel.Enabled := True;
+      FPanel.FakeFocus := False;
+      FPanel.Collapsed := False;
+      act.StyleOverride := '';
+      FPanel.Pointer := Point(-1, -1);
+      FPanel.Leave;
+      FPanel.CallAlign;
+      Check('at rest', pal.Normal, True);
+      FPanel.Pointer := Point(60, 13);
+      FPanel.MoveTo(60, 13);
+      Check('hovered', pal.Hover, True);
+      FPanel.Pointer := Point(-1, -1);
+      FPanel.Leave;
+      FPanel.FakeFocus := True;
+      Check('focused', pal.Focus, True);
+      FPanel.FakeFocus := False;
+      FPanel.Collapsed := True;
+      FPanel.CallAlign;
+      Check('collapsed', pal.Normal, True);
+      FPanel.Collapsed := False;
+      FPanel.CallAlign;
+      FPanel.Enabled := False;
+      Check('disabled', pal.Disabled, False);
+      FPanel.Enabled := True;
+      FPanel.StyleClass := 'embedded';
+      Check('embedded', pal.Embedded, True);
+      FPanel.StyleClass := 'grad';
+      Check('a gradient band', '', True);
+      { the slice of the ramp where the button is: it runs across the button too }
+      AssertTrue(Format('a gradient band: the button''s left (%s) is darker than its right (%s)',
+        [PixelText(bs.GetPixel(1, 10)), PixelText(bs.GetPixel(18, 10))]),
+        bs.GetPixel(18, 10).red > bs.GetPixel(1, 10).red);
+      AssertTrue(Format('a gradient band: and far into the ramp, %s', [PixelText(bs.GetPixel(1, 10))]),
+        bs.GetPixel(1, 10).red > 160);
+      FPanel.StyleClass := 'bare';
+      Check('a band without a tint', pal.Body, True);
+      FPanel.StyleClass := '';
+      { an area with a background of its own is what the button stands on, as before }
+      act.StyleOverride := 'background: #11AA33;';
+      Check('on an area with its own background', '11AA33', False);
+    end;
+  finally
+    bs.Free;
+    ps.Free;
+  end;
+end;
+
+procedure TTyExPanelSectionTest.TestTheActionsChildrenRepaintWhenTheBandChanges;
+var
+  act: TActionsProbe;
+  btn: TGhostProbe;
+  body: TBodyProbe;
+begin
+  FCtl.LoadThemeCss(BandCss(CLightBands));
+  act := TActionsProbe.Create(FForm);
+  act.Parent := FPanel;
+  btn := TGhostProbe.Create(FForm);
+  btn.StyleClass := 'ghost';
+  btn.Parent := act;
+  btn.SetBounds(0, 0, 20, 20);
+  body := TBodyProbe.Create(FForm);
+  body.Parent := FPanel;
+  body.SetBounds(0, 26, 200, 114);
+  FPanel.CallAlign;
+  act.CallAlign;
+  FPanel.ResetCounts;
+  btn.NInvalidate := 0;
+  body.NInvalidate := 0;
+  body.NResize := 0;
+  FPanel.Pointer := Point(60, 13);
+  FPanel.PointerIn;
+  FPanel.MoveTo(60, 13);
+  AssertTrue('hovered: the button repaints on the band''s new colour', btn.NInvalidate > 0);
+  CheckOnlyTheBand(Self, 'hovered', FPanel, body);
+  btn.NInvalidate := 0;
+  FPanel.ResetCounts;
+  FPanel.Pointer := Point(-1, -1);
+  FPanel.Leave;
+  AssertTrue('left: and back', btn.NInvalidate > 0);
+  CheckOnlyTheBand(Self, 'left', FPanel, body);
+  btn.NInvalidate := 0;
+  FPanel.ResetCounts;
+  FPanel.Enter;
+  AssertTrue('the focus came in: the band may change, the button repaints', btn.NInvalidate > 0);
+  CheckOnlyTheBand(Self, 'the focus came in', FPanel, body);
+end;
+
+procedure TTyExPanelSectionTest.TestAControlNestedInTheActionsRepaintsWithTheBand;
+var
+  act: TActionsProbe;
+  box: TTyPanel;
+  btn: TGhostProbe;
+begin
+  { A widgetset that does not repaint child windows with their parent (all but Win32) shows
+    the band's old colour behind a control one level further in, unless it is told too. }
+  FCtl.LoadThemeCss(BandCss(CLightBands) + 'TyPanel { background: transparent; border-width: 0px; }');
+  act := TActionsProbe.Create(FForm);
+  act.Parent := FPanel;
+  box := TTyPanel.Create(FForm);
+  box.Parent := act;
+  box.SetBounds(0, 0, 24, 20);
+  btn := TGhostProbe.Create(FForm);
+  btn.StyleClass := 'ghost';
+  btn.Parent := box;
+  btn.SetBounds(0, 0, 20, 20);
+  FPanel.CallAlign;
+  act.CallAlign;
+  btn.NInvalidate := 0;
+  FPanel.Pointer := Point(60, 13);
+  FPanel.PointerIn;
+  FPanel.MoveTo(60, 13);
+  AssertTrue('hovered: the button inside the box repaints on the band''s new colour',
+    btn.NInvalidate > 0);
+  btn.NInvalidate := 0;
+  FPanel.Pointer := Point(-1, -1);
+  FPanel.Leave;
+  AssertTrue('left: and back', btn.NInvalidate > 0);
+end;
+
+procedure TTyExPanelSectionTest.TestABandThatIsAPictureLeavesTheBackdropToThePanel;
+var
+  act: TActionsProbe;
+  btn: TGhostProbe;
+  fill: TTyFill;
+begin
+  { Only a colour or a gradient can be handed to a child as its backdrop. A band drawn from a
+    picture answers nothing, and the child falls back on the panel's own colour, as it did
+    before the area answered at all: no backdrop would leave its corners unpainted. }
+  FCtl.LoadThemeCss(BandCss(CLightBands) +
+    'TyExPanelHeader { background-image: url(nothing-here.png); }');
+  act := TActionsProbe.Create(FForm);
+  act.Parent := FPanel;
+  btn := TGhostProbe.Create(FForm);
+  btn.StyleClass := 'ghost';
+  btn.Parent := act;
+  btn.SetBounds(0, 0, 20, 20);
+  FPanel.CallAlign;
+  act.CallAlign;
+  AssertFalse('the area has no colour to give', act.OwnBackground(fill));
+  AssertTrue('the button still gets a backdrop',
+    TyResolveParentBgFill(btn, Rect(0, 0, 20, 20), fill));
+  AssertTrue('a colour', fill.Kind = tfkSolid);
+  AssertTrue('the panel''s: ' + IntToHex(fill.Color, 8),
+    (fill.Color and $00FFFFFF) = $00FFFFFF);
+end;
 
 { ---- keyboard ---- }
 

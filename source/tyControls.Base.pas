@@ -133,7 +133,8 @@ type
     the background its own style gives it (any kind, alpha as the theme wrote it), laid out
     over its client rect; False when it has none: it shows what is behind it, and the
     resolution goes on to its parent with the rectangle translated. Declared here so Base
-    need not use the Frame unit. }
+    need not use the Frame unit. A TTyCustomControl whose style has no background is asked
+    too (#621): what shows through it, when that is not simply its parent's background. }
   ITyBackgroundHost = interface
     ['{5E0C7B42-9A1D-4F63-8B2E-6D4A1C3F7E90}']
     function OwnBackground(out AFill: TTyFill): Boolean;
@@ -913,6 +914,10 @@ function TyResolveParentBg(AChild: TControl; out AColor: TTyColor): Boolean;
   implementation for why that point). Public so the samplers can be checked against the
   painter; a solid fill answers its own colour. }
 function TyFillCentreColor(const AFill: TTyFill; const ARect: TRect): TTyColor;
+{ AFill, a gradient laid out over APR, as the gradient to lay over a rect of ACR's size for
+  the same ramp where they overlap (see the implementation). Public for a control that hands
+  out a slice of a gradient it paints over a rect of its own (#621). }
+function TyRebaseGradient(const AFill: TTyFill; const APR, ACR: TRect): TTyFill;
 
 { Fill ARect with AControl's backdrop: the form's photo/glass on an image theme, else
   the OPAQUE resolved parent background (solid); a no-op only when there is no parent
@@ -2640,6 +2645,11 @@ begin
       st := TTyCustomControl(par).StyleInState([tysNormal])
     else
       st := TTyCustomControl(par).CurrentStyle;
+    { #621: with no background of its own, such a parent may still say what shows through
+      it -- a header's action area, which carries the header band on under its children. }
+    if not (tpBackground in st.Present) and Supports(par, ITyBackgroundHost, bh)
+       and bh.OwnBackground(st.Background) then
+      Include(st.Present, tpBackground);
     Result := TyStyledBackdropFill(par, st, cr, AFill, ARest);
   end
   { A themed container of another lineage (TTyFrame): the same rules, on the background it

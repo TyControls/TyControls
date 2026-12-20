@@ -89,8 +89,9 @@ type
     deleted.
 
     'TyExPanelActions' is its own style key. With no background of its own it carries on
-    the header band under its children -- the band's tint, its hover, its focus ring. }
-  TTyCustomExPanelActions = class(TTyCustomControl)
+    the header band under its children -- the band's tint, its hover, its focus ring -- and
+    a child with no background of its own stands on that band (ITyBackgroundHost, #621). }
+  TTyCustomExPanelActions = class(TTyCustomControl, ITyBackgroundHost)
   private
     FInLayout: Boolean;
     FPlacingQuietly: Boolean;
@@ -127,6 +128,12 @@ type
     { The width its row of visible children asks for at APPI, device px; 0 with none.
       In the designer an empty area asks for ASlot, so that there is something to drop on. }
     function PreferredWidthAt(APPI, ASlot: Integer): Integer;
+    { #621. ITyBackgroundHost, asked while its own style has no background: the header
+      band's fill in the band's current state, laid over this area's client rect -- what a
+      child with no background of its own stands on. False when the band has no tint (the
+      panel's surface shows, as through any container) or the area is in no panel. One
+      state only: a child asking for the backdrop at rest gets the band as it is now. }
+    function OwnBackground(out AFill: TTyFill): Boolean;
     { Pushed by the panel, so not stored. }
     property Controller stored False;
   end;
@@ -235,6 +242,11 @@ type
       with eavHoverOrFocus, the action area (AWasShowing: whether it showed before). The area
       is placed again on its own and the band repainted; the body is left alone. }
     procedure HeaderStateChanged(AWasShowing: Boolean);
+    { The action area, and the windowed controls in it: they draw the band, or stand on it
+      (#621), and a child window is not repainted with its parent everywhere. }
+    procedure InvalidateActions;
+    { #621: the rect the band's tint fills (inside the frame's border), client coordinates. }
+    function BandFillRect: TRect;
     { A child's enter and leave come up to the parent (TControl.CMMouseEnter): the pointer
       on the action area is on the header. }
     procedure CMMouseEnter(var Message: TLMessage); message CM_MOUSEENTER;
@@ -939,6 +951,36 @@ begin
   end;
 end;
 
+function TTyCustomExPanelActions.OwnBackground(out AFill: TTyFill): Boolean;
+var
+  pn: TTyCustomExPanel;
+  HD: TTyStyleSet;
+  band: TRect;
+  w, h: Integer;
+begin
+  AFill := Default(TTyFill);
+  AFill.Kind := tfkSolid;
+  pn := Panel;
+  if pn = nil then Exit(False);
+  HD := pn.HeaderStyle;
+  if not (tpBackground in HD.Present) then Exit(False);
+  { A colour or a gradient is all a child can take as its backdrop. A band drawn from a
+    picture answers nothing here, and the child goes on to the panel's own background. }
+  if not (HD.Background.Kind in [tfkSolid, tfkLinearGradient]) then Exit(False);
+  AFill := HD.Background;
+  if AFill.Kind = tfkLinearGradient then
+  begin
+    { The band lays its ramp over its own rect; here it goes over this area's client rect,
+      where the asking child's slice is cut from. }
+    band := pn.BandFillRect;
+    OffsetRect(band, -Left, -Top);
+    w := ClientWidth;  if w <= 0 then w := Width;
+    h := ClientHeight; if h <= 0 then h := Height;
+    AFill := TyRebaseGradient(AFill, band, Rect(0, 0, w, h));
+  end;
+  Result := True;
+end;
+
 procedure TTyCustomExPanelActions.Paint;
 begin
   // No paint cache: it is small, and its children cover most of it.
@@ -1424,15 +1466,49 @@ begin
 end;
 
 procedure TTyCustomExPanel.InvalidateBand(const ARect: TRect);
+begin
+  if [csDestroying, csLoading] * ComponentState <> [] then Exit;
+  if HandleAllocated then LCLIntf.InvalidateRect(Handle, @ARect, False);
+  InvalidateActions;
+end;
+
+procedure TTyCustomExPanel.InvalidateActions;
 var
   act: TTyCustomExPanelActions;
+
+  { #621: a control without a background of its own takes the band's colour behind it, and
+    so does one inside such a control. Each is told: only Win32 repaints the windows inside
+    a window with it. }
+  procedure Inside(AHost: TWinControl);
+  var
+    i: Integer;
+  begin
+    for i := 0 to AHost.ControlCount - 1 do
+      if AHost.Controls[i] is TWinControl then
+      begin
+        AHost.Controls[i].Invalidate;
+        Inside(TWinControl(AHost.Controls[i]));
+      end;
+  end;
+
 begin
-  if not HandleAllocated or ([csDestroying, csLoading] * ComponentState <> []) then Exit;
-  LCLIntf.InvalidateRect(Handle, @ARect, False);
-  { The action area draws its stretch of the band, and a child window is not repainted with
-    its parent everywhere. }
   act := HeaderActions;
-  if (act <> nil) and act.HandleAllocated then act.Invalidate;
+  if act = nil then Exit;
+  if act.HandleAllocated then act.Invalidate;
+  Inside(act);
+end;
+
+function TTyCustomExPanel.BandFillRect: TRect;
+var
+  S: TTyStyleSet;
+  hdr: TRect;
+  bw: Integer;
+begin
+  { as DrawHeaderBand lays the tint }
+  S := CurrentStyle;
+  hdr := HeaderRect;
+  if TyBorderVisible(S) then bw := MulDiv(S.BorderWidth, Font.PixelsPerInch, 96) else bw := 0;
+  Result := Rect(hdr.Left + bw, hdr.Top + bw, hdr.Right - bw, hdr.Bottom);
 end;
 
 function TTyCustomExPanel.HeaderHot: Boolean;
@@ -1633,8 +1709,6 @@ begin
 end;
 
 procedure TTyCustomExPanel.Invalidate;
-var
-  act: TTyCustomExPanelActions;
 begin
   inherited Invalidate;
   { The action area draws its stretch of the header band (tint, hover, focus ring), and a
@@ -1644,8 +1718,7 @@ begin
   { #620: what the whole panel is now drawn from, for PointerStateChanged to compare with. }
   FSurfaceKnown := not (csLoading in ComponentState);
   if FSurfaceKnown then FSurface := CurrentStyle;
-  act := HeaderActions;
-  if (act <> nil) and act.HandleAllocated then act.Invalidate;
+  InvalidateActions;
 end;
 
 { ---- geometry ---- }
