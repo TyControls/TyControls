@@ -381,6 +381,13 @@ type
     FForm: TForm;             // lazy; created on first Popup; freed in Destroy
     FView: TTyMenuView;       // owned by FForm once shown; else freed by us
     FChild: TTyMenuPopup;     // open submenu cascade (this level's child), or nil
+    { #612: an item's Click of this level is on the call stack (FClicking), and the parent
+      let go of this popup meanwhile (FLetGo) -- a modal window shown from the click takes the
+      activation, and the root dismisses the cascade from the modal message loop. The click
+      runs inside this popup's own methods, its view's and LCL's, so the popup stays, hidden,
+      until the click has returned to the message loop. }
+    FClicking: Integer;
+    FLetGo: Boolean;
     FRoot: TMenuItem;         // the item whose children this level renders
     FController: TTyCustomStyleController;
     FCloseTick: QWord;        // tick at last close; reopen guard (ComboBox idiom)
@@ -399,6 +406,17 @@ type
     FWlRect: TRect;           // GTK3/Wayland: anchor rect in FWlParent's CLIENT coords (never screen coords)
     FWlMode: TTyPopupAnchorMode; // GTK3/Wayland: drop-below (bar/context) vs fly-out-to-a-side (submenu)
     procedure EnsureForm;
+    { #612: this level, or a popup it owns, is inside an item's Click. }
+    function Clicking: Boolean;
+    { The child cascade goes: freed, or -- while one of its levels is Clicking -- hidden and
+      let go of, to free itself when that click is over. }
+    procedure DropChild;
+    { Hide this level's window; nothing else. }
+    procedure HideLevel;
+    { Run AItem's Click. False when this popup, or one above it, was let go of while it ran:
+      it is on its way out, and the caller does nothing more with it. }
+    function ClickItem(AItem: TMenuItem): Boolean;
+    procedure DeferredFree(Data: PtrInt);
     { Push the per-popup options the host set onto the live view. Called from EnsureForm
       AND from Popup: EnsureForm early-exits on every re-open, so a host that changed
       Images / OwnerDraw / TrackButton between two popups would otherwise keep showing
@@ -2816,10 +2834,23 @@ begin
   Result := FView.MeasureWidth(ppi);
 end;
 
-procedure TTyMenuPopup.CloseAll;
+function TTyMenuPopup.Clicking: Boolean;
+var
+  i: Integer;
 begin
-  { Collapse the cascade from the leaf up: free the child first. }
-  FreeAndNil(FChild);
+  Result := FClicking > 0;
+  { Every popup this one owns, not FChild alone: one it let go of is no longer its FChild,
+    and is freed with it all the same. }
+  i := 0;
+  while (not Result) and (i < ComponentCount) do
+  begin
+    if Components[i] is TTyMenuPopup then Result := TTyMenuPopup(Components[i]).Clicking;
+    Inc(i);
+  end;
+end;
+
+procedure TTyMenuPopup.HideLevel;
+begin
   if (FForm <> nil) and FForm.Visible then
   begin
     // Detach OnDeactivate around Hide so hiding can't re-enter CloseAll (ComboBox).
@@ -2827,6 +2858,75 @@ begin
     FForm.Hide;
     FForm.OnDeactivate := @FormDeactivate;
   end;
+end;
+
+procedure TTyMenuPopup.DropChild;
+var
+  c, p: TTyMenuPopup;
+begin
+  c := FChild;
+  FChild := nil;
+  if c = nil then Exit;
+  if not c.Clicking then
+  begin
+    c.Free;
+    Exit;
+  end;
+  { #612: freed here, the popup that is running the click -- its view and its form with it --
+    would be gone under its own call stack. }
+  c.FLetGo := True;
+  p := c;
+  while p <> nil do
+  begin
+    p.HideLevel;
+    p := p.FChild;
+  end;
+end;
+
+function TTyMenuPopup.ClickItem(AItem: TMenuItem): Boolean;
+var
+  p, gone: TTyMenuPopup;
+begin
+  Result := True;
+  Inc(FClicking);
+  try
+    AItem.Click;
+  finally
+    Dec(FClicking);
+    { Let go of while the click ran: this level, or one above it with this one still under
+      it; the topmost of them takes the others with it. In the finally: a click that raised
+      leaves no hidden popup behind either. }
+    gone := nil;
+    p := Self;
+    while p <> nil do
+    begin
+      if p.FLetGo then gone := p;
+      if p.Owner is TTyMenuPopup then p := TTyMenuPopup(p.Owner) else p := nil;
+    end;
+    if gone <> nil then
+    begin
+      Result := False;
+      { Not freed here either: the view's Click and LCL's mouse or key handler are still on
+        the stack. Queued now that the click is over, the call runs from the message loop they
+        return to. (Not Application.ReleaseComponent: it takes a TLCLComponent.) }
+      Application.QueueAsyncCall(@gone.DeferredFree, 0);
+    end;
+  end;
+end;
+
+procedure TTyMenuPopup.DeferredFree(Data: PtrInt);
+begin
+  { A click of this cascade is still running -- this was queued by one inside it, from a
+    handler that runs the message loop: its end queues this again. }
+  if Clicking then Exit;
+  Free;
+end;
+
+procedure TTyMenuPopup.CloseAll;
+begin
+  { Collapse the cascade from the leaf up: the child goes first. }
+  DropChild;
+  HideLevel;
   FCloseTick := GetTickCount64;
   if Assigned(FOnClose) then FOnClose(Self);   // let a host (bar) reset its open state
 end;
@@ -2856,7 +2956,9 @@ begin
   end;
   CloseAll;   // close THIS level immediately (instant feedback for the clicked level)
   if rows[AIndex].Item <> nil then
-    rows[AIndex].Item.Click;   // fire the source item's OnClick (the activation)
+    { fire the source item's OnClick (the activation); #612: dismissed meanwhile, the cascade
+      is closed already and this popup is on its way out }
+    if not ClickItem(rows[AIndex].Item) then Exit;
   // Collapse the REST of the cascade (the parent dropdown(s) + reset the bar). Activating a
   // leaf in a submenu must dismiss every level above it — not just this one. Defer it and run
   // on the ROOT so we never free a popup from inside its own activation handler; the root's
@@ -2880,10 +2982,10 @@ begin
     DoClicked -- a submenu filled in that OnClick came up empty, and the action states were
     stale. }
   TMenuItemAccess(rows[AIndex].Item).InitiateActions;
-  rows[AIndex].Item.Click;
+  if not ClickItem(rows[AIndex].Item) then Exit;   // #612: dismissed by that OnClick
   if rows[AIndex].Item.Count = 0 then Exit;
 
-  FreeAndNil(FChild);   // only one open submenu per level
+  DropChild;   // only one open submenu per level
   FChild := TTyMenuPopup.Create(Self);
   FChild.Controller := FController;
   FChild.AllowHeaders := FAllowHeaders;   // submenus honour section headers too
@@ -2988,7 +3090,7 @@ procedure TTyMenuPopup.DeferredCollapseChild(Data: PtrInt);
 begin
   // Free our open child cascade and return keyboard focus to THIS level. Deferred so we
   // never free a popup whose own view's KeyDown is still on the stack (cf. DeferredForceClose).
-  if FChild <> nil then FreeAndNil(FChild);
+  DropChild;
   if (FForm <> nil) and FForm.Visible and (FView <> nil) and FView.CanFocus then
     FView.SetFocus;
 end;
@@ -3018,7 +3120,7 @@ begin
   // Hover moved onto a non-submenu row: collapse only the open child cascade (free it
   // and any window/handle it allocated), leaving THIS dropdown up. CloseAll would close
   // this level too — wrong while the user is still hovering inside it.
-  FreeAndNil(FChild);
+  DropChild;
 end;
 
 procedure TTyMenuPopup.HandleNavigateAdjacent(Sender: TObject; ADelta: Integer);

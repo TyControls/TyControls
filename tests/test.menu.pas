@@ -2,7 +2,7 @@ unit test.menu;
 {$mode objfpc}{$H+}
 interface
 uses Classes, SysUtils, Types, Controls, Forms, Menus, LCLVersion, fpcunit, testregistry, tyControls.Menu, tyControls.Accel,
-  LCLType, ActnList, tyControls.DropButtons, tyControls.Popup;
+  LCLType, ActnList, tyControls.DropButtons, tyControls.Popup, test.danglingrefs;
 type
   TMenuModelTest = class(TTestCase)
   published
@@ -69,10 +69,38 @@ type
     procedure MenuClosed(Sender: TObject);
     {$ENDIF}
     procedure LeafClick(Sender: TObject);
+  private
+    FRoot: TTyMenuPopup;        // DismissClick: the cascade it dismisses
+    FCloses: Integer;           // the root's OnClose
+    FMid: TTyMenuPopup;         // DropThenDismissClick: the level whose child it drops first
+    procedure DismissClick(Sender: TObject);
+    procedure DropThenDismissClick(Sender: TObject);
+    procedure ClickAboveClick(Sender: TObject);
+    procedure RootClosed(Sender: TObject);
+    function PopupsUnder(APopup: TTyMenuPopup): Integer;
   published
     procedure TestActivateLeafFiresItemOnClick;
     procedure TestComputeBoundsFlipsNearScreenEdges;
     procedure TestOpenSubmenuParentDoesNotRaiseAndPopulatesChild;
+    { #612: an item of a submenu whose OnClick shows a modal window. The window takes the
+      activation, the root dismisses the cascade from the modal message loop, and the popup
+      that is running the click -- with its view and form -- must outlive it: nothing reads a
+      freed popup, and it goes once the click has returned to the message loop. }
+    procedure TestASubmenuItemThatDismissesTheMenuKeepsItsPopupUntilTheClickReturns;
+    procedure TestTheViewThatWasClickedIsStillThereWhenTheClickReturns;
+    procedure TestASubmenuParentWhoseOnClickDismissesTheMenuOpensNothing;
+    { Three levels: the root lets go of the middle one, which is not clicking itself but owns
+      the one that is. }
+    procedure TestTheLevelsAboveAClickAreKeptWithIt;
+    { The middle level drops the clicking one first (the pointer moved to another of its rows
+      while a handler ran the message loop), then the root dismisses the middle one: the
+      clicking popup is no longer anyone's child, and still must not go with its owner. }
+    procedure TestAPopupLetGoOfTwiceOverIsStillKept;
+    { A handler that runs the message loop, and the user clicks an item of the level above
+      meanwhile, which dismisses the menu: the level above is not freed under the first click. }
+    procedure TestAClickInsideAClickFreesNothingUnderTheOuterOne;
+    { With real windows: the cascade that is let go of is hidden at once. }
+    procedure TestACascadeLetGoOfIsHidden;
     {$IFDEF LCLGTK3}
     procedure TestWaylandPanelPressDismissesMenuAndCascade;
     procedure TestWaylandKeepsParentAnchorAtMap;
@@ -798,6 +826,352 @@ end;
 procedure TMenuPopupTest.LeafClick(Sender: TObject);
 begin
   FFired := True;
+end;
+
+{ What a modal window shown from OnClick does to the menu: the root popup, deactivated,
+  dismisses the whole cascade (DeferredDismiss -> CloseAll) while the click is still running. }
+procedure TMenuPopupTest.DismissClick(Sender: TObject);
+begin
+  FFired := True;
+  FRoot.CloseAll;
+end;
+
+procedure TMenuPopupTest.DropThenDismissClick(Sender: TObject);
+var
+  v: TTyMenuView;
+begin
+  FFired := True;
+  { What a hover onto a row without a submenu makes the view ask of its popup. }
+  v := FMid.ViewForTest;
+  v.OnCloseChild(v);
+  FRoot.CloseAll;
+end;
+
+{ A handler that runs the message loop: the user chooses row 1 of the level above, whose own
+  handler dismisses the menu, and what that queued is run before this click returns. }
+procedure TMenuPopupTest.ClickAboveClick(Sender: TObject);
+begin
+  FMid.ActivateRowForTest(1);
+  Application.ProcessMessages;
+end;
+
+procedure TMenuPopupTest.RootClosed(Sender: TObject);
+begin
+  Inc(FCloses);
+end;
+
+function TMenuPopupTest.PopupsUnder(APopup: TTyMenuPopup): Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to APopup.ComponentCount - 1 do
+    if APopup.Components[i] is TTyMenuPopup then Inc(Result);
+end;
+
+procedure TMenuPopupTest.TestASubmenuItemThatDismissesTheMenuKeepsItsPopupUntilTheClickReturns;
+var
+  pop: TTyMenuPopupAccess;
+  mm: TMainMenu;
+  top, sub: TMenuItem;
+begin
+  FFired := False;
+  mm := TMainMenu.Create(nil);
+  try
+    top := TMenuItem.Create(mm); mm.Items.Add(top);
+    sub := TMenuItem.Create(mm); sub.Caption := 'More';
+    sub.Add(NewItem('About', 0, False, True, @DismissClick, 0, ''));
+    top.Add(sub);
+    pop := TTyMenuPopupAccess.Create(nil);
+    try
+      FRoot := pop;
+      FCloses := 0;
+      pop.OnClose := @RootClosed;
+      pop.SetRoot(top);
+      pop.ActivateRowForTest(0);
+      AssertNotNull('setup: the submenu is open', pop.ChildForTest);
+      BeginPoison;
+      try
+        pop.ChildForTest.ActivateRowForTest(0);
+        AssertTrue('the item ran', FFired);
+        AssertNull('the root let go of the submenu', pop.ChildForTest);
+        AssertEquals('the submenu''s popup is kept while its click is on the stack', 1,
+          PopupsUnder(pop));
+        Application.ProcessMessages;
+        AssertEquals('and freed once the click has returned to the message loop', 0,
+          PopupsUnder(pop));
+        AssertEquals('the root closed once: nothing closes it again afterwards', 1, FCloses);
+      finally
+        EndPoison;
+      end;
+    finally
+      pop.Free;
+    end;
+  finally
+    mm.Free;
+  end;
+end;
+
+procedure TMenuPopupTest.TestTheViewThatWasClickedIsStillThereWhenTheClickReturns;
+var
+  pop: TTyMenuPopupAccess;
+  mm: TMainMenu;
+  top, sub: TMenuItem;
+  view: TTyMenuViewAccess;
+begin
+  FFired := False;
+  mm := TMainMenu.Create(nil);
+  try
+    top := TMenuItem.Create(mm); mm.Items.Add(top);
+    sub := TMenuItem.Create(mm); sub.Caption := 'More';
+    sub.Add(NewItem('About', 0, False, True, @DismissClick, 0, ''));
+    top.Add(sub);
+    pop := TTyMenuPopupAccess.Create(nil);
+    try
+      FRoot := pop;
+      pop.SetRoot(top);
+      pop.ActivateRowForTest(0);
+      view := TTyMenuViewAccess(pop.ChildForTest.ViewForTest);
+      AssertNotNull('setup: the submenu''s view', view);
+      BeginPoison;
+      try
+        { As the view does on a click or Enter; LCL goes on in the control after it. }
+        view.SetHighlight(0);
+        view.Click;
+        AssertTrue('the item ran', FFired);
+        AssertEquals('the view that was clicked is still a view', 1, view.RowCount);
+        Application.ProcessMessages;
+      finally
+        EndPoison;
+      end;
+    finally
+      pop.Free;
+    end;
+  finally
+    mm.Free;
+  end;
+end;
+
+procedure TMenuPopupTest.TestASubmenuParentWhoseOnClickDismissesTheMenuOpensNothing;
+var
+  pop: TTyMenuPopupAccess;
+  mm: TMainMenu;
+  top, sub, deeper: TMenuItem;
+  child: TTyMenuPopup;
+begin
+  FFired := False;
+  mm := TMainMenu.Create(nil);
+  try
+    top := TMenuItem.Create(mm); mm.Items.Add(top);
+    sub := TMenuItem.Create(mm); sub.Caption := 'More';
+    deeper := TMenuItem.Create(mm); deeper.Caption := 'Deeper';
+    deeper.OnClick := @DismissClick;
+    deeper.Add(NewItem('Leaf', 0, False, True, nil, 0, ''));
+    sub.Add(deeper);
+    top.Add(sub);
+    pop := TTyMenuPopupAccess.Create(nil);
+    try
+      FRoot := pop;
+      pop.SetRoot(top);
+      pop.ActivateRowForTest(0);
+      child := pop.ChildForTest;
+      AssertNotNull('setup: the submenu is open', child);
+      BeginPoison;
+      try
+        { A row with a submenu: its item's OnClick runs before the submenu opens. }
+        child.ActivateRowForTest(0);
+        AssertTrue('the item ran', FFired);
+        AssertNull('the root let go of the submenu', pop.ChildForTest);
+        AssertNull('and the dismissed submenu opened nothing',
+          TTyMenuPopupAccess(child).ChildForTest);
+        Application.ProcessMessages;
+        AssertEquals('it is freed once the click has returned', 0, PopupsUnder(pop));
+      finally
+        EndPoison;
+      end;
+    finally
+      pop.Free;
+    end;
+  finally
+    mm.Free;
+  end;
+end;
+
+procedure TMenuPopupTest.TestTheLevelsAboveAClickAreKeptWithIt;
+var
+  pop: TTyMenuPopupAccess;
+  mm: TMainMenu;
+  top, sub, deeper: TMenuItem;
+  mid, leafLevel: TTyMenuPopup;
+begin
+  FFired := False;
+  mm := TMainMenu.Create(nil);
+  try
+    top := TMenuItem.Create(mm); mm.Items.Add(top);
+    sub := TMenuItem.Create(mm); sub.Caption := 'More';
+    deeper := TMenuItem.Create(mm); deeper.Caption := 'Deeper';
+    deeper.Add(NewItem('About', 0, False, True, @DismissClick, 0, ''));
+    sub.Add(deeper);
+    top.Add(sub);
+    pop := TTyMenuPopupAccess.Create(nil);
+    try
+      FRoot := pop;
+      pop.SetRoot(top);
+      pop.ActivateRowForTest(0);
+      mid := pop.ChildForTest;
+      mid.ActivateRowForTest(0);
+      leafLevel := TTyMenuPopupAccess(mid).ChildForTest;
+      AssertNotNull('setup: three levels open', leafLevel);
+      BeginPoison;
+      try
+        leafLevel.ActivateRowForTest(0);
+        AssertTrue('the item ran', FFired);
+        AssertNull('the root let go of the cascade', pop.ChildForTest);
+        AssertEquals('the middle level is kept: it owns the one that is clicking', 1,
+          PopupsUnder(pop));
+        AssertEquals('with that one under it', 1, PopupsUnder(mid));
+        Application.ProcessMessages;
+        AssertEquals('both go once the click has returned', 0, PopupsUnder(pop));
+      finally
+        EndPoison;
+      end;
+    finally
+      pop.Free;
+    end;
+  finally
+    mm.Free;
+  end;
+end;
+
+procedure TMenuPopupTest.TestAPopupLetGoOfTwiceOverIsStillKept;
+var
+  pop: TTyMenuPopupAccess;
+  mm: TMainMenu;
+  top, sub, deeper: TMenuItem;
+  leafLevel: TTyMenuPopup;
+begin
+  FFired := False;
+  mm := TMainMenu.Create(nil);
+  try
+    top := TMenuItem.Create(mm); mm.Items.Add(top);
+    sub := TMenuItem.Create(mm); sub.Caption := 'More';
+    deeper := TMenuItem.Create(mm); deeper.Caption := 'Deeper';
+    deeper.Add(NewItem('About', 0, False, True, @DropThenDismissClick, 0, ''));
+    sub.Add(deeper);
+    top.Add(sub);
+    pop := TTyMenuPopupAccess.Create(nil);
+    try
+      FRoot := pop;
+      pop.SetRoot(top);
+      pop.ActivateRowForTest(0);
+      FMid := pop.ChildForTest;
+      FMid.ActivateRowForTest(0);
+      leafLevel := TTyMenuPopupAccess(FMid).ChildForTest;
+      AssertNotNull('setup: three levels open', leafLevel);
+      BeginPoison;
+      try
+        leafLevel.ActivateRowForTest(0);
+        AssertTrue('the item ran', FFired);
+        AssertEquals('the middle level is kept though the clicking one is not its child now',
+          1, PopupsUnder(pop));
+        Application.ProcessMessages;
+        AssertEquals('both go once the click has returned', 0, PopupsUnder(pop));
+      finally
+        EndPoison;
+      end;
+    finally
+      pop.Free;
+    end;
+  finally
+    mm.Free;
+  end;
+end;
+
+procedure TMenuPopupTest.TestAClickInsideAClickFreesNothingUnderTheOuterOne;
+var
+  pop: TTyMenuPopupAccess;
+  mm: TMainMenu;
+  top, sub, deeper: TMenuItem;
+  leafLevel: TTyMenuPopup;
+begin
+  FFired := False;
+  mm := TMainMenu.Create(nil);
+  try
+    top := TMenuItem.Create(mm); mm.Items.Add(top);
+    sub := TMenuItem.Create(mm); sub.Caption := 'More';
+    deeper := TMenuItem.Create(mm); deeper.Caption := 'Deeper';
+    deeper.Add(NewItem('Slow', 0, False, True, @ClickAboveClick, 0, ''));
+    sub.Add(deeper);
+    sub.Add(NewItem('About', 0, False, True, @DismissClick, 0, ''));
+    top.Add(sub);
+    pop := TTyMenuPopupAccess.Create(nil);
+    try
+      FRoot := pop;
+      pop.SetRoot(top);
+      pop.ActivateRowForTest(0);
+      FMid := pop.ChildForTest;
+      FMid.ActivateRowForTest(0);
+      leafLevel := TTyMenuPopupAccess(FMid).ChildForTest;
+      AssertNotNull('setup: three levels open', leafLevel);
+      BeginPoison;
+      try
+        leafLevel.ActivateRowForTest(0);
+        AssertTrue('the item of the level above ran inside the first click', FFired);
+        AssertEquals('the level above is kept until the outer click has returned', 1,
+          PopupsUnder(pop));
+        Application.ProcessMessages;
+        AssertEquals('then both go', 0, PopupsUnder(pop));
+      finally
+        EndPoison;
+      end;
+    finally
+      pop.Free;
+    end;
+  finally
+    mm.Free;
+  end;
+end;
+
+procedure TMenuPopupTest.TestACascadeLetGoOfIsHidden;
+var
+  pop: TTyMenuPopupAccess;
+  mm: TMainMenu;
+  top, sub, deeper: TMenuItem;
+  child: TTyMenuPopup;
+begin
+  FFired := False;
+  mm := TMainMenu.Create(nil);
+  try
+    top := TMenuItem.Create(mm); mm.Items.Add(top);
+    sub := TMenuItem.Create(mm); sub.Caption := 'More';
+    deeper := TMenuItem.Create(mm); deeper.Caption := 'Deeper';
+    deeper.OnClick := @DismissClick;
+    deeper.Add(NewItem('Leaf', 0, False, True, nil, 0, ''));
+    sub.Add(deeper);
+    top.Add(sub);
+    pop := TTyMenuPopupAccess.Create(nil);
+    try
+      FRoot := pop;
+      pop.SetRoot(top);
+      pop.Popup(Rect(200, 200, 300, 220));
+      pop.ActivateRowForTest(0);
+      child := pop.ChildForTest;
+      if (child = nil) or not child.IsOpen then
+      begin
+        pop.CloseAll;
+        Ignore('no popup window can be shown here');
+      end;
+      { A row with a submenu: its level is still showing when its OnClick runs. }
+      child.ActivateRowForTest(0);
+      AssertTrue('the item ran', FFired);
+      AssertFalse('the submenu that was let go of is hidden', child.IsOpen);
+      Application.ProcessMessages;
+    finally
+      pop.Free;
+    end;
+  finally
+    mm.Free;
+  end;
 end;
 
 procedure TMenuPopupTest.TestActivateLeafFiresItemOnClick;
