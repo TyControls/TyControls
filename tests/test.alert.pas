@@ -173,6 +173,16 @@ type
     procedure TestDrawActionIsHandedWhatTheActionInherits;
     procedure TestActionWithoutRoomIsNotDrawn;
     procedure TestEveryBuiltinThemeStylesTheAction;
+    { #617: StyleClass per action. }
+    procedure TestActionStyleClassDefaultsToNone;
+    procedure TestActionStyleClassStreamRoundTrip;
+    procedure TestAssignCopiesTheStyleClass;
+    procedure TestActionClassReachesItsStyle;
+    procedure TestActionClassBeatsTheBannerVariant;
+    procedure TestActionWithoutClassIsUnchanged;
+    procedure TestActionClassWidensItsRect;
+    procedure TestActionClassGrowsTheRow;
+    procedure TestEveryBuiltinThemeEmphasisesAPrimaryAction;
   end;
 
 implementation
@@ -1527,6 +1537,7 @@ type
     Drawn: Integer;            // DrawAction calls in the last render
     DrawnRects: array of TRect;
     DrawnActions: array of TTyAlertAction;
+    DrawnStyles: array of TTyStyleSet;
     LastStyle: TTyStyleSet;    // the style the last DrawAction call was handed
     SkipDraw: Boolean;         // do not pass DrawAction on
   protected
@@ -1560,6 +1571,8 @@ begin
   DrawnRects[Drawn - 1] := ARect;
   SetLength(DrawnActions, Drawn);
   DrawnActions[Drawn - 1] := AAction;
+  SetLength(DrawnStyles, Drawn);
+  DrawnStyles[Drawn - 1] := AStyle;
   LastStyle := AStyle;
   if not SkipDraw then inherited DrawAction(APainter, AAction, ARect, AStyle);
 end;
@@ -2815,6 +2828,11 @@ begin
     A.Actions[0].Visible := False;
     AssertTrue('hidden', A.Invalidations > n);
     n := A.Invalidations;
+    A.Actions[0].StyleClass := 'primary';   // #617
+    AssertTrue('a class', A.Invalidations > n);
+    n := A.Invalidations;
+    A.Actions[0].StyleClass := 'primary';
+    AssertEquals('the same class again: nothing to repaint', n, A.Invalidations);
     A.Actions.Add;
     AssertTrue('an action added', A.Invalidations > n);
     n := A.Invalidations;
@@ -3154,6 +3172,379 @@ begin
     end;
   end;
   AssertEquals('every built-in theme draws the four looks of an action', '', bad);
+end;
+
+{ --- #617: StyleClass per action ------------------------------------------------ }
+
+procedure TTyAlertActionControlTest.TestActionStyleClassDefaultsToNone;
+var
+  A: TTyAlert;
+  act: TTyAlertAction;
+begin
+  A := TTyAlert.Create(FForm);
+  try
+    act := A.Actions.Add;
+    AssertEquals('no class', '', act.StyleClass);
+    AssertTrue('published, so the collection editor shows it', IsPublishedProp(act, 'StyleClass'));
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TTyAlertActionControlTest.TestActionStyleClassStreamRoundTrip;
+var
+  A, B: TTyAlert;
+  f2: TForm;
+  ms, txt: TMemoryStream;
+  lfm: string;
+begin
+  if GetClass('TTyAlert') = nil then RegisterClass(TTyAlert);
+  A := TTyAlert.Create(FForm);
+  A.Name := 'Bar';
+  A.Parent := FForm;
+  A.Actions.Add.Caption := 'Reload';
+  with A.Actions.Add do
+  begin
+    Caption := 'Merge';
+    StyleClass := 'primary';
+  end;
+  f2 := nil;
+  ms := TMemoryStream.Create;
+  txt := TMemoryStream.Create;
+  try
+    ms.WriteComponent(FForm);
+    ms.Position := 0;
+    ObjectBinaryToText(ms, txt);
+    SetString(lfm, PChar(txt.Memory), txt.Size);
+    AssertTrue('the class is in the form file', Pos('StyleClass = ''primary''', lfm) > 0);
+    AssertEquals('an action without one writes none', 0,
+      Pos('StyleClass', Copy(lfm, Pos('StyleClass', lfm) + 1, MaxInt)));
+    ms.Position := 0;
+    f2 := TForm.CreateNew(nil);
+    ms.ReadComponent(f2);
+    B := f2.FindComponent('Bar') as TTyAlert;
+    AssertEquals('two actions came back', 2, B.Actions.Count);
+    AssertEquals('the first has none', '', B.Actions[0].StyleClass);
+    AssertEquals('the second has its class', 'primary', B.Actions[1].StyleClass);
+  finally
+    txt.Free;
+    ms.Free;
+    f2.Free;
+  end;
+end;
+
+procedure TTyAlertActionControlTest.TestAssignCopiesTheStyleClass;
+var
+  A, B: TTyAlert;
+begin
+  A := TTyAlert.Create(FForm);
+  B := TTyAlert.Create(FForm);
+  A.Actions.Add.StyleClass := 'primary big';
+  B.Actions := A.Actions;
+  AssertEquals('copied', 'primary big', B.Actions[0].StyleClass);
+end;
+
+procedure TTyAlertActionControlTest.TestActionClassReachesItsStyle;
+var
+  A: TAlertAccess;
+begin
+  // The action's class is resolved as a variant of TyAlertAction: only the classed action
+  // takes the .x ink, the other keeps the plain rule's.
+  FCtl.LoadThemeCss(cBlankBarCss + 'TyAlertAction { color: #FFFFFF; padding: 2px 8px; font-size: 12px; }' +
+    'TyAlertAction.x { color: #10B981; }');
+  A := NewActionAlert(FForm, FCtl, ['Reload', 'Merge']);
+  try
+    AssertFalse('setup: no class, the plain rule', InkIn(A, A.ActionRect(1), True));
+    A.Actions[1].StyleClass := 'x';
+    AssertTrue('its class''s ink', InkIn(A, A.ActionRect(1), True));
+    AssertFalse('the other action is left alone', InkIn(A, A.ActionRect(0), True));
+    A.Actions[1].StyleClass := ' other  x ';
+    AssertTrue('one of several space-separated names', InkIn(A, A.ActionRect(1), True));
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TTyAlertActionControlTest.TestActionClassBeatsTheBannerVariant;
+var
+  A: TAlertAccess;
+begin
+  // Both the banner's variant and the action's class set the ink: the action's own wins, and
+  // what the class leaves alone (the border) still comes from the variant.
+  FCtl.LoadThemeCss(cBlankBarCss + 'TyAlertAction { color: #FFFFFF; padding: 2px 8px; font-size: 12px; }' +
+    'TyAlertAction.warning { color: #EF4444; border-color: #3B82F6; }' +
+    'TyAlertAction.x { color: #10B981; border-width: 2px; }');
+  A := NewActionAlert(FForm, FCtl, ['Reload', 'Merge']);
+  try
+    A.AlertType := atWarning;
+    A.Actions[1].StyleClass := 'x';
+    AssertTrue('the plain action takes the variant''s ink', InkIn(A, A.ActionRect(0), False));
+    AssertTrue('the classed one its class''s', InkIn(A, A.ActionRect(1), True));
+    AssertFalse('and not the variant''s', InkIn(A, A.ActionRect(1), False));
+    AssertTrue('the variant still gives what the class does not set',
+      IsBlue(PixelOf(A, A.ActionRect(1).Left, (A.ActionRect(1).Top + A.ActionRect(1).Bottom) div 2)));
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TTyAlertActionControlTest.TestActionWithoutClassIsUnchanged;
+const
+  // The base theme and a theme of its own, each with a class rule nobody uses.
+  cCss: array[0..1] of string = ('',
+    cActCss + 'TyAlertAction.x { color: #10B981; padding: 2px 30px; font-weight: 700; }');
+var
+  A: TAlertAccess;
+  before, after: TBGRABitmap;
+  i, x, y: Integer;
+  r0: TRect;
+begin
+  for i := 0 to High(cCss) do
+  begin
+    FCtl.LoadThemeCss(cCss[i]);
+    A := NewActionAlert(FForm, FCtl, ['Merge', 'Reload']);
+    try
+      A.Actions[0].StyleClass := '';
+      r0 := A.ActionRect(1);
+      before := RenderToBGRA(A, A.Width, A.Height);
+      // A class that nothing styles changes nothing, pixel for pixel...
+      A.Actions[0].StyleClass := 'nobody-styles-this';
+      after := RenderToBGRA(A, A.Width, A.Height);
+      try
+        AssertTrue(Format('theme %d: an unknown class draws as no class', [i]),
+          before.Equals(after));
+      finally
+        after.Free;
+      end;
+      // ...and an action with no class beside one that has a class draws as it did: the
+      // row ends at the band edge, so the plain action (the last) keeps its place. (A class
+      // that made its action taller would make the shared row taller: see
+      // TestActionClassGrowsTheRow.)
+      if i = 1 then
+      begin
+        A.Actions[0].StyleClass := 'x';
+        AssertTrue('setup: the classed action did change', RectW(A.ActionRect(0)) > 60);
+        after := RenderToBGRA(A, A.Width, A.Height);
+        try
+          AssertTrue('the plain action keeps its rect', SameRect(r0, A.ActionRect(1)));
+          for y := r0.Top to r0.Bottom - 1 do
+            for x := r0.Left to r0.Right - 1 do
+              if not (before.GetPixel(x, y) = after.GetPixel(x, y)) then
+                Fail(Format('the plain action''s pixel (%d,%d) changed', [x, y]));
+        finally
+          after.Free;
+        end;
+      end;
+      before.Free;
+    finally
+      A.Free;
+    end;
+  end;
+end;
+
+procedure TTyAlertActionControlTest.TestActionClassWidensItsRect;
+var
+  A: TAlertSub;
+  plainW, plainW1, i: Integer;
+  r: TRect;
+  img: TBGRABitmap;
+begin
+  // A class with a larger font and padding: the action is measured in its own style, so it
+  // gets a wider rect, the hit test answers over all of it, and the paint fills that rect.
+  FCtl.LoadThemeCss(cActCss + 'TyAlertAction.big { padding: 2px 20px; font-size: 16px; }');
+  A := TAlertSub.Create(FForm);
+  try
+    SetUpActionAlert(A, FForm, FCtl, ['Reload', 'Reload']);
+    plainW := RectW(A.ActionRect(0));
+    plainW1 := RectW(A.ActionRect(1));
+    AssertEquals('setup: the same caption, the same width', plainW, plainW1);
+    A.Actions[0].StyleClass := 'big';
+    r := A.ActionRect(0);
+    AssertTrue(Format('wider by more than its padding (%d -> %d)', [plainW, RectW(r)]),
+      RectW(r) > plainW + 24);
+    AssertEquals('the other action keeps its width', plainW1, RectW(A.ActionRect(1)));
+    AssertTrue('the two do not overlap', r.Right <= A.ActionRect(1).Left);
+    AssertSame('the hit test answers at its left end', A.Actions[0], A.ActionAt(r.Left + 1,
+      (r.Top + r.Bottom) div 2));
+    AssertSame('and at its right end', A.Actions[0], A.ActionAt(r.Right - 1,
+      (r.Top + r.Bottom) div 2));
+    A.Drawn := 0;
+    img := RenderToBGRA(A, A.Width, A.Height);
+    img.Free;
+    AssertEquals('both are drawn', 2, A.Drawn);
+    for i := 0 to A.Drawn - 1 do
+      if A.DrawnActions[i] = A.Actions[0] then
+      begin
+        AssertTrue('into the rect it was measured to', SameRect(r, A.DrawnRects[i]));
+        AssertEquals('with its own padding', 20, A.DrawnStyles[i].Padding.Left);
+      end;
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TTyAlertActionControlTest.TestActionClassGrowsTheRow;
+var
+  A: TAlertAccess;
+  w, bare, tall: Integer;
+begin
+  // One action with a class that pads it far above and below: the row, and an auto-sized
+  // banner, grow to that action; the plain one shares the row's height.
+  FCtl.LoadThemeCss(cActCss + 'TyAlertAction.tall { padding: 20px 8px; }');
+  A := NewActionAlert(FForm, FCtl, ['Reload', 'Merge']);
+  try
+    A.PreferredSize(w, bare);
+    A.Actions[1].StyleClass := 'tall';
+    A.PreferredSize(w, tall);
+    AssertEquals('the banner grows to the tall action', bare + 24, tall);
+    A.Height := tall;
+    AssertEquals('which is drawn whole', tall, RectH(A.ActionRect(1)));
+    AssertEquals('and the row is one band', RectH(A.ActionRect(1)), RectH(A.ActionRect(0)));
+  finally
+    A.Free;
+  end;
+end;
+
+{ The colour a translucent AFore gives over the opaque ABack. }
+function AlertOver(AFore, ABack: TTyColor): TTyColor;
+var
+  a: Integer;
+begin
+  a := TyAlphaOf(AFore);
+  Result := TyRGB((TyRedOf(AFore) * a + TyRedOf(ABack) * (255 - a)) div 255,
+    (TyGreenOf(AFore) * a + TyGreenOf(ABack) * (255 - a)) div 255,
+    (TyBlueOf(AFore) * a + TyBlueOf(ABack) * (255 - a)) div 255);
+end;
+
+{ WCAG 2 relative luminance and contrast ratio. }
+function AlertLuminance(C: TTyColor): Double;
+  function Lin(V: Integer): Double;
+  var
+    f: Double;
+  begin
+    f := V / 255;
+    if f <= 0.03928 then Result := f / 12.92 else Result := Exp(2.4 * Ln((f + 0.055) / 1.055));
+  end;
+begin
+  Result := 0.2126 * Lin(TyRedOf(C)) + 0.7152 * Lin(TyGreenOf(C)) + 0.0722 * Lin(TyBlueOf(C));
+end;
+
+function AlertContrast(A, B: TTyColor): Double;
+var
+  la, lb: Double;
+begin
+  la := AlertLuminance(A);
+  lb := AlertLuminance(B);
+  if la < lb then Result := (lb + 0.05) / (la + 0.05) else Result := (la + 0.05) / (lb + 0.05);
+end;
+
+procedure TTyAlertActionControlTest.TestEveryBuiltinThemeEmphasisesAPrimaryAction;
+const
+  cModes: array[0..1] of string = ('light', 'dark');
+  cTypes: array[0..3] of TTyAlertType = (atInfo, atSuccess, atWarning, atError);
+  { The steps of 255 that count as a pixel the eye tells apart: the floor
+    TestAPressedButtonLooksPressedInEveryTheme holds a pressed button to, doubled. }
+  cSeen = 40;
+var
+  names: TStringArray;
+  i, md, t, x, y, d, seen: Integer;
+  A: TAlertAccess;
+  plainImg, primImg: TBGRABitmap;
+  r: TRect;
+  page, barBg, ink, primBg: TTyColor;
+  bar, prim, primHov, primDis: TTyStyleSet;
+  plainC, primC: Double;
+  bad, where: string;
+  p1, p2: TBGRAPixel;
+begin
+  bad := '';
+  names := TyBuiltinThemeNames;
+  AssertTrue('setup: there are built-in themes', Length(names) > 2);
+  A := NewActionAlert(FForm, FCtl, ['Merge']);
+  try
+    for i := 0 to High(names) do
+    begin
+      FCtl.LoadThemeCss(TyBuiltinThemeCss(names[i]));
+      for md := 0 to High(cModes) do
+      begin
+        FCtl.Model.SetMode(cModes[md]);
+        for t := 0 to High(cTypes) do
+        begin
+          A.AlertType := cTypes[t];
+          where := names[i] + '/' + cModes[md] + '/' + TyAlertVariant(cTypes[t]) + ': ';
+          // Painted: the same caption, plain and primary, side by side.
+          A.Actions[0].StyleClass := '';
+          plainImg := RenderToBGRA(A, A.Width, A.Height);
+          A.Actions[0].StyleClass := 'primary';
+          primImg := RenderToBGRA(A, A.Width, A.Height);
+          try
+            r := A.ActionRect(0);
+            seen := 0;
+            for y := r.Top to r.Bottom - 1 do
+              for x := r.Left to r.Right - 1 do
+              begin
+                p1 := plainImg.GetPixel(x, y);
+                p2 := primImg.GetPixel(x, y);
+                d := Abs(p1.red - p2.red);
+                if Abs(p1.green - p2.green) > d then d := Abs(p1.green - p2.green);
+                if Abs(p1.blue - p2.blue) > d then d := Abs(p1.blue - p2.blue);
+                if d >= cSeen then Inc(seen);
+              end;
+            // At least as many clearly changed pixels as the rect is wide: a ring, a fill or
+            // a change of ink, not a stray antialiased edge.
+            if seen < RectW(r) then
+              bad := bad + LineEnding + Format('  %sprimary looks like plain (%d pixels apart)',
+                [where, seen]);
+          finally
+            plainImg.Free;
+            primImg.Free;
+          end;
+          // Resolved: the caption keeps at least the contrast the banner's own message has.
+          // The page under the banner is the plain bar's fill; the banner's wash lies on it.
+          bar := A.AlertStyle;
+          prim := A.ActionStyle(A.Actions[0], bar, [tysNormal]);
+          page := FCtl.Model.ResolveStyle('TyAlert', '', [tysNormal]).Background.Color;
+          page := AlertOver(page, TyRGB(255, 255, 255));
+          barBg := AlertOver(bar.Background.Color, page);
+          ink := AlertOver(bar.TextColor, barBg);
+          plainC := AlertContrast(ink, barBg);
+          if tpBackground in prim.Present then
+            primBg := AlertOver(prim.Background.Color, barBg)
+          else
+            primBg := barBg;
+          ink := AlertOver(prim.TextColor, primBg);
+          primC := AlertContrast(ink, primBg);
+          if primC < plainC * 0.95 then
+            bad := bad + LineEnding + Format('  %sprimary caption contrast %.2f, the message has %.2f',
+              [where, primC, plainC]);
+          // Its other states: the pointer shows, and disabled looks disabled.
+          primHov := A.ActionStyle(A.Actions[0], bar, [tysHover]);
+          primDis := A.ActionStyle(A.Actions[0], bar, [tysDisabled]);
+          if (tpBackground in prim.Present) and
+            (primHov.Background.Color = prim.Background.Color) then
+            bad := bad + LineEnding + Format('  %sprimary does not answer the pointer', [where]);
+          // ...in a look of its own: the plain :hover / :active overlay laid on it would turn
+          // the raised chip into the plain action's wash.
+          if (tpBackground in prim.Present) and (primHov.Background.Color =
+            A.ActionStyle(nil, bar, [tysHover]).Background.Color) then
+            bad := bad + LineEnding + Format('  %sa hovered primary is a hovered plain action', [where]);
+          if (tpBackground in prim.Present) and
+            (A.ActionStyle(A.Actions[0], bar, [tysHover, tysActive]).Background.Color =
+             A.ActionStyle(nil, bar, [tysHover, tysActive]).Background.Color) then
+            bad := bad + LineEnding + Format('  %sa pressed primary is a pressed plain action', [where]);
+          if (primDis.TextColor = prim.TextColor)
+            or (TyBorderVisible(primDis) and (primDis.BorderColor = prim.BorderColor)) then
+            bad := bad + LineEnding + Format('  %sa disabled primary looks enabled', [where]);
+          // And the plain action draws no ring: the per-type border colour is inert on it.
+          if TyBorderVisible(A.ActionStyle(nil, bar, [tysNormal])) then
+            bad := bad + LineEnding + Format('  %sa plain action has a border', [where]);
+        end;
+      end;
+    end;
+  finally
+    A.Free;
+  end;
+  AssertEquals('themes where a primary action does not stand out, or reads worse:' + bad, '', bad);
 end;
 
 initialization

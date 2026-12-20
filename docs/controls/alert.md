@@ -60,6 +60,7 @@ uses tyControls.Alert;
 | `Enabled` | `Boolean` | `True` | 禁用的操作位置不变，按 `:disabled` 的样子画，点了没有反应（也不会算成点了横条）。 |
 | `Hint` | `TTranslateString` | `''` | 指针停在这个操作上时显示它，代替横条自己的 `Hint`。提示显不显示由横条的 `ShowHint` 决定。 |
 | `Tag` | `PtrInt` | `0` | 留给应用用，通常用来在 `OnAction` 里区分是哪个操作。 |
+| `StyleClass` | `string` | `''` | 这个操作自己的外观：类名（可以写几个，用空格隔开）作为 `TyAlertAction` 的变体解析，排在横条的变体**之后**，两者写了同一个属性时以操作自己的为准。内置主题都带 `primary`：几个操作里推荐的那一个，在每种提示类型上都会突出显示。别的类名由主题自己定义。操作的宽高按它自己的样式量，类名给了更大的字或 `padding` 也不会被截断。 |
 
 ### 继承的通用成员
 
@@ -173,6 +174,7 @@ function ActionRect(AIndex: Integer): TRect;       // Actions[AIndex] 画在哪�
 ```pascal
 procedure DoAction(AAction: TTyAlertAction); virtual;        // 点中一个启用的操作；默认触发 OnAction
 function ActionStates(AAction: TTyAlertAction): TTyStateSet; virtual;  // 这个操作此刻按哪个状态画
+function ActionStyleClass(AAction: TTyAlertAction): string; virtual;   // 这个操作解析 TyAlertAction 用的 variant 串：横条的，再接操作自己的 StyleClass
 function ActionContentWidth(APainter: TTyPainter; AAction: TTyAlertAction;
   const AStyle: TTyStyleSet): Integer; virtual;              // 操作里内容的宽度（不含 padding）；默认量 Caption
 procedure DrawAction(APainter: TTyPainter; AAction: TTyAlertAction; const ARect: TRect;
@@ -189,7 +191,7 @@ procedure DrawAction(APainter: TTyPainter; AAction: TTyAlertAction; const ARect:
 
 - **横条**（`TyAlert`）：`:hover` / `:active` / `:disabled` 由基类状态机计算。
 - **`x`**（`TyAlertClose`）：状态取的是**字形自己的**——指针精确落在 `x` 上才是 `:hover`，所以 `x` 独立于横条亮起（与 `TTyTag` / TabStrip 的关闭按钮同一套路）。解析时带上**横条完整的 variant 串**，因此 `TyAlertClose.error` 可以给错误横条的 `x` 单独换色。
-- **操作**（`TyAlertAction`）：每个操作有自己的状态。指针落在哪个操作上，哪个才是 `:hover`；在它上面按住是 `:active`，按住拖出去就回到常态，拖回来又是 `:active`；`Enabled = False` 的操作（或者整个横条禁用时的所有操作）是 `:disabled`。同样带着横条完整的 variant 串解析，所以 `TyAlertAction.warning` 可以单独给警告横条的操作换样子。
+- **操作**（`TyAlertAction`）：每个操作有自己的状态。指针落在哪个操作上，哪个才是 `:hover`；在它上面按住是 `:active`，按住拖出去就回到常态，拖回来又是 `:active`；`Enabled = False` 的操作（或者整个横条禁用时的所有操作）是 `:disabled`。同样带着横条完整的 variant 串解析，所以 `TyAlertAction.warning` 可以单独给警告横条的操作换样子。操作自己的 `StyleClass` 接在横条的 variant 串后面（`'warning primary'`），所以 `TyAlertAction.primary` 和 `TyAlertAction.warning` 写了同一个属性时，`primary` 的胜出。
 
 ### 主题令牌摘要
 
@@ -231,6 +233,23 @@ TyAlertAction:disabled { color: var(--muted); }
 ```
 
 想要描边按钮或实心按钮，给 `TyAlertAction` 加 `border-*` 或常态的 `background` 即可，控件会照着画。
+
+`StyleClass = 'primary'` 的操作（推荐的那一个）：
+
+```css
+/* 凸起的按钮：文字底下垫一块页面底色，外面一圈横条自己的墨色，文字和普通操作一样用横条的墨色。
+   边框颜色来自 TyAlertAction.<类型>，这几条只写 border-color：普通操作没有边框宽度，什么也不画。 */
+TyAlertAction.info    { border-color: var(--accent); }
+TyAlertAction.success { border-color: var(--success); }
+TyAlertAction.warning { border-color: var(--warning); }
+TyAlertAction.error   { border-color: var(--danger); }
+TyAlertAction.primary          { background: var(--surface); border-width: var(--input-border-width); }
+TyAlertAction.primary:hover    { background: var(--surface-hover); }
+TyAlertAction.primary:active   { background: var(--surface-active); }
+TyAlertAction.primary:disabled { border-color: var(--border); }
+```
+
+它没有涂成横条的颜色：一条 `.primary` 要同时用在四种类型上，引擎又没有「某类型且某类名」的选择器。自己写主题时可以给 `.primary` 换成别的样子，也可以定义新的类名。
 
 `TyAlertAction` **没写的东西怎么办**：没有 `color`、没有字体 → 用横条自己的；没有 `background` → 那个状态下不画底片；没有 `padding` → 用内置的 `2px 8px`（`padding: 0` 算写了，照 0 来）。操作的宽高是按**常态**的样式量的，指针划过、按下时这一排不会跳动：`:hover` / `:active` 里写的 `padding` 不起作用；在那里改字号或字重会照着画，但宽度不重新量，文字放不下就被截断。
 
@@ -295,7 +314,7 @@ A.AutoSize := True;
 A.AlertType := atWarning;
 A.Message := '文件已在磁盘上被修改。';
 with A.Actions.Add do begin Caption := '重新载入'; Tag := 1; end;
-with A.Actions.Add do begin Caption := '合并';     Tag := 2; end;
+with A.Actions.Add do begin Caption := '合并';     Tag := 2; StyleClass := 'primary'; end;   // 推荐的那个
 with A.Actions.Add do begin Caption := '保留我的'; Tag := 3; end;
 A.OnAction := @HandleAlertAction;
 

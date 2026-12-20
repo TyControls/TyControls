@@ -1532,6 +1532,22 @@ begin
     'TyAlertAction:active   { background: alpha(var(--on-surface), 0.20); }' + LineEnding +
     'TyAlertAction:disabled { color: var(--muted); }' + LineEnding +
     '' + LineEnding +
+    '/* #617: an action whose StyleClass is ''primary'' is the recommended choice among several. A raised' + LineEnding +
+    '   button: the surface under the caption, ringed in the banner''s own ink, the caption in that ink' + LineEnding +
+    '   as on a plain action. Not filled with the banner''s colour: one .primary rule serves all four' + LineEnding +
+    '   types, and there is no selector for a type and a class at once. The ring takes its colour from' + LineEnding +
+    '   TyAlertAction.<type>, which writes border-color only: on a plain action, with no border width,' + LineEnding +
+    '   it draws nothing. :hover and :active restate the fill, as the plain :hover and :active rules' + LineEnding +
+    '   would otherwise lay their overlay over it. */' + LineEnding +
+    'TyAlertAction.info    { border-color: var(--accent); }' + LineEnding +
+    'TyAlertAction.success { border-color: var(--success); }' + LineEnding +
+    'TyAlertAction.warning { border-color: var(--warning); }' + LineEnding +
+    'TyAlertAction.error   { border-color: var(--danger); }' + LineEnding +
+    'TyAlertAction.primary          { background: var(--surface); border-width: var(--input-border-width); }' + LineEnding +
+    'TyAlertAction.primary:hover    { background: var(--surface-hover); }' + LineEnding +
+    'TyAlertAction.primary:active   { background: var(--surface-active); }' + LineEnding +
+    'TyAlertAction.primary:disabled { border-color: var(--border); }' + LineEnding +
+    '' + LineEnding +
     '/* The corner toast. Shaped like TyCard (its nearest kin: a titled surface) so the two agree.' + LineEnding +
     '   The variant''s `color` is the MARK''s ink; the card''s own `color` inks title + message. */' + LineEnding +
     'TyNotification {' + LineEnding +

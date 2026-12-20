@@ -1499,6 +1499,22 @@ TyAlertAction:hover    { background: var(--overlay-hover); }
 TyAlertAction:active   { background: alpha(var(--on-surface), 0.20); }
 TyAlertAction:disabled { color: var(--muted); }
 
+/* #617: an action whose StyleClass is 'primary' is the recommended choice among several. A raised
+   button: the surface under the caption, ringed in the banner's own ink, the caption in that ink
+   as on a plain action. Not filled with the banner's colour: one .primary rule serves all four
+   types, and there is no selector for a type and a class at once. The ring takes its colour from
+   TyAlertAction.<type>, which writes border-color only: on a plain action, with no border width,
+   it draws nothing. :hover and :active restate the fill, as the plain :hover and :active rules
+   would otherwise lay their overlay over it. */
+TyAlertAction.info    { border-color: var(--accent); }
+TyAlertAction.success { border-color: var(--success); }
+TyAlertAction.warning { border-color: var(--warning); }
+TyAlertAction.error   { border-color: var(--danger); }
+TyAlertAction.primary          { background: var(--surface); border-width: var(--input-border-width); }
+TyAlertAction.primary:hover    { background: var(--surface-hover); }
+TyAlertAction.primary:active   { background: var(--surface-active); }
+TyAlertAction.primary:disabled { border-color: var(--border); }
+
 /* The corner toast. Shaped like TyCard (its nearest kin: a titled surface) so the two agree.
    The variant's `color` is the MARK's ink; the card's own `color` inks title + message. */
 TyNotification {

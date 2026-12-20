@@ -172,7 +172,7 @@ function TyAlertPreferredHeight(AShowIcon, AHasDescription, AClosable: Boolean;
 type
   { One action of a banner: a command it offers beside its message ("Reload", "Keep
     Mine"). The banner draws it as a text button and reports a click through its OnAction;
-    the item carries no handler of its own, so a form file holds only the five values
+    the item carries no handler of its own, so a form file holds only the six values
     below. }
   TTyAlertAction = class(TCollectionItem)
   private
@@ -181,9 +181,11 @@ type
     FEnabled: Boolean;
     FHint: TTranslateString;
     FTag: PtrInt;
+    FStyleClass: string;
     procedure SetCaption(const AValue: TCaption);
     procedure SetVisible(AValue: Boolean);
     procedure SetEnabled(AValue: Boolean);
+    procedure SetStyleClass(const AValue: string);
   protected
     { What the collection editor lists: the caption, once there is one. }
     function GetDisplayName: string; override;
@@ -203,6 +205,13 @@ type
     property Hint: TTranslateString read FHint write FHint;
     { The application's: the usual way to tell the actions apart in OnAction. }
     property Tag: PtrInt read FTag write FTag default 0;
+    { #617: a look of this action's own. Its class names (space-separated) are resolved as
+      variants of the TyAlertAction key AFTER the banner's own variants, so where both set the
+      same property the action's class wins. The built-in themes style 'primary': the
+      recommended choice among several actions, emphasised on every type of banner. Other
+      names are the theme's to define. A class changes the action's measured size as well
+      as its look: the row is laid out with each action's own resting style. }
+    property StyleClass: string read FStyleClass write SetStyleClass;
   end;
 
   TTyAlertActions = class(TOwnedCollection)
@@ -275,10 +284,14 @@ type
     { The collection changed: an action was added, removed, moved or edited. }
     procedure ActionsChanged;
     function HasVisibleActions: Boolean;
-    { The height the action row is laid out with, in device px at APainter's scale: one
-      line of the action's font plus its padding. ARest is ActionStyle at rest. }
+    { The height of one action, in device px at APainter's scale: one line of the action's
+      font plus its padding. ARest is that action's ActionStyle at rest. }
     function ActionHeightWith(APainter: TTyPainter; const ARest: TTyStyleSet): Integer;
-    function ActionHeightAtPPI(APPI: Integer; const ARest: TTyStyleSet): Integer;
+    { #617: the height the action row is laid out with: the tallest visible action, each
+      measured in its own resting style (a class may give one a larger font or padding).
+      ABar is the bar's resolved style. 0 without a visible action. }
+    function RowHeightWith(APainter: TTyPainter; const ABar: TTyStyleSet): Integer;
+    function RowHeightAtPPI(APPI: Integer; const ABar: TTyStyleSet): Integer;
     { What is under (X, Y), from ONE layout pass: the visible action there (nil = none), and
       whether the point is on the close glyph instead. }
     function HitTest(X, Y: Integer; out AOnClose: Boolean): TTyAlertAction;
@@ -303,6 +316,16 @@ type
       the bar's resolved style: its ink and its font — the house rule for a secondary key —
       and, for the padding, the built-in TyAlertActionPadX/Y. }
     function ActionStyle(const ABar: TTyStyleSet; const AStates: TTyStateSet): TTyStyleSet;
+      overload;
+    { #617: the same for one action: resolved under ActionStyleClass(AAction), so the
+      action's own StyleClass is laid over the banner's variants. AAction = nil is the
+      overload above. }
+    function ActionStyle(AAction: TTyAlertAction; const ABar: TTyStyleSet;
+      const AStates: TTyStateSet): TTyStyleSet; overload;
+    { #617: the variant tokens AAction resolves TyAlertAction with: the banner's
+      (StyleVariant), then the action's own StyleClass, so the action's class wins where both
+      set a property. nil: the banner's alone. }
+    function ActionStyleClass(AAction: TTyAlertAction): string; virtual;
     { The width of what an action shows, in device px, WITHOUT its padding: the caption in
       AStyle's font (AStyle is the action's style at rest, so the row does not shift as the
       pointer crosses it). Override together with DrawAction to show something else. }
@@ -699,6 +722,7 @@ begin
     FEnabled := src.FEnabled;
     FHint := src.FHint;
     FTag := src.FTag;
+    FStyleClass := src.FStyleClass;
     Changed(False);
   end
   else
@@ -730,6 +754,13 @@ begin
   if FEnabled = AValue then Exit;
   FEnabled := AValue;
   Changed(False);
+end;
+
+procedure TTyAlertAction.SetStyleClass(const AValue: string);
+begin
+  if FStyleClass = AValue then Exit;
+  FStyleClass := AValue;
+  Changed(False);   // the banner re-fits: a class can change the action's size
 end;
 
 function TTyAlertActions.GetItem(AIndex: Integer): TTyAlertAction;
@@ -973,14 +1004,15 @@ begin
   if HasVisibleActions then
   begin
     // Measured at REST, whatever state each action is in: the row must not shift as the
-    // pointer crosses it or a button goes down.
-    rest := ActionStyle(AStyle, [tysNormal]);
-    actionH := ActionHeightWith(APainter, rest);
+    // pointer crosses it or a button goes down. Each action in its OWN resting style (#617):
+    // a class with a larger font or padding gets the width it draws with.
+    actionH := RowHeightWith(APainter, AStyle);
     SetLength(widths, FActions.Count);
     n := 0;
     for i := 0 to FActions.Count - 1 do
       if FActions[i].Visible then
       begin
+        rest := ActionStyle(FActions[i], AStyle, [tysNormal]);
         widths[n] := ActionContentWidth(APainter, FActions[i], rest)
           + APainter.Scale(rest.Padding.Left) + APainter.Scale(rest.Padding.Right);
         Inc(n);
@@ -1062,9 +1094,7 @@ begin
   S := AlertStyle;
   lineH := LineHeightAtPPI(ppi, S);
   // The action row as LayoutWith measures it; no visible action, no row.
-  actionH := 0;
-  if HasVisibleActions then
-    actionH := ActionHeightAtPPI(ppi, ActionStyle(S, [tysNormal]));
+  actionH := RowHeightAtPPI(ppi, S);
   // 0 = "no preferred width" (the LCL convention: keep the bounds you were given).
   // AutoSize hugs the HEIGHT only — a banner spans its host via Align/Anchors.
   PreferredWidth := 0;
@@ -1097,12 +1127,29 @@ begin
   if Result = [] then Include(Result, tysNormal);
 end;
 
+function TTyCustomAlert.ActionStyleClass(AAction: TTyAlertAction): string;
+begin
+  // The banner's variants first, the action's class after them: ResolveLayer applies variant
+  // tokens in textual order, so the action's own class wins wherever both set a property,
+  // and the banner's type still reaches whatever the class leaves alone.
+  Result := StyleVariant;
+  if (AAction <> nil) and (Trim(AAction.StyleClass) <> '') then
+    Result := Result + ' ' + Trim(AAction.StyleClass);
+end;
+
 function TTyCustomAlert.ActionStyle(const ABar: TTyStyleSet;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := ActionStyle(nil, ABar, AStates);
+end;
+
+function TTyCustomAlert.ActionStyle(AAction: TTyAlertAction; const ABar: TTyStyleSet;
   const AStates: TTyStateSet): TTyStyleSet;
 begin
   // The disabled look keeps the theme's ink: the banner's Font.Color or StyleOverride
   // colour is its live ink, and laid over :disabled it would make the action look live.
-  Result := PartStyle('TyAlertAction', StyleVariant, AStates, not (tysDisabled in AStates));
+  Result := PartStyle('TyAlertAction', ActionStyleClass(AAction), AStates,
+    not (tysDisabled in AStates));
   // The house degradation rule for a secondary key (TyAlertClose, TyPaginationItem): what
   // it does not set is the bar's -- never a hard-coded colour or font.
   if not (tpTextColor in Result.Present) then
@@ -1147,14 +1194,28 @@ begin
     + APainter.Scale(ARest.Padding.Bottom);
 end;
 
-function TTyCustomAlert.ActionHeightAtPPI(APPI: Integer; const ARest: TTyStyleSet): Integer;
+function TTyCustomAlert.RowHeightWith(APainter: TTyPainter; const ABar: TTyStyleSet): Integer;
+var
+  i, h: Integer;
+begin
+  Result := 0;
+  for i := 0 to FActions.Count - 1 do
+    if FActions[i].Visible then
+    begin
+      h := ActionHeightWith(APainter, ActionStyle(FActions[i], ABar, [tysNormal]));
+      if h > Result then Result := h;
+    end;
+end;
+
+function TTyCustomAlert.RowHeightAtPPI(APPI: Integer; const ABar: TTyStyleSet): Integer;
 var
   P: TTyPainter;
 begin
+  if not HasVisibleActions then Exit(0);
   P := TTyPainter.Create;
   try
     P.BeginPaint(nil, Rect(0, 0, 1, 1), APPI);   // canvas-less: measures, draws nothing
-    Result := ActionHeightWith(P, ARest);
+    Result := RowHeightWith(P, ABar);
     P.EndPaint;
   finally
     P.Free;
@@ -1474,10 +1535,9 @@ begin
 
     if Length(Lay.ActionRects) > 0 then
     begin
-      // Each action resolves TyAlertAction in its OWN state -- hovering precisely that
-      // action lights TyAlertAction:hover -- but is drawn with the padding the layout
-      // measured it with, the resting one.
-      restS := ActionStyle(S, [tysNormal]);
+      // Each action resolves TyAlertAction in its OWN state and under its own class --
+      // hovering precisely that action lights TyAlertAction:hover -- but is drawn with the
+      // padding the layout measured it with, its resting one.
       n := 0;
       for i := 0 to FActions.Count - 1 do
       begin
@@ -1485,7 +1545,8 @@ begin
         actR := AlertVisibleActionRect(Lay, n);
         Inc(n);
         if actR.Right <= actR.Left then Continue;   // the banner had no room for this one
-        actS := ActionStyle(S, ActionStates(FActions[i]));
+        restS := ActionStyle(FActions[i], S, [tysNormal]);
+        actS := ActionStyle(FActions[i], S, ActionStates(FActions[i]));
         actS.Padding := restS.Padding;
         DrawAction(P, FActions[i], actR, actS);
       end;
