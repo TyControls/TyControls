@@ -57,6 +57,9 @@ type
   protected
     { The user never types here: the text is the shortcut's. }
     function UserInputLocked: Boolean; override;
+    { #614: nor composes: with an input method on, a letter would start a composition and
+      never arrive as a key. }
+    function WantsInputMethod: Boolean; override;
     { The key: see the class comment. The application's OnKeyDown runs first; zeroing Key there
       keeps it out. }
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -172,6 +175,11 @@ class function TTyCustomHotKey.ShortCutText(AShortCut: TShortCut): string;
 begin
   if AShortCut and $FF = 0 then Exit('');
   Result := ShortCutToText(AShortCut);
+end;
+
+function TTyCustomHotKey.WantsInputMethod: Boolean;
+begin
+  Result := False;
 end;
 
 function TTyCustomHotKey.UserInputLocked: Boolean;

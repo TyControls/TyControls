@@ -77,6 +77,10 @@ function TyQtInstallIme(AControl: TWinControl; AOnCommit: TTyImeCommitEvent;
   moves. Qt6 only (the binding is declared locally against the Qt6Pas C export); no-op on Qt5/non-Qt. }
 procedure TyQtImeUpdateCaret;
 
+{ #614: AControl's widget off the input method (WA_InputMethodEnabled cleared) -- see
+  TyImeTakeOff in tyControls.PlatformWS. }
+procedure TyQtImeTakeOff(AControl: TWinControl);
+
 { #304: the resize zone along a borderless top-level form's window edges -- see TySetResizeEdges
   in tyControls.PlatformWS for the contract. }
 function TyQtSetResizeEdges(AForm: TCustomForm; AZone: Integer;
@@ -309,6 +313,16 @@ begin
   w := TQtWidget(AControl.Handle).Widget;   // the widget that carries WA_InputMethodEnabled + the IME event
   if w = nil then Exit;
   Result := TTyQtImeHook.Create(w, AOnCommit, ACaretQuery);
+end;
+
+procedure TyQtImeTakeOff(AControl: TWinControl);
+var
+  w: QWidgetH;
+begin
+  if (AControl = nil) or not AControl.HandleAllocated then Exit;
+  w := TQtWidget(AControl.Handle).Widget;
+  if w = nil then Exit;
+  QWidget_setAttribute(w, QtWA_InputMethodEnabled, False);
 end;
 
 { ---- the resize zone (#304) ------------------------------------------------------------------

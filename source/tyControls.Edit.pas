@@ -323,10 +323,14 @@ type
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
     procedure UTF8KeyPress(var UTF8Key: TUTF8Char); override;
-    // Qt6: install/tear down our own input-method commit interceptor on the native widget
-    // (custom controls otherwise only get the TUTF8Char/String[7]-truncated commit). No-op off Qt.
+    // Install / tear down the own-context input method where the widgetset needs one (Qt, GTK2:
+    // see TyImeInstall), or take the field off the input method (WantsInputMethod).
     procedure InitializeWnd; override;
     procedure DestroyWnd; override;
+    { #614: whether the field takes input-method input. True: it is a text field. A descendant
+      that records the keys themselves answers False and is taken off the input method when its
+      window is made (TyImeTakeOff). }
+    function WantsInputMethod: Boolean; virtual;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     // Right-click: the user's PopupMenu wins if set, otherwise show the default themed
     // text-edit menu at the click point (ITEM 1).
@@ -2778,12 +2782,20 @@ end;
 procedure TTyCustomEdit.InitializeWnd;
 begin
   inherited InitializeWnd;
-  // Qt6: intercept the native input method so (1) a multi-char CJK commit isn't truncated to ~2 chars
-  // by LCL's TUTF8Char path and (2) the candidate window follows the caret. No-op on Win32/GTK2/Cocoa.
+  // Qt: intercept the native input method so (1) a multi-char CJK commit isn't truncated to ~2 chars
+  // by LCL's TUTF8Char path and (2) the candidate window follows the caret. No-op on Win32/Cocoa.
   TyImeUninstall(FImeHook);   // defensive: drop any prior hook if the handle is recreated
   { Own-context IME: Qt intercepts the truncating TUTF8Char path; GTK2 attaches a GtkIMContext
     because stock LCL-GTK2 delivers none. The facade picks the right one (nil where unneeded). }
-  FImeHook := TyImeInstall(Self, @HandleImeCommit, @GetImeCaretRect);
+  if WantsInputMethod then
+    FImeHook := TyImeInstall(Self, @HandleImeCommit, @GetImeCaretRect)
+  else
+    TyImeTakeOff(Self);   // #614
+end;
+
+function TTyCustomEdit.WantsInputMethod: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TTyCustomEdit.DestroyWnd;

@@ -140,6 +140,12 @@ procedure TyWin32SetNoActivate(AForm: TCustomForm; ANoActivate: Boolean);
 { Position the IMM32 composition (candidate) window at a client point of AControl -- the Win32
   HWND-based IME caret follow. Qt/GTK drive their own IME through TyImeInstall instead. }
 procedure TyWin32SetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integer);
+
+{ #614: AControl's window off the input method -- see TyImeTakeOff in tyControls.PlatformWS.
+  The window has no input context then, and every key arrives as itself. }
+procedure TyWin32ImeTakeOff(AControl: TWinControl);
+{ Whether AControl's window has an input context. }
+function TyWin32ImeEnabled(AControl: TWinControl): Boolean;
 {$ENDIF}
 
 implementation
@@ -1534,6 +1540,28 @@ function ImmReleaseContext(AWnd, AImc: THandle): LongBool; stdcall;
   external 'imm32.dll' name 'ImmReleaseContext';
 function ImmSetCompositionWindow(AImc: THandle; ACompForm: Pointer): LongBool; stdcall;
   external 'imm32.dll' name 'ImmSetCompositionWindow';
+function ImmAssociateContext(AWnd, AImc: THandle): THandle; stdcall;
+  external 'imm32.dll' name 'ImmAssociateContext';
+
+procedure TyWin32ImeTakeOff(AControl: TWinControl);
+begin
+  if (AControl = nil) or not AControl.HandleAllocated then Exit;
+  { The context it had is the thread's default one, shared with every other window: taken off
+    this window, not destroyed. }
+  ImmAssociateContext(AControl.Handle, 0);
+end;
+
+function TyWin32ImeEnabled(AControl: TWinControl): Boolean;
+var
+  imc: THandle;
+begin
+  Result := False;
+  if (AControl = nil) or not AControl.HandleAllocated then Exit;
+  imc := ImmGetContext(AControl.Handle);
+  if imc = 0 then Exit;
+  ImmReleaseContext(AControl.Handle, imc);
+  Result := True;
+end;
 
 procedure TyWin32SetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integer);
 var

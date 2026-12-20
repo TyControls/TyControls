@@ -31,6 +31,7 @@
   `Ctrl+Enter` 这类带修饰键的总是被接收。
 - **空格**和 **Delete** 记成快捷键，只带实际按住的修饰键，不套用 `InvalidKeys` 的规则：单按空格就是 `Space`,`Shift+Delete` 就是 `Shift+Del`,和 VCL 一样。
 - 单按 **Backspace** 清除快捷键(`HotKey` 变为 0),这是用键盘清除的唯一办法。这一点和 VCL 不同，见下面的迁移说明。带修饰键的 Backspace(比如 `Ctrl+Backspace`)仍然可以设为快捷键。
+- 这个框不用输入法：开着中文输入法时按字母，录到的也是那个键，不会进入组字（Windows 和 Qt 上关掉了这个控件的输入法，GTK2 本来就没有；GTK3 和 macOS 上还没处理，要先切到英文）。
 - 输入法正在处理按键时发来的 `VK_PROCESSKEY` 不会被设为快捷键。
 - 应用的 `OnKeyDown` 先运行，把 `Key` 清零后这个键就不会被设为快捷键。
 

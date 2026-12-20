@@ -7,7 +7,7 @@ interface
 
 uses
   Classes, SysUtils, TypInfo, LCLType, LCLProc, LCLStrConsts, LMessages, Controls, Forms, StdCtrls, ExtCtrls, fpcunit, testregistry,
-  tyControls.Edit, tyControls.HotKey, tyControls.Panel, tyControls.StrConsts;
+  tyControls.Edit, tyControls.HotKey, tyControls.Panel, tyControls.StrConsts, tyControls.PlatformWS;
 
 type
   THotKeyTest = class(TTestCase)
@@ -29,6 +29,11 @@ type
     procedure TestAParentThatTakesEnterOrEscGetsItFirst;
     procedure TestSpaceAndDeleteAreKeysAsInVcl;
     procedure TestAnInputMethodKeyIsIgnored;
+    { #614: the box records keys, so it takes no input method: with one on, a letter would
+      start a composition and never arrive as a key. Where the platform can say (Win32), the
+      box's window is off the input method from the moment it exists, and stays off when the
+      window is made again; an edit beside it keeps its own. }
+    procedure TestTheBoxIsOffTheInputMethod;
     procedure TestModifiersShowWhileHeld;
     procedure TestNothingIsTyped;
     procedure TestReadOnlyAndAVetoTakeNothing;
@@ -48,6 +53,8 @@ type
     { The key as the widgetset delivers it: CN_KEYDOWN, then LM_KEYDOWN while it still stands --
       the parents' ChildKey and LCL's key handling in their places, not KeyDown alone. }
     procedure Deliver(AKey: Word);
+    { The window destroyed and made again, as a style change that needs a new one does. }
+    procedure Remake;
   end;
 
   { A container of the user's that takes a bare Enter and Esc from its children. }
@@ -90,6 +97,12 @@ end;
 function THkX.ReadClipboardText: string;
 begin
   Result := 'pasted';   // never the real clipboard
+end;
+
+procedure THkX.Remake;
+begin
+  RecreateWnd(Self);
+  HandleNeeded;
 end;
 
 procedure THkX.Deliver(AKey: Word);
@@ -402,6 +415,41 @@ begin
     AssertEquals('cleared', 0, h.HotKey);
   finally
     h.Free;
+  end;
+end;
+
+procedure THotKeyTest.TestTheBoxIsOffTheInputMethod;
+var
+  form: TForm;
+  h: THkX;
+  e: TTyEdit;
+begin
+  if not TyImeSwitchable then
+  begin
+    Ignore('this platform cannot say whether a control has an input method');
+    Exit;
+  end;
+  form := TForm.CreateNew(nil);
+  try
+    e := TTyEdit.Create(form);
+    e.Parent := form;
+    h := THkX.Create(form);
+    h.Parent := form;
+    e.HandleNeeded;
+    h.HandleNeeded;
+    { A window nothing of ours has touched says whether the session has an input method. }
+    if not TyImeEnabled(form) then
+    begin
+      Ignore('no input method in this session: nothing to take the box off');
+      Exit;
+    end;
+    AssertTrue('an edit keeps its input method', TyImeEnabled(e));
+    AssertFalse('the hot key box takes none', TyImeEnabled(h));
+    h.Remake;
+    AssertTrue('setup: its window was made again', h.HandleAllocated);
+    AssertFalse('nor after its window was made again', TyImeEnabled(h));
+  finally
+    form.Free;
   end;
 end;
 

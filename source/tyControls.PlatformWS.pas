@@ -354,6 +354,17 @@ procedure TyImeUpdateCaret;
 function TyImeTakeCommit(const ATruncated: string): string;
 { Update the insertion point for IMM32 and GTK3 Wayland before the first paint. }
 procedure TySetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integer);
+{ #614: take a control off the input method. For a field that records the keys themselves (a
+  hot key box): with an input method on, a letter starts a composition and never arrives as a
+  key. Win32 takes the window off its input context; Qt clears the widget's
+  WA_InputMethodEnabled. GTK2 gives a custom control no input method unless TyImeInstall
+  attached one, so not installing it is all it takes there. Not done on GTK3 and Cocoa: a
+  no-op. Needs the control's handle, and lasts as long as that handle does. }
+procedure TyImeTakeOff(AControl: TWinControl);
+{ For tests. Whether AControl's window takes input-method input, where the platform can say
+  (TyImeSwitchable; Win32 only); True where it cannot. }
+function TyImeEnabled(AControl: TWinControl): Boolean;
+function TyImeSwitchable: Boolean;
 
 implementation
 
@@ -795,6 +806,22 @@ procedure TySetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integer);
 begin
   {$IFDEF LCLGTK3} TyGtk3ImeUpdateCaret(False, AControl, AClientX, AClientY); {$ENDIF}
   {$IFDEF LCLWin32} TyWin32SetImeCaretPos(AControl, AClientX, AClientY); {$ENDIF}
+end;
+
+procedure TyImeTakeOff(AControl: TWinControl);
+begin
+  {$IFDEF LCLWin32} TyWin32ImeTakeOff(AControl); {$ENDIF}
+  {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)} TyQtImeTakeOff(AControl); {$IFEND}
+end;
+
+function TyImeEnabled(AControl: TWinControl): Boolean;
+begin
+  {$IFDEF LCLWin32} Result := TyWin32ImeEnabled(AControl); {$ELSE} Result := True; {$ENDIF}
+end;
+
+function TyImeSwitchable: Boolean;
+begin
+  {$IFDEF LCLWin32} Result := True; {$ELSE} Result := False; {$ENDIF}
 end;
 
 { ---- the system's window frame --------------------------------------------------------------- }
