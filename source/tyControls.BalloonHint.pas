@@ -795,8 +795,9 @@ begin
 
   FWin.SetBounds(winRect.Left, winRect.Top,
     winRect.Right - winRect.Left, winRect.Bottom - winRect.Top);
+  { #615: raised as well -- on Win32 showing it passive no longer brings it to the front. }
   TyRaisePopupWindow(FWin);   // macOS: above a modal dialog it opens in (#104)
-  TyShowPassive(FWin);        // #178: a hint does not take the focus from what it points at
+  TyShowPassive(FWin, True);  // #178: a hint does not take the focus from what it points at
   FWin.SetBounds(winRect.Left, winRect.Top,
     winRect.Right - winRect.Left, winRect.Bottom - winRect.Top);
   FWin.Invalidate;
