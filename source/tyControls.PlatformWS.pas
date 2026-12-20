@@ -151,7 +151,8 @@ procedure TySetPopupNoActivate(AForm: TCustomForm; ANoActivate: Boolean);
 { #178: show AForm -- a balloon hint, a toast -- without taking the keyboard focus. It is shown
   passive where the platform can (WS_EX_NOACTIVATE), and where the show took the focus anyway the
   form and the control that had it get it back, so typing goes on where it was. ABringToFront
-  raises it first. }
+  raises it first. On Win32 the window is never activated, not even for a moment (#615), and
+  comes to the front of the z-order only with ABringToFront; elsewhere showing it raises it. }
 procedure TyShowPassive(AForm: TCustomForm; ABringToFront: Boolean = False);
 { macOS: give AForm, a popup about to be shown, a window level above the application's other
   windows on screen. fsStayOnTop puts it at the floating level, and a modal dialog sits above
@@ -772,12 +773,33 @@ procedure TyShowPassive(AForm: TCustomForm; ABringToFront: Boolean);
 var
   wasForm: TCustomForm;
   wasControl: TWinControl;
+  {$IFDEF LCLWin32}
+  ppi: Integer;
+  {$ENDIF}
 begin
   wasForm := Screen.ActiveCustomForm;
   wasControl := Screen.ActiveControl;
   TySetPopupNoActivate(AForm, True);
+  {$IFDEF LCLWin32}
+  { #615: TCustomForm.Show activates the window, if only for a moment: its ShowWindow(SW_SHOWNORMAL)
+    of the hidden window (WS_EX_NOACTIVATE does not stop that), the SetForegroundWindow of its
+    BringToFront, and the application window it may make visible, which passes the focus on. The
+    form that was active is deactivated meanwhile, and an open popover takes that for a click
+    away. So do what Show does without any of them: its scaling to the monitor's DPI, the windows
+    put on screen passive first, then the LCL's show of a window that is visible already. }
+  { No monitor (a session with no display attached): the screen's, as Lazarus 5.0's Show has it. }
+  if AForm.Monitor <> nil then ppi := AForm.Monitor.PixelsPerInch
+  else ppi := Screen.PixelsPerInch;
+  if Application.Scaled and AForm.Scaled and (ppi > 0) and (ppi <> AForm.PixelsPerInch) then
+    AForm.AutoAdjustLayout(lapAutoAdjustForDPI, AForm.PixelsPerInch, ppi,
+      AForm.Width, Round(AForm.Width * ppi / AForm.PixelsPerInch));
+  TyWin32ShowNoActivate(AForm, ABringToFront);
+  AForm.Visible := True;
+  if ABringToFront then Screen.MoveFormToZFront(AForm);   // the LCL's z-order, as BringToFront
+  {$ELSE}
   AForm.Show;
   if ABringToFront then AForm.BringToFront;
+  {$ENDIF}
   if (wasForm = nil) or (wasForm = AForm) then Exit;
   if Screen.ActiveCustomForm = wasForm then Exit;
   if wasForm.CanFocus then wasForm.SetFocus;

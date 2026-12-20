@@ -107,6 +107,14 @@ function TyWin32StartSystemMove(AForm: TCustomForm): Boolean;
   focus even through ShowWindow(SW_SHOW). Realizes the handle if needed; call before Show. }
 procedure TyWin32SetNoActivate(AForm: TCustomForm; ANoActivate: Boolean);
 
+{ #615. Put AForm's window on screen without activating it, on top of the z-order (of its band,
+  for a stay-on-top window) when ARaise, where it was otherwise. WS_EX_NOACTIVATE does not stop
+  ShowWindow(SW_SHOWNORMAL) from activating a hidden window, but it does stop it on one that is
+  already visible: show the window here first (and the application window, where the LCL's show
+  is about to) and the LCL's own show that follows activates nothing. Realizes the handle if
+  needed. }
+procedure TyWin32ShowNoActivate(AForm: TCustomForm; ARaise: Boolean);
+
 { Position the IMM32 composition (candidate) window at a client point of AControl -- the Win32
   HWND-based IME caret follow. Qt/GTK drive their own IME through TyImeInstall instead. }
 procedure TyWin32SetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integer);
@@ -607,6 +615,29 @@ begin
   else
     exStyle := exStyle and not WS_EX_NOACTIVATE;
   SetWindowLongPtr(AForm.Handle, GWL_EXSTYLE, exStyle);
+end;
+
+procedure TyWin32ShowNoActivate(AForm: TCustomForm; ARaise: Boolean);
+var
+  flags: UINT;
+  app: HWND;
+begin
+  if AForm = nil then Exit;
+  if not AForm.HandleAllocated then AForm.HandleNeeded;
+  { The LCL's show of a form that shares the application's taskbar button (on Win32: the main
+    form, or ShowInTaskBar = stNever, or stDefault with tbSingleButton -- TApplication.UpdateVisible)
+    makes the hidden application window visible with ShowWindow(SW_SHOW), which activates it; the
+    application window then hands the focus on to the top window, this one. Show it here first,
+    passive, as the LCL is about to anyway. }
+  app := Win32WidgetSet.AppHandle;
+  if (app <> 0) and not IsWindowVisible(app) and not Application.MainFormOnTaskBar
+    and ((AForm = Application.MainForm) or (AForm.ShowInTaskBar = stNever)
+         or ((AForm.ShowInTaskBar = stDefault) and (Application.TaskBarBehavior = tbSingleButton)))
+  then
+    ShowWindow(app, SW_SHOWNA);
+  flags := SWP_SHOWWINDOW or SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_NOOWNERZORDER;
+  if not ARaise then flags := flags or SWP_NOZORDER;
+  SetWindowPos(AForm.Handle, HWND_TOP, 0, 0, 0, 0, flags);
 end;
 
 const
