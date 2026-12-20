@@ -97,6 +97,19 @@ thumb **当前所在**的位置值。除了 `LiveTracking = False` 的拖动过�
 在那段过程里 thumb 已经动了而 `Position` 还没动，两者之差就是这个模式本身。宿主想在拖动中做
 预览（比如在 thumb 旁边浮一个行号提示）就读它，其余场合一律读 `Position`。
 
+#### `procedure SetPositionSnapped(AValue: Integer; AWake: Boolean = True)`
+
+设定位置并立刻落位，不缓动。给「镜像」用：宿主自己滚完内容，再把结果同步给滚动条；`Position :=` 会让滑块缓动着追过去，看起来慢半拍。`OnChange` 照常触发。
+
+`AWake` 管的是自动隐藏（见 §7）。默认 `True`，这次变化算「有人在用」，淡出的条会淡回来。传 `False` 表示这一下是程序自己移动的（自动翻页、自动滚动、跟随日志），没人在用滚动条：位置照样更新，已经淡出的条保持淡出，正在显示的条继续原来的倒计时。用户自己滚动时用默认值，程序自动移动时传 `False`：
+
+```pascal
+// 自动翻页:只同步位置,不把淡出的滚动条叫回来
+VBar.SetPositionSnapped(ReadingPos, False);
+// 用户滚轮:照常唤醒
+VBar.SetPositionSnapped(ReadingPos);
+```
+
 ### 拖动的两种提交方式（`LiveTracking`）
 
 | | `LiveTracking = True`（默认） | `LiveTracking = False` |
@@ -392,7 +405,7 @@ TyDefaultController.StyleOverride := ':root { --scrollbar-auto-hide: -1; }';
 
 下面任一条成立，延时表就不起；全不成立才开始计时：
 
-- `Position` 变了——滚轮、键盘、点轨道、拖动，**以及宿主代码直接赋值**
+- `Position` 变了——滚轮、键盘、点轨道、拖动，**以及宿主代码直接赋值**（程序自己移动、不想把条叫回来的，用 `SetPositionSnapped(值, False)`，见 §4）
 - 指针**在宿主上**——鼠标落到列表、网格、树、备忘或滚动框的任何位置，它的条就出来
 - 指针压在条本身上
 - 正在拖

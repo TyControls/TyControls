@@ -17,6 +17,8 @@ type
     FForm: TForm;
     FCtl: TTyStyleController;
     FBar: TTyScrollBar;
+    FChanges: Integer;
+    procedure Changed(Sender: TObject);
     procedure UseThemeCss(const ACss: string);
     { 宿主转发那一组共用的两个探针，见各自的实现处。 }
     procedure CheckHostDeclaredDefault(AHost: TComponent; const AWhat: string);
@@ -51,6 +53,11 @@ type
     procedure IdleFadesOutAfterTheDelay;
     procedure ActivityBringsItBack;
     procedure PositionChangeCountsAsActivity;
+    { #613: a host that mirrors a position it moved to by itself (automatic page turning) can
+      say that nobody is using the bar: the position is taken and OnChange fires, a faded bar
+      stays faded, and the countdown of one that shows goes on. Without the argument the call
+      wakes the bar as it always did. }
+    procedure AMirroredPositionCanLeaveTheBarAsleep;
     procedure PointerOnBarHoldsItOpen;
     procedure DraggingHoldsItOpen;
     procedure DesignTimeNeverHides;
@@ -365,6 +372,11 @@ begin
   FBar.Controller := FCtl;
 end;
 
+procedure TTyScrollBarAutoHideTests.Changed(Sender: TObject);
+begin
+  Inc(FChanges);
+end;
+
 procedure TTyScrollBarAutoHideTests.TearDown;
 begin
   FreeAndNil(FForm);   // 拥有 controller 与 bar
@@ -501,6 +513,40 @@ begin
   FBar.NoteActivity;
   FBar.AutoHideTick(TyScrollBarFadeInMs);
   AssertEquals('用一下就该回来', 1.0, FBar.FadeLevel, 0.001);
+end;
+
+procedure TTyScrollBarAutoHideTests.AMirroredPositionCanLeaveTheBarAsleep;
+begin
+  UseThemeCss(':root { --scrollbar-auto-hide: 1000; }');
+  FBar.AutoHideTick(1000);
+  FBar.AutoHideTick(TyScrollBarFadeOutMs);
+  AssertEquals('setup: faded', 0.0, FBar.FadeLevel, 0.001);
+  FChanges := 0;
+  FBar.OnChange := @Changed;
+  FBar.SetPositionSnapped(42, False);
+  AssertEquals('the position is taken', 42, FBar.Position);
+  AssertEquals('and reported', 1, FChanges);
+  FBar.AutoHideTick(TyScrollBarFadeInMs);
+  AssertEquals('the faded bar stays faded', 0.0, FBar.FadeLevel, 0.001);
+  { Without the argument: woken, as always. }
+  FBar.SetPositionSnapped(43);
+  FBar.AutoHideTick(TyScrollBarFadeInMs);
+  AssertEquals('woken', 1.0, FBar.FadeLevel, 0.001);
+  { A bar that shows: 600 ms of its 1000 gone, the mirrored position does not start them
+    again. }
+  FBar.AutoHideTick(600);
+  FBar.SetPositionSnapped(44, False);
+  FBar.AutoHideTick(400);
+  FBar.AutoHideTick(TyScrollBarFadeOutMs);
+  AssertEquals('it fades when its own time is up', 0.0, FBar.FadeLevel, 0.001);
+  { ... and one that wakes does. }
+  FBar.SetPositionSnapped(45);
+  FBar.AutoHideTick(TyScrollBarFadeInMs);
+  FBar.AutoHideTick(600);
+  FBar.SetPositionSnapped(46);
+  FBar.AutoHideTick(400);
+  FBar.AutoHideTick(TyScrollBarFadeOutMs);
+  AssertEquals('the count started again: still showing', 1.0, FBar.FadeLevel, 0.001);
 end;
 
 procedure TTyScrollBarAutoHideTests.PositionChangeCountsAsActivity;

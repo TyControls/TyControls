@@ -278,7 +278,11 @@ type
       给"镜像"用:宿主(网格/列表/树)自己滚完之后,把结果同步给滑块。
       内容已经动了,滑块再缓动追上去就是不跟手 —— 用户看到的是内容在动、
       滑块慢半拍。缓动只在"用户点滑道让它跳过去"那种场景才有意义。 }
-    procedure SetPositionSnapped(AValue: Integer);
+    { #613: AWake = False leaves the bar as it is -- a faded one stays faded, the countdown of
+      one that shows goes on. For a position the host moved to by itself (automatic scrolling,
+      page turning), which nobody is "using the bar" for; the position is taken and OnChange
+      fires all the same. }
+    procedure SetPositionSnapped(AValue: Integer; AWake: Boolean = True);
     { 滚动条从不拿焦点(#56):滚动条是给鼠标用的,键盘滚动归被滚动的那个控件。LCL 的 Tab 与
       方向键导航都按 CanFocus 筛(TWinControl.GetTabOrderList),所以这一句堵住了每一条路。 }
     function CanFocus: Boolean; override;
@@ -1219,7 +1223,7 @@ begin
   Invalidate;
 end;
 
-procedure TTyCustomScrollBar.SetPositionSnapped(AValue: Integer);
+procedure TTyCustomScrollBar.SetPositionSnapped(AValue: Integer; AWake: Boolean);
 var
   Clamped: Integer;
 begin
@@ -1248,7 +1252,8 @@ begin
 
     网格有两处调用写着 if not Dragging then ——那时候条本来就被 FDragging
     按住不放,这里不会重复唤醒,别当成冗余顺手删掉。 }
-  NoteActivity;
+  { #613: unless the host says this move is its own and nobody's use of the bar. }
+  if AWake then NoteActivity;
 end;
 
 procedure TTyCustomScrollBar.SetKind(const AValue: TTyScrollBarKind);
