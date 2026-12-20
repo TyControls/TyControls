@@ -687,6 +687,10 @@ type
     procedure PointerStateChanged; virtual;
     procedure MouseEnter; override;
     procedure MouseLeave; override;
+    { Whether a left press focuses this control when it is a tab stop (MouseDown). True: a
+      click behaves like Tab. A control whose presses act on something else and must leave
+      the focus where it was answers False (the tool window bar, #619). }
+    function FocusOnMouseDown: Boolean; virtual;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure DoEnter; override;
@@ -4564,9 +4568,14 @@ begin
       so a plain click behaves like Tab. Gated on TabStop (the "participates in focus"
       signal, so panels/labels/non-activating popups with TabStop=False never steal it)
       and guarded for the headless test runner (CanFocus is False there anyway). }
-    if TabStop and CanFocus and not Focused then
+    if TabStop and FocusOnMouseDown and CanFocus and not Focused then
       try SetFocus except end;
   end;
+end;
+
+function TTyCustomControl.FocusOnMouseDown: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TTyCustomControl.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);

@@ -288,7 +288,7 @@ end;
 | 菜单键 / Shift+F10 | 等于在焦点项上右键：`ContextWindow` / `ContextCommand` 设好，发 `OnContextPopup`（`MousePos` 是那一格的中心），再在那里弹栏的 `PopupMenu` |
 
 - 焦点项画一圈焦点环，来自 `TyToolWindowStripItem:focus`、`TyToolWindowStripCommand:focus`、`TyToolWindowOverflow:focus` 的 `outline`：默认 2px 的 `--focus-ring`，往格子里缩 2px。只在栏自己拿着焦点时画。
-- 鼠标照旧。`TabStop` 关着时点图标不会把焦点拿走；开着时按下就把焦点拿过来，焦点项是按下的那一项。
+- 鼠标照旧，和 `TabStop` 无关：在栏上按下（图标、命令项、空白处、拉宽的边）从不把焦点挪到栏上。焦点原来在当前页里，点别的图标切页时焦点跟着进新页；在栏外的控件里，就留在那里。`TabStop` 只决定键盘能不能到达图标条。栏已经拿着焦点时点一项，焦点留在栏上，焦点项挪到按下的那一项。
 - Enter 切页之后焦点留在图标条上，再按 Tab 才进到窗口里。
 - 禁用的当前页的图标照样停得住：点它是收起 / 展开，那是栏的动作。
 - 栏先发自己的 `OnKeyDown` / `OnKeyUp`，处理器把 `Key` 置 0 就拦住上面这些。用到的键都被栏吃掉；← / →、Esc、带 Ctrl / Alt / Shift 的方向键原样放过。

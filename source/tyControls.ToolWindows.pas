@@ -1538,6 +1538,9 @@ type
       Shift+F10 松开时在焦点项上弹右键菜单。用到的键都吃掉,别的原样放过。 }
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyUp(var Key: Word; Shift: TShiftState); override;
+    { 鼠标按在栏上从不把焦点挪到栏本身,不管 TabStop(#619):TabStop 只决定键盘能不能到达
+      图标条。点图标切页时焦点在旧页里就照切页的规矩带进新页,在栏外就留在原处。答 False。 }
+    function FocusOnMouseDown: Boolean; override;
     { 焦点进来:落在当前页的图标上(没有就第一站)。 }
     procedure DoEnter; override;
     procedure DoExit; override;
@@ -6323,9 +6326,9 @@ begin
     if HostsTabRow then RowDown(TabRowHost, Button, Shift, X, Y);
     Exit;
   end;
-  { 键盘的焦点项跟着按下的那一项走 —— 只在栏本身拿着焦点时(TabStop 开着的话,继承的
-    MouseDown 刚把焦点拿过来、落在默认的那一站上)。没拿着时不碰它:焦点在正文里点了命令项,
-    之后焦点回到栏本身时得落在当前页的图标上(#618)。按在不是一站的东西上(禁用的)不动。 }
+  { 键盘的焦点项跟着按下的那一项走 —— 只在栏本身已经拿着焦点时(按下从不把焦点挪过来,见
+    FocusOnMouseDown)。没拿着时不碰它:焦点在正文里点了命令项,之后焦点回到栏本身时得落在
+    当前页的图标上(#618)。按在不是一站的东西上(禁用的)不动。 }
   stop := Default(TTyToolWindowStripStop);
   case part of
     twbpItem:
@@ -8488,10 +8491,15 @@ begin
   else ActivateStop(stop);
 end;
 
+function TTyCustomToolWindowBar.FocusOnMouseDown: Boolean;
+begin
+  Result := False;
+end;
+
 procedure TTyCustomToolWindowBar.DoEnter;
 begin
-  { 每次从栏外进来都落在当前页的图标上(没有就第一站),不记上一次停在哪;鼠标点进来的,
-    MouseDown 接着把它挪到按下的那一项。从自己的正文回来的不走这里,见 WMSetFocus。 }
+  { 每次从栏外进来都落在当前页的图标上(没有就第一站),不记上一次停在哪(鼠标按下不让栏拿
+    焦点,见 FocusOnMouseDown)。从自己的正文回来的不走这里,见 WMSetFocus。 }
   FKeyStop := DefaultStop(StripStops);
   inherited DoEnter;
 end;

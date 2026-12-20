@@ -84,10 +84,13 @@ type
     procedure TestSwitchingToAPageThatCannotTakeTheFocusMovesItPastTheBar;
     { OnShow 里这一页已经在对齐引擎给它的位置上(展开、第一个窗口进了空栏):对齐引擎要真句柄。 }
     procedure TestOnShowSeesThePageWhereTheAlignerPutsIt;
-    { 图标条的键盘,真消息那一半:默认 Tab 越过栏、点图标不拿焦点;TabStop 开着,Tab 落在栏上、
-      点图标把焦点拿过来,方向键 / Enter / 菜单键被栏吃掉(CN_KEYDOWN / CN_KEYUP 答 1),
-      焦点留在栏上。 }
+    { 图标条的键盘,真消息那一半:默认 Tab 越过栏、点图标不拿焦点;TabStop 开着,Tab 落在栏上,
+      方向键 / Enter / 菜单键被栏吃掉(CN_KEYDOWN / CN_KEYUP 答 1),焦点留在栏上;点图标照样
+      不拿焦点(#619)。 }
     procedure TestTheStripTakesTheFocusOnlyAsATabStopAndEatsItsKeys;
+    { #619:TabStop 开着,鼠标按在栏上(图标、空白、拉宽的边)从不把焦点挪到栏本身;焦点在旧页
+      里就照切页的规矩带进新页,在栏外就留在原处。 }
+    procedure TestWithTabStopOnAPressOnTheBarNeverTakesTheFocus;
     { #618:焦点从栏自己的内容回到栏本身(LCL 不发 CM_ENTER),焦点项照样是当前页的图标,
       焦点环重画;焦点从栏进到内容里(LCL 不发 CM_EXIT),按着的键作废。 }
     procedure TestTheStopIsTheActiveIconWhenTheFocusComesBackFromTheContent;
@@ -658,14 +661,79 @@ begin
   AssertTrue('菜单键按下被吃掉', FBar.Perform(CN_KEYDOWN, VK_APPS, 0) <> 0);
   AssertTrue('菜单键松开被吃掉', FBar.Perform(CN_KEYUP, VK_APPS, 0) <> 0);
   AssertNothingRaised('菜单键');
-  { TabStop 开着:按在图标上就把焦点拿过来,焦点项是按下的那一个。 }
-  FOutside.SetFocus;
+  { 栏本身拿着焦点时按在图标上:焦点留在栏上,焦点项跟到按下的那一个。(先等过防抖:同一个
+    窗口 300 ms 以内的第二下点击会被丢掉,spec §9.3。) }
+  Sleep(TyToolWindowClickGuardMs + 50);
   p := FBar.StripItemRect(1).CenterPoint;
   FBar.Perform(LM_LBUTTONDOWN, MK_LBUTTON, Coords(p));
-  AssertTrue('TabStop 开着:按下就把焦点拿过来', FForm.ActiveControl = TWinControl(FBar));
-  AssertTrue('焦点项是按下的那个图标', FBar.FocusedStop.Window = TTyCustomToolWindow(FWin2));
+  AssertTrue('栏拿着焦点时按下:焦点项是按下的那个图标',
+    FBar.FocusedStop.Window = TTyCustomToolWindow(FWin2));
+  FBar.Perform(LM_LBUTTONUP, 0, Coords(p));
+  AssertNothingRaised('栏拿着焦点时点图标');
+  AssertTrue('焦点还在栏上', FForm.ActiveControl = TWinControl(FBar));
+  { TabStop 开着,焦点在栏外:按在图标上也不把焦点拿过来(#619,同 TabStop 关着)。 }
+  FOutside.SetFocus;
+  Sleep(TyToolWindowClickGuardMs + 50);
+  p := FBar.StripItemRect(0).CenterPoint;
+  FBar.Perform(LM_LBUTTONDOWN, MK_LBUTTON, Coords(p));
+  AssertSame('TabStop 开着:按下也不拿焦点', FOutside, FForm.ActiveControl);
   FBar.Perform(LM_LBUTTONUP, 0, Coords(p));
   AssertNothingRaised('TabStop 开着点图标');
+  AssertTrue('前提:这一下点击切了页', FBar.ActiveWindow = TTyCustomToolWindow(FWin));
+  AssertSame('松开之后焦点也还在栏外', FOutside, FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestWithTabStopOnAPressOnTheBarNeverTakesTheFocus;
+var
+  p: TPoint;
+  idx: Integer;
+
+  function Coords(const APoint: TPoint): PtrInt;
+  begin
+    Result := PtrInt((APoint.Y shl 16) or (APoint.X and $FFFF));
+  end;
+
+  procedure Click(const APoint: TPoint);
+  begin
+    FBar.Perform(LM_LBUTTONDOWN, MK_LBUTTON, Coords(APoint));
+    FBar.Perform(LM_LBUTTONUP, 0, Coords(APoint));
+    { 同一个窗口 300 ms 以内的第二下是防抖丢掉的(spec §9.3)。 }
+    Sleep(TyToolWindowClickGuardMs + 50);
+  end;
+
+begin
+  FBar.TabStop := True;
+  FBar.TabOrder := FBefore.TabOrder + 1;
+  { #619 的步骤:焦点在 A 的正文里,点 B 的图标。 }
+  FEdit.SetFocus;
+  AssertSame('前提:焦点在 A 的正文里', FEdit, FForm.ActiveControl);
+  Click(FBar.StripItemRect(1).CenterPoint);
+  AssertNothingRaised('点 B 的图标');
+  AssertTrue('前提:切到了 B', FBar.ActiveWindow = TTyCustomToolWindow(FWin2));
+  AssertSame('焦点被带进 B 的正文,不停在图标条上', FEdit2, FForm.ActiveControl);
+  { 焦点在栏外的编辑框里:点图标,焦点留在编辑框里。 }
+  FOutside.SetFocus;
+  Click(FBar.StripItemRect(0).CenterPoint);
+  AssertTrue('前提:切到了 A', FBar.ActiveWindow = TTyCustomToolWindow(FWin));
+  AssertSame('焦点在栏外:留在原处', FOutside, FForm.ActiveControl);
+  { 点当前页的图标收起,焦点原来在正文里:同 TabStop 关着,交给 Tab 顺序里栏后面的那一个。 }
+  FEdit.SetFocus;
+  Click(FBar.StripItemRect(0).CenterPoint);
+  AssertTrue('前提:收起了', FBar.Collapsed);
+  AssertSame('收起:焦点交给栏后面的那一个,不是栏', FOutside, FForm.ActiveControl);
+  { 图标条的空白处、拉宽的边:都不拿焦点。 }
+  FBar.Collapsed := False;
+  FBefore.SetFocus;
+  p := Point((FBar.BarLayout.Strip.Left + FBar.BarLayout.Strip.Right) div 2,
+    FBar.BarLayout.Strip.Bottom - 2);
+  AssertTrue('前提:那一点是条上的空白', FBar.PartAt(p.X, p.Y, idx) = twbpNone);
+  Click(p);
+  AssertSame('按在条的空白处:焦点留在原处', FBefore, FForm.ActiveControl);
+  p := FBar.EdgeRect.CenterPoint;
+  AssertTrue('前提:那一点在拉宽的边上', FBar.PartAt(p.X, p.Y, idx) = twbpEdge);
+  Click(p);
+  AssertNothingRaised('按在边上');
+  AssertSame('按在拉宽的边上:焦点留在原处', FBefore, FForm.ActiveControl);
 end;
 
 procedure TTyToolWindowFocusTests.TestTheStopIsTheActiveIconWhenTheFocusComesBackFromTheContent;
