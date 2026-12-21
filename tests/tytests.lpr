@@ -65,6 +65,7 @@ uses
   test.imagename,
   test.css.catalog,
   test.css.varlist,
+  test.focusstate,
   test.design.cssreference,
   test.controller.styleoverride,
   test.tabsheet,

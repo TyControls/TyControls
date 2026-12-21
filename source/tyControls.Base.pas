@@ -4488,6 +4488,12 @@ var
   isHost, dcChanged: Boolean;
 begin
   inherited WndProc(TheMessage);
+  { #630: the focused look follows the window's focus. DoEnter and DoExit repaint when the
+    form's active control changes; the window also loses the focus and gets it back while the
+    active control stays -- another application comes to the front and goes. }
+  if ((TheMessage.Msg = LM_SETFOCUS) or (TheMessage.Msg = LM_KILLFOCUS))
+     and not (csDestroying in ComponentState) then
+    Invalidate;
   if (TheMessage.Msg = CM_PARENTFONTCHANGED) and not ParentFont then
     TyParentChainFontChanged(Self);   // #112
   { The parent's colour changed, or this control was put on a parent: what is behind it may
