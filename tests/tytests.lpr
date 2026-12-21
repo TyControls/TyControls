@@ -177,6 +177,7 @@ uses
   test.css.addons,
   test.css.varlist,
   test.pointerrepaint,
+  test.painter.layerdraw,
   test.design.cssreference,
   test.controller.styleoverride,
   test.tabsheet,

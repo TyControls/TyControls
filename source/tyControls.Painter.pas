@@ -130,6 +130,9 @@ type
     { Draw ABmp (layer-sized) onto the canvas at the device scale: into the layout rect, or 1:1 at
       S times its position when the canvas counts device pixels. }
     procedure BlitScaled(ABmp: TBGRABitmap; AOpaque: Boolean);
+    { the layer onto the canvas at the raster rect's corner; ACopy: ALayer is EndPaint's own
+      copy of a part of the caller's bitmap }
+    procedure DrawLayer(ALayer: TBGRABitmap; ACopy: Boolean);
     { THE RASTER SCOPE. A drawing method enters it first and leaves it last. The OUTERMOST entry
       of a scaled painter switches FPPI to the raster PPI and returns True: the method then maps
       its own geometry (rects, points, device lengths) with Dev, and every Scale inside it --
@@ -3560,6 +3563,18 @@ begin
 end;
 {$ENDIF}
 
+procedure TTyPainter.DrawLayer(ALayer: TBGRABitmap; ACopy: Boolean);
+begin
+  { #626. A layer nobody looks at again -- the painter's own, or the copy of a part of the
+    caller's -- may be changed on its way to the canvas, which spares two copies of it. A
+    bitmap the caller keeps (BeginPaintOn) holds the next frame's start and goes down as it
+    is. }
+  if FOwnsBmp or ACopy then
+    TyDrawOwnedLayer(FCanvas, ALayer, FRect.Left, FRect.Top)
+  else
+    TyDrawBitmap(FCanvas, ALayer, FRect.Left, FRect.Top, False);
+end;
+
 procedure TTyPainter.EndPaint;
 var
   baseBmp, layer: TBGRABitmap;
@@ -3620,7 +3635,7 @@ begin
         end;
         layer.ApplyGlobalOpacity(Round(Opacity * 255));
         if FScale = 1 then
-          TyDrawBitmap(FCanvas, layer, FRect.Left, FRect.Top, False)
+          DrawLayer(layer, partOnly)
         else
           BlitScaled(layer, False);
         if FOwnsBmp then FreeAndNil(FBmp) else FBmp := nil;
@@ -3630,7 +3645,7 @@ begin
       if Opacity < 1.0 then
         layer.ApplyGlobalOpacity(Round(Opacity * 255));
       if FScale = 1 then
-        TyDrawBitmap(FCanvas, layer, FRect.Left, FRect.Top, False)
+        DrawLayer(layer, partOnly)
       else
         BlitScaled(layer, False);
     end;
