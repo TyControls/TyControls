@@ -13,6 +13,7 @@ unit test.toolwindow.focus;
 interface
 
 uses
+  {$IFDEF LCLWin32} Windows, {$ENDIF}
   Classes, SysUtils, Types, LCLType, LMessages, Controls, Forms, fpcunit, testregistry,
   tyControls.Controller, tyControls.Edit, tyControls.Button, tyControls.ToolWindows,
   tyControls.ToolWindows.Layout, test.toolwindow.window;
@@ -50,6 +51,20 @@ type
     { OnShow 那一刻这一页的边界。 }
     FShowRect: TRect;
     procedure RecordShow(ASender: TObject);
+  private
+    { #629: the user's handlers of the bottom header region stay swallowed. }
+    FMouseDowns, FClicks: Integer;
+    procedure RecordMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+      X, Y: Integer);
+    procedure RecordClick(Sender: TObject);
+    { An OnMouseDown that focuses FBefore (a control outside the bar). }
+    procedure FocusBeforeOnMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+      X, Y: Integer);
+    { A press and a release of AButton at P (client coordinates of AControl), real messages. }
+    procedure ClickAt(AControl: TWinControl; const P: TPoint; AButton: TMouseButton = mbLeft);
+    { The middle of a side window's title, and a point of its header row outside the title. }
+    function TitlePoint(AWindow: TTyCustomToolWindow): TPoint;
+    function HeaderSpacePoint(AWindow: TTyCustomToolWindow): TPoint;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -95,6 +110,28 @@ type
       焦点环重画;焦点从栏进到内容里(LCL 不发 CM_EXIT),按着的键作废。 }
     procedure TestTheStopIsTheActiveIconWhenTheFocusComesBackFromTheContent;
     procedure TestAKeyHeldWhenTheFocusGoesIntoTheContentIsDropped;
+    { #629: a left press on the header of the window that is showing (title, empty header
+      space) moves the focus into its content, as switching with the focus following does. }
+    procedure TestAPressOnTheTitleMovesTheFocusIntoTheWindow;
+    procedure TestAPressOnTheHeaderLeavesAFocusInsideTheWindowAlone;
+    procedure TestAPressOnTheHeaderNeverFocusesTheActionsTheBarOrTheWindow;
+    procedure TestOnlyALeftPressOnAnEnabledRunningWindowMovesTheFocus;
+    procedure TestAHeaderPressKeepsTheKeyboardStopConsistent;
+    procedure TestOnTheBottomBarEmptySpaceAndAClickOnTheOwnTabMoveTheFocus;
+    procedure TestOnTheBottomBarTabsButtonsAndDragsLeaveTheFocusAlone;
+    { The user's OnMouseDown on a side header runs first; a focus it moved is left alone. }
+    procedure TestTheUsersMouseDownHandlerDecidesTheFocusFirst;
+    { Header space between the title and the actions moves the focus; the free space inside the
+      header actions belongs to the actions control and does not. }
+    procedure TestTheGapBeforeTheActionsMovesTheFocusTheirFreeSpaceDoesNot;
+    { DragMode = dmAutomatic: the LCL drag starts and the press still moves the focus; the drag
+      goes on. }
+    procedure TestAnLclAutoDragStillGetsThePressAndKeepsGoing;
+    {$IFDEF LCLWin32}
+    { The form is not the active one: the press records the content control and the real focus
+      lands there once the form is activated. }
+    procedure TestAPressOnAnInactiveFormFocusesTheContentOnceActivated;
+    {$ENDIF}
   end;
 
 implementation
@@ -805,6 +842,507 @@ begin
   AssertFalse('也没有去点当前页的图标(收起)', FBar.Collapsed);
   AssertSame('当前页没动', TTyCustomToolWindow(FWin), FBar.ActiveWindow);
 end;
+
+{ --- #629: a press on the header moves the focus into the window -------------------- }
+
+type
+  { SetDesigning is protected in TComponent. }
+  TDesignCrack = class(TComponent);
+
+function MsgPos(const P: TPoint): PtrInt;
+begin
+  Result := PtrInt((P.Y shl 16) or (P.X and $FFFF));
+end;
+
+procedure TTyToolWindowFocusTests.RecordMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  Inc(FMouseDowns);
+end;
+
+procedure TTyToolWindowFocusTests.RecordClick(Sender: TObject);
+begin
+  Inc(FClicks);
+end;
+
+procedure TTyToolWindowFocusTests.FocusBeforeOnMouseDown(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  Inc(FMouseDowns);
+  FBefore.SetFocus;
+end;
+
+procedure TTyToolWindowFocusTests.ClickAt(AControl: TWinControl; const P: TPoint;
+  AButton: TMouseButton);
+begin
+  case AButton of
+    mbLeft:
+      begin
+        AControl.Perform(LM_LBUTTONDOWN, MK_LBUTTON, MsgPos(P));
+        AControl.Perform(LM_LBUTTONUP, 0, MsgPos(P));
+      end;
+    mbRight:
+      begin
+        AControl.Perform(LM_RBUTTONDOWN, MK_RBUTTON, MsgPos(P));
+        AControl.Perform(LM_RBUTTONUP, 0, MsgPos(P));
+      end;
+    mbMiddle:
+      begin
+        AControl.Perform(LM_MBUTTONDOWN, MK_MBUTTON, MsgPos(P));
+        AControl.Perform(LM_MBUTTONUP, 0, MsgPos(P));
+      end;
+  end;
+end;
+
+function TTyToolWindowFocusTests.TitlePoint(AWindow: TTyCustomToolWindow): TPoint;
+var
+  g: TTyToolWindowHeaderGeom;
+begin
+  g := AWindow.HeaderGeomAt(Rect(0, 0, AWindow.ClientWidth, AWindow.ClientHeight),
+    AWindow.Font.PixelsPerInch);
+  AssertFalse('precondition: the side header has a title', IsRectEmpty(g.Caption));
+  Result := g.Caption.CenterPoint;
+end;
+
+function TTyToolWindowFocusTests.HeaderSpacePoint(AWindow: TTyCustomToolWindow): TPoint;
+var
+  g: TTyToolWindowHeaderGeom;
+begin
+  g := AWindow.HeaderGeomAt(Rect(0, 0, AWindow.ClientWidth, AWindow.ClientHeight),
+    AWindow.Font.PixelsPerInch);
+  { The leading pad of the header row: header, not title, not actions. }
+  Result := Point(g.Caption.Left div 2, g.Caption.CenterPoint.Y);
+  AssertTrue('precondition: a pad before the title', g.Caption.Left >= 2);
+  AssertTrue('precondition: the point is in the header row',
+    PtInRect(AWindow.HeaderRowRect, Result) and not PtInRect(g.Caption, Result));
+end;
+
+procedure TTyToolWindowFocusTests.TestAPressOnTheTitleMovesTheFocusIntoTheWindow;
+var
+  p: TPoint;
+begin
+  Pump;
+  { The issue's steps: the focus in a control outside the bar, a click on the title. }
+  FOutside.SetFocus;
+  AssertSame('precondition: the focus is outside the bar', FOutside, FForm.ActiveControl);
+  p := TitlePoint(FWin);
+  FWin.Perform(LM_LBUTTONDOWN, MK_LBUTTON, MsgPos(p));
+  AssertSame('the press on the title moves the focus into the content', FEdit,
+    FForm.ActiveControl);
+  FWin.Perform(LM_LBUTTONUP, 0, MsgPos(p));
+  AssertNothingRaised('click on the title');
+  AssertSame('and it stays there after the release', FEdit, FForm.ActiveControl);
+  AssertSame('the window is still the one showing', TTyCustomToolWindow(FWin), FBar.ActiveWindow);
+  AssertFalse('the bar did not collapse', FBar.Collapsed);
+  { Empty header space of a window with header actions: the content, not the actions. }
+  FOutside.SetFocus;
+  FBar.ActiveWindow := FWin2;
+  Pump;
+  AssertSame('precondition: switching left the outside focus alone', FOutside, FForm.ActiveControl);
+  AssertTrue('precondition: the header button can take the focus', FButton2.CanFocus);
+  ClickAt(FWin2, HeaderSpacePoint(FWin2));
+  AssertNothingRaised('click on empty header space');
+  AssertSame('empty header space: the first control of the content, not the header button',
+    FEdit2, FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestAPressOnTheHeaderLeavesAFocusInsideTheWindowAlone;
+var
+  second: TTyEdit;
+begin
+  second := NewEditIn(FWin, 80);
+  Pump;
+  second.SetFocus;
+  AssertSame('precondition: the focus is on the second control of the content', second,
+    FForm.ActiveControl);
+  ClickAt(FWin, TitlePoint(FWin));
+  AssertNothingRaised('click on the title');
+  AssertSame('the focus already inside: it stays where it is, not on the first control',
+    second, FForm.ActiveControl);
+  ClickAt(FWin, HeaderSpacePoint(FWin));
+  AssertSame('also for empty header space', second, FForm.ActiveControl);
+  { A control of the header actions holds the focus: it keeps it too. }
+  FOutside.SetFocus;
+  FBar.ActiveWindow := FWin2;
+  Pump;
+  FButton2.SetFocus;
+  AssertSame('precondition: the header button has the focus', FButton2, FForm.ActiveControl);
+  ClickAt(FWin2, TitlePoint(FWin2));
+  AssertNothingRaised('click on the title with the focus on the header button');
+  AssertSame('the header button keeps the focus', FButton2, FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestAPressOnTheHeaderNeverFocusesTheActionsTheBarOrTheWindow;
+var
+  onlyActions, empty: TTyToolWindow;
+  btn: TTyButton;
+begin
+  { Nothing focusable in the content, a button in the header actions. }
+  onlyActions := TTyToolWindow.Create(FForm);
+  onlyActions.Caption := 'Only actions';
+  onlyActions.Parent := FBar;
+  btn := TTyButton.Create(FForm);
+  btn.Parent := onlyActions.EnsureActions;
+  empty := TTyToolWindow.Create(FForm);
+  empty.Caption := 'Empty';
+  empty.Parent := FBar;
+  FOutside.SetFocus;
+  FBar.ActiveWindow := onlyActions;
+  Pump;
+  AssertSame('precondition: the focus is outside', FOutside, FForm.ActiveControl);
+  AssertTrue('precondition: the header button can take the focus', btn.CanFocus);
+  ClickAt(onlyActions, TitlePoint(onlyActions));
+  AssertNothingRaised('click on the title of a window with nothing in its content');
+  AssertSame('nothing focusable in the content: the focus stays where it was, ' +
+    'not on the header actions', FOutside, FForm.ActiveControl);
+  FBar.ActiveWindow := empty;
+  Pump;
+  ClickAt(empty, TitlePoint(empty));
+  ClickAt(empty, HeaderSpacePoint(empty));
+  AssertNothingRaised('click on the header of an empty window');
+  AssertSame('nothing at all to focus: nothing changes', FOutside, FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestOnlyALeftPressOnAnEnabledRunningWindowMovesTheFocus;
+var
+  p, body: TPoint;
+begin
+  Pump;
+  p := TitlePoint(FWin);
+  FOutside.SetFocus;
+  ClickAt(FWin, p, mbRight);
+  AssertNothingRaised('right click on the title');
+  AssertSame('right button: the focus stays', FOutside, FForm.ActiveControl);
+  ClickAt(FWin, p, mbMiddle);
+  AssertSame('middle button: the focus stays', FOutside, FForm.ActiveControl);
+  FWin.Enabled := False;
+  ClickAt(FWin, p);
+  AssertNothingRaised('click on the title of a disabled window');
+  AssertSame('disabled window: the focus stays', FOutside, FForm.ActiveControl);
+  FWin.Enabled := True;
+  FBar.Enabled := False;
+  ClickAt(FWin, p);
+  AssertSame('disabled bar: the focus stays', FOutside, FForm.ActiveControl);
+  FBar.Enabled := True;
+  TDesignCrack(FWin).SetDesigning(True, False);
+  try
+    ClickAt(FWin, p);
+  finally
+    TDesignCrack(FWin).SetDesigning(False, False);
+  end;
+  AssertNothingRaised('click on the title at design time');
+  AssertSame('design time: the focus stays', FOutside, FForm.ActiveControl);
+  body := Point(FWin.ClientWidth - 10, FWin.ClientHeight - 10);
+  AssertFalse('precondition: that point is in the body, not the header',
+    PtInRect(FWin.HeaderRowRect, body) or PtInRect(FEdit.BoundsRect, body));
+  ClickAt(FWin, body);
+  AssertNothingRaised('click on the body');
+  AssertSame('a press on the body (not the header) leaves the focus alone', FOutside,
+    FForm.ActiveControl);
+  ClickAt(FWin, p);
+  AssertSame('the same left click on the running, enabled window moves it', FEdit,
+    FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestAHeaderPressKeepsTheKeyboardStopConsistent;
+begin
+  FBar.TabStop := True;
+  FBar.TabOrder := FBefore.TabOrder + 1;
+  Pump;
+  { The bar holds the focus, its stop moved off the current window's icon, Enter held down. }
+  FBar.SetFocus;
+  AssertTrue('precondition: the bar holds the focus', FForm.ActiveControl = TWinControl(FBar));
+  AssertTrue('precondition: Down is eaten', FBar.Perform(CN_KEYDOWN, VK_DOWN, 0) <> 0);
+  AssertTrue('precondition: the stop is on the second icon',
+    FBar.FocusedStop.Window = TTyCustomToolWindow(FWin2));
+  AssertTrue('precondition: Enter down is eaten (armed)', FBar.Perform(CN_KEYDOWN, VK_RETURN, 0) <> 0);
+  ClickAt(FWin, TitlePoint(FWin));
+  AssertNothingRaised('click on the title with the bar holding the focus');
+  AssertSame('the focus went from the bar into the content', FEdit, FForm.ActiveControl);
+  FBar.SetFocus;
+  AssertTrue('precondition: the focus is back on the bar', FForm.ActiveControl = TWinControl(FBar));
+  AssertTrue('back on the bar: the stop is the current window''s icon again',
+    FBar.FocusedStop.Window = TTyCustomToolWindow(FWin));
+  AssertTrue('the Enter held before the click was dropped', FBar.Perform(CN_KEYUP, VK_RETURN, 0) = 0);
+  AssertFalse('and did not collapse the bar', FBar.Collapsed);
+  { The focus outside the bar before the click. }
+  AssertTrue('precondition: Down is eaten', FBar.Perform(CN_KEYDOWN, VK_DOWN, 0) <> 0);
+  FOutside.SetFocus;
+  ClickAt(FWin, TitlePoint(FWin));
+  AssertSame('from outside: the focus went into the content', FEdit, FForm.ActiveControl);
+  FBar.SetFocus;
+  AssertTrue('back on the bar: the stop is the current window''s icon',
+    FBar.FocusedStop.Window = TTyCustomToolWindow(FWin));
+end;
+
+procedure TTyToolWindowFocusTests.TestOnTheBottomBarEmptySpaceAndAClickOnTheOwnTabMoveTheFocus;
+var
+  b: TTyToolWindowBar;
+  first, w: TProbeWindow;
+  inside: TTyEdit;
+  g: TTyToolWindowHeaderGeom;
+  p, c: TPoint;
+  idx: Integer;
+  r: TRect;
+begin
+  { A visible separator, so that a press on it can be made. }
+  FCtl.StyleOverride := 'TyToolWindowSeparator { border-color: #000000; border-width: 5px; }';
+  b := NewBottomBar(first, w);
+  inside := NewEditIn(w, w.HeaderHeightPx + 20);
+  Pump;
+  w.OnMouseDown := @RecordMouseDown;
+  w.OnClick := @RecordClick;
+  FMouseDowns := 0;
+  FClicks := 0;
+  g := w.HeaderGeomAt(Rect(0, 0, w.ClientWidth, w.ClientHeight), w.Font.PixelsPerInch);
+  { Empty space of the tab row: after the last tab. }
+  p := Point((g.Tabs[High(g.Tabs)].ItemRect.Right + g.TabArea.Right) div 2,
+    g.TabArea.CenterPoint.Y);
+  AssertTrue('precondition: that point is empty tab row space',
+    w.CallInTabRowRegion(p.X, p.Y) and (b.HeaderZoneAt(w, p.X, p.Y, idx, r) = twzNone));
+  FOutside.SetFocus;
+  ClickAt(w, p, mbRight);
+  AssertNothingRaised('right click on empty tab row space');
+  AssertSame('right button on empty tab row space: the focus stays', FOutside, FForm.ActiveControl);
+  w.SimulatePress(p.X, p.Y);
+  AssertSame('a press on empty tab row space moves the focus into the content', inside,
+    FForm.ActiveControl);
+  w.Perform(LM_LBUTTONUP, 0, MsgPos(p));
+  AssertNothingRaised('click on empty tab row space');
+  AssertSame('and it stays there', inside, FForm.ActiveControl);
+  AssertEquals('the user''s OnMouseDown stays swallowed in the tab row', 0, FMouseDowns);
+  AssertEquals('so does OnClick', 0, FClicks);
+  { The current window's own tab is its title; it is also the handle of a reorder drag, so the
+    focus moves on a click (release without a drag), not on the press. }
+  FOutside.SetFocus;
+  c := BottomTabCentre(w, 1);
+  w.SimulatePress(c.X, c.Y);
+  AssertSame('the press on the own tab alone does not move the focus', FOutside,
+    FForm.ActiveControl);
+  w.Perform(LM_LBUTTONUP, 0, MsgPos(c));
+  AssertNothingRaised('click on the own tab');
+  AssertSame('the click on the own tab moves the focus into the content', inside,
+    FForm.ActiveControl);
+  AssertSame('it is still the current window', TTyCustomToolWindow(w), b.ActiveWindow);
+  AssertFalse('the bar did not collapse', b.Collapsed);
+  AssertEquals('OnMouseDown still swallowed', 0, FMouseDowns);
+  AssertEquals('OnClick still swallowed', 0, FClicks);
+  { The separator does nothing else either. }
+  AssertFalse('precondition: the separator is laid out', IsRectEmpty(g.Separator));
+  FOutside.SetFocus;
+  ClickAt(w, g.Separator.CenterPoint);
+  AssertNothingRaised('click on the separator');
+  AssertSame('a press on the separator moves the focus too', inside, FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestOnTheBottomBarTabsButtonsAndDragsLeaveTheFocusAlone;
+var
+  b: TTyToolWindowBar;
+  first, w: TProbeWindow;
+  g: TTyToolWindowHeaderGeom;
+  c, d: TPoint;
+
+  function Geom: TTyToolWindowHeaderGeom;
+  begin
+    Result := b.ActiveWindow.HeaderGeomAt(Rect(0, 0, b.ActiveWindow.ClientWidth,
+      b.ActiveWindow.ClientHeight), b.ActiveWindow.Font.PixelsPerInch);
+  end;
+
+begin
+  b := NewBottomBar(first, w);
+  NewEditIn(w, w.HeaderHeightPx + 20);
+  NewEditIn(first, first.HeaderHeightPx + 20);
+  Pump;
+  FOutside.SetFocus;
+  { A drag of the own tab (reordering) does only that. }
+  c := BottomTabCentre(w, 1);
+  { The leading edge of the first tab: the drop slot before it. }
+  g := Geom;
+  d := Point(g.Tabs[0].ItemRect.Left + 2, c.Y);
+  AssertEquals('precondition: the first laid out tab is the first window', 0, g.Tabs[0].ItemIndex);
+  w.SimulatePress(c.X, c.Y);
+  w.Perform(LM_MOUSEMOVE, MK_LBUTTON, MsgPos(d));
+  AssertTrue('precondition: the own tab is being dragged', b.IsDraggingForTest);
+  AssertSame('starting the drag leaves the focus alone', FOutside, FForm.ActiveControl);
+  w.Perform(LM_LBUTTONUP, 0, MsgPos(d));
+  AssertNothingRaised('drag of the own tab');
+  AssertSame('precondition: the drag reordered the tabs', TTyCustomToolWindow(w), b.Windows[0]);
+  AssertSame('dropping it leaves the focus alone', FOutside, FForm.ActiveControl);
+  { Maximize. }
+  ClickAt(w, Geom.Maximize.CenterPoint);
+  AssertNothingRaised('click on maximize');
+  AssertTrue('precondition: maximized', b.Maximized);
+  AssertSame('maximize leaves the focus alone', FOutside, FForm.ActiveControl);
+  ClickAt(w, Geom.Maximize.CenterPoint);
+  AssertFalse('precondition: restored', b.Maximized);
+  AssertSame('restore leaves the focus alone', FOutside, FForm.ActiveControl);
+  { Another window's tab: switches; the focus was outside, so it stays outside. }
+  ClickAt(w, BottomTabCentre(w, b.IndexOfWindow(first)));
+  AssertNothingRaised('click on another tab');
+  AssertSame('precondition: switched', TTyCustomToolWindow(first), b.ActiveWindow);
+  AssertSame('another tab: the focus stays outside, as before', FOutside, FForm.ActiveControl);
+  { Right button on the own tab. }
+  ClickAt(first, BottomTabCentre(first, b.IndexOfWindow(first)), mbRight);
+  AssertNothingRaised('right click on the own tab');
+  AssertSame('right button on the own tab: the focus stays', FOutside, FForm.ActiveControl);
+  { Collapse. }
+  ClickAt(first, Geom.Collapse.CenterPoint);
+  AssertNothingRaised('click on collapse');
+  AssertTrue('precondition: collapsed', b.Collapsed);
+  AssertSame('collapse leaves the focus alone', FOutside, FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestTheUsersMouseDownHandlerDecidesTheFocusFirst;
+var
+  p: TPoint;
+begin
+  Pump;
+  p := TitlePoint(FWin);
+  { A handler that does not touch the focus: the press still moves it into the content. }
+  FWin.OnMouseDown := @RecordMouseDown;
+  FMouseDowns := 0;
+  FOutside.SetFocus;
+  ClickAt(FWin, p);
+  AssertNothingRaised('click with a handler that leaves the focus alone');
+  AssertEquals('precondition: the handler ran', 1, FMouseDowns);
+  AssertSame('a handler that leaves the focus alone: it goes into the content', FEdit,
+    FForm.ActiveControl);
+  { A handler that moves the focus itself: its choice stands. }
+  FWin.OnMouseDown := @FocusBeforeOnMouseDown;
+  FMouseDowns := 0;
+  FOutside.SetFocus;
+  ClickAt(FWin, p);
+  AssertNothingRaised('click with a handler that moves the focus');
+  AssertEquals('precondition: the handler ran', 1, FMouseDowns);
+  AssertSame('the handler moved the focus: the press leaves it there', FBefore,
+    FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestTheGapBeforeTheActionsMovesTheFocusTheirFreeSpaceDoesNot;
+var
+  b: TTyToolWindowBar;
+  first, w: TProbeWindow;
+  act: TTyCustomToolWindowActions;
+  btn: TTyButton;
+  g: TTyToolWindowHeaderGeom;
+  p: TPoint;
+
+  { A point of the actions control that none of its children covers (its leading pad). }
+  function FreeSpaceOf(AActions: TTyCustomToolWindowActions; AButton: TControl): TPoint;
+  begin
+    Result := Point(AButton.Left div 2, AActions.ClientHeight div 2);
+    AssertTrue('precondition: the actions control has free space before its button',
+      AButton.Left >= 2);
+    AssertFalse('precondition: the point is not on the button', PtInRect(AButton.BoundsRect, Result));
+  end;
+
+begin
+  { Side bar: FWin2 has a header button. }
+  FOutside.SetFocus;
+  FBar.ActiveWindow := FWin2;
+  Pump;
+  g := FWin2.HeaderGeomAt(Rect(0, 0, FWin2.ClientWidth, FWin2.ClientHeight),
+    FWin2.Font.PixelsPerInch);
+  AssertTrue('precondition: a gap between the title and the actions',
+    g.Actions.Left - g.Caption.Right >= 2);
+  p := Point((g.Caption.Right + g.Actions.Left) div 2, g.Caption.CenterPoint.Y);
+  ClickAt(FWin2, p);
+  AssertNothingRaised('click between the title and the actions');
+  AssertSame('header space between the title and the actions: the focus goes into the content',
+    FEdit2, FForm.ActiveControl);
+  act := FWin2.Actions;
+  AssertTrue('precondition: the actions control fills the actions area',
+    EqualRect(act.BoundsRect, g.Actions));
+  FOutside.SetFocus;
+  ClickAt(act, FreeSpaceOf(act, FButton2));
+  AssertNothingRaised('click on the free space of the side actions');
+  AssertSame('side bar: free space of the header actions leaves the focus alone', FOutside,
+    FForm.ActiveControl);
+  { Bottom bar: the actions sit right of the tabs, outside the tab row region. }
+  b := NewBottomBar(first, w);
+  NewEditIn(w, w.HeaderHeightPx + 20);
+  act := w.EnsureActions;
+  btn := TTyButton.Create(FForm);
+  btn.Parent := act;
+  Pump;
+  g := w.HeaderGeomAt(Rect(0, 0, w.ClientWidth, w.ClientHeight), w.Font.PixelsPerInch);
+  AssertTrue('precondition: the bottom actions control fills the actions area',
+    EqualRect(act.BoundsRect, g.Actions));
+  AssertSame('precondition: the bottom window is showing', TTyCustomToolWindow(w), b.ActiveWindow);
+  FOutside.SetFocus;
+  ClickAt(act, FreeSpaceOf(act, btn));
+  AssertNothingRaised('click on the free space of the bottom actions');
+  AssertSame('bottom bar: free space of the header actions leaves the focus alone', FOutside,
+    FForm.ActiveControl);
+end;
+
+procedure TTyToolWindowFocusTests.TestAnLclAutoDragStillGetsThePressAndKeepsGoing;
+var
+  p: TPoint;
+begin
+  Pump;
+  p := TitlePoint(FWin);
+  FOutside.SetFocus;
+  FWin.DragMode := dmAutomatic;
+  try
+    FWin.Perform(LM_LBUTTONDOWN, MK_LBUTTON, MsgPos(p));
+    try
+      AssertTrue('precondition: the press started the LCL drag (DragImmediate)', FWin.Dragging);
+      AssertSame('the press still reaches MouseDown and moves the focus into the content', FEdit,
+        FForm.ActiveControl);
+      Application.ProcessMessages;
+      AssertTrue('moving the focus did not end the drag', FWin.Dragging);
+    finally
+      if FWin.Dragging then FWin.EndDrag(False);
+      FWin.Perform(LM_LBUTTONUP, 0, MsgPos(p));
+    end;
+  finally
+    FWin.DragMode := dmManual;
+  end;
+  AssertNothingRaised('LCL drag from the header');
+  AssertFalse('the drag is over', FWin.Dragging);
+end;
+
+{$IFDEF LCLWin32}
+procedure TTyToolWindowFocusTests.TestAPressOnAnInactiveFormFocusesTheContentOnceActivated;
+var
+  other: TForm;
+  otherEdit: TTyEdit;
+  p: TPoint;
+begin
+  Pump;
+  FOutside.SetFocus;
+  other := TForm.CreateNew(nil);
+  try
+    other.SetBounds(-3000, -3000, 300, 200);
+    otherEdit := TTyEdit.Create(other);
+    otherEdit.Parent := other;
+    other.Visible := True;
+    other.HandleNeeded;
+    { The thread's active window, never the foreground: a disconnected remote session has none. }
+    Windows.SetActiveWindow(other.Handle);
+    Pump;
+    otherEdit.SetFocus;
+    Pump;
+    AssertTrue('precondition: the other form is the active window',
+      Windows.GetActiveWindow = other.Handle);
+    AssertSame('precondition: the outside control is still the form''s active control',
+      TWinControl(FOutside), FForm.ActiveControl);
+    p := TitlePoint(FWin);
+    ClickAt(FWin, p);
+    AssertNothingRaised('click on the title of an inactive form');
+    AssertSame('the content control is recorded as the form''s active control', FEdit,
+      FForm.ActiveControl);
+    Windows.SetActiveWindow(FForm.Handle);
+    Pump;
+    AssertTrue('precondition: the form is the active window', Windows.GetActiveWindow = FForm.Handle);
+    AssertTrue('once the form is active the real focus is in the content',
+      Windows.GetFocus = FEdit.Handle);
+  finally
+    other.Free;
+  end;
+end;
+{$ENDIF}
 
 initialization
   RegisterTest(TTyToolWindowFocusTests);

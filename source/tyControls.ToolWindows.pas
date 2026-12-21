@@ -187,6 +187,12 @@ type
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
     { 焦点进到本窗口里(从栏本身或栏外):告诉所在的栏,它记着的键盘焦点项作废(#618)。 }
     procedure CMEnter(var Message: TLMessage); message CM_ENTER;
+    { The content part of FocusFirst: focuses the first focusable control of the content (header
+      actions left out) and answers whether there was one. No fallback. }
+    function FocusContent: Boolean;
+    { A left press (or, on the bottom bar's current tab, a click) on the header of the window
+      that is showing: the focus goes into the content unless it is already inside (#629). }
+    procedure FocusFromHeader;
     { 设计期(spec §3.6 / §7.4):标签行区域让位给栏 —— 答 1,设计器跳过本窗口、落到栏上,
       栏的 CM_DESIGNHITTEST 在栏坐标里认标签。别处、翻不了坐标时答 0(「在我身上」,也是
       没有这个处理器时 TControl 的答案)。写法照 TTyShape.CMMaskHitTest。本窗口的
@@ -277,7 +283,9 @@ type
     { 按下消息的坐标记给 BeginAutoDrag、并记下这一次按下归不归标签行:LCL 在 WndProc 里先调
       BeginAutoDrag、再调 MouseDown,等到 MouseDown 才记就晚了。 }
     procedure WndProc(var TheMessage: TLMessage); override;
-    { 区域内:不调继承(用户的 OnMouseDown 不触发),落在部件上才转给栏;none 只吞。 }
+    { 区域内:不调继承(用户的 OnMouseDown 不触发),落在部件上才转给栏;none 只吞。
+      A left press on the header row that does nothing else moves the focus into the content
+      (#629, FocusFromHeader). }
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     { 转给栏(手势中不论位置;否则区域内的部件上转移动、别处转离开),然后照常调继承。 }
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -2333,7 +2341,7 @@ begin
   Result.TabOrder := 0;
 end;
 
-procedure TTyCustomToolWindow.FocusFirst;
+function TTyCustomToolWindow.FocusContent: Boolean;
 var
   form: TCustomForm;
   act: TTyCustomToolWindowActions;
@@ -2342,8 +2350,8 @@ var
   pass, i: Integer;
 begin
   { 同 SelectFirst(先要 TabStop 的,没有再放宽),但跳过操作区那一棵子树:切页把焦点带进新页
-    时要落在正文里,不是标题行的按钮上(spec §5.1 第 5 步)。正文里一个可聚焦的都没有,
-    才退回整个窗口(含操作区)—— 总比把焦点留在刚藏起来的旧页里强。 }
+    时要落在正文里,不是标题行的按钮上(spec §5.1 第 5 步)。 }
+  Result := False;
   form := GetParentForm(Self);
   if form = nil then Exit;
   act := Actions;
@@ -2358,13 +2366,40 @@ begin
         if ((pass = 1) or c.TabStop) and c.Enabled and c.IsVisible then
         begin
           form.ActiveControl := c;
-          Exit;
+          Exit(True);
         end;
       end;
   finally
     list.Free;
   end;
-  SelectFirst;
+end;
+
+procedure TTyCustomToolWindow.FocusFirst;
+begin
+  if GetParentForm(Self) = nil then Exit;
+  { 正文里一个可聚焦的都没有,才退回整个窗口(含操作区)—— 总比把焦点留在刚藏起来的旧页里强。 }
+  if not FocusContent then SelectFirst;
+end;
+
+procedure TTyCustomToolWindow.FocusFromHeader;
+var
+  form: TCustomForm;
+begin
+  { #629: a left press on the header of the window that is showing (its title, or header space
+    that does nothing else) moves the focus into the content: the same control FocusFirst picks
+    when the bar switches windows with the focus following. A focus already anywhere inside this
+    window (content or header actions) stays where it is. No fallback to the header actions,
+    the bar or the window: with nothing focusable in the content the press changes nothing.
+    Not at design time. A hidden, disabled or orphaned window, or one in a disabled or collapsed
+    bar, has nothing to focus: GetTabOrderList (FocusContent) lists only controls whose whole
+    parent chain is visible and enabled. }
+  if csDesigning in ComponentState then Exit;
+  form := GetParentForm(Self);
+  if form = nil then Exit;
+  if (form.ActiveControl <> nil) and ContainsControl(form.ActiveControl) then Exit;
+  { With the form inactive this only records the control; the form focuses it when it is
+    activated (TCustomForm.SetActiveControl). }
+  FocusContent;
 end;
 
 { 两边都是栏、一侧一底(按 Placement,不看 Align)。不带任何豁免:运行时改 Parent 的豁免在
@@ -3031,19 +3066,38 @@ var
   b: TTyCustomToolWindowBar;
   idx: Integer;
   r: TRect;
+  zone: TTyToolWindowZone;
+  form: TCustomForm;
+  before: TWinControl;
 begin
   { 每一次按下都重新决定这个键「这一次归谁」(程序里直接调的也一样,不只经 WndProc 的那一路)。 }
   if not InTabRowRegion(X, Y) then
   begin
     Exclude(FRowPresses, Button);
+    form := GetParentForm(Self);
+    if form <> nil then before := form.ActiveControl else before := nil;
     inherited MouseDown(Button, Shift, X, Y);
+    { The user's OnMouseDown (run by the inherited call) moved the focus itself: its choice
+      stands (#629). }
+    if (form <> nil) and (form.ActiveControl <> before) then Exit;
+    { The side header row: title and empty space. The header actions control fills the actions
+      area and gets its own presses, free space included. No drag of ours starts here (an LCL
+      DragMode = dmAutomatic drag has already started in WndProc and goes on), so the focus
+      moves on the press (#629). After the inherited call: the user's OnMouseDown runs first,
+      as it always did here. }
+    if (Button = mbLeft) and PtInRect(HeaderRowRect, Point(X, Y)) then FocusFromHeader;
     Exit;
   end;
   Include(FRowPresses, Button);
   { 区域内:不调继承 —— 用户的 OnMouseDown 不触发,也从不 SetFocus(窗口本来就 csNoFocus)。
     栏收不收这一下(禁用、不是当前页、右键……)由栏自己判,收了才记得住捕获者。 }
   b := Bar;
-  if b.HeaderZoneAt(Self, X, Y, idx, r) = twzNone then Exit;   { 空白只吞 }
+  { Empty tab row space and the separator do nothing else: the focus moves on the press (#629).
+    The current window's own tab moves it on a click instead, see RowUp: a press there may be
+    the start of a reorder drag. }
+  zone := b.HeaderZoneAt(Self, X, Y, idx, r);
+  if (Button = mbLeft) and (zone in [twzNone, twzSeparator]) then FocusFromHeader;
+  if zone = twzNone then Exit;   { 空白只吞 }
   b.HeaderMouseDown(Self, Button, Shift, X, Y);
 end;
 
@@ -5833,9 +5887,13 @@ begin
   end;
   if rel.Kind <> twrClick then Exit;
   case rel.Part of
-    { 点当前页的标签什么都不做(spec §9.3 底栏标签);非当前页 → 切过去。 }
+    { 点当前页的标签不切、不收起(spec §9.3 底栏标签);非当前页 → 切过去。
+      The current window's tab is its title: a click on it (released without a drag) moves the
+      focus into the content unless it is already inside (#629). Not on the press, which may
+      start a reorder drag. }
     twbpItem:
-      if rel.Window <> FActive then ActivateWindow(rel.Window);
+      if rel.Window <> FActive then ActivateWindow(rel.Window)
+      else rel.Window.FocusFromHeader;
     twbpMaximize:
       Maximized := not FMaximized;
     twbpOverflow:
