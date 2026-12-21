@@ -5291,9 +5291,17 @@ begin
         end;
       end;
     { #626: what Focused answers from. Taken here, before the LCL has its say: it does not
-      hand every one of the two on to the message methods (TWinControl.WndProc). }
-    LM_SETFOCUS: FHasFocus := True;
-    LM_KILLFOCUS: FHasFocus := False;
+      hand every one of the two on to the message methods (TWinControl.WndProc).
+      #630: and the focused look follows the window's focus. DoEnter and DoExit repaint when
+      the form's active control changes; the window also loses the focus and gets it back
+      while the active control stays -- another application comes to the front and goes. }
+    LM_SETFOCUS, LM_KILLFOCUS:
+      begin
+        FHasFocus := TheMessage.Msg = LM_SETFOCUS;
+        HandleMessage(TheMessage);
+        if not (csDestroying in ComponentState) then PointerStateChanged;
+        Exit;
+      end;
   end;
   HandleMessage(TheMessage);
 end;

@@ -8,6 +8,11 @@ unit test.focusstate;
   system at every call -- GetFocus, then the control behind that window through a window
   property looked up by name -- and a paint calls it at least once, some controls several times.
 
+  #630: a control repaints when its window gets or loses the focus, whatever the form's active
+  control is. DoEnter / DoExit, where the base class used to ask for the repaint, come only
+  when the active control changes; when another application comes to the front and goes, the
+  focus leaves the window and returns to it while the active control stays what it was.
+
   THE MESSAGES ARE SENT, THE FOCUS IS NOT MOVED. A test must not take the keyboard from the
   person at the machine, and a window off the screen of a program in the background would not
   get it anyway. So the tests send a window the messages the system sends when the focus comes
@@ -38,6 +43,8 @@ type
     procedure TestInTheDesignerTheLclIsAsked;
     procedure TestAControlThatCannotBeTabbedToIsNotFocused;
     procedure TestADescendantsOwnAnswerIsWhatThePaintUses;
+    procedure TestTheWindowLosingAndGettingTheFocusRepaints;
+    procedure TestAControlWhoseLookStaysIsNotRepainted;
   end;
 {$ENDIF}
 
@@ -46,7 +53,7 @@ implementation
 {$IFDEF LCLWin32}
 uses
   Controls, Forms, Graphics, LMessages, LCLIntf,
-  tyControls.Base, tyControls.Button;
+  tyControls.Base, tyControls.Button, tyControls.Edit, tyControls.CheckBox, tyControls.Panel;
 
 type
   TFocusProbe = class(TTyButton)
@@ -138,6 +145,8 @@ begin
   AssertTrue('the premise: the system''s focus window is not this one, so an answer that asks '
     + 'the system is False', Windows.GetFocus <> b.Handle);
   AssertTrue('after WM_SETFOCUS the control has the focus', b.Focused);
+  AssertTrue('and the LCL has had the message too: it is the form''s active control',
+    TForm(FForm).ActiveControl = b);
   Windows.SendMessage(b.Handle, WM_KILLFOCUS, 0, 0);
   AssertFalse('after WM_KILLFOCUS it has not', b.Focused);
   Windows.SendMessage(b.Handle, WM_SETFOCUS, 0, 0);
@@ -231,6 +240,96 @@ begin
   b.Say := 2;
   said := Picture(b);
   AssertTrue('and one that says it has not is drawn plain', said = plain);
+end;
+
+function Dirty(AWnd: HWND): Boolean;
+var
+  r: Windows.RECT;
+begin
+  Result := Windows.GetUpdateRect(AWnd, @r, False);
+end;
+
+{ Show AForm off the screen, and AControl's window in it: the LCL has not shown the form, so it
+  has not shown what is on it either, and a window that is not shown takes no update region. }
+procedure ShowOffScreen(AForm: TForm; AControl: TWinControl);
+begin
+  AControl.HandleNeeded;
+  Windows.SetWindowPos(AForm.Handle, 0, -6000, -6000, 0, 0,
+    SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  Windows.ShowWindow(AControl.Handle, SW_SHOWNA);
+end;
+
+procedure TTyFocusStateTest.TestTheWindowLosingAndGettingTheFocusRepaints;
+var
+  f: TForm;
+
+  procedure Check(AControl: TWinControl);
+  var
+    nm: string;
+  begin
+    nm := AControl.ClassName;
+    ShowOffScreen(f, AControl);
+    AssertTrue(nm + ': the premise: its window is shown', Windows.IsWindowVisible(AControl.Handle));
+    Windows.RedrawWindow(f.Handle, nil, 0, RDW_VALIDATE or RDW_ALLCHILDREN);
+    AssertFalse(nm + ': the premise: nothing to repaint', Dirty(AControl.Handle));
+    // the focus comes to the control: the form's active control changes with it
+    Windows.SendMessage(AControl.Handle, WM_SETFOCUS, 0, 0);
+    AssertTrue(nm + ': repainted when it gets the focus', Dirty(AControl.Handle));
+    // another application comes to the front: the window loses the focus, the active control stays
+    Windows.RedrawWindow(f.Handle, nil, 0, RDW_VALIDATE or RDW_ALLCHILDREN);
+    Windows.SendMessage(AControl.Handle, WM_KILLFOCUS, 0, 0);
+    AssertTrue(nm + ': repainted when its window loses the focus', Dirty(AControl.Handle));
+    // and goes: the window gets the focus back
+    Windows.RedrawWindow(f.Handle, nil, 0, RDW_VALIDATE or RDW_ALLCHILDREN);
+    Windows.SendMessage(AControl.Handle, WM_SETFOCUS, 0, 0);
+    AssertTrue(nm + ': repainted when its window gets the focus back', Dirty(AControl.Handle));
+    Windows.RedrawWindow(f.Handle, nil, 0, RDW_VALIDATE or RDW_ALLCHILDREN);
+    Windows.SendMessage(AControl.Handle, WM_KILLFOCUS, 0, 0);
+    AssertTrue(nm + ': and when it loses it again', Dirty(AControl.Handle));
+  end;
+
+var
+  b: TTyButton;
+  e: TTyEdit;
+  c: TTyCheckBox;
+begin
+  f := TForm(FForm);
+  b := TTyButton.Create(f); b.SetBounds(10, 10, 100, 30); b.Parent := f;
+  e := TTyEdit.Create(f); e.SetBounds(10, 50, 100, 30); e.Parent := f;
+  c := TTyCheckBox.Create(f); c.SetBounds(10, 90, 100, 30); c.Parent := f;
+  try
+    Check(b);
+    Check(e);
+    Check(c);
+  finally
+    Windows.ShowWindow(f.Handle, SW_HIDE);
+  end;
+end;
+
+procedure TTyFocusStateTest.TestAControlWhoseLookStaysIsNotRepainted;
+var
+  f: TForm;
+  p: TTyPanel;
+begin
+  { A control that draws nothing but its style, and whose style is the same with the focus as
+    without, has nothing to repaint (#624): the focus messages go the same way as the pointer,
+    through PointerStateChanged. }
+  f := TForm(FForm);
+  p := TTyPanel.Create(f);
+  p.SetBounds(10, 10, 200, 100);
+  p.Parent := f;
+  ShowOffScreen(f, p);
+  try
+    // painted once, so that what it was painted from is known
+    Windows.RedrawWindow(p.Handle, nil, 0, RDW_INVALIDATE or RDW_INTERNALPAINT or RDW_UPDATENOW);
+    Windows.RedrawWindow(f.Handle, nil, 0, RDW_VALIDATE or RDW_ALLCHILDREN);
+    Windows.SendMessage(p.Handle, WM_SETFOCUS, 0, 0);
+    AssertFalse('a panel that gets the focus looks the same: no repaint', Dirty(p.Handle));
+    Windows.SendMessage(p.Handle, WM_KILLFOCUS, 0, 0);
+    AssertFalse('nor when it loses it', Dirty(p.Handle));
+  finally
+    Windows.ShowWindow(f.Handle, SW_HIDE);
+  end;
 end;
 
 initialization
