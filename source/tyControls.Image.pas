@@ -207,6 +207,7 @@ type
     procedure DoPictureChanged; virtual;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -1640,6 +1641,12 @@ begin
   finally
     P.Free;
   end;
+end;
+
+function TTyCustomImage.LookIsItsStyle: Boolean;
+begin
+  { #624: a picture, the same under the pointer }
+  Result := PaintedBy(@TTyCustomImage.Paint);
 end;
 
 procedure TTyCustomImage.Paint;

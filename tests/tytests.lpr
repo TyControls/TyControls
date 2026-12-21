@@ -176,6 +176,7 @@ uses
   test.style.inactive,
   test.css.addons,
   test.css.varlist,
+  test.pointerrepaint,
   test.design.cssreference,
   test.controller.styleoverride,
   test.tabsheet,

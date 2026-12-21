@@ -525,44 +525,6 @@ implementation
 uses
   Forms, LCLIntf;
 
-{ #620: the same style, in every field: what the panel's look is drawn from. Text and font
-  are compared too, though the body draws none -- an extra repaint is cheap, a missing one is
-  a stale picture. }
-function TySameStyleSet(const A, B: TTyStyleSet): Boolean;
-
-  function SameFill(const F, G: TTyFill): Boolean;
-  var
-    i: Integer;
-  begin
-    Result := (F.Kind = G.Kind) and (F.Color = G.Color) and (F.GradFrom = G.GradFrom)
-      and (F.GradTo = G.GradTo) and (F.GradAngleDeg = G.GradAngleDeg)
-      and (F.ImagePath = G.ImagePath) and EqualRect(F.SliceInsets, G.SliceInsets)
-      and (F.SliceRepeat = G.SliceRepeat) and (F.ImageMode = G.ImageMode)
-      and (F.Blur = G.Blur) and (F.GlassBlur = G.GlassBlur) and (F.GlassTint = G.GlassTint)
-      and (Length(F.GradStops) = Length(G.GradStops));
-    if not Result then Exit;
-    for i := 0 to High(F.GradStops) do
-      if (F.GradStops[i].Color <> G.GradStops[i].Color)
-         or (F.GradStops[i].Pos <> G.GradStops[i].Pos) then Exit(False);
-  end;
-
-begin
-  Result := (A.Present = B.Present) and SameFill(A.Background, B.Background)
-    and (A.BackgroundUnderTitlebar = B.BackgroundUnderTitlebar)
-    and (A.WindowShadow = B.WindowShadow) and (A.WindowFrame = B.WindowFrame)
-    and (A.TextColor = B.TextColor) and (A.BorderColor = B.BorderColor)
-    and (A.BorderWidth = B.BorderWidth) and (A.BorderStyle = B.BorderStyle)
-    and (A.RenderStyle = B.RenderStyle) and (A.BorderRadius = B.BorderRadius)
-    and (A.Radius.TL = B.Radius.TL) and (A.Radius.TR = B.Radius.TR)
-    and (A.Radius.BR = B.Radius.BR) and (A.Radius.BL = B.Radius.BL)
-    and EqualRect(A.Padding, B.Padding) and (A.FontName = B.FontName)
-    and (A.FontSize = B.FontSize) and (A.FontWeight = B.FontWeight)
-    and (A.Opacity = B.Opacity) and (A.ShadowColor = B.ShadowColor)
-    and (A.ShadowBlur = B.ShadowBlur) and (A.ShadowOffset.X = B.ShadowOffset.X)
-    and (A.ShadowOffset.Y = B.ShadowOffset.Y) and (A.OutlineColor = B.OutlineColor)
-    and (A.OutlineWidth = B.OutlineWidth) and (A.OutlineOffset = B.OutlineOffset);
-end;
-
 { ---- pure geometry ---- }
 
 function TyExPanelHeaderRect(const AClient: TRect; AHeaderHeight: Integer): TRect;

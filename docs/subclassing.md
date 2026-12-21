@@ -370,6 +370,15 @@ end;
 
 这些属性各自的行为见 [events.md](events.md)。
 
+### 鼠标和焦点变化时重画什么
+
+鼠标移进或移出控件、在它上面按下或松开、焦点进来或离开，基类都会调 `PointerStateChanged`，默认是让控件失效重画。里面还有别的窗口的窗口化控件多一层考虑，因为在 Windows 上 `Invalidate` 会把里面的窗口一起重画：新状态下它的背景和上次绘制时一样，就只重画它自己的窗口，走的是 `InvalidateOwnSurface` 而不是 `Invalidate`。里面的窗口从它那里拿的只有这块背景，用来垫在自己的圆角后面。
+
+控件可以用两个虚方法说得更细：
+
+- `LookIsItsStyle`：控件画的东西全部来自 `CurrentStyle` 和不随鼠标、焦点变化的属性时，返回 `True`。样式不变，这样的控件就完全不重画。库里的类用 `PaintedBy(@TTyCustomPanel.Paint)` 来回答（各用各的 `Paint`），子类改写了 `Paint` 或者挂了 `OnPaint` 它就是 `False`；会被别人继承的类也照这样写。
+- `PointerStateChanged`：想自己决定重画什么就改写它，比如把一部分画面放在缓存里的控件。
+
 ---
 
 ## 7. 从 3.0 升级

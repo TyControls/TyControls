@@ -40,6 +40,7 @@ type
     function GetStyleTypeKey: string; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
     { The pager switches pages by toggling Visible, so this message IS the page's
       activation edge -- the same hook TCustomPage fires OnShow/OnHide from
       (C:/lazarus/lcl/include/custompage.inc:150-157). }
@@ -425,6 +426,12 @@ begin
     here, which is exactly why the cache survives it. }
   if FPaintCache <> nil then FPaintCache.Drop;
   inherited Invalidate;
+end;
+
+function TTyCustomTabSheet.LookIsItsStyle: Boolean;
+begin
+  { #624: a page is a surface; the tabs are the pager's }
+  Result := PaintedBy(@TTyCustomTabSheet.Paint);
 end;
 
 procedure TTyCustomTabSheet.Paint;

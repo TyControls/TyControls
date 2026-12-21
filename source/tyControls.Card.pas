@@ -91,6 +91,7 @@ type
     function GetStyleTypeKey: string; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
     procedure AdjustClientRect(var ARect: TRect); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -563,6 +564,12 @@ begin
   end;
 end;
 
+function TTyCustomCard.LookIsItsStyle: Boolean;
+begin
+  { #624: the header and the action strip have styles of their own, which follow the card's state }
+  Result := not FShowHeader and not FShowActions and PaintedBy(@TTyCustomCard.Paint);
+end;
+
 procedure TTyCustomCard.Paint;
 begin
   RenderTo(Canvas, ClientRect, Font.PixelsPerInch);
@@ -579,7 +586,7 @@ begin
   if (Message.LParam <> 0) and not FHover then
   begin
     FHover := True;
-    Invalidate;
+    PointerStateChanged;   // #624: a repaint only when the card has a look for it
   end;
 end;
 
@@ -589,7 +596,7 @@ begin
   if (Message.LParam <> 0) and FHover then
   begin
     FHover := False;
-    Invalidate;
+    PointerStateChanged;
   end;
 end;
 

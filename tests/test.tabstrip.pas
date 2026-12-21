@@ -18,6 +18,8 @@ type
     function GetStyleTypeKey: string; override;
     procedure DoReorderTabs(AFromIndex, AToIndex: Integer); override;
     procedure RemoveTabData(AIndex: Integer); override;
+    { #624: a repaint of the tabs alone, without the windows inside the strip }
+    procedure InvalidateOwnSurface; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -139,6 +141,12 @@ begin
 end;
 
 procedure TStripAccess.Invalidate;
+begin
+  Inc(FInvalidations);
+  inherited;
+end;
+
+procedure TStripAccess.InvalidateOwnSurface;
 begin
   Inc(FInvalidations);
   inherited;

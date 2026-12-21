@@ -69,6 +69,7 @@ type
       one here would put a line where the content is supposed to run under. }
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
   end;
 
   { TTyScrollContent publishes TTyCustomScrollContent's properties; everything lives in TTyCustomScrollContent. }
@@ -221,6 +222,12 @@ begin
   finally
     P.Free;
   end;
+end;
+
+function TTyCustomScrollContent.LookIsItsStyle: Boolean;
+begin
+  { #624: a surface, with no picture of its own for the pointer }
+  Result := PaintedBy(@TTyCustomScrollContent.Paint);
 end;
 
 procedure TTyCustomScrollContent.Paint;

@@ -30,6 +30,7 @@ type
     procedure DrawCaption(P: TTyPainter; const ARect: TRect; const AStyle: TTyStyleSet;
       APPI: Integer);
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
   public
     destructor Destroy; override;
     procedure Invalidate; override;
@@ -362,6 +363,12 @@ begin
     here, which is exactly why the cache survives it. }
   if FPaintCache <> nil then FPaintCache.Drop;
   inherited Invalidate;
+end;
+
+function TTyCustomPanel.LookIsItsStyle: Boolean;
+begin
+  { #624: a panel has no picture of its own for the pointer or the focus }
+  Result := PaintedBy(@TTyCustomPanel.Paint);
 end;
 
 procedure TTyCustomPanel.Paint;

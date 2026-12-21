@@ -235,6 +235,7 @@ type
       but the box's background/border must run under the bars and fill the corner square
       where the two of them meet. }
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
     { HOW BIG the child layout area is. Two jobs:
 
       1) Take the visible bars' gutters off. Without this an alClient / alRight / alBottom /
@@ -264,6 +265,9 @@ type
       viewport. }
     function ContentHost: TWinControl;
     function IsContentChild(AControl: TControl): Boolean;
+    { #624: whether the ground the content scrolls over is one colour. Then a scroll step
+      leaves the pixels of what stays in view to the window system, which moves them. }
+    function ContentGroundIsUniform: Boolean;
     { Does this child count toward the content extent on this axis?
 
       Only if its size on that axis is its OWN — a child whose size comes FROM the layout
@@ -792,6 +796,19 @@ begin
         and (AControl <> FContent);
 end;
 
+function TTyCustomScrollBox.ContentGroundIsUniform: Boolean;
+var
+  host: TWinControl;
+  i: Integer;
+begin
+  host := ContentHost;
+  { the same ground for every control on the host: ask the first one that scrolls }
+  for i := 0 to host.ControlCount - 1 do
+    if IsContentChild(host.Controls[i]) then
+      Exit(TyGroundBehindIsUniform(host.Controls[i]));
+  Result := True;   // nothing scrolls
+end;
+
 function TTyCustomScrollBox.CountsInWidth(AControl: TControl): Boolean;
 begin
   Result := IsContentChild(AControl)
@@ -1224,6 +1241,12 @@ begin
   if Result.Bottom < Result.Top then Result.Bottom := Result.Top;
 end;
 
+function TTyCustomScrollBox.LookIsItsStyle: Boolean;
+begin
+  { #624: the bars come and go with the pointer by themselves; the box draws its frame and no more }
+  Result := PaintedBy(@TTyCustomScrollBox.Paint);
+end;
+
 procedure TTyCustomScrollBox.Paint;
 begin
   RenderTo(Canvas, Rect(0, 0, Width, Height), Font.PixelsPerInch);
@@ -1404,7 +1427,14 @@ begin
   finally
     EnableAutoSizing{$IFDEF DebugDisableAutoSizing}('TTyScrollBox.ScrollContentTo'){$ENDIF};
   end;
-  Invalidate;
+  { #624. Over a gradient or a picture every control shows another stretch of it behind its
+    corners once it has moved, so the box and all that is in it are repainted. Over one
+    colour nothing of the kind changes: the children were moved, the window system took
+    their pixels along and asks for what came into view, and the bars repaint themselves
+    when their thumbs move. A whole Invalidate here repainted every control in the box at
+    each step of the wheel -- on Win32 it reaches the windows inside as well. }
+  if not ContentGroundIsUniform then
+    Invalidate;
 end;
 
 { Restore both bars to the rect MeasureAndDock last decided on.

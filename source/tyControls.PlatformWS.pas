@@ -269,6 +269,13 @@ procedure TyApplyWindowAppearance(AForm: TCustomForm; AShadow, ADark: Boolean);
   in its WS unit, and the painter and the controls never see it. nil = 1. }
 function TyControlDeviceScale(AControl: TControl): Double;
 
+{ ---- repainting --------------------------------------------------------------------------- }
+
+{ Marks a control's own window for repainting and leaves the windows inside it alone (#624).
+  LCL's Invalidate does that on every widgetset but Win32, where it invalidates the child
+  windows as well; there this is the system's own call. Elsewhere it is LCL's. }
+procedure TyInvalidateOwnWindow(AControl: TWinControl);
+
 { ---- drawing a bitmap (#94) -------------------------------------------------------------- }
 
 { Copy the opaque ground for text drawn in a later layer. An unsupported
@@ -371,7 +378,7 @@ implementation
 
 uses
   SysUtils   // anchor: keeps the list well-formed when no widgetset branch below is live
-  {$IFDEF LCLWin32}, tyControls.Win32WS {$ENDIF}
+  {$IFDEF LCLWin32}, tyControls.Win32WS {$ELSE}, WSControls {$ENDIF}
   {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)}, tyControls.QtWS {$IFEND}
   {$IFDEF LCLGTK2}, tyControls.Gtk2WS {$ENDIF}
   {$IFDEF LCLGTK3}, tyControls.Gtk3WS {$ENDIF}
@@ -838,6 +845,16 @@ begin
     Exit(TyTestPlatform.DeviceScale);
   if AControl = nil then Exit(1);
   Result := AControl.GetCanvasScaleFactor;
+end;
+
+procedure TyInvalidateOwnWindow(AControl: TWinControl);
+begin
+  if not AControl.HandleAllocated then Exit;
+  {$IFDEF LCLWin32}
+  TyWin32InvalidateOwnWindow(AControl.Handle);
+  {$ELSE}
+  TWSWinControlClass(AControl.WidgetSetClass).Invalidate(AControl);   // TWinControl.Invalidate
+  {$ENDIF}
 end;
 
 function TyCanCopyLayerGround(ACanvas: TCanvas): Boolean;

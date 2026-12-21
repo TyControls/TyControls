@@ -337,6 +337,14 @@ function TyClampRadius(ARadius, AHalf: Integer): Integer;
   `border-style: none` behave identically everywhere. }
 function TyBorderVisible(const AStyle: TTyStyleSet): Boolean;
 function EmptyStyleSet: TTyStyleSet;
+{ The same style, in every field: what a control's look is drawn from (#620, #624). Text and
+  font are compared too, also for a control that draws none -- an extra repaint is cheap, a
+  missing one is a stale picture. }
+function TySameStyleSet(const A, B: TTyStyleSet): Boolean;
+{ The same backdrop: what a control inside takes from the style of the one it is on, for the
+  stretch behind its own corners. Its background, the opacity it is dimmed with, and no more:
+  a border of another colour is the outer control's own picture (#624). }
+function TySameBackdrop(const A, B: TTyStyleSet): Boolean;
 { A number through a control's ValueFormat. An integer specifier (%d, %u, %x) gets the value
   rounded -- '%d%%' is how a percentage is usually written -- and any other the value as it
   is. A format that still cannot take a number gives FloatToStr: this runs in Paint, where an
@@ -560,6 +568,48 @@ begin
   // and metrics 0, Background.Kind=tfkNone (first enum value); only Opacity differs.
   Result := Default(TTyStyleSet);
   Result.Opacity := 1.0;
+end;
+
+function TySameFill(const F, G: TTyFill): Boolean;
+var
+  i: Integer;
+begin
+  Result := (F.Kind = G.Kind) and (F.Color = G.Color) and (F.GradFrom = G.GradFrom)
+    and (F.GradTo = G.GradTo) and (F.GradAngleDeg = G.GradAngleDeg)
+    and (F.ImagePath = G.ImagePath) and EqualRect(F.SliceInsets, G.SliceInsets)
+    and (F.SliceRepeat = G.SliceRepeat) and (F.ImageMode = G.ImageMode)
+    and (F.Blur = G.Blur) and (F.GlassBlur = G.GlassBlur) and (F.GlassTint = G.GlassTint)
+    and (Length(F.GradStops) = Length(G.GradStops));
+  if not Result then Exit;
+  for i := 0 to High(F.GradStops) do
+    if (F.GradStops[i].Color <> G.GradStops[i].Color)
+       or (F.GradStops[i].Pos <> G.GradStops[i].Pos) then Exit(False);
+end;
+
+function TySameBackdrop(const A, B: TTyStyleSet): Boolean;
+const
+  cBackdrop = [tpBackground, tpOpacity, tpGlass];
+begin
+  Result := (A.Present * cBackdrop = B.Present * cBackdrop)
+    and TySameFill(A.Background, B.Background) and (A.Opacity = B.Opacity);
+end;
+
+function TySameStyleSet(const A, B: TTyStyleSet): Boolean;
+begin
+  Result := (A.Present = B.Present) and TySameFill(A.Background, B.Background)
+    and (A.BackgroundUnderTitlebar = B.BackgroundUnderTitlebar)
+    and (A.WindowShadow = B.WindowShadow) and (A.WindowFrame = B.WindowFrame)
+    and (A.TextColor = B.TextColor) and (A.BorderColor = B.BorderColor)
+    and (A.BorderWidth = B.BorderWidth) and (A.BorderStyle = B.BorderStyle)
+    and (A.RenderStyle = B.RenderStyle) and (A.BorderRadius = B.BorderRadius)
+    and (A.Radius.TL = B.Radius.TL) and (A.Radius.TR = B.Radius.TR)
+    and (A.Radius.BR = B.Radius.BR) and (A.Radius.BL = B.Radius.BL)
+    and EqualRect(A.Padding, B.Padding) and (A.FontName = B.FontName)
+    and (A.FontSize = B.FontSize) and (A.FontWeight = B.FontWeight)
+    and (A.Opacity = B.Opacity) and (A.ShadowColor = B.ShadowColor)
+    and (A.ShadowBlur = B.ShadowBlur) and (A.ShadowOffset.X = B.ShadowOffset.X)
+    and (A.ShadowOffset.Y = B.ShadowOffset.Y) and (A.OutlineColor = B.OutlineColor)
+    and (A.OutlineWidth = B.OutlineWidth) and (A.OutlineOffset = B.OutlineOffset);
 end;
 
 function TyFormatValue(const AFormat: string; AValue: Double): string;

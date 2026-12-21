@@ -81,6 +81,7 @@ type
       "show what is behind me", and that is exactly what a headless render can check. }
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     { #472. A covered cell is out of sight at run time: its window is hidden and its controls
@@ -247,6 +248,7 @@ type
     procedure Resize; override;
     procedure Loaded; override;
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -1277,7 +1279,11 @@ begin
   finally
     FInLayout := False;
   end;
-  Invalidate;
+  { #624: the guides the designer draws follow the tracks. At run time the grid's own picture
+    does not, and LCL ends every layout pass with Resize, moved or not: an Invalidate here
+    repainted the grid and, on Win32, every window in it at each pass. }
+  if csDesigning in ComponentState then
+    Invalidate;
 end;
 
 procedure TTyCustomGridPanel.AdjustSize;
@@ -1290,6 +1296,12 @@ begin
     their own size alone, as before. FInLayout keeps the cells this sets from coming back. }
   if (not FInLayout) and ([csLoading, csDestroying] * ComponentState = []) and HasAutoTracks then
     Relayout;
+end;
+
+function TTyCustomGridPanel.LookIsItsStyle: Boolean;
+begin
+  { #624: the panel's picture, and the guides of the designer }
+  Result := PaintedBy(@TTyCustomGridPanel.Paint);
 end;
 
 procedure TTyCustomGridPanel.Paint;
@@ -1488,6 +1500,12 @@ begin
   finally
     P.Free;
   end;
+end;
+
+function TTyCustomGridCell.LookIsItsStyle: Boolean;
+begin
+  { #624: a cell shows what is behind it }
+  Result := PaintedBy(@TTyCustomGridCell.Paint);
 end;
 
 procedure TTyCustomGridCell.Paint;

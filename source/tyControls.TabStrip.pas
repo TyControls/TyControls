@@ -374,6 +374,11 @@ type
     FTimer: TTimer;
     procedure EnsureTimer;
     procedure HandleTimer(Sender: TObject);
+    { #624. The tabs' own picture changed and nothing else: the tab under the pointer, a
+      pressed button, the focus ring, a step of the fade. The strip's window is repainted, the
+      windows of the page are not: on Win32 a plain Invalidate repaints those too, and a tab
+      switch painted the whole page once for every step of the fade. }
+    procedure InvalidateTabs;
 
     function  GetTabHeight: Integer;
     procedure SetTabHeight(AValue: Integer);
@@ -1572,12 +1577,12 @@ end;
 procedure TTyCustomTabStrip.WMSetFocus(var Message: TLMSetFocus);
 begin
   inherited;
-  if not (csDestroying in ComponentState) then Invalidate;
+  if not (csDestroying in ComponentState) then InvalidateTabs;
 end;
 
 procedure TTyCustomTabStrip.WMKillFocus(var Message: TLMKillFocus);
 begin
-  if not (csDestroying in ComponentState) then Invalidate;
+  if not (csDestroying in ComponentState) then InvalidateTabs;
   inherited;  // preserve LCL's EditingDone notification
 end;
 
@@ -1597,10 +1602,15 @@ begin
   end;
 end;
 
+procedure TTyCustomTabStrip.InvalidateTabs;
+begin
+  InvalidateOwnSurface;
+end;
+
 procedure TTyCustomTabStrip.HandleTimer(Sender: TObject);
 begin
   if AdvanceAnimation(FTimer.Interval) then
-    Invalidate;
+    InvalidateTabs;
   if not FTabFade.Running then
     FTimer.Enabled := False;
 end;
@@ -4599,7 +4609,7 @@ begin
             begin
               FPressedButton := tbkAdd;
               FHoverButton := tbkAdd;
-              Invalidate;
+              InvalidateTabs;
             end;
             Exit;
           end;
@@ -4652,7 +4662,7 @@ begin
               FDragStartMain := MainOf(X, Y);
               FDragging   := False;
               { #429: the tab is pressed now (tdsPressed); only an owner-drawn tab shows it }
-              if Assigned(FOnDrawTab) or Assigned(FOnDrawTabContent) then Invalidate;
+              if Assigned(FOnDrawTab) or Assigned(FOnDrawTabContent) then InvalidateTabs;
             end;
           end;
           Break;
@@ -4739,7 +4749,7 @@ begin
       if FHoverClose <> -1 then
       begin
         FHoverClose := -1;
-        Invalidate;
+        InvalidateTabs;
       end;
       Exit; // skip hover scan while a drag is in progress
     end;
@@ -4785,17 +4795,17 @@ begin
   if NewHoverClose <> FHoverClose then
   begin
     FHoverClose := NewHoverClose;
-    Invalidate;
+    InvalidateTabs;
   end;
   if NewHoverButton <> FHoverButton then
   begin
     FHoverButton := NewHoverButton;
-    Invalidate;
+    InvalidateTabs;
   end;
   if NewHover <> FHoverTab then
   begin
     FHoverTab := NewHover;
-    Invalidate;
+    InvalidateTabs;
     {$IF LCL_FULLVERSION < 4000000}
     { Each tab has its own hint (CMHintShow), and LCL 4 asks for it again by itself when the
       pointer leaves the rect the last answer named. Before 4.0 it asks again only on reaching
@@ -4843,7 +4853,7 @@ begin
   begin
     Pressed := FPressedButton;
     FPressedButton := tbkNone;
-    Invalidate;
+    InvalidateTabs;
     if (Pressed = tbkAdd) and IsEnabled and (TabButtonAt(X, Y) = tbkAdd) then
       NewTab;
     Exit;
@@ -4878,7 +4888,7 @@ begin
   end;
   { #429: a pressed tab is pressed no longer -- only an owner-drawn tab showed it }
   if (FDragTab >= 0) and (Assigned(FOnDrawTab) or Assigned(FOnDrawTabContent)) then
-    Invalidate;
+    InvalidateTabs;
   FDragTab    := -1;
   FDragOrigin := -1;
   FDragging   := False;
@@ -4901,7 +4911,7 @@ begin
     FHoverTab   := -1;
     FHoverClose := -1;
     FHoverButton := tbkNone;   { #431 }
-    Invalidate;
+    InvalidateTabs;
   end;
 end;
 

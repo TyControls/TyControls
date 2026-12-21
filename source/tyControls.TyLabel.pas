@@ -68,6 +68,7 @@ type
     class function DefaultShowAccelChar: Boolean; virtual;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
+    function LookIsItsStyle: Boolean; override;
     procedure Click; override;
     function DialogChar(var Message: TLMKey): Boolean; override;
     { A WRAPPING label takes its width as given: the width is where the text wraps, and the
@@ -920,6 +921,12 @@ begin
   finally
     P.Free;
   end;
+end;
+
+function TTyCustomLabel.LookIsItsStyle: Boolean;
+begin
+  { #624: a caption in the style's ink }
+  Result := PaintedBy(@TTyCustomLabel.Paint);
 end;
 
 procedure TTyCustomLabel.Paint;

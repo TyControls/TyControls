@@ -370,6 +370,15 @@ For a graphic control, drop the lines marked "windowed only". Most Ty controls a
 
 [events.en.md](events.en.md) describes each of these.
 
+### What a pointer or focus change repaints
+
+When the pointer enters or leaves a control, a button goes down or up on it, or the focus comes or goes, the base class calls `PointerStateChanged`. By default it invalidates the control. A windowed control that holds other windows is treated with more care, because on Windows an `Invalidate` repaints those windows too: when its background is the same in the new state as it was when the control was last painted, only its own window is repainted, through `InvalidateOwnSurface` instead of `Invalidate`. The windows inside take nothing from it but that background, behind their corners.
+
+Two virtual methods let a control say more:
+
+- `LookIsItsStyle`: answer `True` when everything the control draws follows from `CurrentStyle` and from properties that do not change with the pointer or the focus. Such a control is not repainted at all while its style stays the same. The library's own classes answer with `PaintedBy(@TTyCustomPanel.Paint)` (each with its own `Paint`), which is `False` as soon as a descendant overrides `Paint` or an `OnPaint` handler is assigned; do the same in a class others will derive from.
+- `PointerStateChanged`: override it to choose the repaint yourself, as a control does that keeps part of its picture in a cache.
+
 ---
 
 ## 7. Upgrading from 3.0

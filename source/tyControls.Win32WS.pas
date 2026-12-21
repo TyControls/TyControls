@@ -115,6 +115,9 @@ var
 { TEST SEAM: whether the two WinEvent hooks are installed (only while some form adopts). }
 function TyWin32EdgeEventsHooked: Boolean;
 
+{ Marks all of a window for repainting, and none of the windows inside it (#624). }
+procedure TyWin32InvalidateOwnWindow(AWnd: HWND);
+
 { Begin a native top-edge resize of AForm. The flush title bar covers the top (there is no NC
   strip there), so the OS can't start a top resize itself; the title bar calls this from its top
   hot-zone via WM_NCLBUTTONDOWN/HTTOP. No-op off Windows / when AForm has no handle. }
@@ -985,6 +988,13 @@ end;
 function TyWin32EdgeEventsHooked: Boolean;
 begin
   Result := (GCreateHook <> 0) and (GParentHook <> 0);
+end;
+
+procedure TyWin32InvalidateOwnWindow(AWnd: HWND);
+begin
+  { The system's own call: a window that clips its children, as every LCL window does, leaves
+    them out of its update region. LCL's InvalidateRect is RedrawWindow with RDW_ALLCHILDREN. }
+  Windows.InvalidateRect(AWnd, nil, True);
 end;
 
 { ---- the LCL's size of a TTyForm is the visible window (#313) ----------------------------- }

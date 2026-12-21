@@ -233,6 +233,8 @@ type
   private
     FFitThemeVer: Cardinal;    // theme version the AutoSize answer was last fitted for (#114)
     FRefittingStyle: Boolean;
+    FPainted: TTyStyleSet;     // the style this control was last painted from (#624)
+    FPaintedKnown: Boolean;
   protected
     FHover, FPressed: Boolean;
     { Set by a control whose AutoSize answer comes from its style (#114): it re-fits when the
@@ -421,8 +423,21 @@ type
       layer that costs a rebuild and a relayout to redraw.
 
       Overriding it does not make a control interactive; it only chooses which
-      repaint a state change asks for. }
+      repaint a state change asks for.
+
+      #624: a control that answers True to LookIsItsStyle is not repainted at all when
+      its style in the new state is the one it was last painted from. }
     procedure PointerStateChanged; virtual;
+    { Whether everything this control draws follows from its resolved style (CurrentStyle)
+      and from properties that do not change with the pointer or the focus. A label is such
+      a control; a link that underlines itself under the pointer is not. False by default:
+      a control this library knows nothing about is repainted, as it always was. }
+    function LookIsItsStyle: Boolean; virtual;
+    { Whether this control is painted by APaint, the Paint of one of this library's classes,
+      and by nothing else: no descendant draws for itself and there is no OnPaint handler.
+      How LookIsItsStyle of such a class answers, so that a control derived from it, which
+      may draw from the pointer state, keeps its repaints. }
+    function PaintedBy(APaint: CodePointer): Boolean;
     procedure MouseEnter; override;
     procedure MouseLeave; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -547,6 +562,12 @@ type
       that is not somebody else's: a Color the application set stays until it is set back
       to clDefault. }
     procedure KeepColorThemed;
+    { the children that draw a stretch of this control's frame (PaintsParentFrame) }
+    procedure InvalidateFramePainters;
+    function HasChildWindow: Boolean;
+  private
+    FPainted: TTyStyleSet;     // the style this control was last painted from (#624)
+    FPaintedKnown: Boolean;
   protected
     FHover, FPressed: Boolean;
     { Set by a control whose AutoSize answer comes from its style (#114): it re-fits when the
@@ -686,6 +707,15 @@ type
       windowed twin, and the one this library actually needed: the chart is a
       windowed control with a cached static layer. }
     procedure PointerStateChanged; virtual;
+    { See TTyGraphicControl.LookIsItsStyle. A panel is such a control. }
+    function LookIsItsStyle: Boolean; virtual;
+    { See TTyGraphicControl.PaintedBy. }
+    function PaintedBy(APaint: CodePointer): Boolean;
+    { Marks this control's own window for repainting and leaves the windows inside it alone,
+      but for those that draw a stretch of its frame. What PointerStateChanged asks for when
+      the control's style is the one it was last painted from: the windows inside take
+      nothing from it but that style. }
+    procedure InvalidateOwnSurface; virtual;
     procedure MouseEnter; override;
     procedure MouseLeave; override;
     { Whether a left press focuses this control when it is a tab stop (MouseDown). True: a
@@ -910,6 +940,10 @@ function TyStyledBackdropFill(AContainer: TControl; const AStyle: TTyStyleSet;
   at the child's own CENTRE -- see TyFillCentreColor for why that point and no other.
   Exposed for tests. }
 function TyResolveParentBg(AChild: TControl; out AColor: TTyColor): Boolean;
+{ Whether what AChild shows behind itself is one colour wherever it stands on its parent: no
+  gradient and no picture there. Then a control that is moved keeps its picture, and so do
+  the controls inside it (#624). }
+function TyGroundBehindIsUniform(AChild: TControl): Boolean;
 { The one colour that stands for AFill over ARect: its value at the rect's centre (see the
   implementation for why that point). Public so the samplers can be checked against the
   painter; a solid fill answers its own colour. }
@@ -3000,6 +3034,21 @@ end;
 
 { TyFillParentBgAt, with the graphic controls under AControl painted over the parent's
   background in AScope. }
+function TyGroundBehindIsUniform(AChild: TControl): Boolean;
+var
+  host: ITyGlassHost;
+  off: TPoint;
+  f: TTyFill;
+  w, h: Integer;
+begin
+  Result := False;
+  if (AChild = nil) or (AChild.Parent = nil) then Exit;
+  if TyResolveGlassHost(AChild, host, off) then Exit;   // on a form with a picture
+  w := AChild.Width;  if w <= 0 then w := 1;
+  h := AChild.Height; if h <= 0 then h := 1;
+  Result := TyResolveParentBgFill(AChild, Rect(0, 0, w, h), f) and (f.Kind = tfkSolid);
+end;
+
 procedure TyFillParentBgScoped(AControl: TControl; APainter: TTyPainter; const ARect: TRect;
   const AOrigin: TPoint; const AStyle: TTyStyleSet; AScope: TTySiblingScope;
   const ACorners: TTyCorners);
@@ -3531,7 +3580,24 @@ end;
 
 procedure TTyGraphicControl.PointerStateChanged;
 begin
+  { #624: the pointer crossing a label repainted the label and, for its rectangle, the
+    control it is on. }
+  if LookIsItsStyle and FPaintedKnown and not (csDesigning in ComponentState)
+     and TySameStyleSet(CurrentStyle, FPainted) then Exit;
   Invalidate;
+end;
+
+function TTyGraphicControl.LookIsItsStyle: Boolean;
+begin
+  Result := False;
+end;
+
+function TTyGraphicControl.PaintedBy(APaint: CodePointer): Boolean;
+var
+  mine: procedure of object;
+begin
+  mine := @Paint;   // through the VMT: the Paint this object runs
+  Result := (TMethod(mine).Code = APaint) and not Assigned(OnPaint);
 end;
 
 procedure TTyGraphicControl.MouseEnter;
@@ -3598,7 +3664,15 @@ begin
   inherited WndProc(TheMessage);
   if (TheMessage.Msg = CM_PARENTFONTCHANGED) and not ParentFont then
     TyParentChainFontChanged(Self);   // #112
-  if (TheMessage.Msg <> LM_PAINT) or not Assigned(OnPaint) then Exit;
+  if TheMessage.Msg <> LM_PAINT then Exit;
+  { #624: what is on the screen now, for PointerStateChanged to compare with. Only a control
+    that can skip a repaint pays for it. }
+  if LookIsItsStyle then
+  begin
+    FPainted := CurrentStyle;
+    FPaintedKnown := True;
+  end;
+  if not Assigned(OnPaint) then Exit;
   // TLMPaint.DC occupies the WParam slot (both sit directly after Msg/UnusedMsg), which is
   // also where Perform(LM_PAINT, DC, 0) puts it.
   dc := HDC(TheMessage.WParam);
@@ -3819,9 +3893,6 @@ begin
 end;
 
 procedure TTyCustomControl.Invalidate;
-var
-  i: Integer;
-  c: TControl;
 begin
   {$IFDEF LCLGTK3}
   RefreshGtk3EraseColor;
@@ -3837,6 +3908,14 @@ begin
 
     开销:没有子控件的控件(绝大多数)在 ControlCount 上就出去了;有子控件的每个只多一次
     类型判断和一次虚调用。条的重画本身很小(一条 12px 宽的位图)。 }
+  InvalidateFramePainters;
+end;
+
+procedure TTyCustomControl.InvalidateFramePainters;
+var
+  i: Integer;
+  c: TControl;
+begin
   if csDestroying in ComponentState then Exit;
   for i := 0 to ControlCount - 1 do
   begin
@@ -3844,6 +3923,15 @@ begin
     if c.Visible and (c is TTyCustomControl) and TTyCustomControl(c).PaintsParentFrame then
       c.Invalidate;
   end;
+end;
+
+function TTyCustomControl.HasChildWindow: Boolean;
+var
+  i: Integer;
+begin
+  for i := 0 to ControlCount - 1 do
+    if Controls[i] is TWinControl then Exit(True);
+  Result := False;
 end;
 
 { #114: an AutoSize answer that comes from the style moves with the theme, and a theme switch
@@ -4547,8 +4635,55 @@ begin
 end;
 
 procedure TTyCustomControl.PointerStateChanged;
+var
+  now: TTyStyleSet;
 begin
-  Invalidate;
+  { #624. On Win32 LCL's Invalidate invalidates the windows inside a control as well, so the
+    pointer crossing a panel repainted everything on it, and the panel's own repaint was for
+    nothing where it has no look of its own for the pointer.
+
+    The windows inside a control take one thing from it: its background, for the stretch
+    behind their corners (a frame it lays over them is the chrome overlay's, which tells them
+    itself). So when the background in the new state is the one the control was last painted
+    with, they are left alone, and only the control's own window is repainted. When the whole
+    style is the same, a control that draws nothing but its style (LookIsItsStyle) is not
+    repainted either. A control with no window inside gets the plain Invalidate it always
+    got. }
+  if (csDesigning in ComponentState) or not FPaintedKnown then
+  begin
+    Invalidate;
+    Exit;
+  end;
+  now := CurrentStyle;
+  if TySameStyleSet(now, FPainted) then
+  begin
+    if LookIsItsStyle then Exit;   // the same picture
+    if HasChildWindow then InvalidateOwnSurface else Invalidate;
+  end
+  else if HasChildWindow and TySameBackdrop(now, FPainted) then
+    InvalidateOwnSurface
+  else
+    Invalidate;
+end;
+
+function TTyCustomControl.LookIsItsStyle: Boolean;
+begin
+  Result := False;
+end;
+
+function TTyCustomControl.PaintedBy(APaint: CodePointer): Boolean;
+var
+  mine: procedure of object;
+begin
+  mine := @Paint;   // through the VMT: the Paint this object runs
+  Result := (TMethod(mine).Code = APaint) and not Assigned(OnPaint);
+end;
+
+procedure TTyCustomControl.InvalidateOwnSurface;
+begin
+  if [csDestroying, csLoading] * ComponentState <> [] then Exit;
+  if HandleAllocated then TyInvalidateOwnWindow(Self);
+  InvalidateFramePainters;
 end;
 
 procedure TTyCustomControl.MouseEnter;
@@ -5182,6 +5317,16 @@ begin
     DC on the canvas must keep it. Nothing here runs without a handler -- an unassigned
     OnPaint costs one pointer test per paint and not a single DC call. }
   inherited PaintWindow(DC);
+  { #624: what is on the screen now, for PointerStateChanged to compare with. Only a control
+    that can spare a repaint pays for it: one with something inside, or one that draws
+    nothing but its style. }
+  if (ControlCount > 0) or LookIsItsStyle then
+  begin
+    FPainted := CurrentStyle;
+    FPaintedKnown := True;
+  end
+  else
+    FPaintedKnown := False;
   if (DC = 0) or not Assigned(OnPaint) then Exit;
   dcChanged := (not Canvas.HandleAllocated) or (Canvas.Handle <> DC);
   if dcChanged then Canvas.Handle := DC;
