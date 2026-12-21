@@ -64,6 +64,7 @@ uses
   test.imageink.hosts,
   test.imagename,
   test.css.catalog,
+  test.css.varlist,
   test.design.cssreference,
   test.controller.styleoverride,
   test.tabsheet,
