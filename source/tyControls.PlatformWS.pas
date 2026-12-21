@@ -30,6 +30,10 @@ procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
 procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   const ADst: TRect; AOpaque: Boolean); overload; inline;
 
+{ A painter's own layer put on the canvas over what is there, as TyDrawBitmap(..., False) puts
+  it, for a layer that is thrown away after: its pixels may be changed on the way (#626). }
+procedure TyDrawOwnedLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer);
+
 procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
 procedure TyRegisterFormWidgetset(AClass: TComponentClass);
 { Before mapping a form, give its widgetset a chance to prepare a modal handle. }
@@ -419,6 +423,14 @@ begin
   {$ELSE}
   ABitmap.Draw(ACanvas, ADst, AOpaque);
   {$ENDIF}
+end;
+
+procedure TyDrawOwnedLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer);
+begin
+  {$IFDEF LCLWin32}
+  if TyWin32DrawOwnedLayer(ACanvas, ALayer, AX, AY) then Exit;
+  {$ENDIF}
+  TyDrawBitmap(ACanvas, ALayer, AX, AY, False);
 end;
 
 procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);

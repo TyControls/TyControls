@@ -32,7 +32,7 @@ interface
 
 {$IFDEF LCLWin32}
 uses
-  Classes, Forms, Controls;
+  Classes, Forms, Controls, Graphics, BGRABitmapTypes;
 
 { Assert/clear WS_THICKFRAME on AForm's window per AResizable and refresh the frame
   (SetWindowPos SWP_FRAMECHANGED), then install (idempotent) or refresh the NC subclass so
@@ -88,6 +88,17 @@ procedure TyWin32FormFrame(AForm: TCustomForm; out AWidth, AHeight: Integer);
   AEnabled False (shadow on, fixed size, maximized) to leave the surface reporting normally.
   No-op off Windows and when AControl has no handle. }
 procedure TyWin32SetEdgePassthrough(AControl: TWinControl; AZone: Integer; AEnabled: Boolean);
+
+{ ALayer over what ACanvas holds at (AX, AY), with the pixels BGRA's Draw(ACanvas, AX, AY,
+  False) lands there, straight from the layer's own DIB section (#626). ALayer is left with its
+  colours multiplied by their alpha, so it is for a layer that is thrown away after. False,
+  and ALayer untouched, when the canvas or the layer is not one this takes: the caller draws
+  the usual way. }
+function TyWin32DrawOwnedLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer): Boolean;
+
+var
+  { TEST SEAM: the layers put on a canvas straight from their own pixels (#626). }
+  TyWin32OwnedLayerDraws: Integer = 0;
 
 { Begin a native top-edge resize of AForm. The flush title bar covers the top (there is no NC
   strip there), so the OS can't start a top resize itself; the title bar calls this from its top
@@ -158,6 +169,7 @@ uses
   SysUtils,          // Win32MajorVersion / Win32MinorVersion (RTL globals) for the Vista/Win7 check
   Math,              // Max / Min: the maximized client within the work area (#327)
   Win32Int,          // AdjustFormClientToWindowSize: the LCL's rule for a form's size (#375)
+  BGRABitmap,
   Types,            // listed AFTER Windows so Types.Rect/Point (functions) shadow Windows' TYPES
   tyControls.Form;   // TyResolveNcHit (pure hit-test composer) — implementation-section cycle, legal
 
@@ -757,6 +769,107 @@ begin
     Result := CountClipboardFormats > 0
   else
     Result := IsClipboardFormatAvailable(AFormat);
+end;
+
+function TyWin32AlphaBlend(ADest: HDC; AX, AY, AW, AH: Integer; ASrc: HDC; ASrcX, ASrcY, ASrcW,
+  ASrcH: Integer; ABlend: LongWord): LongBool; stdcall; external 'msimg32.dll' name 'AlphaBlend';
+function TyWin32GetLayout(ADC: HDC): DWORD; stdcall; external 'gdi32.dll' name 'GetLayout';
+
+function TyWin32DrawOwnedLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer): Boolean;
+const
+  { AC_SRC_OVER, no flags, a constant alpha of 255, AC_SRC_ALPHA }
+  cBlendPremultiplied = $01FF0000;
+var
+  bmp: TBGRABitmap;
+  p: PBGRAPixel;
+  i, n, a, c: Integer;
+  clear, part, solid, mixed: Boolean;
+  src, dst: HDC;
+begin
+  { What this replaces. BGRA's transparent Draw is ACanvas.StretchDraw of the layer's TBitmap,
+    and LCL's StretchMaskBlt then (1) copies the whole bitmap out with GetDIBits, (2) goes over
+    the copy, multiplying the colours by the alpha, (3) BitBlts the ORIGINAL when every pixel
+    turned out opaque, or else makes a second bitmap from the copy with CreateDIBitmap and
+    AlphaBlends that. Two copies of every pixel, three bitmaps and their DCs, for each paint of
+    each control.
+
+    The layer is a DIB section already: GDI reads these very pixels. So the same three steps
+    are done on them where they are -- which only a layer nobody looks at again allows. Each
+    step keeps LCL's arithmetic (a clear pixel to black, x * a div 255) and its choice between
+    the two blits, so what lands is the same, pixel for pixel. }
+  Result := False;
+  if not (ALayer is TBGRABitmap) or (ALayer.Width <= 0) or (ALayer.Height <= 0) then Exit;
+  { BGRA turns a top-down bitmap over around its draw, and LCL takes another raster operation
+    as it comes: neither is worth following here. }
+  if (ALayer.LineOrder <> riloBottomToTop) or (ACanvas.CopyMode <> cmSrcCopy) then Exit;
+  dst := ACanvas.GetUpdatedHandle([csHandleValid]);
+  if dst = 0 then Exit;
+  { a display or a bitmap, laid out left to right: a printer may not blend, and a mirrored DC
+    is LCL's to place }
+  if (Windows.GetDeviceCaps(dst, TECHNOLOGY) <> DT_RASDISPLAY) or (TyWin32GetLayout(dst) <> 0) then Exit;
+  bmp := TBGRABitmap(ALayer);
+  bmp.LoadFromBitmapIfNeeded;
+  Windows.GdiFlush;   // what GDI still has to draw into the layer is in it before it is read
+  n := bmp.NbPixels;
+  clear := False;
+  part := False;
+  solid := False;
+  mixed := False;
+  p := bmp.Data;
+  for i := 0 to n - 1 do
+  begin
+    a := p^.alpha;
+    if a = 255 then solid := True
+    else if a = 0 then clear := True
+    else part := True;
+    if part or (clear and solid) then
+    begin
+      mixed := True;
+      Break;
+    end;
+    Inc(p);
+  end;
+  Result := True;
+  if not solid and not part then Exit;   // nothing but clear pixels: BGRA draws nothing
+  if mixed then
+  begin
+    p := bmp.Data;
+    for i := 0 to n - 1 do
+    begin
+      a := p^.alpha;
+      if a = 0 then
+      begin
+        p^.red := 0;
+        p^.green := 0;
+        p^.blue := 0;
+      end
+      else if a < 255 then
+      begin
+        c := p^.red;   // through an Integer: a Byte field cast wider reads past it
+        p^.red := c * a div 255;
+        c := p^.green;
+        p^.green := c * a div 255;
+        c := p^.blue;
+        p^.blue := c * a div 255;
+      end;
+      Inc(p);
+    end;
+    bmp.InvalidateBitmap;
+  end;
+  src := bmp.Bitmap.Canvas.GetUpdatedHandle([csHandleValid]);
+  { Straight onto the handle, so the canvas is told, as a draw of its own would tell it -- and
+    told FIRST, in TRasterImage.Draw's order: a bitmap that shares its picture with another
+    takes its own copy then, and has another handle after. }
+  ACanvas.Changing;
+  dst := ACanvas.GetUpdatedHandle([csHandleValid]);
+  Windows.SetBrushOrgEx(dst, 0, 0, nil);   // as StretchMaskBlt leaves it
+  if mixed then
+    TyWin32AlphaBlend(dst, AX, AY, bmp.Width, bmp.Height, src, 0, 0, bmp.Width, bmp.Height,
+      cBlendPremultiplied)
+  else
+    Windows.BitBlt(dst, AX, AY, bmp.Width, bmp.Height, src, 0, 0, SRCCOPY);
+  ACanvas.Changed;
+  Inc(TyWin32OwnedLayerDraws);
 end;
 
 {$ENDIF}
