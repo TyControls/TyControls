@@ -32,6 +32,10 @@ type
     procedure SecondFrameReusesWithoutRendering;
     procedure DropForcesARender;
     procedure ResizeForcesARender;
+    { #625: a cache of another size starts from an empty picture. Resized in place, LCL kept
+      the old one for it: read back from the device and, when the bitmap grew, copied into the
+      new one pixel by pixel -- only to be painted over. }
+    procedure AResizedCacheDoesNotCarryItsPictureOver;
     procedure DegenerateSizeNeverRenders;
     procedure ContainerInvalidateDropsItsCache;
     { #83: at the device scale S the cache holds S times the pixels and its canvas is a raster
@@ -107,6 +111,34 @@ begin
     c.NeedsRender(100, 80);
     AssertTrue('a different size cannot reuse the old pixels', c.NeedsRender(140, 80));
     AssertFalse('and the new size then caches too', c.NeedsRender(140, 80));
+  finally c.Free; end;
+end;
+
+procedure TPaintCacheTest.AResizedCacheDoesNotCarryItsPictureOver;
+var
+  c: TTyPaintCache;
+begin
+  c := TTyPaintCache.Create;
+  try
+    c.NeedsRender(120, 80);
+    c.Canvas.Brush.Color := clRed;
+    c.Canvas.FillRect(0, 0, 120, 80);
+    AssertEquals('setup: the picture is in the cache', Integer(clRed),
+      Integer(c.Canvas.Pixels[10, 10]));
+    AssertTrue('grown: it has to be rendered', c.NeedsRender(300, 200));
+    AssertEquals('grown: at its new size', 300, c.RasterWidth);
+    AssertTrue('grown: without the old picture in it',
+      c.Canvas.Pixels[10, 10] <> clRed);
+    c.Canvas.Brush.Color := clBlue;
+    c.Canvas.FillRect(0, 0, 300, 200);
+    AssertTrue('shrunk: it has to be rendered', c.NeedsRender(60, 40));
+    AssertEquals('shrunk: at its new size', 60, c.RasterWidth);
+    AssertTrue('shrunk: without the old picture in it',
+      c.Canvas.Pixels[10, 10] <> clBlue);
+    { and it still takes a picture }
+    c.Canvas.Brush.Color := clLime;
+    c.Canvas.FillRect(0, 0, 60, 40);
+    AssertEquals('painted again', Integer(clLime), Integer(c.Canvas.Pixels[10, 10]));
   finally c.Free; end;
 end;
 
