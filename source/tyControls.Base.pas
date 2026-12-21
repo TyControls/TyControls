@@ -568,6 +568,17 @@ type
   private
     FPainted: TTyStyleSet;     // the style this control was last painted from (#624)
     FPaintedKnown: Boolean;
+    { #626, the paint through TyControls' own buffer: the DC whose erase was held back for the
+      paint that follows it; the paint message being painted; and whether the erase on its way
+      is the one this control sends for that paint }
+    FHeldErase: HDC;
+    FBufferedPaint: PLMessage;
+    FErasingForPaint: Boolean;
+    function OwnBufferTakes(ADC: HDC): Boolean;
+    procedure PaintThroughOwnBuffer(var TheMessage: TLMessage);
+    procedure PaintIntoOwnBuffer(ADC: HDC);
+    procedure EraseForPaint(ADC: HDC);
+    procedure HandleMessage(var TheMessage: TLMessage);
   protected
     FHover, FPressed: Boolean;
     { Set by a control whose AutoSize answer comes from its style (#114): it re-fits when the
@@ -744,7 +755,11 @@ type
     { Repaints on a font change up the parent chain (TyParentChainFontChanged, #112). And
       ITyChromeHost: after the paint message -- the control and its graphic children drawn --
       the chrome overlay: a host takes its chrome as it is now (CheckChromeChanged) and paints
-      it over its graphic children; every control paints its ancestors' chrome over itself. }
+      it over its graphic children; every control paints its ancestors' chrome over itself.
+      #626: where the widgetset leaves the buffering of a DoubleBuffered control to TyControls
+      (Win32), a window's paint -- the erase and the paint message that follows it -- is done
+      in TyControls' own buffer and copied to the window in one piece: Paint, OnPaint, the
+      erase and the overlay all get the buffer's DC, as they got the widgetset's. }
     procedure WndProc(var TheMessage: TLMessage); override;
     { The window is told to cancel its modes (Windows sends it to a window being disabled - a
       tool button whose action an idle update turns off): the mouse capture is let go when this
@@ -5168,7 +5183,92 @@ begin
   if (c <> nil) and ((c = Self) or IsParentOf(c)) then inherited;
 end;
 
+function TTyCustomControl.OwnBufferTakes(ADC: HDC): Boolean;
+begin
+  Result := (ADC <> 0) and DoubleBuffered and TyOwnPaintBufferTakes(ADC);
+end;
+
+procedure TTyCustomControl.EraseForPaint(ADC: HDC);
+begin
+  { As the widgetset erases before it sends the paint message: the same message, with the
+    flag that makes TWinControl erase, through the whole chain -- a descendant that handles
+    the message or overrides EraseBackground gets this DC as it got the widgetset's. }
+  Include(FWinControlFlags, wcfEraseBackground);
+  FErasingForPaint := True;
+  try
+    Perform(LM_ERASEBKGND, WParam(ADC), 0);
+  finally
+    FErasingForPaint := False;
+    Exclude(FWinControlFlags, wcfEraseBackground);
+  end;
+end;
+
+procedure TTyCustomControl.PaintIntoOwnBuffer(ADC: HDC);
+var
+  msg: TLMessage;
+begin
+  msg := FBufferedPaint^;
+  msg.WParam := WParam(ADC);
+  EraseForPaint(ADC);
+  HandleMessage(msg);
+end;
+
+procedure TTyCustomControl.PaintThroughOwnBuffer(var TheMessage: TLMessage);
+var
+  dc: HDC;
+  done: Boolean;
+begin
+  dc := HDC(TheMessage.WParam);
+  FBufferedPaint := @TheMessage;   // read by PaintIntoOwnBuffer as it starts
+  try
+    done := TyPaintThroughOwnBuffer(dc, Width, Height, @PaintIntoOwnBuffer);
+  finally
+    FBufferedPaint := nil;
+  end;
+  if done then Exit;
+  { Nothing of the control shows (covered, off the screen), or there is no buffer to be had:
+    straight onto the DC, as a control that is not buffered is painted -- with the erase that
+    was held back for this paint. A window nothing of which shows is still painted, so that an
+    OnPaint handler runs as often as it did. }
+  EraseForPaint(dc);
+  HandleMessage(TheMessage);
+end;
+
 procedure TTyCustomControl.WndProc(var TheMessage: TLMessage);
+var
+  held: HDC;
+begin
+  { #626. The widgetset does not buffer this control (Win32 at run time): it erases the
+    window's paint DC and then sends the paint message with it. Both are done in TyControls'
+    own buffer instead: the erase is held back -- on the screen it would be a flash of the
+    control's colour before every repaint -- and the paint that follows it erases and paints
+    into the buffer. Only that pair is taken: a paint message nobody erased for (Perform with
+    some DC) paints over what is there, straight, as it always did. }
+  case TheMessage.Msg of
+    LM_ERASEBKGND:
+      if (wcfEraseBackground in FWinControlFlags) and not FErasingForPaint
+         and OwnBufferTakes(HDC(TheMessage.WParam)) then
+      begin
+        FHeldErase := HDC(TheMessage.WParam);
+        TheMessage.Result := 1;
+        Exit;
+      end;
+    LM_PAINT:
+      if FHeldErase <> 0 then
+      begin
+        held := FHeldErase;
+        FHeldErase := 0;
+        if held = HDC(TheMessage.WParam) then
+        begin
+          PaintThroughOwnBuffer(TheMessage);
+          Exit;
+        end;
+      end;
+  end;
+  HandleMessage(TheMessage);
+end;
+
+procedure TTyCustomControl.HandleMessage(var TheMessage: TLMessage);
 var
   i: Integer;
   dc: HDC;

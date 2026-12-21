@@ -97,6 +97,11 @@ function TyWin32EdgeHookCount: Integer;
   LCL's Width / Height of a TTyForm are its visible window in every frame model. Once per
   process; Form.pas calls it from TTyForm.WSRegisterClass. }
 procedure TyWin32RegisterForm(AClass: TComponentClass);
+{ #626: TTyCustomControl's own widgetset class. At run time it tells the LCL not to double-buffer
+  such a control -- the control paints through TyControls' own buffer
+  (tyControls.Win32ClientBuffer) -- except where the LCL paints the parent's background into
+  the control first. Once per process; Base.pas calls it from TTyCustomControl.WSRegisterClass. }
+procedure TyWin32RegisterCustomControl(AClass: TComponentClass);
 { TEST SEAM: what the LCL's size of AForm leaves out of its window (0 x 0 when nothing). }
 function TyWin32FormInsetOf(AForm: TCustomForm): TSize;
 { The part of AForm's window left and above its visible rect, as laid out normally (0, 0 for
@@ -178,6 +183,7 @@ uses
   Math, BGRABitmap,
   tyControls.WindowEffects,   // TyOsSizingFrameVisible
   InterfaceBase, WSLCLClasses, Win32Int, Win32WSControls, Win32WSForms,   // TTyForm's size (#313)
+  Win32Proc, Themes, ComCtrls,   // what the LCL paints the parent into (#626)
   LCLVersion,        // LCL_FULLVERSION: the DPI change of Lazarus 5.0 (#554)
   Types,             // AFTER Windows (interface), so Types.Rect/Point (functions) shadow Windows' TYPES
   tyControls.Win32ClientBuffer,   // WM_PAINT at the real client size (#300)
@@ -1338,6 +1344,54 @@ begin
     Exit;
   end;
   TWin32WSWinControl.SetBounds(AWinControl, ALeft, ATop, AWidth + ins.cx, AHeight + ins.cy);
+end;
+
+{ ---- #626: who buffers a control's paint -------------------------------------------------- }
+
+type
+  TTyWin32WSCustomControl = class(TWin32WSCustomControl)
+  published
+    class function GetDoubleBuffered(const AWinControl: TWinControl): Boolean; override;
+  end;
+
+{ What win32callback's GetNeedParentPaint answers for AWinControl: before the control paints,
+  the LCL paints its parent's background into the DC it hands on. One reason is the control's
+  own style. The other is a mark in the LCL's window info that a window takes from its parent
+  when it is made and that starts at a themed native tab page; reading it costs a GetProp at
+  every paint, so it is read only where there is such a page above the control. }
+function LclPaintsParentInto(AWinControl: TWinControl): Boolean;
+var
+  p: TWinControl;
+begin
+  Result := False;
+  if csOpaque in AWinControl.ControlStyle then Exit;
+  if (csParentBackground in AWinControl.ControlStyle) and ThemeServices.ThemesEnabled then
+    Exit(True);
+  p := AWinControl.Parent;
+  while (p <> nil) and not (p is TCustomPage) do
+    p := p.Parent;
+  Result := (p <> nil) and AWinControl.HandleAllocated
+    and GetWin32WindowInfo(AWinControl.Handle)^.needParentPaint;
+end;
+
+class function TTyWin32WSCustomControl.GetDoubleBuffered(const AWinControl: TWinControl): Boolean;
+begin
+  { The LCL asks this once per WM_PAINT (SendPaintMessage). False at run time: the control
+    buffers the paint itself, from the paint DC the LCL then hands it. The LCL's buffer stays
+    in the designer -- on a local session the LCL forces it there whatever is answered -- and
+    where the LCL paints the parent in first: unbuffered that would go straight to the screen. }
+  Result := AWinControl.DoubleBuffered
+    and ((csDesigning in AWinControl.ComponentState) or LclPaintsParentInto(AWinControl));
+end;
+
+var
+  GCustomControlWSRegistered: Boolean = False;
+
+procedure TyWin32RegisterCustomControl(AClass: TComponentClass);
+begin
+  if GCustomControlWSRegistered then Exit;
+  GCustomControlWSRegistered := True;
+  RegisterWSComponent(AClass, TTyWin32WSCustomControl);
 end;
 
 var

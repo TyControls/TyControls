@@ -1,7 +1,11 @@
 unit tyControls.Win32ClientBuffer;
 {$mode objfpc}{$H+}
 
-{ Win32 only: paint a TTyForm through a buffer the size of its REAL client area.
+{ Win32 only: the paint buffers TyControls keeps itself -- one per TTyForm, the size of its
+  REAL client area (#300, below), and one that all controls share (#626, "The buffer the
+  controls share" in the implementation).
+
+  THE FORM'S BUFFER.
 
   The LCL double-buffers a form's WM_PAINT (when TWSWinControl.GetDoubleBuffered says so -- by
   default on a local session, not over Remote Desktop) in win32callback.inc's PrepareDoubleBuffer,
@@ -69,6 +73,24 @@ procedure TyWin32ReleasePaintBuffer(Wnd: HWND);
 function TyWin32PaintBufferSize(Wnd: HWND): TSize;
 
 type
+  TTyWin32BufferedPaint = procedure(ADC: HDC) of object;
+  TTyWin32TakesDCFn = function(ADC: HDC): Boolean;
+
+{ #626. Paint what shows of a control AWidth x AHeight on ATarget -- ATarget's clip box, cut to
+  the control -- through the buffer all controls share: APaint is handed the buffer's DC, in the
+  control's coordinates (the DC's origin is moved for it) and clipped to that box, and the box
+  is then copied to ATarget in one blit. Returns False when nothing was painted -- nothing of
+  the control shows, or no bitmap is to be had, or the copy failed -- and the caller then
+  paints straight onto ATarget. See "The buffer the controls share" in the implementation. }
+function TyWin32PaintThroughSharedBuffer(ATarget: HDC; AWidth, AHeight: Integer;
+  APaint: TTyWin32BufferedPaint): Boolean;
+{ For tests: the size of the shared bitmap, (0,0) when there is none. }
+function TyWin32SharedBufferSize: TSize;
+{ For tests: free the shared bitmap, so that the next paint makes it again. A paint that is
+  running keeps it. }
+procedure TyWin32ReleaseSharedBuffer;
+
+type
   TTyWin32BeginPaintFn = function(Wnd: HWND; var PS: TPaintStruct): HDC;
   TTyWin32EndPaintFn = procedure(Wnd: HWND; var PS: TPaintStruct);
   TTyWin32CreateBitmapFn = function(DC: HDC; AWidth, AHeight: Integer): HBITMAP;
@@ -79,6 +101,10 @@ var
   TyWin32BufferBeginPaint: TTyWin32BeginPaintFn;
   TyWin32BufferEndPaint: TTyWin32EndPaintFn;
   TyWin32BufferCreateBitmap: TTyWin32CreateBitmapFn;
+  { Which DCs a control paints through the shared buffer: by default a DC of the display --
+    what BeginPaint or GetDC give for a window -- and no memory DC, metafile or printer. A seam
+    for the tests, whose windows are not on the screen. }
+  TyWin32SharedBufferTakes: TTyWin32TakesDCFn;
 {$ENDIF}
 
 implementation
@@ -171,31 +197,18 @@ begin
   Result := ((AValue + cBufferStep - 1) div cBufferStep) * cBufferStep;
 end;
 
-{ A bitmap at least AWidth x AHeight, at the paint DC's depth, in st's memory DC. The policy:
-  kept while it is at least the client's size and the client's area is at least half its own;
-  otherwise made again with each side rounded up to a multiple of 64 px -- so an edge drag
-  re-creates it once every 64 px of growth, not at every step, and a window shrunk to less than
-  half the area gives the memory back. A change of the paint DC's depth (another monitor) makes
-  it again too. On failure everything kept is freed, so that the size reported is the truth and
-  the next paint tries again from nothing. }
-function EnsureBuffer(st: PBufState; AWidth, AHeight: Integer; ATarget: HDC): Boolean;
+{ Give st a bitmap of exactly AWidth x AHeight at ATarget's depth (ABits), in its memory DC,
+  in place of the one it has. On failure everything st keeps is freed. }
+function ReplaceBitmap(st: PBufState; AWidth, AHeight, ABits: Integer; ATarget: HDC): Boolean;
 var
-  bits, w, h: Integer;
   bmp: HBITMAP;
   old: HGDIOBJ;
 begin
   Result := False;
-  bits := GetDeviceCaps(ATarget, BITSPIXEL) * GetDeviceCaps(ATarget, PLANES);
-  if (st^.Bitmap <> 0) and (st^.Bits = bits)
-     and (st^.Width >= AWidth) and (st^.Height >= AHeight)
-     and (Int64(AWidth) * AHeight * 2 >= Int64(st^.Width) * st^.Height) then
-    Exit(True);
-  w := RoundUpStep(AWidth);
-  h := RoundUpStep(AHeight);
   if st^.DC = 0 then
     st^.DC := CreateCompatibleDC(ATarget);
   if st^.DC <> 0 then
-    bmp := TyWin32BufferCreateBitmap(ATarget, w, h)
+    bmp := TyWin32BufferCreateBitmap(ATarget, AWidth, AHeight)
   else
     bmp := 0;
   if bmp = 0 then
@@ -215,10 +228,29 @@ begin
   else
     DeleteObject(st^.Bitmap);   // the previous one; `old` is that bitmap
   st^.Bitmap := bmp;
-  st^.Width := w;
-  st^.Height := h;
-  st^.Bits := bits;
+  st^.Width := AWidth;
+  st^.Height := AHeight;
+  st^.Bits := ABits;
   Result := True;
+end;
+
+{ A bitmap at least AWidth x AHeight, at the paint DC's depth, in st's memory DC. The policy:
+  kept while it is at least the client's size and the client's area is at least half its own;
+  otherwise made again with each side rounded up to a multiple of 64 px -- so an edge drag
+  re-creates it once every 64 px of growth, not at every step, and a window shrunk to less than
+  half the area gives the memory back. A change of the paint DC's depth (another monitor) makes
+  it again too. On failure everything kept is freed, so that the size reported is the truth and
+  the next paint tries again from nothing. }
+function EnsureBuffer(st: PBufState; AWidth, AHeight: Integer; ATarget: HDC): Boolean;
+var
+  bits: Integer;
+begin
+  bits := GetDeviceCaps(ATarget, BITSPIXEL) * GetDeviceCaps(ATarget, PLANES);
+  if (st^.Bitmap <> 0) and (st^.Bits = bits)
+     and (st^.Width >= AWidth) and (st^.Height >= AHeight)
+     and (Int64(AWidth) * AHeight * 2 >= Int64(st^.Width) * st^.Height) then
+    Exit(True);
+  Result := ReplaceBitmap(st, RoundUpStep(AWidth), RoundUpStep(AHeight), bits, ATarget);
 end;
 
 function TyWin32WantsPaintBuffer(Wnd: HWND): Boolean;
@@ -366,7 +398,140 @@ begin
   end;
 end;
 
+{ ---- The buffer the controls share (#626) ---------------------------------------------------
+
+  The LCL double-buffers a control's WM_PAINT in win32callback.inc's SendPaintMessage, and every
+  paint of every such control pays for it: a memory DC is made and deleted; the one bitmap all
+  windows share is made again, at the window's size, whenever either of its sides is smaller
+  than the window (a wide control after a tall one, and back); the WHOLE bitmap is filled with
+  COLOR_BTNFACE, so a button painted after a panel fills the panel's million pixels; and the
+  whole window is copied back. A page of a hundred controls pays that a hundred times.
+
+  A TTyCustomControl therefore tells the LCL not to buffer it at run time (its widgetset class,
+  tyControls.Win32WS) and paints the DC the LCL then hands it -- the window's paint DC -- through
+  this buffer (TTyCustomControl.WndProc):
+    - one memory DC and one bitmap for all controls, kept between paints. The bitmap only
+      grows, each side by itself and in steps of 64 px, so after the first paints of a form
+      nothing is made any more;
+    - the bitmap holds the update box and nothing else: the buffer DC's origin is moved so
+      that the paint runs in the control's coordinates, clipped to the box. So the bitmap is
+      as large as the largest update, not as the largest window -- the content of a scroll
+      box, a window 20000 px tall of which 600 show, is a bitmap 20000 px tall to the LCL;
+    - only that box is prepared and copied: its COLOR_BTNFACE fill (what a paint leaves out
+      must not be the control painted before it) and one blit;
+    - the buffer's DC takes the layout of the paint DC, as the form's buffer does, and comes
+      back from every paint as it went in (SaveDC / RestoreDC);
+    - a paint that starts while another is running (Update or ProcessMessages called from a
+      Paint) gets a bitmap of its own for that one paint, so neither picture is lost.
+  Nothing of this is per window: there is nothing to release when a control goes. }
+
+var
+  GShared: TBufState;       // Wnd is not used
+  GSharedInUse: Boolean;
+
+function DefaultTakesDC(ADC: HDC): Boolean;
+begin
+  { A printer's DC is an OBJ_DC too; a bitmap made for it need not hold colours, and what is
+    printed straight stays sharp. }
+  Result := (ADC <> 0) and (GetObjectType(ADC) = OBJ_DC)
+    and (GetDeviceCaps(ADC, TECHNOLOGY) = DT_RASDISPLAY);
+end;
+
+{ A bitmap at least AWidth x AHeight in st. A side that is large enough is kept as it is. }
+function EnsureSharedBuffer(st: PBufState; AWidth, AHeight: Integer; ATarget: HDC): Boolean;
+var
+  bits, w, h: Integer;
+begin
+  bits := GetDeviceCaps(ATarget, BITSPIXEL) * GetDeviceCaps(ATarget, PLANES);
+  if (st^.Bitmap <> 0) and (st^.Bits = bits)
+     and (st^.Width >= AWidth) and (st^.Height >= AHeight) then
+    Exit(True);
+  w := RoundUpStep(AWidth);
+  h := RoundUpStep(AHeight);
+  if (st^.Bitmap <> 0) and (st^.Bits = bits) then
+  begin
+    if st^.Width > w then w := st^.Width;
+    if st^.Height > h then h := st^.Height;
+  end;
+  Result := ReplaceBitmap(st, w, h, bits, ATarget);
+end;
+
+function TyWin32PaintThroughSharedBuffer(ATarget: HDC; AWidth, AHeight: Integer;
+  APaint: TTyWin32BufferedPaint): Boolean;
+var
+  st: PBufState;
+  own: TBufState;
+  box: Windows.RECT;
+  kind, saved, w, h: Integer;
+  layout: DWORD;
+  nested: Boolean;
+begin
+  Result := False;
+  kind := GetClipBox(ATarget, @box);
+  if (kind = ERROR) or (kind = NULLREGION) then Exit;
+  // a DC that is not clipped to the control (a GetDC, a PaintTo onto a window)
+  if box.Left < 0 then box.Left := 0;
+  if box.Top < 0 then box.Top := 0;
+  if box.Right > AWidth then box.Right := AWidth;
+  if box.Bottom > AHeight then box.Bottom := AHeight;
+  if (box.Right <= box.Left) or (box.Bottom <= box.Top) then Exit;
+
+  nested := GSharedInUse;
+  if nested then
+  begin
+    FillChar(own, SizeOf(own), 0);
+    st := @own;
+  end
+  else
+    st := @GShared;
+  w := box.Right - box.Left;
+  h := box.Bottom - box.Top;
+  if not EnsureSharedBuffer(st, w, h, ATarget) then Exit;
+  if not nested then GSharedInUse := True;
+  try
+    layout := GdiGetLayout(ATarget);
+    if layout = GDI_ERROR then layout := 0;
+    GdiSetLayout(st^.DC, layout);
+    saved := SaveDC(st^.DC);
+    try
+      // the box's corner at the bitmap's: the paint keeps the control's coordinates
+      SetViewportOrgEx(st^.DC, -box.Left, -box.Top, nil);
+      IntersectClipRect(st^.DC, box.Left, box.Top, box.Right, box.Bottom);
+      FillRect(st^.DC, box, GetSysColorBrush(COLOR_BTNFACE));
+      APaint(st^.DC);
+    finally
+      RestoreDC(st^.DC, saved);
+    end;
+    Result := BitBlt(ATarget, box.Left, box.Top, w, h, st^.DC, 0, 0, SRCCOPY);
+  finally
+    if nested then
+      FreeGdi(st)
+    else
+      GSharedInUse := False;
+  end;
+end;
+
+function TyWin32SharedBufferSize: TSize;
+begin
+  if GShared.Bitmap <> 0 then
+  begin
+    Result.cx := GShared.Width;
+    Result.cy := GShared.Height;
+  end
+  else
+  begin
+    Result.cx := 0;
+    Result.cy := 0;
+  end;
+end;
+
+procedure TyWin32ReleaseSharedBuffer;
+begin
+  if not GSharedInUse then FreeGdi(@GShared);
+end;
+
 initialization
+  TyWin32SharedBufferTakes := @DefaultTakesDC;
   TyWin32BufferBeginPaint := @DefaultBeginPaint;
   TyWin32BufferEndPaint := @DefaultEndPaint;
   TyWin32BufferCreateBitmap := @DefaultCreateBitmap;
@@ -374,6 +539,7 @@ initialization
 finalization
   while Length(GBuffers) > 0 do
     DropBuf(GBuffers[High(GBuffers)]);
+  FreeGdi(@GShared);
 {$ENDIF}
 
 end.

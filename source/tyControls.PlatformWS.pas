@@ -276,6 +276,23 @@ function TyControlDeviceScale(AControl: TControl): Double;
   windows as well; there this is the system's own call. Elsewhere it is LCL's. }
 procedure TyInvalidateOwnWindow(AControl: TWinControl);
 
+type
+  TTyBufferedPaintProc = procedure(ADC: HDC) of object;
+
+{ #626. A control that asks for DoubleBuffered is buffered by the widgetset everywhere but on
+  Win32, where the LCL's buffer costs every paint of every control more than the paint needs
+  (tyControls.Win32ClientBuffer) and TTyCustomControl paints through a buffer of TyControls'
+  own instead.
+  TyOwnPaintBufferTakes: ADC is one the control buffers itself -- on Win32 a window's paint DC;
+  nowhere else, and never a memory DC (somebody's bitmap, the designer's buffer).
+  TyPaintThroughOwnBuffer: paint what shows of a control AWidth x AHeight on ADC by handing
+  APaint the buffer's DC -- the control's coordinates, clipped to what shows -- and copying
+  the result to ADC. False when nothing was painted: nothing of the control shows, or there is
+  no buffer to be had; the caller then paints straight onto ADC. }
+function TyOwnPaintBufferTakes(ADC: HDC): Boolean;
+function TyPaintThroughOwnBuffer(ADC: HDC; AWidth, AHeight: Integer;
+  APaint: TTyBufferedPaintProc): Boolean;
+
 { ---- drawing a bitmap (#94) -------------------------------------------------------------- }
 
 { Copy the opaque ground for text drawn in a later layer. An unsupported
@@ -382,7 +399,7 @@ implementation
 
 uses
   SysUtils   // anchor: keeps the list well-formed when no widgetset branch below is live
-  {$IFDEF LCLWin32}, tyControls.Win32WS {$ELSE}, WSControls {$ENDIF}
+  {$IFDEF LCLWin32}, tyControls.Win32WS, tyControls.Win32ClientBuffer {$ELSE}, WSControls {$ENDIF}
   {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)}, tyControls.QtWS {$IFEND}
   {$IFDEF LCLGTK2}, tyControls.Gtk2WS {$ENDIF}
   {$IFDEF LCLGTK3}, tyControls.Gtk3WS {$ENDIF}
@@ -548,6 +565,7 @@ end;
 
 procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
 begin
+  {$IFDEF LCLWin32} TyWin32RegisterCustomControl(AClass); {$ENDIF}
   {$IFDEF LCLGTK3} TyGtk3RegisterCustomControl(AClass); {$ENDIF}
 end;
 
@@ -849,6 +867,25 @@ begin
     Exit(TyTestPlatform.DeviceScale);
   if AControl = nil then Exit(1);
   Result := AControl.GetCanvasScaleFactor;
+end;
+
+function TyOwnPaintBufferTakes(ADC: HDC): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32SharedBufferTakes(ADC);
+  {$ELSE}
+  Result := False;
+  {$ENDIF}
+end;
+
+function TyPaintThroughOwnBuffer(ADC: HDC; AWidth, AHeight: Integer;
+  APaint: TTyBufferedPaintProc): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32PaintThroughSharedBuffer(ADC, AWidth, AHeight, TTyWin32BufferedPaint(APaint));
+  {$ELSE}
+  Result := False;
+  {$ENDIF}
 end;
 
 procedure TyInvalidateOwnWindow(AControl: TWinControl);

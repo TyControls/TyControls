@@ -379,6 +379,16 @@ Two virtual methods let a control say more:
 - `LookIsItsStyle`: answer `True` when everything the control draws follows from `CurrentStyle` and from properties that do not change with the pointer or the focus. Such a control is not repainted at all while its style stays the same. The library's own classes answer with `PaintedBy(@TTyCustomPanel.Paint)` (each with its own `Paint`), which is `False` as soon as a descendant overrides `Paint` or an `OnPaint` handler is assigned; do the same in a class others will derive from.
 - `PointerStateChanged`: override it to choose the repaint yourself, as a control does that keeps part of its picture in a cache.
 
+### What a windowed control paints on
+
+On Windows, at run time, a control derived from `TTyCustomControl` with `DoubleBuffered` on (the default) does not paint onto its window. The library keeps one bitmap for all controls; a repaint is erased and painted into it and then copied to the window in one piece. `Paint`, `OnPaint`, `EraseBackground` and a handler of the erase message all get that bitmap's DC, as they got the LCL's own buffer in 3.x. Three things follow for a control that draws with more than `Canvas`:
+
+- The bitmap holds the part of the control that is being repainted and no more, with the DC's origin moved so that the control's own coordinates still apply. Draw in those coordinates and leave the viewport origin alone (`MoveWindowOrgEx` is relative and is fine). What lies outside the clip is not your control's picture: do not read pixels back from there.
+- Draw in `Paint` or in `OnPaint`. A descendant that overrides `WndProc` and draws after `inherited` has handled the paint message draws onto the window, after the picture has been copied there.
+- `Perform(LM_PAINT, DC, 0)` with a DC of your own is not buffered: it paints over what the DC shows, as before.
+
+`DoubleBuffered := False` paints straight onto the window. In the designer, and for a control on a themed native tab page, the LCL's own buffer is used as before. Other widgetsets buffer in their own way; nothing here applies to them.
+
 ---
 
 ## 7. Upgrading from 3.0
@@ -551,6 +561,7 @@ A control that derives straight from `TTyCustomControl` / `TTyGraphicControl` / 
 
 - `TTyIconFont.Version: Integer` (the glyph change counter) is now `ChangeStamp`; `Version` is the library version string, as on every other component.
 - The long comments in `Base.pas` that explained why the base classes published these properties are gone; their content is in the per-line notes of the section 6 listing and in [events.en.md](events.en.md).
+- On Windows a windowed control paints through a buffer the library keeps, not the LCL's: the DC `Paint` gets holds only the part that is being repainted, with its origin moved, and what a descendant draws from `WndProc` after the paint message lands on the window. See [What a windowed control paints on](#what-a-windowed-control-paints-on).
 
 ## 8. Telling which version of the library you have
 

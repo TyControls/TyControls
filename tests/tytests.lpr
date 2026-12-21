@@ -178,6 +178,7 @@ uses
   test.css.varlist,
   test.pointerrepaint,
   test.painter.layerdraw,
+  test.win32.controlbuffer,
   test.design.cssreference,
   test.controller.styleoverride,
   test.tabsheet,

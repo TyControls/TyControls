@@ -379,6 +379,16 @@ end;
 - `LookIsItsStyle`：控件画的东西全部来自 `CurrentStyle` 和不随鼠标、焦点变化的属性时，返回 `True`。样式不变，这样的控件就完全不重画。库里的类用 `PaintedBy(@TTyCustomPanel.Paint)` 来回答（各用各的 `Paint`），子类改写了 `Paint` 或者挂了 `OnPaint` 它就是 `False`；会被别人继承的类也照这样写。
 - `PointerStateChanged`：想自己决定重画什么就改写它，比如把一部分画面放在缓存里的控件。
 
+### 窗口化控件画在哪里
+
+在 Windows 上，运行期开着 `DoubleBuffered`（默认就开）的 `TTyCustomControl` 派生控件并不直接画到自己的窗口上。库里给所有控件留了一张位图：一次重画先在这张位图上擦底、绘制，再一次贴到窗口上。`Paint`、`OnPaint`、`EraseBackground` 和处理擦除消息的方法拿到的都是这张位图的 DC，和 3.x 里拿到 LCL 自己的缓冲是一样的。对不只用 `Canvas` 画的控件，要注意三点：
+
+- 位图里只有控件这次要重画的那一块，DC 的原点已经挪过，控件自己的坐标照常可用。按这套坐标画，不要去改视口原点（`MoveWindowOrgEx` 是相对移动，可以用）。裁剪区以外不是这个控件的画面，不要从那里读像素。
+- 在 `Paint` 或 `OnPaint` 里画。子类改写 `WndProc`、在 `inherited` 处理完绘制消息之后再画的内容，会直接画到窗口上，那时画面已经贴上去了。
+- 用自己的 DC 调 `Perform(LM_PAINT, DC, 0)` 不经过缓冲，和以前一样画在 DC 已有的内容上面。
+
+`DoubleBuffered := False` 就直接画到窗口上。设计器里、以及放在带主题的原生页签页上的控件，仍然用 LCL 自己的缓冲。别的平台各有各的缓冲方式，这一节和它们无关。
+
 ---
 
 ## 7. 从 3.0 升级
@@ -551,6 +561,7 @@ TControlAccess(C).OnMouseDown := @MyMouseDown;   // 对一切 TControl 都成立
 
 - `TTyIconFont.Version: Integer`（字形变更计数）改名 `ChangeStamp`；`Version` 现在是库版本字符串，跟其他组件一样。
 - `Base.pas` 里原来解释「基类为什么发布这些属性」的长注释删了，内容并进了第 6 节那段代码的逐行说明和 [events.md](events.md)。
+- 在 Windows 上，窗口化控件改用库自己的缓冲绘制，不再用 LCL 的：`Paint` 拿到的 DC 里只有这次要重画的那一块，原点挪过；子类在 `WndProc` 里等绘制消息处理完再画的内容，会直接画到窗口上。见[窗口化控件画在哪里](#窗口化控件画在哪里)。
 
 ## 8. 判断库的版本
 
