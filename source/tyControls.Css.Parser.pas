@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, tyControls.Types, tyControls.Css.Tokens, tyControls.Css.Lexer,
-  tyControls.StrConsts;
+  tyControls.Css.Values, tyControls.StrConsts;
 
 type
   TTyCssSelector = record
@@ -33,14 +33,14 @@ type
     user :root in RebuildMergedVars. }
   TTyCssModeBlock = class
     Mode: string;
-    Vars: TStringList;
+    Vars: TTyCssVarList;
     constructor Create;
     destructor Destroy; override;
   end;
 
   TTyCssStylesheet = class
     Rules: TFPList;
-    RootVars: TStringList;
+    RootVars: TTyCssVarList;
     Imports: array of string;   // raw @import paths, source order (parser does NO file I/O)
     ModeBlocks: TFPList;        // owns TTyCssModeBlock (P3 @mode blocks, source order)
     constructor Create;
@@ -129,7 +129,7 @@ implementation
 constructor TTyCssModeBlock.Create;
 begin
   inherited Create;
-  Vars := TStringList.Create;
+  Vars := TTyCssVarList.Create;
 end;
 
 destructor TTyCssModeBlock.Destroy;
@@ -142,7 +142,7 @@ constructor TTyCssStylesheet.Create;
 begin
   inherited Create;
   Rules := TFPList.Create;
-  RootVars := TStringList.Create;
+  RootVars := TTyCssVarList.Create;
   ModeBlocks := TFPList.Create;
 end;
 

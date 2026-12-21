@@ -4,6 +4,39 @@ interface
 uses
   Classes, SysUtils, tyControls.Types, tyControls.StrConsts;
 
+type
+  { The 'name=value' list a theme's custom properties are kept in (a name without its '--'):
+    the parser fills it, the style model merges it and the evaluators below read it. It is a
+    TStringList that answers IndexOfName from a hash index, and with it Values[], which reads
+    and writes through IndexOfName. A plain list compares the name with every line on the way,
+    each time through the system's locale-aware comparison: among the built-in theme's 600
+    variables one lookup took a quarter of a millisecond, and loading a theme makes tens of
+    thousands of them (#623).
+
+    The answers are those of a plain list whatever is done to the list. The index holds the
+    names made of printable ASCII, which compare equal exactly when they are the same apart
+    from the case of their letters. A line with any other name is kept apart and compared as a
+    plain list compares it; so is a name asked for that is not printable ASCII. A case-sensitive
+    list is not indexed. }
+  TTyCssVarList = class(TStringList)
+  private
+    FSlots: array of Integer;   // open addressing: a line's index + 1, 0 = free
+    FOdd: array of Integer;     // the lines whose name the index does not hold, ascending
+    FOddCount: Integer;
+    FIndexed: Integer;          // the index knows the lines [0, FIndexed)
+    FIndexSep: Char;            // the separator it was built for
+    FIndexOK: Boolean;
+    FQuiet: Boolean;            // the change under way leaves what the index holds as it is
+    procedure IndexLines(ASep: Char);
+    function KeepsItsPlace(AIndex: Integer; const ANew: string): Boolean;
+  protected
+    procedure Changed; override;
+    procedure InsertItem(Index: Integer; const S: string; O: TObject); override;
+    procedure Put(Index: Integer; const S: string); override;
+  public
+    function IndexOfName(const Name: string): Integer; override;
+  end;
+
 function TyParseColor(const S: string): TTyColor;        // #rgb #rrggbb #rrggbbaa
 function TyLighten(c: TTyColor; Pct: Single): TTyColor;  // Pct 0..100
 function TyDarken(c: TTyColor; Pct: Single): TTyColor;   // Pct 0..100
@@ -45,6 +78,192 @@ const
   TyCssVarCycleMsg = 'variable --%s refers back to itself';
 
 implementation
+
+{ ---- TTyCssVarList ---- }
+
+{ A name the index holds: nothing but printable ASCII. }
+function VarNameIsPlain(AName: PChar; ALen: Integer): Boolean;
+var
+  i: Integer;
+begin
+  for i := 0 to ALen - 1 do
+    if not (AName[i] in [#32..#126]) then Exit(False);
+  Result := True;
+end;
+
+{$push}{$Q-}{$R-}
+{ FNV-1a over the name with A to Z folded, so that every spelling of a name hashes alike. }
+function VarNameHash(AName: PChar; ALen: Integer): Cardinal;
+var
+  i: Integer;
+  c: Cardinal;
+begin
+  Result := 2166136261;
+  for i := 0 to ALen - 1 do
+  begin
+    c := Ord(AName[i]);
+    if (c >= Ord('A')) and (c <= Ord('Z')) then c := c or $20;
+    Result := (Result xor c) * 16777619;
+  end;
+end;
+{$pop}
+
+{ Two plain names are one name when they differ in the case of their letters at most. }
+function VarNamesEqual(A: PChar; ALenA: Integer; B: PChar; ALenB: Integer): Boolean;
+var
+  i: Integer;
+  ca, cb: Char;
+begin
+  if ALenA <> ALenB then Exit(False);
+  for i := 0 to ALenA - 1 do
+  begin
+    ca := A[i];
+    cb := B[i];
+    if ca <> cb then
+    begin
+      if ca in ['A'..'Z'] then ca := Chr(Ord(ca) or $20);
+      if cb in ['A'..'Z'] then cb := Chr(Ord(cb) or $20);
+      if ca <> cb then Exit(False);
+    end;
+  end;
+  Result := True;
+end;
+
+procedure TTyCssVarList.IndexLines(ASep: Char);
+var
+  i, p, size, slot, mask: Integer;
+  s: string;
+begin
+  if (not FIndexOK) or (ASep <> FIndexSep) or (FIndexed > Count) then
+  begin
+    FSlots := nil;
+    FIndexed := 0;
+    FOddCount := 0;
+    FIndexSep := ASep;
+    FIndexOK := True;
+  end;
+  if FIndexed = Count then Exit;
+  { Never more than half full, so that a probe ends soon; and four slots a line when it is
+    laid out, so that a list filled line by line is laid out anew only as it doubles. }
+  if Length(FSlots) < 2 * Count then
+  begin
+    size := 64;
+    while size < 4 * Count do size := size * 2;
+    FSlots := nil;
+    SetLength(FSlots, size);
+    FIndexed := 0;
+    FOddCount := 0;
+  end;
+  mask := Length(FSlots) - 1;
+  for i := FIndexed to Count - 1 do
+  begin
+    s := Get(i);
+    p := Pos(ASep, s);
+    if p = 0 then Continue;   // a line without a separator has no name
+    if not VarNameIsPlain(PChar(s), p - 1) then
+    begin
+      if FOddCount = Length(FOdd) then SetLength(FOdd, FOddCount * 2 + 8);
+      FOdd[FOddCount] := i;
+      Inc(FOddCount);
+      Continue;
+    end;
+    { A second line of a name lands further along the probe than the first, which therefore
+      answers for the name, as it does in a plain list. }
+    slot := Integer(VarNameHash(PChar(s), p - 1) and Cardinal(mask));
+    while FSlots[slot] <> 0 do
+      slot := (slot + 1) and mask;
+    FSlots[slot] := i + 1;
+  end;
+  FIndexed := Count;
+end;
+
+function TTyCssVarList.IndexOfName(const Name: string): Integer;
+var
+  sep: Char;
+  slot, mask, i, j: Integer;
+  t: string;
+begin
+  if CaseSensitive or not VarNameIsPlain(PChar(Name), Length(Name)) then
+    Exit(inherited IndexOfName(Name));
+  sep := NameValueSeparator;
+  IndexLines(sep);
+  Result := -1;
+  if Length(FSlots) > 0 then
+  begin
+    mask := Length(FSlots) - 1;
+    slot := Integer(VarNameHash(PChar(Name), Length(Name)) and Cardinal(mask));
+    while FSlots[slot] <> 0 do
+    begin
+      i := FSlots[slot] - 1;
+      t := Get(i);
+      if VarNamesEqual(PChar(Name), Length(Name), PChar(t), Pos(sep, t) - 1) then
+      begin
+        Result := i;
+        Break;
+      end;
+      slot := (slot + 1) and mask;
+    end;
+  end;
+  { A line whose name is not plain may compare equal to this one all the same, and answers
+    if it stands before the line found. }
+  for j := 0 to FOddCount - 1 do
+  begin
+    i := FOdd[j];
+    if (Result >= 0) and (i > Result) then Break;
+    t := Get(i);
+    if DoCompareText(Name, Copy(t, 1, Pos(sep, t) - 1)) = 0 then Exit(i);
+  end;
+end;
+
+function TTyCssVarList.KeepsItsPlace(AIndex: Integer; const ANew: string): Boolean;
+var
+  old: string;
+  po, pn: Integer;
+  plain: Boolean;
+begin
+  if (AIndex < 0) or (AIndex >= Count) then Exit(False);
+  old := Get(AIndex);
+  po := Pos(FIndexSep, old);
+  pn := Pos(FIndexSep, ANew);
+  if (po = 0) or (pn = 0) then Exit(po = pn);
+  plain := VarNameIsPlain(PChar(old), po - 1);
+  if plain <> VarNameIsPlain(PChar(ANew), pn - 1) then Exit(False);
+  { a name that is not plain is compared when it is asked for, as the line then reads }
+  Result := (not plain) or VarNamesEqual(PChar(old), po - 1, PChar(ANew), pn - 1);
+end;
+
+procedure TTyCssVarList.Changed;
+begin
+  { Every change to the list ends here. Two of them leave what the index holds as it is and
+    say so: a line added after the lines it knows, and a line rewritten under the name it had.
+    Anything else (Delete, Insert, Exchange, Move, Sort, Clear, Assign, or a way of changing a
+    list this class has not heard of) has the index built again when it is next asked. }
+  if FQuiet then
+    FQuiet := False
+  else
+    FIndexOK := False;
+  inherited Changed;
+end;
+
+procedure TTyCssVarList.InsertItem(Index: Integer; const S: string; O: TObject);
+begin
+  FQuiet := FIndexOK and (Index >= FIndexed);
+  try
+    inherited InsertItem(Index, S, O);
+  finally
+    FQuiet := False;
+  end;
+end;
+
+procedure TTyCssVarList.Put(Index: Integer; const S: string);
+begin
+  FQuiet := FIndexOK and ((Index >= FIndexed) or KeepsItsPlace(Index, S));
+  try
+    inherited Put(Index, S);
+  finally
+    FQuiet := False;
+  end;
+end;
 
 // Clamp a real channel value into the 0..255 Byte range.
 function ClampByte(V: Single): Byte;

@@ -1102,7 +1102,7 @@ begin
   importedDirs := TStringList.Create;
   importedTops := nil;
   defined := TStringList.Create;
-  evalVars := TStringList.Create;
+  evalVars := TTyCssVarList.Create;   // every declaration is evaluated against it
   active := TStringList.Create;
   doneSet := TStringList.Create;
   allSheets := TFPList.Create;

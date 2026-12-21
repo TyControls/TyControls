@@ -175,6 +175,7 @@ uses
   test.css.catalog,
   test.style.inactive,
   test.css.addons,
+  test.css.varlist,
   test.design.cssreference,
   test.controller.styleoverride,
   test.tabsheet,

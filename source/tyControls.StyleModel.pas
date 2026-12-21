@@ -50,19 +50,19 @@ type
   TTyStyleModel = class
   private
     FRules: TFPList;          // user layer — owns TTyStyleRuleEntry
-    FVars: TStringList;       // user :root vars, name=value (no leading --)
+    FVars: TTyCssVarList;     // user :root vars, name=value (no leading --)
     FBaseRules: TFPList;      // built-in default layer — owns TTyStyleRuleEntry
-    FBaseVars: TStringList;   // built-in :root vars
-    FMergedVars: TStringList; // FBaseVars (+) FVars (+) active @mode vars; rebuilt on load/clear/SetMode
+    FBaseVars: TTyCssVarList; // built-in :root vars
+    FMergedVars: TTyCssVarList; // FBaseVars (+) FVars (+) active @mode vars; rebuilt on load/clear/SetMode
     FThemeBaseDir: string;    // dir of the loaded theme file; restored into GThemeBaseDir at resolve so url() assets resolve (merge-then-resolve evaluates url() at resolve time, not load time)
     FVersion: Cardinal;       // bumped on every load/clear; the §3.8 switch/cache anchor
     FPropertyCascade: Boolean; // A7: False=all-or-nothing (default, golden); True=base->user per-prop merge
     FMode: string;            // P3 (D7): active @mode name ('' = no mode override)
-    FModeVars: TStringList;   // loaded @mode blocks: Names[i]=lower(mode), Objects[i]=owned TStringList of that mode's vars
+    FModeVars: TStringList;   // loaded @mode blocks: Names[i]=lower(mode), Objects[i]=owned TTyCssVarList of that mode's vars
     FBaseModeVars: TStringList; // the BUILT-IN base's @mode blocks, snapshot once + NEVER cleared. Layered UNDER a
                               // dual-mode user theme so a skin that omits a per-mode token (e.g. --on-surface) inherits
                               // the base's readable per-mode value for the controls it does not restyle.
-    FVarOverrides: TStringList; // v3/A: runtime var overrides (accent picker). TOP merge layer — above @mode + system tokens. name=value, no leading '--'. Cleared on REPLACE load / Clear.
+    FVarOverrides: TTyCssVarList; // v3/A: runtime var overrides (accent picker). TOP merge layer — above @mode + system tokens. name=value, no leading '--'. Cleared on REPLACE load / Clear.
     { ===== a6256 / DPI-storm fix ==============================================
       Memo for ResolveStyle, keyed on typeKey|styleClass|states and ANCHORED on
       FVersion. Measured before this existed: one ResolveStyle('TyButton') cost
@@ -128,15 +128,15 @@ type
     procedure ReanchorCache;
     { #98/#99. The merged vars with an override block's '--' declarations laid over them,
       or nil when the block declares none (the caller then uses FMergedVars). }
-    function OverrideVarsOver(const ADecls: TTyCssDeclarationArray): TStringList;
+    function OverrideVarsOver(const ADecls: TTyCssDeclarationArray): TTyCssVarList;
     function ResolveCacheKey(const ATypeKey, AStyleClass: string; AStates: TTyStateSet): string;
     procedure SetPropertyCascade(AValue: Boolean);
     procedure ClearList(ARules: TFPList);
     procedure ClearModeVars;
     procedure ClearBaseModeVars;
     procedure SnapshotBaseModeVars;
-    function BaseModeVarsFor(const AMode: string): TStringList;
-    function ModeVarsFor(const AMode: string): TStringList;
+    function BaseModeVarsFor(const AMode: string): TTyCssVarList;
+    function ModeVarsFor(const AMode: string): TTyCssVarList;
     procedure RebuildMergedVars;
     procedure ValidateRules(ARules: TFPList; AVars: TStrings);
     procedure LoadInto(ARules: TFPList; AVars: TStrings; const ASource: string;
@@ -1300,13 +1300,13 @@ constructor TTyStyleModel.Create;
 begin
   inherited Create;
   FRules := TFPList.Create;
-  FVars := TStringList.Create;
+  FVars := TTyCssVarList.Create;
   FBaseRules := TFPList.Create;
-  FBaseVars := TStringList.Create;
-  FMergedVars := TStringList.Create;
+  FBaseVars := TTyCssVarList.Create;
+  FMergedVars := TTyCssVarList.Create;
   FModeVars := TStringList.Create;
   FBaseModeVars := TStringList.Create;
-  FVarOverrides := TStringList.Create;
+  FVarOverrides := TTyCssVarList.Create;
   { a6256: the ResolveStyle memo. SORTED so IndexOf is a binary search (an unsorted
     IndexOf would be a linear scan and would give most of the win straight back), and
     CASE-SENSITIVE so the compare is a plain byte compare — two differently-cased
@@ -1367,7 +1367,7 @@ begin
 end;
 
 procedure TTyStyleModel.ClearModeVars;
-{ Free every owned per-mode TStringList, then clear the index list. }
+{ Free every owned per-mode list, then clear the index list. }
 var i: Integer;
 begin
   for i := 0 to FModeVars.Count - 1 do
@@ -1375,7 +1375,7 @@ begin
   FModeVars.Clear;
 end;
 
-function TTyStyleModel.ModeVarsFor(const AMode: string): TStringList;
+function TTyStyleModel.ModeVarsFor(const AMode: string): TTyCssVarList;
 { The loaded vars for AMode (case-insensitive), or nil if there is no such @mode block. }
 var idx: Integer;
 begin
@@ -1383,7 +1383,7 @@ begin
   if AMode = '' then Exit;
   idx := FModeVars.IndexOf(LowerCase(Trim(AMode)));
   if idx >= 0 then
-    Result := TStringList(FModeVars.Objects[idx]);
+    Result := TTyCssVarList(FModeVars.Objects[idx]);
 end;
 
 procedure TTyStyleModel.ClearBaseModeVars;
@@ -1397,18 +1397,18 @@ end;
 procedure TTyStyleModel.SnapshotBaseModeVars;
 { Deep-copy the base's currently-loaded @mode blocks (just seeded, so FModeVars holds ONLY the
   base) into FBaseModeVars, which survives later user loads that clear FModeVars. }
-var i: Integer; dst: TStringList;
+var i: Integer; dst: TTyCssVarList;
 begin
   ClearBaseModeVars;
   for i := 0 to FModeVars.Count - 1 do
   begin
-    dst := TStringList.Create;
+    dst := TTyCssVarList.Create;
     dst.Assign(TStringList(FModeVars.Objects[i]));
     FBaseModeVars.AddObject(FModeVars[i], dst);
   end;
 end;
 
-function TTyStyleModel.BaseModeVarsFor(const AMode: string): TStringList;
+function TTyStyleModel.BaseModeVarsFor(const AMode: string): TTyCssVarList;
 { The base's @mode vars for AMode (case-insensitive), or nil. }
 var idx: Integer;
 begin
@@ -1416,7 +1416,7 @@ begin
   if AMode = '' then Exit;
   idx := FBaseModeVars.IndexOf(LowerCase(Trim(AMode)));
   if idx >= 0 then
-    Result := TStringList(FBaseModeVars.Objects[idx]);
+    Result := TTyCssVarList(FBaseModeVars.Objects[idx]);
 end;
 
 function TTyStyleModel.DefaultModeName: string;
@@ -1438,7 +1438,8 @@ end;
 procedure TTyStyleModel.LoadBase(const ACss: string; AKeep: Boolean);
 var
   oldRules: TFPList;
-  oldVars, userModes, userOverrides: TStringList;
+  oldVars, userOverrides: TTyCssVarList;
+  userModes: TStringList;
   userBaseDir: string;
   loaded: Boolean;
 begin
@@ -1453,9 +1454,9 @@ begin
   userOverrides := FVarOverrides;
   userBaseDir := FThemeBaseDir;
   FBaseRules := TFPList.Create;
-  FBaseVars := TStringList.Create;
+  FBaseVars := TTyCssVarList.Create;
   FModeVars := TStringList.Create;
-  FVarOverrides := TStringList.Create;
+  FVarOverrides := TTyCssVarList.Create;
   loaded := False;
   try
     LoadInto(FBaseRules, FBaseVars, ACss);
@@ -1723,7 +1724,7 @@ procedure TTyStyleModel.RebuildMergedVars;
   dual-mode theme's per-mode :root wins, P3/D7). ResolveStyle evaluates every rule
   against this set, so overriding a SEED re-derives the whole family (var-on-var resolves
   through TyEvalColor at resolve time). An unset/unknown FMode contributes nothing. }
-var i: Integer; mv, bmv: TStringList;
+var i: Integer; mv, bmv: TTyCssVarList;
 begin
   FMergedVars.Clear;
   FMergedVars.Assign(FBaseVars);
@@ -1897,13 +1898,13 @@ procedure TTyStyleModel.AddSheetInto(ASheet: TTyCssStylesheet; ATmpRules: TFPLis
   apply-all-forward) + @mode blocks into the accumulating tmp lists. Imports are NOT
   handled here — the recursive ExpandSheet has already spliced them in BEFORE calling
   this. @mode blocks accumulate into ATmpModes (Names[i]=lower(mode), Objects[i]=owned
-  TStringList); a later sheet's same-mode vars override earlier ones (importer wins). }
+  TTyCssVarList); a later sheet's same-mode vars override earlier ones (importer wins). }
 var
   ri, si, vi, mi, idx: Integer;
   rule: TTyCssRule;
   sel: TTyCssSelector;
   mb: TTyCssModeBlock;
-  dest: TStringList;
+  dest: TTyCssVarList;
 begin
   for vi := 0 to ASheet.RootVars.Count - 1 do
     ATmpVars.Values[ASheet.RootVars.Names[vi]] := ASheet.RootVars.ValueFromIndex[vi];
@@ -1925,11 +1926,11 @@ begin
     idx := ATmpModes.IndexOf(LowerCase(Trim(mb.Mode)));
     if idx < 0 then
     begin
-      dest := TStringList.Create;
+      dest := TTyCssVarList.Create;
       ATmpModes.AddObject(LowerCase(Trim(mb.Mode)), dest);
     end
     else
-      dest := TStringList(ATmpModes.Objects[idx]);
+      dest := TTyCssVarList(ATmpModes.Objects[idx]);
     for vi := 0 to mb.Vars.Count - 1 do
       dest.Values[mb.Vars.Names[vi]] := mb.Vars.ValueFromIndex[vi];
   end;
@@ -2006,7 +2007,7 @@ end;
 procedure TTyStyleModel.LoadInto(ARules: TFPList; AVars: TStrings; const ASource: string;
   AReplace: Boolean);
 
-  // Free every owned per-mode TStringList in a tmp mode accumulator, then the list.
+  // Free every owned per-mode list in a tmp mode accumulator, then the list.
   procedure FreeModeAccum(AModes: TStringList);
   var k: Integer;
   begin
@@ -2018,16 +2019,16 @@ procedure TTyStyleModel.LoadInto(ARules: TFPList; AVars: TStrings; const ASource
 
 var
   parser: TTyCssParser; sheet: TTyCssStylesheet;
-  tmpRules: TFPList; tmpVars, tmpMerged, active, done, tmpModes: TStringList;
+  tmpRules: TFPList; tmpVars, tmpMerged: TTyCssVarList; active, done, tmpModes: TStringList;
   ri, mi, vi, idx: Integer;
-  mv, dest: TStringList;
+  mv, dest: TTyCssVarList;
 begin
   tmpRules := TFPList.Create;
-  tmpVars := TStringList.Create;
-  tmpMerged := TStringList.Create;
+  tmpVars := TTyCssVarList.Create;
+  tmpMerged := TTyCssVarList.Create;
   active := TStringList.Create;
   done := TStringList.Create;
-  tmpModes := TStringList.Create;   // Names[i]=lower(mode), Objects[i]=owned TStringList
+  tmpModes := TStringList.Create;   // Names[i]=lower(mode), Objects[i]=owned TTyCssVarList
   try
     parser := TTyCssParser.Create(ASource);
     try
@@ -2056,7 +2057,7 @@ begin
       tmpMerged.Values[tmpVars.Names[ri]] := tmpVars.ValueFromIndex[ri];
     for mi := 0 to tmpModes.Count - 1 do
     begin
-      mv := TStringList(tmpModes.Objects[mi]);
+      mv := TTyCssVarList(tmpModes.Objects[mi]);
       for vi := 0 to mv.Count - 1 do
         tmpMerged.Values[mv.Names[vi]] := mv.ValueFromIndex[vi];
     end;
@@ -2091,15 +2092,15 @@ begin
     // merges per-mode, new wins). The tmp per-mode lists are COPIED, not transferred.
     for mi := 0 to tmpModes.Count - 1 do
     begin
-      mv := TStringList(tmpModes.Objects[mi]);
+      mv := TTyCssVarList(tmpModes.Objects[mi]);
       idx := FModeVars.IndexOf(tmpModes[mi]);
       if idx < 0 then
       begin
-        dest := TStringList.Create;
+        dest := TTyCssVarList.Create;
         FModeVars.AddObject(tmpModes[mi], dest);
       end
       else
-        dest := TStringList(FModeVars.Objects[idx]);
+        dest := TTyCssVarList(FModeVars.Objects[idx]);
       for vi := 0 to mv.Count - 1 do
         dest.Values[mv.Names[vi]] := mv.ValueFromIndex[vi];
     end;
@@ -2802,7 +2803,7 @@ begin
   FColorTokenCache.AddObject(key, TObject(PtrUInt(Result)));
 end;
 
-function TTyStyleModel.OverrideVarsOver(const ADecls: TTyCssDeclarationArray): TStringList;
+function TTyStyleModel.OverrideVarsOver(const ADecls: TTyCssDeclarationArray): TTyCssVarList;
 var
   i: Integer;
   p: string;
@@ -2814,7 +2815,7 @@ begin
     if Copy(p, 1, 2) <> '--' then Continue;
     if Result = nil then
     begin
-      Result := TStringList.Create;
+      Result := TTyCssVarList.Create;
       Result.Assign(FMergedVars);
     end;
     Result.Values[TyNormVarName(p)] := Trim(ADecls[i].RawValue);
