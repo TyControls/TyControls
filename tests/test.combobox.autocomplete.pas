@@ -962,6 +962,7 @@ type
     procedure TestTheScrollBarAndTheWheelKeepTheFocusInTheField;
     procedure TestAClickInAPopoverKeepsThePopoverOpen;
     procedure TestTheArrowsListIsATabStopAgain;
+    procedure TestTheArrowsListAfterTheSimpleStyleTakesTheFocus;
     procedure TestAComboInAPopoverKeepsThePopoverOpen;
     procedure TestOverAStayOnTopForm;
     procedure TestInAModalDialog;
@@ -1544,6 +1545,27 @@ begin
   ClickAt(c.PopupList, pt.X, pt.Y);
   Settle;
   AssertEquals('a click on its row picks it', 'Apricot', c.Text);
+end;
+
+procedure TComboSuggestActivation628Test.TestTheArrowsListAfterTheSimpleStyleTakesTheFocus;
+var c: TTyComboBox;
+begin
+  c := NewCombo(FForm);
+  c.AutoFilter := False;
+  c.Style := csSimple;
+  c.Style := csDropDownList;
+  Settle;
+  Windows.SetActiveWindow(FForm.Handle);
+  Settle;
+  c.SetFocus;
+  Settle;
+  c.DropDown;
+  Settle;
+  AssertTrue('open', c.DroppedDown);
+  AssertTrue('the arrow''s list is a tab stop', c.PopupList.TabStop);
+  AssertTrue('and has the focus', Windows.GetFocus = c.PopupList.Handle);
+  c.CloseUp;
+  Settle;
 end;
 
 procedure TComboSuggestActivation628Test.TestAComboInAPopoverKeepsThePopoverOpen;
