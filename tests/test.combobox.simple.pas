@@ -71,6 +71,7 @@ type
     { hazards pinned }
     procedure TestGhostAndDesignerGuardsOnTheDockedList;
     procedure TestDetachRestoresThePopupShape;
+    procedure TestLeavingSimpleGivesTheListItsTabStopBack;
     procedure TestOwnerDrawStaysOffInSimple;
     { paint }
     procedure TestPaintStopsAtTheFieldZoneEdge;
@@ -628,6 +629,27 @@ begin
     finally
       c.CloseUp;
     end;
+  finally c.Free; end;
+end;
+
+{ #631: docking switches the list's tab stop off (the field is the combo's one), and leaving
+  csSimple used to leave it off for good: the list an arrow dropped down afterwards was never
+  given the focus. What comes back is what the list had, not True. }
+procedure TComboSimpleModeTest.TestLeavingSimpleGivesTheListItsTabStopBack;
+var c: TSimpleComboProbe;
+begin
+  c := MakeSimple;
+  try
+    AssertFalse('docked, the list is no tab stop', c.PopupList.TabStop);
+    c.Style := csDropDownList;
+    AssertTrue('back in the popup it is a tab stop again', c.PopupList.TabStop);
+    c.Style := csSimple;
+    c.Style := csDropDown;
+    AssertTrue('and after a second round trip', c.PopupList.TabStop);
+    c.PopupList.TabStop := False;
+    c.Style := csSimple;
+    c.Style := csDropDown;
+    AssertFalse('a list that was no tab stop is none afterwards either', c.PopupList.TabStop);
   finally c.Free; end;
 end;
 

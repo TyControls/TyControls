@@ -140,6 +140,9 @@ type
       meanwhile; FListTabStop is what it was, given back when it stops. }
     FListPassive: Boolean;
     FListTabStop: Boolean;
+    { #631: what the list's TabStop was when csSimple docked it and switched it off; given
+      back when the list leaves the combo for the popup again. }
+    FDockedListTabStop: Boolean;
     FOpen: Boolean;               // a drop-down was opened and not yet closed (#161; headless too)
     FTabStopWanted: Boolean;      // TabStop as the form set it; see SetTabStopWanted (#161)
     FOnChange: TNotifyEvent;
@@ -1354,6 +1357,7 @@ begin
   if FPopup <> nil then
     FPopup.SetContent(nil);
   FPopupList.Align := alNone;          // SetContent had set alClient; the field zone is ours
+  FDockedListTabStop := FPopupList.TabStop;   // #631: DetachEmbeddedList gives it back
   FPopupList.TabStop := False;         // one tab stop per combo: the field
   { Square corners: the OS simple list is square, the docked seam wants no gap, and -- the
     load-bearing half -- a rounded frame leaves corner pixels for the windowed control's
@@ -1377,6 +1381,9 @@ begin
   if FPopup <> nil then
     FPopup.SetContent(FPopupList);     // re-home into the popup form (alClient again)
   FPopupList.ForceSquareSurface := TyPopupNeedsSquareSurface;
+  { #631: the tab stop docking took away. Without it the list an arrow drops down is never
+    given the focus again -- the popup window keeps it, and the list shows unfocused. }
+  FPopupList.TabStop := FDockedListTabStop;
   FPopupList.Visible := True;          // the popup form's Show/Hide is the gate again
 end;
 
