@@ -277,6 +277,76 @@ function TyImeTakeCommit(const ATruncated: string): string;
 { Update the insertion point for IMM32 and GTK3 Wayland before the first paint. }
 procedure TySetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integer);
 
+{ ---- the clipboard (#632) ---------------------------------------------------------------- }
+
+{ On Windows the programs that watch the clipboard -- the remote desktop's, the clipboard
+  history, a password manager -- open it for a moment after every change, and while one has it
+  open nobody else can. LCL's TClipboard opens it once per read or write and, when that fails,
+  drops the operation without a word: a copy leaves the clipboard as it was, a paste reads ''.
+  Waiting until the clipboard is free and then letting LCL try once is not enough either (the
+  next watcher can take it in between), so the operation itself is tried again. Every read and
+  write of the clipboard in the library and its design-time package goes through these.
+  Only an operation the user asked for -- a copy, a cut, a paste and its reads -- waits and
+  tries again. A poll ("can I paste?", asked when a menu pops up or at every action update)
+  never waits and never tries again: TyClipboardOffersText, TyClipboardHolds, or one plain try
+  of LCL's. A caller that must not wait either passes AWait = False: one plain try. Off Windows
+  nothing changes, the polls included: one try, as LCL makes it.
+  TyClipboardWaitFree(AAttempt): Win32: before try AAttempt > 1 a pause of 20 ms x
+  (AAttempt - 1), then a wait until the clipboard can be opened, 250 ms at most; it is neither
+  emptied nor changed, and it is opened for the application's window, as LCL's write opens it,
+  so that an open another thread of the application holds is waited for, not closed. The pause
+  is there because the watchers hand the clipboard to each other in a burst of about 10 ms
+  after a change: a wait finds it free for a moment between two of
+  them, the operation that follows finds it taken again, and tries made back to back all land
+  in the same burst. Measured on a machine with three watchers, 600 writes each made right
+  after the previous one: with four tries back to back 7 and 5 writes were lost (two runs),
+  with the pauses 0 and 0. Every other widgetset: returns at once.
+  TyClipboardTries: how many times an operation is tried, with a TyClipboardWaitFree before
+  each: 4 on Win32, 1 everywhere else (one try, as LCL does). A read or write of something other
+  than plain text runs the same loop itself:
+    for attempt := 1 to TyClipboardTries do
+    begin
+      TyClipboardWaitFree(attempt);
+      ... the operation ...;
+      if <it worked> then Break;   // a write: TyClipboardWriteWentIn
+    end;
+  TyClipboardWriteWentIn: whether the write just made through LCL's Clipboard (AsText :=,
+  Assign, an Open .. Close) reached the system clipboard. TClipboard keeps what it wrote only
+  when it could take the system clipboard and clears it when it could not; this asks its cache
+  (inside an Open, so the system is not asked), not the system.
+  TyClipboardSetText: Clipboard.AsText := S, tried again while it did not go in; whether it
+  went in. S = '' writes as AsText := '' does. AWait False: one plain try, no wait.
+  TyClipboardGetText: Clipboard.AsText, tried again while it comes back empty and the
+  clipboard holds text (TyClipboardHolds): an empty clipboard, or one without text, costs one
+  try. AWait False: one plain try, no wait.
+  TyClipboardHolds(AFormat): Win32: whether the clipboard holds AFormat (a format id as LCL-Win32
+  gives it, which is the system's: PredefinedClipboardFormat(pcfText) is CF_UNICODETEXT,
+  RegisterClipboardFormat the system's registered id), or anything at all for AFormat = 0;
+  asked of the system without opening the clipboard, so a program holding it open does not make
+  it wrong. Text formats the system makes of one another count. Every other widgetset: False.
+  A read loop stops after an empty answer unless this says a retry can help.
+  TyClipboardOffersText: the poll for text. Win32: TyClipboardHolds of the text format, no
+  open, either way. Elsewhere what each caller asked before, so that nothing changes off
+  Windows: AFormatFirst True, Clipboard.HasFormat(CF_TEXT) and then Clipboard.AsText <> ''
+  (TyClipboardHasText); False, Clipboard.AsText <> '' alone (the edit's and the memo's menus).
+  A program that keeps the clipboard open for good holds each call of these helpers up for
+  4 x 250 ms + 120 ms at most; the write then reports False and leaves the clipboard as it
+  was, the read gives ''. An operation can make several such calls.
+  Known and accepted: an empty text on the clipboard (the format there, no characters in it) is
+  read 4 times. TyClipboardWriteWentIn reads TClipboard's cache, so an application that has set
+  Clipboard.OnRequest (AsText := then does nothing) gets a wrong answer from it. }
+procedure TyClipboardWaitFree(AAttempt: Integer);
+function TyClipboardTries: Integer;
+function TyClipboardWriteWentIn: Boolean;
+function TyClipboardSetText(const S: string; AWait: Boolean = True): Boolean;
+function TyClipboardGetText(AWait: Boolean = True): string;
+function TyClipboardHolds(AFormat: TClipboardFormat): Boolean;
+function TyClipboardOffersText(AFormatFirst: Boolean = True): Boolean;
+
+var
+  { TEST SEAM: how many times TyClipboardSetText / TyClipboardGetText made LCL's call. }
+  TyClipboardAttempts: Integer = 0;
+
 implementation
 
 uses
@@ -286,6 +356,7 @@ uses
   {$IFDEF LCLGTK2}, tyControls.Gtk2WS {$ENDIF}
   {$IFDEF LCLGTK3}, tyControls.Gtk3WS {$ENDIF}
   {$IFDEF LCLCocoa}, tyControls.CocoaWS {$ENDIF}
+  , Clipbrd, LCLIntf
   ;
 
 function TyIsWayland: Boolean;
@@ -835,6 +906,90 @@ begin
   if wasForm.CanFocus then wasForm.SetFocus;
   if (wasControl <> nil) and (wasControl <> Screen.ActiveControl) and wasControl.CanFocus then
     wasControl.SetFocus;
+end;
+
+{ ---- the clipboard (#632) ---------------------------------------------------------------- }
+
+procedure TyClipboardWaitFree(AAttempt: Integer);
+begin
+  {$IFDEF LCLWin32} TyWin32WaitClipboardFree(AAttempt, 250); {$ENDIF}
+end;
+
+function TyClipboardTries: Integer;
+begin
+  {$IFDEF LCLWin32} Result := 4; {$ELSE} Result := 1; {$ENDIF}
+end;
+
+function TyClipboardWriteWentIn: Boolean;
+begin
+  { A write's last step (TClipboard's outermost EndUpdate, private) takes the system clipboard;
+    when it cannot, it clears the cache. Inside an Open the formats are counted from the cache,
+    not asked of the system (TClipboard.CanReadFromCache), and the Close after it writes nothing,
+    as nothing changed. After a failed write the same write can simply be made again. }
+  Clipboard.Open;
+  try
+    Result := Clipboard.FormatCount > 0;
+  finally
+    Clipboard.Close;
+  end;
+end;
+
+{ How many tries an operation gets: one plain one when it must not wait. }
+function TriesFor(AWait: Boolean): Integer;
+begin
+  if AWait then Result := TyClipboardTries else Result := 1;
+end;
+
+function TyClipboardSetText(const S: string; AWait: Boolean): Boolean;
+var
+  attempt: Integer;
+begin
+  Result := False;
+  for attempt := 1 to TriesFor(AWait) do
+  begin
+    if AWait then TyClipboardWaitFree(attempt);
+    Inc(TyClipboardAttempts);
+    Clipboard.AsText := S;
+    Result := TyClipboardWriteWentIn;
+    if Result then Exit;
+  end;
+end;
+
+function TyClipboardGetText(AWait: Boolean): string;
+var
+  attempt: Integer;
+begin
+  Result := '';
+  for attempt := 1 to TriesFor(AWait) do
+  begin
+    if AWait then TyClipboardWaitFree(attempt);
+    Inc(TyClipboardAttempts);
+    Result := Clipboard.AsText;
+    if Result <> '' then Exit;
+    // empty: busy, or nothing to read? only the first is worth another try
+    if not TyClipboardHolds(PredefinedClipboardFormat(pcfText)) then Exit;
+  end;
+end;
+
+function TyClipboardHolds(AFormat: TClipboardFormat): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32ClipboardHolds(AFormat);
+  {$ELSE}
+  Result := False;
+  {$ENDIF}
+end;
+
+function TyClipboardOffersText(AFormatFirst: Boolean): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32ClipboardHolds(PredefinedClipboardFormat(pcfText));
+  {$ELSE}
+  if AFormatFirst then
+    Result := Clipboard.HasFormat(CF_TEXT) or (Clipboard.AsText <> '')
+  else
+    Result := Clipboard.AsText <> '';
+  {$ENDIF}
 end;
 
 end.

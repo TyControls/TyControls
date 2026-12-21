@@ -13,7 +13,7 @@ unit tyControls.TextMenu;
   default matches the rest of the library's chrome and the app's active theme. }
 interface
 uses
-  Classes, SysUtils, Types, Controls, Menus, Clipbrd, LCLType,
+  Classes, SysUtils, Types, Controls, Menus, LCLType,
   tyControls.Menu, tyControls.Controller, tyControls.StrConsts;
 
 type
@@ -86,11 +86,10 @@ type
     procedure Popup(AMousePos: TPoint);
   end;
 
-{ Whether the clipboard currently carries text that could be pasted. The production
-  equivalent of each control's virtual ReadClipboardText (which returns Clipboard.AsText),
-  exported so callers outside the controls can ask the same question consistently. The
-  controls themselves route TeCanPaste through ReadClipboardText so headless tests can stub
-  the clipboard; this reaches the real one. }
+{ Whether the clipboard currently carries text that could be pasted, exported so callers outside
+  the controls can ask the same question consistently; the edit's and the memo's TeCanPaste ask
+  it. A poll (#632): it never waits for a clipboard another program holds open and never tries
+  again (TyClipboardOffersText). }
 function TyClipboardHasText: Boolean;
 
 const
@@ -114,11 +113,14 @@ function TyMultiClickCount(ADouble: Boolean; AX, AY: Integer; var ALastX, ALastY
 
 implementation
 
+uses
+  tyControls.PlatformWS;   // #632: TyClipboardOffersText
+
 function TyClipboardHasText: Boolean;
 begin
-  // HasFormat is cheap and does not fetch the payload; the AsText fallback covers widgetsets
-  // that expose text under a synonym format but still answer AsText.
-  Result := Clipboard.HasFormat(CF_TEXT) or (Clipboard.AsText <> '');
+  // Win32: asked without opening the clipboard; elsewhere LCL's HasFormat (cheap, no payload)
+  // or, for widgetsets that expose text under a synonym format, its AsText
+  Result := TyClipboardOffersText;
 end;
 
 function TyMultiClickCount(ADouble: Boolean; AX, AY: Integer; var ALastX, ALastY: Integer;

@@ -2,7 +2,8 @@ unit test.grid;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, DateUtils, Types, Graphics, Controls, Forms, LCLType, Clipbrd,
+  Classes, SysUtils, DateUtils, Types, Graphics, Controls, Forms, LCLType,
+  tyControls.PlatformWS,   // #632: TyClipboardSetText / TyClipboardGetText (SetClipboardChecked)
   Translations,            // TPOFile / TranslateUnitResourceStrings(目录晚装载的守卫)
   tyControls.StrConsts,    // rsGridCheckedWord(同一守卫的前置断言)
   fpcunit, testregistry,
@@ -509,11 +510,13 @@ implementation
   之后一个费解的不匹配。 }
 procedure SetClipboardChecked(const AText: string);
 begin
-  Clipboard.AsText := AText;
-  if Clipboard.AsText <> AText then
+  { #632: the write and the read back wait out another program holding the clipboard, as the
+    grid's own do; this message is left for one that holds it longer than that }
+  TyClipboardSetText(AText);
+  if TyClipboardGetText <> AText then
     raise Exception.Create('剪贴板写入被系统拒绝(多半是别的进程正持有它),'
       + '这不是被测代码的问题;重跑即可。想写: ' + AText
-      + ' 实际是: ' + Clipboard.AsText);
+      + ' 实际是: ' + TyClipboardGetText);
 end;
 
 
@@ -8666,7 +8669,7 @@ begin
   G.CutToClipboard;
   AssertEquals('数据一个没少', 'keepme', G.Cells[0, 0]);
   AssertTrue('复制那一半照跑:剪贴板拿到了选区',
-    Pos('keepme', Clipboard.AsText) > 0);
+    Pos('keepme', TyClipboardGetText) > 0);
   AssertEquals('退化的剪切不留撤销记录', 0, G.UndoCountForTest);
 end;
 
@@ -8686,8 +8689,8 @@ begin
   { 一、可编辑:敲 Ctrl+X → 剪贴板拿到选区,且格子清空。 }
   SetClipboardChecked('sentinel');
   AssertTrue('Ctrl+X 被手势层消费(Key 置 0)', G.PressKeyCtrl(Ord('X')));
-  AssertTrue('剪贴板拿到左格', Pos('cutme', Clipboard.AsText) > 0);
-  AssertTrue('剪贴板拿到右格', Pos('and-me', Clipboard.AsText) > 0);
+  AssertTrue('剪贴板拿到左格', Pos('cutme', TyClipboardGetText) > 0);
+  AssertTrue('剪贴板拿到右格', Pos('and-me', TyClipboardGetText) > 0);
   AssertEquals('左格清空', '', G.Cells[0, 0]);
   AssertEquals('右格清空', '', G.Cells[1, 0]);
 
@@ -8697,7 +8700,7 @@ begin
   G.ReadOnly := True;
   SetClipboardChecked('sentinel');
   G.PressKeyCtrl(Ord('X'));
-  AssertTrue('只读:剪贴板照拿选区', Pos('keepme', Clipboard.AsText) > 0);
+  AssertTrue('只读:剪贴板照拿选区', Pos('keepme', TyClipboardGetText) > 0);
   AssertEquals('只读:数据一个没少', 'keepme', G.Cells[0, 0]);
 
   { 三、光按 X 不带 Ctrl 不能剪 —— 修饰键那半也得是接对的
@@ -8706,7 +8709,7 @@ begin
   G.SelectRange(0, 0, 0, 0);
   SetClipboardChecked('sentinel');
   G.PressKey(Ord('X'), []);
-  AssertEquals('裸 X 不动剪贴板', 'sentinel', Clipboard.AsText);
+  AssertEquals('裸 X 不动剪贴板', 'sentinel', TyClipboardGetText);
 end;
 
 { 只读表**没有填充柄**:FillHandleRect 变空,于是既不画也点不中

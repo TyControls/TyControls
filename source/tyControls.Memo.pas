@@ -2,7 +2,7 @@ unit tyControls.Memo;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Controls, Graphics, LCLType, LazUTF8, LazMethodList, Clipbrd,
+  Classes, SysUtils, Types, Controls, Graphics, LCLType, LazUTF8, LazMethodList,
   Generics.Collections, ExtCtrls, StdCtrls,
   BGRABitmap, BGRABitmapTypes, BGRATextBidi,
   tyControls.Types, tyControls.Painter, tyControls.Base,
@@ -3081,8 +3081,19 @@ procedure TTyMemo.TeSelectAll;                      begin SelectAll; end;
 function TTyMemo.TeCanUndo: Boolean;                begin Result := CanUndo; end;
 function TTyMemo.TeCanRedo: Boolean;                begin Result := CanRedo; end;
 function TTyMemo.TeHasSelection: Boolean;           begin Result := HasSelection; end;
-// Route through the virtual ReadClipboardText so headless tests can stub the clipboard.
-function TTyMemo.TeCanPaste: Boolean;               begin Result := ReadClipboardText <> ''; end;
+{ #632: a poll (the context menu asks it as it pops up), so by default TyClipboardOffersText and not
+  ReadClipboardText, which waits out a busy clipboard and tries again. A descendant that
+  overrides ReadClipboardText has a clipboard of its own, and is asked that one as before. }
+function TTyMemo.TeCanPaste: Boolean;
+var
+  mine: function: string of object;
+begin
+  mine := @ReadClipboardText;   // through the VMT: the one this object runs
+  if TMethod(mine).Code <> CodePointer(@TTyMemo.ReadClipboardText) then
+    Result := ReadClipboardText <> ''
+  else
+    Result := TyClipboardOffersText(False);   // off Windows AsText alone, as before
+end;
 function TTyMemo.TeHasText: Boolean;
 begin
   Result := (FLines.Count > 1) or ((FLines.Count = 1) and (FLines[0] <> ''));
@@ -4425,12 +4436,12 @@ end;
 
 function TTyMemo.ReadClipboardText: string;
 begin
-  Result := Clipboard.AsText;
+  Result := TyClipboardGetText;   // #632: waits out another program holding the clipboard
 end;
 
 procedure TTyMemo.WriteClipboardText(const S: string);
 begin
-  Clipboard.AsText := S;
+  TyClipboardSetText(S);
 end;
 
 procedure TTyMemo.CopyToClipboard;

@@ -173,6 +173,7 @@ uses
   test.combobox.simple,
   test.combobox.editfield,
   test.combobox.suggest628,
+  test.clipboard.busy,
   test.dialogs.focus,
   test.shell.places,
   test.shell.i18n,
