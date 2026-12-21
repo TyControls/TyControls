@@ -290,7 +290,8 @@ implementation
 
 uses
   Clipbrd, BGRABitmap, BGRABitmapTypes,
-  tyControls.StyleModel, tyControls.ImageDraw;
+  tyControls.StyleModel, tyControls.ImageDraw,
+  tyControls.PlatformWS;   // #632: the clipboard, waiting out another program holding it
 
 const
   { Longer than any graphic file extension; a "length" past it is the data, not a header. }
@@ -830,19 +831,46 @@ end;
 
 { ---- the clipboard and the keys ---------------------------------------------------------- }
 
+{ #632: each of the three is made again while it fails, as it does while another program has
+  the clipboard open: no picture seen, none read, or the write not taken. ClipboardHasPicture
+  (asked by the paste only) lists the formats, asked again only while none can be listed and
+  the clipboard holds something (TyClipboardFormats); a list is the answer: is one of them a
+  format TPicture takes (what Clipboard.HasPictureFormat asks). The read, after that, while
+  the clipboard holds something (TyClipboardHolds(0)). }
 function TTyCustomDBImage.ClipboardHasPicture: Boolean;
+var
+  fm: TTyClipboardFormats;
+  i: Integer;
 begin
-  Result := Clipboard.HasPictureFormat;
+  fm := TyClipboardFormats;
+  for i := 0 to High(fm) do
+    if TPicture.SupportsClipboardFormat(fm[i]) then Exit(True);
+  Result := False;
 end;
 
 procedure TTyCustomDBImage.ReadClipboardPicture(APicture: TPicture);
+var
+  attempt: Integer;
 begin
-  APicture.Assign(Clipboard);
+  for attempt := 1 to TyClipboardTries do
+  begin
+    TyClipboardWaitFree(attempt);
+    APicture.Assign(Clipboard);
+    if (APicture.Graphic <> nil) and not APicture.Graphic.Empty then Exit;
+    if not TyClipboardHolds(0) then Exit;
+  end;
 end;
 
 procedure TTyCustomDBImage.WriteClipboardPicture(APicture: TPicture);
+var
+  attempt: Integer;
 begin
-  Clipboard.Assign(APicture);
+  for attempt := 1 to TyClipboardTries do
+  begin
+    TyClipboardWaitFree(attempt);
+    Clipboard.Assign(APicture);
+    if TyClipboardWriteWentIn then Exit;
+  end;
 end;
 
 procedure TTyCustomDBImage.CopyToClipboard;

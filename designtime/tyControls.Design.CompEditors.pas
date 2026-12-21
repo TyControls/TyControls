@@ -8,7 +8,7 @@ unit tyControls.Design.CompEditors;
   drift-guard tests scan the whole designtime/ directory. }
 interface
 uses
-  Classes, SysUtils, Forms, Controls, Dialogs, Menus, ClipBrd, StdCtrls,
+  Classes, SysUtils, Forms, Controls, Dialogs, Menus, StdCtrls,
   PropEdits, PropEditUtils, ComponentEditors,
   tyControls.IconFont, tyControls.Icons.Lucide, tyControls.ImageCollection,
   tyControls.Dialogs, tyControls.Dialogs.IconBrowser,
@@ -266,6 +266,9 @@ procedure RegisterComponentEditors;
 
 implementation
 
+uses
+  tyControls.PlatformWS;   // #632: TyClipboardSetText
+
 type
   { GetOwner is protected on TPersistent; walking an option to its root cascader
     (TTyCascaderDesignerLink.OwnsModelObject) goes through it. }
@@ -477,7 +480,7 @@ begin
   if nm = '' then Exit;
   { A font has no single name property to write into -- the user came here to look a name up.
     The clipboard is where a looked-up name is useful. }
-  Clipboard.AsText := nm;
+  TyClipboardSetText(nm);
 end;
 
 procedure TTyIconBrowserComponentEditor.HandlePickName(Sender: TObject; const AName: string);

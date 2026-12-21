@@ -2,7 +2,7 @@ unit tyControls.Edit;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Controls, Graphics, LCLType, LazUTF8, LazMethodList, Clipbrd,
+  Classes, SysUtils, Types, Controls, Graphics, LCLType, LazUTF8, LazMethodList,
   ExtCtrls, StdCtrls,
   BGRABitmap, BGRABitmapTypes, BGRATextBidi,
   tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.Controller, tyControls.UndoStack,
@@ -1112,9 +1112,19 @@ function TTyCustomEdit.TeCanUndo: Boolean;               begin Result := CanUndo
 function TTyCustomEdit.TeCanRedo: Boolean;               begin Result := CanRedo; end;
 { #156: a password's selection is not offered to Cut or Copy, which do nothing with it. }
 function TTyCustomEdit.TeHasSelection: Boolean;          begin Result := HasSelection and (FPasswordChar = ''); end;
-// Route through the virtual ReadClipboardText so headless tests can stub the clipboard;
-// production reads Clipboard.AsText (consistent with TyClipboardHasText).
-function TTyCustomEdit.TeCanPaste: Boolean;              begin Result := ReadClipboardText <> ''; end;
+{ #632: a poll (the context menu asks it as it pops up), so by default TyClipboardOffersText and not
+  ReadClipboardText, which waits out a busy clipboard and tries again. A descendant that
+  overrides ReadClipboardText has a clipboard of its own, and is asked that one as before. }
+function TTyCustomEdit.TeCanPaste: Boolean;
+var
+  mine: function: string of object;
+begin
+  mine := @ReadClipboardText;   // through the VMT: the one this object runs
+  if TMethod(mine).Code <> CodePointer(@TTyCustomEdit.ReadClipboardText) then
+    Result := ReadClipboardText <> ''
+  else
+    Result := TyClipboardOffersText(False);   // off Windows AsText alone, as before
+end;
 function TTyCustomEdit.TeHasText: Boolean;               begin Result := UTF8Length(FText) > 0; end;
 function TTyCustomEdit.TeIsReadOnly: Boolean;            begin Result := UserInputLocked; end;
 
@@ -2324,12 +2334,12 @@ end;
 
 function TTyCustomEdit.ReadClipboardText: string;
 begin
-  Result := Clipboard.AsText;
+  Result := TyClipboardGetText;   // #632: waits out another program holding the clipboard
 end;
 
 procedure TTyCustomEdit.WriteClipboardText(const S: string);
 begin
-  Clipboard.AsText := S;
+  TyClipboardSetText(S);
 end;
 
 procedure TTyCustomEdit.CopyToClipboard;

@@ -861,7 +861,7 @@ uses
   { The month and weekday names, and the three-tier rule that picks their
     language. Implementation-only, so the dependency stays one-way. }
   tyControls.StrConsts,
-  Clipbrd;   // #461: Ctrl+V into the typed text
+  tyControls.PlatformWS;   // #461: Ctrl+V into the typed text (#632: TyClipboardGetText)
 
 { ── The empty value ──────────────────────────────────────────────────────── }
 
@@ -2867,7 +2867,7 @@ begin
         begin
           if FTextReplace then FTextBuffer := '';
           FTextReplace := False;
-          FTextBuffer := FTextBuffer + Trim(StringReplace(Clipboard.AsText, LineEnding, ' ',
+          FTextBuffer := FTextBuffer + Trim(StringReplace(TyClipboardGetText, LineEnding, ' ',
             [rfReplaceAll]));
           Invalidate;
           Key := 0;

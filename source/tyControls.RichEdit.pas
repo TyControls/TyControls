@@ -894,6 +894,8 @@ type
     FTextMenu: TTyTextEditMenu;
     FCopyWaitChars: Int64;
     FSavedCursor: TCursor;
+    { #632: a paste is in progress: ClipboardFormatList waits for the clipboard and asks again }
+    FClipboardOperation: Boolean;
     { A document change moved the caret or the anchor by arithmetic alone: the next paint or
       settled query puts them on caret places. }
     FSnapPending: Boolean;
@@ -14311,6 +14313,8 @@ begin
   { A user action: OnProtectChange is asked at most once in it. Its frame hears a
     handler that frees the control - nothing of it is touched then. }
   BeginProtectAction(plife);
+  { #632: an operation: the clipboard's formats are waited for (ClipboardFormatList) }
+  FClipboardOperation := True;
   try
     try
   EndOwedLoad;
@@ -14342,6 +14346,8 @@ begin
       on ETyRichGone do if TyRichGonePasses(plife) then raise;
     end;
   finally
+    // (the control may be gone: a handler freed it - then nothing of it is touched)
+    if not plife.Gone then FClipboardOperation := False;
     EndProtectAction(plife);
   end;
 end;
@@ -16359,25 +16365,32 @@ begin
 end;
 
 { Each flavour's bytes go to LCL's clipboard as they are (AddFormat with a buffer): no stream
-  copy of them on our side - LCL's cache and the system's clipboard make their own. }
+  copy of them on our side - LCL's cache and the system's clipboard make their own. #632: the
+  whole write is made again while it does not reach the system clipboard (another program has
+  it open). }
 procedure TTyCustomRichEdit.WriteClipboard(const ARtf: RawByteString; const AText: string);
 var
-  n: Integer;
+  n, attempt: Integer;
 begin
-  Clipboard.Open;
-  try
-    Clipboard.Clear;
-    if ARtf <> '' then
-      Clipboard.AddFormat(RegisterClipboardFormat(TyRichClipboardRtfName), PAnsiChar(ARtf)^,
-        Length(ARtf));
-    // the text as Clipboard.AsText puts it (which would clear the RTF put first); the NUL a
-    // widgetset wants after it is the one every string has after its last character
-    // (PAnsiChar of '' points at one too)
-    n := Length(AText);
-    if ClipboardFormatNeedsNullByte(pcfText) then Inc(n);
-    Clipboard.AddFormat(PredefinedClipboardFormat(pcfText), PAnsiChar(AText)^, n);
-  finally
-    Clipboard.Close;
+  for attempt := 1 to TyClipboardTries do
+  begin
+    TyClipboardWaitFree(attempt);
+    Clipboard.Open;
+    try
+      Clipboard.Clear;
+      if ARtf <> '' then
+        Clipboard.AddFormat(RegisterClipboardFormat(TyRichClipboardRtfName), PAnsiChar(ARtf)^,
+          Length(ARtf));
+      // the text as Clipboard.AsText puts it (which would clear the RTF put first); the NUL a
+      // widgetset wants after it is the one every string has after its last character
+      // (PAnsiChar of '' points at one too)
+      n := Length(AText);
+      if ClipboardFormatNeedsNullByte(pcfText) then Inc(n);
+      Clipboard.AddFormat(PredefinedClipboardFormat(pcfText), PAnsiChar(AText)^, n);
+    finally
+      Clipboard.Close;
+    end;
+    if TyClipboardWriteWentIn then Break;
   end;
 end;
 
@@ -16416,17 +16429,30 @@ begin
   {$ENDIF}
 end;
 
+{ #632: the reads of a paste below are asked again while they come back with nothing and the
+  clipboard does hold what was asked for (TyClipboardHolds): nothing is what a read gives while
+  another program has the clipboard open. ClipboardFormatList is a poll as well (CanPaste) and
+  is one plain try there; during a paste (FClipboardOperation) it is waited for and asked
+  again while the clipboard holds something but no format can be listed. }
 function ReadClipFormat(AFormat: TClipboardFormat): RawByteString;
 var
   st: TMemoryStream;
+  attempt: Integer;
 begin
   Result := '';
   st := TMemoryStream.Create;
   try
-    if Clipboard.GetFormat(AFormat, st) and (st.Size > 0) then
+    for attempt := 1 to TyClipboardTries do
     begin
-      SetLength(Result, st.Size);
-      Move(st.Memory^, Result[1], st.Size);
+      TyClipboardWaitFree(attempt);
+      st.Clear;
+      if Clipboard.GetFormat(AFormat, st) and (st.Size > 0) then
+      begin
+        SetLength(Result, st.Size);
+        Move(st.Memory^, Result[1], st.Size);
+        Break;
+      end;
+      if not TyClipboardHolds(AFormat) then Break;
     end;
   finally
     st.Free;
@@ -16435,19 +16461,12 @@ end;
 
 function TTyCustomRichEdit.ClipboardFormatList: TTyRichClipFormats;
 var
-  cnt, i: Integer;
-  list: PClipboardFormat;
+  fm: TTyClipboardFormats;
+  i: Integer;
 begin
-  Result := nil;
-  list := nil;
-  cnt := 0;
-  Clipboard.SupportedFormats(cnt, list);
-  try
-    SetLength(Result, cnt);
-    for i := 0 to cnt - 1 do Result[i] := list[i];
-  finally
-    if list <> nil then FreeMem(list);
-  end;
+  fm := TyClipboardFormats(FClipboardOperation);
+  SetLength(Result, Length(fm));
+  for i := 0 to High(fm) do Result[i] := fm[i];
 end;
 
 function TTyCustomRichEdit.ClipboardFlavours: TTyRichClipFlavours;
@@ -16487,6 +16506,8 @@ var
   id: TClipboardFormat;
   mime: string;
   s: RawByteString;
+  attempt: Integer;
+  found: Boolean;
 begin
   ABytes := nil;
   AKind := rikPng;
@@ -16497,12 +16518,26 @@ begin
   begin
     id := pics[AIndex].Format;
     AKind := pics[AIndex].Kind;
-    if not Clipboard.HasFormat(id) then Exit;
+    found := False;
+    for attempt := 1 to TyClipboardTries do
+    begin
+      TyClipboardWaitFree(attempt);
+      found := Clipboard.HasFormat(id);
+      if found or not TyClipboardHolds(id) then Break;
+    end;
+    if not found then Exit;
   end
   else
   begin
     // LCL's own: a stream of the image file its graphic class writes
-    id := Clipboard.FindPictureFormatID;
+    id := 0;
+    for attempt := 1 to TyClipboardTries do
+    begin
+      TyClipboardWaitFree(attempt);
+      id := Clipboard.FindPictureFormatID;
+      // (which format LCL takes for a picture is known only by listing them: anything at all)
+      if (id <> 0) or not TyClipboardHolds(0) then Break;
+    end;
     if id = 0 then Exit;
     mime := LowerCase(ClipboardFormatToMimeType(id));
     if (mime = 'image/bmp') or (mime = 'image/x-bmp') or (mime = 'image/x-ms-bmp') then AKind := rikBmp
@@ -16530,7 +16565,7 @@ end;
 
 function TTyCustomRichEdit.ReadClipboardText: string;
 begin
-  Result := Clipboard.AsText;
+  Result := TyClipboardGetText;
 end;
 
 procedure TTyCustomRichEdit.BeginWait;

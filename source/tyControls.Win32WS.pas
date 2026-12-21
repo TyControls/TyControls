@@ -183,6 +183,26 @@ procedure TyWin32SetImeCaretPos(AControl: TWinControl; AClientX, AClientY: Integ
 procedure TyWin32ImeTakeOff(AControl: TWinControl);
 { Whether AControl's window has an input context. }
 function TyWin32ImeEnabled(AControl: TWinControl): Boolean;
+
+{ #632. Before try AAttempt > 1 of a clipboard operation, pause 20 ms x (AAttempt - 1); then wait
+  until no program has the clipboard open, ATimeoutMs at most: True as soon as it can be opened
+  (it is closed again at once, neither emptied nor changed), False when the time is up. Polls
+  every 5 ms. Opened for the application's window, as LCL's write opens it: an open for no
+  window belongs to the whole process, so one that another thread of the application holds
+  that way would be opened again and closed under it. See TyClipboardWaitFree in
+  tyControls.PlatformWS for why the pause. }
+function TyWin32WaitClipboardFree(AAttempt: Integer; ATimeoutMs: Cardinal): Boolean;
+
+{ #632. Whether the clipboard holds AFormat, or anything for AFormat = 0, asked without opening
+  it (IsClipboardFormatAvailable, CountClipboardFormats): right while another program has it
+  open. }
+function TyWin32ClipboardHolds(AFormat: UINT): Boolean;
+
+var
+  { TEST SEAMS: how many times TyWin32WaitClipboardFree found the clipboard taken and slept, and
+    how many milliseconds of pause between tries it asked for. }
+  TyWin32ClipboardSleeps: Integer = 0;
+  TyWin32ClipboardPauseMs: Integer = 0;
 {$ENDIF}
 
 implementation
@@ -190,6 +210,7 @@ implementation
 {$IFDEF LCLWin32}
 uses
   // Windows, Classes and Graphics come from the interface section
+  SysUtils,          // GetTickCount64 (#632), named with its unit where it is used
   Math, BGRABitmap,
   tyControls.WindowEffects,   // TyOsSizingFrameVisible
   InterfaceBase, WSLCLClasses, Win32Int, Win32WSControls, Win32WSForms,   // TTyForm's size (#313)
@@ -1817,6 +1838,40 @@ begin
   finally
     ImmReleaseContext(AControl.Handle, imc);
   end;
+end;
+
+function TyWin32WaitClipboardFree(AAttempt: Integer; ATimeoutMs: Cardinal): Boolean;
+var
+  start: QWord;
+  pause: DWORD;
+  app: HWND;
+begin
+  if AAttempt > 1 then
+  begin
+    pause := 20 * DWORD(AAttempt - 1);
+    Inc(TyWin32ClipboardPauseMs, pause);
+    Sleep(pause);
+  end;
+  app := Win32WidgetSet.AppHandle;
+  start := SysUtils.GetTickCount64;
+  repeat
+    if OpenClipboard(app) then
+    begin
+      CloseClipboard;
+      Exit(True);
+    end;
+    if SysUtils.GetTickCount64 - start >= ATimeoutMs then Exit(False);
+    Inc(TyWin32ClipboardSleeps);
+    Sleep(5);
+  until False;
+end;
+
+function TyWin32ClipboardHolds(AFormat: UINT): Boolean;
+begin
+  if AFormat = 0 then
+    Result := CountClipboardFormats > 0
+  else
+    Result := IsClipboardFormatAvailable(AFormat);
 end;
 
 procedure FinalizeEdges;

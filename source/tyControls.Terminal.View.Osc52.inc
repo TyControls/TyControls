@@ -5,8 +5,12 @@
 
 { ClipboardAddon.ts:32-66,外加三种策略与宿主的同意。上游读剪贴板是 Promise、解析器停住等
   它;这里同步问宿主,应答的顺序同样不乱。应答不是用户输入(不清选区、不滚到底)。
-  这里在解析中间:宿主的事件、剪贴板(别的程序占着时 LCL 会抛)抛出来的异常一律吞在这里——
-  冒出 Parse 会丢掉这一块剩下的字节。宿主可以在事件里弹模态框,不能释放控件。 }
+  这里在解析中间:宿主的事件抛出来的异常一律吞在这里——冒出 Parse 会丢掉这一块剩下的字节。
+  宿主可以在事件里弹模态框,不能释放控件。
+  #632: when another program has the clipboard open, LCL does not raise: it drops the write
+  (the read gives ''). This runs in the middle of the parser with what the remote program
+  sent, so the clipboard gets one plain try here, as before, and no wait (FClipboardPlain):
+  a program that yanks or asks on every keystroke must not hold the terminal up. }
 function TTyCustomTerminalView.HandleOsc52(const AData: string): Boolean;
 var
   pc, pd, txt: string;
@@ -17,6 +21,8 @@ begin
     Exit;
   if not TyTermOsc52Split(AData, pc, pd) then
     Exit;
+  FClipboardPlain := True;
+  try
   try
     if pd = '?' then
     begin
@@ -40,5 +46,8 @@ begin
     end;
   except
     { 这一条 OSC 52 作罢;解析接着往下走 }
+  end;
+  finally
+    FClipboardPlain := False;
   end;
 end;

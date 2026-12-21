@@ -299,6 +299,9 @@ type
     FLastClickTick: QWord;
     FDragTimer: TTimer;
     FCopyOnSelect: Boolean;
+    { #632: OSC 52 is in progress -- what a program asked for, in the middle of the parser: the
+      clipboard gets one plain try, no wait (ReadClipboardText / WriteClipboardText) }
+    FClipboardPlain: Boolean;
     FWordSeparators: string;
     FOnSelectionChange: TNotifyEvent;
     { #185: 选区服务照上游清空、全选都报一次变化;没变的那次不转给 OnSelectionChange }
@@ -3272,12 +3275,13 @@ end;
 
 function TTyCustomTerminalView.ReadClipboardText: string;
 begin
-  Result := Clipboard.AsText;
+  // #632: waits out another program holding the clipboard, except for OSC 52
+  Result := TyClipboardGetText(not FClipboardPlain);
 end;
 
 procedure TTyCustomTerminalView.WriteClipboardText(const S: string);
 begin
-  Clipboard.AsText := S;
+  TyClipboardSetText(S, not FClipboardPlain);
 end;
 
 function TTyCustomTerminalView.ReadPrimaryText: string;

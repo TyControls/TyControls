@@ -5319,7 +5319,8 @@ uses
   LCLIntf, { #255: InvalidateRect }
   Menus, tyControls.Menu,  { #345: the header menu }
   tyControls.TreeLines,   { #280: the tree view's lines and boxed +/- }
-  tyControls.Css.Parser;  { #347: TyOverrideWith -- the tree look properties write StyleOverride }
+  tyControls.Css.Parser,  { #347: TyOverrideWith -- the tree look properties write StyleOverride }
+  tyControls.PlatformWS;  { #632: the clipboard, waiting out another program holding it }
 
 const
   { "没设颜色"的哨兵:alpha = 0 的颜色在本库里恒不可见,拿来当"无"最省事,
@@ -24594,7 +24595,7 @@ begin
   allow := True;
   if Assigned(FOnClipboardCopy) then FOnClipboardCopy(Self, txt, allow);
   if not allow then Exit;
-  Clipboard.AsText := txt;
+  TyClipboardSetText(txt);
 end;
 
 procedure TTyCustomStringGrid.PasteFromText(const AText: string);
@@ -24723,8 +24724,21 @@ begin
 end;
 
 procedure TTyCustomStringGrid.PasteFromClipboard;
+var
+  attempt: Integer;
 begin
-  if Clipboard.HasFormat(CF_TEXT) then PasteFromText(Clipboard.AsText);
+  { #632: HasFormat comes back False while another program has the clipboard open; asked
+    again only while the clipboard does hold text }
+  for attempt := 1 to TyClipboardTries do
+  begin
+    TyClipboardWaitFree(attempt);
+    if Clipboard.HasFormat(CF_TEXT) then
+    begin
+      PasteFromText(TyClipboardGetText);
+      Exit;
+    end;
+    if not TyClipboardHolds(CF_TEXT) then Exit;
+  end;
 end;
 
 { 一个 JSON 字符串字面量的转义。 }
