@@ -574,6 +574,8 @@ type
     FHeldErase: HDC;
     FBufferedPaint: PLMessage;
     FErasingForPaint: Boolean;
+    { #626: the window was sent LM_SETFOCUS and not yet LM_KILLFOCUS (see Focused) }
+    FHasFocus: Boolean;
     function OwnBufferTakes(ADC: HDC): Boolean;
     procedure PaintThroughOwnBuffer(var TheMessage: TLMessage);
     procedure PaintIntoOwnBuffer(ADC: HDC);
@@ -664,6 +666,8 @@ type
     procedure RefreshGtk3EraseColor;
     {$ENDIF}
     class procedure WSRegisterClass; override;
+    { A window that goes takes its focus with it; the next one starts without (Focused). }
+    procedure DestroyWnd; override;
     { 这个子控件在自己的矩形上**替父控件画了一截框**(边框、焦点环、父控件的底色)。
       答 True 的子控件在父控件 Invalidate 时跟着重画 —— 父控件的框变了(获得焦点出了焦点环、
       悬停换了边框色、禁用、换 StyleClass),而窗口化子控件那块矩形父控件自己画不进去,
@@ -783,6 +787,14 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function GetVersion: string;
+    { #626. Whether this control has the keyboard focus. The LCL asks the system at every
+      call -- GetFocus, then the control behind that window, through a window property looked
+      up by name -- and a paint asks at least once. Where the widgetset's focus messages are
+      the system's own word (TyFocusFollowsMessages: Win32), the answer is kept from them
+      instead: focused from LM_SETFOCUS to LM_KILLFOCUS of this control's own window. In the
+      designer, and on the other widgetsets, the LCL is asked as before. A descendant that
+      holds a window of its own which takes the focus (not an LCL control) overrides this. }
+    function Focused: Boolean; override;
     { BorderWidth in device px (#115). }
     function BorderInsetPx: Integer;
     { #98/#99. A theme length token, in logical px, as this control reads it: a '--'
@@ -3987,6 +3999,20 @@ begin
   TyRegisterCustomControlWidgetset(TTyCustomControl);
 end;
 
+procedure TTyCustomControl.DestroyWnd;
+begin
+  FHasFocus := False;
+  inherited DestroyWnd;
+end;
+
+function TTyCustomControl.Focused: Boolean;
+begin
+  if TyFocusFollowsMessages and not (csDesigning in ComponentState) then
+    Result := FHasFocus and HandleAllocated and CanTab
+  else
+    Result := inherited Focused;
+end;
+
 {$IFDEF LCLGTK3}
 procedure TTyCustomControl.RefreshGtk3EraseColor;
 var
@@ -5264,6 +5290,10 @@ begin
           Exit;
         end;
       end;
+    { #626: what Focused answers from. Taken here, before the LCL has its say: it does not
+      hand every one of the two on to the message methods (TWinControl.WndProc). }
+    LM_SETFOCUS: FHasFocus := True;
+    LM_KILLFOCUS: FHasFocus := False;
   end;
   HandleMessage(TheMessage);
 end;

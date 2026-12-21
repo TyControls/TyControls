@@ -179,6 +179,7 @@ uses
   test.pointerrepaint,
   test.painter.layerdraw,
   test.win32.controlbuffer,
+  test.focusstate,
   test.design.cssreference,
   test.controller.styleoverride,
   test.tabsheet,

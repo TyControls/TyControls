@@ -389,6 +389,12 @@ On Windows, at run time, a control derived from `TTyCustomControl` with `DoubleB
 
 `DoubleBuffered := False` paints straight onto the window. In the designer, and for a control on a themed native tab page, the LCL's own buffer is used as before. Other widgetsets buffer in their own way; nothing here applies to them.
 
+### Whether a control has the focus
+
+A control draws its focused look when `Focused` says so. On Windows, at run time, `TTyCustomControl.Focused` no longer asks the system at every call: the control has the focus from the moment its own window is told so (`LM_SETFOCUS`) until it is told otherwise (`LM_KILLFOCUS`). That is the same answer, without a system call in every paint.
+
+`Focused` is still virtual and is still the one question the base class asks. A descendant that holds a window of its own which can take the focus, and which is not an LCL control, has to override it: the LCL's version answered `True` for such a window, this one does not see it.
+
 ---
 
 ## 7. Upgrading from 3.0

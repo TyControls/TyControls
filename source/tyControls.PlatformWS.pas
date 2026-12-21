@@ -300,6 +300,13 @@ function TyOwnPaintBufferTakes(ADC: HDC): Boolean;
 function TyPaintThroughOwnBuffer(ADC: HDC; AWidth, AHeight: Integer;
   APaint: TTyBufferedPaintProc): Boolean;
 
+{ #626. True where the two focus messages a control's window gets are the system's own word on
+  who has the keyboard focus (Win32: WM_SETFOCUS and WM_KILLFOCUS, sent as the focus state of
+  the thread changes -- also when another application comes to the front and goes). There
+  TTyCustomControl.Focused answers from the messages and a paint asks the system nothing.
+  Elsewhere the LCL's Focused is asked, as it always was. }
+function TyFocusFollowsMessages: Boolean; inline;
+
 { ---- drawing a bitmap (#94) -------------------------------------------------------------- }
 
 { Copy the opaque ground for text drawn in a later layer. An unsupported
@@ -953,6 +960,11 @@ begin
     Exit(TyTestPlatform.DeviceScale);
   if AControl = nil then Exit(1);
   Result := AControl.GetCanvasScaleFactor;
+end;
+
+function TyFocusFollowsMessages: Boolean;
+begin
+  {$IFDEF LCLWin32} Result := True; {$ELSE} Result := False; {$ENDIF}
 end;
 
 function TyOwnPaintBufferTakes(ADC: HDC): Boolean;
