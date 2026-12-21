@@ -103,8 +103,10 @@ procedure TyWin32BeginTopResize(AForm: TCustomForm);
   repositioning. Mirrors the Qt/GTK system-move. }
 function TyWin32StartSystemMove(AForm: TCustomForm): Boolean;
 
-{ Toggle WS_EX_NOACTIVATE on AForm's window so a passive popup (autocomplete dropdown) doesn't steal
-  focus even through ShowWindow(SW_SHOW). Realizes the handle if needed; call before Show. }
+{ Toggle WS_EX_NOACTIVATE on AForm's window. It keeps a click on the window from activating it,
+  and a ShowWindow of the window once it is visible, but not ShowWindow(SW_SHOWNORMAL) of the
+  hidden window, which TCustomForm.Show does, nor a SetFocus into it (#615, #628): show it with
+  TyWin32ShowNoActivate. Realizes the handle if needed. }
 procedure TyWin32SetNoActivate(AForm: TCustomForm; ANoActivate: Boolean);
 
 { #615. Put AForm's window on screen without activating it, on top of the z-order (of its band,
@@ -114,6 +116,14 @@ procedure TyWin32SetNoActivate(AForm: TCustomForm; ANoActivate: Boolean);
   is about to) and the LCL's own show that follows activates nothing. Realizes the handle if
   needed. }
 procedure TyWin32ShowNoActivate(AForm: TCustomForm; ARaise: Boolean);
+
+{ #628. AForm.Visible := True for a window TyWin32ShowNoActivate has put on screen, without the
+  LCL's show moving the keyboard focus into it: as a form comes up the LCL focuses its
+  ActiveControl, or the first tab stop in it, and Windows activates the top-level window a
+  SetFocus goes into, WS_EX_NOACTIVATE or not. Windows does not focus into a disabled window, so
+  the window carries WS_DISABLED meanwhile -- written to its style, not through EnableWindow,
+  which sends WM_CANCELMODE (the LCL takes the mouse capture from whoever has it on that). }
+procedure TyWin32SetVisibleNoFocus(AForm: TCustomForm);
 
 { Position the IMM32 composition (candidate) window at a client point of AControl -- the Win32
   HWND-based IME caret follow. Qt/GTK drive their own IME through TyImeInstall instead. }
@@ -638,6 +648,26 @@ begin
   flags := SWP_SHOWWINDOW or SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE or SWP_NOOWNERZORDER;
   if not ARaise then flags := flags or SWP_NOZORDER;
   SetWindowPos(AForm.Handle, HWND_TOP, 0, 0, 0, 0, flags);
+end;
+
+procedure TyWin32SetVisibleNoFocus(AForm: TCustomForm);
+var
+  wnd: HWND;
+  style: PtrInt;
+  wasDisabled: Boolean;
+begin
+  if AForm = nil then Exit;
+  if not AForm.HandleAllocated then AForm.HandleNeeded;
+  wnd := AForm.Handle;
+  style := GetWindowLongPtr(wnd, GWL_STYLE);
+  wasDisabled := (style and WS_DISABLED) <> 0;   // a modal form's DisableForms: left as it is
+  if not wasDisabled then SetWindowLongPtr(wnd, GWL_STYLE, style or WS_DISABLED);
+  try
+    AForm.Visible := True;
+  finally
+    if not wasDisabled then
+      SetWindowLongPtr(wnd, GWL_STYLE, GetWindowLongPtr(wnd, GWL_STYLE) and not WS_DISABLED);
+  end;
 end;
 
 const

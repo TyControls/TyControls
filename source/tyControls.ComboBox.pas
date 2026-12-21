@@ -136,6 +136,10 @@ type
     FVisibleItems: TStringList;   // prefix-filtered subset shown in the autocomplete popup
     FSyncingText: Boolean;        // guard: True while we set FEditor.Text programmatically
     FShowingPopup: Boolean;       // guard: True during the autocomplete first-open focus dance
+    { #628: the list serves the suggestion popup (DropDownFiltered) and is no tab stop
+      meanwhile; FListTabStop is what it was, given back when it stops. }
+    FListPassive: Boolean;
+    FListTabStop: Boolean;
     FOpen: Boolean;               // a drop-down was opened and not yet closed (#161; headless too)
     FTabStopWanted: Boolean;      // TabStop as the form set it; see SetTabStopWanted (#161)
     FOnChange: TNotifyEvent;
@@ -243,6 +247,11 @@ type
     procedure UserSelect(AIndex: Integer);
     { Lazily create the popup helper + list box (shared by DropDown/DropDownFiltered). }
     procedure EnsurePopup;
+    { #628: while the list serves the suggestion popup it is no tab stop, so a press on a row or
+      on its scroll bar leaves the focus in the editor (TTyCustomControl.MouseDown and the
+      embedded bar focus only a tab stop) and its window is never activated. Switched off when
+      the popup closes (PopupClosed), so the arrow's list and the csSimple list are tab stops. }
+    procedure SetListPassive(APassive: Boolean);
     { Popup event handlers }
     procedure PopupListChange(Sender: TObject);
     { A mouse click on a row closes the dropdown even when the selection did NOT change -- clicking
@@ -1668,8 +1677,9 @@ procedure TTyComboBox.EditorExit(Sender: TObject);
 begin
   { Close the autocomplete popup when the editable field truly loses focus (click
     elsewhere). Skip the transient blur while we are opening the popup and bouncing
-    focus back to the editor (FShowingPopup) — that is not a real focus-out. A row
-    click does not blur the editor (the popup is non-activating), so this does not
+    focus back to the editor (FShowingPopup) — that is not a real focus-out. A press
+    on the suggestion list does not blur the editor -- the list is no tab stop while
+    it serves that popup, so it does not take the focus (#628) -- so this does not
     fire mid-pick and interrupt the commit. }
   if csDestroying in ComponentState then Exit;
   if FShowingPopup then Exit;
@@ -2026,6 +2036,24 @@ begin
   if FQuietChange > 0 then Dec(FQuietChange);
 end;
 
+procedure TTyComboBox.SetListPassive(APassive: Boolean);
+begin
+  if FPopupList = nil then
+  begin
+    FListPassive := False;
+    Exit;
+  end;
+  if FListPassive = APassive then Exit;
+  FListPassive := APassive;
+  if APassive then
+  begin
+    FListTabStop := FPopupList.TabStop;
+    FPopupList.TabStop := False;
+  end
+  else
+    FPopupList.TabStop := FListTabStop;
+end;
+
 { Lazily create the popup helper and the list box (both live for the combo's
   lifetime — the helper reuses its form across multiple show/hide cycles). }
 procedure TTyComboBox.EnsurePopup;
@@ -2112,6 +2140,7 @@ begin
   EnsurePopup;
   { Autocomplete popup shows non-activating so typing in the editor is uninterrupted. }
   FPopup.NoActivate := True;
+  SetListPassive(True);   // #628: a click on it leaves the focus in the editor
 
   FPopupList.Controller := Self.Controller;
   FPopup.Controller     := ActiveController;   // #161
@@ -2133,11 +2162,13 @@ begin
   PopupH := PopupHeightFor(FVisibleItems.Count, Font.PixelsPerInch);
   PopupW := ComputePopupWidth(Font.PixelsPerInch);
 
-  { First open: show the popup, then immediately return focus to the editor. LCL
-    focuses the popup's list on Show (which WS_EX_NOACTIVATE alone does not stop),
-    so re-focusing keeps typing in the editor. FShowingPopup gates the editor's
-    OnExit so this transient blur does not self-close the popup; FormDeactivate is
-    suppressed for the NoActivate popup so the re-focus does not close it either.
+  { First open: show the popup, then immediately return focus to the editor. On
+    Win32 the NoActivate popup comes up without the activation and without focusing
+    its list (#628), and the editor never loses the focus; elsewhere Show activates
+    the popup and LCL focuses its list, so re-focusing keeps typing in the editor.
+    FShowingPopup gates the editor's OnExit so this transient blur does not
+    self-close the popup; FormDeactivate is suppressed for the NoActivate popup so
+    the re-focus does not close it either.
     On later keystrokes the popup is already open — resize it IN PLACE (no Show, no
     focus churn / no per-keystroke flicker). }
   if FPopup.IsOpen then
@@ -2344,6 +2375,7 @@ end;
 procedure TTyComboBox.PopupClosed(Sender: TObject);
 begin
   FOpen := False;
+  SetListPassive(False);
   { Mirror the helper's close-up tick into the protected field so test subclasses
     (e.g. AgeCloseUpTick) and the Click guard can use it without touching FPopup. }
   if FPopup <> nil then

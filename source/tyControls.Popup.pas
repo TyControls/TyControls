@@ -123,10 +123,11 @@ type
 
     { When True the popup is shown WITHOUT taking activation, so the owner control
       (e.g. an editable ComboBox's embedded edit) keeps focus and keystrokes keep
-      flowing. Win32-only (WS_EX_NOACTIVATE); a no-op elsewhere. Because such a
-      window never activates it also never fires OnDeactivate, so the OWNER must
-      drive Close (focus-out / row-click / Escape). Default False (list-mode popups
-      activate and auto-close on deactivate, unchanged). Set before Popup. }
+      flowing. On Win32 the window is never activated, not even for a moment (#628);
+      elsewhere it is shown as usual and the owner puts the focus back. Either way the
+      popup does not close on OnDeactivate, so the OWNER must drive Close (focus-out /
+      row-click / Escape). Default False (list-mode popups activate and auto-close on
+      deactivate, unchanged). Set before Popup. }
     property NoActivate: Boolean read FNoActivate write FNoActivate;
 
     { Fired when the popup closes (user click-away, Escape, or programmatic Close). }
@@ -312,9 +313,10 @@ begin
   // correct grab behaviour).  No-op on Win32/GTK2/Cocoa.
   TyPreparePopupNative(FForm);
 
-  // Toggle WS_EX_NOACTIVATE per NoActivate so the (reused) form matches the current mode: set it
-  // BEFORE Show so even ShowWindow(SW_SHOW) is passive and the owner's embedded editor keeps focus;
-  // clear it for ordinary activating popups. Win32-only; a no-op (and needs no handle) elsewhere.
+  // Toggle WS_EX_NOACTIVATE per NoActivate so the (reused) form matches the current mode: set, a
+  // click on the list does not activate it; cleared for ordinary activating popups. It does not
+  // keep Show from activating the window: TyShowPopupNoActivate below does that (#628). Win32-only;
+  // a no-op (and needs no handle) elsewhere.
   TySetPopupNoActivate(FForm, FNoActivate);
 
   FForm.SetBounds(FRect.Left, FRect.Top, PopupW, PopupH);
@@ -322,8 +324,16 @@ begin
     trigger control (no-op off GTK3-Wayland). Fixes every TTyPopup consumer -- combobox, calc,
     cascader, datetime picker, gallery, tree-select, value-list -- in one place. }
   TyAnchorPopupBelow(FForm, AAnchor);
-  TyRaisePopupWindow(FForm);   // macOS: above a modal dialog it opens in (#104)
-  FForm.Show;
+  if FNoActivate then
+  begin
+    TyRaisePopupWindow(FForm);   // macOS: above a modal dialog it opens in (#104)
+    TyShowPopupNoActivate(FForm);   // #628: Show would activate it on Win32, if only for a moment
+  end
+  else
+  begin
+    TyRaisePopupWindow(FForm);   // macOS: above a modal dialog it opens in (#104)
+    FForm.Show;
+  end;
 
   // Qt/X11 may re-place + un-mask a frameless window at MAP time; re-assert
   // NOW and again next event-loop turn.
@@ -459,8 +469,9 @@ end;
 procedure TTyDropdownPopup.FormDeactivate(Sender: TObject);
 begin
   { A NoActivate (autocomplete) popup never legitimately takes activation, so a
-    deactivate here is spurious (e.g. the owner re-focusing its embedded editor
-    right after Show) — the OWNER drives close in that mode, not deactivate. }
+    deactivate here is spurious -- on a widgetset that activates it on show anyway,
+    the owner re-focusing its embedded editor right after Show -- the OWNER drives
+    close in that mode, not deactivate. }
   if FNoActivate then Exit;
   Close;
 end;

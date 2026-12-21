@@ -373,8 +373,9 @@ var
       sl.LoadFromFile(dir + AUnit);
       shows := 0;
       for k := 0 to sl.Count - 1 do
-        { #178: TyShowPassive shows the window too. }
-        if (Trim(sl[k]) = stmt) or (Pos('TyShowPassive(' + AWin, Trim(sl[k])) = 1) then
+        { #178: TyShowPassive shows the window too; #628: so does TyShowPopupNoActivate. }
+        if (Trim(sl[k]) = stmt) or (Pos('TyShowPassive(' + AWin, Trim(sl[k])) = 1)
+           or (Pos('TyShowPopupNoActivate(' + AWin, Trim(sl[k])) = 1) then
         begin
           Inc(shows);
           j := k - 1;
