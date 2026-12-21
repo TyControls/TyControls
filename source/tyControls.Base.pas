@@ -1878,6 +1878,17 @@ begin
   if (AW <= 0) or (AH <= 0) then Exit;
   s := AScale.Scale;
   if s < 1 then s := 1;
+  { #625. Another size is another bitmap, not this one resized. TBitmap.SetSize keeps the
+    picture, as Delphi's does: LCL reads it back from the device and, when the bitmap grows,
+    copies it into the new one pixel by pixel through TLazIntfImage (about 130 ns each: 0.14 s
+    for a window of 1280 x 800) -- and the cache is rendered afresh right after. Every step of
+    a window being dragged larger paid that for the form, for each panel and each page. }
+  if (FBmp <> nil) and ((FBmp.Width <> AW * s) or (FBmp.Height <> AH * s)) then
+  begin
+    TyUnregisterRasterCanvas(FBmp.Canvas);   // held by address: see Destroy
+    FreeAndNil(FBmp);
+    FScale := 0;   // the new canvas is registered below
+  end;
   if FBmp = nil then
   begin
     FBmp := TBitmap.Create;
