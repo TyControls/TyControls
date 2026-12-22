@@ -5,6 +5,10 @@ uses
   Classes, SysUtils, ImgList, Types, Controls, Graphics, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.ImageCollection, tyControls.ImageDraw;
 
+var
+  { FOR THE TESTS: how many times a TTyImage has read its picture and scaled it for a paint. }
+  TyImagePicturesScaled: Integer = 0;
+
 type
   { A themed raster image control. Shows a TPicture (any LCL graphic — PNG/BMP/JPG,
     with alpha), or one entry of a shared TTyVirtualImageList, drawn through TTyPainter
@@ -45,6 +49,16 @@ type
     FImageIndexPending: Boolean; // an ImageIndex write not yet turned into a name (list was nil)
     FImageWidth: Integer;
     FOnPictureChanged: TNotifyEvent;
+    { #633: the picture as it was last drawn -- scaled, and cut to what shows of it -- and what
+      it was drawn for. Pixels in plain memory, no system object (TyKeptTextOf). }
+    FShown: TBGRACustomBitmap;
+    FShownSource: TSize;         // the picture's own size
+    FShownFit, FShownPart: TRect;    // where all of it goes on the layer, and the part that shows
+    FShownMode: TAntialiasingMode;
+    FShownOpaque: Boolean;
+    procedure DropShown;
+    procedure KeepShown(ASource: TBGRABitmap; const AFit, ALayer: TRect);
+    procedure DrawShown(P: TTyPainter);
     procedure SetPicture(AValue: TPicture);
     procedure SetStretch(AValue: Boolean);
     procedure SetProportional(AValue: Boolean);
@@ -303,6 +317,7 @@ end;
 
 destructor TTyImage.Destroy;
 begin
+  DropShown;
   FPicture.OnChange := nil;
   FPicture.Free;
   inherited Destroy;
@@ -524,6 +539,7 @@ end;
 
 procedure TTyImage.PictureChanged(Sender: TObject);
 begin
+  DropShown;
   { A new graphic arrives without knowing what Transparent is set to. }
   ApplyTransparentToGraphic;
   if AutoSize then
@@ -562,6 +578,85 @@ begin
   end;
 end;
 
+{ The one mode that needed a second path. rmFineResample runs the source through an
+  interpolating filter, which is what a downscaled photo or an enlarged logo wants and what
+  nothing here could previously ask for.
+
+  amOff is NOT a branch, deliberately: BGRA's StretchPutImage already repeats and drops whole
+  pixels rather than blending them, and a resample through rmSimpleStretch was measured
+  byte-for-byte identical to it on this path. Two spellings of the same output is a branch no
+  test can tell apart, so amOff documents the default's guarantee instead of duplicating it. If
+  a future BGRA starts interpolating here, this is where amOff grows its own resample. }
+function FinelyScaled(ASource: TBGRABitmap; AWidth, AHeight: Integer): TBGRABitmap;
+begin
+  ASource.ResampleFilter := rfLinear;
+  Result := ASource.Resample(AWidth, AHeight, rmFineResample) as TBGRABitmap;
+end;
+
+procedure TTyImage.DropShown;
+begin
+  FreeAndNil(FShown);
+end;
+
+{ #633. ASource -- the whole picture -- as it is drawn at AFit on a layer of ALayer's size, kept
+  for the paints to come. Only what shows of it is kept, so it is never larger than the control,
+  however large the picture: when nothing of it shows, an empty bitmap. }
+procedure TTyImage.KeepShown(ASource: TBGRABitmap; const AFit, ALayer: TRect);
+var
+  part, scaled: TBGRABitmap;
+  p: PBGRAPixel;
+  i: Integer;
+begin
+  DropShown;
+  Inc(TyImagePicturesScaled);
+  FShownPart := TRect.Intersect(AFit, ALayer);
+  part := TBGRABitmap.Create(FShownPart.Right - FShownPart.Left, FShownPart.Bottom - FShownPart.Top);
+  try
+    if (AFit.Right - AFit.Left = ASource.Width) and (AFit.Bottom - AFit.Top = ASource.Height) then
+      part.PutImage(AFit.Left - FShownPart.Left, AFit.Top - FShownPart.Top, ASource, dmSet)
+    else if FAntialiasingMode = amOn then
+    begin
+      scaled := FinelyScaled(ASource, AFit.Right - AFit.Left, AFit.Bottom - AFit.Top);
+      try
+        part.PutImage(AFit.Left - FShownPart.Left, AFit.Top - FShownPart.Top, scaled, dmSet);
+      finally
+        scaled.Free;
+      end;
+    end
+    else
+      { amDontCare (the default) and amOff: see FinelyScaled }
+      part.StretchPutImage(Rect(AFit.Left - FShownPart.Left, AFit.Top - FShownPart.Top,
+        AFit.Right - FShownPart.Left, AFit.Bottom - FShownPart.Top), ASource, dmSet);
+    FShownOpaque := True;
+    p := part.Data;
+    for i := 1 to part.NbPixels do
+    begin
+      if p^.alpha <> 255 then
+      begin
+        FShownOpaque := False;
+        Break;
+      end;
+      Inc(p);
+    end;
+    FShown := TyKeptTextOf(part);
+  finally
+    part.Free;
+  end;
+  FShownSource.cx := ASource.Width;
+  FShownSource.cy := ASource.Height;
+  FShownFit := AFit;
+  FShownMode := FAntialiasingMode;
+end;
+
+procedure TTyImage.DrawShown(P: TTyPainter);
+begin
+  { an opaque picture replaces what is under it, which needs no look at any pixel }
+  if FShownOpaque then
+    P.Bitmap.PutImage(FShownPart.Left, FShownPart.Top, FShown, dmSet)
+  else
+    P.Bitmap.PutImage(FShownPart.Left, FShownPart.Top, FShown, dmDrawWithTransparency);
+end;
+
 procedure TTyImage.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
@@ -569,7 +664,17 @@ var
   ClientR, FitR: TRect;
   src, scaled: TBGRABitmap;
   cw, ch: Integer;
-  hasPic: Boolean;
+  hasPic, still: Boolean;
+
+  { where a picture of AWidth x AHeight goes, in layer pixels }
+  function FitOf(AWidth, AHeight: Integer): TRect;
+  begin
+    Result := P.Dev(TyImageFitRect(AWidth, AHeight, cw, ch,
+      FStretch, FProportional, FCenter,
+      FStretchInEnabled, FStretchOutEnabled,
+      FKeepOriginXWhenClipped, FKeepOriginYWhenClipped));
+  end;
+
 begin
   P := TTyPainter.Create;
   try
@@ -588,6 +693,10 @@ begin
     // zero-size bitmap). Picture WINS over the image list, as in customimage.inc's Paint.
     hasPic := (FPicture.Graphic <> nil) and not FPicture.Graphic.Empty
       and (FPicture.Width > 0) and (FPicture.Height > 0);
+    { Only a bitmap says when its pixels change (OnChange). Another graphic may look different
+      whenever it is asked, as one with a clock of its own does, so it is read at every paint. }
+    still := hasPic and (FPicture.Graphic is TRasterImage);
+    if not still then DropShown;
     if not (hasPic or HasGraphic) then
     begin
       { An empty image control drew NOTHING, which at design time means an invisible
@@ -602,6 +711,16 @@ begin
 
     cw := ClientR.Right - ClientR.Left;
     ch := ClientR.Bottom - ClientR.Top;
+
+    { #633: the picture drawn before, at this size and in this mode, is this picture }
+    if (FShown <> nil) and (FShownMode = FAntialiasingMode)
+      and EqualRect(FShownFit, FitOf(FShownSource.cx, FShownSource.cy))
+      and EqualRect(FShownPart, TRect.Intersect(FShownFit, Rect(0, 0, P.Bitmap.Width, P.Bitmap.Height))) then
+    begin
+      DrawShown(P);
+      P.EndPaint;
+      Exit;
+    end;
 
     // Build a BGRA bitmap from the source. For the image list, the collection renders the
     // named master to the requested edge and hands back an owned copy.
@@ -625,40 +744,29 @@ begin
         is the user's image, drawn at its size), a rendered icon's are DeviceScale times as many.
         The result is then mapped onto the layer, which counts device pixels (#83). }
       if hasPic then
-        FitR := TyImageFitRect(src.Width, src.Height, cw, ch,
-          FStretch, FProportional, FCenter,
-          FStretchInEnabled, FStretchOutEnabled,
-          FKeepOriginXWhenClipped, FKeepOriginYWhenClipped)
+        FitR := FitOf(src.Width, src.Height)
       else
-        FitR := TyImageFitRect(src.Width div P.DeviceScale, src.Height div P.DeviceScale, cw, ch,
-          FStretch, FProportional, FCenter,
-          FStretchInEnabled, FStretchOutEnabled,
-          FKeepOriginXWhenClipped, FKeepOriginYWhenClipped);
+        FitR := FitOf(src.Width div P.DeviceScale, src.Height div P.DeviceScale);
       if (FitR.Right <= FitR.Left) or (FitR.Bottom <= FitR.Top) then
       begin
         P.EndPaint;
         Exit;
       end;
-      FitR := P.Dev(FitR);
+
+      if still then
+      begin
+        KeepShown(src, FitR, Rect(0, 0, P.Bitmap.Width, P.Bitmap.Height));
+        DrawShown(P);
+        P.EndPaint;
+        Exit;
+      end;
 
       if ((FitR.Right - FitR.Left) = src.Width)
          and ((FitR.Bottom - FitR.Top) = src.Height) then
         P.Bitmap.PutImage(FitR.Left, FitR.Top, src, dmDrawWithTransparency)
       else if FAntialiasingMode = amOn then
       begin
-        { The one mode that needed a second path. rmFineResample runs the source through
-          an interpolating filter, which is what a downscaled photo or an enlarged logo
-          wants and what nothing here could previously ask for.
-
-          amOff is NOT a branch, deliberately: BGRA's StretchPutImage already repeats and
-          drops whole pixels rather than blending them, and a resample through
-          rmSimpleStretch was measured byte-for-byte identical to it on this path. Two
-          spellings of the same output is a branch no test can tell apart, so amOff
-          documents the default's guarantee instead of duplicating it. If a future BGRA
-          starts interpolating here, this is where amOff grows its own resample. }
-        src.ResampleFilter := rfLinear;
-        scaled := src.Resample(FitR.Right - FitR.Left, FitR.Bottom - FitR.Top,
-          rmFineResample) as TBGRABitmap;
+        scaled := FinelyScaled(src, FitR.Right - FitR.Left, FitR.Bottom - FitR.Top);
         try
           P.Bitmap.PutImage(FitR.Left, FitR.Top, scaled, dmDrawWithTransparency);
         finally
@@ -667,7 +775,7 @@ begin
       end
       else
         // amDontCare (the default) and amOff: the path every form has always used, which
-        // is already pixel-repeating. See above for why amOff does not fork.
+        // is already pixel-repeating. See FinelyScaled for why amOff does not fork.
         P.Bitmap.StretchPutImage(FitR, src, dmDrawWithTransparency);
     finally
       src.Free;
