@@ -531,8 +531,9 @@ type
     FChromeInvalidationGeneration: QWord;
     FChromeInvalidatedWindow: HWND;
     {$ENDIF}
-    // ITyChromeHost: this host's kept chrome layer (TyChromeKeepLayers), and what it was drawn for
-    FChromeCache: TBGRABitmap;
+    // ITyChromeHost: this host's kept chrome (TyChromeKeepLayers; a TTyChromeStrips), and what
+    // it was drawn for
+    FChromeCache: TObject;
     FChromeCacheKey: string;
     procedure SetStyleClass(const AValue: string);
     procedure SetStyleOverride(const AValue: string);
@@ -1129,6 +1130,8 @@ var
     from it. False: every band draws the host's chrome afresh. The pixels are the same either
     way; False is there to compare against. }
   TyChromeKeepLayers: Boolean = True;
+  { FOR THE TESTS: how many pixels of kept chrome have been drawn. }
+  TyChromePixelsDrawn: Int64 = 0;
 
 { Paint, over AControl's own surface on ACanvas (AControl's (0,0) at the canvas's (0,0)),
   every ancestor ITyChromeHost's chrome that passes over it. }
@@ -5201,39 +5204,81 @@ begin
 end;
 {$ENDIF}
 
-{ TyChromeKeepLayers: AHostCtl's chrome layer at AScale device px per layout px, drawn once and
-  kept until what it shows changes (ChromeSignature) or the PPI or the scale does. The whole
-  host, transparent where there is no chrome: a band copies its part. Built only for a host
-  that has a child on its chrome, so a host without one holds nothing.
-  A layer is only ever drawn from the chrome as it is now, and kept under that signature.
-  The cheap way in is the signature the host took when it last painted: a layer kept for it
-  is what the host is showing. Anything else -- the host changed and has not painted since --
+type
+  { A host's chrome, as the strips round its chrome-free rect. }
+  TTyChromeStrips = class
+  private
+    FPictures: array[0..3] of TBGRABitmap;
+  public
+    Place: TTyChromeBands;       { in the host's coordinates, layout px }
+    Count, PPI, Scale: Integer;
+    destructor Destroy; override;
+    { Strip AIndex, Scale times as large; drawn by AHost when it is first asked for. Not the
+      caller's to free. }
+    function Picture(AIndex: Integer; const AHost: ITyChromeHost): TBGRABitmap;
+  end;
+
+{ TyChromeKeepLayers: AHostCtl's chrome at AScale device px per layout px, drawn once and kept
+  until what it shows changes (ChromeSignature) or the PPI or the scale does. Kept as the strips
+  round the host's chrome-free rect (#651), each drawn when a child that lies on it first asks:
+  a picture of the whole host, mostly empty, was made again at every step of a drag. Only a host
+  that has a child on its chrome gets any.
+  A strip is only ever drawn from the chrome as it is now, and kept under that signature.
+  The cheap way in is the signature the host took when it last painted: strips kept for it
+  are what the host is showing. Anything else -- the host changed and has not painted since --
   asks the host afresh. }
 function TyChromeCacheFor(AHostCtl: TTyCustomControl; const AHost: ITyChromeHost;
-  APPI, AScale: Integer): TBGRABitmap;
+  APPI, AScale: Integer): TTyChromeStrips;
 var
   key, suffix: string;
-  P: TTyPainter;
-  sc: TTyCanvasScale;
-  op: Single;
 begin
   suffix := '|' + IntToStr(APPI) + '|' + IntToStr(AScale);
   if (AHostCtl.FChromeCache <> nil) and AHostCtl.FChromeKnown
      and (AHostCtl.FChromeCacheKey = AHostCtl.FChromeSig + suffix) then
-    Exit(AHostCtl.FChromeCache);
+    Exit(TTyChromeStrips(AHostCtl.FChromeCache));
   key := AHost.ChromeSignature + suffix;
   if (AHostCtl.FChromeCache <> nil) and (AHostCtl.FChromeCacheKey = key) then
-    Exit(AHostCtl.FChromeCache);
+    Exit(TTyChromeStrips(AHostCtl.FChromeCache));
   FreeAndNil(AHostCtl.FChromeCache);
-  Result := TBGRABitmap.Create(AHostCtl.Width * AScale, AHostCtl.Height * AScale,
-    BGRAPixelTransparent);
-  sc.Scale := AScale;
+  Result := TTyChromeStrips.Create;
+  Result.Count := TyChromeBands(Rect(0, 0, AHostCtl.Width, AHostCtl.Height), Point(0, 0),
+    AHostCtl.Width, AHostCtl.Height, AHost.ChromeFreeRect, Result.Place);
+  Result.PPI := APPI;
+  Result.Scale := AScale;
+  AHostCtl.FChromeCache := Result;
+  AHostCtl.FChromeCacheKey := key;
+end;
+
+destructor TTyChromeStrips.Destroy;
+var
+  i: Integer;
+begin
+  for i := 0 to High(FPictures) do
+    FPictures[i].Free;
+  inherited Destroy;
+end;
+
+function TTyChromeStrips.Picture(AIndex: Integer; const AHost: ITyChromeHost): TBGRABitmap;
+var
+  P: TTyPainter;
+  sc: TTyCanvasScale;
+  op: Single;
+  w, h: Integer;
+begin
+  Result := FPictures[AIndex];
+  if Result <> nil then Exit;
+  w := Place[AIndex].Right - Place[AIndex].Left;
+  h := Place[AIndex].Bottom - Place[AIndex].Top;
+  Result := TBGRABitmap.Create(w * Scale, h * Scale, BGRAPixelTransparent);
+  FPictures[AIndex] := Result;
+  Inc(TyChromePixelsDrawn, Int64(w) * h * Scale * Scale);
+  sc.Scale := Scale;
   sc.DeviceUnits := False;
   op := 1.0;
   P := TTyPainter.Create;
   try
-    P.BeginPaintOnScaled(nil, Rect(0, 0, AHostCtl.Width, AHostCtl.Height), APPI, Result, sc);
-    AHost.PaintChromeLayer(P, Point(0, 0));
+    P.BeginPaintOnScaled(nil, Rect(0, 0, w, h), PPI, Result, sc);
+    AHost.PaintChromeLayer(P, Point(-Place[AIndex].Left, -Place[AIndex].Top));
     op := P.Opacity;   // a painter with no canvas leaves its opacity to the caller
     P.EndPaint;
   finally
@@ -5242,11 +5287,9 @@ begin
   if op < 1.0 then
     Result.ApplyGlobalOpacity(Round(op * 255));
   {$IFDEF MSWINDOWS}
-  if AScale = 1 then
+  if Scale = 1 then
     TyPremultiplyForGdi(Result);   // it goes straight onto the window: see TyPaintHostChrome
   {$ENDIF}
-  AHostCtl.FChromeCache := Result;
-  AHostCtl.FChromeCacheKey := key;
 end;
 
 { AHost's chrome painted over AArea (in ACanvas's coordinates; the host's (0,0) is at
@@ -5260,9 +5303,10 @@ procedure TyPaintHostChrome(const AHost: ITyChromeHost; AHostCtl: TControl; ACan
   APPI: Integer; const AHostOrigin: TPoint; const AArea: TRect);
 var
   bands: TTyChromeBands;
-  i, n, s: Integer;
+  i, k, n, s: Integer;
   P: TTyPainter;
-  cache: TBGRABitmap;
+  cache: TTyChromeStrips;
+  part, hit: TRect;
 begin
   n := TyChromeBands(AArea, AHostOrigin, AHostCtl.Width, AHostCtl.Height,
     TyChromeFreeOf(AHost, AHostCtl), bands);
@@ -5277,10 +5321,20 @@ begin
       { straight onto the handle, so the canvas is told, as its own drawing would tell it: a
         bitmap behind it otherwise keeps what it held before }
       ACanvas.Changing;
-      TyAlphaBlend(ACanvas.Handle, bands[i].Left, bands[i].Top,
-        bands[i].Right - bands[i].Left, bands[i].Bottom - bands[i].Top,
-        cache.Bitmap.Canvas.Handle, bands[i].Left - AHostOrigin.X, bands[i].Top - AHostOrigin.Y,
-        bands[i].Right - bands[i].Left, bands[i].Bottom - bands[i].Top, TY_BLEND_PREMULTIPLIED);
+      for k := 0 to cache.Count - 1 do
+      begin
+        { the band by the free rect the host last painted with, the strips by the one it has now:
+          between a change of size and that paint the two are not the same }
+        part := cache.Place[k];
+        OffsetRect(part, AHostOrigin.X, AHostOrigin.Y);
+        if IntersectRect(part, part, bands[i]) then
+          TyAlphaBlend(ACanvas.Handle, part.Left, part.Top,
+            part.Right - part.Left, part.Bottom - part.Top,
+            cache.Picture(k, AHost).Bitmap.Canvas.Handle,
+            part.Left - AHostOrigin.X - cache.Place[k].Left,
+            part.Top - AHostOrigin.Y - cache.Place[k].Top,
+            part.Right - part.Left, part.Bottom - part.Top, TY_BLEND_PREMULTIPLIED);
+      end;
       ACanvas.Changed;
       Continue;
     end;
@@ -5293,8 +5347,14 @@ begin
         s := P.DeviceScale;
         if s < 1 then s := 1;
         cache := TyChromeCacheFor(TTyCustomControl(AHostCtl), AHost, APPI, s);
-        P.Bitmap.PutImage((AHostOrigin.X - bands[i].Left) * s,
-          (AHostOrigin.Y - bands[i].Top) * s, cache, dmSet);
+        for k := 0 to cache.Count - 1 do
+        begin
+          part := cache.Place[k];
+          OffsetRect(part, AHostOrigin.X, AHostOrigin.Y);
+          if IntersectRect(hit, part, bands[i]) then
+            P.Bitmap.PutImage((part.Left - bands[i].Left) * s, (part.Top - bands[i].Top) * s,
+              cache.Picture(k, AHost), dmSet);
+        end;
       end
       else
         AHost.PaintChromeLayer(P, Point(AHostOrigin.X - bands[i].Left,

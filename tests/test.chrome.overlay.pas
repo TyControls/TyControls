@@ -110,6 +110,8 @@ type
     procedure TestTheChildsPaintMessageDrawsIt;
     procedure TestTheCachedLayerDrawsTheSamePixels;
     procedure TestTheCacheFollowsAChange;
+    procedure TestTheKeptChromeIsItsStripsNotTheCard;
+    procedure TestTheStripsServeAChildBeforeTheResizedCardPaints;
     procedure TestAChildShowsTheFrameTheCardShows;
     procedure TestAChangeAndBackBeforeTheCardPaints;
     procedure TestAChildFollowsTheFrameWhenTheCardResizes;
@@ -674,6 +676,69 @@ begin
       try
         AssertTrue(Format('pass %d, child %d: the kept layer gives what drawing it afresh gives',
           [pass, i]), Same(a, b));
+      finally
+        a.Free;
+        b.Free;
+      end;
+    end;
+  end;
+end;
+
+{ #651 }
+procedure TChromeOverlayTest.TestTheKeptChromeIsItsStripsNotTheCard;
+var
+  side, inside: TOvlButton;
+  before, first: Int64;
+begin
+  FCard.SetBounds(0, 0, 900, 700);
+  side := AddButton(FCard, 0, 300, 60, 24);
+  inside := AddButton(FCard, 200, 300, 60, 24);
+  before := TyChromePixelsDrawn;
+  inside.Render.Free;
+  AssertEquals('a child in the clear', before, TyChromePixelsDrawn);
+  side.Render.Free;
+  first := TyChromePixelsDrawn - before;
+  AssertTrue('drawn for a child on the frame', first > 0);
+  AssertTrue(Format('one side of the card, not all of it: %d pixels', [first]),
+    first < 900 * 700 div 20);
+  before := TyChromePixelsDrawn;
+  side.Render.Free;
+  AssertEquals('kept', before, TyChromePixelsDrawn);
+  FCard.Width := 901;
+  FCard.XRender(nil);
+  side.Render.Free;
+  AssertTrue('again at another size, and again only a side',
+    (TyChromePixelsDrawn > before) and (TyChromePixelsDrawn - before < 900 * 700 div 20));
+end;
+
+{ The bands of a child come from the free rect the card had when it last painted, the strips from
+  the one it has now. Between a change of the card's size and its paint the two are not the same:
+  what the child gets is still the frame as it is now, all of it that lies in its bands. }
+procedure TChromeOverlayTest.TestTheStripsServeAChildBeforeTheResizedCardPaints;
+const
+  cSizes: array[0..4, 0..1] of Integer = ((260, 170), (180, 170), (220, 210), (220, 120), (222, 171));
+var
+  kids: array[0..3] of TOvlButton;
+  i, k: Integer;
+  a, b: TBGRABitmap;
+begin
+  kids[0] := AddButton(FCard, 0, 60, 230, 30);
+  kids[1] := AddButton(FCard, 150, 100, 110, 110);
+  kids[2] := AddButton(FCard, 0, 0, 300, 20);
+  kids[3] := AddButton(FCard, 100, 0, 30, 220);
+  for i := 0 to High(cSizes) do
+  begin
+    FCard.SetBounds(10, 10, 220, 170);
+    FCard.XRender(nil);
+    FCard.SetBounds(10, 10, cSizes[i, 0], cSizes[i, 1]);
+    for k := 0 to High(kids) do
+    begin
+      TyChromeKeepLayers := False;
+      a := kids[k].Render;
+      TyChromeKeepLayers := True;
+      b := kids[k].Render;
+      try
+        AssertTrue(Format('size %d, child %d', [i, k]), Same(a, b));
       finally
         a.Free;
         b.Free;

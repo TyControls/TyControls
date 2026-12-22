@@ -8,7 +8,7 @@ unit test.painter.roundcover;
 interface
 
 uses
-  Classes, SysUtils, Types, Graphics, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
+  Classes, SysUtils, Types, Math, Graphics, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Painter, tyControls.RoundCover;
 
 type
@@ -24,6 +24,9 @@ type
       const ASquare: TRoundRectangleOptions);
     procedure UsualBorder(const ARect: TRect; ARadius, AWidth: Integer; AColor: TTyColor;
       const ASquare: TRoundRectangleOptions);
+    { the gaps as they were filled before #651: APatch as large as the frame, the shape cut out }
+    procedure UsualGaps(const ARect: TRect; ARadius: Integer; APatch: TBGRABitmap;
+      const ASquare: TRoundRectangleOptions);
     { the largest difference in any channel, and how many pixels differ at all }
     function Farthest(out ACount: Integer): Integer;
     procedure CheckAlike(const AWhat: string);
@@ -38,6 +41,9 @@ type
     procedure TestTheClipRectIsKept;
     procedure TestAwayFromTheCornerTheDifferenceIsAStep;
     procedure TestAnotherSizeIsNotAnotherRecording;
+    procedure TestTheCornerGapsAreWhatOnePatchOverTheFrameGave;
+    procedure TestTheCornerGapsOfAGroundAreWhatOnePatchGave;
+    procedure TestTheGapsOfALargeFrameCostItsCorners;
     procedure TestEveryRadiusWidthAndCornerHasItsOwn;
     procedure TestALotOfShapesAreNotKeptForEver;
     procedure TestABorderAsWideAsItsCornerIsNotLaid;
@@ -469,6 +475,151 @@ begin
   finally
     t.Bmp.Free;
     t.Free;
+  end;
+end;
+
+{ ---- #651: the gaps outside the corners ----------------------------------------------------- }
+
+procedure TTyRoundCoverTest.UsualGaps(const ARect: TRect; ARadius: Integer; APatch: TBGRABitmap;
+  const ASquare: TRoundRectangleOptions);
+begin
+  APatch.EraseRoundRectAntialias(-0.5, -0.5, APatch.Width - 0.5, APatch.Height - 0.5,
+    ARadius, ARadius, 255, ASquare);
+  FUsual.PutImage(ARect.Left, ARect.Top, APatch, dmDrawWithTransparency);
+end;
+
+type
+  TFrameCase = record
+    W, H: Integer;            { the bitmap }
+    L, T, R, B: Integer;      { the frame on it, or partly beside it }
+    TL, TR, BR, BL: Integer;
+  end;
+
+const
+  cFrames: array[0..13] of TFrameCase = (
+    (W: 88; H: 30; L: 0; T: 0; R: 88; B: 30; TL: 6; TR: 6; BR: 6; BL: 6),
+    (W: 88; H: 30; L: 3; T: 5; R: 80; B: 26; TL: 4; TR: 4; BR: 4; BL: 4),
+    (W: 60; H: 60; L: 0; T: 0; R: 60; B: 60; TL: 8; TR: 0; BR: 8; BL: 0),
+    (W: 60; H: 60; L: 0; T: 0; R: 60; B: 60; TL: 0; TR: 8; BR: 0; BL: 8),
+    (W: 40; H: 40; L: 0; T: 0; R: 40; B: 40; TL: 40; TR: 40; BR: 40; BL: 40),   { a circle: the squares meet }
+    (W: 41; H: 41; L: 0; T: 0; R: 41; B: 41; TL: 40; TR: 40; BR: 40; BL: 40),
+    (W: 9; H: 40; L: 0; T: 0; R: 9; B: 40; TL: 13; TR: 13; BR: 13; BL: 13),
+    (W: 40; H: 9; L: 0; T: 0; R: 40; B: 9; TL: 13; TR: 13; BR: 13; BL: 13),
+    (W: 2; H: 2; L: 0; T: 0; R: 2; B: 2; TL: 3; TR: 3; BR: 3; BL: 3),
+    (W: 40; H: 30; L: -100; T: -80; R: 300; B: 200; TL: 9; TR: 9; BR: 9; BL: 9), { none of its corners }
+    (W: 40; H: 30; L: -300; T: 0; R: 40; B: 200; TL: 9; TR: 9; BR: 9; BL: 9),    { one: a child's band }
+    (W: 40; H: 30; L: -5; T: -4; R: 45; B: 34; TL: 9; TR: 9; BR: 9; BL: 9),      { pieces of all four }
+    (W: 40; H: 30; L: 5; T: -4; R: 45; B: 22; TL: 9; TR: 9; BR: 9; BL: 9),
+    (W: 640; H: 400; L: 0; T: 0; R: 640; B: 400; TL: 12; TR: 12; BR: 12; BL: 12));
+
+function SquareOf(const C: TFrameCase): TRoundRectangleOptions;
+begin
+  Result := [];
+  if C.TL <= 0 then Include(Result, rrTopLeftSquare);
+  if C.TR <= 0 then Include(Result, rrTopRightSquare);
+  if C.BR <= 0 then Include(Result, rrBottomRightSquare);
+  if C.BL <= 0 then Include(Result, rrBottomLeftSquare);
+end;
+
+function CornersOf(const C: TFrameCase): TTyCorners;
+begin
+  Result.TL := C.TL;
+  Result.TR := C.TR;
+  Result.BR := C.BR;
+  Result.BL := C.BL;
+end;
+
+procedure TTyRoundCoverTest.TestTheCornerGapsAreWhatOnePatchOverTheFrameGave;
+var
+  k, g, rad, m: Integer;
+  c: TTyColor;
+  R: TRect;
+  patch: TBGRABitmap;
+begin
+  for k := 0 to High(cFrames) do
+    for g := 0 to 2 do
+      for m := 0 to 1 do
+      begin
+        if m = 0 then c := TyRGBA(230, 232, 236, 255) else c := TyRGBA(30, 90, 160, 120);
+        R := Rect(cFrames[k].L, cFrames[k].T, cFrames[k].R, cFrames[k].B);
+        rad := TyClampRadiusPx(Max(Max(cFrames[k].TL, cFrames[k].TR), Max(cFrames[k].BR, cFrames[k].BL)),
+          R.Right - R.Left, R.Bottom - R.Top);
+        Begin_(cFrames[k].W, cFrames[k].H, g);
+        FPainter.FillCornerGaps(R, CornersOf(cFrames[k]), c);
+        if rad > 0 then
+        begin
+          patch := TBGRABitmap.Create(R.Right - R.Left, R.Bottom - R.Top, TyColorToBGRA(c));
+          try
+            UsualGaps(R, rad, patch, SquareOf(cFrames[k]));
+          finally
+            patch.Free;
+          end;
+        end;
+        CheckAlike(Format('frame %d, ground %d, colour %d', [k, g, m]));
+      end;
+end;
+
+procedure TTyRoundCoverTest.TestTheCornerGapsOfAGroundAreWhatOnePatchGave;
+var
+  k, x, y, rad, w, h: Integer;
+  R: TRect;
+  ground: TBGRABitmap;
+begin
+  for k := 0 to High(cFrames) do
+  begin
+    R := Rect(cFrames[k].L, cFrames[k].T, cFrames[k].R, cFrames[k].B);
+    w := R.Right - R.Left;
+    h := R.Bottom - R.Top;
+    rad := TyClampRadiusPx(Max(Max(cFrames[k].TL, cFrames[k].TR), Max(cFrames[k].BR, cFrames[k].BL)), w, h);
+    ground := TBGRABitmap.Create(w, h);
+    try
+      for y := 0 to h - 1 do
+        for x := 0 to w - 1 do
+          ground.SetPixel(x, y, BGRA((x * 13) and 255, (y * 5) and 255, (x + y) and 255, 255));
+      Begin_(cFrames[k].W, cFrames[k].H, 1);
+      FPainter.FillCornerGapsFrom(R, CornersOf(cFrames[k]), ground);
+      if rad > 0 then UsualGaps(R, rad, ground, SquareOf(cFrames[k]));
+      CheckAlike(Format('frame %d', [k]));
+    finally
+      ground.Free;
+    end;
+  end;
+end;
+
+procedure TTyRoundCoverTest.TestTheGapsOfALargeFrameCostItsCorners;
+
+  { the quickest of many, in ms }
+  function Quickest(AW, AH: Integer; AGround: TBGRABitmap): Double;
+  var
+    i: Integer;
+    t: TDateTime;
+    d: Double;
+  begin
+    Result := MaxDouble;
+    for i := 1 to 30 do
+    begin
+      t := Now;
+      if AGround = nil then
+        FPainter.FillCornerGaps(Rect(0, 0, AW, AH), TyUniformCorners(8), TyRGBA(230, 232, 236, 255))
+      else
+        FPainter.FillCornerGapsFrom(Rect(0, 0, AW, AH), TyUniformCorners(8), AGround);
+      d := (Now - t) * MSecsPerDay;
+      if d < Result then Result := d;
+    end;
+  end;
+
+var
+  ground: TBGRABitmap;
+begin
+  { 2400 x 1600 is 1500 times 64 x 40. One patch took 60 ms for it and more; four corners take
+    a small part of one. }
+  Begin_(2400, 1600, 0);
+  AssertTrue('a colour', Quickest(2400, 1600, nil) < 8);
+  ground := TBGRABitmap.Create(2400, 1600, BGRA(1, 2, 3, 255));
+  try
+    AssertTrue('a ground', Quickest(2400, 1600, ground) < 8);
+  finally
+    ground.Free;
   end;
 end;
 

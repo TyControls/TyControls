@@ -5635,71 +5635,92 @@ begin
   end;
 end;
 
+{ The square of corner AIndex (0 top left, 1 top right, 2 bottom right, 3 bottom left) of ARect in
+  which a frame with radius ARadius leaves a gap, less what is not on a bitmap AWidth x AHeight.
+  False when nothing is left, or the corner is a square one. The squares do not overlap. }
+function CornerBox(const ARect: TRect; ARadius, AIndex: Integer; const AOpts: TRoundRectangleOptions;
+  AWidth, AHeight: Integer; out ABox: TRect): Boolean;
+const
+  cSquare: array[0..3] of TRoundRectangleOption = (rrTopLeftSquare, rrTopRightSquare,
+    rrBottomRightSquare, rrBottomLeftSquare);
+var
+  mx, my, e: Integer;
+begin
+  Result := False;
+  ABox := ARect;
+  if cSquare[AIndex] in AOpts then Exit;
+  mx := (ARect.Left + ARect.Right + 1) div 2;
+  my := (ARect.Top + ARect.Bottom + 1) div 2;
+  e := ARadius + 1;                      { the arc ends ARadius in; one more for its soft edge }
+  if AIndex in [0, 3] then
+    ABox.Right := Min(mx, ARect.Left + e)
+  else
+    ABox.Left := Max(mx, ARect.Right - e);
+  if AIndex in [0, 1] then
+    ABox.Bottom := Min(my, ARect.Top + e)
+  else
+    ABox.Top := Max(my, ARect.Bottom - e);
+  Result := IntersectRect(ABox, ABox, Rect(0, 0, AWidth, AHeight));
+end;
+
 procedure TTyPainter.FillCornerGapsAt(const ARect: TRect; const ACorners: TTyCorners; AColor: TTyColor);
 var
   temp: TBGRABitmap;
-  w, h, r: Integer;
-  vis: TRect;
+  r, i: Integer;
+  box: TRect;
   opts: TRoundRectangleOptions;
 begin
   if FBmp = nil then Exit;
-  w := ARect.Right - ARect.Left;
-  h := ARect.Bottom - ARect.Top;
-  if (w <= 0) or (h <= 0) then Exit;
-  // Max corner radius + per-corner squaring, exactly as FillBackground/FillGlass compute.
-  r := ACorners.TL;
-  if ACorners.TR > r then r := ACorners.TR;
-  if ACorners.BR > r then r := ACorners.BR;
-  if ACorners.BL > r then r := ACorners.BL;
-  r := Scale(r);
-  r := TyClampRadiusPx(r, w, h);
+  r := CornerRadiusAt(ARect, ACorners, opts);
   if r <= 0 then Exit;   // square control -> no corner gaps to clean
-  opts := [];
-  if ACorners.TL <= 0 then Include(opts, rrTopLeftSquare);
-  if ACorners.TR <= 0 then Include(opts, rrTopRightSquare);
-  if ACorners.BR <= 0 then Include(opts, rrBottomRightSquare);
-  if ACorners.BL <= 0 then Include(opts, rrBottomLeftSquare);
-  // Build AColor everywhere, then erase the rounded interior (AA) so only the corner
-  // gaps remain; composite that over FBmp to overwrite whatever (shadow) was there.
-  { Only over the part of ARect that is on the bitmap: the shape keeps its full geometry (the
-    erase is offset, not shrunk), so a control filling its own rect gets exactly what it got
-    before, and a child replaying its host's frame does not allocate a host-sized buffer. }
-  if not IntersectRect(vis, ARect, Rect(0, 0, FBmp.Width, FBmp.Height)) then Exit;
-  temp := TBGRABitmap.Create(vis.Right - vis.Left, vis.Bottom - vis.Top, TyColorToBGRA(AColor));
-  try
-    temp.EraseRoundRectAntialias(ARect.Left - vis.Left - 0.5, ARect.Top - vis.Top - 0.5,
-      ARect.Left - vis.Left + w - 0.5, ARect.Top - vis.Top + h - 0.5, r, r, 255, opts);   // #196: the fill's own outline
-    FBmp.PutImage(vis.Left, vis.Top, temp, dmDrawWithTransparency);
-  finally
-    temp.Free;
-  end;
+  { AColor in a square at each corner (#651), with the rounded shape cut out of it, laid over FBmp
+    to overwrite whatever (shadow) was in the gap. The shape keeps its full geometry (the erase
+    is offset, not shrunk), so a child replaying its host's frame gets the host's corners, and
+    pays for those that are on its bitmap. }
+  for i := 0 to 3 do
+    if CornerBox(ARect, r, i, opts, FBmp.Width, FBmp.Height, box) then
+    begin
+      temp := TBGRABitmap.Create(box.Right - box.Left, box.Bottom - box.Top, TyColorToBGRA(AColor));
+      try
+        temp.EraseRoundRectAntialias(ARect.Left - box.Left - 0.5, ARect.Top - box.Top - 0.5,
+          ARect.Right - box.Left - 0.5, ARect.Bottom - box.Top - 0.5, r, r, 255, opts);   // #196: the fill's own outline
+        FBmp.PutImage(box.Left, box.Top, temp, dmDrawWithTransparency);
+      finally
+        temp.Free;
+      end;
+    end;
 end;
 
 procedure TTyPainter.FillCornerGapsFrom(const ARect: TRect; const ACorners: TTyCorners;
   AGround: TBGRABitmap);
 var
-  R: TRect;
+  R, box: TRect;
   temp: TBGRABitmap;
-  w, h, rad: Integer;
+  rad, i: Integer;
   opts: TRoundRectangleOptions;
 begin
   if AGround = nil then Exit;
   if RasterEnter then R := Dev(ARect) else R := ARect;
   try
     if FBmp = nil then Exit;
-    w := R.Right - R.Left;
-    h := R.Bottom - R.Top;
-    if (w <= 0) or (h <= 0) or (AGround.Width <> w) or (AGround.Height <> h) then Exit;
+    if (R.Right <= R.Left) or (R.Bottom <= R.Top) or (AGround.Width <> R.Right - R.Left)
+       or (AGround.Height <> R.Bottom - R.Top) then Exit;
     rad := CornerRadiusAt(R, ACorners, opts);
     if rad <= 0 then Exit;
-    { FillCornerGapsAt's patch with the ground for its colour: the same arc cut out of it. }
-    temp := TBGRABitmap(AGround.Duplicate);
-    try
-      temp.EraseRoundRectAntialias(-0.5, -0.5, w - 0.5, h - 0.5, rad, rad, 255, opts);
-      FBmp.PutImage(R.Left, R.Top, temp, dmDrawWithTransparency);
-    finally
-      temp.Free;
-    end;
+    { FillCornerGapsAt's patches with the ground for their colour: the same arc cut out of it. }
+    for i := 0 to 3 do
+      if CornerBox(R, rad, i, opts, FBmp.Width, FBmp.Height, box) then
+      begin
+        temp := TBGRABitmap.Create(box.Right - box.Left, box.Bottom - box.Top);
+        try
+          temp.PutImage(R.Left - box.Left, R.Top - box.Top, AGround, dmSet);
+          temp.EraseRoundRectAntialias(R.Left - box.Left - 0.5, R.Top - box.Top - 0.5,
+            R.Right - box.Left - 0.5, R.Bottom - box.Top - 0.5, rad, rad, 255, opts);
+          FBmp.PutImage(box.Left, box.Top, temp, dmDrawWithTransparency);
+        finally
+          temp.Free;
+        end;
+      end;
   finally
     RasterLeave;
   end;
