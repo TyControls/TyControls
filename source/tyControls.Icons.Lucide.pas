@@ -114,7 +114,7 @@ const
     above pins the INPUTS; this pins the TRANSFORMATION, so a hand-edit of this generated
     file -- or a generator change nobody re-ran -- is a red test instead of a silent
     mismatch between the script and its output. }
-  TyLucideGeneratorDigest = '907EE5817BDC6876EFAB696189DA1BA6A5EDCDF6';
+  TyLucideGeneratorDigest = '2CC2D0BAAB5CEFDD824B3D1BFC78E2AB6DD6B12B';
   { Icons in the bundled font (names plus upstream aliases). }
   TyLucideGlyphCount = 2022;
   { One-liner shown in the object inspector for TTyLucideImageList.License; the '...' pops
@@ -2235,7 +2235,7 @@ const
 implementation
 
 uses
-  SysUtils, base64, zstream;   { Classes comes from the interface uses }
+  SysUtils, zstream;   { Classes comes from the interface uses }
 
 type
   TLucideEntry = record
@@ -4875,6 +4875,42 @@ begin
   Result := True;
 end;
 
+{ base64's DecodeStringBase64 goes through two streams a few bytes at a time: 12 ms for this
+  font, at the start of every program that shows an icon. The text is this unit's own, so
+  there is nothing in it but the alphabet and the padding at the end. }
+function FromBase64(const AText: RawByteString): RawByteString;
+const
+  cAlphabet: array[0..63] of AnsiChar =
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+var
+  value: array[Byte] of LongWord;
+  i, n, tail: Integer;
+  w: LongWord;
+  s, d: PByte;
+begin
+  Result := '';
+  n := Length(AText);
+  if (n = 0) or (n mod 4 <> 0) then Exit;
+  FillChar(value, SizeOf(value), 0);
+  for i := 0 to 63 do value[Ord(cAlphabet[i])] := i;
+  tail := 0;
+  if AText[n] = '=' then Inc(tail);
+  if AText[n - 1] = '=' then Inc(tail);
+  SetLength(Result, n div 4 * 3);
+  s := PByte(AText);
+  d := PByte(Result);
+  for i := 1 to n div 4 do
+  begin
+    w := value[s[0]] shl 18 or value[s[1]] shl 12 or value[s[2]] shl 6 or value[s[3]];
+    d[0] := Byte(w shr 16);
+    d[1] := Byte(w shr 8);
+    d[2] := Byte(w);
+    Inc(s, 4);
+    Inc(d, 3);
+  end;
+  SetLength(Result, Length(Result) - tail);
+end;
+
 function DecodeFont: RawByteString;
 var
   i, n: Integer;
@@ -4897,7 +4933,7 @@ begin
   src := TMemoryStream.Create;
   dst := TMemoryStream.Create;
   try
-    b64 := DecodeStringBase64(b64);
+    b64 := FromBase64(b64);
     if b64 = '' then Exit('');
     src.WriteBuffer(b64[1], Length(b64));
     src.Position := 0;

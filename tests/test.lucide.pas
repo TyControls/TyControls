@@ -32,6 +32,7 @@ type
   private
     function AssetsDir: string;
   published
+    procedure TheUnpackedFontIsTheAsset;
     procedure TheGeneratedUnitMatchesTheAssets;
     procedure TheGeneratedUnitMatchesTheGeneratorThatProducedIt;
     procedure NoCoreUnitReferencesTheBundledFont;
@@ -62,6 +63,33 @@ uses
 function TLucideTest.AssetsDir: string;
 begin
   Result := RepoRoot + 'assets' + PathDelim + 'lucide' + PathDelim;
+end;
+
+type
+  TPackPeek = class(TTyLucideIconFont)
+    class function Data: RawByteString;
+  end;
+
+class function TPackPeek.Data: RawByteString;
+begin
+  Result := PackData;
+end;
+
+{ The digest says that the unit was made from the asset; this, that it still unpacks to it. }
+procedure TLucideTest.TheUnpackedFontIsTheAsset;
+var
+  f: TMemoryStream;
+  data: RawByteString;
+begin
+  data := TPackPeek.Data;
+  f := TMemoryStream.Create;
+  try
+    f.LoadFromFile(AssetsDir + 'lucide.ttf');
+    AssertEquals('the size', Integer(f.Size), Length(data));
+    AssertTrue('every byte', CompareMem(f.Memory, Pointer(data), f.Size));
+  finally
+    f.Free;
+  end;
 end;
 
 procedure TLucideTest.TheGeneratedUnitMatchesTheAssets;
