@@ -743,6 +743,10 @@ type
       the control's style is the one it was last painted from: the windows inside take
       nothing from it but that style. }
     procedure InvalidateOwnSurface; virtual;
+    { Invalidate for ARect of the client area alone (#654): when what changed is drawn inside it
+      -- the row the pointer has reached -- and nothing else shows the change. The windows inside
+      are left alone, and whatever else a control does in Invalidate is not done. }
+    procedure InvalidatePart(const ARect: TRect); virtual;
     procedure MouseEnter; override;
     procedure MouseLeave; override;
     { Whether a left press focuses this control when it is a tab stop (MouseDown). True: a
@@ -4902,6 +4906,11 @@ begin
   if [csDestroying, csLoading] * ComponentState <> [] then Exit;
   if HandleAllocated then TyInvalidateOwnWindow(Self);
   InvalidateFramePainters;
+end;
+
+procedure TTyCustomControl.InvalidatePart(const ARect: TRect);
+begin
+  if HandleAllocated and not (csDestroying in ComponentState) then TyInvalidateOwnPart(Self, ARect);
 end;
 
 procedure TTyCustomControl.MouseEnter;

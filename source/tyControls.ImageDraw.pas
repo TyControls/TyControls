@@ -77,6 +77,10 @@ function TyImageNameOfIndex(AList: TCustomImageList; AIndex: Integer): string;
   (0,0) means reserve no slot: nil, or a baked list with no images. NON-MUTATING -- this is
   why it uses WidthForPPI/HeightForPPI and never SizeForPPI. Safe from a layout pass. }
 function TyImageSizePx(AList: TCustomImageList; APreferredPx, APPI: Integer): TSize;
+{ The longer edge an image of AList is drawn with in a slot ASlotPx wide, 0 without a list: more
+  than the slot when the list is baked and has no size that fits, and then the image, centred,
+  stands out of it. }
+function TyImageDrawnEdge(AList: TCustomImageList; ASlotPx, APPI: Integer): Integer;
 
 { THE helper. Draw item AIndex of AList onto ACanvas, centred in the ASizePx square at (AX,AY).
   MUST be called AFTER TTyPainter.EndPaint (the baked branch is a GDI blit EndPaint would
@@ -447,6 +451,14 @@ begin
   w96 := TyLclWidth96(AList, APreferredPx, APPI);
   Result.cx := AList.WidthForPPI[w96, APPI];
   Result.cy := AList.HeightForPPI[w96, APPI];
+end;
+
+function TyImageDrawnEdge(AList: TCustomImageList; ASlotPx, APPI: Integer): Integer;
+var
+  sz: TSize;
+begin
+  sz := TyImageSizePx(AList, ASlotPx, APPI);
+  if sz.cx > sz.cy then Result := sz.cx else Result := sz.cy;
 end;
 
 { The Ty branch of both draw entry points: the bitmap to blit, or nil for nothing to draw.

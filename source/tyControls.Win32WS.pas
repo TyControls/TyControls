@@ -133,6 +133,8 @@ function TyWin32EdgeEventsHooked: Boolean;
 
 { Marks all of a window for repainting, and none of the windows inside it (#624). }
 procedure TyWin32InvalidateOwnWindow(AWnd: HWND);
+{ The same for ARect of its client area (#654). }
+procedure TyWin32InvalidateOwnPart(AWnd: HWND; const ARect: TRect);
 
 { Brush patterns on ADC start at its origin (TySetPatternOrigin). }
 procedure TyWin32SetPatternOrigin(ADC: HDC);
@@ -1046,6 +1048,11 @@ begin
   { The system's own call: a window that clips its children, as every LCL window does, leaves
     them out of its update region. LCL's InvalidateRect is RedrawWindow with RDW_ALLCHILDREN. }
   Windows.InvalidateRect(AWnd, nil, True);
+end;
+
+procedure TyWin32InvalidateOwnPart(AWnd: HWND; const ARect: TRect);
+begin
+  Windows.InvalidateRect(AWnd, @ARect, True);
 end;
 
 procedure TyWin32SetPatternOrigin(ADC: HDC);

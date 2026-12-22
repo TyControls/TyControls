@@ -290,6 +290,8 @@ function TyControlDeviceScale(AControl: TControl): Double;
   LCL's Invalidate does that on every widgetset but Win32, where it invalidates the child
   windows as well; there this is the system's own call. Elsewhere it is LCL's. }
 procedure TyInvalidateOwnWindow(AControl: TWinControl);
+{ The same for ARect of the control's client area (#654). }
+procedure TyInvalidateOwnPart(AControl: TWinControl; const ARect: TRect);
 
 { Lets the patterns of hatched and bitmap brushes start at ADC's origin, as MoveWindowOrgEx left
   it, for a paint that is to continue one on another surface. GDI, GDK and the LCL on GTK3 count
@@ -363,6 +365,17 @@ function TyNewLayer(AWidth, AHeight: Integer): TBGRABitmap;
   asks for, less the windows on top. False when that is all of ARect or there is no telling --
   every widgetset but Win32. True and no rectangle: nothing of ARect shows. }
 function TyShownParts(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
+{ #654. The rectangles of ARect a paint on ACanvas may be seen in, from ARect's corner, for a
+  control that leaves out what is not among them (TTyPainter.Shows). On Win32 what TyShownParts
+  tells; elsewhere what TyClipBoxPart does, which is not enough to skip the ground under a layer
+  -- the layer goes out whole there -- but enough to leave out a row. False: all of it, or there
+  is no telling. }
+function TyAskedParts(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
+{ The one rectangle of ARect inside the box ACanvas is clipped to, a pixel larger each way: a
+  device box in layout pixels need not come out even. False when that is all of ARect, and when
+  the canvas names no box -- several widgetsets answer an empty one then, so an empty one says
+  nothing. }
+function TyClipBoxPart(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
 { A bitmap to draw one paint on that is clear in AParts, as TyShownParts gives them; elsewhere it
   may hold anything. The caller frees it. }
 function TyNewLayerFor(AWidth, AHeight: Integer; const AParts: TTyRectArray): TBGRABitmap;
@@ -1084,6 +1097,17 @@ begin
   {$ENDIF}
 end;
 
+procedure TyInvalidateOwnPart(AControl: TWinControl; const ARect: TRect);
+begin
+  if not AControl.HandleAllocated or (ARect.Right <= ARect.Left) or (ARect.Bottom <= ARect.Top) then
+    Exit;
+  {$IFDEF LCLWin32}
+  TyWin32InvalidateOwnPart(AControl.Handle, ARect);
+  {$ELSE}
+  LCLIntf.InvalidateRect(AControl.Handle, @ARect, True);
+  {$ENDIF}
+end;
+
 procedure TySetPatternOrigin(ADC: HDC);
 begin
   {$IF DEFINED(LCLWin32)}
@@ -1174,6 +1198,34 @@ begin
   {$ELSE}
   AParts := nil;
   Result := False;
+  {$ENDIF}
+end;
+
+function TyClipBoxPart(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
+var
+  box: TRect;
+begin
+  Result := False;
+  AParts := nil;
+  if ACanvas = nil then Exit;
+  box := Rect(0, 0, 0, 0);
+  if LCLIntf.GetClipBox(ACanvas.GetUpdatedHandle([csHandleValid]), @box) = LCLType.ERROR then Exit;
+  if (box.Right <= box.Left) or (box.Bottom <= box.Top) then Exit;
+  Types.InflateRect(box, 1, 1);
+  if not Types.IntersectRect(box, box, ARect) then Exit(True);
+  if Types.EqualRect(box, ARect) then Exit;
+  Types.OffsetRect(box, -ARect.Left, -ARect.Top);
+  SetLength(AParts, 1);
+  AParts[0] := box;
+  Result := True;
+end;
+
+function TyAskedParts(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyShownParts(ACanvas, ARect, AParts);
+  {$ELSE}
+  Result := TyClipBoxPart(ACanvas, ARect, AParts);
   {$ENDIF}
 end;
 

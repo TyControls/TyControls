@@ -88,6 +88,10 @@ type
       elsewhere. FAskShown carries the wish into BeginPaintScaled. }
     FAskShown, FShownOnly: Boolean;
     FShown: TTyRectArray;
+    { #654, Shows: what of the canvas may be seen, in layer pixels, asked for once a frame.
+      FSeesAll: all of it, or there is no telling. }
+    FSeenAsked, FSeesAll: Boolean;
+    FSeen: TTyRectArray;
     FRightToLeft: Boolean;
     { The dash pattern in LOGICAL px, plus its own save/restore stack.
 
@@ -135,6 +139,7 @@ type
       const ASrcOffset: TPoint);
     { Put ALayer on the canvas: what shows of it. }
     procedure LandLayer(ALayer: TBGRABitmap);
+    procedure AskWhatIsSeen;
     { The canvas2D of a scaled layer works in layout pixels: BeginPaint presets scale(S, S). }
     procedure PresetCanvas2D;
     { Draw ABmp (layer-sized) onto the canvas at the device scale: into the layout rect, or 1:1 at
@@ -256,6 +261,14 @@ type
       what shows (every widgetset but Win32), it is BeginPaint. }
     procedure BeginPaintShown(ACanvas: TCanvas; const ARect: TRect; APPI: Integer;
       ARightToLeft: Boolean = False);
+    { Whether any of ARect, in layout pixels of this frame as every rectangle a painter takes, may
+      be seen on the canvas (#654). A control with many rows asks before it works one out: what is
+      outside a repaint of one row, or of the corner another window uncovered, need not be drawn.
+      ARect has to hold all that is drawn for it, whatever hangs over its edge too.
+      The question is the same after BeginPaint and BeginPaintShown, on every widgetset, and where
+      the canvas does not tell the answer is yes. A bitmap shows all it has room for. The canvas's
+      clip is read at the first question of a frame. }
+    function Shows(const ARect: TRect): Boolean;
     { 画到**调用方提供**的位图上,EndPaint 只 blit 不释放,也不预先清空。
       给需要跨帧复用表面的调用方用(网格的滚动脏区重绘)。 }
     procedure BeginPaintOn(ACanvas: TCanvas; const ARect: TRect; APPI: Integer;
@@ -774,6 +787,9 @@ function TyRegisteredRasterScale(ACanvas: TCanvas): Integer;
   leaves it True. }
 procedure TyForceDeviceScaleForTest(AScale: Integer; ADeviceUnits: Boolean;
   ANilCanvasToo: Boolean = True);
+{ The longer side of what DrawChevron draws for a chevron ASize large, in the pixels ASize is in:
+  its stroke, which grows with it, and the pixel its point is rounded to come on top. }
+function TyChevronExtent(ASize: Integer): Integer;
 function TyVecPoint(AX, AY: Double): TTyVecPoint;
 
 function TyColorToBGRA(c: TTyColor): TBGRAPixel;
@@ -3390,10 +3406,13 @@ begin
   if FShownOnly then
   begin
     FBmp := TyNewLayerFor(ARect.Right - ARect.Left, ARect.Bottom - ARect.Top, FShown);
-    { everything BGRA draws keeps to the box of what shows }
+    { everything BGRA draws keeps to the box of what shows, and a pixel round it: in the first
+      and the last column of its clip a slanted antialiased edge comes out a few shades off
+      (#654), and there it is not seen }
     box := Rect(0, 0, 0, 0);
     for i := 0 to High(FShown) do
       if i = 0 then box := FShown[i] else box := TRect.Union(box, FShown[i]);
+    if FShown <> nil then Types.InflateRect(box, 1, 1);
     FBmp.ClipRect := box;
   end
   else
@@ -3403,8 +3422,49 @@ begin
   end;
   FOwnsBmp := True;
   FGroundTried := False;
+  FSeenAsked := False;
   FKeptC2D := False;
   if FScale > 1 then PresetCanvas2D;
+end;
+
+procedure TTyPainter.AskWhatIsSeen;
+var
+  r: TRect;
+  i: Integer;
+begin
+  FSeenAsked := True;
+  FSeen := nil;
+  FSeesAll := False;
+  if FShownOnly then
+  begin
+    FSeen := FShown;
+    Exit;
+  end;
+  { where BlitScaled puts the layer: a canvas in device units counts FScale of them to a pixel }
+  r := FRect;
+  if FDeviceUnits then
+    r := Rect(r.Left * FScale, r.Top * FScale, r.Right * FScale, r.Bottom * FScale);
+  if not TyAskedParts(FCanvas, r, FSeen) then
+  begin
+    FSeesAll := True;
+    Exit;
+  end;
+  if FDeviceUnits and (FScale > 1) then
+    for i := 0 to High(FSeen) do
+      FSeen[i] := Rect(FSeen[i].Left div FScale, FSeen[i].Top div FScale,
+        (FSeen[i].Right + FScale - 1) div FScale, (FSeen[i].Bottom + FScale - 1) div FScale);
+end;
+
+function TTyPainter.Shows(const ARect: TRect): Boolean;
+var
+  i: Integer;
+begin
+  if not FSeenAsked then AskWhatIsSeen;
+  if FSeesAll then Exit(True);
+  for i := 0 to High(FSeen) do
+    if (ARect.Left < FSeen[i].Right) and (ARect.Right > FSeen[i].Left)
+      and (ARect.Top < FSeen[i].Bottom) and (ARect.Bottom > FSeen[i].Top) then Exit(True);
+  Result := False;
 end;
 
 procedure TTyPainter.BeginPaintOn(ACanvas: TCanvas; const ARect: TRect;
@@ -3451,6 +3511,7 @@ begin
   FOwnsBmp := False;
   FShownOnly := False;
   FShown := nil;
+  FSeenAsked := False;
   { The surface outlives the frame, and BGRA keeps its Canvas2D -- transform and stroke
     transform -- across SetSize: note what the caller had, so that EndPaint puts it back and a
     frame at S = 1 (the window moved to a one-times screen) does not find scale(S) there. }
@@ -5114,6 +5175,11 @@ end;
 procedure TTyPainter.DrawDropChevronAt(const AZoneRect: TRect; AColor: TTyColor; ASizeLogical: Integer);
 begin
   DrawChevronAt(AZoneRect, tgChevronDown, AColor, ASizeLogical);
+end;
+
+function TyChevronExtent(ASize: Integer): Integer;
+begin
+  Result := ASize + (ASize * 5 + 27) div 28 + 2;   { DrawChevronAt: len, and th }
 end;
 
 procedure TTyPainter.DrawChevron(const AZoneRect: TRect; AKind: TTyGlyphKind; AColor: TTyColor; ASizeLogical: Integer);
