@@ -38,6 +38,7 @@ type
     procedure ScrollingOnKeepsMoreTextsAndStillNone;
     procedure AKeptTextIsLaidDownAsItWasDrawn;
     procedure DroppingTheKeptTextsGivesTheirMemoryBack;
+    procedure TextsThatDifferInTheirCaseAreEachTheirOwn;
   end;
 
 implementation
@@ -259,6 +260,55 @@ begin
   AssertTrue(Format('and the memory is back: %d bytes more than before, where the kept texts took %d',
     [Int64(after) - Int64(before), Int64(held) - Int64(before)]),
     Int64(after) - Int64(before) < (Int64(held) - Int64(before)) div 10);
+end;
+
+{ A cell has to show its own text, whatever another cell of the same size says. }
+procedure TGridKeptTextTest.TextsThatDifferInTheirCaseAreEachTheirOwn;
+
+  { row 2 of a grid whose row 1 says AFirst; the current row, in another colour, is row 0 }
+  function SecondRow(const AFirst, ASecond: string): TBGRABitmap;
+  var
+    g: TTyStringGrid;
+    all: TBGRABitmap;
+    r: TRect;
+  begin
+    g := NewGrid(3);
+    try
+      g.Cells[0, 1] := AFirst;
+      g.Cells[0, 2] := ASecond;
+      g.Row := 0;
+      r := g.CellRect(0, 2);
+      AssertTrue('there is a cell to look at', (r.Right > r.Left) and (r.Bottom > r.Top));
+      all := TyPaintOwnSurface(g, 1);
+      try
+        Result := all.GetPart(r) as TBGRABitmap;
+      finally
+        all.Free;
+      end;
+    finally
+      g.Free;
+    end;
+  end;
+
+const
+  cPairs: array[0..3, 0..1] of string = (('abcdef', 'ABCDEF'), ('README', 'readme'),
+    ('Straße', 'STRASSE'), ('élan', 'ÉLAN'));
+var
+  k: Integer;
+  alone, beside: TBGRABitmap;
+begin
+  for k := 0 to High(cPairs) do
+  begin
+    alone := SecondRow('0', cPairs[k, 1]);
+    beside := SecondRow(cPairs[k, 0], cPairs[k, 1]);
+    try
+      AssertTrue('something is drawn', not alone.Equals(alone.GetPixel(0, 0)));
+      AssertTrue(Format('"%s" under "%s"', [cPairs[k, 1], cPairs[k, 0]]), alone.Equals(beside));
+    finally
+      alone.Free;
+      beside.Free;
+    end;
+  end;
 end;
 
 initialization
