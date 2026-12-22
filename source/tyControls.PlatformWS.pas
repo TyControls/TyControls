@@ -306,6 +306,9 @@ type
 function TyOwnPaintBufferTakes(ADC: HDC): Boolean;
 function TyPaintThroughOwnBuffer(ADC: HDC; AWidth, AHeight: Integer;
   APaint: TTyBufferedPaintProc): Boolean;
+{ #653. True when not one pixel of a control AWidth x AHeight can be seen on ADC. False when some
+  can, and where there is no telling. }
+function TyNothingShows(ADC: HDC; AWidth, AHeight: Integer): Boolean;
 
 { #626. True where the two focus messages a control's window gets are the system's own word on
   who has the keyboard focus (Win32: WM_SETFOCUS and WM_KILLFOCUS, sent as the focus state of
@@ -1012,6 +1015,15 @@ function TyOwnPaintBufferTakes(ADC: HDC): Boolean;
 begin
   {$IFDEF LCLWin32}
   Result := TyWin32SharedBufferTakes(ADC);
+  {$ELSE}
+  Result := False;
+  {$ENDIF}
+end;
+
+function TyNothingShows(ADC: HDC; AWidth, AHeight: Integer): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32NothingShows(ADC, AWidth, AHeight);
   {$ELSE}
   Result := False;
   {$ENDIF}

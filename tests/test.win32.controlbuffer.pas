@@ -76,6 +76,7 @@ type
     FForm: TObject;
     FOnPaintDC: HDC;
     procedure HandleOnPaint(Sender: TObject);
+    procedure HandlePanelPaint(Sender: TObject);
     function NewProbe(AWidth: Integer = 120; AHeight: Integer = 60): TObject;
     procedure NestedPaint(Sender: TObject);
   protected
@@ -92,6 +93,8 @@ type
     procedure TestWithoutDoubleBufferedTheControlPaintsStraight;
     procedure TestOnPaintDrawsIntoTheBuffer;
     procedure TestNothingVisibleIsStillErasedAndPaintedOnce;
+    procedure TestAContainerNothingOfWhichShowsIsNotPainted;
+    procedure TestAnUnpaintedHostStillTellsTheChildrenOnItsFrame;
     procedure TestAPaintNobodyErasedForIsPaintedStraight;
     procedure TestAMemoryDcIsPaintedStraight;
     procedure TestAWindowsOwnDcIsTaken;
@@ -106,7 +109,7 @@ implementation
 uses
   Controls, Forms, Graphics, ComCtrls, Themes, LMessages, LCLIntf,
   WSControls, Win32Proc,
-  tyControls.Base, tyControls.Button, tyControls.Win32ClientBuffer;
+  tyControls.Base, tyControls.Button, tyControls.Panel, tyControls.Win32ClientBuffer;
 
 const
   cMarker = $00FF00FF;   // magenta, as a DIB pixel ($00RRGGBB)
@@ -1228,6 +1231,123 @@ begin
     AssertEquals('no bitmap was made for it', 0, TyWin32SharedBufferSize.cx);
   finally
     t.Free;
+  end;
+end;
+
+type
+  { a panel that says when it is painted: the erase comes first in every paint }
+  TSeenPanel = class(TTyPanel)
+  public
+    Erases, Whole: Integer;
+    procedure EraseBackground(DC: HDC); override;
+    procedure Invalidate; override;
+  end;
+
+  TOwnPaintPanel = class(TSeenPanel)
+  protected
+    procedure Paint; override;
+  end;
+
+procedure TSeenPanel.EraseBackground(DC: HDC);
+begin
+  Inc(Erases);
+  inherited EraseBackground(DC);
+end;
+
+procedure TSeenPanel.Invalidate;
+begin
+  Inc(Whole);
+  inherited Invalidate;
+end;
+
+procedure TOwnPaintPanel.Paint;
+begin
+  inherited Paint;
+end;
+
+{ #653 }
+procedure TTyControlOwnBufferTest.TestAContainerNothingOfWhichShowsIsNotPainted;
+var
+  p: TSeenPanel;
+  t: TTarget;
+  way, clip: Integer;
+
+  function Paints: Integer;
+  var
+    before: Integer;
+  begin
+    before := p.Erases;
+    LclPaint(p, t.DC);
+    Result := p.Erases - before;
+  end;
+
+begin
+  for way := 0 to 2 do
+  begin
+    if way = 2 then p := TOwnPaintPanel.Create(TForm(FForm)) else p := TSeenPanel.Create(TForm(FForm));
+    p.SetBounds(10, 10, 120, 60);
+    p.Parent := TForm(FForm);
+    p.HandleNeeded;
+    if way = 1 then p.OnPaint := @HandlePanelPaint;
+    for clip := 0 to 4 do
+    begin
+      t := TTarget.Create(200, 100);
+      try
+        GTaken := t.DC;
+        case clip of
+          0: t.Clip(Rect(0, 0, 0, 0));
+          1: t.Clip(Rect(120, 0, 200, 100));      { all of it beside the panel }
+          2: t.Clip(Rect(0, 60, 200, 100));
+          3: t.Clip(Rect(119, 59, 200, 100));     { its last pixel }
+        end;
+        if (clip > 2) or (way > 0) then
+          AssertEquals(Format('way %d, clip %d: painted', [way, clip]), 1, Paints)
+        else
+          AssertEquals(Format('way %d, clip %d: not painted', [way, clip]), 0, Paints);
+      finally
+        t.Free;
+      end;
+    end;
+    p.Free;
+  end;
+end;
+
+procedure TTyControlOwnBufferTest.HandlePanelPaint(Sender: TObject);
+begin
+  { it is there: that is all it takes }
+end;
+
+{ A child on the frame of a panel draws the panel's frame itself. The panel's paint is where a
+  change of that frame reaches the child, also when nothing of the panel shows. }
+procedure TTyControlOwnBufferTest.TestAnUnpaintedHostStillTellsTheChildrenOnItsFrame;
+var
+  p, child: TSeenPanel;
+  t: TTarget;
+  n: Integer;
+begin
+  p := TSeenPanel.Create(TForm(FForm));
+  p.SetBounds(10, 10, 120, 60);
+  p.StyleOverride := 'border-width: 2px; border-color: #ff0000;';
+  p.Parent := TForm(FForm);
+  child := TSeenPanel.Create(TForm(FForm));
+  child.Parent := p;
+  child.SetBounds(0, 0, 120, 60);
+  p.HandleNeeded;
+  t := TTarget.Create(200, 100);
+  try
+    GTaken := t.DC;
+    t.Clip(Rect(0, 0, 0, 0));
+    LclPaint(p, t.DC);
+    p.StyleOverride := 'border-width: 2px; border-color: #00ff00;';
+    n := child.Whole;
+    LclPaint(p, t.DC);
+    AssertTrue('the child hears of the new frame', child.Whole > n);
+    n := child.Whole;
+    LclPaint(p, t.DC);
+    AssertEquals('once', n, child.Whole);
+  finally
+    t.Free;
+    p.Free;
   end;
 end;
 

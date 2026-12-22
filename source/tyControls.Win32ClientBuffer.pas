@@ -85,6 +85,8 @@ type
   failed -- and the caller then paints straight onto ATarget. See "The buffer the controls share" in the implementation. }
 function TyWin32PaintThroughSharedBuffer(ATarget: HDC; AWidth, AHeight: Integer;
   APaint: TTyWin32BufferedPaint): Boolean;
+{ True when the clip of ATarget leaves nothing of a control AWidth x AHeight at its origin. }
+function TyWin32NothingShows(ATarget: HDC; AWidth, AHeight: Integer): Boolean;
 { For tests: the size of the shared bitmap, (0,0) when there is none. }
 function TyWin32SharedBufferSize: TSize;
 { For tests: free the shared bitmap, so that the next paint makes it again. A paint that is
@@ -506,6 +508,19 @@ begin
     if st^.Height > h then h := st^.Height;
   end;
   Result := ReplaceBitmap(st, w, h, bits, ATarget);
+end;
+
+function TyWin32NothingShows(ATarget: HDC; AWidth, AHeight: Integer): Boolean;
+var
+  box: Windows.RECT;
+begin
+  case GetClipBox(ATarget, @box) of
+    ERROR: Result := False;
+    NULLREGION: Result := True;
+  else
+    Result := (box.Left >= AWidth) or (box.Top >= AHeight) or (box.Right <= 0) or (box.Bottom <= 0)
+      or (box.Right <= box.Left) or (box.Bottom <= box.Top);
+  end;
 end;
 
 function TyWin32PaintThroughSharedBuffer(ATarget: HDC; AWidth, AHeight: Integer;

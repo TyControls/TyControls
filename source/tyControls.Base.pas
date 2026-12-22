@@ -795,6 +795,9 @@ type
       windowed children on the chrome -- as it is now and as it was. Called as each paint's
       overlay starts. }
     procedure CheckChromeChanged;
+    { A synchronous paint during layout can consume this window's pending damage: the next
+      change has to invalidate it again. }
+    procedure ChromeDamagePainted;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -5472,10 +5475,21 @@ begin
     FBufferedPaint := nil;
   end;
   if done then Exit;
-  { Nothing of the control shows (covered, off the screen), or there is no buffer to be had:
-    straight onto the DC, as a control that is not buffered is painted -- with the erase that
-    was held back for this paint. A window nothing of which shows is still painted, so that an
-    OnPaint handler runs as often as it did. }
+  { Nothing of the control shows (covered by its children, off the screen), and it draws nothing
+    but its style: there is nothing to draw (#653). What a paint leaves behind is seen to all the
+    same. The style is noted: whatever of the control comes into view is painted then, so it is
+    as good as painted. And the children on its chrome are repainted if that has changed. }
+  if LookIsItsStyle and TyNothingShows(dc, Width, Height) then
+  begin
+    ChromeDamagePainted;
+    FPainted := CurrentStyle;
+    FPaintedKnown := True;
+    if TyChromeOverlayEnabled then CheckChromeChanged;
+    Exit;
+  end;
+  { There is no buffer to be had, or nothing shows of a control that may do more in its Paint or
+    its OnPaint than draw: that one still runs as often as it did. Straight onto the DC, as a
+    control that is not buffered is painted -- with the erase that was held back for this paint. }
   EraseForPaint(dc);
   HandleMessage(TheMessage);
 end;
@@ -5665,14 +5679,18 @@ begin
   end;
 end;
 
+procedure TTyCustomControl.ChromeDamagePainted;
+begin
+  {$IFDEF LCLWin32}
+  if ChromeLayoutDepth > 0 then FChromeInvalidatedWindow := 0;
+  {$ENDIF}
+end;
+
 procedure TTyCustomControl.PaintWindow(DC: HDC);
 var
   dcChanged: Boolean;
 begin
-  {$IFDEF LCLWin32}
-  // A synchronous paint during layout can consume this window's pending damage.
-  if ChromeLayoutDepth > 0 then FChromeInvalidatedWindow := 0;
-  {$ENDIF}
+  ChromeDamagePainted;
   { The windowed twin of TTyGraphicControl.WMPaint -- the same reasoning, one level higher.
     TWinControl.PaintHandler reaches a windowed control's own surface through PaintWindow
     and nowhere else, so this is where Paint has provably returned and every painter in it
