@@ -366,6 +366,7 @@ type
     Owner:   Boolean;          { OwnerDraw + OnDrawItem paints it }
     Tweak:   TTyListDrawTweak; { the item's own (OnCustomDrawItem) }
     Cols:    TTyListDrawTweaks;{ report: per column, the item's tweak overlaid by OnCustomDrawSubItem }
+    Shown:   array of Boolean; { report: per column, whether its cell is in the repaint (#654) }
   end;
 
   { ===================================================================
@@ -594,7 +595,8 @@ type
     function  OwnerDrawsRows: Boolean;
     function  OwnerDrawStateOf(AItem: Integer; const AStates: TTyStateSet): TOwnerDrawState;
     function  StatesOfOwnerDraw(AItem: Integer; AState: TOwnerDrawState): TTyStateSet;
-    procedure CollectPost(AItem: Integer; const ACell: TRect; const AStates: TTyStateSet);
+    procedure CollectPost(P: TTyPainter; AItem: Integer; const ACell: TRect;
+      const AStates: TTyStateSet);
     { Put Font and Brush on ACanvas as the item would be painted, call a custom-draw
       handler through ACall, and read back what it changed into ATweak. }
     procedure SeedCanvas(ACanvas: TCanvas; const AStyle: TTyStyleSet; ABg: TTyColor);
@@ -640,6 +642,28 @@ type
     function  GroupVisibleItemRange(AGroup: Integer; const M: TTyListMetrics;
                 out AFirst, ALast: Integer): Boolean;
     procedure RenderGrouped(P: TTyPainter; const M: TTyListMetrics);
+    { #654. How far the images of an item may stand out of its cell M gives it: 0 unless one is
+      larger than the slot or the cell it is laid in. }
+    function  ImageOverhang(const M: TTyListMetrics): Integer;
+    { #654. Whether anything of the item in ACell may be seen in this frame of P. AOverhang:
+      ImageOverhang, asked once for all of them. }
+    function  ItemShows(P: TTyPainter; const M: TTyListMetrics; AOverhang: Integer;
+      const ACell: TRect): Boolean;
+    { #654. The longer edge of a header section's image and of the sort mark, which may stand
+      out of the section and of the band. }
+    function  HeaderMarkEdge: Integer;
+    { #654. Invalidate for the one item, and for the header band. What the pointer lights
+      changes nothing else. }
+    procedure RepaintItem(AIndex: Integer);
+    procedure RepaintHeader;
+    { #654: whether the application, or a class derived from this one, draws on the list too:
+      a paint, custom-draw or owner-draw event is assigned, or Paint, RenderItem or one of the
+      custom-draw methods is overridden. What they draw may follow the pointer in items it is
+      not on, so then a change of what it lights repaints the whole list. }
+    function  OthersDraw: Boolean;
+    { The pointer lights this item, this header section; -1: none. }
+    procedure LightItem(AIndex: Integer);
+    procedure LightSection(AColumn: Integer);
     procedure RenderGroupHeader(P: TTyPainter; const M: TTyListMetrics; AGroup: Integer);
     procedure ToggleGroupCollapsed(AGroup: Integer);   { group index }
 
@@ -4440,9 +4464,20 @@ var
   txt, fName: string;
   tc, restTc, ink: TTyColor;
   rest: TTyStyleSet;
-  tr, chk, stR, icoR: TRect;
+  tr, chk, stR, icoR, cellR: TRect;
   tw: TTyListDrawTweak;
   tweaked: Boolean;
+  over: Integer;
+
+  { #654: an image of the main column is not cut to it, and a narrow one leaves it standing in
+    the next }
+  function Grown(const AImage: TRect): TRect;
+  begin
+    if AImage.Right <= AImage.Left then Exit(Rect(0, 0, 0, 0));
+    Result := AImage;
+    InflateRect(Result, over, over);
+  end;
+
 begin
   mainCol := FHeader.MainColumn;
   if tpTextColor in AStyle.Present then tc := AStyle.TextColor
@@ -4477,6 +4512,7 @@ begin
     span     := col.Span(ColumnAxis);
     colLeft  := span.Left;
     colRight := span.Right;
+    cellR := Rect(colLeft, ACell.Top, colRight, ACell.Bottom);
     if tweaked then
     begin
       { the item's ground, column by column (see RenderPostItem), then the column's own }
@@ -4504,17 +4540,23 @@ begin
       { The box occupies the main column's reading start; the indent, the state image, the
         icon and the text follow it. Every rect comes from ItemPartRects, which the hit
         test and the rename editor read too. }
+      ItemPartRects(AIndex, ACell, stR, icoR, tr);
+      if not P.Shows(cellR) then
+      begin
+        over := ImageOverhang(CurrentMetrics);
+        if not P.Shows(Grown(stR)) and not P.Shows(Grown(icoR)) then Continue;
+      end;
       if FCheckboxes then
       begin
         chk := CheckRectForCell(ACell);
         if chk.Right > chk.Left then
           RenderCheckBox(P, chk, GetChecked(AIndex));   { AIndex is an item index }
       end;
-      ItemPartRects(AIndex, ACell, stR, icoR, tr);
       RenderItemImages(P, AIndex, FSmallImages, stR, icoR, ink);
     end
     else
     begin
+      if not P.Shows(cellR) then Continue;
       margin := ScaleI(StyleMetric('--listview-text-margin', TyLvTextMargin));
       tr := Rect(colLeft + margin, ACell.Top, colRight - margin, ACell.Bottom);
     end;
@@ -4639,7 +4681,7 @@ procedure TTyCustomListView.RenderHeader(P: TTyPainter; const M: TTyListMetrics;
   const AFrame: TTyStyleSet);
 var
   hb, hs: TTyStyleSet;
-  posIdx, colLeft, colRight, sortSz, icoPx, icoGap: Integer;
+  posIdx, colLeft, colRight, sortSz, icoPx, icoGap, over, overV: Integer;
   lead, sign, margin, textLead, icoLeft, divX: Integer;
   col: TTyColumn;
   span: TTyColumnSpan;
@@ -4653,6 +4695,13 @@ begin
   { The REPORT column-header band and its cells. Distinct from the group band's key
     ('TyListViewGroupHeader'): the two used to share one literal, so a skin that wanted a flat
     column strip also got a flat group strip whether it wanted one or not. }
+  icoList := HeaderImageList;
+  icoPx := ScaleI(StyleMetric('--listview-header-icon-size', TyLvHeaderIcon));
+  { #654 }
+  over := HeaderMarkEdge;
+  if over > M.HeaderH then overV := over else overV := 0;
+  if not P.Shows(Rect(0, -overV, M.ViewportW, M.HeaderH + overV)) then Exit;
+
   hb := PartStyle('TyListViewHeader', '', []);
   hs := PartStyle('TyListViewHeaderSection', '', TyStatesUnlessDisabled(Self, []));   // #118
   border := TyColorToBGRA(AFrame.BorderColor);
@@ -4668,8 +4717,6 @@ begin
 
   { The icon slot. Sized and spaced by theme tokens, not by the caption's margin: a skin
     that wants 20px header icons must not have to widen every caption inset to get them. }
-  icoList := HeaderImageList;
-  icoPx  := ScaleI(StyleMetric('--listview-header-icon-size', TyLvHeaderIcon));
   icoGap := ScaleI(StyleMetric('--listview-header-icon-gap', TyLvHeaderIconGap));
 
   for posIdx := 0 to FHeader.Columns.Count - 1 do
@@ -4684,6 +4731,7 @@ begin
     colRight := span.Right;
     if colRight <= 0 then Continue;
     if colLeft >= M.ViewportW then Continue;
+    if not P.Shows(Rect(colLeft - over, -overV, colRight + over, M.HeaderH + overV)) then Continue;
     cellR := Rect(colLeft, 0, colRight, M.HeaderH);
     if cellR.Left < 0 then cellR.Left := 0;
     if cellR.Right > M.ViewportW then cellR.Right := M.ViewportW;
@@ -4799,6 +4847,7 @@ begin
     for pos := first to last do
     begin
       cell := TyListItemRect(pos, GetItemCount, M, FOffsetX, FOffsetY);
+      if not P.Shows(Rect(0, cell.Bottom - 1, M.ViewportW, cell.Bottom)) then Continue;
       P.Bitmap.FillRect(P.Dev(Rect(0, cell.Bottom - 1, M.ViewportW, cell.Bottom)), border,
         dmDrawWithTransparency);   // one layout pixel (#83)
     end;
@@ -4814,7 +4863,7 @@ begin
       which is that same pixel reflected. }
     span := col.Span(ColumnAxis);
     if RtlLayout then x := span.Left else x := span.Right - 1;
-    if (x >= 0) and (x < M.ViewportW) then
+    if (x >= 0) and (x < M.ViewportW) and P.Shows(Rect(x, M.HeaderH, x + 1, M.ViewportH)) then
       P.Bitmap.FillRect(P.Dev(Rect(x, M.HeaderH, x + 1, M.ViewportH)), border,
         dmDrawWithTransparency);   // one layout pixel (#83)
   end;
@@ -4941,12 +4990,19 @@ var
   band, tri, tr: TRect;
   hb, S: TTyStyleSet;
   tc: TTyColor;
-  triSz, imgPx: Integer;
+  triSz, imgPx, over: Integer;
   grp: TTyListGroup;
   cap: string;
 begin
   band := TyListGroupHeaderRect(FGroupMap, AGroup, M, GroupHeaderHeightPx, FOffsetY);
   if (band.Bottom <= band.Top) or (band.Right <= band.Left) then Exit;
+  { #654: its mark and its image are laid centred on the band }
+  imgPx := Min(band.Bottom - band.Top, ScaleI(StyleMetric('--listview-group-image-size',
+    StyleMetric('--listview-small-icon-size', TyLvSmallIcon))));
+  over := Max(TyChevronExtent(P.Scale(ActiveController.Metric('--glyph-chevron-size', TyDropChevronSize))),
+    TyImageDrawnEdge(FGroupHeaderImages, imgPx, Dpi));
+  if over <= band.Bottom - band.Top then over := 0;
+  if not P.Shows(Rect(band.Left, band.Top - over, band.Right, band.Bottom + over)) then Exit;
   S := CurrentStyle;
   { The GROUP band's own key. It used to resolve the same literal as the report's column
     header, so the two could never be styled apart -- inside one control. }
@@ -4974,9 +5030,6 @@ begin
   if (FGroupHeaderImages <> nil) and (grp.TitleImage >= 0)
      and (grp.TitleImage < TyImageCount(FGroupHeaderImages)) then
   begin
-    imgPx := ScaleI(StyleMetric('--listview-group-image-size',
-      StyleMetric('--listview-small-icon-size', TyLvSmallIcon)));
-    if imgPx > band.Bottom - band.Top then imgPx := band.Bottom - band.Top;
     { At the caption's reading start, which mirrored is the band's right end -- the painter
       puts the caption there (taLeftJustify is the reading start), so the image goes with
       it and the caption's box gives up that end. }
@@ -5018,6 +5071,7 @@ begin
   if (AGroup < 0) or (AGroup >= FGroups.Count) then Exit;
   band := TyListGroupFooterRect(FGroupMap, AGroup, M, GroupFooterHeightPx, FOffsetY);
   if (band.Bottom <= band.Top) or (band.Right <= band.Left) then Exit;
+  if not P.Shows(band) then Exit;   // #654
   S := CurrentStyle;
   fs := PartStyle('TyListViewGroupFooter', '', []);
   hb := PartStyle('TyListViewGroupHeader', '', []);
@@ -5035,17 +5089,142 @@ begin
       tc, FGroups[AGroup].FooterAlign, tlCenter, True);
 end;
 
+function TTyCustomListView.HeaderMarkEdge: Integer;
+begin
+  Result := Max(
+    TyImageDrawnEdge(HeaderImageList,
+      ScaleI(StyleMetric('--listview-header-icon-size', TyLvHeaderIcon)), Dpi),
+    TyChevronExtent(ScaleI(Max(StyleMetric('--sort-glyph-size', 10),
+      ActiveController.Metric('--glyph-chevron-size', TyDropChevronSize)))));
+end;
+
+procedure TTyCustomListView.RepaintItem(AIndex: Integer);
+var
+  r: TRect;
+  m: TTyListMetrics;
+  over: Integer;
+begin
+  if AIndex < 0 then Exit;
+  if BatchActive then
+  begin
+    Invalidate;
+    Exit;
+  end;
+  r := ItemCellRect(AIndex);
+  if (r.Right <= r.Left) or (r.Bottom <= r.Top) then Exit;
+  m := CurrentMetrics;
+  over := ImageOverhang(m);
+  InflateRect(r, over, over);
+  if FViewStyle = lvsReport then   { as ItemShows }
+  begin
+    r.Left := 0;
+    r.Right := m.ViewportW;
+  end;
+  InvalidatePart(r);
+end;
+
+function TTyCustomListView.OthersDraw: Boolean;
+var
+  render: procedure(P: TTyPainter; AIndex: Integer; const ACell: TRect;
+    const AStyle: TTyStyleSet; AStates: TTyStateSet) of object;
+begin
+  render := @RenderItem;   // through the VMT: the one this object runs
+  { CustomDrawActive asks IsCustomDrawn, which a class that overrides CustomDraw and its
+    siblings answers for them. The events that take part in the report view only, or with
+    OwnerDraw only, count wherever they are assigned. }
+  Result := not PaintedBy(@TTyCustomListView.Paint)
+    or (TMethod(render).Code <> Pointer(@TTyCustomListView.RenderItem))
+    or CustomDrawActive or Assigned(FOnDrawItem)
+    or Assigned(FOnCustomDrawSubItem) or Assigned(FOnAdvancedCustomDrawSubItem);
+end;
+
+procedure TTyCustomListView.LightItem(AIndex: Integer);
+var
+  whole: Boolean;
+begin
+  if AIndex = FHot then Exit;
+  whole := OthersDraw;
+  if not whole then RepaintItem(FHot);
+  FHot := AIndex;
+  if whole then Invalidate else RepaintItem(FHot);
+end;
+
+procedure TTyCustomListView.LightSection(AColumn: Integer);
+begin
+  if AColumn = FHeaderHot then Exit;
+  FHeaderHot := AColumn;
+  if OthersDraw then Invalidate else RepaintHeader;
+end;
+
+procedure TTyCustomListView.RepaintHeader;
+var
+  r: TRect;
+  m: TTyListMetrics;
+  edge: Integer;
+begin
+  if BatchActive then
+  begin
+    Invalidate;
+    Exit;
+  end;
+  m := CurrentMetrics;
+  r := Rect(0, 0, m.ViewportW, m.HeaderH);
+  edge := HeaderMarkEdge;
+  if edge > r.Bottom then Inc(r.Bottom, edge);
+  InvalidatePart(r);
+end;
+
+function TTyCustomListView.ImageOverhang(const M: TTyListMetrics): Integer;
+var
+  list: TCustomImageList;
+  edge, stEdge: Integer;
+begin
+  Result := 0;
+  if FViewStyle in [lvsIcon, lvsTile] then list := FLargeImages else list := FSmallImages;
+  if list <> nil then
+  begin
+    edge := TyImageDrawnEdge(list, M.IconPx, Dpi);
+    if (edge > M.IconPx) or (edge > M.CellH) then Result := edge;
+  end;
+  if FStateImages <> nil then
+  begin
+    stEdge := TyImageDrawnEdge(FStateImages, StateIconPx, Dpi);
+    { beside a large icon it stands on the icon's foot, not in the middle of the cell }
+    if (stEdge > StateIconPx) or (stEdge > M.CellH)
+       or ((FViewStyle = lvsIcon) and (stEdge > M.IconPx)) then
+      Result := Max(Result, stEdge);
+  end;
+end;
+
+function TTyCustomListView.ItemShows(P: TTyPainter; const M: TTyListMetrics; AOverhang: Integer;
+  const ACell: TRect): Boolean;
+var
+  r: TRect;
+begin
+  r := ACell;
+  InflateRect(r, AOverhang, AOverhang);
+  { a row's icon and text begin at the header's first column, and in a narrow one its images
+    stand further right than the row itself is wide }
+  if FViewStyle = lvsReport then
+  begin
+    r.Left := 0;
+    r.Right := M.ViewportW;
+  end;
+  Result := P.Shows(r);
+end;
+
 { Grouped item region: the visible group range, then per group its header band and its
   on-screen items. Every cell rect comes from TyListGroupItemRect (single geometry source);
   RenderItem is reused unchanged. }
 procedure TTyCustomListView.RenderGrouped(P: TTyPainter; const M: TTyListMetrics);
 var
-  gFirst, gLast, g, iFirst, iLast, i, pos, item: Integer;
+  gFirst, gLast, g, iFirst, iLast, i, pos, item, over: Integer;
   cell: TRect;
   states: TTyStateSet;
   rowStyle: TTyStyleSet;
 begin
   if not TyListGroupVisibleRange(FGroupMap, M, FOffsetY, gFirst, gLast) then Exit;
+  over := ImageOverhang(M);
   for g := gFirst to gLast do
   begin
     if FGroupMap.Groups[g].HasHeader then
@@ -5060,9 +5239,10 @@ begin
       item := DisplayToItem(pos);             { display pos -> item index }
       if item < 0 then Continue;
       cell := TyListGroupItemRect(FGroupMap, g, i, M, GroupHeaderHeightPx, FOffsetX, FOffsetY);
+      if not ItemShows(P, M, over, cell) then Continue;
       states := StatesFor(item);
       if FCollecting then
-        CollectPost(item, cell, states)   // #412: painted after the layer, with its handlers
+        CollectPost(P, item, cell, states)   // #412: painted after the layer, with its handlers
       else
       begin
         rowStyle := PartStyle('TyListViewItem', '', states);
@@ -5198,8 +5378,11 @@ begin
   if AItem < 0 then ;
 end;
 
-procedure TTyCustomListView.CollectPost(AItem: Integer; const ACell: TRect;
+procedure TTyCustomListView.CollectPost(P: TTyPainter; AItem: Integer; const ACell: TRect;
   const AStates: TTyStateSet);
+var
+  c: Integer;
+  r: TRect;
 begin
   if FPostCount = Length(FPost) then
     SetLength(FPost, FPostCount + 32);
@@ -5210,6 +5393,18 @@ begin
   FPost[FPostCount].Owner := OwnerDrawsRows;
   FPost[FPostCount].Tweak := Default(TTyListDrawTweak);
   FPost[FPostCount].Cols := nil;
+  FPost[FPostCount].Shown := nil;
+  if (FViewStyle = lvsReport)
+     and (IsCustomDrawn(dtSubItem, cdPrePaint) or IsCustomDrawn(dtSubItem, cdPostPaint)) then
+  begin
+    { asked here: the painter that knows is gone when the handlers run }
+    SetLength(FPost[FPostCount].Shown, FHeader.Columns.Count);
+    for c := 0 to High(FPost[FPostCount].Shown) do
+    begin
+      r := ColumnCellRect(c, ACell);
+      FPost[FPostCount].Shown[c] := (r.Right > r.Left) and (r.Bottom > r.Top) and P.Shows(r);
+    end;
+  end;
   Inc(FPostCount);
 end;
 
@@ -5513,8 +5708,8 @@ begin
         { Column 0 is the item's, as in VCL; the sub items are the columns after it. }
         for c := 1 to nCols - 1 do
         begin
+          if not FPost[i].Shown[c] then Continue;
           r := ColumnCellRect(c, FPost[i].Cell);
-          if (r.Right <= r.Left) or (r.Bottom <= r.Top) then Continue;
           BeginCall(r);
           try
             SeedCanvas(ACanvas, stItem, bgItem);
@@ -5587,8 +5782,8 @@ begin
           for c := 1 to nCols - 1 do
           begin
             if (c < Length(FPost[i].Cols)) and FPost[i].Cols[c].Skip then Continue;
+            if not FPost[i].Shown[c] then Continue;
             r := ColumnCellRect(c, FPost[i].Cell);
-            if (r.Right <= r.Left) or (r.Bottom <= r.Top) then Continue;
             BeginCall(r);
             try
               st := PartStyle('TyListViewItem', '', FPost[i].States);
@@ -5637,7 +5832,11 @@ begin
     savedFont.Free;
     savedBrush.Free;
     savedPen.Free;
-    for i := 0 to FPostCount - 1 do FPost[i].Cols := nil;
+    for i := 0 to FPostCount - 1 do
+    begin
+      FPost[i].Cols := nil;
+      FPost[i].Shown := nil;
+    end;
     FPostCount := 0;
     FPaintOrigin := Point(0, 0);
     FPaintSize := Point(0, 0);
@@ -5716,7 +5915,7 @@ var
   P: TTyPainter;
   S, rowStyle: TTyStyleSet;
   m: TTyListMetrics;
-  cnt, first, last, pos, item, w, h: Integer;
+  cnt, first, last, pos, item, w, h, over: Integer;
   cell, clientBox, saved: TRect;
   states: TTyStateSet;
   collect, readBack, behind: Boolean;
@@ -5737,7 +5936,7 @@ begin
     { The painter's alignment lever: it resolves every alignment passed below from a
       reading-order one to a physical one, which is what moves the TEXT inside the boxes.
       The boxes themselves are moved by the axis and the metrics' own direction flag. }
-    P.BeginPaint(ACanvas, ARect, APPI, RtlLayout);
+    P.BeginPaintShown(ACanvas, ARect, APPI, RtlLayout);   // #654: only what shows
     w := ARect.Right - ARect.Left;
     h := ARect.Bottom - ARect.Top;
     clientBox := Rect(0, 0, w, h);
@@ -5749,21 +5948,24 @@ begin
 
     { Clip the item region (below the header, inside the scrollbars). }
     saved := P.Bitmap.ClipRect;
-    P.Bitmap.ClipRect := P.Dev(Rect(0, m.HeaderH, m.ViewportW, m.ViewportH));   // layer px (#83)
+    P.Bitmap.ClipRect := TRect.Intersect(saved,
+      P.Dev(Rect(0, m.HeaderH, m.ViewportW, m.ViewportH)));   // layer px (#83)
 
     if UseGroupedLayout then
       RenderGrouped(P, m)
     else
     begin
+      over := ImageOverhang(m);
       if TyListVisibleRange(cnt, m, FOffsetX, FOffsetY, first, last) then
         for pos := first to last do
         begin
           item := DisplayToItem(pos);   { display pos -> item index }
           if item < 0 then Continue;
           cell := TyListItemRect(pos, cnt, m, FOffsetX, FOffsetY);
+          if not ItemShows(P, m, over, cell) then Continue;
           states := StatesFor(item);
           if collect then
-            CollectPost(item, cell, states)
+            CollectPost(P, item, cell, states)
           else
           begin
             rowStyle := PartStyle('TyListViewItem', '', states);
@@ -6330,25 +6532,13 @@ begin
       newHot := FHeader.Columns.ColumnFromPosition(X, ColumnAxis)
     else
       newHot := -1;
-    if newHot <> FHeaderHot then
-    begin
-      FHeaderHot := newHot;
-      Invalidate;
-    end;
+    LightSection(newHot);
   end;
 
   UpdateHoverCursor(X, Y);
 
-  if FHotTrack then
-  begin
-    { #165: GetItemAt, which knows the group layout -- the flat hit test lit the wrong row there. }
-    newHot := GetItemAt(X, Y);
-    if newHot <> FHot then
-    begin
-      FHot := newHot;
-      Invalidate;
-    end;
-  end;
+  { #165: GetItemAt, which knows the group layout -- the flat hit test lit the wrong row there. }
+  if FHotTrack then LightItem(GetItemAt(X, Y));
   {$IF LCL_FULLVERSION < 4000000}
   { #414: each item has its own hint (CMHintShow), and LCL 4 asks again by itself when the
     pointer leaves the cell the last answer named. Before 4.0 it asks again only on reaching
@@ -6469,16 +6659,8 @@ begin
   { 只是起倒计时，不当场隐藏：指针从正文挪到条上时这里也会走一趟。 }
   NoteHostHover(False);
   SetDividerCursor(False);
-  if FHeaderHot <> -1 then
-  begin
-    FHeaderHot := -1;
-    Invalidate;
-  end;
-  if FHot <> -1 then
-  begin
-    FHot := -1;
-    Invalidate;
-  end;
+  LightSection(-1);
+  LightItem(-1);
 end;
 
 procedure TTyCustomListView.DblClick;
