@@ -333,11 +333,14 @@ procedure TyGlyphTextBegin;
 procedure TyGlyphTextEnd;
 
 { BGRA's Draw, compositing over what is already on the canvas. AOpaque ignores
-  the bitmap's alpha. Neither draw may clear pixels outside the bitmap. }
+  the bitmap's alpha. Neither draw may clear pixels outside the bitmap.
+  On Win32 a bitmap laid over the canvas at its own size goes the way of a painter's layer
+  (TyDrawLayer), which gives the same pixels: BGRA's way makes two bitmaps for it each time, a
+  tenth of a millisecond for an icon (#652). }
 procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
-  AX, AY: Integer; AOpaque: Boolean); overload; inline;
+  AX, AY: Integer; AOpaque: Boolean); overload;
 procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
-  const ADst: TRect; AOpaque: Boolean); overload; inline;
+  const ADst: TRect; AOpaque: Boolean); overload;
 
 { What a TTyPainter draws on, and the way between it and the canvas (#626). On Win32 the layer's
   memory is kept from paint to paint and no system object is made for one (tyControls.Win32Layer);
@@ -1070,6 +1073,10 @@ begin
   {$IFDEF LCLGTK3}
   TyGtk3DrawBitmap(ACanvas, ABitmap, AX, AY, AOpaque);
   {$ELSE}
+  {$IFDEF LCLWin32}
+  if not AOpaque and TyWin32DrawLayer(ACanvas, ABitmap, Rect(0, 0, ABitmap.Width, ABitmap.Height),
+    AX, AY) then Exit;
+  {$ENDIF}
   ABitmap.Draw(ACanvas, AX, AY, AOpaque);
   {$ENDIF}
 end;
@@ -1080,6 +1087,12 @@ begin
   {$IFDEF LCLGTK3}
   TyGtk3DrawBitmap(ACanvas, ABitmap, ADst, AOpaque);
   {$ELSE}
+  {$IFDEF LCLWin32}
+  if not AOpaque and (ADst.Right - ADst.Left = ABitmap.Width)
+     and (ADst.Bottom - ADst.Top = ABitmap.Height)
+     and TyWin32DrawLayer(ACanvas, ABitmap, Rect(0, 0, ABitmap.Width, ABitmap.Height),
+       ADst.Left, ADst.Top) then Exit;
+  {$ENDIF}
   ABitmap.Draw(ACanvas, ADst, AOpaque);
   {$ENDIF}
 end;

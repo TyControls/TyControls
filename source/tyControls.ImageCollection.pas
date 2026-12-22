@@ -419,7 +419,8 @@ type
         Name: string;
         Size: Integer;
         Color: TTyColor;
-        Source: Integer;    // ResolveSource's answer: 1 = a tinted collection image, 2 = a font glyph
+        Source: Integer;    // ResolveSource's answer: 1 = a tinted collection image, 2 = a font glyph;
+                            // + cDimmed: that picture dimmed for a disabled host (#652)
         Tick: Int64;
       end;
   private
@@ -517,6 +518,11 @@ type
     { The colour a font glyph is drawn in for a host that passes AInk: GlyphColor when it
       names one, else the host's ink, else opaque black. }
     function GlyphInk(AInk: TTyColor): TTyColor;
+    { A kept picture, or nil; and the place a new one is kept at, where the list owns it. }
+    function FindGlyph(ASource: Integer; const AName: string; ASizePx: Integer;
+      AColor: TTyColor): TBGRABitmap;
+    procedure KeepGlyph(ABmp: TBGRABitmap; ASource: Integer; const AName: string;
+      ASizePx: Integer; AColor: TTyColor);
     { The font glyph (ASource = 2) or the tinted collection image (ASource = 1) AName at
       ASizePx in AColor, from the glyph cache. Borrowed. }
     function CachedGlyph(ASource: Integer; const AName: string; ASizePx: Integer;
@@ -602,6 +608,10 @@ type
         * any other item faded to DisabledOpacity, and grey with DisabledGrayscale
           (TyDisableBitmap). }
     function RenderDisabledIndex(AIndex, ASizePx: Integer;
+      AInk: TTyColor = TyGlyphColorDefault): TBGRABitmap;
+    { The same picture BORROWED, as CachedIndex lends an enabled one: it is the list's (or the
+      collection's) own, good until the next call, and must not be changed. }
+    function CachedDisabledIndex(AIndex, ASizePx: Integer;
       AInk: TTyColor = TyGlyphColorDefault): TBGRABitmap;
     { Paint item AIndex onto ACanvas at (AX, AY) at the list's DefaultSize.
 
@@ -1847,11 +1857,13 @@ begin
   if TyAlphaOf(AInk) < 255 then TyFadeBitmapAlpha(ABmp, TyAlphaOf(AInk));
 end;
 
-function TTyCustomVirtualImageList.CachedGlyph(ASource: Integer; const AName: string;
+const
+  cDimmed = 8;   { see TGlyphSlot.Source }
+
+function TTyCustomVirtualImageList.FindGlyph(ASource: Integer; const AName: string;
   ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
 var
-  i, slot: Integer;
-  src: TBGRABitmap;
+  i: Integer;
 begin
   { The sources' ChangeStamps are part of the key: editing the font's Glyphs or swapping its
     file, or new pixels for a tinted image, changes what a name draws, and a cache that ignored
@@ -1874,16 +1886,14 @@ begin
       FGlyphCache[i].Tick := FGlyphCacheTick;
       Exit(FGlyphCache[i].Bmp);
     end;
-  { Rendered before a slot is touched, so a render that raises leaves the cache as it was. }
-  if ASource = 1 then
-  begin
-    src := FCollection.GetCachedBitmap(AName, ASizePx);   // borrowed
-    if src = nil then Exit(nil);
-    Result := src.Duplicate as TBGRABitmap;
-    TintAsMask(Result, AColor);
-  end
-  else
-    Result := FIconFont.RenderGlyph(AName, ASizePx, AColor);
+  Result := nil;
+end;
+
+procedure TTyCustomVirtualImageList.KeepGlyph(ABmp: TBGRABitmap; ASource: Integer;
+  const AName: string; ASizePx: Integer; AColor: TTyColor);
+var
+  i, slot: Integer;
+begin
   if FGlyphCacheCount < TyGlyphCacheCapacity then
   begin
     if FGlyphCacheCount = Length(FGlyphCache) then
@@ -1898,12 +1908,32 @@ begin
       if FGlyphCache[i].Tick < FGlyphCache[slot].Tick then slot := i;
     FGlyphCache[slot].Bmp.Free;
   end;
-  FGlyphCache[slot].Bmp := Result;
+  FGlyphCache[slot].Bmp := ABmp;
   FGlyphCache[slot].Name := AName;
   FGlyphCache[slot].Size := ASizePx;
   FGlyphCache[slot].Color := AColor;
   FGlyphCache[slot].Source := ASource;
   FGlyphCache[slot].Tick := FGlyphCacheTick;
+end;
+
+function TTyCustomVirtualImageList.CachedGlyph(ASource: Integer; const AName: string;
+  ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+var
+  src: TBGRABitmap;
+begin
+  Result := FindGlyph(ASource, AName, ASizePx, AColor);
+  if Result <> nil then Exit;
+  { Rendered before a slot is touched, so a render that raises leaves the cache as it was. }
+  if ASource = 1 then
+  begin
+    src := FCollection.GetCachedBitmap(AName, ASizePx);   // borrowed
+    if src = nil then Exit(nil);
+    Result := src.Duplicate as TBGRABitmap;
+    TintAsMask(Result, AColor);
+  end
+  else
+    Result := FIconFont.RenderGlyph(AName, ASizePx, AColor);
+  KeepGlyph(Result, ASource, AName, ASizePx, AColor);
 end;
 
 procedure TTyCustomVirtualImageList.SetCollection(AValue: TTyCustomImageCollection);
@@ -2033,6 +2063,7 @@ end;
 
 procedure TTyCustomVirtualImageList.DisabledLookChanged;
 begin
+  DropGlyphCache;   // the dimmed ones
   { The baked rasters are the ENABLED pictures (an LCL control fades them itself), so there is
     nothing to re-bake: the hosts that draw a disabled image are told to repaint. }
   if ([csLoading, csDestroying] * ComponentState) <> [] then Exit;
@@ -2196,31 +2227,41 @@ begin
   if SourceOfName(Result) = 0 then Result := '';
 end;
 
-function TTyCustomVirtualImageList.RenderDisabledIndex(AIndex, ASizePx: Integer;
+function TTyCustomVirtualImageList.CachedDisabledIndex(AIndex, ASizePx: Integer;
   AInk: TTyColor): TBGRABitmap;
 var
   nm: string;
   src: Integer;
   bmp: TBGRABitmap;
 begin
-  Result := nil;
   if ASizePx < 1 then ASizePx := 1;
   { The pair first: authored disabled art, drawn as it is. }
   nm := DisabledNameOf(AIndex);
   if nm <> '' then
   begin
-    bmp := CachedByName(SourceOfName(nm), nm, ASizePx, AInk);   // borrowed
-    if bmp <> nil then Exit(bmp.Duplicate as TBGRABitmap);
+    Result := CachedByName(SourceOfName(nm), nm, ASizePx, AInk);
+    if Result <> nil then Exit;
   end;
+  Result := nil;
   src := ResolveSource(AIndex, nm);
   if src = 0 then Exit;
-  bmp := CachedByName(src, nm, ASizePx, AInk);   // borrowed: the copy below is ours to change
-  if bmp = nil then Exit;
-  Result := bmp.Duplicate as TBGRABitmap;
+  bmp := CachedByName(src, nm, ASizePx, AInk);
   { Drawn in the host's ink: that is a disabled row's ink already, faded or greyed by the
     theme as the text beside it is. }
-  if SourceTakesInk(src, AInk) then Exit;
+  if (bmp = nil) or SourceTakesInk(src, AInk) then Exit(bmp);
+  { The ink that does not reach the picture is not part of its key: one dimmed copy serves all. }
+  Result := FindGlyph(src + cDimmed, nm, ASizePx, FGlyphColor);
+  if Result <> nil then Exit;
+  Result := bmp.Duplicate as TBGRABitmap;
   TyDisableBitmap(Result, FDisabledOpacity, FDisabledGrayscale);
+  KeepGlyph(Result, src + cDimmed, nm, ASizePx, FGlyphColor);
+end;
+
+function TTyCustomVirtualImageList.RenderDisabledIndex(AIndex, ASizePx: Integer;
+  AInk: TTyColor): TBGRABitmap;
+begin
+  Result := CachedDisabledIndex(AIndex, ASizePx, AInk);
+  if Result <> nil then Result := Result.Duplicate as TBGRABitmap;
 end;
 
 function TTyCustomVirtualImageList.GetDefaultSize: Integer;
@@ -2535,28 +2576,20 @@ end;
 procedure TTyCustomVirtualImageList.DrawIndex(ACanvas: TCanvas; AIndex, AX, AY, ASizePx: Integer;
   AGhosted: Boolean; AInk: TTyColor);
 var
-  bmp, dim: TBGRABitmap;
+  bmp: TBGRABitmap;
 begin
   if ACanvas = nil then Exit;
   if ASizePx < 1 then ASizePx := 1;
-  if not AGhosted then
-  begin
-    // Borrowed, so nothing to free. nil means "nothing to draw" (no Collection / bad
-    // index / missing name) — where we previously blitted a fully transparent square,
-    // which was a visual no-op anyway. The False keeps the icon's alpha.
+  { Borrowed, so nothing to free. nil means "nothing to draw" (no Collection / bad index /
+    missing name) -- where we previously blitted a fully transparent square, which was a visual
+    no-op anyway. Ghosted, it is the disabled picture (#421): the pair, or a copy faded /
+    greyed; a glyph drawn in the host's ink is not dimmed as well: see the declaration.
+    The False keeps the icon's alpha. }
+  if AGhosted then
+    bmp := CachedDisabledIndex(AIndex, ASizePx, AInk)
+  else
     bmp := CachedIndex(AIndex, ASizePx, AInk);
-    if bmp <> nil then TyDrawBitmap(ACanvas, bmp, AX, AY, False);
-    Exit;
-  end;
-  { The disabled picture (#421): the pair, or a copy faded / greyed -- never the SHARED cached
-    bitmap dimmed in place, which would ghost the icon everywhere it is drawn from then on. A
-    glyph drawn in the host's ink is not dimmed as well: see the declaration. }
-  dim := RenderDisabledIndex(AIndex, ASizePx, AInk);
-  try
-    if dim <> nil then TyDrawBitmap(ACanvas, dim, AX, AY, False);
-  finally
-    dim.Free;
-  end;
+  if bmp <> nil then TyDrawBitmap(ACanvas, bmp, AX, AY, False);
 end;
 
 initialization

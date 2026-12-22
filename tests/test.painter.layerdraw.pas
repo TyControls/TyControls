@@ -34,6 +34,8 @@ type
     procedure TestAScaledCanvasIsDrawnTheUsualWay;
     procedure TestALayerTheCallerKeepsIsNotChanged;
     procedure TestABitmapSharedWithAnotherIsDrawnOnItsOwnCopy;
+    procedure TestASmallBitmapGoesTheSameWay;
+    procedure TestAStretchedOrOpaqueBitmapIsDrawnByBGRA;
   end;
 
 implementation
@@ -523,6 +525,98 @@ begin
     second.Free;
     usual.Free;
     untouched.Free;
+  end;
+end;
+
+{ #652: an icon is a bitmap like a layer }
+procedure TTyLayerDrawTest.TestASmallBitmapGoesTheSameWay;
+var
+  usual, straight: TBitmap;
+  icon: TBGRABitmap;
+  k, way: Integer;
+  {$IFDEF LCLWin32}before: Integer;{$ENDIF}
+begin
+  for k := 0 to 2 do
+    for way := 0 to 1 do
+    begin
+      usual := MakeGround(60, 40, pf24bit);
+      straight := MakeGround(60, 40, pf24bit);
+      icon := MakeLayer(16, 16, k);
+      try
+        icon.Draw(usual.Canvas, 21, 13, False);
+        {$IFDEF LCLWin32}
+        before := TyWin32LayerDraws;
+        {$ENDIF}
+        if way = 0 then
+          TyDrawBitmap(straight.Canvas, icon, 21, 13, False)
+        else
+          TyDrawBitmap(straight.Canvas, icon, Rect(21, 13, 37, 29), False);
+        {$IFDEF LCLWin32}
+        AssertEquals(Format('kind %d, way %d: went straight', [k, way]), before + 1, TyWin32LayerDraws);
+        {$ENDIF}
+        AssertEquals(Format('kind %d, way %d: pixels that differ from BGRA''s Draw', [k, way]), 0,
+          Differences(usual, straight));
+      finally
+        icon.Free;
+        usual.Free;
+        straight.Free;
+      end;
+    end;
+end;
+
+procedure TTyLayerDrawTest.TestAStretchedOrOpaqueBitmapIsDrawnByBGRA;
+var
+  usual, straight: TBitmap;
+  icon: TBGRABitmap;
+  way: Integer;
+  R: TRect;
+  {$IFDEF LCLWin32}before: Integer;{$ENDIF}
+begin
+  for way := 0 to 4 do
+  begin
+    usual := MakeGround(60, 40, pf24bit);
+    straight := MakeGround(60, 40, pf24bit);
+    icon := MakeLayer(16, 16, 2);
+    try
+      case way of
+        2: R := Rect(5, 5, 37, 21);     { wider }
+        3: R := Rect(5, 5, 21, 30);     { taller }
+      else
+        R := Rect(5, 5, 21, 21);
+      end;
+      {$IFDEF LCLWin32}
+      before := TyWin32LayerDraws;
+      {$ENDIF}
+      case way of
+        0: begin
+             icon.Draw(usual.Canvas, 5, 5, True);
+             TyDrawBitmap(straight.Canvas, icon, 5, 5, True);
+           end;
+        1: begin
+             icon.Draw(usual.Canvas, R, True);
+             TyDrawBitmap(straight.Canvas, icon, R, True);
+           end;
+        2, 3: begin
+             icon.Draw(usual.Canvas, R, False);
+             TyDrawBitmap(straight.Canvas, icon, R, False);
+           end;
+        4: begin
+             usual.Canvas.CopyMode := cmSrcInvert;
+             straight.Canvas.CopyMode := cmSrcInvert;
+             icon.Draw(usual.Canvas, 5, 5, False);
+             TyDrawBitmap(straight.Canvas, icon, 5, 5, False);
+           end;
+      end;
+      {$IFDEF LCLWin32}
+      AssertEquals(Format('way %d: not straight', [way]), before, TyWin32LayerDraws);
+      {$ENDIF}
+      AssertEquals(Format('way %d: pixels that differ from BGRA''s Draw', [way]), 0,
+        Differences(usual, straight));
+    finally
+      icon.Free;
+      usual.Free;
+      straight.Free;
+    end;
   end;
 end;
 

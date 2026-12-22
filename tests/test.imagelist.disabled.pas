@@ -32,6 +32,10 @@ type
     procedure TestADisabledMenuRowUsesItsPair;
     procedure TestADisabledTabUsesItsPair;
     procedure TestADisabledComboUsesItsPair;
+    procedure TestTheDimmedPictureIsKept;
+    procedure TestTheKeptPictureFollowsWhatItShows;
+    procedure TestAPictureThatNeedsNoDimmingIsLent;
+    procedure TestAPictureInTheListsOwnColourIsKeptBesideItsDimmedOne;
   end;
 
 implementation
@@ -618,6 +622,117 @@ begin
   finally
     can.Free;
     combo.Free;
+    FreeList(list);
+  end;
+end;
+
+{ ---- #652: a disabled picture is made once --------------------------------------------------- }
+
+procedure TVirtualImageListDisabledLookTest.TestTheDimmedPictureIsKept;
+var
+  list: TTyVirtualImageList;
+  a, own: TBGRABitmap;
+begin
+  list := MakeList(['sq', 'other'], RED, []);
+  own := nil;
+  try
+    a := list.CachedDisabledIndex(0, 16);
+    AssertEquals('dimmed', TyGhostedAlpha, Centre(a).alpha);
+    AssertTrue('and not made again', a = list.CachedDisabledIndex(0, 16));
+    AssertTrue('whatever the host''s ink, which a picture does not take',
+      a = list.CachedDisabledIndex(0, 16, TTyColor($FF112233)));
+    AssertTrue('another size is another picture', a <> list.CachedDisabledIndex(0, 20));
+    AssertEquals('of that size', 20, list.CachedDisabledIndex(0, 20).Width);
+    AssertTrue('another image too', a <> list.CachedDisabledIndex(1, 16));
+    AssertEquals('the enabled one is not dimmed', 255, Centre(list.CachedIndex(0, 16)).alpha);
+    AssertTrue('nothing for an index out of range', list.CachedDisabledIndex(9, 16) = nil);
+
+    { what RenderDisabledIndex gives is the caller's: changing it changes nothing else }
+    own := list.RenderDisabledIndex(0, 16);
+    AssertTrue('a copy', own <> list.CachedDisabledIndex(0, 16));
+    own.Fill(BLUE);
+    AssertEquals('the kept one is as it was', TyGhostedAlpha,
+      Centre(list.CachedDisabledIndex(0, 16)).alpha);
+  finally
+    own.Free;
+    FreeList(list);
+  end;
+end;
+
+procedure TVirtualImageListDisabledLookTest.TestTheKeptPictureFollowsWhatItShows;
+var
+  list: TTyVirtualImageList;
+  m: TBGRABitmap;
+begin
+  list := MakeList(['sq', 'other'], RED, ['sq_off']);
+  try
+    AssertEquals(TyGhostedAlpha, Centre(list.CachedDisabledIndex(0, 16)).alpha);
+    list.DisabledOpacity := 200;
+    AssertEquals('the opacity', 200, Centre(list.CachedDisabledIndex(0, 16)).alpha);
+    AssertEquals('its colour', 200, Centre(list.CachedDisabledIndex(0, 16)).red);
+    list.DisabledGrayscale := True;
+    AssertEquals('grey', RED_LUMA, Centre(list.CachedDisabledIndex(0, 16)).red);
+    list.DisabledSuffix := '_off';
+    AssertEquals('the pair', 220, Centre(list.CachedDisabledIndex(0, 16)).blue);
+    AssertEquals('as it is', 255, Centre(list.CachedDisabledIndex(0, 16)).alpha);
+    list.DisabledSuffix := '';
+    list.DisabledGrayscale := False;
+    AssertEquals('and back', 200, Centre(list.CachedDisabledIndex(0, 16)).red);
+
+    { new pixels under the same name }
+    m := TBGRABitmap.Create(32, 32, BGRA(10, 150, 20));
+    try
+      TTyImageCollection(list.Collection).AddBitmap('sq', m);
+    finally
+      m.Free;
+    end;
+    AssertEquals('the new picture', 150, Centre(list.CachedDisabledIndex(0, 16)).green);
+
+    { the index names another picture }
+    list.Names.Exchange(0, 1);
+    AssertEquals('the other one', 200, Centre(list.CachedDisabledIndex(0, 16)).red);
+  finally
+    FreeList(list);
+  end;
+end;
+
+procedure TVirtualImageListDisabledLookTest.TestAPictureThatNeedsNoDimmingIsLent;
+var
+  list: TTyVirtualImageList;
+begin
+  { paired art, and a picture in the host's ink, are drawn as they are: no copy is made }
+  list := MakeList(['sq'], RED, ['sq_off']);
+  try
+    list.DisabledSuffix := '_off';
+    AssertTrue('the pair is the collection''s own',
+      list.CachedDisabledIndex(0, 16) = list.Collection.GetCachedBitmap('sq_off', 16));
+    list.DisabledSuffix := '';
+    list.TintImages := True;
+    AssertTrue('in the host''s ink it is the enabled one in that ink',
+      list.CachedDisabledIndex(0, 16, TTyColor($FF112233)) = list.CachedIndex(0, 16, TTyColor($FF112233)));
+  finally
+    FreeList(list);
+  end;
+end;
+
+procedure TVirtualImageListDisabledLookTest.TestAPictureInTheListsOwnColourIsKeptBesideItsDimmedOne;
+var
+  list: TTyVirtualImageList;
+  pass: Integer;
+begin
+  { both are the list's own then, of one name, size and colour }
+  list := MakeList(['sq'], RED, []);
+  try
+    list.TintImages := True;
+    list.GlyphColor := TyRGBA(10, 170, 20, 255);
+    for pass := 1 to 2 do
+    begin
+      AssertEquals('enabled', 255, Centre(list.CachedIndex(0, 16)).alpha);
+      AssertEquals('in the list''s colour', 170, Centre(list.CachedIndex(0, 16)).green);
+      AssertEquals('disabled', TyGhostedAlpha, Centre(list.CachedDisabledIndex(0, 16)).alpha);
+      AssertEquals('in it too', 170, Centre(list.CachedDisabledIndex(0, 16)).green);
+    end;
+  finally
     FreeList(list);
   end;
 end;

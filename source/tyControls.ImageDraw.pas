@@ -449,23 +449,20 @@ begin
   Result.cy := AList.HeightForPPI[w96, APPI];
 end;
 
-{ The Ty branch of both draw entry points. Returns the bitmap to blit; ADim is a bitmap the
-  caller must free (nil when the borrowed one is used directly). CachedIndex hands back the
-  collection's OWN cache entry -- borrowed -- so fading it in place would ghost that icon in
-  every control that draws it. Ghosted, the picture is the LIST's disabled one (#421:
-  RenderDisabledIndex -- its paired picture, or a faded / greyed copy as its DisabledOpacity
-  and DisabledGrayscale say), always an owned copy. A glyph drawn in AInk comes from the list
-  in that colour and is not ghosted on top of it. }
+{ The Ty branch of both draw entry points: the bitmap to blit, or nil for nothing to draw.
+  BORROWED: it is the list's or the collection's OWN cache entry, so fading it in place would
+  ghost that icon in every control that draws it. Ghosted, the picture is the LIST's disabled
+  one (#421: CachedDisabledIndex -- its paired picture, or a faded / greyed copy as its
+  DisabledOpacity and DisabledGrayscale say). A glyph drawn in AInk comes from the list in that
+  colour and is not ghosted on top of it. }
 function TyTakeVectorBitmap(AList: TTyCustomVirtualImageList; AIndex, ASizePx: Integer;
-  AGhosted: Boolean; AInk: TTyColor; out ADim: TBGRABitmap): TBGRABitmap;
+  AGhosted: Boolean; AInk: TTyColor): TBGRABitmap;
 begin
-  ADim := nil;
-  Result := nil;
-  if (AIndex < 0) or (AIndex >= AList.Names.Count) then Exit;
-  if not AGhosted then
-    Exit(AList.CachedIndex(AIndex, ASizePx, AInk));   { borrowed; nil = nothing to draw }
-  ADim := AList.RenderDisabledIndex(AIndex, ASizePx, AInk);   { owned; nil = nothing to draw }
-  Result := ADim;
+  if (AIndex < 0) or (AIndex >= AList.Names.Count) then Exit(nil);
+  if AGhosted then
+    Result := AList.CachedDisabledIndex(AIndex, ASizePx, AInk)
+  else
+    Result := AList.CachedIndex(AIndex, ASizePx, AInk);
 end;
 
 { Item AIndex of a foreign list for a layer or canvas at AScale -- BORROWED, kept by the cache
@@ -488,7 +485,7 @@ end;
 procedure TyDrawImage(ACanvas: TCanvas; AList: TCustomImageList; AIndex: Integer;
   AX, AY, ASizePx, APPI: Integer; AGhosted: Boolean; AInk: TTyColor);
 var
-  bmp, dim: TBGRABitmap;
+  bmp: TBGRABitmap;
   res: TScaledImageListResolution;
   w96, lw, lh: Integer;
   sc: TTyCanvasScale;
@@ -504,11 +501,10 @@ begin
   sc := TyCanvasDeviceScale(ACanvas);
   if sc.Scale > 1 then
   begin
-    dim := nil;
     if AList is TTyCustomVirtualImageList then
     begin
       bmp := TyTakeVectorBitmap(TTyCustomVirtualImageList(AList), AIndex, ASizePx * sc.Scale,
-        AGhosted, AInk, dim);
+        AGhosted, AInk);
       lw := ASizePx;
       lh := ASizePx;
     end
@@ -516,29 +512,18 @@ begin
     begin
       bmp := ForeignScaled(AList, AIndex, ASizePx, APPI, sc.Scale, AGhosted, lw, lh);   // borrowed
     end;
-    try
-      if bmp <> nil then
-        PutOnCanvas(ACanvas, bmp, Rect(AX + (ASizePx - lw) div 2, AY + (ASizePx - lh) div 2,
-          AX + (ASizePx - lw) div 2 + lw, AY + (ASizePx - lh) div 2 + lh), sc);
-    finally
-      dim.Free;
-    end;
+    if bmp <> nil then
+      PutOnCanvas(ACanvas, bmp, Rect(AX + (ASizePx - lw) div 2, AY + (ASizePx - lh) div 2,
+        AX + (ASizePx - lw) div 2 + lw, AY + (ASizePx - lh) div 2 + lh), sc);
     Exit;
   end;
 
   if AList is TTyCustomVirtualImageList then
   begin
-    dim := nil;
-    try
-      bmp := TyTakeVectorBitmap(TTyCustomVirtualImageList(AList), AIndex, ASizePx, AGhosted,
-        AInk, dim);
-      if bmp = nil then Exit;
-      { The square is already ASizePx (RenderMaster centres the aspect-preserved master in it),
-        so no second centring. False = blend with alpha, do not paint opaque. }
-      TyDrawBitmap(ACanvas, bmp, AX, AY, False);
-    finally
-      dim.Free;
-    end;
+    bmp := TyTakeVectorBitmap(TTyCustomVirtualImageList(AList), AIndex, ASizePx, AGhosted, AInk);
+    { The square is already ASizePx (RenderMaster centres the aspect-preserved master in it),
+      so no second centring. False = blend with alpha, do not paint opaque. }
+    if bmp <> nil then TyDrawBitmap(ACanvas, bmp, AX, AY, False);
     Exit;
   end;
 
@@ -561,7 +546,7 @@ end;
 function TyPutImage(ADest: TBGRABitmap; AList: TCustomImageList; AIndex: Integer;
   AX, AY, ASizePx: Integer; AGhosted: Boolean; AInk: TTyColor): Boolean;
 var
-  bmp, dim: TBGRABitmap;
+  bmp: TBGRABitmap;
 begin
   { True = nothing left for the post-EndPaint pass. The ONLY False is a baked list. ADest is
     nil after EndPaint (the layer bitmap is gone), so a call made too late reports True and
@@ -570,21 +555,14 @@ begin
   if (ADest = nil) or (AList = nil) or (AIndex < 0) or (ASizePx < 1) then Exit;
   if not (AList is TTyCustomVirtualImageList) then Exit(False);
 
-  dim := nil;
-  try
-    bmp := TyTakeVectorBitmap(TTyCustomVirtualImageList(AList), AIndex, ASizePx, AGhosted,
-      AInk, dim);
-    if bmp = nil then Exit;
-    ADest.PutImage(AX, AY, bmp, dmDrawWithTransparency);
-  finally
-    dim.Free;
-  end;
+  bmp := TyTakeVectorBitmap(TTyCustomVirtualImageList(AList), AIndex, ASizePx, AGhosted, AInk);
+  if bmp <> nil then ADest.PutImage(AX, AY, bmp, dmDrawWithTransparency);
 end;
 
 procedure TyBlitImage(ADest: TBGRABitmap; AList: TCustomImageList; AIndex: Integer;
   AX, AY, ASizePx, APPI: Integer; AGhosted: Boolean; AInk: TTyColor);
 var
-  bmp, dim, wrap: TBGRABitmap;
+  bmp, wrap: TBGRABitmap;
   res: TScaledImageListResolution;
   tmp: TBitmap;
   w96: Integer;
@@ -605,15 +583,8 @@ begin
 
   if AList is TTyCustomVirtualImageList then
   begin
-    dim := nil;
-    try
-      bmp := TyTakeVectorBitmap(TTyCustomVirtualImageList(AList), AIndex, ASizePx, AGhosted,
-        AInk, dim);
-      if bmp = nil then Exit;
-      ADest.PutImage(AX, AY, bmp, dmDrawWithTransparency);
-    finally
-      dim.Free;
-    end;
+    bmp := TyTakeVectorBitmap(TTyCustomVirtualImageList(AList), AIndex, ASizePx, AGhosted, AInk);
+    if bmp <> nil then ADest.PutImage(AX, AY, bmp, dmDrawWithTransparency);
     Exit;
   end;
 
