@@ -30,6 +30,9 @@ unit tyControls.IconFont;
 interface
 
 uses
+  {$IF (DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)) AND DEFINED(UNIX)}
+  BaseUnix,   { first: it has a TSize of its own }
+  {$ENDIF}
   Classes, SysUtils, Types, Graphics, LazMethodList, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Component, tyControls.Painter;
 
@@ -294,7 +297,7 @@ uses
   {$IFDEF LCLQt5}, qt5{$ENDIF}
   {$IFDEF LCLQt6}, qt6{$ENDIF}
   {$IFDEF LCLCocoa}, MacOSAll{$ENDIF}
-  {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}, dynlibs{$ENDIF}
+  {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}, dynlibs, contnrs{$ENDIF}
   ;
 
 const
@@ -706,39 +709,136 @@ begin
 end;
 
 {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
+var
+  { The font files this process wrote (TFileStream), each kept open until the process ends. }
+  GSpillFiles: TFPObjectList = nil;
+
+function SpillOwnerRuns(APid: Integer): Boolean;
+begin
+  {$IFDEF UNIX}
+  Result := (fpKill(APid, 0) = 0) or (fpGetErrno <> ESysESRCH);
+  {$ELSE}
+  Result := False;                 { the lock tells }
+  {$ENDIF}
+end;
+
+procedure SweepSpillFiles(const ADir: string);
+{ Deletes the files of programs that ended without their finalization: killed, or crashed. Two
+  things have to say that the owner is gone. Its process id alone is not enough, because the id
+  of a program in another container means nothing here, so the lock it holds on the file is asked
+  as well. The lock alone is not enough either: versions before this one held none. This runs
+  before the process writes a file of its own, so one with its own id is somebody else's. }
+var
+  sr: TSearchRec;
+  owner: string;
+  pid: Integer;
+  h: THandle;
+begin
+  if FindFirst(ADir + TyFontSpillPrefix + '*.ttf', faAnyFile, sr) = 0 then
+  repeat
+    owner := Copy(sr.Name, Length(TyFontSpillPrefix) + 1, MaxInt);
+    pid := StrToIntDef(Copy(owner, 1, Pos('-', owner) - 1), 0);
+    if (pid <= 0) or ((pid <> GetProcessID) and SpillOwnerRuns(pid)) then Continue;
+    h := FileOpen(ADir + sr.Name, fmOpenReadWrite or fmShareExclusive);
+    if h = THandle(-1) then Continue;      { in use, or another user's }
+    FileClose(h);
+    DeleteFile(ADir + sr.Name);
+  until FindNext(sr) <> 0;
+  FindClose(sr);
+end;
+
+function SpillFileWith(ADataPtr: Pointer; ASize: PtrUInt): string;
+{ The file that already holds these bytes, or ''. A form that loads its font whenever it is
+  created would otherwise write one more file, and keep one more open, every time. }
+var
+  i: Integer;
+  fs: TFileStream;
+  bytes: TBytes;
+begin
+  Result := '';
+  bytes := nil;
+  for i := 0 to GSpillFiles.Count - 1 do
+  begin
+    fs := TFileStream(GSpillFiles[i]);
+    if PtrUInt(fs.Size) <> ASize then Continue;
+    SetLength(bytes, ASize);
+    fs.Position := 0;
+    if (PtrUInt(fs.Read(bytes[0], ASize)) = ASize) and CompareMem(@bytes[0], ADataPtr, ASize) then
+      Exit(fs.FileName);
+  end;
+end;
+
+procedure DeleteOwnSpillFiles;
+var
+  i: Integer;
+  fileName: string;
+begin
+  if GSpillFiles = nil then Exit;
+  for i := GSpillFiles.Count - 1 downto 0 do
+  begin
+    fileName := TFileStream(GSpillFiles[i]).FileName;
+    GSpillFiles.Delete(i);         { closes it: Windows deletes no open file }
+    { A forked child that halts comes through here as well, and the files are its parent's. }
+    if Pos(TyFontSpillPrefix + IntToStr(GetProcessID) + '-', ExtractFileName(fileName)) = 1 then
+      DeleteFile(fileName);
+  end;
+  FreeAndNil(GSpillFiles);
+end;
+
 function TTyIconFont.SpillToTempFile(ADataPtr: Pointer; ASize: PtrUInt): string;
 { fontconfig's three app-font entry points are ALL path-based -- there is no memory API in the
   library at all -- so on GTK embedded bytes have to become a file. The discipline around that
   file is the fiddly part, and every rule here exists because the obvious version is wrong:
 
-    - the name carries the PID, because a fixed name means a second instance TRUNCATES the very
-      file the first one already handed to fontconfig, and fontconfig caches on name+mtime;
+    - the name is one that no file has yet, because writing to an existing one TRUNCATES a file
+      that this or another program already handed to fontconfig;
+    - it carries the PID, and the file stays open, which keeps it locked: that is how the sweep
+      tells a file in use from a left-over;
     - it is NOT deleted by UnloadFont, because fontconfig cannot un-register a single file
       (only FcConfigAppFontClear, which wipes every app font) and FreeType may re-open the path
       lazily for each new face -- so the file must outlive the component;
     - it is deleted in this unit's finalization, i.e. at process exit;
-    - and stale files from crashed runs are swept at startup, or every SIGKILL leaks 850KB
-      permanently on a long-lived desktop session. }
+    - and stale files from crashed runs are swept before the first one is written, or every
+      SIGKILL leaks 850KB permanently on a long-lived desktop session. }
 var
-  dir: string;
+  dir, fileName: string;
   fs: TFileStream;
+  n: Integer;
 begin
   Result := '';
   dir := GetEnvironmentVariable('XDG_RUNTIME_DIR');   { per-user, 0700, tmpfs, cleared at logout }
   if (dir = '') or (not DirectoryExists(dir)) then dir := GetTempDir(False);
   if (dir = '') or (not DirectoryExists(dir)) then dir := GetAppConfigDir(False);
   if (dir = '') or (not DirectoryExists(dir)) then Exit;
-  Result := IncludeTrailingPathDelimiter(dir) +
-    Format(TyFontSpillPrefix + '%d-%p.ttf', [GetProcessID, ADataPtr]);
+  dir := IncludeTrailingPathDelimiter(dir);
+  if GSpillFiles = nil then
+  begin
+    GSpillFiles := TFPObjectList.Create(True);
+    SweepSpillFiles(dir);
+  end;
+  Result := SpillFileWith(ADataPtr, ASize);
+  if Result <> '' then Exit;
+  n := 0;
+  repeat
+    Inc(n);
+    fileName := dir + Format(TyFontSpillPrefix + '%d-%d.ttf', [GetProcessID, n]);
+  until not FileExists(fileName);
+  fs := nil;
   try
-    fs := TFileStream.Create(Result, fmCreate);
-    try
-      fs.WriteBuffer(ADataPtr^, ASize);
-    finally
-      fs.Free;
-    end;
+    fs := TFileStream.Create(fileName, fmCreate or fmShareDenyWrite);
+    {$IFDEF UNIX}
+    { FD_CLOEXEC: a program this one starts must not keep the file locked after it. }
+    FpFcntl(fs.Handle, F_SetFd, 1);
+    {$ENDIF}
+    fs.WriteBuffer(ADataPtr^, ASize);
+    GSpillFiles.Add(fs);
+    Result := fileName;
   except
-    Result := '';
+    if fs <> nil then
+    begin
+      fs.Free;
+      DeleteFile(fileName);
+    end;
   end;
 end;
 {$ENDIF}
@@ -1142,5 +1242,8 @@ finalization
   FreeGlyphFontCache;
   { The pack keepers outlive every component on purpose -- this is where they end. }
   FreePacks;
+  {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
+  DeleteOwnSpillFiles;
+  {$ENDIF}
 
 end.
