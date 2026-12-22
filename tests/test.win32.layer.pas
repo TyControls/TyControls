@@ -446,5 +446,7 @@ end;
 {$ENDIF}
 
 initialization
+  {$IFDEF LCLWin32}
   RegisterTest(TTyWin32LayerTest);
+  {$ENDIF}
 end.
