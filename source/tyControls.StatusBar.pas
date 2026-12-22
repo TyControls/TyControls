@@ -26,6 +26,7 @@ type
       small for the control shrinks it; this is how it gets its size back when the cell grows. }
     FOwnWidth, FOwnHeight: Integer;
     FPlacedWidth, FPlacedHeight: Integer;
+    FInCellOnly: Boolean;   // the change under way shows in this panel's cell alone: ChangedInCell
     procedure SetText(const AValue: TCaption);
     procedure SetWidth(AValue: Integer);
     procedure SetAlignment(AValue: TAlignment);
@@ -34,6 +35,9 @@ type
     function OwnerBar: TTyCustomStatusBar;
     { The control's own size, in the bar's device px. }
     function ControlOwnSize: TSize;
+    { Changed(False) for what shows in this panel's cell and moves nothing: the bar then repaints
+      the cell and not all of itself (#656). }
+    procedure ChangedInCell;
   public
     constructor Create(ACollection: TCollection); override;
     { Copies what a panel says and how it is drawn. NOT its Control: one control serves one
@@ -65,7 +69,7 @@ type
   private
     function GetItem(AIndex: Integer): TTyStatusPanel;
   protected
-    procedure Update(Item: TCollectionItem); override;   // repaint owner on any panel change
+    procedure Update(Item: TCollectionItem); override;   // tells the bar of any panel change
   public
     function Add: TTyStatusPanel;
     property Items[AIndex: Integer]: TTyStatusPanel read GetItem; default;
@@ -111,6 +115,11 @@ type
     { What every text on the bar is drawn through: a panel's Text, SimpleText, DrawPanelText. }
     procedure DrawTextWith(APainter: TTyPainter; const AStyle: TTyStyleSet; AFontSize: Integer;
       const ARect: TRect; const AText: string; AAlignment: TAlignment);
+    { #656. A new text or alignment of APanel. }
+    procedure PanelCellChanged(APanel: TTyStatusPanel);
+    { Whether the bar can repaint APanel's cell and be done: it draws the panel itself, and no
+      application draws on the bar or waits for its Invalidate. }
+    function CellRepaintsAlone(APanel: TTyStatusPanel): Boolean;
     procedure CMBiDiModeChanged(var Message: TLMessage); message CM_BIDIMODECHANGED;
     procedure CMControlChange(var Message: TCMControlChange); message CM_CONTROLCHANGE;
   protected
@@ -164,7 +173,8 @@ type
     { Puts every panel's Control in its cell. Whatever moves the cells ends here: a resize, a
       panel's width, the PPI, the reading direction, SimplePanel, and each LCL layout pass. }
     procedure PlacePanelControls;
-    { A panel was added, removed or changed. }
+    { A panel was added, removed or changed: the whole bar is laid out and repainted. A new text
+      or alignment of a panel the bar draws itself does not come here (#656). }
     procedure PanelsChanged;
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -331,8 +341,10 @@ function TyStatusGripZonePx(APPI: Integer): Integer;
 implementation
 
 uses
+  LCLIntf,                    // InvalidateRect
   Forms,                      // Application.Hint + TCustomHintAction (the hint-action sink)
   LCLStrConsts,               // LCL's own "a control can't have itself as a parent"
+  tyControls.PlatformWS,      // TyShownParts
   tyControls.WindowEffects;   // TyStartNativeResize / TyWindowResizable (Windows-gated inside)
 
 const
@@ -427,13 +439,23 @@ begin
   Style := src.Style;
 end;
 procedure TTyStatusPanel.SetText(const AValue: TCaption);
-begin if FText = AValue then Exit; FText := AValue; Changed(False); end;
+begin if FText = AValue then Exit; FText := AValue; ChangedInCell; end;
 procedure TTyStatusPanel.SetWidth(AValue: Integer);
 begin if FWidth = AValue then Exit; FWidth := AValue; Changed(False); end;
 procedure TTyStatusPanel.SetAlignment(AValue: TAlignment);
-begin if FAlignment = AValue then Exit; FAlignment := AValue; Changed(False); end;
+begin if FAlignment = AValue then Exit; FAlignment := AValue; ChangedInCell; end;
 procedure TTyStatusPanel.SetStyle(AValue: TTyStatusPanelStyle);
 begin if FStyle = AValue then Exit; FStyle := AValue; Changed(False); end;
+
+procedure TTyStatusPanel.ChangedInCell;
+begin
+  FInCellOnly := True;
+  try
+    Changed(False);
+  finally
+    FInCellOnly := False;   // the collection may be in an update and tell nobody
+  end;
+end;
 
 function TTyStatusPanel.OwnerBar: TTyCustomStatusBar;
 begin
@@ -505,9 +527,19 @@ function TTyStatusPanels.Add: TTyStatusPanel;
 begin Result := TTyStatusPanel(inherited Add); end;
 
 procedure TTyStatusPanels.Update(Item: TCollectionItem);
+var
+  inCell: Boolean;
 begin
   inherited Update(Item);
-  if GetOwner is TTyCustomStatusBar then TTyCustomStatusBar(GetOwner).PanelsChanged;
+  { Taken off the panel here. What the bar does next can call the application (a panel's control
+    goes back to its place), and that may change the same panel in another way. }
+  inCell := (Item is TTyStatusPanel) and TTyStatusPanel(Item).FInCellOnly;
+  if inCell then TTyStatusPanel(Item).FInCellOnly := False;
+  if not (GetOwner is TTyCustomStatusBar) then Exit;
+  if inCell then
+    TTyCustomStatusBar(GetOwner).PanelCellChanged(TTyStatusPanel(Item))
+  else
+    TTyCustomStatusBar(GetOwner).PanelsChanged;
 end;
 
 { TTyCustomStatusBar }
@@ -776,6 +808,40 @@ begin
   Invalidate;
 end;
 
+procedure TTyCustomStatusBar.PanelCellChanged(APanel: TTyStatusPanel);
+var
+  cells: TTyRectArray;
+  i: Integer;
+begin
+  PlacePanelControls;
+  if not CellRepaintsAlone(APanel) then
+  begin
+    Invalidate;
+    Exit;
+  end;
+  { No cells in SimplePanel mode, and one without a width does not show: nothing to repaint.
+    The owner-drawn cells come along: a handler is given the bar, and may show another panel's
+    text. Erased first, as Invalidate has it done. }
+  cells := PanelCells(ClientWidth, ClientHeight, BarPPI, IsRightToLeft);
+  for i := 0 to High(cells) do
+    if ((FPanels[i] = APanel) or (FPanels[i].Style = psOwnerDraw)) and not cells[i].IsEmpty then
+      LCLIntf.InvalidateRect(Handle, @cells[i], True);
+end;
+
+function TTyCustomStatusBar.CellRepaintsAlone(APanel: TTyStatusPanel): Boolean;
+var
+  mine: procedure of object;
+begin
+  mine := @Invalidate;   // through the VMT: the Invalidate this object runs
+  Result := HandleAllocated
+    and ([csLoading, csDestroying, csDesigning] * ComponentState = [])
+    { An owner-drawn panel may be drawn past its cell, and from its text. }
+    and (APanel.Style = psText)
+    and PaintedBy(@TTyCustomStatusBar.Paint)
+    { A descendant that overrides Invalidate reacts to it: it goes on hearing of each change. }
+    and (TMethod(mine).Code = CodePointer(@TTyCustomStatusBar.Invalidate));
+end;
+
 procedure TTyCustomStatusBar.Loaded;
 begin
   inherited Loaded;
@@ -883,10 +949,28 @@ var
   S: TTyStyleSet;
   W, H, i, padX, sepW, fs, bw, gx, gy, k: Integer;
   bg, grip: TTyFill;
-  rects: TTyRectArray;
-  rtl: Boolean;
+  rects, shown: TTyRectArray;
+  rtl, inParts, ownDraw: Boolean;
   sep, gripBox, ctlBox, textBox: TRect;
+
+  { Whether any of a cell the bar draws itself, or of the rule at its leading edge, is to be
+    seen. The rule of a cell with no width stands beside it. }
+  function CellShows(const ACell: TRect): Boolean;
+  var
+    n: Integer;
+    r: TRect;
+  begin
+    Result := not inParts;
+    for n := 0 to High(shown) do
+      if IntersectRect(r, shown[n], Types.Rect(ACell.Left - sepW, ACell.Top, ACell.Right + sepW,
+        ACell.Bottom)) then Exit(True);
+  end;
+
 begin
+  ownDraw := False;
+  if not FSimplePanel then
+    for i := 0 to FPanels.Count - 1 do
+      if FPanels[i].Style = psOwnerDraw then ownDraw := True;
   P := TTyPainter.Create;
   try
     { MIRRORING: the panels tile from the right and the size grip moves to the bottom-LEFT.
@@ -895,7 +979,14 @@ begin
       texts' own Alignment is resolved by the painter, which is why arming it is the whole
       of that half. }
     rtl := IsRightToLeft;
-    P.BeginPaint(ACanvas, ARect, APPI, rtl);
+    { #656: a paint is often one panel that got a new text, and the others are not drawn for it.
+      A handler of OnDrawPanel may use the painter's layer as it likes, so it gets a whole one,
+      and it is called for every paint: it may draw past its cell. }
+    inParts := TyShownParts(ACanvas, ARect, shown);
+    if ownDraw then
+      P.BeginPaint(ACanvas, ARect, APPI, rtl)
+    else
+      P.BeginPaintShown(ACanvas, ARect, APPI, rtl);
     S := CurrentStyle;
     W := ARect.Right - ARect.Left; H := ARect.Bottom - ARect.Top;
     padX := P.Scale(CStatusBarPadX);
@@ -924,6 +1015,7 @@ begin
       sepW := P.Scale(1); if sepW < 1 then sepW := 1;
       for i := 0 to High(rects) do
       begin
+        if (FPanels[i].Style = psText) and not CellShows(rects[i]) then Continue;
         if (i > 0) and (tpBorderColor in S.Present) then   // separator before each panel after the first (only when border color is present)
         begin
           bg.Color := S.BorderColor;

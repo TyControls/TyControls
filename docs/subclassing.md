@@ -379,6 +379,10 @@ end;
 - `LookIsItsStyle`：控件画的东西全部来自 `CurrentStyle` 和不随鼠标、焦点变化的属性时，返回 `True`。样式不变，这样的控件就完全不重画。库里的类用 `PaintedBy(@TTyCustomPanel.Paint)` 来回答（各用各的 `Paint`），子类改写了 `Paint` 或者挂了 `OnPaint` 它就是 `False`；会被别人继承的类也照这样写。
 - `PointerStateChanged`：想自己决定重画什么就改写它，比如把一部分画面放在缓存里的控件。
 
+### 状态栏面板的改动重画什么
+
+改 `TTyStatusBar` 某个面板的 `Text` 或 `Alignment`，只重画这个面板的格子和自绘的格子，不重画整条状态栏，也不调 `Invalidate`。子类改写了 `Paint` 或 `Invalidate`、挂了 `OnPaint`、改的面板自己就是自绘的，以及面板的其他改动，都照旧通过 `Invalidate` 重画整条。
+
 ### 窗口化控件画在哪里
 
 在 Windows 上，运行期开着 `DoubleBuffered`（默认就开）的 `TTyCustomControl` 派生控件并不直接画到自己的窗口上。库里给所有控件留了一张位图：一次重画先在这张位图上擦底、绘制，再一次贴到窗口上。`Paint`、`OnPaint`、`EraseBackground` 和处理擦除消息的方法拿到的都是这张位图的 DC，和 3.x 里拿到 LCL 自己的缓冲是一样的。对不只用 `Canvas` 画的控件，要注意三点：

@@ -200,6 +200,7 @@ uses
   test.nativestyler,
   test.splitter,
   test.statusbar,
+  test.statusbar.repaint,
   test.toolbar,
   test.toolbar.paintbutton,
   test.toolbar.dropdownpopover,

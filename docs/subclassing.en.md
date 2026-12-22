@@ -379,6 +379,10 @@ Two virtual methods let a control say more:
 - `LookIsItsStyle`: answer `True` when everything the control draws follows from `CurrentStyle` and from properties that do not change with the pointer or the focus. Such a control is not repainted at all while its style stays the same. The library's own classes answer with `PaintedBy(@TTyCustomPanel.Paint)` (each with its own `Paint`), which is `False` as soon as a descendant overrides `Paint` or an `OnPaint` handler is assigned; do the same in a class others will derive from.
 - `PointerStateChanged`: override it to choose the repaint yourself, as a control does that keeps part of its picture in a cache.
 
+### What a status bar panel repaints
+
+A new `Text` or `Alignment` of a `TTyStatusBar` panel repaints that panel's cell and the owner-drawn cells, not the bar, and `Invalidate` is not called for it. The bar is repainted whole, through `Invalidate`, when a descendant overrides `Paint` or `Invalidate`, when an `OnPaint` handler is assigned, when the panel itself is owner-drawn, and for every other change of the panels.
+
 ### What a windowed control paints on
 
 On Windows, at run time, a control derived from `TTyCustomControl` with `DoubleBuffered` on (the default) does not paint onto its window. The library keeps one bitmap for all controls; a repaint is erased and painted into it and then copied to the window in one piece. `Paint`, `OnPaint`, `EraseBackground` and a handler of the erase message all get that bitmap's DC, as they got the LCL's own buffer in 3.x. Three things follow for a control that draws with more than `Canvas`:

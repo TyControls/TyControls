@@ -31,7 +31,7 @@ uses tyControls.StatusBar;
 
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `Panels` | `TTyStatusPanels` | `[]`（空集合） | 面板集合；写入时对内部集合执行 `Assign`。每个面板是一个 `TTyStatusPanel`（见下表）。任何面板属性变化都会重绘状态栏。 |
+| `Panels` | `TTyStatusPanels` | `[]`（空集合） | 面板集合；写入时对内部集合执行 `Assign`。每个面板是一个 `TTyStatusPanel`（见下表）。只改某个面板的 `Text` 或 `Alignment` 时只重画那一格，其他改动重画整条状态栏（见 §5 的「重画范围」）。 |
 | `SimplePanel` | `Boolean` | `False` | 为 `True` 时切换到单一整条文本模式：忽略 `Panels`，改为绘制 `SimpleText`（左对齐、垂直居中）。 |
 | `SimpleText` | `TCaption` | `''` | `SimplePanel = True` 时显示的整条文本。写入时仅当当前处于 `SimplePanel` 模式才触发重绘。 |
 | `SizeGrip` | `Boolean` | `True` | 为 `True` 时在控件右下角绘制 3 个对角小点组成的尺寸手柄（`default True`），拖它或拖状态栏底边调整窗口大小。只在窗口可调整大小、没有最大化、而且状态栏正好贴着窗口底边（手柄还要贴着角）时才画、才拖得动；`False` 时状态栏上哪里都不调整窗口。 |
@@ -121,6 +121,7 @@ TyStatusBar {
 
 - **背景与顶部边线：** 先铺一层 `FillSharpBackdrop`（让 alpha 背景可透出窗体照片，形成玻璃感；纯色 / 非图片主题无影响），再用 `background` 令牌整条填充，然后在**顶部**画一条 `border-color` 的 1px 细线（`border-width` 缩放，最小 1px）——是"状态栏顶线"外观，**不是完整边框**。
 - **多面板模式：** 面板矩形由 `TyStatusPanelRects` 依据各面板 `Width` 计算（左右各留 6 逻辑像素内边距 `CStatusBarPadX`）；**最后一个面板的右边界一律拉到 `总宽 - 内边距`**（见 §7）。算好的格子可以用 `PanelRect(i)` 取到。第一个之后的每个面板左侧画一条 1px 分隔线（仅当主题存在 `border-color` 时；上下各内缩 3 逻辑像素）。面板文字用 `color`（`TextColor`）绘制，水平按各面板 `Alignment`、垂直居中，左右各再内缩 2 逻辑像素；面板里有控件时，文字从控件后面开始（`PanelTextRect(i)`）。
+- **重画范围：** 只改一个面板的 `Text` 或 `Alignment`，重画的只有这一格；它没显示出来（`SimplePanel` 模式，或者宽度为 0）就什么都不重画。`psOwnerDraw` 的格子每次都跟着重画，所以处理器可以画别的面板的文字。下面几种情况重画整条：改的是 `psOwnerDraw` 面板（处理器可以画到格子外面）、状态栏挂了 `OnPaint`、子类改写了 `Paint` 或 `Invalidate`、改动包在 `Panels.BeginUpdate` / `EndUpdate` 里。
 - **SimplePanel 模式：** 忽略面板，直接在 `[padX, W-padX]` 区域绘制 `SimpleText`，左对齐、垂直居中。
 - **SizeGrip：** `SizeGrip = True` 时在右下角用 `TextColor` 画 3 个对角排列的 2×2 小点（间距 4 逻辑像素）。
 
