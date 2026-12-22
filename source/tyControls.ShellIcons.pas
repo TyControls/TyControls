@@ -400,8 +400,9 @@ begin
   if GSystemIcons = nil then
   begin
     GSystemIcons := TStringList.Create;
-    GSystemIcons.Sorted := True;
     GSystemIcons.CaseSensitive := True;
+    GSystemIcons.UseLocale := False;   // a lookup: byte by byte (#662)
+    GSystemIcons.Sorted := True;
     GSystemIcons.Duplicates := dupError;
   end;
   i := GSystemIcons.IndexOf(AKey);
@@ -445,8 +446,9 @@ begin
   FCollection := ACollection;
   FNames := ANames;
   FIndex := TStringList.Create;
-  FIndex.Sorted := True;
   FIndex.CaseSensitive := True;
+  FIndex.UseLocale := False;   // a lookup: byte by byte (#662)
+  FIndex.Sorted := True;
 end;
 
 destructor TTyShellSystemPictures.Destroy;

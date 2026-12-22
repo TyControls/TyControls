@@ -1364,6 +1364,18 @@ begin
   ReleaseBase(old);
 end;
 
+{ A list to look keys up in. CaseSensitive alone does not make the compare a plain one: a
+  TStringList goes through the locale, two conversions and a system call each time, ten times the
+  price of the lookup, unless UseLocale is off (#662). }
+function NewMemo: TStringList;
+begin
+  Result := TStringList.Create;
+  Result.CaseSensitive := True;
+  Result.UseLocale := False;
+  Result.Sorted := True;
+  Result.Duplicates := dupIgnore;
+end;
+
 constructor TTyStyleModel.Create;
 begin
   inherited Create;
@@ -1373,31 +1385,15 @@ begin
   FMergedVars := TTyCssVarList.Create;
   FModeVars := TStringList.Create;
   FVarOverrides := TTyCssVarList.Create;
-  { a6256: the ResolveStyle memo. SORTED so IndexOf is a binary search (an unsorted
-    IndexOf would be a linear scan and would give most of the win straight back), and
-    CASE-SENSITIVE so the compare is a plain byte compare — two differently-cased
-    spellings of the same typeKey simply memoise twice with identical values. }
-  FResolveCache := TStringList.Create;
-  FResolveCache.CaseSensitive := True;
-  FResolveCache.Sorted := True;
-  FResolveCache.Duplicates := dupIgnore;
-  FMetricCache := TStringList.Create;
-  FMetricCache.CaseSensitive := True;
-  FMetricCache.Sorted := True;
-  FMetricCache.Duplicates := dupIgnore;
-  FTokenCache := TStringList.Create;
-  FTokenCache.CaseSensitive := True;
-  FTokenCache.Sorted := True;
-  FTokenCache.Duplicates := dupIgnore;
+  { a6256: the memos. SORTED so IndexOf is a binary search (an unsorted IndexOf would be a linear
+    scan and would give most of the win straight back), and compared byte by byte -- two
+    differently-cased spellings of the same typeKey simply memoise twice with identical values. }
+  FResolveCache := NewMemo;
+  FMetricCache := NewMemo;
+  FTokenCache := NewMemo;
   FTokenTexts := TStringList.Create;
-  FColorTokenCache := TStringList.Create;
-  FColorTokenCache.CaseSensitive := True;
-  FColorTokenCache.Sorted := True;
-  FColorTokenCache.Duplicates := dupIgnore;
-  FRawVarCache := TStringList.Create;
-  FRawVarCache.CaseSensitive := True;
-  FRawVarCache.Sorted := True;
-  FRawVarCache.Duplicates := dupIgnore;
+  FColorTokenCache := NewMemo;
+  FRawVarCache := NewMemo;
   { Seed the built-in default skin. It is never cleared by user theme loads — it only applies
     (per-typeKey) when the user layer is silent. A registration reseeds it (ReseedBase). }
   ReseedBase;

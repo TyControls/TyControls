@@ -774,6 +774,8 @@ begin
   if GForeignIcons = nil then
   begin
     GForeignIcons := TStringList.Create;
+    GForeignIcons.CaseSensitive := True;
+    GForeignIcons.UseLocale := False;   // a lookup: byte by byte (#662)
     GForeignIcons.Sorted := True;
     GForeignIcons.OwnsObjects := True;
   end;

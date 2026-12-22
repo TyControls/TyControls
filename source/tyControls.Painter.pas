@@ -1427,6 +1427,7 @@ begin
   begin
     AList := TStringList.Create;
     AList.CaseSensitive := True;     // font names and captions are case-significant
+    AList.UseLocale := False;        // byte by byte: a lookup, and nobody reads the order (#662)
     AList.Sorted := True;            // IndexOf is a binary search, not a linear scan
     AList.Duplicates := dupIgnore;
   end;
@@ -4435,6 +4436,8 @@ begin
       if GShadowCache = nil then
       begin
         GShadowCache := TStringList.Create;
+        GShadowCache.CaseSensitive := True;
+        GShadowCache.UseLocale := False;   // a lookup: byte by byte (#662)
         GShadowCache.Sorted := True;
         GShadowCache.Duplicates := dupError;
         GShadowCache.OwnsObjects := True;

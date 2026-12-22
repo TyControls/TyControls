@@ -6272,6 +6272,7 @@ begin
   FPressedBtnRow := -1;
   FResizeRow := -1;
   FRowHeights := TStringList.Create;
+  FRowHeights.UseLocale := False;     { 键是行号,只查(#662) }
   FRowHeights.Sorted := True;
   FRowHeights.Duplicates := dupIgnore;
   FTextCache := TStringList.Create;
@@ -12353,6 +12354,7 @@ begin
   { 撤销的记录点。挂在存储上而不是挂在每个功能上 —— 收口一处、漏不掉。 }
   FAttrs.OnChanging := @HandleAttrChanging;
   FHiddenRows := TStringList.Create;
+  FHiddenRows.UseLocale := False;     { 键是行号,只查(#662) }
   FHiddenRows.Sorted := True;
   FHiddenRows.Duplicates := dupIgnore;
   FCol := 0;
@@ -18960,6 +18962,7 @@ begin
   if ACache = nil then
   begin
     ACache := TStringList.Create;
+    ACache.UseLocale := False;
     ACache.Sorted := True;          { 二分查找;这里**只查不遍历**,见字段处说明 }
     ACache.Duplicates := dupIgnore;
     ACache.OwnsObjects := True;

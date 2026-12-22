@@ -1225,6 +1225,7 @@ begin
   FImages := TTyImageItems.Create(Self);
   FNames := TStringList.Create;
   FNames.CaseSensitive := True;  // names are case-sensitive keys (per the contract)
+  FNames.UseLocale := False;     // the same name is the same bytes (#662)
   FNamesStamp := FChangeStamp;   // both start empty, so the snapshot starts valid
   FNameStamps := TStringList.Create;
   FNameStamps.CaseSensitive := True;   // must precede Sorted: it selects the compare
@@ -1234,6 +1235,7 @@ begin
   FCache := TStringList.Create;
   FCache.OwnsObjects := True;    // frees each TTyImageCacheEntry (and its render)
   FCache.CaseSensitive := True;  // must precede Sorted: it selects the compare
+  FCache.UseLocale := False;     // ... and so does this: byte by byte (#662)
   FCache.Sorted := True;         // binary-search lookup on the composite key
   FCache.Duplicates := dupError;
   FCacheCapacity := TyImageCacheDefaultCapacity;
@@ -2518,8 +2520,18 @@ begin
 end;
 
 function TTyCustomVirtualImageList.IndexOf(const AName: string): Integer;
+var
+  i: Integer;
 begin
-  Result := FNames.IndexOf(AName);
+  { A control asks for its icon by name at every paint. TStringList.IndexOf puts each name before
+    it through the locale (#662); for a name in ASCII, as nearly all of them are, CompareText
+    finds the same one. }
+  i := Length(AName);
+  while (i > 0) and (AName[i] < #128) do Dec(i);
+  if i > 0 then Exit(FNames.IndexOf(AName));
+  for i := 0 to FNames.Count - 1 do
+    if CompareText(FNames[i], AName) = 0 then Exit(i);
+  Result := -1;
 end;
 
 function TTyCustomVirtualImageList.RenderIndex(AIndex, ASizePx: Integer;
