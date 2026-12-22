@@ -1559,7 +1559,7 @@ var
 begin
   if (AName = '') or (APicture = nil) or (APicture.Graphic = nil)
     or APicture.Graphic.Empty then Exit;
-  master := TyBitmapOfGraphic(APicture.Graphic);
+  master := TyBitmapOfGraphic(APicture.Graphic, True);
   if master = nil then Exit;
   try
     AddBitmap(AName, master);   // encodes the PNG payload; keeps its own copy

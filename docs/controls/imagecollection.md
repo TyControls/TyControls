@@ -44,7 +44,7 @@ uses tyControls.ImageCollection;
 |------|------|
 | `procedure AddBitmap(const AName: string; ABmp: TBGRABitmap)` | 以 `AName` 添加(或**替换**)一张图像。会替换该名字下的**每一张**母版,所以这样加进来的名字是单分辨率的——这是老契约,也是常见情形。取 `ABmp` 的副本(编码成 PNG),调用方保留自己那份的所有权。`AName` 为空或 `ABmp` 为 `nil` 时为空操作。替换已有的名字时，这个名字在集合里的位置不变（`AutoFill` 列表的序号不会挪，只认序号的控件还是原来那张图）；新名字排到最后。`AddMasterBitmap`、`AddPicture` 也一样。 |
 | `procedure AddMasterBitmap(const AName: string; ABmp: TBGRABitmap)` | **2.99.0 新增。** 给 `AName` **追加**一张母版,保留已有的——一个名字因而可以带多个分辨率。加入顺序无所谓:挑选看尺寸不看位置。若已有同尺寸母版则**替换**它(同尺寸的第二张永远挑不中,留着只白占 `.lfm`)。 |
-| `procedure AddPicture(const AName: string; APicture: TPicture)` | 从 `APicture` 当前图形构建 master(任意 LCL 图形——PNG/BMP/JPG)。调用方保留 `APicture` 所有权。空名 / 空图形时为空操作。语义同 `AddBitmap`(替换整个名字)。 |
+| `procedure AddPicture(const AName: string; APicture: TPicture)` | 从 `APicture` 当前图形构建 master(任意 LCL 图形——PNG/BMP/JPG)。调用方保留 `APicture` 所有权。空名 / 空图形时为空操作。语义同 `AddBitmap`(替换整个名字)。从文件载入的 BMP，和左下角像素同色的地方会变成透明，彩色底的老图标因此不用先抠图。 |
 | `procedure Clear` | 清空所有图像。 |
 
 ### 查询

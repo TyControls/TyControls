@@ -817,8 +817,10 @@ procedure TyClearShadowCache;
 { Every pixel of ABmp has alpha 255 (stops at the first that does not). }
 function TyBitmapIsOpaque(ABmp: TBGRABitmap): Boolean;
 { The picture of AGraphic, any the LCL can draw, as a bitmap of the caller's own; nil when it has
-  no size. }
-function TyBitmapOfGraphic(AGraphic: TGraphic): TBGRABitmap;
+  no size. The LCL makes a mask of the colour of the lower left pixel when it loads a BMP, for a
+  Transparent that may come. ALoadedMask uses it although the bitmap is not Masked: what one
+  expects of an icon on a coloured ground. }
+function TyBitmapOfGraphic(AGraphic: TGraphic; ALoadedMask: Boolean = False): TBGRABitmap;
 { FOR THE TESTS, pure queries (0 / False elsewhere than Win32): the kept bitmap's handle
   and size (0 when there is none); the bitmaps made for one run only (another thread's
   run, a run too big to keep one for); the runs whose coverage went through a whole
@@ -4174,7 +4176,7 @@ end;
 type
   TRawImageReader = class(TBGRABitmap);   // LoadFromRawImage is protected
 
-function TyBitmapOfGraphic(AGraphic: TGraphic): TBGRABitmap;
+function TyBitmapOfGraphic(AGraphic: TGraphic; ALoadedMask: Boolean): TBGRABitmap;
 var
   raster: TRasterImage;
   raw: TRawImage;
@@ -4189,10 +4191,11 @@ begin
   begin
     raster := TRasterImage(AGraphic);
     raw := raster.RawImage;
-    { Nor is the mask of a bitmap that is not Masked, which any bitmap has that was drawn on. The
-      LCL does not draw with it, BGRABitmap would make a hole wherever it says so. }
+    { Nor is the mask of a bitmap that is not Masked, which any bitmap has that was drawn on, and
+      any loaded BMP (#648). The LCL does not draw with it, BGRABitmap would make a hole wherever
+      it says so. }
     if (raw.MaskSize < raw.Description.MaskBytesPerLine * raw.Description.Height)
-      or (raster.MaskHandleAllocated and not raster.Masked) then
+      or not (raster.Masked or (ALoadedMask and not raster.MaskHandleAllocated)) then
     begin
       raw.Mask := nil;
       raw.MaskSize := 0;
