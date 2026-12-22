@@ -2,8 +2,9 @@ unit test.controller;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Controls, fpcunit, testregistry,
-  tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.ThemeRegistry;
+  Classes, SysUtils, Controls, LCLProc, fpcunit, testregistry,
+  tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.ThemeRegistry,
+  tyControls.Painter;
 type
   { Minimal TTyCustomControl descendant that counts Invalidate calls }
   TCountingControl = class(TTyCustomControl)
@@ -25,6 +26,7 @@ type
     procedure TestDefaultControlRegisteredForHotReload;
     procedure TestFreeControllerFirstNocrash;
     procedure TestFreeControlFirstThenControllerChanged;
+    procedure TestTheSystemFontFallbackIsAFamily;
   end;
 implementation
 
@@ -253,6 +255,32 @@ begin
     AssertTrue('registering after the controller died did not blow up', True);
   finally
     TyUnregisterTheme(CName);
+  end;
+end;
+
+{ #634: what stands in for a theme without a font-family is the system font's family. On GTK2
+  and GTK3 it was 'default', LCL's word for a font without a name. (The runner switches the
+  fallback off for everybody else, tytests.lpr.) }
+procedure TControllerTest.TestTheSystemFontFallbackIsAFamily;
+var
+  c: TTyStyleController;
+  auto: Boolean;
+  name: string;
+begin
+  auto := TyAutoSystemFontFallback;
+  name := TyFallbackFontName;
+  c := nil;
+  try
+    TyAutoSystemFontFallback := True;
+    TyFallbackFontName := '';
+    c := TTyStyleController.Create(nil);
+    AssertTrue('a family is named', TyFallbackFontName <> '');
+    AssertFalse('"' + TyFallbackFontName + '" is a family, not the placeholder',
+      IsFontNameDefault(TyFallbackFontName));
+  finally
+    c.Free;
+    TyAutoSystemFontFallback := auto;
+    TyFallbackFontName := name;
   end;
 end;
 

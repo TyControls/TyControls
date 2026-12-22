@@ -91,6 +91,7 @@ type
     procedure TestALinesLoadInsideAnUpdate;
     procedure TestDelphisDefaultIdiomsWriteNoneOfTheirOwn;
     procedure TestTheDefaultIdiomsThroughRichMemo;
+    procedure TestAFileNeverNamesTheFontWithoutAName;
     procedure TestAnAssignToTheBaseLeavesWhatItCannotHold;
     procedure TestTheDelphiSurfaceAsTheVcl;
     procedure TestDelphisTabIdiom;
@@ -2216,6 +2217,29 @@ begin
   Sel(0, 3);
   FRich.SelAttributes.Height := -16;
   AssertEquals('Height -16 at 96: 12 pt', 24, Fmt(0).SizeHalfPt);
+end;
+
+{ #634: the view's font, named in a new document's file for text without one of its own, is
+  left out when it is only LCL's word for a font nobody named - a host may have set the
+  fallback from Screen.SystemFont.Name itself, which is 'default' on GTK. }
+procedure TTyRichEditApiTest.TestAFileNeverNamesTheFontWithoutAName;
+var
+  saved: string;
+  s: RawByteString;
+begin
+  saved := TyFallbackFontName;
+  try
+    SetText('abc');
+    TyFallbackFontName := 'Arial';
+    s := StrOf(SavedRtf);
+    AssertTrue('the view''s font is named', Pos(' Arial;', s) > 0);
+    TyFallbackFontName := 'default';
+    s := StrOf(SavedRtf);
+    AssertEquals('no font called default in the file', 0, Pos(' default;', s));
+    AssertTrue('the text is there', Pos('abc', s) > 0);
+  finally
+    TyFallbackFontName := saved;
+  end;
 end;
 
 { The default values mean "none of its own" through the RichMemo façade too: a TFont, the

@@ -14885,7 +14885,8 @@ var
   s: TTyStyleSet;
 begin
   s := CurrentStyle;
-  FDoc.BaseFontName := TyEffectiveFontName(s.FontName);
+  // (a file names a font, not LCL's 'default' for one without a name)
+  FDoc.BaseFontName := TyRichFontNameIn(TyEffectiveFontName(s.FontName));
   FDoc.BaseFontSizeHalfPt := BaseHalfPt(s);
 end;
 

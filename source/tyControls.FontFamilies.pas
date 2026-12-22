@@ -35,7 +35,7 @@ unit tyControls.FontFamilies;
 interface
 
 uses
-  Classes, SysUtils, Forms, LCLType, LCLIntf;
+  Classes, SysUtils, Forms, Graphics, LCLType, LCLIntf;
 
 { Fills ADest with the installed families, in Screen.Fonts order and spelling, keeping only
   those the system reports as fixed-pitch (AFixedPitchOnly) and/or not a bitmap font
@@ -52,11 +52,29 @@ procedure TyGetFontFamilies(ADest: TStrings; AFixedPitchOnly: Boolean;
 { A Windows vertical-writing variant: the family name with an '@' in front. }
 function TyIsVerticalFontFamily(const AName: string): Boolean;
 
+{ The family AFont is shown in. That is its Name, unless nobody named it: LCL then calls it
+  'default', which is no font -- a font list has no such row, and another program cannot find
+  it. The family is then the one the widgetset uses for the font, which it tells of the font's
+  handle. Screen.SystemFont is such a font on GTK2 and GTK3 (#634): LCL does not fill it in
+  there. Where the handle does not tell either, the Name comes back as it is. }
+function TyFontFamilyOf(AFont: TFont): string;
+
 implementation
+
+uses
+  LCLProc;
 
 function TyIsVerticalFontFamily(const AName: string): Boolean;
 begin
   Result := (AName <> '') and (AName[1] = '@');
+end;
+
+function TyFontFamilyOf(AFont: TFont): string;
+begin
+  Result := AFont.Name;
+  if not IsFontNameDefault(Result) then Exit;
+  Result := GetFontData(AFont.Reference.Handle).Name;
+  if Result = '' then Result := AFont.Name;
 end;
 
 function CollectFixedPitch(var ELogFont: TEnumLogFontEx; var Metric: TNewTextMetricEx;

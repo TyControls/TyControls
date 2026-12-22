@@ -218,6 +218,9 @@ function TyLineHeight(AController: TTyCustomStyleController): Integer;
 
 implementation
 
+uses
+  tyControls.FontFamilies;
+
 var
   GDefaultController: TTyStyleController = nil;
   GDefaultFinalized: Boolean = False;
@@ -249,7 +252,7 @@ begin
       {$ELSE}
       if (Screen <> nil) and (Screen.SystemFont <> nil)
          and (Screen.SystemFont.Name <> '') then
-        TyFallbackFontName := Screen.SystemFont.Name;
+        TyFallbackFontName := TyFontFamilyOf(Screen.SystemFont);   // GTK: not its Name (#634)
       {$ENDIF}
     except
       // ignore: leave fallback empty in non-GUI / unavailable-Screen contexts

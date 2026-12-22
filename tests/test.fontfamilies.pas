@@ -5,7 +5,7 @@ unit test.fontfamilies;
   proportional, and Fixedsys / Terminal / MS Sans Serif are bitmap fonts. }
 {$mode objfpc}{$H+}
 interface
-uses Classes, SysUtils, Forms, fpcunit, testregistry, tyControls.FontFamilies;
+uses Classes, SysUtils, Forms, Graphics, LCLProc, fpcunit, testregistry, tyControls.FontFamilies;
 type
   TFontFamiliesTest = class(TTestCase)
   private
@@ -21,6 +21,8 @@ type
     procedure TestFixedPitchKeepsMonospaceOnly;
     procedure TestScalableDropsBitmapFonts;
     procedure TestBothFiltersIntersect;
+    procedure TestAFontNobodyNamedGoesByTheFamilyItIsShownIn;
+    procedure TestANamedFontGoesByItsName;
   end;
 
 { What every font picker lists without a filter: Screen.Fonts minus the vertical "@" variants.
@@ -144,6 +146,36 @@ begin
   AssertTrue('Courier New: fixed-pitch AND scalable', FList.IndexOf('Courier New') >= 0);
   AssertTrue('Fixedsys: fixed-pitch but a bitmap font', FList.IndexOf('Fixedsys') < 0);
   AssertTrue('Arial: scalable but proportional', FList.IndexOf('Arial') < 0);
+end;
+
+{ #634: 'default' is what LCL calls a font without a name. Screen.SystemFont is one on GTK2 and
+  GTK3; a new TFont is one everywhere. }
+procedure TFontFamiliesTest.TestAFontNobodyNamedGoesByTheFamilyItIsShownIn;
+var f: TFont; family: string;
+begin
+  f := TFont.Create;
+  try
+    AssertTrue('a new font has no name of its own', IsFontNameDefault(f.Name));
+    family := TyFontFamilyOf(f);
+    AssertTrue('a family is named', family <> '');
+    AssertFalse('"' + family + '" is a family, not the placeholder', IsFontNameDefault(family));
+    AssertTrue('the font itself stays unnamed', IsFontNameDefault(f.Name));
+  finally
+    f.Free;
+  end;
+end;
+
+{ ... and a name somebody gave is not looked up: not even one this machine has no font for. }
+procedure TFontFamiliesTest.TestANamedFontGoesByItsName;
+var f: TFont;
+begin
+  f := TFont.Create;
+  try
+    f.Name := 'No Such Family 634';
+    AssertEquals('No Such Family 634', TyFontFamilyOf(f));
+  finally
+    f.Free;
+  end;
 end;
 
 initialization
