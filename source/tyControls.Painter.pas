@@ -513,6 +513,9 @@ function TyKeptTextBitmap(AWidth, AHeight: Integer; AInk: TTyColor; ABySubpixels
 function TyKeptTextOf(ABitmap: TBGRABitmap): TBGRACustomBitmap;
 procedure TyLayKeptText(ADest: TBGRABitmap; AKept: TBGRACustomBitmap; AX, AY: Integer;
   AInk: TTyColor; ABySubpixels: Boolean);
+{ The picture of AGraphic, any the LCL can draw, as a bitmap of the caller's own; nil when it has
+  no size. }
+function TyBitmapOfGraphic(AGraphic: TGraphic): TBGRABitmap;
 
 // Resolves the concrete font name to use: the style's font-family if set,
 // otherwise the TyFallbackFontName (when non-empty). Both BGRA config and the
@@ -780,7 +783,7 @@ var
 implementation
 
 uses
-  LCLIntf, BGRAText, BGRADefaultBitmap, tyControls.PlatformWS, tyControls.CanvasText;
+  LCLIntf, GraphType, BGRAText, BGRADefaultBitmap, tyControls.PlatformWS, tyControls.CanvasText;
 
 function TyEffectiveFontName(const AName: string): string;
 begin
@@ -1980,6 +1983,56 @@ begin
   end;
   if wrote then
     ADest.InvalidateBitmap;   // written through ScanLine, as FastBlendPixel does after its own
+end;
+
+type
+  TRawImageReader = class(TBGRABitmap);   // LoadFromRawImage is protected
+
+function TyBitmapOfGraphic(AGraphic: TGraphic): TBGRABitmap;
+var
+  raster: TRasterImage;
+  raw: TRawImage;
+  tmp: TBitmap;
+begin
+  Result := nil;
+  if (AGraphic = nil) or (AGraphic.Width <= 0) or (AGraphic.Height <= 0) then Exit;
+  { Not copied into a TBitmap first: on GTK3 the LCL gives the copy a mask that is too short, and
+    most of it is read from the memory behind it (#646, Lazarus 5.0). The picture may be such a
+    copy itself, so a mask that cannot be all of it is not used. }
+  if AGraphic is TRasterImage then
+  begin
+    raster := TRasterImage(AGraphic);
+    raw := raster.RawImage;
+    { Nor is the mask of a bitmap that is not Masked, which any bitmap has that was drawn on. The
+      LCL does not draw with it, BGRABitmap would make a hole wherever it says so. }
+    if (raw.MaskSize < raw.Description.MaskBytesPerLine * raw.Description.Height)
+      or (raster.MaskHandleAllocated and not raster.Masked) then
+    begin
+      raw.Mask := nil;
+      raw.MaskSize := 0;
+      raw.Description.MaskBitsPerPixel := 0;
+    end;
+    Result := TBGRABitmap.Create(raster.Width, raster.Height);
+    if TRawImageReader(Result).LoadFromRawImage(raw, 0, False, False) then
+    begin
+      if raw.Mask <> nil then
+        Result.Assign(raster)
+      else if Result.Empty then
+        Result.AlphaFill(255);   // no alpha channel
+      Result.DiscardXorMask;     // an icon's
+      if raster.Masked and (raster.TransparentMode = tmFixed) then
+        Result.ReplaceColor(ColorToBGRA(ColorToRGB(raster.TransparentColor)), BGRAPixelTransparent);
+      Exit;
+    end;
+    FreeAndNil(Result);   // a palette, say: the LCL has to draw it
+  end;
+  tmp := TBitmap.Create;
+  try
+    tmp.Assign(AGraphic);
+    Result := TBGRABitmap.Create(tmp);
+  finally
+    tmp.Free;
+  end;
 end;
 
 procedure TyForgetDesktopClearType;

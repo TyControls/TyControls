@@ -440,22 +440,11 @@ end;
 { The picture changed — either assigned wholesale or edited in place through the property
   (the designer does the latter). Re-decode FSource from it. }
 procedure TTyImageView.PictureChanged(Sender: TObject);
-var
-  tmp: TBitmap;
 begin
   FPictureStale := False;
   FreeAndNil(FSource);
   if (FPicture.Graphic <> nil) and not FPicture.Graphic.Empty then
-  begin
-    // BGRABitmap 3.2.2 has no Create(TGraphic); bridge through a TBitmap (mirrors TTyImage).
-    tmp := TBitmap.Create;
-    try
-      tmp.Assign(FPicture.Graphic);
-      FSource := TBGRABitmap.Create(tmp);
-    finally
-      tmp.Free;
-    end;
-  end;
+    FSource := TyBitmapOfGraphic(FPicture.Graphic);
   FProcDirty := True;
   if FAutoFit then
     ZoomToFit
