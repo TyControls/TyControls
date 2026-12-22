@@ -1502,9 +1502,17 @@ type
     procedure TestTheIndeterminateSquareHasCrispEdges;
   end;
 
-const
-  EDGE_INK: TBGRAPixel = (blue: 0; green: 0; red: 0; alpha: 255);
-  EDGE_GROUND: TBGRAPixel = (blue: 255; green: 255; red: 255; alpha: 255);
+{ No constants: which order the bytes of a TBGRAPixel are in depends on the widgetset, and a
+  constant's fields have to be in that order. }
+function EDGE_INK: TBGRAPixel;
+begin
+  Result := BGRA(0, 0, 0);
+end;
+
+function EDGE_GROUND: TBGRAPixel;
+begin
+  Result := BGRA(255, 255, 255);
+end;
 
 { Walking from one side of the bitmap along the line through X (or Y) in the direction (DX, DY),
   the first pixel with any ink is the flat side of a triangle pointing the other way. }
