@@ -816,6 +816,9 @@ function TyShadowsRendered: Integer;
 procedure TyClearShadowCache;
 { Every pixel of ABmp has alpha 255 (stops at the first that does not). }
 function TyBitmapIsOpaque(ABmp: TBGRABitmap): Boolean;
+{ The picture of AGraphic, any the LCL can draw, as a bitmap of the caller's own; nil when it has
+  no size. }
+function TyBitmapOfGraphic(AGraphic: TGraphic): TBGRABitmap;
 { FOR THE TESTS, pure queries (0 / False elsewhere than Win32): the kept bitmap's handle
   and size (0 when there is none); the bitmaps made for one run only (another thread's
   run, a run too big to keep one for); the runs whose coverage went through a whole
@@ -1221,7 +1224,7 @@ var
 implementation
 
 uses
-  LCLIntf, BGRAText, BGRADefaultBitmap, BGRAGrayscaleMask, Generics.Collections, BGRAPolygon, BGRABlend,
+  LCLIntf, GraphType, BGRAText, BGRADefaultBitmap, BGRAGrayscaleMask, Generics.Collections, BGRAPolygon, BGRABlend,
   tyControls.CanvasText, tyControls.PlatformWS, tyControls.RoundCover;
 
 { [R5-A] a fill or a stroke under a canvas shadow or a composite operation: see
@@ -4168,6 +4171,55 @@ begin
   Result := True;
 end;
 
+type
+  TRawImageReader = class(TBGRABitmap);   // LoadFromRawImage is protected
+
+function TyBitmapOfGraphic(AGraphic: TGraphic): TBGRABitmap;
+var
+  raster: TRasterImage;
+  raw: TRawImage;
+  tmp: TBitmap;
+begin
+  Result := nil;
+  if (AGraphic = nil) or (AGraphic.Width <= 0) or (AGraphic.Height <= 0) then Exit;
+  { Not copied into a TBitmap first: on GTK3 the LCL gives the copy a mask that is too short, and
+    most of it is read from the memory behind it (#646, Lazarus 5.0). The picture may be such a
+    copy itself, so a mask that cannot be all of it is not used. }
+  if AGraphic is TRasterImage then
+  begin
+    raster := TRasterImage(AGraphic);
+    raw := raster.RawImage;
+    { Nor is the mask of a bitmap that is not Masked, which any bitmap has that was drawn on. The
+      LCL does not draw with it, BGRABitmap would make a hole wherever it says so. }
+    if (raw.MaskSize < raw.Description.MaskBytesPerLine * raw.Description.Height)
+      or (raster.MaskHandleAllocated and not raster.Masked) then
+    begin
+      raw.Mask := nil;
+      raw.MaskSize := 0;
+      raw.Description.MaskBitsPerPixel := 0;
+    end;
+    Result := TBGRABitmap.Create(raster.Width, raster.Height);
+    if TRawImageReader(Result).LoadFromRawImage(raw, 0, False, False) then
+    begin
+      if raw.Mask <> nil then
+        Result.Assign(raster)
+      else if Result.Empty then
+        Result.AlphaFill(255);   // no alpha channel
+      Result.DiscardXorMask;     // an icon's
+      if raster.Masked and (raster.TransparentMode = tmFixed) then
+        Result.ReplaceColor(ColorToBGRA(ColorToRGB(raster.TransparentColor)), BGRAPixelTransparent);
+      Exit;
+    end;
+    FreeAndNil(Result);   // a palette, say: the LCL has to draw it
+  end;
+  tmp := TBitmap.Create;
+  try
+    tmp.Assign(AGraphic);
+    Result := TBGRABitmap.Create(tmp);
+  finally
+    tmp.Free;
+  end;
+end;
 
 { DROP SHADOWS ARE RENDERED ONCE PER LOOK.
   A shadow is a blur of the control's outline over a bitmap the size of the control, redone

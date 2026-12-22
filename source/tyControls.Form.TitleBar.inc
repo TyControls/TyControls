@@ -1028,13 +1028,11 @@ end;
 function TyIconBitmapAt(ASrc: TIcon; ASide: Integer): TBGRABitmap;
 var
   ico: TIcon;
-  tmp: TBitmap;
   bmp: TBGRABitmap;
   want: TSize;
 begin
   Result := nil;
   ico := TIcon.Create;
-  tmp := TBitmap.Create;
   bmp := nil;
   try
     { A COPY, because picking the size moves Current -- and the source may be
@@ -1046,10 +1044,8 @@ begin
       want.cy := ASide;
       ico.Current := ico.GetBestIndexForSize(want);
     end;
-    { BGRABitmap has no TGraphic constructor; bridge through a TBitmap as TTyImage does. }
-    tmp.Assign(ico);
-    if (tmp.Width <= 0) or (tmp.Height <= 0) then Exit;
-    bmp := TBGRABitmap.Create(tmp);
+    bmp := TyBitmapOfGraphic(ico);
+    if bmp = nil then Exit;
     if (bmp.Width <> ASide) or (bmp.Height <> ASide) then
       Result := bmp.Resample(ASide, ASide, rmFineResample) as TBGRABitmap
     else
@@ -1059,7 +1055,6 @@ begin
     end;
   finally
     bmp.Free;
-    tmp.Free;
     ico.Free;
   end;
 end;

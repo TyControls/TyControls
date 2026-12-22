@@ -963,7 +963,6 @@ procedure TTyCustomDBImage.DrawPicture(P: TTyPainter; const AClient: TRect;
 var
   FitR: TRect;
   src, scaled: TBGRABitmap;
-  tmp: TBitmap;
   cw, ch: Integer;
   hasPic: Boolean;
   pic: TPicture;
@@ -975,14 +974,9 @@ begin
   cw := AClient.Right - AClient.Left;
   ch := AClient.Bottom - AClient.Top;
   src := nil;
-  tmp := nil;
   try
     if hasPic then
-    begin
-      tmp := TBitmap.Create;
-      tmp.Assign(pic.Graphic);
-      src := TBGRABitmap.Create(tmp);
-    end
+      src := TyBitmapOfGraphic(pic.Graphic)
     else
       src := TyRenderImageScaled(P, FImage.Images, FImage.ImageIndex, ImageEdgeAt(APPI),
         False, AStyle.TextColor);
@@ -1017,7 +1011,6 @@ begin
       P.Bitmap.StretchPutImage(FitR, src, dmDrawWithTransparency);
   finally
     src.Free;
-    tmp.Free;
   end;
 end;
 

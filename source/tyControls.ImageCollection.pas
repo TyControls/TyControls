@@ -795,7 +795,7 @@ procedure TyDisableBitmap(ABmp: TBGRABitmap; AOpacity: Byte; AGrayscale: Boolean
 
 implementation
 
-uses tyControls.PlatformWS;
+uses tyControls.PlatformWS, tyControls.Painter;
 
 { Scale every pixel's alpha by AFactor/255, so a masked icon fades evenly and its
   antialiased edges fade with it. }
@@ -1556,21 +1556,11 @@ end;
 procedure TTyCustomImageCollection.AddPicture(const AName: string; APicture: TPicture);
 var
   master: TBGRABitmap;
-  tmp: TBitmap;
 begin
   if (AName = '') or (APicture = nil) or (APicture.Graphic = nil)
     or APicture.Graphic.Empty then Exit;
-  // Rasterize the picture's graphic (any LCL graphic — PNG/BMP/JPG, alpha kept
-  // for 32-bit sources) onto an owned TBitmap, then build the master from it via
-  // the TBitmap constructor overload — no dependency on a TGraphic-typed Create.
-  tmp := TBitmap.Create;
-  try
-    tmp.Assign(APicture.Graphic);   // convert/copy the graphic into a bitmap
-    if (tmp.Width <= 0) or (tmp.Height <= 0) then Exit;
-    master := TBGRABitmap.Create(tmp);
-  finally
-    tmp.Free;
-  end;
+  master := TyBitmapOfGraphic(APicture.Graphic);
+  if master = nil then Exit;
   try
     AddBitmap(AName, master);   // encodes the PNG payload; keeps its own copy
   finally

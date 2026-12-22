@@ -1608,7 +1608,6 @@ var
   S: TTyStyleSet;
   ClientR, FitR: TRect;
   src, scaled: TBGRABitmap;
-  tmp: TBitmap;
   cw, ch: Integer;
   hasPic, anim: Boolean;
 
@@ -1668,12 +1667,9 @@ begin
       Exit;
     end;
 
-    // Build a BGRA bitmap from the source. For a picture, BGRABitmap has no
-    // Create(TGraphic) overload, so bridge through a TBitmap (TBitmap.Assign accepts any
-    // raster TGraphic — PNG/BMP/JPG). For the image list, the collection renders the
+    // Build a BGRA bitmap from the source. For the image list, the collection renders the
     // named master to the requested edge and hands back an owned copy.
     src := nil;
-    tmp := nil;
     try
       if anim then
         src := FAnim.Picture.Duplicate as TBGRABitmap
@@ -1683,11 +1679,7 @@ begin
           already. }
         src := TBGRAAnimatedGif(FPicture.Graphic).MemBitmap.Duplicate as TBGRABitmap
       else if hasPic then
-      begin
-        tmp := TBitmap.Create;
-        tmp.Assign(FPicture.Graphic);
-        src := TBGRABitmap.Create(tmp);
-      end
+        src := TyBitmapOfGraphic(FPicture.Graphic)
       else
         { An image-list icon is rendered for the layer: DeviceScale times its S = 1 size (#83).
           A font glyph of our own list has no colour of its own: it takes this control's text
@@ -1739,7 +1731,6 @@ begin
         P.Bitmap.StretchPutImage(FitR, src, dmDrawWithTransparency);
     finally
       src.Free;
-      tmp.Free;
     end;
 
     P.EndPaint;
