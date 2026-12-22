@@ -121,7 +121,7 @@ uses tyControls.ButtonGroup;
 > 是按钮按住时的样子，底色差得太少的主题另加强调色边框。默认主题里就是：
 >
 > ```css
-> TyButtonGroup:selected { background: var(--surface-active); border-color: var(--accent); }
+> TyButtonGroup:selected { background: var(--surface-active); border-color: var(--accent); color: var(--accent); }
 > ```
 >
 > **第三方主题注意：** base 层是**按 typeKey 全有全无**的。你的 `.tycss` 只要写过 `TyButtonGroup`，
@@ -229,7 +229,7 @@ end;
 ## 9. 注意事项
 
 - **主题化写 `TyButtonGroup`，别写 `TyButton`：** 分段用本控件自己的令牌绘制，`StyleClass` 作用于整条（全部分段同一变体）；主题化时写 `TyButtonGroup` / `TyButtonGroup:selected` / `TyButtonGroup:hover`。去改 `TyButton` 只会波及全应用的按钮，改不动这条分段条。
-- **选中反馈依赖 `:selected` 规则：** 若主题未为当前变体定义 `TyButtonGroup:selected`，选中段与普通段外观相同；随库的 light / dark / auto 目前正是这种情况，需自行补规则（见第 5 节）。
+- **选中反馈依赖 `:selected` 规则：** 若主题未为当前变体定义 `TyButtonGroup:selected`，选中段与普通段外观相同。随库主题都带这条规则，默认变体和 `ghost` 的选中段开箱就看得出来（见第 5 节）；自己写的主题只要写过 `TyButtonGroup`，这条就得自己写。
 - **`Items` 赋值用 `Assign`：** 写入 `Items` 属性时内部 `Assign` 整体替换；`ItemIndex` 不自动重置，仅在超过新上界时被夹到 `-1`（多选位集同步重设长度）。
 - **`ItemIndex` 与多选：** 多选模式下 `ItemIndex` 不表达选中集（切模式时已复位为 `-1`）；请用 `IsSelected` / `SetSelected`。
 - **末段吸收余数：** 当客户区宽度不能被段数整除时，最后一段略宽以吸收余数，保证无缝拼贴。
