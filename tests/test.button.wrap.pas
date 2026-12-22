@@ -303,8 +303,12 @@ begin
   AList.Free;
 end;
 
-const
-  GREENPX: TBGRAPixel = (blue: 0; green: 200; red: 0; alpha: 255);
+{ No constant: which order the bytes of a TBGRAPixel are in depends on the widgetset, and a
+  constant's fields have to be in that order. }
+function GREENPX: TBGRAPixel;
+begin
+  Result := BGRA(0, 200, 0);
+end;
 
 procedure TButtonWordWrapTest.TestAWrappingGlyphButtonKeepsItsGlyphALineTall;
 var

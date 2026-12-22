@@ -37,10 +37,21 @@ type
 implementation
 
 const
-  { A colour with a hue, so grey is told from it: luma (299*200 + 587*40 + 114*40) / 1000 = 88. }
-  RED: TBGRAPixel = (blue: 40; green: 40; red: 200; alpha: 255);
-  BLUE: TBGRAPixel = (blue: 220; green: 0; red: 0; alpha: 255);
   RED_LUMA = 88;
+
+{ No constants: which order the bytes of a TBGRAPixel are in depends on the widgetset, and a
+  constant's fields have to be in that order. }
+
+{ A colour with a hue, so grey is told from it: luma (299*200 + 587*40 + 114*40) / 1000 = 88. }
+function RED: TBGRAPixel;
+begin
+  Result := BGRA(200, 40, 40);
+end;
+
+function BLUE: TBGRAPixel;
+begin
+  Result := BGRA(0, 0, 220);
+end;
 
 type
   TMenuImageProbe = class(TTyMenuView);

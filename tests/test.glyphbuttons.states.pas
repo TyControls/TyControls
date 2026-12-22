@@ -64,9 +64,19 @@ type
 
 implementation
 
+{ No constants: which order the bytes of a TBGRAPixel are in depends on the widgetset, and a
+  constant's fields have to be in that order. }
+function GREEN: TBGRAPixel;
+begin
+  Result := BGRA(0, 200, 0);
+end;
+
+function BLUE: TBGRAPixel;
+begin
+  Result := BGRA(0, 0, 220);
+end;
+
 const
-  GREEN: TBGRAPixel = (blue: 0; green: 200; red: 0; alpha: 255);
-  BLUE: TBGRAPixel = (blue: 220; green: 0; red: 0; alpha: 255);
   CTheme = 'TyButton { background: #000000; color: #FF0000; border-width: 0px; ' +
     'padding: 4px; font-size: 12px; } TyButton:disabled { color: #FF0000; opacity: 1; } ' +
     'TyButton:hover { background: #000000; } TyButton:active { background: #000000; }';

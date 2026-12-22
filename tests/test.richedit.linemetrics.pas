@@ -73,8 +73,14 @@ implementation
 const
   CHan = #$E6#$B1#$89#$E5#$AD#$97;   // two Han characters
   CLatin = 'Abg';
-  // a ground no text is painted in (a text pixel is told by differing from it)
-  CGround: TBGRAPixel = (blue: 3; green: 2; red: 1; alpha: 255);
+
+{ A ground no text is painted in (a text pixel is told by differing from it).
+  No constant: which order the bytes of a TBGRAPixel are in depends on the widgetset, and a
+  constant's fields have to be in that order. }
+function CGround: TBGRAPixel;
+begin
+  Result := BGRA(1, 2, 3);
+end;
 
 type
   { The test device with a line gap of 5 px a font (TTyRichTestDevice has none). }

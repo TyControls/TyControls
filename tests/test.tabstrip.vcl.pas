@@ -330,13 +330,23 @@ const
     'TyTab         { background: #C8C8FF; color: #101010; font-size: 12px; ' +
                     'border-width: 0px; border-radius: 0px; }' +
     'TyTabClose    { background: #FFFFFF; border-radius: 0px; }';
-  TabGround: TBGRAPixel = (blue: $FF; green: $C8; red: $C8; alpha: $FF);
-  Lime: TBGRAPixel = (blue: 0; green: $FF; red: 0; alpha: $FF);
   { The built-in metrics at 96 PPI. }
   Pad = 12;
   CloseSize = 14;
   CloseGap = 6;
   CloseMargin = 6;
+
+{ No constants: which order the bytes of a TBGRAPixel are in depends on the widgetset, and a
+  constant's fields have to be in that order. }
+function TabGround: TBGRAPixel;
+begin
+  Result := BGRA($C8, $C8, $FF);
+end;
+
+function Lime: TBGRAPixel;
+begin
+  Result := BGRA(0, $FF, 0);
+end;
 
 function RW(const R: TRect): Integer; begin Result := R.Right - R.Left; end;
 function RH(const R: TRect): Integer; begin Result := R.Bottom - R.Top; end;

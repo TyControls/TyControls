@@ -73,8 +73,12 @@ type
 
 implementation
 
-const
-  GREEN: TBGRAPixel = (blue: 0; green: 200; red: 0; alpha: 255);
+{ No constant: which order the bytes of a TBGRAPixel are in depends on the widgetset, and a
+  constant's fields have to be in that order. }
+function GREEN: TBGRAPixel;
+begin
+  Result := BGRA(0, 200, 0);
+end;
 
 type
   { A component of the test's own whose image-list property is a bare field: what the reader

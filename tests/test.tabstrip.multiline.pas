@@ -114,8 +114,14 @@ const
     'TyTab         { background: #FFFFFF; color: #101010; font-size: 12px; ' +
                     'border-width: 0px; border-radius: 0px; }' +
     'TyTab:active  { background: #FF0000; color: #101010; }';
-  ActiveRed: TBGRAPixel = (blue: 0; green: 0; red: 255; alpha: 255);
   AllPositions: array[0..3] of TTabPosition = (tpTop, tpBottom, tpLeft, tpRight);
+
+{ No constant: which order the bytes of a TBGRAPixel are in depends on the widgetset, and a
+  constant's fields have to be in that order. }
+function ActiveRed: TBGRAPixel;
+begin
+  Result := BGRA(255, 0, 0);
+end;
 
 function PosName(P: TTabPosition): string;
 begin
