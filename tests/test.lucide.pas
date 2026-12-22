@@ -36,6 +36,7 @@ type
     procedure TheGeneratedUnitMatchesTheGeneratorThatProducedIt;
     procedure NoCoreUnitReferencesTheBundledFont;
     procedure TheFontRegistersAndIsAvailable;
+    procedure AGlyphIsDrawnFromTheBundledFont;
     procedure NamesResolveWithAnEmptyGlyphMap;
     procedure AResolverDeclinesAnotherFamily;
     procedure EveryOfferedNameHasACodepoint;
@@ -203,6 +204,36 @@ begin
   AssertTrue('the singleton registered the embedded bytes: ' + TyLucideFont.LoadError,
     TyLucideFont.Available);
   AssertEquals('and no error was recorded', '', TyLucideFont.LoadError);
+end;
+
+procedure TLucideTest.AGlyphIsDrawnFromTheBundledFont;
+{ Registered is not yet drawn: a font the text engine does not know gives a missing-glyph box, or
+  another font's glyph. The minus icon is one horizontal stroke, so its ink is wide and flat; a
+  box is about as tall as it is wide. }
+const
+  Px = 48;
+var
+  bmp: TBGRABitmap;
+  x, y, x0, x1, y0, y1: Integer;
+begin
+  bmp := TyLucideFont.RenderGlyph('minus', Px, TyRGB(0, 0, 0));
+  try
+    x0 := Px; x1 := -1; y0 := Px; y1 := -1;
+    for y := 0 to bmp.Height - 1 do
+      for x := 0 to bmp.Width - 1 do
+        if bmp.GetPixel(x, y).alpha > 64 then
+        begin
+          if x < x0 then x0 := x;
+          if x > x1 then x1 := x;
+          if y < y0 then y0 := y;
+          if y > y1 then y1 := y;
+        end;
+    AssertTrue('the icon has ink', x1 >= 0);
+    AssertTrue(Format('the ink is wide: %d of %d px', [x1 - x0 + 1, Px]), x1 - x0 + 1 >= Px div 3);
+    AssertTrue(Format('the ink is flat: %d of %d px', [y1 - y0 + 1, Px]), y1 - y0 + 1 <= Px div 6);
+  finally
+    bmp.Free;
+  end;
 end;
 
 procedure TLucideTest.NamesResolveWithAnEmptyGlyphMap;

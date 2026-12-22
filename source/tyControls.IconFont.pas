@@ -11,7 +11,7 @@ unit tyControls.IconFont;
   name — no extra FreeType dependency. Font-file loading is done with each OS's
   NATIVE runtime-registration API (no install needed): Windows AddFontResourceEx/
   FR_PRIVATE, macOS/Cocoa CTFontManagerRegisterFontsForURL, Qt5/Qt6
-  QFontDatabase.addApplicationFont, GTK2 fontconfig FcConfigAppFontAddFile. The
+  QFontDatabase.addApplicationFont, GTK2/GTK3 fontconfig FcConfigAppFontAddFile. The
   name->codepoint map is pure and unit-tested headlessly; the rasterized pixels
   (and the non-Windows loaders) need a real machine + font to verify.
 
@@ -49,7 +49,7 @@ type
     {$IFDEF LCLWin32}
     FMemFont: THandle;         // AddFontMemResourceEx handle; there is no removal BY NAME
     {$ENDIF}
-    {$IFDEF LCLGtk2}
+    {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
     FTempFile: string;         // fontconfig is path-only, so bytes have to land on disk
     {$ENDIF}
     FVersion: Integer;         // bumped by every change a consumer would have to repaint for
@@ -82,7 +82,7 @@ type
     procedure SetFontFamily(const AValue: string);
     procedure LoadFontFile(const APath: string);
     procedure UnloadFontFile;
-    {$IFDEF LCLGtk2}
+    {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
     function SpillToTempFile(ADataPtr: Pointer; ASize: PtrUInt): string;
     {$ENDIF}
     procedure GlyphsChanged(Sender: TObject);
@@ -141,7 +141,7 @@ type
 
       ADataPtr need only stay valid for the duration of the call: Windows, Qt and Cocoa all
       COPY the buffer (measured on Windows -- the buffer was freed and the family still
-      resolved), and the GTK2 fallback writes it out before returning.
+      resolved), and the GTK fallback writes it out before returning.
 
       AFamily, when given, sets FontFamily too, because a caller with embedded bytes knows the
       family name at build time and asking it to discover the name at run time would mean
@@ -307,16 +307,16 @@ uses
   {$IFDEF LCLQt5}, qt5{$ENDIF}
   {$IFDEF LCLQt6}, qt6{$ENDIF}
   {$IFDEF LCLCocoa}, MacOSAll{$ENDIF}
-  {$IFDEF LCLGtk2}, dynlibs{$ENDIF}
+  {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}, dynlibs{$ENDIF}
   ;
 
 const
-  { Prefix of the GTK2 spill files, shared by the writer and the stale-file sweep. }
+  { Prefix of the GTK spill files, shared by the writer and the stale-file sweep. }
   TyFontSpillPrefix = 'tycontrols-iconfont-';
 
-{$IFDEF LCLGtk2}
-// GTK2/Pango resolve fonts through fontconfig; FPC ships no fontconfig binding, so
-// declare the two C calls we need (libfontconfig is already linked by the GTK2 stack).
+{$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
+// GTK2 and GTK3 resolve fonts through Pango and fontconfig; FPC ships no fontconfig binding, so
+// declare the two C calls we need (libfontconfig is part of both GTK stacks).
 // FcConfigAppFontAddFile adds an app-scoped font file to the CURRENT config; contexts
 // created AFTER this see the family (load at startup, before drawing).
 type
@@ -332,7 +332,7 @@ function FcConfigAppFontAddFile(config: PFcConfig; fileName: PAnsiChar): LongInt
   FPC binds neither library call, a program must not need Pango's development files to link,
   and an older Pango without the call is left as it was. The libraries are the ones GTK has
   already loaded, so the handles are never given back. }
-procedure TyGtk2FontConfigChanged;
+procedure TyPangoFontConfigChanged;
 type
   TFontMapGetDefault = function: Pointer; cdecl;
   TFontMapConfigChanged = procedure(AFontMap: Pointer); cdecl;
@@ -718,10 +718,10 @@ begin
   Result := (FFontFamily <> '') and ((not FSourceRequested) or FSourceLoaded);
 end;
 
-{$IFDEF LCLGtk2}
+{$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
 function TTyCustomIconFont.SpillToTempFile(ADataPtr: Pointer; ASize: PtrUInt): string;
 { fontconfig's three app-font entry points are ALL path-based -- there is no memory API in the
-  library at all -- so on GTK2 embedded bytes have to become a file. The discipline around that
+  library at all -- so on GTK embedded bytes have to become a file. The discipline around that
   file is the fiddly part, and every rule here exists because the obvious version is wrong:
 
     - the name carries the PID, because a fixed name means a second instance TRUNCATES the very
@@ -758,7 +758,7 @@ end;
 
 procedure TTyCustomIconFont.LoadFontFromMemory(ADataPtr: Pointer; ASize: PtrUInt;
   const AFamily: string);
-{ NOTE: LCLGtk2 is NOT in this var-block gate. GTK2's body (below) uses only the FTempFile
+{ NOTE: GTK is NOT in this var-block gate. Its body (below) uses only the FTempFile
   FIELD, no local -- so including it would emit a `var` keyword with no declarations under it
   ("Syntax error, identifier expected but begin found"). Keep the gate to the widgetsets that
   actually declare a local. }
@@ -829,14 +829,14 @@ begin
       CGDataProviderRelease(prov);
     end;
     {$ENDIF}
-    {$IFDEF LCLGtk2}
+    {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
     FTempFile := SpillToTempFile(ADataPtr, ASize);
     if FTempFile = '' then
       FLoadError := 'no writable directory for the font spill file'
     else if FcConfigAppFontAddFile(FcConfigGetCurrent, PAnsiChar(FTempFile)) <> 0 then
     begin
       FSourceLoaded := True;
-      TyGtk2FontConfigChanged;
+      TyPangoFontConfigChanged;
     end;
     {$ENDIF}
   end;
@@ -1010,14 +1010,14 @@ begin
     CFRelease(url);
   end;
   {$ENDIF}
-  {$IFDEF LCLGtk2}
+  {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
   // fontconfig wants the raw UTF-8 path; Pango is then told to look at the config again.
   if FcConfigAppFontAddFile(FcConfigGetCurrent, PAnsiChar(APath)) <> 0 then
   begin
     FLoadedFile := APath;
     FLoadError := '';
     FSourceLoaded := True;
-    TyGtk2FontConfigChanged;
+    TyPangoFontConfigChanged;
   end;
   {$ENDIF}
 end;
@@ -1072,7 +1072,7 @@ begin
     end;
   end;
   {$ENDIF}
-  {$IFDEF LCLGtk2}
+  {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
   // fontconfig has no per-file app-font removal (only FcConfigAppFontClear wipes ALL),
   // so an added font stays registered for the process lifetime — nothing to undo here.
   {$ENDIF}

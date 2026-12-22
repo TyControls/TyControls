@@ -5,9 +5,9 @@ Unicode 码点,再按需把任意命名字形渲染成 BGRA 位图(指定像素�
 的骨干,被 [TTyCharImage](charimage.md)、[TTyVirtualImageList](imagecollection.md)(把字形交给
 控件的 `Images`)以及按钮的 `GlyphName` 消费。
 
-渲染复用 BGRABitmap 的系统字体渲染路径——**不引入额外 FreeType 依赖**。字体文件加载走 Windows
-原生 `AddFontResourceEx(FR_PRIVATE)`(无需系统安装即进程内可用);其他 widgetset 请自行安装该字体族
-(后续可补 per-widgetset 加载器)。name→codepoint 映射是纯逻辑、已 headless 单测;实际栅格像素需
+渲染复用 BGRABitmap 的系统字体渲染路径——**不引入额外 FreeType 依赖**。字体文件加载走各平台
+自己的接口,无需系统安装即进程内可用:Windows `AddFontResourceEx(FR_PRIVATE)`、macOS CoreText、
+Qt5 / Qt6 `QFontDatabase`、GTK2 / GTK3 fontconfig。name→codepoint 映射是纯逻辑、已 headless 单测;实际栅格像素需
 真机 + 字体。
 
 4.0 起实现在 `TTyCustomIconFont`，`TTyIconFont` 只负责发布属性。内置的 [TTyLucideIconFont](lucide.md#ttylucideiconfont) 也挂在 `TTyCustomIconFont` 下（经 `TTyIconPackFont`），**不是** `TTyIconFont` 的后代，所以库里所有 `IconFont` 属性的类型都是 `TTyCustomIconFont`；自己代码里判断「是不是图标字体」也要判 `TTyCustomIconFont`。
@@ -17,7 +17,7 @@ Unicode 码点,再按需把任意命名字形渲染成 BGRA 位图(指定像素�
 | 属性 | 说明 |
 |------|------|
 | `FontFamily` | 渲染用的字体族名(须与已注册/已安装的族一致;设了 `FontFile` 时通常就是该文件的族名)。 |
-| `FontFile` | 可选 .ttf 路径,进程内私有加载(Windows);重设/清空会注销上一个。 |
+| `FontFile` | 可选 .ttf 路径,进程内私有加载(各平台都支持);重设/清空会注销上一个(GTK 除外:fontconfig 不能单独注销一个文件)。 |
 | `Glyphs` | `name=HEX` 码点映射,每行一条,如 `save=F0C7`。设计期可编辑或从文件载入。 |
 | `ChangeStamp`(只读,public) | 字形外观每变一次(映射、字体族、字体文件)就加一。缓存了渲染结果的一方比较它就知道该不该重画。**4.0 起由 `Version` 更名**:3.0 的 `Version: Integer` 遮住了每个组件都有的库版本号 `Version: string`;读 `IconFont.Version` 当计数器的代码改读 `ChangeStamp`。`TTyImageCollection` 同名属性做的是同一件事。 |
 
@@ -56,6 +56,6 @@ end;
 
 ## 说明
 
-- 字体文件私有加载目前仅 Windows;非 Windows 请安装字体族。
+- 字体没加载成功时 `Available` 为 False,原因在 `LoadError`;这时图标会画成缺字方框。
 - 渲染像素需真机验证(headless 测试只覆盖映射与尺寸逻辑)。
 - 参见 [[TTyCharImage]]、[TTyVirtualImageList](imagecollection.md)。
