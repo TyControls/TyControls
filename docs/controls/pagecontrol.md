@@ -73,7 +73,7 @@ TyPageControl.no-active-tab:focus { outline: 2px var(--focus-ring); }
 | `Images` | `TCustomImageList`（published, 默认 nil） | 页签图标的来源，按各页的 `ImageIndex` 取。类型照 LCL 写 `TCustomImageList`：本库的 `TTyVirtualImageList`（和 Lucide 图像列表）是它的后代，按需渲染矢量图；LCL 自己的 `TImageList` 也能赋，按位图画。赋值会注册 `FreeNotification`，列表先被释放时引用自动置 nil。列表自己发出的变化（换图、删图、挪图）同样会重新量页签并重画 |
 | `ImagesWidth` | `Integer`（published, 默认 0） | 图标渲染边长（逻辑像素）。`0` = 跟随主题令牌 `--tab-icon-size`（默认 16），密度换挡时图标跟着走；非 0 = 钉死。LCL 的 `ImagesWidth` 是从多分辨率列表里**挑一档**，本库的虚拟列表要多大画多大，所以这里是一个尺寸请求。负值按 0 处理 |
 | `OnGetImageIndex` | `procedure(Sender; AIndex; var AImageIndex)` | 图标索引的**最终决定权**。在读过该页自己的 `ImageIndex` **之后**触发，`AImageIndex` 以那个值作**种子**——所以处理器看得见自己在覆盖什么，没有处理器时逐页的值原样生效。与 `TTyTreeView.OnGetImageIndex` 同一条优先级规则（控件级列表 → 逐项覆盖 → 事件最后），不另立第三套 |
-| `AnimationsEnabled` | `Boolean`（默认 True） | 切页时活动页签头是否交叉淡入（无窗口句柄时直接定格，保证 headless 测试稳定） |
+| `AnimationsEnabled` | `Boolean`（默认 True） | 切页时活动页签头是否交叉淡入（无窗口句柄时直接定格，保证 headless 测试稳定）。系统关了动画时默认也不播，见 [TTyStyleController §9](stylecontroller.md#9-动画)。 |
 | `TabWidth` / `TabMinWidth` / `TabMaxWidth` | `Integer`（published, 默认 -1） | 页签固定宽度、按标题算宽度时的下限和上限（逻辑像素）；`0` 表示不固定 / 不设下限 / 不设上限。三者都是本控件 `StyleOverride` 里 `--tab-width` / `--tab-min-width` / `--tab-max-width` 的视图，`-1` = 跟随主题。某一页单独的宽度用 `TTyTabSheet.TabWidth`。规则见 [`tabset.md` §6「页签宽度和标题换行」](tabset.md)。4.0 起 |
 | `TabWordWrap` | `Boolean`（published, 默认 False） | 标题放不下时折成几行，条带变高，页面跟着往下挪。4.0 起 |
 | `OnDrawTab` / `OnDrawTabContent` | 事件 | 自绘整个页签 / 只自绘页签内容；`DefaultDrawTab`、`TabContentRect`、`TabDrawState` 是配套的 public 方法。见 [`tabset.md` §6「自绘页签」](tabset.md)。4.0 起 |

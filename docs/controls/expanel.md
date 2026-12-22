@@ -161,7 +161,7 @@ function TyExPanelActionsFlow(const AWidths, AHeights: array of Integer;
 `SetCollapsed` 决定目标高度后调用内部的 `StartHeightAnimation`：
 
 - **有窗口句柄且 `AnimationDuration > 0`**：从当前 `Height` 起，用 `teEaseOutCubic` 缓动，由 16ms（约 60fps）的 `TTimer` 逐帧把 `Height` 推向目标；每帧 `Height` 变化会触发 LCL 重新布局子控件并重绘。
-- **无句柄（headless / 测试）或 `AnimationDuration = 0`**：`Height` **立即设为最终值**（`SetTargetImmediate`，不启动定时器）。
+- **无句柄（headless / 测试）、`AnimationDuration = 0`，或者控制器的 `AnimationMode` 关掉了动画（默认跟随系统设置，见 [TTyStyleController §9](stylecontroller.md#9-动画)）**：`Height` **立即设为最终值**（`SetTargetImmediate`，不启动定时器）。
 
 > **契约**：在无句柄环境中切换 `Collapsed`，`Height` 会**同步**变为最终高度（折叠 = `ScaledHeaderHeight`，展开 = `ExpandedHeight`）。测试据此直接断言 `Height`，无需等待定时器。真实逐帧动画属于真机行为。
 

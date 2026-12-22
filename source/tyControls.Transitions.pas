@@ -5,9 +5,10 @@ unit tyControls.Transitions;
 // Self-contained appearance-transition facility. Plays a one-shot "reveal"
 // animation (slide-in or fade-in) on any TControl/TForm, driven by the pure,
 // wall-clock-free animation kernel (tyControls.Animation.TTyAnimator) plus a
-// lazily-created TTimer. Nothing here touches tyControls.Form.pas or any other
-// control unit -- it is a small kit of global procedures + a hidden internal
-// driver component.
+// lazily-created TTimer. Nothing here touches tyControls.Form.pas or any
+// control -- it is a small kit of global procedures + a hidden internal
+// driver component. Whether it plays at all is up to the controller the target
+// uses (AnimationsOn, #657): with animations off the control is simply shown.
 //
 // Design at a glance:
 //   * SLIDE  -- animates the control's Bounds position from an off-edge start
@@ -65,6 +66,9 @@ procedure TySlideIn(AControl: TControl; AKind: TTyTransitionKind;
   ADurationMs: Integer = 200);
 
 implementation
+
+uses
+  tyControls.Base;   // TyEffectiveController: whether to animate (#657)
 
 { The opacity of a fading form: through TyFormOpacitySetter when a unit has set one. }
 procedure SetFormOpacity(AForm: TCustomForm; AOn: Boolean; AValue: Byte);
@@ -233,7 +237,7 @@ begin
     ReleaseSelf;
     Exit;
   end;
-  if FAnimator.Advance(FTimer.Interval) then
+  if FAnimator.Advance(TyEffectiveController(FControl).AnimationStepMs(True, FTimer.Interval)) then
   begin
     ApplyFrame;
     FControl.Invalidate;
@@ -258,11 +262,12 @@ begin
 
   FAnimator := TyAnimatorInit(FDurationMs, teEaseOutCubic);   // Progress 0 -> 1
 
-  // Only ease over time when there is a real window and a positive duration;
-  // otherwise snap to the settled state (matches the ExPanel headless contract).
-  canAnimate := (FDurationMs > 0) and TyCanDrive(FControl);
+  // Only ease over time when there is a real window, a positive duration and
+  // animations are on; otherwise snap to the settled state (matches the ExPanel
+  // headless contract), without a frame of the way there.
+  canAnimate := (FDurationMs > 0) and TyCanDrive(FControl) and TyEffectiveController(FControl).AnimationsOn;
 
-  ApplyFrame;                    // t=0 frame: start offset / transparent
+  if canAnimate then ApplyFrame; // t=0 frame: start offset / transparent
   FControl.Visible := True;      // reveal (transparent for fade, off-edge for slide)
 
   if canAnimate then

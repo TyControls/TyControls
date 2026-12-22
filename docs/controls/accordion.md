@@ -107,7 +107,7 @@ uses tyControls.Accordion, tyControls.ExPanel;
 | `SectionMinHeight(ASection)` | 一节展开时的最小高度（设备像素）。覆盖它可以给不同的节不同的下限；分配和拖动问的是同一处。 |
 | `FocusSection(ASection)` | ↑ / ↓ 把焦点送到哪里。 |
 | `DoLayoutChanged` | 触发 `OnLayoutChanged`。 |
-| `CanAnimate` | 是否做过渡动画（没有窗口句柄时、设计期不做）。 |
+| `CanAnimate` | 是否做过渡动画（没有窗口句柄时、设计期、控制器的 `AnimationMode` 关掉动画时不做）。 |
 
 ---
 
@@ -246,6 +246,6 @@ end;
 1. **不滚动**。各节的最小高度加起来超过容器高度时，下面的节被裁掉。需要滚动的话把内容放进各节里的 `TTyScrollBox`，或者减小 `MinBodyHeight`。
 2. **节的 `Height` 归容器管**。代码里给容器里的节设 `Height` 不起作用，下一次排布就被改回去；要改比例请设 `ExpandedHeight`。
 3. **顺序看创建顺序**，不看 `Top`。运行时新建的节排在最后，用 `MoveSection` 挪。
-4. **过渡动画**只在有窗口句柄的运行期做；没有句柄（比如单元测试）或 `AnimationDuration = 0` 时一步到位。
+4. **过渡动画**只在有窗口句柄的运行期做；没有句柄（比如单元测试）、`AnimationDuration = 0`，或者控制器的 `AnimationMode` 关掉了动画（默认跟随系统设置，见 [TTyStyleController §9](stylecontroller.md#9-动画)）时一步到位。
 5. 容器不会替各节设置 `StyleClass`、`TabStop`，这些由你决定。
 6. 把一节从容器里拿出来（改 `Parent`）以后，它又变回自己管高度的普通折叠面板。

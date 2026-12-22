@@ -853,6 +853,13 @@ begin
   FFadeFrom := FFadeLevel;
   FFadeTo := ATo;
   FFadeAnim := TyAnimatorInit(ADurationMs, teEaseOutCubic);
+  if not ActiveController.AnimationsOn then
+  begin
+    { There at once (#657). The delay before a bar goes is no animation and has run already. }
+    FFadeAnim.SetTargetImmediate(1);
+    FFadeLevel := ATo;
+    Invalidate;
+  end;
 end;
 
 function TTyCustomScrollBar.PaintStyle: TTyStyleSet;
@@ -917,7 +924,9 @@ begin
 
   if FFadeAnim.Running then
   begin
-    if FFadeAnim.Advance(AMs) then
+    { AnimationsEnabled is the thumb's (a host turns it off for its own bars, which still fade);
+      the fade asks the controller alone (#657). }
+    if FFadeAnim.Advance(ActiveController.AnimationStepMs(True, AMs)) then
     begin
       FFadeLevel := TyLerpF(FFadeFrom, FFadeTo, FFadeAnim.Eased);
       Invalidate;
@@ -1213,7 +1222,7 @@ end;
 
 function TTyCustomScrollBar.AdvanceAnimation(AMs: Integer): Boolean;
 begin
-  Result := FPosAnim.Advance(AMs);
+  Result := FPosAnim.Advance(ActiveController.AnimationStepMs(FAnimEnabled, AMs));
 end;
 
 function TTyCustomScrollBar.DisplayPos: Integer;
@@ -1349,7 +1358,7 @@ begin
     FPosAnim.SetTargetImmediate(1);
     FNeedImmediateRepaint := True;
   end
-  else if FAnimEnabled and HandleAllocated then
+  else if FAnimEnabled and HandleAllocated and ActiveController.AnimationsOn then
   begin
     // Programmatic change with a window: ease the thumb from where it is now to
     // the new value. (Headless render tests have no handle -> they snap below.)

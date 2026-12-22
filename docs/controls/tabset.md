@@ -94,7 +94,7 @@ uses tyControls.TabSet;
 | `Align` | `TAlign` | — | 父容器内的停靠方式。 |
 | `Anchors` | `TAnchors` | — | 锚点布局。 |
 
-> `AnimationsEnabled`（`Boolean`，默认 `True`）在基类声明为 **`public` 而非 `published`**——可在运行时读写，但**不写入 `.lfm`/`.dfm`**。作用：切换页签时是否对新激活页签头做背景交叉淡入；无窗口句柄时直接吸附到终态（保证无头像素测试稳定）。
+> `AnimationsEnabled`（`Boolean`，默认 `True`）在基类声明为 **`public` 而非 `published`**——可在运行时读写，但**不写入 `.lfm`/`.dfm`**。作用：切换页签时是否对新激活页签头做背景交叉淡入；无窗口句柄时直接吸附到终态（保证无头像素测试稳定）。系统关了动画时默认也不播，见 [TTyStyleController §9](stylecontroller.md#9-动画)。
 
 ### 继承的通用成员
 

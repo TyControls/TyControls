@@ -3,7 +3,8 @@ unit test.runnerstate;
 { The state every test process starts in. tytests.lpr sets it up before the first test runs, so
   that a suite run on its own sees the same process a suite run in the middle of the full run
   sees: the widgetset is initialised, the screen is the 96-PPI desktop the expectations are
-  written for, and the machine's system-font fallback and first day of the week are pinned.
+  written for, and the machine's system-font fallback, first day of the week and animation
+  setting are pinned.
 
   A suite that only passed because an earlier suite had initialised the widgetset (a handle
   created in a process nobody initialised fails with "Failed to create win32 control", 1407)
@@ -48,6 +49,9 @@ begin
   AssertFalse('TyAutoSystemFontFallback', TyAutoSystemFontFallback);
   AssertEquals('TyFallbackFontName', '', TyFallbackFontName);
   AssertTrue('TyLocaleFirstDayOfWeek is wdSunday', TyLocaleFirstDayOfWeek = wdSunday);
+  AssertFalse('the system is not asked whether it wants animations',
+    Assigned(TySystemAnimationsHook));
+  AssertTrue('and they are on', TyDefaultController.AnimationsOn);
 end;
 
 initialization

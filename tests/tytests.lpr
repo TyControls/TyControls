@@ -522,7 +522,8 @@ uses
   test.trackbar.tip,
   test.linklabel.keys,
   test.buttongroup.vcl,
-  test.listgrouppanel.vcl;
+  test.listgrouppanel.vcl,
+  test.animationmode;
 
 type
   TTyTestRunner = class(TTestRunner)
@@ -583,6 +584,11 @@ begin
   ScreenInfo.PixelsPerInchX := 96;
   ScreenInfo.PixelsPerInchY := 96;
   Screen.UpdateScreen;
+  // SIXTH: the system's ANIMATION setting (#657). A machine with "Show animations" off -- or
+  // one used over a remote desktop, which turns it off -- would play no animation, and every
+  // test of one would fail there. Nobody to ask means animations are on. A test that is ABOUT
+  // the setting puts its own answer here and takes it away again (tests/test.animationmode).
+  TySystemAnimationsHook := nil;
   Application := TTyTestRunner.Create(nil);
   Application.Initialize;
   Application.Title := 'TyControls Test Runner';

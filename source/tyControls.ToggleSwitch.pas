@@ -467,7 +467,7 @@ procedure TTyCustomToggleSwitch.ChangeChecked(AValue: Boolean);
 begin
   FChecked := AValue;
   FKnobAnim.Target := Ord(AValue);
-  if FAnimationsEnabled and HandleAllocated then
+  if FAnimationsEnabled and HandleAllocated and ActiveController.AnimationsOn then
   begin
     // Animate: keep the current raw progress and let the lazy TTimer step the
     // knob toward the new target. Only reachable with a real window handle.
@@ -643,7 +643,7 @@ end;
 
 function TTyCustomToggleSwitch.AdvanceAnimation(AMs: Integer): Boolean;
 begin
-  Result := FKnobAnim.Advance(AMs);
+  Result := FKnobAnim.Advance(ActiveController.AnimationStepMs(FAnimationsEnabled, AMs));
 end;
 
 procedure TTyCustomToggleSwitch.ArmKnobAnim(ATarget: Single);

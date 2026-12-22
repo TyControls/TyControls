@@ -100,7 +100,7 @@ The 17 palette pages contain 222 controls. Select a control name to see its usag
 
 | Control | Description |
 |---|---|
-| [`TTyStyleController`](docs/controls/stylecontroller.md) | Style controller: loads themes, switches density, follows OS light/dark |
+| [`TTyStyleController`](docs/controls/stylecontroller.md) | Style controller: loads themes, switches density, follows OS light/dark, decides whether controls animate |
 | [`TTyNativeStyler`](docs/controls/nativestyler.md) | Themes native / third-party LCL controls to match |
 
 ### Buttons · `TyControls Buttons` (8)

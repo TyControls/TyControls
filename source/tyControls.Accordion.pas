@@ -158,8 +158,8 @@ type
       MinBodyHeight. Override to give some sections another minimum; the distribution and
       the drag both ask here. }
     function SectionMinHeight(ASection: TTyCustomExPanel): Integer; virtual;
-    { Whether a redistribution is eased over time. Without a window, and in the designer,
-      the stack goes to its new distribution at once. }
+    { Whether a redistribution is eased over time. Without a window, in the
+      designer, and while the controller has animations off, the stack goes to its new distribution at once. }
     function CanAnimate: Boolean; virtual;
     { One step of a running redistribution, AMs later. The timer calls it. }
     procedure AnimationStep(AMs: Integer);
@@ -1162,7 +1162,8 @@ end;
 
 function TTyCustomAccordion.CanAnimate: Boolean;
 begin
-  Result := HandleAllocated and not (csDesigning in ComponentState);
+  Result := HandleAllocated and not (csDesigning in ComponentState)
+    and ActiveController.AnimationsOn;
 end;
 
 function TTyCustomAccordion.Animating: Boolean;
@@ -1213,7 +1214,7 @@ end;
 procedure TTyCustomAccordion.AnimationStep(AMs: Integer);
 begin
   if not FAnimating then Exit;
-  FAnimator.Advance(AMs);
+  FAnimator.Advance(ActiveController.AnimationStepMs(True, AMs));
   if not FAnimator.Running then StopAnimation;
   LayoutSections;
 end;

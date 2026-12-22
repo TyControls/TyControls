@@ -176,7 +176,7 @@ end;
 
 function TTyCustomMeter.AdvanceAnimation(AMs: Integer): Boolean;
 begin
-  Result := FPosAnim.Advance(AMs);
+  Result := FPosAnim.Advance(ActiveController.AnimationStepMs(FAnimEnabled, AMs));
 end;
 
 function TTyCustomMeter.DisplayFrac: Single;
@@ -187,7 +187,8 @@ end;
 procedure TTyCustomMeter.ArmTo(AFrac: Double);
 begin
   if AFrac < 0 then AFrac := 0 else if AFrac > 1 then AFrac := 1;
-  if FAnimEnabled and (Parent <> nil) and Parent.HandleAllocated then
+  if FAnimEnabled and (Parent <> nil) and Parent.HandleAllocated
+     and ActiveController.AnimationsOn then
   begin
     FAnimFrom := DisplayFrac;
     FAnimTo := AFrac;

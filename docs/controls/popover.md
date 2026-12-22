@@ -49,7 +49,7 @@ uses tyControls.Popover;
 | `ShowArrow` | `Boolean` | `True` | 画出指向 `Target` 的箭头。关掉 = 一张普通浮动卡片,**照样**按同一套规则定位与翻转,只是没有箭头条(**也不占那条厚度**)。 |
 | `CloseOnClickOutside` | `Boolean` | `True` | 点击别处(即弹窗窗口失活)时关闭。默认开——flyout 本该如此。**关掉它**用于「内容必须被回答」的弹窗:此时它只能靠 `Hide` 或 Escape 消失。按在 `Target` 上不算点击别处,见 §13。 |
 | `CloseOnEscape` | `Boolean` | `True` | 按 Escape 关闭。**刻意与 `CloseOnClickOutside` 分开**:这样「必须回答」的弹窗仍然保留每个用户都期待的键盘退路,而不会有误触退路。 |
-| `AnimationsEnabled` | `Boolean` | `True` | 动画总开关,和 `TTyToggleSwitch` 等控件同名同义。关掉后弹出、收起都是立即的,和加动画之前一模一样。动画进行中关掉,当场播完。见 §9。 |
+| `AnimationsEnabled` | `Boolean` | `True` | 动画总开关,和 `TTyToggleSwitch` 等控件同名同义。关掉后弹出、收起都是立即的,和加动画之前一模一样。动画进行中关掉,当场播完。控制器的 `AnimationMode` 管所有控件,默认跟随系统设置。见 §9。 |
 | `AnimationOptions` | `TTyPopoverAnimationOptions` | 见 §9 | 淡入淡出、移入,以及显示 / 隐藏各用多少毫秒。成员和 DevExpress 的同名。 |
 | `FlyoutPanel` | `TTyPopoverFlyoutPanel` | `Active=False`、`Align=fpaTop` | 打开后不再是气泡,而是贴着目标控件某条边的面板。见 §11。 |
 | `StyleClass` | `string` | `''` | 变体入口:主题里的 `TyPopover.danger` 规则。**两个 typeKey 都用它解析**,所以 `TyPopoverTitle.danger` 能单独给危险弹窗的标题上色。 |
@@ -365,7 +365,7 @@ Pop.ShowAt(Grid.ClientToScreen(CellRect));
 | `HidingAnimationTime` | `-1` | 淡出的毫秒数;`-1` 用 `--popover-hide-duration`(100) |
 
 - 移入的方向是箭头所指的反方向:弹窗在目标下方,就从下面往上移,走 `--popover-move-distance`(8 逻辑像素)。落点就是不开动画时的位置,动画只改起点。Flyout 面板从它贴的那条边滑出。
-- 两个效果都关、时间设成 0、或者 `AnimationsEnabled` 关掉,弹窗立即出现、立即消失,行为和加动画之前完全一样:窗口的 `AlphaBlend` 一次都不碰,`OnHide` 在 `Hide` 返回前触发。
+- 两个效果都关、时间设成 0、`AnimationsEnabled` 关掉,或者控制器的 `AnimationMode` 关掉了动画(默认跟随系统设置,见 [TTyStyleController §9](stylecontroller.md#9-动画)),弹窗立即出现、立即消失,行为和加动画之前完全一样:窗口的 `AlphaBlend` 一次都不碰,`OnHide` 在 `Hide` 返回前触发。
 - 只开 `MoveEffect` 时,隐藏没有东西可播,是立即的。
 - 淡出途中在同一位置再 `Show`,从当前透明度淡回来,不闪;换了位置就先把这次收起做完(触发 `OnHide`),再重新弹出。
 - 动画进行中销毁组件:当场收尾,内容照常回到原来的窗体,不触发 `OnHide`。

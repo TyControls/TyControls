@@ -337,5 +337,5 @@
 
 | 控件 | 说明 |
 |------|------|
-| [TTyStyleController](stylecontroller.md) | 样式控制器：加载 / 切换 `.tycss` 主题 |
+| [TTyStyleController](stylecontroller.md) | 样式控制器：加载 / 切换 `.tycss` 主题，统一开关控件动画 |
 | [TTyNativeStyler](nativestyler.md) | 非可视组件：把原生 / 第三方 LCL 控件按主题着色 |

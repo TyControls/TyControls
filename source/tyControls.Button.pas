@@ -1133,7 +1133,7 @@ end;
 
 function TTyCustomButton.AdvanceAnimation(AMs: Integer): Boolean;
 begin
-  Result := FBgAnim.Advance(AMs);
+  Result := FBgAnim.Advance(ActiveController.AnimationStepMs(FAnimationsEnabled, AMs));
 end;
 
 procedure TTyCustomButton.ArmBgAnim(ATarget: Single);
@@ -1150,7 +1150,7 @@ procedure TTyCustomButton.MouseEnter;
 begin
   inherited MouseEnter;  // sets FHover := True; Invalidate
   FBgAnim.Target := 1;
-  if FAnimationsEnabled and HandleAllocated then
+  if FAnimationsEnabled and HandleAllocated and ActiveController.AnimationsOn then
   begin
     // Animate: keep the current raw progress and let the lazy TTimer step the
     // fade toward the hover target. Only reachable with a real window handle.
@@ -1168,7 +1168,7 @@ procedure TTyCustomButton.MouseLeave;
 begin
   inherited MouseLeave;  // sets FHover := False; Invalidate
   FBgAnim.Target := 0;
-  if FAnimationsEnabled and HandleAllocated then
+  if FAnimationsEnabled and HandleAllocated and ActiveController.AnimationsOn then
   begin
     EnsureTimer;
     FTimer.Enabled := True;

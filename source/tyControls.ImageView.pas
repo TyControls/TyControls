@@ -437,7 +437,7 @@ procedure TTyCustomImageView.HandleTimer(Sender: TObject);
 var
   t: Single;
 begin
-  FAnim.Advance(FTimer.Interval);
+  FAnim.Advance(ActiveController.AnimationStepMs(True, FTimer.Interval));
   t := FAnim.Eased;
   FZoom := TyLerpF(FFromZoom, FToZoom, t);
   FOffX := TyLerpF(FFromOffX, FToOffX, t);
@@ -457,7 +457,7 @@ begin
   FToOffX := ATargetOffX;
   FToOffY := ATargetOffY;
   FAnim.DurationMs := FAnimMs;
-  if HandleAllocated and (FAnimMs > 0)
+  if HandleAllocated and (FAnimMs > 0) and ActiveController.AnimationsOn
      and ((FToZoom <> FZoom) or (FToOffX <> FOffX) or (FToOffY <> FOffY)) then
   begin
     FAnim.Progress := 0;

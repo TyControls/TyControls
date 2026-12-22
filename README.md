@@ -100,7 +100,7 @@ Lazarus 里打开 `tycontrols_dt.lpk`,点 **Use → Install**,IDE 重新编译�
 
 | 控件 | 说明 |
 |---|---|
-| [`TTyStyleController`](docs/controls/stylecontroller.md) | 样式控制器:加载主题、切换密度、跟随系统亮暗 |
+| [`TTyStyleController`](docs/controls/stylecontroller.md) | 样式控制器:加载主题、切换密度、跟随系统亮暗、统一开关动画 |
 | [`TTyNativeStyler`](docs/controls/nativestyler.md) | 让原生 / 第三方 LCL 控件跟随当前主题着色 |
 
 ### 按钮 · `TyControls Buttons`(8)

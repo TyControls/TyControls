@@ -21,6 +21,7 @@
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `ThemeFile` | `string` | `''` | 主题文件路径（`.tycss` 文件）。赋值时若新值非空且文件存在则立即调用 `LoadTheme(AValue)`；若文件不存在则仅更新内部字段，不报错也不加载。 |
+| `AnimationMode` | `TTyAnimationMode` | `tamFollowSystem` | 用这个控制器的控件播不播动画：跟随系统、总是、从不。见 §9。 |
 
 ### public 只读属性（non-published）
 
@@ -204,3 +205,43 @@ ButtonOnFormA.Controller := ControllerA;
 5. **Changed 遍历是倒序的：** `for i := FControls.Count - 1 downto 0` 保证在 `Invalidate` 回调中即使控件从列表删除自身也不会跳过其他控件。
 6. **控件 Controller 切换时注册迁移原子性：** `SetController` 先注销旧控制器、再注册新控制器，两个操作之间没有中间状态窗口，不会出现控件同时注册到两个控制器的情形。
 7. **TTyForm 窗体也注册：** `TTyForm` 虽然继承 `TForm`，但和控件一样登记在它所用的控制器上（自己的 `Controller`，嵌入时宿主的，否则 `TyDefaultController`），换主题时自己重新上主题（4.0 起；以前要调 `ApplyChromeTheme`）；`TTyTitleBar` 和 `TTyCaptionButton` 各自作为 `TTyCustomControl` 独立注册，为 3.x 写的窗体里的 `TTyFormSurface` 也一样。（旧的非可视控制器 `TTyFormChrome` 已移除。）
+
+## 9. 动画
+
+4.0 起，控件播不播动画由控制器的 `AnimationMode` 统一决定。悬停渐变、开关滑动、进度条和仪表缓动到新值、页签头淡入、面板折叠、侧栏开合、弹窗淡入淡出、滚动条淡入淡出、图片缩放、[过渡动画工具](transitions.md)都归它管。
+
+| 值 | 含义 |
+|------|------|
+| `tamFollowSystem`（默认） | 跟随系统：用户在系统里关了动画，控件就不播 |
+| `tamAlways` | 总是播，不看系统 |
+| `tamNever` | 从不播 |
+
+跟随系统时问的是：
+
+| 平台 | 设置 |
+|------|------|
+| Windows | 「在 Windows 中显示动画」。远程桌面连接时，客户端的「体验」选项改的就是这一项 |
+| macOS | 辅助功能里的「减弱动态效果」 |
+| GTK2 / GTK3 | `gtk-enable-animations` |
+| Qt（Windows 以外） | 不问，动画保持开启 |
+
+程序运行时系统设置变了，约一秒内生效，不用重启。
+
+**关掉动画之后：**
+
+- 控件直接到最终状态。事件照常触发，顺序不变，只是不用等动画播完；逐帧触发的（[图片查看器](imageview.md)的 `OnZoomChange`）只触发一次。例如[弹窗](popover.md)的 `OnHide` 在 `Hide` 返回之前就触发，而播放淡出时要等淡完。两种情形都会遇到，处理函数别依赖其中一种。
+- 控件自己的 `AnimationsEnabled`（侧栏是 `UseAnimation`）只能在此基础上再关掉自己的动画，不能单独打开。
+- 靠动来传达「还在进行」的不算动画，照常动：忙碌指示器、不确定进度条的跑马灯、GIF、光标闪烁、时钟。
+
+运行时改 `AnimationMode` 立即起作用：正在播的动画下一帧就到终点。
+
+**管到哪里：** 没设 `Controller` 的控件用外层容器或窗体的控制器，再没有就用 `TyDefaultController`；[弹窗](popover.md)这类组件不在任何容器里，没设 `Controller` 就直接用 `TyDefaultController`。要管整个应用，有两种做法：
+
+- 各窗体用同一个控制器，在对象检查器里设一次；
+- 在代码里设默认控制器。`AnimationMode` 是 `tamFollowSystem` 的控制器先听它的，它也是 `tamFollowSystem` 时才问系统；写明了 `tamAlways` 或 `tamNever` 的控制器以自己为准。
+
+```pascal
+TyDefaultController.AnimationMode := tamNever;   // 整个应用不播动画
+```
+
+自己写的控件要播动画时，先问所用控制器的 `AnimationsOn`；动画进行中，每一步的毫秒数用 `AnimationStepMs(自己的开关, 毫秒数)` 换算一次，中途被关掉时它会让动画一步走到终点。

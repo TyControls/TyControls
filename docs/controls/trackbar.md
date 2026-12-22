@@ -270,7 +270,7 @@ TyTrackThumb:focus  { outline: 2px var(--on-accent); outline-offset: 2px; }
 |------|------|--------|------|
 | `AnimationsEnabled` | `Boolean` | `True` | 是否启用滑块位置过渡动画。**public 属性，不 published**（不写入 `.lfm`），需在代码中设置。 |
 
-> 这是唯一的动画开关，**没有**单独的时长 / 缓动曲线属性可供配置——时长与缓动在控件内部固定。
+> 这是滑动条自己的开关，只能关掉自己的动画；控制器的 `AnimationMode` 管所有控件，默认跟随系统设置，见 [TTyStyleController §9](stylecontroller.md#9-动画)。**没有**单独的时长 / 缓动曲线属性可供配置——时长与缓动在控件内部固定。
 
 ### 行为
 

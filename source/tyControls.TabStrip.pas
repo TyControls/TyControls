@@ -1617,7 +1617,7 @@ end;
 
 function TTyCustomTabStrip.AdvanceAnimation(AMs: Integer): Boolean;
 begin
-  Result := FTabFade.Advance(AMs);
+  Result := FTabFade.Advance(ActiveController.AnimationStepMs(FAnimationsEnabled, AMs));
 end;
 
 procedure TTyCustomTabStrip.ArmTabFade;
@@ -3696,7 +3696,7 @@ begin
   begin
     FTabFade.Progress := 0;
     FTabFade.Target := 1;
-    if FAnimationsEnabled and HandleAllocated then
+    if FAnimationsEnabled and HandleAllocated and ActiveController.AnimationsOn then
     begin
       EnsureTimer;
       FTimer.Enabled := True;

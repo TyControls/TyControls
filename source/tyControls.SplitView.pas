@@ -173,7 +173,8 @@ type
     procedure Paint; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     { Whether a change animates. Default: UseAnimation, a positive duration, a window, a
-      visible pane, and neither the designer nor a form being read. A descendant (a test) may
+      visible pane, neither the designer nor a form being read, and a controller that has
+      animations on. A descendant (a test) may
       answer otherwise; the frames then come from AdvanceAnimation. }
     function CanAnimate: Boolean; virtual;
     { The look of the pane now: TySplitView, in the 'overlay' class while overlaying. }
@@ -615,7 +616,8 @@ end;
 function TTyCustomSplitView.CanAnimate: Boolean;
 begin
   Result := FUseAnimation and (AnimationDurationMs > 0) and HandleAllocated and IsVisible
-    and ([csDesigning, csLoading, csDestroying] * ComponentState = []);
+    and ([csDesigning, csLoading, csDestroying] * ComponentState = [])
+    and ActiveController.AnimationsOn;
 end;
 
 function TTyCustomSplitView.BeginChange(AOpen: Boolean): Boolean;
@@ -715,7 +717,7 @@ begin
   Result := False;
   if not FAnimating then Exit;
   before := FExtent;
-  FAnimator.Advance(AMs);
+  FAnimator.Advance(ActiveController.AnimationStepMs(FUseAnimation, AMs));
   FExtent := TyLerpI(FAnimFrom, FAnimTo, FAnimator.Eased);
   if not FAnimator.Running then
     FinishChange

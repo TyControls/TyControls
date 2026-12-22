@@ -1298,7 +1298,7 @@ end;
 
 function TTyCustomTrackBar.AdvanceAnimation(AMs: Integer): Boolean;
 begin
-  Result := FPosAnim.Advance(AMs);
+  Result := FPosAnim.Advance(ActiveController.AnimationStepMs(FAnimEnabled, AMs));
 end;
 
 function TTyCustomTrackBar.DisplayPos: Single;
@@ -1387,7 +1387,7 @@ begin
     FAnimTo := Clamped;
     FPosAnim.SetTargetImmediate(1);
   end
-  else if FAnimEnabled and HandleAllocated then
+  else if FAnimEnabled and HandleAllocated and ActiveController.AnimationsOn then
   begin
     // Programmatic change with a window: ease the thumb from where it is now to
     // the new value. (Headless render tests have no handle -> they snap below.)

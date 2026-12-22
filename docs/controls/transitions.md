@@ -18,6 +18,8 @@ begin
 end;
 ```
 
+目标控件的控制器关掉了动画时(`AnimationMode`,默认跟随系统设置,见 [TTyStyleController §9](stylecontroller.md#9-动画)),两种都不播:控件直接显示在原位。普通 LCL 控件看它外层的控制器。
+
 ## API
 
 ```pascal

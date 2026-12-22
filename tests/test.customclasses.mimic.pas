@@ -11774,6 +11774,7 @@ type
     property Mode;
     property Follow;
     property Density;
+    property AnimationMode;
     property StyleOverride;
     property HotReload;
   end;

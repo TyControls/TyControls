@@ -45,7 +45,7 @@ uses tyControls.Meter;
 | `Ticks` | `Integer` | `5` | 刻度数(均匀分布在起止角之间,含两端)。 |
 | `ShowValue` | `Boolean` | `True` | 是否在下方显示数值。 |
 | `ValueFormat` | `string` | `'%.0f'` | 数值 `Format` 格式串。 |
-| `AnimationsEnabled` | `Boolean` | `True` | 指针缓动;无窗口句柄时吸附。 |
+| `AnimationsEnabled` | `Boolean` | `True` | 指针缓动;无窗口句柄时吸附。系统关了动画时默认也不播，见 [TTyStyleController §9](stylecontroller.md#9-动画)。 |
 
 继承:`Font` / `Align` / `Anchors` / `StyleClass` / `Controller`。
 

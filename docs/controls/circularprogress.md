@@ -46,7 +46,7 @@ uses tyControls.CircularProgress;
 | `Thickness` | `Integer` | `10` | 环的笔宽(逻辑像素,经 `Painter.Scale` 缩放)。 |
 | `ShowValue` | `Boolean` | `True` | 是否在中央绘制百分比文字。 |
 | `ValueFormat` | `string` | `'%.0f%%'` | 百分比文字的 `Format` 格式串(参数为 `0..100` 的百分数)。 |
-| `AnimationsEnabled` | `Boolean` | `True` | 有窗口句柄时 `Position` 变化缓动;无句柄时直接吸附(渲染测试稳定)。 |
+| `AnimationsEnabled` | `Boolean` | `True` | 有窗口句柄时 `Position` 变化缓动;无句柄时直接吸附(渲染测试稳定)。系统关了动画时默认也不播，见 [TTyStyleController §9](stylecontroller.md#9-动画)。 |
 
 ### 继承的通用成员
 

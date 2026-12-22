@@ -33,7 +33,7 @@ View.ZoomToActual;               // 平滑动画到 100%
 | `ZoomIn` / `ZoomOut` / `ZoomAt(factor, x, y)` | 放大/缩小(以视口中心为锚)/ 以 (x,y) 为锚缩放。 |
 | `AutoFit: Boolean` | 加载/窗口变化时自动适配。默认 True;用户一缩放/平移就关掉。 |
 | `ZoomMin` / `ZoomMax: Double` | 缩放下/上限。默认 0.05 / 20。 |
-| `AnimationDuration: Integer` | 缩放动画时长(ms)。默认 180。 |
+| `AnimationDuration: Integer` | 缩放动画时长(ms)。默认 180。系统关了动画时默认也不播，见 [TTyStyleController §9](stylecontroller.md#9-动画)。 |
 | `Grayscale` / `Sharpen` / `Invert: Boolean` | 灰度 / 锐化 / 反相(直接补色 255-x)。 |
 | `BlurRadius: Integer` | 模糊半径,0=关。 |
 | `TintColor: TColor` + `TintAmount: Integer` | 着色(0..100,100=全覆盖成该色)。 |

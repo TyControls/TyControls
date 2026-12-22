@@ -33,7 +33,7 @@ uses tyControls.Button;
 | `Default` | `Boolean` | `False` | **（API parity 新增）** 为 `True` 时在宿主窗体上按 Enter 触发本按钮的 `Click`（注册到窗体 `DefaultControl`）；流式载入后在 `Loaded` 中重新注册（设置时 Parent 尚未就绪的情形）。 |
 | `Cancel` | `Boolean` | `False` | **（API parity 新增）** 为 `True` 时在宿主窗体上按 Esc 触发本按钮的 `Click`（注册到窗体 `CancelControl`）；同样在 `Loaded` 中重新注册。 |
 | `ModalResult` | `TModalResult` | `mrNone` | **（API parity 新增）** 非 `mrNone` 时，`Click` 在调用 `inherited Click`（即触发 `OnClick`）**之前**先把宿主窗体的 `ModalResult` 设为本值——遵循原生 `TButton` 语义，使 `OnClick` 处理器可通过 `Form.ModalResult := mrNone` 否决关闭。 |
-| `AnimationsEnabled` | `Boolean` | `True` | **（API parity 新增 published）** 控制悬停背景淡入动画（约 120 ms，EaseOutCubic）；详见第 7 节。 |
+| `AnimationsEnabled` | `Boolean` | `True` | **（API parity 新增 published）** 控制悬停背景淡入动画（约 120 ms，EaseOutCubic）；详见第 7 节。系统关了动画时默认也不播，见 [TTyStyleController §9](stylecontroller.md#9-动画)。 |
 | `Down` | `Boolean` | `False` | **（v1.11 新增）** 常驻**选中态**：为 `True` 时 `CurrentStates` 注入 `tysSelected`，触发主题 `:selected` 规则。每套内置主题都给它画了按下的样子，带不带变体都有（见 9.1 节）。`Enabled = False` 时不生效（disabled 优先）。互斥分组由应用在 `OnClick` 里自行切换各按钮的 `Down`（不内建 `GroupIndex`）。详见第 9 节。 |
 | `ShowBadge` | `Boolean` | `False` | **（v1.11 新增）** 角标总开关。详见第 9 节。 |
 | `BadgeValue` | `Integer` | `0` | **（v1.11 新增）** 角标数值；仅数字，`>99` 显示 `99+`。 |
@@ -175,7 +175,7 @@ BtnDanger.Enabled := False;
 |------|------|--------|------|
 | `AnimationsEnabled` | `Boolean` | `True` | 是否启用背景色悬停渐变动画。**public 属性，不 published**（不写入 `.lfm`），需在代码中设置。 |
 
-> 这是唯一的动画开关。**没有**单独的时长 / 缓动曲线属性可供配置——时长与缓动在控件内部固定（见下）。
+> 这是按钮自己的开关，只能关掉自己的动画；控制器的 `AnimationMode` 管所有控件，默认跟随系统设置，见 [TTyStyleController §9](stylecontroller.md#9-动画)。**没有**单独的时长 / 缓动曲线属性可供配置——时长与缓动在控件内部固定（见下）。
 
 > **默认值变更（batch⑤+⑥）：** `AnimationsEnabled` 的默认值由早前的 `False` 改为 **`True`**——开箱即有悬停渐变手感。需要完全静态的外观（例如自定义测试或追求极简）时在代码中显式置 `False` 即可。注意无窗口（headless）下无论开关与否都会**瞬间吸附到终态**（见「行为」），因此既有的逐像素测试不受默认值翻转影响。
 

@@ -48,7 +48,7 @@ uses tyControls.Gauge;
 | `Thickness` | `Integer` | `12` | 弧/环笔宽 与 线性轨道厚度的逻辑像素数(经 `Painter.Scale` 做 HiDPI 缩放)。 |
 | `StartAngle` | `Integer` | `135` | 弧形起始角(度,顺时针,0=正东);`gsRing` 忽略(固定从顶端起整圈)。 |
 | `SweepAngle` | `Integer` | `270` | 弧形扫过角度;`gsRing` 忽略(固定 360)。 |
-| `AnimationsEnabled` | `Boolean` | `True` | 有窗口句柄时,`Value` 变化会缓动;无句柄(每个渲染测试)时直接吸附到终值。 |
+| `AnimationsEnabled` | `Boolean` | `True` | 有窗口句柄时,`Value` 变化会缓动;无句柄(每个渲染测试)时直接吸附到终值。系统关了动画时默认也不播，见 [TTyStyleController §9](stylecontroller.md#9-动画)。 |
 
 ### 继承的通用成员
 

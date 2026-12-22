@@ -51,6 +51,9 @@ procedure TyCocoaApplyWindowFrame(AForm: TCustomForm; const AFrame: TTyWindowFra
 function TyCocoaSystemButtonGroup(AForm: TCustomForm): TTySystemButtonGroup;
 procedure TyCocoaPlaceSystemButtons(AForm: TCustomForm; const ARect: TRect);
 function TyCocoaTitleDoubleClick: TTyTitleDoubleClick;
+{ Not "Reduce motion" (System Settings > Accessibility > Display); True before 10.12, which has
+  no such switch (#657). }
+function TyCocoaAnimationsOn: Boolean;
 function TyCocoaStartSystemMove(AForm: TCustomForm): Boolean;
 function TyCocoaIsZoomed(AForm: TCustomForm): Boolean;
 procedure TyCocoaSetZoomed(AForm: TCustomForm; AZoomed: Boolean);
@@ -168,6 +171,11 @@ type
   { FPC 3.2.2's AppKit headers stop short of 10.11's window drag. }
   TyNSWindowDrag = objccategory external (NSWindow)
     procedure performWindowDragWithEvent(event: NSEvent); message 'performWindowDragWithEvent:';
+  end;
+
+  { Nor do they have 10.12's "Reduce motion". }
+  TyNSWorkspaceMotion = objccategory external (NSWorkspace)
+    function accessibilityDisplayShouldReduceMotion: ObjCBOOL; message 'accessibilityDisplayShouldReduceMotion';
   end;
 
   { A PRESS UNDER THE TITLE BAR REACHES THE CONTROL (#89). LCL-Cocoa wraps a form's content
@@ -418,6 +426,16 @@ begin
   end
   else if d.boolForKey(NSSTR('AppleMiniaturizeOnDoubleClick')) then
     Result := tdcMinimize;
+end;
+
+function TyCocoaAnimationsOn: Boolean;
+var
+  ws: NSWorkspace;
+begin
+  Result := True;
+  ws := NSWorkspace.sharedWorkspace;
+  if (ws <> nil) and ws.respondsToSelector(objcselector('accessibilityDisplayShouldReduceMotion')) then
+    Result := not ws.accessibilityDisplayShouldReduceMotion;
 end;
 
 function TyCocoaStartSystemMove(AForm: TCustomForm): Boolean;

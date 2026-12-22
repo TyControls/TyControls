@@ -338,7 +338,7 @@ end;
 
 function TTyCustomProgressBar.AdvanceAnimation(AMs: Integer): Boolean;
 begin
-  Result := FPosAnim.Advance(AMs);
+  Result := FPosAnim.Advance(ActiveController.AnimationStepMs(FAnimEnabled, AMs));
 end;
 
 function TTyCustomProgressBar.DisplayPos: Single;
@@ -394,7 +394,8 @@ begin
   // parent. "Has a window to animate into" therefore means the parent's handle
   // is allocated. Headless render tests parent to an unshown form (no handle),
   // so this snaps — keeping the existing exact-pixel progress tests green.
-  if FAnimEnabled and (Parent <> nil) and Parent.HandleAllocated then
+  if FAnimEnabled and (Parent <> nil) and Parent.HandleAllocated
+     and ActiveController.AnimationsOn then
   begin
     // Animate: ease the displayed fill from where it is now to the new value.
     FAnimFrom := DisplayPos;
@@ -451,7 +452,9 @@ end;
 procedure TTyCustomProgressBar.UpdateMarquee;
 begin
   { A graphic control paints onto its parent: "can be seen moving" needs the parent's window.
-    Headless tests have none, so the block stands still there and renders are exact. }
+    Headless tests have none, so the block stands still there and renders are exact.
+    The bar's own switch stops it, the controller's AnimationMode does not (#657): the block's
+    moving is what says that something is going on. }
   if (FStyle = pbstMarquee) and FAnimEnabled and Enabled and IsVisible and (Parent <> nil)
      and Parent.HandleAllocated and not (csDesigning in ComponentState) then
   begin

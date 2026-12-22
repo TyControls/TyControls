@@ -1172,7 +1172,7 @@ end;
 
 procedure TTyCustomExPanel.HandleTimer(Sender: TObject);
 begin
-  if FAnimator.Advance(FTimer.Interval) then
+  if FAnimator.Advance(ActiveController.AnimationStepMs(True, FTimer.Interval)) then
     ApplyAnimatedHeight;
   if not FAnimator.Running then
     FTimer.Enabled := False;
@@ -1190,7 +1190,7 @@ begin
   FAnimFromH := Height;
   FAnimToH := ATargetH;
   FAnimator.DurationMs := FAnimationDuration;
-  if HandleAllocated and (FAnimationDuration > 0) then
+  if HandleAllocated and (FAnimationDuration > 0) and ActiveController.AnimationsOn then
   begin
     // Real window: ease the height over time.
     FAnimator.Progress := 0;
@@ -1200,9 +1200,11 @@ begin
   end
   else
   begin
-    // Headless (no handle) or zero duration: SNAP to the final height so the
-    // geometry is settled immediately (documented contract for tests).
+    // Headless (no handle), zero duration or animations off: SNAP to the final height so
+    // the geometry is settled immediately (documented contract for tests). A timer still
+    // running says a height is on its way (SetCollapsed asks it), so it stops with it.
     FAnimator.SetTargetImmediate(1);
+    if FTimer <> nil then FTimer.Enabled := False;
     Height := ATargetH;
   end;
 end;

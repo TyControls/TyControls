@@ -34,7 +34,7 @@
 | `UseAnimation` | `True` | 开合时宽度渐变 |
 | `AnimationDuration` | -1 | 从收起到打开走完一次的毫秒数。-1 用主题的 `--splitview-animation-duration`(默认 200),0 表示不要动画 |
 
-半路掉头时，时间按剩下的距离折算。设计期和读窗体时不播动画，直接到位。
+半路掉头时，时间按剩下的距离折算。设计期和读窗体时不播动画，直接到位。控制器的 `AnimationMode` 关掉动画时也一样，默认跟随系统设置，见 [TTyStyleController §9](stylecontroller.md#9-动画)。
 
 VCL 的 `AnimationDelay` / `AnimationStep`(每隔多少毫秒挪多少像素)在这里换成了一个总时长，曲线是先快后慢的缓动。迁移时按 `OpenedWidth / AnimationStep * AnimationDelay` 估算一个毫秒数填进 `AnimationDuration` 就行。
 

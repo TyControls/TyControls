@@ -325,6 +325,8 @@ TyScrollBar:disabled { opacity: var(--disabled-opacity); }
 | 滑块位置缓动 | 120ms，`teEaseOutCubic` | `AnimationsEnabled` |
 | 自动隐藏的淡入 / 淡出 | 120ms / 200ms，`teEaseOutCubic` | `AutoHide` 与主题令牌，见 §7 |
 
+**两套都听控制器的 `AnimationMode`**，默认跟随系统设置，见 [TTyStyleController §9](stylecontroller.md#9-动画)。关掉后滑块直接到位，条到点直接消失、一用就直接出现；消失之前的等待照旧。
+
 **`AnimationsEnabled` 不管淡入淡出。** 六个宿主内嵌的条全都把 `AnimationsEnabled` 关掉了，它们的淡入淡出照跑。两套字段、两个定时器，别串着看。本节余下部分只讲滑块那一套。
 
 ### 开关属性

@@ -290,7 +290,8 @@ type
   end;
 
   { DevExpress TdxCalloutPopupAnimationOptions, member for member: how a popover appears and
-    goes away. Only consulted while the popover's AnimationsEnabled is True.
+    goes away. Only consulted while the popover's AnimationsEnabled is True and its
+    controller has animations on.
       FadeEffect           -- fade in on show, out on hide (where TyPopoverFadeSupported).
       MoveEffect           -- move in towards the anchor on show. Hiding does not move back:
                               it only fades, as DevExpress's does.
@@ -523,7 +524,8 @@ type
       window's opacity to 0 and its position to MoveEffect's start, BEFORE it is shown (so
       the first frame on screen is the first frame of the animation, not a flash of the
       last). Does nothing -- leaves the window exactly as BeginShowing put it -- when
-      AnimationsEnabled is off, both effects are off or unavailable, or the time is 0.
+      animations are off (AnimationsEnabled, or the controller's), both effects are off or
+      unavailable, or the time is 0.
       ShowAt calls it; split out so the tests can drive the animation with no window. }
     procedure ArmShowAnimation(const AGeometry: TTyPopoverGeometry; APPI: Integer);
     { A Show while the popup is still fading out. The same place: the fade turns round from
@@ -699,8 +701,9 @@ type
     { The variant entry: a `TyPopover.danger` rule in the theme. Resolved for BOTH typeKeys,
       so TyPopoverTitle.danger tints a danger popover's headline. }
     property StyleClass: string read FStyleClass write SetStyleClass;
-    { The library's master switch for animation (as on the toggle switch, the gauges...). Off,
-      the popup shows and hides at once, exactly as it did before it could animate. On, the
+    { This popover's switch for animation (as on the toggle switch, the gauges...). Off, the
+      popup shows and hides at once, exactly as it did before it could animate -- and so it
+      does on, while its controller has animations off (AnimationMode, #657). Otherwise the
       AnimationOptions decide what plays. Turning it off mid-animation finishes it at once. }
     property AnimationsEnabled: Boolean read FAnimationsEnabled write SetAnimationsEnabled
       default True;
@@ -2149,12 +2152,13 @@ end;
 
 function TTyCustomPopover.WantsFade: Boolean;
 begin
-  Result := FAnimationsEnabled and FAnimationOptions.FadeEffect and TyPopoverFadeSupported;
+  Result := FAnimationsEnabled and FAnimationOptions.FadeEffect and TyPopoverFadeSupported
+    and ActiveController.AnimationsOn;
 end;
 
 function TTyCustomPopover.WantsMove: Boolean;
 begin
-  Result := FAnimationsEnabled and FAnimationOptions.MoveEffect;
+  Result := FAnimationsEnabled and FAnimationOptions.MoveEffect and ActiveController.AnimationsOn;
 end;
 
 function TTyCustomPopover.CanDriveAnimation: Boolean;
@@ -2243,6 +2247,7 @@ var
 begin
   Result := False;
   if not FAnimActive then Exit;
+  AMs := ActiveController.AnimationStepMs(True, AMs);   // AnimationsEnabled's setter stops it itself
   a := FFadeAnim.Advance(AMs);
   b := FMoveAnim.Advance(AMs);
   Result := a or b;

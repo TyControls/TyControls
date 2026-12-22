@@ -55,6 +55,8 @@ procedure TyGtk3SetMinSize(AForm: TCustomForm; AHas: Boolean; const ASize: TSize
 
 { True when this GTK3 build is running under a Wayland compositor. }
 function TyGtk3IsWayland: Boolean;
+{ #657: GTK's gtk-enable-animations; True without a display. }
+function TyGtk3AnimationsOn: Boolean;
 
 { Self-painted popups supply their own alpha. Menus and dropdowns need a
   rounded clip after their children draw. Both paths are Wayland-only. }
@@ -437,6 +439,25 @@ begin
   // (under Wayland nobody has checked that every change is told)
   if TyGtk3IsWayland or not gdk_display_supports_selection_notification(gdk_display_get_default) then
     Result := -1;
+end;
+
+function TyGtk3AnimationsOn: Boolean;
+const
+  Name = 'gtk-enable-animations';
+var
+  settings: PGtkSettings;
+  v: TGValue;
+begin
+  Result := True;
+  settings := gtk_settings_get_default;
+  if settings = nil then Exit;
+  if g_object_class_find_property(
+    PGObjectClass(PGObject(settings)^.g_type_instance.g_class), Name) = nil then Exit;
+  FillChar(v{%H-}, SizeOf(v), 0);
+  g_value_init(@v, G_TYPE_BOOLEAN);
+  g_object_get_property(PGObject(settings), Name, @v);
+  Result := g_value_get_boolean(@v);
+  g_value_unset(@v);
 end;
 
 function TyGtk3StartSystemMove(AForm: TCustomForm): Boolean;

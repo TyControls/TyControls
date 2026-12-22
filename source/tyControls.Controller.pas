@@ -18,7 +18,22 @@ type
     tdModern = 在当前主题之上追加现代密度包(只覆盖几何令牌)。 }
   TTyDensity = (tdClassic, tdModern);
 
+  { #657. Whether controls animate -- glide, fade or fold into a new state -- or are in it at
+    once. tamFollowSystem: as the user has set the system, for everybody who is disturbed by
+    motion (TySystemAnimationsOn). tamAlways, tamNever: whatever the system says. }
+  TTyAnimationMode = (tamFollowSystem, tamAlways, tamNever);
+
+  TTySystemAnimationsHook = function: Boolean;
+
 var
+  { #657. Whether the system wants animations, asked of the system each time it is called:
+    TySystemWantsAnimations of tyControls.PlatformWS. nil: there is nobody to ask, and they
+    are on. The tests put their own answer here. }
+  TySystemAnimationsHook: TTySystemAnimationsHook = nil;
+  { The clock TySystemAnimationsOn measures an answer's age by, in milliseconds; nil is
+    GetTickCount64. For the tests. }
+  TySystemAnimationsClock: function: QWord = nil;
+
   // When True (default), the first TTyStyleController created in a GUI context
   // sets TyFallbackFontName (tyControls.Painter) from the real system font, so
   // text with no themed font-family renders with a concrete name instead of ''
@@ -51,6 +66,7 @@ type
     FLastAccent: string;         // last system-followed accent literal; poll change-anchor
     FChangeListeners: TMethodList;
     FDensity: TTyDensity;
+    FAnimationMode: TTyAnimationMode;
     FStyleOverride: string;       // a themable tycss patch composed on top of the active theme
     procedure SetDensity(AValue: TTyDensity);
     procedure SetStyleOverride(const AValue: string);
@@ -127,6 +143,16 @@ type
       falling back to ADefault (logical px). Controls call this instead of a hard-coded
       constant so a skin can retune their intrinsic geometry. }
     function Metric(const AName: string; ADefault: Integer): Integer;
+    { #657. Whether the controls that use this controller animate now -- the one question every
+      control asks, when a change would start an animation and again at each step of one.
+      AnimationMode decides; on tamFollowSystem the default controller's does (so setting
+      TyDefaultController.AnimationMode decides for a whole application, but for the
+      controllers that say something of their own); where that is on tamFollowSystem too, or
+      there is no default controller, the system does. }
+    function AnimationsOn: Boolean;
+    { #657. How far a step of AMs milliseconds takes an animation under way: AMs, or all the
+      way to its end once the control's own switch AOwn or AnimationsOn has gone off since. }
+    function AnimationStepMs(AOwn: Boolean; AMs: Integer): Integer;
     property ThemeFile: string read FThemeFile write SetThemeFile;
     { B (Phase 2): switch theme by registered NAME. Resolves via TyResolveTheme and
       loads through the §3.8 REPLACE path (LoadFromFile -> LoadInto AReplace=True +
@@ -146,6 +172,14 @@ type
       override), and remains until the next RefreshFromSystem. }
     property Follow: TTyThemeFollow read FFollow write SetFollow default tfManual;
     property Density: TTyDensity read FDensity write SetDensity default tdClassic;
+    { #657. Whether the controls animate: as the system is set (the default), always or never --
+      see AnimationsOn. A control's own AnimationsEnabled can only turn its own animations off
+      further. Read at the next change and at the next step of an animation under way, which
+      then goes to its end state, so a change at run time takes effect at once. What says by
+      moving that something is going on (activity indicators, the marquee of a progress bar, a
+      GIF) is no animation in this sense and goes on. }
+    property AnimationMode: TTyAnimationMode read FAnimationMode write FAnimationMode
+      default tamFollowSystem;
     { A tycss PATCH composed on top of the active theme -- the "I just want to tweak the system
       theme a little" door, without authoring a whole theme. Full tycss WITH selectors
       (e.g. 'TyButton { border-radius: 12px; } TyEdit:focus { border-color: #f00; }'), applied as
@@ -175,12 +209,19 @@ type
     property Mode;
     property Follow;
     property Density;
+    property AnimationMode;
     property StyleOverride;
     property HotReload;
   end;
 
 const
   cTyHotReloadPollMs = 750;   // watch-timer interval while HotReload is armed
+  cTySystemAnimationsKeepMs = 1000;   // how long an answer of the system's stands (#657)
+
+{ #657. Whether the system wants animations. The answer is kept for cTySystemAnimationsKeepMs
+  and asked again by the first question after that: a change of the system's setting is noticed
+  while the program runs, a frame costs no call, and an idle program needs no timer for it. }
+function TySystemAnimationsOn: Boolean;
 
 function TyDefaultController: TTyStyleController;
 
@@ -219,7 +260,7 @@ function TyLineHeight(AController: TTyCustomStyleController): Integer;
 implementation
 
 uses
-  tyControls.FontFamilies;
+  tyControls.FontFamilies, tyControls.PlatformWS;
 
 var
   GDefaultController: TTyStyleController = nil;
@@ -657,6 +698,27 @@ begin
   Result := FModel.ResolveMetric(AName, ADefault);
 end;
 
+function TTyCustomStyleController.AnimationsOn: Boolean;
+var
+  how: TTyAnimationMode;
+begin
+  how := FAnimationMode;
+  { Not TyDefaultController: a question must not make one. }
+  if (how = tamFollowSystem) and (GDefaultController <> nil) then
+    how := GDefaultController.FAnimationMode;
+  case how of
+    tamAlways: Result := True;
+    tamNever:  Result := False;
+  else
+    Result := TySystemAnimationsOn;
+  end;
+end;
+
+function TTyCustomStyleController.AnimationStepMs(AOwn: Boolean; AMs: Integer): Integer;
+begin
+  if AOwn and AnimationsOn then Result := AMs else Result := High(Integer);
+end;
+
 procedure TTyCustomStyleController.RegisterStyleable(AControl: TControl);
 begin
   if (AControl <> nil) and (FControls.IndexOf(AControl) < 0) then
@@ -746,6 +808,32 @@ begin
   FChangeListeners.Remove(TMethod(AListener));
 end;
 
+var
+  GSysAnimAnswer: Boolean = True;
+  GSysAnimTick: QWord = 0;                          // when it was given
+  GSysAnimAsked: TTySystemAnimationsHook = nil;     // by whom; nil = no answer kept
+
+function TySystemAnimationsOn: Boolean;
+var
+  tick: QWord;
+begin
+  if not Assigned(TySystemAnimationsHook) then Exit(True);
+  if Assigned(TySystemAnimationsClock) then tick := TySystemAnimationsClock()
+  else tick := GetTickCount64;
+  { tick >=: a clock that was put back; the difference would overflow. }
+  if (GSysAnimAsked = TySystemAnimationsHook) and (tick >= GSysAnimTick)
+     and (tick - GSysAnimTick < cTySystemAnimationsKeepMs) then
+    Exit(GSysAnimAnswer);
+  try
+    GSysAnimAnswer := TySystemAnimationsHook();
+  except
+    GSysAnimAnswer := True;   // a system that cannot tell: on, as where there is none to ask
+  end;
+  GSysAnimAsked := TySystemAnimationsHook;
+  GSysAnimTick := tick;
+  Result := GSysAnimAnswer;
+end;
+
 function TyDefaultController: TTyStyleController;
 begin
   if GDefaultController = nil then
@@ -785,6 +873,9 @@ function TyDensityHeight(AController: TTyCustomStyleController; AClassicH: Integ
 begin
   Result := TyDensityMetric(AController, AClassicH, '--control-height');
 end;
+
+initialization
+  TySystemAnimationsHook := @TySystemWantsAnimations;
 
 finalization
   GDefaultFinalized := True;   // before: its free notifications run inside the FreeAndNil

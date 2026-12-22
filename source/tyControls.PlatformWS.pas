@@ -55,6 +55,14 @@ function TySysColorsTrackDesktop: Boolean;
   TyHostPaletteProbe, which that unit, having nothing of the LCL in it, cannot read itself (#227). }
 procedure TyLclSystemPalette(out AWindow, AWindowText, AHighlight: TTyColor);
 
+{ #657. Whether the user wants animations, as the system has it: on Windows "Show animations in
+  Windows" (SPI_GETCLIENTAREAANIMATION; a remote desktop client switches this very setting, so a
+  remote session needs no question of its own), on GTK the gtk-enable-animations setting, on
+  macOS "Reduce motion" turned round. True where the platform is not asked -- Qt off Windows --
+  and where it cannot tell. It asks every time: the controls ask their controller
+  (TTyCustomStyleController.AnimationsOn), which keeps the answer for a while. }
+function TySystemWantsAnimations: Boolean;
+
 var
   { EXPERIMENT, default OFF. On a GTK3 build, opt a borderless popup into the native GTK_WINDOW_POPUP
     path via csNoFocus (see the long note kept with TyPreparePopupWindow's history). Inert off GTK3. }
@@ -575,6 +583,33 @@ end;
 function TySysColorsTrackDesktop: Boolean;
 begin
   {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)} Result := True; {$ELSE} Result := False; {$IFEND}
+end;
+
+{$IFDEF WINDOWS}
+const
+  SPI_GETCLIENTAREAANIMATION = $1042;
+
+{ Declared here: the unit Windows would hide names of Types and Classes. }
+function SystemParametersInfoW(uiAction, uiParam: LongWord; pvParam: Pointer;
+  fWinIni: LongWord): LongBool; stdcall; external 'user32.dll' name 'SystemParametersInfoW';
+{$ENDIF}
+
+function TySystemWantsAnimations: Boolean;
+{$IFDEF WINDOWS}
+var
+  wanted: LongBool;
+{$ENDIF}
+begin
+  Result := True;
+  {$IFDEF WINDOWS}
+  { The system's, whatever the widgetset. Before Vista there is no such setting: the call fails. }
+  wanted := True;
+  if SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, @wanted, 0) then Result := wanted;
+  {$ELSE}
+  {$IFDEF LCLGTK2} Result := TyGtk2AnimationsOn; {$ENDIF}
+  {$IFDEF LCLGTK3} Result := TyGtk3AnimationsOn; {$ENDIF}
+  {$IFDEF LCLCocoa} Result := TyCocoaAnimationsOn; {$ENDIF}
+  {$ENDIF}
 end;
 
 { One LCL system colour as a TTyColor with alpha forced FF. ColorToRGB resolves the clXxx index

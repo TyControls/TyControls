@@ -215,7 +215,7 @@ end;
 
 function TTyCustomGauge.AdvanceAnimation(AMs: Integer): Boolean;
 begin
-  Result := FPosAnim.Advance(AMs);
+  Result := FPosAnim.Advance(ActiveController.AnimationStepMs(FAnimEnabled, AMs));
 end;
 
 function TTyCustomGauge.DisplayFrac: Single;
@@ -229,7 +229,8 @@ begin
   { A graphic control paints onto its parent; "has a window to animate into" means
     the parent handle is allocated. Headless render tests parent to an unshown form
     (no handle) -> snap, keeping exact-pixel tests stable. }
-  if FAnimEnabled and (Parent <> nil) and Parent.HandleAllocated then
+  if FAnimEnabled and (Parent <> nil) and Parent.HandleAllocated
+     and ActiveController.AnimationsOn then
   begin
     FAnimFrom := DisplayFrac;
     FAnimTo := AFrac;

@@ -46,6 +46,10 @@ procedure TyGtk2ImeSetFocus(AHandle: TObject; AFocused: Boolean);
   tell. AOwn: this program owns it. }
 function TyGtk2ClipboardChanges(out AOwn: Boolean): Integer;
 
+{ #657: GTK's gtk-enable-animations; True without a display, and before GTK 2.14, which has no
+  such setting. }
+function TyGtk2AnimationsOn: Boolean;
+
 { #304: the resize ring of a borderless top-level form -- see TySetResizeEdges in
   tyControls.PlatformWS for the contract. }
 function TyGtk2SetResizeRing(AForm: TCustomForm; AZone: Integer;
@@ -88,6 +92,24 @@ begin
   GClipboardWatched := True;
   Result := GClipboardChanges;
   if not gdk_display_supports_selection_notification(gdk_display_get_default) then Result := -1;
+end;
+
+function TyGtk2AnimationsOn: Boolean;
+const
+  Name = 'gtk-enable-animations';
+var
+  settings: PGtkSettings;
+  v: TGValue;
+begin
+  Result := True;
+  settings := gtk_settings_get_default;
+  if settings = nil then Exit;
+  if g_object_class_find_property(G_OBJECT_GET_CLASS(settings), Name) = nil then Exit;
+  FillChar(v{%H-}, SizeOf(v), 0);
+  g_value_init(@v, G_TYPE_BOOLEAN);
+  g_object_get_property(PGObject(settings), Name, @v);
+  Result := g_value_get_boolean(@v);
+  g_value_unset(@v);
 end;
 
 function TyGtk2StartSystemMove(AForm: TCustomForm): Boolean;
