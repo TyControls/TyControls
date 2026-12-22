@@ -181,7 +181,7 @@ uses
   test.pointerrepaint,
   test.painter.layerdraw, test.win32.layer, test.painter.roundcover, test.image.kept, test.theme.layoutonce, test.loading.floor,
   test.win32.controlbuffer, test.win32.shownparts, test.win32.glyphtext, test.win32.moving, test.memolookups,
-  test.paintparts, test.paintparts.tree, test.paintparts.list,
+  test.paintparts, test.paintparts.tree, test.paintparts.list, test.paintparts.toolwindows,
   test.focusstate,
   test.design.cssreference,
   test.controller.styleoverride,

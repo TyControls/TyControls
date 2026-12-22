@@ -1372,6 +1372,17 @@ type
       PlaceWindow 真的挪了就经 manager 发 OnWindowMoved(spec §6.6)。 }
     procedure ReorderWindow(AWindow: TTyCustomToolWindow; AIndex: Integer);
     procedure SetStripHover(AIndex: Integer; AOverflow: Boolean);
+    { #654: ACell, a cell of the strip, with what may stand out of it: its image, and the focus
+      ring of a theme that sets it outside. No further on any side than the cell is long. }
+    function StripCellExtent(const ACell: TRect): TRect;
+    { Asks for that, around a change of what the pointer lights: nothing else changes. }
+    procedure RepaintStripCell(const ACell: TRect);
+    { #654: whether the application (OnPaint), or a class derived from this one (Paint
+      overridden), draws on the bar too. What it draws may follow the pointer in places it is
+      not on, so then a change of what the pointer lights repaints the whole bar. }
+    function OthersDraw: Boolean;
+    { The cell the pointer has lit: a window's, the overflow button's, or none. }
+    function StripHoverRect: TRect;
     procedure UpdateHoverAt(X, Y: Integer);
     { spec §5.1 第 4 步:切页之后条上的图标可能换了位置(当前页被强制留在条上),按指针此刻
       的位置重查悬停。 }
@@ -1414,6 +1425,7 @@ type
     { 命令项的状态:disabled / hover / active;没有 :selected。 }
     function CommandStates(ACommand: TTyToolWindowCommand): TTyStateSet;
     procedure SetCommandHover(ACommand: TTyToolWindowCommand);
+    function CommandHoverRect: TRect;   // #654: its cell, empty when none is lit
   private
     { --- 用键盘操作图标条(侧栏)。栏默认不是 Tab 停靠点(spec §6.7 的默认没变);应用把 TabStop
       打开或者调 SetFocus,焦点才进得来。
@@ -4838,6 +4850,19 @@ var
     P.StrokeBorder(ring, rad, AStyle.OutlineWidth, AStyle.OutlineColor);
   end;
 
+  { #654: whether anything of the strip's cell ACell may be seen. A badge stands out of it no
+    further than the rest, but its text is the application's and runs from the cell's reading
+    end towards its start for as long as it is. }
+  function CellShows(const ACell: TRect): Boolean;
+  var
+    r: TRect;
+  begin
+    r := StripCellExtent(ACell);
+    if P.RightToLeft then Inc(r.Right, ARect.Right - ARect.Left)
+    else Dec(r.Left, ARect.Right - ARect.Left);
+    Result := P.Shows(r);
+  end;
+
   { 图标条一格里的图标(窗口图标和命令项同一种画法):列表里第 AIndex 格,居中,着成 AInk。 }
   procedure DrawGlyph(const ACell: TRect; AIndex: Integer; AInk: TTyColor);
   begin
@@ -4871,7 +4896,8 @@ begin
       (同 TTyToolWindow.RenderTo 的标题行)—— 这里只有设计期提示是文字。几何和 token 一律
       按 APPI(LayoutAt / TokenPxAt),跟传进来的密度是同一套尺度。 }
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
-    P.BeginPaint(ACanvas, ARect, APPI, IsRightToLeft);
+    { #654: most of the bar is under the current window, and most repaints are of one cell }
+    P.BeginPaintShown(ACanvas, ARect, APPI, IsRightToLeft);
     S := CurrentStyle;
     DrawFrame(P, R, S);
     L := LayoutAt(R, APPI);
@@ -4910,7 +4936,7 @@ begin
       for i := 0 to High(L.Slots) do
       begin
         cell := L.Slots[i].ItemRect;
-        if (cell.Right <= cell.Left) or (cell.Bottom <= cell.Top) then Continue;
+        if (cell.Right <= cell.Left) or (cell.Bottom <= cell.Top) or not CellShows(cell) then Continue;
         if (L.Slots[i].ItemIndex < 0) or (L.Slots[i].ItemIndex > High(wins)) then Continue;
         w := wins[L.Slots[i].ItemIndex];
         states := StripItemStates(L.Slots[i].ItemIndex, w);
@@ -4951,7 +4977,8 @@ begin
       end;
 
       { 溢出按钮:图标大小的一格,中间一个字形大小的下箭头(主题可换,--glyph-chevron-down)。 }
-      if (L.Overflow.Right > L.Overflow.Left) and (L.Overflow.Bottom > L.Overflow.Top) then
+      if (L.Overflow.Right > L.Overflow.Left) and (L.Overflow.Bottom > L.Overflow.Top)
+         and CellShows(L.Overflow) then
       begin
         { 状态照图标格(OverflowStates):悬停、按下、禁用。底色取溢出按钮自己的规则;字形的
           墨色取图标条的墨色(图标项按同一组状态解析)—— TyToolWindowOverflow 的 color 是给
@@ -4986,7 +5013,7 @@ begin
       for i := 0 to High(L.Commands) do
       begin
         cell := L.Commands[i].ItemRect;
-        if (cell.Right <= cell.Left) or (cell.Bottom <= cell.Top) then Continue;
+        if (cell.Right <= cell.Left) or (cell.Bottom <= cell.Top) or not CellShows(cell) then Continue;
         if (L.Commands[i].ItemIndex < 0) or (L.Commands[i].ItemIndex >= FCommands.Count) then Continue;
         cmd := FCommands[L.Commands[i].ItemIndex];
         states := CommandStates(cmd);
@@ -5563,6 +5590,17 @@ var
     Result := (ARect.Right <= ARect.Left) or (ARect.Bottom <= ARect.Top);
   end;
 
+  { #654: whether anything of a tab or a button in ABox may be seen. A badge or a mark larger
+    than its place is laid in the middle of it, and stands out by less than the row is high. }
+  function Shows(const ABox: TRect): Boolean;
+  var
+    r: TRect;
+  begin
+    r := ABox;
+    InflateRect(r, ARow.Bottom - ARow.Top, ARow.Bottom - ARow.Top);
+    Result := APainter.Shows(r);
+  end;
+
   { 按钮格里居中一个字形大小的方框(照图标条的溢出按钮)。 }
   function GlyphBox(const ACell: TRect): TRect;
   begin
@@ -5587,7 +5625,7 @@ var
     bs: TTyStyleSet;
   begin
     cell := Place(ACell);
-    if IsEmptyBox(cell) then Exit;
+    if IsEmptyBox(cell) or not Shows(cell) then Exit;
     bs := ActiveController.Model.ResolveStyle(AKey, cls, HeaderPartStates(AWindow, APart));
     if tpBackground in bs.Present then
       APainter.FillBackground(cell, bs.Background, 0);
@@ -5629,6 +5667,7 @@ begin
     r := Place(AGeom.Tabs[i].ItemRect);
     idx := AGeom.Tabs[i].ItemIndex;
     if IsEmptyBox(r) or (idx < 0) or (idx > High(wins)) then Continue;
+    if not Shows(r) then Continue;
     S := ActiveController.Model.ResolveStyle(TyToolWindowTabKey, cls,
       HeaderTabStates(AWindow, idx, active, wins[idx]));
     if tpBackground in S.Present then
@@ -6244,13 +6283,47 @@ begin
 end;
 
 procedure TTyCustomToolWindowBar.SetStripHover(AIndex: Integer; AOverflow: Boolean);
+var
+  whole: Boolean;
 begin
   { 只管图标和溢出按钮。边缘区的悬停另由 SetEdgeHover 管,调用方显式地给 —— 在这里顺手清
     的话,在边缘区里每移动一下都是「清掉、再设回去」,光标和整条栏各白写一遍。 }
   if (AIndex = FStripHover) and (AOverflow = FOverflowHover) then Exit;
+  whole := OthersDraw;
+  if not whole then RepaintStripCell(StripHoverRect);
   FStripHover := AIndex;
   FOverflowHover := AOverflow;
-  if not (csDestroying in ComponentState) then Invalidate;
+  if not whole then RepaintStripCell(StripHoverRect)
+  else if not (csDestroying in ComponentState) then Invalidate;
+end;
+
+function TTyCustomToolWindowBar.OthersDraw: Boolean;
+begin
+  Result := not PaintedBy(@TTyCustomToolWindowBar.Paint);
+end;
+
+function TTyCustomToolWindowBar.StripHoverRect: TRect;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if csDestroying in ComponentState then Exit;
+  if FOverflowHover then Result := BarLayout.Overflow
+  else if FStripHover >= 0 then Result := StripItemRect(FStripHover);
+end;
+
+function TTyCustomToolWindowBar.StripCellExtent(const ACell: TRect): TRect;
+var
+  d: Integer;
+begin
+  d := ACell.Right - ACell.Left;
+  if ACell.Bottom - ACell.Top > d then d := ACell.Bottom - ACell.Top;
+  Result := ACell;
+  InflateRect(Result, d, d);
+end;
+
+procedure TTyCustomToolWindowBar.RepaintStripCell(const ACell: TRect);
+begin
+  if (ACell.Right > ACell.Left) and (ACell.Bottom > ACell.Top) then
+    InvalidatePart(StripCellExtent(ACell));
 end;
 
 procedure TTyCustomToolWindowBar.UpdateHoverAt(X, Y: Integer);
@@ -6833,7 +6906,9 @@ begin
     FCursorOverridden := False;
     Cursor := FSavedCursor;
   end;
-  if not (csDestroying in ComponentState) then Invalidate;
+  if csDestroying in ComponentState then Exit;
+  { #654: it alone changes }
+  if OthersDraw then Invalidate else InvalidatePart(BarLayout.Edge);
 end;
 
 procedure TTyCustomToolWindowBar.BeginEdgeDrag(X, Y: Integer);
@@ -8256,10 +8331,25 @@ begin
 end;
 
 procedure TTyCustomToolWindowBar.SetCommandHover(ACommand: TTyToolWindowCommand);
+var
+  whole: Boolean;
 begin
   if ACommand = FCommandHover then Exit;
+  whole := OthersDraw;
+  if not whole then RepaintStripCell(CommandHoverRect);
   FCommandHover := ACommand;
-  if not (csDestroying in ComponentState) then Invalidate;
+  if not whole then RepaintStripCell(CommandHoverRect)
+  else if not (csDestroying in ComponentState) then Invalidate;
+end;
+
+function TTyCustomToolWindowBar.CommandHoverRect: TRect;
+var
+  i: Integer;
+begin
+  Result := Rect(0, 0, 0, 0);
+  if (csDestroying in ComponentState) or (FCommandHover = nil) then Exit;
+  for i := 0 to FCommands.Count - 1 do
+    if FCommands[i] = FCommandHover then Exit(CommandRect(i));
 end;
 
 function TTyCustomToolWindowBar.CommandRect(AIndex: Integer): TRect;

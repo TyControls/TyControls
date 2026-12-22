@@ -379,6 +379,8 @@ Two virtual methods let a control say more:
 - `LookIsItsStyle`: answer `True` when everything the control draws follows from `CurrentStyle` and from properties that do not change with the pointer or the focus. Such a control is not repainted at all while its style stays the same. The library's own classes answer with `PaintedBy(@TTyCustomPanel.Paint)` (each with its own `Paint`), which is `False` as soon as a descendant overrides `Paint` or an `OnPaint` handler is assigned; do the same in a class others will derive from.
 - `PointerStateChanged`: override it to choose the repaint yourself, as a control does that keeps part of its picture in a cache.
 
+When only a small part has changed, call `InvalidatePart(ARect)` instead of `Invalidate`: it repaints that part of the control's own window and leaves the windows inside alone. The rectangle has to hold every pixel that changed. The tree, the list view and the tool window bar do this when the pointer goes to another row or icon; when the application has assigned a paint event, or a descendant overrides the drawing, they still repaint as a whole, because what others draw may follow the pointer elsewhere too. While painting, ask `TTyPainter.Shows(ARect)` whether a piece can be seen this time, and leave out the rows that cannot; when it does not know, the answer is `True`.
+
 ### What a status bar panel repaints
 
 A new `Text` or `Alignment` of a `TTyStatusBar` panel repaints that panel's cell and the owner-drawn cells, not the bar, and `Invalidate` is not called for it. The bar is repainted whole, through `Invalidate`, when a descendant overrides `Paint` or `Invalidate`, when an `OnPaint` handler is assigned, when the panel itself is owner-drawn, and for every other change of the panels.
