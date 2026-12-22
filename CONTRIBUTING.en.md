@@ -52,7 +52,7 @@ Versions are `major.minor.patch`. Patch releases only fix bugs; minor releases a
 - Public API is neither removed nor changed in signature. Anything on its way out is marked `deprecated` first and only removed in the next major version.
 - Properties stored in form files (`.lfm`) are neither removed nor renamed, and their default values don't change.
 - Existing `.tycss` files keep working: token names and syntax are only ever added to.
-- The minimum requirements don't go up: Lazarus 3.0, FPC 3.2.2.
+- The minimum requirements don't go up: Lazarus 3.0, FPC 3.2.2. The one exception is GTK3, which needs Lazarus 5.0 from 3.0.6 on: the GTK3 backend of older LCL versions is not fit for use, and the library cannot make up for it.
 - Controls keep their default sizes, padding and `AutoSize` results, so upgrading doesn't shift your layout. Colors in the built-in themes may be fine-tuned.
 
 Fixing a bug doesn't count as breaking compatibility, even if some code relied on the old, wrong behavior.
@@ -111,7 +111,7 @@ Write **commit messages** in English. Use `type(scope): summary` for the subject
 
 ### Platforms and dependencies
 
-- Don't use LCL API newer than Lazarus 3.0; where you must, keep a path for older versions behind `LCL_FULLVERSION`. GTK3 is the exception: from 4.0 on it needs Lazarus 5.0, so `tyControls.Gtk3WS.pas` has no paths for older versions. Don't use API that newer Lazarus versions have removed either, such as Cocoa's `RectToCGRect` (use `CGRectMake`).
+- Don't use LCL API newer than Lazarus 3.0; where you must, keep a path for older versions behind `LCL_FULLVERSION`. GTK3 is the exception: from 3.0.6 on it needs Lazarus 5.0, so `tyControls.Gtk3WS.pas` has no paths for older versions. Don't use API that newer Lazarus versions have removed either, such as Cocoa's `RectToCGRect` (use `CGRectMake`).
 - Platform-specific code goes through the facade, `source/tyControls.PlatformWS.pas`:
   - A control unit only calls functions of the facade. It has no `{$IFDEF LCL...}` and doesn't use `tyControls.Win32WS`, `QtWS`, `Gtk2WS`, `Gtk3WS` or `CocoaWS` directly. If something is missing, add a function to the facade and implement it in that widgetset's unit; on other platforms the call does nothing.
   - A few control units still contain older conditional code, such as input method and window message handling. Don't take it as a precedent.

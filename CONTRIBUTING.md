@@ -52,7 +52,7 @@ TyControls 是跨平台、多主题的通用控件库,内置皮肤用来验证�
 - 公开 API 不删、不改签名;要淘汰的先标 `deprecated`,到下一个主版本才删。
 - 窗体文件(`.lfm`)里的属性不删、不改名,默认值也不变。
 - 老的 `.tycss` 照样能用:token 名和语法只增不删。
-- 不提高最低要求:Lazarus 3.0、FPC 3.2.2。
+- 不提高最低要求:Lazarus 3.0、FPC 3.2.2。只有 GTK3 例外：3.0.6 起它要求 Lazarus 5.0，更旧的 LCL 里 GTK3 后端没法正常使用，库这边也补救不了。
 - 控件的默认尺寸、内距和 `AutoSize` 的结果不变,升级不会让界面错位;内置主题的颜色可能微调。
 
 修 bug 不算破坏兼容,哪怕有代码依赖了原来的错误行为。
@@ -111,7 +111,7 @@ tests/tytests --all --format=plain
 
 ### 平台和依赖
 
-- 不用比 Lazarus 3.0 更新的 LCL API;必须用时,按 `LCL_FULLVERSION` 给旧版本留一条路。GTK3 例外：4.0 起它要求 Lazarus 5.0，`tyControls.Gtk3WS.pas` 里不用照顾更旧的版本。新版 Lazarus 已经删掉的也不要用，比如 Cocoa 的 `RectToCGRect`（改用 `CGRectMake`）。
+- 不用比 Lazarus 3.0 更新的 LCL API;必须用时,按 `LCL_FULLVERSION` 给旧版本留一条路。GTK3 例外：3.0.6 起它要求 Lazarus 5.0，`tyControls.Gtk3WS.pas` 里不用照顾更旧的版本。新版 Lazarus 已经删掉的也不要用，比如 Cocoa 的 `RectToCGRect`（改用 `CGRectMake`）。
 - 平台相关的代码走 `source/tyControls.PlatformWS.pas` 这个门面：
   - 控件单元只调用门面里的函数，不写 `{$IFDEF LCL...}`，也不直接引用 `tyControls.Win32WS`、`QtWS`、`Gtk2WS`、`Gtk3WS`、`CocoaWS`。缺什么就在门面里加一个函数，实现放进对应 widgetset 的单元，其他平台上调用它没有效果。
   - 少数控件单元里还有旧的条件编译，比如输入法和窗口消息的处理，不要拿它们当先例。
