@@ -8,7 +8,7 @@ unit tyControls.Design.NewItems;
 interface
 uses
   Classes, SysUtils, Controls, Forms,
-  ProjectIntf, LazIDEIntf,
+  ProjectIntf, ProjectResourcesIntf, LazIDEIntf,
   tyControls.Form, tyControls.Dialogs, tyControls.Frame, tyControls.Design.FormTemplate;
 
 type
@@ -78,11 +78,19 @@ type
     function CreateStartFiles(AProject: TLazProject): TModalResult; override;
   end;
 
+{ #644. Has the program say in its Windows manifest that it handles high DPI, on each monitor by
+  itself (.lpi: DpiAware Value="True/PM_V2"). Without it Windows draws the program at 96 DPI and
+  enlarges the picture. True when AResources (TLazProject.Resources) took it. }
+function DeclareDpiAware(AResources: TAbstractProjectResources): Boolean;
+
 { Registers the File > New unit templates and the project descriptor; called once from
   tyControls.Design.Register. }
 procedure RegisterNewItems;
 
 implementation
+
+uses
+  Laz2_XMLCfg;
 
 resourcestring
   rsDtFormName        = 'TyControls Form';
@@ -288,6 +296,45 @@ begin
   Result := rsDtFrameDescription;
 end;
 
+type
+  TResourcesAccess = class(TAbstractProjectResources);   // GetRegisteredResources is protected
+
+function DeclareDpiAware(AResources: TAbstractProjectResources): Boolean;
+const
+  DpiKey = 'General/XPManifest/DpiAware/Value';
+  PerMonitorV2 = 'True/PM_V2';
+var
+  classes: TList;
+  manifest: TAbstractProjectResource;
+  cfg: TXMLConfig;
+  i: Integer;
+begin
+  { The manifest's class is the IDE's own, and the package it is in is another one from one
+    Lazarus to the next. How it stores itself in the .lpi is the same in all of them, and any
+    package may ask for that: so it is stored, changed there and loaded again. }
+  Result := False;
+  classes := TResourcesAccess.GetRegisteredResources;
+  for i := 0 to classes.Count - 1 do
+  begin
+    if not SameText(TClass(classes[i]).ClassName, 'TProjectXPManifest') then Continue;
+    manifest := AResources[TAbstractProjectResourceClass(classes[i])];
+    if manifest = nil then Exit;
+    cfg := TXMLConfig.Create('');
+    try
+      manifest.WriteToProjectFile(cfg, '');
+      cfg.SetValue('Version/Value', 12);   // up to 9 the value was a plain True or False
+      cfg.SetValue(DpiKey, PerMonitorV2);
+      manifest.ReadFromProjectFile(cfg, '');
+      cfg.Clear;
+      manifest.WriteToProjectFile(cfg, '');
+      Result := cfg.GetValue(DpiKey, '') = PerMonitorV2;
+    finally
+      cfg.Free;
+    end;
+    Exit;
+  end;
+end;
+
 { TTyApplicationDescriptor }
 
 constructor TTyApplicationDescriptor.Create;
@@ -324,6 +371,7 @@ begin
   AProject.UseAppBundle := True;
   AProject.UseManifest := True;
   AProject.Scaled := True;
+  DeclareDpiAware(TAbstractProjectResources(AProject.Resources));
   AProject.LoadDefaultIcon;
 
   NewSource :=

@@ -300,7 +300,15 @@ TyButton:disabled         { opacity: 0.5; }
 
 ## 6. HiDPI
 
-TyControls 的所有长度令牌(圆角、边框宽度、内边距等)在绘制时按窗体 PPI 自动缩放。绘图后端 BGRABitmap 采用矢量路径渲染,在高分屏上天然清晰,无需应用层做任何额外处理。
+TyControls 的所有长度令牌(圆角、边框宽度、内边距等)在绘制时按窗体 PPI 自动缩放。绘图后端 BGRABitmap 采用矢量路径渲染,放大后线条仍然清晰。
+
+**Windows 上，程序要在清单里声明自己支持高 DPI。** 没有声明的程序，Windows 让它按 96 DPI 画完，再把整个窗口拉大，文字、图标和细线都会糊。用 **TyControls Application** 模板新建的工程已经声明。用别的方式建的、或者用 4.0.0-alpha1 及更早版本的模板建的工程，请检查：
+
+1. **工程选项 → 应用程序 → DPI awareness** 选「Vista-8： 开，8.1/10+：每个监视器/V2」（`.lpi` 里是 `<DpiAware Value="True/PM_V2"/>`）；
+2. `.lpr` 里有 `{$R *.res}`，并且在 `Application.Initialize` 之前有 `Application.Scaled := True;`；
+3. 重新编译。
+
+声明之后，窗体按屏幕的缩放比例放大。代码里写死的像素值不会跟着放大，要用 `Scale96ToForm` 换算。
 
 ---
 
