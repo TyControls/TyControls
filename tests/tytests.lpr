@@ -166,6 +166,7 @@ uses
   test.trailingzone,
   test.glyphthickness,
   test.lucide, test.glyphnames,
+  test.gtkclipboard,
   test.virtualimagelist.iconfont,
   test.virtualimagelist.baked,
   test.imagedraw,

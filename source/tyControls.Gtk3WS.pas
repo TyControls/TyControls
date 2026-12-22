@@ -29,6 +29,10 @@ function TyGtk3CanCopyLayerGround(ACanvas: TCanvas): Boolean;
 function TyGtk3CopyLayerGround(ACanvas: TCanvas; const ARect: TRect; ALayer: TBGRACustomBitmap): Boolean;
 function TyGtk3UnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean;
 
+{ How often the clipboard has had another owner since the first call, -1 when the display cannot
+  be relied on to tell. AOwn: this program owns it. }
+function TyGtk3ClipboardChanges(out AOwn: Boolean): Integer;
+
 procedure TyGtk3RegisterCustomControl(AClass: TComponentClass);
 procedure TyGtk3RegisterForm(AClass: TComponentClass);
 procedure TyGtk3PrepareModalWindow(AForm: TCustomForm);
@@ -381,6 +385,38 @@ begin
   if (w <> nil) and Gtk3IsGtkWindow(PGObject(w))
     and (gtk_window_get_window_type(PGtkWindow(w)) = GTK_WINDOW_POPUP) then
     RecreateWnd(AForm);
+end;
+
+var
+  GClipboardChanges: Integer = 0;
+  GClipboardWatched: Boolean = False;
+
+procedure ClipboardHasNewOwner({%H-}AClipboard, {%H-}AEvent, {%H-}AData: gpointer); cdecl;
+begin
+  Inc(GClipboardChanges);
+end;
+
+// (the LCL's own declaration takes the atom itself, which is an empty record there)
+function SelectionOwner(ASelection: PGdkAtom): PGdkWindow; cdecl;
+  external LazGdk3_library name 'gdk_selection_owner_get';
+
+function TyGtk3ClipboardChanges(out AOwn: Boolean): Integer;
+var
+  selection: PGdkAtom;
+  owner: PGdkWindow;
+begin
+  selection := gdk_atom_intern('CLIPBOARD', False);
+  owner := SelectionOwner(selection);
+  // GDK knows another program's window too once it has spoken to it
+  AOwn := (owner <> nil) and (gdk_window_get_window_type(owner) <> GDK_WINDOW_FOREIGN);
+  if not GClipboardWatched then
+    g_signal_connect_data(PGObject(gtk_clipboard_get(selection)), 'owner-change',
+      TGCallback(@ClipboardHasNewOwner), nil, nil, G_CONNECT_DEFAULT);
+  GClipboardWatched := True;
+  Result := GClipboardChanges;
+  // (under Wayland nobody has checked that every change is told)
+  if TyGtk3IsWayland or not gdk_display_supports_selection_notification(gdk_display_get_default) then
+    Result := -1;
 end;
 
 function TyGtk3StartSystemMove(AForm: TCustomForm): Boolean;

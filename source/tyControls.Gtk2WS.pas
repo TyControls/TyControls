@@ -16,7 +16,9 @@ unit tyControls.Gtk2WS;
      them, and the context's 'commit' signal hands the FULL committed UTF-8 to the control (also
      dodging the TUTF8Char/String[7] truncation). Focus is driven from the control's DoEnter/DoExit.
 
-  3. The resize ring around a borderless form's client (TyGtk2SetResizeRing, #304), at the end. }
+  3. The resize ring around a borderless form's client (TyGtk2SetResizeRing, #304), at the end.
+
+  4. Whether the clipboard has changed (TyGtk2ClipboardChanges), without asking its owner. }
 
 interface
 
@@ -38,6 +40,10 @@ function TyGtk2InstallIme(AControl: TWinControl; AOnCommit: TTyImeCommitEvent;
   only composes while focused. Safe on nil / non-hook handles. }
 procedure TyGtk2ImeSetFocus(AHandle: TObject; AFocused: Boolean);
 
+{ How often the clipboard has had another owner since the first call, -1 when the display does not
+  tell. AOwn: this program owns it. }
+function TyGtk2ClipboardChanges(out AOwn: Boolean): Integer;
+
 { #304: the resize ring of a borderless top-level form -- see TySetResizeEdges in
   tyControls.PlatformWS for the contract. }
 function TyGtk2SetResizeRing(AForm: TCustomForm; AZone: Integer;
@@ -50,6 +56,32 @@ implementation
 uses gtk2, gdk2, glib2, Gtk2Proc,   // Gtk2Proc: GetControlWindow (the control's client GdkWindow)
   Graphics,                         // the resize ring is painted the form's Color
   tyControls.PlatformWS;            // TyEdgePressResizesInForm -- implementation-section cycle, legal
+
+var
+  GClipboardChanges: Integer = 0;
+  GClipboardWatched: Boolean = False;
+
+procedure ClipboardHasNewOwner({%H-}AClipboard, {%H-}AEvent, {%H-}AData: gpointer); cdecl;
+begin
+  Inc(GClipboardChanges);
+end;
+
+function TyGtk2ClipboardChanges(out AOwn: Boolean): Integer;
+var
+  selection: TGdkAtom;
+  owner: PGdkWindow;
+begin
+  selection := gdk_atom_intern('CLIPBOARD', False);
+  owner := gdk_selection_owner_get(selection);
+  // GDK knows another program's window too once it has spoken to it
+  AOwn := (owner <> nil) and (gdk_window_get_window_type(owner) <> GDK_WINDOW_FOREIGN);
+  if not GClipboardWatched then
+    g_signal_connect_data(gtk_clipboard_get(selection), 'owner-change',
+      TGCallback(@ClipboardHasNewOwner), nil, nil, 0);
+  GClipboardWatched := True;
+  Result := GClipboardChanges;
+  if not gdk_display_supports_selection_notification(gdk_display_get_default) then Result := -1;
+end;
 
 function TyGtk2StartSystemMove(AForm: TCustomForm): Boolean;
 var

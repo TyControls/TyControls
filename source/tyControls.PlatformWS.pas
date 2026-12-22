@@ -463,7 +463,10 @@ function TyImeSwitchable: Boolean;
   try. AWait False: one plain try, no wait.
   TyClipboardFormats: the formats on the clipboard (Clipboard.SupportedFormats, one open), tried
   again while there are none and the clipboard holds something; a list that is not empty is
-  the answer, whatever it holds. AWait False: one plain try, no wait.
+  the answer, whatever it holds. AWait False: one plain try, no wait, and on GTK the last answer
+  again as long as the clipboard has not changed: asking takes events of the display, a program
+  that asks whenever it is idle was woken by its own question and never slept. An empty answer
+  can also be an owner that was too slow, it stands for a second only.
   TyClipboardHolds(AFormat): Win32: whether the clipboard holds AFormat (a format id as LCL-Win32
   gives it, which is the system's: PredefinedClipboardFormat(pcfText) is CF_UNICODETEXT,
   RegisterClipboardFormat the system's registered id), or anything at all for AFormat = 0;
@@ -1327,7 +1330,7 @@ begin
   end;
 end;
 
-function TyClipboardFormats(AWait: Boolean): TTyClipboardFormats;
+function AskClipboardFormats(AWait: Boolean): TTyClipboardFormats;
 var
   attempt, cnt, i: Integer;
   list: PClipboardFormat;
@@ -1349,6 +1352,45 @@ begin
     if (cnt > 0) or not TyClipboardHolds(0) then Exit;
   end;
 end;
+
+{$IF DEFINED(LCLGTK2) OR DEFINED(LCLGTK3)}
+var
+  GPolled: Boolean = False;
+  GPolledFormats: TTyClipboardFormats = nil;
+  GPolledChanges: Integer = 0;
+  GPolledAt: QWord = 0;
+
+{ AChanges: what a list asked for now is to be kept under. }
+function PolledFormatsStand(out AChanges: Integer): Boolean;
+var
+  own: Boolean;
+begin
+  AChanges := {$IFDEF LCLGTK2}TyGtk2ClipboardChanges{$ELSE}TyGtk3ClipboardChanges{$ENDIF}(own);
+  // what this program copied itself LCL answers from memory, and it is there before the display's
+  // word about it is
+  Result := GPolled and not own and (AChanges = GPolledChanges)
+    and (((GPolledFormats <> nil) and (AChanges >= 0)) or (GetTickCount64 - GPolledAt < 1000));
+end;
+{$ENDIF}
+
+function TyClipboardFormats(AWait: Boolean): TTyClipboardFormats;
+{$IF DEFINED(LCLGTK2) OR DEFINED(LCLGTK3)}
+var
+  changes: Integer;
+begin
+  if not AWait and PolledFormatsStand(changes) then Exit(Copy(GPolledFormats));
+  Result := AskClipboardFormats(AWait);
+  if AWait then Exit;
+  GPolledFormats := Copy(Result);
+  GPolledChanges := changes;
+  GPolledAt := GetTickCount64;
+  GPolled := True;
+end;
+{$ELSE}
+begin
+  Result := AskClipboardFormats(AWait);
+end;
+{$ENDIF}
 
 function TyClipboardHolds(AFormat: TClipboardFormat): Boolean;
 begin
