@@ -177,7 +177,7 @@ uses
   test.css.addons,
   test.css.varlist,
   test.pointerrepaint,
-  test.painter.layerdraw,
+  test.painter.layerdraw, test.win32.layer,
   test.win32.controlbuffer,
   test.focusstate,
   test.design.cssreference,

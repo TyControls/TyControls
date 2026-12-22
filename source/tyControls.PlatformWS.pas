@@ -18,7 +18,7 @@ unit tyControls.PlatformWS;
 interface
 
 uses
-  Classes, Controls, Forms, Graphics, BGRABitmapTypes, Types, LCLType, tyControls.Types;
+  Classes, Controls, Forms, Graphics, BGRABitmap, BGRABitmapTypes, Types, LCLType, tyControls.Types;
 
 { ---- platform facts ---------------------------------------------------------------------- }
 
@@ -324,9 +324,18 @@ procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
 procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   const ADst: TRect; AOpaque: Boolean); overload; inline;
 
-{ A painter's own layer put on the canvas over what is there, as TyDrawBitmap(..., False) puts
-  it, for a layer that is thrown away after: its pixels may be changed on the way (#626). }
-procedure TyDrawOwnedLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer);
+{ What a TTyPainter draws on, and the way between it and the canvas (#626). On Win32 the layer's
+  memory is kept from paint to paint and no system object is made for one (tyControls.Win32Layer);
+  elsewhere it is a TBGRABitmap like any other. }
+
+{ A clear bitmap to draw one paint on. The caller frees it. }
+function TyNewLayer(AWidth, AHeight: Integer): TBGRABitmap;
+{ ALayer put on the canvas over what is there, as TyDrawBitmap(..., False) puts it. ALayer is
+  not changed. }
+procedure TyDrawLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer);
+{ Fills ALayer with what the canvas holds under it, its corner at AX, AY, opaque. False when the
+  canvas does not give its pixels -- a printer, a metafile, every widgetset but Win32. }
+function TyReadUnderLayer(ACanvas: TCanvas; AX, AY: Integer; ALayer: TBGRABitmap): Boolean;
 
 { Draw ASrc (ABitmap's pixels) into ADst (ACanvas's units) opaque -- the alpha channel ignored,
   as BGRA's Draw(..., True) does -- with less copying than BGRA's DrawPart, which copies the part
@@ -491,7 +500,7 @@ implementation
 
 uses
   SysUtils   // anchor: keeps the list well-formed when no widgetset branch below is live
-  {$IFDEF LCLWin32}, tyControls.Win32WS, tyControls.Win32ClientBuffer {$ELSE}, WSControls {$ENDIF}
+  {$IFDEF LCLWin32}, tyControls.Win32WS, tyControls.Win32ClientBuffer, tyControls.Win32Layer {$ELSE}, WSControls {$ENDIF}
   {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)}, tyControls.QtWS {$IFEND}
   {$IFDEF LCLGTK2}, tyControls.Gtk2WS {$ENDIF}
   {$IFDEF LCLGTK3}, tyControls.Gtk3WS {$ENDIF}
@@ -1035,12 +1044,30 @@ begin
   {$ENDIF}
 end;
 
-procedure TyDrawOwnedLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer);
+function TyNewLayer(AWidth, AHeight: Integer): TBGRABitmap;
 begin
   {$IFDEF LCLWin32}
-  if TyWin32DrawOwnedLayer(ACanvas, ALayer, AX, AY) then Exit;
+  Result := TTyWin32Layer.CreateLayer(AWidth, AHeight);
+  {$ELSE}
+  Result := TBGRABitmap.Create(AWidth, AHeight);
+  {$ENDIF}
+end;
+
+procedure TyDrawLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer);
+begin
+  {$IFDEF LCLWin32}
+  if TyWin32DrawLayer(ACanvas, ALayer, Rect(0, 0, ALayer.Width, ALayer.Height), AX, AY) then Exit;
   {$ENDIF}
   TyDrawBitmap(ACanvas, ALayer, AX, AY, False);
+end;
+
+function TyReadUnderLayer(ACanvas: TCanvas; AX, AY: Integer; ALayer: TBGRABitmap): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32ReadUnderLayer(ACanvas, AX, AY, ALayer);
+  {$ELSE}
+  Result := False;
+  {$ENDIF}
 end;
 
 function TyDrawOpaquePart(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap; const ASrc, ADst: TRect): Boolean;
