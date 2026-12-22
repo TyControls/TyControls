@@ -674,6 +674,9 @@ type
       悬停换了边框色、禁用、换 StyleClass),而窗口化子控件那块矩形父控件自己画不进去,
       不跟着重画就会留着上一帧的框。默认 False。今天只有贴边的内嵌滚动条答 True。 }
     function PaintsParentFrame: Boolean; virtual;
+    { #643. True for a child that shows its parent's picture and has to be painted again when the
+      parent is. It does not draw the parent's frame, which is what PaintsParentFrame is about. }
+    function ShowsParentPicture: Boolean; virtual;
     { #582. True for a control that is a part of its parent's body and shows through with it:
       a scroll box's viewport, whose parent has ParentBackground. It is then resolved as if
       the property were its own. }
@@ -1166,6 +1169,10 @@ function TyChromeWidthLogical(const AStyle: TTyStyleSet): Integer;
   在窗体上的偏移,都不会因为「是子控件在画」而错位。 }
 procedure TyFillParentBgAt(AControl: TControl; APainter: TTyPainter; const ARect: TRect;
   const AOrigin: TPoint; const AStyle: TTyStyleSet);
+{ #643. TyFillParentBg without the graphic controls under AControl, for a caller that has more to
+  paint between that background and them. }
+procedure TyFillParentBgOnly(AControl: TControl; APainter: TTyPainter; const ARect: TRect;
+  const AStyle: TTyStyleSet);
 { #394. Whether graphic controls of AControl's parent (a TImage, a TShape, a TTyGraphicControl)
   lie under ARect, in AControl's paint space. The parent paints them on its own surface, under
   every windowed child, so where a windowed control is not opaque they are part of what it shows.
@@ -1177,6 +1184,18 @@ function TyGraphicSiblingsUnder(AControl: TControl; const ARect: TRect; out AAre
   bounds. TyFillParentBg and TyFillParentBgAt do it over the parent's background. }
 procedure TyPaintGraphicSiblings(AControl: TControl; APainter: TTyPainter; const ARect: TRect;
   const AOrigin: TPoint);
+{ #643. Whether the application paints AControl, on top of what this library knows of it or in its
+  place: an OnPaint handler, or a class from outside this library with a Paint of its own. False
+  in the designer, where neither runs. }
+function TyApplicationPaints(AControl: TWinControl): Boolean;
+{ #643. That painting, once more, on ADC, whose origin is AControl's (0,0) and whose clip is the
+  part that is wanted. For a window on AControl that has to show what lies under it. The caller
+  paints the theme's background first. An exception in it goes no further: AControl's own paint
+  raises the same one and reports it, and a window that is fading would raise it at every step. }
+procedure TyPaintApplicationPicture(AControl: TWinControl; ADC: HDC);
+{ #643. Whether TyPaintApplicationPicture is painting AControl just now. A window that shows the
+  picture must not be asked to repaint by the code that paints it: that would never end. }
+function TyApplicationPicturePainting(AControl: TWinControl): Boolean;
 { #394. The corner gaps outside ARect's rounded shape -- ARect on APainter, AOrigin where AOwner's
   (0,0) is on it -- filled with what lies under AOwner there: its parent's background and the
   graphic controls under it. With no graphic control there, FillCornerGaps with AColor. }
@@ -3041,9 +3060,92 @@ begin
 end;
 
 type
+  TPaintingControl = class(TCustomControl);   // Paint is protected
+
+{ The Paint an instance of AClass runs, read as the call itself reads it: through the class that
+  an instance starts with. No instance is needed for that. }
+function PaintOfClass(AClass: TClass): CodePointer;
+var
+  mine: procedure of object;
+begin
+  mine := @TPaintingControl(@AClass).Paint;
+  Result := TMethod(mine).Code;
+end;
+
+{ The nearest class of AControl's that is this library's, or TCustomControl when none is. }
+function LibraryClassOf(AControl: TCustomControl): TClass;
+begin
+  Result := AControl.ClassType;
+  while (Result <> TCustomControl) and not SameText(Copy(Result.UnitName, 1, 11), 'tyControls.') do
+    Result := Result.ClassParent;
+end;
+
+function TyApplicationPaints(AControl: TWinControl): Boolean;
+begin
+  Result := False;
+  if not (AControl is TCustomControl) or (csDesigning in AControl.ComponentState) then Exit;
+  Result := Assigned(TCustomControl(AControl).OnPaint)
+    or (PaintOfClass(AControl.ClassType) <> PaintOfClass(LibraryClassOf(TCustomControl(AControl))));
+end;
+
+type
+  { The controls TyPaintApplicationPicture is painting: more than one when the OnPaint of one makes
+    a window on another repaint. }
+  PPictured = ^TPictured;
+  TPictured = record
+    Control: TWinControl;
+    Outer: PPictured;
+  end;
+
+var
+  Pictured: PPictured = nil;
+
+function TyApplicationPicturePainting(AControl: TWinControl): Boolean;
+var
+  p: PPictured;
+begin
+  p := Pictured;
+  while (p <> nil) and (p^.Control <> AControl) do p := p^.Outer;
+  Result := p <> nil;
+end;
+
+procedure TyPaintApplicationPicture(AControl: TWinControl; ADC: HDC);
+var
+  c: TPaintingControl;
+  lib: TClass;
+  kept: HDC;
+  me: TPictured;
+begin
+  if TyApplicationPicturePainting(AControl) or not TyApplicationPaints(AControl) then Exit;
+  c := TPaintingControl(AControl);
+  lib := LibraryClassOf(c);
+  { A paint of its own may be going on, with its DC on the canvas: it gets it back. }
+  if c.Canvas.HandleAllocated then kept := c.Canvas.Handle else kept := 0;
+  TySetPatternOrigin(ADC);
+  me.Control := AControl;
+  me.Outer := Pictured;
+  Pictured := @me;
+  c.Canvas.Handle := ADC;
+  try
+    { As PaintWindow does it: the LCL fires OnPaint from TCustomControl.Paint, the controls and
+      forms of this library when Paint is done. }
+    try
+      if (lib = TCustomControl) or (PaintOfClass(c.ClassType) <> PaintOfClass(lib)) then c.Paint;
+      if (lib <> TCustomControl) and Assigned(c.OnPaint) then c.OnPaint(c);
+    except
+      on Exception do ;
+    end;
+  finally
+    c.Canvas.Handle := kept;
+    Pictured := me.Outer;
+  end;
+end;
+
+type
   { #394. Where the graphic controls under a control are painted with its parent's background:
-    all of the rect, or only its corner gaps -- for a frame whose own body covers the rest. }
-  TTySiblingScope = (sscWhole, sscCorners);
+    all of the rect, only its corner gaps -- for a frame whose own body covers the rest -- or
+    nowhere, for a caller that paints them itself. }
+  TTySiblingScope = (sscWhole, sscCorners, sscNone);
 
 procedure TyPaintSiblingsInScope(AControl: TControl; APainter: TTyPainter; const ARect: TRect;
   const AOrigin: TPoint; AScope: TTySiblingScope; const ACorners: TTyCorners);
@@ -3068,6 +3170,7 @@ var
   end;
 
 begin
+  if AScope = sscNone then Exit;
   if AScope = sscWhole then
   begin
     TyPaintGraphicSiblings(AControl, APainter, ARect, AOrigin);
@@ -3147,6 +3250,13 @@ procedure TyFillParentBg(AControl: TControl; APainter: TTyPainter; const ARect: 
   const AStyle: TTyStyleSet);
 begin
   TyFillParentBgScoped(AControl, APainter, ARect, Point(0, 0), AStyle, sscWhole,
+    Default(TTyCorners));
+end;
+
+procedure TyFillParentBgOnly(AControl: TControl; APainter: TTyPainter; const ARect: TRect;
+  const AStyle: TTyStyleSet);
+begin
+  TyFillParentBgScoped(AControl, APainter, ARect, Point(0, 0), AStyle, sscNone,
     Default(TTyCorners));
 end;
 
@@ -3942,6 +4052,11 @@ begin
   Result := False;
 end;
 
+function TTyCustomControl.ShowsParentPicture: Boolean;
+begin
+  Result := False;
+end;
+
 procedure TTyCustomControl.Invalidate;
 begin
   {$IFDEF LCLGTK3}
@@ -3970,7 +4085,8 @@ begin
   for i := 0 to ControlCount - 1 do
   begin
     c := Controls[i];
-    if c.Visible and (c is TTyCustomControl) and TTyCustomControl(c).PaintsParentFrame then
+    if c.Visible and (c is TTyCustomControl)
+       and (TTyCustomControl(c).PaintsParentFrame or TTyCustomControl(c).ShowsParentPicture) then
       c.Invalidate;
   end;
 end;

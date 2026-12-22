@@ -123,6 +123,9 @@ function TyWin32EdgeEventsHooked: Boolean;
 { Marks all of a window for repainting, and none of the windows inside it (#624). }
 procedure TyWin32InvalidateOwnWindow(AWnd: HWND);
 
+{ Brush patterns on ADC start at its origin (TySetPatternOrigin). }
+procedure TyWin32SetPatternOrigin(ADC: HDC);
+
 { Begin a native top-edge resize of AForm. The flush title bar covers the top (there is no NC
   strip there), so the OS can't start a top resize itself; the title bar calls this from its top
   hot-zone via WM_NCLBUTTONDOWN/HTTOP. No-op off Windows / when AForm has no handle. }
@@ -1032,6 +1035,16 @@ begin
   { The system's own call: a window that clips its children, as every LCL window does, leaves
     them out of its update region. LCL's InvalidateRect is RedrawWindow with RDW_ALLCHILDREN. }
   Windows.InvalidateRect(AWnd, nil, True);
+end;
+
+procedure TyWin32SetPatternOrigin(ADC: HDC);
+var
+  p: Windows.POINT;
+begin
+  p.x := 0;
+  p.y := 0;
+  Windows.LPtoDP(ADC, p, 1);
+  Windows.SetBrushOrgEx(ADC, p.x, p.y, nil);
 end;
 
 { ---- the LCL's size of a TTyForm is the visible window (#313) ----------------------------- }

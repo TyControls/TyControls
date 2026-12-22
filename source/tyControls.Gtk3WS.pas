@@ -33,6 +33,9 @@ function TyGtk3UnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): B
   be relied on to tell. AOwn: this program owns it. }
 function TyGtk3ClipboardChanges(out AOwn: Boolean): Integer;
 
+{ Brush patterns on ADC start at its origin (TySetPatternOrigin). }
+procedure TyGtk3SetPatternOrigin(ADC: HDC);
+
 procedure TyGtk3RegisterCustomControl(AClass: TComponentClass);
 procedure TyGtk3RegisterForm(AClass: TComponentClass);
 procedure TyGtk3PrepareModalWindow(AForm: TCustomForm);
@@ -394,6 +397,23 @@ var
 procedure ClipboardHasNewOwner({%H-}AClipboard, {%H-}AEvent, {%H-}AData: gpointer); cdecl;
 begin
   Inc(GClipboardChanges);
+end;
+
+procedure TyGtk3SetPatternOrigin(ADC: HDC);
+var
+  dc: TGtk3DeviceContext absolute ADC;
+  p, w: TPoint;
+begin
+  { The LCL adds a DC's origin to the coordinates itself, and Cairo, which counts a pattern from the
+    origin of its own matrix, never hears of it. So the matrix is moved and the DC's origin taken
+    back by as much: every coordinate stays where it was. }
+  if GetMapMode(ADC) <> MM_TEXT then Exit;
+  p := Point(0, 0);
+  LPtoDP(ADC, p, 1);
+  if (p.X = 0) and (p.Y = 0) then Exit;
+  GetWindowOrgEx(ADC, @w);
+  cairo_translate(dc.pcr, p.X, p.Y);
+  SetWindowOrgEx(ADC, w.X + p.X, w.Y + p.Y, nil);
 end;
 
 // (the LCL's own declaration takes the atom itself, which is an empty record there)

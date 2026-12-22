@@ -18,12 +18,14 @@ unit tyControls.Gtk2WS;
 
   3. The resize ring around a borderless form's client (TyGtk2SetResizeRing, #304), at the end.
 
-  4. Whether the clipboard has changed (TyGtk2ClipboardChanges), without asking its owner. }
+  4. Whether the clipboard has changed (TyGtk2ClipboardChanges), without asking its owner.
+
+  5. Where the pattern of a brush starts (TyGtk2SetPatternOrigin, #643). }
 
 interface
 
 {$IFDEF LCLGTK2}
-uses Classes, Types, Forms, Controls, tyControls.Types;   // Classes: TNotifyEvent; Types: TRect; tyControls.Types: TTyImeCommitEvent / TTyImeCaretQuery
+uses Classes, Types, LCLType, Forms, Controls, tyControls.Types;   // Classes: TNotifyEvent; Types: TRect; LCLType: HDC; tyControls.Types: TTyImeCommitEvent / TTyImeCaretQuery
 
 { Begin a WM-driven interactive move of AForm's window (call from a mouse-DOWN handler while the
   button is held). Returns True if the system move started -- then the caller must NOT do its own
@@ -48,12 +50,17 @@ function TyGtk2ClipboardChanges(out AOwn: Boolean): Integer;
   tyControls.PlatformWS for the contract. }
 function TyGtk2SetResizeRing(AForm: TCustomForm; AZone: Integer;
   AOnMouse: TTyEdgeMouseEvent): TTyEdgeZoneMode;
+
+{ Brush patterns on ADC start at its origin (TySetPatternOrigin). }
+procedure TyGtk2SetPatternOrigin(ADC: HDC);
 {$ENDIF}
 
 implementation
 
 {$IFDEF LCLGTK2}
-uses gtk2, gdk2, glib2, Gtk2Proc,   // Gtk2Proc: GetControlWindow (the control's client GdkWindow)
+uses LCLIntf,                       // LPtoDP
+  gtk2, gdk2, glib2, Gtk2Proc,      // Gtk2Proc: GetControlWindow (the control's client GdkWindow)
+  Gtk2Def,                          // TGtkDeviceContext
   Graphics,                         // the resize ring is painted the form's Color
   tyControls.PlatformWS;            // TyEdgePressResizesInForm -- implementation-section cycle, legal
 
@@ -494,6 +501,18 @@ begin
   end;
   ApplyBackground(ring);   // the ring in the form's Color as it is now
   Result := ezmOutsideClient;
+end;
+
+{ ---- brush patterns ----------------------------------------------------------------------- }
+
+procedure TyGtk2SetPatternOrigin(ADC: HDC);
+var
+  dc: TGtkDeviceContext absolute ADC;
+  p: TPoint;
+begin
+  p := Point(0, 0);
+  LCLIntf.LPtoDP(ADC, p, 1);
+  gdk_gc_set_ts_origin(dc.GC, p.X + dc.Offset.X, p.Y + dc.Offset.Y);
 end;
 {$ENDIF}
 

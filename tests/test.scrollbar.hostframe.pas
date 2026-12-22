@@ -37,7 +37,7 @@ unit test.scrollbar.hostframe;
 interface
 uses
   Classes, SysUtils, Types, Math, LCLType, LCLIntf, LMessages, Graphics, Forms, Controls, StdCtrls,
-  fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
+  ExtCtrls, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.ScrollBar,
   tyControls.ListBox, tyControls.Memo, tyControls.TreeView,
   tyControls.Grid, tyControls.ListView, tyControls.Panel, tyControls.ScrollBox,
@@ -96,10 +96,30 @@ type
     function Invalidations: Cardinal;
   end;
 
+  { Counts the repaints that do not wait for the message queue. }
+  TUpdateBar = class(TTyScrollBar)
+  public
+    Updates: Integer;
+    procedure Update; override;
+  end;
+
+  { #643. Classes of an application, each with a Paint of its own. }
+  TOwnPaintListBox = class(TTyListBox)
+  protected
+    procedure Paint; override;
+  end;
+
+  TOwnPaintControl = class(TCustomControl)
+  protected
+    procedure Paint; override;
+  end;
+
   TScrollBarHostFrameTests = class(TTestCase)
   private
     FForm: TForm;
     FCtl: TTyStyleController;
+    FPoked: array[0..1] of TFrameBar;
+    FPokes: Integer;
     { 判据本身。ABand = 直边上框占的那一圈有多宽(设备像素,宁宽勿窄),ACornerBox = 四个
       角上要看的方块边长。见实现处。 }
     procedure CheckFrameIntact(const AWhat: string; ARender: TRenderProc;
@@ -132,6 +152,13 @@ type
     procedure TrapException(Sender: TObject; E: Exception);
     procedure OpenWindow;
     procedure ParkFocus;
+    { #643: an OnPaint handler, and the check that a bar shows it }
+    procedure PaintPicture(Sender: TObject);
+    { half see-through, so painting it twice shows }
+    procedure PaintVeil(Sender: TObject);
+    procedure PaintAndPoke(Sender: TObject);
+    procedure PaintAndRaise(Sender: TObject);
+    procedure CheckShowsThePicture(const AWhat: string; AHost: TWinControl; ABar: TTyScrollBar);
     { 走真实消息路径的一次点击(按下 + 抬起),坐标是条自己的客户区坐标。 }
     procedure ClickBar(ABar: TTyScrollBar; AX, AY: Integer);
     procedure AssertNothingRaised(const AWhere: string);
@@ -163,6 +190,18 @@ type
     procedure ClickingAnEmbeddedBarLeavesFocusAloneWhenTheHostTakesNone;
     procedure ClickingAGridBarWhileEditingKeepsTheEditor;
     procedure DraggingAnEmbeddedThumbWorksWhileTheHostHasFocus;
+    { #643: what the application paints on the parent }
+    procedure AnEmbeddedBarShowsWhatOnPaintDrawsOnItsHost;
+    procedure AnEmbeddedBarShowsWhatOnPaintDrawsOnADimmedHost;
+    procedure AnEmbeddedBarShowsWhatTheHostsOwnPaintDraws;
+    procedure AnEmbeddedBarShowsTheGraphicControlsOfItsHost;
+    procedure AStandaloneBarShowsWhatTheApplicationPaintsOnItsParent;
+    procedure AStandaloneBarShowsAGraphicControlOnce;
+    procedure AStandaloneBarFollowsAParentTheApplicationPaints;
+    procedure APaintThatRepaintsItsBarsComesToAnEnd;
+    procedure APaintThatRaisesRaisesInTheParentOnly;
+    procedure ADragWaitsForNoPaintOfTheApplication;
+    procedure OnlyWhatTheApplicationPaintsIsPaintedAgain;
   end;
 
 implementation
@@ -275,6 +314,12 @@ begin
   finally
     bmp.Free;
   end;
+end;
+
+procedure TUpdateBar.Update;
+begin
+  Inc(Updates);
+  inherited Update;
 end;
 
 function Same(const A, B: TBGRAPixel): Boolean;
@@ -1779,6 +1824,548 @@ begin
   bar.AutoHideTick(2000);
   bar.AutoHideTick(TyScrollBarFadeOutMs);
   AssertEquals('松手、指针离开之后不再按住,照常淡出', 0.0, bar.FadeLevel, 0.001);
+end;
+
+{ ---- #643: what the application paints on the parent ------------------------------------------
+
+  A bar is a window, and nothing its parent paints gets into it. The theme's background it draws
+  itself; an application's OnPaint, a Paint of its own and the graphic controls on the host have
+  to be painted into it as well, each pixel where the parent has it. }
+
+procedure FillBitmap(ABitmap: TBitmap; AWidth, AHeight: Integer; AColor: TColor);
+begin
+  ABitmap.PixelFormat := pf32bit;
+  ABitmap.SetSize(AWidth, AHeight);
+  ABitmap.Canvas.Brush.Color := AColor;
+  ABitmap.Canvas.FillRect(0, 0, AWidth, AHeight);
+end;
+
+{ Every row has its own colour, so a picture one pixel off shows; the upper quarter is left as it
+  is, so what lies under the picture shows; and the lower half is filled with a patterned brush,
+  whose pattern the system counts from the corner of the surface unless it is told otherwise. }
+procedure DrawPicture(ACanvas: TCanvas; AWidth, AHeight: Integer; APattern: Boolean = True);
+var
+  y: Integer;
+  tile: TBitmap;
+begin
+  for y := AHeight div 4 to AHeight - 1 do
+  begin
+    ACanvas.Pen.Color := RGBToColor((y * 3) and 255, 60, (255 - y) and 255);
+    ACanvas.Line(0, y, AWidth, y);
+  end;
+  if not APattern then Exit;
+  tile := TBitmap.Create;
+  try
+    FillBitmap(tile, 8, 8, clYellow);
+    tile.Canvas.Pen.Color := clNavy;
+    tile.Canvas.Line(0, 7, 8, -1);
+    ACanvas.Brush.Bitmap := tile;
+    ACanvas.FillRect(0, AHeight div 2, AWidth, AHeight);
+    ACanvas.Brush.Bitmap := nil;
+  finally
+    tile.Free;
+  end;
+end;
+
+procedure TOwnPaintListBox.Paint;
+begin
+  inherited Paint;
+  { No pattern: on Win32 the LCL starts its pattern at the surface's corner again with every
+    bitmap it draws, and inherited has drawn one. }
+  DrawPicture(Canvas, Width, Height, False);
+end;
+
+procedure TOwnPaintControl.Paint;
+begin
+  DrawPicture(Canvas, Width, Height);
+end;
+
+procedure TScrollBarHostFrameTests.PaintPicture(Sender: TObject);
+begin
+  if Sender is TPaintBox then
+    with TPaintBox(Sender) do Canvas.GradientFill(ClientRect, clRed, clBlue, gdVertical)
+  else
+    with TCustomControl(Sender) do DrawPicture(Canvas, Width, Height);
+end;
+
+procedure TScrollBarHostFrameTests.PaintVeil(Sender: TObject);
+var
+  veil: TBGRABitmap;
+  y: Integer;
+begin
+  with TPaintBox(Sender) do
+  begin
+    veil := TBGRABitmap.Create(Width, Height);
+    try
+      for y := 0 to Height - 1 do
+        veil.SetHorizLine(0, y, Width - 1, BGRA((y * 2) and 255, 0, 160, 128));
+      veil.Draw(Canvas, 0, 0, False);
+    finally
+      veil.Free;
+    end;
+  end;
+end;
+
+procedure TScrollBarHostFrameTests.PaintAndPoke(Sender: TObject);
+var
+  bmp: TBitmap;
+  i: Integer;
+begin
+  Inc(FPokes);
+  if FPokes > 20 then Exit;
+  for i := 0 to High(FPoked) do
+  begin
+    FPoked[i].Invalidate;
+    { what Repaint and Update come to on a window }
+    bmp := TBitmap.Create;
+    try
+      FillBitmap(bmp, FPoked[i].Width, FPoked[i].Height, Wipe);
+      FPoked[i].RenderInto(bmp.Canvas, Rect(0, 0, bmp.Width, bmp.Height), 96);
+    finally
+      bmp.Free;
+    end;
+  end;
+end;
+
+procedure TScrollBarHostFrameTests.PaintAndRaise(Sender: TObject);
+begin
+  Inc(FPokes);
+  raise Exception.Create('from OnPaint');
+end;
+
+{ The host as the screen would have it without its bars. }
+function PictureOf(AHost: TWinControl): TBGRABitmap;
+var
+  bmp: TBitmap;
+  dc: HDC;
+  i, saved: Integer;
+begin
+  NeedWidgetSet;   // a control painted as on the screen has a window
+  bmp := TBitmap.Create;
+  try
+    FillBitmap(bmp, AHost.Width, AHost.Height, AHost.Color);
+    dc := bmp.Canvas.Handle;
+    TWinAccess(AHost).PaintWindow(dc);
+    { PaintControls, which leaves out the children of a form that is not shown }
+    for i := 0 to AHost.ControlCount - 1 do
+      if not (AHost.Controls[i] is TWinControl) then
+      begin
+        saved := SaveDC(dc);
+        MoveWindowOrgEx(dc, AHost.Controls[i].Left, AHost.Controls[i].Top);
+        IntersectClipRect(dc, 0, 0, AHost.Controls[i].Width, AHost.Controls[i].Height);
+        AHost.Controls[i].Perform(LM_PAINT, WParam(dc), 0);
+        RestoreDC(dc, saved);
+      end;
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TScrollBarHostFrameTests.CheckShowsThePicture(const AWhat: string; AHost: TWinControl;
+  ABar: TTyScrollBar);
+const
+  FadeNames: array[TBarFade] of string = ('visible', 'mid-fade', 'hidden');
+var
+  bare, strip: TBGRABitmap;
+  bmp: TBitmap;
+  fade: TBarFade;
+  x, y, edge, track, colours, v: Integer;
+  want, got, last: TBGRAPixel;
+  bad: string;
+
+  function Mixed(AUnder: Byte): Byte;
+  begin
+    v := AUnder;
+    Result := Round(v + ($80 - v) * ABar.FadeLevel);
+  end;
+
+begin
+  AssertNotNull(AWhat + ': the bar is there', ABar);
+  AssertTrue(AWhat + ': the bar shows', ABar.Visible);
+  { An alignment that a brush pattern counted from the wrong corner would not survive. }
+  AssertTrue(AWhat + ': the bar is not on the pattern''s own grid',
+    (ABar.Left mod 8 <> 0) or (ABar.Top mod 8 <> 0));
+  bare := PictureOf(AHost);
+  try
+    colours := 0;
+    last := BGRAPixelTransparent;
+    for y := ABar.Top to ABar.Top + ABar.Height - 1 do
+    begin
+      if not Same(bare.GetPixel(ABar.Left + 3, y), last) then Inc(colours);
+      last := bare.GetPixel(ABar.Left + 3, y);
+    end;
+    if ABar.Kind = sbVertical then
+      AssertTrue(AWhat + ': there is a picture under the bar', colours > 40);
+    for fade := Low(TBarFade) to High(TBarFade) do
+    begin
+      ABar.NoteActivity;
+      ABar.AutoHideTick(1000);     // all the way back in from the state before
+      SetFade(ABar, fade);
+      bmp := TBitmap.Create;
+      strip := nil;
+      try
+        { off the bitmap's corner: a paint DC's origin is not always 0 }
+        FillBitmap(bmp, ABar.Width + 5, ABar.Height + 3, Wipe);
+        TFrameBar(ABar).RenderInto(bmp.Canvas, Rect(5, 3, 5 + ABar.Width, 3 + ABar.Height), 96);
+        strip := TBGRABitmap.Create(bmp);
+        bad := '';
+        edge := 0;
+        track := 0;
+        for y := 0 to ABar.Height - 1 do
+          for x := 0 to ABar.Width - 1 do
+          begin
+            want := bare.GetPixel(ABar.Left + x, ABar.Top + y);
+            got := strip.GetPixel(5 + x, 3 + y);
+            if fade <> bfHidden then
+            begin
+              { the outermost line is the host's in every state; the rest is the bar, blended
+                over the picture: looked at where only its track is }
+              if FrameStrength(bare.GetPixel(AHost.Width - 1, 2)) = 0 then v := -1
+              else if ABar.Kind = sbVertical then v := ABar.Width - 1 - x
+              else v := ABar.Height - 1 - y;
+              if v = 0 then Inc(edge)
+              else if (ABar.Kind = sbVertical) and (y > ABar.Height div 2)
+                and (y < ABar.Height - 16) and (x in [3..6]) then
+              begin
+                Inc(track);
+                want := BGRA(Mixed(want.red), Mixed(want.green), Mixed(want.blue));
+              end
+              else Continue;
+            end;
+            if (bad = '') and not Near(want, got) then
+              bad := Format('(%d,%d) should be %s and is %s', [x, y, PixelHex(want), PixelHex(got)]);
+          end;
+        AssertEquals(AWhat + ', ' + FadeNames[fade], '', bad);
+        if (fade <> bfHidden) and (ABar.Kind = sbVertical) then
+          AssertTrue(AWhat + ': some of the track was looked at', track > 40);
+        { nothing outside the bar's own rectangle }
+        for y := 0 to 2 do
+          for x := 0 to bmp.Width - 1 do
+            AssertTrue(AWhat + ': the bar keeps to its rectangle',
+              Same(strip.GetPixel(x, y), ColorToBGRA(ColorToRGB(Wipe))));
+      finally
+        strip.Free;
+        bmp.Free;
+      end;
+    end;
+  finally
+    bare.Free;
+  end;
+end;
+
+procedure TScrollBarHostFrameTests.AnEmbeddedBarShowsWhatOnPaintDrawsOnItsHost;
+var
+  hosts: array[0..5] of TWinControl;
+  i: Integer;
+  h: TTyScrollBar;
+begin
+  FCtl.LoadThemeCss(FrameCss(6, 1));
+  hosts[0] := MakeListBox(True);
+  hosts[1] := MakeMemo(True);
+  hosts[2] := MakeGrid(True);
+  hosts[3] := MakeListView(True);
+  hosts[4] := MakeTree;
+  hosts[5] := MakeScrollBox;
+  for i := 0 to High(hosts) do
+  begin
+    TTyCustomControl(hosts[i]).OnPaint := @PaintPicture;
+    CheckShowsThePicture(hosts[i].ClassName, hosts[i], FindBar(hosts[i], sbVertical));
+    h := FindBar(hosts[i], sbHorizontal);
+    if (h <> nil) and h.Visible then
+      CheckShowsThePicture(hosts[i].ClassName + ' (horizontal)', hosts[i], h);
+  end;
+end;
+
+procedure TScrollBarHostFrameTests.AnEmbeddedBarShowsWhatOnPaintDrawsOnADimmedHost;
+var
+  lb: TFrameListBox;
+  bar: TTyScrollBar;
+  bare, strip: TBGRABitmap;
+  bmp: TBitmap;
+  x, y: Integer;
+begin
+  { A theme's opacity dims the host's own picture; OnPaint runs after it, at full strength. }
+  FCtl.LoadThemeCss(FrameCss(6, 1, 'TyListBox:disabled { opacity: 0.4; }'));
+  lb := MakeListBox;
+  lb.OnPaint := @PaintPicture;
+  lb.Enabled := False;
+  bar := FindBar(lb, sbVertical);
+  SetFade(bar, bfHidden);
+  bare := PictureOf(lb);
+  bmp := TBitmap.Create;
+  strip := nil;
+  try
+    FillBitmap(bmp, lb.Width, lb.Height, Wipe);
+    TFrameBar(bar).RenderInto(bmp.Canvas, bar.BoundsRect, 96);
+    strip := TBGRABitmap.Create(bmp);
+    for y := bar.Top to bar.Top + bar.Height - 1 do
+      for x := bar.Left to bar.Left + bar.Width - 1 do
+        AssertTrue(Format('(%d,%d) should be %s and is %s', [x, y, PixelHex(bare.GetPixel(x, y)),
+          PixelHex(strip.GetPixel(x, y))]), Near(bare.GetPixel(x, y), strip.GetPixel(x, y)));
+  finally
+    strip.Free;
+    bmp.Free;
+    bare.Free;
+  end;
+end;
+
+procedure TScrollBarHostFrameTests.AnEmbeddedBarShowsWhatTheHostsOwnPaintDraws;
+var
+  lb: TOwnPaintListBox;
+  i: Integer;
+begin
+  FCtl.LoadThemeCss(FrameCss(6, 1));
+  lb := TOwnPaintListBox.Create(FForm);
+  lb.Parent := FForm;
+  lb.Controller := FCtl;
+  lb.SetBounds(0, 0, HostW, HostH);
+  for i := 1 to 60 do lb.Items.Add('row ' + IntToStr(i));
+  PictureOf(lb).Free;            // the first paint builds the bar
+  ForceAlign(lb);
+  CheckShowsThePicture('a list box with a Paint of its own', lb, FindBar(lb, sbVertical));
+end;
+
+procedure TScrollBarHostFrameTests.AnEmbeddedBarShowsTheGraphicControlsOfItsHost;
+var
+  box: TFrameScrollBox;
+  picture: TPaintBox;
+begin
+  box := MakeScrollBox;
+  picture := TPaintBox.Create(box);
+  picture.Parent := box;
+  picture.OnPaint := @PaintPicture;
+  picture.SetBounds(HostW - 40, 10, 80, 90);
+  CheckShowsThePicture('a scroll box with a paint box on it', box, FindBar(box, sbVertical));
+end;
+
+procedure TScrollBarHostFrameTests.AStandaloneBarShowsWhatTheApplicationPaintsOnItsParent;
+var
+  ty: TTyPanel;
+  lcl: TPanel;
+  own: TOwnPaintControl;
+
+  procedure Check(const AWhat: string; AParent: TWinControl);
+  var
+    bar: TTyScrollBar;
+  begin
+    AParent.Parent := FForm;
+    AParent.SetBounds(0, 0, HostW, HostH);
+    bar := TTyScrollBar.Create(AParent);
+    bar.Parent := AParent;
+    bar.Controller := FCtl;
+    bar.Kind := sbVertical;
+    bar.SetBounds(101, 3, 12, 110);
+    CheckShowsThePicture(AWhat, AParent, bar);
+  end;
+
+begin
+  FCtl.LoadThemeCss(FrameCss(0, 1, 'TyPanel { background: #D0D0D0; border-width: 0px; }'));
+  ty := TTyPanel.Create(FForm);
+  ty.Controller := FCtl;
+  ty.OnPaint := @PaintPicture;
+  Check('a TTyPanel with OnPaint', ty);
+  lcl := TPanel.Create(FForm);
+  lcl.BevelOuter := bvNone;
+  lcl.Color := $D0D0D0;
+  lcl.OnPaint := @PaintPicture;
+  Check('a TPanel with OnPaint', lcl);
+  own := TOwnPaintControl.Create(FForm);
+  own.Color := $D0D0D0;
+  Check('a control of the application''s own', own);
+end;
+
+procedure TScrollBarHostFrameTests.AStandaloneBarShowsAGraphicControlOnce;
+
+  procedure Check(const AWhat: string; AParent: TWinControl);
+  var
+    bar: TTyScrollBar;
+    veil: TPaintBox;
+  begin
+    AParent.Parent := FForm;
+    AParent.SetBounds(0, 0, HostW, HostH);
+    veil := TPaintBox.Create(AParent);
+    veil.Parent := AParent;
+    veil.OnPaint := @PaintVeil;
+    veil.SetBounds(90, 1, 40, HostH - 2);
+    bar := TTyScrollBar.Create(AParent);
+    bar.Parent := AParent;
+    bar.Controller := FCtl;
+    bar.Kind := sbVertical;
+    bar.SetBounds(101, 3, 12, 110);
+    CheckShowsThePicture(AWhat, AParent, bar);
+  end;
+
+var
+  ty: TTyPanel;
+  lcl: TPanel;
+begin
+  FCtl.LoadThemeCss(FrameCss(0, 1, 'TyPanel { background: #D0D0D0; border-width: 0px; }'));
+  lcl := TPanel.Create(FForm);     // paints itself, but not over what is there already
+  lcl.BevelOuter := bvNone;
+  lcl.Color := $D0D0D0;
+  Check('a TPanel', lcl);
+  ty := TTyPanel.Create(FForm);
+  ty.Controller := FCtl;
+  Check('a TTyPanel', ty);
+  ty := TTyPanel.Create(FForm);
+  ty.Controller := FCtl;
+  ty.OnPaint := @PaintPicture;
+  Check('a TTyPanel with OnPaint', ty);
+end;
+
+procedure TScrollBarHostFrameTests.APaintThatRepaintsItsBarsComesToAnEnd;
+var
+  panel: TTyPanel;
+  bmp: TBitmap;
+  n: array[0..1] of Cardinal;
+  i: Integer;
+begin
+  { An OnPaint may well touch the bars -- it is where a custom control finds out how much there is
+    to scroll. The bars have it run again, and it touches them again. }
+  panel := TTyPanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := FCtl;
+  panel.SetBounds(0, 0, HostW, HostH);
+  panel.OnPaint := @PaintAndPoke;
+  for i := 0 to 1 do
+  begin
+    FPoked[i] := TFrameBar.Create(FForm);
+    FPoked[i].Parent := panel;
+    FPoked[i].Controller := FCtl;
+    FPoked[i].SetBounds(20 + i * 40, 0, 16, 100);
+    n[i] := FPoked[i].Invalidations;
+  end;
+  FPokes := 0;
+  bmp := TBitmap.Create;
+  try
+    FillBitmap(bmp, 16, 100, Wipe);
+    FPoked[0].RenderInto(bmp.Canvas, Rect(0, 0, 16, 100), 96);
+  finally
+    bmp.Free;
+  end;
+  AssertEquals('OnPaint runs once for one paint of a bar', 1, FPokes);
+  for i := 0 to 1 do
+    AssertEquals('and asks for no other', Integer(n[i]), Integer(FPoked[i].Invalidations));
+  FPoked[0].Invalidate;
+  AssertTrue('afterwards the bar repaints as ever', FPoked[0].Invalidations > n[0]);
+end;
+
+procedure TScrollBarHostFrameTests.APaintThatRaisesRaisesInTheParentOnly;
+var
+  panel: TTyPanel;
+  bar: TFrameBar;
+  bmp: TBitmap;
+  n: Cardinal;
+begin
+  panel := TTyPanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := FCtl;
+  panel.SetBounds(0, 0, HostW, HostH);
+  panel.OnPaint := @PaintAndRaise;
+  bar := TFrameBar.Create(FForm);
+  bar.Parent := panel;
+  bar.Controller := FCtl;
+  bar.SetBounds(20, 0, 16, 100);
+  FPokes := 0;
+  bmp := TBitmap.Create;
+  try
+    FillBitmap(bmp, 16, 100, Wipe);
+    bar.RenderInto(bmp.Canvas, Rect(0, 0, 16, 100), 96);   // the program gets no exception from here
+  finally
+    bmp.Free;
+  end;
+  AssertEquals('OnPaint ran', 1, FPokes);
+  n := bar.Invalidations;
+  bar.Invalidate;
+  AssertTrue('and is over for the bar', bar.Invalidations > n);
+end;
+
+procedure TScrollBarHostFrameTests.ADragWaitsForNoPaintOfTheApplication;
+
+  function UpdatesOf(AParent: TWinControl; ALive: Boolean): Integer;
+  var
+    bar: TUpdateBar;
+  begin
+    AParent.Parent := FForm;
+    AParent.SetBounds(0, 0, 200, 200);
+    bar := TUpdateBar.Create(AParent);
+    bar.Parent := AParent;
+    bar.Controller := FCtl;
+    bar.Kind := sbVertical;
+    bar.LiveTracking := ALive;
+    bar.SetBounds(0, 0, 16, 160);
+    bar.HandleNeeded;
+    AssertTrue('the bar has a window', bar.HandleAllocated);
+    bar.BeginThumbDrag(2);
+    bar.Updates := 0;
+    bar.DragThumbTo(30);
+    bar.DragThumbTo(60);
+    Result := bar.Updates;
+    bar.EndThumbDrag;
+  end;
+
+var
+  live: Boolean;
+  ty: TTyPanel;
+begin
+  { The thumb repaints at once while it is dragged, because that costs next to nothing. With an
+    application's paint under it, it costs that paint. }
+  NeedWidgetSet;
+  for live := False to True do
+  begin
+    AssertEquals('on a panel of the library', 2, UpdatesOf(TTyPanel.Create(FForm), live));
+    AssertEquals('on a TPanel', 2, UpdatesOf(TPanel.Create(FForm), live));
+    ty := TTyPanel.Create(FForm);
+    ty.OnPaint := @PaintPicture;
+    AssertEquals('on a panel with OnPaint', 0, UpdatesOf(ty, live));
+    AssertEquals('on a control with a Paint of its own', 0,
+      UpdatesOf(TOwnPaintControl.Create(FForm), live));
+  end;
+end;
+
+procedure TScrollBarHostFrameTests.AStandaloneBarFollowsAParentTheApplicationPaints;
+var
+  panel: TTyPanel;
+  bar: TTyScrollBar;
+  n: Cardinal;
+begin
+  { The other side of AStandaloneBarIsNotRepaintedByItsParent: this one shows a picture that may
+    be another one after the panel's Invalidate, and no message tells the bar. }
+  panel := TTyPanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := FCtl;
+  panel.SetBounds(0, 0, 200, 200);
+  panel.OnPaint := @PaintPicture;
+  bar := TTyScrollBar.Create(FForm);
+  bar.Parent := panel;
+  bar.Controller := FCtl;
+  bar.SetBounds(0, 0, 16, 160);
+  n := TFrameBar(bar).Invalidations;
+  panel.Invalidate;
+  AssertTrue('the bar repaints with its parent''s picture', TFrameBar(bar).Invalidations > n);
+end;
+
+procedure TScrollBarHostFrameTests.OnlyWhatTheApplicationPaintsIsPaintedAgain;
+var
+  lb: TFrameListBox;
+  own: TOwnPaintListBox;
+  lcl: TPanel;
+  plain: TWinControl;
+begin
+  { Painting the parent again costs a paint, at every step of a scroll. A class derived from a
+    control only to reach something inside it has no Paint of its own and must not pay for it. }
+  lb := MakeListBox;
+  AssertFalse('a derived class that leaves Paint alone', TyApplicationPaints(lb));
+  lb.OnPaint := @PaintPicture;
+  AssertTrue('an OnPaint handler', TyApplicationPaints(lb));
+  own := TOwnPaintListBox.Create(FForm);
+  AssertTrue('a Paint of its own', TyApplicationPaints(own));
+  lcl := TPanel.Create(FForm);
+  AssertTrue('a control of another library', TyApplicationPaints(lcl));
+  AssertFalse('a form nobody paints', TyApplicationPaints(FForm));
+  plain := TWinControl.Create(FForm);
+  AssertFalse('a control without a canvas', TyApplicationPaints(plain));
 end;
 
 initialization

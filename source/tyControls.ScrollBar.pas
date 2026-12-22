@@ -189,6 +189,16 @@ type
       宿主的边框与焦点环。见 RenderTo。 }
     procedure RenderOverHostFrame(APainter: TTyPainter; const ARect: TRect;
       const AHost: ITyScrollBarFrameHost; const AStyle: TTyStyleSet; AAlpha: Single);
+    { The two layers of an embedded bar that lie over the host's ground: ABody, the bar's body cut
+      to the host's shape, and AInk, the host's frame alone. APainter is the painter they are for,
+      at work; the caller frees both. }
+    procedure EmbeddedLayers(APainter: TTyPainter; const ARect: TRect;
+      const AHostStyle, AStyle: TTyStyleSet; out ABody, AInk: TBGRABitmap);
+    { #643. RenderTo over a parent whose picture is more than its theme's background. It paints
+      on the canvas in the parent's own order, so that a pixel of the parent under the bar is what
+      it would be without the bar. AHost: nil for a standalone bar. }
+    procedure RenderOverPicture(ACanvas: TCanvas; const ARect: TRect; APPI: Integer;
+      const AHost: ITyScrollBarFrameHost; const AStyle: TTyStyleSet; AAlpha: Single);
     { 本条若是某个宿主自己的内嵌条,交出那个宿主。见 IsEmbedded。 }
     function EmbeddingHost(out AHost: ITyScrollBarFrameHost): Boolean;
     { 一次左键点击之后焦点该落在哪。条自己从不拿;内嵌条把焦点交给宿主,独立的条不动焦点。
@@ -204,6 +214,12 @@ type
     FInvalidations: Cardinal;
     { 内嵌条(IsEmbedded)在替宿主画框,宿主的框一变本条就得重画。 }
     function PaintsParentFrame: Boolean; override;
+    function ShowsParentPicture: Boolean; override;
+    { #643. This bar, or another window on its parent, is having the application paint what lies
+      under it: nothing that code does to the bar may start a repaint, or there is no end to it. }
+    function PaintsUnderSelf: Boolean;
+    { The repaint of a thumb that is being dragged: at once, not when the queue gets to it. }
+    procedure UpdateWhileDragging;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
     { 句柄到手的那一刻把延时表起起来。**这是自动隐藏唯一一个「没人碰过它」的
@@ -348,6 +364,8 @@ type
     { 换主题时控件收到的就只有这一个广播,所以「自动隐藏关着 -> 条必须看得见」
       这条不变量只能挂在这儿修。见实现处。 }
     procedure Invalidate; override;
+    procedure Update; override;
+    procedure Repaint; override;
     { 4.0 起没有作用:滚动条从不拿焦点(CanFocus,#56)。仍然 published,是为了让存过它的
       窗体照常加载。默认 False,与构造函数一致。 }
     property TabStop default False;
@@ -1074,6 +1092,30 @@ begin
   NoteActivity;
 end;
 
+function TTyCustomScrollBar.PaintsUnderSelf: Boolean;
+begin
+  Result := (Parent <> nil) and TyApplicationPicturePainting(Parent);
+end;
+
+procedure TTyCustomScrollBar.Update;
+begin
+  if not PaintsUnderSelf then inherited Update;
+end;
+
+procedure TTyCustomScrollBar.Repaint;
+begin
+  if not PaintsUnderSelf then inherited Repaint;
+end;
+
+procedure TTyCustomScrollBar.UpdateWhileDragging;
+begin
+  { Not where the application's paint would run for every step of the mouse, and before OnChange
+    has scrolled what it paints: the repaint waits its turn there. A plain panel is no such case. }
+  if ShowsParentPicture
+    and (Assigned(TCustomControl(Parent).OnPaint) or not (Parent is TCustomPanel)) then Exit;
+  if HandleAllocated then Update;
+end;
+
 procedure TTyCustomScrollBar.Invalidate;
 begin
   { 换主题是这个类唯一听不见的事件:TTyStyleController.Changed 广播出来的就是
@@ -1092,6 +1134,7 @@ begin
     淡着的时候才走得到。(那次解析现在带缓存了——见 ThemeAutoHideMs——但命中
     也不是免费的,顺序照旧。)
     not FFadeAnim.Running 也是必须的:正在跑的淡入淡出不能被这里掐断。 }
+  if PaintsUnderSelf then Exit;
   Inc(FInvalidations);
   if (not FFadeAnim.Running) and (FFadeLevel < 1.0) and (EffectiveAutoHideMs < 0) then
   begin
@@ -1337,7 +1380,7 @@ begin
   if FNeedImmediateRepaint then
   begin
     FNeedImmediateRepaint := False;
-    if HandleAllocated then Update;
+    UpdateWhileDragging;
   end;
 
   if Assigned(FOnChange) then
@@ -1524,6 +1567,11 @@ begin
   Result := IsEmbedded;
 end;
 
+function TTyCustomScrollBar.ShowsParentPicture: Boolean;
+begin
+  Result := (Parent <> nil) and TyApplicationPaints(Parent);
+end;
+
 procedure TTyCustomScrollBar.PaintBody(APainter: TTyPainter; const ARect, ASpan: TRect;
   const AStyle: TTyStyleSet);
 var
@@ -1641,28 +1689,22 @@ begin
   end;
 end;
 
-procedure TTyCustomScrollBar.RenderOverHostFrame(APainter: TTyPainter; const ARect: TRect;
-  const AHost: ITyScrollBarFrameHost; const AStyle: TTyStyleSet; AAlpha: Single);
+procedure TTyCustomScrollBar.EmbeddedLayers(APainter: TTyPainter; const ARect: TRect;
+  const AHostStyle, AStyle: TTyStyleSet; out ABody, AInk: TBGRABitmap);
 var
   host: TControl;
-  hs, clipStyle, bodyStyle: TTyStyleSet;
+  clipStyle, bodyStyle: TTyStyleSet;
   hostR, span: TRect;
   origin: TPoint;
-  frame, ink, clip, body: TBGRABitmap;
+  clip: TBGRABitmap;
   L: TTyPainter;
   sc: TTyCanvasScale;
   w, h, x, y, band, radius: Integer;
-  pd, pf, pk, pb, pc: PBGRAPixel;
+  pb, pc: PBGRAPixel;
 begin
   host := Parent;
-  hs := AHost.ScrollBarFrameStyle;
-  { 宿主的矩形,在**本条**的坐标系里。条的 Left/Top 相对宿主客户区原点,宿主的框画在
-    Rect(0,0,宽,高) 上,所以就是平移一下;绝大部分落在本条的位图外面,画的时候被裁掉。
-    RTL 下竖条停在左边,Left = 0,于是这里画出来的自然是宿主的**左**边和左边两个角。 }
   origin := Point(-Left, -Top);
   hostR := Rect(origin.X, origin.Y, origin.X + host.Width, origin.Y + host.Height);
-  { 下面三层位图和两段逐像素循环都在 APainter 的**光栅**上:设备倍率 S 下是布局尺寸的 S 倍。
-    几何(hostR、span、band)仍是布局像素,由各个画家自己乘上去(#83)。 }
   sc.Scale := APainter.DeviceScale;
   sc.DeviceUnits := False;
   w := (ARect.Right - ARect.Left) * sc.Scale;
@@ -1676,7 +1718,7 @@ begin
     一截,两条长边就长得不一样(真机报的「滚动条左右的渲染好奇怪」)。按看得见的那一截排,
     两侧才是镜像。
     只让贴边的那几条边:内容侧没有框;竖条下沿挨着横条时也没有。 }
-  band := APainter.Scale(TyChromeWidthLogical(hs));
+  band := APainter.Scale(TyChromeWidthLogical(AHostStyle));
   span := ARect;
   if hostR.Left >= ARect.Left then Inc(span.Left, band);
   if hostR.Top >= ARect.Top then Inc(span.Top, band);
@@ -1698,6 +1740,81 @@ begin
   bodyStyle.BorderRadius := radius;
   bodyStyle.Radius := TyUniformCorners(radius);
 
+  ABody := nil;
+  AInk := nil;
+  clip := nil;
+  L := TTyPainter.Create;
+  try
+    { ink = 框线单独画在透明底上:alpha > 0 的像素就是框线(边框、焦点环、有阴影时角外的
+      缺口)沾到的像素。 }
+    AInk := TBGRABitmap.Create(w, h, BGRAPixelTransparent);
+    L.BeginPaintOnScaled(nil, ARect, APainter.PPI, AInk, sc);
+    TyDrawFrameChromeAt(host, L, hostR, origin, AHostStyle);
+    L.EndPaint;
+    { clip = 宿主底色的形状。用 underlay 本身来画(换成不透明的纯色、去掉阴影),圆角怎么
+      算、render-style 怎么展开都与宿主画底色的那一句同源,不另抄一份几何。 }
+    clipStyle := AHostStyle;
+    clipStyle.Background := Default(TTyFill);
+    clipStyle.Background.Kind := tfkSolid;
+    clipStyle.Background.Color := TyRGB(255, 255, 255);
+    Include(clipStyle.Present, tpBackground);
+    Exclude(clipStyle.Present, tpShadow);
+    clip := TBGRABitmap.Create(w, h, BGRAPixelTransparent);
+    L.BeginPaintOnScaled(nil, ARect, APainter.PPI, clip, sc);
+    TyDrawFrameUnderlay(L, hostR, clipStyle);
+    L.EndPaint;
+
+    { 条身先裁进宿主底色的形状:圆角那一段条身被弧切掉,不会伸到弧外的父背景上。
+      **只留底色完全盖住的像素**,底色形状抗锯齿边上那一圈半盖的像素一律不要条身:那一圈
+      是宿主轮廓的一部分,宿主在那儿画的是「父背景和底色各占几成」。实测圆角上它会落在边框
+      外沿**外面**(底色的弧比边框描边的弧往外多出零点几个像素),框线没沾到,按比例留条身
+      的话条身就把宿主的轮廓染了一层灰。 }
+    ABody := RenderBodyLayer(ARect, span, bodyStyle, APainter.PPI, sc.Scale);
+    for y := 0 to h - 1 do
+    begin
+      pb := ABody.ScanLine[y];
+      pc := clip.ScanLine[y];
+      for x := 0 to w - 1 do
+      begin
+        if pc^.alpha < 255 then pb^.alpha := 0;
+        Inc(pb);
+        Inc(pc);
+      end;
+    end;
+    ABody.InvalidateBitmap;
+  finally
+    clip.Free;
+    L.Free;
+  end;
+end;
+
+procedure TTyCustomScrollBar.RenderOverHostFrame(APainter: TTyPainter; const ARect: TRect;
+  const AHost: ITyScrollBarFrameHost; const AStyle: TTyStyleSet; AAlpha: Single);
+var
+  host: TControl;
+  hs: TTyStyleSet;
+  hostR: TRect;
+  origin: TPoint;
+  frame, ink, body: TBGRABitmap;
+  L: TTyPainter;
+  sc: TTyCanvasScale;
+  w, h, x, y: Integer;
+  pd, pf, pk: PBGRAPixel;
+begin
+  host := Parent;
+  hs := AHost.ScrollBarFrameStyle;
+  { 宿主的矩形,在**本条**的坐标系里。条的 Left/Top 相对宿主客户区原点,宿主的框画在
+    Rect(0,0,宽,高) 上,所以就是平移一下;绝大部分落在本条的位图外面,画的时候被裁掉。
+    RTL 下竖条停在左边,Left = 0,于是这里画出来的自然是宿主的**左**边和左边两个角。 }
+  origin := Point(-Left, -Top);
+  hostR := Rect(origin.X, origin.Y, origin.X + host.Width, origin.Y + host.Height);
+  { 下面三层位图和两段逐像素循环都在 APainter 的**光栅**上:设备倍率 S 下是布局尺寸的 S 倍。
+    几何(hostR、span、band)仍是布局像素,由各个画家自己乘上去(#83)。 }
+  sc.Scale := APainter.DeviceScale;
+  sc.DeviceUnits := False;
+  w := (ARect.Right - ARect.Left) * sc.Scale;
+  h := (ARect.Bottom - ARect.Top) * sc.Scale;
+
   { 宿主整个被 :disabled 的 opacity 压暗时,本条跟它一起暗 —— 用宿主自己的样式、宿主自己
     的 OpacityBase,与宿主画它那几百个像素时一模一样。 }
   TyApplyStyleOpacityAt(host, APainter, hs, origin);   // #579: this painter's (0,0) is the bar's corner
@@ -1715,7 +1832,7 @@ begin
     Exit;
   end;
 
-  frame := nil; ink := nil; clip := nil; body := nil;
+  frame := nil; ink := nil; body := nil;
   L := TTyPainter.Create;
   try
     { frame = 底层 + 框线:宿主自己在这几个像素上画出来的东西,逐字节。 }
@@ -1723,45 +1840,9 @@ begin
     L.BeginPaintOnScaled(nil, ARect, APainter.PPI, frame, sc);
     TyDrawFrameChromeAt(host, L, hostR, origin, hs);
     L.EndPaint;
-    { ink = 框线单独画在透明底上:alpha > 0 的像素就是框线(边框、焦点环、有阴影时角外的
-      缺口)沾到的像素。 }
-    ink := TBGRABitmap.Create(w, h, BGRAPixelTransparent);
-    L.BeginPaintOnScaled(nil, ARect, APainter.PPI, ink, sc);
-    TyDrawFrameChromeAt(host, L, hostR, origin, hs);
-    L.EndPaint;
-    { clip = 宿主底色的形状。用 underlay 本身来画(换成不透明的纯色、去掉阴影),圆角怎么
-      算、render-style 怎么展开都与宿主画底色的那一句同源,不另抄一份几何。 }
-    clipStyle := hs;
-    clipStyle.Background := Default(TTyFill);
-    clipStyle.Background.Kind := tfkSolid;
-    clipStyle.Background.Color := TyRGB(255, 255, 255);
-    Include(clipStyle.Present, tpBackground);
-    Exclude(clipStyle.Present, tpShadow);
-    clip := TBGRABitmap.Create(w, h, BGRAPixelTransparent);
-    L.BeginPaintOnScaled(nil, ARect, APainter.PPI, clip, sc);
-    TyDrawFrameUnderlay(L, hostR, clipStyle);
-    L.EndPaint;
-
+    EmbeddedLayers(APainter, ARect, hs, AStyle, body, ink);
     { ---- 中层:条身,按可见度合成 ----
-      合成到**真实的**底层上,不是合成到某一个取样色上 —— 渐变底色在淡出途中照样是渐变。
-      条身先裁进宿主底色的形状:圆角那一段条身被弧切掉,不会伸到弧外的父背景上。
-      **只留底色完全盖住的像素**,底色形状抗锯齿边上那一圈半盖的像素一律不要条身:那一圈
-      是宿主轮廓的一部分,宿主在那儿画的是「父背景和底色各占几成」。实测圆角上它会落在边框
-      外沿**外面**(底色的弧比边框描边的弧往外多出零点几个像素),框线没沾到,按比例留条身
-      的话条身就把宿主的轮廓染了一层灰。 }
-    body := RenderBodyLayer(ARect, span, bodyStyle, APainter.PPI, sc.Scale);
-    for y := 0 to h - 1 do
-    begin
-      pb := body.ScanLine[y];
-      pc := clip.ScanLine[y];
-      for x := 0 to w - 1 do
-      begin
-        if pc^.alpha < 255 then pb^.alpha := 0;
-        Inc(pb);
-        Inc(pc);
-      end;
-    end;
-    body.InvalidateBitmap;
+      合成到**真实的**底层上,不是合成到某一个取样色上 —— 渐变底色在淡出途中照样是渐变。 }
     APainter.Bitmap.PutImage(0, 0, body, dmLinearBlend, Round(AAlpha * 255));
 
     { ---- 上层:宿主的边框与焦点环,永远不透明 ----
@@ -1786,9 +1867,74 @@ begin
   finally
     L.Free;
     body.Free;
-    clip.Free;
     ink.Free;
     frame.Free;
+  end;
+end;
+
+procedure TTyCustomScrollBar.RenderOverPicture(ACanvas: TCanvas; const ARect: TRect; APPI: Integer;
+  const AHost: ITyScrollBarFrameHost; const AStyle: TTyStyleSet; AAlpha: Single);
+var
+  P: TTyPainter;
+  R: TRect;
+  hs: TTyStyleSet;
+  body, ink: TBGRABitmap;
+  pb, pk: PBGRAPixel;
+  dc: HDC;
+  saved, i: Integer;
+begin
+  R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
+  body := nil;
+  ink := nil;
+  P := TTyPainter.Create;
+  try
+    { In the order the parent's own window gets them: the theme's background and frame, ... }
+    P.BeginPaint(ACanvas, ARect, APPI);
+    if AHost <> nil then
+      RenderOverHostFrame(P, R, AHost, AStyle, 0.0)
+    else
+      TyFillParentBgOnly(Self, P, R, AStyle);
+    P.EndPaint;
+    { ... what the application paints over them, on the canvas itself as it is there, ... }
+    dc := ACanvas.Handle;
+    saved := SaveDC(dc);
+    try
+      MoveWindowOrgEx(dc, ARect.Left - Left, ARect.Top - Top);   // the parent's (0,0)
+      IntersectClipRect(dc, Left, Top, Left + R.Right, Top + R.Bottom);
+      TyPaintApplicationPicture(Parent, dc);
+    finally
+      RestoreDC(dc, saved);
+    end;
+    { ... the graphic controls on it, and then the bar, as far as it can be seen. }
+    P.BeginPaint(ACanvas, ARect, APPI);
+    TyPaintGraphicSiblings(Self, P, R, Point(0, 0));
+    if AAlpha > 0.0 then
+    begin
+      if AHost = nil then
+        body := RenderBodyLayer(R, R, AStyle, APPI, P.DeviceScale)
+      else
+      begin
+        hs := AHost.ScrollBarFrameStyle;
+        if tpOpacity in hs.Present then AAlpha := AAlpha * hs.Opacity;
+        EmbeddedLayers(P, R, hs, AStyle, body, ink);
+        { The host's frame lies over the bar, and it is on the canvas already. }
+        pb := body.Data;
+        pk := ink.Data;
+        for i := 1 to body.NbPixels do
+        begin
+          if pk^.alpha > 0 then pb^ := BGRAPixelTransparent;
+          Inc(pb);
+          Inc(pk);
+        end;
+        body.InvalidateBitmap;
+      end;
+      P.Bitmap.PutImage(0, 0, body, dmLinearBlend, Round(AAlpha * 255));
+    end;
+    P.EndPaint;
+  finally
+    P.Free;
+    ink.Free;
+    body.Free;
   end;
 end;
 
@@ -1796,23 +1942,33 @@ procedure TTyCustomScrollBar.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI
 var
   P: TTyPainter;
   S: TTyStyleSet;
-  R: TRect;
+  R, area: TRect;
   host: ITyScrollBarFrameHost;
   alpha: Single;
   body: TBGRABitmap;
+  embedded: Boolean;
 begin
+  { PaintStyle，不是 CurrentStyle：自动隐藏的淡出**只有这一个入口**进绘制。
+    它的 Opacity(主题 opacity × 可见度)就是下面条身那一层的合成不透明度。 }
+  S := PaintStyle;
+  if tpOpacity in S.Present then alpha := S.Opacity else alpha := 1.0;
+  if alpha < 0.0 then alpha := 0.0;
+  if alpha > 1.0 then alpha := 1.0;
+  embedded := EmbeddingHost(host);
+  R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
+
+  { #643: the parent is more than its theme's background. A standalone bar gets the graphic
+    controls under it with that background (TyFillParentBg), an embedded one does not. }
+  if ShowsParentPicture or (embedded and TyGraphicSiblingsUnder(Self, R, area)) then
+  begin
+    RenderOverPicture(ACanvas, ARect, APPI, host, S, alpha);
+    Exit;
+  end;
+
   P := TTyPainter.Create;
   try
-    R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
     P.BeginPaint(ACanvas, ARect, APPI);
-    { PaintStyle，不是 CurrentStyle：自动隐藏的淡出**只有这一个入口**进绘制。
-      它的 Opacity(主题 opacity × 可见度)就是下面条身那一层的合成不透明度。 }
-    S := PaintStyle;
-    if tpOpacity in S.Present then alpha := S.Opacity else alpha := 1.0;
-    if alpha < 0.0 then alpha := 0.0;
-    if alpha > 1.0 then alpha := 1.0;
-
-    if EmbeddingHost(host) then
+    if embedded then
       { 贴边的内嵌条:三层 —— 宿主的背景、条身、宿主的框。每个可见度都走这一条,完全可见
         也一样:框线在条上面,焦点环不会再被一条看得见的条截断。 }
       RenderOverHostFrame(P, R, host, S, alpha)
@@ -1970,7 +2126,7 @@ begin
     begin
       FTrackPos := NewPos;
       Invalidate;
-      if HandleAllocated then Update;
+      UpdateWhileDragging;
     end;
   end;
 end;

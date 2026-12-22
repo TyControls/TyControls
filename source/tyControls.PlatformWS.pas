@@ -283,6 +283,13 @@ function TyControlDeviceScale(AControl: TControl): Double;
   windows as well; there this is the system's own call. Elsewhere it is LCL's. }
 procedure TyInvalidateOwnWindow(AControl: TWinControl);
 
+{ Lets the patterns of hatched and bitmap brushes start at ADC's origin, as MoveWindowOrgEx left
+  it, for a paint that is to continue one on another surface. GDI, GDK and the LCL on GTK3 count
+  them from the corner of the surface instead. SaveDC / RestoreDC around the paint give the old
+  start back; on GTK2 the next paint DC has its own. Does nothing on Qt, whose patterns follow the
+  origin, and on macOS. }
+procedure TySetPatternOrigin(ADC: HDC);
+
 type
   TTyBufferedPaintProc = procedure(ADC: HDC) of object;
 
@@ -1005,6 +1012,17 @@ begin
   TyWin32InvalidateOwnWindow(AControl.Handle);
   {$ELSE}
   TWSWinControlClass(AControl.WidgetSetClass).Invalidate(AControl);   // TWinControl.Invalidate
+  {$ENDIF}
+end;
+
+procedure TySetPatternOrigin(ADC: HDC);
+begin
+  {$IF DEFINED(LCLWin32)}
+  TyWin32SetPatternOrigin(ADC);
+  {$ELSEIF DEFINED(LCLGtk2)}
+  TyGtk2SetPatternOrigin(ADC);
+  {$ELSEIF DEFINED(LCLGtk3)}
+  TyGtk3SetPatternOrigin(ADC);
   {$ENDIF}
 end;
 
