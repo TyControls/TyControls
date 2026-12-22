@@ -629,6 +629,7 @@ Tree.OnNodeMoved := @OnMoved;
 - **变高节点**：`toVariableNodeHeight` + `OnMeasureItem` 才生效；测量在 `InitNode` 末尾进行一次，运行时打开选项或默认行高变化时，已初始化的节点重新测量。未启用时每行都用 `DefaultNodeHeight`，用 `NodeHeight[]` 单独设过高度的行除外。PgUp / PgDn 按各行的实际高度翻一页。
 - **`OnNodeDragOver` 只能收紧不能放宽**：`CanMoveNode` 是硬闸（非空、模式非 `dmNone`、目标不在源子树内、非空操作等），对无效移动即便 handler 设 `Allowed := True` 也会被 `MoveNode` 拦下。
 - **`OnAfterCellPaint` 与 `OnDrawNode` 的裁剪时机**：二者都在 BGRA 图层合成到画布**之后**触发（跨平台后处理路径），画在控件画布上。`OnBeforeCellPaint`（#416）不一样：它在绘制中途触发，画在一张单元格位图上，改过的像素再写回图层，所以它画的东西会被后面的选中高亮、图标和文字盖住——要的就是这个"底衬"效果。
+- **绘制事件只为要重画的部分触发**：窗口只露出一角、只有一行要重画时，`OnPaintText`、`OnBeforeCellPaint`、`OnDrawNode`、`OnAfterCellPaint` 只对这部分里的行和列触发，`OnGetText`、`OnGetImageIndex` 也只问这些行（为了算横向滚动范围，可见的行偶尔会多问一次文本）。所以不要靠这些事件数行数，也不要指望每次绘制都从第一行走到最后一行。鼠标移动时，树自己只重画变化的行和表头；挂了上面这些绘制事件、`OnPaint`，或者子类改写了 `Paint`，就还是整棵树重画，因为你画的别的行可能也跟着鼠标变。
 - **想要默认内容再加点自己的**：`OnDrawNode`（或 `DefaultDraw := False` 的 `OnBeforeCellPaint`）里先调 `DefaultDrawCell(ACanvas, Node, Column, ACellRect)`，树把这个单元格的图标和文字按当前状态的颜色画上去，然后再画自己的。
 - **`ACellRect` 是整个单元格，不是标题文字的位置**：0 列树里它就是整行（`Column = -1`），左边缘属于缩进、展开箭头和图标槽。从 `ACellRect.Left` 起画，不同层级的标题会全落在同一个 x 上、压在箭头和树线上。要问「这一行的标题该从哪开始」，用 `DisplayRect(Node, True, R)`（或 `DisplayTextLeft`）——它走的是绘制侧同一次槽位走查，与默认标题的落点逐像素一致。
 - **自绘 handler 借的是宿主画布，改了什么就要还回去**：`ACanvas` 是控件自己的画布，同一次绘制里后面每个单元格、以及下一次绘制，都继承你留下的 `Font.Color` / `Brush` / `Pen`。本库自带的 Owner-draw 示例就栽在这上面：叠加层把 `Font.Color` 留成了 `clWhite`，白底上的子行标题整片消失。

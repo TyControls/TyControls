@@ -714,6 +714,11 @@ type
     FOffsetY:   Integer;        // ≤ 0; how many pixels the viewport is scrolled down
     FOffsetX:   Integer;        // ≤ 0; how many pixels the viewport is scrolled right
     FRangeX:    Integer;        // max content width; accumulated by paint pass (C3); reset to 0 by InvalidateTreeLayout on every structural change
+    { #654: every row of the view at this offset, height and density has been measured for
+      FRangeX since the tree was last invalidated as a whole. A repaint of a part of it then
+      has no need to measure the rows outside that part. }
+    FRangeSeen: Boolean;
+    FRangeSeenY, FRangeSeenH, FRangeSeenPPI: Integer;
     FSyncingScroll: Boolean;    // reentrancy guard (mirrors ListBox pattern)
     FScrollBarAutoHide: TTyScrollBarAutoHide;
     { B (columns): header sub-object }
@@ -937,6 +942,14 @@ type
       values. Shared by DeleteNode (sibling renumber after a removal) and MoveNode. }
     procedure ReindexSiblings(AParent: PTyTreeNode);
     procedure InvalidateTreeLayout;
+    { #654: what is not cut to the row or the section it is drawn for, and so may stand out of
+      it. The longer edge of the largest node or state image, 0 with no list; the height of the
+      tallest thing laid in the middle of a row; how far that stands out of a row ARowH high;
+      the longer edge of a section's image and of the sort mark. }
+    function RowImageEdge(APPI: Integer): Integer;
+    function TallestOnRow(APPI: Integer): Integer;
+    function RowOverhang(ATallest, ARowH: Integer): Integer;
+    function HeaderMarkEdge(APPI: Integer): Integer;
     { B3 position-cache helpers }
     procedure ValidateCache;
     function  FindInCache(Y: Integer): Integer;
@@ -1038,6 +1051,17 @@ type
     { Items were turned into nodes again (RebuildFromItems): every node before it is gone. }
     procedure DoItemsRebuilt; virtual;
     procedure RequestRepaint;
+    { #654: RequestRepaint for the one row, and for the header band. What the pointer lights
+      changes nothing else. }
+    procedure RequestRowRepaint(Node: PTyTreeNode);
+    procedure RequestHeaderRepaint;
+    { #654: whether the application, or a class derived from this one, draws on the tree too:
+      a paint event is assigned or Paint is overridden. What they draw may follow the pointer
+      in rows it is not on, so then a change of what it lights repaints the whole tree. }
+    function  OthersDraw: Boolean;
+    { The pointer lights this node (nil: none), this header section (NoColumn: none). }
+    procedure LightNode(Node: PTyTreeNode);
+    procedure LightSection(AColumn: Integer);
     { True while RebuildFromItems replaces the nodes -- a node freed now comes back, as the
       same item's new node, once DoItemsRebuilt runs. }
     function  RebuildingItems: Boolean;
@@ -1135,6 +1159,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor  Destroy; override;
+    procedure Invalidate; override;
     function  GetNodeData(Node: PTyTreeNode): Pointer;
     { --- 条目模型的公开面(见单元中部 §条目模型)------------------------------
       IsItemMode:「这棵树现在的数据源是 Items 还是事件」——模式是推出来的
@@ -4895,6 +4920,113 @@ begin
   else if FViewPending = vpNone then FViewPending := vpPaint;
 end;
 
+procedure TTyCustomTreeView.RequestRowRepaint(Node: PTyTreeNode);
+var
+  CR: TRect;
+  PPI, y, firstTop, rowTop, rowH, over: Integer;
+  n: PTyTreeNode;
+begin
+  if Node = nil then Exit;
+  if FUpdateDepth > 0 then
+  begin
+    RequestRepaint;
+    Exit;
+  end;
+  { RenderTo's own walk over the rows in view. Node is only compared: it may be out of view, and
+    looking for it further would go through the whole tree. }
+  PPI := Font.PixelsPerInch;
+  CR := ContentRect;
+  y := Max(0, -FOffsetY);
+  n := GetNodeAtOffset(y, firstTop);
+  if n = nil then Exit;
+  rowTop := CR.Top - MulDiv(y - firstTop, PPI, 96);
+  while (n <> nil) and (rowTop < CR.Bottom) do
+  begin
+    rowH := MulDiv(n^.NodeHeight, PPI, 96);
+    if n = Node then
+    begin
+      over := RowOverhang(TallestOnRow(PPI), rowH);
+      InvalidatePart(Rect(0, rowTop - over, ClientWidth, rowTop + rowH + over));
+      Exit;
+    end;
+    Inc(rowTop, rowH);
+    n := GetNextVisibleNoInit(n);
+  end;
+end;
+
+function TTyCustomTreeView.OthersDraw: Boolean;
+begin
+  Result := not PaintedBy(@TTyCustomTreeView.Paint) or Assigned(FOnPaintText)
+    or Assigned(FOnBeforeCellPaint) or Assigned(FOnDrawNode) or Assigned(FOnAfterCellPaint);
+end;
+
+procedure TTyCustomTreeView.LightNode(Node: PTyTreeNode);
+var
+  whole: Boolean;
+begin
+  if Node = FHotNode then Exit;
+  whole := OthersDraw;
+  if not whole then RequestRowRepaint(FHotNode);
+  FHotNode := Node;
+  if whole then RequestRepaint else RequestRowRepaint(FHotNode);
+end;
+
+procedure TTyCustomTreeView.LightSection(AColumn: Integer);
+begin
+  if AColumn = FHotHeaderColumn then Exit;
+  FHotHeaderColumn := AColumn;
+  if OthersDraw then RequestRepaint else RequestHeaderRepaint;
+end;
+
+procedure TTyCustomTreeView.RequestHeaderRepaint;
+var
+  r: TRect;
+  edge: Integer;
+begin
+  if FUpdateDepth > 0 then
+  begin
+    RequestRepaint;
+    Exit;
+  end;
+  r := Rect(0, 0, ClientWidth, ContentRect.Top);
+  edge := HeaderMarkEdge(Font.PixelsPerInch);
+  if edge > MulDiv(FHeader.Height, Font.PixelsPerInch, 96) then Inc(r.Bottom, edge);
+  InvalidatePart(r);
+end;
+
+function TTyCustomTreeView.RowImageEdge(APPI: Integer): Integer;
+begin
+  Result := 0;
+  if FImages <> nil then
+    Result := TyImageDrawnEdge(FImages, MulDiv(FImages.Width, APPI, 96), APPI);
+  if FStateImages <> nil then
+    Result := Max(Result, TyImageDrawnEdge(FStateImages, MulDiv(FStateImages.Width, APPI, 96), APPI));
+end;
+
+function TTyCustomTreeView.TallestOnRow(APPI: Integer): Integer;
+begin
+  Result := Max(RowImageEdge(APPI), Max(MulDiv(16, APPI, 96),
+    TyChevronExtent(MulDiv(ActiveController.Metric('--glyph-chevron-size', TyDropChevronSize), APPI, 96))));
+end;
+
+function TTyCustomTreeView.RowOverhang(ATallest, ARowH: Integer): Integer;
+begin
+  if ATallest > ARowH then Result := (ATallest - ARowH) div 2 + 1 else Result := 0;
+end;
+
+function TTyCustomTreeView.HeaderMarkEdge(APPI: Integer): Integer;
+begin
+  Result := Max(TyImageDrawnEdge(FHeader.Images, MulDiv(16, APPI, 96), APPI),
+    TyChevronExtent(MulDiv(Max(StyleMetric('--sort-glyph-size', 10),
+      ActiveController.Metric('--glyph-chevron-size', TyDropChevronSize)), APPI, 96)));
+end;
+
+procedure TTyCustomTreeView.Invalidate;
+begin
+  FRangeSeen := False;   // #654: a text, a font or a theme may be another one
+  inherited Invalidate;
+end;
+
 procedure TTyCustomTreeView.InvalidateTreeLayout;
 begin
   // B1: mark the position cache dirty and recompute FRangeY.
@@ -6494,6 +6626,7 @@ var
   secStates: TTyStateSet;   // #155
   hdrIco: Integer;
   sortBandR: TRect;
+  markReach, markOver: Integer; // #654: how far a mark may stand out of its section, of the band
   accentPx: TBGRAPixel;         // theme accent for the drag ghost/drop-mark
 
   { #71. Without toFullRowSelect a selected (or hovered) node highlights its caption, not
@@ -6641,6 +6774,14 @@ var
   end;
 
 var
+  { #654: a repaint of one corner works out only what can be seen in it. iconEdge: the longer
+    edge of the largest node or state image, 0 with no list. rowReach: the height of the
+    tallest thing laid centred on a row and not cut to it; over: by how much that hangs over
+    the edges of the current row, where it is drawn even if the row itself is outside the
+    repaint. rangeKnown: the widest row in view is in FRangeX already, so a row that is not
+    painted need not be measured either. }
+  iconEdge, rowReach, over: Integer;
+  rangeKnown: Boolean;
   { #416: OnBeforeCellPaint. beforeActive: assigned, read once per paint. cellDefault[c]: the
     DefaultDraw the handler left for column c of the current row (index 0 in a tree without
     columns); True wherever it was not asked. skipContent: the current cell's own content
@@ -6756,7 +6897,8 @@ var
 
   { #416. The current row's handler pass, right after its ground: every visible cell of the
     row is asked, in column order, and cellDefault keeps what each answered. Reads node,
-    rowTop, rowH, useColumns. }
+    rowTop, rowH, useColumns. #654: a cell outside the repaint is not asked, but the main one
+    when there are images: one may stand out of its cell, and the answer decides about it. }
   procedure BeforeCellPaintRow;
   var
     pIdx, cIdx: Integer;
@@ -6768,7 +6910,10 @@ var
       SetLength(cellDefault, 1);
       SetLength(cellVis, 1);
       InternalCellRect(CR, rowTop, rowH, -1, APPI, r);
-      cellDefault[0] := RunBeforeCellPaint(node, -1, r, cellVis[0]);
+      cellDefault[0] := True;
+      cellVis[0] := Rect(0, 0, 0, 0);
+      if P.Shows(r) or (iconEdge > 0) then
+        cellDefault[0] := RunBeforeCellPaint(node, -1, r, cellVis[0]);
       Exit;
     end;
     SetLength(cellDefault, FHeader.Columns.Count);
@@ -6784,6 +6929,7 @@ var
       if (c = nil) or not (coVisible in c.Options) then Continue;
       if not InternalCellRect(CR, rowTop, rowH, c.Index, APPI, r) then Continue;
       if (r.Right <= CR.Left) or (r.Left >= CR.Right) then Continue;
+      if not P.Shows(r) and ((iconEdge = 0) or (c.Index <> FHeader.MainColumn)) then Continue;
       cellDefault[c.Index] := RunBeforeCellPaint(node, c.Index, r, cellVis[c.Index]);
     end;
   end;
@@ -6820,6 +6966,54 @@ var
     Result := (not beforeActive) or (ACol > High(cellDefault)) or cellDefault[ACol];
   end;
 
+  { How the current row looks: nodeStates and NodeStyle. }
+  procedure ResolveRowStyle;
+  begin
+    { LCL parity (comctrls.pp:3656): with HideSelection the highlight is not drawn
+      while the control is unfocused, so two side-by-side trees do not both look
+      active. It HIDES rather than dims — the row resolves as an ordinary row, so
+      no colour is invented in control code; whatever the skin says a plain
+      TyTreeNode looks like is what an inactive selection looks like. }
+    nodeStates := [];
+    if (nsSelected in node^.States) and (Focused or not FHideSelection) then
+      nodeStates := [tysSelected]
+    else if FHotTrack and (node = FHotNode) then
+      nodeStates := [tysHover];
+    NodeStyle := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, nodeStates));
+  end;
+
+  { ── FRangeX accumulation ─────────────────────────────────────────── }
+  { Pure content WIDTH of the current row — independent of CR.Left, FOffsetX and now of
+    the reading direction, so the H-scroll range never drifts with either. It is the
+    chrome the shared walk reserved, read back off the record's own widths rather
+    than restated: restating that sum is what used to let the scroll range disagree
+    with the paint. Taking it as (CaptionX - anchor) was the same quantity only
+    while the walk ran left-to-right; mirrored, CaptionX is the caption's own left
+    and that subtraction answers ~0. }
+  procedure WidenRangeFor(const AText: string);
+  begin
+    if AText = '' then Exit;
+    { What the row shows: a multi-line text is drawn as its first line and '...', so that
+      is what the range is measured for, not every line glued together (#18). }
+    measW := slots.IndentPx + slots.CheckW + slots.StateW + slots.ImageW + slots.GapW + slots.TextPad +
+      P.MeasureText(TySingleLineText(AText), NodeStyle.FontName, ResolveFontSize(NodeStyle),
+                    NodeStyle.FontWeight).cx + P.Scale(4);
+    if measW > rangeXNew then
+      rangeXNew := measW;
+  end;
+
+  { #654. Whether anything of the main column's cell shows: the cell, or an image beside its
+    caption -- those are laid on the canvas after the layer and are not cut to the cell, so in
+    a narrow column they stand in the next one. slots is the cell's. }
+  function MainCellShows(const ACell: TRect): Boolean;
+  begin
+    Result := P.Shows(ACell)
+      or ((slots.StateW > 0) and P.Shows(Rect(slots.StateX - iconEdge, ACell.Top - over,
+        slots.StateX + slots.StateW + iconEdge, ACell.Bottom + over)))
+      or ((slots.ImageW > 0) and P.Shows(Rect(slots.ImageX - iconEdge, ACell.Top - over,
+        slots.ImageX + slots.ImageW + iconEdge, ACell.Bottom + over)));
+  end;
+
 begin
   SyncNodeHeights;    // #75: a density or theme switch moved the default row height
   UpdateScrollBars;   // keep scrollbar range current (cheap; no-op when clean)
@@ -6830,7 +7024,12 @@ begin
       a reading-order one to a physical one, which is what puts the cell captions and the
       header captions on the correct side. The BOXES are moved by the axis and the slot
       walk below; this lever only moves text inside them. }
-    P.BeginPaint(ACanvas, ARect, APPI, RtlLayout);
+    { #654: only what shows is cleared and filled -- but for OnBeforeCellPaint, whose handler
+      is given what the layer holds under its cell and may make one pixel from another. }
+    if Assigned(FOnBeforeCellPaint) then
+      P.BeginPaint(ACanvas, ARect, APPI, RtlLayout)
+    else
+      P.BeginPaintShown(ACanvas, ARect, APPI, RtlLayout);
     S := CurrentStyle;
 
     pendingCount := 0;
@@ -6901,13 +7100,18 @@ begin
     inset := P.Scale(insetLogical);
 
     savedClip := P.Bitmap.ClipRect;
-    P.Bitmap.ClipRect := P.Dev(Rect(inset, inset, W - inset, H - inset));
+    P.Bitmap.ClipRect := TRect.Intersect(savedClip, P.Dev(Rect(inset, inset, W - inset, H - inset)));
 
     { ── C2: Header band paint (BEFORE node area) ─────────────────────────── }
-    if hasHeader then
+    { Band rect spans the full content width, at the top of CR (before headerH offset) }
+    headerBandRect := Rect(CR.Left, CR.Top - headerH, CR.Right, CR.Top);
+    { #654: they may stand out of their section and of the band }
+    if hasHeader then markReach := HeaderMarkEdge(APPI) else markReach := 0;
+    if markReach > headerH then markOver := markReach else markOver := 0;
+    { the band's rule lies on the line under it }
+    if hasHeader and P.Shows(Rect(headerBandRect.Left, headerBandRect.Top - markOver,
+      headerBandRect.Right, headerBandRect.Bottom + 1 + markOver)) then
     begin
-      { Band rect spans the full content width, at the top of CR (before headerH offset) }
-      headerBandRect := Rect(CR.Left, CR.Top - headerH, CR.Right, CR.Top);
       { Resolve styles — tolerate absent typeKeys (fallback to tree tokens) }
       { #118: a disabled tree's parts resolve :disabled -- the theme's TyTreeNode:disabled and
         TyTreeCheckBox:disabled rules were never reached. }
@@ -6943,6 +7147,9 @@ begin
         { Skip cells entirely off-screen }
         if cellRight <= CR.Left then Continue;
         if cellLeft  >= CR.Right then Continue;
+        { #654: and those outside what is being painted }
+        if not P.Shows(Rect(cellLeft - markReach, headerBandRect.Top - markOver,
+          cellRight + markReach, headerBandRect.Bottom + markOver)) then Continue;
 
         { Header cell rect }
         cellRect := Rect(cellLeft, headerBandRect.Top, cellRight, headerBandRect.Bottom);
@@ -7134,7 +7341,7 @@ begin
       header band -- and, clipped only to the frame inset, it painted over the header (#19). }
     nodeClip := Rect(inset, inset, W - inset, H - inset);
     if hasHeader and (nodeClip.Top < CR.Top) then nodeClip.Top := CR.Top;
-    P.Bitmap.ClipRect := P.Dev(nodeClip);
+    P.Bitmap.ClipRect := TRect.Intersect(savedClip, P.Dev(nodeClip));
 
     { #101. How the lines and the expanders look: the theme's choice, or this tree's own
       (StyleToken / StyleColor), read once for the paint. }
@@ -7172,6 +7379,18 @@ begin
 
     rangeXNew := FRangeX;
 
+    { #654: see the declarations }
+    iconEdge := RowImageEdge(APPI);
+    rowReach := TallestOnRow(APPI);
+    { Said before the walk: a row that is made on the way (InitNode) may change the layout, and
+      the Invalidate that follows takes it back. }
+    rangeKnown := FRangeSeen and (FRangeSeenY = FOffsetY) and (FRangeSeenH = CR.Bottom - CR.Top)
+      and (FRangeSeenPPI = APPI);
+    FRangeSeen := True;
+    FRangeSeenY := FOffsetY;
+    FRangeSeenH := CR.Bottom - CR.Top;
+    FRangeSeenPPI := APPI;
+
     { ── Per-row paint loop ───────────────────────────────────────────────── }
     while (node <> nil) and (rowTop < CR.Bottom) do
     begin
@@ -7179,20 +7398,31 @@ begin
 
       rowH    := P.Scale(node^.NodeHeight);
       rowRect := Rect(CR.Left, rowTop, CR.Right, rowTop + rowH);
+      over    := RowOverhang(rowReach, rowH);
+
+      { #654: a row outside what is being painted is made, as it always was, and no more: its
+        style, its text and its images are not asked for, and its owner-draw events do not run
+        (nothing they draw could be seen: each is cut to its cell). Its width still counts for
+        the horizontal bar, whose range is that of the rows in view and must not depend on how
+        much of them a repaint asked for; so it is measured once for a view, until something
+        repaints the whole tree. }
+      if not P.Shows(Rect(0, rowTop - over, W, rowTop + rowH + over)) then
+      begin
+        if not useColumns and not rangeKnown and not ownerDrawActive then
+        begin
+          ResolveRowStyle;
+          slots := NodeCaptionSlots(node, contentLeft, CR.Right, APPI, True);
+          txt := '';
+          DoGetText(node, txt);
+          WidenRangeFor(txt);
+        end;
+        node := GetNextVisibleNoInit(node);
+        Inc(rowTop, rowH);
+        Continue;
+      end;
 
       { ── Row background ─────────────────────────────────────────────────── }
-      { LCL parity (comctrls.pp:3656): with HideSelection the highlight is not drawn
-        while the control is unfocused, so two side-by-side trees do not both look
-        active. It HIDES rather than dims — the row resolves as an ordinary row, so
-        no colour is invented in control code; whatever the skin says a plain
-        TyTreeNode looks like is what an inactive selection looks like. }
-      nodeStates := [];
-      if (nsSelected in node^.States) and (Focused or not FHideSelection) then
-        nodeStates := [tysSelected]
-      else if FHotTrack and (node = FHotNode) then
-        nodeStates := [tysHover];
-
-      NodeStyle := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, nodeStates));
+      ResolveRowStyle;
       { #71: the row ground is the selection's only with toFullRowSelect, as treeview.md
         says and LCL's RowSelect does; without it the caption carries the highlight
         (FillCaptionHighlight) and everything else here is drawn plain. }
@@ -7263,6 +7493,16 @@ begin
           { Skip cells entirely outside the visible content rect }
           if colCellRight <= CR.Left then Continue;
           if colCellLeft  >= CR.Right then Continue;
+          { #654: and those outside what is being painted }
+          if colIdx = FHeader.MainColumn then
+          begin
+            { Every chrome x below is READ from this one walk. The anchor is the
+              main column's own cell, so the indent/expander/checkbox/icon land in the
+              column being painted; see NodeCaptionSlots. }
+            slots := NodeCaptionSlots(node, colCellLeft, colCellRight, APPI, True);
+            if not MainCellShows(cellRect) then Continue;
+          end
+          else if not P.Shows(cellRect) then Continue;
 
           { Clip painter to this cell's visible x range }
           clipR := Rect(colCellLeft, rowTop, colCellRight, rowTop + rowH);
@@ -7270,7 +7510,7 @@ begin
           if clipR.Right > CR.Right then clipR.Right := CR.Right;
           if clipR.Top < nodeClip.Top then clipR.Top := nodeClip.Top;              // not into the header
           if clipR.Bottom > nodeClip.Bottom then clipR.Bottom := nodeClip.Bottom;  // nor the frame
-          P.Bitmap.ClipRect := P.Dev(clipR);
+          P.Bitmap.ClipRect := TRect.Intersect(savedClip, P.Dev(clipR));
 
           { ③d D1: this cell is owner-drawn (default text/image skipped) when
             toOwnerDraw + OnDrawNode are active. cellRect is the SHARED device
@@ -7279,7 +7519,7 @@ begin
           ownerDrawCell := ownerDrawActive;
           { #416: or the cell's OnBeforeCellPaint said DefaultDraw := False }
           skipContent := ownerDrawCell or not CellIsDefault(colIdx);
-          if ownerDrawCell then
+          if ownerDrawCell and P.Shows(cellRect) then
           begin
             if pendingDrawCount = Length(pendingDrawNode) then
               SetLength(pendingDrawNode, pendingDrawCount + 32);
@@ -7288,7 +7528,7 @@ begin
             pendingDrawNode[pendingDrawCount].R    := cellRect;
             Inc(pendingDrawCount);
           end;
-          if Assigned(FOnAfterCellPaint) then
+          if Assigned(FOnAfterCellPaint) and P.Shows(cellRect) then
           begin
             if pendingAfterCount = Length(pendingAfter) then
               SetLength(pendingAfter, pendingAfterCount + 32);
@@ -7303,10 +7543,6 @@ begin
             { ── Main column: draw ③a chrome (tree-lines + button + image) ── }
             { mainColBase is the left of the main column cell (like contentLeft in ③a) }
             mainColBase := colCellLeft;
-            { Every chrome x below is READ from this one walk. The anchor is the
-              main column's own cell, so the indent/expander/checkbox/icon land in the
-              column being painted; see NodeCaptionSlots. }
-            slots := NodeCaptionSlots(node, mainColBase, colCellRight, APPI, True);
 
             { Tree lines (anchored at mainColBase) }
             PaintTreeLines(mainColBase, colCellRight);
@@ -7531,7 +7767,7 @@ begin
           end;
 
           { Restore the rows' clip after each cell }
-          P.Bitmap.ClipRect := P.Dev(nodeClip);
+          P.Bitmap.ClipRect := TRect.Intersect(savedClip, P.Dev(nodeClip));
         end;
         { FRangeX is already set from TotalWidth — do NOT re-accumulate }
       end
@@ -7557,7 +7793,7 @@ begin
           for the owner-drawn cell, row bg + chrome still paint underneath. }
         ownerDrawCell := ownerDrawActive;
         skipContent := ownerDrawCell or not CellIsDefault(-1);   { #416 }
-        if ownerDrawCell then
+        if ownerDrawCell and P.Shows(cellRect) then
         begin
           if pendingDrawCount = Length(pendingDrawNode) then
             SetLength(pendingDrawNode, pendingDrawCount + 32);
@@ -7566,7 +7802,7 @@ begin
           pendingDrawNode[pendingDrawCount].R    := cellRect;
           Inc(pendingDrawCount);
         end;
-        if Assigned(FOnAfterCellPaint) then
+        if Assigned(FOnAfterCellPaint) and P.Shows(cellRect) then
         begin
           if pendingAfterCount = Length(pendingAfter) then
             SetLength(pendingAfter, pendingAfterCount + 32);
@@ -7768,24 +8004,7 @@ begin
               taLeftJustify, tlCenter, True);
         end;
 
-        { ── FRangeX accumulation ─────────────────────────────────────────── }
-        { Pure content WIDTH for this row — independent of CR.Left, FOffsetX and now of
-          the reading direction, so the H-scroll range never drifts with either. It is the
-          chrome the shared walk reserved, read back off the record's own widths rather
-          than restated: restating that sum is what used to let the scroll range disagree
-          with the paint. Taking it as (CaptionX - anchor) was the same quantity only
-          while the walk ran left-to-right; mirrored, CaptionX is the caption's own left
-          and that subtraction answers ~0. }
-        if txt <> '' then
-        begin
-          { What the row shows: a multi-line text is drawn as its first line and '...', so that
-            is what the range is measured for, not every line glued together (#18). }
-          measW := slots.IndentPx + slots.CheckW + slots.StateW + slots.ImageW + slots.GapW + slots.TextPad +
-            P.MeasureText(TySingleLineText(txt), NodeStyle.FontName, ResolveFontSize(NodeStyle),
-                          NodeStyle.FontWeight).cx + P.Scale(4);
-          if measW > rangeXNew then
-            rangeXNew := measW;
-        end;
+        WidenRangeFor(txt);
       end; { end ③a single-column path }
 
       node   := GetNextVisibleNoInit(node);
@@ -7921,9 +8140,10 @@ begin
             with our own list on it had nowhere to render a vector at the row's size. Now our
             list renders on demand at Sz and a baked list centres its own resolution in the Sz
             box. }
-          TyDrawImage(ACanvas, pendingIcons[iIcon].List, pendingIcons[iIcon].Idx,
-            pendingIcons[iIcon].X, pendingIcons[iIcon].Y, pendingIcons[iIcon].Sz, APPI,
-            pendingIcons[iIcon].Ghost, pendingIcons[iIcon].Ink);
+          with pendingIcons[iIcon] do
+            if P.Shows(Rect(X - ARect.Left - iconEdge, Y - ARect.Top - iconEdge,
+              X - ARect.Left + Sz + iconEdge, Y - ARect.Top + Sz + iconEdge)) then
+              TyDrawImage(ACanvas, List, Idx, X, Y, Sz, APPI, Ghost, Ink);
       finally
         ACanvas.RestoreHandleState;
       end;
@@ -8703,11 +8923,7 @@ begin
       hitColIdx := hCol
     else
       hitColIdx := NoColumn;
-    if hitColIdx <> FHotHeaderColumn then
-    begin
-      FHotHeaderColumn := hitColIdx;
-      RequestRepaint;
-    end;
+    LightSection(hitColIdx);
     hitColIdx := NoColumn;
   end;
 
@@ -8861,12 +9077,7 @@ begin
 
   if not FHotTrack then Exit;
 
-  node := GetNodeAtPoint(X, Y, part);
-  if node <> FHotNode then
-  begin
-    FHotNode := node;
-    RequestRepaint;
-  end;
+  LightNode(GetNodeAtPoint(X, Y, part));
 
 end;
 
@@ -8962,16 +9173,8 @@ begin
   inherited MouseLeave;
   { 只是起倒计时，不当场隐藏：指针从正文挪到条上时这里也会走一趟。 }
   NoteHostHover(False);
-  if FHotHeaderColumn <> NoColumn then
-  begin
-    FHotHeaderColumn := NoColumn;
-    RequestRepaint;
-  end;
-  if FHotNode <> nil then
-  begin
-    FHotNode := nil;
-    RequestRepaint;
-  end;
+  LightSection(NoColumn);
+  LightNode(nil);
 end;
 
 procedure TTyCustomTreeView.KeyDown(var Key: Word; Shift: TShiftState);
