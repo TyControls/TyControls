@@ -1281,8 +1281,9 @@ begin
   end;
   { #624: the guides the designer draws follow the tracks. At run time the grid's own picture
     does not, and LCL ends every layout pass with Resize, moved or not: an Invalidate here
-    repainted the grid and, on Win32, every window in it at each pass. }
-  if csDesigning in ComponentState then
+    repainted the grid and, on Win32, every window in it at each pass.
+    #637: unless the application paints the grid. Its picture may follow the tracks too. }
+  if (csDesigning in ComponentState) or not PaintedBy(@TTyCustomGridPanel.Paint) then
     Invalidate;
 end;
 

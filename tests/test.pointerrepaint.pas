@@ -94,6 +94,17 @@ type
     procedure Invalidate; override;
   end;
 
+  { boxes, contents and grids a program derives and paints itself }
+  TOwnPaintBox = class(TScrollProbe)
+  protected
+    procedure Paint; override;
+  end;
+
+  TOwnPaintContent = class(TTyScrollContent)
+  protected
+    procedure Paint; override;
+  end;
+
   TGridProbe = class(TTyGridPanel)
   public
     NWhole: Integer;
@@ -151,11 +162,19 @@ type
   end;
 
   { #624: scrolling and laying out repaint what moved into view, not everything. }
+  TOwnPaintGrid = class(TGridProbe)
+  protected
+    procedure Paint; override;
+  end;
+
   TTyScrollRepaintTest = class(TTestCase)
   private
     FForm: TForm;
     FCtl: TTyStyleController;
+    FPaints: Integer;
+    procedure AppPaints(Sender: TObject);
     function NewBox(out AChild: TButtonProbe): TScrollProbe;
+    procedure CheckScrollRepaints(ABox: TScrollProbe; const AWhat: string; AExpected: Boolean);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -166,6 +185,13 @@ type
     procedure TestScrollingLeavesTheWindowsInViewAlone;
     procedure TestALayoutPassThatMovesNothingLeavesAGridPanelAlone;
     procedure TestTheDesignerRepaintsAGridPanelWithItsGuides;
+    { #637: what the application paints depends on more than the library knows of }
+    procedure TestABoxPaintedInOnPaintIsRepaintedAsItScrolls;
+    procedure TestABoxThatPaintsItselfIsRepaintedAsItScrolls;
+    procedure TestAContentPaintedByTheApplicationIsRepaintedAsItScrolls;
+    procedure TestTheHandlerRunsForAScrollStep;
+    procedure TestAGridPaintedInOnPaintFollowsItsTracks;
+    procedure TestAGridThatPaintsItselfFollowsItsTracks;
   end;
 
 implementation
@@ -1001,8 +1027,29 @@ end;
 
 { TTyScrollRepaintTest }
 
+procedure TOwnPaintBox.Paint;
+begin
+  inherited Paint;
+end;
+
+procedure TOwnPaintContent.Paint;
+begin
+  inherited Paint;
+end;
+
+procedure TOwnPaintGrid.Paint;
+begin
+  inherited Paint;
+end;
+
+procedure TTyScrollRepaintTest.AppPaints(Sender: TObject);
+begin
+  Inc(FPaints);
+end;
+
 procedure TTyScrollRepaintTest.SetUp;
 begin
+  FPaints := 0;
   FForm := TForm.CreateNew(nil);
   FForm.Font.PixelsPerInch := 96;
   FForm.SetBounds(0, 0, 400, 300);
@@ -1197,6 +1244,150 @@ begin
   grid.NWhole := 0;
   grid.LayoutPass;
   AssertTrue('the guides are drawn from the tracks', grid.NWhole > 0);
+end;
+
+procedure TTyScrollRepaintTest.CheckScrollRepaints(ABox: TScrollProbe; const AWhat: string;
+  AExpected: Boolean);
+var
+  before: Integer;
+begin
+  before := ABox.ScrollY;
+  ABox.NWhole := 0;
+  ABox.ScrollTo(0, before + 40);
+  AssertEquals(AWhat + ', setup: it scrolled', before + 40, ABox.ScrollY);
+  AssertEquals(AWhat + ': repainted', AExpected, ABox.NWhole > 0);
+end;
+
+procedure TTyScrollRepaintTest.TestABoxPaintedInOnPaintIsRepaintedAsItScrolls;
+var
+  box: TScrollProbe;
+  btn: TButtonProbe;
+begin
+  { no child and a range: the canvas of #476, drawn from ScrollX / ScrollY }
+  box := TScrollProbe.Create(FForm);
+  box.Parent := FForm;
+  box.Controller := FCtl;
+  box.SetBounds(0, 0, 300, 200);
+  box.VertScrollBar.Range := 2000;
+  CheckScrollRepaints(box, 'nobody draws in it', False);
+  box.OnPaint := @AppPaints;
+  CheckScrollRepaints(box, 'a canvas', True);
+  { with children too: the picture is under them }
+  box := NewBox(btn);
+  box.OnPaint := @AppPaints;
+  CheckScrollRepaints(box, 'a picture under the children', True);
+  box.OnPaint := nil;
+  CheckScrollRepaints(box, 'and without the handler as before', False);
+end;
+
+procedure TTyScrollRepaintTest.TestABoxThatPaintsItselfIsRepaintedAsItScrolls;
+var
+  box: TOwnPaintBox;
+begin
+  box := TOwnPaintBox.Create(FForm);
+  box.Parent := FForm;
+  box.Controller := FCtl;
+  box.SetBounds(0, 0, 300, 200);
+  box.VertScrollBar.Range := 2000;
+  CheckScrollRepaints(box, 'a box of the application''s', True);
+end;
+
+procedure TTyScrollRepaintTest.TestAContentPaintedByTheApplicationIsRepaintedAsItScrolls;
+
+  function BoxWith(AContent: TTyScrollContent): TScrollProbe;
+  var
+    b: TButtonProbe;
+  begin
+    Result := TScrollProbe.Create(FForm);
+    Result.Parent := FForm;
+    Result.Controller := FCtl;
+    Result.SetBounds(0, 0, 300, 200);
+    AContent.Controller := FCtl;
+    AContent.Parent := Result;
+    b := TButtonProbe.Create(FForm);
+    b.Controller := FCtl;
+    b.Parent := AContent;
+    b.SetBounds(20, 900, 80, 28);
+    Result.UpdateScrollRange;
+    AssertTrue('setup: the content is the viewport', Result.ContentHost = AContent);
+  end;
+
+var
+  c: TTyScrollContent;
+begin
+  { the children stand on the content, and so does what is painted under them }
+  CheckScrollRepaints(BoxWith(TTyScrollContent.Create(FForm)), 'the library''s own', False);
+  c := TTyScrollContent.Create(FForm);
+  c.OnPaint := @AppPaints;
+  CheckScrollRepaints(BoxWith(c), 'a handler on the content', True);
+  CheckScrollRepaints(BoxWith(TOwnPaintContent.Create(FForm)), 'a content of the application''s', True);
+end;
+
+procedure TTyScrollRepaintTest.TestTheHandlerRunsForAScrollStep;
+{$IFDEF LCLWin32}
+var
+  box: TScrollProbe;
+  r: Windows.RECT;
+begin
+  { in a window: the system is asked for all of the box, and the handler runs }
+  box := TScrollProbe.Create(FForm);
+  box.Parent := FForm;
+  box.Controller := FCtl;
+  box.SetBounds(0, 0, 300, 200);
+  box.VertScrollBar.Range := 2000;
+  box.OnPaint := @AppPaints;
+  FForm.HandleNeeded;
+  box.HandleNeeded;
+  Windows.SetWindowPos(FForm.Handle, 0, -6000, -6000, 0, 0,
+    SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE or SWP_SHOWWINDOW);
+  Windows.ShowWindow(box.Handle, SW_SHOWNA);
+  Windows.RedrawWindow(FForm.Handle, nil, 0, RDW_VALIDATE or RDW_ALLCHILDREN);
+  AssertFalse('setup: nothing to paint', Windows.GetUpdateRect(box.Handle, @r, False));
+  box.ScrollTo(0, 40);
+  AssertTrue('something to paint', Windows.GetUpdateRect(box.Handle, @r, False));
+  AssertTrue('the whole height of it', r.Bottom - r.Top >= 199);
+  FPaints := 0;
+  Windows.UpdateWindow(box.Handle);
+  AssertEquals('and the application paints it once', 1, FPaints);
+  Windows.ShowWindow(FForm.Handle, SW_HIDE);
+end;
+{$ELSE}
+begin
+  { the update region is Win32's to ask for }
+end;
+{$ENDIF}
+
+procedure TTyScrollRepaintTest.TestAGridPaintedInOnPaintFollowsItsTracks;
+var
+  grid: TGridProbe;
+begin
+  grid := TGridProbe.Create(FForm);
+  grid.Parent := FForm;
+  grid.Controller := FCtl;
+  grid.SetBounds(0, 0, 300, 200);
+  grid.ColumnCount := 3;
+  grid.RowCount := 2;
+  grid.OnPaint := @AppPaints;
+  grid.NWhole := 0;
+  grid.ColumnSizes := '50,*,2*';
+  AssertTrue('the columns moved', grid.NWhole > 0);
+  grid.NWhole := 0;
+  grid.RowCount := 5;
+  AssertTrue('another number of rows', grid.NWhole > 0);
+end;
+
+procedure TTyScrollRepaintTest.TestAGridThatPaintsItselfFollowsItsTracks;
+var
+  grid: TOwnPaintGrid;
+begin
+  grid := TOwnPaintGrid.Create(FForm);
+  grid.Parent := FForm;
+  grid.Controller := FCtl;
+  grid.SetBounds(0, 0, 300, 200);
+  grid.ColumnCount := 3;
+  grid.NWhole := 0;
+  grid.ColumnSizes := '50,*,2*';
+  AssertTrue('a grid of the application''s', grid.NWhole > 0);
 end;
 
 initialization

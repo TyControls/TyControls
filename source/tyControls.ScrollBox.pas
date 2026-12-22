@@ -268,6 +268,9 @@ type
     { #624: whether the ground the content scrolls over is one colour. Then a scroll step
       leaves the pixels of what stays in view to the window system, which moves them. }
     function ContentGroundIsUniform: Boolean;
+    { #637: whether the application paints the box or its content -- an OnPaint handler, or a
+      class of its own with a Paint of its own. What it paints may follow ScrollX / ScrollY. }
+    function ApplicationPaintsHere: Boolean;
     { Does this child count toward the content extent on this axis?
 
       Only if its size on that axis is its OWN — a child whose size comes FROM the layout
@@ -807,6 +810,16 @@ begin
     if IsContentChild(host.Controls[i]) then
       Exit(TyGroundBehindIsUniform(host.Controls[i]));
   Result := True;   // nothing scrolls
+end;
+
+type
+  TScrollContentAccess = class(TTyCustomScrollContent);  // PaintedBy is protected
+
+function TTyCustomScrollBox.ApplicationPaintsHere: Boolean;
+begin
+  Result := not PaintedBy(@TTyCustomScrollBox.Paint)
+    or ((FContent <> nil)
+        and not TScrollContentAccess(FContent).PaintedBy(@TTyCustomScrollContent.Paint));
 end;
 
 function TTyCustomScrollBox.CountsInWidth(AControl: TControl): Boolean;
@@ -1432,8 +1445,9 @@ begin
     colour nothing of the kind changes: the children were moved, the window system took
     their pixels along and asks for what came into view, and the bars repaint themselves
     when their thumbs move. A whole Invalidate here repainted every control in the box at
-    each step of the wheel -- on Win32 it reaches the windows inside as well. }
-  if not ContentGroundIsUniform then
+    each step of the wheel -- on Win32 it reaches the windows inside as well.
+    #637: a picture the application paints is another matter. Nobody moves its pixels. }
+  if ApplicationPaintsHere or not ContentGroundIsUniform then
     Invalidate;
 end;
 
