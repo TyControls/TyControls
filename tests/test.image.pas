@@ -34,6 +34,10 @@ type
     { ... and one that is Masked keeps them. }
     procedure TestAMaskedPictureKeepsItsHoles;
     procedure TestTheTransparentColourIsNotThere;
+    { #648. The LCL makes a mask of the colour of the lower left pixel when it loads a BMP. Only
+      Transparent uses it, and the import into a collection. }
+    procedure TestALoadedBmpHasHolesOnlyWhenTransparent;
+    procedure TestALoadedBmpIsImportedWithoutItsGround;
     { The alpha of a PNG, the picture's own and with a mask asked for besides. }
     procedure TestAPictureKeepsItsAlpha;
   end;
@@ -423,6 +427,81 @@ begin
     end;
   finally
     pic.Free;
+  end;
+end;
+
+{ A BMP file of the picture, loaded into APicture. }
+procedure LoadBmp(APicture: TPicture);
+var
+  pic: TBitmap;
+  s: TMemoryStream;
+begin
+  s := TMemoryStream.Create;
+  pic := TwoColours;
+  try
+    pic.SaveToStream(s);
+    s.Position := 0;
+    APicture.Bitmap.LoadFromStream(s);
+  finally
+    pic.Free;
+    s.Free;
+  end;
+end;
+
+procedure TImageTest.TestALoadedBmpHasHolesOnlyWhenTransparent;
+var
+  img: TTyImageAccess;
+  screen: TBitmap;
+  seeThrough: Boolean;
+  above, below: TColor;
+  what: string;
+begin
+  for seeThrough := False to True do
+  begin
+    WriteStr(what, 'Transparent ', seeThrough);
+    img := TTyImageAccess.Create(nil);
+    screen := TBitmap.Create;
+    try
+      LoadBmp(img.Picture);
+      img.Transparent := seeThrough;
+      screen.SetSize(PicW, PicH);
+      screen.Canvas.Brush.Color := clLime;
+      screen.Canvas.FillRect(0, 0, PicW, PicH);
+      img.RenderTo(screen.Canvas, Rect(0, 0, PicW, PicH), 96);
+      above := screen.Canvas.Pixels[PicW div 2, PicH div 4];
+      below := screen.Canvas.Pixels[PicW div 2, PicH * 3 div 4];
+      AssertEquals(what + ', the rest', Integer(clBlue), Integer(above));
+      if seeThrough then
+        AssertEquals(what + ', the colour of the lower left pixel', Integer(clLime), Integer(below))
+      else
+        AssertEquals(what + ', the colour of the lower left pixel', Integer(clRed), Integer(below));
+    finally
+      screen.Free;
+      img.Free;
+    end;
+  end;
+end;
+
+procedure TImageTest.TestALoadedBmpIsImportedWithoutItsGround;
+var
+  coll: TTyImageCollection;
+  pic: TPicture;
+  got: TBGRABitmap;
+begin
+  coll := TTyImageCollection.Create(nil);
+  pic := TPicture.Create;
+  got := nil;
+  try
+    LoadBmp(pic);
+    coll.AddPicture('p', pic);
+    got := coll.GetBitmap('p', PicW);   // a square, the picture in the middle
+    AssertEquals('the rest', 255, got.GetPixel(PicW div 2, PicW div 2 - PicH div 4).alpha);
+    AssertEquals('the colour of the lower left pixel', 0,
+      got.GetPixel(PicW div 2, PicW div 2 + PicH div 4).alpha);
+  finally
+    got.Free;
+    pic.Free;
+    coll.Free;
   end;
 end;
 
