@@ -1,9 +1,9 @@
 unit test.painter.layerdraw;
 {$mode objfpc}{$H+}
 
-{ #626: how a painter's layer gets onto the canvas. On Win32 it goes straight from the layer's
-  own pixels (a DIB section GDI can read), and lands with the same pixels as BGRA's Draw puts
-  there, which has LCL copy the bitmap twice on the way. }
+{ #626: how a painter's layer gets onto the canvas. On Win32 it goes from the layer's own pixels,
+  rows that are clear, solid or mixed each their own way, and lands with the same pixels as
+  BGRA's Draw puts there, which has LCL copy the bitmap twice on the way. }
 
 interface
 
@@ -11,7 +11,7 @@ uses
   {$IFDEF LCLWin32}Windows,{$ENDIF}   { first: every unit after it wins a name they share }
   Classes, SysUtils, Graphics, LCLType, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Painter, tyControls.PlatformWS
-  {$IFDEF LCLWin32}, tyControls.Win32WS{$ENDIF};
+  {$IFDEF LCLWin32}, tyControls.Win32Layer{$ENDIF};
 
 type
   TTyLayerDrawTest = class(TTestCase)
@@ -27,8 +27,11 @@ type
     procedure TestALayerLandsAsBGRADrawsItOn32Bits;
     procedure TestALayerLandsAsBGRADrawsItOnADeviceBitmap;
     procedure TestAPainterPutsItsLayerDownStraightFromItsPixels;
+    procedure TestWhatTheSystemDrewOnTheLayerLandsToo;
+    procedure TestAClearLayerIsNotDrawn;
     procedure TestACanvasWithAnotherCopyModeIsDrawnTheUsualWay;
     procedure TestAMirroredCanvasIsDrawnTheUsualWay;
+    procedure TestAScaledCanvasIsDrawnTheUsualWay;
     procedure TestALayerTheCallerKeepsIsNotChanged;
     procedure TestABitmapSharedWithAnotherIsDrawnOnItsOwnCopy;
   end;
@@ -36,11 +39,15 @@ type
 implementation
 
 const
-  cKindCount = 6;
+  cKindCount = 12;
   cKindNames: array[0..cKindCount - 1] of string = ('rounded body', 'opaque', 'translucent body',
-    'nothing drawn', 'one clear pixel in an opaque layer', 'soft shadow');
+    'nothing drawn', 'one clear pixel in an opaque layer', 'soft shadow', 'solid bands, wide and narrow',
+    'one pixel at the bottom right', 'noise', 'a stripe every other row', 'clear with a solid middle',
+    'opaque but for the last pixel of each row');
 
 function TTyLayerDrawTest.MakeLayer(AW, AH, AKind: Integer): TBGRABitmap;
+var
+  x, y: Integer;
 begin
   Result := TBGRABitmap.Create(AW, AH);
   Result.Fill(BGRAPixelTransparent);
@@ -61,7 +68,33 @@ begin
         Result.InvalidateBitmap;
       end;
     5: Result.FillEllipseAntialias(AW / 2, AH / 2, AW / 2 - 2, AH / 2 - 2, BGRA(0, 0, 0, 40));
+    6:
+      begin
+        { from the top: clear, solid, translucent, a few clear rows, solid to the end; the solid
+          rows are not all one colour, so that a row put down in the wrong place shows }
+        y := AH div 8;
+        for x := y to AH div 2 - 1 do
+          Result.FillRect(0, x, AW, x + 1, BGRA(x and 255, (x * 5) and 255, 40, 255), dmSet);
+        Result.FillRect(0, AH div 2, AW, AH div 2 + AH div 8, BGRA(200, 30, 30, 120), dmSet);
+        for x := AH div 2 + AH div 8 + 3 to AH - 1 do
+          Result.FillRect(0, x, AW, x + 1, BGRA(90, x and 255, (x * 3) and 255, 255), dmSet);
+      end;
+    7: Result.SetPixel(AW - 1, AH - 1, BGRA(9, 8, 7, 255));
+    8:
+      for y := 0 to AH - 1 do
+        for x := 0 to AW - 1 do
+          PLongWord(Result.ScanLine[y] + x)^ := LongWord(x * 2654435761 + y * 40503 + (x * y) * 97);
+    9:
+      for y := 0 to AH - 1 do
+        if Odd(y) then Result.FillRect(0, y, AW, y + 1, BGRA(20, 120, y and 255, 255), dmSet);
+    10: Result.FillRect(0, AH div 3, AW, AH - AH div 3, BGRA(20, 120, 220, 255), dmSet);
+    11:
+      begin
+        Result.Fill(BGRA(10, 200, 90, 255));
+        for y := 0 to AH - 1 do Result.SetPixel(AW - 1, y, BGRA(200, 100, 0, 77));
+      end;
   end;
+  Result.InvalidateBitmap;
 end;
 
 function TTyLayerDrawTest.MakeGround(AW, AH: Integer; AFormat: TPixelFormat): TBitmap;
@@ -105,7 +138,9 @@ end;
 
 procedure TTyLayerDrawTest.CheckLandsAlike(AFormat: TPixelFormat; const AFormatName: string);
 const
-  cSizes: array[0..1, 0..1] of Integer = ((88, 30), (301, 77));
+  { the last two are larger than what goes to the canvas in one piece, and one of them is wider
+    than most windows }
+  cSizes: array[0..4, 0..1] of Integer = ((88, 30), (301, 77), (640, 700), (3000, 120), (1, 1));
 var
   k, s, w, h: Integer;
   usual, straight: TBitmap;
@@ -127,7 +162,7 @@ begin
         end;
         layer := MakeLayer(w, h, k);
         try
-          TyDrawOwnedLayer(straight.Canvas, layer, 10, 7);
+          TyDrawLayer(straight.Canvas, layer, 10, 7);
         finally
           layer.Free;
         end;
@@ -171,7 +206,7 @@ begin
     fill := Default(TTyFill);
     fill.Kind := tfkSolid;
     fill.Color := TyRGBA(40, 110, 220, 255);
-    before := TyWin32OwnedLayerDraws;
+    before := TyWin32LayerDraws;
     p.BeginPaint(target.Canvas, Rect(10, 10, 98, 40), 96);
     p.FillBackground(Rect(0, 0, 88, 30), fill, 6);
     { text too: the system draws it, and what it leaves in the layer is put right before the
@@ -180,7 +215,7 @@ begin
       tlCenter, False);
     p.EndPaint;
     AssertEquals('the painter''s own layer went straight to the canvas', before + 1,
-      TyWin32OwnedLayerDraws);
+      TyWin32LayerDraws);
     { and it is the picture BGRA's Draw gives for the same layer }
     layer := TBGRABitmap.Create(88, 30);
     try
@@ -207,6 +242,67 @@ begin
 end;
 {$ENDIF}
 
+procedure TTyLayerDrawTest.TestWhatTheSystemDrewOnTheLayerLandsToo;
+var
+  usual, straight: TBitmap;
+
+  { GDI leaves the alpha of what it draws at zero: BGRA puts it right before the layer is read }
+  function DrawnOn(ALayer: TBGRABitmap): TBGRABitmap;
+  begin
+    ALayer.FillRoundRectAntialias(0, 0, 87, 29, 6, 6, BGRA(40, 110, 220, 255));
+    ALayer.Canvas.Brush.Color := clYellow;
+    ALayer.Canvas.FillRect(20, 5, 60, 25);
+    ALayer.Canvas.Pen.Color := clRed;
+    ALayer.Canvas.Line(0, 0, 88, 30);
+    Result := ALayer;
+  end;
+
+var
+  layer: TBGRABitmap;
+begin
+  usual := MakeGround(120, 60, pf24bit);
+  straight := MakeGround(120, 60, pf24bit);
+  try
+    layer := DrawnOn(TBGRABitmap.Create(88, 30));
+    layer.Draw(usual.Canvas, 10, 10, False);
+    layer.Free;
+    layer := DrawnOn(TyNewLayer(88, 30));
+    TyDrawLayer(straight.Canvas, layer, 10, 10);
+    layer.Free;
+    AssertEquals('the yellow is there', Integer(clYellow), Integer(straight.Canvas.Pixels[50, 20]));
+    AssertEquals('pixels that differ from BGRA''s Draw', 0, Differences(usual, straight));
+  finally
+    usual.Free;
+    straight.Free;
+  end;
+end;
+
+procedure TTyLayerDrawTest.TestAClearLayerIsNotDrawn;
+{$IFDEF LCLWin32}
+var
+  target, untouched: TBitmap;
+  layer: TBGRABitmap;
+  before: Integer;
+begin
+  target := MakeGround(120, 60, pf24bit);
+  untouched := MakeGround(120, 60, pf24bit);
+  layer := MakeLayer(88, 30, 3);
+  try
+    before := TyWin32LayerDraws;
+    TyDrawLayer(target.Canvas, layer, 10, 10);
+    AssertEquals('nothing went to the canvas', before, TyWin32LayerDraws);
+    AssertEquals('pixels that changed', 0, Differences(target, untouched));
+  finally
+    layer.Free;
+    target.Free;
+    untouched.Free;
+  end;
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
+
 procedure TTyLayerDrawTest.TestACanvasWithAnotherCopyModeIsDrawnTheUsualWay;
 var
   usual, other: TBitmap;
@@ -227,17 +323,17 @@ begin
       layer.Free;
     end;
     {$IFDEF LCLWin32}
-    before := TyWin32OwnedLayerDraws;
+    before := TyWin32LayerDraws;
     {$ENDIF}
     layer := MakeLayer(88, 30, 1);
     try
-      TyDrawOwnedLayer(other.Canvas, layer, 10, 10);
+      TyDrawLayer(other.Canvas, layer, 10, 10);
     finally
       layer.Free;
     end;
     {$IFDEF LCLWin32}
     AssertEquals('not the straight way: it copies, and the canvas asked for more', before,
-      TyWin32OwnedLayerDraws);
+      TyWin32LayerDraws);
     {$ENDIF}
     AssertEquals('pixels that differ from BGRA''s Draw', 0, Differences(usual, other));
   finally
@@ -273,14 +369,14 @@ begin
       finally
         layer.Free;
       end;
-      before := TyWin32OwnedLayerDraws;
+      before := TyWin32LayerDraws;
       layer := MakeLayer(88, 30, k);
       try
-        TyDrawOwnedLayer(other.Canvas, layer, 10, 10);
+        TyDrawLayer(other.Canvas, layer, 10, 10);
       finally
         layer.Free;
       end;
-      AssertEquals(cKindNames[k] + ': not the straight way', before, TyWin32OwnedLayerDraws);
+      AssertEquals(cKindNames[k] + ': not the straight way', before, TyWin32LayerDraws);
       GdiSetLayout(usual.Canvas.Handle, 0);
       GdiSetLayout(other.Canvas.Handle, 0);
       AssertEquals(cKindNames[k] + ': pixels that differ from BGRA''s Draw', 0,
@@ -296,6 +392,77 @@ begin
 end;
 {$ENDIF}
 
+procedure TTyLayerDrawTest.TestAScaledCanvasIsDrawnTheUsualWay;
+{$IFDEF LCLWin32}
+
+  { 0: a mapping mode that makes everything twice as large; 1: a world transform, half as
+    large again; 2: a viewport origin, which is no scaling and what every control paints with }
+  procedure SetUpCanvas(ADC: HDC; AHow: Integer);
+  var
+    x: TXForm;
+  begin
+    case AHow of
+      0:
+        begin
+          SetMapMode(ADC, MM_ANISOTROPIC);
+          SetWindowExtEx(ADC, 1, 1, nil);
+          SetViewportExtEx(ADC, 2, 2, nil);
+        end;
+      1:
+        begin
+          SetGraphicsMode(ADC, GM_ADVANCED);
+          FillChar(x, SizeOf(x), 0);
+          x.eM11 := 1.5;
+          x.eM22 := 1.5;
+          SetWorldTransform(ADC, x);
+        end;
+      2: SetViewportOrgEx(ADC, 9, 5, nil);
+    end;
+  end;
+
+var
+  usual, other: TBitmap;
+  layer: TBGRABitmap;
+  before, k, how, saved1, saved2: Integer;
+begin
+  { a preview drawn at another size: how large a bitmap lands there is GDI's stretching to say,
+    and pixels handed over as they are would not be stretched }
+  for how := 0 to 2 do
+    for k := 0 to 2 do
+    begin
+      usual := MakeGround(240, 120, pf24bit);
+      other := MakeGround(240, 120, pf24bit);
+      try
+        saved1 := SaveDC(usual.Canvas.Handle);
+        saved2 := SaveDC(other.Canvas.Handle);
+        SetUpCanvas(usual.Canvas.Handle, how);
+        SetUpCanvas(other.Canvas.Handle, how);
+        layer := MakeLayer(88, 30, k);
+        layer.Draw(usual.Canvas, 10, 10, False);
+        layer.Free;
+        before := TyWin32LayerDraws;
+        layer := MakeLayer(88, 30, k);
+        TyDrawLayer(other.Canvas, layer, 10, 10);
+        layer.Free;
+        if how < 2 then
+          AssertEquals(Format('canvas %d, %s: not the straight way', [how, cKindNames[k]]), before, TyWin32LayerDraws)
+        else
+          AssertEquals('moved only: the straight way', before + 1, TyWin32LayerDraws);
+        RestoreDC(usual.Canvas.Handle, saved1);
+        RestoreDC(other.Canvas.Handle, saved2);
+        AssertEquals(Format('canvas %d, %s: pixels that differ from BGRA''s Draw', [how, cKindNames[k]]), 0,
+          Differences(usual, other));
+      finally
+        usual.Free;
+        other.Free;
+      end;
+    end;
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
+
 procedure TTyLayerDrawTest.TestALayerTheCallerKeepsIsNotChanged;
 var
   target: TBitmap;
@@ -303,8 +470,7 @@ var
   kept: TBGRABitmap;
   px: TBGRAPixel;
 begin
-  { BeginPaintOn: the bitmap is the caller's and holds the next frame's start. The straight
-    way multiplies the colours by the alpha in place, so it is not for such a bitmap. }
+  { BeginPaintOn: the bitmap is the caller's and holds the next frame's start }
   target := MakeGround(120, 60, pf24bit);
   kept := TBGRABitmap.Create(88, 30);
   p := TTyPainter.Create;
@@ -339,7 +505,7 @@ begin
     second.Assign(first);
     layer := MakeLayer(88, 30, 0);
     try
-      TyDrawOwnedLayer(second.Canvas, layer, 10, 10);
+      TyDrawLayer(second.Canvas, layer, 10, 10);
     finally
       layer.Free;
     end;

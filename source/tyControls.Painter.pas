@@ -86,8 +86,6 @@ type
     { Draw ABmp (layer-sized) onto the canvas at the device scale: into the layout rect, or 1:1 at
       S times its position when the canvas counts device pixels. }
     procedure BlitScaled(ABmp: TBGRABitmap; AOpaque: Boolean);
-    { the layer onto the canvas at the raster rect's corner }
-    procedure PutLayerDown;
     { THE RASTER SCOPE. A drawing method enters it first and leaves it last. The OUTERMOST entry
       of a scaled painter switches FPPI to the raster PPI and returns True: the method then maps
       its own geometry (rects, points, device lengths) with Dev, and every Scale inside it --
@@ -2284,11 +2282,10 @@ begin
   FRasterDepth := 0;
   Opacity := 1.0;
   OpacityBase := 0;   // 0 alpha = "not set" -> EndPaint uses the old alpha-reduce path
-  FBmp := TBGRABitmap.Create((ARect.Right - ARect.Left) * FScale, (ARect.Bottom - ARect.Top) * FScale);
+  FBmp := TyNewLayer((ARect.Right - ARect.Left) * FScale, (ARect.Bottom - ARect.Top) * FScale);
   FOwnsBmp := True;
   FGroundTried := False;
   FKeptC2D := False;
-  FBmp.Fill(BGRAPixelTransparent);
   if FScale > 1 then PresetCanvas2D;
 end;
 
@@ -2394,11 +2391,6 @@ var
 function TyGetObjectType(AObj: THandle): LongWord; stdcall; external 'gdi32' name 'GetObjectType';
 function TyGetCurrentObject(ADC: THandle; AKind: LongWord): THandle; stdcall;
   external 'gdi32' name 'GetCurrentObject';
-{ The system's. LCL's BitBlt sends a 32-bit DIB to its StretchMaskBlt, which does not honour the
-  source DC's origin, and a graphic control paints with the parent's DC moved to it: it would read
-  the parent's corner instead of what is under it. }
-function TyBitBlt(ADest: THandle; AX, AY, AWidth, AHeight: Integer; ASrc: THandle;
-  AXSrc, AYSrc: Integer; ARop: LongWord): LongBool; stdcall; external 'gdi32' name 'BitBlt';
 
 { Whether what a DC holds can come back as opaque paint. A window's DC can, and the compatible
   bitmap LCL double-buffers on. A 32-bit DIB may be someone's picture with real alpha in it, where
@@ -2451,14 +2443,8 @@ begin
     if TyCanvasHoldsOpaquePaint(FCanvas.Handle) then
     begin
       Inc(GTextGroundReads);
-      FGround := TBGRABitmap.Create(FBmp.Width, FBmp.Height);
-      if TyBitBlt(FGround.Canvas.Handle, 0, 0, FBmp.Width, FBmp.Height, FCanvas.Handle,
-        FRect.Left, FRect.Top, SRCCOPY) then
-      begin
-        TyGdiFlush;
-        FGround.AlphaFill(255);    { GDI leaves the alpha byte as it pleases }
-      end
-      else
+      FGround := TyNewLayer(FBmp.Width, FBmp.Height);
+      if not TyReadUnderLayer(FCanvas, FRect.Left, FRect.Top, FGround) then
         FreeAndNil(FGround);       { a printer, a metafile: no pixels to read }
     end;
   end;
@@ -2492,17 +2478,6 @@ begin
   if ARect.Left = 0 then ;
 end;
 {$ENDIF}
-
-procedure TTyPainter.PutLayerDown;
-begin
-  { #626. A layer nobody looks at again -- the painter's own -- may be changed on its way to the
-    canvas, which spares two copies of it. A bitmap the caller keeps (BeginPaintOn) holds the
-    next frame's start and goes down as it is. }
-  if FOwnsBmp then
-    TyDrawOwnedLayer(FCanvas, FBmp, FRect.Left, FRect.Top)
-  else
-    TyDrawBitmap(FCanvas, FBmp, FRect.Left, FRect.Top, False);
-end;
 
 procedure TTyPainter.EndPaint;
 var
@@ -2546,7 +2521,7 @@ begin
         end;
         FBmp.ApplyGlobalOpacity(Round(Opacity * 255));
         if FScale = 1 then
-          PutLayerDown
+          TyDrawLayer(FCanvas, FBmp, FRect.Left, FRect.Top)
         else
           BlitScaled(FBmp, False);
         if FOwnsBmp then FreeAndNil(FBmp) else FBmp := nil;
@@ -2556,7 +2531,7 @@ begin
       if Opacity < 1.0 then
         FBmp.ApplyGlobalOpacity(Round(Opacity * 255));
       if FScale = 1 then
-        PutLayerDown
+        TyDrawLayer(FCanvas, FBmp, FRect.Left, FRect.Top)
       else
         BlitScaled(FBmp, False);
     end;
