@@ -120,6 +120,10 @@ var
     a glyph were answered by its number. }
   TyWin32GlyphsByIndex: Boolean = True;
   TyWin32GlyphsAnswered: Integer = 0;
+  { FOR THE TESTS: ask for the size of a control that is being moved the LCL's way, as before
+    #661, and how many such questions were answered the short way. }
+  TyWin32SizesAskedShort: Boolean = True;
+  TyWin32SizesAnswered: Integer = 0;
   { TEST SEAM: the DPI the invisible frame is worked out at, when > 0 (else the LCL's choice:
     the window's on a per-monitor-v2 thread, the system's otherwise). }
   TyWin32TestFrameDpi: Integer = 0;
@@ -1072,15 +1076,20 @@ end;
 
 type
   { Same instance size as TWin32WidgetSet (no fields): the widgetset object's class is swapped
-    for one of these in place -- for the second by TyWin32RegisterForm, for the first while an
-    icon is drawn (TyWin32GlyphTextBegin). }
-  TTyWin32GlyphWidgetSet = class(TWin32WidgetSet)
+    for one of these in place -- for the first with the first TTyCustomControl
+    (TyWin32RegisterCustomControl), for the second with the first TTyForm (TyWin32RegisterForm).
+    The first answers as the LCL does, only sooner: about an icon while it is drawn
+    (TyWin32GlyphTextBegin) and about a control's window while it is moved
+    (TTyWin32WSCustomControl.SetBounds). }
+  TTyWin32QuickWidgetSet = class(TWin32WidgetSet)
   public
     function DrawText(DC: HDC; Str: PChar; Count: Integer; var Rect: TRect;
       Flags: Cardinal): Integer; override;
+    function GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean; override;
+    function GetClientBounds(Handle: HWND; var Rect: TRect): Boolean; override;
   end;
 
-  TTyWin32WidgetSet = class(TTyWin32GlyphWidgetSet)
+  TTyWin32WidgetSet = class(TTyWin32QuickWidgetSet)
   public
     function GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean; override;
     { #575. The LCL shows a form whose WindowState is wsFullScreen with SW_SHOWFULLSCREEN
@@ -1231,9 +1240,9 @@ procedure TyWin32GlyphTextBegin;
 begin
   Inc(GGlyphText);
   if (GGlyphText = 1) and (WidgetSet <> nil) and (WidgetSet.ClassType = TWin32WidgetSet)
-     and (TTyWin32GlyphWidgetSet.InstanceSize = TWin32WidgetSet.InstanceSize) then
+     and (TTyWin32QuickWidgetSet.InstanceSize = TWin32WidgetSet.InstanceSize) then
   begin
-    PPointer(WidgetSet)^ := Pointer(TTyWin32GlyphWidgetSet);
+    PPointer(WidgetSet)^ := Pointer(TTyWin32QuickWidgetSet);
     GGlyphClassLent := True;
   end;
 end;
@@ -1301,12 +1310,46 @@ begin
   Result := True;
 end;
 
-function TTyWin32GlyphWidgetSet.DrawText(DC: HDC; Str: PChar; Count: Integer; var Rect: TRect;
+function TTyWin32QuickWidgetSet.DrawText(DC: HDC; Str: PChar; Count: Integer; var Rect: TRect;
   Flags: Cardinal): Integer;
 begin
   if (GGlyphText > 0) and TyWin32GlyphsByIndex
      and DrawGlyphByNumber(DC, Str, Count, Rect, Flags, Result) then Exit;
   Result := inherited DrawText(DC, Str, Count, Rect, Flags);
+end;
+
+{ ---- the size of a window that is being moved (#661) ----------------------------------------- }
+
+var
+  { The window TTyWin32WSCustomControl.SetBounds is moving, 0 for none. The LCL asks for its size
+    and its client area up to three times on the way: is it what it was told to be? }
+  GMoving: HWND = 0;
+
+function TTyWin32QuickWidgetSet.GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean;
+var
+  r: Windows.RECT;
+begin
+  { For a child window that is not minimized, GetWindowPlacement's normal position has the size
+    of its rect; what else the LCL looks at -- the frame of a top-level window, an up-down
+    beside an edit -- a TTyCustomControl has not got. }
+  if (Handle = GMoving) and (Handle <> 0) and TyWin32SizesAskedShort
+     and Windows.GetWindowRect(Handle, @r) then
+  begin
+    Width := r.Right - r.Left;
+    Height := r.Bottom - r.Top;
+    Inc(TyWin32SizesAnswered);
+    Exit(True);
+  end;
+  Result := inherited GetWindowSize(Handle, Width, Height);
+end;
+
+function TTyWin32QuickWidgetSet.GetClientBounds(Handle: HWND; var Rect: TRect): Boolean;
+begin
+  { The offsets the LCL adds are those of a scrolling control, a group box and a native tab
+    control. }
+  if (Handle = GMoving) and (Handle <> 0) and TyWin32SizesAskedShort then
+    Exit(Windows.GetClientRect(Handle, @Rect));
+  Result := inherited GetClientBounds(Handle, Rect);
 end;
 
 function TTyWin32WidgetSet.GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean;
@@ -1315,7 +1358,7 @@ var
   wp: WINDOWPLACEMENT;
   r: Windows.RECT;
 begin
-  if not TyWin32FormInset(Handle, ins) then
+  if (Handle = GMoving) or not TyWin32FormInset(Handle, ins) then
     Exit(inherited GetWindowSize(Handle, Width, Height));
   if IsIconic(Handle) then
   begin
@@ -1394,8 +1437,33 @@ end;
 type
   TTyWin32WSCustomControl = class(TWin32WSCustomControl)
   published
+    class procedure SetBounds(const AWinControl: TWinControl;
+      const ALeft, ATop, AWidth, AHeight: Integer); override;
     class function GetDoubleBuffered(const AWinControl: TWinControl): Boolean; override;
   end;
+
+{ The LCL's own, with its questions about this window answered the short way (#661). }
+class procedure TTyWin32WSCustomControl.SetBounds(const AWinControl: TWinControl;
+  const ALeft, ATop, AWidth, AHeight: Integer);
+var
+  outer: HWND;
+begin
+  { the size of one control changes that of others on the way, from WM_SIZE on }
+  outer := GMoving;
+  if AWinControl.HandleAllocated
+     and ((GetWindowLongPtr(AWinControl.Handle, GWL_STYLE) and WS_CHILD) <> 0) then
+    GMoving := AWinControl.Handle
+  else
+    GMoving := 0;
+  try
+    { By its name: the LCL puts the methods a control class does not have together from the
+      classes registered for its ancestors as the program runs, and `inherited` here would be
+      TWSWinControl's, which does nothing. }
+    TWin32WSWinControl.SetBounds(AWinControl, ALeft, ATop, AWidth, AHeight);
+  finally
+    GMoving := outer;
+  end;
+end;
 
 { What win32callback's GetNeedParentPaint answers for AWinControl: before the control paints,
   the LCL paints its parent's background into the DC it hands on. One reason is the control's
@@ -1435,6 +1503,10 @@ begin
   if GCustomControlWSRegistered then Exit;
   GCustomControlWSRegistered := True;
   RegisterWSComponent(AClass, TTyWin32WSCustomControl);
+  { Only over the class it was written against, as in TyWin32RegisterForm. }
+  if (WidgetSet <> nil) and (WidgetSet.ClassType = TWin32WidgetSet)
+     and (TTyWin32QuickWidgetSet.InstanceSize = TWin32WidgetSet.InstanceSize) then
+    PPointer(WidgetSet)^ := Pointer(TTyWin32QuickWidgetSet);
 end;
 
 var
@@ -1450,7 +1522,8 @@ begin
   { The read side: the LCL's own GetWindowSize, answered for TTyForm windows. Only over the
     widgetset class it was written against -- an application that installed a widgetset of its
     own keeps it, and then RuleInForce keeps the LCL's rule on the writing side too. }
-  if (WidgetSet <> nil) and (WidgetSet.ClassType = TWin32WidgetSet)
+  if (WidgetSet <> nil)
+     and ((WidgetSet.ClassType = TWin32WidgetSet) or (WidgetSet.ClassType = TTyWin32QuickWidgetSet))
      and (TTyWin32WidgetSet.InstanceSize = TWin32WidgetSet.InstanceSize) then
     PPointer(WidgetSet)^ := Pointer(TTyWin32WidgetSet);
 end;
@@ -1458,7 +1531,8 @@ end;
 procedure TyWin32TestSwapWidgetset(AOurs: Boolean);
 begin
   if WidgetSet = nil then Exit;
-  if AOurs and (WidgetSet.ClassType = TWin32WidgetSet) then
+  if AOurs and ((WidgetSet.ClassType = TWin32WidgetSet)
+     or (WidgetSet.ClassType = TTyWin32QuickWidgetSet)) then
     PPointer(WidgetSet)^ := Pointer(TTyWin32WidgetSet)
   else if (not AOurs) and (WidgetSet.ClassType = TTyWin32WidgetSet) then
     PPointer(WidgetSet)^ := Pointer(TWin32WidgetSet);

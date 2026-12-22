@@ -61,7 +61,7 @@ end;
 procedure TTyGlyphTextTest.TearDown;
 begin
   TyWin32GlyphsByIndex := True;
-  TyWin32TestSwapWidgetset(FClass.ClassName = 'TTyWin32WidgetSet');
+  PPointer(WidgetSet)^ := Pointer(FClass);
   TyInvalidateTextMeasureCache;
 end;
 
