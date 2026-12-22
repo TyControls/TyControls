@@ -156,6 +156,7 @@ uses
   test.engine.nolcl,
   test.themelint,
   test.menu,
+  test.menu.barwidths,
   test.builtinthemes,
   test.ghostbuttons,
   test.parentbackground,

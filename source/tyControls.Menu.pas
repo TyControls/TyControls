@@ -546,6 +546,14 @@ type
     anatomy: class(TTyCustomControl), GetStyleTypeKey, RenderTo seam + Paint. }
   TTyCustomMenuBar = class(TTyCustomControl)
   private
+    type
+      { What placing the top cells takes, in device px, found out once for a walk over them. }
+      TTopCells = record
+        PadLeft, PadRight: Integer;   // the bar's own
+        Count: Integer;               // the cells of the menu
+        Widths: TIntegerDynArray;
+      end;
+  private
     FMenu: TMainMenu;
     {$IFDEF LCLCocoa}
     FMenuChangeHandlers: TMethodList;
@@ -609,6 +617,16 @@ type
       painting agree. The rows of the drop-downs are a menu of their own and keep the plain
       TyMenuItem. }
     function TopItemStyle(const AStates: TTyStateSet): TTyStyleSet;
+    { The width of a cell that says ACaption in AStyle, a top item's style at rest. }
+    function CaptionCellWidth(const AStyle: TTyStyleSet; const ACaption: string;
+      APPI: Integer): Integer;
+    { #655. Every top cell measured, each once: what the paint, the hit test and FitWidth walk
+      over. Each cell's x takes the widths of the ones before it, and they used to be measured
+      again for every cell. It goes on to AIndex when that lies past the last cell. }
+    function MeasureTops(APPI: Integer; AIndex: Integer = -1): TTopCells;
+    { TopLeft and TopLeftUnmirrored on cells already measured. }
+    function CellLeft(const ACells: TTopCells; AIndex: Integer): Integer;
+    function CellLeftUnmirrored(const ACells: TTopCells; AIndex: Integer): Integer;
   protected
     function GetStyleTypeKey: string; override;
     { Pure top-cell geometry seams (device px), driven by theme tokens. }
@@ -3439,26 +3457,39 @@ end;
 { A top cell is the item's caption width plus the TyMenuItem left+right padding, all
   theme-driven (font + padding tokens), so the bar tracks the active theme metrics. }
 function TTyCustomMenuBar.TopCellWidth(AIndex, APPI: Integer): Integer;
-var
-  RowStyle: TTyStyleSet;
-  Bmp: TBGRABitmap;
-  effSize, padLR, capW: Integer;
-  cap: string;
 begin
-  RowStyle := TopItemStyle([]);
-  effSize := ResolveFontSize(RowStyle);
-  padLR := MulDiv(RowStyle.Padding.Left, APPI, 96) + MulDiv(RowStyle.Padding.Right, APPI, 96);
-  cap := TopCaption(AIndex);
-  capW := 0;
-  Bmp := TBGRABitmap.Create(1, 1);
-  try
-    TyConfigureTextFont(Bmp, RowStyle.FontName, effSize, RowStyle.FontWeight, APPI);
-    if cap <> '' then capW := Bmp.TextSize(cap).cx;
-  finally
-    Bmp.Free;
-  end;
-  Result := capW + padLR;
+  Result := CaptionCellWidth(TopItemStyle([]), TopCaption(AIndex), APPI);
+end;
+
+function TTyCustomMenuBar.CaptionCellWidth(const AStyle: TTyStyleSet; const ACaption: string;
+  APPI: Integer): Integer;
+begin
+  { #655: measured by the library's memo, which keeps a width until the caption, the font, its
+    size or the PPI is another -- all of them in its key, so nothing here has to be told of a
+    change. A resize measured every caption again. Line breaks go first: a cell is one line,
+    as wide as the caption with them left out (BGRA's TextSize), and the memo would answer
+    with the widest line. }
+  Result := TyMeasureRenderedTextWidth(CleanTextOutString(ACaption), AStyle.FontName,
+      ResolveFontSize(AStyle), AStyle.FontWeight, APPI)
+    + MulDiv(AStyle.Padding.Left, APPI, 96) + MulDiv(AStyle.Padding.Right, APPI, 96);
   if Result < 1 then Result := 1;
+end;
+
+function TTyCustomMenuBar.MeasureTops(APPI: Integer; AIndex: Integer): TTopCells;
+var
+  S: TTyStyleSet;
+  i: Integer;
+begin
+  S := CurrentStyle;
+  Result := Default(TTopCells);
+  Result.PadLeft := MulDiv(S.Padding.Left, APPI, 96);
+  Result.PadRight := MulDiv(S.Padding.Right, APPI, 96);
+  Result.Count := TopCount;
+  SetLength(Result.Widths, Max(Result.Count, AIndex + 1));
+  if Length(Result.Widths) = 0 then Exit;
+  S := TopItemStyle([]);
+  for i := 0 to High(Result.Widths) do
+    Result.Widths[i] := CaptionCellWidth(S, TopCaption(i), APPI);
 end;
 
 function TTyCustomMenuBar.TopRightJustified(AIndex: Integer): Boolean;
@@ -3474,73 +3505,83 @@ end;
   and must not read a mirrored x -- a reflection is taken about Width, and Width is the very
   thing FitWidth is computing, so mirroring there would be circular. Nothing else uses it:
   every consumer that means a position on screen goes through TopLeft. }
-function TTyCustomMenuBar.TopLeftUnmirrored(AIndex, APPI: Integer): Integer;
+function TTyCustomMenuBar.CellLeftUnmirrored(const ACells: TTopCells; AIndex: Integer): Integer;
 var
-  S: TTyStyleSet;
   i: Integer;
 begin
-  S := CurrentStyle;
   if TopRightJustified(AIndex) then
   begin
     { A right-justified top and everything after it pack against the TRAILING edge, in order.
       Measuring from the far end rather than the near one is the whole point: the group has to
       stay glued to the edge as the bar resizes, which a near-packed offset cannot do. }
-    Result := Width - MulDiv(S.Padding.Right, APPI, 96);
-    for i := AIndex to TopCount - 1 do
-      Dec(Result, TopCellWidth(i, APPI));
+    Result := Width - ACells.PadRight;
+    for i := AIndex to ACells.Count - 1 do
+      Dec(Result, ACells.Widths[i]);
     Exit;
   end;
   // The bar's own left padding offsets the first cell; cells then pack edge-to-edge.
-  Result := MulDiv(S.Padding.Left, APPI, 96);
+  Result := ACells.PadLeft;
   for i := 0 to AIndex - 1 do
-    Inc(Result, TopCellWidth(i, APPI));
+    Inc(Result, ACells.Widths[i]);
 end;
 
-function TTyCustomMenuBar.TopLeft(AIndex, APPI: Integer): Integer;
+function TTyCustomMenuBar.CellLeft(const ACells: TTopCells; AIndex: Integer): Integer;
 begin
-  Result := TopLeftUnmirrored(AIndex, APPI);
+  Result := CellLeftUnmirrored(ACells, AIndex);
   { MIRROR once, here, so BOTH packing rules above get it and neither can be the branch
     somebody forgot -- and, more to the point, so the paint (RenderTo), the hit test (TopAtX)
     and the dropdown anchor (OpenTop) go on taking their x from ONE expression. All three
     call this; a mirrored bar that answered clicks on the old side would need somebody to
     add a second copy first. }
   if IsRightToLeft then
-    Result := Width - Result - TopCellWidth(AIndex, APPI);
+  begin
+    Result := Width - Result;
+    if AIndex >= 0 then Dec(Result, ACells.Widths[AIndex]);
+  end;
+end;
+
+function TTyCustomMenuBar.TopLeftUnmirrored(AIndex, APPI: Integer): Integer;
+begin
+  Result := CellLeftUnmirrored(MeasureTops(APPI, AIndex), AIndex);
+end;
+
+function TTyCustomMenuBar.TopLeft(AIndex, APPI: Integer): Integer;
+begin
+  Result := CellLeft(MeasureTops(APPI, AIndex), AIndex);
 end;
 
 function TTyCustomMenuBar.TopAtX(AX, APPI: Integer): Integer;
 var
-  i, cellL, cellR: Integer;
+  cells: TTopCells;
+  i, cellL: Integer;
 begin
   Result := -1;
-  for i := 0 to TopCount - 1 do
+  cells := MeasureTops(APPI);
+  for i := 0 to cells.Count - 1 do
   begin
-    cellL := TopLeft(i, APPI);
-    cellR := cellL + TopCellWidth(i, APPI);
-    if (AX >= cellL) and (AX < cellR) then Exit(i);
+    cellL := CellLeft(cells, i);
+    if (AX >= cellL) and (AX < cellL + cells.Widths[i]) then Exit(i);
   end;
 end;
 
 function TTyCustomMenuBar.FitWidth(APPI: Integer): Integer;
 var
-  S: TTyStyleSet;
-  n: Integer;
+  cells: TTopCells;
 begin
   // The cells pack from the bar's left padding (TopLeft(0)) edge-to-edge, so the last
   // cell's right edge is TopLeft(last) + TopCellWidth(last); add the bar's own right
   // padding to close the symmetric chrome. Reuses the pure cell-geometry seams so this
   // stays headless-testable (no window). With no cells it collapses to just the
   // left+right padding.
-  S := CurrentStyle;
-  n := TopCount;
-  if n <= 0 then
-    Result := MulDiv(S.Padding.Left, APPI, 96) + MulDiv(S.Padding.Right, APPI, 96)
+  cells := MeasureTops(APPI);
+  if cells.Count <= 0 then
+    Result := cells.PadLeft + cells.PadRight
   else
     { The UNMIRRORED x on purpose: this is an extent, not a position, and a reflection is
       taken about Width -- which is what this function exists to produce. A mirrored bar
       fits into exactly the same width, because a reflection preserves extent. }
-    Result := TopLeftUnmirrored(n - 1, APPI) + TopCellWidth(n - 1, APPI)
-      + MulDiv(S.Padding.Right, APPI, 96);
+    Result := CellLeftUnmirrored(cells, cells.Count - 1) + cells.Widths[cells.Count - 1]
+      + cells.PadRight;
   if Result < 1 then Result := 1;
 end;
 
@@ -3820,15 +3861,16 @@ var
   S, CellStyle: TTyStyleSet;
   R, CellRect, CapRect: TRect;
   i, cellL, cellW, padL: Integer;
+  cells: TTopCells;
   CellStates: TTyStateSet;
   rtl, inactive: Boolean;
 begin
   P := TTyPainter.Create;
   try
     R := Types.Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
-    { MIRRORING: the cells pack from the right. Their x comes from TopLeft, which is also
-      what TopAtX inverts and what OpenTop anchors the dropdown to, so this loop cannot end
-      up painting cells the hit test does not agree with. }
+    { MIRRORING: the cells pack from the right. Their x comes from CellLeft, which is also
+      what TopAtX inverts and what OpenTop anchors the dropdown to (TopLeft), so this loop
+      cannot end up painting cells the hit test does not agree with. }
     rtl := IsRightToLeft;
     P.BeginPaint(ACanvas, ARect, APPI, rtl);
     // Surface: the TyMenuBar background/border from its own tokens.
@@ -3836,10 +3878,11 @@ begin
     DrawFrame(P, R, S);
 
     inactive := TyTitleBarInactive(Self);
-    for i := 0 to TopCount - 1 do
+    cells := MeasureTops(APPI);
+    for i := 0 to cells.Count - 1 do
     begin
-      cellL := TopLeft(i, APPI);
-      cellW := TopCellWidth(i, APPI);
+      cellL := CellLeft(cells, i);
+      cellW := cells.Widths[i];
 
       // A cell is active when its dropdown is open, hover when the mouse is over it.
       CellStates := [];
