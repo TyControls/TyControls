@@ -8,7 +8,7 @@ unit test.pointerrepaint;
 interface
 
 uses
-  {$IFDEF LCLWin32}Windows,{$ENDIF}   { first: every unit after it wins a name they share }
+  {$IFDEF LCLWin32}Windows,{$ELSE}LCLIntf,{$ENDIF}   { MakeLParam; first: every unit after it wins a name they share }
   Classes, SysUtils, Controls, Forms, Graphics, ExtCtrls, LCLType, LMessages, fpcunit,
   testregistry, BGRABitmap, BGRABitmapTypes, tyControls.Form, tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Panel,
   tyControls.Button, tyControls.Card, tyControls.TyLabel, tyControls.TabSheet,
