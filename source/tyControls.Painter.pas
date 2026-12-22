@@ -788,7 +788,8 @@ var
 implementation
 
 uses
-  LCLIntf, GraphType, BGRAText, BGRADefaultBitmap, tyControls.PlatformWS, tyControls.CanvasText;
+  LCLIntf, GraphType, BGRAText, BGRADefaultBitmap, tyControls.PlatformWS, tyControls.CanvasText,
+  tyControls.RoundCover;
 
 function TyEffectiveFontName(const AName: string): string;
 begin
@@ -2638,6 +2639,7 @@ var
   cols: array of TBGRAPixel;
   poss: array of Single;
   i: Integer;
+  b: TUniversalBrush;
 begin
   if FBmp = nil then Exit;
   r := ACorners.TL;
@@ -2669,7 +2671,12 @@ begin
         if r <= 0 then
           FBmp.FillRect(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom, px, dmDrawWithTransparency)
         else
-          FBmp.FillRoundRectAntialias(fl, ft, fr, fb, fr2, fr2, px, opts);
+        begin
+          { #626: from the recorded shape; the call after it is what was recorded }
+          FBmp.SolidBrush(b, px, FBmp.AntialiasingDrawMode);
+          if not TyFillRoundCover(FBmp, ARect, r, opts, ABehindBorder, b) then
+            FBmp.FillRoundRectAntialias(fl, ft, fr, fb, fr2, fr2, px, opts);
+        end;
       end;
     tfkNone: ;
     tfkLinearGradient:
@@ -2694,7 +2701,11 @@ begin
             if r <= 0 then
               FBmp.FillRect(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom, grad, dmDrawWithTransparency, daNearestNeighbor)
             else
-              FBmp.FillRoundRectAntialias(fl, ft, fr, fb, fr2, fr2, grad, opts + [rrDefault]);
+            begin
+              FBmp.ScannerBrush(b, grad, FBmp.AntialiasingDrawMode);
+              if not TyFillRoundCover(FBmp, ARect, r, opts, ABehindBorder, b) then
+                FBmp.FillRoundRectAntialias(fl, ft, fr, fb, fr2, fr2, grad, opts + [rrDefault]);
+            end;
           finally
             grad.Free;
             multi.Free;
@@ -2707,7 +2718,11 @@ begin
             if r <= 0 then
               FBmp.FillRect(ARect.Left, ARect.Top, ARect.Right, ARect.Bottom, grad, dmDrawWithTransparency, daNearestNeighbor)
             else
-              FBmp.FillRoundRectAntialias(fl, ft, fr, fb, fr2, fr2, grad, opts + [rrDefault]);
+            begin
+              FBmp.ScannerBrush(b, grad, FBmp.AntialiasingDrawMode);
+              if not TyFillRoundCover(FBmp, ARect, r, opts, ABehindBorder, b) then
+                FBmp.FillRoundRectAntialias(fl, ft, fr, fb, fr2, fr2, grad, opts + [rrDefault]);
+            end;
           finally
             grad.Free;
           end;
@@ -2886,6 +2901,7 @@ var
   half, rc: Single;
   px: TBGRAPixel;
   l, t, rr, b: Single;
+  brush: TUniversalBrush;
 begin
   if FBmp = nil then Exit;
   w := Scale(AWidthLogical);
@@ -2925,7 +2941,16 @@ begin
   else if rc <= 0 then
     FBmp.RectangleAntialias(l, t, rr, b, px, w)
   else
+  begin
+    { #626: from the recorded shape, as FillBackgroundAt does it; a caller's bitmap whose pen is
+      not solid (BeginPaintOn) keeps its pen }
+    if FBmp.PenStyle = psSolid then
+    begin
+      FBmp.SolidBrush(brush, px, FBmp.AntialiasingDrawMode);
+      if TyStrokeRoundCover(FBmp, ARect, r, w, opts, brush) then Exit;
+    end;
     FBmp.RoundRectAntialias(l, t, rr, b, rc, rc, px, w, opts);
+  end;
 end;
 
 procedure TTyPainter.DrawEdge(const ARect: TRect; AWidthLogical: Integer; ATLColor, ABRColor: TTyColor);

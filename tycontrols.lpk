@@ -473,6 +473,10 @@ Homepage: https://tycontrols.github.io/"/>
         <UnitName Value="tyControls.Win32Layer"/>
       </Item>
       <Item>
+        <Filename Value="source/tyControls.RoundCover.pas"/>
+        <UnitName Value="tyControls.RoundCover"/>
+      </Item>
+      <Item>
         <Filename Value="source/tyControls.QtWS.pas"/>
         <UnitName Value="tyControls.QtWS"/>
       </Item>
