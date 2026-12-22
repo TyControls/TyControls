@@ -37,6 +37,10 @@ type
     procedure NoCoreUnitReferencesTheBundledFont;
     procedure TheFontRegistersAndIsAvailable;
     procedure AGlyphIsDrawnFromTheBundledFont;
+    {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
+    procedure TheFontFilesOfEndedProgramsAreDeleted;
+    procedure LoadingAFontAgainUsesTheSameFile;
+    {$ENDIF}
     procedure NamesResolveWithAnEmptyGlyphMap;
     procedure AResolverDeclinesAnotherFamily;
     procedure EveryOfferedNameHasACodepoint;
@@ -51,6 +55,7 @@ end;
 implementation
 
 uses
+  {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}process, LazFileUtils,{$ENDIF}
   sha1, FileUtil, BGRABitmap, BGRABitmapTypes, tyControls.Types, test.designregistry,
   tyControls.ImageCollection, tyControls.ImageDraw;
 
@@ -235,6 +240,125 @@ begin
     bmp.Free;
   end;
 end;
+
+{$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
+const
+  Prefix = 'tycontrols-iconfont-';
+
+procedure TLucideTest.TheFontFilesOfEndedProgramsAreDeleted;
+{ #638. fontconfig takes a font from a file only, so the bundled one is written to a file. The
+  file belongs to its program and goes with it, which only a program that has ended can show:
+  this one runs itself, with a folder of its own for the file, and looks at what is left. }
+var
+  dir, outText, errText, stale, held, running: string;
+  child: TProcess;
+  wayland: string;
+  heldOpen: TFileStream;
+  left: TStringList;
+  i, status, deadPid: Integer;
+
+  function FileOf(APid: Integer; const ATail: string): string;
+  begin
+    Result := dir + Prefix + IntToStr(APid) + '-' + ATail + '.ttf';
+  end;
+
+  procedure Touch(const AFile: string);
+  begin
+    TFileStream.Create(AFile, fmCreate).Free;
+  end;
+
+begin
+  dir := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'tyfontfiles-' + IntToStr(GetProcessID);
+  AssertTrue('setup: a folder', ForceDirectories(dir));
+  dir := dir + PathDelim;
+  heldOpen := nil;
+  left := nil;
+  child := TProcess.Create(nil);
+  try
+    child.Executable := 'true';
+    child.Options := [poWaitOnExit];
+    child.Execute;
+    deadPid := child.ProcessID;             { a process id that was real and is gone }
+    FreeAndNil(child);
+
+    stale := FileOf(deadPid, '00007F4075DE0068');   { killed; the name an older version gave }
+    Touch(stale);
+    held := FileOf(deadPid, '1');           { its id means nothing here, but it is in use }
+    heldOpen := TFileStream.Create(held, fmCreate or fmShareExclusive);
+    running := FileOf(GetProcessID, '7');   { no lock, as an older version left it, but running }
+    Touch(running);
+
+    child := TProcess.Create(nil);
+    child.Executable := ParamStr(0);
+    child.Parameters.Add('--suite=TLucideTest.AGlyphIsDrawnFromTheBundledFont');
+    child.Parameters.Add('--format=plain');
+    for i := 1 to GetEnvironmentVariableCount do
+      if (Pos('XDG_RUNTIME_DIR=', GetEnvironmentString(i)) <> 1) and
+         (Pos('WAYLAND_DISPLAY=', GetEnvironmentString(i)) <> 1) then
+        child.Environment.Add(GetEnvironmentString(i));
+    child.Environment.Add('XDG_RUNTIME_DIR=' + dir);
+    wayland := GetEnvironmentVariable('WAYLAND_DISPLAY');   { looked up in that folder }
+    if wayland <> '' then
+      child.Environment.Add('WAYLAND_DISPLAY=' + CreateAbsolutePath(wayland,
+        GetEnvironmentVariable('XDG_RUNTIME_DIR')));
+    child.RunCommandLoop(outText, errText, status);
+    AssertEquals('setup: the program ran and drew an icon: ' + outText + errText, 0, status);
+
+    left := FindAllFiles(dir, Prefix + '*', False);
+    AssertFalse('the file of a program that was killed is gone', FileExists(stale));
+    AssertTrue('a file that is in use stays', FileExists(held));
+    AssertTrue('the file of a program that still runs stays', FileExists(running));
+    AssertEquals('the program left no file of its own: ' + left.CommaText, 2, left.Count);
+  finally
+    left.Free;
+    child.Free;
+    heldOpen.Free;
+    DeleteDirectory(dir, False);
+  end;
+end;
+
+procedure TLucideTest.LoadingAFontAgainUsesTheSameFile;
+var
+  dir: string;
+  ttf: TMemoryStream;
+  a, b: TTyIconFont;
+  before, after: TStringList;
+  i: Integer;
+  h: THandle;
+begin
+  dir := GetEnvironmentVariable('XDG_RUNTIME_DIR');
+  if (dir = '') or not DirectoryExists(dir) then dir := GetTempDir(False);
+  before := nil;
+  after := nil;
+  b := nil;
+  a := TTyIconFont.Create(nil);
+  ttf := TMemoryStream.Create;
+  try
+    ttf.LoadFromFile(AssetsDir + 'lucide.ttf');
+    a.LoadFontFromMemory(ttf.Memory, ttf.Size, 'lucide');
+    before := FindAllFiles(dir, Prefix + IntToStr(GetProcessID) + '-*', False);
+    AssertTrue('setup: the font went through a file in ' + dir, before.Count > 0);
+    for i := 0 to before.Count - 1 do
+    begin
+      h := FileOpen(before[i], fmOpenReadWrite or fmShareExclusive);
+      if h <> THandle(-1) then FileClose(h);
+      AssertTrue('the file is locked while the program runs', h = THandle(-1));
+    end;
+
+    b := TTyIconFont.Create(nil);
+    b.LoadFontFromMemory(ttf.Memory, ttf.Size, 'lucide');
+    AssertTrue('the second one is loaded too: ' + b.LoadError, b.Available);
+    after := FindAllFiles(dir, Prefix + IntToStr(GetProcessID) + '-*', False);
+    AssertEquals('the same bytes, no second file', before.Count, after.Count);
+  finally
+    after.Free;
+    before.Free;
+    ttf.Free;
+    b.Free;
+    a.Free;
+  end;
+end;
+{$ENDIF}
 
 procedure TLucideTest.NamesResolveWithAnEmptyGlyphMap;
 var
