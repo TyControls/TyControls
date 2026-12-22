@@ -293,7 +293,15 @@ Building the examples requires `tycontrols.lpk` installed (option A), or `--add-
 
 ## 6. HiDPI
 
-Every length token (radius, border width, padding, …) scales with the form's PPI at paint time. BGRABitmap renders vector paths, so high-DPI screens are crisp with no extra work in the application.
+Every length token (radius, border width, padding, …) scales with the form's PPI at paint time. BGRABitmap renders vector paths, so lines stay crisp at any scale.
+
+**On Windows, the program has to say in its manifest that it handles high DPI.** Windows lets a program that doesn't draw at 96 DPI and then enlarges the whole window, which blurs text, icons and thin lines. Projects made from the **TyControls Application** template declare it. Check a project that was set up another way, or with the template of 3.0.5 or older:
+
+1. **Project Options → Application → DPI awareness** is `Vista-8: on, 8.1/10+: per monitor/V2` (`<DpiAware Value="True/PM_V2"/>` in the `.lpi`);
+2. the `.lpr` has `{$R *.res}`, and `Application.Scaled := True;` before `Application.Initialize`;
+3. build again.
+
+From then on the form grows with the screen's scale. Pixel values written in your code don't: convert them with `Scale96ToForm`.
 
 ---
 

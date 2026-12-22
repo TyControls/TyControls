@@ -29,6 +29,8 @@ type
     procedure TestTheProgramUsesTheBuiltinThemesUnit;
     procedure TestTheBuiltinThemesAreRegisteredBeforeTheFormsAreCreated;
     procedure TestTheFormTemplateLeavesTheBarCaptionEmpty;
+    { #644: the IDE's own Application template turns this on, and this one left it out }
+    procedure TestTheProjectDeclaresThatItHandlesHighDpi;
   end;
 
 implementation
@@ -118,6 +120,34 @@ begin
     (bar > start) and (finish > bar));
   AssertTrue('the form has a title', Pos('Caption =', Copy(code, start, bar - start)) > 0);
   AssertEquals('the bar does not pin a copy of it', 0, Pos('Caption =', Copy(code, bar, finish - bar)));
+end;
+
+procedure TNewProjectTemplateTest.TestTheProjectDeclaresThatItHandlesHighDpi;
+var
+  code, init, example: string;
+  p, q: Integer;
+  lpi: TStringList;
+begin
+  code := DesignSourceCode(True);
+  p := Pos('function TTyApplicationDescriptor.InitProject', code);
+  q := PosEx('Result := mrOK', code, p);
+  AssertTrue('the template''s InitProject is found', (p > 0) and (q > p));
+  init := Copy(code, p, q - p);
+  AssertTrue('it turns the manifest on', Pos('UseManifest := True', init) > 0);
+  AssertTrue('and has the manifest declare high DPI', Pos('DeclareDpiAware(', init) > 0);
+  { the same value as the examples' projects }
+  lpi := TStringList.Create;
+  try
+    lpi.LoadFromFile(RepoRoot + StringReplace('examples/demo/demo.lpi', '/', PathDelim, [rfReplaceAll]));
+    example := lpi.Text;
+  finally
+    lpi.Free;
+  end;
+  p := Pos('<DpiAware Value="', example);
+  AssertTrue('the demo declares it', p > 0);
+  p := p + Length('<DpiAware Value="');
+  example := Copy(example, p, PosEx('"', example, p) - p);
+  AssertTrue('the template declares ' + example, Pos('''' + example + '''', code) > 0);
 end;
 
 initialization
