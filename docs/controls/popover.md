@@ -373,16 +373,15 @@ Pop.ShowAt(Grid.ClientToScreen(CellRect));
 
 ### 平台
 
-淡入淡出靠 LCL 的窗体 `AlphaBlend`。各 widgetset 的情况(按 LCL 源码核对,Lazarus 3.0 与 4.x 相同):
+淡入淡出靠 LCL 的窗体 `AlphaBlend`。各 widgetset 的情况(按 LCL 源码核对):
 
 | 平台 | 淡入淡出 |
 |------|----------|
 | Win32 / Win64 | 支持(分层窗口,`SetLayeredWindowAttributes`)。动画结束后撤掉分层样式 |
 | Cocoa | 支持(`NSWindow.alphaValue`) |
 | Qt5 / Qt6(X11) | 支持(`setWindowOpacity`) |
-| GTK2(X11) | 需要合成管理器;没有合成管理器时窗口保持不透明,只是隐藏晚 100 ms |
-| GTK3 | **不支持**:LCL 的 `TGtk3WSCustomForm.SetAlphaBlend` 在 3.0 到 4.x 都是空的。`TyPopoverFadeSupported` 返回 `False`,`FadeEffect` 不起作用,弹窗立即出现、立即消失;`MoveEffect` 照常 |
-| Wayland(任何 widgetset) | **不支持**:客户端不能设顶层窗口透明度,同上处理 |
+| GTK2 / GTK3(X11) | 需要合成管理器;没有合成管理器时窗口保持不透明,只是隐藏晚 100 ms |
+| Wayland(任何 widgetset) | **不支持**:客户端不能设顶层窗口透明度。`TyPopoverFadeSupported` 返回 `False`,`FadeEffect` 不起作用,弹窗立即出现、立即消失;`MoveEffect` 照常 |
 
 以上是读 LCL 源码得出的结论,还没有在每个平台的真机上逐一看过。
 

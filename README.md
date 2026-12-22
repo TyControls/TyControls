@@ -65,10 +65,10 @@ TyControls 是面向 Lazarus 的跨平台控件库，提供 222 个组件。界�
 | 平台 | Widgetset |
 |---|---|
 | Windows | Win32 / Win64 |
-| Linux | GTK2、Qt5、Qt6 和 GTK3。使用 GTK3 时请留意 [Wayland 和旧版 Lazarus 的限制](docs/known-issues.md) |
+| Linux | GTK2、Qt5、Qt6 和 GTK3。GTK3 需要 Lazarus 5.0 及以上，在 Wayland 会话下[有一处限制](docs/known-issues.md) |
 | macOS | Cocoa |
 
-依赖:Lazarus 3.0+、FPC 3.2.2+、BGRABitmap(OPM 包名 `BGRABitmapPack`)。
+依赖:Lazarus 3.0+(GTK3 要 5.0+)、FPC 3.2.2+、BGRABitmap(OPM 包名 `BGRABitmapPack`)。
 
 ---
 

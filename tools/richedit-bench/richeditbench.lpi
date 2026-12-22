@@ -39,7 +39,6 @@
       <OtherUnitFiles Value="../../source"/>
       <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
-    <Conditionals Value="if GetIDEValue(&apos;LAZ_FULLVERSION&apos;) &gt;= 4990000 then CustomOptions += &apos; -dTY_LCL_FROM_4_99&apos;;"/>
     <Parsing>
       <SyntaxOptions>
         <UseAnsiStrings Value="True"/>

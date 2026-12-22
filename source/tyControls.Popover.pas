@@ -255,11 +255,11 @@ function TyFlyoutSide(AAlign: TTyFlyoutPanelAlign): TTyPopoverSide;
 procedure TyPopoverMoveOffset(ASide: TTyPopoverSide; ADistance: Integer; out ADX, ADY: Integer);
 
 { Whether this widgetset can fade a top-level window: True where LCL's AlphaBlend reaches the
-  window (Win32, Cocoa, Qt5/6 on X11, GTK2 under a compositing window manager), False on
-  GTK3 (LCL's TGtk3WSCustomForm.SetAlphaBlend is an empty stub through 4.x) and on Wayland
-  (no client-side window opacity). Where it is False FadeEffect does nothing and the popup
-  shows and hides at once; MoveEffect still plays. A GTK2 desktop without a compositor
-  cannot be told apart from here: the fade is asked for and the window simply stays opaque. }
+  window (Win32, Cocoa, Qt5/6 on X11, GTK2/GTK3 on X11 under a compositing window manager),
+  False on Wayland (no client-side window opacity). Where it is False FadeEffect does nothing
+  and the popup shows and hides at once; MoveEffect still plays. A GTK desktop without a
+  compositor cannot be told apart from here: the fade is asked for and the window simply stays
+  opaque. }
 function TyPopoverFadeSupported: Boolean;
 
 type
@@ -1241,11 +1241,7 @@ end;
 
 function TyPopoverFadeSupported: Boolean;
 begin
-  {$IFDEF LCLGTK3}
-  Result := False;   // TGtk3WSCustomForm.SetAlphaBlend does nothing (Lazarus 3.0 .. 4.x)
-  {$ELSE}
   Result := not TyIsWayland;
-  {$ENDIF}
 end;
 
 // ---------------------------------------------------------------------------

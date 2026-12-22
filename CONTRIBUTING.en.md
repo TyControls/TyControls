@@ -111,7 +111,7 @@ Write **commit messages** in English. Use `type(scope): summary` for the subject
 
 ### Platforms and dependencies
 
-- Don't use LCL API newer than Lazarus 3.0; where you must, keep a path for older versions behind `LCL_FULLVERSION`. Don't use API that newer Lazarus versions have removed either, such as Cocoa's `RectToCGRect` (use `CGRectMake`).
+- Don't use LCL API newer than Lazarus 3.0; where you must, keep a path for older versions behind `LCL_FULLVERSION`. GTK3 is the exception: from 4.0 on it needs Lazarus 5.0, so `tyControls.Gtk3WS.pas` has no paths for older versions. Don't use API that newer Lazarus versions have removed either, such as Cocoa's `RectToCGRect` (use `CGRectMake`).
 - Platform-specific code goes through the facade, `source/tyControls.PlatformWS.pas`:
   - A control unit only calls functions of the facade. It has no `{$IFDEF LCL...}` and doesn't use `tyControls.Win32WS`, `QtWS`, `Gtk2WS`, `Gtk3WS` or `CocoaWS` directly. If something is missing, add a function to the facade and implement it in that widgetset's unit; on other platforms the call does nothing.
   - A few control units still contain older conditional code, such as input method and window message handling. Don't take it as a precedent.
