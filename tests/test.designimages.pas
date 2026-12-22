@@ -38,6 +38,7 @@ type
     procedure AnImageOnABarDoesNotTakeTheBarsList;
     procedure AReferenceThatIsNotAnImageListIsNoList;
     procedure TheBeforeShapeGivesNoListAndNoError;
+    procedure ALinkedButtonUsesTheActionsList;
     procedure AnItemUsesItsOwnersList;
     procedure AListItemTakesLargeImagesFirstThenSmall;
     procedure AListViewUsesTheListOfEachImageSlot;
@@ -58,7 +59,7 @@ type
 implementation
 
 uses
-  Types, Graphics, Controls, Forms, ImgList, TypInfo,
+  Types, Graphics, Controls, Forms, ImgList, ActnList, TypInfo,
   tyControls.ImageCollection, tyControls.ImageDraw, tyControls.Icons.Lucide,
   tyControls.GlyphButtons, tyControls.ToolBar, tyControls.Image, tyControls.ComboBoxEx,
   tyControls.TreeView, tyControls.ListView, tyControls.ListView.Layout, tyControls.Columns, tyControls.TabSheet,
@@ -170,6 +171,34 @@ begin
   b.Images := TCustomImageList(FList);
   AssertTrue('a button keeps its own list on a bar that has another',
     TyDesignImageListFor(b) = TCustomImageList(FList));
+end;
+
+{ The button draws from the list of its action while it has none; the editor offers that one. }
+procedure TDesignImageKitTest.ALinkedButtonUsesTheActionsList;
+var
+  acts: TActionList;
+  act: TAction;
+  b: TTyGlyphButton;
+  bar: TTyToolBar;
+  t: TTyToolButton;
+begin
+  acts := TActionList.Create(TForm(FForm));
+  acts.Images := TCustomImageList(FList);
+  act := TAction.Create(TForm(FForm));
+  act.ActionList := acts;
+  b := TTyGlyphButton.Create(TForm(FForm));
+  b.Parent := TForm(FForm);
+  AssertTrue('no action, no list', TyDesignImageListFor(b) = nil);
+  b.Action := act;
+  AssertTrue('the action list''s', TyDesignImageListFor(b) = TCustomImageList(FList));
+  b.Images := TCustomImageList(FOther);
+  AssertTrue('its own comes first', TyDesignImageListFor(b) = TCustomImageList(FOther));
+  bar := TTyToolBar.Create(TForm(FForm));
+  bar.Parent := TForm(FForm);
+  t := TTyToolButton.Create(TForm(FForm));
+  t.Parent := bar;
+  t.Action := act;
+  AssertTrue('on a tool bar the bar''s, and that has none', TyDesignImageListFor(t) = nil);
 end;
 
 procedure TDesignImageKitTest.AnImageOnABarDoesNotTakeTheBarsList;

@@ -51,7 +51,7 @@ uses tyControls.IconFont, tyControls.GlyphButtons;
 | `GlyphName` | `string` | `''` | 要绘制的字形名（对应 IconFont 的 `Glyphs` 映射，如 `save`）。为空或未映射 → 不画字形，标题占满内容区（退化为普通按钮）。 |
 | `GlyphSize` | `Integer` | `0` | 字形边长（**逻辑像素**，随 PPI 经 `TTyPainter.Scale` 缩放）。`0` = 自动：按钮在 `TTyToolBar` 上、工具条又设了 `--toolbar-icon-size` 时用那个值（3.0.5，见 [toolbar.md](toolbar.md#313-显示方式只显示图标图标配文字大图标)）；否则按内容区算——并排布局（`glLeft` / `glRight`）取内容区高度，堆叠布局（`glTop` / `glBottom`）取内容区短边，画着标题时先让出标题那一行和间隔，最小 16（3.0.5 以前不让，标题没地方画）。 |
 | `GlyphColor` | `TTyColor` | `TyGlyphButtonColorDefault` | 按钮的墨色。默认哨兵值 `TyGlyphButtonColorDefault`（即全透明 `$00000000`，表示“**用主题**”）→ 取当前状态的 `TextColor`，与标题同色；设为其他值则各状态都用这个颜色。按钮自己画的 `IconFont` + `GlyphName`、`GlyphKind` 全按它画。`Images` 里的图只有列表说"这一项用宿主的墨色"时才用它：列表的图标字体字形，或列表开了 `TintImages` 时图片集里的图。列表自己的 `GlyphColor` 设了颜色的话，以列表的为准。没开 `TintImages` 的图片集图、LCL `TImageList` 里的图保持自己的颜色，不理会这个属性。 |
-| `Images` | `TCustomImageList` | `nil` | 图标取自的**图像列表**，和库里其它控件一样（4.0 起；以前直接接图片集）：通常是一个 [`TTyVirtualImageList`](imagecollection.md)，背后挂图片集或图标字体，任何像素尺寸都按矢量/母版现画；也可以是 LCL 的 `TImageList`（只能按序号，它没有名字）。放在 `TTyToolBar` 上、自己没设 `Images` 的按钮会借用工具条的列表。用 `FreeNotification` 置 `nil`；列表的内容一变（加名字、换顺序、换图），按钮自己重画、重新量尺寸。 |
+| `Images` | `TCustomImageList` | `nil` | 图标取自的**图像列表**，和库里其它控件一样（4.0 起；以前直接接图片集）：通常是一个 [`TTyVirtualImageList`](imagecollection.md)，背后挂图片集或图标字体，任何像素尺寸都按矢量/母版现画；也可以是 LCL 的 `TImageList`（只能按序号，它没有名字）。放在 `TTyToolBar` 上、自己没设 `Images` 的按钮会借用工具条的列表；放在别处、关联了 `Action` 的按钮用 `ActionList.Images`（见[关联 Action 时的图标](#关联-action-时的图标)）。用 `FreeNotification` 置 `nil`；列表的内容一变（加名字、换顺序、换图），按钮自己重画、重新量尺寸。 |
 | `ImageName` | `string` | `''` | 要画的图标在列表里的**名字**（`TTyVirtualImageList.Names`）。这是按钮真正记住的状态：列表重新排序，按钮显示的还是同一个图标。写了名字就以名字为准：之前写过的 `ImageIndex` 作废，所以写 `''` 就是不画图像，写一个列表里没有的名字也不画图像（回落到 `IconFont` 的字形，有的话），不会退回到旧序号指的那一项。没有名字的列表（LCL `TImageList`）解析不了名字：在那上面写非空的 `ImageName` 也是不画图像；这种列表请用 `ImageIndex`，`ImageName` 留空。 |
 | `ImageIndex` | `Integer` | `-1` | 同一个图标的**序号**写法。列表有名字时，写序号就是查出那个位置的名字存进 `ImageName`，读回来是名字现在的位置；列表没有名字（LCL `TImageList`）时序号本身就是图标。还没有列表时写下的序号会先记着，等列表到了（按钮自己的，或工具条借来的）再兑现；列表在了但还没有这个位置的名字（比如 `AutoFill` 的列表，它的图片集在窗体里排在后面，读到序号时列表还是空的），也先按序号画，列表一有名字就换成名字，再保存窗体写的就是名字。`-1` 清掉图标。只有名字装不下这个选择时才写进 `.lfm`。关联的 `Action` 的 `ImageIndex` 会传过来，规则和 LCL 的 `TToolButton` 有出入（见下文）。 |
 | `GlyphLayout` | `TTyGlyphLayout` | `glLeft` | 字形相对标题的朝向（见下表）。**以前是 protected**——想要非默认朝向必须继承一个子类；现在设计器里直接选。`TTyGlyphContainerButton` 重新声明为 `default glTop`（与它构造函数一致，免得每个 `.lfm` 都写一行）。 |
@@ -334,7 +334,15 @@ Img.Caption := '保存';
 
 和 LCL 的 `TToolButton` 的区别：LCL 指定 Action 时把 Action 的序号原样写给按钮，`-1` 也照写，按钮自己的图标就没了；读窗体时 LCL 只看按钮的序号是不是 `-1`，不管它画没画着别的东西。这里 `-1` 不写，读窗体时画着字形的按钮也不接。
 
-序号在哪个列表里查？按钮自己的 `Images`，没有的话是工具条借给它的那个——**`ActionList.Images` 不参与**，LCL 的工具条也不看它。
+序号在哪个列表里查？按这个顺序取第一个有的：
+
+1. 按钮自己的 `Images`；
+2. 按钮放在 `TTyToolBar` 上时，工具条的 `Images`。**工具条上到此为止**，不看 `ActionList.Images`，LCL 和 VCL 的工具按钮也不看。工具条没设 `Images`，按钮就照旧显示标题；
+3. 按钮放在别处时，`Action` 所在的 `ActionList.Images`，和 LCL 的 `TBitBtn`、`TSpeedButton` 一样。
+
+用 `ActionList.Images` 时按钮的 `Images` 仍是空的，列表和 Action 给的序号都不写进窗体，读窗体时再向 Action 要；代码里想知道用的是哪个，读 `ActionImages`。列表的内容变了，按钮自己重画；运行中才给 `ActionList.Images` 指定列表或换成别的，LCL 不发通知，按钮到下一次重画时才用上新的，尺寸也在那时重算。
+
+关联了 Action 又只想要标题的，用 `TTyButton`：把 `ImageIndex` 设成 `-1` 只在运行中有效，`-1` 是默认值，不写进窗体，下次打开又会接 Action 的（LCL 也是这样）。
 
 ### 从 3.x 迁移
 
@@ -343,7 +351,7 @@ Img.Caption := '保存';
 1. 放一个 `TTyVirtualImageList`，`Collection` 指向原来那个图片集，`AutoFill` 设为 `True`（或者在 `Names` 里列出用到的名字）；
 2. 把按钮的 `Images` 指向这个列表，保存窗体。`ImageName` 不用动。
 
-按钮关联了 `Action` 的，留意上面"关联 Action 时的图标"：4.0 的按钮会接 Action 的 `ImageIndex`（3.x 不接）。只有自己什么都不画的按钮才接，画着字形或已有图像的按钮不受影响；如果某个只有标题的按钮打开后多了一个图标，那是 Action 的 `ImageIndex` 给的——把 Action 的 `ImageIndex` 设成 `-1`，或者给按钮另指定图标。
+按钮关联了 `Action` 的，留意上面"关联 Action 时的图标"：4.0 的按钮会接 Action 的 `ImageIndex`，还会用 `ActionList.Images`（3.x 都不接）。只有自己什么都不画的按钮才接，画着字形或已有图像的按钮不受影响；如果某个只有标题的按钮打开后多了一个图标，那是 Action 的 `ImageIndex` 给的——把 Action 的 `ImageIndex` 设成 `-1`，或者给按钮另指定图标。
 
 有一处画面会变：3.x 的按钮**总是**把图片集里的图按标题颜色整片染色，4.0 由列表决定——图片集里的图保持自己的颜色。如果你的图标是单色蒙版、原本靠染色跟着主题（深色主题下变白），请在那个列表上打开 `TintImages`，图片集里的图就当蒙版用、按按钮的墨色（`GlyphColor`，或标题颜色）画，和以前一样。
 

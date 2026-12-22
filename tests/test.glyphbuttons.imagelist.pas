@@ -56,6 +56,18 @@ type
     procedure TestAnActionGainingAnIndexDoesNotCoverAGlyph;
     procedure TestReadingTheFormAnActionFillsOnlyAnEmptyButton;
     procedure TestAnIndexFixedUpBeforeAnAutoFillListFillsBecomesTheName;
+    { The images of the action's list. }
+    procedure TestTheImagesOfTheActionListAreDrawn;
+    procedure TestAFormsActionImageIsDrawnAndNotSaved;
+    procedure TestAListOfItsOwnComesBeforeTheActions;
+    procedure TestOnAToolBarTheActionListsImagesAreNotUsed;
+    procedure TestImagesGivenToTheActionListLaterAreDrawn;
+    procedure TestAChangedActionListRepaintsTheButton;
+    procedure TestAFreedActionListIsLetGo;
+    procedure TestAStatePictureComesFromTheActionListToo;
+    procedure TestAnIndexWrittenOverANameOfTheActionListWins;
+    procedure TestImagesGivenLaterAreMeasuredAtTheNextPaint;
+    procedure TestAnInheritedFormTakesTheImageOfItsOwnAction;
   end;
 
   TToolBarImageListTest = class(TTestCase)
@@ -112,7 +124,12 @@ type
     procedure Invalidate; override;
     function Source(AStates: TTyStateSet): TTyGlyphSource;
     procedure Render(ACanvas: TCanvas; W, H: Integer);
+    { What the window's paint message ends in. }
+    procedure PaintNow;
   end;
+
+  { Reaches the protected SetAncestor. }
+  TInheritedMark = class(TComponent);
 
   TToolAccess = class(TTyToolButton)
   public
@@ -153,6 +170,19 @@ begin
   GHookText := AText;
 end;
 
+{ An action list over AImages and, in it, an action whose image is AIndex. Both AOwner's. }
+function ImageAction(AOwner: TComponent; AImages: TCustomImageList; AIndex: Integer): TAction;
+var
+  acts: TActionList;
+begin
+  acts := TActionList.Create(AOwner);
+  acts.Images := AImages;
+  Result := TAction.Create(AOwner);
+  Result.ActionList := acts;
+  Result.Caption := 'Save';
+  Result.ImageIndex := AIndex;
+end;
+
 procedure TCountingButton.Invalidate;
 begin
   Inc(Invalidates);
@@ -162,6 +192,11 @@ end;
 function TCountingButton.Source(AStates: TTyStateSet): TTyGlyphSource;
 begin
   Result := GetGlyphSource(AStates);
+end;
+
+procedure TCountingButton.PaintNow;
+begin
+  Paint;
 end;
 
 procedure TCountingButton.Render(ACanvas: TCanvas; W, H: Integer);
@@ -715,6 +750,432 @@ begin
   end;
 end;
 
+{ The button takes the picture the action has: the item of ActionList.Images its ImageIndex
+  names, as LCL's TBitBtn and TSpeedButton do. The button's own Images stays empty. }
+procedure TGlyphButtonImageListTest.TestTheImagesOfTheActionListAreDrawn;
+var
+  f: TForm;
+  b: TCountingButton;
+  act: TAction;
+  il: TImageList;
+  img: TBitmap;
+  shot: TBGRABitmap;
+  x, green, wide: Integer;
+  px: TBGRAPixel;
+begin
+  f := TForm.CreateNew(nil);
+  img := TBitmap.Create;
+  try
+    il := PlainList(f, 3);
+    act := ImageAction(f, il, 1);
+    b := TCountingButton.Create(f);
+    b.Parent := f;
+    b.GlyphSize := 16;
+    b.SetBounds(0, 0, 96, 30);
+    b.Caption := 'Save';
+    wide := b.Constraints.MinWidth;
+    b.Action := act;
+    AssertEquals('the caption came', 'Save', b.Caption);
+    AssertTrue('and the image', b.CanShowGlyph);
+    AssertTrue('from the action list', b.Source([tysNormal]).Images = il);
+    AssertEquals('the action''s item', 1, b.Source([tysNormal]).ImageIndex);
+    AssertTrue('Images is the button''s own and stays empty', b.Images = nil);
+    AssertTrue('the button is measured with the image', b.Constraints.MinWidth >= wide + 16);
+    img.SetSize(96, 30);
+    img.Canvas.Brush.Color := clWhite;
+    img.Canvas.FillRect(0, 0, 96, 30);
+    b.Render(img.Canvas, 96, 30);
+    shot := TBGRABitmap.Create(img);
+    try
+      green := 0;
+      for x := 0 to 95 do
+      begin
+        px := shot.GetPixel(x, 15);
+        if (px.green > 200) and (px.red < 90) and (px.blue < 90) then Inc(green);
+      end;
+    finally
+      shot.Free;
+    end;
+    AssertTrue('16 px of the green image are painted, not ' + IntToStr(green), green >= 14);
+    act.ImageIndex := 2;
+    AssertEquals('a change of the action follows', 2, b.Source([tysNormal]).ImageIndex);
+    act.ImageIndex := 7;
+    AssertFalse('an index past the end shows none', b.CanShowGlyph);
+  finally
+    img.Free;
+    f.Free;
+  end;
+end;
+
+{ Read from a form that names no list on the button, whatever order the components are in; and
+  written back, neither the list the button only borrows nor the action's index is written: the
+  action may have another image by the time the form is read again. }
+procedure TGlyphButtonImageListTest.TestAFormsActionImageIsDrawnAndNotSaved;
+const
+  CForm =
+    'object Root: TWarnForm'#10 +
+    '  object Btn: TTyGlyphButton'#10 +
+    '    Action = Act'#10 +
+    '  end'#10 +
+    '  object Speed: TTySpeedButton'#10 +
+    '    Action = Act'#10 +
+    '  end'#10 +
+    '  object Glyph: TTyGlyphButton'#10 +
+    '    Action = Act'#10 +
+    '    GlyphKind = tgArrowLeft'#10 +
+    '  end'#10 +
+    '  object Acts: TActionList'#10 +
+    '    Images = List'#10 +
+    '    object Act: TAction'#10 +
+    '      Caption = ''Save'''#10 +
+    '      ImageIndex = 1'#10 +
+    '    end'#10 +
+    '  end'#10 +
+    '  object List: TTyVirtualImageList'#10 +
+    '    Collection = Pics'#10 +
+    '    Names.Strings = ('#10'      ''a'''#10'      ''b'''#10'    )'#10 +
+    '  end'#10 +
+    '  object Pics: TTyImageCollection'#10 +
+    '  end'#10 +
+    'end'#10;
+var
+  f: TWarnForm;
+  b: TTyGlyphButton;
+  ms: TMemoryStream;
+  txt: TStringStream;
+begin
+  f := TWarnForm.CreateNew(nil);
+  ms := TMemoryStream.Create;
+  txt := TStringStream.Create('');
+  try
+    ReadText(CForm, f);
+    b := f.FindComponent('Btn') as TTyGlyphButton;
+    AssertTrue('the glyph button shows the action''s image', b.CanShowGlyph);
+    AssertEquals('item 1', 1, b.ImageIndex);
+    AssertTrue('so does the speed button',
+      (f.FindComponent('Speed') as TTySpeedButton).CanShowGlyph);
+    AssertEquals('a button with a glyph of its own keeps it', -1,
+      (f.FindComponent('Glyph') as TTyGlyphButton).ImageIndex);
+    ms.WriteComponent(b);
+    ms.Position := 0;
+    ObjectBinaryToText(ms, txt);
+    AssertTrue('no list is written: ' + txt.DataString, Pos('Images', txt.DataString) = 0);
+    AssertTrue('nor the index: ' + txt.DataString, Pos('ImageIndex', txt.DataString) = 0);
+    b.ImageIndex := 0;
+    AssertTrue('an index of its own is', IsStoredProp(b, 'ImageIndex'));
+    { A button with a font glyph takes no image from the action when it is read, so the one it
+      was given with the action is written. }
+    b := f.FindComponent('Glyph') as TTyGlyphButton;
+    b.Action := nil;
+    b.Action := f.FindComponent('Act') as TAction;
+    AssertEquals('an action assigned gives its image', 1, b.ImageIndex);
+    AssertTrue('and that is written', IsStoredProp(b, 'ImageIndex'));
+  finally
+    txt.Free;
+    ms.Free;
+    f.Free;
+  end;
+end;
+
+procedure TGlyphButtonImageListTest.TestAListOfItsOwnComesBeforeTheActions;
+var
+  f: TForm;
+  b: TCountingButton;
+  own: TTyVirtualImageList;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    own := SquareList(f, ['a', 'b'], GREEN);
+    b := TCountingButton.Create(f);
+    b.Parent := f;
+    b.Images := own;
+    b.Action := ImageAction(f, PlainList(f, 3), 1);
+    AssertTrue('its own list', b.Source([tysNormal]).Images = own);
+    AssertEquals('names the item', 'b', b.ImageName);
+    b.Images := nil;
+    b.ImageIndex := 2;
+    AssertTrue('with none it is the action list''s',
+      (b.Source([tysNormal]).Images <> nil) and (b.Source([tysNormal]).Images <> own));
+    AssertEquals('by the index written', 2, b.Source([tysNormal]).ImageIndex);
+  finally
+    f.Free;
+  end;
+end;
+
+{ A tool bar decides about the icons of its buttons (its Images), as LCL's and VCL's do. A bar
+  without a list keeps its captions: ShowCaptions is False there, and an icon would replace
+  them. }
+procedure TGlyphButtonImageListTest.TestOnAToolBarTheActionListsImagesAreNotUsed;
+var
+  f: TForm;
+  bar: TTyToolBar;
+  t: TTyToolButton;
+  s: TTySpeedButton;
+  act: TAction;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    act := ImageAction(f, PlainList(f, 3), 1);
+    bar := TTyToolBar.Create(f);
+    bar.Parent := f;
+    t := TTyToolButton.Create(f);
+    t.Parent := bar;
+    t.Action := act;
+    s := TTySpeedButton.Create(f);
+    s.Parent := bar;
+    s.Action := act;
+    AssertFalse('a tool button', t.CanShowGlyph);
+    AssertFalse('a speed button on the bar', s.CanShowGlyph);
+    s.Parent := f;
+    AssertTrue('off the bar it shows the action''s image', s.CanShowGlyph);
+    s.Parent := bar;
+    bar.Images := SquareList(f, ['a', 'b'], GREEN);
+    AssertEquals('the bar''s list serves the action''s index', 'b', t.ImageName);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TGlyphButtonImageListTest.TestImagesGivenToTheActionListLaterAreDrawn;
+var
+  f: TForm;
+  b: TCountingButton;
+  act: TAction;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    act := ImageAction(f, nil, 0);
+    b := TCountingButton.Create(f);
+    b.Parent := f;
+    b.Action := act;
+    AssertFalse('no list, no image', b.CanShowGlyph);
+    act.ActionList.Images := PlainList(f, 1);
+    AssertTrue('the list came', b.CanShowGlyph);
+    b.Invalidates := 0;
+    b.Action := nil;
+    AssertTrue('the button is painted again', b.Invalidates > 0);
+    AssertFalse('without the action there is no list', b.CanShowGlyph);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TGlyphButtonImageListTest.TestAChangedActionListRepaintsTheButton;
+var
+  f: TForm;
+  b: TCountingButton;
+  list: TTyVirtualImageList;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    list := SquareList(f, ['a'], GREEN);
+    b := TCountingButton.Create(f);
+    b.Parent := f;
+    b.Action := ImageAction(f, list, 1);
+    AssertFalse('no item 1 yet', b.CanShowGlyph);
+    b.Invalidates := 0;
+    list.Names.Add('a');
+    AssertTrue('the button heard of it', b.Invalidates > 0);
+    AssertTrue('and shows it', b.CanShowGlyph);
+    b.Action := nil;
+    b.Invalidates := 0;
+    list.Names.Add('a');
+    AssertEquals('a list no longer used is not listened to', 0, b.Invalidates);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TGlyphButtonImageListTest.TestAFreedActionListIsLetGo;
+var
+  f: TForm;
+  b: TCountingButton;
+  list: TImageList;
+  act: TAction;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    list := PlainList(nil, 2);
+    act := ImageAction(nil, list, 1);
+    b := TCountingButton.Create(f);
+    b.Parent := f;
+    b.Action := act;
+    AssertTrue('shown', b.CanShowGlyph);
+    b.Invalidates := 0;
+    list.Free;
+    AssertFalse('the images are gone', b.CanShowGlyph);
+    AssertTrue('the button was repainted', b.Invalidates > 0);
+    act.ActionList.Free;   // and the action with it
+    AssertTrue('the button let go of the action', b.Action = nil);
+    AssertFalse('and shows no image', b.CanShowGlyph);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TGlyphButtonImageListTest.TestAStatePictureComesFromTheActionListToo;
+var
+  f: TForm;
+  b: TCountingButton;
+  il: TImageList;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    il := PlainList(f, 3);
+    b := TCountingButton.Create(f);
+    b.Parent := f;
+    b.HotImageIndex := 2;
+    b.Action := ImageAction(f, il, 1);
+    AssertEquals('at rest', 1, b.Source([tysNormal]).ImageIndex);
+    AssertEquals('under the pointer', 2, b.Source([tysHover]).ImageIndex);
+    AssertTrue('of the same list', b.Source([tysHover]).Images = il);
+  finally
+    f.Free;
+  end;
+end;
+
+{ The later write counts, a name first and an index after it: the name must not come back because
+  the action's list happens to have it. }
+procedure TGlyphButtonImageListTest.TestAnIndexWrittenOverANameOfTheActionListWins;
+var
+  f: TForm;
+  b: TCountingButton;
+  act: TAction;
+  list: TTyVirtualImageList;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    list := SquareList(f, ['open', 'save', 'print'], GREEN);
+    act := ImageAction(f, list, 1);
+    b := TCountingButton.Create(f);
+    b.Parent := f;
+    b.ImageName := 'save';
+    b.Action := act;
+    b.ImageIndex := 2;
+    AssertEquals('the index written', 2, b.ImageIndex);
+    AssertEquals('is drawn', 2, b.Source([tysNormal]).ImageIndex);
+    b.ImageName := 'save';
+    AssertEquals('a name after it wins again', 1, b.ImageIndex);
+    b.ImageIndex := -1;
+    AssertFalse('-1 clears the icon', b.CanShowGlyph);
+    { A name its own list gave it, the list then taken away: the action is still followed. }
+    act.ImageIndex := 1;
+    b.Images := list;
+    b.Action := nil;
+    b.Action := act;
+    AssertEquals('setup: named by its own list', 'save', b.ImageName);
+    b.Images := nil;
+    act.ImageIndex := 2;
+    AssertEquals('the action''s new image', 2, b.ImageIndex);
+  finally
+    f.Free;
+  end;
+end;
+
+{ LCL tells nobody that an action list was given its images. The button notices when it is
+  painted, and has to make room for the image then, not at some later change. }
+procedure TGlyphButtonImageListTest.TestImagesGivenLaterAreMeasuredAtTheNextPaint;
+var
+  f: TForm;
+  b: TCountingButton;
+  act: TAction;
+  before: Integer;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    act := ImageAction(f, nil, 0);
+    b := TCountingButton.Create(f);
+    b.Parent := f;
+    b.GlyphSize := 16;
+    b.SetBounds(0, 0, 60, 30);
+    b.Action := act;
+    before := b.Constraints.MinWidth;
+    f.HandleNeeded;
+    b.HandleNeeded;
+    act.ActionList.Images := PlainList(f, 1);
+    b.PaintNow;
+    AssertTrue(Format('the size floor has room for the image (%d, was %d)',
+      [b.Constraints.MinWidth, before]), b.Constraints.MinWidth >= before + 16);
+  finally
+    f.Free;
+  end;
+end;
+
+{ An inherited form links the button to another action than its ancestor does, or links one that
+  had an image of its own. What the designer showed is what the program shows. }
+procedure TGlyphButtonImageListTest.TestAnInheritedFormTakesTheImageOfItsOwnAction;
+
+  function Build(AAction, AIndex: Integer): TWarnForm;
+  var
+    acts: TActionList;
+    act: TAction;
+    b: TTyGlyphButton;
+    il: TImageList;
+    i: Integer;
+  begin
+    Result := TWarnForm.CreateNew(nil);
+    Result.Name := 'Root';
+    il := TImageList.Create(Result);
+    il.Name := 'Pics';
+    acts := TActionList.Create(Result);
+    acts.Name := 'Acts';
+    acts.Images := il;
+    for i := 1 to 2 do
+    begin
+      act := TAction.Create(Result);
+      act.Name := 'Act' + IntToStr(i);
+      act.ActionList := acts;
+      act.ImageIndex := i;
+    end;
+    b := TTyGlyphButton.Create(Result);
+    b.Name := 'Btn';
+    b.Parent := Result;
+    b.ImageIndex := AIndex;
+    if AAction > 0 then b.Action := Result.FindComponent('Act' + IntToStr(AAction)) as TAction;
+  end;
+
+  procedure Check(const AWhat: string; AAncestor, ADescendant: TWarnForm; AExpected: Integer);
+  var
+    first, second: TMemoryStream;
+    f: TWarnForm;
+    i: Integer;
+  begin
+    first := TMemoryStream.Create;
+    second := TMemoryStream.Create;
+    f := TWarnForm.CreateNew(nil);
+    try
+      { As the designer marks what comes from the ancestor. }
+      for i := 0 to ADescendant.ComponentCount - 1 do
+        if ADescendant.Components[i] is TTyGlyphButton then
+          TInheritedMark(ADescendant.Components[i]).SetAncestor(True);
+      first.WriteComponent(AAncestor);
+      second.WriteDescendent(ADescendant, AAncestor);
+      first.Position := 0;
+      second.Position := 0;
+      BeginGlobalLoading;
+      try
+        first.ReadComponent(f);
+        second.ReadComponent(f);
+        NotifyGlobalLoading;
+      finally
+        EndGlobalLoading;
+      end;
+      AssertEquals(AWhat, AExpected, (f.FindComponent('Btn') as TTyGlyphButton).ImageIndex);
+    finally
+      f.Free;
+      second.Free;
+      first.Free;
+      ADescendant.Free;
+      AAncestor.Free;
+    end;
+  end;
+
+begin
+  Check('the ancestor''s other action', Build(1, -1), Build(2, -1), 2);
+  Check('an image of the ancestor''s own', Build(0, 5), Build(2, -1), 2);
+  Check('one the descendant keeps', Build(1, -1), Build(1, -1), 1);
+end;
+
 { ---- TToolBarImageListTest -------------------------------------------------- }
 
 procedure TToolBarImageListTest.TestHotByNameWhenBothListsHaveNames;
@@ -1174,7 +1635,8 @@ end;
 
 initialization
   RegisterClasses([TRawHost, TWarnForm, TTyImageCollection, TTyVirtualImageList,
-    TTyGlyphButton, TTyToolButton, TTyToolBar, TTyRibbonBackstage, TActionList, TAction]);
+    TTyGlyphButton, TTySpeedButton, TTyToolButton, TTyToolBar, TTyRibbonBackstage, TActionList, TAction,
+    TImageList]);
   RegisterTest(TWrongClassReferenceTest);
   RegisterTest(TGlyphButtonImageListTest);
   RegisterTest(TToolBarImageListTest);

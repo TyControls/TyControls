@@ -171,6 +171,8 @@ type
     FImageRef: TTyImageRef;
     { True while TControl.SetAction runs: its ActionChange is an assignment, not a change. }
     FAssigningAction: Boolean;
+    { True while SetAction runs on a button that shows the image of the action it had. }
+    FHadActionsImage: Boolean;
     FGlyphKind: TTyGlyphKind;  { painter (vector) glyph icon source -- an alternative to a
                                   font glyph / image, for arrows and chrome that ship with the
                                   painter and need no bundled icon font. }
@@ -269,8 +271,12 @@ type
       the action touches the image. }
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     procedure SetAction(Value: TBasicAction); override;
+    { ActionList.Images may have come or changed since: LCL tells nobody. }
+    procedure Paint; override;
     { The form is read: the references Images refused in it are reported (TyImageListGuardLoaded). }
     procedure Loaded; override;
+    { ActionImages answers something else than before: repaint and re-measure. }
+    procedure ActionImagesChanged;
     { True when the button has no picture of its own: no image (ImageName / ImageIndex), no
       GlyphName, no GlyphKind. }
     function ShowsNothingOfItsOwn: Boolean;
@@ -481,6 +487,11 @@ type
       #234: False as well on a container that shows captions only (a tool bar under
       --toolbar-display: text), for a button whose caption is drawn. }
     function CanShowGlyph: Boolean;
+    { The list the button draws from while its own Images is empty: ActionList.Images of the
+      action it is linked to, the list the action's ImageIndex counts in -- as LCL's TBitBtn
+      and TSpeedButton draw it. nil without one, and on a tool bar: there the bar's Images
+      decide, as with LCL's and VCL's tool buttons, and a bar given none shows its captions. }
+    function ActionImages: TCustomImageList;
     { #295. Where the colour bar is painted, in client px at the button's present size; an
       empty rect when it is not shown (ShowColorBar off, or nothing to put it under). For tests
       and for hosts that line something up with it. }
@@ -544,7 +555,8 @@ type
       list says an item takes the host's ink (a font glyph of a TTyVirtualImageList does):
       the ink is GlyphColor when set, else the theme's TextColor. A disabled button draws the
       image faded, as a list control draws a disabled row. On a TTyToolBar a button with no
-      list of its own is lent the bar's. Nilled via FreeNotification.
+      list of its own is lent the bar's; elsewhere, linked to an action, it draws from the
+      action list's (ActionImages) and this stays nil. Nilled via FreeNotification.
       Typed TCustomImageList since 4.0 (it was the collection itself): a 3.x form that names
       a collection here loads with the property empty, and the designer says what to do. }
     property Images: TCustomImageList read GetImages write SetImages;
@@ -563,10 +575,10 @@ type
       button's own, or the one a tool bar lends it), and one our list cannot name yet (an
       AutoFill list whose collection is read later in the form) becomes the name once the list
       has it. -1 clears the icon. Streams only when no name can hold the choice, so a stale
-      index never overrides a name. A linked action hands over its ImageIndex when it is
-      assigned (>= 0 only: an action never takes an image away), when the form is read only to
-      a button that shows nothing of its own, and later changes of it follow while the button
-      still shows the action's image -- see ActionChange. }
+      index never overrides a name, and not while a linked action supplies it. A linked action
+      hands over its ImageIndex when it is assigned (>= 0 only: an action never takes an image
+      away), when the form is read only to a button that shows nothing of its own, and later
+      changes of it follow while the button still shows the action's image -- see ActionChange. }
     property ImageIndex: Integer read GetImageIndex write SetImageIndex stored ImageIndexIsStored default -1;
     { Where the glyph sits relative to the caption. Public here and published by every glyph
       button, so the choice can be made in the designer and streamed — it used to be protected,
@@ -1135,6 +1147,7 @@ constructor TTyGlyphButtonBase.Create(AOwner: TComponent);
 begin
   { Before inherited: a paint or an auto-size pass during construction asks what is drawn. }
   FImageRef := TTyImageRef.Create(Self, @ImageRefChanged);   // #308 / #334
+  FImageRef.OnFallback := @ActionImages;
   inherited Create(AOwner);
   FGlyphSize := 0;
   FGlyphColor := TyGlyphButtonColorDefault;
@@ -1174,6 +1187,7 @@ begin
     on it by SetImages. Its change -- the list's, or a name / index written -- repaints. }
   Result := TTyImageRef.Create(Self, @ImageRefChanged);
   FStateRefs[AState] := Result;
+  Result.OnFallback := @ActionImages;
   Result.Images := FImageRef.Images;
 end;
 
@@ -1225,7 +1239,7 @@ begin
   if r = nil then Exit;
   idx := r.DrawnIndex;   // -1: no list, nothing written, or not an item of the list
   if idx < 0 then Exit;
-  ASource.Images := r.Images;
+  ASource.Images := r.List;
   ASource.ImageName := r.ImageName;
   ASource.ImageIndex := idx;
   Result := True;
@@ -1820,6 +1834,7 @@ begin
   { Names added, removed, re-ordered or re-drawn, or a new list, name or index: the picture may
     differ, and an image that came or went moves the glyph slot -- TTyButton.Invalidate re-fits
     an auto-sized button. }
+  FImageRef.FollowFallback;   // an own list that came or went decides which one to listen to
   Invalidate;
 end;
 
@@ -1846,6 +1861,14 @@ end;
 function TTyGlyphButtonBase.ImageIndexIsStored: Boolean;
 begin
   Result := FImageRef.IndexIsStored;
+  { The action's index is the action's to keep: reading the form asks it again (ActionChange),
+    and it may name another image by then. Not so for a button with a font glyph, which takes
+    none from the action when it is read: what it was given with the action is written. Nor for
+    one that comes from an ancestor form: that form may give it an image of its own first, and
+    the writer leaves an index out that is the ancestor's. }
+  if Result and (ActionLink is TTyGlyphActionLink) and (FGlyphName = '') and not FHasGlyphKind
+     and not (csAncestor in ComponentState) then
+    Result := not TTyGlyphActionLink(ActionLink).IsImageIndexLinked;
 end;
 
 function TTyGlyphButtonBase.DrawnImageIndex: Integer;
@@ -1857,6 +1880,7 @@ procedure TTyGlyphButtonBase.Loaded;
 begin
   inherited Loaded;
   TyImageListGuardLoaded(Self);
+  ActionImagesChanged;
   { #419, as LCL's TCustomBitBtn.Loaded: a kind's caption is not in the form, so it is put in
     now, in the language the program runs in. }
   if (FKind <> bkCustom) and FDefaultCaption and (Caption = '') then
@@ -1878,11 +1902,40 @@ begin
     DoActionChange calls the very same thing for every later change of the action (its Caption,
     Enabled, ...). The flag tells the two apart: only an assignment hands over an image. }
   FAssigningAction := True;
+  FHadActionsImage := (ImageIndex >= 0) and (ActionLink is TTyGlyphActionLink)
+    and TTyGlyphActionLink(ActionLink).IsImageIndexLinked;
   try
     inherited SetAction(Value);
   finally
     FAssigningAction := False;
+    FHadActionsImage := False;
   end;
+  FImageRef.FollowFallback;
+  Invalidate;   // an action taken away takes its list along, and nothing above said so
+end;
+
+function TTyGlyphButtonBase.ActionImages: TCustomImageList;
+var
+  a: TBasicAction;
+begin
+  Result := nil;
+  a := Action;
+  if not (a is TCustomAction) or (TCustomAction(a).ActionList = nil) then Exit;
+  if (Parent <> nil) and Supports(Parent, ITyGlyphDisplayHost) then Exit;
+  Result := TCustomAction(a).ActionList.Images;
+  { Its owner may tell the button of a list being freed before it tells the action list. }
+  if (Result <> nil) and (csDestroying in Result.ComponentState) then Result := nil;
+end;
+
+procedure TTyGlyphButtonBase.ActionImagesChanged;
+begin
+  if FImageRef.FollowFallback then Invalidate;   // TTyButton.Invalidate re-fits
+end;
+
+procedure TTyGlyphButtonBase.Paint;
+begin
+  ActionImagesChanged;
+  inherited Paint;
 end;
 
 procedure TTyGlyphButtonBase.ActionChange(Sender: TObject; CheckDefaults: Boolean);
@@ -1907,7 +1960,9 @@ begin
     already loaded arrives with CheckDefaults False. }
   if CheckDefaults or (csLoading in ComponentState) then
   begin
-    if ShowsNothingOfItsOwn then ImageIndex := a.ImageIndex;
+    { An inherited form is read in two steps: the ancestor's action has given its image by the
+      time the form's own action comes. }
+    if ShowsNothingOfItsOwn or FHadActionsImage then ImageIndex := a.ImageIndex;
   end
   else if FAssigningAction then
     ImageIndex := a.ImageIndex;
@@ -1976,7 +2031,7 @@ function TTyGlyphButtonBase.GetGlyphSource(AStates: TTyStateSet): TTyGlyphSource
 begin
   { The published source, and -- only where the button was given a picture for a state
     (#418) -- that state's. A button with none draws the same fields it always did. }
-  Result.Images     := FImageRef.Images;
+  Result.Images     := FImageRef.List;
   Result.ImageName  := FImageRef.ImageName;
   Result.ImageIndex := DrawnImageIndex;
   Result.IconFont   := FIconFont;

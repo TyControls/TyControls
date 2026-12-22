@@ -181,7 +181,14 @@ type
     The host creates it BEFORE its inherited constructor (a paint or a layout pass may ask what
     is drawn while the control is being built), forwards Notification, calls Unlink before its
     inherited destructor and frees it after, and calls TyImageListGuardLoaded from Loaded.
-    AOnChange runs whenever what is drawn may have changed; the host repaints. }
+    AOnChange runs whenever what is drawn may have changed; the host repaints.
+
+    OnFallback, when the host sets it, names the list to draw from while Images is empty: a
+    button linked to an action draws from ActionList.Images. It is asked every time, so it
+    needs no notice of a list that comes or goes, and it is never stored: Images stays nil and
+    an index written stays an index. }
+  TTyImageListSource = function: TCustomImageList of object;
+
   TTyImageRef = class
   private
     FHost: TComponent;
@@ -194,6 +201,8 @@ type
     { An ImageIndex write not yet turned into an ImageName. Cleared by a later ImageName write
       (the later write wins), so a later list can never overwrite a name. }
     FPending: Boolean;
+    FOnFallback: TTyImageListSource;
+    FFallbackLink: TChangeLink;   // on the fallback list while that is the one drawn from
     procedure Changed;
     procedure ListChanged(Sender: TObject);
     procedure SetImages(AValue: TCustomImageList);
@@ -210,8 +219,15 @@ type
     procedure Resolve;
     { Whether ImageIndex is written to a form: only as the fallback a name cannot hold. }
     function IndexIsStored: Boolean;
-    { The item of Images that is drawn, or -1: no list, or no such item in it. }
+    { The list drawn from: Images, else the one OnFallback names, else nil. }
+    function List: TCustomImageList;
+    { The item of List that is drawn, or -1: no list, or no such item in it. }
     function DrawnIndex: Integer;
+    { Listen to the fallback list drawn from now, and to no other; True when it is another one
+      than before. A host calls it when the answer of its OnFallback may have changed, and as
+      it paints -- nothing says that an action list was given other images -- and measures and
+      repaints itself on True. }
+    function FollowFallback: Boolean;
     { The host's Notification: drops the list when it goes. }
     procedure Notification(AComponent: TComponent; Operation: TOperation);
     { Off the list's change links, for the host's destructor (before its inherited Destroy). }
@@ -219,6 +235,7 @@ type
     property Images: TCustomImageList read FImages write SetImages;
     property ImageName: string read FImageName write SetImageName;
     property ImageIndex: Integer read GetImageIndex write SetImageIndex;
+    property OnFallback: TTyImageListSource read FOnFallback write FOnFallback;
   end;
 
 implementation
@@ -893,11 +910,14 @@ begin
   FPending := False;
   FLink := TChangeLink.Create;
   FLink.OnChange := @ListChanged;
+  FFallbackLink := TChangeLink.Create;
+  FFallbackLink.OnChange := @ListChanged;
 end;
 
 destructor TTyImageRef.Destroy;
 begin
   Unlink;
+  FreeAndNil(FFallbackLink);
   FreeAndNil(FLink);
   inherited Destroy;
 end;
@@ -909,6 +929,33 @@ begin
     among them, freed without a notification) and this reference after that, whose destructor
     unlinks again -- from a list that may be gone by then. }
   FImages := nil;
+  FOnFallback := nil;   // the host is going: no more questions to it
+  FollowFallback;
+end;
+
+function TTyImageRef.List: TCustomImageList;
+begin
+  Result := FImages;
+  if (Result = nil) and Assigned(FOnFallback) then Result := FOnFallback();
+end;
+
+function TTyImageRef.FollowFallback: Boolean;
+var
+  l: TCustomImageList;
+begin
+  Result := False;
+  if FFallbackLink = nil then Exit;
+  l := nil;
+  if FImages = nil then l := List;
+  { The link's own Sender says which list it is on: a list that is freed clears it. }
+  if FFallbackLink.Sender = l then Exit;
+  if FFallbackLink.Sender <> nil then FFallbackLink.Sender.UnRegisterChanges(FFallbackLink);
+  if l <> nil then
+  begin
+    l.FreeNotification(FHost);   // Notification repaints the host when the list goes
+    l.RegisterChanges(FFallbackLink);
+  end;
+  Result := True;
 end;
 
 procedure TTyImageRef.Changed;
@@ -972,14 +1019,19 @@ end;
 function TTyImageRef.GetImageIndex: Integer;
 var
   n: Integer;
+  l: TCustomImageList;
 begin
   { DERIVED whenever it can be: ImageName is the state, this is a view of it. That is what
     makes "set the name, read the index" and "set the index, read the name" agree without a
     precedence rule. }
-  if (FImages <> nil) and (FImageName <> '') then
+  if FImageName <> '' then
   begin
-    n := TyImageIndexOfName(FImages, FImageName);
-    if n >= 0 then Exit(n);
+    l := List;
+    if l <> nil then
+    begin
+      n := TyImageIndexOfName(l, FImageName);
+      if n >= 0 then Exit(n);
+    end;
   end;
   // Nothing resolvable (no list yet, no name, or a name this list does not carry) -> report
   // what was last asked for.
@@ -989,6 +1041,9 @@ end;
 procedure TTyImageRef.SetImageIndex(AValue: Integer);
 begin
   if AValue < -1 then AValue := -1;   // one "no icon" value, not a range of them
+  { With no list to look the index up in, the name from before is dropped now: the later write
+    counts, and the fallback list may well know that name (GetImageIndex would answer it). }
+  if FImages = nil then AssignName('');
   FImageIndex := AValue;
   // Mark FIRST: the request exists whether or not it can be served right now, and marking it
   // only when it can be served is how a streamed ImageIndex would silently vanish.
@@ -1023,11 +1078,14 @@ begin
 end;
 
 function TTyImageRef.DrawnIndex: Integer;
+var
+  l: TCustomImageList;
 begin
   Result := -1;
-  if FImages = nil then Exit;
+  l := List;
+  if l = nil then Exit;
   Result := GetImageIndex;
-  if (Result < 0) or (Result >= TyImageCount(FImages)) then Result := -1;
+  if (Result < 0) or (Result >= TyImageCount(l)) then Result := -1;
 end;
 
 procedure TTyImageRef.Notification(AComponent: TComponent; Operation: TOperation);
@@ -1040,6 +1098,12 @@ begin
       still has its link table here (TCustomImageList.Destroy clears it after inherited Destroy). }
     FImages.UnRegisterChanges(FLink);
     FImages := nil;
+    if not (csDestroying in FHost.ComponentState) then Changed;
+  end;
+  if (Operation = opRemove) and (AComponent <> nil) and (FFallbackLink <> nil)
+     and (AComponent = FFallbackLink.Sender) then
+  begin
+    FFallbackLink.Sender.UnRegisterChanges(FFallbackLink);
     if not (csDestroying in FHost.ComponentState) then Changed;
   end;
 end;

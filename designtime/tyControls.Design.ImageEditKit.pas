@@ -168,10 +168,13 @@ begin
     { A control without a list of its own takes its parent's (a tab sheet, a tool window). A
       glyph button HAS one, but a tool bar lends its list to the buttons on it, so an empty
       one means "the bar's". Any other control's empty list means no list: an image on a tool
-      bar does not show the bar's icons. }
+      bar does not show the bar's icons. A glyph button elsewhere draws from the list of the
+      action it is linked to (ActionImages). }
     if HasPublished(APersistent, 'Images') and not (APersistent is TTyGlyphButtonBase) then
       Exit;
     Result := ListOfHost(TControl(APersistent).Parent);
+    if (Result = nil) and (APersistent is TTyGlyphButtonBase) then
+      Result := TTyGlyphButtonBase(APersistent).ActionImages;
   except
     { An editor must never bring the IDE down: a getter that raises is "no list". }
     Result := nil;
