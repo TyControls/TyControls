@@ -431,7 +431,7 @@ end;
 
 procedure TTaskDialogTest.TestTheDetailsButtonShowsAndHidesExpandedText;
 var
-  h, w: Integer;
+  h, w, x: Integer;
 begin
   FDlg.OnExpanded := @Expanded;
   FDlg.Text := 'The update failed.';
@@ -461,6 +461,12 @@ begin
   AssertEquals('CollapseButtonCaption while expanded', 'Less', FForm.ExpandButton.Caption);
   FForm.ExpandButton.Click;
   AssertEquals('ExpandButtonCaption while collapsed', 'More', FForm.ExpandButton.Caption);
+  { The button is as wide as the longer of the two: the chevron stays put all the same. }
+  FDlg.CollapseButtonCaption := 'Hide everything there is to know about it';
+  Build;
+  x := FForm.ExpandButton.GlyphDrawRect.Left;
+  FForm.ExpandButton.Click;
+  AssertEquals('the chevron stays at the margin', x, FForm.ExpandButton.GlyphDrawRect.Left);
 end;
 
 procedure TTaskDialogTest.TestExpandedTextGoesUnderTheFooterWithExpandFooterArea;

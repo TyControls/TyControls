@@ -2193,6 +2193,7 @@ type
     property ImageName;
     property GlyphLayout;
     property Spacing;
+    property Margin;
     property ShowCaption;
     property Style;
     property Wrap;
@@ -6248,6 +6249,7 @@ type
     property CommandLinkHint;
     property GlyphLayout;
     property Spacing;
+    property Margin;
     property ShowCaption;
   end;
 
@@ -6335,6 +6337,7 @@ type
     property SelectedImageIndex;
     property GlyphLayout;
     property Spacing;
+    property Margin;
     property ShowCaption;
   end;
 
@@ -11114,6 +11117,7 @@ type
     property SelectedImageIndex;
     property GlyphLayout;
     property Spacing;
+    property Margin;
     property ShowCaption;
     property GroupIndex;
     property AllowAllUp;
@@ -12461,6 +12465,7 @@ type
     property ImageName;
     property GlyphLayout;
     property Spacing;
+    property Margin;
     property ShowCaption;
     property Style;
     property Grouped;

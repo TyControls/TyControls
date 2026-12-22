@@ -807,9 +807,10 @@ var
   Img: TBGRABitmap;
   cx: Integer;
 begin
-  // Baseline (ShowCaption = True): glyph-left anchor -> a 16px glyph at x 0..16
-  // (centre 8) with the caption drawn to its right.
+  // Baseline (ShowCaption = True), the glyph held at its edge (Margin = 0): a 16px glyph at
+  // x 0..16 (centre 8) with the caption drawn to its right.
   B := MakeButton(True, 'MMMM');
+  B.Margin := 0;
   B.Images := FColl;
   B.ImageName := 'ico';
   Img := RenderButton(B);

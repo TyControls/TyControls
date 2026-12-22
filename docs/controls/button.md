@@ -28,7 +28,7 @@ uses tyControls.Button;
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `Caption` | `string` | `''` | 按钮显示文字，居中绘制 |
-| `Alignment` | `TAlignment` | `taCenter` | **（API parity 新增）** 标题在按钮内的水平对齐，以前硬编码为 `taCenter`。`taLeftJustify` 用于纵向导航栏 / ribbon 文件菜单那种图标与文字沿左缘对齐的排布。对应 LCL 的 `TCustomSpeedButton.Alignment`（`buttons.pp:414`，同名同型同默认值）。带图标的按钮把它应用在**图标之外剩下的那块**标题矩形上，所以图标不动、只有文字移动。 |
+| `Alignment` | `TAlignment` | `taCenter` | **（API parity 新增）** 标题在按钮内的水平对齐，以前硬编码为 `taCenter`。`taLeftJustify` 用于纵向导航栏 / ribbon 文件菜单那种图标与文字沿左缘对齐的排布。对应 LCL 的 `TCustomSpeedButton.Alignment`（`buttons.pp:414`，同名同型同默认值）。带图标的按钮，图标和旁边的标题一起移动（4.0 起；以前图标不动、只有文字移动，`Margin = 0` 可以回到那样，见 [glyphbuttons.md](glyphbuttons.md#图标和标题的位置40-起)）。 |
 | `ShowAccelChar` | `Boolean` | `True` | **（API parity 新增）** 是否把标题里的 `&` 当作 Alt 助记符标记（标记本身不画，下一个字符加下划线）。关掉之后 `&` 作为**普通字符**原样画出，并且该按钮不再响应 Alt+字母——为的是 `AT&T`、`Save & Close` 或任何来自数据的标题，以前它们会静默丢掉那个字符并平白多出一个助记符。对应 LCL 的 `TCustomSpeedButton.ShowAccelChar`（`buttons.pp:431`）。宽度测量跟着这个开关走，因此 `AutoSize` 不会为一个没画出来的字符留位置。 |
 | `Default` | `Boolean` | `False` | **（API parity 新增）** 为 `True` 时在宿主窗体上按 Enter 触发本按钮的 `Click`（注册到窗体 `DefaultControl`）；流式载入后在 `Loaded` 中重新注册（设置时 Parent 尚未就绪的情形）。 |
 | `Cancel` | `Boolean` | `False` | **（API parity 新增）** 为 `True` 时在宿主窗体上按 Esc 触发本按钮的 `Click`（注册到窗体 `CancelControl`）；同样在 `Loaded` 中重新注册。 |

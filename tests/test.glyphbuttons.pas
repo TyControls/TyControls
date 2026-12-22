@@ -4,7 +4,7 @@ interface
 uses
   Classes, SysUtils, Types, TypInfo, fpcunit, testregistry, Forms, Controls, Graphics,
   BGRABitmap, BGRABitmapTypes,
-  tyControls.Base, tyControls.Types, tyControls.Button, tyControls.IconFont,
+  tyControls.Base, tyControls.Types, tyControls.Painter, tyControls.Button, tyControls.IconFont,
   tyControls.ImageCollection,
   tyControls.GlyphButtons, tyControls.Controller, tyControls.ToolBar,
   tyControls.BuiltinThemes;
@@ -21,6 +21,8 @@ type
     procedure CallMeasure(APPI: Integer; out AW, AH: Integer);
     // The per-state glyph-source seam, as the base answers it.
     function CallGlyphSource(AStates: TTyStateSet): TTyGlyphSource;
+    // Where the glyph and the caption go in the button's present size.
+    procedure CallLayout(out ABox, AGlyph, ACaption: TRect);
   end;
 
   { A subclass that USES the seam, which is the only way to show it is a seam at all: it
@@ -82,6 +84,12 @@ type
     procedure CallMeasure(APPI: Integer; out AW, AH: Integer);
   end;
 
+  { A container whose buttons keep their glyphs in line. }
+  TColumnPanel = class(TCustomControl, ITyGlyphColumnHost)
+  public
+    function HostLinesUpGlyphs(AFor: TControl): Boolean;
+  end;
+
   TSpeedButtonAccess = class(TTySpeedButton)
   public
     procedure CallPreferred(out AW, AH: Integer);
@@ -113,6 +121,37 @@ type
     procedure TestContainerSharesTheWidthWithItsCaption;
     procedure TestContainerGlyphSetsTheWidthFloor;
     procedure TestPreferredHeightStaysZero;
+  end;
+
+  { Where a glyph and its caption go in a button wider than the two of them: together, placed
+    by Alignment -- or with a Margin, the glyph that far from its edge and the caption in the
+    rest. }
+  TGlyphCaptionPlaceTest = class(TTestCase)
+  private
+    FForm: TForm;
+    function NewButton(AWidth: Integer): TGlyphButtonAccess;
+    procedure CheckTogether(const AWhat: string; B: TGlyphButtonAccess;
+      ALeftSpace, ARightSpace: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestCentredTogether;
+    procedure TestAlignmentMovesBoth;
+    procedure TestTheGlyphOnTheRight;
+    procedure TestRightToLeft;
+    procedure TestAGlyphAloneIsCentred;
+    procedure TestAButtonAsWideAsItsContent;
+    procedure TestOnARetinaScreenTheCaptionHasRoomForItsText;
+    procedure TestAContainerKeepsTheGlyphsInLine;
+    procedure TestACaptionTooLongKeepsTheRest;
+    procedure TestMarginHoldsTheGlyphAtItsEdge;
+    procedure TestMarginIsPartOfTheSize;
+    procedure TestMarginOfAStackedGlyph;
+    procedure TestAStackedGlyphStaysAtItsEdge;
+    procedure TestAWrappedCaptionIsCentredWithTheGlyph;
+    procedure TestThePaintPutsThemTogether;
+    procedure TestMarginIsPublishedAndSaved;
   end;
 
   { SIZE FLOOR (Constraints.Min*). A hand-set Height and the theme's --control-height are
@@ -209,6 +248,19 @@ begin
   MeasureCaption(APPI, AW, AH);
 end;
 
+procedure TGlyphButtonAccess.CallLayout(out ABox, AGlyph, ACaption: TRect);
+var
+  ink, bar: TRect;
+begin
+  ABox := PaintContentBox(96, CurrentStyle);
+  LayoutContent(ABox, 96, IsRightToLeft, AGlyph, ink, ACaption, bar);
+end;
+
+function TColumnPanel.HostLinesUpGlyphs(AFor: TControl): Boolean;
+begin
+  Result := AFor is TTyGlyphButtonBase;
+end;
+
 procedure TContainerButtonAccess.CallPreferred(out AW, AH: Integer);
 begin
   AW := 0; AH := 0;
@@ -224,6 +276,413 @@ procedure TSpeedButtonAccess.CallPreferred(out AW, AH: Integer);
 begin
   AW := 0; AH := 0;
   CalculatePreferredSize(AW, AH, True);
+end;
+
+{ ---- TGlyphCaptionPlaceTest ---- }
+
+procedure TGlyphCaptionPlaceTest.SetUp;
+begin
+  FForm := TForm.CreateNew(nil);
+end;
+
+procedure TGlyphCaptionPlaceTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+function TGlyphCaptionPlaceTest.NewButton(AWidth: Integer): TGlyphButtonAccess;
+begin
+  Result := TGlyphButtonAccess.Create(FForm);
+  Result.Parent := FForm;
+  Result.Font.PixelsPerInch := 96;
+  Result.GlyphKind := tgArrowLeft;
+  Result.GlyphSize := 16;
+  Result.Spacing := 6;
+  Result.Caption := 'Save';
+  Result.SetBounds(0, 0, AWidth, 30);
+end;
+
+{ The glyph and the caption 6 px apart, with ALeftSpace / ARightSpace px of the content box left
+  over beside them (-1: as much as on the other side, give or take the odd pixel). }
+procedure TGlyphCaptionPlaceTest.CheckTogether(const AWhat: string; B: TGlyphButtonAccess;
+  ALeftSpace, ARightSpace: Integer);
+var
+  box, g, c, l, r: TRect;
+  tw, th: Integer;
+begin
+  B.CallLayout(box, g, c);
+  B.CallMeasure(96, tw, th);
+  if g.Left < c.Left then begin l := g; r := c; end else begin l := c; r := g; end;
+  AssertEquals(AWhat + ': the glyph is 16 px', 16, g.Right - g.Left);
+  AssertEquals(AWhat + ': the caption has the width of its text', tw, c.Right - c.Left);
+  AssertEquals(AWhat + ': the gap between them', 6, r.Left - l.Right);
+  if ALeftSpace >= 0 then
+    AssertEquals(AWhat + ': on the left', ALeftSpace, l.Left - box.Left);
+  if ARightSpace >= 0 then
+    AssertEquals(AWhat + ': on the right', ARightSpace, box.Right - r.Right);
+  if (ALeftSpace < 0) and (ARightSpace < 0) then
+    AssertTrue(Format('%s: in the middle (%d left, %d right)',
+      [AWhat, l.Left - box.Left, box.Right - r.Right]),
+      Abs((l.Left - box.Left) - (box.Right - r.Right)) <= 1);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestCentredTogether;
+begin
+  CheckTogether('300 px', NewButton(300), -1, -1);
+  CheckTogether('301 px', NewButton(301), -1, -1);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestAlignmentMovesBoth;
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+begin
+  b := NewButton(300);
+  b.Alignment := taRightJustify;
+  CheckTogether('right', b, -1, 0);
+  { On the left the caption keeps the rest of the box: the text starts at its left either way. }
+  b.Alignment := taLeftJustify;
+  b.CallLayout(box, g, c);
+  AssertEquals('the glyph at the left', box.Left, g.Left);
+  AssertEquals('the caption after it', g.Right + 6, c.Left);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestTheGlyphOnTheRight;
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+begin
+  b := NewButton(300);
+  b.GlyphLayout := glRight;
+  CheckTogether('centred', b, -1, -1);
+  b.CallLayout(box, g, c);
+  AssertTrue('the glyph after the caption', g.Left > c.Left);
+  b.Alignment := taLeftJustify;
+  CheckTogether('left', b, 0, -1);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestRightToLeft;
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+begin
+  b := NewButton(300);
+  b.BiDiMode := bdRightToLeft;
+  CheckTogether('centred', b, -1, -1);
+  b.CallLayout(box, g, c);
+  AssertTrue('the glyph on the side the text starts at', g.Left > c.Left);
+  b.Alignment := taRightJustify;   // reads as the left one
+  CheckTogether('at the end', b, 0, -1);
+  b.Alignment := taLeftJustify;
+  b.CallLayout(box, g, c);
+  AssertEquals('at the start, which is the right', box.Right, g.Right);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestAGlyphAloneIsCentred;
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+begin
+  b := NewButton(120);
+  b.Caption := '';
+  b.CallLayout(box, g, c);
+  AssertTrue(Format('in the middle (%d left, %d right)', [g.Left - box.Left, box.Right - g.Right]),
+    Abs((g.Left - box.Left) - (box.Right - g.Right)) <= 1);
+  b.Alignment := taLeftJustify;
+  b.CallLayout(box, g, c);
+  AssertEquals('at the left when told so', box.Left, g.Left);
+end;
+
+{ The size AutoSize asks for: nothing to spare, so nothing moves and nothing is cut off. }
+procedure TGlyphCaptionPlaceTest.TestAButtonAsWideAsItsContent;
+const
+  PPIS: array[0..3] of Integer = (96, 120, 144, 168);
+var
+  b: TGlyphButtonAccess;
+  w, h, tw, th, i: Integer;
+  box, g, c, ink, bar: TRect;
+begin
+  b := NewButton(300);
+  b.CallPreferred(w, h);
+  b.Constraints.MinWidth := 0;
+  b.Width := w;
+  CheckTogether('fitted', b, 0, 0);
+  for i := 0 to High(PPIS) do
+  begin
+    b := NewButton(500);
+    b.Font.PixelsPerInch := PPIS[i];
+    b.CallPreferred(w, h);
+    b.Constraints.MinWidth := 0;
+    b.Width := w;
+    box := b.PaintContentBox(PPIS[i], b.CurrentStyle);
+    b.LayoutContent(box, PPIS[i], False, g, ink, c, bar);
+    b.CallMeasure(PPIS[i], tw, th);
+    AssertTrue(Format('at %d: room for the text (%d of %d)', [PPIS[i], c.Right - c.Left, tw]),
+      c.Right - c.Left >= tw);
+    AssertTrue(Format('at %d: inside the button', [PPIS[i]]),
+      (g.Left >= box.Left) and (c.Right <= box.Right));
+  end;
+end;
+
+{ A Retina window: the text is drawn at twice the size into the caption's rect twice as large,
+  and at that size it can be wider than twice the width measured at one. }
+procedure TGlyphCaptionPlaceTest.TestOnARetinaScreenTheCaptionHasRoomForItsText;
+const
+  CAPS: array[0..15] of string = ('Save', 'Open', 'New', 'Print', 'Compose', 'Reply', 'Search',
+    'Send', 'Details', 'Add friends', 'New event', 'Cancel', 'Follow', 'Queue album', 'Illicit',
+    'Fill it in with willing letters');
+  FONTS: array[0..1] of string = ('Segoe UI', 'Arial');
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+  i, k, size, need, pw, ph: Integer;
+  s: TTyStyleSet;
+begin
+  TyForceDeviceScaleForTest(2, False);
+  try
+    for k := 0 to High(FONTS) do
+      for size := 9 to 13 do
+        for i := 0 to High(CAPS) do
+        begin
+          b := NewButton(400);
+          b.StyleOverride := Format('font-family: %s; font-size: %d;', [FONTS[k], size]);
+          b.Caption := CAPS[i];
+          s := b.CurrentStyle;
+          AssertEquals('setup: the font', FONTS[k], s.FontName);
+          need := TyMeasureRenderedTextWidth(CAPS[i], s.FontName, s.FontSize, s.FontWeight, 192);
+          b.CallLayout(box, g, c);
+          AssertTrue(Format('%s %d "%s": %d px for %d', [FONTS[k], size, CAPS[i],
+            2 * (c.Right - c.Left), need]), 2 * (c.Right - c.Left) >= need);
+          { The same width is what AutoSize asks for. }
+          b.CallPreferred(pw, ph);
+          AssertTrue(Format('%s %d "%s": the width asked for', [FONTS[k], size, CAPS[i]]),
+            2 * (pw - (b.Width - (box.Right - box.Left)) - 16 - 6) >= need);
+          b.WordWrap := True;
+          b.CallLayout(box, g, c);
+          AssertTrue(Format('%s %d "%s": in lines', [FONTS[k], size, CAPS[i]]),
+            2 * (c.Right - c.Left) >= need);
+          b.Free;
+        end;
+  finally
+    TyForceDeviceScaleForTest(0, False);
+  end;
+end;
+
+{ A list of buttons under each other, all as wide as the widest: their icons stand in line at the
+  edge, not each beside its own caption. The flyout of TTyToolBarEx says so to its tools. }
+procedure TGlyphCaptionPlaceTest.TestAContainerKeepsTheGlyphsInLine;
+var
+  col: TColumnPanel;
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+begin
+  col := TColumnPanel.Create(FForm);
+  col.Parent := FForm;
+  b := NewButton(300);
+  b.Parent := col;
+  b.CallLayout(box, g, c);
+  AssertEquals('at the edge', box.Left, g.Left);
+  AssertEquals('the caption has the rest', box.Right, c.Right);
+  b.Parent := FForm;
+  CheckTogether('off it again', b, -1, -1);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestACaptionTooLongKeepsTheRest;
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+begin
+  b := NewButton(300);
+  b.StyleOverride := 'font-size: 9;';
+  b.Caption := StringOfChar('W', 100);
+  b.Constraints.MinWidth := 0;
+  b.Width := 300;
+  b.CallLayout(box, g, c);
+  AssertEquals('the glyph at the edge', box.Left, g.Left);
+  AssertEquals('the caption after it', g.Right + 6, c.Left);
+  AssertEquals('to the other edge', box.Right, c.Right);
+end;
+
+{ Margin = 0 is what every version before 4.0 did. }
+procedure TGlyphCaptionPlaceTest.TestMarginHoldsTheGlyphAtItsEdge;
+var
+  b: TGlyphButtonAccess;
+  box, g, c, eg, ec: TRect;
+begin
+  b := NewButton(300);
+  b.Margin := 0;
+  b.CallLayout(box, g, c);
+  TyGlyphButtonSplit(box, 16, 6, glLeft, eg, ec);
+  AssertTrue('0: the glyph at the edge', EqualRect(eg, g));
+  AssertTrue('0: the caption has the rest', EqualRect(ec, c));
+  b.Margin := 10;
+  b.CallLayout(box, g, c);
+  AssertEquals('10: from the left', box.Left + 10, g.Left);
+  AssertEquals('10: the caption after it', g.Right + 6, c.Left);
+  AssertEquals('10: and as far from the right', box.Right - 10, c.Right);
+  b.GlyphLayout := glRight;
+  b.CallLayout(box, g, c);
+  AssertEquals('on the right: from the right', box.Right - 10, g.Right);
+  AssertEquals('on the right: the caption', box.Left + 10, c.Left);
+  b.Margin := -5;
+  AssertEquals('there is one "none"', -1, b.Margin);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestMarginIsPartOfTheSize;
+var
+  b: TGlyphButtonAccess;
+  w0, w, h: Integer;
+begin
+  b := NewButton(300);
+  b.CallPreferred(w0, h);
+  b.Margin := 0;
+  b.CallPreferred(w, h);
+  AssertEquals('0 costs nothing', w0, w);
+  b.Margin := 10;
+  b.CallPreferred(w, h);
+  AssertEquals('10 on both sides', w0 + 20, w);
+  { A caption that wraps has that much less width for its lines, so it needs more of them. }
+  b.WordWrap := True;
+  b.Caption := 'Save the document and all that belongs to it';
+  b.Width := 200;
+  b.Margin := 0;
+  b.CallPreferred(w, h);
+  w0 := h;
+  b.Margin := 40;
+  b.CallPreferred(w, h);
+  AssertTrue(Format('the height of the lines (%d, without a margin %d)', [h, w0]), h > w0);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestMarginOfAStackedGlyph;
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+  h0, w: Integer;
+begin
+  b := NewButton(120);
+  b.GlyphLayout := glTop;
+  h0 := b.Constraints.MinHeight;
+  b.Margin := 8;
+  AssertEquals('part of the height', h0 + 16, b.Constraints.MinHeight);
+  b.Height := 100;
+  b.CallLayout(box, g, c);
+  AssertEquals('from the top', box.Top + 8, g.Top);
+  AssertEquals('the caption to as far from the bottom', box.Bottom - 8, c.Bottom);
+  b.GlyphSize := 0;   // as tall as what is left
+  b.CallLayout(box, g, c);
+  AssertEquals('an automatic glyph too', box.Top + 8, g.Top);
+  AssertEquals('and its caption', box.Bottom - 8, c.Bottom);
+  { The width asked for is that glyph's, not the one of a button without a margin. }
+  b.Caption := 'i';
+  b.CallLayout(box, g, c);
+  b.CallPreferred(w, h0);
+  AssertEquals('the width of the glyph drawn', g.Right - g.Left,
+    w - (b.Width - (box.Right - box.Left)));
+end;
+
+{ A row of tiles, one with a caption of two lines: their icons stay in line. }
+procedure TGlyphCaptionPlaceTest.TestAStackedGlyphStaysAtItsEdge;
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+begin
+  b := NewButton(120);
+  b.GlyphLayout := glTop;
+  b.Height := 100;
+  b.CallLayout(box, g, c);
+  AssertEquals('on top', box.Top, g.Top);
+  AssertEquals('the caption in the rest', box.Bottom, c.Bottom);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestAWrappedCaptionIsCentredWithTheGlyph;
+var
+  b: TGlyphButtonAccess;
+  box, g, c: TRect;
+begin
+  b := NewButton(300);
+  b.WordWrap := True;
+  b.Height := 60;
+  b.CallLayout(box, g, c);
+  AssertEquals('the gap', 6, c.Left - g.Right);
+  AssertTrue(Format('in the middle (%d left, %d right)', [g.Left - box.Left, box.Right - c.Right]),
+    Abs((g.Left - box.Left) - (box.Right - c.Right)) <= 2);
+  AssertTrue('with room beside them', g.Left - box.Left > 60);
+  b.Caption := 'Save the document and everything that belongs to it, wherever it is kept';
+  b.CallLayout(box, g, c);
+  AssertTrue('lines that fill the width start after the glyph at the edge',
+    g.Left - box.Left < 60);
+  AssertTrue('and stay inside', c.Right <= box.Right);
+end;
+
+{ What is painted, not what is computed: the ink of the glyph and of the caption side by side in
+  the middle of a wide button. }
+procedure TGlyphCaptionPlaceTest.TestThePaintPutsThemTogether;
+var
+  b: TGlyphButtonAccess;
+  bmp: TBitmap;
+  shot: TBGRABitmap;
+  x, y, first, last, hole, blank: Integer;
+  ink: Boolean;
+  px: TBGRAPixel;
+begin
+  b := NewButton(300);
+  b.StyleOverride := 'background: #FFFFFF; color: #000000; border-color: #FFFFFF;';
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(300, 30);
+    bmp.Canvas.Brush.Color := clWhite;
+    bmp.Canvas.FillRect(0, 0, 300, 30);
+    b.RenderTo(bmp.Canvas, Rect(0, 0, 300, 30), 96);
+    shot := TBGRABitmap.Create(bmp);
+    try
+      first := -1; last := -1; hole := 0; blank := 0;
+      for x := 4 to 295 do
+      begin
+        ink := False;
+        for y := 4 to 25 do
+        begin
+          px := shot.GetPixel(x, y);
+          if (px.red < 160) and (px.green < 160) and (px.blue < 160) then ink := True;
+        end;
+        if ink then
+        begin
+          if first < 0 then first := x else if blank > hole then hole := blank;
+          last := x;
+          blank := 0;
+        end
+        else if first >= 0 then
+          Inc(blank);
+      end;
+    finally
+      shot.Free;
+    end;
+  finally
+    bmp.Free;
+  end;
+  AssertTrue('something is painted', first >= 0);
+  AssertTrue(Format('no wide hole between them (%d px)', [hole]), hole <= 16);
+  AssertTrue(Format('in the middle (%d .. %d)', [first, last]), Abs((first + last) - 299) <= 12);
+end;
+
+procedure TGlyphCaptionPlaceTest.TestMarginIsPublishedAndSaved;
+
+  procedure Check(AButton: TTyGlyphButtonBase);
+  begin
+    try
+      AssertTrue(AButton.ClassName + ' publishes Margin', IsPublishedProp(AButton, 'Margin'));
+      AssertEquals(AButton.ClassName + ': -1 is not saved', -1,
+        GetPropInfo(AButton, 'Margin')^.Default);
+      AssertEquals(AButton.ClassName + ' starts with it', -1, AButton.Margin);
+    finally
+      AButton.Free;
+    end;
+  end;
+
+begin
+  Check(TTyGlyphButton.Create(nil));
+  Check(TTyGlyphContainerButton.Create(nil));
+  Check(TTySpeedButton.Create(nil));
+  Check(TTyToolButton.Create(nil));
 end;
 
 { ---- TGlyphButtonTest ---- }
@@ -1572,6 +2031,7 @@ end;
 
 initialization
   RegisterTest(TGlyphButtonTest);
+  RegisterTest(TGlyphCaptionPlaceTest);
   RegisterTest(TGlyphButtonFloorTest);
   RegisterTest(TSpeedButtonTest);
   RegisterTest(TTileDensityTest);

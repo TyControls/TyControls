@@ -56,6 +56,7 @@ uses tyControls.IconFont, tyControls.GlyphButtons;
 | `ImageIndex` | `Integer` | `-1` | 同一个图标的**序号**写法。列表有名字时，写序号就是查出那个位置的名字存进 `ImageName`，读回来是名字现在的位置；列表没有名字（LCL `TImageList`）时序号本身就是图标。还没有列表时写下的序号会先记着，等列表到了（按钮自己的，或工具条借来的）再兑现；列表在了但还没有这个位置的名字（比如 `AutoFill` 的列表，它的图片集在窗体里排在后面，读到序号时列表还是空的），也先按序号画，列表一有名字就换成名字，再保存窗体写的就是名字。`-1` 清掉图标。只有名字装不下这个选择时才写进 `.lfm`。关联的 `Action` 的 `ImageIndex` 会传过来，规则和 LCL 的 `TToolButton` 有出入（见下文）。 |
 | `GlyphLayout` | `TTyGlyphLayout` | `glLeft` | 字形相对标题的朝向（见下表）。**以前是 protected**——想要非默认朝向必须继承一个子类；现在设计器里直接选。`TTyGlyphContainerButton` 重新声明为 `default glTop`（与它构造函数一致，免得每个 `.lfm` 都写一行）。 |
 | `Spacing` | `Integer` | `-1` | 字形与标题之间的间距，单位**逻辑像素**。`-1`（默认）= 交给主题令牌 `--glyph-button-gap`；`>= 0` = 本控件用这个字面像素值。 |
+| `Margin` | `Integer` | `-1` | 4.0 起。图标离边多远，单位**逻辑像素**，名字和默认值同 LCL / VCL 的 `TBitBtn`、`TSpeedButton`。`-1`（默认）= 图标和旁边的标题作为一个整体，按 `Alignment` 居中、靠左或靠右；`>= 0` = 图标固定在离边这么远的地方，标题在其余空间里按 `Alignment` 对齐。见[图标和标题的位置](#图标和标题的位置40-起)。 |
 | `HotImageName` / `HotImageIndex` | `string` / `Integer` | `''` / `-1` | 4.0 起。鼠标停在按钮上时画的图（`Images` 里的一项）。名字、序号的规则和 `ImageName` / `ImageIndex` 一样：名字是真正记住的状态，序号是它的另一种写法，没有列表时写下的序号先记着。LCL `TBitBtn` / `TSpeedButton`、VCL 都叫这个名字。见[按状态换图](#按状态换图40-起)。 |
 | `PressedImageName` / `PressedImageIndex` | `string` / `Integer` | `''` / `-1` | 4.0 起。按住按钮时画的图。 |
 | `DisabledImageName` / `DisabledImageIndex` | `string` / `Integer` | `''` / `-1` | 4.0 起。按钮禁用时画的图，原样画，不再变淡、变灰。 |
@@ -82,6 +83,24 @@ uses tyControls.IconFont, tyControls.GlyphButtons;
 | `glBottom` | 图标在标题**下**方 | 标题在上、图标在下的瓷砖 |
 
 > `glRight` / `glBottom` 是**追加**在枚举末尾的，`glLeft` / `glTop` 的序数没变——已有的 `.lfm` 读回来仍是原来那个成员。
+
+#### 图标和标题的位置（4.0 起）
+
+按钮比内容宽时，多出来的空间放在哪里，由 `Margin` 和 `Alignment` 决定（图标在标题左侧或右侧时）：
+
+| `Margin` | `Alignment` | 效果 |
+|----------|-------------|------|
+| `-1`（默认） | `taCenter`（默认） | 图标和标题挨着，一起居中 |
+| `-1` | `taLeftJustify` | 图标和标题挨着，一起靠左（导航栏常用） |
+| `-1` | `taRightJustify` | 图标和标题挨着，一起靠右 |
+| `0` 或以上 | `taCenter` | 图标贴着自己那一边，标题在剩下的空间里居中。`Margin = 0` 就是 3.x 的样子 |
+| `0` 或以上 | `taLeftJustify` | 图标贴着自己那一边，标题紧跟在后面 |
+
+- 图标和标题挨着时，中间的距离是 `Spacing`（或主题令牌 `--glyph-button-gap`）。
+- `Margin` 从主题内边距以内算起，标题离另一边也留出同样的距离；`AutoSize` 会把这两份算进去。LCL 是从按钮的边缘算起。
+- 图标在标题上方或下方时，`-1` 表示图标贴着自己那一边，标题在其余空间里：一排磁贴的图标才能对齐，不受标题行数影响。`>= 0` 时离边再远这么多。
+- `TTyToolBarEx` 的溢出面板里，图标总是贴边，上下对齐。自己写的容器想要同样的效果，实现 `ITyGlyphColumnHost`。
+- 只有图标、没有标题文字的按钮，图标按 `Alignment` 放（默认居中）。`ShowCaption = False` 的按钮，图标总是居中。
 
 > **`Spacing` 与 LCL 的分歧。** LCL 的 `TCustomSpeedButton.Spacing`（`buttons.pp:433`，`default 4`）把 `-1`
 > 解释为"把图标 + 标题整体居中"，这里 `-1` 解释为"**主题说了算**"（`--glyph-button-gap`）。移植过来的按钮
@@ -187,7 +206,7 @@ SaveBtn.DisabledImageName := 'save-off';
 2. `TTyGlyphButtonBase.DrawContent`：
    - 若 `IconFont = nil`、`GlyphName` 为空或内容区退化 → 直接 `inherited DrawContent`（居中标题，即普通按钮）。**这几条提前返回在 `ShowCaption` 之前，正是"没有图标的按钮永远不会被藏掉标题"的实现所在。**
    - 否则算出字形像素大小（显式 `GlyphSize` 优先，否则按布局自动适配），再按 `ShowCaption` 分两路切内容矩形：
-     - `True`（默认）→ 纯函数 **`TyGlyphButtonSplit`** 切成 **字形矩形 + 标题矩形**（中间的间隔：`Spacing >= 0` 时用它，否则用主题令牌 `--glyph-button-gap`）；
+     - `True`（默认）→ 纯函数 **`TyGlyphButtonSplit`** 切成 **字形矩形 + 标题矩形**（中间的间隔：`Spacing >= 0` 时用它，否则用主题令牌 `--glyph-button-gap`）；`Margin = -1` 且图标在标题左侧或右侧时，两个矩形再一起移到 `Alignment` 指定的位置，标题矩形缩到文字的宽度；
      - `False` → 纯函数 **`TyGlyphButtonIconOnlyRect`** 给出两轴居中的字形矩形，标题矩形为空。
    - 取图：`GlyphKind` 设了就画画笔自带的矢量字形；否则列表里有这个按钮的图像（`Images` + `ImageName`/`ImageIndex`）就画图像，走和列表类控件同一条路（`tyControls.ImageDraw`，按图层的设备像素现画）；再否则 `IconFont.RenderGlyph(GlyphName, px, color)`。位图居中合成进字形矩形后释放。
    - 图像的颜色由**列表**说了算，按钮不再自作主张：图片集里的图保持自己的颜色，图标字体的字形（以及列表说要跟宿主颜色走的项）用"墨色"画——`GlyphColor` 设了就是它，否则是当前状态的 `TextColor`。按钮禁用时，图像按列表类控件画禁用行的办法变淡（`TyGhostedAlpha`）；用墨色画的字形不再变淡，因为禁用状态的 `TextColor` 已经是淡的。
@@ -353,7 +372,9 @@ Img.Caption := '保存';
 
 按钮关联了 `Action` 的，留意上面"关联 Action 时的图标"：4.0 的按钮会接 Action 的 `ImageIndex`，还会用 `ActionList.Images`（3.x 都不接）。只有自己什么都不画的按钮才接，画着字形或已有图像的按钮不受影响；如果某个只有标题的按钮打开后多了一个图标，那是 Action 的 `ImageIndex` 给的——把 Action 的 `ImageIndex` 设成 `-1`，或者给按钮另指定图标。
 
-有一处画面会变：3.x 的按钮**总是**把图片集里的图按标题颜色整片染色，4.0 由列表决定——图片集里的图保持自己的颜色。如果你的图标是单色蒙版、原本靠染色跟着主题（深色主题下变白），请在那个列表上打开 `TintImages`，图片集里的图就当蒙版用、按按钮的墨色（`GlyphColor`，或标题颜色）画，和以前一样。
+较宽的按钮排法变了：图标和标题现在挨着、一起居中，3.x 是图标贴边、标题在剩下的空间里居中。想要原来的样子，把 `Margin` 设成 `0`。
+
+图片集的颜色也会变：3.x 的按钮**总是**把图片集里的图按标题颜色整片染色，4.0 由列表决定——图片集里的图保持自己的颜色。如果你的图标是单色蒙版、原本靠染色跟着主题（深色主题下变白），请在那个列表上打开 `TintImages`，图片集里的图就当蒙版用、按按钮的墨色（`GlyphColor`，或标题颜色）画，和以前一样。
 
 ---
 

@@ -532,6 +532,7 @@ type
     property ImageName;
     property GlyphLayout;
     property Spacing;
+    property Margin;
     property ShowCaption;
     property Style;
     property Grouped;

@@ -1044,6 +1044,8 @@ begin
       FExpandButton.Parent := Self;
       FExpandButton.StyleClass := 'ghost';
       FExpandButton.GlyphKind := tgChevronDown;   { up while expanded (Arrange) }
+      { As wide as the longer of its two captions: the chevron stays where it is. }
+      FExpandButton.Alignment := taLeftJustify;
       FExpandButton.OnClick := @ExpandClick;
     end;
     if (tfShowMarqueeProgressBar in d.FFlags) or (tfShowProgressBar in d.FFlags) then

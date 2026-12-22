@@ -394,6 +394,7 @@ begin
   try
     UseIcon(B);
     B.Caption := 'Ab';
+    B.Margin := 0;   // the glyph at its edge of the button
     B.ShowColorBar := True;
     B.ColorBarColor := BarRed;
     CheckBarUnderGlyph('left to right', B, 90, 34);
@@ -836,6 +837,7 @@ begin
       UseIcon(B);
       B.Caption := 'Ab';
       B.GlyphLayout := lay;
+      B.Margin := 0;   // -1 moves the glyph beside its caption, away from its edge
       B.SetBounds(0, 0, 90, 64);
       box := Rect(6, 4, B.Width - 6, B.Height - 4);   // the theme's padding
       TyGlyphButtonSplit(box, 16, 6, lay, g, c);

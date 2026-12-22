@@ -131,6 +131,7 @@ type
     procedure AToolJoiningLaterTakesTheDisplay;
     procedure AToolTakenOffATextOnlyBarShowsItsIconAgain;
     procedure AToolInTheOverflowFlyoutStaysTextOnly;
+    procedure ToolsInTheOverflowFlyoutHaveTheirIconsInLine;
     procedure TheOverflowChevronKeepsItsIcon;
     procedure UnderTextOnlyTheBarsIconSizeAsksNoHeight;
     procedure TheHintFollowsTheDisplay;
@@ -1711,6 +1712,31 @@ begin
   end;
 end;
 
+{ The flyout gives its tools one width. Each icon beside its own caption, the icons of the list
+  would stand at a different place in every row. }
+procedure TToolbarDisplayTest.ToolsInTheOverflowFlyoutHaveTheirIconsInLine;
+var
+  ex: TTyToolBarEx;
+  a, b: TTyToolButton;
+begin
+  ex := NewEx(700);
+  ex.ShowCaptions := True;
+  ex.List := True;
+  a := AddTool('Go', True, ex);
+  b := AddTool('Something longer', True, ex);
+  a.Parent := TExCrack(ex).EnsureFlyout;   // what opening the flyout does to an overflowed tool
+  b.Parent := a.Parent;
+  try
+    a.SetBounds(0, 0, 220, 28);
+    b.SetBounds(0, 30, 220, 28);
+    AssertFalse('setup: an icon is drawn', IsRectEmpty(a.GlyphDrawRect));
+    AssertEquals('one under the other', b.GlyphDrawRect.Left, a.GlyphDrawRect.Left);
+  finally
+    a.Parent := ex;
+    b.Parent := ex;
+  end;
+end;
+
 procedure TToolbarDisplayTest.TheOverflowChevronKeepsItsIcon;
 var
   ex: TTyToolBarEx;
@@ -2096,8 +2122,9 @@ begin
   AssertEquals('at its neighbour''s height in the row', IconBox(a).Top, IconBox(hidden).Top);
 end;
 
-{ The split of #238 is for stacked buttons. Beside its caption an icon stays at the side the
-  caption starts at, and is not centred as on an icon-only button. }
+{ The split of #238 is for stacked buttons. Beside its caption an icon is not centred as on an
+  icon-only button: it goes with the caption (#650), or with a Margin stays at the side the
+  caption starts at. }
 procedure TToolbarDisplayTest.BesideItsCaptionAnIconStaysAtTheStart;
 var
   t: TTyToolButton;
@@ -2108,6 +2135,10 @@ begin
   t.SetBounds(0, 0, 200, 30);
   box := IconBox(t);
   AssertFalse('setup: an icon is drawn', IsRectEmpty(box));
+  AssertTrue(Format('left of the middle, with room for the caption (%s)', [BoxText(box)]),
+    box.Right < 100);
+  t.Margin := 0;
+  box := IconBox(t);
   AssertTrue(Format('in the first quarter of the button (%s)', [BoxText(box)]), box.Right < 50);
 end;
 

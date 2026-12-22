@@ -89,6 +89,9 @@ type
       WithThemeSpace: Boolean); override;
     { The caption's drawn size in DEVICE px at APPI, mnemonic markers removed. }
     procedure MeasureCaption(APPI: Integer; out AWidth, AHeight: Integer);
+    { The width of the caption wrapped at AWidthPx: its longest line's, with the 2 px that keep a
+      rounding from breaking the lines anew when they are wrapped again in that width. }
+    function WrappedCaptionWidth(APPI, AWidthPx: Integer): Integer;
     { The string this button actually DRAWS, and the 1-based index of its mnemonic (0 = none).
       The single place ShowAccelChar is honoured, so measuring and painting can never
       disagree about whether an '&' is a marker or a character. Descendants that draw a
@@ -262,8 +265,8 @@ type
       menu needs, where icon and label must line up down the left edge. LCL's self-drawn
       button spells it the same way (TCustomSpeedButton.Alignment, buttons.pp:414, also
       default taCenter).
-      A glyph button applies this to the caption in the rect LEFT OVER beside the glyph, so
-      the glyph stays anchored and only the text moves. }
+      A glyph button moves the glyph and the caption beside it together. With a Margin the
+      glyph stays at its edge and only the caption moves, in the rect left over beside it. }
     property Alignment: TAlignment read FAlignment write SetAlignment default taCenter;
     { On by default: '&' in the caption marks the next character as the Alt accelerator and
       is not drawn. Turn it OFF for a caption that legitimately contains an ampersand --
@@ -1407,24 +1410,20 @@ begin
   end;
 end;
 
-procedure TTyCustomButton.MeasureCaption(APPI: Integer; out AWidth, AHeight: Integer);
+{ The size AText is drawn at in S, a line per authored break, device px at APPI. AScale is how
+  many pixels of the window one such px covers (2 on a Retina Mac). }
+procedure MeasureDrawnText(const AText: string; const S: TTyStyleSet; AFontSize, APPI,
+  ALineHeight, AScale: Integer; out AWidth, AHeight: Integer);
 var
-  S: TTyStyleSet;
-  Meas: TBitmap;
-  disp: string;
-  mp, rw: Integer;
+  rw: Integer;
 begin
-  S := CurrentStyle;
-  // Measure the string DrawContent will draw: with ShowAccelChar on the '&' markers are
-  // not drawn and must not be measured, with it off they are both.
-  ResolveCaptionText(disp, mp);
   { Measure the BLOCK, not one line: a caption may carry authored breaks
     (Caption := '你好' + #13#10 + '世界'), and DrawContent now renders them, so the size floor
     has to cover every line or the second one is what gets clipped. TyMeasureTextBlock is the
     shared measurement the label uses too, so the two can never disagree; for a caption with
     no break it returns exactly the single line this used to compute by hand. }
-  TyMeasureTextBlock(disp, S.FontName, ResolveFontSize(S), S.FontWeight, APPI,
-    0, TyLineHeight(ActiveController), AWidth, AHeight);
+  TyMeasureTextBlock(AText, S.FontName, AFontSize, S.FontWeight, APPI, 0, ALineHeight,
+    AWidth, AHeight);
   { ...and then ask the RENDERER, because the renderer is the one that decides whether the
     caption fits. TyMeasureTextBlock measures on an LCL canvas; DrawTextLine ellipsises
     against TBGRABitmap.TextSize, and the two round differently -- one pixel was enough to
@@ -1433,10 +1432,53 @@ begin
     a button is never sized smaller than the text it is about to draw. It cannot shrink any
     existing button (Max never lowers AWidth) and it costs one font-metrics call on a size
     floor, not on a paint. }
-  rw := TyMeasureRenderedTextWidth(disp, S.FontName, ResolveFontSize(S), S.FontWeight, APPI);
+  rw := TyMeasureRenderedTextWidth(AText, S.FontName, AFontSize, S.FontWeight, APPI);
   if rw > AWidth then AWidth := rw;
+  { On a Retina window the text is drawn at AScale times the size, and hinted there: that width
+    can be more than AScale times this one. }
+  if AScale > 1 then
+  begin
+    rw := (TyMeasureRenderedTextWidth(AText, S.FontName, AFontSize, S.FontWeight, APPI * AScale)
+      + AScale - 1) div AScale;
+    if rw > AWidth then AWidth := rw;
+  end;
   if AWidth < 0 then AWidth := 0;
   if AHeight < 1 then AHeight := 1;
+end;
+
+procedure TTyCustomButton.MeasureCaption(APPI: Integer; out AWidth, AHeight: Integer);
+var
+  S: TTyStyleSet;
+  disp: string;
+  mp: Integer;
+begin
+  S := CurrentStyle;
+  // Measure the string DrawContent will draw: with ShowAccelChar on the '&' markers are
+  // not drawn and must not be measured, with it off they are both.
+  ResolveCaptionText(disp, mp);
+  MeasureDrawnText(disp, S, ResolveFontSize(S), APPI, TyLineHeight(ActiveController),
+    TyCanvasDeviceScale(Canvas).Scale, AWidth, AHeight);
+end;
+
+function TTyCustomButton.WrappedCaptionWidth(APPI, AWidthPx: Integer): Integer;
+var
+  S: TTyStyleSet;
+  disp: string;
+  mp, lh, h: Integer;
+  lines: TStringList;
+begin
+  S := CurrentStyle;
+  ResolveCaptionText(disp, mp);
+  lines := TStringList.Create;
+  try
+    ButtonTextLines(disp, S.FontName, ResolveFontSize(S), S.FontWeight, APPI, AWidthPx,
+      TyLineHeight(ActiveController), True, lines, lh);
+    MeasureDrawnText(TrimRight(lines.Text), S, ResolveFontSize(S), APPI,
+      TyLineHeight(ActiveController), TyCanvasDeviceScale(Canvas).Scale, Result, h);
+  finally
+    lines.Free;
+  end;
+  Inc(Result, MulDiv(2, APPI, 96));
 end;
 
 procedure TTyCustomButton.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
