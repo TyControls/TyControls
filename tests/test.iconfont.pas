@@ -2,7 +2,8 @@ unit test.iconfont;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, fpcunit, testregistry, LazUTF8, tyControls.IconFont;
+  Classes, SysUtils, Types, Forms, fpcunit, testregistry, LazUTF8, BGRABitmap, BGRABitmapTypes,
+  tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.IconFont;
 
 type
   TIconFontTest = class(TTestCase)
@@ -30,6 +31,17 @@ type
     procedure ResolverSuppliesNamesNotInTheMap;
     procedure OwnMapBeatsTheResolver;
     procedure ResolverRegistrationIsIdempotentAndRemovable;
+    { #627: a glyph is drawn by the system once, then from its mask. }
+    procedure AMaskGivesThePixelsTheTextCallDraws;
+    procedure TheSecondRenderDrawsNoText;
+    procedure SizeFamilyAndGlyphAreEachTheirOwn;
+    procedure WhatIsHandedOutIsTheCallersOwn;
+    procedure AChangeOfTheFontsDropsTheMasks;
+    procedure AChangeOfTheThemeDoesNot;
+    procedure AThemesGlyphTokenComesFromTheMaskToo;
+    procedure NothingToDrawIsAnEmptySquare;
+    procedure TheMasksKeptAreLimited;
+    procedure OffTheMainThreadItIsDrawn;
   end;
 
   { An object with a method to hand to AddHandlerOnChange, so the multicast list has something
@@ -41,6 +53,299 @@ type
   end;
 
 implementation
+
+var
+  WidgetSetReady: Boolean = False;
+
+{ see test.virtualimagelist.iconfont: without a widgetset a named font draws nothing }
+procedure NeedWidgetSet;
+begin
+  if WidgetSetReady then Exit;
+  Forms.Application.Initialize;
+  WidgetSetReady := True;
+end;
+
+{ what RenderGlyph did before it kept anything }
+function DrawnByText(const AFamily, AText: string; ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+var
+  sz: TSize;
+begin
+  Result := TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent);
+  Result.FontName := AFamily;
+  Result.FontHeight := ASizePx;
+  Result.FontQuality := fqFineAntialiasing;
+  Result.FontStyle := [];
+  sz := Result.TextSize(AText);
+  Result.TextOut((ASizePx - sz.cx) div 2, (ASizePx - sz.cy) div 2, AText, TyColorToBGRA(AColor));
+end;
+
+function Differ(A, B: TBGRABitmap): Integer;
+var
+  x, y: Integer;
+begin
+  Result := 0;
+  if (A.Width <> B.Width) or (A.Height <> B.Height) then Exit(-1);
+  for y := 0 to A.Height - 1 do
+    for x := 0 to A.Width - 1 do
+      if PLongWord(A.ScanLine[y] + x)^ <> PLongWord(B.ScanLine[y] + x)^ then Inc(Result);
+end;
+
+function NewFont(const AFamily: string = 'Arial'): TTyIconFont;
+begin
+  Result := TTyIconFont.Create(nil);
+  Result.FontFamily := AFamily;
+  Result.MapGlyph('w', Ord('W'));
+  Result.MapGlyph('g', Ord('g'));
+end;
+
+procedure TIconFontTest.AMaskGivesThePixelsTheTextCallDraws;
+const
+  cSizes: array[0..4] of Integer = (12, 16, 24, 32, 57);
+  cColours: array[0..4] of TTyColor = ($FF000000, $FF2060C0, $80FFFFFF, $38C01020, $01123456);
+var
+  f: TTyIconFont;
+  i, c, pass: Integer;
+  want, got: TBGRABitmap;
+begin
+  NeedWidgetSet;
+  f := NewFont;
+  try
+    for pass := 1 to 2 do
+      for i := 0 to High(cSizes) do
+        for c := 0 to High(cColours) do
+        begin
+          want := DrawnByText('Arial', 'g', cSizes[i], cColours[c]);
+          got := f.RenderGlyph('g', cSizes[i], cColours[c]);
+          try
+            AssertEquals(Format('pass %d, %d px, colour %d: pixels that differ', [pass, cSizes[i], c]), 0,
+              Differ(want, got));
+          finally
+            want.Free;
+            got.Free;
+          end;
+        end;
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TIconFontTest.TheSecondRenderDrawsNoText;
+var
+  f: TTyIconFont;
+  drawn: Integer;
+begin
+  NeedWidgetSet;
+  TyInvalidateTextMeasureCache;
+  f := NewFont;
+  try
+    drawn := TyGlyphsDrawn;
+    f.RenderGlyph('w', 20, $FF000000).Free;
+    AssertEquals('drawn', drawn + 1, TyGlyphsDrawn);
+    f.RenderGlyph('w', 20, $FF000000).Free;
+    f.RenderGlyph('w', 20, $FFFF0000).Free;      { the colour only fills the mask in }
+    f.RenderCodepoint(Ord('W'), 20, $FF00FF00).Free;
+    AssertEquals('and not again', drawn + 1, TyGlyphsDrawn);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TIconFontTest.SizeFamilyAndGlyphAreEachTheirOwn;
+var
+  f, other: TTyIconFont;
+  drawn: Integer;
+  a, b: TBGRABitmap;
+begin
+  NeedWidgetSet;
+  TyInvalidateTextMeasureCache;
+  { two names of one length: the length alone does not tell them apart }
+  f := NewFont('Verdana');
+  other := NewFont('Georgia');
+  try
+    drawn := TyGlyphsDrawn;
+    a := f.RenderGlyph('w', 20, $FF000000);
+    f.RenderGlyph('w', 21, $FF000000).Free;
+    f.RenderGlyph('g', 20, $FF000000).Free;
+    f.RenderGlyph('w', 20, $80000000).Free;
+    b := other.RenderGlyph('w', 20, $FF000000);
+    try
+      AssertEquals('five pictures', drawn + 5, TyGlyphsDrawn);
+      AssertTrue('of two faces', Differ(a, b) > 0);
+    finally
+      a.Free;
+      b.Free;
+    end;
+  finally
+    f.Free;
+    other.Free;
+  end;
+end;
+
+procedure TIconFontTest.WhatIsHandedOutIsTheCallersOwn;
+var
+  f: TTyIconFont;
+  a, b, want: TBGRABitmap;
+begin
+  NeedWidgetSet;
+  f := NewFont;
+  want := DrawnByText('Arial', 'W', 20, $FF000000);
+  try
+    a := f.RenderGlyph('w', 20, $FF000000);
+    a.Fill(BGRAWhite);
+    a.Free;
+    a := f.RenderGlyph('w', 20, $FF000000);
+    a.Fill(BGRAWhite);
+    a.Free;
+    b := f.RenderGlyph('w', 20, $FF000000);
+    try
+      AssertEquals('nobody else''s ink', 0, Differ(want, b));
+    finally
+      b.Free;
+    end;
+  finally
+    want.Free;
+    f.Free;
+  end;
+end;
+
+procedure TIconFontTest.AChangeOfTheFontsDropsTheMasks;
+var
+  f: TTyIconFont;
+  drawn: Integer;
+begin
+  { a file registered under the family makes the same letters another picture }
+  NeedWidgetSet;
+  f := NewFont;
+  try
+    f.RenderGlyph('w', 20, $FF000000).Free;
+    drawn := TyGlyphsDrawn;
+    TyInvalidateTextMeasureCache;
+    f.RenderGlyph('w', 20, $FF000000).Free;
+    AssertEquals('drawn again', drawn + 1, TyGlyphsDrawn);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TIconFontTest.AChangeOfTheThemeDoesNot;
+var
+  f: TTyIconFont;
+  c: TTyStyleController;
+  drawn: Integer;
+begin
+  { a program sets a theme several times before its first form shows }
+  NeedWidgetSet;
+  f := NewFont;
+  c := TTyStyleController.Create(nil);
+  try
+    f.RenderGlyph('w', 20, $FF000000).Free;
+    drawn := TyGlyphsDrawn;
+    c.StyleOverride := ':root { --accent: #ff0000; }';
+    f.RenderGlyph('w', 20, $FF000000).Free;
+    AssertEquals('the mask stands', drawn, TyGlyphsDrawn);
+  finally
+    c.Free;
+    f.Free;
+  end;
+end;
+
+procedure TIconFontTest.AThemesGlyphTokenComesFromTheMaskToo;
+var
+  a, want: TBGRABitmap;
+  drawn: Integer;
+begin
+  NeedWidgetSet;
+  a := TyRenderGlyphToken('"Arial" "\57"', 18, $FF000000);
+  AssertTrue('the token parses', a <> nil);
+  a.Free;
+  drawn := TyGlyphsDrawn;
+  a := TyRenderGlyphToken('"Arial" "\57"', 18, $FF0000FF);
+  want := DrawnByText('Arial', 'W', 18, $FF0000FF);
+  try
+    AssertEquals('drawn', drawn, TyGlyphsDrawn);
+    AssertEquals('pixels that differ', 0, Differ(want, a));
+  finally
+    a.Free;
+    want.Free;
+  end;
+end;
+
+procedure TIconFontTest.NothingToDrawIsAnEmptySquare;
+var
+  f: TTyIconFont;
+  a: TBGRABitmap;
+  drawn: Integer;
+begin
+  NeedWidgetSet;
+  f := NewFont;
+  try
+    drawn := TyGlyphsDrawn;
+    a := f.RenderGlyph('no such glyph', 20, $FF000000);
+    AssertTrue('empty', a.Empty and (a.Width = 20) and (a.Height = 20));
+    a.Free;
+    a := f.RenderCodepoint(0, 0, $FF000000);
+    AssertTrue('one pixel at least', a.Empty and (a.Width = 1) and (a.Height = 1));
+    a.Free;
+    AssertEquals('and no text call', drawn, TyGlyphsDrawn);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TIconFontTest.TheMasksKeptAreLimited;
+var
+  f: TTyIconFont;
+  i: Integer;
+begin
+  { 512 x 512 is a quarter of a megabyte: forty of them are over the limit }
+  NeedWidgetSet;
+  f := NewFont;
+  try
+    TyInvalidateTextMeasureCache;
+    for i := 1 to 40 do f.RenderGlyph('w', 512 + i, $FF000000).Free;
+    AssertTrue(Format('%d kept', [TyGlyphMasksKept]), (TyGlyphMasksKept > 0) and (TyGlyphMasksKept < 32));
+  finally
+    f.Free;
+  end;
+end;
+
+type
+  TGlyphThread = class(TThread)
+  public
+    Font: TTyIconFont;
+    Got: TBGRABitmap;
+    procedure Execute; override;
+  end;
+
+procedure TGlyphThread.Execute;
+begin
+  Got := Font.RenderGlyph('nothing', 9, $FF000000);
+  Got.Free;
+  Got := nil;
+end;
+
+procedure TIconFontTest.OffTheMainThreadItIsDrawn;
+var
+  t: TGlyphThread;
+  kept: Integer;
+begin
+  { the kept masks are the main thread's: a thread leaves them alone }
+  NeedWidgetSet;
+  t := TGlyphThread.Create(True);
+  t.Font := NewFont;
+  try
+    t.Font.MapGlyph('nothing', Ord(' '));
+    t.Font.HasGlyph('nothing');
+    kept := TyGlyphMasksKept;
+    t.Start;
+    t.WaitFor;
+    AssertEquals('masks', kept, TyGlyphMasksKept);
+    AssertTrue('it ran', (t.FatalException = nil) and (t.Got = nil));
+  finally
+    t.Font.Free;
+    t.Free;
+  end;
+end;
 
 procedure TIconFontTest.ParseBareHex;
 begin

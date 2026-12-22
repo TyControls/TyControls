@@ -691,7 +691,12 @@ function TyMeasureRenderedTextWidth(const AText, AFontName: string;
   TTyIconFont.LoadFontFile / UnloadFontFile (tyControls.IconFont.pas:240) is the library's
   own instance of this and does NOT yet call it -- see the plan's §2f follow-up. Also
   exposed so an application that loads fonts by its own route has a supported way to say so. }
-procedure TyInvalidateTextMeasureCache;
+procedure TyInvalidateTextMeasureCache; overload;
+{ The controller's call on a theme change, AFontsAsWell = False: the memo is dropped, the fonts are
+  what they were, and what was rendered from them (an icon's mask, TTyIconFont) still holds. }
+procedure TyInvalidateTextMeasureCache(AFontsAsWell: Boolean); overload;
+{ How many of those calls said that the process's fonts had changed. }
+function TyFontsGeneration: Cardinal;
 { Memo counters, for the A/B in the plan and for the tests that pin the invalidation
   wiring (an entry count of 0 right after a theme switch is what proves the hook fired --
   a value assertion alone cannot tell "dropped and recomputed" from "never cached").
@@ -830,6 +835,7 @@ var
   GRenderCache: TStringList = nil;   // sorted; Objects[] hold a plain Integer width
   GMeasHits: Int64 = 0;
   GMeasMisses: Int64 = 0;
+  GFontsGeneration: Cardinal = 0;
 
 function TyTextMeasureCacheList(var AList: TStringList): TStringList;
 begin
@@ -859,9 +865,15 @@ begin
 end;
 
 procedure TyInvalidateTextMeasureCache;
+begin
+  TyInvalidateTextMeasureCache(True);
+end;
+
+procedure TyInvalidateTextMeasureCache(AFontsAsWell: Boolean);
 var
   i: Integer;
 begin
+  if AFontsAsWell then Inc(GFontsGeneration);
   if GBlockCache <> nil then
   begin
     for i := 0 to GBlockCache.Count - 1 do
@@ -879,6 +891,11 @@ begin
   AEntries := 0;
   if GBlockCache <> nil then Inc(AEntries, GBlockCache.Count);
   if GRenderCache <> nil then Inc(AEntries, GRenderCache.Count);
+end;
+
+function TyFontsGeneration: Cardinal;
+begin
+  Result := GFontsGeneration;
 end;
 
 procedure TyResetTextMeasureCacheStats;

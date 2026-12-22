@@ -693,7 +693,7 @@ begin
     to text measurement cannot go stale merely because nobody remembered to extend the
     key -- and TyTextMeasureCacheDropsOnThemeChange pins the wiring, not the value, since
     a value assertion cannot tell "dropped and recomputed" from "never cached". }
-  TyInvalidateTextMeasureCache;
+  TyInvalidateTextMeasureCache(False);
   { #635. Every container takes the new theme as a reason to lay its children out again, and LCL
     answers each with a pass over the whole window. Held for the length of the broadcast, they
     come to one pass. }
