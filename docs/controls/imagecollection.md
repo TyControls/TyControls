@@ -169,7 +169,7 @@ Coll.Images.Count;                     // -> 3(三张母版)
 | `DisabledOpacity` | `Byte` | `96` | 禁用的控件画这个列表的图时保留多少 alpha(0–255)。默认 96 就是库里一直用的变淡程度(`TyGhostedAlpha`);VCL 的默认是 125。`255` 不变淡。 |
 | `DisabledSuffix` | `string` | `''` | 成对的禁用图。设成比如 `_Disabled` 后,禁用的控件画 `save` 这一项时,集合(或图标字体)里有 `save_Disabled` 就画它,原样画,不再变淡变灰。默认空,不配对。 |
 | `DefaultSize` | `Integer` | `16` | 默认项边长(**逻辑**像素),供不传尺寸的消费方使用。 |
-| `MultiResolution` | `Boolean` | `True` | 除基础尺寸外,再预先画 1.5x、2x、3x 三个尺寸给 LCL 原生控件用。见 [批量添加](#批量添加)。 |
+| `MultiResolution` | `Boolean` | `True` | LCL 原生控件按 DPI 来取别的尺寸时,按那个尺寸画一份给它;关掉后只有基础尺寸,别的尺寸由 LCL 拉伸。见 [批量添加](#批量添加)。 |
 
 ### 方法
 
@@ -338,6 +338,8 @@ Icons.Names.Text := TyIconHouse + LineEnding + TyIconSearch;
 
 光栅图同样处理,先把图片加进集合,再写 `Names`。`AddBitmap` 和 `AddPicture` 只存图,耗时在列表画图这一步。
 
+4.0 起,列表填名字时只画基础尺寸。别的尺寸等 LCL 原生控件第一次按 DPI 来取(`ResolutionForPPI`、`DrawForPPI`、`ReferenceForPPI`),或者代码读 `Icons.Resolution[宽度]` 时再画,画过就留着。3.x 每个图标一次画好 1x、1.5x、2x、3x 四份。下表说的都是基础尺寸。
+
 | 操作 | 会画哪些图标 |
 |------|------|
 | 在 `Names` 末尾添加 | 只画新增的 |
@@ -350,7 +352,12 @@ Icons.Names.Text := TyIconHouse + LineEnding + TyIconSearch;
 
 所以这些属性要在填名字之前设好,否则整个列表会多画一遍。往集合里成批加图、改图时,用集合的 `BeginUpdate` / `EndUpdate` 包起来,列表只更新一次。
 
-只给 Ty 控件用时,可以在填名字之前设 `MultiResolution := False`,只画基础尺寸,快很多。Ty 控件绘制时按需渲染,用不到另外 3 个尺寸。列表要给 LCL 原生控件用时保持默认,否则高 DPI 下图标会被拉伸。
+Ty 控件绘制时按需渲染,用不到这些备好的尺寸。`MultiResolution` 保持默认就好:没人来取的尺寸不会画,关掉它也省不了时间。
+
+有两处要留意,都只在代码把列表当 `TCustomImageList` 用时才碰得到:
+
+- 用 `TCustomImageList` 变量直接读 `Resolution[宽度]`,拿到的是基础尺寸拉伸出来的图,除非那个尺寸已经有人按 DPI 取过。改用 `TTyVirtualImageList` 变量读,或者用 `ResolutionForPPI`。
+- `OnGetWidthForPPI` 要通过 `TTyVirtualImageList` 变量来赋值。通过 `TCustomImageList` 变量赋值会顶掉列表自己的监听,其他尺寸就一直是拉伸的。
 
 **3.0.4 及更早版本:** 每次改 `Names` 都会重画全部图标,循环 `Names.Add` 的耗时随图标数量平方增长,100 个 Lucide 图标要接近一分钟。在这些版本上一定要用上面的写法。
 

@@ -1112,8 +1112,11 @@ function TyMeasureRenderedTextWidth(const AText, AFontName: string;
   measurement taken before that is wrong by exactly the difference between the two faces.
   TTyIconFont.LoadFontFile / UnloadFontFile (tyControls.IconFont.pas:240) is the library's
   own instance of this and does NOT yet call it -- see the plan's §2f follow-up. Also
-  exposed so an application that loads fonts by its own route has a supported way to say so. }
-procedure TyInvalidateTextMeasureCache;
+  exposed so an application that loads fonts by its own route has a supported way to say so.
+
+  AFontsAsWell = False is the controller's call on a theme change: the memo is dropped, the fonts
+  are what they were, and what was rendered from them (an icon's mask, TTyIconFont) still holds. }
+procedure TyInvalidateTextMeasureCache(AFontsAsWell: Boolean = True);
 { Memo counters, for the A/B in the plan and for the tests that pin the invalidation
   wiring (an entry count of 0 right after a theme switch is what proves the hook fired --
   a value assertion alone cannot tell "dropped and recomputed" from "never cached").
@@ -1124,6 +1127,8 @@ procedure TyResetTextMeasureCacheStats;
   whose entries come out of drawn or measured text (a chart's traced label outlines)
   drops them when this moves -- the same staleness rule, without a hook list. }
 function TyTextMeasureGeneration: Cardinal;
+{ How many of those calls said that the process's fonts had changed. }
+function TyFontsGeneration: Cardinal;
 
 { The prefix the ellipsis fitter uses when it has narrowed the text to ACharCount CHARACTERS.
   A named function purely so the invariant is testable: the version this replaced shortened by
@@ -1390,6 +1395,7 @@ var
   GWrapCache: TStringList = nil;     // sorted; Objects[] OWN TTyTextWrapResult (#616)
   GMeasHits: Int64 = 0;
   GMeasGeneration: Cardinal = 0;
+  GFontsGeneration: Cardinal = 0;
   GMeasMisses: Int64 = 0;
 
 function TyTextMeasureCacheList(var AList: TStringList): TStringList;
@@ -1421,11 +1427,12 @@ end;
 
 procedure TyGdiTextDropKept; forward;
 
-procedure TyInvalidateTextMeasureCache;
+procedure TyInvalidateTextMeasureCache(AFontsAsWell: Boolean);
 var
   i: Integer;
 begin
   Inc(GMeasGeneration);
+  if AFontsAsWell then Inc(GFontsGeneration);
   if GBlockCache <> nil then
   begin
     for i := 0 to GBlockCache.Count - 1 do
@@ -1464,6 +1471,11 @@ end;
 function TyTextMeasureGeneration: Cardinal;
 begin
   Result := GMeasGeneration;
+end;
+
+function TyFontsGeneration: Cardinal;
+begin
+  Result := GFontsGeneration;
 end;
 
 procedure TyResetTextMeasureCacheStats;

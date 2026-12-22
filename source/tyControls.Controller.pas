@@ -703,7 +703,7 @@ begin
     to text measurement cannot go stale merely because nobody remembered to extend the
     key -- and TyTextMeasureCacheDropsOnThemeChange pins the wiring, not the value, since
     a value assertion cannot tell "dropped and recomputed" from "never cached". }
-  TyInvalidateTextMeasureCache;
+  TyInvalidateTextMeasureCache(False);
   { Reading a style during Invalidate can discover a moved native container.
     Its whole subtree may leave this list in the same call. }
   for i := FControls.Count - 1 downto 0 do

@@ -302,11 +302,16 @@ function TyParseGlyphToken(const AToken: string; out AFamily: string; out ACodep
   registered font). Returns nil when the token does not parse; otherwise a bitmap (possibly
   blank when the family/codepoint yields no ink). Uses a process-wide per-family font cache. }
 function TyRenderGlyphToken(const AToken: string; ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+{ FOR THE TESTS: glyphs drawn by the system's text calls rather than from a kept mask, and the
+  masks kept. }
+var
+  TyGlyphsDrawn: Integer = 0;
+function TyGlyphMasksKept: Integer;
 
 implementation
 
 uses
-  LazUTF8
+  LazUTF8, Generics.Collections
   {$IFDEF LCLQt5}, qt5{$ENDIF}
   {$IFDEF LCLQt6}, qt6{$ENDIF}
   {$IFDEF LCLCocoa}, MacOSAll{$ENDIF}
@@ -985,42 +990,144 @@ begin
   Result := UnicodeToUTF8(cp);
 end;
 
-function TTyCustomIconFont.RenderGlyph(const AName: string; ASizePx: Integer;
-  AColor: TTyColor): TBGRABitmap;
+{ ---- a glyph, rendered once (#627) --------------------------------------------------------
+
+  An icon is drawn four or six times its size and scaled down, which takes the system three or
+  four measurements and a drawing of a glyph a hundred pixels tall: milliseconds, for sixteen
+  pixels. A TTyCharImage paid that at every paint, a theme's check mark at every paint of every
+  check box, and an image list for every icon at every size.
+
+  What comes out is a mask -- the colour only fills it in -- so the mask is kept, by family,
+  size, glyph and the colour's alpha (which BGRA rounds into the coverage), and a bitmap made
+  from it is the bitmap the text call would have drawn, pixel for pixel. The masks go when the
+  process's fonts change (TyInvalidateTextMeasureCache) and when there are too many of them.
+  Main thread only, like the painter's own caches; elsewhere each glyph is drawn. }
+
+type
+  TTyGlyphMask = class
+    Alpha: array of Byte;     { ASizePx rows of ASizePx }
+  end;
+
+const
+  cGlyphMasksMax = 4096;
+  cGlyphMaskBytesMax = 8 * 1024 * 1024;
+
 var
-  s: string;
+  GGlyphMasks: specialize TDictionary<string, TTyGlyphMask> = nil;
+  GGlyphMaskBytes: Int64 = 0;
+  GGlyphMaskFonts: Cardinal = 0;     { TyFontsGeneration when they were made }
+
+function TyGlyphMasksKept: Integer;
+begin
+  if GGlyphMasks = nil then Result := 0 else Result := GGlyphMasks.Count;
+end;
+
+procedure DropGlyphMasks;
+var
+  m: TTyGlyphMask;
+begin
+  if GGlyphMasks <> nil then
+  begin
+    for m in GGlyphMasks.Values do m.Free;
+    GGlyphMasks.Clear;
+  end;
+  GGlyphMaskBytes := 0;
+end;
+
+function DrawGlyphText(const AFamily, AText: string; ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+var
   sz: TSize;
 begin
-  if ASizePx < 1 then ASizePx := 1;
   Result := TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent);
-  s := GlyphText(AName);
-  if (s = '') or (FFontFamily = '') then Exit;
-  Result.FontName := FFontFamily;
+  Result.FontName := AFamily;
   Result.FontHeight := ASizePx;
   Result.FontQuality := fqFineAntialiasing;
   Result.FontStyle := [];
-  sz := Result.TextSize(s);
-  Result.TextOut((ASizePx - sz.cx) div 2, (ASizePx - sz.cy) div 2, s,
-    TyColorToBGRA(AColor));
+  sz := Result.TextSize(AText);
+  Result.TextOut((ASizePx - sz.cx) div 2, (ASizePx - sz.cy) div 2, AText, TyColorToBGRA(AColor));
+end;
+
+{ AText in AFamily centred in an ASizePx square, in AColor. The caller owns it. }
+function RenderGlyphText(const AFamily, AText: string; ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+var
+  key: string;
+  mask: TTyGlyphMask;
+  px: TBGRAPixel;
+  y, x: Integer;
+  p: PBGRAPixel;
+  a: PByte;
+begin
+  if (AText = '') or (AFamily = '') then
+    Exit(TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent));
+  if GetCurrentThreadId <> MainThreadID then
+    Exit(DrawGlyphText(AFamily, AText, ASizePx, AColor));
+  if GGlyphMaskFonts <> TyFontsGeneration then
+  begin
+    DropGlyphMasks;
+    GGlyphMaskFonts := TyFontsGeneration;
+  end;
+  px := TyColorToBGRA(AColor);
+  key := IntToStr(ASizePx) + ',' + IntToStr(px.alpha) + ',' + IntToStr(Length(AFamily)) + ','
+    + AFamily + AText;
+  mask := nil;
+  if (GGlyphMasks <> nil) and GGlyphMasks.TryGetValue(key, mask) then
+  begin
+    Result := TBGRABitmap.Create(ASizePx, ASizePx);
+    a := PByte(mask.Alpha);
+    for y := 0 to ASizePx - 1 do
+    begin
+      p := Result.ScanLine[y];
+      for x := 1 to ASizePx do
+      begin
+        if a^ <> 0 then
+        begin
+          px.alpha := a^;
+          p^ := px;
+        end;
+        Inc(p);
+        Inc(a);
+      end;
+    end;
+    Result.InvalidateBitmap;
+    Exit;
+  end;
+  Result := DrawGlyphText(AFamily, AText, ASizePx, AColor);
+  Inc(TyGlyphsDrawn);
+  mask := TTyGlyphMask.Create;
+  SetLength(mask.Alpha, ASizePx * ASizePx);
+  a := PByte(mask.Alpha);
+  for y := 0 to ASizePx - 1 do
+  begin
+    p := Result.ScanLine[y];
+    for x := 1 to ASizePx do
+    begin
+      a^ := p^.alpha;
+      Inc(p);
+      Inc(a);
+    end;
+  end;
+  if GGlyphMasks = nil then GGlyphMasks := specialize TDictionary<string, TTyGlyphMask>.Create;
+  if (GGlyphMasks.Count >= cGlyphMasksMax)
+    or (GGlyphMaskBytes + Length(mask.Alpha) > cGlyphMaskBytesMax) then DropGlyphMasks;
+  GGlyphMasks.Add(key, mask);
+  Inc(GGlyphMaskBytes, Length(mask.Alpha));
+end;
+
+function TTyCustomIconFont.RenderGlyph(const AName: string; ASizePx: Integer;
+  AColor: TTyColor): TBGRABitmap;
+begin
+  if ASizePx < 1 then ASizePx := 1;
+  Result := RenderGlyphText(FFontFamily, GlyphText(AName), ASizePx, AColor);
 end;
 
 function TTyCustomIconFont.RenderCodepoint(ACodepoint: Cardinal; ASizePx: Integer;
   AColor: TTyColor): TBGRABitmap;
 var
   s: string;
-  sz: TSize;
 begin
   if ASizePx < 1 then ASizePx := 1;
-  Result := TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent);
-  if (ACodepoint = 0) or (FFontFamily = '') then Exit;
-  s := UnicodeToUTF8(ACodepoint);
-  Result.FontName := FFontFamily;
-  Result.FontHeight := ASizePx;
-  Result.FontQuality := fqFineAntialiasing;
-  Result.FontStyle := [];
-  sz := Result.TextSize(s);
-  Result.TextOut((ASizePx - sz.cx) div 2, (ASizePx - sz.cy) div 2, s,
-    TyColorToBGRA(AColor));
+  if ACodepoint = 0 then s := '' else s := UnicodeToUTF8(ACodepoint);
+  Result := RenderGlyphText(FFontFamily, s, ASizePx, AColor);
 end;
 
 procedure TTyCustomIconFont.SetFontFile(const AValue: string);
@@ -1253,6 +1360,8 @@ end;
 
 finalization
   FreeGlyphFontCache;
+  DropGlyphMasks;
+  FreeAndNil(GGlyphMasks);
   { The pack keepers outlive every component on purpose -- this is where they end. }
   FreePacks;
   {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}

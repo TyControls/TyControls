@@ -468,6 +468,15 @@ type
     FBakedNames: array of string;
     FBakedStamp: Cardinal;        // the collection's ChangeStamp when the slots were baked
     FBakedFontVersion: Integer;   // the font's Version when the slots were baked
+    { The widths registered with LCL, the base first and then each one that has been asked for,
+      and how many slots of each hold the icon rendered at that size (#627). What is not
+      rendered yet in one of the others is LCL's stretched copy. }
+    FWidths: array of record
+      Width: Integer;
+      Baked: Integer;
+    end;
+    FSlotsRendered: Integer;
+    FOnWidthForPPI: TCustomImageListGetWidthForPPI;
     { Observers. This list had NO change notification of any kind, and its FNames was a bare
       TStringList with no OnChange -- so anything holding rendered copies of these icons (the
       LCL bridge is the first, but a cache in a control is the same shape) had no way to learn
@@ -514,8 +523,14 @@ type
       AColor: TTyColor): TBGRABitmap;
     { True when every baked slot is still what its name draws, and the names only grew at the end. }
     function BakedSlotsStillStand: Boolean;
-    { Render the names from AFrom on into new slots. }
+    { Render the names from AFrom on into new slots, at the base size. }
     procedure BakeSlots(AFrom: Integer);
+    { Render the slots of the registered width AWidth that are still LCL's copies, stretched
+      from the base size. }
+    procedure BakeWidth(AWidth: Integer);
+    procedure WidthAskedFor(Sender: TCustomImageList; AImageWidth, APPI: Integer;
+      var AResultWidth: Integer);
+    function GetBakedResolution(AImageWidth: Integer): TCustomImageListResolution;
     { Record what the slots now hold. AFrom: names before it are already recorded. }
     procedure NoteBaked(AFrom: Integer);
     { Which source owns AIndex: the collection when it HAS the name, else the icon font when
@@ -627,6 +642,21 @@ type
     { How many times the whole list has been rebuilt. Count cannot tell a rebuild from none. Names
       added at the end do not count: they render without touching the other slots. }
     property FillCount: Integer read FFillCount;
+    { How many icons have been rendered into baked slots, at whatever size. Diagnostics / tests. }
+    property SlotsRendered: Integer read FSlotsRendered;
+    { The baked slots AImageWidth wide, each icon rendered at exactly that size -- any size,
+      with MultiResolution; DefaultSize alone without it.
+
+      A size is rendered when it is first asked for (#627): a list fills with its base size
+      alone, and an LCL control on a monitor of another PPI asks by PPI (ResolutionForPPI,
+      DrawForPPI, ReferenceForPPI), which renders the size it is about to get. So does this
+      property. Read through a TCustomImageList variable, Resolution is LCL's own, and until
+      the size has been asked for in one of these ways it holds the base size stretched. }
+    property Resolution[AImageWidth: Integer]: TCustomImageListResolution read GetBakedResolution;
+    { LCL's event, which picks the width for a PPI. The list listens at LCL's own to know which
+      size is asked for, so it is assigned here: assigned through a TCustomImageList variable
+      it takes the list's place, and the other sizes stay stretched. }
+    property OnGetWidthForPPI: TCustomImageListGetWidthForPPI read FOnWidthForPPI write FOnWidthForPPI;
     { Subscribe to "something about this list changed": Names, Collection, IconFont,
       DefaultSize, GlyphColor, TintImages, or an edit inside the collection or the font that
       reached a baked slot. Remove in your destructor. A control normally uses LCL's
@@ -1771,6 +1801,7 @@ begin
   FMultiResolution := True;
   { Lets LCL pick a registered resolution per monitor instead of stretching the base one. }
   Scaled := True;
+  inherited OnGetWidthForPPI := @WidthAskedFor;
   FGlyphColor := TyGlyphColorDefault;   { the ink of whoever draws -- see the property's note }
   FGlyphCacheVersion := -1;
   FDisabledGrayscale := False;               { #421 }
@@ -2242,13 +2273,15 @@ begin
   { SetWidthHeight CLEARS the list. Harmless here and only here, because Refill calls this
     before it adds anything. }
   SetWidthHeight(w, w);
-  { The BASE WIDTH FIRST -- see the class comment. Count routes through GetResolution(FWidth)
-    and GetResolution creates a resolution for a width that is not registered, so a plain
-    bounds check would rescale every image in the list. }
-  if FMultiResolution then
-    RegisterResolutions([w, MulDiv(w, 3, 2), w * 2, w * 3])
-  else
-    RegisterResolutions([w]);
+  { The BASE WIDTH -- see the class comment. Count routes through GetResolution(FWidth) and
+    GetResolution creates a resolution for a width that is not registered, so a plain bounds
+    check would rescale every image in the list. No other width: one that LCL knows gets a copy
+    of every image added, scaled by LCL, and nobody may ever look at it (#627). BakeWidth
+    registers the others as they are asked for. }
+  RegisterResolutions([w]);
+  SetLength(FWidths, 1);
+  FWidths[0].Width := w;
+  FWidths[0].Baked := 0;
 end;
 
 procedure TTyCustomVirtualImageList.Loaded;
@@ -2373,41 +2406,76 @@ end;
 
 procedure TTyCustomVirtualImageList.BakeSlots(AFrom: Integer);
 var
-  widths: array of Integer;
-  i, k, w: Integer;
+  i: Integer;
   src: TBGRABitmap;
   bmp: TBitmap;
 begin
-  w := FBaseSize;
-  if w < 1 then w := 1;
-  if FMultiResolution then
-  begin
-    SetLength(widths, 4);
-    widths[0] := w; widths[1] := MulDiv(w, 3, 2); widths[2] := w * 2; widths[3] := w * 3;
-  end
-  else
-  begin
-    SetLength(widths, 1);
-    widths[0] := w;
-  end;
+  { The base size only (#627): rendering all four as a form loaded was a third of the start of
+    examples/modern/admin, for monitors that are not there. A width that has been asked for
+    before gets a stretched copy from AddSlice, which BakeWidth replaces the next time. }
   for i := AFrom to FNames.Count - 1 do
-    for k := 0 to High(widths) do
-    begin
-      { RenderIndex never returns nil and always returns the requested square, so a name that
-        resolves to nothing lands as a blank slot and index i stays index i. Several controls
-        here carry hand-written index constants; a fill that skipped a bad name would
-        renumber everything after it. }
-      src := RenderIndex(i, widths[k]);
-      try
-        bmp := src.Bitmap;    { owned by src -- not freed separately }
-        if k = 0 then
-          AddSlice(bmp, Rect(0, 0, bmp.Width, bmp.Height))
-        else
-          ReplaceSliceCentered(i, widths[k], bmp, False);
-      finally
-        src.Free;
-      end;
+  begin
+    { RenderIndex never returns nil and always returns the requested square, so a name that
+      resolves to nothing lands as a blank slot and index i stays index i. Several controls
+      here carry hand-written index constants; a fill that skipped a bad name would
+      renumber everything after it. }
+    src := RenderIndex(i, FWidths[0].Width);
+    try
+      bmp := src.Bitmap;    { owned by src -- not freed separately }
+      AddSlice(bmp, Rect(0, 0, bmp.Width, bmp.Height));
+    finally
+      src.Free;
     end;
+    Inc(FSlotsRendered);
+  end;
+  FWidths[0].Baked := FNames.Count;
+end;
+
+procedure TTyCustomVirtualImageList.BakeWidth(AWidth: Integer);
+var
+  i, k: Integer;
+  src: TBGRABitmap;
+begin
+  { Not in the middle of a fill, nor while the slots are not what the names say: the fill to
+    come starts from nothing. }
+  if FFilling or not FBakeValid or (AWidth <= 0) then Exit;
+  k := High(FWidths);
+  while (k >= 0) and (FWidths[k].Width <> AWidth) do Dec(k);
+  if k < 0 then
+  begin
+    if not FMultiResolution then Exit;   { LCL stretches the base size }
+    k := Length(FWidths);
+    SetLength(FWidths, k + 1);
+    FWidths[k].Width := AWidth;
+    FWidths[k].Baked := 0;
+  end;
+  if FWidths[k].Baked > High(FBakedNames) then Exit;
+  RegisterResolutions([AWidth]);
+  for i := FWidths[k].Baked to High(FBakedNames) do
+  begin
+    src := RenderIndex(i, AWidth);
+    try
+      { nobody is told: this runs inside the paint that asked, and to it nothing changed }
+      ReplaceSliceCentered(i, AWidth, src.Bitmap, False);
+    finally
+      src.Free;
+    end;
+    FWidths[k].Baked := i + 1;
+    Inc(FSlotsRendered);
+  end;
+end;
+
+procedure TTyCustomVirtualImageList.WidthAskedFor(Sender: TCustomImageList; AImageWidth,
+  APPI: Integer; var AResultWidth: Integer);
+begin
+  if Assigned(FOnWidthForPPI) then FOnWidthForPPI(Sender, AImageWidth, APPI, AResultWidth);
+  BakeWidth(AResultWidth);
+end;
+
+function TTyCustomVirtualImageList.GetBakedResolution(AImageWidth: Integer): TCustomImageListResolution;
+begin
+  BakeWidth(AImageWidth);
+  Result := inherited Resolution[AImageWidth];
 end;
 
 function TTyCustomVirtualImageList.NameOf(AIndex: Integer): string;

@@ -18,7 +18,7 @@ unit test.virtualimagelist.iconfont;
 interface
 
 uses
-  Classes, SysUtils, ImgList, fpcunit, testregistry,
+  Classes, SysUtils, ImgList, GraphType, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.IconFont, tyControls.ImageCollection;
 
@@ -54,6 +54,25 @@ type
     { #309: an icon font is never auto-filled. }
     procedure AutoFillNeverTakesTheFont;
     procedure LosingTheFontRebuildsOnTheNextAdd;
+    { #627: only the base size is rendered when the list fills. }
+    procedure AFillRendersTheBaseSizeOnly;
+    procedure ASizeAskedForByPPIIsRenderedThen;
+    procedure AndOnlyOnce;
+    procedure ANameAddedLaterIsRenderedThereToo;
+    procedure AnEditedFontIsRenderedAgainInEverySize;
+    procedure AskedByWidthItIsRenderedToo;
+    procedure TheApplicationsOwnWidthEventStillDecides;
+    procedure RenderingASizeTellsNobody;
+    procedure AnySizeAskedForIsRendered;
+    procedure ButNotWithoutMultiResolution;
+    procedure AnotherDefaultSizeHasItsOwnSizes;
+    procedure WithoutItsFontTheSlotsStayAsTheyAre;
+  private
+    FAskedWidth, FAskedPPI: Integer;
+    procedure WidthFor(Sender: TCustomImageList; AImageWidth, APPI: Integer; var AResultWidth: Integer);
+    procedure FillWith(const ANames: array of string);
+    { how many pixels of slot AIndex at AWidth differ from the icon rendered at that size }
+    function OffFrom(AIndex, AWidth: Integer; ARes: TCustomImageListResolution): Integer;
   end;
 
 implementation
@@ -369,6 +388,199 @@ end;
 procedure TVilIconFontTest.LinkFired(Sender: TObject);
 begin
   Inc(FLinkFired);
+end;
+
+procedure TVilIconFontTest.WidthFor(Sender: TCustomImageList; AImageWidth, APPI: Integer;
+  var AResultWidth: Integer);
+begin
+  FAskedWidth := AImageWidth;
+  FAskedPPI := APPI;
+  AResultWidth := 48;
+end;
+
+procedure TVilIconFontTest.FillWith(const ANames: array of string);
+var
+  i: Integer;
+begin
+  FList.IconFont := FFont;
+  FList.Names.BeginUpdate;
+  try
+    for i := 0 to High(ANames) do FList.Names.Add(ANames[i]);
+  finally
+    FList.Names.EndUpdate;
+  end;
+end;
+
+function TVilIconFontTest.OffFrom(AIndex, AWidth: Integer; ARes: TCustomImageListResolution): Integer;
+var
+  raw: TRawImage;
+  want: TBGRABitmap;
+  p: PByte;
+  x, y: Integer;
+begin
+  Result := 0;
+  AssertEquals('the resolution handed out', AWidth, ARes.Width);
+  ARes.GetRawImage(AIndex, raw);
+  want := FList.RenderIndex(AIndex, AWidth);
+  try
+    p := raw.Data;
+    for y := 0 to AWidth - 1 do
+      for x := 0 to AWidth - 1 do
+      begin
+        if Abs(Integer(p[3]) - want.GetPixel(x, y).alpha) > 1 then Inc(Result);
+        Inc(p, 4);
+      end;
+  finally
+    want.Free;
+  end;
+end;
+
+procedure TVilIconFontTest.AFillRendersTheBaseSizeOnly;
+var
+  before: Integer;
+begin
+  { a list of forty icons used to render a hundred and sixty as the form loaded, for monitors
+    that are not there }
+  before := FList.SlotsRendered;
+  FillWith(['glyph-a', 'shared', 'glyph-a']);
+  AssertEquals('one render a name', before + 3, FList.SlotsRendered);
+  AssertEquals('the slots are there', 3, FList.Count);
+  AssertEquals('of that size alone', 1, FList.ResolutionCount);
+  AssertEquals('and the base size is the icon', 0, OffFrom(0, 16, FList.Resolution[16]));
+end;
+
+procedure TVilIconFontTest.ASizeAskedForByPPIIsRenderedThen;
+var
+  asLcl: TCustomImageList;
+begin
+  { the way a stock LCL control gets at a size: through a TCustomImageList, by PPI }
+  FillWith(['glyph-a', 'shared']);
+  asLcl := FList;
+  AssertEquals('200%', 0, OffFrom(0, 32, asLcl.ResolutionForPPI[16, 192, 1].Resolution));
+  AssertEquals('the other icon as well', 0, OffFrom(1, 32, asLcl.ResolutionForPPI[16, 192, 1].Resolution));
+  AssertEquals('150%', 0, OffFrom(0, 24, asLcl.ResolutionForPPI[16, 144, 1].Resolution));
+  AssertEquals('300%', 0, OffFrom(0, 48, asLcl.ResolutionForPPI[16, 288, 1].Resolution));
+end;
+
+procedure TVilIconFontTest.AndOnlyOnce;
+var
+  before, i: Integer;
+begin
+  FillWith(['glyph-a', 'shared']);
+  before := FList.SlotsRendered;
+  for i := 1 to 5 do FList.ResolutionForPPI[16, 192, 1];
+  AssertEquals('two icons at one more size', before + 2, FList.SlotsRendered);
+  AssertEquals('which LCL has now', 2, FList.ResolutionCount);
+  for i := 1 to 5 do FList.ResolutionForPPI[16, 96, 1];
+  AssertEquals('the base size was there', before + 2, FList.SlotsRendered);
+end;
+
+procedure TVilIconFontTest.ANameAddedLaterIsRenderedThereToo;
+var
+  before: Integer;
+begin
+  FillWith(['glyph-a']);
+  FList.ResolutionForPPI[16, 192, 1];
+  before := FList.SlotsRendered;
+  FList.Names.Add('shared');
+  AssertEquals('its base size', before + 1, FList.SlotsRendered);
+  AssertEquals('and the icon', 0, OffFrom(1, 32, FList.ResolutionForPPI[16, 192, 1].Resolution));
+  AssertEquals('that one icon', before + 2, FList.SlotsRendered);
+end;
+
+procedure TVilIconFontTest.AnEditedFontIsRenderedAgainInEverySize;
+begin
+  FillWith(['glyph-a']);
+  FList.ResolutionForPPI[16, 192, 1];
+  FFont.MapGlyph('glyph-a', Ord('M'));
+  AssertEquals('the base size', 0, OffFrom(0, 16, FList.ResolutionForPPI[16, 96, 1].Resolution));
+  AssertEquals('200%', 0, OffFrom(0, 32, FList.ResolutionForPPI[16, 192, 1].Resolution));
+end;
+
+procedure TVilIconFontTest.AskedByWidthItIsRenderedToo;
+begin
+  FillWith(['glyph-a']);
+  AssertEquals('48', 0, OffFrom(0, 48, FList.Resolution[48]));
+  AssertEquals('0 is the base width', 16, FList.Resolution[0].Width);
+end;
+
+procedure TVilIconFontTest.TheApplicationsOwnWidthEventStillDecides;
+begin
+  FillWith(['glyph-a']);
+  FList.OnGetWidthForPPI := @WidthFor;
+  AssertEquals('the event''s width, rendered', 0, OffFrom(0, 48, FList.ResolutionForPPI[16, 192, 1].Resolution));
+  AssertEquals('asked for', 16, FAskedWidth);
+  AssertEquals('at', 192, FAskedPPI);
+end;
+
+procedure TVilIconFontTest.RenderingASizeTellsNobody;
+var
+  link: TChangeLink;
+begin
+  { it happens inside a paint: a consumer told of a change would paint again, and so on }
+  FillWith(['glyph-a']);
+  FLinkFired := 0;
+  link := TChangeLink.Create;
+  try
+    link.OnChange := @LinkFired;
+    FList.RegisterChanges(link);
+    FList.ResolutionForPPI[16, 192, 1];
+    FList.Resolution[48];
+    FList.Change;     { LCL's: tells when something was marked as changed }
+    FList.UnRegisterChanges(link);
+  finally
+    link.Free;
+  end;
+  AssertEquals('told', 0, FLinkFired);
+end;
+
+procedure TVilIconFontTest.AnotherDefaultSizeHasItsOwnSizes;
+begin
+  FillWith(['glyph-a']);
+  FList.ResolutionForPPI[16, 192, 1];
+  FList.DefaultSize := 20;
+  { through LCL's own property first, which renders nothing: what the fill itself put there }
+  AssertEquals('the base size', 0, OffFrom(0, 20, TCustomImageList(FList).Resolution[20]));
+  AssertEquals('200%', 0, OffFrom(0, 40, FList.ResolutionForPPI[20, 192, 1].Resolution));
+end;
+
+procedure TVilIconFontTest.WithoutItsFontTheSlotsStayAsTheyAre;
+var
+  f: TTyIconFont;
+  before: Integer;
+begin
+  { a freed source leaves the slots showing what they showed until the next change; a size first
+    asked for in between must not come out blank beside them }
+  f := TTyIconFont.Create(nil);
+  f.FontFamily := 'Arial';
+  f.MapGlyph('glyph-a', TestGlyphCp);
+  FList.IconFont := f;
+  FList.Names.Text := 'glyph-a';
+  f.Free;
+  before := FList.SlotsRendered;
+  FList.ResolutionForPPI[16, 192, 1];
+  AssertEquals('rendered from nothing', before, FList.SlotsRendered);
+end;
+
+procedure TVilIconFontTest.AnySizeAskedForIsRendered;
+begin
+  { a monitor at 400%, a control that wants its icons 20 px wide: LCL would stretch the nearest
+    size there is }
+  FillWith(['glyph-a']);
+  AssertEquals('400%', 0, OffFrom(0, 64, FList.ResolutionForPPI[16, 384, 1].Resolution));
+  AssertEquals('20 px', 0, OffFrom(0, 20, FList.ResolutionForPPI[20, 96, 1].Resolution));
+end;
+
+procedure TVilIconFontTest.ButNotWithoutMultiResolution;
+var
+  before: Integer;
+begin
+  FillWith(['glyph-a']);
+  FList.MultiResolution := False;
+  before := FList.SlotsRendered;
+  AssertEquals('LCL''s, stretched', 32, FList.ResolutionForPPI[16, 192, 1].Resolution.Width);
+  AssertEquals('LCL''s', 20, FList.Resolution[20].Width);
+  AssertEquals('nothing rendered', before, FList.SlotsRendered);
 end;
 
 procedure TVilIconFontTest.AutoFillNeverTakesTheFont;
