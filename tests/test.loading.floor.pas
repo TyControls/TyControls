@@ -24,6 +24,7 @@ type
     procedure DoUpdateSizeConstraints; override;
   public
     NFloors: Integer;
+    NWhileRead: Integer;   // of them, while the form was still being read
   end;
 
   TTyLoadingFloorTest = class(TTestCase)
@@ -59,6 +60,7 @@ end;
 procedure TFloorButton.DoUpdateSizeConstraints;
 begin
   Inc(NFloors);
+  if csLoading in ComponentState then Inc(NWhileRead);
   inherited DoUpdateSizeConstraints;
 end;
 
@@ -120,8 +122,12 @@ begin
   try
     back := ReadBack(f);
     AssertEquals('the label', 1, (back.FindComponent('L') as TFloorLabel).NFloors);
-    { its own Loaded refits it to the style once more }
-    AssertTrue('the button', (back.FindComponent('B') as TFloorButton).NFloors <= 2);
+    { A button is worked out again after the reading: its own Loaded refits it to the style, and
+      the colour a GTK3 window is erased with is set then. How often is the widgetset's affair;
+      while the form is read it is never. }
+    AssertEquals('the button, while the form is read', 0,
+      (back.FindComponent('B') as TFloorButton).NWhileRead);
+    AssertTrue('the button, afterwards', (back.FindComponent('B') as TFloorButton).NFloors > 0);
   finally
     back.Free;
     f.Free;
