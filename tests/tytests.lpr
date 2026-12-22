@@ -395,7 +395,7 @@ uses
   test.grid.reveal,
   test.alert, test.notification, test.empty, test.segmented,
   test.pagination, test.steps, test.breadcrumb, test.transfer,
-  test.treeselect, test.cascader, test.popover,
+  test.treeselect, test.cascader, test.popover, test.popover.keep,
   test.toolwindow.geometry, test.toolwindow.theme, test.toolwindow.window,
   test.toolwindow.actions, test.toolwindow.bar, test.toolwindow.images,
   test.toolwindow.focus, test.toolwindow.strip, test.toolwindow.edge,

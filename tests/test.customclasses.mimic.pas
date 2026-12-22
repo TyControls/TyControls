@@ -8868,6 +8868,7 @@ type
     property Version;
     property Target;
     property Content;
+    property KeepContent;
     property Placement;
     property Title;
     property ShowArrow;

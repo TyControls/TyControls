@@ -21,7 +21,9 @@ unit tyControls.Popover;
   developer can build those is the designer, on a form. So the popup ADOPTS an existing
   container into its window on Show and RELEASES it back to its original parent on Hide —
   TTyPopupSurface's battle-tested AdoptContent/ReleaseContent, which is how the ribbon
-  already moves live control trees into a flyout.
+  already moves live control trees into a flyout. Every such move makes the content's window
+  handles anew; with KeepContent on (#658) the popup keeps the content between two showings
+  instead, and Prepare makes the handles before the first one.
 
   Everything that is a RULE — where the popup lands, which way it flips, what its frame
   holds — is a free function taking plain ints, so the whole geometry is exercisable with
@@ -365,6 +367,11 @@ type
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
     constructor CreateNew(AOwner: TComponent; Num: Integer = 0); reintroduce;
+    { #658. Every scaling of the window to another DPI comes through here, and it scales what
+      is in the window with it. A content that is only kept here is its own form's to scale,
+      so it goes home first; the popover takes it back at the next showing. }
+    procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy; const AFromPPI, AToPPI,
+      AOldFormWidth, ANewFormWidth: Integer); override;
   end;
 
   TTyCustomPopover = class(TTyComponent, ITyComponentReferrer)
@@ -398,6 +405,15 @@ type
     FOrigAlign: TAlign;
     FOrigBounds: TRect;
     FOrigVisible: Boolean;
+    { #658. KeepContent, and FKept: the popup is closed and still has the content (FAdopted
+      stays True). A kept content has its own size again, FOrigBounds', until the application
+      gives it another. FHomePPI is the scale of its own form when it was taken, which
+      FOrigBounds is in; FContentPPI the scale it is at itself -- another one once the popup
+      window was scaled with the content in it. }
+    FKeepContent: Boolean;
+    FKept: Boolean;
+    FHomePPI: Integer;
+    FContentPPI: Integer;
     { Animation. Two animators, because the two effects do not run the same way: the fade
       goes 0 -> 1 on show and back to 0 on hide, while the move only ever goes in (a hide
       fades where the popup stands). Progress 1 = settled. FAnimActive: a show or hide is
@@ -486,6 +502,7 @@ type
     function WantsMove: Boolean;
     procedure SetTarget(AValue: TControl);
     procedure SetContent(AValue: TWinControl);
+    procedure SetKeepContent(AValue: Boolean);
     procedure SetPlacement(AValue: TTyPopoverPlacement);
     procedure SetTitle(const AValue: TCaption);
     procedure SetShowArrow(AValue: Boolean);
@@ -508,9 +525,34 @@ type
       as it was. }
     procedure AdoptContent;
     procedure ReleaseContent;
+    { #658. The other end of a showing with KeepContent on: the content stays in the popup
+      window, at its own size again. Nothing to do when it is stowed already. }
+    procedure StowContent;
+    { The size a kept content has now is its own: the application may have given it another. }
+    procedure NoteOwnSize;
+    { Whether the content, or the form it came from, is at another scale than when it was
+      taken. It then goes home, to be scaled there and taken anew. }
+    function ContentOutOfScale: Boolean;
+    { Before a placement: take the content from another popover that keeps it, send home one
+      that has to be taken anew, and note the size the application gave a kept one. }
+    procedure ReadyContent;
+    { The other popover the content is in, where one of the two keeps it (nil: none). }
+    function OtherHolder: TTyCustomPopover;
+    { Down now, without a fade, and the content home. }
+    procedure GiveUpContent;
+    { The popup window is about to be scaled to another DPI / has been. }
+    procedure WindowRescaling;
+    procedure WindowRescaled(AFromPPI, AToPPI: Integer);
+    { Scale the popup window to its monitor as its Show would, but now, before the content
+      comes into it: the content is at its form's scale already. True when it was scaled. }
+    function FitWindowToMonitor: Boolean;
+    procedure HideWindow;
     { Create the window (if this is the first Show) and paint it with the body's own surface
       colour. Split out of ShowAt so BeginShowing has somewhere to adopt the content INTO. }
     procedure EnsureWindow;
+    { Place the window by rule and put the content in it: what BeginShowing and Prepare share. }
+    function PlaceWindow(const AAnchorScreen, AWorkArea: TRect;
+      APPI: Integer): TTyPopoverGeometry;
   protected
     { Everything a Show does EXCEPT putting the window on screen: place by rule, point the
       window's arrow, adopt the content and bound it to the frame's content rect. ShowAt does
@@ -623,6 +665,14 @@ type
     { Put it away: release the content back to its own form, hide the window, fire OnHide.
       Idempotent — OnHide fires once per dismissal, never for a Hide on a hidden popover. }
     procedure Hide;
+    { #658. Make the popup window and the windows of everything in the content now, so that
+      the first showing is as quick as the next. For KeepContent only: the content moves into
+      the popup and stays there. With KeepContent off this does nothing, since the windows
+      would be gone again by the time of the showing; nor does it at design time, while the
+      form is loading, or while the popover is up. Nothing is shown, no focus moves, OnShow and
+      OnHide do not fire and Showing stays False. The form need not be on screen yet: OnCreate
+      is a good place. }
+    procedure Prepare;
     { #296. Register / unregister AObserver, a component implementing ITyPopoverObserver (one
       that does not is ignored): it is told whenever Showing changes, and a press on the control
       it names (PopoverPressAnchor) is not a click outside. For a component that drops this
@@ -676,6 +726,19 @@ type
       goes back to its own form exactly as it was. Its DESIGNED SIZE is what the popup measures
       to, so size the container, not the popover. }
     property Content: TWinControl read FContent write SetContent;
+    { #658. Leave the content in the popup window between two showings, instead of giving it
+      back to its own form each time. A control that changes parents loses its window handle,
+      and so does everything on it; kept, the content keeps them, with whatever lives in them,
+      and the popover opens again without making them anew.
+      While the popover is closed the content is then still the popup's: its Parent is the
+      popup window, Visible is False, Left and Top are its place in the popup, and what it takes
+      from its parent (ParentFont, ParentColor, the controller, ParentBiDiMode) it takes from
+      the popup, as it does while the popover is up. Its size is its own, and a new one counts
+      at the next showing.
+      It goes home, with the parent, place, Align and Visible it had there, when this is set to
+      False (a popover that is up: when it goes down), when Content changes and when the
+      popover is freed. A form written to a stream meanwhile is written without it. }
+    property KeepContent: Boolean read FKeepContent write SetKeepContent default False;
     { Which side of Target the popup prefers, and how it lines up along that side. Only a
       PREFERENCE: a popup with no room on that side flips to the opposite one. }
     property Placement: TTyPopoverPlacement read FPlacement write SetPlacement default ppBottom;
@@ -730,8 +793,8 @@ type
     { Fired once per dismissal, whatever caused it: a click away, Escape, or Hide (HideReason
       says which). NOT fired when the component is destroyed — a component going away is not
       a popover the user dismissed. With a fade-out it fires when the fade ENDS (the content
-      is back home by then); a Show that catches the popup still fading turns it round and
-      the OnHide never comes, because the popup never went away. }
+      is back home by then, unless KeepContent is on); a Show that catches the popup still
+      fading turns it round and the OnHide never comes, because the popup never went away. }
     property OnHide: TNotifyEvent read FOnHide write FOnHide;
   end;
 
@@ -741,6 +804,7 @@ type
     property Version;
     property Target;
     property Content;
+    property KeepContent;
     property Placement;
     property Title;
     property ShowArrow;
@@ -1315,6 +1379,17 @@ begin
   FNativeTransparency := TyEnablePopupTransparency(Self);
 end;
 
+procedure TTyPopoverWindow.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy; const AFromPPI,
+  AToPPI, AOldFormWidth, ANewFormWidth: Integer);
+var
+  old: Integer;
+begin
+  old := PixelsPerInch;
+  if FOwnerPop <> nil then FOwnerPop.WindowRescaling;
+  inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth);
+  if FOwnerPop <> nil then FOwnerPop.WindowRescaled(old, PixelsPerInch);
+end;
+
 procedure TTyPopoverWindow.DoDeactivate(Sender: TObject);
 begin
   // Lost focus -> the popover decides: a click outside dismisses it, like any flyout (unless
@@ -1412,6 +1487,7 @@ begin
   // now (csDestroying keeps Hide from starting a fade), and the timer is stopped before
   // anything it would call into goes away.
   FOnHide := nil;
+  FKeepContent := False;   // #658: whatever takes it down now sends the content home
   if FHiding then FinishHide;
   Hide;   // drops a press that was waiting too: its input handler and its queued settle
   StopAnimation;
@@ -1741,16 +1817,42 @@ begin
   if Result then AParent.DisableAlign;
 end;
 
+{ The scale of the form AControl is on; 0 when it is on none. }
+function FormPPIOf(AControl: TWinControl): Integer;
+var
+  f: TCustomForm;
+begin
+  Result := 0;
+  if AControl = nil then Exit;
+  f := GetParentForm(AControl);
+  if f <> nil then Result := f.PixelsPerInch;
+end;
+
 procedure TTyCustomPopover.AdoptContent;
 var
   held: Boolean;
 begin
+  if FKept then
+  begin
+    { #658: it is here already. An Align the application gave it meanwhile is for its form, not
+      for the popup. }
+    FKept := False;
+    if FContent.Align <> alNone then
+    begin
+      FOrigAlign := FContent.Align;
+      FContent.Align := alNone;
+    end;
+    FContent.Visible := True;
+    Exit;
+  end;
   if (FContent = nil) or FAdopted or (FWin = nil) then Exit;
   // Remember its whole life before we borrow it — TTyPopupSurface's contract.
   FOrigParent := FContent.Parent;
   FOrigAlign := FContent.Align;
   FOrigBounds := FContent.BoundsRect;
   FOrigVisible := FContent.Visible;
+  FHomePPI := FormPPIOf(FOrigParent);
+  FContentPPI := FHomePPI;
   FAdopted := True;
   // #381: watched while the content is away from it, so a parent freed in the meantime is let
   // go of (Notification) instead of being handed the content back.
@@ -1768,12 +1870,41 @@ begin
 end;
 
 procedure TTyCustomPopover.ReleaseContent;
+
+  { FOrigBounds, in the scale APPI. }
+  procedure PlaceAt(AControl: TWinControl; APPI: Integer);
+  var
+    f: Double;
+  begin
+    f := APPI / FHomePPI;
+    AControl.SetBounds(Round(FOrigBounds.Left * f), Round(FOrigBounds.Top * f),
+      Round((FOrigBounds.Right - FOrigBounds.Left) * f),
+      Round((FOrigBounds.Bottom - FOrigBounds.Top) * f));
+  end;
+
+  { #658: the content is back on a form that was scaled while it was away. Scale it as that
+    did what was on it, by LCL's own call, from the scale the content is at -- and at the size
+    that goes with that one: what is held at its right is placed by the distance from there.
+    Then its place, which for a content held at its form's right LCL would take from an edge
+    that has moved since. }
+  procedure ScaleToHome(AControl: TWinControl; APPI: Integer);
+  begin
+    PlaceAt(AControl, FContentPPI);
+    AControl.AutoAdjustLayout(lapAutoAdjustForDPI, FContentPPI, APPI, 0, 0);
+    PlaceAt(AControl, APPI);
+  end;
+
 var
   c, home: TWinControl;
-  held: Boolean;
+  held, wasKept: Boolean;
+  toPPI: Integer;
 begin
   if not FAdopted then Exit;
   FAdopted := False;   // clear FIRST: SetParent can re-enter through alignment
+  wasKept := FKept;
+  FKept := False;
+  toPPI := 0;          // the scale to bring it to; 0 = it is at the right one
+  if wasKept and ContentOutOfScale then toPPI := FormPPIOf(FOrigParent);
   { #381: nil if the parent was freed meanwhile (Notification): the content is then left
     unparented. No longer watched -- unless this popover still refers to it otherwise (its
     Target, an observer...), or it to this popover. }
@@ -1782,6 +1913,12 @@ begin
   TyDropFreeNotificationLink(Self, home);
   c := FContent;
   if c = nil then Exit;
+  if wasKept then
+  begin
+    { #658: the application gave it another parent meanwhile: it is where it is to be. }
+    if c.Parent <> FWin then Exit;
+    NoteOwnSize;
+  end;
   held := HoldLayout(home);
   try
     { #380: hidden FIRST, and its own visibility given back LAST. Moved back while it still
@@ -1791,11 +1928,91 @@ begin
     c.Align := alNone;
     c.Parent := home;
     c.BoundsRect := FOrigBounds;
+    if toPPI > 0 then ScaleToHome(c, toPPI);
     c.Align := FOrigAlign;
     c.Visible := FOrigVisible;
   finally
     if held then home.EnableAlign;
   end;
+end;
+
+procedure TTyCustomPopover.StowContent;
+begin
+  // FShowing: hiding the window ran a handler that showed the popover again.
+  if not FAdopted or FKept or FShowing or (FContent = nil) then Exit;
+  FKept := True;
+  if FContent.Parent = FWin then
+  begin
+    FContent.Visible := False;
+    { Its own size again: a flyout stretched it, and one the application gives it before the
+      next showing must stand out. }
+    FContent.SetBounds(FContent.Left, FContent.Top, FOrigBounds.Right - FOrigBounds.Left,
+      FOrigBounds.Bottom - FOrigBounds.Top);
+    if not ContentOutOfScale then Exit;
+  end;
+  ReleaseContent;
+end;
+
+procedure TTyCustomPopover.NoteOwnSize;
+begin
+  if FContentPPI <> FHomePPI then Exit;   // it is not in the scale of FOrigBounds
+  FOrigBounds.Right := FOrigBounds.Left + FContent.Width;
+  FOrigBounds.Bottom := FOrigBounds.Top + FContent.Height;
+end;
+
+function TTyCustomPopover.ContentOutOfScale: Boolean;
+var
+  ppi: Integer;
+begin
+  ppi := FormPPIOf(FOrigParent);
+  Result := (ppi > 0) and (FHomePPI > 0) and ((ppi <> FHomePPI) or (ppi <> FContentPPI));
+end;
+
+function TTyCustomPopover.OtherHolder: TTyCustomPopover;
+begin
+  Result := nil;
+  if (FContent = nil) or FAdopted or not (FContent.Parent is TTyPopoverWindow) then Exit;
+  Result := TTyPopoverWindow(FContent.Parent).FOwnerPop;
+  if not (FKeepContent or Result.FKeepContent) then Result := nil;
+end;
+
+procedure TTyCustomPopover.ReadyContent;
+var
+  holder: TTyCustomPopover;
+begin
+  if FContent = nil then Exit;
+  { Taken out of that popover's window as it is, the content's own form would never be heard of
+    again. }
+  holder := OtherHolder;
+  if holder <> nil then holder.GiveUpContent;
+  if FKeepContent then StowContent;   // shown again out of its own hiding: not stowed yet
+  if not FKept then Exit;
+  if (FContent.Parent <> FWin) or ContentOutOfScale then
+    ReleaseContent
+  else
+    NoteOwnSize;
+end;
+
+procedure TTyCustomPopover.GiveUpContent;
+begin
+  if FHiding then
+    FinishHide
+  else if FShowing then
+  begin
+    Dismiss(phrCode);
+    if FHiding then FinishHide;
+  end;
+  ReleaseContent;
+end;
+
+procedure TTyCustomPopover.WindowRescaling;
+begin
+  if FKept then ReleaseContent;
+end;
+
+procedure TTyCustomPopover.WindowRescaled(AFromPPI, AToPPI: Integer);
+begin
+  FContentPPI := MulDiv(FContentPPI, AToPPI, AFromPPI);   // with no content in it: means nothing
 end;
 
 // ---------------------------------------------------------------------------
@@ -1817,19 +2034,35 @@ begin
     FWin.Color := TyColorToLCL(S.Background.Color);
 end;
 
-function TTyCustomPopover.BeginShowing(const AAnchorScreen, AWorkArea: TRect;
+function TTyCustomPopover.FitWindowToMonitor: Boolean;
+var
+  ppi: Integer;
+begin
+  ppi := FWin.PixelsPerInch;
+  if FWin.Monitor <> nil then FWin.AutoScale;   // nil: a session with no display attached
+  Result := FWin.PixelsPerInch <> ppi;
+end;
+
+function TTyCustomPopover.PlaceWindow(const AAnchorScreen, AWorkArea: TRect;
   APPI: Integer): TTyPopoverGeometry;
+
+  function PlaceFrame: TTyPopoverGeometry;
+  begin
+    Result := GeometryIn(AAnchorScreen, AWorkArea, APPI);
+    FWin.FSide := Result.Side;
+    FWin.FTipLocal := TyPopoverTipLocal(Result);
+    FWin.SetBounds(Result.Frame.Left, Result.Frame.Top,
+      Result.Frame.Right - Result.Frame.Left, Result.Frame.Bottom - Result.Frame.Top);
+  end;
+
 var
   Lay: TTyPopoverLayout;
 begin
-  if APPI <= 0 then APPI := 96;
-  DropTargetPress;   // a Show while a press on Target waits is that press's answer: it stays
   EnsureWindow;
-  Result := GeometryIn(AAnchorScreen, AWorkArea, APPI);
-  FWin.FSide := Result.Side;
-  FWin.FTipLocal := TyPopoverTipLocal(Result);
-  FWin.SetBounds(Result.Frame.Left, Result.Frame.Top,
-    Result.Frame.Right - Result.Frame.Left, Result.Frame.Bottom - Result.Frame.Top);
+  ReadyContent;
+  Result := PlaceFrame;
+  { #658. Scaling changed the window's bounds, and sent a kept content home: measured anew. }
+  if FKeepContent and FitWindowToMonitor then Result := PlaceFrame;
 
   AdoptContent;
   if FAdopted then
@@ -1843,9 +2076,64 @@ begin
       Lay.ContentRect.Right - Lay.ContentRect.Left,
       Lay.ContentRect.Bottom - Lay.ContentRect.Top);
   end;
+end;
+
+function TTyCustomPopover.BeginShowing(const AAnchorScreen, AWorkArea: TRect;
+  APPI: Integer): TTyPopoverGeometry;
+begin
+  if APPI <= 0 then APPI := 96;
+  DropTargetPress;   // a Show while a press on Target waits is that press's answer: it stays
+  Result := PlaceWindow(AAnchorScreen, AWorkArea, APPI);
   FShowing := True;
   SetShownFor(FPendingFor);   // #296: whom it is up for (nil from ShowAt alone)
   NotifyObservers;   // #296
+end;
+
+procedure TTyCustomPopover.Prepare;
+
+  { As TWinControl.CreateWnd makes the handles of what is on a control, but also where some of
+    them are there already: a control was added to a content that is kept. }
+  procedure MakeHandles(AControl: TWinControl);
+  var
+    i: Integer;
+  begin
+    AControl.HandleNeeded;
+    for i := 0 to AControl.ControlCount - 1 do
+      if (AControl.Controls[i] is TWinControl) and AControl.Controls[i].IsControlVisible then
+        MakeHandles(TWinControl(AControl.Controls[i]));
+  end;
+
+var
+  anchor: TRect;
+  f: TCustomForm;
+  ppi: Integer;
+begin
+  if not FKeepContent or FShowing or FHiding then Exit;
+  if [csDesigning, csLoading, csDestroying] * ComponentState <> [] then Exit;
+  if (FContent <> nil) and (csLoading in FContent.ComponentState) then Exit;
+  if (OtherHolder <> nil) and (OtherHolder.FShowing or OtherHolder.FHiding) then Exit;
+  { On the monitor the popover will most likely open on, so that it need not be scaled again:
+    the Target's form, by its bounds. Its handle may not exist yet and is not asked for. }
+  f := nil;
+  if FTarget <> nil then f := GetParentForm(FTarget);
+  if f = nil then
+  begin
+    if FAdopted then f := GetParentForm(FOrigParent)
+    else if FContent <> nil then f := GetParentForm(FContent);
+  end;
+  anchor := Rect(0, 0, 0, 0);
+  if f <> nil then
+  begin
+    anchor := f.BoundsRect;
+    if FTarget <> nil then   // a flyout is as long as its target
+      anchor := Bounds(anchor.Left, anchor.Top, FTarget.Width, FTarget.Height);
+  end;
+  ppi := Screen.PixelsPerInch;
+  if ppi <= 0 then ppi := 96;
+  PlaceWindow(anchor, TyPopupWorkArea(anchor), ppi);
+  StowContent;
+  FWin.HandleNeeded;
+  if FKept then MakeHandles(FContent);
 end;
 
 procedure TTyCustomPopover.Show;
@@ -1956,7 +2244,7 @@ begin
     if FHiding then Exit;
     // Not up, but the content may still be adopted if a Show never finished — put it back
     // regardless, then get out. A Hide on a hidden popover fires nothing (idempotent).
-    ReleaseContent;
+    if FKeepContent then StowContent else ReleaseContent;
     Exit;
   end;
   FShowing := False;   // set FIRST: hiding the window can fire OnDeactivate straight back here
@@ -1987,10 +2275,32 @@ procedure TTyCustomPopover.FinishHide;
 begin
   FHiding := False;
   FShowing := False;
-  StopAnimation;
-  ReleaseContent;
-  if (FWin <> nil) and FWin.Visible then FWin.Hide;
+  if FKeepContent then
+  begin
+    { #658. The content is hidden first, as when it goes home: it loses the focus while the
+      window is still up, so the control that had it gets its OnExit now, and the next showing
+      begins at the first control again. The window then goes down as it stands, before its
+      opacity is put back. }
+    if FAdopted and (FContent.Parent = FWin) then FContent.Visible := False;
+    if not FShowing then HideWindow;
+    if not FShowing then   // a handler that ran as it went down may have shown it again
+    begin
+      StopAnimation;
+      StowContent;
+    end;
+  end
+  else
+  begin
+    StopAnimation;
+    ReleaseContent;
+    HideWindow;
+  end;
   if Assigned(FOnHide) then FOnHide(Self);
+end;
+
+procedure TTyCustomPopover.HideWindow;
+begin
+  if (FWin <> nil) and FWin.Visible then FWin.Hide;
 end;
 
 // ---------------------------------------------------------------------------
@@ -2464,11 +2774,20 @@ begin
   // put it home first, and let the caller re-Show with the new one. A popup still fading out
   // finishes now, so the content it releases is the one it adopted.
   if FHiding then FinishHide;
-  if FAdopted then Hide;
+  if FAdopted then
+    if FKeepContent then GiveUpContent else Hide;
   old := FContent;
   FContent := AValue;
   TyDropFreeNotificationLink(Self, old);   // #296: the one rule for every reference
   if FContent <> nil then FContent.FreeNotification(Self);
+end;
+
+procedure TTyCustomPopover.SetKeepContent(AValue: Boolean);
+begin
+  if FKeepContent = AValue then Exit;
+  FKeepContent := AValue;
+  // A popover that is up, or fading out, gives the content back when it is down.
+  if not AValue and not (FShowing or FHiding) then ReleaseContent;
 end;
 
 procedure TTyCustomPopover.SetPlacement(AValue: TTyPopoverPlacement);
@@ -2551,6 +2870,7 @@ begin
     // releasing (there is nothing left to hand back), then take the popup down: a popover
     // whose content just died has nothing left to show.
     FAdopted := False;
+    FKept := False;
     FContent := nil;
     FOrigParent := nil;   // #381: nothing goes back to it now
     Hide;

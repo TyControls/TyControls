@@ -12,7 +12,7 @@
 
 凡是**规则**的部分——弹窗落在哪、往哪边翻、框里装什么——都是接受纯整数的自由函数,所以整套几何**无窗口、无屏幕**即可验证。只有「把窗口真正立起来」需要真机;**观感必须在真机上核对**。
 
-除了气泡,它还能淡入淡出、移入(§9),单个实例可以用 `StyleOverride` 改外观(§10),也可以换成贴在目标控件某条边上的 Flyout 面板(§11)。从 DevExpress 的 `TdxCalloutPopup` 迁过来,看 §12 的对照表。要让弹出它的那个按钮再点一下就把它关掉,看 §13。
+除了气泡,它还能淡入淡出、移入(§9),单个实例可以用 `StyleOverride` 改外观(§10),也可以换成贴在目标控件某条边上的 Flyout 面板(§11)。从 DevExpress 的 `TdxCalloutPopup` 迁过来,看 §12 的对照表。要让弹出它的那个按钮再点一下就把它关掉,看 §13。同一个弹窗反复打开、内容里控件又多,看 §14 的 `KeepContent` 和 `Prepare`。
 
 ---
 
@@ -44,6 +44,7 @@ uses tyControls.Popover;
 |------|------|--------|------|
 | `Target` | `TControl` | `nil` | 弹窗所属、并指向的控件。`Show` 用它;`ShowFor` / `ShowAt` 可以**单次**越过它而**不打扰**它。设了 `FreeNotification`——`Target` 被销毁时置 `nil`。按在 `Target` 上不算「点击别处」:弹窗留给 `Target` 自己的处理函数,所以 `Target` 的 `OnClick` 可以开关弹窗(§13)。 |
 | `Content` | `TWinControl` | `nil` | 弹窗展示的**容器**。在设计器里填好它(典型是一个塞了按钮的 `TTyPanel`,在窗体上留 `Visible=False`),然后把本属性指过来:`Show` 时它被**重新挂进**弹窗窗口、摆在框的 content rect 上,`Hide` 时**原样**回到自己的窗体。**弹窗按它的设计期尺寸测量**,所以要调大小请调容器,不是调 popover。 |
+| `KeepContent` | `Boolean` | `False` | 打开后,弹窗收起时内容不还回原来的窗体,留在弹窗窗口里,内容里所有控件的窗口句柄都保留,下次弹出不用重新创建。收起期间内容的 `Parent` 是弹窗窗口。见 §14。 |
 | `Placement` | `TTyPopoverPlacement` | `ppBottom` | 弹窗**偏好**落在 `Target` 的哪一侧、以及沿该侧如何对齐。**只是偏好**:那一侧放不下就翻到对面(见 §5)。 |
 | `Title` | `string` | `''` | 内容上方可选的标题行,用解析后的 `TyPopoverTitle` 样式绘制。空 = 无标题,内容占满主体。**单行 + 省略号截断**;**不解析助记符**——标题不激活任何东西,`&` 就是字面字符。 |
 | `ShowArrow` | `Boolean` | `True` | 画出指向 `Target` 的箭头。关掉 = 一张普通浮动卡片,**照样**按同一套规则定位与翻转,只是没有箭头条(**也不占那条厚度**)。 |
@@ -73,7 +74,7 @@ uses tyControls.Popover;
 | 事件 | 触发时机 |
 |------|----------|
 | `OnShow` | `TNotifyEvent`。在弹窗**已经上屏之后**触发(且在内容**已被收养进去之后**,所以处理函数里可以给内部某个控件设焦点)。有动画时在动画**开始**时触发,不等它播完。 |
-| `OnHide` | `TNotifyEvent`。**每次消失触发一次**,不论起因:点击别处、Escape、还是 `Hide`;是哪一种,读 `HideReason`。**组件被销毁时不触发**——组件消失不等于用户关掉了弹窗(且此时处理函数所在的窗体可能已经拆了一半)。有淡出时在淡出**结束后**触发,这时内容已经回到原来的窗体。淡出途中又在同一位置 `Show`,弹窗原路淡回来,这次的 `OnHide` 不会来,也不会多一次 `OnShow`——它根本没有消失过。 |
+| `OnHide` | `TNotifyEvent`。**每次消失触发一次**,不论起因:点击别处、Escape、还是 `Hide`;是哪一种,读 `HideReason`。**组件被销毁时不触发**——组件消失不等于用户关掉了弹窗(且此时处理函数所在的窗体可能已经拆了一半)。有淡出时在淡出**结束后**触发,这时内容已经回到原来的窗体(`KeepContent` 开着时还留在弹窗里)。淡出途中又在同一位置 `Show`,弹窗原路淡回来,这次的 `OnHide` 不会来,也不会多一次 `OnShow`——它根本没有消失过。 |
 
 > **`OnHide` 会晚到。** 默认开着淡出,`Hide` 返回时 `OnHide` 还没触发。处理函数要是读「此刻」的状态(比如哪一列的筛选、用户点的是确定还是取消),而这些状态在淡出期间可能被下一次操作改掉,就把 `AnimationsEnabled` 关掉,或者在按钮的 `OnClick` 里先把结果记下来。`TTyStringGrid` 的列头筛选下拉就是因为这个关掉了动画。
 
@@ -183,6 +184,8 @@ procedure ShowAt(const AAnchorScreen: TRect);  // 在任意屏幕矩形旁弹出
 procedure Hide;                        // 收起:把内容还回它自己的窗体、隐藏窗口、触发 OnHide。
                                        // 幂等 —— OnHide 每次消失只触发一次,对已收起的 popover
                                        // 调 Hide 什么都不触发
+procedure Prepare;                     // 提前建好弹窗窗口和内容里所有控件的窗口,第一次弹出就不用等。
+                                       // 只在 KeepContent 开着时有用,关着时什么都不做(§14)
 procedure AddObserver(AObserver: TComponent);    // 登记一个实现 ITyPopoverObserver 的组件:弹出/收起时
 procedure RemoveObserver(AObserver: TComponent); // 通知它;按在它指定的控件上不算点击别处。
                                                  // OnShow / OnHide 仍归宿主
@@ -336,7 +339,7 @@ Pop.ShowAt(Grid.ClientToScreen(CellRect));
 ## 8. 注意事项
 
 - **非可视组件,不是控件:** 它没有尺寸、没有 `Parent`、不参与对齐。弹窗的大小来自 `Content` 的**设计期尺寸**——**要改大小,改容器,不是改 popover**。
-- **`Content` 是借来的,不是拥有的:** `Show` 收养它(记下原 `Parent` / `Align` / `BoundsRect` / `Visible`,置 `Align := alNone`、挂进弹窗窗口、置 `Visible := True`),`Hide` **逐项原样交还**:先把它藏起来,藏着放回原窗体、恢复位置和 `Align`,最后才还它原来的 `Visible`——所以它不会带着弹窗里的坐标在原窗体上闪一下,原来隐藏的也不会露面。收养和交还时原窗体的布局都先压住(`DisableAlign` / `EnableAlign`),窗体只在最后重排一次,不会每一步跳一下。两次 `Show` 之间,设计器搭的那个窗体和原来一模一样。
+- **`Content` 是借来的,不是拥有的:** `Show` 收养它(记下原 `Parent` / `Align` / `BoundsRect` / `Visible`,置 `Align := alNone`、挂进弹窗窗口、置 `Visible := True`),`Hide` **逐项原样交还**:先把它藏起来,藏着放回原窗体、恢复位置和 `Align`,最后才还它原来的 `Visible`——所以它不会带着弹窗里的坐标在原窗体上闪一下,原来隐藏的也不会露面。收养和交还时原窗体的布局都先压住(`DisableAlign` / `EnableAlign`),窗体只在最后重排一次,不会每一步跳一下。两次 `Show` 之间,设计器搭的那个窗体和原来一模一样。(`KeepContent` 开着时不还,见 §14。)
 - **`Content` 在弹窗立着时被改写 → 先 `Hide`:** 从活着的弹窗底下换掉内容会把旧的那个**遗弃在我们的窗口里**;setter 因此先送它回家,并让调用者自己用新内容重新 `Show`。
 - **`Content` 被销毁 → 弹窗自己下来:** `Notification` 丢掉收养关系(**不做交还**——已经没有东西可还了),把 `Content` 置 `nil`,然后 `Hide`。内容刚死掉的 popover 已经没有什么可展示的了。
 - **`Content` 原来的父控件在弹窗立着时被销毁 → 不再交还给它:** 收养时弹窗就盯住了那个父控件(`FreeNotification`),它一被释放就放手;`Hide` 时内容**不挂到任何父控件上**,`Align` / `BoundsRect` / `Visible` 照样还原。这和 LCL 释放一个控件时对它的子控件的做法一样:只摘下来,不释放——子控件由各自的 `Owner` 释放。
@@ -479,3 +482,63 @@ if Pop.Showing then Pop.Hide else Pop.Show;
 | `PointerButtonHeld: Boolean` | 有没有鼠标键按着。只有兜底的计时器用。 |
 | `ActivateWindow` | 把弹窗窗口提到最前并让它拿到焦点。每次 `Show` 的最后一步,包括只是把淡出掉头的那一次。 |
 | `WindowActive: Boolean` | 弹窗窗口是不是当前有焦点的窗体(`Screen.FocusedForm`)。结算时用它判断弹窗之后还能不能被「点击别处」关掉。 |
+
+---
+
+## 14. 留住内容:`KeepContent` 与 `Prepare`
+
+控件换父控件时,LCL 会销毁它和它里面所有控件的窗口句柄。默认情况下,内容每次弹出时搬进弹窗、收起时搬回去,所以每次弹出都要把里面的窗口重新创建一遍。内容里只有几个控件时感觉不出来,控件一多,弹出的时间有很大一块花在这里。
+
+`KeepContent := True` 之后,内容搬进弹窗就不再搬回去:
+
+```pascal
+procedure TForm1.FormCreate(Sender: TObject);
+begin
+  PopFilter.Target := BtnFilter;
+  PopFilter.Content := PanelFilter;
+  PopFilter.KeepContent := True;    // 也可以直接在对象检查器里设
+  PopFilter.Prepare;                // 可选:现在就把窗口建好,第一次弹出也快
+end;
+```
+
+实测(Windows,Lazarus 4.4,关掉动画):内容有 48 个控件时,弹出再收起一次从 59 ms 降到 35 ms;先调过 `Prepare`,第一次弹出从 39 ms 降到 22 ms。剩下的是绘制。内容只有一个输入框和一个列表时,11 ms 降到 9 ms,不必开。
+
+### 收起期间,内容是什么样
+
+| | 说明 |
+|------|------|
+| `Parent` | 弹窗窗口,不是原来的窗体。窗体上找不到它:遍历 `Form.Controls` 遇不到它。按名字访问照旧(`Owner` 没变)。 |
+| `Visible` | `False`,下次弹出时变回 `True` |
+| `Left` / `Top` | 它在弹窗里的位置 |
+| `Width` / `Height` | 它自己的尺寸(Flyout 收起后会从拉长的样子变回来)。这时改尺寸,下次弹出就按新的量 |
+| 文字、选区、滚动位置、控件里的数据 | 都在 |
+| `ParentFont`、`ParentColor`、`ParentBiDiMode`、没有自己的 `Controller` 时用的主题 | 跟弹窗窗口走,和弹出时一样。所以这时单改内容的 `Font.Size`,字体名是弹窗窗口的,不是窗体的 |
+| `Align` | `alNone`。这时改它,算作它在自己窗体上的 `Align`,还回去时生效 |
+
+- **焦点从头开始:** 每次弹出,焦点都在内容里的第一个控件上,和不开 `KeepContent` 时一样,`OnEnter` / `OnExit` 也和不开时来得一样。想停在别的控件上,在 `OnShow` 里 `SetFocus`。
+- **`OnHide` 里内容还在弹窗里。** 处理函数如果要把内容当窗体上的控件用(比如按 `Parent` 找兄弟控件),别开 `KeepContent`。
+- **主题、窗体的缩放在收起期间变了**,下次弹出就是新的样子。窗体换到别的缩放比例(拖到另一台显示器、改了系统缩放)之后,内容会先回窗体按新比例缩放一次再进来,所以这一次弹出要重新创建窗口。
+- **不跟着窗体改大小:** 内容在原来的窗体上如果靠 `Align` 或 `Anchors` 跟着窗体变宽变窄,留在弹窗里的时候就不跟了。
+
+### 什么时候还回去
+
+下面几种情况,内容回到原来的父控件,位置、`Align`、`Visible` 恢复成搬走前的,尺寸用它现在的:
+
+- `KeepContent` 设回 `False`:收起着就立刻还;正弹着就等收起时再还。
+- 换掉 `Content`,或者设成 `nil`。正弹着时先收起,不等淡出。
+- 弹窗组件被销毁。
+
+原来的父控件已经被释放时,和 §8 说的一样,内容不挂到任何父控件上。应用自己给内容换了 `Parent`,就算拿走了,弹窗不会再把它搬回原处;下次弹出时从新的父控件那里借。
+
+两个弹窗可以用同一个内容。只要其中一个开着 `KeepContent`,就是谁弹出谁拿走;另一个如果还弹着,就先收起(`HideReason = phrCode`)。
+
+### `Prepare`
+
+- 把内容搬进弹窗,建好弹窗窗口和内容里每个可见控件的窗口。不显示任何东西,不动焦点,`Showing` 还是 `False`,`OnShow` / `OnHide` 都不触发。
+- 窗体还没显示时就能调,`OnCreate` 里调正合适。之后往内容里加了控件,再调一次就把新的也建好。
+- 以下情况什么都不做:`KeepContent` 关着(窗口建了,到弹出时也已经没了)、设计期、窗体正在加载、弹窗正弹着或正在淡出、内容正被另一个弹窗显示着。
+- 内容在窗体上本来是显示着的(`Visible = True`),调完它就从窗体上消失了,因为它已经搬走了。
+
+### 运行时保存窗体
+
+LCL 保存窗体时只写窗体上的控件。用 `WriteComponent` 之类的办法在运行时把整个窗体写进流,留在弹窗里的内容**不会写进去**。保存前先 `KeepContent := False`,存完再打开。设计期不受影响:设计器里弹窗从不搬走内容。
