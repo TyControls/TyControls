@@ -247,6 +247,7 @@ type
           finally sits in Constraints is F(PPI) and not a product of round-off factors.
 
       Call UpdateSizeConstraints (guarded); override DoUpdateSizeConstraints (the work). }
+    procedure Loaded; override;
     function InDpiAdjust: Boolean;
     { Re-derive the Constraints floor at the CURRENT PPI. Empty here: most controls have no
       floor and pay nothing. Overridden by every control that writes Constraints. }
@@ -1603,6 +1604,12 @@ begin
   Result := FDpiAdjusting;
 end;
 
+procedure TTyGraphicControl.Loaded;
+begin
+  inherited Loaded;
+  UpdateSizeConstraints;   { not done while it was being read }
+end;
+
 procedure TTyGraphicControl.DoUpdateSizeConstraints;
 begin
   // Most controls own no size floor. Overridden where one exists.
@@ -1612,8 +1619,12 @@ procedure TTyGraphicControl.UpdateSizeConstraints;
 begin
   { The one guard, in the one place every call site already goes through. See the
     declaration: while LCL's DPI pass is running it is LCL that scales this control's
-    Constraints, and a recompute here would compose with it into a squared factor. }
-  if InDpiAdjust then Exit;
+    Constraints, and a recompute here would compose with it into a squared factor.
+
+    Nor while the control is being read (#627): every property that arrives before the style
+    class, the controller or the font does would measure the caption in a font it is never
+    shown in. Loaded works the floor out, once, from all of them. }
+  if InDpiAdjust or (csLoading in ComponentState) then Exit;
   DoUpdateSizeConstraints;
 end;
 
@@ -3250,6 +3261,7 @@ begin
   { LCL has just copied the parent's colour into a ParentColor control (TControl.Loaded),
     and will into this control's children, which are loaded after it. }
   KeepColorThemed;
+  UpdateSizeConstraints;   { not done while it was being read (#627) }
 end;
 
 procedure TTyCustomControl.FontChanged(Sender: TObject);
@@ -3416,7 +3428,7 @@ end;
 procedure TTyCustomControl.UpdateSizeConstraints;
 begin
   // See the TTyGraphicControl twin.
-  if InDpiAdjust then Exit;
+  if InDpiAdjust or (csLoading in ComponentState) then Exit;
   DoUpdateSizeConstraints;
 end;
 
@@ -4550,7 +4562,7 @@ begin
   old := BoundsRect;
   inherited DoSetBounds(ALeft, ATop, AWidth, AHeight);
   if TyChromeOverlayEnabled and (Parent <> nil) and not EqualRect(old, BoundsRect)
-     and not (csDestroying in ComponentState)
+     and ([csDestroying, csLoading] * ComponentState = [])   { being read, nothing shows yet }
      and (TyReachesAncestorChrome(Self, old) or TyReachesAncestorChrome(Self, BoundsRect))
      and not TyOverParentChrome(Self) then
     TyInvalidateTree(Self);

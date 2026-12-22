@@ -65,7 +65,7 @@ uses
   test.imagename,
   test.css.catalog,
   test.css.varlist,
-  test.painter.layerdraw,
+  test.painter.layerdraw, test.loading.floor,
   test.focusstate,
   test.design.cssreference,
   test.controller.styleoverride,
