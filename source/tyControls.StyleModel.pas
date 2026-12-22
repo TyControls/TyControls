@@ -47,19 +47,35 @@ type
     Value: TTyStyleSet;
   end;
 
+  { The built-in base theme as one text gives it: read once, used by every model seeded with that
+    text (#660). Nobody writes into it after the load -- a rule's own memo (EntryProps) comes out
+    the same whoever fills it in -- and the last model that lets go of it frees it, unless it is
+    the current one (GBaseLayer), which stays for the models to come. }
+  TTyBaseLayer = class
+  public
+    Css: string;
+    Rules: TFPList;           // owns TTyStyleRuleEntry
+    Vars: TTyCssVarList;      // the :root vars
+    Modes: TStringList;       // [i]=lower(mode), Objects[i]=owned TTyCssVarList: its @mode blocks
+    Users: Integer;
+    constructor Create(const ACss: string);
+    destructor Destroy; override;
+  end;
+
   TTyStyleModel = class
   private
     FRules: TFPList;          // user layer — owns TTyStyleRuleEntry
     FVars: TTyCssVarList;     // user :root vars, name=value (no leading --)
-    FBaseRules: TFPList;      // built-in default layer — owns TTyStyleRuleEntry
-    FBaseVars: TTyCssVarList; // built-in :root vars
+    FBase: TTyBaseLayer;      // the built-in default layer, shared: read only
+    FBaseRules: TFPList;      // FBase's rules
+    FBaseVars: TTyCssVarList; // FBase's :root vars
     FMergedVars: TTyCssVarList; // FBaseVars (+) FVars (+) active @mode vars; rebuilt on load/clear/SetMode
     FThemeBaseDir: string;    // dir of the loaded theme file; restored into GThemeBaseDir at resolve so url() assets resolve (merge-then-resolve evaluates url() at resolve time, not load time)
     FVersion: Cardinal;       // bumped on every load/clear; the §3.8 switch/cache anchor
     FPropertyCascade: Boolean; // A7: False=all-or-nothing (default, golden); True=base->user per-prop merge
     FMode: string;            // P3 (D7): active @mode name ('' = no mode override)
     FModeVars: TStringList;   // loaded @mode blocks: Names[i]=lower(mode), Objects[i]=owned TTyCssVarList of that mode's vars
-    FBaseModeVars: TStringList; // the BUILT-IN base's @mode blocks, snapshot once + NEVER cleared. Layered UNDER a
+    FBaseModeVars: TStringList; // FBase's @mode blocks; NEVER cleared by a load. Layered UNDER a
                               // dual-mode user theme so a skin that omits a per-mode token (e.g. --on-surface) inherits
                               // the base's readable per-mode value for the controls it does not restyle.
     FVarOverrides: TTyCssVarList; // v3/A: runtime var overrides (accent picker). TOP merge layer — above @mode + system tokens. name=value, no leading '--'. Cleared on REPLACE load / Clear.
@@ -133,8 +149,7 @@ type
     procedure SetPropertyCascade(AValue: Boolean);
     procedure ClearList(ARules: TFPList);
     procedure ClearModeVars;
-    procedure ClearBaseModeVars;
-    procedure SnapshotBaseModeVars;
+    procedure AdoptBase(ABase: TTyBaseLayer);
     function BaseModeVarsFor(const AMode: string): TTyCssVarList;
     function ModeVarsFor(const AMode: string): TTyCssVarList;
     procedure RebuildMergedVars;
@@ -160,10 +175,12 @@ type
       AStates: TTyStateSet; var AResult: TTyStyleSet);
     function UserHasTypeKey(const ATypeKey: string): Boolean;
     procedure AdoptBaseRules(ANewRules: TFPList);
-    { Loads ACss as the base layer on fresh lists, as a new model does. AKeep: it replaces the
-      base; otherwise it is a trial and the old base goes back. The user layer goes back either
-      way, and on a failure so does the old base before the exception goes on. }
-    procedure LoadBase(const ACss: string; AKeep: Boolean);
+    { ACss read as a base layer, on fresh lists as in a new model; the caller owns the result.
+      The model's own layers are what they were afterwards, also when it raises. }
+    function ReadBase(const ACss: string): TTyBaseLayer;
+    { Makes ACss the base layer of this model: the one kept for that text, or read now. A failure
+      leaves the old base. }
+    procedure LoadBase(const ACss: string);
     function DropBrokenAddOns: string;
   public
     constructor Create;
@@ -369,8 +386,9 @@ procedure TyGetRegisteredTypeKeys(AList: TStrings);
 { FOR TESTS: how many TTyStyleModel are alive, i.e. how many an add-on registration reseeds. }
 function TyLiveStyleModelCountForTest: Integer;
 { FOR TESTS: how many times the process has loaded a base layer (a model's seed or reseed, and
-  each load of the rare path that finds a broken add-on). }
+  each load of the rare path that finds a broken add-on), and how many of them read its text. }
 function TyBaseLoadsForTest: Integer;
+function TyBaseReadsForTest: Integer;
 
 implementation
 
@@ -1268,6 +1286,8 @@ var
   { Every TTyStyleModel alive, so a registration reaches the models made before it. }
   GLiveModels: TFPList = nil;
   GBaseLoads: Integer = 0;   // see TyBaseLoadsForTest
+  GBaseReads: Integer = 0;
+  GBaseLayer: TTyBaseLayer = nil;   // the last base text read, for the next model
 
 { The add-on registry's listener (registered in this unit's initialization). With models alive
   it reseeds them; the first reseed raises when the registered text does not load (leaving its
@@ -1296,16 +1316,62 @@ begin
   Result := GBaseLoads;
 end;
 
+function TyBaseReadsForTest: Integer;
+begin
+  Result := GBaseReads;
+end;
+
+{ ---- the shared base layer (#660) ----------------------------------------------------------- }
+
+constructor TTyBaseLayer.Create(const ACss: string);
+begin
+  inherited Create;
+  Css := ACss;
+  Rules := TFPList.Create;
+  Vars := TTyCssVarList.Create;
+  Modes := TStringList.Create;
+end;
+
+destructor TTyBaseLayer.Destroy;
+var
+  i: Integer;
+begin
+  for i := 0 to Rules.Count - 1 do
+    TObject(Rules[i]).Free;
+  Rules.Free;
+  Vars.Free;
+  for i := 0 to Modes.Count - 1 do
+    Modes.Objects[i].Free;
+  Modes.Free;
+  inherited Destroy;
+end;
+
+procedure ReleaseBase(ABase: TTyBaseLayer);
+begin
+  if ABase = nil then Exit;
+  Dec(ABase.Users);
+  if ABase.Users = 0 then ABase.Free;
+end;
+
+{ The base layer the next model with its text will find. }
+procedure KeepBase(ABase: TTyBaseLayer);
+var
+  old: TTyBaseLayer;
+begin
+  old := GBaseLayer;
+  if ABase <> nil then Inc(ABase.Users);
+  GBaseLayer := ABase;
+  ReleaseBase(old);
+end;
+
 constructor TTyStyleModel.Create;
 begin
   inherited Create;
   FRules := TFPList.Create;
   FVars := TTyCssVarList.Create;
-  FBaseRules := TFPList.Create;
-  FBaseVars := TTyCssVarList.Create;
+  AdoptBase(TTyBaseLayer.Create(''));   // an empty one, until ReseedBase below
   FMergedVars := TTyCssVarList.Create;
   FModeVars := TStringList.Create;
-  FBaseModeVars := TStringList.Create;
   FVarOverrides := TTyCssVarList.Create;
   { a6256: the ResolveStyle memo. SORTED so IndexOf is a binary search (an unsorted
     IndexOf would be a linear scan and would give most of the win straight back), and
@@ -1345,9 +1411,7 @@ begin
   if GLiveModels <> nil then
     GLiveModels.Remove(Self);
   ClearList(FRules);
-  ClearList(FBaseRules);
   ClearModeVars;
-  ClearBaseModeVars;
   InvalidateResolveCache;   // a6256: free the boxed styles before the list itself
   FResolveCache.Free;
   FMetricCache.Free;
@@ -1356,12 +1420,10 @@ begin
   FColorTokenCache.Free;
   FRawVarCache.Free;
   FRules.Free;
-  FBaseRules.Free;
   FVars.Free;
-  FBaseVars.Free;
+  AdoptBase(nil);
   FMergedVars.Free;
   FModeVars.Free;
-  FBaseModeVars.Free;
   FVarOverrides.Free;
   inherited Destroy;
 end;
@@ -1386,26 +1448,26 @@ begin
     Result := TTyCssVarList(FModeVars.Objects[idx]);
 end;
 
-procedure TTyStyleModel.ClearBaseModeVars;
-var i: Integer;
+procedure TTyStyleModel.AdoptBase(ABase: TTyBaseLayer);
+var
+  old: TTyBaseLayer;
 begin
-  for i := 0 to FBaseModeVars.Count - 1 do
-    FBaseModeVars.Objects[i].Free;
-  FBaseModeVars.Clear;
-end;
-
-procedure TTyStyleModel.SnapshotBaseModeVars;
-{ Deep-copy the base's currently-loaded @mode blocks (just seeded, so FModeVars holds ONLY the
-  base) into FBaseModeVars, which survives later user loads that clear FModeVars. }
-var i: Integer; dst: TTyCssVarList;
-begin
-  ClearBaseModeVars;
-  for i := 0 to FModeVars.Count - 1 do
+  old := FBase;
+  FBase := ABase;
+  if ABase = nil then
   begin
-    dst := TTyCssVarList.Create;
-    dst.Assign(TStringList(FModeVars.Objects[i]));
-    FBaseModeVars.AddObject(FModeVars[i], dst);
+    FBaseRules := nil;
+    FBaseVars := nil;
+    FBaseModeVars := nil;
+  end
+  else
+  begin
+    Inc(ABase.Users);
+    FBaseRules := ABase.Rules;
+    FBaseVars := ABase.Vars;
+    FBaseModeVars := ABase.Modes;
   end;
+  ReleaseBase(old);
 end;
 
 function TTyStyleModel.BaseModeVarsFor(const AMode: string): TTyCssVarList;
@@ -1435,37 +1497,41 @@ begin
     Result[i] := FModeVars[i];
 end;
 
-procedure TTyStyleModel.LoadBase(const ACss: string; AKeep: Boolean);
+function TTyStyleModel.ReadBase(const ACss: string): TTyBaseLayer;
 var
-  oldRules: TFPList;
-  oldVars, userOverrides: TTyCssVarList;
+  userBase, scratch: TTyBaseLayer;
+  userOverrides: TTyCssVarList;
   userModes: TStringList;
   userBaseDir: string;
+  i: Integer;
   loaded: Boolean;
 begin
-  Inc(GBaseLoads);
+  Inc(GBaseReads);
   { LoadInto is a REPLACE load. Besides the layer it fills it resets the @mode blocks, the
     runtime var overrides and the asset folder, which belong to the user layer, and it
     validates against the base vars already there. So it gets fresh lists for all of them,
     exactly as in a new model, and the user's go back afterwards. }
-  oldRules := FBaseRules;
-  oldVars := FBaseVars;
+  Result := TTyBaseLayer.Create(ACss);
+  userBase := FBase;
+  Inc(userBase.Users);                       // held over the change below
+  scratch := TTyBaseLayer.Create('');
   userModes := FModeVars;
   userOverrides := FVarOverrides;
   userBaseDir := FThemeBaseDir;
-  FBaseRules := TFPList.Create;
-  FBaseVars := TTyCssVarList.Create;
+  loaded := False;
+  AdoptBase(scratch);
   FModeVars := TStringList.Create;
   FVarOverrides := TTyCssVarList.Create;
-  loaded := False;
   try
-    LoadInto(FBaseRules, FBaseVars, ACss);
+    LoadInto(Result.Rules, Result.Vars, ACss);
+    { The @mode blocks of the base are layered under a dual-mode user theme's own; they must NOT
+      be the ACTIVE user @mode layer, so they go into the base and not into FModeVars. }
+    for i := 0 to FModeVars.Count - 1 do
+    begin
+      Result.Modes.AddObject(FModeVars[i], FModeVars.Objects[i]);
+      FModeVars.Objects[i] := nil;
+    end;
     loaded := True;
-    { Snapshot those base @mode blocks so they survive later (clearing) user loads and can be
-      layered under a dual-mode user theme's own @mode. They are dropped from FModeVars below:
-      the base @mode must NOT be the ACTIVE user @mode layer (only the preserved fallback). }
-    if AKeep then
-      SnapshotBaseModeVars;
   finally
     ClearModeVars;
     FModeVars.Free;
@@ -1473,25 +1539,25 @@ begin
     FModeVars := userModes;
     FVarOverrides := userOverrides;
     FThemeBaseDir := userBaseDir;
-    if loaded and AKeep then
-    begin
-      ClearList(oldRules);
-      oldRules.Free;
-      oldVars.Free;
-    end
-    else
-    begin
-      ClearList(FBaseRules);
-      FBaseRules.Free;
-      FBaseVars.Free;
-      FBaseRules := oldRules;
-      FBaseVars := oldVars;
-    end;
-    { A load that succeeded bumped FVersion, the anchor every memo checks, and merged over the
-      fresh lists; merge again over the user's. A failed one changed neither. }
+    AdoptBase(userBase);                       // frees the scratch one
+    ReleaseBase(userBase);
+    { A load that succeeded merged its vars over the fresh lists; merge again over the user's. A
+      failed one did not get that far. }
     if loaded then
-      RebuildMergedVars;
+      RebuildMergedVars
+    else
+      FreeAndNil(Result);
   end;
+end;
+
+procedure TTyStyleModel.LoadBase(const ACss: string);
+begin
+  Inc(GBaseLoads);
+  if (GBaseLayer = nil) or (GBaseLayer.Css <> ACss) then
+    KeepBase(ReadBase(ACss));
+  AdoptBase(GBaseLayer);
+  RebuildMergedVars;
+  Inc(FVersion);
 end;
 
 function BaseCssWith(const AAddOnCss: string): string;
@@ -1513,10 +1579,17 @@ var
   names: TStringArray;
   kept, candidate: string;
   i: Integer;
+
+  procedure TryBase(const AAddOnCss: string);
+  begin
+    Inc(GBaseLoads);
+    ReadBase(BaseCssWith(AAddOnCss)).Free;
+  end;
+
 begin
   Result := '';
   try
-    LoadBase(BaseCssWith(''), False);
+    TryBase('');
   except
     Exit;   // the base itself does not load: not an add-on's fault
   end;
@@ -1529,7 +1602,7 @@ begin
     else
       candidate := kept + LineEnding + TyAddOnCssOf(names[i]);
     try
-      LoadBase(BaseCssWith(candidate), False);
+      TryBase(candidate);
       kept := candidate;
     except
       on E: Exception do
@@ -1548,7 +1621,7 @@ var
   dropped: string;
 begin
   try
-    LoadBase(BaseCssWith(TyAddOnCss), True);
+    LoadBase(BaseCssWith(TyAddOnCss));
     Exit;
   except
     if Length(TyAddOnNames) = 0 then
@@ -1559,7 +1632,7 @@ begin
   if dropped <> '' then
     raise ETyCssError.CreateFmt(cAddOnsDropped, [dropped]);
   { no add-on is at fault: load again and let it raise what it raised }
-  LoadBase(BaseCssWith(TyAddOnCss), True);
+  LoadBase(BaseCssWith(TyAddOnCss));
 end;
 
 procedure TTyStyleModel.Clear;
@@ -2877,6 +2950,7 @@ initialization
 
 finalization
   TyRemoveAddOnCssListener(@ReseedLiveModels);
+  KeepBase(nil);
   FreeAndNil(GLiveModels);
   FreeAndNil(GTypeKeyParents);
 

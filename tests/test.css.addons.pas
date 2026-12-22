@@ -59,6 +59,8 @@ type
     procedure TestAFreedModelLeavesTheLiveList;
     procedure TestABrokenAddOnIsRefusedAndLeavesNothing;
     procedure TestARegistrationLoadsTheBaseForLiveModelsOnly;
+    procedure TestTheBaseTextIsReadOnceForAllModels;
+    procedure TestABrokenBaseTextIsNotKept;
     procedure TestUnregisteringDropsItFromALiveModel;
     procedure TestUnregisteringWhatAnotherBuildsOnDropsBoth;
   end;
@@ -580,6 +582,74 @@ begin
   TyRegisterAddOnCss(cZz, cZzCss + cZzInk);
   AssertEquals('loads with one more alive', loads + alive + 1, TyBaseLoadsForTest);
   AssertEquals('and it reached that one', '#13579B', FModel.RawVar('--zz-ink'));
+end;
+
+{ #660 }
+procedure TTyStyleModelAddOnTest.TestTheBaseTextIsReadOnceForAllModels;
+var
+  reads, loads: Integer;
+  second, third: TTyStyleModel;
+begin
+  FModel := TTyStyleModel.Create;
+  loads := TyBaseLoadsForTest;
+  reads := TyBaseReadsForTest;
+  second := TTyStyleModel.Create;
+  third := nil;
+  try
+    AssertEquals('seeded', loads + 1, TyBaseLoadsForTest);
+    AssertEquals('from what was read for the first', reads, TyBaseReadsForTest);
+    AssertTrue('there is a base style to compare',
+      tpBackground in FModel.ResolveStyle('TyEdit', '', []).Present);
+    AssertEquals('the same styles', FModel.ResolveStyle('TyEdit', '', []).Background.Color,
+      second.ResolveStyle('TyEdit', '', []).Background.Color);
+
+    { what one of them loads is its own }
+    second.LoadFromCss(':root{--accent:#112233;} TyEdit{background:#445566;}');
+    second.LoadFromCssAdditive('TyCascader{padding:3px;}');
+    AssertEquals('its own rule', TTyColor($FF445566),
+      second.ResolveStyle('TyEdit', '', []).Background.Color);
+    AssertTrue('not the other''s', FModel.ResolveStyle('TyEdit', '', []).Background.Color
+      <> TTyColor($FF445566));
+    AssertTrue('nor its variable', FModel.RawVar('--accent') <> '#112233');
+    third := TTyStyleModel.Create;
+    AssertEquals('nor a new one''s', FModel.RawVar('--accent'), third.RawVar('--accent'));
+
+    { a new text is read once, and reaches all of them }
+    reads := TyBaseReadsForTest;
+    TyRegisterAddOnCss(cZz, cZzCss);
+    AssertEquals('read once for all', reads + 1, TyBaseReadsForTest);
+    AssertEquals('the first has it', '7px', FModel.ResolveToken('--zz-gap'));
+    AssertEquals('the second', '7px', second.ResolveToken('--zz-gap'));
+    AssertEquals('which keeps what it loaded', TTyColor($FF445566),
+      second.ResolveStyle('TyEdit', '', []).Background.Color);
+    AssertEquals('the third', '7px', third.ResolveToken('--zz-gap'));
+
+    { and one that goes does not take it from the rest }
+    FreeAndNil(FModel);
+    FreeAndNil(second);
+    AssertEquals('still there', '7px', third.ResolveToken('--zz-gap'));
+    AssertTrue('rules and all', tpBackground in third.ResolveStyle('TyEdit', '', []).Present);
+  finally
+    second.Free;
+    third.Free;
+  end;
+end;
+
+{ #660: a base text that does not load must not become the one the next model is given }
+procedure TTyStyleModelAddOnTest.TestABrokenBaseTextIsNotKept;
+var
+  reads: Integer;
+  msg: string;
+begin
+  FModel := TTyStyleModel.Create;
+  reads := TyBaseReadsForTest;
+  msg := RefusalOf(cZz, cBrokenCss);
+  AssertTrue('refused: ' + msg, msg <> '');
+  AssertTrue('it was read', TyBaseReadsForTest > reads);
+  FreeAndNil(FModel);
+  FModel := TTyStyleModel.Create;
+  AssertTrue('a model made afterwards is whole',
+    tpBackground in FModel.ResolveStyle('TyEdit', '', []).Present);
 end;
 
 procedure TTyStyleModelAddOnTest.TestUnregisteringDropsItFromALiveModel;
