@@ -18,9 +18,11 @@ type
   TPackageConditionalsTest = class(TTestCase)
   published
     procedure TestTheCocoaImeUnitFollowsTheLazarusVersion;
-    { #82: LCL-GTK3's IsWayland and IMCommitStr exist only from Lazarus 4.99 (trunk) on, so the
-      package defines TY_LCL_FROM_4_99 there and tyControls.Gtk3WS reads them only under it. }
-    procedure TestTheGtk3TrunkMembersFollowTheLazarusVersion;
+    { #640, #641: GTK3 needs Lazarus 5.0, and an older one has to stop with a sentence that says
+      so -- before the first line it cannot compile, and in a project that compiles source/
+      itself as well, so in the unit and not in the package. The GTK3 cross-builds (5.0 passes,
+      4.x stops) are the real proof. }
+    procedure TestGtk3AsksForLazarus5;
     { #89: LCL-Cocoa wraps a form's content and every custom control in an NSScrollView. In a
       full-size-content window AppKit gives each one under the title bar an automatic top
       content inset, and before macOS 15 its hit test keeps that inset to the scroll view:
@@ -62,17 +64,18 @@ begin
   AssertTrue('nor in the package', Pos('TY_LCL_BEFORE_4', lpk) = 0);
 end;
 
-procedure TPackageConditionalsTest.TestTheGtk3TrunkMembersFollowTheLazarusVersion;
-var lpk, unitText: string;
+procedure TPackageConditionalsTest.TestGtk3AsksForLazarus5;
+var unitText: string;
+  version, asks, decl: Integer;
 begin
-  lpk := FileText('tycontrols.lpk');
   unitText := FileText('source' + PathDelim + 'tyControls.Gtk3WS.pas');
-  AssertTrue('the package defines TY_LCL_FROM_4_99 from Lazarus 4.99 on',
-    Pos('GetIDEValue(&apos;LAZ_FULLVERSION&apos;) &gt;= 4990000 then CustomOptions += &apos; -dTY_LCL_FROM_4_99&apos;', lpk) > 0);
-  AssertTrue('IsWayland is read only under it',
-    Pos('{$IFDEF TY_LCL_FROM_4_99}' + LineEnding + '  { The backend already knows', unitText) > 0);
-  AssertTrue('and so is IMCommitStr',
-    Pos('{$IFDEF TY_LCL_FROM_4_99}' + LineEnding + '  if GTK3WidgetSet = nil then Exit;', unitText) > 0);
+  version := Pos('uses LCLVersion,', unitText);
+  asks := Pos('{$IF LCL_FULLVERSION < 5000000}' + LineEnding
+    + '  {$FATAL TyControls needs Lazarus 5.0 or later for GTK3.', unitText);
+  decl := Pos(LineEnding + 'procedure ', unitText);
+  AssertTrue('the unit knows the version in its interface', version > 0);
+  AssertTrue('an older one is refused, with the reason', asks > version);
+  AssertTrue('before anything else is compiled', asks < decl);
 end;
 
 procedure TPackageConditionalsTest.TestAPressUnderTheMacTitleBarReachesTheControl;

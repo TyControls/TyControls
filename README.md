@@ -51,10 +51,10 @@ Lazarus 自绘控件库。165 个控件全部由 BGRABitmap 绘制,外观由 `.t
 | 平台 | Widgetset |
 |---|---|
 | Windows | Win32 / Win64 |
-| Linux | GTK2、Qt5、Qt6;GTK3 部分支持(Wayland 下有[已知问题](docs/known-issues.md)) |
+| Linux | GTK2、Qt5、Qt6;GTK3 部分支持,需要 Lazarus 5.0 及以上(Wayland 下有[已知问题](docs/known-issues.md)) |
 | macOS | Cocoa |
 
-依赖:Lazarus 3.x+、FPC 3.2.2+、BGRABitmap(OPM 包名 `BGRABitmapPack`)。
+依赖:Lazarus 3.0+(GTK3 要 5.0+)、FPC 3.2.2+、BGRABitmap(OPM 包名 `BGRABitmapPack`)。
 
 ---
 

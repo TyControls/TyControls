@@ -90,7 +90,7 @@ type
   TEditCursorTest = class(TTestCase)
   published
     procedure TestEditUsesIBeam;
-    {$IF DEFINED(LCLGTK3) AND (LCL_FULLVERSION >= 4990000)}
+    {$IFDEF LCLGTK3}
     procedure TestWaylandImeUsesTheActiveEditorsCaret;
     {$ENDIF}
   end;
@@ -212,7 +212,7 @@ type
   end;
 implementation
 
-{$IF DEFINED(LCLGTK3) AND (LCL_FULLVERSION >= 4990000)}
+{$IFDEF LCLGTK3}
 uses LazGtk3, LazGdk3, LazGObject2, gtk3int, gtk3widgets, tyControls.PlatformWS;
 
 var

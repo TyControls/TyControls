@@ -5,12 +5,21 @@ unit tyControls.Gtk3WS;
   is an EMPTY unit (no code, no cross-platform stubs) -- tyControls.PlatformWS references these
   functions only from inside its own {$IFDEF LCLGTK3}, so nothing off GTK3 ever names them.
 
-  Keep the GTK3 widgetset internals and the native Cairo context here. }
+  Keep the GTK3 widgetset internals and the native Cairo context here.
+
+  GTK3 needs Lazarus 5.0. Before it the LCL's GTK3 backend shows a form in 200 x 200 first and lays
+  it out in that, lets no control be smaller than 46 pixels (#640), repaints the whole window for
+  every blink of a caret (#641) and cuts off what an input method commits; none of that can be
+  put right from outside it. }
 
 interface
 
 {$IFDEF LCLGTK3}
-uses Classes, Types, Forms, Controls, Graphics, BGRABitmapTypes, tyControls.Types;
+uses LCLVersion, Classes, Types, Forms, Controls, Graphics, BGRABitmapTypes, tyControls.Types;
+
+{$IF LCL_FULLVERSION < 5000000}
+  {$FATAL TyControls needs Lazarus 5.0 or later for GTK3. With an older Lazarus use GTK2, Qt5 or Qt6.}
+{$ENDIF}
 
 procedure TyGtk3DrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
   AX, AY: Integer; AOpaque: Boolean); overload;
@@ -74,7 +83,7 @@ implementation
 
 {$IFDEF LCLGTK3}
 uses
-  SysUtils, Math, LCLVersion, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
+  SysUtils, Math, LazGtk3, LazGdk3, LazGLib2, LazGObject2, LazCairo1,
   LCLType, WSLCLClasses, gtk3int, gtk3procs, gtk3widgets, gtk3objects, gtk3wscontrols, gtk3wsforms,
   tyControls.Menu, tyControls.TextMenu;   // implementation-section cycle, legal
 
@@ -136,28 +145,14 @@ begin
   Result := TGtk3Widget(AControl.Handle).Widget;
 end;
 
-{ TGtk3WidgetSet.IsWayland and .IMCommitStr exist only from Lazarus 4.99 (trunk) on; tycontrols.lpk
-  defines TY_LCL_FROM_4_99 there (#82), and every released Lazarus takes the other branch. }
 function TyGtk3IsWayland: Boolean;
-{$IFNDEF TY_LCL_FROM_4_99}
-var
-  d: PGdkDisplay;
-{$ENDIF}
 begin
-  {$IFDEF TY_LCL_FROM_4_99}
   { The backend already knows, and it is the same answer its own window-creation code branches on. }
   Result := (GTK3WidgetSet <> nil) and GTK3WidgetSet.IsWayland;
-  {$ELSE}
-  { A released backend does not say, so ask GDK what the trunk backend asks: under Wayland the
-    default display is a GdkWaylandDisplay. }
-  d := gdk_display_get_default;
-  Result := (d <> nil)
-    and (CompareText(g_type_name(PGTypeInstance(d)^.g_class^.g_type), 'GdkWaylandDisplay') = 0);
-  {$ENDIF}
 end;
 
 type
-  TTyGtk3Handle = {$IF DECLARED(TLCLHandle)}TLCLHandle{$ELSE}TLCLIntfHandle{$ENDIF};
+  TTyGtk3Handle = TLCLHandle;
 
   { An XID request (e.g. from XIM on focus) can turn a layout into a native
     X11 child window. GDK buffers toplevel frames only, so the parent's
@@ -258,10 +253,8 @@ begin
     gtk_window_set_decorated(PGtkWindow(widget), False);
     { The temporary style also skipped LCL's bsNone CSD announcement. Without
       it KWin adds a server title bar even when GtkWindow.decorated is false. }
-    {$IF DECLARED(gdk_wayland_window_announce_csd)}
     if gtk_widget_get_realized(widget) then
       gdk_wayland_window_announce_csd(gtk_widget_get_window(widget));
-    {$ENDIF}
   end;
 end;
 
@@ -322,7 +315,6 @@ begin
 end;
 
 procedure TyGtk3ImeUpdateCaret(AOnFocus: Boolean; AControl: TWinControl; AX, AY: Integer);
-{$IF LCL_FULLVERSION >= 4990000}
 var
   im: PGtkIMContext;
   native: Boolean;
@@ -332,9 +324,7 @@ var
   caret: TGdkRectangle;
   top: PGdkWindow;
   x, y: gint;
-{$ENDIF}
 begin
-  {$IF LCL_FULLVERSION >= 4990000}
   { LCL owns one GtkIMMulticontext. Its client window is the focused
     widget, so a repaint in another editor must not supply the caret. }
   if (GTK3WidgetSet = nil) or not TyGtk3IsWayland or (GTK3WidgetSet.IMContext = nil)
@@ -376,17 +366,13 @@ begin
     Start the new session with the position just supplied by the editor.
     Never reset on paint or keypress, which would cancel composition. }
   if native and AOnFocus then gtk_im_context_reset(im);
-  {$ENDIF}
 end;
 
 function TyGtk3TakeImeCommit(const ATruncated: string): string;
-{$IFDEF TY_LCL_FROM_4_99}
 var
   pending: string;
-{$ENDIF}
 begin
   Result := '';
-  {$IFDEF TY_LCL_FROM_4_99}
   if GTK3WidgetSet = nil then Exit;
   { Copy out first: the backend passes this same field BY REFERENCE into DeliverIMCommit, so blanking
     the property while a caller still holds a reference would cut the string out from under them. }
@@ -399,9 +385,6 @@ begin
   if Copy(pending, 1, Length(ATruncated)) <> ATruncated then Exit;
   GTK3WidgetSet.IMCommitStr := '';   // consumed: never let the same commit arrive twice
   Result := pending;
-  {$ELSE}
-  { A released backend keeps no copy of the full commit: the control has what LCL delivered. }
-  {$ENDIF}
 end;
 
 { Wayland has no XShape. The GTK window already has an alpha channel, but
@@ -840,9 +823,7 @@ begin
   { A menu shared by two forms keeps its native popup across opens. Follow
     the current host without accumulating callbacks on earlier windows. }
   host := gtk_window_get_transient_for(PGtkWindow(popW));
-  {$IF DECLARED(GetActiveGtkWindow)}
   if host = nil then host := GetActiveGtkWindow;
-  {$ENDIF}
   if (host = PGtkWindow(popW)) or ((host <> nil) and
      (g_object_get_data(PGObject(host), 'ty_popup_group') = AGroupId)) then host := nil;
   if host = dismiss^.Host then Exit;

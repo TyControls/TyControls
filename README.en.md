@@ -51,10 +51,10 @@ Every example, every tab page, in light and dark: see the [gallery](docs/gallery
 | Platform | Widgetset |
 |---|---|
 | Windows | Win32 / Win64 |
-| Linux | GTK2, Qt5, Qt6; GTK3 partially supported ([known issues](docs/known-issues.en.md) under Wayland) |
+| Linux | GTK2, Qt5, Qt6; GTK3 partially supported, with Lazarus 5.0 or later ([known issues](docs/known-issues.en.md) under Wayland) |
 | macOS | Cocoa |
 
-Requires Lazarus 3.x+, FPC 3.2.2+, and BGRABitmap (OPM package `BGRABitmapPack`).
+Requires Lazarus 3.0+ (5.0+ for GTK3), FPC 3.2.2+, and BGRABitmap (OPM package `BGRABitmapPack`).
 
 ---
 
