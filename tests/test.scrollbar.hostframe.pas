@@ -1144,6 +1144,13 @@ begin
     Result := ABmp.GetPixel(ASpan.Left + AU, AV);
 end;
 
+{ The colour of the track in the rules these tests load. No constant: where the bytes of a
+  TBGRAPixel are in which order depends on the widgetset. }
+function Track: TBGRAPixel;
+begin
+  Result := BGRA($C8, $C8, $00);
+end;
+
 function SpanWidth(ABar: TTyScrollBar; const ASpan: TRect): Integer;
 begin
   if ABar.Kind = sbVertical then Result := ASpan.Right - ASpan.Left
@@ -1151,8 +1158,6 @@ begin
 end;
 
 procedure TScrollBarHostFrameTests.AnEmbeddedBarIsSymmetricAcrossTheWidthTheFrameLeavesIt;
-const
-  Track: TBGRAPixel = (blue: $00; green: $C8; red: $C8; alpha: $FF);
 var
   pass, rad: Integer;
   lb: TFrameListBox;
@@ -1260,8 +1265,6 @@ begin
 end;
 
 procedure TScrollBarHostFrameTests.AnEmbeddedTrackIsSquareAndRunsIntoTheFrame;
-const
-  Track: TBGRAPixel = (blue: $00; green: $C8; red: $C8; alpha: $FF);
 var
   rad, which: Integer;
   lb: TFrameListBox;
@@ -1344,8 +1347,6 @@ begin
 end;
 
 procedure TScrollBarHostFrameTests.AnEmbeddedTrackFollowsTheEmbeddedRadiusToken;
-const
-  Track: TBGRAPixel = (blue: $00; green: $C8; red: $C8; alpha: $FF);
 var
   tok, which: Integer;
   lb: TFrameListBox;
