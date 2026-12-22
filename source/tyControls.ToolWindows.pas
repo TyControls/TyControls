@@ -2947,7 +2947,7 @@ begin
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
     { 两件不同的事,都要告诉:画笔镜像的是**对齐**(逻辑 -> 物理),
       排布镜像的是**矩形**。少给哪一个,标题行都会跟读写方向脱节。 }
-    P.BeginPaint(ACanvas, ARect, APPI, IsRightToLeft);
+    P.BeginPaintShown(ACanvas, ARect, APPI, IsRightToLeft);
     S := CurrentStyle;
     DrawFrame(P, R, S);
     { 画的那一条和排布用的那一条都从 HeaderRowIn / HeaderGeomAt 来,各算一次的话
@@ -3014,6 +3014,11 @@ begin
   if (w <= 0) or (h <= 0) then Exit;
   if FPaintCache = nil then FPaintCache := TTyPaintCache.Create;
   { 缓存按画布的设备倍率开 S 倍大小(#83),与 TTyPanel 同一条路。 }
+  if FPaintCache.FirstPaint(w, h, TyCanvasDeviceScale(Canvas)) then
+  begin
+    RenderTo(Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
+    Exit;
+  end;
   if FPaintCache.NeedsRender(w, h, TyCanvasDeviceScale(Canvas)) then
     RenderTo(FPaintCache.Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
   FPaintCache.Blit(Canvas);

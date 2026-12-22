@@ -239,7 +239,7 @@ begin
       therefore gets for free). Mirroring alLeft here would make a ty panel lay out
       differently from every native container next to it and misplace any ported .lfm.
       See plans/2026-08-04-rtl-mirroring-scope.md §6.3. No internal hit test. }
-    P.BeginPaint(ACanvas, ARect, APPI, IsRightToLeft);
+    P.BeginPaintShown(ACanvas, ARect, APPI, IsRightToLeft);
     S := CurrentStyle;
     ContentRect := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
     DrawFrame(P, ContentRect, S);
@@ -388,6 +388,11 @@ begin
   w := ClientWidth; h := ClientHeight;
   if (w <= 0) or (h <= 0) then Exit;
   if FPaintCache = nil then FPaintCache := TTyPaintCache.Create;
+  if FPaintCache.FirstPaint(w, h, TyCanvasDeviceScale(Canvas)) then
+  begin
+    RenderTo(Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
+    Exit;
+  end;
   if FPaintCache.NeedsRender(w, h, TyCanvasDeviceScale(Canvas)) then
     RenderTo(FPaintCache.Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
   FPaintCache.Blit(Canvas);

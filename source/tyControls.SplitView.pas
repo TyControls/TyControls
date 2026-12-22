@@ -1090,7 +1090,7 @@ var
 begin
   P := TTyPainter.Create;
   try
-    P.BeginPaint(ACanvas, ARect, APPI);
+    P.BeginPaintShown(ACanvas, ARect, APPI);
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
     S := CurrentPaneStyle;
     band := ShadowBandPx;
@@ -1147,6 +1147,11 @@ begin
   end;
   { As TTyCustomPanel: a child's damage blits the cached pane instead of drawing it again. }
   if FPaintCache = nil then FPaintCache := TTyPaintCache.Create;
+  if FPaintCache.FirstPaint(w, h, TyCanvasDeviceScale(Canvas)) then
+  begin
+    RenderTo(Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
+    Exit;
+  end;
   if FPaintCache.NeedsRender(w, h, TyCanvasDeviceScale(Canvas)) then
     RenderTo(FPaintCache.Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
   FPaintCache.Blit(Canvas);

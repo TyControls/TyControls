@@ -393,7 +393,7 @@ var
 begin
   P := TTyPainter.Create;
   try
-    P.BeginPaint(ACanvas, ARect, APPI, IsRightToLeft);
+    P.BeginPaintShown(ACanvas, ARect, APPI, IsRightToLeft);
     { MIRRORING: the caption band moves to the other end of the top border. That is the
       whole visible change -- the frame is symmetric and AdjustClientRect insets left and
       right by their own themed paddings, so a mirrored group box only differs there if a

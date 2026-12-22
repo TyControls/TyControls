@@ -4198,7 +4198,7 @@ begin
       BidiFlipAlignment leaves alone, so arming changes no pixel today; it is here so that a
       caption alignment which ever stops being centred cannot end up hugging the wrong side
       of a header that already moved. }
-    P.BeginPaint(ACanvas, ARect, APPI, Rtl);
+    P.BeginPaintShown(ACanvas, ARect, APPI, Rtl);
 
     BoxStyle := PageFrameStyle;
     TabH := BandThicknessPx;

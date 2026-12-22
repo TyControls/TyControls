@@ -394,7 +394,7 @@ var
 begin
   P := TTyPainter.Create;
   try
-    P.BeginPaint(ACanvas, ARect, APPI);
+    P.BeginPaintShown(ACanvas, ARect, APPI);
     S := CurrentStyle;
     r := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
     if IsDesignRoot then
@@ -463,9 +463,14 @@ begin
         FPaintCache.Drop;
         FPaintKey := key;
       end;
-      if FPaintCache.NeedsRender(w, h, TyCanvasDeviceScale(Canvas)) then
-        RenderTo(FPaintCache.Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
-      FPaintCache.Blit(Canvas);
+      if FPaintCache.FirstPaint(w, h, TyCanvasDeviceScale(Canvas)) then
+        RenderTo(Canvas, Rect(0, 0, w, h), Font.PixelsPerInch)
+      else
+      begin
+        if FPaintCache.NeedsRender(w, h, TyCanvasDeviceScale(Canvas)) then
+          RenderTo(FPaintCache.Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
+        FPaintCache.Blit(Canvas);
+      end;
     end;
   inherited Paint;
 end;

@@ -491,7 +491,7 @@ begin
   P := TTyPainter.Create;
   try
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
-    P.BeginPaint(ACanvas, ARect, APPI);
+    P.BeginPaintShown(ACanvas, ARect, APPI);
     S := CurrentStyle;
     // One themed surface spans the WHOLE card — background, border, radius, shadow.
     // The strips are bands drawn ON it, not separate frames.

@@ -161,8 +161,15 @@ type
     FValid: Boolean;
     FScale: Integer;               // device pixels per layout pixel the bitmap holds (#83)
     FLayoutW, FLayoutH: Integer;   // the layout size it was rendered for
+    FPaintedW, FPaintedH, FPaintedS: Integer;   // the last paint of this look, see FirstPaint
   public
     destructor Destroy; override;
+    { #645. True at the first paint of a look at this size: the caller then paints straight on its
+      window's canvas, and nothing is kept. A window being dragged paints each container once at
+      each size on the way, and a picture made for that was made, copied once and thrown away. The
+      second paint -- a child's damage, as a rule -- finds that the look stays, and from there on
+      NeedsRender and Blit do what they are for. }
+    function FirstPaint(AW, AH: Integer; const AScale: TTyCanvasScale): Boolean;
     procedure Drop;   // mark stale; the bitmap itself is kept for reuse
     { True when the caller must render into Canvas at AW x AH; False when Blit alone will do.
       This one is the device scale 1. }
@@ -913,6 +920,8 @@ var
     to hold the clock still or move it on, so the keys it types run together -- or do not --
     however busy the machine is (#342). }
   TyTypeAheadClock: function: QWord = nil;
+  { For tests: how many pictures the kept ones (TTyPaintCache) had to be rendered for. }
+  TyPaintCachePicturesMade: Integer = 0;
 
 { TyTypeAheadClock's reading, or GetTickCount64 when it is nil. }
 function TyTypeAheadTicks: QWord;
@@ -2251,6 +2260,28 @@ end;
 procedure TTyPaintCache.Drop;
 begin
   FValid := False;
+  FPaintedS := 0;
+end;
+
+function TTyPaintCache.FirstPaint(AW, AH: Integer; const AScale: TTyCanvasScale): Boolean;
+var
+  s: Integer;
+begin
+  s := AScale.Scale;
+  if s < 1 then s := 1;
+  Result := (AW <> FPaintedW) or (AH <> FPaintedH) or (s <> FPaintedS);
+  if not Result then Exit;
+  FPaintedW := AW;
+  FPaintedH := AH;
+  FPaintedS := s;
+  FValid := False;
+  { a picture of another size serves nobody any more }
+  if (FBmp <> nil) and ((FBmp.Width <> AW * s) or (FBmp.Height <> AH * s)) then
+  begin
+    TyUnregisterRasterCanvas(FBmp.Canvas);   // held by address: see Destroy
+    FreeAndNil(FBmp);
+    FScale := 0;
+  end;
 end;
 
 function TTyPaintCache.NeedsRender(AW, AH: Integer): Boolean;
@@ -2310,6 +2341,7 @@ begin
   FLayoutH := AH;
   Result := not FValid;
   FValid := True;
+  if Result then Inc(TyPaintCachePicturesMade);
 end;
 
 procedure TTyPaintCache.Blit(ACanvas: TCanvas);

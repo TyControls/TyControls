@@ -337,9 +337,20 @@ procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
 
 { A clear bitmap to draw one paint on. The caller frees it. }
 function TyNewLayer(AWidth, AHeight: Integer): TBGRABitmap;
+{ #645. The rectangles of ARect that can be seen on ACanvas, from ARect's corner: what the update
+  asks for, less the windows on top. False when that is all of ARect or there is no telling --
+  every widgetset but Win32. True and no rectangle: nothing of ARect shows. }
+function TyShownParts(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
+{ A bitmap to draw one paint on that is clear in AParts, as TyShownParts gives them; elsewhere it
+  may hold anything. The caller frees it. }
+function TyNewLayerFor(AWidth, AHeight: Integer; const AParts: TTyRectArray): TBGRABitmap;
 { ALayer put on the canvas over what is there, as TyDrawBitmap(..., False) puts it. ALayer is
   not changed. }
 procedure TyDrawLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integer);
+{ The same for AParts of ALayer, when no more than those shows. The rest is not looked at, and may
+  or may not be drawn: the canvas clips it away. }
+procedure TyDrawLayerParts(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; const AParts: TTyRectArray;
+  AX, AY: Integer);
 { Fills ALayer with what the canvas holds under it, its corner at AX, AY, opaque. False when the
   canvas does not give its pixels -- a printer, a metafile, every widgetset but Win32. }
 function TyReadUnderLayer(ACanvas: TCanvas; AX, AY: Integer; ALayer: TBGRABitmap): Boolean;
@@ -1071,6 +1082,51 @@ begin
   Result := TTyWin32Layer.CreateLayer(AWidth, AHeight);
   {$ELSE}
   Result := TBGRABitmap.Create(AWidth, AHeight);
+  {$ENDIF}
+end;
+
+function TyShownParts(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32ShownParts(ACanvas, ARect, AParts);
+  {$ELSE}
+  AParts := nil;
+  Result := False;
+  {$ENDIF}
+end;
+
+function TyNewLayerFor(AWidth, AHeight: Integer; const AParts: TTyRectArray): TBGRABitmap;
+begin
+  {$IFDEF LCLWin32}
+  Result := TTyWin32Layer.CreateLayerFor(AWidth, AHeight, AParts);
+  {$ELSE}
+  Result := TBGRABitmap.Create(AWidth, AHeight);
+  {$ENDIF}
+end;
+
+procedure TyDrawLayerParts(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; const AParts: TTyRectArray;
+  AX, AY: Integer);
+{$IFDEF LCLWin32}
+var
+  i: Integer;
+  piece: TBGRACustomBitmap;
+{$ENDIF}
+begin
+  {$IFDEF LCLWin32}
+  for i := 0 to High(AParts) do
+    if not TyWin32DrawLayer(ACanvas, ALayer, AParts[i], AX, AY) then
+    begin
+      { not the way for this canvas: BGRA's, and this rectangle alone -- one drawn already must
+        not be drawn again }
+      piece := ALayer.GetPart(AParts[i]);
+      try
+        TyDrawBitmap(ACanvas, piece, AX + AParts[i].Left, AY + AParts[i].Top, False);
+      finally
+        piece.Free;
+      end;
+    end;
+  {$ELSE}
+  TyDrawLayer(ACanvas, ALayer, AX, AY);
   {$ENDIF}
 end;
 

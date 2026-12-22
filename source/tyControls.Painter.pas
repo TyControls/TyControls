@@ -84,6 +84,10 @@ type
     FOwnsBmp: Boolean;
     FGround: TBGRABitmap;       { what the canvas held under the layer, this frame: PrepareTextGround }
     FGroundTried: Boolean;
+    { #645, BeginPaintShown: the layer is good for FShown, its own rectangles, and holds anything
+      elsewhere. FAskShown carries the wish into BeginPaintScaled. }
+    FAskShown, FShownOnly: Boolean;
+    FShown: TTyRectArray;
     FRightToLeft: Boolean;
     { The dash pattern in LOGICAL px, plus its own save/restore stack.
 
@@ -125,6 +129,12 @@ type
       the pen is one it draws: True when it took the stroke }
     function StrokeHairline(ACtx: TBGRACanvas2D): Boolean;
     function GetRasterPPI: Integer;
+    procedure FillBackgroundPart(const ARect: TRect; const AFill: TTyFill; const ACorners: TTyCorners;
+      ABehindBorder: Boolean);
+    procedure FillImageSlicePart(const ARect, AWithin: TRect; ASrc: TBGRABitmap;
+      const ASrcOffset: TPoint);
+    { Put ALayer on the canvas: what shows of it. }
+    procedure LandLayer(ALayer: TBGRABitmap);
     { The canvas2D of a scaled layer works in layout pixels: BeginPaint presets scale(S, S). }
     procedure PresetCanvas2D;
     { Draw ABmp (layer-sized) onto the canvas at the device scale: into the layout rect, or 1:1 at
@@ -237,6 +247,14 @@ type
       codebase keeps digging out. So a control opts in only once its GEOMETRY mirrors too,
       and `grep -n "BeginPaint(.*IsRightToLeft"` is the honest list of which ones do. }
     procedure BeginPaint(ACanvas: TCanvas; const ARect: TRect; APPI: Integer;
+      ARightToLeft: Boolean = False);
+    { BeginPaint for a control its children mostly cover (#645). Only what shows of ARect on the
+      canvas is cleared, and only that is filled by FillBackground and FillImageSlice; Bitmap has
+      its usual size, and what the rest of it holds is anybody's guess. So this is for a drawing
+      in which no pixel is made from another one: no blur of Bitmap, no part of it copied to
+      another place. On a canvas that shows all of ARect, and wherever the platform does not tell
+      what shows (every widgetset but Win32), it is BeginPaint. }
+    procedure BeginPaintShown(ACanvas: TCanvas; const ARect: TRect; APPI: Integer;
       ARightToLeft: Boolean = False);
     { 画到**调用方提供**的位图上,EndPaint 只 blit 不释放,也不预先清空。
       给需要跨帧复用表面的调用方用(网格的滚动脏区重绘)。 }
@@ -3327,8 +3345,22 @@ begin
   BeginPaintScaled(ACanvas, ARect, APPI, TyCanvasDeviceScale(ACanvas), ARightToLeft);
 end;
 
+procedure TTyPainter.BeginPaintShown(ACanvas: TCanvas; const ARect: TRect; APPI: Integer;
+  ARightToLeft: Boolean = False);
+begin
+  FAskShown := True;
+  try
+    BeginPaintScaled(ACanvas, ARect, APPI, TyCanvasDeviceScale(ACanvas), ARightToLeft);
+  finally
+    FAskShown := False;
+  end;
+end;
+
 procedure TTyPainter.BeginPaintScaled(ACanvas: TCanvas; const ARect: TRect; APPI: Integer;
   const AScale: TTyCanvasScale; ARightToLeft: Boolean = False);
+var
+  i: Integer;
+  box: TRect;
 begin
   ReleaseClipMasks;
   { A frame starts with no dash and an empty state stack: vector state must
@@ -3353,7 +3385,21 @@ begin
   Opacity := 1.0;
   OpacityBase := 0;   // 0 alpha = "not set" -> EndPaint uses the old alpha-reduce path
   OpacityBaseImage := nil;
-  FBmp := TyNewLayer((ARect.Right - ARect.Left) * FScale, (ARect.Bottom - ARect.Top) * FScale);
+  FShownOnly := FAskShown and (FScale = 1) and TyShownParts(ACanvas, ARect, FShown);
+  if FShownOnly then
+  begin
+    FBmp := TyNewLayerFor(ARect.Right - ARect.Left, ARect.Bottom - ARect.Top, FShown);
+    { everything BGRA draws keeps to the box of what shows }
+    box := Rect(0, 0, 0, 0);
+    for i := 0 to High(FShown) do
+      if i = 0 then box := FShown[i] else box := TRect.Union(box, FShown[i]);
+    FBmp.ClipRect := box;
+  end
+  else
+  begin
+    FShown := nil;
+    FBmp := TyNewLayer((ARect.Right - ARect.Left) * FScale, (ARect.Bottom - ARect.Top) * FScale);
+  end;
   FOwnsBmp := True;
   FGroundTried := False;
   FKeptC2D := False;
@@ -3402,6 +3448,8 @@ begin
   if (FBmp <> nil) and ((FBmp.Width < w) or (FBmp.Height < h)) then
     FBmp.SetSize(Max(FBmp.Width, w), Max(FBmp.Height, h));
   FOwnsBmp := False;
+  FShownOnly := False;
+  FShown := nil;
   { The surface outlives the frame, and BGRA keeps its Canvas2D -- transform and stroke
     transform -- across SetSize: note what the caller had, so that EndPaint puts it back and a
     frame at S = 1 (the window moved to a one-times screen) does not find scale(S) there. }
@@ -3508,6 +3556,29 @@ end;
 
 procedure TTyPainter.PrepareTextGround(const ARect: TRect);
 {$IFDEF LCLWin32}
+
+  { whether every pixel of APart that shows is covered }
+  function ShownIsOpaque(const APart: TRect): Boolean;
+  var
+    i, px, py: Integer;
+    q: TRect;
+    row: PBGRAPixel;
+  begin
+    Result := False;
+    for i := 0 to High(FShown) do
+    begin
+      q := TRect.Intersect(APart, FShown[i]);
+      if q.IsEmpty then Continue;
+      for py := q.Top to q.Bottom - 1 do
+      begin
+        row := FBmp.ScanLine[py];
+        for px := q.Left to q.Right - 1 do
+          if row[px].alpha <> 255 then Exit;
+      end;
+    end;
+    Result := True;
+  end;
+
 var
   r: TRect;
   x, y, a: Integer;
@@ -3517,11 +3588,19 @@ begin
     or not (FCanvas is TControlCanvas) then Exit;
   r := TRect.Intersect(ARect, FBmp.ClipRect);
   if (r.Left >= r.Right) or (r.Top >= r.Bottom) then Exit;
-  { Every run of text comes through here, and a control with its own background must pay nothing:
-    three pixels say so. One they miss only keeps its grey. }
-  s := FBmp.ScanLine[(r.Top + r.Bottom) div 2];
-  if (s[r.Left].alpha = 255) and (s[(r.Left + r.Right) div 2].alpha = 255)
-    and (s[r.Right - 1].alpha = 255) then Exit;
+  if FShownOnly then
+  begin
+    { #645: any three pixels may be ones that hold anything }
+    if ShownIsOpaque(r) then Exit;
+  end
+  else
+  begin
+    { Every run of text comes through here, and a control with its own background must pay nothing:
+      three pixels say so. One they miss only keeps its grey. }
+    s := FBmp.ScanLine[(r.Top + r.Bottom) div 2];
+    if (s[r.Left].alpha = 255) and (s[(r.Left + r.Right) div 2].alpha = 255)
+      and (s[r.Right - 1].alpha = 255) then Exit;
+  end;
   if not TyDesktopClearType then Exit;
   if not FGroundTried then
   begin
@@ -3564,6 +3643,21 @@ begin
   if ARect.Left = 0 then ;
 end;
 {$ENDIF}
+
+procedure TTyPainter.LandLayer(ALayer: TBGRABitmap);
+var
+  parts: TTyRectArray;
+begin
+  if FScale <> 1 then
+    BlitScaled(ALayer, False)
+  else if FShownOnly then
+    TyDrawLayerParts(FCanvas, ALayer, FShown, FRect.Left, FRect.Top)
+  { #645: whoever paints, what the canvas clips away need not be looked at }
+  else if TyShownParts(FCanvas, FRect, parts) then
+    TyDrawLayerParts(FCanvas, ALayer, parts, FRect.Left, FRect.Top)
+  else
+    TyDrawLayer(FCanvas, ALayer, FRect.Left, FRect.Top);
+end;
 
 procedure TTyPainter.EndPaint;
 var
@@ -3624,20 +3718,14 @@ begin
           baseBmp.Free;
         end;
         layer.ApplyGlobalOpacity(Round(Opacity * 255));
-        if FScale = 1 then
-          TyDrawLayer(FCanvas, layer, FRect.Left, FRect.Top)
-        else
-          BlitScaled(layer, False);
+        LandLayer(layer);
         if FOwnsBmp then FreeAndNil(FBmp) else FBmp := nil;
         FScale := 1;
         Exit;
       end;
       if Opacity < 1.0 then
         layer.ApplyGlobalOpacity(Round(Opacity * 255));
-      if FScale = 1 then
-        TyDrawLayer(FCanvas, layer, FRect.Left, FRect.Top)
-      else
-        BlitScaled(layer, False);
+      LandLayer(layer);
     end;
     finally
       if partOnly then layer.Free;   // the copy; FBmp itself may be gone by now (the Exit above)
@@ -3729,6 +3817,35 @@ begin
 end;
 
 procedure TTyPainter.FillBackgroundAt(const ARect: TRect; const AFill: TTyFill; const ACorners: TTyCorners;
+  ABehindBorder: Boolean);
+var
+  i: Integer;
+  clip, part: TRect;
+begin
+  if FBmp = nil then Exit;
+  if Length(FShown) <= 1 then
+  begin
+    FillBackgroundPart(ARect, AFill, ACorners, ABehindBorder);
+    Exit;
+  end;
+  { #645: the box of what shows is the layer's clip, and between the rectangles lies most of a
+    container. The fill is laid into each of them; what it puts into a pixel is the same. }
+  clip := FBmp.ClipRect;
+  try
+    for i := 0 to High(FShown) do
+    begin
+      part := TRect.Intersect(clip, FShown[i]);
+      { the antialiased edge of a rounded shape stays inside its rectangle }
+      if part.IsEmpty or TRect.Intersect(part, ARect).IsEmpty then Continue;
+      FBmp.ClipRect := part;
+      FillBackgroundPart(ARect, AFill, ACorners, ABehindBorder);
+    end;
+  finally
+    FBmp.ClipRect := clip;
+  end;
+end;
+
+procedure TTyPainter.FillBackgroundPart(const ARect: TRect; const AFill: TTyFill; const ACorners: TTyCorners;
   ABehindBorder: Boolean);
 var
   r: Integer;
@@ -5273,6 +5390,19 @@ begin
 end;
 
 procedure TTyPainter.FillImageSliceAt(const ARect: TRect; ASrc: TBGRABitmap; const ASrcOffset: TPoint);
+var
+  i: Integer;
+begin
+  if FBmp = nil then Exit;
+  if FShownOnly then
+    for i := 0 to High(FShown) do
+      FillImageSlicePart(ARect, FShown[i], ASrc, ASrcOffset)
+  else
+    FillImageSlicePart(ARect, Rect(0, 0, FBmp.Width, FBmp.Height), ASrc, ASrcOffset);
+end;
+
+procedure TTyPainter.FillImageSlicePart(const ARect, AWithin: TRect; ASrc: TBGRABitmap;
+  const ASrcOffset: TPoint);
 { Blit a (clamped) slice of a backdrop bitmap 1:1 into ARect — used as the opaque
   base behind ANY control on an image-backed form, so its corners read as the same
   photo the form shows instead of a flat solid fill. }
@@ -5282,12 +5412,13 @@ var
   oldClip, dst: TRect;
   src: TPoint;
 begin
-  if (FBmp = nil) or (ASrc = nil) then Exit;
-  { Only the part of ARect that lands on this bitmap is copied out of the backdrop. For a
+  if ASrc = nil then Exit;
+  { Only the part of ARect that lands on AWithin -- this bitmap, or a rectangle of it that shows
+    (#645) -- is copied out of the backdrop. For a
     control filling its own rect that is ARect itself and nothing below changes; it matters
     for a child painting its HOST's backdrop, whose rect is mostly off the child's bitmap
     (an embedded scroll bar), where copying the whole host-sized slice would be pure waste. }
-  if not IntersectRect(dst, ARect, Rect(0, 0, FBmp.Width, FBmp.Height)) then Exit;
+  if not IntersectRect(dst, ARect, AWithin) then Exit;
   src := Point(ASrcOffset.X + (dst.Left - ARect.Left), ASrcOffset.Y + (dst.Top - ARect.Top));
   w := dst.Right - dst.Left;
   h := dst.Bottom - dst.Top;

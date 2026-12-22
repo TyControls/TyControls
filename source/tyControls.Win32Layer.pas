@@ -26,6 +26,12 @@ unit tyControls.Win32Layer;
   the life of the program -- and blended from there. The surface holds a megabyte whatever the
   layer's size: a large layer goes through it in strips. The layer itself is not changed.
 
+  WHAT SHOWS (TyWin32ShownParts, #645). The canvas's clip region says which rectangles of a layer
+  can be seen at all: what an update asks for, less the windows on top of it. A layer goes out to
+  those only -- its other rows are not even looked at -- and a painter that says it can do with it
+  (TTyPainter.BeginPaintShown) clears and fills only those. The rest of such a layer holds whatever
+  was in its memory.
+
   THE WAY IN (TyWin32ReadUnderLayer). What a canvas holds, for text that is to be laid on it in
   ClearType, comes in through the same surface.
 
@@ -35,13 +41,14 @@ interface
 
 {$IFDEF LCLWin32}
 uses
-  Windows, Types, Graphics, BGRABitmap, BGRABitmapTypes;
+  Windows, Types, Graphics, BGRABitmap, BGRABitmapTypes, tyControls.Types;
 
 type
   TTyWin32Layer = class(TBGRABitmap)
   private
     FBlock: Pointer;      { PLayerBlock; nil: BGRA's own DIB section }
     FFromStock: Boolean;
+    FHoldBits: Boolean;   { CreateLayerFor: the constructor finds no pixels to clear }
   protected
     procedure ReallocData; override;
     procedure FreeData; override;
@@ -50,7 +57,14 @@ type
     { A clear layer. The other constructors, which BGRA uses for copies, make an ordinary
       bitmap of the instance. }
     constructor CreateLayer(AWidth, AHeight: Integer);
+    { A layer that is clear in AParts, its own rectangles, and holds anything elsewhere. }
+    constructor CreateLayerFor(AWidth, AHeight: Integer; const AParts: TTyRectArray);
   end;
+
+{ See the unit comment. The rectangles of ARect that show on ACanvas, from ARect's corner. False
+  when that is all of ARect, or the canvas is one TyWin32DrawLayer does not take: the layer is
+  then prepared, and drawn, whole. True with no rectangle: nothing of it shows. }
+function TyWin32ShownParts(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
 
 { See the unit comment. The part APart of the layer, whose corner is at AX, AY of the canvas, is
   put over what the canvas holds: the pixels BGRA's Draw(..., False) puts there. False when this
@@ -69,6 +83,8 @@ var
   TyWin32LayerBlocksMade: Integer = 0;        { sections made for layers }
   TyWin32LayerGdiObjectsMade: Integer = 0;    { surfaces, and DIB sections over a layer }
   TyWin32LayerDraws: Integer = 0;        { layers that went out this way }
+  TyWin32LayerPixelsCleared: Int64 = 0;  { of layers, as they were made }
+  TyWin32LayerPixelsOut: Int64 = 0;      { looked at on the way out }
 function TyWin32LayerBlocksKept: Integer;
 function TyWin32LayerBytesKept: PtrUInt;
 {$ENDIF}
@@ -196,6 +212,28 @@ constructor TTyWin32Layer.CreateLayer(AWidth, AHeight: Integer);
 begin
   FFromStock := Windows.GetCurrentThreadId = MainThreadID;
   inherited Create(AWidth, AHeight);   { clears it }
+  Inc(TyWin32LayerPixelsCleared, NbPixels);
+end;
+
+constructor TTyWin32Layer.CreateLayerFor(AWidth, AHeight: Integer; const AParts: TTyRectArray);
+var
+  i, y: Integer;
+  r: TRect;
+begin
+  FFromStock := Windows.GetCurrentThreadId = MainThreadID;
+  FHoldBits := True;
+  inherited Create(AWidth, AHeight);
+  FHoldBits := False;
+  if FBlock = nil then Exit;   { BGRA's own bitmap: it is clear }
+  FDataByte := PLayerBlock(FBlock)^.Bits;
+  for i := 0 to High(AParts) do
+  begin
+    r := TRect.Intersect(AParts[i], Rect(0, 0, Width, Height));
+    if r.IsEmpty then Continue;
+    for y := r.Top to r.Bottom - 1 do
+      FillChar((ScanLine[y] + r.Left)^, (r.Right - r.Left) * SizeOf(TBGRAPixel), 0);
+    Inc(TyWin32LayerPixelsCleared, Int64(r.Right - r.Left) * (r.Bottom - r.Top));
+  end;
 end;
 
 procedure TTyWin32Layer.ReallocData;
@@ -206,7 +244,7 @@ begin
     FBlock := TakeBlock(PtrUInt(Width) * PtrUInt(Height) * SizeOf(TBGRAPixel));
     if FBlock <> nil then
     begin
-      FDataByte := PLayerBlock(FBlock)^.Bits;
+      if FHoldBits then FDataByte := nil else FDataByte := PLayerBlock(FBlock)^.Bits;
       InvalidateBitmap;
       Exit;
     end;
@@ -468,6 +506,86 @@ begin
     end;
 end;
 
+{ A display or a bitmap, laid out left to right -- a printer may not blend, and a mirrored DC is
+  LCL's to place -- and neither scaled nor open to it: SetDIBitsToDevice hands pixels over as they
+  are. }
+function TakesLayers(ADC: HDC): Boolean;
+begin
+  Result := (Windows.GetDeviceCaps(ADC, TECHNOLOGY) = DT_RASDISPLAY) and (GdiGetLayout(ADC) = 0)
+    and (Windows.GetMapMode(ADC) = MM_TEXT) and (Windows.GetGraphicsMode(ADC) = GM_COMPATIBLE);
+end;
+
+const
+  { More rectangles than this are drawn as the box around them: each is a call of its own. }
+  cShownPartsMax = 32;
+
+function TyWin32ShownParts(ACanvas: TCanvas; const ARect: TRect; out AParts: TTyRectArray): Boolean;
+var
+  dc: HDC;
+  box, r: TRect;
+  kind, i, n: Integer;
+  rgn: HRGN;
+  size: DWORD;
+  data: PRgnData;
+  org, wnd: TPoint;
+  rects: PRect;
+begin
+  Result := False;
+  AParts := nil;
+  if (ACanvas = nil) or (Windows.GetCurrentThreadId <> MainThreadID) then Exit;
+  if (ARect.Right <= ARect.Left) or (ARect.Bottom <= ARect.Top) then Exit;
+  dc := ACanvas.GetUpdatedHandle([csHandleValid]);
+  if (dc = 0) or not TakesLayers(dc) then Exit;
+  kind := Windows.GetClipBox(dc, @box);
+  if kind = ERROR then Exit;
+  if (kind = NULLREGION) or not Types.IntersectRect(box, box, ARect) then Exit(True);
+  if kind = COMPLEXREGION then
+  begin
+    rgn := Windows.CreateRectRgn(0, 0, 0, 0);
+    data := nil;
+    try
+      { the region the program chose; what the system takes away besides (a window's DC) is in the
+        box, and may be painted: it is clipped }
+      if Windows.GetClipRgn(dc, rgn) = 1 then
+      begin
+        size := Windows.GetRegionData(rgn, 0, nil);
+        if (size > 0) and (size <= SizeOf(TRgnDataHeader) + cShownPartsMax * SizeOf(TRect)) then
+        begin
+          GetMem(data, size);
+          if Windows.GetRegionData(rgn, size, data) = size then
+          begin
+            { a region counts the device's pixels, a paint from the DC's origin }
+            Windows.GetViewportOrgEx(dc, @org);
+            Windows.GetWindowOrgEx(dc, @wnd);
+            rects := PRect(@data^.Buffer);
+            SetLength(AParts, data^.rdh.nCount);
+            n := 0;
+            for i := 0 to Integer(data^.rdh.nCount) - 1 do
+            begin
+              r := rects[i];
+              Types.OffsetRect(r, wnd.x - org.x, wnd.y - org.y);
+              if not Types.IntersectRect(r, r, box) then Continue;
+              Types.OffsetRect(r, -ARect.Left, -ARect.Top);
+              AParts[n] := r;
+              Inc(n);
+            end;
+            SetLength(AParts, n);
+            Exit(True);
+          end;
+        end;
+      end;
+    finally
+      if data <> nil then FreeMem(data);
+      Windows.DeleteObject(rgn);
+    end;
+  end;
+  if Types.EqualRect(box, ARect) then Exit;
+  Types.OffsetRect(box, -ARect.Left, -ARect.Top);
+  SetLength(AParts, 1);
+  AParts[0] := box;
+  Result := True;
+end;
+
 function TyWin32DrawLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; const APart: TRect;
   AX, AY: Integer): Boolean;
 const
@@ -497,11 +615,7 @@ begin
   if (ALayer.LineOrder <> riloBottomToTop) or (ACanvas.CopyMode <> cmSrcCopy) then Exit;
   dst := ACanvas.GetUpdatedHandle([csHandleValid]);
   if dst = 0 then Exit;
-  { a display or a bitmap, laid out left to right: a printer may not blend, and a mirrored DC
-    is LCL's to place }
-  if (Windows.GetDeviceCaps(dst, TECHNOLOGY) <> DT_RASDISPLAY) or (GdiGetLayout(dst) <> 0) then Exit;
-  { nor one that is scaled, or may be: SetDIBitsToDevice hands pixels over as they are }
-  if (Windows.GetMapMode(dst) <> MM_TEXT) or (Windows.GetGraphicsMode(dst) <> GM_COMPATIBLE) then Exit;
+  if not TakesLayers(dst) then Exit;
   w := part.Right - part.Left;
   if (w <= 0) or (part.Bottom <= part.Top) then Exit(True);
   if not EnsureSurface(w) then Exit;
@@ -510,6 +624,7 @@ begin
   Windows.GdiFlush;   // what GDI still has to draw into the layer is in it before it is read
   bmp.LoadFromBitmapIfNeeded;
   n := FindRuns(bmp, part, runs);
+  Inc(TyWin32LayerPixelsOut, Int64(w) * (part.Bottom - part.Top));
   if (n = 1) and (runs[0].Kind = rkClear) then Exit;   // BGRA draws nothing either
   { Straight onto the handle, so the canvas is told, as a draw of its own would tell it -- and
     told FIRST, in TRasterImage.Draw's order: a bitmap that shares its picture with another

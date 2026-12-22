@@ -1477,7 +1477,7 @@ begin
   if (R.Right <= 0) or (R.Bottom <= 0) then Exit;
   P := TTyPainter.Create;
   try
-    P.BeginPaint(ACanvas, ARect, APPI);
+    P.BeginPaintShown(ACanvas, ARect, APPI);
     { DrawFrame's FIRST act is TyFillParentBg (tyControls.Base) — and that is the whole fix.
 
       A cell is a WINDOWED control, so it does not inherit its parent's painted pixels: its

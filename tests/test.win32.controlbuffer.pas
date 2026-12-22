@@ -36,6 +36,7 @@ type
     FCalls: Integer;
     FInner: TObject;
     FInnerDone: Boolean;
+    FGreenPixels: Integer;
     procedure PaintGreen(ADC: HDC);
     procedure PaintNothing(ADC: HDC);
     procedure PaintRed(ADC: HDC);
@@ -45,6 +46,7 @@ type
     procedure PaintHalvesAroundAnother(ADC: HDC);
     procedure PaintBlue(ADC: HDC);
     procedure PaintLeftThird(ADC: HDC);
+    procedure PaintGreenAndCount(ADC: HDC);
     procedure PaintABandFarDown(ADC: HDC);
     procedure ReleaseThenPaintGreen(ADC: HDC);
   protected
@@ -56,6 +58,8 @@ type
     procedure TestTheBitmapIsAsLargeAsTheUpdateNotAsTheControl;
     procedure TestWhatAPaintLeavesOutIsButtonFaceNotTheLastPicture;
     procedure TestThePaintIsClippedToTheBox;
+    procedure TestThePaintIsClippedToWhatShowsOfTheBox;
+    procedure TestARegionTheSystemMeasuresOtherwiseIsNotUsed;
     procedure TestTheBitmapIsKeptAndGrowsSideBySide;
     procedure TestNothingVisibleIsNotPainted;
     procedure TestAPaintInsideAPaintKeepsBothPictures;
@@ -479,6 +483,87 @@ begin
     AssertEquals('the window origin is left for the paint to move, x', 0, FSeenOrg.X);
     AssertEquals('the window origin is left for the paint to move, y', 0, FSeenOrg.Y);
   finally
+    t.Free;
+  end;
+end;
+
+procedure TTySharedPaintBufferTest.PaintGreenAndCount(ADC: HDC);
+var
+  x, y: Integer;
+begin
+  Fill(ADC, Rect(0, 0, 200, 100), cGreen);
+  FGreenPixels := 0;
+  { GetPixel answers CLR_INVALID for a point outside the clip region or outside the bitmap }
+  for y := 0 to 99 do
+    for x := 0 to 199 do
+      if GetPixel(ADC, x, y) = Rgb32(cGreen) then Inc(FGreenPixels);
+end;
+
+procedure TTySharedPaintBufferTest.TestThePaintIsClippedToWhatShowsOfTheBox;
+var
+  t: TTarget;
+  whole, child: HRGN;
+begin
+  { #645: a container's update is what shows between its children. Its box is nearly all of the
+    container, and all of that was filled, drawn and copied. }
+  t := TTarget.Create(200, 100);
+  whole := CreateRectRgn(10, 5, 190, 95);
+  child := CreateRectRgn(20, 15, 180, 90);
+  try
+    CombineRgn(whole, whole, child, RGN_DIFF);
+    SelectClipRgn(t.DC, whole);
+    AssertTrue('painted', TyWin32PaintThroughSharedBuffer(t.DC, 200, 100, @PaintGreenAndCount));
+    AssertEquals('the paint reaches what shows and no more', 180 * 90 - 160 * 75, FGreenPixels);
+    AssertEquals('and all of that is on the target: above the child', 0,
+      t.Others(Rect(10, 5, 190, 15), cGreen));
+    AssertEquals('beside it', 0, t.Others(Rect(180, 15, 190, 90), cGreen));
+    AssertEquals('under it', 0, t.Others(Rect(10, 90, 190, 95), cGreen));
+    AssertEquals('the child''s place is as it was', 0, t.Others(Rect(20, 15, 180, 90), cMarker));
+    AssertEquals('and so is what lies outside the box', 0, t.TouchedOutside(Rect(10, 5, 190, 95)));
+  finally
+    DeleteObject(whole);
+    DeleteObject(child);
+    t.Free;
+  end;
+end;
+
+function RegionOfAnotherScale(ADC: HDC; ARgn: HRGN): Boolean;
+var
+  part: HRGN;
+begin
+  { half the coordinates, as a system that scales the window's pixels might hand it out }
+  SetRectRgn(ARgn, 5, 2, 95, 47);
+  part := CreateRectRgn(10, 7, 90, 45);
+  CombineRgn(ARgn, ARgn, part, RGN_DIFF);
+  DeleteObject(part);
+  Result := True;
+end;
+
+procedure TTySharedPaintBufferTest.TestARegionTheSystemMeasuresOtherwiseIsNotUsed;
+var
+  t: TTarget;
+  whole, child: HRGN;
+  prev: TTyWin32ShownRegionFn;
+begin
+  { The region comes in the screen's coordinates. Where they are not the paint's -- a window the
+    system scales for a program that knows no DPI -- its box is not the clip box, and the paint
+    is clipped to the box as before. }
+  t := TTarget.Create(200, 100);
+  whole := CreateRectRgn(10, 5, 190, 95);
+  child := CreateRectRgn(20, 15, 180, 90);
+  prev := TyWin32ShownRegion;
+  TyWin32ShownRegion := @RegionOfAnotherScale;
+  try
+    CombineRgn(whole, whole, child, RGN_DIFF);
+    SelectClipRgn(t.DC, whole);
+    AssertTrue('painted', TyWin32PaintThroughSharedBuffer(t.DC, 200, 100, @PaintGreenAndCount));
+    AssertEquals('the paint has the whole box', 180 * 90, FGreenPixels);
+    AssertEquals('above the child', 0, t.Others(Rect(10, 5, 190, 15), cGreen));
+    AssertEquals('under it', 0, t.Others(Rect(10, 90, 190, 95), cGreen));
+  finally
+    TyWin32ShownRegion := prev;
+    DeleteObject(whole);
+    DeleteObject(child);
     t.Free;
   end;
 end;

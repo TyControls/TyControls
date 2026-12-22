@@ -404,7 +404,7 @@ var
 begin
   P := TTyPainter.Create;
   try
-    P.BeginPaint(ACanvas, ARect, APPI);
+    P.BeginPaintShown(ACanvas, ARect, APPI);
     S := CurrentStyle;
     R := Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top);
     DrawFrame(P, R, S);   // themed background only — no caption text on the body
@@ -447,6 +447,11 @@ begin
   w := ClientWidth; h := ClientHeight;
   if (w <= 0) or (h <= 0) then Exit;
   if FPaintCache = nil then FPaintCache := TTyPaintCache.Create;
+  if FPaintCache.FirstPaint(w, h, TyCanvasDeviceScale(Canvas)) then
+  begin
+    RenderTo(Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
+    Exit;
+  end;
   if FPaintCache.NeedsRender(w, h, TyCanvasDeviceScale(Canvas)) then
     RenderTo(FPaintCache.Canvas, Rect(0, 0, w, h), Font.PixelsPerInch);
   FPaintCache.Blit(Canvas);

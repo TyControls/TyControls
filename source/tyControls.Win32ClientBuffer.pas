@@ -75,13 +75,14 @@ function TyWin32PaintBufferSize(Wnd: HWND): TSize;
 type
   TTyWin32BufferedPaint = procedure(ADC: HDC) of object;
   TTyWin32TakesDCFn = function(ADC: HDC): Boolean;
+  TTyWin32ShownRegionFn = function(ADC: HDC; ARgn: HRGN): Boolean;
 
 { #626. Paint what shows of a control AWidth x AHeight on ATarget -- ATarget's clip box, cut to
   the control -- through the buffer all controls share: APaint is handed the buffer's DC, in the
-  control's coordinates (the DC's origin is moved for it) and clipped to that box, and the box
-  is then copied to ATarget in one blit. Returns False when nothing was painted -- nothing of
-  the control shows, or no bitmap is to be had, or the copy failed -- and the caller then
-  paints straight onto ATarget. See "The buffer the controls share" in the implementation. }
+  control's coordinates (the DC's origin is moved for it) and clipped to that box and, in it, to
+  what shows on ATarget (#645), and the box is then copied to ATarget in one blit. Returns False
+  when nothing was painted -- nothing of the control shows, or no bitmap is to be had, or the copy
+  failed -- and the caller then paints straight onto ATarget. See "The buffer the controls share" in the implementation. }
 function TyWin32PaintThroughSharedBuffer(ATarget: HDC; AWidth, AHeight: Integer;
   APaint: TTyWin32BufferedPaint): Boolean;
 { For tests: the size of the shared bitmap, (0,0) when there is none. }
@@ -105,6 +106,9 @@ var
     what BeginPaint or GetDC give for a window -- and no memory DC, metafile or printer. A seam
     for the tests, whose windows are not on the screen. }
   TyWin32SharedBufferTakes: TTyWin32TakesDCFn;
+  { Puts into ARgn, in ADC's pixels, the region a drawing on ADC can reach: for a window's paint
+    DC its update less the windows on top of it. False when there is no telling. }
+  TyWin32ShownRegion: TTyWin32ShownRegionFn;
 {$ENDIF}
 
 implementation
@@ -419,6 +423,10 @@ end;
       box, a window 20000 px tall of which 600 show, is a bitmap 20000 px tall to the LCL;
     - only that box is prepared and copied: its COLOR_BTNFACE fill (what a paint leaves out
       must not be the control painted before it) and one blit;
+    - in the box the paint is clipped to what can be seen (#645). The box of a container's
+      update is nearly all of the container, and its children, windows on top of it, cover most
+      of that: the picture made under them was never on any screen. The buffer's DC has no
+      windows on it and would take it all, so it gets the paint DC's region;
     - the buffer's DC takes the layout of the paint DC, as the form's buffer does, and comes
       back from every paint as it went in (SaveDC / RestoreDC);
     - a paint that starts while another is running (Update or ProcessMessages called from a
@@ -435,6 +443,50 @@ begin
     printed straight stays sharp. }
   Result := (ADC <> 0) and (GetObjectType(ADC) = OBJ_DC)
     and (GetDeviceCaps(ADC, TECHNOLOGY) = DT_RASDISPLAY);
+end;
+
+function GetRandomRgn(ADC: HDC; ARgn: HRGN; AWhich: Integer): Integer; stdcall;
+  external 'gdi32.dll' name 'GetRandomRgn';
+
+function DefaultShownRegion(ADC: HDC; ARgn: HRGN): Boolean;
+const
+  SYSRGN = 4;   { what the system lets through: visible, and in the update; screen coordinates }
+var
+  org: Windows.TPoint;
+  own: HRGN;
+begin
+  Result := (GetRandomRgn(ADC, ARgn, SYSRGN) = 1) and GetDCOrgEx(ADC, @org)
+    and (OffsetRgn(ARgn, -org.x, -org.y) <> ERROR);
+  if not Result then Exit;
+  own := CreateRectRgn(0, 0, 0, 0);
+  if GetClipRgn(ADC, own) = 1 then CombineRgn(ARgn, ARgn, own, RGN_AND);
+  DeleteObject(own);
+end;
+
+{ Clip ADC, the buffer's, to what shows of ABox on ATarget. ASeen is ATarget's own clip box: a
+  region with another box is not in this paint's coordinates (a window the system scales), and a
+  DC with an origin of its own or a mirrored one is not asked. The clip then stays the box. }
+procedure ClipToWhatShows(ATarget, ADC: HDC; const ASeen, ABox: Windows.RECT);
+var
+  rgn: HRGN;
+  org: Windows.TPoint;
+  r: Windows.RECT;
+begin
+  if (GdiGetLayout(ATarget) <> 0) or (GetMapMode(ATarget) <> MM_TEXT)
+    or (GetGraphicsMode(ATarget) <> GM_COMPATIBLE) then Exit;
+  if not GetViewportOrgEx(ATarget, @org) or (org.x <> 0) or (org.y <> 0) then Exit;
+  if not GetWindowOrgEx(ATarget, @org) or (org.x <> 0) or (org.y <> 0) then Exit;
+  rgn := CreateRectRgn(0, 0, 0, 0);
+  try
+    if TyWin32ShownRegion(ATarget, rgn) and (GetRgnBox(rgn, @r) = COMPLEXREGION)
+      and EqualRect(r, ASeen) then
+    begin
+      OffsetRgn(rgn, -ABox.Left, -ABox.Top);
+      ExtSelectClipRgn(ADC, rgn, RGN_AND);
+    end;
+  finally
+    DeleteObject(rgn);
+  end;
 end;
 
 { A bitmap at least AWidth x AHeight in st. A side that is large enough is kept as it is. }
@@ -461,7 +513,7 @@ function TyWin32PaintThroughSharedBuffer(ATarget: HDC; AWidth, AHeight: Integer;
 var
   st: PBufState;
   own: TBufState;
-  box: Windows.RECT;
+  box, seen: Windows.RECT;
   kind, saved, w, h: Integer;
   layout: DWORD;
   nested: Boolean;
@@ -469,6 +521,7 @@ begin
   Result := False;
   kind := GetClipBox(ATarget, @box);
   if (kind = ERROR) or (kind = NULLREGION) then Exit;
+  seen := box;
   // a DC that is not clipped to the control (a GetDC, a PaintTo onto a window)
   if box.Left < 0 then box.Left := 0;
   if box.Top < 0 then box.Top := 0;
@@ -497,6 +550,7 @@ begin
       // the box's corner at the bitmap's: the paint keeps the control's coordinates
       SetViewportOrgEx(st^.DC, -box.Left, -box.Top, nil);
       IntersectClipRect(st^.DC, box.Left, box.Top, box.Right, box.Bottom);
+      if kind = COMPLEXREGION then ClipToWhatShows(ATarget, st^.DC, seen, box);
       FillRect(st^.DC, box, GetSysColorBrush(COLOR_BTNFACE));
       APaint(st^.DC);
     finally
@@ -532,6 +586,7 @@ end;
 
 initialization
   TyWin32SharedBufferTakes := @DefaultTakesDC;
+  TyWin32ShownRegion := @DefaultShownRegion;
   TyWin32BufferBeginPaint := @DefaultBeginPaint;
   TyWin32BufferEndPaint := @DefaultEndPaint;
   TyWin32BufferCreateBitmap := @DefaultCreateBitmap;

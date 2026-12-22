@@ -210,7 +210,7 @@ var
 begin
   P := TTyPainter.Create;
   try
-    P.BeginPaint(ACanvas, ARect, APPI);
+    P.BeginPaintShown(ACanvas, ARect, APPI);
     S := CurrentStyle;
     { #582: under a body that does not cover, what is behind the viewport }
     if not BodyCovers(S) then

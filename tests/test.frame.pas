@@ -899,11 +899,20 @@ begin
   finally
     s.Free;
   end;
+  { #645: the first paint of a look goes straight to the window -- a window being dragged paints
+    each size once -- and the second one renders the picture that is kept }
+  AssertEquals('the second paint renders what is kept', 2, FFrame.Renders);
+  s := PaintShot;
+  try
+    AssertRgb('the third paint shows the same', $20, $40, $60, s.GetPixel(100, 60));
+  finally
+    s.Free;
+  end;
   AssertEquals('a paint nothing asked for (a child''s damage) does not render again',
-    1, FFrame.Renders);
+    2, FFrame.Renders);
   FFrame.Invalidate;
   PaintShot.Free;
-  AssertEquals('one that follows an Invalidate does', 2, FFrame.Renders);
+  AssertEquals('one that follows an Invalidate does', 3, FFrame.Renders);
 end;
 
 procedure TTyFrameTest.TestAHostThatChangedIsPaintedAgain;

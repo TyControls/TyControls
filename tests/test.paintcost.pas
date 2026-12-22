@@ -14,7 +14,9 @@ unit test.paintcost;
 interface
 uses
   Classes, SysUtils, Types, Graphics, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
-  Forms, tyControls.Base, tyControls.Panel, tyControls.Painter, test.devicescale.support;
+  Forms, Controls, tyControls.Base, tyControls.Panel, tyControls.Painter, tyControls.Frame,
+  tyControls.SplitView, tyControls.ToolWindows, tyControls.TabSheet, tyControls.PageControl,
+  test.devicescale.support;
 type
   { Reaches the container's cache so the INVALIDATION WIRING can be asserted, not just the
     cache class. Without this a container that never dropped its cache -- a container frozen
@@ -24,6 +26,7 @@ type
   public
     function CacheWouldRender(AW, AH: Integer): Boolean;
     procedure PrimeCache(AW, AH: Integer);
+    function KeptWidth: Integer;
   end;
 
   TPaintCacheTest = class(TTestCase)
@@ -53,6 +56,13 @@ type
     { The whole path: a panel drawn through its cache at S = 2 is the panel rendered straight onto
       a 2x raster canvas. }
     procedure CachedPanelMatchesDirectRender;
+    { #645: a window being dragged larger paints each container once at each size. A picture made
+      at the first paint is then made, copied once and thrown away. }
+    procedure TheFirstPaintOfALookKeepsNoPicture;
+    procedure ANewSizeLetsTheOldPictureGo;
+    procedure FirstPaintAsksAfterSizeScaleAndLook;
+    procedure EveryContainerKeepsItsPictureFromTheSecondPaint;
+    procedure StraightAndKeptLookTheSame;
   end;
 implementation
 
@@ -65,6 +75,21 @@ procedure TPanelProbe.PrimeCache(AW, AH: Integer);
 begin
   if FPaintCache = nil then FPaintCache := TTyPaintCache.Create;
   FPaintCache.NeedsRender(AW, AH);   // pretend a frame was rendered into it
+end;
+
+function TPanelProbe.KeptWidth: Integer;
+begin
+  if FPaintCache = nil then Result := 0 else Result := FPaintCache.RasterWidth;
+end;
+
+{ one paint of AControl's own surface, and how many pictures were made to be kept for it }
+function PicturesMadeBy(AControl: TControl): Integer;
+var
+  before: Integer;
+begin
+  before := TyPaintCachePicturesMade;
+  TyPaintOwnSurface(AControl, 1).Free;
+  Result := TyPaintCachePicturesMade - before;
 end;
 
 procedure TPaintCacheTest.FirstFrameRenders;
@@ -375,6 +400,158 @@ begin
     a.Free;
     b.Free;
     direct.Free;
+    f.Free;
+  end;
+end;
+
+procedure TPaintCacheTest.TheFirstPaintOfALookKeepsNoPicture;
+var
+  f: TForm;
+  p: TPanelProbe;
+  w: Integer;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    p := TPanelProbe.Create(f);
+    p.Parent := f;
+    p.SetBounds(0, 0, 120, 60);
+    { the steps of a drag }
+    for w := 0 to 3 do
+    begin
+      p.Width := 120 + 10 * w;
+      AssertEquals('a paint at a new size makes no picture', 0, PicturesMadeBy(p));
+      AssertEquals('and keeps none', 0, p.KeptWidth);
+    end;
+    AssertEquals('the size is asked for again: now it pays', 1, PicturesMadeBy(p));
+    AssertEquals('kept', 150, p.KeptWidth);
+    AssertEquals('and from here on it is copied', 0, PicturesMadeBy(p));
+    p.Caption := 'another look';
+    AssertEquals('a new look is painted straight once', 0, PicturesMadeBy(p));
+    AssertEquals('and kept the second time', 1, PicturesMadeBy(p));
+    AssertEquals('and then copied', 0, PicturesMadeBy(p));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TPaintCacheTest.ANewSizeLetsTheOldPictureGo;
+var
+  f: TForm;
+  p: TPanelProbe;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    p := TPanelProbe.Create(f);
+    p.Parent := f;
+    p.SetBounds(0, 0, 120, 60);
+    PicturesMadeBy(p);
+    PicturesMadeBy(p);
+    AssertEquals('precondition: a picture is kept', 120, p.KeptWidth);
+    p.Width := 300;
+    PicturesMadeBy(p);
+    AssertEquals('a picture of the old size is of no use to anybody', 0, p.KeptWidth);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TPaintCacheTest.FirstPaintAsksAfterSizeScaleAndLook;
+var
+  c: TTyPaintCache;
+begin
+  c := TTyPaintCache.Create;
+  try
+    AssertTrue('nothing painted yet', c.FirstPaint(100, 80, Sc(1)));
+    AssertFalse('painted once', c.FirstPaint(100, 80, Sc(1)));
+    AssertTrue('another width', c.FirstPaint(101, 80, Sc(1)));
+    AssertTrue('another height', c.FirstPaint(101, 81, Sc(1)));
+    AssertTrue('another scale', c.FirstPaint(101, 81, Sc(2)));
+    AssertFalse('the same again', c.FirstPaint(101, 81, Sc(2)));
+    AssertTrue('precondition: it renders', c.NeedsRender(101, 81, Sc(2)));
+    AssertFalse('a kept picture is used', c.FirstPaint(101, 81, Sc(2)));
+    AssertFalse('without a render', c.NeedsRender(101, 81, Sc(2)));
+    c.Drop;
+    AssertTrue('another look', c.FirstPaint(101, 81, Sc(2)));
+    AssertFalse('painted once', c.FirstPaint(101, 81, Sc(2)));
+    AssertTrue('and rendered into the cache', c.NeedsRender(101, 81, Sc(2)));
+  finally
+    c.Free;
+  end;
+end;
+
+procedure TPaintCacheTest.EveryContainerKeepsItsPictureFromTheSecondPaint;
+var
+  f: TForm;
+  pages: TTyPageControl;
+  sheet: TTyTabSheet;
+
+  procedure Check(AControl: TWinControl);
+  begin
+    AControl.HandleNeeded;
+    AControl.Invalidate;
+    AssertEquals(AControl.ClassName + ': the first paint', 0, PicturesMadeBy(AControl));
+    AssertEquals(AControl.ClassName + ': the second', 1, PicturesMadeBy(AControl));
+    AssertEquals(AControl.ClassName + ': the third', 0, PicturesMadeBy(AControl));
+    AControl.Width := AControl.Width + 20;
+    AssertEquals(AControl.ClassName + ': at a new size', 0, PicturesMadeBy(AControl));
+    AssertEquals(AControl.ClassName + ': again', 1, PicturesMadeBy(AControl));
+  end;
+
+  procedure Put(AControl: TWinControl; AParent: TWinControl);
+  begin
+    AControl.Parent := AParent;
+    AControl.SetBounds(0, 0, 200, 120);
+    Check(AControl);
+  end;
+
+begin
+  f := TForm.CreateNew(nil);
+  try
+    f.SetBounds(-6000, -6000, 640, 480);
+    Put(TTyPanel.Create(f), f);
+    Put(TTyFrame.Create(f), f);
+    Put(TTySplitView.Create(f), f);
+    Put(TTyToolWindow.Create(f), f);
+    pages := TTyPageControl.Create(f);
+    pages.Parent := f;
+    pages.SetBounds(0, 0, 300, 200);
+    pages.HandleNeeded;
+    sheet := pages.AddPage('First');
+    sheet.Align := alNone;   // the align engine does not run for a form that is not shown
+    sheet.SetBounds(0, 0, 280, 150);
+    Check(sheet);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TPaintCacheTest.StraightAndKeptLookTheSame;
+var
+  f: TForm;
+  p: TPanelProbe;
+  a, b: TBGRABitmap;
+  i, n: Integer;
+begin
+  f := TForm.CreateNew(nil);
+  a := nil;
+  b := nil;
+  try
+    f.SetBounds(-6000, -6000, 640, 480);
+    p := TPanelProbe.Create(f);
+    p.Parent := f;
+    p.SetBounds(0, 0, 220, 90);
+    p.Caption := 'Straight or kept';
+    a := TyPaintOwnSurface(p, 1);
+    AssertEquals('precondition: painted straight', 0, p.KeptWidth);
+    b := TyPaintOwnSurface(p, 1);
+    AssertEquals('precondition: through the picture', 220, p.KeptWidth);
+    n := 0;
+    for i := 0 to a.NbPixels - 1 do
+      if ((PLongWord(a.Data)[i] xor PLongWord(b.Data)[i]) and $00FFFFFF) <> 0 then Inc(n);
+    AssertEquals('pixels that differ', 0, n);
+  finally
+    a.Free;
+    b.Free;
     f.Free;
   end;
 end;
