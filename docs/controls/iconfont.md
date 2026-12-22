@@ -5,9 +5,9 @@ Unicode 码点,再按需把任意命名字形渲染成 BGRA 位图(指定像素�
 的骨干,被 [TTyCharImage](charimage.md)、[TTyGlyphImageList](glyphimagelist.md) 以及后续的
 Ribbon 按钮消费。
 
-渲染复用 BGRABitmap 的系统字体渲染路径——**不引入额外 FreeType 依赖**。字体文件加载走 Windows
-原生 `AddFontResourceEx(FR_PRIVATE)`(无需系统安装即进程内可用);其他 widgetset 请自行安装该字体族
-(后续可补 per-widgetset 加载器)。name→codepoint 映射是纯逻辑、已 headless 单测;实际栅格像素需
+渲染复用 BGRABitmap 的系统字体渲染路径——**不引入额外 FreeType 依赖**。字体文件加载走各平台
+自己的接口,无需系统安装即进程内可用:Windows `AddFontResourceEx(FR_PRIVATE)`、macOS CoreText、
+Qt5 / Qt6 `QFontDatabase`、GTK2 / GTK3 fontconfig。name→codepoint 映射是纯逻辑、已 headless 单测;实际栅格像素需
 真机 + 字体。
 
 ## 属性
@@ -15,7 +15,7 @@ Ribbon 按钮消费。
 | 属性 | 说明 |
 |------|------|
 | `FontFamily` | 渲染用的字体族名(须与已注册/已安装的族一致;设了 `FontFile` 时通常就是该文件的族名)。 |
-| `FontFile` | 可选 .ttf 路径,进程内私有加载(Windows);重设/清空会注销上一个。 |
+| `FontFile` | 可选 .ttf 路径,进程内私有加载(各平台都支持);重设/清空会注销上一个(GTK 除外:fontconfig 不能单独注销一个文件)。 |
 | `Glyphs` | `name=HEX` 码点映射,每行一条,如 `save=F0C7`。设计期可编辑或从文件载入。 |
 
 ## 方法
@@ -53,6 +53,6 @@ end;
 
 ## 说明
 
-- 字体文件私有加载目前仅 Windows;非 Windows 请安装字体族。
+- 字体没加载成功时 `Available` 为 False,原因在 `LoadError`;这时图标会画成缺字方框。
 - 渲染像素需真机验证(headless 测试只覆盖映射与尺寸逻辑)。
 - 参见 [[TTyCharImage]]、[[TTyGlyphImageList]]。
