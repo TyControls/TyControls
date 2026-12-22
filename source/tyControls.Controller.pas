@@ -667,6 +667,17 @@ end;
 procedure TTyStyleController.Changed;
 var
   i: Integer;
+  held: TFPList;
+
+  { The layout of the window AControl is in waits until everybody has heard (#635). }
+  procedure HoldLayoutOf(AControl: TControl);
+  begin
+    while AControl.Parent <> nil do AControl := AControl.Parent;
+    if (held.IndexOf(AControl) >= 0) or (csDestroying in AControl.ComponentState) then Exit;
+    held.Add(AControl);
+    AControl.DisableAutoSizing{$IFDEF DebugDisableAutoSizing}('TTyStyleController.Changed'){$ENDIF};
+  end;
+
 begin
   SeedModeIfDual;
   // Belt-and-suspenders behind each control's ResolveFontSize: keep the painter's zero-size text
@@ -683,8 +694,22 @@ begin
     key -- and TyTextMeasureCacheDropsOnThemeChange pins the wiring, not the value, since
     a value assertion cannot tell "dropped and recomputed" from "never cached". }
   TyInvalidateTextMeasureCache;
-  for i := FControls.Count - 1 downto 0 do
-    TControl(FControls[i]).Invalidate;
+  { #635. Every container takes the new theme as a reason to lay its children out again, and LCL
+    answers each with a pass over the whole window. Held for the length of the broadcast, they
+    come to one pass. }
+  held := TFPList.Create;
+  try
+    try
+      for i := 0 to FControls.Count - 1 do HoldLayoutOf(TControl(FControls[i]));
+      for i := FControls.Count - 1 downto 0 do
+        TControl(FControls[i]).Invalidate;
+    finally
+      for i := 0 to held.Count - 1 do
+        TControl(held[i]).EnableAutoSizing{$IFDEF DebugDisableAutoSizing}('TTyStyleController.Changed'){$ENDIF};
+    end;
+  finally
+    held.Free;
+  end;
   FChangeListeners.CallNotifyEvents(Self);
 end;
 
