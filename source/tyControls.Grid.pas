@@ -6275,6 +6275,8 @@ begin
   FRowHeights.Sorted := True;
   FRowHeights.Duplicates := dupIgnore;
   FTextCache := TStringList.Create;
+  FTextCache.CaseSensitive := True;   { 键以单元格文字开头:'abc' 和 'ABC' 是两张图(#663) }
+  FTextCache.UseLocale := False;      { 只查不排给人看:逐字节比较,不走系统的语言比较 }
   FTextCache.Sorted := True;          { 排序 → IndexOf 走二分 }
   FTextCache.Duplicates := dupIgnore;
   FTextCache.OwnsObjects := True;
