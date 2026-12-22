@@ -179,7 +179,7 @@ uses
   test.css.varlist,
   test.pointerrepaint,
   test.painter.layerdraw, test.win32.layer, test.painter.roundcover, test.image.kept, test.theme.layoutonce, test.loading.floor,
-  test.win32.controlbuffer, test.win32.shownparts,
+  test.win32.controlbuffer, test.win32.shownparts, test.win32.glyphtext,
   test.focusstate,
   test.design.cssreference,
   test.controller.styleoverride,

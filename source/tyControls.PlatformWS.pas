@@ -324,6 +324,14 @@ function TyCopyLayerGround(ACanvas: TCanvas; const ARect: TRect; ALayer: TBGRACu
 { A child on a picture before the window can report its client origin. }
 function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boolean; inline;
 
+{ Around the drawing of ONE icon of an icon font (a character of the private use area), on the main
+  thread. Win32: the text calls made in between measure and draw such a character by the number of
+  its glyph. By the character, the system first works out the widths of a page of its neighbours at
+  that size, four to seven milliseconds of it (#659). Every other text, and an icon in a font that
+  has not got it, is drawn as always; the picture is the same either way. Nothing elsewhere. }
+procedure TyGlyphTextBegin;
+procedure TyGlyphTextEnd;
+
 { BGRA's Draw, compositing over what is already on the canvas. AOpaque ignores
   the bitmap's alpha. Neither draw may clear pixels outside the bitmap. }
 procedure TyDrawBitmap(ACanvas: TCanvas; ABitmap: TBGRACustomBitmap;
@@ -1073,6 +1081,20 @@ begin
   TyGtk3DrawBitmap(ACanvas, ABitmap, ADst, AOpaque);
   {$ELSE}
   ABitmap.Draw(ACanvas, ADst, AOpaque);
+  {$ENDIF}
+end;
+
+procedure TyGlyphTextBegin;
+begin
+  {$IFDEF LCLWin32}
+  TyWin32GlyphTextBegin;
+  {$ENDIF}
+end;
+
+procedure TyGlyphTextEnd;
+begin
+  {$IFDEF LCLWin32}
+  TyWin32GlyphTextEnd;
   {$ENDIF}
 end;
 

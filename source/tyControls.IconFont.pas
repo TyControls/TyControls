@@ -311,7 +311,7 @@ function TyGlyphMasksKept: Integer;
 implementation
 
 uses
-  LazUTF8, Generics.Collections
+  LazUTF8, Generics.Collections, tyControls.PlatformWS
   {$IFDEF LCLQt5}, qt5{$ENDIF}
   {$IFDEF LCLQt6}, qt6{$ENDIF}
   {$IFDEF LCLCocoa}, MacOSAll{$ENDIF}
@@ -1091,7 +1091,12 @@ begin
     Result.InvalidateBitmap;
     Exit;
   end;
-  Result := DrawGlyphText(AFamily, AText, ASizePx, AColor);
+  TyGlyphTextBegin;
+  try
+    Result := DrawGlyphText(AFamily, AText, ASizePx, AColor);
+  finally
+    TyGlyphTextEnd;
+  end;
   Inc(TyGlyphsDrawn);
   mask := TTyGlyphMask.Create;
   SetLength(mask.Alpha, ASizePx * ASizePx);

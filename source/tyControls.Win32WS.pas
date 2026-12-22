@@ -111,8 +111,15 @@ function TyWin32FormInsetLeftTop(AForm: TCustomForm): TPoint;
 { TEST SEAM: put the LCL's widgetset class back (False) or ours (True), as an application with
   a widgetset of its own would have it. }
 procedure TyWin32TestSwapWidgetset(AOurs: Boolean);
+{ See TyGlyphTextBegin (tyControls.PlatformWS). }
+procedure TyWin32GlyphTextBegin;
+procedure TyWin32GlyphTextEnd;
 
 var
+  { FOR THE TESTS: draw every icon by its character, as before #659, and how many questions about
+    a glyph were answered by its number. }
+  TyWin32GlyphsByIndex: Boolean = True;
+  TyWin32GlyphsAnswered: Integer = 0;
   { TEST SEAM: the DPI the invisible frame is worked out at, when > 0 (else the LCL's choice:
     the window's on a per-monitor-v2 thread, the system's otherwise). }
   TyWin32TestFrameDpi: Integer = 0;
@@ -1065,8 +1072,15 @@ end;
 
 type
   { Same instance size as TWin32WidgetSet (no fields): the widgetset object's class is swapped
-    for this one in place (TyWin32RegisterForm). }
-  TTyWin32WidgetSet = class(TWin32WidgetSet)
+    for one of these in place -- for the second by TyWin32RegisterForm, for the first while an
+    icon is drawn (TyWin32GlyphTextBegin). }
+  TTyWin32GlyphWidgetSet = class(TWin32WidgetSet)
+  public
+    function DrawText(DC: HDC; Str: PChar; Count: Integer; var Rect: TRect;
+      Flags: Cardinal): Integer; override;
+  end;
+
+  TTyWin32WidgetSet = class(TTyWin32GlyphWidgetSet)
   public
     function GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean; override;
     { #575. The LCL shows a form whose WindowState is wsFullScreen with SW_SHOWFULLSCREEN
@@ -1196,6 +1210,103 @@ begin
   else
     AInset := InsetSize(st^.NormalInset);
   Result := True;
+end;
+
+{ ---- an icon by the number of its glyph (#659) ----------------------------------------------- }
+
+const
+  GGI_MARK_NONEXISTING_GLYPHS = 1;
+  ETO_GLYPH_INDEX = $0010;
+
+function GetGlyphIndicesW(DC: HDC; Str: PWideChar; Count: Integer; Glyphs: PWord;
+  Flags: DWORD): DWORD; stdcall; external 'gdi32';
+function GetTextExtentPointI(DC: HDC; Glyphs: PWord; Count: Integer; var Size: Windows.SIZE): BOOL;
+  stdcall; external 'gdi32';
+
+var
+  GGlyphText: Integer = 0;           { > 0: between TyWin32GlyphTextBegin and its end }
+  GGlyphClassLent: Boolean = False;  { the widgetset's class was the LCL's own }
+
+procedure TyWin32GlyphTextBegin;
+begin
+  Inc(GGlyphText);
+  if (GGlyphText = 1) and (WidgetSet <> nil) and (WidgetSet.ClassType = TWin32WidgetSet)
+     and (TTyWin32GlyphWidgetSet.InstanceSize = TWin32WidgetSet.InstanceSize) then
+  begin
+    PPointer(WidgetSet)^ := Pointer(TTyWin32GlyphWidgetSet);
+    GGlyphClassLent := True;
+  end;
+end;
+
+procedure TyWin32GlyphTextEnd;
+begin
+  Dec(GGlyphText);
+  if (GGlyphText = 0) and GGlyphClassLent then
+  begin
+    GGlyphClassLent := False;
+    PPointer(WidgetSet)^ := Pointer(TWin32WidgetSet);
+  end;
+end;
+
+{ Answers DrawText for one character of the private use area, the way DrawText answers it:
+  upright text of one line in a font that has the glyph, at the rectangle's top left corner.
+  False, and nothing done, for everything else. }
+function DrawGlyphByNumber(DC: HDC; Str: PChar; Count: Integer; var R: TRect; Flags: Cardinal;
+  out AHeight: Integer): Boolean;
+const
+  cKnown = DT_CALCRECT or DT_SINGLELINE or DT_NOPREFIX or DT_NOCLIP;
+var
+  ch: WideChar;
+  code: Cardinal;
+  glyph: Word;
+  lf: LOGFONTW;
+  tm: TEXTMETRICW;
+  sz: Windows.SIZE;
+  clip: Windows.RECT;
+  opts: UINT;
+begin
+  Result := False;
+  AHeight := 0;
+  if (Str = nil) or (Count <> 3) or ((Flags and not cKnown) <> 0)
+     or ((Flags and DT_SINGLELINE) = 0) then Exit;
+  if (Byte(Str[0]) and $F0) <> $E0 then Exit;     { UTF-8, three bytes }
+  code := (Cardinal(Byte(Str[0])) and $0F) shl 12 or (Cardinal(Byte(Str[1])) and $3F) shl 6
+    or (Cardinal(Byte(Str[2])) and $3F);
+  if (code < $E000) or (code > $F8FF) then Exit;
+  if GetObjectW(GetCurrentObject(DC, OBJ_FONT), SizeOf(lf), @lf) = 0 then Exit;
+  if (lf.lfEscapement <> 0) or (lf.lfOrientation <> 0) or (lf.lfItalic <> 0)
+     or (lf.lfUnderline <> 0) or (lf.lfStrikeOut <> 0) then Exit;
+  ch := WideChar(code);
+  if (GetGlyphIndicesW(DC, @ch, 1, @glyph, GGI_MARK_NONEXISTING_GLYPHS) <> 1)
+     or (glyph = $FFFF) then Exit;                { another font has to help out }
+  if not GetTextMetricsW(DC, @tm) then Exit;
+  if (Flags and DT_CALCRECT) <> 0 then
+  begin
+    if not GetTextExtentPointI(DC, @glyph, 1, sz) then Exit;
+    R.Right := R.Left + sz.cx;
+    R.Bottom := R.Top + tm.tmHeight;
+  end
+  else
+  begin
+    opts := ETO_GLYPH_INDEX;
+    if (Flags and DT_NOCLIP) = 0 then opts := opts or ETO_CLIPPED;
+    clip.Left := R.Left;
+    clip.Top := R.Top;
+    clip.Right := R.Right;
+    clip.Bottom := R.Bottom;
+    if not ExtTextOutW(DC, R.Left, R.Top, opts, @clip, PWideChar(@glyph), 1, nil) then Exit;
+  end;
+  AHeight := tm.tmHeight;
+  Inc(TyWin32GlyphsAnswered);
+  Result := True;
+end;
+
+function TTyWin32GlyphWidgetSet.DrawText(DC: HDC; Str: PChar; Count: Integer; var Rect: TRect;
+  Flags: Cardinal): Integer;
+begin
+  if (GGlyphText > 0) and TyWin32GlyphsByIndex
+     and DrawGlyphByNumber(DC, Str, Count, Rect, Flags, Result) then Exit;
+  Result := inherited DrawText(DC, Str, Count, Rect, Flags);
 end;
 
 function TTyWin32WidgetSet.GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean;
