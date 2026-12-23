@@ -1884,12 +1884,15 @@ procedure TTyCustomPopover.ReleaseContent;
     itself. Scale it as the form did what was on it, by LCL's own call, from the scale the
     content is at -- and at the size that goes with that one: what is held at its right is placed
     by the distance from there. Then its place, which for a content held at its form's right LCL
-    would take from an edge that has moved since. }
+    would take from an edge that has moved since. And that place is what its anchors go by from
+    now on: Lazarus 5.0 scales the form's size they go by as well, but the form has its new size
+    already, and at the next layout the content went off to the left by the difference. }
   procedure ScaleToHome(AControl: TWinControl; APPI: Integer);
   begin
     PlaceAt(AControl, FContentPPI);
     AControl.AutoAdjustLayout(lapAutoAdjustForDPI, FContentPPI, APPI, 0, 0);
     PlaceAt(AControl, APPI);
+    AControl.UpdateBaseBounds(True, True, False);
   end;
 
 var

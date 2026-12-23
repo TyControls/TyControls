@@ -140,6 +140,7 @@ type
     // scale
     procedure TestScaledWithItsFormWhileKept;
     procedure TestHeldAtTheRightOfAFormThatIsScaled;
+    procedure TestNotKeptHeldAtTheRightOfAFormScaledWhileUp;
     procedure TestThePopupsScalingLeavesAKeptContentAlone;
     procedure TestScaledTogetherWhileKeptIsScaledOnce;
     procedure TestScaledTogetherWhileUpIsScaledOnce;
@@ -1262,6 +1263,19 @@ begin
   FPop.Hide;
   ScaleForm(FForm, FForm.PixelsPerInch * 3 div 2);
   FPop.KeepContent := False;
+  CheckLikeTwin('home', True);
+end;
+
+procedure TPopoverKeepTest.TestNotKeptHeldAtTheRightOfAFormScaledWhileUp;
+begin
+  { As above, for a content that comes home when the popover is hidden. }
+  FPanel.Anchors := [akTop, akRight];
+  NewTwin;
+  FPop.KeepContent := False;
+  FPop.Passive := True;
+  FPop.Up;
+  ScaleForm(FForm, FForm.PixelsPerInch * 3 div 2);
+  FPop.Hide;
   CheckLikeTwin('home', True);
 end;
 
