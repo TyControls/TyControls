@@ -91,6 +91,7 @@ type
     procedure TestReleaseShowsContentOnlyWhereItBelongs;
     procedure TestAdoptLaysTheFormOutOnce;
     procedure TestHideIsIdempotent;
+    procedure TestAnotherPopoverTakesTheContentFromOneThatIsUp;
     procedure TestShowWithoutTargetIsInert;
     procedure TestDesignTimeShowIsInert;
     procedure TestFreeingContentTakesThePopoverDown;
@@ -1264,6 +1265,49 @@ begin
     AssertEquals('a Hide on a hidden popover fires nothing', 1, FHidden);
   finally
     P.Free;
+  end;
+end;
+
+{ #665. Two buttons, each with a popover, and one content for both. The first one stays up
+  (CloseOnClickOutside = False), or the second is shown by code. }
+procedure TTyPopoverComponentTest.TestAnotherPopoverTakesTheContentFromOneThatIsUp;
+var
+  a, b: TPopAccess;
+  was: TRect;
+
+  procedure Up(APop: TPopAccess);
+  begin
+    APop.BeginShowing(Rect(100, 100, 180, 124), Rect(CWorkL, CWorkT, CWorkR, CWorkB), 96);
+  end;
+
+begin
+  FCtl.LoadThemeCss(ThemeCss);
+  FPanel.Visible := False;
+  was := FPanel.BoundsRect;
+  b := nil;
+  a := TPopAccess(NewPopover);
+  try
+    b := TPopAccess(NewPopover);
+    a.OnHide := @HandleHide;
+    Up(a);
+    Up(b);
+    AssertFalse('the first goes down', a.Showing);
+    AssertEquals('with its OnHide', 1, FHidden);
+    AssertTrue('hidden by code, not by the user', a.HideReason = phrCode);
+    AssertSame('the content is in the second', b.Win, FPanel.Parent);
+    AssertTrue('and shows', FPanel.Visible);
+    Up(a);
+    AssertFalse('and the other way round', b.Showing);
+    AssertSame('back in the first', a.Win, FPanel.Parent);
+    FreeAndNil(b);
+    AssertSame('the other''s end is nothing to it', a.Win, FPanel.Parent);
+    a.Hide;
+    AssertSame('home was never lost', FForm, FPanel.Parent);
+    AssertTrue('nor its place there', EqualRect(was, FPanel.BoundsRect));
+    AssertFalse('hidden, as it was', FPanel.Visible);
+  finally
+    b.Free;
+    a.Free;
   end;
 end;
 

@@ -312,6 +312,9 @@ type
       as it was. }
     procedure AdoptContent;
     procedure ReleaseContent;
+    { Before a placement: have another popover that is up with the same content go down, which
+      sends the content home (#665). }
+    procedure ReadyContent;
     { Create the window (if this is the first Show) and paint it with the body's own surface
       colour. Split out of ShowAt so BeginShowing has somewhere to adopt the content INTO. }
     procedure EnsureWindow;
@@ -1208,6 +1211,14 @@ begin
   end;
 end;
 
+procedure TTyPopover.ReadyContent;
+begin
+  { Taken out of that popover's window as it is, the content's own form would never be heard of
+    again, and that popover would fetch the content back when it goes down. }
+  if (FContent <> nil) and not FAdopted and (FContent.Parent is TTyPopoverWindow) then
+    TTyPopoverWindow(FContent.Parent).FOwnerPop.Dismiss(phrCode);
+end;
+
 // ---------------------------------------------------------------------------
 // Lifetime
 // ---------------------------------------------------------------------------
@@ -1235,6 +1246,7 @@ begin
   if APPI <= 0 then APPI := 96;
   DropTargetPress;   // a Show while a press on Target waits is that press's answer: it stays
   EnsureWindow;
+  ReadyContent;
   Result := GeometryIn(AAnchorScreen, AWorkArea, APPI);
   FWin.FSide := Result.Side;
   FWin.FTipLocal := TyPopoverTipLocal(Result);
