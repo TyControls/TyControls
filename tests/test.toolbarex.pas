@@ -4,7 +4,8 @@ interface
 uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType,
   fpcunit, testregistry,
-  tyControls.ToolBar, tyControls.ToolBarEx, tyControls.Button, tyControls.Panel;
+  tyControls.ToolBar, tyControls.ToolBarEx, tyControls.Button, tyControls.Panel,
+  tyControls.GlyphButtons, tyControls.PopupSurface;
 type
   { The pure fit/overflow decision — the headless-tested core. }
   TToolBarExOverflowTest = class(TTestCase)
@@ -72,6 +73,25 @@ type
     procedure TestChevronStaysOffTheBottomBorder;
     procedure TestRowIsUniformWhenAChildDemandsMoreHeight;
     procedure TestFittingRowIsUnmoved;
+  end;
+
+  { #670: the overflow flyout opened and closed, on a window that lays itself out. }
+  TToolBarExFlyoutTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FBar: TTyToolBarEx;
+    FTools: array[0..7] of TTySpeedButton;
+    FClicks: string;
+    procedure MakeBar(AToolWidth: Integer);
+    function Flyout: TTyPopupSurface;
+    procedure Open;
+    procedure Close;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAToolFreedInTheFlyoutLeavesTheOthersTheirClicks;
+    procedure TestAToolNobodyOwnsFreedInTheFlyout;
   end;
 
 implementation
@@ -820,7 +840,123 @@ begin
   AssertTrue('and a tool went into the overflow', TB.OverflowCount >= 1);
 end;
 
+{ ---- TToolBarExFlyoutTest ---- }
+
+type
+  { The OnClick of one tool: writes down that it ran. Not the tool's own, which may be freed. }
+  TToolCommand = class(TComponent)
+  public
+    Log: ^string;
+    procedure Run(Sender: TObject);
+  end;
+
+procedure TToolCommand.Run(Sender: TObject);
+begin
+  Log^ := Log^ + IntToStr(Tag);
+end;
+
+procedure TToolBarExFlyoutTest.SetUp;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(20000, 100, 420, 200);
+end;
+
+procedure TToolBarExFlyoutTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+{ 300 px with room for three of eight tools of 66 px. }
+procedure TToolBarExFlyoutTest.MakeBar(AToolWidth: Integer);
+var
+  i: Integer;
+begin
+  FBar := TTyToolBarEx.Create(FForm);
+  FBar.Parent := FForm;
+  FBar.Align := alNone;
+  FBar.SetBounds(0, 50, 300, 32);
+  for i := 0 to High(FTools) do
+  begin
+    FTools[i] := TTySpeedButton.Create(FForm);
+    FTools[i].Parent := FBar;
+    FTools[i].Left := i * 70;
+    FTools[i].Width := AToolWidth;
+    FTools[i].Caption := IntToStr(i);
+  end;
+  FForm.Show;
+end;
+
+function TToolBarExFlyoutTest.Flyout: TTyPopupSurface;
+var
+  i: Integer;
+begin
+  Result := nil;
+  for i := 0 to FBar.ComponentCount - 1 do
+    if FBar.Components[i] is TTyPopupSurface then Result := TTyPopupSurface(FBar.Components[i]);
+end;
+
+procedure TToolBarExFlyoutTest.Open;
+var
+  i: Integer;
+begin
+  for i := 0 to FBar.ControlCount - 1 do
+    if FBar.Controls[i].ClassType = TTyGlyphButton then
+    begin
+      TTyGlyphButton(FBar.Controls[i]).Click;
+      Break;
+    end;
+  AssertTrue('setup: the flyout is up', (Flyout <> nil) and Flyout.Visible);
+end;
+
+procedure TToolBarExFlyoutTest.Close;
+begin
+  Flyout.ClosePopup;
+end;
+
+{ #670: the flyout wraps the OnClick of the tools in it and gives each its own back. }
+procedure TToolBarExFlyoutTest.TestAToolFreedInTheFlyoutLeavesTheOthersTheirClicks;
+var
+  i: Integer;
+  c: TToolCommand;
+begin
+  MakeBar(66);
+  for i := 0 to High(FTools) do
+  begin
+    c := TToolCommand.Create(FForm);
+    c.Tag := i;
+    c.Log := @FClicks;
+    FTools[i].OnClick := @c.Run;
+  end;
+  Open;
+  FreeAndNil(FTools[4]);
+  FTools[5].Click;
+  AssertEquals('clicked in the flyout', '5', FClicks);
+  Close;
+  FTools[3].Click;
+  FTools[6].Click;
+  FTools[7].Click;
+  AssertEquals('and back on the bar', '5367', FClicks);
+end;
+
+{ Only the bar itself can hear of it then. }
+procedure TToolBarExFlyoutTest.TestAToolNobodyOwnsFreedInTheFlyout;
+var
+  t: TTySpeedButton;
+begin
+  MakeBar(66);
+  t := TTySpeedButton.Create(nil);
+  t.Parent := FBar;
+  t.Left := 1000;
+  t.Width := 66;
+  AssertEquals('setup: in the overflow with the others', 6, FBar.OverflowCount);
+  Open;
+  t.Free;
+  Close;
+  AssertSame('the others are back', TWinControl(FBar), FTools[7].Parent);
+end;
+
 initialization
   RegisterTest(TToolBarExOverflowTest);
   RegisterTest(TToolBarExControlTest);
+  RegisterTest(TToolBarExFlyoutTest);
 end.
