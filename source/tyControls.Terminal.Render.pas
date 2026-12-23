@@ -180,7 +180,20 @@ type
     FFontSize, FFontPPI, FFontWeight: Integer;
     FFontItalic, FFontSet: Boolean;
     FConfigured: Integer;
+    { WideShift's answers for the bold and the italic of one pair of fonts }
+    FShiftMain, FShiftWide: string;
+    FShiftSize, FShiftPPI: Integer;
+    FShift: array[Boolean, Boolean] of Integer;
+    FShiftKnown: array[Boolean, Boolean] of Boolean;
     procedure Reserve(AW, AH: Integer);
+    { Where the letters of the configured font stand, below the top of its line: measured on the
+      letters as they are drawn. BGRA's FontPixelMetric is an estimate, a pixel too low at many
+      sizes of Consolas, and it keeps a hundred fonts and sizes for the whole program: past that
+      it can answer for another font. }
+    function Foot: Integer;
+    { How much lower than the main font's the wide font's line begins, for the letters of both to
+      stand on one baseline (#671). }
+    function WideShift(const ASpec: TTyTermFontSpec; ABold, AItalic: Boolean): Integer;
     procedure Configure(const AName: string; ASize, AWeight, APPI: Integer; AItalic: Boolean);
   public
     destructor Destroy; override;
@@ -1059,13 +1072,68 @@ begin
   Inc(FConfigured);
 end;
 
+function TTyTermGlyphRasterizer.Foot: Integer;
+var
+  ink: array of Int64;
+  sum: Int64;
+  x, y, rows: Integer;
+  p: PBGRAPixel;
+begin
+  FScratch.FillRect(0, 0, FScratch.Width, FScratch.Height, BGRAWhite, dmSet);
+  FScratch.TextOut(0, 0, 'HIl', BGRABlack);
+  SetLength(ink, FScratch.Height);
+  sum := 0;
+  rows := 0;
+  for y := 0 to High(ink) do
+  begin
+    ink[y] := 0;
+    p := FScratch.ScanLine[y];
+    for x := 0 to FScratch.Width - 1 do
+    begin
+      Inc(ink[y], 255 - p^.green);
+      Inc(p);
+    end;
+    if ink[y] = 0 then Continue;
+    Inc(sum, ink[y]);
+    Inc(rows);
+  end;
+  { a row the letters only touch has less than half the ink of one they stand in }
+  for y := High(ink) downto 0 do
+    if (ink[y] > 0) and (2 * ink[y] >= sum div rows) then Exit(y + 1);
+  Result := 0;
+end;
+
+function TTyTermGlyphRasterizer.WideShift(const ASpec: TTyTermFontSpec; ABold, AItalic: Boolean): Integer;
+var
+  main: Integer;
+begin
+  if (FShiftMain <> ASpec.MainName) or (FShiftWide <> ASpec.WideName)
+    or (FShiftSize <> ASpec.SizeLogical) or (FShiftPPI <> ASpec.PPI) then
+  begin
+    FShiftMain := ASpec.MainName;
+    FShiftWide := ASpec.WideName;
+    FShiftSize := ASpec.SizeLogical;
+    FShiftPPI := ASpec.PPI;
+    FillChar(FShiftKnown, SizeOf(FShiftKnown), 0);
+  end;
+  if not FShiftKnown[ABold, AItalic] then
+  begin
+    Configure(ASpec.MainName, ASpec.SizeLogical, 400, ASpec.PPI, False);
+    main := Foot;
+    Configure(ASpec.WideName, ASpec.SizeLogical, IfThen(ABold, 700, 400), ASpec.PPI, AItalic);
+    FShift[ABold, AItalic] := main - Foot;
+    FShiftKnown[ABold, AItalic] := True;
+  end;
+  Result := FShift[ABold, AItalic];
+end;
+
 function TTyTermGlyphRasterizer.Rasterize(const AKey: TTyTermGlyphKey; const ASpec: TTyTermFontSpec;
   const AMetrics: TTyTermCellMetrics): TTyTermGlyph;
 var
   tmp: TBGRABitmap;
   full: TGrayscaleMask;
   name: string;
-  pad, cells, target, adv, w, h, x, y, l, t, r, b, nw, weight: Integer;
+  pad, cells, target, adv, w, h, x, y, l, t, r, b, nw, weight, top: Integer;
   p: PBGRAPixel;
   q: PByte;
 begin
@@ -1077,6 +1145,8 @@ begin
   weight := IfThen(AKey.Bold, 700, 400);
   { room for four cells and the padding up front, so the font is not lost to a regrowth }
   Reserve(4 * AMetrics.CellW + 2 * pad, AMetrics.CellH + 2 * pad);
+  top := AMetrics.TextTop;
+  if name <> ASpec.MainName then Inc(top, WideShift(ASpec, AKey.Bold, AKey.Italic));
   Configure(name, ASpec.SizeLogical, weight, ASpec.PPI, AKey.Italic);
   adv := FScratch.TextSize(AKey.Text).cx;
   w := Max(adv, target) + 2 * pad;
@@ -1088,7 +1158,7 @@ begin
   end;
   tmp := FScratch;
   tmp.FillRect(0, 0, w, h, BGRAWhite, dmSet);
-  tmp.TextOut(pad, pad + AMetrics.TextTop, AKey.Text, BGRABlack);
+  tmp.TextOut(pad, pad + top, AKey.Text, BGRABlack);
   { coverage, clipped to the cell's rows: a neighbouring row repaints over ink that
     leaves the row, so ink kept there would come and go }
   l := MaxInt; t := MaxInt; r := -1; b := -1;

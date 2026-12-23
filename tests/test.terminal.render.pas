@@ -14,9 +14,9 @@ unit test.terminal.render;
 interface
 
 uses
-  Classes, SysUtils, Math, Types, fpcunit, testregistry, fpjson,
+  Classes, SysUtils, Math, Types, Forms, fpcunit, testregistry, fpjson,
   BGRABitmap, BGRABitmapTypes, BGRAGrayscaleMask,
-  tyControls.Terminal.Buffer, tyControls.Terminal.Core, tyControls.Terminal.Render, test.terminal.oracle;
+  tyControls.Painter, tyControls.Terminal.Buffer, tyControls.Terminal.Core, tyControls.Terminal.Render, test.terminal.oracle;
 
 type
   TTyTerminalRenderTests = class(TTestCase)
@@ -37,6 +37,7 @@ type
     procedure TestArcsReachTheirEdges;
     procedure TestCellMetricsScaleWithThePPI;
     procedure TestRasterizedGlyphs;
+    procedure TestAWideFontStandsOnTheBaselineOfTheMainOne;
     procedure TestDrawnGlyphMasksMatchDrawingThem;
     procedure TestDrawnGlyphsAreCachedPerCellAndPhase;
     procedure TestGlyphKeysKeepCellCountsApart;
@@ -1152,6 +1153,126 @@ begin
     cache.Free;
     r.Free;
   end;
+end;
+
+{ The wide characters come from a font of their own, whose letters start at another height in its
+  line than those of the main font. They have to stand where an H of the main font stands, as they
+  stand beside an H of their own font, and to lose no more than what is beyond the cell. }
+procedure TTyTerminalRenderTests.TestAWideFontStandsOnTheBaselineOfTheMainOne;
+const
+  { By both names: a Chinese Windows lists the first two by the Chinese one. The last two are the
+    ones 'monospace-wide' stands for on macOS and Linux. }
+  WIDE: array[0..6] of string = ('Microsoft YaHei', '微软雅黑', 'SimSun', '宋体', 'Microsoft JhengHei',
+    'PingFang SC', 'Noto Sans CJK SC');
+  PPIS: array[0..2] of Integer = (96, 120, 144);
+  SIZES: array[0..4] of Integer = (9, 10, 11, 12, 14);
+  TEXTS: array[0..2] of string = ('中', '国', '门');
+var
+  r: TTyTermGlyphRasterizer;
+  s: TTyTermFontSpec;
+  m: TTyTermCellMetrics;
+  k: TTyTermGlyphKey;
+  g: TTyTermGlyph;
+  f, p, z, t, stand, ownStand, top, bottom, checked: Integer;
+  bold: Boolean;
+  what: string;
+
+  { AText in the wide font, on its own with room all round: its first row of ink, the one after its
+    last, and the one after the last it has much ink in -- where an H stands. }
+  function OwnInk(const AText: string): Integer;
+  var
+    b: TBGRABitmap;
+    x, y: Integer;
+    ink: array[0..199] of Integer;
+  begin
+    top := MaxInt;
+    bottom := -1;
+    b := TBGRABitmap.Create(200, 200, BGRAWhite);
+    try
+      TyConfigureTextFont(b, s.WideName, s.SizeLogical, IfThen(bold, 700, 400), s.PPI);
+      b.TextOut(50, 50, AText, BGRABlack);
+      for y := 0 to 199 do
+      begin
+        ink[y] := 0;
+        for x := 0 to 199 do Inc(ink[y], 255 - b.GetPixel(x, y).green);
+        if ink[y] = 0 then Continue;
+        top := Min(top, y);
+        bottom := y + 1;
+      end;
+    finally
+      b.Free;
+    end;
+    AssertTrue(what + ': ink of its own', bottom > 3);
+    Result := bottom;
+    if 2 * ink[bottom - 1] < ink[bottom - 3] then Dec(Result);
+  end;
+
+  { The same for the H of the main font, in the cell. }
+  function MainStand: Integer;
+  var
+    h: TTyTermGlyph;
+
+    function Ink(ARow: Integer): Integer;
+    var
+      x: Integer;
+    begin
+      Result := 0;
+      for x := 0 to h.Mask.Width - 1 do Inc(Result, h.Mask.ScanLine[ARow][x]);
+    end;
+
+  begin
+    h := r.Rasterize(Key('H'), s, m);
+    try
+      Result := h.OffsetY + h.Mask.Height;
+      if 2 * Ink(h.Mask.Height - 1) < Ink(h.Mask.Height - 3) then Dec(Result);
+    finally
+      h.Free;
+    end;
+  end;
+
+begin
+  checked := 0;
+  r := TTyTermGlyphRasterizer.Create;
+  try
+    for f := 0 to High(WIDE) do
+    begin
+      if Screen.Fonts.IndexOf(WIDE[f]) < 0 then Continue;
+      for p := 0 to High(PPIS) do
+        for z := 0 to High(SIZES) do
+        begin
+          s := SpecOf(SIZES[z], PPIS[p]);
+          s.WideName := WIDE[f];
+          m := TyTermMeasureCell(s);
+          stand := MainStand;
+          for bold := False to True do
+          begin
+            what := Format('%s %d at %d, bold %s', [WIDE[f], SIZES[z], PPIS[p], BoolToStr(bold, True)]);
+            ownStand := OwnInk('H');
+            for t := 0 to High(TEXTS) do
+            begin
+              OwnInk(TEXTS[t]);
+              k := Key(TEXTS[t]);
+              k.Cells := 2;
+              k.Font := tfkWide;
+              k.Bold := bold;
+              g := r.Rasterize(k, s, m);
+              try
+                AssertNotNull(what + ': ink', g.Mask);
+                AssertEquals(what + ', ' + TEXTS[t] + ': its top', Max(0, stand + top - ownStand), g.OffsetY);
+                AssertEquals(what + ', ' + TEXTS[t] + ': its bottom',
+                  Min(m.CellH, stand + bottom - ownStand), g.OffsetY + g.Mask.Height);
+                Inc(checked);
+              finally
+                g.Free;
+              end;
+            end;
+          end;
+        end;
+    end;
+  finally
+    r.Free;
+  end;
+  if checked = 0 then Ignore('none of the fonts is installed');
 end;
 
 { A row of the given cells written through a real core (so the line carries real
