@@ -2342,10 +2342,17 @@ begin
         RowRect.Left + padL + leftSlot, RowRect.Bottom), RowRect);
       if FRows[i].Checked then
       begin
-        if FRows[i].RadioItem then
-          P.DrawGlyph(Slot, tgRadioDot, RowStyle.TextColor, 2)
-        else
-          P.DrawGlyph(Slot, tgCheck, RowStyle.TextColor, 2);
+        { #672: in a square as wide as the slot. The check mark fills the box it is given, and in
+          the whole height of a row it came out tall and thin. The theme's '--glyph-check' and
+          '--glyph-radio' replace the marks as they do in the check box and the radio button. }
+        GlyphBox := TySquareGlyphBox(Slot);
+        if not IsRectEmpty(GlyphBox) then      // a slot of 0 has no room for a mark
+        begin
+          if FRows[i].RadioItem then
+            TyDrawGlyph(P, ActiveController, GlyphBox, tgRadioDot, RowStyle.TextColor, 2)
+          else
+            TyDrawGlyph(P, ActiveController, GlyphBox, tgCheck, RowStyle.TextColor, 2);
+        end;
       end
       else if FRows[i].AlwaysCheckable then
         { An UNCHECKED but checkable item draws an empty box, so the user can see that this
