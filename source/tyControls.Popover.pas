@@ -533,10 +533,11 @@ type
     { Whether the content, or the form it came from, is at another scale than when it was
       taken. It then goes home, to be scaled there and taken anew. }
     function ContentOutOfScale: Boolean;
-    { Before a placement: take the content from another popover that keeps it, send home one
-      that has to be taken anew, and note the size the application gave a kept one. }
+    { Before a placement: take the content from another popover that has it, send home one that
+      has to be taken anew, and note the size the application gave a kept one. }
     procedure ReadyContent;
-    { The other popover the content is in, where one of the two keeps it (nil: none). }
+    { The other popover the content is in: up with it, fading out with it or keeping it (nil:
+      none). }
     function OtherHolder: TTyCustomPopover;
     { Down now, without a fade, and the content home. }
     procedure GiveUpContent;
@@ -1973,7 +1974,6 @@ begin
   Result := nil;
   if (FContent = nil) or FAdopted or not (FContent.Parent is TTyPopoverWindow) then Exit;
   Result := TTyPopoverWindow(FContent.Parent).FOwnerPop;
-  if not (FKeepContent or Result.FKeepContent) then Result := nil;
 end;
 
 procedure TTyCustomPopover.ReadyContent;
@@ -1982,7 +1982,7 @@ var
 begin
   if FContent = nil then Exit;
   { Taken out of that popover's window as it is, the content's own form would never be heard of
-    again. }
+    again, and that popover would fetch the content back when it goes down (#665). }
   holder := OtherHolder;
   if holder <> nil then holder.GiveUpContent;
   if FKeepContent then StowContent;   // shown again out of its own hiding: not stowed yet

@@ -124,6 +124,8 @@ type
     // two popovers
     procedure TestTwoPopoversTakeTheContentFromEachOther;
     procedure TestAnotherPopoverTakesTheContentFromOneThatIsUp;
+    procedure TestNotKeptAnotherPopoverTakesItFromOneThatFades;
+    procedure TestNotKeptAnotherPopoverTakesItFromOneThatIsUp;
     procedure TestPrepareDoesNotTakeTheContentFromOneThatIsUp;
     // size
     procedure TestASizeGivenBetweenShowingsCounts;
@@ -1042,6 +1044,69 @@ begin
     AssertFalse('the same with a fade: down at once', FPop.Showing or FPop.Animating);
     AssertEquals('OnHide again', 2, FHidden);
     b.Hide;
+    CheckHome('home was never lost');
+  finally
+    b.Free;
+  end;
+end;
+
+procedure TPopoverKeepTest.TestNotKeptAnotherPopoverTakesItFromOneThatFades;
+var
+  b: TKeepPopover;
+begin
+  { Two buttons, each with its popover, and one content for both. The press on the second
+    button dismisses the first popover, which is still fading out when the second goes up. The
+    second took the first one's window for the content's home, and the end of the fade fetched
+    the content out of the second. }
+  FPop.KeepContent := False;
+  b := TKeepPopover.Create(nil);
+  try
+    b.Controller := FCtl;
+    b.Content := FPanel;
+    b.AnimationsEnabled := False;
+    FPop.AnimationsEnabled := True;
+    FPop.Drive := True;
+    FPop.Up;
+    FPop.Hide;
+    AssertTrue('setup: fading', FPop.Animating);
+    b.Up;
+    Pump(200);
+    AssertFalse('the fade is over', FPop.Animating);
+    AssertEquals('with its OnHide, once', 1, FHidden);
+    AssertSame('the content is in the one that is up', b.Win, FPanel.Parent);
+    AssertTrue('and shows', FPanel.Visible);
+    CheckSize('at its own size', CW, CH);
+    b.Hide;
+    CheckHome('home was never lost');
+  finally
+    b.Free;
+  end;
+end;
+
+procedure TPopoverKeepTest.TestNotKeptAnotherPopoverTakesItFromOneThatIsUp;
+var
+  b: TKeepPopover;
+begin
+  { The first one stays up (CloseOnClickOutside = False), or the second is shown by code. }
+  FPop.KeepContent := False;
+  b := TKeepPopover.Create(nil);
+  try
+    b.Controller := FCtl;
+    b.Content := FPanel;
+    b.AnimationsEnabled := False;
+    FPop.Up;
+    b.Up;
+    AssertFalse('it goes down', FPop.Showing);
+    AssertEquals('with its OnHide', 1, FHidden);
+    AssertTrue('hidden by code, not by the user', FPop.HideReason = phrCode);
+    AssertSame('the content is in the second', b.Win, FPanel.Parent);
+    AssertTrue('and shows', FPanel.Visible);
+    FPop.Up;
+    AssertFalse('and the other way round', b.Showing);
+    AssertTrue('back in the first', InPopup(FPanel));
+    FreeAndNil(b);
+    AssertTrue('the other''s end is nothing to it', InPopup(FPanel));
+    FPop.Hide;
     CheckHome('home was never lost');
   finally
     b.Free;
