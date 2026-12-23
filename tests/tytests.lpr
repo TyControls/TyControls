@@ -48,7 +48,7 @@ uses
   test.themebundle,
   test.systemtheme,
   test.themelint,
-  test.menu,
+  test.menu, test.menu.checkmark,
   test.builtinthemes,
   test.builtinskins,
   test.modecoherence,

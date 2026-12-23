@@ -1691,8 +1691,8 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 16. **字形覆盖令牌(glyph override,v3)**:勾号/圆点等内置矢量字形可用图标字体码点替换。
     在 `:root` 里写 `--glyph-<槽>: "字体族名" "\<码点>";`——族名须为**系统已安装或应用已注册**
     的字体(自带 `.ttf` 的 `url()` 加载为后续扩展),码点为十六进制(前导 `\` 可省)。当前支持的槽:
-    - `--glyph-check` / `--glyph-check-indeterminate` — 复选框勾号 / 中间态;
-    - `--glyph-radio` — 单选钮圆点;
+    - `--glyph-check` / `--glyph-check-indeterminate` — 复选框勾号 / 中间态;`--glyph-check` 也是菜单里打勾项的勾;
+    - `--glyph-radio` — 单选钮圆点,也是菜单里单选项的圆点;
     - `--glyph-close` / `--glyph-minimize` / `--glyph-maximize` / `--glyph-restore` — 标题栏按钮图标;
       `--glyph-close` 也是 `TTyTag`、`TTyAlert`、`TTyNotification` 和页签上的关闭符号;
     - `--glyph-tab-close` — 只换页签上的关闭符号(§3.8),不设就用 `--glyph-close`;

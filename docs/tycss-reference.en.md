@@ -1741,8 +1741,8 @@ Engine-level limitations (each expanded in the sections above):
     font code points. In `:root` write `--glyph-<slot>: "font family" "\<codepoint>";` where the family must be a font
     **installed on the system or registered by the application** (loading a bundled `.ttf` via `url()` is a future
     extension) and the code point is hexadecimal (the leading `\` is optional). Slots currently supported:
-    - `--glyph-check` / `--glyph-check-indeterminate` — check box check mark / indeterminate state;
-    - `--glyph-radio` — radio button dot;
+    - `--glyph-check` / `--glyph-check-indeterminate` — check box check mark / indeterminate state; `--glyph-check` is also the mark of a checked menu item;
+    - `--glyph-radio` — radio button dot, also that of a radio item in a menu;
     - `--glyph-close` / `--glyph-minimize` / `--glyph-maximize` / `--glyph-restore` — title bar button icons;
       `--glyph-close` is also the close mark of `TTyTag`, `TTyAlert`, `TTyNotification` and of tabs;
     - `--glyph-tab-close` — the close mark on tabs only (§3.8); without it tabs use `--glyph-close`;
