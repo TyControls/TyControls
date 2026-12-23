@@ -1655,6 +1655,7 @@ begin
     FPopup.StyleKey := 'TyRibbon';
     FPopup.OnPopupClose := @OverflowPopupClosed;
   end;
+  FPopup.TakeScaleOf(Self);   // #667: before the first group comes into it
   bandH := ClientHeight;
   x := 0;
   { #382: the page's layout held until the fly-out is up. Each group leaving was a page layout
@@ -1706,7 +1707,11 @@ begin
       begin
         g := FVisualGroups[i];
         if g.Parent <> FPopup then Continue;
-        if not held then held := HoldLayout(Self);
+        if not held then
+        begin
+          held := HoldLayout(Self);
+          FPopup.TakeScaleOf(Self);   // #667: the form may have been scaled meanwhile
+        end;
         { #382: hidden BEFORE it goes back. It went back still showing: on the page, for a
           moment, at the place it held in the fly-out. Hidden the way the page hides a group with
           no room, so LayoutOverflow may show it again; one the application hid while it was in

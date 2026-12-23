@@ -309,6 +309,7 @@ uses
   test.ribbonquickaccess,
   test.ribbongallery,
   test.ribbonbackstage,
+  test.monitorscale,
   test.popupsurface,
   test.keytips,
   test.combobox,

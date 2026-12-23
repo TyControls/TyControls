@@ -549,6 +549,7 @@ begin
   end;
 
   EnsureFlyout;
+  FPopup.TakeScaleOf(Self);   // #667: before the first tool comes into it
 
   { Device px, like the row they came from. The stride has to be the height the items will
     really HAVE: SetBounds clamps a button up to its own floor, so a flyout pitched at the
@@ -619,7 +620,7 @@ end;
 
 procedure TTyCustomToolBarEx.PopupClosed(Sender: TObject);
 var
-  i: Integer;
+  i, was, ppi: Integer;
   t: TTyFlyoutTool;
 begin
   if not FPopupOpen then Exit;   // losing the focus closes it once more
@@ -642,6 +643,9 @@ begin
     it was in the flyout: that one is not ours. Nor is one it moved elsewhere. }
   DisableAlign;
   try
+    was := FPopup.PixelsPerInch;
+    FPopup.TakeScaleOf(Self);   // #667: the form may have been scaled meanwhile
+    ppi := FPopup.PixelsPerInch;
     ClearOverflow;
     for i := 0 to High(FPopupItems) do
     begin
@@ -658,7 +662,8 @@ begin
       end;
       t.Control.Parent := Self;
       { Unless the application gave it another width in the flyout. }
-      if t.Control.Width = t.Given then t.Control.Width := t.Width;
+      if (ppi <> was) or (t.Control.Width = t.Given) then
+        t.Control.Width := MulDiv(t.Width, ppi, was);
       if t.Index < ControlCount then SetControlIndex(t.Control, t.Index);
     end;
     SetLength(FPopupItems, 0);

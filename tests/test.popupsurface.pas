@@ -2,8 +2,9 @@ unit test.popupsurface;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Controls, Forms, fpcunit, testregistry,
+  Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType, LCLIntf, fpcunit, testregistry,
   tyControls.PopupSurface,
+  test.monitorscale,   // #667
   test.adoptwatch,     // #380: the watched content and the form that counts its layout passes
   test.danglingrefs;   // #381: BeginPoison / EndPoison
 
@@ -25,6 +26,28 @@ type
     procedure TestAdoptLaysThePopupOutOnce;
     procedure TestCloseAfterTheParentIsFreedLeavesItUnparented;
     procedure TestFreeingTheBorrowedControlLetsGoOfIt;
+  end;
+
+  { #667: the form is on a monitor of another scale than the primary one. What the window borrows
+    is at its form's scale already. }
+  TPopupSurfaceScaleTest = class(TTestCase)
+  private
+    FForm, FTwin: TForm;
+    FSurface: TTyPopupSurface;
+    { A form with a panel on it held at its right, and on that a control and one held at ITS
+      right. The twin is never lent: it is what the form has to look like. }
+    function NewForm: TForm;
+    procedure CheckLikeTwin(const AWhat: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestWhatItBorrowsKeepsItsSize;
+    procedure TestAFormScaledMeanwhileGetsItsControlBackAtItsNewScale;
+    procedure TestScaledMeanwhileInAWindowOfAnotherSize;
+    procedure TestAFormThatIsNotScaled;
+    procedure TestAnApplicationThatIsNotScaled;
+    procedure TestControlsOfItsOwnAreScaledToTheMonitor;
   end;
 
 implementation
@@ -245,7 +268,237 @@ begin
   end;
 end;
 
+{ ---- TPopupSurfaceScaleTest ---- }
+
+const
+  CFar = 20000;   // off every screen
+
+function TPopupSurfaceScaleTest.NewForm: TForm;
+var
+  p, c: TWinControl;
+begin
+  Result := TForm.CreateNew(nil);
+  Result.SetBounds(CFar, 100, 640, 480);
+  p := TWinControl.Create(Result);
+  p.Name := 'Lent';
+  p.Parent := Result;
+  p.SetBounds(400, 30, 200, 100);
+  p.Anchors := [akTop, akRight];
+  c := TWinControl.Create(Result);
+  c.Name := 'Child';
+  c.Parent := p;
+  c.SetBounds(10, 12, 100, 50);
+  c := TWinControl.Create(Result);
+  c.Name := 'Pinned';
+  c.Parent := p;
+  c.SetBounds(150, 70, 40, 20);
+  c.Anchors := [akTop, akRight];
+  Result.Show;   // off every screen; a form that never showed does not lay itself out
+end;
+
+procedure TPopupSurfaceScaleTest.SetUp;
+begin
+  FForm := NewForm;
+  FTwin := NewForm;
+  FSurface := TTyPopupSurface.CreateNew(nil);
+end;
+
+procedure TPopupSurfaceScaleTest.TearDown;
+begin
+  EndMonitorScale;
+  FreeAndNil(FSurface);
+  FreeAndNil(FTwin);
+  FreeAndNil(FForm);
+end;
+
+procedure TPopupSurfaceScaleTest.CheckLikeTwin(const AWhat: string);
+const
+  NAMES: array[0..2] of string = ('Lent', 'Child', 'Pinned');
+var
+  a, b: TControl;
+  i: Integer;
+begin
+  for i := 0 to High(NAMES) do
+  begin
+    a := FForm.FindComponent(NAMES[i]) as TControl;
+    b := FTwin.FindComponent(NAMES[i]) as TControl;
+    AssertEquals(AWhat + ': ' + NAMES[i] + ', left', b.Left, a.Left);
+    AssertEquals(AWhat + ': ' + NAMES[i] + ', top', b.Top, a.Top);
+    AssertEquals(AWhat + ': ' + NAMES[i] + ', width', b.Width, a.Width);
+    AssertEquals(AWhat + ': ' + NAMES[i] + ', height', b.Height, a.Height);
+    AssertEquals(AWhat + ': ' + NAMES[i] + ', the scale of its font', b.Font.PixelsPerInch,
+      a.Font.PixelsPerInch);
+  end;
+end;
+
+{ Shown twice, and once more after the form went back to a monitor at the primary one's scale: the
+  window is made once and used again. }
+procedure TPopupSurfaceScaleTest.TestWhatItBorrowsKeepsItsSize;
+var
+  lent, child: TWinControl;
+  turn, ppi, w, h: Integer;
+begin
+  if not BeginMonitorScale(144) then Exit;
+  lent := FForm.FindComponent('Lent') as TWinControl;
+  child := FForm.FindComponent('Child') as TWinControl;
+  for turn := 0 to 2 do
+  begin
+    if turn = 2 then ppi := 96 else ppi := 144;
+    ChangeMonitorScale(ppi);
+    ScaleFormToMonitor(FForm);
+    ScaleFormToMonitor(FTwin);
+    w := lent.Width;
+    h := lent.Height;
+    AssertEquals('setup: the panel is at its form''s scale', MulDiv(200, ppi, 96), w);
+    FSurface.AdoptContent(lent);
+    FSurface.ShowAt(Rect(CFar, 100, CFar + w, 100 + h));
+    AssertEquals(Format('showing %d: a control on it', [turn]), MulDiv(100, ppi, 96), child.Width);
+    AssertEquals(Format('showing %d: as high', [turn]), MulDiv(50, ppi, 96), child.Height);
+    AssertEquals(Format('showing %d: its font', [turn]), ppi, child.Font.PixelsPerInch);
+    AssertEquals(Format('showing %d: the window is as wide as it was told to be', [turn]), w,
+      FSurface.Width);
+    AssertEquals(Format('showing %d: and paints at that scale', [turn]), ppi,
+      FSurface.Font.PixelsPerInch);
+    FSurface.ClosePopup;
+    CheckLikeTwin(Format('showing %d: home', [turn]));
+  end;
+end;
+
+{ The monitor's scale is changed, or a remote session comes back at another, with the window up:
+  the form is scaled without the control it lent. }
+procedure TPopupSurfaceScaleTest.TestAFormScaledMeanwhileGetsItsControlBackAtItsNewScale;
+var
+  lent: TWinControl;
+begin
+  if not BeginMonitorScale(96) then Exit;
+  lent := FForm.FindComponent('Lent') as TWinControl;
+  FSurface.AdoptContent(lent);
+  FSurface.ShowAt(Rect(CFar, 100, CFar + 200, 200));
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  ScaleFormToMonitor(FTwin);
+  FSurface.ClosePopup;
+  CheckLikeTwin('home');
+  { What is held at the form's right stays there at the next layout, too: Lazarus 5.0 scales the
+    size of the form it goes by as well. }
+  FForm.Width := FForm.Width + 60;
+  FTwin.Width := FTwin.Width + 60;
+  CheckLikeTwin('after the form was made wider');
+end;
+
+{ The window is not as large as the control was on its form, so what is held at the control's right
+  has moved in it. }
+procedure TPopupSurfaceScaleTest.TestScaledMeanwhileInAWindowOfAnotherSize;
+begin
+  if not BeginMonitorScale(96) then Exit;
+  FSurface.AdoptContent(FForm.FindComponent('Lent') as TWinControl);
+  FSurface.ShowAt(Rect(CFar, 100, CFar + 380, 420));
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  ScaleFormToMonitor(FTwin);
+  FSurface.ClosePopup;
+  CheckLikeTwin('home');
+end;
+
+{ Form.Scaled = False on a monitor at 150 %: the form stays as it was designed, and so does what
+  it lends. }
+procedure TPopupSurfaceScaleTest.TestAFormThatIsNotScaled;
+var
+  lent, child: TWinControl;
+begin
+  if not BeginMonitorScale(144) then Exit;
+  FForm.Scaled := False;
+  FTwin.Scaled := False;
+  lent := FForm.FindComponent('Lent') as TWinControl;
+  child := FForm.FindComponent('Child') as TWinControl;
+  FSurface.AdoptContent(lent);
+  FSurface.ShowAt(Rect(CFar, 100, CFar + 200, 200));
+  AssertEquals('in the window', 100, child.Width);
+  FSurface.ClosePopup;
+  CheckLikeTwin('home');
+  { One that was scaled before it was told not to be: the LCL puts the scale of its fonts back to
+    the primary monitor's, not the sizes. }
+  FForm.Scaled := True;
+  FForm.Scaled := False;
+  AssertEquals('setup: the sizes', 150, child.Width);
+  AssertEquals('setup: the font', 96, child.Font.PixelsPerInch);
+  FSurface.AdoptContent(lent);
+  FSurface.ShowAt(Rect(CFar, 100, CFar + 300, 250));
+  AssertEquals('that one in the window', 150, child.Width);
+  AssertEquals('and its font', 96, child.Font.PixelsPerInch);
+  FSurface.ClosePopup;
+end;
+
+{ Nothing is scaled there: the forms keep the sizes they were designed at, and only the fonts are
+  at the primary monitor's scale. So does what they lend, whatever that scale is. }
+procedure TPopupSurfaceScaleTest.TestAnApplicationThatIsNotScaled;
+var
+  lent, child, own: TWinControl;
+  was, h: Integer;
+begin
+  if not BeginMonitorScale(144) then Exit;
+  Application.Scaled := False;
+  was := ScreenInfo.PixelsPerInchY;
+  ScreenInfo.PixelsPerInchX := 144;
+  ScreenInfo.PixelsPerInchY := 144;
+  Screen.UpdateScreen;
+  try
+    TearDown;
+    if not BeginMonitorScale(144) then Exit;
+    Application.Scaled := False;
+    SetUp;
+    lent := FForm.FindComponent('Lent') as TWinControl;
+    child := FForm.FindComponent('Child') as TWinControl;
+    AssertEquals('setup: the font is at the primary monitor''s scale', 144,
+      child.Font.PixelsPerInch);
+    FForm.Font.Height := -20;
+    FTwin.Font.Height := -20;
+    h := child.Font.Height;
+    FSurface.Font.Height := h;
+    own := TWinControl.Create(FSurface);
+    own.Parent := FSurface;
+    own.SetBounds(10, 10, 100, 50);
+    FSurface.AdoptContent(lent);
+    FSurface.ShowAt(Rect(CFar, 100, CFar + 200, 200));
+    AssertEquals('in the window', 100, child.Width);
+    AssertEquals('beside a control of the window''s own', 100, own.Width);
+    AssertEquals('its font', 144, child.Font.PixelsPerInch);
+    AssertEquals('is no larger', h, child.Font.Height);
+    FSurface.ClosePopup;
+    CheckLikeTwin('home');
+  finally
+    ScreenInfo.PixelsPerInchX := was;
+    ScreenInfo.PixelsPerInchY := was;
+    Screen.UpdateScreen;
+  end;
+end;
+
+{ A window that borrows nothing holds controls made for it, at the primary monitor's scale. The
+  LCL scales those, as on any other form. }
+procedure TPopupSurfaceScaleTest.TestControlsOfItsOwnAreScaledToTheMonitor;
+var
+  own: TWinControl;
+begin
+  if not BeginMonitorScale(144) then Exit;
+  own := TWinControl.Create(FSurface);
+  own.Parent := FSurface;
+  own.SetBounds(10, 10, 100, 50);
+  FSurface.ShowAt(Rect(CFar, 100, CFar + 200, 200));
+  AssertEquals('scaled once', 150, own.Width);
+  FSurface.ClosePopup;
+  { Lent a control after that, it is at that scale already, its font too, which is what a control
+    with ParentFont gets. }
+  ScaleFormToMonitor(FForm);
+  FSurface.AdoptContent(FForm.FindComponent('Lent') as TWinControl);
+  FSurface.ShowAt(Rect(CFar, 100, CFar + 300, 250));
+  AssertEquals('its own control stays as it is', 150, own.Width);
+  AssertEquals('the lent one''s font', 144,
+    (FForm.FindComponent('Lent') as TWinControl).Font.PixelsPerInch);
+  FSurface.ClosePopup;
+end;
+
 initialization
   RegisterTest(TPopupSurfaceTest);
   RegisterTest(TPopupSurfaceAdoptTest);
+  RegisterTest(TPopupSurfaceScaleTest);
 end.
