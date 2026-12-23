@@ -14,6 +14,7 @@ type
     function Scan(const AText: string): TTbCssScan;
   published
     procedure TestOneRootBlock;
+    procedure TestAByteOrderMark;
     procedure TestAModeBlock;
     procedure TestACommentedOutDeclaration;
     procedure TestATrailingCommentIsNotTheValue;
@@ -53,6 +54,27 @@ uses
 function TTbCssScanTests.Scan(const AText: string): TTbCssScan;
 begin
   Result := TbScanCss(AText);
+end;
+
+{ A file read as it is keeps the mark some editors put in front: the offsets are those of the text
+  with it. }
+procedure TTbCssScanTests.TestAByteOrderMark;
+const
+  CTEXT = #$EF#$BB#$BF + ':root { --bg: url(assets/a.png); }'#10'TyLabel { color: red; }';
+var
+  s: TTbCssScan;
+  d: TTbDecl;
+begin
+  s := Scan(CTEXT);
+  try
+    d := s.Block(0).Decls[0];
+    AssertEquals('--bg', Copy(CTEXT, d.NameStart, 4));
+    AssertEquals('url(assets/a.png)', Copy(CTEXT, d.ValueStart, d.ValueEnd - d.ValueStart));
+    d := s.Block(1).Decls[0];
+    AssertEquals('on the next line', 'red', Copy(CTEXT, d.ValueStart, d.ValueEnd - d.ValueStart));
+  finally
+    s.Free;
+  end;
 end;
 
 procedure TTbCssScanTests.TestOneRootBlock;

@@ -141,9 +141,7 @@ begin
   Result.RemovedLine := TyColorToLCL(TyMix(bg, c, 18));
   Result.FillerLine := Result.Gutter;
 
-  fname := Trim(AController.Model.RawVar('--terminal-font-family'));
-  if (Length(fname) >= 2) and (fname[1] in ['"', '''']) and (fname[Length(fname)] = fname[1]) then
-    fname := Copy(fname, 2, Length(fname) - 2);
+  fname := TyCssFontName(AController.Model.RawVar('--terminal-font-family'));
   if (fname = '') or SameText(fname, 'monospace') then
     fname := PlatformMonospace;
   Result.FontName := fname;

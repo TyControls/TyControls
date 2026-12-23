@@ -29,6 +29,7 @@ type
     procedure TheLastOfTwoDeclarationsIsTheOneThatCounts;
     procedure TheValueItAlreadyHasChangesNothing;
     procedure ANameInAnotherCaseIsTheSameName;
+    procedure ANameMayHoldAnyLetter;
     procedure ALongerNameIsAnotherName;
     procedure AnOrdinaryPropertyOfThatSpellingIsAnotherName;
     { what is not a separator }
@@ -325,6 +326,15 @@ begin
   AssertTrue(TyParseOverride(s, decls));
   AssertEquals(3, Length(decls));
   AssertEquals('--tab-close-color', decls[2].Prop);
+end;
+
+procedure TOverrideWithTest.ANameMayHoldAnyLetter;
+var
+  v: string;
+begin
+  AssertTrue(TyOverrideDeclared('color: red; --主色: blue;', '--主色', v));
+  AssertEquals('blue', v);
+  AssertEquals('color: red; --主色: green;', TyOverrideWith('color: red; --主色: blue;', '--主色', 'green'));
 end;
 
 initialization

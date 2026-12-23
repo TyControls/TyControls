@@ -757,6 +757,12 @@ begin
     AssertEquals('colour to hex', '#3b82f6', TyCssPropertyDefault('color', Apply('color', '#3B82F6')));
     AssertEquals('keyword', 'inset', TyCssPropertyDefault('border-style', Apply('border-style', 'inset')));
     AssertEquals('weight keyword', 'bold', TyCssPropertyDefault('font-weight', Apply('font-weight', 'bold')));
+    AssertEquals('a font', 'Segoe UI', TyCssPropertyDefault('font-family', Apply('font-family', '"Segoe UI"')));
+    AssertEquals('a Chinese one', '微软雅黑', TyCssPropertyDefault('font-family', Apply('font-family', '微软雅黑')));
+    { these would come back as other names without the quotes }
+    AssertEquals('a digit in front', '"04b_03"', TyCssPropertyDefault('font-family', Apply('font-family', '"04b_03"')));
+    AssertEquals('a symbol', '"@宋体"', TyCssPropertyDefault('font-family', Apply('font-family', '''@宋体''')));
+    AssertEquals('two spaces', '"A  B"', TyCssPropertyDefault('font-family', Apply('font-family', '"A  B"')));
     { not present -> empty (fall back to the hint template) }
     ss := EmptyStyleSet;
     AssertEquals('absent property serialises to nothing', '', TyCssPropertyDefault('color', ss));

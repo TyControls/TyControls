@@ -37,6 +37,9 @@ type
     function IndexOfName(const Name: string): Integer; override;
   end;
 
+{ The font's name in the value of a 'font-family' or of a token that names a font: without the
+  quotes it may be written in, as CSS has it. }
+function TyCssFontName(const AValue: string): string;
 function TyParseColor(const S: string): TTyColor;        // #rgb #rrggbb #rrggbbaa
 function TyLighten(c: TTyColor; Pct: Single): TTyColor;  // Pct 0..100
 function TyDarken(c: TTyColor; Pct: Single): TTyColor;   // Pct 0..100
@@ -293,6 +296,17 @@ var ho, lo2: Boolean;
 begin
   Result := HexDigit(Hi, ho) * 16 + HexDigit(Lo, lo2);
   OK := ho and lo2;
+end;
+
+function TyCssFontName(const AValue: string): string;
+var
+  n: Integer;
+begin
+  Result := Trim(AValue);
+  n := Length(Result);
+  { Only a value that is one string: '"A", "B"' is not a name in quotes. }
+  if (n >= 2) and (Result[1] in ['"', '''']) and (Pos(Result[1], Result, 2) = n) then
+    Result := Trim(Copy(Result, 2, n - 2));
 end;
 
 function TyParseColor(const S: string): TTyColor;

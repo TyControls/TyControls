@@ -27,6 +27,7 @@ type
     // (2) undefined variable
     procedure TestUndefinedVarInVarRef;
     procedure TestUndefinedVarBareLeaf;
+    procedure TestAVariableOfAnyLetter;
     procedure TestDefinedVarNotFlagged;
     procedure TestDynamicTokensNotFlagged;
     procedure TestVarDefinedOnlyInModeBlock;
@@ -140,6 +141,16 @@ begin
   w := TyLintCss('TyButton { background: darken(--missing, 4%); }');
   AssertTrue('flags undefined bare-leaf var: ' + JoinWarnings(w),
     HasWarning(w, 'undefined variable --missing'));
+end;
+
+procedure TThemeLintTest.TestAVariableOfAnyLetter;
+var w: TTyLintResult;
+begin
+  w := TyLintCss(':root { --brand主: #ff0000; --主色: #00ff00; }'
+    + 'TyButton { background: var(--brand主); color: var(--主色); }');
+  AssertEquals('both are defined: ' + JoinWarnings(w), 0, CountWarnings(w, 'undefined variable'));
+  w := TyLintCss(':root { --brand: #ff0000; } TyButton { background: var(--brand主); }');
+  AssertTrue('named in full: ' + JoinWarnings(w), HasWarning(w, 'undefined variable --brand主'));
 end;
 
 procedure TThemeLintTest.TestDefinedVarNotFlagged;

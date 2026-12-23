@@ -662,7 +662,7 @@ var
     ASegs[count].ValueAt := 0;
     p := TyOvrSkipBlank(S, start, AStop);
     ASegs[count].NameAt := p;
-    while (p < AStop) and (S[p] in ['a'..'z', 'A'..'Z', '0'..'9', '_', '-']) do Inc(p);
+    while (p < AStop) and (TyCssIdentCharLen(S, p) > 0) do Inc(p, TyCssIdentCharLen(S, p));
     ASegs[count].NameLen := p - ASegs[count].NameAt;
     p := TyOvrSkipBlank(S, p, AStop);
     if (ASegs[count].NameLen > 0) and (p < AStop) and (S[p] = ':') then

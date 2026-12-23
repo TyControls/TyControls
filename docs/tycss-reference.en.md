@@ -127,7 +127,7 @@ Only block comments `/* ... */` are supported; they may span lines. `//` line co
 |---|---|---|
 | Color literal | `#rgb` `#rrggbb` `#rrggbbaa` | After `#` only hex characters are consumed; the length must be 3, 6, or 8, anything else raises at evaluation time |
 | Number | `10` `0.45` `.5` | Unsigned; decimals allowed. **Lexically a number carries no minus sign** (see "Negative values" below) |
-| Identifier | `bold` `--accent` `-2px` | First character `[a-zA-Z_-]`, later characters may include digits; `-` may lead, so `--accent` and `-2px` are each a single identifier |
+| Identifier | `bold` `--accent` `-2px` | First character `[a-zA-Z_-]` or a letter outside ASCII, such as a Chinese one (the file is UTF-8); later characters may include digits; `-` may lead, so `--accent` and `-2px` are each a single identifier. Chinese and full-width punctuation (`，` `：` and so on), a wide space, a no-break space and curly quotes are not letters; they are an error here |
 | Function name | `var(` `lighten(` `url(` | An identifier **immediately followed** by `(` (no space between) opens a function call |
 | String | `"Noto Sans"` `'a'` | Single or double quotes; **no escape sequences**; cannot contain its own quote character |
 | Unit / symbol | `px` `%` `deg` | `px` and `deg` are ordinary identifiers, glued onto a preceding number to form `6px`, `90deg`; `%` is a standalone symbol bound to the number before it |
@@ -1278,13 +1278,17 @@ TyEdit   { padding: 4px 8px 4px 8px; }
 font-family: <font-name> ;
 ```
 
-The value's raw text is used directly as the font name. **Do not quote it**: quote characters are kept as part of the name
-and the font is then not found. Write multi-word names bare (runs of spaces normalize to a single space):
+Write **one** font name; a comma-separated list of alternatives is not supported. Quotes are optional; without them
+runs of spaces normalize to a single space. A name with a word that starts with a digit, or with a symbol such as `@`
+or a bracket, needs them. A name outside ASCII can be written as it is:
 
 ```css
-TyLabel { font-family: Noto Sans CJK SC; }   /* correct */
-/* font-family: "Noto Sans CJK SC";  wrong: the quotes become part of the name */
+TyLabel { font-family: Noto Sans CJK SC; }
+TyLabel { font-family: "Noto Sans CJK SC"; }   /* the same */
+TyLabel { font-family: 微软雅黑; }
 ```
+
+The tokens `--terminal-font-family` and `--terminal-font-family-wide` are written the same way.
 
 ### 5.9 `font-size` — font size (the number means pt)
 
@@ -2135,7 +2139,7 @@ Engine-level limitations (each expanded in the sections above):
    gradients are linear only, and the direction is an angle; keywords such as `to right` are not supported (§7).
 8. **`font-size` numbers are interpreted as pt**; the `px` suffix is decoration (§5.9). `font-weight`
    renders in just two steps: ≥600 bold, everything else regular (§5.10).
-9. **Do not quote `font-family`**; the quotes are kept as part of the name (§5.8).
+9. **`font-family` takes one font name**, not a list of alternatives (§5.8).
 10. **Sub-part coloring splits into tier-a / tier-b (Batch ④)**: colored surfaces such as thumbs / knobs / fills are colored by the `background` of a dedicated sub-part typeKey (`TyScrollThumb`, `TyToggleKnob`, `TyTrackThumb`, `TyProgressFill`); monochrome glyphs such as check marks / arrows / close × borrow the owning control's `color` (`TextColor`) as their ink. Both are official conventions (§8.7). The defaults of `TyScrollThumb` / `TyToggleKnob` are **identical, value for value**, to the earlier `color`-borrowing rendering.
 11. **Tab overflow scrolls horizontally (v1.10)**: when the combined width of all tab headers exceeds the control width, the tab strip enters overflow mode and can scroll horizontally: `tgArrowLeft` / `tgArrowRight` arrow buttons render at the strip's two ends, the mouse wheel scrolls over the strip, and switching the selected tab auto-scrolls it into view. While drawing, tab headers are clipped to the visible band between the two arrows (the arrows always draw on top). This strip engine is shared by `TTyPageControl` and `TTyTabSet`; details in [controls/pagecontrol.md](controls/pagecontrol.md).
     (An earlier revision named `TyTabControl` here; that control class has been deleted and the typeKey is now dead, see §8.6.)

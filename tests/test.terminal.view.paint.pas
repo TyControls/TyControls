@@ -57,6 +57,7 @@ type
     procedure TestTheCellScalesWithThePPI;
     procedure TestPaddingComesFromTheTheme;
     procedure TestTheFontOrder;
+    procedure TestTheThemesFontNamesMayStandInQuotes;
     procedure TestBlinkingTextIsDrawnSteady;
     procedure TestWarmRedrawTime;
     procedure TestWarmRedrawWithBoxDrawing;
@@ -806,6 +807,22 @@ begin
   F.View.StyleOverride := '';
   F.View.Font.Name := 'default';
   AssertEquals('Font.Name default falls back to the token', 'Consolas', MainName);
+end;
+
+procedure TTyTerminalViewPaintTests.TestTheThemesFontNamesMayStandInQuotes;
+
+  procedure Check(const AMain, AWide: string);
+  begin
+    F.Ctl.StyleOverride := ':root { --terminal-font-family: ' + AMain
+      + '; --terminal-font-family-wide: ' + AWide + '; }';
+    F.View.CellRect(0, 0);           { re-resolves the spec }
+    AssertEquals(AMain, 'Courier New', F.View.Spec.MainName);
+    AssertEquals(AWide, '微软雅黑', F.View.Spec.WideName);
+  end;
+
+begin
+  Check('Courier New', '微软雅黑');
+  Check('"Courier New"', '"微软雅黑"');
 end;
 
 procedure TTyTerminalViewPaintTests.TestBlinkingTextIsDrawnSteady;

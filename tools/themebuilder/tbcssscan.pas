@@ -364,6 +364,8 @@ begin
   inherited Create;
   FText := AText;
   FStarts := LineStarts(AText);
+  if Copy(AText, 1, 3) = #$EF#$BB#$BF then
+    FStarts[1] := 4;   // the lexer counts its columns after a byte order mark
   FLex := TTyCssLexer.Create(AText);
   FScan := AScan;
 end;

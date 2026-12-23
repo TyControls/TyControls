@@ -1823,10 +1823,10 @@ begin
   else if (tpFontName in st.Present) and (st.FontName <> '') then
     fname := st.FontName
   else
-    fname := Trim(model.RawVar('--terminal-font-family'));
+    fname := TyCssFontName(model.RawVar('--terminal-font-family'));
   if (fname = '') or SameText(fname, 'monospace') then
     fname := PlatformMonospace;
-  wide := Trim(model.RawVar('--terminal-font-family-wide'));
+  wide := TyCssFontName(model.RawVar('--terminal-font-family-wide'));
   if SameText(wide, 'monospace-wide') then
     wide := PlatformMonospaceWide;
   if (tpFontSize in ovr.Present) and (ovr.FontSize > 0) then

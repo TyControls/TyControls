@@ -78,7 +78,7 @@ const
     (Name: 'border-style'; Text: 'solid is the default; outset and inset are square two-colour 3D bevels derived from border-color.'),
     (Name: 'render-style'; Text: 'a classic 3D frame preset for the whole control; flat is the default.'),
     (Name: 'padding'; Text: 'one to four lengths, as in CSS (all; top-bottom left-right; top left-right bottom; top right bottom left).'),
-    (Name: 'font-family'; Text: 'a font name WITHOUT quotes, for example Segoe UI.'),
+    (Name: 'font-family'; Text: 'ONE font name, for example Segoe UI; quotes are optional.'),
     (Name: 'font-size'; Text: 'a number in POINTS; a px suffix is ignored (10px means 10pt).'),
     (Name: 'font-weight'; Text: 'normal, bold or a number; 600 and above draws bold, anything else normal.'),
     (Name: 'outline'; Text: 'width colour: the focus ring, drawn inside the control; usually in :focus rules; outline: 0 turns it off.'),
@@ -118,7 +118,7 @@ const
     '- @media, !important, // comments, escapes in strings'#10 +
     '- margin, width, height, gap, per-corner radius properties (border-top-left-radius), percentage radius'#10 +
     '- border-style dashed / dotted / groove / ridge (ignored: drawn solid)'#10 +
-    '- quotes around font-family names (the quotes become part of the name)'#10 +
+    '- a list of fonts in font-family (Arial, sans-serif)'#10 +
     '- linear-gradient angles: 0deg = left to right, 90deg = top to bottom, 180deg = right to left (not the CSS convention); the angle comes first; no "to right" keywords'#10;
 
   cExample =

@@ -34,6 +34,7 @@ type
     procedure TestEvalBareVarColor;
     procedure TestEvalLightenBareVar;
     procedure TestAVariableCycleRaises;
+    procedure TestTheQuotesOfAFontName;
   end;
 
   { Phase 0 (theme v2): transparent keyword + mode-aware funcs luminance/elevate/on }
@@ -332,6 +333,19 @@ begin
   finally
     v.Free;
   end;
+end;
+
+{ One string is a name in quotes; anything else is left as it is. }
+procedure TTestCssValuesEval.TestTheQuotesOfAFontName;
+const
+  CASES: array[0..8, 0..1] of string = (('Segoe UI', 'Segoe UI'), (' "Segoe UI" ', 'Segoe UI'),
+    ('''微软雅黑''', '微软雅黑'), ('" Segoe UI "', 'Segoe UI'), ('""', ''), ('"', '"'), ('', ''),
+    ('"A", "B"', '"A", "B"'), ('"A''', '"A'''));
+var
+  i: Integer;
+begin
+  for i := 0 to High(CASES) do
+    AssertEquals('<' + CASES[i, 0] + '>', CASES[i, 1], TyCssFontName(CASES[i, 0]));
 end;
 
 initialization
