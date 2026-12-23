@@ -136,6 +136,9 @@ type
     procedure SetController(AValue: TTyStyleController); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure Loaded; override;
+    { The full height a minimized ribbon comes back to is scaled with its bounds. }
+    procedure DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+      const AXProportion, AYProportion: Double); override;
     procedure CreateWnd; override;
     procedure UnregisterPage(APage: TTyRibbonPage; AFree: Boolean);
   public
@@ -1157,6 +1160,15 @@ begin
     UnregisterPage(TTyRibbonPage(AComponent), False);
 end;
 
+{ #669: left alone, a ribbon minimized at 100 % opened at 150 % as low as it had been. }
+procedure TTyRibbon.DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+  const AXProportion, AYProportion: Double);
+begin
+  inherited DoAutoAdjustLayout(AMode, AXProportion, AYProportion);
+  if AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI] then
+    FExpandedHeight := Round(FExpandedHeight * AYProportion);
+end;
+
 procedure TTyRibbon.Loaded;
 var
   collapsed: Integer;
@@ -1181,7 +1193,8 @@ begin
     if Height > collapsed then
       FExpandedHeight := Height
     else
-      FExpandedHeight := ActiveController.Metric('--ribbon-height', TyRibbonDefaultHeight);
+      FExpandedHeight := MulDiv(ActiveController.Metric('--ribbon-height', TyRibbonDefaultHeight),
+        Font.PixelsPerInch, 96);
     Height := collapsed;
   end;
   Invalidate;
