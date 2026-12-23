@@ -75,7 +75,7 @@ type
     procedure TestFittingRowIsUnmoved;
   end;
 
-  { #670: the overflow flyout opened and closed, on a window that lays itself out. }
+  { #668: the overflow flyout opened and closed, on a window that lays itself out. }
   TToolBarExFlyoutTest = class(TTestCase)
   private
     FForm: TForm;
@@ -83,6 +83,7 @@ type
     FTools: array[0..7] of TTySpeedButton;
     FClicks: string;
     procedure MakeBar(AToolWidth: Integer);
+    function Shown: string;
     function Flyout: TTyPopupSurface;
     procedure Open;
     procedure Close;
@@ -90,6 +91,15 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure TestTheBarIsAsBeforeOnceTheFlyoutIsClosed;
+    procedure TestAWiderBarStillShowsTheToolsAfterwards;
+    procedure TestClosedTwice;
+    procedure TestAToolTheApplicationHidInTheFlyoutStaysHidden;
+    procedure TestNoToolShowsOnTheBarAsItComesBack;
+    procedure TestEachToolComesBackAtItsOwnWidth;
+    procedure TestTheToolsKeepTheirOrder;
+    procedure TestAToolTheApplicationMovedAwayStaysThere;
+    procedure TestTheToolsFreedInTheFlyout;
     procedure TestAToolFreedInTheFlyoutLeavesTheOthersTheirClicks;
     procedure TestAToolNobodyOwnsFreedInTheFlyout;
   end;
@@ -843,6 +853,14 @@ end;
 { ---- TToolBarExFlyoutTest ---- }
 
 type
+  { Counts the times it was on the bar and showing while its parent changed. }
+  TReturningTool = class(TTySpeedButton)
+  protected
+    procedure SetParent(NewParent: TWinControl); override;
+  public
+    ShownOnBar: Integer;
+  end;
+
   { The OnClick of one tool: writes down that it ran. Not the tool's own, which may be freed. }
   TToolCommand = class(TComponent)
   public
@@ -853,6 +871,12 @@ type
 procedure TToolCommand.Run(Sender: TObject);
 begin
   Log^ := Log^ + IntToStr(Tag);
+end;
+
+procedure TReturningTool.SetParent(NewParent: TWinControl);
+begin
+  inherited SetParent(NewParent);
+  if (NewParent is TTyToolBarEx) and Visible then Inc(ShownOnBar);
 end;
 
 procedure TToolBarExFlyoutTest.SetUp;
@@ -866,7 +890,8 @@ begin
   FreeAndNil(FForm);
 end;
 
-{ 300 px with room for three of eight tools of 66 px. }
+{ 300 px with room for three of eight tools of 66 px. The fourth would fit where the overflow
+  button is, which is what #668 took. }
 procedure TToolBarExFlyoutTest.MakeBar(AToolWidth: Integer);
 var
   i: Integer;
@@ -877,13 +902,23 @@ begin
   FBar.SetBounds(0, 50, 300, 32);
   for i := 0 to High(FTools) do
   begin
-    FTools[i] := TTySpeedButton.Create(FForm);
+    FTools[i] := TReturningTool.Create(FForm);
     FTools[i].Parent := FBar;
     FTools[i].Left := i * 70;
     FTools[i].Width := AToolWidth;
     FTools[i].Caption := IntToStr(i);
   end;
   FForm.Show;
+end;
+
+function TToolBarExFlyoutTest.Shown: string;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 0 to High(FTools) do
+    if FTools[i].Visible then Result := Result + IntToStr(i);
+  if FBar.OverflowVisible then Result := Result + ' and the button';
 end;
 
 function TToolBarExFlyoutTest.Flyout: TTyPopupSurface;
@@ -911,6 +946,147 @@ end;
 procedure TToolBarExFlyoutTest.Close;
 begin
   Flyout.ClosePopup;
+end;
+
+procedure TToolBarExFlyoutTest.TestTheBarIsAsBeforeOnceTheFlyoutIsClosed;
+var
+  turn, i, w: Integer;
+begin
+  { 80 px is the width that never went wrong. }
+  for w := 0 to 1 do
+  begin
+    if w = 0 then MakeBar(66) else MakeBar(80);
+    AssertEquals('setup', '012 and the button', Shown);
+    AssertEquals('setup: the others are in the overflow', 5, FBar.OverflowCount);
+    for turn := 1 to 2 do
+    begin
+      Open;
+      for i := 3 to 7 do
+        AssertSame(Format('tool %d is in the flyout', [i]), TWinControl(Flyout), FTools[i].Parent);
+      Close;
+      AssertEquals(Format('closed %d time(s)', [turn]), '012 and the button', Shown);
+      AssertEquals('the others are in the overflow again', 5, FBar.OverflowCount);
+      for i := 3 to 7 do
+        AssertSame(Format('tool %d is back', [i]), TWinControl(FBar), FTools[i].Parent);
+    end;
+    FreeAndNil(FBar);
+    for i := 0 to High(FTools) do FreeAndNil(FTools[i]);
+  end;
+end;
+
+procedure TToolBarExFlyoutTest.TestAWiderBarStillShowsTheToolsAfterwards;
+begin
+  MakeBar(66);
+  Open;
+  Close;
+  FBar.Width := 700;
+  AssertEquals('room for all of them', '01234567', Shown);
+  FBar.Width := 300;
+  AssertEquals('and as before', '012 and the button', Shown);
+end;
+
+{ Losing the focus closes it too, once more after a pick has. }
+procedure TToolBarExFlyoutTest.TestClosedTwice;
+begin
+  MakeBar(66);
+  Open;
+  Close;
+  Close;
+  AssertEquals('the same', '012 and the button', Shown);
+  AssertEquals('the overflow is still known', 5, FBar.OverflowCount);
+end;
+
+procedure TToolBarExFlyoutTest.TestAToolTheApplicationHidInTheFlyoutStaysHidden;
+begin
+  MakeBar(66);
+  Open;
+  FTools[5].Visible := False;
+  Close;
+  AssertEquals('the button is there for the others', '012 and the button', Shown);
+  AssertEquals('which are four', 4, FBar.OverflowCount);
+  FBar.Width := 700;
+  AssertEquals('hidden by the application, so it stays hidden', '0123467', Shown);
+end;
+
+procedure TToolBarExFlyoutTest.TestNoToolShowsOnTheBarAsItComesBack;
+var
+  i: Integer;
+begin
+  MakeBar(66);
+  Open;
+  for i := 0 to High(FTools) do TReturningTool(FTools[i]).ShownOnBar := 0;
+  Close;
+  for i := 3 to 7 do
+    AssertEquals(Format('tool %d', [i]), 0, TReturningTool(FTools[i]).ShownOnBar);
+end;
+
+{ The flyout gives all of them the width of the widest. }
+procedure TToolBarExFlyoutTest.TestEachToolComesBackAtItsOwnWidth;
+var
+  i: Integer;
+begin
+  MakeBar(66);
+  for i := 3 to 7 do FTools[i].Width := 60 + i * 10;
+  AssertEquals('setup', '012 and the button', Shown);
+  Open;
+  AssertEquals('setup: as wide as the widest', 130, FTools[3].Width);
+  FTools[6].Width := 97;
+  Close;
+  for i := 3 to 7 do
+    if i = 6 then AssertEquals('as wide as the application made it there', 97, FTools[i].Width)
+    else AssertEquals(Format('tool %d', [i]), 60 + i * 10, FTools[i].Width);
+end;
+
+{ Two the application has hidden stay on the bar while the others leave it and come back. }
+procedure TToolBarExFlyoutTest.TestTheToolsKeepTheirOrder;
+var
+  i, turn: Integer;
+begin
+  MakeBar(66);
+  FBar.Width := 700;
+  FTools[5].Visible := False;
+  FTools[7].Visible := False;
+  FBar.Width := 300;
+  AssertEquals('setup: the two are not in the overflow', 3, FBar.OverflowCount);
+  { The third time one of them is freed there, and the places after it move up. }
+  for turn := 1 to 3 do
+  begin
+    Open;
+    if turn = 3 then FreeAndNil(FTools[3]);
+    Close;
+  end;
+  FTools[5].Visible := True;
+  FTools[7].Visible := True;
+  FBar.Width := 700;
+  for i := 5 to 7 do
+    AssertTrue(Format('tool %d is right of the one before it (%d, %d)',
+      [i, FTools[i - 1].Left, FTools[i].Left]), FTools[i].Left > FTools[i - 1].Left);
+  AssertTrue('and the first of them right of those that stayed', FTools[4].Left > FTools[2].Left);
+end;
+
+procedure TToolBarExFlyoutTest.TestAToolTheApplicationMovedAwayStaysThere;
+begin
+  MakeBar(66);
+  Open;
+  FTools[4].Parent := FForm;
+  Close;
+  AssertSame('where the application put it', TWinControl(FForm), FTools[4].Parent);
+  AssertTrue('and showing there', FTools[4].Visible);
+  AssertFalse('its OnClick is its own again', Assigned(FTools[4].OnClick));
+  AssertEquals('the others are back', 4, FBar.OverflowCount);
+end;
+
+{ Nothing comes back that would make the bar lay itself out. }
+procedure TToolBarExFlyoutTest.TestTheToolsFreedInTheFlyout;
+var
+  i: Integer;
+begin
+  MakeBar(66);
+  Open;
+  for i := 3 to 7 do FreeAndNil(FTools[i]);
+  Close;
+  AssertFalse('no overflow, no button', FBar.OverflowVisible);
+  AssertEquals('nothing in it', 0, FBar.OverflowCount);
 end;
 
 { #670: the flyout wraps the OnClick of the tools in it and gives each its own back. }
@@ -952,7 +1128,8 @@ begin
   Open;
   t.Free;
   Close;
-  AssertSame('the others are back', TWinControl(FBar), FTools[7].Parent);
+  AssertEquals('the others', 5, FBar.OverflowCount);
+  AssertEquals('are as before', '012 and the button', Shown);
 end;
 
 initialization
