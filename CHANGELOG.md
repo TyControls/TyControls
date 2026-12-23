@@ -122,6 +122,69 @@
 - 背景是图片的窗体上，带 `opacity` 的控件（比如禁用的按钮）朝背景图变淡，四角不再发白。([#579](https://github.com/TyControls/TyControls/issues/579))
 - GTK2 上，图标字体的图标不再画成缺字方框。([#585](https://github.com/TyControls/TyControls/issues/585))
 
+## [3.0.6] — 2026-12-24
+
+3.0 的修复版。主题载入、重画和长文本快了很多；弹出框、菜单、工具条、功能区、滑块和剪贴板修了一批问题；GTK3 程序现在要用 Lazarus 5.0 编译。
+
+### 新增
+
+- 标题栏的 `--titlebar-caption` 令牌：设成 `own` 时，标题栏只显示自己的 `Caption`，空着就不显示标题。([#557](https://github.com/TyControls/TyControls/issues/557))
+- StyleOverride 编辑器的参考列表只列当前控件用得上的属性和令牌。([#501](https://github.com/TyControls/TyControls/issues/501))
+- `TyRepositoryUrl`、`TyIssuesUrl`：仓库和 issue 页的地址。([#552](https://github.com/TyControls/TyControls/issues/552))
+
+### 变更
+
+- **GTK3 程序要用 Lazarus 5.0 或更新的版本编译**，用旧版本会直接报错并说明原因。Windows、macOS、GTK2、Qt5、Qt6 仍是 Lazarus 3.0 起。([#640](https://github.com/TyControls/TyControls/issues/640)、[#641](https://github.com/TyControls/TyControls/issues/641))
+- 窗体的主标题栏 `Caption` 为空时显示窗体的标题，并跟着它变。要让标题空着，在标题栏的 `StyleOverride` 里写 `--titlebar-caption: own`。([#485](https://github.com/TyControls/TyControls/issues/485)、[#557](https://github.com/TyControls/TyControls/issues/557))
+- `TTyTreeView`：`ScrollBars` 不让显示滚动条的方向，用键盘、滚轮和 `ScrollIntoView` 照样能滚。原来靠 `ssNone` 固定不动的树，内容放不下时现在会滚。([#559](https://github.com/TyControls/TyControls/issues/559))
+- `TTyTrackBar`：每次拖动、按键、滚轮改了值之后都触发 `OnEditingDone`，原来只在焦点离开时触发。([#604](https://github.com/TyControls/TyControls/issues/604))
+- `TTyTrackBar`：`AutoSize` 跟随 `ShowValue`、`Orientation` 和主题，显示数值的滑块一开始就留出数值的位置，会比原来刚显示时厚。([#605](https://github.com/TyControls/TyControls/issues/605))
+- 内置主题里，按下的按钮（`Down`）、选中的 `ghost` 按钮和 `TTyButtonGroup` 选中的那一段，看上去和没按下的不一样了。([#581](https://github.com/TyControls/TyControls/issues/581)、[#611](https://github.com/TyControls/TyControls/issues/611))
+- `TTyCheckListBox`、`TTyCheckComboBox` 的勾选框不再随行高变大，大小由 `--checkbox-size` 决定。([#590](https://github.com/TyControls/TyControls/issues/590))
+- `TTyImage`、`TTyImageView`：没设 `Transparent` 的 BMP 图片画全，和左下角像素同色的地方不再是透明的。([#648](https://github.com/TyControls/TyControls/issues/648))
+- 两个 `TTyPopover` 共用一个 `Content` 时，后一个弹出，前一个就收起。([#665](https://github.com/TyControls/TyControls/issues/665))
+- 样式表里加了引号的字体名现在有效：原来写了引号、一直显示成默认字体的，会换成写的那个字体。([#673](https://github.com/TyControls/TyControls/issues/673))
+- 主题里设过 `--glyph-check`、`--glyph-radio` 的，菜单里的勾和圆点也跟着换。([#672](https://github.com/TyControls/TyControls/issues/672))
+- `TyHomepageUrl` 改为官网地址。用它拼 issue 地址的代码，改用 `TyIssuesUrl`。([#552](https://github.com/TyControls/TyControls/issues/552))
+
+### 修复
+
+- 带主题的按钮、面板等放在 `TImage` 上时，圆角外和透明的部分露出窗体的颜色，不是下面的图片。([#394](https://github.com/TyControls/TyControls/issues/394))
+- 从子菜单打开模态窗口，关掉窗口时报访问冲突。([#612](https://github.com/TyControls/TyControls/issues/612))
+- 菜单行高时，勾被拉得又高又瘦。([#672](https://github.com/TyControls/TyControls/issues/672))
+- Windows：别的程序正占着剪贴板时，复制、剪切、粘贴不起作用，也没有提示。现在会重试，约 1 秒后才放弃。([#632](https://github.com/TyControls/TyControls/issues/632))
+- Windows：通知卡片、气泡提示和组合框的建议列表一出现，开着的弹出框就关了。([#615](https://github.com/TyControls/TyControls/issues/615)、[#628](https://github.com/TyControls/TyControls/issues/628))
+- 切到别的程序再回来，控件的焦点框没有跟着去掉或显示。([#630](https://github.com/TyControls/TyControls/issues/630))
+- 样式表里不能写中文字体名；字体名加了引号就找不到字体；用 `LoadThemeCss` 载入开头带 BOM 的文本时报错。([#673](https://github.com/TyControls/TyControls/issues/673))
+- 表格里只差大小写的两段文字显示成一样的。([#663](https://github.com/TyControls/TyControls/issues/663))
+- 树视图滚到底时，最后一行被截掉一截；`ScrollBars` 只留横向滚动条、行又放不下时，多出一条没有东西可滚的横向滚动条。([#556](https://github.com/TyControls/TyControls/issues/556)、[#559](https://github.com/TyControls/TyControls/issues/559))
+- `TTyTrackBar` 的 `StyleOverride` 里写 `--track-thickness` 不起作用。([#603](https://github.com/TyControls/TyControls/issues/603))
+- `TTyListView`：在 `OnEdited` 里增删项目，新名字写到了别的项目上；`TTyShellListView` 这时如果重新读过文件夹，会给磁盘上的另一个文件改名。([#606](https://github.com/TyControls/TyControls/issues/606)、[#607](https://github.com/TyControls/TyControls/issues/607))
+- Linux 和 macOS：在 `TTyShellListView` 里改名成已有的名字，会覆盖那个文件。([#496](https://github.com/TyControls/TyControls/issues/496))
+- 文件夹树的每个节点图标画了两遍。([#493](https://github.com/TyControls/TyControls/issues/493))
+- 表头控件：拖分隔线时鼠标捕获被抢走后，列宽还跟着鼠标变。([#495](https://github.com/TyControls/TyControls/issues/495))
+- 现代密度下，日历的中文星期名挤在一起。([#494](https://github.com/TyControls/TyControls/issues/494))
+- 组合框的 `Style` 设过 `csSimple` 再改回来，下拉列表拿不到焦点。([#631](https://github.com/TyControls/TyControls/issues/631))
+- `TTyToolBarEx` 的溢出按钮点开一次就可能消失，放不下的工具再也找不到；在溢出窗口里释放一个工具后，其余的工具执行了别的命令。([#668](https://github.com/TyControls/TyControls/issues/668)、[#670](https://github.com/TyControls/TyControls/issues/670))
+- 窗体在缩放比例和主屏不同的显示器上时，弹出框、功能区的弹出页和工具条溢出窗口里的控件被多放大一次；最小化的功能区高度不对。([#666](https://github.com/TyControls/TyControls/issues/666)、[#667](https://github.com/TyControls/TyControls/issues/667)、[#669](https://github.com/TyControls/TyControls/issues/669))
+- 用 TyControls Application 模板建的工程，在高分屏的 Windows 上是模糊的。已有的工程照[入门说明](docs/getting-started.md)打开 DPI 感知。([#644](https://github.com/TyControls/TyControls/issues/644))
+- StyleOverride 编辑器的格式化会把 `:root` 和 `:hover` 这类选择器拆坏。([#503](https://github.com/TyControls/TyControls/issues/503))
+- macOS：主窗体没有菜单栏的程序没有应用程序菜单，Cmd+Q 不起作用。([#589](https://github.com/TyControls/TyControls/issues/589))
+- GTK2：图标字体的图标画成缺字方框。([#585](https://github.com/TyControls/TyControls/issues/585))
+- GTK：图标字体的临时文件在程序退出后没有删掉。([#638](https://github.com/TyControls/TyControls/issues/638))
+- GTK3：图标字体的图标画成缺字方框；图片上有很多小洞；半透明的控件透出桌面；鼠标经过页签、列表时背景闪烁。([#594](https://github.com/TyControls/TyControls/issues/594)、[#595](https://github.com/TyControls/TyControls/issues/595)、[#636](https://github.com/TyControls/TyControls/issues/636)、[#646](https://github.com/TyControls/TyControls/issues/646))
+- GTK3 的 Wayland 会话：模态对话框拖不动；菜单点别处关不掉、弹到别的显示器上、圆角外有方角；选了子菜单里的项目之后菜单栏挡住点击；输入法的候选窗口偏离光标。([#596](https://github.com/TyControls/TyControls/issues/596)、[#597](https://github.com/TyControls/TyControls/issues/597)、[#598](https://github.com/TyControls/TyControls/issues/598)、[#599](https://github.com/TyControls/TyControls/issues/599)、[#600](https://github.com/TyControls/TyControls/issues/600)、[#601](https://github.com/TyControls/TyControls/issues/601))
+
+### 性能
+
+- 载入主题快了十几倍。([#623](https://github.com/TyControls/TyControls/issues/623))
+- 程序启动更快：载入窗体时不再反复量标题，图标只向系统要一次。([#627](https://github.com/TyControls/TyControls/issues/627))
+- Windows 上控件重画更快：圆角、边框和文字的开销都小了。([#626](https://github.com/TyControls/TyControls/issues/626))
+- 拖大窗口更跟手。([#625](https://github.com/TyControls/TyControls/issues/625))
+- 页签很多的页签条，重画和鼠标移动都快了；30 个页签重画一次原来要 0.4 秒左右。([#616](https://github.com/TyControls/TyControls/issues/616))
+- 自动换行的 `TTyMemo` 放进长文本或编辑时不再卡顿；通过 `Lines` 往末尾加行，内容再多也不变慢。([#592](https://github.com/TyControls/TyControls/issues/592)、[#622](https://github.com/TyControls/TyControls/issues/622))
+- 换主题时一个窗体只排一次版；`TTyImage` 不再每次重画都重新缩放图片。([#633](https://github.com/TyControls/TyControls/issues/633)、[#635](https://github.com/TyControls/TyControls/issues/635))
+
 ## [3.0.5] — 2026-12-08
 
 3.0 的修复版。表格的分组和树形列补上了常用功能，也修了一批问题；工具条、滑块、对话框和 About 对话框有改进；Lazarus 5.0 下能编译。
