@@ -27,16 +27,20 @@ uses
   tyControls.StrConsts, tyControls.PopupSurface, tyControls.ToolBar;
 
 type
+  { A tool in the open flyout. }
+  TTyFlyoutTool = record
+    Control: TControl;
+    Click: TNotifyEvent;   // its own OnClick: in the flyout it is wrapped, to dismiss that
+  end;
+
   TTyToolBarEx = class(TTyToolBar)
   private
     FMoreBtn: TTyGlyphButton;            // the overflow chevron, drawn as a vector glyph
     FPopup: TTyPopupSurface;             // hosts the overflow buttons while open
     FOverflow: array of TControl;        // the buttons currently hidden into the overflow set
-    FPopupItems: array of TControl;      // authoritative copy of the buttons adopted into the OPEN
+    FPopupItems: array of TTyFlyoutTool; // authoritative copy of the buttons adopted into the OPEN
                                          // flyout — restore (PopupClosed/Destroy) uses THIS, not the
                                          // FOverflow that relayouts rebuild underneath us
-    FSavedClicks: array of TNotifyEvent; // each adopted button's own OnClick, parallel to FPopupItems;
-                                         // restored on close (we temporarily wrap it to auto-dismiss)
     FInExLayout: Boolean;                // re-entrancy guard for the overflow relayout
     FPopupOpen: Boolean;                 // flyout is open/opening: freeze the fit-relayout so the
                                          // reparent-into-popup pass can't rebuild FOverflow mid-loop
@@ -154,10 +158,10 @@ begin
   // surviving container) first so they stay reachable/freeable and never dangle invisible.
   if (FPopup <> nil) and FPopup.Visible and (Parent <> nil) then
     for i := 0 to High(FPopupItems) do
-      if FPopupItems[i] <> nil then
+      if FPopupItems[i].Control <> nil then
       begin
-        FPopupItems[i].Parent := Parent;
-        FPopupItems[i].Visible := False;   // they were hidden overflow — don't leave strays showing
+        FPopupItems[i].Control.Parent := Parent;
+        FPopupItems[i].Control.Visible := False;   // they were hidden overflow — don't leave strays showing
       end;
   FreeAndNil(FPopup);
   inherited Destroy;
@@ -423,6 +427,7 @@ procedure TTyToolBarEx.MoreClick(Sender: TObject);
 var
   i, x, y, w, maxW, itemH, pad, gap, ppi: Integer;
   tl: TPoint;
+  ctl: TControl;
 begin
   if Length(FOverflow) = 0 then Exit;
   // Freeze the fit-relayout FIRST: every reparent below yanks a button out of the bar, which
@@ -431,7 +436,13 @@ begin
   // later AV'd. Snapshot the set into FPopupItems so the loop + restore never read a mutating field.
   FPopupOpen := True;
   SetLength(FPopupItems, Length(FOverflow));
-  for i := 0 to High(FOverflow) do FPopupItems[i] := FOverflow[i];
+  for i := 0 to High(FOverflow) do
+  begin
+    FPopupItems[i].Control := FOverflow[i];
+    FPopupItems[i].Click := nil;
+    { #670: also one that neither the bar nor its form owns tells the bar when it is freed. }
+    FOverflow[i].FreeNotification(Self);
+  end;
 
   EnsureFlyout;
 
@@ -444,31 +455,31 @@ begin
   gap := MulDiv(ButtonSpacing, ppi, 96);
   itemH := MulDiv(ButtonHeight, ppi, 96);
   for i := 0 to High(FPopupItems) do
-    if (FPopupItems[i] <> nil) and (FPopupItems[i].Constraints.MinHeight > itemH) then
-      itemH := FPopupItems[i].Constraints.MinHeight;
+    if FPopupItems[i].Control.Constraints.MinHeight > itemH then
+      itemH := FPopupItems[i].Control.Constraints.MinHeight;
 
   // Stack the overflow buttons vertically in the popup; keep their own OnClick intact.
   maxW := 0;
   for i := 0 to High(FPopupItems) do
-    if (FPopupItems[i] <> nil) and (FPopupItems[i].Width > maxW) then maxW := FPopupItems[i].Width;
+    if FPopupItems[i].Control.Width > maxW then maxW := FPopupItems[i].Control.Width;
   if maxW <= 0 then maxW := MulDiv(80, ppi, 96);
 
   x := pad;
   y := pad;
-  SetLength(FSavedClicks, Length(FPopupItems));
   for i := 0 to High(FPopupItems) do
   begin
-    if FPopupItems[i] = nil then Continue;
-    FPopupItems[i].Parent := FPopup;          // move into the flyout (live control keeps working)
-    FPopupItems[i].Align := alNone;
-    FPopupItems[i].SetBounds(x, y, maxW, itemH);
-    FPopupItems[i].Visible := True;
+    ctl := FPopupItems[i].Control;
+    if ctl = nil then Continue;
+    ctl.Parent := FPopup;          // move into the flyout (live control keeps working)
+    ctl.Align := alNone;
+    ctl.SetBounds(x, y, maxW, itemH);
+    ctl.Visible := True;
     // Wrap the button's OnClick so picking an item runs its own handler THEN dismisses the flyout
     // (menu semantics). The original is stashed + restored on close.
-    if FPopupItems[i] is TTyButton then
+    if ctl is TTyButton then
     begin
-      FSavedClicks[i] := TTyButton(FPopupItems[i]).OnClick;
-      TTyButton(FPopupItems[i]).OnClick := @PopupItemClick;
+      FPopupItems[i].Click := TTyButton(ctl).OnClick;
+      TTyButton(ctl).OnClick := @PopupItemClick;
     end;
     Inc(y, itemH + gap);
   end;
@@ -487,9 +498,9 @@ var
 begin
   orig := nil;
   for i := 0 to High(FPopupItems) do
-    if FPopupItems[i] = Sender then
+    if FPopupItems[i].Control = Sender then
     begin
-      if i <= High(FSavedClicks) then orig := FSavedClicks[i];
+      orig := FPopupItems[i].Click;
       Break;
     end;
   if Assigned(orig) then orig(Sender);   // run the app's command first
@@ -515,15 +526,14 @@ begin
   // until the next relayout decides afresh which ones fit. Also restore each button's own OnClick
   // (we wrapped it to auto-dismiss while adopted).
   for i := 0 to High(FPopupItems) do
-    if FPopupItems[i] <> nil then
+    if FPopupItems[i].Control <> nil then
     begin
-      if (FPopupItems[i] is TTyButton) and (i <= High(FSavedClicks)) then
-        TTyButton(FPopupItems[i]).OnClick := FSavedClicks[i];
-      FPopupItems[i].Parent := Self;
-      FPopupItems[i].Visible := False;
+      if FPopupItems[i].Control is TTyButton then
+        TTyButton(FPopupItems[i].Control).OnClick := FPopupItems[i].Click;
+      FPopupItems[i].Control.Parent := Self;
+      FPopupItems[i].Control.Visible := False;
     end;
   SetLength(FPopupItems, 0);
-  SetLength(FSavedClicks, 0);
   Realign;    // recompute the fit now the popup is gone
 end;
 
@@ -543,10 +553,13 @@ begin
         for j := i to High(FOverflow) - 1 do FOverflow[j] := FOverflow[j + 1];
         SetLength(FOverflow, Length(FOverflow) - 1);
       end;
+    { #670: with its OnClick, which was kept in a list of its own by the same index and stayed:
+      every tool after this one ran, and was given back, the command of the one before it. }
     for i := High(FPopupItems) downto 0 do
-      if FPopupItems[i] = AComponent then
+      if FPopupItems[i].Control = AComponent then
       begin
-        for j := i to High(FPopupItems) - 1 do FPopupItems[j] := FPopupItems[j + 1];
+        for j := i to High(FPopupItems) - 1 do
+          FPopupItems[j] := FPopupItems[j + 1];
         SetLength(FPopupItems, Length(FPopupItems) - 1);
       end;
   end;
