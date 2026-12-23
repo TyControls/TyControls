@@ -156,7 +156,7 @@ const
   // DISPLAY ONLY — the .lpk <Version> stays numeric (3.0.0). 2.99.x was the 3.0 alpha
   // line (kept above every 2.2.x, below 3.0.0); 3.0.0 is now the first official release,
   // shipping first as 3.0.0-Beta.
-  TyVersion     = '3.0.5';
+  TyVersion     = '3.0.6';
   // #552: the website is the home page. The repository and its issues have addresses of their
   // own -- an issue link is not a path under the home page.
   TyHomepageUrl   = 'https://tycontrols.github.io/';
@@ -170,7 +170,7 @@ const
   // label; bump them with TyVersion -- tests/test.version checks the three agree.
   TyVersionMajor   = 3;
   TyVersionMinor   = 0;
-  TyVersionRelease = 5;
+  TyVersionRelease = 6;
   TyVersionPatch   = 0;
   TyFullVersion    = ((TyVersionMajor * 100 + TyVersionMinor) * 100 + TyVersionRelease) * 100
     + TyVersionPatch;
