@@ -544,9 +544,6 @@ type
     { The popup window is about to be scaled to another DPI / has been. }
     procedure WindowRescaling;
     procedure WindowRescaled(AFromPPI, AToPPI: Integer);
-    { Scale the popup window to its monitor as its Show would, but now, before the content
-      comes into it: the content is at its form's scale already. True when it was scaled. }
-    function FitWindowToMonitor: Boolean;
     procedure HideWindow;
     { Create the window (if this is the first Show) and paint it with the body's own surface
       colour. Split out of ShowAt so BeginShowing has somewhere to adopt the content INTO. }
@@ -1883,11 +1880,11 @@ procedure TTyCustomPopover.ReleaseContent;
       Round((FOrigBounds.Bottom - FOrigBounds.Top) * f));
   end;
 
-  { #658: the content is back on a form that was scaled while it was away. Scale it as that
-    did what was on it, by LCL's own call, from the scale the content is at -- and at the size
-    that goes with that one: what is held at its right is placed by the distance from there.
-    Then its place, which for a content held at its form's right LCL would take from an edge
-    that has moved since. }
+  { #658, #666: the content is back on a form that was scaled while it was away, or was scaled
+    itself. Scale it as the form did what was on it, by LCL's own call, from the scale the
+    content is at -- and at the size that goes with that one: what is held at its right is placed
+    by the distance from there. Then its place, which for a content held at its form's right LCL
+    would take from an edge that has moved since. }
   procedure ScaleToHome(AControl: TWinControl; APPI: Integer);
   begin
     PlaceAt(AControl, FContentPPI);
@@ -1905,7 +1902,7 @@ begin
   wasKept := FKept;
   FKept := False;
   toPPI := 0;          // the scale to bring it to; 0 = it is at the right one
-  if wasKept and ContentOutOfScale then toPPI := FormPPIOf(FOrigParent);
+  if ContentOutOfScale then toPPI := FormPPIOf(FOrigParent);
   { #381: nil if the parent was freed meanwhile (Notification): the content is then left
     unparented. No longer watched -- unless this popover still refers to it otherwise (its
     Target, an observer...), or it to this popover. }
@@ -2034,15 +2031,6 @@ begin
     FWin.Color := TyColorToLCL(S.Background.Color);
 end;
 
-function TTyCustomPopover.FitWindowToMonitor: Boolean;
-var
-  ppi: Integer;
-begin
-  ppi := FWin.PixelsPerInch;
-  if FWin.Monitor <> nil then FWin.AutoScale;   // nil: a session with no display attached
-  Result := FWin.PixelsPerInch <> ppi;
-end;
-
 function TTyCustomPopover.PlaceWindow(const AAnchorScreen, AWorkArea: TRect;
   APPI: Integer): TTyPopoverGeometry;
 
@@ -2057,12 +2045,18 @@ function TTyCustomPopover.PlaceWindow(const AAnchorScreen, AWorkArea: TRect;
 
 var
   Lay: TTyPopoverLayout;
+  ppi: Integer;
 begin
   EnsureWindow;
   ReadyContent;
+  ppi := FWin.PixelsPerInch;
   Result := PlaceFrame;
-  { #658. Scaling changed the window's bounds, and sent a kept content home: measured anew. }
-  if FKeepContent and FitWindowToMonitor then Result := PlaceFrame;
+  { The window comes to its monitor's scale now, before the content comes into it: its Show
+    would scale it with all that is on it, and the content is at its form's scale already
+    (#666). Scaling, here or by the system as the window was moved, changed its bounds, and sent
+    a kept content home: measured anew. }
+  if FWin.Monitor <> nil then FWin.AutoScale;   // nil: a session with no display attached
+  if FWin.PixelsPerInch <> ppi then Result := PlaceFrame;
 
   AdoptContent;
   if FAdopted then
@@ -2106,7 +2100,6 @@ procedure TTyCustomPopover.Prepare;
 var
   anchor: TRect;
   f: TCustomForm;
-  ppi: Integer;
 begin
   if not FKeepContent or FShowing or FHiding then Exit;
   if [csDesigning, csLoading, csDestroying] * ComponentState <> [] then Exit;
@@ -2128,9 +2121,7 @@ begin
     if FTarget <> nil then   // a flyout is as long as its target
       anchor := Bounds(anchor.Left, anchor.Top, FTarget.Width, FTarget.Height);
   end;
-  ppi := Screen.PixelsPerInch;
-  if ppi <= 0 then ppi := 96;
-  PlaceWindow(anchor, TyPopupWorkArea(anchor), ppi);
+  PlaceWindow(anchor, TyPopupWorkArea(anchor), TyMonitorPPI(anchor));
   StowContent;
   FWin.HandleNeeded;
   if FKept then MakeHandles(FContent);
@@ -2191,8 +2182,7 @@ var
   wasShowing: Boolean;
 begin
   if csDesigning in ComponentState then Exit;   // a popover is a runtime gesture, not a preview
-  ppi := Screen.PixelsPerInch;
-  if ppi <= 0 then ppi := 96;
+  ppi := TyMonitorPPI(AAnchorScreen);   // #666: the window paints itself at that scale
   // Still fading out from the last Hide: turn round in place, or finish that dismissal first.
   if FHiding and TurnBackHide(AAnchorScreen, TyPopupWorkArea(AAnchorScreen), ppi) then
   begin

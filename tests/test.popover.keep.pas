@@ -41,6 +41,7 @@ type
   public
     Drive: Boolean;      // a hide may fade although the window is not up
     Passive: Boolean;
+    Fits: Boolean;       // the window is scaled to its monitor, as TCustomForm.Show begins with
     function Up(AWidth: Integer = 80): TTyPopoverGeometry;   // beside an anchor that wide
     procedure SetDesignTime(AValue: Boolean);
     procedure SetLoading(AValue: Boolean);
@@ -81,6 +82,11 @@ type
     procedure CheckLikeTwin(const AWhat: string; AHome: Boolean);
     procedure ScaleForm(AForm: TCustomForm; AToPPI: Integer);
     procedure Pump(AMs: Integer);
+    { The bodies of tests that hold with KeepContent and without it. }
+    procedure CheckFitsItsMonitor;
+    {$IFDEF LCLWin32}
+    procedure CheckOnAMonitorOfAnotherScale;
+    {$ENDIF}
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -139,7 +145,18 @@ type
     procedure TestScaledTogetherWhileUpIsScaledOnce;
     procedure TestAFlyoutWhoseFormIsScaledWhileUp;
     procedure TestScaledWithThePopupAloneItGoesBackToItsForm;
+    procedure TestNotKeptScaledWithThePopupAloneItGoesBackToItsForm;
+    procedure TestNotKeptScaledTogetherWhileUpIsScaledOnce;
+    procedure TestNotKeptScaledWithItsFormAloneWhileUp;
     procedure TestThePopupFitsItsMonitorBeforeTheContentComes;
+    procedure TestNotKeptThePopupFitsItsMonitorBeforeTheContentComes;
+    {$IFDEF LCLWin32}
+    procedure TestOnAMonitorOfAnotherScale;
+    procedure TestNotKeptOnAMonitorOfAnotherScale;
+    procedure TestPreparedForAMonitorOfAnotherScale;
+    procedure TestShownOnAMonitorOfAnotherScaleWhileUp;
+    procedure TestAnApplicationThatIsNotScaled;
+    {$ENDIF}
     procedure TestAFormThatComesLaterScalesNothing;
     // focus, animation
     procedure TestTheNextShowingStartsAtTheFirstControl;
@@ -152,6 +169,11 @@ type
   end;
 
 implementation
+
+{$IFDEF LCLWin32}
+uses
+  LCLType, LCLIntf, InterfaceBase, Win32Int;   // a widgetset with another scale
+{$ENDIF}
 
 const
   CW = 200;    // the content's own size and place
@@ -189,6 +211,7 @@ end;
 
 procedure TKeepPopover.ShowPopupWindow;
 begin
+  if Fits then Win.AutoScale;
   if Passive then TyShowPassive(Win);
 end;
 
@@ -1335,7 +1358,49 @@ begin
   CheckLikeTwin('home', True);
 end;
 
-procedure TPopoverKeepTest.TestThePopupFitsItsMonitorBeforeTheContentComes;
+procedure TPopoverKeepTest.TestNotKeptScaledWithThePopupAloneItGoesBackToItsForm;
+begin
+  { The popup window comes to another scale while it is up, with the content on it. That went
+    home at its old size with everything on it at the new one. }
+  NewTwin;
+  FPop.KeepContent := False;
+  FPop.Passive := True;
+  FPop.Up;
+  ScaleForm(FPop.Win, FPop.Win.PixelsPerInch * 2);
+  AssertEquals('setup: scaled in the popup', 200, FChild.Width);
+  FPop.Hide;
+  CheckHome('home');
+  CheckLikeTwin('home', True);
+end;
+
+procedure TPopoverKeepTest.TestNotKeptScaledTogetherWhileUpIsScaledOnce;
+var
+  ppi: Integer;
+begin
+  NewTwin;
+  FPop.KeepContent := False;
+  FPop.Passive := True;
+  FPop.Up;
+  ppi := FForm.PixelsPerInch * 3 div 2;
+  ScaleForm(FPop.Win, ppi);
+  ScaleForm(FForm, ppi);
+  FPop.Hide;
+  CheckLikeTwin('home', True);
+end;
+
+procedure TPopoverKeepTest.TestNotKeptScaledWithItsFormAloneWhileUp;
+begin
+  { The form is dragged to a monitor of another scale while the popover stays where it is. }
+  NewTwin;
+  FPop.KeepContent := False;
+  FPop.Passive := True;
+  FPop.Up;
+  ScaleForm(FForm, FForm.PixelsPerInch * 3 div 2);
+  FPop.Hide;
+  CheckLikeTwin('home', True);
+end;
+
+procedure TPopoverKeepTest.CheckFitsItsMonitor;
 var
   was: Boolean;
   ppi: Integer;
@@ -1357,12 +1422,203 @@ begin
     geo := FPop.Up;
     AssertEquals('at its monitor''s scale again', ppi, FPop.Win.PixelsPerInch);
     AssertTrue('and still where it is placed', EqualRect(geo.Frame, FPop.Win.BoundsRect));
+    FPop.Win.AutoScale;                    // what TCustomForm.Show begins with
     CheckSize('the content is as it was', CW, CH);
     AssertTrue('and what is on it', EqualRect(child, FChild.BoundsRect));
+    FPop.Hide;
+    FPop.KeepContent := False;
+    CheckHome('home');
+    AssertTrue('what is on it too', EqualRect(child, FChild.BoundsRect));
   finally
     Application.Scaled := was;
   end;
 end;
+
+procedure TPopoverKeepTest.TestThePopupFitsItsMonitorBeforeTheContentComes;
+begin
+  CheckFitsItsMonitor;
+end;
+
+procedure TPopoverKeepTest.TestNotKeptThePopupFitsItsMonitorBeforeTheContentComes;
+begin
+  FPop.KeepContent := False;
+  CheckFitsItsMonitor;
+end;
+
+{$IFDEF LCLWin32}
+var
+  GMonitorPPI: Integer;
+
+type
+  { Every monitor has GMonitorPPI dots to the inch. In place of the application's widgetset. }
+  TOneScaleWidgetSet = class(TWin32WidgetSet)
+  public
+    function GetDpiForMonitor(hmonitor: HMONITOR; dpiType: TMonitorDpiType; out dpiX: UINT;
+      out dpiY: UINT): HRESULT; override;
+  end;
+
+function TOneScaleWidgetSet.GetDpiForMonitor(hmonitor: HMONITOR; dpiType: TMonitorDpiType;
+  out dpiX: UINT; out dpiY: UINT): HRESULT;
+begin
+  dpiX := GMonitorPPI;
+  dpiY := GMonitorPPI;
+  Result := S_OK;
+end;
+
+procedure TPopoverKeepTest.CheckOnAMonitorOfAnotherScale;
+var
+  was: Boolean;
+  real: Pointer;
+  turn, keeps: Integer;
+
+  function Px(ALogical: Integer): Integer;
+  begin
+    Result := MulDiv(ALogical, GMonitorPPI, 96);
+  end;
+
+begin
+  { The form goes to a monitor of another scale than the primary's, which Screen.PixelsPerInch
+    is, and the popover is shown there; then the form comes back. ShowAt itself, and the scaling
+    TCustomForm.Show begins with. }
+  NewTwin;
+  was := Application.Scaled;
+  real := PPointer(WidgetSet)^;
+  keeps := Ord(FPop.KeepContent);
+  Application.Scaled := True;
+  GMonitorPPI := Screen.PixelsPerInch;
+  PPointer(WidgetSet)^ := Pointer(TOneScaleWidgetSet);
+  try
+    FPop.Fits := True;
+    for turn := 0 to 2 do
+    begin
+      if turn = 1 then GMonitorPPI := Screen.PixelsPerInch * 3 div 2
+      else GMonitorPPI := Screen.PixelsPerInch;
+      ScaleForm(FForm, GMonitorPPI);
+      FPop.ShowAt(Rect(CFar + 100, 100, CFar + 180, 124));
+      AssertEquals(Format('showing %d: the popup is at its monitor''s scale', [turn]), GMonitorPPI,
+        FPop.Win.PixelsPerInch);
+      AssertEquals(Format('showing %d: and paints at it', [turn]), GMonitorPPI,
+        FPop.Win.Font.PixelsPerInch);
+      CheckLikeTwin(Format('showing %d: up', [turn]), False);
+      { laid out in the pixels it is painted in }
+      AssertEquals(Format('showing %d: the padding', [turn]), Px(CPadX), FPanel.Left);
+      AssertEquals(Format('showing %d: so wide', [turn]), FTwin.Width + 2 * Px(CPadX),
+        FPop.Win.Width);
+      AssertEquals(Format('showing %d: so high', [turn]),
+        FTwin.Height + 2 * Px(CPadY) + Px(CArrow), FPop.Win.Height);
+      FPop.Hide;
+      if keeps = 0 then
+      begin
+        CheckLikeTwin(Format('showing %d: home', [turn]), False);
+        AssertSame(Format('showing %d: on its form', [turn]), FForm, FPanel.Parent);
+      end;
+    end;
+    FPop.KeepContent := False;
+    CheckHome('home in the end');
+  finally
+    PPointer(WidgetSet)^ := real;
+    Application.Scaled := was;
+  end;
+end;
+
+procedure TPopoverKeepTest.TestOnAMonitorOfAnotherScale;
+begin
+  CheckOnAMonitorOfAnotherScale;
+end;
+
+procedure TPopoverKeepTest.TestNotKeptOnAMonitorOfAnotherScale;
+begin
+  FPop.KeepContent := False;
+  CheckOnAMonitorOfAnotherScale;
+end;
+
+procedure TPopoverKeepTest.TestPreparedForAMonitorOfAnotherScale;
+var
+  was: Boolean;
+  real: Pointer;
+  size: TPoint;
+begin
+  { So that the first showing lays nothing out anew. }
+  was := Application.Scaled;
+  real := PPointer(WidgetSet)^;
+  Application.Scaled := True;
+  GMonitorPPI := Screen.PixelsPerInch * 3 div 2;
+  PPointer(WidgetSet)^ := Pointer(TOneScaleWidgetSet);
+  try
+    FPop.Fits := True;
+    ScaleForm(FForm, GMonitorPPI);
+    FPop.Prepare;
+    size := Point(FPop.Win.Width, FPop.Win.Height);
+    AssertEquals('the padding is at the monitor''s scale',
+      FPanel.Width + 2 * MulDiv(CPadX, GMonitorPPI, 96), size.X);
+    FPop.ShowAt(Rect(CFar + 100, 100, CFar + 180, 124));
+    AssertEquals('as wide as it was prepared', size.X, FPop.Win.Width);
+    AssertEquals('and as high', size.Y, FPop.Win.Height);
+  finally
+    PPointer(WidgetSet)^ := real;
+    Application.Scaled := was;
+  end;
+end;
+
+procedure TPopoverKeepTest.TestShownOnAMonitorOfAnotherScaleWhileUp;
+var
+  was: Boolean;
+  real: Pointer;
+begin
+  { Up beside one control, and then beside another whose form is on another monitor, without
+    going down between: it is the popup that scales the content then. Its own form was not.
+    Passive: a window that is up lays its controls out. }
+  NewTwin;
+  FPop.KeepContent := False;
+  FPop.Passive := True;
+  was := Application.Scaled;
+  real := PPointer(WidgetSet)^;
+  Application.Scaled := True;
+  GMonitorPPI := Screen.PixelsPerInch;
+  PPointer(WidgetSet)^ := Pointer(TOneScaleWidgetSet);
+  try
+    FPop.Fits := True;
+    FPop.ShowAt(Rect(CFar + 100, 100, CFar + 180, 124));
+    GMonitorPPI := Screen.PixelsPerInch * 2;
+    FPop.ShowAt(Rect(CFar + 300, 100, CFar + 380, 124));
+    AssertEquals('scaled with the popup', 200, FChild.Width);
+    CheckSize('the whole of it', 2 * CW, 2 * CH);
+    AssertEquals('and laid out there', 260, FPinned.Left);
+    AssertEquals('which is as wide', 2 * CW + 2 * MulDiv(CPadX, GMonitorPPI, 96), FPop.Win.Width);
+    FPop.Hide;
+    CheckHome('home');
+    GMonitorPPI := Screen.PixelsPerInch;   // the form is on its own monitor
+    CheckLikeTwin('home', True);
+  finally
+    PPointer(WidgetSet)^ := real;
+    Application.Scaled := was;
+  end;
+end;
+
+procedure TPopoverKeepTest.TestAnApplicationThatIsNotScaled;
+var
+  was: Boolean;
+  real: Pointer;
+begin
+  { The LCL scales no window of it, so the popup paints at the screen's scale wherever it is. }
+  FPop.KeepContent := False;
+  was := Application.Scaled;
+  real := PPointer(WidgetSet)^;
+  Application.Scaled := False;
+  GMonitorPPI := Screen.PixelsPerInch * 2;
+  PPointer(WidgetSet)^ := Pointer(TOneScaleWidgetSet);
+  try
+    FPop.Fits := True;
+    FPop.ShowAt(Rect(CFar + 100, 100, CFar + 180, 124));
+    AssertEquals('it paints at', Screen.PixelsPerInch, FPop.Win.Font.PixelsPerInch);
+    AssertEquals('and is laid out at the same', MulDiv(CPadX, Screen.PixelsPerInch, 96), FPanel.Left);
+    CheckSize('the content is left alone', CW, CH);
+  finally
+    PPointer(WidgetSet)^ := real;
+    Application.Scaled := was;
+  end;
+end;
+{$ENDIF}
 
 procedure TPopoverKeepTest.TestAFormThatComesLaterScalesNothing;
 var
