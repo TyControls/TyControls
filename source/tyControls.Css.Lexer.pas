@@ -19,6 +19,8 @@ type
     function PeekChar(AOffset: Integer): Char;
     procedure Advance;
     procedure SkipWhitespaceAndComments;
+    { The identifier characters from here on. }
+    function ReadIdent: string;
     function MakeToken(AKind: TTyCssTokenKind; const AText: string;
       ALine, ACol: Integer): TTyCssToken;
     function ReadToken: TTyCssToken;
@@ -28,13 +30,57 @@ type
     function Peek: TTyCssToken;
   end;
 
+{ The length in bytes of the character at S[AIndex] when an identifier may hold it, else 0. S is
+  UTF-8. Letters outside ASCII count (#673), by the ranges of CSS Syntax Level 3 without the
+  Chinese and full-width punctuation: like the wide space, the no-break space and the curly
+  quotes, a comma typed with a Chinese keyboard would be read as a part of the name beside it, and
+  the rule would do nothing without a word about it. }
+function TyCssIdentCharLen(const S: string; AIndex: Integer): Integer;
+
 implementation
+
+const
+  CIdentStart = ['a'..'z', 'A'..'Z', '_', '-'];
+  CIdentChars = CIdentStart + ['0'..'9'];
+
+function TyCssIdentCharLen(const S: string; AIndex: Integer): Integer;
+var
+  c: Cardinal;
+  i: Integer;
+begin
+  Result := 0;
+  if (AIndex < 1) or (AIndex > Length(S)) then Exit;
+  if S[AIndex] < #128 then
+  begin
+    if S[AIndex] in CIdentChars then Result := 1;
+    Exit;
+  end;
+  c := Ord(S[AIndex]);
+  if (c >= $C2) and (c <= $DF) then begin Result := 2; c := c and $1F; end
+  else if (c >= $E0) and (c <= $EF) then begin Result := 3; c := c and $0F; end
+  else if (c >= $F0) and (c <= $F4) then begin Result := 4; c := c and $07; end
+  else Exit;   // not the first byte of a character
+  if AIndex + Result - 1 > Length(S) then Exit(0);
+  for i := AIndex + 1 to AIndex + Result - 1 do
+  begin
+    if (Ord(S[i]) and $C0) <> $80 then Exit(0);
+    c := (c shl 6) or (Ord(S[i]) and $3F);
+  end;
+  case c of
+    $B7, $C0..$D6, $D8..$F6, $F8..$37D, $37F..$1FFF, $200C, $200D, $203F, $2040, $2070..$218F,
+    $2C00..$2FEF, $3005..$3007, $3021..$D7FF, $F900..$FDCF, $FDF0..$FE0F, $FE20..$FE2F,
+    $FE70..$FEFE, $FF10..$FF19, $FF21..$FF3A, $FF41..$FF5A, $FF66..$FFDC, $10000..$10FFFF: ;
+  else
+    Result := 0;
+  end;
+end;
 
 constructor TTyCssLexer.Create(const ASource: string);
 begin
   inherited Create;
   FSource := ASource;
   FPos := 1;
+  if Copy(ASource, 1, 3) = #$EF#$BB#$BF then FPos := 4;   // the byte order mark of a file
   FLine := 1;
   FCol := 1;
   FHasPeek := False;
@@ -111,6 +157,19 @@ begin
   end;
 end;
 
+function TTyCssLexer.ReadIdent: string;
+var
+  start, n: Integer;
+begin
+  start := FPos;
+  repeat
+    n := TyCssIdentCharLen(FSource, FPos);
+    Inc(FPos, n);
+    Inc(FCol, n);
+  until n = 0;
+  Result := Copy(FSource, start, FPos - start);
+end;
+
 function TTyCssLexer.MakeToken(AKind: TTyCssTokenKind; const AText: string;
   ALine, ACol: Integer): TTyCssToken;
 begin
@@ -170,14 +229,9 @@ begin
   end;
 
   // Identifier or function (ident followed immediately by '(')
-  if (CurChar in ['a'..'z', 'A'..'Z', '_', '-']) then
+  if (CurChar in CIdentStart) or ((CurChar >= #128) and (TyCssIdentCharLen(FSource, FPos) > 0)) then
   begin
-    s := '';
-    while CurChar in ['a'..'z', 'A'..'Z', '0'..'9', '_', '-'] do
-    begin
-      s := s + CurChar;
-      Advance;
-    end;
+    s := ReadIdent;
     if CurChar = '(' then
     begin
       Advance; // consume '('
@@ -208,12 +262,7 @@ begin
   if CurChar = '@' then
   begin
     Advance; // consume '@'
-    s := '';
-    while CurChar in ['a'..'z', 'A'..'Z', '0'..'9', '_', '-'] do
-    begin
-      s := s + CurChar;
-      Advance;
-    end;
+    s := ReadIdent;
     Exit(MakeToken(ctkAtKeyword, s, startLine, startCol));
   end;
 

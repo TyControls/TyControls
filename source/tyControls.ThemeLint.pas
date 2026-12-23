@@ -51,7 +51,7 @@ function TyLintCss(const ASource: string; const ABaseDir: string = ''): TTyLintR
 implementation
 
 uses
-  tyControls.Types, tyControls.Css.Parser, tyControls.Css.Values,
+  tyControls.Types, tyControls.Css.Lexer, tyControls.Css.Parser, tyControls.Css.Values,
   tyControls.StyleModel;
 
 const
@@ -66,12 +66,6 @@ procedure Emit(var AResult: TTyLintResult; const AMsg: string);
 begin
   SetLength(AResult, Length(AResult) + 1);
   AResult[High(AResult)] := AMsg;
-end;
-
-{ Is Ch a character that may appear inside a CSS custom-property name (after the '--')? }
-function IsVarNameChar(Ch: Char): Boolean;
-begin
-  Result := (Ch in ['a'..'z', 'A'..'Z', '0'..'9', '-', '_']);
 end;
 
 { A token is a known dynamic value (not a user var) and so never "undefined". Covers the
@@ -116,7 +110,7 @@ begin
       if (ARaw[i] = '-') and (ARaw[i + 1] = '-') then
       begin
         j := i + 2;
-        while (j <= n) and IsVarNameChar(ARaw[j]) do Inc(j);
+        while TyCssIdentCharLen(ARaw, j) > 0 do Inc(j, TyCssIdentCharLen(ARaw, j));
         name := Copy(ARaw, i + 2, j - (i + 2));
         if name <> '' then
         begin

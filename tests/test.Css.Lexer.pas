@@ -22,6 +22,9 @@ type
     procedure TestPeekDoesNotConsume;
     procedure TestLineColTracking;
     procedure TestAtKeyword;
+    procedure TestAnIdentifierMayHoldAnyLetter;
+    procedure TestSpacesAndPunctuationOutsideAsciiAreNotLetters;
+    procedure TestAByteOrderMarkIsSkipped;
   end;
 
 implementation
@@ -216,6 +219,77 @@ begin
     s := lex.Next;
     AssertTrue('then string', s.Kind = ctkString);
     AssertEquals('string text', 'base', s.Text);
+  finally
+    lex.Free;
+  end;
+end;
+
+{ Every byte of a character outside ASCII belongs to the identifier, as in CSS. }
+procedure TTestCssLexer.TestAnIdentifierMayHoldAnyLetter;
+const
+  NAMES: array[0..8] of string = ('微软雅黑', 'MS明朝', '方正兰亭黑_GBK', '--主色', 'Überschrift',
+    'ＭＳ', 'メイリオ', '佐々木', '굴림');
+var
+  lex: TTyCssLexer;
+  t: TTyCssToken;
+  i: Integer;
+begin
+  for i := 0 to High(NAMES) do
+  begin
+    lex := TTyCssLexer.Create(NAMES[i] + '; b');
+    try
+      t := lex.Next;
+      AssertTrue(NAMES[i] + ': an identifier', t.Kind = ctkIdent);
+      AssertEquals(NAMES[i], t.Text);
+      t := lex.Next;
+      AssertTrue(NAMES[i] + ': all of it', t.Kind = ctkSemicolon);
+      AssertEquals(NAMES[i] + ': the column after it, in bytes', Length(NAMES[i]) + 1, t.Col);
+    finally
+      lex.Free;
+    end;
+  end;
+end;
+
+{ Typed with a Chinese keyboard or pasted from a page, and not to be seen in the editor. Taken for
+  letters they would make another name of the word they stand at, and the rule would do nothing
+  without a word about it. }
+procedure TTestCssLexer.TestSpacesAndPunctuationOutsideAsciiAreNotLetters;
+const
+  { a wide space, a no-break space, curly quotes, half a character, a byte that starts none }
+  ODD: array[0..19] of string = (#$E3#$80#$80, #$C2#$A0, #$E2#$80#$9C, #$E2#$80#$9D, #$E4#$B8, #$FF,
+    '，', '。', '、', '：', '；', '（', '）', '｛', '｝', '《', '》', '【', '】', '＃');
+var
+  lex: TTyCssLexer;
+  i: Integer;
+begin
+  for i := 0 to High(ODD) do
+  begin
+    lex := TTyCssLexer.Create(ODD[i] + 'color');
+    try
+      AssertTrue(Format('%d: before a word', [i]), lex.Next.Kind = ctkDelim);
+    finally
+      lex.Free;
+    end;
+    lex := TTyCssLexer.Create('color' + ODD[i]);
+    try
+      AssertEquals(Format('%d: after one', [i]), 'color', lex.Next.Text);
+      AssertTrue(Format('%d: on its own', [i]), lex.Next.Kind = ctkDelim);
+    finally
+      lex.Free;
+    end;
+  end;
+end;
+
+procedure TTestCssLexer.TestAByteOrderMarkIsSkipped;
+var
+  lex: TTyCssLexer;
+  t: TTyCssToken;
+begin
+  lex := TTyCssLexer.Create(#$EF#$BB#$BF + 'TyLabel');
+  try
+    t := lex.Next;
+    AssertEquals('TyLabel', t.Text);
+    AssertEquals('it takes no column', 1, t.Col);
   finally
     lex.Free;
   end;

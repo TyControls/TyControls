@@ -947,7 +947,7 @@ begin
   end
   else if prop = 'font-family' then
   begin
-    AStyle.FontName := raw;
+    AStyle.FontName := TyCssFontName(raw);
     Include(AStyle.Present, tpFontName);
   end
   else if prop = 'font-size' then

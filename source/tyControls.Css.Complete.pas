@@ -55,7 +55,7 @@ implementation
 
 uses
   SysUtils,
-  tyControls.StyleModel, tyControls.Css.Values, tyControls.Css.Parser, tyControls.Css.Catalog;
+  tyControls.StyleModel, tyControls.Css.Values, tyControls.Css.Lexer, tyControls.Css.Parser, tyControls.Css.Catalog;
 
 function TrailingIdent(const S: string): string;
 var i: Integer;
@@ -327,6 +327,35 @@ begin
   Result := indent + TrimRight(out_);
 end;
 
+function IsCssIdent(const S: string): Boolean;
+var
+  i: Integer;
+begin
+  Result := (S <> '') and not (S[1] in ['0'..'9']);
+  i := 1;
+  while Result and (i <= Length(S)) do
+  begin
+    Result := TyCssIdentCharLen(S, i) > 0;
+    Inc(i, TyCssIdentCharLen(S, i));
+  end;
+end;
+
+{ AName as the value of a 'font-family': in quotes when it is not made of plain words. }
+function FontNameText(const AName: string): string;
+var
+  words: TStringArray;
+  word: string;
+begin
+  words := AName.Split([' ']);
+  for word in words do
+    if not IsCssIdent(word) then
+    begin
+      if Pos('"', AName) > 0 then Exit('''' + AName + '''');
+      Exit('"' + AName + '"');
+    end;
+  Result := AName;
+end;
+
 function TyCssPropertyDefault(const AProp: string; const AStyle: TTyStyleSet): string;
   function ColStr(c: TTyColor): string;
   var a, r, g, b: Byte;
@@ -353,7 +382,7 @@ begin
   else if (p = 'border-width') and (tpBorderWidth in AStyle.Present) then Result := IntToStr(AStyle.BorderWidth) + 'px'
   else if (p = 'border-radius') and (tpBorderRadius in AStyle.Present) then Result := IntToStr(AStyle.BorderRadius) + 'px'
   else if (p = 'font-size') and (tpFontSize in AStyle.Present) then Result := IntToStr(AStyle.FontSize) + 'px'
-  else if (p = 'font-family') and (tpFontName in AStyle.Present) then Result := AStyle.FontName
+  else if (p = 'font-family') and (tpFontName in AStyle.Present) then Result := FontNameText(AStyle.FontName)
   else if (p = 'border-style') and (tpBorderStyle in AStyle.Present) then
     case AStyle.BorderStyle of
       tbsNone: Result := 'none'; tbsSolid: Result := 'solid';

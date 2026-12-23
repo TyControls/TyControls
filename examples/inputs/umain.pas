@@ -510,7 +510,7 @@ begin
   if fname = '' then
     LblFontPreview.StyleOverride := Format('font-size: %dpx;', [sz])
   else
-    LblFontPreview.StyleOverride := Format('font-family: %s; font-size: %dpx;', [fname, sz]);
+    LblFontPreview.StyleOverride := Format('font-family: "%s"; font-size: %dpx;', [fname, sz]);
   LblFontEcho.Caption := Format('SelectedFont = %s · FontSize = %d', [fname, FSize.FontSize]);
 end;
 

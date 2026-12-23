@@ -125,7 +125,7 @@ TyButton { background: var(--a); }
 |---|---|---|
 | 颜色字面量 | `#rgb` `#rrggbb` `#rrggbbaa` | `#` 后只吃十六进制字符;长度必须为 3、6 或 8,否则求值时报错 |
 | 数字 | `10` `0.45` `.5` | 无符号;可带小数。**词法上数字不带负号**(见下方"负数") |
-| 标识符 | `bold` `--accent` `-2px` | 首字符 `[a-zA-Z_-]`,后续可含数字;`-` 可作首字符,故 `--accent`、`-2px` 都是单个标识符 |
+| 标识符 | `bold` `--accent` `-2px` | 首字符 `[a-zA-Z_-]` 或中文等 ASCII 以外的字母(文件是 UTF-8),后续可含数字;`-` 可作首字符,故 `--accent`、`-2px` 都是单个标识符。全角标点(`，` `：` 等)、全角空格、不换行空格和弯引号不是字母,出现在这里会报错 |
 | 函数名 | `var(` `lighten(` `url(` | 标识符**紧跟** `(`(中间不能有空格)即为函数调用开头 |
 | 字符串 | `"Noto Sans"` `'a'` | 单/双引号;**无转义序列**;不能含同种引号 |
 | 单位/符号 | `px` `%` `deg` | `px`、`deg` 是普通标识符,紧跟数字时被粘合为 `6px`、`90deg`;`%` 是独立符号,紧贴前一数字 |
@@ -863,12 +863,13 @@ TyEdit   { padding: 4px 8px 4px 8px; }
 font-family: <字体名> ;
 ```
 
-值按原始文本直接作为字体名。**不要加引号**:带引号书写时引号字符会被保留进字体名,
-导致找不到字体。多词字体名直接裸写即可(空格会被规范为单个空格):
+只写**一个**字体名,不支持逗号分隔的候选列表。引号可加可不加;不加时空格会被规范为单个空格。
+名字里有数字开头的词,或有 `@`、括号之类的符号时要加引号。中文名可以直接写:
 
 ```css
-TyLabel { font-family: Noto Sans CJK SC; }   /* 正确 */
-/* font-family: "Noto Sans CJK SC";  错误:引号会成为名字的一部分 */
+TyLabel { font-family: Noto Sans CJK SC; }
+TyLabel { font-family: "Noto Sans CJK SC"; }   /* 同上 */
+TyLabel { font-family: 微软雅黑; }
 ```
 
 ### 5.9 `font-size` — 字号(注意:数值是 pt)
@@ -1658,7 +1659,7 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
    只有线性渐变,方向只能写角度,不支持 `to right` 这类关键字(§7)。
 8. **`font-size` 数值按 pt 解释**,`px` 后缀只是装饰(§5.9);`font-weight`
    渲染只分 ≥600 粗体 / 其余常规两档(§5.10)。
-9. **`font-family` 不要加引号**,引号会保留进字体名(§5.8)。
+9. **`font-family` 只取一个字体名**,没有候选列表(§5.8)。
 10. **子部件着色分 tier-a / tier-b（Batch ④）**：thumb / knob / fill 等着色面由专属子部件 typeKey（`TyScrollThumb`、`TyToggleKnob`、`TyTrackThumb`、`TyProgressFill`）的 `background` 着色；勾号 / 箭头 / 关闭 × 等单色字形借用所属控件的 `color`(`TextColor`)作墨色。二者均为官方约定（§8.7）。`TyScrollThumb` / `TyToggleKnob` 的默认值与早前借用 `color` 渲染时**逐字一致**。
 11. **页签溢出可横向滚动（v1.10）**:所有页签头宽度之和超过控件宽度时，页签头条带进入溢出模式可横向滚动——条带左右两端渲染 `tgArrowLeft` / `tgArrowRight` 箭头按钮，鼠标在条带上滚轮也能滚动，且切换选中页时会自动把目标页签滚入可见区。绘制时页签头被裁剪到两个箭头之间的可见带（箭头始终绘制在最上层）。这套条带引擎由 `TTyPageControl` 与 `TTyTabSet` 共用;详见 [controls/pagecontrol.md](controls/pagecontrol.md)。
     (原文此处写的是 `TyTabControl` —— 该控件类已删除,该 typeKey 现为死键,见 §8.6。)

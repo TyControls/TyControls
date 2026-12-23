@@ -21,6 +21,8 @@ type
     procedure TearDown; override;
   published
     procedure TestLoadSolidBackgroundResolvesVar;
+    procedure TestFontNamesOfAnyLetterAndInQuotes;
+    procedure TestAStyleClassOfAnyLetter;
     procedure TestLoadGradientBackground;
     procedure TestLoadNineSliceBackgroundImage;
     procedure TestLoadPlainImageBackground;
@@ -309,6 +311,51 @@ begin
   AssertEquals('bg red', $1E, TyRedOf(s.Background.Color));
   AssertEquals('bg green', $1E, TyGreenOf(s.Background.Color));
   AssertEquals('bg blue', $1E, TyBlueOf(s.Background.Color));
+end;
+
+{ A font is called what the system calls it: on a Chinese Windows 'Microsoft YaHei' is listed under
+  its Chinese name. In quotes, as CSS has it, the name is what stands between them. }
+procedure TTestStyleLoad.TestFontNamesOfAnyLetterAndInQuotes;
+var
+  m: TTyStyleModel;
+
+  procedure Check(const AWritten, AName: string);
+  var
+    st: TTyStyleSet;
+  begin
+    m.LoadFromCss(':root { --f: ' + AWritten + '; } TyLabel { font-family: ' + AWritten + '; }');
+    st := m.ResolveStyle('TyLabel', '', []);
+    AssertEquals('the property: ' + AWritten, AName, st.FontName);
+    AssertEquals('the token: ' + AWritten, AName, TyCssFontName(m.RawVar('--f')));
+  end;
+
+begin
+  m := TTyStyleModel.Create;
+  try
+    Check('Noto Sans CJK SC', 'Noto Sans CJK SC');
+    Check('微软雅黑', '微软雅黑');
+    Check('微软雅黑 Light', '微软雅黑 Light');
+    Check('"Segoe UI"', 'Segoe UI');
+    Check('''微软雅黑''', '微软雅黑');
+    Check('"@宋体"', '@宋体');
+    Check('"04b_03"', '04b_03');
+  finally
+    m.Free;
+  end;
+end;
+
+procedure TTestStyleLoad.TestAStyleClassOfAnyLetter;
+var
+  m: TTyStyleModel;
+begin
+  m := TTyStyleModel.Create;
+  try
+    m.LoadFromCss('TyLabel { font-size: 9; } TyLabel.标题 { font-size: 20; }');
+    AssertEquals('the variant''s', 20, m.ResolveStyle('TyLabel', '标题', []).FontSize);
+    AssertEquals('without it', 9, m.ResolveStyle('TyLabel', '', []).FontSize);
+  finally
+    m.Free;
+  end;
 end;
 
 procedure TTestStyleLoad.TestLoadGradientBackground;
