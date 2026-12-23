@@ -207,7 +207,7 @@ const
   // its numbers stay on the .99 line below, one more in the third place each time (#583):
   // '4.0.0-alpha1' is 3.99.1, the next pre-release 3.99.2, and RC1 takes the numbers to 4.0.0.
   // (2.99.x was the 3.0 alpha line the same way; 3.0 fixes live on branch 3.0-fixes.)
-  TyVersion     = '4.0.0-alpha1';
+  TyVersion     = '4.0.0-alpha2';
   TyHomepageUrl   = 'https://tycontrols.github.io/';
   TyRepositoryUrl = 'https://github.com/TyControls/TyControls';
   TyIssuesUrl     = TyRepositoryUrl + '/issues';
@@ -220,7 +220,7 @@ const
   // against the three packages.
   TyVersionMajor   = 3;
   TyVersionMinor   = 99;
-  TyVersionRelease = 1;
+  TyVersionRelease = 2;
   TyVersionPatch   = 0;
   TyFullVersion    = ((TyVersionMajor * 100 + TyVersionMinor) * 100 + TyVersionRelease) * 100
     + TyVersionPatch;

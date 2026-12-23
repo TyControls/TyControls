@@ -6,6 +6,89 @@
 
 > English: [CHANGELOG.en.md](CHANGELOG.en.md).
 
+## [4.0.0-alpha2] — 2026-12-24
+
+4.0 的第二个预览版，主要是提速和修问题，也补了几处功能。这里只列和 4.0.0-alpha1 不一样的地方；从 3.x 升级的，还要看下面 4.0.0-alpha1 的「变更」。
+
+### 试用之前
+
+- 先备份工程。用 4.0 保存过的窗体，3.x 打不开。
+- IDE 的包列表里版本显示为 3.99.2，About 对话框和每个组件的 `Version` 属性显示 4.0.0-alpha2。代码里判断版本用的 `TyFullVersion` 是 3990200。
+- [发布页](https://github.com/TyControls/TyControls/releases)上有编好的示例程序和主题编辑器，Windows、Linux、macOS 都有，解开就能运行。
+- Online Package Manager 里仍是 3.0.x。
+
+### 变更
+
+标 **不兼容** 的会让代码编译不过；其余的能照常编译，但表现和 alpha1 不同。
+
+- **不兼容** GTK3 程序要用 Lazarus 5.0 或更新的版本编译，用旧版本会直接报错并说明原因。Windows、macOS、GTK2、Qt5、Qt6 仍是 Lazarus 3.0 起。([#640](https://github.com/TyControls/TyControls/issues/640)、[#641](https://github.com/TyControls/TyControls/issues/641))
+- 图标按钮的图标和标题作为一个整体按 `Alignment` 放，默认居中，按钮再宽也不会隔得很开。要图标贴边的老样子，把新属性 `Margin` 设成 0。([#650](https://github.com/TyControls/TyControls/issues/650))
+- 接了动作的图标按钮和快捷按钮，自己没设 `Images` 时显示动作的图像（取自动作列表的 `Images`），原来只有文字的按钮会多出图标。放在 `TTyToolBar` 上的按钮仍只用工具条的图像列表。([#649](https://github.com/TyControls/TyControls/issues/649))
+- 动画默认跟随系统设置：系统里关了动画，或者远程桌面连接关了动画，控件就不播放动画。要一直播放，把控制器的 `AnimationMode` 设成 `tamAlways`。不播放动画时，`TTyPopover.OnHide`、`TTySplitView.OnOpened` 和 `OnClosed` 在 `Hide`、`Open`、`Close` 返回之前触发。([#657](https://github.com/TyControls/TyControls/issues/657))
+- `TTyTreeView`、`TTyListView` 取文字、取图标和自绘的事件，只对这次要重画的行和列触发，不再每次对看得见的全部触发。`TTyToolWindowBar.OnBadgeDisplay` 也一样。([#654](https://github.com/TyControls/TyControls/issues/654))
+- `TTyVirtualImageList` 用到哪个尺寸才生成哪个尺寸：`ResolutionCount`、`Resolutions`、`FindResolution` 只列出要过的尺寸。通过 `TCustomImageList` 变量用 `Resolution[]` 取还没要过的宽度，得到的是基准图拉伸的结果；改用 `ResolutionForPPI`，或者用 `TTyVirtualImageList` 变量。([#627](https://github.com/TyControls/TyControls/issues/627))
+- 两个 `TTyPopover` 共用一个 `Content` 时，后一个弹出，前一个就收起。弹出期间换 `Content`，弹出框马上收起，`OnHide` 在赋值返回之前触发。([#664](https://github.com/TyControls/TyControls/issues/664)、[#665](https://github.com/TyControls/TyControls/issues/665))
+- 点 `TTyToolWindowBar` 的图标不再把焦点放到图标条上，`TabStop` 是 True 时也一样。([#619](https://github.com/TyControls/TyControls/issues/619))
+- 主题里设过 `--glyph-check`、`--glyph-radio` 的，菜单里的勾和圆点也跟着换。([#672](https://github.com/TyControls/TyControls/issues/672))
+- 派生控件，Windows：指针或焦点进出一个装着别的控件的容器，背景没变时不再调用它的 `Invalidate`。靠覆写 `Invalidate` 感知这个变化的，改为覆写 `PointerStateChanged` 或 `InvalidateOwnSurface`。从面板、滚动框、页、网格面板这类控件派生，按指针状态画东西又没覆写 `Paint` 的，覆写 `LookIsItsStyle` 返回 False。([#624](https://github.com/TyControls/TyControls/issues/624))
+- 派生控件，Windows：运行时画布是库自己的缓冲，只有这次要重画的那一块。不要设画布的视口原点，不要读剪裁区外的像素；在 `WndProc` 里等绘制消息处理完再画的内容，挪到 `Paint` 或 `OnPaint` 里。([#626](https://github.com/TyControls/TyControls/issues/626))
+- 派生控件，Windows：控件里嵌着不是 LCL 控件的窗口、焦点在那个窗口上时，`Focused` 不再返回 True，要这个结果就覆写 `Focused`。([#626](https://github.com/TyControls/TyControls/issues/626))
+
+### 新增
+
+- `TTyStyleController.AnimationMode`：一处管所有控件的动画，跟随系统、一直播放或从不播放。([#657](https://github.com/TyControls/TyControls/issues/657))
+- `TTyPopover.KeepContent`：两次弹出之间保留内容的窗口，再弹出更快；`Prepare` 在第一次弹出前先把窗口建好。([#658](https://github.com/TyControls/TyControls/issues/658))
+- 图标按钮的 `Margin`：图标离边的距离，-1（默认）是和标题一起按 `Alignment` 放。([#650](https://github.com/TyControls/TyControls/issues/650))
+- `TTyAlertAction.StyleClass`：横幅里的每个操作可以有自己的样式，内置主题带 `primary`，用来标出推荐的操作。([#617](https://github.com/TyControls/TyControls/issues/617))
+- 按空格打开下拉列表：不能打字的组合框、`TTyCascader`、`TTyTreeSelect`。([#591](https://github.com/TyControls/TyControls/issues/591))
+- `TTyScrollBar.SetPositionSnapped` 多了 `AWake` 参数，传 False 时只更新位置，不会让淡出的滚动条重新显示。([#613](https://github.com/TyControls/TyControls/issues/613))
+- 写控件用的 `TTyPainter.Shows` 和 `TTyCustomControl.InvalidatePart`：只算、只重画露出来的那部分。([#654](https://github.com/TyControls/TyControls/issues/654))
+- 主题编辑器的 Linux 包里有一个脚本，能把它加进系统的应用程序菜单；macOS 上的图标更清晰。([#587](https://github.com/TyControls/TyControls/issues/587))
+
+### 性能
+
+- 载入主题快了十几倍，几个控制器共用的内置主题只解析一次。([#623](https://github.com/TyControls/TyControls/issues/623)、[#660](https://github.com/TyControls/TyControls/issues/660))
+- 程序启动更快：载入窗体时不再反复量标题，图像列表只生成用到的尺寸，图标第一次画出来也更快。([#627](https://github.com/TyControls/TyControls/issues/627)、[#659](https://github.com/TyControls/TyControls/issues/659))
+- Windows 上控件重画更快：圆角、边框、图标和文字的开销都小了，被子控件完全盖住的容器不再画。([#626](https://github.com/TyControls/TyControls/issues/626)、[#651](https://github.com/TyControls/TyControls/issues/651)、[#652](https://github.com/TyControls/TyControls/issues/652)、[#653](https://github.com/TyControls/TyControls/issues/653)、[#662](https://github.com/TyControls/TyControls/issues/662))
+- 拖大窗口更跟手。([#625](https://github.com/TyControls/TyControls/issues/625)、[#645](https://github.com/TyControls/TyControls/issues/645)、[#661](https://github.com/TyControls/TyControls/issues/661))
+- 指针移进移出、切换页签、滚动时只重画变了的部分，不再连着里面的控件一起重画。([#620](https://github.com/TyControls/TyControls/issues/620)、[#624](https://github.com/TyControls/TyControls/issues/624))
+- 树视图、列表视图、工具窗口栏和状态栏只重画变了的行、格子和面板。([#654](https://github.com/TyControls/TyControls/issues/654)、[#656](https://github.com/TyControls/TyControls/issues/656))
+- 页签很多的页签条、菜单栏，重画和鼠标移动都快了；30 个页签重画一次原来要 0.4 秒左右。([#616](https://github.com/TyControls/TyControls/issues/616)、[#655](https://github.com/TyControls/TyControls/issues/655))
+- 自动换行的 `TTyMemo` 放进长文本或编辑时不再卡顿；通过 `Lines` 往末尾加行，内容再多也不变慢。([#592](https://github.com/TyControls/TyControls/issues/592)、[#622](https://github.com/TyControls/TyControls/issues/622))
+- 换主题时一个窗体只排一次版；`TTyImage` 不再每次重画都重新缩放图片。([#633](https://github.com/TyControls/TyControls/issues/633)、[#635](https://github.com/TyControls/TyControls/issues/635))
+
+### 修复
+
+- 内置主题里，按下的按钮（`Down`）和 `TTyButtonGroup` 选中的那一段，看上去和没按下一样。([#611](https://github.com/TyControls/TyControls/issues/611))
+- 从子菜单打开模态窗口，关掉窗口时报访问冲突。([#612](https://github.com/TyControls/TyControls/issues/612))
+- Windows：别的程序正占着剪贴板时，复制、剪切、粘贴不起作用，也没有提示。([#632](https://github.com/TyControls/TyControls/issues/632))
+- Windows：通知卡片和组合框的建议列表一出现，开着的弹出框就关了。([#615](https://github.com/TyControls/TyControls/issues/615)、[#628](https://github.com/TyControls/TyControls/issues/628))
+- 切到别的程序再回来，控件的焦点框没有跟着去掉或显示。([#630](https://github.com/TyControls/TyControls/issues/630))
+- 开着中文输入法时，`TTyHotKey` 记不下单个字母。macOS 和 GTK3 上还没解决。([#614](https://github.com/TyControls/TyControls/issues/614))
+- 样式表里不能写中文字体名；字体名加了引号就找不到字体；用 `LoadThemeCss` 载入开头带 BOM 的文本时报错。([#673](https://github.com/TyControls/TyControls/issues/673))
+- 菜单行高时，勾被拉得又高又瘦。([#672](https://github.com/TyControls/TyControls/issues/672))
+- 终端里的中文用另一种字体时位置偏低，下半截被切掉。([#671](https://github.com/TyControls/TyControls/issues/671))
+- 表格里只差大小写的两段文字显示成一样的。([#663](https://github.com/TyControls/TyControls/issues/663))
+- BMP 图片里和左下角像素同色的地方没画出来。([#648](https://github.com/TyControls/TyControls/issues/648))
+- `TTyCheckListBox`、`TTyCheckComboBox` 的勾选框随行高变大，现在大小由 `--checkbox-size` 决定。([#590](https://github.com/TyControls/TyControls/issues/590))
+- `TTyTrackBar`：拖动、按键、滚轮之后不触发 `OnEditingDone`；`StyleOverride` 里的 `--track-thickness` 不起作用；`AutoSize` 不跟随刻度文字、数值显示和主题。([#603](https://github.com/TyControls/TyControls/issues/603)、[#604](https://github.com/TyControls/TyControls/issues/604)、[#605](https://github.com/TyControls/TyControls/issues/605))
+- 多滑块控件：按住鼠标期间由代码改的值也触发 `OnEditingDone`；在颜色对话框里选的颜色不触发；长宽相等时改 `Orientation`，大小不跟着变。([#608](https://github.com/TyControls/TyControls/issues/608)、[#609](https://github.com/TyControls/TyControls/issues/609)、[#610](https://github.com/TyControls/TyControls/issues/610))
+- `TTyListView`：在 `OnEdited` 里增删项目，新名字写到了别的项目上；`TTyShellListView` 这时如果重新读过文件夹，会给磁盘上的另一个文件改名。([#606](https://github.com/TyControls/TyControls/issues/606)、[#607](https://github.com/TyControls/TyControls/issues/607))
+- 组合框的 `Style` 设过 `csSimple` 再改回来，下拉列表拿不到焦点。([#631](https://github.com/TyControls/TyControls/issues/631))
+- 工具窗口栏：点工具窗口的标题，焦点没有进到窗口里；从工具窗口回到栏上时，键盘停在旧的图标上。([#618](https://github.com/TyControls/TyControls/issues/618)、[#629](https://github.com/TyControls/TyControls/issues/629))
+- `TTyExPanel` 标题操作区里没有底色的控件，四周露出主体的颜色。([#621](https://github.com/TyControls/TyControls/issues/621))
+- `TTyToolBarEx` 的溢出按钮点开一次就可能消失，放不下的工具再也找不到；在溢出窗口里释放一个工具后，其余的工具执行了别的命令。([#668](https://github.com/TyControls/TyControls/issues/668)、[#670](https://github.com/TyControls/TyControls/issues/670))
+- 窗体在缩放比例和主屏不同的显示器上时，弹出框、功能区的弹出页和工具条溢出窗口里的控件被多放大一次；最小化的功能区高度不对。([#666](https://github.com/TyControls/TyControls/issues/666)、[#667](https://github.com/TyControls/TyControls/issues/667)、[#669](https://github.com/TyControls/TyControls/issues/669))
+- 滚动条淡出后，在程序自己画的控件上留下一条底色。([#643](https://github.com/TyControls/TyControls/issues/643))
+- 用 TyControls Application 模板建的工程，在高分屏的 Windows 上是模糊的。已有的工程照[入门说明](docs/getting-started.md)打开 DPI 感知。([#644](https://github.com/TyControls/TyControls/issues/644))
+- StyleOverride 编辑器里漏掉了功能区、列表框和勾选列表的几个令牌。([#590](https://github.com/TyControls/TyControls/issues/590)、[#593](https://github.com/TyControls/TyControls/issues/593))
+- macOS：主窗体没有菜单栏的程序没有应用程序菜单，Cmd+Q 不起作用。([#589](https://github.com/TyControls/TyControls/issues/589))
+- GTK：没设字体的文字，字体名读出来是 default，存成 RTF 也是这个名字。([#634](https://github.com/TyControls/TyControls/issues/634))
+- GTK：窗口里有富文本编辑器和粘贴动作时，程序闲着也占 CPU。([#642](https://github.com/TyControls/TyControls/issues/642))
+- GTK：图标字体的临时文件在程序退出后没有删掉。([#638](https://github.com/TyControls/TyControls/issues/638))
+- GTK3：图标字体的图标画成缺字方框；图片上有很多小洞；半透明的控件透出桌面；鼠标经过页签、列表时背景闪烁；`TTyListView` 自绘时默认画的行没有底色。([#594](https://github.com/TyControls/TyControls/issues/594)、[#595](https://github.com/TyControls/TyControls/issues/595)、[#602](https://github.com/TyControls/TyControls/issues/602)、[#636](https://github.com/TyControls/TyControls/issues/636)、[#646](https://github.com/TyControls/TyControls/issues/646))
+- GTK3 的 Wayland 会话：模态对话框拖不动；菜单点别处关不掉、弹到别的显示器上、圆角外有方角；选了子菜单里的项目之后菜单栏挡住点击；输入法的候选窗口偏离光标。([#596](https://github.com/TyControls/TyControls/issues/596)、[#597](https://github.com/TyControls/TyControls/issues/597)、[#598](https://github.com/TyControls/TyControls/issues/598)、[#599](https://github.com/TyControls/TyControls/issues/599)、[#600](https://github.com/TyControls/TyControls/issues/600)、[#601](https://github.com/TyControls/TyControls/issues/601))
+
 ## [4.0.0-alpha1] — 2026-12-17
 
 4.0 的第一个预览版。alpha 的意思是功能还没定型，接口也可能再改；这一版用来试用和报告问题。这里只列出和 3.x 不一样的地方以及主要的新功能，完整的更新内容随 4.0.0 一起给出。3.0 继续发 3.0.x 修复版。

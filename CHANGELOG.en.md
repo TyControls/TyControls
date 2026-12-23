@@ -7,6 +7,89 @@ Linux and macOS.
 
 > 中文版见 [CHANGELOG.md](CHANGELOG.md)。
 
+## [4.0.0-alpha2] — 2026-12-24
+
+The second preview of 4.0: mostly speed and fixes, with a few additions. Only what differs from 4.0.0-alpha1 is listed here. Coming from 3.x, read "Changed" under 4.0.0-alpha1 below as well.
+
+### Before you try
+
+- Back up your projects first. 3.x cannot open a form that 4.0 has saved.
+- The IDE's package list shows the version as 3.99.2, while the About dialog and every component's `Version` property show 4.0.0-alpha2. `TyFullVersion`, which code compares, is 3990200.
+- The [release page](https://github.com/TyControls/TyControls/releases) has the example programs and the theme builder ready to run for Windows, Linux and macOS.
+- The Online Package Manager still offers 3.0.x.
+
+### Changed
+
+Entries marked **BREAKING** stop code from compiling; the others compile as before but behave differently from alpha1.
+
+- **BREAKING** A GTK3 program needs Lazarus 5.0 or newer; an older one stops with an error that says so. Windows, macOS, GTK2, Qt5 and Qt6 still work from Lazarus 3.0 on. ([#640](https://github.com/TyControls/TyControls/issues/640), [#641](https://github.com/TyControls/TyControls/issues/641))
+- A glyph button places its glyph and caption as one, by `Alignment`, centred by default, so they stay together however wide the button is. For a glyph at the edge as before, set the new `Margin` to 0. ([#650](https://github.com/TyControls/TyControls/issues/650))
+- A glyph button or speed button linked to an action, with no `Images` of its own, shows the action's image from the action list's `Images`. Buttons that had only a caption may gain an icon. Buttons on a `TTyToolBar` still use the bar's list only. ([#649](https://github.com/TyControls/TyControls/issues/649))
+- Animations follow the system's setting by default: where the system or the remote desktop connection has them off, controls do not animate. Set the controller's `AnimationMode` to `tamAlways` to have them anyway. Without animations, `TTyPopover.OnHide` and `TTySplitView.OnOpened` and `OnClosed` fire before `Hide`, `Open` and `Close` return. ([#657](https://github.com/TyControls/TyControls/issues/657))
+- The events of `TTyTreeView` and `TTyListView` that ask for texts and images or draw run only for the rows and columns being repainted, no longer for all in view. The same goes for `TTyToolWindowBar.OnBadgeDisplay`. ([#654](https://github.com/TyControls/TyControls/issues/654))
+- `TTyVirtualImageList` renders a size when it is first asked for: `ResolutionCount`, `Resolutions` and `FindResolution` list only the sizes asked for so far. `Resolution[]` through a `TCustomImageList` variable, at a width nobody has asked for, gives the base picture stretched; use `ResolutionForPPI` or a `TTyVirtualImageList` variable. ([#627](https://github.com/TyControls/TyControls/issues/627))
+- When two `TTyPopover`s share a `Content`, showing one hides the other. Setting another `Content` while a popover is up hides it at once, and `OnHide` fires before the assignment returns. ([#664](https://github.com/TyControls/TyControls/issues/664), [#665](https://github.com/TyControls/TyControls/issues/665))
+- Clicking an icon of a `TTyToolWindowBar` no longer moves the focus to the icon strip, with `TabStop` on either. ([#619](https://github.com/TyControls/TyControls/issues/619))
+- `--glyph-check` and `--glyph-radio` in a theme also replace the marks in menus. ([#672](https://github.com/TyControls/TyControls/issues/672))
+- Derived controls, Windows: `Invalidate` is no longer called on a container with controls in it when the pointer or the focus enters or leaves and its background stays the same. A class that overrides `Invalidate` to notice this overrides `PointerStateChanged` or `InvalidateOwnSurface` instead. A class derived from a panel, scroll box, page, grid panel or the like that draws from the pointer state without overriding `Paint` overrides `LookIsItsStyle` to return False. ([#624](https://github.com/TyControls/TyControls/issues/624))
+- Derived controls, Windows: at run time the canvas is the library's own buffer and holds only the part being repainted. Do not set the canvas's viewport origin or read pixels outside the clip, and move what you draw in `WndProc` after the paint message into `Paint` or `OnPaint`. ([#626](https://github.com/TyControls/TyControls/issues/626))
+- Derived controls, Windows: `Focused` is no longer True while a window inside the control that is not an LCL control has the focus; override `Focused` if you need that. ([#626](https://github.com/TyControls/TyControls/issues/626))
+
+### Added
+
+- `TTyStyleController.AnimationMode`: one setting for the animations of all controls: follow the system, always or never. ([#657](https://github.com/TyControls/TyControls/issues/657))
+- `TTyPopover.KeepContent` keeps the content's windows between two showings, so it opens faster the next time; `Prepare` makes them ahead of the first showing. ([#658](https://github.com/TyControls/TyControls/issues/658))
+- `Margin` on the glyph buttons: the distance of the glyph from the edge; -1, the default, places it with the caption by `Alignment`. ([#650](https://github.com/TyControls/TyControls/issues/650))
+- `TTyAlertAction.StyleClass`: each action of an alert can have a look of its own; the built-in themes have `primary` for the recommended one. ([#617](https://github.com/TyControls/TyControls/issues/617))
+- Space opens the drop-down list of a combo box without typing, of `TTyCascader` and of `TTyTreeSelect`. ([#591](https://github.com/TyControls/TyControls/issues/591))
+- `TTyScrollBar.SetPositionSnapped` takes `AWake`; with False it takes the position without bringing back a bar that has faded out. ([#613](https://github.com/TyControls/TyControls/issues/613))
+- For control authors, `TTyPainter.Shows` and `TTyCustomControl.InvalidatePart`: work out and repaint only what shows. ([#654](https://github.com/TyControls/TyControls/issues/654))
+- The theme builder's Linux archive has a script that adds it to the system's applications menu, and its icon on macOS is sharper. ([#587](https://github.com/TyControls/TyControls/issues/587))
+
+### Performance
+
+- Themes load more than ten times as fast, and the built-in theme is parsed once for all controllers. ([#623](https://github.com/TyControls/TyControls/issues/623), [#660](https://github.com/TyControls/TyControls/issues/660))
+- Programs start faster: captions are no longer measured over and over while a form loads, image lists render only the sizes in use, and an icon is drawn faster the first time. ([#627](https://github.com/TyControls/TyControls/issues/627), [#659](https://github.com/TyControls/TyControls/issues/659))
+- Controls repaint faster on Windows: rounded corners, borders, icons and text cost less, and a container its children cover completely is not painted. ([#626](https://github.com/TyControls/TyControls/issues/626), [#651](https://github.com/TyControls/TyControls/issues/651), [#652](https://github.com/TyControls/TyControls/issues/652), [#653](https://github.com/TyControls/TyControls/issues/653), [#662](https://github.com/TyControls/TyControls/issues/662))
+- Dragging a window's edge is smoother. ([#625](https://github.com/TyControls/TyControls/issues/625), [#645](https://github.com/TyControls/TyControls/issues/645), [#661](https://github.com/TyControls/TyControls/issues/661))
+- Moving the pointer in and out, switching tabs and scrolling repaint what changed, not every control inside. ([#620](https://github.com/TyControls/TyControls/issues/620), [#624](https://github.com/TyControls/TyControls/issues/624))
+- The tree view, the list view, the tool window bar and the status bar repaint only the rows, cells and panels that changed. ([#654](https://github.com/TyControls/TyControls/issues/654), [#656](https://github.com/TyControls/TyControls/issues/656))
+- Tab strips with many tabs and menu bars repaint and follow the mouse faster; one repaint of 30 tabs used to take about 0.4 seconds. ([#616](https://github.com/TyControls/TyControls/issues/616), [#655](https://github.com/TyControls/TyControls/issues/655))
+- `TTyMemo` with word wrap no longer stalls on a long text or while editing it, and adding lines at the end through `Lines` takes no longer as the memo fills. ([#592](https://github.com/TyControls/TyControls/issues/592), [#622](https://github.com/TyControls/TyControls/issues/622))
+- A theme change lays a form out once, and `TTyImage` no longer scales its picture at every repaint. ([#633](https://github.com/TyControls/TyControls/issues/633), [#635](https://github.com/TyControls/TyControls/issues/635))
+
+### Fixed
+
+- A button that is down (`Down`) and the selected segment of a `TTyButtonGroup` looked unpressed in the built-in themes. ([#611](https://github.com/TyControls/TyControls/issues/611))
+- A modal window opened from a submenu raised an access violation when it closed. ([#612](https://github.com/TyControls/TyControls/issues/612))
+- Windows: copy, cut and paste did nothing, without a word, while another program had the clipboard open. ([#632](https://github.com/TyControls/TyControls/issues/632))
+- Windows: a notification card or a combo box's suggestion list closed an open popover as it appeared. ([#615](https://github.com/TyControls/TyControls/issues/615), [#628](https://github.com/TyControls/TyControls/issues/628))
+- After switching to another program and back, a control's focus ring did not go or come back. ([#630](https://github.com/TyControls/TyControls/issues/630))
+- `TTyHotKey` could not record a single letter with a Chinese input method on. Not solved yet on macOS and GTK3. ([#614](https://github.com/TyControls/TyControls/issues/614))
+- A style sheet could not name a font in Chinese, a font name in quotes was not found, and `LoadThemeCss` failed on a text that starts with a byte order mark. ([#673](https://github.com/TyControls/TyControls/issues/673))
+- The check mark of a menu item was stretched tall and thin in a high row. ([#672](https://github.com/TyControls/TyControls/issues/672))
+- Wide characters in a terminal stood too low and lost their lower part when they came from another font. ([#671](https://github.com/TyControls/TyControls/issues/671))
+- A grid showed two texts that differ only in case as the same text. ([#663](https://github.com/TyControls/TyControls/issues/663))
+- A BMP picture lacked everything in the colour of its lower left pixel. ([#648](https://github.com/TyControls/TyControls/issues/648))
+- The check boxes of `TTyCheckListBox` and `TTyCheckComboBox` grew with the row height; their size is `--checkbox-size` now. ([#590](https://github.com/TyControls/TyControls/issues/590))
+- `TTyTrackBar`: `OnEditingDone` did not fire after a drag, a key or a wheel step; `--track-thickness` in `StyleOverride` had no effect; `AutoSize` did not follow the tick labels, the value display and the theme. ([#603](https://github.com/TyControls/TyControls/issues/603), [#604](https://github.com/TyControls/TyControls/issues/604), [#605](https://github.com/TyControls/TyControls/issues/605))
+- Multi-thumb bars: a value set from code while the mouse button was held fired `OnEditingDone`; a colour picked in the colour dialog did not; a square bar kept its size when `Orientation` changed. ([#608](https://github.com/TyControls/TyControls/issues/608), [#609](https://github.com/TyControls/TyControls/issues/609), [#610](https://github.com/TyControls/TyControls/issues/610))
+- `TTyListView`: when `OnEdited` added or removed items, the new name went to another item; `TTyShellListView` could rename another file on disk when the folder was read again meanwhile. ([#606](https://github.com/TyControls/TyControls/issues/606), [#607](https://github.com/TyControls/TyControls/issues/607))
+- After a combo box's `Style` had been `csSimple`, its drop-down list never took the focus again. ([#631](https://github.com/TyControls/TyControls/issues/631))
+- Tool window bar: clicking a tool window's title did not move the focus into the window, and coming back from a window left the keyboard on an old icon. ([#618](https://github.com/TyControls/TyControls/issues/618), [#629](https://github.com/TyControls/TyControls/issues/629))
+- A control without a background in the header actions of a `TTyExPanel` showed the body's colour around it. ([#621](https://github.com/TyControls/TyControls/issues/621))
+- The overflow button of `TTyToolBarEx` could disappear after it was opened once, with the tools behind it out of reach; freeing a tool in the open overflow window made the others run the wrong command. ([#668](https://github.com/TyControls/TyControls/issues/668), [#670](https://github.com/TyControls/TyControls/issues/670))
+- On a monitor of another scale than the primary one, the controls in a popover, a ribbon's popup page and a tool bar's overflow window were enlarged once more, and a minimized ribbon had the wrong height. ([#666](https://github.com/TyControls/TyControls/issues/666), [#667](https://github.com/TyControls/TyControls/issues/667), [#669](https://github.com/TyControls/TyControls/issues/669))
+- A scroll bar that had faded out left a strip of plain colour on a control the program paints. ([#643](https://github.com/TyControls/TyControls/issues/643))
+- Projects made from the TyControls Application template were blurred on a scaled Windows desktop. For an existing project, turn DPI awareness on as [Getting started](docs/getting-started.en.md) describes. ([#644](https://github.com/TyControls/TyControls/issues/644))
+- The StyleOverride editor left out some tokens of the ribbon, the list boxes and the check lists. ([#590](https://github.com/TyControls/TyControls/issues/590), [#593](https://github.com/TyControls/TyControls/issues/593))
+- macOS: a program whose main form has no menu bar had no application menu, and Cmd+Q did nothing. ([#589](https://github.com/TyControls/TyControls/issues/589))
+- GTK: text without a font of its own reported its font as "default", also in saved RTF. ([#634](https://github.com/TyControls/TyControls/issues/634))
+- GTK: a window with a rich edit and a paste action used the processor while idle. ([#642](https://github.com/TyControls/TyControls/issues/642))
+- GTK: the temporary file of an icon font was left behind when the program ended. ([#638](https://github.com/TyControls/TyControls/issues/638))
+- GTK3: icons of an icon font were missing-glyph boxes; pictures were full of small holes; translucent controls showed the desktop; the background flashed as the pointer crossed tabs and lists; default-drawn rows of an owner-drawn `TTyListView` had no background. ([#594](https://github.com/TyControls/TyControls/issues/594), [#595](https://github.com/TyControls/TyControls/issues/595), [#602](https://github.com/TyControls/TyControls/issues/602), [#636](https://github.com/TyControls/TyControls/issues/636), [#646](https://github.com/TyControls/TyControls/issues/646))
+- GTK3 on Wayland: a modal dialog could not be dragged; menus stayed open after a click elsewhere, opened on another monitor and had square corners; the menu bar swallowed clicks after a submenu item was chosen; the input method's candidate window was away from the caret. ([#596](https://github.com/TyControls/TyControls/issues/596), [#597](https://github.com/TyControls/TyControls/issues/597), [#598](https://github.com/TyControls/TyControls/issues/598), [#599](https://github.com/TyControls/TyControls/issues/599), [#600](https://github.com/TyControls/TyControls/issues/600), [#601](https://github.com/TyControls/TyControls/issues/601))
+
 ## [4.0.0-alpha1] — 2026-12-17
 
 The first preview of 4.0. Alpha means the features are not frozen and the API may still change; this release is for trying out and reporting problems. Only what differs from 3.x and the main new features are listed here; the complete list comes with 4.0.0. The 3.0 line goes on with 3.0.x fix releases.
