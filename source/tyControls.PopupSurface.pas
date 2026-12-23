@@ -12,6 +12,10 @@ unit tyControls.PopupSurface;
   way Office moves a group's content into a flyout. It closes on Escape or when it loses focus
   (a click outside).
 
+  What it borrows is laid out at the scale of the form it comes from. The window takes that scale
+  over (TakeScaleOf), so a borrowed control looks as it does on its form, also where the form is
+  on a monitor of another scale than the primary one.
+
   Colours come from TyDefaultController's resolved StyleKey style (default 'TyRibbon'); the
   window has no OS chrome. Pure placement (TyPopupPlaceBelow) is headless-unit-tested; the
   on-screen popup + re-parenting need a real machine. }
@@ -39,6 +43,17 @@ type
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor CreateNew(AOwner: TComponent; Num: Integer = 0); reintroduce;
+    { This window at the scale of AControl's form from now on, in place of the scale of the
+      monitor it comes up on. AdoptContent and ReleaseContent call it. For controls that are lent
+      to it by setting their Parent it is called
+      - BEFORE the first one comes in: they are at that scale already, and showing the window
+        would scale them once more (#667);
+      - before the first one goes back, with a control that stayed on the form: a form that was
+        scaled meanwhile gets them back at the scale it has now. They are scaled here, in the
+        place and at the size they have in the window.
+      A window that is lent nothing is scaled to its monitor with the controls on it, as every
+      form is. }
+    procedure TakeScaleOf(AControl: TControl);
     { Re-parent AControl into this popup (fills it, alClient), remembering its original
       parent/align/bounds/visible so ReleaseContent (called by ClosePopup) restores it. Only
       one control is adopted at a time; adopting a second releases the first. }
@@ -63,6 +78,9 @@ type
 function TyPopupPlaceBelow(const AAnchor: TRect; AW, AH: Integer; const AScreen: TRect): TRect;
 
 implementation
+
+uses
+  LCLIntf;
 
 function TyPopupPlaceBelow(const AAnchor: TRect; AW, AH: Integer; const AScreen: TRect): TRect;
 var
@@ -111,12 +129,44 @@ begin
   if Result then AParent.DisableAlign;
 end;
 
+{ The scale the controls on AControl's form are at, 0 when it is on none. The form's font has it: a
+  form with Scaled off can have another PixelsPerInch, that it was designed at or last scaled to.
+  0 as well in an application that is not scaled: the LCL scales nothing there, this window as
+  little as the form. }
+function FormScale(AControl: TControl): Integer;
+var
+  f: TCustomForm;
+begin
+  Result := 0;
+  if (AControl = nil) or not Application.Scaled then Exit;
+  f := GetParentForm(AControl);
+  if f <> nil then Result := f.Font.PixelsPerInch;
+end;
+
+procedure TTyPopupSurface.TakeScaleOf(AControl: TControl);
+var
+  ppi: Integer;
+begin
+  ppi := FormScale(AControl);
+  if ppi <= 0 then Exit;
+  if Scaled then
+  begin
+    { Neither Show nor a message of the system scales it to its monitor any more. This brings the
+      font, and only that, to the primary monitor's scale; it goes back to the window's. }
+    Scaled := False;
+    Font.PixelsPerInch := PixelsPerInch;
+  end;
+  if ppi <> PixelsPerInch then
+    AutoAdjustLayout(lapAutoAdjustForDPI, PixelsPerInch, ppi, Width, Width);
+end;
+
 procedure TTyPopupSurface.AdoptContent(AControl: TControl);
 var
   held: Boolean;
 begin
   if AControl = nil then Exit;
   if FContent <> nil then ReleaseContent;
+  TakeScaleOf(AControl);
   FContent := AControl;
   FOrigParent := AControl.Parent;
   FOrigAlign := AControl.Align;
@@ -143,9 +193,20 @@ var
   c: TControl;
   home: TWinControl;
   held: Boolean;
+  was: Integer;
 begin
   if FContent = nil then Exit;
   c := FContent;
+  was := PixelsPerInch;
+  if (FormScale(FOrigParent) > 0) and (FormScale(FOrigParent) <> was) then
+  begin
+    { The form was scaled meanwhile: so is the control, before it goes back. At the size it had
+      there, so that what it holds at its right and bottom is where it was: the LCL scales what
+      it finds, and Lazarus 5.0 counts that from the size the parent had at first. }
+    c.Align := alNone;
+    c.SetBounds(0, 0, FOrigBounds.Right - FOrigBounds.Left, FOrigBounds.Bottom - FOrigBounds.Top);
+    TakeScaleOf(FOrigParent);
+  end;
   FContent := nil;                 // clear first (SetParent can re-enter via alignment)
   { #381: nil if the parent was freed meanwhile -- the control is then left unparented. The
     watches are not taken off: this is a form, and a form keeps free-notification links of its
@@ -161,7 +222,10 @@ begin
     c.Visible := False;
     c.Align := alNone;
     c.Parent := home;
-    c.BoundsRect := FOrigBounds;
+    c.SetBounds(MulDiv(FOrigBounds.Left, PixelsPerInch, was),
+      MulDiv(FOrigBounds.Top, PixelsPerInch, was),
+      MulDiv(FOrigBounds.Right - FOrigBounds.Left, PixelsPerInch, was),
+      MulDiv(FOrigBounds.Bottom - FOrigBounds.Top, PixelsPerInch, was));
     c.Align := FOrigAlign;
     c.Visible := FOrigVisible;
   finally

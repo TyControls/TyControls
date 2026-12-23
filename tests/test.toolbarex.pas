@@ -5,7 +5,7 @@ uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType,
   fpcunit, testregistry,
   tyControls.ToolBar, tyControls.ToolBarEx, tyControls.Button, tyControls.Panel,
-  tyControls.GlyphButtons, tyControls.PopupSurface;
+  tyControls.GlyphButtons, tyControls.PopupSurface, test.monitorscale;
 type
   { The pure fit/overflow decision — the headless-tested core. }
   TToolBarExOverflowTest = class(TTestCase)
@@ -75,7 +75,7 @@ type
     procedure TestFittingRowIsUnmoved;
   end;
 
-  { #668: the overflow flyout opened and closed, on a window that lays itself out. }
+  { #668, #667: the overflow flyout opened and closed, on a window that lays itself out. }
   TToolBarExFlyoutTest = class(TTestCase)
   private
     FForm: TForm;
@@ -99,9 +99,12 @@ type
     procedure TestEachToolComesBackAtItsOwnWidth;
     procedure TestTheToolsKeepTheirOrder;
     procedure TestAToolTheApplicationMovedAwayStaysThere;
+    procedure TestTheToolsKeepTheirSizeOnAMonitorOfAnotherScale;
+    procedure TestTheFormScaledWhileTheFlyoutIsUp;
     procedure TestTheToolsFreedInTheFlyout;
     procedure TestAToolFreedInTheFlyoutLeavesTheOthersTheirClicks;
     procedure TestAToolNobodyOwnsFreedInTheFlyout;
+    procedure TestToolsAsWideAsTheirCaptionsScaledWhileTheFlyoutIsUp;
   end;
 
 implementation
@@ -887,6 +890,7 @@ end;
 
 procedure TToolBarExFlyoutTest.TearDown;
 begin
+  EndMonitorScale;
   FreeAndNil(FForm);
 end;
 
@@ -1020,6 +1024,32 @@ begin
     AssertEquals(Format('tool %d', [i]), 0, TReturningTool(FTools[i]).ShownOnBar);
 end;
 
+procedure TToolBarExFlyoutTest.TestTheToolsKeepTheirSizeOnAMonitorOfAnotherScale;
+var
+  w, h, room: Integer;
+begin
+  { The flyout is made at the primary monitor's scale: it is made before it has a place. }
+  if not BeginMonitorScale(96) then Exit;
+  MakeBar(66);
+  Open;
+  Close;
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  AssertEquals('setup', '012 and the button', Shown);
+  w := FTools[7].Width;
+  h := FTools[0].Height;
+  AssertEquals('setup: a tool at the form''s scale', 99, w);
+  Open;
+  AssertEquals('in the flyout', w, FTools[7].Width);
+  AssertEquals('as high as on the bar', h, FTools[7].Height);
+  AssertEquals('its font', 144, FTools[7].Font.PixelsPerInch);
+  room := Flyout.ClientWidth - FTools[7].Width;
+  AssertEquals('the flyout is as wide as the tool and its margins', 2 * 6, room);
+  Close;
+  AssertEquals('back on the bar', w, FTools[7].Width);
+  AssertEquals('the bar is as before', '012 and the button', Shown);
+end;
+
 { The flyout gives all of them the width of the widest. }
 procedure TToolBarExFlyoutTest.TestEachToolComesBackAtItsOwnWidth;
 var
@@ -1076,6 +1106,24 @@ begin
   AssertEquals('the others are back', 4, FBar.OverflowCount);
 end;
 
+{ The tools in the flyout are not on the form that is scaled then. }
+procedure TToolBarExFlyoutTest.TestTheFormScaledWhileTheFlyoutIsUp;
+begin
+  if not BeginMonitorScale(96) then Exit;
+  MakeBar(66);
+  Open;
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  Close;
+  AssertEquals('one that stayed', 99, FTools[0].Width);
+  AssertEquals('one that comes back', 99, FTools[7].Width);
+  AssertEquals('its font', 144, FTools[7].Font.PixelsPerInch);
+  AssertEquals('the bar is as before', '012 and the button', Shown);
+  FBar.Width := 1000;
+  AssertEquals('all of them', '01234567', Shown);
+  AssertEquals('at that size', 99, FTools[7].Width);
+end;
+
 { Nothing comes back that would make the bar lay itself out. }
 procedure TToolBarExFlyoutTest.TestTheToolsFreedInTheFlyout;
 var
@@ -1130,6 +1178,24 @@ begin
   Close;
   AssertEquals('the others', 5, FBar.OverflowCount);
   AssertEquals('are as before', '012 and the button', Shown);
+end;
+
+{ Their least width goes by the scale of their font, which they take from where they are put. }
+procedure TToolBarExFlyoutTest.TestToolsAsWideAsTheirCaptionsScaledWhileTheFlyoutIsUp;
+var
+  i: Integer;
+begin
+  if not BeginMonitorScale(96) then Exit;
+  MakeBar(10);
+  for i := 0 to High(FTools) do FTools[i].Caption := 'Properties';
+  FBar.Width := 301;
+  AssertFalse('setup: they do not all fit', FTools[7].Visible);
+  AssertTrue('setup: one does', FTools[0].Visible);
+  Open;
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  Close;
+  AssertEquals('as wide as one that stayed', FTools[0].Width, FTools[7].Width);
 end;
 
 initialization

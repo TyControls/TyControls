@@ -2,9 +2,10 @@ unit test.ribbon;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Controls, Forms, LCLType, fpcunit, testregistry,
+  Classes, SysUtils, Types, Controls, Forms, LCLType, LCLIntf, LMessages, fpcunit, testregistry,
   tyControls.Base, tyControls.Ribbon, tyControls.PopupSurface, tyControls.Button,
   Menus, tyControls.Menu, tyControls.RibbonGallery, tyControls.RibbonAppMenu, tyControls.RibbonBackstage,
+  test.monitorscale,   // #667
   test.adoptwatch;   // #382: the form that counts its layout passes, and LookAt
 
 type
@@ -873,6 +874,170 @@ end;
 
 
 type
+  { #667: the ribbon on a form at 150 % while the primary monitor is at 100 %. }
+  TRibbonScaleTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FRibbon: TTyRibbon;
+    FPage: TTyRibbonPage;
+    FButtons: array[0..2] of TTyButton;
+    FNarrow: array[0..2] of TTyButton;
+    procedure ClickTheTab;
+    function PageWindow: TTyPopupSurface;
+    procedure CheckButton(const AWhat: string; AIndex: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheMoreWindowKeepsTheGroupsTheirSize;
+    procedure TestTheMinimizedRibbonsPageKeepsItsSize;
+    procedure TestTheFormScaledWhileTheMoreWindowIsUp;
+  end;
+
+procedure TRibbonScaleTest.SetUp;
+var
+  i: Integer;
+  g: TTyRibbonGroup;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(20000, 100, 420, 300);
+  FRibbon := TTyRibbon.Create(FForm);
+  FRibbon.Parent := FForm;
+  FRibbon.Align := alTop;
+  FRibbon.Height := 130;
+  FPage := FRibbon.AddPage('Home');
+  for i := 0 to High(FButtons) do
+  begin
+    g := TTyRibbonGroup.Create(FForm);
+    g.Parent := FPage;
+    g.Align := alLeft;
+    g.Left := i * 200;
+    g.Width := 180;
+    FButtons[i] := TTyButton.Create(FForm);
+    FButtons[i].Parent := g;
+    FButtons[i].SetBounds(8, 10, 78, 30);
+    FButtons[i].Caption := IntToStr(i);
+    g.Height := 100;   // as high as the page makes it: what is held at its bottom goes by that
+    FNarrow[i] := TTyButton.Create(FForm);
+    FNarrow[i].Parent := g;
+    FNarrow[i].SetBounds(8, 44, 10, 24);   // its caption makes it wider
+    FNarrow[i].Anchors := [akLeft, akBottom];
+    FNarrow[i].Caption := 'Properties';
+  end;
+end;
+
+procedure TRibbonScaleTest.TearDown;
+begin
+  EndMonitorScale;
+  FreeAndNil(FForm);
+end;
+
+procedure TRibbonScaleTest.ClickTheTab;
+var
+  x, y: Integer;
+begin
+  x := MulDiv(30, FRibbon.Font.PixelsPerInch, 96);
+  y := MulDiv(14, FRibbon.Font.PixelsPerInch, 96);
+  FRibbon.Perform(LM_LBUTTONDOWN, 1, MakeLParam(x, y));
+  FRibbon.Perform(LM_LBUTTONUP, 0, MakeLParam(x, y));
+end;
+
+function TRibbonScaleTest.PageWindow: TTyPopupSurface;
+var
+  i: Integer;
+begin
+  Result := nil;
+  for i := 0 to FRibbon.ComponentCount - 1 do
+    if FRibbon.Components[i] is TTyPopupSurface then
+      Result := TTyPopupSurface(FRibbon.Components[i]);
+end;
+
+procedure TRibbonScaleTest.CheckButton(const AWhat: string; AIndex: Integer);
+begin
+  AssertEquals(AWhat + ': width', 117, FButtons[AIndex].Width);
+  AssertEquals(AWhat + ': height', 45, FButtons[AIndex].Height);
+  AssertEquals(AWhat + ': left', 12, FButtons[AIndex].Left);
+  AssertEquals(AWhat + ': font', 144, FButtons[AIndex].Font.PixelsPerInch);
+end;
+
+procedure TRibbonScaleTest.TestTheMoreWindowKeepsTheGroupsTheirSize;
+var
+  g: TWinControl;
+  fly: TTyPopupSurface;
+  w, turn: Integer;
+begin
+  { The window is made at the primary monitor's scale, as on a real second monitor: it is made
+    before it has a place. }
+  if not BeginMonitorScale(96) then Exit;
+  FForm.Show;
+  MoreButtonOf(FPage).Click;
+  FlyOutOf(FPage).ClosePopup;
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  g := FButtons[2].Parent;
+  w := g.Width;
+  CheckButton('setup', 2);
+  AssertFalse('setup: the third group does not fit', g.Visible);
+  for turn := 1 to 2 do
+  begin
+    MoreButtonOf(FPage).Click;
+    fly := FlyOutOf(FPage);
+    AssertSame('it is in the window', TWinControl(fly), g.Parent);
+    CheckButton('in the window', 2);
+    AssertEquals('the group', w, g.Width);
+    AssertEquals('the window ends where the group does', g.Left + g.Width, fly.Width);
+    fly.ClosePopup;
+    AssertSame('it is back', TWinControl(FPage), g.Parent);
+    CheckButton('back on the ribbon', 2);
+    AssertEquals('the group is as it was', w, g.Width);
+  end;
+end;
+
+procedure TRibbonScaleTest.TestTheMinimizedRibbonsPageKeepsItsSize;
+var
+  fly: TTyPopupSurface;
+begin
+  if not BeginMonitorScale(96) then Exit;
+  FForm.Show;
+  FRibbon.Minimized := True;
+  ClickTheTab;
+  AssertNotNull('setup: a click on the tab opens the page', PageWindow);
+  PageWindow.ClosePopup;
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  ClickTheTab;
+  fly := PageWindow;
+  AssertSame('setup: it is in the window', TWinControl(fly), FPage.Parent);
+  CheckButton('in the window', 0);
+  AssertEquals('the window is as wide as the ribbon', FRibbon.Width, fly.Width);
+  fly.ClosePopup;
+  CheckButton('back on the ribbon', 0);
+end;
+
+{ The window is up when the form comes to 150 %: the groups in it are not on the form that is
+  scaled then. }
+procedure TRibbonScaleTest.TestTheFormScaledWhileTheMoreWindowIsUp;
+begin
+  if not BeginMonitorScale(96) then Exit;
+  FForm.Show;
+  MoreButtonOf(FPage).Click;
+  AssertSame('setup: it is in the window', TWinControl(FlyOutOf(FPage)), FButtons[2].Parent.Parent);
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  FlyOutOf(FPage).ClosePopup;
+  CheckButton('stayed on the ribbon', 0);
+  CheckButton('back on the ribbon', 2);
+  { One no wider than its caption needs, held at the bottom. The LCL puts it there as soon as its
+    group shows. }
+  FForm.Width := 1000;
+  AssertTrue('setup: there is room for all groups', FNarrow[2].Parent.Visible);
+  AssertEquals('as narrow as its caption allows', FNarrow[0].Width, FNarrow[2].Width);
+  AssertEquals('held at the bottom', FNarrow[0].Top, FNarrow[2].Top);
+  AssertEquals('its group is as wide as the first', FButtons[0].Parent.Width,
+    FButtons[2].Parent.Width);
+end;
+
+type
   { #177: KeyTips, the gallery's inline row, the app menu's copy, the backstage's keys, and the
     glyph lists edited in place. }
   TRibbon177Test = class(TTestCase)
@@ -1124,5 +1289,6 @@ end;
 
 initialization
   RegisterTest(TRibbon177Test);
+  RegisterTest(TRibbonScaleTest);
   RegisterTest(TRibbonTest);
 end.
