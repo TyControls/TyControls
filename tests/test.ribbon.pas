@@ -744,6 +744,8 @@ type
     procedure TestTheMoreWindowKeepsTheGroupsTheirSize;
     procedure TestTheMinimizedRibbonsPageKeepsItsSize;
     procedure TestTheFormScaledWhileTheMoreWindowIsUp;
+    procedure TestAMinimizedRibbonsFullHeightIsScaledToo;
+    procedure TestAMinimizedRibbonOfAFormDesignedAtAnotherScale;
   end;
 
 procedure TRibbonScaleTest.SetUp;
@@ -887,6 +889,85 @@ begin
   AssertEquals('held at the bottom', FNarrow[0].Top, FNarrow[2].Top);
   AssertEquals('its group is as wide as the first', FButtons[0].Parent.Width,
     FButtons[2].Parent.Width);
+end;
+
+{ #669: the height to come back to is not that of any control while the ribbon is minimized. }
+procedure TRibbonScaleTest.TestAMinimizedRibbonsFullHeightIsScaledToo;
+var
+  strip: Integer;
+begin
+  if not BeginMonitorScale(96) then Exit;
+  FForm.Show;
+  FRibbon.Minimized := True;
+  ChangeMonitorScale(144);
+  ScaleFormToMonitor(FForm);
+  strip := FRibbon.Height;
+  AssertEquals('setup: the strip is scaled', MulDiv(FRibbon.TabHeight, 144, 96), strip);
+  ClickTheTab;
+  AssertEquals('the page opens as high as it is on the ribbon', 195 - strip, PageWindow.Height);
+  PageWindow.ClosePopup;
+  FRibbon.Minimized := False;
+  AssertEquals('the ribbon at its full height', 195, FRibbon.Height);
+  FRibbon.Minimized := True;
+  ChangeMonitorScale(96);
+  ScaleFormToMonitor(FForm);
+  FRibbon.Minimized := False;
+  AssertEquals('and back at 100 %', 130, FRibbon.Height);
+end;
+
+{ Saved minimized, so its full height is not in the form: it is the theme's, at the scale the form
+  is read at, and scaled with the form after that. }
+procedure TRibbonScaleTest.TestAMinimizedRibbonOfAFormDesignedAtAnotherScale;
+const
+  CForm =
+    'object Root: TForm'#10 +
+    '  Left = 20000'#10 +
+    '  Height = 300'#10 +
+    '  Top = 100'#10 +
+    '  Width = 600'#10 +
+    '  DesignTimePPI = 144'#10 +
+    '  object Rib: TTyRibbon'#10 +
+    '    Left = 0'#10 +
+    '    Height = 42'#10 +
+    '    Top = 0'#10 +
+    '    Width = 600'#10 +
+    '    Align = alTop'#10 +
+    '    Minimized = True'#10 +
+    '  end'#10 +
+    'end'#10;
+var
+  ppi, full: Integer;
+  txt: TStringStream;
+  bin: TMemoryStream;
+  rib: TTyRibbon;
+begin
+  if not BeginMonitorScale(96) then Exit;
+  RegisterClasses([TTyRibbon]);
+  rib := TTyRibbon.Create(FForm);
+  full := rib.Height;   // what a new one gets, at 100 %
+  rib.Free;
+  for ppi := 2 to 3 do
+  begin
+    ChangeMonitorScale(ppi * 48);
+    FreeAndNil(FForm);
+    FForm := TForm.CreateNew(nil);
+    txt := TStringStream.Create(CForm);
+    bin := TMemoryStream.Create;
+    try
+      ObjectTextToBinary(txt, bin);
+      bin.Position := 0;
+      bin.ReadComponent(FForm);
+    finally
+      bin.Free;
+      txt.Free;
+    end;
+    ScaleFormToMonitor(FForm);
+    FForm.Show;
+    rib := FForm.FindComponent('Rib') as TTyRibbon;
+    AssertEquals(Format('setup: at %d', [ppi * 48]), ppi * 48, rib.Font.PixelsPerInch);
+    rib.Minimized := False;
+    AssertEquals(Format('its full height at %d', [ppi * 48]), MulDiv(full, ppi, 2), rib.Height);
+  end;
 end;
 
 type
