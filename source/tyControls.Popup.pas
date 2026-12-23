@@ -46,6 +46,10 @@ function TyPopupRect(const AAnchorScreen: TRect; AContentW, AContentH: Integer;
   or the primary screen when there is no monitor to ask. Drop-downs, the balloon hint and the
   popover are placed against it, as the menus are. }
 function TyMonitorWorkArea(const AAnchorScreen: TRect): TRect;
+{ The scale a pop-up window at AAnchorScreen has once it shows, which is what it has to be
+  measured at (#666): that of the monitor there where the LCL scales the application's windows to
+  their monitor, Screen.PixelsPerInch otherwise. }
+function TyMonitorPPI(const AAnchorScreen: TRect): Integer;
 
 var
   { What the pop-ups ask for that work area: TyMonitorWorkArea. A test stands up a second
@@ -183,6 +187,20 @@ begin
   Result := Types.Rect(0, 0, Screen.Width, Screen.Height);   // no monitor to ask
   mon := Screen.MonitorFromRect(AAnchorScreen, mdNearest);
   if mon <> nil then Result := mon.WorkareaRect;
+end;
+
+function TyMonitorPPI(const AAnchorScreen: TRect): Integer;
+var
+  mon: TMonitor;
+begin
+  Result := 0;
+  if Application.Scaled then
+  begin
+    mon := Screen.MonitorFromRect(AAnchorScreen, mdNearest);
+    if mon <> nil then Result := mon.PixelsPerInch;
+  end;
+  if Result <= 0 then Result := Screen.PixelsPerInch;
+  if Result <= 0 then Result := 96;
 end;
 
 function TyPopupRect(const AAnchorScreen: TRect; AContentW, AContentH: Integer;

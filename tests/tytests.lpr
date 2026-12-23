@@ -230,7 +230,7 @@ uses
   test.grid.reveal,
   test.alert, test.notification, test.empty, test.segmented,
   test.pagination, test.steps, test.breadcrumb, test.transfer,
-  test.treeselect, test.cascader, test.popover,
+  test.treeselect, test.cascader, test.popover, test.popover.scale,
   test.dpi.fontlatch, test.dpi.measurefont, test.dpi.containers, test.dpi.controls,
   test.dpi.dialogs, test.dpi.snapshot,
   test.parity.datetime, test.textground;

@@ -239,6 +239,9 @@ type
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
   public
     constructor CreateNew(AOwner: TComponent; Num: Integer = 0); reintroduce;
+    { Tells the popover: the content on the window was scaled with it (#666). }
+    procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy; const AFromPPI, AToPPI,
+      AOldFormWidth, ANewFormWidth: Integer); override;
   end;
 
   TTyPopover = class(TTyComponent)
@@ -264,6 +267,10 @@ type
     FOrigAlign: TAlign;
     FOrigBounds: TRect;
     FOrigVisible: Boolean;
+    { #666: the scale FOrigBounds is in, and the one the content is at itself -- another one once
+      the popup window was scaled with the content on it. 0: the content came from no form. }
+    FHomePPI: Integer;
+    FContentPPI: Integer;
     FHideReason: TTyPopoverHideReason;
     { A press on Target took the activation away and the popover let it through: it waits,
       still up, until that click is over (SettleTargetPress). FPressTimer polls the buttons in
@@ -315,6 +322,11 @@ type
     { Before a placement: have another popover that is up with the same content go down, which
       sends the content home (#665). }
     procedure ReadyContent;
+    { Whether the content, or the form it came from, is at another scale than when it was
+      taken (#666). }
+    function ContentOutOfScale: Boolean;
+    { The popup window was scaled to another DPI, with what is on it. }
+    procedure WindowRescaled(AFromPPI, AToPPI: Integer);
     { Create the window (if this is the first Show) and paint it with the body's own surface
       colour. Split out of ShowAt so BeginShowing has somewhere to adopt the content INTO. }
     procedure EnsureWindow;
@@ -327,6 +339,9 @@ type
       Returns the geometry it placed to. }
     function BeginShowing(const AAnchorScreen, AWorkArea: TRect;
       APPI: Integer): TTyPopoverGeometry;
+    { Put the placed window on screen. The one step of ShowAt a headless caller cannot take; a
+      test overrides it to take every other step of a real Show with no window on the desktop. }
+    procedure ShowPopupWindow; virtual;
     { How far in from each end of its edge the arrow's base must stay so it leaves the
       outline on a straight run: the body's largest corner radius (clamped the way the
       painter clamps it, to half the body's shorter side) plus its border width, device px.
@@ -861,6 +876,16 @@ begin
   FNativeTransparency := TyEnablePopupTransparency(Self);
 end;
 
+procedure TTyPopoverWindow.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy; const AFromPPI,
+  AToPPI, AOldFormWidth, ANewFormWidth: Integer);
+var
+  old: Integer;
+begin
+  old := PixelsPerInch;
+  inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth);
+  if FOwnerPop <> nil then FOwnerPop.WindowRescaled(old, PixelsPerInch);
+end;
+
 procedure TTyPopoverWindow.DoDeactivate(Sender: TObject);
 begin
   // Lost focus -> the popover decides: a click outside dismisses it, like any flyout (unless
@@ -1145,6 +1170,17 @@ end;
 // ---------------------------------------------------------------------------
 // Content adoption
 // ---------------------------------------------------------------------------
+{ The scale of the form AControl is on; 0 when it is on none. }
+function FormPPIOf(AControl: TWinControl): Integer;
+var
+  f: TCustomForm;
+begin
+  Result := 0;
+  if AControl = nil then Exit;
+  f := GetParentForm(AControl);
+  if f <> nil then Result := f.PixelsPerInch;
+end;
+
 { #380: hold the content's own form still while the content comes or goes. Each step (align,
   parent, bounds, visibility) is a change to that form, and a form on screen lays itself out
   again after every one -- the window jumping. Held, it lays out once, when it is released.
@@ -1165,6 +1201,8 @@ begin
   FOrigAlign := FContent.Align;
   FOrigBounds := FContent.BoundsRect;
   FOrigVisible := FContent.Visible;
+  FHomePPI := FormPPIOf(FOrigParent);
+  FContentPPI := FHomePPI;
   FAdopted := True;
   // #381: watched while the content is away from it, so a parent freed in the meantime is let
   // go of (Notification) instead of being handed the content back.
@@ -1182,12 +1220,43 @@ begin
 end;
 
 procedure TTyPopover.ReleaseContent;
+
+  { FOrigBounds, in the scale APPI. }
+  procedure PlaceAt(AControl: TWinControl; APPI: Integer);
+  var
+    f: Double;
+  begin
+    f := APPI / FHomePPI;
+    AControl.SetBounds(Round(FOrigBounds.Left * f), Round(FOrigBounds.Top * f),
+      Round((FOrigBounds.Right - FOrigBounds.Left) * f),
+      Round((FOrigBounds.Bottom - FOrigBounds.Top) * f));
+  end;
+
+  { #666: the content is back on a form that was scaled while it was away, or was scaled itself.
+    Scale it as the form did what was on it, by LCL's own call, from the scale the content is
+    at -- and at the size that goes with that one: what is held at its right is placed by the
+    distance from there. Then its place, which for a content held at its form's right LCL would
+    take from an edge that has moved since. And what LCL goes by to keep it there: with the
+    content it scaled the size it knows of the form, which is the new one already. Where the
+    content stood right after that, PlaceAt changed nothing and LCL noted nothing: the next
+    layout would send it out of the form (Lazarus 5.0). }
+  procedure ScaleToHome(AControl: TWinControl; APPI: Integer);
+  begin
+    PlaceAt(AControl, FContentPPI);
+    AControl.AutoAdjustLayout(lapAutoAdjustForDPI, FContentPPI, APPI, 0, 0);
+    PlaceAt(AControl, APPI);
+    AControl.UpdateBaseBounds(True, True, False);
+  end;
+
 var
   c, home: TWinControl;
   held: Boolean;
+  toPPI: Integer;
 begin
   if not FAdopted then Exit;
   FAdopted := False;   // clear FIRST: SetParent can re-enter through alignment
+  toPPI := 0;          // the scale to bring it to; 0 = it is at the right one
+  if ContentOutOfScale then toPPI := FormPPIOf(FOrigParent);
   { #381: nil if the parent was freed meanwhile (Notification): the content is then left
     unparented. No longer watched -- unless it is the Target too, which shares the watch. }
   home := FOrigParent;
@@ -1204,11 +1273,25 @@ begin
     c.Align := alNone;
     c.Parent := home;
     c.BoundsRect := FOrigBounds;
+    if toPPI > 0 then ScaleToHome(c, toPPI);
     c.Align := FOrigAlign;
     c.Visible := FOrigVisible;
   finally
     if held then home.EnableAlign;
   end;
+end;
+
+function TTyPopover.ContentOutOfScale: Boolean;
+var
+  ppi: Integer;
+begin
+  ppi := FormPPIOf(FOrigParent);
+  Result := (ppi > 0) and (FHomePPI > 0) and ((ppi <> FHomePPI) or (ppi <> FContentPPI));
+end;
+
+procedure TTyPopover.WindowRescaled(AFromPPI, AToPPI: Integer);
+begin
+  FContentPPI := MulDiv(FContentPPI, AToPPI, AFromPPI);   // with no content in it: means nothing
 end;
 
 procedure TTyPopover.ReadyContent;
@@ -1240,18 +1323,31 @@ end;
 
 function TTyPopover.BeginShowing(const AAnchorScreen, AWorkArea: TRect;
   APPI: Integer): TTyPopoverGeometry;
+
+  function PlaceFrame: TTyPopoverGeometry;
+  begin
+    Result := GeometryIn(AAnchorScreen, AWorkArea, APPI);
+    FWin.FSide := Result.Side;
+    FWin.FTipLocal := TyPopoverTipLocal(Result);
+    FWin.SetBounds(Result.Frame.Left, Result.Frame.Top,
+      Result.Frame.Right - Result.Frame.Left, Result.Frame.Bottom - Result.Frame.Top);
+  end;
+
 var
   Lay: TTyPopoverLayout;
+  ppi: Integer;
 begin
   if APPI <= 0 then APPI := 96;
   DropTargetPress;   // a Show while a press on Target waits is that press's answer: it stays
   EnsureWindow;
   ReadyContent;
-  Result := GeometryIn(AAnchorScreen, AWorkArea, APPI);
-  FWin.FSide := Result.Side;
-  FWin.FTipLocal := TyPopoverTipLocal(Result);
-  FWin.SetBounds(Result.Frame.Left, Result.Frame.Top,
-    Result.Frame.Right - Result.Frame.Left, Result.Frame.Bottom - Result.Frame.Top);
+  ppi := FWin.PixelsPerInch;
+  Result := PlaceFrame;
+  { #666. The window comes to its monitor's scale now, before the content comes into it: its Show
+    would scale it with all that is on it, and the content is at its form's scale already.
+    Scaling, here or by the system as the window was moved, changed its bounds: measured anew. }
+  if FWin.Monitor <> nil then FWin.AutoScale;   // nil: a session with no display attached
+  if FWin.PixelsPerInch <> ppi then Result := PlaceFrame;
 
   AdoptContent;
   if FAdopted then
@@ -1289,18 +1385,22 @@ begin
   ShowAt(ControlScreenRect(AControl));
 end;
 
+procedure TTyPopover.ShowPopupWindow;
+begin
+  TyRaisePopupWindow(FWin);   // macOS: above a modal dialog it opens in (#104)
+  FWin.Show;
+  FWin.BringToFront;
+end;
+
 procedure TTyPopover.ShowAt(const AAnchorScreen: TRect);
 var
   geo: TTyPopoverGeometry;
   ppi: Integer;
 begin
   if csDesigning in ComponentState then Exit;   // a popover is a runtime gesture, not a preview
-  ppi := Screen.PixelsPerInch;
-  if ppi <= 0 then ppi := 96;
+  ppi := TyMonitorPPI(AAnchorScreen);   // #666: the window paints itself at that scale
   geo := BeginShowing(AAnchorScreen, TyPopupWorkArea(AAnchorScreen), ppi);   // #148: its monitor
-  TyRaisePopupWindow(FWin);   // macOS: above a modal dialog it opens in (#104)
-  FWin.Show;
-  FWin.BringToFront;
+  ShowPopupWindow;
   // A bsNone form can be re-placed by the WM on show (TTyBalloonHint / TTyNotification re-set
   // for the same reason), so assert the rect again once it is up.
   FWin.SetBounds(geo.Frame.Left, geo.Frame.Top,
