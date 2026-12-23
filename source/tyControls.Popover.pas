@@ -2772,10 +2772,10 @@ begin
   if FContent = AValue then Exit;
   // Swapping the content out from under a live popup would strand the old one in our window:
   // put it home first, and let the caller re-Show with the new one. A popup still fading out
-  // finishes now, so the content it releases is the one it adopted.
+  // finishes now, and one that is up goes down without a fade (#664): the content it releases
+  // is the one it adopted.
   if FHiding then FinishHide;
-  if FAdopted then
-    if FKeepContent then GiveUpContent else Hide;
+  if FAdopted then GiveUpContent;
   old := FContent;
   FContent := AValue;
   TyDropFreeNotificationLink(Self, old);   // #296: the one rule for every reference

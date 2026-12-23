@@ -5,7 +5,7 @@ unit test.popover.keep;
   its window handles; and Prepare, which makes the handles before the first one. What a kept
   content must not lose is everything a content that goes home at each hiding gets for free: a
   way back whatever is freed first, its own size, the scale of its form, a fresh start for the
-  focus.
+  focus. Where a content that is not kept had the same to lose, it is tested here beside it.
 
   Nothing is put on the desktop, except in the few tests that need a window to go down: those
   show it passively, far off the screen. }
@@ -111,6 +111,8 @@ type
     // letting go of the content
     procedure TestAnotherContentSendsTheKeptOneHome;
     procedure TestAnotherContentWhileUpSendsTheOldOneHome;
+    procedure TestNotKeptAnotherContentWhileUpSendsTheOldOneHome;
+    procedure TestNotKeptNoContentWhileUpSendsTheOldOneHome;
     procedure TestFreeingThePopoverSendsTheKeptContentHome;
     procedure TestFreeingTheKeptContent;
     procedure TestFreeingTheParentOfAKeptContent;
@@ -750,6 +752,43 @@ begin
   CheckHome('the old one');
   AssertSame('the new one stays on the form', FForm, other.Parent);
   AssertTrue('at its place', EqualRect(Rect(1, 2, 51, 42), other.BoundsRect));
+end;
+
+procedure TPopoverKeepTest.TestNotKeptAnotherContentWhileUpSendsTheOldOneHome;
+var
+  other: TCountedPanel;
+begin
+  { It went home at the end of a fade, and by then Content was the new one: that was put where
+    the old one had been, and the old one stayed in the popup window. }
+  FPop.KeepContent := False;
+  other := NewPanel(FForm, FForm, Rect(1, 2, 51, 42));
+  FPop.AnimationsEnabled := True;
+  FPop.Drive := True;
+  FPop.Up;
+  FPop.Content := other;
+  AssertFalse('down', FPop.Showing or FPop.Animating);
+  AssertEquals('OnHide, once', 1, FHidden);
+  CheckHome('the old one');
+  AssertSame('the new one stays on the form', FForm, other.Parent);
+  AssertTrue('at its place', EqualRect(Rect(1, 2, 51, 42), other.BoundsRect));
+  FPop.Up;
+  AssertTrue('and is shown the next time', InPopup(other));
+  FPop.Hide;
+  Pump(200);
+  AssertSame('it goes home as well', FForm, other.Parent);
+  AssertTrue('to its place', EqualRect(Rect(1, 2, 51, 42), other.BoundsRect));
+end;
+
+procedure TPopoverKeepTest.TestNotKeptNoContentWhileUpSendsTheOldOneHome;
+begin
+  FPop.KeepContent := False;
+  FPop.AnimationsEnabled := True;
+  FPop.Drive := True;
+  FPop.Up;
+  FPop.Content := nil;
+  Pump(200);
+  AssertFalse('down', FPop.Showing or FPop.Animating);
+  CheckHome('the old one');
 end;
 
 procedure TPopoverKeepTest.TestFreeingThePopoverSendsTheKeptContentHome;
