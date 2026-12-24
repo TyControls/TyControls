@@ -51,7 +51,7 @@ uses tyControls.Image;
 | `StretchInEnabled` | `Boolean` | `True` | **缩小**开关（把大图"收进来"装进控件）。为 `False` 时超出的图按 1:1 绘制并裁剪。与上一条组合即可表达"大图缩小、小图不放大"。 |
 | `KeepOriginXWhenClipped` | `Boolean` | `False` | `Center` 打开且图**大于**控件时，居中会把原点推成负数，切掉左边。置 `True` 则把该轴钉在 0，保住地图 / 截图 / 扫描件的左上角。图装得下时无效（仍居中）。 |
 | `KeepOriginYWhenClipped` | `Boolean` | `False` | 同上，纵轴。 |
-| `AntialiasingMode` | `TAntialiasingMode` | `amDontCare` | 缩放质量。`amOff` **保证**硬边（像素画 / 二维码 / 精灵图，任何缩放比例下都不混色）；`amOn` **保证**插值平滑；`amDontCare` 走原有路径，不改变任何既有窗体。 |
+| `AntialiasingMode` | `TAntialiasingMode` | `amDontCare` | 缩放质量。`amOff` **保证**硬边（像素画 / 二维码 / 精灵图，任何缩放比例下都不混色）；`amOn` **保证**插值平滑；`amDontCare` 走原有路径，不改变任何既有窗体。`amOn` 时，用户拖动窗口边（Windows）或 `TTySplitter` 改变大小的过程中，图片从拖动开始时缩放好的那张再缩放，会稍微粗一点；松手后自动换成精细的（#691）。 |
 | `Images` | `TCustomImageList` | `nil` | 共享图像源。`Picture` 非空时**优先用 `Picture`**（与 `customimage.inc` 一致）。列表被释放时引用自动置 `nil`。 |
 | `ImageIndex` | `Integer` | `-1` | 显示 `Images` 的第几项。`-1` = 不显示（LCL 默认是 `0`；这里用 `-1`，因为本库的列表按**名字**索引、设计期 `Names` 可以是空的，而 `-1` 也是全库统一的"无图标"哨兵）。 |
 | `ImageWidth` | `Integer` | `0` | 渲染列表项时的**边长**，按 96 PPI 计、随控件 DPI 缩放（与 LCL 的 `SizeForPPI[ImageWidth, PPI]` 一致）；`0` = 用列表自己的 `DefaultSize`。 |

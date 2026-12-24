@@ -39,6 +39,7 @@ type
     FOnMoved: TNotifyEvent;
     FTarget: TControl;
     FDragging: Boolean;
+    FDragSizes: Boolean;      // this drag has told TySizingByHandBegin
     FMouseStart: Integer;     // mouse coord (screen-axis) at drag start
     FStartSize: Integer;      // target size at drag start
     FBand: TTySplitterBand;   // nil unless a deferred drag is showing feedback
@@ -50,6 +51,8 @@ type
     procedure ShowBand;
     procedure MoveBand(ADelta: Integer);
     procedure HideBand;
+    procedure SetDragging(AValue: Boolean);
+    procedure EndSizing;
     procedure SetMinSize(AValue: Integer);
     procedure UpdateCursor;
   protected
@@ -71,8 +74,10 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure CaptureChanged; override;
   public
     constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
     { LOGICAL px: the drag scales it by the splitter's PPI before it is compared with the
       pane, whose size is device px. Raw, 30 meant a 30 px pane at every scaling -- at 175%
       barely half of what it meant at 100%. }
@@ -165,6 +170,9 @@ function TySplitterNewSize(AAlign: TAlign; AStartSize, ADelta, AMinSize, AMaxSiz
 function TySplitterBarOffset(AAlign: TAlign; AStartSize, ANewSize: Integer): Integer;
 
 implementation
+
+uses
+  tyControls.PlatformWS;
 
 function TySplitterNewSize(AAlign: TAlign; AStartSize, ADelta, AMinSize, AMaxSize: Integer;
   AAutoSnap: Boolean = True): Integer;
@@ -464,13 +472,47 @@ begin
   FreeAndNil(FBand);
 end;
 
+{ #691: what is resized at every move of the mouse may be drawn roughly while it lasts. }
+procedure TTyCustomSplitter.SetDragging(AValue: Boolean);
+begin
+  if FDragging = AValue then Exit;
+  FDragging := AValue;
+  if AValue then
+  begin
+    FDragSizes := FResizeStyle = rsUpdate;
+    if FDragSizes then TySizingByHandBegin;
+  end
+  else
+    EndSizing;
+end;
+
+procedure TTyCustomSplitter.EndSizing;
+begin
+  if not FDragSizes then Exit;
+  FDragSizes := False;
+  TySizingByHandEnd;
+end;
+
+{ Alt+Tab, a dialog: the button's release may never come here. }
+procedure TTyCustomSplitter.CaptureChanged;
+begin
+  inherited CaptureChanged;
+  EndSizing;
+end;
+
+destructor TTyCustomSplitter.Destroy;
+begin
+  EndSizing;
+  inherited Destroy;
+end;
+
 procedure TTyCustomSplitter.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if Button <> mbLeft then Exit;
   FTarget := FindResizeTarget;
   if FTarget = nil then Exit;
-  FDragging := True;
+  SetDragging(True);
   FStartSize := AxisSize(FTarget);
   // Measure the mouse in SCREEN coords. An alLeft/alTop splitter slides as it resizes the
   // neighbour, so a control-LOCAL delta tracks the mouse at half speed (W = (start + mouseDelta)/2).
@@ -489,7 +531,7 @@ begin
   // Left button no longer held (stolen/missed MouseUp — capture theft, modal, Alt+Tab): stop
   // dragging rather than resize under a released cursor on later button-less hover moves.
   // The band goes with it, or it would hang over the layout until the next drag.
-  if not (ssLeft in Shift) then begin FDragging := False; HideBand; Exit; end;
+  if not (ssLeft in Shift) then begin SetDragging(False); HideBand; Exit; end;
   if Vertical then delta := ClientToScreen(Point(X, Y)).X - FMouseStart
   else delta := ClientToScreen(Point(X, Y)).Y - FMouseStart;
   if FResizeStyle = rsUpdate then
@@ -515,7 +557,7 @@ begin
       ApplySize(delta);
     end;
     HideBand;
-    FDragging := False;
+    SetDragging(False);
     // Fire OnMoved only when the resize actually changed the target's size
     // (mirrors TCustomSplitter behaviour).
     if Assigned(FOnMoved) and (FTarget <> nil) and (AxisSize(FTarget) <> FStartSize) then

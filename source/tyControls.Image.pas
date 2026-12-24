@@ -83,6 +83,8 @@ type
 var
   { FOR THE TESTS: how many times a TTyImage has read its picture and scaled it for a paint. }
   TyImagePicturesScaled: Integer = 0;
+  { #691, for tests: how many times a whole picture has gone through the fine filter }
+  TyImageOriginalsScaled: Integer = 0;
 
 { #454. How many frames the GIF or PNG in AStream has, read from its blocks without decoding a
   pixel: a GIF's image descriptors, a PNG's acTL chunk (1 for a PNG without one). 0 for
@@ -172,6 +174,12 @@ type
     FShownFit, FShownPart: TRect;    // where all of it goes on the layer, and the part that shows
     FShownMode: TAntialiasingMode;
     FShownOpaque: Boolean;
+    { #691: while the user drags a size. FDragged: all of the picture, scaled finely for one of the
+      sizes of the drag; the next sizes are scaled from it, which is a fraction of the work.
+      FShownRough: FShown was made that way. FSettle repaints it finely when the drag is over. }
+    FDragged: TBGRABitmap;
+    FShownRough: Boolean;
+    FSettle: TTimer;
     FFrameCount: Integer;
     FOnAnimationEnd: TNotifyEvent;
     procedure SetAnimate(AValue: Boolean);
@@ -183,7 +191,9 @@ type
     function GetAnimationPlaying: Boolean;
     procedure DropAnimation;
     procedure DropShown;
-    procedure KeepShown(ASource: TBGRABitmap; const AFit, ALayer: TRect);
+    procedure DropDragged;
+    function DraggedServes(const AFit: TRect): Boolean;
+    procedure KeepShown(ASource: TBGRABitmap; const AOwnSize: TSize; const AFit, ALayer: TRect);
     procedure DrawShown(P: TTyPainter);
     function EnsureAnimation: Boolean;
     function LoopsInForce: Integer;
@@ -214,6 +224,8 @@ type
       LCL's SizeForPPI[ImageWidth, PPI] takes it. }
     function ImageEdgeAt(APPI: Integer): Integer;
   protected
+    { #691: runs while a picture made roughly in a drag is shown; tests call it. }
+    procedure SettleTimer(Sender: TObject);
     function GetStyleTypeKey: string; override;   // 'TyImage'
     { Picture changed (loaded, assigned, cleared, or its graphic edited), called after the
       control has resized and invalidated and just before OnPictureChanged. Does nothing
@@ -463,7 +475,8 @@ uses
   Math,
   LCLType,   // MulDiv
   {$IF BGRABitmapVersion >= 11050700}BGRAReadPng, BGRAPNGComn,{$ENDIF}
-  BGRAGifFormat, GraphType, IntfGraphics;
+  BGRAGifFormat, GraphType, IntfGraphics,
+  tyControls.PlatformWS;
 
 { ---- #454 (review): the class a .gif reads into ---- }
 
@@ -1060,6 +1073,8 @@ destructor TTyCustomImage.Destroy;
 begin
   FreeAndNil(FAnimTimer);
   FreeAndNil(FAnim);
+  FreeAndNil(FSettle);
+  DropDragged;
   DropShown;
   FPicture.OnChange := nil;
   FPicture.Free;
@@ -1473,6 +1488,7 @@ procedure TTyCustomImage.PictureChanged(Sender: TObject);
 begin
   { #454: another picture, another animation (or none): read again at the next paint. }
   DropAnimation;
+  DropDragged;
   DropShown;
   FFrameCountKnown := False;
   { BGRABitmap's animated GIF runs its own clock: every time it is drawn or copied it moves to
@@ -1541,12 +1557,43 @@ end;
 procedure TTyCustomImage.DropShown;
 begin
   FreeAndNil(FShown);
+  FShownRough := False;
+end;
+
+procedure TTyCustomImage.DropDragged;
+begin
+  FreeAndNil(FDragged);
+end;
+
+{ Whether the picture for AFit is to be made from the one the drag began with: not when it would
+  be blown up, or so much smaller that the filter has as much to do as with the original. }
+function TTyCustomImage.DraggedServes(const AFit: TRect): Boolean;
+var
+  w, h: Integer;
+begin
+  Result := False;
+  if (FDragged = nil) or not TySizingByHand then Exit;
+  w := AFit.Right - AFit.Left;
+  h := AFit.Bottom - AFit.Top;
+  Result := (w > 0) and (h > 0) and (w * 2 <= FDragged.Width * 3) and (h * 2 <= FDragged.Height * 3)
+    and (w * 4 >= FDragged.Width) and (h * 4 >= FDragged.Height);
+end;
+
+procedure TTyCustomImage.SettleTimer(Sender: TObject);
+begin
+  if TySizingByHand then Exit;
+  if FSettle <> nil then FSettle.Enabled := False;
+  DropDragged;
+  if not FShownRough then Exit;
+  DropShown;
+  Invalidate;
 end;
 
 { #633. ASource -- the whole picture -- as it is drawn at AFit on a layer of ALayer's size, kept
   for the paints to come. Only what shows of it is kept, so it is never larger than the control,
   however large the picture: when nothing of it shows, an empty bitmap. }
-procedure TTyCustomImage.KeepShown(ASource: TBGRABitmap; const AFit, ALayer: TRect);
+procedure TTyCustomImage.KeepShown(ASource: TBGRABitmap; const AOwnSize: TSize; const AFit,
+  ALayer: TRect);
 var
   part, scaled: TBGRABitmap;
   p: PBGRAPixel;
@@ -1564,6 +1611,28 @@ begin
       scaled := FinelyScaled(ASource, AFit.Right - AFit.Left, AFit.Bottom - AFit.Top);
       try
         part.PutImage(AFit.Left - FShownPart.Left, AFit.Top - FShownPart.Top, scaled, dmSet);
+        if ASource = FDragged then
+          FShownRough := True
+        else
+        begin
+          Inc(TyImageOriginalsScaled);
+          DropDragged;
+          { #691: the first size of a drag, or one its picture did not serve: the next ones are
+            made from this }
+          if TySizingByHand then
+          begin
+            FDragged := scaled;
+            scaled := nil;
+            if FSettle = nil then
+            begin
+              FSettle := TTimer.Create(Self);
+              FSettle.Enabled := False;
+              FSettle.Interval := 100;
+              FSettle.OnTimer := @SettleTimer;
+            end;
+            FSettle.Enabled := True;
+          end;
+        end;
       finally
         scaled.Free;
       end;
@@ -1587,8 +1656,7 @@ begin
   finally
     part.Free;
   end;
-  FShownSource.cx := ASource.Width;
-  FShownSource.cy := ASource.Height;
+  FShownSource := AOwnSize;
   FShownFit := AFit;
   FShownMode := FAntialiasingMode;
 end;
@@ -1659,12 +1727,27 @@ begin
 
     { #633: the picture drawn before, at this size and in this mode, is this picture }
     if (FShown <> nil) and (FShownMode = FAntialiasingMode)
+      and (not FShownRough or TySizingByHand)
       and EqualRect(FShownFit, FitOf(FShownSource.cx, FShownSource.cy))
       and EqualRect(FShownPart, TRect.Intersect(FShownFit, Rect(0, 0, P.Bitmap.Width, P.Bitmap.Height))) then
     begin
       DrawShown(P);
       P.EndPaint;
       Exit;
+    end;
+
+    { #691: another size of a drag, from the picture made for the size before }
+    if (FDragged <> nil) and hasPic and not anim and (FAntialiasingMode = amOn) then
+    begin
+      FitR := FitOf(FPicture.Width, FPicture.Height);
+      if DraggedServes(FitR) then
+      begin
+        KeepShown(FDragged, Size(FPicture.Width, FPicture.Height), FitR,
+          Rect(0, 0, P.Bitmap.Width, P.Bitmap.Height));
+        DrawShown(P);
+        P.EndPaint;
+        Exit;
+      end;
     end;
 
     // Build a BGRA bitmap from the source. For the image list, the collection renders the
@@ -1707,7 +1790,7 @@ begin
 
       if hasPic and not anim then
       begin
-        KeepShown(src, FitR, Rect(0, 0, P.Bitmap.Width, P.Bitmap.Height));
+        KeepShown(src, Size(src.Width, src.Height), FitR, Rect(0, 0, P.Bitmap.Width, P.Bitmap.Height));
         DrawShown(P);
         P.EndPaint;
         Exit;

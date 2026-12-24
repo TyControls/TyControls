@@ -38,6 +38,16 @@ function TyIsGtk3Wayland: Boolean;
   False on Win32, where ordinary MouseMove still reaches the bar. }
 function TyPopupGrabsPointer: Boolean;
 
+{ #691. Whether the user is changing a size by hand just now, so that the size there is now is
+  one of many and gone with the next frame: a window's edge is dragged (Windows, for any window
+  of this thread; elsewhere the widgetsets do not say, and it is False), or a control that drags
+  sizes itself says so. For work that may be done roughly meanwhile, and well once it is over.
+  Asking costs a system call: ask before such work, not at every paint. }
+function TySizingByHand: Boolean;
+{ For a control that lets the user drag a size (a splitter): from here to the matching End. }
+procedure TySizingByHandBegin;
+procedure TySizingByHandEnd;
+
 { True on widgetsets that resolve the LCL system colours (clWindow / clWindowText / clHighlight)
   from the LIVE desktop palette, which makes reading them a legitimate appearance probe.
 
@@ -1044,6 +1054,27 @@ end;
 procedure TyResetTestPlatform;
 begin
   TyTestPlatform := Default(TTyTestPlatform);
+end;
+
+var
+  GSizingByHand: Integer = 0;
+
+function TySizingByHand: Boolean;
+begin
+  Result := GSizingByHand > 0;
+  {$IFDEF LCLWin32}
+  if not Result then Result := TyWin32SizingLoopRuns;
+  {$ENDIF}
+end;
+
+procedure TySizingByHandBegin;
+begin
+  Inc(GSizingByHand);
+end;
+
+procedure TySizingByHandEnd;
+begin
+  if GSizingByHand > 0 then Dec(GSizingByHand);
 end;
 
 function TyControlDeviceScale(AControl: TControl): Double;

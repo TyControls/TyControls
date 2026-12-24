@@ -152,6 +152,8 @@ procedure TyWin32BeginTopResize(AForm: TCustomForm);
   Returns False off Windows / with no handle so the caller keeps its existing per-move
   repositioning. Mirrors the Qt/GTK system-move. }
 function TyWin32StartSystemMove(AForm: TCustomForm): Boolean;
+{ #691. Whether the system's loop that moves or sizes a window of this thread is running. }
+function TyWin32SizingLoopRuns: Boolean;
 function TyWin32ToggleNativeMaximize(AForm: TCustomForm; ARestoreOnly: Boolean): Boolean;
 { #575. A HIDDEN window the system has maximized is put back at its normal placement without being
   shown (TyWin32ToggleNativeMaximize restores only a visible one): True when it did. }
@@ -1803,6 +1805,27 @@ begin
   wp.showCmd := SW_HIDE;
   SetWindowPlacement(Wnd, @wp);
   Result := not IsZoomed(Wnd);
+end;
+
+type
+  TTyGuiThreadInfo = record
+    Size, Flags: DWORD;
+    Active, Focus, Capture, MenuOwner, MoveSize, CaretWnd: HWND;
+    CaretRect: Windows.RECT;
+  end;
+
+function GetGUIThreadInfo(AThread: DWORD; var AInfo: TTyGuiThreadInfo): BOOL; stdcall;
+  external 'user32' name 'GetGUIThreadInfo';
+
+function TyWin32SizingLoopRuns: Boolean;
+const
+  GUI_INMOVESIZE = $00000002;
+var
+  info: TTyGuiThreadInfo;
+begin
+  info := Default(TTyGuiThreadInfo);
+  info.Size := SizeOf(info);
+  Result := GetGUIThreadInfo(GetCurrentThreadId, info) and (info.Flags and GUI_INMOVESIZE <> 0);
 end;
 
 function TyWin32StartSystemMove(AForm: TCustomForm): Boolean;
