@@ -46,6 +46,12 @@ procedure TyDrawLayer(ACanvas: TCanvas; ALayer: TBGRACustomBitmap; AX, AY: Integ
   canvas does not give its pixels -- a printer, a metafile, every widgetset but Win32. }
 function TyReadUnderLayer(ACanvas: TCanvas; AX, AY: Integer; ALayer: TBGRABitmap): Boolean;
 
+{ ABmp as a cache keeps it (#681). The caller hands ABmp over and gets the bitmap to keep, which
+  may be another one. On Win32 every TBGRABitmap holds a system object and a page of memory,
+  however small it is, and there it comes back with its pixels in ordinary memory and no system
+  object until somebody asks for its Bitmap or Canvas; elsewhere it is ABmp. }
+function TyPictureToKeep(ABmp: TBGRABitmap): TBGRABitmap;
+
 procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
 procedure TyRegisterFormWidgetset(AClass: TComponentClass);
 { Before mapping a form, give its widgetset a chance to prepare a modal handle. }
@@ -470,6 +476,19 @@ begin
   Result := TyWin32ReadUnderLayer(ACanvas, AX, AY, ALayer);
   {$ELSE}
   Result := False;
+  {$ENDIF}
+end;
+
+function TyPictureToKeep(ABmp: TBGRABitmap): TBGRABitmap;
+begin
+  {$IFDEF LCLWin32}
+  try
+    Result := TTyWin32Picture.CreateCopy(ABmp);
+  finally
+    ABmp.Free;
+  end;
+  {$ELSE}
+  Result := ABmp;
   {$ENDIF}
 end;
 

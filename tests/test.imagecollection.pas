@@ -42,6 +42,10 @@ type
     procedure IsCachedDoesNotDisturbLruOrder;
     procedure LoweringCacheCapacityEvictsNow;
     procedure CacheCapacityClampsToOne;
+    { #681: what one frame shows stays, whatever its number; the memory is bounded. }
+    procedure AFrameOfManyImagesStaysCached;
+    procedure TheCacheIsBoundedInMemoryToo;
+    procedure ANumberTheApplicationSetIsTheOnlyBound;
   end;
 
   TVirtualImageListTest = class(TTestCase)
@@ -729,6 +733,78 @@ begin
     AssertEquals('clamped', 1, c.CacheCapacity);
     AssertNotNull('still serves a borrowed render', c.GetCachedBitmap('x', 16));
     AssertEquals('one entry', 1, c.CacheCount);
+  finally
+    b.Free;
+    c.Free;
+  end;
+end;
+
+procedure TImageCollectionTest.AFrameOfManyImagesStaysCached;
+const
+  N = 300;
+var
+  c: TTyImageCollection;
+  b: TBGRABitmap;
+  i, kept: Integer;
+begin
+  { A frame asks for its pictures in the same order every time. With a cache a little smaller than
+    the frame, the picture dropped for a new one is always the next one asked for, and every
+    paint scales all of them again. }
+  c := TTyImageCollection.Create(nil);
+  b := MakeBmp(8, 8, BGRAWhite);
+  try
+    for i := 1 to N do c.AddBitmap('x' + IntToStr(i), b);
+    for i := 1 to N do c.GetCachedBitmap('x' + IntToStr(i), 16);
+    kept := 0;
+    for i := 1 to N do
+      if c.IsCached('x' + IntToStr(i), 16) then Inc(kept);
+    AssertEquals('all of the frame is still there', N, kept);
+    AssertEquals('and counted', N, c.CacheCount);
+  finally
+    b.Free;
+    c.Free;
+  end;
+end;
+
+procedure TImageCollectionTest.TheCacheIsBoundedInMemoryToo;
+var
+  c: TTyImageCollection;
+  b: TBGRABitmap;
+  i: Integer;
+begin
+  c := TTyImageCollection.Create(nil);
+  b := MakeBmp(8, 8, BGRAWhite);
+  try
+    for i := 1 to 40 do c.AddBitmap('x' + IntToStr(i), b);
+    { a megabyte each }
+    for i := 1 to 40 do c.GetCachedBitmap('x' + IntToStr(i), 512);
+    AssertTrue(Format('%d MB kept', [c.CacheCount]), c.CacheCount <= 32);
+    AssertTrue('a screen of them all the same: ' + IntToStr(c.CacheCount), c.CacheCount >= 24);
+    AssertTrue('the last one is there', c.IsCached('x40', 512));
+    AssertFalse('the first one went', c.IsCached('x1', 512));
+  finally
+    b.Free;
+    c.Free;
+  end;
+end;
+
+procedure TImageCollectionTest.ANumberTheApplicationSetIsTheOnlyBound;
+var
+  c: TTyImageCollection;
+  b: TBGRABitmap;
+  i: Integer;
+begin
+  { CacheCapacity is how many: an application that asks for forty gets forty, large or small, as
+    it always did. }
+  c := TTyImageCollection.Create(nil);
+  b := MakeBmp(8, 8, BGRAWhite);
+  try
+    for i := 1 to 45 do c.AddBitmap('x' + IntToStr(i), b);
+    c.CacheCapacity := 40;
+    for i := 1 to 45 do c.GetCachedBitmap('x' + IntToStr(i), 512);
+    AssertEquals('forty, forty megabytes of them', 40, c.CacheCount);
+    AssertTrue('the sixth is the oldest that stayed', c.IsCached('x6', 512));
+    AssertFalse('the fifth went', c.IsCached('x5', 512));
   finally
     b.Free;
     c.Free;

@@ -45,9 +45,10 @@ unit tyControls.ImageCollection;
   master downsamples the 48 rather than doubling the 16. `Count` counts distinct
   NAMES, not masters — Images.Count is the master count.
 
-  Scaled renders are CACHED per (name, sizePx), bounded by CacheCapacity with LRU
-  eviction, and invalidated whenever ChangeStamp changes (every mutation bumps it). Two
-  accessors sit on that cache:
+  Scaled renders are CACHED per (name, sizePx) in a TTyPictureCache, which holds a screenful
+  of any icons and is bounded in memory (or in number, by a CacheCapacity the application
+  sets), the least recently used going first; they are invalidated whenever ChangeStamp
+  changes (every mutation bumps it). Two accessors sit on that cache:
     * GetBitmap       — a caller-OWNED copy. Free it; mutating it (e.g. tinting via
                         TyTintBitmapAlpha) is safe and cannot reach the cache.
     * GetCachedBitmap — a BORROWED reference. Never free it, never mutate it, don't
@@ -71,7 +72,7 @@ interface
 uses
   Classes, SysUtils, Graphics, ImgList, LCLType, base64, LazMethodList,
   BGRABitmap, BGRABitmapTypes,
-  tyControls.Types, tyControls.Component, tyControls.IconFont;
+  tyControls.Types, tyControls.Component, tyControls.IconFont, tyControls.PictureCache;
 
 { Recolor a BGRA icon bitmap's RGB to AColor while KEEPING its alpha (antialiased edges
   included), so an icon authored as an opaque alpha mask takes on any theme text color.
@@ -90,15 +91,16 @@ function TyBitmapToPngBase64(ABmp: TBGRABitmap): string;
 function TyPngBase64ToBitmap(const AText: string): TBGRABitmap;
 
 const
-  { Default number of (name, sizePx) renders the collection keeps alive. Icons are
-    small (16-48px is the norm), so this bounds a few hundred KB; a control that
-    walks many sizes evicts rather than growing without limit. }
-  TyImageCacheDefaultCapacity = 64;
+  { Default number of (name, sizePx) renders the collection keeps alive: more than a screen
+    shows, because a cache smaller than one frame renders the whole frame at every paint
+    (#681). While CacheCapacity is left here the memory is the bound that counts,
+    TyPictureCacheBytes for one collection. }
+  TyImageCacheDefaultCapacity = TyPictureCacheCount;
 
   { How many rendered icon-font glyphs a TTyVirtualImageList keeps, each one (name, size,
-    colour). Sized for a screenful of rows in a few states over a couple of controls; past
-    it the least recently used is rendered again when next asked for. }
-  TyGlyphCacheCapacity = 64;
+    colour), as long as they take no more than TyPictureCacheBytes. Past either the least
+    recently used goes, and is rendered again when next asked for. }
+  TyGlyphCacheCapacity = TyPictureCacheCount;
 
 type
   TTyImageCollection = class;
@@ -180,7 +182,8 @@ type
     property Items[AIndex: Integer]: TTyImageItem read GetItem write SetItem; default;
   end;
 
-  { Internal wrapper: owns one scaled render plus its LRU stamp. }
+  { What the collection kept its renders in before 3.0.7. Nothing uses it any more; it stays
+    because 3.x takes nothing away. }
   TTyImageCacheEntry = class(TObject)
   private
     FBmp: TBGRABitmap;   // owned; the master scaled to one (name, sizePx)
@@ -201,10 +204,9 @@ type
       it too, and a list refilled every time that happened would be quadratic in the natural loop
       of adding an image and then its name. Sorted, byte order; Objects hold the stamp. }
     FNameStamps: TStringList;
-    FCache: TStringList;   // 'name'#1'sizePx' -> TTyImageCacheEntry (OwnsObjects, Sorted)
+    FCache: TTyPictureCache;    // the masters scaled, by name and size
     FCacheStamp: Cardinal;
     FCacheCapacity: Integer;
-    FTick: Int64;          // monotonic LRU clock
     procedure SetImages(AValue: TTyImageItems);
     { Rebuild FNames from FImages when a mutation has staled it. }
     procedure SyncNames;
@@ -217,14 +219,10 @@ type
     { Scale the picked master for AName into an ASizePx square. Caller owns the
       result. Assumes ASizePx >= 1. }
     function RenderMaster(const AName: string; ASizePx: Integer): TBGRABitmap;
-    { The composite cache key for (AName, ASizePx). }
-    class function CacheKey(const AName: string; ASizePx: Integer): string; static;
     { Drop every cached render and re-sync to the current version. }
     procedure FlushCache;
     { Drop stale renders when a mutation has bumped Version since we last looked. }
     procedure SyncCache;
-    { Evict least-recently-used entries until at most AMax remain. }
-    procedure TrimCacheTo(AMax: Integer);
     procedure SetCacheCapacity(AValue: Integer);
     { Record a mutation that can change what AName draws. Bumps ChangeStamp as well. }
     procedure NameTouched(const AName: string);
@@ -317,7 +315,11 @@ type
       it. Lowering it evicts immediately. Values < 1 clamp to 1 (a cap of 0 would
       evict the very entry GetCachedBitmap is about to return). Public, not
       published: it is a memory knob with no visual effect, and publishing it would
-      put a number in every .lfm that nobody authored. }
+      put a number in every .lfm that nobody authored.
+
+      Left at TyImageCacheDefaultCapacity, the renders are also held to
+      TyPictureCacheBytes of memory. Any other number is the application's own, and
+      then the number is the only bound, whatever the renders take. }
     property CacheCapacity: Integer read FCacheCapacity write SetCacheCapacity;
   published
     { The masters, and the .lfm's whole picture payload. The setter looks redundant
@@ -358,16 +360,6 @@ type
       in the size a user actually sees. DefaultSize is now a view of Width. }
   TTyVirtualImageList = class(TCustomImageList)
   private
-    type
-      { One rendered glyph: what it shows (name, size, colour) and when it was last asked for. }
-      TGlyphSlot = record
-        Bmp: TBGRABitmap;   // owned
-        Name: string;
-        Size: Integer;
-        Color: TTyColor;
-        Tick: Int64;
-      end;
-  private
     FCollection: TTyImageCollection;
     FIconFont: TTyIconFont;
     FNames: TStrings;          // ordered image NAMES to expose (a TStringList)
@@ -378,13 +370,9 @@ type
     FGlyphColor: TTyColor;
     { The borrowed-bitmap contract of CachedIndex has to hold for glyphs too, and an icon
       font has no cache of its own to borrow from -- RenderGlyph mints a new bitmap every
-      call. A few slots keyed on (name, size, colour), the least recently used going first: a
-      tree draws a handful of different glyphs per frame, each in the ink of its row's state,
-      and with one slot every row of every frame went back to the font. All of them belong to
-      one font Version and are dropped together when it moves. }
-    FGlyphCache: array of TGlyphSlot;
-    FGlyphCacheCount: Integer;
-    FGlyphCacheTick: Int64;
+      call. Keyed on (name, size, colour). All of them belong to one font Version and are
+      dropped together when it moves. }
+    FGlyphCache: TTyPictureCache;
     FGlyphCacheVersion: Integer;
     { What the baked side holds, so that a name added at the end can render on its own instead of
       clearing and rendering the whole list. That rebuild made a loop of N adds cost 2N^2 renders
@@ -898,18 +886,14 @@ begin
   FNameStamps.UseLocale := False;      // a lookup, not a display order
   FNameStamps.Sorted := True;
 
-  FCache := TStringList.Create;
-  FCache.OwnsObjects := True;    // frees each TTyImageCacheEntry (and its render)
-  FCache.CaseSensitive := True;  // must precede Sorted: it selects the compare
-  FCache.Sorted := True;         // binary-search lookup on the composite key
-  FCache.Duplicates := dupError;
+  FCache := TTyPictureCache.Create(TyImageCacheDefaultCapacity, TyPictureCacheBytes);
   FCacheCapacity := TyImageCacheDefaultCapacity;
   FCacheStamp := FChangeStamp;
 end;
 
 destructor TTyImageCollection.Destroy;
 begin
-  FCache.Free;    // OwnsObjects frees every cached render
+  FCache.Free;
   // Detach first: TCollection.Clear notifies per item, and each notification would
   // otherwise call Changed on a half-destroyed component.
   FImages.FOwner := nil;
@@ -939,13 +923,6 @@ begin
     and (Cardinal(PtrUInt(FNameStamps.Objects[i])) > AStamp);
 end;
 
-class function TTyImageCollection.CacheKey(const AName: string; ASizePx: Integer): string;
-begin
-  // #1 cannot appear in a practical image name, so it separates the two parts
-  // without a collision between e.g. ('a', 11) and ('a1', 1).
-  Result := AName + #1 + IntToStr(ASizePx);
-end;
-
 procedure TTyImageCollection.Changed;
 begin
   // Monotonic; SyncCache compares it lazily on the next read. Cheaper than an
@@ -956,7 +933,7 @@ end;
 
 procedure TTyImageCollection.FlushCache;
 begin
-  FCache.Clear;   // OwnsObjects frees every render
+  FCache.Clear;
   FCacheStamp := FChangeStamp;
 end;
 
@@ -966,35 +943,17 @@ begin
     FlushCache;
 end;
 
-procedure TTyImageCollection.TrimCacheTo(AMax: Integer);
-var
-  i, victim: Integer;
-  oldest: Int64;
-begin
-  if AMax < 0 then AMax := 0;
-  while FCache.Count > AMax do
-  begin
-    // Linear scan for the least-recently-used entry. The cache is small (capacity
-    // entries) and this only runs on insert-when-full, so it stays cheaper than
-    // maintaining an intrusive LRU order.
-    victim := 0;
-    oldest := TTyImageCacheEntry(FCache.Objects[0]).FTick;
-    for i := 1 to FCache.Count - 1 do
-      if TTyImageCacheEntry(FCache.Objects[i]).FTick < oldest then
-      begin
-        oldest := TTyImageCacheEntry(FCache.Objects[i]).FTick;
-        victim := i;
-      end;
-    FCache.Delete(victim);   // OwnsObjects frees the entry + its render
-  end;
-end;
-
 procedure TTyImageCollection.SetCacheCapacity(AValue: Integer);
 begin
   if AValue < 1 then AValue := 1;
   if FCacheCapacity = AValue then Exit;
   FCacheCapacity := AValue;
-  TrimCacheTo(FCacheCapacity);   // shrink now rather than at the next read
+  { Either write drops what is over it now rather than at the next read. }
+  if AValue = TyImageCacheDefaultCapacity then
+    FCache.MaxBytes := TyPictureCacheBytes
+  else
+    FCache.MaxBytes := High(Int64);
+  FCache.MaxCount := AValue;
 end;
 
 function TTyImageCollection.CacheCount: Integer;
@@ -1006,7 +965,7 @@ function TTyImageCollection.IsCached(const AName: string; ASizePx: Integer): Boo
 begin
   if ASizePx < 1 then ASizePx := 1;
   SyncCache;   // a mutation since the last read means nothing is really cached
-  Result := FCache.IndexOf(CacheKey(AName, ASizePx)) >= 0;
+  Result := FCache.Holds(AName, ASizePx);
 end;
 
 procedure TTyImageCollection.SetImages(AValue: TTyImageItems);
@@ -1219,40 +1178,14 @@ begin
 end;
 
 function TTyImageCollection.GetCachedBitmap(const AName: string; ASizePx: Integer): TBGRABitmap;
-var
-  key: string;
-  idx: Integer;
-  entry: TTyImageCacheEntry;
-  rendered: TBGRABitmap;
 begin
   Result := nil;
   if ASizePx < 1 then ASizePx := 1;
   SyncCache;                                // drop renders staled by a mutation
   if IndexOf(AName) < 0 then Exit;          // unknown name -> nothing to draw
-
-  key := CacheKey(AName, ASizePx);
-  idx := FCache.IndexOf(key);
-  if idx >= 0 then
-  begin
-    entry := TTyImageCacheEntry(FCache.Objects[idx]);
-    Inc(FTick);
-    entry.FTick := FTick;   // touch: this is now the most recently used
-    Exit(entry.FBmp);
-  end;
-
-  // Miss. Make room BEFORE inserting, so we can never evict the entry we are about
-  // to hand back (capacity is clamped to >= 1, so this leaves at least one slot).
-  TrimCacheTo(FCacheCapacity - 1);
-  rendered := RenderMaster(AName, ASizePx);
-  Inc(FTick);
-  entry := TTyImageCacheEntry.Create(rendered, FTick);   // takes ownership
-  try
-    FCache.AddObject(key, entry);
-  except
-    entry.Free;   // frees the render too
-    raise;
-  end;
-  Result := entry.FBmp;
+  Result := FCache.Find(AName, ASizePx);
+  if Result = nil then
+    Result := FCache.Add(RenderMaster(AName, ASizePx), AName, ASizePx);
 end;
 
 function TTyImageCollection.GetBitmap(const AName: string; ASizePx: Integer): TBGRABitmap;
@@ -1348,6 +1281,7 @@ end;
 constructor TTyVirtualImageList.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FGlyphCache := TTyPictureCache.Create(TyGlyphCacheCapacity, TyPictureCacheBytes);
   FNames := TStringList.Create;
   TStringList(FNames).OnChange := @NamesChanged;
   FBaseSize := 16;
@@ -1367,15 +1301,12 @@ begin
     inherited destructor, and that takes a dying watcher's methods off FChangeHandlers. }
   FreeAndNil(FChangeHandlers);
   inherited Destroy;
+  FGlyphCache.Free;   { after it: the inherited destructor still sends Notification here }
 end;
 
 procedure TTyVirtualImageList.DropGlyphCache;
-var
-  i: Integer;
 begin
-  for i := 0 to FGlyphCacheCount - 1 do
-    FreeAndNil(FGlyphCache[i].Bmp);
-  FGlyphCacheCount := 0;
+  FGlyphCache.Clear;
 end;
 
 const
@@ -1396,8 +1327,6 @@ end;
 
 function TTyVirtualImageList.CachedGlyph(const AName: string; ASizePx: Integer;
   AColor: TTyColor): TBGRABitmap;
-var
-  i, slot: Integer;
 begin
   { The font's Version is part of the key: editing its Glyphs or swapping its file changes
     what a name draws, and a cache that ignored that would keep serving the old glyph. }
@@ -1406,35 +1335,11 @@ begin
     DropGlyphCache;
     FGlyphCacheVersion := FIconFont.Version;
   end;
-  Inc(FGlyphCacheTick);
-  for i := 0 to FGlyphCacheCount - 1 do
-    if (FGlyphCache[i].Size = ASizePx) and (FGlyphCache[i].Color = AColor)
-       and (FGlyphCache[i].Name = AName) then
-    begin
-      FGlyphCache[i].Tick := FGlyphCacheTick;
-      Exit(FGlyphCache[i].Bmp);
-    end;
-  { Rendered before a slot is touched, so a render that raises leaves the cache as it was. }
-  Result := FIconFont.RenderGlyph(AName, ASizePx, AColor);
-  if FGlyphCacheCount < TyGlyphCacheCapacity then
-  begin
-    if FGlyphCacheCount = Length(FGlyphCache) then
-      SetLength(FGlyphCache, FGlyphCacheCount + 8);
-    slot := FGlyphCacheCount;
-    Inc(FGlyphCacheCount);
-  end
-  else
-  begin
-    slot := 0;
-    for i := 1 to FGlyphCacheCount - 1 do
-      if FGlyphCache[i].Tick < FGlyphCache[slot].Tick then slot := i;
-    FGlyphCache[slot].Bmp.Free;
-  end;
-  FGlyphCache[slot].Bmp := Result;
-  FGlyphCache[slot].Name := AName;
-  FGlyphCache[slot].Size := ASizePx;
-  FGlyphCache[slot].Color := AColor;
-  FGlyphCache[slot].Tick := FGlyphCacheTick;
+  Result := FGlyphCache.Find(AName, ASizePx, 0, AColor);
+  { Rendered before the cache is touched, so a render that raises leaves it as it was. }
+  if Result = nil then
+    Result := FGlyphCache.Add(FIconFont.RenderGlyph(AName, ASizePx, AColor), AName, ASizePx, 0,
+      AColor);
 end;
 
 procedure TTyVirtualImageList.SetCollection(AValue: TTyImageCollection);

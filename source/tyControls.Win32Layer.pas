@@ -29,6 +29,12 @@ unit tyControls.Win32Layer;
   THE WAY IN (TyWin32ReadUnderLayer). What a canvas holds, for text that is to be laid on it in
   ClearType, comes in through the same surface.
 
+  A PICTURE THAT IS KEPT (TTyWin32Picture, #681). A section for each picture in a cache is a GDI
+  object and a page of memory each, however small the picture, and a process gets ten thousand
+  objects in all. One made to be kept has its pixels in ordinary memory: BGRA reads it as any
+  bitmap, and TyWin32DrawLayer puts it on a canvas from there. Only for its Bitmap or Canvas --
+  a canvas TyWin32DrawLayer does not take, a printer's -- does it turn into a section.
+
   The whole unit is under LCLWin32: on every other widgetset it is empty. }
 
 interface
@@ -50,6 +56,18 @@ type
     { A clear layer. The other constructors, which BGRA uses for copies, make an ordinary
       bitmap of the instance. }
     constructor CreateLayer(AWidth, AHeight: Integer);
+  end;
+
+  TTyWin32Picture = class(TBGRABitmap)
+  private
+    FPlain: Boolean;      { the pixels are in ordinary memory, not in a section }
+  protected
+    procedure ReallocData; override;
+    procedure FreeData; override;
+    procedure RebuildBitmap; override;
+  public
+    { A copy of ASource's pixels. The other constructors make an ordinary bitmap. }
+    constructor CreateCopy(ASource: TBGRABitmap);
   end;
 
 { See the unit comment. The part APart of the layer, whose corner is at AX, AY of the canvas, is
@@ -248,6 +266,64 @@ begin
       PLayerBlock(FBlock)^.Section, 0);
     if DIB_SectionHandle = 0 then OutOfMemoryError;
     Inc(TyWin32LayerGdiObjectsMade);
+  end;
+  inherited RebuildBitmap;
+end;
+
+{ ---- a picture that is kept --------------------------------------------------------------- }
+
+constructor TTyWin32Picture.CreateCopy(ASource: TBGRABitmap);
+var
+  y: Integer;
+begin
+  FPlain := True;
+  inherited Create(ASource.Width, ASource.Height);
+  for y := 0 to Height - 1 do
+    Move(ASource.ScanLine[y]^, ScanLine[y]^, Width * SizeOf(TBGRAPixel));
+  InvalidateBitmap;
+end;
+
+procedure TTyWin32Picture.ReallocData;
+begin
+  if not FPlain then
+  begin
+    inherited ReallocData;
+    Exit;
+  end;
+  FreeData;
+  if (Width > 0) and (Height > 0) then
+    FDataByte := GetMem(PtrUInt(Width) * PtrUInt(Height) * SizeOf(TBGRAPixel));
+  InvalidateBitmap;
+end;
+
+procedure TTyWin32Picture.FreeData;
+begin
+  if not FPlain then
+  begin
+    inherited FreeData;
+    Exit;
+  end;
+  FreeBitmap;
+  if FDataByte <> nil then FreeMem(FDataByte);
+  FDataByte := nil;
+end;
+
+procedure TTyWin32Picture.RebuildBitmap;
+var
+  plain: PByte;
+begin
+  if FPlain and (FDataByte <> nil) then
+  begin
+    { GDI is to see the pixels: they move into a section, and it is an ordinary bitmap from here }
+    plain := FDataByte;
+    FDataByte := nil;
+    FPlain := False;
+    try
+      inherited ReallocData;
+      Move(plain^, FDataByte^, PtrUInt(Width) * PtrUInt(Height) * SizeOf(TBGRAPixel));
+    finally
+      FreeMem(plain);
+    end;
   end;
   inherited RebuildBitmap;
 end;
