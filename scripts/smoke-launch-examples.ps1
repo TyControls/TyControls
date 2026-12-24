@@ -128,10 +128,12 @@ public static class TySmokeDesk {
       IsWindowVisible(h) ? "" : " hidden", GetWindow(h, 4) != IntPtr.Zero ? " owned" : "");
   }
 
-  // A real window of the program: visible, top-level, of a usable size, and not a dialog box
-  // (#32770, which is what a modal error box is). Owned windows count: the LCL makes most
-  // main forms owned by its zero-sized application window, which is the only unowned one.
-  // Null when there is none yet.
+  // A real window of the program: visible, top-level, of a usable size, and of the class the
+  // LCL gives its forms. Asking for that class, not leaving out the ones known to be wrong,
+  // keeps out a modal error box (#32770) and what Windows itself adds to a program on a
+  // separate desktop, such as a visible 50x50 input indicator (#674).
+  // Owned windows count: the LCL makes most main forms owned by its zero-sized application
+  // window. Null when there is none yet.
   public static string MainWindow(IntPtr desk, int pid) {
     string found = null;
     EnumDesktopWindows(desk, delegate(IntPtr h, IntPtr l) {
@@ -139,7 +141,7 @@ public static class TySmokeDesk {
       if (p != pid || !IsWindowVisible(h)) return true;
       StringBuilder c = new StringBuilder(256); GetClassNameW(h, c, 256);
       RECT r; GetWindowRect(h, out r);
-      if (c.ToString() == "#32770" || r.R - r.L < 50 || r.B - r.T < 30) return true;
+      if (c.ToString() != "Window" || r.R - r.L < 50 || r.B - r.T < 30) return true;
       found = Describe(h); return false;
     }, IntPtr.Zero);
     return found;
