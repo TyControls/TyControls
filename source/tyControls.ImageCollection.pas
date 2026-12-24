@@ -75,6 +75,7 @@ unit tyControls.ImageCollection;
 interface
 
 uses
+  Generics.Collections,   { first: it has a TCollectionNotification of its own }
   Classes, SysUtils, Graphics, ImgList, LCLType, base64, LazMethodList,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Component, tyControls.IconFont, tyControls.PictureCache,
@@ -117,6 +118,27 @@ const
 type
   TTyImageCollection = class;
   TTyCustomImageCollection = class;
+  TTyImageItem = class;
+
+  { Internal: what a collection knows about one image NAME. It is made for the first item that
+    takes the name and lives as long as the collection, so an item can hold on to the one of its
+    own name, and going over the items compares no strings (#683). }
+  TTyImageName = class
+  private
+    FName: string;
+    { The ChangeStamp of the last mutation that could change what the name draws. ChangeStamp
+      alone cannot answer "is this baked slot still right?": adding a NEW image bumps it too, and
+      a list refilled every time that happened would be quadratic in the natural loop of adding an
+      image and then its name. }
+    FStamp: Cardinal;
+    { The names by FStamp, the newest first: what changed since a stamp is the start of it. }
+    FOlder, FNewer: TTyImageName;
+    { Of the names as SyncNames last found them. One that is not of the current pass has no item. }
+    FPass: Cardinal;
+    FIndex: Integer;                     // among the distinct names, by first appearance
+    FMasters: array of TTyImageItem;     // the items that carry it, in the collection's order
+    FMasterCount: Integer;
+  end;
 
   { ONE authored master: a name plus its pixels, held as a base64-encoded PNG.
     PngBase64 is the single source of truth — Master is decoded FROM it and
@@ -128,6 +150,7 @@ type
   TTyImageItem = class(TCollectionItem)
   private
     FImageName: string;
+    FNameInfo: TTyImageName;   // the owning collection's, for FImageName; nil: not looked up yet
     FPngBase64: string;
     FMaster: TBGRABitmap;   // owned; decoded from FPngBase64 on demand, nil until then
     FDecoded: Boolean;      // True once decoding has been ATTEMPTED (success or not)
@@ -143,6 +166,8 @@ type
     function GetDisplayName: string; override;
     { Moving a master can change which of two same-size masters a name picks. }
     procedure SetIndex(Value: Integer); override;
+    { Leaving a collection -- also by being freed -- is one change, heard when the item is out. }
+    procedure SetCollection(Value: TCollection); override;
   public
     constructor Create(ACollection: TCollection); override;
     destructor Destroy; override;
@@ -204,14 +229,17 @@ type
   TTyCustomImageCollection = class(TTyComponent)
   private
     FImages: TTyImageItems;   // THE store: every master, streamed to the .lfm
-    FNames: TStringList;      // distinct names in first-appearance order; lazy
+    { Every name an item ever had here, looked up byte by byte: case matters. }
+    FNameInfos: specialize TObjectDictionary<string, TTyImageName>;
+    FNewestName: TTyImageName;  // the start of the FStamp chain
+    FNames: array of TTyImageName;  // the distinct names in first-appearance order; lazy
+    FNameCount: Integer;
+    FNamesPass: Cardinal;     // counts the runs of SyncNames
+    { Bumped when SyncNames finds other names than before, unless new ones only came at the end:
+      while it stands, whoever copied the first names has nothing to compare. }
+    FNamesEpoch: Cardinal;
     FNamesStamp: Cardinal;    // the FChangeStamp FNames was built at
     FChangeStamp: Cardinal;   // bumped by every mutation; see Changed
-    { Per name, the FChangeStamp of the last mutation that could change what that name draws.
-      ChangeStamp alone cannot answer "is this baked slot still right?": adding a NEW image bumps
-      it too, and a list refilled every time that happened would be quadratic in the natural loop
-      of adding an image and then its name. Sorted, byte order; Objects hold the stamp. }
-    FNameStamps: TStringList;
     FCache: TTyPictureCache;    // the masters scaled, by name and size
     FCacheStamp: Cardinal;
     FCacheCapacity: Integer;
@@ -225,10 +253,15 @@ type
     { Tell the observers, unless inside a bracket or a load: then remember it. }
     procedure NotifyChange;
     procedure SetImages(AValue: TTyImageItems);
-    { Rebuild FNames from FImages when a mutation has staled it. }
+    { What is known of AName; made when it is new. AName is not ''. }
+    function NameInfo(const AName: string): TTyImageName;
+    { Rebuild FNames, and each name's masters, from FImages when a mutation has staled them. }
     procedure SyncNames;
-    { Delete every master carrying AName. Returns how many went. }
-    function RemoveMasters(const AName: string): Integer;
+    { AName with its masters as they are now, or nil when no item carries it. }
+    function FindName(const AName: string): TTyImageName;
+    { Delete the masters of AName, or with AEdge only those of that size. Returns the place in
+      Images of the name's first master, before that; -1 when the name is new. }
+    function RemoveMasters(const AName: string; AEdge: Integer = -1): Integer;
     { The master to scale for (AName, ASizePx): the SMALLEST authored master whose
       edge is still >= ASizePx, else the largest available. Borrowed; nil when the
       name has no usable master. See §MULTI-RESOLUTION. }
@@ -243,8 +276,6 @@ type
     procedure SetCacheCapacity(AValue: Integer);
     { Record a mutation that can change what AName draws. Bumps ChangeStamp as well. }
     procedure NameTouched(const AName: string);
-    { True when something may have changed what AName draws since ChangeStamp was AStamp. }
-    function NameChangedSince(const AName: string; AStamp: Cardinal): Boolean;
   protected
     { Invalidates the render cache (lazily, via ChangeStamp) and tells the observers (see
       AddHandlerOnChange). Call after any change to the stored masters; descendants
@@ -406,7 +437,17 @@ type
   private
     FCollection: TTyCustomImageCollection;
     FIconFont: TTyCustomIconFont;
-    FNames: TStrings;          // ordered image NAMES to expose (a TStringList)
+    FNames: TStrings;          // ordered image NAMES to expose (a TTyNameList, see the implementation)
+    { IndexOf's answers: for a name in ASCII its lower case -> the first index, made for all names
+      at the first question; for any other name the name itself, as it was asked for. Of the
+      names at FIndexEdits (TTyNameList.Edits). }
+    FIndexOf: specialize TDictionary<string, Integer>;
+    FIndexEdits: Cardinal;
+    { AutoFill, with FAutoKnown: FNames at FAutoEdits held the first names of the collection at
+      its FAutoEpoch (FNamesEpoch), so while neither has moved there is nothing but new names to
+      look at. }
+    FAutoKnown: Boolean;
+    FAutoEpoch, FAutoEdits: Cardinal;
     FBaseSize: Integer;        // the authoritative logical edge; Width mirrors it
     FMultiResolution: Boolean;
     { True while Refill runs, up to and including the EndUpdate that tells the consumers: a
@@ -445,6 +486,7 @@ type
       is freed: the slots then cannot be trusted and the next change rebuilds them. }
     FBakeValid: Boolean;
     FBakedNames: array of string;
+    FSlotOf: specialize TDictionary<string, Integer>;   // a name in FBakedNames -> its first slot
     FBakedStamp: Cardinal;        // the collection's ChangeStamp when the slots were baked
     FBakedFontVersion: Integer;   // the font's Version when the slots were baked
     { The widths registered with LCL, the base first and then each one that has been asked for,
@@ -505,6 +547,10 @@ type
       AColor: TTyColor): TBGRABitmap;
     { True when every baked slot is still what its name draws, and the names only grew at the end. }
     function BakedSlotsStillStand: Boolean;
+    { True when an image changed since the slots were baked whose name has one. }
+    function AChangeReachedASlot: Boolean;
+    { Bring FIndexOf up to date with the names. }
+    procedure IndexNames;
     { Render the names from AFrom on into new slots, at the base size. }
     procedure BakeSlots(AFrom: Integer);
     { Render the slots of the registered width AWidth that are still LCL's copies, stretched
@@ -769,6 +815,10 @@ type
     property DisabledSuffix;
   end;
 
+{ FOR THE TESTS: names looked up or compared to find an image by its name (#683). }
+var
+  TyImageNamesCompared: Int64 = 0;
+
 { Scale every pixel's alpha by AFactor/255. Exported because the ghosted draw is the
   library's one "unavailable" look and other painters should reach for the same one. }
 procedure TyFadeBitmapAlpha(ABmp: TBGRABitmap; AFactor: Byte);
@@ -948,26 +998,40 @@ constructor TTyImageItem.Create(ACollection: TCollection);
 begin
   inherited Create(ACollection);
   FImageName := '';
+  FNameInfo := nil;
   FPngBase64 := '';
   FMaster := nil;
   FDecoded := False;
 end;
 
 destructor TTyImageItem.Destroy;
+begin
+  { The inherited destructor takes the item out of its collection (SetCollection), and the
+    collection's observers hear of it when the item has left, not while it is still listed with
+    its master already freed (a list re-baking right then would draw from freed pixels). }
+  FreeAndNil(FMaster);
+  FDecoded := True;   // nothing to decode any more
+  inherited Destroy;
+end;
+
+procedure TTyImageItem.SetCollection(Value: TCollection);
 var
   coll: TTyCustomImageCollection;
 begin
-  { The inherited destructor takes the item out of its collection, and that is a change the
-    collection's observers hear -- after the item has left, not while it is still listed with
-    its master already freed (a list re-baking right then would draw from freed pixels). }
   coll := OwnerCollection;
-  if coll <> nil then coll.BeginUpdate;
+  if coll = nil then
+  begin
+    inherited SetCollection(Value);
+    Exit;
+  end;
+  coll.BeginUpdate;
   try
-    FreeAndNil(FMaster);
-    FDecoded := True;   // nothing to decode any more
-    inherited Destroy;
+    inherited SetCollection(Value);
+    { TCollection announces the item before it takes it off the list. Whatever was asked of the
+      collection in between still counted it, and must not be believed any longer. }
+    coll.Changed;
   finally
-    if coll <> nil then coll.EndUpdate;
+    coll.EndUpdate;
   end;
 end;
 
@@ -1062,6 +1126,7 @@ begin
   try
     NoteNameTouched(FImageName);   // the old name just lost a master
     FImageName := AValue;
+    FNameInfo := nil;
     NoteNameTouched(FImageName);
     Changed(False);   // -> TTyImageItems.Update -> the owner's Changed
   finally
@@ -1102,6 +1167,7 @@ begin
     try
       NoteNameTouched(FImageName);
       FImageName := TTyImageItem(ASource).FImageName;
+      FNameInfo := nil;
       // Copy the PAYLOAD, not the decoded bitmap: two items must never share one
       // TBGRABitmap, and the payload is the source of truth anyway.
       FPngBase64 := TTyImageItem(ASource).FPngBase64;
@@ -1167,6 +1233,8 @@ begin
   { TCollection.Delete announces cnDeleting and then frees the item, whose destructor announces
     cnExtracting; that second one is heard once the item is gone, so it is the one that counts. }
   if AAction = cnDeleting then Exit;
+  { Coming from another collection, it knows its name by that one's record. }
+  if AAction = cnAdded then TTyImageItem(AItem).FNameInfo := nil;
   if FOwner <> nil then
     FOwner.NameTouched(TTyImageItem(AItem).ImageName);   // add / delete / extract all stale the name index and cache
 end;
@@ -1184,14 +1252,8 @@ constructor TTyCustomImageCollection.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FImages := TTyImageItems.Create(Self);
-  FNames := TStringList.Create;
-  FNames.CaseSensitive := True;  // names are case-sensitive keys (per the contract)
-  FNames.UseLocale := False;     // the same name is the same bytes (#662)
+  FNameInfos := specialize TObjectDictionary<string, TTyImageName>.Create([doOwnsValues]);
   FNamesStamp := FChangeStamp;   // both start empty, so the snapshot starts valid
-  FNameStamps := TStringList.Create;
-  FNameStamps.CaseSensitive := True;   // must precede Sorted: it selects the compare
-  FNameStamps.UseLocale := False;      // a lookup, not a display order
-  FNameStamps.Sorted := True;
 
   FCache := TTyPictureCache.Create(TyImageCacheDefaultCapacity, TyPictureCacheBytes);
   FCacheCapacity := TyImageCacheDefaultCapacity;
@@ -1209,14 +1271,26 @@ begin
   // otherwise call Changed on a half-destroyed component.
   FImages.FOwner := nil;
   FImages.Free;   // frees every item -> every decoded master
-  FNames.Free;
-  FNameStamps.Free;
+  FNameInfos.Free;
   inherited Destroy;
+end;
+
+function TTyCustomImageCollection.NameInfo(const AName: string): TTyImageName;
+begin
+  Inc(TyImageNamesCompared);
+  if FNameInfos.TryGetValue(AName, Result) then Exit;
+  Result := TTyImageName.Create;
+  Result.FName := AName;
+  Result.FStamp := FChangeStamp;
+  Result.FOlder := FNewestName;
+  if FNewestName <> nil then FNewestName.FNewer := Result;
+  FNewestName := Result;
+  FNameInfos.Add(AName, Result);
 end;
 
 procedure TTyCustomImageCollection.NameTouched(const AName: string);
 var
-  i: Integer;
+  info: TTyImageName;
 begin
   { Bracketed: Changed would otherwise tell the observers BEFORE the name's stamp below is
     written, and a list asking "did a name I baked change?" right then would answer no and keep
@@ -1225,10 +1299,17 @@ begin
   try
     Changed;
     if AName = '' then Exit;   // an item not named yet: nothing can have baked it
-    if FNameStamps.Find(AName, i) then
-      FNameStamps.Objects[i] := TObject(PtrUInt(FChangeStamp))
-    else
-      FNameStamps.AddObject(AName, TObject(PtrUInt(FChangeStamp)));
+    info := NameInfo(AName);
+    info.FStamp := FChangeStamp;
+    if info <> FNewestName then
+    begin
+      info.FNewer.FOlder := info.FOlder;
+      if info.FOlder <> nil then info.FOlder.FNewer := info.FNewer;
+      info.FOlder := FNewestName;
+      info.FNewer := nil;
+      FNewestName.FNewer := info;
+      FNewestName := info;
+    end;
   finally
     EndUpdate;
   end;
@@ -1280,14 +1361,6 @@ procedure TTyCustomImageCollection.Notification(AComponent: TComponent; Operatio
 begin
   inherited Notification(AComponent, Operation);
   if Operation = opRemove then RemoveAllHandlersOfObject(AComponent);
-end;
-
-function TTyCustomImageCollection.NameChangedSince(const AName: string; AStamp: Cardinal): Boolean;
-var
-  i: Integer;
-begin
-  Result := FNameStamps.Find(AName, i)
-    and (Cardinal(PtrUInt(FNameStamps.Objects[i])) > AStamp);
 end;
 
 procedure TTyCustomImageCollection.Changed;
@@ -1349,35 +1422,69 @@ end;
 
 procedure TTyCustomImageCollection.SyncNames;
 var
-  i: Integer;
-  nm: string;
+  i, n: Integer;
+  it: TTyImageItem;
+  info: TTyImageName;
+  otherNames: Boolean;
 begin
   if FNamesStamp = FChangeStamp then Exit;
-  FNames.Clear;
+  { Over all the items at the first question after any change, whichever change it was: the order
+    of the items is the order of the names, and an item can change places without a word
+    (TCollection.Exchange). It is a walk over pointers -- a name is looked up once, by its first
+    question after it was given. }
+  Inc(FNamesPass);
+  n := 0;
+  otherNames := False;
   for i := 0 to FImages.Count - 1 do
   begin
-    nm := FImages[i].ImageName;
+    it := FImages[i];
     // Skip unnamed masters (a freshly-added OI row before it is filled in) and
     // fold a name's several resolutions into ONE entry: Count counts images.
-    if (nm <> '') and (FNames.IndexOf(nm) < 0) then
-      FNames.Add(nm);
+    if it.FImageName = '' then Continue;
+    if it.FNameInfo = nil then it.FNameInfo := NameInfo(it.FImageName);
+    info := it.FNameInfo;
+    if info.FPass <> FNamesPass then
+    begin
+      info.FPass := FNamesPass;
+      info.FIndex := n;
+      info.FMasterCount := 0;
+      if n = Length(FNames) then SetLength(FNames, n * 2 + 16);
+      if (n < FNameCount) and (FNames[n] <> info) then otherNames := True;
+      FNames[n] := info;
+      Inc(n);
+    end;
+    if info.FMasterCount = Length(info.FMasters) then
+      SetLength(info.FMasters, info.FMasterCount * 2 + 1);
+    info.FMasters[info.FMasterCount] := it;
+    Inc(info.FMasterCount);
   end;
+  if otherNames or (n < FNameCount) then Inc(FNamesEpoch);
+  FNameCount := n;
   FNamesStamp := FChangeStamp;
 end;
 
-function TTyCustomImageCollection.RemoveMasters(const AName: string): Integer;
+function TTyCustomImageCollection.FindName(const AName: string): TTyImageName;
+begin
+  SyncNames;
+  Inc(TyImageNamesCompared);
+  if not FNameInfos.TryGetValue(AName, Result) or (Result.FPass <> FNamesPass) then
+    Result := nil;
+end;
+
+function TTyCustomImageCollection.RemoveMasters(const AName: string; AEdge: Integer): Integer;
 var
+  info: TTyImageName;
+  masters: array of TTyImageItem;
   i: Integer;
 begin
-  Result := 0;
-  // Backwards: deleting shifts every later index down, and a forward loop would
-  // step over the item that slid into the hole.
-  for i := FImages.Count - 1 downto 0 do
-    if FImages[i].ImageName = AName then
-    begin
-      FImages.Delete(i);
-      Inc(Result);
-    end;
+  info := FindName(AName);
+  if info = nil then Exit(-1);
+  Result := info.FMasters[0].Index;
+  { A copy: the first one to go makes the name's own list out of date. }
+  masters := Copy(info.FMasters, 0, info.FMasterCount);
+  for i := High(masters) downto 0 do
+    if (AEdge < 0) or (masters[i].MasterSize = AEdge) then
+      FImages.Delete(masters[i].Index);
 end;
 
 { Where a new master of AName goes: the place of the name's first master, so that a REPLACED
@@ -1393,13 +1500,6 @@ begin
     Result := AItems.Add;
 end;
 
-function FirstMasterOf(AItems: TTyImageItems; const AName: string): Integer;
-begin
-  for Result := 0 to AItems.Count - 1 do
-    if AItems[Result].ImageName = AName then Exit;
-  Result := -1;
-end;
-
 procedure TTyCustomImageCollection.AddBitmap(const AName: string; ABmp: TBGRABitmap);
 var
   it: TTyImageItem;
@@ -1408,8 +1508,9 @@ begin
   if (AName = '') or (ABmp = nil) then Exit;
   BeginUpdate;   // observers hear the replaced image, not "gone", "unnamed", "blank"
   try
-    at := FirstMasterOf(FImages, AName);   // nothing before it has this name, so it stays put
-    RemoveMasters(AName);   // replace the NAME, not just one resolution
+    { Replace the NAME, not just one resolution. Nothing before its first master has this name,
+      so that place stays put. }
+    at := RemoveMasters(AName);
     it := NewMasterAt(FImages, at);
     it.ImageName := AName;
     it.SetBitmap(ABmp);     // encodes a PNG copy; the caller keeps theirs
@@ -1421,23 +1522,20 @@ end;
 
 procedure TTyCustomImageCollection.AddMasterBitmap(const AName: string; ABmp: TBGRABitmap);
 var
-  i, edge, at: Integer;
+  edge, at: Integer;
   it: TTyImageItem;
 begin
   if (AName = '') or (ABmp = nil) then Exit;
   if ABmp.Width >= ABmp.Height then edge := ABmp.Width else edge := ABmp.Height;
   BeginUpdate;
   try
-    at := FirstMasterOf(FImages, AName);
     // A same-size master would be unreachable — the pick compares sizes — so replace
     // it rather than leaving a second copy nothing can ever choose.
-    for i := FImages.Count - 1 downto 0 do
-      if (FImages[i].ImageName = AName) and (FImages[i].MasterSize = edge) then
-        FImages.Delete(i);
+    at := RemoveMasters(AName, edge);
     { The name keeps its place (see NewMasterAt): a master of another size still standing holds
       it, and the new one goes at the end as before; when the replaced one was its only master,
       the new one takes that master's place. A NEW name goes at the end. }
-    if FirstMasterOf(FImages, AName) >= 0 then at := -1;
+    if FindName(AName) <> nil then at := -1;
     it := NewMasterAt(FImages, at);
     it.ImageName := AName;
     it.SetBitmap(ABmp);
@@ -1448,28 +1546,27 @@ end;
 
 function TTyCustomImageCollection.MasterCount(const AName: string): Integer;
 var
-  i: Integer;
+  info: TTyImageName;
 begin
-  Result := 0;
-  if AName = '' then Exit;
-  for i := 0 to FImages.Count - 1 do
-    if FImages[i].ImageName = AName then
-      Inc(Result);
+  info := FindName(AName);
+  if info = nil then Result := 0 else Result := info.FMasterCount;
 end;
 
 function TTyCustomImageCollection.PickMaster(const AName: string; ASizePx: Integer): TBGRABitmap;
 var
   i, edge, bestFitEdge, largestEdge: Integer;
   m, bestFit, largest: TBGRABitmap;
+  info: TTyImageName;
 begin
+  info := FindName(AName);
+  if info = nil then Exit(nil);
   bestFit := nil; bestFitEdge := 0;
   largest := nil; largestEdge := 0;
-  for i := 0 to FImages.Count - 1 do
+  for i := 0 to info.FMasterCount - 1 do
   begin
-    if FImages[i].ImageName <> AName then Continue;
-    m := FImages[i].Master;          // decodes on demand; nil when empty / corrupt
+    m := info.FMasters[i].Master;    // decodes on demand; nil when empty / corrupt
     if m = nil then Continue;
-    edge := FImages[i].MasterSize;
+    edge := info.FMasters[i].MasterSize;
     if edge <= 0 then Continue;
     // The smallest master that still covers the request: downscaling keeps detail,
     // upscaling invents it. Ties keep the first, which is authoring order.
@@ -1529,22 +1626,24 @@ end;
 function TTyCustomImageCollection.Count: Integer;
 begin
   SyncNames;
-  Result := FNames.Count;
+  Result := FNameCount;
 end;
 
 function TTyCustomImageCollection.NameOf(AIndex: Integer): string;
 begin
   SyncNames;
-  if (AIndex >= 0) and (AIndex < FNames.Count) then
-    Result := FNames[AIndex]
+  if (AIndex >= 0) and (AIndex < FNameCount) then
+    Result := FNames[AIndex].FName
   else
     Result := '';
 end;
 
 function TTyCustomImageCollection.IndexOf(const AName: string): Integer;
+var
+  info: TTyImageName;
 begin
-  SyncNames;
-  Result := FNames.IndexOf(AName);
+  info := FindName(AName);
+  if info = nil then Result := -1 else Result := info.FIndex;
 end;
 
 function TTyCustomImageCollection.Contains(const AName: string): Boolean;
@@ -1593,13 +1692,12 @@ end;
 
 function TTyCustomImageCollection.GetCachedBitmap(const AName: string; ASizePx: Integer): TBGRABitmap;
 begin
-  Result := nil;
   if ASizePx < 1 then ASizePx := 1;
   SyncCache;                                // drop renders staled by a mutation
-  if IndexOf(AName) < 0 then Exit;          // unknown name -> nothing to draw
   Result := FCache.Find(AName, ASizePx);
-  if Result = nil then
-    Result := FCache.Add(RenderMaster(AName, ASizePx), AName, ASizePx);
+  if Result <> nil then Exit;
+  if FindName(AName) = nil then Exit;       // unknown name -> nothing to draw
+  Result := FCache.Add(RenderMaster(AName, ASizePx), AName, ASizePx);
 end;
 
 function TTyCustomImageCollection.GetBitmap(const AName: string; ASizePx: Integer): TBGRABitmap;
@@ -1616,6 +1714,91 @@ begin
 end;
 
 { ---- TTyCustomVirtualImageList ---- }
+
+type
+  { The list's Names, which know what was done to them, inside a BeginUpdate too (OnChange is
+    silent there). }
+  TTyNameList = class(TStringList)
+  private
+    FEdits: Cardinal;
+    FKept: Integer;
+    FFrom: Integer;     { where the edit being made begins }
+  protected
+    procedure Changed; override;
+    procedure SetUpdateState(Updating: Boolean); override;
+    procedure InsertItem(Index: Integer; const S: string; O: TObject); override;
+    procedure Put(Index: Integer; const S: string); override;
+  public
+    constructor Create;
+    procedure Delete(Index: Integer); override;
+    { One more with every edit, and with the end of a BeginUpdate. }
+    property Edits: Cardinal read FEdits;
+    { The names before this one have not been touched since it was last set: so an added name does
+      not mean comparing all the others. }
+    property Kept: Integer read FKept write FKept;
+  end;
+
+const
+  cAnywhere = -1;       { an edit that does not say where: a sort, an exchange, a Clear }
+  cNowhere = MaxInt;    { no edit: the end of a BeginUpdate }
+
+constructor TTyNameList.Create;
+begin
+  inherited Create;
+  FFrom := cAnywhere;
+end;
+
+procedure TTyNameList.Changed;
+var
+  from: Integer;
+begin
+  from := FFrom;
+  FFrom := cAnywhere;   { a handler called below may edit the names again }
+  Inc(FEdits);
+  if from < FKept then
+    if from < 0 then FKept := 0 else FKept := from;
+  inherited Changed;
+end;
+
+procedure TTyNameList.SetUpdateState(Updating: Boolean);
+begin
+  if not Updating then FFrom := cNowhere;
+  try
+    inherited SetUpdateState(Updating);
+  finally
+    FFrom := cAnywhere;
+  end;
+end;
+
+procedure TTyNameList.InsertItem(Index: Integer; const S: string; O: TObject);
+begin
+  FFrom := Index;
+  try
+    inherited InsertItem(Index, S, O);
+  finally
+    FFrom := cAnywhere;
+  end;
+end;
+
+procedure TTyNameList.Put(Index: Integer; const S: string);
+begin
+  FFrom := Index;
+  try
+    inherited Put(Index, S);
+  finally
+    FFrom := cAnywhere;
+  end;
+end;
+
+procedure TTyNameList.Delete(Index: Integer);
+begin
+  FFrom := Index;
+  try
+    inherited Delete(Index);
+  finally
+    FFrom := cAnywhere;
+  end;
+end;
 
 procedure TTyCustomVirtualImageList.AddHandlerOnChange(const AHandler: TNotifyEvent;
   AsFirst: Boolean);
@@ -1678,22 +1861,45 @@ begin
   if (Width <> FBaseSize) or (Height <> FBaseSize) then Exit;
   if Count <> Length(FBakedNames) then Exit;
   if (FIconFont <> nil) and (FIconFont.ChangeStamp <> FBakedFontVersion) then Exit;
-  for i := 0 to High(FBakedNames) do
+  for i := TTyNameList(FNames).Kept to High(FBakedNames) do
+  begin
+    Inc(TyImageNamesCompared);
     if FNames[i] <> FBakedNames[i] then Exit;
-  { Per name, not "the collection changed": see FNameStamps. }
-  if (FCollection <> nil) and (FCollection.ChangeStamp <> FBakedStamp) then
-    for i := 0 to High(FBakedNames) do
-      if FCollection.NameChangedSince(FBakedNames[i], FBakedStamp) then Exit;
+  end;
+  { Per name, not "the collection changed": see TTyImageName. }
+  if (FCollection <> nil) and (FCollection.ChangeStamp <> FBakedStamp)
+     and AChangeReachedASlot then Exit;
   Result := True;
+end;
+
+function TTyCustomVirtualImageList.AChangeReachedASlot: Boolean;
+var
+  info: TTyImageName;
+begin
+  { From the names that changed, which are one or two, and not from the slots, which may be
+    thousands. }
+  info := FCollection.FNewestName;
+  while (info <> nil) and (info.FStamp > FBakedStamp) do
+  begin
+    Inc(TyImageNamesCompared);
+    if FSlotOf.ContainsKey(info.FName) then Exit(True);
+    info := info.FOlder;
+  end;
+  Result := False;
 end;
 
 procedure TTyCustomVirtualImageList.NoteBaked(AFrom: Integer);
 var
   i: Integer;
 begin
+  if AFrom = 0 then FSlotOf.Clear;
   SetLength(FBakedNames, FNames.Count);
   for i := AFrom to FNames.Count - 1 do
+  begin
     FBakedNames[i] := FNames[i];
+    FSlotOf.TryAdd(FBakedNames[i], i);
+  end;
+  TTyNameList(FNames).Kept := FNames.Count;
   if FCollection <> nil then FBakedStamp := FCollection.ChangeStamp;
   if FIconFont <> nil then FBakedFontVersion := FIconFont.ChangeStamp;
   FBakeValid := True;
@@ -1703,8 +1909,10 @@ constructor TTyCustomVirtualImageList.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FGlyphCache := TTyPictureCache.Create(TyGlyphCacheCapacity, TyPictureCacheBytes);
-  FNames := TStringList.Create;
+  FNames := TTyNameList.Create;
   TStringList(FNames).OnChange := @NamesChanged;
+  FIndexOf := specialize TDictionary<string, Integer>.Create;
+  FSlotOf := specialize TDictionary<string, Integer>.Create;
   FBaseSize := 16;
   FMultiResolution := True;
   { Lets LCL pick a registered resolution per monitor instead of stretching the base one. }
@@ -1726,6 +1934,8 @@ begin
   DropGlyphCache;
   TStringList(FNames).OnChange := nil;   { must not fire into a half-freed component }
   FNames.Free;
+  FIndexOf.Free;
+  FSlotOf.Free;
   { Nil, not just freed: the owner's broadcast reaches this list's own Notification during the
     inherited destructor, and that takes a dying watcher's methods off FChangeHandlers. }
   FreeAndNil(FChangeHandlers);
@@ -1820,6 +2030,7 @@ begin
   end;
   { Tinted images of the old collection; two collections' stamps can coincide. }
   DropGlyphCache;
+  FAutoKnown := False;   { and so can their epochs }
   if not (csLoading in ComponentState) then
   begin
     { Quiet: the Refill below rebuilds everything once. }
@@ -1871,37 +2082,57 @@ end;
 
 function TTyCustomVirtualImageList.SyncAutoFill: Boolean;
 var
-  fresh: TStringList;
-  i, n: Integer;
+  mine: TTyNameList;
+  i, n, same: Integer;
+  epoch: Cardinal;
 begin
   Result := False;
   if not FAutoFill then Exit;
-  fresh := TStringList.Create;
-  try
-    if FCollection <> nil then
-    begin
-      n := FCollection.Count;
-      for i := 0 to n - 1 do
-        fresh.Add(FCollection.NameOf(i));
-    end;
-    { Compared first, so a change that leaves the names as they were (new pixels under an old
-      name) is not also a change of Names. }
-    if fresh.Count = FNames.Count then
-    begin
-      i := 0;
-      while (i < fresh.Count) and (fresh[i] = FNames[i]) do Inc(i);
-      if i = fresh.Count then Exit;
-    end;
-    FSyncingNames := True;
-    try
-      FNames.Assign(fresh);
-    finally
-      FSyncingNames := False;
-    end;
-    Result := True;
-  finally
-    fresh.Free;
+  mine := TTyNameList(FNames);
+  n := 0;
+  epoch := 0;
+  if FCollection <> nil then
+  begin
+    n := FCollection.Count;   // brings FNamesEpoch up to date
+    epoch := FCollection.FNamesEpoch;
   end;
+  { Compared first, so a change that leaves the names as they were (new pixels under an old
+    name) is not also a change of Names -- unless they are known to be the same: an image added
+    at the end is one name to add, however many there are. }
+  same := 0;
+  if FAutoKnown and (epoch = FAutoEpoch) and (mine.Edits = FAutoEdits) then
+    same := mine.Count
+  else
+    while (same < n) and (same < mine.Count) do
+    begin
+      Inc(TyImageNamesCompared);
+      if FCollection.FNames[same].FName <> mine[same] then Break;
+      Inc(same);
+    end;
+  FAutoKnown := FCollection <> nil;
+  FAutoEpoch := epoch;
+  FAutoEdits := mine.Edits;
+  if (same = n) and (same = mine.Count) then Exit;
+  FSyncingNames := True;
+  try
+    mine.BeginUpdate;
+    try
+      if same < mine.Count then
+      begin
+        mine.Clear;
+        same := 0;
+      end;
+      for i := same to n - 1 do mine.Add(FCollection.FNames[i].FName);
+      { Before the EndUpdate, which tells everybody: what a handler does to the names counts from
+        here. The end of the bracket is one edit more. }
+      FAutoEdits := mine.Edits + 1;
+    finally
+      mine.EndUpdate;
+    end;
+  finally
+    FSyncingNames := False;
+  end;
+  Result := True;
 end;
 
 procedure TTyCustomVirtualImageList.SetAutoFill(AValue: Boolean);
@@ -2011,6 +2242,7 @@ begin
       has already dropped its change list; RemoveHandlerOnChange is a no-op then.) }
     FCollection.RemoveHandlerOnChange(@SourceChanged);
     FCollection := nil;
+    FAutoKnown := False;
     FBakeValid := False;   // the slots show a source that no longer exists
     DropGlyphCache;        // tinted images of it
     { An AutoFill list follows its collection into having no names, and its slots go with them,
@@ -2385,19 +2617,64 @@ begin
     Result := '';
 end;
 
-function TTyCustomVirtualImageList.IndexOf(const AName: string): Integer;
+const
+  cAnswersKept = 1000;
+
+{ AName with its ASCII letters in lower case, and whether it is ASCII all through. The very same
+  string when there is nothing to change. }
+function AsciiLower(const AName: string; out AIsAscii: Boolean): string;
 var
   i: Integer;
+  upper: Boolean;
 begin
-  { A control asks for its icon by name at every paint. TStringList.IndexOf puts each name before
-    it through the locale (#662); for a name in ASCII, as nearly all of them are, CompareText
-    finds the same one. }
-  i := Length(AName);
-  while (i > 0) and (AName[i] < #128) do Dec(i);
-  if i > 0 then Exit(FNames.IndexOf(AName));
+  AIsAscii := True;
+  upper := False;
+  for i := 1 to Length(AName) do
+    case AName[i] of
+      'A'..'Z': upper := True;
+      #128..#255: AIsAscii := False;
+    end;
+  if upper then Result := LowerCase(AName) else Result := AName;
+end;
+
+procedure TTyCustomVirtualImageList.IndexNames;
+var
+  i: Integer;
+  key: string;
+  ascii: Boolean;
+begin
+  if FIndexEdits = TTyNameList(FNames).Edits then Exit;
+  FIndexOf.Clear;
   for i := 0 to FNames.Count - 1 do
-    if CompareText(FNames[i], AName) = 0 then Exit(i);
-  Result := -1;
+  begin
+    key := AsciiLower(FNames[i], ascii);
+    if ascii then FIndexOf.TryAdd(key, i);   // the first of several stays
+  end;
+  FIndexEdits := TTyNameList(FNames).Edits;
+end;
+
+function TTyCustomVirtualImageList.IndexOf(const AName: string): Integer;
+var
+  key: string;
+  ascii: Boolean;
+begin
+  { A control asks for its icon by name at every paint, so the answers are kept until the names
+    change.
+
+    A name in ASCII, as nearly all of them are, is the first one that is the same but for the case
+    of its letters: CompareText's answer, looked up. For any other the rule is
+    TStringList.IndexOf's, which puts each name through the locale (#662). No table answers for
+    that, so such a name is searched for as before, once. }
+  IndexNames;
+  key := AsciiLower(AName, ascii);
+  if not ascii then key := AName;
+  Inc(TyImageNamesCompared);
+  if FIndexOf.TryGetValue(key, Result) then Exit;
+  if ascii then Exit(-1);
+  Inc(TyImageNamesCompared, FNames.Count);
+  Result := FNames.IndexOf(AName);
+  { An application may ask for any number of names that are not there. }
+  if FIndexOf.Count < FNames.Count * 2 + cAnswersKept then FIndexOf.Add(key, Result);
 end;
 
 function TTyCustomVirtualImageList.RenderIndex(AIndex, ASizePx: Integer;
