@@ -298,6 +298,7 @@ uses
   test.imagecollection.streaming,
   test.imagecollection.names,
   test.imagecollection.files,
+  test.imagecollection.memory,
   test.picturecache,
   test.glyphbuttons,
   test.glyphbuttons.imagelist,

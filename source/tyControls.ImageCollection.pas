@@ -108,6 +108,11 @@ const
     TyPictureCacheBytes for one collection. }
   TyImageCacheDefaultCapacity = TyPictureCacheCount;
 
+  { How much of the decoded masters a collection keeps (#686). A picture is shown at the size
+    it is shown at, which is what the render cache holds; the original is wanted again only for
+    another size. This much is a thousand icons, or thirty pictures of 256 pixels. }
+  TyImageOriginalsBytes = 8 * 1024 * 1024;
+
   { How many rendered icon-font glyphs a TTyVirtualImageList keeps, each one (name, size,
     colour), as long as they take no more than TyPictureCacheBytes. Past either the least
     recently used goes, and is rendered again when next asked for. }
@@ -150,17 +155,28 @@ type
     byte-for-byte what a save would write. (Seeding the decoded bitmap straight
     from the caller's TBGRABitmap would be faster and would let in-memory and
     post-load pixels drift apart if the codec were ever not an identity; one
-    source of truth costs an encode+decode per Add, which is not a hot path.) }
+    source of truth costs an encode+decode per Add, which is not a hot path.)
+
+    The collection does not draw from Master. Decoded, a picture takes several
+    times its PNG -- 256 pixels square a quarter of a megabyte -- so it decodes for
+    itself and keeps only what it decoded last (OriginalOf, #686). }
   TTyImageItem = class(TCollectionItem)
   private
     FImageName: string;
     FNameInfo: TTyImageName;   // the owning collection's, for FImageName; nil: not looked up yet
     FPngBase64: string;
-    FMaster: TBGRABitmap;   // owned; decoded from FPngBase64 on demand, nil until then
-    FDecoded: Boolean;      // True once decoding has been ATTEMPTED (success or not)
+    FMaster: TBGRABitmap;   // owned; decoded from FPngBase64 for a reader of Master, else nil
+    FTried, FDecodes: Boolean;   // whether FPngBase64 decodes, once it was tried
+    FMeasured: Boolean;     // FWidth and FHeight are known
+    FWidth, FHeight: Integer;
     procedure SetImageName(const AValue: string);
     procedure SetPngBase64(const AValue: string);
+    { The payload is another one: what is known of the old one goes. }
     procedure DropDecoded;
+    { The payload as a new bitmap, the caller's; nil when it is empty or damaged. Notes which. }
+    function Decode: TBGRABitmap;
+    { Find out the picture's size: from the PNG's header when there is one, else by decoding. }
+    procedure Measure;
     function GetMaster: TBGRABitmap;
     { Tell the owning collection that what AName draws may have changed. }
     procedure NoteNameTouched(const AName: string);
@@ -186,7 +202,8 @@ type
 
     { The decoded master — a BORROWED reference owned by this item. nil when the
       payload is empty OR could not be decoded. Do not free it; it dies with the
-      item or when PngBase64 is reassigned. }
+      item or when PngBase64 is reassigned. Reading it decodes the picture and keeps
+      it that long, so to list many images ask for their size and IsDecodable. }
     property Master: TBGRABitmap read GetMaster;
 
     { A pure query: True when PngBase64 is non-empty AND decodes to a usable bitmap.
@@ -197,8 +214,13 @@ type
       cannot be used for this: it returns nil in both cases. Decodes on first call. }
     function IsDecodable: Boolean;
 
-    { Master's edge in pixels — Max(Width, Height), which is what the resolution
-      pick compares. 0 when there is no usable master. }
+    { The master's size in pixels, 0 when there is no usable master. A PNG says it in its
+      first bytes, so asking does not decode it -- and so a payload damaged further on has a
+      size until something tried to decode it (IsDecodable does). }
+    function MasterWidth: Integer;
+    function MasterHeight: Integer;
+    { The master's edge — Max(MasterWidth, MasterHeight), which is what the resolution
+      pick compares. }
     function MasterSize: Integer;
   published
     { The image key. NOT unique: several items may share a name, one per authored
@@ -249,6 +271,7 @@ type
     FChangeStamp: Cardinal;   // bumped by every mutation; see Changed
     FCache: TTyPictureCache;    // the masters scaled, by name and size
     FCacheCapacity: Integer;
+    FOriginals: TTyPictureCache;   // masters decoded lately, by item (OriginalOf)
     FNamedChange: Boolean;    // the next Changed is about names NameTouched has been told of
     { Observers (a TTyVirtualImageList over this collection). ChangeStamp alone made every
       consumer poll, so a list filled before an image was added or re-drawn kept showing the
@@ -272,9 +295,15 @@ type
       Images of the name's first master, before that; -1 when the name is new. }
     function RemoveMasters(const AName: string; AEdge: Integer = -1): Integer;
     { The master to scale for (AName, ASizePx): the SMALLEST authored master whose
-      edge is still >= ASizePx, else the largest available. Borrowed; nil when the
-      name has no usable master. See §MULTI-RESOLUTION. }
-    function PickMaster(const AName: string; ASizePx: Integer): TBGRABitmap;
+      edge is still >= ASizePx, else the largest available. nil when the name has no
+      usable master; what is returned decodes. See §MULTI-RESOLUTION. }
+    function PickMaster(const AName: string; ASizePx: Integer): TTyImageItem;
+    { AItem's picture decoded, or nil when it is empty or damaged. BORROWED, until the next
+      call: the ones used last are kept, up to TyImageOriginalsBytes, the others decoded
+      again. }
+    function OriginalOf(AItem: TTyImageItem): TBGRABitmap;
+    { AItem's payload is another one, or AItem leaves. }
+    procedure DropOriginal(AItem: TTyImageItem);
     { Scale the picked master for AName into an ASizePx square. Caller owns the
       result. Assumes ASizePx >= 1. }
     function RenderMaster(const AName: string; ASizePx: Integer): TBGRABitmap;
@@ -393,6 +422,9 @@ type
       GetCachedBitmap it does NOT count as a use, so it cannot disturb the LRU
       order. Diagnostics / tests. }
     function IsCached(const AName: string; ASizePx: Integer): Boolean;
+
+    { The memory of the decoded masters kept for the next render. Diagnostics / tests. }
+    function OriginalsBytes: Int64;
 
     { Bumped on every mutation (AddBitmap / AddPicture / Clear). Consumers that
       cache anything derived from this collection can compare it to detect staleness.
@@ -868,9 +900,11 @@ type
     property DisabledSuffix;
   end;
 
-{ FOR THE TESTS: names looked up or compared to find an image by its name (#683). }
+{ FOR THE TESTS: names looked up or compared to find an image by its name (#683), and payloads
+  decoded (#686). }
 var
   TyImageNamesCompared: Int64 = 0;
+  TyImagePayloadsDecoded: Integer = 0;
 
 { Scale every pixel's alpha by AFactor/255. Exported because the ghosted draw is the
   library's one "unavailable" look and other painters should reach for the same one. }
@@ -1072,7 +1106,7 @@ begin
   FNameInfo := nil;
   FPngBase64 := '';
   FMaster := nil;
-  FDecoded := False;
+  FTried := False;
 end;
 
 destructor TTyImageItem.Destroy;
@@ -1081,7 +1115,8 @@ begin
     collection's observers hear of it when the item has left, not while it is still listed with
     its master already freed (a list re-baking right then would draw from freed pixels). }
   FreeAndNil(FMaster);
-  FDecoded := True;   // nothing to decode any more
+  FTried := True;      // nothing to decode any more
+  FDecodes := False;
   inherited Destroy;
 end;
 
@@ -1097,6 +1132,7 @@ begin
   end;
   coll.BeginUpdate;
   try
+    coll.DropOriginal(Self);
     inherited SetCollection(Value);
     { TCollection announces the item before it takes it off the list. Whatever was asked of the
       collection in between still counted it, and must not be believed any longer. }
@@ -1107,38 +1143,78 @@ begin
 end;
 
 procedure TTyImageItem.DropDecoded;
+var
+  coll: TTyCustomImageCollection;
 begin
   FreeAndNil(FMaster);
-  FDecoded := False;
+  FTried := False;
+  FMeasured := False;
+  coll := OwnerCollection;
+  if coll <> nil then coll.DropOriginal(Self);
+end;
+
+function TTyImageItem.Decode: TBGRABitmap;
+begin
+  // A corrupt payload is tried once; it must not be decoded again on every paint.
+  if FTried and not FDecodes then Exit(nil);
+  Result := TyPngBase64ToBitmap(FPngBase64);
+  if FPngBase64 <> '' then Inc(TyImagePayloadsDecoded);
+  FTried := True;
+  FDecodes := Result <> nil;
+  FMeasured := True;
+  FWidth := 0;
+  FHeight := 0;
+  if not FDecodes then Exit;
+  FWidth := Result.Width;
+  FHeight := Result.Height;
 end;
 
 function TTyImageItem.GetMaster: TBGRABitmap;
 begin
-  if not FDecoded then
+  if FMaster = nil then
   begin
-    // Decode once per payload, success or failure; a corrupt payload must not be
-    // re-decoded on every paint.
-    FMaster := TyPngBase64ToBitmap(FPngBase64);
-    FDecoded := True;
+    FMaster := Decode;
+    { One of them is enough. }
+    if (FMaster <> nil) and (OwnerCollection <> nil) then OwnerCollection.DropOriginal(Self);
   end;
   Result := FMaster;
 end;
 
 function TTyImageItem.IsDecodable: Boolean;
 begin
-  Result := GetMaster <> nil;
+  if not FTried then
+    if OwnerCollection <> nil then
+      OwnerCollection.OriginalOf(Self)   // which may be drawn next
+    else
+      Decode.Free;
+  Result := FDecodes;
+end;
+
+procedure TTyImageItem.Measure;
+begin
+  if FMeasured then Exit;
+  if TyPngSizeOfBase64(FPngBase64, FWidth, FHeight) then
+    FMeasured := True
+  else
+    IsDecodable;   // another format, or none: only the picture itself tells
+end;
+
+function TTyImageItem.MasterWidth: Integer;
+begin
+  Measure;
+  Result := FWidth;
+end;
+
+function TTyImageItem.MasterHeight: Integer;
+begin
+  Measure;
+  Result := FHeight;
 end;
 
 function TTyImageItem.MasterSize: Integer;
-var
-  m: TBGRABitmap;
 begin
-  m := GetMaster;
-  if m = nil then Exit(0);
-  if m.Width >= m.Height then
-    Result := m.Width
-  else
-    Result := m.Height;
+  Measure;
+  if FWidth >= FHeight then Result := FWidth else Result := FHeight;
 end;
 
 function TTyImageItem.GetDisplayName: string;
@@ -1248,6 +1324,11 @@ begin
       // TBGRABitmap, and the payload is the source of truth anyway.
       FPngBase64 := TTyImageItem(ASource).FPngBase64;
       DropDecoded;
+      FTried := TTyImageItem(ASource).FTried;
+      FDecodes := TTyImageItem(ASource).FDecodes;
+      FMeasured := TTyImageItem(ASource).FMeasured;
+      FWidth := TTyImageItem(ASource).FWidth;
+      FHeight := TTyImageItem(ASource).FHeight;
       NoteNameTouched(FImageName);
       Changed(False);
     finally
@@ -1335,6 +1416,7 @@ begin
 
   FCache := TTyPictureCache.Create(TyImageCacheDefaultCapacity, TyPictureCacheBytes);
   FCacheCapacity := TyImageCacheDefaultCapacity;
+  FOriginals := TTyPictureCache.Create(TyPictureCacheCount, TyImageOriginalsBytes);
 end;
 
 destructor TTyCustomImageCollection.Destroy;
@@ -1348,6 +1430,7 @@ begin
   // otherwise call Changed on a half-destroyed component.
   FImages.FOwner := nil;
   FImages.Free;   // frees every item -> every decoded master
+  FOriginals.Free;
   FNameInfos.Free;
   inherited Destroy;
 end;
@@ -1660,45 +1743,69 @@ begin
   if info = nil then Result := 0 else Result := info.FMasterCount;
 end;
 
-function TTyCustomImageCollection.PickMaster(const AName: string; ASizePx: Integer): TBGRABitmap;
+function TTyCustomImageCollection.PickMaster(const AName: string; ASizePx: Integer): TTyImageItem;
 var
   i, edge, bestFitEdge, largestEdge: Integer;
-  m, bestFit, largest: TBGRABitmap;
+  m, bestFit, largest: TTyImageItem;
   info: TTyImageName;
 begin
   info := FindName(AName);
   if info = nil then Exit(nil);
-  bestFit := nil; bestFitEdge := 0;
-  largest := nil; largestEdge := 0;
-  for i := 0 to info.FMasterCount - 1 do
-  begin
-    m := info.FMasters[i].Master;    // decodes on demand; nil when empty / corrupt
-    if m = nil then Continue;
-    edge := info.FMasters[i].MasterSize;
-    if edge <= 0 then Continue;
-    // The smallest master that still covers the request: downscaling keeps detail,
-    // upscaling invents it. Ties keep the first, which is authoring order.
-    if (edge >= ASizePx) and ((bestFit = nil) or (edge < bestFitEdge)) then
+  repeat
+    bestFit := nil; bestFitEdge := 0;
+    largest := nil; largestEdge := 0;
+    for i := 0 to info.FMasterCount - 1 do
     begin
-      bestFit := m; bestFitEdge := edge;
+      m := info.FMasters[i];
+      edge := m.MasterSize;          // 0 when empty / corrupt
+      if edge <= 0 then Continue;
+      // The smallest master that still covers the request: downscaling keeps detail,
+      // upscaling invents it. Ties keep the first, which is authoring order.
+      if (edge >= ASizePx) and ((bestFit = nil) or (edge < bestFitEdge)) then
+      begin
+        bestFit := m; bestFitEdge := edge;
+      end;
+      if edge > largestEdge then
+      begin
+        largest := m; largestEdge := edge;
+      end;
     end;
-    if edge > largestEdge then
-    begin
-      largest := m; largestEdge := edge;
-    end;
-  end;
-  // Nothing big enough -> the largest there is, which is the least bad upscale.
-  if bestFit <> nil then Result := bestFit else Result := largest;
+    // Nothing big enough -> the largest there is, which is the least bad upscale.
+    if bestFit <> nil then Result := bestFit else Result := largest;
+    { The sizes are what the headers say. One that turns out not to decode has the size 0 from
+      then on, and the next best is picked instead. }
+  until (Result = nil) or (OriginalOf(Result) <> nil);
+end;
+
+function TTyCustomImageCollection.OriginalOf(AItem: TTyImageItem): TBGRABitmap;
+var
+  key: string;
+begin
+  if AItem.FMaster <> nil then Exit(AItem.FMaster);
+  key := IntToStr(AItem.ID);
+  Result := FOriginals.Find(key, 0);
+  if Result <> nil then Exit;
+  Result := AItem.Decode;
+  if Result <> nil then Result := FOriginals.Add(Result, key, 0);
+end;
+
+procedure TTyCustomImageCollection.DropOriginal(AItem: TTyImageItem);
+begin
+  if FOriginals.Count > 0 then FOriginals.DropName(IntToStr(AItem.ID));
+end;
+
+function TTyCustomImageCollection.OriginalsBytes: Int64;
+begin
+  Result := FOriginals.Bytes;
 end;
 
 function TTyCustomImageCollection.PickedMasterSize(const AName: string; ASizePx: Integer): Integer;
 var
-  m: TBGRABitmap;
+  m: TTyImageItem;
 begin
   if ASizePx < 1 then ASizePx := 1;
   m := PickMaster(AName, ASizePx);
-  if m = nil then Exit(0);
-  if m.Width >= m.Height then Result := m.Width else Result := m.Height;
+  if m = nil then Result := 0 else Result := m.MasterSize;
 end;
 
 procedure TTyCustomImageCollection.AddPicture(const AName: string; APicture: TPicture);
@@ -1761,14 +1868,16 @@ end;
 function TTyCustomImageCollection.RenderMaster(const AName: string; ASizePx: Integer): TBGRABitmap;
 var
   dw, dh, ox, oy: Integer;
+  item: TTyImageItem;
   master, scaled: TBGRABitmap;
   sc: Double;
 begin
   // Always a non-nil transparent square of the requested size; we paint the scaled
   // master (if any) centered onto it, so consumers can blit unconditionally.
   Result := TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent);
-  // Borrowed from the item that owns it — never freed here.
-  master := PickMaster(AName, ASizePx);
+  item := PickMaster(AName, ASizePx);
+  if item = nil then Exit;
+  master := OriginalOf(item);   // borrowed, never freed here
   if (master = nil) or (master.Width <= 0) or (master.Height <= 0) then Exit;
 
   // Fit the master into the square, preserving aspect (contain).

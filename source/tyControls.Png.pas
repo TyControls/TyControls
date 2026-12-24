@@ -15,6 +15,8 @@ unit tyControls.Png;
   BGRABitmap's own writer stores -- eight bits a channel, with an alpha channel only where there
   is transparency.
 
+  HOW LARGE. A PNG says so in its first bytes, and those can be read without the rest (#686).
+
   BASE64, straight from memory. }
 
 interface
@@ -25,6 +27,9 @@ uses
 { True when the ASize bytes at AData are a PNG from its signature to its end chunk, with a size,
   with pixels, and with every check sum right. }
 function TyIsWholePng(AData: PByte; ASize: PtrInt): Boolean;
+{ The size in the header of the PNG that AText is in base64. False when it is no PNG; whether the
+  rest of it is there is not looked at. }
+function TyPngSizeOfBase64(const AText: string; out AWidth, AHeight: Integer): Boolean;
 { ABmp, which has at least one pixel, to AStream as a PNG. }
 procedure TyWritePng(ABmp: TBGRABitmap; AStream: TStream);
 { ASize bytes at AData in base64, without line breaks. }
@@ -74,6 +79,48 @@ begin
     if NameAt(AData + at + 4, 'IEND') then Exit(hasPixels);
     Inc(at, 12 + len);
   end;
+end;
+
+function TyPngSizeOfBase64(const AText: string; out AWidth, AHeight: Integer): Boolean;
+var
+  head: array[0..23] of Byte;
+  i, n, bits: Integer;
+  value, digit: LongWord;
+begin
+  Result := False;
+  AWidth := 0;
+  AHeight := 0;
+  n := 0;
+  bits := 0;
+  value := 0;
+  for i := 1 to Length(AText) do
+  begin
+    case AText[i] of
+      'A'..'Z': digit := Ord(AText[i]) - Ord('A');
+      'a'..'z': digit := Ord(AText[i]) - Ord('a') + 26;
+      '0'..'9': digit := Ord(AText[i]) - Ord('0') + 52;
+      '+': digit := 62;
+      '/': digit := 63;
+      '=': Exit;
+    else
+      Continue;                    { a line break; the decoder skips what is no digit as well }
+    end;
+    value := (value shl 6) or digit;
+    Inc(bits, 6);
+    if bits >= 8 then
+    begin
+      Dec(bits, 8);
+      head[n] := (value shr bits) and $FF;   { what was used is shifted out at the top }
+      Inc(n);
+      if n = Length(head) then Break;
+    end;
+  end;
+  if (n < Length(head)) or (CompareByte(head, cSignature, SizeOf(cSignature)) <> 0)
+     or not NameAt(@head[12], 'IHDR') then Exit;
+  if (BigEndianAt(@head[16]) > High(Integer)) or (BigEndianAt(@head[20]) > High(Integer)) then Exit;
+  AWidth := BigEndianAt(@head[16]);
+  AHeight := BigEndianAt(@head[20]);
+  Result := (AWidth > 0) and (AHeight > 0);
 end;
 
 procedure WriteChunk(AStream: TStream; const AName: string; AData: PByte; ASize: LongWord);

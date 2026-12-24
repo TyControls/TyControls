@@ -105,9 +105,10 @@ uses tyControls.ImageCollection;
 | `property Images: TTyImageItems` | 全部母版。**published**,因而进 `.lfm`。 |
 | `TTyImageItem.ImageName: string` | 图像键。**不唯一**:同名多项 = 同一图像的多个分辨率(见 §3.6)。大小写敏感。 |
 | `TTyImageItem.PngBase64: string` | 该母版的像素:一张 PNG,base64 编码。**这是唯一事实来源**——`Master` 是从它解码出来的缓存,不是反过来。 |
-| `TTyImageItem.Master: TBGRABitmap` | 解码后的母版,**借用引用**(归该项所有,不要 `Free`)。载荷为空或解不开时为 `nil`。 |
+| `TTyImageItem.Master: TBGRABitmap` | 解码后的母版,**借用引用**(归该项所有,不要 `Free`)。载荷为空或解不开时为 `nil`。读一次就会解码,并一直留到该项被释放或换了载荷,所以要列出很多图时,用下面的 `MasterWidth`、`MasterHeight`、`IsDecodable`,别逐个读 `Master`。 |
 | `TTyImageItem.IsDecodable: Boolean` | 纯查询:载荷非空**且**能解出可用位图。它对"空"和"坏"都是 `False`,单独用分不清两者;**配合 `PngBase64` 才分得清**:`PngBase64 <> ''` 而 `IsDecodable` 为 `False` = **载荷坏了**。`Master` 两种情况都返回 `nil`,做不到这件事。 |
-| `TTyImageItem.MasterSize: Integer` | 母版边长 `Max(W,H)`;没有可用母版时为 0。 |
+| `TTyImageItem.MasterSize: Integer` | 母版边长 `Max(W,H)`;没有可用母版时为 0。PNG 的尺寸从文件头里读,不用解码;所以后半截坏掉的载荷也报得出尺寸,直到有人去解码它(`IsDecodable` 就会解码)。 |
+| `TTyImageItem.MasterWidth` / `MasterHeight: Integer` | **4.0 起。** 母版的宽、高,规则同上。 |
 | `TTyImageItem.SetBitmap(ABmp)` | 用 `ABmp` 换掉本项像素(编码成 PNG 副本,调用方保留自己那份)。 |
 | `TTyImageItem.LoadFromStream(AStream)` | **4.0 起。** 用流里的图片换掉本项像素,规则同 `AddStream`:PNG 原样存;读不出图片时抛异常,本项保持原样。 |
 
@@ -384,7 +385,7 @@ Ty 控件绘制时按需渲染,用不到这些备好的尺寸。`MultiResolution
 ## 5. 内存所有权
 
 - **`AddBitmap` 取副本** —— 传入的 `TBGRABitmap` 被 `Duplicate`;调用方之后可自由释放 / 复用自己那份。
-- **集合拥有 master** —— 每张 master 由集合持有,`Clear` / 析构时全部释放,无泄漏。
+- **集合拥有 master** —— 每张 master 由集合持有,`Clear` / 析构时全部释放,无泄漏。集合画图时自己解码原图,只留最近用过的几张(一个集合最多 8 MB,`TyImageOriginalsBytes`);画好的图按显示尺寸留在渲染缓存里,要别的尺寸时再解码一次。代码读过的 `Master` 不在此列,它和该项一样久。
 - **`GetBitmap` / `RenderIndex` 返回值归调用方** —— 用完必须 `Free`(见示例)。它们返回的是缓存渲染的**副本**,可以随意就地修改。
 - **`GetCachedBitmap` / `CachedIndex` 返回值是借用的** —— 归集合的渲染缓存所有(字形归列表自己的缓存):**不要 `Free`、不要改像素**,blit 完即弃,别跨下一次调用继续持有(可能已被 LRU 淘汰或因变更失效)。绘制路径用它可以做到每个图标零分配、零重采样。
 - **`Draw` / `DrawIndex` 自行管理** —— 走借用路径直接绘制,调用方无需理会;淡化时内部自建并释放一份副本,缓存不受污染。

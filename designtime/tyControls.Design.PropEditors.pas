@@ -9,7 +9,7 @@ unit tyControls.Design.PropEditors;
 interface
 uses
   Classes, SysUtils, Forms, Controls, Dialogs, Menus, Graphics, LCLType,
-  PropEdits, TypInfo, BGRABitmap,
+  PropEdits, TypInfo,
   tyControls.Types, tyControls.Component, tyControls.Base, tyControls.Controller,
   tyControls.StyleModel, tyControls.BuiltinThemes, tyControls.ThemeRegistry,
   tyControls.IconFont, tyControls.Icons.Lucide, tyControls.ImageCollection,
@@ -812,16 +812,14 @@ end;
 function TTyImagePayloadPropertyEditor.GetValue: string;
 var
   it: TTyImageItem;
-  m: TBGRABitmap;
 begin
   it := EditedItem;
   if it = nil then Exit(rsDtImageNoPayload);
   if it.PngBase64 = '' then Exit(rsDtImageNoPayload);
-  m := it.Master;
-  // Non-empty but nil master = the payload is there and does not decode. Saying so is
-  // the difference between "I forgot to load it" and "my .lfm got mangled".
-  if m = nil then Exit(rsDtImageBadPayload);
-  Result := Format('PNG %dx%d', [m.Width, m.Height]);
+  // The payload is there and does not decode. Saying so is the difference between "I
+  // forgot to load it" and "my .lfm got mangled".
+  if not it.IsDecodable then Exit(rsDtImageBadPayload);
+  Result := Format('PNG %dx%d', [it.MasterWidth, it.MasterHeight]);
 end;
 
 procedure TTyImagePayloadPropertyEditor.Edit;

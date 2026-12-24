@@ -131,6 +131,11 @@ begin
     d.SelectEntry(0);
     AssertTrue('replaced', d.ReplaceFromFile(FTempPng));
     AssertEquals('the file''s bytes there too', want, d.Work.Images[0].PngBase64);
+    bmp.SetSize(20, 10);
+    bmp.Fill(BGRAWhite);
+    bmp.SaveToFile(FTempPng);
+    AssertTrue('a wide one', d.AddFromFile(FTempPng));
+    AssertTrue('width first: ' + d.EntryCaption(3), Pos('(20x10)', d.EntryCaption(3)) > 0);
   finally
     d.Free;
     bytes.Free;

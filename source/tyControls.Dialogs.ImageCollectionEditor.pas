@@ -220,7 +220,7 @@ begin
   if (AIndex < 0) or (AIndex >= FWork.Images.Count) then Exit;
   it := FWork.Images[AIndex];
   if it.IsDecodable then
-    Result := Format('%s  (%dx%d)', [it.ImageName, it.Master.Width, it.Master.Height])
+    Result := Format('%s  (%dx%d)', [it.ImageName, it.MasterWidth, it.MasterHeight])
   else if it.PngBase64 <> '' then
     Result := Format('%s  (?)', [it.ImageName])    // a mangled payload stays visible
   else
