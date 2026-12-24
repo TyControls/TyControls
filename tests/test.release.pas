@@ -66,6 +66,8 @@ type
     procedure TheThirdPartyNoticeCoversTheTerminalPort;
     procedure EveryAssetAShippedThemeReferencesIsShipped;
     procedure BothScriptsShipTheSameTrees;
+    { issue #676 }
+    procedure TheZipUnpacksIntoTheFolderOpmUses;
     procedure EveryUnitOnDiskIsListedInItsPackage;
     { [S1] the include files are named by no .lpk }
     procedure EveryIncludeFileAPackagedUnitNamesShips;
@@ -749,6 +751,40 @@ begin
     language spells its extension list. }
   AssertEquals('make-release.ps1 and make-release.sh copy different trees',
     RulePaths(FPs1), RulePaths(FSh));
+end;
+
+{ The release page's zip is what OPM downloads for an online update, and OPM keeps the package in
+  the PackageBaseDir its JSON names. A root folder with the version in its name is not that folder. }
+procedure TReleaseManifestTest.TheZipUnpacksIntoTheFolderOpmUses;
+
+  { What stands between ABefore and AAfter, which must be in AText once. }
+  function Between(const AText, ABefore, AAfter: string): string;
+  var
+    p, q: Integer;
+  begin
+    p := Pos(ABefore, AText);
+    AssertTrue('not found: ' + ABefore, p > 0);
+    Inc(p, Length(ABefore));
+    AssertEquals('found twice: ' + ABefore, 0, Pos(ABefore, AText, p));
+    q := Pos(AAfter, AText, p);
+    AssertTrue('no end after: ' + ABefore, q > 0);
+    Result := Copy(AText, p, q - p);
+  end;
+
+var
+  folder: string;
+begin
+  folder := Between(ReadScript(RepoRoot + 'scripts' + PathDelim + 'opm' + PathDelim +
+    'TyControls.json.template'), '"PackageBaseDir" : "', '\\/"');
+  AssertEquals('TyControls', folder);
+  AssertEquals('make-release.ps1: the root folder of the zip', folder,
+    Between(ReadScript(Ps1Path), '$stage   = Join-Path $staging ''', ''''));
+  AssertEquals('make-release.sh: the root folder of the zip', folder,
+    Between(ReadScript(ShPath), 'STAGE="$STAGING/', '"'));
+  AssertEquals('make-release.sh: the folder that is zipped', folder,
+    Between(ReadScript(ShPath), 'zip -rq "$ZIP" ', LineEnding));
+  AssertEquals('make-release.sh: the folder in the tar.gz', folder,
+    Between(ReadScript(ShPath), 'tar czf "$ZIP" ', LineEnding));
 end;
 
 procedure TReleaseManifestTest.EveryTestUnitThatRegistersTestsIsLinked;

@@ -11,20 +11,20 @@
   designtime/icons (PNG regeneration source — the packed .lrs is shipped instead),
   the auto-generated package units, and every build artifact (lib/, *.ppu/.o/.exe, ...).
 
-  Output: dist/TyControls-<version>.zip  (dist/ is git-ignored).
+  Output: dist/TyControls-<version>.zip  (dist/ is git-ignored). It unpacks into TyControls/,
+  without the version: the folder OPM keeps the package in.
   Usage:  pwsh -File scripts/make-release.ps1
           pwsh -File scripts/make-release.ps1 -Opm     # a final release: also the OPM package
 
   -Opm, for a final release only (a version with a pre-release label is refused), also
     * writes dist/opm/<version>/TyControls.zip + TyControls.json -- the package the Lazarus
       Online Package Manager maintainers add to the central repository (mail both to
-      opm@lazarus-ide.org, or submit them from OPM). The zip holds the same files as the
-      release bundle under a TyControls/ root (the JSON's PackageBaseDir); the JSON is what
-      OPM's "Create repository package" writes, with the zip's size, MD5 and date filled in;
+      opm@lazarus-ide.org, or submit them from OPM). The zip is the release bundle under the
+      name OPM knows it by; the JSON is what OPM's "Create repository package" writes, with
+      the zip's size, MD5 and date filled in;
     * points update_TyControls.json (repo root) at this release: OPM reads it from main to
-      offer the update, and downloads DownloadZipURL -- the GitHub release asset, whose
-      TyControls-<version>/ root OPM copies into TyControls/ itself (opkman_zipper). Commit
-      it to main only once the release asset is published, or OPM offers a dead link.
+      offer the update, and downloads DownloadZipURL -- the GitHub release asset. Commit it
+      to main only once the release asset is published, or OPM offers a dead link.
 #>
 param(
   [switch]$Opm
@@ -42,9 +42,11 @@ if ($Opm -and ($version -match '-')) { throw "-Opm is for a final release; v$ver
 
 # --- staging ---------------------------------------------------------------
 $distDir = Join-Path $root 'dist'
-$stage   = Join-Path $distDir "TyControls-$version"
+$staging = Join-Path $distDir "staging-$version"
+# The archive's root folder: the PackageBaseDir of scripts/opm/TyControls.json.template (#676)
+$stage   = Join-Path $staging 'TyControls'
 $zip     = Join-Path $distDir "TyControls-$version.zip"
-if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 if (Test-Path $zip)   { Remove-Item $zip -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
@@ -151,11 +153,8 @@ if ($Opm) {
   $opmDir = Join-Path $distDir "opm\$version"
   if (Test-Path $opmDir) { Remove-Item $opmDir -Recurse -Force }
   New-Item -ItemType Directory -Force $opmDir | Out-Null
-  $pkgRoot = Join-Path $opmDir 'TyControls'
-  Copy-Item $stage $pkgRoot -Recurse
   $opmZip = Join-Path $opmDir 'TyControls.zip'
-  New-Zip $pkgRoot $opmZip
-  Remove-Item $pkgRoot -Recurse -Force
+  Copy-Item -LiteralPath $zip -Destination $opmZip
   $lpkVersion = "$version.0"   # the .lpk's Major.Minor.Release.Build
   # RepositoryDate is a TDateTime: days since 1899-12-30, which is what ToOADate counts
   $json = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'opm\TyControls.json.template'), [Text.Encoding]::UTF8)
@@ -183,7 +182,7 @@ if ($Opm) {
   Write-Host "Wrote $opmZip + TyControls.json; update_TyControls.json now points at v$version" -ForegroundColor Green
 }
 
-Remove-Item $stage -Recurse -Force    # keep dist/ tidy: just the .zip
+Remove-Item $staging -Recurse -Force    # keep dist/ tidy: just the .zip
 
 $fileCount = (Get-ChildItem -Path $zip).Length
 $sizeKB = [math]::Round((Get-Item $zip).Length / 1KB, 1)
