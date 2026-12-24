@@ -40,6 +40,8 @@ type
     procedure DownClick(Sender: TObject);
     procedure ClearClick(Sender: TObject);
     function PickFiles(AMulti: Boolean; AFiles: TStrings): Boolean;
+    { The payload for a picture file (TyStreamToPngBase64), or '' when it does not load. }
+    function PayloadOf(const AFileName: string): string;
   protected
     procedure LayoutContent; override;
   public
@@ -55,7 +57,8 @@ type
     function SelectedIndex: Integer;
     procedure SelectEntry(AIndex: Integer);
     { Add one file as a new master named after the file (sans extension). Any format
-      BGRABitmap reads; the payload is stored as PNG. False when the file does not load. }
+      BGRABitmap reads; a PNG is stored as it is, anything else as a PNG made from it. False
+      when the file does not load. }
     function AddFromFile(const AFileName: string): Boolean;
     { Replace the selected master's pixels from a file; the name stays. }
     function ReplaceFromFile(const AFileName: string): Boolean;
@@ -299,47 +302,49 @@ end;
 
 { ---- actions ---- }
 
-function TTyImageCollectionEditorForm.AddFromFile(const AFileName: string): Boolean;
+function TTyImageCollectionEditorForm.PayloadOf(const AFileName: string): string;
 var
-  bmp: TBGRABitmap;
-  it: TTyImageItem;
+  stream: TFileStream;
 begin
-  Result := False;
+  Result := '';
   if not FileExists(AFileName) then Exit;
   try
-    bmp := TBGRABitmap.Create(AFileName);
+    stream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
+    try
+      Result := TyStreamToPngBase64(stream);
+    finally
+      stream.Free;
+    end;
   except
-    Exit;      { an unreadable picture is a False, not a crash }
+    Result := '';      { an unreadable picture is a False, not a crash }
   end;
-  try
-    it := FWork.Images.Add;
-    it.ImageName := ChangeFileExt(ExtractFileName(AFileName), '');
-    it.SetBitmap(bmp);
-  finally
-    bmp.Free;
-  end;
+end;
+
+function TTyImageCollectionEditorForm.AddFromFile(const AFileName: string): Boolean;
+var
+  payload: string;
+  it: TTyImageItem;
+begin
+  payload := PayloadOf(AFileName);
+  Result := payload <> '';
+  if not Result then Exit;
+  it := FWork.Images.Add;
+  it.ImageName := ChangeFileExt(ExtractFileName(AFileName), '');
+  it.PngBase64 := payload;
   RefreshList(FWork.Images.Count - 1);
-  Result := True;
 end;
 
 function TTyImageCollectionEditorForm.ReplaceFromFile(const AFileName: string): Boolean;
 var
-  bmp: TBGRABitmap;
+  payload: string;
   idx: Integer;
 begin
   Result := False;
   idx := SelectedIndex;
-  if (idx < 0) or (idx >= FWork.Images.Count) or not FileExists(AFileName) then Exit;
-  try
-    bmp := TBGRABitmap.Create(AFileName);
-  except
-    Exit;
-  end;
-  try
-    FWork.Images[idx].SetBitmap(bmp);
-  finally
-    bmp.Free;
-  end;
+  if (idx < 0) or (idx >= FWork.Images.Count) then Exit;
+  payload := PayloadOf(AFileName);
+  if payload = '' then Exit;
+  FWork.Images[idx].PngBase64 := payload;
   RefreshList(idx);
   Result := True;
 end;

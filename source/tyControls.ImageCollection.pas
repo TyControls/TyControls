@@ -88,11 +88,15 @@ procedure TyTintBitmapAlpha(ABmp: TBGRABitmap; AColor: TTyColor);
 
 { The .lfm payload codec, exported because the design-time editor encodes with it and
   because a round trip is only assertable if both halves are reachable from a test.
-  Both are BGRA-native (SaveToStreamAsPng / LoadFromStream) and neither touches TPicture
-  — see the black-bitmap note on TTyImageItem.
+  All are BGRA-native and none touches TPicture — see the black-bitmap note on TTyImageItem.
 
   Encode ABmp as a base64 PNG; '' for a nil / empty bitmap. }
 function TyBitmapToPngBase64(ABmp: TBGRABitmap): string;
+{ The payload for the picture in AStream, from its position to its end. A PNG goes in byte for
+  byte, whatever it holds beside the pixels: it is neither decoded nor compressed again. Any
+  other format BGRABitmap reads is decoded and becomes a PNG (a BMP as it is: no colour of it
+  turns transparent, as TPicture has it). Raises when it is no picture, or a damaged one. }
+function TyStreamToPngBase64(AStream: TStream): string;
 { Decode a base64 PNG into a NEW caller-owned bitmap; nil when AText is empty or does
   not decode. Never raises — a mangled .lfm payload must not stop a form from loading. }
 function TyPngBase64ToBitmap(const AText: string): TBGRABitmap;
@@ -176,6 +180,9 @@ type
     { Replace this master's pixels from ABmp. A PNG copy is encoded, so the caller
       keeps ownership of theirs. A nil / empty ABmp clears the payload. }
     procedure SetBitmap(ABmp: TBGRABitmap);
+    { Replace this master's pixels with the picture in AStream (TyStreamToPngBase64: a PNG
+      stays as it is). Raises when there is none, and the item keeps what it had. }
+    procedure LoadFromStream(AStream: TStream);
 
     { The decoded master — a BORROWED reference owned by this item. nil when the
       payload is empty OR could not be decoded. Do not free it; it dies with the
@@ -259,6 +266,8 @@ type
     procedure SyncNames;
     { AName with its masters as they are now, or nil when no item carries it. }
     function FindName(const AName: string): TTyImageName;
+    { The one master of AName from here on is APayload (the body of AddBitmap and its kin). }
+    procedure PutImage(const AName, APayload: string);
     { Delete the masters of AName, or with AEdge only those of that size. Returns the place in
       Images of the name's first master, before that; -1 when the name is new. }
     function RemoveMasters(const AName: string; AEdge: Integer = -1): Integer;
@@ -300,7 +309,8 @@ type
     procedure RemoveHandlerOnChange(const AHandler: TNotifyEvent);
     procedure RemoveAllHandlersOfObject(AnObject: TObject);
     { Bracket a batch of changes so observers hear about it once, at the outermost EndUpdate.
-      AddBitmap, AddMasterBitmap, AddPicture, Clear and Images.Assign bracket themselves. }
+      AddBitmap, AddMasterBitmap, AddPicture, AddFile, AddStream, Clear and Images.Assign
+      bracket themselves. }
     procedure BeginUpdate;
     procedure EndUpdate;
 
@@ -332,6 +342,17 @@ type
       caller keeps ownership of APicture. No-op when AName is '' or the picture is
       empty / has no graphic. }
     procedure AddPicture(const AName: string; APicture: TPicture);
+    { Add (or replace) the image AName from a picture file, as AddBitmap does. A PNG is kept
+      byte for byte, which takes a small part of the time of loading it into a TPicture or a
+      TBGRABitmap and adding that; any other format BGRABitmap reads is decoded and stored as a
+      PNG (a BMP as it is: AddPicture makes the colour of its lower left corner transparent, this
+      does not). No-op when AName is '', as with the others.
+
+      A file that is not there, is no picture or is damaged raises, as loading it into a TPicture
+      would, and leaves the collection as it was. }
+    procedure AddFile(const AName, AFileName: string);
+    { The same from a stream, from its position to its end. AStream stays the caller's. }
+    procedure AddStream(const AName: string; AStream: TStream);
     { Drop all images (frees every master). }
     procedure Clear;
 
@@ -863,7 +884,8 @@ procedure TyDisableBitmap(ABmp: TBGRABitmap; AOpacity: Byte; AGrayscale: Boolean
 
 implementation
 
-uses GraphType, tyControls.PlatformWS, tyControls.Painter;
+uses
+  GraphType, LCLStrConsts, tyControls.PlatformWS, tyControls.Painter, tyControls.Png;
 
 { Scale every pixel's alpha by AFactor/255, so a masked icon fades evenly and its
   antialiased edges fade with it. }
@@ -927,38 +949,55 @@ end;
 { ---- PNG <-> base64 ---- }
 
 type
-  { Scratch buffer for the decode loop. 8 KB is well past a typical icon PNG, so
+  { Scratch buffer for the read loops. 8 KB is well past a typical icon PNG, so
     most payloads come out in one or two reads. }
   TTyB64Buf = array[0..8191] of Byte;
 
 { Encode ABmp as a PNG and return it base64-encoded. '' for a nil / empty bitmap.
-  Deliberately BGRA-native (TBGRABitmap.SaveToStreamAsPng): the pixels never pass
-  through TPicture or MakeBitmapCopy, which is the round trip that has already
-  turned a runtime BGRA bitmap ENTIRELY BLACK in this library. }
+  Deliberately straight from BGRA's pixels: they never pass through TPicture or
+  MakeBitmapCopy, which is the round trip that has already turned a runtime BGRA
+  bitmap ENTIRELY BLACK in this library. }
 function TyBitmapToPngBase64(ABmp: TBGRABitmap): string;
 var
   raw: TMemoryStream;
-  b64: TStringStream;
-  enc: TBase64EncodingStream;
 begin
   Result := '';
   if (ABmp = nil) or (ABmp.Width <= 0) or (ABmp.Height <= 0) then Exit;
   raw := TMemoryStream.Create;
   try
-    ABmp.SaveToStreamAsPng(raw);
+    TyWritePng(ABmp, raw);
+    Result := TyToBase64(raw.Memory, raw.Size);
+  finally
+    raw.Free;
+  end;
+end;
+
+function TyStreamToPngBase64(AStream: TStream): string;
+var
+  raw: TMemoryStream;
+  bmp: TBGRABitmap;
+  buf: TTyB64Buf;
+  n: LongInt;
+begin
+  raw := TMemoryStream.Create;
+  try
+    // Until it runs dry: not every stream knows its size.
+    buf := Default(TTyB64Buf);
+    repeat
+      n := AStream.Read(buf, SizeOf(buf));
+      if n > 0 then raw.WriteBuffer(buf, n);
+    until n <= 0;
+    if TyIsWholePng(raw.Memory, raw.Size) then
+      Exit(TyToBase64(raw.Memory, raw.Size));
     raw.Position := 0;
-    b64 := TStringStream.Create('');
+    bmp := TBGRABitmap.Create;
     try
-      enc := TBase64EncodingStream.Create(b64);
-      try
-        enc.CopyFrom(raw, raw.Size);
-      finally
-        enc.Free;   // flushes the tail; MUST precede reading b64
-      end;
-      Result := b64.DataString;
+      bmp.LoadFromStream(raw);   // raises for what it cannot read
+      Result := TyBitmapToPngBase64(bmp);
     finally
-      b64.Free;
+      bmp.Free;
     end;
+    if Result = '' then raise EInvalidGraphic.Create(rsInvalidStreamFormat);
   finally
     raw.Free;
   end;
@@ -1186,6 +1225,11 @@ end;
 procedure TTyImageItem.SetBitmap(ABmp: TBGRABitmap);
 begin
   SetPngBase64(TyBitmapToPngBase64(ABmp));
+end;
+
+procedure TTyImageItem.LoadFromStream(AStream: TStream);
+begin
+  SetPngBase64(TyStreamToPngBase64(AStream));
 end;
 
 procedure TTyImageItem.Assign(ASource: TPersistent);
@@ -1540,11 +1584,36 @@ begin
 end;
 
 procedure TTyCustomImageCollection.AddBitmap(const AName: string; ABmp: TBGRABitmap);
+begin
+  if (AName = '') or (ABmp = nil) then Exit;
+  PutImage(AName, TyBitmapToPngBase64(ABmp));   // a PNG copy; the caller keeps theirs
+end;
+
+procedure TTyCustomImageCollection.AddFile(const AName, AFileName: string);
+var
+  stream: TFileStream;
+begin
+  if AName = '' then Exit;
+  stream := TFileStream.Create(AFileName, fmOpenRead or fmShareDenyWrite);
+  try
+    AddStream(AName, stream);
+  finally
+    stream.Free;
+  end;
+end;
+
+procedure TTyCustomImageCollection.AddStream(const AName: string; AStream: TStream);
+begin
+  if AName = '' then Exit;
+  { The payload first: when there is no picture, nothing has been touched yet. }
+  PutImage(AName, TyStreamToPngBase64(AStream));
+end;
+
+procedure TTyCustomImageCollection.PutImage(const AName, APayload: string);
 var
   it: TTyImageItem;
   at: Integer;
 begin
-  if (AName = '') or (ABmp = nil) then Exit;
   BeginUpdate;   // observers hear the replaced image, not "gone", "unnamed", "blank"
   try
     { Replace the NAME, not just one resolution. Nothing before its first master has this name,
@@ -1552,7 +1621,7 @@ begin
     at := RemoveMasters(AName);
     it := NewMasterAt(FImages, at);
     it.ImageName := AName;
-    it.SetBitmap(ABmp);     // encodes a PNG copy; the caller keeps theirs
+    it.PngBase64 := APayload;
     // Each of those already called Changed through the collection's Notify/Update.
   finally
     EndUpdate;

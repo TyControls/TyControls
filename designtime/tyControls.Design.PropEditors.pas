@@ -177,7 +177,8 @@ type
 
   { TTyImageItem.PngBase64 — the pixels of one master, held as a base64 PNG.
 
-    Read-only in the grid with a '...' button that picks an image FILE and encodes it.
+    Read-only in the grid with a '...' button that picks an image FILE; a PNG is taken as it
+    is, anything else is made into one.
     Nobody hand-types four kilobytes of base64, and letting them try is exactly how a
     payload gets truncated into an icon that silently stops decoding; the grid shows a
     summary ('PNG 32x32') instead of the payload, which would otherwise make the row
@@ -827,8 +828,7 @@ procedure TTyImagePayloadPropertyEditor.Edit;
 var
   dlg: TOpenDialog;
   it: TTyImageItem;
-  bmp: TBGRABitmap;
-  ok: Boolean;
+  stream: TFileStream;
 begin
   it := EditedItem;
   if it = nil then Exit;
@@ -839,32 +839,23 @@ begin
     dlg.Options := dlg.Options + [ofFileMustExist];
     if not dlg.Execute then Exit;
 
-    bmp := TBGRABitmap.Create;
     try
-      ok := True;
+      stream := TFileStream.Create(dlg.FileName, fmOpenRead or fmShareDenyWrite);
       try
-        // BGRA-native load: the pixels never pass through TPicture, which is the round
-        // trip that turns a BGRA bitmap black (memory/bgra-makebitmapcopy-black).
-        bmp.LoadFromFile(dlg.FileName);
-      except
-        ok := False;   // not an image, or a corrupt one — report, never escape into the IDE
+        it.LoadFromStream(stream);
+      finally
+        stream.Free;
       end;
-      if ok then
-        ok := (bmp.Width > 0) and (bmp.Height > 0);
-      if not ok then
-      begin
-        ShowMessage(rsDtImageLoadFailed);
-        Exit;
-      end;
-      it.SetBitmap(bmp);
-      // The NAME is the lookup key, and an unnamed master is unreachable. Defaulting it
-      // to the file's base name makes the common case (drop in save.png, get 'save')
-      // work without a second edit, while never overwriting a name already chosen.
-      if it.ImageName = '' then
-        it.ImageName := ChangeFileExt(ExtractFileName(dlg.FileName), '');
-    finally
-      bmp.Free;
+    except
+      // Not an image, or a corrupt one — report, never escape into the IDE.
+      ShowMessage(rsDtImageLoadFailed);
+      Exit;
     end;
+    // The NAME is the lookup key, and an unnamed master is unreachable. Defaulting it
+    // to the file's base name makes the common case (drop in save.png, get 'save')
+    // work without a second edit, while never overwriting a name already chosen.
+    if it.ImageName = '' then
+      it.ImageName := ChangeFileExt(ExtractFileName(dlg.FileName), '');
     Modified;
   finally
     dlg.Free;

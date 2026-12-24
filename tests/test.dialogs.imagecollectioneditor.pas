@@ -7,7 +7,7 @@ unit test.dialogs.imagecollectioneditor;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, fpcunit, testregistry,
+  Classes, SysUtils, Types, Controls, base64, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.ImageCollection, tyControls.Dialogs.ImageCollectionEditor;
 
@@ -24,6 +24,8 @@ type
   published
     procedure LoadShowsEveryMasterWithItsSize;
     procedure AddFromFileNamesAfterTheFile;
+    procedure APngFileIsTakenAsItIs;
+    procedure AFileThatIsNoPictureIsRefused;
     procedure ReplaceKeepsTheName;
     procedure RenameRenamesTheWholeFamily;
     procedure MoveAndDeleteKeepOrderAndSelectionSane;
@@ -101,6 +103,62 @@ begin
     AssertFalse('a missing file is a False, not a crash',
       d.AddFromFile(FTempPng + '.missing'));
     AssertEquals('and adds nothing', 3, d.EntryCount);
+  finally
+    d.Free;
+  end;
+end;
+
+procedure TImageCollectionEditorTest.APngFileIsTakenAsItIs;
+var
+  d: TTyImageCollectionEditorForm;
+  bmp: TBGRABitmap;
+  bytes: TMemoryStream;
+  s, want: string;
+begin
+  { #685: neither adding nor replacing compresses it a second time. BGRABitmap's writer is not
+    the one the collection uses, so the bytes show it. }
+  bmp := TBGRABitmap.Create(32, 32, BGRA(1, 2, 3));
+  bytes := TMemoryStream.Create;
+  d := NewEditor;
+  try
+    bmp.SetPixel(4, 5, BGRA(200, 100, 0));
+    bmp.SaveToFile(FTempPng);
+    bytes.LoadFromFile(FTempPng);
+    SetString(s, PChar(bytes.Memory), bytes.Size);
+    want := EncodeStringBase64(s);
+    AssertTrue('added', d.AddFromFile(FTempPng));
+    AssertEquals('the file''s bytes', want, d.Work.Images[2].PngBase64);
+    d.SelectEntry(0);
+    AssertTrue('replaced', d.ReplaceFromFile(FTempPng));
+    AssertEquals('the file''s bytes there too', want, d.Work.Images[0].PngBase64);
+  finally
+    d.Free;
+    bytes.Free;
+    bmp.Free;
+  end;
+end;
+
+procedure TImageCollectionEditorTest.AFileThatIsNoPictureIsRefused;
+var
+  d: TTyImageCollectionEditorForm;
+  was: string;
+begin
+  with TStringList.Create do
+  try
+    Text := 'this is no picture';
+    SaveToFile(FTempPng);
+  finally
+    Free;
+  end;
+  d := NewEditor;
+  try
+    was := d.Work.Images[0].PngBase64;
+    AssertFalse('not added', d.AddFromFile(FTempPng));
+    AssertEquals('no entry for it', 2, d.EntryCount);
+    d.SelectEntry(0);
+    AssertFalse('not taken in place of another', d.ReplaceFromFile(FTempPng));
+    AssertEquals('which is as it was', was, d.Work.Images[0].PngBase64);
+    AssertFalse('nor a file that is not there', d.AddFromFile(FTempPng + '.none'));
   finally
     d.Free;
   end;

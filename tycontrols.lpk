@@ -421,6 +421,10 @@ Homepage: https://tycontrols.github.io/"/>
         <UnitName Value="tyControls.PictureCache"/>
       </Item>
       <Item>
+        <Filename Value="source/tyControls.Png.pas"/>
+        <UnitName Value="tyControls.Png"/>
+      </Item>
+      <Item>
         <Filename Value="source/tyControls.GlyphButtons.pas"/>
         <UnitName Value="tyControls.GlyphButtons"/>
       </Item>

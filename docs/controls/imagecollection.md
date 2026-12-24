@@ -45,6 +45,8 @@ uses tyControls.ImageCollection;
 | `procedure AddBitmap(const AName: string; ABmp: TBGRABitmap)` | 以 `AName` 添加(或**替换**)一张图像。会替换该名字下的**每一张**母版,所以这样加进来的名字是单分辨率的——这是老契约,也是常见情形。取 `ABmp` 的副本(编码成 PNG),调用方保留自己那份的所有权。`AName` 为空或 `ABmp` 为 `nil` 时为空操作。替换已有的名字时，这个名字在集合里的位置不变（`AutoFill` 列表的序号不会挪，只认序号的控件还是原来那张图）；新名字排到最后。`AddMasterBitmap`、`AddPicture` 也一样。 |
 | `procedure AddMasterBitmap(const AName: string; ABmp: TBGRABitmap)` | **2.99.0 新增。** 给 `AName` **追加**一张母版,保留已有的——一个名字因而可以带多个分辨率。加入顺序无所谓:挑选看尺寸不看位置。若已有同尺寸母版则**替换**它(同尺寸的第二张永远挑不中,留着只白占 `.lfm`)。 |
 | `procedure AddPicture(const AName: string; APicture: TPicture)` | 从 `APicture` 当前图形构建 master(任意 LCL 图形——PNG/BMP/JPG)。调用方保留 `APicture` 所有权。空名 / 空图形时为空操作。语义同 `AddBitmap`(替换整个名字)。从文件载入的 BMP，和左下角像素同色的地方会变成透明，彩色底的老图标因此不用先抠图。 |
+| `procedure AddFile(const AName, AFileName: string)` | **4.0 起。** 从图片文件添加(语义同 `AddBitmap`:替换整个名字,位置不变)。PNG 文件**原样存进去**,一个字节也不改,既不解码也不重新压缩,比先读进 `TPicture` 再 `AddPicture` 快几十倍。其他 BGRABitmap 能读的格式解码后转成 PNG;BMP 照原样取,不像 `AddPicture` 那样把左下角的颜色变透明。`AName` 为空时为空操作。文件不存在、不是图片或已损坏时**抛异常**(和 `TPicture.LoadFromFile` 一样),集合保持原样。 |
+| `procedure AddStream(const AName: string; AStream: TStream)` | **4.0 起。** 同上,从流的当前位置读到末尾。流仍归调用方。 |
 | `procedure Clear` | 清空所有图像。 |
 
 ### 查询
@@ -86,7 +88,7 @@ uses tyControls.ImageCollection;
 |------|------|
 | `procedure AddHandlerOnChange(const AHandler: TNotifyEvent; AsFirst: Boolean = False)` | 订阅变更。订阅者如果是组件,再对集合调一次 `FreeNotification`,自己被释放时就会被自动移出;否则在析构里调 `RemoveHandlerOnChange`。 |
 | `procedure RemoveHandlerOnChange(const AHandler: TNotifyEvent)` | 取消订阅。 |
-| `procedure BeginUpdate` / `procedure EndUpdate` | 把一批修改包起来,最外层 `EndUpdate` 时只通知一次。`AddBitmap`、`AddMasterBitmap`、`AddPicture`、`Clear`、`Images.Assign` 自己已经包好了。 |
+| `procedure BeginUpdate` / `procedure EndUpdate` | 把一批修改包起来,最外层 `EndUpdate` 时只通知一次。`AddBitmap`、`AddMasterBitmap`、`AddPicture`、`AddFile`、`AddStream`、`Clear`、`Images.Assign` 自己已经包好了。 |
 
 从 `.lfm` 读入时不逐项通知,读完(`Loaded`)后通知一次。
 
@@ -107,6 +109,7 @@ uses tyControls.ImageCollection;
 | `TTyImageItem.IsDecodable: Boolean` | 纯查询:载荷非空**且**能解出可用位图。它对"空"和"坏"都是 `False`,单独用分不清两者;**配合 `PngBase64` 才分得清**:`PngBase64 <> ''` 而 `IsDecodable` 为 `False` = **载荷坏了**。`Master` 两种情况都返回 `nil`,做不到这件事。 |
 | `TTyImageItem.MasterSize: Integer` | 母版边长 `Max(W,H)`;没有可用母版时为 0。 |
 | `TTyImageItem.SetBitmap(ABmp)` | 用 `ABmp` 换掉本项像素(编码成 PNG 副本,调用方保留自己那份)。 |
+| `TTyImageItem.LoadFromStream(AStream)` | **4.0 起。** 用流里的图片换掉本项像素,规则同 `AddStream`:PNG 原样存;读不出图片时抛异常,本项保持原样。 |
 
 设计期加载图片:在对象查看器里展开 `Images`(标准集合编辑器),给一项点 `PngBase64` 的 **`...` 按钮**,选一个图片文件即可。该项 `ImageName` 为空时会自动取文件主名(放进 `save.png` 就得到 `save`)。载荷本身在网格里显示为摘要(`PNG 32x32`),不可直接键入——没人手打四千字节 base64,而尝试手打正是载荷被截断、图标从此静默解不出来的由来。
 
@@ -336,7 +339,7 @@ Icons.Names.AddStrings(MoreNames);  // 追加
 Icons.Names.Text := TyIconHouse + LineEnding + TyIconSearch;
 ```
 
-光栅图同样处理,先把图片加进集合,再写 `Names`。`AddBitmap` 和 `AddPicture` 只存图,耗时在列表画图这一步。
+光栅图同样处理,先把图片加进集合,再写 `Names`。图片本来就是 PNG 文件或 PNG 数据时用 `AddFile`、`AddStream`:`AddBitmap` 和 `AddPicture` 要把像素压缩成 PNG,图大时大部分时间花在这里。
 
 4.0 起,列表填名字时只画基础尺寸。别的尺寸等 LCL 原生控件第一次按 DPI 来取(`ResolutionForPPI`、`DrawForPPI`、`ReferenceForPPI`),或者代码读 `Icons.Resolution[宽度]` 时再画,画过就留着。3.x 每个图标一次画好 1x、1.5x、2x、3x 四份。下表说的都是基础尺寸。
 
