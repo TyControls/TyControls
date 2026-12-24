@@ -420,7 +420,7 @@ begin
   if (FFont = nil) or (AIndex < 0) or (AIndex >= FNames.Count) then Exit;
   { One cache for the whole grid, dropped wholesale when the size or the ink changes. Keying
     per cell would mean 2022 keys to compare; the grid only ever draws at one size at a time. }
-  if (FCacheSize <> ASizePx) or (FCacheColor <> AColor) then
+  if (FCacheSize <> ASizePx) or (FCacheColor <> AColor) or (Length(FCache) <> FNames.Count) then
   begin
     DropCache;
     SetLength(FCache, FNames.Count);

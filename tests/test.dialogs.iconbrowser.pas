@@ -24,8 +24,8 @@ unit test.dialogs.iconbrowser;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Forms, fpcunit, testregistry,
-  tyControls.Types, tyControls.Dialogs, tyControls.Button, tyControls.IconFont,
+  Classes, SysUtils, Types, Graphics, Controls, Forms, fpcunit, testregistry,
+  BGRABitmap, BGRABitmapTypes, tyControls.Types, tyControls.Dialogs, tyControls.Button, tyControls.IconFont,
   tyControls.ImageCollection, tyControls.Dialogs.IconBrowser;
 
 type
@@ -56,6 +56,7 @@ type
     procedure WithoutAnIndexSourceThereIsNoIndexToShow;
     procedure TheComponentWrapperCarriesItsOwnState;
     procedure TheComponentDropsAFreedFont;
+    procedure AnotherFontForTheSameNamesIsDrawn;
   end;
 
 implementation
@@ -384,6 +385,101 @@ begin
     AssertEquals('house', d.SelectedGlyphName);
     AssertEquals('no list, no index', -1, d.SelectedImageIndex);
   finally d.Free; end;
+end;
+
+{ The dialog's grid by itself, on a form of its own: only a window that is there can be painted, and
+  it is there outside the screen. The form owns it. }
+function NewGrid(AFont: TTyCustomIconFont): TTyIconGrid;
+var
+  form: TForm;
+  names: TStringList;
+  i: Integer;
+begin
+  form := TForm.CreateNew(nil);
+  form.Position := poDesigned;
+  form.SetBounds(-6000, 0, 320, 220);
+  Result := TTyIconGrid.Create(form);
+  Result.Parent := form;
+  Result.SetBounds(0, 0, 300, 200);
+  Result.IconFont := AFont;
+  names := TStringList.Create;
+  try
+    for i := Low(TestNames) to High(TestNames) do names.Add(TestNames[i]);
+    Result.SetNames(names);
+  finally
+    names.Free;
+  end;
+  form.Show;
+end;
+
+function PaintedGrid(AGrid: TTyIconGrid): TBGRABitmap;
+var bmp: Graphics.TBitmap;
+begin
+  bmp := Graphics.TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(AGrid.Width, AGrid.Height);
+    AGrid.PaintTo(bmp.Canvas, 0, 0);
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+function SamePicture(A, B: TBGRABitmap): Boolean;
+var x, y: Integer; p, q: PBGRAPixel;
+begin
+  if (A.Width <> B.Width) or (A.Height <> B.Height) then Exit(False);
+  for y := 0 to A.Height - 1 do
+  begin
+    p := A.ScanLine[y];
+    q := B.ScanLine[y];
+    for x := 1 to A.Width do
+    begin
+      if (p^.red <> q^.red) or (p^.green <> q^.green) or (p^.blue <> q^.blue) then Exit(False);
+      Inc(p);
+      Inc(q);
+    end;
+  end;
+  Result := True;
+end;
+
+procedure TIconBrowserTest.AnotherFontForTheSameNamesIsDrawn;
+var
+  g, fresh: TTyIconGrid;
+  other: TTyIconFont;
+  i: Integer;
+  want, got, first: TBGRABitmap;
+begin
+  { letters, which every system has }
+  FFont.ClearGlyphs;
+  other := TTyIconFont.Create(nil);
+  other.FontFamily := 'Arial';
+  for i := Low(TestNames) to High(TestNames) do
+  begin
+    FFont.MapGlyph(TestNames[i], Ord('M') + i);
+    other.MapGlyph(TestNames[i], Ord('a') + i);
+  end;
+  got := nil;
+  want := nil;
+  fresh := nil;
+  g := NewGrid(FFont);
+  first := PaintedGrid(g);
+  try
+    g.IconFont := other;
+    got := PaintedGrid(g);
+    fresh := NewGrid(other);
+    want := PaintedGrid(fresh);
+    AssertFalse('two fonts, two pictures', SamePicture(first, want));
+    AssertTrue('the icons of the second one', SamePicture(want, got));
+  finally
+    if fresh <> nil then fresh.Owner.Free;
+    g.Owner.Free;
+    first.Free;
+    want.Free;
+    got.Free;
+    other.Free;
+  end;
 end;
 
 procedure TIconBrowserTest.TheComponentWrapperCarriesItsOwnState;
