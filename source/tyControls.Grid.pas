@@ -18181,7 +18181,9 @@ end;
 
 procedure TTyStringGrid.OpenUndoGroup;
 begin
-  if FUndoBusy or (FUndoLimit = 0) then Exit;
+  { Counted with undo turned off as well: UndoLimit may change before the group ends, and then the
+    other end would not find its own (#694). }
+  if FUndoBusy then Exit;
   Inc(FUndoDepth);
   if FUndoDepth = 1 then
   begin
@@ -18193,7 +18195,7 @@ end;
 
 procedure TTyStringGrid.CloseUndoGroup;
 begin
-  if FUndoBusy or (FUndoLimit = 0) then Exit;
+  if FUndoBusy then Exit;
   if FUndoDepth = 0 then Exit;
   Dec(FUndoDepth);
   if FUndoDepth > 0 then Exit;          { 嵌套内层不结算 }
