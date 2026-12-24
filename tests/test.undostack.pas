@@ -22,6 +22,7 @@ type
     procedure TestUndoBreaksCoalesce;
     procedure TestCapDropsOldest;
     procedure TestClearResetsBoth;
+    procedure TestCoalescesTellsWhatAPushWillDo;
   end;
 implementation
 
@@ -133,6 +134,34 @@ begin
   AssertFalse('clear resets redo', FStack.CanRedo);
   AssertEquals('undo depth 0 after clear', 0, FStack.UndoDepth);
   AssertEquals('redo depth 0 after clear', 0, FStack.RedoDepth);
+end;
+
+procedure TTyUndoStackTest.TestCoalescesTellsWhatAPushWillDo;
+
+  procedure Check(const AWhat: string; AKind: Byte; AExpected: Boolean);
+  var
+    was: Integer;
+  begin
+    AssertEquals(AWhat, AExpected, FStack.Coalesces(AKind));
+    was := FStack.UndoDepth;
+    FStack.Push('x', AKind);
+    AssertEquals(AWhat + ': no step more', AExpected, FStack.UndoDepth = was);
+  end;
+
+begin
+  { A caller that is told True need not make the snapshot (#680). }
+  Check('the first character', uskTyping, False);
+  Check('the next one', uskTyping, True);
+  Check('a delete', uskDelete, False);
+  Check('another', uskDelete, False);
+  Check('typing after it', uskTyping, False);
+  Check('and on', uskTyping, True);
+  FStack.BreakCoalescing;
+  Check('after a break', uskTyping, False);
+  FStack.Undo('now');
+  Check('after an undo', uskTyping, False);
+  FStack.Clear;
+  Check('after Clear', uskTyping, False);
 end;
 
 initialization

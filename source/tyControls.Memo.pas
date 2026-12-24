@@ -42,6 +42,7 @@ type
     Width: Integer;
     Ends: TTyIntArray;
     UsedBy: Cardinal;     // the last build of the rows that had this line
+    Lines: Integer;       // how many lines of the text have it (#680)
   end;
 
   { #622. What the search for the widest line worked out about one line: the sum of its
@@ -50,6 +51,14 @@ type
   TTyMemoLineMetric = record
     Est, Chars, Exact: Integer;
   end;
+
+  { #680. Removed lines, the first of them at line At, gave way to Added others. What happened
+    to the lines since the control last looked is a few of these from the top down, no two of
+    them touching, each At counted in the lines as they are after all of them. }
+  TTyMemoLineSplice = record
+    At, Removed, Added: Integer;
+  end;
+  TTyMemoLineSplices = array of TTyMemoLineSplice;
 
   { One same-direction stretch of a laid-out VISUAL ROW: a contiguous half-open range of
     codepoints [First, Last) -- counted from the ROW's first codepoint, not the logical
@@ -246,20 +255,22 @@ type
     { #592. One character's advance in 1/16 px, to guess a row's end by; see CharAdvance. }
     FAsciiAdvance: array[0..127] of Integer;
     FCharAdvance: specialize TDictionary<string, Integer>;
-    // Memoised widest logical-line width (px) + the font signature it was computed for. Cleared by
-    // InvalidateVisualRows (every text mutation funnels through it), so a scroll/paint/scrollbar
-    // pass does not re-scan all lines. FWidestWidthValid=False => recompute on next WidestLineWidth.
+    // Memoised widest logical-line width (px) + the font signature it was computed for. Kept over a
+    // change of the lines unless it takes the widest one (#680, KeepLinesChange), so a scroll/paint/
+    // scrollbar pass does not re-scan all lines. FWidestWidthValid=False => WidestLineWidth searches.
     FWidestWidth: Integer;
     FWidestWidthValid: Boolean;
     FWidestWidthSig: string;
     { #622. FLineMetrics holds what the search found out about each line, valid for the lines
-      at FMetricsStamp and the widths of FMetricsSig, so a line removed from the start does not
-      mean measuring again. The lines added since FWidestWidth was found are those at the end
-      not worked out yet (Est = -2); they are folded in when the width is next asked for. }
+      at FMetricsStamp and the widths of FMetricsSig, so a changed line does not mean measuring
+      the others again. The lines changed since are not worked out yet (Est = -2); they are
+      folded in when the width is next asked for. All of them lie between the first
+      FMetricsHead lines and the last FMetricsTail (#680). }
     FLineMetrics: array of TTyMemoLineMetric;
     FMetricsValid: Boolean;
     FMetricsStamp: Cardinal;
     FMetricsSig: string;
+    FMetricsHead, FMetricsTail: Integer;
     { --- Bidirectional row layout; see EnsureRowBidi for the whole argument ---
       THE GATE, memoised on the ONE line it was last asked about. TTyEdit keeps a
       document-wide flag because its document IS one line; a memo's is unbounded, and
@@ -458,8 +469,8 @@ type
     // diagnostic: prefixes of a line measured one at a time (perf test, #592)
     FPrefixMeasures: Integer;
     { Diagnostics (#622): lines whose visual rows were laid out, lines whose width was estimated
-      for the widest line, and changes made through Lines that kept the rows and widths instead
-      of dropping them. }
+      for the widest line, and changes of the lines that kept the rows and widths of the others
+      instead of dropping them. }
     FRowLinesBuilt: Integer;
     FLineEstimates: Integer;
     FLinesChangesKept: Integer;
@@ -467,6 +478,8 @@ type
       measured whole (whether or not the width was cached by the line's text). }
     FWidestSearches: Integer;
     FWidestMeasured: Integer;
+    { ... and how often the whole text was put together for an undo step (#680). }
+    FStatesCaptured: Integer;
     // Diagnostic: how many times the RTL gate actually SCANNED a line (memo misses only).
     // The perf guard asserts a thousand left-to-right lines cost the caret no more scans
     // than one line does -- i.e. that the gate is per line, not per document.
@@ -707,11 +720,18 @@ type
     procedure LinesChanged(Sender: TObject);
     { OnChange for a change made by code: Modified stays as it was (#110). }
     procedure ReportChangeByCode;
-    { #622. Bring the visual rows and the widest-line search up to date with AFrontDeleted lines
-      deleted from the start and AAppended lines added at the end of the ACount lines the list
-      had at stamp AStamp, keeping what they hold about the other lines. False, having kept
-      nothing, when that cannot be shown to give what a build from scratch gives. }
-    function KeepLinesChange(AStamp: Cardinal; ACount, AFrontDeleted, AAppended: Integer): Boolean;
+    { #680. Take what happened to the lines since the last time and bring the visual rows and
+      the widest-line search up to date with it, or drop them where that cannot be done. }
+    procedure TakeLinesChange;
+    { #622. Bring the visual rows and the widest-line search up to date with the changes
+      AChange made to the ACount lines the list had at stamp AStamp, keeping what they hold
+      about the other lines. False, having kept nothing, when that cannot be shown to give what
+      a build from scratch gives. }
+    function KeepLinesChange(AStamp: Cardinal; ACount: Integer;
+      const AChange: TTyMemoLineSplices): Boolean;
+    { The first visual row of line ALine or, past the last line, the number of rows (#680).
+      FVisualRows has to be current. }
+    function FirstRowOf(ALine: Integer): Integer;
     { #622. Work out FLineMetrics[AIndex]'s estimate (and, for a line that has to be measured
       whole, its width). }
     procedure EstimateLine(AIndex: Integer; const S: TTyStyleSet; APPI: Integer);
@@ -1167,28 +1187,33 @@ uses
   SetTextStr and the TrailingLineBreak switch. The break is taken from the text that is set,
   so a file with LF line ends saves with LF; a text with no break at all keeps whatever break
   the lines had. The BOM is TStrings' own soPreserveBOM business and already round-trips. }
-{ #622. The list also notes what changed since the control last looked: lines added at the
-  end and lines removed from the start, the two changes a running log makes, are told apart
-  from everything else, so the control can keep what it worked out about the other lines.
-  Every change a TStringList makes calls Changing first; one that is not an add at the end or
-  a delete at the start, made through any route, is "other" (and the control starts over).
-  Only lowering Capacity below Count drops lines without it, and the count tells that. }
+{ #622, #680. The list also notes what changed since the control last looked, as splices: which
+  lines gave way to which. So the control can keep what it worked out about all the others.
+  Every change a TStringList makes calls Changing first; the routes that change one line, or
+  add or remove one, say which before they do, and any other change (Clear, a sort, an
+  exchange) is "other", after which the control starts over. Only lowering Capacity below
+  Count drops lines without it, and the count tells that. }
 type
   TTyMemoLines = class(TStringList)
   private
     FStamp: Cardinal;        // moves on with every change
     FTakenStamp: Cardinal;   // FStamp when the control last took the changes
     FTakenCount: Integer;    // Count then
-    FAppended: Integer;      // lines added at the end since
-    FFrontDeleted: Integer;  // lines deleted from the start since
+    FSplices: TTyMemoLineSplices;   // the changes since, the first FSpliceCount
+    FSpliceCount: Integer;
     FOther: Boolean;         // any other change since
-    FEdge: Boolean;          // the next Changing is an add at the end, a delete at the start or
-                             // an object, which changes no line
+    FNoted: Boolean;         // the next Changing is of the splice below, or of an object, which
+                             // changes no line (and is 0 lines for 0)
+    FNext: TTyMemoLineSplice;
     FBeginning: Boolean;     // the Changing BeginUpdate calls, which changes nothing
+    procedure NoteNext(AAt, ARemoved, AAdded: Integer);
+    { FNext happens to the lines: put it with the splices there are. }
+    procedure AddSplice;
   protected
     procedure SetTextStr(const Value: string); override;
     procedure Changing; override;
     procedure SetUpdateState(Updating: Boolean); override;
+    procedure Put(Index: Integer; const S: string); override;
     procedure InsertItem(Index: Integer; const S: string; O: TObject); override;
     procedure PutObject(Index: Integer; AObject: TObject); override;
   public
@@ -1196,11 +1221,17 @@ type
     procedure Assign(Source: TPersistent); override;
     procedure Delete(Index: Integer); override;
     { What changed since the last call, and start noting afresh. AStamp is the stamp the list
-      had at the last call: what the control kept from then is what these changes apply to. }
-    procedure TakeChanges(out AStamp: Cardinal; out ACount, AFrontDeleted, AAppended: Integer;
-      out AOther: Boolean);
+      had at the last call and ACount its lines: what the control kept from then is what these
+      changes apply to. }
+    procedure TakeChanges(out AStamp: Cardinal; out ACount: Integer;
+      out AChange: TTyMemoLineSplices; out AOther: Boolean);
     property Stamp: Cardinal read FStamp;
   end;
+
+const
+  { More places than this in one batch are not told apart: they become one, from the first to
+    the last. Each costs a move of what is kept of the lines after it. }
+  MaxSplices = 32;
 
 constructor TTyMemoLines.Create;
 begin
@@ -1215,12 +1246,70 @@ begin
   TrailingLineBreak := False;
 end;
 
+procedure TTyMemoLines.NoteNext(AAt, ARemoved, AAdded: Integer);
+begin
+  FNext.At := AAt;
+  FNext.Removed := ARemoved;
+  FNext.Added := AAdded;
+  FNoted := True;
+end;
+
+procedure TTyMemoLines.AddSplice;
+var
+  first, last, lo, hi, was, by, i: Integer;
+begin
+  { The splices FNext touches, first to last - 1, become one with it. }
+  first := 0;
+  while (first < FSpliceCount) and (FSplices[first].At + FSplices[first].Added < FNext.At) do
+    Inc(first);
+  last := first;
+  while (last < FSpliceCount) and (FSplices[last].At <= FNext.At + FNext.Removed) do
+    Inc(last);
+  if (last = first) and (FSpliceCount = MaxSplices) then
+  begin
+    first := 0;
+    last := FSpliceCount;
+  end;
+  lo := FNext.At;
+  hi := FNext.At + FNext.Removed;
+  if last > first then
+  begin
+    if FSplices[first].At < lo then lo := FSplices[first].At;
+    i := FSplices[last - 1].At + FSplices[last - 1].Added;
+    if i > hi then hi := i;
+  end;
+  { Of the lines lo to hi - 1, those no splice added were there before all of them. }
+  was := hi - lo;
+  for i := first to last - 1 do Inc(was, FSplices[i].Removed - FSplices[i].Added);
+  by := FNext.Added - FNext.Removed;
+  if last = first then
+  begin
+    if FSpliceCount = Length(FSplices) then SetLength(FSplices, FSpliceCount * 2 + 1);
+    for i := FSpliceCount downto first + 1 do FSplices[i] := FSplices[i - 1];
+    Inc(FSpliceCount);
+  end
+  else if last > first + 1 then
+  begin
+    for i := last to FSpliceCount - 1 do FSplices[i - (last - first - 1)] := FSplices[i];
+    Dec(FSpliceCount, last - first - 1);
+  end;
+  FSplices[first].At := lo;
+  FSplices[first].Removed := was;
+  FSplices[first].Added := hi - lo + by;
+  if by <> 0 then
+    for i := first + 1 to FSpliceCount - 1 do Inc(FSplices[i].At, by);
+end;
+
 procedure TTyMemoLines.Changing;
 begin
   if not FBeginning then
   begin
     {$push}{$Q-}{$R-}Inc(FStamp);{$pop}
-    if FEdge then FEdge := False else FOther := True;
+    if not FNoted then
+      FOther := True
+    else if (not FOther) and ((FNext.Removed > 0) or (FNext.Added > 0)) then
+      AddSplice;
+    FNoted := False;
   end;
   inherited Changing;
 end;
@@ -1240,61 +1329,62 @@ begin
     inherited SetUpdateState(Updating);   // Changed: the control hears of the batch
 end;
 
+{ In all of these an index out of range raises before Changing, and FNoted is cleared after. }
+
+procedure TTyMemoLines.Put(Index: Integer; const S: string);
+begin
+  NoteNext(Index, 1, 1);
+  try
+    inherited Put(Index, S);
+  finally
+    FNoted := False;
+  end;
+end;
+
 procedure TTyMemoLines.InsertItem(Index: Integer; const S: string; O: TObject);
 begin
   { Add, Append, AddStrings, AddObject and Insert all come through here. }
-  if Index = Count then
-  begin
-    Inc(FAppended);
-    FEdge := True;
-  end;
+  NoteNext(Index, 0, 1);
   try
     inherited InsertItem(Index, S, O);
   finally
-    FEdge := False;
+    FNoted := False;
   end;
 end;
 
 procedure TTyMemoLines.Delete(Index: Integer);
 begin
-  { Deleting more lines from the start than there were (the lines added since among them) is
-    told by the count: KeepLinesChange keeps nothing then. An index out of range raises before
-    Changing, and FEdge is cleared below. }
-  if Index = 0 then
-  begin
-    Inc(FFrontDeleted);
-    FEdge := True;
-  end;
+  NoteNext(Index, 1, 0);
   try
     inherited Delete(Index);
   finally
-    FEdge := False;
+    FNoted := False;
   end;
 end;
 
 procedure TTyMemoLines.PutObject(Index: Integer; AObject: TObject);
 begin
   { AddObject and AddStrings add the line, then set its object. }
-  FEdge := True;
+  NoteNext(Index, 0, 0);
   try
     inherited PutObject(Index, AObject);
   finally
-    FEdge := False;
+    FNoted := False;
   end;
 end;
 
-procedure TTyMemoLines.TakeChanges(out AStamp: Cardinal; out ACount, AFrontDeleted,
-  AAppended: Integer; out AOther: Boolean);
+procedure TTyMemoLines.TakeChanges(out AStamp: Cardinal; out ACount: Integer;
+  out AChange: TTyMemoLineSplices; out AOther: Boolean);
 begin
   AStamp := FTakenStamp;
   ACount := FTakenCount;
-  AFrontDeleted := FFrontDeleted;
-  AAppended := FAppended;
+  AChange := FSplices;
+  SetLength(AChange, FSpliceCount);
   AOther := FOther;
   FTakenStamp := FStamp;
   FTakenCount := Count;
-  FFrontDeleted := 0;
-  FAppended := 0;
+  FSplices := nil;
+  FSpliceCount := 0;
   FOther := False;
 end;
 
@@ -1566,33 +1656,61 @@ function TTyCustomMemo.CaptureState: string;
 // ending in an empty logical line round-trips exactly: RestoreState rebuilds the
 // list line by line and never relies on TStrings.Text dropping trailing breaks.
 var
-  i: Integer;
+  i, at, size: Integer;
+  line: string;
 begin
+  {$push}{$Q-}{$R-}Inc(FStatesCaptured);{$pop}
   Result := IntToStr(FCaretLine) + ',' + IntToStr(FCaretCol) + ','
     + IntToStr(FSelAnchorLine) + ',' + IntToStr(FSelAnchorCol) + ','
     + IntToStr(FLines.Count) + #10;
+  if FLines.Count = 0 then Exit;
+  { Put together in one piece: added on line by line it grows as many times (#680). }
+  at := Length(Result);
+  size := at + FLines.Count - 1;
+  for i := 0 to FLines.Count - 1 do Inc(size, Length(FLines[i]));
+  SetLength(Result, size);
   for i := 0 to FLines.Count - 1 do
   begin
     if i > 0 then
-      Result := Result + #10;
-    Result := Result + FLines[i];
+    begin
+      Inc(at);
+      Result[at] := #10;
+    end;
+    line := FLines[i];
+    if line <> '' then Move(line[1], Result[at + 1], Length(line));
+    Inc(at, Length(line));
   end;
 end;
 
 procedure TTyCustomMemo.RestoreState(const S: string);
 var
-  NL, FieldStart, i, LineCount: Integer;
-  Header, Body: string;
+  NL, i, p, LineCount, head, tail, same: Integer;
+  Header: string;
   Fields: array[0..4] of Integer;
   fi, cp: Integer;
   Num: string;
+  from, len: TTyIntArray;   // the lines of the snapshot: where in S each starts, its bytes
+
+  function IsLine(AIndex, ALine: Integer): Boolean;
+  var
+    line: string;
+  begin
+    line := FLines[ALine];
+    Result := (Length(line) = len[AIndex])
+      and ((line = '') or (CompareByte(S[from[AIndex]], line[1], Length(line)) = 0));
+  end;
+
+  function LineOf(AIndex: Integer): string;
+  begin
+    Result := Copy(S, from[AIndex], len[AIndex]);
+  end;
+
 begin
   Inc(FOwnEdit);   // its change is reported by AfterEdit, not by LinesChanged (#110)
   try
     NL := Pos(#10, S);
     if NL = 0 then Exit;  // malformed; ignore
     Header := Copy(S, 1, NL - 1);
-    Body := Copy(S, NL + 1, Length(S) - NL);
     // Parse the five comma-separated header fields.
     for fi := 0 to 4 do Fields[fi] := 0;
     fi := 0;
@@ -1610,31 +1728,40 @@ begin
     end;
     if fi <= 4 then Fields[fi] := StrToIntDef(Num, 0);
     LineCount := Fields[4];
-    // Rebuild FLines from the body by splitting on #10. We add exactly LineCount
-    // lines so a document with trailing empty line(s) round-trips (do NOT use
-    // FLines.Text, which drops trailing empty lines). When LineCount is 0 the body
-    // is empty and FLines ends up Count=0 (the empty-document state).
-    FLines.Clear;
-    if LineCount > 0 then
+    if LineCount < 0 then LineCount := 0;
+    // Split the body on #10 into exactly LineCount lines, so a document with trailing empty
+    // line(s) round-trips. The body always has LineCount-1 separators; against a malformed S,
+    // what is missing is empty lines and what is too many is left out.
+    from := nil;
+    len := nil;
+    SetLength(from, LineCount);
+    SetLength(len, LineCount);
+    p := NL + 1;
+    for i := 0 to LineCount - 1 do
     begin
-      FieldStart := 1;
-      i := 1;
-      while i <= Length(Body) do
-      begin
-        if Body[i] = #10 then
-        begin
-          FLines.Add(Copy(Body, FieldStart, i - FieldStart));
-          FieldStart := i + 1;
-        end;
-        Inc(i);
-      end;
-      FLines.Add(Copy(Body, FieldStart, Length(Body) - FieldStart + 1));
-      // Defensive: clamp to the recorded line count (the body always has exactly
-      // LineCount-1 separators, so this matches, but stay safe against malformed S).
-      while FLines.Count > LineCount do
-        FLines.Delete(FLines.Count - 1);
-      while FLines.Count < LineCount do
-        FLines.Add('');
+      from[i] := p;
+      len[i] := 0;
+      if p > Length(S) then Continue;
+      len[i] := IndexByte(S[p], Length(S) - p + 1, 10);
+      if len[i] < 0 then len[i] := Length(S) - p + 1;
+      Inc(p, len[i] + 1);
+    end;
+    { #680: only the lines that differ are touched. Emptied and filled again, the text would
+      have to be laid out and measured from nothing for one character taken back. }
+    same := FLines.Count;
+    if LineCount < same then same := LineCount;
+    head := 0;
+    while (head < same) and IsLine(head, head) do Inc(head);
+    tail := 0;
+    while (tail < same - head) and IsLine(LineCount - 1 - tail, FLines.Count - 1 - tail) do
+      Inc(tail);
+    FLines.BeginUpdate;
+    try
+      for i := head to same - tail - 1 do FLines[i] := LineOf(i);
+      for i := FLines.Count - tail - 1 downto LineCount - tail do FLines.Delete(i);
+      for i := FLines.Count - tail to LineCount - tail - 1 do FLines.Insert(i, LineOf(i));
+    finally
+      FLines.EndUpdate;
     end;
     FCaretLine := Fields[0];
     FCaretCol := Fields[1];
@@ -1657,7 +1784,12 @@ end;
 procedure TTyCustomMemo.BeginUndoStep(AKind: Byte);
 begin
   if FSuspendUndo then Exit;
-  FUndoStack.Push(CaptureState, AKind);
+  { #680: a character typed into a run that is one step already adds none, so the text is not
+    put together for it. }
+  if FUndoStack.Coalesces(AKind) then
+    FUndoStack.Push('', AKind)
+  else
+    FUndoStack.Push(CaptureState, AKind);
 end;
 
 procedure TTyCustomMemo.BreakCoalescing;
@@ -2000,7 +2132,13 @@ function TTyCustomMemo.ContentCodepointCount: Integer;
 var i: Integer;
 begin
   Result := 0;
-  for i := 0 to FLines.Count - 1 do Inc(Result, UTF8Length(FLines[i]));
+  { The rows part every line from its first character to its last. Asked for each character
+    typed under MaxLength, they are quicker to add up than the lines are to count (#680). }
+  if FVisualRowsValid and (FRowsStamp = TTyMemoLines(FLines).Stamp) then
+    for i := 0 to High(FVisualRows) do
+      Inc(Result, FVisualRows[i].EndCol - FVisualRows[i].StartCol)
+  else
+    for i := 0 to FLines.Count - 1 do Inc(Result, UTF8Length(FLines[i]));
 end;
 
 function TTyCustomMemo.GetLines: TStrings;
@@ -2008,10 +2146,23 @@ begin
   Result := FLines;
 end;
 
+procedure TTyCustomMemo.TakeLinesChange;
+var
+  stamp: Cardinal;
+  count: Integer;
+  change: TTyMemoLineSplices;
+  other: Boolean;
+begin
+  TTyMemoLines(FLines).TakeChanges(stamp, count, change, other);
+  if other or not KeepLinesChange(stamp, count, change) then
+    InvalidateVisualRows;
+end;
+
 procedure TTyCustomMemo.LinesChanged(Sender: TObject);
 var
   stamp: Cardinal;
-  count, frontDeleted, appended: Integer;
+  count: Integer;
+  change: TTyMemoLineSplices;
   other: Boolean;
 begin
   { Lines is handed out bare, so a mutation THROUGH it -- Lines.Add, Lines.Delete, Lines[i] :=,
@@ -2027,17 +2178,18 @@ begin
     appending to a log is not that. The SETTER keeps pushing one, as it did. }
   { #622: taken first, before anything here can call out (OnChange may change the lines
     again), and always, so the next change is measured from these lines. }
-  TTyMemoLines(FLines).TakeChanges(stamp, count, frontDeleted, appended, other);
-  if FInLinesChange then Exit;   // our own Assign inside SetLines re-enters here
+  if FInLinesChange then
+  begin
+    TTyMemoLines(FLines).TakeChanges(stamp, count, change, other);
+    Exit;   // our own Assign inside SetLines re-enters here, and drops the rows itself
+  end;
+  { #622, #680: the rows and widths of the lines that did not change are kept. }
+  TakeLinesChange;
   ClampCaret;
   { #137: a change made by code leaves no selection behind, as in the native memo. Its anchor
     named a place in the old text: after Lines.Clear it pointed past the end, and the next
     keystroke raised EStringListError or deleted text the user never selected. }
   if FOwnEdit = 0 then DropSelectionAnchor;
-  { #622: a log adds lines at the end and drops them from the start; the rows and widths of
-    the other lines are kept for those. Any other change drops them all, as before. }
-  if other or not KeepLinesChange(stamp, count, frontDeleted, appended) then
-    InvalidateVisualRows;
   if FTopRow > MaxTopLine then FTopRow := MaxTopLine;
   if FTopRow < 0 then FTopRow := 0;
   UpdateScrollBar;
@@ -2708,14 +2860,13 @@ function TTyCustomMemo.WidestLineWidth(APPI: Integer): Integer;
 // that is shaped with its neighbours (TyNeedsWholeLineShaping: Arabic joining, Indic conjuncts,
 // combining marks, jamo, a ZWJ sequence) can be wider or narrower than its characters' sum by any
 // amount, so it is measured whole up front and takes no part in the estimate order.
-// The scan result is memoised and cleared by InvalidateVisualRows on any text change, and
-// font-signature guarded so a theme/DPI change recomputes.
-// #622: what the search finds out about each line is kept in FLineMetrics, so lines added at the
-// end are folded in by themselves (the old widest or theirs, whichever is wider) and deleting the
-// widest line from the start starts the search from the widths already measured instead of
-// measuring the lines again.
+// The scan result is memoised, and font-signature guarded so a theme/DPI change recomputes.
+// #622, #680: what the search finds out about each line is kept in FLineMetrics, so a changed line
+// is folded in by itself (the old widest or its own width, whichever is wider), and when the widest
+// line itself went or shrank the search starts from the widths already measured: one pass over the
+// numbers kept, and none of the texts read again.
 var
-  i, n, W, best, slack, cnt: Integer;
+  i, n, W, best, slack, cnt, longest: Integer;
   S: TTyStyleSet;
   sig: string;
   order: array of Integer;
@@ -2762,23 +2913,31 @@ begin
     FLineMetrics := nil;
     SetLength(FLineMetrics, n);
     for i := 0 to n - 1 do FLineMetrics[i].Est := -2;
+    FMetricsHead := 0;
+    FMetricsTail := 0;
   end;
   if FWidestWidthValid and (sig = FWidestWidthSig) then
   begin
-    { Lines added since (if any): they are all that is looked at, each measured only if it
+    { Lines changed since (if any): they are all that is looked at, each measured only if it
       could be wider, by the bound above taken with its own length. }
     SyncWidthCaches(S, APPI);
     best := FWidestWidth;
-    i := n - 1;
-    while (i >= 0) and (FLineMetrics[i].Est = -2) do
+    i := Length(FLineMetrics) - FMetricsTail - 1;
+    if i >= n then i := n - 1;
+    while i >= FMetricsHead do
     begin
-      EstimateLine(i, S, APPI);
-      if (FLineMetrics[i].Exact < 0)
-        and (FLineMetrics[i].Est + FLineMetrics[i].Chars + 2 >= best) then
-        Measure(i);
-      if FLineMetrics[i].Exact > best then best := FLineMetrics[i].Exact;
+      if FLineMetrics[i].Est = -2 then
+      begin
+        EstimateLine(i, S, APPI);
+        if (FLineMetrics[i].Exact < 0)
+          and (FLineMetrics[i].Est + FLineMetrics[i].Chars + 2 >= best) then
+          Measure(i);
+        if FLineMetrics[i].Exact > best then best := FLineMetrics[i].Exact;
+      end;
       Dec(i);
     end;
+    FMetricsHead := Length(FLineMetrics);   // all worked out
+    FMetricsTail := FMetricsHead;
     FWidestWidth := best;
     Exit(best);
   end;
@@ -2788,8 +2947,7 @@ begin
   {$push}{$Q-}{$R-}Inc(FWidestSearches);{$pop}
   best := 0;
   slack := 0;
-  cnt := 0;
-  SetLength(order, n);
+  longest := -1;
   for i := 0 to n - 1 do
   begin
     if FLineMetrics[i].Est = -2 then EstimateLine(i, S, APPI);
@@ -2799,8 +2957,23 @@ begin
       Continue;
     end;
     if FLineMetrics[i].Chars + 2 > slack then slack := FLineMetrics[i].Chars + 2;
-    order[cnt] := i;
-    Inc(cnt);
+    if (longest < 0) or (FLineMetrics[i].Est > FLineMetrics[longest].Est) then longest := i;
+  end;
+  { The first of them measured, only the lines that can still beat it are put in order: usually
+    few, where sorting all of a long text would take longer than all the rest of a key. }
+  cnt := 0;
+  order := nil;
+  if (longest >= 0) and (FLineMetrics[longest].Est + slack >= best) then
+  begin
+    W := Measure(longest);
+    if W > best then best := W;
+    for i := 0 to n - 1 do
+      if (FLineMetrics[i].Exact < 0) and (FLineMetrics[i].Est + slack >= best) then
+      begin
+        if cnt = Length(order) then SetLength(order, cnt * 2 + 16);
+        order[cnt] := i;
+        Inc(cnt);
+      end;
   end;
   if cnt > 1 then SortByEstimate(0, cnt - 1);
   for i := 0 to cnt - 1 do
@@ -2812,6 +2985,8 @@ begin
   FMetricsValid := True;
   FMetricsSig := sig;
   FMetricsStamp := TTyMemoLines(FLines).Stamp;
+  FMetricsHead := Length(FLineMetrics);   // all worked out
+  FMetricsTail := FMetricsHead;
   FWidestWidth := best;
   FWidestWidthValid := True;
   FWidestWidthSig := sig;
@@ -3598,23 +3773,24 @@ procedure TTyCustomMemo.AfterEdit(APPI: Integer);
 begin
   ClampCaret;
   { A completed edit parks the affinity, because that is what an insertion point means:
-    "the text I just wrote ends here". Placed HERE rather than in InvalidateVisualRows --
-    which is the seam every text mutation passes -- because that one is also reached from a
-    resize, from a scrollbar appearing and from the WordWrap setter, none of which are the
-    user typing; and because the Left/Right arrows must be able to READ the affinity they
-    are about to replace, and they do not come through here. }
+    "the text I just wrote ends here". Placed HERE rather than in TakeLinesChange -- which
+    every text mutation passes -- because the ones a program makes through Lines pass it too,
+    and they are not the user typing; and because the Left/Right arrows must be able to READ
+    the affinity they are about to replace, and they do not come through here. }
   DefaultCaretAffinity;
   // NOTE: AfterEdit is anchor-NEUTRAL on purpose. RestoreState (undo/redo) restores a selection and
   // then calls AfterEdit, so collapsing the anchor here would defeat undo re-selection. Edit paths
   // that should drop the selection collapse the anchor themselves before calling AfterEdit (typing,
   // IME, Tab, paste, Enter-split).
-  // The text model changed: any cached wrap layout is stale.
-  InvalidateVisualRows;
+  { The text model changed. LinesChanged brought the rows and widths up to date with it, line
+    by line (#680), unless the program is in the middle of a Lines.BeginUpdate of its own and
+    the list has said nothing yet. }
+  TakeLinesChange;
   EnsureCaretLineVisible(APPI);
   // Keep the caret inside the horizontal viewport (no-op for fitting text / wrap).
   EnsureCaretXVisible(APPI);
   // An edit is a horizontal move: refresh the desired x so a later wrap Up/Down
-  // tracks the new caret x (rebuild the layout first via the invalidate above).
+  // tracks the new caret x.
   if not FInVerticalMove then
     UpdateDesiredX(APPI);
   UpdateScrollBar;
@@ -4137,10 +4313,12 @@ begin
       if wrap.UsedBy <> FWrapBuild then
       begin
         wrap.UsedBy := FWrapBuild;
+        wrap.Lines := 0;
         Inc(used);
         if kept < KeptWidths then Inc(kept, Length(wrap.Prefix))
         else wrap.Prefix := nil;
       end;
+      Inc(wrap.Lines);
       start := 0;
       for i := 0 to High(wrap.Ends) do
       begin
@@ -4203,32 +4381,158 @@ end;
 
 procedure TTyCustomMemo.InvalidateVisualRows;
 begin
+  { Everything known of the lines goes, the widest-line search with the rows. A change of the
+    text comes here only when it cannot be told line by line (see TakeLinesChange). }
   FVisualRowsValid := False;
-  // Every text mutation funnels through here -- edits, undo/redo (AfterEdit), the Lines setter,
-  // and now a mutation made THROUGH the published Lines as well (FLines.OnChange -> LinesChanged).
-  // That last route did not exist when this comment was written, and the comment is exactly what
-  // made the hole invisible: it asserted the invariant the code did not have.
-  // This is the one seam that must drop the memoised widest-line width;
-  // otherwise a stale widest would drive the horizontal scroll range after the text changed.
   FWidestWidthValid := False;
   FMetricsValid := False;
 end;
 
-function TTyCustomMemo.KeepLinesChange(AStamp: Cardinal; ACount, AFrontDeleted,
-  AAppended: Integer): Boolean;
+function TTyCustomMemo.FirstRowOf(ALine: Integer): Integer;
 var
-  n, i, cut, rows, li, start, PPI: Integer;
-  line: string;
-  wrap: TTyMemoLineWrap;
+  hi, m: Integer;
+begin
+  { The rows are in the order of the lines. }
+  Result := 0;
+  hi := Length(FVisualRows);
+  while Result < hi do
+  begin
+    m := (Result + hi) div 2;
+    if FVisualRows[m].Line < ALine then Result := m + 1 else hi := m;
+  end;
+end;
+
+function TTyCustomMemo.KeepLinesChange(AStamp: Cardinal; ACount: Integer;
+  const AChange: TTyMemoLineSplices): Boolean;
+var
+  n, kept, total, i, PPI, rows: Integer;
+  fresh: TTyVisualRowArray;   // the rows of the lines a splice added, the first `rows`
   wrapped, rowsKept, metricsKept: Boolean;
 
   procedure AddRow(ALine, ASC, AEC: Integer);
   begin
-    if rows >= Length(FVisualRows) then SetLength(FVisualRows, rows + rows div 8 + 16);   // wrap
-    FVisualRows[rows].Line := ALine;
-    FVisualRows[rows].StartCol := ASC;
-    FVisualRows[rows].EndCol := AEC;
+    if rows = Length(fresh) then SetLength(fresh, rows + rows div 2 + 1);
+    fresh[rows].Line := ALine;
+    fresh[rows].StartCol := ASC;
+    fresh[rows].EndCol := AEC;
     Inc(rows);
+  end;
+
+  { As BuildVisualRows does it, at the width the rows were built at. APrev: the text this one
+    replaced, whose widths it has up to the edit. }
+  procedure WrapInto(ALine: Integer; const AText, APrev: string);
+  var
+    wrap: TTyMemoLineWrap;
+    k, start: Integer;
+  begin
+    wrap := WrapLine(AText, APrev, FVisualRowsWidth, PPI);
+    { Once a wrap, as the build counts it: lines with the same text share one. }
+    if wrap.UsedBy <> FWrapBuild then
+    begin
+      wrap.UsedBy := FWrapBuild;
+      wrap.Lines := 0;
+      if FWrapKept < KeptWidths then Inc(FWrapKept, Length(wrap.Prefix))
+      else wrap.Prefix := nil;
+    end;
+    Inc(wrap.Lines);
+    start := 0;
+    for k := 0 to High(wrap.Ends) do
+    begin
+      AddRow(ALine, start, wrap.Ends[k]);
+      start := wrap.Ends[k];
+    end;
+  end;
+
+  { A line has this text no longer. A text no line has any more is forgotten, or every
+    character typed would leave a wrap behind (#680). }
+  procedure LeaveWrap(const AText: string);
+  var
+    wrap: TTyMemoLineWrap;
+  begin
+    if (AText = '') or not FWraps.TryGetValue(AText, wrap) then Exit;
+    Dec(wrap.Lines);
+    if wrap.Lines > 0 then Exit;
+    Dec(FWrapKept, Length(wrap.Prefix));
+    FWraps.Remove(AText);
+    wrap.Free;
+  end;
+
+  procedure SpliceRows(AAt, ARemoved, AAdded: Integer);
+  var
+    li, first, last, by, had, k: Integer;
+    line, prev: string;
+    blank: array of string;
+  begin
+    first := FirstRowOf(AAt);
+    last := FirstRowOf(AAt + ARemoved);
+    { The rows of the new lines ... }
+    rows := 0;
+    for li := AAt to AAt + AAdded - 1 do
+    begin
+      {$push}{$Q-}{$R-}Inc(FRowLinesBuilt);{$pop}
+      line := FLines[li];
+      if not wrapped then
+        AddRow(li, 0, UTF8Length(line))
+      else if line = '' then
+        AddRow(li, 0, 0)
+      else
+      begin
+        if li < AAt + ARemoved then prev := FWrapTexts[li] else prev := '';
+        WrapInto(li, line, prev);
+      end;
+    end;
+    { ... in the place of those of the old ones, ... }
+    by := rows - (last - first);
+    had := Length(FVisualRows);
+    if by > 0 then SetLength(FVisualRows, had + by);
+    if (by <> 0) and (last < had) then
+      Move(FVisualRows[last], FVisualRows[last + by], (had - last) * SizeOf(TTyVisualRow));
+    if by < 0 then SetLength(FVisualRows, had + by);
+    for k := 0 to rows - 1 do FVisualRows[first + k] := fresh[k];
+    { ... and the lines after them have another number. }
+    if AAdded <> ARemoved then
+      for k := first + rows to High(FVisualRows) do
+        Inc(FVisualRows[k].Line, AAdded - ARemoved);
+    if not wrapped then Exit;
+    for li := AAt to AAt + ARemoved - 1 do LeaveWrap(FWrapTexts[li]);
+    if ARemoved > AAdded then
+      System.Delete(FWrapTexts, AAt + AAdded, ARemoved - AAdded)
+    else if AAdded > ARemoved then
+    begin
+      blank := nil;
+      SetLength(blank, AAdded - ARemoved);
+      System.Insert(blank, FWrapTexts, AAt + ARemoved);
+    end;
+    for li := AAt to AAt + AAdded - 1 do FWrapTexts[li] := FLines[li];
+  end;
+
+  { What the search knew of the other lines. A line that goes takes the widest width with it
+    only if it may have been the widest: one measured at that width (one not measured could not
+    beat it, and one not folded in yet has not been looked at). The new ones are folded in when
+    the width is next asked for. }
+  procedure SpliceMetrics(AAt, ARemoved, AAdded: Integer);
+  var
+    by, had, after, k: Integer;
+  begin
+    for k := AAt to AAt + ARemoved - 1 do
+      if FWidestWidthValid and (FLineMetrics[k].Exact >= FWidestWidth) then
+        FWidestWidthValid := False;
+    by := AAdded - ARemoved;
+    had := Length(FLineMetrics);
+    after := had - AAt - ARemoved;
+    if by > 0 then SetLength(FLineMetrics, had + by);
+    if (by <> 0) and (after > 0) then
+      Move(FLineMetrics[AAt + ARemoved], FLineMetrics[AAt + AAdded],
+        after * SizeOf(TTyMemoLineMetric));
+    if by < 0 then SetLength(FLineMetrics, had + by);
+    for k := AAt to AAt + AAdded - 1 do
+    begin
+      FLineMetrics[k].Est := -2;
+      FLineMetrics[k].Chars := 0;
+      FLineMetrics[k].Exact := -1;
+    end;
+    if AAt < FMetricsHead then FMetricsHead := AAt;
+    if after < FMetricsTail then FMetricsTail := after;
   end;
 
 begin
@@ -4237,8 +4541,14 @@ begin
   { The list's account has to add up (lowering Lines.Capacity drops lines without a word), and
     at least one line that was there has to stay: the rows of an empty memo are not those of a
     first line. }
-  if (ACount < 1) or (AFrontDeleted >= ACount)
-    or (ACount - AFrontDeleted + AAppended <> n) then Exit;
+  kept := ACount;
+  total := ACount;
+  for i := 0 to High(AChange) do
+  begin
+    Dec(kept, AChange[i].Removed);
+    Inc(total, AChange[i].Added - AChange[i].Removed);
+  end;
+  if (ACount < 1) or (kept < 1) or (total <> n) then Exit;
   Result := True;
   PPI := Font.PixelsPerInch;
 
@@ -4255,76 +4565,20 @@ begin
   end;
   if rowsKept then
   begin
-    rows := Length(FVisualRows);
-    if AFrontDeleted > 0 then
-    begin
-      cut := 0;
-      while (cut < rows) and (FVisualRows[cut].Line < AFrontDeleted) do Inc(cut);
-      Dec(rows, cut);
-      for i := 0 to rows - 1 do
-      begin
-        FVisualRows[i] := FVisualRows[i + cut];
-        Dec(FVisualRows[i].Line, AFrontDeleted);
-      end;
-      if wrapped then System.Delete(FWrapTexts, 0, AFrontDeleted);
-    end;
-    SetLength(FVisualRows, rows + AAppended);   // one row a line, more for a wrapped one
-    if wrapped then SetLength(FWrapTexts, Length(FWrapTexts) + AAppended);
-    for li := n - AAppended to n - 1 do
-    begin
-      {$push}{$Q-}{$R-}Inc(FRowLinesBuilt);{$pop}
-      line := FLines[li];
-      if not wrapped then
-        AddRow(li, 0, UTF8Length(line))
-      else if line = '' then
-        AddRow(li, 0, 0)
-      else
-      begin
-        { As BuildVisualRows does it, at the width the rows were built at. }
-        wrap := WrapLine(line, '', FVisualRowsWidth, PPI);
-        { Once a wrap, as the build counts it: lines with the same text share one. }
-        if wrap.UsedBy <> FWrapBuild then
-        begin
-          wrap.UsedBy := FWrapBuild;
-          if FWrapKept < KeptWidths then Inc(FWrapKept, Length(wrap.Prefix))
-          else wrap.Prefix := nil;
-        end;
-        start := 0;
-        for i := 0 to High(wrap.Ends) do
-        begin
-          AddRow(li, start, wrap.Ends[i]);
-          start := wrap.Ends[i];
-        end;
-      end;
-      if wrapped then FWrapTexts[li] := line;
-    end;
-    SetLength(FVisualRows, rows);
+    fresh := nil;
+    for i := 0 to High(AChange) do
+      SpliceRows(AChange[i].At, AChange[i].Removed, AChange[i].Added);
     FRowsStamp := TTyMemoLines(FLines).Stamp;
   end
   else
     FVisualRowsValid := False;
 
-  { ---- The widest line: what the search knew of the lines before the change. A line deleted
-    from the start drops the widest width only if it may have been the widest: one measured at
-    that width (one not measured could not beat it). The lines added are folded in when the
-    width is next asked for. ---- }
+  { ---- The widest line. ---- }
   metricsKept := FMetricsValid and (FMetricsStamp = AStamp);
   if metricsKept then
   begin
-    { (A line not folded in yet has not been measured.) }
-    for i := 0 to AFrontDeleted - 1 do
-      if FWidestWidthValid and (FLineMetrics[i].Exact >= FWidestWidth) then
-        FWidestWidthValid := False;
-    if AFrontDeleted > 0 then
-      for i := 0 to ACount - AFrontDeleted - 1 do
-        FLineMetrics[i] := FLineMetrics[i + AFrontDeleted];
-    SetLength(FLineMetrics, n);
-    for i := ACount - AFrontDeleted to n - 1 do
-    begin
-      FLineMetrics[i].Est := -2;
-      FLineMetrics[i].Chars := 0;
-      FLineMetrics[i].Exact := -1;
-    end;
+    for i := 0 to High(AChange) do
+      SpliceMetrics(AChange[i].At, AChange[i].Removed, AChange[i].Added);
     FMetricsStamp := TTyMemoLines(FLines).Stamp;
   end
   else
@@ -4332,7 +4586,7 @@ begin
     FMetricsValid := False;
     FWidestWidthValid := False;
   end;
-  if rowsKept or metricsKept then Inc(FLinesChangesKept);
+  if (Length(AChange) > 0) and (rowsKept or metricsKept) then Inc(FLinesChangesKept);
 end;
 
 function TTyCustomMemo.RowsFor(AContentWidth, APPI: Integer): TTyVisualRowArray;
@@ -4566,10 +4820,16 @@ begin
       // Merge SL's head with EL's tail, then delete the interior + EL lines.
       Head := UTF8Copy(FLines[SL], 1, SC);
       Tail := UTF8Copy(FLines[EL], EC + 1, UTF8Length(FLines[EL]) - EC);
-      FLines[SL] := Head + Tail;
-      // Lines SL+1..EL inclusive all shift to index SL+1 as they are removed.
-      for i := 1 to EL - SL do
-        FLines.Delete(SL + 1);
+      { #680: one change of the lines, however many go; from the last up, so none of them is
+        moved on the way. }
+      FLines.BeginUpdate;
+      try
+        FLines[SL] := Head + Tail;
+        for i := EL downto SL + 1 do
+          FLines.Delete(i);
+      finally
+        FLines.EndUpdate;
+      end;
     end;
     FCaretLine := SL;
     FCaretCol  := SC;
@@ -4674,18 +4934,23 @@ begin
         Cur  := FLines[FCaretLine];
         Head := UTF8Copy(Cur, 1, FCaretCol);
         Tail := UTF8Copy(Cur, FCaretCol + 1, UTF8Length(Cur) - FCaretCol);
-        // First segment joins the head on the caret line.
-        FLines[FCaretLine] := Head + Segs[0];
-        // Interior segments become whole new lines after the caret line.
         InsertAt := FCaretLine + 1;
-        for i := 1 to Segs.Count - 2 do
-        begin
-          FLines.Insert(InsertAt, Segs[i]);
-          Inc(InsertAt);
+        FLines.BeginUpdate;   // one change of the lines, however many come (#680)
+        try
+          // First segment joins the head on the caret line.
+          FLines[FCaretLine] := Head + Segs[0];
+          // Interior segments become whole new lines after the caret line.
+          for i := 1 to Segs.Count - 2 do
+          begin
+            FLines.Insert(InsertAt, Segs[i]);
+            Inc(InsertAt);
+          end;
+          // Final segment + the preserved tail becomes the last inserted line; caret
+          // lands at the end of the final segment, before the preserved tail.
+          FLines.Insert(InsertAt, Segs[Segs.Count - 1] + Tail);
+        finally
+          FLines.EndUpdate;
         end;
-        // Final segment + the preserved tail becomes the last inserted line; caret
-        // lands at the end of the final segment, before the preserved tail.
-        FLines.Insert(InsertAt, Segs[Segs.Count - 1] + Tail);
         FCaretLine := InsertAt;
         FCaretCol  := UTF8Length(Segs[Segs.Count - 1]);
       end;
@@ -5437,14 +5702,17 @@ var
 begin
   { Tie-break: a caret at a soft-wrap boundary column binds to the EARLIER row (the one
     whose EndCol == ACol) rather than the next row whose StartCol == ACol. We accept a row
-    when ACol is within [StartCol, EndCol]; because we scan in order and accept the FIRST
-    such row, the earlier row wins the tie at a shared boundary column.
+    when ACol is within [StartCol, EndCol]; because we scan the line's rows in order and accept
+    the FIRST such row, the earlier row wins the tie at a shared boundary column.
     Requires FVisualRows to be current -- every caller ensures it first. }
   Result := High(FVisualRows);   // default: last row (handles col == final EndCol)
-  for i := 0 to High(FVisualRows) do
-    if (FVisualRows[i].Line = ALine) and (ACol >= FVisualRows[i].StartCol)
-       and (ACol <= FVisualRows[i].EndCol) then
+  i := FirstRowOf(ALine);
+  while (i <= High(FVisualRows)) and (FVisualRows[i].Line = ALine) do
+  begin
+    if (ACol >= FVisualRows[i].StartCol) and (ACol <= FVisualRows[i].EndCol) then
       Exit(i);
+    Inc(i);
+  end;
 end;
 
 function TTyCustomMemo.CaretDrawXAt(ALine, ACol: Integer; AAfterPrev: Boolean;

@@ -43,6 +43,9 @@ type
     constructor Create;
     destructor Destroy; override;
     procedure Push(const ASnapshot: string; AKind: Byte);
+    { Whether a push of this kind goes into the step on top: Push then does not look at its
+      snapshot, and the caller need not make one. }
+    function Coalesces(AKind: Byte): Boolean;
     function CanUndo: Boolean;
     function CanRedo: Boolean;
     function Undo(const ACurrent: string): string;
@@ -91,14 +94,19 @@ begin
   Result := FRedo.Count > 0;
 end;
 
+function TTyUndoStack.Coalesces(AKind: Byte): Boolean;
+begin
+  Result := (AKind = uskTyping) and (FLastKind = uskTyping)
+    and (not FBroken) and (FUndo.Count > 0);
+end;
+
 procedure TTyUndoStack.Push(const ASnapshot: string; AKind: Byte);
 begin
   // Any new edit invalidates the redo history.
   FRedo.Clear;
 
   // Coalesce consecutive typing into a single step.
-  if (AKind = uskTyping) and (FLastKind = uskTyping)
-     and (not FBroken) and (FUndo.Count > 0) then
+  if Coalesces(AKind) then
   begin
     // Skip pushing a new snapshot: the existing top already represents the
     // state before this typing run began.

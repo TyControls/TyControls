@@ -69,7 +69,7 @@ type
     procedure WrappedAppendWithNoRoomToWrap;
     procedure WrappedLogKeepsItsWidthsBounded;
     procedure ALineRepeatedCountsOnceAgainstTheKeptWidths;
-    procedure MiddleEditStillRebuildsEverything;
+    procedure MiddleEditLooksAtTheChangedLine;
     procedure AppendAfterAssigningTheLinesIsKept;
     procedure AppendAfterTheFontChangedIsLaidOutAgain;
     procedure WrappedLogKeepsItsWrapsBounded;
@@ -634,23 +634,29 @@ begin
   end;
 end;
 
-procedure TMemoLinesAddTest.MiddleEditStillRebuildsEverything;
+procedure TMemoLinesAddTest.MiddleEditLooksAtTheChangedLine;
 var
   m: TMemoLinesProbe;
   rows0, est0: Integer;
 begin
-  { The other changes keep today's full rebuild: what this pins is that the kept path is not
-    taken for them (a wrong one would show in the differential test, a missing rebuild here). }
+  { #622 kept the other lines only for changes at the two ends; since #680 it is the same
+    wherever the change is (test.memo.editcost has the rest of them, and compares what is kept
+    with a new memo). A new width still starts over. }
   m := NewMemo(False, 300);
   try
     rows0 := m.RowLinesBuilt;
+    est0 := m.LineEstimates;
     m.Lines.Insert(150, 'inserted');
     m.ProbePaintState;
-    AssertEquals('an insert in the middle lays out every line', 301, m.RowLinesBuilt - rows0);
+    AssertEquals('an insert in the middle lays out the new line', 1, m.RowLinesBuilt - rows0);
+    AssertEquals('and estimates it', 1, m.LineEstimates - est0);
     rows0 := m.RowLinesBuilt;
+    est0 := m.LineEstimates;
     m.Lines.Delete(m.Lines.Count - 1);
     m.ProbePaintState;
-    AssertEquals('a delete at the end lays out every line', 300, m.RowLinesBuilt - rows0);
+    AssertEquals('a delete at the end lays out nothing', 0, m.RowLinesBuilt - rows0);
+    AssertEquals('and estimates nothing', 0, m.LineEstimates - est0);
+    AssertEquals('the rows are those of the lines', 300, Length(m.ProbeRows));
     est0 := m.LineEstimates;
     m.Width := m.Width + 10;
     m.ProbePaintState;
