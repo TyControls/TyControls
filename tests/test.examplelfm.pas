@@ -8,7 +8,10 @@ unit test.examplelfm;
   file gives them, so the index lands on an empty list, is clamped to -1, and the selection is
   gone by the time the items arrive -- the rtl example's button group came up with nothing
   selected. The designer writes Items first (it follows the published order), so only a
-  hand-written file gets this wrong, and this sweep is what catches the next one. }
+  hand-written file gets this wrong, and this sweep is what catches the next one.
+
+  Another: a grid with room for its row numbers (ShowIndicator) that never draws them
+  (ShowRowNumbers) shows a blank column at its edge (#675). }
 
 interface
 
@@ -24,6 +27,7 @@ type
       var AClass: TComponentClass);
   published
     procedure TestItemIndexComesAfterItems;
+    procedure TestAGridWithARowHeaderNumbersItsRows;
     procedure TestEnergyPreviewLoadsWithoutEvents;
   end;
 
@@ -218,6 +222,71 @@ begin
       scanned > 20);
     AssertEquals('example forms that set ItemIndex before the Items it points into:' +
       LineEnding + bad, '', bad);
+  finally
+    lines.Free;
+    files.Free;
+  end;
+end;
+
+procedure TExampleLfmTest.TestAGridWithARowHeaderNumbersItsRows;
+var
+  files, lines: TStringList;
+  sr: TSearchRec;
+  root, dir, bad: string;
+  i, k, indent, headers: Integer;
+
+  function IndentOf(const L: string): Integer;
+  begin
+    Result := Length(L) - Length(TrimLeft(L));
+  end;
+
+  { Says whether the object that line AFrom belongs to has the property line AText. }
+  function SameObjectSays(AFrom: Integer; const AText: string): Boolean;
+  var
+    step, n: Integer;
+  begin
+    Result := False;
+    for step := 0 to 1 do
+    begin
+      n := AFrom;
+      while (n >= 0) and (n < lines.Count) and (IndentOf(lines[n]) >= indent) do
+      begin
+        if (IndentOf(lines[n]) = indent) and (Trim(lines[n]) = AText) then Exit(True);
+        if step = 0 then Inc(n) else Dec(n);
+      end;
+    end;
+  end;
+
+begin
+  root := IncludeTrailingPathDelimiter(RepoRoot) + 'examples' + PathDelim;
+  files := ExampleProjectDirs;
+  lines := TStringList.Create;
+  bad := '';
+  headers := 0;
+  try
+    for i := 0 to files.Count - 1 do
+    begin
+      dir := IncludeTrailingPathDelimiter(root + files[i]);
+      if FindFirst(dir + '*.lfm', faAnyFile, sr) <> 0 then Continue;
+      try
+        repeat
+          lines.LoadFromFile(dir + sr.Name);
+          for k := 0 to lines.Count - 1 do
+          begin
+            if Trim(lines[k]) <> 'ShowIndicator = True' then Continue;
+            Inc(headers);
+            indent := IndentOf(lines[k]);
+            if not SameObjectSays(k, 'ShowRowNumbers = True') then
+              bad := bad + Format('%s:%d', [files[i] + PathDelim + sr.Name, k + 1]) + LineEnding;
+          end;
+        until FindNext(sr) <> 0;
+      finally
+        FindClose(sr);
+      end;
+    end;
+    AssertTrue(Format('the sweep must find grids with a row header, and it found %d', [headers]),
+      headers > 5);
+    AssertEquals('example grids whose row header is blank:' + LineEnding + bad, '', bad);
   finally
     lines.Free;
     files.Free;

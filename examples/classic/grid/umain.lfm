@@ -178,6 +178,7 @@ object MainForm: TMainForm
         Align = alClient
         DefaultRowHeight = 24
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         ShowFooter = True
         FooterHeight = 26
@@ -372,6 +373,7 @@ object MainForm: TMainForm
         StyleOverride = '--grid-hover: cell'
         DefaultRowHeight = 24
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         AlternateRows = True
         MinRowHeight = 20
@@ -537,6 +539,7 @@ object MainForm: TMainForm
         Align = alClient
         DefaultRowHeight = 24
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         ShowFilterButtons = True
         ShowFooter = True
@@ -1375,6 +1378,7 @@ object MainForm: TMainForm
         Align = alClient
         DefaultRowHeight = 26
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         OnSelectionChanged = AnyGridSelectionChanged
       end
@@ -1633,6 +1637,7 @@ object MainForm: TMainForm
         Align = alClient
         DefaultRowHeight = 24
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         OnSelectionChanged = AnyGridSelectionChanged
       end
@@ -1951,6 +1956,7 @@ object MainForm: TMainForm
         Align = alClient
         DefaultRowHeight = 24
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         MinColWidth = 50
         MaxColWidth = 260
@@ -2141,6 +2147,7 @@ object MainForm: TMainForm
         Align = alClient
         DefaultRowHeight = 26
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         MinColWidth = 50
         MaxColWidth = 260
@@ -2321,6 +2328,7 @@ object MainForm: TMainForm
         Align = alClient
         DefaultRowHeight = 26
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         ShowFooter = True
         FooterHeight = 26
@@ -2507,6 +2515,7 @@ object MainForm: TMainForm
         Align = alClient
         DefaultRowHeight = 26
         ShowIndicator = True
+        ShowRowNumbers = True
         IndicatorWidth = 56
         MinColWidth = 50
         MaxColWidth = 260

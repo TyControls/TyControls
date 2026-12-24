@@ -1183,11 +1183,6 @@ begin
   end;
   imgs.Names.Add('money');
   GridLook.Images := imgs;
-
-  { 行号槽只铺底不画号 —— 得显式打开。两件事是分开的:
-    ShowIndicator 是那条槽,ShowRowNumbers 才是槽里的数字。 }
-  GridLook.ShowIndicator := True;
-  GridLook.ShowRowNumbers := True;
 end;
 
 procedure TMainForm.ChkLookChange(Sender: TObject);
