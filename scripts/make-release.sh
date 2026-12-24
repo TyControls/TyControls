@@ -9,7 +9,8 @@
 # docs/superpowers (specs/plans), designtime/icons (the packed .lrs ships instead),
 # the auto-generated package units, and every build artifact.
 #
-# Output: dist/TyControls-<version>.zip  (dist/ is git-ignored).
+# Output: dist/TyControls-<version>.zip  (dist/ is git-ignored). It unpacks into TyControls/,
+# without the version: the folder OPM keeps the package in.
 # Usage:  bash scripts/make-release.sh
 #
 set -euo pipefail
@@ -24,9 +25,11 @@ echo "== TyControls release v$VERSION =="
 
 # --- staging ---------------------------------------------------------------
 DIST="$ROOT/dist"
-STAGE="$DIST/TyControls-$VERSION"
+STAGING="$DIST/staging-$VERSION"
+# The archive's root folder: the PackageBaseDir of scripts/opm/TyControls.json.template (#676)
+STAGE="$STAGING/TyControls"
 ZIP="$DIST/TyControls-$VERSION.zip"
-rm -rf "$STAGE" "$ZIP" "$DIST/TyControls-$VERSION.tar.gz"
+rm -rf "$STAGING" "$ZIP" "$DIST/TyControls-$VERSION.tar.gz"
 mkdir -p "$STAGE"
 
 # copy one file, preserving its relative path under STAGE
@@ -97,15 +100,16 @@ add_tree examples "" pas lpr lpi lfm ico tycss inc po pot jpg jpeg png webp bmp 
 
 # --- archive ---------------------------------------------------------------
 echo "-- archiving"
-cd "$DIST"
+cd "$STAGING"
 if command -v zip >/dev/null 2>&1; then
-  zip -rq "TyControls-$VERSION.zip" "TyControls-$VERSION"
+  zip -rq "$ZIP" TyControls
 else
   echo "  zip not found — falling back to tar.gz" >&2
-  tar czf "TyControls-$VERSION.tar.gz" "TyControls-$VERSION"
   ZIP="$DIST/TyControls-$VERSION.tar.gz"
+  tar czf "$ZIP" TyControls
 fi
-rm -rf "$STAGE"   # keep dist/ tidy: just the archive
+cd "$DIST"
+rm -rf "$STAGING"   # keep dist/ tidy: just the archive
 
 SIZE="$(du -k "$ZIP" | cut -f1)"
 echo ""
