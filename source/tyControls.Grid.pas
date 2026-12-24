@@ -1051,7 +1051,8 @@ type
       (增删行搬格子、粘贴、填充、编辑提交都一样),所以不必去每个功能里各记一遍
       —— 那正是本控件反复漏东西的方式。 }
     FUndoStack, FRedoStack: array of TTyGridUndoStep;
-    FUndoOpen:      TTyGridUndoStep;   { 正在攒的这一条 }
+    FUndoOpen:      TTyGridUndoStep;   { 正在攒的这一条; #679: longer than what it holds }
+    FUndoOpenCount: Integer;           { #679: how many entries of FUndoOpen are taken }
     FUndoDepth:     Integer;           { >0 = 在事务里 }
     FUndoBusy:      Boolean;           { 正在撤销/重做 —— 此时不再记录,否则自噬 }
     FUndoLimit:     Integer;
@@ -3110,6 +3111,8 @@ type
     function  ApplyUndoStep(const AStep: TTyGridUndoStep): TTyGridUndoStep;
     { test seam: how many entries the step on top of the undo stack holds (0 = none) }
     function  UndoTopStepSize: Integer;
+    { #679. How many entries the open undo group has room for (tests: it grows in few steps). }
+    function  UndoGroupRoom: Integer;
     procedure SetShowFilterButtons(AValue: Boolean);
     function ShowsFilterButton(ACol: Integer): Boolean; override;
     function HasMergedCells: Boolean; override;
@@ -10485,6 +10488,11 @@ begin
   if Length(FUndoStack) > 0 then Result := Length(FUndoStack[High(FUndoStack)]);
 end;
 
+function TTyStringGrid.UndoGroupRoom: Integer;
+begin
+  Result := Length(FUndoOpen);
+end;
+
 function TTyStringGrid.CanUndo: Boolean;
 begin
   Result := Length(FUndoStack) > 0;
@@ -10500,6 +10508,7 @@ begin
   SetLength(FUndoStack, 0);
   SetLength(FRedoStack, 0);
   SetLength(FUndoOpen, 0);
+  FUndoOpenCount := 0;
   FUndoOverflow := False;
 end;
 
@@ -11081,7 +11090,6 @@ end;
 
 procedure TTyStringGrid.RecordUndo(const AEntry: TTyGridUndoEntry);
 var
-  n: Integer;
   step: TTyGridUndoStep;
 begin
   if FUndoBusy or (FUndoLimit = 0) then Exit;
@@ -11092,21 +11100,25 @@ begin
   if FUndoDepth > 0 then
   begin
     if FUndoOverflow then Exit;
-    if Length(FUndoOpen) >= 200000 then
+    if FUndoOpenCount >= 200000 then
     begin
       { **别调 ClearUndo** —— 它顺手把 FUndoOverflow 清成 False,于是这条
         "本条作废"的标志自己把自己抹掉:后面的条目继续往 FUndoOpen 里攒,
         CloseUndoGroup 时 `if not FUndoOverflow` 成立,**正好把那半条残缺记录
         推进了栈**,设计要防的事照样发生。清栈的三行在这里内联。 }
       SetLength(FUndoOpen, 0);
+      FUndoOpenCount := 0;
       SetLength(FUndoStack, 0);
       SetLength(FRedoStack, 0);
       FUndoOverflow := True;      { 必须在清栈**之后**置位 }
       Exit;
     end;
-    n := Length(FUndoOpen);
-    SetLength(FUndoOpen, n + 1);
-    FUndoOpen[n] := AEntry;
+    { #679: room for as many again when it is full. One entry at a time, the whole array was
+      copied for every cell of a fill. CloseUndoGroup cuts it to what it holds. }
+    if FUndoOpenCount = Length(FUndoOpen) then
+      SetLength(FUndoOpen, FUndoOpenCount * 2 + 16);
+    FUndoOpen[FUndoOpenCount] := AEntry;
+    Inc(FUndoOpenCount);
     Exit;
   end;
 
@@ -17888,6 +17900,7 @@ begin
   if FUndoDepth = 1 then
   begin
     SetLength(FUndoOpen, 0);
+    FUndoOpenCount := 0;
     FUndoOverflow := False;
   end;
 end;
@@ -17900,10 +17913,12 @@ begin
   if FUndoDepth > 0 then Exit;          { 嵌套内层不结算 }
   if not FUndoOverflow then
   begin
+    SetLength(FUndoOpen, FUndoOpenCount);   { #679: the step is as long as what it holds }
     PushUndoStep(FUndoOpen);
-    if Length(FUndoOpen) > 0 then SetLength(FRedoStack, 0);
+    if FUndoOpenCount > 0 then SetLength(FRedoStack, 0);
   end;
   SetLength(FUndoOpen, 0);
+  FUndoOpenCount := 0;
   FUndoOverflow := False;
 end;
 
