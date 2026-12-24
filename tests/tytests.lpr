@@ -295,6 +295,7 @@ uses
   test.image.animation,
   test.imagecollection,
   test.imagecollection.streaming,
+  test.picturecache,
   test.glyphbuttons,
   test.glyphbuttons.imagelist,
   test.imagelist.disabled,

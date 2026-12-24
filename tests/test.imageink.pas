@@ -78,6 +78,9 @@ type
     procedure TestInkingPerStateDoesNotGoBackToTheFont;
     procedure TestTheGlyphCacheKeepsTheMostRecentlyUsed;
     procedure TestTheGlyphCacheTellsSizesAndNamesApart;
+    { #681 }
+    procedure TestAFrameOfManyGlyphsStaysKept;
+    procedure TestTheGlyphCacheIsBoundedInMemoryToo;
     { the form file }
     procedure TestAStoredGlyphColorLoadsUnchanged;
     procedure TestTheDefaultIsNotWrittenToTheForm;
@@ -658,6 +661,61 @@ begin
   AssertEquals('the block is solid in its middle', Int64(InkA), Mid(FList.CachedIndex(GLYPH, 32, InkA)));
   other := FList.CachedIndex(2, 32, InkA);
   AssertTrue('a full stop is not: another name is another glyph', Mid(other) <> Int64(InkA));
+end;
+
+procedure TImageInkTest.TestAFrameOfManyGlyphsStaysKept;
+const
+  N = 300;
+var
+  list: TTyVirtualImageList;
+  i: Integer;
+begin
+  { More different icons in one frame than the cache used to hold: every frame asked the font for
+    all of them again. }
+  TyRegisterGlyphResolver(@CountingResolver);
+  list := TTyVirtualImageList.Create(nil);
+  try
+    list.IconFont := FFont;
+    list.Names.BeginUpdate;
+    for i := 1 to N do list.Names.Add('c' + IntToStr(i));
+    list.Names.EndUpdate;
+    for i := 0 to N - 1 do list.CachedIndex(i, 20, InkA);
+    ResolverHits := 0;
+    for i := 0 to N - 1 do list.CachedIndex(i, 20, InkA);
+    AssertEquals('the second frame: a lookup each, and no render', N, ResolverHits);
+  finally
+    list.Free;
+    TyUnregisterGlyphResolver(@CountingResolver);
+  end;
+end;
+
+procedure TImageInkTest.TestTheGlyphCacheIsBoundedInMemoryToo;
+var
+  list: TTyVirtualImageList;
+  i: Integer;
+
+  function Asks(AIndex: Integer): Integer;
+  begin
+    ResolverHits := 0;
+    list.CachedIndex(0, 1024, TTyColor($FF000100 + Cardinal(AIndex)));
+    Result := ResolverHits;
+  end;
+
+begin
+  { Four megabytes a picture. }
+  TyRegisterGlyphResolver(@CountingResolver);
+  list := TTyVirtualImageList.Create(nil);
+  try
+    list.IconFont := FFont;
+    list.Names.Text := 'c1';
+    for i := 1 to 12 do Asks(i);
+    AssertEquals('the last one is kept', 1, Asks(12));
+    AssertEquals('and the one six before it', 1, Asks(6));
+    AssertEquals('the first one went', 2, Asks(1));
+  finally
+    list.Free;
+    TyUnregisterGlyphResolver(@CountingResolver);
+  end;
 end;
 
 { ---- the form file ------------------------------------------------------------------------ }

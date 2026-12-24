@@ -72,7 +72,7 @@ uses tyControls.ImageCollection;
 | 成员 | 说明 |
 |------|------|
 | `property ChangeStamp: Cardinal` | 每次变更自增——`AddBitmap` / `AddMasterBitmap` / `AddPicture` / `Clear`,**以及任何直接改动 `Images` 的路径**(对象查看器、`.lfm` 读入、`Images[i].PngBase64 := ...`)。外部若缓存了由本集合派生的数据,可比较它来检测过期。2^32 次变更后回绕。**2.99.0 起由 `Version` 更名**——`Version` 现在是所有组件共有的只读库版本号。 |
-| `property CacheCapacity: Integer` | 缓存条数上限(默认 `TyImageCacheDefaultCapacity` = 64),超出按最近最少使用淘汰。**调小时立即淘汰**。小于 1 夹紧为 1(上限为 0 会把 `GetCachedBitmap` 正要返回的那一条也淘汰掉)。 |
+| `property CacheCapacity: Integer` | 缓存条数上限(默认 `TyImageCacheDefaultCapacity` = 8192),超出按最近最少使用淘汰。留在默认值时,一屏里用到的图不管多少个都留得住,另外按内存封顶:一个集合最多 32 MB(`TyPictureCacheBytes`,相当于一块 3840×2160 的屏幕铺满图)。设成别的数就只按这个数算,不再看内存。**调小时立即淘汰**。小于 1 夹紧为 1(上限为 0 会把 `GetCachedBitmap` 正要返回的那一条也淘汰掉)。 |
 | `function CacheCount: Integer` | 当前缓存的渲染条数。诊断 / 测试用。 |
 | `function IsCached(const AName: string; ASizePx: Integer): Boolean` | `(AName, ASizePx)` 当前是否在缓存里。**纯查询**:与 `GetCachedBitmap` 不同,它不计一次"使用",不会打乱 LRU 次序。诊断 / 测试用。 |
 
@@ -266,7 +266,7 @@ Bmp := Icons.CachedIndex(Index, 16, TextColor);               // 借用位图,�
 
 `tyControls.ImageDraw` 里的 `TyDrawImage`、`TyBlitImageScaled` 等也多了同样的参数。不传就和以前一样。行被画成变淡、而文字没有变淡时(比如剪切的项),传 `TyGhostInk(TextColor)`。
 
-同一个字形按(名字、尺寸、颜色)缓存,最多 `TyGlyphCacheCapacity`(64)份,所以一屏里几种行状态各用各的颜色,不会每行都重新渲染字体。
+同一个字形按(名字、尺寸、颜色)缓存,最多 `TyGlyphCacheCapacity`(8192)份、32 MB,超出时先丢最久没用的,所以一屏里几种行状态各用各的颜色,不会每行都重新渲染字体。
 
 > **从 3.x 升级。** `GlyphColor` 的默认值从不透明黑色(`$FF000000`)改成了 `TyGlyphColorDefault`。没设过 `GlyphColor` 的列表,放在 Ty 控件里的字形图标会从黑色变成跟随文字色。想保持黑色就把 `GlyphColor` 设成 `$FF000000`。`.lfm` 里已经写了 `GlyphColor` 的不受影响。以前为了适配深色主题、在换主题时改 `GlyphColor` 的代码可以删掉;留着也行,设了具体颜色就一直用那个颜色,只是选中行和禁用行不会跟着变。
 

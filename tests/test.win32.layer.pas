@@ -33,6 +33,9 @@ type
     procedure TestAnotherThreadGetsAnOrdinaryBitmap;
     procedure TestWhatTheCanvasHoldsIsReadUnderTheLayer;
     procedure TestAnUnreadableCanvasSaysSo;
+    { #681 }
+    procedure TestAKeptPictureHasNoSystemObject;
+    procedure TestAskedForItsBitmapItMovesIntoASection;
     {$ENDIF}
   end;
 
@@ -442,6 +445,63 @@ begin
     c.Free;
     DeleteMetaFile(CloseMetaFile(dc));
   end;
+end;
+{ A process gets 10000 GDI objects, and a cache may hold thousands of pictures. }
+procedure TTyWin32LayerTest.TestAKeptPictureHasNoSystemObject;
+var
+  kept: array[0..199] of TBGRABitmap;
+  target: TBitmap;
+  objects: DWORD;
+  i: Integer;
+begin
+  target := TBitmap.Create;
+  try
+    target.PixelFormat := pf32bit;
+    target.SetSize(20, 20);
+    { whatever drawing one needs once is there now }
+    kept[0] := TyPictureToKeep(TBGRABitmap.Create(16, 16, BGRA(9, 8, 7, 100)));
+    TyDrawBitmap(target.Canvas, kept[0], 0, 0, False);
+    kept[0].Free;
+    objects := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+    for i := 0 to High(kept) do
+      kept[i] := TyPictureToKeep(TBGRABitmap.Create(16, 16, BGRA(i, 8, 7, 100)));
+    for i := 0 to High(kept) do TyDrawBitmap(target.Canvas, kept[i], 0, 0, False);
+    AssertTrue('objects of 200 pictures, kept and drawn',
+      GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS) <= objects + 4);
+    for i := 0 to High(kept) do kept[i].Free;
+  finally
+    target.Free;
+  end;
+end;
+
+procedure TTyWin32LayerTest.TestAskedForItsBitmapItMovesIntoASection;
+var
+  kept: TBGRABitmap;
+  objects: DWORD;
+  round: Integer;
+begin
+  objects := 0;
+  for round := 1 to 20 do
+  begin
+    kept := TyPictureToKeep(TBGRABitmap.Create(9, 6, cRed));
+    try
+      AssertTrue('its TBitmap has a handle', kept.Bitmap.Handle <> 0);
+      AssertEquals('pixels that changed', 0, Others(kept, cRed));
+      { GDI and BGRA see the same pixels from here on, as in any TBGRABitmap }
+      kept.Canvas.Brush.Color := clWhite;
+      kept.Canvas.FillRect(0, 0, 1, 1);
+      GdiFlush;
+      AssertEquals('drawn through its canvas', 255, kept.GetPixel(0, 0).green);
+      { and it can be given another size }
+      kept.SetSize(4, 3);
+      kept.Fill(cRed);
+      AssertEquals('resized', 0, Others(kept, cRed));
+    finally
+      kept.Free;
+    end;
+    if round = 5 then objects := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+  end;
+  AssertTrue('nothing is left behind', GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS) <= objects + 4);
 end;
 {$ENDIF}
 
