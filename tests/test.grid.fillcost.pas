@@ -33,6 +33,12 @@ type
     procedure TestAFillTooLargeToKeepIsDroppedWhole;
     procedure TestAFillJustBelowThatIsKept;
     procedure TestAFillEndsWhatCouldBeRedone;
+    { #694: UndoLimit changed between BeginUpdate and EndUpdate }
+    procedure TestUndoTurnedOffInAGroup;
+    procedure TestUndoTurnedOnInAGroup;
+    procedure TestUndoTurnedOffAndOnInAGroup;
+    procedure TestUndoTurnedOffInAGroupInsideAnother;
+    procedure TestUndoTurnedOffForAWholeGroup;
   end;
 
 implementation
@@ -240,6 +246,100 @@ begin
   FillRows(3);
   G.EndUpdate;
   AssertFalse('a fill does not', G.CanRedo);
+end;
+
+procedure TTyGridFillCostTest.TestUndoTurnedOffInAGroup;
+begin
+  G.BeginUpdate;
+  G.Cells[0, 0] := 'a';
+  G.UndoLimit := 0;
+  G.Cells[0, 1] := 'b';
+  G.EndUpdate;
+  AssertFalse('nothing was kept', G.CanUndo);
+  G.UndoLimit := 100;
+  G.Cells[0, 2] := 'c';
+  AssertTrue('the next edit is', G.CanUndo);
+  AssertEquals('as a step of its own', 1, G.TopStep);
+  G.Cells[0, 3] := 'd';
+  G.Undo;
+  AssertEquals('taken back', '', G.Cells[0, 3]);
+  AssertEquals('the one before not', 'c', G.Cells[0, 2]);
+  G.Undo;
+  AssertEquals('', G.Cells[0, 2]);
+  AssertEquals('what was written without undo stays', 'b', G.Cells[0, 1]);
+  AssertFalse(G.CanUndo);
+end;
+
+procedure TTyGridFillCostTest.TestUndoTurnedOnInAGroup;
+begin
+  G.UndoLimit := 0;
+  G.BeginUpdate;
+  G.Cells[0, 0] := 'a';
+  G.UndoLimit := 100;
+  G.Cells[0, 1] := 'b';
+  G.Cells[0, 2] := 'c';
+  AssertFalse('not before the end', G.CanUndo);
+  G.EndUpdate;
+  AssertTrue(G.CanUndo);
+  AssertEquals('one step of two cells', 2, G.TopStep);
+  G.Undo;
+  AssertEquals('', G.Cells[0, 1]);
+  AssertEquals('', G.Cells[0, 2]);
+  AssertEquals('what was written before stays', 'a', G.Cells[0, 0]);
+  AssertFalse('it was the only step', G.CanUndo);
+  { and the next edit is outside }
+  G.Cells[0, 3] := 'd';
+  AssertTrue(G.CanUndo);
+end;
+
+procedure TTyGridFillCostTest.TestUndoTurnedOffAndOnInAGroup;
+begin
+  G.BeginUpdate;
+  G.Cells[0, 0] := 'a';
+  G.UndoLimit := 0;
+  G.Cells[0, 1] := 'b';
+  G.UndoLimit := 100;
+  G.Cells[0, 2] := 'c';
+  G.EndUpdate;
+  AssertEquals('what came after it was on again', 1, G.TopStep);
+  G.Undo;
+  AssertEquals('', G.Cells[0, 2]);
+  AssertEquals('b', G.Cells[0, 1]);
+  AssertEquals('a', G.Cells[0, 0]);
+end;
+
+procedure TTyGridFillCostTest.TestUndoTurnedOffInAGroupInsideAnother;
+begin
+  G.BeginUpdate;
+  G.BeginUpdate;
+  G.UndoLimit := 0;
+  G.EndUpdate;
+  G.UndoLimit := 100;
+  G.Cells[0, 0] := 'a';
+  G.Cells[0, 1] := 'b';
+  AssertFalse('the outer one is open', G.CanUndo);
+  G.EndUpdate;
+  AssertEquals('and ends as one step', 2, G.TopStep);
+  G.EndUpdate;   { one too many does nothing }
+  G.Cells[0, 2] := 'c';
+  AssertEquals(1, G.TopStep);
+  G.BeginUpdate;
+  G.Cells[0, 3] := 'd';
+  G.Cells[0, 4] := 'e';
+  G.EndUpdate;
+  AssertEquals('nor to the group after it', 2, G.TopStep);
+end;
+
+procedure TTyGridFillCostTest.TestUndoTurnedOffForAWholeGroup;
+begin
+  G.UndoLimit := 0;
+  G.BeginUpdate;
+  FillRows(10);
+  G.EndUpdate;
+  AssertFalse(G.CanUndo);
+  AssertEquals('no room was made', 0, G.Room);
+  G.UndoLimit := 100;
+  AssertFalse('nothing comes back', G.CanUndo);
 end;
 
 initialization
