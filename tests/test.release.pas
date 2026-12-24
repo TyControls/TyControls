@@ -68,6 +68,8 @@ type
     procedure BothScriptsShipTheSameTrees;
     { issue #676 }
     procedure TheZipUnpacksIntoTheFolderOpmUses;
+    { issues #677, #678 }
+    procedure TheOpmDataListsGtk3AndTheLazarusThatHasIt;
     procedure EveryUnitOnDiskIsListedInItsPackage;
     { [S1] the include files are named by no .lpk }
     procedure EveryIncludeFileAPackagedUnitNamesShips;
@@ -785,6 +787,40 @@ begin
     Between(ReadScript(ShPath), 'zip -rq "$ZIP" ', LineEnding));
   AssertEquals('make-release.sh: the folder in the tar.gz', folder,
     Between(ReadScript(ShPath), 'tar czf "$ZIP" ', LineEnding));
+end;
+
+{ OPM calls a package incompatible when the running Lazarus or its widgetset is not in these lists.
+  GTK3 needs Lazarus 5.0, so listing one without the other helps nobody. }
+procedure TReleaseManifestTest.TheOpmDataListsGtk3AndTheLazarusThatHasIt;
+var
+  text: string;
+
+  procedure EveryListHas(const AKey, AItem: string);
+  var
+    key: string;
+    p, q, n: Integer;
+  begin
+    key := '"' + AKey + '" : "';
+    n := 0;
+    p := Pos(key, text);
+    while p > 0 do
+    begin
+      Inc(n);
+      Inc(p, Length(key));
+      q := Pos('"', text, p);
+      AssertTrue(Format('%s of package %d does not end', [AKey, n]), q > p);
+      AssertTrue(Format('%s of package %d has no %s', [AKey, n, AItem]),
+        Pos(', ' + AItem + ',', ', ' + Copy(text, p, q - p) + ',') > 0);
+      p := Pos(key, text, q);
+    end;
+    AssertTrue('no ' + AKey + ' in the template', n > 0);
+  end;
+
+begin
+  text := ReadScript(RepoRoot + 'scripts' + PathDelim + 'opm' + PathDelim +
+    'TyControls.json.template');
+  EveryListHas('SupportedWidgetSet', 'gtk3');
+  EveryListHas('LazCompatibility', '5.0.0');
 end;
 
 procedure TReleaseManifestTest.EveryTestUnitThatRegistersTestsIsLinked;
