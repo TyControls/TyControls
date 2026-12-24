@@ -302,8 +302,8 @@ function TyParseGlyphToken(const AToken: string; out AFamily: string; out ACodep
   registered font). Returns nil when the token does not parse; otherwise a bitmap (possibly
   blank when the family/codepoint yields no ink). Uses a process-wide per-family font cache. }
 function TyRenderGlyphToken(const AToken: string; ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
-{ FOR THE TESTS: glyphs drawn by the system's text calls rather than from a kept mask, and the
-  masks kept. }
+{ FOR THE TESTS: glyphs the system was asked for because no mask of them was kept, and the masks
+  kept. }
 var
   TyGlyphsDrawn: Integer = 0;
 function TyGlyphMasksKept: Integer;
@@ -311,7 +311,7 @@ function TyGlyphMasksKept: Integer;
 implementation
 
 uses
-  LazUTF8, Generics.Collections, tyControls.PlatformWS
+  LazUTF8, Generics.Collections, BGRAGrayscaleMask, tyControls.PlatformWS
   {$IFDEF LCLQt5}, qt5{$ENDIF}
   {$IFDEF LCLQt6}, qt6{$ENDIF}
   {$IFDEF LCLCocoa}, MacOSAll{$ENDIF}
@@ -1004,8 +1004,10 @@ end;
   Main thread only, like the painter's own caches; elsewhere each glyph is drawn. }
 
 type
+  TGlyphAlpha = array of Byte;     { ASizePx rows of ASizePx }
+
   TTyGlyphMask = class
-    Alpha: array of Byte;     { ASizePx rows of ASizePx }
+    Alpha: TGlyphAlpha;
   end;
 
 const
@@ -1047,11 +1049,58 @@ begin
   Result.TextOut((ASizePx - sz.cx) div 2, (ASizePx - sz.cy) div 2, AText, TyColorToBGRA(AColor));
 end;
 
+{ AMask, ASizePx rows of ASizePx, filled with AColor; the alpha is the mask's. }
+function FilledMask(const AMask: TGlyphAlpha; ASizePx: Integer; AColor: TBGRAPixel): TBGRABitmap;
+var
+  y, x: Integer;
+  p: PBGRAPixel;
+  a: PByte;
+begin
+  Result := TBGRABitmap.Create(ASizePx, ASizePx);
+  a := @AMask[0];
+  for y := 0 to ASizePx - 1 do
+  begin
+    p := Result.ScanLine[y];
+    for x := 1 to ASizePx do
+    begin
+      if a^ <> 0 then
+      begin
+        AColor.alpha := a^;
+        p^ := AColor;
+      end;
+      Inc(p);
+      Inc(a);
+    end;
+  end;
+  Result.InvalidateBitmap;
+end;
+
+{ Turns the coverage in AMask into the alpha a text in AColor leaves on a clear bitmap: BGRA's own
+  rounding, asked for each of the 256 values once. }
+procedure ApplyAlpha(AMask: TGlyphAlpha; const AColor: TBGRAPixel);
+var
+  ramp: TGrayscaleMask;
+  drawn: TBGRABitmap;
+  i: Integer;
+begin
+  ramp := TGrayscaleMask.Create(256, 1);
+  drawn := TBGRABitmap.Create(256, 1);
+  try
+    for i := 0 to 255 do (ramp.Data + i)^ := i;
+    ramp.DrawAsAlpha(drawn, 0, 0, AColor);
+    for i := 0 to High(AMask) do AMask[i] := (drawn.Data + AMask[i])^.alpha;
+  finally
+    drawn.Free;
+    ramp.Free;
+  end;
+end;
+
 { AText in AFamily centred in an ASizePx square, in AColor. The caller owns it. }
 function RenderGlyphText(const AFamily, AText: string; ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
 var
   key: string;
   mask: TTyGlyphMask;
+  alpha: TGlyphAlpha;
   px: TBGRAPixel;
   y, x: Integer;
   p: PBGRAPixel;
@@ -1071,51 +1120,42 @@ begin
     + AFamily + AText;
   mask := nil;
   if (GGlyphMasks <> nil) and GGlyphMasks.TryGetValue(key, mask) then
+    Exit(FilledMask(mask.Alpha, ASizePx, px));
+  Inc(TyGlyphsDrawn);
+  alpha := nil;
+  SetLength(alpha, ASizePx * ASizePx);
+  if TyGlyphMask(AFamily, AText, ASizePx, PByte(alpha)) then
   begin
-    Result := TBGRABitmap.Create(ASizePx, ASizePx);
-    a := PByte(mask.Alpha);
+    if px.alpha <> 255 then ApplyAlpha(alpha, px);
+    Result := FilledMask(alpha, ASizePx, px);
+  end
+  else
+  begin
+    TyGlyphTextBegin;
+    try
+      Result := DrawGlyphText(AFamily, AText, ASizePx, AColor);
+    finally
+      TyGlyphTextEnd;
+    end;
+    a := PByte(alpha);
     for y := 0 to ASizePx - 1 do
     begin
       p := Result.ScanLine[y];
       for x := 1 to ASizePx do
       begin
-        if a^ <> 0 then
-        begin
-          px.alpha := a^;
-          p^ := px;
-        end;
+        a^ := p^.alpha;
         Inc(p);
         Inc(a);
       end;
     end;
-    Result.InvalidateBitmap;
-    Exit;
-  end;
-  TyGlyphTextBegin;
-  try
-    Result := DrawGlyphText(AFamily, AText, ASizePx, AColor);
-  finally
-    TyGlyphTextEnd;
-  end;
-  Inc(TyGlyphsDrawn);
-  mask := TTyGlyphMask.Create;
-  SetLength(mask.Alpha, ASizePx * ASizePx);
-  a := PByte(mask.Alpha);
-  for y := 0 to ASizePx - 1 do
-  begin
-    p := Result.ScanLine[y];
-    for x := 1 to ASizePx do
-    begin
-      a^ := p^.alpha;
-      Inc(p);
-      Inc(a);
-    end;
   end;
   if GGlyphMasks = nil then GGlyphMasks := specialize TDictionary<string, TTyGlyphMask>.Create;
   if (GGlyphMasks.Count >= cGlyphMasksMax)
-    or (GGlyphMaskBytes + Length(mask.Alpha) > cGlyphMaskBytesMax) then DropGlyphMasks;
+    or (GGlyphMaskBytes + Length(alpha) > cGlyphMaskBytesMax) then DropGlyphMasks;
+  mask := TTyGlyphMask.Create;
+  mask.Alpha := alpha;
   GGlyphMasks.Add(key, mask);
-  Inc(GGlyphMaskBytes, Length(mask.Alpha));
+  Inc(GGlyphMaskBytes, Length(alpha));
 end;
 
 function TTyCustomIconFont.RenderGlyph(const AName: string; ASizePx: Integer;

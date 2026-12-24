@@ -180,7 +180,7 @@ uses
   test.css.varlist,
   test.pointerrepaint,
   test.painter.layerdraw, test.win32.layer, test.painter.roundcover, test.image.kept, test.image.sizing, test.theme.layoutonce, test.loading.floor,
-  test.win32.controlbuffer, test.win32.shownparts, test.win32.glyphtext, test.win32.moving, test.win32.movetogether, test.win32.plaintext, test.memolookups,
+  test.win32.controlbuffer, test.win32.shownparts, test.win32.glyphtext, test.win32.glyphmask, test.win32.moving, test.win32.movetogether, test.win32.plaintext, test.memolookups,
   test.paintparts, test.paintparts.tree, test.paintparts.list, test.paintparts.toolwindows,
   test.focusstate,
   test.design.cssreference,

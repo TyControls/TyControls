@@ -1527,6 +1527,9 @@ begin
   FreeAndNil(GBlockScratch);
   { and the renderer's kept measuring and turning DCs, for the same reason }
   TyGdiTextDropKept;
+  { and the fonts kept for the icons: at once, because a font file cannot be deleted while a font
+    of it is in use }
+  if AFontsAsWell then TyGlyphFontsChanged;
 end;
 
 procedure TyTextMeasureCacheStats(out AHits, AMisses: Int64; out AEntries: Integer);

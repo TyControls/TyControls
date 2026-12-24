@@ -569,6 +569,10 @@ Homepage: https://tycontrols.github.io/"/>
         <UnitName Value="tyControls.Win32PlainText"/>
       </Item>
       <Item>
+        <Filename Value="source/tyControls.Win32Glyphs.pas"/>
+        <UnitName Value="tyControls.Win32Glyphs"/>
+      </Item>
+      <Item>
         <Filename Value="source/tyControls.RoundCover.pas"/>
         <UnitName Value="tyControls.RoundCover"/>
       </Item>

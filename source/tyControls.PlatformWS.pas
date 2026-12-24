@@ -360,6 +360,12 @@ function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boole
   has not got it, is drawn as always; the picture is the same either way. Nothing elsewhere. }
 procedure TyGlyphTextBegin;
 procedure TyGlyphTextEnd;
+{ The coverage of that icon, ASizePx rows of ASizePx bytes, centred in the square and with the pixels
+  of BGRA's fqFineAntialiasing, made without BGRA (tyControls.Win32Glyphs, #684). Win32, main
+  thread; False, with nothing written, for every other text and elsewhere.
+  TyGlyphFontsChanged: the fonts of the process have changed, what was kept for it is out of date. }
+function TyGlyphMask(const AFamily, AText: string; ASizePx: Integer; AMask: PByte): Boolean;
+procedure TyGlyphFontsChanged;
 
 { Around the measuring and drawing of text the library does itself, on the main thread. Win32: the
   text calls made in between ask for the glyphs of a plain text by their numbers (#689). Through its
@@ -584,7 +590,7 @@ implementation
 uses
   SysUtils   // anchor: keeps the list well-formed when no widgetset branch below is live
   {$IFDEF LCLWin32}, tyControls.Win32WS, tyControls.Win32ClientBuffer, tyControls.Win32Layer,
-    tyControls.Win32PlainText {$ELSE}, WSControls {$ENDIF}
+    tyControls.Win32PlainText, tyControls.Win32Glyphs {$ELSE}, WSControls {$ENDIF}
   {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)}, tyControls.QtWS {$IFEND}
   {$IFDEF LCLGTK2}, tyControls.Gtk2WS {$ENDIF}
   {$IFDEF LCLGTK3}, tyControls.Gtk3WS {$ENDIF}
@@ -1254,6 +1260,22 @@ procedure TyForgetFontFaces;
 begin
   {$IFDEF LCLWin32}
   TyWin32ForgetPlainFaces;
+  {$ENDIF}
+end;
+
+function TyGlyphMask(const AFamily, AText: string; ASizePx: Integer; AMask: PByte): Boolean;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32GlyphMask(AFamily, AText, ASizePx, AMask);
+  {$ELSE}
+  Result := False;
+  {$ENDIF}
+end;
+
+procedure TyGlyphFontsChanged;
+begin
+  {$IFDEF LCLWin32}
+  TyWin32DropGlyphFonts;
   {$ENDIF}
 end;
 

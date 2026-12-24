@@ -1186,7 +1186,7 @@ type
     Count: Integer;
   end;
 const
-  CAllowed: array[0..7] of TAllowed = (
+  CAllowed: array[0..8] of TAllowed = (
     { TyConfigureMeasureFont itself: a pixel Height, the only measuring font there is.
       And two copies of BGRA's own scratch-canvas steps on the surfaces the painter keeps
       (measuring, and turned text): each sets the kept canvas's font Height to the Height
@@ -1214,7 +1214,11 @@ const
     { The rich edit's SelAttributes.AssignTo(TFont): fills the
       application's TFont - a font dialog's, say - with the selection's size; nothing is
       measured with that font here. }
-    (Name: 'tyControls.RichEdit.Attrs.pas'; Count: 1));
+    (Name: 'tyControls.RichEdit.Attrs.pas'; Count: 1),
+    { The icons of an icon font (#684): the font BGRA's own renderer asks LCL for when it draws
+      one, six times as large, in pixels that are given. An icon is centred in its square; no
+      caption is measured with it, and test.win32.glyphmask compares the pictures with BGRA's. }
+    (Name: 'tyControls.Win32Glyphs.pas'; Count: 1));
 var
   files, sl, bad: TStringList;
   i, k, n, want, seen: Integer;

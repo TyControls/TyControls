@@ -119,6 +119,8 @@ procedure TyWin32PlainTextBegin;
 procedure TyWin32PlainTextEnd;
 { See TyMoveWindowsTogether (tyControls.PlatformWS). }
 procedure TyWin32MoveTogether(const AControls: array of TWinControl);
+{ True when the text is one character of the private use area, where icon fonts keep their icons. }
+function TyWin32IconChar(Str: PChar; Count: Integer; out ACh: WideChar): Boolean;
 
 var
   { FOR THE TESTS: draw every icon by its character, as before #659, and how many questions about
@@ -1305,6 +1307,18 @@ begin
   TakeTextClassBack;
 end;
 
+function TyWin32IconChar(Str: PChar; Count: Integer; out ACh: WideChar): Boolean;
+var
+  code: Cardinal;
+begin
+  ACh := #0;
+  if (Str = nil) or (Count <> 3) or ((Byte(Str[0]) and $F0) <> $E0) then Exit(False);  { UTF-8 }
+  code := (Cardinal(Byte(Str[0])) and $0F) shl 12 or (Cardinal(Byte(Str[1])) and $3F) shl 6
+    or (Cardinal(Byte(Str[2])) and $3F);
+  ACh := WideChar(code);
+  Result := (code >= $E000) and (code <= $F8FF);
+end;
+
 { Answers DrawText for one character of the private use area, the way DrawText answers it:
   upright text of one line in a font that has the glyph, at the rectangle's top left corner.
   False, and nothing done, for everything else. }
@@ -1314,7 +1328,6 @@ const
   cKnown = DT_CALCRECT or DT_SINGLELINE or DT_NOPREFIX or DT_NOCLIP;
 var
   ch: WideChar;
-  code: Cardinal;
   glyph: Word;
   lf: LOGFONTW;
   tm: TEXTMETRICW;
@@ -1324,16 +1337,11 @@ var
 begin
   Result := False;
   AHeight := 0;
-  if (Str = nil) or (Count <> 3) or ((Flags and not cKnown) <> 0)
-     or ((Flags and DT_SINGLELINE) = 0) then Exit;
-  if (Byte(Str[0]) and $F0) <> $E0 then Exit;     { UTF-8, three bytes }
-  code := (Cardinal(Byte(Str[0])) and $0F) shl 12 or (Cardinal(Byte(Str[1])) and $3F) shl 6
-    or (Cardinal(Byte(Str[2])) and $3F);
-  if (code < $E000) or (code > $F8FF) then Exit;
+  if ((Flags and not cKnown) <> 0) or ((Flags and DT_SINGLELINE) = 0)
+     or not TyWin32IconChar(Str, Count, ch) then Exit;
   if GetObjectW(GetCurrentObject(DC, OBJ_FONT), SizeOf(lf), @lf) = 0 then Exit;
   if (lf.lfEscapement <> 0) or (lf.lfOrientation <> 0) or (lf.lfItalic <> 0)
      or (lf.lfUnderline <> 0) or (lf.lfStrikeOut <> 0) then Exit;
-  ch := WideChar(code);
   if (GetGlyphIndicesW(DC, @ch, 1, @glyph, GGI_MARK_NONEXISTING_GLYPHS) <> 1)
      or (glyph = $FFFF) then Exit;                { another font has to help out }
   if not GetTextMetricsW(DC, @tm) then Exit;
