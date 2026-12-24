@@ -38,6 +38,12 @@ function TyIsGtk3Wayland: Boolean;
   False on Win32, where ordinary MouseMove still reaches the bar. }
 function TyPopupGrabsPointer: Boolean;
 
+{ #690. Move the windows of AControls, all with the same parent, to the bounds the LCL has worked
+  out for them, in one go: on Windows that costs about half of what moving them one by one does.
+  Only a head start: the LCL still sends each control its bounds, and finds most of them there.
+  Elsewhere it does nothing. }
+procedure TyMoveWindowsTogether(const AControls: array of TWinControl);
+
 { #691. Whether the user is changing a size by hand just now, so that the size there is now is
   one of many and gone with the next frame: a window's edge is dragged (Windows, for any window
   of this thread; elsewhere the widgetsets do not say, and it is False), or a control that drags
@@ -1054,6 +1060,11 @@ end;
 procedure TyResetTestPlatform;
 begin
   TyTestPlatform := Default(TTyTestPlatform);
+end;
+
+procedure TyMoveWindowsTogether(const AControls: array of TWinControl);
+begin
+  {$IFDEF LCLWin32} TyWin32MoveTogether(AControls); {$ENDIF}
 end;
 
 var

@@ -1305,6 +1305,12 @@ begin
   end;
 end;
 
+procedure TTyForm.AllAutoSized;
+begin
+  inherited AllAutoSized;
+  if not (csDesigning in ComponentState) then TyMoveChildrenTogether(Self);
+end;
+
 procedure TTyForm.DestroyWnd;
 begin
   {$IF DEFINED(LCLGtk2) or DEFINED(LCLGtk3) or DEFINED(LCLQt5) or DEFINED(LCLQt6)}

@@ -114,6 +114,8 @@ procedure TyWin32TestSwapWidgetset(AOurs: Boolean);
 { See TyGlyphTextBegin (tyControls.PlatformWS). }
 procedure TyWin32GlyphTextBegin;
 procedure TyWin32GlyphTextEnd;
+{ See TyMoveWindowsTogether (tyControls.PlatformWS). }
+procedure TyWin32MoveTogether(const AControls: array of TWinControl);
 
 var
   { FOR THE TESTS: draw every icon by its character, as before #659, and how many questions about
@@ -124,6 +126,11 @@ var
     #661, and how many such questions were answered the short way. }
   TyWin32SizesAskedShort: Boolean = True;
   TyWin32SizesAnswered: Integer = 0;
+  { FOR THE TESTS: leave every window to the LCL, which moves them one by one, as before #690; how
+    many of the library's controls it has moved so, and how many windows were moved together. }
+  TyWin32MovesTogether: Boolean = True;
+  TyWin32MovedAlone: Integer = 0;
+  TyWin32MovedTogether: Integer = 0;
   { TEST SEAM: the DPI the invisible frame is worked out at, when > 0 (else the LCL's choice:
     the window's on a per-monitor-v2 thread, the system's otherwise). }
   TyWin32TestFrameDpi: Integer = 0;
@@ -1333,6 +1340,21 @@ var
   { The window TTyWin32WSCustomControl.SetBounds is moving, 0 for none. The LCL asks for its size
     and its client area up to three times on the way: is it what it was told to be? }
   GMoving: HWND = 0;
+  { The windows TyWin32MoveTogether is moving (#690): the same questions, the same answers. }
+  GTogether: array of HWND = nil;
+
+function BeingMoved(AWnd: HWND): Boolean;
+var
+  i: Integer;
+begin
+  Result := (AWnd = GMoving) and (AWnd <> 0);
+  i := High(GTogether);
+  while not Result and (i >= 0) do
+  begin
+    Result := GTogether[i] = AWnd;
+    Dec(i);
+  end;
+end;
 
 function TTyWin32QuickWidgetSet.GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean;
 var
@@ -1341,7 +1363,7 @@ begin
   { For a child window that is not minimized, GetWindowPlacement's normal position has the size
     of its rect; what else the LCL looks at -- the frame of a top-level window, an up-down
     beside an edit -- a TTyCustomControl has not got. }
-  if (Handle = GMoving) and (Handle <> 0) and TyWin32SizesAskedShort
+  if BeingMoved(Handle) and TyWin32SizesAskedShort
      and Windows.GetWindowRect(Handle, @r) then
   begin
     Width := r.Right - r.Left;
@@ -1356,7 +1378,7 @@ function TTyWin32QuickWidgetSet.GetClientBounds(Handle: HWND; var Rect: TRect): 
 begin
   { The offsets the LCL adds are those of a scrolling control, a group box and a native tab
     control. }
-  if (Handle = GMoving) and (Handle <> 0) and TyWin32SizesAskedShort then
+  if BeingMoved(Handle) and TyWin32SizesAskedShort then
     Exit(Windows.GetClientRect(Handle, @Rect));
   Result := inherited GetClientBounds(Handle, Rect);
 end;
@@ -1367,7 +1389,7 @@ var
   wp: WINDOWPLACEMENT;
   r: Windows.RECT;
 begin
-  if (Handle = GMoving) or not TyWin32FormInset(Handle, ins) then
+  if BeingMoved(Handle) or not TyWin32FormInset(Handle, ins) then
     Exit(inherited GetWindowSize(Handle, Width, Height));
   if IsIconic(Handle) then
   begin
@@ -1459,6 +1481,7 @@ var
 begin
   { the size of one control changes that of others on the way, from WM_SIZE on }
   outer := GMoving;
+  Inc(TyWin32MovedAlone);
   if AWinControl.HandleAllocated
      and ((GetWindowLongPtr(AWinControl.Handle, GWL_STYLE) and WS_CHILD) <> 0) then
     GMoving := AWinControl.Handle
@@ -1471,6 +1494,37 @@ begin
     TWin32WSWinControl.SetBounds(AWinControl, ALeft, ATop, AWidth, AHeight);
   finally
     GMoving := outer;
+  end;
+end;
+
+procedure TyWin32MoveTogether(const AControls: array of TWinControl);
+var
+  d: HDWP;
+  i, x, y: Integer;
+  outer: array of HWND;
+begin
+  if not TyWin32MovesTogether or (Length(AControls) = 0) then Exit;
+  d := BeginDeferWindowPos(Length(AControls));
+  if d = 0 then Exit;
+  outer := GTogether;
+  GTogether := nil;
+  SetLength(GTogether, Length(AControls));
+  try
+    for i := 0 to High(AControls) do
+    begin
+      GTogether[i] := AControls[i].Handle;
+      x := AControls[i].Left;
+      y := AControls[i].Top;
+      LCLBoundsToWin32Bounds(AControls[i], x, y);   { a scrolled parent, a native group box }
+      d := DeferWindowPos(d, GTogether[i], 0, x, y, AControls[i].Width, AControls[i].Height,
+        SWP_NOZORDER or SWP_NOACTIVATE);
+      if d = 0 then Exit;   { nothing has moved: the LCL moves them all }
+    end;
+    { The windows are told of it in here, and tell the LCL, which finds that they are where it
+      wants them. The controls may be gone after it. }
+    if EndDeferWindowPos(d) then Inc(TyWin32MovedTogether, Length(AControls));
+  finally
+    GTogether := outer;
   end;
 end;
 

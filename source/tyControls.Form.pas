@@ -1051,6 +1051,8 @@ type
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure DoOnChangeBounds; override;
+    { All bounds are worked out, no window has been moved: they go together (#690). }
+    procedure AllAutoSized; override;
     { The widgetset reports the resulting window state after every size change it originated
       (LM_SIZE -> TScrollingWinControl.WMSize -> here). This is the ONLY way a maximize the
       chrome did not perform — Aero Snap to the top edge, Win+Up, the taskbar's system menu —

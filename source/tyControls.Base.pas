@@ -585,6 +585,8 @@ type
     FErasingForPaint: Boolean;
     { #626: the window was sent LM_SETFOCUS and not yet LM_KILLFOCUS (see Focused) }
     FHasFocus: Boolean;
+    { #690: the bounds its window was last told, see TyMoveChildrenTogether }
+    FSentBounds: TRect;
     function OwnBufferTakes(ADC: HDC): Boolean;
     procedure PaintThroughOwnBuffer(var TheMessage: TLMessage);
     procedure PaintIntoOwnBuffer(ADC: HDC);
@@ -677,6 +679,9 @@ type
     class procedure WSRegisterClass; override;
     { A window that goes takes its focus with it; the next one starts without (Focused). }
     procedure DestroyWnd; override;
+    { #690: what the window has been told of the bounds, see TyMoveChildrenTogether }
+    procedure CreateWnd; override;
+    procedure DoSendBoundsToInterface; override;
     { 这个子控件在自己的矩形上**替父控件画了一截框**(边框、焦点环、父控件的底色)。
       答 True 的子控件在父控件 Invalidate 时跟着重画 —— 父控件的框变了(获得焦点出了焦点环、
       悬停换了边框色、禁用、换 StyleClass),而窗口化子控件那块矩形父控件自己画不进去,
@@ -1198,6 +1203,11 @@ procedure TyFillParentBgOnly(AControl: TControl; APainter: TTyPainter; const ARe
   AArea: the part of ARect they cover. False for a graphic AControl: what lies under one is on the
   canvas it paints on already. }
 function TyGraphicSiblingsUnder(AControl: TControl; const ARect: TRect; out AArea: TRect): Boolean;
+{ #690. For a form, between the LCL's working out of all bounds (AllAutoSized) and its sending
+  them to the windows: the windows of the library's controls under AParent that are to go somewhere
+  else are moved there, those of one parent together. What it does not move, and a control of
+  another kind, the LCL moves as ever. }
+procedure TyMoveChildrenTogether(AParent: TWinControl);
 { #394. Paint the graphic controls under ARect (AControl's paint space) on APainter, AOrigin
   further on, as the parent paints them: in their order, each at its place, clipped to its own
   bounds. TyFillParentBg and TyFillParentBgAt do it over the parent's background. }
@@ -4175,6 +4185,48 @@ procedure TTyCustomControl.DestroyWnd;
 begin
   FHasFocus := False;
   inherited DestroyWnd;
+end;
+
+procedure TTyCustomControl.CreateWnd;
+begin
+  inherited CreateWnd;
+  FSentBounds := BoundsRect;
+end;
+
+procedure TTyCustomControl.DoSendBoundsToInterface;
+begin
+  FSentBounds := BoundsRect;
+  inherited DoSendBoundsToInterface;
+end;
+
+procedure TyMoveChildrenTogether(AParent: TWinControl);
+var
+  moved: array of TWinControl;
+  i, n: Integer;
+  c: TTyCustomControl;
+begin
+  if not AParent.HandleAllocated then Exit;
+  { The children of the children first, as the LCL goes about it. }
+  moved := nil;
+  n := 0;
+  for i := 0 to AParent.ControlCount - 1 do
+    if AParent.Controls[i] is TWinControl then
+    begin
+      TyMoveChildrenTogether(TWinControl(AParent.Controls[i]));
+      if not (AParent.Controls[i] is TTyCustomControl) then Continue;
+      c := TTyCustomControl(AParent.Controls[i]);
+      if EqualRect(c.FSentBounds, c.BoundsRect) or not c.HandleAllocated
+        or ([csLoading, csDestroying] * c.ComponentState <> [])
+        or (csDestroyingHandle in c.ControlState) then Continue;
+      if n = Length(moved) then SetLength(moved, n * 2 + 8);
+      moved[n] := c;
+      Inc(n);
+    end;
+  if n < 2 then Exit;   { nothing to move it with }
+  SetLength(moved, n);
+  for i := 0 to n - 1 do
+    TTyCustomControl(moved[i]).FSentBounds := moved[i].BoundsRect;
+  TyMoveWindowsTogether(moved);
 end;
 
 function TTyCustomControl.Focused: Boolean;
