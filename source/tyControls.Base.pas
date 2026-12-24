@@ -3343,8 +3343,9 @@ procedure TyFillCornerGapsUnder(AOwner: TControl; APainter: TTyPainter; const AR
   const AOrigin: TPoint; const ACorners: TTyCorners; AColor: TTyColor);
 var
   own, area: TRect;
-  saved, ground: TBGRABitmap;
+  one: TTyCorners;
   op: Single;
+  i: Integer;
 begin
   own := Rect(ARect.Left - AOrigin.X, ARect.Top - AOrigin.Y,
               ARect.Right - AOrigin.X, ARect.Bottom - AOrigin.Y);
@@ -3353,27 +3354,28 @@ begin
     APainter.FillCornerGaps(ARect, ACorners, AColor);
     Exit;
   end;
-  { The ground is painted where the frame is and taken, and the frame put back: then the gaps
-    get the ground as FillCornerGaps gives them its colour. Laid as it lies, not dimmed with the
-    layer, as FillCornerGaps lays its colour. }
-  saved := APainter.CopyPixels(ARect);
-  if saved = nil then Exit;
-  ground := nil;
+  { The ground is painted where the frame is and taken, and the frame put back: then the gap gets
+    the ground as FillCornerGaps gives it its colour. Laid as it lies, not dimmed with the layer,
+    as FillCornerGaps lays its colour. A corner at a time (#692): the painter copies the squares of
+    the corners and not the frame, which may be as large as the window. }
   op := APainter.Opacity;
-  try
-    APainter.Opacity := 1;
+  for i := 0 to 3 do
+    if APainter.BeginCornerGap(ARect, ACorners, i) then
     try
-      TyFillParentBgScoped(AOwner, APainter, own, AOrigin, EmptyStyleSet, sscCorners, ACorners);
-      ground := APainter.CopyPixels(ARect);
+      one := Default(TTyCorners);
+      case i of
+        0: one.TL := ACorners.TL;
+        1: one.TR := ACorners.TR;
+        2: one.BR := ACorners.BR;
+      else
+        one.BL := ACorners.BL;
+      end;
+      APainter.Opacity := 1;
+      TyFillParentBgScoped(AOwner, APainter, own, AOrigin, EmptyStyleSet, sscCorners, one);
     finally
       APainter.Opacity := op;
+      APainter.EndCornerGap;
     end;
-    APainter.PutPixels(ARect, saved);
-    APainter.FillCornerGapsFrom(ARect, ACorners, ground);
-  finally
-    ground.Free;
-    saved.Free;
-  end;
 end;
 
 { #579. Whether the form's picture is what lies behind AControl: every container between it and

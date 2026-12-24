@@ -92,6 +92,16 @@ type
       FSeesAll: all of it, or there is no telling. }
     FSeenAsked, FSeesAll: Boolean;
     FSeen: TTyRectArray;
+    { #692: the corner BeginCornerGap opened, in raster pixels: the frame, its corner's square, the
+      clip from before, and what the square held (nil: no corner is open). }
+    FGap: record
+      Rect, Box, Clip: TRect;
+      Radius: Integer;
+      Opts: TRoundRectangleOptions;
+      Kept: TBGRABitmap;
+    end;
+    function TakeSquare(const ABox: TRect): TBGRABitmap;
+  private
     FRightToLeft: Boolean;
     { The dash pattern in LOGICAL px, plus its own save/restore stack.
 
@@ -416,6 +426,14 @@ type
       of one colour, so what lies under a windowed control shows there. No-op when AGround is not
       ARect's size at the raster scale, or the rect has no rounded corner. }
     procedure FillCornerGapsFrom(const ARect: TRect; const ACorners: TTyCorners; AGround: TBGRABitmap);
+    { #692. The same gaps, one corner at a time, for a ground that has to be painted here first:
+      only the corners' own squares are copied, whatever the size of ARect. BeginCornerGap keeps the
+      square of corner AIndex (0 top left, 1 top right, 2 bottom right, 3 bottom left) and clips all
+      painting to it; False, and nothing to end, when ARect leaves no gap there on this layer. Then
+      paint the ground as if for all of ARect. EndCornerGap takes what is in the square for the
+      ground, puts back what was there and fills the gap from it. }
+    function BeginCornerGap(const ARect: TRect; const ACorners: TTyCorners; AIndex: Integer): Boolean;
+    procedure EndCornerGap;
     { #394. The pixels under ARect (layout px) as they are now, at the raster scale: a copy the
       caller frees, nil when there is nothing to copy. PutPixels puts such a copy back where it was
       taken, replacing what is there. For a step that paints a ground only to take part of it. }
@@ -896,6 +914,11 @@ function TyGdiTextRunsKeptForTest: Integer;
   does not count), and a switch that turns the reuse off -- the reference it must match. }
 function TyPainterClipMasksBuiltForTest: Integer;
 procedure TyPainterClipReuseForTest(AOn: Boolean);
+var
+  { #692, for tests: how many pixels painters have copied aside to paint a ground (CopyPixels and
+    the corner gaps). }
+  TyPainterPixelsCopied: Int64 = 0;
+
 { [R2-P] StrokePathKept's kept fills: a switch (off: every stroke goes through Canvas2D,
   and what is kept is dropped), how many fills were recorded and how many replayed. }
 procedure TyPainterKeptStrokesForTest(AOn: Boolean);
@@ -5760,6 +5783,16 @@ begin
     end;
 end;
 
+{ APatch, the ground of the square ABox at a corner of ARect, laid on ADest with the rounded shape
+  cut out of it. }
+procedure LayCornerPatch(ADest, APatch: TBGRABitmap; const ARect, ABox: TRect; ARadius: Integer;
+  const AOpts: TRoundRectangleOptions);
+begin
+  APatch.EraseRoundRectAntialias(ARect.Left - ABox.Left - 0.5, ARect.Top - ABox.Top - 0.5,
+    ARect.Right - ABox.Left - 0.5, ARect.Bottom - ABox.Top - 0.5, ARadius, ARadius, 255, AOpts);
+  ADest.PutImage(ABox.Left, ABox.Top, APatch, dmDrawWithTransparency);
+end;
+
 procedure TTyPainter.FillCornerGapsFrom(const ARect: TRect; const ACorners: TTyCorners;
   AGround: TBGRABitmap);
 var
@@ -5783,9 +5816,7 @@ begin
         temp := TBGRABitmap.Create(box.Right - box.Left, box.Bottom - box.Top);
         try
           temp.PutImage(R.Left - box.Left, R.Top - box.Top, AGround, dmSet);
-          temp.EraseRoundRectAntialias(R.Left - box.Left - 0.5, R.Top - box.Top - 0.5,
-            R.Right - box.Left - 0.5, R.Bottom - box.Top - 0.5, rad, rad, 255, opts);
-          FBmp.PutImage(box.Left, box.Top, temp, dmDrawWithTransparency);
+          LayCornerPatch(FBmp, temp, R, box, rad, opts);
         finally
           temp.Free;
         end;
@@ -5793,6 +5824,50 @@ begin
   finally
     RasterLeave;
   end;
+end;
+
+function TTyPainter.BeginCornerGap(const ARect: TRect; const ACorners: TTyCorners;
+  AIndex: Integer): Boolean;
+begin
+  Result := False;
+  if RasterEnter then FGap.Rect := Dev(ARect) else FGap.Rect := ARect;
+  try
+    if FBmp = nil then Exit;
+    FGap.Radius := CornerRadiusAt(FGap.Rect, ACorners, FGap.Opts);
+    if (FGap.Radius <= 0) or not CornerBox(FGap.Rect, FGap.Radius, AIndex, FGap.Opts, FBmp.Width,
+         FBmp.Height, FGap.Box) then Exit;
+    FGap.Clip := FBmp.ClipRect;
+    if not IntersectRect(FGap.Box, FGap.Box, FGap.Clip) then Exit;
+    FGap.Kept := TakeSquare(FGap.Box);
+    FBmp.ClipRect := FGap.Box;
+    Result := True;
+  finally
+    RasterLeave;
+  end;
+end;
+
+procedure TTyPainter.EndCornerGap;
+var
+  ground: TBGRABitmap;
+begin
+  if (FGap.Kept = nil) or (FBmp = nil) then Exit;
+  ground := TakeSquare(FGap.Box);
+  try
+    FBmp.PutImage(FGap.Box.Left, FGap.Box.Top, FGap.Kept, dmSet);
+    FBmp.ClipRect := FGap.Clip;
+    LayCornerPatch(FBmp, ground, FGap.Rect, FGap.Box, FGap.Radius, FGap.Opts);
+  finally
+    ground.Free;
+    FreeAndNil(FGap.Kept);
+  end;
+end;
+
+{ A copy of the raster pixels in ABox. }
+function TTyPainter.TakeSquare(const ABox: TRect): TBGRABitmap;
+begin
+  Result := TBGRABitmap.Create(ABox.Right - ABox.Left, ABox.Bottom - ABox.Top);
+  Result.PutImage(-ABox.Left, -ABox.Top, FBmp, dmSet);
+  Inc(TyPainterPixelsCopied, Result.NbPixels);
 end;
 
 function TTyPainter.CopyPixels(const ARect: TRect): TBGRABitmap;
@@ -5805,6 +5880,7 @@ begin
     if (FBmp = nil) or (R.Right <= R.Left) or (R.Bottom <= R.Top) then Exit;
     Result := TBGRABitmap.Create(R.Right - R.Left, R.Bottom - R.Top, BGRAPixelTransparent);
     Result.PutImage(-R.Left, -R.Top, FBmp, dmSet);
+    Inc(TyPainterPixelsCopied, Result.NbPixels);
   finally
     RasterLeave;
   end;
@@ -8638,6 +8714,7 @@ end;
 
 destructor TTyPainter.Destroy;
 begin
+  FGap.Kept.Free;
   ReleaseClipMasks;
   inherited Destroy;
 end;

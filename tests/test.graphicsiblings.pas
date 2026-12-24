@@ -64,6 +64,9 @@ type
     procedure TestAtTwiceTheDeviceScaleTheCornersShowTheImage;
     procedure TestAGraphicControlsCanvasInUseKeepsItsDC;
     procedure TestAChromeLayerFillsItsHostsCornersFromWhatIsUnderTheHost;
+    { #692 }
+    procedure TestALargeFramesGapsCopyItsCornersOnly;
+    procedure TestTheGapsAreThoseOfAGroundPaintedWhole;
   end;
 
 implementation
@@ -521,6 +524,159 @@ begin
     painter.Free;
     bmp.Free;
   end;
+end;
+
+{ TyFillCornerGapsUnder for AOwner's frame -- ACorners, AOrigin on a layer AW x AH that holds a
+  pattern -- or, AWhole, the same made the long way: the ground painted under all of the frame, taken,
+  the frame put back, and the gaps filled from it. A mark over the whole layer follows, which shows
+  a clip left behind. }
+function GapsOn(AOwner: TWinControl; AW, AH, AScale: Integer; const AOrigin: TPoint;
+  const ACorners: TTyCorners; AOpacity: Single; AWhole: Boolean): TBGRABitmap;
+var
+  P: TTyPainter;
+  sc: TTyCanvasScale;
+  own, frame: TRect;
+  saved, ground: TBGRABitmap;
+  x, y: Integer;
+  mark, f: TTyFill;
+
+  { what lies under one corner, on the ground }
+  procedure Under(ARadius: Integer; ARight, ABottom: Boolean);
+  var
+    c: TRect;
+    side: Integer;
+  begin
+    if ARadius <= 0 then Exit;
+    side := P.Scale(ARadius) + 1;
+    if side > own.Right then side := own.Right;
+    if side > own.Bottom then side := own.Bottom;
+    c := Bounds(0, 0, side, side);
+    if ARight then OffsetRect(c, own.Right - side, 0);
+    if ABottom then OffsetRect(c, 0, own.Bottom - side);
+    TyPaintGraphicSiblings(AOwner, P, c, AOrigin);
+  end;
+
+begin
+  Result := TBGRABitmap.Create(AW * AScale, AH * AScale);
+  sc.Scale := AScale;
+  sc.DeviceUnits := False;
+  own := Rect(0, 0, AOwner.Width, AOwner.Height);
+  frame := own;
+  OffsetRect(frame, AOrigin.X, AOrigin.Y);
+  P := TTyPainter.Create;
+  try
+    P.BeginPaintOnScaled(nil, Rect(0, 0, AW, AH), 96, Result, sc);
+    for y := 0 to Result.Height - 1 do
+      for x := 0 to Result.Width - 1 do
+        Result.SetPixel(x, y, BGRA((x * 7) and 255, (y * 11) and 255, ((x + y) * 3) and 255, 128 + (x and 127)));
+    P.Opacity := AOpacity;
+    if AWhole then
+    begin
+      saved := P.CopyPixels(frame);
+      P.Opacity := 1;
+      if TyResolveParentBgFill(AOwner, own, f) then P.FillBackground(frame, f, 0);
+      Under(ACorners.TL, False, False);
+      Under(ACorners.TR, True, False);
+      Under(ACorners.BR, True, True);
+      Under(ACorners.BL, False, True);
+      ground := P.CopyPixels(frame);
+      P.Opacity := AOpacity;
+      P.PutPixels(frame, saved);
+      P.FillCornerGapsFrom(frame, ACorners, ground);
+      saved.Free;
+      ground.Free;
+    end
+    else
+      TyFillCornerGapsUnder(AOwner, P, frame, AOrigin, ACorners, TyRGBA(1, 2, 3, 255));
+    if P.Opacity <> AOpacity then raise Exception.Create('the opacity is not put back');
+    mark := Default(TTyFill);
+    mark.Kind := tfkSolid;
+    mark.Color := TyRGBA(255, 255, 0, 40);
+    P.FillBackground(Rect(0, 0, AW, AH), mark, 0);
+    P.EndPaint;
+  finally
+    P.Free;
+  end;
+end;
+
+procedure TGraphicSiblingsTest.TestALargeFramesGapsCopyItsCornersOnly;
+var
+  p: TSibPanel;
+  before: Int64;
+begin
+  { 900 x 700 with corners of 8: the whole frame was copied twice, at every step of a resize. }
+  p := NewPanel(40, 30);
+  p.SetBounds(40, 30, 900, 700);
+  before := TyPainterPixelsCopied;
+  GapsOn(p, 900, 700, 1, Point(0, 0), TyUniformCorners(8), 1, False).Free;
+  AssertTrue('something is copied', TyPainterPixelsCopied > before);
+  AssertTrue(Format('the corners only, not %d pixels', [TyPainterPixelsCopied - before]),
+    TyPainterPixelsCopied - before <= 2 * 4 * 10 * 10);
+end;
+
+procedure TGraphicSiblingsTest.TestTheGapsAreThoseOfAGroundPaintedWhole;
+var
+  host: TTyPanel;
+  p: TSibPanel;
+  img: TImage;
+
+  function Corners(ATL, ATR, ABR, ABL: Integer): TTyCorners;
+  begin
+    Result.TL := ATL;
+    Result.TR := ATR;
+    Result.BR := ABR;
+    Result.BL := ABL;
+  end;
+
+  procedure Check(const AWhat: string; AW, AH: Integer; const AOrigin: TPoint; const ACorners: TTyCorners;
+    AOpacity: Single);
+  var
+    a, b: TBGRABitmap;
+    s, x, y: Integer;
+  begin
+    for s := 1 to 2 do
+    begin
+      a := GapsOn(p, AW, AH, s, AOrigin, ACorners, AOpacity, True);
+      b := GapsOn(p, AW, AH, s, AOrigin, ACorners, AOpacity, False);
+      try
+        for y := 0 to a.Height - 1 do
+          for x := 0 to a.Width - 1 do
+            if a.GetPixel(x, y) <> b.GetPixel(x, y) then
+              Fail(Format('%s, scale %d: pixel %d,%d', [AWhat, s, x, y]));
+      finally
+        b.Free;
+        a.Free;
+      end;
+    end;
+  end;
+
+begin
+  { On a panel whose background runs through colours, with a picture under a part of the frame that
+    has every pixel different: each corner must get its own piece of both. }
+  host := TTyPanel.Create(FForm);
+  host.Parent := FForm;
+  host.Controller := FCtl;
+  host.SetBounds(0, 0, 300, 220);
+  host.StyleOverride := 'background: linear-gradient(135deg, #FF0000, #00FF00); border: 0px solid #000000; border-radius: 0px;';
+  { under the left corners and a part of the top right one; the bottom right one has the host alone }
+  img := TImage.Create(FForm);
+  img.Parent := host;
+  img.SetBounds(10, 5, 232, 210);
+  img.Picture.Bitmap.SetSize(232, 210);
+  img.Picture.Bitmap.Canvas.GradientFill(Rect(0, 0, 232, 210), clBlue, clYellow, gdVertical);
+  p := TSibPanel.Create(FForm);
+  p.Parent := host;
+  p.Controller := FCtl;
+  p.SetBounds(30, 25, 220, 160);
+  Check('all corners', 220, 160, Point(0, 0), Corners(8, 8, 8, 8), 1);
+  Check('one of each', 220, 160, Point(0, 0), Corners(0, 12, 5, 20), 1);
+  Check('one alone', 220, 160, Point(0, 0), Corners(0, 0, 14, 0), 1);
+  Check('none', 220, 160, Point(0, 0), Corners(0, 0, 0, 0), 1);
+  Check('larger than the frame', 220, 160, Point(0, 0), Corners(200, 200, 200, 200), 1);
+  Check('dimmed', 220, 160, Point(0, 0), Corners(8, 8, 8, 8), 0.4);
+  Check('a layer of a part, the right edge', 40, 160, Point(-180, 0), Corners(10, 10, 10, 10), 1);
+  Check('a layer of a part, in the middle', 60, 60, Point(-70, -50), Corners(10, 10, 10, 10), 1);
+  Check('the frame inside a larger layer', 260, 200, Point(20, 15), Corners(10, 10, 10, 10), 1);
 end;
 
 initialization
