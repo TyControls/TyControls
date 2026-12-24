@@ -114,6 +114,9 @@ procedure TyWin32TestSwapWidgetset(AOurs: Boolean);
 { See TyGlyphTextBegin (tyControls.PlatformWS). }
 procedure TyWin32GlyphTextBegin;
 procedure TyWin32GlyphTextEnd;
+{ See TyPlainTextBegin (tyControls.PlatformWS). }
+procedure TyWin32PlainTextBegin;
+procedure TyWin32PlainTextEnd;
 { See TyMoveWindowsTogether (tyControls.PlatformWS). }
 procedure TyWin32MoveTogether(const AControls: array of TWinControl);
 
@@ -229,6 +232,7 @@ uses
   tyControls.WindowEffects,   // TyOsSizingFrameVisible
   InterfaceBase, WSLCLClasses, Win32Int, Win32WSControls, Win32WSForms,   // TTyForm's size (#313)
   Win32Proc, Themes, ComCtrls,   // what the LCL paints the parent into (#626)
+  tyControls.Win32PlainText,
   LCLVersion,        // LCL_FULLVERSION: the DPI change of Lazarus 5.0 (#554)
   Types,             // AFTER Windows (interface), so Types.Rect/Point (functions) shadow Windows' TYPES
   tyControls.Win32ClientBuffer,   // WM_PAINT at the real client size (#300)
@@ -1101,6 +1105,7 @@ type
   public
     function DrawText(DC: HDC; Str: PChar; Count: Integer; var Rect: TRect;
       Flags: Cardinal): Integer; override;
+    function GetTextExtentPoint(DC: HDC; Str: PChar; Count: Integer; var Size: TSize): Boolean; override;
     function GetWindowSize(Handle: HWND; var Width, Height: Integer): Boolean; override;
     function GetClientBounds(Handle: HWND; var Rect: TRect): Boolean; override;
   end;
@@ -1250,27 +1255,54 @@ function GetTextExtentPointI(DC: HDC; Glyphs: PWord; Count: Integer; var Size: W
 
 var
   GGlyphText: Integer = 0;           { > 0: between TyWin32GlyphTextBegin and its end }
-  GGlyphClassLent: Boolean = False;  { the widgetset's class was the LCL's own }
+  GPlainText: Integer = 0;           { > 0: between TyWin32PlainTextBegin and its end (#689) }
+  GTextClassLent: Boolean = False;   { the widgetset's class was the LCL's own }
+
+{ The text calls are answered here while one of the two runs: by a widgetset of ours, or by the
+  LCL's own with our class lent to it. }
+procedure LendTextClass;
+begin
+  if (GGlyphText + GPlainText = 1) and (WidgetSet <> nil) and (WidgetSet.ClassType = TWin32WidgetSet)
+     and (TTyWin32QuickWidgetSet.InstanceSize = TWin32WidgetSet.InstanceSize) then
+  begin
+    PPointer(WidgetSet)^ := Pointer(TTyWin32QuickWidgetSet);
+    GTextClassLent := True;
+  end;
+end;
+
+procedure TakeTextClassBack;
+begin
+  if (GGlyphText + GPlainText = 0) and GTextClassLent then
+  begin
+    GTextClassLent := False;
+    PPointer(WidgetSet)^ := Pointer(TWin32WidgetSet);
+  end;
+end;
 
 procedure TyWin32GlyphTextBegin;
 begin
   Inc(GGlyphText);
-  if (GGlyphText = 1) and (WidgetSet <> nil) and (WidgetSet.ClassType = TWin32WidgetSet)
-     and (TTyWin32QuickWidgetSet.InstanceSize = TWin32WidgetSet.InstanceSize) then
-  begin
-    PPointer(WidgetSet)^ := Pointer(TTyWin32QuickWidgetSet);
-    GGlyphClassLent := True;
-  end;
+  LendTextClass;
 end;
 
 procedure TyWin32GlyphTextEnd;
 begin
   Dec(GGlyphText);
-  if (GGlyphText = 0) and GGlyphClassLent then
-  begin
-    GGlyphClassLent := False;
-    PPointer(WidgetSet)^ := Pointer(TWin32WidgetSet);
-  end;
+  TakeTextClassBack;
+end;
+
+procedure TyWin32PlainTextBegin;
+begin
+  if GetCurrentThreadId <> MainThreadID then Exit;
+  Inc(GPlainText);
+  LendTextClass;
+end;
+
+procedure TyWin32PlainTextEnd;
+begin
+  if GetCurrentThreadId <> MainThreadID then Exit;
+  Dec(GPlainText);
+  TakeTextClassBack;
 end;
 
 { Answers DrawText for one character of the private use area, the way DrawText answers it:
@@ -1331,7 +1363,22 @@ function TTyWin32QuickWidgetSet.DrawText(DC: HDC; Str: PChar; Count: Integer; va
 begin
   if (GGlyphText > 0) and TyWin32GlyphsByIndex
      and DrawGlyphByNumber(DC, Str, Count, Rect, Flags, Result) then Exit;
+  if (GPlainText > 0) and TyWin32PlainDrawText(DC, Str, Count, Windows.RECT(Rect), Flags, Result) then Exit;
   Result := inherited DrawText(DC, Str, Count, Rect, Flags);
+end;
+
+function TTyWin32QuickWidgetSet.GetTextExtentPoint(DC: HDC; Str: PChar; Count: Integer;
+  var Size: TSize): Boolean;
+var
+  sz: Windows.SIZE;
+begin
+  if (GPlainText > 0) and TyWin32PlainExtent(DC, Str, Count, sz) then
+  begin
+    Size.cx := sz.cx;
+    Size.cy := sz.cy;
+    Exit(True);
+  end;
+  Result := inherited GetTextExtentPoint(DC, Str, Count, Size);
 end;
 
 { ---- the size of a window that is being moved (#661) ----------------------------------------- }

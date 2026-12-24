@@ -292,7 +292,7 @@ begin
     // erased band matches the now-readable text (ResolveFontSize fallback).
     TyConfigureMeasureFont(MeasBmp.Canvas, AStyle.FontName, ResolveFontSize(AStyle),
       AStyle.FontWeight, APPI);
-    TextW := MeasBmp.Canvas.TextWidth(ADisp);
+    TextW := TyCanvasTextWidth(MeasBmp.Canvas, ADisp);
   finally
     MeasBmp.Free;
   end;

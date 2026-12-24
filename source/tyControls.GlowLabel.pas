@@ -207,7 +207,7 @@ begin
     Meas.SetSize(1, 1);
     // The measuring twin of TyConfigureTextFont, which both paint passes go through.
     TyConfigureMeasureFont(Meas.Canvas, S.FontName, ResolveFontSize(S), S.FontWeight, APPI);
-    AWidth := Meas.Canvas.TextWidth(disp);
+    AWidth := TyCanvasTextWidth(Meas.Canvas, disp);
     // A stable reference glyph: an empty caption still measures as one line.
     AHeight := Meas.Canvas.TextHeight('Ag');
     if AWidth < 0 then AWidth := 0;

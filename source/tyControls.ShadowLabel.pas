@@ -192,7 +192,7 @@ begin
     // The measuring twin of TyConfigureTextFont, which the paint path goes through.
     TyConfigureMeasureFont(Meas.Canvas, S.FontName, ResolveFontSize(S), S.FontWeight, APPI);
     // Caption verbatim -- RenderTo never calls TyParseMnemonic, so an '&' is a drawn glyph.
-    AWidth := Meas.Canvas.TextWidth(Caption);
+    AWidth := TyCanvasTextWidth(Meas.Canvas, Caption);
     // A stable reference glyph: an empty caption still measures as one line.
     AHeight := Meas.Canvas.TextHeight('Ag');
     if AWidth < 0 then AWidth := 0;

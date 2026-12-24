@@ -138,7 +138,7 @@ begin
         src.Assign(ALines);
         ALines.Clear;
         for i := 0 to src.Count - 1 do
-          if Meas.Canvas.TextWidth(src[i]) <= AWrapPx then
+          if TyCanvasTextWidth(Meas.Canvas, src[i]) <= AWrapPx then
             ALines.Add(src[i])
           else
           begin
@@ -154,7 +154,7 @@ begin
     end;
     for i := 0 to ALines.Count - 1 do
     begin
-      w := Meas.Canvas.TextWidth(ALines[i]);
+      w := TyCanvasTextWidth(Meas.Canvas, ALines[i]);
       if w > AWidthPx then AWidthPx := w;
     end;
   finally

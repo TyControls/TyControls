@@ -2143,7 +2143,7 @@ begin
     // measured as regular reserves a lead narrower than its own ink.
     TyConfigureMeasureFont(bmp.Canvas, AStyle.FontName, ResolveFontSize(AStyle),
       AStyle.FontWeight, Font.PixelsPerInch);
-    Result := bmp.Canvas.TextWidth(AText);
+    Result := TyCanvasTextWidth(bmp.Canvas, AText);
   finally
     bmp.Free;
   end;

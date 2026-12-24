@@ -313,7 +313,7 @@ begin
   try
     Meas.SetSize(1, 1);
     TyConfigureMeasureFont(Meas.Canvas, S.FontName, ResolveFontSize(S), S.FontWeight, APPI);
-    AWidthPx := Meas.Canvas.TextWidth(Caption);
+    AWidthPx := TyCanvasTextWidth(Meas.Canvas, Caption);
     { ...and the renderer too, keeping the larger. The caption is drawn through the painter,
       which ellipsises against the renderer's own measurement, and the two rasterisers round
       differently: a pill sized to the canvas alone showed "Try it in the previ...". The same

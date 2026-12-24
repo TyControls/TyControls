@@ -1073,6 +1073,10 @@ procedure TyConfigureMeasureFont(ACanvas: TCanvas; const AFontName: string;
   and a caption of digits come out the same height, and floored at 1 so a degenerate font
   cannot make a block zero-tall. }
 function TyNaturalLineHeight(ACanvas: TCanvas): Integer;
+{ ACanvas.TextWidth for a text of the library's own: a control that measures a caption on a canvas
+  asks here, so that Win32 is asked for the caption's glyphs and not for whole pages of the font
+  (#689, TyPlainTextBegin). The same number either way. }
+function TyCanvasTextWidth(ACanvas: TCanvas; const AText: string): Integer;
 { Measure a caption BLOCK: width = the widest line, height = line count x line height.
   - AWrapWidthPx > 0 also wraps to that width (CJK-aware, TyWrapTextCJK); <= 0 honours only
     the breaks the author wrote.
@@ -1495,7 +1499,11 @@ var
   i: Integer;
 begin
   Inc(GMeasGeneration);
-  if AFontsAsWell then Inc(GFontsGeneration);
+  if AFontsAsWell then
+  begin
+    Inc(GFontsGeneration);
+    TyForgetFontFaces;
+  end;
   if GBlockCache <> nil then
   begin
     for i := 0 to GBlockCache.Count - 1 do
@@ -1705,7 +1713,7 @@ var
     if ABmp <> nil then
       Result := ABmp.TextSize(s).cx
     else
-      Result := ACanvas.TextWidth(s);
+      Result := TyCanvasTextWidth(ACanvas, s);
   end;
 
 begin
@@ -1789,7 +1797,7 @@ var
       t := cur + ' ' + AAtom
     else
       t := cur + AAtom;
-    if (AMaxWidthPx > 0) and (cur <> '') and (ACanvas.TextWidth(t) > AMaxWidthPx) then
+    if (AMaxWidthPx > 0) and (cur <> '') and (TyCanvasTextWidth(ACanvas, t) > AMaxWidthPx) then
     begin
       ALines.Add(cur);
       t := AAtom;
@@ -1998,6 +2006,16 @@ begin
   ACanvas.Font.Style := TyFontStylesOf(AWeight);
 end;
 
+function TyCanvasTextWidth(ACanvas: TCanvas; const AText: string): Integer;
+begin
+  TyPlainTextBegin;
+  try
+    Result := ACanvas.TextWidth(AText);
+  finally
+    TyPlainTextEnd;
+  end;
+end;
+
 function TyNaturalLineHeight(ACanvas: TCanvas): Integer;
 begin
   Result := ACanvas.TextHeight('Ag');
@@ -2066,7 +2084,7 @@ begin
 
     for i := 0 to Lines.Count - 1 do
     begin
-      w := Meas.Canvas.TextWidth(Lines[i]);
+      w := TyCanvasTextWidth(Meas.Canvas, Lines[i]);
       if w > AWidthPx then AWidthPx := w;
     end;
     AHeightPx := Lines.Count * lineH;
@@ -2416,8 +2434,13 @@ begin
     key := IntToStr(flags) + ',' + IntToStr(AMaxWidth) + ',' + FontSig(FFont) + sUTF8;
     if (GSizes <> nil) and GSizes.TryGetValue(key, Result) then Exit;
   end;
-  LCLIntf.DrawText(MeasureSurface(FFont).Canvas.Handle, PChar(sUTF8), Length(sUTF8),
-    bounds, flags);
+  TyPlainTextBegin;
+  try
+    LCLIntf.DrawText(MeasureSurface(FFont).Canvas.Handle, PChar(sUTF8), Length(sUTF8),
+      bounds, flags);
+  finally
+    TyPlainTextEnd;
+  end;
   Result := Size(bounds.Width, bounds.Height);
   if key <> '' then
   begin
@@ -2768,7 +2791,12 @@ begin
       if not AShowPrefix then flags := flags or DT_NOPREFIX;
       r := Rect(mx, my, w, h);
       tmp.Canvas.Changing;
-      LCLIntf.DrawText(tmp.Canvas.Handle, PChar(sUTF8), Length(sUTF8), r, flags);
+      TyPlainTextBegin;
+      try
+        LCLIntf.DrawText(tmp.Canvas.Handle, PChar(sUTF8), Length(sUTF8), r, flags);
+      finally
+        TyPlainTextEnd;
+      end;
       tmp.Canvas.Changed;   // what TCanvas's own text calls do: the image is read back next
       { The coverage straight off the DIB section GDI drew into -- the bytes BGRA's
         conversion of the whole bitmap used to copy out, without the copy. The row length is

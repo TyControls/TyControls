@@ -361,6 +361,17 @@ function TyUnmappedOffset(AControl, AHost: TControl; out AOffset: TPoint): Boole
 procedure TyGlyphTextBegin;
 procedure TyGlyphTextEnd;
 
+{ Around the measuring and drawing of text the library does itself, on the main thread. Win32: the
+  text calls made in between ask for the glyphs of a plain text by their numbers (#689). Through its
+  layout engine the system works out the widths of a whole page of the font for each new
+  character, milliseconds each for Chinese text. What is not plain -- a font with kerning, a script
+  that joins its letters, a character the font has not got -- goes the usual way; the sizes
+  are the same either way, and so is the picture (tyControls.Win32PlainText). Nothing elsewhere. }
+procedure TyPlainTextBegin;
+procedure TyPlainTextEnd;
+{ A font was registered or taken away: what is known of the fonts by their names is forgotten. }
+procedure TyForgetFontFaces;
+
 { BGRA's Draw, compositing over what is already on the canvas. AOpaque ignores
   the bitmap's alpha. Neither draw may clear pixels outside the bitmap.
   On Win32 a bitmap laid over the canvas at its own size goes the way of a painter's layer
@@ -572,7 +583,8 @@ implementation
 
 uses
   SysUtils   // anchor: keeps the list well-formed when no widgetset branch below is live
-  {$IFDEF LCLWin32}, tyControls.Win32WS, tyControls.Win32ClientBuffer, tyControls.Win32Layer {$ELSE}, WSControls {$ENDIF}
+  {$IFDEF LCLWin32}, tyControls.Win32WS, tyControls.Win32ClientBuffer, tyControls.Win32Layer,
+    tyControls.Win32PlainText {$ELSE}, WSControls {$ENDIF}
   {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)}, tyControls.QtWS {$IFEND}
   {$IFDEF LCLGTK2}, tyControls.Gtk2WS {$ENDIF}
   {$IFDEF LCLGTK3}, tyControls.Gtk3WS {$ENDIF}
@@ -1221,6 +1233,27 @@ procedure TyGlyphTextEnd;
 begin
   {$IFDEF LCLWin32}
   TyWin32GlyphTextEnd;
+  {$ENDIF}
+end;
+
+procedure TyPlainTextBegin;
+begin
+  {$IFDEF LCLWin32}
+  TyWin32PlainTextBegin;
+  {$ENDIF}
+end;
+
+procedure TyPlainTextEnd;
+begin
+  {$IFDEF LCLWin32}
+  TyWin32PlainTextEnd;
+  {$ENDIF}
+end;
+
+procedure TyForgetFontFaces;
+begin
+  {$IFDEF LCLWin32}
+  TyWin32ForgetPlainFaces;
   {$ENDIF}
 end;
 

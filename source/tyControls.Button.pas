@@ -604,7 +604,7 @@ begin
     TySplitTextLines(disp, lines);
     for i := 0 to lines.Count - 1 do
     begin
-      if meas.Canvas.TextWidth(lines[i]) > w then w := meas.Canvas.TextWidth(lines[i]);
+      if TyCanvasTextWidth(meas.Canvas, lines[i]) > w then w := TyCanvasTextWidth(meas.Canvas, lines[i]);
       mp := TyMeasureRenderedTextWidth(lines[i], S.FontName, capSize, S.FontWeight, APPI);
       if mp > w then w := mp;
     end;

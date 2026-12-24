@@ -567,7 +567,7 @@ begin
       // The title's own font, whatever the style's weight: one size up and bold, the same
       // (fs + 1, 700) the paint pass hands DrawText.
       TyConfigureMeasureFont(Meas.Canvas, S.FontName, fs + 1, 700, APPI);
-      w := Meas.Canvas.TextWidth(FTitle);
+      w := TyCanvasTextWidth(Meas.Canvas, FTitle);
       if w > maxW then maxW := w;
       titleH := Meas.Canvas.TextHeight('Ag') + MulDiv(CGapLogical, APPI, 96);
     end;
@@ -579,7 +579,7 @@ begin
       if Lines.Count = 0 then Lines.Add('');
       for i := 0 to Lines.Count - 1 do
       begin
-        w := Meas.Canvas.TextWidth(Lines[i]);
+        w := TyCanvasTextWidth(Meas.Canvas, Lines[i]);
         if w > maxW then maxW := w;
       end;
       descH := Lines.Count * lh;
