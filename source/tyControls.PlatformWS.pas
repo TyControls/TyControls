@@ -363,9 +363,12 @@ procedure TyGlyphTextEnd;
 { The coverage of that icon, ASizePx rows of ASizePx bytes, centred in the square and with the pixels
   of BGRA's fqFineAntialiasing, made without BGRA (tyControls.Win32Glyphs, #684). Win32, main
   thread; False, with nothing written, for every other text and elsewhere.
-  TyGlyphFontsChanged: the fonts of the process have changed, what was kept for it is out of date. }
+  TyGlyphFontsChanged: the fonts of the process have changed, what was kept for it is out of date.
+  TyGlyphFontIdentity: tells the font the system has for AFamily now from every other one, another
+  version of the same family included. '' where that cannot be told: every widgetset but Win32. }
 function TyGlyphMask(const AFamily, AText: string; ASizePx: Integer; AMask: PByte): Boolean;
 procedure TyGlyphFontsChanged;
+function TyGlyphFontIdentity(const AFamily: string; ASizePx: Integer): string;
 
 { Around the measuring and drawing of text the library does itself, on the main thread. Win32: the
   text calls made in between ask for the glyphs of a plain text by their numbers (#689). Through its
@@ -1276,6 +1279,15 @@ procedure TyGlyphFontsChanged;
 begin
   {$IFDEF LCLWin32}
   TyWin32DropGlyphFonts;
+  {$ENDIF}
+end;
+
+function TyGlyphFontIdentity(const AFamily: string; ASizePx: Integer): string;
+begin
+  {$IFDEF LCLWin32}
+  Result := TyWin32GlyphFontIdentity(AFamily, ASizePx);
+  {$ELSE}
+  Result := '';
   {$ENDIF}
 end;
 

@@ -38,6 +38,11 @@ function TyWin32GlyphMask(const AFamily, AText: string; ASizePx: Integer; AMask:
   their files is in use for it. }
 procedure TyWin32DropGlyphFonts;
 
+{ What tells the font the system has for AFamily now from every other font (#687): the table of
+  contents of its file, which has the length and a checksum of each part, and the part with its date
+  and the checksum of it all, for the tools that get the others wrong. '' for a font without them. }
+function TyWin32GlyphFontIdentity(const AFamily: string; ASizePx: Integer): string;
+
 { FOR THE TESTS }
 type
   TTyWin32GlyphWay = (gwOutline, gwText, gwBgra);
@@ -46,6 +51,7 @@ var
   TyWin32GlyphWay: TTyWin32GlyphWay = gwOutline;
   TyWin32GlyphOutlines: Integer = 0;     { masks made from an outline alone }
   TyWin32GlyphTexts: Integer = 0;        { glyphs drawn large, to compare or for good }
+  TyWin32GlyphIdentitiesAsked: Integer = 0;
   TyWin32GlyphObjectsMade: Integer = 0;  { device contexts, bitmaps and fonts made for it }
 function TyWin32GlyphFontsKept: Integer;
 {$ENDIF}
@@ -103,6 +109,8 @@ function GetGlyphIndicesW(DC: HDC; Str: PWideChar; Count: Integer; Glyphs: PWord
   Flags: DWORD): DWORD; stdcall; external 'gdi32';
 function GetTextExtentPointI(DC: HDC; Glyphs: PWord; Count: Integer; var Size: Windows.SIZE): BOOL;
   stdcall; external 'gdi32';
+function GetFontData(DC: HDC; Table, Offset: DWORD; Buffer: Pointer; Size: DWORD): DWORD; stdcall;
+  external 'gdi32';
 
 var
   GFonts: array[0..cFontsMax - 1] of TGlyphFont;   { the one used last first }
@@ -490,6 +498,30 @@ begin
     if Result then Inc(TyWin32GlyphsAnswered);
   finally
     { a font that is still selected cannot be deleted }
+    SelectObject(GDc, GetStockObject(SYSTEM_FONT));
+  end;
+end;
+
+function TyWin32GlyphFontIdentity(const AFamily: string; ASizePx: Integer): string;
+const
+  cHead = $64616568;         { 'head' }
+  cHeadBytes = 54;
+var
+  start: packed array[0..11] of Byte;
+  n: DWORD;
+begin
+  Result := '';
+  Inc(TyWin32GlyphIdentitiesAsked);
+  if UseFont(AFamily, ASizePx) = nil then Exit;
+  try
+    { 12 bytes, the number of tables in the fifth and sixth of them, then 16 bytes a table }
+    if GetFontData(GDc, 0, 0, @start, SizeOf(start)) <> SizeOf(start) then Exit;
+    n := SizeOf(start) + 16 * (DWORD(start[4]) shl 8 or start[5]);
+    if (n = SizeOf(start)) or (n > 4096) then Exit;
+    SetLength(Result, n + cHeadBytes);
+    if (GetFontData(GDc, 0, 0, @Result[1], n) <> n)
+       or (GetFontData(GDc, cHead, 0, @Result[1 + n], cHeadBytes) <> cHeadBytes) then Result := '';
+  finally
     SelectObject(GDc, GetStockObject(SYSTEM_FONT));
   end;
 end;

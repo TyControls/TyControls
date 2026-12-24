@@ -84,6 +84,8 @@ type
     procedure SetFontFile(const AValue: string);
     procedure SetFontFamily(const AValue: string);
     procedure LoadFontFile(const APath: string);
+    { Something this component registered would be given back by UnloadFontFile. }
+    function HoldsFont: Boolean;
     procedure UnloadFontFile;
     {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}
     function SpillToTempFile(ADataPtr: Pointer; ASize: PtrUInt): string;
@@ -306,6 +308,10 @@ function TyRenderGlyphToken(const AToken: string; ASizePx: Integer; AColor: TTyC
   kept. }
 var
   TyGlyphsDrawn: Integer = 0;
+  { The most that is kept: masks, and bytes in them. 2,000 icons at three sizes; at 24, 36 and 48 px
+    they take 8.4 million bytes. }
+  TyGlyphMasksMax: Integer = 8192;
+  TyGlyphMaskBytesMax: Integer = 9000000;
 function TyGlyphMasksKept: Integer;
 
 implementation
@@ -515,6 +521,17 @@ begin
   for i := 0 to High(GPacks) do
     GPacks[i].Keeper.Free;
   SetLength(GPacks, 0);
+end;
+
+var
+  { Font files that came and went since the kept glyph masks were last looked through (#687). }
+  GFontFileChanges: Cardinal = 0;
+
+{ A font file, or the bytes of one, is about to be registered or given back. }
+procedure FontFileChanges;
+begin
+  TyInvalidateTextMeasureCache;
+  Inc(GFontFileChanges);
 end;
 
 function ResolveViaRegistry(const AFamily, AName: string; out ACodepoint: Cardinal): Boolean;
@@ -893,7 +910,7 @@ begin
   begin
     { Registering a face makes a family that previously fell back suddenly REAL -- same reason
       as the file path. See TyInvalidateTextMeasureCache. }
-    TyInvalidateTextMeasureCache;
+    FontFileChanges;
     {$IFDEF LCLWin32}
     nFaces := 0;
     FMemFont := THandle(AddFontMemResourceEx(ADataPtr, DWORD(ASize), nil, @nFaces));
@@ -999,41 +1016,157 @@ end;
 
   What comes out is a mask -- the colour only fills it in -- so the mask is kept, by family,
   size, glyph and the colour's alpha (which BGRA rounds into the coverage), and a bitmap made
-  from it is the bitmap the text call would have drawn, pixel for pixel. The masks go when the
-  process's fonts change (TyInvalidateTextMeasureCache) and when there are too many of them.
+  from it is the bitmap the text call would have drawn, pixel for pixel. When there are too many
+  of them, the ones used longest ago go.
+
+  WHEN THE FONTS CHANGE (#687). A font file that comes or goes (TTyCustomIconFont) can change what
+  one family name stands for, and seldom touches the others: a family that was there already is the
+  same font as before, one that was not may be real now, and the file's own may be another version
+  of it. Which one a file is about, the file's name does not say, and the system's choice of a
+  substitute is its own. So the system is asked: each family with masks is kept together with the
+  identity of the font the system had for it, and is asked for again. The same font, the same icons.
+    - That goes for a glyph the family's own font has. One the system took from another font, or
+      drew as a box, has no family here and goes at every change.
+    - Where the system cannot tell the identity (every widgetset but Win32, and fonts that are not
+      TrueType) everything goes.
+    - Everything goes, too, when somebody else says the fonts have changed
+      (TyInvalidateTextMeasureCache): nobody says which.
+
   Main thread only, like the painter's own caches; elsewhere each glyph is drawn. }
 
 type
   TGlyphAlpha = array of Byte;     { ASizePx rows of ASizePx }
 
-  TTyGlyphMask = class
-    Alpha: TGlyphAlpha;
+  TGlyphFamily = class
+    Name, Identity: string;
+    SizePx: Integer;               { a size it has been asked for }
+    Masks: Integer;
+    Stays: Boolean;
   end;
 
-const
-  cGlyphMasksMax = 4096;
-  cGlyphMaskBytesMax = 8 * 1024 * 1024;
+  TTyGlyphMask = class
+    Key: string;
+    Alpha: TGlyphAlpha;
+    Family: TGlyphFamily;          { nil: not known to be a glyph of the family's own font }
+    Older, Newer: TTyGlyphMask;
+  end;
 
 var
   GGlyphMasks: specialize TDictionary<string, TTyGlyphMask> = nil;
+  GGlyphFamilies: TFPList = nil;
+  GNewestMask: TTyGlyphMask = nil;
+  GOldestMask: TTyGlyphMask = nil;
   GGlyphMaskBytes: Int64 = 0;
-  GGlyphMaskFonts: Cardinal = 0;     { TyFontsGeneration when they were made }
+  GGlyphMaskFonts: Cardinal = 0;     { TyFontsGeneration when they were last looked through; how
+                                       many changes were font files of ours: GFontFileChanges }
 
 function TyGlyphMasksKept: Integer;
 begin
   if GGlyphMasks = nil then Result := 0 else Result := GGlyphMasks.Count;
 end;
 
-procedure DropGlyphMasks;
-var
-  m: TTyGlyphMask;
+procedure UnlinkMask(AMask: TTyGlyphMask);
 begin
-  if GGlyphMasks <> nil then
+  if AMask.Newer <> nil then AMask.Newer.Older := AMask.Older else GNewestMask := AMask.Older;
+  if AMask.Older <> nil then AMask.Older.Newer := AMask.Newer else GOldestMask := AMask.Newer;
+  AMask.Newer := nil;
+  AMask.Older := nil;
+end;
+
+procedure LinkNewest(AMask: TTyGlyphMask);
+begin
+  AMask.Older := GNewestMask;
+  if GNewestMask <> nil then GNewestMask.Newer := AMask else GOldestMask := AMask;
+  GNewestMask := AMask;
+end;
+
+procedure DropMask(AMask: TTyGlyphMask);
+begin
+  UnlinkMask(AMask);
+  GGlyphMasks.Remove(AMask.Key);
+  Dec(GGlyphMaskBytes, Length(AMask.Alpha));
+  if AMask.Family <> nil then
   begin
-    for m in GGlyphMasks.Values do m.Free;
-    GGlyphMasks.Clear;
+    Dec(AMask.Family.Masks);
+    if AMask.Family.Masks = 0 then
+    begin
+      GGlyphFamilies.Remove(AMask.Family);
+      AMask.Family.Free;
+    end;
   end;
-  GGlyphMaskBytes := 0;
+  AMask.Free;
+end;
+
+procedure DropGlyphMasks;
+begin
+  while GOldestMask <> nil do DropMask(GOldestMask);
+end;
+
+function GlyphFamilyFor(const AFamily: string; ASizePx: Integer): TGlyphFamily;
+var
+  i: Integer;
+begin
+  if GGlyphFamilies = nil then GGlyphFamilies := TFPList.Create;
+  for i := 0 to GGlyphFamilies.Count - 1 do
+  begin
+    Result := TGlyphFamily(GGlyphFamilies[i]);
+    if Result.Name = AFamily then Exit;
+  end;
+  Result := TGlyphFamily.Create;
+  Result.Name := AFamily;
+  Result.SizePx := ASizePx;
+  Result.Identity := TyGlyphFontIdentity(AFamily, ASizePx);
+  GGlyphFamilies.Add(Result);
+end;
+
+{ AAlpha is what AKey looks like from now on. AOwn: a glyph of the font AFamily stands for. }
+procedure KeepMask(const AKey, AFamily: string; ASizePx: Integer; AAlpha: TGlyphAlpha;
+  AOwn: Boolean);
+var
+  mask: TTyGlyphMask;
+begin
+  { one picture that would push out a good part of the others is not worth it }
+  if Length(AAlpha) > TyGlyphMaskBytesMax div 4 then Exit;
+  if GGlyphMasks = nil then GGlyphMasks := specialize TDictionary<string, TTyGlyphMask>.Create;
+  while (GOldestMask <> nil) and ((GGlyphMasks.Count >= TyGlyphMasksMax)
+    or (GGlyphMaskBytes + Length(AAlpha) > TyGlyphMaskBytesMax)) do DropMask(GOldestMask);
+  mask := TTyGlyphMask.Create;
+  mask.Key := AKey;
+  mask.Alpha := AAlpha;
+  if AOwn then
+  begin
+    mask.Family := GlyphFamilyFor(AFamily, ASizePx);
+    Inc(mask.Family.Masks);
+  end;
+  GGlyphMasks.Add(AKey, mask);
+  LinkNewest(mask);
+  Inc(GGlyphMaskBytes, Length(AAlpha));
+end;
+
+{ The fonts have changed since the masks were last looked through. }
+procedure CheckGlyphMasks;
+var
+  i: Integer;
+  mask, next: TTyGlyphMask;
+  fam: TGlyphFamily;
+begin
+  if TyFontsGeneration - GGlyphMaskFonts <> GFontFileChanges then DropGlyphMasks
+  else if GGlyphFamilies <> nil then
+    for i := 0 to GGlyphFamilies.Count - 1 do
+    begin
+      fam := TGlyphFamily(GGlyphFamilies[i]);
+      fam.Stays := (fam.Identity <> '')
+        and (TyGlyphFontIdentity(fam.Name, fam.SizePx) = fam.Identity);
+    end;
+  next := GNewestMask;
+  while next <> nil do
+  begin
+    mask := next;
+    next := mask.Older;
+    if (mask.Family = nil) or not mask.Family.Stays then DropMask(mask);
+  end;
+  GGlyphMaskFonts := TyFontsGeneration;
+  GFontFileChanges := 0;
 end;
 
 function DrawGlyphText(const AFamily, AText: string; ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
@@ -1101,6 +1234,7 @@ var
   key: string;
   mask: TTyGlyphMask;
   alpha: TGlyphAlpha;
+  own: Boolean;
   px: TBGRAPixel;
   y, x: Integer;
   p: PBGRAPixel;
@@ -1110,21 +1244,25 @@ begin
     Exit(TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent));
   if GetCurrentThreadId <> MainThreadID then
     Exit(DrawGlyphText(AFamily, AText, ASizePx, AColor));
-  if GGlyphMaskFonts <> TyFontsGeneration then
-  begin
-    DropGlyphMasks;
-    GGlyphMaskFonts := TyFontsGeneration;
-  end;
+  if GGlyphMaskFonts <> TyFontsGeneration then CheckGlyphMasks;
   px := TyColorToBGRA(AColor);
   key := IntToStr(ASizePx) + ',' + IntToStr(px.alpha) + ',' + IntToStr(Length(AFamily)) + ','
     + AFamily + AText;
   mask := nil;
   if (GGlyphMasks <> nil) and GGlyphMasks.TryGetValue(key, mask) then
+  begin
+    if mask <> GNewestMask then
+    begin
+      UnlinkMask(mask);
+      LinkNewest(mask);
+    end;
     Exit(FilledMask(mask.Alpha, ASizePx, px));
+  end;
   Inc(TyGlyphsDrawn);
   alpha := nil;
   SetLength(alpha, ASizePx * ASizePx);
-  if TyGlyphMask(AFamily, AText, ASizePx, PByte(alpha)) then
+  own := TyGlyphMask(AFamily, AText, ASizePx, PByte(alpha));
+  if own then
   begin
     if px.alpha <> 255 then ApplyAlpha(alpha, px);
     Result := FilledMask(alpha, ASizePx, px);
@@ -1149,13 +1287,7 @@ begin
       end;
     end;
   end;
-  if GGlyphMasks = nil then GGlyphMasks := specialize TDictionary<string, TTyGlyphMask>.Create;
-  if (GGlyphMasks.Count >= cGlyphMasksMax)
-    or (GGlyphMaskBytes + Length(alpha) > cGlyphMaskBytesMax) then DropGlyphMasks;
-  mask := TTyGlyphMask.Create;
-  mask.Alpha := alpha;
-  GGlyphMasks.Add(key, mask);
-  Inc(GGlyphMaskBytes, Length(alpha));
+  KeepMask(key, AFamily, ASizePx, alpha, own);
 end;
 
 function TTyCustomIconFont.RenderGlyph(const AName: string; ASizePx: Integer;
@@ -1225,7 +1357,7 @@ begin
     width already measured under the fallback is now wrong. The measure memo cannot key on
     the process font registry -- it is global OS state with no version -- so the one thing
     that changes it has to say so. See TyInvalidateTextMeasureCache. }
-  TyInvalidateTextMeasureCache;
+  FontFileChanges;
   {$IFDEF LCLWin32}
   w := UTF8ToUTF16(APath);
   if AddFontResourceEx(PWideChar(w), FR_PRIVATE, nil) > 0 then
@@ -1274,6 +1406,17 @@ begin
   {$ENDIF}
 end;
 
+function TTyCustomIconFont.HoldsFont: Boolean;
+begin
+  Result := FLoadedFile <> '';
+  {$IFDEF LCLWin32}
+  Result := Result or (FMemFont <> 0);
+  {$ENDIF}
+  {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)}
+  Result := Result or (FQtFontId >= 0);
+  {$ENDIF}
+end;
+
 procedure TTyCustomIconFont.UnloadFontFile;
 {$IF DEFINED(LCLWin32) OR DEFINED(LCLCocoa)}
 var
@@ -1287,7 +1430,7 @@ var
   {$ENDIF}
 {$ENDIF}
 begin
-  TyInvalidateTextMeasureCache;   { same reason as LoadFontFile, in reverse }
+  if HoldsFont then FontFileChanges;   { same reason as LoadFontFile, in reverse }
   {$IFDEF LCLWin32}
   if FLoadedFile <> '' then
   begin
@@ -1407,6 +1550,7 @@ finalization
   FreeGlyphFontCache;
   DropGlyphMasks;
   FreeAndNil(GGlyphMasks);
+  FreeAndNil(GGlyphFamilies);
   { The pack keepers outlive every component on purpose -- this is where they end. }
   FreePacks;
   {$IF DEFINED(LCLGtk2) OR DEFINED(LCLGtk3)}

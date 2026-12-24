@@ -1180,8 +1180,9 @@ function TyMeasureRenderedTextWidth(const AText, AFontName: string;
   own instance of this and does NOT yet call it -- see the plan's §2f follow-up. Also
   exposed so an application that loads fonts by its own route has a supported way to say so.
 
-  AFontsAsWell = False is the controller's call on a theme change: the memo is dropped, the fonts
-  are what they were, and what was rendered from them (an icon's mask, TTyIconFont) still holds. }
+  AFontsAsWell = False: the memo is dropped, the fonts are what they were, and what was rendered
+  from them (an icon's mask, TTyIconFont) still holds. The controller's call on a theme change, and
+  the memo's own when it is full. }
 procedure TyInvalidateTextMeasureCache(AFontsAsWell: Boolean = True);
 { Memo counters, for the A/B in the plan and for the tests that pin the invalidation
   wiring (an entry count of 0 right after a theme switch is what proves the hook fired --
@@ -2099,7 +2100,7 @@ begin
   begin
     cache := TyTextMeasureCacheList(GBlockCache);
     if cache.Count >= TY_TEXT_MEASURE_CACHE_MAX then
-      TyInvalidateTextMeasureCache;
+      TyInvalidateTextMeasureCache(False);     { full: the fonts are what they were }
     box := TTyTextBlockMeasure.Create;
     box.W := AWidthPx;
     box.H := AHeightPx;
@@ -3296,7 +3297,7 @@ begin
   begin
     cache := TyTextMeasureCacheList(GWrapCache);
     if cache.Count >= TY_TEXT_MEASURE_CACHE_MAX then
-      TyInvalidateTextMeasureCache;
+      TyInvalidateTextMeasureCache(False);     { full: the fonts are what they were }
     if cache.IndexOf(key) < 0 then
     begin
       box := TTyTextWrapResult.Create;
@@ -3370,7 +3371,7 @@ begin
   begin
     cache := TyTextMeasureCacheList(GRenderCache);
     if cache.Count >= TY_TEXT_MEASURE_CACHE_MAX then
-      TyInvalidateTextMeasureCache;
+      TyInvalidateTextMeasureCache(False);     { full: the fonts are what they were }
     if cache.IndexOf(key) < 0 then
       cache.AddObject(key, TObject(PtrInt(Result)));
   end;

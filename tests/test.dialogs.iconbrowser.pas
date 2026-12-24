@@ -25,7 +25,7 @@ interface
 
 uses
   Classes, SysUtils, Types, Graphics, Controls, Forms, fpcunit, testregistry,
-  BGRABitmap, BGRABitmapTypes, tyControls.Types, tyControls.Dialogs, tyControls.Button, tyControls.IconFont,
+  BGRABitmap, BGRABitmapTypes, tyControls.Types, tyControls.Controller, tyControls.Dialogs, tyControls.Button, tyControls.IconFont,
   tyControls.ImageCollection, tyControls.Dialogs.IconBrowser;
 
 type
@@ -57,6 +57,9 @@ type
     procedure TheComponentWrapperCarriesItsOwnState;
     procedure TheComponentDropsAFreedFont;
     procedure AnotherFontForTheSameNamesIsDrawn;
+    { #687 }
+    procedure ASelectedIconCostsNothingAtTheNextPaint;
+    procedure TheSelectedIconIsInTheInkOfTheSelection;
   end;
 
 implementation
@@ -478,6 +481,95 @@ begin
     first.Free;
     want.Free;
     got.Free;
+    other.Free;
+  end;
+end;
+
+procedure TIconBrowserTest.ASelectedIconCostsNothingAtTheNextPaint;
+var g: TTyIconGrid; n: Integer;
+begin
+  g := NewGrid(FFont);
+  try
+    PaintedGrid(g).Free;
+    AssertEquals('every icon once', Length(TestNames), g.GlyphsRendered);
+    g.SelectedIndex := 2;
+    PaintedGrid(g).Free;
+    n := g.GlyphsRendered;
+    AssertEquals('the selected one in its own ink', Length(TestNames) + 1, n);
+    PaintedGrid(g).Free;
+    PaintedGrid(g).Free;
+    AssertEquals('and nothing after that', n, g.GlyphsRendered);
+    g.SelectedIndex := 3;
+    PaintedGrid(g).Free;
+    AssertEquals('another one is one more', n + 1, g.GlyphsRendered);
+    g.SelectedIndex := -1;
+    PaintedGrid(g).Free;
+    AssertEquals('none is none', n + 1, g.GlyphsRendered);
+  finally g.Owner.Free; end;
+end;
+
+procedure TIconBrowserTest.TheSelectedIconIsInTheInkOfTheSelection;
+
+  procedure Check(AGrid: TTyIconGrid; ANone: TBGRABitmap; AFont: TTyCustomIconFont;
+    const AWhat: string);
+  var fresh: TTyIconGrid; want, got: TBGRABitmap;
+  begin
+    want := nil;
+    fresh := nil;
+    got := PaintedGrid(AGrid);
+    try
+      fresh := NewGrid(AFont);
+      fresh.CellSize := AGrid.CellSize;
+      fresh.Font.PixelsPerInch := AGrid.Font.PixelsPerInch;
+      fresh.Controller := AGrid.Controller;
+      fresh.SelectedIndex := AGrid.SelectedIndex;
+      want := PaintedGrid(fresh);
+      AssertTrue(AWhat, SamePicture(want, got));
+      AssertFalse(AWhat + ': a selection shows', SamePicture(ANone, got));
+    finally
+      if fresh <> nil then fresh.Owner.Free;
+      want.Free;
+      got.Free;
+    end;
+  end;
+
+var
+  g: TTyIconGrid;
+  other: TTyIconFont;
+  theme: TTyStyleController;
+  i: Integer;
+  none: TBGRABitmap;
+begin
+  { letters, which every system has: two pictures of nothing would be the same }
+  FFont.ClearGlyphs;
+  for i := Low(TestNames) to High(TestNames) do FFont.MapGlyph(TestNames[i], Ord('M') + i);
+  other := TTyIconFont.Create(nil);
+  theme := TTyStyleController.Create(nil);
+  g := NewGrid(FFont);
+  none := PaintedGrid(g);
+  try
+    { whatever was selected and painted before }
+    for i := High(TestNames) downto 0 do
+    begin
+      g.SelectedIndex := i;
+      Check(g, none, FFont, Format('icon %d', [i]));
+    end;
+    g.CellSize := g.CellSize + 6;
+    Check(g, none, FFont, 'in larger cells');
+    g.Font.PixelsPerInch := g.Font.PixelsPerInch * 3 div 2;
+    Check(g, none, FFont, 'on another monitor');
+    g.Controller := theme;
+    Check(g, none, FFont, 'under a controller of its own');
+    theme.StyleOverride := 'TyListItem:active { color: #20c040; }';
+    Check(g, none, FFont, 'in another ink');
+    other.FontFamily := 'Arial';
+    for i := Low(TestNames) to High(TestNames) do other.MapGlyph(TestNames[i], Ord('a') + i);
+    g.IconFont := other;
+    Check(g, none, other, 'of another font');
+  finally
+    none.Free;
+    g.Owner.Free;
+    theme.Free;
     other.Free;
   end;
 end;

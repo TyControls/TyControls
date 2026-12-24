@@ -59,6 +59,13 @@ type
     FCacheName: array of string;
     FCacheSize: Integer;
     FCacheColor: TTyColor;
+    { The selected icon in its own ink, when that is another one: one picture beside the cache,
+      which holds the ink of all the others (#687). }
+    FSelGlyph: TBGRABitmap;
+    FSelName: string;
+    FSelSize: Integer;
+    FSelColor: TTyColor;
+    FGlyphsRendered: Integer;
     procedure SetFont(AValue: TTyCustomIconFont);
     procedure SetCellSize(AValue: Integer);
     procedure SetSelected(AValue: Integer);
@@ -74,6 +81,7 @@ type
     procedure SyncScrollBar;
     procedure EnsureVisible(AIndex: Integer);
     function GlyphFor(AIndex, ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+    function SelectedGlyph(ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
   protected
     function GetStyleTypeKey: string; override;   // 'TyListBox' -- see the class comment
     procedure Paint; override;
@@ -103,6 +111,8 @@ type
     property CellSize: Integer read FCellSize write SetCellSize;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property OnPick: TNotifyEvent read FOnPick write FOnPick;
+    { FOR THE TESTS: icons the font was asked for }
+    property GlyphsRendered: Integer read FGlyphsRendered;
   end;
 
   { The dialog. Resizable, because "how many icons can I see at once" is the whole experience
@@ -237,6 +247,7 @@ end;
 destructor TTyIconGrid.Destroy;
 begin
   DropCache;
+  FSelGlyph.Free;
   FIndexNames.Free;
   FNames.Free;
   inherited Destroy;
@@ -262,6 +273,7 @@ begin
   FFont := AValue;
   if FFont <> nil then FFont.FreeNotification(Self);
   DropCache;
+  FreeAndNil(FSelGlyph);
   Invalidate;
 end;
 
@@ -419,7 +431,8 @@ begin
   Result := nil;
   if (FFont = nil) or (AIndex < 0) or (AIndex >= FNames.Count) then Exit;
   { One cache for the whole grid, dropped wholesale when the size or the ink changes. Keying
-    per cell would mean 2022 keys to compare; the grid only ever draws at one size at a time. }
+    per cell would mean 2022 keys to compare; the grid only ever draws at one size at a time, and
+    in one ink but for the selected icon (SelectedGlyph). }
   if (FCacheSize <> ASizePx) or (FCacheColor <> AColor) or (Length(FCache) <> FNames.Count) then
   begin
     DropCache;
@@ -434,8 +447,26 @@ begin
     FreeAndNil(FCache[AIndex]);
     FCache[AIndex] := FFont.RenderGlyph(FNames[AIndex], ASizePx, AColor);
     FCacheName[AIndex] := FNames[AIndex];
+    Inc(FGlyphsRendered);
   end;
   Result := FCache[AIndex];
+end;
+
+function TTyIconGrid.SelectedGlyph(ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+begin
+  Result := nil;
+  if (FFont = nil) or (FSelected < 0) or (FSelected >= FNames.Count) then Exit;
+  if (FSelGlyph = nil) or (FSelName <> FNames[FSelected]) or (FSelSize <> ASizePx)
+     or (FSelColor <> AColor) then
+  begin
+    FreeAndNil(FSelGlyph);
+    FSelGlyph := FFont.RenderGlyph(FNames[FSelected], ASizePx, AColor);
+    FSelName := FNames[FSelected];
+    FSelSize := ASizePx;
+    FSelColor := AColor;
+    Inc(FGlyphsRendered);
+  end;
+  Result := FSelGlyph;
 end;
 
 function TTyIconGrid.CellAt(AX, AY: Integer): Integer;
@@ -521,7 +552,8 @@ begin
           end;
           { The glyph is rendered for the layer (raster pixels) and placed in the gsz-square
             layout cell centre (#83). }
-          bmp := GlyphFor(idx, P.Dev(gsz), IfThen(idx = FSelected, Int64(selInk), Int64(ink)));
+          if (idx = FSelected) and (selInk <> ink) then bmp := SelectedGlyph(P.Dev(gsz), selInk)
+          else bmp := GlyphFor(idx, P.Dev(gsz), ink);
           if bmp <> nil then
             P.DrawGlyphBitmap(Rect(x + (cell - gsz) div 2, y + (cell - gsz) div 2,
               x + (cell - gsz) div 2 + gsz, y + (cell - gsz) div 2 + gsz), bmp);
