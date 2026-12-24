@@ -78,7 +78,7 @@ uses
   test.calculator, test.calcedit,
   test.bevel, test.divider, test.paintpanel, test.sizebox,
   test.radiogroup, test.checkgroup, test.toolgrouppanel,
-  test.scrollbox, test.scrollbox.bars, test.scrollbox.barprops, test.scrollbox.range, test.scrollpanel, test.expanel, test.expanel.section, test.accordion, test.accordion.scroll, test.expanel.images, test.pagescroller,
+  test.scrollbox, test.scrollbox.bars, test.scrollbox.barprops, test.scrollbox.range, test.scrollbox.anchors, test.scrollpanel, test.expanel, test.expanel.section, test.accordion, test.accordion.scroll, test.expanel.images, test.pagescroller,
   test.gridpanel, test.gridcell, test.relativepanel, test.frame, test.themedcolor,
   test.gridpanel.spans,
   test.relativepanel.rules,

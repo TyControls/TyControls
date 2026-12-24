@@ -186,6 +186,8 @@ end;
 
 > **内容范围按轴分别统计。** 宽度不计 `alTop` / `alBottom` / `alClient` 的子控件，高度不计 `alLeft` / `alRight` / `alClient` 的——它们在该轴上的尺寸由容器给定，计进去就是上面第 3 条的自锁。（LCL 用子控件的**首选尺寸**算 Range 来回避同一个问题。）
 >
+> **跟着右边（下边）走的控件也不计。** 锚定了 `akRight` / `akBottom`、`Align` 为 `alRight` / `alBottom`、一条边也没锚定，或者用 `AnchorSide` 锚定到这样的控件上，它的右边（下边）在哪由内容宽度（高度）决定，就不能反过来决定内容有多宽（多高）。左右都锚定的控件比框宽时照样跟着框变宽变窄，超出框的部分不会出滚动条；想让它窄到一定程度后改为滚动，设 `Constraints.MinWidth`（高度用 `MinHeight`），内容就按这个最小尺寸算。
+>
 > **主题框仍然画满整框。** `TTyScrollBox` 重写了 `Paint`：`ClientRect` 已经缩到视口，但背景/边框要铺满整个控件，包括两条槽和它们相交的那个角。
 
 > **无窗口句柄下的行为（headless / 测试）：** 纯滚动数学（范围 / 夹取 / 可见性阈值 / 缩略块 PageSize）是单元级纯函数，可直接验证；对齐子控件的实际布局需要 LCL 对齐引擎真的跑起来，而 `TForm.CreateNew` 且从不 `Show` 的窗体会命中 `AutoSizeDelayedHandle`，对齐被整体推迟——所以这一层要在真机验收探针里验，headless 断言会假绿。

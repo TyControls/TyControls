@@ -36,6 +36,8 @@ type
   private
     FScrollOrigin: TPoint;
     FContentW, FContentH: Integer;
+    FNoting: Boolean;          { NoteBase is at it }
+    FNotedClient: TSize;
   protected
     function GetStyleTypeKey: string; override;
     { #582: the viewport is the box's body. With ParentBackground on the box it shows through
@@ -59,12 +61,15 @@ type
       somewhere to stack, or DoAlign clamps every row past the fold onto the last one). }
     function GetLogicalClientRect: TRect; override;
     procedure AdjustClientRect(var ARect: TRect); override;
+    function GetClientRect: TRect; override;
   public
     constructor Create(AOwner: TComponent); override;
     { Told by the scrolling box, which owns the offset and measures the extent. The viewport
       deliberately derives NEITHER for itself: two places computing the scroll origin is the
       defect this control exists to avoid repeating. }
     procedure SetScrollOrigin(const AOrigin: TPoint; AContentW, AContentH: Integer);
+    { See TTyCustomScrollBox.NoteBase. }
+    procedure NoteBase(AControl: TControl; const AClient: TSize);
     { The surface only -- no border. The scrolling box draws the frame, and drawing a second
       one here would put a line where the content is supposed to run under. }
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
@@ -180,6 +185,23 @@ begin
     Same guard, same reason, as TTyScrollBox.GetLogicalClientRect. }
   if FContentW > viewW then Result.Right := Result.Left + FContentW;
   if FContentH > viewH then Result.Bottom := Result.Top + FContentH;
+end;
+
+function TTyCustomScrollContent.GetClientRect: TRect;
+begin
+  if FNoting then Exit(Rect(0, 0, FNotedClient.cx, FNotedClient.cy));
+  Result := inherited GetClientRect;
+end;
+
+procedure TTyCustomScrollContent.NoteBase(AControl: TControl; const AClient: TSize);
+begin
+  FNotedClient := AClient;
+  FNoting := True;
+  try
+    AControl.UpdateBaseBounds(True, True, False);
+  finally
+    FNoting := False;
+  end;
 end;
 
 procedure TTyCustomScrollContent.AdjustClientRect(var ARect: TRect);

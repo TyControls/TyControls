@@ -10,6 +10,14 @@ uses
 type
   TTyCustomScrollBox = class;
 
+  { A control on a scrolling host and how far it ends before the right and the bottom edge it is
+    anchored to. Index: its place among the host's controls. }
+  TScrollGap = record
+    Control: TControl;
+    Index, X, Y: Integer;
+  end;
+  TScrollGaps = array of TScrollGap;
+
   { #240. HorzScrollBar / VertScrollBar of a scroll box, under the LCL's names, so code and
     forms ported from TScrollBox need no change to hide a bar.
 
@@ -110,6 +118,8 @@ type
     FHScrollBar: TTyScrollBar;   // nil until first needed
     FScrollX: Integer;           // >= 0 : logical px the content is scrolled left
     FScrollY: Integer;           // >= 0 : logical px the content is scrolled up
+    FNoting: Boolean;            // NoteBase is at it, and FNotedClient is the client area
+    FNotedClient: TSize;
     FContentW: Integer;          // logical content extent (bounding box of children)
     FContentH: Integer;
     { #239. WHETHER AN AXIS SCROLLS, apart from whether its bar is in view.
@@ -284,6 +294,24 @@ type
       An alTop row still counts VERTICALLY: the stack height is exactly the content height. }
     function CountsInWidth(AControl: TControl): Boolean;
     function CountsInHeight(AControl: TControl): Boolean;
+    { #695: how far AControl makes the content reach, in logical px; 0 for not at all. One whose far
+      edge follows the box's cannot say it: it is where the content put it. Only a least size of its
+      own counts, from a near edge that stays put. }
+    function ReachX(AControl: TControl): Integer;
+    function ReachY(AControl: TControl): Integer;
+    { True when AEdge of AControl moves with the right (the bottom) edge of the area it is laid out
+      in -- by its Align, its Anchors, or a sibling it is anchored to. ASteps: how many controls may
+      be looked at on the way, since siblings can be anchored in a circle. }
+    function FollowsFarEdge(AControl: TControl; AEdge: TAnchorKind; var ASteps: Integer): Boolean;
+    { Have the LCL take the bounds AControl has now as those it is anchored with, in a client area of
+      AClient. By itself it takes the size of the viewport, and lays out by that of the content: a
+      control anchored to the right was given the difference again at every scroll (#695). }
+    procedure NoteBase(AControl: TControl; const AClient: TSize);
+    { The controls on the host that are anchored to its right or bottom edge, or to no edge, with
+      their distance from it; and those distances put back after the host's children were moved by
+      ADx, ADy. }
+    procedure KeepGaps(AHost: TWinControl; out AGaps: TScrollGaps);
+    procedure PutGapsBack(AHost: TWinControl; const AGaps: TScrollGaps; ADx, ADy: Integer);
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint): Boolean; override;
     { #476: Range and Increment are device px, as Width is, and scale with it. }
@@ -834,6 +862,73 @@ begin
         and not (AControl.Align in [alLeft, alRight, alClient]);
 end;
 
+function TTyCustomScrollBox.FollowsFarEdge(AControl: TControl; AEdge: TAnchorKind;
+  var ASteps: Integer): Boolean;
+const
+  cNear: array[TAnchorKind] of TAnchorKind = (akTop, akLeft, akLeft, akTop);
+  cFar: array[TAnchorKind] of TAnchorKind = (akBottom, akRight, akRight, akBottom);
+var
+  byAlign: TAnchors;
+  held: TAnchorKind;        { the edge that is held; the other one goes with it }
+  ref: TControl;
+begin
+  Dec(ASteps);
+  if ASteps < 0 then Exit(True);
+  byAlign := [];
+  if AControl.Align in [alLeft, alRight, alTop, alBottom, alClient] then
+    byAlign := AnchorAlign[AControl.Align];
+  held := AEdge;
+  if not (held in AControl.Anchors + byAlign) then
+  begin
+    if held = cNear[AEdge] then held := cFar[AEdge] else held := cNear[AEdge];
+    if not (held in AControl.Anchors + byAlign) then Exit(True);   { the LCL keeps it in proportion }
+  end;
+  ref := AControl.AnchorSide[held].Control;
+  if (ref = nil) or (held in byAlign) then Exit(held = cFar[held]);
+  if ref = AControl.Parent then Exit(AControl.AnchorSide[held].Side <> asrTop);
+  case AControl.AnchorSide[held].Side of
+    asrTop: Result := FollowsFarEdge(ref, cNear[held], ASteps);
+    asrBottom: Result := FollowsFarEdge(ref, cFar[held], ASteps);
+  else
+    Result := FollowsFarEdge(ref, cNear[held], ASteps) or FollowsFarEdge(ref, cFar[held], ASteps);
+  end;
+end;
+
+const
+  cAnchorSteps = 64;
+
+function TTyCustomScrollBox.ReachX(AControl: TControl): Integer;
+var
+  steps, size: Integer;
+begin
+  Result := 0;
+  if not CountsInWidth(AControl) then Exit;
+  size := AControl.Width;
+  steps := cAnchorSteps;
+  if FollowsFarEdge(AControl, akRight, steps) then
+  begin
+    size := AControl.Constraints.EffectiveMinWidth;
+    if (size <= 0) or FollowsFarEdge(AControl, akLeft, steps) then Exit;
+  end;
+  Result := AControl.Left + FScrollX + size;
+end;
+
+function TTyCustomScrollBox.ReachY(AControl: TControl): Integer;
+var
+  steps, size: Integer;
+begin
+  Result := 0;
+  if not CountsInHeight(AControl) then Exit;
+  size := AControl.Height;
+  steps := cAnchorSteps;
+  if FollowsFarEdge(AControl, akBottom, steps) then
+  begin
+    size := AControl.Constraints.EffectiveMinHeight;
+    if (size <= 0) or FollowsFarEdge(AControl, akTop, steps) then Exit;
+  end;
+  Result := AControl.Top + FScrollY + size;
+end;
+
 procedure TTyCustomScrollBox.EnsureBars;
 begin
   if FVScrollBar = nil then
@@ -995,7 +1090,7 @@ var
   bw: Integer;
   i: Integer;
   child: TControl;
-  minL, minT, maxR, maxB: Integer;
+  minL, minT, maxR, maxB, reach: Integer;
   haveChild: Boolean;
   viewW, viewH, thick: Integer;
   wantV, wantH: Boolean;     // the content overflows on this axis
@@ -1019,7 +1114,7 @@ begin
   // 1) Content extent in LOGICAL (un-scrolled) coordinates, measured from the viewport
   //    origin (0,0) out to the far edge of the children. A child's current (scrolled)
   //    Left/Top plus the current offset gives its logical position. Each axis only counts
-  //    the children whose size on that axis is their own — see CountsInWidth/Height.
+  //    the children whose size on that axis is their own — see CountsInWidth/Height, ReachX/Y.
   maxR := 0; maxB := 0;
   if FAutoScroll then
   begin
@@ -1028,10 +1123,10 @@ begin
     begin
       child := host.Controls[i];
       if not IsContentChild(child) then Continue;
-      if CountsInWidth(child) and (child.Left + FScrollX + child.Width > maxR) then
-        maxR := child.Left + FScrollX + child.Width;
-      if CountsInHeight(child) and (child.Top + FScrollY + child.Height > maxB) then
-        maxB := child.Top + FScrollY + child.Height;
+      reach := ReachX(child);
+      if reach > maxR then maxR := reach;
+      reach := ReachY(child);
+      if reach > maxB then maxB := reach;
     end;
   end
   else
@@ -1228,8 +1323,71 @@ begin
   if Result < 0 then Result := 0;
 end;
 
+procedure TTyCustomScrollBox.NoteBase(AControl: TControl; const AClient: TSize);
+begin
+  FNotedClient := AClient;
+  FNoting := True;
+  try
+    AControl.UpdateBaseBounds(True, True, False);
+  finally
+    FNoting := False;
+  end;
+end;
+
+procedure TTyCustomScrollBox.KeepGaps(AHost: TWinControl; out AGaps: TScrollGaps);
+var
+  i, n: Integer;
+  c: TControl;
+begin
+  AGaps := nil;
+  n := 0;
+  for i := 0 to AHost.ControlCount - 1 do
+  begin
+    c := AHost.Controls[i];
+    { laid out by its Align alone }
+    if (c.Align in [alLeft, alRight, alTop, alBottom, alClient]) and (c.Anchors = AnchorAlign[c.Align]) then
+      Continue;
+    if c.Anchors * [akLeft, akTop, akRight, akBottom] = [akLeft, akTop] then Continue;
+    if (c.BaseParentClientSize.cx = 0) and (c.BaseParentClientSize.cy = 0) then Continue;   { none yet }
+    if n = Length(AGaps) then SetLength(AGaps, n * 2 + 4);
+    AGaps[n].Index := i;
+    AGaps[n].Control := c;
+    AGaps[n].X := c.BaseParentClientSize.cx - c.BaseBounds.Right;
+    AGaps[n].Y := c.BaseParentClientSize.cy - c.BaseBounds.Bottom;
+    Inc(n);
+  end;
+  SetLength(AGaps, n);
+end;
+
+procedure TTyCustomScrollBox.PutGapsBack(AHost: TWinControl; const AGaps: TScrollGaps;
+  ADx, ADy: Integer);
+var
+  i: Integer;
+  area: TRect;
+  size: TSize;
+  c: TControl;
+begin
+  if Length(AGaps) = 0 then Exit;
+  if AHost = FContent then area := TScrollContentAccess(FContent).GetLogicalClientRect
+  else area := GetLogicalClientRect;
+  for i := 0 to High(AGaps) do
+  begin
+    { a handler that heard of the move may have taken controls away }
+    if (AGaps[i].Index >= AHost.ControlCount) or (AHost.Controls[AGaps[i].Index] <> AGaps[i].Control) then
+      Continue;
+    c := AGaps[i].Control;
+    { The edge it is anchored to moves with the content: ADx less to the left, seen from the control. }
+    size.cx := area.Right;
+    size.cy := area.Bottom;
+    if akRight in c.Anchors then size.cx := c.Left + c.Width + AGaps[i].X - ADx;
+    if akBottom in c.Anchors then size.cy := c.Top + c.Height + AGaps[i].Y - ADy;
+    if AHost = FContent then FContent.NoteBase(c, size) else NoteBase(c, size);
+  end;
+end;
+
 function TTyCustomScrollBox.GetClientRect: TRect;
 begin
+  if FNoting then Exit(Rect(0, 0, FNotedClient.cx, FNotedClient.cy));
   { THIS DOES NOT MIRROR, and it is the one hook of the three that must not.
 
     The scoping document reads `Dec(Result.Right, ...)` as "vertical bar on the right,
@@ -1388,6 +1546,7 @@ end;
 procedure TTyCustomScrollBox.ScrollContentTo(ANewX, ANewY: Integer);
 var
   dx, dy: Integer;
+  gaps: TScrollGaps;
 begin
   if ANewX < 0 then ANewX := 0;
   if ANewY < 0 then ANewY := 0;
@@ -1398,6 +1557,7 @@ begin
   // realign the children on the spot; that realign reads AdjustClientRect, and if the offset
   // were still the old one it would place every ALIGNED child back where it was and quietly
   // eat the scroll. The offset is the single source of truth — ScrollBy just applies it.
+  KeepGaps(ContentHost, gaps);
   FScrollX := ANewX;
   FScrollY := ANewY;
   { Hand the viewport the new origin BEFORE anything moves. Its own layout hooks read it,
@@ -1429,6 +1589,7 @@ begin
         { INHERITED: the child-mover, not our own view-scroll override -- which would call
           straight back into here. }
         inherited ScrollBy(-dx, -dy);
+      PutGapsBack(ContentHost, gaps, -dx, -dy);
       { Put the bars back on their gutters -- ScrollBy shifted them off with everything else.
         Inside the FInScrollBy guard on purpose: the SetBounds is bookkeeping for a move we
         are still in the middle of, not a new fact about the content, so it must not kick off
