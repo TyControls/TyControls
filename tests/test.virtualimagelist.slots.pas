@@ -9,7 +9,8 @@ unit test.virtualimagelist.slots;
 interface
 
 uses
-  Classes, SysUtils, Types, Graphics, GraphType, ImgList, WSReferences, fpcunit, testregistry,
+  Classes, SysUtils, Types, Controls, Graphics, GraphType, ImgList, WSReferences,
+  fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.IconFont, tyControls.ImageCollection;
 
@@ -61,6 +62,11 @@ type
     procedure ANativeListIsMadeAgain;
     procedure ASortOfTiedMastersIsSeen;
     procedure RandomChangesEndInAFreshList;
+    { #688: the slots are put together at once }
+    procedure AFillGoesInInOnePiece;
+    procedure ItIsWhatLCLWouldHaveStored;
+    procedure AlsoReadFromAForm;
+    procedure WithMoreThanOneSizeOrAHandleItGoesOneByOne;
     { what our own controls draw from }
     procedure TheOtherImagesStayCached;
     procedure TheOtherGlyphsStayCached;
@@ -429,6 +435,10 @@ begin
   Before;
   FFont.MapGlyph('g4', Ord('#'));
   After('and the font has no say in it', 0);
+  FList.Refill;
+  Before;
+  FFont.MapGlyph('g4', Ord('+'));
+  After('nor after a fill', 0);
   Before;
   FColl.Images.Delete(0);
   After('until the image goes', 1);
@@ -777,6 +787,153 @@ begin
     canvas.Free;
   end;
   AssertTrue(Format('few rebuilds: %d', [FList.FillCount]), FList.FillCount < 40);
+end;
+
+{ ---- the fill (#688) ---------------------------------------------------------------------- }
+
+procedure TImageListSlotsTest.AFillGoesInInOnePiece;
+var
+  i, slices: Integer;
+begin
+  { AddSlice reads each picture back out of a TBitmap and copies the list as it grows. }
+  FillWithImages(40);
+  FillWithGlyphs(4);
+  FList.Names.Clear;
+  slices := TyImageSlicesAdded;
+  Before;
+  FList.Names.BeginUpdate;
+  for i := 0 to 39 do FList.Names.Add('i' + IntToStr(i));
+  for i := 0 to 3 do FList.Names.Add('g' + IntToStr(i));
+  FList.Names.EndUpdate;
+  AssertEquals('names for an empty list', slices, TyImageSlicesAdded);
+  AssertEquals('LCL''s consumers told once', 1, FTold);
+  AssertEquals('ours told once', 1, FHeard);
+  CheckRenders('each once', 44, 0);
+  FList.DefaultSize := 20;
+  AssertEquals('another size', slices, TyImageSlicesAdded);
+  AssertEquals('each has a slot', 44, FList.Count);
+  FList.Names.Add('i3');
+  AssertEquals('one name more is one slice', slices + 1, TyImageSlicesAdded);
+  AssertEquals('LCL''s own step of growth is what it was', 4, FList.AllocBy);
+  CheckSlots('all of them', [20, 40]);
+end;
+
+procedure TImageListSlotsTest.ItIsWhatLCLWouldHaveStored;
+var
+  lcl: TImageList;
+  bmp: TBGRABitmap;
+  i, w: Integer;
+  px: TBGRAPixel;
+begin
+  { A TImageList that is given the same pictures one by one: every byte is the same, so whatever
+    reads the slots gets what it got -- translucent pixels, clear ones, a mask in a translucent
+    ink. }
+  FillWithImages(6);
+  FillWithGlyphs(5);
+  bmp := TBGRABitmap.Create(30, 30);
+  for i := 0 to 29 do
+    for w := 0 to 29 do
+    begin
+      px := BGRA(i * 8, w * 8, 255 - i * 8, (i * w) mod 256);
+      bmp.SetPixel(i, w, px);
+    end;
+  FColl.AddBitmap('soft', bmp);
+  bmp.Free;
+  FList.Names.Add('soft');
+  FList.Names.Add('nothing');
+  for i := 0 to 5 do FList.Names.Add('i' + IntToStr(i));
+  for w := 0 to 2 do
+  begin
+    case w of
+      1: FList.TintImages := True;
+      2: FList.GlyphColor := TTyColor($60FF8000);
+    end;
+    FList.Refill;
+    lcl := TImageList.Create(nil);
+    try
+      for i := 0 to FList.Names.Count - 1 do
+      begin
+        bmp := FList.RenderIndex(i, 16);
+        try
+          lcl.AddSlice(bmp.Bitmap, Rect(0, 0, 16, 16));
+        finally
+          bmp.Free;
+        end;
+      end;
+      AssertEquals('as many', lcl.Count, FList.Count);
+      for i := 0 to lcl.Count - 1 do
+        AssertTrue(Format('%s, round %d', [FList.Names[i], w]),
+          PixelsOf(lcl.Resolution[16], i) = PixelsOf(FList.Resolution[16], i));
+    finally
+      lcl.Free;
+    end;
+  end;
+end;
+
+procedure TImageListSlotsTest.AlsoReadFromAForm;
+var
+  ms: TMemoryStream;
+  back: TTyVirtualImageList;
+  i, slices: Integer;
+begin
+  FillWithImages(12);
+  FList.Collection := nil;
+  FList.IconFont := nil;
+  for i := 0 to 11 do FList.Names.Add('i' + IntToStr(i));
+  ms := TMemoryStream.Create;
+  back := TTyVirtualImageList.Create(nil);
+  try
+    ms.WriteComponent(FList);
+    ms.Position := 0;
+    back.Collection := FColl;
+    slices := TyImageSlicesAdded;
+    ms.ReadComponent(back);
+    AssertEquals('in one piece', slices, TyImageSlicesAdded);
+    AssertEquals('each once', 12, back.SlotsRendered);
+    FList.Collection := FColl;
+    AssertEquals('all there', 12, back.Count);
+    for i := 0 to 11 do
+      AssertTrue('slot ' + IntToStr(i), PixelsOf(back.Resolution[16], i) = PixelsOf(FList.Resolution[16], i));
+  finally
+    back.Free;
+    ms.Free;
+  end;
+end;
+
+procedure TImageListSlotsTest.WithMoreThanOneSizeOrAHandleItGoesOneByOne;
+var
+  i, slices: Integer;
+  canvas: TBitmap;
+begin
+  { LCL's stream reader puts pictures into one size and leaves the system's list as it is: with
+    either of them there, the pictures go in by the door that knows about both. }
+  FillWithImages(8);
+  FList.Resolution[32];
+  slices := TyImageSlicesAdded;
+  FList.Names.BeginUpdate;
+  for i := 0 to 7 do FList.Names.Add('i' + IntToStr(i));
+  FList.Names.EndUpdate;
+  AssertEquals('another size was asked for while the list was empty', slices + 8, TyImageSlicesAdded);
+  CheckSlots('both sizes', [16, 32]);
+  FList.Names.Clear;
+  AssertTrue('the system has a list of it', TCustomImageList(FList).Reference[16].Allocated);
+  slices := TyImageSlicesAdded;
+  FList.Names.BeginUpdate;
+  for i := 0 to 7 do FList.Names.Add('i' + IntToStr(7 - i));
+  FList.Names.EndUpdate;
+  AssertEquals('a handle was asked for while the list was empty', slices + 8, TyImageSlicesAdded);
+  CheckSlots('in the slots', [16]);
+  canvas := TBitmap.Create;
+  try
+    canvas.PixelFormat := pf32bit;
+    canvas.SetSize(16, 16);
+    canvas.Canvas.Brush.Color := clWhite;
+    canvas.Canvas.FillRect(0, 0, 16, 16);
+    TCustomImageList(FList).Draw(canvas.Canvas, 0, 0, 7);
+    AssertTrue('and in the system''s list', canvas.Canvas.Pixels[8, 2] <> clWhite);
+  finally
+    canvas.Free;
+  end;
 end;
 
 { ---- what our own controls draw from ------------------------------------------------------ }

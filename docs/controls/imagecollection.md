@@ -317,7 +317,7 @@ ToolBar1.Images := Icons;
 
 适用于 `TTyVirtualImageList` 和 `TTyLucideImageList`。
 
-每个新名字都要画图,默认画 4 个尺寸。先设好属性,再用 `BeginUpdate` / `EndUpdate` 包住循环:
+每个新名字都要画一份图,给 LCL 原生控件用。先设好属性,再用 `BeginUpdate` / `EndUpdate` 包住循环,整批图一次放进列表,比逐个添加省时间:
 
 ```pascal
 Icons := TTyLucideImageList.Create(Self);

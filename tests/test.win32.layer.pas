@@ -36,6 +36,7 @@ type
     { #681 }
     procedure TestAKeptPictureHasNoSystemObject;
     procedure TestAskedForItsBitmapItMovesIntoASection;
+    procedure TestAPictureMadeToBeKeptIsNotCopied;
     {$ENDIF}
   end;
 
@@ -472,6 +473,26 @@ begin
   finally
     target.Free;
   end;
+end;
+
+procedure TTyWin32LayerTest.TestAPictureMadeToBeKeptIsNotCopied;
+var
+  pic, kept: TBGRABitmap;
+begin
+  { #688 }
+  pic := TyNewPicture(7, 5);
+  AssertEquals('it starts clear', 0, Others(pic, BGRAPixelTransparent));
+  pic.Fill(cRed);
+  kept := TyPictureToKeep(pic);
+  AssertSame('the same one', pic, kept);
+  AssertTrue('without a system object', TTyWin32Picture(kept).Plain);
+  { one that got its object after all is copied like any other }
+  AssertTrue('its handle', kept.Bitmap.Handle <> 0);
+  AssertFalse('has one now', TTyWin32Picture(kept).Plain);
+  kept := TyPictureToKeep(kept);
+  AssertTrue('and has none again', TTyWin32Picture(kept).Plain);
+  AssertEquals('with its pixels', 0, Others(kept, cRed));
+  kept.Free;
 end;
 
 procedure TTyWin32LayerTest.TestAskedForItsBitmapItMovesIntoASection;

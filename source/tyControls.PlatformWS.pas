@@ -431,6 +431,9 @@ function TyReadUnderLayer(ACanvas: TCanvas; AX, AY: Integer; ALayer: TBGRABitmap
   however small it is, and there it comes back with its pixels in ordinary memory and no system
   object until somebody asks for its Bitmap or Canvas; elsewhere it is ABmp. }
 function TyPictureToKeep(ABmp: TBGRABitmap): TBGRABitmap;
+{ A clear bitmap that is in that form from the start: what is drawn into it need not be copied to
+  be kept. }
+function TyNewPicture(AWidth, AHeight: Integer): TBGRABitmap;
 
 { Draw ASrc (ABitmap's pixels) into ADst (ACanvas's units) opaque -- the alpha channel ignored,
   as BGRA's Draw(..., True) does -- with less copying than BGRA's DrawPart, which copies the part
@@ -1309,6 +1312,7 @@ end;
 function TyPictureToKeep(ABmp: TBGRABitmap): TBGRABitmap;
 begin
   {$IFDEF LCLWin32}
+  if (ABmp is TTyWin32Picture) and TTyWin32Picture(ABmp).Plain then Exit(ABmp);
   try
     Result := TTyWin32Picture.CreateCopy(ABmp);
   finally
@@ -1316,6 +1320,15 @@ begin
   end;
   {$ELSE}
   Result := ABmp;
+  {$ENDIF}
+end;
+
+function TyNewPicture(AWidth, AHeight: Integer): TBGRABitmap;
+begin
+  {$IFDEF LCLWin32}
+  Result := TTyWin32Picture.CreatePicture(AWidth, AHeight);
+  {$ELSE}
+  Result := TBGRABitmap.Create(AWidth, AHeight);
   {$ENDIF}
 end;
 

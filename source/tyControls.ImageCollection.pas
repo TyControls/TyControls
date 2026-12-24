@@ -471,6 +471,14 @@ type
     baked set of rasters at registered widths. Descending costs the on-demand path nothing; the
     two are additive, which is the whole point.
 
+    BAKED AT ONCE, not when somebody reads a slot, although this library's own controls never do
+    (#688). LCL gives no notice of a read: TCustomImageList.GetBitmap, GetRawImage, GetIcon,
+    GetFullBitmap and StretchDraw are not virtual, nor are the same methods of the resolution they
+    pass the call to, and Assign reads the pixels of its source directly -- in Lazarus 3.0, 4.4
+    and 5.0 alike. A TImage with Images set draws through StretchDraw. Only Draw, the handle and
+    what is asked for by PPI could be caught, and a list that is right for those and blank for the
+    others is worse than a slower one. So the filling is made cheap instead: BakeSlots.
+
     THREE INVARIANTS, each measured on a patched build rather than reasoned about:
 
     * Count means ONE thing. This class used to declare `function Count` returning Names.Count,
@@ -631,7 +639,10 @@ type
     procedure BuildSlots(const APlan: TSlotPlan);
     { Item AIndex as the baked side shows it, AWidth square, and what that is. Caller owns it. }
     function RenderSlot(AIndex, AWidth: Integer; out ASlot: TSlot): TBGRABitmap;
-    { Render the names from AFrom on into new slots, at the base size. }
+    { The same, into a slot's pixels as LCL stores them. }
+    procedure RenderSlotTo(AIndex, AWidth: Integer; ADest: PRGBAQuad; out ASlot: TSlot);
+    { Render the names from AFrom on into new slots, at the base size. Between BeginUpdate and
+      EndUpdate. }
     procedure BakeSlots(AFrom: Integer);
     { Render the slots of the registered width AWidth that are still LCL's copies, stretched
       from the base size. }
@@ -900,11 +911,12 @@ type
     property DisabledSuffix;
   end;
 
-{ FOR THE TESTS: names looked up or compared to find an image by its name (#683), and payloads
-  decoded (#686). }
+{ FOR THE TESTS: names looked up or compared to find an image by its name (#683), payloads
+  decoded (#686), and pictures handed to LCL one at a time (#688). }
 var
   TyImageNamesCompared: Int64 = 0;
   TyImagePayloadsDecoded: Integer = 0;
+  TyImageSlicesAdded: Integer = 0;
 
 { Scale every pixel's alpha by AFactor/255. Exported because the ghosted draw is the
   library's one "unavailable" look and other painters should reach for the same one. }
@@ -1068,7 +1080,7 @@ begin
           until n <= 0;
           if raw.Size <= 0 then Exit;
           raw.Position := 0;
-          bmp := TBGRABitmap.Create;
+          bmp := TyNewPicture(0, 0);
           try
             bmp.LoadFromStream(raw);
           except
@@ -1874,7 +1886,7 @@ var
 begin
   // Always a non-nil transparent square of the requested size; we paint the scaled
   // master (if any) centered onto it, so consumers can blit unconditionally.
-  Result := TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent);
+  Result := TyNewPicture(ASizePx, ASizePx);
   item := PickMaster(AName, ASizePx);
   if item = nil then Exit;
   master := OriginalOf(item);   // borrowed, never freed here
@@ -2056,10 +2068,14 @@ begin
     Fill(False)
   else if FNames.Count > Length(FBaked) then
   begin
-    BakeSlots(Length(FBaked));
-    { AddSlice tells nobody, and a rebuild only tells consumers from inside its Clear. }
-    MarkAsChanged;
-    Change;
+    BeginUpdate;
+    try
+      BakeSlots(Length(FBaked));
+      { AddSlice tells nobody. }
+      MarkAsChanged;
+    finally
+      EndUpdate;
+    end;
   end;
   Changed;
 end;
@@ -3066,27 +3082,83 @@ begin
   Inc(FSlotsRendered);
 end;
 
+procedure TTyCustomVirtualImageList.RenderSlotTo(AIndex, AWidth: Integer; ADest: PRGBAQuad;
+  out ASlot: TSlot);
+var
+  src: TBGRABitmap;
+begin
+  if (FCollection <> nil) and not FTintImages and (AIndex < FNames.Count)
+     and (FCollection.IndexOf(FNames[AIndex]) >= 0) then
+  begin
+    { An image in its own colours: out of the collection's cache as it is, without a copy. }
+    ASlot.Name := FNames[AIndex];
+    ASlot.Image := True;
+    ASlot.Code := 0;
+    ASlot.Fellow := -1;
+    CopySlotPixels(FCollection.GetCachedBitmap(ASlot.Name, AWidth), ADest, AWidth);
+    Inc(FSlotsRendered);
+    Exit;
+  end;
+  src := RenderSlot(AIndex, AWidth, ASlot);
+  try
+    CopySlotPixels(src, ADest, AWidth);
+  finally
+    src.Free;
+  end;
+end;
+
 procedure TTyCustomVirtualImageList.BakeSlots(AFrom: Integer);
 var
-  i, k: Integer;
+  i, k, n, edge, growBy: Integer;
   src: TBGRABitmap;
   bmp: TBitmap;
+  data: TMemoryStream;
 begin
-  SetLength(FBaked, FNames.Count);
+  n := FNames.Count;
+  SetLength(FBaked, n);
   { The base size only (#627): rendering all four as a form loaded was a third of the start of
     examples/modern/admin, for monitors that are not there. A width that has been asked for
-    before gets a stretched copy from AddSlice, which BakeWidth replaces the next time. }
-  for i := AFrom to FNames.Count - 1 do
+    before gets a stretched copy from AddSlice, which BakeWidth replaces the next time.
+
+    A render is never nil and always the requested square, so a name that resolves to nothing
+    lands as a blank slot and index i stays index i. Several controls here carry hand-written
+    index constants; a fill that skipped a bad name would renumber everything after it. }
+  edge := FWidths[0].Width;
+  if (AFrom = 0) and (Length(FWidths) = 1) and (ResolutionCount = 1)
+     and not GetResolution(edge).HandleAllocated then
   begin
-    { A render is never nil and always the requested square, so a name that resolves to nothing
-      lands as a blank slot and index i stays index i. Several controls here carry hand-written
-      index constants; a fill that skipped a bad name would renumber everything after it. }
-    src := RenderSlot(i, FWidths[0].Width, FBaked[i]);
+    { All of them, and nothing there yet: put together beside the list and handed over in one
+      piece, as BuildSlots does it. AddSlice makes a TBitmap of each, reads it back through an
+      FPImage and lets the list grow by four. }
+    data := NewSlotData(n, edge);
     try
-      bmp := src.Bitmap;    { owned by src -- not freed separately }
-      AddSlice(bmp, Rect(0, 0, bmp.Width, bmp.Height));
+      for i := 0 to n - 1 do
+        RenderSlotTo(i, edge, PRGBAQuad(PByte(data.Memory) + cSlotDataHead) + PtrInt(i) * edge * edge,
+          FBaked[i]);
+      inherited ReadData(data);
     finally
-      src.Free;
+      data.Free;
+    end;
+  end
+  else
+  begin
+    { LCL makes room for AllocBy more each time, copying all there is. }
+    growBy := AllocBy;
+    if AllocBy < AFrom div 4 then AllocBy := AFrom div 4;
+    try
+      for i := AFrom to n - 1 do
+      begin
+        src := RenderSlot(i, edge, FBaked[i]);
+        try
+          bmp := src.Bitmap;    { owned by src -- not freed separately }
+          AddSlice(bmp, Rect(0, 0, bmp.Width, bmp.Height));
+          Inc(TyImageSlicesAdded);
+        finally
+          src.Free;
+        end;
+      end;
+    finally
+      AllocBy := growBy;
     end;
   end;
   for k := 0 to High(FWidths) do

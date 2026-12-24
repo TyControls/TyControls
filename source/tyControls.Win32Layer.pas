@@ -75,8 +75,12 @@ type
     procedure FreeData; override;
     procedure RebuildBitmap; override;
   public
-    { A copy of ASource's pixels. The other constructors make an ordinary bitmap. }
+    { A clear one, and a copy of ASource's pixels. The other constructors make an ordinary
+      bitmap. }
+    constructor CreatePicture(AWidth, AHeight: Integer);
     constructor CreateCopy(ASource: TBGRABitmap);
+    { False once it had to turn into a section. }
+    property Plain: Boolean read FPlain;
   end;
 
 { See the unit comment. The rectangles of ARect that show on ACanvas, from ARect's corner. False
@@ -310,12 +314,17 @@ end;
 
 { ---- a picture that is kept --------------------------------------------------------------- }
 
+constructor TTyWin32Picture.CreatePicture(AWidth, AHeight: Integer);
+begin
+  FPlain := True;
+  inherited Create(AWidth, AHeight);   { clears it }
+end;
+
 constructor TTyWin32Picture.CreateCopy(ASource: TBGRABitmap);
 var
   y: Integer;
 begin
-  FPlain := True;
-  inherited Create(ASource.Width, ASource.Height);
+  CreatePicture(ASource.Width, ASource.Height);
   for y := 0 to Height - 1 do
     Move(ASource.ScanLine[y]^, ScanLine[y]^, Width * SizeOf(TBGRAPixel));
   InvalidateBitmap;
@@ -348,19 +357,19 @@ end;
 
 procedure TTyWin32Picture.RebuildBitmap;
 var
-  plain: PByte;
+  bits: PByte;
 begin
   if FPlain and (FDataByte <> nil) then
   begin
     { GDI is to see the pixels: they move into a section, and it is an ordinary bitmap from here }
-    plain := FDataByte;
+    bits := FDataByte;
     FDataByte := nil;
     FPlain := False;
     try
       inherited ReallocData;
-      Move(plain^, FDataByte^, PtrUInt(Width) * PtrUInt(Height) * SizeOf(TBGRAPixel));
+      Move(bits^, FDataByte^, PtrUInt(Width) * PtrUInt(Height) * SizeOf(TBGRAPixel));
     finally
-      FreeMem(plain);
+      FreeMem(bits);
     end;
   end;
   inherited RebuildBitmap;
