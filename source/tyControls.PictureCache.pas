@@ -16,7 +16,8 @@ unit tyControls.PictureCache;
 
   WHAT IT COSTS. A picture is found through a hash of its key, without building a string, and the
   order of use is a chain through the entries: neither finding nor dropping one takes longer when
-  there are more of them.
+  there are more of them. The pictures of one name are chained as well: when an image changes, its
+  own pictures go and the others stay (#682).
 
   The pictures belong to the cache. What Find and Add hand out is BORROWED: it is good until the
   next call, is not to be freed, and is not to be changed. Main thread only, like the controls
@@ -25,7 +26,7 @@ unit tyControls.PictureCache;
 interface
 
 uses
-  BGRABitmap, BGRABitmapTypes, tyControls.Types;
+  Generics.Collections, BGRABitmap, BGRABitmapTypes, tyControls.Types;
 
 const
   { The most a cache holds unless its owner says otherwise. The number is what a screen of
@@ -47,11 +48,13 @@ type
       Bytes: Int64;
       Next: TNode;                 { in the same bucket }
       Newer, Older: TNode;         { by use }
+      Fellow, Before: TNode;       { of the same name }
     end;
     TNodes = array of TNode;
   private
     FBuckets: TNodes;              { as many as a power of two }
     FNewest, FOldest: TNode;
+    FOfName: specialize TDictionary<string, TNode>;   { a name -> one of its pictures }
     FCount, FMaxCount: Integer;
     FBytes, FMaxBytes: Int64;
     procedure SetMaxCount(AValue: Integer);
@@ -79,6 +82,8 @@ type
       than the bounds allow. A picture already kept under this key is replaced. }
     function Add(ABmp: TBGRABitmap; const AName: string; ASize: Integer; ASource: Integer = 0;
       AColor: TTyColor = 0): TBGRABitmap;
+    { Drop every picture of the name AName. }
+    procedure DropName(const AName: string);
     procedure Clear;
     property Count: Integer read FCount;
     { The pixels, and TyPictureCacheOverhead for each picture. }
@@ -122,6 +127,7 @@ end;
 constructor TTyPictureCache.Create(AMaxCount: Integer; AMaxBytes: Int64);
 begin
   inherited Create;
+  FOfName := specialize TDictionary<string, TNode>.Create;
   FMaxCount := AMaxCount;
   if FMaxCount < 1 then FMaxCount := 1;
   FMaxBytes := AMaxBytes;
@@ -131,6 +137,7 @@ end;
 destructor TTyPictureCache.Destroy;
 begin
   Clear;
+  FOfName.Free;
   inherited Destroy;
 end;
 
@@ -144,6 +151,7 @@ begin
   FOldest := nil;
   FCount := 0;
   FBytes := 0;
+  FOfName.Clear;
   while node <> nil do
   begin
     older := node.Older;
@@ -203,10 +211,30 @@ begin
     node.Next := ANode.Next;
   end;
   Unchain(ANode);
+  if ANode.Fellow <> nil then ANode.Fellow.Before := ANode.Before;
+  if ANode.Before <> nil then
+    ANode.Before.Fellow := ANode.Fellow
+  else if ANode.Fellow <> nil then
+    FOfName.AddOrSetValue(ANode.Name, ANode.Fellow)
+  else
+    FOfName.Remove(ANode.Name);
   Dec(FCount);
   Dec(FBytes, ANode.Bytes);
   ANode.Bmp.Free;
   ANode.Free;
+end;
+
+procedure TTyPictureCache.DropName(const AName: string);
+var
+  node, next: TNode;
+begin
+  if (FCount = 0) or not FOfName.TryGetValue(AName, node) then Exit;
+  while node <> nil do
+  begin
+    next := node.Fellow;
+    Drop(node);
+    node := next;
+  end;
 end;
 
 procedure TTyPictureCache.MakeRoom(ACount: Integer; ABytes: Int64);
@@ -302,11 +330,15 @@ begin
     { Room first, so that it is never this one that goes. }
     MakeRoom(1, node.Bytes);
     Grow;
+    if not FOfName.TryGetValue(AName, old) then old := nil;
+    FOfName.AddOrSetValue(AName, node);
   except
     node.Free;
     Result.Free;
     raise;
   end;
+  node.Fellow := old;
+  if old <> nil then old.Before := node;
   slot := hash and Cardinal(High(FBuckets));
   node.Next := FBuckets[slot];
   FBuckets[slot] := node;

@@ -170,6 +170,7 @@ uses
   test.gtkclipboard,
   test.virtualimagelist.iconfont,
   test.virtualimagelist.baked,
+  test.virtualimagelist.slots,
   test.imagedraw,
   test.imageink,
   test.imageink.hosts,

@@ -20,6 +20,7 @@ Qt5 / Qt6 `QFontDatabase`、GTK2 / GTK3 fontconfig。name→codepoint 映射是�
 | `FontFile` | 可选 .ttf 路径,进程内私有加载(各平台都支持);重设/清空会注销上一个(GTK 除外:fontconfig 不能单独注销一个文件)。 |
 | `Glyphs` | `name=HEX` 码点映射,每行一条,如 `save=F0C7`。设计期可编辑或从文件载入。 |
 | `ChangeStamp`(只读,public) | 字形外观每变一次(映射、字体族、字体文件)就加一。缓存了渲染结果的一方比较它就知道该不该重画。**4.0 起由 `Version` 更名**:3.0 的 `Version: Integer` 遮住了每个组件都有的库版本号 `Version: string`;读 `IconFont.Version` 当计数器的代码改读 `ChangeStamp`。`TTyImageCollection` 同名属性做的是同一件事。 |
+| `FaceStamp`(只读,public) | 字体本身(字体族、字体文件、`LoadFontFromMemory` 的字节)最近一次改变时的 `ChangeStamp`;只改字形映射时不变。它没变时,`CodepointOf` 的结果也没变的字形,以前画好的还能用。4.0 起。 |
 
 ## 方法
 

@@ -23,6 +23,8 @@ type
     procedure AvailableIsFalseAndLoadErrorNamesTheMissingFile;
     procedure LoadErrorClearsWhenTheFileIsCleared;
     procedure ChangeStampBumpsOnMapFamilyAndFile;
+    procedure FaceStampMovesWithTheFontAlone;
+    procedure ANameIsFoundAsTheListWouldFindIt;
     procedure ChangeHandlerFiresAndCanBeRemoved;
     procedure ChangeHandlersDropAFreedObject;
     procedure LookupIsCaseInsensitive;
@@ -495,6 +497,74 @@ begin
     AssertEquals('asking for no file is not an error', '', f.LoadError);
     AssertTrue('and the family alone is enough again', f.Available);
   finally f.Free; end;
+end;
+
+procedure TIconFontTest.FaceStampMovesWithTheFontAlone;
+var
+  f: TTyIconFont;
+  was: Integer;
+begin
+  { #682: the map says which glyph a name is, the font what the glyph looks like. }
+  f := TTyIconFont.Create(nil);
+  try
+    f.MapGlyph('a', $41);
+    f.FontFamily := 'Arial';
+    AssertEquals('the family', f.ChangeStamp, f.FaceStamp);
+    was := f.FaceStamp;
+    f.MapGlyph('a', $42);
+    f.Glyphs.Add('b=43');
+    f.ClearGlyphs;
+    AssertEquals('the map is not the font', was, f.FaceStamp);
+    AssertTrue('though it is a change', f.ChangeStamp > was);
+    f.FontFile := 'no-such-file.ttf';
+    AssertEquals('the file', f.ChangeStamp, f.FaceStamp);
+    f.MapGlyph('a', $42);
+    f.LoadFontFromMemory(nil, 0);
+    AssertEquals('bytes', f.ChangeStamp, f.FaceStamp);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TIconFontTest.ANameIsFoundAsTheListWouldFindIt;
+const
+  { ASCII with letters of both cases, signs, umlauts and their capitals, Cyrillic, CJK }
+  Names: array[0..15] of string = ('save', 'Save', 'SAVE-as', 'save-as', 'save_as', 'a', 'B',
+    'z9', '-x', #$C3#$A4'x', #$C3#$84'X', #$C3#$B6, #$D0#$B4#$D0#$B0, #$D0#$94#$D0#$90,
+    #$E4#$BF#$9D#$E5#$AD#$98, 'zz');
+var
+  f: TTyIconFont;
+  step, i, k: Integer;
+  want: Cardinal;
+begin
+  { Whatever order the index is in: the first line with that name, but for the case of its
+    letters, which is what TStringList.Values goes by. }
+  RandSeed := 6821;
+  f := TTyIconFont.Create(nil);
+  try
+    for step := 1 to 300 do
+    begin
+      if (f.Glyphs.Count > 0) and (Random(3) = 0) then
+        f.Glyphs.Delete(Random(f.Glyphs.Count))
+      else
+        f.Glyphs.Insert(Random(f.Glyphs.Count + 1),
+          Names[Random(Length(Names))] + '=' + IntToHex(64 + step, 4));
+      for i := 0 to High(Names) do
+      begin
+        want := 0;
+        for k := 0 to f.Glyphs.Count - 1 do
+          if AnsiCompareText(f.Glyphs.Names[k], Names[i]) = 0 then
+          begin
+            want := TyParseCodepoint(f.Glyphs.ValueFromIndex[k]);
+            Break;
+          end;
+        AssertEquals(Format('step %d: %s in %s', [step, Names[i], f.Glyphs.CommaText]),
+          Int64(want), Int64(f.CodepointOf(Names[i])));
+      end;
+    end;
+  finally
+    f.Free;
+  end;
 end;
 
 procedure TIconFontTest.ChangeStampBumpsOnMapFamilyAndFile;

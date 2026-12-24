@@ -47,8 +47,8 @@ unit tyControls.ImageCollection;
 
   Scaled renders are CACHED per (name, sizePx) in a TTyPictureCache, which holds a screenful
   of any icons and is bounded in memory (or in number, by a CacheCapacity the application
-  sets), the least recently used going first; they are invalidated whenever ChangeStamp
-  changes (every mutation bumps it). Two accessors sit on that cache:
+  sets), the least recently used going first; a mutation drops the renders of the names it
+  can have changed. Two accessors sit on that cache:
     * GetBitmap       — a caller-OWNED copy. Free it; mutating it (e.g. tinting via
                         TyTintBitmapAlpha) is safe and cannot reach the cache.
     * GetCachedBitmap — a BORROWED reference. Never free it, never mutate it, don't
@@ -137,7 +137,7 @@ type
     FPass: Cardinal;
     FIndex: Integer;                     // among the distinct names, by first appearance
     FMasters: array of TTyImageItem;     // the items that carry it, in the collection's order
-    FMasterCount: Integer;
+    FMasterCount, FMastersBefore: Integer;
   end;
 
   { ONE authored master: a name plus its pixels, held as a base64-encoded PNG.
@@ -241,8 +241,8 @@ type
     FNamesStamp: Cardinal;    // the FChangeStamp FNames was built at
     FChangeStamp: Cardinal;   // bumped by every mutation; see Changed
     FCache: TTyPictureCache;    // the masters scaled, by name and size
-    FCacheStamp: Cardinal;
     FCacheCapacity: Integer;
+    FNamedChange: Boolean;    // the next Changed is about names NameTouched has been told of
     { Observers (a TTyVirtualImageList over this collection). ChangeStamp alone made every
       consumer poll, so a list filled before an image was added or re-drawn kept showing the
       old set until something else happened to it -- at design time, until the form was
@@ -269,17 +269,18 @@ type
     { Scale the picked master for AName into an ASizePx square. Caller owns the
       result. Assumes ASizePx >= 1. }
     function RenderMaster(const AName: string; ASizePx: Integer): TBGRABitmap;
-    { Drop every cached render and re-sync to the current version. }
-    procedure FlushCache;
-    { Drop stale renders when a mutation has bumped Version since we last looked. }
-    procedure SyncCache;
     procedure SetCacheCapacity(AValue: Integer);
-    { Record a mutation that can change what AName draws. Bumps ChangeStamp as well. }
+    { Record a mutation that can change what AName draws: its renders go, and ChangeStamp is
+      bumped as well. }
     procedure NameTouched(const AName: string);
+    { AInfo's name changed now. }
+    procedure StampName(AInfo: TTyImageName);
+    { Changed, when every name it can be about has been through NameTouched. }
+    procedure NamedChange;
   protected
-    { Invalidates the render cache (lazily, via ChangeStamp) and tells the observers (see
-      AddHandlerOnChange). Call after any change to the stored masters; descendants
-      overriding this must call inherited. }
+    { Invalidates the render cache -- all of it, unless the collection itself knows which names
+      the change is about -- and tells the observers (see AddHandlerOnChange). Call after any
+      change to the stored masters; descendants overriding this must call inherited. }
     procedure Changed; virtual;
     { A change made while the .lfm was being read is announced once, here. }
     procedure Loaded; override;
@@ -356,7 +357,7 @@ type
 
     { The cached render of AName at ASizePx — a BORROWED reference owned by this
       collection. The caller must NOT Free it and must NOT modify its pixels; it
-      stays valid until the next mutation (Version bump) or until evicted by a
+      stays valid until the next mutation (ChangeStamp bump) or until evicted by a
       later GetCachedBitmap / CacheCapacity change, so blit it and drop it.
 
       Returns nil when there is nothing to draw (AName missing). Unlike GetBitmap
@@ -435,6 +436,22 @@ type
       in the size a user actually sees. DefaultSize is now a view of Width. }
   TTyCustomVirtualImageList = class(TCustomImageList)
   private
+    type
+      { What a baked slot shows. }
+      TSlot = record
+        Name: string;
+        Image: Boolean;     // the collection's image of that name
+        Code: Cardinal;     // the font's glyph for this codepoint; 0: none
+        Fellow: Integer;    // another slot of the same name, or -1
+      end;
+      TBakedWidth = record
+        Width: Integer;
+        Real: array of Boolean;   // by slot: rendered at this size
+        Missing: Integer;         // how many are not
+      end;
+      { The slots to come: for each the present one it is taken from, or -1 to render it. }
+      TSlotPlan = array of Integer;
+  private
     FCollection: TTyCustomImageCollection;
     FIconFont: TTyCustomIconFont;
     FNames: TStrings;          // ordered image NAMES to expose (a TTyNameList, see the implementation)
@@ -461,12 +478,13 @@ type
       font has no cache of its own to borrow from -- RenderGlyph mints a new bitmap every
       call. Keyed on (name, size, colour) and the source, which is ResolveSource's answer: 1 = a
       tinted collection image, 2 = a font glyph; + cDimmed: that picture dimmed for a disabled
-      host (#652). All of them belong to one font ChangeStamp and are dropped together when it
-      moves. }
+      host (#652). A glyph is known by its codepoint as well, so mapping a name to another one
+      asks for another picture; all of them belong to one FaceStamp of the font and are dropped
+      together when it moves. }
     FGlyphCache: TTyPictureCache;
     FGlyphCacheVersion: Integer;
-    { The collection ChangeStamp the TINTED images in the same cache belong to (TintImages):
-      a collection edit drops them, as a font edit drops the glyphs. }
+    { The collection ChangeStamp the images in the same cache belong to (TintImages, disabled
+      hosts): the names changed since then lose theirs. }
     FTintCacheStamp: Cardinal;
     FAutoFill: Boolean;
     FTintImages: Boolean;
@@ -480,22 +498,21 @@ type
     { True while FNames is written by a caller that rebuilds everything itself right after
       (Loaded, SetCollection): NamesChanged then bakes nothing, so the list is filled once. }
     FQuietNames: Boolean;
-    { What the baked side holds, so that a name added at the end can render on its own instead of
+    { What the baked side holds, so that a change renders the icons it reaches instead of
       clearing and rendering the whole list. That rebuild made a loop of N adds cost 2N^2 renders
-      (#202). FBakeValid is False from the start of a fill until it finishes, and after a source
-      is freed: the slots then cannot be trusted and the next change rebuilds them. }
+      (#202), and one image replaced or one name inserted cost N (#682). FBakeValid is False from
+      the start of a fill until it finishes, and after a source is freed: the slots then cannot
+      be trusted and the next change rebuilds them. }
     FBakeValid: Boolean;
-    FBakedNames: array of string;
-    FSlotOf: specialize TDictionary<string, Integer>;   // a name in FBakedNames -> its first slot
+    FBaked: array of TSlot;
+    FSlotOf: specialize TDictionary<string, Integer>;   // a name -> a slot that shows it
     FBakedStamp: Cardinal;        // the collection's ChangeStamp when the slots were baked
-    FBakedFontVersion: Integer;   // the font's Version when the slots were baked
+    FBakedFontVersion: Integer;   // the font's ChangeStamp when the slots were baked
+    FBakedFace: Integer;          // and its FaceStamp
     { The widths registered with LCL, the base first and then each one that has been asked for,
-      and how many slots of each hold the icon rendered at that size (#627). What is not
-      rendered yet in one of the others is LCL's stretched copy. }
-    FWidths: array of record
-      Width: Integer;
-      Baked: Integer;
-    end;
+      and which slots of it hold the icon rendered at that size (#627). What is not rendered yet
+      in one of the others is a stretched copy. }
+    FWidths: array of TBakedWidth;
     FSlotsRendered: Integer;
     FOnWidthForPPI: TCustomImageListGetWidthForPPI;
     { Observers. This list had NO change notification of any kind, and its FNames was a bare
@@ -543,14 +560,24 @@ type
       AColor: TTyColor): TBGRABitmap;
     { The font glyph (ASource = 2) or the tinted collection image (ASource = 1) AName at
       ASizePx in AColor, from the glyph cache. Borrowed. }
-    function CachedGlyph(ASource: Integer; const AName: string; ASizePx: Integer;
-      AColor: TTyColor): TBGRABitmap;
+    function CachedGlyph(ASource: Integer; const AName: string; ACode: Cardinal;
+      ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
     { True when every baked slot is still what its name draws, and the names only grew at the end. }
     function BakedSlotsStillStand: Boolean;
     { True when an image changed since the slots were baked whose name has one. }
     function AChangeReachedASlot: Boolean;
     { Bring FIndexOf up to date with the names. }
     procedure IndexNames;
+    { Refill's body. Without AWhole it renders what changed since the slots were baked and keeps
+      the rest, unless that is half of the list or more. }
+    procedure Fill(AWhole: Boolean);
+    { How the present slots become the ones the names ask for now, and how many have to be
+      rendered. False when the present ones are nothing to go by. }
+    function PlanSlots(out APlan: TSlotPlan; out ARenders: Integer): Boolean;
+    { Put the slots together as APlan says, in every registered width. }
+    procedure BuildSlots(const APlan: TSlotPlan);
+    { Item AIndex as the baked side shows it, AWidth square, and what that is. Caller owns it. }
+    function RenderSlot(AIndex, AWidth: Integer; out ASlot: TSlot): TBGRABitmap;
     { Render the names from AFrom on into new slots, at the base size. }
     procedure BakeSlots(AFrom: Integer);
     { Render the slots of the registered width AWidth that are still LCL's copies, stretched
@@ -559,17 +586,22 @@ type
     procedure WidthAskedFor(Sender: TCustomImageList; AImageWidth, APPI: Integer;
       var AResultWidth: Integer);
     function GetBakedResolution(AImageWidth: Integer): TCustomImageListResolution;
-    { Record what the slots now hold. AFrom: names before it are already recorded. }
+    { Note that the slots, FBaked, show the names and the sources as they are now. AFrom: slots
+      before it are already known by their names. }
     procedure NoteBaked(AFrom: Integer);
     { Which source owns AIndex: the collection when it HAS the name, else the icon font when
-      it has the glyph. Returns '' in ASourceName when neither does. }
-    function ResolveSource(AIndex: Integer; out AName: string): Integer;
+      it has the glyph, ACode then being its codepoint. }
+    function ResolveSource(AIndex: Integer; out AName: string; out ACode: Cardinal): Integer;
     { The same question for a picture by NAME: 1 = the collection has it, 2 = the icon font
       does, 0 = neither. ResolveSource asks it for the item's name. }
-    function SourceOfName(const AName: string): Integer;
-    { The picture AName of source ASource (SourceOfName's answer) at ASizePx, as CachedIndex
-      hands an item: in the host's ink where that source takes it. BORROWED; nil for none. }
-    function CachedByName(ASource: Integer; const AName: string; ASizePx: Integer;
+    function SourceOfName(const AName: string; out ACode: Cardinal): Integer;
+    { The picture AName of source ASource (SourceOfName's answer, as ACode) at ASizePx, as
+      CachedIndex hands an item: in the host's ink where that source takes it. BORROWED; nil for
+      none. }
+    function CachedByName(ASource: Integer; const AName: string; ACode: Cardinal;
+      ASizePx: Integer; AInk: TTyColor): TBGRABitmap;
+    { The same picture rendered for the caller, who owns it. }
+    function RenderByName(ASource: Integer; const AName: string; ASizePx: Integer;
       AInk: TTyColor): TBGRABitmap;
     { True when a picture of source ASource is drawn in the host's ink AInk (TakesHostInk's
       rule, by source). }
@@ -666,13 +698,13 @@ type
       unavailable ink. }
     procedure DrawIndex(ACanvas: TCanvas; AIndex, AX, AY, ASizePx: Integer;
       AGhosted: Boolean = False; AInk: TTyColor = TyGlyphColorDefault);
-    { Re-render every BAKED slot from the names. Automatic on load and whenever a change can reach
-      a slot that is already baked -- including an edit of the Collection or the IconFont, which
-      this list observes; names added at the end render on their own. An explicit call is only
-      for a source this component cannot observe. }
+    { Re-render every BAKED slot from the names. A change the list hears of -- its Names, an edit
+      of the Collection or the IconFont, both of which it observes -- renders the slots it
+      reaches by itself. An explicit call is only for a source this component cannot observe. }
     procedure Refill;
-    { How many times the whole list has been rebuilt. Count cannot tell a rebuild from none. Names
-      added at the end do not count: they render without touching the other slots. }
+    { How many times the whole list has been rebuilt. Count cannot tell a rebuild from none. A
+      change that reached less than half of the icons does not count: it rendered those and kept
+      the other slots. }
     property FillCount: Integer read FFillCount;
     { How many icons have been rendered into baked slots, at whatever size. Diagnostics / tests. }
     property SlotsRendered: Integer read FSlotsRendered;
@@ -831,7 +863,7 @@ procedure TyDisableBitmap(ABmp: TBGRABitmap; AOpacity: Byte; AGrayscale: Boolean
 
 implementation
 
-uses tyControls.PlatformWS, tyControls.Painter;
+uses GraphType, tyControls.PlatformWS, tyControls.Painter;
 
 { Scale every pixel's alpha by AFactor/255, so a masked icon fades evenly and its
   antialiased edges fade with it. }
@@ -1029,7 +1061,7 @@ begin
     inherited SetCollection(Value);
     { TCollection announces the item before it takes it off the list. Whatever was asked of the
       collection in between still counted it, and must not be believed any longer. }
-    coll.Changed;
+    coll.NamedChange;
   finally
     coll.EndUpdate;
   end;
@@ -1242,8 +1274,10 @@ end;
 procedure TTyImageItems.Update(AItem: TCollectionItem);
 begin
   inherited Update(AItem);
+  { An item's ImageName / PngBase64 changed, or the items did: their names have been noted, by the
+    item or by Notify. (The order alone -- a Sort -- is what SyncNames finds.) }
   if FOwner <> nil then
-    FOwner.Changed;   // an item's ImageName / PngBase64 changed
+    FOwner.NamedChange;
 end;
 
 { ---- TTyCustomImageCollection ---- }
@@ -1257,7 +1291,6 @@ begin
 
   FCache := TTyPictureCache.Create(TyImageCacheDefaultCapacity, TyPictureCacheBytes);
   FCacheCapacity := TyImageCacheDefaultCapacity;
-  FCacheStamp := FChangeStamp;
 end;
 
 destructor TTyCustomImageCollection.Destroy;
@@ -1288,28 +1321,35 @@ begin
   FNameInfos.Add(AName, Result);
 end;
 
+procedure TTyCustomImageCollection.StampName(AInfo: TTyImageName);
+begin
+  FCache.DropName(AInfo.FName);
+  AInfo.FStamp := FChangeStamp;
+  if AInfo = FNewestName then Exit;
+  AInfo.FNewer.FOlder := AInfo.FOlder;
+  if AInfo.FOlder <> nil then AInfo.FOlder.FNewer := AInfo.FNewer;
+  AInfo.FOlder := FNewestName;
+  AInfo.FNewer := nil;
+  FNewestName.FNewer := AInfo;
+  FNewestName := AInfo;
+end;
+
+procedure TTyCustomImageCollection.NamedChange;
+begin
+  FNamedChange := True;
+  Changed;
+end;
+
 procedure TTyCustomImageCollection.NameTouched(const AName: string);
-var
-  info: TTyImageName;
 begin
   { Bracketed: Changed would otherwise tell the observers BEFORE the name's stamp below is
     written, and a list asking "did a name I baked change?" right then would answer no and keep
     the old picture for good. }
   BeginUpdate;
   try
-    Changed;
+    NamedChange;
     if AName = '' then Exit;   // an item not named yet: nothing can have baked it
-    info := NameInfo(AName);
-    info.FStamp := FChangeStamp;
-    if info <> FNewestName then
-    begin
-      info.FNewer.FOlder := info.FOlder;
-      if info.FOlder <> nil then info.FOlder.FNewer := info.FNewer;
-      info.FOlder := FNewestName;
-      info.FNewer := nil;
-      FNewestName.FNewer := info;
-      FNewestName := info;
-    end;
+    StampName(NameInfo(AName));
   finally
     EndUpdate;
   end;
@@ -1364,28 +1404,20 @@ begin
 end;
 
 procedure TTyCustomImageCollection.Changed;
+var
+  named: Boolean;
 begin
-  // Monotonic; SyncCache compares it lazily on the next read, so a mutation that
-  // forgets to flush still cannot serve a stale render.
+  named := FNamedChange;
+  FNamedChange := False;
   Inc(FChangeStamp);
+  { A descendant's word that something changed: it can be anything. }
+  if not named then FCache.Clear;
   { Observers hear it now, or at the end of the bracket or the load it is part of: during a
     load every item read is a change, and a list told per item would rebuild per item. }
   if (FUpdateDepth > 0) or (csLoading in ComponentState) then
     FChangePending := True
   else
     NotifyChange;
-end;
-
-procedure TTyCustomImageCollection.FlushCache;
-begin
-  FCache.Clear;
-  FCacheStamp := FChangeStamp;
-end;
-
-procedure TTyCustomImageCollection.SyncCache;
-begin
-  if FCacheStamp <> FChangeStamp then
-    FlushCache;
 end;
 
 procedure TTyCustomImageCollection.SetCacheCapacity(AValue: Integer);
@@ -1409,7 +1441,7 @@ end;
 function TTyCustomImageCollection.IsCached(const AName: string; ASizePx: Integer): Boolean;
 begin
   if ASizePx < 1 then ASizePx := 1;
-  SyncCache;   // a mutation since the last read means nothing is really cached
+  SyncNames;   // which drops what a change of order has made out of date
   Result := FCache.Holds(AName, ASizePx);
 end;
 
@@ -1426,6 +1458,7 @@ var
   it: TTyImageItem;
   info: TTyImageName;
   otherNames: Boolean;
+  since: Cardinal;
 begin
   if FNamesStamp = FChangeStamp then Exit;
   { Over all the items at the first question after any change, whichever change it was: the order
@@ -1433,6 +1466,7 @@ begin
     (TCollection.Exchange). It is a walk over pointers -- a name is looked up once, by its first
     question after it was given. }
   Inc(FNamesPass);
+  since := FNamesStamp;
   n := 0;
   otherNames := False;
   for i := 0 to FImages.Count - 1 do
@@ -1447,6 +1481,7 @@ begin
     begin
       info.FPass := FNamesPass;
       info.FIndex := n;
+      info.FMastersBefore := info.FMasterCount;
       info.FMasterCount := 0;
       if n = Length(FNames) then SetLength(FNames, n * 2 + 16);
       if (n < FNameCount) and (FNames[n] <> info) then otherNames := True;
@@ -1455,6 +1490,10 @@ begin
     end;
     if info.FMasterCount = Length(info.FMasters) then
       SetLength(info.FMasters, info.FMasterCount * 2 + 1);
+    { The masters of a name nobody touched, in another order than before (a Sort): of two of one
+      size it is the other one that is drawn now. }
+    if (info.FMasterCount < info.FMastersBefore) and (info.FMasters[info.FMasterCount] <> it)
+       and (info.FStamp <= since) then StampName(info);
     info.FMasters[info.FMasterCount] := it;
     Inc(info.FMasterCount);
   end;
@@ -1616,8 +1655,7 @@ begin
     // Unconditionally, NOT just via the per-item Notify: clearing an already-empty
     // collection notifies nothing, and a consumer that keyed anything off ChangeStamp
     // would keep serving what it had. (ChangeStampBumpsOnClear pins exactly this.)
-    Changed;
-    FlushCache;     // "drop everything" should release the render memory now, not lazily
+    Changed;        // which drops every render: this one is about all of them
   finally
     EndUpdate;
   end;
@@ -1693,7 +1731,7 @@ end;
 function TTyCustomImageCollection.GetCachedBitmap(const AName: string; ASizePx: Integer): TBGRABitmap;
 begin
   if ASizePx < 1 then ASizePx := 1;
-  SyncCache;                                // drop renders staled by a mutation
+  SyncNames;                                // may drop some, see IsCached
   Result := FCache.Find(AName, ASizePx);
   if Result <> nil then Exit;
   if FindName(AName) = nil then Exit;       // unknown name -> nothing to draw
@@ -1825,8 +1863,8 @@ end;
 procedure TTyCustomVirtualImageList.NamesChanged(Sender: TObject);
 begin
   { FNames was a bare TStringList with no OnChange, so `List.Names.Add('x')` -- the ordinary
-    way to use this component -- changed what it exposes and told nobody. }
-  DropGlyphCache;
+    way to use this component -- changed what it exposes and told nobody.
+    The glyphs in the cache stay: they are kept by name, and what a name draws is the sources'. }
   { The caller rebuilds everything itself right after. }
   if FQuietNames then Exit;
   { AutoFill owns Names: a caller's write is put back to what the collection holds (the write
@@ -1837,11 +1875,10 @@ begin
   { Not during a load: Loaded rebuilds from everything the reader delivered, so whatever is baked
     now would be thrown away. }
   if (csLoading in ComponentState) or not BakedSlotsStillStand then
-    Refill
-  else if FNames.Count > Length(FBakedNames) then
+    Fill(False)
+  else if FNames.Count > Length(FBaked) then
   begin
-    BakeSlots(Length(FBakedNames));
-    NoteBaked(Length(FBakedNames));
+    BakeSlots(Length(FBaked));
     { AddSlice tells nobody, and a rebuild only tells consumers from inside its Clear. }
     MarkAsChanged;
     Change;
@@ -1855,16 +1892,16 @@ var
 begin
   Result := False;
   if not FBakeValid then Exit;
-  if FNames.Count < Length(FBakedNames) then Exit;
+  if FNames.Count < Length(FBaked) then Exit;
   { Width and Height are public, and writing either empties the list. Width first: Count routes
     through it, and asking at a width that is not registered creates one (see the class comment). }
   if (Width <> FBaseSize) or (Height <> FBaseSize) then Exit;
-  if Count <> Length(FBakedNames) then Exit;
+  if Count <> Length(FBaked) then Exit;
   if (FIconFont <> nil) and (FIconFont.ChangeStamp <> FBakedFontVersion) then Exit;
-  for i := TTyNameList(FNames).Kept to High(FBakedNames) do
+  for i := TTyNameList(FNames).Kept to High(FBaked) do
   begin
     Inc(TyImageNamesCompared);
-    if FNames[i] <> FBakedNames[i] then Exit;
+    if FNames[i] <> FBaked[i].Name then Exit;
   end;
   { Per name, not "the collection changed": see TTyImageName. }
   if (FCollection <> nil) and (FCollection.ChangeStamp <> FBakedStamp)
@@ -1878,6 +1915,7 @@ var
 begin
   { From the names that changed, which are one or two, and not from the slots, which may be
     thousands. }
+  FCollection.SyncNames;   // finds the names whose masters only changed places
   info := FCollection.FNewestName;
   while (info <> nil) and (info.FStamp > FBakedStamp) do
   begin
@@ -1893,16 +1931,248 @@ var
   i: Integer;
 begin
   if AFrom = 0 then FSlotOf.Clear;
-  SetLength(FBakedNames, FNames.Count);
-  for i := AFrom to FNames.Count - 1 do
+  for i := AFrom to High(FBaked) do
   begin
-    FBakedNames[i] := FNames[i];
-    FSlotOf.TryAdd(FBakedNames[i], i);
+    if not FSlotOf.TryGetValue(FBaked[i].Name, FBaked[i].Fellow) then FBaked[i].Fellow := -1;
+    FSlotOf.AddOrSetValue(FBaked[i].Name, i);
   end;
-  TTyNameList(FNames).Kept := FNames.Count;
+  TTyNameList(FNames).Kept := Length(FBaked);
   if FCollection <> nil then FBakedStamp := FCollection.ChangeStamp;
-  if FIconFont <> nil then FBakedFontVersion := FIconFont.ChangeStamp;
+  if FIconFont <> nil then
+  begin
+    FBakedFontVersion := FIconFont.ChangeStamp;
+    FBakedFace := FIconFont.FaceStamp;
+  end;
   FBakeValid := True;
+end;
+
+function TTyCustomVirtualImageList.PlanSlots(out APlan: TSlotPlan;
+  out ARenders: Integer): Boolean;
+var
+  stale: array of Boolean;
+  info: TTyImageName;
+  i, s, kept: Integer;
+  code: Cardinal;
+  otherFace: Boolean;
+begin
+  Result := False;
+  APlan := nil;
+  ARenders := 0;
+  { As in BakedSlotsStillStand: somebody cleared or resized the baked side. }
+  if not FBakeValid or (Width <> FBaseSize) or (Height <> FBaseSize)
+     or (Count <> Length(FBaked)) then Exit;
+  stale := nil;
+  SetLength(stale, Length(FBaked));
+  if (FCollection <> nil) and (FCollection.ChangeStamp <> FBakedStamp) then
+  begin
+    FCollection.SyncNames;
+    info := FCollection.FNewestName;
+    while (info <> nil) and (info.FStamp > FBakedStamp) do
+    begin
+      if FSlotOf.TryGetValue(info.FName, s) then
+        while s >= 0 do
+        begin
+          stale[s] := True;
+          s := FBaked[s].Fellow;
+        end;
+      info := info.FOlder;
+    end;
+  end;
+  if (FIconFont <> nil) and (FIconFont.ChangeStamp <> FBakedFontVersion) then
+  begin
+    { An image of the collection comes before a glyph of its name, whatever the font does. For the
+      rest the font says what it would draw now: that finds a name however it was mapped. }
+    otherFace := FIconFont.FaceStamp <> FBakedFace;
+    for i := 0 to High(FBaked) do
+      if not FBaked[i].Image and not stale[i] then
+      begin
+        code := FIconFont.CodepointOf(FBaked[i].Name);
+        stale[i] := (code <> FBaked[i].Code) or (otherFace and (code <> 0));
+      end;
+  end;
+  kept := TTyNameList(FNames).Kept;
+  SetLength(APlan, FNames.Count);
+  for i := 0 to High(APlan) do
+  begin
+    if i < kept then
+      s := i
+    else if not FSlotOf.TryGetValue(FNames[i], s) then
+      s := -1;
+    { All slots of one name are stale, or none is. }
+    if (s >= 0) and stale[s] then s := -1;
+    APlan[i] := s;
+    if s < 0 then Inc(ARenders);
+  end;
+  Result := True;
+end;
+
+{ ABmp's pixels, AEdge rows of AEdge, as LCL's image lists store them. }
+procedure CopySlotPixels(ABmp: TBGRABitmap; ADest: PRGBAQuad; AEdge: Integer);
+var
+  x, y: Integer;
+  p: PBGRAPixel;
+begin
+  for y := 0 to AEdge - 1 do
+  begin
+    p := ABmp.ScanLine[y];
+    if TBGRAPixel_RGBAOrder then
+      for x := 0 to AEdge - 1 do
+      begin
+        ADest[x].Red := p[x].red;
+        ADest[x].Green := p[x].green;
+        ADest[x].Blue := p[x].blue;
+        ADest[x].Alpha := p[x].alpha;
+      end
+    else
+      Move(p^, ADest^, AEdge * SizeOf(TRGBAQuad));
+    Inc(ADest, AEdge);
+  end;
+end;
+
+const
+  cSlotDataHead = 14;   { what comes before the pixels in LCL's uncompressed image list stream }
+
+{ An LCL image list stream of ACount pictures, AEdge square, whose pixels are still to be filled
+  in, at Memory + cSlotDataHead. }
+function NewSlotData(ACount, AEdge: Integer): TMemoryStream;
+var
+  head: packed record
+    Signature: array[0..1] of Char;
+    Count, Width, Height: LongWord;
+  end;
+begin
+  head.Signature := 'Li';
+  head.Count := NtoLE(LongWord(ACount));
+  head.Width := NtoLE(LongWord(AEdge));
+  head.Height := head.Width;
+  Result := TMemoryStream.Create;
+  try
+    Result.Size := cSlotDataHead + Int64(ACount) * AEdge * AEdge * SizeOf(TRGBAQuad);
+    Result.WriteBuffer(head, cSlotDataHead);
+    Result.Position := 0;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TTyCustomVirtualImageList.BuildSlots(const APlan: TSlotPlan);
+var
+  fresh: array of TSlot;
+  widths: array of TBakedWidth;
+  data: array of TMemoryStream;
+  old: array of PByte;
+  res: TCustomImageListResolution;
+  raw: TRawImage;
+  src: TBGRABitmap;
+  stretched: TRGBAQuadArray;
+  others: TMemoryStream;
+  i, k, n, edge: Integer;
+  bytes: PtrInt;
+  head: LongWord;
+
+  function Place(AWidth, ASlot: Integer): PByte;
+  begin
+    Result := PByte(data[AWidth].Memory) + cSlotDataHead
+      + PtrInt(ASlot) * widths[AWidth].Width * widths[AWidth].Width * SizeOf(TRGBAQuad);
+  end;
+
+begin
+  { The new contents are put together beside the list, most of them copied from the slots there
+    are, and handed to LCL in one piece, in the form its image lists are streamed in. The other
+    way is LCL's Insert, Delete, Move and Replace for each slot. They do keep several widths in
+    step, but each scales its picture once per width through an FPImage canvas, Delete and Move
+    tell the consumers every time, and a script of them would have to be found for any two
+    orders of names. To a consumer this is the rebuild it always was, only that nothing is
+    rendered twice: the list is cleared (handles go, and the links are told so) and is full
+    again when the change is announced. }
+  n := Length(APlan);
+  data := nil;
+  fresh := nil;
+  widths := nil;
+  old := nil;
+  others := nil;
+  SetLength(fresh, n);
+  try
+    for k := 0 to High(FWidths) do
+    begin
+      { One that LCL does not have any more (DeleteResolution) is made again when asked for. }
+      if not FindResolution(FWidths[k].Width, res) or (res.Count <> Length(FBaked))
+         or (res.Height <> res.Width) then Continue;
+      i := Length(widths);
+      SetLength(widths, i + 1);
+      SetLength(old, i + 1);
+      SetLength(data, i + 1);
+      widths[i].Width := res.Width;
+      widths[i].Real := nil;
+      SetLength(widths[i].Real, n);
+      widths[i].Missing := 0;
+      res.GetRawImage(0, raw);
+      old[i] := raw.Data;
+      data[i] := NewSlotData(n, res.Width);
+    end;
+    for i := 0 to n - 1 do
+      if APlan[i] >= 0 then
+      begin
+        fresh[i] := FBaked[APlan[i]];
+        for k := 0 to High(widths) do
+        begin
+          bytes := PtrInt(widths[k].Width) * widths[k].Width * SizeOf(TRGBAQuad);
+          System.Move((old[k] + APlan[i] * bytes)^, Place(k, i)^, bytes);
+        end;
+      end
+      else
+      begin
+        src := RenderSlot(i, widths[0].Width, fresh[i]);
+        try
+          CopySlotPixels(src, PRGBAQuad(Place(0, i)), widths[0].Width);
+          { In the other widths a stretched copy until the width is asked for again, as for a name
+            that is added (BakeWidth). }
+          for k := 1 to High(widths) do
+          begin
+            edge := widths[k].Width;
+            stretched := nil;
+            ScaleImage(src.Bitmap, nil, edge, edge, stretched);
+            System.Move(stretched[0], Place(k, i)^, PtrInt(edge) * edge * SizeOf(TRGBAQuad));
+          end;
+        finally
+          src.Free;
+        end;
+      end;
+    { Which of them are the real thing, by the list they came from. }
+    for k := 0 to High(widths) do
+    begin
+      edge := 0;
+      while FWidths[edge].Width <> widths[k].Width do Inc(edge);
+      for i := 0 to n - 1 do
+      begin
+        widths[k].Real[i] := (k = 0) or ((APlan[i] >= 0) and FWidths[edge].Real[APlan[i]]);
+        if not widths[k].Real[i] then Inc(widths[k].Missing);
+      end;
+    end;
+
+    Clear;
+    inherited ReadData(data[0]);
+    if Length(widths) > 1 then
+    begin
+      others := TMemoryStream.Create;
+      others.WriteBuffer('Li', 2);
+      head := NtoLE(LongWord(High(widths)));
+      others.WriteBuffer(head, SizeOf(head));
+      for k := 1 to High(widths) do
+      begin
+        others.CopyFrom(data[k], data[k].Size);
+        FreeAndNil(data[k]);
+      end;
+      others.Position := 0;
+      inherited ReadAdvData(others);
+    end;
+    FBaked := fresh;
+    FWidths := widths;
+  finally
+    others.Free;
+    for k := 0 to High(data) do data[k].Free;
+  end;
 end;
 
 constructor TTyCustomVirtualImageList.Create(AOwner: TComponent);
@@ -1975,31 +2245,50 @@ end;
 const
   cDimmed = 8;   { see FGlyphCache }
 
+{ The key FGlyphCache has for a picture of ASource, dimmed or not: a glyph is its codepoint. }
+function GlyphKey(ASource: Integer; ACode: Cardinal): Integer;
+begin
+  Result := ASource or Integer(ACode shl 4);   { a codepoint has 21 bits }
+end;
+
 function TTyCustomVirtualImageList.FindGlyph(ASource: Integer; const AName: string;
   ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+var
+  info: TTyImageName;
 begin
-  { The sources' ChangeStamps are part of the key: editing the font's Glyphs or swapping its
-    file, or new pixels for a tinted image, changes what a name draws, and a cache that ignored
-    that would keep serving the old picture. }
-  if (FIconFont <> nil) and (FGlyphCacheVersion <> FIconFont.ChangeStamp) then
+  { Another font file or family draws every glyph differently, and new pixels every picture made
+    from that image; a cache that ignored it would keep serving the old ones. (Mapping a name to
+    another codepoint needs nothing here: that is part of ASource.) }
+  if (FIconFont <> nil) and (FGlyphCacheVersion <> FIconFont.FaceStamp) then
   begin
     DropGlyphCache;
-    FGlyphCacheVersion := FIconFont.ChangeStamp;
+    FGlyphCacheVersion := FIconFont.FaceStamp;
   end;
   if (FCollection <> nil) and (FTintCacheStamp <> FCollection.ChangeStamp) then
   begin
-    DropGlyphCache;
+    FCollection.SyncNames;
+    if FGlyphCache.Count > 0 then
+    begin
+      info := FCollection.FNewestName;
+      while (info <> nil) and (info.FStamp > FTintCacheStamp) do
+      begin
+        FGlyphCache.DropName(info.FName);
+        info := info.FOlder;
+      end;
+    end;
     FTintCacheStamp := FCollection.ChangeStamp;
   end;
   Result := FGlyphCache.Find(AName, ASizePx, ASource, AColor);
 end;
 
 function TTyCustomVirtualImageList.CachedGlyph(ASource: Integer; const AName: string;
-  ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
+  ACode: Cardinal; ASizePx: Integer; AColor: TTyColor): TBGRABitmap;
 var
   src: TBGRABitmap;
+  key: Integer;
 begin
-  Result := FindGlyph(ASource, AName, ASizePx, AColor);
+  key := GlyphKey(ASource, ACode);
+  Result := FindGlyph(key, AName, ASizePx, AColor);
   if Result <> nil then Exit;
   { Rendered before the cache is touched, so a render that raises leaves it as it was. }
   if ASource = 1 then
@@ -2011,7 +2300,7 @@ begin
   end
   else
     Result := FIconFont.RenderGlyph(AName, ASizePx, AColor);
-  Result := FGlyphCache.Add(Result, AName, ASizePx, ASource, AColor);
+  Result := FGlyphCache.Add(Result, AName, ASizePx, key, AColor);
 end;
 
 procedure TTyCustomVirtualImageList.SetCollection(AValue: TTyCustomImageCollection);
@@ -2076,7 +2365,7 @@ begin
     the slots that show it are stale. A change that reaches no baked slot (an image added
     under a name this list does not show) costs nothing. }
   if BakedSlotsStillStand then Exit;
-  Refill;   // its Clear tells every TChangeLink
+  Fill(False);   // tells every TChangeLink
   Changed;
 end;
 
@@ -2273,22 +2562,40 @@ begin
 end;
 
 { 0 = nothing, 1 = the collection, 2 = the icon font. }
-function TTyCustomVirtualImageList.ResolveSource(AIndex: Integer; out AName: string): Integer;
+function TTyCustomVirtualImageList.ResolveSource(AIndex: Integer; out AName: string;
+  out ACode: Cardinal): Integer;
 begin
   AName := NameOf(AIndex);
-  Result := SourceOfName(AName);
+  Result := SourceOfName(AName, ACode);
 end;
 
-function TTyCustomVirtualImageList.SourceOfName(const AName: string): Integer;
+function TTyCustomVirtualImageList.SourceOfName(const AName: string; out ACode: Cardinal): Integer;
 begin
   Result := 0;
+  ACode := 0;
   if AName = '' then Exit;
   if (FCollection <> nil) and (FCollection.IndexOf(AName) >= 0) then Exit(1);
-  if (FIconFont <> nil) and FIconFont.HasGlyph(AName) then Exit(2);
+  if FIconFont <> nil then ACode := FIconFont.CodepointOf(AName);
+  if ACode > 0 then Result := 2;
+end;
+
+function TTyCustomVirtualImageList.RenderByName(ASource: Integer; const AName: string;
+  ASizePx: Integer; AInk: TTyColor): TBGRABitmap;
+begin
+  case ASource of
+    1:
+      begin
+        Result := FCollection.GetBitmap(AName, ASizePx);   // a copy: ours to tint
+        if FTintImages then TintAsMask(Result, GlyphInk(AInk));
+      end;
+    2: Result := FIconFont.RenderGlyph(AName, ASizePx, GlyphInk(AInk));
+  else
+    Result := TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent);
+  end;
 end;
 
 function TTyCustomVirtualImageList.CachedByName(ASource: Integer; const AName: string;
-  ASizePx: Integer; AInk: TTyColor): TBGRABitmap;
+  ACode: Cardinal; ASizePx: Integer; AInk: TTyColor): TBGRABitmap;
 begin
   Result := nil;
   if ASizePx < 1 then ASizePx := 1;
@@ -2296,13 +2603,13 @@ begin
     1:
       if FTintImages then
         // Borrowed: the tinted copy lives in this list's cache, keyed by the ink.
-        Result := CachedGlyph(1, AName, ASizePx, GlyphInk(AInk))
+        Result := CachedGlyph(1, AName, 0, ASizePx, GlyphInk(AInk))
       else
         // Borrowed: owned by the collection's render cache (nil when the name is missing).
         Result := FCollection.GetCachedBitmap(AName, ASizePx);
     2:
       // Borrowed: the font has no cache of its own, so the list keeps the glyphs it rendered.
-      Result := CachedGlyph(2, AName, ASizePx, GlyphInk(AInk));
+      Result := CachedGlyph(2, AName, ACode, ASizePx, GlyphInk(AInk));
   end;
 end;
 
@@ -2318,13 +2625,15 @@ begin
 end;
 
 function TTyCustomVirtualImageList.DisabledNameOf(AIndex: Integer): string;
+var
+  code: Cardinal;
 begin
   Result := '';
   if FDisabledSuffix = '' then Exit;
   Result := NameOf(AIndex);
   if Result = '' then Exit;
   Result := Result + FDisabledSuffix;
-  if SourceOfName(Result) = 0 then Result := '';
+  if SourceOfName(Result, code) = 0 then Result := '';
 end;
 
 function TTyCustomVirtualImageList.CachedDisabledIndex(AIndex, ASizePx: Integer;
@@ -2332,6 +2641,7 @@ function TTyCustomVirtualImageList.CachedDisabledIndex(AIndex, ASizePx: Integer;
 var
   nm: string;
   src: Integer;
+  code: Cardinal;
   bmp: TBGRABitmap;
 begin
   if ASizePx < 1 then ASizePx := 1;
@@ -2339,22 +2649,23 @@ begin
   nm := DisabledNameOf(AIndex);
   if nm <> '' then
   begin
-    Result := CachedByName(SourceOfName(nm), nm, ASizePx, AInk);
+    src := SourceOfName(nm, code);
+    Result := CachedByName(src, nm, code, ASizePx, AInk);
     if Result <> nil then Exit;
   end;
   Result := nil;
-  src := ResolveSource(AIndex, nm);
+  src := ResolveSource(AIndex, nm, code);
   if src = 0 then Exit;
-  bmp := CachedByName(src, nm, ASizePx, AInk);
+  bmp := CachedByName(src, nm, code, ASizePx, AInk);
   { Drawn in the host's ink: that is a disabled row's ink already, faded or greyed by the
     theme as the text beside it is. }
   if (bmp = nil) or SourceTakesInk(src, AInk) then Exit(bmp);
   { The ink that does not reach the picture is not part of its key: one dimmed copy serves all. }
-  Result := FindGlyph(src + cDimmed, nm, ASizePx, FGlyphColor);
+  Result := FindGlyph(GlyphKey(src + cDimmed, code), nm, ASizePx, FGlyphColor);
   if Result <> nil then Exit;
   Result := bmp.Duplicate as TBGRABitmap;
   TyDisableBitmap(Result, FDisabledOpacity, FDisabledGrayscale);
-  Result := FGlyphCache.Add(Result, nm, ASizePx, src + cDimmed, FGlyphColor);
+  Result := FGlyphCache.Add(Result, nm, ASizePx, GlyphKey(src + cDimmed, code), FGlyphColor);
 end;
 
 function TTyCustomVirtualImageList.RenderDisabledIndex(AIndex, ASizePx: Integer;
@@ -2412,7 +2723,8 @@ begin
   RegisterResolutions([w]);
   SetLength(FWidths, 1);
   FWidths[0].Width := w;
-  FWidths[0].Baked := 0;
+  FWidths[0].Real := nil;
+  FWidths[0].Missing := 0;
 end;
 
 procedure TTyCustomVirtualImageList.Loaded;
@@ -2496,6 +2808,14 @@ end;
 
 procedure TTyCustomVirtualImageList.Refill;
 begin
+  Fill(True);
+end;
+
+procedure TTyCustomVirtualImageList.Fill(AWhole: Boolean);
+var
+  plan: TSlotPlan;
+  i, renders: Integer;
+begin
   if csLoading in ComponentState then Exit;
   { Asked again while a fill runs -- a consumer's change handler, called from the EndUpdate
     below. A second fill from there would end in its own EndUpdate, tell the same handler again,
@@ -2511,6 +2831,10 @@ begin
     FRefillAgain := False;
     FFilling := True;
     try
+      { Half of the icons, and a rebuild is as good: it starts from nothing, so whatever else may
+        be wrong with the slots goes with it. }
+      if AWhole or not PlanSlots(plan, renders) or (renders * 2 >= Length(plan)) then
+        plan := nil;
       FBakeValid := False;
       { Bracketed, so the consumers' TChangeLinks fire once, at the end, with every slot in
         place. Unbracketed they heard it from inside Clear, with the list empty: harmless for a
@@ -2518,54 +2842,91 @@ begin
         #309 a collection edit rebuilds the list while the controls showing it are live. }
       BeginUpdate;
       try
-        Clear;
-        ApplySize;
-        if FNames.Count > 0 then
+        if plan <> nil then
         begin
-          BakeSlots(0);
-          Inc(FFillCount);
+          i := 0;
+          if Length(plan) = Length(FBaked) then
+            while (i < Length(plan)) and (plan[i] = i) do Inc(i);
+          if i < Length(plan) then BuildSlots(plan);
+          { An edit of the font that reached no slot is told all the same: a consumer may show the
+            glyph without its being one of the names (DisabledSuffix). }
+          MarkAsChanged;
+          NoteBaked(0);
+        end
+        else
+        begin
+          Clear;
+          ApplySize;
+          FBaked := nil;
+          if FNames.Count > 0 then
+          begin
+            BakeSlots(0);
+            Inc(FFillCount);
+          end
+          else
+            NoteBaked(0);
         end;
-        NoteBaked(0);
       finally
         EndUpdate;
       end;
     finally
       FFilling := False;
     end;
+    AWhole := False;
   until not FRefillAgain;
+end;
+
+function TTyCustomVirtualImageList.RenderSlot(AIndex, AWidth: Integer;
+  out ASlot: TSlot): TBGRABitmap;
+var
+  source: Integer;
+begin
+  source := ResolveSource(AIndex, ASlot.Name, ASlot.Code);
+  ASlot.Image := source = 1;
+  ASlot.Fellow := -1;
+  Result := RenderByName(source, ASlot.Name, AWidth, TyGlyphColorDefault);
+  Inc(FSlotsRendered);
 end;
 
 procedure TTyCustomVirtualImageList.BakeSlots(AFrom: Integer);
 var
-  i: Integer;
+  i, k: Integer;
   src: TBGRABitmap;
   bmp: TBitmap;
 begin
+  SetLength(FBaked, FNames.Count);
   { The base size only (#627): rendering all four as a form loaded was a third of the start of
     examples/modern/admin, for monitors that are not there. A width that has been asked for
     before gets a stretched copy from AddSlice, which BakeWidth replaces the next time. }
   for i := AFrom to FNames.Count - 1 do
   begin
-    { RenderIndex never returns nil and always returns the requested square, so a name that
-      resolves to nothing lands as a blank slot and index i stays index i. Several controls
-      here carry hand-written index constants; a fill that skipped a bad name would
-      renumber everything after it. }
-    src := RenderIndex(i, FWidths[0].Width);
+    { A render is never nil and always the requested square, so a name that resolves to nothing
+      lands as a blank slot and index i stays index i. Several controls here carry hand-written
+      index constants; a fill that skipped a bad name would renumber everything after it. }
+    src := RenderSlot(i, FWidths[0].Width, FBaked[i]);
     try
       bmp := src.Bitmap;    { owned by src -- not freed separately }
       AddSlice(bmp, Rect(0, 0, bmp.Width, bmp.Height));
     finally
       src.Free;
     end;
-    Inc(FSlotsRendered);
   end;
-  FWidths[0].Baked := FNames.Count;
+  for k := 0 to High(FWidths) do
+  begin
+    SetLength(FWidths[k].Real, FNames.Count);   // the new ones False
+    if k = 0 then
+      for i := AFrom to FNames.Count - 1 do FWidths[k].Real[i] := True
+    else
+      Inc(FWidths[k].Missing, FNames.Count - AFrom);
+  end;
+  NoteBaked(AFrom);
 end;
 
 procedure TTyCustomVirtualImageList.BakeWidth(AWidth: Integer);
 var
   i, k: Integer;
   src: TBGRABitmap;
+  slot: TSlot;
 begin
   { Not in the middle of a fill, nor while the slots are not what the names say: the fill to
     come starts from nothing. }
@@ -2578,21 +2939,24 @@ begin
     k := Length(FWidths);
     SetLength(FWidths, k + 1);
     FWidths[k].Width := AWidth;
-    FWidths[k].Baked := 0;
+    FWidths[k].Real := nil;
+    SetLength(FWidths[k].Real, Length(FBaked));
+    FWidths[k].Missing := Length(FBaked);
   end;
-  if FWidths[k].Baked > High(FBakedNames) then Exit;
+  if FWidths[k].Missing = 0 then Exit;
   RegisterResolutions([AWidth]);
-  for i := FWidths[k].Baked to High(FBakedNames) do
+  for i := 0 to High(FBaked) do
   begin
-    src := RenderIndex(i, AWidth);
+    if FWidths[k].Real[i] then Continue;
+    src := RenderSlot(i, AWidth, slot);
     try
       { nobody is told: this runs inside the paint that asked, and to it nothing changed }
       ReplaceSliceCentered(i, AWidth, src.Bitmap, False);
     finally
       src.Free;
     end;
-    FWidths[k].Baked := i + 1;
-    Inc(FSlotsRendered);
+    FWidths[k].Real[i] := True;
+    Dec(FWidths[k].Missing);
   end;
 end;
 
@@ -2681,20 +3045,14 @@ function TTyCustomVirtualImageList.RenderIndex(AIndex, ASizePx: Integer;
   AInk: TTyColor): TBGRABitmap;
 var
   nm: string;
+  src: Integer;
+  code: Cardinal;
 begin
   if ASizePx < 1 then ASizePx := 1;
   // Neither source has it (no source at all, index out of range, unknown name) -> an empty
   // transparent square of the requested size. Never nil, as before.
-  case ResolveSource(AIndex, nm) of
-    1:
-      begin
-        Result := FCollection.GetBitmap(nm, ASizePx);   // a copy: ours to tint
-        if FTintImages then TintAsMask(Result, GlyphInk(AInk));
-      end;
-    2: Result := FIconFont.RenderGlyph(nm, ASizePx, GlyphInk(AInk));
-  else
-    Result := TBGRABitmap.Create(ASizePx, ASizePx, BGRAPixelTransparent);
-  end;
+  src := ResolveSource(AIndex, nm, code);
+  Result := RenderByName(src, nm, ASizePx, AInk);
 end;
 
 function TTyCustomVirtualImageList.CachedIndex(AIndex, ASizePx: Integer;
@@ -2702,17 +3060,19 @@ function TTyCustomVirtualImageList.CachedIndex(AIndex, ASizePx: Integer;
 var
   nm: string;
   src: Integer;
+  code: Cardinal;
 begin
-  src := ResolveSource(AIndex, nm);
-  Result := CachedByName(src, nm, ASizePx, AInk);   // borrowed; nil for nothing
+  src := ResolveSource(AIndex, nm, code);
+  Result := CachedByName(src, nm, code, ASizePx, AInk);   // borrowed; nil for nothing
 end;
 
 function TTyCustomVirtualImageList.TakesHostInk(AIndex: Integer): Boolean;
 var
   nm: string;
+  code: Cardinal;
 begin
   if FGlyphColor <> TyGlyphColorDefault then Exit(False);
-  case ResolveSource(AIndex, nm) of
+  case ResolveSource(AIndex, nm, code) of
     1: Result := FTintImages;
     2: Result := True;
   else

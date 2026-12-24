@@ -35,6 +35,8 @@ type
     procedure FindingOneDoesNotTakeLongerWithMoreOfThem;
     procedure DroppingOneDoesNotTakeLongerWithMoreOfThem;
     procedure ManyRandomStepsKeepTheOrder;
+    procedure AllThePicturesOfANameGoTogether;
+    procedure AlsoAfterManyRandomSteps;
     procedure AKeptPictureHasTheSamePixels;
     procedure AKeptPictureDrawsAndGivesItsBitmap;
   end;
@@ -260,6 +262,74 @@ begin
       end;
     end;
     AssertEquals('as many', model.Count, FCache.Count);
+  finally
+    model.Free;
+  end;
+end;
+
+procedure TPictureCacheTest.AllThePicturesOfANameGoTogether;
+var
+  i: Integer;
+begin
+  for i := 1 to 5 do
+  begin
+    FCache.Add(Pic(4, i), 'a', i);
+    FCache.Add(Pic(4, 10 + i), 'b', i);
+  end;
+  FCache.DropName('nobody');
+  AssertEquals('ten', 10, FCache.Count);
+  FCache.DropName('a');
+  AssertEquals('five left', 5, FCache.Count);
+  AssertEquals('and their memory', 5 * (4 * 4 * 4 + TyPictureCacheOverhead), FCache.Bytes);
+  for i := 1 to 5 do
+  begin
+    AssertFalse('a of size ' + IntToStr(i), FCache.Holds('a', i));
+    AssertEquals('b of size ' + IntToStr(i), 10 + i, MarkOf(FCache.Find('b', i)));
+  end;
+  FCache.DropName('a');
+  AssertEquals('there is none any more', 5, FCache.Count);
+  FCache.Add(Pic(4, 7), 'a', 3);
+  FCache.DropName('b');
+  AssertEquals('one a', 1, FCache.Count);
+  AssertEquals('is found', 7, MarkOf(FCache.Find('a', 3)));
+end;
+
+procedure TPictureCacheTest.AlsoAfterManyRandomSteps;
+var
+  model: TStringList;   { 'name size', the one used longest ago first }
+  step, i, sz: Integer;
+  nm, key: string;
+begin
+  { Pictures come, are pushed out by others and are dropped by name, in any order: the chains of
+    the names must hold. }
+  RandSeed := 6820;
+  FCache.MaxCount := 24;
+  model := TStringList.Create;
+  try
+    for step := 1 to 6000 do
+    begin
+      nm := Chr(Ord('a') + Random(8));
+      sz := 1 + Random(6);
+      key := nm + ' ' + IntToStr(sz);
+      if Random(9) = 0 then
+      begin
+        FCache.DropName(nm);
+        for i := model.Count - 1 downto 0 do
+          if model[i][1] = nm then model.Delete(i);
+      end
+      else
+      begin
+        FCache.Add(Pic(2, Ord(nm[1]) * 10 + sz), nm, sz);
+        i := model.IndexOf(key);
+        if i >= 0 then model.Delete(i);
+        if model.Count = 24 then model.Delete(0);
+        model.Add(key);
+      end;
+      AssertEquals('step ' + IntToStr(step), model.Count, FCache.Count);
+      for i := 0 to model.Count - 1 do
+        AssertTrue(Format('step %d: %s is there', [step, model[i]]),
+          FCache.Holds(model[i][1], StrToInt(Copy(model[i], 3, 2))));
+    end;
   finally
     model.Free;
   end;

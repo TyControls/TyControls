@@ -56,16 +56,17 @@ type
     FTempFile: string;         // fontconfig is path-only, so bytes have to land on disk
     {$ENDIF}
     FVersion: Integer;         // bumped by every change a consumer would have to repaint for
+    FFaceStamp: Integer;       // FVersion of the last change of the font itself: see FaceStamp
     FOnChange: TNotifyEvent;
     { Controls observe through here, NOT through the published OnChange -- assigning that from
       a control would silently overwrite whatever the application had put in it. Same pattern
       and same reason as TTyEdit's multicast OnChange. }
     FChangeHandlers: TMethodList;
-    { Name -> codepoint, sorted and case-insensitive, rebuilt lazily from FGlyphs. The published
-      list has to keep its authored ORDER (it is edited in the designer and round-trips through
-      the .lfm), and TStringList.Values on an unsorted list is a linear scan -- fine for the
-      dozen glyphs anyone maps by hand, not fine for a bundled set of 1600 with a picker asking
-      per cell. }
+    { Name -> codepoint, sorted and case-insensitive (a TTyGlyphIndex), rebuilt lazily from
+      FGlyphs. The published list has to keep its authored ORDER (it is edited in the designer
+      and round-trips through the .lfm), and TStringList.Values on an unsorted list is a linear
+      scan -- fine for the dozen glyphs anyone maps by hand, not fine for a bundled set of 1600
+      with a picker asking per cell. }
     FIndex: TStringList;
     FIndexValid: Boolean;
     { The merged name list GlyphNames hands out, and the two things that can invalidate it.
@@ -92,6 +93,8 @@ type
     {$ENDIF}
     procedure GlyphsChanged(Sender: TObject);
     procedure Changed;
+    { Changed, for the font itself. }
+    procedure FaceChanged;
     procedure RebuildIndex;
     function GetAvailable: Boolean;
   protected
@@ -178,6 +181,11 @@ type
       published by each component itself -- a class cannot publish one Version and declare
       another, so the counter took the name TTyImageCollection already uses for the same job. }
     property ChangeStamp: Integer read FVersion;
+    { ChangeStamp as it was when the FONT last changed: the family, the file, the bytes given to
+      LoadFontFromMemory. An edit of the name map leaves it alone. So while it stands, a glyph
+      rendered before still looks right if CodepointOf its name is still what it was -- which is
+      how an image list finds the one icon that an edit of Glyphs reached (#682). }
+    property FaceStamp: Integer read FFaceStamp;
     { Observe changes without taking the published OnChange away from the application. }
     procedure AddHandlerOnChange(const AHandler: TNotifyEvent; AsFirst: Boolean = False);
     procedure RemoveHandlerOnChange(const AHandler: TNotifyEvent);
@@ -566,13 +574,44 @@ begin
   Result := Cardinal(v);
 end;
 
+type
+  { FIndex's order. TStringList puts every comparison through the locale, a call into the system
+    each, and an image list asks for all of its names after an edit of Glyphs (#682). Two names in
+    ASCII are the same to the locale when they differ in the case of their letters only, so they
+    need no more than that; the others come after them, in the locale's order. What stands before
+    what matters to nobody: the index is only searched. }
+  TTyGlyphIndex = class(TStringList)
+  protected
+    function DoCompareText(const s1, s2: string): PtrInt; override;
+  end;
+
+function IsAscii(const AText: string): Boolean;
+var
+  i: Integer;
+begin
+  for i := 1 to Length(AText) do
+    if AText[i] > #127 then Exit(False);
+  Result := True;
+end;
+
+function TTyGlyphIndex.DoCompareText(const s1, s2: string): PtrInt;
+begin
+  if IsAscii(s1) then
+  begin
+    if IsAscii(s2) then Exit(CompareText(s1, s2));
+    Exit(-1);
+  end;
+  if IsAscii(s2) then Exit(1);
+  Result := inherited DoCompareText(s1, s2);
+end;
+
 constructor TTyCustomIconFont.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FGlyphs := TStringList.Create;
   FGlyphs.NameValueSeparator := '=';
   FGlyphs.OnChange := @GlyphsChanged;
-  FIndex := TStringList.Create;
+  FIndex := TTyGlyphIndex.Create;
   FIndex.CaseSensitive := False;
   FIndex.Sorted := True;
   FIndex.Duplicates := dupIgnore;
@@ -675,6 +714,12 @@ begin
   if Assigned(FOnChange) then FOnChange(Self);
 end;
 
+procedure TTyCustomIconFont.FaceChanged;
+begin
+  FFaceStamp := FVersion + 1;   { before Changed tells anybody }
+  Changed;
+end;
+
 procedure TTyCustomIconFont.AddHandlerOnChange(const AHandler: TNotifyEvent; AsFirst: Boolean);
 begin
   if FChangeHandlers = nil then FChangeHandlers := TMethodList.Create;
@@ -735,7 +780,7 @@ procedure TTyCustomIconFont.SetFontFamily(const AValue: string);
 begin
   if FFontFamily = AValue then Exit;
   FFontFamily := AValue;
-  Changed;
+  FaceChanged;
 end;
 
 function TTyCustomIconFont.GetAvailable: Boolean;
@@ -964,7 +1009,7 @@ begin
   end;
   if FSourceLoaded then FLoadError := '';
   if AFamily <> '' then FFontFamily := AFamily;
-  Changed;
+  FaceChanged;
 end;
 
 procedure TTyCustomIconFont.MapGlyph(const AName: string; ACodepoint: Cardinal);
@@ -1317,7 +1362,7 @@ begin
   FSourceLoaded := False;
   if FFontFile <> '' then
     LoadFontFile(FFontFile);
-  Changed;
+  FaceChanged;
 end;
 
 procedure TTyCustomIconFont.LoadFontFile(const APath: string);
