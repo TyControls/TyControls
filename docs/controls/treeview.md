@@ -375,8 +375,8 @@ TyTreeCheckBox          { background: var(--input-bg); color: var(--on-surface);
                           border-radius: var(--radius-sm); }
 TyTreeCheckBox:active   { background: var(--accent); color: var(--on-accent);
                           border-color: var(--accent); }
-TyTreeCheckBox:selected { background: var(--accent); color: var(--on-accent);
-                          border-color: var(--accent); }
+TyTreeCheckBox:selected { background: var(--input-bg); color: var(--on-surface);
+                          border-color: var(--border); }   /* 选中行上的空框和平时一样（3.0.7） */
 TyTreeCheckBox:disabled { color: var(--muted); }
 ```
 

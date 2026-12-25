@@ -967,7 +967,7 @@ TyGridButton:active   { background: var(--surface-active); }
 TyGridSelection { background: var(--selection); border-color: var(--accent); }
 TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }
 TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--input-bg); color: var(--on-surface); border-color: var(--input-border); }
 TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); }
 
 /* ── Card + Tag (Ant Design-gap batch 1) ───────────────────────────────── */
