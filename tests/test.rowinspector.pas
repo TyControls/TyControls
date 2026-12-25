@@ -111,6 +111,7 @@ type
     procedure TestAFilteredRowIsEditedAsUsual;
     procedure TestClearingTheFilterPutsTheRowsBackEvenAcrossARebuild;
     procedure TestARebuildForAnotherObjectKeepsWhatIsOpenAndTheCurrentRow;
+    procedure TestAnotherObjectWhileTyping;
     procedure TestWithSeveralObjectsAValueTheyDisagreeOnIsAnEmptyCell;
   end;
 
@@ -462,6 +463,8 @@ var
   current: string;
   head: TTyValueRow;
 begin
+  { What is being typed is for the objects shown until now (#707). }
+  FView.EndEdit(True);
   { What is open and which row is current go from the old rows to the new ones by path. }
   FView.SaveExpanded(FOpen);
   current := FView.RowPath(FView.SelectedRow);
@@ -754,6 +757,22 @@ begin
   FView.TypeInto(FHost.Row('Font.Size'), '21');
   AssertEquals('an edit goes to the object now selected', '21', FTwo.Read('Font.Size'));
   AssertEquals('and not to the one before', '9', FOne.Read('Font.Size'));
+end;
+
+{ #707: another object is selected while a value is being typed: it is written to the object it
+  was typed for, and the row of that name shows the other one's. }
+procedure TRowInspectorTest.TestAnotherObjectWhileTyping;
+var
+  other: string;
+begin
+  other := FTwo.Read('Caption');
+  FView.ClickValue(FHost.Row('Caption'));
+  TInspectorEditAccess(FView.InlineEditor).TypeText('typed');
+  FHost.Select([FTwo]);
+  AssertEquals('written to the first object', 'typed', FOne.Read('Caption'));
+  AssertEquals('not to the second', 0, FTwo.Writes.Count);
+  AssertEquals('whose value its row shows', other, FHost.Row('Caption').Value);
+  AssertEquals('the editor is closed', -1, FView.EditingRow);
 end;
 
 procedure TRowInspectorTest.TestWithSeveralObjectsAValueTheyDisagreeOnIsAnEmptyCell;

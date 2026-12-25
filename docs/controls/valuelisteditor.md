@@ -89,6 +89,7 @@ uses tyControls.ValueListEditor;
 | `TitleCaptions` | 标题文本，前两项依次对应键列和值列。缺少的项使用当前语言的「键」和「值」。可在对象检查器中编辑，现有窗体仍默认隐藏标题。标题样式使用 `TyGridHeader`。 |
 | `KeyOptions: TTyKeyOptions` | **(API parity 新增)运行时用户能对"行集合"做什么**:`keyEdit` 改键名、`keyAdd` 插行、`keyDelete` 删行、`keyUnique` 键名查重。默认 `[]`(= 从前的行为:值能改,行集合是死的)。详见 §7。 |
 | `BeginKeyEdit(flat)` | **(新增)** 编程打开某行的**键**编辑器(等同点键列 / Shift+F2);没开 `keyEdit` 或 `ReadOnly` 时是空操作。与 `BeginEdit`(值列)配对。 |
+| `EndEdit(ACommit, ARestoreFocus = False)` | 结束正在进行的编辑,值列、键列都算:`True` 写进正在编辑的那一行(照常问 `OnValueChanging`),`False` 丢弃。下拉列表开着时收起,不选任何项。什么都没在编辑时是空操作,在提交事件里调用也没有问题。颜色、字体对话框开着时调用,对话框随后给出的结果作废;`OnEditRow` 里弹的对话框由应用自己处理。要把列表换成另一个对象的值,先调它再换,见 §8.4。`ARestoreFocus` 为 `True` 时焦点回到列表。 |
 | `IsEditingKey: Boolean` | **(新增)** 当前打开的编辑器是否盖在**键**列上。`EditingRow` 只说是哪一行,说不出是哪一列,而"哪个单元格开着"决定提交写到哪儿。 |
 | `ReadOnly` / `Images` / `OnValueChanged(Sender, ARow)` | 全局只读 / 值单元图像源 / 值提交事件。 |
 | `OnKeyChanged(Sender, ARow)` | **(新增)** 一次改名**已提交**(`ARow.Key` 已是新名)——`keyEdit` 手势或程序化 `Keys[i] :=` 两条路都报,与 `OnValueChanged` 对值的两条路对称。**刻意不复用 `OnValueChanged`**——那个事件的约定是"哪一行的**值**变了",拿它报改名会让它说谎。 |
@@ -340,6 +341,7 @@ procedure TInspector.Select(const AObjects: array of TRemoteObject);
 var
   Current: string;
 begin
+  VLE.EndEdit(True);                          // 正在输入的内容写给原来的对象(传 False 则丢弃)
   VLE.SaveExpanded(FOpen);                    // FOpen: TStringList,和检查器同寿命
   Current := VLE.RowPath(VLE.SelectedRow);
   SetSelection(AObjects);
@@ -354,6 +356,8 @@ begin
   VLE.ItemIndex := VLE.DisplayIndexOf(VLE.FindRow(Current));
 end;
 ```
+
+`EndEdit` 要在换对象**之前**调:`True` 会触发 `OnValueChanging`,那时 `FObjects` 还得是原来那些对象。不调的话,`Clear` 会把正在输入的内容丢掉;如果不重建行、只是逐行改 `Row.Value`,编辑框会一直开着,输入的内容最后写进新对象的同名行。
 
 `SaveExpanded` 是把列表**更新**到和现有的行一致:展开着的行,路径加进去;收起的,路径拿掉;现在没有对应行的路径原样留着。所以在按钮上展开过 `Font`,中间看了一个没有 `Font` 的对象,再回到按钮时 `Font` 还是展开的。`RestoreExpanded` 把列表里有的行展开,其余收起;想让分类一开始就展开,先往列表里放 `@Appearance` 这样的路径。只有带子行的行才算。
 

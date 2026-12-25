@@ -36,6 +36,10 @@ type
       written back the same way while the value stays empty, so a list read and written again
       is the list it was. }
     FNoSeparator: Boolean;
+    { #707: a number no other row has or had. The rows can be replaced while a dialog is up or a
+      handler runs, and a new row is soon made at a freed one's address: the address alone does
+      not say that the row is still the same (TTyCustomValueListEditor.RowOfId). }
+    FId: Int64;
     function GetChild(AIndex: Integer): TTyValueRow;
   public
     Key: string;
@@ -290,7 +294,8 @@ type
     FDropPopup: TTyDropdownPopup;     // lazy dropdown shared by bool/enum and colour
     FEnumList: TTyListBox;            // content for vekBoolean / vekEnum
     FColorList: TTyListBox;           // content for vekColor (a TTyColorMorePopupList instance)
-    FColorDlgRow: TTyValueRow;        // row awaiting the deferred "more…" colour dialog (by identity), or nil
+    FColorDlgRow: Int64;              // FId of the row awaiting the deferred "more…" colour dialog, or 0
+    FEndEditCalls: Cardinal;          // EndEdit from outside: a dialog opened before one has no say
     FCommitFont: TFont;               // the font the font dialog picked, while its commit is asked about
     FInDialog: Boolean;               // a row's dialog is running (EditingDone waits for its end)
     FKeyColumnWidth: Integer;         // logical px
@@ -383,14 +388,20 @@ type
       still holds its old key); the caller must not treat the edit as applied. }
     function CommitKeyEdit(ARow: TTyValueRow; const AText: string): Boolean;
     procedure CommitEditorRow(ARow: TTyValueRow; const AText: string);
-    function RowExists(ARow: TTyValueRow): Boolean;
+    { The row whose FId is AId, nil when it is gone. }
+    function RowOfId(AId: Int64): TTyValueRow;
+    { That row is the one being edited. An event that is asked for a list's items can end the edit
+      (#707), and begin another -- in a new row at the same place, too. }
+    function IsEditingRow(AId: Int64): Boolean;
     function ChildByKey(ARow: TTyValueRow; const AKey: string): TTyValueRow;
     function StyleFlags(ARow: TTyValueRow): string;      // 'Bold Italic' from bold/italic children
     function IsStyleComposite(ARow: TTyValueRow): Boolean;
     function IsFontComposite(ARow: TTyValueRow): Boolean;
     function ComposeValue(ARow: TTyValueRow; out AValue: string): Boolean;   // font/style summary
     procedure PropagateUp(ARow: TTyValueRow);            // update composite ancestors after a child edit
-    procedure RecomputeComposite(ARow: TTyValueRow);     // recompute a subtree's composite values
+    { Recompute a subtree's composite values. False: a handler of one of the changes has replaced
+      the rows, and ARow is gone. }
+    function RecomputeComposite(ARow: TTyValueRow): Boolean;
     procedure BeginInlineEdit(AFlat: Integer; ANumeric: TTyValueNumericMode; AEllipsis: Boolean);
     procedure BeginDropdown(AFlat: Integer; const AOptions: string);
     procedure BeginColorDropdown(AFlat: Integer);
@@ -405,7 +416,12 @@ type
     procedure EditFontRow(AFlat: Integer);
     function FontSummary(AFont: TFont): string;
     procedure SeedFontFromRow(ARow: TTyValueRow; AFont: TFont);
-    procedure SyncFontChildren(ARow: TTyValueRow; AFont: TFont);
+    { Write AFont into ARow's child rows. False as RecomputeComposite. }
+    function SyncFontChildren(ARow: TTyValueRow; AFont: TFont): Boolean;
+    { What EndEdit does to the open editor. The control's own calls come here: they end an edit
+      because something else begins, a dialog that takes the focus among them, and are no word
+      from the host that a dialog's answer is not wanted any more. }
+    procedure CloseEdit(ACommit: Boolean; ARestoreFocus: Boolean = False);
     procedure EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure EditorExit(Sender: TObject);
     procedure RepositionEditor;
@@ -423,12 +439,6 @@ type
     procedure TitleCaptionsChanged(Sender: TObject);
     procedure SetDisplayOptions(AValue: TTyValueListDisplayOptions);
   protected
-    { Close whatever cell editor is open: ACommit applies the typed text (to the row's VALUE, or
-      to its KEY when the key column is the one being edited), otherwise it is discarded.
-      Protected rather than private because it is the other half of BeginEdit / BeginKeyEdit --
-      a descendant that opens an editor has to be able to close one, and the guards drive the
-      commit through here rather than by simulating a click somewhere else on the control. }
-    procedure EndEdit(ACommit: Boolean; ARestoreFocus: Boolean = False);
     { The height the enum/colour dropdown popup opens at for ARows rows. One formula for
       both dropdowns, protected so the guards can read it headlessly -- the popup itself
       needs a real window, which is exactly what a test run does not have. }
@@ -571,6 +581,16 @@ type
       (or while ReadOnly). Public alongside BeginEdit so a host can offer "rename" from its own
       menu instead of only through the click / Shift+F2 the control handles itself. }
     procedure BeginKeyEdit(AFlat: Integer);
+    { Close whatever cell editor is open, the other half of BeginEdit and BeginKeyEdit: ACommit
+      applies the typed text (to the row's VALUE, or to its KEY when the key column is the one
+      being edited), otherwise it is discarded. A dropped list closes without a pick. #707: a
+      host that is about to show another object's values calls it first, while the rows are
+      still the old object's -- the text would else end up in the new object's row of the same
+      name. Safe at any moment: a no-op with nothing open, and from the handlers of the commit.
+      Called while the colour or font dialog of a row is up, it drops the answer that dialog
+      will give; the dialog OnEditRow shows is the application's own to deal with.
+      ARestoreFocus: the list itself takes the focus back. }
+    procedure EndEdit(ACommit: Boolean; ARestoreFocus: Boolean = False);
     // Run the dialog editor for a vekFont / vekDialog row (what the inline "…" button triggers).
     procedure InvokeRowDialog(AFlat: Integer);
     // Set a row's value programmatically (by identity): fires OnValueChanged and propagates to
@@ -1065,7 +1085,7 @@ var
   oldKey: string;
 begin
   if (Index < 0) or (Index >= GetCount) then Error(SListIndexError, Index);
-  if FEditor.FEditFlat >= 0 then FEditor.EndEdit(False);   // the row under it changes
+  if FEditor.FEditFlat >= 0 then FEditor.CloseEdit(False);   // the row under it changes
   r := FEditor.FRoot[Index];
   oldKey := r.Key;
   TySetRowFromLine(r, S);
@@ -1184,9 +1204,14 @@ end;
 
 { ---- TTyValueRow ---- }
 
+var
+  GLastRowId: Int64 = 0;
+
 constructor TTyValueRow.Create;
 begin
   inherited Create;
+  Inc(GLastRowId);
+  FId := GLastRowId;
   EditorKind := vekText;
   TextColor := clDefault;
   ImageIndex := -1;
@@ -1247,7 +1272,7 @@ begin
   FEditFlat := -1;
   FPaintRow := -1;
   FEditCol := 1;      // the value column: what an edit meant before the key became editable
-  FColorDlgRow := nil;
+  FColorDlgRow := 0;
   FKeyColumnWidth := 110;
   FIndent := 14;
   FEditor := TTyValueEdit.Create(Self);
@@ -1325,7 +1350,7 @@ begin
     Exit;
   end;
   FUpdatePending := False;
-  if FEditFlat >= 0 then EndEdit(True);   // commit before the flat indices change
+  if FEditFlat >= 0 then CloseEdit(True);   // commit before the flat indices change
   FRebuilding := True;
   try
     { Remember the selected ROW OBJECT so we can re-pin the selection by identity, not by
@@ -1596,7 +1621,7 @@ end;
 
 procedure TTyCustomValueListEditor.Clear;
 begin
-  if FEditFlat >= 0 then EndEdit(False);
+  if FEditFlat >= 0 then CloseEdit(False);
   FreeRows;
   RebuildFlat(True);   // inside BeginUpdate too: the rows are gone
 end;
@@ -1612,7 +1637,7 @@ var
 begin
   if AValue < 0 then AValue := 0;
   if AValue = Length(FRoot) then Exit;
-  if FEditFlat >= 0 then EndEdit(False);
+  if FEditFlat >= 0 then CloseEdit(False);
   { Trim from the END, so shrinking keeps the rows the caller built first. Each dropped row
     owns its children, so it has to be freed, not just unlinked. }
   for i := AValue to High(FRoot) do FRoot[i].Free;
@@ -1708,13 +1733,15 @@ procedure TTyCustomValueListEditor.SetValueFromIndex(AIndex: Integer; const AVal
 var
   r: TTyValueRow;
   txt: string;
+  id: Int64;
 begin
   if (AIndex < 0) or (AIndex > High(FRoot)) then Exit;
   r := FRoot[AIndex];
+  id := r.FId;
   if r.Value = AValue then Exit;
   txt := AValue;
   if not CanCommitValue(r, txt) then begin Invalidate; Exit; end;
-  if not RowExists(r) or (r.Value = txt) then begin Invalidate; Exit; end;
+  if (RowOfId(id) = nil) or (r.Value = txt) then begin Invalidate; Exit; end;
   r.Value := txt;
   Invalidate;
   if Assigned(FOnValueChanged) then FOnValueChanged(Self, r);
@@ -1749,7 +1776,7 @@ procedure TTyCustomValueListEditor.DeleteRow(AIndex: Integer);
 var i: Integer;
 begin
   if (AIndex < 0) or (AIndex > High(FRoot)) then Exit;
-  if FEditFlat >= 0 then EndEdit(False);
+  if FEditFlat >= 0 then CloseEdit(False);
   FRoot[AIndex].Free;
   for i := AIndex to High(FRoot) - 1 do FRoot[i] := FRoot[i + 1];
   SetLength(FRoot, Length(FRoot) - 1);
@@ -1802,7 +1829,7 @@ begin
   if FReadOnly = AValue then Exit;
   FReadOnly := AValue;
   { An editor already open would otherwise stay open and still commit (#124). }
-  if AValue and ((FEditFlat >= 0) or FDropMode) then EndEdit(False);
+  if AValue and ((FEditFlat >= 0) or FDropMode) then CloseEdit(False);
 end;
 
 procedure TTyCustomValueListEditor.SetSortRows(AValue: Boolean);
@@ -1839,7 +1866,7 @@ begin
   FKeyOptions := AValue;
   { A key edit already open stops being legal the moment keyEdit goes away -- committing it
     afterwards would apply a rename through a switch the app has just turned off. }
-  if (FEditFlat >= 0) and (FEditCol = 0) and not (keyEdit in FKeyOptions) then EndEdit(False);
+  if (FEditFlat >= 0) and (FEditCol = 0) and not (keyEdit in FKeyOptions) then CloseEdit(False);
 end;
 
 procedure TTyCustomValueListEditor.SetImages(const AValue: TCustomImageList);
@@ -2170,16 +2197,20 @@ end;
 procedure TTyCustomValueListEditor.CommitEditorRow(ARow: TTyValueRow; const AText: string);
 var
   txt: string;
+  id: Int64;
 begin
   if (ARow = nil) or (ARow.Value = AText) then Exit;
+  id := ARow.FId;
   txt := AText;
   { The veto (and the descendant's chance to store the value) comes BEFORE the row moves, so a
     refusal leaves nothing to undo. Re-check the row afterwards: the hook is foreign code. }
   if not CanCommitValue(ARow, txt) then begin Invalidate; Exit; end;
-  if not RowExists(ARow) or (ARow.Value = txt) then begin Invalidate; Exit; end;
+  if (RowOfId(id) = nil) or (ARow.Value = txt) then begin Invalidate; Exit; end;
   ARow.Value := txt;
   if Assigned(FOnValueChanged) then FOnValueChanged(Self, ARow);
-  PropagateUp(ARow);   // a Font/Style parent re-summarises from its (now-changed) children
+  { a Font/Style parent re-summarises from its (now-changed) children -- unless the handler has
+    replaced the rows (#707) }
+  if RowOfId(id) <> nil then PropagateUp(ARow);
   Invalidate;
 end;
 
@@ -2301,54 +2332,69 @@ begin
 end;
 
 procedure TTyCustomValueListEditor.PropagateUp(ARow: TTyValueRow);
-var p, nextP: TTyValueRow; nv: string;
+var p, nextP: TTyValueRow; nextId: Int64; nv: string;
 begin
   p := ARow.Parent;
   while p <> nil do
   begin
     nextP := p.Parent;   // capture BEFORE the OnValueChanged handler can restructure/free the tree
+    if nextP <> nil then nextId := nextP.FId;
     if ComposeRowValue(p, nv) and (nv <> p.Value) then
     begin
       p.Value := nv;
       if Assigned(FOnValueChanged) then FOnValueChanged(Self, p);
     end;
-    if (nextP <> nil) and not RowExists(nextP) then Break;   // the handler freed the ancestor chain
+    if (nextP <> nil) and (RowOfId(nextId) = nil) then Break;   // the handler freed the ancestor chain
     p := nextP;
   end;
 end;
 
 { Recompute composite values across a subtree, deepest first (so a Style node is summarised
   before the Font node that folds it in). Used after the font dialog writes the leaf children. }
-procedure TTyCustomValueListEditor.RecomputeComposite(ARow: TTyValueRow);
-var i: Integer; nv: string;
+function TTyCustomValueListEditor.RecomputeComposite(ARow: TTyValueRow): Boolean;
+var i: Integer; nv: string; id: Int64;
 begin
-  for i := 0 to ARow.ChildCount - 1 do RecomputeComposite(ARow.Child[i]);
+  Result := True;
+  for i := 0 to ARow.ChildCount - 1 do
+    if not RecomputeComposite(ARow.Child[i]) then Exit(False);
   if ComposeRowValue(ARow, nv) and (nv <> ARow.Value) then
   begin
     ARow.Value := nv;
+    id := ARow.FId;
     if Assigned(FOnValueChanged) then FOnValueChanged(Self, ARow);
+    Result := RowOfId(id) <> nil;
   end;
 end;
 
-{ Is ARow still somewhere in the tree? Guards the deferred colour dialog against a row freed
-  (DeleteRow / Clear) while the async call / modal was pending. }
-function TTyCustomValueListEditor.RowExists(ARow: TTyValueRow): Boolean;
+{ Guards whatever waits for a dialog or a handler against a row freed (DeleteRow / Clear) in the
+  meantime. By id: a new row may live at the freed one's address. }
+function TTyCustomValueListEditor.RowOfId(AId: Int64): TTyValueRow;
 
-  function InNode(ANode: TTyValueRow): Boolean;
+  function InNode(ANode: TTyValueRow): TTyValueRow;
   var i: Integer;
   begin
-    if ANode = ARow then Exit(True);
-    Result := False;
+    if ANode.FId = AId then Exit(ANode);
+    Result := nil;
     for i := 0 to ANode.ChildCount - 1 do
-      if InNode(ANode.Child[i]) then Exit(True);
+    begin
+      Result := InNode(ANode.Child[i]);
+      if Result <> nil then Exit;
+    end;
   end;
 
 var i: Integer;
 begin
-  Result := False;
-  if ARow = nil then Exit;
+  Result := nil;
   for i := 0 to High(FRoot) do
-    if InNode(FRoot[i]) then Exit(True);
+  begin
+    Result := InNode(FRoot[i]);
+    if Result <> nil then Exit;
+  end;
+end;
+
+function TTyCustomValueListEditor.IsEditingRow(AId: Int64): Boolean;
+begin
+  Result := (EditedRow <> nil) and (EditedRow.FId = AId);
 end;
 
 procedure TTyCustomValueListEditor.BeginEdit(AFlat: Integer);
@@ -2362,7 +2408,7 @@ begin
     cell, so clicking the value must still hand over -- without the column test the key editor
     stayed open and the click on the value did nothing. }
   if (FEditFlat = AFlat) and (FEditCol = 1) then Exit;
-  if FEditFlat >= 0 then EndEdit(True);
+  if FEditFlat >= 0 then CloseEdit(True);
   { EndEdit may have rebuilt or shortened the flat list (a commit handler can edit the tree). }
   if (AFlat < 0) or (AFlat > High(FFlatRow)) then Exit;
   r := FFlatRow[AFlat];
@@ -2425,7 +2471,7 @@ begin
     FMaskEditor.BoundsRect := CellRect(AFlat, 1);
     FEditOpenText := FMaskEditor.Text;
     FMaskEditor.Visible := True;
-    if CanFocus and FMaskEditor.CanFocus then FMaskEditor.SetFocus;
+    if FMaskEditor.CanSetFocus then FMaskEditor.SetFocus;
     Invalidate;
     Exit;
   end;
@@ -2439,7 +2485,7 @@ begin
   FEditOpenText := FEditor.Text;
   FEditor.BoundsRect := CellRect(AFlat, 1);
   FEditor.Visible := True;
-  if CanFocus and FEditor.CanFocus then FEditor.SetFocus;
+  if FEditor.CanSetFocus then FEditor.SetFocus;
   Invalidate;
 end;
 
@@ -2459,7 +2505,7 @@ begin
   if (AFlat < 0) or (AFlat > High(FFlatRow)) then Exit;
   if FFlatRow[AFlat].Heading then Exit;   // a heading is not an entry: nothing to rename
   if (FEditFlat = AFlat) and (FEditCol = 0) then Exit;
-  if FEditFlat >= 0 then EndEdit(True);
+  if FEditFlat >= 0 then CloseEdit(True);
   { EndEdit can drop rows out from under us (a rejected commit repaints, a handler may edit the
     tree), so re-check before indexing. }
   if (AFlat < 0) or (AFlat > High(FFlatRow)) then Exit;
@@ -2475,7 +2521,7 @@ begin
   FEditOpenText := FEditor.Text;
   FEditor.BoundsRect := CellRect(AFlat, 0);
   FEditor.Visible := True;
-  if CanFocus and FEditor.CanFocus then FEditor.SetFocus;
+  if FEditor.CanSetFocus then FEditor.SetFocus;
   Invalidate;
 end;
 
@@ -2533,9 +2579,10 @@ end;
 
 { AOptions: the items, one per line ('' for a vekEnum row: GetRowPickList gives them). }
 procedure TTyCustomValueListEditor.BeginDropdown(AFlat: Integer; const AOptions: string);
-var cell: TRect;
+var cell: TRect; id: Int64;
 begin
   FEditFlat := AFlat;
+  id := FFlatRow[AFlat].FId;
   cell := CellRect(AFlat, 1);
   { The edit overlay is the field + the popup anchor — read-only, so the value is PICKED. }
   FEditor.NumericMode := vnmNone;
@@ -2561,6 +2608,7 @@ begin
   finally
     FDropSeeding := False;
   end;
+  if not IsEditingRow(id) then Exit;   // OnGetPickList has ended the edit (#707): nothing to drop
   ShowEnumList(AFlat);
 end;
 
@@ -2584,17 +2632,22 @@ begin
 end;
 
 procedure TTyCustomValueListEditor.GetRowPickList(ARow: TTyValueRow; AItems: TStrings);
+var key: string;
 begin
   AItems.Text := StringReplace(ARow.EnumValues, LineEnding, #10, [rfReplaceAll]);
-  if Assigned(FOnGetPickList) then FOnGetPickList(Self, ARow.Key, AItems);
+  if not Assigned(FOnGetPickList) then Exit;
+  key := ARow.Key;   // its own: the handler may replace the rows and go on to read KeyName (#707)
+  FOnGetPickList(Self, key, AItems);
 end;
 
 { #464: the list of a pick-list row whose text is typed too, dropped from its editor: a pick
   writes the item and ends the edit; closed without one, the typing goes on. }
 procedure TTyCustomValueListEditor.DropTypedList;
+var id: Int64;
 begin
   if (FEditFlat < 0) or (FEditFlat > High(FFlatRow)) or FDropMode then Exit;
   if not FEditor.Visible or not FEditor.ShowDropButton then Exit;
+  id := FFlatRow[FEditFlat].FId;
   EnsureDropPopup;
   FDropSeeding := True;
   try
@@ -2603,6 +2656,7 @@ begin
   finally
     FDropSeeding := False;
   end;
+  if not IsEditingRow(id) then Exit;   // OnGetPickList has ended the edit (#707)
   FDropBackToText := True;
   ShowEnumList(FEditFlat);
 end;
@@ -2620,9 +2674,10 @@ begin
 end;
 
 procedure TTyCustomValueListEditor.BeginColorDropdown(AFlat: Integer);
-var cell: TRect; rows, idx, i: Integer; cur: TColor;
+var cell: TRect; rows, idx, i: Integer; cur: TColor; id: Int64;
 begin
   FEditFlat := AFlat;
+  id := FFlatRow[AFlat].FId;
   FDropMode := True;
   FDropKind := dkColor;
   cell := CellRect(AFlat, 1);
@@ -2640,6 +2695,11 @@ begin
   FColorList.Items.Clear;
   GetRowColors(FFlatRow[AFlat], FColorList.Items);
   if Assigned(FOnGetRowColors) then FOnGetRowColors(Self, FFlatRow[AFlat], FColorList.Items);
+  if not IsEditingRow(id) then   // the handler has ended the edit (#707): nothing to drop
+  begin
+    FDropSeeding := False;
+    Exit;
+  end;
   cur := StringToColorDef(FFlatRow[AFlat].Value, clBlack);
   { The entry that IS the value first: clDefault, clNone and a system colour have an RGB of
     another entry's (clDefault's is black's). Else by RGB, or added. }
@@ -2689,7 +2749,7 @@ begin
           { "more…": close the popup, then open the modal dialog on a DEFERRED call so this
             mouse-down event (and the popup's mouse capture) fully unwinds first. Remember the row
             by IDENTITY — the flat index can shift across the async + modal boundary. }
-          FColorDlgRow := FFlatRow[flat];
+          FColorDlgRow := FFlatRow[flat].FId;
           if FDropPopup <> nil then FDropPopup.Close;
           Application.QueueAsyncCall(@DeferredColorDialog, 0);
         end
@@ -2709,15 +2769,18 @@ begin
 end;
 
 procedure TTyCustomValueListEditor.DeferredColorDialog(Data: PtrInt);
-var col: TColor; r: TTyValueRow;
+var col: TColor; r: TTyValueRow; id: Int64; calls: Cardinal;
 begin
-  r := FColorDlgRow;
-  FColorDlgRow := nil;
-  if (r = nil) or not RowExists(r) then Exit;   // row removed while the async call was pending
+  calls := FEndEditCalls;
+  id := FColorDlgRow;
+  FColorDlgRow := 0;
+  r := RowOfId(id);
+  if r = nil then Exit;   // row removed while the async call was pending
   col := StringToColorDef(r.Value, clBlack);
   FInDialog := True;
   try
-    if ExecuteColorDialog(col) and RowExists(r) then   // re-check: the modal pumped messages
+    if ExecuteColorDialog(col) and (calls = FEndEditCalls)
+      and (RowOfId(id) <> nil) then   // re-check: the modal pumped messages
       CommitEditorRow(r, ColorToString(col));
   finally
     FInDialog := False;
@@ -2746,7 +2809,7 @@ begin
   begin
     FDropBackToText := False;
     try
-      if not FEndingEdit and FEditor.Visible and CanFocus and FEditor.CanFocus then
+      if not FEndingEdit and FEditor.CanSetFocus then
         FEditor.SetFocus;
     finally
       FDropMode := False;
@@ -2757,9 +2820,11 @@ begin
   FEditFlat := -1;
   Invalidate;
   { The focus comes back while the list still counts as open: its kill-focus on the way is not
-    the end of an edit (HandleDropCommit announces a pick itself). #183 }
+    the end of an edit (HandleDropCommit announces a pick itself). #183
+    CanSetFocus, here and wherever the focus is asked for: CanFocus does not look at the form,
+    and SetFocus raises on one that is hidden or disabled (#707). }
   try
-    if CanFocus then SetFocus;
+    if CanSetFocus then SetFocus;
   finally
     FDropMode := False;
   end;
@@ -2782,7 +2847,7 @@ begin
     dialog just set — the classic "font dialog changes nothing" bug. }
   FInDialog := True;   // one EditingDone, when the dialog is over
   try
-    if FEditFlat = AFlat then EndEdit(True);
+    if FEditFlat = AFlat then CloseEdit(True);
     case r.EditorKind of
       vekFont:   EditFontRow(AFlat);
       vekDialog: if Assigned(FOnEditRow) then begin FOnEditRow(Self, r); Invalidate; end;
@@ -2858,38 +2923,44 @@ begin
   if AOn then Result := 'True' else Result := 'False';
 end;
 
-procedure TTyCustomValueListEditor.SyncFontChildren(ARow: TTyValueRow; AFont: TFont);
-var didChange: Boolean;
+function TTyCustomValueListEditor.SyncFontChildren(ARow: TTyValueRow; AFont: TFont): Boolean;
+var didChange: Boolean; id: Int64;
 
-  procedure SetChild(ARowc: TTyValueRow; const ANewValue: string);
+  { False: the handler of the change has replaced the rows -- ARow and what is below it are gone. }
+  function SetChild(ARowc: TTyValueRow; const ANewValue: string): Boolean;
   begin
-    if ANewValue <> ARowc.Value then
-    begin
-      ARowc.Value := ANewValue;
-      didChange := True;
-      if Assigned(FOnValueChanged) then FOnValueChanged(Self, ARowc);
-    end;
+    if ANewValue = ARowc.Value then Exit(True);
+    ARowc.Value := ANewValue;
+    didChange := True;
+    if Assigned(FOnValueChanged) then FOnValueChanged(Self, ARowc);
+    Result := RowOfId(id) <> nil;
   end;
 
 var i, j: Integer; c, g: TTyValueRow; k: string; flag: TFontStyle;
 begin
   didChange := False;
+  id := ARow.FId;
+  Result := True;
   for i := 0 to ARow.ChildCount - 1 do
   begin
     c := ARow.Child[i];
     k := LowerCase(c.Key);
-    if k = 'name' then SetChild(c, AFont.Name)
-    else if k = 'size' then SetChild(c, IntToStr(AFont.Size))
-    else if k = 'color' then SetChild(c, ColorToString(AFont.Color))
-    else if TyFontStyleKey(k, flag) then SetChild(c, BoolStr(flag in AFont.Style))
+    if k = 'name' then Result := SetChild(c, AFont.Name)
+    else if k = 'size' then Result := SetChild(c, IntToStr(AFont.Size))
+    else if k = 'color' then Result := SetChild(c, ColorToString(AFont.Color))
+    else if TyFontStyleKey(k, flag) then Result := SetChild(c, BoolStr(flag in AFont.Style))
     else if (k = 'style') and c.HasChildren then     // OI-style Font -> Style -> Bold/Italic/...
       for j := 0 to c.ChildCount - 1 do
       begin
         g := c.Child[j];
-        if TyFontStyleKey(g.Key, flag) then SetChild(g, BoolStr(flag in AFont.Style));
+        if TyFontStyleKey(g.Key, flag) then Result := SetChild(g, BoolStr(flag in AFont.Style));
+        if not Result then Exit;
       end;
+    if not Result then Exit;
   end;
-  if didChange then RebuildFlat;
+  if not didChange then Exit;
+  RebuildFlat;
+  Result := RowOfId(id) <> nil;   // that ends an edit open in another row, which has handlers too
 end;
 
 { 'Name, Size' plus the style words, in ComposeValue's order -- what a font row with children
@@ -2908,14 +2979,16 @@ begin
 end;
 
 procedure TTyCustomValueListEditor.EditFontRow(AFlat: Integer);
-var f: TFont; r: TTyValueRow; txt: string;
+var f: TFont; r: TTyValueRow; txt: string; id: Int64; calls: Cardinal;
 begin
+  calls := FEndEditCalls;
   r := FFlatRow[AFlat];
+  id := r.FId;
   f := TFont.Create;
   try
     SeedEditFont(r, f);
     { By IDENTITY after the dialog: the modal pumped messages, so the row may have moved or gone. }
-    if ExecuteFontDialog(f) and RowExists(r) then
+    if ExecuteFontDialog(f) and (calls = FEndEditCalls) and (RowOfId(id) <> nil) then
     begin
       FCommitFont := f;
       try
@@ -2924,10 +2997,11 @@ begin
           { One question for the whole font, on the font row: the leaves below are derived from
             the answer, so they are not asked one by one. }
           txt := FontSummary(f);
-          if CanCommitValue(r, txt) and RowExists(r) then
+          if CanCommitValue(r, txt) and (RowOfId(id) <> nil) then
           begin
-            SyncFontChildren(r, f);   // write Name/Size/Bold/Italic/Color leaves
-            RecomputeComposite(r);    // re-summarise the Style node + the Font row from the leaves
+            { write the Name/Size/Bold/Italic/Color leaves, then re-summarise the Style node and
+              the Font row from them -- as long as they are there (#707) }
+            if SyncFontChildren(r, f) then RecomputeComposite(r);
             Invalidate;
           end;
         end
@@ -2940,10 +3014,18 @@ begin
   finally
     f.Free;
   end;
-  if CanFocus then SetFocus;
+  if CanSetFocus then SetFocus;
 end;
 
 procedure TTyCustomValueListEditor.EndEdit(ACommit: Boolean; ARestoreFocus: Boolean);
+begin
+  { A colour or font dialog that is up, or about to open, answers for what was shown until now. }
+  Inc(FEndEditCalls);
+  FColorDlgRow := 0;
+  CloseEdit(ACommit, ARestoreFocus);
+end;
+
+procedure TTyCustomValueListEditor.CloseEdit(ACommit: Boolean; ARestoreFocus: Boolean);
 var flat, col: Integer; txt: string; masked: Boolean;
 begin
   if FEditor = nil then Exit;
@@ -3002,7 +3084,7 @@ begin
     end
     else
       Invalidate;
-    if ARestoreFocus and CanFocus then SetFocus;
+    if ARestoreFocus and CanSetFocus then SetFocus;
   finally
     FEndingEdit := False;
   end;
@@ -3013,7 +3095,7 @@ begin
   if FEditor = nil then Exit;
   if FEditFlat < 0 then Exit;
   if FEditFlat > High(FFlatRow) then
-    EndEdit(False)
+    CloseEdit(False)
   else
     ActiveTextEditor.BoundsRect := CellRect(FEditFlat, FEditCol);
 end;
@@ -3052,8 +3134,8 @@ begin
     Exit;
   end;
   case Key of
-    VK_RETURN: begin EndEdit(True,  True); Key := 0; end;
-    VK_ESCAPE: begin EndEdit(False, True); Key := 0; end;
+    VK_RETURN: begin CloseEdit(True,  True); Key := 0; end;
+    VK_ESCAPE: begin CloseEdit(False, True); Key := 0; end;
   end;
 end;
 
@@ -3061,7 +3143,7 @@ procedure TTyCustomValueListEditor.EditorExit(Sender: TObject);
 begin
   if csDestroying in ComponentState then Exit;
   if FDropMode then Exit;   // the popup took focus; the dropdown drives commit/close, not this
-  if (FEditFlat >= 0) and not FEndingEdit then EndEdit(True);
+  if (FEditFlat >= 0) and not FEndingEdit then CloseEdit(True);
 end;
 
 procedure TTyCustomValueListEditor.SetController(AValue: TTyCustomStyleController);
@@ -3109,7 +3191,7 @@ var
 begin
   { Read from a form file, the rows come later (Loaded applies them). }
   if csLoading in ComponentState then Exit;
-  if FEditFlat >= 0 then EndEdit(True);   // the open editor was made for the old values
+  if FEditFlat >= 0 then CloseEdit(True);   // the open editor was made for the old values
   for i := 0 to High(FRoot) do
     if (AItem = nil) or SameText(FRoot[i].Key, AItem.KeyName) then ApplyItemProps(FRoot[i]);
   Invalidate;
@@ -3117,7 +3199,7 @@ end;
 
 procedure TTyCustomValueListEditor.SetTopIndex(const AValue: Integer);
 begin
-  if (FEditFlat >= 0) and (AValue <> TopIndex) then EndEdit(True);
+  if (FEditFlat >= 0) and (AValue <> TopIndex) then CloseEdit(True);
   inherited SetTopIndex(AValue);
 end;
 
@@ -3385,14 +3467,14 @@ begin
       a second click: the first only opened the inline text, with a '…' of its own. }
     if PtInRect(DialogButtonRect(flat), Point(X, Y)) then
     begin
-      if FEditFlat >= 0 then EndEdit(True);
+      if FEditFlat >= 0 then CloseEdit(True);
       if flat <= High(FFlatRow) then InvokeRowDialog(flat);
     end
     else if X >= SplitXDp then BeginEdit(flat)
     { keyEdit turns the key cell into the second editable column. Off, a click left of the
       divider keeps doing what it always did: commit whatever was open and select the row. }
     else if keyEdit in FKeyOptions then BeginKeyEdit(flat)
-    else if FEditFlat >= 0 then EndEdit(True);
+    else if FEditFlat >= 0 then CloseEdit(True);
   end;
 end;
 
@@ -3425,7 +3507,7 @@ begin
       (InsertRow('','',False), valedit.pas:1301), so the new row lands where the user is looking. }
     if (keyAdd in FKeyOptions) and (Key = VK_INSERT) and (Shift = []) then
     begin
-      if FEditFlat >= 0 then EndEdit(True);
+      if FEditFlat >= 0 then CloseEdit(True);
       InsertRow('', '', False);
       Key := 0;
       Exit;
@@ -3438,7 +3520,7 @@ begin
       at := CurrentRootIndex;      // DeleteRow is indexed by ROOT row; selection is a flat index
       if at >= 0 then
       begin
-        if FEditFlat >= 0 then EndEdit(False);   // the row is going away: do not commit into it
+        if FEditFlat >= 0 then CloseEdit(False);   // the row is going away: do not commit into it
         DeleteRow(at);
       end;
       Key := 0;
