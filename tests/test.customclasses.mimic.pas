@@ -415,6 +415,8 @@ type
     property Description;
     property ShowIcon;
     property Closable;
+    property WordWrap;
+    property ActionsPosition;
     property Actions;
     property OnClose;
     property OnAction;

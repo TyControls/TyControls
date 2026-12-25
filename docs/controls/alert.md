@@ -10,6 +10,8 @@
 
 横条上要放「重新载入」「保留我的」这类操作，就往 `Actions` 里加项：每一项是一个文字按钮，排在标题右边、`x` 左边，宽度跟着自己的文字走，剩下的宽度留给标题和描述。点其中一个触发 `OnAction`。隐藏某一项，它占的宽度就还给标题。
 
+放在侧栏这种窄的地方，操作会把标题挤得只剩几个字。这时打开 `WordWrap` 让文字换行，再用 `ActionsPosition` 把操作排到文字下面，见[第 7 节](#7-代码示例)的例子。
+
 ---
 
 ## 2. 单元与 typeKey
@@ -42,14 +44,16 @@ uses tyControls.Alert;
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `AlertType` | `TTyAlertType` | `atInfo` | `(atInfo, atSuccess, atWarning, atError)`。**同时**决定样式变体名（`'info'` / `'success'` / `'warning'` / `'error'`）和状态图标。改它会重新贴合自动尺寸的横条（主题可能给不同变体不同 `padding`）。 |
-| `Message` | `string` | `''` | 标题行。用解析后的 `TyAlert` 样式绘制（**不**读取 LCL `Font.*`），**左对齐**，放不下时省略号截断，**不换行**。**不解析助记符**：警告条不激活任何东西，`&` 就是字面字符。 |
+| `Message` | `string` | `''` | 标题行。用解析后的 `TyAlert` 样式绘制（**不**读取 LCL `Font.*`），**左对齐**，只占一行，放不下时用省略号截断；要换行就打开 `WordWrap`。**不解析助记符**：警告条不激活任何东西，`&` 就是字面字符。 |
 | `Description` | `TCaption` | `''` | 可选的第二行。**一旦设置**，横条切换到更高的两行形态；清空则退回一行。绘制规则同 `Message`。 |
 | `ShowIcon` | `Boolean` | `True` | 在左侧槽位画出该类型的状态图标。默认开：图标是让警告条「一眼可读」的关键，也是 `AlertType` 除颜色之外存在的理由。 |
 | `Closable` | `Boolean` | `False` | 显示并启用关闭（`x`）字形。关掉时会一并清掉残留的悬停 / 按下状态。 |
+| `WordWrap` | `Boolean` | `False` | 标题和描述按横条的宽度自动换行。中文在字与字之间也能断开，文字里原有的换行保留。开了 `AutoSize` 时高度跟着行数走，宽度变了也会重新算；没开时，先用掉上下 `padding`，再放不下的行整行不画（先舍描述，再舍标题），最后画出来的那一行以省略号结尾。行距跟主题的 `--line-height` 走，主题没设就用字体自己的行高。 |
+| `ActionsPosition` | `TTyAlertActionsPosition` | `aapBeside` | 操作放在哪里。`aapBeside`：标题右边。`aapBelow`：文字下面另起一行，一行放不下就接着排下一行。`aapAuto`：整个标题在一行里放得下时排在旁边，放不下就排到下面；标题里有换行也算放不下。 |
 | `Actions` | `TTyAlertActions` | 空 | 横条上的操作，一项一个文字按钮，按集合里的顺序从左到右排在 `x` 之前。设计期在对象查看器里点开就能增删，和状态栏的 `Panels` 一样。每一项的属性见下表。 |
 | `OnClose` | `TTyAlertCloseEvent` | `nil` | 见第 4 节。 |
 | `OnAction` | `TTyAlertActionEvent` | `nil` | 点了某个操作。见第 4 节。 |
-| `AutoSize` | `Boolean` | `False` | 开启后横条**高度**贴合内容（`padding` + 一或两行，且至少容得下槽位）。操作按钮比文字行高出很多时，高度也会跟着长到放得下它。**宽度不动**——见第 8 节。 |
+| `AutoSize` | `Boolean` | `False` | 开启后横条**高度**贴合内容（`padding` + 文字的各行 + 排在下面的操作，且至少容得下槽位）。操作按钮比文字行高出很多时，高度也会跟着长到放得下它。**宽度不动**——见第 8 节。 |
 
 ### `Actions` 里的每一项（`TTyAlertAction`）
 
@@ -110,6 +114,8 @@ A.StyleClass := 'compact';
 type
   TTyAlertType = (atInfo, atSuccess, atWarning, atError);
 
+  TTyAlertActionsPosition = (aapBeside, aapBelow, aapAuto);
+
   TTyAlertLayout = record
     IconRect: TRect;          // 状态图标槽位（空 => 无图标）
     MessageRect: TRect;       // 标题行的行带（空 => 不画）
@@ -143,6 +149,19 @@ function TyAlertPreferredHeight(AShowIcon, AHasDescription, AClosable: Boolean;
 function TyAlertPreferredHeight(AShowIcon, AHasDescription, AClosable: Boolean;
   APadTop, APadBottom, AMessageHeight, ADescriptionHeight, ATextGap,
   AIconSize, ACloseSize, AActionHeight: Integer): Integer;
+
+// 文字有好几行、或者操作排在文字下面时用的三个函数。TTyAlertMetrics 是上面那些尺寸参数收成的
+// 一个 record，加上 LineHeight（一行文字的高度）。AActionsBelow：操作排在文字下面。
+function TyAlertTextWidth(AClientWidth: Integer; const AMetrics: TTyAlertMetrics;
+  AShowIcon, AClosable: Boolean; const AActionWidths: array of Integer;
+  AActionsBelow: Boolean): Integer;                          // 文字列的宽度，按它换行
+function TyAlertFlowHeight(AClientWidth: Integer; const AMetrics: TTyAlertMetrics;
+  AShowIcon, AClosable: Boolean; AMessageLines, ADescriptionLines: Integer;
+  const AActionWidths: array of Integer; AActionsBelow: Boolean): Integer;   // 首选高度
+function TyAlertFlowLayout(AClientWidth, AClientHeight: Integer;
+  const AMetrics: TTyAlertMetrics; AShowIcon, AClosable: Boolean;
+  AMessageLines, ADescriptionLines: Integer; const AActionWidths: array of Integer;
+  AActionsBelow: Boolean): TTyAlertLayout;
 ```
 
 全部整数 / 枚举入参、无控件状态、无句柄依赖，测试直接调用（`tests/test.alert.pas`）。要点：
@@ -152,8 +171,12 @@ function TyAlertPreferredHeight(AShowIcon, AHasDescription, AClosable: Boolean;
 - 操作这一排比 `x` 让出来的地方还宽时，从内容带的起始边按顺序排：排到尽头的那个被截短（文字变省略号），它后面的没有矩形。所以**排在前面的操作最后才消失**——把最要紧的那个放在第一项。
 - 槽位比横条高 → 压进高度内，不越界；`padding` 吃掉整个横条 / 宽高 ≤ 0 → 所有矩形都为空，绝不出现反向矩形。
 - 操作放得进标题行旁边时，首选高度和没有操作时一样。放不进（主题给了操作很大的上下 `padding`，或者很大的字）才长高，长到 `TyAlertLayout` 能把它完整画出来的**最小**高度。这个高度不一定等于操作自己的高度：操作以标题行为准居中，上下 `padding` 不对称、或者有第二行时，标题行并不在横条正中。
-- `TyAlertPreferredHeight` 是 `TyAlertLayout` 的**逆**：把它的结果当 `AClientHeight` 回喂，文字块正好落在 `padding` 上，两个槽位都不被压扁（已有往返测试守护）。它**不吃宽度**参数——横条的高度不依赖宽度：两行都是**单行不换行**（省略号截断，与本库其余文字一致），所以窄一点只是少显几个字，不会回流成更高的块。
+- `TyAlertPreferredHeight` 是 `TyAlertLayout` 的**逆**：把它的结果当 `AClientHeight` 回喂，文字块正好落在 `padding` 上，两个槽位都不被压扁（已有往返测试守护）。它**不吃宽度**参数：标题和描述各占一行、操作在旁边时，窄一点只是少显几个字，高度不变。会换行、或者操作排在下面的横条，高度由 `TyAlertFlowHeight` 算。
 - `ADescriptionHeight` 与 `AMessageHeight` **分开传**，尽管今天的控件把同一个数喂了两遍（两行共用同一份 `TyAlert` 字体）：**规则**是「每行用自己量出来的高度」，把「两者相等」焊死在几何里，等描述将来有了自己的 typeKey 就得再拆一遍。
+
+- 多行的那三个函数用同一套列：`x`、操作、图标、文字列各占多宽，直接问 `TyAlertLayout`；它们只管把行往下排。图标、`x` 和排在旁边的操作以**标题的第一行**为准居中。只有一行、操作又在旁边时，结果和 `TyAlertLayout` 完全一样（有测试守护）。
+- 排在文字下面的操作从文字列的起始边开始，一直可以用到内容带的尾端（`x` 只占第一行旁边的位置）。行与文字、行与行之间都隔一个 `AActionGap`。只有比一整行还宽的操作才会被截短。
+- 高度不够时，文字先用掉上下 `padding`（和 `TyAlertLayout` 一样），用完了才开始舍行：先去掉描述的末行，再去掉标题的末行，标题的第一行和操作留到最后。描述一行都不剩时它的矩形为空。还放不下，操作在横条的下边缘处截断，完全露不出来的没有矩形，也点不到。
 
 ### 公开成员
 
@@ -264,7 +287,8 @@ TyAlertAction.primary:disabled { border-color: var(--border); }
 | `--alert-icon-gap` | `8`（= `TyAlertIconGap`） | 图标槽位与文字列之间的间隙 |
 | `--alert-text-gap` | `2`（= `TyAlertTextGap`） | 标题行与描述行之间的垂直间隙 |
 | `--alert-close-gap` | `8`（= `TyAlertCloseGap`） | `x` 槽位前面的间隙：没有操作时隔开文字列，有操作时隔开最后一个操作 |
-| `--alert-action-gap` | `8`（= `TyAlertActionGap`） | 每个操作前面的间隙：第一个操作与文字列之间，以及相邻两个操作之间 |
+| `--alert-action-gap` | `8`（= `TyAlertActionGap`） | 每个操作前面的间隙：第一个操作与文字列之间，以及相邻两个操作之间。操作排在文字下面时，也是每一行操作上方的间隙 |
+| `--line-height` | 未设（用字体自己的行高） | 打开 `WordWrap` 后每一行文字的行框高度，和其他多行文字共用这个令牌。不换行的横条和操作按钮不受它影响 |
 | `--alert-close-size` | `14`（= `TyAlertCloseSize`，与 `TyTagCloseSize` / `TyTabCloseSize` 一致，三处 `x` 观感统一） | `x` 方形槽位边长 |
 
 操作按钮的内边距不在这张表里：它就是 `TyAlertAction` 的 `padding`，内置主题用令牌 `--pad-alert-action`（默认 `2px 8px`）给它赋值。
@@ -332,6 +356,21 @@ end;
 A.Actions[1].Visible := HasConflict;
 ```
 
+侧栏里的横条：文字换行，操作在标题旁边放不下时排到下面，拖动侧栏的分隔条时高度跟着变：
+
+```pascal
+A := TTyAlert.Create(Self);
+A.Parent := SideBar;
+A.Align := alTop;
+A.AutoSize := True;
+A.WordWrap := True;
+A.ActionsPosition := aapAuto;
+A.AlertType := atError;
+A.Message := '与服务器的连接已断开';
+A.Description := '你的修改保存在本机，恢复连接后会自动发送。';
+A.Actions.Add.Caption := '重新连接';
+```
+
 宿主接管生命周期（不要默认的「隐藏」）：
 
 ```pascal
@@ -352,12 +391,12 @@ end;
 - **操作的点击规矩和 `x` 一样：** 在一个操作上按下、在**同一个**操作上松开才算点了它。在一个上按下、在另一个上松开，或者拖到别处再松开，什么都不触发；在禁用的操作上点也什么都不触发，包括 `OnClick`。只认左键。点操作既不是 `OnClick`，也不会关掉横条。
 - **操作没有键盘入口：** 横条不取焦点（`x` 也一样），Tab 走不到这些操作，它们也没有助记符。同样的命令要能用键盘触发，得由应用自己提供——给它配一个快捷键、一个菜单项，或者工具栏上的按钮，在里面调和 `OnAction` 相同的代码。
 - **操作的提示：** 指针停在带 `Hint` 的操作上显示那一项的提示，停在别处显示横条自己的。前提是横条的 `ShowHint` 为真。
-- **横条太窄时：** `x` 先保住，其次是操作，再次是图标，最后才是文字。操作也放不全时，排在后面的先被截短、再消失——所以集合里的顺序就是重要程度的顺序。
-- **从右到左（`BiDiMode = bdRightToLeft`）：** 整条镜像，操作这一排到了左边，第一项仍然紧挨着文字。
-- **`AutoSize` 只管高度：** `CalculatePreferredSize` 返回宽度 `0`，即 LCL 的「无首选宽度，保持现有边界」。横条是用 `Align`/`Anchors` 横跨宿主的，把宽度回缩到文字宽会**和布局打架**。
+- **横条太窄时：** `x` 先保住，其次是操作，再次是图标，最后才是文字。操作也放不全时，排在后面的先被截短、再消失——所以集合里的顺序就是重要程度的顺序。这说的是操作排在标题旁边的时候；排在文字下面的操作不占标题的宽度，一行放不下会换到下一行（见 `ActionsPosition`）。
+- **从右到左（`BiDiMode = bdRightToLeft`）：** 整条镜像，操作这一排到了左边，第一项仍然紧挨着文字。排在文字下面时，每一行从右边开始。
+- **`AutoSize` 只管高度：** `CalculatePreferredSize` 返回宽度 `0`，即 LCL 的「无首选宽度，保持现有边界」。横条是用 `Align`/`Anchors` 横跨宿主的，把宽度回缩到文字宽会**和布局打架**。`WordWrap`、`aapBelow` 和 `aapAuto` 下高度由宽度决定，所以宽度一变就重新算一次高度；高度变化不会反过来改宽度。
 - **图标与文字同色：** 状态图标没有自己的 typeKey（本控件的 typeKey 是 `TyAlert` / `TyAlertClose` / `TyAlertAction`），取的是**横条自己的 `color`**。所以 `TyAlert.warning { color: var(--warning); }` 会**同时**染上图标和文字——这正是上面 CSS 摘要选择 Bootstrap 式「淡底 + 深语义色文字」而非 AntD 式「彩色图标 + 中性深色文字」的原因。若主题层日后想让图标单独着色，需要再加一个 typeKey（`TyAlertIcon`）。
 - **两行共用一份字体：** 同理，`Message` 与 `Description` 用的是同一条 `TyAlert` 规则解析出的字体，**无法**让标题加粗而描述常规（AntD 是那样做的）。要做需要给描述一个自己的 typeKey。
-- **不换行：** 两行都是单行 + 省略号截断，与本库其余文字一致。`Description` 是**第二行**，不是段落。
+- **默认不换行：** 标题和描述各占一行，放不下用省略号截断。要写成段落，打开 `WordWrap`。
 - **图形控件，非容器：** 无窗口句柄，子控件不能以它为 `Parent`。
 - **文字用主题样式，不读 LCL Font：** 遵循「主题锁定」约定，改字号 / 字色请改主题令牌或用 `StyleClass` / `StyleOverride`。
 - **`AutoSize` 需要已实现句柄的父窗体：** LCL 的 `AutoSizeDelayed` 在父窗体未实现句柄时会抑制所有重新贴合（headless 场景下 `AutoSize` 不生效）——这是 LCL 行为，不是本控件的。测试因此直接验 `CalculatePreferredSize`。

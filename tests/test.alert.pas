@@ -2,7 +2,8 @@ unit test.alert;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Graphics, Forms, Controls, LCLType, TypInfo, fpcunit, testregistry,
+  Classes, SysUtils, Types, Math, Graphics, Forms, Controls, ExtCtrls, LCLType, TypInfo, fpcunit,
+  testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.StyleModel,
   tyControls.BuiltinThemes, tyControls.Alert;
@@ -183,6 +184,69 @@ type
     procedure TestActionClassWidensItsRect;
     procedure TestActionClassGrowsTheRow;
     procedure TestEveryBuiltinThemeEmphasisesAPrimaryAction;
+  end;
+
+  { #716, the pure geometry of a banner of several lines and of actions under the text. }
+  TTyAlertFlowLayoutTest = class(TTestCase)
+  private
+    { The metrics the tests here share: padding 12/8, lines of 16, icon 16 + 8, text gap 2,
+      x 14 after a gap of 8, actions 20 high with a gap of 8. }
+    function M: TTyAlertMetrics;
+    procedure CheckInside(const AWhat: string; const L: TTyAlertLayout; AWidth, AHeight: Integer);
+  published
+    procedure TestOneLineAndNothingBelowIsTheOldGeometry;
+    procedure TestTheTextWidthIsTheWidthOfTheTextRects;
+    procedure TestLinesStackFromThePadding;
+    procedure TestTheSlotsCentreOnTheFirstLine;
+    procedure TestActionsUnderTheTextStartWhereItStarts;
+    procedure TestActionsUnderTheTextWrapToFurtherRows;
+    procedure TestAnActionWiderThanARowIsCutInARowOfItsOwn;
+    procedure TestTheHeightShowsItAllInsideThePadding;
+    procedure TestUnevenPaddingPushesNothingOut;
+    procedure TestTooLowLeavesOutWholeLinesDescriptionFirst;
+    procedure TestTooLowForTheActionsCutsThemAtTheEdge;
+    procedure TestDegenerateSizesAreEmpty;
+  end;
+
+  { #716, WordWrap and ActionsPosition on the control. }
+  TTyAlertFlowControlTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FActed: Integer;
+    FLastAction: TTyAlertAction;
+    procedure HandleAction(Sender: TObject; AAction: TTyAlertAction);
+    { A banner AWidth wide with two lines of text and one action per caption. }
+    function NewNarrow(AWidth: Integer; const AMessage, ADescription: string;
+      const ACaptions: array of string): TTyAlert;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestDefaults;
+    procedure TestDefaultsAreNotWrittenAndTheOthersComeBack;
+    procedure TestTheDefaultBannerIsLaidOutAsBefore;
+    procedure TestTheHeightIsWhatTheDrawnLinesTake;
+    procedure TestChineseWrapsBetweenCharacters;
+    procedure TestLineBreaksInTheTextAreKept;
+    procedure TestTooLowEndsTheLastLineWithDots;
+    procedure TestActionsUnderTheTextLeaveTheTitleItsWidth;
+    procedure TestAutoGoesUnderWhenTheTitleDoesNotFitBeside;
+    procedure TestAutoWithoutActionsIsBeside;
+    procedure TestAutoGoesUnderWhenThereIsNoTextColumnBeside;
+    procedure TestWithoutATextColumnTheHeightIsALineEach;
+    procedure TestClickingAnActionUnderTheText;
+    procedure TestTheHintZoneStopsAtTheOtherRows;
+    procedure TestRightToLeftMirrorsTheRows;
+    procedure TestScaledWithThePPI;
+    procedure TestAutoSizeFollowsTheWidthAndTheText;
+    procedure TestAutoSizeSettlesInOnePass;
+    procedure TestAutoSizeFollowsTheThemesFont;
+    procedure TestTheLineHeightTokenSpacesTheLines;
+    procedure TestALostDescriptionLeavesDots;
+    procedure TestWrappingKeepsWhatWasVisible;
+    procedure TestAutoGoesUnderForATitleOfTwoLines;
+    procedure TestALiveLayoutOfSeveralBanners;
   end;
 
 implementation
@@ -3547,9 +3611,1215 @@ begin
   AssertEquals('themes where a primary action does not stand out, or reads worse:' + bad, '', bad);
 end;
 
+{ ----- several lines, actions under the text (#716): the geometry ------------------------- }
+
+function TTyAlertFlowLayoutTest.M: TTyAlertMetrics;
+begin
+  Result.PadLeft := 12;
+  Result.PadTop := 8;
+  Result.PadRight := 12;
+  Result.PadBottom := 8;
+  Result.LineHeight := 16;
+  Result.IconSize := 16;
+  Result.IconGap := 8;
+  Result.TextGap := 2;
+  Result.CloseGap := 8;
+  Result.CloseSize := 14;
+  Result.ActionHeight := 20;
+  Result.ActionGap := 8;
+end;
+
+procedure TTyAlertFlowLayoutTest.CheckInside(const AWhat: string; const L: TTyAlertLayout;
+  AWidth, AHeight: Integer);
+var
+  i: Integer;
+begin
+  for i := 0 to High(L.ActionRects) do
+  begin
+    AssertTrue(AWhat + ': not inverted', (L.ActionRects[i].Right >= L.ActionRects[i].Left)
+      and (L.ActionRects[i].Bottom >= L.ActionRects[i].Top));
+    AssertTrue(AWhat + ': inside', (L.ActionRects[i].Left >= 0) and (L.ActionRects[i].Top >= 0)
+      and (L.ActionRects[i].Right <= AWidth) and (L.ActionRects[i].Bottom <= AHeight));
+  end;
+  AssertTrue(AWhat + ': the icon inside', (L.IconRect.Right <= AWidth)
+    and (L.IconRect.Bottom <= AHeight));
+  AssertTrue(AWhat + ': the x inside', (L.CloseRect.Right <= AWidth)
+    and (L.CloseRect.Bottom <= AHeight));
+end;
+
+procedure TTyAlertFlowLayoutTest.TestOneLineAndNothingBelowIsTheOldGeometry;
+var
+  mt: TTyAlertMetrics;
+  a, b: TTyAlertLayout;
+  w, n, flags, i, h, tall: Integer;
+  desc, icon, close: Boolean;
+  widths: array of Integer;
+  what: string;
+begin
+  // The two sets of functions must not drift apart: one line each and the actions beside the
+  // message is one banner, whichever of them lays it out. Uneven padding and a tall action
+  // make every rounding step count; an icon or an x taller than the text sets the height.
+  for tall := 0 to 3 do
+  begin
+    mt := M;
+    if tall = 1 then
+    begin
+      mt.PadTop := 3;
+      mt.ActionHeight := 45;
+    end;
+    if tall = 2 then mt.IconSize := 61;
+    if tall = 3 then mt.CloseSize := 57;
+    for w := 0 to 40 do
+      for n := 0 to 2 do
+        for flags := 0 to 7 do
+        begin
+          icon := (flags and 1) <> 0;
+          desc := (flags and 2) <> 0;
+          close := (flags and 4) <> 0;
+          SetLength(widths, n);
+          for i := 0 to n - 1 do widths[i] := 40 + 13 * i;
+          what := Format('width %d, %d actions, flags %d, tall %d', [w * 9, n, flags, tall]);
+          h := TyAlertPreferredHeight(icon, desc, close, mt.PadTop, mt.PadBottom, 16, 16, 2,
+            mt.IconSize, mt.CloseSize, mt.ActionHeight * Ord(n > 0));
+          AssertEquals(what + ': height', h, TyAlertFlowHeight(w * 9, mt, icon, close, 1,
+            Ord(desc), widths, False));
+          a := TyAlertLayout(w * 9, h, icon, desc, close, mt.PadLeft, mt.PadTop, mt.PadRight,
+            mt.PadBottom, 16, 16, mt.IconSize, 8, 2, 8, mt.CloseSize, widths, mt.ActionHeight,
+            8);
+          b := TyAlertFlowLayout(w * 9, h, mt, icon, close, 1, Ord(desc), widths, False);
+          AssertTrue(what + ': message', EqualRect(a.MessageRect, b.MessageRect));
+          AssertTrue(what + ': description', EqualRect(a.DescriptionRect, b.DescriptionRect));
+          AssertTrue(what + ': icon', EqualRect(a.IconRect, b.IconRect));
+          AssertTrue(what + ': x', EqualRect(a.CloseRect, b.CloseRect));
+          AssertEquals(what + ': actions', Length(a.ActionRects), Length(b.ActionRects));
+          for i := 0 to High(a.ActionRects) do
+            AssertTrue(what + ': action', EqualRect(a.ActionRects[i], b.ActionRects[i]));
+        end;
+  end;
+end;
+
+procedure TTyAlertFlowLayoutTest.TestTheTextWidthIsTheWidthOfTheTextRects;
+var
+  w: Integer;
+  L: TTyAlertLayout;
+  below: Boolean;
+begin
+  // The text is wrapped to the one and drawn in the other.
+  for below := False to True do
+    for w := 0 to 300 do
+    begin
+      L := TyAlertFlowLayout(w, 200, M, True, True, 3, 2, [50, 30], below);
+      AssertEquals(Format('width %d', [w]), L.MessageRect.Right - L.MessageRect.Left,
+        TyAlertTextWidth(w, M, True, True, [50, 30], below));
+      AssertEquals(Format('width %d, description', [w]),
+        L.MessageRect.Right - L.MessageRect.Left,
+        L.DescriptionRect.Right - L.DescriptionRect.Left);
+    end;
+  // 228 wide: 12 + icon 24 .. 216 - x 22; beside, the row takes 88 and a gap more.
+  AssertEquals('under the text', 228 - 24 - 24 - 22, TyAlertTextWidth(228, M, True, True,
+    [50, 30], True));
+  AssertEquals('beside it', 228 - 24 - 24 - 22 - 96, TyAlertTextWidth(228, M, True, True,
+    [50, 30], False));
+end;
+
+procedure TTyAlertFlowLayoutTest.TestLinesStackFromThePadding;
+var
+  L: TTyAlertLayout;
+  h: Integer;
+begin
+  h := TyAlertFlowHeight(228, M, True, False, 3, 2, [], False);
+  AssertEquals('padding, five lines and the gap', 8 + 3 * 16 + 2 + 2 * 16 + 8, h);
+  L := TyAlertFlowLayout(228, h, M, True, False, 3, 2, [], False);
+  AssertEquals('the message starts at the padding', 8, L.MessageRect.Top);
+  AssertEquals('three lines of it', 8 + 48, L.MessageRect.Bottom);
+  AssertEquals('the description a gap below', 58, L.DescriptionRect.Top);
+  AssertEquals('two lines of it', 90, L.DescriptionRect.Bottom);
+  // Higher than needed, the whole block is centred, as the lines always were.
+  L := TyAlertFlowLayout(228, h + 20, M, True, False, 3, 2, [], False);
+  AssertEquals('centred', 18, L.MessageRect.Top);
+end;
+
+procedure TTyAlertFlowLayoutTest.TestTheSlotsCentreOnTheFirstLine;
+var
+  L: TTyAlertLayout;
+  h: Integer;
+begin
+  h := TyAlertFlowHeight(228, M, True, True, 4, 0, [40], False);
+  L := TyAlertFlowLayout(228, h, M, True, True, 4, 0, [40], False);
+  AssertEquals('the icon is at the first line', 8, L.IconRect.Top);
+  AssertEquals('and its own size', 16, L.IconRect.Bottom - L.IconRect.Top);
+  AssertEquals('the x too', 9, L.CloseRect.Top);
+  AssertEquals('at the end of the band', 216, L.CloseRect.Right);
+  AssertEquals('and an action beside it', 6, L.ActionRects[0].Top);
+  // An action too high for that line pushes the banner's height, not itself out of it.
+  h := TyAlertFlowHeight(228, M, True, True, 1, 0, [40], False);
+  AssertEquals('one line needs no more for this action', 32, h);
+end;
+
+procedure TTyAlertFlowLayoutTest.TestActionsUnderTheTextStartWhereItStarts;
+var
+  L: TTyAlertLayout;
+  h: Integer;
+begin
+  h := TyAlertFlowHeight(228, M, True, True, 2, 1, [50, 60], True);
+  AssertEquals('one row more', 8 + 32 + 2 + 16 + 8 + 20 + 8, h);
+  L := TyAlertFlowLayout(228, h, M, True, True, 2, 1, [50, 60], True);
+  AssertEquals('at the text''s start', L.MessageRect.Left, L.ActionRects[0].Left);
+  AssertEquals('an action gap under the text', L.DescriptionRect.Bottom + 8,
+    L.ActionRects[0].Top);
+  AssertEquals('its whole height', 20, L.ActionRects[0].Bottom - L.ActionRects[0].Top);
+  AssertEquals('its whole width', 50, L.ActionRects[0].Right - L.ActionRects[0].Left);
+  AssertEquals('the next a gap further', L.ActionRects[0].Right + 8, L.ActionRects[1].Left);
+  AssertEquals('in the same row', L.ActionRects[0].Top, L.ActionRects[1].Top);
+  // Without an icon it is the band's edge.
+  L := TyAlertFlowLayout(228, h, M, False, True, 2, 1, [50, 60], True);
+  AssertEquals('no icon: the band''s start', 12, L.ActionRects[0].Left);
+end;
+
+procedure TTyAlertFlowLayoutTest.TestActionsUnderTheTextWrapToFurtherRows;
+var
+  L: TTyAlertLayout;
+  h: Integer;
+begin
+  // The rows run from 36 to 216, under the x as well: 180 px hold 90 + 8 + 82 to the pixel.
+  h := TyAlertFlowHeight(228, M, True, True, 1, 0, [90, 82, 30], True);
+  AssertEquals('two rows', 8 + 16 + 2 * (8 + 20) + 8, h);
+  L := TyAlertFlowLayout(228, h, M, True, True, 1, 0, [90, 82, 30], True);
+  AssertEquals('the second still in the first row', L.ActionRects[0].Top, L.ActionRects[1].Top);
+  AssertEquals('to the end of the band', 216, L.ActionRects[1].Right);
+  AssertEquals('the third in the next', L.ActionRects[0].Bottom + 8, L.ActionRects[2].Top);
+  AssertEquals('from the start again', 36, L.ActionRects[2].Left);
+  // One pixel more and the second opens a row; the third follows it there.
+  L := TyAlertFlowLayout(228, h, M, True, True, 1, 0, [90, 83, 30], True);
+  AssertEquals('the second in the second row', 36, L.ActionRects[1].Left);
+  AssertEquals('the third behind it', L.ActionRects[1].Right + 8, L.ActionRects[2].Left);
+  AssertEquals('still two rows', h, TyAlertFlowHeight(228, M, True, True, 1, 0, [90, 83, 30],
+    True));
+end;
+
+procedure TTyAlertFlowLayoutTest.TestAnActionWiderThanARowIsCutInARowOfItsOwn;
+var
+  L: TTyAlertLayout;
+  h: Integer;
+begin
+  h := TyAlertFlowHeight(228, M, True, False, 1, 0, [40, 500, 30], True);
+  AssertEquals('three rows', 8 + 16 + 3 * 28 + 8, h);
+  L := TyAlertFlowLayout(228, h, M, True, False, 1, 0, [40, 500, 30], True);
+  AssertEquals('cut at the end of the band', 216, L.ActionRects[1].Right);
+  AssertEquals('from the row''s start', 36, L.ActionRects[1].Left);
+  AssertEquals('the next one is whole', 30, L.ActionRects[2].Right - L.ActionRects[2].Left);
+  AssertTrue('under it', L.ActionRects[2].Top > L.ActionRects[1].Bottom);
+end;
+
+procedure TTyAlertFlowLayoutTest.TestTheHeightShowsItAllInsideThePadding;
+var
+  L: TTyAlertLayout;
+  h: Integer;
+begin
+  h := TyAlertFlowHeight(228, M, True, True, 3, 2, [90, 90], True);
+  L := TyAlertFlowLayout(228, h, M, True, True, 3, 2, [90, 90], True);
+  AssertEquals('every line of the message', 48, L.MessageRect.Bottom - L.MessageRect.Top);
+  AssertEquals('every line of the description', 32,
+    L.DescriptionRect.Bottom - L.DescriptionRect.Top);
+  AssertEquals('the last row ends at the padding', h - 8, L.ActionRects[1].Bottom);
+  // Lower, the lines use the padding first; without any left, a line goes.
+  L := TyAlertFlowLayout(228, h - 16, M, True, True, 3, 2, [90, 90], True);
+  AssertEquals('no padding left: from the top edge', 0, L.MessageRect.Top);
+  AssertEquals('every line still', 32, L.DescriptionRect.Bottom - L.DescriptionRect.Top);
+  AssertEquals('to the bottom edge', h - 16, L.ActionRects[1].Bottom);
+  L := TyAlertFlowLayout(228, h - 17, M, True, True, 3, 2, [90, 90], True);
+  AssertEquals('a pixel less and a line goes', 16,
+    L.DescriptionRect.Bottom - L.DescriptionRect.Top);
+end;
+
+procedure TTyAlertFlowLayoutTest.TestUnevenPaddingPushesNothingOut;
+var
+  mt: TTyAlertMetrics;
+  L: TTyAlertLayout;
+begin
+  // 40 high with 20 above and 2 below: centred between them the two lines would end at 43.
+  mt := M;
+  mt.PadTop := 20;
+  mt.PadBottom := 2;
+  L := TyAlertFlowLayout(228, 40, mt, True, False, 1, 1, [], False);
+  AssertEquals('both lines, up to the edge', 40, L.DescriptionRect.Bottom);
+  AssertEquals('from where that needs', 6, L.MessageRect.Top);
+end;
+
+procedure TTyAlertFlowLayoutTest.TestTooLowLeavesOutWholeLinesDescriptionFirst;
+var
+  L: TTyAlertLayout;
+  h, msg, desc, lastMsg, lastDesc: Integer;
+begin
+  lastMsg := 3;
+  lastDesc := 2;
+  for h := TyAlertFlowHeight(228, M, True, True, 3, 2, [90], True) downto 1 do
+  begin
+    L := TyAlertFlowLayout(228, h, M, True, True, 3, 2, [90], True);
+    CheckInside(Format('height %d', [h]), L, 228, h);
+    AssertEquals('whole lines', 0, (L.MessageRect.Bottom - L.MessageRect.Top) mod 16);
+    msg := (L.MessageRect.Bottom - L.MessageRect.Top) div 16;
+    desc := (L.DescriptionRect.Bottom - L.DescriptionRect.Top) div 16;
+    AssertTrue(Format('height %d: the first line stays', [h]), msg >= 1);
+    AssertTrue(Format('height %d: fewer, not more', [h]), (msg <= lastMsg) and (desc <= lastDesc));
+    AssertTrue(Format('height %d: the message loses nothing while there is a description', [h]),
+      (msg = 3) or (desc = 0));
+    // As long as one line and the row fit in it the action is whole.
+    if h >= 16 + 8 + 20 then
+      AssertEquals(Format('height %d: the action is whole', [h]), 20,
+        L.ActionRects[0].Bottom - L.ActionRects[0].Top);
+    lastMsg := msg;
+    lastDesc := desc;
+  end;
+  AssertEquals('both ran', 1, lastMsg);
+end;
+
+procedure TTyAlertFlowLayoutTest.TestTooLowForTheActionsCutsThemAtTheEdge;
+var
+  L: TTyAlertLayout;
+begin
+  // 40: the line and the row need 44 even without padding.
+  L := TyAlertFlowLayout(228, 40, M, True, False, 1, 0, [90], True);
+  AssertEquals('from the top', 0, L.MessageRect.Top);
+  AssertEquals('the row where it belongs', 24, L.ActionRects[0].Top);
+  AssertEquals('cut at the edge', 40, L.ActionRects[0].Bottom);
+  L := TyAlertFlowLayout(228, 20, M, True, False, 1, 0, [90], True);
+  AssertEquals('no room at all: no rect to click', 0, L.ActionRects[0].Right);
+end;
+
+procedure TTyAlertFlowLayoutTest.TestDegenerateSizesAreEmpty;
+var
+  L: TTyAlertLayout;
+  below: Boolean;
+  bad: TTyAlertMetrics;
+begin
+  for below := False to True do
+  begin
+    L := TyAlertFlowLayout(0, 100, M, True, True, 2, 2, [40, 50], below);
+    AssertEquals('one rect per action all the same', 2, Length(L.ActionRects));
+    AssertEquals('no width: nothing', 0, L.MessageRect.Right + L.IconRect.Right
+      + L.CloseRect.Right + L.ActionRects[0].Right + L.ActionRects[1].Right);
+    L := TyAlertFlowLayout(228, 0, M, True, True, 2, 2, [40, 50], below);
+    AssertEquals('no height: nothing', 0, L.MessageRect.Right + L.IconRect.Right
+      + L.CloseRect.Right + L.ActionRects[0].Right + L.ActionRects[1].Right);
+    L := TyAlertFlowLayout(20, 100, M, True, True, 2, 2, [40, 50], below);
+    AssertEquals('the padding takes it all: nothing', 0, L.MessageRect.Right + L.IconRect.Right
+      + L.CloseRect.Right + L.ActionRects[0].Right + L.ActionRects[1].Right);
+    AssertEquals('and no text column', 0, TyAlertTextWidth(20, M, True, True, [40, 50], below));
+    AssertTrue('but a height', TyAlertFlowHeight(20, M, True, True, 2, 2, [40, 50], below) > 0);
+  end;
+  // Negative measurements count as none.
+  bad := M;
+  bad.PadTop := -5;
+  bad.ActionGap := -5;
+  bad.TextGap := -5;
+  AssertEquals('negative insets', 16 + 16 + 20 + 8,
+    TyAlertFlowHeight(228, bad, False, False, 1, 1, [40], True));
+end;
+
+{ ----- several lines, actions under the text (#716): the control -------------------------- }
+
+const
+  CLongTitle = 'The connection to the server was lost and could not be restored';
+  CLongText = 'Your changes are kept on this computer and are sent as soon as it answers';
+  CChineseTitle = '与服务器的连接已断开，无法自动恢复，请检查网络设置';
+
+type
+  TWrapAlert = class(TAlertAccess)
+  public
+    Measured: Integer;    // CalculatePreferredSize calls
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+  end;
+
+procedure TWrapAlert.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  Inc(Measured);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+{ Every text the banner draws, in the order it draws them. }
+procedure DrawnTexts(A: TAlertAccess; AList: TStringList);
+var
+  i: Integer;
+begin
+  AList.Clear;
+  TyPainterTextLogForTest(AList);
+  try
+    RenderToBGRA(A, A.Width, A.Height).Free;
+  finally
+    TyPainterTextLogForTest(nil);
+  end;
+  for i := 0 to AList.Count - 1 do
+    AList[i] := Copy(AList[i], 1, Pos(#9, AList[i]) - 1);
+end;
+
+procedure FitHeight(A: TAlertAccess);
+var
+  w, h: Integer;
+begin
+  A.PreferredSize(w, h);
+  A.Height := h;
+end;
+
+procedure TTyAlertFlowControlTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.LoadThemeCss(cActCss);
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 500, 400);
+  FActed := 0;
+  FLastAction := nil;
+end;
+
+procedure TTyAlertFlowControlTest.TearDown;
+begin
+  FForm.Free;
+  FCtl.Free;
+end;
+
+procedure TTyAlertFlowControlTest.HandleAction(Sender: TObject; AAction: TTyAlertAction);
+begin
+  Inc(FActed);
+  FLastAction := AAction;
+end;
+
+function TTyAlertFlowControlTest.NewNarrow(AWidth: Integer; const AMessage,
+  ADescription: string; const ACaptions: array of string): TTyAlert;
+begin
+  Result := TWrapAlert.Create(FForm);
+  SetUpActionAlert(TAlertAccess(Result), FForm, FCtl, ACaptions);
+  Result.Message := AMessage;
+  Result.Description := ADescription;
+  Result.OnAction := @HandleAction;
+  Result.SetBounds(0, 0, AWidth, 40);
+end;
+
+procedure TTyAlertFlowControlTest.TestDefaults;
+var
+  A: TTyAlert;
+begin
+  A := TTyAlert.Create(FForm);
+  AssertFalse('no wrapping', A.WordWrap);
+  AssertTrue('the actions beside the message', A.ActionsPosition = aapBeside);
+end;
+
+procedure TTyAlertFlowControlTest.TestDefaultsAreNotWrittenAndTheOthersComeBack;
+var
+  A, B: TTyAlert;
+  bin: TMemoryStream;
+  txt: TStringStream;
+begin
+  if GetClass('TTyAlert') = nil then RegisterClass(TTyAlert);
+  A := TTyAlert.Create(nil);
+  bin := TMemoryStream.Create;
+  txt := TStringStream.Create('');
+  B := nil;
+  try
+    A.Message := 'x';
+    bin.WriteComponent(A);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    AssertEquals('nothing in a form that uses neither', 0,
+      Pos('WordWrap', txt.DataString) + Pos('ActionsPosition', txt.DataString));
+    A.WordWrap := True;
+    A.ActionsPosition := aapAuto;
+    bin.Clear;
+    bin.WriteComponent(A);
+    bin.Position := 0;
+    B := bin.ReadComponent(nil) as TTyAlert;
+    AssertTrue('WordWrap comes back', B.WordWrap);
+    AssertTrue('ActionsPosition comes back', B.ActionsPosition = aapAuto);
+  finally
+    B.Free;
+    txt.Free;
+    bin.Free;
+    A.Free;
+  end;
+end;
+
+{ Red when a banner that sets nothing new is measured, laid out or drawn in another way: the
+  title is one line with dots, the action beside it, and the height does not follow the width. }
+procedure TTyAlertFlowControlTest.TestTheDefaultBannerIsLaidOutAsBefore;
+var
+  A: TAlertAccess;
+  L: TTyAlertLayout;
+  texts: TStringList;
+  w, h, h2: Integer;
+begin
+  A := TAlertAccess(NewNarrow(228, CLongTitle, CLongText, ['Reconnect']));
+  texts := TStringList.Create;
+  try
+    A.PreferredSize(w, h);
+    A.Width := 600;
+    A.PreferredSize(w, h2);
+    AssertEquals('the height knows no width', h, h2);
+    AssertEquals('and there is no preferred width', 0, w);
+    A.SetBounds(0, 0, 228, h);
+    L := A.Lay;
+    AssertEquals('the action ends at the band''s edge', 216, L.ActionRects[0].Right);
+    AssertTrue('beside the message', (L.ActionRects[0].Top < L.MessageRect.Bottom)
+      and (L.ActionRects[0].Left > L.MessageRect.Right));
+    AssertEquals('one line each', L.MessageRect.Bottom - L.MessageRect.Top,
+      L.DescriptionRect.Bottom - L.DescriptionRect.Top);
+    AssertTrue('two lines and the padding are the height', L.DescriptionRect.Bottom <= h - 8);
+    DrawnTexts(A, texts);
+    AssertEquals('message, description, action', 3, texts.Count);
+    AssertEquals('the whole text is handed to the painter, which cuts it', CLongTitle, texts[0]);
+    AssertEquals('the description too', CLongText, texts[1]);
+  finally
+    texts.Free;
+  end;
+end;
+
+{ Red when the lines that are measured are not the lines that are drawn. }
+procedure TTyAlertFlowControlTest.TestTheHeightIsWhatTheDrawnLinesTake;
+var
+  A: TAlertAccess;
+  L: TTyAlertLayout;
+  texts: TStringList;
+  w, i, lineH, lastCount: Integer;
+  all: string;
+begin
+  A := TAlertAccess(NewNarrow(228, CLongTitle, CLongText, []));
+  A.WordWrap := True;
+  texts := TStringList.Create;
+  try
+    lastCount := 0;
+    for w := 6 downto 2 do
+    begin
+      A.Width := w * 80;
+      FitHeight(A);
+      DrawnTexts(A, texts);
+      L := A.Lay;
+      all := '';
+      for i := 0 to texts.Count - 1 do
+      begin
+        if i > 0 then all := all + ' ';
+        all := all + texts[i];
+      end;
+      AssertEquals(Format('%d wide: every word is drawn, and no dots', [A.Width]),
+        CLongTitle + ' ' + CLongText, all);
+      lineH := (L.MessageRect.Bottom - L.MessageRect.Top
+        + L.DescriptionRect.Bottom - L.DescriptionRect.Top) div texts.Count;
+      AssertEquals(Format('%d wide: the lines, the gap and the padding', [A.Width]),
+        8 + texts.Count * lineH + 2 + 8, A.Height);
+      AssertTrue(Format('%d wide: narrower, not fewer lines', [A.Width]),
+        texts.Count >= lastCount);
+      lastCount := texts.Count;
+    end;
+    AssertTrue('it did wrap', lastCount > 6);
+  finally
+    texts.Free;
+  end;
+end;
+
+{ Red when text without spaces stays on one line. }
+procedure TTyAlertFlowControlTest.TestChineseWrapsBetweenCharacters;
+var
+  A: TAlertAccess;
+  texts: TStringList;
+  i: Integer;
+  all: string;
+begin
+  A := TAlertAccess(NewNarrow(160, CChineseTitle, '', []));
+  A.WordWrap := True;
+  texts := TStringList.Create;
+  try
+    FitHeight(A);
+    DrawnTexts(A, texts);
+    AssertTrue('several lines', texts.Count > 1);
+    all := '';
+    for i := 0 to texts.Count - 1 do all := all + texts[i];
+    AssertEquals('every character once', CChineseTitle, all);
+  finally
+    texts.Free;
+  end;
+end;
+
+procedure TTyAlertFlowControlTest.TestLineBreaksInTheTextAreKept;
+var
+  A: TAlertAccess;
+  texts: TStringList;
+begin
+  A := TAlertAccess(NewNarrow(400, 'First', 'Second' + LineEnding + 'Third', []));
+  A.WordWrap := True;
+  texts := TStringList.Create;
+  try
+    FitHeight(A);
+    DrawnTexts(A, texts);
+    AssertEquals('three lines', 3, texts.Count);
+    AssertEquals('Third', texts[2]);
+  finally
+    texts.Free;
+  end;
+end;
+
+{ Red when a banner too low for its lines draws half a line, or stops without a sign. }
+procedure TTyAlertFlowControlTest.TestTooLowEndsTheLastLineWithDots;
+var
+  A: TAlertAccess;
+  texts: TStringList;
+  full, h: Integer;
+  last: string;
+begin
+  A := TAlertAccess(NewNarrow(160, CLongTitle, '', ['Reconnect']));
+  A.WordWrap := True;
+  A.ActionsPosition := aapBelow;
+  texts := TStringList.Create;
+  try
+    FitHeight(A);
+    DrawnTexts(A, texts);
+    full := texts.Count;
+    AssertTrue('setup: three lines at least, and the action', full >= 4);
+    AssertTrue('setup: no dots', Pos('...', texts[full - 2]) = 0);
+    h := A.Height;
+    A.Height := h - 8 - 8 - 1;   // no padding left, and a pixel too few
+    DrawnTexts(A, texts);
+    AssertEquals('one line fewer', full - 1, texts.Count);
+    last := texts[full - 3];
+    AssertEquals('the last one shown ends in dots', '...', Copy(last, Length(last) - 2, 3));
+    AssertEquals('and no other line does', Pos('...', texts.Text),
+      Pos('...' + LineEnding + 'Reconnect', texts.Text));
+    AssertEquals('the action is still there', 'Reconnect', texts[full - 2]);
+    AssertTrue('and whole', A.ActionRect(0).Bottom <= A.Height);
+  finally
+    texts.Free;
+  end;
+end;
+
+{ Red when the action goes on taking its width from the title. }
+procedure TTyAlertFlowControlTest.TestActionsUnderTheTextLeaveTheTitleItsWidth;
+var
+  A, Bare: TAlertAccess;
+  h, hBare, w: Integer;
+begin
+  A := TAlertAccess(NewNarrow(228, 'Example', '', ['Reconnect', 'Details']));
+  Bare := TAlertAccess(NewNarrow(228, 'Example', '', []));
+  AssertTrue('beside, the action takes from it',
+    A.Lay.MessageRect.Right < Bare.Lay.MessageRect.Right);
+  A.ActionsPosition := aapBelow;
+  AssertEquals('under it, the text has the width a banner without actions has',
+    Bare.Lay.MessageRect.Right, A.Lay.MessageRect.Right);
+  A.PreferredSize(w, h);
+  Bare.PreferredSize(w, hBare);
+  AssertTrue('and the banner asks for the row', h > hBare);
+  A.Height := h;
+  AssertEquals('which starts under the text', A.Lay.MessageRect.Left, A.ActionRect(0).Left);
+  AssertEquals('and ends at the padding', h - 8, A.ActionRect(0).Bottom);
+  // Hidden, the row is gone.
+  A.Actions[0].Visible := False;
+  A.Actions[1].Visible := False;
+  A.PreferredSize(w, h);
+  AssertEquals('no visible action, no row', hBare, h);
+end;
+
+{ Red when aapAuto keeps the actions beside a title that is cut, or sends them down while it
+  would fit. }
+procedure TTyAlertFlowControlTest.TestAutoGoesUnderWhenTheTitleDoesNotFitBeside;
+var
+  A, Beside: TAlertAccess;
+  w, have, need, turned: Integer;
+  below, wasBelow, wrap: Boolean;
+begin
+  for wrap := False to True do
+  begin
+    A := TAlertAccess(NewNarrow(500, 'Connection lost', '', ['Reconnect']));
+    Beside := TAlertAccess(NewNarrow(500, 'Connection lost', '', ['Reconnect']));
+    A.ActionsPosition := aapAuto;
+    A.WordWrap := wrap;
+    A.Height := 80;
+    Beside.Height := 80;
+    need := TyMeasureRenderedTextWidth('Connection lost', '', 12, 400, 96);
+    turned := 0;
+    wasBelow := False;
+    for w := 500 downto 60 do
+    begin
+      A.Width := w;
+      Beside.Width := w;
+      have := Beside.Lay.MessageRect.Right - Beside.Lay.MessageRect.Left;
+      below := A.Lay.ActionRects[0].Top >= A.Lay.MessageRect.Bottom;
+      if have >= need + 2 then
+      begin
+        AssertFalse(Format('%d wide: it fits beside', [w]), below);
+        AssertTrue('and is laid out as beside',
+          EqualRect(A.Lay.ActionRects[0], Beside.Lay.ActionRects[0]));
+      end;
+      if have < need then
+        AssertTrue(Format('%d wide: it does not fit beside', [w]), below);
+      if below <> wasBelow then Inc(turned);
+      wasBelow := below;
+    end;
+    AssertEquals('it turned once', 1, turned);
+  end;
+end;
+
+procedure TTyAlertFlowControlTest.TestAutoWithoutActionsIsBeside;
+var
+  A, B: TAlertAccess;
+  w, h, h2: Integer;
+begin
+  A := TAlertAccess(NewNarrow(100, CLongTitle, '', []));
+  B := TAlertAccess(NewNarrow(100, CLongTitle, '', []));
+  A.ActionsPosition := aapAuto;
+  A.PreferredSize(w, h);
+  B.PreferredSize(w, h2);
+  AssertEquals('nothing to move', h2, h);
+end;
+
+{ Red when a banner with a description but no title counts as one whose title fits, and the
+  actions beside it leave the description no room at all. }
+procedure TTyAlertFlowControlTest.TestAutoGoesUnderWhenThereIsNoTextColumnBeside;
+var
+  A: TAlertAccess;
+begin
+  A := TAlertAccess(NewNarrow(150, '', CLongText, ['Reconnect', 'Details', 'Ignore']));
+  A.Height := 200;
+  AssertEquals('setup: beside, the actions take all of it', 0, A.Lay.DescriptionRect.Right);
+  A.ActionsPosition := aapAuto;
+  AssertTrue('the description is there', A.Lay.DescriptionRect.Right > 0);
+  AssertTrue('and the actions under it',
+    A.ActionRect(0).Top >= A.Lay.DescriptionRect.Bottom);
+end;
+
+{ Red when a banner dragged narrower than its slots grows a line for every character of a text
+  it does not show. }
+procedure TTyAlertFlowControlTest.TestWithoutATextColumnTheHeightIsALineEach;
+var
+  A, B: TAlertAccess;
+  w, h, h2: Integer;
+begin
+  A := TAlertAccess(NewNarrow(40, CLongTitle, CLongText, []));
+  B := TAlertAccess(NewNarrow(400, CLongTitle, CLongText, []));
+  A.WordWrap := True;
+  A.PreferredSize(w, h);
+  B.PreferredSize(w, h2);
+  AssertEquals('setup: no text column', 0, A.Lay.MessageRect.Right);
+  AssertEquals('the height of a line each', h2, h);
+end;
+
+{ Red when the hit test does not follow the actions to their new places. }
+procedure TTyAlertFlowControlTest.TestClickingAnActionUnderTheText;
+var
+  A: TAlertAccess;
+  i: Integer;
+  p: TPoint;
+begin
+  A := TAlertAccess(NewNarrow(160, CLongTitle, CLongText, ['Reconnect', 'Details', 'Ignore']));
+  A.WordWrap := True;
+  A.ActionsPosition := aapBelow;
+  FitHeight(A);
+  AssertTrue('setup: more than one row', A.ActionRect(2).Top > A.ActionRect(0).Top);
+  for i := 0 to 2 do
+  begin
+    p := A.ActionCentre(i);
+    AssertTrue(Format('action %d is where it is drawn', [i]), A.ActionAt(p.X, p.Y) = A.Actions[i]);
+    A.ClickAction(i);
+    AssertEquals(Format('action %d: one click', [i]), i + 1, FActed);
+    AssertTrue(Format('action %d: named', [i]), FLastAction = A.Actions[i]);
+  end;
+  // Where the first action would stand beside the title there is only text now.
+  AssertNull('nothing beside the title', A.ActionAt(140, 16));
+end;
+
+{ Red when the rect a hint holds for reaches into another action: the pointer going there
+  would keep the old hint. }
+procedure TTyAlertFlowControlTest.TestTheHintZoneStopsAtTheOtherRows;
+var
+  A: TAlertAccess;
+  zone, r, meet: TRect;
+  x, y, i: Integer;
+begin
+  A := TAlertAccess(NewNarrow(160, 'Example', '', ['Reconnect', 'Details', 'Ignore']));
+  A.ActionsPosition := aapBelow;
+  A.Hint := 'the banner';
+  for i := 0 to 2 do A.Actions[i].Hint := 'action ' + IntToStr(i);
+  FitHeight(A);
+  AssertEquals('on an action, its hint', 'action 2', A.HintAt(A.ActionCentre(2).X,
+    A.ActionCentre(2).Y, zone));
+  AssertTrue('for as long as the pointer is on it', EqualRect(zone, A.ActionRect(2)));
+  for x := 0 to 15 do
+    for y := 0 to A.Height div 3 do
+    begin
+      if A.ActionAt(x * 10, y * 3) <> nil then Continue;
+      AssertEquals('elsewhere, the banner''s', 'the banner', A.HintAt(x * 10, y * 3, zone));
+      if y * 3 < A.Height then
+        AssertTrue(Format('(%d, %d) is in its zone', [x * 10, y * 3]),
+          PtInRect(zone, Point(x * 10, y * 3)));
+      for i := 0 to 2 do
+      begin
+        r := A.ActionRect(i);
+        AssertFalse(Format('(%d, %d): the zone reaches into action %d', [x * 10, y * 3, i]),
+          IntersectRect(meet, zone, r));
+      end;
+    end;
+end;
+
+procedure TTyAlertFlowControlTest.TestRightToLeftMirrorsTheRows;
+var
+  A: TAlertAccess;
+  L, R: TTyAlertLayout;
+  i: Integer;
+begin
+  A := TAlertAccess(NewNarrow(160, CLongTitle, CLongText, ['Reconnect', 'Details', 'Ignore']));
+  A.WordWrap := True;
+  A.ActionsPosition := aapBelow;
+  A.Closable := True;
+  FitHeight(A);
+  L := A.Lay;
+  A.BiDiMode := bdRightToLeft;
+  R := A.Lay;
+  for i := 0 to 2 do
+  begin
+    AssertEquals('mirrored: left', 160 - L.ActionRects[i].Right, R.ActionRects[i].Left);
+    AssertEquals('mirrored: right', 160 - L.ActionRects[i].Left, R.ActionRects[i].Right);
+    AssertEquals('the same row', L.ActionRects[i].Top, R.ActionRects[i].Top);
+  end;
+  AssertEquals('the text', 160 - L.MessageRect.Right, R.MessageRect.Left);
+  AssertEquals('the x on the left', 160 - L.CloseRect.Right, R.CloseRect.Left);
+  AssertEquals('the icon on the right', 160 - L.IconRect.Left, R.IconRect.Right);
+end;
+
+procedure TTyAlertFlowControlTest.TestScaledWithThePPI;
+var
+  A: TAlertAccess;
+  L: TTyAlertLayout;
+begin
+  A := TAlertAccess(NewNarrow(342, CLongTitle, CLongText, ['Reconnect']));
+  A.WordWrap := True;
+  A.ActionsPosition := aapBelow;
+  A.Font.PixelsPerInch := 144;
+  FitHeight(A);
+  L := A.Lay;
+  AssertEquals('the padding above', 12, L.MessageRect.Top);
+  AssertEquals('the gap between the texts', L.MessageRect.Bottom + 3, L.DescriptionRect.Top);
+  AssertEquals('the gap above the row', L.DescriptionRect.Bottom + 12, L.ActionRects[0].Top);
+  AssertEquals('the padding below', A.Height - 12, L.ActionRects[0].Bottom);
+end;
+
+{ The two below lay a banner out with LCL, on a panel in a window that is never shown: LCL
+  works out bounds for a parent that has a window, visible on screen or not. }
+{ Red when an auto-sized banner keeps the height of another width or of another text. }
+procedure TTyAlertFlowControlTest.TestAutoSizeFollowsTheWidthAndTheText;
+var
+  host: TPanel;
+  A: TAlertAccess;
+  h400, h160, w, h: Integer;
+begin
+  host := TPanel.Create(nil);
+  try
+    host.ParentWindow := FForm.Handle;
+    host.BevelOuter := bvNone;
+    host.SetBounds(0, 0, 400, 300);
+    A := TAlertAccess(NewNarrow(100, 'Connection lost', '', ['Reconnect']));
+    A.WordWrap := True;
+    A.ActionsPosition := aapAuto;
+    A.Align := alTop;
+    A.AutoSize := True;
+    A.Parent := host;
+    AssertEquals('setup: LCL laid it out', 400, A.Width);
+    h400 := A.Height;
+    A.PreferredSize(w, h);
+    AssertEquals('as high as it asks to be', h, h400);
+    host.Width := 160;
+    AssertEquals('it follows the side bar', 160, A.Width);
+    h160 := A.Height;
+    A.PreferredSize(w, h);
+    AssertEquals('as high as it asks to be at 160', h, h160);
+    AssertTrue('which is higher', h160 > h400);
+    host.Width := 400;
+    AssertEquals('and back', h400, A.Height);
+    A.Message := CLongTitle + ' ' + CLongText;
+    AssertTrue('a longer text', A.Height > h400);
+    A.Message := 'Connection lost';
+    AssertEquals('the short one again', h400, A.Height);
+    A.ActionsPosition := aapBelow;
+    AssertTrue('the row under the text', A.Height > h400);
+    A.Actions[0].Visible := False;
+    AssertTrue('the row gone', A.Height <= h400);
+  finally
+    host.Free;
+  end;
+end;
+
+{ Red when width and height keep each other moving: each width is measured a small number of
+  times, however long the splitter is dragged. }
+procedure TTyAlertFlowControlTest.TestAutoSizeSettlesInOnePass;
+var
+  host: TPanel;
+  A: TWrapAlert;
+  w, first: Integer;
+begin
+  host := TPanel.Create(nil);
+  try
+    host.ParentWindow := FForm.Handle;
+    host.SetBounds(0, 0, 400, 300);
+    A := TWrapAlert(NewNarrow(100, CLongTitle, CLongText, ['Reconnect', 'Details']));
+    A.WordWrap := True;
+    A.ActionsPosition := aapAuto;
+    A.Align := alTop;
+    A.AutoSize := True;
+    A.Parent := host;
+    for w := 400 downto 100 do
+    begin
+      first := A.Measured;
+      host.Width := w;
+      AssertTrue(Format('%d wide: measured %d times', [w, A.Measured - first]),
+        A.Measured - first <= 4);
+    end;
+    first := A.Measured;
+    A.Invalidate;
+    AssertEquals('a repaint measures nothing', first, A.Measured);
+  finally
+    host.Free;
+  end;
+end;
+
+{ Red when a theme with larger text leaves a wrapping banner at its old height. }
+procedure TTyAlertFlowControlTest.TestAutoSizeFollowsTheThemesFont;
+var
+  host: TPanel;
+  A: TAlertAccess;
+  h12: Integer;
+begin
+  host := TPanel.Create(nil);
+  try
+    host.ParentWindow := FForm.Handle;
+    host.SetBounds(0, 0, 228, 300);
+    A := TAlertAccess(NewNarrow(100, CLongTitle, '', []));
+    A.WordWrap := True;
+    A.Align := alTop;
+    A.AutoSize := True;
+    A.Parent := host;
+    h12 := A.Height;
+    FCtl.LoadThemeCss(StringReplace(cActCss, 'font-size: 12px', 'font-size: 20px',
+      [rfReplaceAll]));
+    AssertTrue('higher with larger text', A.Height > h12 + 20);
+  finally
+    host.Free;
+  end;
+end;
+
+{ Red when wrapped lines ignore the theme's --line-height, where they are measured or where they
+  are drawn; and when a banner that does not wrap, or an action, starts to follow it. }
+procedure TTyAlertFlowControlTest.TestTheLineHeightTokenSpacesTheLines;
+var
+  A, Plain: TAlertAccess;
+  before, L: TTyAlertLayout;
+  R: TBGRABitmap;
+  w, h, hPlain, h2, x, y, i, actionH: Integer;
+  ink, was: Boolean;
+  tops: array of Integer;
+begin
+  A := TAlertAccess(NewNarrow(300, 'xxxx' + LineEnding + 'xxxx', 'xxxx', ['Reconnect']));
+  A.ShowIcon := False;
+  A.WordWrap := True;
+  A.ActionsPosition := aapBelow;
+  FitHeight(A);
+  actionH := A.ActionRect(0).Bottom - A.ActionRect(0).Top;
+  Plain := TAlertAccess(NewNarrow(300, CLongTitle, CLongText, ['Reconnect']));
+  Plain.PreferredSize(w, hPlain);
+  before := Plain.Lay;
+
+  FCtl.LoadThemeCss(':root { --line-height: 30px; }' + cActCss);
+  A.PreferredSize(w, h);
+  AssertEquals('three lines of 30, the gaps and the row', 8 + 60 + 2 + 30 + 8 + actionH + 8, h);
+  A.Height := h;
+  L := A.Lay;
+  AssertEquals('two lines of the message', 60, L.MessageRect.Bottom - L.MessageRect.Top);
+  AssertEquals('the action is as high as before', actionH,
+    L.ActionRects[0].Bottom - L.ActionRects[0].Top);
+  { Where the ink of each line starts. }
+  tops := nil;
+  was := False;
+  R := RenderToBGRA(A, A.Width, A.Height);
+  try
+    for y := 1 to L.DescriptionRect.Bottom - 1 do
+    begin
+      ink := False;
+      for x := L.MessageRect.Left to L.MessageRect.Right - 1 do
+        if R.GetPixel(x, y).red < 128 then ink := True;
+      if ink and not was then
+      begin
+        SetLength(tops, Length(tops) + 1);
+        tops[High(tops)] := y;
+      end;
+      was := ink;
+    end;
+  finally
+    R.Free;
+  end;
+  AssertEquals('three lines are drawn', 3, Length(tops));
+  AssertEquals('30 apart', 30, tops[1] - tops[0]);
+  AssertEquals('the description a gap further', 32, tops[2] - tops[1]);
+  A.Font.PixelsPerInch := 144;
+  FitHeight(A);
+  AssertEquals('scaled', 90, A.Lay.MessageRect.Bottom - A.Lay.MessageRect.Top);
+
+  Plain.PreferredSize(w, h2);
+  AssertEquals('one line each: the height is the old one', hPlain, h2);
+  L := Plain.Lay;
+  AssertTrue('and the message where it was', EqualRect(before.MessageRect, L.MessageRect));
+  AssertTrue('and the description', EqualRect(before.DescriptionRect, L.DescriptionRect));
+  for i := 0 to High(before.ActionRects) do
+    AssertTrue('and the action', EqualRect(before.ActionRects[i], L.ActionRects[i]));
+end;
+
+{ Red when a description there is no room for goes without a sign. }
+procedure TTyAlertFlowControlTest.TestALostDescriptionLeavesDots;
+var
+  A: TAlertAccess;
+  texts: TStringList;
+  mode, h, full, msgLines: Integer;
+  last: string;
+  lost: Boolean;
+begin
+  texts := TStringList.Create;
+  try
+    for mode := 0 to 2 do
+    begin
+      A := TAlertAccess(NewNarrow(300, 'Connection lost', 'Kept here', ['Reconnect']));
+      if mode <> 1 then A.WordWrap := True;
+      if mode = 1 then A.ActionsPosition := aapBelow;
+      if mode = 2 then
+      begin
+        A.Width := 200;
+        A.Message := CLongTitle;
+        A.Description := CLongText;
+        A.ActionsPosition := aapBelow;
+      end;
+      FitHeight(A);
+      full := A.Height;
+      lost := False;
+      for h := full downto 12 do
+      begin
+        A.Height := h;
+        DrawnTexts(A, texts);
+        if A.Lay.DescriptionRect.Right > 0 then Continue;
+        lost := True;
+        msgLines := (A.Lay.MessageRect.Bottom - A.Lay.MessageRect.Top)
+          div (TAlertAccess(NewNarrow(300, 'x', '', [])).Lay.MessageRect.Bottom
+          - TAlertAccess(NewNarrow(300, 'x', '', [])).Lay.MessageRect.Top);
+        last := texts[msgLines - 1];
+        AssertEquals(Format('mode %d, height %d of %d: the last line shown says so',
+          [mode, h, full]), '...', Copy(last, Length(last) - 2, 3));
+      end;
+      AssertTrue(Format('setup: mode %d loses it', [mode]), lost);
+      A.Height := full;
+      DrawnTexts(A, texts);
+      AssertEquals(Format('mode %d: nothing lost, no dots', [mode]), 0,
+        Pos('...', texts.Text));
+    end;
+  finally
+    texts.Free;
+  end;
+end;
+
+{ Red when switching WordWrap on takes a description away, or moves it, that is one line and
+  was there: at its first height, 40, the banner uses a little of its padding for it. }
+procedure TTyAlertFlowControlTest.TestWrappingKeepsWhatWasVisible;
+const
+  CPads: array[0..2] of string = ('', 'padding: 20px 12px 2px 12px;',
+    'padding: 2px 12px 20px 12px;');
+var
+  A: TAlertAccess;
+  was, L: TTyAlertLayout;
+  texts, wasTexts: TStringList;
+  p, h, compared: Integer;
+begin
+  texts := TStringList.Create;
+  wasTexts := TStringList.Create;
+  try
+    for p := 0 to High(CPads) do
+    begin
+      A := TAlertAccess(NewNarrow(300, 'Connection lost', 'Kept here', ['Reconnect']));
+      A.StyleOverride := CPads[p];
+      compared := 0;
+      for h := 10 to 80 do
+      begin
+        A.Height := h;
+        A.WordWrap := False;
+        was := A.Lay;
+        DrawnTexts(A, wasTexts);
+        A.WordWrap := True;
+        L := A.Lay;
+        DrawnTexts(A, texts);
+        AssertTrue(Format('pads %d, height %d: no line past the edge', [p, h]),
+          (L.DescriptionRect.Bottom <= h));
+        if (p = 0) and (h = 40) then
+          AssertTrue('setup: there at the first height', was.DescriptionRect.Bottom <= h);
+        if was.DescriptionRect.Bottom > h then Continue;
+        Inc(compared);
+        AssertTrue(Format('pads %d, height %d: the message', [p, h]),
+          EqualRect(was.MessageRect, L.MessageRect));
+        AssertTrue(Format('pads %d, height %d: the description', [p, h]),
+          EqualRect(was.DescriptionRect, L.DescriptionRect));
+        AssertTrue(Format('pads %d, height %d: the icon', [p, h]),
+          EqualRect(was.IconRect, L.IconRect));
+        AssertEquals(Format('pads %d, height %d: the texts', [p, h]), wasTexts.Text,
+          texts.Text);
+      end;
+      AssertTrue('setup: compared', compared > 20);
+    end;
+  finally
+    wasTexts.Free;
+    texts.Free;
+  end;
+end;
+
+{ Red when a title with a line break in it counts as one that fits in one line. }
+procedure TTyAlertFlowControlTest.TestAutoGoesUnderForATitleOfTwoLines;
+var
+  A: TAlertAccess;
+  wrap: Boolean;
+
+  function Below: Boolean;
+  begin
+    Result := A.Lay.ActionRects[0].Top >= A.Lay.MessageRect.Bottom;
+  end;
+
+begin
+  for wrap := False to True do
+  begin
+    A := TAlertAccess(NewNarrow(600, 'Connection' + #10 + 'lost', '', ['Reconnect']));
+    A.ActionsPosition := aapAuto;
+    A.WordWrap := wrap;
+    A.Height := 120;
+    AssertTrue('a line feed', Below);
+    A.Message := 'Connection' + #13 + 'lost';
+    AssertTrue('a carriage return', Below);
+    A.Message := 'Connection lost';
+    AssertFalse('one line', Below);
+    A.Message := 'Connection lost' + LineEnding;
+    AssertFalse('a break at the end is no second line', Below);
+  end;
+end;
+
+{ Red when banners in a live layout keep the height of another width, leave a gap or never come
+  to rest. All four at once, a pixel at a time across the widths where aapAuto turns: two under
+  each other, one in a parent that sizes itself, one held between two heights. }
+procedure TTyAlertFlowControlTest.TestALiveLayoutOfSeveralBanners;
+var
+  host, box: TPanel;
+  A: array[0..3] of TWrapAlert;
+  down: array[120..420] of string;
+  w, turned, least, most: Integer;
+  wasBelow, below: Boolean;
+
+  { A pixel at a time where the first banner turns, five elsewhere. }
+  function Next(AWidth: Integer): Integer;
+  begin
+    if (AWidth >= 240) and (AWidth < 330) then Result := 1 else Result := 5;
+  end;
+
+  function Add(AParent: TWinControl; ATop: Integer; const AMessage, AText: string;
+    const ACaptions: array of string): TWrapAlert;
+  begin
+    Result := TWrapAlert(NewNarrow(100, AMessage, AText, ACaptions));
+    Result.WordWrap := True;
+    Result.ActionsPosition := aapAuto;
+    Result.Top := ATop;
+    Result.Align := alTop;
+    Result.AutoSize := True;
+    Result.Parent := AParent;
+  end;
+
+  procedure Step(AWidth: Integer);
+  var
+    i, pw, ph, y: Integer;
+    counts: array[0..3] of Integer;
+    all: string;
+  begin
+    for i := 0 to 3 do counts[i] := A[i].Measured;
+    host.Width := AWidth;
+    for i := 0 to 3 do
+      AssertTrue(Format('%d wide: banner %d measured %d times', [AWidth, i,
+        A[i].Measured - counts[i]]), A[i].Measured - counts[i] <= 8);
+    all := '';
+    for i := 0 to 3 do
+    begin
+      AssertEquals(Format('%d wide: banner %d is as wide', [AWidth, i]), AWidth, A[i].Width);
+      A[i].PreferredSize(pw, ph);
+      if i = 3 then ph := EnsureRange(ph, 60, 90);
+      AssertEquals(Format('%d wide: banner %d is as high as it asks', [AWidth, i]), ph,
+        A[i].Height);
+      all := all + IntToStr(A[i].Height) + ' ';
+    end;
+    y := 0;
+    AssertEquals('the first at the top', y, A[0].Top);
+    Inc(y, A[0].Height);
+    AssertEquals(Format('%d wide: the second right under it', [AWidth]), y, A[1].Top);
+    Inc(y, A[1].Height);
+    AssertEquals(Format('%d wide: then the box', [AWidth]), y, box.Top);
+    AssertEquals(Format('%d wide: as high as its banner', [AWidth]), A[2].Height, box.Height);
+    Inc(y, box.Height);
+    AssertEquals(Format('%d wide: then the fourth', [AWidth]), y, A[3].Top);
+    if down[AWidth] = '' then
+      down[AWidth] := all
+    else
+      AssertEquals(Format('%d wide: the same on the way back', [AWidth]), down[AWidth], all);
+  end;
+
+begin
+  for w := Low(down) to High(down) do down[w] := '';
+  host := TPanel.Create(nil);
+  try
+    host.ParentWindow := FForm.Handle;
+    host.BevelOuter := bvNone;
+    host.SetBounds(0, 0, 420, 900);
+    A[0] := Add(host, 0, 'Connection lost', CLongText, ['Reconnect']);
+    A[1] := Add(host, 1000, CChineseTitle, '', ['Reconnect', 'Details']);
+    box := TPanel.Create(FForm);
+    box.BevelOuter := bvNone;
+    box.Caption := '';
+    box.Top := 2000;
+    box.Align := alTop;
+    box.AutoSize := True;
+    box.Parent := host;
+    A[2] := Add(box, 0, 'Connection lost', '', ['Reconnect']);
+    A[3] := Add(host, 3000, 'Connection lost', 'Kept on this computer', ['Reconnect',
+      'Details']);
+    A[3].Constraints.MinHeight := 60;
+    A[3].Constraints.MaxHeight := 90;
+    turned := 0;
+    wasBelow := False;
+    least := MaxInt;
+    most := 0;
+    w := 420;
+    while w >= 120 do
+    begin
+      Step(w);
+      least := Min(least, A[3].Height);
+      most := Max(most, A[3].Height);
+      below := A[0].Lay.ActionRects[0].Top >= A[0].Lay.MessageRect.Bottom;
+      if below <> wasBelow then Inc(turned);
+      wasBelow := below;
+      Dec(w, Next(w - 1));
+    end;
+    AssertEquals('setup: the first one turned on the way', 1, turned);
+    AssertEquals('setup: the fourth met its least height', 60, least);
+    AssertEquals('setup: and its greatest', 90, most);
+    w := 120;
+    while w <= 420 do
+    begin
+      Step(w);
+      Inc(w, Next(w));
+    end;
+    { From one end to the other at once. }
+    Step(120);
+    Step(420);
+  finally
+    host.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TTyAlertLayoutTest);
   RegisterTest(TTyAlertControlTest);
   RegisterTest(TTyAlertActionLayoutTest);
   RegisterTest(TTyAlertActionControlTest);
+  RegisterTest(TTyAlertFlowLayoutTest);
+  RegisterTest(TTyAlertFlowControlTest);
 end.

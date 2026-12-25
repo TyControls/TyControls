@@ -51,7 +51,8 @@ const
 
   { The action row's one metric: the gap in FRONT of every action — after the text column
     for the first, after the previous action for the rest. (The row ends a close gap short
-    of the x, like the text does without actions.) }
+    of the x, like the text does without actions.) Under the text (ActionsPosition) it is
+    also the gap above every row. }
   TyAlertActionGap    = 8;
   TyAlertActionGapVar = '--alert-action-gap';
 
@@ -72,6 +73,12 @@ type
     is deliberately NOT reused: it has no 'success', which is half the point of an alert. }
   TTyAlertType = (atInfo, atSuccess, atWarning, atError);
 
+  { #716: where the actions stand.
+      aapBeside — in one row at the trailing end of the message line;
+      aapBelow  — in a row under the text, in further rows when one is too short for them;
+      aapAuto   — beside while the whole message fits in one line there, else under it. }
+  TTyAlertActionsPosition = (aapBeside, aapBelow, aapAuto);
+
   { The geometry of an alert banner, in DEVICE pixels relative to the control rect's
     top-left. Every rect is empty when the thing it holds is off or does not fit:
       IconRect        — the square status-glyph slot (empty when ShowIcon is off)
@@ -86,6 +93,18 @@ type
     DescriptionRect: TRect;
     CloseRect: TRect;
     ActionRects: array of TRect;
+  end;
+
+  { What a banner is measured with, in DEVICE px: the arguments TyAlertLayout takes one by
+    one, for the functions below that lay out a banner of several lines (#716). LineHeight is
+    one line of text; the message and the description share it, as they share the font. }
+  TTyAlertMetrics = record
+    PadLeft, PadTop, PadRight, PadBottom: Integer;
+    LineHeight: Integer;
+    IconSize, IconGap: Integer;
+    TextGap: Integer;
+    CloseGap, CloseSize: Integer;
+    ActionHeight, ActionGap: Integer;
   end;
 
 { The style VARIANT name an alert type resolves as — so a theme writes a `TyAlert.warning`
@@ -153,10 +172,10 @@ function TyAlertLayout(AClientWidth, AClientHeight: Integer;
   result back in as AClientHeight (same other arguments) and the text block lands exactly
   on the padding, with both slots unsquashed. Device px throughout; this is what AutoSize
   measures to.
-  It takes no WIDTH because the banner's height does not depend on one: neither line
-  wraps (both are single-line and ellipsised, like every other text in this library), so
-  a narrower banner shows less text at the same height rather than reflowing to a taller
-  block.
+  It takes no WIDTH because the height of such a banner does not depend on one: neither line
+  wraps (both are single-line and ellipsised), so a narrower banner shows less text at the
+  same height. The banner that does wrap, or whose actions stand under the text, is
+  TyAlertFlowHeight's.
   AActionHeight is the height of the action row, 0 (or the overload without it) when no
   action is visible. An action that fits beside the message line changes nothing; a taller
   one grows the banner to the smallest height at which TyAlertLayout draws it whole. That
@@ -168,6 +187,40 @@ function TyAlertPreferredHeight(AShowIcon, AHasDescription, AClosable: Boolean;
 function TyAlertPreferredHeight(AShowIcon, AHasDescription, AClosable: Boolean;
   APadTop, APadBottom, AMessageHeight, ADescriptionHeight, ATextGap,
   AIconSize, ACloseSize, AActionHeight: Integer): Integer; overload;
+
+{ #716: a banner whose text wraps, or whose actions stand under the text. The columns are
+  TyAlertLayout's -- the x at the end of the band, the actions before it (AActionsBelow =
+  False), the icon at the start, the text in between -- and these functions stack the lines:
+
+    TyAlertTextWidth  — the width of the text column, the one to wrap the text to. 0 when the
+                        slots and the actions leave none.
+    TyAlertFlowHeight — the height that shows AMessageLines and ADescriptionLines (0 = no
+                        description) and every action; what AutoSize measures to.
+    TyAlertFlowLayout — the rects. At TyAlertFlowHeight nothing is left out.
+
+  The icon and the x centre on the FIRST line of the message, and so does an action row beside
+  it: with one line and no action below, all of this is TyAlertLayout's geometry.
+
+  Under the text the actions run from the text column's start to the end of the band, in
+  order, an AActionGap apart; one that does not fit in what is left of a row opens the next.
+  Only an action wider than a whole row is cut (its caption ellipsises).
+
+  In a lower banner the lines use the padding first, as TyAlertLayout's do. In one too low for
+  all of it, whole lines are left out, never half ones, so that the actions stay: the
+  description goes from its last line up, then the message down to its first line. MessageRect
+  and DescriptionRect are as high as the lines that are left; a description that went
+  completely has an empty rect. When even that is too much, what lies past the bottom edge is
+  cut there, as an action beside the message is. }
+function TyAlertTextWidth(AClientWidth: Integer; const AMetrics: TTyAlertMetrics;
+  AShowIcon, AClosable: Boolean; const AActionWidths: array of Integer;
+  AActionsBelow: Boolean): Integer;
+function TyAlertFlowHeight(AClientWidth: Integer; const AMetrics: TTyAlertMetrics;
+  AShowIcon, AClosable: Boolean; AMessageLines, ADescriptionLines: Integer;
+  const AActionWidths: array of Integer; AActionsBelow: Boolean): Integer;
+function TyAlertFlowLayout(AClientWidth, AClientHeight: Integer;
+  const AMetrics: TTyAlertMetrics; AShowIcon, AClosable: Boolean;
+  AMessageLines, ADescriptionLines: Integer; const AActionWidths: array of Integer;
+  AActionsBelow: Boolean): TTyAlertLayout;
 
 type
   { One action of a banner: a command it offers beside its message ("Reload", "Keep
@@ -242,6 +295,8 @@ type
     FDescription: string;
     FShowIcon: Boolean;
     FClosable: Boolean;
+    FWordWrap: Boolean;
+    FActionsPosition: TTyAlertActionsPosition;
     FHoverClose: Boolean;     // pointer is precisely over the x
     FClosePressed: Boolean;   // this press STARTED on the x (suppresses the banner's Click)
     FOnClose: TTyAlertCloseEvent;
@@ -266,6 +321,8 @@ type
     procedure SetShowIcon(AValue: Boolean);
     procedure SetClosable(AValue: Boolean);
     procedure SetActions(AValue: TTyAlertActions);
+    procedure SetWordWrap(AValue: Boolean);
+    procedure SetActionsPosition(AValue: TTyAlertActionsPosition);
     { TTyGraphicControl has no ResolveFontSize helper (that lives on TTyCustomControl);
       mirror TTyLabel/TTyTag and resolve it locally. }
     function ResolveFontSize(const AStyle: TTyStyleSet): Integer;
@@ -276,11 +333,42 @@ type
       at — the rects fed to the geometry are the rects the paint fills. }
     function LineHeightWith(APainter: TTyPainter; const AStyle: TTyStyleSet): Integer;
     function LineHeightAtPPI(APPI: Integer; const AStyle: TTyStyleSet): Integer;
+    { The line box of the banner's own text: one line of its font, or with WordWrap the theme's
+      --line-height where that is set, as every text of several lines has it. The actions, and a
+      banner that does not wrap, keep to the font. }
+    function TextLineHeightWith(APainter: TTyPainter; const AStyle: TTyStyleSet): Integer;
+    { The themed measurements at APainter's scale. }
+    function MetricsWith(APainter: TTyPainter; const AStyle: TTyStyleSet): TTyAlertMetrics;
+    { One width per visible action, its padding included, in collection order. }
+    procedure ActionWidthsWith(APainter: TTyPainter; const AStyle: TTyStyleSet;
+      out AWidths: TIntegerDynArray);
+    { #716: whether the height depends on the width and on what the text says. False: the
+      banner of one line each, its actions beside the message, whose height does not. }
+    function Flows: Boolean;
+    { Whether the visible actions stand under the text in a banner AWidth wide. }
+    function ActionsBelowWith(APainter: TTyPainter; const AStyle: TTyStyleSet; AWidth: Integer;
+      const AMetrics: TTyAlertMetrics; const AWidths: array of Integer): Boolean;
+    { AText broken to AWidth as it is drawn, into ALines; one line when it does not wrap.
+      AWidth <= 0 is no text column: nothing to wrap to, so not a line per character. }
+    procedure SplitLines(APainter: TTyPainter; const AStyle: TTyStyleSet; const AText: string;
+      AWidth: Integer; ALines: TStrings);
+    { The lines the message and the description take in a text column AWidth wide. }
+    procedure CountLines(APainter: TTyPainter; const AStyle: TTyStyleSet; AWidth: Integer;
+      out AMessageLines, ADescriptionLines: Integer);
+    { The height the content needs in a banner AWidth wide. }
+    function FlowHeightWith(APainter: TTyPainter; const AStyle: TTyStyleSet;
+      AWidth: Integer): Integer;
+    { AMore: something after AText was left out, so the last line shown ends in '...' too. }
+    procedure DrawLines(APainter: TTyPainter; const AStyle: TTyStyleSet; const ARect: TRect;
+      const AText: string; AMore: Boolean);
     function LayoutWith(APainter: TTyPainter; const AStyle: TTyStyleSet;
       AWidth, AHeight: Integer): TTyAlertLayout;
     function PtOnClose(X, Y: Integer): Boolean;
     { AutoSize re-fit + repaint, for every change that can move the measured height. }
     procedure Refit;
+    { A theme switch reaches the banner as a bare repaint. One whose lines depend on the
+      theme's font must be measured again then (FFitsToStyle, #114). }
+    procedure FlowChanged;
     { The collection changed: an action was added, removed, moved or edited. }
     procedure ActionsChanged;
     function HasVisibleActions: Boolean;
@@ -352,6 +440,10 @@ type
     procedure MouseLeave; override;
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
+    { With AutoSize a banner that wraps is as high as its width makes it: re-fit when the
+      width changes. Only then, so that the pass which sets the height ends it (TTyLabel's
+      WordWrap does the same). }
+    procedure DoSetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -379,8 +471,9 @@ type
     function ActionRect(AIndex: Integer): TRect;
     { The commands the banner offers, drawn as a row of text buttons at its trailing end,
       before the close glyph, each as wide as its caption; the message and the description
-      get what is left. The banner takes no focus, so the actions have no keyboard path of
-      their own: give the same commands a shortcut or a menu item in the application. }
+      get what is left. ActionsPosition puts them under the text instead. The banner takes no
+      focus, so the actions have no keyboard path of their own: give the same commands a
+      shortcut or a menu item in the application. }
     property Actions: TTyAlertActions read FActions write SetActions;
     { A click on an action. It is not the banner's OnClick and it does not close the
       banner; a handler that wants it gone hides it (or calls Close). }
@@ -391,11 +484,12 @@ type
       differently. }
     property AlertType: TTyAlertType read FAlertType write SetAlertType default atInfo;
     { The headline. Drawn with the resolved TyAlert style (NOT the LCL Font.*), left
-      aligned, ellipsised when it does not fit, and never wrapped. No mnemonic parsing —
-      a banner activates nothing, so an '&' is literal text. }
+      aligned, one line that is ellipsised when it does not fit (WordWrap breaks it into
+      several). No mnemonic parsing — a banner activates nothing, so an '&' is literal text. }
     property Message: TCaption read FMessage write SetMessage;
-    { The optional second line. Setting it switches the banner to the taller two-line
-      form; clearing it goes back to one line. Same drawing rules as Message. }
+    { The optional second line, or with WordWrap the lines under the message. Setting it
+      switches the banner to the taller form; clearing it goes back to the message alone.
+      Same drawing rules as Message. }
     property Description: TCaption read FDescription write SetDescription;
     { Draw the type's status glyph in a slot at the left. On by default: the icon is what
       makes an alert readable at a glance, and it is the one thing AlertType exists for
@@ -404,6 +498,17 @@ type
     { Shows the close (x) glyph and makes it live. Clicking it runs Close (OnClose, then
       hide unless vetoed); the banner's own OnClick never fires for that gesture. }
     property Closable: Boolean read FClosable write SetClosable default False;
+    { #716: the message and the description take as many lines as their width asks for,
+      broken at spaces and between CJK characters, and at the line breaks they contain. With
+      AutoSize the banner is as high as that needs and follows its own width; without, the
+      lines there is no room for are left out and the last one shown ends in '...'. The lines
+      are as far apart as the theme's --line-height says. }
+    property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
+    { #716: where the actions stand: beside the message (aapBeside), in rows under the text
+      (aapBelow), or beside it only while the whole message fits in one line there
+      (aapAuto). }
+    property ActionsPosition: TTyAlertActionsPosition read FActionsPosition
+      write SetActionsPosition default aapBeside;
     property OnClose: TTyAlertCloseEvent read FOnClose write FOnClose;
   end;
 
@@ -428,9 +533,10 @@ type
     property OnContextPopup;
     property OnResize;
     property OnChangeBounds;
-    { With AutoSize the banner's HEIGHT hugs its content (padding + one or two lines, at
-      least as tall as its slots). The WIDTH is left alone — a banner spans its host via
-      Align/Anchors, and re-fitting it to its text would fight that layout. }
+    { With AutoSize the banner's HEIGHT hugs its content (padding, the lines of its text, the
+      actions under it; at least as tall as its slots). The WIDTH is left alone — a banner
+      spans its host via Align/Anchors, and re-fitting it to its text would fight that
+      layout. }
     property AutoSize;
     property DragMode;
     property DragKind;
@@ -462,6 +568,8 @@ type
     property Description;
     property ShowIcon;
     property Closable;
+    property WordWrap;
+    property ActionsPosition;
     property Actions;
     property OnClose;
     property OnAction;
@@ -470,6 +578,12 @@ type
   end;
 
 implementation
+
+uses
+  Math;
+
+type
+  TTyAlertRects = array of TRect;
 
 { --- pure rules / geometry ---------------------------------------------------- }
 
@@ -520,6 +634,26 @@ begin
   if availH < 0 then availH := 0;
   Result := APadTop + (availH - ABlockHeight) div 2;
   if Result < 0 then Result := 0;
+end;
+
+{ AHeight, grown a pixel at a time to the first height at which the row of actions, AActionHeight
+  high, is whole inside the banner. Asked of the layout's own arithmetic rather than solved for:
+  the row centres on the message's first line (AFirstLine high), the line starts a block
+  centred between two paddings, and each step rounds. Every two pixels of height move the row
+  one down, so both edges clear within about twice the row's height. }
+function AlertClearRow(AHeight, APadTop, APadBottom, ABlockHeight, AFirstLine,
+  AActionHeight: Integer): Integer;
+var
+  rowT: Integer;
+begin
+  Result := AHeight;
+  if AActionHeight <= 0 then Exit;
+  repeat
+    rowT := AlertBlockTop(Result, APadTop, APadBottom, ABlockHeight) + AFirstLine div 2
+      - AActionHeight div 2;
+    if (rowT >= 0) and (rowT + AActionHeight <= Result) then Break;
+    Inc(Result);
+  until False;
 end;
 
 { The rect ALayout holds for the AOrdinal-th VISIBLE action; empty when it holds none. The
@@ -669,7 +803,7 @@ function TyAlertPreferredHeight(AShowIcon, AHasDescription, AClosable: Boolean;
   APadTop, APadBottom, AMessageHeight, ADescriptionHeight, ATextGap,
   AIconSize, ACloseSize, AActionHeight: Integer): Integer;
 var
-  blockH, rowT: Integer;
+  blockH: Integer;
 begin
   if APadTop < 0 then APadTop := 0;
   if APadBottom < 0 then APadBottom := 0;
@@ -685,18 +819,191 @@ begin
   if AShowIcon and (AIconSize > Result) then Result := AIconSize;
   if AClosable and (ACloseSize > Result) then Result := ACloseSize;
   if Result < 1 then Result := 1;
-  if AActionHeight <= 0 then Exit;
-  // The action row: grow, a pixel at a time, to the first height at which TyAlertLayout
-  // has the whole row inside the banner. Asked of the layout's own arithmetic rather than
-  // solved for: the row centres on the message line, the line on a block centred between
-  // two paddings, and each step rounds. Every two pixels of height move the row one down,
-  // so both edges clear within about twice the row's height.
-  repeat
-    rowT := AlertBlockTop(Result, APadTop, APadBottom, blockH) + AMessageHeight div 2
-      - AActionHeight div 2;
-    if (rowT >= 0) and (rowT + AActionHeight <= Result) then Break;
-    Inc(Result);
-  until False;
+  Result := AlertClearRow(Result, APadTop, APadBottom, blockH, AMessageHeight, AActionHeight);
+end;
+
+{ --- text of several lines, actions under it (#716) ---------------------------- }
+
+{ AMetrics with nothing negative in it, so the arithmetic can be read straight. }
+function AlertMetricsClamped(const AMetrics: TTyAlertMetrics): TTyAlertMetrics;
+begin
+  Result.PadLeft := Max(0, AMetrics.PadLeft);
+  Result.PadTop := Max(0, AMetrics.PadTop);
+  Result.PadRight := Max(0, AMetrics.PadRight);
+  Result.PadBottom := Max(0, AMetrics.PadBottom);
+  Result.LineHeight := Max(1, AMetrics.LineHeight);
+  Result.IconSize := Max(0, AMetrics.IconSize);
+  Result.IconGap := Max(0, AMetrics.IconGap);
+  Result.TextGap := Max(0, AMetrics.TextGap);
+  Result.CloseGap := Max(0, AMetrics.CloseGap);
+  Result.CloseSize := Max(0, AMetrics.CloseSize);
+  Result.ActionHeight := Max(0, AMetrics.ActionHeight);
+  Result.ActionGap := Max(0, AMetrics.ActionGap);
+end;
+
+{ The columns: TyAlertLayout's own, asked of a banner high enough for every slot. Only Left
+  and Right of the rects mean anything; the text column is MessageRect's. Actions below take
+  no part in it. }
+function AlertColumns(AClientWidth: Integer; const M: TTyAlertMetrics;
+  AShowIcon, AClosable: Boolean; const AActionWidths: array of Integer;
+  AActionsBelow: Boolean): TTyAlertLayout;
+const
+  CHigh = 1 shl 20;
+begin
+  if AActionsBelow then
+    Result := TyAlertLayout(AClientWidth, CHigh, AShowIcon, False, AClosable,
+      M.PadLeft, 0, M.PadRight, 0, M.LineHeight, 0, M.IconSize, M.IconGap, 0,
+      M.CloseGap, M.CloseSize)
+  else
+    Result := TyAlertLayout(AClientWidth, CHigh, AShowIcon, False, AClosable,
+      M.PadLeft, 0, M.PadRight, 0, M.LineHeight, 0, M.IconSize, M.IconGap, 0,
+      M.CloseGap, M.CloseSize, AActionWidths, M.ActionHeight, M.ActionGap);
+end;
+
+{ The actions under the text: ARects gets each one's Left and Right, and the number of its row
+  as its Top. Returns the number of rows. }
+function AlertActionRows(AClientWidth: Integer; const M: TTyAlertMetrics;
+  const AColumns: TTyAlertLayout; const AActionWidths: array of Integer;
+  out ARects: TTyAlertRects): Integer;
+var
+  bandL, bandR, i, row, x, w: Integer;
+begin
+  Result := 0;
+  ARects := nil;
+  SetLength(ARects, Length(AActionWidths));
+  for i := 0 to High(ARects) do ARects[i] := Rect(0, 0, 0, 0);
+  bandL := M.PadLeft;
+  bandR := AClientWidth - M.PadRight;
+  if (bandR <= bandL) or (M.ActionHeight <= 0) or (Length(AActionWidths) = 0) then Exit;
+  // Under the text, so they start where it starts; without a text column, at the band's edge.
+  if AColumns.MessageRect.Right > AColumns.MessageRect.Left then
+    bandL := AColumns.MessageRect.Left;
+  row := 0;
+  x := bandL;
+  for i := 0 to High(AActionWidths) do
+  begin
+    w := Max(0, AActionWidths[i]);
+    if (x > bandL) and (x + w > bandR) then
+    begin
+      Inc(row);
+      x := bandL;
+    end;
+    ARects[i] := Rect(x, row, Min(x + w, bandR), row);
+    Inc(x, w + M.ActionGap);
+  end;
+  Result := row + 1;
+end;
+
+{ The height of the lines and of the action rows under them. }
+function AlertFlowBlock(const M: TTyAlertMetrics;
+  AMessageLines, ADescriptionLines, ARows: Integer): Integer;
+begin
+  Result := AMessageLines * M.LineHeight;
+  if ADescriptionLines > 0 then
+    Inc(Result, M.TextGap + ADescriptionLines * M.LineHeight);
+  Inc(Result, ARows * (M.ActionGap + M.ActionHeight));
+end;
+
+function TyAlertTextWidth(AClientWidth: Integer; const AMetrics: TTyAlertMetrics;
+  AShowIcon, AClosable: Boolean; const AActionWidths: array of Integer;
+  AActionsBelow: Boolean): Integer;
+begin
+  with AlertColumns(AClientWidth, AlertMetricsClamped(AMetrics), AShowIcon, AClosable,
+    AActionWidths, AActionsBelow).MessageRect do
+    Result := Right - Left;
+end;
+
+function TyAlertFlowHeight(AClientWidth: Integer; const AMetrics: TTyAlertMetrics;
+  AShowIcon, AClosable: Boolean; AMessageLines, ADescriptionLines: Integer;
+  const AActionWidths: array of Integer; AActionsBelow: Boolean): Integer;
+var
+  M: TTyAlertMetrics;
+  rects: TTyAlertRects;
+  rows, blockH: Integer;
+begin
+  M := AlertMetricsClamped(AMetrics);
+  rows := 0;
+  if AActionsBelow then
+    rows := AlertActionRows(AClientWidth, M,
+      AlertColumns(AClientWidth, M, AShowIcon, AClosable, AActionWidths, True),
+      AActionWidths, rects);
+  blockH := AlertFlowBlock(M, Max(1, AMessageLines), ADescriptionLines, rows);
+  Result := M.PadTop + blockH + M.PadBottom;
+  // The bare slots, as TyAlertPreferredHeight clears them.
+  if AShowIcon and (M.IconSize > Result) then Result := M.IconSize;
+  if AClosable and (M.CloseSize > Result) then Result := M.CloseSize;
+  if not AActionsBelow and (Length(AActionWidths) > 0) then
+    Result := AlertClearRow(Result, M.PadTop, M.PadBottom, blockH, M.LineHeight,
+      M.ActionHeight);
+end;
+
+function TyAlertFlowLayout(AClientWidth, AClientHeight: Integer;
+  const AMetrics: TTyAlertMetrics; AShowIcon, AClosable: Boolean;
+  AMessageLines, ADescriptionLines: Integer; const AActionWidths: array of Integer;
+  AActionsBelow: Boolean): TTyAlertLayout;
+var
+  M: TTyAlertMetrics;
+  cols: TTyAlertLayout;
+  rects: TTyAlertRects;
+  rows, blockH, blockT, centreY, textB, i, t, b: Integer;
+
+  { ACol's Left and Right with a slot ASize high centred on the message's first line. }
+  function Slot(const ACol: TRect; ASize: Integer): TRect;
+  begin
+    Result := Rect(0, 0, 0, 0);
+    if (ACol.Right > ACol.Left) and AlertSlotBand(centreY, ASize, AClientHeight, t, b) then
+      Result := Rect(ACol.Left, t, ACol.Right, b);
+  end;
+
+begin
+  M := AlertMetricsClamped(AMetrics);
+  // Every rect empty, one per action.
+  Result := TyAlertLayout(0, 0, False, False, False, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    AActionWidths, 0, 0);
+  if (AClientWidth <= 0) or (AClientHeight <= 0) then Exit;
+  cols := AlertColumns(AClientWidth, M, AShowIcon, AClosable, AActionWidths, AActionsBelow);
+  rects := nil;
+  rows := 0;
+  if AActionsBelow then
+    rows := AlertActionRows(AClientWidth, M, cols, AActionWidths, rects);
+
+  // --- the lines there is room for ---------------------------------------------
+  AMessageLines := Max(1, AMessageLines);
+  ADescriptionLines := Max(0, ADescriptionLines);
+  while (ADescriptionLines > 0)
+    and (AlertFlowBlock(M, AMessageLines, ADescriptionLines, rows) > AClientHeight) do
+    Dec(ADescriptionLines);
+  while (AMessageLines > 1)
+    and (AlertFlowBlock(M, AMessageLines, ADescriptionLines, rows) > AClientHeight) do
+    Dec(AMessageLines);
+
+  // --- from the top down --------------------------------------------------------
+  blockH := AlertFlowBlock(M, AMessageLines, ADescriptionLines, rows);
+  blockT := AlertBlockTop(AClientHeight, M.PadTop, M.PadBottom, blockH);
+  // Centred between uneven paddings it can lie past the bottom edge although there is room.
+  if blockT + blockH > AClientHeight then blockT := Max(0, AClientHeight - blockH);
+  centreY := blockT + M.LineHeight div 2;
+  Result.IconRect := Slot(cols.IconRect, M.IconSize);
+  Result.CloseRect := Slot(cols.CloseRect, M.CloseSize);
+  textB := blockT + AlertFlowBlock(M, AMessageLines, ADescriptionLines, 0);
+  if cols.MessageRect.Right > cols.MessageRect.Left then
+  begin
+    Result.MessageRect := Rect(cols.MessageRect.Left, blockT, cols.MessageRect.Right,
+      blockT + AMessageLines * M.LineHeight);
+    if ADescriptionLines > 0 then
+      Result.DescriptionRect := Rect(cols.MessageRect.Left,
+        textB - ADescriptionLines * M.LineHeight, cols.MessageRect.Right, textB);
+  end;
+  for i := 0 to High(Result.ActionRects) do
+    if not AActionsBelow then
+      Result.ActionRects[i] := Slot(cols.ActionRects[i], M.ActionHeight)
+    else if rects[i].Right > rects[i].Left then
+    begin
+      t := textB + M.ActionGap + rects[i].Top * (M.ActionHeight + M.ActionGap);
+      b := Min(t + M.ActionHeight, AClientHeight);
+      if b > t then
+        Result.ActionRects[i] := Rect(rects[i].Left, t, rects[i].Right, b);
+    end;
 end;
 
 { --- TTyAlertAction / TTyAlertActions ----------------------------------------- }
@@ -895,9 +1202,13 @@ procedure TTyCustomAlert.SetMessage(const AValue: TCaption);
 begin
   if FMessage = AValue then Exit;
   FMessage := AValue;
-  // Height comes from a reference glyph, not from this text, and the width is never
-  // measured — so new headline text is a pure repaint.
-  Invalidate;
+  // One line's height comes from a reference glyph, not from this text, and the width is
+  // never measured — so new headline text is a pure repaint, unless it decides how many
+  // lines there are or where the actions stand.
+  if Flows then
+    Refit
+  else
+    Invalidate;
 end;
 
 procedure TTyCustomAlert.SetDescription(const AValue: TCaption);
@@ -932,6 +1243,26 @@ end;
 procedure TTyCustomAlert.SetActions(AValue: TTyAlertActions);
 begin
   FActions.Assign(AValue);
+end;
+
+procedure TTyCustomAlert.FlowChanged;
+begin
+  FFitsToStyle := FWordWrap or (FActionsPosition <> aapBeside);
+  Refit;
+end;
+
+procedure TTyCustomAlert.SetWordWrap(AValue: Boolean);
+begin
+  if FWordWrap = AValue then Exit;
+  FWordWrap := AValue;
+  FlowChanged;
+end;
+
+procedure TTyCustomAlert.SetActionsPosition(AValue: TTyAlertActionsPosition);
+begin
+  if FActionsPosition = AValue then Exit;
+  FActionsPosition := AValue;
+  FlowChanged;
 end;
 
 procedure TTyCustomAlert.ActionsChanged;
@@ -991,48 +1322,159 @@ begin
   end;
 end;
 
+function TTyCustomAlert.TextLineHeightWith(APainter: TTyPainter;
+  const AStyle: TTyStyleSet): Integer;
+begin
+  Result := 0;
+  if FWordWrap then Result := APainter.Scale(TyLineHeight(ActiveController));
+  if Result <= 0 then Result := LineHeightWith(APainter, AStyle);
+end;
+
+function TTyCustomAlert.MetricsWith(APainter: TTyPainter;
+  const AStyle: TTyStyleSet): TTyAlertMetrics;
+begin
+  // APainter.Scale is the same logical->device conversion the painter applies to every
+  // themed value it draws, so the rects the hit-test measures are the rects the paint drew.
+  Result.PadLeft := APainter.Scale(AStyle.Padding.Left);
+  Result.PadTop := APainter.Scale(AStyle.Padding.Top);
+  Result.PadRight := APainter.Scale(AStyle.Padding.Right);
+  Result.PadBottom := APainter.Scale(AStyle.Padding.Bottom);
+  Result.LineHeight := TextLineHeightWith(APainter, AStyle);
+  Result.IconSize := APainter.Scale(ActiveController.Metric(TyAlertIconSizeVar, TyAlertIconSize));
+  Result.IconGap := APainter.Scale(ActiveController.Metric(TyAlertIconGapVar, TyAlertIconGap));
+  Result.TextGap := APainter.Scale(ActiveController.Metric(TyAlertTextGapVar, TyAlertTextGap));
+  Result.CloseGap := APainter.Scale(ActiveController.Metric(TyAlertCloseGapVar, TyAlertCloseGap));
+  Result.CloseSize := APainter.Scale(ActiveController.Metric(TyAlertCloseSizeVar,
+    TyAlertCloseSize));
+  // 0 without a visible action.
+  Result.ActionHeight := RowHeightWith(APainter, AStyle);
+  // StyleMetric: a banner can set the gap for itself in its StyleOverride.
+  Result.ActionGap := APainter.Scale(StyleMetric(TyAlertActionGapVar, TyAlertActionGap));
+end;
+
+procedure TTyCustomAlert.ActionWidthsWith(APainter: TTyPainter; const AStyle: TTyStyleSet;
+  out AWidths: TIntegerDynArray);
+var
+  i, n: Integer;
+  rest: TTyStyleSet;
+begin
+  AWidths := nil;
+  // Measured at REST, whatever state each action is in: the row must not shift as the
+  // pointer crosses it or a button goes down. Each action in its OWN resting style (#617):
+  // a class with a larger font or padding gets the width it draws with.
+  SetLength(AWidths, FActions.Count);
+  n := 0;
+  for i := 0 to FActions.Count - 1 do
+    if FActions[i].Visible then
+    begin
+      rest := ActionStyle(FActions[i], AStyle, [tysNormal]);
+      AWidths[n] := ActionContentWidth(APainter, FActions[i], rest)
+        + APainter.Scale(rest.Padding.Left) + APainter.Scale(rest.Padding.Right);
+      Inc(n);
+    end;
+  SetLength(AWidths, n);
+end;
+
+function TTyCustomAlert.Flows: Boolean;
+begin
+  Result := FWordWrap or ((FActionsPosition <> aapBeside) and HasVisibleActions);
+end;
+
+function TTyCustomAlert.ActionsBelowWith(APainter: TTyPainter; const AStyle: TTyStyleSet;
+  AWidth: Integer; const AMetrics: TTyAlertMetrics; const AWidths: array of Integer): Boolean;
+var
+  have, need, h, fs: Integer;
+  title: string;
+begin
+  Result := False;
+  if (FActionsPosition = aapBeside) or (Length(AWidths) = 0) then Exit;
+  if FActionsPosition = aapBelow then Exit(True);
+  // A title of several lines fits in one nowhere; a break at its end starts no line.
+  title := TrimRight(FMessage);
+  if (Pos(#10, title) > 0) or (Pos(#13, title) > 0) then Exit(True);
+  have := TyAlertTextWidth(AWidth, AMetrics, FShowIcon, FClosable, AWidths, False);
+  if have <= 0 then Exit(True);
+  // Both measures, the larger counting: wrapping asks the one, the ellipsis the other.
+  fs := ResolveFontSize(AStyle);
+  TyMeasureTextBlock(title, AStyle.FontName, fs, AStyle.FontWeight, APainter.PPI, 0, 0,
+    need, h);
+  need := Max(need, TyMeasureRenderedTextWidth(title, AStyle.FontName, fs,
+    AStyle.FontWeight, APainter.PPI));
+  Result := need > have;
+end;
+
+procedure TTyCustomAlert.SplitLines(APainter: TTyPainter; const AStyle: TTyStyleSet;
+  const AText: string; AWidth: Integer; ALines: TStrings);
+begin
+  if FWordWrap then
+    TySplitTextLines(TyWrapTextToWidth(AText, AStyle.FontName, ResolveFontSize(AStyle),
+      AStyle.FontWeight, APainter.PPI, AWidth), ALines)
+  else
+  begin
+    ALines.Clear;
+    ALines.Add(AText);
+  end;
+end;
+
+procedure TTyCustomAlert.CountLines(APainter: TTyPainter; const AStyle: TTyStyleSet;
+  AWidth: Integer; out AMessageLines, ADescriptionLines: Integer);
+var
+  lines: TStringList;
+begin
+  ADescriptionLines := 0;
+  lines := TStringList.Create;
+  try
+    SplitLines(APainter, AStyle, FMessage, AWidth, lines);
+    AMessageLines := lines.Count;
+    if HasDescription then
+    begin
+      SplitLines(APainter, AStyle, FDescription, AWidth, lines);
+      ADescriptionLines := lines.Count;
+    end;
+  finally
+    lines.Free;
+  end;
+end;
+
+function TTyCustomAlert.FlowHeightWith(APainter: TTyPainter; const AStyle: TTyStyleSet;
+  AWidth: Integer): Integer;
+var
+  M: TTyAlertMetrics;
+  widths: TIntegerDynArray;
+  below: Boolean;
+  msg, desc: Integer;
+begin
+  M := MetricsWith(APainter, AStyle);
+  ActionWidthsWith(APainter, AStyle, widths);
+  below := ActionsBelowWith(APainter, AStyle, AWidth, M, widths);
+  CountLines(APainter, AStyle,
+    TyAlertTextWidth(AWidth, M, FShowIcon, FClosable, widths, below), msg, desc);
+  Result := TyAlertFlowHeight(AWidth, M, FShowIcon, FClosable, msg, desc, widths, below);
+end;
+
 function TTyCustomAlert.LayoutWith(APainter: TTyPainter; const AStyle: TTyStyleSet;
   AWidth, AHeight: Integer): TTyAlertLayout;
 var
-  lineH, actionH, i, n: Integer;
-  rest: TTyStyleSet;
-  widths: array of Integer;
+  i, msg, desc: Integer;
+  M: TTyAlertMetrics;
+  widths: TIntegerDynArray;
+  below: Boolean;
 begin
-  lineH := LineHeightWith(APainter, AStyle);
-  widths := nil;
-  actionH := 0;
-  if HasVisibleActions then
+  M := MetricsWith(APainter, AStyle);
+  ActionWidthsWith(APainter, AStyle, widths);
+  below := ActionsBelowWith(APainter, AStyle, AWidth, M, widths);
+  if FWordWrap or below then
   begin
-    // Measured at REST, whatever state each action is in: the row must not shift as the
-    // pointer crosses it or a button goes down. Each action in its OWN resting style (#617):
-    // a class with a larger font or padding gets the width it draws with.
-    actionH := RowHeightWith(APainter, AStyle);
-    SetLength(widths, FActions.Count);
-    n := 0;
-    for i := 0 to FActions.Count - 1 do
-      if FActions[i].Visible then
-      begin
-        rest := ActionStyle(FActions[i], AStyle, [tysNormal]);
-        widths[n] := ActionContentWidth(APainter, FActions[i], rest)
-          + APainter.Scale(rest.Padding.Left) + APainter.Scale(rest.Padding.Right);
-        Inc(n);
-      end;
-    SetLength(widths, n);
-  end;
-  // APainter.Scale is the same logical->device conversion the painter applies to every
-  // themed value it draws, so the rects the hit-test measures are the rects the paint drew.
-  Result := TyAlertLayout(AWidth, AHeight, FShowIcon, HasDescription, FClosable,
-    APainter.Scale(AStyle.Padding.Left), APainter.Scale(AStyle.Padding.Top),
-    APainter.Scale(AStyle.Padding.Right), APainter.Scale(AStyle.Padding.Bottom),
-    lineH, lineH,
-    APainter.Scale(ActiveController.Metric(TyAlertIconSizeVar, TyAlertIconSize)),
-    APainter.Scale(ActiveController.Metric(TyAlertIconGapVar, TyAlertIconGap)),
-    APainter.Scale(ActiveController.Metric(TyAlertTextGapVar, TyAlertTextGap)),
-    APainter.Scale(ActiveController.Metric(TyAlertCloseGapVar, TyAlertCloseGap)),
-    APainter.Scale(ActiveController.Metric(TyAlertCloseSizeVar, TyAlertCloseSize)),
-    widths, actionH,
-    // StyleMetric: a banner can set the gap for itself in its StyleOverride.
-    APainter.Scale(StyleMetric(TyAlertActionGapVar, TyAlertActionGap)));
+    CountLines(APainter, AStyle,
+      TyAlertTextWidth(AWidth, M, FShowIcon, FClosable, widths, below), msg, desc);
+    Result := TyAlertFlowLayout(AWidth, AHeight, M, FShowIcon, FClosable, msg, desc, widths,
+      below);
+  end
+  else
+    Result := TyAlertLayout(AWidth, AHeight, FShowIcon, HasDescription, FClosable,
+      M.PadLeft, M.PadTop, M.PadRight, M.PadBottom, M.LineHeight, M.LineHeight,
+      M.IconSize, M.IconGap, M.TextGap, M.CloseGap, M.CloseSize,
+      widths, M.ActionHeight, M.ActionGap);
   { #153: mirrored, the glyph, the text, the actions and the close button change sides; the
     painter is armed in RenderTo, so the text's alignment follows }
   if IsRightToLeft then
@@ -1083,15 +1525,43 @@ begin
     and (Y >= R.Top) and (Y < R.Bottom);
 end;
 
+procedure TTyCustomAlert.DoSetBounds(ALeft, ATop, AWidth, AHeight: Integer);
+var
+  widthChanged: Boolean;
+begin
+  widthChanged := AWidth <> Width;
+  inherited DoSetBounds(ALeft, ATop, AWidth, AHeight);
+  if widthChanged and AutoSize and Flows then
+  begin
+    InvalidatePreferredSize;
+    AdjustSize;
+  end;
+end;
+
 procedure TTyCustomAlert.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
   WithThemeSpace: Boolean);
 var
   S: TTyStyleSet;
   ppi, lineH, actionH: Integer;
+  P: TTyPainter;
 begin
   ppi := Font.PixelsPerInch;
   if ppi <= 0 then ppi := 96;
   S := AlertStyle;
+  if Flows then
+  begin
+    // The height this width needs, measured as LayoutWith lays it out.
+    P := TTyPainter.Create;
+    try
+      P.BeginPaint(nil, Rect(0, 0, 1, 1), ppi);
+      PreferredWidth := 0;
+      PreferredHeight := FlowHeightWith(P, S, Width);
+      P.EndPaint;
+    finally
+      P.Free;
+    end;
+    Exit;
+  end;
   lineH := LineHeightAtPPI(ppi, S);
   // The action row as LayoutWith measures it; no visible action, no row.
   actionH := RowHeightAtPPI(ppi, S);
@@ -1312,7 +1782,7 @@ var
   info: PHintInfo;
   lay: TTyAlertLayout;
   i, n, lo, hi: Integer;
-  r: TRect;
+  r, zone: TRect;
   p: TPoint;
   any: Boolean;
 begin
@@ -1331,6 +1801,33 @@ begin
   end;
   lay := LayoutFor(ClientWidth, ClientHeight, Font.PixelsPerInch);
   p := info^.CursorPos;
+  if Flows then
+  begin
+    // The actions may stand in several rows: the stretch around the pointer that reaches into
+    // none of the others, so that arriving at one asks again.
+    zone := Rect(0, 0, ClientWidth, ClientHeight);
+    n := 0;
+    for i := 0 to FActions.Count - 1 do
+    begin
+      if not FActions[i].Visible then Continue;
+      r := AlertVisibleActionRect(lay, n);
+      Inc(n);
+      if r.Right <= r.Left then Continue;
+      if PtInRect(r, p) then
+      begin
+        if FActions[i].Hint <> '' then info^.HintStr := FActions[i].Hint;
+        zone := r;
+        Break;
+      end;
+      if p.Y < r.Top then zone.Bottom := Min(zone.Bottom, r.Top)
+      else if p.Y >= r.Bottom then zone.Top := Max(zone.Top, r.Bottom)
+      else if p.X < r.Left then zone.Right := Min(zone.Right, r.Left)
+      else zone.Left := Max(zone.Left, r.Right);
+    end;
+    info^.CursorRect := zone;
+    inherited;
+    Exit;
+  end;
   lo := 0;
   hi := ClientWidth;
   n := 0;
@@ -1485,6 +1982,41 @@ end;
 
 { --- painting ----------------------------------------------------------------- }
 
+procedure TTyCustomAlert.DrawLines(APainter: TTyPainter; const AStyle: TTyStyleSet;
+  const ARect: TRect; const AText: string; AMore: Boolean);
+var
+  lines: TStringList;
+  i, lineH, shown: Integer;
+  cut: Boolean;
+  t: string;
+begin
+  if ARect.Right <= ARect.Left then Exit;
+  lines := TStringList.Create;
+  try
+    // The same text at the same width as CountLines asked about, so the same lines.
+    SplitLines(APainter, AStyle, AText, ARect.Right - ARect.Left, lines);
+    lineH := TextLineHeightWith(APainter, AStyle);
+    // The layout made the rect a whole number of lines high.
+    shown := (ARect.Bottom - ARect.Top) div lineH;
+    if shown < lines.Count then
+      AMore := True
+    else
+      shown := lines.Count;
+    for i := 0 to shown - 1 do
+    begin
+      // The last line there was room for says that there is more.
+      cut := AMore and (i = shown - 1);
+      t := lines[i];
+      if cut then t := t + '...';
+      APainter.DrawText(Rect(ARect.Left, ARect.Top + i * lineH, ARect.Right,
+        ARect.Top + (i + 1) * lineH), t, AStyle.FontName, ResolveFontSize(AStyle),
+        AStyle.FontWeight, AStyle.TextColor, taLeftJustify, tlCenter, cut);
+    end;
+  finally
+    lines.Free;
+  end;
+end;
+
 procedure TTyCustomAlert.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
@@ -1494,6 +2026,7 @@ var
   fs, i, n: Integer;
   closeStates: TTyStateSet;
   glyphColor: TTyColor;
+  lost: Boolean;
 begin
   P := TTyPainter.Create;
   try
@@ -1524,14 +2057,24 @@ begin
     if Lay.IconRect.Right > Lay.IconRect.Left then
       TyDrawGlyph(P, ActiveController, Lay.IconRect, TyAlertGlyph(FAlertType), S.TextColor, 1);
 
-    // Left-aligned + ellipsised: a banner narrower than its headline shows 'Connect…',
-    // not a glyph sheared at the clip edge. No mnemonic parsing (see the property).
-    if Lay.MessageRect.Right > Lay.MessageRect.Left then
-      P.DrawText(Lay.MessageRect, FMessage, S.FontName, fs, S.FontWeight, S.TextColor,
-        taLeftJustify, tlCenter, True);
-    if Lay.DescriptionRect.Right > Lay.DescriptionRect.Left then
-      P.DrawText(Lay.DescriptionRect, FDescription, S.FontName, fs, S.FontWeight,
-        S.TextColor, taLeftJustify, tlCenter, True);
+    // A description that found no room at all: the message has to say so.
+    lost := HasDescription and (Lay.DescriptionRect.Right <= Lay.DescriptionRect.Left);
+    if FWordWrap or lost then
+    begin
+      DrawLines(P, S, Lay.MessageRect, FMessage, lost);
+      DrawLines(P, S, Lay.DescriptionRect, FDescription, False);
+    end
+    else
+    begin
+      // Left-aligned + ellipsised: a banner narrower than its headline shows 'Connect…',
+      // not a glyph sheared at the clip edge. No mnemonic parsing (see the property).
+      if Lay.MessageRect.Right > Lay.MessageRect.Left then
+        P.DrawText(Lay.MessageRect, FMessage, S.FontName, fs, S.FontWeight, S.TextColor,
+          taLeftJustify, tlCenter, True);
+      if Lay.DescriptionRect.Right > Lay.DescriptionRect.Left then
+        P.DrawText(Lay.DescriptionRect, FDescription, S.FontName, fs, S.FontWeight,
+          S.TextColor, taLeftJustify, tlCenter, True);
+    end;
 
     if Length(Lay.ActionRects) > 0 then
     begin
