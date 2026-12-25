@@ -794,7 +794,9 @@ begin
         than keep naming a freed node's path. }
       refound := FindNode(keptFocus);
       if refound <> nil then
-        FocusedNode := refound
+        { #724: a folder that opens is no reason to release those selected elsewhere, with
+          toMultiSelect; without, this is FocusedNode := refound }
+        FocusBesideOthers(refound)
       else
       begin
         FSelectedPath := '';

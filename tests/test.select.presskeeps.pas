@@ -1558,7 +1558,8 @@ end;
 procedure TTreePressKeepsTest.ANodeSelectedFromCodeInBetweenStays;
 begin
   PressInsideSelection;
-  FTree.NodeSelected[FN[5]] := True;   // takes the place of the first node that was selected
+  FTree.InternalSetSelected(FN[1], False);   // one of them for another
+  FTree.InternalSetSelected(FN[5], True);
   AssertEquals('setup: three nodes are selected still, and not the same three', '2,3,5', Sel);
   Release(FN[2]);
   AssertEquals('the release keeps what the code selected', '2,3,5', Sel);

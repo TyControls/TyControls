@@ -493,6 +493,7 @@ type
     FOnSelectionChanged: TNotifyEvent;
     { A3: multi-select count + range anchor }
     FSelectionCount: Integer;
+    FSelectionWalks: Cardinal;   { #724: see SelectionWalks }
     FRangeAnchor:    PTyTreeNode;
     FSyncingItems:   Boolean;   { #141: the items are being put in the nodes' order -- no rebuild }
     { C3: paint-related fields }
@@ -749,6 +750,8 @@ type
     procedure ClearAllSelectedFull(ANode: PTyTreeNode);
     function  GetSelected(Node: PTyTreeNode): Boolean;
     procedure SetSelected(Node: PTyTreeNode; AValue: Boolean);
+    { #724: OnInitNode made Node selected (ivsSelected). }
+    procedure SelectAsMade(Node: PTyTreeNode);
     function  GetFocusedNode: PTyTreeNode;
     procedure SetFocusedNode(AValue: PTyTreeNode);
     { D1: move focus without touching selection (multi-select helper) }
@@ -907,6 +910,9 @@ type
     { LCL parity: the veto gate in front of every selection/focus move (LCL's
       CanChange, include/treeview.inc). Returns False when a handler cleared Allowed. }
     function  DoChanging(Node: PTyTreeNode): Boolean; virtual;
+    { #724. FocusedNode := Node, except that in a multi-select tree the other selected nodes
+      stay selected beside Node. For a tree that moves the focus itself, not for the user. }
+    procedure FocusBesideOthers(Node: PTyTreeNode);
     { AutoExpand's open-the-new / close-the-old pair; no-op when AutoExpand is off. }
     procedure ApplyAutoExpand(APrev, ANew: PTyTreeNode);
     { A node's MAIN-column text, resolved exactly the way the caption is. Protected rather
@@ -936,6 +942,9 @@ type
       without growing the public surface. }
     function  DropModeFromY(Target: PTyTreeNode; AY: Integer): TTyTreeDropMode;
     property  DragNode: PTyTreeNode read FDragNode;
+    { #724. How many times the whole tree was walked to release what is selected (tests: with
+      one node selected, or none, it is not). }
+    property  SelectionWalks: Cardinal read FSelectionWalks;
     { ③f F3: force the active-drag state (source/target/mode) without driving the
       mouse gesture. Protected so a descendant / test can set up a drop-mark render
       in isolation — same rationale as DragNode/DropModeFromY above. No Invalidate
@@ -1120,6 +1129,9 @@ type
       indexed Boolean, and the error ("property requires an index") points nowhere
       near the real difference. The LCL name now carries the LCL meaning (below).
       Migration: Selected[N] -> NodeSelected[N]. }
+    { Writing True leaves Node selected alone, whatever was selected before (#724), in a
+      multi-select tree too. OnChanging is asked once and OnChange reports once, or neither
+      when Node is the whole selection already. Writing False takes Node out. }
     property NodeSelected[Node: PTyTreeNode]: Boolean read GetSelected write SetSelected;
     { LCL parity: the current node. Reading returns the focused node when it is
       selected (LCL's Selected is nil when nothing is selected); writing selects that
@@ -2113,46 +2125,60 @@ begin
   Result := (Node <> nil) and (Node <> FRoot) and (nsSelected in Node^.States);
 end;
 
-{ SetSelected — single-select semantics:
-  * Deselect the previously-selected node.
+{ SetSelected — single-select semantics, in a multi-select tree too:
+  * Deselect whatever is selected (#724: all of a multi-selection, not FSelectedNode alone).
   * Set nsSelected on the new node (if AValue=True) or just clear (AValue=False).
   * Fire OnChange once IFF the selection set actually changed. }
 procedure TTyTreeView.SetSelected(Node: PTyTreeNode; AValue: Boolean);
-var
-  didChange: Boolean;
 begin
   if (Node = nil) or (Node = FRoot) then Exit;
 
   if AValue then
   begin
-    // Selecting a node: changed if the node is not already the selected one.
-    didChange := (FSelectedNode <> Node);
-    if not didChange then Exit;   // same node, same state — fire nothing
+    { the whole selection already: same state, so nothing to ask or to fire }
+    if (nsSelected in Node^.States) and (FSelectionCount = 1) then Exit;
     { LCL parity: the veto runs BEFORE anything moves (comctrls.pp:3669 / CanChange).
       Placed after the no-op early-out so a handler is not asked about a change that
       is not happening. }
     if not DoChanging(Node) then Exit;
-    ClearSelectedNode;             // deselects previous (adjusts FSelectionCount)
-    { #72: in a multi-selection the node may be selected already, and was counted twice. }
-    if not (nsSelected in Node^.States) then
-    begin
-      Include(Node^.States, nsSelected);
-      Inc(FSelectionCount);        { A3: count the new selection }
-    end;
+    { One selected node is released without looking for others: selecting node after node
+      must not walk the tree each time. FSelectedNode is nil where the first one of a
+      multi-selection was taken out; what is left has to be looked for then. }
+    if (FSelectionCount = 1) and (FSelectedNode <> nil) then
+      ClearSelectedNode
+    else if FSelectionCount > 0 then
+      ClearAllSelectedFull(FRoot);
+    Include(Node^.States, nsSelected);
+    FSelectionCount := 1;
     FSelectedNode := Node;
   end
   else
   begin
     // Deselecting: changed only if this node was the selected one.
     if not (nsSelected in Node^.States) then Exit;
-    didChange := True;
     Exclude(Node^.States, nsSelected);
     if FSelectedNode = Node then FSelectedNode := nil;
     if FSelectionCount > 0 then Dec(FSelectionCount);  { A3: keep count consistent }
   end;
 
-  if didChange then
-    DoTreeChange(Node);
+  DoTreeChange(Node);
+  RequestRepaint;
+end;
+
+{ #724. A virtual tree makes a node when it comes into view, so one it makes selected must not
+  release what the user has selected by then: in a multi-select tree it joins the selection.
+  In a single-select tree there is room for one, and it takes the place, as it always did. }
+procedure TTyTreeView.SelectAsMade(Node: PTyTreeNode);
+begin
+  if not (toMultiSelect in FOptions) then
+  begin
+    SetSelected(Node, True);
+    Exit;
+  end;
+  if nsSelected in Node^.States then Exit;
+  if not DoChanging(Node) then Exit;
+  InternalSetSelected(Node, True);
+  DoTreeChange(Node);
   RequestRepaint;
 end;
 
@@ -2165,6 +2191,7 @@ var
   child: PTyTreeNode;
 begin
   if ANode = nil then Exit;
+  if ANode = FRoot then Inc(FSelectionWalks);
   child := ANode^.FirstChild;
   while child <> nil do
   begin
@@ -2473,6 +2500,29 @@ begin
   { AutoExpand runs after the notification, so a handler reading Expanded[] sees the
     state the user is about to see. }
   ApplyAutoExpand(prevFocus, AValue);
+  RequestRepaint;
+end;
+
+procedure TTyTreeView.FocusBesideOthers(Node: PTyTreeNode);
+var
+  prevFocus: PTyTreeNode;
+begin
+  if (Node = nil) or (Node = FFocusedNode) or not (toMultiSelect in FOptions) then
+  begin
+    FocusedNode := Node;
+    Exit;
+  end;
+  { the questions and the reports of SetFocusedNode, in its order }
+  if not DoChanging(Node) then Exit;
+  prevFocus := FFocusedNode;
+  FFocusedNode := Node;
+  if not GetSelected(Node) then
+  begin
+    InternalSetSelected(Node, True);
+    DoTreeChange(Node);
+  end;
+  DoFocusChanged(Node);
+  ApplyAutoExpand(prevFocus, Node);
   RequestRepaint;
 end;
 
@@ -4976,7 +5026,7 @@ begin
      and (Node^.Parent^.CheckState = csChecked) then
     Node^.CheckState := csChecked;
   if ivsSelected in initStates then
-    SetSelected(Node, True);   // C1: full single-select semantics (fires OnChange)
+    SelectAsMade(Node);        // fires OnChange
   if ivsExpanded in initStates then
     SetExpanded(Node, True);             // materialise children if the app requests auto-expand
 
@@ -8791,11 +8841,13 @@ begin
     Exit;
   end;
   if AValue = FRoot then Exit;
-  { Exclusive select + focus, which is what `Tree.Selected := N` means in LCL even
-    with MultiSelect on. ClearSelection first so a multi-selection collapses to one. }
-  if SelectedCount > 1 then ClearSelection;
-  FocusedNode := AValue;
-  if not (nsSelected in AValue^.States) then SetSelected(AValue, True);
+  { Exclusive select + focus, which is what `Tree.Selected := N` means in LCL even with
+    MultiSelect on. #724: either way N is left selected alone, asked about and reported once;
+    clearing first reported twice, and lost the selection when OnChanging then refused N. }
+  if AValue <> FFocusedNode then
+    FocusedNode := AValue
+  else
+    SetSelected(AValue, True);
 end;
 
 function TTyTreeView.GetSelections(AIndex: Integer): PTyTreeNode;
