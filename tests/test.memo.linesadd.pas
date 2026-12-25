@@ -70,6 +70,12 @@ type
     procedure WrappedLogKeepsItsWidthsBounded;
     procedure ALineRepeatedCountsOnceAgainstTheKeptWidths;
     procedure MiddleEditLooksAtTheChangedLine;
+    { #698 }
+    procedure AResizeWithoutWordWrapWorksOutNothing;
+    procedure AResizeWithWordWrapWrapsAgain;
+    procedure TheRangeFollowsTheWidthOfTheMemo;
+    procedure ANewFontMeasuresAgainWithoutAResize;
+    procedure LinesDroppedByCapacityAreGoneAfterAResize;
     procedure AppendAfterAssigningTheLinesIsKept;
     procedure AppendAfterTheFontChangedIsLaidOutAgain;
     procedure WrappedLogKeepsItsWrapsBounded;
@@ -419,9 +425,9 @@ var
   m: TMemoLinesProbe;
   i: Integer;
 begin
-  { A resize in the middle of a batch works the widths out for the lines as they are then; the
-    batch's account is of the lines before it, so what the resize found is not what it applies
-    to. Each line narrower than the one before, so a width taken for another line shows. }
+  { Turning WordWrap over in the middle of a batch works the widths out for the lines as they are
+    then (a resize did, before #698); the batch's account is of the lines before it, so what was
+    found is not what it applies to. Each line narrower than the one before, so a width taken for another line shows. }
   m := TMemoLinesProbe.Create(nil);
   try
     m.SetBounds(0, 0, 400, 200);
@@ -431,8 +437,8 @@ begin
     m.Lines.BeginUpdate;
     m.Lines.Delete(0);
     m.Lines.Delete(0);
-    m.Width := m.Width + 1;
-    m.Width := m.Width - 1;
+    m.WordWrap := True;
+    m.WordWrap := False;
     m.Lines.Add('x');
     m.Lines.EndUpdate;
     CheckSame('after the batch', m);
@@ -634,6 +640,116 @@ begin
   end;
 end;
 
+procedure TMemoLinesAddTest.AResizeWithoutWordWrapWorksOutNothing;
+var
+  m: TMemoLinesProbe;
+  rows0, est0, meas0, search0, i: Integer;
+begin
+  m := NewMemo(False, 2000);
+  try
+    m.ScrollBars := ssAutoBoth;
+    m.ProbePaintState;
+    rows0 := m.RowLinesBuilt;
+    est0 := m.LineEstimates;
+    meas0 := m.LineMeasures;
+    search0 := m.WidestSearches;
+    for i := 1 to 10 do
+    begin
+      m.SetBounds(0, 0, 1000 - 37 * i, 300 + 11 * i);
+      m.ProbePaintState;
+    end;
+    AssertEquals('no line is laid out', 0, m.RowLinesBuilt - rows0);
+    AssertEquals('nor estimated', 0, m.LineEstimates - est0);
+    AssertEquals('nor measured', 0, m.LineMeasures - meas0);
+    AssertEquals('nor searched for', 0, m.WidestSearches - search0);
+    CheckSame('after ten sizes', m);
+  finally
+    m.Free;
+  end;
+end;
+
+procedure TMemoLinesAddTest.AResizeWithWordWrapWrapsAgain;
+var
+  m: TMemoLinesProbe;
+  rows: Integer;
+begin
+  m := NewMemo(True, 100);
+  try
+    rows := m.ProbeRowCount;
+    m.Width := 120;
+    m.ProbePaintState;
+    AssertTrue('more rows in a narrow memo', m.ProbeRowCount > rows);
+    CheckSame('narrow', m);
+    m.Width := 1000;
+    m.ProbePaintState;
+    AssertEquals('and as many as before in a wide one', rows, m.ProbeRowCount);
+    CheckSame('wide again', m);
+  finally
+    m.Free;
+  end;
+end;
+
+procedure TMemoLinesAddTest.TheRangeFollowsTheWidthOfTheMemo;
+var
+  m: TMemoLinesProbe;
+  max0: Integer;
+begin
+  { what a resize does change: how far there is to scroll }
+  m := TMemoLinesProbe.Create(nil);
+  try
+    m.SetBounds(0, 0, 300, 200);
+    m.ScrollBars := ssAutoBoth;
+    m.Lines.Add(StringOfChar('W', 100));
+    m.Lines.Add('short');
+    m.ProbePaintState;
+    max0 := m.ProbeBar(sbHorizontal).Max;
+    m.Width := 260;
+    AssertEquals('40 px less room, 40 px more to scroll', max0 + 40, m.ProbeBar(sbHorizontal).Max);
+    m.Width := 5000;
+    AssertFalse('room for all of it', m.ProbeBar(sbHorizontal).Visible);
+    CheckSame('wide', m);
+  finally
+    m.Free;
+  end;
+end;
+
+procedure TMemoLinesAddTest.ANewFontMeasuresAgainWithoutAResize;
+var
+  m: TMemoLinesProbe;
+  w0: Integer;
+begin
+  m := NewMemo(False, 50);
+  try
+    m.ScrollBars := ssAutoBoth;
+    m.ProbePaintState;
+    w0 := m.ProbeWidest;
+    m.StyleOverride := 'font-size: 24px';
+    m.ProbePaintState;
+    AssertTrue('wider letters, a wider line', m.ProbeWidest > w0);
+    m.Width := m.Width - 100;
+    CheckSame('and a resize after it', m);
+  finally
+    m.Free;
+  end;
+end;
+
+procedure TMemoLinesAddTest.LinesDroppedByCapacityAreGoneAfterAResize;
+var
+  m: TMemoLinesProbe;
+begin
+  { the one way lines go without the list saying so }
+  m := NewMemo(False, 50);
+  try
+    TStringList(m.Lines).Capacity := 20;
+    AssertEquals(20, m.Lines.Count);
+    m.Width := m.Width - 10;
+    m.ProbePaintState;
+    AssertEquals('a row for each line there is', 20, m.ProbeRowCount);
+  finally
+    m.Free;
+  end;
+end;
+
 procedure TMemoLinesAddTest.MiddleEditLooksAtTheChangedLine;
 var
   m: TMemoLinesProbe;
@@ -660,7 +776,7 @@ begin
     est0 := m.LineEstimates;
     m.Width := m.Width + 10;
     m.ProbePaintState;
-    AssertEquals('a new width works the widest line out from scratch', 300, m.LineEstimates - est0);
+    AssertEquals('nor does a new width (#698)', 0, m.LineEstimates - est0);
   finally
     m.Free;
   end;
@@ -822,6 +938,7 @@ begin
     ref.Font.PixelsPerInch := M.Font.PixelsPerInch;
     ref.ScrollBars := M.ScrollBars;
     ref.WordWrap := M.WordWrap;
+    ref.StyleOverride := M.StyleOverride;
     ref.Lines.Assign(M.Lines);
     b := ref.ProbeRows;
     AssertEquals(AStep + ': row count', Length(b), Length(a));
@@ -974,6 +1091,8 @@ begin
             m.Width := m.Width + 1;
             m.ProbePaintState;
             m.Width := m.Width - 1;
+            m.WordWrap := not m.WordWrap;   { a new width alone does so with WordWrap only (#698) }
+            m.WordWrap := not m.WordWrap;
             m.ProbePaintState;
             m.Lines.Add(RandomLine(R));
             FrontDeleteMaybe;

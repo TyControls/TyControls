@@ -187,9 +187,9 @@ type
     FTabWidth: Integer;
     // Cached visual-row layout for the current content width + wrap mode, rebuilt
     // lazily by EnsureVisualRows. FVisualRowsValid is cleared whenever something
-    // that affects layout changes (WordWrap toggle, edits, resize, Lines assign).
-    // FVisualRowsWidth records the content width the cache was built at so a
-    // resize/scrollbar change forces a rebuild even when FVisualRowsValid was set.
+    // that affects layout changes (WordWrap toggle, edits, Lines assign, a resize with
+    // WordWrap). FVisualRowsWidth records the content width the cache was built at so that
+    // with WordWrap a scrollbar change forces a rebuild even when FVisualRowsValid was set.
     FInLinesChange: Boolean;   // re-entrancy guard for the Lines change notification
     FOwnEdit: Integer;         // > 0 while one of the control's own edits rewrites the lines (#110)
     FVisualRows: TTyVisualRowArray;
@@ -199,7 +199,7 @@ type
       can tell whether the rows it would keep are those of the lines before it. }
     FRowsStamp: Cardinal;
     // #97: the tab stop (px) the rows were built with -- a new one moves where a line with a
-    // tab wraps, so it forces a rebuild like a new width does
+    // tab wraps, so with WordWrap it forces a rebuild like a new width does
     FVisualRowsTabPx: Integer;
     // #97: the tab stop TabStopFor last worked out, and what it was worked out from
     FTabStopKey: string;
@@ -714,6 +714,9 @@ type
     // no-op when already valid for this width. Drives the render loop and the
     // caret/selection-band visual-row resolution.
     procedure EnsureVisualRows(APPI: Integer);
+    { Whether the kept rows are those of a content AContentWidth wide. Without WordWrap a line is a
+      row, however wide the memo is and wherever its tab stops are (#698). }
+    function RowsStandFor(AContentWidth, APPI: Integer): Boolean;
     // Mark the visual-row cache stale (next EnsureVisualRows rebuilds it).
     procedure InvalidateVisualRows;
     { Fired by FLines itself, so a mutation made THROUGH the published Lines is seen. }
@@ -3718,10 +3721,14 @@ end;
 procedure TTyCustomMemo.Resize;
 begin
   inherited Resize;
-  // A width change alters the wrap layout (EnsureVisualRows also re-checks the
+  // With WordWrap a width change alters the rows (EnsureVisualRows also re-checks the
   // width, but invalidate explicitly so a same-width re-layout is never skipped
-  // when the scrollbar visibility flipped).
-  InvalidateVisualRows;
+  // when the scrollbar visibility flipped). Without it neither the rows nor the widths of
+  // the lines depend on the memo's size, and working them out takes longer with every line
+  // (#698); a new font is told by the widths' own signature. Rows that are not those of the
+  // lines go all the same: lowering Lines.Capacity drops lines without a word.
+  if FWordWrap or (FVisualRowsValid and (Length(FVisualRows) <> LineCountLogical)) then
+    InvalidateVisualRows;
   UpdateScrollBar;
   // A width change alters the horizontal viewport: re-clamp the scroll offset.
   ClampScrollX(Font.PixelsPerInch);
@@ -4365,17 +4372,22 @@ begin
   if Result < 0 then Result := 0;
 end;
 
+function TTyCustomMemo.RowsStandFor(AContentWidth, APPI: Integer): Boolean;
+begin
+  Result := FVisualRowsValid and (not FWordWrap
+    or ((FVisualRowsWidth = AContentWidth) and (FVisualRowsTabPx = TabStopPx(APPI))));
+end;
+
 procedure TTyCustomMemo.EnsureVisualRows(APPI: Integer);
 var
-  CW, T: Integer;
+  CW: Integer;
 begin
   CW := ContentWidthFor(APPI);
-  T := TabStopPx(APPI);
-  if FVisualRowsValid and (FVisualRowsWidth = CW) and (FVisualRowsTabPx = T) then Exit;
+  if RowsStandFor(CW, APPI) then Exit;
   FVisualRows := BuildVisualRows(CW, APPI);
   FRowsStamp := TTyMemoLines(FLines).Stamp;
   FVisualRowsWidth := CW;
-  FVisualRowsTabPx := T;
+  FVisualRowsTabPx := TabStopPx(APPI);
   FVisualRowsValid := True;
 end;
 
@@ -4591,9 +4603,7 @@ end;
 
 function TTyCustomMemo.RowsFor(AContentWidth, APPI: Integer): TTyVisualRowArray;
 begin
-  if FVisualRowsValid and (FVisualRowsWidth = AContentWidth)
-     and (FVisualRowsTabPx = TabStopPx(APPI)) then
-    Exit(FVisualRows);
+  if RowsStandFor(AContentWidth, APPI) then Exit(FVisualRows);
   Result := BuildVisualRows(AContentWidth, APPI);
 end;
 
@@ -4616,8 +4626,7 @@ var
 begin
   AVisualRow := 0;
   AX := TextStartX(APPI);
-  Cached := FVisualRowsValid and (FVisualRowsWidth = AContentWidth)
-    and (FVisualRowsTabPx = TabStopPx(APPI));
+  Cached := RowsStandFor(AContentWidth, APPI);
   Rows := RowsFor(AContentWidth, APPI);
   if Length(Rows) = 0 then Exit;
   // Find the owning row. Tie-break: a caret at a soft-wrap boundary column binds
@@ -4680,8 +4689,7 @@ begin
   ALine := 0;
   ACol := 0;
   AAfterPrev := True;
-  Cached := FVisualRowsValid and (FVisualRowsWidth = AContentWidth)
-    and (FVisualRowsTabPx = TabStopPx(APPI));
+  Cached := RowsStandFor(AContentWidth, APPI);
   Rows := RowsFor(AContentWidth, APPI);
   if Length(Rows) = 0 then Exit;
   if AVisualRow < 0 then AVisualRow := 0;
