@@ -246,13 +246,14 @@ begin
   AssertFalse(Has(ref.Tokens, '--tab-close-size'));
 end;
 
-{ #557: the word a title bar reads from its own StyleOverride. }
+{ #557, #712: the word and the size a title bar reads from its own StyleOverride. }
 procedure TStyleOverrideReferenceTest.ATitleBarOffersItsCaptionWord;
 var ref: TTyOverrideReference;
 begin
   ref := ReferenceFor(TTyTitleBar.Create(nil));
   AssertEquals('TyTitleBar', ref.TypeKey);
   AssertTrue(Has(ref.Tokens, '--titlebar-caption'));
+  AssertTrue(Has(ref.Tokens, '--titlebar-button-icon-size'));
   AssertFalse(Has(ref.Tokens, '--memo-tab-size'));
 end;
 

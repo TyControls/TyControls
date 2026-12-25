@@ -2610,7 +2610,7 @@ end;
 
 procedure TTyCustomToolBar.Invalidate;
 var
-  i, cur: Integer;
+  cur: Integer;
   disp: TTyToolBarDisplay;
 begin
   inherited Invalidate;
@@ -2628,15 +2628,7 @@ begin
     FSeenDisplay := disp;
     ApplyToolProperties;
   end;
-  { A glyph button's Invalidate is where it re-fits and moves its height floor
-    (TTyButton.Invalidate), which is exactly what a new icon size calls for. It forgets a
-    remembered preferred size only when it is auto-sized, so that is said here for all. }
-  for i := 0 to ControlCount - 1 do
-    if Controls[i] is TTyGlyphButtonBase then
-    begin
-      Controls[i].InvalidatePreferredSize;
-      Controls[i].Invalidate;
-    end;
+  TyGlyphSizeOfHostChanged(Self);
   Realign;
 end;
 

@@ -160,6 +160,7 @@ LeftBar.ShowIcon := True;
 - **让位**：标题文字和标题栏上**对齐的**子控件（`Align = alLeft` 等）一起往后挪出图标的位置。自由放置（`alNone`）的子控件保持你写的坐标，不会被挪动（与 §1「范围说明」一致）——标题栏里放菜单栏又要开图标的话，把菜单栏设成 `alLeft`，参考 `examples/classic/toolwindows`。
 - 图标手势见上文的分栏规则。Windows 和 Linux 上，菜单展开时再单击图标只会收起菜单。
 - **右到左**：图标随整条栏镜像到右边，菜单挂在图标的右下角。
+- **标题栏上的图标按钮**（`TTySpeedButton`、`TTyGlyphButton` 等）没设 `GlyphSize` 时，图标边长取主题令牌 `--titlebar-button-icon-size`，默认等于 `--titlebar-icon-size`（经典 16、现代 20），不再撑满整条栏的高度（4.0 起）。写在主题或控制器里管所有标题栏，写在某条标题栏的 `StyleOverride` 里只管这一条；`0` 表示按按钮的高度算，和以前一样。只管直接放在标题栏上的按钮；放在标题栏里的面板上的按钮不受影响。按钮自己设了 `GlyphSize` 的仍用自己的。
 - `ShowIcon = False` 时布局与没有这个功能时逐像素一致（`TyTitleBarLayoutFor` 收到的图标尺寸为 0，就是原来的 `TyCaptionLayoutFor`）。
 
 ## 5. 状态与主题

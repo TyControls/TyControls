@@ -123,8 +123,9 @@ type
   end;
 
   { #231. A container that gives the icon buttons on it one icon size: TTyToolBar, from the
-    token --toolbar-icon-size. A glyph button asks its Parent for this whenever it measures or
-    paints, so the answer is always the current one; a button's own GlyphSize wins over it. }
+    token --toolbar-icon-size, and TTyTitleBar, from --titlebar-button-icon-size (#712). A glyph
+    button asks its Parent for this whenever it measures or paints, so the answer is always the
+    current one; a button's own GlyphSize wins over it. }
   ITyGlyphSizeHost = interface
     ['{28B011DC-BF00-4A95-BC85-E00BB7B694D7}']
     { The icon size for a button that has none of its own, in LOGICAL px; 0 when the
@@ -293,7 +294,8 @@ type
     function ShowsNothingOfItsOwn: Boolean;
     function GetActionLinkClass: TControlActionLinkClass; override;
     { The size the container this button sits on gives its icons (ITyGlyphSizeHost -- a tool
-      bar's --toolbar-icon-size, #231), in logical px; 0 = none, or no such container. }
+      bar's --toolbar-icon-size, #231, or a title bar's --titlebar-button-icon-size, #712), in
+      logical px; 0 = none, or no such container. }
     function ContainerGlyphSize: Integer;
     { The glyph size this button was GIVEN, in logical px: its own GlyphSize, else its
       container's (ContainerGlyphSize). 0 = neither, and the glyph is then sized from the
@@ -1079,6 +1081,11 @@ function TyGlyphButtonIconOnlyRect(const AContentRect: TRect; AGlyphPx: Integer)
   so a ty glyph button and a TBitBtn put their icon on the same side of the same caption.
   AFlip = False is the identity row. }
 function TyBidiFlipGlyphLayout(ALayout: TTyGlyphLayout; AFlip: Boolean): TTyGlyphLayout;
+
+{ For a container that gives its buttons an icon size (ITyGlyphSizeHost), when that size has
+  changed: every glyph button on AHost measures itself again, and moves its height floor. A
+  button asks for the size whenever it measures or paints, but it remembers what it measured. }
+procedure TyGlyphSizeOfHostChanged(AHost: TWinControl);
 
 implementation
 
@@ -2265,6 +2272,21 @@ begin
   Result := 0;
   if (Parent <> nil) and Supports(Parent, ITyGlyphSizeHost, host) then
     Result := host.HostGlyphSize(Self);
+end;
+
+procedure TyGlyphSizeOfHostChanged(AHost: TWinControl);
+var
+  i: Integer;
+begin
+  { A glyph button's Invalidate is where it re-fits and moves its height floor
+    (TTyButton.Invalidate), which is exactly what a new icon size calls for. It forgets a
+    remembered preferred size only when it is auto-sized, so that is said here for all. }
+  for i := 0 to AHost.ControlCount - 1 do
+    if AHost.Controls[i] is TTyGlyphButtonBase then
+    begin
+      AHost.Controls[i].InvalidatePreferredSize;
+      AHost.Controls[i].Invalidate;
+    end;
 end;
 
 function TTyGlyphButtonBase.GivenGlyphSize: Integer;

@@ -257,7 +257,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 `--listview-*`、`--row-height` 和 `--scrollbar-size`;`TTyTreeView`(含 `TTyShellTreeView`)的
 `--treeview-margin`、`--treeview-icon-gap` 和 §3.5 的四个树线令牌;`TTyMemo` 的 `--memo-tab-size`;
 `TTyPopover` 的六个 `--popover-*` 令牌(它不是控件,但 `StyleOverride` 的规则相同);
-`TTyTabSet` 和 `TTyPageControl` 的关闭按钮令牌(§3.8);`TTyToolBar` 的 `--toolbar-icon-size`(§3.9);
+`TTyTabSet` 和 `TTyPageControl` 的关闭按钮令牌(§3.8);`TTyToolBar` 的 `--toolbar-icon-size`(§3.9);`TTyTitleBar` 的 `--titlebar-button-icon-size`(§3.9);
 `TTyTrackBar` 的三个滑块令牌(§3.10);`TTyScrollBox`(含 `TTyScrollPanel`)的 `--scrollbox-bars`(§3.11);
 `TTyToolButton`、`TTySpeedButton`、`TTyColorToolButton` 的 `--colorbar-height`、`--colorbar-gap`;
 `TTyButton`、`TTyGlyphButton` 的五个 `--commandlink-*` 令牌;
@@ -525,7 +525,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 4.0 起,`TTyTabSet`、`TTyPageControl`、`TTyRibbon` 有一个 `CloseButton` 属性,在对象检查器里就能改这些令牌
 (`--glyph-tab-close` 除外)。它读写的是控件自己 `StyleOverride` 里的声明,见 `controls/tabset.md` §5。
 
-### 3.9 工具条的图标大小
+### 3.9 工具条和标题栏的图标大小
 
 `--toolbar-icon-size` 是 `TTyToolBar`(含 `TTyToolBarEx`)上图标按钮的图标边长,逻辑像素。应用里常见的
 「小图标 / 大图标」就是改这一个值。
@@ -548,7 +548,8 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 管到的是工具条上能画图标、自己又没设 `GlyphSize` 的按钮:`TTyToolButton`、`TTyGlyphButton`、
 `TTySpeedButton`,图标来自图标字体还是图像集合都一样。自己设了 `GlyphSize` 的按钮用自己的。不画图标的
 按钮(`TTyColorButton`、`TTyDropDownButton`、`TTyMenuButton`)不读它,只是和别的按钮一样取行高。图标比
-行高的时候,行自己长高,工具的宽度也跟着变。不在工具条上的按钮不读这个令牌。显示方式的其他搭配(只显示图标、图标配文字)是
+行高的时候,行自己长高,工具的宽度也跟着变。不在工具条上的按钮不读这个令牌(标题栏上的按钮读
+标题栏自己的那个,见本节末尾)。显示方式的其他搭配(只显示图标、图标配文字)是
 工具条的属性,见 [controls/toolbar.md](controls/toolbar.md) 第 3.1.3 节。
 
 3.0.5 新增。更早的版本不认这个令牌,图标大小只能在每个按钮上用 `GlyphSize` 设。
@@ -573,6 +574,20 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 
 4.0 的工具条另有两个属性 `Display` 和 `IconSize`,在对象检查器里改的就是工具条自己 `StyleOverride` 里的
 这两个令牌,见 [controls/toolbar.md](controls/toolbar.md) 第 3.1.4 节。
+
+标题栏(`TTyTitleBar`)也这样定它上面图标按钮的图标大小,用自己的令牌(4.0 新增):
+
+| 令牌 | 取值 | 默认 | 含义 |
+|---|---|---|---|
+| `--titlebar-button-icon-size` | 长度 | `var(--titlebar-icon-size)`:16,现代密度 20 | 标题栏上图标按钮的图标边长。`0` 表示图标按按钮的高度算。 |
+
+没有它的时候,和标题栏一样高的按钮会把图标撑到栏能容下的最大,比标题栏自己的图标、最小化和关闭的
+图标都大。只有直接放在标题栏上的按钮读它;放在标题栏里的面板上的,和放在别处一样按高度算。按钮自己
+设了 `GlyphSize` 的仍用自己的。只改一条标题栏,在它的 `StyleOverride` 里写:
+
+```text
+--titlebar-button-icon-size: 18px;
+```
 
 ### 3.10 滑动条的滑块
 

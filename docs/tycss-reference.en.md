@@ -264,7 +264,7 @@ length token it reads -- `--listview-*`, `--row-height` and `--scrollbar-size`; 
 `TTyShellTreeView`), for `--treeview-margin`, `--treeview-icon-gap` and the four tree-line tokens of
 §3.5; `TTyMemo`, for `--memo-tab-size`; `TTyPopover`, for its six `--popover-*` tokens (it is not a
 control, but its `StyleOverride` follows the same rule); `TTyTabSet` and `TTyPageControl`, for the
-close-button tokens of §3.8; `TTyToolBar`, for `--toolbar-icon-size` (§3.9); `TTyTrackBar`, for the three thumb tokens of §3.10; `TTyScrollBox` (and `TTyScrollPanel`), for `--scrollbox-bars` (§3.11); `TTyToolButton`, `TTySpeedButton` and `TTyColorToolButton`, for `--colorbar-height` and `--colorbar-gap`; `TTyButton` and `TTyGlyphButton`, for the five `--commandlink-*` tokens; `TTyToolButton` and `TTyColorToolButton`, for `--toolbar-drop-arrow-width`, `--toolbar-marked-background` and `--toolbar-indeterminate-opacity`; `TTyColorPalette`, for its five `--colorpalette-*` tokens; `TTyFlowPanel`, for `--flowpanel-spacing`, and `TTyStackPanel`, for `--stackpanel-spacing` (the panels' `Spacing` property reads and writes it); the grids, for their `--grid-*` tokens, the tree column's `--grid-tree-*` among them (§3.7); `TTyHeaderControl`, for `--headercontrol-icon-size`, `--headercontrol-icon-gap`, and the `--checkbox-size` / `--checkbox-gap` it sizes its section check boxes by; `TTyCheckListBox` and `TTyCheckComboBox`, for `--checkbox-size`; `TTyNavigationView`, for its `--navview-*` size tokens and `--navview-selection-style`; `TTySplitView`, for `--splitview-animation-duration`. Other controls take the theme's values only,
+close-button tokens of §3.8; `TTyToolBar`, for `--toolbar-icon-size` (§3.9); `TTyTitleBar`, for `--titlebar-button-icon-size` (§3.9); `TTyTrackBar`, for the three thumb tokens of §3.10; `TTyScrollBox` (and `TTyScrollPanel`), for `--scrollbox-bars` (§3.11); `TTyToolButton`, `TTySpeedButton` and `TTyColorToolButton`, for `--colorbar-height` and `--colorbar-gap`; `TTyButton` and `TTyGlyphButton`, for the five `--commandlink-*` tokens; `TTyToolButton` and `TTyColorToolButton`, for `--toolbar-drop-arrow-width`, `--toolbar-marked-background` and `--toolbar-indeterminate-opacity`; `TTyColorPalette`, for its five `--colorpalette-*` tokens; `TTyFlowPanel`, for `--flowpanel-spacing`, and `TTyStackPanel`, for `--stackpanel-spacing` (the panels' `Spacing` property reads and writes it); the grids, for their `--grid-*` tokens, the tree column's `--grid-tree-*` among them (§3.7); `TTyHeaderControl`, for `--headercontrol-icon-size`, `--headercontrol-icon-gap`, and the `--checkbox-size` / `--checkbox-gap` it sizes its section check boxes by; `TTyCheckListBox` and `TTyCheckComboBox`, for `--checkbox-size`; `TTyNavigationView`, for its `--navview-*` size tokens and `--navview-selection-style`; `TTySplitView`, for `--splitview-animation-duration`. Other controls take the theme's values only,
 for now -- except for `--over-parent-chrome` (§3.6), which every control reads.
 Versions before 3.0.4 ignore `--`
 declarations in a control's `StyleOverride`, so a form saved with them still loads there.
@@ -541,7 +541,7 @@ the control's own `StyleOverride` and stores nothing itself: `Visibility` (`tcvT
 `tcvActive`, `tcvHover`), `Color`, `Background`, `HoverColor`, `HoverBackground` (`clDefault` follows the
 theme, `clNone` is `transparent`), `Radius` and `Size` (`-1` follows the theme).
 
-### 3.9 The icon size of a tool bar
+### 3.9 The icon size of a tool bar and of a title bar
 
 `--toolbar-icon-size` is the size, in logical px, of the icons on a `TTyToolBar` (and a
 `TTyToolBarEx`). It is what an application's "small icons / large icons" setting changes.
@@ -566,7 +566,8 @@ It applies to the buttons on the bar that draw an icon and have no `GlyphSize` o
 image collection. A button with its own `GlyphSize` keeps it. Buttons that draw no icon
 (`TTyColorButton`, `TTyDropDownButton`, `TTyMenuButton`) do not read it; they take the row's height
 like any other button. When the icon is taller than the row, the row grows, and the tools change
-their width too. A button that is not on a tool bar does not read this token. The other display choices (icons only,
+their width too. A button that is not on a tool bar does not read this token. (One on a title bar reads
+the title bar's, see the end of this section.) The other display choices (icons only,
 icons with text) are properties of the tool bar; see section 3.1.3 of
 [controls/toolbar.md](controls/toolbar.md).
 
@@ -596,6 +597,22 @@ a tool with no caption still draws its icon.
 A 4.0 tool bar also has two properties, `Display` and `IconSize`, which set these two tokens in the
 bar's own `StyleOverride` from the Object Inspector; see section 3.1.4 of
 [controls/toolbar.md](controls/toolbar.md).
+
+A title bar (`TTyTitleBar`) sizes the icons of the icon buttons on it the same way, with a token of
+its own (new in 4.0):
+
+| Token | Value | Default | Meaning |
+|---|---|---|---|
+| `--titlebar-button-icon-size` | length | `var(--titlebar-icon-size)`: 16, 20 at modern density | The edge of the icon of the icon buttons on a title bar. `0` sizes an icon from the height of its button. |
+
+Without it an icon in a button as high as the bar was as high as the bar allows, larger than the bar's
+own icon and the marks of its minimize and close buttons. Only the buttons that stand on the title bar
+itself read it; one on a panel inside the bar is sized from its height, as anywhere else. A
+`GlyphSize` that is set on a button wins here too. For one bar, in its `StyleOverride`:
+
+```text
+--titlebar-button-icon-size: 18px;
+```
 
 ### 3.10 The thumb of a track bar
 

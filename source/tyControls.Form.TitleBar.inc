@@ -120,6 +120,24 @@ begin
   Result := 'TyTitleBar';
 end;
 
+function TTyCustomTitleBar.HostGlyphSize(AFor: TControl): Integer;
+begin
+  Result := StyleMetric(TyTitleBarButtonIconSizeVar, TyTitleBarIconSizeDef);
+  if Result < 0 then Result := 0;
+end;
+
+procedure TTyCustomTitleBar.Invalidate;
+var
+  cur: Integer;
+begin
+  inherited Invalidate;
+  if [csDestroying, csLoading] * ComponentState <> [] then Exit;
+  cur := HostGlyphSize(nil);
+  if cur = FSeenGlyphSize then Exit;
+  FSeenGlyphSize := cur;   // before the buttons are told: one that re-fits comes back in here
+  TyGlyphSizeOfHostChanged(Self);
+end;
+
 function TTyCustomTitleBar.FormWindowInactive: Boolean;
 var
   f: TTyForm;

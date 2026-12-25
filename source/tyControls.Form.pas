@@ -13,7 +13,7 @@ uses
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Base, tyControls.Painter, tyControls.Controller,
   tyControls.Menu, tyControls.WindowEffects, tyControls.PlatformWS,
-  tyControls.FormSurface, tyControls.StrConsts;
+  tyControls.FormSurface, tyControls.GlyphButtons, tyControls.StrConsts;
 
 type
   { Re-export the content-host class. A form written for 3.x declares a published
@@ -79,6 +79,10 @@ const
   TyTitleBarIconSizeDef = 16;
   TyTitleBarIconGapVar  = '--titlebar-icon-gap';
   TyTitleBarIconGapDef  = 6;
+  { #712. The icon size of the icon buttons on the bar, LOGICAL px. The base theme has it follow
+    --titlebar-icon-size; 0 = an icon is sized from its button. Read from the bar's
+    StyleOverride first, then from the theme. }
+  TyTitleBarButtonIconSizeVar = '--titlebar-button-icon-size';
   { #557. The 3.0 line's way to keep a primary bar empty, where there is no ParentCaption to
     switch off: 'own' shows nothing but a Caption of the bar's own; 'form', the default and any
     other word, leaves it to ParentCaption. A word, read from the bar's StyleOverride first and
@@ -134,7 +138,7 @@ type
       tcaNone     — do nothing. }
   TTyCaptionAction = (tcaMaximize, tcaRollUp, tcaNone);
 
-  TTyCustomTitleBar = class(TTyCustomControl, ITyTitleBarTag, ITyTitleBarState)
+  TTyCustomTitleBar = class(TTyCustomControl, ITyTitleBarTag, ITyTitleBarState, ITyGlyphSizeHost)
   private
     FCaption: TCaption;
     { #485. The bar shows its form's Caption (LCL's ParentFont idiom): True until a Caption of
@@ -204,6 +208,8 @@ type
     FIconCacheSrc: TIcon;      // compared, never dereferenced
     FIconCacheSide: Integer;
     FIconCacheVer: Cardinal;
+    { #712: the icon size the buttons on the bar were last told (HostGlyphSize). }
+    FSeenGlyphSize: Integer;
     procedure SetShowIcon(AValue: Boolean);
     procedure SetIcon(AValue: TIcon);
     procedure IconChanged(Sender: TObject);
@@ -355,7 +361,16 @@ type
       of its edge, a palette drop) goes back to it. Pin with the form's TitleHeight. Not while
       anything is being read, not in a DPI pass, not when the form itself sets the height. }
     procedure SetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
+    { Every repaint is where a changed icon size for the buttons is noticed (HostGlyphSize): the
+      theme, the density, the controller's StyleOverride and the bar's own all end in one. }
+    procedure Invalidate; override;
     function GetStyleTypeKey: string; override;
+    { #712, ITyGlyphSizeHost: the icon size, in logical px, of every icon button that stands on
+      the bar itself and has no GlyphSize of its own -- the token --titlebar-button-icon-size as
+      this bar reads it. AFor is the button that asks; a descendant may answer 0 for one, and
+      its icon is then sized from the button. nil asks for the bar's size as such: Invalidate
+      compares that one to see whether it has changed. }
+    function HostGlyphSize(AFor: TControl): Integer; virtual;
     { #9. The built-in window menu -- Restore, Minimize, Maximize, a separator, Close --
       refreshed to the window's state now (TyWindowMenuStateFor) and themed by this bar's
       controller. Items sit at the TyWindowMenu*Index positions. Each item clicks the matching

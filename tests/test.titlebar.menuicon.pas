@@ -1,7 +1,7 @@
 unit test.titlebar.menuicon;
 
 { GitHub #9: the title bar's default window menu (right-click, the icon, Alt+Space) and the
-  optional icon at its reading start. See docs/superpowers/plans/2026-10-05-titlebar-menu-icon.md
+  optional icon at its reading start. #712: the icon size the bar gives the icon buttons on it. See docs/superpowers/plans/2026-10-05-titlebar-menu-icon.md
   for the criteria, and the mutation each test must turn red under. }
 
 {$mode objfpc}{$H+}
@@ -13,7 +13,8 @@ uses
   BGRABitmap, BGRABitmapTypes,
   fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.StyleModel, tyControls.Form,
-  tyControls.Menu, tyControls.Button, tyControls.Panel, tyControls.Painter, tyControls.TabSet;
+  tyControls.Menu, tyControls.Button, tyControls.GlyphButtons, tyControls.Panel, tyControls.Painter,
+  tyControls.TabSet, tyControls.BuiltinThemes;
 
 type
   { Pure rules, and the menu as a title bar builds, refreshes, opens and runs it. }
@@ -80,6 +81,39 @@ type
     { plan B Task 7: at S = 2 the icon is made for the raster -- twice its layout side -- and
       the bar drawn at S = 1 afterwards does not reuse it. }
     procedure TestTitleBarIconAtTheDeviceScale;
+  end;
+
+  { #712: a title bar gives the icon buttons on it one icon size, --titlebar-button-icon-size,
+    as a tool bar does. The icon is a painter glyph, so nothing here depends on a font. }
+  TTitleBarButtonIconTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FBar: TTyTitleBar;
+    function NewButton(AParent: TWinControl): TTySpeedButton;
+    function Slot(B: TTyGlyphButtonBase): Integer;
+    function DrawnWidth(B: TTyGlyphButtonBase): Integer;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure AnIconButtonTakesTheSizeOfTheBarsOwnIcon;
+    procedure ThatIsTheSizeDrawn;
+    procedure AnIconBesideItsCaptionTakesItToo;
+    procedure EveryKindOfIconButtonTakesIt;
+    procedure AGlyphSizeThatIsSetWins;
+    procedure TheTokenSizesTheButtonsAndNotTheBarsIcon;
+    procedure ItFollowsTheBarsIconSizeToken;
+    procedure OneBarSetsItInItsOwnStyleOverride;
+    procedure ZeroSizesAnIconFromItsButton;
+    procedure ItScalesWithTheDpi;
+    procedure ModernDensityMakesItLarger;
+    procedure ANewSizeIsMeasuredAgainAtOnce;
+    procedure ANewThemeIsMeasuredAgainAtOnce;
+    procedure ButtonsThatKeepTheirSizeAreNotToldAgain;
+    procedure AButtonLowerThanTheIconGrowsAsOnAToolBar;
+    procedure AButtonOnAPanelInTheBarIsSizedFromItsBox;
+    procedure EveryThemeGivesTheSizeOfItsBarIcon;
   end;
 
 implementation
@@ -1399,8 +1433,339 @@ begin
   end;
 end;
 
+{ ---- #712: the icon buttons on the bar ---- }
+
+type
+  { reach the protected measuring and painting }
+  TGlyphAccess = class(TTyGlyphButtonBase);
+
+  TCountingButton = class(TTySpeedButton)
+  public
+    Fits: Integer;
+  protected
+    procedure DoUpdateSizeConstraints; override;
+  end;
+
+procedure TCountingButton.DoUpdateSizeConstraints;
+begin
+  Inc(Fits);
+  inherited DoUpdateSizeConstraints;
+end;
+
+procedure TTitleBarButtonIconTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(-4000, -4000, 600, 300);
+  FBar := TTyTitleBar.Create(FForm);
+  FBar.Align := alNone;
+  FBar.Controller := FCtl;
+  FBar.Font.PixelsPerInch := 96;
+  FBar.Parent := FForm;
+  FBar.SetBounds(0, 0, 500, 35);
+end;
+
+procedure TTitleBarButtonIconTest.TearDown;
+begin
+  FForm.Free;
+  FCtl.Free;
+end;
+
+{ As high as the bar, icon only -- the button of the issue. }
+function TTitleBarButtonIconTest.NewButton(AParent: TWinControl): TTySpeedButton;
+begin
+  Result := TTySpeedButton.Create(FForm);
+  Result.Controller := FCtl;
+  Result.Font.PixelsPerInch := 96;
+  Result.GlyphKind := tgCheck;
+  Result.Parent := AParent;
+  Result.SetBounds(10, 0, 60, 35);
+end;
+
+function TTitleBarButtonIconTest.Slot(B: TTyGlyphButtonBase): Integer;
+begin
+  Result := TGlyphAccess(B).MeasureGlyphSlot(B.Font.PixelsPerInch, TGlyphAccess(B).CurrentStyle);
+end;
+
+{ How wide the red icon of B comes out when B is painted. }
+function TTitleBarButtonIconTest.DrawnWidth(B: TTyGlyphButtonBase): Integer;
+var
+  bmp: TBitmap;
+  img: TBGRABitmap;
+  x, y, x0, x1: Integer;
+  p: TBGRAPixel;
+begin
+  B.GlyphColor := TyRGB(255, 0, 0);
+  x0 := MaxInt; x1 := -1;
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(B.Width, B.Height);
+    bmp.Canvas.Brush.Color := clWhite;
+    bmp.Canvas.FillRect(0, 0, B.Width, B.Height);
+    TGlyphAccess(B).RenderTo(bmp.Canvas, Rect(0, 0, B.Width, B.Height), B.Font.PixelsPerInch);
+    img := TBGRABitmap.Create(bmp);
+    try
+      for y := 0 to img.Height - 1 do
+        for x := 0 to img.Width - 1 do
+        begin
+          p := img.GetPixel(x, y);
+          if (p.red > 150) and (p.green < 110) and (p.blue < 110) then
+          begin
+            if x < x0 then x0 := x;
+            if x > x1 then x1 := x;
+          end;
+        end;
+    finally
+      img.Free;
+    end;
+  finally
+    bmp.Free;
+  end;
+  if x1 < 0 then Result := 0 else Result := x1 - x0 + 1;
+end;
+
+procedure TTitleBarButtonIconTest.AnIconButtonTakesTheSizeOfTheBarsOwnIcon;
+begin
+  AssertEquals('as large as the icon of the bar', 16, Slot(NewButton(FBar)));
+end;
+
+procedure TTitleBarButtonIconTest.ThatIsTheSizeDrawn;
+var
+  b, twin, auto: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  twin := NewButton(FForm);
+  twin.GlyphSize := 16;
+  auto := NewButton(FForm);
+  AssertTrue('setup: an icon was drawn', DrawnWidth(b) > 0);
+  AssertEquals('drawn as on a button given sixteen itself', DrawnWidth(twin), DrawnWidth(b));
+  AssertTrue(Format('and smaller than one sized from this button (%d against %d)',
+    [DrawnWidth(b), DrawnWidth(auto)]), DrawnWidth(b) + 3 < DrawnWidth(auto));
+end;
+
+procedure TTitleBarButtonIconTest.AnIconBesideItsCaptionTakesItToo;
+var
+  b: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  b.Caption := 'Search';
+  b.ShowCaption := True;
+  AssertEquals('beside the caption', 16, Slot(b));
+end;
+
+procedure TTitleBarButtonIconTest.EveryKindOfIconButtonTakesIt;
+var
+  g: TTyGlyphButton;
+  c: TTyGlyphContainerButton;
+begin
+  g := TTyGlyphButton.Create(FForm);
+  g.Controller := FCtl;
+  g.Font.PixelsPerInch := 96;
+  g.GlyphKind := tgCheck;
+  g.Parent := FBar;
+  g.SetBounds(0, 0, 60, 35);
+  AssertEquals('a glyph button', 16, Slot(g));
+  c := TTyGlyphContainerButton.Create(FForm);
+  c.Controller := FCtl;
+  c.Font.PixelsPerInch := 96;
+  c.GlyphKind := tgCheck;
+  c.Parent := FBar;
+  c.SetBounds(0, 0, 60, 35);
+  AssertEquals('setup: a container button has a GlyphSize from the start', c.GlyphSize, Slot(c));
+  c.GlyphSize := 0;
+  AssertEquals('and takes the bar''s without it', 16, Slot(c));
+end;
+
+procedure TTitleBarButtonIconTest.AGlyphSizeThatIsSetWins;
+var
+  b: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  b.GlyphSize := 12;
+  AssertEquals('the size the button was given', 12, Slot(b));
+  b.GlyphSize := 0;
+  AssertEquals('taken away: the bar''s again', 16, Slot(b));
+end;
+
+procedure TTitleBarButtonIconTest.TheTokenSizesTheButtonsAndNotTheBarsIcon;
+var
+  b: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  FBar.ShowIcon := True;
+  FCtl.StyleOverride := ':root { --titlebar-button-icon-size: 19px; }';
+  AssertEquals('the buttons', 19, Slot(b));
+  AssertEquals('the bar''s own icon stays', 16,
+    FBar.CaptionLayout.Icon.Right - FBar.CaptionLayout.Icon.Left);
+end;
+
+procedure TTitleBarButtonIconTest.ItFollowsTheBarsIconSizeToken;
+var
+  b: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  FCtl.StyleOverride := ':root { --titlebar-icon-size: 18px; }';
+  AssertEquals('a theme that only sizes the bar''s icon', 18, Slot(b));
+end;
+
+procedure TTitleBarButtonIconTest.OneBarSetsItInItsOwnStyleOverride;
+var
+  here, there: TTySpeedButton;
+  other: TTyTitleBar;
+begin
+  here := NewButton(FBar);
+  other := TTyTitleBar.Create(FForm);
+  other.Align := alNone;
+  other.Controller := FCtl;
+  other.Font.PixelsPerInch := 96;
+  other.Parent := FForm;
+  other.SetBounds(0, 60, 500, 35);
+  there := NewButton(other);
+  FBar.StyleOverride := '--titlebar-button-icon-size: 21px;';
+  AssertEquals('the bar that says so', 21, Slot(here));
+  AssertEquals('the other bar keeps the theme''s', 16, Slot(there));
+  FBar.StyleOverride := '';
+  AssertEquals('taken away: the theme''s again', 16, Slot(here));
+end;
+
+procedure TTitleBarButtonIconTest.ZeroSizesAnIconFromItsButton;
+var
+  b, plain: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  plain := NewButton(FForm);
+  FBar.StyleOverride := '--titlebar-button-icon-size: 0px;';
+  AssertTrue('setup: larger than sixteen', Slot(plain) > 16);
+  AssertEquals('as on a form', Slot(plain), Slot(b));
+  FBar.StyleOverride := '--titlebar-button-icon-size: -4px;';
+  AssertEquals('less than nothing is nothing', Slot(plain), Slot(b));
+  AssertEquals('and the bar says so', 0, FBar.HostGlyphSize(b));
+end;
+
+procedure TTitleBarButtonIconTest.ItScalesWithTheDpi;
+var
+  b: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  b.Font.PixelsPerInch := 144;
+  b.Height := 53;
+  AssertEquals('at 150%', 24, Slot(b));
+end;
+
+procedure TTitleBarButtonIconTest.ModernDensityMakesItLarger;
+var
+  b: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  FCtl.Density := tdModern;
+  AssertEquals('the modern size of the bar''s icon', 20, Slot(b));
+  FCtl.Density := tdClassic;
+  AssertEquals('and back', 16, Slot(b));
+end;
+
+{ GetPreferredSize keeps its answer until the control is told it is stale: a bar whose size
+  changes has to tell its buttons. }
+procedure TTitleBarButtonIconTest.ANewSizeIsMeasuredAgainAtOnce;
+var
+  b: TTySpeedButton;
+  w, w2, h: Integer;
+begin
+  b := NewButton(FBar);
+  w := 0; h := 0;
+  b.GetPreferredSize(w, h, True);
+  AssertTrue('setup: a floor under thirty', b.Constraints.EffectiveMinHeight < 30);
+  FBar.StyleOverride := '--titlebar-button-icon-size: 30px;';
+  w2 := 0; h := 0;
+  b.GetPreferredSize(w2, h, True);
+  AssertEquals('as much wider as the icon is', w + 14, w2);
+  AssertTrue('and the floor under it holds the icon', b.Constraints.EffectiveMinHeight >= 30);
+end;
+
+procedure TTitleBarButtonIconTest.ANewThemeIsMeasuredAgainAtOnce;
+var
+  b: TTySpeedButton;
+  w, w2, h: Integer;
+begin
+  b := NewButton(FBar);
+  w := 0; h := 0;
+  b.GetPreferredSize(w, h, True);
+  FCtl.StyleOverride := ':root { --titlebar-icon-size: 26px; }';
+  w2 := 0; h := 0;
+  b.GetPreferredSize(w2, h, True);
+  AssertEquals('as much wider as the icon is', w + 10, w2);
+end;
+
+{ The bar repaints all the time (a hover, a window that is activated). }
+procedure TTitleBarButtonIconTest.ButtonsThatKeepTheirSizeAreNotToldAgain;
+var
+  b: TCountingButton;
+begin
+  b := TCountingButton.Create(FForm);
+  b.Controller := FCtl;
+  b.Font.PixelsPerInch := 96;
+  b.GlyphKind := tgCheck;
+  b.Parent := FBar;
+  b.SetBounds(0, 0, 60, 35);
+  FBar.Invalidate;
+  b.Fits := 0;
+  FBar.Invalidate;
+  FBar.Invalidate;
+  AssertEquals('a repaint of the bar measures no button', 0, b.Fits);
+  FBar.StyleOverride := '--titlebar-button-icon-size: 22px;';
+  AssertTrue('a new size does', b.Fits > 0);
+  b.Fits := 0;
+  FBar.Invalidate;
+  AssertEquals('once', 0, b.Fits);
+end;
+
+procedure TTitleBarButtonIconTest.AButtonLowerThanTheIconGrowsAsOnAToolBar;
+var
+  b: TTySpeedButton;
+begin
+  FBar.StyleOverride := '--titlebar-button-icon-size: 28px;';
+  b := NewButton(FBar);
+  b.Height := 20;
+  AssertTrue(Format('it holds its icon (%d)', [b.Height]), b.Height >= 28);
+  AssertEquals('which keeps its size', 28, Slot(b));
+end;
+
+procedure TTitleBarButtonIconTest.AButtonOnAPanelInTheBarIsSizedFromItsBox;
+var
+  pnl: TTyPanel;
+  b, plain: TTySpeedButton;
+begin
+  pnl := TTyPanel.Create(FForm);
+  pnl.Controller := FCtl;
+  pnl.Parent := FBar;
+  pnl.SetBounds(0, 0, 200, 35);
+  b := NewButton(pnl);
+  plain := NewButton(FForm);
+  AssertEquals('only what stands on the bar itself', Slot(plain), Slot(b));
+end;
+
+{ Neither the token nor its default may be missing, or read as 0, under any built-in skin. }
+procedure TTitleBarButtonIconTest.EveryThemeGivesTheSizeOfItsBarIcon;
+var
+  names: TStringArray;
+  i: Integer;
+  b: TTySpeedButton;
+begin
+  b := NewButton(FBar);
+  TyRegisterBuiltinThemes;
+  names := TyBuiltinThemeNames;
+  AssertTrue('setup: the built-in skins', Length(names) > 10);
+  for i := 0 to High(names) do
+  begin
+    FCtl.ThemeName := names[i];
+    AssertTrue(names[i] + ': a size', Slot(b) > 0);
+    AssertEquals(names[i], FCtl.Metric(TyTitleBarIconSizeVar, -1), Slot(b));
+  end;
+end;
+
 initialization
   RegisterTest(TTitleBarWindowMenuTest);
   RegisterTest(TTitleBarIconTest);
+  RegisterTest(TTitleBarButtonIconTest);
 
 end.

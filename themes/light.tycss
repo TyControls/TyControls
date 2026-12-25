@@ -529,6 +529,8 @@
   --terminal-cursor-width: 1px;
   --terminal-pad: 4px;
   --terminal-underline-width: 1px;
+  /* #712: the icons of the icon buttons on a title bar; 0 sizes an icon from its button. */
+  --titlebar-button-icon-size: var(--titlebar-icon-size);
   --titlebar-icon-gap: 6px;
   --titlebar-icon-size: 16px;
   --titlebar-padding: 8px;

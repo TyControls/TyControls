@@ -562,6 +562,8 @@ begin
     '  --terminal-cursor-width: 1px;' + LineEnding +
     '  --terminal-pad: 4px;' + LineEnding +
     '  --terminal-underline-width: 1px;' + LineEnding +
+    '  /* #712: the icons of the icon buttons on a title bar; 0 sizes an icon from its button. */' + LineEnding +
+    '  --titlebar-button-icon-size: var(--titlebar-icon-size);' + LineEnding +
     '  --titlebar-icon-gap: 6px;' + LineEnding +
     '  --titlebar-icon-size: 16px;' + LineEnding +
     '  --titlebar-padding: 8px;' + LineEnding +
