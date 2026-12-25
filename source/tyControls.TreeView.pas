@@ -889,6 +889,14 @@ type
     procedure MoveFocusOnly(AValue: PTyTreeNode);
     { #72: a keyboard or mouse move to ANode -- see the implementation. }
     procedure NavigateTo(ANode: PTyTreeNode; AExtend: Boolean);
+    { #705: can a user reach this node to select it -- it is one, and neither it nor a node
+      above it was hidden with NodeVisible[]. }
+    function  IsSelectable(Node: PTyTreeNode): Boolean;
+    { #705: the end of a Ctrl+click, and of what selects like one from code: the multi-selection
+      has changed and ANode is the node it ended on. }
+    procedure SelectionEndsOn(ANode: PTyTreeNode);
+    { #705: ANode has the focus and a later Shift+click starts there; the selection stays. }
+    procedure RangeStartsAt(ANode: PTyTreeNode);
     { #253: see the implementations. }
     procedure NotePressSelection;
     procedure PressReleased(X, Y: Integer);
@@ -1266,6 +1274,24 @@ type
     function  SelectedCount: Integer;
     { D1: multi-select public API }
     procedure SelectAll;
+    { #705. Select from code, as the mouse does with toMultiSelect. AddToSelection adds Node and
+      leaves the others selected, as a Ctrl+click does; SelectNodes makes ANodes the selection,
+      whatever was selected before. The last node given has the focus afterwards and is where a
+      later Shift+click starts its range, also when what is selected stays the same. Each
+      repaints and reports what changed, once, with a Ctrl+click's events: OnFocusChanged when
+      the focus moved, OnSelectionChanged when the selection is another one, nothing when
+      neither is. OnChanging is asked about the focus only: a veto keeps the focus where it
+      is, not the selection. SelectNodes([]) selects nothing and leaves the focus.
+
+      Skipped, as the mouse cannot reach them: nil, the root, and a node hidden with
+      NodeVisible[] or under one. A node of a collapsed branch is selected where it is; nothing
+      is expanded or scrolled for it (ScrollIntoView). MultiSelectStyle's msSiblingOnly holds:
+      only siblings of the last node are kept.
+
+      Without toMultiSelect one node at most is selected, the last one given, as by a click on
+      it (OnChange, OnFocusChanged; a veto of OnChanging keeps both). }
+    procedure AddToSelection(Node: PTyTreeNode);
+    procedure SelectNodes(const ANodes: array of PTyTreeNode);
     function  GetFirstSelected: PTyTreeNode;
     function  GetNextSelected(Node: PTyTreeNode): PTyTreeNode;
     { LCL parity: the last selected node in screen order (comctrls.pp:3737
@@ -1293,6 +1319,9 @@ type
       indexed Boolean, and the error ("property requires an index") points nowhere
       near the real difference. The LCL name now carries the LCL meaning (below).
       Migration: Selected[N] -> NodeSelected[N]. }
+    { #705: writing True puts Node in the place of the selected node, in a multi-select tree
+      too -- it does not add to the selection (AddToSelection, SelectNodes). Writing False
+      takes Node out. }
     property NodeSelected[Node: PTyTreeNode]: Boolean read GetSelected write SetSelected;
     { LCL parity: the current node. Reading returns the focused node when it is
       selected (LCL's Selected is nil when nothing is selected); writing selects that
@@ -2893,6 +2922,122 @@ begin
   if FFocusedNode <> nil then KeepOnlySiblingsOf(FFocusedNode)
   else KeepOnlySiblingsOf(GetFirstSelected);
   if didAny then
+  begin
+    RequestRepaint;
+    if Assigned(FOnSelectionChanged) then FOnSelectionChanged(Self);
+  end;
+end;
+
+{ ── #705 ── the multi-selection from code ─────────────────────────────────── }
+
+function TTyCustomTreeView.IsSelectable(Node: PTyTreeNode): Boolean;
+var
+  n: PTyTreeNode;
+begin
+  Result := False;
+  if (Node = nil) or (Node = FRoot) then Exit;
+  n := Node;
+  while (n <> nil) and (n <> FRoot) and (n <> PTyTreeNode(Self)) do
+  begin
+    if not (nsVisible in n^.States) then Exit;
+    n := n^.Parent;
+  end;
+  Result := True;
+end;
+
+procedure TTyCustomTreeView.RangeStartsAt(ANode: PTyTreeNode);
+begin
+  FRangeAnchor := ANode;
+  MoveFocusOnly(ANode);   { asks OnChanging, reports and repaints, when it is another node }
+end;
+
+procedure TTyCustomTreeView.SelectionEndsOn(ANode: PTyTreeNode);
+begin
+  KeepOnlySiblingsOf(ANode);   { #416: msSiblingOnly }
+  RangeStartsAt(ANode);
+  RequestRepaint;
+  if Assigned(FOnSelectionChanged) then FOnSelectionChanged(Self);
+end;
+
+procedure TTyCustomTreeView.AddToSelection(Node: PTyTreeNode);
+begin
+  if not IsSelectable(Node) then Exit;
+  if not (toMultiSelect in FOptions) then
+    FocusedNode := Node   { a click's own path: the one selected node, one OnChange }
+  else if nsSelected in Node^.States then
+    RangeStartsAt(Node)
+  else
+  begin
+    InternalSetSelected(Node, True);
+    SelectionEndsOn(Node);
+  end;
+end;
+
+procedure TTyCustomTreeView.SelectNodes(const ANodes: array of PTyTreeNode);
+var
+  want: array of PTyTreeNode;
+  last: PTyTreeNode;
+  i, n, k: Integer;
+  same: Boolean;
+begin
+  last := nil;
+  for i := High(ANodes) downto 0 do
+    if IsSelectable(ANodes[i]) then
+    begin
+      last := ANodes[i];
+      Break;
+    end;
+
+  if not (toMultiSelect in FOptions) then
+  begin
+    if last = nil then ClearSelection else FocusedNode := last;
+    Exit;
+  end;
+
+  want := nil;
+  SetLength(want, Length(ANodes));
+  n := 0;
+  for i := 0 to High(ANodes) do
+    if IsSelectable(ANodes[i]) and (not (msSiblingOnly in FMultiSelectStyle)
+      or (ANodes[i]^.Parent = last^.Parent)) then
+    begin
+      want[n] := ANodes[i];
+      Inc(n);
+    end;
+
+  { Is it the selection already? Every node wanted is selected, and there are no others: count
+    each once -- the array may hold one twice -- by taking its mark off, and put them back. }
+  same := True;
+  for i := 0 to n - 1 do
+    if not (nsSelected in want[i]^.States) then
+    begin
+      same := False;
+      Break;
+    end;
+  if same then
+  begin
+    k := 0;
+    for i := 0 to n - 1 do
+      if nsSelected in want[i]^.States then
+      begin
+        Exclude(want[i]^.States, nsSelected);
+        Inc(k);
+      end;
+    for i := 0 to n - 1 do Include(want[i]^.States, nsSelected);
+    if k = FSelectionCount then
+    begin
+      if last <> nil then RangeStartsAt(last);
+      Exit;
+    end;
+  end;
+
+  ClearAllSelectedFull(FRoot);   { collapsed branches too, as a range does }
+  FSelectionCount := 0;
+  FSelectedNode   := nil;
+  for i := 0 to n - 1 do InternalSetSelected(want[i], True);
+  if last <> nil then
+    SelectionEndsOn(last)
+  else
   begin
     RequestRepaint;
     if Assigned(FOnSelectionChanged) then FOnSelectionChanged(Self);
@@ -8681,10 +8826,7 @@ begin
           begin
             { Ctrl: toggle membership; update anchor; no clear }
             InternalSetSelected(node, not (nsSelected in node^.States));
-            KeepOnlySiblingsOf(node);   { #416: msSiblingOnly }
-            FRangeAnchor := node;
-            MoveFocusOnly(node);
-            if Assigned(FOnSelectionChanged) then FOnSelectionChanged(Self);
+            SelectionEndsOn(node);
           end
           else if (nsSelected in node^.States) and (FSelectionCount > 1) then
           begin

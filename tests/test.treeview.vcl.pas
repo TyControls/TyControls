@@ -25,6 +25,8 @@ type
   private
     function  GetEditor: TTyEdit;
   public
+    Invalidations: Integer;
+    procedure Invalidate; override;
     procedure XMouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure XMouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure XDblClick;
@@ -218,14 +220,18 @@ type
     procedure TestOnlyAChangedSortKeySortsAgain;
   end;
 
-  TTreeMultiSelectStyleTest = class(TTreeVclTestBase)
-  private
+  { A multi-select item tree -- A (A1, A2), B, C -- clicked by caption. }
+  TTreeMultiSelectBase = class(TTreeVclTestBase)
+  protected
     FChanges: Integer;
     procedure SelChanged(Sender: TObject);
     procedure MakeTree(AExpand: Boolean);
     function  Item(const AText: string): PTyTreeNode;
     procedure Click(const AText: string; AShift: TShiftState);
     function  Selection: string;
+  end;
+
+  TTreeMultiSelectStyleTest = class(TTreeMultiSelectBase)
   published
     procedure TestTheDefaultIsCtrlShiftAndOnScreen;
     procedure TestWithoutControlSelectCtrlIsAPlainClick;
@@ -235,6 +241,35 @@ type
     procedure TestSiblingOnlyCtrlClickLetsTheOthersGo;
     procedure TestTurningSiblingOnlyOnTrimsTheSelection;
     procedure TestARangeIntoBranchesLeavesHiddenNodesOut;
+  end;
+
+  { #705: several nodes selected from code. FLog: the events since it was cleared, in order. }
+  TTreeSelectFromCodeTest = class(TTreeMultiSelectBase)
+  private
+    FLog: string;
+    procedure LogChange(Sender: TTyCustomTreeView; Node: PTyTreeNode);
+    procedure LogFocus(Sender: TTyCustomTreeView; Node: PTyTreeNode);
+    procedure LogChanging(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Allowed: Boolean);
+    procedure RefuseChange(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Allowed: Boolean);
+    procedure LogSel(Sender: TObject);
+    procedure VirtualText(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+    procedure MakeLogged(AExpand, AMulti: Boolean);
+    procedure Forget;
+    { the events since Forget, and that the tree repainted just when there were any }
+    procedure CheckLog(const AWhat, AExpected: string);
+  published
+    procedure TestAddToSelectionIsACtrlClick;
+    procedure TestSelectNodesMakesExactlyTheseTheSelection;
+    procedure TestTheSameSelectionMovesTheFocusOnly;
+    procedure TestAVetoKeepsTheFocus;
+    procedure TestWhatTheMouseCannotReachIsSkipped;
+    procedure TestANodeOfACollapsedBranch;
+    procedure TestWithoutMultiSelectOneNodeAtMost;
+    procedure TestNoNodesClearsTheSelection;
+    procedure TestSiblingOnly;
+    procedure TestInAnUpdateBatch;
+    procedure TestInTheVirtualMode;
+    procedure TestNodeSelectedKeepsItsMeaning;
   end;
 
 implementation
@@ -266,6 +301,12 @@ end;
 procedure TTvVclAccess.XKeyDown(AKey: Word; Shift: TShiftState);
 begin
   KeyDown(AKey, Shift);
+end;
+
+procedure TTvVclAccess.Invalidate;
+begin
+  Inc(Invalidations);
+  inherited Invalidate;
 end;
 
 function TTvVclAccess.GetEditor: TTyEdit;
@@ -2327,13 +2368,13 @@ end;
 
 { ── #416 MultiSelectStyle ──────────────────────────────────────────────────── }
 
-procedure TTreeMultiSelectStyleTest.SelChanged(Sender: TObject);
+procedure TTreeMultiSelectBase.SelChanged(Sender: TObject);
 begin
   Inc(FChanges);
 end;
 
 { A (A1, A2), B, C -- a multi-select item tree; AExpand opens A }
-procedure TTreeMultiSelectStyleTest.MakeTree(AExpand: Boolean);
+procedure TTreeMultiSelectBase.MakeTree(AExpand: Boolean);
 var
   a: TTyTreeNodeItem;
 begin
@@ -2347,7 +2388,7 @@ begin
   FTree.OnSelectionChanged := @SelChanged;
 end;
 
-function TTreeMultiSelectStyleTest.Item(const AText: string): PTyTreeNode;
+function TTreeMultiSelectBase.Item(const AText: string): PTyTreeNode;
 var
   i: Integer;
 begin
@@ -2356,7 +2397,7 @@ begin
   Result := nil;
 end;
 
-procedure TTreeMultiSelectStyleTest.Click(const AText: string; AShift: TShiftState);
+procedure TTreeMultiSelectBase.Click(const AText: string; AShift: TShiftState);
 var
   nd: PTyTreeNode;
   x, y: Integer;
@@ -2369,7 +2410,7 @@ begin
 end;
 
 { the selected captions, in tree order, comma-joined -- the hidden ones too }
-function TTreeMultiSelectStyleTest.Selection: string;
+function TTreeMultiSelectBase.Selection: string;
 var
   i: Integer;
 begin
@@ -2504,6 +2545,343 @@ begin
   AssertEquals('the hidden branch is not taken in', 'X,Z', Selection);
 end;
 
+{ ── #705 the multi-selection from code ────────────────────────────────────── }
+
+procedure TTreeSelectFromCodeTest.LogChange(Sender: TTyCustomTreeView; Node: PTyTreeNode);
+begin
+  FLog := FLog + 'change ' + Sender.NodeText[Node] + ';';
+end;
+
+procedure TTreeSelectFromCodeTest.LogFocus(Sender: TTyCustomTreeView; Node: PTyTreeNode);
+begin
+  FLog := FLog + 'focus ' + Sender.NodeText[Node] + ';';
+end;
+
+procedure TTreeSelectFromCodeTest.LogChanging(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var Allowed: Boolean);
+begin
+  FLog := FLog + 'changing ' + Sender.NodeText[Node] + ';';
+end;
+
+procedure TTreeSelectFromCodeTest.RefuseChange(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var Allowed: Boolean);
+begin
+  Allowed := False;
+end;
+
+procedure TTreeSelectFromCodeTest.LogSel(Sender: TObject);
+begin
+  FLog := FLog + 'selection ' + IntToStr(FTree.SelectedCount) + ';';
+end;
+
+procedure TTreeSelectFromCodeTest.VirtualText(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var Text: string);
+begin
+  Text := 'N' + IntToStr(Node^.Index);
+end;
+
+procedure TTreeSelectFromCodeTest.MakeLogged(AExpand, AMulti: Boolean);
+begin
+  MakeTree(AExpand);
+  if not AMulti then FTree.Options := FTree.Options - [toMultiSelect];
+  FTree.OnSelectionChanged := @LogSel;
+  FTree.OnChange := @LogChange;
+  FTree.OnFocusChanged := @LogFocus;
+  FTree.OnChanging := @LogChanging;
+  Forget;
+end;
+
+procedure TTreeSelectFromCodeTest.Forget;
+begin
+  FLog := '';
+  FTree.Invalidations := 0;
+end;
+
+procedure TTreeSelectFromCodeTest.CheckLog(const AWhat, AExpected: string);
+begin
+  AssertEquals(AWhat + ': the events', AExpected, FLog);
+  AssertEquals(AWhat + ': repainted', AExpected <> '', FTree.Invalidations > 0);
+end;
+
+{ Breaks when AddToSelection lets the others go, does not report or repaint, reports more than
+  a Ctrl+click does or in another order, or leaves the focus or the range's start elsewhere. }
+procedure TTreeSelectFromCodeTest.TestAddToSelectionIsACtrlClick;
+var
+  clicked: string;
+begin
+  MakeLogged(False, True);
+  Click('A', []);
+  Forget;
+  Click('C', [ssCtrl]);
+  AssertEquals('precondition: the click', 'A,C', Selection);
+  clicked := FLog;
+  AssertEquals('precondition: one report', 'changing C;focus C;selection 2;', clicked);
+
+  Click('A', []);
+  Forget;
+  FTree.AddToSelection(Item('C'));
+  AssertEquals('added, the other kept', 'A,C', Selection);
+  AssertEquals('counted', 2, FTree.SelectedCount);
+  CheckLog('as the click', clicked);
+  AssertTrue('the focus on it', FTree.FocusedNode = Item('C'));
+  AssertTrue('the current node too', FTree.Selected = Item('C'));
+  Click('B', [ssShift]);
+  AssertEquals('a range starts at it', 'B,C', Selection);
+
+  { the focused node, taken out of the selection: the focus has nowhere to move to }
+  Click('B', [ssCtrl]);
+  AssertEquals('precondition: taken out', 'C', Selection);
+  Forget;
+  FTree.AddToSelection(Item('B'));
+  AssertEquals('put back', 'B,C', Selection);
+  CheckLog('put back', 'selection 2;');
+end;
+
+{ Breaks when a node selected before stays, one under a collapsed parent included, when the
+  report comes once a node, or when the last node given is not the focused one and the start
+  of a range. }
+procedure TTreeSelectFromCodeTest.TestSelectNodesMakesExactlyTheseTheSelection;
+begin
+  MakeLogged(True, True);
+  Click('A1', []);
+  Click('B', [ssCtrl]);
+  FTree.Expanded[Item('A')] := False;
+  AssertEquals('precondition: one is out of sight', 'A1,B', Selection);
+  Forget;
+  FTree.SelectNodes([Item('C'), Item('A')]);
+  AssertEquals('these and no others', 'A,C', Selection);
+  AssertEquals('counted', 2, FTree.SelectedCount);
+  CheckLog('one report', 'changing A;focus A;selection 2;');
+  AssertTrue('the focus on the last one given', FTree.FocusedNode = Item('A'));
+  Click('B', [ssShift]);
+  AssertEquals('a range starts at it', 'A,B', Selection);
+end;
+
+{ The last node given has the focus afterwards and starts the next range, also when what is
+  selected stays the same. Breaks when it does not, when a selection that did not change is
+  reported as changed, or when anything is when the focus is there too; the order and a node
+  given twice make no other set. And when a set of which all are selected, but with others
+  beside them, is taken for the same one. }
+procedure TTreeSelectFromCodeTest.TestTheSameSelectionMovesTheFocusOnly;
+begin
+  MakeLogged(False, True);
+  FTree.SelectNodes([Item('A'), Item('C')]);
+  AssertEquals('precondition', 'A,C', Selection);
+  Forget;
+  FTree.AddToSelection(Item('C'));
+  CheckLog('one that is selected and has the focus', '');
+  FTree.SelectNodes([Item('A'), Item('C'), Item('C')]);
+  CheckLog('the same set and the same last one', '');
+  AssertEquals('still selected', 'A,C', Selection);
+  AssertEquals('and counted once each', 2, FTree.SelectedCount);
+
+  FTree.AddToSelection(Item('A'));
+  AssertEquals('no other selection', 'A,C', Selection);
+  CheckLog('one that is selected takes the focus', 'changing A;focus A;');
+  Click('B', [ssShift]);
+  AssertEquals('and starts the range', 'A,B', Selection);
+
+  FTree.SelectNodes([Item('A'), Item('C')]);
+  Forget;
+  FTree.SelectNodes([Item('C'), Item('A')]);
+  AssertEquals('no other selection', 'A,C', Selection);
+  CheckLog('the same set in another order', 'changing A;focus A;');
+  Click('B', [ssShift]);
+  AssertEquals('the range from its last one', 'A,B', Selection);
+
+  FTree.SelectNodes([Item('A'), Item('C')]);
+  Forget;
+  FTree.SelectNodes([Item('A')]);
+  AssertEquals('fewer is another set', 'A', Selection);
+  CheckLog('fewer', 'changing A;focus A;selection 1;');
+end;
+
+{ OnChanging is asked about the focus, as by a Ctrl+click: refused, the focus stays and the
+  selection changes. In a single-select tree the two are one move, and neither happens. }
+procedure TTreeSelectFromCodeTest.TestAVetoKeepsTheFocus;
+var
+  clicked: string;
+begin
+  MakeLogged(False, True);
+  Click('A', []);
+  FTree.OnChanging := @RefuseChange;
+  Click('C', [ssCtrl]);
+  clicked := Selection;
+  AssertEquals('precondition: the click', 'A,C', clicked);
+  Click('C', [ssCtrl]);
+  Forget;
+  FTree.AddToSelection(Item('C'));
+  AssertEquals('selected, as by the click', clicked, Selection);
+  CheckLog('the selection alone', 'selection 2;');
+  AssertTrue('the focus stays', FTree.FocusedNode = Item('A'));
+  FTree.Options := FTree.Options - [toMultiSelect];
+  Forget;
+  FTree.AddToSelection(Item('B'));
+  CheckLog('one selected node: nothing', '');
+  AssertEquals('A', Selection);
+end;
+
+{ Breaks when nil, the root or a node hidden with NodeVisible[], or one under it, is selected
+  or counts as the last one given. }
+procedure TTreeSelectFromCodeTest.TestWhatTheMouseCannotReachIsSkipped;
+begin
+  MakeLogged(True, True);
+  FTree.NodeVisible[Item('A')] := False;
+  FTree.SelectNodes([Item('B')]);
+  Forget;
+  FTree.AddToSelection(nil);
+  FTree.AddToSelection(FTree.RootNode);
+  FTree.AddToSelection(Item('A'));
+  FTree.AddToSelection(Item('A1'));
+  CheckLog('none of them can be selected', '');
+  AssertEquals('B', Selection);
+  FTree.SelectNodes([Item('C'), nil, FTree.RootNode, Item('A'), Item('A1')]);
+  AssertEquals('the one that can', 'C', Selection);
+  AssertEquals(1, FTree.SelectedCount);
+  AssertTrue('and it is the last', FTree.FocusedNode = Item('C'));
+end;
+
+{ A collapsed branch is not hidden: the node is selected in it, and shows when it opens. }
+procedure TTreeSelectFromCodeTest.TestANodeOfACollapsedBranch;
+begin
+  MakeLogged(False, True);
+  FTree.SelectNodes([Item('B'), Item('A2')]);
+  AssertEquals('A2,B', Selection);
+  AssertFalse('nothing was expanded for it', FTree.Expanded[Item('A')]);
+end;
+
+{ Breaks when a single-select tree ends up with more than one node, or reports each of them. }
+procedure TTreeSelectFromCodeTest.TestWithoutMultiSelectOneNodeAtMost;
+begin
+  MakeLogged(False, False);
+  FTree.SelectNodes([Item('A'), Item('B'), Item('C')]);
+  AssertEquals('the last one given', 'C', Selection);
+  AssertEquals(1, FTree.SelectedCount);
+  CheckLog('one change', 'changing C;change C;focus C;');
+  Forget;
+  FTree.AddToSelection(Item('A'));
+  AssertEquals('it takes the place of the other', 'A', Selection);
+  AssertEquals(1, FTree.SelectedCount);
+  CheckLog('one change', 'changing A;change A;focus A;');
+  Forget;
+  FTree.AddToSelection(Item('A'));
+  FTree.SelectNodes([Item('B'), Item('A')]);
+  CheckLog('the same node', '');
+  FTree.NodeSelected[Item('B')] := True;   { the focus stays on A }
+  Forget;
+  FTree.SelectNodes([Item('B')]);
+  CheckLog('one that is selected without the focus', 'changing B;focus B;');
+  FTree.NodeSelected[Item('A')] := True;
+  Forget;
+  FTree.AddToSelection(Item('A'));
+  CheckLog('and to be added', 'changing A;focus A;');
+  FTree.SelectNodes([Item('A')]);
+  Forget;
+  FTree.SelectNodes([]);
+  AssertEquals('none', '', Selection);
+  CheckLog('one change', 'change A;');
+end;
+
+{ Breaks when SelectNodes([]), or a set of nodes none of which can be selected, leaves
+  something selected, reports it twice or reports nothing. }
+procedure TTreeSelectFromCodeTest.TestNoNodesClearsTheSelection;
+begin
+  MakeLogged(True, True);
+  FTree.SelectNodes([Item('A1'), Item('B')]);
+  FTree.Expanded[Item('A')] := False;
+  Forget;
+  FTree.SelectNodes([]);
+  AssertEquals('none selected', '', Selection);
+  AssertEquals(0, FTree.SelectedCount);
+  CheckLog('one report', 'selection 0;');
+  Forget;
+  FTree.SelectNodes([]);
+  CheckLog('again: nothing', '');
+  FTree.SelectNodes([Item('B')]);
+  FTree.SelectNodes([nil]);
+  AssertEquals('none that can be selected', '', Selection);
+end;
+
+{ Breaks when msSiblingOnly is not kept to, or a set it cuts down is not known again. }
+procedure TTreeSelectFromCodeTest.TestSiblingOnly;
+begin
+  MakeLogged(True, True);
+  FTree.MultiSelectStyle := TyTreeDefaultMultiSelectStyle + [msSiblingOnly];
+  FTree.SelectNodes([Item('A1'), Item('B'), Item('C')]);
+  AssertEquals('the siblings of the last', 'B,C', Selection);
+  Forget;
+  FTree.SelectNodes([Item('A1'), Item('B'), Item('C')]);
+  CheckLog('the same set', '');
+  FTree.AddToSelection(Item('A2'));
+  AssertEquals('as a Ctrl+click: the others go', 'A2', Selection);
+end;
+
+{ Inside BeginUpdate / EndUpdate the selection is written and reported at once and painted at
+  the end, once; it follows its items to the nodes the batch makes. }
+procedure TTreeSelectFromCodeTest.TestInAnUpdateBatch;
+var
+  z: TTyTreeNodeItem;
+begin
+  MakeLogged(False, True);
+  FTree.BeginUpdate;
+  try
+    z := FTree.Items.AddFirst(nil, 'Z');
+    AssertNull('precondition: no node yet', z.Node);
+    FTree.AddToSelection(z.Node);
+    FTree.SelectNodes([Item('A'), Item('B')]);
+    FTree.AddToSelection(Item('C'));
+    AssertEquals('reported at once', 'changing B;focus B;selection 2;changing C;focus C;selection 3;',
+      FLog);
+    AssertEquals('not painted yet', 0, FTree.Invalidations);
+  finally
+    FTree.EndUpdate;
+  end;
+  AssertEquals('painted once', 1, FTree.Invalidations);
+  AssertNotNull('precondition: the nodes were made again', z.Node);
+  AssertEquals('the selection followed its items', 'A,B,C', Selection);
+  AssertEquals(3, FTree.SelectedCount);
+  AssertTrue('and the focus', FTree.FocusedNode = Item('C'));
+  Click('B', [ssShift]);
+  AssertEquals('and the start of a range', 'B,C', Selection);
+end;
+
+procedure TTreeSelectFromCodeTest.TestInTheVirtualMode;
+var
+  a: array[0..4] of PTyTreeNode;
+  i: Integer;
+begin
+  FTree.OnGetText := @VirtualText;
+  FTree.RootNodeCount := 5;
+  a[0] := FTree.GetFirst;
+  for i := 1 to 4 do a[i] := a[i - 1]^.NextSibling;
+  FTree.Options := FTree.Options + [toMultiSelect];
+  FTree.OnSelectionChanged := @LogSel;
+  FTree.OnFocusChanged := @LogFocus;
+  Forget;
+  FTree.SelectNodes([a[1], a[3]]);
+  FTree.AddToSelection(a[4]);
+  CheckLog('two reports', 'focus N3;selection 2;focus N4;selection 3;');
+  for i := 0 to 4 do
+    AssertEquals('node ' + IntToStr(i), i in [1, 3, 4], FTree.NodeSelected[a[i]]);
+end;
+
+{ NodeSelected[] is not a way to select several, and still takes one out. }
+procedure TTreeSelectFromCodeTest.TestNodeSelectedKeepsItsMeaning;
+begin
+  MakeLogged(False, True);
+  FTree.NodeSelected[Item('A')] := True;
+  FTree.NodeSelected[Item('B')] := True;
+  AssertEquals('the second in the place of the first', 'B', Selection);
+  FTree.SelectNodes([Item('A'), Item('B')]);
+  FTree.NodeSelected[Item('B')] := False;
+  AssertEquals('one taken out', 'A', Selection);
+  AssertEquals(1, FTree.SelectedCount);
+  FTree.SelectNodes([Item('B')]);
+  FTree.SelectNodes([Item('C')]);
+  FTree.NodeSelected[Item('B')] := True;
+  AssertEquals('one that a set has let go can be selected again', 'B', Selection);
+end;
+
 initialization
   RegisterTest(TTreeStateImageTest);
   RegisterTest(TTreeWideIconTest);
@@ -2512,4 +2890,5 @@ initialization
   RegisterTest(TTreeSaveLoadTest);
   RegisterTest(TTreeSortTypeTest);
   RegisterTest(TTreeMultiSelectStyleTest);
+  RegisterTest(TTreeSelectFromCodeTest);
 end.

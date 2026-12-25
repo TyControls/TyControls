@@ -76,7 +76,7 @@ uses tyControls.TreeView, tyControls.Columns;
 
 | 标志 | 作用 |
 |------|------|
-| `toMultiSelect` | 启用多选（Ctrl / Shift / Ctrl+A + 键盘范围扩展） |
+| `toMultiSelect` | 启用多选（Ctrl / Shift / Ctrl+A + 键盘范围扩展）；代码里用 `AddToSelection` / `SelectNodes`（见第 7 节） |
 | `toCheckSupport` | 启用复选框 / 三态 / 单选钮支持（`CheckType` 生效、点击复选槽切换状态） |
 | `toFullRowSelect` | 整行高亮（而非仅标签区） |
 | `toAutoTristateTracking` | 复选状态自动向下传播（父勾则子全勾，之后才建出来的子节点也一样）+ 向上重算三态父节点；鼠标点击和代码设置 `CheckState` / `Checked` 都会联动 |
@@ -281,7 +281,7 @@ Delphi 的 "TreeView Items Editor" 体验——此前的标准集合编辑器（
 
 | 事件 | 类型 | 触发时机 |
 |------|------|----------|
-| `OnChanging` | `TTyTreeChangingEvent` | 选择 / 焦点移动**之前**；`var Allowed := False` 可否决——焦点和选中都不动。一次手势只问一次（`FocusedNode := X` 内部会转调 `SetSelected`，不会重复发问），对"同一个节点再设一次"这种空操作不发问 |
+| `OnChanging` | `TTyTreeChangingEvent` | 选择 / 焦点移动**之前**；`var Allowed := False` 可否决——焦点和选中都不动。一次手势只问一次（`FocusedNode := X` 内部会转调 `SetSelected`，不会重复发问），对"同一个节点再设一次"这种空操作不发问。带 `toMultiSelect` 时，`Ctrl` / `Shift` 点击和 `AddToSelection` / `SelectNodes` 问的只是焦点能不能移过去：否决了焦点不动，选择照样改 |
 | `OnChange` | `TTyTreeNodeEvent` | 单选选择集实际变化时（`SetSelected` / `ClearSelection`） |
 | `OnFocusChanged` | `TTyTreeNodeEvent` | 焦点节点变化时 |
 | `OnSelectionChanged` | `TNotifyEvent` | **多选**集合每次手势变化后触发一次（`toMultiSelect`） |
@@ -555,6 +555,10 @@ Tree.Options := [toCheckSupport, toAutoTristateTracking];
 
 // 多选 + 整行高亮
 Tree.Options := [toMultiSelect, toFullRowSelect];
+// 从代码选中几个节点；最后一个得到焦点
+Tree.SelectNodes([NodeA, NodeB]);
+// 再加一个，前面的保持选中
+Tree.AddToSelection(NodeC);
 Tree.OnSelectionChanged := @OnSelChanged;   // 内读 Tree.SelectedCount
 
 // 节点拖放
@@ -583,6 +587,7 @@ Tree.OnNodeMoved := @OnMoved;
 |------|------|
 | `Selected: PTyTreeNode` | 当前节点。读：焦点节点（选中时），否则第一个选中节点，都没有则 `nil`。写：独占选中并把焦点移过去；写 `nil` 等于 `ClearSelection` |
 | `SelectionCount` / `Selections[i]` | 多选的随机访问，让 `for i := 0 to SelectionCount-1 do Use(Selections[i])` 直接可用。**类型是 `Integer` 不是 LCL 的 `Cardinal`**——空选择时 `Cardinal(0) - 1` 会绕成 40 亿。`Selections[i]` 每次都是 O(n) 线性走，热循环仍请用 `GetFirstSelected` / `GetNextSelected` |
+| `AddToSelection(Node)` / `SelectNodes([N1, N2, …])` | 从代码多选（#705，4.0 起）。`AddToSelection` 把一个节点加进选择，别的不动，等于按住 Ctrl 点它；`SelectNodes` 让选择恰好是给的这几个，原来选中的都放掉，给空数组就是全不选。给的最后一个节点得到焦点，之后按住 Shift 点击就从它算起；选择本来就是这样时也一样。整次改动只重画一次，变了什么通知什么，事件和 Ctrl 点击相同：焦点动了先触发 `OnFocusChanged`，选择变了再触发一次 `OnSelectionChanged`，都没变就什么都不触发。`nil`、根节点、用 `NodeVisible[]` 藏起来的节点（和它下面的）鼠标够不着，跳过；折叠分支里的节点照样选中，但不会替你展开或滚动过去（要的话调 `ScrollIntoView`）。`MultiSelectStyle` 含 `msSiblingOnly` 时只留最后一个节点的兄弟。没有 `toMultiSelect` 时最多选中一个，就是给的最后一个，和点击它一样触发 `OnChange`、`OnFocusChanged`。`NodeSelected[N] := True` 不是用来多选的：它让 N 顶替当前选中的那个；`NodeSelected[N] := False` 单独取消一个 |
 | `GetLastSelected` | 屏幕序里最后一个选中节点 |
 | `DefaultDrawCell(ACanvas, Node, Column, ACellRect)` | 把单元格的默认内容（节点图标和文字，按这一行当前状态的颜色，问过 `OnPaintText`）画到给定画布和矩形上。给自绘 handler 用：先画默认的，再加自己的（#416） |
 | `NodeDrawState(Node): TOwnerDrawState` | 这一行眼下画成什么样，即自绘事件的 `AState`（#416） |
