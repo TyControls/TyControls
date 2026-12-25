@@ -8237,7 +8237,7 @@ begin
               { Resolve checkbox style — fall back gracefully if typeKey absent }
               if node^.CheckState = csChecked then
                 cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, [tysActive]))
-              else if (nsSelected in node^.States) and fullRow then   { #71: on the highlight }
+              else if (tysSelected in nodeStates) and fullRow then   { #71: on the highlight }
                 cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, [tysSelected]))
               else
                 cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, []));
@@ -8506,7 +8506,7 @@ begin
           { Resolve checkbox style }
           if node^.CheckState = csChecked then
             cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, [tysActive]))
-          else if (nsSelected in node^.States) and fullRow then   { #71: on the highlight }
+          else if (tysSelected in nodeStates) and fullRow then   { #71: on the highlight }
             cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, [tysSelected]))
           else
             cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, []));

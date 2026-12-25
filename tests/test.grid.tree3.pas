@@ -112,6 +112,10 @@ type
     procedure TestAKeyTreesParentsFollowItsShape;
     procedure TestTheBoxIsDrawnWithTheTreeViewsKey;
     procedure TestTheBoxLooksAsTheTreeViewsInEverySkin;
+    { #725: the empty box of a selected row }
+    procedure TestAnEmptyBoxShowsOnASelectedRowOfATree;
+    procedure TestAnEmptyBoxShowsOnASelectedRowOfAGrid;
+    procedure TestAHiddenSelectionDrawsThePlainRowsBox;
     { #357 and #359 }
     procedure TestAGroupedGridShowsNoBoxNoIconAndKeepsTheStates;
     procedure TestTheNewPropertiesStream;
@@ -148,7 +152,7 @@ implementation
 
 uses
   fpjson, jsonparser,
-  tyControls.StrConsts;
+  tyControls.StrConsts, tyControls.StyleModel;
 
 { ---- TTree3Grid ---- }
 
@@ -1058,6 +1062,320 @@ begin
   finally
     bad.Free;
     FG.Controller := FCtl;
+    c.Free;
+  end;
+end;
+
+{ ---- #725: the box on a selected row ---- }
+
+type
+  { Paints a control whose rows 0, 1 and 2 have an unchecked, a checked and a mixed box, with
+    row ASelected selected (-1: none), and tells where the 12 x 12 boxes are. AFaint: as the
+    selection of a control without the focus is drawn -- hidden, or paler. }
+  TBoxPainter = function(ASelected: Integer; AFaint: Boolean;
+    out ABoxes: array of TRect): TBGRABitmap of object;
+
+  TTreeBoxes = class
+  public
+    View: TTv3Access;
+    Items: array[0..2] of TTyTreeNodeItem;
+    function Paint(ASelected: Integer; AFaint: Boolean; out ABoxes: array of TRect): TBGRABitmap;
+  end;
+
+  TGridBoxes = class
+  public
+    Grid: TTree3Grid;
+    function Paint(ASelected: Integer; AFaint: Boolean; out ABoxes: array of TRect): TBGRABitmap;
+  end;
+
+function TTreeBoxes.Paint(ASelected: Integer; AFaint: Boolean;
+  out ABoxes: array of TRect): TBGRABitmap;
+var
+  i, x, y, x0, x1, col: Integer;
+  row: TRect;
+  part: TTyTreeHitPart;
+begin
+  if View.Header.Columns.Count > 0 then col := 0 else col := -1;
+  View.HideSelection := AFaint;          // nothing has the focus here
+  for i := 0 to 2 do View.NodeSelected[Items[i].Node] := False;
+  if ASelected >= 0 then View.NodeSelected[Items[ASelected].Node] := True;
+  Result := View.RenderBmp;
+  for i := 0 to 2 do
+  begin
+    View.GetCellRect(Items[i].Node, col, row);
+    y := (row.Top + row.Bottom) div 2;
+    x0 := -1;
+    x1 := -1;
+    for x := row.Left to row.Right - 1 do
+      if (View.GetNodeAtPoint(x, y, part) = Items[i].Node) and (part = hpCheckBox) then
+      begin
+        if x0 < 0 then x0 := x;
+        x1 := x;
+      end;
+    x := (x0 + x1 + 1) div 2;
+    ABoxes[i] := Rect(x - 6, y - 6, x + 6, y + 6);
+  end;
+end;
+
+function TGridBoxes.Paint(ASelected: Integer; AFaint: Boolean;
+  out ABoxes: array of TRect): TBGRABitmap;
+var
+  i: Integer;
+  r: TRect;
+begin
+  Grid.HideSelectionWhenInactive := AFaint;
+  { the cursor stays out of the way in the last row, which has no box looked at }
+  if ASelected >= 0 then Grid.SelectRows(ASelected, ASelected)
+  else Grid.SelectRows(3, 3);
+  Result := Grid.Render;
+  for i := 0 to 2 do
+  begin
+    r := Grid.TreeCheckRect(i);
+    r.TopLeft := Point((r.Left + r.Right) div 2 - 6, (r.Top + r.Bottom) div 2 - 6);
+    ABoxes[i] := Rect(r.Left, r.Top, r.Left + 12, r.Top + 12);
+  end;
+end;
+
+{ WCAG 2: the contrast of two colours. }
+function PixelContrast(const A, B: TBGRAPixel): Double;
+
+  function Lum(const P: TBGRAPixel): Double;
+
+    function Lin(C: Byte): Double;
+    begin
+      Result := C / 255;
+      if Result <= 0.04045 then Result := Result / 12.92
+      else Result := Power((Result + 0.055) / 1.055, 2.4);
+    end;
+
+  begin
+    Result := 0.2126 * Lin(P.red) + 0.7152 * Lin(P.green) + 0.0722 * Lin(P.blue);
+  end;
+
+begin
+  Result := (Max(Lum(A), Lum(B)) + 0.05) / (Min(Lum(A), Lum(B)) + 0.05);
+end;
+
+{ How many pixels of the box differ between two pictures. Its corners, where the row shows through
+  the rounding, are left out. }
+function BoxDifference(A, B: TBGRABitmap; const ABox: TRect): Integer;
+var
+  x, y: Integer;
+begin
+  Result := 0;
+  for y := 0 to 11 do
+    for x := 0 to 11 do
+      if not (((x < 4) or (x > 7)) and ((y < 4) or (y > 7))) then
+        if A.GetPixel(ABox.Left + x, ABox.Top + y) <> B.GetPixel(ABox.Left + x, ABox.Top + y) then
+          Inc(Result);
+end;
+
+function StubAccent: string;
+begin
+  Result := '#0078D7';      // the accent Windows comes with, whatever this machine is set to
+end;
+
+{ Every theme with a rule of its own for this box, and two skins that take the base layer's:
+  what is painted for the empty box of a selected row can be told from the row (3:1 at the box's
+  edge or right inside it), and it is an empty box -- one plain fill, which is not a checked
+  box's. It looks as the box of an unselected row does, so it says the same where the highlight
+  is pale or hidden because another control has the focus. (green's resting box is transparent,
+  and shows the photo behind the tree: on a selected row it has a fill.) }
+procedure CheckBoxesOnSelectedRows(AController: TTyStyleController; APaint: TBoxPainter);
+const
+  { a name is a built-in skin, a file is in themes/ }
+  cThemes: array[0..7] of string = ('light.tycss', 'dark.tycss', 'auto.tycss', 'system.tycss',
+    'green.tycss', 'showcase', 'win11', 'macos');
+var
+  i, k, x, y: Integer;
+  mode, where: string;
+  plain, sel: TBGRABitmap;
+  boxes, same: array[0..2] of TRect;
+  ground: TBGRAPixel;
+  best: Double;
+  faint: Boolean;
+  savedAccent: TTySystemAccentHook;
+begin
+  TyRegisterBuiltinThemes;
+  savedAccent := TySystemAccentHook;
+  TySystemAccentHook := @StubAccent;
+  try
+    for i := 0 to High(cThemes) do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        if Pos('.tycss', cThemes[i]) > 0 then
+          AController.LoadTheme(ExtractFilePath(ParamStr(0)) + '..' + PathDelim + 'themes'
+            + PathDelim + cThemes[i])
+        else
+          AController.ThemeName := cThemes[i];
+        AController.Mode := mode;
+        where := cThemes[i] + ' ' + mode;
+
+        plain := APaint(-1, False, same);
+        try
+          { the empty box on the highlight }
+          sel := APaint(0, False, boxes);
+          try
+            TAssert.AssertTrue(where + ': the boxes stay where they are',
+              EqualRect(boxes[0], same[0]) and EqualRect(boxes[2], same[2]));
+            y := boxes[0].Top + 6;
+            ground := sel.GetPixel(boxes[0].Left - 3, y);
+            TAssert.AssertTrue(where + ': setup: the row is highlighted',
+              ground <> plain.GetPixel(boxes[0].Left - 3, y));
+            best := 1;
+            for x := boxes[0].Left to boxes[0].Left + 3 do
+              best := Max(best, PixelContrast(ground, sel.GetPixel(x, y)));
+            TAssert.AssertTrue(Format('%s: the box against the row, %.2f:1', [where, best]),
+              best >= 3);
+            for x := boxes[0].Left + 4 to boxes[0].Right - 5 do     { where a mark would be }
+              for k := boxes[0].Top + 4 to boxes[0].Bottom - 5 do
+                TAssert.AssertTrue(where + ': nothing in it',
+                  sel.GetPixel(x, k) = sel.GetPixel(boxes[0].Left + 6, y));
+            TAssert.AssertTrue(where + ': and not the fill of a checked one',
+              PixelContrast(sel.GetPixel(boxes[0].Left + 2, y),
+                plain.GetPixel(same[1].Left + 2, same[1].Top + 6)) > 1.5);
+          finally
+            sel.Free;
+          end;
+          { it and the mixed one look as they do on a row that is not selected }
+          if cThemes[i] <> 'green.tycss' then
+            for faint := False to True do
+              for k := 0 to 2 do
+              begin
+                sel := APaint(k, faint, boxes);
+                try
+                  TAssert.AssertEquals(Format('%s: box %d, selected and not (pale: %s)', [where, k,
+                    BoolToStr(faint, True)]), 0, BoxDifference(sel, plain, boxes[k]));
+                finally
+                  sel.Free;
+                end;
+              end;
+        finally
+          plain.Free;
+        end;
+      end;
+  finally
+    TySystemAccentHook := savedAccent;
+  end;
+end;
+
+procedure TTyGridTree3Test.TestAnEmptyBoxShowsOnASelectedRowOfATree;
+const
+  cStates: array[0..2] of TTyCheckState = (csUnchecked, csChecked, csMixed);
+var
+  c: TTyStyleController;
+  b: TTreeBoxes;
+  i: Integer;
+begin
+  c := TTyStyleController.Create(nil);
+  b := TTreeBoxes.Create;
+  try
+    b.View := TTv3Access.Create(FForm);
+    b.View.Parent := FForm;
+    b.View.Controller := c;
+    b.View.Font.PixelsPerInch := 96;
+    b.View.SetBounds(0, 0, 200, 100);
+    b.View.Options := b.View.Options + [toCheckSupport, toFullRowSelect];
+    for i := 0 to 2 do
+    begin
+      b.Items[i] := b.View.Items.AddChild(nil, 'n' + IntToStr(i));
+      b.Items[i].CheckType := ctTriStateCheckBox;
+      b.Items[i].CheckState := cStates[i];
+    end;
+    CheckBoxesOnSelectedRows(c, @b.Paint);
+  finally
+    b.View.Free;
+    b.Free;
+    c.Free;
+  end;
+end;
+
+{ A tree that hides its selection without the focus draws a selected row as a plain one, and the
+  box with it. A theme written after an older light.tycss fills the box of a selected row with
+  the accent: on a row without the highlight that would be a solid square, which reads as
+  checked. With and without columns, which are painted apart. }
+procedure TTyGridTree3Test.TestAHiddenSelectionDrawsThePlainRowsBox;
+const
+  cStates: array[0..2] of TTyCheckState = (csUnchecked, csChecked, csMixed);
+var
+  c: TTyStyleController;
+  b: TTreeBoxes;
+  i, k: Integer;
+  columns: Boolean;
+  plain, sel: TBGRABitmap;
+  boxes: array[0..2] of TRect;
+begin
+  c := TTyStyleController.Create(nil);
+  b := TTreeBoxes.Create;
+  try
+    c.StyleOverride := 'TyTreeCheckBox:selected { background: var(--accent); '
+      + 'color: var(--on-accent); border-color: var(--accent); }';
+    b.View := TTv3Access.Create(FForm);
+    b.View.Parent := FForm;
+    b.View.Controller := c;
+    b.View.Font.PixelsPerInch := 96;
+    b.View.SetBounds(0, 0, 200, 120);
+    b.View.Options := b.View.Options + [toCheckSupport, toFullRowSelect];
+    for i := 0 to 2 do
+    begin
+      b.Items[i] := b.View.Items.AddChild(nil, 'n' + IntToStr(i));
+      b.Items[i].CheckType := ctTriStateCheckBox;
+      b.Items[i].CheckState := cStates[i];
+    end;
+    for columns := False to True do
+    begin
+      if columns then
+        b.View.Header.Columns.Add.Width := 150;
+      plain := b.Paint(-1, True, boxes);
+      try
+        for k in [0, 2] do
+        begin
+          sel := b.Paint(k, False, boxes);
+          try
+            AssertTrue('setup: the rule shows on the highlight',
+              BoxDifference(sel, plain, boxes[k]) > 0);
+          finally
+            sel.Free;
+          end;
+          sel := b.Paint(k, True, boxes);
+          try
+            AssertEquals(Format('box %d, columns: %s', [k, BoolToStr(columns, True)]), 0,
+              BoxDifference(sel, plain, boxes[k]));
+          finally
+            sel.Free;
+          end;
+        end;
+      finally
+        plain.Free;
+      end;
+    end;
+  finally
+    b.View.Free;
+    b.Free;
+    c.Free;
+  end;
+end;
+
+procedure TTyGridTree3Test.TestAnEmptyBoxShowsOnASelectedRowOfAGrid;
+var
+  c: TTyStyleController;
+  b: TGridBoxes;
+begin
+  c := TTyStyleController.Create(nil);
+  b := TGridBoxes.Create;
+  try
+    MakeTree([0, 0, 0, 0]);
+    FG.Controller := c;
+    FG.TreeCheckBoxes := True;
+    FG.NodeChecked[1] := True;
+    FG.NodeCheckState[2] := cbGrayed;
+    FG.SelectionMode := gsmRow;
+    FG.Col := 3;                 { the cursor's own cell is not the box's }
+    b.Grid := FG;
+    CheckBoxesOnSelectedRows(c, @b.Paint);
+  finally
+    FG.Controller := FCtl;
+    b.Free;
     c.Free;
   end;
 end;

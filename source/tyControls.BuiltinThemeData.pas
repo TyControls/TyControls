@@ -502,7 +502,7 @@ begin
     'TyTreeNode:disabled, TyListViewItem:disabled { color: var(--muted); }' + LineEnding +
     'TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }' + LineEnding +
     'TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
-    'TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
+    'TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); }' + LineEnding +
     'TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); border-color: mix(var(--input-bg), var(--checkbox-border), 40%); }' + LineEnding +
     '' + LineEnding +
     '/* ── Card + Tag (Ant Design-gap batch 1) ───────────────────────────────── */' + LineEnding +
@@ -1149,7 +1149,7 @@ begin
     'TyTreeHeaderSection:selected, TyListViewHeaderSection:selected { background: var(--surface-active); }' + LineEnding +
     'TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }' + LineEnding +
     'TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
-    'TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
+    'TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); }' + LineEnding +
     'TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); border-color: mix(var(--input-bg), var(--checkbox-border), 40%); }' + LineEnding +
     '' + LineEnding +
     '/* ── Card + Tag (Ant Design-gap batch 1) ───────────────────────────────── */' + LineEnding +
@@ -5675,7 +5675,7 @@ begin
     'TyTreeNode:disabled, TyListViewItem:disabled { color: var(--muted); }' + LineEnding +
     'TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }' + LineEnding +
     'TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
-    'TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
+    'TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); }' + LineEnding +
     'TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); border-color: mix(var(--input-bg), var(--checkbox-border), 40%); }' + LineEnding +
     '' + LineEnding +
     '/* ── Card + Tag (Ant Design-gap batch 1) ───────────────────────────────── */' + LineEnding +
