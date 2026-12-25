@@ -190,7 +190,8 @@ type
     function  ShownSiblingAfter(ANode, APos: Integer): Boolean;
     { #280: renders FG (classic, red) and checks every shown row: its elbow goes on down
       exactly when a sibling is shown after it, and an ancestor's line runs through it
-      exactly when a sibling of that ancestor is shown after it }
+      exactly when a sibling of that ancestor is shown after it. #726: and a line comes down
+      to it unless it is the first row shown. }
     procedure AssertClassicFollowsShown(const AWhat: string);
   protected
     procedure SetUp; override;
@@ -255,6 +256,7 @@ type
     procedure TestRootZeroKeepsTheRootsOpen;
     procedure TestClassicDrawsNothingAboveTheFirstRoot;
     procedure TestClassicLinesFollowTheRowsShown;
+    procedure TestTheFirstRootInViewHasALineFromTheOneAboveIt;
     { review gaps }
     procedure TestATreeInTheThirdColumn;
     procedure TestATreeInAFrozenColumnStaysPutWhenTheRestScrolls;
@@ -2172,10 +2174,9 @@ begin
   AssertEquals('a theme that sets it', 8, FG.DisplayRowCount);
 end;
 
-{ Breaks when classic draws anything of a root's own in the root's row -- a line from the
-  row's top, a stub or a line on down to the next root. #350: batch 1 drew the roots' elbows
-  (nothing above the first one); the tree view draws none, and the grid now draws as it does.
-  The line of a root that has a sibling still runs through its descendants' rows. }
+{ Breaks when classic draws a line down to the first root, when it leaves out a root's own
+  elbow, or when the last root's goes on below it. #726 changed what this test pinned: the
+  roots had no elbow of their own, as the tree view's had none (#350); both draw it now. }
 procedure TTyGridTreeTest.TestClassicDrawsNothingAboveTheFirstRoot;
 var
   pass, midY, y: Integer;
@@ -2194,18 +2195,25 @@ begin
     try
       band := CellBand(0, 0);
       midY := band.Top + (band.Bottom - band.Top) div 2;
-      for y := band.Top to band.Bottom - 1 do
-        if Abs(y - midY) > 6 then             { pass 1: the root's box is outlined in red }
-          AssertFalse(Format('pass %d: nothing of the first root''s own (y %d)', [pass, y]),
-            IsRed(bmp, band.Left + 8, y));
-      AssertTrue('pass ' + IntToStr(pass) + ': its line runs through its child''s row',
+      { within 6 px of the middle is the mark; the last pixel row is the grid line's }
+      for y := band.Top to midY - 7 do
+        AssertFalse(Format('pass %d: nothing comes down to the first root (y %d)', [pass, y]),
+          IsRed(bmp, band.Left + 8, y));
+      for y := midY + 7 to band.Bottom - 2 do
+        AssertTrue(Format('pass %d: its line goes on down to row 6 (y %d)', [pass, y]),
+          IsRed(bmp, band.Left + 8, y));
+      AssertTrue('pass ' + IntToStr(pass) + ': through its child''s row',
         IsRed(bmp, CellBand(0, 1).Left + 8, CellBand(0, 1).Top + 1));
+      AssertTrue('pass ' + IntToStr(pass) + ': and it has a stub, to the end of the mark''s slot',
+        IsRed(bmp, band.Left + 15, midY) and not IsRed(bmp, band.Left + 16, midY));
       band := CellBand(0, 6);
       midY := band.Top + (band.Bottom - band.Top) div 2;
-      for y := band.Top to band.Bottom - 1 do
-        if Abs(y - midY) > 6 then
-          AssertFalse(Format('pass %d: nor of a later root''s (y %d)', [pass, y]),
-            IsRed(bmp, band.Left + 8, y));
+      for y := band.Top to midY - 7 do
+        AssertTrue(Format('pass %d: it comes down to the later root (y %d)', [pass, y]),
+          IsRed(bmp, band.Left + 8, y));
+      for y := midY + 7 to band.Bottom - 1 do
+        AssertFalse(Format('pass %d: the last, with nothing below it (y %d)', [pass, y]),
+          IsRed(bmp, band.Left + 8, y));
     finally
       bmp.Free;
     end;
@@ -2235,10 +2243,13 @@ begin
       band := CellBand(0, p);
       if band.Bottom > FG.Height - 20 then Break;    { above the bottom scroll bar }
       x := band.Left + FG.NodeLevelOf(r) * 16 + 8;
-      { #350: a root has no elbow of its own, as the tree view's roots have none }
+      { #726: a root as well, as in the tree view }
       AssertEquals(Format('%s: %s (shown %d) goes on down (a ├, not a └)',
-        [AWhat, FG.Cells[0, r], p]), (FG.NodeParent(r) >= 0) and ShownSiblingAfter(r, p),
-        IsRed(bmp, x, band.Bottom - 2));
+        [AWhat, FG.Cells[0, r], p]), ShownSiblingAfter(r, p), IsRed(bmp, x, band.Bottom - 2));
+      { the first row shown is a root in each of these but where its root is hidden, and then
+        it is a child, whose line comes from its parent }
+      AssertEquals(Format('%s: a line comes down to %s (shown %d)', [AWhat, FG.Cells[0, r], p]),
+        (p > 0) or (FG.NodeParent(r) >= 0), IsRed(bmp, x, band.Top + 1));
       a := FG.NodeParent(r);
       while a >= 0 do
       begin
@@ -2318,6 +2329,65 @@ begin
   AssertEquals('precondition: C1 is hidden, its city and shop are not',
     '0,1,2,3,4,5,6,8,9,10,11,12,13', Shown);
   AssertClassicFollowsShown('a hidden row');
+  FreeAndNil(FG);
+
+  { #726: a hidden root ends the other's line, and one in front of the first shown gives it none }
+  Make;
+  FG.CollapseNode(0);
+  FG.HideRow(10);
+  FG.HideRow(11); FG.HideRow(12); FG.HideRow(13);
+  AssertEquals('precondition: the first root alone', '0', Shown);
+  AssertClassicFollowsShown('the later root hidden');
+  FG.UnHideAllRows;
+  FG.HideRow(0);
+  AssertEquals('precondition: the later root and its rows', '10,11,12,13', Shown);
+  AssertClassicFollowsShown('the first root hidden');
+  { its rows are shown without it: its line through them comes down to the next root }
+  FG.ExpandNode(0);
+  AssertEquals('precondition: the first root alone is hidden',
+    '1,2,3,4,5,6,7,8,9,10,11,12,13', Shown);
+  AssertClassicFollowsShown('the first root hidden, its rows shown');
+end;
+
+{ #726. Breaks when the first root in VIEW is taken for the first root shown: scrolled down,
+  or under a frozen row, its line does come from the row above. }
+procedure TTyGridTreeTest.TestTheFirstRootInViewHasALineFromTheOneAboveIt;
+var
+  bmp: TBGRABitmap;
+  frozen, r: Integer;
+  band: TRect;
+begin
+  for frozen := 0 to 1 do
+  begin
+    MakeTree([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    FG.SetBounds(0, 0, 400, 120);
+    FG.FixedRows := frozen;
+    FG.StyleOverride := '--grid-tree-lines: classic; --grid-tree-lines-color: #ff0000';
+    bmp := FG.Render;                      { lays the grid out }
+    bmp.Free;
+    FG.ScrollBy(40);
+    r := 2 + frozen;                       { two rows up: the first row in view }
+    band := FG.CellVisibleRect(0, r);
+    AssertEquals(Format('precondition: row %d at the top of the rows that scroll', [r]),
+      frozen * 20, band.Top);
+    AssertTrue('precondition: the row before it is out of view',
+      IsRectEmpty(FG.CellVisibleRect(0, r - 1)));
+    bmp := FG.Render;
+    try
+      AssertTrue(Format('%d frozen: a line comes down to row %d', [frozen, r]),
+        IsRed(bmp, band.Left + 8, band.Top) and IsRed(bmp, band.Left + 8, band.Top + 9));
+      if frozen = 1 then
+      begin
+        band := FG.CellVisibleRect(0, 0);
+        AssertFalse('the frozen first root: nothing above it',
+          IsRed(bmp, band.Left + 8, band.Top + 1));
+        AssertTrue('and its line goes on', IsRed(bmp, band.Left + 8, band.Bottom - 2));
+      end;
+    finally
+      bmp.Free;
+    end;
+    FreeAndNil(FG);
+  end;
 end;
 
 { Breaks when any of the tree's geometry assumes the tree is in column 0 (TreeMarkRect,
@@ -3078,9 +3148,9 @@ begin
   end;
 end;
 
-{ Breaks when a draw grid (the base grid's DrawTreeLines) draws a line in a root's own row.
-  #350: batch 1 drew a later root's line from above; neither root has one now, as in a tree
-  view. }
+{ Breaks when a draw grid (the base grid's DrawTreeLines) draws a line down to its first root,
+  or none to a later one. #726 changed what this test pinned: neither had one, as in a tree
+  view then (#350). }
 procedure TTyGridTreeTest.TestADrawGridDrawsNothingAboveItsFirstRoot;
 var
   D: TDrawTree;
@@ -3110,8 +3180,10 @@ begin
   try
     AssertTrue('precondition: the child row has its root''s line',
       IsRed(bmp, band0.Left + 8, D.CellVisibleRect(0, 1).Top + 2));
-    AssertFalse('nothing comes down to a later root', IsRed(bmp, band2.Left + 8, band2.Top + 2));
+    AssertTrue('it comes down to the later root', IsRed(bmp, band2.Left + 8, band2.Top + 2));
+    AssertFalse('and ends there', IsRed(bmp, band2.Left + 8, band2.Bottom - 2));
     AssertFalse('nothing comes down to the first root', IsRed(bmp, band0.Left + 8, band0.Top + 2));
+    AssertTrue('from which it starts', IsRed(bmp, band0.Left + 8, band0.Bottom - 2));
   finally
     bmp.Free;
   end;
@@ -3428,13 +3500,15 @@ begin
   AssertEquals('E606B044 EC6EF58F 3E4A382F BF472357 E67F939B 6F181CA3 ', IndentHash);
 end;
 
-{ Breaks when moving the drawing changes a pixel of classic elbows, dots or the boxes. }
+{ Breaks when moving the drawing changes a pixel of classic elbows, dots or the boxes.
+  #726 changed the picture these pinned: the roots, rows 0 and 4 (the first and the fifth
+  hash), now have their own elbow. The other rows draw what they drew before the move. }
 procedure TTyTreeViewLinesKeptTest.TestClassicDottedPlusMinusLooksAsBefore;
 begin
   FTree.StyleOverride := '--treeview-lines: classic; --treeview-lines-style: dotted; ' +
     '--treeview-expander: plus-minus';
   { classic elbows, dotted, boxed +/-; no columns, left to right }
-  AssertEquals('2E59E278 FC88234B FD23264B 6097317B 5E8B2E1F 6E6B910F ', IndentHash);
+  AssertEquals('08919E50 FC88234B FD23264B 6097317B 65FD587B 6E6B910F ', IndentHash);
 end;
 
 { Breaks when the column path or the mirrored path draws differently after the move. }
@@ -3448,17 +3522,17 @@ begin
   c.Width := 250;
   { classic, dotted, boxed +/-, one header column 'Name' 250 px wide (the header band is
     above the rows and not in the hash), left to right }
-  AssertEquals('columns', '2A22F393 4F82630F 3A0AA53F BF26AF57 D859DFB3 917491C3 ', IndentHash);
+  AssertEquals('columns', '074EBE0B 4F82630F 3A0AA53F BF26AF57 4F01B03F 917491C3 ', IndentHash);
   FTree.Header.Columns.Clear;
   FTree.BiDiMode := bdRightToLeft;
   { the same tokens, no columns, BiDiMode right to left (mirrored) }
-  AssertEquals('right to left', '8793FAC3 10FDFF89 CAEFB2E1 9F790349 AF4CD269 869D8F39 ', IndentHash);
+  AssertEquals('right to left', '904EA9FF 10FDFF89 CAEFB2E1 9F790349 DEDB25AD 869D8F39 ', IndentHash);
   c := FTree.Header.Columns.Add as TTyColumn;
   c.Text := 'Name';
   c.Width := 250;
   { the same tokens, the 'Name' column, right to left }
   AssertEquals('columns, right to left',
-    '5B4EA239 A0EE1749 3608FDA9 54B96AB9 418995B1 2C3FE8D1 ', IndentHash);
+    '249C1C45 A0EE1749 3608FDA9 54B96AB9 36D548BD 2C3FE8D1 ', IndentHash);
 end;
 
 initialization

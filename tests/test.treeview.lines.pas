@@ -10,7 +10,7 @@ unit test.treeview.lines;
 
     --treeview-lines        guides (default): a vertical guide under each ancestor's
                             expander, nothing at the node's own level; classic: the old
-                            connectors; none
+                            connectors, the roots' included with ShowRoot (#726); none
     --treeview-lines-style  solid (default), dotted, dashed, or one or two lengths
     --treeview-lines-color  default: the tree's border colour, as before
     --treeview-expander     chevron (default), or plus-minus: a box over the junction
@@ -35,6 +35,7 @@ type
   public
     procedure XRender(ABmp: TBGRABitmap; APPI: Integer = 96);
     function XBorder: TTyColor;
+    function XSiblingSteps: Cardinal;
   end;
 
   TTreeViewLinesTest = class(TTestCase)
@@ -54,11 +55,17 @@ type
     { the x of every line pixel across the tree at height Y }
     function LineXs(ABmp: TBGRABitmap; Y: Integer): TIntegerDynArray;
     function LineCount(ABmp: TBGRABitmap): Integer;
+    function LineCountIn(ABmp: TBGRABitmap; const R: TRect): Integer;
     { the line pixels down column X from AFromY to AToY (exclusive), as '#' and '.' }
     function Column(ABmp: TBGRABitmap; X, AFromY, AToY: Integer): string;
     procedure CheckXs(const AMsg: string; const AExpected: array of Integer;
       const AActual: TIntegerDynArray);
     procedure UseColumns;
+    { #726: row ARow from its top down to its middle, and from under its middle to its end }
+    function UpperHalf(ABmp: TBGRABitmap; X, ARow: Integer): string;
+    function LowerHalf(ABmp: TBGRABitmap; X, ARow: Integer): string;
+    function Dots(AStr: string): Boolean;
+    function Solid(AStr: string): Boolean;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -66,6 +73,12 @@ type
     procedure TestTheDefaultDrawsGuidesThatDoNotReachTheExpander;
     procedure TestClassicDrawsTheConnectors;
     procedure TestAGuideRunsUnderALastChildToo;
+    procedure TestClassicJoinsTheRoots;
+    procedure TestNothingComesDownToTheFirstRootShown;
+    procedure TestALineEndsAtTheLastSiblingShown;
+    procedure TestWithoutShowRootARootHasNoLine;
+    procedure TestTheRootsLinesInColumnsAndRightToLeft;
+    procedure TestHiddenSiblingsAreSteppedOverOnceAPaint;
     procedure TestNoneDrawsNoLines;
     procedure TestShowTreeLinesIsTheMasterSwitch;
     procedure TestTheThemeChoosesForEveryTree;
@@ -110,6 +123,11 @@ end;
 function TTvLinesAccess.XBorder: TTyColor;
 begin
   Result := CurrentStyle.BorderColor;
+end;
+
+function TTvLinesAccess.XSiblingSteps: Cardinal;
+begin
+  Result := LineSiblingSteps;
 end;
 
 procedure TTreeViewLinesTest.SetUp;
@@ -234,12 +252,17 @@ begin
 end;
 
 function TTreeViewLinesTest.LineCount(ABmp: TBGRABitmap): Integer;
+begin
+  Result := LineCountIn(ABmp, Rect(0, 0, ABmp.Width, ABmp.Height));
+end;
+
+function TTreeViewLinesTest.LineCountIn(ABmp: TBGRABitmap; const R: TRect): Integer;
 var
   x, y: Integer;
 begin
   Result := 0;
-  for y := 0 to ABmp.Height - 1 do
-    for x := 0 to ABmp.Width - 1 do
+  for y := R.Top to R.Bottom - 1 do
+    for x := R.Left to R.Right - 1 do
       if IsLine(ABmp, x, y) then Inc(Result);
 end;
 
@@ -349,6 +372,301 @@ begin
       [xAlpha, xA2 + 16], LineXs(bmp, RowTop(4) + 2));
   finally
     bmp.Free;
+  end;
+end;
+
+function TTreeViewLinesTest.UpperHalf(ABmp: TBGRABitmap; X, ARow: Integer): string;
+begin
+  Result := Column(ABmp, X, RowTop(ARow), RowTop(ARow) + RowH(0) div 2);
+end;
+
+function TTreeViewLinesTest.LowerHalf(ABmp: TBGRABitmap; X, ARow: Integer): string;
+begin
+  Result := Column(ABmp, X, RowTop(ARow) + RowH(0) div 2 + 1, RowTop(ARow) + RowH(0));
+end;
+
+function TTreeViewLinesTest.Dots(AStr: string): Boolean;
+begin
+  Result := (AStr <> '') and (Pos('#', AStr) = 0);
+end;
+
+function TTreeViewLinesTest.Solid(AStr: string): Boolean;
+begin
+  Result := (AStr <> '') and (Pos('.', AStr) = 0);
+end;
+
+{ #726. The roots had no line of their own: each boxed +/- stood alone, while the rows under
+  an expanded root carried its line on to a root that did not take it up. }
+procedure TTreeViewLinesTest.TestClassicJoinsTheRoots;
+var
+  bmp: TBGRABitmap;
+  x, mid0, mid4: Integer;
+begin
+  FTree.StyleOverride := RED + '--treeview-lines: classic; --treeview-expander: plus-minus';
+  x := SlotX(0);
+  mid0 := RowTop(0) + RowH(0) div 2;
+  mid4 := RowTop(4) + RowH(0) div 2;
+  AssertEquals('precondition: the slot ends 8 px from its centre', x + 7, LastX(hpButton, 0));
+  bmp := Render;
+  try
+    AssertTrue('nothing comes down to the first root''s box',
+      Dots(Column(bmp, x, RowTop(0), mid0 - 4)));
+    AssertTrue('one line from that box, through the rows below, to the last root''s stub',
+      Solid(Column(bmp, x, mid0 + 4, mid4 + 1)));
+    AssertTrue('where it ends', Dots(LowerHalf(bmp, x, 4)));
+    CheckXs('the first root''s stub, from its box to the end of its slot',
+      [x - 4, x + 4, x + 5, x + 6, x + 7], LineXs(bmp, mid0));
+    CheckXs('a root without children has no box: its stub starts at its line',
+      [x, x + 1, x + 2, x + 3, x + 4, x + 5, x + 6, x + 7], LineXs(bmp, mid4));
+  finally
+    bmp.Free;
+  end;
+  { without the buttons nothing is drawn on the junction, so the lines meet in it }
+  FTree.ShowButtons := False;
+  bmp := Render;
+  try
+    CheckXs('ShowButtons False: the first root''s stub starts at its line',
+      [x, x + 1, x + 2, x + 3, x + 4, x + 5, x + 6, x + 7], LineXs(bmp, mid0));
+    AssertTrue('and so does its line down', Solid(Column(bmp, x, mid0, mid4 + 1)));
+    AssertTrue('and still nothing above it', Dots(UpperHalf(bmp, x, 0)));
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ #726. The first root SHOWN, wherever it stands among the roots and whatever part of the
+  tree is in view: a hidden root in front has no row for a line to come from, and the first
+  root in view has one when others are shown above the view. }
+procedure TTreeViewLinesTest.TestNothingComesDownToTheFirstRootShown;
+var
+  f: TForm;
+  bmp: TBGRABitmap;
+  x, i, top, h: Integer;
+begin
+  FTree.StyleOverride := RED + '--treeview-lines: classic';
+  for i := 1 to 8 do FTree.Items.AddChild(nil, 'More');
+  x := SlotX(0);
+  top := RowTop(0);
+  h := RowH(0);
+  FTree.NodeVisible[FTree.GetFirstChild(nil)] := False;      { rows: 0 Beta, 1.. More }
+  bmp := Render;
+  try
+    AssertTrue('Alpha hidden: nothing comes down to Beta', Dots(UpperHalf(bmp, x, 0)));
+    AssertTrue('its line goes on to the next root', Solid(LowerHalf(bmp, x, 0)));
+    AssertTrue('which takes it up', Solid(UpperHalf(bmp, x, 1)));
+  finally
+    bmp.Free;
+  end;
+  f := TForm.CreateNew(nil);
+  try
+    FTree.Parent := f;
+    FTree.SetBounds(0, 0, 300, 60);
+    FTree.ScrolledTop := h;
+    AssertEquals('precondition: scrolled by one row', h, FTree.ScrolledTop);
+    bmp := Render;
+    try
+      AssertTrue('the first root in view, another shown above it: a line comes down to it',
+        Solid(Column(bmp, x, top, top + h div 2)));
+    finally
+      bmp.Free;
+    end;
+    FTree.ScrolledTop := 3;
+    bmp := Render;
+    try
+      AssertTrue('the first root, part of its row scrolled out: nothing',
+        Dots(Column(bmp, x, top, top + h div 2 - 3)));
+      AssertTrue('its line down is there', Solid(Column(bmp, x, top + h - 7, top + h - 3)));
+    finally
+      bmp.Free;
+    end;
+  finally
+    FTree.Parent := nil;
+    f.Free;
+  end;
+end;
+
+{ #726. Whether a line goes on was asked of the next sibling, hidden or not: with every later
+  sibling hidden it hung down from the last one shown. }
+procedure TTreeViewLinesTest.TestALineEndsAtTheLastSiblingShown;
+var
+  bmp: TBGRABitmap;
+  x, xA1, mid1: Integer;
+  alpha, beta, a2: PTyTreeNode;
+begin
+  FTree.StyleOverride := RED + '--treeview-lines: classic';
+  x := SlotX(0);
+  xA1 := SlotX(1);
+  alpha := FTree.GetFirstChild(nil);
+  beta := FTree.GetNextSibling(alpha);
+  a2 := FTree.GetLastChild(alpha);
+  FTree.NodeVisible[beta] := False;           { rows: 0 Alpha, 1 A1, 2 A1a, 3 A2 }
+  bmp := Render;
+  try
+    AssertTrue('Beta hidden: Alpha is the last root shown', Dots(LowerHalf(bmp, x, 0)));
+    AssertTrue('and has no line through the rows below it',
+      Dots(Column(bmp, x, RowTop(1), RowTop(3) + RowH(0))));
+    AssertTrue('A1''s line goes on to A2', Solid(Column(bmp, xA1, RowTop(2), RowTop(3))));
+  finally
+    bmp.Free;
+  end;
+  FTree.NodeVisible[beta] := True;
+  FTree.NodeVisible[a2] := False;             { rows: 0 Alpha, 1 A1, 2 A1a, 3 Beta }
+  mid1 := RowTop(1) + RowH(0) div 2;
+  bmp := Render;
+  try
+    AssertTrue('A2 hidden: A1''s line comes down to it',
+      Solid(Column(bmp, xA1, RowTop(1), RowTop(1) + 3)));
+    AssertTrue('and ends there, in its own row and in its child''s',
+      Dots(Column(bmp, xA1, mid1 + 1, RowTop(3))));
+    AssertTrue('Alpha''s goes on to Beta', Solid(Column(bmp, x, RowTop(1), RowTop(3) + 1)));
+  finally
+    bmp.Free;
+  end;
+  { a hidden sibling in between does not end it }
+  FTree.Items.AddChild(nil, 'Gamma');
+  FTree.NodeVisible[FTree.GetNextSibling(FTree.GetFirstChild(nil))] := False;
+  bmp := Render;
+  try
+    AssertTrue('Beta hidden, Gamma shown: Alpha''s line goes on',
+      Solid(Column(bmp, x, RowTop(1), RowTop(1) + RowH(0))));
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ #726. Without ShowRoot a root has no expander slot for a line to be in. }
+procedure TTreeViewLinesTest.TestWithoutShowRootARootHasNoLine;
+var
+  bmp: TBGRABitmap;
+  xAlpha: Integer;
+begin
+  FTree.StyleOverride := RED + '--treeview-lines: classic';
+  xAlpha := SlotX(0);
+  FTree.ShowRoot := False;
+  bmp := Render;
+  try
+    AssertTrue('nothing in Alpha''s row',
+      LineCountIn(bmp, Rect(0, RowTop(0), FTree.Width, RowTop(1))) = 0);
+    AssertTrue('nor in Beta''s',
+      LineCountIn(bmp, Rect(0, RowTop(4), FTree.Width, RowTop(4) + RowH(0))) = 0);
+    CheckXs('A1 has its elbow, in the first slot', [xAlpha], LineXs(bmp, RowTop(1) + 2));
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ #726. The other two paths: the main column of a tree with columns, and the mirrored one. }
+procedure TTreeViewLinesTest.TestTheRootsLinesInColumnsAndRightToLeft;
+var
+  bmp: TBGRABitmap;
+  mid4, own: TIntegerDynArray;
+  x, a, b: Integer;
+begin
+  FTree.StyleOverride := RED + '--treeview-lines: classic; --treeview-expander: plus-minus';
+  bmp := Render;
+  try
+    own := LineXs(bmp, RowTop(0) + RowH(0) div 2);
+    mid4 := LineXs(bmp, RowTop(4) + RowH(0) div 2);
+    AssertEquals('precondition: Beta''s stub', 8, Length(mid4));
+  finally
+    bmp.Free;
+  end;
+  UseColumns;
+  x := SlotX(0);
+  bmp := Render;
+  try
+    CheckXs('columns: Alpha''s box and stub', own, LineXs(bmp, RowTop(0) + RowH(0) div 2));
+    CheckXs('columns: Beta''s stub', mid4, LineXs(bmp, RowTop(4) + RowH(0) div 2));
+    AssertTrue('columns: nothing above Alpha',
+      Dots(Column(bmp, x, RowTop(0), RowTop(0) + RowH(0) div 2 - 4)));
+    AssertTrue('columns: the line comes down to Beta', Solid(UpperHalf(bmp, x, 4)));
+    AssertTrue('columns: and ends there', Dots(LowerHalf(bmp, x, 4)));
+  finally
+    bmp.Free;
+  end;
+  FTree.Header.Columns.Clear;
+  FTree.BiDiMode := bdRightToLeft;
+  a := FirstX(hpButton, 0);
+  b := LastX(hpButton, 0);
+  bmp := Render;
+  try
+    own := LineXs(bmp, RowTop(4) + RowH(0) div 2);
+    AssertEquals('mirrored: as long a stub', 8, Length(own));
+    x := own[High(own)];
+    AssertTrue(Format('it runs left, from the middle (%d) of the slot %d..%d to its end',
+      [x, a, b]), (Abs(x - (a + b) div 2) <= 1) and (own[0] = a));
+    AssertTrue('the line comes down to it', Solid(UpperHalf(bmp, x, 4)));
+    AssertTrue('from Alpha''s box', Solid(Column(bmp, x, RowTop(1) - 4, RowTop(4))));
+    AssertTrue('nothing above that',
+      Dots(Column(bmp, x, RowTop(0), RowTop(0) + RowH(0) div 2 - 4)));
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ #726. Finding the next sibling shown steps over the hidden ones between: once a paint, not
+  in the row of each descendant again (a tree filtered to a few of 100,000 roots). }
+procedure TTreeViewLinesTest.TestHiddenSiblingsAreSteppedOverOnceAPaint;
+const
+  MANY = 3000;
+var
+  t: TTvLinesAccess;
+  root, kid, n: PTyTreeNode;
+  i: Integer;
+
+  function StepsOfAPaint: Cardinal;
+  var
+    bmp: TBGRABitmap;
+    was: Cardinal;
+  begin
+    was := t.XSiblingSteps;
+    bmp := TBGRABitmap.Create(t.Width, t.Height);
+    try
+      t.XRender(bmp);
+    finally
+      bmp.Free;
+    end;
+    Result := t.XSiblingSteps - was;
+  end;
+
+  procedure HideAfter(ANode: PTyTreeNode);
+  begin
+    n := ANode^.NextSibling;
+    while n <> nil do
+    begin
+      t.NodeVisible[n] := False;
+      n := n^.NextSibling;
+    end;
+  end;
+
+begin
+  t := TTvLinesAccess.Create(nil);
+  try
+    t.Controller := FCtl;
+    t.Font.PixelsPerInch := 96;
+    t.SetBounds(0, 0, 300, 200);
+    t.DefaultNodeHeight := 18;            { some eleven rows in view }
+    t.StyleOverride := '--treeview-lines: classic';
+    t.RootNodeCount := MANY;
+    i := StepsOfAPaint;
+    AssertTrue(Format('every root shown: one step a row in view, no more (%d)', [i]),
+      (i >= 8) and (i <= 12));
+    root := t.GetFirstChild(nil);
+    HideAfter(root);
+    for i := 1 to MANY do t.AddChild(root);
+    t.Expanded[root] := True;
+    kid := t.GetFirstChild(root);
+    HideAfter(kid);
+    for i := 1 to 30 do t.AddChild(kid);
+    t.Expanded[kid] := True;
+    { the root's 2999 and its child's 2999 hidden siblings, each asked about in every row }
+    i := StepsOfAPaint;
+    AssertTrue(Format('two levels of hidden siblings: over each once (%d)', [i]),
+      (i >= 2 * (MANY - 1)) and (i <= 2 * (MANY - 1) + 12));
+    t.StyleOverride := '--treeview-lines: guides';
+    AssertEquals('guides ask nothing', 0, StepsOfAPaint);
+  finally
+    t.Free;
   end;
 end;
 

@@ -277,7 +277,7 @@ in the theme or in one tree's own `StyleOverride`.
 
 | Token | Values | Default | Meaning |
 |---|---|---|---|
-| `--treeview-lines` | `guides` / `classic` / `none` | `guides` | `guides`: a vertical line under each ancestor's expander, through the rows of its descendants, and nothing at the node's own level, so no line meets an expander. `classic`: the full connectors, including the node's own line down from the row above and across to its content. `none`: no lines. |
+| `--treeview-lines` | `guides` / `classic` / `none` | `guides` | `guides`: a vertical line under each ancestor's expander, through the rows of its descendants, and nothing at the node's own level, so no line meets an expander. `classic`: the full connectors, including the node's own line down from the row above and across to its content, at the top level too (not with `ShowRoot` `False`); a vertical line only goes on to a sibling that is shown. `none`: no lines. |
 | `--treeview-lines-style` | `solid` / `dotted` / `dashed` / one or two lengths | `solid` | The dash. `dotted` is `1px 1px` and `dashed` is `3px 3px`. Lengths work as in SVG's `stroke-dasharray`, dash first, then gap; one length gives a gap as long as the dash, e.g. `6px 3px` for a long dash. Logical pixels, scaled with the DPI. |
 | `--treeview-lines-color` | a colour | the tree's border colour | The lines' colour; `var()` and the colour functions work. |
 | `--treeview-expander` | `chevron` / `plus-minus` | `chevron` | `plus-minus` is a boxed +/- drawn where the connectors meet; `classic` lines stop at its edges. It is hit exactly like the chevron. |
@@ -456,7 +456,7 @@ describes, with a token for each of the tree view's (see
 [§3.5 Tree lines and expanders](#35-tree-lines-and-expanders)). The base layer sets the first three
 to the tree view's tokens through `var()`, so under every theme and skin the tree column is drawn as
 a tree view is drawn there, and a skin that changes the tree view's tokens changes the grid's too.
-As in the tree view, a root has no line of its own in its row.
+As in the tree view, `classic` lines join the roots as well.
 
 | Token | Values | Default | Meaning |
 |---|---|---|---|
@@ -464,7 +464,7 @@ As in the tree view, a root has no line of its own in its row.
 | `--grid-tree-lines-style` | `solid` / `dotted` / `dashed` / one or two lengths | `var(--treeview-lines-style)` | As `--treeview-lines-style`. |
 | `--grid-tree-lines-color` | a colour | the tree view's line colour | The lines' colour. Unset, it is what a tree view's is: `--treeview-lines-color`, or else a tree view's border colour. |
 | `--grid-tree-expander` | `chevron` / `plus-minus` | `var(--treeview-expander)` | As `--treeview-expander`. With a `TreeIndent` too small for the box, the box shrinks to fit. |
-| `--grid-tree-root` | `1` / `0` | `1` | `0`: the roots get no expander and no indent, and always show their children. |
+| `--grid-tree-root` | `1` / `0` | `1` | `0`: the roots get no expander, no line and no indent, and always show their children. |
 | `--grid-tree-buttons` | `1` / `0` | `1` | `0`: no expanders are drawn and a click where one would be does nothing; keys and double-click still expand and collapse. |
 
 The grid's `TreeLines`, `TreeExpander`, `ShowTreeButtons` and `ShowTreeRoot` are views of these

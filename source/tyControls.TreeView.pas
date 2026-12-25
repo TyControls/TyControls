@@ -587,6 +587,7 @@ type
     { A3: multi-select count + range anchor }
     FSelectionCount: Integer;
     FSelectionWalks: Cardinal;   { #724: see SelectionWalks }
+    FLineSiblingSteps: Cardinal; { #726: see LineSiblingSteps }
     FRangeAnchor:    PTyTreeNode;
     FSyncingItems:   Boolean;   { #141: the items are being put in the nodes' order -- no rebuild }
     { C3: paint-related fields }
@@ -1141,6 +1142,10 @@ type
     { #724. How many times the whole tree was walked to release or to find what is selected
       (tests: with one node selected, or none, it is not). }
     property  SelectionWalks: Cardinal read FSelectionWalks;
+    { #726. How many siblings the paints have looked at to tell whether a classic tree line
+      goes on below a node (tests: the hidden ones that follow a node are passed once a paint,
+      not once a row). }
+    property  LineSiblingSteps: Cardinal read FLineSiblingSteps;
     { #654: whether the application, or a class derived from this one, draws on the tree too:
       a paint event is assigned or Paint is overridden. What they draw may follow the pointer
       in rows it is not on, so then a change of what it lights repaints the whole tree. }
@@ -7263,6 +7268,11 @@ var
   linesKind: TTyTreeLinesKind;
   pen: TTyTreeLinePen;
   plusMinus: Boolean;
+  { #726. The first root shown, when its row is in view: the one node nothing is above. }
+  topRoot: PTyTreeNode;
+  { #726. Per level, the last node asked about in this paint (SiblingShownBelow), and the
+    answer. }
+  belowKnown: array of record Node: PTyTreeNode; Shown: Boolean; end;
   contentLeft: Integer;
   gSz, slotBaseX: Integer;
   { ── C (columns) variables ───────────────────────────────────────────────── }
@@ -7325,34 +7335,63 @@ var
                   - (slots.ButtonSlotW shr 1));
   end;
 
+  { #726. Whether a sibling of ANode, a node of level ALevel, is shown below it: a hidden one
+    has no row for a line to go to. The hidden ones that follow are passed once a paint, not
+    once a row: an ancestor is asked about in the row of each of its descendants, and since
+    the rows go down the tree only the last answer of a level is ever asked for again. }
+  function SiblingShownBelow(ANode: PTyTreeNode; ALevel: Integer): Boolean;
+  var
+    n: PTyTreeNode;
+  begin
+    if ALevel >= Length(belowKnown) then SetLength(belowKnown, ALevel + 8);
+    if belowKnown[ALevel].Node <> ANode then
+    begin
+      n := ANode^.NextSibling;
+      while n <> nil do
+      begin
+        Inc(FLineSiblingSteps);
+        if nsVisible in n^.States then Break;
+        n := n^.NextSibling;
+      end;
+      belowKnown[ALevel].Node := ANode;
+      belowKnown[ALevel].Shown := n <> nil;
+    end;
+    Result := belowKnown[ALevel].Shown;
+  end;
+
   { #101. The tree lines through the current row. guides: a vertical under every ancestor's
     expander and nothing at the node's own level, so no line meets its expander. classic: an
-    ancestor's vertical only while it has a sibling below, and the node's own elbow through
-    the centre of its expander slot -- the junction a boxed +/- sits on, where the elbow
-    stops at the box's edges. The strokes are tyControls.TreeLines' (#280); the geometry
+    ancestor's vertical only while a sibling of it is shown below, and the node's own elbow
+    through the centre of its expander slot -- the junction a boxed +/- sits on, where the
+    elbow stops at the box's edges. #726: a root has its elbow too, except without ShowRoot,
+    which leaves it no slot. The strokes are tyControls.TreeLines' (#280); the geometry
     -- which ancestors, where their slots are, how it mirrors -- is the tree's. }
   procedure PaintTreeLines(ABase, ARight: Integer);
   var
     a: PTyTreeNode;
-    x, half: Integer;
+    x, half, aLevel: Integer;
   begin
-    if (linesKind = tlkNone) or not FShowTreeLines or (level = 0) then Exit;
+    if (linesKind = tlkNone) or not FShowTreeLines then Exit;
     a := node^.Parent;
+    aLevel := level;
     while (a <> nil) and (a <> FRoot) and (a <> PTyTreeNode(Self)) do
     begin
+      Dec(aLevel);
       x := TreeLineX(ABase, ARight,
-             ABase + P.Scale(MainColumnMargin + (GetNodeLevel(a) + Ord(FShowRoot)) * FIndent)
+             ABase + P.Scale(MainColumnMargin + (aLevel + Ord(FShowRoot)) * FIndent)
                    - (slots.ButtonSlotW shr 1));
-      TyTreeAncestorLine(pen, linesKind, x, rowTop, rowH, a^.NextSibling <> nil);
+      TyTreeAncestorLine(pen, linesKind, x, rowTop, rowH,
+        (linesKind = tlkClassic) and SiblingShownBelow(a, aLevel));
       a := a^.Parent;
     end;
-    if linesKind <> tlkClassic then Exit;
+    if (linesKind <> tlkClassic) or ((level = 0) and not FShowRoot) then Exit;
     if plusMinus and FShowButtons and (nsHasChildren in node^.States) then
       half := TyTreeBoxHalf(P, rowH)
     else
       half := 0;
     TyTreeOwnElbow(pen, OwnLineX(ABase, ARight), rowTop, rowH,
-      TreeLineX(ABase, ARight, ABase + slots.IndentPx), node^.NextSibling <> nil, half);
+      TreeLineX(ABase, ARight, ABase + slots.IndentPx), SiblingShownBelow(node, level), half,
+      node <> topRoot);
   end;
 
   { #101. The boxed +/- (--treeview-expander: plus-minus), centred on the node's own line,
@@ -8034,6 +8073,9 @@ begin
       subtracting from the device-pixel CR.Top. }
     rowTop := CR.Top - P.Scale(firstNodeY - firstTop);
     pen.OriginY := rowTop - P.Scale(firstTop);   // #101: where content y 0 is, for a dash's phase
+    { #726: the row at the content's top. A root that is only the first in view has others
+      above it, and its line comes from there. }
+    if firstTop = 0 then topRoot := node else topRoot := nil;
 
     rangeXNew := FRangeX;
 

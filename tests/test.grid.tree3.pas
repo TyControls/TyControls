@@ -1715,7 +1715,8 @@ begin
     { A's footer at 6: A's line goes on to B; nothing at A1's level }
     AssertTrue('A''s footer: A''s line', IsColour(bmp, 8, 6 * 20 + 10, 255, 0, 0));
     AssertFalse('no line of a level below', IsColour(bmp, 24, 6 * 20 + 10, 255, 0, 0));
-    { B's footer at 9: B is the last root }
+    { #726: B, at 7, takes that line up; at 9 is B's footer, and B is the last root }
+    AssertTrue('A''s line comes down to B', IsColour(bmp, 8, 7 * 20 + 2, 255, 0, 0));
     AssertFalse('B''s footer: B has no sibling below', IsColour(bmp, 8, 9 * 20 + 10, 255, 0, 0));
     { the rule: from the end of A1's mark slot (32) }
     AssertTrue('the rule under A1''s content', IsColour(bmp, 40, 4 * 20, 0, 0, 255));

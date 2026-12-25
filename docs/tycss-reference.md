@@ -278,7 +278,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 
 | 令牌 | 取值 | 默认 | 含义 |
 |---|---|---|---|
-| `--treeview-lines` | `guides` / `classic` / `none` | `guides` | `guides`:在每个祖先节点的展开符号下面画一条竖线,贯穿它后代的各行;节点自己这一层不画,所以线碰不到展开符号。`classic`:完整连线,包括节点自己那段从上一行下来、再拐向内容的线。`none`:不画。 |
+| `--treeview-lines` | `guides` / `classic` / `none` | `guides` | `guides`:在每个祖先节点的展开符号下面画一条竖线,贯穿它后代的各行;节点自己这一层不画,所以线碰不到展开符号。`classic`:完整连线,包括节点自己那段从上一行下来、再拐向内容的线,顶层节点也有(`ShowRoot` 为 `False` 时没有);竖线只连到后面显示出来的兄弟。`none`:不画。 |
 | `--treeview-lines-style` | `solid` / `dotted` / `dashed` / 一到两个长度 | `solid` | 线型。`dotted` 就是 `1px 1px`,`dashed` 就是 `3px 3px`。写长度时同 SVG 的 `stroke-dasharray`:先实后空,只写一个就是实空等长,比如长虚线写 `6px 3px`。单位是逻辑像素,随 DPI 缩放。 |
 | `--treeview-lines-color` | 颜色 | 树的边框色 | 线的颜色,可以用 `var()` 和颜色函数。 |
 | `--treeview-expander` | `chevron` / `plus-minus` | `chevron` | `plus-minus` 是带方框的 +/-,画在连线交汇的地方,`classic` 连线到框边为止。点击区域和 `chevron` 一样。 |
@@ -447,7 +447,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 
 `TTyStringGrid` 的树形列(`TreeColumn`)画树线和展开符号,用的是 §3.5 那套画法,令牌一一对应
 (见 [§3.5 树线与展开符号](#35-树线与展开符号))。基础层把前三个写成树视图令牌的 `var()`,所以树形列在每一套主题和皮肤下
-都和同一主题下的树视图画得一样,皮肤改树视图的令牌就连表格一起改了。和树视图一样,根节点自己那一行不画线。
+都和同一主题下的树视图画得一样,皮肤改树视图的令牌就连表格一起改了。和树视图一样,`classic` 连线把各个根节点也连起来。
 
 | 令牌 | 取值 | 默认 | 含义 |
 |---|---|---|---|
@@ -455,7 +455,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 | `--grid-tree-lines-style` | `solid` / `dotted` / `dashed` / 一到两个长度 | `var(--treeview-lines-style)` | 同 `--treeview-lines-style`。 |
 | `--grid-tree-lines-color` | 颜色 | 树视图的线色 | 线的颜色。没设时和树视图一样:`--treeview-lines-color`,再没有就是树视图的边框色。 |
 | `--grid-tree-expander` | `chevron` / `plus-minus` | `var(--treeview-expander)` | 同 `--treeview-expander`。`TreeIndent` 小于方框时,方框缩小到放得下。 |
-| `--grid-tree-root` | `1` / `0` | `1` | `0`:根节点不画展开符号,也不占缩进,永远展开。 |
+| `--grid-tree-root` | `1` / `0` | `1` | `0`:根节点不画展开符号和连线,也不占缩进,永远展开。 |
 | `--grid-tree-buttons` | `1` / `0` | `1` | `0`:不画展开符号,原来画符号的地方点了也没反应;按键和双击照样展开、折叠。 |
 
 表格的 `TreeLines`、`TreeExpander`、`ShowTreeButtons`、`ShowTreeRoot` 四个属性是这几个令牌的视图:设属性就是往表格自己的

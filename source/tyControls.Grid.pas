@@ -1948,7 +1948,7 @@ type
     function  TreeLineColor(const AFrame: TTyStyleSet): TBGRAPixel;
     { The tree lines through row ARow's tree cell (--grid-tree-lines), clipped to it; drawn
       under its text. #350: what a tree view draws in the same theme (the base theme gives the
-      grid's tokens the tree view's values); a root has no line of its own. }
+      grid's tokens the tree view's values). }
     procedure DrawTreeLines(P: TTyPainter; ARow: Integer; const AFrame: TTyStyleSet);
     { The lines of DrawTreeLines through the tree cell ACell (in view: AVis) of display position
       APos: node ANode's ancestors' verticals and, with AOwn, ANode's own elbow. #358: a tree
@@ -11418,11 +11418,10 @@ begin
           (kind = tlkClassic) and TreeLineContinues(a, pos));
       a := NodeParent(a);
     end;
-    { classic: the row's own elbow, to where its content starts. #350: a root has none, as a
-      root of the tree view has none -- the roots were joined by a line of their own, which
-      the tree view never drew. }
+    { classic: the row's own elbow, to where its content starts. #726: a root has one too, as
+      in the tree view, except under --grid-tree-root: 0, where it has no slot. }
     slot := TreeSlotLevel(ANode);
-    if AOwn and (kind = tlkClassic) and (slot >= 0) and (NodeParent(ANode) >= 0) then
+    if AOwn and (kind = tlkClassic) and (slot >= 0) then
     begin
       half := 0;
       { #347: no box where no mark is drawn -- the elbow runs through the junction }
@@ -11431,11 +11430,14 @@ begin
         half := TreeBoxHalf(P, ANode);    { the box as DrawTreeMark sizes it }
         if half < 1 then half := 0;
       end;
-      { a node's line always comes down from its parent's row. #357: to the end of the mark's
-        slot, as the tree view's runs to its indent: a check box or an icon is not crossed }
+      { a node's line always comes down from its parent's row. #726: a root's from the row
+        above, whether that is the root before it or a row under that one, which carries its
+        line on (even where that root itself is not shown: HideRow, tfmMatchOnly); the first
+        row shown has none above it. #357: to the end of the mark's slot, as the tree view's
+        runs to its indent: a check box or an icon is not crossed }
       TyTreeOwnElbow(pen, PX(TreeSlotLineX(cellR, slot, sz)), rowTop, rowH,
         PX(cellR.Left + TreeMarkEnd(ANode)), TreeLineContinues(ANode, pos),
-        half);
+        half, (NodeParent(ANode) >= 0) or (pos > 0));
     end;
   finally
     P.Bitmap.ClipRect := oldClip;

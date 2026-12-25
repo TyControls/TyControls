@@ -120,7 +120,7 @@ type
     procedure TestTheBaseThemeGivesTheGridTheTreeViewsTokens;
     procedure TestEverySkinGivesTheGridTheTreeViewsLook;
     procedure TestAClassicGridTreeIsDrawnAsATreeViewIs;
-    procedure TestARootHasNoLineOfItsOwn;
+    procedure TestARootHasItsOwnElbow;
     procedure TestTheLineColourIsTheTreeViewsUnlessSet;
     procedure TestTreeLinesNoneGivesTheOldLook;
     { T2: a tree from a key column and a parent column (#348) }
@@ -743,25 +743,72 @@ end;
 
 { Breaks when the classic skin's grid tree draws its lines, its boxes or its roots other than a
   tree view does there: every red pixel of the indent slots, row by row, measured from the
-  start of the first slot (a tree view starts its slots after --treeview-margin). Batch 1's
-  grid joined its roots with a line of their own; the tree view never did. }
+  start of the first slot (a tree view starts its slots after --treeview-margin). #726: with
+  every root shown, with the last one hidden, and with the first one hidden. }
 procedure TTyGridTree2Test.TestAClassicGridTreeIsDrawnAsATreeViewIs;
 const
-  ROWS = 5;
+  ROWS = 6;
   W = 3 * 16;                       { three levels of slots }
 var
   tv: TTv2Access;
   a, a1: TTyTreeNodeItem;
   gb, tb: TBGRABitmap;
   tTop: array[0..ROWS - 1] of Integer;
-  gx0, tx0, r, dx, dy, y, miss, gTop: Integer;
+  gx0, tx0, dx, y: Integer;
   part: TTyTreeHitPart;
-  n, last: PTyTreeNode;
-  first: string;
+
+  { the rows ARows of the two, as many as are shown }
+  procedure Compare(const AWhat: string; const ARows: array of Integer);
+  var
+    r, dy, dx, y, miss, gTop: Integer;
+    n, last: PTyTreeNode;
+    first: string;
+  begin
+    r := -1;
+    last := nil;
+    for y := 0 to tv.Height - 1 do
+    begin
+      n := tv.GetNodeAtPoint(tv.Width div 2, y, part);
+      if (n <> nil) and (n <> last) then
+      begin
+        Inc(r);
+        last := n;
+        if r < ROWS then tTop[r] := y;
+      end;
+    end;
+    AssertEquals(AWhat + ': precondition: the rows the tree view shows', Length(ARows), r + 1);
+    AssertEquals(AWhat + ': precondition: and the grid', Length(ARows), FG.DisplayRowCount);
+    gb := FG.Render;
+    tb := tv.RenderBmp;
+    try
+      miss := 0;
+      first := '';
+      for r := 0 to High(ARows) do
+      begin
+        gTop := FG.CellVisibleRect(0, ARows[r]).Top;
+        for dy := 0 to 19 do
+          for dx := 0 to W - 1 do
+            if IsRed(gb, gx0 + dx, gTop + dy) <> IsRed(tb, tx0 + dx, tTop[r] + dy) then
+            begin
+              Inc(miss);
+              if first = '' then
+                first := Format('row %d, x %d, y %d: grid %s, tree view %s', [ARows[r], dx, dy,
+                  BoolToStr(IsRed(gb, gx0 + dx, gTop + dy), 'red', 'not'),
+                  BoolToStr(IsRed(tb, tx0 + dx, tTop[r] + dy), 'red', 'not')]);
+            end;
+      end;
+      AssertTrue(AWhat + ': precondition: there are lines to compare', RedIn(gb) > 10);
+      AssertEquals(AWhat + ': pixels that differ; the first: ' + first, 0, miss);
+    finally
+      tb.Free;
+      gb.Free;
+    end;
+  end;
+
 begin
   TyRegisterBuiltinThemes;
   FCtl.ThemeName := 'classic';
-  MakeTree([0, 1, 2, 1, 0]);
+  MakeTree([0, 1, 2, 1, 0, 0]);
   TTyColumn(FG.Header.Columns.Items[0]).Width := 200;
   FG.GridLineStyle := glsNone;      { a grid line on a row's last pixel row would hide the lines' }
   FG.StyleOverride := '--grid-tree-lines-color: #ff0000';
@@ -778,27 +825,17 @@ begin
   tv.Items.AddChild(a1, 'n2');
   tv.Items.AddChild(a, 'n3');
   tv.Items.AddChild(nil, 'n4');
+  tv.Items.AddChild(nil, 'n5');
   a.Expanded := True;
   a1.Expanded := True;
   AssertEquals('precondition: the skin''s lines', 'classic', FG.StyleToken('--grid-tree-lines', ''));
 
-  { the tree view's row tops, and the first slot's start: row 0's expander }
-  r := -1;
-  last := nil;
-  for y := 0 to tv.Height - 1 do
-  begin
-    n := tv.GetNodeAtPoint(tv.Width div 2, y, part);
-    if (n <> nil) and (n <> last) then
-    begin
-      Inc(r);
-      last := n;
-      if r < ROWS then tTop[r] := y;
-    end;
-  end;
-  AssertTrue('precondition: the tree view shows five rows', r >= ROWS - 1);
+  { the first slot's start: row 0's expander }
+  y := 0;
+  while (y < tv.Height) and (tv.GetNodeAtPoint(tv.Width div 2, y, part) = nil) do Inc(y);
   tx0 := -1;
   for dx := 0 to tv.Width - 1 do
-    if (tv.GetNodeAtPoint(dx, tTop[0] + 4, part) <> nil) and (part = hpButton) then
+    if (tv.GetNodeAtPoint(dx, y + 4, part) <> nil) and (part = hpButton) then
     begin
       tx0 := dx;
       Break;
@@ -806,37 +843,22 @@ begin
   AssertTrue('precondition: row 0 has an expander', tx0 >= 0);
   gx0 := FG.MarkRect(0).Left;
 
-  gb := FG.Render;
-  tb := tv.RenderBmp;
-  try
-    miss := 0;
-    first := '';
-    for r := 0 to ROWS - 1 do
-    begin
-      gTop := FG.CellVisibleRect(0, r).Top;
-      for dy := 0 to 19 do
-        for dx := 0 to W - 1 do
-          if IsRed(gb, gx0 + dx, gTop + dy) <> IsRed(tb, tx0 + dx, tTop[r] + dy) then
-          begin
-            Inc(miss);
-            if first = '' then
-              first := Format('row %d, x %d, y %d: grid %s, tree view %s', [r, dx, dy,
-                BoolToStr(IsRed(gb, gx0 + dx, gTop + dy), 'red', 'not'),
-                BoolToStr(IsRed(tb, tx0 + dx, tTop[r] + dy), 'red', 'not')]);
-          end;
-    end;
-    AssertTrue('precondition: there are lines to compare', RedIn(gb) > 20);
-    AssertEquals('pixels that differ; the first: ' + first, 0, miss);
-  finally
-    tb.Free;
-    gb.Free;
-  end;
+  Compare('every row', [0, 1, 2, 3, 4, 5]);
+  FG.HideRow(5);
+  tv.NodeVisible[tv.GetLastChild(nil)] := False;
+  Compare('the last root hidden', [0, 1, 2, 3, 4]);
+  FG.UnHideAllRows;
+  tv.NodeVisible[tv.GetLastChild(nil)] := True;
+  FG.CollapseNode(0);                       { its rows are not shown without it in a tree view }
+  FG.HideRow(0);
+  tv.NodeVisible[tv.GetFirstChild(nil)] := False;
+  Compare('the first root hidden', [4, 5]);
 end;
 
-{ Breaks when classic draws a root's own elbow again: a line from the row above, a stub to
-  its content or on down to the next root, in the root's own row -- in the string grid or in a
-  draw grid (the base grid's tree lines). }
-procedure TTyGridTree2Test.TestARootHasNoLineOfItsOwn;
+{ Breaks when classic leaves out a root's own elbow, in the string grid or in a draw grid (the
+  base grid's tree lines), or draws one where a root has no slot (--grid-tree-root: 0). #726
+  changed what this test pinned: a root had none, as a root of the tree view had none (#350). }
+procedure TTyGridTree2Test.TestARootHasItsOwnElbow;
 var
   bmp: TBGRABitmap;
   band: TRect;
@@ -847,14 +869,35 @@ begin
   FG.StyleOverride := '--grid-tree-lines: classic; --grid-tree-lines-color: #ff0000';
   bmp := FG.Render;
   try
-    AssertEquals('root row 0', 0, RedInRect(bmp, FG.CellVisibleRect(0, 0)));
-    AssertEquals('root row 3', 0, RedInRect(bmp, FG.CellVisibleRect(0, 3)));
-    AssertEquals('root row 5, the last', 0, RedInRect(bmp, FG.CellVisibleRect(0, 5)));
+    { column 8 is a root's own line, 15 the last pixel of its stub; row 5 has no mark }
+    band := FG.CellVisibleRect(0, 0);
+    AssertFalse('nothing comes down to root row 0', IsRed(bmp, 8, band.Top + 1));
+    AssertTrue('its stub', IsRed(bmp, 15, band.Top + 10));
+    AssertTrue('its line goes on down', IsRed(bmp, 8, band.Top + 18));
+    band := FG.CellVisibleRect(0, 3);
+    AssertTrue('it comes down to root row 3', IsRed(bmp, 8, band.Top + 1));
+    AssertTrue('and goes on', IsRed(bmp, 8, band.Top + 18));
+    band := FG.CellVisibleRect(0, 5);
+    AssertEquals('root row 5, the last: half a line down and a stub of 8', 10 + 8,
+      RedInRect(bmp, band));
+    AssertTrue('from the top', IsRed(bmp, 8, band.Top) and IsRed(bmp, 8, band.Top + 10));
     band := FG.CellVisibleRect(0, 1);
     AssertTrue('a child keeps its elbow', IsRed(bmp, band.Left + 16 + 8,
       band.Top + (band.Bottom - band.Top) div 2));
     AssertTrue('and its root''s line, which goes on to the next root',
       IsRed(bmp, band.Left + 8, band.Top + 2));
+  finally
+    bmp.Free;
+  end;
+  FG.StyleOverride := FG.StyleOverride + '; --grid-tree-root: 0';
+  bmp := FG.Render;
+  try
+    AssertEquals('no slot, no line: root row 0', 0, RedInRect(bmp, FG.CellVisibleRect(0, 0)));
+    AssertEquals('root row 3', 0, RedInRect(bmp, FG.CellVisibleRect(0, 3)));
+    AssertEquals('root row 5', 0, RedInRect(bmp, FG.CellVisibleRect(0, 5)));
+    band := FG.CellVisibleRect(0, 1);
+    AssertTrue('a child has its elbow, in the first slot', IsRed(bmp, 8, band.Top + 1)
+      and IsRed(bmp, 15, band.Top + 10));
   finally
     bmp.Free;
   end;
@@ -877,8 +920,12 @@ begin
   D.StyleOverride := '--grid-tree-lines: classic; --grid-tree-lines-color: #ff0000';
   bmp := D.Render;
   try
-    AssertEquals('a draw grid''s first root', 0, RedInRect(bmp, D.CellVisibleRect(0, 0)));
-    AssertEquals('and its second', 0, RedInRect(bmp, D.CellVisibleRect(0, 2)));
+    band := D.CellVisibleRect(0, 0);
+    AssertFalse('a draw grid''s first root: nothing above it', IsRed(bmp, 8, band.Top + 1));
+    AssertTrue('its stub', IsRed(bmp, 15, band.Top + 10));
+    AssertTrue('its line down', IsRed(bmp, 8, band.Top + 18));
+    band := D.CellVisibleRect(0, 2);
+    AssertEquals('its last: half a line down and a stub', 10 + 8, RedInRect(bmp, band));
     band := D.CellVisibleRect(0, 1);
     AssertTrue('precondition: its child has its elbow', IsRed(bmp, band.Left + 16 + 8,
       band.Top + (band.Bottom - band.Top) div 2));
