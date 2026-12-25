@@ -560,6 +560,13 @@ begin
      and (FTitleBar = nil) and (AComponent.Owner = Self)
      and (AComponent is TTyCustomTitleBar) then
     TitleBar := TTyCustomTitleBar(AComponent)    // routes through SetTitleBar
+  { #709: in the designer only -- a program that makes a second bar at run time would find its
+    shortcuts and, on macOS, its bar taken over. A bar that is pasted, or comes back because its
+    deletion is undone, counts. }
+  else if (Operation = opInsert) and (csDesigning in ComponentState)
+     and not (csLoading in ComponentState) and (FMenuBar = nil) and (AComponent.Owner = Self)
+     and (AComponent is TTyCustomMenuBar) then
+    MenuBar := TTyCustomMenuBar(AComponent)
   else if (Operation = opRemove) and (AComponent = FTitleBar) then
   begin
     FTitleBar.Unbind;

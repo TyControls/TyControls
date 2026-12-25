@@ -12,6 +12,8 @@ unit test.form.design;
   #565 -- the title bar has its run-time height in the designer and the derived height is not
   written; a height given to the bar itself goes back to the form's TitleHeight, which alone pins
   it (TitleHeight := 0 un-pins).
+  #709 -- a menu bar dropped on the form lies along its top, is the form's MenuBar and shows its
+  TMainMenu; at run time, and for a form that is read, nothing of that happens.
 
   Every test names the change it is red for. }
 
@@ -19,10 +21,10 @@ interface
 
 uses
   Classes, SysUtils, Types, TypInfo, Graphics, Controls, Forms, StdCtrls, ExtCtrls, LCLType, LCLIntf,
-  LMessages,
+  LMessages, Menus,
   fpcunit, testregistry,
-  tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form,
-  tyControls.Button, tyControls.TyLabel, tyControls.StyleModel;
+  tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form, tyControls.Menu,
+  tyControls.Button, tyControls.TyLabel, tyControls.StyleModel, tyControls.FormSurface;
 
 type
   TFormDesignTest = class(TTestCase)
@@ -64,6 +66,31 @@ type
     procedure TestTheDefaultControllersFollowArmsThePoll;
   end;
 
+  { #709. The bar is made the way the designer makes it (TCustomFormEditor.CreateComponent, then
+    TDesigner.AddComponent), or is read from a stream as the designer pastes one. }
+  TMenuBarDropTest = class(TTestCase)
+  private
+    FPasted: TTyMenuBar;
+    procedure Pasted(Component: TComponent);
+  published
+    procedure ABarDroppedOnTheFormLiesAlongItsTop;
+    procedure ABarDroppedOnAnOldFormsSurfaceDoesToo;
+    procedure ABarDroppedOnAPlainFormDoesToo;
+    procedure ABarDroppedElsewhereCanBeSeen;
+    procedure ABarWithALongMenuIsAsWideAsItsMenu;
+    procedure AWidthDrawnWithTheMouseIsKept;
+    procedure TheFormTakesTheBarAsItsMenuBar;
+    procedure TheFormKeepsTheMenuBarItHas;
+    procedure TheBarTakesTheFormsOnlyMainMenu;
+    procedure AmongSeveralMainMenusTheBarTakesNone;
+    procedure APastedBarKeepsWhatItWasSavedWith;
+    procedure AFormThatIsReadStaysAsItWasSaved;
+    procedure ABarMovedToTheFormInTheDesignerStaysAsItIs;
+    procedure ABarInsideAnotherControlIsLeftAlone;
+    procedure ABarMadeWhileTheFormIsReadIsLeftAlone;
+    procedure AtRunTimeNothingHappensByItself;
+  end;
+
 implementation
 
 type
@@ -78,6 +105,7 @@ type
     Paints: Integer;
     procedure ForceDesigning(AValue: Boolean = True);
     procedure MarkDesignInstance;
+    procedure MarkLoading;
     procedure PaintWindowTo(ADC: HDC);
     function MakeTitleBar(const AName: string = 'Bar1'): TTyTitleBar;
     function FollowArmed: Boolean;
@@ -113,6 +141,11 @@ end;
 procedure TDesignForm.MarkDesignInstance;
 begin
   SetDesignInstance(True);
+end;
+
+procedure TDesignForm.MarkLoading;
+begin
+  Loading;
 end;
 
 procedure TDesignForm.PaintWindowTo(ADC: HDC);
@@ -1703,7 +1736,452 @@ begin
   end;
 end;
 
+{ ===== #709: a menu bar dropped in the designer ============================ }
+
+type
+  TDroppedBar = class(TTyMenuBar)
+  public
+    procedure MarkDesigning;
+  end;
+
+  { A control that has a menu bar of its own making, as a third party may. }
+  TBarHost = class(TTyCustomControl)
+  public
+    Bar: TTyMenuBar;
+    constructor Create(AOwner: TComponent); override;
+  end;
+
+procedure TDroppedBar.MarkDesigning;
+begin
+  SetDesigning(True);
+end;
+
+constructor TBarHost.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Bar := TTyMenuBar.Create(Self);
+  Bar.Parent := Self;
+end;
+
+{ What the designer does with a component dropped from the palette, call for call. AWidth and
+  AHeight are 0 for a click, the size drawn otherwise. }
+function DropBar(AParent: TWinControl; const AName: string; X, Y: Integer; AWidth: Integer = 0;
+  AHeight: Integer = 0): TDroppedBar;
+var
+  form: TComponent;
+  ppi: Integer;
+begin
+  form := AParent;
+  if form.Owner <> nil then form := form.Owner;
+  ppi := (form as TCustomDesignControl).PixelsPerInch;
+  Result := TDroppedBar(TDroppedBar.NewInstance);
+  Result.DisableAutoSizing;
+  Result.MarkDesigning;
+  Result.Create(form);
+  Result.Name := AName;
+  if AWidth <= 0 then AWidth := MulDiv(5, ppi, 96);
+  if (AWidth <= MulDiv(5, ppi, 96)) and (Result.Width > 5) then AWidth := MulDiv(Result.Width, ppi, 96);
+  if AHeight <= 0 then AHeight := MulDiv(Result.Height, ppi, 96);
+  Result.AutoAdjustLayout(lapAutoAdjustForDPI, 96, ppi, 0, 0);
+  Result.SetBounds(X, Y, AWidth, AHeight);
+  Result.Parent := AParent;
+  Result.EnableAutoSizing;
+  Result.Visible := True;
+end;
+
+function AddMainMenu(AOwner: TComponent; const AName: string; ATops: Integer = 2): TMainMenu;
+var
+  i: Integer;
+  it: TMenuItem;
+begin
+  Result := TMainMenu.Create(AOwner);
+  Result.Name := AName;
+  for i := 1 to ATops do
+  begin
+    it := TMenuItem.Create(AOwner);
+    it.Caption := 'Entry' + IntToStr(i);
+    Result.Items.Add(it);
+  end;
+end;
+
+procedure TMenuBarDropTest.Pasted(Component: TComponent);
+begin
+  if Component is TTyMenuBar then FPasted := TTyMenuBar(Component);
+end;
+
+procedure TMenuBarDropTest.ABarDroppedOnTheFormLiesAlongItsTop;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+  s: string;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    f.MakeTitleBar;
+    bar := DropBar(f, 'MenuBar1', 40, 90);
+    AssertTrue('along the top', bar.Align = alTop);
+    s := Dump(f);
+    AssertEquals('and saved so', 'Align = alTop', PropLine(s, 'MenuBar1', 'Align'));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.ABarDroppedOnAnOldFormsSurfaceDoesToo;
+var
+  f: TDesignForm;
+  body: TTyCustomFormSurface;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    body := TTyCustomFormSurface.Create(f);
+    body.Name := 'Surface';
+    body.Parent := f;
+    AssertTrue(DropBar(body, 'MenuBar1', 40, 90).Align = alTop);
+  finally
+    f.Free;
+  end;
+end;
+
+type
+  TPlainForm = class(TForm)
+  public
+    procedure ForceDesigning;
+  end;
+
+procedure TPlainForm.ForceDesigning;
+begin
+  SetDesigning(True, False);
+end;
+
+procedure TMenuBarDropTest.ABarDroppedOnAPlainFormDoesToo;
+var
+  f: TPlainForm;
+begin
+  f := TPlainForm.CreateNew(nil);
+  try
+    f.ForceDesigning;
+    AssertTrue(DropBar(f, 'MenuBar1', 40, 90).Align = alTop);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.ABarDroppedElsewhereCanBeSeen;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+  pnl: TPanel;
+  title: TTyTitleBar;
+begin
+  f := NewForm(600, 400);
+  try
+    f.ForceDesigning;
+    title := f.MakeTitleBar;
+    pnl := TPanel.Create(f);
+    pnl.Parent := f;
+    pnl.SetBounds(0, 60, 500, 200);
+    bar := DropBar(pnl, 'MenuBar1', 40, 90);
+    AssertTrue('on a panel it stays where it was dropped',
+      (bar.Align = alNone) and (bar.Left = 40) and (bar.Top = 90));
+    AssertTrue(Format('wide enough to see and grab (%d)', [bar.Width]), bar.Width >= 150);
+    bar := DropBar(title, 'MenuBar2', 40, 2);
+    AssertTrue('on a title bar too', (bar.Align = alNone) and (bar.Width >= 150));
+    f.PixelsPerInch := 144;
+    f.Font.PixelsPerInch := 144;
+    pnl.Font.PixelsPerInch := 144;
+    bar := DropBar(pnl, 'MenuBar3', 40, 90);
+    AssertEquals('setup: the designer made it for 150%', 144, bar.Font.PixelsPerInch);
+    AssertEquals('as wide at 150%', MulDiv(TyMenuBarDroppedWidth, 144, 96), bar.Width);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.ABarWithALongMenuIsAsWideAsItsMenu;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+  pnl: TPanel;
+begin
+  f := NewForm(900, 400);
+  try
+    f.ForceDesigning;
+    AddMainMenu(f, 'MainMenu1', 12);
+    pnl := TPanel.Create(f);
+    pnl.Parent := f;
+    pnl.SetBounds(0, 60, 900, 200);
+    bar := DropBar(pnl, 'MenuBar1', 0, 0);
+    AssertTrue('setup: a menu longer than a bar without one',
+      bar.TopLeftForTest(12, 96) > 300);
+    AssertTrue('every entry shows', bar.Width >= bar.TopLeftForTest(12, 96));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.AWidthDrawnWithTheMouseIsKept;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+  pnl: TPanel;
+begin
+  f := NewForm(900, 400);
+  try
+    f.ForceDesigning;
+    pnl := TPanel.Create(f);
+    pnl.Parent := f;
+    pnl.SetBounds(0, 60, 900, 200);
+    bar := DropBar(pnl, 'MenuBar1', 10, 10, 90, 30);
+    AssertEquals(90, bar.Width);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.TheFormTakesTheBarAsItsMenuBar;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    bar := DropBar(f, 'MenuBar1', 40, 90);
+    AssertSame('the form''s menu bar', bar, f.MenuBar);
+    AssertEquals('and saved so', 'MenuBar = MenuBar1', PropLine(Dump(f), '', 'MenuBar'));
+    bar.Free;                      // deleted again, or the drop undone
+    AssertTrue('gone with the bar', f.MenuBar = nil);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.TheFormKeepsTheMenuBarItHas;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    bar := DropBar(f, 'MenuBar1', 40, 90);
+    DropBar(f, 'MenuBar2', 40, 120);
+    AssertSame(bar, f.MenuBar);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.TheBarTakesTheFormsOnlyMainMenu;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+  menu: TMainMenu;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    bar := DropBar(f, 'MenuBar1', 40, 90);
+    AssertTrue('setup: none to take', bar.Menu = nil);
+    bar.Free;
+    menu := AddMainMenu(f, 'MainMenu1');
+    bar := DropBar(f, 'MenuBar1', 40, 90);
+    AssertSame('the menu of the form', menu, bar.Menu);
+    AssertEquals('and saved so', 'Menu = MainMenu1', PropLine(Dump(f), 'MenuBar1', 'Menu'));
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.AmongSeveralMainMenusTheBarTakesNone;
+var
+  f: TDesignForm;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    AddMainMenu(f, 'MainMenu1');
+    AddMainMenu(f, 'MainMenu2');
+    AssertTrue(DropBar(f, 'MenuBar1', 40, 90).Menu = nil);
+  finally
+    f.Free;
+  end;
+end;
+
+{ The designer pastes, and undoes a deletion, by reading the component from a stream into the
+  form that is there. }
+procedure TMenuBarDropTest.APastedBarKeepsWhatItWasSavedWith;
+var
+  f: TDesignForm;
+  txt, bin: TStringStream;
+  r: TReader;
+begin
+  RegisterClass(TTyMenuBar);
+  f := NewForm;
+  txt := TStringStream.Create(
+    'object MenuBar7: TTyMenuBar' + LineEnding
+    + '  Left = 12' + LineEnding
+    + '  Height = 26' + LineEnding
+    + '  Top = 70' + LineEnding
+    + '  Width = 15' + LineEnding
+    + 'end' + LineEnding);
+  bin := TStringStream.Create('');
+  try
+    f.ForceDesigning;
+    AddMainMenu(f, 'MainMenu1');
+    ObjectTextToBinary(txt, bin);
+    bin.WriteByte(0);              // the end of the list of components, as the designer writes it
+    bin.Position := 0;
+    f.DisableAutoSizing;           // as the designer does while it pastes
+    r := TReader.Create(bin, 4096);
+    try
+      FPasted := nil;
+      r.ReadComponents(f, f, @Pasted);
+    finally
+      r.Free;
+      f.EnableAutoSizing;
+    end;
+    AssertTrue('setup: read', (FPasted <> nil) and (FPasted.Parent = f)
+      and (csDesigning in FPasted.ComponentState));
+    AssertEquals('its place', 'alNone 12,70', Format('%s %d,%d', [GetEnumName(TypeInfo(TAlign),
+      Ord(FPasted.Align)), FPasted.Left, FPasted.Top]));
+    AssertEquals('its width', 15, FPasted.Width);
+    AssertTrue('no menu, as it was saved', FPasted.Menu = nil);
+    AssertSame('a form without a menu bar takes it, so that undoing a deletion brings it back',
+      FPasted, f.MenuBar);
+  finally
+    bin.Free;
+    txt.Free;
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.AFormThatIsReadStaysAsItWasSaved;
+const
+  cLfm = 'object DesignForm1: TDesignForm' + LineEnding
+    + '  Left = 0' + LineEnding
+    + '  Height = 200' + LineEnding
+    + '  Top = 0' + LineEnding
+    + '  Width = 300' + LineEnding
+    + '  object MenuBar1: TTyMenuBar' + LineEnding
+    + '    Left = 30' + LineEnding
+    + '    Height = 26' + LineEnding
+    + '    Top = 90' + LineEnding
+    + '    Width = 200' + LineEnding
+    + '  end' + LineEnding
+    + '  object MainMenu1: TMainMenu' + LineEnding
+    + '  end' + LineEnding
+    + 'end' + LineEnding;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+  designing: Boolean;
+begin
+  RegisterClass(TTyMenuBar);
+  RegisterClass(TMainMenu);
+  for designing := False to True do
+  begin
+    f := NewForm;
+    try
+      if designing then f.ForceDesigning;
+      ReadInto(f, cLfm);
+      bar := f.FindComponent('MenuBar1') as TTyMenuBar;
+      AssertTrue('where it was saved', (bar.Align = alNone) and (bar.Left = 30) and (bar.Top = 90)
+        and (bar.Width = 200));
+      AssertTrue('without a menu', bar.Menu = nil);
+      AssertTrue('and the form without a menu bar', f.MenuBar = nil);
+      AssertFalse('saved again without an Align', HasProp(Dump(f), 'MenuBar1', 'Align'));
+    finally
+      f.Free;
+    end;
+  end;
+end;
+
+procedure TMenuBarDropTest.ABarMovedToTheFormInTheDesignerStaysAsItIs;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+  pnl: TPanel;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    pnl := TPanel.Create(f);
+    pnl.Parent := f;
+    bar := DropBar(pnl, 'MenuBar1', 10, 10, 90, 30);
+    bar.Parent := f;
+    AssertTrue('no longer a drop', bar.Align = alNone);
+    AssertEquals(90, bar.Width);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.ABarInsideAnotherControlIsLeftAlone;
+var
+  f: TDesignForm;
+  host: TBarHost;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    AddMainMenu(f, 'MainMenu1');
+    host := TBarHost.Create(f);
+    host.Parent := f;
+    AssertTrue('setup: designed with the form', csDesigning in host.Bar.ComponentState);
+    AssertEquals('as wide as its maker left it', 0, host.Bar.Width);
+    AssertTrue('not the form''s', f.MenuBar = nil);
+  finally
+    f.Free;
+  end;
+end;
+
+{ A form class whose own code makes a bar: the designer runs that code while it reads the form. }
+procedure TMenuBarDropTest.ABarMadeWhileTheFormIsReadIsLeftAlone;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+begin
+  f := NewForm;
+  try
+    f.ForceDesigning;
+    AddMainMenu(f, 'MainMenu1');
+    f.MarkLoading;
+    bar := TTyMenuBar.Create(f);
+    bar.Parent := f;
+    AssertTrue('setup: designed with the form', csDesigning in bar.ComponentState);
+    AssertTrue('no place', bar.Align = alNone);
+    AssertTrue('no menu', bar.Menu = nil);
+    AssertTrue('no menu bar', f.MenuBar = nil);
+  finally
+    f.Free;
+  end;
+end;
+
+procedure TMenuBarDropTest.AtRunTimeNothingHappensByItself;
+var
+  f: TDesignForm;
+  bar: TTyMenuBar;
+begin
+  f := NewForm;
+  try
+    AddMainMenu(f, 'MainMenu1');
+    bar := TTyMenuBar.Create(f);
+    bar.Parent := f;
+    AssertTrue('no place', bar.Align = alNone);
+    AssertEquals('no width', 0, bar.Width);
+    AssertTrue('no menu', bar.Menu = nil);
+    AssertTrue('no menu bar', f.MenuBar = nil);
+  finally
+    f.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TFormDesignTest);
+  RegisterTest(TMenuBarDropTest);
 
 end.

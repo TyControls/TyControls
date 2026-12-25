@@ -19,6 +19,7 @@ const
   TyMenuIconGapVar      = '--menu-icon-gap';
   TyMenuIconGapDef      = 4;
   TyMenuIconSizeVar     = '--menu-icon-size';
+  TyMenuBarDroppedWidth = 200; // #709: a menu bar dropped in the designer on something other than the form
   TyMenuHoverOpenDelay  = 350; // ms the highlight must rest on a submenu row before it auto-opens
 
 type
@@ -658,7 +659,12 @@ type
     { TopLeft and TopLeftUnmirrored on cells already measured. }
     function CellLeft(const ACells: TTopCells; AIndex: Integer): Integer;
     function CellLeftUnmirrored(const ACells: TTopCells; AIndex: Integer): Integer;
+    { #709. The bar has just been dropped from the palette: it takes the form's TMainMenu when
+      there is exactly one, and a place it can be seen in. }
+    procedure PlaceDropped;
   protected
+    { #709: the parent the designer gives a bar it has just made is where it was dropped. }
+    procedure SetParent(AParent: TWinControl); override;
     function GetStyleTypeKey: string; override;
     { Pure top-cell geometry seams (device px), driven by theme tokens. }
     function TopCount: Integer;
@@ -911,7 +917,8 @@ implementation
 // Rounded popup corners use the CROSS-PLATFORM LCLIntf SetWindowRgn/CreateRoundRectRgn (the
 // win32/gtk2/qt widgetsets all implement them) — no Windows unit needed. (Rect()/Point() call
 // sites remain qualified Types.* — harmless now that the Windows POINT=TPOINT shadow is gone.)
-uses Math, Themes, BGRABitmap, BGRABitmapTypes, tyControls.Popup;   // LCLVersion: in the interface (#451)
+uses Math, Themes, BGRABitmap, BGRABitmapTypes, tyControls.Popup,   // LCLVersion: in the interface (#451)
+  tyControls.FormSurface;   // #709: the body of a 3.x form counts as the form
 
 type
   { Reaches TMenuItem's protected InitiateActions / DoDrawItem / DoMeasureItem. Those three
@@ -3358,6 +3365,50 @@ begin
   if Assigned(Application) then Application.AddOnKeyDownHandler(@AppKeyDown, False);
   if Assigned(Application) then Application.AddOnIdleHandler(@MenuIdle, False);   // #175
   Height := TyDensityHeight(ActiveController, 28);
+end;
+
+{ #709. The bar has no width of its own: a bar made in code is given its bounds or an Align, and
+  its constructor and the default of Align stay as they are, because a form file does not write
+  a value that is the default. The designer makes a component with csDesigning on before its
+  constructor runs, gives it bounds (5 px for a width of 0) and then its first Parent. A bar
+  that is read -- a form opened, a paste, the undo of a deletion -- is csLoading by then, or
+  its owner is, and keeps what it was saved with. One that another control makes for itself is
+  not owned by the form or frame being designed. }
+procedure TTyCustomMenuBar.SetParent(AParent: TWinControl);
+var
+  dropped: Boolean;
+begin
+  dropped := (csDesigning in ComponentState) and not (csLoading in ComponentState)
+    and (Parent = nil) and (AParent <> nil)
+    and (Owner is TCustomDesignControl) and not (csLoading in Owner.ComponentState);
+  inherited SetParent(AParent);
+  if dropped then PlaceDropped;
+end;
+
+procedure TTyCustomMenuBar.PlaceDropped;
+var
+  i, found, ppi: Integer;
+  only: TMainMenu;
+begin
+  if FMenu = nil then
+  begin
+    only := nil;
+    found := 0;
+    for i := 0 to Owner.ComponentCount - 1 do
+      if Owner.Components[i] is TMainMenu then
+      begin
+        only := TMainMenu(Owner.Components[i]);
+        Inc(found);
+      end;
+    if found = 1 then Menu := only;
+  end;
+  if (Parent is TCustomForm) or (Parent is TTyCustomFormSurface) then
+    Align := alTop
+  else if Width < Height then   // a click, not a rectangle drawn: nothing to see or to grab
+  begin
+    ppi := Font.PixelsPerInch;
+    Width := Max(MulDiv(TyMenuBarDroppedWidth, ppi, 96), FitWidth(ppi));
+  end;
 end;
 
 { #175: what the bar shows of its menu. A TMainMenu tells only its own OnChange, which is the

@@ -45,6 +45,8 @@ uses tyControls.Menu;
 
 > **构造默认值：** `TTyMenuBar.Create` 中设 `Height := 28`，并调用 `TyAccelRegister(Self)` 注册共享 Alt 状态（Alt 键按下/松开时重绘菜单栏以显示助记符下划线）。`TabStop` 默认 `False`：和原生菜单栏一样，点击菜单栏不拿走焦点，焦点留在用户正在编辑的控件上，"编辑"菜单里的命令作用于它。
 
+> **在设计器里放上去时（4.0）：** 从组件面板把菜单栏放到窗体上（或旧窗体的 `Surface` 上），它自动靠顶、占满宽度（`Align = alTop`）；放到面板、标题栏等别的容器上，留在放下的位置，宽度够看见它的所有顶层项。窗体上正好只有一个 `TMainMenu` 时 `Menu` 自动设成它；`TTyForm` 还没有 `MenuBar` 时自动把它设为 `MenuBar`。这些只在放下的那一刻做一次，之后都能改；以前保存的窗体、粘贴进来的菜单栏和运行时代码创建的菜单栏，位置和属性都不变。
+
 <a name="ttypopupmenu"></a>
 
 ### 3.2 TTyPopupMenu —— 自有 published 属性
