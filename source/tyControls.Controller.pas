@@ -71,6 +71,8 @@ type
     procedure SetDensity(AValue: TTyDensity);
     procedure SetStyleOverride(const AValue: string);
     procedure ApplyStyleOverride; // if set, append the patch as the LAST additive layer
+    { tell the controls and the listeners that the theme is another one }
+    procedure Announce(ADropTextSizes: Boolean);
     { 把当前主题重新装一遍(REPLACE layer-1),然后按密度决定叠不叠包。
       换主题/换密度都走它 —— 密度包是追加层,换主题的 REPLACE 会冲掉它,
       不重叠的话「先开现代、再换皮肤」会悄悄退回经典(两边同步的老坑)。 }
@@ -391,7 +393,7 @@ procedure TTyCustomStyleController.SetMode(const AValue: string);
 begin
   if FModel.Mode = AValue then Exit;
   FModel.SetMode(AValue);
-  Changed;
+  Announce(False);
 end;
 
 procedure TTyCustomStyleController.ApplyDensityPack;
@@ -676,14 +678,14 @@ procedure TTyCustomStyleController.SetAccent(const AHex: string);
 { v3/A. Override --accent (whole palette re-derives) + repaint. See the interface comment. }
 begin
   FModel.SetVarOverride('accent', AHex);
-  Changed;
+  Announce(False);
 end;
 
 procedure TTyCustomStyleController.ResetAccent;
 { v3/A. Drop the accent override -> back to the theme's own accent + repaint. }
 begin
   FModel.ClearVarOverride('accent');
-  Changed;
+  Announce(False);
 end;
 
 function TTyCustomStyleController.AccentOverride: string;
@@ -748,6 +750,11 @@ begin
 end;
 
 procedure TTyCustomStyleController.Changed;
+begin
+  Announce(True);
+end;
+
+procedure TTyCustomStyleController.Announce(ADropTextSizes: Boolean);
 var
   i: Integer;
   held: TFPList;
@@ -775,8 +782,11 @@ begin
     so a theme that moves the font already misses. It is here so that a FUTURE theme input
     to text measurement cannot go stale merely because nobody remembered to extend the
     key -- and TyTextMeasureCacheDropsOnThemeChange pins the wiring, not the value, since
-    a value assertion cannot tell "dropped and recomputed" from "never cached". }
-  TyInvalidateTextMeasureCache(False);
+    a value assertion cannot tell "dropped and recomputed" from "never cached".
+    Not for light, dark or another accent (#703): that is the same theme in other colours, and
+    a window full of text measured all of it again. A mode that does have a font size of its
+    own is still measured, by the key. }
+  if ADropTextSizes then TyInvalidateTextMeasureCache(False);
   { #635. Every container takes the new theme as a reason to lay its children out again, and LCL
     answers each with a pass over the whole window. Held for the length of the broadcast, they
     come to one pass. }

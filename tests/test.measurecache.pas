@@ -67,6 +67,8 @@ type
     // --- staleness through the real theme path ------------------------------
     procedure ThemeChangeChangesTheMeasuredFontSize;
     procedure TyTextMeasureCacheDropsOnThemeChange;
+    procedure TyTextMeasureCacheStaysWhenOnlyColoursChange;
+    procedure AModeWithAFontSizeOfItsOwnIsMeasured;
     // --- the key must be injective -----------------------------------------
     procedure FontNameAndCaptionCannotRunTogetherInTheKey;
     // --- mechanics ----------------------------------------------------------
@@ -418,6 +420,55 @@ begin
 
     c.ThemeName := 'breeze';        // -> TTyStyleController.Changed
     AssertEquals('a theme apply must drop every memoised measurement', 0, Entries);
+  finally
+    c.Free;
+  end;
+end;
+
+{ #703. Light, dark and the accent are colours: no text is another size for them. }
+procedure TMeasureCacheTest.TyTextMeasureCacheStaysWhenOnlyColoursChange;
+var
+  c: TTyStyleController;
+  gen: Cardinal;
+begin
+  TyRegisterBuiltinThemes;
+  c := TTyStyleController.Create(nil);
+  try
+    c.Mode := 'light';
+    TyInvalidateTextMeasureCache;
+    BlockW(CAP, 'Arial', 9, 400, 96, 0, 0);
+    TyMeasureRenderedTextWidth(CAP, 'Arial', 9, 400, 96);
+    AssertEquals('primed: both caches hold an entry', 2, Entries);
+    gen := TyTextMeasureGeneration;
+    c.Mode := 'dark';
+    AssertEquals('dark', 2, Entries);
+    c.SetAccent('#c02020');
+    AssertEquals('another accent', 2, Entries);
+    c.ResetAccent;
+    AssertEquals('the theme''s accent', 2, Entries);
+    AssertEquals('and nobody is told to drop what they keep', Int64(gen), Int64(TyTextMeasureGeneration));
+  finally
+    c.Free;
+  end;
+end;
+
+{ A theme may give a mode another font size all the same. }
+procedure TMeasureCacheTest.AModeWithAFontSizeOfItsOwnIsMeasured;
+var
+  c: TTyStyleController;
+  small, large: Integer;
+begin
+  c := TTyStyleController.Create(nil);
+  try
+    c.LoadThemeCss('@mode light { :root { --font-size-base: 9px; } } @mode dark { :root { --font-size-base: 24px; } }' +
+      ' TyLabel { font-size: var(--font-size-base); }');
+    c.Mode := 'light';
+    small := BlockW(CAP, 'Arial', 0, 400, 96, 0, 0);
+    c.Mode := 'dark';
+    large := BlockW(CAP, 'Arial', 0, 400, 96, 0, 0);
+    AssertTrue(Format('%d in light, %d in dark', [small, large]), large > small * 2);
+    c.Mode := 'light';
+    AssertEquals('and back', small, BlockW(CAP, 'Arial', 0, 400, 96, 0, 0));
   finally
     c.Free;
   end;
