@@ -13,7 +13,7 @@ uses
   Classes, SysUtils, Types, Math, Graphics, Controls, ExtCtrls, StdCtrls, LCLType, LCLIntf,
   LMessages, Forms, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.TyLabel,
-  tyControls.Button, tyControls.ScrollBar, tyControls.ControlList;
+  tyControls.Button, tyControls.ScrollBar, tyControls.Image, tyControls.ControlList;
 
 type
   TCLProbe = class(TTyControlList)
@@ -117,12 +117,272 @@ type
     procedure TestAddControlToItem;
   end;
 
+  { #715: the item's controls keep their distance to the item's edges, as on any container.
+    Every form here is read from text, the way an application gets it. }
+  TControlListAnchorTest = class(TTestCase)
+  private
+    FList: TList;
+    FCaption: string;
+    { A form with a list of ten items on it, AListProps in the list, AItem its controls. }
+    function LoadForm(const AListProps, AItem: string; AClass: TComponentClass = nil): TForm;
+    function ListOf(AForm: TForm): TTyControlList;
+    function Part(AForm: TForm; const AName: string): TControl;
+    { The item as it is laid out now, painted or not. }
+    function ItemW(AForm: TForm): Integer;
+    function ItemH(AForm: TForm): Integer;
+    procedure CheckRight(const AWhat: string; AForm: TForm; const AName: string;
+      ADistance, AWidth: Integer);
+    procedure CheckBothSides(const AWhat: string; AForm: TForm; const AName: string;
+      ALeft, ARight: Integer);
+    procedure FillCaption(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestRightAnchorsFollowTheListsWidth;
+    procedure TestBottomAnchorsFollowTheItemHeight;
+    procedure TestADesignedItemWidthIsTheItem;
+    procedure TestMarginsAreNotPartOfTheDesignedItem;
+    procedure TestDesignedAtAnotherResolution;
+    procedure TestScaledForm;
+    procedure TestScaledFormAfterAPaint;
+    procedure TestScaledDownAndUpAgain;
+    procedure TestTheListsWidthMayChangeWhileTheFormLoads;
+    procedure TestScaledWhileTheFormLoads;
+    procedure TestHiddenWhileTheFormLoads;
+    procedure TestControlsAddedByAnInheritedForm;
+    procedure TestAlignAndAutoSizeAsBefore;
+    procedure TestTemplateBuiltInCode;
+    procedure TestAlignSetInCodeTakesEffect;
+    procedure TestBoundsSetInCodeStayWhereTheyArePut;
+    procedure TestWrittenAtRunTimeAndReadBack;
+    procedure TestTheDesignerKeepsThePositions;
+  end;
+
+  { The mouse of a list, as the user has it. }
+  TRowList = class(TTyControlList)
+  public
+    procedure Down(X, Y: Integer);
+    procedure Up(X, Y: Integer);
+    procedure Press(X, Y: Integer);
+    procedure MoveTo(X, Y: Integer);
+    function HintZone(X, Y: Integer): TRect;
+  end;
+
+  { #715: a list whose rows do not all have the same layout, because the handler that fills the
+    template shows, hides or moves its controls. }
+  TControlListRowLayoutTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FList: TTyControlList;
+    FImage: TShape;         // alLeft, 60 wide; hidden in the odd rows
+    FText: TTyLabel;        // alClient
+    FButton: TTyControlListButton;
+    FSeen: array[0..99] of string;   // the bounds each row was last painted with
+    FPainted: Integer;
+    FLayouts: Integer;
+    FPressed: Integer;      // the button's own X of the last press
+    FReleased: Integer;     // and of the last release
+    FFlip: Boolean;         // the data changed: the odd rows show the image now
+    FLabel: TLabel;
+    FAnswers: array[0..99] of Boolean;
+    procedure HideOnOddOrFlipped(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+      ARect: TRect; AState: TOwnerDrawState);
+    procedure HideWhenSelected(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure FillLabel(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure ShowLabelOnOdd(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure WidthByIndex(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure AskWhilePainting(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure NoteRelease(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+      X, Y: Integer);
+    procedure HideOnOdd(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure ButtonWhenHot(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure FillOnly(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure NoteBounds(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure OffOnOdd(Sender: TObject; AIndex: Integer; AControl: TControl;
+      var AEnabled: Boolean);
+    procedure CountLayout(Sender: TWinControl; Control: TControl; var NewLeft, NewTop, NewWidth,
+      NewHeight: Integer; var AlignRect: TRect; AlignInfo: TAlignInfo);
+    procedure NotePress(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+      X, Y: Integer);
+    procedure Paint;
+    { The control the list finds AX pixels from the start of a row, on its middle line. }
+    function At(AIndex, AX: Integer): TControl;
+    procedure CheckRows(const AWhat: string; AFirst, ALast: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestEveryRowIsLaidOutFromItsOwnState;
+    procedure TestOneRowPaintedAloneIsLaidOutTheSame;
+    procedure TestAControlIsFoundWhereItsRowShowsIt;
+    procedure TestARowThatWasNotPaintedYetIsFoundRight;
+    procedure TestALayoutThatFollowsTheRowsState;
+    procedure TestAPressReachesTheButtonAtItsPlaceInTheRow;
+    procedure TestTheHintZoneIsTheControlsPlaceInTheRow;
+    procedure TestARemovedControlIsForgotten;
+    procedure TestFillingTheRowsAsksForNoLayout;
+    procedure TestScalingLaysTheItemOutNoMoreThanNeeded;
+    procedure TestWhatIsKeptGoesWithTheRowsPicture;
+    procedure TestTheSelectedRowHasItsOwnLayout;
+    procedure TestAControlThatComesBackElsewhere;
+    procedure TestRowsLaidOutAlikeAreNotPaintedForAnAnswer;
+    procedure TestAControlOfAnotherWidthInEachRow;
+    procedure TestAHandlerMayAskWhileARowIsPainted;
+  end;
+
+  { #715: each row stands for itself, whatever was painted before it, and what the application
+    sets stays set. FC are the controls of the item, in the order they were added. }
+  TControlListRowsApartTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FList: TRowList;
+    FC: array[0..9] of TControl;
+    FCount: Integer;
+    FMode: string;          // what Fill does, see there
+    FHide: Integer;         // the control the odd rows hide, -1 for none
+    FSeen: array[0..99] of string;
+    FBad, FReads: string;
+    FMoveX, FPainted: Integer;
+    FUpright: Boolean;      // the first control has to be above, or left of, the second
+    FWraps: Boolean;        // the second is a label that has to be as high as its lines
+    FTwinSets: string;      // what FillTwins sets in every row
+    FAnchors: TAnchors;     // of the control that NoteTheArithmetic looks at
+    FScale: Integer;        // 96 or 144, by which its distances count
+    FFromRight, FFromBottom: Integer;
+    FGrows: Boolean;        // the last row has three lines
+    FShownByOdd: Boolean;   // the even rows hide it
+    FAsks: Integer;         // which question EnableAndAsk asks
+    FDepth, FDeepest: Integer;
+    FWritten: string;
+    procedure NewList;
+    procedure Take(AControl: TControl);
+    function AddLabel(ALeft, ATop, AWidth, AHeight: Integer): TTyLabel;
+    function AddShape(ALeft, ATop, AWidth, AHeight: Integer): TShape;
+    procedure Fill(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure Note(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure NoteMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure SetAfter(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure PaintInManyOrders;
+    function At(AIndex, AX: Integer): TControl;
+    { The first control is hidden when the row is even, the second is its twin that always shows. }
+    procedure FillTwins(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure NoteTwins(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure FillByTheArithmetic(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+      ARect: TRect; AState: TOwnerDrawState);
+    procedure NoteTheArithmetic(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    { Row 0 hides the first control, row 1 the second, the others none. }
+    procedure FillInTurn(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    { The same, and row 0 makes them. }
+    procedure MakeAndFillInTurn(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    { Row 0 shows the second control only, row 1 the others, the last row all of them. }
+    procedure ShowInParts(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure ShowAll(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    { The Tags of the controls as they stand from the left or from the top; the last row's. }
+    function OrderIn(AParent: TWinControl): string;
+    procedure ReadTheOrder(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    { FBad when the controls that show do not stand in the order they were added in. }
+    procedure NoteTheTurns(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure SpaceAfter(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure FreeWhenHot(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure EnableAndAsk(Sender: TObject; AIndex: Integer; var AEnabled: Boolean);
+    procedure WriteOnTheWay(Sender: TObject; AIndex: Integer; AControl: TControl;
+      var AVisible: Boolean);
+    { The list as it is written to a form file, and one property of one of its controls there. }
+    function WrittenText: string;
+    function Written(const AName, AProp: string): string;
+    procedure Rescale(AFrom, ATo: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestATallRowLeavesTheOthersAlone;
+    procedure TestAlignedControlsKeepTheirOrder;
+    procedure TestControlsAddedOneByOneComeInTheirOrder;
+    procedure TestTheOrderIsThatOfAPanel;
+    procedure TestCodeMayChangeTheOrder;
+    procedure TestAHandlerMayReadTheTemplate;
+    procedure TestWhatAHandlerSetsIsKept;
+    procedure TestAHandlerReadsTheSameItemInEveryRow;
+    procedure TestATallRowIsNotScaledIntoTheItem;
+    procedure TestQuestionsKeepNothing;
+    procedure TestAMoveReachesTheButtonAtItsPlaceInTheRow;
+    procedure TestARowToBePaintedAgainAnswersForItself;
+    procedure TestWhatIsSetAfterARowIsKept;
+    procedure TestAWrappingLabelIsAsHighAsItsWidthMakesIt;
+    procedure TestScaledBeforeTheFirstPainting;
+    procedure TestATallRowIsNotWrittenIntoTheForm;
+    procedure TestAControlHiddenOutsideTheRows;
+    procedure TestTheItemMayChangeWhileARowIsPainted;
+    procedure TestAGrowingControlKeepsItsPlace;
+    procedure TestAControlAddedLater;
+    procedure TestBoundsSetInAnItemOfAnotherSize;
+    procedure TestAControlThatSizesItselfAndTellsNobody;
+    procedure TestAWrappingLabelBesideAnImageOfTheRowsWidth;
+    procedure TestQuestionsUseWhatIsThere;
+    procedure TestTheFirstRowAfterAnotherSize;
+    procedure TestAHiddenControlFollowsTheItem;
+    procedure TestAHiddenControlIsScaledLikeOneThatShows;
+    procedure TestAHiddenControlHasItsTurn;
+    procedure TestAControlAddedLaterHasItsTurnHiddenOrNot;
+    procedure TestAControlAddedBeforeTheFirstPainting;
+    procedure TestControlsMadeByTheFirstRow;
+    procedure TestAHandlerReadsAHiddenControl;
+    procedure TestAControlPutInAgainIsANewOne;
+    procedure TestAControlSentToTheOtherSide;
+    procedure TestAnEnableHandlerMayAskAboutItsRow;
+    procedure TestMovedJustBeforeTheItemIsResized;
+    procedure TestAnAutoSizedControlHeldAtBothSides;
+    procedure TestALayoutPropertySetAfterARow;
+    procedure TestEveryAnchorSetByTheArithmetic;
+    procedure TestAHandlerMayFreeTheButtonUnderThePointer;
+    procedure TestWritingWhileARowIsPainted;
+  end;
+
 implementation
 
 type
   THostForm = class(TForm)
   published
     CL: TTyControlList;
+  end;
+
+  { A form that makes its list wider before the list itself is told that it was loaded, as an
+    aligned list can be. }
+  TWideningForm = class(THostForm)
+  protected
+    procedure Loaded; override;
+  end;
+
+  { One that scales it then, as a frame does that is put on a form of another resolution while
+    that form is being read. }
+  TScalingForm = class(THostForm)
+  protected
+    procedure Loaded; override;
   end;
 
   TComponentAccess = class(TComponent);
@@ -1722,7 +1982,3285 @@ begin
   btn.Free;
 end;
 
+{ TWideningForm }
+
+procedure TWideningForm.Loaded;
+begin
+  (FindComponent('CL') as TControl).Width := 900;
+  inherited Loaded;
+end;
+
+{ TScalingForm }
+
+procedure TScalingForm.Loaded;
+begin
+  (FindComponent('CL') as TControl).AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 0, 0);
+  inherited Loaded;
+end;
+
+{ TControlListAnchorTest }
+
+const
+  { A label at the right, 10 from the edge of an item 720 wide; one held at both sides, 100 and
+    120 from them. }
+  CRightAndBoth =
+    'object LRight: TTyLabel'#10 +
+    '  Left = 610'#10'  Top = 5'#10'  Width = 100'#10'  Height = 20'#10 +
+    '  AutoSize = False'#10 +
+    '  Anchors = [akTop, akRight]'#10 +
+    'end'#10 +
+    'object LBoth: TShape'#10 +
+    '  Left = 100'#10'  Top = 5'#10'  Width = 500'#10'  Height = 20'#10 +
+    '  Anchors = [akLeft, akTop, akRight]'#10 +
+    'end'#10 +
+    'object LLeft: TTyLabel'#10 +
+    '  Left = 7'#10'  Top = 5'#10'  Width = 80'#10'  Height = 20'#10 +
+    '  AutoSize = False'#10 +
+    'end'#10;
+
+procedure TControlListAnchorTest.SetUp;
+begin
+  FList := TList.Create;
+end;
+
+procedure TControlListAnchorTest.TearDown;
+var
+  i: Integer;
+begin
+  for i := FList.Count - 1 downto 0 do TObject(FList[i]).Free;
+  FreeAndNil(FList);
+end;
+
+function TControlListAnchorTest.LoadForm(const AListProps, AItem: string;
+  AClass: TComponentClass): TForm;
+var
+  txt: TStringStream;
+  bin: TMemoryStream;
+begin
+  if AClass = nil then AClass := THostForm;
+  Result := TFormClass(AClass).CreateNew(nil);
+  FList.Add(Result);
+  txt := TStringStream.Create(
+    'object HostForm1: THostForm'#10 +
+    '  Left = 0'#10'  Top = 0'#10'  Width = 800'#10'  Height = 400'#10 +
+    '  object CL: TTyControlList'#10 +
+    '    Left = 0'#10'    Top = 0'#10'    Width = 720'#10'    Height = 300'#10 +
+    '    ItemCount = 10'#10'    ItemHeight = 60'#10 + AListProps +
+    AItem +
+    '  end'#10 +
+    'end'#10);
+  bin := TMemoryStream.Create;
+  try
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    bin.ReadComponent(Result);
+  finally
+    bin.Free;
+    txt.Free;
+  end;
+end;
+
+function TControlListAnchorTest.ListOf(AForm: TForm): TTyControlList;
+begin
+  Result := AForm.FindComponent('CL') as TTyControlList;
+end;
+
+function TControlListAnchorTest.Part(AForm: TForm; const AName: string): TControl;
+begin
+  Result := AForm.FindComponent(AName) as TControl;
+  AssertNotNull(AName + ' was read', Result);
+  AssertTrue(AName + ' is in the item', Result.Parent = ListOf(AForm).ItemControls);
+end;
+
+function TControlListAnchorTest.ItemW(AForm: TForm): Integer;
+begin
+  with ListOf(AForm).ItemRect(0) do Result := Right - Left;
+end;
+
+function TControlListAnchorTest.ItemH(AForm: TForm): Integer;
+begin
+  with ListOf(AForm).ItemRect(0) do Result := Bottom - Top;
+end;
+
+procedure TControlListAnchorTest.CheckRight(const AWhat: string; AForm: TForm;
+  const AName: string; ADistance, AWidth: Integer);
+var
+  c: TControl;
+begin
+  c := Part(AForm, AName);
+  AssertEquals(AWhat + ': distance to the right edge', ADistance,
+    ItemW(AForm) - c.Left - c.Width);
+  AssertEquals(AWhat + ': width', AWidth, c.Width);
+  AssertEquals(AWhat + ': the template is the item', ItemW(AForm), c.Parent.Width);
+end;
+
+procedure TControlListAnchorTest.CheckBothSides(const AWhat: string; AForm: TForm;
+  const AName: string; ALeft, ARight: Integer);
+var
+  c: TControl;
+begin
+  c := Part(AForm, AName);
+  AssertEquals(AWhat + ': left', ALeft, c.Left);
+  AssertEquals(AWhat + ': distance to the right edge', ARight,
+    ItemW(AForm) - c.Left - c.Width);
+end;
+
+procedure TControlListAnchorTest.FillCaption(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  TTyLabel((Sender as TControl).Owner.FindComponent('LAuto')).Caption := FCaption;
+end;
+
+procedure PaintOnce(AList: TTyControlList);
+var
+  b: TBitmap;
+begin
+  b := TBitmap.Create;
+  try
+    b.SetSize(AList.Width, AList.Height);
+    AList.RenderTo(b.Canvas);
+  finally
+    b.Free;
+  end;
+end;
+
+{ Red when a control anchored to the right stays where it was designed: at run time the item is
+  narrower than the designed list (its padding, and the scroll bar ten items need) and follows
+  the list's width. }
+procedure TControlListAnchorTest.TestRightAnchorsFollowTheListsWidth;
+var
+  F: TForm;
+  L: TTyControlList;
+begin
+  F := LoadForm('', CRightAndBoth);
+  L := ListOf(F);
+  AssertTrue('the scroll bar and the padding take their share', ItemW(F) < 720);
+  CheckRight('loaded', F, 'LRight', 10, 100);
+  CheckBothSides('loaded', F, 'LBoth', 100, 120);
+  AssertEquals('a control at the left stays', 7, Part(F, 'LLeft').Left);
+  L.Width := 800;
+  CheckRight('wider', F, 'LRight', 10, 100);
+  CheckBothSides('wider', F, 'LBoth', 100, 120);
+  PaintOnce(L);
+  CheckRight('wider and painted', F, 'LRight', 10, 100);
+  L.Width := 400;
+  CheckRight('narrower', F, 'LRight', 10, 100);
+  CheckBothSides('narrower', F, 'LBoth', 100, 120);
+  { Without a scroll bar the item is wider; the distance is the same. }
+  L.ItemCount := 2;
+  CheckRight('without the bar', F, 'LRight', 10, 100);
+  AssertEquals('a control at the left stays to the end', 7, Part(F, 'LLeft').Left);
+end;
+
+{ Red when a control anchored to the bottom of the item does not follow the item's height. }
+procedure TControlListAnchorTest.TestBottomAnchorsFollowTheItemHeight;
+var
+  F: TForm;
+  c: TControl;
+begin
+  F := LoadForm('',
+    'object LBottom: TShape'#10 +
+    '  Left = 10'#10'  Top = 30'#10'  Width = 50'#10'  Height = 22'#10 +
+    '  Anchors = [akLeft, akBottom]'#10 +
+    'end'#10 +
+    'object LTall: TShape'#10 +
+    '  Left = 70'#10'  Top = 4'#10'  Width = 50'#10'  Height = 50'#10 +
+    '  Anchors = [akLeft, akTop, akBottom]'#10 +
+    'end'#10);
+  ListOf(F).ItemHeight := 100;
+  c := Part(F, 'LBottom');
+  AssertEquals('distance to the bottom', 8, ItemH(F) - c.Top - c.Height);
+  AssertEquals('height', 22, c.Height);
+  c := Part(F, 'LTall');
+  AssertEquals('top', 4, c.Top);
+  AssertEquals('distance to the bottom, held at both', 6, ItemH(F) - c.Top - c.Height);
+end;
+
+{ Red when the item of a list with an ItemWidth is taken to be as wide as the list. }
+procedure TControlListAnchorTest.TestADesignedItemWidthIsTheItem;
+const
+  CItem =
+    'object LRight: TTyLabel'#10 +
+    '  Left = 130'#10'  Top = 5'#10'  Width = 60'#10'  Height = 20'#10 +
+    '  AutoSize = False'#10 +
+    '  Anchors = [akTop, akRight]'#10 +
+    'end'#10;
+  CLayouts: array[0..2] of string = ('cltSingle', 'cltMultiTopToBottom', 'cltMultiLeftToRight');
+var
+  F: TForm;
+  L: TTyControlList;
+  i: Integer;
+begin
+  for i := 0 to High(CLayouts) do
+  begin
+    F := LoadForm('    ItemWidth = 200'#10'    ColumnLayout = ' + CLayouts[i] + #10, CItem);
+    L := ListOf(F);
+    AssertEquals(CLayouts[i] + ': the item', 200, MulDiv(ItemW(F), 96, L.Font.PixelsPerInch));
+    CheckRight(CLayouts[i], F, 'LRight', 10, 60);
+    L.Width := 800;
+    CheckRight(CLayouts[i] + ', wider list', F, 'LRight', 10, 60);
+    L.ItemWidth := 260;
+    CheckRight(CLayouts[i] + ', wider item', F, 'LRight', 10, 60);
+  end;
+end;
+
+{ Red when the margins around an item count as part of what was designed: the designer shows
+  the item without them. }
+procedure TControlListAnchorTest.TestMarginsAreNotPartOfTheDesignedItem;
+var
+  F: TForm;
+begin
+  F := LoadForm('    ItemMargins.Left = 12'#10'    ItemMargins.Right = 25'#10, CRightAndBoth);
+  CheckRight('with margins', F, 'LRight', 10, 100);
+  CheckBothSides('with margins', F, 'LBoth', 100, 120);
+end;
+
+{ Red when the px in a form that was designed at 150% are taken for those of 100%: there an
+  ItemWidth of 200 is an item of 300 px, and the label stands 15 from its edge. }
+procedure TControlListAnchorTest.TestDesignedAtAnotherResolution;
+var
+  F: TForm;
+  txt: TStringStream;
+  bin: TMemoryStream;
+begin
+  F := THostForm.CreateNew(nil);
+  FList.Add(F);
+  txt := TStringStream.Create(
+    'object HostForm1: THostForm'#10'  Width = 1200'#10'  Height = 600'#10 +
+    '  DesignTimePPI = 144'#10 +
+    '  object CL: TTyControlList'#10'    Width = 1080'#10'    Height = 450'#10 +
+    '    ItemCount = 10'#10'    ItemHeight = 60'#10'    ItemWidth = 200'#10 +
+    '    object LCorner: TTyLabel'#10 +
+    '      Left = 195'#10'      Top = 51'#10'      Width = 90'#10'      Height = 30'#10 +
+    '      AutoSize = False'#10 +
+    '      Anchors = [akRight, akBottom]'#10 +
+    '    end'#10'  end'#10'end'#10);
+  bin := TMemoryStream.Create;
+  try
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    bin.ReadComponent(F);
+  finally
+    bin.Free;
+    txt.Free;
+  end;
+  CheckRight('designed at 150%', F, 'LCorner', 15, 90);
+  AssertEquals('and to the bottom edge', 9, ItemH(F) - Part(F, 'LCorner').Top - 30);
+end;
+
+{ Red when a form scaled right after it was read (another screen's resolution) leaves the
+  controls where the unscaled item had them: the template and the controls are scaled, and
+  the controls laid out for the scaled item. }
+procedure TControlListAnchorTest.TestScaledForm;
+var
+  F: TForm;
+  wide: Integer;
+begin
+  F := LoadForm('', CRightAndBoth);
+  if F.Font.PixelsPerInch <> 96 then Ignore('needs a screen of 96 px per inch');
+  wide := ItemW(F);
+  F.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 800, 1200);
+  AssertTrue('the item grew', ItemW(F) > wide + 300);
+  CheckRight('150%', F, 'LRight', 15, 150);
+  CheckBothSides('150%', F, 'LBoth', 150, 180);
+  ListOf(F).Width := 700;
+  CheckRight('150% and narrower', F, 'LRight', 15, 150);
+  CheckBothSides('150% and narrower', F, 'LBoth', 150, 180);
+end;
+
+{ The same for a form that was painted before, moved to another screen. }
+procedure TControlListAnchorTest.TestScaledFormAfterAPaint;
+var
+  F: TForm;
+begin
+  F := LoadForm('', CRightAndBoth);
+  if F.Font.PixelsPerInch <> 96 then Ignore('needs a screen of 96 px per inch');
+  ListOf(F).Width := 760;
+  PaintOnce(ListOf(F));
+  F.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 800, 1200);
+  CheckRight('150%', F, 'LRight', 15, 150);
+  CheckBothSides('150%', F, 'LBoth', 150, 180);
+  F.AutoAdjustLayout(lapAutoAdjustForDPI, 144, 96, 1200, 800);
+  CheckRight('and back', F, 'LRight', 10, 100);
+  CheckBothSides('and back', F, 'LBoth', 100, 120);
+end;
+
+{ Red when the controls are scaled in an item that already has its new size: scaled down, a
+  control held at both sides had no width left there, was cut to 0, and the distance LCL then
+  worked out of it stayed for good. It takes a list with a font of its own: one with its
+  parent's gets the old resolution back for a moment, and the item its old size with it. }
+procedure TControlListAnchorTest.TestScaledDownAndUpAgain;
+const
+  CItem =
+    'object LWide: TShape'#10 +
+    '  Left = 60'#10'  Top = 4'#10'  Width = 80'#10'  Height = 20'#10 +
+    '  Anchors = [akLeft, akTop, akRight]'#10 +
+    'end'#10 +
+    'object LTall: TShape'#10 +
+    '  Left = 4'#10'  Top = 20'#10'  Width = 20'#10'  Height = 8'#10 +
+    '  Anchors = [akLeft, akTop, akBottom]'#10 +
+    'end'#10 +
+    'object LLeast: TShape'#10 +
+    '  Left = 150'#10'  Top = 4'#10'  Width = 50'#10'  Height = 20'#10 +
+    '  Constraints.MinWidth = 40'#10 +
+    '  Anchors = [akLeft, akTop, akRight]'#10 +
+    'end'#10;
+  CNames: array[0..2] of string = ('LWide', 'LTall', 'LLeast');
+  CFonts: array[0..1] of string = ('',
+    '    ParentFont = False'#10 + '    Font.Height = -12'#10 + '    Font.Name = ''Arial'''#10);
+var
+  F: TForm;
+  at100, at150, at200, what: string;
+  i: Integer;
+
+  function Bounds: string;
+  var
+    n: string;
+  begin
+    Result := '';
+    for n in CNames do
+      with Part(F, n) do
+        Result := Result + Format('%s %d,%d %dx%d  ', [n, Left, Top, Width, Height]);
+  end;
+
+  procedure Scale(AFrom, ATo: Integer);
+  begin
+    F.AutoAdjustLayout(lapAutoAdjustForDPI, AFrom, ATo, 0, 0);
+  end;
+
+begin
+  for i := 0 to High(CFonts) do
+  begin
+    what := Format('font %d: ', [i]);
+    F := LoadForm('    ItemWidth = 400'#10 + CFonts[i], CItem);
+    if F.Font.PixelsPerInch <> 96 then Ignore('needs a screen of 96 px per inch');
+    at100 := Bounds;
+    AssertEquals(what + 'as designed',
+      'LWide 60,4 80x20  LTall 4,20 20x8  LLeast 150,4 50x20  ', at100);
+    Scale(96, 144);
+    at150 := Bounds;
+    AssertEquals(what + '150%',
+      'LWide 90,6 120x30  LTall 6,30 30x12  LLeast 225,6 75x30  ', at150);
+    Scale(144, 96);
+    AssertEquals(what + 'back from 150%', at100, Bounds);
+    Scale(96, 192);
+    at200 := Bounds;
+    AssertEquals(what + '200%',
+      'LWide 120,8 160x40  LTall 8,40 40x16  LLeast 300,8 100x40  ', at200);
+    Scale(192, 96);
+    AssertEquals(what + 'back from 200%', at100, Bounds);
+    Scale(96, 144);
+    AssertEquals(what + '150% again', at150, Bounds);
+    { The distances still are the ones that count: a wider item keeps them. }
+    ListOf(F).ItemWidth := 500;
+    CheckBothSides(what + '150%, a wider item', F, 'LWide', 90, 390);
+  end;
+end;
+
+{ Red when the item is measured on the list as it is once the form was loaded instead of on the
+  list as it was read. }
+procedure TControlListAnchorTest.TestTheListsWidthMayChangeWhileTheFormLoads;
+var
+  F: TForm;
+begin
+  F := LoadForm('', CRightAndBoth, TWideningForm);
+  AssertEquals('widened while loading', 900, ListOf(F).Width);
+  CheckRight('widened', F, 'LRight', 10, 100);
+  CheckBothSides('widened', F, 'LBoth', 100, 120);
+end;
+
+{ Red when a control notes its distances between being scaled and being laid out again. }
+procedure TControlListAnchorTest.TestScaledWhileTheFormLoads;
+var
+  F: TForm;
+begin
+  F := LoadForm('', CRightAndBoth, TScalingForm);
+  AssertEquals('scaled while loading', 1080, ListOf(F).Width);
+  CheckRight('scaled', F, 'LRight', 15, 150);
+  CheckBothSides('scaled', F, 'LBoth', 150, 180);
+end;
+
+{ Red when a control that is hidden in the form file misses what happens to the list while the
+  form is read: LCL notes in its Loaded where it is, and lays the others out only. }
+procedure TControlListAnchorTest.TestHiddenWhileTheFormLoads;
+const
+  CHidden =
+    'object LHidden: TShape'#10 +
+    '  Left = 610'#10'  Top = 5'#10'  Width = 100'#10'  Height = 20'#10 +
+    '  Anchors = [akTop, akRight]'#10'  Visible = False'#10 +
+    'end'#10 +
+    'object LHiddenBoth: TShape'#10 +
+    '  Left = 100'#10'  Top = 5'#10'  Width = 500'#10'  Height = 20'#10 +
+    '  Anchors = [akLeft, akTop, akRight]'#10'  Visible = False'#10 +
+    'end'#10 +
+    'object LFirst: TShape'#10 +
+    '  Left = 0'#10'  Width = 30'#10'  Align = alLeft'#10'  Visible = False'#10 +
+    'end'#10 +
+    'object LSecond: TShape'#10 +
+    '  Left = 30'#10'  Width = 20'#10'  Align = alLeft'#10'  Visible = False'#10 +
+    'end'#10 +
+    'object LThird: TShape'#10 +
+    '  Left = 50'#10'  Width = 40'#10'  Align = alLeft'#10 +
+    'end'#10;
+var
+  F: TForm;
+  k: Integer;
+begin
+  for k := 0 to 3 do
+  begin
+    case k of
+      0: F := LoadForm('', CHidden);
+      1: F := LoadForm('', CHidden, TWideningForm);
+      2: F := LoadForm('', CHidden, TScalingForm);
+    else F := LoadForm('    ItemWidth = 720'#10, CHidden, TScalingForm);   { no other size later }
+    end;
+    if k >= 2 then
+    begin
+      CheckRight('scaled', F, 'LHidden', 15, 150);
+      CheckBothSides('scaled', F, 'LHiddenBoth', 150, 180);
+    end
+    else
+    begin
+      CheckRight(Format('form %d', [k]), F, 'LHidden', 10, 100);
+      CheckBothSides(Format('form %d', [k]), F, 'LHiddenBoth', 100, 120);
+    end;
+    PaintOnce(ListOf(F));
+    AssertEquals(Format('form %d: alone at the left', [k]), 0, Part(F, 'LThird').Left);
+    Part(F, 'LFirst').Visible := True;
+    Part(F, 'LSecond').Visible := True;
+    PaintOnce(ListOf(F));
+    AssertEquals(Format('form %d: the first', [k]), 0, Part(F, 'LFirst').Left);
+    AssertEquals(Format('form %d: the second', [k]), Part(F, 'LFirst').Width,
+      Part(F, 'LSecond').Left);
+    AssertEquals(Format('form %d: the third', [k]),
+      Part(F, 'LSecond').Left + Part(F, 'LSecond').Width, Part(F, 'LThird').Left);
+  end;
+end;
+
+{ Red when the template takes the run-time item's size before a control was told that it was
+  loaded: an inherited form that adds a control to the list of its ancestor reads the list
+  first, and Loaded reaches the list before the control. }
+procedure TControlListAnchorTest.TestControlsAddedByAnInheritedForm;
+
+  procedure ReadInto(AForm: TForm; const AText: string);
+  var
+    txt: TStringStream;
+    bin: TMemoryStream;
+  begin
+    txt := TStringStream.Create(AText);
+    bin := TMemoryStream.Create;
+    try
+      ObjectTextToBinary(txt, bin);
+      bin.Position := 0;
+      bin.ReadComponent(AForm);
+    finally
+      bin.Free;
+      txt.Free;
+    end;
+  end;
+
+var
+  F: TForm;
+begin
+  F := THostForm.CreateNew(nil);
+  FList.Add(F);
+  BeginGlobalLoading;
+  try
+    ReadInto(F,
+      'object HostForm1: THostForm'#10'  Width = 800'#10'  Height = 400'#10 +
+      '  object CL: TTyControlList'#10'    Width = 500'#10'    Height = 300'#10 +
+      '    ItemCount = 10'#10'    ItemHeight = 60'#10'  end'#10'end'#10);
+    ReadInto(F,
+      'inherited HostForm1: THostForm'#10 +
+      '  inherited CL: TTyControlList'#10'    Width = 720'#10 + CRightAndBoth + '  end'#10 +
+      'end'#10);
+    NotifyGlobalLoading;
+  finally
+    EndGlobalLoading;
+  end;
+  AssertEquals('the inherited form''s list', 720, ListOf(F).Width);
+  CheckRight('inherited', F, 'LRight', 10, 100);
+  CheckBothSides('inherited', F, 'LBoth', 100, 120);
+end;
+
+{ Red when Align stops working in the item, or a label that sizes itself to its caption leaves
+  the edge it is anchored to. }
+procedure TControlListAnchorTest.TestAlignAndAutoSizeAsBefore;
+var
+  F: TForm;
+  L: TTyControlList;
+  c: TControl;
+  w0: Integer;
+begin
+  F := LoadForm('',
+    'object LClient: TShape'#10 +
+    '  Left = 0'#10'  Top = 0'#10'  Width = 690'#10'  Height = 60'#10'  Align = alClient'#10 +
+    'end'#10 +
+    'object LSide: TShape'#10 +
+    '  Left = 690'#10'  Top = 0'#10'  Width = 30'#10'  Height = 60'#10'  Align = alRight'#10 +
+    'end'#10 +
+    'object LAuto: TTyLabel'#10 +
+    '  Left = 660'#10'  Top = 5'#10'  Width = 40'#10'  Height = 20'#10 +
+    '  Caption = ''Name'''#10 +
+    '  AutoSize = True'#10 +
+    '  Anchors = [akTop, akRight]'#10 +
+    'end'#10);
+  L := ListOf(F);
+  L.OnBeforeDrawItem := @FillCaption;
+  FCaption := 'WW';
+  L.Width := 800;
+  PaintOnce(L);
+  c := Part(F, 'LSide');
+  AssertEquals('alRight: width', 30, c.Width);
+  AssertEquals('alRight: at the edge', ItemW(F), c.Left + c.Width);
+  AssertEquals('alRight: as tall as the item', ItemH(F), c.Height);
+  c := Part(F, 'LClient');
+  AssertEquals('alClient: the rest', ItemW(F) - 30, c.Width);
+  c := Part(F, 'LAuto');
+  AssertTrue('sizes itself', TTyLabel(c).AutoSize);
+  w0 := c.Width;
+  AssertEquals('AutoSize: at its distance', 20, ItemW(F) - c.Left - c.Width);
+  FCaption := 'WWWWWWWW';
+  L.Invalidate;
+  PaintOnce(L);
+  AssertTrue('AutoSize: wider with its caption', c.Width > w0 + 20);
+  AssertEquals('AutoSize: and still at its distance', 20, ItemW(F) - c.Left - c.Width);
+end;
+
+{ Red when a control put into the item in code measures its distance to anything but the item
+  as it is at that moment. }
+procedure TControlListAnchorTest.TestTemplateBuiltInCode;
+var
+  F: TForm;
+  L: TTyControlList;
+  a, b: TShape;
+begin
+  F := THostForm.CreateNew(nil);
+  FList.Add(F);
+  L := TTyControlList.Create(F);
+  L.Parent := F;
+  L.SetBounds(0, 0, 500, 300);
+  L.ItemHeight := 60;
+  L.ItemCount := 10;
+  L.Name := 'CL';
+  a := TShape.Create(F);
+  a.Name := 'A';
+  a.Anchors := [akTop, akRight];
+  a.SetBounds(ItemW(F) - 60, 5, 50, 20);
+  L.AddControlToItem(a);
+  b := TShape.Create(F);
+  b.Name := 'B';
+  b.Parent := L.ItemControls;
+  b.SetBounds(20, 5, ItemW(F) - 100, 20);
+  b.Anchors := [akLeft, akTop, akRight];
+  L.Width := 700;
+  CheckRight('added', F, 'A', 10, 50);
+  CheckBothSides('put on the template', F, 'B', 20, 80);
+  PaintOnce(L);
+  CheckRight('added, painted', F, 'A', 10, 50);
+  CheckBothSides('put on the template, painted', F, 'B', 20, 80);
+end;
+
+{ Red when a control that is added to an item of the right size, or given another Align there,
+  is not laid out: nothing but the change itself asks for it. }
+procedure TControlListAnchorTest.TestAlignSetInCodeTakesEffect;
+var
+  F: TForm;
+  L: TTyControlList;
+  s: TShape;
+begin
+  F := LoadForm('', CRightAndBoth);
+  L := ListOf(F);
+  PaintOnce(L);
+  s := TShape.Create(F);
+  s.Name := 'S';
+  s.Width := 30;
+  s.Align := alRight;
+  L.AddControlToItem(s);
+  PaintOnce(L);
+  AssertEquals('added: at the right edge', ItemW(F), s.Left + s.Width);
+  AssertEquals('added: as high as the item', ItemH(F), s.Height);
+  s.Align := alLeft;
+  PaintOnce(L);
+  AssertEquals('another Align: at the left edge', 0, s.Left);
+end;
+
+{ Red when a control is moved in code after the list changed its size, and the next painting
+  moves it again: the item must have its new size as soon as the list has. }
+procedure TControlListAnchorTest.TestBoundsSetInCodeStayWhereTheyArePut;
+var
+  F: TForm;
+  L: TTyControlList;
+  c: TControl;
+begin
+  F := LoadForm('', CRightAndBoth);
+  L := ListOf(F);
+  PaintOnce(L);
+  { Asked for first: nothing after the resize touches the list or its template. }
+  c := Part(F, 'LRight');
+  L.Width := 600;
+  c.Left := 300;
+  PaintOnce(L);
+  AssertEquals('where it was put', 300, c.Left);
+end;
+
+{ Red when a form written at run time carries the positions of the run-time item: read again,
+  the controls would stand a scroll bar's width further from the edge each time. }
+procedure TControlListAnchorTest.TestWrittenAtRunTimeAndReadBack;
+var
+  F, G: TForm;
+  ms: TMemoryStream;
+  c: TControl;
+  before: Integer;
+begin
+  F := LoadForm('', CRightAndBoth);
+  F.Name := 'HostForm1';
+  PaintOnce(ListOf(F));
+  c := Part(F, 'LRight');
+  before := c.Left;
+  ms := TMemoryStream.Create;
+  try
+    ms.WriteComponent(F);
+    AssertEquals('writing moves nothing', before, c.Left);
+    G := THostForm.CreateNew(nil);
+    FList.Add(G);
+    ms.Position := 0;
+    ms.ReadComponent(G);
+  finally
+    ms.Free;
+  end;
+  CheckRight('read back', G, 'LRight', 10, 100);
+  CheckBothSides('read back', G, 'LBoth', 100, 120);
+end;
+
+{ Red when the designer moves a control: there the item is the designed list, and the positions
+  in the form file are the ones shown. }
+procedure TControlListAnchorTest.TestTheDesignerKeepsThePositions;
+var
+  F: THostForm;
+  txt: TStringStream;
+  bin: TMemoryStream;
+  c: TControl;
+begin
+  F := THostForm.CreateNew(nil);
+  FList.Add(F);
+  TComponentAccess(F).SetDesigning(True, True);
+  txt := TStringStream.Create(
+    'object HostForm1: THostForm'#10'  Width = 800'#10'  Height = 400'#10 +
+    '  object CL: TTyControlList'#10'    Width = 720'#10'    Height = 300'#10 +
+    '    ItemCount = 10'#10'    ItemHeight = 60'#10 + CRightAndBoth + '  end'#10'end'#10);
+  bin := TMemoryStream.Create;
+  try
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    bin.ReadComponent(F);
+  finally
+    bin.Free;
+    txt.Free;
+  end;
+  c := F.FindComponent('LRight') as TControl;
+  AssertTrue('designed on the list', c.Parent = F.FindComponent('CL'));
+  AssertEquals('left', 610, c.Left);
+  AssertEquals('width', 100, c.Width);
+end;
+
+{ TControlListRowLayoutTest }
+
+type
+  { Lets a test see every layout of the template: LCL asks for the place of an alCustom control
+    in each one. }
+  TTemplateAccess = class(TWinControl);
+
+
+procedure TRowList.Down(X, Y: Integer);
+begin
+  MouseDown(mbLeft, [], X, Y);
+end;
+
+procedure TRowList.Up(X, Y: Integer);
+begin
+  MouseUp(mbLeft, [], X, Y);
+end;
+
+procedure TRowList.Press(X, Y: Integer);
+begin
+  Down(X, Y);
+  Up(X, Y);
+end;
+
+procedure TRowList.MoveTo(X, Y: Integer);
+begin
+  MouseMove([], X, Y);
+end;
+
+function TRowList.HintZone(X, Y: Integer): TRect;
+var
+  info: THintInfo;
+begin
+  info := Default(THintInfo);
+  info.HintControl := Self;
+  info.CursorPos := Point(X, Y);
+  info.CursorRect := ClientRect;
+  info.HintStr := 'x';
+  Perform(CM_HINTSHOW, 0, LParam(PtrUInt(@info)));
+  Result := info.CursorRect;
+end;
+
+procedure TControlListRowLayoutTest.SetUp;
+begin
+  FForm := THostForm.CreateNew(nil);
+  FList := TRowList.Create(FForm);
+  FList.Parent := FForm;
+  FList.SetBounds(0, 0, 400, 300);
+  FList.ItemHeight := 50;
+  FList.ItemCount := 100;
+  FImage := TShape.Create(FForm);
+  FImage.SetBounds(0, 0, 60, 50);
+  FImage.Align := alLeft;
+  FList.AddControlToItem(FImage);
+  FText := TTyLabel.Create(FForm);
+  FText.AutoSize := False;
+  FText.Align := alClient;
+  FList.AddControlToItem(FText);
+  FList.OnBeforeDrawItem := @HideOnOdd;
+  FList.OnAfterDrawItem := @NoteBounds;
+end;
+
+procedure TControlListRowLayoutTest.TearDown;
+var
+  i: Integer;
+begin
+  FreeAndNil(FForm);
+  FButton := nil;
+  FPainted := 0;
+  FLayouts := 0;
+  FPressed := 0;
+  FReleased := 0;
+  FFlip := False;
+  FLabel := nil;
+  for i := 0 to High(FSeen) do FSeen[i] := '';
+end;
+
+procedure TControlListRowLayoutTest.HideOnOdd(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  FImage.Visible := not Odd(Index);
+  FText.Caption := IntToStr(Index);
+end;
+
+procedure TControlListRowLayoutTest.ButtonWhenHot(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  FButton.Visible := odHotLight in AState;
+end;
+
+procedure TControlListRowLayoutTest.FillOnly(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  FText.Caption := 'row ' + IntToStr(Index);
+  FButton.Caption := IntToStr(Index);
+  FButton.ImageIndex := Index mod 3;
+  (FForm.FindComponent('Picture') as TTyImage).ImageIndex := Index mod 3;
+end;
+
+procedure TControlListRowLayoutTest.NoteBounds(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  Inc(FPainted);
+  FSeen[Index] := Format('image %s, text %d..%d', [BoolToStr(FImage.Visible, True), FText.Left,
+    FText.Left + FText.Width]);
+end;
+
+procedure TControlListRowLayoutTest.OffOnOdd(Sender: TObject; AIndex: Integer;
+  AControl: TControl; var AEnabled: Boolean);
+begin
+  AEnabled := not Odd(AIndex);
+end;
+
+procedure TControlListRowLayoutTest.CountLayout(Sender: TWinControl; Control: TControl;
+  var NewLeft, NewTop, NewWidth, NewHeight: Integer; var AlignRect: TRect;
+  AlignInfo: TAlignInfo);
+begin
+  Inc(FLayouts);
+end;
+
+procedure TControlListRowLayoutTest.NotePress(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  FPressed := X;
+end;
+
+procedure TControlListRowLayoutTest.Paint;
+begin
+  PaintOnce(FList);
+end;
+
+function TControlListRowLayoutTest.At(AIndex, AX: Integer): TControl;
+var
+  r: TRect;
+begin
+  r := FList.ItemRect(AIndex);
+  Result := FList.ItemControlAtPos(AIndex, r.Left + AX, (r.Top + r.Bottom) div 2);
+end;
+
+procedure TControlListRowLayoutTest.CheckRows(const AWhat: string; AFirst, ALast: Integer);
+var
+  i, w: Integer;
+begin
+  w := FList.ItemRect(0).Right - FList.ItemRect(0).Left;
+  for i := AFirst to ALast do
+    if Odd(i) then
+      AssertEquals(Format('%s: row %d', [AWhat, i]), Format('image False, text 0..%d', [w]),
+        FSeen[i])
+    else
+      AssertEquals(Format('%s: row %d', [AWhat, i]), Format('image True, text 60..%d', [w]),
+        FSeen[i]);
+end;
+
+{ Red when a row is painted in the layout of the row that was painted before it, or of the last
+  one of the painting before: the image takes its room in the rows that show it, and only
+  there. }
+procedure TControlListRowLayoutTest.TestEveryRowIsLaidOutFromItsOwnState;
+begin
+  Paint;
+  CheckRows('first', 0, 5);
+  FList.Invalidate;
+  Paint;
+  CheckRows('again', 0, 5);
+  FList.ScrollPos := 50;
+  Paint;
+  CheckRows('scrolled', 0, 6);
+  FList.RowCache := False;
+  Paint;
+  CheckRows('without the cache', 1, 6);
+end;
+
+{ Red when what a row looks like depends on which rows are painted with it. }
+procedure TControlListRowLayoutTest.TestOneRowPaintedAloneIsLaidOutTheSame;
+var
+  i: Integer;
+begin
+  Paint;
+  for i := 5 downto 0 do
+  begin
+    FSeen[i] := '';
+    FList.UpdateItem(i);
+    FPainted := 0;
+    Paint;
+    AssertEquals('only that row', 1, FPainted);
+    CheckRows('alone', i, i);
+  end;
+end;
+
+{ Red when the list looks for a control where the last painted row has it. Row 5 is painted
+  last: there the text covers the whole item and the image is hidden. }
+procedure TControlListRowLayoutTest.TestAControlIsFoundWhereItsRowShowsIt;
+var
+  cache: Boolean;
+begin
+  for cache := True downto False do
+  begin
+    FList.RowCache := cache;
+    FList.Invalidate;
+    Paint;
+    AssertTrue('row 4 shows the image', At(4, 30) = FImage);
+    AssertTrue('and the text beside it', At(4, 100) = FText);
+    AssertTrue('row 3 does not', At(3, 30) = FText);
+    AssertTrue('visible in row 4', FList.IsControlVisible(4, FImage));
+    AssertFalse('hidden in row 3', FList.IsControlVisible(3, FImage));
+    AssertTrue('row 5 neither', At(5, 30) = FText);
+    AssertTrue('and row 0 again', At(0, 30) = FImage);
+    FList.Invalidate;
+    AssertTrue('the same before the next painting', At(4, 30) = FImage);
+    AssertTrue('for both kinds of row', At(3, 30) = FText);
+  end;
+end;
+
+{ Red when a row that just came into view is looked up in another row's layout. }
+procedure TControlListRowLayoutTest.TestARowThatWasNotPaintedYetIsFoundRight;
+var
+  n: Integer;
+begin
+  Paint;
+  FList.ScrollPos := 50 * 20;
+  AssertTrue('row 22 shows the image', At(22, 30) = FImage);
+  AssertTrue('row 23 does not', At(23, 30) = FText);
+  { The picture made for the last answer is the one the next painting uses. }
+  FPainted := 0;
+  Paint;
+  AssertEquals('the other rows', 5, FPainted);
+  CheckRows('scrolled', 20, 25);
+  FPainted := 0;
+  for n := 20 to 25 do At(n, 30);
+  AssertEquals('nothing is painted for a row that was', 0, FPainted);
+  FButton := TTyControlListButton.Create(FForm);
+  FButton.Width := 70;
+  FButton.Align := alRight;
+  FList.AddControlToItem(FButton);
+  FList.Invalidate;
+  Paint;
+  AssertTrue('setup: at the right', At(21, 350) = FButton);
+  FList.Width := 300;
+  AssertTrue('a narrower list: not looked up in the old size', At(21, 250) = FButton);
+end;
+
+{ Red when the layout a row had in another state is the one that is asked: the button shows in
+  the hot row only. }
+procedure TControlListRowLayoutTest.TestALayoutThatFollowsTheRowsState;
+var
+  r: TRect;
+  x: Integer;
+begin
+  FButton := TTyControlListButton.Create(FForm);
+  FButton.SetBounds(0, 0, 70, 50);
+  FButton.Align := alRight;
+  FList.AddControlToItem(FButton);
+  FImage.Visible := False;
+  FList.OnBeforeDrawItem := @ButtonWhenHot;
+  Paint;
+  r := FList.ItemRect(2);
+  x := r.Right - r.Left - 30;
+  AssertTrue('at rest there is text there', At(2, x) = FText);
+  TRowList(FList).MoveTo(r.Left + 100, r.Top + 25);
+  AssertEquals('hot', 2, FList.HotItemIndex);
+  Paint;
+  AssertTrue('hot, the button', At(2, x) = FButton);
+  AssertTrue('and nowhere else', At(3, x) = FText);
+  r := FList.ItemRect(4);
+  TRowList(FList).MoveTo(r.Left + 100, r.Top + 25);
+  Paint;
+  AssertTrue('the pointer went on', At(4, x) = FButton);
+  AssertTrue('and took it along', At(2, x) = FText);
+end;
+
+{ Red when a press in one row is passed to the button in the coordinates of another. }
+procedure TControlListRowLayoutTest.TestAPressReachesTheButtonAtItsPlaceInTheRow;
+var
+  r: TRect;
+begin
+  FButton := TTyControlListButton.Create(FForm);
+  FButton.Width := 70;
+  FButton.Align := alLeft;
+  FButton.OnMouseDown := @NotePress;
+  FButton.OnMouseUp := @NoteRelease;
+  FList.AddControlToItem(FButton);
+  FButton.Left := 60;   // after the image
+  FText.Visible := False;
+  Paint;
+  r := FList.ItemRect(4);
+  AssertTrue('setup: behind the image in row 4', At(4, 70) = FButton);
+  AssertTrue('setup: at the start in row 5', At(5, 10) = FButton);
+  TRowList(FList).Down(r.Left + 75, r.Top + 25);
+  AssertEquals('15 into the button', 15, FPressed);
+  { The list is painted while the button is held; row 5 is the last one again. }
+  FList.Invalidate;
+  Paint;
+  TRowList(FList).Up(r.Left + 80, r.Top + 25);
+  AssertEquals('released 20 into it', 20, FReleased);
+  { Row 5 has it at the start, which is not where the item has it at rest. }
+  r := FList.ItemRect(5);
+  TRowList(FList).Down(r.Left + 15, r.Top + 25);
+  AssertEquals('15 into the button of row 5', 15, FPressed);
+  FList.Invalidate;
+  Paint;
+  TRowList(FList).Up(r.Left + 20, r.Top + 25);
+  AssertEquals('released 20 into that', 20, FReleased);
+end;
+
+{ Red when the rect a hint holds for is the control's place in another row. }
+procedure TControlListRowLayoutTest.TestTheHintZoneIsTheControlsPlaceInTheRow;
+var
+  r, zone: TRect;
+begin
+  Paint;
+  r := FList.ItemRect(4);
+  zone := TRowList(FList).HintZone(r.Left + 100, r.Top + 25);
+  AssertEquals('from behind the image', r.Left + 60, zone.Left);
+  AssertEquals('to the end of the item', r.Right, zone.Right);
+  zone := TRowList(FList).HintZone(r.Left + 30, r.Top + 25);
+  AssertEquals('the image''s own place', r.Left + 60, zone.Right);
+  r := FList.ItemRect(5);
+  zone := TRowList(FList).HintZone(r.Left + 100, r.Top + 25);
+  AssertEquals('without the image, from the start', r.Left, zone.Left);
+end;
+
+{ Red when what is kept of a row outlives a control of the item. }
+procedure TControlListRowLayoutTest.TestARemovedControlIsForgotten;
+var
+  s: TShape;
+begin
+  Paint;
+  AssertTrue('setup', At(4, 30) = FImage);
+  FreeAndNil(FImage);
+  FList.OnBeforeDrawItem := nil;
+  FList.OnAfterDrawItem := nil;
+  AssertTrue('the text is found', At(4, 100) = FText);
+  s := TShape.Create(FForm);
+  s.SetBounds(300, 0, 20, 50);
+  FList.AddControlToItem(s);
+  FText.Visible := False;
+  FList.Invalidate;
+  AssertTrue('a control that came later is found', At(4, 310) = s);
+  AssertNull('at its own place only', At(4, 30));
+end;
+
+{ Red when a painting lays the item out for every row although nothing in it asks for that. }
+procedure TControlListRowLayoutTest.TestFillingTheRowsAsksForNoLayout;
+var
+  c: TShape;
+  img: TTyImage;
+begin
+  FButton := TTyControlListButton.Create(FForm);
+  FButton.SetBounds(200, 5, 60, 30);
+  FList.AddControlToItem(FButton);
+  img := TTyImage.Create(FForm);
+  img.Name := 'Picture';
+  img.AutoSize := False;
+  img.SetBounds(270, 5, 30, 30);
+  FList.AddControlToItem(img);
+  c := TShape.Create(FForm);
+  c.SetBounds(0, 0, 10, 10);
+  c.Align := alCustom;
+  FList.AddControlToItem(c);
+  TTemplateAccess(FList.ItemControls).OnAlignPosition := @CountLayout;
+  FList.OnBeforeDrawItem := @FillOnly;
+  At(0, 1);   { a question lays the item out, whose controls are new }
+  FLayouts := 0;
+  Paint;
+  AssertTrue('setup: rows were painted', FPainted >= 6);
+  AssertEquals('the first painting: no layout', 0, FLayouts);
+  FLayouts := 0;
+  FPainted := 0;
+  FList.Invalidate;
+  Paint;
+  AssertEquals('setup: all of them again', 6, FPainted);
+  AssertEquals('captions and image indexes: no layout', 0, FLayouts);
+  FList.Width := 380;   { the item is laid out for that }
+  FLayouts := 0;
+  Paint;
+  AssertEquals('nor after another size', 0, FLayouts);
+  FList.Width := 400;
+  { The labels of a selected row are lent another colour, a button may be turned off for one row,
+    and a control is hidden, but in every row. }
+  FLabel := TLabel.Create(FForm);
+  FLabel.AutoSize := False;
+  FLabel.SetBounds(310, 5, 30, 30);
+  FList.AddControlToItem(FLabel);
+  img.Visible := False;
+  FList.MultiSelect := True;
+  FList.SelectAll;
+  FList.OnEnableControl := @OffOnOdd;
+  FList.Invalidate;
+  Paint;
+  FLayouts := 0;
+  FPainted := 0;
+  FList.Invalidate;
+  Paint;
+  AssertEquals('setup: all of them, selected', 6, FPainted);
+  AssertEquals('nor for the look of a row', 0, FLayouts);
+  img.Visible := True;
+  { One that does ask gets one for each row that changes it, and none for the others. }
+  FList.OnBeforeDrawItem := @HideOnOdd;
+  FList.Invalidate;
+  Paint;
+  AssertTrue('shown and hidden in turn', (FLayouts >= 5) and (FLayouts <= 12));
+end;
+
+{ Red when a change of the scale lays the item out for the sizes in between as well, while the
+  list is scaled already and the controls are not. }
+procedure TControlListRowLayoutTest.TestScalingLaysTheItemOutNoMoreThanNeeded;
+var
+  c: TShape;
+  once: Integer;
+begin
+  if FForm.Font.PixelsPerInch <> 96 then Ignore('needs a screen of 96 px per inch');
+  c := TShape.Create(FForm);
+  c.SetBounds(0, 0, 10, 10);
+  c.Align := alCustom;
+  FList.AddControlToItem(c);
+  TTemplateAccess(FList.ItemControls).OnAlignPosition := @CountLayout;
+  Paint;
+  FLayouts := 0;
+  FList.Width := 380;
+  once := FLayouts;
+  AssertTrue('setup: a new width lays it out', once > 0);
+  FLayouts := 0;
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 0, 0);
+  { For the scaled item, for the size it has with the list's borders, and for the font. }
+  AssertTrue(Format('%d layouts, %d for a new width', [FLayouts, once]), FLayouts <= 3 * once);
+end;
+
+{ Red when what is kept of a row outlives the data it was filled from: UpdateItem, Invalidate, a
+  painting without the cache and a row that scrolls back in all fill it again. }
+procedure TControlListRowLayoutTest.TestWhatIsKeptGoesWithTheRowsPicture;
+begin
+  FList.OnBeforeDrawItem := @HideOnOddOrFlipped;
+  Paint;
+  AssertTrue('setup', At(4, 30) = FImage);
+  FFlip := True;
+  FList.UpdateItem(4);
+  AssertTrue('UpdateItem: row 4 lost its image', At(4, 30) = FText);
+  AssertTrue('the row beside it is as it was painted', At(2, 30) = FImage);
+  FList.Invalidate;
+  AssertTrue('Invalidate: row 2 too', At(2, 30) = FText);
+  AssertTrue('and row 3 got it', At(3, 30) = FImage);
+  Paint;
+  FList.ScrollPos := 50 * 40;
+  Paint;
+  FFlip := False;
+  FList.ScrollPos := 0;
+  AssertTrue('scrolled back: filled again', At(2, 30) = FImage);
+  Paint;
+  FList.ScrollPos := 50 * 40;
+  AssertTrue('and down again: row 42 was painted without its image', At(42, 30) = FImage);
+  FList.ScrollPos := 0;
+  FList.RowCache := False;
+  Paint;
+  FFlip := True;
+  Paint;
+  AssertTrue('without the cache: as painted last', At(2, 30) = FText);
+  AssertFalse('hidden there', FList.IsControlVisible(2, FImage));
+end;
+
+{ Red when a row is looked up in the layout of another of its states: this one drops the image
+  while it is selected. }
+procedure TControlListRowLayoutTest.TestTheSelectedRowHasItsOwnLayout;
+var
+  r: TRect;
+begin
+  FList.OnBeforeDrawItem := @HideWhenSelected;
+  FButton := TTyControlListButton.Create(FForm);
+  FButton.Width := 70;
+  FButton.Align := alLeft;
+  FButton.OnMouseDown := @NotePress;
+  FButton.OnMouseUp := @NoteRelease;
+  FList.AddControlToItem(FButton);
+  FButton.Left := 60;
+  Paint;
+  FList.ItemIndex := 4;
+  Paint;
+  AssertTrue('selected: the button is first', At(4, 10) = FButton);
+  AssertTrue('the others show the image', At(2, 10) = FImage);
+  FList.ItemIndex := 3;
+  AssertTrue('no longer selected', At(4, 10) = FImage);
+  AssertTrue('selected now', At(3, 10) = FButton);
+  Paint;
+  { The press selects row 2 before the button hears of it: it was pressed where it was. }
+  r := FList.ItemRect(2);
+  TRowList(FList).Press(r.Left + 75, r.Top + 25);
+  AssertEquals('selected by the press', 2, FList.ItemIndex);
+  AssertEquals('pressed 15 into the button', 15, FPressed);
+  AssertEquals('released where it is now', 75, FReleased);
+end;
+
+{ Red when a control that left the item and came back is looked up where it used to be. }
+procedure TControlListRowLayoutTest.TestAControlThatComesBackElsewhere;
+begin
+  Paint;
+  FList.OnBeforeDrawItem := nil;
+  FImage.Parent := nil;
+  FImage.Align := alNone;
+  FImage.Visible := True;
+  FImage.SetBounds(300, 0, 20, 50);
+  FList.AddControlToItem(FImage);
+  FImage.BringToFront;
+  AssertTrue('at its new place', At(4, 310) = FImage);
+  AssertTrue('not at the old one', At(4, 30) = FText);
+end;
+
+{ Red when a list whose rows are all laid out alike paints rows to answer a question, although a
+  control asks for a layout each time it is filled (LCL's TLabel does for every caption). }
+procedure TControlListRowLayoutTest.TestRowsLaidOutAlikeAreNotPaintedForAnAnswer;
+var
+  i: Integer;
+begin
+  FLabel := TLabel.Create(FForm);
+  FLabel.AutoSize := False;
+  FLabel.SetBounds(200, 0, 50, 50);
+  FList.AddControlToItem(FLabel);
+  FLabel.BringToFront;
+  FList.OnBeforeDrawItem := @FillLabel;
+  Paint;
+  FList.Invalidate;
+  FPainted := 0;
+  for i := 0 to 5 do AssertTrue('found', At(i, 210) = FLabel);
+  AssertEquals('nothing painted for it', 0, FPainted);
+  { Shown in some rows only, but always at the same place: that is a difference too. }
+  FList.OnBeforeDrawItem := @ShowLabelOnOdd;
+  Paint;
+  AssertTrue('shown in row 3', At(3, 210) = FLabel);
+  AssertTrue('not in row 4', At(4, 210) = FText);
+end;
+
+{ The same place in every row but another width. }
+procedure TControlListRowLayoutTest.TestAControlOfAnotherWidthInEachRow;
+begin
+  FImage.Align := alNone;
+  FImage.BringToFront;
+  FList.OnBeforeDrawItem := @WidthByIndex;
+  Paint;
+  AssertTrue('row 1: 20 wide', At(1, 25) = FText);
+  AssertTrue('row 5: 60 wide', At(5, 55) = FImage);
+  AssertTrue('row 2: 30 wide', At(2, 25) = FImage);
+  AssertTrue('and no more', At(2, 35) = FText);
+end;
+
+{ Red when a question a handler asks while a row is painted paints another row in the middle of
+  it, or is answered from an older painting of the row at hand. }
+procedure TControlListRowLayoutTest.TestAHandlerMayAskWhileARowIsPainted;
+var
+  i: Integer;
+begin
+  FList.RowCache := False;
+  FList.OnBeforeDrawItem := @AskWhilePainting;
+  Paint;
+  CheckRows('first', 0, 5);
+  FFlip := True;
+  FPainted := 0;
+  Paint;
+  AssertEquals('each row once', 6, FPainted);
+  for i := 0 to 5 do
+    AssertEquals(Format('row %d: what it was just given', [i]), Odd(i), FAnswers[i]);
+end;
+
+procedure TControlListRowLayoutTest.HideOnOddOrFlipped(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  FImage.Visible := Odd(Index) = FFlip;
+end;
+
+procedure TControlListRowLayoutTest.HideWhenSelected(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  FImage.Visible := not (odSelected in AState);
+end;
+
+procedure TControlListRowLayoutTest.FillLabel(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  FLabel.Caption := IntToStr(Index);
+end;
+
+procedure TControlListRowLayoutTest.ShowLabelOnOdd(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  FLabel.Visible := Odd(Index);
+end;
+
+procedure TControlListRowLayoutTest.WidthByIndex(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  FImage.Width := 10 + 10 * Index;
+end;
+
+procedure TControlListRowLayoutTest.AskWhilePainting(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  HideOnOddOrFlipped(Sender, ACanvas, Index, ARect, AState);
+  FAnswers[Index] := FList.IsControlVisible(Index, FImage);
+  if Index < 5 then At(Index + 1, 30);
+end;
+
+procedure TControlListRowLayoutTest.NoteRelease(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  FReleased := X;
+end;
+
+{ TControlListRowsApartTest }
+
+const
+  CSides: array[0..3] of TAlign = (alTop, alBottom, alLeft, alRight);
+  CSideNames: array[0..3] of string = ('alTop', 'alBottom', 'alLeft', 'alRight');
+
+type
+  { Knows its size and says when it is another one, but does not ask for a layout then. }
+  TSelfSized = class(TShape)
+  private
+    FWanted: Integer;
+    procedure SetWanted(AValue: Integer);
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+  public
+    property Wanted: Integer read FWanted write SetWanted;
+  end;
+
+procedure TSelfSized.SetWanted(AValue: Integer);
+begin
+  FWanted := AValue;
+  InvalidatePreferredSize;
+end;
+
+procedure TSelfSized.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  PreferredWidth := Wanted;
+  PreferredHeight := 20;
+end;
+
+procedure TControlListRowsApartTest.SetUp;
+begin
+  FForm := THostForm.CreateNew(nil);
+  NewList;
+end;
+
+procedure TControlListRowsApartTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+procedure TControlListRowsApartTest.NewList;
+var
+  i: Integer;
+begin
+  FreeAndNil(FList);
+  FList := TRowList.Create(FForm);
+  FList.Parent := FForm;
+  FList.SetBounds(0, 0, 300, 600);
+  FList.ItemHeight := 100;
+  FList.ItemCount := 6;
+  FList.OnBeforeDrawItem := @Fill;
+  FList.OnAfterDrawItem := @Note;
+  FMode := '';
+  FHide := -1;
+  FBad := '';
+  FReads := '';
+  FCount := 0;
+  FMoveX := 0;
+  FPainted := 0;
+  FUpright := False;
+  FWraps := False;
+  for i := 0 to High(FSeen) do FSeen[i] := '';
+  for i := 0 to High(FC) do FC[i] := nil;
+end;
+
+function TControlListRowsApartTest.AddLabel(ALeft, ATop, AWidth, AHeight: Integer): TTyLabel;
+begin
+  Result := TTyLabel.Create(FList);
+  Result.AutoSize := False;
+  Result.Font.Size := 9;
+  Result.Caption := 'x';
+  Result.SetBounds(ALeft, ATop, AWidth, AHeight);
+  FList.AddControlToItem(Result);
+  Take(Result);
+end;
+
+function TControlListRowsApartTest.AddShape(ALeft, ATop, AWidth, AHeight: Integer): TShape;
+begin
+  Result := TShape.Create(FList);
+  Result.SetBounds(ALeft, ATop, AWidth, AHeight);
+  FList.AddControlToItem(Result);
+  Take(Result);
+end;
+
+procedure TControlListRowsApartTest.Take(AControl: TControl);
+begin
+  FC[FCount] := AControl;
+  Inc(FCount);
+end;
+
+procedure TControlListRowsApartTest.Fill(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+var
+  i: Integer;
+begin
+  if FHide >= 0 then FC[FHide].Visible := not Odd(Index);
+  if FMode = 'lines' then
+    for i := 0 to FCount - 1 do
+      if FC[i] is TTyLabel then
+        if (Index = 2) and (i = 0) then
+          TTyLabel(FC[i]).Caption := 'a'#10'b'#10'c'
+        else
+          TTyLabel(FC[i]).Caption := 'x';
+  if (FMode = 'lines and width') or (FMode = 'width and lines') then
+  begin
+    if FMode = 'width and lines' then FC[0].Width := 60 + Index;
+    if Index = 2 then
+      TTyLabel(FC[0]).Caption := 'a'#10'b'#10'c'
+    else
+      TTyLabel(FC[0]).Caption := 'x';
+    if FMode = 'lines and width' then FC[0].Width := 60 + Index;
+  end;
+  if FMode = 'font' then
+    if Index = 2 then TTyLabel(FC[0]).Font.Size := 30 else TTyLabel(FC[0]).Font.Size := 9;
+  if FMode = 'least width' then
+    if Index = 2 then FC[0].Constraints.MinWidth := 250 else FC[0].Constraints.MinWidth := 0;
+  if FMode = 'template' then
+    if FList.ItemControls.Width = 0 then Fail('the template has a size');
+  if FMode = 'bar' then
+    if Index = 1 then FC[0].Width := 20 else FC[0].Width := 60;
+  if FMode = 'place' then
+    if Index = 1 then FC[0].Left := 100 else FC[0].Left := 10;
+  if (FMode = 'once') and (Index = 0) and (FReads = '') then
+  begin
+    FC[0].Width := 33;
+    FC[1].Visible := False;
+    TTyLabel(FC[2]).Caption := 'set once';
+    FReads := 'done';
+  end;
+  if FMode = 'long' then
+    if Index = 1 then
+      TTyLabel(FC[0]).Caption := 'much longer than the other'
+    else
+      TTyLabel(FC[0]).Caption := 'x';
+  if FMode = 'beside' then
+    if Index = 1 then FC[0].Width := 20 else FC[0].Width := 200;
+  if (FMode = 'beside, and its top') or (FMode = 'below, and its left') then
+    FReads := FReads + Format('%dx%d;', [FC[1].Width, FC[1].Height]);
+  if FMode = 'beside, and its top' then
+  begin
+    if Index = 1 then FC[0].Width := 20 else FC[0].Width := 200;
+    FC[1].Top := 10 + Index;
+  end;
+  if FMode = 'below, and its left' then
+  begin
+    if Index = 1 then FC[0].Height := 20 else FC[0].Height := 60;
+    FC[1].Left := 10 + Index;
+  end;
+  if FMode = 'place down' then
+    if Index = 1 then FC[0].Top := 50 else FC[0].Top := 10;
+  if FMode = 'wanted' then TSelfSized(FC[0]).Wanted := 20 + 5 * Index;
+  if FMode = 'other side' then
+  begin
+    FC[0].Height := 20 + Index;
+    FC[1].Width := 20 + Index;
+  end;
+  if FMode = 'sizes' then
+    FC[0].SetBounds(FC[0].Left, FC[0].Top, 30 + 4 * Index, 20 + 2 * Index);
+  if (FMode = 'count') and (Index = 1) then FList.ItemCount := 2;
+  if FMode = 'reads the first' then
+    FReads := FReads + Format('%d,%d ', [FC[0].Left, FC[0].Height]);
+  if FMode = 'reads' then
+    FReads := FReads + Format('%d:%d ', [Index, FC[FCount - 1].Width]);
+end;
+
+procedure TControlListRowsApartTest.Note(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+var
+  i, w, h: Integer;
+  s: string;
+begin
+  Inc(FPainted);
+  s := '';
+  for i := 0 to FCount - 1 do
+    if FC[i].Visible then
+      s := s + Format('%d: %d,%d %dx%d  ', [i, FC[i].Left, FC[i].Top, FC[i].Width,
+        FC[i].Height])
+    else
+      s := s + Format('%d: hidden  ', [i]);
+  if FWraps and (FBad = '') then
+  begin
+    TTyLabel(FC[1]).MeasureCaption(FC[1].Font.PixelsPerInch, FC[1].Width, w, h);
+    if FC[1].Height <> h then
+      FBad := Format('row %d: %d high, the lines take %d', [Index, FC[1].Height, h]);
+  end;
+  if FUpright and (FC[0].Left >= FC[1].Left) and (FC[0].Top >= FC[1].Top) and (FBad = '') then
+    FBad := Format('row %d changed them: %s', [Index, s]);
+  if FSeen[Index] = '' then
+    FSeen[Index] := s
+  else if (FSeen[Index] <> s) and (FBad = '') then
+    FBad := Format('row %d was  %s now  %s', [Index, FSeen[Index], s]);
+end;
+
+{ Every row by itself from the last to the first, in another order, and all together: FBad says
+  which one came out in another way than before. }
+procedure TControlListRowsApartTest.PaintInManyOrders;
+const
+  COrder: array[0..7] of Integer = (0, 2, 0, 3, 1, 2, 5, 0);
+var
+  i: Integer;
+begin
+  PaintOnce(FList);
+  for i := 5 downto 0 do
+  begin
+    FList.UpdateItem(i);
+    PaintOnce(FList);
+  end;
+  for i in COrder do
+  begin
+    FList.UpdateItem(i);
+    PaintOnce(FList);
+  end;
+  FList.Invalidate;
+  PaintOnce(FList);
+  { and after the item had another size for a while }
+  FList.Width := 260;
+  FList.OnAfterDrawItem := nil;
+  PaintOnce(FList);
+  FList.OnAfterDrawItem := @Note;
+  FList.Width := 300;
+  FList.Invalidate;
+  PaintOnce(FList);
+end;
+
+function TControlListRowsApartTest.At(AIndex, AX: Integer): TControl;
+var
+  r: TRect;
+begin
+  r := FList.ItemRect(AIndex);
+  Result := FList.ItemControlAtPos(AIndex, r.Left + AX, r.Top + 5);
+end;
+
+procedure TControlListRowsApartTest.NoteMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+begin
+  FMoveX := X;
+end;
+
+{ Red when a row with a taller label moves or stretches what the rows painted after it show. A
+  label takes the height its text needs, and nothing gives that back: not a caption of one line,
+  not a smaller font. }
+procedure TControlListRowsApartTest.TestATallRowLeavesTheOthersAlone;
+const
+  CModes: array[0..3] of string = ('lines', 'font', 'lines and width', 'width and lines');
+  CWhere: array[0..4] of string = ('free', 'at the bottom', 'alTop', 'alBottom', 'both sides');
+var
+  m, k, auto: Integer;
+  lbl: TTyLabel;
+  what: string;
+begin
+  for auto := 0 to 1 do
+    for m := 0 to High(CModes) do
+      for k := 0 to High(CWhere) do
+      begin
+        NewList;
+        what := Format('%s, %s, auto-sized control %d: ', [CModes[m], CWhere[k], auto]);
+        lbl := AddLabel(4, 20, 100, 30);
+        case k of
+          1: lbl.Anchors := [akLeft, akBottom];
+          2: lbl.Align := alTop;
+          3: lbl.Align := alBottom;
+          4: lbl.Anchors := [akLeft, akTop, akBottom];
+        end;
+        if k in [2, 3] then
+        begin
+          AddLabel(0, 60, 100, 20).Align := lbl.Align;
+          AddShape(0, 0, 10, 10).Align := alClient;
+        end;
+        if auto = 1 then AddLabel(150, 0, 20, 20).AutoSize := True;
+        FMode := CModes[m];
+        PaintInManyOrders;
+        AssertEquals(what, '', FBad);
+        AssertTrue(what + 'setup: row 2 is another one', (k = 4) or (FSeen[2] <> FSeen[3]));
+        if (k = 0) and (auto = 0) and (m = 0) then
+          AssertEquals(what + 'as it was placed', '0: 4,20 100x30  ', FSeen[0]);
+        if (k = 1) and (auto = 0) and (m = 0) then
+          AssertEquals(what + 'as it was placed', '0: 4,20 100x30  ', FSeen[3]);
+      end;
+end;
+
+{ Red when a control some rows hide changes places with another: LCL orders aligned controls by
+  where they are at the moment. }
+procedure TControlListRowsApartTest.TestAlignedControlsKeepTheirOrder;
+var
+  a, n, h, i: Integer;
+  what: string;
+begin
+  for a := 0 to High(CSides) do
+    for n := 2 to 3 do
+      for h := 0 to n - 1 do
+      begin
+        NewList;
+        for i := 0 to n - 1 do
+          AddShape(20 + i * 30, 10 + i * 20, 30, 20).Align := CSides[a];
+        AddShape(0, 0, 10, 10).Align := alClient;
+        FHide := h;
+        what := Format('%s, %d controls, %d hides', [CSideNames[a], n, h]);
+        PaintInManyOrders;
+        AssertEquals(what, '', FBad);
+        { In the order they were put there, as on a panel. }
+        for i := 1 to n - 1 do
+        begin
+          FC[h].Visible := True;
+          if CSides[a] in [alLeft, alRight] then
+            AssertTrue(what + ': from left to right', FC[i - 1].Left < FC[i].Left)
+          else
+            AssertTrue(what + ': from top to bottom', FC[i - 1].Top < FC[i].Top);
+        end;
+      end;
+end;
+
+{ Red when the list lays the item out between two controls that code adds, and the second is
+  put beside the place the first was moved to instead of the one it was given. }
+procedure TControlListRowsApartTest.TestControlsAddedOneByOneComeInTheirOrder;
+var
+  a, way: Integer;
+  first, second: TShape;
+  what: string;
+begin
+  for a := 0 to High(CSides) do
+    for way := 0 to 4 do
+    begin
+      NewList;
+      what := Format('%s, way %d', [CSideNames[a], way]);
+      first := AddShape(150, 30, 50, 25);
+      first.Align := CSides[a];
+      case way of
+        1: FList.ItemHeight := 90;                     { the item gets another size }
+        2: begin
+             FList.ItemControls;                       { reading it moves nothing }
+             AssertEquals(what + ': where it was put', 150, first.Left);
+             AssertEquals(what + ': where it was put', 30, first.Top);
+           end;
+        3: begin FList.ItemHeight := 90; first.Width := 40; first.Height := 20; end;
+        4: begin first.Align := alNone; first.SetBounds(150, 30, 50, 25);
+             FList.ItemWidth := 280; first.Align := CSides[a]; end;
+      end;
+      second := TShape.Create(FList);
+      second.SetBounds(210, 60, 50, 25);
+      second.Align := CSides[a];
+      second.Parent := FList.ItemControls;
+      Take(second);
+      PaintOnce(FList);
+      if CSides[a] in [alLeft, alRight] then
+        AssertTrue(what + ': the first is on the left', first.Left < second.Left)
+      else
+        AssertTrue(what + ': the first is on top', first.Top < second.Top);
+    end;
+end;
+
+{ Red when controls that were given no place at all, or are hidden at rest, come in another order
+  than on a panel that shows them all. }
+procedure TControlListRowsApartTest.TestTheOrderIsThatOfAPanel;
+var
+  host: TPanel;
+  a, i, how, hidden: Integer;
+  onPanel: string;
+  c: TShape;
+
+  procedure Put(AParent: TWinControl);
+  var
+    k: Integer;
+  begin
+    for k := 0 to 2 do
+    begin
+      c := TShape.Create(FList);
+      c.Tag := k;
+      c.Parent := AParent;
+      if how = 1 then c.SetBounds(100 - 40 * k, 60 - 25 * k, 30, 20) else c.SetBounds(0, 0, 30, 20);
+      c.Align := CSides[a];
+    end;
+    if how = 2 then AParent.Controls[0].SetBounds(0, 0, 31, 21);
+  end;
+
+  { Row 0 shows one of them, row 1 the other two, and the last one all. }
+  procedure HideAtRest;
+  var
+    k: Integer;
+  begin
+    for k := 0 to 2 do
+    begin
+      Take(FList.ItemControls.Controls[k]);
+      FC[k].Visible := (hidden shr k) and 1 = 0;
+    end;
+    FList.ItemCount := 3;
+    FList.OnBeforeDrawItem := @ShowInParts;
+    FList.OnAfterDrawItem := @ReadTheOrder;
+  end;
+
+begin
+  for a := 0 to High(CSides) do
+    for how := 0 to 2 do
+      for hidden := 0 to 7 do
+      begin
+        NewList;
+        host := TPanel.Create(nil);
+        try
+          host.BevelOuter := bvNone;
+          host.SetBounds(0, 0, 300, 100);
+          Put(host);
+          host.ParentWindow := FForm.Handle;
+          host.HandleNeeded;
+          host.AdjustSize;
+          onPanel := OrderIn(host);
+        finally
+          host.Free;
+        end;
+        Put(FList.ItemControls);
+        HideAtRest;
+        AssertEquals('setup: three on the panel', 3, Length(onPanel));
+        for i := 1 to 3 do
+        begin
+          FReads := '';
+          FList.Invalidate;
+          PaintOnce(FList);
+          AssertEquals(Format('%s, way %d, hidden %d, painting %d', [CSideNames[a], how, hidden,
+            i]), onPanel, FReads);
+        end;
+      end;
+end;
+
+{ Red when an aligned control that code puts somewhere else stays in its old turn. }
+procedure TControlListRowsApartTest.TestCodeMayChangeTheOrder;
+begin
+  AddShape(10, 0, 30, 20).Align := alLeft;
+  AddShape(50, 0, 30, 20).Align := alLeft;
+  AddShape(90, 0, 30, 20).Align := alLeft;
+  PaintOnce(FList);
+  AssertEquals('setup', 60, FC[2].Left);
+  FC[2].Left := -1;
+  PaintOnce(FList);
+  AssertEquals('first now', 0, FC[2].Left);
+  AssertEquals('then the others', 30, FC[0].Left);
+  AssertEquals('as they were', 60, FC[1].Left);
+  FC[0].Align := alRight;
+  PaintOnce(FList);
+  AssertEquals('another side', 30, FC[1].Left);
+  { Taken out, and put in again before the others. }
+  FC[1].Parent := nil;
+  FCount := 1;
+  PaintOnce(FList);
+  FC[1].Left := -5;
+  FList.AddControlToItem(FC[1]);
+  PaintOnce(FList);
+  AssertEquals('it has a new turn', 0, FC[1].Left);
+  AssertEquals('and the other one is second', 30, FC[2].Left);
+end;
+
+{ Red when a handler that reads the size of the template after it hid a control keeps the list
+  from seeing that its rows differ: the hidden button could be clicked. }
+procedure TControlListRowsApartTest.TestAHandlerMayReadTheTemplate;
+var
+  b: TControl;
+begin
+  b := AddShape(60, 0, 50, 20);
+  FHide := 0;
+  FMode := 'template';
+  PaintOnce(FList);
+  AssertTrue('row 2 shows it', At(2, 65) = b);
+  AssertNull('row 3 hides it', At(3, 65));
+  AssertFalse('hidden there', FList.IsControlVisible(3, b));
+  PaintInManyOrders;
+  AssertEquals('the rows', '', FBad);
+end;
+
+{ Red when a bound a handler sets is lost on the row that gets the value the control had before,
+  or one it sets in one row only does not stay. }
+procedure TControlListRowsApartTest.TestWhatAHandlerSetsIsKept;
+var
+  i: Integer;
+begin
+  AddShape(10, 0, 60, 20);
+  FMode := 'bar';
+  PaintInManyOrders;
+  AssertEquals('a width per row', '', FBad);
+  AssertEquals('row 1', '0: 10,0 20x20  ', FSeen[1]);
+  AssertEquals('row 2', '0: 10,0 60x20  ', FSeen[2]);
+  NewList;
+  AddShape(10, 0, 60, 20);
+  FMode := 'place';
+  PaintInManyOrders;
+  AssertEquals('a place per row', '', FBad);
+  AssertEquals('row 1', '0: 100,0 60x20  ', FSeen[1]);
+  AssertEquals('row 2', '0: 10,0 60x20  ', FSeen[2]);
+  { Set in the first row of the first painting, and never again. }
+  NewList;
+  AddShape(10, 0, 60, 20);
+  AddShape(100, 0, 60, 20);
+  AddLabel(200, 0, 60, 30);
+  FMode := 'once';
+  PaintInManyOrders;
+  AssertEquals('once', '', FBad);
+  for i := 0 to 5 do
+    AssertEquals(Format('row %d', [i]), '0: 10,0 33x20  1: hidden  2: 200,0 60x30  ', FSeen[i]);
+  AssertEquals('the caption too', 'set once', TTyLabel(FC[2]).Caption);
+end;
+
+{ Red when a handler that measures by the item's controls finds the layout of whatever row was
+  painted last. The text is as wide as the image leaves it, and the odd rows hide the image. }
+procedure TControlListRowsApartTest.TestAHandlerReadsTheSameItemInEveryRow;
+var
+  all, one: string;
+  i: Integer;
+begin
+  AddShape(0, 0, 60, 20).Align := alLeft;
+  AddShape(60, 0, 100, 20).Align := alClient;
+  FHide := 0;
+  FMode := 'reads';
+  PaintOnce(FList);
+  all := FReads;
+  one := Copy(all, 3, Pos(' ', all) - 3);
+  for i := 1 to 5 do
+    AssertTrue(Format('row %d finds what row 0 did: %s', [i, all]),
+      Pos(IntToStr(i) + ':' + one + ' ', all) > 0);
+  FReads := '';
+  FList.UpdateItem(0);
+  PaintOnce(FList);
+  AssertEquals('painted again', '0:' + one + ' ', FReads);
+  { A new size after a row that hides the image. }
+  FList.Width := 280;
+  FList.Width := 300;
+  FReads := '';
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('after another size', all, FReads);
+end;
+
+{ Red when the height one row's text needed is scaled with the form and stays. }
+procedure TControlListRowsApartTest.TestATallRowIsNotScaledIntoTheItem;
+const
+  CHeld: array[0..3] of TAnchors = ([akLeft, akTop], [akLeft, akBottom],
+    [akLeft, akTop, akBottom], [akLeft, akTop, akRight, akBottom]);
+var
+  i, k, turn: Integer;
+  before: array[0..5] of string;
+begin
+  if FForm.Font.PixelsPerInch <> 96 then Ignore('needs a screen of 96 px per inch');
+  for k := 0 to High(CHeld) do
+  begin
+    NewList;
+    AddLabel(4, 20, 100, 30).Anchors := CHeld[k];
+    FMode := 'lines';
+    PaintOnce(FList);
+    FList.UpdateItem(2);
+    PaintOnce(FList);   { the tall row last }
+    AssertTrue('setup: it is higher', FC[0].Height > 30);
+    for i := 0 to 5 do before[i] := FSeen[i];
+    for turn := 1 to 2 do
+    begin
+      Rescale(96, 192);
+      for i := 0 to 5 do FSeen[i] := '';
+      FBad := '';
+      FList.ScrollPos := 0;
+      PaintOnce(FList);
+      AssertEquals(Format('200%%, anchors %d, turn %d', [k, turn]), '0: 8,40 200x60  ', FSeen[0]);
+      Rescale(192, 96);
+      for i := 0 to 5 do FSeen[i] := before[i];
+      FBad := '';
+      PaintOnce(FList);
+      AssertEquals(Format('and back, anchors %d, turn %d', [k, turn]), '', FBad);
+    end;
+  end;
+  { And one that row 2 makes wider than the item leaves it. }
+  NewList;
+  AddShape(4, 20, 100, 30).Anchors := [akLeft, akTop, akRight];
+  FMode := 'least width';
+  PaintOnce(FList);
+  FList.UpdateItem(2);
+  PaintOnce(FList);
+  AssertEquals('setup: row 2 is wider', '0: 4,20 250x30  ', FSeen[2]);
+  for turn := 1 to 2 do
+  begin
+    Rescale(96, 192);
+    FSeen[0] := '';
+    FList.ScrollPos := 0;
+    PaintOnce(FList);
+    AssertEquals(Format('200%%, wider, turn %d', [turn]), '0: 8,40 200x60  ', FSeen[0]);
+    Rescale(192, 96);
+    FSeen[0] := '';
+    PaintOnce(FList);
+    AssertEquals(Format('and back, wider, turn %d', [turn]), '0: 4,20 100x30  ', FSeen[0]);
+  end;
+end;
+
+{ Red when each question about a row that is not painted keeps a picture, or its places: asked
+  row after row, a long list ran out of what Windows gives a program. }
+procedure TControlListRowsApartTest.TestQuestionsKeepNothing;
+var
+  i: Integer;
+  used: PtrUInt;
+begin
+  AddShape(60, 0, 50, 20);
+  FHide := 0;
+  FList.ItemCount := 5000;
+  FList.Height := 300;
+  FList.OnAfterDrawItem := nil;
+  PaintOnce(FList);
+  for i := 0 to 99 do At(i, 65);
+  AssertTrue(Format('a screenful of pictures and one: %d', [FList.KeptRowCount]),
+    FList.KeptRowCount <= 5);
+  used := GetFPCHeapStatus.CurrHeapUsed;
+  for i := 100 to 3099 do
+    AssertEquals(Format('row %d', [i]), not Odd(i), FList.IsControlVisible(i, FC[0]));
+  AssertTrue('no more pictures', FList.KeptRowCount <= 5);
+  AssertTrue(Format('no more memory: %d bytes', [Int64(GetFPCHeapStatus.CurrHeapUsed) - used]),
+    Int64(GetFPCHeapStatus.CurrHeapUsed) - Int64(used) < 100000);
+end;
+
+{ Red when a move of the pointer reaches the button in the coordinates of another row. }
+procedure TControlListRowsApartTest.TestAMoveReachesTheButtonAtItsPlaceInTheRow;
+var
+  b: TTyControlListButton;
+  r: TRect;
+begin
+  AddShape(0, 0, 90, 20).Align := alLeft;
+  b := TTyControlListButton.Create(FList);
+  b.SetBounds(90, 0, 50, 20);
+  b.Align := alLeft;
+  b.OnMouseMove := @NoteMove;
+  FList.AddControlToItem(b);
+  Take(b);
+  FHide := 0;
+  PaintOnce(FList);
+  r := FList.ItemRect(1);
+  FList.MoveTo(r.Left + 5, r.Top + 5);
+  AssertEquals('row 1, where it is first', 5, FMoveX);
+  r := FList.ItemRect(2);
+  FList.MoveTo(r.Left + 95, r.Top + 5);
+  AssertEquals('row 2, behind the image', 5, FMoveX);
+end;
+
+{ Red when the answer for a row that has to be painted again is that of the row painted last. }
+procedure TControlListRowsApartTest.TestARowToBePaintedAgainAnswersForItself;
+var
+  i: Integer;
+begin
+  AddShape(60, 0, 50, 20);
+  FHide := 0;
+  PaintOnce(FList);
+  FList.UpdateItem(2);
+  FList.UpdateItem(3);
+  AssertTrue('row 2 shows it', FList.IsControlVisible(2, FC[0]));
+  AssertFalse('row 3 does not', FList.IsControlVisible(3, FC[0]));
+  FList.Invalidate;
+  for i := 0 to 5 do
+    AssertEquals(Format('row %d', [i]), not Odd(i), FList.IsControlVisible(i, FC[0]));
+end;
+
+{ Red when what OnAfterDrawItem sets is taken for a part of the row's layout and put back. }
+procedure TControlListRowsApartTest.TestWhatIsSetAfterARowIsKept;
+begin
+  AddShape(10, 0, 60, 20);
+  FList.OnAfterDrawItem := @SetAfter;
+  PaintOnce(FList);
+  AssertEquals('set by the last row', 45, FC[0].Width);
+  FList.OnAfterDrawItem := @Note;
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('and there in the first', '0: 10,0 45x20  ', FSeen[0]);
+end;
+
+{ Red when a label that wraps keeps the height of the width it had before the item changed. }
+procedure TControlListRowsApartTest.TestAWrappingLabelIsAsHighAsItsWidthMakesIt;
+var
+  lbl: TTyLabel;
+  wide: Integer;
+
+  procedure Check(const AWhat: string);
+  var
+    w, h: Integer;
+  begin
+    lbl.MeasureCaption(lbl.Font.PixelsPerInch, lbl.Width, w, h);
+    AssertEquals(AWhat, h, lbl.Height);
+  end;
+
+begin
+  lbl := AddLabel(10, 0, 260, 20);
+  lbl.Anchors := [akLeft, akTop, akRight];
+  lbl.WordWrap := True;
+  lbl.Caption := 'A caption that takes one line in a wide item and several in a narrow one';
+  lbl.AutoSize := True;
+  FList.Width := 600;
+  PaintOnce(FList);
+  Check('wide');
+  wide := lbl.Height;
+  FList.Width := 180;
+  PaintOnce(FList);
+  Check('narrow, at the first painting');
+  AssertTrue('which takes more lines', lbl.Height > wide);
+  FList.Width := 600;
+  PaintOnce(FList);
+  Check('wide again');
+end;
+
+{ Red when a layout that was made before the first painting decides the order: scaled, the places
+  of that layout are the ones LCL notes. }
+procedure TControlListRowsApartTest.TestScaledBeforeTheFirstPainting;
+var
+  a: Integer;
+  second: TShape;
+begin
+  if FForm.Font.PixelsPerInch <> 96 then Ignore('needs a screen of 96 px per inch');
+  for a := 0 to High(CSides) do
+  begin
+    NewList;
+    AddShape(150, 30, 50, 25).Align := CSides[a];
+    FList.ItemHeight := 90;
+    second := TShape.Create(FList);
+    second.SetBounds(210, 60, 50, 25);
+    second.Align := CSides[a];
+    second.Parent := FList.ItemControls;
+    Take(second);
+    FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 192, 0, 0);
+    PaintOnce(FList);
+    if CSides[a] in [alLeft, alRight] then
+    begin
+      AssertTrue(CSideNames[a] + ': the first is on the left', FC[0].Left < second.Left);
+      AssertEquals(CSideNames[a] + ': scaled', 100, FC[0].Width);
+    end
+    else
+    begin
+      AssertTrue(CSideNames[a] + ': the first is on top', FC[0].Top < second.Top);
+      AssertEquals(CSideNames[a] + ': scaled', 50, FC[0].Height);
+    end;
+    FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 192, 96, 0, 0);
+  end;
+end;
+
+{ Red when a form that is written after a tall row was painted keeps that row's height. }
+procedure TControlListRowsApartTest.TestATallRowIsNotWrittenIntoTheForm;
+var
+  k: Integer;
+begin
+  for k := 0 to 1 do
+  begin
+    NewList;
+    AddLabel(4, 20, 100, 30).Name := 'Tall';
+    { Made in the item of now, which has the height of the designed one. }
+    if k = 1 then FC[0].Anchors := [akLeft, akTop, akBottom];
+    FMode := 'lines';
+    PaintOnce(FList);
+    FList.UpdateItem(2);
+    PaintOnce(FList);
+    AssertTrue('setup: it is higher', FC[0].Height > 30);
+    AssertEquals(Format('as high as it was made, %d', [k]), '30', Written('Tall', 'Height'));
+  end;
+  { One that ends at another control is as wide as it is laid out. }
+  NewList;
+  AddShape(10, 0, 20, 20).Name := 'Upto';
+  AddShape(200, 0, 50, 20);
+  FC[0].AnchorSideRight.Control := FC[1];
+  FC[0].Anchors := [akLeft, akTop, akRight];
+  PaintOnce(FList);
+  AssertEquals('setup: up to the other one', 190, FC[0].Width);
+  AssertEquals('as wide as it is laid out', '190', Written('Upto', 'Width'));
+end;
+
+{ Red when a control the application hides for good, outside the rows, is taken for one the last
+  row hid: a handler that reads the item then finds it as if the control were there. }
+procedure TControlListRowsApartTest.TestAControlHiddenOutsideTheRows;
+begin
+  AddShape(0, 0, 60, 20).Align := alLeft;
+  AddShape(60, 0, 100, 20).Align := alClient;
+  FMode := 'reads';
+  PaintOnce(FList);
+  AssertEquals('setup: beside the image', '0:226 1:226 2:226 3:226 4:226 5:226 ', FReads);
+  FC[0].Visible := False;
+  FReads := '';
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('all of it now', '0:286 1:286 2:286 3:286 4:286 5:286 ', FReads);
+  FC[0].Visible := True;
+  FReads := '';
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('and back', '0:226 1:226 2:226 3:226 4:226 5:226 ', FReads);
+end;
+
+{ Red when the item changes its size while a row is painted and the row goes on in half the one
+  and half the other; or when a question asked right after is answered with the old size. }
+procedure TControlListRowsApartTest.TestTheItemMayChangeWhileARowIsPainted;
+var
+  before, after: Integer;
+begin
+  AddShape(200, 0, 50, 20).Anchors := [akTop, akRight];
+  AddShape(0, 30, 50, 20);
+  FHide := 1;
+  FList.ItemCount := 20;
+  before := FList.ItemControls.Width;
+  FMode := 'count';
+  PaintOnce(FList);
+  AssertEquals('setup: two rows are left', 2, FList.ItemCount);
+  AssertEquals('row 1 went on as it began', '0: 200,0 50x20  1: hidden  ', FSeen[1]);
+  after := FList.ItemRect(0).Right - FList.ItemRect(0).Left;
+  AssertTrue('setup: no scroll bar, a wider item', after > before);
+  FMode := '';
+  FSeen[0] := '';
+  AssertTrue('asked before the next painting', FList.IsControlVisible(0, FC[1]));
+  AssertEquals('painted for that at the new size',
+    Format('0: %d,0 50x20  1: 0,30 50x20  ', [after - before + 200]), FSeen[0]);
+end;
+
+procedure TControlListRowsApartTest.SetAfter(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  FC[0].Width := 40 + Index;
+end;
+
+{ Red when a control that is larger in one row changes places with its neighbour there, or a size
+  a row sets decides the order of controls that were given no place: LCL sorts by the far edge
+  the controls have at the moment, and by whatever changed last. }
+procedure TControlListRowsApartTest.TestAGrowingControlKeepsItsPlace;
+const
+  CAt: array[0..3] of TRect = ((Left: 10; Top: 10; Right: 40; Bottom: 30),
+    (Left: 10; Top: 60; Right: 40; Bottom: 80), (Left: 150; Top: 0; Right: 170; Bottom: 20),
+    (Left: 200; Top: 0; Right: 220; Bottom: 20));
+var
+  i: Integer;
+  l: TTyLabel;
+begin
+  { At the bottom, and row 2 of three lines in the upper one. }
+  for i := 0 to 1 do
+  begin
+    l := AddLabel(CAt[i].Left, CAt[i].Top, 30, 20);
+    l.Align := alBottom;
+  end;
+  FMode := 'lines';
+  FUpright := True;
+  PaintInManyOrders;
+  AssertEquals('alBottom', '', FBad);
+  AssertTrue('setup: it is higher than the other', FSeen[2] <> FSeen[3]);
+  { At the right, sized by their captions, and a long one in row 1. }
+  NewList;
+  for i := 2 to 3 do
+  begin
+    l := AddLabel(CAt[i].Left, CAt[i].Top, 20, 20);
+    l.AutoSize := True;
+    l.Align := alRight;
+  end;
+  FMode := 'long';
+  FUpright := True;
+  PaintInManyOrders;
+  AssertEquals('alRight', '', FBad);
+  AssertTrue('setup: it is wider than the other', FSeen[1] <> FSeen[3]);
+  { Never placed, and the width of the first one is the row's. }
+  for i := 0 to High(CSides) do
+  begin
+    NewList;
+    AddShape(0, 0, 30, 20).Align := CSides[i];
+    AddShape(0, 0, 30, 20).Align := CSides[i];
+    FMode := 'sizes';
+    PaintInManyOrders;
+    AssertEquals(CSideNames[i], '', FBad);
+  end;
+end;
+
+{ Red when a control that is added to a list that is on screen does not come where it would on a
+  panel that is: beside the others as they stand then. }
+procedure TControlListRowsApartTest.TestAControlAddedLater;
+var
+  host: TPanel;
+  a: Integer;
+  c: array[0..1] of TShape;
+
+  function Order: string;
+  begin
+    if CSides[a] in [alLeft, alRight] then
+      Result := BoolToStr(c[0].Left < c[1].Left, 'first, second', 'second, first')
+    else
+      Result := BoolToStr(c[0].Top < c[1].Top, 'first, second', 'second, first');
+  end;
+
+  procedure Put(AParent: TWinControl; AIndex: Integer);
+  begin
+    c[AIndex] := TShape.Create(FList);
+    c[AIndex].SetBounds(100 + 60 * AIndex, 20 + 30 * AIndex, 50, 25);
+    c[AIndex].Align := CSides[a];
+    c[AIndex].Parent := AParent;
+  end;
+
+var
+  onPanel: string;
+begin
+  for a := 0 to High(CSides) do
+  begin
+    NewList;
+    FList.OnBeforeDrawItem := nil;
+    FList.OnAfterDrawItem := nil;
+    host := TPanel.Create(nil);
+    try
+      host.BevelOuter := bvNone;
+      host.SetBounds(0, 0, 286, 100);
+      host.ParentWindow := FForm.Handle;
+      host.HandleNeeded;
+      Put(host, 0);
+      host.AdjustSize;
+      Put(host, 1);
+      host.AdjustSize;
+      onPanel := Order;
+    finally
+      host.Free;
+    end;
+    Put(FList.ItemControls, 0);
+    PaintOnce(FList);
+    Put(FList.ItemControls, 1);
+    PaintOnce(FList);
+    AssertEquals(CSideNames[a], onPanel, Order);
+  end;
+end;
+
+{ Red when a row sets the height of a control that is stretched over the item, and the item has
+  another width than when the control was made: it would get the width of then. }
+procedure TControlListRowsApartTest.TestBoundsSetInAnItemOfAnotherSize;
+var
+  right, across: Integer;
+
+  procedure Check(const AWhat, AWide, AHigh: string);
+  begin
+    FList.Invalidate;
+    FSeen[3] := '';
+    PaintOnce(FList);
+    AssertEquals(AWhat, AWide + AHigh, FSeen[3]);
+  end;
+
+begin
+  AddShape(10, 0, 200, 20).Anchors := [akLeft, akTop, akRight];
+  AddShape(230, 10, 20, 50).Anchors := [akLeft, akTop, akBottom];
+  FMode := 'other side';
+  FList.ItemCount := 20;   { a scroll bar at every height below }
+  Check('as made', '0: 10,0 200x23  ', '1: 230,10 23x50  ');
+  FList.Width := 260;
+  FList.ItemHeight := 80;
+  Check('narrower and lower', '0: 10,0 160x23  ', '1: 230,10 23x30  ');
+  Check('painted again', '0: 10,0 160x23  ', '1: 230,10 23x30  ');
+  FList.Width := 340;
+  FList.ItemHeight := 95;
+  Check('wider and higher', '0: 10,0 240x23  ', '1: 230,10 23x45  ');
+  FList.Width := 300;
+  FList.ItemHeight := 100;
+  Check('as at first', '0: 10,0 200x23  ', '1: 230,10 23x50  ');
+  { Made in an item of one size, scaled in one of another, and moved by code after that. }
+  if FForm.Font.PixelsPerInch <> 96 then Exit;
+  NewList;
+  FList.ItemCount := 20;
+  AddShape(10, 0, 200, 20).Anchors := [akLeft, akTop, akRight];
+  AddShape(230, 10, 20, 50).Anchors := [akLeft, akTop, akBottom];
+  right := FC[0].Parent.Width - 210;
+  PaintOnce(FList);
+  FList.Width := 340;
+  FList.ItemHeight := 120;
+  PaintOnce(FList);
+  Rescale(96, 144);
+  FC[0].Top := 6;
+  FC[1].Left := 330;
+  FSeen[1] := '';
+  PaintOnce(FList);
+  across := FList.ItemRect(0).Right - FList.ItemRect(0).Left;
+  Rescale(144, 96);
+  AssertEquals('moved after the form was scaled', Format('0: 15,6 %dx30  1: 330,15 30x105  ',
+    [across - 15 - right * 3 div 2]), FSeen[1]);
+end;
+
+{ Red when an auto-sized control gets the size of another row because nothing asked for a layout:
+  each row that has one is laid out. }
+procedure TControlListRowsApartTest.TestAControlThatSizesItselfAndTellsNobody;
+var
+  c: TSelfSized;
+begin
+  c := TSelfSized.Create(FList);
+  c.Wanted := 20;
+  c.SetBounds(10, 0, 20, 20);
+  c.AutoSize := True;
+  FList.AddControlToItem(c);
+  Take(c);
+  FMode := 'wanted';
+  PaintInManyOrders;
+  AssertEquals('row 1', '0: 10,0 25x20  ', FSeen[1]);
+  AssertEquals('row 4', '0: 10,0 40x20  ', FSeen[4]);
+  AssertEquals('in any order', '', FBad);
+end;
+
+{ Red when a label that wraps gets its new width in a row and keeps the height of the old one:
+  the width is known only when the item has been laid out. }
+procedure TControlListRowsApartTest.TestAWrappingLabelBesideAnImageOfTheRowsWidth;
+var
+  img: TShape;
+  lbl: TTyLabel;
+begin
+  img := AddShape(0, 0, 200, 20);
+  lbl := AddLabel(200, 0, 80, 20);
+  lbl.AnchorSideLeft.Control := img;
+  lbl.AnchorSideLeft.Side := asrBottom;
+  lbl.Anchors := [akLeft, akTop, akRight];
+  lbl.WordWrap := True;
+  lbl.Caption := 'some words that take one line or several';
+  lbl.AutoSize := True;
+  FMode := 'beside';
+  FWraps := True;
+  PaintInManyOrders;
+  AssertEquals('as high as the lines, in any order', '', FBad);
+  AssertTrue('setup: another width in row 1', FSeen[1] <> FSeen[2]);
+end;
+
+{ Red when a question paints a row that is on screen, or that the next painting paints again. }
+procedure TControlListRowsApartTest.TestQuestionsUseWhatIsThere;
+var
+  i, asked: Integer;
+begin
+  AddShape(60, 0, 50, 15);
+  FHide := 0;
+  FList.ItemHeight := 20;
+  FList.ItemCount := 100;
+  PaintOnce(FList);
+  { Again: that rows differ is known since row 1. }
+  FList.Invalidate;
+  FPainted := 0;
+  PaintOnce(FList);
+  AssertTrue('setup: many rows on screen', FPainted > 25);
+  FPainted := 0;
+  AssertTrue('one far away', FList.IsControlVisible(90, FC[0]));
+  AssertEquals('is painted for that', 1, FPainted);
+  for i := 0 to 25 do FList.IsControlVisible(i, FC[0]);
+  AssertEquals('those on screen are not', 1, FPainted);
+  { Everything is to be painted again, and some rows are asked for before that. }
+  FList.Invalidate;
+  FPainted := 0;
+  for i := 0 to 9 do FList.IsControlVisible(i, FC[0]);
+  asked := FPainted;
+  AssertEquals('ten for ten questions', 10, asked);
+  PaintOnce(FList);
+  FList.Invalidate;
+  i := FPainted;
+  FPainted := 0;
+  PaintOnce(FList);
+  AssertEquals('and the painting did the others only', FPainted, i);
+end;
+
+{ Red when the first row that is painted after the item changed its size hides what the last one
+  before hid, and is taken to be laid out for that already. }
+procedure TControlListRowsApartTest.TestTheFirstRowAfterAnotherSize;
+begin
+  AddShape(0, 0, 60, 20).Align := alLeft;
+  AddShape(60, 0, 100, 20).Align := alClient;
+  FHide := 0;
+  PaintOnce(FList);
+  AssertEquals('setup: row 5 was the last one', '0: hidden  1: 0,0 286x100  ', FSeen[5]);
+  FList.Width := 280;
+  FSeen[1] := '';
+  AssertFalse('hidden in row 1 as well', FList.IsControlVisible(1, FC[0]));
+  AssertEquals('and the other one has its room', '0: hidden  1: 0,0 266x100  ', FSeen[1]);
+end;
+
+procedure TControlListRowsApartTest.Rescale(AFrom, ATo: Integer);
+begin
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, AFrom, ATo, 0, 0);
+end;
+
+function TControlListRowsApartTest.WrittenText: string;
+var
+  bin: TMemoryStream;
+  txt: TStringStream;
+begin
+  bin := TMemoryStream.Create;
+  txt := TStringStream.Create('');
+  try
+    { The controls belong to the list here, so it is the one that is written. }
+    bin.WriteComponent(FList);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    Result := txt.DataString;
+  finally
+    txt.Free;
+    bin.Free;
+  end;
+end;
+
+function TControlListRowsApartTest.Written(const AName, AProp: string): string;
+var
+  s: string;
+  p: Integer;
+begin
+  s := WrittenText;
+  p := Pos('object ' + AName + ':', s);
+  AssertTrue(AName + ' is written', p > 0);
+  Delete(s, 1, p);
+  p := Pos(' ' + AProp + ' = ', s);
+  AssertTrue(AProp + ' is written', p > 0);
+  Delete(s, 1, p + Length(AProp) + 3);
+  Result := Copy(s, 1, Pos(LineEnding, s) - 1);
+end;
+
+procedure TControlListRowsApartTest.FillTwins(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+var
+  i: Integer;
+begin
+  FC[0].Visible := Odd(Index);
+  for i := 0 to 1 do
+  begin
+    if FTwinSets = 'Left' then FC[i].Left := 30 + Index;
+    if FTwinSets = 'Top' then FC[i].Top := 10 + Index;
+    if FTwinSets = 'Width' then FC[i].Width := 30 + Index;
+    if FTwinSets = 'Height' then FC[i].Height := 20 + Index;
+  end;
+end;
+
+procedure TControlListRowsApartTest.NoteTwins(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+
+  function Where(AControl: TControl): string;
+  begin
+    with AControl do Result := Format('%d,%d %dx%d', [Left, Top, Width, Height]);
+  end;
+
+begin
+  if FC[0].Visible and (FBad = '') and (Where(FC[0]) <> Where(FC[1])) then
+    FBad := Format('row %d: %s, and the one that always shows %s', [Index, Where(FC[0]),
+      Where(FC[1])]);
+end;
+
+const
+  CHorz: array[0..2] of TAnchors = ([akLeft], [akRight], [akLeft, akRight]);
+  CVert: array[0..2] of TAnchors = ([akTop], [akBottom], [akTop, akBottom]);
+  CHorzNames: array[0..2] of string = ('left', 'right', 'left and right');
+  CVertNames: array[0..2] of string = ('top', 'bottom', 'top and bottom');
+
+{ Red when a control that is hidden at rest keeps the place it had in an item of another size: a
+  handler that sets one of its bounds leaves the others to where the item at rest has them. }
+procedure TControlListRowsApartTest.TestAHiddenControlFollowsTheItem;
+const
+  CSets: array[0..4] of string = ('nothing', 'Left', 'Top', 'Width', 'Height');
+var
+  h, v, k, auto: Integer;
+  what: string;
+
+  procedure Check(const AStep: string);
+  begin
+    FList.Invalidate;
+    PaintOnce(FList);
+    AssertEquals(what + AStep, '', FBad);
+  end;
+
+begin
+  for auto := 0 to 1 do
+    for h := 0 to 2 do
+      for v := 0 to 2 do
+        for k := 0 to High(CSets) do
+        begin
+          if (auto = 1) and (k > 2) then Continue;   { it has its size from its caption }
+          NewList;
+          FList.ItemCount := 2;
+          FList.OnBeforeDrawItem := @FillTwins;
+          FList.OnAfterDrawItem := @NoteTwins;
+          if auto = 1 then
+          begin
+            AddLabel(200, 10, 40, 20).AutoSize := True;
+            AddLabel(200, 10, 40, 20).AutoSize := True;
+          end
+          else
+          begin
+            AddShape(200, 10, 40, 20);
+            AddShape(200, 10, 40, 20);
+          end;
+          FC[0].Anchors := CHorz[h] + CVert[v];
+          FC[1].Anchors := CHorz[h] + CVert[v];
+          FC[0].Visible := False;
+          FTwinSets := CSets[k];
+          what := Format('%s, %s, auto-sized %d, %s is set, ', [CHorzNames[h], CVertNames[v], auto,
+            CSets[k]]);
+          Check('as made');
+          FList.Width := 400;
+          Check('wider');
+          if (h = 1) and (k in [0, 2]) and (auto = 0) then
+            AssertEquals(what + 'at the right edge', 300, FC[0].Left);
+          FList.Width := 500;
+          Check('wider still');
+          FList.Width := 270;
+          Check('narrower');
+          FList.ItemHeight := 130;
+          Check('higher');
+          FList.ItemHeight := 80;
+          Check('lower');
+        end;
+end;
+
+{ Red when a control that is hidden while the form is scaled comes out in another place than one
+  that shows, or drifts a little further with every change of the scale. }
+procedure TControlListRowsApartTest.TestAHiddenControlIsScaledLikeOneThatShows;
+var
+  h, v, early, i: Integer;
+  what: string;
+
+  procedure Check(const AStep: string);
+  begin
+    FList.Invalidate;
+    PaintOnce(FList);
+    AssertEquals(what + AStep, '', FBad);
+  end;
+
+begin
+  if FForm.Font.PixelsPerInch <> 96 then Ignore('needs a screen of 96 px per inch');
+  for early := 0 to 1 do
+    for h := 0 to 2 do
+      for v := 0 to 2 do
+      begin
+        NewList;
+        FList.ItemCount := 2;
+        FList.OnBeforeDrawItem := @FillTwins;
+        FList.OnAfterDrawItem := @NoteTwins;
+        AddShape(200, 10, 40, 20).Name := 'Hidden';
+        AddShape(200, 10, 40, 20).Name := 'Shown';
+        FC[0].Anchors := CHorz[h] + CVert[v];
+        FC[1].Anchors := CHorz[h] + CVert[v];
+        FC[0].Visible := False;
+        what := Format('%s, %s, painted before %d, ', [CHorzNames[h], CVertNames[v], 1 - early]);
+        if early = 0 then Check('100%');
+        for i := 1 to 2 do
+        begin
+          Rescale(96, 144);
+          Check('150%');
+          AssertEquals(what + 'as large as it should be', 60, FC[0].Width);
+          Rescale(144, 96);
+          Check('back at 100%');
+          AssertEquals(what + 'where it was', 200, FC[0].Left);
+          AssertEquals(what + 'where it was', 10, FC[0].Top);
+        end;
+        FList.Width := 400;
+        Check('wider');
+        FList.Width := 300;
+        FList.OnBeforeDrawItem := nil;
+        AssertEquals(what + 'written', Written('Shown', 'Left'), Written('Hidden', 'Left'));
+        AssertEquals(what + 'written', Written('Shown', 'Width'), Written('Hidden', 'Width'));
+        AssertEquals(what + 'written', Written('Shown', 'Top'), Written('Hidden', 'Top'));
+        AssertEquals(what + 'written', Written('Shown', 'Height'), Written('Hidden', 'Height'));
+      end;
+end;
+
+procedure TControlListRowsApartTest.FillInTurn(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+var
+  i: Integer;
+begin
+  for i := 0 to FCount - 1 do FC[i].Visible := i <> Index;
+end;
+
+procedure TControlListRowsApartTest.ShowInParts(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+var
+  i: Integer;
+begin
+  for i := 0 to FCount - 1 do
+    FC[i].Visible := (Index = FList.ItemCount - 1) or ((Index = 0) = (i = 1));
+end;
+
+procedure TControlListRowsApartTest.ShowAll(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+var
+  i: Integer;
+begin
+  for i := 0 to FCount - 1 do FC[i].Visible := True;
+end;
+
+function TControlListRowsApartTest.OrderIn(AParent: TWinControl): string;
+var
+  p, i: Integer;
+  c: TControl;
+begin
+  Result := '';
+  for p := 0 to 400 do
+    for i := 0 to AParent.ControlCount - 1 do
+    begin
+      c := AParent.Controls[i];
+      if ((c.Align in [alLeft, alRight]) and (c.Left = p))
+        or ((c.Align in [alTop, alBottom]) and (c.Top = p)) then
+        Result := Result + IntToStr(c.Tag);
+    end;
+end;
+
+procedure TControlListRowsApartTest.ReadTheOrder(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  if Index = FList.ItemCount - 1 then FReads := OrderIn(FC[0].Parent);
+end;
+
+procedure TControlListRowsApartTest.NoteTheTurns(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+var
+  i, p, last: Integer;
+  s: string;
+  wrong: Boolean;
+begin
+  last := Low(Integer);
+  wrong := False;
+  s := '';
+  for i := 0 to FCount - 1 do
+    if FC[i].Visible then
+    begin
+      if FC[i].Align in [alLeft, alRight] then p := FC[i].Left else p := FC[i].Top;
+      if p <= last then wrong := True;
+      last := p;
+      s := s + Format('%d at %d ', [i, p]);
+    end;
+  if wrong and (FBad = '') then FBad := Format('row %d: %s', [Index, s]);
+end;
+
+{ Red when the order of aligned controls is the one in which the rows happen to show them, and
+  not the one they were put in: two are hidden at rest, and the first row shows the second. }
+procedure TControlListRowsApartTest.TestAHiddenControlHasItsTurn;
+var
+  a, way, i: Integer;
+  where: string;
+begin
+  for a := 0 to High(CSides) do
+    for way := 0 to 3 do
+    begin
+      if (way = 2) and (FForm.Font.PixelsPerInch <> 96) then Continue;
+      NewList;
+      FList.OnBeforeDrawItem := @FillInTurn;
+      FList.OnAfterDrawItem := @NoteTheTurns;
+      if way = 1 then PaintOnce(FList);   { they are added to a list that is on screen }
+      for i := 0 to 2 do
+      begin
+        AddShape(10 + 40 * i, 5 + 25 * i, 30, 20).Visible := i = 2;
+        FC[i].Align := CSides[a];
+      end;
+      case way of
+        2: Rescale(96, 144);
+        3: FList.ItemHeight := 110;   { laid out once before the first painting }
+      end;
+      PaintOnce(FList);
+      AssertEquals(Format('%s, way %d', [CSideNames[a], way]), '', FBad);
+      FList.Width := 400;
+      FList.Invalidate;
+      PaintOnce(FList);
+      AssertEquals(Format('%s, way %d, wider', [CSideNames[a], way]), '', FBad);
+      if way = 2 then Rescale(144, 96);
+      { In the form file each has a place of its own, as in the designer. }
+      FList.OnBeforeDrawItem := nil;
+      for i := 0 to 2 do FC[i].Name := 'Side' + IntToStr(i);
+      if CSides[a] in [alLeft, alRight] then where := 'Left' else where := 'Top';
+      for i := 1 to 2 do
+        AssertTrue(Format('%s, way %d, number %d in the form file', [CSideNames[a], way, i]),
+          StrToInt(Written('Side' + IntToStr(i - 1), where))
+          < StrToInt(Written('Side' + IntToStr(i), where)));
+    end;
+end;
+
+{ Red when a control that is added to a list on screen, and hidden, or beside hidden ones, gets
+  another turn than one that shows beside others that show. The first and the last of four are on
+  screen, the two between them are hidden; the new ones come before the first, between those that
+  show, or behind the last. }
+procedure TControlListRowsApartTest.TestAControlAddedLaterHasItsTurnHiddenOrNot;
+const
+  CAt: array[0..2] of Integer = (-20, 20, 40);
+  COld = 4;
+var
+  a, where, hidden, i, k, first: Integer;
+  c: TShape;
+  order: array[0..COld + 1] of TControl;
+begin
+  for a := 0 to High(CSides) do
+    for where := 0 to High(CAt) do
+      for hidden := 0 to 3 do
+      begin
+        NewList;
+        FList.ItemHeight := 200;
+        FList.ItemCount := 2;
+        FList.OnBeforeDrawItem := nil;
+        FList.OnAfterDrawItem := nil;
+        for i := 0 to COld - 1 do
+        begin
+          AddShape(10 + 40 * i, 5 + 40 * i, 30, 30).Visible := i in [0, COld - 1];
+          FC[i].Align := CSides[a];
+        end;
+        PaintOnce(FList);
+        { The two that show stand beside each other now, 30 apart. }
+        for i := 0 to 1 do
+        begin
+          c := TShape.Create(FList);
+          k := CAt[where] + 5 * i;
+          if CSides[a] = alRight then Inc(k, FC[0].Left);
+          if CSides[a] = alBottom then Inc(k, FC[0].Top);
+          c.SetBounds(k, k, 30, 30);
+          c.Align := CSides[a];
+          c.Visible := (hidden shr i) and 1 = 0;
+          FList.AddControlToItem(c);
+          Take(c);
+        end;
+        FList.OnBeforeDrawItem := @ShowAll;
+        FList.OnAfterDrawItem := @NoteTheTurns;
+        { In the order they have to stand in, for NoteTheTurns. The hidden ones keep their places
+          between their neighbours, on the far side of new ones there. }
+        for i := 0 to COld + 1 do order[i] := FC[i];
+        first := COld;
+        case where of
+          0: first := 0;
+          1: if CSides[a] in [alRight, alBottom] then first := COld - 1 else first := 1;
+        end;
+        FC[first] := order[COld];
+        FC[first + 1] := order[COld + 1];
+        for i := first to COld - 1 do FC[i + 2] := order[i];
+        FList.Invalidate;
+        PaintOnce(FList);
+        AssertEquals(Format('%s, new ones at %d, hidden: %d', [CSideNames[a], CAt[where], hidden]),
+          '', FBad);
+        FList.Width := 400;
+        FList.Invalidate;
+        PaintOnce(FList);
+        AssertEquals(Format('%s, new ones at %d, hidden: %d, wider', [CSideNames[a], CAt[where],
+          hidden]), '', FBad);
+      end;
+end;
+
+{ Red when a control that is added after the item was laid out, but not painted yet, comes behind
+  a hidden one that was put behind it. }
+procedure TControlListRowsApartTest.TestAControlAddedBeforeTheFirstPainting;
+var
+  a, hidden: Integer;
+  c: TControl;
+begin
+  for a := 0 to High(CSides) do
+    for hidden := 0 to 1 do
+    begin
+      NewList;
+      AddShape(60, 30, 30, 20).Align := CSides[a];
+      AddShape(110, 55, 30, 20).Align := CSides[a];
+      if CSides[a] in [alTop, alLeft] then c := FC[0] else c := FC[1];
+      c.Visible := False;
+      FList.ItemHeight := 110;
+      { Before the two, or behind them where the first is the one at the end. }
+      if CSides[a] in [alTop, alLeft] then
+      begin
+        AddShape(10, 5, 30, 20).Align := CSides[a];
+        FC[2].Visible := hidden = 0;
+        c := FC[2];
+        FC[2] := FC[1];
+        FC[1] := FC[0];
+        FC[0] := c;
+      end
+      else
+      begin
+        AddShape(160, 80, 30, 20).Align := CSides[a];
+        FC[2].Visible := hidden = 0;
+      end;
+      FList.OnBeforeDrawItem := @ShowAll;
+      FList.OnAfterDrawItem := @NoteTheTurns;
+      PaintOnce(FList);
+      AssertEquals(Format('%s, hidden %d', [CSideNames[a], hidden]), '', FBad);
+    end;
+end;
+
+procedure TControlListRowsApartTest.MakeAndFillInTurn(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+var
+  i: Integer;
+begin
+  if FCount = 0 then
+    for i := 0 to 2 do AddShape(10 + 40 * i, 0, 30, 20).Align := alLeft;
+  FillInTurn(Sender, ACanvas, Index, ARect, AState);
+end;
+
+{ Red when the handler makes the controls in the first row it is called for, and they come in the
+  order in which the rows show them. }
+procedure TControlListRowsApartTest.TestControlsMadeByTheFirstRow;
+begin
+  FList.OnBeforeDrawItem := @MakeAndFillInTurn;
+  FList.OnAfterDrawItem := @NoteTheTurns;
+  PaintOnce(FList);
+  AssertEquals('setup: three were made', 3, FCount);
+  AssertEquals('as they were put', '', FBad);
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('painted again', '', FBad);
+end;
+
+{ Red when a handler that makes a hidden control as wide as it is high, or puts another one
+  behind it, finds the place it had in an item of another size or none at all. }
+procedure TControlListRowsApartTest.TestAHandlerReadsAHiddenControl;
+begin
+  AddShape(50, 0, 30, 20).Visible := False;
+  FC[0].Align := alLeft;
+  AddShape(0, 0, 40, 20).Align := alLeft;
+  FMode := 'reads the first';
+  FList.ItemCount := 3;
+  PaintOnce(FList);
+  AssertEquals('behind the one that shows', '40,100 40,100 40,100 ', FReads);
+  FList.ItemHeight := 60;
+  FReads := '';
+  PaintOnce(FList);
+  AssertEquals('in a lower item', '40,60 40,60 40,60 ', FReads);
+end;
+
+{ Red when a control that is taken out and put in again is taken for the one it was: its size, or
+  whether it shows. The memory of a freed one is what the next one gets, and the list knew its
+  controls by their address. }
+procedure TControlListRowsApartTest.TestAControlPutInAgainIsANewOne;
+var
+  tall: Integer;
+begin
+  { Row 2 has three lines, and it is the last one. }
+  AddLabel(10, 10, 60, 20);
+  FMode := 'lines';
+  FList.ItemCount := 3;
+  PaintOnce(FList);
+  tall := FC[0].Height;
+  AssertTrue('setup: the lines need more than it was given', tall > 20);
+  FMode := '';
+  TTyLabel(FC[0]).Caption := 'x';
+  FC[0].Parent := nil;
+  FC[0].SetBounds(10, 10, 60, tall);
+  FList.AddControlToItem(FC[0]);
+  FSeen[0] := '';
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('as high as it was made this time', Format('0: 10,10 60x%d  ', [tall]), FSeen[0]);
+  { Hidden at rest, and the last row shows it. }
+  NewList;
+  FList.OnBeforeDrawItem := @ShowAll;
+  AddShape(10, 0, 30, 20).Visible := False;
+  FC[0].Align := alLeft;
+  PaintOnce(FList);
+  FC[0].Parent := nil;
+  FC[0].SetBounds(10, 0, 50, 20);
+  FList.AddControlToItem(FC[0]);
+  AddShape(60, 0, 20, 20).Align := alLeft;
+  FList.OnAfterDrawItem := @NoteTheTurns;
+  PaintOnce(FList);
+  AssertEquals('the first one is the first', '', FBad);
+end;
+
+{ Red when a control that code sends to the other side keeps the turn it had: it stands where it
+  is put, as on a panel. }
+procedure TControlListRowsApartTest.TestAControlSentToTheOtherSide;
+var
+  a, painted: Integer;
+const
+  COther: array[0..3] of TAlign = (alBottom, alTop, alRight, alLeft);
+begin
+  for a := 0 to High(CSides) do
+    for painted := 0 to 1 do
+    begin
+      NewList;
+      { It is the first of all, and the last from the other side. }
+      case CSides[a] of
+        alTop, alLeft:
+        begin
+          AddShape(0, 0, 30, 20).Align := CSides[a];
+          AddShape(200, 50, 30, 20).Align := COther[a];
+          AddShape(240, 75, 30, 20).Align := COther[a];
+        end;
+      else
+        begin
+          AddShape(240, 75, 30, 20).Align := CSides[a];
+          AddShape(0, 0, 30, 20).Align := COther[a];
+          AddShape(40, 25, 30, 20).Align := COther[a];
+        end;
+      end;
+      if painted = 1 then
+        PaintOnce(FList)
+      else
+        FList.ItemHeight := 90;
+      FC[0].Align := COther[a];
+      PaintOnce(FList);
+      if CSides[a] = alLeft then
+        AssertTrue(Format('painted before %d: %d, %d, %d', [painted, FC[0].Left, FC[1].Left,
+          FC[2].Left]), (FC[0].Left < FC[1].Left) and (FC[1].Left < FC[2].Left))
+      else if CSides[a] = alRight then
+        AssertTrue(Format('painted before %d: %d, %d, %d', [painted, FC[1].Left, FC[2].Left,
+          FC[0].Left]), (FC[1].Left < FC[2].Left) and (FC[2].Left < FC[0].Left))
+      else if CSides[a] = alTop then
+        AssertTrue(Format('painted before %d: %d, %d, %d', [painted, FC[0].Top, FC[1].Top,
+          FC[2].Top]), (FC[0].Top < FC[1].Top) and (FC[1].Top < FC[2].Top))
+      else
+        AssertTrue(Format('painted before %d: %d, %d, %d', [painted, FC[1].Top, FC[2].Top,
+          FC[0].Top]), (FC[1].Top < FC[2].Top) and (FC[2].Top < FC[0].Top));
+    end;
+end;
+
+procedure TControlListRowsApartTest.EnableAndAsk(Sender: TObject; AIndex: Integer;
+  var AEnabled: Boolean);
+begin
+  Inc(FDepth);
+  FDeepest := Math.Max(FDeepest, FDepth);
+  if (FAsks = 2) and (AIndex <> 5) then FList.IsItemEnabled(5);
+  if FDepth < 20 then
+    if FAsks = 1 then
+      At(AIndex, 65)
+    else
+      FList.IsControlVisible(AIndex, FC[0]);
+  Dec(FDepth);
+end;
+
+{ Red when an OnEnableItem that asks which controls its row shows is asked in its turn for that,
+  without end: what a row shows may depend on whether it is enabled. }
+procedure TControlListRowsApartTest.TestAnEnableHandlerMayAskAboutItsRow;
+var
+  i, q: Integer;
+begin
+  for q := 0 to 2 do   { 2: whether another row is enabled, and then as 0 }
+  begin
+    NewList;
+    FAsks := q;
+    AddShape(60, 0, 50, 20);
+    FHide := 0;
+    PaintOnce(FList);
+    FDeepest := 0;
+    FList.OnEnableItem := @EnableAndAsk;
+    FList.Invalidate;
+    AssertFalse('hidden in row 1', FList.IsControlVisible(1, FC[0]));
+    AssertTrue('shown in row 2', At(2, 65) = FC[0]);
+    AssertEquals(Format('question %d', [q]), 1 + q div 2, FDeepest);
+    PaintOnce(FList);
+    AssertEquals(Format('question %d while painting', [q]), 1 + q div 2, FDeepest);
+    for i := 0 to 5 do
+      AssertEquals(Format('row %d', [i]), not Odd(i), FList.IsControlVisible(i, FC[0]));
+  end;
+end;
+
+{ Red when a label that has grown for its text and is moved by code just before the item changes
+  its size stays behind: the place was then taken for one in the item of the new size. }
+procedure TControlListRowsApartTest.TestMovedJustBeforeTheItemIsResized;
+var
+  was: Integer;
+
+  procedure Make;
+  begin
+    NewList;
+    AddLabel(200, 10, 60, 20).Name := 'Grown';
+    AddShape(200, 70, 60, 20).Name := 'Other';
+    FC[0].Anchors := [akTop, akRight];
+    FC[1].Anchors := [akTop, akRight];
+    FMode := 'lines';
+    FList.ItemCount := 3;
+    PaintOnce(FList);
+    AssertTrue('setup: it has grown', FC[0].Height > 20);
+    was := FC[0].Parent.Width;
+    FC[0].Left := 100;
+    FC[1].Left := 100;
+  end;
+
+begin
+  Make;
+  FList.Width := 400;
+  PaintOnce(FList);
+  AssertEquals('the other one', 200, FC[1].Left);
+  AssertEquals('the label', 200, FC[0].Left);
+  { In a form file it has the place it has in the designer's item, which is as wide as the list. }
+  Make;
+  AssertEquals('the other one, written', IntToStr(100 + 300 - was), Written('Other', 'Left'));
+  AssertEquals('the label, written', IntToStr(100 + 300 - was), Written('Grown', 'Left'));
+  AssertEquals('as high as it was made', '20', Written('Grown', 'Height'));
+end;
+
+{ Red when the width or the height that the layout gives an auto-sized label is taken for its own:
+  a row that sets another of its bounds would start from what the row before made of it, and from
+  nothing after an item that was too small for it. }
+procedure TControlListRowsApartTest.TestAnAutoSizedControlHeldAtBothSides;
+var
+  k: Integer;
+
+  { Whatever row was painted last when the item is laid out again: row 1 has another FC[0]. The
+    handler finds the same item in every row, too. }
+  procedure RelaidAfterRow1(const AWhat: string);
+  var
+    i: Integer;
+    found: string;
+  begin
+    FList.UpdateItem(1);
+    PaintOnce(FList);
+    if FC[1].Anchors = [akLeft, akTop, akRight] then
+      FList.ItemHeight := 110
+    else
+      FList.Width := 280;
+    FReads := '';
+    PaintOnce(FList);
+    AssertEquals(AWhat + ', laid out after row 1', '', FBad);
+    found := Copy(FReads, 1, Pos(';', FReads));
+    AssertTrue('setup: it was read', found <> '');
+    for i := 1 to 5 do found := found + Copy(FReads, 1, Pos(';', FReads));
+    AssertEquals(AWhat + ', as large in each row before it is filled', found, FReads);
+  end;
+
+begin
+  for k := 0 to 1 do
+  begin
+    NewList;
+    AddLabel(20, 10, 60, 20).WordWrap := k = 1;
+    TTyLabel(FC[0]).AutoSize := True;
+    FC[0].Anchors := [akLeft, akTop, akRight];
+    AddShape(0, 40, 10, 10);
+    FMode := 'place';
+    PaintInManyOrders;
+    AssertEquals(Format('in any order, %d', [k]), '', FBad);
+    AssertTrue('setup: row 1 is another one', FSeen[1] <> FSeen[2]);
+    AssertEquals('as wide as it was made', 60, FC[0].Width);
+    { 100 less than the item it was made in, and 60 are its own. }
+    FList.Width := 200;
+    FList.OnAfterDrawItem := nil;
+    PaintOnce(FList);
+    FList.OnAfterDrawItem := @Note;
+    FList.Width := 300;
+    PaintOnce(FList);
+    AssertEquals(Format('after a narrow item, %d', [k]), '', FBad);
+  end;
+  { The same for its height. }
+  NewList;
+  AddLabel(20, 10, 60, 40).AutoSize := True;
+  FC[0].Anchors := [akLeft, akTop, akBottom];
+  FMode := 'place down';
+  PaintInManyOrders;
+  AssertEquals('in any order, held above and below', '', FBad);
+  AssertEquals('as high as it was made', 40, FC[0].Height);
+  FList.ItemHeight := 40;
+  FList.OnAfterDrawItem := nil;
+  PaintOnce(FList);
+  FList.OnAfterDrawItem := @Note;
+  FList.ItemHeight := 100;
+  PaintOnce(FList);
+  AssertEquals('after a low item', '', FBad);
+  { It begins where another one ends, which is somewhere else in row 1. }
+  NewList;
+  AddShape(0, 0, 200, 20);
+  AddLabel(200, 0, 80, 20).AutoSize := True;
+  FC[1].AnchorSideLeft.Control := FC[0];
+  FC[1].AnchorSideLeft.Side := asrBottom;
+  FC[1].Anchors := [akLeft, akTop, akRight];
+  FMode := 'beside, and its top';
+  PaintInManyOrders;
+  AssertEquals('beside another one', '', FBad);
+  AssertTrue('up to 280 in row 1: ' + FSeen[1], Pos('1: 20,11 260x', FSeen[1]) > 0);
+  AssertTrue('and in row 2: ' + FSeen[2], Pos('1: 200,12 80x', FSeen[2]) > 0);
+  RelaidAfterRow1('beside another one');
+  NewList;
+  AddShape(0, 0, 20, 60);
+  AddLabel(0, 60, 80, 30).AutoSize := True;
+  FC[1].AnchorSideTop.Control := FC[0];
+  FC[1].AnchorSideTop.Side := asrBottom;
+  FC[1].Anchors := [akLeft, akTop, akBottom];
+  FMode := 'below, and its left';
+  PaintInManyOrders;
+  AssertEquals('below another one', '', FBad);
+  AssertTrue('down to 90 in row 1: ' + FSeen[1], Pos('1: 11,20 ', FSeen[1]) > 0);
+  AssertTrue('and in row 2: ' + FSeen[2], Pos('1: 12,60 ', FSeen[2]) > 0);
+  RelaidAfterRow1('below another one');
+  { A size that code gives it counts from where it is, not from where it was made. }
+  NewList;
+  AddShape(0, 0, 20, 20);
+  AddShape(200, 40, 80, 20);
+  FC[1].AnchorSideLeft.Control := FC[0];
+  FC[1].AnchorSideLeft.Side := asrBottom;
+  FC[1].Anchors := [akLeft, akTop, akRight];
+  AddShape(100, 60, 10, 20);
+  FC[2].AnchorSideTop.Control := FC[0];
+  FC[2].AnchorSideTop.Side := asrBottom;
+  FC[2].Anchors := [akLeft, akTop, akBottom];
+  PaintOnce(FList);
+  AssertEquals('setup: they begin at the first one', '0: 0,0 20x20  1: 20,40 260x20  2: 100,20 10x60  ',
+    FSeen[1]);
+  FC[1].Width := 100;
+  FC[2].Height := 30;
+  FList.Width := 340;
+  FList.ItemHeight := 110;
+  FSeen[1] := '';
+  PaintOnce(FList);
+  AssertEquals('as much larger as the item', '0: 0,0 20x20  1: 20,40 140x20  2: 100,20 10x40  ',
+    FSeen[1]);
+end;
+
+procedure TControlListRowsApartTest.SpaceAfter(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  FSeen[Index] := IntToStr(FC[0].Left);
+  FC[0].BorderSpacing.Left := 25;
+end;
+
+{ Red when a property the layout depends on is set after a row, and no row shows it. }
+procedure TControlListRowsApartTest.TestALayoutPropertySetAfterARow;
+var
+  i: Integer;
+begin
+  AddShape(0, 0, 30, 20).Align := alLeft;
+  FList.OnAfterDrawItem := @SpaceAfter;
+  PaintOnce(FList);
+  AssertEquals('row 0 was painted before that', '0', FSeen[0]);
+  for i := 1 to 5 do
+    AssertEquals(Format('row %d', [i]), '25', FSeen[i]);
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('row 0, painted again', '25', FSeen[0]);
+end;
+
+const
+  CTableLeft = 20;
+  CTableTop = 10;
+  CTableWidth = 40;
+  CTableHeight = 20;
+
+procedure TControlListRowsApartTest.FillByTheArithmetic(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  if FShownByOdd then FC[0].Visible := Odd(Index);
+  if FGrows and (Index = FList.ItemCount - 1) then
+    TTyLabel(FC[0]).Caption := 'a'#10'b'#10'c'
+  else
+    TTyLabel(FC[0]).Caption := 'x';
+  if FTwinSets = 'Left' then FC[0].Left := 10 + Index;
+  if FTwinSets = 'Top' then FC[0].Top := 10 + Index;
+end;
+
+{ What an anchor means, without asking the LCL: the distance to each side the control is held at
+  stays, and where it is held at one side only its size does. A label is never lower than its
+  lines, and grows away from the side it is held at. }
+procedure TControlListRowsApartTest.NoteTheArithmetic(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+var
+  c: TControl;
+  r: TRect;
+  w, h, least: Integer;
+
+  function Px(AValue: Integer): Integer;
+  begin
+    Result := AValue * FScale div 96;
+  end;
+
+begin
+  c := FC[0];
+  if not c.Visible or (FBad <> '') then Exit;
+  w := FList.ItemRect(Index).Right - FList.ItemRect(Index).Left;
+  h := FList.ItemRect(Index).Bottom - FList.ItemRect(Index).Top;
+  least := c.Constraints.EffectiveMinHeight;
+  if akLeft in FAnchors then r.Left := Px(CTableLeft)
+  else r.Left := w - Px(FFromRight) - Px(CTableWidth);
+  if akRight in FAnchors then r.Right := w - Px(FFromRight)
+  else r.Right := r.Left + Px(CTableWidth);
+  if akTop in FAnchors then
+  begin
+    r.Top := Px(CTableTop);
+    if akBottom in FAnchors then r.Bottom := h - Px(FFromBottom)
+    else r.Bottom := r.Top + Px(CTableHeight);
+    r.Bottom := Math.Max(r.Bottom, r.Top + least);
+  end
+  else
+  begin
+    r.Bottom := h - Px(FFromBottom);
+    r.Top := r.Bottom - Math.Max(Px(CTableHeight), least);
+  end;
+  { What the handler sets is its own. }
+  if FTwinSets = 'Left' then begin r.Left := c.Left; r.Right := c.BoundsRect.Right; end;
+  if FTwinSets = 'Top' then begin r.Top := c.Top; r.Bottom := c.BoundsRect.Bottom; end;
+  if not EqualRect(r, c.BoundsRect) then
+    FBad := Format('row %d: %d,%d %dx%d, by the arithmetic %d,%d %dx%d in %dx%d', [Index, c.Left,
+      c.Top, c.Width, c.Height, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, w, h]);
+end;
+
+{ Every set of anchors, shown and hidden at rest, with a tall last row that shows it, or hides it,
+  and without, in an item of every kind of other size. }
+procedure TControlListRowsApartTest.TestEveryAnchorSetByTheArithmetic;
+const
+  CSets: array[0..2] of string = ('nothing', 'Left', 'Top');
+  CRows: array[0..2] of Integer = (2, 4, 5);
+var
+  h, v, hidden, grown, k, early: Integer;
+  what: string;
+
+  procedure Check(const AStep: string);
+  begin
+    FList.Invalidate;
+    PaintOnce(FList);
+    AssertEquals(what + AStep, '', FBad);
+  end;
+
+begin
+  if FForm.Font.PixelsPerInch <> 96 then Ignore('needs a screen of 96 px per inch');
+  for h := 0 to 2 do
+    for v := 0 to 2 do
+      for hidden := 0 to 1 do
+        for grown := 0 to High(CRows) do
+          for k := 0 to High(CSets) do
+            for early := 0 to 1 do
+            begin
+              if (early = 1) and (k > 0) then Continue;
+              NewList;
+              FList.Width := 160;
+              FList.ItemHeight := 60;
+              { Two rows: as it is made. Four: the last one is tall. Five: that one hides it. }
+              FList.ItemCount := CRows[grown];
+              FList.OnBeforeDrawItem := @FillByTheArithmetic;
+              FList.OnAfterDrawItem := @NoteTheArithmetic;
+              FAnchors := CHorz[h] + CVert[v];
+              FTwinSets := CSets[k];
+              FScale := 96;
+              FShownByOdd := (hidden = 1) or (grown = 2);
+              FGrows := grown > 0;
+              AddLabel(CTableLeft, CTableTop, CTableWidth, CTableHeight).Anchors := FAnchors;
+              FC[0].Visible := hidden = 0;
+              FFromRight := FC[0].Parent.Width - CTableLeft - CTableWidth;
+              FFromBottom := 60 - CTableTop - CTableHeight;
+              what := Format('%s, %s, hidden at rest %d, a tall row %d, %s is set, scaled first %d, ',
+                [CHorzNames[h], CVertNames[v], hidden, grown, CSets[k], early]);
+              if early = 0 then Check('as made');
+              FScale := 144;
+              Rescale(96, 144);
+              Check('150%');
+              FList.Width := 330;
+              Check('wider at 150%');
+              FScale := 96;
+              Rescale(144, 96);
+              Check('back at 100%');
+              FList.ItemHeight := 74;
+              Check('higher');
+              FList.Width := 150;
+              Check('narrower');
+              FScale := 144;
+              Rescale(96, 144);
+              Check('150% again');
+              FScale := 96;
+              Rescale(144, 96);
+              FList.ItemHeight := 50;
+              Check('back again and lower');
+            end;
+end;
+
+procedure TControlListRowsApartTest.FreeWhenHot(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  if FC[1] = nil then Exit;
+  FC[0].Visible := not Odd(Index);
+  if odHotLight in AState then FreeAndNil(FC[1]);
+end;
+
+{ Red when a move of the pointer goes to a button that the row it is over has just freed: the row
+  is painted to know where the button is. }
+procedure TControlListRowsApartTest.TestAHandlerMayFreeTheButtonUnderThePointer;
+var
+  b: TTyControlListButton;
+  r: TRect;
+begin
+  AddShape(0, 0, 90, 20);
+  b := TTyControlListButton.Create(FList);
+  b.SetBounds(100, 0, 50, 20);
+  b.OnMouseMove := @NoteMove;
+  FList.AddControlToItem(b);
+  Take(b);
+  FList.OnBeforeDrawItem := @FreeWhenHot;
+  FList.OnAfterDrawItem := nil;
+  PaintOnce(FList);
+  FMoveX := -1;
+  r := FList.ItemRect(1);
+  FList.MoveTo(r.Left + 105, r.Top + 5);
+  AssertTrue('the row freed it', FC[1] = nil);
+  AssertEquals('it was told nothing', -1, FMoveX);
+end;
+
+procedure TControlListRowsApartTest.WriteOnTheWay(Sender: TObject; AIndex: Integer;
+  AControl: TControl; var AVisible: Boolean);
+begin
+  if (AIndex = 1) and (FWritten = '') then FWritten := WrittenText;
+end;
+
+{ Red when a program that writes the form while a row is painted, from an event of the row, gets
+  the rest of that row, or the item that the next rows find, laid out in another way. }
+procedure TControlListRowsApartTest.TestWritingWhileARowIsPainted;
+var
+  found: string;
+begin
+  AddShape(0, 0, 60, 20).Align := alLeft;
+  AddShape(60, 0, 50, 20).Align := alLeft;
+  AddShape(110, 0, 50, 20).Align := alClient;
+  FHide := 0;
+  FMode := 'reads';
+  PaintOnce(FList);
+  AssertEquals('setup: row 1 is another one', '0: hidden  1: 0,0 50x100  2: 50,0 236x100  ',
+    FSeen[1]);
+  found := FReads;
+  FReads := '';
+  FList.OnShowControl := @WriteOnTheWay;
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('what the rows find', found, FReads);
+  AssertTrue('setup: it was written', FWritten <> '');
+  AssertEquals('the row that was painted', '', FBad);
+  FReads := '';
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertEquals('and all of them after that', '', FBad);
+  AssertEquals('and what they find', found, FReads);
+end;
+
 initialization
-  RegisterClasses([TTyControlList, TTyControlListButton, TTyLabel]);
+  RegisterClasses([TTyControlList, TTyControlListButton, TTyLabel, TShape]);
   RegisterTest(TControlListTest);
+  RegisterTest(TControlListAnchorTest);
+  RegisterTest(TControlListRowLayoutTest);
+  RegisterTest(TControlListRowsApartTest);
 end.

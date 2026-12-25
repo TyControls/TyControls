@@ -8,11 +8,13 @@ unit tyControls.ControlList;
   the item area at the top left (ItemWidth x ItemHeight; the rest of the box is hatched). They
   are written to the form file as the list's children, the shape a VCL form has. When the form
   is read at run time they go into a hidden template instead (GetChildParent): a parentless
-  container the size of one item. For every row on screen the list fires OnBeforeDrawItem, in
-  which the application fills the template's controls from its data (a caption, an image
-  index), and then paints the template's controls into the row, through the same LM_PAINT
-  call LCL uses to paint a graphic control on its parent. Nothing is created per row: a list
-  of 100,000 items costs what one screenful costs.
+  container the size of one item. It starts at the size the item was designed at, before LCL
+  notes how far each control is from the item's edges (ReadState), and follows the item from
+  then on, so an Anchor keeps its distance (#715). For every row on screen the list fires
+  OnBeforeDrawItem, in which the application fills the template's controls from its data (a
+  caption, an image index), and then paints the template's controls into the row, through the
+  same LM_PAINT call LCL uses to paint a graphic control on its parent. Nothing is created per
+  row: a list of 100,000 items costs what one screenful costs.
 
   WHICH CONTROLS. Graphic controls only (TGraphicControl descendants: TTyLabel, TTyImage,
   TTyShape, TTyBadge, TTyProgressBar, TTyControlListButton, LCL's TLabel, TImage, TShape ...),
@@ -24,6 +26,20 @@ unit tyControls.ControlList;
   only the rows that come into view, a hover renders the two rows it moves between. The cache
   is dropped by Invalidate -- the application calls it after changing its data or the template,
   or UpdateItem for one row. Scrolling, hover and selection repaint without dropping it.
+
+  EACH ROW FOR ITSELF. One template serves all rows, so nothing a row's layout does to it may
+  be there when the next one is filled. The template has a layout at rest, one per item size;
+  a control that is hidden then has its place in it as well, for the rows that show it. A row
+  is filled from there; if that shows, hides, moves or enlarges a control, the row is laid
+  out for itself, painted, and the controls go back (TTyControlListTemplate, LayRowOut and
+  RowDone). A layout starts from the sizes the controls were given, never from what an earlier
+  one made of them, and keeps the order of the aligned ones. Only places go back: a Visible, a
+  Caption or a Font a row sets stays until another one sets it, and so do the bounds it sets
+  itself.
+
+  A list whose rows differ keeps with every painted row where its controls are and which are
+  shown (TRowPlaces): that is what the mouse, the hints and ItemControlAtPos ask. A list whose
+  rows are all laid out alike keeps nothing.
 
   INTERACTION. The rows are pictures, so the list routes the mouse itself: a press selects the
   row (OnChange, OnItemClick), a release over the same control of the same row clicks that
@@ -148,20 +164,78 @@ type
     the caption the application gives it. Its background, as the controls on it ask for it, is
     the background of the row being painted. }
   TTyControlListTemplate = class(TWinControl, ITyBackgroundHost)
+  private type
+    { What the list knows of one control of the item. }
+    TSlot = record
+      Control: TControl;
+      Align: TAlign;
+      Asked: TRect;         // the bounds the application gave it, without what a layout added
+      AskedIn: TSize;       // the item's size then
+      Held: TRect;          // where the list left it: other bounds are the application's doing
+      Rest: TRect;          // its place in the item at rest
+      RestShown: Boolean;   // its Visible at rest
+      LeftShown: Boolean;   // its Visible as the row painted last left it
+    end;
   private
     FList: TTyCustomControlList;
     FGround: TTyFill;
     FHasGround: Boolean;
+    FLayoutDue: Boolean;   // a control came, went or changed since the last layout
+    FSlots: array of TSlot;   // one per control, in the order of Controls
+    { The aligned controls, those of one side in the order they stand in. LCL has none of its
+      own: it sorts them by the far edge they have at the moment, which a longer caption moves
+      past the neighbour's. A new one, hidden or not, gets its turn by where it was put: before
+      the first painting beside the places the others were given (FSettled), as on a panel that
+      is not on screen yet; then beside those they have. }
+    FOrder: TFPList;
+    FSettled: Boolean;     // painted once
+    FAtRest: Boolean;      // with what the controls show now, the layout is the one at rest
+    function AnyLoading: Boolean;
+    { FSlots after controls came or went; True: one is new. }
+    function MatchSlots: Boolean;
+    { What the application changed since the list left the controls alone; True: something. }
+    function TakeChanges: Boolean;
+    procedure TakeBounds(var ASlot: TSlot);
+    procedure Hold;
+    { The sizes the application gave, for LCL to scale or to write to a form file; the places
+      it gave the aligned controls too. }
+    procedure PutAsked(APlacesToo: Boolean);
+    procedure BeforeScaling;
+    procedure AfterScaling;
+    procedure LayOut;
+    { The same with more controls than show now: with every one, as the designer has the item, or
+      with those that have no turn yet. }
+    procedure LayOutShowing(AEveryOne: Boolean);
+    function LacksTurn(AControl: TControl): Boolean;
+    { Before a layout that leaves hidden controls out: a turn for the new ones. }
+    procedure GiveTurns;
+    function ShowsRest: Boolean;
+    { After a row was filled: lays it out if it needs a layout of its own. True: it is not the
+      one at rest. }
+    function LayRowOut: Boolean;
+    { After a row was painted: the controls go back to the layout at rest. }
+    procedure RowDone;
+    procedure KeepOrder(AList: TFPList);
   protected
+    function DoAlignChildControls(TheAlign: TAlign; AControl: TControl; AControlList: TFPList;
+      var ARect: TRect): Boolean; override;
     function ChildClassAllowed(ChildClass: TClass): Boolean; override;
     { ITyBackgroundHost: the ground of the row being painted, laid over this item. }
     function OwnBackground(out AFill: TTyFill): Boolean;
   public
     constructor CreateFor(AList: TTyCustomControlList);
+    destructor Destroy; override;
     procedure RemoveControl(AControl: TControl); override;
-    { Lay the controls out for the current size now (LCL would only once a handle exists). }
+    { How LCL is asked for a layout. It gives none to a container without a window, so the
+      request is kept for the list (EnsureTemplateSize). }
+    procedure AdjustSize; override;
+    { Lay the item at rest out for the current size now (LCL would only once a handle exists). }
     procedure Relayout;
-    { Whether a control in the item sizes itself (Relayout is then due after every fill). }
+    { The same for an item of another size. }
+    procedure SizeTo(AWidth, AHeight: Integer);
+    { The bounds a form file has: those of the designer, for an item of that size. }
+    procedure LayOutToWrite(AWidth, AHeight: Integer);
+    { Whether a control in the item sizes itself (a layout is then due after every fill). }
     function HasAutoSized: Boolean;
     property List: TTyCustomControlList read FList;
   end;
@@ -175,6 +249,15 @@ type
       State: Integer;
       Bmp: TBitmap;
       Used: Boolean;
+    end;
+    { Where the controls of one row are, as it was last painted in this size and state. }
+    TRowPlaces = record
+      Index: Integer;
+      W, H: Integer;
+      State: Integer;
+      Controls: array of TControl;   // compared, never used
+      Rects: array of TRect;         // in the item
+      Shown: array of Boolean;       // Visible, before OnShowControl
     end;
     { Where everything is, device px, client coordinates. }
     TLayout = record
@@ -222,6 +305,12 @@ type
     FRowCache: Boolean;
     FKeepCache: Integer;
     FRendered: Int64;
+    { See the unit header: only while the rows differ in their layout. }
+    FRowsDiffer: Boolean;
+    FPlaces: array of TRowPlaces;
+    FPaintedPlaces: Integer;  // that many of them are the last painting's, the rest was asked for
+    FHoldTemplate: Boolean;   // while the form's DPI pass scales the list itself
+    FAskingEnabled: Boolean;  // inside OnEnableItem
     { The item being painted, -1 outside a row's paint: what a TTyControlListButton asks. }
     FPaintIndex: Integer;
     FPainting: Boolean;
@@ -266,7 +355,16 @@ type
     procedure SetScrollPos(AValue: Integer);
     function CellRect(AIndex: Integer; const L: TLayout): TRect;
     procedure VisibleRange(const L: TLayout; out AFirst, ALast: Integer);
+    { The template at this size, its controls laid out for it if the size or one of them
+      changed. Not while one is still being loaded: until its Loaded it measures its anchors
+      against the item as it was designed. Nor between the list's own scaling and that of the
+      controls (FHoldTemplate): they are scaled within the size they stand in. Nor while a row
+      is painted. AIfDue: also when only one of them changed; False leaves that to the next
+      painting. }
+    procedure SizeTemplate(AWidth, AHeight: Integer; AIfDue: Boolean);
     procedure EnsureTemplateSize(const L: TLayout);
+    { The item as the designer shows it, device px at APPI: no padding, margin or scroll bar. }
+    function DesignItemSize(APPI: Integer): TSize;
     procedure SyncTemplateFont;
     { --- painting --- }
     procedure RepaintKeep;
@@ -275,11 +373,29 @@ type
     function AcquireRow(AIndex, AW, AH, AState: Integer): Integer;
     procedure ReleaseUnusedRows;
     function StateKey(const AState: TOwnerDrawState): Integer;
+    { The slot of row AIndex's picture, painted now unless it is kept. AItem: its rectangle. }
+    function RowPicture(AIndex: Integer; const L: TLayout; const AItem: TRect;
+      const AState: TOwnerDrawState): Integer;
+    { --- rows of different layout --- }
+    { The template's controls as they are now. }
+    function PlacesNow: TRowPlaces;
+    procedure KeepPlaces(const APlaces: TRowPlaces);
+    procedure ForgetPlaces(AFirst, ALast: Integer);
+    { Row AIndex's places in its present state; False when every row has the template's.
+      APaintIt: a row that has not been painted in that state is painted for the answer. }
+    function FindPlaces(AIndex: Integer; APaintIt: Boolean; out APlaces: TRowPlaces): Boolean;
+    { AControl's rectangle and Visible in APlaces; both left alone when it is not there. }
+    procedure PlaceIn(const APlaces: TRowPlaces; AControl: TControl; var ARect: TRect;
+      var AShown: Boolean);
+    { Where row AIndex has AControl, in the item. }
+    function RectInRow(AIndex: Integer; AControl: TControl): TRect;
     function ItemTyStates(const AState: TOwnerDrawState): TTyStateSet;
     procedure ItemLook(const AState: TOwnerDrawState; out AFill: TTyFill; out AInk: TTyColor;
       out ACorners: TTyCorners);
     procedure ListGround(const ARect: TRect; out AFill: TTyFill);
     procedure RenderItem(ACanvas: TCanvas; AIndex, AW, AH: Integer;
+      const AState: TOwnerDrawState; const AClientRect: TRect; AFillGround: Boolean);
+    procedure DrawRow(ACanvas: TCanvas; AIndex, AW, AH: Integer;
       const AState: TOwnerDrawState; const AClientRect: TRect; AFillGround: Boolean);
     procedure PaintTemplateControls(ACanvas: TCanvas; AIndex: Integer;
       const AState: TOwnerDrawState; AInk: TTyColor; AUseInk: Boolean);
@@ -306,6 +422,7 @@ type
     function GetChildParent: TComponent; override;
     procedure AdjustClientRect(var ARect: TRect); override;
     function ThemesChildBackdrop: Boolean; override;
+    procedure ReadState(Reader: TReader); override;
     procedure Loaded; override;
     procedure FontChanged(Sender: TObject); override;
     procedure Resize; override;
@@ -353,7 +470,10 @@ type
     { The control of the item under a client point, as the item AIndex shows it (visible and
       enabled there), or nil. }
     function ItemControlAtPos(AIndex, X, Y: Integer): TControl;
-    { The answers OnEnableItem, OnShowControl and OnEnableControl give for an item; virtual. }
+    { The answers OnEnableItem, OnShowControl and OnEnableControl give for an item; virtual.
+      IsControlVisible starts from the control's Visible in that very row, where rows differ in
+      it: a row that has to be painted for that is, OnBeforeDrawItem included. Asked while a row
+      is painted, it knows that row and those painted before. }
     function IsItemEnabled(AIndex: Integer): Boolean; virtual;
     function IsControlVisible(AIndex: Integer; AControl: TControl): Boolean; overload; virtual;
     function IsControlEnabled(AIndex: Integer; AControl: TControl): Boolean; virtual;
@@ -383,6 +503,8 @@ type
     property RowCache: Boolean read FRowCache write FRowCache;
     { How many rows have been painted afresh since the list was made (for measuring). }
     property RenderedItemCount: Int64 read FRendered;
+    { How many rows are kept as pictures at the moment (for measuring). }
+    function KeptRowCount: Integer;
   public
     property TabStop default True;
     property ItemCount: Integer read FItemCount write SetItemCount default 0;
@@ -743,28 +865,545 @@ end;
 
 constructor TTyControlListTemplate.CreateFor(AList: TTyCustomControlList);
 begin
+  FOrder := TFPList.Create;
   inherited Create(nil);
   FList := AList;
   ControlStyle := ControlStyle + [csAcceptsControls];
 end;
 
-procedure TTyControlListTemplate.Relayout;
-var
-  r: TRect;
-  i: Integer;
-  c: TControl;
+destructor TTyControlListTemplate.Destroy;
 begin
-  { LCL lays a container out only once it has a window (TWinControl.DoAllAutoSize creates
-    one first), and this one never has: it has no parent, on purpose. So the two steps LCL
-    would take are taken here: every AutoSize control takes its preferred size, then the
-    Align / Anchors pass runs over the item. }
+  inherited Destroy;
+  FreeAndNil(FOrder);
+end;
+
+const
+  CSides = [alTop, alBottom, alLeft, alRight];
+
+{ Whether the layout decides AControl's width (height): it is held at both sides. Its Align
+  says so too, through the anchors that go with it. }
+function WideByLayout(AControl: TControl): Boolean;
+begin
+  Result := [akLeft, akRight] * AControl.Anchors = [akLeft, akRight];
+end;
+
+function HighByLayout(AControl: TControl): Boolean;
+begin
+  Result := [akTop, akBottom] * AControl.Anchors = [akTop, akBottom];
+end;
+
+{ Whether AControl sizes itself in that direction. }
+function OwnWidth(AControl: TControl): Boolean;
+begin
+  Result := AControl.AutoSize and not WideByLayout(AControl);
+end;
+
+function OwnHeight(AControl: TControl): Boolean;
+begin
+  Result := AControl.AutoSize and not HighByLayout(AControl);
+end;
+
+{ ARect as wide and as high as that, from the sides AControl is anchored to. }
+function Resized(const ARect: TRect; AControl: TControl; AWidth, AHeight: Integer): TRect;
+begin
+  Result := ARect;
+  if akLeft in AControl.Anchors then
+    Result.Right := Result.Left + AWidth
+  else
+    Result.Left := Result.Right - AWidth;
+  if akTop in AControl.Anchors then
+    Result.Bottom := Result.Top + AHeight
+  else
+    Result.Top := Result.Bottom - AHeight;
+end;
+
+function TTyControlListTemplate.AnyLoading: Boolean;
+var
+  i: Integer;
+begin
+  for i := 0 to ControlCount - 1 do
+    if csLoading in Controls[i].ComponentState then Exit(True);
+  Result := False;
+end;
+
+function TTyControlListTemplate.MatchSlots: Boolean;
+var
+  old: array of TSlot;
+  i, k: Integer;
+  same: Boolean;
+begin
+  Result := False;
+  same := Length(FSlots) = ControlCount;
+  for i := 0 to ControlCount - 1 do
+    if same and (FSlots[i].Control <> Controls[i]) then same := False;
+  if same then Exit;
+  old := Copy(FSlots, 0, Length(FSlots));
+  SetLength(FSlots, ControlCount);
   for i := 0 to ControlCount - 1 do
   begin
-    c := Controls[i];
-    if c.AutoSize and c.Visible then TControlAccess(c).DoAutoSize;
+    k := High(old);
+    while (k >= 0) and (old[k].Control <> Controls[i]) do Dec(k);
+    if k >= 0 then
+      FSlots[i] := old[k]
+    else
+    begin
+      Result := True;
+      with FSlots[i] do
+      begin
+        Control := Controls[i];
+        Align := Control.Align;
+        Asked := Control.BoundsRect;
+        AskedIn := TControlAccess(Control).BaseParentClientSize;
+        Held := Asked;
+        Rest := Asked;
+        RestShown := Control.Visible;
+        LeftShown := RestShown;
+      end;
+    end;
   end;
+end;
+
+procedure TTyControlListTemplate.TakeBounds(var ASlot: TSlot);
+var
+  c: TControl;
+  r, want: TRect;
+  x, y, w, h: Boolean;   // what the application changed
+  aw, ah: Integer;
+
+  { A side that grew to just what the text needs did so while other bounds were set. }
+  function Given(ANow, AHeld, ALeast: Integer): Boolean;
+  begin
+    Result := (ANow <> AHeld) and not ((ANow > AHeld) and (ANow = ALeast));
+  end;
+
+  procedure Change(var ARect: TRect);
+  var
+    cx, cy: Integer;
+  begin
+    cx := ARect.Right - ARect.Left;
+    cy := ARect.Bottom - ARect.Top;
+    if w then cx := r.Right - r.Left;
+    if h then cy := r.Bottom - r.Top;
+    if x then ARect.Left := r.Left;
+    if y then ARect.Top := r.Top;
+    ARect.Right := ARect.Left + cx;
+    ARect.Bottom := ARect.Top + cy;
+  end;
+
+begin
+  c := ASlot.Control;
+  r := c.BoundsRect;
+  x := r.Left <> ASlot.Held.Left;
+  y := r.Top <> ASlot.Held.Top;
+  w := Given(c.Width, ASlot.Held.Right - ASlot.Held.Left, c.Constraints.EffectiveMinWidth);
+  h := Given(c.Height, ASlot.Held.Bottom - ASlot.Held.Top, c.Constraints.EffectiveMinHeight);
+  if c.Align <> ASlot.Align then
+  begin
+    { LCL gives it the bounds it was asked to have first. }
+    x := True;
+    y := True;
+    w := True;
+    h := True;
+  end;
+  Change(ASlot.Asked);
+  { Held at both sides it has its size from the item, and it is the far side that counts, in the
+    item as it is now: the near one may be at another control. }
+  if c.Align = alNone then
+    with ASlot do
+    begin
+      if WideByLayout(c) then
+        if w then
+        begin
+          Asked.Left := r.Left;
+          Asked.Right := r.Right;
+        end
+        else
+          Inc(Asked.Right, Width - AskedIn.cx);
+      if HighByLayout(c) then
+        if h then
+        begin
+          Asked.Top := r.Top;
+          Asked.Bottom := r.Bottom;
+        end
+        else
+          Inc(Asked.Bottom, Height - AskedIn.cy);
+    end;
+  ASlot.AskedIn := Types.Size(Width, Height);
+  { It is put back to what it was given, not to what it had before: given that once more, LCL
+    would see no change. }
+  Change(ASlot.Rest);
+  { Its place among the others of its side is open again if it was put somewhere. }
+  if ((c.Align in [alLeft, alRight]) and x) or ((c.Align in [alTop, alBottom]) and y) then
+    FOrder.Remove(c);
+  ASlot.Align := c.Align;
+  { LCL has noted the bounds as the ones that were asked for, and anchors measure from them: the
+    size a layout had added is not to be in there, nor what the control grew just now, which it
+    does to the right and downwards whatever it is anchored to. }
+  if c.Align <> alNone then Exit;
+  want := r;
+  if not OwnWidth(c) then
+  begin
+    if not w then want.Right := want.Left + ASlot.Held.Right - ASlot.Held.Left;
+    aw := ASlot.Asked.Right - ASlot.Asked.Left;
+    if WideByLayout(c) then want.Right := ASlot.Asked.Right
+    else if akLeft in c.Anchors then want.Right := want.Left + aw
+    else want.Left := want.Right - aw;
+  end;
+  if not OwnHeight(c) then
+  begin
+    if not h then want.Bottom := want.Top + ASlot.Held.Bottom - ASlot.Held.Top;
+    ah := ASlot.Asked.Bottom - ASlot.Asked.Top;
+    if HighByLayout(c) then want.Bottom := ASlot.Asked.Bottom
+    else if akTop in c.Anchors then want.Bottom := want.Top + ah
+    else want.Top := want.Bottom - ah;
+  end;
+  if not EqualRect(want, r) then
+  begin
+    TControlAccess(c).DoSetBounds(want.Left, want.Top, want.Right - want.Left,
+      want.Bottom - want.Top);
+    TControlAccess(c).UpdateBaseBounds(True, True, False);
+  end;
+end;
+
+function TTyControlListTemplate.TakeChanges: Boolean;
+var
+  i: Integer;
+begin
+  Result := MatchSlots;
+  for i := 0 to High(FSlots) do
+    if (FSlots[i].Align <> FSlots[i].Control.Align)
+      or not EqualRect(FSlots[i].Held, FSlots[i].Control.BoundsRect) then
+    begin
+      TakeBounds(FSlots[i]);
+      Result := True;
+    end;
+end;
+
+procedure TTyControlListTemplate.Hold;
+var
+  i: Integer;
+begin
+  for i := 0 to High(FSlots) do FSlots[i].Held := FSlots[i].Control.BoundsRect;
+end;
+
+procedure TTyControlListTemplate.PutAsked(APlacesToo: Boolean);
+var
+  i, w, h: Integer;
+  c: TControlAccess;
+  r: TRect;
+begin
+  for i := 0 to High(FSlots) do
+  begin
+    c := TControlAccess(FSlots[i].Control);
+    w := c.Width;
+    h := c.Height;
+    { Held at both sides it ends as far from the item's edge as it did when it was put there; it
+      may be larger than that leaves, for what it shows. }
+    if WideByLayout(c) then
+    begin
+      if (c.Align = alNone) and (c.AnchorSideRight.Control = nil) then
+        w := Width - (c.BaseParentClientSize.cx - c.BaseBounds.Right) - c.Left;
+    end
+    else if not c.AutoSize then
+      w := FSlots[i].Asked.Right - FSlots[i].Asked.Left;
+    if HighByLayout(c) then
+    begin
+      if (c.Align = alNone) and (c.AnchorSideBottom.Control = nil) then
+        h := Height - (c.BaseParentClientSize.cy - c.BaseBounds.Bottom) - c.Top;
+    end
+    else if not c.AutoSize then
+      h := FSlots[i].Asked.Bottom - FSlots[i].Asked.Top;
+    r := Resized(c.BoundsRect, c, w, h);
+    if APlacesToo and (c.Align in CSides) then
+      Types.OffsetRect(r, FSlots[i].Asked.Left - r.Left, FSlots[i].Asked.Top - r.Top);
+    if not EqualRect(r, c.BoundsRect) then
+      c.DoSetBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+  end;
+  Hold;
+end;
+
+procedure TTyControlListTemplate.BeforeScaling;
+begin
+  TakeChanges;
+  PutAsked(not FSettled);
+end;
+
+procedure TTyControlListTemplate.AfterScaling;
+var
+  i: Integer;
+begin
+  { What LCL notes is the scaled size itself; the control may be held to a larger one. }
+  for i := 0 to High(FSlots) do
+    with FSlots[i] do
+    begin
+      Asked := TControlAccess(Control).BaseBounds;
+      AskedIn := TControlAccess(Control).BaseParentClientSize;
+    end;
+  Hold;
+end;
+
+procedure TTyControlListTemplate.LayOut;
+var
+  r: TRect;
+  i, x, y, w, h: Integer;
+  c: TControl;
+  beingRead: Boolean;
+begin
+  { LCL lays a container out only once it has a window (TWinControl.DoAllAutoSize creates
+    one first), and this one never has: it has no parent, on purpose. So its pass over the
+    item, which gives every AutoSize control its preferred size as well, is started here.
+
+    LCL starts from the bounds the controls happen to have. Two things of those would come out
+    of an earlier layout: the size of a control that had to grow for its content (nothing makes
+    it smaller again), and the order of the aligned ones (KeepOrder). While a form is read they
+    are the ones that are being read. }
+  beingRead := AnyLoading;
+  if not beingRead then
+    for i := 0 to High(FSlots) do
+    begin
+      c := FSlots[i].Control;
+      if not c.Visible then Continue;   { LCL leaves it out as well }
+      x := c.Left;
+      y := c.Top;
+      w := c.Width;
+      h := c.Height;
+      with FSlots[i].Asked do
+      begin
+        if not c.AutoSize then
+        begin
+          if not WideByLayout(c) then w := c.Constraints.MinMaxWidth(Right - Left);
+          if not HighByLayout(c) then h := c.Constraints.MinMaxHeight(Bottom - Top);
+        end;
+        if not FSettled and (c.Align in CSides) then
+        begin
+          x := Left;
+          y := Top;
+        end;
+      end;
+      TControlAccess(c).SetBoundsKeepBase(x, y, w, h);
+    end;
   r := Rect(0, 0, Width, Height);
   AlignControls(nil, r);
+  if not beingRead then Hold;
+  FLayoutDue := False;
+end;
+
+function TTyControlListTemplate.LacksTurn(AControl: TControl): Boolean;
+begin
+  Result := (AControl.Align in CSides) and (FOrder.IndexOf(AControl) < 0);
+end;
+
+procedure TTyControlListTemplate.LayOutShowing(AEveryOne: Boolean);
+var
+  i: Integer;
+  shown: array of Boolean;
+begin
+  shown := nil;
+  SetLength(shown, ControlCount);
+  for i := 0 to ControlCount - 1 do
+  begin
+    shown[i] := Controls[i].Visible;
+    if AEveryOne or LacksTurn(Controls[i]) then Controls[i].Visible := True;
+  end;
+  LayOut;
+  for i := 0 to ControlCount - 1 do Controls[i].Visible := shown[i];
+end;
+
+procedure TTyControlListTemplate.GiveTurns;
+var
+  i: Integer;
+  lacks, hides: Boolean;
+begin
+  lacks := False;
+  hides := False;
+  for i := 0 to ControlCount - 1 do
+  begin
+    if LacksTurn(Controls[i]) then lacks := True;
+    if not Controls[i].Visible then hides := True;
+  end;
+  { They get it beside the ones that show (KeepOrder). A hidden one that has its turn is in no
+    place to go by, except before the first painting: then each starts from where it was put. }
+  if lacks and hides then LayOutShowing(not FSettled);
+end;
+
+procedure TTyControlListTemplate.Relayout;
+var
+  i: Integer;
+  now: array of Boolean;
+  hides: Boolean;
+begin
+  if AnyLoading then
+  begin
+    { Each control notes in its Loaded where it is, and that has to be its place in the designer,
+      which shows them all. If one is hidden after that a layout is due, as always. }
+    LayOutShowing(True);
+    Exit;
+  end;
+  TakeChanges;
+  { The item at rest shows what it showed at rest before, and what the application has shown or
+    hidden since outside a row; not what the row painted last did. }
+  now := nil;
+  SetLength(now, Length(FSlots));
+  hides := False;
+  for i := 0 to High(FSlots) do
+    with FSlots[i] do
+    begin
+      now[i] := Control.Visible;
+      if now[i] <> LeftShown then RestShown := now[i];
+      Control.Visible := RestShown;
+      if not RestShown then hides := True;
+    end;
+  GiveTurns;
+  { LCL leaves a hidden control where it was in the item of before. But it has a place at rest
+    too: a row that shows it and sets one of its bounds leaves the others to it, and a form is
+    scaled with it. It is the one it has when all are shown. }
+  if hides then LayOutShowing(True);
+  LayOut;
+  FAtRest := True;
+  for i := 0 to High(FSlots) do
+    with FSlots[i] do
+    begin
+      Rest := Held;
+      LeftShown := now[i];
+      if now[i] = RestShown then Continue;
+      Control.Visible := now[i];
+      FAtRest := False;
+    end;
+  FLayoutDue := False;
+end;
+
+procedure TTyControlListTemplate.SizeTo(AWidth, AHeight: Integer);
+begin
+  { What code has set by now it set in the item as it is. }
+  TakeChanges;
+  SetBounds(0, 0, AWidth, AHeight);
+  Relayout;
+end;
+
+procedure TTyControlListTemplate.LayOutToWrite(AWidth, AHeight: Integer);
+begin
+  SizeTo(AWidth, AHeight);
+  { Where a hidden one is left out another one has its place, and which of them is the first
+    would be lost. }
+  LayOutShowing(True);
+  PutAsked(False);
+end;
+
+function TTyControlListTemplate.ShowsRest: Boolean;
+var
+  i: Integer;
+begin
+  for i := 0 to High(FSlots) do
+    with FSlots[i] do
+      if (Control.Visible <> RestShown) or not EqualRect(Control.BoundsRect, Rest) then
+        Exit(False);
+  Result := True;
+end;
+
+function TTyControlListTemplate.LayRowOut: Boolean;
+begin
+  Result := TakeChanges;
+  if Result then GiveTurns;
+  if Result or FLayoutDue or not FAtRest or HasAutoSized then LayOut;
+  if not Result then Result := not ShowsRest;
+end;
+
+procedure TTyControlListTemplate.RowDone;
+var
+  i, w, h: Integer;
+  r: TRect;
+  due: Boolean;
+begin
+  { OnAfterDrawItem may have set something as well: a bound, or what a layout goes by. The row
+    itself is laid out, so if one is due now the next row needs it. }
+  due := FLayoutDue;
+  FAtRest := not TakeChanges and ShowsRest;
+  for i := 0 to High(FSlots) do
+    with FSlots[i] do
+    begin
+      LeftShown := Control.Visible;
+      { The caption stays, and the size of a control that sizes itself is the caption's. }
+      w := Rest.Right - Rest.Left;
+      h := Rest.Bottom - Rest.Top;
+      if OwnWidth(Control) then w := Control.Width;
+      if OwnHeight(Control) then h := Control.Height;
+      Rest := Resized(Rest, Control, w, h);
+      if FAtRest then Continue;
+      { A label that needs more for that caption has it from the side it is held at: left to
+        itself it takes it to the right and downwards, and this is where a form is scaled from. }
+      r := Resized(Rest, Control, Control.Constraints.MinMaxWidth(w),
+        Control.Constraints.MinMaxHeight(h));
+      TControlAccess(Control).SetBoundsKeepBase(r.Left, r.Top, r.Right - r.Left,
+        r.Bottom - r.Top);
+    end;
+  Hold;
+  FLayoutDue := due;
+end;
+
+function TTyControlListTemplate.DoAlignChildControls(TheAlign: TAlign; AControl: TControl;
+  AControlList: TFPList; var ARect: TRect): Boolean;
+begin
+  { LCL's own way to have a say in it: the list is the one it goes by. }
+  if (TheAlign in CSides) and not AnyLoading then
+    KeepOrder(AControlList);
+  Result := inherited DoAlignChildControls(TheAlign, AControl, AControlList, ARect);
+end;
+
+procedure TTyControlListTemplate.KeepOrder(AList: TFPList);
+var
+  i, k, last: Integer;
+  known: TFPList;
+  sorted: Boolean;
+begin
+  sorted := True;
+  last := -1;
+  for i := 0 to AList.Count - 1 do
+  begin
+    k := FOrder.IndexOf(AList[i]);
+    if k < 0 then Continue;
+    if k < last then sorted := False;
+    last := k;
+  end;
+  if not sorted then
+  begin
+    { The ones whose turn is known take their turns; one that is new stays where LCL has it. }
+    known := TFPList.Create;
+    try
+      for k := 0 to FOrder.Count - 1 do
+        if AList.IndexOf(FOrder[k]) >= 0 then known.Add(FOrder[k]);
+      k := 0;
+      for i := 0 to AList.Count - 1 do
+        if FOrder.IndexOf(AList[i]) >= 0 then
+        begin
+          AList[i] := known[k];
+          Inc(k);
+        end;
+    finally
+      known.Free;
+    end;
+  end;
+  for i := 0 to AList.Count - 1 do
+  begin
+    if FOrder.IndexOf(AList[i]) >= 0 then Continue;
+    if i > 0 then
+      FOrder.Insert(FOrder.IndexOf(AList[i - 1]) + 1, AList[i])
+    else
+    begin
+      { Several may have come before the first one that is known. }
+      k := 1;
+      while (k < AList.Count) and (FOrder.IndexOf(AList[k]) < 0) do Inc(k);
+      if k < AList.Count then
+        FOrder.Insert(FOrder.IndexOf(AList[k]), AList[i])
+      else
+        FOrder.Add(AList[i]);
+    end;
+  end;
+end;
+
+procedure TTyControlListTemplate.AdjustSize;
+begin
+  FLayoutDue := True;
+  inherited AdjustSize;
 end;
 
 function TTyControlListTemplate.HasAutoSized: Boolean;
@@ -782,7 +1421,13 @@ begin
 end;
 
 procedure TTyControlListTemplate.RemoveControl(AControl: TControl);
+var
+  i: Integer;
 begin
+  { One that comes back later, or another one at the same address, is a new one. }
+  if FOrder <> nil then FOrder.Remove(AControl);
+  for i := 0 to High(FSlots) do
+    if FSlots[i].Control = AControl then FSlots[i].Control := nil;
   if FList <> nil then
   begin
     if FList.FHotControl = AControl then
@@ -791,6 +1436,7 @@ begin
       TyLendCursor(FList, FList.FCursorLoan, False, crDefault);
     end;
     if FList.FDownControl = AControl then FList.FDownControl := nil;
+    FList.FPlaces := nil;
   end;
   inherited RemoveControl(AControl);
 end;
@@ -882,12 +1528,30 @@ begin
 end;
 
 procedure TTyCustomControlList.GetChildren(Proc: TGetChildProc; Root: TComponent);
+var
+  sz: TSize;
+  w, h: Integer;
 begin
   { The list's own children (the designer's item, or a control code parented here), then the
     template's: a form written at run time keeps its item. }
   inherited GetChildren(Proc, Root);
-  if (FTemplate <> nil) and not (csDesigning in ComponentState) then
+  if (FTemplate = nil) or (csDesigning in ComponentState) then Exit;
+  { They are written where the designer would have them: the run-time item is narrower by the
+    padding and the scroll bar, and read back as designed those would be lost once more. }
+  w := FTemplate.Width;
+  h := FTemplate.Height;
+  if FTemplate.AnyLoading or FPainting then
+  begin
     FTemplate.GetChildren(Proc, Root);
+    Exit;
+  end;
+  sz := DesignItemSize(Font.PixelsPerInch);
+  FTemplate.LayOutToWrite(sz.cx, sz.cy);
+  try
+    FTemplate.GetChildren(Proc, Root);
+  finally
+    FTemplate.SizeTo(w, h);
+  end;
 end;
 
 function TTyCustomControlList.ItemControls: TWinControl;
@@ -895,7 +1559,13 @@ begin
   if (csDesigning in ComponentState) or (FTemplate = nil) then
     Result := Self
   else
+  begin
+    { The size of the item now: a control the caller puts here measures its anchors by it. The
+      ones that are here already are left alone. }
+    if [csLoading, csDestroying] * ComponentState = [] then
+      with Layout do SizeTemplate(IW, IH, False);
     Result := FTemplate;
+  end;
 end;
 
 procedure TTyCustomControlList.AddControlToItem(AControl: TControl; AUpdate: Boolean);
@@ -905,23 +1575,26 @@ begin
   if AUpdate then Invalidate;
 end;
 
+function TTyCustomControlList.DesignItemSize(APPI: Integer): TSize;
+begin
+  if FItemWidth > 0 then
+    Result.cx := MulDiv(FItemWidth, APPI, 96)
+  else
+    Result.cx := ClientWidth;
+  Result.cy := MulDiv(FItemHeight, APPI, 96);
+end;
+
 procedure TTyCustomControlList.AdjustClientRect(var ARect: TRect);
 var
-  ppi: Integer;
+  sz: TSize;
 begin
   inherited AdjustClientRect(ARect);
   { In the designer the controls are laid out in the item area, so an Align or an Anchor is
     relative to the item, as it is at run time in the template. }
   if csDesigning in ComponentState then
   begin
-    ppi := Font.PixelsPerInch;
-    ARect.Left := 0;
-    ARect.Top := 0;
-    if FItemWidth > 0 then
-      ARect.Right := MulDiv(FItemWidth, ppi, 96)
-    else
-      ARect.Right := ClientWidth;
-    ARect.Bottom := MulDiv(FItemHeight, ppi, 96);
+    sz := DesignItemSize(Font.PixelsPerInch);
+    ARect := Rect(0, 0, sz.cx, sz.cy);
   end;
 end;
 
@@ -930,6 +1603,25 @@ begin
   if FTemplate = nil then Exit;
   FTemplate.Font.Assign(Font);
   FTemplate.BiDiMode := BiDiMode;
+end;
+
+procedure TTyCustomControlList.ReadState(Reader: TReader);
+var
+  host: TCustomDesignControl;
+  ppi: Integer;
+  sz: TSize;
+begin
+  inherited ReadState(Reader);
+  if (FTemplate = nil) or (csDesigning in ComponentState) then Exit;
+  { #715: the list and its item's controls have just been read, so this is the item as it was
+    designed. LCL notes in each control's Loaded how far it is from its parent's edges, and an
+    Anchor keeps that distance: the template must have the designed size by then, whatever
+    happens to the list's own size, or the form's scale, in between. The positions in the file
+    are in the px of the form or frame; the list's font may not have caught up with it yet. }
+  host := GetParentDesignControl(Self);
+  if host <> nil then ppi := host.PixelsPerInch else ppi := Font.PixelsPerInch;
+  sz := DesignItemSize(ppi);
+  FTemplate.SetBounds(0, 0, sz.cx, sz.cy);
 end;
 
 procedure TTyCustomControlList.Loaded;
@@ -950,12 +1642,27 @@ end;
 
 procedure TTyCustomControlList.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
   const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer);
+var
+  beingRead: Boolean;
 begin
-  inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth);
+  FHoldTemplate := True;
+  try
+    inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth);
+  finally
+    FHoldTemplate := False;
+  end;
   { The template is no child of the list's, so the form's DPI pass does not reach its
     controls: take them along. ItemWidth/ItemHeight are logical and need nothing. }
   if (FTemplate <> nil) and not (csDesigning in ComponentState) then
+  begin
+    beingRead := FTemplate.AnyLoading;
+    if not beingRead then FTemplate.BeforeScaling;
     FTemplate.AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth);
+    if not beingRead then FTemplate.AfterScaling;
+    { LCL scales the controls inside the old size and leaves it to the layout to put them right
+      in the new one -- before their Loaded, if the form is still being read. }
+    FTemplate.Relayout;
+  end;
   LayoutChanged;
 end;
 
@@ -1195,15 +1902,29 @@ end;
 { ---- items ---- }
 
 function TTyCustomControlList.IsItemEnabled(AIndex: Integer): Boolean;
+var
+  was: Boolean;
 begin
   Result := True;
-  if Assigned(FOnEnableItem) then FOnEnableItem(Self, AIndex, Result);
+  if not Assigned(FOnEnableItem) then Exit;
+  was := FAskingEnabled;
+  FAskingEnabled := True;
+  try
+    FOnEnableItem(Self, AIndex, Result);
+  finally
+    FAskingEnabled := was;
+  end;
 end;
 
 function TTyCustomControlList.IsControlVisible(AIndex: Integer; AControl: TControl): Boolean;
+var
+  places: TRowPlaces;
+  r: TRect;
 begin
   if AControl = nil then Exit(False);
   Result := AControl.Visible;
+  r := Rect(0, 0, 0, 0);
+  if FindPlaces(AIndex, True, places) then PlaceIn(places, AControl, r, Result);
   if Assigned(FOnShowControl) then FOnShowControl(Self, AIndex, AControl, Result);
 end;
 
@@ -1383,6 +2104,9 @@ begin
     if FScrollPos > m then FScrollPos := Integer(m);
     if FScrollPos < 0 then FScrollPos := 0;
     if csDesigning in ComponentState then Exit;
+    { At once, not at the next painting: code that places a control in between measures its
+      anchors against the item as it is now. }
+    SizeTemplate(L.IW, L.IH, False);
     if wantV and (FVBar = nil) then
     begin
       FAddingInternal := True;
@@ -1572,35 +2296,45 @@ end;
 
 function TTyCustomControlList.ItemControlAtPos(AIndex, X, Y: Integer): TControl;
 var
-  r: TRect;
+  r, area: TRect;
   i: Integer;
   c: TControl;
   p: TPoint;
+  places: TRowPlaces;
+  kept, shown: Boolean;
 begin
   Result := nil;
   if (AIndex < 0) or (AIndex >= FItemCount) or (FTemplate = nil) then Exit;
   r := ItemRect(AIndex);
   if not PtInRect(r, Point(X, Y)) then Exit;
   EnsureTemplateSize(Layout);
+  shown := True;
+  kept := FindPlaces(AIndex, True, places);
   p := Point(X - r.Left, Y - r.Top);
   { Topmost first. }
   for i := FTemplate.ControlCount - 1 downto 0 do
   begin
     c := FTemplate.Controls[i];
-    if PtInRect(c.BoundsRect, p) and IsControlVisible(AIndex, c) and
+    area := c.BoundsRect;
+    if kept then PlaceIn(places, c, area, shown);
+    if PtInRect(area, p) and IsControlVisible(AIndex, c) and
        IsControlEnabled(AIndex, c) then
       Exit(c);
   end;
 end;
 
+procedure TTyCustomControlList.SizeTemplate(AWidth, AHeight: Integer; AIfDue: Boolean);
+begin
+  if FHoldTemplate or FPainting or (FTemplate = nil) then Exit;
+  if (FTemplate.Width = AWidth) and (FTemplate.Height = AHeight)
+    and not (AIfDue and FTemplate.FLayoutDue) then Exit;
+  if FTemplate.AnyLoading then Exit;
+  FTemplate.SizeTo(AWidth, AHeight);
+end;
+
 procedure TTyCustomControlList.EnsureTemplateSize(const L: TLayout);
 begin
-  if FTemplate = nil then Exit;
-  if (FTemplate.Width <> L.IW) or (FTemplate.Height <> L.IH) then
-  begin
-    FTemplate.SetBounds(0, 0, L.IW, L.IH);
-    FTemplate.Relayout;
-  end;
+  SizeTemplate(L.IW, L.IH, True);
 end;
 
 procedure TTyCustomControlList.ScrollIntoView(AIndex: Integer);
@@ -1660,7 +2394,12 @@ end;
 procedure TTyCustomControlList.Invalidate;
 begin
   if FPainting then Exit;   // a template control told of a change while a row is painted
-  if FKeepCache = 0 then DropRowCache;
+  if FKeepCache = 0 then
+  begin
+    DropRowCache;
+    FPlaces := nil;
+    FPaintedPlaces := 0;
+  end;
   inherited Invalidate;
 end;
 
@@ -1709,6 +2448,7 @@ var
 begin
   for i := 0 to High(FRows) do
     if FRows[i].Index = AIndex then FRows[i].Index := -1;
+  ForgetPlaces(AIndex, AIndex);
   if not HandleAllocated or FPainting then
   begin
     RepaintKeep;
@@ -1754,10 +2494,13 @@ function TTyCustomControlList.AcquireRow(AIndex, AW, AH, AState: Integer): Integ
 var
   i: Integer;
 begin
-  { A slot not used in this paint: a dropped one, or one whose row is off screen now. }
+  { A dropped one, or one whose row is off screen now or was painted for an answer. }
   Result := -1;
-  for i := 0 to High(FRows) do
-    if not FRows[i].Used then begin Result := i; Break; end;
+  for i := High(FRows) downto 0 do
+    if FRows[i].Index < 0 then Result := i;
+  if Result < 0 then
+    for i := High(FRows) downto 0 do
+      if not FRows[i].Used then Result := i;
   if Result < 0 then
   begin
     Result := Length(FRows);
@@ -1779,6 +2522,175 @@ begin
     State := AState;
     Used := True;
   end;
+end;
+
+function TTyCustomControlList.RowPicture(AIndex: Integer; const L: TLayout; const AItem: TRect;
+  const AState: TOwnerDrawState): Integer;
+var
+  key: Integer;
+begin
+  key := StateKey(AState);
+  Result := FindRow(AIndex, L.IW, L.IH, key);
+  if Result >= 0 then
+    FRows[Result].Used := True
+  else
+  begin
+    Result := AcquireRow(AIndex, L.IW, L.IH, key);
+    RenderItem(FRows[Result].Bmp.Canvas, AIndex, L.IW, L.IH, AState, AItem, True);
+  end;
+end;
+
+function TTyCustomControlList.PlacesNow: TRowPlaces;
+var
+  i: Integer;
+begin
+  Result := Default(TRowPlaces);
+  SetLength(Result.Controls, FTemplate.ControlCount);
+  SetLength(Result.Rects, FTemplate.ControlCount);
+  SetLength(Result.Shown, FTemplate.ControlCount);
+  for i := 0 to FTemplate.ControlCount - 1 do
+  begin
+    Result.Controls[i] := FTemplate.Controls[i];
+    Result.Rects[i] := FTemplate.Controls[i].BoundsRect;
+    Result.Shown[i] := FTemplate.Controls[i].Visible;
+  end;
+end;
+
+procedure TTyCustomControlList.KeepPlaces(const APlaces: TRowPlaces);
+var
+  i: Integer;
+begin
+  for i := 0 to High(FPlaces) do
+    with FPlaces[i] do
+      if (Index = APlaces.Index) and (W = APlaces.W) and (H = APlaces.H)
+        and (State = APlaces.State) then
+      begin
+        FPlaces[i] := APlaces;
+        Exit;
+      end;
+  SetLength(FPlaces, Length(FPlaces) + 1);
+  FPlaces[High(FPlaces)] := APlaces;
+end;
+
+procedure TTyCustomControlList.ForgetPlaces(AFirst, ALast: Integer);
+var
+  i, n: Integer;
+begin
+  n := 0;
+  for i := 0 to High(FPlaces) do
+    if (FPlaces[i].Index < AFirst) or (FPlaces[i].Index > ALast) then
+    begin
+      if n < i then FPlaces[n] := FPlaces[i];
+      Inc(n);
+    end;
+  SetLength(FPlaces, n);
+  if FPaintedPlaces > n then FPaintedPlaces := n;
+end;
+
+function TTyCustomControlList.FindPlaces(AIndex: Integer; APaintIt: Boolean;
+  out APlaces: TRowPlaces): Boolean;
+const
+  CAskedPlaces = 16;
+var
+  L: TLayout;
+  st: TOwnerDrawState;
+
+  function Find: Boolean;
+  var
+    i: Integer;
+  begin
+    Result := False;
+    for i := 0 to High(FPlaces) do
+      with FPlaces[i] do
+        if (Index = AIndex) and (W = L.IW) and (H = L.IH) and (State = StateKey(st)) then
+        begin
+          APlaces := FPlaces[i];
+          Exit(True);
+        end;
+  end;
+
+  { The picture is there for the next painting unless another row is asked for first: a program
+    may ask for every row there is. The same goes for the places beyond a handful. Without the
+    row cache the picture goes at once. }
+  procedure PaintIt;
+  var
+    slot: Integer;
+    bmp: TBitmap;
+  begin
+    EnsureTemplateSize(L);
+    if Length(FPlaces) > FPaintedPlaces + CAskedPlaces then
+      SetLength(FPlaces, FPaintedPlaces);
+    { One painted before any row was laid out differently has no places. }
+    slot := FindRow(AIndex, L.IW, L.IH, StateKey(st));
+    if slot >= 0 then FRows[slot].Index := -1;
+    bmp := nil;
+    FPainting := True;
+    FPaintIndex := AIndex;
+    try
+      if FRowCache then
+      begin
+        slot := RowPicture(AIndex, L, ItemRect(AIndex), st);
+        FRows[slot].Used := False;
+      end
+      else
+      begin
+        bmp := TBitmap.Create;
+        bmp.SetSize(L.IW, L.IH);
+        RenderItem(bmp.Canvas, AIndex, L.IW, L.IH, st, ItemRect(AIndex), True);
+      end;
+    finally
+      FPaintIndex := -1;
+      FPainting := False;
+      bmp.Free;
+    end;
+  end;
+
+begin
+  Result := False;
+  { The row being painted is the one the template shows. And what a row shows may depend on
+    whether it is enabled: a question OnEnableItem asks, which is about to say so, is answered
+    from the template as it stands. }
+  if not FRowsDiffer or (FPaintIndex = AIndex) or FAskingEnabled then Exit;
+  if (AIndex < 0) or (AIndex >= FItemCount) then Exit;
+  L := Layout;
+  st := GetItemState(AIndex);
+  Result := Find;
+  if Result or not APaintIt or FPainting then Exit;
+  PaintIt;
+  Result := Find;
+end;
+
+procedure TTyCustomControlList.PlaceIn(const APlaces: TRowPlaces; AControl: TControl;
+  var ARect: TRect; var AShown: Boolean);
+var
+  i: Integer;
+begin
+  for i := 0 to High(APlaces.Controls) do
+    if APlaces.Controls[i] = AControl then
+    begin
+      ARect := APlaces.Rects[i];
+      AShown := APlaces.Shown[i];
+      Exit;
+    end;
+end;
+
+function TTyCustomControlList.RectInRow(AIndex: Integer; AControl: TControl): TRect;
+var
+  places: TRowPlaces;
+  shown: Boolean;
+begin
+  Result := AControl.BoundsRect;
+  shown := True;
+  if FindPlaces(AIndex, True, places) then PlaceIn(places, AControl, Result, shown);
+end;
+
+function TTyCustomControlList.KeptRowCount: Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to High(FRows) do
+    if FRows[i].Bmp <> nil then Inc(Result);
 end;
 
 procedure TTyCustomControlList.ReleaseUnusedRows;
@@ -2000,6 +2912,16 @@ end;
 
 procedure TTyCustomControlList.RenderItem(ACanvas: TCanvas; AIndex, AW, AH: Integer;
   const AState: TOwnerDrawState; const AClientRect: TRect; AFillGround: Boolean);
+begin
+  try
+    DrawRow(ACanvas, AIndex, AW, AH, AState, AClientRect, AFillGround);
+  finally
+    FTemplate.RowDone;
+  end;
+end;
+
+procedure TTyCustomControlList.DrawRow(ACanvas: TCanvas; AIndex, AW, AH: Integer;
+  const AState: TOwnerDrawState; const AClientRect: TRect; AFillGround: Boolean);
 var
   P: TTyPainter;
   fill, ground: TTyFill;
@@ -2012,6 +2934,7 @@ var
   rest: TTyFill;
   restInk: TTyColor;
   restCorners: TTyCorners;
+  places: TRowPlaces;
 begin
   Inc(FRendered);
   r := Rect(0, 0, AW, AH);
@@ -2044,10 +2967,20 @@ begin
   else if (fill.Kind = tfkLinearGradient) then
     FTemplate.FGround := fill;
   FTemplate.FHasGround := True;
-  { 2. The application fills the template from its data, and may draw under the controls; a
-    control that sizes itself to what it was given is laid out again. }
+  { 2. The application fills the template from its data, and may draw under the controls. If
+    that changed what the layout depends on -- a control is hidden in this row, moved, or sizes
+    itself to what it was given -- the row is laid out for itself. }
   DoBeforeDrawItem(AIndex, ACanvas, r, AState);
-  if FTemplate.HasAutoSized then FTemplate.Relayout;
+  if FTemplate.LayRowOut then FRowsDiffer := True;
+  if FRowsDiffer then
+  begin
+    places := PlacesNow;
+    places.Index := AIndex;
+    places.W := AW;
+    places.H := AH;
+    places.State := StateKey(AState);
+    KeepPlaces(places);
+  end;
   { 3. The controls. A label takes the item's ink in a state whose ink is not the resting one. }
   useInk := False;
   if FSelOptions.UseFontColorForLabels and ([odSelected, odHotLight] * AState <> []) and
@@ -2097,7 +3030,7 @@ var
   P: TTyPainter;
   S: TTyStyleSet;
   L: TLayout;
-  first, last, i, slot, savedOuter, savedRow, key: Integer;
+  first, last, i, slot, savedOuter, savedRow: Integer;
   cell, item, ir: TRect;
   st: TOwnerDrawState;
   dc: HDC;
@@ -2116,6 +3049,7 @@ begin
   end;
   if FTemplate = nil then Exit;
   EnsureTemplateSize(L);
+  FTemplate.FSettled := True;
   dc := ACanvas.Handle;
   sc := TyCanvasDeviceScale(ACanvas);
   { A kept picture is drawn 1:1; on a canvas in layout units of a Retina screen it would be
@@ -2137,15 +3071,7 @@ begin
       FPaintIndex := i;
       if cache then
       begin
-        key := StateKey(st);
-        slot := FindRow(i, L.IW, L.IH, key);
-        if slot < 0 then
-        begin
-          slot := AcquireRow(i, L.IW, L.IH, key);
-          RenderItem(FRows[slot].Bmp.Canvas, i, L.IW, L.IH, st, item, True);
-        end
-        else
-          FRows[slot].Used := True;
+        slot := RowPicture(i, L, item, st);
         ACanvas.Draw(item.Left, item.Top, FRows[slot].Bmp);
       end
       else
@@ -2168,6 +3094,10 @@ begin
     RestoreDC(dc, savedOuter);
   end;
   if cache then ReleaseUnusedRows else DropRowCache;
+  { Of the rows that went out of sight nothing is asked. }
+  ForgetPlaces(Low(Integer), first - 1);
+  ForgetPlaces(last + 1, High(Integer));
+  FPaintedPlaces := Length(FPlaces);
 end;
 
 procedure TTyCustomControlList.PaintDesign(ACanvas: TCanvas);
@@ -2301,7 +3231,7 @@ end;
 
 procedure TTyCustomControlList.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
-  r: TRect;
+  r, place: TRect;
 begin
   inherited MouseMove(Shift, X, Y);
   if csDesigning in ComponentState then Exit;
@@ -2311,8 +3241,11 @@ begin
   if (FHotControl is TTyCustomControlListButton) and (FHotIndex >= 0) then
   begin
     r := ItemRect(FHotIndex);
-    TControlAccess(FHotControl).MouseMove(Shift, X - r.Left - FHotControl.Left,
-      Y - r.Top - FHotControl.Top);
+    place := RectInRow(FHotIndex, FHotControl);
+    { The row may have been painted for that, and its handler have freed the button. }
+    if FHotControl <> nil then
+      TControlAccess(FHotControl).MouseMove(Shift, X - r.Left - place.Left,
+        Y - r.Top - place.Top);
   end;
 end;
 
@@ -2355,7 +3288,7 @@ procedure TTyCustomControlList.MouseDown(Button: TMouseButton; Shift: TShiftStat
 var
   idx: Integer;
   c: TControl;
-  r: TRect;
+  r, place: TRect;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if (csDesigning in ComponentState) or not IsEnabled then Exit;
@@ -2365,6 +3298,8 @@ begin
   idx := ItemAtPos(X, Y);
   if (idx < 0) or not IsItemEnabled(idx) then Exit;
   c := ItemControlAtPos(idx, X, Y);
+  { Now: the selection the press brings may give the row another layout. }
+  if c <> nil then place := RectInRow(idx, c);
   FDownIndex := idx;
   FDownControl := c;
   if ssDouble in Shift then
@@ -2381,7 +3316,7 @@ begin
   if (FDownControl = c) and (c is TTyCustomControlListButton) then
   begin
     r := ItemRect(idx);
-    TControlAccess(c).MouseDown(Button, Shift, X - r.Left - c.Left, Y - r.Top - c.Top);
+    TControlAccess(c).MouseDown(Button, Shift, X - r.Left - place.Left, Y - r.Top - place.Top);
     UpdateItem(idx);
   end;
 end;
@@ -2390,7 +3325,7 @@ procedure TTyCustomControlList.MouseUp(Button: TMouseButton; Shift: TShiftState;
 var
   idx, downIdx: Integer;
   c, downC: TControl;
-  r: TRect;
+  r, place: TRect;
 begin
   inherited MouseUp(Button, Shift, X, Y);
   if (csDesigning in ComponentState) or (Button <> mbLeft) then Exit;
@@ -2404,7 +3339,9 @@ begin
     if downC is TTyCustomControlListButton then
     begin
       r := ItemRect(downIdx);
-      TControlAccess(downC).MouseUp(Button, Shift, X - r.Left - downC.Left, Y - r.Top - downC.Top);
+      place := RectInRow(downIdx, downC);
+      TControlAccess(downC).MouseUp(Button, Shift, X - r.Left - place.Left,
+        Y - r.Top - place.Top);
       UpdateItem(downIdx);
     end;
     idx := ItemAtPos(X, Y);
@@ -2602,7 +3539,7 @@ var
   idx: Integer;
   c: TControl;
   txt: string;
-  r: TRect;
+  r, place: TRect;
 begin
   inherited;
   info := PHintInfo(Message.LParam);
@@ -2617,7 +3554,11 @@ begin
   { Asked again on another item or another control. }
   r := ItemRect(idx);
   if c <> nil then
-    r := Rect(r.Left + c.Left, r.Top + c.Top, r.Left + c.Left + c.Width, r.Top + c.Top + c.Height);
+  begin
+    place := RectInRow(idx, c);
+    r := Rect(r.Left + place.Left, r.Top + place.Top, r.Left + place.Right,
+      r.Top + place.Bottom);
+  end;
   info^.CursorRect := r;
   if txt = '' then Message.Result := 1;
 end;

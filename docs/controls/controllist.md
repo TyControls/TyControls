@@ -8,6 +8,8 @@
 
 在列表左上角的模板区放一个 `TTyLabel` 和一个 `TTyControlListButton`。可以放入 `TGraphicControl` 的后代，如图片、标签、形状和进度条。有独立窗口的编辑框和普通按钮无法在多个条目之间共享。代码创建的控件用 `List.AddControlToItem(Label1, True)` 放入模板。运行时模板的父控件可通过 `List.ItemControls` 取得。
 
+模板里的控件用 `Align` 和 `Anchors` 跟随条目的大小，和放在面板上一样。例如 `Anchors = [akTop, akRight]` 的标签到条目右边缘的距离始终和设计时相同，列表变宽或出现滚动条时也不变；窗体按别的缩放比例显示时，这段距离跟着一起缩放。
+
 把 `ItemCount` 设成记录数。给 `OnBeforeDrawItem` 绑定以下方法，按下标读取数据。所有行共用同一个标签，每次绘制都要为它赋值，包括空值。
 
 ```pascal
@@ -17,6 +19,12 @@ begin
   Label1.Caption := Names[Index];
 end;
 ```
+
+在 `OnBeforeDrawItem` 里也可以只在某些行隐藏、显示或移动控件，每一行都按自己的状态排布，点击、悬停和提示也以指针所在的那一行为准。把某一行里带 `Align` 的控件设成 `Visible := False`，这一行的其他控件会补上它的位置，和面板上一样；想让其他控件留在原位，就改用 `OnShowControl` 来隐藏。
+
+画完一行后，控件回到条目平时的位置，一行的排布不会影响下一行：某一行的标签因为文字多而变高，其他行不变；同一侧对齐的几个控件，次序也始终不变。平时隐藏、只在某些行显示的控件也有自己的位置和次序，一样跟随条目的大小和缩放。`Visible`、`Caption`、字体和代码自己设的位置、大小不会被还原，设过一次就一直有效，所以每一行都要把会变的属性设一遍。
+
+用 `ItemControlAtPos` 或 `IsControlVisible` 询问还没画过的行时，如果各行的排布不同，列表会先为那一行调用 `OnBeforeDrawItem` 和 `OnAfterDrawItem`，再回答。
 
 `ARect` 使用条目内的设备像素坐标，左上角为 `(0, 0)`。`OnAfterDrawItem` 可在条目上叠加绘制。`OnBeforeDrawItems` 和 `OnAfterDrawItems` 包围整批条目的绘制。数据变化时调用 `UpdateItem(Index)` 让一行失效，或用 `Invalidate` 让全部缓存失效。默认开启 `RowCache`，命中缓存时不会再触发该行的绘制事件。
 
