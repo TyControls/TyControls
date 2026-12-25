@@ -167,7 +167,7 @@ type
   private type
     { What the list knows of one control of the item. }
     TSlot = record
-      Control: TControl;
+      Control: TControl;    // nil: freed since MatchSlots, by an OnChangeBounds say
       Align: TAlign;
       Asked: TRect;         // the bounds the application gave it, without what a layout added
       AskedIn: TSize;       // the item's size then
@@ -1071,8 +1071,8 @@ var
 begin
   Result := MatchSlots;
   for i := 0 to High(FSlots) do
-    if (FSlots[i].Align <> FSlots[i].Control.Align)
-      or not EqualRect(FSlots[i].Held, FSlots[i].Control.BoundsRect) then
+    if (FSlots[i].Control <> nil) and ((FSlots[i].Align <> FSlots[i].Control.Align)
+      or not EqualRect(FSlots[i].Held, FSlots[i].Control.BoundsRect)) then
     begin
       TakeBounds(FSlots[i]);
       Result := True;
@@ -1083,7 +1083,8 @@ procedure TTyControlListTemplate.Hold;
 var
   i: Integer;
 begin
-  for i := 0 to High(FSlots) do FSlots[i].Held := FSlots[i].Control.BoundsRect;
+  for i := 0 to High(FSlots) do
+    if FSlots[i].Control <> nil then FSlots[i].Held := FSlots[i].Control.BoundsRect;
 end;
 
 procedure TTyControlListTemplate.PutAsked(APlacesToo: Boolean);
@@ -1095,6 +1096,7 @@ begin
   for i := 0 to High(FSlots) do
   begin
     c := TControlAccess(FSlots[i].Control);
+    if c = nil then Continue;
     w := c.Width;
     h := c.Height;
     { Held at both sides it ends as far from the item's edge as it did when it was put there; it
@@ -1136,6 +1138,7 @@ begin
   for i := 0 to High(FSlots) do
     with FSlots[i] do
     begin
+      if Control = nil then Continue;
       Asked := TControlAccess(Control).BaseBounds;
       AskedIn := TControlAccess(Control).BaseParentClientSize;
     end;
@@ -1162,7 +1165,7 @@ begin
     for i := 0 to High(FSlots) do
     begin
       c := FSlots[i].Control;
-      if not c.Visible then Continue;   { LCL leaves it out as well }
+      if (c = nil) or not c.Visible then Continue;   { a hidden one LCL leaves out as well }
       x := c.Left;
       y := c.Top;
       w := c.Width;
@@ -1195,18 +1198,26 @@ end;
 
 procedure TTyControlListTemplate.LayOutShowing(AEveryOne: Boolean);
 var
-  i: Integer;
-  shown: array of Boolean;
+  i, n: Integer;
+  hidden: array of TControl;
 begin
-  shown := nil;
-  SetLength(shown, ControlCount);
+  hidden := nil;
+  SetLength(hidden, ControlCount);
+  n := 0;
   for i := 0 to ControlCount - 1 do
-  begin
-    shown[i] := Controls[i].Visible;
-    if AEveryOne or LacksTurn(Controls[i]) then Controls[i].Visible := True;
+    if not Controls[i].Visible and (AEveryOne or LacksTurn(Controls[i])) then
+    begin
+      hidden[n] := Controls[i];
+      Inc(n);
+    end;
+  try
+    for i := 0 to n - 1 do hidden[i].Visible := True;
+    LayOut;
+  finally
+    { An OnChangeBounds may have raised, or have freed one of them. }
+    for i := 0 to n - 1 do
+      if GetControlIndex(hidden[i]) >= 0 then hidden[i].Visible := False;
   end;
-  LayOut;
-  for i := 0 to ControlCount - 1 do Controls[i].Visible := shown[i];
 end;
 
 procedure TTyControlListTemplate.GiveTurns;
@@ -1248,6 +1259,7 @@ begin
   for i := 0 to High(FSlots) do
     with FSlots[i] do
     begin
+      if Control = nil then Continue;
       now[i] := Control.Visible;
       if now[i] <> LeftShown then RestShown := now[i];
       Control.Visible := RestShown;
@@ -1265,7 +1277,7 @@ begin
     begin
       Rest := Held;
       LeftShown := now[i];
-      if now[i] = RestShown then Continue;
+      if (Control = nil) or (now[i] = RestShown) then Continue;
       Control.Visible := now[i];
       FAtRest := False;
     end;
@@ -1295,8 +1307,8 @@ var
 begin
   for i := 0 to High(FSlots) do
     with FSlots[i] do
-      if (Control.Visible <> RestShown) or not EqualRect(Control.BoundsRect, Rest) then
-        Exit(False);
+      if (Control <> nil) and ((Control.Visible <> RestShown)
+        or not EqualRect(Control.BoundsRect, Rest)) then Exit(False);
   Result := True;
 end;
 
@@ -1321,6 +1333,7 @@ begin
   for i := 0 to High(FSlots) do
     with FSlots[i] do
     begin
+      if Control = nil then Continue;
       LeftShown := Control.Visible;
       { The caption stays, and the size of a control that sizes itself is the caption's. }
       w := Rest.Right - Rest.Left;

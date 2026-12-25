@@ -309,6 +309,12 @@ type
       AState: TOwnerDrawState);
     procedure FreeWhenHot(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
       AState: TOwnerDrawState);
+    { OnChangeBounds of the second control, once: frees the third; raises. }
+    procedure FreeTheNext(Sender: TObject);
+    procedure RaiseOnce(Sender: TObject);
+    { After row 1, before its controls go back: the second one gets FreeTheNext. }
+    procedure FreeAsTheyGoBack(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
     procedure EnableAndAsk(Sender: TObject; AIndex: Integer; var AEnabled: Boolean);
     procedure WriteOnTheWay(Sender: TObject; AIndex: Integer; AControl: TControl;
       var AVisible: Boolean);
@@ -358,6 +364,8 @@ type
     procedure TestMovedJustBeforeTheItemIsResized;
     procedure TestAnAutoSizedControlHeldAtBothSides;
     procedure TestALayoutPropertySetAfterARow;
+    procedure TestAControlMayGoWhileTheOthersGoBack;
+    procedure TestAHiddenControlStaysHiddenWhenALayoutFails;
     procedure TestEveryAnchorSetByTheArithmetic;
     procedure TestAHandlerMayFreeTheButtonUnderThePointer;
     procedure TestWritingWhileARowIsPainted;
@@ -5042,6 +5050,69 @@ procedure TControlListRowsApartTest.SpaceAfter(Sender: TObject; ACanvas: TCanvas
 begin
   FSeen[Index] := IntToStr(FC[0].Left);
   FC[0].BorderSpacing.Left := 25;
+end;
+
+procedure TControlListRowsApartTest.FreeTheNext(Sender: TObject);
+begin
+  FC[1].OnChangeBounds := nil;
+  FreeAndNil(FC[2]);
+end;
+
+procedure TControlListRowsApartTest.FreeAsTheyGoBack(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  if (Index = 1) and (FC[2] <> nil) then FC[1].OnChangeBounds := @FreeTheNext;
+end;
+
+{ Red when the list goes on with a control that the OnChangeBounds of another one has freed
+  while the controls of a row go back: an access violation. }
+procedure TControlListRowsApartTest.TestAControlMayGoWhileTheOthersGoBack;
+begin
+  FHide := 0;
+  AddShape(0, 0, 30, 20).Align := alLeft;
+  AddShape(30, 0, 40, 20).Align := alLeft;
+  AddShape(100, 0, 40, 20);
+  AddShape(200, 0, 40, 20).Anchors := [akTop, akRight];
+  FList.OnAfterDrawItem := @FreeAsTheyGoBack;
+  PaintOnce(FList);
+  AssertTrue('precondition: it is gone', FC[2] = nil);
+  AssertEquals('three are left', 3, FList.ItemControls.ControlCount);
+  FList.Width := 350;
+  PaintOnce(FList);
+  AssertEquals('the last one follows the item', 250, FC[3].Left);
+end;
+
+procedure TControlListRowsApartTest.RaiseOnce(Sender: TObject);
+begin
+  FC[1].OnChangeBounds := nil;
+  raise EAbort.Create('an OnChangeBounds that fails');
+end;
+
+{ Red when an OnChangeBounds that raises during a layout leaves a control shown that is hidden:
+  the layout shows every one for a moment, and the second moves for the first. }
+procedure TControlListRowsApartTest.TestAHiddenControlStaysHiddenWhenALayoutFails;
+var
+  raised: Boolean;
+begin
+  AddShape(0, 0, 30, 20).Align := alLeft;
+  AddShape(30, 0, 40, 20).Align := alLeft;
+  FC[0].Visible := False;
+  PaintOnce(FList);
+  AssertEquals('precondition: the second has its place', 0, FC[1].Left);
+  FC[1].OnChangeBounds := @RaiseOnce;
+  raised := False;
+  try
+    FList.Width := 350;
+    PaintOnce(FList);
+  except
+    on EAbort do raised := True;
+  end;
+  AssertTrue('precondition: it raised', raised);
+  AssertFalse('hidden still', FC[0].Visible);
+  FList.Invalidate;
+  PaintOnce(FList);
+  AssertFalse('and after the next painting', FC[0].Visible);
+  AssertEquals('and the second is where it was', 0, FC[1].Left);
 end;
 
 { Red when a property the layout depends on is set after a row, and no row shows it. }
