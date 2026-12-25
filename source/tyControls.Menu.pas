@@ -14,6 +14,11 @@ const
   TyMenuArrowSlot       = 16;  // width reserved at the right for a submenu ▸ arrow
   TyMenuCheckSlot       = 18;  // width reserved at the left for a check/radio glyph
   TyMenuShortcutGap     = 24;  // min gap between caption and the right-aligned shortcut text
+  { #713. The room between the icons of a menu and its captions, logical px, in a menu that shows
+    an icon; and the size the theme draws the icons at -- 0, the default: at their own. }
+  TyMenuIconGapVar      = '--menu-icon-gap';
+  TyMenuIconGapDef      = 4;
+  TyMenuIconSizeVar     = '--menu-icon-size';
   TyMenuHoverOpenDelay  = 350; // ms the highlight must rest on a submenu row before it auto-opens
 
 type
@@ -27,6 +32,10 @@ type
   TTyMenuAdjacentEvent = procedure(Sender: TObject; ADelta: Integer) of object;
 
   TTyMenuRowKind = (mrkItem, mrkSeparator, mrkHeader);
+
+  { Where a menu row's icon comes from: nowhere; the image list the row resolved to
+    (TTyMenuRow.LCLImages); the menu's own Images (TTyImagesMenu); the theme (TTyGlyphMenuItem). }
+  TTyMenuIconSource = (misNone, misRowList, misImages, misTheme);
 
   { #451. VCL's TMenuBreak, member for member, so `Break = mbBarBreak` copied out of a Delphi
     form reads back (LCL's TMenuItem has no Break). mbBreak starts a new column of the menu;
@@ -222,10 +231,28 @@ type
     procedure SetOwnerDraw(AValue: Boolean);
     procedure InvalidateMeasure;
     procedure EnsureMeasured(APPI: Integer);
-    { Device size of the LCL image-list icons these rows resolved to, or (0,0) when no
-      row has one. Drives the left-slot width and the row-height floor: an image list
-      carries its own pixel size and SubMenuImagesWidth can ask for a bigger one. }
-    function LCLIconSize(APPI: Integer): TSize;
+    procedure SetImages(AValue: TCustomImageList);
+    { The icon row AIndex has, asked by the measuring and by the paint. Whether it is what
+      fills the slot is the paint's: a check mark goes first. }
+    function RowIcon(AIndex: Integer): TTyMenuIconSource;
+    { #713. Row AIndex's icon is drawn, or would be if the item were not checked: an item that
+      can be ticked shows its box in the icon's place, or its tick. }
+    function RowShowsIcon(AIndex: Integer): Boolean;
+    { #713. The side of row AIndex's icon in device px, when one was asked for: the ImagesWidth
+      of the menu for its own Images (TTyImagesMenu); else --menu-icon-size, for the icons that
+      are drawn at any size. 0 when none was, or when the image list has the word (an
+      ImagesWidth or SubMenuImagesWidth beside the row's own, or fixed pictures: LCLIcon). }
+    function AskedIconPx(AIndex, APPI: Integer): Integer;
+    { The ImagesWidth of the menu row AIndex is in; 0 unless it is set. }
+    function MenuImagesWidth(AIndex: Integer): Integer;
+    { Row AIndex's icon comes in a size of its list's, picked as LCL picks it for AWidth (at 96
+      PPI, 0 = the list's own): from the row's own list, or from an LCL list in Images with an
+      ImagesWidth. Without one Images draws its icons to fill the slot. }
+    function LCLIcon(AIndex: Integer; out AList: TCustomImageList; out AWidth: Integer): Boolean;
+    { Device size of the largest icon among these rows that has a size of its own, or (0,0)
+      when none has. Drives the left-slot width and the row-height floor: an image list
+      carries its own pixel size, and SubMenuImagesWidth or the theme can ask for a bigger one. }
+    function LargestIcon(APPI: Integer): TSize;
     { The TyMenuItem theme states for row AIndex (disabled wins, then the highlight).
       Shared by the default row render and the owner-draw branch so both agree. }
     function RowStateSet(AIndex: Integer): TTyStateSet;
@@ -274,8 +301,12 @@ type
       hit-tests where it paints. }
     function RowHeight(AIndex, APPI: Integer): Integer;
     { Device width of the left check/icon slot: the themed --menu-check-slot, widened
-      when a resolved LCL image list draws wider icons than the slot reserves. }
+      when an icon is wider than the slot reserves. }
     function LeftSlotWidth(APPI: Integer): Integer;
+    { #713. The room between that slot and the captions, device px: --menu-icon-gap in a menu
+      with an icon -- for all of its rows, so that the captions stay in line -- and 0 in one
+      without. }
+    function IconGap(APPI: Integer): Integer;
     { The top of row AIndex: the rows above it in its own column (#451), under the popup's
       top padding, less the scroll. }
     function RowTop(AIndex, APPI: Integer): Integer;
@@ -339,7 +370,7 @@ type
     ForceSquareSurface: Boolean;
     { Icon-column source: when set, an item's ImageIndex renders in the left slot (unless the
       item is checked, where the check glyph wins). Set transiently by the host each popup. }
-    property Images: TCustomImageList read FImages write FImages;
+    property Images: TCustomImageList read FImages write SetImages;
     { Decorative left banner (classic Office style): a themed accent strip BannerWidth px wide
       down the left, with BannerCaption drawn rotated. 0 width = no banner. Set per popup. }
     property BannerCaption: TCaption read FBannerCaption write FBannerCaption;
@@ -1498,7 +1529,7 @@ begin
     bigger one; a 32px icon in a text-height row would be clipped top and bottom. The
     themed text+padding height is the FLOOR, not the ceiling -- no visual value is
     hard-coded here, the extra comes from the app's own image list. }
-  iconH := LCLIconSize(APPI).cy;
+  iconH := LargestIcon(APPI).cy;
   if iconH > Result then Result := iconH;
   if Result < 1 then Result := 1;
 end;
@@ -1509,24 +1540,107 @@ begin
     APPI, 96);
 end;
 
-function TTyMenuView.LCLIconSize(APPI: Integer): TSize;
+procedure TTyMenuView.SetImages(AValue: TCustomImageList);
+begin
+  if FImages = AValue then Exit;
+  FImages := AValue;
+  InvalidateMeasure;   // a menu with icons is laid out for them
+end;
+
+function TTyMenuView.RowIcon(AIndex: Integer): TTyMenuIconSource;
 var
-  i: Integer;
+  row: ^TTyMenuRow;
+begin
+  Result := misNone;
+  row := @FRows[AIndex];
+  { GlyphShowMode decides whether this item takes part in the icon column at all.
+    Nothing consulted it before, so gsmNever drew the icon anyway. }
+  if (row^.Kind <> mrkItem) or not row^.GlyphVisible then Exit;
+  if (row^.LCLImages <> nil) and (row^.ImageIndex >= 0)
+     and (row^.ImageIndex < row^.LCLImages.Count) then
+    Result := misRowList
+  else if (FImages <> nil) and (row^.ImageIndex >= 0)
+     and (row^.ImageIndex < TyImageCount(FImages)) then
+    Result := misImages
+  else if row^.HasThemeGlyph then
+    Result := misTheme;
+end;
+
+function TTyMenuView.RowShowsIcon(AIndex: Integer): Boolean;
+begin
+  Result := (RowIcon(AIndex) <> misNone) and not FRows[AIndex].AlwaysCheckable;
+end;
+
+function TTyMenuView.MenuImagesWidth(AIndex: Integer): Integer;
+var
+  menu: TMenu;
+begin
+  menu := nil;
+  if FRows[AIndex].Item <> nil then menu := FRows[AIndex].Item.GetParentMenu;
+  if menu <> nil then Result := menu.ImagesWidth else Result := 0;
+end;
+
+function TTyMenuView.LCLIcon(AIndex: Integer; out AList: TCustomImageList;
+  out AWidth: Integer): Boolean;
+begin
+  AList := nil;
+  AWidth := 0;
+  case RowIcon(AIndex) of
+    misRowList:
+      begin
+        AList := FRows[AIndex].LCLImages;
+        AWidth := FRows[AIndex].LCLImagesWidth;
+      end;
+    misImages:
+      if not (FImages is TTyCustomVirtualImageList) and (MenuImagesWidth(AIndex) > 0) then
+      begin
+        AList := FImages;
+        AWidth := MenuImagesWidth(AIndex);
+      end;
+  end;
+  Result := AList <> nil;
+end;
+
+function TTyMenuView.AskedIconPx(AIndex, APPI: Integer): Integer;
+begin
+  if not RowShowsIcon(AIndex) then Exit(0);
+  case RowIcon(AIndex) of
+    misRowList:
+      if (FRows[AIndex].LCLImagesWidth > 0)
+         or not (FRows[AIndex].LCLImages is TTyCustomVirtualImageList) then Exit(0);
+    misImages:
+      if not (FImages is TTyCustomVirtualImageList) then Exit(0)
+      else if MenuImagesWidth(AIndex) > 0 then Exit(MulDiv(MenuImagesWidth(AIndex), APPI, 96));
+  end;
+  Result := MulDiv(Max(0, ActiveController.Metric(TyMenuIconSizeVar, 0)), APPI, 96);
+end;
+
+function TTyMenuView.LargestIcon(APPI: Integer): TSize;
+var
+  i, px, w: Integer;
+  list: TCustomImageList;
   Res: TScaledImageListResolution;
 begin
   Result.cx := 0;
   Result.cy := 0;
   for i := 0 to High(FRows) do
-    if (FRows[i].Kind = mrkItem) and FRows[i].GlyphVisible and (FRows[i].LCLImages <> nil)
-       and (FRows[i].ImageIndex >= 0) and (FRows[i].ImageIndex < FRows[i].LCLImages.Count) then
+  begin
+    px := AskedIconPx(i, APPI);
+    if px > 0 then
     begin
-      { LCLImagesWidth is the 96-PPI image width the LCL contract asks for; 0 means "the
-        list's own", which GetWidthForPPI already handles. Canvas factor 1: we draw onto
-        the control canvas, not a scaled backing store. }
-      Res := FRows[i].LCLImages.ResolutionForPPI[FRows[i].LCLImagesWidth, APPI, 1];
+      if px > Result.cx then Result.cx := px;
+      if px > Result.cy then Result.cy := px;
+    end
+    else if LCLIcon(i, list, w) then
+    begin
+      { w is the 96-PPI image width the LCL contract asks for; 0 means "the list's own",
+        which GetWidthForPPI already handles. Canvas factor 1: we draw onto the control
+        canvas, not a scaled backing store. }
+      Res := list.ResolutionForPPI[w, APPI, 1];
       if Res.Width > Result.cx then Result.cx := Res.Width;
       if Res.Height > Result.cy then Result.cy := Res.Height;
     end;
+  end;
 end;
 
 function TTyMenuView.LeftSlotWidth(APPI: Integer): Integer;
@@ -1535,8 +1649,18 @@ var
 begin
   Result := MulDiv(ActiveController.Metric('--menu-check-slot', TyMenuCheckSlot), APPI, 96);
   // Same floor rule as ItemRowHeight: a wider icon would otherwise paint over the caption.
-  iconW := LCLIconSize(APPI).cx;
+  iconW := LargestIcon(APPI).cx;
   if iconW > Result then Result := iconW;
+end;
+
+function TTyMenuView.IconGap(APPI: Integer): Integer;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 0 to High(FRows) do
+    if RowShowsIcon(i) then
+      Exit(Max(0, MulDiv(ActiveController.Metric(TyMenuIconGapVar, TyMenuIconGapDef), APPI, 96)));
 end;
 
 function TTyMenuView.RowHeight(AIndex, APPI: Integer): Integer;
@@ -1665,14 +1789,14 @@ var
   Bmp: TBGRABitmap;
   i, effSize, capW, scW, padLR, leftSlot, rightSlot, gap: Integer;
 begin
-  // Each row's content = check slot + caption + (gap + shortcut) + arrow slot, themed
-  // via TyMenuItem.
+  // Each row's content = check slot (+ the gap after an icon) + caption + (gap + shortcut)
+  // + arrow slot, themed via TyMenuItem.
   SetLength(Result, Length(FRows));
   for i := 0 to High(Result) do Result[i] := 0;
   RowStyle := ActiveController.Model.ResolveStyle('TyMenuItem', '', []);
   effSize := ResolveFontSize(RowStyle);
   padLR := MulDiv(RowStyle.Padding.Left, APPI, 96) + MulDiv(RowStyle.Padding.Right, APPI, 96);
-  leftSlot := LeftSlotWidth(APPI);
+  leftSlot := LeftSlotWidth(APPI) + IconGap(APPI);
   rightSlot := MulDiv(ActiveController.Metric('--menu-arrow-slot', TyMenuArrowSlot), APPI, 96);
   gap := MulDiv(ActiveController.Metric('--menu-shortcut-gap', TyMenuShortcutGap), APPI, 96);
 
@@ -2168,7 +2292,10 @@ var
   P: TTyPainter;
   S, RowStyle, BannerStyle: TTyStyleSet;
   R, RowRect, TextRect, GlyphBox: TRect;
-  i, rowT, rowH, padL, padR, leftSlot, rightSlot, capWeight, iconSz, bannerPx: Integer;
+  i, rowT, rowH, padL, padR, leftSlot, iconGapPx, rightSlot, capWeight, iconSz, iconWidth,
+    bannerPx: Integer;
+  iconFrom: TTyMenuIconSource;
+  iconList: TCustomImageList;
   col, lineX: Integer;
   RowStates: TTyStateSet;
   SepFill: TTyFill;
@@ -2250,6 +2377,7 @@ begin
     end;
 
     leftSlot := LeftSlotWidth(APPI);
+    iconGapPx := IconGap(APPI);
     rightSlot := P.Scale(ActiveController.Metric('--menu-arrow-slot', TyMenuArrowSlot));
     ownerDrawOn := FOwnerDraw;
     SetLength(pendingIcon, 0);
@@ -2340,6 +2468,9 @@ begin
       // Check / radio glyph OR the item's icon in the LEADING slot (a check wins when both apply).
       Slot := Mir(Types.Rect(RowRect.Left + padL, RowRect.Top,
         RowRect.Left + padL + leftSlot, RowRect.Bottom), RowRect);
+      iconFrom := RowIcon(i);
+      { #713: the size that was asked for, else the slot less a pixel on either side. }
+      iconSz := AskedIconPx(i, APPI);
       if FRows[i].Checked then
       begin
         { #672: in a square as wide as the slot. The check mark fills the box it is given, and in
@@ -2363,25 +2494,27 @@ begin
           RowRect.Top + (rowH - leftSlot) div 2 + P.Scale(3),
           Slot.Right - P.Scale(3),
           RowRect.Top + (rowH + leftSlot) div 2 - P.Scale(3)), 2, 1, RowStyle.TextColor)
-      { GlyphShowMode decides whether this item takes part in the icon column at all.
-        Nothing consulted it before, so gsmNever drew the icon anyway. }
-      else if FRows[i].GlyphVisible and (FRows[i].LCLImages <> nil)
-              and (FRows[i].ImageIndex >= 0)
-              and (FRows[i].ImageIndex < FRows[i].LCLImages.Count) then
+      else if (iconFrom = misRowList) and (iconSz > 0) then
+        { #713: a list that draws any size, at the theme's. In the paint's layer, as the list
+          draws a disabled picture and a glyph in the row's ink below. }
+        TyBlitImageScaled(P, FRows[i].LCLImages, FRows[i].ImageIndex,
+          Slot.Left + ((Slot.Right - Slot.Left) - iconSz) div 2,
+          RowRect.Top + (rowH - iconSz) div 2, iconSz, not FRows[i].Enabled, RowStyle.TextColor)
+      else if LCLIcon(i, iconList, iconWidth) then
       begin
         { An LCL image list resolved for THIS row (SubMenuImages walked up the parent
           chain, else the menu's Images) wins over the library's TTyVirtualImageList: a
           SubMenuImages is a deliberate per-submenu override, and TTyImagesMenu.Images
           shadows TMenu.Images so the two cannot collide by accident from the designer.
           It is a GDI list, so it is collected and drawn after EndPaint. }
-        IconRes := FRows[i].LCLImages.ResolutionForPPI[FRows[i].LCLImagesWidth, APPI, 1];
-        if (FRows[i].LCLImages is TTyCustomVirtualImageList)
+        IconRes := iconList.ResolutionForPPI[iconWidth, APPI, 1];
+        if (iconList is TTyCustomVirtualImageList)
            and (not FRows[i].Enabled or
-             TTyCustomVirtualImageList(FRows[i].LCLImages).TakesHostInk(FRows[i].ImageIndex)) then
+             TTyCustomVirtualImageList(iconList).TakesHostInk(FRows[i].ImageIndex)) then
         begin
           { Draw disabled virtual images through the list so its paired image,
             grayscale and opacity apply. Host-coloured glyphs use the row's ink. }
-          TyBlitImageScaled(P, FRows[i].LCLImages, FRows[i].ImageIndex,
+          TyBlitImageScaled(P, iconList, FRows[i].ImageIndex,
             Slot.Left + ((Slot.Right - Slot.Left) - IconRes.Width) div 2,
             RowRect.Top + (rowH - IconRes.Height) div 2, IconRes.Width, not FRows[i].Enabled,
             RowStyle.TextColor);
@@ -2391,8 +2524,8 @@ begin
           if pendingIconCount = Length(pendingIcon) then
             SetLength(pendingIcon, Length(pendingIcon) + 8);
           if P.DeviceScale > 1 then
-            pendingIcon[pendingIconCount].Res := FRows[i].LCLImages.ResolutionForPPI[
-              FRows[i].LCLImagesWidth, APPI * P.DeviceScale, 1]
+            pendingIcon[pendingIconCount].Res := iconList.ResolutionForPPI[
+              iconWidth, APPI * P.DeviceScale, 1]
           else
             pendingIcon[pendingIconCount].Res := IconRes;
           pendingIcon[pendingIconCount].W := IconRes.Width;
@@ -2414,10 +2547,9 @@ begin
           Inc(pendingIconCount);
         end;
       end
-      else if FRows[i].GlyphVisible and (FImages <> nil) and (FRows[i].ImageIndex >= 0)
-              and (FRows[i].ImageIndex < TyImageCount(FImages)) then
+      else if iconFrom = misImages then
       begin
-        iconSz := leftSlot - P.Scale(2);
+        if iconSz <= 0 then iconSz := leftSlot - P.Scale(2);
         if iconSz < P.Scale(8) then iconSz := P.Scale(8);
         { In-layer, both branches: our own list renders the vector exactly at iconSz, a foreign
           list is materialised. Centred in the iconSz slot the check glyph would have used. A
@@ -2426,12 +2558,12 @@ begin
           Slot.Left + ((Slot.Right - Slot.Left) - iconSz) div 2,
           RowRect.Top + (rowH - iconSz) div 2, iconSz, not FRows[i].Enabled, RowStyle.TextColor);
       end
-      else if FRows[i].GlyphVisible and FRows[i].HasThemeGlyph then
+      else if iconFrom = misTheme then
       begin
         { The same square an image would get. A 3px pad leaves the mark the size it has on
           an 18px caption button (pad 4), so the menu and the bar read as one set. In the
           row's text colour, which the disabled state already greys. }
-        iconSz := leftSlot - P.Scale(2);
+        if iconSz <= 0 then iconSz := leftSlot - P.Scale(2);
         if iconSz < P.Scale(8) then iconSz := P.Scale(8);
         GlyphBox.Left := Slot.Left + ((Slot.Right - Slot.Left) - iconSz) div 2;
         GlyphBox.Top := RowRect.Top + (rowH - iconSz) div 2;
@@ -2441,10 +2573,10 @@ begin
           FRows[i].ThemeGlyph, RowStyle.TextColor, 1, 3);
       end;
 
-      // Caption: left-aligned after the check slot, ellipsized before the right slot.
+      // Caption: left-aligned after the check slot and the gap, ellipsized before the right slot.
       // A DefaultItem renders bold; otherwise honour the theme's font-weight.
       if FRows[i].DefaultItem then capWeight := 700 else capWeight := RowStyle.FontWeight;
-      TextRect := Mir(Types.Rect(RowRect.Left + padL + leftSlot, RowRect.Top,
+      TextRect := Mir(Types.Rect(RowRect.Left + padL + leftSlot + iconGapPx, RowRect.Top,
         RowRect.Right - padR - rightSlot, RowRect.Bottom), RowRect);
       P.DrawText(TextRect, FRows[i].Display, RowStyle.FontName, ResolveFontSize(RowStyle),
         capWeight, RowStyle.TextColor, taLeftJustify, tlCenter, True,

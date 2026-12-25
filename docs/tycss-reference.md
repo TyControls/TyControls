@@ -2136,6 +2136,11 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
     - `--headercontrol-icon-size` / `--headercontrol-icon-gap` — 表头控件(`TTyHeaderControl`)分节图标的
       边长、图标与标题的间距(默认 16 / 4)。控件的 `ImagesWidth` 大于 0 时以它为准。也可以只给一条表头设,
       见 §3.4。分节复选框的大小和它后面的间距用上面的 `--checkbox-size` / `--checkbox-gap`。
+    - `--menu-icon-gap` / `--menu-icon-size` — 菜单的图标(4.0):图标和标题之间的间隙,以及图标的边长(默认 4,
+      现代密度 6 / `0`,即图像列表自己的大小)。间隙排在 `--menu-check-slot` 那个槽的后面;图标比槽宽时撑宽的
+      是槽,不会占掉间隙。只有显示图标的菜单才有,而且那个菜单每一行都有,标题保持对齐。边长管得到能画任意
+      大小的列表(`TTyVirtualImageList` 及其派生类)和主题字形(`TTyGlyphMenuItem`);设了 `ImagesWidth` 或
+      `SubMenuImagesWidth` 的以属性为准,LCL 的 `TImageList` 保持自己的大小。
     - `--popover-move-distance` / `--popover-show-duration` / `--popover-hide-duration` — 浮层移入
       走的距离(默认 8)、显示动画和淡出的毫秒数(默认 150 / 100,**不带单位**)。也可以只给一个
       浮层设,见 §3.4。

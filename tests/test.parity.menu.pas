@@ -16,7 +16,7 @@ uses
   LCLType, LCLIntf, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.ImageCollection, tyControls.Menu,
-  tyControls.Painter;
+  tyControls.Painter, tyControls.Base;
 
 type
   { Probe subclass: exposes the protected render/geometry seams plus a mouse-up injector,
@@ -95,6 +95,61 @@ type
     procedure TestSubMenuImagesBeatsTheLibraryIconColumn;
     procedure TestWideIconsWidenTheSlotAndTheRow;
     procedure TestDisabledRowGetsTheGreyedIcon;
+  end;
+
+  { #713: the space between a menu's icons and its captions (--menu-icon-gap), and the size a
+    theme gives the icons (--menu-icon-size). Every item is captioned 'Hlp', so the first white
+    pixel of a row says where its caption starts; the icons are red squares. }
+  TMenuIconLayoutTest = class(TMenuParityFixture)
+  private
+    FList: TCustomImageList;          // an LCL list, 16px
+    FWide: TCustomImageList;          // an LCL list, 48px
+    FColl: TTyImageCollection;
+    FOwn: TTyVirtualImageList;        // the library's list: draws any size
+    procedure Theme(const ATokens: string);
+    function AddItem(AImageIndex: Integer = -1): TMenuItem;
+    procedure Show;
+    { The menu at its own size, at APPI and, for a Retina window, a device scale. }
+    function Picture(APPI: Integer = 96; AScale: Integer = 1): TBGRABitmap;
+    { The box round the pixels of row ARow in the caption's white (AIcon False) or the icon's
+      red (True), layout px at APPI, x from the popup's edge. }
+    function InkBox(ARow: Integer; AIcon: Boolean; APPI: Integer = 96;
+      AScale: Integer = 1): TRect;
+    function CaptionX(ARow: Integer; APPI: Integer = 96): Integer;
+    function Pictures(AItems: Boolean): string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure AnIconStandsAGapBeforeTheCaption;
+    procedure AWideIconKeepsTheWholeGap;
+    procedure TheThemeSetsTheGap;
+    procedure TheGapIsPartOfTheMenusWidth;
+    procedure AMenuWithoutIconsIsTheSamePictureWhateverTheTokens;
+    procedure TheCaptionsOfOneMenuStayInLine;
+    procedure AnIconThatIsNotShownBringsNoGap;
+    procedure AnItemThatShowsABoxInsteadOfItsIconBringsNoGap;
+    procedure TheGapStaysWhenTheItemWithTheIconIsChecked;
+    procedure RightToLeftItIsTheMirrorImage;
+    procedure TheGapScalesWithTheDpi;
+    procedure ModernDensityHasAWiderGap;
+    procedure AThemesGlyphHasTheGapToo;
+    procedure TheThemeSizesTheIconsOfAVirtualList;
+    procedure AnLCLListKeepsItsOwnSize;
+    procedure AWidthSetOnTheMenuWinsOverTheTheme;
+    procedure AWidthSetForASubmenuWinsOverTheTheme;
+    procedure TheThemeSizesTheIconsOfAnImagesMenu;
+    procedure AnImagesMenuKeepsAnLCLListsSize;
+    procedure AWidthSetOnAnImagesMenuWinsToo;
+    procedure AWidthSetOnAnImagesMenuNeedsNoToken;
+    procedure WithoutAWidthAnImagesMenuMeasuresAsBefore;
+    procedure ImagesGivenAfterTheRowsWereMeasuredCount;
+    procedure TheThemeSizesAThemesGlyph;
+    procedure TheIconSizeScalesWithTheDpi;
+    procedure ADisabledIconHasTheSameSize;
+    procedure AtADeviceScaleTheIconIsAsLarge;
+    procedure AMenuBarsDropDownHasBoth;
+    procedure ASubmenuOfAPopupMenuHasBoth;
   end;
 
   TMenuTrackButtonTest = class(TMenuParityFixture)
@@ -710,6 +765,745 @@ begin
   end;
 end;
 
+{ ---- TMenuIconLayoutTest (#713) ------------------------------------------- }
+
+const
+  { The slot begins at the view's 4 px and the row's 4 px of padding. }
+  SlotX = 8;
+  CheckSlot = 18;
+
+procedure TMenuIconLayoutTest.SetUp;
+var
+  master: TBGRABitmap;
+begin
+  inherited SetUp;
+  FList := MakeImageList(16, BGRA(255, 0, 0, 255));
+  FWide := MakeImageList(48, BGRA(255, 0, 0, 255));
+  FColl := TTyImageCollection.Create(FView);
+  master := TBGRABitmap.Create(64, 64, BGRA(255, 0, 0, 255));
+  try
+    FColl.AddBitmap('ico', master);
+  finally
+    master.Free;
+  end;
+  FOwn := TTyVirtualImageList.Create(FView);
+  FOwn.Collection := FColl;
+  FOwn.Names.Text := 'ico';
+end;
+
+procedure TMenuIconLayoutTest.TearDown;
+begin
+  FMenu.Images := nil;
+  FreeAndNil(FWide);
+  FreeAndNil(FList);
+  inherited TearDown;
+end;
+
+{ The fixture's look with ATokens in :root. }
+procedure TMenuIconLayoutTest.Theme(const ATokens: string);
+begin
+  FCtl.LoadThemeCss(':root { ' + ATokens + ' }'
+    + 'TyMenuView { background: #000000; color: #FFFFFF; padding: 4px; '
+    + 'border-width: 0px; border-radius: 0px; }'
+    + 'TyMenuPopup { background: #000000; border-radius: 0px; }'
+    + 'TyMenuItem { background: alpha(#FFFFFF, 0); color: #FFFFFF; '
+    + 'border-color: #FFFFFF; border-radius: 0px; padding: 4px; font-size: 12px; }');
+end;
+
+function TMenuIconLayoutTest.AddItem(AImageIndex: Integer): TMenuItem;
+begin
+  Result := TMenuItem.Create(FMenu);
+  Result.Caption := 'Hlp';
+  Result.GlyphShowMode := gsmAlways;
+  Result.ImageIndex := AImageIndex;
+  FMenu.Items.Add(Result);
+end;
+
+procedure TMenuIconLayoutTest.Show;
+begin
+  FView.SetRows(TyBuildMenuRows(FMenu.Items));
+end;
+
+function TMenuIconLayoutTest.Picture(APPI, AScale: Integer): TBGRABitmap;
+var
+  bmp: TBitmap;
+  w, h: Integer;
+begin
+  w := FView.MeasureWidth(APPI) + 20;
+  h := FView.MeasureHeight(APPI);
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(w * AScale, h * AScale);
+    bmp.Canvas.Brush.Color := clBlack;
+    bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+    if AScale > 1 then TyForceDeviceScaleForTest(AScale, True, False);
+    try
+      FView.RenderTo(bmp.Canvas, Rect(0, 0, w, h), APPI);
+    finally
+      if AScale > 1 then TyForceDeviceScaleForTest(0, False);
+    end;
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+function TMenuIconLayoutTest.InkBox(ARow: Integer; AIcon: Boolean; APPI, AScale: Integer): TRect;
+var
+  img: TBGRABitmap;
+  x, y: Integer;
+  p: TBGRAPixel;
+  hit: Boolean;
+begin
+  Result := Rect(MaxInt, MaxInt, -1, -1);
+  img := Picture(APPI, AScale);
+  try
+    for y := FView.RowTop(ARow, APPI) * AScale
+      to (FView.RowTop(ARow, APPI) + FView.RowHeight(ARow, APPI)) * AScale - 1 do
+      for x := 0 to img.Width - 1 do
+      begin
+        p := img.GetPixel(x, y);
+        { pure red only: the letters have coloured fringes where the text is smoothed so }
+        if AIcon then hit := (p.red > 200) and (p.green < 30) and (p.blue < 30)
+        else hit := (p.red > 60) and (Abs(p.red - p.green) < 30) and (Abs(p.red - p.blue) < 30);
+        if not hit then Continue;
+        if x < Result.Left then Result.Left := x;
+        if y < Result.Top then Result.Top := y;
+        if x + 1 > Result.Right then Result.Right := x + 1;
+        if y + 1 > Result.Bottom then Result.Bottom := y + 1;
+      end;
+  finally
+    img.Free;
+  end;
+  if Result.Right < 0 then
+    Fail(Format('row %d: nothing of that colour was drawn', [ARow]));
+  Result := Rect(Result.Left div AScale, Result.Top div AScale,
+    Result.Right div AScale, Result.Bottom div AScale);
+end;
+
+function TMenuIconLayoutTest.CaptionX(ARow, APPI: Integer): Integer;
+begin
+  Result := InkBox(ARow, False, APPI).Left;
+end;
+
+procedure TMenuIconLayoutTest.AnIconStandsAGapBeforeTheCaption;
+var
+  bare: Integer;
+begin
+  AddItem;
+  Show;
+  bare := CaptionX(0);          // where the slot ends, and the letter's own left margin
+  FMenu.Images := FList;
+  FMenu.Items[0].ImageIndex := 0;
+  Show;
+  AssertEquals('the icon keeps its place in the slot', SlotX + 1, InkBox(0, True).Left);
+  AssertEquals('and the caption moves on by the gap', bare + 4, CaptionX(0));
+end;
+
+procedure TMenuIconLayoutTest.AWideIconKeepsTheWholeGap;
+var
+  bare: Integer;
+begin
+  AddItem;
+  Show;
+  bare := CaptionX(0) - (SlotX + CheckSlot);
+  FMenu.Images := FWide;
+  FMenu.Items[0].ImageIndex := 0;
+  Show;
+  AssertEquals('the icon fills the slot it widened', SlotX + 48, InkBox(0, True).Right);
+  AssertEquals('and the caption still stands the gap away', SlotX + 48 + 4 + bare, CaptionX(0));
+end;
+
+procedure TMenuIconLayoutTest.TheThemeSetsTheGap;
+var
+  bare: Integer;
+begin
+  FMenu.Images := FList;
+  AddItem(0);
+  Theme('--menu-icon-gap: 0px;');
+  Show;
+  bare := CaptionX(0);
+  Theme('--menu-icon-gap: 11px;');
+  Show;
+  AssertEquals('as wide as the theme says', bare + 11, CaptionX(0));
+  Theme('--menu-icon-gap: -5px;');
+  Show;
+  AssertEquals('less than none is none', bare, CaptionX(0));
+end;
+
+procedure TMenuIconLayoutTest.TheGapIsPartOfTheMenusWidth;
+var
+  bare: Integer;
+begin
+  FMenu.Images := FList;
+  AddItem(0);
+  Theme('--menu-icon-gap: 0px;');
+  Show;
+  bare := FView.MeasureWidth(96);
+  Theme('--menu-icon-gap: 11px;');
+  Show;
+  AssertEquals('wider by the gap, so no caption is cut', bare + 11, FView.MeasureWidth(96));
+end;
+
+{ Every kind of row a menu without icons has. As text, so that a difference can be shown. }
+function TMenuIconLayoutTest.Pictures(AItems: Boolean): string;
+var
+  img: TBGRABitmap;
+  it: TMenuItem;
+  ms: TStringStream;
+begin
+  if AItems then
+  begin
+    AddItem.Checked := True;
+    it := AddItem; it.Checked := True; it.RadioItem := True;
+    AddItem.ShowAlwaysCheckable := True;
+    AddItem.ShortCut := ShortCut(VK_S, [ssCtrl]);
+    AddItem.Add(TMenuItem.Create(FMenu));
+    AddItem.Enabled := False;
+    it := AddItem; it.Caption := '-';
+    AddItem(7);                      // an index nothing answers to
+  end;
+  Show;
+  img := Picture;
+  ms := TStringStream.Create('');
+  try
+    ms.WriteBuffer(img.Data^, img.NbPixels * SizeOf(TBGRAPixel));
+    Result := Format('%dx%d ', [img.Width, img.Height]) + ms.DataString;
+  finally
+    ms.Free;
+    img.Free;
+  end;
+end;
+
+procedure TMenuIconLayoutTest.AMenuWithoutIconsIsTheSamePictureWhateverTheTokens;
+var
+  before, after: string;
+begin
+  Theme('--menu-icon-gap: 0px;');
+  before := Pictures(True);
+  Theme('');
+  after := Pictures(False);
+  AssertTrue('the default gap moves nothing', before = after);
+  Theme('--menu-icon-gap: 25px; --menu-icon-size: 40px;');
+  after := Pictures(False);
+  AssertTrue('nor does any other', before = after);
+end;
+
+procedure TMenuIconLayoutTest.TheCaptionsOfOneMenuStayInLine;
+begin
+  FMenu.Images := FWide;
+  AddItem(0);
+  AddItem;
+  AddItem.Checked := True;
+  AddItem.ShowAlwaysCheckable := True;
+  Show;
+  AssertEquals('an item without an icon', CaptionX(0), CaptionX(1));
+  { a check mark and an empty box are drawn in the caption's colour: compare the ends }
+  AssertEquals('a checked one', InkBox(0, False).Right, InkBox(2, False).Right);
+  AssertEquals('one that can be checked', InkBox(0, False).Right, InkBox(3, False).Right);
+end;
+
+procedure TMenuIconLayoutTest.AnIconThatIsNotShownBringsNoGap;
+var
+  bare: Integer;
+begin
+  AddItem;
+  Show;
+  bare := CaptionX(0);
+  FMenu.Images := FList;
+  FMenu.Items[0].ImageIndex := 5;
+  Show;
+  AssertEquals('an index past the end of the list', bare, CaptionX(0));
+  FMenu.Items[0].ImageIndex := 0;
+  FMenu.Items[0].GlyphShowMode := gsmNever;
+  Show;
+  AssertEquals('an item that shows no icon', bare, CaptionX(0));
+end;
+
+{ An item that can be ticked shows its box, or its tick, where the icon would be. }
+procedure TMenuIconLayoutTest.AnItemThatShowsABoxInsteadOfItsIconBringsNoGap;
+var
+  bare, w: Integer;
+begin
+  AddItem;
+  Show;
+  bare := CaptionX(0);
+  w := FView.MeasureWidth(96);
+  AddItem(0).AutoCheck := True;
+  AddItem(0).ShowAlwaysCheckable := True;
+  FMenu.Images := FOwn;
+  Theme('--menu-icon-size: 32px;');
+  Show;
+  AssertEquals('no icon is drawn, so no gap', bare, CaptionX(0));
+  AssertEquals('nor room for one', w, FView.MeasureWidth(96));
+  AddItem(0);
+  Theme('');
+  Show;
+  AssertEquals('with one that is drawn: the gap', bare + 4, CaptionX(0));
+end;
+
+{ Ticking an item must not move the captions. }
+procedure TMenuIconLayoutTest.TheGapStaysWhenTheItemWithTheIconIsChecked;
+var
+  x: Integer;
+begin
+  FMenu.Images := FList;
+  AddItem(0);
+  AddItem;
+  Show;
+  x := CaptionX(1);
+  FMenu.Items[0].Checked := True;
+  Show;
+  AssertEquals('the item under it stays where it was', x, CaptionX(1));
+end;
+
+procedure TMenuIconLayoutTest.RightToLeftItIsTheMirrorImage;
+var
+  bare, w: Integer;
+  icon: TRect;
+begin
+  FView.BiDiMode := bdRightToLeft;
+  FMenu.Images := FWide;
+  AddItem(0);
+  Theme('--menu-icon-gap: 0px;');
+  Show;
+  bare := InkBox(0, True).Left - InkBox(0, False).Right;
+  Theme('--menu-icon-gap: 9px;');
+  Show;
+  w := FView.MeasureWidth(96) + 20;
+  icon := InkBox(0, True);
+  AssertEquals('the icon is at the right', w - SlotX, icon.Right);
+  AssertEquals('and the caption ends the gap before it', bare + 9,
+    icon.Left - InkBox(0, False).Right);
+end;
+
+procedure TMenuIconLayoutTest.TheGapScalesWithTheDpi;
+var
+  bare: Integer;
+begin
+  FMenu.Images := FList;
+  AddItem(0);
+  Theme('--menu-icon-gap: 0px;');
+  Show;
+  bare := CaptionX(0, 144);
+  Theme('');
+  Show;
+  AssertEquals('four at 150%', bare + 6, CaptionX(0, 144));
+end;
+
+procedure TMenuIconLayoutTest.ModernDensityHasAWiderGap;
+var
+  c: TTyStyleController;
+begin
+  c := TTyStyleController.Create(nil);
+  try
+    AssertEquals('classic', TyMenuIconGapDef, c.Metric(TyMenuIconGapVar, -1));
+    c.Density := tdModern;
+    AssertEquals('modern', 6, c.Metric(TyMenuIconGapVar, -1));
+    AssertEquals('and no size of its own', 0, c.Metric(TyMenuIconSizeVar, -1));
+  finally
+    c.Free;
+  end;
+end;
+
+procedure TMenuIconLayoutTest.AThemesGlyphHasTheGapToo;
+var
+  g: TTyGlyphMenuItem;
+  bare: Integer;
+begin
+  AddItem;
+  g := TTyGlyphMenuItem.Create(FMenu);
+  g.Caption := 'Hlp';
+  g.GlyphShowMode := gsmAlways;
+  g.GlyphKind := tgClose;
+  FMenu.Items.Add(g);
+  Theme('--menu-icon-gap: 0px;');
+  Show;
+  bare := CaptionX(0);
+  Theme('--menu-icon-gap: 7px;');
+  Show;
+  AssertEquals('a window menu''s marks are icons', bare + 7, CaptionX(0));
+end;
+
+procedure TMenuIconLayoutTest.TheThemeSizesTheIconsOfAVirtualList;
+var
+  bare, natural: Integer;
+  box: TRect;
+begin
+  AddItem;
+  Show;
+  bare := CaptionX(0) - (SlotX + CheckSlot);
+  FMenu.Images := FOwn;
+  FMenu.Items[0].ImageIndex := 0;
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('unset: the list''s own size', 16, box.Right - box.Left);
+  natural := FView.RowHeight(0, 96);
+  Theme('--menu-icon-size: 32px;');
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('as wide as the theme says', 32, box.Right - box.Left);
+  AssertEquals('and as high', 32, box.Bottom - box.Top);
+  AssertEquals('the slot is as wide, and the gap is kept', SlotX + 32 + 4 + bare, CaptionX(0));
+  AssertTrue(Format('the row makes room (%d, was %d)', [FView.RowHeight(0, 96), natural]),
+    (FView.RowHeight(0, 96) = 32) and (natural < 32));
+end;
+
+procedure TMenuIconLayoutTest.AnLCLListKeepsItsOwnSize;
+var
+  box: TRect;
+begin
+  Theme('--menu-icon-size: 32px;');
+  FMenu.Images := FList;
+  AddItem(0);
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('a list of fixed pictures is not stretched', 16, box.Right - box.Left);
+  AssertTrue('nor is its row', FView.RowHeight(0, 96) < 32);
+end;
+
+procedure TMenuIconLayoutTest.AWidthSetOnTheMenuWinsOverTheTheme;
+var
+  box: TRect;
+begin
+  Theme('--menu-icon-size: 32px;');
+  FMenu.Images := FOwn;
+  FMenu.ImagesWidth := 24;
+  AddItem(0);
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('ImagesWidth', 24, box.Right - box.Left);
+end;
+
+procedure TMenuIconLayoutTest.AWidthSetForASubmenuWinsOverTheTheme;
+var
+  top, leaf: TMenuItem;
+  box: TRect;
+begin
+  Theme('--menu-icon-size: 32px;');
+  top := AddItem;
+  leaf := TMenuItem.Create(FMenu);
+  leaf.Caption := 'Hlp';
+  leaf.GlyphShowMode := gsmAlways;
+  leaf.ImageIndex := 0;
+  top.Add(leaf);
+  top.SubMenuImages := FOwn;
+  FView.SetRows(TyBuildMenuRows(top));
+  box := InkBox(0, True);
+  AssertEquals('setup: the theme''s without one', 32, box.Right - box.Left);
+  top.SubMenuImagesWidth := 20;
+  FView.SetRows(TyBuildMenuRows(top));
+  box := InkBox(0, True);
+  AssertEquals('SubMenuImagesWidth', 20, box.Right - box.Left);
+end;
+
+procedure TMenuIconLayoutTest.TheThemeSizesTheIconsOfAnImagesMenu;
+var
+  box: TRect;
+begin
+  FView.Images := FOwn;             // what TTyImagesMenu hands its view
+  AddItem(0);
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('unset: the slot less a pixel on either side', CheckSlot - 2, box.Right - box.Left);
+  Theme('--menu-icon-size: 32px;');
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('as wide as the theme says', 32, box.Right - box.Left);
+  AssertEquals('in a slot as wide', SlotX, box.Left);
+  AssertEquals('in a row as high', 32, FView.RowHeight(0, 96));
+  Theme('--menu-icon-size: 10px;');
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('smaller than the slot too', 10, box.Right - box.Left);
+  AssertEquals('in the middle of it', SlotX + 4, box.Left);
+end;
+
+procedure TMenuIconLayoutTest.AnImagesMenuKeepsAnLCLListsSize;
+var
+  box: TRect;
+begin
+  FView.Images := FList;
+  AddItem(0);
+  Show;
+  box := InkBox(0, True);
+  Theme('--menu-icon-size: 32px;');
+  Show;
+  AssertEquals('as without the token', box.Right - box.Left,
+    InkBox(0, True).Right - InkBox(0, True).Left);
+  AssertTrue('the row too', FView.RowHeight(0, 96) < 32);
+end;
+
+procedure TMenuIconLayoutTest.AWidthSetOnAnImagesMenuWinsToo;
+var
+  box: TRect;
+begin
+  FView.Images := FOwn;
+  FMenu.ImagesWidth := 24;
+  AddItem(0);
+  Theme('--menu-icon-size: 32px;');
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('ImagesWidth', 24, box.Right - box.Left);
+end;
+
+{ ImagesWidth is a property of every menu; the images of a TTyImagesMenu did not follow it. }
+procedure TMenuIconLayoutTest.AWidthSetOnAnImagesMenuNeedsNoToken;
+var
+  before, box: TRect;
+  h: Integer;
+begin
+  AssertEquals('setup: not set', 0, FMenu.ImagesWidth);
+  FView.Images := FOwn;
+  AddItem(0);
+  Show;
+  before := InkBox(0, True);
+  h := FView.RowHeight(0, 96);
+  FMenu.ImagesWidth := 24;
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('as wide as it says', 24, box.Right - box.Left);
+  AssertEquals('in a slot as wide', SlotX, box.Left);
+  AssertEquals('in a row as high', 24, FView.RowHeight(0, 96));
+  FView.Font.PixelsPerInch := 144;
+  Show;
+  box := InkBox(0, True, 144);
+  AssertEquals('at 150%', 36, box.Right - box.Left);
+  FView.Font.PixelsPerInch := 96;
+  FView.Images := FList;
+  Show;
+  box := InkBox(0, True);
+  AssertEquals('an LCL list gives it too', 24, box.Right - box.Left);
+  FMenu.ImagesWidth := 0;
+  FView.Images := FOwn;
+  Show;
+  AssertTrue('taken away: as before', EqualRect(before, InkBox(0, True)));
+  AssertEquals('the row too', h, FView.RowHeight(0, 96));
+end;
+
+{ 0, the default, asks for nothing: the images of the menu itself have never made its slot or
+  its rows larger, whatever size an LCL list has. }
+procedure TMenuIconLayoutTest.WithoutAWidthAnImagesMenuMeasuresAsBefore;
+var
+  large: TCustomImageList;
+  w, h: Integer;
+begin
+  large := MakeImageList(32, BGRA(255, 0, 0, 255));
+  try
+    FView.Images := FList;
+    AddItem(0);
+    Show;
+    w := FView.MeasureWidth(96);
+    h := FView.MeasureHeight(96);
+    FView.Images := large;
+    Show;
+    AssertEquals('as wide', w, FView.MeasureWidth(96));
+    AssertEquals('as high', h, FView.MeasureHeight(96));
+    FMenu.ImagesWidth := 32;
+    Show;
+    AssertTrue('and with one it does', FView.MeasureWidth(96) > w);
+    AssertEquals('the row too', 32, FView.RowHeight(0, 96));
+  finally
+    FView.Images := nil;
+    large.Free;
+  end;
+end;
+
+procedure TMenuIconLayoutTest.ImagesGivenAfterTheRowsWereMeasuredCount;
+var
+  w: Integer;
+begin
+  AddItem(0);
+  Show;
+  w := FView.MeasureWidth(96);
+  FView.Images := FOwn;
+  AssertEquals('the icons bring the gap', w + 4, FView.MeasureWidth(96));
+end;
+
+procedure TMenuIconLayoutTest.TheThemeSizesAThemesGlyph;
+var
+  g: TTyGlyphMenuItem;
+  small, large: Integer;
+
+  { how wide the mark comes out: the ink of the row left of its caption }
+  function MarkWidth: Integer;
+  var
+    img: TBGRABitmap;
+    x, y, x0, x1: Integer;
+  begin
+    x0 := MaxInt; x1 := -1;
+    img := Picture;
+    try
+      for y := 0 to img.Height - 1 do
+        for x := 0 to InkBox(1, False).Left - 1 do
+          if img.GetPixel(x, y).red > 60 then
+          begin
+            if x < x0 then x0 := x;
+            if x > x1 then x1 := x;
+          end;
+    finally
+      img.Free;
+    end;
+    Result := x1 - x0 + 1;
+  end;
+
+begin
+  g := TTyGlyphMenuItem.Create(FMenu);
+  g.Caption := 'Hlp';
+  g.GlyphShowMode := gsmAlways;
+  g.GlyphKind := tgClose;
+  FMenu.Items.Add(g);
+  AddItem;
+  Theme('');
+  Show;
+  small := MarkWidth;
+  Theme('--menu-icon-size: 32px;');
+  Show;
+  large := MarkWidth;
+  AssertTrue(Format('twice the size (%d, was %d)', [large, small]), large > small + 10);
+  AssertEquals('and the row makes room', 32, FView.RowHeight(0, 96));
+  Theme('--menu-icon-size: 10px;');
+  Show;
+  large := MarkWidth;
+  AssertTrue(Format('smaller than the slot too (%d, was %d)', [large, small]), large < small);
+end;
+
+procedure TMenuIconLayoutTest.TheIconSizeScalesWithTheDpi;
+var
+  box: TRect;
+begin
+  Theme('--menu-icon-size: 24px;');
+  FMenu.Images := FOwn;
+  AddItem(0);
+  Show;
+  box := InkBox(0, True, 144);
+  AssertEquals('the menu''s own list', 36, box.Right - box.Left);
+  FMenu.Images := nil;
+  FView.Images := FOwn;
+  Show;
+  box := InkBox(0, True, 144);
+  AssertEquals('an images menu''s', 36, box.Right - box.Left);
+end;
+
+{ A disabled icon of a virtual list goes another way through the paint. }
+procedure TMenuIconLayoutTest.ADisabledIconHasTheSameSize;
+var
+  box: TRect;
+  img: TBGRABitmap;
+  x, y, x0, x1: Integer;
+begin
+  Theme('--menu-icon-size: 32px;');
+  FMenu.Images := FOwn;
+  AddItem(0).Enabled := False;
+  FMenu.Items[0].Caption := '';
+  Show;
+  box := Rect(0, 0, 0, 0);
+  x0 := MaxInt; x1 := -1;
+  img := Picture;
+  try
+    for y := 0 to img.Height - 1 do
+      for x := 0 to img.Width - 1 do
+        if img.GetPixel(x, y).red > 40 then
+        begin
+          if x < x0 then x0 := x;
+          if x > x1 then x1 := x;
+        end;
+  finally
+    img.Free;
+  end;
+  box.Left := x0; box.Right := x1 + 1;
+  AssertEquals('as wide as an enabled one', 32, box.Right - box.Left);
+  AssertEquals('at the same place', SlotX, box.Left);
+end;
+
+procedure TMenuIconLayoutTest.AtADeviceScaleTheIconIsAsLarge;
+var
+  box: TRect;
+begin
+  Theme('--menu-icon-size: 32px;');
+  FMenu.Images := FOwn;
+  AddItem(0);
+  Show;
+  box := InkBox(0, True, 96, 2);
+  AssertEquals('at two pixels a unit', 32, box.Right - box.Left);
+  AssertEquals('at its place', SlotX, box.Left);
+end;
+
+procedure TMenuIconLayoutTest.AMenuBarsDropDownHasBoth;
+var
+  main: TMainMenu;
+  bar: TTyMenuBar;
+  top, leaf: TMenuItem;
+  view: TTyMenuView;
+  bare: Integer;
+begin
+  main := TMainMenu.Create(nil);
+  bar := TTyMenuBar.Create(nil);
+  try
+    bar.Controller := FCtl;
+    top := TMenuItem.Create(main);
+    top.Caption := 'File';
+    main.Items.Add(top);
+    leaf := TMenuItem.Create(main);
+    leaf.Caption := 'Hlp';
+    leaf.GlyphShowMode := gsmAlways;
+    leaf.ImageIndex := 0;
+    top.Add(leaf);
+    main.Images := FOwn;
+    bar.Menu := main;
+    Theme('--menu-icon-gap: 0px;');
+    bar.OpenTopForTest(0);
+    AssertTrue('setup: a drop-down', bar.PopupForTest <> nil);
+    view := bar.PopupForTest.ViewForTest;
+    bare := TMenuViewProbe(view).MeasureWidth(96);
+    Theme('--menu-icon-gap: 9px; --menu-icon-size: 30px;');
+    AssertEquals('the gap and the wider slot', bare + 9 + (30 - CheckSlot),
+      TMenuViewProbe(view).MeasureWidth(96));
+  finally
+    bar.Free;
+    main.Free;
+  end;
+end;
+
+type
+  TPopupCrack = class(TTyMenuPopup);   { reach ChildForTest }
+
+procedure TMenuIconLayoutTest.ASubmenuOfAPopupMenuHasBoth;
+var
+  pm: TTyImagesMenu;
+  top, leaf: TMenuItem;
+  view: TTyMenuView;
+  bare, bareTop: Integer;
+begin
+  pm := TTyImagesMenu.Create(nil);
+  try
+    pm.Controller := FCtl;
+    pm.Images := FOwn;
+    top := TMenuItem.Create(pm);
+    top.Caption := 'More';
+    pm.Items.Add(top);
+    leaf := TMenuItem.Create(pm);
+    leaf.Caption := 'Hlp';
+    leaf.GlyphShowMode := gsmAlways;
+    leaf.ImageIndex := 0;
+    top.Add(leaf);
+    Theme('--menu-icon-gap: 0px;');
+    bareTop := TMenuViewProbe(pm.RendererForTest.ViewForTest).MeasureWidth(96);
+    pm.ActivateRowForTest(0);
+    AssertTrue('setup: the submenu', TPopupCrack(pm.RendererForTest).ChildForTest <> nil);
+    view := TPopupCrack(pm.RendererForTest).ChildForTest.ViewForTest;
+    bare := TMenuViewProbe(view).MeasureWidth(96);
+    Theme('--menu-icon-gap: 9px; --menu-icon-size: 30px;');
+    AssertEquals('the gap and the wider slot', bare + 9 + (30 - CheckSlot),
+      TMenuViewProbe(view).MeasureWidth(96));
+    AssertEquals('the level above shows no icon and stays as it was', bareTop,
+      TMenuViewProbe(pm.RendererForTest.ViewForTest).MeasureWidth(96));
+  finally
+    pm.Free;
+  end;
+end;
+
 { ---- TMenuTrackButtonTest ------------------------------------------------ }
 
 procedure TMenuTrackButtonTest.HandleActivate(Sender: TObject; AIndex: Integer);
@@ -1189,6 +1983,7 @@ initialization
   RegisterTest(TMenuGlyphShowModeTest);
   RegisterTest(TMenuThemeGlyphTest);
   RegisterTest(TMenuSubMenuImagesTest);
+  RegisterTest(TMenuIconLayoutTest);
   RegisterTest(TMenuTrackButtonTest);
   RegisterTest(TMenuOwnerDrawTest);
 end.

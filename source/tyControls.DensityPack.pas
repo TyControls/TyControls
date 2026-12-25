@@ -108,6 +108,7 @@ begin
     '  --listview-vgap: 12px;' + LineEnding +
     '  --menu-arrow-slot: 20px;' + LineEnding +
     '  --menu-check-slot: 22px;' + LineEnding +
+    '  --menu-icon-gap: 6px;' + LineEnding +
     '  --menu-separator-height: 10px;' + LineEnding +
     '  --menu-shortcut-gap: 38px;' + LineEnding +
     '  --notification-close-size: 18px;' + LineEnding +

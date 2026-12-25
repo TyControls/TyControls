@@ -270,7 +270,7 @@ TyMenuItem.on-titlebar:hover { background: alpha(var(--on-titlebar), 0.18); colo
 
 ### 5.3 渲染细节
 
-- **布局度量常量**（逻辑像素，96-PPI 基线，各调用点用 `TTyPainter.Scale` / `MulDiv` 缩放到设备 PPI）：`TyMenuSeparatorHeight = 7`（分隔线槽高）、`TyMenuArrowSlot = 16`（右侧子菜单 > 标记预留宽）、`TyMenuCheckSlot = 18`（左侧勾选/单选字形预留宽）、`TyMenuShortcutGap = 24`（标题与右对齐快捷键文本间最小间距）、`TyMenuHoverOpenDelay = 350`（子菜单悬停自动展开的毫秒延迟）。这些是**尺寸/间距令牌，不是颜色**——颜色一律来自 `.tycss`。
+- **布局度量常量**（逻辑像素，96-PPI 基线，各调用点用 `TTyPainter.Scale` / `MulDiv` 缩放到设备 PPI）：`TyMenuSeparatorHeight = 7`（分隔线槽高）、`TyMenuArrowSlot = 16`（右侧子菜单 > 标记预留宽）、`TyMenuCheckSlot = 18`（左侧勾选/单选字形预留宽）、`TyMenuShortcutGap = 24`（标题与右对齐快捷键文本间最小间距）、`TyMenuIconGapDef = 4`（图标与标题的间隙，令牌 `--menu-icon-gap`）、`TyMenuHoverOpenDelay = 350`（子菜单悬停自动展开的毫秒延迟）。这些是**尺寸/间距令牌，不是颜色**——颜色一律来自 `.tycss`。
 - **分隔线：** `TMenuItem.Caption = '-'`（`IsLine`）渲染为一条居中于分隔槽的 1px 主题线，颜色取 `TyMenuItem` 的 `border-color`。
 - **勾选/单选字形：** `TMenuItem.Checked` 为 `True` 时在左槽绘制字形——`RadioItem` 为 `True` 用圆点（`tgRadioDot`），否则用勾号（`tgCheck`），颜色跟随行的 `TextColor`。
 - **可切换项的空勾选框：** `TMenuItem.ShowAlwaysCheckable = True` **或** `AutoCheck = True`、而当前 `Checked = False` 的行，在左槽画一个**空方框**（`StrokeBorder`），让用户在点之前就看出这是个开关——否则"视图 &gt; 工具栏"和"文件 &gt; 打开"长得一模一样，非要点过一次才知道。两个标志都读，因为 LCL 自己两个都读（`TMenuItem.IsCheckItem` = `Checked or RadioItem or AutoCheck or ShowAlwaysCheckable`，`menuitem.inc:1247`）。`ShowAlwaysCheckable` 是**显式**的那一个——"这是个开关，把框画出来"——而它恰恰是此前被忽略的：属性已 published、对象查看器里就有，绘制却只看 `AutoCheck`（那个还会让菜单项点一下自己就切换，很多程序并不想要），于是设了专为此事而生的那个属性反而什么都不画。空框只在没有勾选字形时画，且**优先于图标列**（`ImageIndex`）。
@@ -279,7 +279,9 @@ TyMenuItem.on-titlebar:hover { background: alpha(var(--on-titlebar), 0.18); colo
 - **高亮行的 Hint 发布到 `Application.Hint`：** 高亮移到某行时把该 `TMenuItem.Hint` 写进 `Application.Hint`（状态栏 / 长提示面板据此描述光标下的命令）；高亮移开（索引 `-1`）时**清空**——留着一条已经不在指针下的命令的描述，比什么都不显示更糟。
 - **图标列的两个来源与优先级：** 左槽的图标可以来自两处——库自己的 `TTyVirtualImageList`（`TTyImagesMenu.Images`，BGRA 名称键），或按 `GetImageList` 解析出的 **LCL `TCustomImageList`**（`SubMenuImages` 链 → 菜单的 `Images`）。**解析出的 LCL 列表优先**：`SubMenuImages` 是「这一层子菜单就要用这套图标」的明确声明，理应压过菜单级来源；二者在设计器里也不会撞车，因为 `TTyImagesMenu.Images` 遮蔽了 `TMenu.Images`。两条路径都先经 `GlyphShowMode` 门控，`Checked` 的勾选字形仍然优先于图标。
 - **库自带字形当图标（`TTyGlyphMenuItem`）：** 代码里用 `TTyGlyphMenuItem` 代替 `TMenuItem` 建项，设 `GlyphKind`（如 `tgClose`）和 `GlyphToken`（如 `'--glyph-close'`），左槽就画这个矢量字形，颜色跟随行文字（禁用时一起变灰），主题可以通过该令牌换成图标字体里的字形。不需要图像列表。优先级排在最后：勾选、空勾选框、图像列表里的图标都比它优先；同样受 `GlyphShowMode` 门控。不参与流式化，只能在代码里建。标题栏的窗口菜单就是用它画的。
-- **图标尺寸决定槽宽与行高下限：** 主题的 `--menu-check-slot`（18px）与文本行高是**下限**而非上限——LCL 图像列表自带像素尺寸，`SubMenuImagesWidth` 还能要求更大的，所以左槽与行高会被撑到刚好容纳图标（否则 32px 图标会盖住标题、上下被裁）。撑开量来自应用自己的图像列表，不是写死的视觉值。
+- **图标尺寸决定槽宽与行高下限：** 主题的 `--menu-check-slot`（18px）与文本行高是**下限**而非上限——LCL 图像列表自带像素尺寸，`SubMenuImagesWidth` 还能要求更大的，所以左槽与行高会被撑到刚好容纳图标（否则 32px 图标会盖住标题、上下被裁）。撑开量来自应用自己的图像列表或主题的 `--menu-icon-size`，不是写死的视觉值。
+- **图标和标题之间的间隙（4.0）：** 左槽后面再空出 `--menu-icon-gap`（经典 4、现代 6，逻辑像素），图标再宽也不会占掉它。只有显示图标的菜单才有这段间隙，而且整个菜单每一行都有，标题保持对齐；所以带图标的菜单比以前宽一段间隙。没有图标的菜单和以前逐像素一致，勾选标记也不受影响；设了图标但开了 `AutoCheck` / `ShowAlwaysCheckable` 的项画的是勾选框，不算图标。子菜单各算各的。
+- **图标大小也可以由主题定（4.0）：** 令牌 `--menu-icon-size` 设了之后，`TTyVirtualImageList`（及其派生类）里的图标和 `TTyGlyphMenuItem` 的字形按这个边长画，行高和左槽跟着让位。默认 `0`，即按图像列表自己的大小（`TTyImagesMenu` 是左槽宽度减 2）。设了 `ImagesWidth` / `SubMenuImagesWidth` 的以属性为准，没设令牌时也一样（4.0 起 `TTyImagesMenu` 也认 `ImagesWidth`，以前设了不起作用）；没设的话 LCL 的 `TImageList` 保持自己的大小。
 - **禁用行的图标变灰：** LCL 图像列表按 `Enabled` 绘制，禁用行传 `False` 得到灰化图标（`TScaledImageListResolution.Draw` 的第 5 参是 `AEnabled` 而**不是** "greyed"，且它还有一个 `TGraphicsDrawEffect` 重载，传反了照样能编译）。
 - **GDI 两趟后置绘制：** LCL 图像列表的图标与 `OnDrawItem` 都是 GDI 绘制，必须在 `TTyPainter.EndPaint` **之后**画到 `ACanvas` 上——在此之前直接画到 `ACanvas` 的内容会被 BGRA 图层的合成覆盖掉。两趟都按各自行矩形裁剪，互不越界。裁剪用 `TCanvas.SaveHandleState` / `RestoreHandleState` 括起来，**不是**裸的 `SaveDC` / `RestoreDC`：后者换掉 DC 里的对象却不通知画布的句柄缓存，会让宿主 `OnDrawItem` 从第二行起用错颜色（见 §7 自绘边界）。
 - **助记符下划线：** 标题中的 `&` 由 `TyParseMnemonic` 解析（共享设施 `tyControls.Accel`），`&` 从显示文本移除，其后字符在**按住 Alt 时**显示下划线；菜单栏的下划线经 `TyAccelGatePos` 门控（仅 Alt 态显示）。

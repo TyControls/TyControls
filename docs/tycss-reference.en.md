@@ -2234,6 +2234,13 @@ Engine-level limitations (each expanded in the sections above):
       (`TTyHeaderControl`): its edge, and its gap to the caption (defaults 16 / 4). The control's
       `ImagesWidth`, when above 0, wins. Also settable on one header, see §3.4. The section check
       boxes are sized by `--checkbox-size` / `--checkbox-gap` above.
+    - `--menu-icon-gap` / `--menu-icon-size` — the icons of a menu (4.0): the room between them and the
+      captions, and their side (defaults 4, 6 at modern density / `0`, the size the image list has).
+      The gap comes after the slot of `--menu-check-slot`, which an icon wider than it widens, so a
+      wide icon does not use it up. It is there only in a menu that shows an icon, and then in all of
+      that menu's rows, so the captions stay in line. The size applies to the lists that draw any size
+      (`TTyVirtualImageList` and its descendants) and to theme glyphs (`TTyGlyphMenuItem`); an
+      `ImagesWidth` or `SubMenuImagesWidth` that is set wins, and an LCL `TImageList` keeps its own.
     - `--popover-move-distance` / `--popover-show-duration` / `--popover-hide-duration` — how far a
       popover moves in (default 8), and its show and fade-out times in milliseconds (defaults 150 /
       100, **unitless**). They can also be set for one popover alone (§3.4).

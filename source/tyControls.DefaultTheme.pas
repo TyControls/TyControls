@@ -483,6 +483,10 @@ begin
     '  --memo-tab-size: 8;' + LineEnding +
     '  --menu-arrow-slot: 16px;' + LineEnding +
     '  --menu-check-slot: 18px;' + LineEnding +
+    '  /* #713: the room between the icons of a menu and its captions (a menu without icons has none),' + LineEnding +
+    '     and the side of those icons; 0 = the size the image list has. */' + LineEnding +
+    '  --menu-icon-gap: 4px;' + LineEnding +
+    '  --menu-icon-size: 0px;' + LineEnding +
     '  --menu-separator-height: 7px;' + LineEnding +
     '  --menu-shortcut-gap: 24px;' + LineEnding +
     '  /* 导航栏(TTyNavigationView)的尺寸。ItemHeight / ItemSpacing 两个属性没设时用这里的值;' + LineEnding +
