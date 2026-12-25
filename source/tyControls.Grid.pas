@@ -3046,6 +3046,12 @@ type
       plus one): per parent (slot p + 1, slot 0 for the roots) the display position of its
       last child shown, -1 for none. }
     FOrderBuilds:      Cardinal;
+    { #700. FOrderOutdated: a cell the order goes by was written since it was built; the rows
+      stay where they are, and the next build puts them in their places. FOrderAskedHost: it
+      was built with OnFilterRow, whose answers the grid cannot foresee. Either way hiding a
+      row builds the order again, as it always did (OrderStands). }
+    FOrderOutdated:    Boolean;
+    FOrderAskedHost:   Boolean;
     FTreeShownFor:     Cardinal;
     FTreeLastShown:    array of Integer;
     FTreeFilterMode: TTyGridTreeFilterMode;
@@ -3226,6 +3232,15 @@ type
     procedure ShiftCells(AFromIndex, ADelta: Integer; ARows: Boolean);
     procedure FilterPopupClosed(Sender: TObject);
     procedure InvalidateOrder;
+    { #700. The order is built, holds rows and nothing else (no groups, no tree), and a build
+      from the data as it is now would give the same one }
+    function  OrderStands: Boolean;
+    { the order without row ARow, as a build with that row hidden would give it; after
+      OrderStands }
+    procedure TakeOutOfOrder(ARow: Integer);
+    { a write to column ACol changes what the order was built from }
+    function  OrderGoesBy(ACol: Integer): Boolean;
+    procedure NoteOrderIsIdentity;
     procedure RebuildOrder;
     procedure BuildGroups;
     { #269, #270: a tree column and no grouping -- the order is the tree's own. }
@@ -13217,8 +13232,9 @@ begin
   if AHidden then FHiddenRows.Add(k) else FHiddenRows.Delete(i);
   { 藏/放一行就改变了参与显示的行集合 —— 显示序、行高前缀和、汇总统统失效。
     **放在这里**而不是放在调用方:撤销走的是 ApplyUndoStep,它够不着
-    HideRow/UnHideRow 里那一句。(批量期间只置标志,EndUpdateOrder 统一重建。) }
-  InvalidateOrder;
+    HideRow/UnHideRow。(批量期间只置标志,EndUpdateOrder 统一重建。)
+    #700: a row that is hidden leaves the others where they are, so it is only taken out. }
+  if AHidden and OrderStands then TakeOutOfOrder(ARow) else InvalidateOrder;
 end;
 
 procedure TTyCustomStringGrid.HandleAttrChanging(const AKey: string);
@@ -13539,7 +13555,11 @@ begin
   { 脏标记挂在这个收口点上 —— 编辑提交、粘贴、填充柄、勾选框、撤销/重做、
     行列增删搬格子,统统经过这里(与撤销的记录点是同一处口子)。
     只在值**真的**变了时置位:重复写同一个值不算改过。 }
-  if GetCells(ACol, ARow) <> AValue then FModified := True;
+  if GetCells(ACol, ARow) <> AValue then
+  begin
+    FModified := True;
+    if not FOrderOutdated and OrderGoesBy(ACol) then FOrderOutdated := True;    { #700 }
+  end;
   if not FUndoBusy then
   begin
     e.Kind := gukCell;
@@ -13724,6 +13744,7 @@ begin
 
   { 数据没了 → 汇总也得重算。SetCells 上挂的那处失效同样够不着这里。 }
   InvalidateAggregates;
+  FOrderOutdated := True;           { #700 }
   Invalidate;
 end;
 
@@ -14763,19 +14784,61 @@ begin
   InvalidateOrder;
 end;
 
+function TTyCustomStringGrid.OrderStands: Boolean;
+begin
+  Result := FOrderValid and (Length(FRank) = RowCount) and not FBuildingOrder
+    and not FOrderOutdated and not FOrderAskedHost and not Assigned(FOnFilterRow)
+    and not FGroupColsStale and (Length(FGroupCols) = 0) and not TreeOrderApplies;
+end;
+
+procedure TTyCustomStringGrid.TakeOutOfOrder(ARow: Integer);
+var
+  i, pos: Integer;
+begin
+  InvalidateAggregates;
+  FRowTopsValid := False;
+  Inc(FOrderBuilds);
+  if (ARow < 0) or (ARow > High(FRank)) then Exit;
+  pos := FRank[ARow];
+  if pos < 0 then Exit;              { a filter leaves it out as it is }
+  FRank[ARow] := -1;
+  for i := pos to High(FOrder) - 1 do
+  begin
+    FOrder[i] := FOrder[i + 1];
+    FRank[FOrder[i]] := i;
+  end;
+  SetLength(FOrder, Length(FOrder) - 1);
+  NoteOrderIsIdentity;
+end;
+
+function TTyCustomStringGrid.OrderGoesBy(ACol: Integer): Boolean;
+var
+  i: Integer;
+begin
+  Result := True;
+  for i := 0 to High(FSortKeys) do
+    { OnCompareCells may read any cell of the rows it is asked about }
+    if (FSortKeys[i].Col = ACol) or Assigned(FOnCompareCells) then Exit;
+  if (FColFilters.Count > 0) and (FColFilters.IndexOfName(IntToStr(ACol)) >= 0) then Exit;
+  if (FValFilters.Count > 0) and (FValFilters.IndexOfName(IntToStr(ACol)) >= 0) then Exit;
+  Result := False;
+end;
+
 procedure TTyCustomStringGrid.HideRow(ARow: Integer);
 begin
   if (ARow < 0) or (ARow >= RowCount) then Exit;   { 公开入口的边界 }
-  SetRowHidden(ARow, True);      { 记录点在那儿 }
-  InvalidateOrder;
+  { the row's mark, and the order with it; hidden already, the order is built again only
+    where that could show something else (OnFilterRow, an edit since) }
+  if not IsHiddenRow(ARow) then SetRowHidden(ARow, True)
+  else if not OrderStands then InvalidateOrder;
   UpdateScrollBars;
   Invalidate;
 end;
 
 procedure TTyCustomStringGrid.UnHideRow(ARow: Integer);
 begin
-  SetRowHidden(ARow, False);
-  InvalidateOrder;
+  if IsHiddenRow(ARow) then SetRowHidden(ARow, False)
+  else if not OrderStands then InvalidateOrder;
   UpdateScrollBars;
   Invalidate;
 end;
@@ -14854,6 +14917,18 @@ begin
   if Result and IsHiddenRow(ARow) then Result := False;
 end;
 
+{ 顺手记下"显示序是不是恒等"。合并、拖行都要问这件事,
+  而每次现算是 O(n) —— 在这里算是顺路的。 }
+procedure TTyCustomStringGrid.NoteOrderIsIdentity;
+var
+  i: Integer;
+begin
+  FOrderIsIdentity := False;
+  for i := 0 to High(FOrder) do
+    if FOrder[i] <> i then Exit;
+  FOrderIsIdentity := True;
+end;
+
 procedure TTyCustomStringGrid.RebuildOrder;
 var
   i, n: Integer;
@@ -14866,6 +14941,8 @@ begin
   if FBuildingOrder then Exit;
   FBuildingOrder := True;
   FOrderChangedWhileBuilding := False;
+  FOrderOutdated := False;        { #700; a host event that writes a cell from here on sets it }
+  FOrderAskedHost := Assigned(FOnFilterRow);
   { #358: no footer rows until a build puts some in (BuildGroups, BuildTreeOrder) -- a count
     left from an order of another kind numbered the rows of this one }
   FTreeFooters := False;
@@ -14919,15 +14996,7 @@ begin
   if GroupSortApplies then OrderGroupsBySubtotal;
   end;
 
-  { 顺手记下"显示序是不是恒等"。合并、拖行都要问这件事,
-    而每次现算是 O(n) —— 在这里算是顺路的。 }
-  FOrderIsIdentity := True;
-  for i := 0 to High(FOrder) do
-    if FOrder[i] <> i then
-    begin
-      FOrderIsIdentity := False;
-      Break;
-    end;
+  NoteOrderIsIdentity;
 
   for i := 0 to High(FOrder) do
     if (FOrder[i] >= 0) and (FOrder[i] <= High(FRank)) then FRank[FOrder[i]] := i;
