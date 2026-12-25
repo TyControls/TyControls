@@ -231,6 +231,7 @@ uses
   test.grid.tree,
   test.grid.groups,
   test.grid.fillcost,
+  test.grid.rowmove,
   test.grid.reveal,
   test.alert, test.notification, test.empty, test.segmented,
   test.pagination, test.steps, test.breadcrumb, test.transfer,

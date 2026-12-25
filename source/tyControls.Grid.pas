@@ -10788,7 +10788,7 @@ var
   heights: array of record R, H: Integer; end;
   hidden: array of Integer;
   e: TTyGridUndoEntry;
-  i, n, dst, hi: Integer;
+  i, n, dst, r: Integer;
 
   { 平移后的新下标;-1 = 这一条随着被删的行一起没了。 }
   function Shifted(ARow: Integer): Integer;
@@ -10804,30 +10804,30 @@ begin
   if ADelta = 0 then Exit;
 
   { 先全部快照再动手 —— 边搬边写会覆盖尚未搬走的条目。
-    上界取**旧的** RowCount 那一段:ShiftCells 跑在 RowCount 改变之前。 }
-  hi := RowCount;
-  if ADelta < 0 then Inc(hi, -ADelta);      { 删除时旧表可能还有更靠后的条目 }
-
-  SetLength(heights, 0);
+    #721: from the tables, not from the rows up to RowCount. InsertRows shifts once for each
+    row and sets RowCount at the end, so what the last rows have is past it by then. }
+  SetLength(heights, FRowHeights.Count);
   n := 0;
-  for i := 0 to hi do
-    if GetRowHeights(i) > 0 then
-    begin
-      SetLength(heights, n + 1);
-      heights[n].R := i;
-      heights[n].H := GetRowHeights(i);
-      Inc(n);
-    end;
+  for i := 0 to FRowHeights.Count - 1 do
+  begin
+    r := StrToIntDef(FRowHeights[i], -1);
+    if r < 0 then Continue;
+    heights[n].R := r;
+    heights[n].H := GetRowHeights(r);
+    Inc(n);
+  end;
+  SetLength(heights, n);
 
-  SetLength(hidden, 0);
+  SetLength(hidden, FHiddenRows.Count);
   n := 0;
-  for i := 0 to hi do
-    if IsHiddenRow(i) then
-    begin
-      SetLength(hidden, n + 1);
-      hidden[n] := i;
-      Inc(n);
-    end;
+  for i := 0 to FHiddenRows.Count - 1 do
+  begin
+    r := StrToIntDef(FHiddenRows[i], -1);
+    if r < 0 then Continue;
+    hidden[n] := r;
+    Inc(n);
+  end;
+  SetLength(hidden, n);
 
   { 清掉再按新位置写回 —— 两趟都走记录点。 }
   for i := 0 to High(heights) do
