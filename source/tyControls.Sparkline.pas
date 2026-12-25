@@ -4,7 +4,8 @@ interface
 uses
   Classes, SysUtils, Types, Math, Controls, Graphics,
   BGRABitmapTypes, BGRACanvas2D,
-  tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.StyleModel;
+  tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.StyleModel,
+  tyControls.LineCover;
 
 type
   { Line = accent polyline through the points; Bar = accent bars from the baseline. }
@@ -252,37 +253,30 @@ end;
 procedure TTyCustomSparkline.DrawLine(P: TTyPainter; const R: TRect; AMin, AMax: Double;
   const AFillS: TTyStyleSet);
 var
-  ctx: TBGRACanvas2D;
+  pts: array of TPointF;
   n, i: Integer;
-  x, y, yTop, h, w: Double;
+  h, w: Double;
 begin
   n := Length(FValues);
   if n = 0 then Exit;
-  yTop := R.Top;
   h := R.Bottom - R.Top;
   w := R.Right - R.Left;
-  ctx := P.Bitmap.Canvas2D;
-  ctx.lineWidth := Math.Max(1, P.Scale(2));
-  ctx.lineCap := 'round';
-  ctx.strokeStyle(TyColorToBGRA(AFillS.Background.Color));
   if n = 1 then
   begin
-    // A single sample has no span — draw a flat mark across the width at its level.
-    y := TySparklineY(FValues[0], AMin, AMax, yTop, h);
-    ctx.beginPath;
-    ctx.moveTo(R.Left, y);
-    ctx.lineTo(R.Right, y);
-    TyCtxStroke(ctx);
-    Exit;
-  end;
-  ctx.beginPath;
-  for i := 0 to n - 1 do
+    // A single sample has no span -- draw a flat mark across the width at its level.
+    SetLength(pts, 2);
+    pts[0] := PointF(R.Left, TySparklineY(FValues[0], AMin, AMax, R.Top, h));
+    pts[1] := PointF(R.Right, pts[0].y);
+  end
+  else
   begin
-    x := R.Left + w * (i / (n - 1));
-    y := TySparklineY(FValues[i], AMin, AMax, yTop, h);
-    if i = 0 then ctx.moveTo(x, y) else ctx.lineTo(x, y);
+    SetLength(pts, n);
+    for i := 0 to n - 1 do
+      pts[i] := PointF(R.Left + w * (i / (n - 1)), TySparklineY(FValues[i], AMin, AMax, R.Top, h));
   end;
-  TyCtxStroke(ctx);
+  { Not Canvas2D.stroke: it takes the line as one polygon, which costs the square of the samples
+    (#701). }
+  TyStrokeLineCover(P.Bitmap, pts, Math.Max(1, P.Scale(2)), TyColorToBGRA(AFillS.Background.Color));
 end;
 
 procedure TTyCustomSparkline.DrawBars(P: TTyPainter; const R: TRect; AMin, AMax: Double;

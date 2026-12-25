@@ -585,6 +585,10 @@ Homepage: https://tycontrols.github.io/"/>
         <UnitName Value="tyControls.RoundCover"/>
       </Item>
       <Item>
+        <Filename Value="source/tyControls.LineCover.pas"/>
+        <UnitName Value="tyControls.LineCover"/>
+      </Item>
+      <Item>
         <Filename Value="source/tyControls.QtWS.pas"/>
         <UnitName Value="tyControls.QtWS"/>
       </Item>
