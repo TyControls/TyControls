@@ -30,6 +30,7 @@ type
     procedure XMouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure XMouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure XMouseMove(Shift: TShiftState; X, Y: Integer);
+    procedure XMouseLeave;
     procedure XDblClick;
     procedure XKeyDown(AKey: Word; Shift: TShiftState);
     function  XRender: TBGRABitmap;
@@ -335,6 +336,64 @@ type
     procedure TestNoSuchColumn;
   end;
 
+  { #719: which cells are cut off, and their text as the hint. }
+  TTreeCutTextTest = class(TTreeInkBase)
+  private
+    FAsked: Integer;
+    FHintFor: Integer;       { the column OnGetHint has a hint for; -1 none }
+    FTexts, FFonts: Integer; { how often the tree asked for a text and for its font }
+    FHideAfter: Integer;     { how long the hint asked for last is to stay, ms }
+    FWide: string;           { column 1's text }
+    procedure TextOf(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+      TextType: TTyVSTTextType; var CellText: string);
+    procedure BiggerFirst(Sender: TTyCustomTreeView; const TargetCanvas: TCanvas;
+      Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType);
+    procedure InitData(Sender: TTyCustomTreeView; ParentNode, Node: PTyTreeNode;
+      var InitStates: TTyNodeInitStates);
+    procedure DataText(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+    procedure HintOf(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+      var HintText: string);
+    { CM_HINTSHOW as LCL sends it }
+    procedure AskHint(X, Y: Integer; out AText: string; out ARect: TRect);
+    { ACol of the only row is cut exactly at the widths at which the paint cuts it }
+    procedure CheckAgrees(const AWhat: string; ACol: Integer);
+    procedure CheckRect(const AWhat: string; const AExpected, AGot: TRect);
+    { ShowHint as LCL has it, which is not always as the application set it }
+    function  LclShowHint: Boolean;
+    { a virtual tree of three rows, a cut cell in column 1 and a pointer to put on it }
+    procedure CutTree;
+    procedure Hover(ACol: Integer);
+    procedure CountedText(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+      TextType: TTyVSTTextType; var CellText: string);
+    procedure CountedFont(Sender: TTyCustomTreeView; const TargetCanvas: TCanvas;
+      Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType);
+    { the pointer has the cell under it measured again: whether it did, and that it is
+      remembered from then on }
+    procedure CheckMeasuredAgain(const AWhat: string);
+    function  Written: string;
+  published
+    procedure TestItAgreesWithThePaint;
+    procedure TestItAgreesWithThePaintAt150AndMirrored;
+    procedure TestTheViewDoesNotCutACell;
+    procedure TestWithoutColumnsTheViewDoes;
+    procedure TestWithoutColumnsMirrored;
+    procedure TestAVirtualRowIsMadeFirst;
+    procedure TestTextsThatAreNotDrawn;
+    procedure TestACutCellShowsItsTextAsTheHint;
+    procedure TestAHintOfTheNodesOwnWins;
+    procedure TestTheRectOfTheTreesHintEndsAtACutCell;
+    procedure TestRightOfTheColumnsThereIsNoCell;
+    procedure TestTheHintStaysAsLongAsItsTextTakes;
+    procedure TestItWorksWithShowHintOff;
+    procedure TestShowHintReadsAsTheApplicationSetIt;
+    procedure TestWhatTheApplicationSetsMeanwhileStays;
+    procedure TestTheParentsShowHintIsFollowedMeanwhile;
+    procedure TestTheOptionTakenOffWhileACutCellShows;
+    procedure TestACellIsMeasuredOnceWhileThePointerIsOnIt;
+    procedure TestWhatChangesTheCellHasItMeasuredAgain;
+    procedure TestTheOptionIsStored;
+  end;
+
 implementation
 
 const
@@ -359,6 +418,11 @@ end;
 procedure TTvVclAccess.XMouseMove(Shift: TShiftState; X, Y: Integer);
 begin
   MouseMove(Shift, X, Y);
+end;
+
+procedure TTvVclAccess.XMouseLeave;
+begin
+  MouseLeave;
 end;
 
 procedure TTvVclAccess.XDblClick;
@@ -3586,6 +3650,696 @@ begin
   AssertEquals(60, FTree.Header.Columns[1].Width);
 end;
 
+{ ── #719 cells that are cut off ────────────────────────────────────────────── }
+
+procedure TTreeCutTextTest.TextOf(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+  TextType: TTyVSTTextType; var CellText: string);
+begin
+  if Column = 1 then CellText := WIDE else CellText := 'x';
+end;
+
+procedure TTreeCutTextTest.BiggerFirst(Sender: TTyCustomTreeView; const TargetCanvas: TCanvas;
+  Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType);
+begin
+  TargetCanvas.Font.Style := [fsBold];
+  TargetCanvas.Font.Size := 13;
+end;
+
+procedure TTreeCutTextTest.InitData(Sender: TTyCustomTreeView; ParentNode, Node: PTyTreeNode;
+  var InitStates: TTyNodeInitStates);
+begin
+  PInteger(Sender.GetNodeData(Node))^ := 6;
+end;
+
+{ the text the node's data stands for, which OnInitNode writes }
+procedure TTreeCutTextTest.DataText(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+var
+  i: Integer;
+begin
+  Text := 'x';
+  for i := 1 to PInteger(Sender.GetNodeData(Node))^ do Text := Text + WIDE;
+end;
+
+procedure TTreeCutTextTest.HintOf(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+  var HintText: string);
+begin
+  Inc(FAsked);
+  if Column = FHintFor then HintText := 'from the event';
+end;
+
+procedure TTreeCutTextTest.AskHint(X, Y: Integer; out AText: string; out ARect: TRect);
+var
+  info: THintInfo;
+  msg: TLMessage;
+begin
+  info := Default(THintInfo);
+  info.HintControl := FTree;
+  info.CursorPos := Point(X, Y);
+  info.HintStr := FTree.Hint;
+  info.HideTimeout := Application.HintHidePause
+    + Application.HintHidePausePerChar * Length(info.HintStr);
+  info.CursorRect := FTree.ClientRect;
+  msg := Default(TLMessage);
+  msg.Msg := CM_HINTSHOW;
+  msg.LParam := PtrInt(@info);
+  FTree.Dispatch(msg);
+  AText := info.HintStr;
+  ARect := info.CursorRect;
+  FHideAfter := info.HideTimeout;
+end;
+
+function TTreeCutTextTest.LclShowHint: Boolean;
+begin
+  Result := TControl(FTree).ShowHint;
+end;
+
+procedure TTreeCutTextTest.CountedText(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  Column: Integer; TextType: TTyVSTTextType; var CellText: string);
+begin
+  Inc(FTexts);
+  if Column = 1 then CellText := FWide else CellText := 'x';
+end;
+
+procedure TTreeCutTextTest.CountedFont(Sender: TTyCustomTreeView; const TargetCanvas: TCanvas;
+  Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType);
+begin
+  Inc(FFonts);
+end;
+
+procedure TTreeCutTextTest.CutTree;
+begin
+  FWide := WIDE;
+  FTree.OnGetTextWithType := @CountedText;
+  Columns([100, 60, 100]);
+  FTree.RootNodeCount := 3;
+  FTree.Options := FTree.Options + [toCutTextHints];
+end;
+
+procedure TTreeCutTextTest.Hover(ACol: Integer);
+var
+  r: TRect;
+begin
+  AssertTrue('precondition: the cell is on screen', FTree.GetCellRect(FTree.GetFirst, ACol, r));
+  FTree.XMouseMove([], r.Left + 10, (r.Top + r.Bottom) div 2);
+end;
+
+procedure TTreeCutTextTest.CheckMeasuredAgain(const AWhat: string);
+var
+  t: Integer;
+begin
+  t := FTexts;
+  Hover(1);
+  AssertTrue(AWhat + ': measured again', FTexts > t);
+  t := FTexts;
+  Hover(1);
+  AssertEquals(AWhat + ': and once', t, FTexts);
+end;
+
+function TTreeCutTextTest.Written: string;
+var
+  bin, txt: TMemoryStream;
+begin
+  bin := TMemoryStream.Create;
+  txt := TMemoryStream.Create;
+  try
+    bin.WriteComponent(FTree);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    SetString(Result, PChar(txt.Memory), txt.Size);
+  finally
+    txt.Free;
+    bin.Free;
+  end;
+end;
+
+procedure TTreeCutTextTest.CheckRect(const AWhat: string; const AExpected, AGot: TRect);
+begin
+  AssertEquals(AWhat, Format('%d,%d,%d,%d', [AExpected.Left, AExpected.Top, AExpected.Right,
+    AExpected.Bottom]), Format('%d,%d,%d,%d', [AGot.Left, AGot.Top, AGot.Right, AGot.Bottom]));
+end;
+
+procedure TTreeCutTextTest.CheckAgrees(const AWhat: string; ACol: Integer);
+var
+  fit, w, whole: Integer;
+  painted, cuts, fits: Boolean;
+begin
+  FTree.Header.Options := FTree.Header.Options - [hoVisible];   { the rows' ink alone }
+  FTree.AutoFitColumn(ACol);
+  fit := FTree.Header.Columns[ACol].Width;
+  whole := Ink(ACol, fit + 60);
+  cuts := False;
+  fits := False;
+  for w := fit - 8 to fit + 4 do
+  begin
+    painted := Ink(ACol, w) <> whole;
+    FTree.Header.Columns[ACol].Width := w;
+    AssertEquals(Format('%s, %d wide', [AWhat, w]), painted, FTree.IsTextCut(FTree.GetFirst, ACol));
+    if painted then cuts := True else fits := True;
+  end;
+  AssertTrue(AWhat + ': precondition: both were seen', cuts and fits);
+end;
+
+{ Breaks when the width a text has is not worked out as the paint does: another font (the
+  selection's, OnPaintText's), the chrome of the main column left out, or another margin. }
+procedure TTreeCutTextTest.TestItAgreesWithThePaint;
+begin
+  FCtl.LoadThemeCss(THEME_CSS + ' TyTreeNode:selected { font-weight: 700; color: #000000; }');
+  Columns([100, 100]);
+  FTree.Options := FTree.Options + [toCheckSupport];
+  FTree.StateImages := FStates;
+  with FTree.Items.AddChild(nil, 'Alphabetical') do
+  begin
+    CheckType := ctCheckBox;
+    StateIndex := 0;
+  end;
+  CheckAgrees('the main column', 0);
+  CheckAgrees('another column', 1);
+  FTree.HideSelection := False;
+  FTree.FocusedNode := N(0);
+  CheckAgrees('selected: bold', 0);
+  CheckAgrees('selected, another column: not on the highlight', 1);
+  FTree.Options := FTree.Options + [toFullRowSelect];
+  CheckAgrees('the whole row selected', 1);
+  FTree.OnPaintText := @BiggerFirst;
+  CheckAgrees('in the font of OnPaintText', 0);
+  CheckAgrees('and in another column', 1);
+end;
+
+procedure TTreeCutTextTest.TestItAgreesWithThePaintAt150AndMirrored;
+begin
+  FTree.Font.PixelsPerInch := 144;
+  FTree.SetBounds(0, 0, 500, 200);
+  Columns([100, 100]);
+  FTree.Images := FRed;
+  FTree.Items.AddChild(nil, 'Alphabetical');
+  CheckAgrees('at 150%, the main column', 0);
+  CheckAgrees('at 150%, another', 1);
+  FTree.BiDiMode := bdRightToLeft;
+  CheckAgrees('mirrored, the main column', 0);
+  CheckAgrees('mirrored, another', 1);
+end;
+
+{ Breaks when a cell counts as cut because the view ends in it, or because it is out of view. }
+procedure TTreeCutTextTest.TestTheViewDoesNotCutACell;
+var
+  i: Integer;
+begin
+  Columns([280, 200, 60]);
+  FTree.Items.AddChild(nil, WIDE);
+  AssertFalse('column 1 begins 20 px before the view ends', FTree.IsTextCut(N(0), 1));
+  AssertTrue('column 2, out of view, is too narrow', FTree.IsTextCut(N(0), 2));
+  for i := 1 to 40 do FTree.Items.AddChild(nil, WIDE);
+  AssertFalse('a row out of view', FTree.IsTextCut(N(40), 0));
+  AssertTrue('and there', FTree.IsTextCut(N(40), 2));
+end;
+
+{ Without columns the text has the view to itself: breaks when one that runs out of it at the
+  right, or at the left once the tree is scrolled, is not cut, or one that is all there is. }
+procedure TTreeCutTextTest.TestWithoutColumnsTheViewDoes;
+var
+  right: Integer;
+begin
+  FTree.Items.AddChild(nil, 'short');
+  FTree.Items.AddChild(nil, WIDE + ' ' + WIDE + ' ' + WIDE);
+  FTree.XRender.Free;
+  AssertTrue('precondition: it is wider than the view', FTree.RangeX > FTree.Width);
+  AssertFalse('all of it is there', FTree.IsTextCut(N(0), -1));
+  AssertTrue('it runs out at the right', FTree.IsTextCut(N(1), -1));
+  FTree.ScrolledLeft := FTree.RangeX;
+  AssertTrue('precondition: scrolled', FTree.ScrolledLeft > 50);
+  AssertTrue('its end shows now, but not its start', FTree.IsTextCut(N(1), -1));
+  AssertTrue('nor the short one''s', FTree.IsTextCut(N(0), -1));
+  FTree.ScrolledLeft := 0;
+  { one pixel decides: the text's right edge at the view's, then one past it }
+  FTree.Items.DeleteItem(FTree.Items[1]);
+  FTree.XRender.Free;
+  right := FTree.RangeX - 4;   { the range has 4 px after the widest text }
+  FTree.Width := right;
+  AssertFalse('it just fits', FTree.IsTextCut(N(0), -1));
+  FTree.Width := right - 1;
+  AssertTrue('and now it does not', FTree.IsTextCut(N(0), -1));
+end;
+
+{ Right to left the text starts at the view's right edge and runs out at its left. }
+procedure TTreeCutTextTest.TestWithoutColumnsMirrored;
+var
+  r: TRect;
+begin
+  FTree.BiDiMode := bdRightToLeft;
+  FTree.Items.AddChild(nil, 'short');
+  FTree.Items.AddChild(nil, WIDE + ' ' + WIDE + ' ' + WIDE);
+  FTree.XRender.Free;
+  AssertTrue('precondition: it is wider than the view', FTree.RangeX > FTree.Width);
+  AssertFalse('all of it is there', FTree.IsTextCut(N(0), -1));
+  AssertTrue('it runs out', FTree.IsTextCut(N(1), -1));
+  FTree.ScrolledLeft := 40;
+  AssertEquals('precondition: scrolled', 40, FTree.ScrolledLeft);
+  AssertTrue(FTree.DisplayRect(N(0), True, r));
+  AssertEquals('the short one is still painted whole', 0, FTree.ContentRect.Right - 2 - r.Right);
+  AssertFalse('and not cut', FTree.IsTextCut(N(0), -1));
+end;
+
+{ Breaks when the text of a row the tree has not made yet is asked for: its data is not there. }
+procedure TTreeCutTextTest.TestAVirtualRowIsMadeFirst;
+begin
+  FTree.NodeDataSize := SizeOf(Integer);
+  FTree.OnInitNode := @InitData;
+  FTree.OnGetText := @DataText;
+  FTree.RootNodeCount := 50;
+  AssertTrue('the text its data gives', FTree.IsTextCut(FTree.GetLastChild(FTree.RootNode), -1));
+end;
+
+procedure TTreeCutTextTest.TestTextsThatAreNotDrawn;
+begin
+  AssertFalse('no node', FTree.IsTextCut(nil, -1));
+  AssertFalse('the root', FTree.IsTextCut(FTree.RootNode, -1));
+  FTree.Items.AddChild(nil, '');
+  AssertFalse('no text', FTree.IsTextCut(N(0), -1));
+  FTree.Items[0].Text := 'One' + LineEnding + 'two';
+  AssertTrue('a second line, which no row shows', FTree.IsTextCut(N(0), -1));
+  Columns([200, 20]);
+  FTree.Items[0].Text := WIDE;
+  AssertTrue('precondition', FTree.IsTextCut(N(0), 1));
+  FTree.Header.Columns[1].Visible := False;
+  AssertFalse('a hidden column', FTree.IsTextCut(N(0), 1));
+  AssertFalse('no such column', FTree.IsTextCut(N(0), 2));
+  AssertFalse('the main column, as -1', FTree.IsTextCut(N(0), -1));
+  FTree.Images := FRed;
+  FTree.Header.Columns[0].Width := 12;
+  AssertTrue('a column its image fills', FTree.IsTextCut(N(0), -1));
+end;
+
+{ Breaks when the option does nothing, when a cell whose text fits shows it, when the hint is
+  not all of the text, or when LCL is not told to ask again at the next cell. }
+procedure TTreeCutTextTest.TestACutCellShowsItsTextAsTheHint;
+var
+  t: string;
+  r, cell: TRect;
+begin
+  FTree.Hint := 'the tree';
+  FTree.OnGetTextWithType := @TextOf;
+  Columns([100, 60, 100]);
+  FTree.RootNodeCount := 3;
+  AskHint(130, MidY(FTree.GetFirst), t, r);
+  AssertEquals('without the option', 'the tree', t);
+  CheckRect('over the whole tree', FTree.ClientRect, r);
+  FTree.Options := FTree.Options + [toCutTextHints];
+  AssertTrue('precondition: cut', FTree.IsTextCut(FTree.GetFirst, 1));
+  AskHint(130, MidY(FTree.GetFirst), t, r);
+  AssertEquals('all of its text', WIDE, t);
+  AssertTrue(FTree.GetCellRect(FTree.GetFirst, 1, cell));
+  CheckRect('asked again off the cell', cell, r);
+  AskHint(30, MidY(FTree.GetFirst), t, r);
+  AssertEquals('a cell whose text fits: the tree''s own', 'the tree', t);
+  FTree.Header.Columns[1].Width := 300;
+  AskHint(130, MidY(FTree.GetFirst), t, r);
+  AssertEquals('wide enough now', 'the tree', t);
+  { every line of a text of several, and a tree without columns }
+  FTree.Header.Columns.Clear;
+  FTree.OnGetTextWithType := nil;
+  FTree.RootNodeCount := 0;
+  FTree.Items.AddChild(nil, 'One' + LineEnding + 'two');
+  AskHint(10, MidY(N(0)), t, r);
+  AssertEquals('all the lines', 'One' + LineEnding + 'two', t);
+  AssertTrue(FTree.DisplayRect(N(0), False, cell));
+  CheckRect('the row', cell, r);
+end;
+
+procedure TTreeCutTextTest.TestAHintOfTheNodesOwnWins;
+var
+  t: string;
+  r: TRect;
+begin
+  FTree.Hint := 'the tree';
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, WIDE).Hint := 'about it';
+  FTree.Items.AddChild(nil, WIDE);
+  AskHint(10, MidY(N(1)), t, r);
+  AssertEquals('hints in use, but not the option: no text', 'the tree', t);
+  FTree.Options := FTree.Options + [toCutTextHints];
+  AskHint(10, MidY(N(1)), t, r);
+  AssertEquals('and with it', WIDE, t);
+  AskHint(10, MidY(N(0)), t, r);
+  AssertEquals('the item''s', 'about it', t);
+  FHintFor := 1;
+  FTree.Items[0].Hint := '';
+  FTree.OnGetHint := @HintOf;
+  AskHint(70, MidY(N(0)), t, r);
+  AssertEquals('the event''s', 'from the event', t);
+  AskHint(10, MidY(N(0)), t, r);
+  AssertEquals('where it has none, the text', WIDE, t);
+end;
+
+{ Breaks when a run of rows under the tree's own hint takes in a cut one: LCL would not ask
+  when the pointer gets there. }
+procedure TTreeCutTextTest.TestTheRectOfTheTreesHintEndsAtACutCell;
+var
+  t: string;
+  r, cr: TRect;
+  i: Integer;
+begin
+  FTree.Hint := 'the tree';
+  FTree.Options := FTree.Options + [toCutTextHints];
+  for i := 0 to 4 do FTree.Items.AddChild(nil, 'x');
+  FTree.Items[2].Text := WIDE + WIDE + WIDE;
+  cr := FTree.ContentRect;
+  AskHint(10, MidY(N(0)), t, r);
+  AssertEquals('the tree', t);
+  CheckRect('the rows above it', Rect(cr.Left, 0, cr.Right, 40), r);
+  AskHint(10, MidY(N(3)), t, r);
+  CheckRect('the rows below, and the strip', Rect(cr.Left, 60, cr.Right, cr.Bottom), r);
+  { the last row the cut one: the strip under it begins at its end }
+  FTree.Items[2].Text := 'x';
+  FTree.Items[4].Text := WIDE + WIDE + WIDE;
+  AskHint(10, 150, t, r);
+  AssertEquals('the tree', t);
+  CheckRect('the strip', Rect(cr.Left, 100, cr.Right, cr.Bottom), r);
+end;
+
+{ Breaks when the pointer right of the last column is taken to be on the main one. }
+procedure TTreeCutTextTest.TestRightOfTheColumnsThereIsNoCell;
+var
+  t: string;
+  r: TRect;
+begin
+  FTree.Hint := 'the tree';
+  FTree.Options := FTree.Options + [toCutTextHints];
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, WIDE);
+  AssertTrue('precondition: the main column is cut', FTree.IsTextCut(N(0), -1));
+  AskHint(200, MidY(N(0)), t, r);
+  AssertEquals('the tree', t);
+end;
+
+{ LCL asks no control whose ShowHint is off for a hint, so the option would do nothing in a tree
+  that does not have it on. Breaks when it is not on over a cut cell, stays on off it, takes
+  ParentShowHint along, or lets the hints the application has turned off through. }
+procedure TTreeCutTextTest.TestItWorksWithShowHintOff;
+var
+  t: string;
+  r: TRect;
+begin
+  FTree.Hint := 'the tree';
+  FTree.OnGetTextWithType := @TextOf;
+  FTree.OnGetHint := @HintOf;
+  FHintFor := 1;
+  Columns([100, 60, 100]);
+  FTree.RootNodeCount := 3;
+  AssertTrue('precondition', FTree.ParentShowHint and not FTree.ShowHint);
+  FTree.XMouseMove([], 130, MidY(FTree.GetFirst));
+  AssertFalse('without the option it stays off', LclShowHint);
+  FTree.Options := FTree.Options + [toCutTextHints];
+  FTree.XMouseMove([], 30, MidY(FTree.GetFirst));
+  AssertFalse('on a cell whose text fits it does', LclShowHint);
+  FTree.XMouseMove([], 130, MidY(FTree.GetFirst));
+  AssertTrue('on a cut one it is on', LclShowHint);
+  FAsked := 0;
+  AskHint(130, MidY(FTree.GetFirst), t, r);
+  AssertEquals('the text, not the hint of the event', WIDE, t);
+  AssertEquals('which is not even asked', 0, FAsked);
+  AskHint(30, MidY(FTree.GetFirst), t, r);
+  AssertEquals('and off the cell nothing: the tree''s own hint is off', '', t);
+  FTree.XMouseMove([], 30, MidY(FTree.GetFirst));
+  AssertFalse('off again', LclShowHint);
+  AssertTrue('and the parent''s again', FTree.ParentShowHint);
+  FTree.XMouseMove([], 130, MidY(FTree.GetFirst));
+  FTree.XMouseLeave;
+  AssertFalse('off when the pointer leaves', LclShowHint);
+  { with ShowHint on nothing is lent, and nothing taken back }
+  FTree.ShowHint := True;
+  FTree.XMouseMove([], 130, MidY(FTree.GetFirst));
+  AskHint(130, MidY(FTree.GetFirst), t, r);
+  AssertEquals('the event''s hint wins', 'from the event', t);
+  FTree.XMouseMove([], 30, MidY(FTree.GetFirst));
+  FTree.XMouseLeave;
+  AssertTrue('it stays on', LclShowHint);
+end;
+
+{ LCL works out how long a hint stays from the control's own Hint, before it asks for the text.
+  Breaks when a cell's or a node's text, which is longer or shorter, stays that long. }
+procedure TTreeCutTextTest.TestTheHintStaysAsLongAsItsTextTakes;
+var
+  t: string;
+  r: TRect;
+
+  function Pause(const S: string): Integer;
+  begin
+    Result := Application.HintHidePause + Application.HintHidePausePerChar * Length(S);
+  end;
+
+begin
+  AssertTrue('precondition: a longer text stays longer', Pause(WIDE) > Pause(''));
+  FTree.Options := FTree.Options + [toCutTextHints];
+  Columns([60, 200]);
+  FTree.Items.AddChild(nil, WIDE);
+  FTree.Items.AddChild(nil, 'x').Hint := 'about it';
+  AskHint(10, MidY(N(0)), t, r);
+  AssertEquals('precondition', WIDE, t);
+  AssertEquals('the text of a cut cell', Pause(WIDE), FHideAfter);
+  AskHint(10, MidY(N(1)), t, r);
+  AssertEquals('precondition', 'about it', t);
+  AssertEquals('a node''s own hint', Pause('about it'), FHideAfter);
+  FTree.Hint := 'the tree''s own hint';
+  AskHint(70, MidY(N(0)), t, r);
+  AssertEquals('precondition', FTree.Hint, t);
+  AssertEquals('the tree''s, as LCL has it', Pause(FTree.Hint), FHideAfter);
+end;
+
+{ On a cut cell LCL has to see ShowHint on. Breaks when the application sees that too, or a
+  form file written at that moment holds it. }
+procedure TTreeCutTextTest.TestShowHintReadsAsTheApplicationSetIt;
+var
+  before: string;
+begin
+  CutTree;
+  before := Written;
+  Hover(1);
+  AssertTrue('precondition: LCL has it on', LclShowHint);
+  AssertFalse('ShowHint is off', FTree.ShowHint);
+  AssertTrue('and the parent''s', FTree.ParentShowHint);
+  AssertEquals('stored as before', before, Written);
+  FTree.XMouseLeave;
+  FTree.ParentShowHint := False;
+  before := Written;
+  AssertTrue('precondition: that is stored', Pos('ParentShowHint = False', before) > 0);
+  Hover(1);
+  AssertTrue('precondition: LCL has it on', LclShowHint);
+  AssertFalse('not the parent''s any more', FTree.ParentShowHint);
+  AssertEquals('stored as that', before, Written);
+end;
+
+{ Breaks when what the application sets while the pointer is on a cut cell is undone as the
+  pointer leaves it. }
+procedure TTreeCutTextTest.TestWhatTheApplicationSetsMeanwhileStays;
+var
+  t: string;
+  r: TRect;
+begin
+  FTree.Hint := 'the tree';
+  CutTree;
+  Hover(1);
+  FTree.ShowHint := True;
+  AssertTrue('on', FTree.ShowHint);
+  AssertFalse('by itself', FTree.ParentShowHint);
+  AskHint(30, MidY(FTree.GetFirst), t, r);
+  AssertEquals('the tree''s own hint shows now', 'the tree', t);
+  FTree.XMouseLeave;
+  AssertTrue('still on', FTree.ShowHint);
+  AssertTrue('for LCL too', LclShowHint);
+
+  FTree.ShowHint := False;
+  AssertFalse('precondition: set, so not the parent''s', FTree.ParentShowHint);
+  Hover(1);
+  FTree.ParentShowHint := True;
+  AssertTrue('the parent''s', FTree.ParentShowHint);
+  FTree.XMouseLeave;
+  AssertTrue('still the parent''s', FTree.ParentShowHint);
+
+  { set to what it is: nothing is lost, and the cell shows its text at the next move }
+  Hover(1);
+  FTree.ShowHint := False;
+  AssertTrue('LCL''s rule: the same value leaves ParentShowHint', FTree.ParentShowHint);
+  Hover(1);
+  AssertTrue('the cell''s text goes on showing', LclShowHint);
+end;
+
+procedure TTreeCutTextTest.TestTheParentsShowHintIsFollowedMeanwhile;
+var
+  f: TForm;
+begin
+  f := TForm.CreateNew(nil);
+  try
+    FTree.Parent := f;
+    CutTree;
+    Hover(1);
+    AssertTrue('precondition: LCL has it on', LclShowHint);
+    f.ShowHint := True;
+    AssertTrue('the parent''s value', FTree.ShowHint);
+    AssertEquals('which a form file does not hold', 0, Pos('ShowHint = ', Written));
+    FTree.XMouseLeave;
+    AssertTrue('and after', LclShowHint);
+    AssertEquals('nor then', 0, Pos('ShowHint = ', Written));
+    Hover(1);
+    f.ShowHint := False;
+    AssertFalse('and back', FTree.ShowHint);
+    AssertFalse('nothing was borrowed', LclShowHint);
+    { not the parent's: its value is nothing to this tree }
+    FTree.ParentShowHint := False;
+    Hover(0);
+    Hover(1);
+    AssertTrue('precondition: LCL has it on', LclShowHint);
+    f.ShowHint := True;
+    AssertFalse('its own stays off', FTree.ShowHint);
+  finally
+    FTree.Parent := nil;
+    f.Free;
+  end;
+end;
+
+{ Breaks when the tree's own hint, which is off, shows between the option being taken off and
+  the next move of the pointer. }
+procedure TTreeCutTextTest.TestTheOptionTakenOffWhileACutCellShows;
+var
+  t: string;
+  r: TRect;
+begin
+  FTree.Hint := 'the tree';
+  CutTree;
+  Hover(1);
+  AssertTrue('precondition: LCL has it on', LclShowHint);
+  FTree.Options := FTree.Options - [toCutTextHints];
+  AskHint(130, MidY(FTree.GetFirst), t, r);
+  AssertEquals('nothing', '', t);
+  Hover(1);
+  AssertFalse('and off at the next move', LclShowHint);
+end;
+
+{ Breaks when every move of the pointer inside a cell asks for its text and font again. }
+procedure TTreeCutTextTest.TestACellIsMeasuredOnceWhileThePointerIsOnIt;
+var
+  i, texts, fonts, x, y: Integer;
+begin
+  CutTree;
+  FTree.OnPaintText := @CountedFont;
+  y := MidY(FTree.GetFirst);
+  FTree.XMouseMove([], 105, y);
+  AssertTrue('precondition: a cut cell', LclShowHint);
+  texts := FTexts;
+  fonts := FFonts;
+  AssertTrue('precondition: it was measured', (texts > 0) and (fonts > 0));
+  for i := 1 to 50 do FTree.XMouseMove([], 105 + i, y + i mod 5);
+  AssertEquals('no text asked for again', texts, FTexts);
+  AssertEquals('nor a font', fonts, FFonts);
+  AssertTrue('its text goes on showing', LclShowHint);
+  { a cell that fits is remembered just so }
+  FTree.XMouseMove([], 30, y);
+  texts := FTexts;
+  AssertFalse('precondition: it fits', LclShowHint);
+  for i := 1 to 50 do FTree.XMouseMove([], 30 + i, y);
+  AssertEquals('no text asked for again there', texts, FTexts);
+  { the next column and the next row are other cells }
+  for x := 1 to 2 do
+  begin
+    texts := FTexts;
+    if x = 1 then FTree.XMouseMove([], 130, y) else FTree.XMouseMove([], 130, y + 20);
+    AssertTrue('another cell is measured', FTexts > texts);
+  end;
+  { and the same one after the pointer was away }
+  FTree.XMouseLeave;
+  AssertFalse('precondition: given back', LclShowHint);
+  FTree.XMouseMove([], 130, y + 20);
+  AssertTrue('its text shows again', LclShowHint);
+end;
+
+{ Breaks when the answer outlives what it was worked out from. }
+procedure TTreeCutTextTest.TestWhatChangesTheCellHasItMeasuredAgain;
+var
+  i: Integer;
+begin
+  CutTree;
+  Hover(1);
+  AssertTrue('precondition: cut', LclShowHint);
+  FWide := 'x';
+  FTree.Invalidate;   { how a virtual tree's application says its texts are others }
+  CheckMeasuredAgain('the text');
+  AssertFalse('it fits now', LclShowHint);
+  FWide := WIDE;
+  FTree.BeginUpdate;
+  FTree.NodeHeight[FTree.GetFirst] := 24;
+  CheckMeasuredAgain('a change in a batch');
+  AssertTrue('cut', LclShowHint);
+  FTree.EndUpdate;
+  Hover(1);
+  FTree.Header.Columns[1].Width := 300;
+  CheckMeasuredAgain('the column');
+  AssertFalse('wide enough', LclShowHint);
+  FTree.Header.Columns[1].Width := 60;
+  Hover(1);
+  FCtl.LoadThemeCss(THEME_CSS + ' TyTreeNode { font-size: 6px; }');
+  CheckMeasuredAgain('the theme');
+  FTree.Font.Size := FTree.Font.Size + 3;
+  CheckMeasuredAgain('the font');
+  FTree.Options := FTree.Options + [toFullRowSelect];
+  CheckMeasuredAgain('the options');
+  FTree.HideSelection := False;
+  Hover(1);
+  FTree.FocusedNode := FTree.GetFirst;
+  CheckMeasuredAgain('the selection');
+
+  { the row under the pointer can look different, and lights only after the move }
+  FTree.HotTrack := True;
+  FTree.XMouseLeave;
+  Hover(1);
+  CheckMeasuredAgain('the row lights');
+
+  { without columns, the view }
+  FTree.OnGetTextWithType := nil;
+  FTree.RootNodeCount := 0;
+  FTree.HotTrack := False;
+  FTree.Header.Columns.Clear;
+  FTree.Items.AddChild(nil, WIDE);
+  FTree.XMouseMove([], 20, MidY(N(0)));
+  AssertFalse('all of it is in view', LclShowHint);
+  i := FTree.Width;
+  FTree.Width := 40;
+  AssertTrue('precondition: too narrow', FTree.IsTextCut(N(0), -1));
+  FTree.XMouseMove([], 20, MidY(N(0)));
+  AssertTrue('and not in a narrower one', LclShowHint);
+  FTree.Width := i;
+  FTree.XMouseMove([], 20, MidY(N(0)));
+  AssertFalse('and again', LclShowHint);
+  FTree.Items[0].Text := StringOfChar('m', 400);
+  AssertTrue('precondition: too long', FTree.IsTextCut(N(0), -1));
+  FTree.XMouseMove([], 20, MidY(N(0)));
+  AssertTrue('an item''s text', LclShowHint);
+  FTree.BeginUpdate;
+  FTree.Items[0].Text := 'x';
+  FTree.XMouseMove([], 20, MidY(N(0)));
+  AssertFalse('in a batch', LclShowHint);
+  FTree.EndUpdate;
+end;
+
+{ Off in a new tree, by a name a form file can hold. }
+procedure TTreeCutTextTest.TestTheOptionIsStored;
+var
+  bin: TMemoryStream;
+  txt: TStringStream;
+begin
+  AssertFalse('off', toCutTextHints in FTree.Options);
+  txt := TStringStream.Create('object T: TTyTreeView' + LineEnding
+    + '  Options = [toCutTextHints]' + LineEnding + 'end');
+  bin := TMemoryStream.Create;
+  try
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    bin.ReadComponent(FTree);
+    AssertTrue('read', FTree.Options = [toCutTextHints]);
+  finally
+    bin.Free;
+    txt.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TTreeStateImageTest);
   RegisterTest(TTreeWideIconTest);
@@ -3596,4 +4350,5 @@ initialization
   RegisterTest(TTreeMultiSelectStyleTest);
   RegisterTest(TTreeSelectFromCodeTest);
   RegisterTest(TTreeAutoFitTest);
+  RegisterTest(TTreeCutTextTest);
 end.

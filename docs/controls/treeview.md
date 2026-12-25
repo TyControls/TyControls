@@ -86,6 +86,7 @@ uses tyControls.TreeView, tyControls.Columns;
 | `toEditable` | 启用就地编辑：F2 / 双击可编辑单元格弹出主题化 `TTyEdit` 覆盖框 |
 | `toNodeDrag` | 启用树内节点拖放（拖动节点在兄弟间重排 / 重设父级） |
 | `toDblClickAutoSize` | 双击一列末端的分隔线，把这一列调到刚好放下内容（#718，4.0 起），等于调用 `AutoFitColumn`；不排序，也不算点击表头。这一列得是能拖着调宽的：`Header.Options` 有 `hoColumnResize`，列有 `coResizable`。和网格的 `goDblClickAutoSize` 是一回事，只是这里默认关 |
+| `toCutTextHints` | 文字放不下、被截断的单元格，用完整文字作提示（#719，4.0 起；相当于网格的 `goTruncCellHints`、LCL 的 `tvoToolTips`）。节点自己有提示时（条目的 `Hint`、`OnGetHint`）用自己的；放得下的单元格照旧用树的 `Hint`。`ShowHint` 关着也管用，这时只弹被截断的文字，别的提示仍然不弹；读 `ShowHint` 得到的始终是你设的值。提示停留多久按这段文字的长度算。哪些单元格算截断见 `IsTextCut` |
 
 #### `Header`（`TTyHeader`）子对象属性
 
@@ -314,7 +315,7 @@ Delphi 的 "TreeView Items Editor" 体验——此前的标准集合编辑器（
 | `OnGetText` | `TTyTreeGetTextEvent` | 取节点文本（简单签名 `var Text`；单列 / 主列常用） |
 | `OnGetTextWithType` | `TTyTreeGetTextWithTypeEvent` | 取单元格文本（完整签名，带 `Column` + `TextType: ttNormal/ttStatic`；多列用） |
 | `OnGetImageIndex` | `TTyTreeGetImageIndexEvent` | 取节点图标索引（带 `Kind` + `Column` + `var Ghosted`）。`Ghosted := True` **会被采纳**：该行图标按"不可用"绘制（走 `TCustomImageList.Draw` 的禁用灰化）。以前这个标志被收下就丢掉；后来只在**多列**分支接上，0 列（默认形态）仍然丢——现在两条分支都接上了。`Kind` 的四种都会被问到：`ikNormal` 每行都问，`ikSelected` 只对选中行问（**以当前 `ikNormal` 结果为初值**，handler 不管它就保持原图标，老代码渲染不变），`ikOverlay` 初值 `-1`、答了就叠画在普通图标之上。`ikState` 问的是状态图标（`StateImages`），初值是该节点的 `StateIndex[Node]`，答出的下标决定画哪张、要不要留位置 |
-| `OnPaintText` | `TTyTreePaintTextEvent` | 画文字**之前**触发（同 VTV）：`TargetCanvas.Font` 已经是这个单元格的字体，handler 改了颜色、样式（粗 / 斜 / 下划线 / 删除线）、字号或字体名，文字就按改后的画。**量文字时也会触发**：`AutoFitColumn` 对它量的每一行问一次（自绘的单元格也问），这时 `TargetCanvas` 是一张 1×1 的位图，只有改字体有用，所以 handler 里只改 `Font`，别画东西 |
+| `OnPaintText` | `TTyTreePaintTextEvent` | 画文字**之前**触发（同 VTV）：`TargetCanvas.Font` 已经是这个单元格的字体，handler 改了颜色、样式（粗 / 斜 / 下划线 / 删除线）、字号或字体名，文字就按改后的画。**量文字时也会触发**：`AutoFitColumn` 对它量的每一行问一次，`IsTextCut` 每次调用问一次；开了 `toCutTextHints`，指针移到一格上、弹提示时也会问（自绘的单元格也问）。量的时候 `TargetCanvas` 是一张 1×1 的位图，只有改字体有用，所以 handler 里只改 `Font`，别画东西 |
 | `OnMeasureItem` | `TTyTreeMeasureItemEvent` | 从 `InitNode` 触发（仅 `toVariableNodeHeight`），app 通过 `var ANodeHeight` 返回逐行高度（逻辑像素）。运行时打开该选项、或默认行高变了（`DefaultNodeHeight`、密度），已初始化的节点会再测一次 |
 | `OnDrawNode` | `TTyTreeDrawNodeEvent` | 逐单元格自绘（仅 `toOwnerDraw`）；在 BGRA 合成后、裁剪到单元格设备矩形时触发。这个单元格不再画默认的文本和图标，也不触发 `OnPaintText`；行背景、选中高亮、树线、展开按钮、复选框照常画在下面，复选框也照常能点。handler 在它们之后画，需要时可以盖住 |
 | `OnAfterCellPaint` | `TTyTreeCellPaintEvent` | 每个绘制单元格之上的**叠加层**（独立于 `toOwnerDraw`），用于徽标 / 焦点环等装饰 |
@@ -603,6 +604,7 @@ Tree.OnNodeMoved := @OnMoved;
 | `DefaultDrawCell(ACanvas, Node, Column, ACellRect)` | 把单元格的默认内容（节点图标和文字，按这一行当前状态的颜色，问过 `OnPaintText`）画到给定画布和矩形上。给自绘 handler 用：先画默认的，再加自己的（#416） |
 | `NodeDrawState(Node): TOwnerDrawState` | 这一行眼下画成什么样，即自绘事件的 `AState`（#416） |
 | `NodeHint(Node, Column): string` | 节点自己的提示：条目的 `Hint`，经 `OnGetHint` 改过之后（#416） |
+| `IsTextCut(Node, Column): Boolean` | 这一格的文字是不是被截断了（#719，4.0 起），在 `OnGetHint` 里也能问。字体和宽度与绘制时相同，`OnPaintText` 改过的字体也算；多行文字在行里只显示第一行，总算截断。有列时只看文字放不放得进自己的列：列有一半在视野外、或者节点滚出了视野，都不算截断。没有列的树以视野为准：文字从右边伸出去算，横向滚动后开头滚了出去也算，和 LCL 的 `tvoToolTips` 一样。自绘的单元格按默认画法判断。`Column = -1` 是没有列的树，或者主列；隐藏的列返回 `False` |
 | `StateImages` / `StateIndex[Node]: Integer` | 状态图标（#415）。下标规则照 LCL：`-1` 是没有，`0` 是第 0 张图。**VCL 不一样**：VCL 的 `StateIndex = 0` 表示没有状态图标（Windows 的状态图标从 1 数起），所以 VCL 程序的 `StateImages` 第 0 张通常是一张不显示的占位图。移植时二选一：删掉占位图，把所有 `StateIndex` 减 1；或者留着占位图，把原来写 `0` 的地方改成 `-1`。节点是记录，`TTreeNode.StateIndex` 按本控件的约定挂到控件上做带下标属性；条目模式下读写的是条目的 `StateIndex`。`-1` = 没有 |
 | `NodeVisible[Node]: Boolean` | 隐藏单个节点及其子树而不删除它——过滤要的就是这个形状。引擎一直支持不可见节点（各处遍历都看 `nsVisible`），只是开关没暴露，于是过滤只能删了再加。隐藏会把该节点的子树高度从祖先链上扣掉（`ContentHeight` / 滚动条 / 位置缓存同步），并且**不会**把光标或选中留在一个不绘制的行上。**故意不叫 `Visible`**：LCL 把它挂在 `TTreeNode`（一个类）上，我们的节点是记录，只能挂到控件上——而控件上的 `Visible` 已经是"这个控件显不显示"，同名带下标属性会把 `TControl.Visible` 遮掉，`Tree.Visible := False` 直接编不过。命名与 `NodeSelected` 一致 |
 | `HasChildren[Node]: Boolean` | 可反复设置的"有没有子节点"。以前只能从 `OnInitNode` 的 `ivsHasChildren` 回答一次，`ivsReInit` 又没有公开触发点，所以一个"后来才变成非空"的目录永远长不出展开箭头。写 `False` 会先折叠，避免留下一堆没法收起来的行 |
@@ -629,7 +631,7 @@ Tree.OnNodeMoved := @OnMoved;
 - ~~`Items` / `TTreeNodes` / `Node.Text` 那套可流式化的节点对象模型没有，也不打算有~~ —— **已实现**，见第 3.5 节。结论从"不打算有"翻过来的理由：本库一个文件之外的 `TTyListView` 早就同时有集合模式与虚拟模式（`OwnerData`），并且只有一处模式分支；树照抄那条约定即可，虚拟路径逐字节不变。仍与 LCL 有两处**有意**的差异：
   - `.lfm` 里存的是**可读的集合文本块**（`Items = <item Text=... Level=...>`），不是 LCL 的 `Items.Data` 十六进制 blob——所以 LCL 的 `.lfm` 节点块不能直接拷过来，反之亦然；
   - 条目**没有** `SubItems`：LCL 的 `TTreeNode` 也没有，所以多列树的第 2 列及以后在条目模式下是空的。要多列内容仍需虚拟模式。这是个纯增量的缺口，以后补不会破坏现在的行为。
-- `ToolTips`：没有"标题被裁剪时自动弹出完整文本"。逐节点的提示有：条目的 `Hint`，或者 `OnGetHint`（#416）。
+- `ToolTips`：没有这个属性，对应的是 `Options` 里的 `toCutTextHints`（#719），默认关（LCL 默认开）。提示走 LCL 通常的提示窗口，停顿一下才出现，位置在指针下方，不像 LCL 那样立刻显示在节点上或它旁边。
 - `Cut` / `DropTarget` 逐节点显示态、逐节点 `Enabled` / `DisabledFontColor`、`OnCustomDraw*` 整行/整控件分阶段绘制（单元格这一级有 `OnBeforeCellPaint` / `OnDrawNode` / `OnAfterCellPaint`）、`InsertMark*` 外部拖放插入标记——均未实现。`SortType`、`MultiSelectStyle`、存取文件已经有了（#416）。
 - `MultiSelectStyle` 的 `msVisibleOnly` 照 LCL 的意思：只管范围选择走不走进折叠分支。VCL 还会在下一次选择手势时把已经被折叠藏起来的选中节点放掉，这里不这么做（默认带 `msVisibleOnly`，照做会改掉现有树的行为）。
 - `TreeLineColor` / `TreeLinePenStyle` / `ExpandSignColor|Size|Width` / `SeparatorColor` 这类**逐控件颜色与线型旋钮**按本库硬规则不做：视觉值一律走主题 token。树状连线与分隔线取控件边框色 token，展开箭头取行文字色 token 并支持 `--glyph-chevron-down` / `--glyph-chevron-right` 覆盖。

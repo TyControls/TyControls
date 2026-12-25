@@ -103,11 +103,15 @@ type
     #718: toDblClickAutoSize fits a column to its content (AutoFitColumn) on a double click on
     the line at its end -- the grid's goDblClickAutoSize. The column has to be one the user can
     drag: hoColumnResize in Header.Options, coResizable in the column's. Default off ⇒ the
-    double click is two presses on the line, as it was. }
+    double click is two presses on the line, as it was.
+    #719: toCutTextHints shows the whole text of a cell that is cut off (IsTextCut) as its
+    hint, with ShowHint off too -- the grid's goTruncCellHints, LCL's tvoToolTips. A hint the
+    node has of its own (OnGetHint, the item's Hint) comes first; a cell whose text fits has
+    the tree's Hint, as without the option. Default off. }
   TTyTreeOption = (toMultiSelect, toCheckSupport, toFullRowSelect,
                    toAutoTristateTracking, toVariableNodeHeight,
                    toIncrementalSearch, toOwnerDraw, toEditable, toNodeDrag,
-                   toDblClickAutoSize);
+                   toDblClickAutoSize, toCutTextHints);
   TTyTreeOptions = set of TTyTreeOption;
 
   { ③f F1: drop position relative to a target node, for the intra-tree node
@@ -604,6 +608,18 @@ type
     FHintNode:             PTyTreeNode;
     FHintColumn:           Integer;
     FHintNodeOwn:          Boolean;   { FHintNode showed a hint of its own }
+    { #719: LCL's ShowHint is on although the application has it off, while the pointer is on a
+      cell that is cut off (toCutTextHints); FOwnParentShowHint is the ParentShowHint that goes
+      back with it. }
+    FHintLent:             Boolean;
+    FOwnParentShowHint:    Boolean;
+    { #719: the cell the pointer was found on, and the view then, when it was last worked out
+      whether it is cut off. Not valid once anything it depends on may have changed: whatever
+      repaints the tree says so (RequestRepaint, Invalidate, LightNode). }
+    FCutKnown:             Boolean;
+    FCutNode:              PTyTreeNode;
+    FCutColumn:            Integer;
+    FCutView:              TRect;
     { C4: interaction events }
     FOnNodeClick:          TTyTreeNodeEvent;
     FOnNodeDblClick:       TTyTreeNodeEvent;
@@ -918,8 +934,27 @@ type
       is where LCL asks again -- the ColorGrid / TabStrip pattern. }
     procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
     { #416: does any node have a hint of its own -- OnGetHint assigned, or an item with a
-      Hint. Without, CMHintShow leaves the tree's hint exactly as it always was. }
+      Hint, or #719 cells that are cut off show their text. Without, CMHintShow leaves the
+      tree's hint exactly as it always was. }
     function  NodeHintsInUse: Boolean;
+    { #719: the whole text of a cell that is cut off, '' for any other cell and without
+      toCutTextHints. AColumn is the hit test's: NoColumn right of the last column, where there
+      is no cell. }
+    function  CutTextHint(ANode: PTyTreeNode; AColumn: Integer): string;
+    { #719: what a cell shows instead of the tree's hint, '' = nothing: the node's own hint,
+      else the text that is cut off. }
+    function  CellHint(ANode: PTyTreeNode; AColumn: Integer): string;
+    { #719: LCL's ShowHint on while the pointer is on a cut cell, and as it was after. True only
+      for a tree whose ShowHint is off. }
+    procedure LendShowHint(AOn: Boolean);
+    { #719: the pointer is on this cell: lend ShowHint if it is cut off, take it back if not.
+      The cell is measured when the pointer comes to it, not at every move on it. }
+    procedure LendShowHintFor(ANode: PTyTreeNode; AColumn: Integer);
+    function  GetShowHint: Boolean;
+    procedure SetShowHint(AValue: Boolean);
+    function  ShowHintIsStored: Boolean;
+    function  GetParentShowHint: Boolean;
+    procedure SetParentShowHint(AValue: Boolean);
     { #416: where the tree's OWN hint holds still -- the run of on-screen rows around ANode
       (nil: under the last row) that have no hint of their own in AColumn, the last run taking
       in the empty strip below the rows. One rect for all of it, so LCL does not ask again, and
@@ -1453,6 +1488,15 @@ type
     { #416. The hint Node shows in Column (-1: the tree without columns, or the main column):
       the item's Hint as OnGetHint leaves it; '' = none of its own. }
     function NodeHint(Node: PTyTreeNode; Column: Integer): string;
+    { #719. Is ANode's text in AColumn (-1: the tree without columns, or the main column) cut off
+      -- drawn with '...', in the font and the width it is painted with, OnPaintText asked? The
+      column decides, not the view: a cell that is out of view, or half of it, counts as cut
+      only if its text does not fit in it. A text of several lines, of which a row shows the
+      first, is always cut. In a tree without columns there is only the view, and a text that
+      leaves it at either end is cut, as for LCL's tvoToolTips -- at its start too, once the
+      tree is scrolled sideways. An owner-drawn cell is judged as the tree would draw it. False
+      for a column that is not shown. }
+    function IsTextCut(ANode: PTyTreeNode; AColumn: Integer): Boolean;
     { #416. What Node's row is drawn as right now: odSelected (a selection the tree shows --
       not under HideSelection while unfocused), odFocused, odHotLight (HotTrack), odDisabled.
       The AState the owner-draw events are given. }
@@ -1556,6 +1600,9 @@ type
       published, so only one of the two names streams. }
     property DefaultItemHeight: Integer read GetDefaultNodeHeight write SetDefaultNodeHeight;
     property TabStop default True;
+    { #719: as the application set it, also while LCL is shown another value (toCutTextHints).
+      Setting it, or ParentShowHint, ends that. }
+    property ShowHint: Boolean read GetShowHint write SetShowHint stored ShowHintIsStored default False;
     { B1: option flags set (default [] = ③a/③b behaviour) }
     property Options: TTyTreeOptions read FOptions write SetOptions default [];
     { 设计期 / .lfm 里的节点树(见单元中部 §条目模型)。非空 = 条目模式。
@@ -1578,6 +1625,7 @@ type
       that adds nodes and reads their order straight away calls it in between. }
     procedure FlushPendingSorts;
   protected
+    property ParentShowHint: Boolean read GetParentShowHint write SetParentShowHint default True;
     { B (columns): header sub-object }
     property Header: TTyHeader read FHeader write SetHeader;
     property NodeDataSize: Integer read FNodeDataSize write SetNodeDataSize default -1;
@@ -3288,7 +3336,7 @@ function TTyCustomTreeView.NodeHintsInUse: Boolean;
 var
   i: Integer;
 begin
-  Result := Assigned(FOnGetHint);
+  Result := Assigned(FOnGetHint) or (toCutTextHints in FOptions);
   if Result or not FItemMode or (FItems = nil) then Exit;
   for i := 0 to FItems.Count - 1 do
     if FItems[i].Hint <> '' then Exit(True);
@@ -3303,6 +3351,137 @@ begin
   it := GetNodeItem(Node);
   if it <> nil then Result := it.Hint;
   if Assigned(FOnGetHint) then FOnGetHint(Self, Node, Column, Result);
+end;
+
+function TTyCustomTreeView.IsTextCut(ANode: PTyTreeNode; AColumn: Integer): Boolean;
+var
+  CR, cell: TRect;
+  slots: TTyTreeCaptionSlots;
+  bmp: TBGRABitmap;
+  canv: TBitmap;
+  txt: string;
+  columns: Boolean;
+  w, l, r: Integer;
+begin
+  Result := False;
+  if (ANode = nil) or (ANode = FRoot) then Exit;
+  CR := ContentRect;
+  columns := (FHeader <> nil) and (FHeader.Columns.Count > 0);
+  if columns then
+  begin
+    if AColumn = NoColumn then AColumn := FHeader.MainColumn;
+    if not InternalCellRect(CR, 0, 0, AColumn, Font.PixelsPerInch, cell) then Exit;
+  end
+  else
+  begin
+    AColumn := NoColumn;
+    cell := Rect(CR.Left + FOffsetX, 0, CR.Right, 0);   { from the content's origin, as painted }
+  end;
+
+  InitNode(ANode);   { as the paint does, before a virtual tree's text is asked for }
+  txt := CurrentCellText(ANode, AColumn);
+  if txt = '' then Exit;
+  if TySingleLineText(txt) <> txt then Exit(True);
+
+  { the text's own rectangle, as RenderTo's two caption paints have it }
+  slots := NodeCaptionSlots(ANode, cell.Left, cell.Right, Font.PixelsPerInch, IsMainCell(AColumn));
+  l := slots.CaptionX + slots.TextPad;
+  r := slots.CaptionRight;
+  if columns then Dec(r, slots.TextPad);
+
+  bmp := TBGRABitmap.Create(1, 1);
+  canv := TBitmap.Create;
+  try
+    canv.SetSize(1, 1);
+    w := CellTextWidth(ANode, AColumn, txt, bmp, canv.Canvas);
+  finally
+    canv.Free;
+    bmp.Free;
+  end;
+  if w > r - l then Exit(True);
+  if columns then Exit;
+  { it has the room, but the view may not show all of that }
+  if slots.RightToLeft then l := r - w;
+  Result := (l < CR.Left) or (l + w > CR.Right);
+end;
+
+function TTyCustomTreeView.CutTextHint(ANode: PTyTreeNode; AColumn: Integer): string;
+begin
+  Result := '';
+  if (ANode = nil) or not (toCutTextHints in FOptions) then Exit;
+  if (AColumn = NoColumn) and (FHeader <> nil) and (FHeader.Columns.Count > 0) then Exit;
+  if IsTextCut(ANode, AColumn) then Result := CurrentCellText(ANode, AColumn);
+end;
+
+function TTyCustomTreeView.CellHint(ANode: PTyTreeNode; AColumn: Integer): string;
+begin
+  Result := '';
+  { lent, ShowHint is off as far as the application knows: its own hints are not wanted }
+  if not FHintLent then Result := NodeHint(ANode, AColumn);
+  if Result = '' then Result := CutTextHint(ANode, AColumn);
+end;
+
+procedure TTyCustomTreeView.LendShowHint(AOn: Boolean);
+begin
+  FCutKnown := False;
+  if AOn = FHintLent then Exit;
+  if AOn then
+  begin
+    FOwnParentShowHint := inherited ParentShowHint;
+    FHintLent := True;
+    inherited ShowHint := True;
+  end
+  else
+  begin
+    FHintLent := False;
+    inherited ShowHint := False;
+    inherited ParentShowHint := FOwnParentShowHint;   { ShowHint := took it off }
+  end;
+end;
+
+procedure TTyCustomTreeView.LendShowHintFor(ANode: PTyTreeNode; AColumn: Integer);
+var
+  CR: TRect;
+begin
+  CR := ContentRect;
+  if FCutKnown and (ANode = FCutNode) and (AColumn = FCutColumn) and EqualRect(CR, FCutView) then
+    Exit;
+  LendShowHint(CutTextHint(ANode, AColumn) <> '');
+  FCutKnown := True;
+  FCutNode := ANode;   { only ever compared }
+  FCutColumn := AColumn;
+  FCutView := CR;
+end;
+
+function TTyCustomTreeView.GetShowHint: Boolean;
+begin
+  { lent, the application's own is off -- or the parent's, which may be another one since }
+  if FHintLent then
+    Result := FOwnParentShowHint and (Parent <> nil) and Parent.ShowHint
+  else
+    Result := inherited ShowHint;
+end;
+
+procedure TTyCustomTreeView.SetShowHint(AValue: Boolean);
+begin
+  LendShowHint(False);
+  inherited ShowHint := AValue;
+end;
+
+function TTyCustomTreeView.ShowHintIsStored: Boolean;
+begin
+  Result := not ParentShowHint;   { as TControl's own }
+end;
+
+function TTyCustomTreeView.GetParentShowHint: Boolean;
+begin
+  if FHintLent then Result := FOwnParentShowHint else Result := inherited ParentShowHint;
+end;
+
+procedure TTyCustomTreeView.SetParentShowHint(AValue: Boolean);
+begin
+  LendShowHint(False);
+  inherited ParentShowHint := AValue;
 end;
 
 function TTyCustomTreeView.OwnHintRect(ANode: PTyTreeNode; AColumn: Integer): TRect;
@@ -3330,7 +3509,7 @@ begin
     if ContentHeight > 0 then last := GetNodeAtOffset(ContentHeight - 1, lastTop);
     if (last <> nil) and RowRect(last, r) then
     begin
-      if NodeHint(last, AColumn) <> '' then
+      if CellHint(last, AColumn) <> '' then
         Exit(Rect(CR.Left, Max(CR.Top, r.Bottom), CR.Right, CR.Bottom));
       ANode := last;
     end
@@ -3345,14 +3524,14 @@ begin
   end;
   { up through the on-screen rows that have no hint of their own }
   n := GetPreviousVisibleNoInit(ANode);
-  while (n <> nil) and RowRect(n, r) and (NodeHint(n, AColumn) = '') do
+  while (n <> nil) and RowRect(n, r) and (CellHint(n, AColumn) = '') do
   begin
     Result.Top := r.Top;
     n := GetPreviousVisibleNoInit(n);
   end;
   { and down; past the last row, the strip below it }
   n := GetNextVisibleNoInit(ANode);
-  while (n <> nil) and RowRect(n, r) and (NodeHint(n, AColumn) = '') do
+  while (n <> nil) and RowRect(n, r) and (CellHint(n, AColumn) = '') do
   begin
     Result.Bottom := r.Bottom;
     n := GetNextVisibleNoInit(n);
@@ -3372,8 +3551,9 @@ var
   r, CR: TRect;
 begin
   info := PHintInfo(Message.LParam);
-  if (info <> nil) and NodeHintsInUse then
+  if (info <> nil) and (NodeHintsInUse or FHintLent) then
   begin
+    h := '';
     CR := ContentRect;
     { Outside the rows' area there is no node: the header band and the padding over it, the
       padding at either side and below (#542), each is one place with the tree's own hint --
@@ -3390,11 +3570,15 @@ begin
     else
     begin
       node := GetNodeAtPoint(info^.CursorPos.X, info^.CursorPos.Y, part, col);
-      h := '';
-      if node <> nil then h := NodeHint(node, col);
+      h := CellHint(node, col);
       if h <> '' then
       begin
         info^.HintStr := h;
+        { #719: LCL worked it out from the tree's Hint, before it asked: a long text was gone
+          again after a short one's time }
+        if Application <> nil then
+          info^.HideTimeout := Application.HintHidePause
+            + Application.HintHidePausePerChar * Length(h);
         { Leaving this rect asks again, so the next node -- or the next cell, where the
           handler answers per column -- shows its own. The row's whole width otherwise. }
         if (col <> NoColumn) and GetCellRect(node, col, r) then
@@ -3415,6 +3599,8 @@ begin
             info^.CursorPos.X + 1, info^.CursorPos.Y + 1);
       end;
     end;
+    { #719: ShowHint is only lent, for a cut cell's text: nothing else is shown }
+    if FHintLent and (h = '') then info^.HintStr := '';
   end;
   inherited;   { OnShowHint has the last word }
 end;
@@ -5243,6 +5429,7 @@ end;
 
 procedure TTyCustomTreeView.RequestRepaint;
 begin
+  FCutKnown := False;   // #719
   if FUpdateDepth = 0 then Invalidate
   else if FViewPending = vpNone then FViewPending := vpPaint;
 end;
@@ -5295,6 +5482,7 @@ begin
   whole := OthersDraw;
   if not whole then RequestRowRepaint(FHotNode);
   FHotNode := Node;
+  FCutKnown := False;   { #719: a row that lights may have another font }
   if whole then RequestRepaint else RequestRowRepaint(FHotNode);
 end;
 
@@ -5351,6 +5539,7 @@ end;
 procedure TTyCustomTreeView.Invalidate;
 begin
   FRangeSeen := False;   // #654: a text, a font or a theme may be another one
+  FCutKnown := False;    // #719
   inherited Invalidate;
 end;
 
@@ -5359,6 +5548,7 @@ begin
   // B1: mark the position cache dirty and recompute FRangeY.
   // FRangeY = ContentHeight (the scrollable content height, root phantom row excluded).
   FCacheValid := False;
+  FCutKnown   := False;   // #719
   FRangeY     := ContentHeight;
   { Both are cheap and must be current for hit testing and ScrollIntoView,
     even between mutations. In particular the cache can point at freed nodes. }
@@ -9467,18 +9657,26 @@ begin
       crHSplit);
   end;
 
+  { #719: LCL asks a control for a hint only with ShowHint on. With it off, toCutTextHints has it
+    on while the pointer is on a cell that is cut off, as the grid does for its cell hints. }
+  if FHintLent or ((toCutTextHints in FOptions) and not ShowHint) then
+  begin
+    node := GetNodeAtPoint(X, Y, part, hCol);
+    LendShowHintFor(node, hCol);
+  end;
+
   {$IF LCL_FULLVERSION < 4000000}
   { #416: LCL 4 asks for the hint again by itself when the pointer leaves the rect CMHintShow
     named; before 4.0 only on reaching another CONTROL, so the first node's hint would stay up
     over every other node. Start the hint over when the pointer reaches another node or cell
     -- one with a hint of its own, or leaving one: between rows that show the tree's own hint
     it stays as it is, as CMHintShow's rect does in LCL 4. }
-  if ShowHint and (Application <> nil) and NodeHintsInUse then
+  if (ShowHint or FHintLent) and (Application <> nil) and NodeHintsInUse then
   begin
     node := GetNodeAtPoint(X, Y, part, hCol);
     if (node <> FHintNode) or (hCol <> FHintColumn) then
     begin
-      allowed := (node <> nil) and (NodeHint(node, hCol) <> '');
+      allowed := CellHint(node, hCol) <> '';
       if allowed or FHintNodeOwn then Application.ActivateHint(Mouse.CursorPos);
       FHintNode := node;
       FHintColumn := hCol;
@@ -9585,6 +9783,7 @@ begin
   inherited MouseLeave;
   { 只是起倒计时，不当场隐藏：指针从正文挪到条上时这里也会走一趟。 }
   NoteHostHover(False);
+  LendShowHint(False);   { #719 }
   LightSection(NoColumn);
   LightNode(nil);
 end;
