@@ -40,6 +40,7 @@ type
     procedure TestTheFrameGoesCleanly;
     procedure TestAReleaseThatWentElsewhereIsNotWaitedFor;
     procedure TestACtrlDoubleClickPicksOnce;
+    procedure TestAControlThatJoinsLaterIsHookedToo;
   end;
 
   { the coverage check (tbcoverage): the three sets, the two lists, the part table held to
@@ -63,7 +64,7 @@ type
 implementation
 
 uses
-  ExtCtrls, tyControls.Base, tyControls.Button, tyControls.Dialogs, tyControls.Notification,
+  ExtCtrls, tyControls.Base, tyControls.Button, tyControls.Panel, tyControls.Dialogs, tyControls.Notification,
   tyControls.Css.Catalog, tyControls.Css.AddOns, tyControls.StyleModel, tbpick, tbsamplewin, tbcssscan, tbcoverage, tbcoverageform, tbtemplates,
   test.themebuilder.golden;
 
@@ -313,6 +314,59 @@ begin
   b.Perform(LM_LBUTTONUP, MK_CONTROL, 0);
   AssertEquals('P11: a Ctrl+double click after a plain click picks', 2, FPicks);
   AssertEquals('P11: and does not click', 1, FClicks);
+end;
+
+{ #717: a control may make a part of itself long after the preview was hooked -- the grid its
+  cell editor, on the first edit. A Ctrl+press on it is a pick, and the editor never hears of
+  it. Mutation: the hook without CM_CONTROLCHANGE. }
+procedure TTbPickTests.TestAControlThatJoinsLaterIsHookedToo;
+var
+  ed: TWinControl;
+  box: TTyPanel;
+  inside: TTyButton;
+  shape: TShape;
+  hooks: Integer;
+begin
+  HostFrame;
+  hooks := FFrame.Picker.HookCount;
+  AssertTrue('P12: a cell is edited', FFrame.GrdSample.BeginEdit(1, 1));
+  ed := FFrame.GrdSample.InplaceEditor;
+  AssertTrue('P12: in an editor', ed <> nil);
+  AssertEquals('P12: which is hooked', hooks + 1, FFrame.Picker.HookCount);
+  CtrlDown(ed);
+  AssertEquals('P12: one pick', 1, FPicks);
+  AssertEquals('P12: the editor''s typeKey', 'TyEdit', FKey);
+  AssertFalse('P12: the editor was not pressed', TTyCustomControlAccess(ed).FPressed);
+  Up(ed);
+  PlainDown(ed);
+  AssertEquals('P12: a plain press is the editor''s', 1, FPicks);
+  AssertTrue('P12: and reaches it', TTyCustomControlAccess(ed).FPressed);
+  Up(ed);
+  FFrame.GrdSample.EndEdit(False);
+  AssertTrue('P12: the same editor again', FFrame.GrdSample.BeginEdit(1, 2));
+  AssertEquals('P12: is not hooked twice', hooks + 1, FFrame.Picker.HookCount);
+  FFrame.GrdSample.EndEdit(False);
+
+  { a control that joins with controls on it, and one without a window }
+  box := TTyPanel.Create(nil);
+  shape := TShape.Create(nil);
+  try
+    inside := TTyButton.Create(box);
+    inside.Parent := box;
+    inside.StyleClass := 'danger';
+    box.Parent := FFrame.PnlSample;
+    shape.Parent := FFrame.PnlSample;
+    AssertEquals('P12: all three', hooks + 4, FFrame.Picker.HookCount);
+    CtrlDown(inside);
+    AssertEquals('P12: the button inside is picked', 'danger', FCls);
+    { leaving is no joining }
+    shape.Parent := nil;
+    AssertEquals('P12: still the same hooks', hooks + 4, FFrame.Picker.HookCount);
+  finally
+    shape.Free;
+    box.Free;
+  end;
+  AssertEquals('P12: forgotten when they go', hooks + 1, FFrame.Picker.HookCount);
 end;
 
 { ---- coverage ---- }

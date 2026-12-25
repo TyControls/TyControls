@@ -58,6 +58,11 @@ type
     procedure TestDesignerHatchesTheOtherPanels;
     procedure TestInheritedFormKeepsTheTemplate;
     procedure TestInvalidateReplicasRebuilds;
+    { #717 }
+    procedure TestAnOpenCellEditorIsNotOnTheOtherRecords;
+    procedure TestAnOpenRenameEditorIsNotOnTheOtherRecords;
+    procedure TestWhatCodePutThereIsOnEveryRecord;
+    procedure TestTheOtherPartsOfAControlAreOnEveryRecord;
     { #532 leftover: a grid in the panel }
     procedure TestEscapeInANestedGridCancelsTheCellFirst;
     procedure TestF2InANestedGridOpensItsEditor;
@@ -74,7 +79,8 @@ implementation
 uses
   LMessages, BufDataset, tyControls.TyLabel, tyControls.DB.Lists, tyControls.ComboBox,
   tyControls.DB.DateTime, tyControls.Grid, tyControls.Columns, tyControls.Edit,
-  tyControls.Memo, tyControls.DB.Grid, tyControls.HotKey;
+  tyControls.Memo, tyControls.DB.Grid, tyControls.HotKey, tyControls.Button,
+  tyControls.ListGroupPanel, tyControls.ListView, tyControls.TreeView, tyControls.ScrollBox;
 
 type
   TGridAccess = class(TTyDBCtrlGrid);
@@ -1446,6 +1452,262 @@ begin
   for R := 0 to 2 do
     for I := 0 to 1 do
       Result.Cells[I, R] := Format('%d.%d', [I, R]);
+end;
+
+{ What the grid paints: the panels of the records that are not current. The current record's
+  panel is a window of its own and is not in it. }
+function OtherRecords(AGrid: TTyDBCtrlGrid): TMemoryStream;
+var
+  Bmp: TBitmap;
+  Y: Integer;
+begin
+  Result := TMemoryStream.Create;
+  Bmp := TBitmap.Create;
+  try
+    Bmp.PixelFormat := pf32bit;
+    Bmp.SetSize(AGrid.Width, AGrid.Height);
+    TGridAccess(AGrid).PaintWindow(Bmp.Canvas.Handle);
+    Bmp.Canvas.Changed;   { drawn through the handle: the pixels read next are the new ones }
+    for Y := 0 to Bmp.Height - 1 do
+      Result.WriteBuffer(PByte(Bmp.RawImage.GetLineStart(Y))^, Bmp.Width * 4);
+  finally
+    Bmp.Free;
+  end;
+end;
+
+procedure AssertSameRecords(const AMsg: string; AWant, AGot: TMemoryStream);
+begin
+  TAssert.AssertEquals(AMsg + ': as large', AWant.Size, AGot.Size);
+  TAssert.AssertTrue(AMsg, CompareMem(AWant.Memory, AGot.Memory, AWant.Size));
+end;
+
+{ The cell being edited is the current record's. The other records' panels are copies of the
+  template, and the open editor is not part of the template: the grid made it for itself, on
+  the first edit (#717). Mutation: CopyChildren without the mark -- the editor stands in every
+  other record's panel. }
+procedure TDBCtrlGridTest.TestAnOpenCellEditorIsNotOnTheOtherRecords;
+const
+  CKinds: array[0..8] of TTyGridEditorKind = (gekText, gekSpin, gekSlider, gekMemo, gekMask,
+    gekCalculator, gekPickList, gekDate, gekTime);
+var
+  G: TTyStringGrid;
+  C: TTyGridColumn;
+  Idle, Edited: TMemoryStream;
+  I, R: Integer;
+begin
+  FForm.SetBounds(0, 0, 800, 700);
+  FGrid.SetBounds(0, 0, 780, 660);
+  FGrid.PanelWidth := 740;
+  FGrid.PanelHeight := 200;
+  G := TTyStringGrid.Create(FForm);
+  G.Parent := FGrid.Panel;
+  G.SetBounds(4, 4, 720, 190);
+  for I := 0 to High(CKinds) do
+  begin
+    C := G.Header.Columns.Add as TTyGridColumn;
+    C.Width := 75;
+    C.EditorKind := CKinds[I];
+    C.MaxValue := 100;
+  end;
+  (G.Header.Columns.Items[4] as TTyGridColumn).EditMask := '000;0;_';
+  (G.Header.Columns.Items[6] as TTyGridColumn).PickList.CommaText := 'one,two';
+  G.ShowFilterRow := True;
+  G.RowCount := 4;
+  for R := 0 to 3 do
+    for I := 0 to High(CKinds) do
+      G.Cells[I, R] := '12';
+  Idle := nil;
+  Edited := nil;
+  try
+    for I := 0 to High(CKinds) do
+    begin
+      { the cursor is where the edit will put it: the copies show that too }
+      G.Row := 1;
+      G.Col := I;
+      FreeAndNil(Idle);
+      Idle := OtherRecords(FGrid);
+      AssertTrue(Format('column %d: an edit opens', [I]), G.BeginEdit(I, 1));
+      FreeAndNil(Edited);
+      Edited := OtherRecords(FGrid);
+      AssertSameRecords(Format('column %d: the other records without its editor', [I]),
+        Idle, Edited);
+      G.EndEdit(False);
+    end;
+    G.BeginFilterEdit(0);
+    FreeAndNil(Edited);
+    Edited := OtherRecords(FGrid);
+    AssertSameRecords('and without the filter row''s box', Idle, Edited);
+    G.EndFilterEdit(False);
+    { the comparison sees a control when there is one }
+    TTyButton.Create(FForm).Parent := G;
+    FreeAndNil(Edited);
+    Edited := OtherRecords(FGrid);
+    AssertFalse('a button would show', CompareMem(Idle.Memory, Edited.Memory, Idle.Size));
+  finally
+    Edited.Free;
+    Idle.Free;
+  end;
+end;
+
+{ The same for the controls that rename in place: the group panel makes its editor on the
+  first rename, the list view and the tree view have theirs from the start. }
+procedure TDBCtrlGridTest.TestAnOpenRenameEditorIsNotOnTheOtherRecords;
+var
+  P: TTyListGroupPanel;
+  L: TTyListView;
+  T: TTyTreeView;
+  Node: PTyTreeNode;
+  Idle: TMemoryStream;
+
+  procedure Check(const AWhat: string);
+  var
+    Edited: TMemoryStream;
+  begin
+    Edited := OtherRecords(FGrid);
+    try
+      AssertSameRecords(AWhat, Idle, Edited);
+    finally
+      Edited.Free;
+    end;
+  end;
+
+begin
+  FForm.SetBounds(0, 0, 800, 700);
+  FGrid.SetBounds(0, 0, 780, 660);
+  FGrid.PanelWidth := 740;
+  FGrid.PanelHeight := 200;
+  P := TTyListGroupPanel.Create(FForm);
+  P.Parent := FGrid.Panel;
+  P.SetBounds(4, 4, 200, 190);
+  P.ReadOnly := False;
+  P.Groups.Add.Caption := 'Group';
+  P.AddItem(0, 'Item');
+  L := TTyListView.Create(FForm);
+  L.Parent := FGrid.Panel;
+  L.SetBounds(210, 4, 200, 190);
+  L.ReadOnly := False;
+  L.Items.Add.Caption := 'Row';
+  T := TTyTreeView.Create(FForm);
+  T.Parent := FGrid.Panel;
+  T.SetBounds(420, 4, 200, 190);
+  T.ReadOnly := False;
+  Node := T.AddChild(nil);
+  Idle := OtherRecords(FGrid);
+  try
+    P.BeginEdit(0, -1);
+    AssertTrue('setup: the group renames', P.IsEditing);
+    Check('the group panel''s editor is not on the other records');
+    P.EndEdit(False);
+    L.BeginEdit(0);
+    AssertTrue('setup: the row renames', L.Editing);
+    Check('nor the list view''s');
+    L.EndEdit(False);
+    AssertTrue('setup: the node renames', T.EditNode(Node, 0));
+    Check('nor the tree view''s');
+    T.EndEditNode;
+  finally
+    Idle.Free;
+  end;
+end;
+
+{ What marks a control's own part is csNoDesignVisible, not its owner: a control that code
+  created with the panel or the grid it stands on as its owner is the application's, and part
+  of the template. So is one the form owns that code keeps out of the designer. Mutations:
+  either half of the test alone. }
+procedure TDBCtrlGridTest.TestWhatCodePutThereIsOnEveryRecord;
+var
+  G: TTyStringGrid;
+  P: TTyPanel;
+  Owned, OnGrid, OwnedOnGrid: TRecordPaintProbe;
+
+  function Probe(AOwner: TComponent; AParent: TWinControl; const AField: string;
+    ATop: Integer): TRecordPaintProbe;
+  begin
+    Result := TRecordPaintProbe.Create(AOwner);
+    Result.Parent := AParent;
+    Result.SetBounds(8, ATop, 145, 24);
+    Result.DataSource := FFixture.Src;
+    Result.DataField := AField;
+  end;
+
+  function Shown(const AText: string): Boolean;
+  begin
+    Result := FSeen.IndexOf(AText + '@96') >= 0;
+  end;
+
+  procedure PaintOthers;
+  begin
+    FSeen.Clear;
+    PaintedText := FSeen;
+    try
+      OtherRecords(FGrid).Free;
+    finally
+      PaintedText := nil;
+    end;
+  end;
+
+begin
+  FForm.SetBounds(0, 0, 500, 700);
+  FGrid.SetBounds(0, 0, 480, 660);
+  FGrid.PanelWidth := 440;
+  FGrid.PanelHeight := 200;
+  P := TTyPanel.Create(FForm);
+  P.Parent := FGrid.Panel;
+  P.SetBounds(4, 4, 200, 190);
+  Owned := Probe(P, P, 'Name', 8);
+  G := NestedGrid(FForm, FGrid);
+  G.SetBounds(210, 4, 220, 190);
+  OnGrid := Probe(FForm, G, 'ID', 60);
+  OwnedOnGrid := Probe(G, G, 'Amount', 90);
+  AssertTrue('setup', (Owned.Owner = P) and (OnGrid.Parent = G) and (OwnedOnGrid.Owner = G));
+  OnGrid.ControlStyle := OnGrid.ControlStyle + [csNoDesignVisible];
+  PaintOthers;
+  AssertTrue('a control its panel owns: ' + FSeen.CommaText, Shown('Row 02') and Shown('Row 03'));
+  AssertTrue('a control on the grid: ' + FSeen.CommaText, Shown('2') and Shown('3'));
+  AssertEquals('and one the grid owns: ' + FSeen.CommaText, 6, FSeen.Count);
+  AssertTrue('setup: a cell is edited', G.BeginEdit(0, 1));
+  PaintOthers;
+  AssertTrue('no less while a cell is edited: ' + FSeen.CommaText,
+    Shown('Row 02') and Shown('Row 03') and Shown('2') and Shown('3'));
+  AssertEquals('none of them: ' + FSeen.CommaText, 6, FSeen.Count);
+end;
+
+{ A scroll box's bars, a page scroller's arrows, a tool bar's "more" button are the control's
+  own parts as well, with the same mark, and may come after the application's controls: they
+  are on every record. Here the control that needs the bar is out of sight itself, so the bars
+  are all that changes. Mutation: skip every part with the mark. }
+procedure TDBCtrlGridTest.TestTheOtherPartsOfAControlAreOnEveryRecord;
+var
+  Box: TTyScrollBox;
+  B: TTyButton;
+  Without, WithBar: TMemoryStream;
+begin
+  FForm.SetBounds(0, 0, 500, 700);
+  FGrid.SetBounds(0, 0, 480, 660);
+  FGrid.PanelWidth := 440;
+  FGrid.PanelHeight := 200;
+  Box := TTyScrollBox.Create(FForm);
+  Box.Parent := FGrid.Panel;
+  Box.SetBounds(4, 4, 200, 150);
+  B := TTyButton.Create(FForm);
+  B.Parent := Box;
+  B.SetBounds(4, 4, 80, 25);
+  FForm.Show;
+  Application.ProcessMessages;
+  WithBar := nil;
+  Without := OtherRecords(FGrid);
+  try
+    B := TTyButton.Create(FForm);
+    B.Parent := Box;
+    B.SetBounds(4, 600, 80, 25);
+    Application.ProcessMessages;
+    WithBar := OtherRecords(FGrid);
+    AssertFalse('the scroll bar is on the other records too',
+      CompareMem(Without.Memory, WithBar.Memory, Without.Size));
+  finally
+    WithBar.Free;
+    Without.Free;
+  end;
 end;
 
 { Esc in the open cell editor drops the cell's edit and is not the outer grid's: the record

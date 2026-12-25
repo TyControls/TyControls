@@ -2743,6 +2743,9 @@ type
     FCol: Integer;                { 当前单元格(光标) }
     FRow: Integer;
     FOnSelectCell: TTyGridSelectCellEvent;
+    { #717: this and every editor field below (FFilterEditor, FPickEditor, FSpinEditor ...) is
+      nil until the first edit of its kind. Only what is about to use the editor goes through
+      its Get function, which makes it; a question about it goes to the field. }
     FEditor: TTyEdit;
     FEditing: Boolean;
     { 筛选行的编辑器 —— 与单元格编辑器**分开**。
@@ -2753,7 +2756,8 @@ type
     FFilterEditor: TTyEdit;
     FFilterEditCol: Integer;
     FFilterEditOrig: string;    { #169: the column's filter when the box opened -- Esc goes back to it }
-    { 输入即筛要防抖:百万行的表每敲一个键就重建一次显示序会卡死。 }
+    { 输入即筛要防抖:百万行的表每敲一个键就重建一次显示序会卡死。
+      Made along with FFilterEditor (#717). }
     FFilterTimer: TTimer;
     FEditCol: Integer;
     FEditRow: Integer;
@@ -3557,6 +3561,17 @@ type
       **分组不再改写 FSortCol** —— 从前 BuildGroups 直接把 FSortCol 赋成分组列,
       于是一分组就悄悄丢掉用户选的排序列。 }
     function  EffectiveSortKeys: TTyGridSortKeys;
+    { #717: the editors, each made the first time it is asked for }
+    procedure AdoptEditor(AEditor: TWinControl);
+    function  GetInlineEditor: TTyEdit;
+    function  GetFilterEditor: TTyEdit;
+    function  GetSpinEditor: TTySpinEdit;
+    function  GetSliderEditor: TTyTrackBar;
+    function  GetMemoEditor: TTyMemo;
+    function  GetMaskEditor: TTyMaskEdit;
+    function  GetCalcEditor: TTyCalcEdit;
+    function  GetPickEditor: TTyComboBox;
+    function  GetDateEditor: TTyDateTimePicker;
     procedure DateEditorExit(Sender: TObject);
     procedure PickEditorChange(Sender: TObject);
     procedure PickEditorExit(Sender: TObject);
@@ -3734,10 +3749,12 @@ type
     function  ValidCharsFor(ACol, ARow: Integer): string; virtual;
     function  MaxEditLengthFor(ACol, ARow: Integer): Integer; virtual;
     { 内建的行内文本编辑器。protected 暴露给派生类与测试 —— 用来断言
-      "宿主 EditLink 接管时内建编辑器不出场"。 }
-    property InlineEditor: TTyEdit read FEditor;
+      "宿主 EditLink 接管时内建编辑器不出场"。
+      #717: reading this, or any of the editors below, makes the editor if no edit has needed
+      it yet. To ask which one is open, read EditorControl. }
+    property InlineEditor: TTyEdit read GetInlineEditor;
     { 筛选行的编辑器。与上面那个是**两个**控件 —— 见字段处的说明。 }
-    property FilterEditor: TTyEdit read FFilterEditor;
+    property FilterEditor: TTyEdit read GetFilterEditor;
     { 列头筛选下拉的面板:**只建不显示**。显示要开一个真窗口,而面板里每个数都是
       代码摆出来的 —— protected 暴露给测试,好在没有窗口的地方量它。 }
     procedure EnsureFilterDropDown;
@@ -3750,12 +3767,12 @@ type
       F2/双击进来之后的每一次敲击都到不了那里。
       protected:测试要从编辑器这一侧敲键。 }
     procedure EditorKeyPress(Sender: TObject; var Key: Char);
-    property SpinEditor: TTySpinEdit read FSpinEditor;
-    property SliderEditor: TTyTrackBar read FSliderEditor;
-    property MemoEditor: TTyMemo read FMemoEditor;
-    property MaskEditor: TTyMaskEdit read FMaskEditor;
-    property CalcEditor: TTyCalcEdit read FCalcEditor;
-    property DateEditor: TTyDateTimePicker read FDateEditor;
+    property SpinEditor: TTySpinEdit read GetSpinEditor;
+    property SliderEditor: TTyTrackBar read GetSliderEditor;
+    property MemoEditor: TTyMemo read GetMemoEditor;
+    property MaskEditor: TTyMaskEdit read GetMaskEditor;
+    property CalcEditor: TTyCalcEdit read GetCalcEditor;
+    property DateEditor: TTyDateTimePicker read GetDateEditor;
     { 星级格里第 AStar 颗星(1-based)的矩形。绘制与命中共用它。 }
     function RatingStarRect(ACol, ARow, AStar: Integer): TRect;
     procedure SetRatingByPoint(ACol, ARow, X, Y: Integer); override;
@@ -4702,8 +4719,9 @@ type
     { **内建文本编辑器**这一个具体控件。注意它与 LCL 的 Editor 同名而窄得多:
       LCL 的 TCustomGrid.Editor (grids.pas:1243) 是可读可写的 TWinControl,指的是
       "此刻在用的编辑器";这个恒指那一个 TTyEdit,哪怕当前编辑的是下拉列表格。
-      要"此刻在用的那一个"请用 InplaceEditor / EditorControl。 }
-    property Editor: TTyEdit read FEditor;
+      要"此刻在用的那一个"请用 InplaceEditor / EditorControl。
+      Reading it makes the editor when no cell has been edited as text yet (#717). }
+    property Editor: TTyEdit read GetInlineEditor;
     { 此刻真正在用的编辑器,没在编辑时 nil —— LCL 的 InplaceEditor
       (grids.pas:1276)就是这个意思,只读。
       与 EditorControl 同一个答案,类型是 TWinControl 而非 TControl:LCL 那边的
@@ -4722,7 +4740,8 @@ type
       从前得写 TTyGridColumn(Grid.Header.Columns.Items[Grid.Col]),而干这件事的
       现成助手 GridColumn 在 protected 段里,宿主够不着。 }
     property  SelectedColumn: TTyGridColumn read GetSelectedColumn;
-    property PickEditor: TTyComboBox read FPickEditor;
+    { The one drop-down editor, made on the first read as Editor is (#717). }
+    property PickEditor: TTyComboBox read GetPickEditor;
     { A write outside the grid -- a column past Header.Columns, a row past RowCount -- raises
       EListError, as LCL raises (#140). }
     property Cells[ACol, ARow: Integer]: string read GetCells write SetCells;
@@ -12491,96 +12510,18 @@ begin
   FTreeParentColumn := -1;
   FTreeExpandedLevels := -1; { #352: every node starts expanded }
   FDefaultCellDisplay := gcdText;
-
-  { 一个复用的内联编辑器,盖在被编辑的单元格上。 }
-  FEditor := TTyEdit.Create(Self);
-  FEditor.Parent := Self;
-  FEditor.Visible := False;
-  FEditor.ControlStyle := FEditor.ControlStyle + [csNoDesignVisible];
-  FEditor.OnKeyDown := @EditorKeyDown;
-  FEditor.OnChange := @EditorTextChanged;
-  FEditor.OnKeyPress := @EditorKeyPress;
-  FEditor.OnExit := @EditorExit;
-
-  { 筛选行的编辑器。独立于上面那个 —— 见字段处的说明。
-    csNoDesignVisible:内部子控件不能泄漏进 IDE 设计器(v2.1.1 踩过)。 }
   FFilterEditCol := -1;
-  FFilterEditor := TTyEdit.Create(Self);
-  FFilterEditor.Parent := Self;
-  FFilterEditor.Visible := False;
-  FFilterEditor.ControlStyle := FFilterEditor.ControlStyle + [csNoDesignVisible];
-  FFilterEditor.OnChange := @FilterEditorChange;
-  FFilterEditor.OnKeyDown := @FilterEditorKeyDown;
-  FFilterEditor.OnExit := @FilterEditorExit;
-
-  FFilterTimer := TTimer.Create(Self);
-  FFilterTimer.Enabled := False;
-  FFilterTimer.Interval := 300;      { 防抖:停手约三百毫秒才真的去筛 }
-  FFilterTimer.OnTimer := @FilterDebounceTick;
-
-  { 以下几个都是把库里**现成的控件**接进来当编辑器 —— 网格只负责摆位置、
-    灌值、取值,不重造轮子。生命周期规则与文本编辑器一致。 }
-  FSpinEditor := TTySpinEdit.Create(Self);
-  FSpinEditor.Parent := Self;
-  FSpinEditor.Visible := False;
-  FSpinEditor.ControlStyle := FSpinEditor.ControlStyle + [csNoDesignVisible];
-  FSpinEditor.OnKeyDown := @EditorCancelKeyDown;
-  FSpinEditor.OnExit := @EditorExit;
-  FSpinEditor.OnChange := @AnyEditorChanged;   { #168 }
-
-  FSliderEditor := TTyTrackBar.Create(Self);
-  FSliderEditor.Parent := Self;
-  FSliderEditor.Visible := False;
-  FSliderEditor.ControlStyle := FSliderEditor.ControlStyle + [csNoDesignVisible];
-  FSliderEditor.OnKeyDown := @EditorCancelKeyDown;
-  FSliderEditor.OnExit := @EditorExit;
-  FSliderEditor.OnChange := @AnyEditorChanged;   { #168 }
-
-  FMemoEditor := TTyMemo.Create(Self);
-  FMemoEditor.Parent := Self;
-  FMemoEditor.Visible := False;
-  FMemoEditor.ControlStyle := FMemoEditor.ControlStyle + [csNoDesignVisible];
-  FMemoEditor.OnKeyDown := @EditorCancelKeyDown;
-  FMemoEditor.OnExit := @EditorExit;
-  FMemoEditor.OnChange := @AnyEditorChanged;   { #168 }
-
-  FCalcEditor := TTyCalcEdit.Create(Self);
-  FCalcEditor.Parent := Self;
-  FCalcEditor.Visible := False;
-  FCalcEditor.ControlStyle := FCalcEditor.ControlStyle + [csNoDesignVisible];
-  FCalcEditor.OnKeyDown := @EditorCancelKeyDown;
-  FCalcEditor.OnExit := @EditorExit;
-  FCalcEditor.OnChange := @AnyEditorChanged;   { #168 }
-
-  FMaskEditor := TTyGridMaskEdit.Create(Self);   { #67: the grid owns its exit check }
-  FMaskEditor.Parent := Self;
-  FMaskEditor.Visible := False;
-  FMaskEditor.ControlStyle := FMaskEditor.ControlStyle + [csNoDesignVisible];
-  FMaskEditor.OnKeyDown := @EditorKeyDown;
-  FMaskEditor.OnExit := @EditorExit;
-  FMaskEditor.OnChange := @AnyEditorChanged;   { #168 }
-
-  { 第二个复用编辑器:下拉选取。与文本编辑器同一套生命周期规则。 }
-  FPickEditor := TTyComboBox.Create(Self);
-  FPickEditor.Parent := Self;
-  FPickEditor.Visible := False;
-  FPickEditor.ControlStyle := FPickEditor.ControlStyle + [csNoDesignVisible];
-  FPickEditor.OnKeyDown := @PickEditorKeyDown;
-  FPickEditor.OnChange := @PickEditorChange;
-  FPickEditor.OnExit := @PickEditorExit;
-  FPickEditor.OnCloseUp := @PickEditorCloseUp;
-
-  { 第三个复用编辑器:日期选择器。 }
-  FDateEditor := TTyDateTimePicker.Create(Self);
-  FDateEditor.Parent := Self;
-  FDateEditor.Visible := False;
-  FDateEditor.ControlStyle := FDateEditor.ControlStyle + [csNoDesignVisible];
-  FDateEditor.OnKeyDown := @EditorCancelKeyDown;
-  FDateEditor.OnExit := @DateEditorExit;
-  FDateEditor.OnChange := @AnyEditorChanged;   { #168 }
 end;
 
 destructor TTyCustomStringGrid.Destroy;
+
+  procedure ReleaseKeys(AEditor: TWinControl);
+  begin
+    if AEditor = nil then Exit;      { #717: never used }
+    AEditor.OnKeyDown := nil;
+    AEditor.OnExit := nil;
+  end;
+
 begin
   if FReportQueued then Application.RemoveAsyncCalls(Self);    { #346 }
   { #357: off the tree images' change list before the link goes }
@@ -12588,28 +12529,35 @@ begin
     FTreeImages.UnRegisterChanges(FTreeImagesLink);
   FTreeImages := nil;
   FreeAndNil(FTreeImagesLink);
-  { 先摘回调,别在半毁对象上回调。**每一个**编辑器都要摘:漏掉的那几个
+  { 先摘回调,别在半毁对象上回调。**每一个**建出来了的编辑器都要摘:漏掉的那几个
     (spin/slider/memo/calc/mask)的 OnExit 仍指着 EditorExit,焦点恰好在它们
     身上时会把 EndEdit(True) 打进一个已经拆了一半的网格。 }
-  FEditor.OnKeyDown := nil;
-  FEditor.OnChange := nil;
-  FEditor.OnKeyPress := nil;
-  FEditor.OnExit := nil;
-  FSpinEditor.OnKeyDown := nil;   FSpinEditor.OnExit := nil;   FSpinEditor.OnChange := nil;
-  FSliderEditor.OnKeyDown := nil; FSliderEditor.OnExit := nil; FSliderEditor.OnChange := nil;
-  FMemoEditor.OnKeyDown := nil;   FMemoEditor.OnExit := nil;   FMemoEditor.OnChange := nil;
-  FCalcEditor.OnKeyDown := nil;   FCalcEditor.OnExit := nil;   FCalcEditor.OnChange := nil;
-  FMaskEditor.OnKeyDown := nil;   FMaskEditor.OnExit := nil;   FMaskEditor.OnChange := nil;
-  FPickEditor.OnKeyDown := nil;
-  FPickEditor.OnChange := nil;
-  FPickEditor.OnExit := nil;
-  FPickEditor.OnCloseUp := nil;
-  FDateEditor.OnKeyDown := nil;
-  FDateEditor.OnExit := nil;
-  FDateEditor.OnChange := nil;
-  FFilterEditor.OnKeyDown := nil;
-  FFilterEditor.OnChange := nil;
-  FFilterEditor.OnExit := nil;
+  ReleaseKeys(FEditor);
+  ReleaseKeys(FFilterEditor);
+  ReleaseKeys(FSpinEditor);
+  ReleaseKeys(FSliderEditor);
+  ReleaseKeys(FMemoEditor);
+  ReleaseKeys(FCalcEditor);
+  ReleaseKeys(FMaskEditor);
+  ReleaseKeys(FPickEditor);
+  ReleaseKeys(FDateEditor);
+  if FEditor <> nil then
+  begin
+    FEditor.OnChange := nil;
+    FEditor.OnKeyPress := nil;
+  end;
+  if FFilterEditor <> nil then FFilterEditor.OnChange := nil;
+  if FSpinEditor <> nil then FSpinEditor.OnChange := nil;
+  if FSliderEditor <> nil then FSliderEditor.OnChange := nil;
+  if FMemoEditor <> nil then FMemoEditor.OnChange := nil;
+  if FCalcEditor <> nil then FCalcEditor.OnChange := nil;
+  if FMaskEditor <> nil then FMaskEditor.OnChange := nil;
+  if FPickEditor <> nil then
+  begin
+    FPickEditor.OnChange := nil;
+    FPickEditor.OnCloseUp := nil;
+  end;
+  if FDateEditor <> nil then FDateEditor.OnChange := nil;
   FFilterText.Free;
   FColFilters.Free;
   FValFilters.Free;
@@ -12627,6 +12575,159 @@ begin
   FRowViews.Free;
   FHiddenRows.Free;
   inherited Destroy;
+end;
+
+{ ---- #717: the editors, made when they are first needed ---------------------------------- }
+
+{ Is this editor open? One that was never made is not. }
+function TyEditorShows(AEditor: TWinControl): Boolean; inline;
+begin
+  Result := (AEditor <> nil) and AEditor.Visible;
+end;
+
+{ An editor just made joins the grid as one made with the grid would stand there by now. Font,
+  PPI, controller, reading direction, hint and colour come with the parent. Its place does not:
+  the editors belong right above the scroll bars, under any control the application put on the
+  grid and before it in the tab order.
+  Hidden, and kept from the designer, before it gets the parent: a visible control on a grid
+  that is showing gets its window at once. }
+procedure TTyCustomStringGrid.AdoptEditor(AEditor: TWinControl);
+begin
+  AEditor.ControlStyle := AEditor.ControlStyle + [csNoDesignVisible];
+  AEditor.Visible := False;
+  AEditor.Parent := Self;
+  SetControlIndex(AEditor, Max(GetControlIndex(FVScroll), GetControlIndex(FHScroll)) + 1);
+  AEditor.TabOrder := Max(FVScroll.TabOrder, FHScroll.TabOrder) + 1;
+end;
+
+{ 一个复用的内联编辑器,盖在被编辑的单元格上。 }
+function TTyCustomStringGrid.GetInlineEditor: TTyEdit;
+begin
+  if FEditor = nil then
+  begin
+    FEditor := TTyEdit.Create(Self);
+    AdoptEditor(FEditor);
+    FEditor.OnKeyDown := @EditorKeyDown;
+    FEditor.OnChange := @EditorTextChanged;
+    FEditor.OnKeyPress := @EditorKeyPress;
+    FEditor.OnExit := @EditorExit;
+  end;
+  Result := FEditor;
+end;
+
+{ 筛选行的编辑器。独立于上面那个 —— 见字段处的说明。 }
+function TTyCustomStringGrid.GetFilterEditor: TTyEdit;
+begin
+  if FFilterEditor = nil then
+  begin
+    FFilterTimer := TTimer.Create(Self);
+    FFilterTimer.Enabled := False;
+    FFilterTimer.Interval := 300;      { 防抖:停手约三百毫秒才真的去筛 }
+    FFilterTimer.OnTimer := @FilterDebounceTick;
+
+    FFilterEditor := TTyEdit.Create(Self);
+    AdoptEditor(FFilterEditor);
+    FFilterEditor.OnChange := @FilterEditorChange;
+    FFilterEditor.OnKeyDown := @FilterEditorKeyDown;
+    FFilterEditor.OnExit := @FilterEditorExit;
+  end;
+  Result := FFilterEditor;
+end;
+
+{ 以下几个都是把库里**现成的控件**接进来当编辑器 —— 网格只负责摆位置、
+  灌值、取值,不重造轮子。生命周期规则与文本编辑器一致。 }
+function TTyCustomStringGrid.GetSpinEditor: TTySpinEdit;
+begin
+  if FSpinEditor = nil then
+  begin
+    FSpinEditor := TTySpinEdit.Create(Self);
+    AdoptEditor(FSpinEditor);
+    FSpinEditor.OnKeyDown := @EditorCancelKeyDown;
+    FSpinEditor.OnExit := @EditorExit;
+    FSpinEditor.OnChange := @AnyEditorChanged;   { #168 }
+  end;
+  Result := FSpinEditor;
+end;
+
+function TTyCustomStringGrid.GetSliderEditor: TTyTrackBar;
+begin
+  if FSliderEditor = nil then
+  begin
+    FSliderEditor := TTyTrackBar.Create(Self);
+    AdoptEditor(FSliderEditor);
+    FSliderEditor.OnKeyDown := @EditorCancelKeyDown;
+    FSliderEditor.OnExit := @EditorExit;
+    FSliderEditor.OnChange := @AnyEditorChanged;   { #168 }
+  end;
+  Result := FSliderEditor;
+end;
+
+function TTyCustomStringGrid.GetMemoEditor: TTyMemo;
+begin
+  if FMemoEditor = nil then
+  begin
+    FMemoEditor := TTyMemo.Create(Self);
+    AdoptEditor(FMemoEditor);
+    FMemoEditor.OnKeyDown := @EditorCancelKeyDown;
+    FMemoEditor.OnExit := @EditorExit;
+    FMemoEditor.OnChange := @AnyEditorChanged;   { #168 }
+  end;
+  Result := FMemoEditor;
+end;
+
+function TTyCustomStringGrid.GetCalcEditor: TTyCalcEdit;
+begin
+  if FCalcEditor = nil then
+  begin
+    FCalcEditor := TTyCalcEdit.Create(Self);
+    AdoptEditor(FCalcEditor);
+    FCalcEditor.OnKeyDown := @EditorCancelKeyDown;
+    FCalcEditor.OnExit := @EditorExit;
+    FCalcEditor.OnChange := @AnyEditorChanged;   { #168 }
+  end;
+  Result := FCalcEditor;
+end;
+
+function TTyCustomStringGrid.GetMaskEditor: TTyMaskEdit;
+begin
+  if FMaskEditor = nil then
+  begin
+    FMaskEditor := TTyGridMaskEdit.Create(Self);   { #67: the grid owns its exit check }
+    AdoptEditor(FMaskEditor);
+    FMaskEditor.OnKeyDown := @EditorKeyDown;
+    FMaskEditor.OnExit := @EditorExit;
+    FMaskEditor.OnChange := @AnyEditorChanged;   { #168 }
+  end;
+  Result := FMaskEditor;
+end;
+
+{ 下拉选取。与文本编辑器同一套生命周期规则。 }
+function TTyCustomStringGrid.GetPickEditor: TTyComboBox;
+begin
+  if FPickEditor = nil then
+  begin
+    FPickEditor := TTyComboBox.Create(Self);
+    AdoptEditor(FPickEditor);
+    FPickEditor.OnKeyDown := @PickEditorKeyDown;
+    FPickEditor.OnChange := @PickEditorChange;
+    FPickEditor.OnExit := @PickEditorExit;
+    FPickEditor.OnCloseUp := @PickEditorCloseUp;
+  end;
+  Result := FPickEditor;
+end;
+
+{ 日期选择器(日期、时间两种格共用)。 }
+function TTyCustomStringGrid.GetDateEditor: TTyDateTimePicker;
+begin
+  if FDateEditor = nil then
+  begin
+    FDateEditor := TTyDateTimePicker.Create(Self);
+    AdoptEditor(FDateEditor);
+    FDateEditor.OnKeyDown := @EditorCancelKeyDown;
+    FDateEditor.OnExit := @DateEditorExit;
+    FDateEditor.OnChange := @AnyEditorChanged;   { #168 }
+  end;
+  Result := FDateEditor;
 end;
 
 function TTyCustomStringGrid.CellKey(ACol, ARow: Integer): string;
@@ -14479,10 +14580,10 @@ begin
   if EditorKindFor(FCol, FRow) in [gekNone, gekCheckBox, gekRating] then Exit;
   Result := BeginEdit;
   if not Result then Exit;
-  if FEditor.Visible then FEditor.Text := ''
-  else if FMemoEditor.Visible then FMemoEditor.Text := ''
-  else if FCalcEditor.Visible then FCalcEditor.Text := ''
-  else if FMaskEditor.Visible then FMaskEditor.Text := '';
+  if TyEditorShows(FEditor) then FEditor.Text := ''
+  else if TyEditorShows(FMemoEditor) then FMemoEditor.Text := ''
+  else if TyEditorShows(FCalcEditor) then FCalcEditor.Text := ''
+  else if TyEditorShows(FMaskEditor) then FMaskEditor.Text := '';
 end;
 
 function TTyCustomStringGrid.TypeIntoCell(const AChar: string): Boolean;
@@ -14495,7 +14596,7 @@ begin
   if not Result then Exit;
   key := AChar;
   { 这一笔就是新内容的第一个字符 —— 覆盖原值,与 Excel 一致。 }
-  if FEditor.Visible then
+  if TyEditorShows(FEditor) then
   begin
     FEditor.Text := AChar;
     FEditor.MaxLength := MaxEditLengthFor(FCol, FRow);
@@ -14517,29 +14618,29 @@ begin
     A host editor (OnCreateEditLink) is none of these and keeps the key out: there is no way
     to hand it one. Neither do the cells with nothing to type into (check box, rating, slider,
     colour) -- none of these editors is showing for them. }
-  else if FSpinEditor.Visible then
+  else if TyEditorShows(FSpinEditor) then
   begin
     was := FSpinEditor.Text;
     FSpinEditor.Text := '';
     TTyEditorKeyAccess(FSpinEditor).UTF8KeyPress(key);
     if FSpinEditor.Text = '' then FSpinEditor.Text := was;
   end
-  else if FMemoEditor.Visible then
+  else if TyEditorShows(FMemoEditor) then
   begin
     FMemoEditor.SelectAll;
     TTyEditorKeyAccess(FMemoEditor).UTF8KeyPress(key);
   end
-  else if FCalcEditor.Visible then
+  else if TyEditorShows(FCalcEditor) then
   begin
     FCalcEditor.SelectAll;
     TTyEditorKeyAccess(FCalcEditor).UTF8KeyPress(key);
   end
-  else if FMaskEditor.Visible then
+  else if TyEditorShows(FMaskEditor) then
   begin
     FMaskEditor.SelectAll;
     TTyEditorKeyAccess(FMaskEditor).UTF8KeyPress(key);
   end
-  else if FDateEditor.Visible then
+  else if TyEditorShows(FDateEditor) then
   begin
     { Every date and time cell shares this one picker, and it keeps the field the last edit
       left it on. The key starts what the cell will hold, so it goes where Home and then the
@@ -14548,7 +14649,7 @@ begin
     TTyEditorKeyAccess(FDateEditor).KeyDown(home, []);
     TTyEditorKeyAccess(FDateEditor).UTF8KeyPress(key);
   end
-  else if FPickEditor.Visible then
+  else if TyEditorShows(FPickEditor) then
     TTyEditorKeyAccess(FPickEditor).UTF8KeyPress(key);
 end;
 
@@ -17215,6 +17316,7 @@ end;
 procedure TTyCustomStringGrid.BeginFilterEdit(ACol: Integer);
 var
   l, w, bandTop, h: Integer;
+  ed: TTyEdit;
 begin
   if (ACol < 0) or (ACol >= Header.Columns.Count) then Exit;
   if FilterRowHeightPx <= 0 then Exit;
@@ -17232,15 +17334,16 @@ begin
   w := ColumnWidthPx(ACol);
   if w <= 0 then Exit;
 
+  ed := FilterEditor;                    { #717: the first time, it is made here }
   FFilterEditCol := ACol;
   FFilterEditOrig := FilterText(ACol);   { #169 }
-  FFilterEditor.SetBounds(l + ScaleI(2), bandTop + ScaleI(2), w - 2 * ScaleI(2),
+  ed.SetBounds(l + ScaleI(2), bandTop + ScaleI(2), w - 2 * ScaleI(2),
     h - 2 * ScaleI(2));
   { 先摆好位置再灌值 —— 灌值会触发 OnChange,而它要用到 FFilterEditCol。 }
-  FFilterEditor.Text := FilterText(ACol);
-  FFilterEditor.Visible := True;
-  FFilterEditor.BringToFront;
-  if HandleAllocated and FFilterEditor.CanFocus then FFilterEditor.SetFocus;
+  ed.Text := FilterText(ACol);
+  ed.Visible := True;
+  ed.BringToFront;
+  if HandleAllocated and ed.CanFocus then ed.SetFocus;
 end;
 
 procedure TTyCustomStringGrid.EndFilterEdit(AApply: Boolean);
@@ -26304,6 +26407,8 @@ begin
 end;
 
 procedure TTyCustomStringGrid.EditorTextChanged(Sender: TObject);
+var
+  txt: string;
 begin
   if FEditing then
   begin
@@ -26311,7 +26416,11 @@ begin
     EditedTextChanged;      { #462 }
   end;
   if FEditing and Assigned(FOnEditChange) then
-    FOnEditChange(Self, FEditCol, FEditRow, FEditor.Text);
+  begin
+    txt := '';
+    if FEditor <> nil then txt := FEditor.Text;
+    FOnEditChange(Self, FEditCol, FEditRow, txt);
+  end;
 end;
 
 function TTyCustomStringGrid.EditorKindFor(ACol, ARow: Integer): TTyGridEditorKind;
@@ -26400,14 +26509,14 @@ begin
   Result := nil;
   if not FEditing then Exit;
   if FEditLinkCtl <> nil then Exit(FEditLinkCtl);
-  if FEditor.Visible then Exit(FEditor);
-  if FPickEditor.Visible then Exit(FPickEditor);
-  if FDateEditor.Visible then Exit(FDateEditor);
-  if FSpinEditor.Visible then Exit(FSpinEditor);
-  if FSliderEditor.Visible then Exit(FSliderEditor);
-  if FMemoEditor.Visible then Exit(FMemoEditor);
-  if FMaskEditor.Visible then Exit(FMaskEditor);
-  if FCalcEditor.Visible then Exit(FCalcEditor);
+  if TyEditorShows(FEditor) then Exit(FEditor);
+  if TyEditorShows(FPickEditor) then Exit(FPickEditor);
+  if TyEditorShows(FDateEditor) then Exit(FDateEditor);
+  if TyEditorShows(FSpinEditor) then Exit(FSpinEditor);
+  if TyEditorShows(FSliderEditor) then Exit(FSliderEditor);
+  if TyEditorShows(FMemoEditor) then Exit(FMemoEditor);
+  if TyEditorShows(FMaskEditor) then Exit(FMaskEditor);
+  if TyEditorShows(FCalcEditor) then Exit(FCalcEditor);
 end;
 
 { 包一层:内建编辑器有十来种分支,每种都自己 SetBounds/Visible/SetFocus 然后 Exit。
@@ -26544,9 +26653,11 @@ begin
     Exit;
   end;
 
+  { #717: from here on each kind asks for its editor by the property, which makes it the
+    first time. }
   if EditorKindFor(FCol, FRow) = gekDate then
   begin
-    FDateEditor.Controller := Self.Controller;
+    DateEditor.Controller := Self.Controller;
     { 共享控件:每次都要显式设回去,否则编辑过一次时间格之后,
       日期列会永远弹出时间选择器(dtkDate 从前全文件一次都没被赋过)。
       与 PasswordChar 那处是同一条教训。 }
@@ -26562,7 +26673,7 @@ begin
 
   if EditorKindFor(FCol, FRow) = gekPickList then
   begin
-    FPickEditor.Controller := Self.Controller;
+    PickEditor.Controller := Self.Controller;
     FPickEditor.Items.Clear;
     { 列级候选项打底,宿主事件可以再改 —— 不接事件也能在设计期把下拉配好。 }
     if GridColumn(FCol) <> nil then FPickEditor.Items.Assign(GridColumn(FCol).PickList);
@@ -26579,7 +26690,7 @@ begin
   { --- 数值微调 --- }
   if EditorKindFor(FCol, FRow) = gekSpin then
   begin
-    FSpinEditor.Controller := Self.Controller;
+    SpinEditor.Controller := Self.Controller;
     FSpinEditor.MinValue := EditorMinFor(FCol);
     FSpinEditor.MaxValue := EditorMaxFor(FCol);
     FSpinEditor.Value := StrToIntDef(Trim(GetEditText(FCol, FRow)), FSpinEditor.MinValue);
@@ -26594,7 +26705,7 @@ begin
   { --- 滑动条 --- }
   if EditorKindFor(FCol, FRow) = gekSlider then
   begin
-    FSliderEditor.Controller := Self.Controller;
+    SliderEditor.Controller := Self.Controller;
     { 格子里的滑块必须显示数值 —— 只有一个滑块的话,拖到哪儿了根本读不出来。 }
     FSliderEditor.ShowValue := True;
     FSliderEditor.Min := EditorMinFor(FCol);
@@ -26611,7 +26722,7 @@ begin
   { --- 多行文本 --- }
   if EditorKindFor(FCol, FRow) = gekMemo then
   begin
-    FMemoEditor.Controller := Self.Controller;
+    MemoEditor.Controller := Self.Controller;
     FMemoEditor.Text := GetEditText(FCol, FRow);
     { 多行编辑器往下撑开一些,否则一行高的格里根本看不出是多行。 }
     FMemoEditor.BoundsRect := Rect(r.Left, r.Top, r.Right,
@@ -26626,7 +26737,7 @@ begin
   { --- 时间:与日期共用同一个选择器,只是把 Kind 切成 dtkTime --- }
   if EditorKindFor(FCol, FRow) = gekTime then
   begin
-    FDateEditor.Controller := Self.Controller;
+    DateEditor.Controller := Self.Controller;
     FDateEditor.Kind := dtkTime;
     FDateEditor.DateTime := StrToTimeDef(GetEditText(FCol, FRow), SysUtils.Time);
     FDateEditor.BoundsRect := r;
@@ -26640,7 +26751,7 @@ begin
   { --- 带计算器的数值 --- }
   if EditorKindFor(FCol, FRow) = gekCalculator then
   begin
-    FCalcEditor.Controller := Self.Controller;
+    CalcEditor.Controller := Self.Controller;
     FCalcEditor.Text := GetEditText(FCol, FRow);
     FCalcEditor.BoundsRect := r;
     FCalcEditor.Visible := True;
@@ -26653,7 +26764,7 @@ begin
   { --- 掩码 --- }
   if EditorKindFor(FCol, FRow) = gekMask then
   begin
-    FMaskEditor.Controller := Self.Controller;
+    MaskEditor.Controller := Self.Controller;
     FMaskEditor.Mask := EditMaskFor(FCol);
     FMaskEditor.Text := GetEditText(FCol, FRow);
     FMaskEditor.BoundsRect := r;
@@ -26664,7 +26775,7 @@ begin
     Exit;
   end;
 
-  FEditor.Controller := Self.Controller;
+  InlineEditor.Controller := Self.Controller;
   { 密码列遮字;其余列不遮(每次都要显式设回去,否则上一格的遮罩会留下来)。 }
   if EditorKindFor(FCol, FRow) = gekPassword then FEditor.PasswordChar := '*'
   else FEditor.PasswordChar := '';
@@ -26693,24 +26804,25 @@ begin
   { #66. Not Value: the number being typed sits in the spin edit's text until the spin edit
     commits it -- on Enter, or in its DoExit, which runs after the OnExit that ends the edit
     here. Read it the way that commit will, clamped to the range. }
-  if FSpinEditor.Visible   then Exit(IntToStr(FSpinEditor.StrToValue(FSpinEditor.Text)));
-  if FSliderEditor.Visible then Exit(IntToStr(FSliderEditor.Position));
-  if FMemoEditor.Visible   then Exit(FMemoEditor.Text);
-  if FMaskEditor.Visible   then Exit(FMaskEditor.Text);
-  if FCalcEditor.Visible   then Exit(FCalcEditor.Text);
-  if FDateEditor.Visible then
+  if TyEditorShows(FSpinEditor)   then Exit(IntToStr(FSpinEditor.StrToValue(FSpinEditor.Text)));
+  if TyEditorShows(FSliderEditor) then Exit(IntToStr(FSliderEditor.Position));
+  if TyEditorShows(FMemoEditor)   then Exit(FMemoEditor.Text);
+  if TyEditorShows(FMaskEditor)   then Exit(FMaskEditor.Text);
+  if TyEditorShows(FCalcEditor)   then Exit(FCalcEditor.Text);
+  if TyEditorShows(FDateEditor) then
   begin
     { 用 hh:nn 而不是 TimeToStr —— 后者会补出秒,把用户原样的 '13:45' 改写成 '13:45:00'。
       用户没改值就不该重写它(提交只比文本,格式一变就会当成"改过了"而落盘)。 }
     if FEditKind = gekTime then Exit(FormatDateTime('hh:nn', FDateEditor.DateTime));
     Exit(DateToStr(FDateEditor.Date));
   end;
-  if FPickEditor.Visible then
+  if TyEditorShows(FPickEditor) then
   begin
     if FPickEditor.ItemIndex >= 0 then Exit(FPickEditor.Items[FPickEditor.ItemIndex]);
     Exit(GetEditText(FEditCol, FEditRow));   { 没选 = 没改 }
   end;
-  Result := FEditor.Text;
+  Result := '';
+  if FEditor <> nil then Result := FEditor.Text;
 end;
 
 function TTyCustomStringGrid.EditedText: string;
@@ -26754,6 +26866,12 @@ begin
 end;
 
 procedure TTyCustomStringGrid.EndEdit(ACommit: Boolean);
+
+  procedure HideEditor(AEditor: TWinControl);
+  begin
+    if AEditor <> nil then AEditor.Visible := False;
+  end;
+
 var
   oldTxt, newTxt: string;
   accept, valid, preValidated, maskRefused: Boolean;
@@ -26780,14 +26898,14 @@ begin
       FEditLink := nil;
       FEditLinkCtl := nil;
     end;
-    FPickEditor.Visible := False;
-    FSpinEditor.Visible := False;
-    FSliderEditor.Visible := False;
-    FMemoEditor.Visible := False;
-    FMaskEditor.Visible := False;
-    FCalcEditor.Visible := False;
-    FDateEditor.Visible := False;
-    FEditor.Visible := False;
+    HideEditor(FPickEditor);
+    HideEditor(FSpinEditor);
+    HideEditor(FSliderEditor);
+    HideEditor(FMemoEditor);
+    HideEditor(FMaskEditor);
+    HideEditor(FCalcEditor);
+    HideEditor(FDateEditor);
+    HideEditor(FEditor);
     if ACommit and (newTxt <> oldTxt) then
     begin
       accept := not maskRefused;
@@ -26862,7 +26980,7 @@ begin
     The mask is asked for first: with none, IsComplete answers False (no slot is filled),
     and every edit would be refused with nothing to report -- ValidateEdit has no mask to
     report against. The editor shows only while an edit is open, and never beside a host's. }
-  Result := FMaskEditor.Visible and (FMaskEditor.Mask <> '')
+  Result := TyEditorShows(FMaskEditor) and (FMaskEditor.Mask <> '')
     and not FMaskEditor.IsComplete
     { #531: but an editor goAlwaysShowEditor opened by itself, which the user has not typed
       into, is only passing through: refused, the user could not leave the cell with the keys
@@ -27145,14 +27263,14 @@ begin
   Result := False;
   if not FEditing then Exit;
   if FEditLink <> nil then Exit;             { 宿主的编辑器,宿主自己管键 }
-  if FPickEditor.Visible   then Exit(Assigned(FPickEditor.OnKeyDown));
-  if FDateEditor.Visible   then Exit(Assigned(FDateEditor.OnKeyDown));
-  if FSpinEditor.Visible   then Exit(Assigned(FSpinEditor.OnKeyDown));
-  if FSliderEditor.Visible then Exit(Assigned(FSliderEditor.OnKeyDown));
-  if FMemoEditor.Visible   then Exit(Assigned(FMemoEditor.OnKeyDown));
-  if FCalcEditor.Visible   then Exit(Assigned(FCalcEditor.OnKeyDown));
-  if FMaskEditor.Visible   then Exit(Assigned(FMaskEditor.OnKeyDown));
-  Result := Assigned(FEditor.OnKeyDown);
+  if TyEditorShows(FPickEditor)   then Exit(Assigned(FPickEditor.OnKeyDown));
+  if TyEditorShows(FDateEditor)   then Exit(Assigned(FDateEditor.OnKeyDown));
+  if TyEditorShows(FSpinEditor)   then Exit(Assigned(FSpinEditor.OnKeyDown));
+  if TyEditorShows(FSliderEditor) then Exit(Assigned(FSliderEditor.OnKeyDown));
+  if TyEditorShows(FMemoEditor)   then Exit(Assigned(FMemoEditor.OnKeyDown));
+  if TyEditorShows(FCalcEditor)   then Exit(Assigned(FCalcEditor.OnKeyDown));
+  if TyEditorShows(FMaskEditor)   then Exit(Assigned(FMaskEditor.OnKeyDown));
+  Result := (FEditor <> nil) and Assigned(FEditor.OnKeyDown);
 end;
 
 procedure TTyCustomStringGrid.EditorCancelKeyDown(Sender: TObject; var Key: Word;

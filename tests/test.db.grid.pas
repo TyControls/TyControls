@@ -90,6 +90,7 @@ type
     procedure TestTheFooterDoesNotTotalTheWindow;
     { the form file }
     procedure TestAFreshGridWritesNoDefaults;
+    procedure TestItsEditorsAreMadeWhenNeeded;
     procedure TestAutoColumnsAndFieldDefaultsAreNotWritten;
     procedure TestDesignColumnsSurviveAFormFile;
     { C7, C8, the type key }
@@ -649,6 +650,37 @@ begin
   finally
     g.Free;
   end;
+end;
+
+{ #717: a data grid is browsed far more often than edited. Its editors come with the first
+  edit of each kind, as the string grid's do. }
+procedure TDBGridTest.TestItsEditorsAreMadeWhenNeeded;
+var
+  plain: TTyStringGrid;
+  controls, components: Integer;
+begin
+  plain := TTyStringGrid.Create(nil);
+  try
+    controls := plain.ControlCount;
+    components := plain.ComponentCount;
+  finally
+    plain.Free;
+  end;
+  Bind(FRows.Src);
+  FRows.DS.Next;
+  FRows.DS.Last;
+  FRows.DS.First;
+  FGrid.RenderOnce;
+  AssertEquals('browsing makes no control', controls, FGrid.ControlCount);
+  AssertEquals('and no component', components, FGrid.ComponentCount);
+  AssertTrue('the name can be edited', FGrid.BeginEdit(ColOf('Name'), 1));
+  AssertEquals('one editor', controls + 1, FGrid.ControlCount);
+  AssertEquals('on the field', FNames[1], FGrid.Editor.Text);
+  FGrid.EndEdit(False);
+  AssertTrue('and on another record', FGrid.BeginEdit(ColOf('Name'), 2));
+  AssertEquals('the same editor', controls + 1, FGrid.ControlCount);
+  AssertEquals('on that one', FNames[2], FGrid.Editor.Text);
+  FGrid.EndEdit(False);
 end;
 
 procedure TDBGridTest.TestAutoColumnsAndFieldDefaultsAreNotWritten;

@@ -21,6 +21,10 @@ unit tbpick;
   be the inner Ty control itself: it has a typeKey of its own). Sub-parts drawn inside a
   control (a tab, a scroll thumb) are the whole control's typeKey.
 
+  Who joins later: a control may make a part of itself long after the preview was hooked (a
+  grid its cell editor, on the first edit). Its parent is told (CM_CONTROLCHANGE), and the
+  parent's hook hooks it.
+
   Unhooking: a hook puts the old WindowProc back only while the control still has ours (if
   something hooked it after us, it is left alone). A control freed before its hook (the
   sample window) tells the hook through FreeNotification, and the hook then forgets it. }
@@ -39,6 +43,7 @@ type
     FLastPressPicked: Boolean;     { the last left press on a hooked control was a pick }
     FOnPick: TTbPickEvent;
     procedure HookOne(AControl: TControl);
+    procedure HookNew(AControl: TControl);    { it and what is on it }
     procedure Pick(AControl: TControl; const APos: TPoint);
   public
     constructor Create(AOwner: TComponent); override;
@@ -103,6 +108,9 @@ end;
 
 procedure TTbPickHook.WndProc(var AMsg: TLMessage);
 begin
+  { a control has joined this one: a part it made just now, or one that code put on it }
+  if (AMsg.Msg = CM_CONTROLCHANGE) and (AMsg.LParam <> 0) then
+    FPicker.HookNew(TControl(AMsg.WParam));
   if (AMsg.Msg = LM_LBUTTONDOWN) or (AMsg.Msg = LM_LBUTTONDBLCLK) then
   begin
     if TbIsPickMessage(AMsg) then
@@ -171,6 +179,12 @@ begin
   AControl.WindowProc := hook.FMine;
   AControl.FreeNotification(hook);
   FHooks.Add(hook);
+end;
+
+procedure TTbPicker.HookNew(AControl: TControl);
+begin
+  if AControl is TWinControl then HookTree(TWinControl(AControl))
+  else HookOne(AControl);
 end;
 
 procedure TTbPicker.HookTree(ARoot: TWinControl);

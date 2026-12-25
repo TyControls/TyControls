@@ -10,13 +10,18 @@ unit test.grid.hooks;
   on, so the store staying as it was proves a write did not go round the hook.
 
   The defaults (read and write Cells) are pinned by every other grid suite passing
-  unchanged; this unit pins that the hooks are where the grid actually reads and writes. }
+  unchanged; this unit pins that the hooks are where the grid actually reads and writes.
+
+  TGridEditorBirthTest: the editors a subclass sees through SpinEditor, MemoEditor ... are made
+  when they are first needed (#717). }
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Controls, Forms, LCLType,
+  Classes, SysUtils, Types, TypInfo, Graphics, Controls, Forms, LCLType, LMessages,
   fpcunit, testregistry,
-  tyControls.Types, tyControls.Columns, tyControls.Edit, tyControls.ScrollBar,
+  tyControls.Types, tyControls.Controller, tyControls.BuiltinThemes, tyControls.Base,
+  tyControls.Button,
+  tyControls.Panel, tyControls.Columns, tyControls.Edit, tyControls.ScrollBar,
   tyControls.ComboBox, tyControls.DateTimePicker, tyControls.SpinEdit,
   tyControls.TrackBar, tyControls.Memo, tyControls.MaskEdit, tyControls.CalcEdit,
   tyControls.Grid;
@@ -145,10 +150,68 @@ type
     procedure TestCursorMovedNotAfterAVetoOrANoOp;
   end;
 
+  { A grid that notes what a control looks like at the moment it joins, and can make every
+    editor at once, as the grid's constructor did before #717. }
+  TBirthGrid = class(TTyStringGrid)
+  protected
+    procedure WndProc(var AMessage: TLMessage); override;
+  public
+    { one line per control that joined after Joined was made: 'class visible|hidden
+      designer|kept out' }
+    Joined: TStringList;
+    { read an editor in the destructor, while the grid goes }
+    TouchWhenDying: Boolean;
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    procedure MakeAllEditors;
+    procedure SetDesignTime;
+    function  FilterEd: TTyEdit;
+    function  SpinEd: TTySpinEdit;
+    procedure PaintIt;
+    procedure Press(AKey: Word; AShift: TShiftState = []);
+    procedure TypeText(const AText: string);
+    { the kinds of editor the grid has, sorted }
+    function  Editors: string;
+  end;
+
+  TGridEditorBirthTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FPanel: TTyPanel;
+    FTheme: TTyStyleController;
+    FGrid: TBirthGrid;
+    FEdits: Integer;
+    { a grid with a column per editor kind (EditorKinds), on a panel on a form }
+    procedure BuildForm(AAllAtOnce: Boolean);
+    procedure DropForm;
+    { what may happen to a grid between its creation and its first edit; '' past the last }
+    function  Happens(AIndex: Integer): string;
+    { everything there is to see of the open editor }
+    function  LookAt(AEditor: TWinControl): TStringList;
+    procedure AssertSameEditor(const AMsg: string; AWant, AGot: TStringList);
+    procedure CountEdit(Sender: TObject; ACol, ARow: Integer; const AText: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAFreshGridHasNoEditors;
+    procedure TestUsingTheGridMakesNone;
+    procedure TestEachKindIsMadeOnItsFirstEditAndUsedAgain;
+    procedure TestEveryEditorReportsBack;
+    procedure TestTheFilterRowMakesOnlyItsOwn;
+    procedure TestALateEditorIsLikeAnEarlyOne;
+    procedure TestALateEditorStandsWhereTheEarlyOneStood;
+    procedure TestAnEditorJoinsHiddenAndKeptFromTheDesigner;
+    procedure TestTheFirstKeyReachesTheNewEditor;
+    procedure TestReadingAnEditorMakesTheOneTheGridUses;
+    procedure TestReadingAnEditorWhileTheGridDies;
+    procedure TestAGridAsTheRootOfAStream;
+  end;
+
 implementation
 
 uses
-  StrUtils;
+  StrUtils, ExtCtrls;
 
 var
   ColumnClassCalls: Integer = 0;
@@ -984,7 +1047,958 @@ begin
   AssertEquals('OnCheckBoxChange', 1, FChanges);
 end;
 
+{ ---- #717: the editors are made when they are first needed ---- }
+
+const
+  EditorKinds: array[0..10] of TTyGridEditorKind = (gekText, gekNumeric, gekPassword, gekSpin,
+    gekSlider, gekMemo, gekMask, gekCalculator, gekPickList, gekDate, gekTime);
+  EditorClasses: array[0..10] of string = ('TTyEdit', 'TTyEdit', 'TTyEdit', 'TTySpinEdit',
+    'TTyTrackBar', 'TTyMemo', 'TTyGridMaskEdit', 'TTyCalcEdit', 'TTyComboBox',
+    'TTyDateTimePicker', 'TTyDateTimePicker');
+  FilterCol = High(EditorKinds) + 1;    { not a column: the filter row's editor }
+
+type
+  TCtlCrack = class(TControl);
+  TWinCrack = class(TWinControl);
+  TEditCrack = class(TTyCustomEdit);
+  TTrackCrack = class(TTyCustomTrackBar);
+  TMemoCrack = class(TTyCustomMemo);
+  TComboCrack = class(TTyCustomComboBox);
+  TPickerCrack = class(TTyCustomDateTimePicker);
+
+constructor TBirthGrid.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Joined := TStringList.Create;
+end;
+
+destructor TBirthGrid.Destroy;
+begin
+  if TouchWhenDying then
+  begin
+    InlineEditor.OnKeyDown := nil;
+    FilterEditor.OnExit := nil;
+  end;
+  FreeAndNil(Joined);
+  inherited Destroy;
+end;
+
+procedure TBirthGrid.WndProc(var AMessage: TLMessage);
+var
+  c: TControl;
+begin
+  if (AMessage.Msg = CM_CONTROLLISTCHANGE) and (AMessage.LParam <> 0) and (Joined <> nil) then
+  begin
+    c := TControl(AMessage.WParam);
+    Joined.Add(c.ClassName + BoolToStr(c.Visible, ' visible', ' hidden')
+      + BoolToStr(csNoDesignVisible in c.ControlStyle, ' kept out', ' designer'));
+  end;
+  inherited WndProc(AMessage);
+end;
+
+procedure TBirthGrid.MakeAllEditors;
+var
+  all: array[0..8] of TWinControl;
+  i: Integer;
+begin
+  all[0] := InlineEditor;
+  all[1] := FilterEditor;
+  all[2] := SpinEditor;
+  all[3] := SliderEditor;
+  all[4] := MemoEditor;
+  all[5] := CalcEditor;
+  all[6] := MaskEditor;
+  all[7] := PickEditor;
+  all[8] := DateEditor;
+  for i := 0 to High(all) do
+    if all[i] = nil then raise Exception.CreateFmt('editor %d is nil', [i]);
+end;
+
+procedure TBirthGrid.SetDesignTime;
+begin
+  SetDesigning(True, True);
+end;
+
+function TBirthGrid.FilterEd: TTyEdit;
+begin
+  Result := FilterEditor;
+end;
+
+function TBirthGrid.SpinEd: TTySpinEdit;
+begin
+  Result := SpinEditor;
+end;
+
+procedure TBirthGrid.PaintIt;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(Width, Height);
+    RenderTo(bmp.Canvas, Rect(0, 0, Width, Height), Font.PixelsPerInch);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TBirthGrid.Press(AKey: Word; AShift: TShiftState);
+begin
+  KeyDown(AKey, AShift);
+end;
+
+procedure TBirthGrid.TypeText(const AText: string);
+var
+  u: TUTF8Char;
+  c: Char;
+begin
+  { as LCL hands a key over: the whole character first, then its byte }
+  u := AText;
+  UTF8KeyPress(u);
+  if Length(u) <> 1 then Exit;
+  c := u[1];
+  KeyPress(c);
+end;
+
+function TBirthGrid.Editors: string;
+var
+  l: TStringList;
+  i: Integer;
+begin
+  l := TStringList.Create;
+  try
+    l.Sorted := True;
+    l.Duplicates := dupAccept;
+    for i := 0 to ControlCount - 1 do
+      if (Controls[i].Owner = Self) and not (Controls[i] is TTyScrollBar) then
+        l.Add(Controls[i].ClassName);
+    Result := l.CommaText;
+  finally
+    l.Free;
+  end;
+end;
+
+procedure TGridEditorBirthTest.SetUp;
+begin
+  FEdits := 0;
+end;
+
+procedure TGridEditorBirthTest.TearDown;
+begin
+  DropForm;
+end;
+
+procedure TGridEditorBirthTest.DropForm;
+begin
+  FreeAndNil(FForm);
+  FreeAndNil(FTheme);
+  FGrid := nil;
+  FPanel := nil;
+end;
+
+procedure TGridEditorBirthTest.CountEdit(Sender: TObject; ACol, ARow: Integer;
+  const AText: string);
+begin
+  Inc(FEdits);
+end;
+
+procedure TGridEditorBirthTest.BuildForm(AAllAtOnce: Boolean);
+const
+  CValue: array[0..High(EditorKinds)] of string = ('alpha', '12.5', 'secret', '42', '30',
+    'one two', '123', '77', 'two', '', '13:45');
+var
+  i, r: Integer;
+  c: TTyGridColumn;
+begin
+  DropForm;
+  TyRegisterBuiltinThemes;
+  FTheme := TTyStyleController.Create(nil);
+  FTheme.ThemeName := 'default';
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 1300, 600);
+  FForm.Font.PixelsPerInch := 96;
+  FPanel := TTyPanel.Create(FForm);
+  FPanel.Parent := FForm;
+  FPanel.SetBounds(0, 0, 1250, 500);
+  FGrid := TBirthGrid.Create(FForm);
+  if AAllAtOnce then FGrid.MakeAllEditors;
+  FGrid.Parent := FPanel;
+  FGrid.SetBounds(0, 0, 1200, 300);
+  for i := 0 to High(EditorKinds) do
+  begin
+    c := FGrid.Header.Columns.Add as TTyGridColumn;
+    c.Width := 90;
+    c.Text := 'C' + IntToStr(i);
+    c.EditorKind := EditorKinds[i];
+    c.MinValue := 0;
+    c.MaxValue := 100;
+  end;
+  (FGrid.Header.Columns.Items[6] as TTyGridColumn).EditMask := '000;0;_';
+  (FGrid.Header.Columns.Items[8] as TTyGridColumn).PickList.CommaText := 'one,two,three';
+  FGrid.ShowFilterRow := True;
+  FGrid.RowCount := 6;
+  for r := 0 to 5 do
+    for i := 0 to High(EditorKinds) do
+      if EditorKinds[i] = gekDate then
+        FGrid.Cells[i, r] := DateToStr(EncodeDate(2021, 5, 6 + r))
+      else
+        FGrid.Cells[i, r] := CValue[i];
+end;
+
+procedure TGridEditorBirthTest.TestAFreshGridHasNoEditors;
+var
+  draw: TTyDrawGrid;
+  g: TTyStringGrid;
+begin
+  draw := TTyDrawGrid.Create(nil);
+  g := TTyStringGrid.Create(nil);
+  try
+    AssertEquals('the controls on it are a draw grid''s', draw.ControlCount, g.ControlCount);
+    AssertEquals('so are the components it owns', draw.ComponentCount, g.ComponentCount);
+  finally
+    g.Free;
+    draw.Free;
+  end;
+end;
+
+{ Everything but an edit. Mutation: a Get function where the grid only asks (is one open,
+  hide it): the count goes up. }
+procedure TGridEditorBirthTest.TestUsingTheGridMakesNone;
+var
+  controls, components: Integer;
+
+  procedure Still(const AMsg: string);
+  begin
+    AssertEquals(AMsg + ': no editor', '', FGrid.Editors);
+    AssertEquals(AMsg + ': no other control', controls, FGrid.ControlCount);
+    AssertEquals(AMsg + ': no other component', components, FGrid.ComponentCount);
+  end;
+
+begin
+  BuildForm(False);
+  controls := FGrid.ControlCount;
+  components := FGrid.ComponentCount;
+  Still('filled');
+  FForm.HandleNeeded;
+  FGrid.HandleNeeded;
+  Still('with a window');
+  FGrid.PaintIt;
+  Still('painted');
+  FGrid.SetBounds(0, 0, 300, 120);
+  FGrid.TopRow := 3;
+  FGrid.ScrollIntoView(8, 5);
+  Still('scrolled');
+  FGrid.SortByColumn(0, sdDescending);
+  FGrid.HideRow(2);
+  FGrid.UnhideRow(2);
+  Still('sorted and hidden');
+  FGrid.Row := 1;
+  FGrid.Col := 3;
+  FGrid.Press(VK_DOWN);
+  FGrid.Press(VK_RIGHT, [ssShift]);
+  FGrid.SelectAll;
+  AssertTrue('there is text to copy', FGrid.SelectionAsText <> '');
+  Still('moved and selected');
+  AssertFalse('nothing is being edited', FGrid.Editing);
+  AssertTrue('no editor is in use', (FGrid.EditorControl = nil) and (FGrid.InplaceEditor = nil));
+  FGrid.EndEdit(True);
+  FGrid.EndEdit(False);
+  AssertTrue('nothing holds the cursor', FGrid.TryEndEdit(True));
+  FGrid.EndFilterEdit(True);
+  Still('asked about the edit');
+  FTheme.Mode := 'dark';
+  FGrid.Controller := FTheme;
+  FTheme.Density := tdModern;
+  FGrid.PaintIt;
+  Still('another theme and density');
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, FForm.Width, MulDiv(FForm.Width, 144, 96));
+  FGrid.Font.Size := 14;
+  FForm.BiDiMode := bdRightToLeft;
+  FGrid.PaintIt;
+  Still('another scale, font and reading direction');
+  FGrid.Enabled := False;
+  FGrid.Enabled := True;
+  FGrid.ReadOnly := True;
+  AssertFalse('a read-only grid opens nothing', FGrid.BeginEdit(0, 1));
+  FGrid.ReadOnly := False;
+  FGrid.Options := FGrid.Options + [goAlwaysShowEditor];
+  FGrid.Options := FGrid.Options - [goAlwaysShowEditor];
+  FGrid.InsertRow(1);
+  FGrid.DeleteRow(1);
+  Still('disabled, read-only, a row in and out');
+end;
+
+{ Every column is edited more than once: the first edit makes one editor, the others none. Text,
+  numbers and passwords share one, dates and times another. Mutations: a Get function for the
+  field anywhere the grid only asks (EditorControl, PendingEditText, TypeIntoCell, EndEdit ...):
+  an editor of another kind appears. }
+procedure TGridEditorBirthTest.TestEachKindIsMadeOnItsFirstEditAndUsedAgain;
+var
+  i, had: Integer;
+  first: TWinControl;
+  msg: string;
+begin
+  { on a grid of its own, each kind makes its editor and no other }
+  for i := 0 to High(EditorKinds) do
+  begin
+    BuildForm(False);
+    msg := Format('kind %d', [Ord(EditorKinds[i])]);
+    AssertTrue(msg + ': opens', FGrid.BeginEdit(i, 1));
+    AssertEquals(msg + ': this one and no other', EditorClasses[i], FGrid.Editors);
+    first := FGrid.InplaceEditor;
+    AssertTrue(msg + ': it is the one in use', first <> nil);
+    AssertEquals(msg + ': of its class', EditorClasses[i], first.ClassName);
+    AssertTrue(msg + ': open', first.Visible);
+    { the edit goes on: whatever the grid asks about its editors makes none of them. The cell
+      scrolls, the edit is committed, another cell is emptied into the editor and typed into. }
+    FGrid.TopRow := 2;
+    FGrid.TopRow := 0;
+    AssertTrue(msg + ': Esc works', FGrid.EditorCanCancelForTest);
+    AssertTrue(msg + ': committed', FGrid.TryEndEdit(True));
+    AssertFalse(msg + ': closed', first.Visible);
+    AssertTrue(msg + ': none in use', FGrid.InplaceEditor = nil);
+    FGrid.Row := 2;
+    FGrid.Col := i;
+    FGrid.Press(VK_DELETE);
+    AssertTrue(msg + ': Delete opens it', FGrid.Editing);
+    FGrid.EndEdit(False);
+    FGrid.TypeText('1');
+    FGrid.EndEdit(False);
+    AssertEquals(msg + ': still this one and no other', EditorClasses[i], FGrid.Editors);
+    had := FGrid.ComponentCount;
+    AssertTrue(msg + ': opens again', FGrid.BeginEdit(i, 3));
+    AssertSame(msg + ': the same editor', first, FGrid.InplaceEditor);
+    AssertEquals(msg + ': nothing new', had, FGrid.ComponentCount);
+    FGrid.EndEdit(False);
+  end;
+  { all of them on one grid }
+  for i := 0 to High(EditorKinds) do
+  begin
+    AssertTrue(FGrid.BeginEdit(i, 2));
+    AssertEquals('each kind in turn', EditorClasses[i], FGrid.InplaceEditor.ClassName);
+    FGrid.EndEdit(False);
+  end;
+  AssertEquals('one editor of each', 'TTyCalcEdit,TTyComboBox,TTyDateTimePicker,TTyEdit,'
+    + 'TTyGridMaskEdit,TTyMemo,TTySpinEdit,TTyTrackBar', FGrid.Editors);
+  { an editor the application hid during the edit: no other is made to ask it instead }
+  BuildForm(False);
+  AssertTrue(FGrid.BeginEdit(3, 1));
+  FGrid.InplaceEditor.Visible := False;
+  FGrid.EndEdit(True);
+  AssertFalse('the edit ends', FGrid.Editing);
+  AssertEquals('the spin edit alone', 'TTySpinEdit', FGrid.Editors);
+end;
+
+{ Each editor as it is made is tied to the grid: what is typed is told to OnEditChange, leaving
+  it commits, Esc drops it. Mutations: any handler a Get function assigns, left out. }
+procedure TGridEditorBirthTest.TestEveryEditorReportsBack;
+const
+  { '': whatever Up makes of the date or the time }
+  CNew: array[0..High(EditorKinds)] of string = ('beta', '7.5', 'open', '43', '31', 'three',
+    '456', '78', 'three', '', '');
+
+  procedure Change(AEditor: TWinControl; const AText: string);
+  var
+    up: Word;
+  begin
+    if AEditor is TTyTrackBar then TTyTrackBar(AEditor).Position := StrToInt(AText)
+    else if AEditor is TTySpinEdit then TTySpinEdit(AEditor).Value := StrToInt(AText)
+    else if AEditor is TTyComboBox then
+      TTyComboBox(AEditor).ItemIndex := TTyComboBox(AEditor).Items.IndexOf(AText)
+    else if AEditor is TTyDateTimePicker then
+    begin
+      { a value set from code is not a change to it: only a key is }
+      up := VK_UP;
+      TWinCrack(AEditor).KeyDown(up, []);
+    end
+    else TCtlCrack(TControl(AEditor)).Text := AText;
+  end;
+
+var
+  k: Integer;
+  ed: TWinControl;
+  esc: Word;
+  want, was, msg: string;
+begin
+  for k := 0 to High(EditorKinds) do
+  begin
+    BuildForm(False);
+    msg := Format('column %d', [k]);
+    want := CNew[k];
+    FGrid.OnEditChange := @CountEdit;
+
+    FEdits := 0;
+    was := FGrid.Cells[k, 1];
+    AssertTrue(msg + ': editing', FGrid.BeginEdit(k, 1));
+    AssertEquals(msg + ': opening it is no change', 0, FEdits);
+    ed := FGrid.InplaceEditor;
+    Change(ed, want);
+    AssertTrue(msg + ': the change is told', FEdits > 0);
+    if EditorKinds[k] = gekDate then want := DateToStr((ed as TTyDateTimePicker).Date)
+    else if EditorKinds[k] = gekTime then
+      want := FormatDateTime('hh:nn', (ed as TTyDateTimePicker).DateTime);
+    AssertTrue(msg + ': it is a change', want <> was);
+    { a pick commits at once }
+    if EditorKinds[k] <> gekPickList then ed.OnExit(ed);
+    AssertFalse(msg + ': left', FGrid.Editing);
+    AssertEquals(msg + ': committed', want, TrimRight(FGrid.Cells[k, 1]));
+
+    was := FGrid.Cells[k, 3];
+    AssertTrue(msg + ': editing again', FGrid.BeginEdit(k, 3));
+    if EditorKinds[k] <> gekPickList then Change(ed, want);
+    esc := VK_ESCAPE;
+    ed.OnKeyDown(ed, esc, []);
+    AssertFalse(msg + ': Esc closes it', FGrid.Editing);
+    AssertEquals(msg + ': and drops the change', was, FGrid.Cells[k, 3]);
+  end;
+  { the drop-down left without a pick }
+  AssertTrue(FGrid.BeginEdit(8, 1));
+  ed := FGrid.InplaceEditor;
+  ed.OnExit(ed);
+  AssertFalse('leaving the drop-down closes it', FGrid.Editing);
+  AssertTrue('the grid hears of its list closing',
+    Assigned((ed as TTyComboBox).OnCloseUp));
+  { and the filter's: Enter, Esc and leaving end it }
+  FGrid.BeginFilterEdit(0);
+  FGrid.FilterEd.Text := 'alp';
+  esc := VK_ESCAPE;
+  FGrid.FilterEd.OnKeyDown(FGrid.FilterEd, esc, []);
+  AssertFalse('Esc closes the filter box', FGrid.FilterEd.Visible);
+  AssertEquals('and filters nothing', '', FGrid.FilterText(0));
+  FGrid.BeginFilterEdit(0);
+  FGrid.FilterEd.Text := 'alp';
+  FGrid.FilterEd.OnExit(FGrid.FilterEd);
+  AssertFalse('leaving it closes it', FGrid.FilterEd.Visible);
+  AssertEquals('and filters', 'alp', FGrid.FilterText(0));
+end;
+
+procedure TGridEditorBirthTest.TestTheFilterRowMakesOnlyItsOwn;
+var
+  components, i: Integer;
+  first: TTyEdit;
+  pause: TTimer;
+begin
+  BuildForm(False);
+  components := FGrid.ComponentCount;
+  FGrid.BeginFilterEdit(0);
+  AssertEquals('one edit', 'TTyEdit', FGrid.Editors);
+  AssertEquals('and the timer that waits for the typing to stop', components + 2,
+    FGrid.ComponentCount);
+  first := FGrid.FilterEd;
+  AssertTrue('it is open', first.Visible);
+  pause := nil;
+  for i := 0 to FGrid.ComponentCount - 1 do
+    if FGrid.Components[i] is TTimer then pause := TTimer(FGrid.Components[i]);
+  AssertTrue('the timer is there and rests', (pause <> nil) and not pause.Enabled);
+  AssertEquals('it waits 300 ms', 300, pause.Interval);
+  first.Text := 'al';
+  AssertTrue('typing starts it', pause.Enabled);
+  pause.OnTimer(pause);
+  AssertEquals('and when it is over, the text filters', 'al', FGrid.FilterText(0));
+  AssertFalse('once', pause.Enabled);
+  AssertTrue('with the box still open', first.Visible);
+  first.Text := 'alp';
+  FGrid.EndFilterEdit(True);
+  AssertEquals('what was typed filters', 'alp', FGrid.FilterText(0));
+  AssertFalse('closed', first.Visible);
+  FGrid.BeginFilterEdit(1);
+  AssertSame('the same edit for the next column', first, FGrid.FilterEd);
+  AssertEquals('nothing new', components + 2, FGrid.ComponentCount);
+  FGrid.EndFilterEdit(False);
+  FGrid.SetFilterText(0, '');
+  AssertTrue('a cell', FGrid.BeginEdit(0, 1));
+  AssertEquals('has an edit of its own', 'TTyEdit,TTyEdit', FGrid.Editors);
+  AssertTrue('which is not the filter''s', FGrid.InplaceEditor <> TWinControl(first));
+end;
+
+function TGridEditorBirthTest.Happens(AIndex: Integer): string;
+
+  procedure Scale(AFrom, ATo: Integer);
+  begin
+    FForm.AutoAdjustLayout(lapAutoAdjustForDPI, AFrom, ATo, FForm.Width,
+      MulDiv(FForm.Width, ATo, AFrom));
+  end;
+
+begin
+  Result := '';
+  case AIndex of
+    0: Result := 'nothing';
+    1:
+      begin
+        Result := 'scaled to 150%';
+        Scale(96, 144);
+      end;
+    2:
+      begin
+        Result := 'scaled, back, and to 200%';
+        Scale(96, 144);
+        Scale(144, 96);
+        Scale(96, 192);
+      end;
+    3:
+      begin
+        Result := 'a dark theme on the grid';
+        FTheme.Mode := 'dark';
+        FGrid.Controller := FTheme;
+      end;
+    4:
+      begin
+        Result := 'a dark theme on the panel';
+        FTheme.Mode := 'dark';
+        FPanel.Controller := FTheme;
+      end;
+    5:
+      begin
+        Result := 'another density';
+        FPanel.Controller := FTheme;
+        FTheme.Density := tdModern;
+      end;
+    6:
+      begin
+        Result := 'its theme changed';
+        FGrid.Controller := FTheme;
+        FTheme.LoadThemeCssAdditive('TyEdit { font-size: 15px; background: #ddeeff; } '
+          + 'TyComboBox { background: #ffddee; } TyMemo { color: #112233; }');
+      end;
+    7:
+      begin
+        Result := 'right to left';
+        FForm.BiDiMode := bdRightToLeft;
+      end;
+    8:
+      begin
+        Result := 'a font of the grid''s own';
+        FGrid.Font.Name := 'Courier New';
+        FGrid.Font.Size := 14;
+        FGrid.Font.Style := [fsBold];
+      end;
+    9:
+      begin
+        Result := 'the form''s font';
+        FForm.Font.Size := 13;
+        FForm.Font.Color := clRed;
+      end;
+    10:
+      begin
+        Result := 'hint, cursor, colour';
+        FForm.ShowHint := True;
+        FGrid.Hint := 'h';
+        FGrid.Cursor := crHandPoint;
+        FGrid.Color := clYellow;
+      end;
+    11:
+      begin
+        Result := 'disabled and enabled';
+        FGrid.Enabled := False;
+        FGrid.Enabled := True;
+        FGrid.TabStop := False;
+      end;
+    12:
+      begin
+        Result := 'a style of the grid''s own';
+        FGrid.StyleClass := 'danger';
+        FGrid.StyleOverride := '--row-height: 40px;';
+      end;
+    13:
+      begin
+        Result := 'a font, a theme, then scaled';
+        FGrid.Font.Size := 11;
+        FPanel.Controller := FTheme;
+        Scale(96, 144);
+        FTheme.Mode := 'dark';
+      end;
+    14:
+      begin
+        Result := 'moved to another parent';
+        FGrid.Parent := FForm;
+      end;
+    15:
+      begin
+        Result := 'in the designer';
+        FGrid.SetDesignTime;
+      end;
+    16:
+      begin
+        Result := 'a PPI of the grid''s own';
+        FGrid.Font.PixelsPerInch := 120;
+      end;
+  end;
+end;
+
+function TGridEditorBirthTest.LookAt(AEditor: TWinControl): TStringList;
+var
+  l: TStringList;
+
+  procedure Published_(const APrefix: string; AObject: TObject; ADepth: Integer);
+  var
+    list: PPropList;
+    i, n: Integer;
+    info: PPropInfo;
+    sub: TObject;
+    v: string;
+  begin
+    n := GetPropList(AObject, list);
+    try
+      for i := 0 to n - 1 do
+      begin
+        info := list^[i];
+        { TabOrder: TestALateEditorStandsWhereTheEarlyOneStood }
+        if (info^.GetProc = nil) or (info^.Name = 'TabOrder') then Continue;
+        { a picker that shows a date keeps the time of day it was made, and shows it nowhere }
+        if (AObject is TTyDateTimePicker) and (TTyDateTimePicker(AObject).Kind = dtkDate)
+           and ((info^.Name = 'DateTime') or (info^.Name = 'Time')) then Continue;
+        case info^.PropType^.Kind of
+          tkInteger, tkChar, tkWChar, tkBool: v := IntToStr(GetOrdProp(AObject, info));
+          tkEnumeration: v := GetEnumProp(AObject, info);
+          tkSet: v := GetSetProp(AObject, info, True);
+          tkInt64, tkQWord: v := IntToStr(GetInt64Prop(AObject, info));
+          tkFloat: v := FloatToStr(GetFloatProp(AObject, info));
+          tkSString, tkLString, tkAString, tkWString, tkUString: v := GetStrProp(AObject, info);
+          tkMethod: v := BoolToStr(GetMethodProp(AObject, info).Code <> nil, 'set', 'nil');
+          tkClass:
+            begin
+              sub := GetObjectProp(AObject, info);
+              if sub = nil then v := 'nil'
+              else if sub is TStrings then v := TStrings(sub).CommaText
+              else if (sub is TPersistent) and not (sub is TComponent) and (ADepth < 2) then
+              begin
+                Published_(APrefix + info^.Name + '.', sub, ADepth + 1);
+                Continue;
+              end
+              else if sub = TObject(FTheme) then v := 'the theme'
+              else v := sub.ClassName;
+            end;
+        else
+          v := '?';
+        end;
+        l.Add(APrefix + info^.Name + ' = ' + v);
+      end;
+    finally
+      FreeMem(list);
+    end;
+  end;
+
+  procedure Drawn;
+  var
+    bmp: TBitmap;
+    r: TRect;
+    x, y, ppi: Integer;
+    sum: Cardinal;
+    p: PByte;
+  begin
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf32bit;
+      bmp.SetSize(AEditor.Width, AEditor.Height);
+      bmp.Canvas.Brush.Color := clFuchsia;
+      bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+      r := Rect(0, 0, bmp.Width, bmp.Height);
+      ppi := AEditor.Font.PixelsPerInch;
+      if AEditor is TTyCustomEdit then TEditCrack(AEditor).RenderTo(bmp.Canvas, r, ppi)
+      else if AEditor is TTyCustomTrackBar then TTrackCrack(AEditor).RenderTo(bmp.Canvas, r, ppi)
+      else if AEditor is TTyCustomMemo then TMemoCrack(AEditor).RenderTo(bmp.Canvas, r, ppi)
+      else if AEditor is TTyCustomComboBox then TComboCrack(AEditor).RenderTo(bmp.Canvas, r, ppi)
+      else if AEditor is TTyCustomDateTimePicker then
+        TPickerCrack(AEditor).RenderTo(bmp.Canvas, r, ppi)
+      else
+        raise Exception.Create('no way to draw ' + AEditor.ClassName);
+      for y := 0 to bmp.Height - 1 do
+      begin
+        p := bmp.RawImage.GetLineStart(y);
+        sum := 0;
+        for x := 0 to bmp.Width * 4 - 1 do
+        begin
+          sum := ((QWord(sum) * 16777619) and $FFFFFFFF) xor p^;
+          Inc(p);
+        end;
+        l.Add(Format('pixels of line %d: %.8x', [y, sum]));
+      end;
+    finally
+      bmp.Free;
+    end;
+  end;
+
+var
+  c: TCtlCrack;
+  i: Integer;
+begin
+  l := TStringList.Create;
+  Result := l;
+  c := TCtlCrack(TControl(AEditor));
+  l.Add('class ' + AEditor.ClassName);
+  Published_('', AEditor, 0);
+  l.Add(Format('place %d %d %d %d', [c.Left, c.Top, c.Width, c.Height]));
+  l.Add(Format('size limits %d %d %d %d', [c.Constraints.MinWidth, c.Constraints.MinHeight,
+    c.Constraints.MaxWidth, c.Constraints.MaxHeight]));
+  l.Add(Format('font %s %d at %d, colour %x, style %d', [c.Font.Name, c.Font.Height,
+    c.Font.PixelsPerInch, c.Font.Color, Integer(c.Font.Style)]));
+  l.Add(Format('colour %x, cursor %d, hint "%s"', [c.Color, c.Cursor, c.Hint]));
+  l.Add('follows the parent: ' + BoolToStr(c.ParentFont, 'font ', '')
+    + BoolToStr(c.ParentColor, 'colour ', '') + BoolToStr(c.ParentShowHint, 'hint ', '')
+    + BoolToStr(c.ParentBidiMode, 'direction ', '')
+    + BoolToStr(TWinCrack(AEditor).ParentDoubleBuffered, 'buffer', ''));
+  l.Add('enabled ' + BoolToStr(c.Enabled, True) + ', hint ' + BoolToStr(c.ShowHint, True)
+    + ', direction ' + IntToStr(Ord(c.BiDiMode)) + ', buffered '
+    + BoolToStr(TWinCrack(AEditor).DoubleBuffered, True)
+    + ', tab stop ' + BoolToStr(AEditor.TabStop, True));
+  l.Add('style ' + SetToString(PTypeInfo(TypeInfo(TControlStyle)), LongInt(c.ControlStyle), True));
+  l.Add('designing ' + BoolToStr(csDesigning in c.ComponentState, True));
+  l.Add('themed by ' + BoolToStr(TyEffectiveController(AEditor) = FTheme, 'the theme',
+    'the default'));
+  for i := 0 to AEditor.ControlCount - 1 do
+    l.Add('holds ' + AEditor.Controls[i].ClassName + BoolToStr(AEditor.Controls[i].Visible,
+      ' shown', ' hidden'));
+  Drawn;
+end;
+
+procedure TGridEditorBirthTest.AssertSameEditor(const AMsg: string; AWant, AGot: TStringList);
+var
+  i: Integer;
+begin
+  for i := 0 to AWant.Count - 1 do
+    if i < AGot.Count then
+      AssertEquals(AMsg, AWant[i], AGot[i]);
+  AssertEquals(AMsg + ': as much to say', AWant.Count, AGot.Count);
+end;
+
+{ Two grids go through the same, one after the other; one had every editor from the start, as
+  every grid had before #717. The editors that open afterwards must be the same in both. }
+procedure TGridEditorBirthTest.TestALateEditorIsLikeAnEarlyOne;
+var
+  i, k, t: Integer;
+  what: string;
+  looks: array[Boolean, 0..FilterCol] of TStringList;
+  early: Boolean;
+begin
+  FillChar(looks, SizeOf(looks), 0);
+  i := 0;
+  repeat
+    try
+      for early := False to True do
+      begin
+        BuildForm(early);
+        what := Happens(i);
+        if what = '' then Break;
+        for k := 0 to High(EditorKinds) do
+        begin
+          { numbers, passwords and times: in the editors for text and dates }
+          if EditorKinds[k] in [gekNumeric, gekPassword, gekTime] then Continue;
+          { the second edit finds an editor that has been used }
+          for t := 1 to 2 do
+          begin
+            AssertTrue(Format('%s, column %d: an edit opens', [what, k]), FGrid.BeginEdit(k, t));
+            if t = 1 then FGrid.EndEdit(False);
+          end;
+          looks[early, k] := LookAt(FGrid.InplaceEditor);
+          FGrid.EndEdit(False);
+        end;
+        FGrid.BeginFilterEdit(1);
+        looks[early, FilterCol] := LookAt(FGrid.FilterEd);
+        FGrid.EndFilterEdit(False);
+      end;
+      for k := 0 to FilterCol do
+        if looks[False, k] <> nil then
+          AssertSameEditor(Format('%s, column %d', [what, k]), looks[True, k], looks[False, k]);
+    finally
+      for k := 0 to FilterCol do
+      begin
+        FreeAndNil(looks[False, k]);
+        FreeAndNil(looks[True, k]);
+      end;
+    end;
+    Inc(i);
+  until what = '';
+  AssertEquals('all of it was tried', 18, i);
+end;
+
+{ Above the scroll bars, which a memo hangs over at the bottom of the grid; under a control the
+  application put on the grid, and before it for the Tab key. Mutations: AdoptEditor without
+  SetControlIndex, without TabOrder. }
+procedure TGridEditorBirthTest.TestALateEditorStandsWhereTheEarlyOneStood;
+var
+  b: TTyButton;
+  k, i, place: Integer;
+  ed: TWinControl;
+  tabs: TFPList;
+begin
+  for k := 0 to FilterCol - 1 do
+  begin
+    BuildForm(False);
+    b := TTyButton.Create(FForm);
+    b.Parent := FGrid;
+    b.SetBounds(400, 200, 80, 25);
+    AssertTrue(FGrid.BeginEdit(k, 1));
+    ed := FGrid.InplaceEditor;
+    place := FGrid.GetControlIndex(ed);
+    AssertTrue(Format('column %d: under the button', [k]), place < FGrid.GetControlIndex(b));
+    for i := 0 to FGrid.ControlCount - 1 do
+      if FGrid.Controls[i] is TTyScrollBar then
+        AssertTrue(Format('column %d: above the scroll bars', [k]), place > i);
+    tabs := TFPList.Create;
+    try
+      FGrid.GetTabOrderList(tabs);
+      AssertTrue(Format('column %d: both take the Tab key', [k]),
+        (tabs.IndexOf(ed) >= 0) and (tabs.IndexOf(b) >= 0));
+      AssertTrue(Format('column %d: before the button', [k]), tabs.IndexOf(ed) < tabs.IndexOf(b));
+    finally
+      tabs.Free;
+    end;
+  end;
+end;
+
+{ A visible control that joins a grid on the screen gets its window there and then, and shows
+  for a moment at 0, 0; one the designer may show stays there for good. Mutation: either line
+  of AdoptEditor after the Parent. }
+procedure TGridEditorBirthTest.TestAnEditorJoinsHiddenAndKeptFromTheDesigner;
+var
+  i: Integer;
+begin
+  BuildForm(False);
+  FGrid.Joined.Clear;
+  FGrid.MakeAllEditors;
+  AssertEquals('all of them', 9, FGrid.Joined.Count);
+  for i := 0 to FGrid.Joined.Count - 1 do
+    AssertTrue(FGrid.Joined[i], AnsiEndsStr(' hidden kept out', FGrid.Joined[i]));
+end;
+
+{ The key that opens the edit is in the editor, on a grid that had none. }
+procedure TGridEditorBirthTest.TestTheFirstKeyReachesTheNewEditor;
+const
+  { '' is not tried: a slider takes no text, and in a date or a time the 5 is the start of a
+    field, which the picker shows only when the field is complete }
+  CGot: array[0..High(EditorKinds)] of string = ('5', '5', '5', '5', '', '5', '5__', '5', 'two',
+    '', '');
+var
+  k: Integer;
+  got: string;
+begin
+  for k := 0 to High(EditorKinds) do
+  begin
+    if CGot[k] = '' then Continue;
+    BuildForm(False);
+    FGrid.Row := 1;
+    FGrid.Col := k;
+    AssertEquals('setup: no editor', '', FGrid.Editors);
+    if EditorKinds[k] = gekPickList then
+    begin
+      { the letter picks the item, and a pick commits at once }
+      FGrid.Cells[k, 1] := 'one';
+      FGrid.TypeText('t');
+      AssertEquals('picked by its letter', 'two', FGrid.Cells[k, 1]);
+      Continue;
+    end;
+    FGrid.TypeText('5');
+    AssertTrue(Format('column %d: editing', [k]), FGrid.Editing);
+    got := TrimRight(TCtlCrack(TControl(FGrid.InplaceEditor)).Text);
+    AssertEquals(Format('column %d', [k]), CGot[k], got);
+  end;
+  { a character an input method sends }
+  BuildForm(False);
+  FGrid.Row := 1;
+  FGrid.TypeText(#$E4#$B8#$AD);
+  AssertTrue('editing', FGrid.Editing);
+  AssertEquals('the character', #$E4#$B8#$AD, FGrid.Editor.Text);
+end;
+
+{ Editor and PickEditor are public: a host sets them up when the form is created. }
+procedure TGridEditorBirthTest.TestReadingAnEditorMakesTheOneTheGridUses;
+var
+  ed: TTyEdit;
+begin
+  BuildForm(False);
+  FGrid.OnEditChange := @CountEdit;
+  ed := FGrid.Editor;
+  AssertTrue('there is one', ed <> nil);
+  AssertFalse('not open', ed.Visible);
+  AssertFalse('without a window', ed.HandleAllocated);
+  AssertFalse('nothing is being edited', FGrid.Editing);
+  AssertTrue('nor in use', FGrid.InplaceEditor = nil);
+  AssertEquals('it alone', 'TTyEdit', FGrid.Editors);
+  ed.Hint := 'mine';
+  ed.Text := 'left over';
+  AssertEquals('no edit, nothing to tell', 0, FEdits);
+  FGrid.PickEditor.DropDownCount := 20;
+  AssertEquals('and the drop-down', 'TTyComboBox,TTyEdit', FGrid.Editors);
+  AssertTrue(FGrid.BeginEdit(0, 1));
+  AssertSame('the edit opens that one', TWinControl(ed), FGrid.InplaceEditor);
+  AssertEquals('as the host left it', 'mine', ed.Hint);
+  AssertEquals('on the cell', 'alpha', ed.Text);
+  FGrid.EndEdit(False);
+  AssertTrue(FGrid.BeginEdit(8, 1));
+  AssertEquals('the drop-down too', 20, (FGrid.InplaceEditor as TTyComboBox).DropDownCount);
+  FGrid.EndEdit(False);
+  AssertEquals('a subclass''s editor', 'TTySpinEdit', FGrid.SpinEd.ClassName);
+  AssertEquals('made by the reading', 'TTyComboBox,TTyEdit,TTySpinEdit', FGrid.Editors);
+end;
+
+{ A subclass that clears a handler of its own in its destructor, on a grid never edited. }
+procedure TGridEditorBirthTest.TestReadingAnEditorWhileTheGridDies;
+var
+  g: TBirthGrid;
+begin
+  g := TBirthGrid.Create(nil);
+  g.TouchWhenDying := True;
+  g.Free;
+  BuildForm(False);
+  FGrid.TouchWhenDying := True;
+  FForm.HandleNeeded;
+  FGrid.HandleNeeded;
+  FreeAndNil(FGrid);
+  AssertEquals('gone from the panel', 0, FPanel.ControlCount);
+end;
+
+{ A grid written as the root of a stream writes the controls it owns along with it. A fresh one
+  has no editors to write; one that has been edited has, and a stream written before #717 has
+  all of them: both must still load -- the mask editor is a class of the grid's own. }
+procedure TGridEditorBirthTest.TestAGridAsTheRootOfAStream;
+var
+  bin: TMemoryStream;
+  txt: TStringStream;
+  g: TBirthGrid;
+
+  function Written(AGrid: TBirthGrid): string;
+  begin
+    bin.Clear;
+    bin.WriteComponent(AGrid);
+    bin.Position := 0;
+    txt.Size := 0;
+    ObjectBinaryToText(bin, txt);
+    Result := txt.DataString;
+    bin.Position := 0;
+  end;
+
+begin
+  RegisterClasses([TTyEdit, TTySpinEdit, TTyTrackBar, TTyMemo, TTyCalcEdit, TTyComboBox,
+    TTyDateTimePicker, TTyScrollBar]);
+  bin := TMemoryStream.Create;
+  txt := TStringStream.Create('');
+  g := TBirthGrid.Create(nil);
+  try
+    AssertEquals('a fresh grid writes no edit', 0, Pos('TTyEdit', Written(g)));
+    AssertEquals('nor a mask edit', 0, Pos('MaskEdit', txt.DataString));
+    g.MakeAllEditors;
+    AssertTrue('one with editors writes them', Pos('TTyGridMaskEdit', Written(g)) > 0);
+    g.Free;
+    g := nil;
+    g := TBirthGrid.Create(nil);
+    bin.ReadComponent(g);
+    AssertTrue('read back', Pos('TTyGridMaskEdit', g.Editors) > 0);
+    g.Header.Columns.Add;
+    g.RowCount := 2;
+    g.Cells[0, 1] := 'x';
+    g.SetBounds(0, 0, 200, 100);
+    AssertTrue('and it edits', g.BeginEdit(0, 1));
+    AssertEquals('in an editor of its own', 'x', g.Editor.Text);
+  finally
+    g.Free;
+    txt.Free;
+    bin.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TGridHooksTest);
   RegisterTest(TGridHeaderHooksTest);
+  RegisterTest(TGridEditorBirthTest);
 end.
