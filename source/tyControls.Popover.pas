@@ -59,6 +59,10 @@ const
   TyPopoverShowDuration = 150;
   TyPopoverHideDuration = 100;
 
+  { #720. How long the pointer must have been away from both the target and the popover before
+    CloseOnMouseLeave closes it, in ms (TyMenuHoverOpenDelay is its relative). }
+  TyPopoverLeaveDelay = 300;
+
   { The metric token each constant backs. Named constants rather than inline literals because
     several call sites (the layout, the measurement, the tests) must agree on the spelling —
     a typo in one would silently fall back to the default and the geometry would drift from
@@ -96,10 +100,14 @@ type
 
   { What took a popover down.
       phrCode         -- the application: Hide, or anything that hides on its behalf (the
-                         Content being freed or replaced while it is up).
-      phrClickOutside -- CloseOnClickOutside: the popup window lost the activation.
-      phrEscape       -- CloseOnEscape: Escape in the popup window. }
-  TTyPopoverHideReason = (phrCode, phrClickOutside, phrEscape);
+                         Content being freed or replaced while it is up; #720: what a popover
+                         without the focus stands at going away or moving).
+      phrClickOutside -- CloseOnClickOutside: the popup window lost the activation; #720: one
+                         that never had it saw a press elsewhere, or its form lose it.
+      phrEscape       -- CloseOnEscape: Escape in the popup window; #720: or, while it is up
+                         without the focus, one the focused control had no use for.
+      phrMouseLeave   -- #720. CloseOnMouseLeave: the pointer went away. }
+  TTyPopoverHideReason = (phrCode, phrClickOutside, phrEscape, phrMouseLeave);
 
   { Where the popup window goes and where its arrow points. Frame/TipX/TipY are in the SAME
     coordinate space as the work area handed to TyPopoverPlace (screen px at runtime; the
@@ -383,6 +391,8 @@ type
     FShowArrow: Boolean;
     FCloseOnClickOutside: Boolean;
     FCloseOnEscape: Boolean;
+    FActivateOnPopup: Boolean;      // #720
+    FCloseOnMouseLeave: Boolean;
     FStyleClass: string;
     FStyleOverride: string;
     { The StyleOverride block, resolved once per (text, model, theme version) -- the base
@@ -452,6 +462,31 @@ type
       the one a ShowFor under way passes down to BeginShowing. }
     FShownFor: TControl;
     FPendingFor: TControl;
+    { #720. FPassive: the popover is up without the activation: the user has not clicked into it,
+      or has gone on from it into a popover that came up over it. Nothing tells it to go then,
+      so it watches: the application's input, the active form, and on a timer the pointer and
+      what it stands at. FActiveSeen: the last look found the window active all the same. }
+    FPassive: Boolean;
+    FActiveSeen: Boolean;
+    FInputHooked: Boolean;
+    FPassiveHooked: Boolean;
+    FWatchTimer: TTimer;
+    { FHostForm: the form the popover was put up over (looked up before it is used, it may be
+      gone). For a passive one: where that form was, and whether it and the control have been
+      seen on screen. FActiveForm: the form that has the activation meanwhile. }
+    FHostForm: TCustomForm;
+    FHostBounds: TRect;
+    FHostShown: Boolean;
+    FAnchorShown: Boolean;
+    FActiveForm: TCustomForm;
+    { CloseOnMouseLeave: the rect the popover was put up at, whether the pointer has been over
+      that or the popover since, and for how long it has been away from both. FUserInside: the
+      user has clicked or typed in the popover. FModalLevel: the application's, at the showing. }
+    FAnchorRect: TRect;
+    FPointerSeen: Boolean;
+    FOutsideMs: Integer;
+    FUserInside: Boolean;
+    FModalLevel: Integer;
     procedure SetShownFor(AValue: TControl);
     function GetShownFor: TControl;
     { Tell every observer that Showing changed. }
@@ -463,6 +498,46 @@ type
     procedure Dismiss(AReason: TTyPopoverHideReason);
     { The popup window lost the activation (its OnDeactivate). }
     procedure WindowDeactivated;
+    { The user turned to something else: CloseOnClickOutside's dismissal, now or -- on a press
+      on Target -- once the click is over. }
+    procedure WentElsewhere;
+    { #720. The control the popover is up for; Target when it was put up at a rect. }
+    function AnchorControl: TControl;
+    { Whether AForm is the popup window, or was opened from inside it: a drop-down, a menu,
+      another popover. }
+    function IsOwnWindow(AForm: TCustomForm): Boolean;
+    { Whether something opened from inside has the focus: the popover that came up over this one
+      and that the user clicked into. It depends on that, then, whether the user goes away. }
+    function FocusInOpened: Boolean;
+    { The popover goes up at AAnchorScreen: passive or not, and what there is to watch. }
+    procedure StartWatch(const AAnchorScreen: TRect);
+    { It is without the activation from here on. }
+    procedure BeginPassive;
+    { Hook and unhook what is watched, by what the popover is at the moment. }
+    procedure SyncWatch;
+    procedure WatchTimerTick(Sender: TObject);
+    { It has the activation: from here on it is as one that was activated. }
+    procedure EndPassive;
+    { What a passive popover stands at is not there any more, or not where it was. }
+    function AnchorGone: Boolean;
+    { The pointer is over the target, over the popover, or in the gap between them. }
+    function PointerOver: Boolean;
+    { CloseOnMouseLeave waits: the user is working in the popover, or in something opened from
+      inside it. }
+    function HeldOpen: Boolean;
+    { A mouse button went down on ASender / a key went to it. }
+    procedure PressSeen(ASender: TObject);
+    procedure KeySeen(ASender: TObject);
+    { Whether an Escape that a control of AForm had no use for closes this passive popover. }
+    function TakesEscapeFrom(AForm: TCustomForm): Boolean;
+    { Whether a passive popover that came up over this one takes the Escape first. }
+    function LeavesEscape: Boolean;
+    { The hooks of a passive popover: the keys the focused control left, the active form, the
+      application. }
+    procedure AppUnhandledKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+    procedure AppDeactivated(Sender: TObject);
+    procedure SetCloseOnMouseLeave(AValue: Boolean);
     { Start / stop waiting for the press on Target to be over. Dropping it settles nothing. }
     procedure HoldForTargetPress;
     procedure DropTargetPress;
@@ -476,7 +551,7 @@ type
     {$ELSE}
     procedure AppUserInput(Sender: TObject; Msg: Cardinal);
     {$ENDIF}
-    procedure UserInputMessage(AMsg: Cardinal);
+    procedure UserInputMessage(ASender: TObject; AMsg: Cardinal);
     procedure AsyncSettle(Data: PtrInt);
     procedure SetAnimationOptions(AValue: TTyPopoverAnimationOptions);
     procedure SetFlyoutPanel(AValue: TTyPopoverFlyoutPanel);
@@ -577,12 +652,15 @@ type
       that cannot be shown headlessly. }
     function CanDriveAnimation: Boolean; virtual;
     { Bring the popup window to the front and give it the activation: the last step of every
-      Show, also of one that only turns a fade-out round. A popover that is up must have the
-      activation, or no click away would ever reach CloseOnClickOutside. }
+      Show, also of one that only turns a fade-out round, but not of a passive one (#720), whose
+      window gets it when the user clicks into it. A popover that is up must have the
+      activation, or no click away would ever reach CloseOnClickOutside; the passive one watches
+      for them itself. }
     procedure ActivateWindow; virtual;
     { #296. Put the placed window on screen: raise it above a modal form it opens over, then
-      show it. The one step of ShowAt a headless caller cannot take; a test overrides it to
-      take every other step of a real ShowFor with no window on the desktop. }
+      show it, without the activation while PopupPassive (#720). The one step of ShowAt a headless
+      caller cannot take; a test overrides it to take every other step of a real ShowFor with no
+      window on the desktop. }
     procedure ShowPopupWindow; virtual;
     { Whether the pointer is pressed on AControl right now. The popover asks it about Target
       when its window loses the activation: a press there belongs to the Target, not to
@@ -594,10 +672,20 @@ type
       code) while the pointer rests on Target is therefore held too, and dismissed a moment
       later by the settle. Override to exempt more than the Target's rect, or less. }
     function PointerPressedOn(AControl: TControl): Boolean; virtual;
+    { Where the pointer is, on screen. }
+    function PointerPos: TPoint; virtual;
+    { #720. One look at what is watched, AMs milliseconds after the last: the timer's, every 50
+      ms while the popover is passive or CloseOnMouseLeave is on. }
+    procedure WatchTick(AMs: Integer);
+    { #720. The popover is up without the activation: ActivateOnPopup was off, and the user has
+      not clicked into it yet, or went on from it into another one that came up over it. }
+    property PopupPassive: Boolean read FPassive;
     { Whether a mouse button is down. Only the safety net reads it (TargetPressTick). }
     function PointerButtonHeld: Boolean; virtual;
     { Whether the popup window has the activation, i.e. whether a click away would still
-      reach CloseOnClickOutside: it is the form LCL will send the next deactivation to. }
+      reach CloseOnClickOutside: it is the form LCL will send the next deactivation to, and it
+      has not lost the activation to a window LCL does not know, or to another application, of
+      which that form is not told (#720). }
     function WindowActive: Boolean; virtual;
     { The click of the press that was let through is over. Whatever answered it -- a Hide
       (the toggle) or a Show -- has already dropped it and nothing happens here. Otherwise
@@ -759,6 +847,30 @@ type
     { Dismiss on Escape. Kept separate from CloseOnClickOutside so a "must answer" popover can
       still have the keyboard way out that every user expects, without the accidental one. }
     property CloseOnEscape: Boolean read FCloseOnEscape write FCloseOnEscape default True;
+    { #720. Whether the popover takes the focus as it opens. Off, for what appears while the
+      user types or rests the mouse on something: the focus, the caret and the keyboard stay
+      where they are and the form stays the active one, until the user clicks into the popover.
+      That click activates it and goes to the control under the pointer, and from then on it is
+      like any other. Read when the popup goes up, like Placement.
+      Until then the popover never loses an activation, so CloseOnClickOutside closes it on a
+      mouse press anywhere else in the application (one on Target is the Target's, as ever), and
+      when its form is no longer the active one or the user goes to another application.
+      CloseOnEscape closes it on an Escape in its form that the focused control has no use for.
+      And whatever those two say, it closes when its form is moved, resized, minimised, hidden
+      or freed, or the control it is up for is hidden or freed (HideReason phrCode).
+      One that comes up over another popover, for a control in that, leaves that one up when it
+      is clicked into. }
+    property ActivateOnPopup: Boolean read FActivateOnPopup write FActivateOnPopup default True;
+    { #720. Close when the mouse goes away: once the pointer has been over the target or the
+      popover, and then away from both for TyPopoverLeaveDelay. The way across the gap between
+      them counts as neither being left. A popover the pointer never was over stays. The target
+      is the control or the rect it was put up for.
+      It does not close while the user is in it -- has clicked or typed in it, and it has the
+      focus still; a focus the application put there is not the user -- nor while a drop-down,
+      a menu, a dialog or another popover opened from inside it is up. Works with
+      ActivateOnPopup on and off. }
+    property CloseOnMouseLeave: Boolean read FCloseOnMouseLeave write SetCloseOnMouseLeave
+      default False;
     { The variant entry: a `TyPopover.danger` rule in the theme. Resolved for BOTH typeKeys,
       so TyPopoverTitle.danger tints a danger popover's headline. }
     property StyleClass: string read FStyleClass write SetStyleClass;
@@ -808,6 +920,8 @@ type
     property ShowArrow;
     property CloseOnClickOutside;
     property CloseOnEscape;
+    property ActivateOnPopup;
+    property CloseOnMouseLeave;
     property AnimationsEnabled;
     property AnimationOptions;
     property FlyoutPanel;
@@ -829,7 +943,7 @@ procedure TyDropFreeNotificationLink(A, B: TComponent);
 implementation
 
 uses
-  BGRABitmapTypes, BGRACanvas2D,
+  Math, Menus, BGRABitmapTypes, BGRACanvas2D,
   tyControls.PlatformWS,
   tyControls.Popup;        // TyPopupWorkArea (#148)
 
@@ -838,6 +952,8 @@ const
     the safety net runs on it (TTyCustomPopover.TargetPressTick): a click is settled by its
     own button-up message. }
   CTargetPressPollMs = 50;
+  { #720. How often a popover that is watched looks at the pointer and at what it stands at. }
+  CWatchMs = 50;
 
 // ---------------------------------------------------------------------------
 // Pure rules / geometry
@@ -1398,7 +1514,10 @@ end;
 procedure TTyPopoverWindow.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited KeyDown(Key, Shift);
-  if (Key = VK_ESCAPE) and (FOwnerPop <> nil) and FOwnerPop.CloseOnEscape then
+  { #720. Left alone for a newer one over it, the key goes on to the focused control first, and
+    what that has no use for closes the newer one. }
+  if (Key = VK_ESCAPE) and (FOwnerPop <> nil) and FOwnerPop.CloseOnEscape
+     and ((Shift <> []) or not FOwnerPop.LeavesEscape) then
   begin
     Key := 0;
     FOwnerPop.Dismiss(phrEscape);
@@ -1468,6 +1587,7 @@ begin
   FShowArrow := True;
   FCloseOnClickOutside := True;
   FCloseOnEscape := True;
+  FActivateOnPopup := True;
   FAnimationsEnabled := True;
   FAnimationOptions := TTyPopoverAnimationOptions.Create(Self);
   FFlyoutPanel := TTyPopoverFlyoutPanel.Create(Self);
@@ -1487,10 +1607,11 @@ begin
   FOnHide := nil;
   FKeepContent := False;   // #658: whatever takes it down now sends the content home
   if FHiding then FinishHide;
-  Hide;   // drops a press that was waiting too: its input handler and its queued settle
+  Hide;   // drops a press that was waiting too (its queued settle), and all that is hooked
   StopAnimation;
   FreeAndNil(FAnimTimer);
   FreeAndNil(FPressTimer);
+  FreeAndNil(FWatchTimer);
   FreeAndNil(FWin);   // CreateNew(nil): owned by us, not by a form
   FreeAndNil(FAnimationOptions);
   FreeAndNil(FFlyoutPanel);
@@ -2083,6 +2204,7 @@ begin
   Result := PlaceWindow(AAnchorScreen, AWorkArea, APPI);
   FShowing := True;
   SetShownFor(FPendingFor);   // #296: whom it is up for (nil from ShowAt alone)
+  StartWatch(AAnchorScreen);
   NotifyObservers;   // #296
 end;
 
@@ -2174,8 +2296,17 @@ end;
 
 procedure TTyCustomPopover.ShowPopupWindow;
 begin
-  TyRaisePopupWindow(FWin);   // macOS: above a modal dialog it opens in (#104)
-  FWin.Show;
+  if FPassive then
+  begin
+    TyRaisePopupWindow(FWin);   // macOS: above a modal dialog it opens in (#104)
+    TyShowPassive(FWin, True);
+    TySetPopupNoActivate(FWin, False);   // #720: only the show; a click into it activates it
+  end
+  else
+  begin
+    TyRaisePopupWindow(FWin);   // macOS: above a modal dialog it opens in (#104)
+    FWin.Show;
+  end;
 end;
 
 procedure TTyCustomPopover.ShowAt(const AAnchorScreen: TRect);
@@ -2190,10 +2321,11 @@ begin
   if FHiding and TurnBackHide(AAnchorScreen, TyPopupWorkArea(AAnchorScreen), ppi) then
   begin
     SetShownFor(FPendingFor);   // #296
+    StartWatch(AAnchorScreen);
     { It never went away, but its window may have lost the activation before it began to
       fade -- a press on Target does that, and a quick second click on a toggle lands here.
       Up again, it must be a window a click away still reaches. }
-    ActivateWindow;
+    if not FPassive then ActivateWindow;
     Exit;
   end;
   wasShowing := FShowing;
@@ -2203,7 +2335,7 @@ begin
   else if FAnimActive then
     FRestFrame := geo.Frame;     // re-placed mid-animation: it now settles HERE
   ShowPopupWindow;
-  ActivateWindow;
+  if not FPassive then ActivateWindow;
   // A bsNone form can be re-placed by the WM on show (TTyBalloonHint / TTyNotification re-set
   // for the same reason), so assert the rect again once it is up -- the animation's current
   // frame while one runs.
@@ -2243,6 +2375,8 @@ begin
   FShowing := False;   // set FIRST: hiding the window can fire OnDeactivate straight back here
   FHideReason := AReason;
   DropTargetPress;     // whatever hid it has answered a press on Target that was waiting
+  FPassive := False;
+  SyncWatch;           // #720: nothing to watch any more
   NotifyObservers;     // #296: as the dismissal starts, like HideReason
   dur := HideDurationMs;
   if WantsFade and (dur > 0) and CanDriveAnimation
@@ -2300,6 +2434,27 @@ end;
 // Losing the activation: a click away, or a press on Target
 // ---------------------------------------------------------------------------
 procedure TTyCustomPopover.WindowDeactivated;
+var
+  f: TCustomForm;
+begin
+  { #720. A passive popover was not the active one. Where the widgetset cannot show a window
+    without activating it, this is the focus going back to where it was. }
+  if FPassive then Exit;
+  { The user clicked into a popover that came up over this one without taking the focus. That is
+    not going elsewhere; but the next click away will not be told to this window. One that takes
+    the activation as it opens closes this one, as it always did. }
+  f := Screen.ActiveCustomForm;
+  if FShowing and FCloseOnClickOutside and (f <> FWin) and (f is TTyPopoverWindow)
+     and not TTyPopoverWindow(f).FOwnerPop.FActivateOnPopup and IsOwnWindow(f) then
+  begin
+    BeginPassive;
+    SyncWatch;
+  end
+  else
+    WentElsewhere;
+end;
+
+procedure TTyCustomPopover.WentElsewhere;
 begin
   if not FCloseOnClickOutside then Exit;
   { A press on Target is the Target's to answer -- its handler may be this popover's toggle,
@@ -2319,10 +2474,15 @@ begin
   if (AControl = nil) or not AControl.IsVisible then Exit;
   // A graphic control with no parent is nowhere on screen (and ClientToScreen would raise).
   if (AControl.Parent = nil) and not (AControl is TWinControl) then Exit;
-  p := Mouse.CursorPos;
+  p := PointerPos;
   // On the popup itself (a flyout lies over its target): that is no press on the Target.
   if (FWin <> nil) and PtInRect(FWin.BoundsRect, p) then Exit;
   Result := PtInRect(ControlScreenRect(AControl), p);
+end;
+
+function TTyCustomPopover.PointerPos: TPoint;
+begin
+  Result := Mouse.CursorPos;
 end;
 
 function TTyCustomPopover.PointerButtonHeld: Boolean;
@@ -2333,16 +2493,15 @@ end;
 
 function TTyCustomPopover.WindowActive: Boolean;
 begin
-  Result := (FWin <> nil) and (Screen.FocusedForm = FWin);
+  Result := (FWin <> nil) and (Screen.FocusedForm = FWin) and FWin.Active;
 end;
 
 procedure TTyCustomPopover.HoldForTargetPress;
 begin
-  { May be waiting already (the window came back and left again): the wait starts over, and
-    LCL keeps one copy of a handler however often it is added. }
+  // May be waiting already (the window came back and left again): the wait starts over.
   FPressUpSeen := False;
   FTargetPress := True;
-  Application.AddOnUserInputHandler(@AppUserInput);
+  SyncWatch;
   if FPressTimer = nil then
   begin
     FPressTimer := TTimer.Create(nil);   // freed in Destroy
@@ -2357,38 +2516,43 @@ begin
   if not FTargetPress then Exit;
   FTargetPress := False;
   if FPressTimer <> nil then FPressTimer.Enabled := False;
-  if Application <> nil then
-  begin
-    Application.RemoveOnUserInputHandler(@AppUserInput);
-    if FSettleQueued then Application.RemoveAsyncCalls(Self);
-  end;
+  SyncWatch;
+  if FSettleQueued and (Application <> nil) then Application.RemoveAsyncCalls(Self);
   FSettleQueued := False;
 end;
 
 {$IF LCL_FULLVERSION >= 4990000}
 procedure TTyCustomPopover.AppUserInput(Sender: TObject; var Msg: TLMessage);
 begin
-  UserInputMessage(Msg.Msg);
+  UserInputMessage(Sender, Msg.Msg);
 end;
 {$ELSE}
 procedure TTyCustomPopover.AppUserInput(Sender: TObject; Msg: Cardinal);
 begin
-  UserInputMessage(Msg);
+  UserInputMessage(Sender, Msg);
 end;
 {$ENDIF}
 
-procedure TTyCustomPopover.UserInputMessage(AMsg: Cardinal);
+procedure TTyCustomPopover.UserInputMessage(ASender: TObject; AMsg: Cardinal);
 begin
-  if not FTargetPress then Exit;
   { Any button, on any control: the widgetset names the windowed control that got the
     message, which is not the Target when that is a graphic control. }
   case AMsg of
     LM_LBUTTONUP, LM_RBUTTONUP, LM_MBUTTONUP, LM_XBUTTONUP:
+      if FTargetPress then
       begin
         // The click fires while the control handles this message: settle behind it.
         FSettleQueued := True;
         Application.QueueAsyncCall(@AsyncSettle, 0);
       end;
+    LM_LBUTTONDOWN, LM_LBUTTONDBLCLK, LM_LBUTTONTRIPLECLK, LM_LBUTTONQUADCLK,
+    LM_RBUTTONDOWN, LM_RBUTTONDBLCLK, LM_RBUTTONTRIPLECLK, LM_RBUTTONQUADCLK,
+    LM_MBUTTONDOWN, LM_MBUTTONDBLCLK, LM_MBUTTONTRIPLECLK, LM_MBUTTONQUADCLK,
+    LM_XBUTTONDOWN, LM_XBUTTONDBLCLK, LM_XBUTTONTRIPLECLK, LM_XBUTTONQUADCLK,
+    LM_NCLBUTTONDOWN:
+      PressSeen(ASender);
+    LM_KEYDOWN, LM_SYSKEYDOWN, CN_KEYDOWN, CN_SYSKEYDOWN:
+      KeySeen(ASender);
   end;
 end;
 
@@ -2427,6 +2591,348 @@ begin
     TargetPressTick
   else
     FPressTimer.Enabled := False;
+end;
+
+// ---------------------------------------------------------------------------
+// #720: up without the focus, and closing when the mouse goes away
+// ---------------------------------------------------------------------------
+function TTyCustomPopover.AnchorControl: TControl;
+begin
+  Result := FShownFor;
+  if Result = nil then Result := FTarget;
+end;
+
+{ The form AForm was opened from: for a popover the one it was put up over, otherwise the
+  parent a drop-down or a menu is given, or the form of the control that owns it. nil: none. }
+function OpenerOf(AForm: TCustomForm): TCustomForm;
+var
+  c: TControl;
+begin
+  if AForm is TTyPopoverWindow then
+  begin
+    Result := TTyPopoverWindow(AForm).FOwnerPop.FHostForm;
+    if Screen.CustomFormIndex(Result) < 0 then Result := nil;
+    Exit;
+  end;
+  c := nil;
+  if AForm.PopupParent <> nil then
+    c := AForm.PopupParent
+  else if AForm.Owner is TControl then
+    c := TControl(AForm.Owner);
+  Result := nil;
+  if c <> nil then Result := GetParentForm(c);
+end;
+
+function TTyCustomPopover.IsOwnWindow(AForm: TCustomForm): Boolean;
+var
+  i: Integer;
+begin
+  for i := 1 to 32 do   // bounded: nothing forbids two forms to name each other
+  begin
+    if (AForm = nil) or (FWin = nil) then Exit(False);
+    if AForm = FWin then Exit(True);
+    AForm := OpenerOf(AForm);
+  end;
+  Result := False;
+end;
+
+function TTyCustomPopover.FocusInOpened: Boolean;
+begin
+  Result := (Screen.ActiveCustomForm <> FWin) and IsOwnWindow(Screen.ActiveCustomForm);
+end;
+
+{ Whether AForm is on screen and not minimised, as the system has it: minimising the application
+  hides a main form that shares its taskbar button, and the form still says it is visible. }
+function FormOnScreen(AForm: TCustomForm): Boolean;
+begin
+  Result := AForm.HandleAllocated and IsWindowVisible(AForm.Handle)
+    and not IsIconic(AForm.Handle);
+end;
+
+procedure TTyCustomPopover.StartWatch(const AAnchorScreen: TRect);
+var
+  inIt: Boolean;
+  f: TCustomForm;
+begin
+  { A Show of a popover that is up, or fading out, with the user in it leaves the focus there.
+    One that is only going up may still be on record as the form that had it last. }
+  inIt := (FWin <> nil) and FWin.Visible and WindowActive;
+  FUserInside := FUserInside and inIt;
+  FModalLevel := Application.ModalLevel;
+  f := nil;
+  if AnchorControl <> nil then f := GetParentForm(AnchorControl);
+  if f = nil then f := Screen.ActiveCustomForm;
+  if not IsOwnWindow(f) then FHostForm := f;   // shown again from inside: over the same as before
+  FPassive := False;
+  if not FActivateOnPopup and not inIt then BeginPassive;
+  FAnchorRect := AAnchorScreen;
+  FOutsideMs := 0;
+  FPointerSeen := PointerOver;   // it may be gone again by the first tick
+  SyncWatch;
+end;
+
+procedure TTyCustomPopover.BeginPassive;
+begin
+  FPassive := True;
+  FActiveSeen := False;
+  FActiveForm := Screen.ActiveCustomForm;
+  FHostShown := False;
+  FAnchorShown := False;
+  AnchorGone;   // notes where they are
+end;
+
+procedure TTyCustomPopover.SyncWatch;
+var
+  watch, hold: Boolean;
+begin
+  hold := FShowing and FPassive;
+  watch := hold or (FShowing and FCloseOnMouseLeave);
+  if watch and (FWatchTimer = nil) then
+  begin
+    FWatchTimer := TTimer.Create(nil);   // freed in Destroy
+    FWatchTimer.Enabled := False;
+    FWatchTimer.Interval := CWatchMs;
+    FWatchTimer.OnTimer := @WatchTimerTick;
+  end;
+  if FWatchTimer <> nil then FWatchTimer.Enabled := watch;
+  if (Application = nil) or (Screen = nil) then Exit;
+  { Only on a change: LCL moves a handler that is added again to the other end of its list, and
+    this may be running from inside one of these lists. }
+  watch := watch or FTargetPress;
+  if watch <> FInputHooked then
+  begin
+    FInputHooked := watch;
+    if watch then Application.AddOnUserInputHandler(@AppUserInput)
+    else Application.RemoveOnUserInputHandler(@AppUserInput);
+  end;
+  if hold <> FPassiveHooked then
+  begin
+    FPassiveHooked := hold;
+    if hold then
+    begin
+      // False = asked first: of several popovers the one that came up last goes first.
+      Application.AddOnKeyDownHandler(@AppUnhandledKeyDown, False);
+      Application.AddOnDeactivateHandler(@AppDeactivated);
+      Screen.AddHandlerActiveFormChanged(@ActiveFormChanged);
+    end
+    else
+    begin
+      Application.RemoveOnKeyDownHandler(@AppUnhandledKeyDown);
+      Application.RemoveOnDeactivateHandler(@AppDeactivated);
+      Screen.RemoveHandlerActiveFormChanged(@ActiveFormChanged);
+    end;
+  end;
+end;
+
+procedure TTyCustomPopover.SetCloseOnMouseLeave(AValue: Boolean);
+begin
+  if FCloseOnMouseLeave = AValue then Exit;
+  FCloseOnMouseLeave := AValue;
+  SyncWatch;   // one that is up is watched from now on, or no more
+end;
+
+procedure TTyCustomPopover.EndPassive;
+begin
+  FPassive := False;
+  SyncWatch;
+end;
+
+procedure TTyCustomPopover.PressSeen(ASender: TObject);
+var
+  f: TCustomForm;
+begin
+  if not FShowing then Exit;
+  f := nil;
+  if ASender is TControl then f := GetParentForm(TControl(ASender));
+  if not IsOwnWindow(f) then
+  begin
+    if FPassive then WentElsewhere;   // otherwise the window's deactivation says so
+    Exit;
+  end;
+  if f <> FWin then Exit;   // in something opened from inside
+  FUserInside := True;
+  if not FPassive then Exit;
+  EndPassive;
+  // The system activates a window that is clicked, before it sends the press on.
+  if not WindowActive then ActivateWindow;
+end;
+
+procedure TTyCustomPopover.KeySeen(ASender: TObject);
+begin
+  if not FShowing or (FUserInside and not FPassive) then Exit;
+  if not (ASender is TControl) or (GetParentForm(TControl(ASender)) <> FWin) then Exit;
+  // A key that comes here: the focus is in the popover already, put there by the application.
+  FUserInside := True;
+  if FPassive then EndPassive;
+end;
+
+function TTyCustomPopover.TakesEscapeFrom(AForm: TCustomForm): Boolean;
+begin
+  { Not from a dialog that came up since: that is no form the popover was put up over, or beside,
+    even where it is the active one now. }
+  Result := FShowing and FPassive and FCloseOnEscape and (AForm <> nil)
+    and (Application.ModalLevel <= FModalLevel)
+    and ((AForm = FHostForm) or (AForm = FActiveForm) or IsOwnWindow(AForm));
+end;
+
+function TTyCustomPopover.LeavesEscape: Boolean;
+var
+  i: Integer;
+  f: TCustomForm;
+begin
+  for i := 0 to Screen.CustomFormCount - 1 do
+  begin
+    f := Screen.CustomForms[i];
+    if (f <> FWin) and (f is TTyPopoverWindow) and IsOwnWindow(f)
+       and TTyPopoverWindow(f).FOwnerPop.TakesEscapeFrom(FWin) then Exit(True);
+  end;
+  Result := False;
+end;
+
+procedure TTyCustomPopover.AppUnhandledKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+var
+  k: Word;
+begin
+  { The focused control had the key first and had no use for it: TTySplitView closes its overlay
+    pane the same way. One pressed in the popover itself is its window's (KeyDown). }
+  if (Key <> VK_ESCAPE) or (Shift <> []) or not (Sender is TControl) then Exit;
+  if not TakesEscapeFrom(GetParentForm(TControl(Sender))) then Exit;
+  { The key is used up. LCL has it down as one to answer when it is let go, with the form's
+    Cancel button; told now that it is up, for no control, it forgets it. }
+  k := Key;
+  Application.ControlKeyUp(nil, k, Shift);
+  Key := 0;
+  Dismiss(phrEscape);
+end;
+
+procedure TTyCustomPopover.ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+begin
+  if not (FShowing and FPassive) or (Form = nil) or IsOwnWindow(Form) then Exit;
+  { No form was active yet, or the one that was is gone (neither is in the list); or it has
+    closed and handed on, as a drop-down does whose pick put the popover up; or it is the
+    popover's own form that comes to the front. }
+  if (Screen.CustomFormIndex(FActiveForm) < 0) or not FActiveForm.Visible
+     or (Form = FHostForm) then
+    FActiveForm := Form;
+  if Form <> FActiveForm then WentElsewhere;
+end;
+
+procedure TTyCustomPopover.AppDeactivated(Sender: TObject);
+begin
+  if FShowing and FPassive and not FocusInOpened then WentElsewhere;
+end;
+
+function TTyCustomPopover.AnchorGone: Boolean;
+var
+  pop: TTyCustomPopover;
+  c: TControl;
+  up, coming: Boolean;
+begin
+  if FHostForm <> nil then
+  begin
+    if Screen.CustomFormIndex(FHostForm) < 0 then Exit(True);
+    coming := False;
+    if FHostForm is TTyPopoverWindow then
+    begin
+      pop := TTyPopoverWindow(FHostForm).FOwnerPop;
+      if not pop.FShowing then Exit(True);
+      coming := pop.FAnimActive;   // still moving in: its place counts once it is there
+    end;
+    up := FormOnScreen(FHostForm);
+    if FHostShown and not (up and EqualRect(FHostForm.BoundsRect, FHostBounds)) then
+      Exit(True);
+    FHostShown := up and not coming;
+    FHostBounds := FHostForm.BoundsRect;
+  end;
+  c := AnchorControl;
+  if c <> nil then
+  begin
+    up := c.IsVisible;
+    if FAnchorShown and not up then Exit(True);
+    FAnchorShown := up;
+  end;
+  Result := False;
+end;
+
+{ Whether P is in the gap A and B face each other across, one above the other or side by side.
+  Where there is no gap that way the rect comes out inverted, and holds no point. }
+function InGap(const A, B: TRect; const P: TPoint): Boolean;
+begin
+  Result := PtInRect(Rect(Max(A.Left, B.Left), Min(A.Bottom, B.Bottom),
+                          Min(A.Right, B.Right), Max(A.Top, B.Top)), P)
+         or PtInRect(Rect(Min(A.Right, B.Right), Max(A.Top, B.Top),
+                          Max(A.Left, B.Left), Min(A.Bottom, B.Bottom)), P);
+end;
+
+function TTyCustomPopover.PointerOver: Boolean;
+var
+  p: TPoint;
+  r: TRect;
+begin
+  p := PointerPos;
+  r := FWin.BoundsRect;
+  Result := PtInRect(r, p) or PtInRect(FAnchorRect, p) or InGap(FAnchorRect, r, p);
+end;
+
+function TTyCustomPopover.HeldOpen: Boolean;
+var
+  i: Integer;
+  f: TCustomForm;
+begin
+  if FUserInside and WindowActive then Exit(True);
+  // A context menu does not say what window it was opened from. There is one at a time.
+  if (ActivePopupMenu <> nil) or (Application.ModalLevel > FModalLevel) then Exit(True);
+  for i := 0 to Screen.CustomFormCount - 1 do
+  begin
+    f := Screen.CustomForms[i];
+    if (f <> FWin) and f.Visible and IsOwnWindow(f) then Exit(True);
+  end;
+  Result := False;
+end;
+
+procedure TTyCustomPopover.WatchTick(AMs: Integer);
+var
+  isActive: Boolean;
+begin
+  if not FShowing then Exit;
+  if FPassive then
+  begin
+    if AnchorGone then
+    begin
+      Hide;
+      Exit;
+    end;
+    // A dialog of the system takes the activation too, and there is no form to tell of it.
+    if FCloseOnClickOutside and (Application.ModalLevel > FModalLevel) and not FocusInOpened then
+    begin
+      Dismiss(phrClickOutside);
+      Exit;
+    end;
+    { The application put the focus into it, or the widgetset did not leave the focus where it
+      was. Two looks running: some widgetsets take the activation back only a moment later. }
+    isActive := WindowActive;
+    if isActive and FActiveSeen then EndPassive;
+    FActiveSeen := isActive;
+  end;
+  if not FCloseOnMouseLeave then Exit;
+  if PointerOver then
+  begin
+    FPointerSeen := True;
+    FOutsideMs := 0;
+  end
+  else if HeldOpen then
+    FOutsideMs := 0
+  else if FPointerSeen then
+  begin
+    Inc(FOutsideMs, AMs);
+    if FOutsideMs >= TyPopoverLeaveDelay then Dismiss(phrMouseLeave);
+  end;
+end;
+
+procedure TTyCustomPopover.WatchTimerTick(Sender: TObject);
+begin
+  WatchTick(FWatchTimer.Interval);
 end;
 
 // ---------------------------------------------------------------------------
@@ -2843,9 +3349,12 @@ begin
 end;
 
 procedure TTyCustomPopover.Notification(AComponent: TComponent; Operation: TOperation);
+var
+  anchorFreed: Boolean;
 begin
   inherited Notification(AComponent, Operation);
   if Operation <> opRemove then Exit;
+  anchorFreed := FShowing and FPassive and (AComponent = AnchorControl);   // #720
   if FObservers <> nil then FObservers.Remove(AComponent);   // #296: an observer going away
   if AComponent = FShownFor then FShownFor := nil;
   { #381: the borrowed content's own parent, freed while the popup has the content. It is let
@@ -2868,6 +3377,7 @@ begin
     FOrigParent := nil;   // #381: nothing goes back to it now
     Hide;
   end;
+  if anchorFreed then Hide;
 end;
 
 end.

@@ -12,7 +12,7 @@
 
 凡是**规则**的部分——弹窗落在哪、往哪边翻、框里装什么——都是接受纯整数的自由函数,所以整套几何**无窗口、无屏幕**即可验证。只有「把窗口真正立起来」需要真机;**观感必须在真机上核对**。
 
-除了气泡,它还能淡入淡出、移入(§9),单个实例可以用 `StyleOverride` 改外观(§10),也可以换成贴在目标控件某条边上的 Flyout 面板(§11)。从 DevExpress 的 `TdxCalloutPopup` 迁过来,看 §12 的对照表。要让弹出它的那个按钮再点一下就把它关掉,看 §13。同一个弹窗反复打开、内容里控件又多,看 §14 的 `KeepContent` 和 `Prepare`。
+除了气泡,它还能淡入淡出、移入(§9),单个实例可以用 `StyleOverride` 改外观(§10),也可以换成贴在目标控件某条边上的 Flyout 面板(§11)。从 DevExpress 的 `TdxCalloutPopup` 迁过来,看 §12 的对照表。要让弹出它的那个按钮再点一下就把它关掉,看 §13。同一个弹窗反复打开、内容里控件又多,看 §14 的 `KeepContent` 和 `Prepare`。打字时、鼠标停住时弹出来的东西不该抢走焦点,看 §15 的 `ActivateOnPopup` 和 `CloseOnMouseLeave`。
 
 ---
 
@@ -50,6 +50,8 @@ uses tyControls.Popover;
 | `ShowArrow` | `Boolean` | `True` | 画出指向 `Target` 的箭头。关掉 = 一张普通浮动卡片,**照样**按同一套规则定位与翻转,只是没有箭头条(**也不占那条厚度**)。 |
 | `CloseOnClickOutside` | `Boolean` | `True` | 点击别处(即弹窗窗口失活)时关闭。默认开——flyout 本该如此。**关掉它**用于「内容必须被回答」的弹窗:此时它只能靠 `Hide` 或 Escape 消失。按在 `Target` 上不算点击别处,见 §13。 |
 | `CloseOnEscape` | `Boolean` | `True` | 按 Escape 关闭。**刻意与 `CloseOnClickOutside` 分开**:这样「必须回答」的弹窗仍然保留每个用户都期待的键盘退路,而不会有误触退路。 |
+| `ActivateOnPopup` | `Boolean` | `True` | 弹出时要不要拿走焦点。关掉后,焦点、光标、键盘都留在原处,窗体标题栏也不变灰;用户点进弹窗,焦点才过去,之后它和普通弹窗一样。弹出时读取,和 `Placement` 一样。见 §15。 |
+| `CloseOnMouseLeave` | `Boolean` | `False` | 鼠标离开就收起:指针到过目标或弹窗之后,同时离开两者 0.3 秒(`TyPopoverLeaveDelay`)就关。开不开 `ActivateOnPopup` 都能用。见 §15。 |
 | `AnimationsEnabled` | `Boolean` | `True` | 动画总开关,和 `TTyToggleSwitch` 等控件同名同义。关掉后弹出、收起都是立即的,和加动画之前一模一样。动画进行中关掉,当场播完。控制器的 `AnimationMode` 管所有控件,默认跟随系统设置。见 §9。 |
 | `AnimationOptions` | `TTyPopoverAnimationOptions` | 见 §9 | 淡入淡出、移入,以及显示 / 隐藏各用多少毫秒。成员和 DevExpress 的同名。 |
 | `FlyoutPanel` | `TTyPopoverFlyoutPanel` | `Active=False`、`Align=fpaTop` | 打开后不再是气泡,而是贴着目标控件某条边的面板。见 §11。 |
@@ -65,7 +67,7 @@ uses tyControls.Popover;
 |------|------|------|
 | `Showing` | `Boolean`(只读) | 弹窗当前是否立着。调用 `Hide` 的那一刻就变成 `False`,哪怕窗口还在淡出。 |
 | `Animating` | `Boolean`(只读) | 显示或隐藏动画正在播。 |
-| `HideReason` | `TTyPopoverHideReason`(只读) | 弹窗上一次是怎么收起的:`phrCode`(程序调了 `Hide`,或者 `Content` 在弹窗立着时被销毁、被换掉)、`phrClickOutside`(点击别处)、`phrEscape`(按了 Escape)。收起一开始就记下,所以 `Showing` 变成 `False` 时就能读;在 `OnHide` 里读到的是这一次的原因,有淡出也一样。一直保留到下一次弹出;还没收起过时是 `phrCode`。 |
+| `HideReason` | `TTyPopoverHideReason`(只读) | 弹窗上一次是怎么收起的:`phrCode`(程序调了 `Hide`,或者 `Content` 在弹窗立着时被销毁、被换掉)、`phrClickOutside`(点击别处)、`phrEscape`(按了 Escape)、`phrMouseLeave`(鼠标离开,§15)。收起一开始就记下,所以 `Showing` 变成 `False` 时就能读;在 `OnHide` 里读到的是这一次的原因,有淡出也一样。一直保留到下一次弹出;还没收起过时是 `phrCode`。 |
 
 ---
 
@@ -482,8 +484,9 @@ if Pop.Showing then Pop.Hide else Pop.Show;
 |------|------|
 | `PointerPressedOn(AControl: TControl): Boolean` | 指针此刻是不是按在 `AControl` 上。弹窗窗口失活时拿 `Target` 来问。覆盖它,可以把更多地方算作「不是点击别处」(比如一组按钮),也可以收窄。 |
 | `PointerButtonHeld: Boolean` | 有没有鼠标键按着。只有兜底的计时器用。 |
-| `ActivateWindow` | 把弹窗窗口提到最前并让它拿到焦点。每次 `Show` 的最后一步,包括只是把淡出掉头的那一次。 |
-| `WindowActive: Boolean` | 弹窗窗口是不是当前有焦点的窗体(`Screen.FocusedForm`)。结算时用它判断弹窗之后还能不能被「点击别处」关掉。 |
+| `ActivateWindow` | 把弹窗窗口提到最前并让它拿到焦点。每次 `Show` 的最后一步,包括只是把淡出掉头的那一次。`ActivateOnPopup` 关着时,`Show` 不调它,用户点进弹窗时才调。 |
+| `PointerPos: TPoint` | 指针在屏幕上的位置。`PointerPressedOn` 和 `CloseOnMouseLeave` 都问它。 |
+| `WindowActive: Boolean` | 弹窗窗口是不是当前有焦点的窗体(`Screen.FocusedForm`),并且没有被 LCL 不认识的窗口或别的程序拿走激活(窗体的 `Active`)。结算时用它判断弹窗之后还能不能被「点击别处」关掉。 |
 
 ---
 
@@ -544,3 +547,63 @@ end;
 ### 运行时保存窗体
 
 LCL 保存窗体时只写窗体上的控件。用 `WriteComponent` 之类的办法在运行时把整个窗体写进流,留在弹窗里的内容**不会写进去**。保存前先 `KeepContent := False`,存完再打开。设计期不受影响:设计器里弹窗从不搬走内容。
+
+---
+
+## 15. 不抢焦点的弹窗:`ActivateOnPopup` 与 `CloseOnMouseLeave`
+
+`TTyPopover` 默认一弹出就拿走焦点。对「点按钮弹出一块面板」这没问题;可要是边打字边出现(参数提示、拼写建议),或者鼠标停在某处就出现(名片、预览),编辑框里的光标会停住,下一个按键也进了弹窗。这两种场合把 `ActivateOnPopup` 关掉:
+
+```pascal
+// 打字时在光标旁边弹出参数提示
+PopTip.ActivateOnPopup := False;    // 也可以直接在对象检查器里设
+PopTip.Target := Editor;
+PopTip.ShowAt(CaretRectOnScreen);   // 焦点还在 Editor,接着打字就行
+
+// 鼠标停在头像上弹出名片,移开就收
+PopCard.ActivateOnPopup := False;
+PopCard.CloseOnMouseLeave := True;
+PopCard.ShowFor(AvatarImage);
+```
+
+- 弹出时焦点、光标、键盘都不动,窗体的标题栏也不变灰,`OnDeactivate`、`OnExit` 都不触发。
+- 用户点进弹窗,弹窗才被激活,焦点落在点中的控件上。从这一下起它就是普通弹窗:失去焦点收起(`CloseOnClickOutside`),Escape 收起(`CloseOnEscape`)。
+- 程序自己把焦点放进去也一样(比如在 `OnShow` 里、或者按了某个快捷键之后,对内容里的控件调 `SetFocus`):弹窗有了焦点,就当普通弹窗处理。
+- 弹窗开着、用户正在里面时又调了 `Show`,焦点留在弹窗里。
+
+### 没有焦点的时候,怎么收起
+
+没拿过焦点,也就不会「失去焦点」,所以这段时间里弹窗自己盯着:
+
+| 发生了什么 | 归谁管 | `HideReason` |
+|------|------|------|
+| 在程序里别的地方按下鼠标(任何键、任何窗体;系统画的标题栏上只有左键算,LCL 不报告别的键) | `CloseOnClickOutside` | `phrClickOutside` |
+| 程序里别的窗体成了活动窗体、弹出了对话框,或者用户切到了别的程序 | `CloseOnClickOutside` | `phrClickOutside` |
+| 在所在窗体里按了 Escape,而有焦点的控件没用上它 | `CloseOnEscape` | `phrEscape` |
+| 所在窗体被移动、改大小、最小化、隐藏或释放 | 总是收起 | `phrCode` |
+| 目标控件被隐藏(连同它所在的页)或释放 | 总是收起 | `phrCode` |
+
+- **按在 `Target` 上**和 §13 说的一样,不算点击别处:留给 `Target` 的处理函数,开关的写法照用。处理函数什么都没做,点击结束后收起。
+- **Escape 先归有焦点的控件。** 比如组合框的建议列表开着,第一下 Escape 关的是列表,第二下才轮到弹窗。弹窗用掉的这一下不会再去按窗体的「取消」按钮。同时开着几个弹窗,一次只关最后弹出的那个;焦点在一个弹窗里、上面又弹出一个没有焦点的(输入框旁边的提示),也是先关上面那个。
+  - 窗体开着 `KeyPreview`、自己在 `OnKeyDown` 里处理 Escape 的,窗体先拿到这个键,弹窗轮不到。
+  - 在别的窗体里按的 Escape 不归它。比如 `CloseOnClickOutside` 关着,弹窗还在、又打开了对话框,这时的 Escape 是对话框的。
+- **用 Tab 走开不算点击别处。** 焦点换到窗体上另一个控件,弹窗还开着。要跟着收,在控件的 `OnExit` 里调 `Hide`。
+- 「所在窗体」是 `ShowFor` / `Show` 传的那个控件的窗体;用 `ShowAt` 弹在矩形旁边时是 `Target` 的窗体,没有 `Target` 就是弹出时的活动窗体。窗体的位置、目标还在不在,每 50 ms 看一次。
+- 目标在窗体里换了位置(滚动、重新布局)不算,弹窗留在原处。要它跟着走,再调一次 `Show`。
+- **弹窗上再弹一个弹窗。** 前一个里的控件上又弹出一个 `ActivateOnPopup` 关着的,点进后一个,两个都留着,不管前一个有没有拿过焦点;再点前一个,后一个收起;点别处,两个都收。前一个收起时,没拿过焦点的后一个跟着收。
+  - 靠「弹在哪个窗体上」认出后一个属于前一个。后一个用 `ShowAt` 弹出又没设 `Target` 时,只有焦点在前一个里才认得出来;否则点后一个,前一个会收起。设上 `Target` 就没有这个问题。
+  - 后一个的 `ActivateOnPopup` 开着时和以前一样:它一弹出就拿走焦点,拿过焦点的前一个按失去焦点收起。
+
+### 鼠标离开就收起
+
+`CloseOnMouseLeave` 开着时,指针**到过**目标或弹窗、之后同时离开两者满 0.3 秒,弹窗就收起,`HideReason = phrMouseLeave`。
+
+- 「目标」是这次弹在谁旁边:`ShowFor` 的控件,或者 `ShowAt` 的矩形。
+- 目标和弹窗之间的那条缝不算离开,慢慢移过去、停在中间都不会关。
+- 指针从没到过,就不会因此收起:弹在光标旁边、鼠标在别处,弹窗照样留着。再次 `Show` 重新计:指针要再到过一次。
+- **用户在弹窗里时不收。** 用户在里面点过、按过键,而且焦点还在里面,鼠标去哪儿都行。弹窗一出现就有的焦点(`ActivateOnPopup` 开着)、程序放进去的焦点,都不算用户在里面。
+- 从弹窗里打开的下拉列表、菜单、对话框、另一个弹窗还开着时也不收。它关掉之后重新计 0.3 秒。这说的只是鼠标:列表弹出时拿走了弹窗的焦点,`CloseOnClickOutside` 开着的话弹窗照旧按失去焦点收起。
+
+### 平台
+
+Windows 上窗口从头到尾不激活,一瞬间也不会。别的平台上 LCL 显示窗口就会激活它,弹窗显示后马上把焦点还给原来的控件;还不回去的话,弹窗照样弹出,并当作普通弹窗处理。Windows 以外的平台还没有实际跑过。

@@ -8876,6 +8876,8 @@ type
     property ShowArrow;
     property CloseOnClickOutside;
     property CloseOnEscape;
+    property ActivateOnPopup;
+    property CloseOnMouseLeave;
     property AnimationsEnabled;
     property AnimationOptions;
     property FlyoutPanel;

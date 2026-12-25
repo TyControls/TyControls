@@ -237,8 +237,10 @@ procedure TySetPopupNoActivate(AForm: TCustomForm; ANoActivate: Boolean);
 { #178: show AForm -- a balloon hint, a toast -- without taking the keyboard focus. It is shown
   passive where the platform can (WS_EX_NOACTIVATE), and where the show took the focus anyway the
   form and the control that had it get it back, so typing goes on where it was. ABringToFront
-  raises it first. On Win32 the window is never activated, not even for a moment (#615), and
-  comes to the front of the z-order only with ABringToFront; elsewhere showing it raises it. }
+  raises it first. On Win32 the window is never activated, not even for a moment (#615), also
+  with a control in it that can take the focus (#720), and comes to the front of the z-order
+  only with ABringToFront; elsewhere showing it raises it. A click on it does not activate it on
+  Win32 either, until TySetPopupNoActivate(AForm, False); elsewhere it does. }
 procedure TyShowPassive(AForm: TCustomForm; ABringToFront: Boolean = False);
 { #628: show AForm, a popup that must not take the activation -- the suggestion list an editable
   combo box opens while the user types -- as Show shows it, scaled to its monitor's DPI and at the
@@ -1601,10 +1603,11 @@ begin
     BringToFront, and the application window it may make visible, which passes the focus on. The
     form that was active is deactivated meanwhile, and an open popover takes that for a click
     away. So do what Show does without any of them: its scaling to the monitor's DPI, the windows
-    put on screen passive first, then the LCL's show of a window that is visible already. }
+    put on screen passive first, then the LCL's show of a window that is visible already --
+    without its moving the focus to a control in it, a popover's (#720). }
   ScaleAsShowDoes(AForm);
   TyWin32ShowNoActivate(AForm, ABringToFront);
-  AForm.Visible := True;
+  TyWin32SetVisibleNoFocus(AForm);
   if ABringToFront then Screen.MoveFormToZFront(AForm);   // the LCL's z-order, as BringToFront
   {$ELSE}
   AForm.Show;

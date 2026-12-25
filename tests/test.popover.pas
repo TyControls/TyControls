@@ -7,6 +7,9 @@ interface
 uses
   Classes, SysUtils, Types, Graphics, Forms, Controls, LCLType, LCLVersion, LMessages, fpcunit,
   testregistry,
+  {$IFDEF LCLWin32}
+  StdCtrls, ExtCtrls, tyControls.Edit,   // #720: a form with the focus in it, and a Cancel button
+  {$ENDIF}
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Popover,
   tyControls.Popup,    // TyPopupWorkArea: the work area ShowAt places in
@@ -190,11 +193,151 @@ type
     procedure TestPointerIsOnAControlByItsScreenRect;
   end;
 
+  { #720. A popover that opens without taking the focus (ActivateOnPopup off), and one that
+    closes when the mouse goes away (CloseOnMouseLeave). Headless, as the dismissal tests are:
+    the pointer, the buttons and whether the window has the activation are answered by the test,
+    and the messages are announced the way the widgetsets announce them. }
+  TTyPopoverPassiveTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FPanel: TWinControl;    // the content
+    FInside: TWinControl;   // a control in it
+    FButton: TWinControl;   // the popover's Target
+    FOther: TWinControl;    // somewhere else on the form
+    FPop: TTyPopover;       // a TPopAccess
+    FHidden: Integer;
+    FReasonInOnHide: TTyPopoverHideReason;
+    procedure HandleHide(Sender: TObject);
+    { Up at CAnchor, headless; the pointer at AX, AY. }
+    procedure ShowIt(AX, AY: Integer);
+    procedure MoveTo(AX, AY: Integer);
+    { The pointer stays where it is for AMs milliseconds. }
+    procedure Wait(AMs: Integer);
+    { What reaches the application's key handlers: AKey, which no control used. }
+    function SendKey(AKey: Word; AShift: TShiftState = []): Word;
+    procedure CheckLeaving(const AMsg: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestDefaultsAndStreaming;
+    procedure TestOnlyAnActivatedShowTakesTheActivation;
+    procedure TestTurnedBackFromAFadeItStaysPassive;
+    procedure TestLosingAnActivationItNeverHadDoesNotCloseIt;
+    procedure TestAPressAnywhereElseClosesIt;
+    procedure TestAnActivatedPopoverIsNotClosedByThePressItself;
+    procedure TestCloseOnClickOutsideOffAPressElsewhereLeavesIt;
+    procedure TestAClickIntoItMakesItAnOrdinaryPopover;
+    procedure TestAKeyInItMakesItAnOrdinaryPopover;
+    procedure TestFocusedByTheApplicationItBecomesAnOrdinaryPopover;
+    procedure TestAPressOnTheTargetIsTheTargets;
+    procedure TestAPressOnTheTargetThatDoesNothingClosesItAfterTheClick;
+    procedure TestAPressOnTheToolButtonThatDroppedIt;
+    procedure TestAnEscapeNobodyUsedClosesIt;
+    procedure TestAnEscapeInAnotherFormIsNotIts;
+    procedure TestTheLastOneUpTakesTheEscape;
+    procedure TestTheWindowsOwnEscapeAsksOnlyForOnesOverIt;
+    procedure TestAPressInAnotherOneOpenedFromInside;
+    procedure TestShownAgainWithTheUserInItItKeepsTheFocus;
+    procedure TestTheApplicationGoingAwayClosesIt;
+    procedure TestADialogOfTheSystemClosesIt;
+    procedure TestTheTargetFreedClosesIt;
+    procedure TestHiddenItListensToNothing;
+    procedure TestLeavingTheTargetClosesIt;
+    procedure TestLeavingThePopoverClosesIt;
+    procedure TestTheGapBetweenThemIsNotOutside;
+    procedure TestThePointerThatWasNeverThereDoesNotCloseIt;
+    procedure TestBackInTimeItStays;
+    procedure TestLeavingWorksForAnActivatedPopover;
+    procedure TestLeavingAFlyoutAndAPopoverAtTheSide;
+    procedure TestWithTheUserInItLeavingDoesNotCloseIt;
+    procedure TestTheApplicationsFocusIsNotTheUser;
+    procedure TestWithAMenuOrADialogUpLeavingDoesNotCloseIt;
+    procedure TestShownAgainThePointerHasToComeAgain;
+    procedure TestLeavingOffAndOnWhileUp;
+    procedure TestTheTimerWatchesThePointer;
+  end;
+
+{$IFDEF LCLWin32}
+  { #720 with real windows, as TPassiveActivation615Test has them: a window that never takes the
+    activation, a click that gives it one, and what a popover without it stands at going away.
+    All of it off any screen, and nothing here asks for the foreground but the modal dialog: the
+    form is made the active window of this thread, which is what is activated and deactivated.
+    Another process that takes the foreground meanwhile takes the activation from this one, and
+    one that gives it up may hand it to a window of this one that the test did not mean. Such a
+    test says nothing, and is run again. Keep it off the parallel runs. }
+  TPopoverPassiveWindow720Test = class(TTestCase)
+  private
+    FForm: TForm;
+    FEdit, FFirst, FSecond: TTyEdit;   // on the form; in the content
+    FHolder: TWinControl;              // on the form, with the Target in it
+    FTarget: TWinControl;
+    FPanel: TWinControl;
+    FCancel: TButton;
+    FPop: TTyPopover;                  // a TPopWindowed
+    FDialog: TForm;
+    FDialogTime: TTimer;
+    FDialogEdit: TTyEdit;
+    FInModal: TThreadMethod;
+    FDeactivations: Integer;
+    FCancelled: Integer;
+    FFailure: string;
+    procedure FormDeactivate(Sender: TObject);
+    procedure CancelClick(Sender: TObject);
+    procedure MakeActive;
+    procedure ShowPassive;
+    procedure CheckUntouched(const AMsg: string);
+    procedure ClickAt(AControl: TWinControl);
+    { Run ATest inside the loop of a modal dialog that has an edit, FDialogEdit, and a Cancel
+      button; the Target is on it when ATargetOnIt. }
+    procedure RunInModal(ATest: TThreadMethod; ATargetOnIt: Boolean);
+    procedure InModal(Data: PtrInt);
+    procedure DialogTimeUp(Sender: TObject);
+    procedure ClickInModal;
+    procedure EscapeInModal;
+    procedure PressEscape(AControl: TWinControl);
+    { Another popover, with a box as its content; both the caller's. }
+    function NewInner(out ABox: TWinControl): TTyPopover;
+    procedure AppDeactivated(Sender: TObject);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+    procedure RunTest; override;
+  published
+    procedure TestTheFocusStaysWhereItIs;
+    procedure TestWithEffectsAndKeptContentToo;
+    procedure TestAClickIntoItGivesTheFocusToWhatWasClicked;
+    procedure TestAPressOnItsTargetWaitsForTheClick;
+    procedure TestInAModalDialogAClickIntoItActivatesIt;
+    procedure TestEscapeClosesItAndLeavesTheCancelButtonAlone;
+    procedure TestEscapeInAModalDialogIsTheDialogs;
+    procedure TestEscapeClosesTheOneThatCameOverAnOrdinaryOneFirst;
+    procedure TestAnotherFormTakingTheActivationClosesIt;
+    procedure TestShownBeforeItsFormIsActiveItStays;
+    procedure TestItsFormMovedOrResizedClosesIt;
+    procedure TestWithNoTargetItIsTheActiveFormsThen;
+    procedure TestItsFormMinimisedOrHiddenClosesIt;
+    procedure TestItsTargetHiddenClosesIt;
+    procedure TestAWindowOpenedFromInsideHoldsItOpen;
+    procedure TestAnotherPopoverOverIt;
+    procedure TestAnotherPopoverOverOneThatIsComingIn;
+    procedure TestAClickIntoOneOverAnOrdinaryOneKeepsBoth;
+    procedure TestAWindowTheLCLDoesNotKnowTakesTheActivation;
+  end;
+{$ENDIF}
+
 implementation
 
-{$IFDEF LCLCocoa}
-uses CocoaAll;
-{$ENDIF}
+uses
+  {$IFDEF LCLCocoa}
+  CocoaAll,
+  {$ENDIF}
+  {$IFDEF LCLWin32}
+  LCLIntf, tyControls.ComboBox, tyControls.PlatformWS,
+  {$ENDIF}
+  Menus,   // ActivePopupMenu
+  tyControls.ToolBar;
 
 { What a widgetset does for every mouse and key message before the control gets it. LCL's
   own call takes the message number up to Lazarus 4.x and the message itself from 5.0. }
@@ -271,9 +414,13 @@ type
     function PointerButtonHeld: Boolean; override;
     function WindowActive: Boolean; override;
     procedure ActivateWindow; override;
+    procedure ShowPopupWindow; override;
+    function PointerPos: TPoint; override;
     procedure SettleTargetPress;
     procedure TargetPressTick;
+    procedure WatchTick(AMs: Integer);
     function PressWaiting: Boolean;
+    function IsPassive: Boolean;
     function Win: TForm;
   public
     { The headless runner cannot put the window on screen, so it answers "the window is up"
@@ -286,6 +433,9 @@ type
     Held: Boolean;     // a mouse button is down
     Active: Boolean;   // the popup window has the activation
     Activations: Integer;   // how often a Show gave the window the activation
+    Pointer: TPoint;        // #720: where the pointer is
+    Shows: Integer;         // how often the window was put up, when NoWindow leaves it out
+    NoWindow: Boolean;
   end;
 
   { The seams' own answers: nothing overridden. }
@@ -298,6 +448,23 @@ type
   end;
 
   TFormAccess = class(TForm);
+
+  { The mouse, as LCL hands it to the button. }
+  TToolCrack720 = class(TTyToolButton)
+  public
+    procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+  end;
+
+procedure TToolCrack720.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited MouseDown(Button, Shift, X, Y);
+end;
+
+procedure TToolCrack720.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  inherited MouseUp(Button, Shift, X, Y);
+end;
 
 function TPopAccess.BeginShowing(const AAnchorScreen, AWorkArea: TRect;
   APPI: Integer): TTyPopoverGeometry;
@@ -359,6 +526,27 @@ end;
 procedure TPopAccess.ActivateWindow;
 begin
   Inc(Activations);   // counted, not done: there is no window to bring to the front
+end;
+
+procedure TPopAccess.ShowPopupWindow;
+begin
+  Inc(Shows);
+  if not NoWindow then inherited ShowPopupWindow;
+end;
+
+function TPopAccess.PointerPos: TPoint;
+begin
+  Result := Pointer;
+end;
+
+procedure TPopAccess.WatchTick(AMs: Integer);
+begin
+  inherited WatchTick(AMs);
+end;
+
+function TPopAccess.IsPassive: Boolean;
+begin
+  Result := PopupPassive;
 end;
 
 procedure TPopAccess.SettleTargetPress;
@@ -3431,8 +3619,2309 @@ begin
   end;
 end;
 
+{ ============================== TTyPopoverPassiveTest ============================== }
+
+const
+  { Where the pointer is put: on the anchor the popover stands at, on the popover itself (its
+    frame is 28..252 x 128..256 below CAnchor), in the 4 px between them, and away from all. }
+  COnTarget: TPoint = (X: 120; Y: 110);
+  COnPopover: TPoint = (X: 60; Y: 200);
+  CInGap: TPoint = (X: 120; Y: 126);
+  CAway: TPoint = (X: 700; Y: 600);
+
+{ The user goes to another application, as the widgetset reports it. LCL passes that on from an
+  application that is active only, and it is not afterwards: what the desktop does meanwhile,
+  where an earlier suite left a window on it, is no news to the tests that follow. }
+procedure AppLosesTheUser;
+begin
+  Application.IntfAppActivate;
+  Application.IntfAppDeactivate;
+end;
+
+{ The message loop for AMs milliseconds. }
+procedure Pump720(AMs: Integer);
+var
+  t0: QWord;
+begin
+  t0 := GetTickCount64;
+  repeat
+    Application.ProcessMessages;
+    Sleep(5);
+  until GetTickCount64 - t0 > QWord(AMs);
+end;
+
+procedure TTyPopoverPassiveTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.LoadThemeCss(ThemeCss(TyPopoverArrowSize, TyPopoverOffset, TyPopoverTitleGap, CBody,
+    CAnimRoot));
+  FForm := TForm.CreateNew(nil);
+  FPanel := TWinControl.Create(FForm);
+  FPanel.Parent := FForm;
+  FPanel.SetBounds(CPanelL, CPanelT, CContentW, CContentH);
+  FPanel.Visible := False;
+  FInside := TWinControl.Create(FForm);
+  FInside.Parent := FPanel;
+  FInside.SetBounds(10, 10, 80, 24);
+  FButton := TWinControl.Create(FForm);
+  FButton.Parent := FForm;
+  FButton.SetBounds(100, 100, 80, 24);
+  FOther := TWinControl.Create(FForm);
+  FOther.Parent := FForm;
+  FOther.SetBounds(400, 300, 80, 24);
+  FPop := TPopAccess.Create(nil);
+  FPop.Controller := FCtl;
+  FPop.Content := FPanel;
+  FPop.Target := FButton;
+  FPop.ActivateOnPopup := False;
+  FPop.OnHide := @HandleHide;
+  FHidden := 0;
+  FReasonInOnHide := phrCode;
+  AppLosesTheUser;
+end;
+
+procedure TTyPopoverPassiveTest.TearDown;
+begin
+  FPop.Free;
+  FForm.Free;
+  FCtl.Free;
+end;
+
+procedure TTyPopoverPassiveTest.HandleHide(Sender: TObject);
+begin
+  Inc(FHidden);
+  FReasonInOnHide := TTyPopover(Sender).HideReason;
+end;
+
+procedure TTyPopoverPassiveTest.ShowIt(AX, AY: Integer);
+begin
+  TPopAccess(FPop).Pointer := Point(AX, AY);
+  TPopAccess(FPop).BeginShowing(CAnchor, CWork, 96);
+end;
+
+procedure TTyPopoverPassiveTest.MoveTo(AX, AY: Integer);
+begin
+  TPopAccess(FPop).Pointer := Point(AX, AY);
+  TPopAccess(FPop).WatchTick(50);
+end;
+
+procedure TTyPopoverPassiveTest.Wait(AMs: Integer);
+begin
+  while AMs > 0 do
+  begin
+    TPopAccess(FPop).WatchTick(50);
+    Dec(AMs, 50);
+  end;
+end;
+
+function TTyPopoverPassiveTest.SendKey(AKey: Word; AShift: TShiftState): Word;
+begin
+  Result := AKey;
+  Application.NotifyKeyDownHandler(FOther, Result, AShift);
+end;
+
+{ TestDefaultsAndStreaming
+  Both properties are there to be set in the Object Inspector, and a form made before them
+  neither says nor sees anything of them. }
+procedure TTyPopoverPassiveTest.TestDefaultsAndStreaming;
+var
+  p, q: TTyPopover;
+  bin, txt: TMemoryStream;
+  s: string;
+
+  function AsText(APopover: TTyPopover): string;
+  begin
+    bin.Clear;
+    txt.Clear;
+    bin.WriteComponent(APopover);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    SetString(Result, PChar(txt.Memory), txt.Size);
+  end;
+
+begin
+  p := TTyPopover.Create(nil);
+  q := TTyPopover.Create(nil);
+  bin := TMemoryStream.Create;
+  txt := TMemoryStream.Create;
+  try
+    AssertTrue('activated by default', p.ActivateOnPopup);
+    AssertFalse('and the mouse may leave', p.CloseOnMouseLeave);
+    s := AsText(p);
+    AssertEquals('ActivateOnPopup is not written', 0, Pos('ActivateOnPopup', s));
+    AssertEquals('nor is CloseOnMouseLeave', 0, Pos('CloseOnMouseLeave', s));
+    p.ActivateOnPopup := False;
+    p.CloseOnMouseLeave := True;
+    s := AsText(p);
+    AssertTrue('off is written', Pos('ActivateOnPopup = False', s) > 0);
+    AssertTrue('on is written', Pos('CloseOnMouseLeave = True', s) > 0);
+    bin.Position := 0;
+    bin.ReadComponent(q);
+    AssertFalse('off is read', q.ActivateOnPopup);
+    AssertTrue('on is read', q.CloseOnMouseLeave);
+  finally
+    txt.Free;
+    bin.Free;
+    q.Free;
+    p.Free;
+  end;
+end;
+
+{ TestOnlyAnActivatedShowTakesTheActivation
+  ShowAt itself, with the one step left out that puts the window on the desktop. }
+procedure TTyPopoverPassiveTest.TestOnlyAnActivatedShowTakesTheActivation;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.NoWindow := True;
+  P.ShowAt(CAnchor);
+  AssertTrue('it is up', P.Showing);
+  AssertEquals('its window was put up', 1, P.Shows);
+  AssertTrue('passive', P.IsPassive);
+  AssertEquals('and was not given the activation', 0, P.Activations);
+  P.Hide;
+  AssertFalse('down, it is neither', P.IsPassive);
+  P.ActivateOnPopup := True;
+  P.ShowAt(CAnchor);
+  AssertFalse('the contrast: as ever', P.IsPassive);
+  AssertEquals('activated', 1, P.Activations);
+  P.Hide;
+  P.ActivateOnPopup := False;
+  P.ShowAt(CAnchor);
+  P.ActivateOnPopup := True;
+  P.ShowAt(CAnchor);
+  AssertFalse('switched on while it is up, the next Show is as ever too', P.IsPassive);
+  AssertEquals('activated again', 2, P.Activations);
+end;
+
+{ TestTurnedBackFromAFadeItStaysPassive
+  A Show that catches the popover fading out: the fade turns round, and that activates a
+  popover that is to be activated and leaves the other one as it was. }
+procedure TTyPopoverPassiveTest.TestTurnedBackFromAFadeItStaysPassive;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.NoWindow := True;
+  P.Drive := True;
+  P.ShowAt(CAnchor);
+  P.AdvanceAnimation(160);
+  AnnounceInput(FOther, LM_LBUTTONDOWN);
+  AssertFalse('setup: closed by a press', P.Showing);
+  AssertTrue('setup: and fading', P.Animating);
+  P.ShowAt(CAnchor);
+  AssertTrue('up again', P.Showing);
+  AssertEquals('by turning round', 1, P.Shows);
+  AssertEquals('no OnHide', 0, FHidden);
+  AssertTrue('passive', P.IsPassive);
+  AssertEquals('not activated', 0, P.Activations);
+  AnnounceInput(FOther, LM_LBUTTONDOWN);
+  AssertFalse('and watching again', P.Showing);
+  P.ActivateOnPopup := True;
+  P.ShowAt(CAnchor);
+  AssertTrue('up once more', P.Showing);
+  AssertEquals('by turning round', 1, P.Shows);
+  AssertEquals('activated this time', 1, P.Activations);
+  AssertFalse('and not passive', P.IsPassive);
+end;
+
+{ TestLosingAnActivationItNeverHadDoesNotCloseIt
+  Where a widgetset activates the window all the same, the focus is put back at once and the
+  window reports that it lost it. That is not the user clicking away. }
+procedure TTyPopoverPassiveTest.TestLosingAnActivationItNeverHadDoesNotCloseIt;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  ShowIt(CAway.X, CAway.Y);
+  P.Win.OnDeactivate(P.Win);
+  AssertTrue('it stays', P.Showing);
+  AssertTrue('and is what it was', P.IsPassive);
+end;
+
+{ TestAPressAnywhereElseClosesIt
+  Any button, also the second press of a double click and one on a window's own title bar.
+  Moves and wheel turns are no press. }
+procedure TTyPopoverPassiveTest.TestAPressAnywhereElseClosesIt;
+const
+  CDowns: array[0..6] of Cardinal = (LM_LBUTTONDOWN, LM_RBUTTONDOWN, LM_MBUTTONDOWN,
+    LM_XBUTTONDOWN, LM_LBUTTONDBLCLK, LM_RBUTTONDBLCLK, LM_NCLBUTTONDOWN);
+var
+  i: Integer;
+  tag: string;
+begin
+  for i := 0 to High(CDowns) do
+  begin
+    tag := Format('button %d: ', [i]);
+    FHidden := 0;
+    ShowIt(CAway.X, CAway.Y);
+    AnnounceInput(FOther, LM_MOUSEMOVE);
+    AnnounceInput(FOther, LM_MOUSEWHEEL);
+    AnnounceInput(FOther, LM_LBUTTONUP);
+    Application.ProcessMessages;
+    AssertTrue(tag + 'no press yet', FPop.Showing);
+    AnnounceInput(FOther, CDowns[i]);
+    AssertFalse(tag + 'closed', FPop.Showing);
+    AssertEquals(tag + 'one OnHide', 1, FHidden);
+    AssertTrue(tag + 'a click away', FReasonInOnHide = phrClickOutside);
+    AssertSame(tag + 'the content is home', FForm, FPanel.Parent);
+  end;
+  ShowIt(CAway.X, CAway.Y);
+  AnnounceInput(FForm, LM_LBUTTONDOWN);
+  AssertFalse('on the bare form', FPop.Showing);
+end;
+
+{ TestAnActivatedPopoverIsNotClosedByThePressItself
+  An ordinary popover hears of a click away from its window's deactivation, as ever, and only
+  from that: a press that takes nothing from it (a tool window that is not activated) leaves
+  it up. }
+procedure TTyPopoverPassiveTest.TestAnActivatedPopoverIsNotClosedByThePressItself;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.ActivateOnPopup := True;
+  P.CloseOnMouseLeave := True;   // it is watched, but not for this
+  P.Active := True;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  AnnounceInput(FOther, LM_LBUTTONDOWN);
+  AssertTrue('it stays', P.Showing);
+  AssertEquals('an Escape elsewhere is not its own', VK_ESCAPE, SendKey(VK_ESCAPE));
+  AssertTrue('it still stays', P.Showing);
+  P.Win.OnDeactivate(P.Win);
+  AssertFalse('losing the activation closes it', P.Showing);
+end;
+
+procedure TTyPopoverPassiveTest.TestCloseOnClickOutsideOffAPressElsewhereLeavesIt;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnClickOutside := False;
+  ShowIt(CAway.X, CAway.Y);
+  AnnounceInput(FOther, LM_LBUTTONDOWN);
+  P.PressOn := FButton;
+  AnnounceInput(FButton, LM_LBUTTONDOWN);
+  AssertFalse('no press of the Target''s to wait for', P.PressWaiting);
+  AppLosesTheUser;
+  AssertTrue('it stays', P.Showing);
+  AssertTrue('passive', P.IsPassive);
+  AssertEquals('Escape is still a way out', 0, SendKey(VK_ESCAPE));
+  AssertFalse('closed', P.Showing);
+end;
+
+{ TestAClickIntoItMakesItAnOrdinaryPopover
+  The press in it activates it, before the control gets the press; from then on it closes when
+  it loses the activation, and only then. }
+procedure TTyPopoverPassiveTest.TestAClickIntoItMakesItAnOrdinaryPopover;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  ShowIt(COnPopover.X, COnPopover.Y);
+  AnnounceInput(FInside, LM_LBUTTONDOWN);
+  AssertTrue('still up', P.Showing);
+  AssertFalse('not passive any more', P.IsPassive);
+  AssertEquals('activated', 1, P.Activations);
+  P.Active := True;
+  AnnounceInput(FInside, LM_LBUTTONUP);
+  AnnounceInput(FPanel, LM_LBUTTONDOWN);
+  AssertEquals('once', 1, P.Activations);
+  AnnounceInput(FOther, LM_LBUTTONDOWN);
+  AssertTrue('a press that does not deactivate it closes nothing', P.Showing);
+  P.Win.OnDeactivate(P.Win);
+  AssertFalse('a click away does', P.Showing);
+  AssertTrue('as one', FReasonInOnHide = phrClickOutside);
+end;
+
+{ TestAKeyInItMakesItAnOrdinaryPopover
+  The application put the focus into it (its shortcut for that, OnShow): a key that comes to
+  the content says so. One that goes elsewhere does not. }
+procedure TTyPopoverPassiveTest.TestAKeyInItMakesItAnOrdinaryPopover;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  ShowIt(CAway.X, CAway.Y);
+  AnnounceInput(FOther, CN_KEYDOWN);
+  AssertTrue('typing elsewhere leaves it alone', P.Showing and P.IsPassive);
+  AnnounceInput(FInside, CN_KEYDOWN);
+  AssertTrue('up', P.Showing);
+  AssertFalse('and ordinary', P.IsPassive);
+  AssertEquals('it has the activation already', 0, P.Activations);
+end;
+
+{ TestFocusedByTheApplicationItBecomesAnOrdinaryPopover
+  The same without a key: its window is found active. Not at the first look: some widgetsets
+  activate a window as it is shown, and only give the activation back a moment later. }
+procedure TTyPopoverPassiveTest.TestFocusedByTheApplicationItBecomesAnOrdinaryPopover;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  ShowIt(CAway.X, CAway.Y);
+  P.Active := True;
+  P.WatchTick(50);
+  P.Active := False;
+  P.WatchTick(50);
+  P.Active := True;
+  P.WatchTick(50);
+  AssertTrue('active for a moment: passive', P.IsPassive);
+  P.WatchTick(50);
+  AssertFalse('active and staying so', P.IsPassive);
+  AssertTrue('up', P.Showing);
+  P.Win.OnDeactivate(P.Win);
+  AssertFalse('it closes like any other', P.Showing);
+end;
+
+{ TestAPressOnTheTargetIsTheTargets
+  #296's rule: the Target's own handler finds the popover up and toggles it. }
+procedure TTyPopoverPassiveTest.TestAPressOnTheTargetIsTheTargets;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  ShowIt(COnTarget.X, COnTarget.Y);
+  P.PressOn := FButton;
+  P.Held := True;
+  AnnounceInput(FButton, LM_LBUTTONDOWN);
+  AssertTrue('up for the Target to see', P.Showing);
+  AssertTrue('the press waits', P.PressWaiting);
+  AnnounceInput(FButton, LM_LBUTTONUP);
+  P.Hide;   // the Target's OnClick
+  Application.ProcessMessages;
+  AssertEquals('one OnHide', 1, FHidden);
+  AssertTrue('the handler''s', FReasonInOnHide = phrCode);
+  AssertFalse('nothing waits', P.PressWaiting);
+
+  // A handler that shows it: it stays, passive as before.
+  ShowIt(COnTarget.X, COnTarget.Y);
+  AnnounceInput(FButton, LM_LBUTTONDOWN);
+  AnnounceInput(FButton, LM_LBUTTONUP);
+  ShowIt(COnTarget.X, COnTarget.Y);
+  Application.ProcessMessages;
+  AssertTrue('it stays', P.Showing and P.IsPassive);
+  AnnounceInput(FOther, LM_LBUTTONDOWN);
+  AssertTrue('the pointer is on the Target still, says the test', P.PressWaiting);
+  P.PressOn := nil;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  AnnounceInput(FOther, LM_LBUTTONDOWN);
+  AssertFalse('and a press elsewhere still closes it', P.Showing);
+end;
+
+procedure TTyPopoverPassiveTest.TestAPressOnTheTargetThatDoesNothingClosesItAfterTheClick;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  ShowIt(COnTarget.X, COnTarget.Y);
+  P.PressOn := FButton;
+  P.Held := True;
+  AnnounceInput(FButton, LM_LBUTTONDOWN);
+  Application.ProcessMessages;
+  AssertTrue('up until the click is over', P.Showing);
+  AnnounceInput(FButton, LM_LBUTTONUP);
+  AssertTrue('the click is not delivered yet', P.Showing);
+  Application.ProcessMessages;
+  AssertFalse('then it goes', P.Showing);
+  AssertEquals('one OnHide', 1, FHidden);
+  AssertTrue('a click away', FReasonInOnHide = phrClickOutside);
+end;
+
+{ TestAPressOnTheToolButtonThatDroppedIt
+  TTyToolButton.DropdownPopover, with no Target: the button closes it and does not open it
+  again. }
+procedure TTyPopoverPassiveTest.TestAPressOnTheToolButtonThatDroppedIt;
+var
+  P: TPopAccess;
+  b: TToolCrack720;
+begin
+  P := TPopAccess(FPop);
+  P.NoWindow := True;
+  P.Target := nil;
+  b := TToolCrack720.Create(FForm);
+  b.Parent := FForm;
+  b.SetBounds(300, 10, 60, 24);
+  b.Style := tbsButtonDrop;
+  b.DropdownPopover := P;
+  P.ShowFor(b);
+  AssertTrue('setup: up for the button', P.IsPassive and (P.ShownFor = b));
+  P.PressOn := b;
+  AnnounceInput(FForm, LM_LBUTTONDOWN);
+  AssertTrue('up for the button to see', P.Showing and P.PressWaiting);
+  b.MouseDown(mbLeft, [ssLeft], 5, 5);
+  AnnounceInput(FForm, LM_LBUTTONUP);
+  b.MouseUp(mbLeft, [], 5, 5);
+  b.Click;
+  Application.ProcessMessages;
+  AssertFalse('the button closed it', P.Showing);
+  AssertTrue('by its own doing', FReasonInOnHide = phrCode);
+  AssertEquals('and did not open it again', 1, P.Shows);
+end;
+
+{ TestAnEscapeNobodyUsedClosesIt
+  The keyboard is the focused control's. An Escape it has a use for never gets to the
+  application's handlers; one that does closes the popover, which takes the key. }
+procedure TTyPopoverPassiveTest.TestAnEscapeNobodyUsedClosesIt;
+begin
+  ShowIt(CAway.X, CAway.Y);
+  AssertEquals('another key is let through', VK_RETURN, SendKey(VK_RETURN));
+  AssertEquals('Shift+Escape too', VK_ESCAPE, SendKey(VK_ESCAPE, [ssShift]));
+  AssertTrue('and nothing closed', FPop.Showing);
+  AssertEquals('Escape is taken', 0, SendKey(VK_ESCAPE));
+  AssertFalse('it closed', FPop.Showing);
+  AssertTrue('for that reason', FReasonInOnHide = phrEscape);
+  AssertEquals('the next one is the application''s', VK_ESCAPE, SendKey(VK_ESCAPE));
+
+  FPop.CloseOnEscape := False;
+  ShowIt(CAway.X, CAway.Y);
+  AssertEquals('switched off, the key is let through', VK_ESCAPE, SendKey(VK_ESCAPE));
+  AssertTrue('and the popover stays', FPop.Showing);
+end;
+
+{ TestAnEscapeInAnotherFormIsNotIts
+  With CloseOnClickOutside off it stays up while the user works elsewhere. The keyboard is that
+  form's then. What was opened from inside the popover is no other form. }
+procedure TTyPopoverPassiveTest.TestAnEscapeInAnotherFormIsNotIts;
+var
+  other: TForm;
+  there, c: TWinControl;
+  inner: TPopAccess;
+
+  function EscapeIn(AControl: TWinControl): Word;
+  begin
+    Result := VK_ESCAPE;
+    Application.NotifyKeyDownHandler(AControl, Result, []);
+  end;
+
+begin
+  FPop.CloseOnClickOutside := False;
+  inner := nil;
+  other := TForm.CreateNew(nil);
+  try
+    there := TWinControl.Create(other);
+    there.Parent := other;
+    ShowIt(CAway.X, CAway.Y);
+    AssertEquals('the key is that form''s', VK_ESCAPE, EscapeIn(there));
+    AssertTrue('and the popover stays', FPop.Showing);
+    Application.ModalStarted;
+    try
+      AssertEquals('under a dialog no key is meant for it', VK_ESCAPE, EscapeIn(FOther));
+    finally
+      Application.ModalFinished;
+    end;
+    AssertEquals('in its own form it is taken', 0, EscapeIn(FOther));
+    AssertFalse('closed', FPop.Showing);
+
+    c := TWinControl.Create(FForm);
+    c.Parent := FForm;
+    inner := TPopAccess.Create(nil);
+    inner.Controller := FCtl;
+    inner.Content := c;
+    inner.Target := FInside;
+    inner.CloseOnEscape := False;
+    ShowIt(CAway.X, CAway.Y);
+    inner.BeginShowing(CAnchor, CWork, 96);
+    AssertEquals('left over by what was opened from inside', 0, EscapeIn(c));
+    AssertFalse('it is taken too', FPop.Showing);
+  finally
+    inner.Free;
+    other.Free;
+  end;
+end;
+
+procedure TTyPopoverPassiveTest.TestTheLastOneUpTakesTheEscape;
+var
+  second: TPopAccess;
+begin
+  second := TPopAccess.Create(nil);
+  try
+    second.Controller := FCtl;
+    second.Target := FOther;
+    second.ActivateOnPopup := False;
+    ShowIt(CAway.X, CAway.Y);
+    second.BeginShowing(CAnchor, CWork, 96);
+    SendKey(VK_ESCAPE);
+    AssertFalse('the last one up closes', second.Showing);
+    AssertTrue('and only that', FPop.Showing);
+    SendKey(VK_ESCAPE);
+    AssertFalse('then the other', FPop.Showing);
+  finally
+    second.Free;
+  end;
+end;
+
+{ TestTheWindowsOwnEscapeAsksOnlyForOnesOverIt
+  A popover that has the focus leaves its Escape to a passive one over it. Shift+Escape, which
+  the passive one does not take, closes it as it always did; and a popover whose own has gone
+  meanwhile is asked nothing. }
+procedure TTyPopoverPassiveTest.TestTheWindowsOwnEscapeAsksOnlyForOnesOverIt;
+var
+  P, over, third: TPopAccess;
+
+  function EscapeInWindow(APop: TPopAccess; AShift: TShiftState): Word;
+  begin
+    Result := VK_ESCAPE;
+    TFormAccess(APop.Win).KeyDown(Result, AShift);
+  end;
+
+begin
+  P := TPopAccess(FPop);
+  P.ActivateOnPopup := True;
+  over := TPopAccess.Create(nil);
+  third := TPopAccess.Create(nil);
+  try
+    over.Controller := FCtl;
+    over.Target := FInside;
+    over.ActivateOnPopup := False;
+    third.Controller := FCtl;
+    third.Target := FOther;
+    ShowIt(CAway.X, CAway.Y);
+    over.BeginShowing(CAnchor, CWork, 96);
+    AssertEquals('the key is left alone', VK_ESCAPE, EscapeInWindow(P, []));
+    AssertTrue('nothing closed yet', P.Showing and over.Showing);
+    AssertEquals('Shift+Escape is taken', 0, EscapeInWindow(P, [ssShift]));
+    AssertFalse('closed', P.Showing);
+    over.Hide;
+
+    ShowIt(CAway.X, CAway.Y);
+    over.BeginShowing(CAnchor, CWork, 96);
+    third.BeginShowing(CAnchor, CWork, 96);
+    BeginPoison;
+    try
+      FreeAndNil(FPop);
+      AssertEquals('the third one takes its own', 0, EscapeInWindow(third, []));
+    finally
+      EndPoison;
+    end;
+    AssertFalse('closed', third.Showing);
+  finally
+    third.Free;
+    over.Free;
+  end;
+end;
+
+{ TestAPressInAnotherOneOpenedFromInside
+  A second popover whose Target is in the first one's content belongs to it: a press there is
+  not outside of the first. A press in the first is outside of the second. }
+procedure TTyPopoverPassiveTest.TestAPressInAnotherOneOpenedFromInside;
+var
+  P, inner: TPopAccess;
+  c, stranger: TWinControl;
+begin
+  P := TPopAccess(FPop);
+  c := TWinControl.Create(FForm);
+  c.Parent := FForm;
+  c.SetBounds(0, 0, 50, 20);
+  inner := TPopAccess.Create(nil);
+  try
+    inner.Controller := FCtl;
+    inner.Content := c;
+    inner.Target := FInside;
+    inner.ActivateOnPopup := False;
+    ShowIt(CAway.X, CAway.Y);
+    inner.BeginShowing(CAnchor, CWork, 96);
+    AnnounceInput(c, LM_LBUTTONDOWN);
+    AssertFalse('the inner one takes the click', inner.IsPassive);
+    AssertTrue('the outer one is up', P.Showing);
+    AssertTrue('and left alone', P.IsPassive);
+    AssertEquals('not activated', 0, P.Activations);
+    inner.Hide;
+
+    inner.BeginShowing(CAnchor, CWork, 96);
+    AnnounceInput(FInside, LM_LBUTTONDOWN);
+    AssertFalse('a press in the outer one closes the inner', inner.Showing);
+    AssertFalse('and is the outer one''s', P.IsPassive);
+    P.Hide;
+
+    // The contrast: a popover that has nothing to do with it.
+    stranger := FOther;
+    inner.Target := stranger;
+    ShowIt(CAway.X, CAway.Y);
+    inner.BeginShowing(CAnchor, CWork, 96);
+    AnnounceInput(c, LM_LBUTTONDOWN);
+    AssertFalse('a press in it is outside', P.Showing);
+  finally
+    inner.Free;
+  end;
+end;
+
+{ TestShownAgainWithTheUserInItItKeepsTheFocus
+  Show of a popover the user has clicked into (the application follows a caret with it, say):
+  the user stays in it. The window has to be up for that: one that is hidden may still be on
+  record as the last one that had the focus, and is shown passive all the same. }
+procedure TTyPopoverPassiveTest.TestShownAgainWithTheUserInItItKeepsTheFocus;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.Active := True;
+  ShowIt(CAway.X, CAway.Y);
+  AssertTrue('a window that is not up has no user in it', P.IsPassive);
+end;
+
+procedure TTyPopoverPassiveTest.TestTheApplicationGoingAwayClosesIt;
+begin
+  ShowIt(CAway.X, CAway.Y);
+  AppLosesTheUser;
+  AssertFalse('closed', FPop.Showing);
+  AssertTrue('the user turned elsewhere', FReasonInOnHide = phrClickOutside);
+end;
+
+{ TestADialogOfTheSystemClosesIt
+  A message box takes the activation from the form, and is no form itself: LCL only counts it.
+  One that is up already when the popover opens (over a modal form) is not news. }
+procedure TTyPopoverPassiveTest.TestADialogOfTheSystemClosesIt;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  ShowIt(CAway.X, CAway.Y);
+  Application.ModalStarted;
+  try
+    P.WatchTick(50);
+    AssertFalse('closed', P.Showing);
+    AssertTrue('the user turned elsewhere', FReasonInOnHide = phrClickOutside);
+    ShowIt(CAway.X, CAway.Y);
+    Wait(200);
+    AssertTrue('shown over it, it stays', P.Showing);
+    P.Hide;
+  finally
+    Application.ModalFinished;
+  end;
+  P.CloseOnClickOutside := False;
+  ShowIt(CAway.X, CAway.Y);
+  Application.ModalStarted;
+  try
+    Wait(200);
+    AssertTrue('with CloseOnClickOutside off it stays', P.Showing);
+  finally
+    Application.ModalFinished;
+  end;
+end;
+
+procedure TTyPopoverPassiveTest.TestTheTargetFreedClosesIt;
+var
+  P: TPopAccess;
+  c: TWinControl;
+begin
+  P := TPopAccess(FPop);
+  ShowIt(CAway.X, CAway.Y);
+  FreeAndNil(FButton);
+  AssertFalse('put up at a rect: its Target', P.Showing);
+  AssertEquals('one OnHide', 1, FHidden);
+  AssertTrue('the application''s doing', FReasonInOnHide = phrCode);
+  AssertSame('the content is home', FForm, FPanel.Parent);
+
+  // Put up for another control: that one counts, and Target does not.
+  c := TWinControl.Create(FForm);
+  c.Parent := FForm;
+  FButton := TWinControl.Create(FForm);
+  FButton.Parent := FForm;
+  P.Target := FButton;
+  P.NoWindow := True;
+  P.ShowFor(c);
+  FreeAndNil(FButton);
+  AssertTrue('its Target is not what it stands at', P.Showing);
+  c.Free;
+  AssertFalse('this is', P.Showing);
+
+  // An ordinary popover stays, as ever.
+  FButton := TWinControl.Create(FForm);
+  FButton.Parent := FForm;
+  P.Target := FButton;
+  P.ActivateOnPopup := True;
+  ShowIt(CAway.X, CAway.Y);
+  FreeAndNil(FButton);
+  AssertTrue('activated, it stays', P.Showing);
+end;
+
+{ TestHiddenItListensToNothing
+  Down, or freed while up, nothing of it is left with the application or the screen. }
+procedure TTyPopoverPassiveTest.TestHiddenItListensToNothing;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnMouseLeave := True;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  P.Hide;
+  AssertEquals('one OnHide', 1, FHidden);
+  AnnounceInput(FOther, LM_LBUTTONDOWN);
+  AnnounceInput(FInside, LM_LBUTTONDOWN);
+  AppLosesTheUser;
+  AssertEquals('Escape is not taken', VK_ESCAPE, SendKey(VK_ESCAPE));
+  MoveTo(CAway.X, CAway.Y);
+  Wait(1000);
+  AssertEquals('still one', 1, FHidden);
+  AssertTrue('and the reason stays', P.HideReason = phrCode);
+  AssertEquals('nothing was activated', 0, P.Activations);
+
+  ShowIt(COnTarget.X, COnTarget.Y);
+  AnnounceInput(FOther, LM_LBUTTONUP);   // of a press it knows nothing of: nothing is queued
+  BeginPoison;
+  try
+    FreeAndNil(FPop);
+    AnnounceInput(FOther, LM_LBUTTONDOWN);
+    AnnounceInput(FOther, CN_KEYDOWN);
+    AppLosesTheUser;
+    AssertEquals('Escape is not taken', VK_ESCAPE, SendKey(VK_ESCAPE));
+    Application.ProcessMessages;
+  finally
+    EndPoison;
+  end;
+  AssertSame('the content is home', FForm, FPanel.Parent);
+end;
+
+{ The pointer is over the target or the popover, and goes. }
+procedure TTyPopoverPassiveTest.CheckLeaving(const AMsg: string);
+begin
+  FHidden := 0;
+  Wait(1000);
+  AssertTrue(AMsg + ': up as long as it is there', FPop.Showing);
+  MoveTo(CAway.X, CAway.Y);
+  Wait(TyPopoverLeaveDelay - 100);
+  AssertTrue(AMsg + ': up for a moment more', FPop.Showing);
+  Wait(50);
+  AssertFalse(AMsg + ': then it closes', FPop.Showing);
+  AssertEquals(AMsg + ': one OnHide', 1, FHidden);
+  AssertTrue(AMsg + ': with a reason of its own', FReasonInOnHide = phrMouseLeave);
+end;
+
+procedure TTyPopoverPassiveTest.TestLeavingTheTargetClosesIt;
+begin
+  FPop.CloseOnMouseLeave := True;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  CheckLeaving('from the target');
+  { Gone before the first look at it: a pointer that only brushes the target must not leave a
+    popover behind. }
+  FHidden := 0;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  MoveTo(CAway.X, CAway.Y);
+  Wait(TyPopoverLeaveDelay - 100);
+  AssertTrue('a time of its own, not the last showing''s', FPop.Showing);
+  Wait(50);
+  AssertFalse('a pointer that was only there for the showing', FPop.Showing);
+
+  FPop.CloseOnMouseLeave := False;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  Wait(200);
+  MoveTo(CAway.X, CAway.Y);
+  Wait(2000);
+  AssertTrue('switched off, it stays', FPop.Showing);
+end;
+
+procedure TTyPopoverPassiveTest.TestLeavingThePopoverClosesIt;
+begin
+  FPop.CloseOnMouseLeave := True;
+  ShowIt(CAway.X, CAway.Y);
+  MoveTo(COnPopover.X, COnPopover.Y);
+  CheckLeaving('from the popover');
+end;
+
+{ TestTheGapBetweenThemIsNotOutside
+  From the target to the popover, however slowly; and back. }
+procedure TTyPopoverPassiveTest.TestTheGapBetweenThemIsNotOutside;
+begin
+  FPop.CloseOnMouseLeave := True;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  MoveTo(CInGap.X, CInGap.Y);
+  Wait(2000);
+  AssertTrue('resting in the gap', FPop.Showing);
+  MoveTo(COnPopover.X, COnPopover.Y);
+  Wait(1000);
+  MoveTo(CInGap.X, CInGap.Y);
+  Wait(2000);
+  AssertTrue('and on the way back', FPop.Showing);
+  MoveTo(CInGap.X + 400, CInGap.Y);
+  Wait(TyPopoverLeaveDelay);
+  AssertFalse('at its height, but beside them: outside', FPop.Showing);
+end;
+
+procedure TTyPopoverPassiveTest.TestThePointerThatWasNeverThereDoesNotCloseIt;
+begin
+  FPop.CloseOnMouseLeave := True;
+  ShowIt(CAway.X, CAway.Y);
+  Wait(3000);
+  MoveTo(CAway.X + 50, CAway.Y);
+  Wait(3000);
+  AssertTrue('up at the caret, the mouse elsewhere', FPop.Showing);
+  MoveTo(CInGap.X, CInGap.Y);
+  CheckLeaving('once it has been there');
+end;
+
+procedure TTyPopoverPassiveTest.TestBackInTimeItStays;
+var
+  i: Integer;
+begin
+  FPop.CloseOnMouseLeave := True;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  for i := 1 to 5 do
+  begin
+    MoveTo(CAway.X, CAway.Y);
+    Wait(TyPopoverLeaveDelay - 100);
+    MoveTo(COnPopover.X, COnPopover.Y);
+  end;
+  AssertTrue('each time away counts for itself', FPop.Showing);
+end;
+
+procedure TTyPopoverPassiveTest.TestLeavingWorksForAnActivatedPopover;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnMouseLeave := True;
+  P.ActivateOnPopup := True;
+  P.CloseOnClickOutside := False;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  P.Active := True;   // it has the focus as it opens: that is not the user being in it
+  CheckLeaving('an activated popover');
+end;
+
+{ TestLeavingAFlyoutAndAPopoverAtTheSide
+  A flyout lies over its target: leaving it for the rest of the target is not leaving. And a
+  popover beside its target has the gap at its side. }
+procedure TTyPopoverPassiveTest.TestLeavingAFlyoutAndAPopoverAtTheSide;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnMouseLeave := True;
+  P.FlyoutPanel.Active := True;
+  P.Pointer := Point(400, 200);
+  P.BeginShowing(CTarget, CWork, 96);
+  MoveTo(CTarget.Left + 10, CTarget.Bottom - 5);
+  AssertTrue('setup: below the flyout, on its target',
+    P.Win.BoundsRect.Bottom <= CTarget.Bottom - 5);
+  CheckLeaving('a flyout');
+
+  P.FlyoutPanel.Active := False;
+  P.Placement := ppRight;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  AssertEquals('setup: it is at the side', CAnchor.Right + TyPopoverOffset, P.Win.Left);
+  MoveTo(CAnchor.Right + 1, COnTarget.Y);
+  Wait(2000);
+  AssertTrue('the gap at the side', P.Showing);
+  MoveTo(CAnchor.Right + 1, P.Win.BoundsRect.Bottom - 2);
+  Wait(TyPopoverLeaveDelay);
+  AssertFalse('beside the popover, not across from the target', P.Showing);
+end;
+
+{ TestWithTheUserInItLeavingDoesNotCloseIt
+  The user has clicked or typed in it and its window has the focus: the mouse may go. Once the
+  focus is elsewhere, it goes as it would have. }
+procedure TTyPopoverPassiveTest.TestWithTheUserInItLeavingDoesNotCloseIt;
+var
+  P: TPopAccess;
+  i: Integer;
+  tag: string;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnMouseLeave := True;
+  P.CloseOnClickOutside := False;
+  for i := 0 to 3 do
+  begin
+    tag := Format('case %d: ', [i]);
+    P.Active := False;
+    P.ActivateOnPopup := i >= 2;
+    ShowIt(COnPopover.X, COnPopover.Y);
+    if not Odd(i) then
+      AnnounceInput(FInside, LM_LBUTTONDOWN)
+    else
+      AnnounceInput(FInside, CN_KEYDOWN);
+    P.Active := True;
+    MoveTo(CAway.X, CAway.Y);
+    Wait(3000);
+    AssertTrue(tag + 'the user is in it', P.Showing);
+    P.Active := False;
+    Wait(TyPopoverLeaveDelay - 50);
+    AssertTrue(tag + 'the time counts from here', P.Showing);
+    Wait(50);
+    AssertFalse(tag + 'and has left it', P.Showing);
+  end;
+  // The next showing starts without: this user has not touched it yet.
+  P.ActivateOnPopup := True;
+  ShowIt(COnPopover.X, COnPopover.Y);
+  P.Active := True;
+  CheckLeaving('shown again');
+end;
+
+{ TestTheApplicationsFocusIsNotTheUser
+  A handler put the focus into it (an OnShow does that): it is an ordinary popover from then
+  on, but the user has not touched it, and it still goes with the mouse. A key ends that. }
+procedure TTyPopoverPassiveTest.TestTheApplicationsFocusIsNotTheUser;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnMouseLeave := True;
+  ShowIt(COnPopover.X, COnPopover.Y);
+  P.Active := True;
+  Wait(100);
+  AssertFalse('setup: the focus was found in it', P.IsPassive);
+  CheckLeaving('focused by the application');
+
+  P.Active := False;
+  ShowIt(COnPopover.X, COnPopover.Y);
+  P.Active := True;
+  Wait(100);
+  AnnounceInput(FInside, CN_KEYDOWN);
+  MoveTo(CAway.X, CAway.Y);
+  Wait(3000);
+  AssertTrue('the user is typing in it', P.Showing);
+end;
+
+{ TestWithAMenuOrADialogUpLeavingDoesNotCloseIt
+  Opened from inside it, the mouse being on that now. Once it is gone the time starts anew. }
+procedure TTyPopoverPassiveTest.TestWithAMenuOrADialogUpLeavingDoesNotCloseIt;
+var
+  P: TPopAccess;
+  m: TPopupMenu;
+  dialog: Boolean;
+  tag: string;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnMouseLeave := True;
+  m := TPopupMenu.Create(nil);
+  try
+    for dialog := False to True do
+    begin
+      WriteStr(tag, 'dialog ', dialog);
+      // One that opened a dialog has the focus, or had: a passive one would close by itself.
+      P.ActivateOnPopup := dialog;
+      ShowIt(COnPopover.X, COnPopover.Y);
+      MoveTo(CAway.X, CAway.Y);
+      Wait(TyPopoverLeaveDelay - 150);   // away for a while before it opens
+      if dialog then Application.ModalStarted else ActivePopupMenu := m;
+      try
+        Wait(3000);
+        AssertTrue(tag + ': up while it is', P.Showing);
+      finally
+        if dialog then Application.ModalFinished else ActivePopupMenu := nil;
+      end;
+      Wait(TyPopoverLeaveDelay - 50);
+      AssertTrue(tag + ': the time counts from here', P.Showing);
+      Wait(50);
+      AssertFalse(tag + ': and then it goes', P.Showing);
+    end;
+    // Put up in a dialog itself, that one holds nothing.
+    Application.ModalStarted;
+    try
+      ShowIt(COnPopover.X, COnPopover.Y);
+      CheckLeaving('in a dialog');
+    finally
+      Application.ModalFinished;
+    end;
+  finally
+    m.Free;
+  end;
+end;
+
+{ TestShownAgainThePointerHasToComeAgain
+  An application that moves the popover along with the caret: the pointer that happened to be
+  over the old place has not left the new one. }
+procedure TTyPopoverPassiveTest.TestShownAgainThePointerHasToComeAgain;
+var
+  P: TPopAccess;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnMouseLeave := True;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  P.BeginShowing(Rect(900, 500, 910, 520), CWork, 96);
+  Wait(3000);
+  AssertTrue('it has not been here yet', P.Showing);
+  MoveTo(905, 510);
+  CheckLeaving('the new place');
+end;
+
+procedure TTyPopoverPassiveTest.TestLeavingOffAndOnWhileUp;
+var
+  P: TPopAccess;
+  t0: QWord;
+begin
+  P := TPopAccess(FPop);
+  P.ActivateOnPopup := True;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  P.CloseOnMouseLeave := True;   // the timer runs from now on
+  P.Pointer := CAway;
+  t0 := GetTickCount64;
+  while P.Showing and (GetTickCount64 - t0 < 20000) do Pump720(20);
+  AssertFalse('switched on while it is up', P.Showing);
+  AssertTrue('it is watched', P.HideReason = phrMouseLeave);
+
+  ShowIt(COnTarget.X, COnTarget.Y);
+  P.CloseOnMouseLeave := False;
+  P.Pointer := CAway;
+  Pump720(700);
+  AssertTrue('switched off again, it is not', P.Showing);
+end;
+
+{ TestTheTimerWatchesThePointer
+  The looks are really taken, with nothing announced and nothing called by the test. }
+procedure TTyPopoverPassiveTest.TestTheTimerWatchesThePointer;
+var
+  P: TPopAccess;
+  t0: QWord;
+begin
+  P := TPopAccess(FPop);
+  P.CloseOnMouseLeave := True;
+  ShowIt(COnTarget.X, COnTarget.Y);
+  Pump720(700);
+  AssertTrue('over the target it stays', P.Showing);
+  t0 := GetTickCount64;
+  P.Pointer := CAway;
+  while P.Showing and (GetTickCount64 - t0 < 20000) do Pump720(20);
+  AssertFalse('away it closes', P.Showing);
+  AssertTrue('not at once', GetTickCount64 - t0 >= 200);
+  AssertTrue('for that reason', P.HideReason = phrMouseLeave);
+end;
+
+{$IFDEF LCLWin32}
+{ ============================== TPopoverPassiveWindow720Test ============================== }
+
+const
+  CFar720 = -12000;   // off any screen
+  GW_HWNDPREV = 3;
+  WS_EX_NOACTIVATE = $08000000;
+
+type
+  { Puts its window up for real. The pointer is where the test says, and the activation is taken
+    within this thread only: BringToFront would ask for the foreground as well. }
+  TPopWindowed = class(TTyPopover)
+  private
+    FWinProc: TWndMethod;
+    procedure WinMessage(var AMessage: TLMessage);
+  protected
+    function PointerPos: TPoint; override;
+    procedure ActivateWindow; override;
+    procedure ShowPopupWindow; override;
+  public
+    Pointer: TPoint;
+    Activations: Integer;
+    procedure WatchTick(AMs: Integer);
+    function IsPassive: Boolean;
+    function Win: TForm;
+  end;
+
+  { Every form these tests make. Counts being deactivated for another window of this process.
+    Another process that takes the foreground (a test run alongside) or gives it back is no doing
+    of the popover's. }
+  TForm720 = class(TForm)
+  protected
+    procedure WMActivate(var Message: TLMActivate); message LM_ACTIVATE;
+  public
+    Inactive: Integer;
+  end;
+
+  { The same for the focus. }
+  TEdit720 = class(TTyEdit)
+  protected
+    procedure WMKillFocus(var Message: TLMKillFocus); message LM_KILLFOCUS;
+  public
+    Lost: Integer;
+  end;
+
+function GetWindow(AWnd: HWND; ACmd: LongWord): HWND; stdcall; external 'user32.dll' name 'GetWindow';
+function CreateWindowEx720(AExStyle: DWORD; AClass, AName: PChar; AStyle: DWORD;
+  X, Y, AWidth, AHeight: LongInt; AParent: HWND; AMenu: HMENU; AInstance: HINST;
+  AParam: Pointer): HWND; stdcall; external 'user32.dll' name 'CreateWindowExA';
+function DestroyWindow(AWnd: HWND): LongBool; stdcall; external 'user32.dll' name 'DestroyWindow';
+function GetWindowThreadProcessId(AWnd: HWND; AProcess: PDWORD): DWORD; stdcall;
+  external 'user32.dll' name 'GetWindowThreadProcessId';
+
+var
+  { Another process took the activation from a window of this one, or gave it to one. }
+  Disturbed720: Boolean = False;
+  Activating720: Boolean = False;   // the test, or its popover, is doing it
+
+function FarArea720(const AAnchorScreen: TRect): TRect;
+begin
+  Result := Rect(CFar720 - 2000, CFar720 - 2000, CFar720 + 2000, CFar720 + 2000);
+end;
+
+function WindowAbove720(AUpper, ALower: HWND): Boolean;
+var
+  h: HWND;
+begin
+  h := GetWindow(ALower, GW_HWNDPREV);
+  while h <> 0 do
+  begin
+    if h = AUpper then Exit(True);
+    h := GetWindow(h, GW_HWNDPREV);
+  end;
+  Result := False;
+end;
+
+function OfThisProcess720(AWnd: HWND): Boolean;
+var
+  pid: DWORD;
+begin
+  pid := 0;
+  if AWnd <> 0 then GetWindowThreadProcessId(AWnd, @pid);
+  Result := pid = DWORD(GetProcessID);
+end;
+
+{ Make AWnd the active window of this thread: what a click or a switch to it does. Never
+  SetForegroundWindow: the desktop is the user's. }
+procedure Activate720(AWnd: HWND);
+begin
+  Activating720 := True;
+  try
+    SetActiveWindow(AWnd);
+  finally
+    Activating720 := False;
+  end;
+end;
+
+{ A window of ours was activated or deactivated. The other window of the two is one of this
+  process's, unless it was another process's doing: there is none then, or a stranger's. }
+procedure NoteActivation720(const AMessage: TLMActivate);
+begin
+  if OfThisProcess720(AMessage.ActiveWindow) then Exit;
+  if (AMessage.Active = WA_INACTIVE) or not Activating720 then Disturbed720 := True;
+end;
+
+procedure TForm720.WMActivate(var Message: TLMActivate);
+begin
+  NoteActivation720(Message);
+  if (Message.Active = WA_INACTIVE) and OfThisProcess720(Message.ActiveWindow) then
+    Inc(Inactive);
+  inherited;
+end;
+
+procedure TEdit720.WMKillFocus(var Message: TLMKillFocus);
+begin
+  if OfThisProcess720(Message.FocusedWnd) then Inc(Lost) else Disturbed720 := True;
+  inherited;
+end;
+
+procedure TPopWindowed.WinMessage(var AMessage: TLMessage);
+begin
+  if AMessage.Msg = LM_ACTIVATE then NoteActivation720(TLMActivate(AMessage));
+  FWinProc(AMessage);
+end;
+
+function TPopWindowed.PointerPos: TPoint;
+begin
+  Result := Pointer;
+end;
+
+procedure TPopWindowed.ActivateWindow;
+begin
+  Inc(Activations);
+  Activate720(PopupWindow.Handle);
+end;
+
+procedure TPopWindowed.ShowPopupWindow;
+begin
+  if not Assigned(FWinProc) then
+  begin
+    FWinProc := PopupWindow.WindowProc;
+    PopupWindow.WindowProc := @WinMessage;
+  end;
+  if PopupPassive then
+    inherited ShowPopupWindow
+  else
+  begin
+    TyShowPassive(PopupWindow, True);
+    TySetPopupNoActivate(PopupWindow, False);
+  end;
+end;
+
+procedure TPopWindowed.WatchTick(AMs: Integer);
+begin
+  inherited WatchTick(AMs);
+end;
+
+function TPopWindowed.IsPassive: Boolean;
+begin
+  Result := PopupPassive;
+end;
+
+function TPopWindowed.Win: TForm;
+begin
+  Result := PopupWindow;
+end;
+
+{ AppLosesTheUser by the test itself: that is no disturbance. }
+procedure LoseTheUser;
+var
+  was: Boolean;
+begin
+  was := Disturbed720;
+  AppLosesTheUser;
+  Disturbed720 := was;
+end;
+
+procedure TPopoverPassiveWindow720Test.AppDeactivated(Sender: TObject);
+begin
+  Disturbed720 := True;
+end;
+
+procedure TPopoverPassiveWindow720Test.RunTest;
+var
+  i: Integer;
+begin
+  for i := 1 to 20 do
+  begin
+    Disturbed720 := False;
+    try
+      inherited RunTest;
+      Exit;
+    except
+      Pump720(50);   // the news of it is queued
+      if not Disturbed720 or (i = 20) then raise;
+    end;
+    TearDown;
+    Pump720(200);
+    SetUp;
+  end;
+end;
+
+procedure TPopoverPassiveWindow720Test.FormDeactivate(Sender: TObject);
+begin
+  Inc(FDeactivations);
+end;
+
+procedure TPopoverPassiveWindow720Test.CancelClick(Sender: TObject);
+begin
+  Inc(FCancelled);
+end;
+
+procedure TPopoverPassiveWindow720Test.SetUp;
+begin
+  Application.AddOnDeactivateHandler(@AppDeactivated);
+  FForm := TForm720.CreateNew(nil);
+  FForm.SetBounds(CFar720, CFar720, 500, 300);
+  FForm.OnDeactivate := @FormDeactivate;
+  TyShowPassive(FForm);
+  TySetPopupNoActivate(FForm, False);
+  FEdit := TEdit720.Create(FForm);
+  FEdit.Parent := FForm;
+  FEdit.SetBounds(10, 10, 150, 24);
+  FHolder := TWinControl.Create(FForm);
+  FHolder.Parent := FForm;
+  FHolder.SetBounds(200, 10, 200, 60);
+  FTarget := TWinControl.Create(FForm);
+  FTarget.Parent := FHolder;
+  FTarget.SetBounds(10, 10, 80, 24);
+  FCancel := TButton.Create(FForm);
+  FCancel.Parent := FForm;
+  FCancel.SetBounds(10, 100, 75, 25);
+  FCancel.Cancel := True;
+  FCancel.OnClick := @CancelClick;
+  FPanel := TWinControl.Create(FForm);
+  FPanel.Visible := False;
+  FPanel.Parent := FForm;
+  FPanel.SetBounds(10, 150, 220, 80);
+  FFirst := TTyEdit.Create(FForm);
+  FFirst.Parent := FPanel;
+  FFirst.SetBounds(5, 5, 100, 24);
+  FSecond := TTyEdit.Create(FForm);
+  FSecond.Parent := FPanel;
+  FSecond.SetBounds(5, 40, 100, 24);
+  FPop := TPopWindowed.Create(nil);
+  FPop.Content := FPanel;
+  FPop.Target := FTarget;
+  FPop.ActivateOnPopup := False;
+  FPop.AnimationsEnabled := False;
+  TyPopupWorkArea := @FarArea720;
+end;
+
+procedure TPopoverPassiveWindow720Test.TearDown;
+begin
+  TyPopupWorkArea := @TyMonitorWorkArea;
+  Application.RemoveOnDeactivateHandler(@AppDeactivated);
+  FreeAndNil(FPop);
+  FreeAndNil(FForm);
+  Pump720(10);
+end;
+
+procedure TPopoverPassiveWindow720Test.MakeActive;
+begin
+  Activate720(FForm.Handle);
+  Pump720(20);
+  FEdit.SetFocus;
+  Pump720(20);
+  AssertTrue('precondition: the form is the active window', GetActiveWindow = FForm.Handle);
+  AssertSame('precondition: and the active form', FForm, Screen.ActiveCustomForm);
+  AssertTrue('precondition: the edit has the focus', GetFocus = FEdit.Handle);
+  FDeactivations := 0;
+  FCancelled := 0;
+  TPopWindowed(FPop).Activations := 0;
+  TForm720(FForm).Inactive := 0;
+  TEdit720(FEdit).Lost := 0;
+end;
+
+procedure TPopoverPassiveWindow720Test.ShowPassive;
+begin
+  MakeActive;
+  FPop.Show;
+  Pump720(60);
+  CheckUntouched('setup');
+end;
+
+procedure TPopoverPassiveWindow720Test.CheckUntouched(const AMsg: string);
+var
+  P: TPopWindowed;
+begin
+  P := TPopWindowed(FPop);
+  AssertTrue(AMsg + ': the popover is on screen', P.Showing and P.Win.Visible
+    and IsWindowVisible(P.Win.Handle));
+  AssertTrue(AMsg + ': with its content', FPanel.IsVisible and (FPanel.Parent = P.Win));
+  AssertTrue(AMsg + ': above the form', WindowAbove720(P.Win.Handle, FForm.Handle));
+  AssertTrue(AMsg + ': passive', P.IsPassive);
+  AssertEquals(AMsg + ': never activated', 0, P.Activations);
+  AssertEquals(AMsg + ': the form''s OnDeactivate', 0, FDeactivations);
+  AssertEquals(AMsg + ': its window deactivated', 0, TForm720(FForm).Inactive);
+  AssertEquals(AMsg + ': the edit lost the focus', 0, TEdit720(FEdit).Lost);
+  AssertTrue(AMsg + ': the form is the active window', GetActiveWindow = FForm.Handle);
+  AssertSame(AMsg + ': and the active form', FForm, Screen.ActiveCustomForm);
+  AssertTrue(AMsg + ': the edit has the focus', GetFocus = FEdit.Handle);
+end;
+
+procedure TPopoverPassiveWindow720Test.PressEscape(AControl: TWinControl);
+begin
+  SendMessage(AControl.Handle, LM_KEYDOWN, VK_ESCAPE, 1);
+  SendMessage(AControl.Handle, LM_KEYUP, VK_ESCAPE, PtrInt($C0000001));
+  Pump720(10);
+end;
+
+function TPopoverPassiveWindow720Test.NewInner(out ABox: TWinControl): TTyPopover;
+begin
+  ABox := TWinControl.Create(FForm);
+  ABox.Visible := False;
+  ABox.Parent := FForm;
+  ABox.SetBounds(300, 200, 60, 30);
+  Result := TPopWindowed.Create(nil);
+  Result.Content := ABox;
+  Result.Target := FSecond;
+  Result.AnimationsEnabled := False;
+  Result.ActivateOnPopup := False;
+end;
+
+{ A click as the system has it: the window under the pointer is activated, unless it is one that
+  is not to be, and then come the press and the release. }
+procedure TPopoverPassiveWindow720Test.ClickAt(AControl: TWinControl);
+var
+  top: HWND;
+begin
+  top := GetParentForm(AControl).Handle;
+  if GetWindowLong(top, GWL_EXSTYLE) and WS_EX_NOACTIVATE = 0 then Activate720(top);
+  SendMessage(AControl.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
+  SendMessage(AControl.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+  Pump720(20);
+end;
+
+procedure TPopoverPassiveWindow720Test.TestTheFocusStaysWhereItIs;
+var
+  cover: TForm;
+begin
+  ShowPassive;
+  cover := TForm720.CreateNew(nil);
+  try
+    cover.BorderStyle := bsNone;
+    cover.FormStyle := fsStayOnTop;
+    cover.SetBounds(FForm.Left, FForm.Top, 300, 200);
+    TyShowPassive(cover, True);
+    AssertTrue('setup: another window came over it',
+      WindowAbove720(cover.Handle, TPopWindowed(FPop).Win.Handle));
+    FPop.Show;   // again while it is up
+    Pump720(20);
+    CheckUntouched('shown again');
+    AssertTrue('on top, as a Show puts it',
+      WindowAbove720(TPopWindowed(FPop).Win.Handle, cover.Handle));
+  finally
+    cover.Free;
+  end;
+  Pump720(250);   // the watching goes on, and finds nothing
+  CheckUntouched('a while later');
+  FPop.Hide;
+  Pump720(20);
+  AssertFalse('it goes', IsWindowVisible(TPopWindowed(FPop).Win.Handle));
+  AssertEquals('taking nothing with it', 0, FDeactivations + TForm720(FForm).Inactive
+    + TEdit720(FEdit).Lost);
+  FPop.Show;   // the same window once more
+  Pump720(20);
+  CheckUntouched('and comes up');
+end;
+
+procedure TPopoverPassiveWindow720Test.TestWithEffectsAndKeptContentToo;
+var
+  P: TPopWindowed;
+  i: Integer;
+begin
+  P := TPopWindowed(FPop);
+  P.AnimationsEnabled := True;
+  P.AnimationOptions.ShowingAnimationTime := 200;
+  P.AnimationOptions.HidingAnimationTime := 5000;
+  P.KeepContent := True;
+  P.Prepare;
+  MakeActive;
+  for i := 1 to 2 do
+  begin
+    P.Show;
+    if (i = 1) and TyPopoverFadeSupported then
+      AssertTrue('setup: it is coming in', P.Animating or not TyDefaultController.AnimationsOn);
+    P.AdvanceAnimation(400);
+    Pump720(20);
+    CheckUntouched('shown');
+    P.Hide;
+    P.Show;   // caught fading out
+    P.AdvanceAnimation(400);
+    CheckUntouched('turned back');
+    P.Hide;
+    P.AdvanceAnimation(10000);
+    Pump720(20);
+    AssertFalse('gone', IsWindowVisible(P.Win.Handle));
+    AssertSame('the content is kept', P.Win, FPanel.Parent);
+  end;
+end;
+
+{ TestAClickIntoItGivesTheFocusToWhatWasClicked
+  The click goes to the second edit, not to the first tab stop; the popover is then a window
+  like any other, and closes when the form takes the activation back. }
+procedure TPopoverPassiveWindow720Test.TestAClickIntoItGivesTheFocusToWhatWasClicked;
+var
+  P: TPopWindowed;
+begin
+  P := TPopWindowed(FPop);
+  ShowPassive;
+  ClickAt(FSecond);
+  AssertTrue('it stays', P.Showing);
+  AssertFalse('no longer passive', P.IsPassive);
+  AssertTrue('it is the active window', GetActiveWindow = P.Win.Handle);
+  AssertEquals('the system saw to that', 0, P.Activations);
+  AssertSame('and the active form', P.Win, Screen.ActiveCustomForm);
+  AssertTrue('the clicked control has the focus', GetFocus = FSecond.Handle);
+  Pump720(250);
+  AssertTrue('it stays up', P.Showing);
+  P.Show;
+  Pump720(20);
+  AssertTrue('shown again, the focus stays in it', GetFocus = FSecond.Handle);
+  AssertFalse('and it is what it was', P.IsPassive);
+  Activate720(FForm.Handle);
+  Pump720(20);
+  AssertFalse('going back to the form closes it', P.Showing);
+  AssertTrue('as a click away', P.HideReason = phrClickOutside);
+
+  ShowPassive;   // and the next time it is passive again
+end;
+
+{ TestAPressOnItsTargetWaitsForTheClick
+  The pointer is on the Target by its rect on screen, as PointerPos has it. }
+procedure TPopoverPassiveWindow720Test.TestAPressOnItsTargetWaitsForTheClick;
+var
+  P: TPopWindowed;
+begin
+  P := TPopWindowed(FPop);
+  ShowPassive;
+  P.Pointer := FTarget.ClientToScreen(Point(4, 4));
+  SendMessage(FTarget.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
+  AssertTrue('up for the Target to see', P.Showing);
+  SendMessage(FTarget.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+  Pump720(20);
+  AssertFalse('it did nothing: closed', P.Showing);
+  AssertTrue('as a click away', P.HideReason = phrClickOutside);
+
+  ShowPassive;
+  P.Pointer := FEdit.ClientToScreen(Point(4, 4));
+  SendMessage(FEdit.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
+  AssertFalse('anywhere else it does not wait', P.Showing);
+  SendMessage(FEdit.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+end;
+
+procedure TPopoverPassiveWindow720Test.InModal(Data: PtrInt);
+begin
+  FFailure := '';
+  try
+    try
+      Activate720(FDialog.Handle);
+      Pump720(20);
+      FInModal();
+    except
+      on E: Exception do FFailure := E.Message;
+    end;
+  finally
+    FPop.Hide;
+    FDialog.ModalResult := mrOk;
+  end;
+end;
+
+procedure TPopoverPassiveWindow720Test.DialogTimeUp(Sender: TObject);
+begin
+  FDialog.ModalResult := mrAbort;   // whatever happened, the run goes on
+end;
+
+procedure TPopoverPassiveWindow720Test.RunInModal(ATest: TThreadMethod; ATargetOnIt: Boolean);
+begin
+  FDialog := TForm720.CreateNew(nil);
+  FDialogTime := TTimer.Create(nil);
+  try
+    FDialog.SetBounds(CFar720 + 100, CFar720 + 100, 300, 200);
+    FDialog.PopupMode := pmExplicit;
+    FDialog.PopupParent := FForm;
+    FDialogEdit := TTyEdit.Create(FDialog);
+    FDialogEdit.Parent := FDialog;
+    FDialogEdit.SetBounds(10, 100, 100, 24);
+    with TButton.Create(FDialog) do
+    begin
+      Parent := FDialog;
+      SetBounds(10, 140, 75, 25);
+      Cancel := True;
+      OnClick := @CancelClick;
+    end;
+    if ATargetOnIt then FHolder.Parent := FDialog;
+    FDialogTime.Interval := 10000;
+    FDialogTime.OnTimer := @DialogTimeUp;
+    FInModal := ATest;
+    FFailure := 'the dialog never ran its test';
+    Application.QueueAsyncCall(@InModal, 0);
+    FDialog.ShowModal;
+    Pump720(20);
+    if FFailure <> '' then Fail(FFailure);
+  finally
+    FHolder.Parent := FForm;
+    FreeAndNil(FDialogTime);
+    FreeAndNil(FDialog);
+  end;
+end;
+
+procedure TPopoverPassiveWindow720Test.ClickInModal;
+var
+  P: TPopWindowed;
+begin
+  P := TPopWindowed(FPop);
+  P.Show;
+  Pump720(20);
+  AssertTrue('up over the dialog', P.Showing and P.IsPassive);
+  AssertTrue('which is still active', GetActiveWindow = FDialog.Handle);
+  ClickAt(P.Win);   // nothing there takes the focus by itself
+  AssertTrue('clicked: up', P.Showing and not P.IsPassive);
+  AssertTrue('and active', GetActiveWindow = P.Win.Handle);
+  Activate720(FDialog.Handle);
+  Pump720(20);
+  AssertFalse('back to the dialog: closed', P.Showing);
+end;
+
+{ TestInAModalDialogAClickIntoItActivatesIt
+  Over a modal form, where LCL's BringToFront does nothing for another one. }
+procedure TPopoverPassiveWindow720Test.TestInAModalDialogAClickIntoItActivatesIt;
+begin
+  MakeActive;
+  RunInModal(@ClickInModal, True);
+end;
+
+procedure TPopoverPassiveWindow720Test.EscapeInModal;
+begin
+  FDialogEdit.SetFocus;
+  Pump720(20);
+  AssertTrue('setup: the popover is still up', FPop.Showing and TPopWindowed(FPop).IsPassive);
+  FCancelled := 0;
+  PressEscape(FDialogEdit);
+  AssertEquals('the dialog is cancelled by the first Escape', 1, FCancelled);
+  AssertTrue('the popover behind it is left alone', FPop.Showing);
+end;
+
+{ TestEscapeInAModalDialogIsTheDialogs
+  The popover stays up under it, CloseOnClickOutside being off. Also where the form that was
+  active when it came up has closed, and the dialog is the next one to be active. }
+procedure TPopoverPassiveWindow720Test.TestEscapeInAModalDialogIsTheDialogs;
+var
+  list: TForm;
+begin
+  FPop.CloseOnClickOutside := False;
+  ShowPassive;
+  RunInModal(@EscapeInModal, False);
+
+  list := TForm720.CreateNew(nil);
+  try
+    list.BorderStyle := bsNone;
+    list.SetBounds(CFar720 + 600, CFar720, 50, 50);
+    TyShowPassive(list);
+    TySetPopupNoActivate(list, False);
+    Activate720(list.Handle);
+    Pump720(20);
+    FPop.Show;
+    AssertTrue('setup: up', FPop.Showing);
+    list.Hide;
+    RunInModal(@EscapeInModal, False);
+  finally
+    list.Free;
+  end;
+end;
+
+{ TestEscapeClosesItAndLeavesTheCancelButtonAlone
+  The key goes to the edit, which has no use for it. LCL presses the form's Cancel button when
+  an Escape nobody used is let go: not this one, but the next. }
+procedure TPopoverPassiveWindow720Test.TestEscapeClosesItAndLeavesTheCancelButtonAlone;
+begin
+  ShowPassive;
+  PressEscape(FEdit);
+  AssertFalse('closed', FPop.Showing);
+  AssertTrue('for that reason', FPop.HideReason = phrEscape);
+  AssertEquals('the form is not cancelled', 0, FCancelled);
+  AssertTrue('the edit has the focus', GetFocus = FEdit.Handle);
+  PressEscape(FEdit);
+  AssertEquals('the next one is the form''s', 1, FCancelled);
+
+  FPop.CloseOnEscape := False;
+  FPop.Show;
+  PressEscape(FEdit);
+  AssertTrue('switched off, it stays', FPop.Showing);
+  AssertEquals('and the key is the form''s', 2, FCancelled);
+end;
+
+{ TestEscapeClosesTheOneThatCameOverAnOrdinaryOneFirst
+  An edit in a popover that has the focus, and over it a passive one, a hint for what is being
+  typed. The newer one goes first, as with several passive ones. }
+procedure TPopoverPassiveWindow720Test.TestEscapeClosesTheOneThatCameOverAnOrdinaryOneFirst;
+var
+  P: TPopWindowed;
+  inner: TTyPopover;
+  box: TWinControl;
+begin
+  P := TPopWindowed(FPop);
+  inner := NewInner(box);
+  try
+    ShowPassive;
+    ClickAt(FSecond);
+    inner.Show;
+    AssertTrue('setup: the focus is in the outer one, with the other over it',
+      not P.IsPassive and inner.Showing and (GetFocus = FSecond.Handle));
+    PressEscape(FSecond);
+    AssertFalse('the newer one', inner.Showing);
+    AssertTrue('by the key', inner.HideReason = phrEscape);
+    AssertTrue('and that only', P.Showing);
+    PressEscape(FSecond);
+    AssertFalse('then the other', P.Showing);
+    AssertTrue('by the key as well', P.HideReason = phrEscape);
+
+    // One that does not close on Escape is no reason to hold the key back.
+    ShowPassive;
+    ClickAt(FSecond);
+    inner.CloseOnEscape := False;
+    inner.Show;
+    PressEscape(FSecond);
+    AssertFalse('the outer one takes it', P.Showing);
+    inner.Hide;
+    inner.CloseOnEscape := True;
+
+    // Nor is one that stands on the form.
+    ShowPassive;
+    ClickAt(FSecond);
+    inner.Target := FEdit;
+    inner.Show;
+    PressEscape(FSecond);
+    AssertFalse('the one with the focus', P.Showing);
+    AssertTrue('not the one elsewhere', inner.Showing);
+  finally
+    inner.Free;
+    box.Free;
+  end;
+end;
+
+{ TestAnotherFormTakingTheActivationClosesIt
+  Its own form coming to the front does not: the popover is over that one. }
+procedure TPopoverPassiveWindow720Test.TestAnotherFormTakingTheActivationClosesIt;
+var
+  other: TForm;
+  e: TTyEdit;
+begin
+  other := TForm720.CreateNew(nil);
+  try
+    other.SetBounds(CFar720 + 600, CFar720, 200, 100);
+    TyShowPassive(other);
+    TySetPopupNoActivate(other, False);
+    ShowPassive;
+    Activate720(other.Handle);
+    Pump720(20);
+    AssertFalse('closed', FPop.Showing);
+    AssertTrue('the user turned elsewhere', FPop.HideReason = phrClickOutside);
+
+    e := TTyEdit.Create(other);
+    e.Parent := other;
+    e.SetFocus;
+    FPop.Show;   // over a form that is not the active one: hovering does that
+    PressEscape(e);
+    AssertFalse('an Escape where the focus was as it opened closes it', FPop.Showing);
+    FPop.Show;
+    Pump720(20);
+    AssertTrue('setup: up', FPop.Showing);
+    Activate720(FForm.Handle);
+    Pump720(20);
+    AssertTrue('its own form', FPop.Showing);
+    Activate720(other.Handle);
+    Pump720(20);
+    AssertFalse('and away from it', FPop.Showing);
+
+    FPop.CloseOnClickOutside := False;
+    ShowPassive;
+    Activate720(other.Handle);
+    Pump720(150);
+    AssertTrue('with CloseOnClickOutside off it stays', FPop.Showing);
+  finally
+    other.Free;
+  end;
+end;
+
+{ TestShownBeforeItsFormIsActiveItStays
+  Put up by a handler of the form that is only coming up, or by a pick from a drop-down that
+  is closing: the form that takes the activation then does not take it from anyone. }
+procedure TPopoverPassiveWindow720Test.TestShownBeforeItsFormIsActiveItStays;
+var
+  list, other: TForm;
+begin
+  MakeActive;
+  list := TForm720.CreateNew(nil);
+  other := TForm720.CreateNew(nil);
+  try
+    list.BorderStyle := bsNone;
+    list.SetBounds(CFar720 + 600, CFar720, 50, 50);
+    TyShowPassive(list);
+    Activate720(list.Handle);
+    Pump720(20);
+    AssertSame('setup: the list is the active form', list, Screen.ActiveCustomForm);
+    // Over a form that is neither of the two.
+    other.SetBounds(CFar720 + 700, CFar720, 200, 200);
+    TyShowPassive(other);
+    FHolder.Parent := other;
+    FPop.Show;
+    Pump720(20);
+    AssertTrue('setup: up', FPop.Showing);
+    list.Hide;
+    Activate720(FForm.Handle);
+    Pump720(150);
+    AssertTrue('the list handed on', FPop.Showing);
+    Activate720(other.Handle);
+    Pump720(150);
+    AssertTrue('its own form', FPop.Showing);
+    Activate720(FForm.Handle);
+    Pump720(150);
+    AssertFalse('and now it is left', FPop.Showing);
+
+    // The same with a list that is freed when it closes.
+    TyShowPassive(list);
+    Activate720(list.Handle);
+    Pump720(20);
+    AssertSame('setup: the list is the active form', list, Screen.ActiveCustomForm);
+    FPop.Show;
+    BeginPoison;
+    try
+      FreeAndNil(list);
+      Activate720(FForm.Handle);
+      Pump720(20);
+    finally
+      EndPoison;
+    end;
+    AssertTrue('gone, it was left by nobody', FPop.Showing);
+  finally
+    FHolder.Parent := FForm;
+    list.Free;
+    other.Free;
+  end;
+end;
+
+procedure TPopoverPassiveWindow720Test.TestItsFormMovedOrResizedClosesIt;
+var
+  P: TPopWindowed;
+begin
+  P := TPopWindowed(FPop);
+  P.CloseOnClickOutside := False;   // whatever that says
+  P.CloseOnEscape := False;
+  ShowPassive;
+  P.WatchTick(50);
+  AssertTrue('where it was', P.Showing);
+  FForm.Left := FForm.Left + 5;
+  P.WatchTick(50);
+  AssertFalse('moved', P.Showing);
+  AssertTrue('no click', P.HideReason = phrCode);
+  ShowPassive;
+  FForm.Width := FForm.Width + 5;
+  P.WatchTick(50);
+  AssertFalse('resized', P.Showing);
+  FForm.SetBounds(CFar720, CFar720, 500, 300);
+
+  // An activated one stays, as ever.
+  P.ActivateOnPopup := True;
+  P.CloseOnMouseLeave := True;
+  MakeActive;
+  P.Show;
+  FForm.Left := FForm.Left + 5;
+  P.WatchTick(50);
+  AssertTrue('activated, it stays', P.Showing);
+  FForm.SetBounds(CFar720, CFar720, 500, 300);
+end;
+
+{ TestWithNoTargetItIsTheActiveFormsThen
+  Put up at a rect, with no Target: the form that is active then is the one it belongs to. }
+procedure TPopoverPassiveWindow720Test.TestWithNoTargetItIsTheActiveFormsThen;
+var
+  P: TPopWindowed;
+  other: TForm;
+begin
+  P := TPopWindowed(FPop);
+  P.Target := nil;
+  P.CloseOnClickOutside := False;
+  MakeActive;
+  P.ShowAt(Rect(CFar720 + 20, CFar720 + 50, CFar720 + 22, CFar720 + 66));
+  Pump720(60);
+  CheckUntouched('at the caret');
+  P.WatchTick(50);
+  AssertTrue('it stays', P.Showing);
+  FForm.Top := FForm.Top + 5;
+  P.WatchTick(50);
+  AssertFalse('until the form moves', P.Showing);
+
+  other := TForm720.CreateNew(nil);
+  try
+    other.SetBounds(CFar720 + 600, CFar720, 200, 100);
+    TyShowPassive(other);
+    TySetPopupNoActivate(other, False);
+    Activate720(other.Handle);
+    Pump720(20);
+    AssertSame('setup: another form is active', other, Screen.ActiveCustomForm);
+    P.ShowAt(Rect(CFar720 + 620, CFar720 + 50, CFar720 + 622, CFar720 + 66));
+    P.WatchTick(50);
+    AssertTrue('setup: up', P.Showing);
+  finally
+    other.Free;
+  end;
+  P.WatchTick(50);
+  AssertFalse('or is freed', P.Showing);
+  AssertTrue('no click', P.HideReason = phrCode);
+end;
+
+procedure TPopoverPassiveWindow720Test.TestItsFormMinimisedOrHiddenClosesIt;
+var
+  P: TPopWindowed;
+begin
+  P := TPopWindowed(FPop);
+  P.CloseOnClickOutside := False;
+  ShowPassive;
+  FForm.WindowState := wsMinimized;
+  P.WatchTick(50);
+  AssertFalse('minimised', P.Showing);
+  FForm.WindowState := wsNormal;
+  Pump720(30);
+  FForm.SetBounds(CFar720, CFar720, 500, 300);
+  ShowPassive;
+  FForm.Hide;
+  P.WatchTick(50);
+  AssertFalse('hidden', P.Showing);
+  TyShowPassive(FForm);
+  TySetPopupNoActivate(FForm, False);
+  Pump720(20);
+  { As the LCL hides the main form when the application is minimised: the window goes, and the
+    form does not hear of it. }
+  ShowPassive;
+  ShowWindow(FForm.Handle, SW_HIDE);
+  P.WatchTick(50);
+  AssertFalse('hidden by the system', P.Showing);
+  ShowWindow(FForm.Handle, SW_SHOWNA);
+  Pump720(20);
+end;
+
+procedure TPopoverPassiveWindow720Test.TestItsTargetHiddenClosesIt;
+var
+  P: TPopWindowed;
+begin
+  P := TPopWindowed(FPop);
+  P.CloseOnClickOutside := False;
+  ShowPassive;
+  FHolder.Left := FHolder.Left + 10;
+  P.WatchTick(50);
+  AssertTrue('a layout that shifts leaves it', P.Showing);
+  FTarget.Visible := False;
+  P.WatchTick(50);
+  AssertFalse('hidden', P.Showing);
+  AssertTrue('no click', P.HideReason = phrCode);
+  FTarget.Visible := True;
+  ShowPassive;
+  FHolder.Visible := False;   // a page that is turned
+  P.WatchTick(50);
+  AssertFalse('hidden with what it is on', P.Showing);
+  FHolder.Visible := True;
+end;
+
+{ TestAWindowOpenedFromInsideHoldsItOpen
+  The mouse leaves for a window that belongs to the content: a combo box's list, or one that a
+  control in the content owns, as a tool bar owns its overflow. The form itself, on screen all
+  the time, holds nothing. }
+procedure TPopoverPassiveWindow720Test.TestAWindowOpenedFromInsideHoldsItOpen;
+var
+  P: TPopWindowed;
+  c: TTyComboBox;
+  f: TForm;
+begin
+  P := TPopWindowed(FPop);
+  P.CloseOnMouseLeave := True;
+  P.CloseOnClickOutside := False;
+  c := TTyComboBox.Create(FForm);
+  c.Parent := FPanel;
+  c.SetBounds(110, 5, 100, 24);
+  c.Items.Add('One');
+  c.Items.Add('Two');
+  ShowPassive;
+  P.Pointer := P.Win.BoundsRect.CenterPoint;
+  P.WatchTick(50);
+  P.Pointer := Point(0, 0);
+  c.DropDown;
+  Pump720(20);
+  AssertTrue('setup: the list is open', c.DroppedDown);
+  P.WatchTick(5000);
+  AssertTrue('up while the list is', P.Showing);
+  c.CloseUp;
+  Activate720(FForm.Handle);
+  P.WatchTick(5000);
+  AssertFalse('and not after', P.Showing);
+  AssertTrue('for that reason', P.HideReason = phrMouseLeave);
+
+  P.Pointer := FForm.BoundsRect.TopLeft;
+  ShowPassive;
+  P.Pointer := P.Win.BoundsRect.CenterPoint;
+  P.WatchTick(50);
+  P.Pointer := Point(0, 0);
+  f := TForm720.CreateNew(FFirst);
+  try
+    f.BorderStyle := bsNone;
+    f.SetBounds(CFar720 + 600, CFar720, 50, 50);
+    TyShowPassive(f);
+    P.WatchTick(5000);
+    AssertTrue('up while a window of a control in it is', P.Showing);
+    f.Hide;
+    P.WatchTick(5000);
+    AssertFalse('and not after', P.Showing);
+  finally
+    f.Free;
+  end;
+end;
+
+{ TestAnotherPopoverOverIt
+  One on a control inside the first: activating it does not close the first, which is what it
+  stands on; and it goes when the first does. }
+procedure TPopoverPassiveWindow720Test.TestAnotherPopoverOverIt;
+var
+  P, inner: TPopWindowed;
+  box: TWinControl;
+begin
+  P := TPopWindowed(FPop);
+  box := TWinControl.Create(FForm);
+  box.Visible := False;
+  box.Parent := FForm;
+  box.SetBounds(300, 200, 60, 30);
+  inner := TPopWindowed.Create(nil);
+  try
+    inner.Content := box;
+    inner.Target := FSecond;
+    inner.AnimationsEnabled := False;
+    inner.ActivateOnPopup := False;
+    ShowPassive;
+    inner.Show;
+    Pump720(60);
+    CheckUntouched('two of them');
+    AssertTrue('both up', inner.Showing and inner.IsPassive);
+    ClickAt(box);
+    AssertTrue('the click is the inner one''s', inner.Showing and not inner.IsPassive);
+    AssertTrue('the outer one stays', P.Showing);
+    AssertTrue('as it was', P.IsPassive);
+    inner.Hide;
+    Pump720(20);
+
+    MakeActive;
+    if not P.Showing then P.Show;
+    inner.Show;
+    Pump720(20);
+    P.Hide;
+    inner.WatchTick(50);
+    AssertFalse('it goes with what it stands on', inner.Showing);
+    AssertSame('its content is home', FForm, box.Parent);
+  finally
+    inner.Free;
+    box.Free;
+  end;
+end;
+
+{ TestAnotherPopoverOverOneThatIsComingIn
+  The first is still moving to its place: that is not its being moved. Once it is there, it is. }
+procedure TPopoverPassiveWindow720Test.TestAnotherPopoverOverOneThatIsComingIn;
+var
+  P, inner: TPopWindowed;
+begin
+  if not TyDefaultController.AnimationsOn then Exit;
+  P := TPopWindowed(FPop);
+  P.AnimationsEnabled := True;
+  P.AnimationOptions.ShowingAnimationTime := 5000;
+  P.StyleOverride := '--popover-move-distance: 100px;';
+  inner := TPopWindowed.Create(nil);
+  try
+    inner.Target := FSecond;
+    inner.AnimationsEnabled := False;
+    inner.ActivateOnPopup := False;
+    MakeActive;
+    P.Show;
+    AssertTrue('setup: it is coming in', P.Animating);
+    inner.Show;
+    P.AdvanceAnimation(1000);
+    inner.WatchTick(50);
+    AssertTrue('on its way', inner.Showing);
+    P.AdvanceAnimation(10000);
+    AssertFalse('setup: it has arrived', P.Animating);
+    inner.WatchTick(50);
+    AssertTrue('arrived', inner.Showing);
+
+    // Going, it takes the other along, and not only when it has faded.
+    P.AnimationOptions.HidingAnimationTime := 5000;
+    P.Hide;
+    AssertTrue('setup: it is on its way out', P.Animating and P.Win.Visible);
+    inner.WatchTick(50);
+    AssertFalse('on its way out', inner.Showing);
+
+    P.Show;
+    P.AdvanceAnimation(10000);
+    inner.Show;
+    inner.WatchTick(50);
+    AssertTrue('setup: both up again', P.Showing and inner.Showing);
+    P.Win.Left := P.Win.Left + 5;
+    inner.WatchTick(50);
+    AssertFalse('moved', inner.Showing);
+  finally
+    inner.Free;
+  end;
+end;
+
+{ TestAClickIntoOneOverAnOrdinaryOneKeepsBoth
+  The user is in the outer popover, a passive one comes up over it, and the user clicks into
+  that. The outer one loses the activation to something of its own: it stays, and as nothing
+  tells it to go from then on, it watches like one that never had the activation. }
+procedure TPopoverPassiveWindow720Test.TestAClickIntoOneOverAnOrdinaryOneKeepsBoth;
+var
+  P, inner: TPopWindowed;
+  box: TWinControl;
+
+  { Both up, the user in the inner one. }
+  procedure Both(const AMsg: string; ATarget: Boolean);
+  begin
+    P.ActivateOnPopup := False;
+    ShowPassive;
+    ClickAt(FSecond);
+    AssertFalse(AMsg + ': setup: the user is in the outer one', P.IsPassive);
+    if ATarget then
+      inner.Show
+    else
+      inner.ShowAt(Rect(P.Win.Left + 10, P.Win.Top + 10, P.Win.Left + 12, P.Win.Top + 26));
+    Pump720(20);
+    AssertTrue(AMsg + ': setup: and the other one over it', inner.Showing and inner.IsPassive);
+    ClickAt(box);
+    AssertTrue(AMsg + ': the user is in the inner one', inner.Showing and not inner.IsPassive
+      and (GetActiveWindow = inner.Win.Handle));
+    AssertTrue(AMsg + ': the outer one stays', P.Showing);
+    Pump720(250);
+    AssertTrue(AMsg + ': both of them', P.Showing and inner.Showing);
+  end;
+
+begin
+  P := TPopWindowed(FPop);
+  inner := TPopWindowed(NewInner(box));
+  try
+    Both('back to the form', True);
+    ClickAt(FEdit);
+    AssertFalse('the form: the inner one goes', inner.Showing);
+    AssertFalse('and the outer one', P.Showing);
+    AssertTrue('as a click away', P.HideReason = phrClickOutside);
+
+    Both('back to the outer one', True);
+    ClickAt(FFirst);
+    AssertFalse('the outer one: the inner one goes', inner.Showing);
+    AssertTrue('the outer one has the user again', P.Showing and not P.IsPassive
+      and (GetFocus = FFirst.Handle));
+    Activate720(FForm.Handle);
+    Pump720(20);
+    AssertFalse('and closes like any other', P.Showing);
+
+    // A dialog, or another application, takes the activation from the inner one, which has it.
+    Both('something else', True);
+    Application.ModalStarted;
+    try
+      P.WatchTick(50);
+    finally
+      Application.ModalFinished;
+    end;
+    AssertTrue('a dialog of the system leaves both', P.Showing and inner.Showing);
+    LoseTheUser;
+    AssertTrue('so does another application', P.Showing and inner.Showing);
+    PressEscape(box);
+    AssertFalse('Escape closes the inner one', inner.Showing);
+    AssertTrue('and that only', P.Showing);
+    P.Hide;
+
+    Both('shown at a rect, with no Target', False);
+    P.Hide;
+    inner.Hide;
+
+    // Told that it lost the activation while no other form got it: gone elsewhere, not inside.
+    ShowPassive;
+    ClickAt(FSecond);
+    P.Win.OnDeactivate(P.Win);
+    AssertFalse('nowhere of its own', P.Showing);
+
+    // A popover that stands on the form is not its own.
+    ShowPassive;
+    ClickAt(FSecond);
+    inner.Target := FEdit;
+    inner.Show;
+    Activate720(inner.Win.Handle);   // before any press tells it so
+    Pump720(20);
+    AssertFalse('into one that is not over it: it goes', P.Showing);
+    AssertTrue('that one stays', inner.Showing);
+    inner.Hide;
+    inner.Target := FSecond;
+
+    // With CloseOnClickOutside off it does not go by the activation, so there is nothing to
+    // watch either: it stays an ordinary one.
+    P.CloseOnClickOutside := False;
+    ShowPassive;
+    ClickAt(FSecond);
+    inner.Show;
+    ClickAt(box);
+    AssertTrue('with the switch off: both stay', P.Showing and inner.Showing);
+    AssertFalse('and it is what it was', P.IsPassive);
+    inner.Hide;
+    P.Hide;
+    P.CloseOnClickOutside := True;
+
+    // Shown again with the user in it, and no Target to tell its form by: still over the form.
+    P.Target := nil;
+    MakeActive;
+    P.ShowAt(Rect(CFar720 + 20, CFar720 + 50, CFar720 + 22, CFar720 + 66));
+    ClickAt(FSecond);
+    P.ShowAt(Rect(CFar720 + 20, CFar720 + 50, CFar720 + 22, CFar720 + 66));
+    inner.Show;
+    ClickAt(box);
+    AssertTrue('setup: both up', P.Showing and P.IsPassive and inner.Showing);
+    FForm.Left := FForm.Left + 5;
+    P.WatchTick(50);
+    AssertFalse('it goes when the form is moved', P.Showing);
+    FForm.SetBounds(CFar720, CFar720, 500, 300);
+    P.Target := FTarget;
+    inner.Hide;
+
+    // On its way out already, it is nobody's any more.
+    P.AnimationsEnabled := True;
+    P.AnimationOptions.HidingAnimationTime := 5000;
+    ShowPassive;
+    ClickAt(FSecond);
+    inner.Show;
+    P.Hide;
+    if P.Animating then
+    begin
+      ClickAt(box);
+      AssertFalse('fading out: not passive', P.IsPassive);
+    end;
+    P.AnimationsEnabled := False;
+    P.Hide;
+    inner.Hide;
+
+    // The outer one activated from the start, and what always was: an inner one that takes the
+    // activation as it opens closes it.
+    P.ActivateOnPopup := True;
+    MakeActive;
+    P.Show;
+    Activate720(P.Win.Handle);
+    Pump720(20);
+    inner.Show;
+    ClickAt(box);
+    AssertTrue('activated from the start: both stay', P.Showing and inner.Showing);
+    P.Hide;
+    inner.Hide;
+    MakeActive;
+    P.Show;
+    Activate720(P.Win.Handle);
+    Pump720(20);
+    inner.ActivateOnPopup := True;
+    inner.Show;
+    Activate720(inner.Win.Handle);
+    Pump720(20);
+    AssertFalse('for an activated one it goes, as ever', P.Showing);
+  finally
+    inner.Free;
+    box.Free;
+  end;
+end;
+
+{ TestAWindowTheLCLDoesNotKnowTakesTheActivation
+  A window of the system, or of a library. No form of the LCL's gets the focus then, and the
+  popover's stays on record as the one that has it. }
+procedure TPopoverPassiveWindow720Test.TestAWindowTheLCLDoesNotKnowTakesTheActivation;
+var
+  P: TPopWindowed;
+  raw: HWND;
+  i: Integer;
+
+  procedure RawTakesOver;
+  begin
+    Activate720(raw);
+    Pump720(10);
+    AssertTrue('setup: the window is the active one', GetActiveWindow = raw);
+    AssertSame('setup: and the LCL has not noticed', P.Win, Screen.FocusedForm);
+  end;
+
+begin
+  P := TPopWindowed(FPop);
+  P.CloseOnMouseLeave := True;
+  P.CloseOnClickOutside := False;
+  raw := CreateWindowEx720(0, 'STATIC', '', LongInt(WS_POPUP) or WS_VISIBLE, CFar720 + 600,
+    CFar720, 100, 50, 0, 0, HInstance, nil);
+  AssertTrue('setup: a window', raw <> 0);
+  try
+    ShowPassive;
+    P.Pointer := P.Win.BoundsRect.CenterPoint;
+    P.WatchTick(50);
+    ClickAt(FSecond);
+    P.Pointer := Point(0, 0);
+    P.WatchTick(5000);
+    AssertTrue('the user is in it', P.Showing);
+    RawTakesOver;
+    P.WatchTick(5000);
+    AssertFalse('and not any more', P.Showing);
+    AssertTrue('gone with the mouse', P.HideReason = phrMouseLeave);
+
+    // Shown again while that window is active: nobody is in it, and nobody comes into it.
+    P.Show;
+    for i := 1 to 4 do P.WatchTick(50);
+    AssertTrue('passive, and staying so', P.Showing and P.IsPassive);
+    P.Hide;
+
+    // The form coming back leaves nobody, also where there is no Target to tell it by.
+    P.CloseOnClickOutside := True;
+    P.Target := nil;
+    P.ShowAt(Rect(CFar720 + 20, CFar720 + 50, CFar720 + 22, CFar720 + 66));
+    Activate720(FForm.Handle);
+    Pump720(20);
+    AssertTrue('back in the form', P.Showing);
+
+    // Shown there once more, and the user goes to another application: that is going away.
+    ClickAt(FSecond);
+    RawTakesOver;
+    P.Hide;
+    P.ShowAt(Rect(CFar720 + 20, CFar720 + 50, CFar720 + 22, CFar720 + 66));
+    AssertTrue('setup: up, with nobody in it', P.Showing and P.IsPassive);
+    AssertSame('setup: and still on record', P.Win, Screen.ActiveCustomForm);
+    LoseTheUser;
+    AssertFalse('to another application', P.Showing);
+  finally
+    DestroyWindow(raw);
+  end;
+end;
+{$ENDIF}
+
 initialization
   RegisterTest(TTyPopoverRulesTest);
   RegisterTest(TTyPopoverComponentTest);
   RegisterTest(TTyPopoverDismissTest);
+  RegisterTest(TTyPopoverPassiveTest);
+  {$IFDEF LCLWin32}
+  RegisterTest(TPopoverPassiveWindow720Test);
+  {$ENDIF}
 end.
