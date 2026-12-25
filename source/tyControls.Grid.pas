@@ -922,6 +922,8 @@ type
   private
     FItems: TStringList;      { Sorted + OwnsObjects → 二分查找、自动释放 }
     FOnChanging: TTyGridAttrChangingEvent;
+    FLookups: Cardinal;
+    FStamp: Cardinal;
     procedure Changing(const AKey: string);
   public
     constructor Create;
@@ -946,6 +948,18 @@ type
     function  IsEmpty: Boolean;
     function  Count: Integer;
     procedure SnapshotKeys(ADest: TStrings);
+    { #699: another value once an entry was handed out to be changed, moved or removed. }
+    property Stamp: Cardinal read FStamp;
+    { #699, for tests: how many times a cell's attributes were looked up. }
+    property Lookups: Cardinal read FLookups;
+  end;
+
+  { #699: a merged range as the grid looks it up. ColSpan and RowSpan as they were set;
+    RowsShown is RowSpan while its rows stand together on the screen in their order, else 1.
+    Reach: the last row of any range in the part of the list this one is the middle of. }
+  TTyGridMergedRange = record
+    Col, Row, ColSpan, RowSpan: Integer;
+    RowsShown, Reach: Integer;
   end;
 
   TTyCustomGrid = class;
@@ -3112,8 +3126,20 @@ type
     FHiddenRows: TStringList;
     { 当前有多少个合并区。只为了让格线绘制能 O(1) 地判断"要不要走逐段慢路径"。 }
     FMergeCount: Integer;
-    FMaxColSpan: Integer;
     FMaxRowSpan: Integer;
+    { #699: the merged ranges, by row and column of their base cell. Read from the attributes
+      once after they changed (FMergesFor: their Stamp, plus one), and held against the
+      display order once per build of it (FMergesShownFor: FOrderBuilds, plus one). A cell is
+      looked up here; every cell that could have been the base of its range was asked of the
+      attributes, for every cell painted and several times each. }
+    FMerges: array of TTyGridMergedRange;
+    FMergesFor, FMergesShownFor: Cardinal;
+    procedure EnsureMerges;
+    { the range whose base cell this is, -1 for none }
+    function  MergeAt(ACol, ARow: Integer): Integer;
+    { the columns range AIndex takes on the screen: its span, or 1 while they do not stand
+      together in their order (#111) }
+    function  MergeColsShown(AIndex: Integer): Integer;
     { Cols[] 与 Rows[] 只差"哪条轴",取视图的那一段一模一样 —— 合成一处,
       免得将来只改一边(缓存的两份逻辑走散是这类代码最常见的坏法)。 }
     function  ColsRowsView(var ACache: TStringList; AIsCol: Boolean;
@@ -4051,6 +4077,9 @@ type
     function  UndoTopStepSize: Integer;
     { #679. How many entries the open undo group has room for (tests: it grows in few steps). }
     function  UndoGroupRoom: Integer;
+    { #699. How many times the attributes of a cell were looked up so far (tests: a paint with
+      merged cells asks no more often than one without). }
+    function  AttrLookups: Cardinal;
     procedure SetShowFilterButtons(AValue: Boolean);
     function ShowsFilterButton(ACol: Integer): Boolean; override;
     function HasMergedCells: Boolean; override;
@@ -6104,6 +6133,8 @@ constructor TTyGridCellAttrStore.Create;
 begin
   inherited Create;
   FItems := TStringList.Create;
+  FItems.CaseSensitive := True;
+  FItems.UseLocale := False;      { #699: digits and a colon, only looked up }
   FItems.Sorted := True;
   FItems.Duplicates := dupIgnore;
   FItems.OwnsObjects := True;
@@ -6119,12 +6150,14 @@ function TTyGridCellAttrStore.Find(const AKey: string): TTyGridCellAttr;
 var
   i: Integer;
 begin
+  Inc(FLookups);
   i := FItems.IndexOf(AKey);
   if i < 0 then Result := nil else Result := TTyGridCellAttr(FItems.Objects[i]);
 end;
 
 procedure TTyGridCellAttrStore.Changing(const AKey: string);
 begin
+  Inc(FStamp);
   if Assigned(FOnChanging) then FOnChanging(AKey);
 end;
 
@@ -6186,6 +6219,7 @@ end;
 
 procedure TTyGridCellAttrStore.Clear;
 begin
+  Inc(FStamp);
   FItems.Clear;
 end;
 
@@ -12588,6 +12622,11 @@ begin
   Result := Length(FUndoOpen);
 end;
 
+function TTyCustomStringGrid.AttrLookups: Cardinal;
+begin
+  Result := FAttrs.Lookups;
+end;
+
 function TTyCustomStringGrid.CanUndo: Boolean;
 begin
   Result := Length(FUndoStack) > 0;
@@ -13073,9 +13112,8 @@ begin
       Obj 一起删掉,而 Obj 不在撤销模型里(见 TTyGridAttrSnapshot):撤销既不
       恢复它,就更不该销毁它。留一个只剩 Obj 的空壳条目,语义上与"没有这一条"
       等价 —— IsDefault 只多认一个 Obj,其余查询读到的都是默认值。 }
-    a := FAttrs.Find(AKey);
     if (a <> nil) and (a.Obj <> nil) then
-      a.ResetKeepingObject
+      FAttrs.Mutate(AKey).ResetKeepingObject
     else
       FAttrs.Remove(AKey);
   end
@@ -13097,9 +13135,7 @@ begin
     a.HasCellDisplay := ASnap.HasCellDisplay;
     a.CellDisplay := ASnap.CellDisplay;
     a.Comment := ASnap.Comment;
-    { 跨度提示只增不减 —— 恢复出一个更大的跨度时得让回扫够得着它,
-      否则 BaseCellOf 扫不到基准格,合并区就散了。 }
-    if ASnap.ColSpan > FMaxColSpan then FMaxColSpan := ASnap.ColSpan;
+    { 跨度提示只增不减(见 MaxRowSpanHint):恢复出一个更高的跨度时,滚动接缝要多留那么多行。 }
     if ASnap.RowSpan > FMaxRowSpan then FMaxRowSpan := ASnap.RowSpan;
   end;
 
@@ -24161,10 +24197,7 @@ begin
     if (ColSpan <= 1) and (RowSpan <= 1) then Inc(FMergeCount);
     ColSpan := AColSpan;
     RowSpan := ARowSpan;
-    { 记住最大跨度 —— BaseCellOf 只需回扫这么远。合并区通常只有 2x2,
-      而不收敛的话每格都要扫到 (0,0)。只增不减:拆合并时不缩小,
-      顶多让回扫多走几格,不会算错。 }
-    if AColSpan > FMaxColSpan then FMaxColSpan := AColSpan;
+    { 记住最大行跨度(见 MaxRowSpanHint)。只增不减:拆合并时不缩小,顶多多重画几行。 }
     if ARowSpan > FMaxRowSpan then FMaxRowSpan := ARowSpan;
   end;
   Invalidate;
@@ -24226,31 +24259,135 @@ begin
   if Result < 1 then Result := 1;
 end;
 
+procedure TTyCustomStringGrid.EnsureMerges;
+var
+  keys: TStringList;
+  a: TTyGridCellAttr;
+  m: TTyGridMergedRange;
+  held: array of TTyGridMergedRange;
+  i, j, n, gap, sep: Integer;
+
+  { the ranges from ALo to AHi are looked through from their middle one, as MergeAt and
+    BaseCellOf do: Reach says whether there is anything to find in them }
+  function SetReach(ALo, AHi: Integer): Integer;
+  var
+    mid: Integer;
+  begin
+    Result := -1;
+    if ALo > AHi then Exit;
+    mid := (ALo + AHi) div 2;
+    Result := Max(FMerges[mid].Row + FMerges[mid].RowSpan - 1,
+      Max(SetReach(ALo, mid - 1), SetReach(mid + 1, AHi)));
+    FMerges[mid].Reach := Result;
+  end;
+
+begin
+  EnsureOrder;      { first: it may ask the host, who may merge cells }
+  if FMergesFor <> FAttrs.Stamp + 1 then
+  begin
+    n := 0;
+    SetLength(FMerges, FMergeCount);
+    keys := TStringList.Create;
+    try
+      FAttrs.SnapshotKeys(keys);
+      for i := 0 to keys.Count - 1 do
+      begin
+        a := TTyGridCellAttr(keys.Objects[i]);
+        if (a.ColSpan <= 1) and (a.RowSpan <= 1) then Continue;
+        if n = Length(FMerges) then SetLength(FMerges, 2 * n + 8);
+        sep := Pos(':', keys[i]);
+        FMerges[n].Col := StrToIntDef(Copy(keys[i], 1, sep - 1), -1);
+        FMerges[n].Row := StrToIntDef(Copy(keys[i], sep + 1, MaxInt), -1);
+        FMerges[n].ColSpan := a.ColSpan;
+        FMerges[n].RowSpan := a.RowSpan;
+        Inc(n);
+      end;
+    finally
+      keys.Free;
+    end;
+    SetLength(FMerges, n);
+    { the keys are in the order of their digits: a shell sort by row, then column }
+    gap := n div 2;
+    while gap > 0 do
+    begin
+      for i := gap to n - 1 do
+      begin
+        m := FMerges[i];
+        j := i;
+        while (j >= gap) and ((FMerges[j - gap].Row > m.Row)
+          or ((FMerges[j - gap].Row = m.Row) and (FMerges[j - gap].Col > m.Col))) do
+        begin
+          FMerges[j] := FMerges[j - gap];
+          Dec(j, gap);
+        end;
+        FMerges[j] := m;
+      end;
+      gap := gap div 2;
+    end;
+    SetReach(0, n - 1);
+    FMergesFor := FAttrs.Stamp + 1;
+    FMergesShownFor := 0;
+  end;
+  if FMergesShownFor <> FOrderBuilds + 1 then
+  begin
+    { 合并块记的是一段**数据行**。只有这段数据行此刻正连续升序地显示着,它才成立
+      —— 排序/筛选/隐藏行会把它们打散,那时若还照着"从基准格往下数 rs 个
+      **显示行**"去画(CellRect / BaseCellOf 就是这么消费它的),盖住的已经是
+      另外几行了:合并块会"糊"到别处去。
+      失效不等于销毁:排回去它自己就回来了。 }
+    held := FMerges;      { the array, should a host event put another in its place meanwhile }
+    for i := 0 to High(held) do
+      if (held[i].RowSpan > 1) and RowsDisplayedConsecutively(held[i].Row, held[i].RowSpan) then
+        held[i].RowsShown := held[i].RowSpan
+      else
+        held[i].RowsShown := 1;
+    FMergesShownFor := FOrderBuilds + 1;
+  end;
+end;
+
+function TTyCustomStringGrid.MergeAt(ACol, ARow: Integer): Integer;
+var
+  lo, hi, mid: Integer;
+begin
+  Result := -1;
+  lo := 0;
+  hi := High(FMerges);
+  while lo <= hi do
+  begin
+    mid := (lo + hi) div 2;
+    if FMerges[mid].Reach < ARow then Exit;      { none of these gets as far down }
+    if (FMerges[mid].Row = ARow) and (FMerges[mid].Col = ACol) then Exit(mid);
+    if (FMerges[mid].Row < ARow)
+       or ((FMerges[mid].Row = ARow) and (FMerges[mid].Col < ACol)) then
+      lo := mid + 1
+    else
+      hi := mid - 1;
+  end;
+end;
+
+function TTyCustomStringGrid.MergeColsShown(AIndex: Integer): Integer;
+begin
+  Result := FMerges[AIndex].ColSpan;
+  { 列同理:跨的是一段**列下标**,列被拖开或倒了个儿就不成立,拖回来又成立(#111)。
+    格线按 i 与 i+1 问"同一块吗",靠这一句才对。 }
+  if (Result > 1) and not ColsDisplayedConsecutively(FMerges[AIndex].Col, Result) then
+    Result := 1;
+end;
+
 function TTyCustomStringGrid.CellSpan(ACol, ARow: Integer;
   out AColSpan, ARowSpan: Integer): Boolean;
 var
-  a: TTyGridCellAttr;
+  i: Integer;
 begin
   AColSpan := 1;
   ARowSpan := 1;
-  { 全表一个合并都没有时直接走人 —— 连 CellKey 那个临时字符串都别建。
-    这条查询在渲染路径上每格要走好几次。 }
+  { 全表一个合并都没有时直接走人。这条查询在渲染路径上每格要走好几次。 }
   if FMergeCount = 0 then Exit(False);
-  a := FAttrs.Find(CellKey(ACol, ARow));
-  if a = nil then Exit(False);
-  AColSpan := a.ColSpan;
-  ARowSpan := a.RowSpan;
-  { 合并块记的是一段**数据行**。只有这段数据行此刻正连续升序地显示着,它才成立
-    —— 排序/筛选/隐藏行会把它们打散,那时若还照着"从基准格往下数 rs 个
-    **显示行**"去画(CellRect / BaseCellOf 就是这么消费它的),盖住的已经是
-    另外几行了:合并块会"糊"到别处去。
-    失效不等于销毁:排回去它自己就回来了。 }
-  if (ARowSpan > 1) and (not RowsDisplayedConsecutively(ARow, ARowSpan)) then
-    ARowSpan := 1;
-  { 列同理:跨的是一段**列下标**,列被拖开或倒了个儿就不成立,拖回来又成立(#111)。
-    BaseCellOf 按下标往左回扫、格线按 i 与 i+1 问"同一块吗",都靠这一句才对。 }
-  if (AColSpan > 1) and (not ColsDisplayedConsecutively(ACol, AColSpan)) then
-    AColSpan := 1;
+  EnsureMerges;
+  i := MergeAt(ACol, ARow);
+  if i < 0 then Exit(False);
+  AColSpan := MergeColsShown(i);
+  ARowSpan := FMerges[i].RowsShown;
   Result := (AColSpan > 1) or (ARowSpan > 1);
 end;
 
@@ -24264,39 +24401,47 @@ end;
 procedure TTyCustomStringGrid.BaseCellOf(ACol, ARow: Integer;
   out ABaseCol, ABaseRow: Integer);
 var
-  c, r, cs, rs, pos, basePos, minC, minP: Integer;
+  best: Integer;
+
+  { Where ranges lie over each other, the cell is of the one whose base is nearest to its left,
+    and among those the nearest above. The rows of a range that holds stand together on the
+    screen, so its data rows say which cells it covers. }
+  procedure Look(ALo, AHi: Integer);
+  var
+    mid, cols: Integer;
+  begin
+    while ALo <= AHi do
+    begin
+      mid := (ALo + AHi) div 2;
+      if FMerges[mid].Reach < ARow then Exit;
+      Look(ALo, mid - 1);
+      if FMerges[mid].Row > ARow then Exit;      { and all after it }
+      if (ARow < FMerges[mid].Row + FMerges[mid].RowsShown) and (ACol >= FMerges[mid].Col)
+         and (ACol < FMerges[mid].Col + FMerges[mid].ColSpan)
+         and ((best < 0) or (FMerges[mid].Col >= FMerges[best].Col)) then
+      begin
+        cols := MergeColsShown(mid);
+        { one taken apart both ways is no range now, and leaves the cell to another }
+        if (ACol < FMerges[mid].Col + cols) and ((cols > 1) or (FMerges[mid].RowsShown > 1)) then
+          best := mid;
+      end;
+      ALo := mid + 1;
+    end;
+  end;
+
 begin
   ABaseCol := ACol;
   ABaseRow := ARow;
   if ACol < 0 then Exit;
-  { **没有任何合并时立刻走人。**
-
-    下面那个双重循环是 O(列 x 显示行) 的,每次迭代还要建一个 CellKey 字符串、
-    查一次排序表 —— 而 CellRect 每格都会调到这里。于是"一个合并都没有"的普通表
-    也要为合并功能付 O(格数 x 列数 x 行数) 的代价:实测这一条就占了整帧的一半。
-    合并本来就是稀疏的例外,不该让常态替它买单。 }
+  { 没有任何合并时立刻走人 —— CellRect 每格都会调到这里,常态不该替稀疏的例外买单。 }
   if FMergeCount = 0 then Exit;
-  pos := DataToDisplay(ARow);
-  if pos < 0 then Exit;
-
-  { 往左上找覆盖住本格的基准格。**只回扫到最大跨度那么远** ——
-    再远的格不可能覆盖到这里。不收敛的话每格都要扫到 (0,0),整体成 O(n^2)。
-    纵向按**显示序**判定 —— 合并是屏幕上的一块矩形。 }
-  minC := ACol - FMaxColSpan + 1;   if minC < 0 then minC := 0;
-  minP := pos - FMaxRowSpan + 1;    if minP < 0 then minP := 0;
-  for c := ACol downto minC do
-    for basePos := pos downto minP do
-    begin
-      r := DisplayToData(basePos);
-      if r < 0 then Continue;
-      if not CellSpan(c, r, cs, rs) then Continue;
-      if (ACol < c + cs) and (pos < basePos + rs) then
-      begin
-        ABaseCol := c;
-        ABaseRow := r;
-        Exit;
-      end;
-    end;
+  if DataToDisplay(ARow) < 0 then Exit;
+  EnsureMerges;
+  best := -1;
+  Look(0, High(FMerges));
+  if best < 0 then Exit;
+  ABaseCol := FMerges[best].Col;
+  ABaseRow := FMerges[best].Row;
 end;
 
 
