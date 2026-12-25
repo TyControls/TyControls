@@ -23,6 +23,7 @@
   --grid-hover: row;
   --input-bg:     var(--field);
   --input-border: var(--border);
+  --checkbox-border: var(--border-strong);   /* #714: an empty check box, radio button, tree or list box */
   --grid-bg:      var(--field);
 }
 
@@ -207,14 +208,14 @@ TyComboBox:disabled { background: var(--field-disabled); color: var(--disabled-i
 
 /* Check box: white well, medium hairline outline (stroked, not beveled), radius 4;
    accent fill + white tick when checked (:active). 'color' inks the tick. */
-TyCheckBox          { background: var(--field); color: var(--accent); border-color: var(--border-strong); border-width: 1px; border-radius: var(--radius-sm); padding: 4px; }
+TyCheckBox          { background: var(--field); color: var(--accent); border-color: var(--checkbox-border); border-width: 1px; border-radius: var(--radius-sm); padding: 4px; }
 TyCheckBox:hover    { border-color: var(--accent); }
 TyCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 TyCheckBox:focus    { outline: 2px var(--accent); outline-offset: 1px; }
 TyCheckBox:disabled { background: var(--check-disabled-bg); color: var(--check-disabled-ink); border-color: var(--check-disabled-border); }
 
 /* Radio: same well/outline as the check box (renderer draws the circle). */
-TyRadioButton          { background: var(--field); color: var(--accent); border-color: var(--border-strong); border-width: 1px; border-radius: var(--radius-sm); padding: 4px; }
+TyRadioButton          { background: var(--field); color: var(--accent); border-color: var(--checkbox-border); border-width: 1px; border-radius: var(--radius-sm); padding: 4px; }
 TyRadioButton:hover    { border-color: var(--accent); }
 TyRadioButton:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 TyRadioButton:focus    { outline: 2px var(--accent); outline-offset: 1px; }

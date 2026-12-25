@@ -100,6 +100,12 @@ begin
     '     grid lines and panel frames) so a skin can give the fields its own edit''s frame with one' + LineEnding +
     '     token instead of a rule per control -- a rule would drop the base layer for that key. */' + LineEnding +
     '  --input-border:     var(--border);' + LineEnding +
+    '  /* #714: the outline of a box that is not checked -- check boxes, radio buttons, the boxes in' + LineEnding +
+    '     trees, lists and grids. Apart from --input-border: the frame of a field may be faint, an' + LineEnding +
+    '     empty box is nothing but its outline. The text colour over the surface, which gives more' + LineEnding +
+    '     than 3:1 in a light mode and in a dark one; mixed and not translucent, so that it comes out' + LineEnding +
+    '     the same wherever a box stands. A skin that has its own outline names it here. */' + LineEnding +
+    '  --checkbox-border:  mix(var(--surface), var(--on-surface), 60%);' + LineEnding +
     '  /* The data grid''s body. Its own token, not --input-bg: dark modes raise the field wells above' + LineEnding +
     '     the surface and the grid has always sat on the surface itself, so a skin that wants a' + LineEnding +
     '     field-white grid says so here. */' + LineEnding +
@@ -681,26 +687,26 @@ begin
     'TyCheckBox {' + LineEnding +
     '  background: var(--input-bg);' + LineEnding +
     '  color: var(--on-surface);' + LineEnding +
-    '  border-color: var(--input-border);' + LineEnding +
+    '  border-color: var(--checkbox-border);' + LineEnding +
     '  border-width: var(--input-border-width);' + LineEnding +
     '  border-radius: var(--radius-sm);' + LineEnding +
     '  padding: var(--pad-control);' + LineEnding +
     '}' + LineEnding +
     'TyCheckBox:hover    { border-color: var(--accent); }' + LineEnding +
-    'TyCheckBox:active   { background: var(--accent); color: var(--on-accent); }' + LineEnding +
+    'TyCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
     'TyCheckBox:focus    { outline: 2px var(--focus-ring); }' + LineEnding +
     'TyCheckBox:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     'TyRadioButton {' + LineEnding +
     '  background: var(--input-bg);' + LineEnding +
     '  color: var(--on-surface);' + LineEnding +
-    '  border-color: var(--input-border);' + LineEnding +
+    '  border-color: var(--checkbox-border);' + LineEnding +
     '  border-width: var(--input-border-width);' + LineEnding +
     '  border-radius: var(--radius-pill);' + LineEnding +
     '  padding: var(--pad-control);' + LineEnding +
     '}' + LineEnding +
     'TyRadioButton:hover    { border-color: var(--accent); }' + LineEnding +
-    'TyRadioButton:active   { background: var(--accent); color: var(--on-accent); }' + LineEnding +
+    'TyRadioButton:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:focus { outline: 2px var(--focus-ring); }' + LineEnding +
     'TyRadioButton:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
@@ -1443,8 +1449,9 @@ begin
     'TyGridLine      { background: var(--grid-line-color); }' + LineEnding +
     '/* 单元格图形。各自成键,不借复选框/进度条的键 —— 借来的键在外观层够不着,' + LineEnding +
     '   而且改它会波及那些控件。状态只由单元格自身决定,不掺网格的瞬时状态。 */' + LineEnding +
-    'TyGridCheckBox           { background: var(--input-bg); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); color: var(--on-surface); }' + LineEnding +
+    'TyGridCheckBox           { background: var(--input-bg); border-color: var(--checkbox-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); color: var(--on-surface); }' + LineEnding +
     'TyGridCheckBox:selected  { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }' + LineEnding +
+    'TyGridCheckBox:disabled  { border-color: mix(var(--input-bg), var(--checkbox-border), 40%); color: var(--muted); }   /* under 3:1 in every skin, as a disabled TTyCheckBox is */' + LineEnding +
     'TyGridHyperlink          { color: var(--accent); }' + LineEnding +
     'TyGridCommentMark        { color: var(--warning); }' + LineEnding +
     'TyGridProgress           { background: var(--surface-chrome); border-radius: var(--radius-sm); }' + LineEnding +
@@ -1456,10 +1463,10 @@ begin
     'TyGridButton:hover    { background: var(--surface-hover); }' + LineEnding +
     'TyGridButton:active   { background: var(--surface-active); }' + LineEnding +
     'TyGridSelection { background: var(--selection); border-color: var(--accent); }' + LineEnding +
-    'TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }' + LineEnding +
+    'TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }' + LineEnding +
     'TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
     'TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
-    'TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); }' + LineEnding +
+    'TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); border-color: mix(var(--input-bg), var(--checkbox-border), 40%); }' + LineEnding +
     '' + LineEnding +
     '/* ── Card + Tag (Ant Design-gap batch 1) ───────────────────────────────── */' + LineEnding +
     '' + LineEnding +

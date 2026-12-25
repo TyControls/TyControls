@@ -247,6 +247,9 @@ type
 
 implementation
 
+uses
+  tyControls.CheckBox;
+
 type
   TCheckItemsAccess = class(TStringList);  // TStrings.UpdateCount is protected
 
@@ -266,13 +269,10 @@ end;
 procedure TTyCheckComboPopupList.PaintItemContent(P: TTyPainter; const ARowRect: TRect;
   AIndex: Integer; const AStyle: TTyStyleSet);
 var
-  cs: TTyStyleSet;
   combo: TTyCustomCheckComboBox;
-  st: TCheckBoxState;
   rowEnabled: Boolean;
   pad: Integer;
   boxR, textR: TRect;
-  states: TTyStateSet;
   ink: TTyColor;
 begin
   { Owner-draw first: this override replaces the whole row, so leaving it to an inherited
@@ -291,30 +291,13 @@ begin
     Exit;
   end;
   combo := TTyCustomCheckComboBox(Owner);
-  st := combo.RowState(AIndex);
   rowEnabled := combo.RowEnabled(AIndex);
 
   pad := P.Scale(4);
   boxR := TyCheckBoxSlotRect(ARowRect, pad, False, P.Scale(CheckBoxSize));
 
-  { Box chrome from the shared 'TyCheckBox' token, exactly as TTyCheckListBox resolves it
-    -- ticked AND grayed are both "engaged", so both take :active; a disabled row asks the
-    theme for :disabled instead of dimming a hardcoded colour here. }
-  states := [];
-  if st in [cbChecked, cbGrayed] then Include(states, tysActive);
-  if not rowEnabled then Include(states, tysDisabled);
-  if states = [] then states := [tysNormal];
-  cs := ActiveController.Model.ResolveStyle('TyCheckBox', '', states);
-  if tpBackground in cs.Present then
-    P.FillBackground(boxR, cs.Background, cs.BorderRadius, (tpBorderColor in cs.Present) and (cs.BorderWidth > 0));
-  if (tpBorderColor in cs.Present) and (cs.BorderWidth > 0) then
-    P.StrokeBorder(boxR, cs.BorderRadius, cs.BorderWidth, cs.BorderColor);
-  { v3/C5 glyph override, same call shape TTyCheckBox uses for its own three states. }
-  case st of
-    cbChecked: TyDrawGlyph(P, ActiveController, boxR, '--glyph-check', tgCheck, cs.TextColor, 2);
-    cbGrayed:  TyDrawGlyph(P, ActiveController, boxR, '--glyph-check-indeterminate',
-                 tgCheckIndeterminate, cs.TextColor, 2);
-  end;
+  { The box of a TTyCheckBox in this row's state, as TTyCheckListBox paints it. }
+  TyPaintCheckBoxPart(P, ActiveController, boxR, combo.RowState(AIndex), rowEnabled);
 
   { Row text: a disabled row takes the list's own :disabled ink so it reads as
     unavailable without the caller having to grey the string itself. }

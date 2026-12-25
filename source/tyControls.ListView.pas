@@ -722,7 +722,7 @@ type
     procedure DrawImage(P: TTyPainter; AList: TCustomImageList;
       AImageIndex, AX, AY, ASizePx: Integer; AGhosted: Boolean = False;
       AInk: TTyColor = TyGlyphColorDefault);
-    procedure RenderCheckBox(P: TTyPainter; const ABox: TRect; AChecked: Boolean);
+    procedure RenderCheckBox(P: TTyPainter; const ABox: TRect; AIndex: Integer);
     { #413: the state image (AStateR) and the icon with its overlay (AIconR) of one item. }
     procedure RenderItemImages(P: TTyPainter; AIndex: Integer; AList: TCustomImageList;
       const AStateR, AIconR: TRect; AInk: TTyColor);
@@ -4402,19 +4402,24 @@ begin
     Result := Rect(AIconLeft + AImgPx + 2 * APad, ATop, ACell.Right - APad, ABottom);
 end;
 
-{ Draw the box resolving this control's own 'TyListViewCheckBox' token ([tysActive] when
-  checked, '' otherwise) — no literal colours. Mirrors the checkbox path in TTyTreeView, but
-  a skin can now size/tint a file list's boxes without touching the tree's. }
-procedure TTyCustomListView.RenderCheckBox(P: TTyPainter; const ABox: TRect; AChecked: Boolean);
+{ Draw item AIndex's box resolving this control's own 'TyListViewCheckBox' token ([tysActive]
+  when checked, '' otherwise, [tysDisabled] in a list or an item that is disabled, #714) — no
+  literal colours. Mirrors the checkbox path in TTyTreeView, but a skin can now size/tint a file
+  list's boxes without touching the tree's. }
+procedure TTyCustomListView.RenderCheckBox(P: TTyPainter; const ABox: TRect; AIndex: Integer);
 var
   cb, S: TTyStyleSet;
+  st: TTyListItemStates;
+  states: TTyStateSet;
 begin
   if (ABox.Right <= ABox.Left) or (ABox.Bottom <= ABox.Top) then Exit;
   S := CurrentStyle;
-  if AChecked then
-    cb := ActiveController.Model.ResolveStyle('TyListViewCheckBox', '', [tysActive])
-  else
-    cb := ActiveController.Model.ResolveStyle('TyListViewCheckBox', '', []);
+  st := GetItemState(AIndex);
+  states := [];
+  if lisDisabled in st then states := [tysDisabled]
+  else if lisChecked in st then states := [tysActive];
+  cb := ActiveController.Model.ResolveStyle('TyListViewCheckBox', '',
+    TyStatesUnlessDisabled(Self, states));
   if tpBackground in cb.Present then
     P.FillBackground(ABox, cb.Background, cb.BorderRadius, True)
   else
@@ -4423,7 +4428,7 @@ begin
     P.StrokeBorder(ABox, cb.BorderRadius, cb.BorderWidth, cb.BorderColor)
   else
     P.StrokeBorder(ABox, 2, 1, S.BorderColor);
-  if AChecked then
+  if lisChecked in st then
   begin
     if tpTextColor in cb.Present then
       P.DrawGlyph(ABox, tgCheck, cb.TextColor, 2)
@@ -4550,7 +4555,7 @@ begin
       begin
         chk := CheckRectForCell(ACell);
         if chk.Right > chk.Left then
-          RenderCheckBox(P, chk, GetChecked(AIndex));   { AIndex is an item index }
+          RenderCheckBox(P, chk, AIndex);   { AIndex is an item index }
       end;
       RenderItemImages(P, AIndex, FSmallImages, stR, icoR, ink);
     end
@@ -4632,7 +4637,7 @@ begin
   begin
     chk := CheckRectForCell(ACell);
     if chk.Right > chk.Left then
-      RenderCheckBox(P, chk, GetChecked(AIndex));   { AIndex is an item index }
+      RenderCheckBox(P, chk, AIndex);   { AIndex is an item index }
   end;
 end;
 

@@ -25,6 +25,7 @@
   --radius-scroll: 0;
   --input-bg:      var(--field);
   --input-border:  var(--field-border);
+  --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */
   --grid-bg:       var(--field);
 }
 
@@ -53,7 +54,7 @@
 
     /* checkbox / radio */
     --checkbox-well:   #FFFFFF;
-    --checkbox-border: #333333;
+    --check-border:    #333333;
 
     /* progress */
     --progress-track: #E6E6E6;
@@ -98,7 +99,7 @@
 
     /* checkbox / radio */
     --checkbox-well:   #2D2D2D;
-    --checkbox-border: #555555;
+    --check-border:    #D5D5D5;   /* the system's: 80% white on the well, as light has 80% black */
 
     /* progress */
     --progress-track: #333333;

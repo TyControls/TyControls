@@ -22,6 +22,7 @@
   --radius-scroll: 8px;
   --input-bg:      var(--field);
   --input-border:  var(--border);
+  --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */
   --grid-bg:       var(--field);
 }
 
@@ -208,7 +209,7 @@ TyComboBox:focus    { border-color: var(--accent); outline: 3 alpha(var(--accent
 TyComboBox:disabled { background: var(--field-disabled-bg); color: var(--field-disabled-ink); border-color: var(--field-disabled-border); }
 
 /* Check box: white well, #B0B0B0 rim, accent fill when checked, 4px corners. */
-TyCheckBox          { background: var(--field); color: var(--accent); border: 1px solid var(--check-border); border-radius: 4; }
+TyCheckBox          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 4; }
 TyCheckBox:hover    { border-color: var(--accent); }
 TyCheckBox:active   { background: var(--check-active-bg); border-color: var(--accent); }
 TyCheckBox:selected { background: var(--accent); color: on(var(--accent)); border-color: darken(var(--accent), 8%); border-radius: 4; }
@@ -216,7 +217,7 @@ TyCheckBox:focus    { border-color: var(--accent); outline: 3 alpha(var(--accent
 TyCheckBox:disabled { background: var(--check-disabled-bg); color: var(--check-disabled-ink); border-color: var(--check-disabled-border); }
 
 /* Radio: same material as the check box (the control paints the circle). */
-TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--check-border); }
+TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); }
 TyRadioButton:hover    { border-color: var(--accent); }
 TyRadioButton:active   { background: var(--check-active-bg); border-color: var(--accent); }
 TyRadioButton:selected { background: var(--accent); color: on(var(--accent)); border-color: darken(var(--accent), 8%); }

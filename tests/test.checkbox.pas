@@ -2,11 +2,13 @@ unit test.checkbox;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, StdCtrls, TypInfo, fpcunit, testregistry, Forms, Controls, Graphics, LCLType,
+  Classes, SysUtils, Types, StdCtrls, TypInfo, fpcunit, testregistry, Forms, Controls, Graphics, LCLType,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.CheckBox,
   tyControls.ToolBar, tyControls.Painter, tyControls.Accel, test.captionfit,
-  ActnList, tyControls.ToggleSwitch, tyControls.GlyphButtons;
+  ActnList, tyControls.ToggleSwitch, tyControls.GlyphButtons, tyControls.TreeView, tyControls.Columns,
+  tyControls.ListView, tyControls.ListView.Layout, tyControls.StyleModel, tyControls.BuiltinThemes,
+  tyControls.CheckListBox, tyControls.CheckComboBox, tyControls.HeaderControl, tyControls.Grid;
 type
   TTyCheckBoxAccess = class(TTyCheckBox)
   public
@@ -143,6 +145,49 @@ type
     procedure TestRadioMeasureMatchesTheDirectMeasure;
     procedure TestMeasureMatchesTheDirectMeasureWhereTheRendererIsWider;
   end;
+type
+  TOutlinePaint = procedure(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+  { AOff: what has the box is disabled; AOn: the box is checked. }
+  TOutlineSetUp = procedure(AControl: TControl; AOff, AOn: Boolean);
+
+  { #714: the outline of a box that is not checked, one token (--checkbox-border) for every
+    control that draws such a box. The keys are resolved as the controls resolve them. }
+  TCheckBoxOutlineTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    function Resolve(const AKey: string; const AStates: TTyStateSet): TTyStyleSet;
+    procedure CheckStandsOut(const AWhere, AKey, AGround: string);
+    { How much the outline that is PAINTED differs from the pixel ADepth px outside it and from
+      the inside of the box; the smaller of the two contrasts. }
+    function PaintedContrast(ABmp: TBGRABitmap; const ABox: TRect): Double;
+    procedure CheckDisabled(const AName, AKey: string; AControl: TControl; APaint: TOutlinePaint;
+      ASetUp: TOutlineSetUp; AFrom, AY, ASize: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure AnEmptyBoxStandsOutInTheDefaultTheme;
+    procedure AnEmptyBoxStandsOutInTheThemeFiles;
+    procedure TheOutlineStandsOutAsPaintedOnACheckBox;
+    procedure TheOutlineStandsOutAsPaintedOnARadioButton;
+    procedure TheOutlineStandsOutAsPaintedInATree;
+    procedure TheOutlineStandsOutAsPaintedInAList;
+    procedure OneTokenSetsEveryBoxUnderEveryTheme;
+    procedure TheSkinsKeepTheOutlineOfTheirCheckBox;
+    procedure TheseSkinsOutlinesStandOutToo;
+    procedure HoverStillShowsTheAccent;
+    procedure ACheckedBoxHasTheAccentsEdge;
+    procedure ADisabledCheckBoxIsFaint;
+    procedure ADisabledTreesBoxIsFaint;
+    procedure ADisabledListsBoxIsFaint;
+    procedure ADisabledCheckListRowsBoxIsFaint;
+    procedure ADisabledPartLooksLikeADisabledCheckBox;
+    procedure ADisabledRowOfADisabledListIsFadedOnce;
+    procedure ADisabledCheckComboRowsBoxIsFaint;
+    procedure ADisabledHeadersBoxIsFaint;
+    procedure ADisabledGridsBoxIsFaint;
+  end;
+
 implementation
 
 var
@@ -1955,7 +2000,878 @@ begin
   AssertTrue('a change that is not Checked leaves its Checked alone', cb.Checked);
 end;
 
+{ ---- #714: the outline of an empty box ---- }
+
+const
+  { The controls' keys, and the ground each one's box stands on. }
+  cBoxKeys: array[0..4] of string =
+    ('TyCheckBox', 'TyRadioButton', 'TyTreeCheckBox', 'TyListViewCheckBox', 'TyGridCheckBox');
+  cBoxGrounds: array[0..4] of string =
+    ('TyForm', 'TyForm', 'TyTreeView', 'TyListView', 'TyGrid');
+
+{ WCAG 2: the relative luminance of a colour, and the contrast of two. }
+function Luminance(R, G, B: Byte): Double;
+
+  function Lin(C: Byte): Double;
+  begin
+    Result := C / 255;
+    if Result <= 0.04045 then Result := Result / 12.92
+    else Result := Exp(2.4 * Ln((Result + 0.055) / 1.055));
+  end;
+
+begin
+  Result := 0.2126 * Lin(R) + 0.7152 * Lin(G) + 0.0722 * Lin(B);
+end;
+
+function ContrastOf(LA, LB: Double): Double;
+begin
+  if LA < LB then Result := (LB + 0.05) / (LA + 0.05)
+  else Result := (LA + 0.05) / (LB + 0.05);
+end;
+
+function ColorLum(C: TTyColor): Double;
+begin
+  Result := Luminance(TyRedOf(C), TyGreenOf(C), TyBlueOf(C));
+end;
+
+function PixelLum(const P: TBGRAPixel): Double;
+begin
+  Result := Luminance(P.red, P.green, P.blue);
+end;
+
+type
+  TOutlineTree = class(TTyTreeView);
+  TOutlineList = class(TTyListView);
+
+procedure TCheckBoxOutlineTest.SetUp;
+begin
+  TyRegisterBuiltinThemes;
+  FCtl := TTyStyleController.Create(nil);
+end;
+
+procedure TCheckBoxOutlineTest.TearDown;
+begin
+  FreeAndNil(FCtl);
+end;
+
+function TCheckBoxOutlineTest.Resolve(const AKey: string; const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := FCtl.Model.ResolveStyle(AKey, '', AStates);
+end;
+
+{ At least 3:1, WCAG's measure for a control's outline, against the box's own fill and against
+  what the box stands on. }
+procedure TCheckBoxOutlineTest.CheckStandsOut(const AWhere, AKey, AGround: string);
+var
+  box, ground: TTyStyleSet;
+  c: Double;
+begin
+  box := Resolve(AKey, []);
+  ground := Resolve(AGround, []);
+  AssertTrue(AWhere + ', ' + AKey + ': an outline', (tpBorderColor in box.Present)
+    and (box.BorderWidth >= 1));
+  { What it is painted as must not depend on how a translucent stroke is blended. }
+  AssertEquals(AWhere + ', ' + AKey + ': opaque', 255, TyAlphaOf(box.BorderColor));
+  c := ContrastOf(ColorLum(box.BorderColor), ColorLum(box.Background.Color));
+  AssertTrue(Format('%s, %s: against the box %.2f:1', [AWhere, AKey, c]), c >= 3);
+  c := ContrastOf(ColorLum(box.BorderColor), ColorLum(ground.Background.Color));
+  AssertTrue(Format('%s, %s: against the %s %.2f:1', [AWhere, AKey, AGround, c]), c >= 3);
+end;
+
+procedure TCheckBoxOutlineTest.AnEmptyBoxStandsOutInTheDefaultTheme;
+const
+  cThemes: array[0..1] of string = ('default', 'system');
+var
+  i, k: Integer;
+  mode: string;
+begin
+  for k := 0 to High(cBoxKeys) do      // no theme at all: the look compiled in
+    CheckStandsOut('no theme', cBoxKeys[k], cBoxGrounds[k]);
+  for i := 0 to High(cThemes) do
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.ThemeName := cThemes[i];
+      FCtl.Mode := mode;
+      for k := 0 to High(cBoxKeys) do
+        CheckStandsOut(cThemes[i] + ' ' + mode, cBoxKeys[k], cBoxGrounds[k]);
+    end;
+end;
+
+procedure TCheckBoxOutlineTest.AnEmptyBoxStandsOutInTheThemeFiles;
+var
+  m: TTyStyleModel;
+  k: Integer;
+  mode, name: string;
+  box: TTyStyleSet;
+  c: Double;
+
+  function ThemeFile(const AName: string): string;
+  begin
+    Result := ExtractFilePath(ParamStr(0)) + '..' + PathDelim + SetDirSeparators(AName);
+  end;
+
+begin
+  m := TTyStyleModel.Create;
+  try
+    m.LoadFromFile(ThemeFile('themes/dark.tycss'));
+    for k := 0 to High(cBoxKeys) do
+    begin
+      box := m.ResolveStyle(cBoxKeys[k], '', []);
+      c := ContrastOf(ColorLum(box.BorderColor), ColorLum(box.Background.Color));
+      AssertTrue(Format('dark.tycss, %s: %.2f:1', [cBoxKeys[k], c]), c >= 3);
+    end;
+    { green's trees show a photo through their rows: measured against its own surface. The
+      theming example has a copy of it. }
+    for name in TStringArray.Create('themes/green.tycss', 'examples/classic/theming/green.tycss') do
+    begin
+      m.LoadFromFile(ThemeFile(name));
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        m.SetMode(mode);
+        for k := 0 to High(cBoxKeys) do
+        begin
+          box := m.ResolveStyle(cBoxKeys[k], '', []);
+          c := ContrastOf(ColorLum(box.BorderColor),
+            ColorLum(m.ResolveColorToken('--surface', 0)));
+          AssertTrue(Format('%s %s, %s: %.2f:1', [name, mode, cBoxKeys[k], c]), c >= 3);
+        end;
+      end;
+    end;
+  finally
+    m.Free;
+  end;
+end;
+
+function TCheckBoxOutlineTest.PaintedContrast(ABmp: TBGRABitmap; const ABox: TRect): Double;
+var
+  y, x: Integer;
+  edge: TBGRAPixel;
+  c: Double;
+begin
+  { half way down the left edge, where no corner rounds it off }
+  y := (ABox.Top + ABox.Bottom) div 2;
+  x := ABox.Left;
+  edge := ABmp.GetPixel(x, y);
+  Result := ContrastOf(PixelLum(edge), PixelLum(ABmp.GetPixel(x - 1, y)));
+  c := ContrastOf(PixelLum(edge), PixelLum(ABmp.GetPixel((ABox.Left + ABox.Right) div 2, y)));
+  if c < Result then Result := c;
+end;
+
+procedure PaintCheck(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TTyCheckBoxAccess(AControl).RenderTo(ACanvas, R, APPI);
+end;
+
+procedure PaintRadio(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TTyRadioAccess(AControl).RenderTo(ACanvas, R, APPI);
+end;
+
+procedure PaintTree(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TOutlineTree(AControl).RenderTo(ACanvas, R, APPI);
+end;
+
+procedure PaintList(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TOutlineList(AControl).RenderTo(ACanvas, R, APPI);
+end;
+
+{ AControl's picture, painted through APaint into a bitmap filled with ABack. }
+function PictureOf(AControl: TControl; APaint: TOutlinePaint; ABack: TTyColor;
+  APPI: Integer): TBGRABitmap;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(AControl.Width, AControl.Height);
+    bmp.Canvas.Brush.Color := TyColorToLCL(ABack);
+    bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+    APaint(AControl, bmp.Canvas, Rect(0, 0, bmp.Width, bmp.Height), APPI);
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ The first box on ABmp's row AY: from where the picture stops being its ground, and as wide as
+  AWidth. }
+function BoxOnRow(ABmp: TBGRABitmap; AY, AFrom, AWidth: Integer): TRect;
+var
+  x: Integer;
+  ground: TBGRAPixel;
+begin
+  ground := ABmp.GetPixel(AFrom, AY);
+  x := AFrom;
+  while (x < ABmp.Width - 1) and (ABmp.GetPixel(x, AY) = ground) do Inc(x);
+  Result := Rect(x, AY - AWidth div 2, x + AWidth, AY + AWidth div 2);
+end;
+
+procedure TCheckBoxOutlineTest.TheOutlineStandsOutAsPaintedOnACheckBox;
+var
+  cb: TTyCheckBoxAccess;
+  img: TBGRABitmap;
+  mode: string;
+  ppi, size: Integer;
+  c: Double;
+begin
+  cb := TTyCheckBoxAccess.Create(nil);
+  try
+    cb.Controller := FCtl;
+    FCtl.ThemeName := 'default';
+    for mode in TStringArray.Create('light', 'dark') do
+      for ppi in TIntegerDynArray.Create(96, 144) do
+      begin
+        FCtl.Mode := mode;
+        cb.Font.PixelsPerInch := ppi;
+        size := MulDiv(FCtl.Metric('--checkbox-size', 16), ppi, 96);
+        cb.SetBounds(0, 0, 120, MulDiv(30, ppi, 96));
+        img := PictureOf(cb, @PaintCheck, Resolve('TyForm', []).Background.Color, ppi);
+        try
+          c := PaintedContrast(img, BoxOnRow(img, img.Height div 2, 0, size));
+          AssertTrue(Format('%s at %d ppi: %.2f:1', [mode, ppi, c]), c >= 3);
+        finally
+          img.Free;
+        end;
+      end;
+  finally
+    cb.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.TheOutlineStandsOutAsPaintedOnARadioButton;
+var
+  rb: TTyRadioAccess;
+  img: TBGRABitmap;
+  mode: string;
+  c: Double;
+begin
+  rb := TTyRadioAccess.Create(nil);
+  try
+    rb.Controller := FCtl;
+    rb.Font.PixelsPerInch := 144;     // a circle's edge is a whole pixel wide only from here on
+    rb.SetBounds(0, 0, 120, 45);
+    FCtl.ThemeName := 'default';
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.Mode := mode;
+      img := PictureOf(rb, @PaintRadio, Resolve('TyForm', []).Background.Color, 144);
+      try
+        c := PaintedContrast(img, BoxOnRow(img, img.Height div 2, 0,
+          MulDiv(FCtl.Metric('--radio-size', 16), 144, 96)));
+        AssertTrue(Format('%s: %.2f:1', [mode, c]), c >= 3);
+      finally
+        img.Free;
+      end;
+    end;
+  finally
+    rb.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.TheOutlineStandsOutAsPaintedInATree;
+var
+  t: TTyTreeView;
+  img: TBGRABitmap;
+  mode: string;
+  c: Double;
+  y: Integer;
+begin
+  t := TTyTreeView.Create(nil);
+  try
+    t.Controller := FCtl;
+    t.Font.PixelsPerInch := 96;
+    t.SetBounds(0, 0, 200, 80);
+    t.Options := t.Options + [toCheckSupport];
+    t.RootNodeCount := 1;
+    t.CheckType[t.GetFirst] := ctCheckBox;
+    y := t.DefaultNodeHeight div 2 + 3;       // the middle of the first row, under the frame
+    FCtl.ThemeName := 'default';
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.Mode := mode;
+      img := PictureOf(t, @PaintTree, Resolve('TyForm', []).Background.Color, 96);
+      try
+        c := PaintedContrast(img, BoxOnRow(img, y, 8, 12));
+        AssertTrue(Format('%s: %.2f:1', [mode, c]), c >= 3);
+      finally
+        img.Free;
+      end;
+    end;
+  finally
+    t.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.TheOutlineStandsOutAsPaintedInAList;
+var
+  lv: TTyListView;
+  img: TBGRABitmap;
+  mode: string;
+  c: Double;
+begin
+  lv := TTyListView.Create(nil);
+  try
+    lv.Controller := FCtl;
+    lv.Font.PixelsPerInch := 96;
+    lv.SetBounds(0, 0, 200, 80);
+    lv.ViewStyle := lvsList;
+    lv.Checkboxes := True;
+    lv.Items.Add.Caption := '';
+    FCtl.ThemeName := 'default';
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.Mode := mode;
+      img := PictureOf(lv, @PaintList, Resolve('TyForm', []).Background.Color, 96);
+      try
+        c := PaintedContrast(img, BoxOnRow(img, 13, 4, 14));
+        AssertTrue(Format('%s: %.2f:1', [mode, c]), c >= 3);
+      finally
+        img.Free;
+      end;
+    end;
+  finally
+    lv.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.OneTokenSetsEveryBoxUnderEveryTheme;
+var
+  names: TStringArray;
+  i, k: Integer;
+  mode: string;
+begin
+  names := TyBuiltinThemeNames;
+  FCtl.StyleOverride := ':root { --checkbox-border: #12AB34; }';
+  for i := 0 to High(names) do
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.ThemeName := names[i];
+      FCtl.Mode := mode;
+      for k := 0 to High(cBoxKeys) do
+        AssertEquals(Format('%s %s, %s', [names[i], mode, cBoxKeys[k]]), IntToHex($FF12AB34, 8),
+          IntToHex(Resolve(cBoxKeys[k], []).BorderColor, 8));
+    end;
+end;
+
+{ The skins imitate systems, and their check boxes had the outline of those systems: the token
+  is that outline, not the text-coloured one of the default theme. }
+procedure TCheckBoxOutlineTest.TheSkinsKeepTheOutlineOfTheirCheckBox;
+const
+  cOutlines: array[0..13, 0..2] of string = (
+    ('adwaita',   'FFC0C0C0', 'FF5A5A5A'),
+    ('aero',      'FF7DA2CE', 'FF46648A'),
+    ('antdesign', 'FFD9D9D9', 'FF424242'),
+    ('bootstrap', 'FFCED4DA', 'FF495057'),   // light: the field's frame, see the skin
+    ('breeze',    'FF9DA1A5', 'FF5A5F63'),
+    ('classic',   'FF808080', 'FF808080'),
+    ('fluent',    'FF616161', 'FFADADAD'),
+    ('macos',     'FFB0B0B0', 'FF565658'),
+    ('material3', 'FF79747E', 'FF938F99'),
+    ('office',    'FF8A8886', 'FF979693'),   // dark: Fluent's own counterpart of the light one
+    ('ubuntu',    'FFB0B0B0', 'FF5A5A5A'),
+    ('win10',     'FF333333', 'FFD5D5D5'),   // 80% black in light, 80% white in dark
+    ('win11',     'FF8A8A8A', 'FF9A9A9A'),
+    ('xp',        'FF7B9EBD', 'FF7B9EBD'));
+var
+  i, m: Integer;
+begin
+  for i := 0 to High(cOutlines) do
+    for m := 1 to 2 do
+    begin
+      FCtl.ThemeName := cOutlines[i, 0];
+      if m = 1 then FCtl.Mode := 'light' else FCtl.Mode := 'dark';
+      AssertEquals(cOutlines[i, 0] + ' ' + FCtl.Mode + ', the check box', cOutlines[i, m],
+        IntToHex(Resolve('TyCheckBox', []).BorderColor, 8));
+      AssertEquals(cOutlines[i, 0] + ' ' + FCtl.Mode + ', the radio button', cOutlines[i, m],
+        IntToHex(Resolve('TyRadioButton', []).BorderColor, 8));
+    end;
+end;
+
+{ The systems these skins imitate give an empty box an outline of 3:1 and more. The others
+  (adwaita, aero, antdesign, bootstrap, breeze, macos, ubuntu, xp) have a fainter one, as their
+  systems have; --checkbox-border is what a program raises there. }
+procedure TCheckBoxOutlineTest.TheseSkinsOutlinesStandOutToo;
+var
+  skin, mode, key: string;
+  box: TTyStyleSet;
+  c: Double;
+begin
+  for skin in TStringArray.Create('classic', 'fluent', 'material3', 'office', 'win10', 'win11',
+    'showcase') do
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.ThemeName := skin;
+      FCtl.Mode := mode;
+      for key in cBoxKeys do
+      begin
+        box := Resolve(key, []);
+        c := ContrastOf(ColorLum(box.BorderColor), ColorLum(box.Background.Color));
+        AssertTrue(Format('%s %s, %s: %.2f:1', [skin, mode, key, c]), c >= 3);
+      end;
+    end;
+end;
+
+procedure TCheckBoxOutlineTest.HoverStillShowsTheAccent;
+var
+  mode: string;
+  k: Integer;
+begin
+  FCtl.ThemeName := 'default';
+  for mode in TStringArray.Create('light', 'dark') do
+  begin
+    FCtl.Mode := mode;
+    for k := 0 to 1 do
+      AssertEquals(mode + ', ' + cBoxKeys[k],
+        IntToHex(FCtl.Model.ResolveColorToken('--accent', 0), 8),
+        IntToHex(Resolve(cBoxKeys[k], [tysHover]).BorderColor, 8));
+  end;
+end;
+
+{ The grey of an empty box would be a rim round the accent's fill. Without a theme it is the
+  look compiled in, which the skins fall back to. }
+procedure TCheckBoxOutlineTest.ACheckedBoxHasTheAccentsEdge;
+var
+  theme, mode, where, accent: string;
+begin
+  for theme in TStringArray.Create('', 'default') do
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      if theme <> '' then FCtl.ThemeName := theme;
+      FCtl.Mode := mode;
+      where := '"' + theme + '" ' + mode;
+      accent := IntToHex(FCtl.Model.ResolveColorToken('--accent', 0), 8);
+      AssertEquals(where + ', a check box', accent,
+        IntToHex(Resolve('TyCheckBox', [tysActive]).BorderColor, 8));
+      AssertEquals(where + ', a radio button', accent,
+        IntToHex(Resolve('TyRadioButton', [tysActive]).BorderColor, 8));
+      AssertEquals(where + ', a tree', accent,
+        IntToHex(Resolve('TyTreeCheckBox', [tysActive]).BorderColor, 8));
+      AssertEquals(where + ', a list', accent,
+        IntToHex(Resolve('TyListViewCheckBox', [tysActive]).BorderColor, 8));
+      AssertEquals(where + ', a grid', accent,
+        IntToHex(Resolve('TyGridCheckBox', [tysSelected]).BorderColor, 8));
+    end;
+end;
+
+{ ---- the box of something disabled, as it is painted ---- }
+
+type
+  TOutlineChecks = class(TTyCheckListBox);
+  TOutlineHeader = class(TTyHeaderControl);
+  TOutlineGrid = class(TTyStringGrid);
+
+{ A few pixels in: in some skins the box begins at the very edge of the control. }
+procedure PaintCheckInset(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TTyCheckBoxAccess(AControl).RenderTo(ACanvas, Rect(R.Left + 4, R.Top, R.Right, R.Bottom), APPI);
+end;
+
+procedure PaintChecks(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TOutlineChecks(AControl).RenderTo(ACanvas, R, APPI);
+end;
+
+procedure PaintHeader(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TOutlineHeader(AControl).RenderTo(ACanvas, R, APPI);
+end;
+
+procedure PaintGrid(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TOutlineGrid(AControl).RenderTo(ACanvas, R, APPI);
+end;
+
+procedure SetCheckBox(AControl: TControl; AOff, AOn: Boolean);
+begin
+  TTyCheckBox(AControl).Checked := AOn;
+  AControl.Enabled := not AOff;
+end;
+
+procedure SetTree(AControl: TControl; AOff, AOn: Boolean);
+const
+  cState: array[Boolean] of TTyCheckState = (csUnchecked, csChecked);
+begin
+  with TTyTreeView(AControl) do CheckState[GetFirst] := cState[AOn];
+  AControl.Enabled := not AOff;
+end;
+
+procedure SetList(AControl: TControl; AOff, AOn: Boolean);
+begin
+  TTyListView(AControl).Checked[0] := AOn;
+  AControl.Enabled := not AOff;
+end;
+
+procedure SetListItem(AControl: TControl; AOff, AOn: Boolean);
+var
+  st: TTyListItemStates;
+begin
+  st := [];
+  if AOff then Include(st, lisDisabled);
+  if AOn then Include(st, lisChecked);
+  TTyListView(AControl).Items[0].States := st;
+end;
+
+procedure SetCheckRow(AControl: TControl; AOff, AOn: Boolean);
+begin
+  TTyCheckListBox(AControl).Checked[0] := AOn;
+  TTyCheckListBox(AControl).ItemEnabled[0] := not AOff;
+end;
+
+procedure SetComboRow(AControl: TControl; AOff, AOn: Boolean);
+begin
+  with TTyCheckComboBox(AControl.Owner) do
+  begin
+    Checked[0] := AOn;
+    ItemEnabled[0] := not AOff;
+  end;
+end;
+
+procedure SetHeader(AControl: TControl; AOff, AOn: Boolean);
+begin
+  TTyHeaderControl(AControl).Sections[0].Checked := AOn;
+  AControl.Enabled := not AOff;
+end;
+
+procedure SetGrid(AControl: TControl; AOff, AOn: Boolean);
+begin
+  with TTyStringGrid(AControl) do
+    if AOn then Cells[1, 1] := '1' else Cells[1, 1] := '';
+  AControl.Enabled := not AOff;
+end;
+
+{ An empty box that can be clicked stands out more than one that cannot -- which is under 3:1,
+  as TTyCheckBox shows its own -- and a disabled one that is checked loses the accent. In every
+  theme; where the enabled outline is faint as it is (TheSkinsKeepTheOutlineOfTheirCheckBox) the
+  disabled one just stays under 3:1. AKey: the box's style. The box is looked for on the
+  picture's row AY, from AFrom on, and is ASize wide. }
+procedure TCheckBoxOutlineTest.CheckDisabled(const AName, AKey: string; AControl: TControl;
+  APaint: TOutlinePaint; ASetUp: TOutlineSetUp; AFrom, AY, ASize: Integer);
+var
+  theme, mode, where: string;
+  on_, off: Double;
+  img: TBGRABitmap;
+  box: TRect;
+  ground: TTyColor;
+
+  function Contrast(AOff: Boolean): Double;
+  begin
+    ASetUp(AControl, AOff, False);
+    img := PictureOf(AControl, APaint, ground, 96);
+    try
+      box := BoxOnRow(img, AY, AFrom, ASize);
+      Result := PaintedContrast(img, box);
+    finally
+      img.Free;
+    end;
+  end;
+
+begin
+  for theme in TyBuiltinThemeNames do
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.ThemeName := theme;
+      FCtl.Mode := mode;
+      { these two draw a disabled TTyCheckBox as an enabled one, so its look elsewhere too }
+      if (AKey = 'TyCheckBox') and ((theme = 'classic') or (theme = 'ubuntu')) then Continue;
+      where := Format('%s, %s %s', [AName, theme, mode]);
+      { a form of glass or with a picture has no colour: on the colour of the box's own well }
+      ground := Resolve('TyForm', []).Background.Color;
+      if TyAlphaOf(ground) < 255 then ground := Resolve('TyCheckBox', []).Background.Color;
+      on_ := Contrast(False);
+      off := Contrast(True);
+      if on_ >= 3 then
+        AssertTrue(Format('%s: disabled %.2f:1, enabled %.2f:1', [where, off, on_]),
+          (off < 3) and (off < on_ * 0.75))
+      else
+        AssertTrue(Format('%s: disabled %.2f:1, enabled %.2f:1', [where, off, on_]),
+          off < 3);
+      { checked: the fill just inside the edge -- above the middle, where no mark is --
+        against the ground beside the box }
+      ASetUp(AControl, True, True);
+      img := PictureOf(AControl, APaint, ground, 96);
+      try
+        on_ := ContrastOf(PixelLum(img.GetPixel(box.Left + ASize * 5 div 12, box.Top + 3)),
+          PixelLum(img.GetPixel(box.Left - 1, AY)));
+        AssertTrue(Format('%s: a checked one is not filled with the accent, %.2f:1', [where, on_]),
+          on_ < 1.35);
+      finally
+        img.Free;
+      end;
+    end;
+end;
+
+procedure TCheckBoxOutlineTest.ADisabledCheckBoxIsFaint;
+var
+  cb: TTyCheckBoxAccess;
+begin
+  cb := TTyCheckBoxAccess.Create(nil);
+  try
+    cb.Controller := FCtl;
+    cb.Font.PixelsPerInch := 96;
+    cb.SetBounds(0, 0, 120, 30);
+    CheckDisabled('a check box', 'TyCheckBox', cb, @PaintCheckInset, @SetCheckBox, 0, 15, 16);
+  finally
+    cb.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.ADisabledTreesBoxIsFaint;
+var
+  t: TTyTreeView;
+begin
+  t := TTyTreeView.Create(nil);
+  try
+    t.Controller := FCtl;
+    t.Font.PixelsPerInch := 96;
+    t.SetBounds(0, 0, 200, 80);
+    t.Options := t.Options + [toCheckSupport];
+    t.RootNodeCount := 1;
+    t.CheckType[t.GetFirst] := ctCheckBox;
+    CheckDisabled('a tree', 'TyTreeCheckBox', t, @PaintTree, @SetTree, 8, t.DefaultNodeHeight div 2 + 3, 12);
+  finally
+    t.Free;
+  end;
+end;
+
+{ The list itself, and one item of a list that is not. }
+procedure TCheckBoxOutlineTest.ADisabledListsBoxIsFaint;
+var
+  lv: TTyListView;
+begin
+  lv := TTyListView.Create(nil);
+  try
+    lv.Controller := FCtl;
+    lv.Font.PixelsPerInch := 96;
+    lv.SetBounds(0, 0, 200, 80);
+    lv.Checkboxes := True;
+    lv.Items.Add.Caption := '';
+    lv.ViewStyle := lvsList;
+    CheckDisabled('a list view', 'TyListViewCheckBox', lv, @PaintList, @SetList, 4, 13, 14);
+    lv.Enabled := True;
+    CheckDisabled('an item of a list view', 'TyListViewCheckBox', lv, @PaintList,
+      @SetListItem, 4, 13, 14);
+    lv.Header.Columns.Add.Width := 100;        // a report draws its boxes elsewhere
+    lv.ViewStyle := lvsReport;
+    lv.ShowColumnHeaders := False;
+    CheckDisabled('an item of a report', 'TyListViewCheckBox', lv, @PaintList,
+      @SetListItem, 2, 13, 14);
+  finally
+    lv.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.ADisabledCheckListRowsBoxIsFaint;
+var
+  l: TTyCheckListBox;
+begin
+  l := TTyCheckListBox.Create(nil);
+  try
+    l.Controller := FCtl;
+    l.Font.PixelsPerInch := 96;
+    l.SetBounds(0, 0, 200, 80);
+    l.Items.Add('');
+    CheckDisabled('a row of a check list', 'TyCheckBox', l, @PaintChecks, @SetCheckRow, 3, 13, 16);
+  finally
+    l.Free;
+  end;
+end;
+
+{ The part and the control are one picture: the part fades by itself what the control's painter
+  fades for it. On a ground that is painted in the same layer, on one that lies under it, and at
+  a device scale. }
+procedure TCheckBoxOutlineTest.ADisabledPartLooksLikeADisabledCheckBox;
+const
+  cGround: array[0..2] of TTyColor = ($FFFFFFFF, $FF202020, $FF3B82F6);
+var
+  cb: TTyCheckBoxAccess;
+  whole, part: TBGRABitmap;
+  bmp: TBitmap;
+  P: TTyPainter;
+  box: TRect;
+  st: TCheckBoxState;
+  ground: TTyColor;
+  fill: TTyFill;
+  scale, x, y, near: Integer;
+  under: Boolean;
+  a, b: TBGRAPixel;
+begin
+  cb := TTyCheckBoxAccess.Create(nil);
+  P := TTyPainter.Create;
+  try
+    cb.Controller := FCtl;
+    cb.Font.PixelsPerInch := 96;
+    cb.SetBounds(0, 0, 40, 30);
+    cb.AllowGrayed := True;
+    cb.Enabled := False;
+    FCtl.ThemeName := 'default';
+    FCtl.Mode := 'light';
+    fill := Default(TTyFill);
+    fill.Kind := tfkSolid;
+    for ground in cGround do
+      for st in TCheckBoxState do
+        for scale := 1 to 2 do
+          for under := False to True do
+          begin
+            cb.State := st;
+            fill.Color := ground;
+            { the smoothed corners are blended with a ground in the layer before the fade, and
+              with one under it after it }
+            if under then near := 2 else near := 8;
+            bmp := TBitmap.Create;
+            try
+              bmp.PixelFormat := pf32bit;
+              bmp.SetSize(40 * scale, 30 * scale);
+              bmp.Canvas.Brush.Color := TyColorToLCL(ground);
+              bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+              if scale > 1 then TyForceDeviceScaleForTest(scale, True, False);
+              try
+                cb.RenderTo(bmp.Canvas, Rect(0, 0, 40, 30), 96);
+                whole := TBGRABitmap.Create(bmp);
+                box := BoxOnRow(whole, whole.Height div 2, 0, 16 * scale);
+                box := Bounds(box.Left div scale, box.Top div scale, 16, 16);
+                { what lies under a layer that is painted all over does not show }
+                if not under then bmp.Canvas.Brush.Color := clFuchsia;
+                bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+                P.BeginPaint(bmp.Canvas, Rect(0, 0, 40, 30), 96);
+                if not under then P.FillBackground(Rect(0, 0, 40, 30), fill, 0);
+                TyPaintCheckBoxPart(P, FCtl, box, st, False);
+                P.EndPaint;
+              finally
+                if scale > 1 then TyForceDeviceScaleForTest(0, False);
+              end;
+              part := TBGRABitmap.Create(bmp);
+              try
+                for y := 0 to whole.Height - 1 do
+                  for x := 0 to (box.Right + 2) * scale - 1 do
+                  begin
+                    a := whole.GetPixel(x, y);
+                    b := part.GetPixel(x, y);
+                    if (Abs(a.red - b.red) > near) or (Abs(a.green - b.green) > near)
+                      or (Abs(a.blue - b.blue) > near) then
+                      Fail(Format('%s, state %d, scale %d, under the layer %s: %d,%d is %d,%d,%d,'
+                        + ' of the check box %d,%d,%d', [IntToHex(ground, 8), Ord(st), scale,
+                        BoolToStr(under, True), x, y, b.red, b.green, b.blue, a.red, a.green,
+                        a.blue]));
+                  end;
+              finally
+                part.Free;
+                whole.Free;
+              end;
+            finally
+              bmp.Free;
+            end;
+          end;
+  finally
+    P.Free;
+    cb.Free;
+  end;
+end;
+
+{ A list that is disabled as a whole fades its rows, and a disabled row's box with them: once. }
+procedure TCheckBoxOutlineTest.ADisabledRowOfADisabledListIsFadedOnce;
+var
+  l: TTyCheckListBox;
+  img: TBGRABitmap;
+  box: TRect;
+  c: array[Boolean] of Double;
+  off: Boolean;
+begin
+  l := TTyCheckListBox.Create(nil);
+  try
+    l.Controller := FCtl;
+    l.Font.PixelsPerInch := 96;
+    l.SetBounds(0, 0, 200, 80);
+    l.Items.Add('');
+    l.Enabled := False;
+    FCtl.ThemeName := 'default';
+    FCtl.Mode := 'light';
+    for off := False to True do
+    begin
+      l.ItemEnabled[0] := not off;
+      img := PictureOf(l, @PaintChecks, Resolve('TyForm', []).Background.Color, 96);
+      try
+        box := BoxOnRow(img, 13, 3, 16);
+        c[off] := PaintedContrast(img, box);
+      finally
+        img.Free;
+      end;
+    end;
+    AssertTrue(Format('faint: %.2f:1', [c[False]]), c[False] < 2.6);
+    AssertEquals('no fainter with the row disabled too', c[False], c[True], 0.02);
+  finally
+    l.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.ADisabledCheckComboRowsBoxIsFaint;
+var
+  combo: TTyCheckComboBox;
+  l: TTyCheckComboPopupList;
+begin
+  combo := TTyCheckComboBox.Create(nil);
+  try
+    combo.Controller := FCtl;
+    combo.Items.Add('');
+    l := TTyCheckComboPopupList.Create(combo);     // what the combo drops down
+    l.Controller := FCtl;
+    l.Font.PixelsPerInch := 96;
+    l.SetBounds(0, 0, 200, 80);
+    l.Items.Add('');
+    CheckDisabled('a row of a check combo', 'TyCheckBox', l, @PaintChecks, @SetComboRow, 3, 13, 16);
+  finally
+    combo.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.ADisabledHeadersBoxIsFaint;
+var
+  h: TTyHeaderControl;
+  r: TRect;
+begin
+  h := TTyHeaderControl.Create(nil);
+  try
+    h.Controller := FCtl;
+    h.Font.PixelsPerInch := 96;
+    h.SetBounds(0, 0, 200, 26);
+    h.CheckBoxes := True;
+    h.Sections.Add.CheckBox := True;
+    h.Sections[0].Width := 120;
+    r := h.SectionCheckBoxRect(0);
+    CheckDisabled('a header section', 'TyCheckBox', h, @PaintHeader, @SetHeader, r.Left - 3,
+      (r.Top + r.Bottom) div 2, r.Right - r.Left);
+  finally
+    h.Free;
+  end;
+end;
+
+procedure TCheckBoxOutlineTest.ADisabledGridsBoxIsFaint;
+var
+  g: TTyStringGrid;
+  r: TRect;
+begin
+  g := TTyStringGrid.Create(nil);
+  try
+    g.Controller := FCtl;
+    g.Font.PixelsPerInch := 96;
+    g.DoubleBuffered := False;
+    g.SetBounds(0, 0, 240, 120);
+    g.Header.Columns.Add.Width := 80;
+    g.Header.Columns.Add.Width := 80;
+    g.RowCount := 3;
+    g.DefaultEditorKind := gekCheckBox;
+    r := TOutlineGrid(g).CheckBoxRect(1, 1);        // not the cursor's cell
+    CheckDisabled('a grid cell', 'TyGridCheckBox', g, @PaintGrid, @SetGrid, r.Left - 3,
+      (r.Top + r.Bottom) div 2, r.Right - r.Left);
+  finally
+    g.Free;
+  end;
+end;
+
 initialization
+  RegisterTest(TCheckBoxOutlineTest);
   RegisterTest(TActionCheck172Test);
   RegisterTest(TCheckBoxTest);
   RegisterTest(TCheckBoxTriStateTest);

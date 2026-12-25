@@ -90,13 +90,13 @@ TTyRadioButton 继承自 `TTyCustomControl`（`tyControls.Base`）：
 TyRadioButton {
   background: var(--surface);      /* #FFFFFF，圆形底色 */
   color: var(--on-surface);        /* #1F2937，文字和圆点颜色 */
-  border-color: var(--border);     /* #D1D5DB */
+  border-color: var(--checkbox-border);  /* 空框的轮廓，和底色对比超过 3:1（4.0；以前是 var(--border)） */
   border-width: 1px;
   border-radius: 8px;              /* 等于 BoxSize/2，呈现完整圆形 */
   padding: 4px;                    /* Batch ④：内缩留白 */
 }
 TyRadioButton:hover    { border-color: var(--accent); }            /* 悬停时边框变蓝 */
-TyRadioButton:active   { background: var(--accent); color: #FFFFFF; }  /* 选中/按下：accent 圆圈 + 白点 */
+TyRadioButton:active   { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }  /* 选中/按下：accent 圆圈 + 白点 */
 TyRadioButton:disabled { opacity: 0.5; }
 ```
 

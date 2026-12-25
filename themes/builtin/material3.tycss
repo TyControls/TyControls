@@ -27,6 +27,7 @@
   --radius-sm:    4px;
   --input-bg:     var(--field);
   --input-border: var(--outline);
+  --checkbox-border: var(--outline);   /* #714: an empty check box, radio button, tree or list box */
   --grid-bg:      var(--field);
 }
 
@@ -132,13 +133,13 @@ TyComboBox:disabled { background: alpha(var(--ink), 0.04); color: alpha(var(--in
 
 /* Checkbox: unchecked = field well, 2px M3 outline, near-square 2px radius. Checked
    (:active) fills with primary and inks the check-mark with on-primary. */
-TyCheckBox          { background: var(--field); color: var(--primary); border: 2px solid var(--outline); border-radius: 2px; }
+TyCheckBox          { background: var(--field); color: var(--primary); border: 2px solid var(--checkbox-border); border-radius: 2px; }
 TyCheckBox:hover    { border-color: var(--primary); }
 TyCheckBox:active   { background: var(--primary); color: var(--on-primary); border: 2px solid var(--primary); border-radius: 2px; }
 TyCheckBox:disabled { background: alpha(var(--ink), 0.04); color: alpha(var(--ink), 0.38); border-color: alpha(var(--ink), 0.20); }
 
 /* Radio: circular M3 control; selected fills the target with primary. */
-TyRadioButton          { background: var(--field); color: var(--primary); border: 2px solid var(--outline); border-radius: 100px; }
+TyRadioButton          { background: var(--field); color: var(--primary); border: 2px solid var(--checkbox-border); border-radius: 100px; }
 TyRadioButton:hover    { border-color: var(--primary); }
 TyRadioButton:active   { background: var(--primary); color: var(--on-primary); border: 2px solid var(--primary); border-radius: 100px; }
 TyRadioButton:selected { background: var(--primary); color: var(--on-primary); border: 2px solid var(--primary); border-radius: 100px; }

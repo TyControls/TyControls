@@ -255,7 +255,8 @@ const
 implementation
 
 uses
-  TypInfo, tyControls.Css.Parser;   // TyOverrideWith -- HeaderColor / HeaderBackgroundColor write StyleOverride
+  TypInfo, tyControls.Css.Parser,   // TyOverrideWith -- HeaderColor / HeaderBackgroundColor write StyleOverride
+  tyControls.CheckBox;
 
 function TyCheckBoxSlotRect(const ARowRect: TRect; APad: Integer;
   ARightToLeft: Boolean; ASize: Integer = 0): TRect;
@@ -732,11 +733,9 @@ end;
 function TTyCustomCheckListBox.PaintItemChrome(P: TTyPainter; const ARowRect: TRect;
   AIndex: Integer; const AStyle: TTyStyleSet): TRect;
 var
-  cs, hs: TTyStyleSet;
-  st: TCheckBoxState;
+  hs: TTyStyleSet;
   pad: Integer;
   boxR: TRect;
-  states: TTyStateSet;
 begin
   if GetHeader(AIndex) then
   begin
@@ -747,30 +746,9 @@ begin
       P.FillBackground(ARowRect, hs.Background, 0);
     Exit(ARowRect);
   end;
-  st := GetState(AIndex);
   pad := P.Scale(4);
   boxR := TyCheckBoxSlotRect(ARowRect, pad, RtlRowLayout, P.Scale(CheckBoxSize));
-  // Checkbox chrome from the 'TyCheckBox' token. Both non-empty states resolve :active, so
-  // a grayed box carries the same accent chrome as a checked one and differs by its glyph
-  // -- which is how TTyCheckBox itself renders indeterminate.
-  if st <> cbUnchecked then states := [tysActive] else states := [tysNormal];
-  if not GetItemEnabled(AIndex) then
-  begin
-    Exclude(states, tysNormal);
-    Include(states, tysDisabled);
-  end;
-  cs := ActiveController.Model.ResolveStyle('TyCheckBox', '', states);
-  if tpBackground in cs.Present then
-    P.FillBackground(boxR, cs.Background, cs.BorderRadius, (tpBorderColor in cs.Present) and (cs.BorderWidth > 0));
-  if (tpBorderColor in cs.Present) and (cs.BorderWidth > 0) then
-    P.StrokeBorder(boxR, cs.BorderRadius, cs.BorderWidth, cs.BorderColor);
-  // Through TyDrawGlyph so a theme can substitute an icon-font codepoint, exactly as
-  // TTyCheckBox does (tyControls.CheckBox.pas:264-266).
-  case st of
-    cbChecked: TyDrawGlyph(P, ActiveController, boxR, '--glyph-check', tgCheck, cs.TextColor, 2);
-    cbGrayed:  TyDrawGlyph(P, ActiveController, boxR, '--glyph-check-indeterminate',
-                           tgCheckIndeterminate, cs.TextColor, 2);
-  end;
+  TyPaintCheckBoxPart(P, ActiveController, boxR, GetState(AIndex), GetItemEnabled(AIndex));
   // What is left is the text's, on the far side of the checkbox from the row's leading edge.
   if RtlRowLayout then
     Result := Rect(ARowRect.Left, ARowRect.Top, boxR.Left - pad, ARowRect.Bottom)

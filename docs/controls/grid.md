@@ -305,7 +305,7 @@ TyGridGroupFooter           组尾行(GroupFooters)的底色与文字色
 TyGridGroupPanel            分组面板(ShowGroupPanel)的底色、提示文字色、底边线色
 TyGridGroupChip             分组面板里的标签(:hover;按住或拖着时 :active)
 TyGridSummaryRow            汇总带的文字色与字体(带底走 FillRegion 的同一个键)
-TyGridCheckBox              勾选框单元格(:selected = 已勾选)
+TyGridCheckBox              勾选框单元格(:selected = 已勾选,:disabled = 网格被禁用)
 TyGridProgress / TyGridProgressFill   进度条单元格的槽与填充
 TyGridRating                评分单元格里**已评**的星(读 color)
 TyGridRatingEmpty           评分单元格里**未评**的空星(读 color)—— 配成淡色,

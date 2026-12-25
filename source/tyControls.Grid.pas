@@ -19298,6 +19298,7 @@ procedure TTyCustomStringGrid.RenderCheckCell(P: TTyPainter; ACol, ARow: Integer
 var
   box: TRect;
   boxS: TTyStyleSet;
+  states: TTyStateSet;
   ink: TTyColor;
   dash: TRect;
 begin
@@ -19306,11 +19307,11 @@ begin
 
   { 状态**只由该格自己勾没勾决定**,绝不掺入网格的 CurrentStates ——
     否则鼠标一按下网格进入 :active,满屏未勾选的框会集体闪成实心再变回去。
-    （用自己的 typeKey,不借 TyCheckBox:借来的键在外观层够不着,改它还会波及复选框控件。） }
-  if CellChecked(ACol, ARow) then
-    boxS := ActiveController.Model.ResolveStyle('TyGridCheckBox', StyleClass, [tysSelected])
-  else
-    boxS := ActiveController.Model.ResolveStyle('TyGridCheckBox', StyleClass, []);
+    （用自己的 typeKey,不借 TyCheckBox:借来的键在外观层够不着,改它还会波及复选框控件。）
+    网格被禁用不是瞬时状态:那时整格的框按 :disabled 画,和树列的框一样(#714)。 }
+  if CellChecked(ACol, ARow) then states := [tysSelected] else states := [];
+  boxS := ActiveController.Model.ResolveStyle('TyGridCheckBox', StyleClass,
+    TyStatesUnlessDisabled(Self, states));
 
   if tpBackground in boxS.Present then
     P.FillBackground(box, boxS.Background, TyEffectiveCorners(boxS), TyBorderVisible(boxS));

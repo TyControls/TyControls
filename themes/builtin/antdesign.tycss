@@ -16,6 +16,7 @@
    tokens hand them this skin's corners and the well of this skin's own edit, so they read as
    part of the skin instead of the default theme in the skin's colours. */
 :root {
+  --checkbox-border: var(--border);   /* #714: an empty check box, radio button, tree or list box */
   /* Table: a pale band, strong caption, short separators, carets, the sorted column tinted. */
   --grid-header-bg: darken(--surface, 2%);
   --grid-header-font-weight: 600;
@@ -154,13 +155,13 @@ TyComboBox:focus    { border-color: var(--accent); outline: 2 alpha(var(--accent
 TyComboBox:disabled { background: var(--disabled-fill); color: var(--ink-disabled); border-color: var(--border); }
 
 /* Check box: a small white well, #D9D9D9 hairline, #1677FF tick, 4px radius; border warms to accent. */
-TyCheckBox          { background: var(--surface); color: var(--accent); border: 1px solid var(--border); border-radius: 4; }
+TyCheckBox          { background: var(--surface); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 4; }
 TyCheckBox:hover    { border-color: lighten(var(--accent), 12); }
 TyCheckBox:active   { background: var(--surface); color: var(--accent); border: 1px solid var(--accent); border-radius: 4; }
 TyCheckBox:disabled { background: var(--disabled-fill); color: var(--ink-disabled); border-color: var(--border); }
 
 /* Radio: same well, rounded fully by the control; hairline warms to accent, accent dot drawn in color. */
-TyRadioButton          { background: var(--surface); color: var(--accent); border: 1px solid var(--border); }
+TyRadioButton          { background: var(--surface); color: var(--accent); border: 1px solid var(--checkbox-border); }
 TyRadioButton:hover    { border-color: lighten(var(--accent), 12); }
 TyRadioButton:disabled { background: var(--disabled-fill); color: var(--ink-disabled); border-color: var(--border); }
 

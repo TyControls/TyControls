@@ -113,26 +113,26 @@ TyEdit.embedded:focus   { border-color: transparent; outline: 0px transparent; }
 TyCheckBox {
   background: var(--surface);
   color: var(--on-surface);
-  border-color: var(--border);
+  border-color: var(--checkbox-border);
   border-width: 1px;
   border-radius: 3px;
   padding: 4px;
 }
 TyCheckBox:hover    { border-color: var(--accent); }
-TyCheckBox:active   { background: var(--accent); color: #FFFFFF; }
+TyCheckBox:active   { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
 TyCheckBox:focus    { outline: 2px var(--focus-ring); }
 TyCheckBox:disabled { opacity: 0.5; }
 
 TyRadioButton {
   background: var(--surface);
   color: var(--on-surface);
-  border-color: var(--border);
+  border-color: var(--checkbox-border);
   border-width: 1px;
   border-radius: 8px;
   padding: 4px;
 }
 TyRadioButton:hover    { border-color: var(--accent); }
-TyRadioButton:active   { background: var(--accent); color: #FFFFFF; }
+TyRadioButton:active   { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
 TyRadioButton:focus { outline: 2px var(--focus-ring); }
 TyRadioButton:disabled { opacity: 0.5; }
 
@@ -496,10 +496,10 @@ TyTreeHeaderSection:selected, TyListViewHeaderSection:selected { background: dar
 /* TyTreeCheckBox: green lacks --input-bg/--input-border-width/--radius-sm/--on-accent;
    concrete equivalents: input-bg=alpha(#FFFFFF,0) (glass), border-width=1px,
    radius-sm=3px, on-accent=#FFFFFF (green accent is deep green, luma<0.5)    */
-TyTreeCheckBox, TyListViewCheckBox { background: alpha(#FFFFFF, 0); color: var(--on-surface); border-color: var(--border); border-width: 1px; border-radius: 3px; }
+TyTreeCheckBox, TyListViewCheckBox { background: alpha(#FFFFFF, 0); color: var(--on-surface); border-color: var(--checkbox-border); border-width: 1px; border-radius: 3px; }
 TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
 TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
-TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); }
+TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); border-color: mix(var(--surface), var(--checkbox-border), 40%); }
 
 /* ── Card + Tag (Ant Design-gap batch 1) ───────────────────────────────── */
 /* green lacks several token aliases; concrete equivalents used below:

@@ -327,7 +327,88 @@ type
     property OnChange;
     property WordWrap;
   end;
+
+{ The box of a TTyCheckBox as a part of another control -- a row of a check list, a section of a
+  header -- in the look TTyCheckBox gives its own in that state (the 'TyCheckBox' style). Disabled
+  that is the :disabled look whether it is checked or not, and the style's opacity: a check box
+  fades as a whole, so a part has to fade itself. ABox is in P's layout pixels. }
+procedure TyPaintCheckBoxPart(P: TTyPainter; AController: TTyCustomStyleController;
+  const ABox: TRect; AState: TCheckBoxState; AEnabled: Boolean);
+
 implementation
+
+uses
+  BGRABitmap, BGRABitmapTypes;
+
+{ #714. What was painted in ARect (bitmap pixels) since AUnder was copied from there, faded to
+  AOpacity: mixed with what lies under it channel by channel, as a disabled control is mixed with
+  its parent's ground (TTyPainter.EndPaint) -- not blended by BGRA, whose blend is in linear
+  light and comes out paler. }
+procedure FadeOver(ABitmap, AUnder: TBGRABitmap; const ARect: TRect; AOpacity: Single);
+var
+  x, y, a, wa, wu, w: Integer;
+  p, u: PBGRAPixel;
+begin
+  a := Round(AOpacity * 255);
+  for y := 0 to ARect.Bottom - ARect.Top - 1 do
+  begin
+    p := ABitmap.ScanLine[ARect.Top + y] + ARect.Left;
+    u := AUnder.ScanLine[y];
+    for x := 0 to ARect.Right - ARect.Left - 1 do
+    begin
+      wa := p^.alpha * a;               // each colour counts as much as it covers
+      wu := u^.alpha * (255 - a);
+      w := wa + wu;
+      if w > 0 then
+      begin
+        p^.red := (p^.red * wa + u^.red * wu + w div 2) div w;
+        p^.green := (p^.green * wa + u^.green * wu + w div 2) div w;
+        p^.blue := (p^.blue * wa + u^.blue * wu + w div 2) div w;
+      end;
+      p^.alpha := (w + 127) div 255;
+      Inc(p);
+      Inc(u);
+    end;
+  end;
+  ABitmap.InvalidateBitmap;
+end;
+
+procedure TyPaintCheckBoxPart(P: TTyPainter; AController: TTyCustomStyleController;
+  const ABox: TRect; AState: TCheckBoxState; AEnabled: Boolean);
+var
+  states: TTyStateSet;
+  cs: TTyStyleSet;
+  dev: TRect;
+  under: TBGRABitmap;
+begin
+  { Both states that are not empty resolve :active, so a grayed box has the accent of a checked
+    one and differs by its mark -- which is how TTyCheckBox itself renders indeterminate. }
+  if not AEnabled then states := [tysDisabled]
+  else if AState <> cbUnchecked then states := [tysActive]
+  else states := [tysNormal];
+  cs := AController.Model.ResolveStyle('TyCheckBox', '', states);
+  under := nil;
+  { a painter that fades the whole control already fades the box with it }
+  if (tpOpacity in cs.Present) and (cs.Opacity < 1) and (P.Opacity >= 1)
+     and IntersectRect(dev, P.Dev(ABox), Rect(0, 0, P.Bitmap.Width, P.Bitmap.Height)) then
+    under := P.Bitmap.GetPart(dev) as TBGRABitmap;
+  try
+    if tpBackground in cs.Present then
+      P.FillBackground(ABox, cs.Background, cs.BorderRadius,
+        (tpBorderColor in cs.Present) and (cs.BorderWidth > 0));
+    if (tpBorderColor in cs.Present) and (cs.BorderWidth > 0) then
+      P.StrokeBorder(ABox, cs.BorderRadius, cs.BorderWidth, cs.BorderColor);
+    { Through TyDrawGlyph so a theme can substitute an icon-font codepoint, as TTyCheckBox does. }
+    case AState of
+      cbChecked: TyDrawGlyph(P, AController, ABox, '--glyph-check', tgCheck, cs.TextColor, 2);
+      cbGrayed:  TyDrawGlyph(P, AController, ABox, '--glyph-check-indeterminate',
+                   tgCheckIndeterminate, cs.TextColor, 2);
+    end;
+    if under <> nil then FadeOver(P.Bitmap, under, dev, cs.Opacity);
+  finally
+    under.Free;
+  end;
+end;
 
 { The caption measurement the check box and the radio button share (each used to carry
   its own copy).

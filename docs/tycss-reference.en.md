@@ -198,6 +198,7 @@ and text controls to reference. They are ordinary `--` variables and theme autho
 | `--overlay-hover` | `alpha(var(--on-surface), 0.12)` | Semi-transparent hover overlay (e.g. the rounded backdrop behind a tab's close ×); referenced by `TyTabClose` |
 | `--input-bg` | `var(--surface)` | The well of the field controls: edit, combo box, list box, memo, spin edit, calendar, date picker, tree, list view |
 | `--input-border` | `var(--border)` | The frame of the same field controls; separate from `--border`, so a skin can frame its fields without also recolouring dividers, grid lines and panel frames |
+| `--checkbox-border` | `mix(var(--surface), var(--on-surface), 60%)` | The outline of a box that is not checked: check boxes, radio buttons, and the boxes in trees, list views, check list boxes, grids and header sections (4.0). Before, it was the frame of the fields, too faint to show an empty box. The default gives more than 3:1 against the surface in light and dark. The skins that imitate a system set the outline of that system's check box, which is fainter in `adwaita`, `aero`, `antdesign`, `bootstrap`, `breeze`, `macos`, `ubuntu` and `xp`: this token is the one value to raise there. Something disabled keeps a faint outline |
 | `--grid-bg` | `var(--surface)` | The data grid's body |
 | `--richedit-colors` | `document` | The rich edit's look: `document` (white paper, does not follow the theme) or `theme` (ground and text follow the theme); read by `TTyRichEdit`, written in the control's own StyleOverride as `ColorMode`; any other word is ignored and the layer above decides |
 | `--paper` | `#FFFFFF` | The paper of the rich edit's document look; the theme look reads only the one in the control's own StyleOverride (= `PaperColor`). Page setup and print preview use it for the sheet too |
@@ -1827,7 +1828,7 @@ ListView / ValueListEditor do not do this.
 | `TyGridGroupChip` | A chip in the grouping panel | `:hover`, `:active` (pressed or dragged) |
 | `TyGridSummaryRow` | Summary/footer band. **Deliberately has no `border-color`**: `RenderFooter` never reads it, so writing one is a dead property | — |
 | `TyGridLine` | Grid lines, reads `background` only; set it transparent to remove the lines | — |
-| `TyGridCheckBox` | Check box cell | `:selected` |
+| `TyGridCheckBox` | Check box cell | `:selected` `:disabled` |
 | `TyGridHyperlink` | Hyperlink cell ink | — |
 | `TyGridCommentMark` | Comment corner mark ink | — |
 | `TyGridProgress` | Progress cell track | — |

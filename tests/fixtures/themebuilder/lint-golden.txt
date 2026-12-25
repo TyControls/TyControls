@@ -4,6 +4,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -23,6 +25,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -210,6 +214,12 @@ undefined variable --focus-ring
 undefined variable --focus-ring
 undefined variable --overlay-hover
 == themes/builtin/classic.tycss
+undefined variable --input-border-width
+undefined variable --radius-pill
+undefined variable --pad-control
+undefined variable --on-accent
+undefined variable --focus-ring
+undefined variable --disabled-opacity
 undefined variable --pad-tight
 undefined variable --pad-control
 undefined variable --font-size-base
@@ -409,6 +419,10 @@ undefined variable --focus-ring
 undefined variable --focus-ring
 undefined variable --overlay-hover
 == themes/builtin/showcase.tycss
+undefined variable --checkbox-border
+undefined variable --checkbox-border
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-container
 == themes/builtin/ubuntu.tycss
 undefined variable --focus-ring
@@ -569,17 +583,25 @@ undefined variable --focus-ring
 undefined variable --overlay-hover
 == themes/dark.tycss
 undefined variable --pad-field
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --pad-field
 undefined variable --pad-field
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-container
 == themes/green.tycss
 undefined variable --pad-field
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --disabled-opacity
 undefined variable --pad-field
 undefined variable --surface-hover
 undefined variable --pad-field
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --disabled-opacity
 == themes/light.tycss
 == themes/palettes/catppuccin.tycss
@@ -588,6 +610,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -607,6 +631,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -620,6 +646,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -639,6 +667,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -652,6 +682,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -671,6 +703,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -684,6 +718,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -703,6 +739,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -716,6 +754,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -735,6 +775,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -748,6 +790,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -767,6 +811,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -780,6 +826,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -799,6 +847,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -812,6 +862,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -831,6 +883,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -844,6 +898,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -863,6 +919,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -876,6 +934,8 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-title
@@ -895,6 +955,8 @@ undefined variable --font-size-base
 undefined variable --pad-field
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --pad-container
@@ -904,9 +966,13 @@ undefined variable --font-size-base
 undefined variable --font-size-base
 == themes/system.tycss
 undefined variable --pad-field
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --pad-field
 undefined variable --pad-field
+undefined variable --checkbox-border
+undefined variable --checkbox-border
 undefined variable --pad-container
 == snippet:0
 parse error: Unexpected token at line 2, col 9 (got "red")

@@ -35,6 +35,7 @@
   --radius-scroll: 2px;
   --input-bg:      var(--field-bg);
   --input-border:  var(--field-border);
+  --checkbox-border: var(--field-border);   /* #714: an empty check box, radio button, tree or list box */
   --grid-bg:       var(--field-bg);
 }
 
@@ -408,7 +409,7 @@ TyComboBox:disabled { opacity: 0.5; }
 TyCheckBox {
   background: var(--check-bg);
   color: var(--ink);
-  border-color: var(--field-border);
+  border-color: var(--checkbox-border);
   border-width: 1px;
   border-radius: 2px;
   padding: 4px;
@@ -422,7 +423,7 @@ TyCheckBox:disabled { opacity: 0.5; }
 TyRadioButton {
   background: var(--check-bg);
   color: var(--ink);
-  border-color: var(--field-border);
+  border-color: var(--checkbox-border);
   border-width: 1px;
   border-radius: 2px;
   padding: 4px;

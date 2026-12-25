@@ -686,7 +686,7 @@ function TyHeaderDropIndexAtX(const AWidths: array of Integer; const AClient: TR
 implementation
 
 uses
-  LCLIntf, tyControls.ImageDraw;
+  LCLIntf, StdCtrls, tyControls.ImageDraw, tyControls.CheckBox;
 
 type
   { A section whose painting waits for the canvas pass after EndPaint: an owner-drawn one
@@ -1938,27 +1938,11 @@ begin
 end;
 
 procedure TTyCustomHeaderControl.PaintCheckBox(P: TTyPainter; const ABox: TRect; AChecked: Boolean);
-var
-  cs: TTyStyleSet;
-  states: TTyStateSet;
+const
+  cState: array[Boolean] of TCheckBoxState = (cbUnchecked, cbChecked);
 begin
-  { #428: the check box every list-like control in the library draws -- the 'TyCheckBox' token,
-    :active when checked (so the accent fill and its glyph colour resolve), :disabled with the
-    strip -- the way TTyCheckListBox paints its rows' boxes. }
-  if AChecked then states := [tysActive] else states := [tysNormal];
-  if not IsEnabled then
-  begin
-    Exclude(states, tysNormal);
-    Include(states, tysDisabled);
-  end;
-  cs := ActiveController.Model.ResolveStyle('TyCheckBox', '', states);
-  if tpBackground in cs.Present then
-    P.FillBackground(ABox, cs.Background, cs.BorderRadius,
-      (tpBorderColor in cs.Present) and (cs.BorderWidth > 0));
-  if (tpBorderColor in cs.Present) and (cs.BorderWidth > 0) then
-    P.StrokeBorder(ABox, cs.BorderRadius, cs.BorderWidth, cs.BorderColor);
-  if AChecked then
-    TyDrawGlyph(P, ActiveController, ABox, '--glyph-check', tgCheck, cs.TextColor, 2);
+  { #428: the check box every list-like control in the library draws, disabled with the strip. }
+  TyPaintCheckBoxPart(P, ActiveController, ABox, cState[AChecked], IsEnabled);
 end;
 
 procedure TTyCustomHeaderControl.PaintSectionContent(P: TTyPainter; AIndex: Integer;

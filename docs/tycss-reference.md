@@ -196,6 +196,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 | `--overlay-hover` | `alpha(var(--on-surface), 0.12)` | 半透明悬停叠加层(如页签关闭 × 的圆角底片);由 `TyTabClose` 引用 |
 | `--input-bg` | `var(--surface)` | 输入类控件的底色:编辑框、下拉框、列表框、备忘框、微调框、日历、日期框、树、列表视图 |
 | `--input-border` | `var(--border)` | 同一批输入类控件的边框色;与 `--border` 分开,皮肤改输入框边框时不会连带分隔线、网格线和面板边框 |
+| `--checkbox-border` | `mix(var(--surface), var(--on-surface), 60%)` | 没勾选的方框的轮廓:复选框、单选框,以及树、列表视图、复选列表框、表格和表头分节里的方框(4.0)。以前用的是输入框的边框色,太淡,空框看不出来。默认值在浅色和深色下和底色的对比都超过 3:1。模仿系统的皮肤设的是那个系统复选框的轮廓色,其中 `adwaita`、`aero`、`antdesign`、`bootstrap`、`breeze`、`macos`、`ubuntu`、`xp` 比较淡:想要更明显,改这一个令牌就行。禁用的框轮廓保持很淡 |
 | `--grid-bg` | `var(--surface)` | 数据表格正文的底色 |
 | `--richedit-colors` | `document` | 富文本的外观:`document`(白纸,不随主题)或 `theme`(底和字随主题);由 `TTyRichEdit` 读,控件自己 StyleOverride 里的写法是 `ColorMode`;写了这两个词以外的词会被忽略,由上一层决定 |
 | `--paper` | `#FFFFFF` | 富文本文档外观的纸色;随主题外观只认控件自己 StyleOverride 里的这个(= `PaperColor`)。页面设置和打印预览也使用这个纸色 |
@@ -1749,7 +1750,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | `TyGridGroupChip` | 分组面板里的标签 | `:hover`、`:active`(按住或拖着) |
 | `TyGridSummaryRow` | 汇总/页脚带。**刻意没有 `border-color`** —— `RenderFooter` 不读,写了是死属性 | — |
 | `TyGridLine` | 格线,只读 `background`;设成透明即可去掉格子 | — |
-| `TyGridCheckBox` | 勾选框单元格 | `:selected` |
+| `TyGridCheckBox` | 勾选框单元格 | `:selected` `:disabled` |
 | `TyGridHyperlink` | 超链接单元格墨色 | — |
 | `TyGridCommentMark` | 批注角标墨色 | — |
 | `TyGridProgress` | 进度条单元格轨道 | — |

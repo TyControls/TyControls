@@ -91,13 +91,13 @@ TTyCheckBox 继承自 `TTyCustomControl`（`tyControls.Base`）：
 TyCheckBox {
   background: var(--surface);      /* #FFFFFF，勾选框填充色 */
   color: var(--on-surface);        /* #1F2937，文字和勾号颜色 */
-  border-color: var(--border);     /* #D1D5DB */
+  border-color: var(--checkbox-border);  /* 空框的轮廓，和底色对比超过 3:1（4.0；以前是 var(--border)） */
   border-width: 1px;
   border-radius: 3px;              /* 轻微圆角 */
   padding: 4px;                    /* Batch ④：内缩留白 */
 }
 TyCheckBox:hover    { border-color: var(--accent); }            /* 悬停时边框变蓝 */
-TyCheckBox:active   { background: var(--accent); color: #FFFFFF; }  /* 勾选/按下：accent 方框 + 白勾 */
+TyCheckBox:active   { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }  /* 勾选/按下：accent 方框 + 白勾 */
 TyCheckBox:disabled { opacity: 0.5; }
 ```
 

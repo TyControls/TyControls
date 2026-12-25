@@ -59,6 +59,7 @@
   --radius-round:  0;
   --input-bg:      var(--field);
   --input-border:  var(--border);
+  --checkbox-border: var(--border);   /* #714: an empty check box, radio button, tree or list box */
   --grid-bg:       var(--field);
   /* #349: a group row is a band of the button face across the white well, a footer row a
      plain row under a shadow-grey rule -- no translucent tint in this idiom. */
@@ -168,8 +169,15 @@ TyEdit.embedded:focus   { border-color: transparent; outline: 0px transparent; }
 TyComboBox      { render-style: inset3d; background: var(--field); color: var(--ink); padding: 4px 6px; }
 
 /* Check box: a white well with a grey border (the indicator box is stroked, not beveled). */
-TyCheckBox      { background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 0; }
+TyCheckBox      { background: var(--field); color: var(--ink); border: 1px solid var(--checkbox-border); border-radius: 0; }
 TyCheckBox:active { background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 0; }
+
+/* Radio button: the base layer's own rules, but a checked one keeps its grey edge (#714). */
+TyRadioButton          { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); border-width: var(--input-border-width); border-radius: var(--radius-pill); padding: var(--pad-control); }
+TyRadioButton:hover    { border-color: var(--accent); }
+TyRadioButton:active   { background: var(--accent); color: var(--on-accent); }
+TyRadioButton:focus    { outline: 2px var(--focus-ring); }
+TyRadioButton:disabled { opacity: var(--disabled-opacity); }
 
 /* Progress: a sunken grey track with a solid blue fill. */
 TyProgressBar   { render-style: inset3d; background: var(--face); }

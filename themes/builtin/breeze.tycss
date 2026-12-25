@@ -28,6 +28,7 @@
   --radius-scroll: 3px;
   --input-bg:      var(--field);
   --input-border:  var(--field-border);
+  --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */
   --grid-bg:       var(--field);
 }
 
@@ -154,14 +155,14 @@ TyComboBox:disabled { background: var(--field-disabled); color: var(--ink-disabl
 
 /* Check box: white well, #9DA1A5 edge, accent tick, 2px corners. Hover/active
    light the edge blue; checked flips to a solid accent box with a white tick. */
-TyCheckBox           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--check-border); border-radius: 2; }
+TyCheckBox           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 2; }
 TyCheckBox:hover     { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }
 TyCheckBox:active    { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }
 TyCheckBox:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 2; }
 TyCheckBox:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: 2; }
 
 /* Radio: same treatment as the check box (the control paints the circle itself). */
-TyRadioButton           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--check-border); border-radius: 2; }
+TyRadioButton           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 2; }
 TyRadioButton:hover     { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }
 TyRadioButton:active    { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }
 TyRadioButton:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 2; }

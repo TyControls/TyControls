@@ -393,14 +393,14 @@ TyTreeHeaderSection:hover   { background: var(--surface-hover); }
 TyTreeHeaderSection:selected{ background: var(--surface-active); }
 
 TyTreeCheckBox          { background: var(--input-bg); color: var(--on-surface);
-                          border-color: var(--border);
+                          border-color: var(--checkbox-border);
                           border-width: var(--input-border-width);
                           border-radius: var(--radius-sm); }
 TyTreeCheckBox:active   { background: var(--accent); color: var(--on-accent);
                           border-color: var(--accent); }
 TyTreeCheckBox:selected { background: var(--accent); color: var(--on-accent);
                           border-color: var(--accent); }
-TyTreeCheckBox:disabled { color: var(--muted); }
+TyTreeCheckBox:disabled { color: var(--muted); border-color: mix(var(--input-bg), var(--checkbox-border), 40%); }
 ```
 
 ### 渲染细节

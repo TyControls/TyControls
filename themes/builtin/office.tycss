@@ -31,6 +31,7 @@
   --radius-scroll: 0;
   --input-bg:      var(--field);
   --input-border:  var(--line-field);
+  --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */
   --grid-bg:       var(--field);
 }
 
@@ -45,6 +46,7 @@
     --muted:         #A19F9D;   /* disabled / secondary ink */
     --line:          #C8C6C4;   /* thin neutral hairline */
     --line-field:    #8A8886;   /* stronger field / default-button border */
+    --check-border:  #8A8886;   /* empty check box / radio */
     --hover-overlay: #0000000A; /* faint neutral wash for ghost hover */
     --on-titlebar: on(var(--accent));   /* ink for controls hosted on the title bar */
 }
@@ -61,6 +63,7 @@
     --muted:         #797775;   /* disabled / secondary ink */
     --line:          #3B3A39;   /* subtle hairline on dark */
     --line-field:    #484644;   /* stronger field / default-button border on dark */
+    --check-border:  #979693;   /* empty check box / radio: Fluent's dark counterpart of #8A8886 */
     --hover-overlay: #FFFFFF14; /* faint light wash for ghost hover on dark */
     --on-titlebar: on(var(--accent));   /* ink for controls hosted on the title bar */
 }
@@ -199,7 +202,7 @@ TyComboBox:disabled { background: var(--surface); color: var(--muted); border: 1
 TyCheckBox {
   background: var(--field);
   color: var(--accent);
-  border: 1px solid var(--line-field);
+  border: 1px solid var(--checkbox-border);
   border-radius: 2px;
 }
 TyCheckBox:hover    { background: var(--field); color: var(--accent); border: 1px solid var(--accent); border-radius: 2px; }
@@ -210,7 +213,7 @@ TyCheckBox:disabled { background: var(--surface); color: var(--muted); border: 1
 TyRadioButton {
   background: var(--field);
   color: var(--accent);
-  border: 1px solid var(--line-field);
+  border: 1px solid var(--checkbox-border);
   border-radius: 8px;
 }
 TyRadioButton:hover    { background: var(--field); color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; }
