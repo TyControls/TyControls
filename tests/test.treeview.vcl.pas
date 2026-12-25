@@ -15,8 +15,8 @@ uses
   Classes, SysUtils, Types, Math, Graphics, Controls, Forms, LCLType, LMessages, ImgList, ComCtrls,
   fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
-  tyControls.Types, tyControls.Controller, tyControls.Columns, tyControls.TreeView,
-  tyControls.ImageCollection, tyControls.IconFont, tyControls.Edit,
+  tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.Columns,
+  tyControls.TreeView, tyControls.ImageCollection, tyControls.IconFont, tyControls.Edit,
   test.designregistry;   { the design source's property-editor registrations }
 
 type
@@ -29,12 +29,14 @@ type
     procedure Invalidate; override;
     procedure XMouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure XMouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure XMouseMove(Shift: TShiftState; X, Y: Integer);
     procedure XDblClick;
     procedure XKeyDown(AKey: Word; Shift: TShiftState);
     function  XRender: TBGRABitmap;
     function  XRenderAt(APPI: Integer): TBGRABitmap;
     procedure XDragState(ASource, ATarget: PTyTreeNode; AMode: TTyTreeDropMode);
     property  Editor: TTyEdit read GetEditor;
+    function  XNodeStyle: TTyStyleSet;   { a plain row's }
   end;
 
   { The tree, its theme and the pixel / hit-test readers every suite here uses. }
@@ -46,6 +48,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
     function  MakeList(const AColours: array of TColor): TImageList;
+    function  MakeListOf(const AColours: array of TColor; ASize: Integer): TImageList;
     { the y through the middle of Node's row }
     function  MidY(ANode: PTyTreeNode): Integer;
     { the first / last x on Node's row the hit test calls APart; -1 when none does }
@@ -107,6 +110,7 @@ type
     procedure TestTheScrollWidthCountsTheIcon;
     procedure TestAnIconThatIsNotSquareStaysInItsPlace;
     procedure TestDefaultDrawCellDrawsTheSame;
+    procedure TestDefaultDrawCellDrawsEveryColumnTheSame;
   end;
 
   TTreeBeforeCellPaintTest = class(TTreeVclTestBase)
@@ -272,6 +276,65 @@ type
     procedure TestNodeSelectedKeepsItsMeaning;
   end;
 
+  { A tree with columns, and what the paint shows of one of them. }
+  TTreeInkBase = class(TTreeVclTestBase)
+  protected
+    procedure Columns(const AWidths: array of Integer);
+    { the dark pixels of column ACol, its header section too, with the column AW wide: fewer,
+      or others, when a text of it is cut }
+    function  Ink(ACol, AW: Integer): Integer;
+  end;
+
+  { #718: a column fitted to its content. Whether a width is the right one is read off the
+    paint: at it every text is whole, and one pixel narrower the widest is cut. }
+  TTreeAutoFitTest = class(TTreeInkBase)
+  private
+    FAsked: Integer;             { how many texts the tree asked for }
+    FMade: Integer;              { how many nodes it made }
+    FFar: Integer;               { the highest row asked for }
+    FResized, FClicks: Integer;
+    FBold: Boolean;
+    procedure TextOf(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+      TextType: TTyVSTTextType; var CellText: string);
+    procedure ManyText(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+      TextType: TTyVSTTextType; var CellText: string);
+    procedure InitOpen(Sender: TTyCustomTreeView; ParentNode, Node: PTyTreeNode;
+      var InitStates: TTyNodeInitStates);
+    procedure InitAllOpen(Sender: TTyCustomTreeView; ParentNode, Node: PTyTreeNode;
+      var InitStates: TTyNodeInitStates);
+    procedure ManyKids(Sender: TTyCustomTreeView; Node: PTyTreeNode; var ChildCount: Cardinal);
+    procedure TwoKids(Sender: TTyCustomTreeView; Node: PTyTreeNode; var ChildCount: Cardinal);
+    procedure BoldSecond(Sender: TTyCustomTreeView; const TargetCanvas: TCanvas;
+      Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType);
+    procedure Resized(Sender: TTyCustomTreeView; Column: Integer);
+    procedure HeaderClicked(Sender: TTyCustomTreeView; Column: Integer);
+    { ACol's width is the narrowest at which nothing of it is cut }
+    procedure CheckFits(const AWhat: string; ACol: Integer);
+    { a double click on the line at the end of column ACol }
+    procedure DoubleClickLine(ACol: Integer);
+  published
+    procedure TestAColumnIsAsWideAsItsWidestText;
+    procedure TestTheMainColumnCountsWhatIsBeforeTheText;
+    procedure TestMirroredItIsAsWide;
+    procedure TestAt150;
+    procedure TestOnARetinaWindow;
+    procedure TestOnlyTheRowsThatShow;
+    procedure TestTheTitleItsImageAndTheSortMark;
+    procedure TestATitleInAFontOfItsOwn;
+    procedure TestTheColumnsLimitsHold;
+    procedure TestARowInAFontOfItsOwn;
+    procedure TestATextOfSeveralLines;
+    procedure TestItemsAddedInABatchCount;
+    procedure TestAVirtualTreeIsAskedForEveryRowOfAFew;
+    procedure TestAVirtualTreeWithManyRowsIsAskedForThoseInView;
+    procedure TestRowsThatOpenAsTheyAreMadeCountToo;
+    procedure TestAsManyItemsAsTheLimit;
+    procedure TestADoubleClickOnTheLineFits;
+    procedure TestWithoutTheOptionItDoesNot;
+    procedure TestTheOptionIsOffUntilItIsSet;
+    procedure TestNoSuchColumn;
+  end;
+
 implementation
 
 const
@@ -291,6 +354,11 @@ end;
 procedure TTvVclAccess.XMouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   MouseUp(Button, Shift, X, Y);
+end;
+
+procedure TTvVclAccess.XMouseMove(Shift: TShiftState; X, Y: Integer);
+begin
+  MouseMove(Shift, X, Y);
 end;
 
 procedure TTvVclAccess.XDblClick;
@@ -319,6 +387,11 @@ begin
   SetActiveDragState(ASource, ATarget, AMode);
 end;
 
+function TTvVclAccess.XNodeStyle: TTyStyleSet;
+begin
+  Result := PartStyle('TyTreeNode', '', []);
+end;
+
 function TTvVclAccess.XRender: TBGRABitmap;
 begin
   Result := XRenderAt(96);
@@ -345,21 +418,26 @@ end;
 { ── base ──────────────────────────────────────────────────────────────────── }
 
 function TTreeVclTestBase.MakeList(const AColours: array of TColor): TImageList;
+begin
+  Result := MakeListOf(AColours, ICON);
+end;
+
+function TTreeVclTestBase.MakeListOf(const AColours: array of TColor; ASize: Integer): TImageList;
 var
   b: TBitmap;
   i: Integer;
 begin
   Result := TImageList.Create(nil);
-  Result.Width := ICON;
-  Result.Height := ICON;
+  Result.Width := ASize;
+  Result.Height := ASize;
   for i := 0 to High(AColours) do
   begin
     b := TBitmap.Create;
     try
       b.PixelFormat := pf24bit;
-      b.SetSize(ICON, ICON);
+      b.SetSize(ASize, ASize);
       b.Canvas.Brush.Color := AColours[i];
-      b.Canvas.FillRect(0, 0, ICON, ICON);
+      b.Canvas.FillRect(0, 0, ASize, ASize);
       Result.Add(b, nil);
     finally
       b.Free;
@@ -1206,6 +1284,56 @@ begin
     end;
     AssertEquals('the icon''s left edge', a, c);
     AssertEquals('and its right edge', b, d);
+  end;
+end;
+
+{ Breaks when DefaultDrawCell gives a cell that is not the main one its image, its indent or the
+  look of the selected caption, or the main one that of the rest of the row. }
+procedure TTreeWideIconTest.TestDefaultDrawCellDrawsEveryColumnTheSame;
+var
+  a, b: TBGRABitmap;
+  x, y, off: Integer;
+  full: Boolean;
+  p, q: TBGRAPixel;
+  r0, r1: TRect;
+begin
+  FTree.Header.Columns.Add.Width := 140;
+  FTree.Header.Columns.Add.Width := 140;
+  FTree.Items.AddChild(nil, 'Alpha').ImageIndex := 0;
+  FTree.Items.AddChild(nil, 'Beta').ImageIndex := 0;
+  UseIcons(24, 24);
+  FTree.HideSelection := False;
+  FTree.FocusedNode := N(0);
+  AssertTrue(FTree.GetCellRect(N(0), 1, r0) and FTree.GetCellRect(N(1), 1, r1));
+  for full := False to True do
+  begin
+    FTree.OnDrawNode := nil;
+    FTree.Options := [];
+    if full then FTree.Options := [toFullRowSelect];
+    a := FTree.XRender;
+    FTree.OnDrawNode := @DrawDefault;
+    FTree.Options := FTree.Options + [toOwnerDraw];
+    b := FTree.XRender;
+    try
+      off := 0;
+      for y := r0.Top to r1.Bottom - 1 do
+        for x := r0.Left to r0.Right - 1 do
+        begin
+          p := a.GetPixel(x, y);
+          q := b.GetPixel(x, y);
+          if Abs(p.red - q.red) + Abs(p.green - q.green) + Abs(p.blue - q.blue) > 60 then Inc(off);
+        end;
+      AssertEquals(BoolToStr(full, 'full row', 'caption only') + ': the second column', 0, off);
+      Span(a, r1, True, x, y);
+      AssertTrue('precondition: it has text', x >= 0);
+      { the main column's text on the selection, in the selection's white }
+      AssertTrue(FTree.DisplayTextLeft(N(0), x));
+      AssertTrue(BoolToStr(full, 'full row', 'caption only') + ': the selected caption',
+        CountColour(b, Rect(x, r0.Top, x + 25, r0.Bottom), 255, 255, 255) > 8);
+    finally
+      a.Free;
+      b.Free;
+    end;
   end;
 end;
 
@@ -2882,6 +3010,582 @@ begin
   AssertEquals('one that a set has let go can be selected again', 'B', Selection);
 end;
 
+{ ── #718 a column fitted to its content ───────────────────────────────────── }
+
+const
+  WIDE = 'The widest text of them all';
+
+procedure TTreeAutoFitTest.TextOf(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+  TextType: TTyVSTTextType; var CellText: string);
+begin
+  Inc(FAsked);
+  FFar := Max(FFar, Integer(Node^.Index));
+  if Column = 0 then CellText := 'Node ' + IntToStr(Node^.Index)
+  else if Node^.Index = 2 then CellText := WIDE
+  else CellText := 'text';
+end;
+
+procedure TTreeAutoFitTest.ManyText(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+  TextType: TTyVSTTextType; var CellText: string);
+begin
+  Inc(FAsked);
+  FFar := Max(FFar, Integer(Node^.Index));
+  CellText := 'row ' + IntToStr(Node^.Index);
+  if Node^.Index = 7000 then CellText := CellText + ' ' + WIDE;
+end;
+
+procedure TTreeAutoFitTest.InitOpen(Sender: TTyCustomTreeView; ParentNode, Node: PTyTreeNode;
+  var InitStates: TTyNodeInitStates);
+begin
+  if (Node^.Index = 3) and (Sender.GetNodeLevel(Node) = 0) then
+    InitStates := InitStates + [ivsHasChildren, ivsExpanded];
+end;
+
+procedure TTreeAutoFitTest.InitAllOpen(Sender: TTyCustomTreeView; ParentNode, Node: PTyTreeNode;
+  var InitStates: TTyNodeInitStates);
+begin
+  Inc(FMade);
+  if Sender.GetNodeLevel(Node) = 0 then InitStates := InitStates + [ivsHasChildren, ivsExpanded];
+end;
+
+procedure TTreeAutoFitTest.ManyKids(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var ChildCount: Cardinal);
+begin
+  ChildCount := 200;
+end;
+
+procedure TTreeAutoFitTest.TwoKids(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var ChildCount: Cardinal);
+begin
+  ChildCount := 3;   { the third is Index 2: the wide one }
+end;
+
+procedure TTreeAutoFitTest.BoldSecond(Sender: TTyCustomTreeView; const TargetCanvas: TCanvas;
+  Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType);
+begin
+  if FBold and (Node^.Index = 1) then
+  begin
+    TargetCanvas.Font.Style := [fsBold];
+    TargetCanvas.Font.Size := 14;
+  end;
+end;
+
+procedure TTreeAutoFitTest.Resized(Sender: TTyCustomTreeView; Column: Integer);
+begin
+  Inc(FResized);
+end;
+
+procedure TTreeAutoFitTest.HeaderClicked(Sender: TTyCustomTreeView; Column: Integer);
+begin
+  Inc(FClicks);
+end;
+
+procedure TTreeInkBase.Columns(const AWidths: array of Integer);
+var
+  i: Integer;
+begin
+  for i := 0 to High(AWidths) do
+    with FTree.Header.Columns.Add do
+    begin
+      Text := 'C' + IntToStr(i);
+      Width := AWidths[i];
+    end;
+end;
+
+function TTreeInkBase.Ink(ACol, AW: Integer): Integer;
+var
+  bmp: TBGRABitmap;
+  r: TRect;
+  x, y, was, ppi: Integer;
+  p: TBGRAPixel;
+begin
+  Result := 0;
+  ppi := FTree.Font.PixelsPerInch;
+  was := FTree.Header.Columns[ACol].Width;
+  FTree.Header.Columns[ACol].Width := AW;
+  bmp := FTree.XRenderAt(ppi);
+  try
+    AssertTrue('precondition: a row on screen', FTree.GetCellRect(FTree.GetFirst, ACol, r));
+    { off the line between two header sections, which is not ink }
+    for y := 0 to bmp.Height - 1 do
+      for x := Max(0, r.Left + 1) to Min(bmp.Width, r.Right - 1) - 1 do
+      begin
+        p := bmp.GetPixel(x, y);
+        if (p.red < 120) and (p.green < 120) and (p.blue < 120) then Inc(Result);
+      end;
+  finally
+    bmp.Free;
+  end;
+  FTree.Header.Columns[ACol].Width := was;
+end;
+
+procedure TTreeAutoFitTest.CheckFits(const AWhat: string; ACol: Integer);
+var
+  w, whole: Integer;
+begin
+  w := FTree.Header.Columns[ACol].Width;
+  whole := Ink(ACol, w + 80);
+  AssertTrue(AWhat + ': precondition: there is text', whole > 0);
+  AssertEquals(AWhat + ': nothing is cut', whole, Ink(ACol, w));
+  AssertTrue(AWhat + ': and no wider than that takes', whole <> Ink(ACol, w - 1));
+end;
+
+procedure TTreeAutoFitTest.DoubleClickLine(ACol: Integer);
+var
+  x, y, c: Integer;
+  part: TTyTreeHitPart;
+  r: TRect;
+begin
+  AssertTrue(FTree.GetCellRect(FTree.GetFirst, ACol, r));
+  x := r.Right - 1;
+  y := 5;
+  AssertTrue('precondition: in the header', FTree.GetHeaderHitAt(x, y, part, c));
+  FTree.XMouseDown(mbLeft, [ssLeft], x, y);
+  FTree.XMouseUp(mbLeft, [], x, y);
+  FTree.XMouseDown(mbLeft, [ssLeft, ssDouble], x, y);
+  FTree.XDblClick;
+  FTree.XMouseUp(mbLeft, [], x, y);
+end;
+
+procedure TTreeAutoFitTest.TestAColumnIsAsWideAsItsWidestText;
+begin
+  Columns([60, 60]);
+  FTree.OnGetTextWithType := @TextOf;
+  FTree.OnColumnResized := @Resized;
+  FTree.RootNodeCount := 4;
+  FTree.AutoFitColumn(1);
+  CheckFits('wider', 1);
+  AssertTrue('precondition: it was the text that made it', FTree.Header.Columns[1].Width > 100);
+  AssertEquals('the other column stays', 60, FTree.Header.Columns[0].Width);
+  FTree.Header.Columns[1].Width := 400;
+  FTree.AutoFitColumn(1);
+  CheckFits('and narrower again', 1);
+  AssertEquals('OnColumnResized is the user''s', 0, FResized);
+end;
+
+{ Breaks when the indent, the check box, the state image or the image is not counted, or an
+  image wider than the indent (#706) is counted as wide as that. The deepest row is the
+  widest though its text is not the longest. }
+procedure TTreeAutoFitTest.TestTheMainColumnCountsWhatIsBeforeTheText;
+var
+  a, b: TTyTreeNodeItem;
+  big: TImageList;
+  w: Integer;
+begin
+  Columns([60, 60]);
+  FTree.ShowRoot := True;
+  FTree.Options := FTree.Options + [toCheckSupport];
+  a := FTree.Items.AddChild(nil, 'The longest text');
+  b := FTree.Items.AddChild(a, 'Second');
+  b := FTree.Items.AddChild(b, 'A deeper one');
+  FTree.FullExpand;
+  FTree.AutoFitColumn(0);
+  CheckFits('the indent', 0);
+  w := FTree.Header.Columns[0].Width;
+
+  b.CheckType := ctCheckBox;
+  FTree.AutoFitColumn(0);
+  AssertEquals('the check box', w + 16, FTree.Header.Columns[0].Width);
+  FTree.StateImages := FStates;
+  b.StateIndex := 0;
+  FTree.AutoFitColumn(0);
+  AssertEquals('the state image', w + 16 + ICON, FTree.Header.Columns[0].Width);
+  big := MakeListOf([RGBToColor(255, 0, 0)], 24);
+  try
+    FTree.Images := big;
+    FTree.AutoFitColumn(0);
+    AssertEquals('the image, and the gap between the two', w + 16 + ICON + 2 + 24,
+      FTree.Header.Columns[0].Width);
+    CheckFits('all of it', 0);
+  finally
+    FTree.Images := nil;
+    big.Free;
+  end;
+end;
+
+procedure TTreeAutoFitTest.TestMirroredItIsAsWide;
+var
+  w: Integer;
+begin
+  Columns([60, 60]);
+  FTree.Options := FTree.Options + [toCheckSupport];
+  FTree.Images := FRed;
+  FTree.Items.AddChild(FTree.Items.AddChild(nil, 'One'), 'Deeper').CheckType := ctCheckBox;
+  FTree.FullExpand;
+  FTree.AutoFitColumn(0);
+  w := FTree.Header.Columns[0].Width;
+  AssertTrue('precondition: fitted', w > 70);
+  FTree.BiDiMode := bdRightToLeft;
+  FTree.Header.Columns[0].Width := 60;
+  FTree.AutoFitColumn(0);
+  AssertEquals('as wide as left to right', w, FTree.Header.Columns[0].Width);
+end;
+
+{ Breaks when the device width is rounded down to a logical one that scales back narrower. }
+procedure TTreeAutoFitTest.TestAt150;
+var
+  i: Integer;
+begin
+  FTree.Font.PixelsPerInch := 144;
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, 'x');
+  for i := 1 to 6 do
+  begin
+    FTree.Items[0].Text := Copy('Alphabetical', 1, 5 + i);
+    FTree.AutoFitColumn(0);
+    CheckFits(FTree.Items[0].Text, 0);
+  end;
+end;
+
+{ On a canvas of two device pixels to the unit the painter draws the text at twice the size, and
+  cuts it by its width there, which is not twice the width at one time. Breaks when the text is
+  measured at one time the size, or half a unit is dropped. }
+procedure TTreeAutoFitTest.TestOnARetinaWindow;
+var
+  bmp: TBGRABitmap;
+  st: TTyStyleSet;
+  sz, i, w, once, twice, differ, odd: Integer;
+  t: string;
+begin
+  Columns([60, 60]);
+  FTree.Header.Options := FTree.Header.Options - [hoVisible];
+  FTree.Items.AddChild(nil, 'x');
+  differ := 0;
+  odd := 0;
+  bmp := TBGRABitmap.Create(1, 1);
+  TyForceDeviceScaleForTest(2, True);
+  try
+    for sz := 8 to 14 do
+    begin
+      FCtl.LoadThemeCss(THEME_CSS + ' TyTreeNode { font-size: ' + IntToStr(sz) + 'px; }');
+      st := FTree.XNodeStyle;
+      for i := 5 to 14 do
+      begin
+        t := Copy('The quick brown fox', 1, i);
+        TyConfigureTextFont(bmp, st.FontName, FTree.ResolveFontSize(st), st.FontWeight, 96);
+        once := bmp.TextSize(t).cx;
+        TyConfigureTextFont(bmp, st.FontName, FTree.ResolveFontSize(st), st.FontWeight, 192);
+        twice := bmp.TextSize(t).cx;
+        if (twice + 1) div 2 <> once then Inc(differ);
+        if twice mod 2 = 1 then Inc(odd);
+        FTree.Items[0].Text := t;
+        FTree.AutoFitColumn(1);
+        w := FTree.Header.Columns[1].Width - 8;   { less the cell's two pads }
+        AssertEquals(Format('size %d, "%s" is whole', [sz, t]), t, TyEllipsisFit(bmp, t, w * 2));
+        AssertTrue(Format('size %d, "%s" has nothing to spare', [sz, t]),
+          TyEllipsisFit(bmp, t, (w - 1) * 2) <> t);
+      end;
+    end;
+    AssertTrue('precondition: measuring at one time is another width', differ > 0);
+    AssertTrue('precondition: some end in the middle of a unit', odd > 0);
+  finally
+    TyForceDeviceScaleForTest(0, False);
+    bmp.Free;
+  end;
+end;
+
+{ Breaks when a row under a collapsed node, or a hidden one, is measured -- or a row that is
+  scrolled out of view is not. }
+procedure TTreeAutoFitTest.TestOnlyTheRowsThatShow;
+var
+  a: TTyTreeNodeItem;
+  w, i: Integer;
+begin
+  Columns([60, 60]);
+  a := FTree.Items.AddChild(nil, 'A');
+  FTree.Items.AddChild(a, WIDE);
+  FTree.AutoFitColumn(0);
+  w := FTree.Header.Columns[0].Width;
+  AssertTrue('a collapsed branch is not counted', w < 60);
+  FTree.Expanded[a.Node] := True;
+  FTree.AutoFitColumn(0);
+  AssertTrue('an open one is', FTree.Header.Columns[0].Width > 100);
+  FTree.NodeVisible[FTree.Items[1].Node] := False;
+  FTree.AutoFitColumn(0);
+  AssertEquals('a hidden node is not', w, FTree.Header.Columns[0].Width);
+  for i := 1 to 30 do FTree.Items.AddChild(nil, 'x');
+  FTree.Items.AddChild(nil, WIDE);
+  FTree.AutoFitColumn(0);
+  AssertTrue('one to scroll to is', FTree.Header.Columns[0].Width > 100);
+end;
+
+{ Breaks when the title is not counted, or without the room its image and the sort mark take
+  from it; when the width changes with the column the tree is sorted on; and when the title of
+  a header that is not shown is counted. }
+procedure TTreeAutoFitTest.TestTheTitleItsImageAndTheSortMark;
+var
+  w: Integer;
+begin
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, 'x');
+  FTree.Header.Columns[1].Text := 'Quite a long title';
+  FTree.Header.Options := FTree.Header.Options - [hoShowSortGlyphs];
+  FTree.AutoFitColumn(1);
+  CheckFits('the title', 1);
+  w := FTree.Header.Columns[1].Width;
+  FTree.Header.Options := FTree.Header.Options + [hoShowSortGlyphs];
+  FTree.AutoFitColumn(1);
+  AssertEquals('the sort mark''s place', w + 10, FTree.Header.Columns[1].Width);
+  FTree.Header.SortColumn := 1;
+  FTree.AutoFitColumn(1);
+  AssertEquals('sorted on it, the same', w + 10, FTree.Header.Columns[1].Width);
+  CheckFits('the title beside the sort mark', 1);
+  FTree.Header.Images := FRed;
+  FTree.Header.Columns[1].ImageIndex := 0;
+  FTree.AutoFitColumn(1);
+  AssertEquals('its image and the gap after it', w + 10 + 16 + 4, FTree.Header.Columns[1].Width);
+  CheckFits('the title after its image', 1);
+  FTree.Header.Options := FTree.Header.Options - [hoVisible];
+  FTree.AutoFitColumn(1);
+  AssertTrue('no header: the rows alone', FTree.Header.Columns[1].Width < 40);
+  FTree.Header.Images := nil;
+end;
+
+{ Breaks when the title is measured in the font of the rows or of the tree. }
+procedure TTreeAutoFitTest.TestATitleInAFontOfItsOwn;
+var
+  w: Integer;
+begin
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, 'x');
+  FTree.Header.Columns[1].Text := 'Quite a long title';
+  FTree.AutoFitColumn(1);
+  w := FTree.Header.Columns[1].Width;
+  FCtl.LoadThemeCss(THEME_CSS
+    + ' TyTreeHeaderSection { color: #000000; font-size: 16px; font-weight: 700; }');
+  FTree.AutoFitColumn(1);
+  AssertTrue('a bigger title', FTree.Header.Columns[1].Width > w);
+  FTree.Header.Options := FTree.Header.Options - [hoShowSortGlyphs];
+  FTree.AutoFitColumn(1);
+  CheckFits('the title', 1);
+end;
+
+procedure TTreeAutoFitTest.TestTheColumnsLimitsHold;
+begin
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, WIDE);
+  FTree.Header.Columns[0].MaxWidth := 90;
+  FTree.AutoFitColumn(0);
+  AssertEquals('MaxWidth', 90, FTree.Header.Columns[0].Width);
+  FTree.Items[0].Text := 'x';
+  FTree.Header.Columns[0].MinWidth := 70;
+  FTree.AutoFitColumn(0);
+  AssertEquals('MinWidth', 70, FTree.Header.Columns[0].Width);
+end;
+
+{ Breaks when the text is measured in the theme's font although OnPaintText draws it in another. }
+procedure TTreeAutoFitTest.TestARowInAFontOfItsOwn;
+var
+  w: Integer;
+begin
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, 'Alphabet');
+  FTree.Items.AddChild(nil, 'Alphabet');
+  FTree.AutoFitColumn(0);
+  w := FTree.Header.Columns[0].Width;
+  FBold := True;
+  FTree.OnPaintText := @BoldSecond;
+  FTree.AutoFitColumn(0);
+  AssertTrue('the bigger row counts', FTree.Header.Columns[0].Width > w);
+  CheckFits('in its own font', 0);
+end;
+
+{ A row shows the first line and '...' of such a text; that is what is fitted. }
+procedure TTreeAutoFitTest.TestATextOfSeveralLines;
+begin
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, 'First line' + LineEnding + 'and a second one that is longer');
+  FTree.AutoFitColumn(0);
+  CheckFits('the first line', 0);
+end;
+
+{ Breaks when a batch's new items, which have no nodes yet, are left out. }
+procedure TTreeAutoFitTest.TestItemsAddedInABatchCount;
+var
+  w: Integer;
+begin
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, WIDE);
+  FTree.AutoFitColumn(0);
+  w := FTree.Header.Columns[0].Width;
+  AssertTrue('precondition: fitted', w > 100);
+  FTree.Items.Clear;
+  FTree.Items.AddChild(nil, 'x');
+  FTree.BeginUpdate;
+  try
+    FTree.Items.AddChild(nil, WIDE);
+    FTree.AutoFitColumn(0);
+  finally
+    FTree.EndUpdate;
+  end;
+  AssertEquals('the new one counts', w, FTree.Header.Columns[0].Width);
+end;
+
+{ Breaks when rows out of view are not made and asked for, a row that opens as it is made
+  without its children. }
+procedure TTreeAutoFitTest.TestAVirtualTreeIsAskedForEveryRowOfAFew;
+begin
+  Columns([60, 60]);
+  FTree.OnGetTextWithType := @ManyText;
+  FTree.RootNodeCount := TyTvAutoFitVirtual;
+  FFar := 0;
+  FTree.AutoFitColumn(1);
+  AssertEquals('to the last one', TyTvAutoFitVirtual - 1, FFar);
+  FTree.RootNodeCount := TyTvAutoFitVirtual + 1;
+  FFar := 0;
+  FTree.AutoFitColumn(1);
+  AssertTrue('one more: those in view', (FFar > 5) and (FFar < 20));
+  FTree.OnGetTextWithType := @TextOf;
+  FTree.RootNodeCount := 0;
+  FTree.OnInitNode := @InitOpen;
+  FTree.OnInitChildren := @TwoKids;
+  FTree.Header.Columns[0].Width := 60;
+  FTree.RootNodeCount := 500;
+  FTree.AutoFitColumn(1);
+  AssertTrue('precondition: a row opened as it was made',
+    nsExpanded in FTree.GetFirst^.NextSibling^.NextSibling^.NextSibling^.States);
+  AssertTrue('with its children', FTree.Header.Columns[1].Width > 100);
+end;
+
+{ 900 rows are few enough to make them all, but each opens as it is made, with 200 children:
+  breaks when the count of the closed rows is trusted, and 180 000 nodes are made. }
+procedure TTreeAutoFitTest.TestRowsThatOpenAsTheyAreMadeCountToo;
+begin
+  Columns([60, 60]);
+  FTree.OnGetTextWithType := @ManyText;
+  FTree.OnInitNode := @InitAllOpen;
+  FTree.OnInitChildren := @ManyKids;
+  FTree.RootNodeCount := 900;
+  FTree.AutoFitColumn(1);
+  AssertTrue('a limit''s worth and the rows in view, not all: ' + IntToStr(FMade),
+    (FMade >= TyTvAutoFitVirtual) and (FMade <= TyTvAutoFitVirtual + 20));
+end;
+
+{ The last of as many items as the limit counts though it is out of view, one more and it does
+  not. }
+procedure TTreeAutoFitTest.TestAsManyItemsAsTheLimit;
+var
+  i: Integer;
+begin
+  Columns([60, 60]);
+  FTree.BeginUpdate;
+  for i := 2 to TyTvAutoFitItems do FTree.Items.AddChild(nil, 'x');
+  FTree.Items.AddChild(nil, WIDE);
+  FTree.EndUpdate;
+  FTree.AutoFitColumn(0);
+  AssertTrue('every item', FTree.Header.Columns[0].Width > 100);
+  FTree.Items.AddFirst(nil, 'x');
+  FTree.AutoFitColumn(0);
+  AssertTrue('those in view', FTree.Header.Columns[0].Width < 60);
+end;
+
+{ Breaks when all of a hundred thousand rows are asked for, or none, or not the ones in view. }
+procedure TTreeAutoFitTest.TestAVirtualTreeWithManyRowsIsAskedForThoseInView;
+var
+  w: Integer;
+begin
+  Columns([60, 60]);
+  FTree.OnGetTextWithType := @ManyText;
+  FTree.RootNodeCount := 100000;
+  FTree.XRender.Free;
+  FAsked := 0;
+  FTree.AutoFitColumn(1);
+  AssertTrue('some, one screen of them: ' + IntToStr(FAsked), (FAsked >= 5) and (FAsked <= 15));
+  w := FTree.Header.Columns[1].Width;
+  AssertTrue('fitted to them', w < 100);
+  FTree.ScrolledTop := 6998 * 20;
+  FTree.AutoFitColumn(1);
+  AssertTrue('and to the wide one once it is in view', FTree.Header.Columns[1].Width > w + 40);
+end;
+
+{ Breaks when the double click does not fit the column, sorts the tree, is reported as a header
+  click, starts a drag that the release or a move would go on with, or toggles a node. }
+procedure TTreeAutoFitTest.TestADoubleClickOnTheLineFits;
+var
+  w: Integer;
+begin
+  Columns([60, 60]);
+  FTree.Items.AddChild(FTree.Items.AddChild(nil, WIDE), 'x');
+  FTree.AutoFitColumn(0);
+  w := FTree.Header.Columns[0].Width;
+  AssertTrue('precondition: fitted', w > 100);
+  FTree.Header.Columns[0].Width := 60;
+  FTree.OnColumnResized := @Resized;
+  FTree.OnHeaderClick := @HeaderClicked;
+  FTree.Options := FTree.Options + [toDblClickAutoSize];
+  { a click on the node before, which a double click must not act on }
+  FTree.XMouseDown(mbLeft, [ssLeft], 10, MidY(N(0)));
+  FTree.XMouseUp(mbLeft, [], 10, MidY(N(0)));
+  FResized := 0;
+  DoubleClickLine(0);
+  AssertEquals('fitted', w, FTree.Header.Columns[0].Width);
+  AssertEquals('reported by the first press''s release and by the fit', 2, FResized);
+  AssertEquals('no header click', 0, FClicks);
+  AssertEquals('not sorted', NoColumn, FTree.Header.SortColumn);
+  AssertFalse('the node is as it was', FTree.Expanded[N(0)]);
+  FTree.XMouseMove([ssLeft], 200, 5);
+  AssertEquals('no drag left over', w, FTree.Header.Columns[0].Width);
+  DoubleClickLine(0);
+  AssertEquals('fitted already: the first press''s alone', 3, FResized);
+end;
+
+{ Breaks when toDblClickAutoSize, hoColumnResize or coResizable does not keep it from
+  happening. }
+procedure TTreeAutoFitTest.TestWithoutTheOptionItDoesNot;
+var
+  opts: TTyHeaderOptions;
+begin
+  Columns([60, 60]);
+  FTree.Items.AddChild(nil, WIDE);
+  DoubleClickLine(0);
+  AssertEquals('the option off', 60, FTree.Header.Columns[0].Width);
+  FTree.Options := FTree.Options + [toDblClickAutoSize];
+  opts := FTree.Header.Options;
+  FTree.Header.Options := opts - [hoColumnResize, hoHeaderClickAutoSort];
+  DoubleClickLine(0);
+  AssertEquals('columns not to be resized', 60, FTree.Header.Columns[0].Width);
+  FTree.Header.Options := opts - [hoHeaderClickAutoSort];
+  FTree.Header.Columns[0].Options := FTree.Header.Columns[0].Options - [coResizable];
+  DoubleClickLine(0);
+  AssertEquals('this one not', 60, FTree.Header.Columns[0].Width);
+  FTree.Header.Columns[0].Options := FTree.Header.Columns[0].Options + [coResizable];
+  DoubleClickLine(0);
+  AssertTrue('with all three it does', FTree.Header.Columns[0].Width > 100);
+end;
+
+{ Off in a new tree, by a name a form file can hold. }
+procedure TTreeAutoFitTest.TestTheOptionIsOffUntilItIsSet;
+var
+  bin: TMemoryStream;
+  txt: TStringStream;
+begin
+  AssertFalse('off', toDblClickAutoSize in FTree.Options);
+  txt := TStringStream.Create('object T: TTyTreeView' + LineEnding
+    + '  Options = [toDblClickAutoSize]' + LineEnding + 'end');
+  bin := TMemoryStream.Create;
+  try
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    bin.ReadComponent(FTree);
+    AssertTrue('read', FTree.Options = [toDblClickAutoSize]);
+  finally
+    bin.Free;
+    txt.Free;
+  end;
+end;
+
+procedure TTreeAutoFitTest.TestNoSuchColumn;
+begin
+  FTree.Items.AddChild(nil, WIDE);
+  FTree.AutoFitColumn(0);   { a tree without columns }
+  AssertEquals(0, FTree.Header.Columns.Count);
+  Columns([60, 60]);
+  FTree.AutoFitColumn(-1);
+  FTree.AutoFitColumn(2);
+  AssertEquals(60, FTree.Header.Columns[0].Width);
+  AssertEquals(60, FTree.Header.Columns[1].Width);
+end;
+
 initialization
   RegisterTest(TTreeStateImageTest);
   RegisterTest(TTreeWideIconTest);
@@ -2891,4 +3595,5 @@ initialization
   RegisterTest(TTreeSortTypeTest);
   RegisterTest(TTreeMultiSelectStyleTest);
   RegisterTest(TTreeSelectFromCodeTest);
+  RegisterTest(TTreeAutoFitTest);
 end.

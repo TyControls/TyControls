@@ -99,10 +99,15 @@ type
     == ③d. Appended last so the existing ordinals are undisturbed.
     ③f F2: toNodeDrag opts a tree into intra-tree node drag-drop (drag a node to
     reorder among siblings / reparent), via the MoveNode engine + a thin mouse
-    state machine. Default off ⇒ no drag, == ③e. Appended last (ordinals stable). }
+    state machine. Default off ⇒ no drag, == ③e. Appended last (ordinals stable).
+    #718: toDblClickAutoSize fits a column to its content (AutoFitColumn) on a double click on
+    the line at its end -- the grid's goDblClickAutoSize. The column has to be one the user can
+    drag: hoColumnResize in Header.Options, coResizable in the column's. Default off ⇒ the
+    double click is two presses on the line, as it was. }
   TTyTreeOption = (toMultiSelect, toCheckSupport, toFullRowSelect,
                    toAutoTristateTracking, toVariableNodeHeight,
-                   toIncrementalSearch, toOwnerDraw, toEditable, toNodeDrag);
+                   toIncrementalSearch, toOwnerDraw, toEditable, toNodeDrag,
+                   toDblClickAutoSize);
   TTyTreeOptions = set of TTyTreeOption;
 
   { ③f F1: drop position relative to a target node, for the intra-tree node
@@ -305,6 +310,11 @@ const
     default, so a tree lines up with list rows; 2 is the gap a caption always had. }
   TyTvMargin  = 4;
   TyTvIconGap = 2;
+  { #718. The most rows AutoFitColumn measures one by one: of a tree of items, whose texts are
+    there, and of a virtual one, whose texts the application makes when asked. A tree that
+    shows more is fitted to the rows in view. }
+  TyTvAutoFitItems   = 2000;
+  TyTvAutoFitVirtual = 1000;
   TreeNodeSize = (SizeOf(TTyTreeNode) + 7) and not 7;  // pointer-aligned struct stride
   { B3: one cache mark per TREE_CACHE_STEP visible nodes.
     A flat 200k-node list will have ~100 marks; a GetNodeAt near the end
@@ -810,6 +820,9 @@ type
     procedure UpdateScrollBars;
     { B (columns): header/column change handler }
     procedure HeaderChanged(Sender: TObject);
+    { #718. The width column ACol needs for its title and its rows, logical px -- see
+      AutoFitColumn. }
+    function  ColumnFitWidth(ACol: Integer): Integer;
     { hoAutoResize: the AutoSizeIndex column takes up the rest of the width. On a resize and on
       any header change (#126) -- a column added, resized or hidden moves what "the rest" is. }
     procedure ApplyHeaderAutoSize;
@@ -988,6 +1001,22 @@ type
       Every caller now names the same cell. }
     function  NodeCaptionSlots(Node: PTyTreeNode; ACellLeft, ACellRight, APPI: Integer;
                 AIsMainColumn: Boolean): TTyTreeCaptionSlots;
+    { Is Column (NoColumn: the main one) the cell that carries the chrome? The one cell of a
+      tree without columns is. }
+    function  IsMainCell(Column: Integer): Boolean;
+    { What Node's cell is drawn with now: the style of its text, and AGround, the style of what
+      stays outside a caption highlight -- the row's ground and the other columns, whose text
+      has it too (RenderTo's NodeStyle and ChromeStyle). }
+    function  CellStyle(Node: PTyTreeNode; AIsMain: Boolean; out AGround: TTyStyleSet): TTyStyleSet;
+    { #718. How wide AText is drawn on one line, device px: of a text of several lines the first
+      with the '...' after it. Measured on ABmp at the scale the painter draws at, whose text at
+      twice the size (a Retina window) can need a pixel more than twice what it does at one. }
+    function  DrawnTextWidth(ABmp: TBGRACustomBitmap; const AText, AFontName: string;
+                AFontSize, AFontWeight: Integer): Integer;
+    { #718. DrawnTextWidth of AText, Node's text in Column, in the cell's font as OnPaintText
+      leaves it. ACanvas is the one OnPaintText is given. }
+    function  CellTextWidth(Node: PTyTreeNode; Column: Integer; const AText: string;
+                ABmp: TBGRACustomBitmap; ACanvas: TCanvas): Integer;
     { #706. The size the icons of Images are drawn at, device px; (0, 0) without a list. }
     function  NodeImageSize(APPI: Integer): TSize;
     { #706. Where a node's image goes in its slot, as TyDrawImage takes it: the left edge of a
@@ -1445,6 +1474,17 @@ type
     function DoCompare(Node1, Node2: PTyTreeNode; Column: Integer): Integer;
     { E1: sort the direct children of Node (one level only) }
     procedure Sort(Node: PTyTreeNode; Column: Integer; ADirection: TTySortDirection; DoInit: Boolean);
+    { #718. Make column ACol as wide as what it shows: the title, with its image and the sort
+      mark's place (when the header shows them), and the text of the rows on screen or within
+      scrolling -- of expanded branches, not of hidden nodes -- with, in the main column, the
+      indent, the check box and the images before it. TTyStringGrid's AutoFitColumn. The
+      column's MinWidth and MaxWidth hold. A double click on the line at the column's end does
+      this with toDblClickAutoSize in Options.
+
+      Every row is measured up to TyTvAutoFitItems of them (TyTvAutoFitVirtual in the virtual
+      mode, where each is made and its text asked for); of a tree that shows more, the rows in
+      view are. Nothing without columns, or for an index there is no column of. }
+    procedure AutoFitColumn(ACol: Integer);
     { E2: recursive sort of the whole tree (initialized+expanded levels only) }
     procedure SortTree(Column: Integer; ADirection: TTySortDirection);
     { LCL parity: sort by the node's own text, with no compare handler at all
@@ -4365,6 +4405,123 @@ begin
   RequestRepaint;
 end;
 
+{ #718 }
+procedure TTyCustomTreeView.AutoFitColumn(ACol: Integer);
+begin
+  if (FHeader = nil) or (ACol < 0) or (ACol >= FHeader.Columns.Count) then Exit;
+  { the setter holds it to MinWidth .. MaxWidth, and lays the tree out again }
+  FHeader.Columns[ACol].Width := ColumnFitWidth(ACol);
+end;
+
+function TTyCustomTreeView.ColumnFitWidth(ACol: Integer): Integer;
+const
+  CELL = 1000000;   { px: a cell the chrome of no row fills, so the walk is never pushed over }
+var
+  PPI, widest, limit, n, y, rowTop: Integer;
+  isMain, every: Boolean;
+  bmp: TBGRABitmap;
+  canv: TBitmap;
+  node, noTarget: PTyTreeNode;
+  CR: TRect;
+
+  procedure Measure(ANode: PTyTreeNode);
+  var
+    slots: TTyTreeCaptionSlots;
+    w: Integer;
+  begin
+    InitNode(ANode);   { as the paint does: only then can a virtual tree's text be asked for }
+    { What the walk leaves the caption of the cell, taken off the cell, is what the row needs
+      beside its text -- in either direction, and whatever slots it has. }
+    slots := NodeCaptionSlots(ANode, 0, CELL, PPI, isMain);
+    w := CELL - (slots.CaptionRight - slots.CaptionX) + 2 * slots.TextPad
+      + CellTextWidth(ANode, ACol, CurrentCellText(ANode, ACol), bmp, canv.Canvas);
+    if w > widest then widest := w;
+  end;
+
+  { The header section as RenderTo lays it out. The sort mark's place is counted whether or not
+    this is the sort column now, as the list view does: sorting on it must not cut its title. }
+  function TitleWidth: Integer;
+  var
+    st: TTyStyleSet;
+    col: TTyColumn;
+    ico: Integer;
+  begin
+    col := FHeader.Columns[ACol];
+    Result := 2 * MulDiv(4, PPI, 96);
+    if hoShowSortGlyphs in FHeader.Options then Inc(Result, MulDiv(10, PPI, 96));
+    if (FHeader.Images <> nil) and (col.ImageIndex >= 0)
+      and (col.ImageIndex < TyImageCount(FHeader.Images)) then
+    begin
+      ico := Min(MulDiv(16, PPI, 96), MulDiv(FHeader.Height, PPI, 96) - MulDiv(4, PPI, 96));
+      if ico > 0 then Inc(Result, ico + MulDiv(4, PPI, 96));
+    end;
+    if col.Text = '' then Exit;
+    st := PartStyle('TyTreeHeaderSection', '', TyStatesUnlessDisabled(Self, []));
+    if not (tpTextColor in st.Present) then st := CurrentStyle;
+    Inc(Result, DrawnTextWidth(bmp, col.Text, st.FontName, ResolveFontSize(st), st.FontWeight));
+  end;
+
+begin
+  { Items added in a batch have no nodes yet. As a sort: bring the nodes up to date first. }
+  node := nil;
+  noTarget := nil;
+  CatchUpNodes(node, noTarget);
+
+  PPI := Font.PixelsPerInch;
+  isMain := IsMainCell(ACol);
+  widest := 0;
+  bmp := TBGRABitmap.Create(1, 1);
+  canv := TBitmap.Create;
+  try
+    canv.SetSize(1, 1);
+    if hoVisible in FHeader.Options then widest := TitleWidth;
+
+    if FItemMode then limit := TyTvAutoFitItems else limit := TyTvAutoFitVirtual;
+    { counted without making or asking for a row, and no further than it takes to know }
+    n := 0;
+    node := GetFirstVisibleNoInit;
+    while (node <> nil) and (n < limit) do
+    begin
+      Inc(n);
+      node := GetNextVisibleNoInit(node);
+    end;
+    every := node = nil;
+    if every then
+    begin
+      n := 0;
+      node := GetFirstVisibleNoInit;
+      while (node <> nil) and (n < limit) do
+      begin
+        Measure(node);   { may open the node, whose children then come next: hence the count }
+        Inc(n);
+        node := GetNextVisibleNoInit(node);
+      end;
+      every := node = nil;
+    end;
+    if not every then
+    begin
+      { RenderTo's own walk over the rows in view }
+      CR := ContentRect;
+      y := Max(0, -FOffsetY);
+      node := GetNodeAtOffset(y, rowTop);
+      rowTop := CR.Top - MulDiv(y - rowTop, PPI, 96);
+      while (node <> nil) and (rowTop < CR.Bottom) do
+      begin
+        Measure(node);
+        Inc(rowTop, MulDiv(node^.NodeHeight, PPI, 96));
+        node := GetNextVisibleNoInit(node);
+      end;
+    end;
+  finally
+    canv.Free;
+    bmp.Free;
+  end;
+
+  { the narrowest logical width that is as wide as that once it is scaled }
+  Result := MulDiv(widest, 96, PPI);
+  while MulDiv(Result, PPI, 96) < widest do Inc(Result);
+end;
+
 procedure TTyCustomTreeView.SetHeader(AValue: TTyHeader);
 begin
   FHeader.Assign(AValue);
@@ -6567,6 +6724,55 @@ begin
     RtlLayout);
 end;
 
+function TTyCustomTreeView.IsMainCell(Column: Integer): Boolean;
+begin
+  Result := (FHeader = nil) or (FHeader.Columns.Count = 0) or (Column = NoColumn)
+    or (Column = FHeader.MainColumn);
+end;
+
+function TTyCustomTreeView.CellStyle(Node: PTyTreeNode; AIsMain: Boolean;
+  out AGround: TTyStyleSet): TTyStyleSet;
+var
+  states: TTyStateSet;
+begin
+  states := [];
+  if odSelected in NodeDrawState(Node) then states := [tysSelected]
+  else if odHotLight in NodeDrawState(Node) then states := [tysHover];
+  Result := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, states));
+  if (toFullRowSelect in FOptions) or (states = []) then AGround := Result
+  else AGround := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, []));
+  if not AIsMain then Result := AGround;   { only the caption carries a caption highlight }
+end;
+
+function TTyCustomTreeView.DrawnTextWidth(ABmp: TBGRACustomBitmap; const AText, AFontName: string;
+  AFontSize, AFontWeight: Integer): Integer;
+var
+  sc: Integer;
+begin
+  sc := TyCanvasDeviceScale(Canvas).Scale;
+  TyConfigureTextFont(ABmp as TBGRABitmap, AFontName, AFontSize, AFontWeight,
+    Font.PixelsPerInch * sc);
+  Result := (ABmp.TextSize(TySingleLineText(AText)).cx + sc - 1) div sc;
+end;
+
+function TTyCustomTreeView.CellTextWidth(Node: PTyTreeNode; Column: Integer; const AText: string;
+  ABmp: TBGRACustomBitmap; ACanvas: TCanvas): Integer;
+var
+  st, ground: TTyStyleSet;
+  fName: string;
+  fSize, fWeight: Integer;
+  fColor: TTyColor;
+begin
+  if AText = '' then Exit(0);
+  st := CellStyle(Node, IsMainCell(Column), ground);
+  fName := st.FontName;
+  fSize := ResolveFontSize(st);
+  fWeight := st.FontWeight;
+  fColor := st.TextColor;
+  AskPaintText(ACanvas, Node, Column, fName, fSize, fWeight, fColor);
+  Result := DrawnTextWidth(ABmp, AText, fName, fSize, fWeight);
+end;
+
 function TTyCustomTreeView.NodeImageSize(APPI: Integer): TSize;
 begin
   { The size is the list's own nominal width scaled to this PPI -- TyImageSizePx renders our
@@ -8407,7 +8613,6 @@ var
   P: TTyPainter;
   PPI, effCol, imgIdx, selIdx, icoX, icoPx: Integer;
   isMain, ghosted: Boolean;
-  states: TTyStateSet;
   st, ground: TTyStyleSet;
   slots: TTyTreeCaptionSlots;
   textRect: TRect;
@@ -8426,20 +8631,11 @@ begin
   if (FHeader <> nil) and (FHeader.Columns.Count > 0) then
   begin
     if effCol = NoColumn then effCol := FHeader.MainColumn;
-    isMain := effCol = FHeader.MainColumn;
     if (effCol >= 0) and (effCol < FHeader.Columns.Count) then
       col := FHeader.Columns.Items[effCol] as TTyColumn;
-  end
-  else
-    isMain := True;
-  { the colours the row is drawn in (RenderTo's NodeStyle / ChromeStyle pair) }
-  states := [];
-  if odSelected in NodeDrawState(Node) then states := [tysSelected]
-  else if odHotLight in NodeDrawState(Node) then states := [tysHover];
-  st := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, states));
-  if (toFullRowSelect in FOptions) or (states = []) then ground := st
-  else ground := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, []));
-  if not isMain then st := ground;   { only the caption carries a caption highlight }
+  end;
+  isMain := IsMainCell(effCol);
+  st := CellStyle(Node, isMain, ground);   { the colours the row is drawn in }
   txt := CurrentCellText(Node, effCol);
   textRect := CellTextRect(Node, effCol, ACellRect);
   if col <> nil then aln := col.Alignment else aln := taLeftJustify;
@@ -8705,6 +8901,7 @@ var
   headerCol: Integer;
   col: TTyColumn;
   col2: Integer;   { E3: column under the cursor (out param of the hit-test) }
+  oldWidth: Integer;
   effShift, effCtrl: Boolean;   { #416: the modifiers MultiSelectStyle lets count }
 begin
   { #253: a press of any button ends what the one before it put off. }
@@ -8726,11 +8923,24 @@ begin
        (hoColumnResize in FHeader.Options) then
     begin
       col := FHeader.Columns.Items[headerCol] as TTyColumn;
-      FResizeColumn     := headerCol;
-      FResizeStartWidth := col.Width;
-      FResizeStartX     := X;
-      { D2 fix: guard against handle allocation in headless tests }
-      if HandleAllocated then MouseCapture := True;
+      if (ssDouble in Shift) and (toDblClickAutoSize in FOptions) then
+      begin
+        { #718: the second press of a double click fits the column, and is neither the start of
+          a drag nor of a header click: the line has moved from under the pointer, and the
+          release must find nothing to do there. }
+        oldWidth := col.Width;
+        AutoFitColumn(headerCol);
+        if (col.Width <> oldWidth) and Assigned(FOnColumnResized) then
+          FOnColumnResized(Self, headerCol);
+      end
+      else
+      begin
+        FResizeColumn     := headerCol;
+        FResizeStartWidth := col.Width;
+        FResizeStartX     := X;
+        { D2 fix: guard against handle allocation in headless tests }
+        if HandleAllocated then MouseCapture := True;
+      end;
     end
     else if (Button = mbLeft) and (headerPart = hpHeaderSection) and
             (headerCol <> NoColumn) then

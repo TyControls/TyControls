@@ -85,6 +85,7 @@ uses tyControls.TreeView, tyControls.Columns;
 | `toOwnerDraw` | 启用逐单元格自绘 `OnDrawNode`（替换默认的文本和图标；行背景、选中高亮、树线、展开按钮、复选框照常绘制） |
 | `toEditable` | 启用就地编辑：F2 / 双击可编辑单元格弹出主题化 `TTyEdit` 覆盖框 |
 | `toNodeDrag` | 启用树内节点拖放（拖动节点在兄弟间重排 / 重设父级） |
+| `toDblClickAutoSize` | 双击一列末端的分隔线，把这一列调到刚好放下内容（#718，4.0 起），等于调用 `AutoFitColumn`；不排序，也不算点击表头。这一列得是能拖着调宽的：`Header.Options` 有 `hoColumnResize`，列有 `coResizable`。和网格的 `goDblClickAutoSize` 是一回事，只是这里默认关 |
 
 #### `Header`（`TTyHeader`）子对象属性
 
@@ -121,6 +122,16 @@ uses tyControls.TreeView, tyControls.Columns;
 | `hoAutoResize` | 令 `AutoSizeIndex` 列填充剩余宽度 |
 | （表头图标） | `Header.Images` 设了时，列的 `ImageIndex` 画在表头分区标题前面 |
 | `hoHotTrack` | 高亮悬停的表头分区(`TyTreeHeaderSection:hover`);按住的分区按 `:selected` 画 |
+
+#### 按内容调列宽：`AutoFitColumn(ACol)`
+
+把第 `ACol` 列调到刚好放下它显示的内容（#718，4.0 起；与 `TTyStringGrid` 的同名方法一样），列的 `MinWidth` / `MaxWidth` 仍然有效。算进去的有：
+
+- 列标题，连同标题前的图标和排序标记的位置（有 `hoShowSortGlyphs` 就留，不管眼下是不是按这一列排序；表头没显示就不算标题）；
+- 各行的文字，按实际绘制的字体量，`OnPaintText` 改过的也算；多行文字量行里显示的那一行加省略号；
+- 主列还有文字前面的缩进、展开钮、复选框、状态图标和节点图标。
+
+算的是展开着、没有被隐藏的行，滚动到视野外的也算。行数有上限：条目模式 2000 行（`TyTvAutoFitItems`），虚拟模式 1000 行（`TyTvAutoFitVirtual`，这些行会被初始化并问一遍文字）；显示的行更多时，只量当前看得见的那些，滚动之后再调一次，结果可能不同。没有列的树、不存在的列号，什么都不做。
 
 #### `TTyColumn`（列项）自有 published 属性
 
@@ -303,7 +314,7 @@ Delphi 的 "TreeView Items Editor" 体验——此前的标准集合编辑器（
 | `OnGetText` | `TTyTreeGetTextEvent` | 取节点文本（简单签名 `var Text`；单列 / 主列常用） |
 | `OnGetTextWithType` | `TTyTreeGetTextWithTypeEvent` | 取单元格文本（完整签名，带 `Column` + `TextType: ttNormal/ttStatic`；多列用） |
 | `OnGetImageIndex` | `TTyTreeGetImageIndexEvent` | 取节点图标索引（带 `Kind` + `Column` + `var Ghosted`）。`Ghosted := True` **会被采纳**：该行图标按"不可用"绘制（走 `TCustomImageList.Draw` 的禁用灰化）。以前这个标志被收下就丢掉；后来只在**多列**分支接上，0 列（默认形态）仍然丢——现在两条分支都接上了。`Kind` 的四种都会被问到：`ikNormal` 每行都问，`ikSelected` 只对选中行问（**以当前 `ikNormal` 结果为初值**，handler 不管它就保持原图标，老代码渲染不变），`ikOverlay` 初值 `-1`、答了就叠画在普通图标之上。`ikState` 问的是状态图标（`StateImages`），初值是该节点的 `StateIndex[Node]`，答出的下标决定画哪张、要不要留位置 |
-| `OnPaintText` | `TTyTreePaintTextEvent` | 画文字**之前**触发（同 VTV）：`TargetCanvas.Font` 已经是这个单元格的字体，handler 改了颜色、样式（粗 / 斜 / 下划线 / 删除线）、字号或字体名，文字就按改后的画 |
+| `OnPaintText` | `TTyTreePaintTextEvent` | 画文字**之前**触发（同 VTV）：`TargetCanvas.Font` 已经是这个单元格的字体，handler 改了颜色、样式（粗 / 斜 / 下划线 / 删除线）、字号或字体名，文字就按改后的画。**量文字时也会触发**：`AutoFitColumn` 对它量的每一行问一次（自绘的单元格也问），这时 `TargetCanvas` 是一张 1×1 的位图，只有改字体有用，所以 handler 里只改 `Font`，别画东西 |
 | `OnMeasureItem` | `TTyTreeMeasureItemEvent` | 从 `InitNode` 触发（仅 `toVariableNodeHeight`），app 通过 `var ANodeHeight` 返回逐行高度（逻辑像素）。运行时打开该选项、或默认行高变了（`DefaultNodeHeight`、密度），已初始化的节点会再测一次 |
 | `OnDrawNode` | `TTyTreeDrawNodeEvent` | 逐单元格自绘（仅 `toOwnerDraw`）；在 BGRA 合成后、裁剪到单元格设备矩形时触发。这个单元格不再画默认的文本和图标，也不触发 `OnPaintText`；行背景、选中高亮、树线、展开按钮、复选框照常画在下面，复选框也照常能点。handler 在它们之后画，需要时可以盖住 |
 | `OnAfterCellPaint` | `TTyTreeCellPaintEvent` | 每个绘制单元格之上的**叠加层**（独立于 `toOwnerDraw`），用于徽标 / 焦点环等装饰 |
@@ -315,7 +326,7 @@ Delphi 的 "TreeView Items Editor" 体验——此前的标准集合编辑器（
 
 | 事件 | 类型 | 触发时机 |
 |------|------|----------|
-| `OnColumnResized` | `TTyTreeColumnEvent` | 某列被拖动改变宽度后 |
+| `OnColumnResized` | `TTyTreeColumnEvent` | 某列被拖动改变宽度后；双击分隔线（`toDblClickAutoSize`）调整了宽度也触发一次。代码里改 `Width`、调 `AutoFitColumn` 不触发 |
 | `OnColumnReorder` | `TTyTreeColumnReorderEvent` | 列被拖到新位置后（`OldPosition, NewPosition`） |
 | `OnCompareNodes` | `TTyTreeCompareEvent` | 排序引擎比较两节点；app 返回 `<0 / 0 / >0`（自然序，方向由内部处理）。没挂时按该列的文字比较（不分大小写），表头点击排序也就能用了 |
 | `OnHeaderClick` | `TTyTreeColumnEvent` | 点击表头分区后（若触发了排序，在排序之后发出）。不开 `hoHeaderClickAutoSort` 也触发；列去掉 `coAllowClick` 则不触发 |
