@@ -348,6 +348,7 @@ begin
     '     density pack overrides these names. Runtime geometry is not in the' + LineEnding +
     '     golden, so the guard is value==constant + full suite green. */' + LineEnding +
     '  --accordion-min-body-height: 48px;' + LineEnding +
+    '  --accordion-spacing: 0px;' + LineEnding +
     '  --accordion-splitter-size: 4px;' + LineEnding +
     '  --alert-action-gap: 8px;' + LineEnding +
     '  --alert-close-gap: 8px;' + LineEnding +
@@ -1252,8 +1253,11 @@ begin
     '   neighbours that the user drags: nothing of its own at rest (the container''s surface' + LineEnding +
     '   shows), lit under the pointer and while dragged. Its thickness is' + LineEnding +
     '   --accordion-splitter-size; --accordion-min-body-height is the least body an expanded' + LineEnding +
-    '   section is left with. Whether the sections have frames is theirs to say: StyleClass' + LineEnding +
-    '   ''embedded'' on the panels (TyExPanel.embedded) makes the stack one surface. */' + LineEnding +
+    '   section is left with. --accordion-spacing is the gap between every two neighbours (#727);' + LineEnding +
+    '   between two expanded sections the space is the larger of it and the strip, and the strip' + LineEnding +
+    '   is painted in the middle of it at its own thickness. Whether the sections have frames is' + LineEnding +
+    '   theirs to say: StyleClass ''embedded'' on the panels (TyExPanel.embedded) makes the stack' + LineEnding +
+    '   one surface. */' + LineEnding +
     'TyAccordion {' + LineEnding +
     '  background: var(--surface);' + LineEnding +
     '  color: var(--on-surface);' + LineEnding +

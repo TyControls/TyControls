@@ -7,6 +7,7 @@
 - **折叠的节**只占标题栏的高度。
 - **展开的节**按权重分剩下的高度。权重就是这一节的 `ExpandedHeight`，不需要另外的属性。
 - **相邻两个展开的节**之间有一条拖动条，拖它把高度从一节挪给另一节。
+- 各节默认紧挨着排；要像资源管理器的分组侧栏那样隔开，设 `Spacing`（4.0 起，#727）。
 - 每个展开的节至少留出 `MinBodyHeight` 的主体高度。连最小高度都放不下时，各节按最小高度排，容器末端出现一条竖向滚动条，可以拖它、用滚轮，或用键盘把焦点移到某一节时自动滚到那一节（4.0 起，#480）。
 - `Images` 是各节标题图标的公共图像列表：自己没设 `Images` 的节从这里取图（4.0 起，#480）。
 - 不是 `TTyExPanel` 的子控件（比如一条工具栏、一条分隔线）保持自己的高度，宽度同样拉满。
@@ -37,23 +38,25 @@ uses tyControls.Accordion, tyControls.ExPanel;
 |------|------|------|
 | `--accordion-splitter-size` | `4px` | 拖动条的粗细。 |
 | `--accordion-min-body-height` | `48px` | 没设 `MinBodyHeight` 时，展开的节至少留出的主体高度。 |
+| `--accordion-spacing` | `0px` | 没设 `Spacing` 时，相邻子控件之间的空隙。 |
 
-两个令牌都可以写在主题里，也可以写在这一个容器的 `StyleOverride` 里（`--accordion-splitter-size: 6px;`）。
+三个令牌都可以写在主题里，也可以写在这一个容器的 `StyleOverride` 里（`--accordion-splitter-size: 6px;`）。值变了，容器立即重新排布。
 
 ---
 
 ## 3. 排布规则
 
 1. **顺序**是子控件的创建顺序（`Controls[]` 的顺序，也就是 `.lfm` 里的先后），不看各节当前的 `Top`。运行时用 `MoveSection` 调整；设计期见第 8 节。
-2. **宽度**：每个子控件都拉满容器的内宽。子控件自己的 `Align` / `Anchors` 不起作用。
+2. **宽度**：每个子控件都拉满容器的内宽。子控件自己的 `Align` / `Anchors` 不起作用，`BorderSpacing` 也不起作用：要在各节之间留空隙，设容器的 `Spacing`。
 3. **高度**：
    - 不是 `TTyExPanel` 的子控件：自己的 `Height`。
    - 折叠的节：标题栏高度。
-   - 展开的节：容器高度减去上面两类、再减去拖动条之后，按 `ExpandedHeight` 的比例分。各节高度加起来正好等于可分的高度，不会多一像素或少一像素。权重只看比例，`100 : 300` 和 `1 : 3` 一样；小于 1 的按 1 算。
+   - 展开的节：容器高度减去上面两类、再减去空隙和拖动条之后，按 `ExpandedHeight` 的比例分。各节高度加起来正好等于可分的高度，不会多一像素或少一像素。权重只看比例，`100 : 300` 和 `1 : 3` 一样；小于 1 的按 1 算。
 4. **最小高度**：展开的节不低于「标题栏 + `MinBodyHeight`」。按比例分到的不够，就给它最小高度，其余的节分剩下的。
-5. **拖动条**只出现在**紧挨着的两个展开的节**之间。中间隔着折叠的节或别的控件时没有拖动条。
-6. `Visible = False` 的子控件不参与排布，重新显示后回到原来的位置。
-7. 容器有边框时（主题给 `TyAccordion` 写了 `border-width`），各节排在边框以内。
+5. **拖动条**只出现在**相邻的两个展开的节**之间。中间隔着折叠的节或别的控件时没有拖动条。
+6. **空隙**（`Spacing`）在每两个相邻的、显示出来的子控件之间，不管它们是不是 `TTyExPanel`；第一个上方、最后一个下方没有。两个展开的节之间取 `Spacing` 和 `--accordion-splitter-size` 中较大的一个，不是两者相加，整条都是拖动条。
+7. `Visible = False` 的子控件不参与排布，也不留空隙，重新显示后回到原来的位置。
+8. 容器有边框时（主题给 `TyAccordion` 写了 `border-width`），各节排在边框以内。
 
 > 想让某一节占得多一点，设它的 `ExpandedHeight`，不是 `Height`——在容器里 `Height` 由容器说了算。新建的 `TTyExPanel` 的 `ExpandedHeight` 都是 140，所以默认各节等分。
 
@@ -66,6 +69,7 @@ uses tyControls.Accordion, tyControls.ExPanel;
 | 成员 | 类型 | 默认 | 说明 |
 |------|------|------|------|
 | `MinBodyHeight` | `Integer` | 跟随主题（48） | 展开的节至少留出的主体高度，逻辑像素。设了就存进 `.lfm`；设成负数表示交还给主题令牌。 |
+| `Spacing` | `Integer` | 跟随主题（0） | 相邻子控件之间的空隙，逻辑像素，规则见第 3 节第 6 条（4.0 起，#727）。没设时跟随 `--accordion-spacing`；设了就存进 `.lfm`，`0` 表示没有空隙；设成负数表示交还给主题令牌。 |
 | `Images` | `TCustomImageList` | `nil` | 各节标题图标的公共列表（4.0 起，#480，VCL `TCategoryPanelGroup.Images`）。一节自己的 `Images` 优先；没设的节用这个列表解析自己的 `ImageName` / `ImageIndex`。 |
 | `OnLayoutChanged` | `TNotifyEvent` | `nil` | 布局变了：某一节折叠或展开、用户拖完一条边界、`LoadLayoutFromString` 应用了一份布局。拖动过程中不触发，松开时触发一次。适合在这里保存布局。 |
 | `Align` / `Anchors` / `BorderSpacing` / `BorderWidth` / `Constraints` / `Enabled` / `Visible` / `StyleClass` / `StyleOverride` / `Controller` … | | | 通用成员。`TabStop` 默认 `False`：容器自己不拿焦点。 |
@@ -77,7 +81,7 @@ uses tyControls.Accordion, tyControls.ExPanel;
 | 成员 | 说明 |
 |------|------|
 | `ScrollY` | 当前向下滚了多少像素，`0` 到 `ScrollMax`。 |
-| `ScrollMax` | 还能滚多远：各节总高度减去容器的高度，放得下时为 0。 |
+| `ScrollMax` | 还能滚多远：各节和它们之间空隙的总高度减去容器的高度，放得下时为 0。 |
 | `ScrollTo(AY)` | 滚到指定位置，夹在 `0` 到 `ScrollMax` 之间。 |
 | `ScrollSectionIntoView(ASection)` | 滚动最少的距离，让这一节完整可见；这一节比容器还高时让它的标题栏在最上面。用 ↑ / ↓ 在各节标题之间移动焦点时会自动调用。 |
 | `ScrollBar` | 滚动条控件（还没出现过时为 `nil`）。 |
@@ -93,7 +97,7 @@ uses tyControls.Accordion, tyControls.ExPanel;
 | `FindSection(AName)` | 按组件名找一节；没有或有重名时返回 `nil`。 |
 | `NeighbourSection(ASection, AForward)` | 堆叠里下一个（或上一个）可见且可用的节。 |
 | `MoveSection(AChild, AIndex)` | 把子控件挪到 `Controls[]` 的第 `AIndex` 个并重新排布。 |
-| `SplitterCount` / `SplitterRect(AIndex)` / `SplitterAt(X, Y)` / `Splitters` | 此刻的拖动条：数量、矩形（客户区坐标）、某一点落在哪一条上（没有是 -1）。 |
+| `SplitterCount` / `SplitterRect(AIndex)` / `SplitterAt(X, Y)` / `Splitters` | 此刻的拖动条：数量、矩形（客户区坐标，两节之间的整条空隙）、某一点落在哪一条上（没有是 -1）。 |
 | `MoveSplitter(AIndex, ADelta)` | 把第 `AIndex` 条边界移动 `ADelta` 像素（向下为正），效果和用户拖动一样：受最小高度限制，两节的权重都更新。可以用它做键盘调整。 |
 | `LayoutSections` | 立即重新排布。一般不用调：LCL 在容器或子控件变化时会请它。 |
 | `StackRect` | 排布用的区域（客户区去掉边框）。 |
@@ -115,6 +119,7 @@ uses tyControls.Accordion, tyControls.ExPanel;
 
 鼠标移到拖动条上，光标变成上下调整的样式，拖动条按 `TyAccordionSplitter:hover` 绘制；按住拖动时按 `:active` 绘制。
 
+- `Spacing` 比 `--accordion-splitter-size` 宽时，整条空隙都能拖；画出来的仍是 `--accordion-splitter-size` 那么粗的一条，在空隙正中。
 - 拖动只改这条边界两侧的两节，别的节不动。
 - 两节都不会被拖到最小高度以下。
 - 拖动开始时，所有展开的节的 `ExpandedHeight` 会换成它们此刻的像素高度（折叠的节按同一比例换算），之后拖多少像素权重就变多少。所以拖完以后看到的高度就是存下来的权重，容器变高变矮时各节按这个比例一起伸缩。
@@ -190,7 +195,8 @@ TyAccordionSplitter:active { background: var(--accent); }
 ```
 
 - `TyAccordion`：容器的底和边框。内置没有边框，因为它通常铺满一个已经有边框的侧栏。
-- `TyAccordionSplitter`：拖动条。只读 `background`；静止时不画，露出容器的底色。
+- `TyAccordionSplitter`：拖动条。只读 `background`；静止时不画，露出容器的底色。粗细是 `--accordion-splitter-size`，空隙更宽时画在正中。
+- 各节之间的空隙露出的是 `TyAccordion` 的底色。
 - 各节自己的外观是 `TyExPanel` / `TyExPanelHeader` 的事。
 
 ---
@@ -243,7 +249,7 @@ end;
 
 ## 11. 注意事项
 
-1. **不滚动**。各节的最小高度加起来超过容器高度时，下面的节被裁掉。需要滚动的话把内容放进各节里的 `TTyScrollBox`，或者减小 `MinBodyHeight`。
+1. **放不下才滚动**。各节的最小高度（加上空隙和拖动条）超过容器高度时，整栈用容器的滚动条滚动，见第 4 节；放得下时每一节只分到自己那份高度，节里的内容更长的话由内容自己滚动，比如放进 `TTyScrollBox`。不想出现容器的滚动条，减小 `MinBodyHeight`。
 2. **节的 `Height` 归容器管**。代码里给容器里的节设 `Height` 不起作用，下一次排布就被改回去；要改比例请设 `ExpandedHeight`。
 3. **顺序看创建顺序**，不看 `Top`。运行时新建的节排在最后，用 `MoveSection` 挪。
 4. **过渡动画**只在有窗口句柄的运行期做；没有句柄（比如单元测试）、`AnimationDuration = 0`，或者控制器的 `AnimationMode` 关掉了动画（默认跟随系统设置，见 [TTyStyleController §9](stylecontroller.md#9-动画)）时一步到位。

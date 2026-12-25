@@ -14,7 +14,7 @@ uses
   Classes, SysUtils, Types, TypInfo, Graphics, Forms, Controls, LCLType,
   fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.StyleModel,
-  tyControls.ExPanel, tyControls.Accordion;
+  tyControls.BuiltinThemes, tyControls.ExPanel, tyControls.Accordion;
 
 type
   TAccProbe = class(TTyAccordion)
@@ -71,6 +71,10 @@ type
     procedure TestWhenTheMinimumsDoNotFitEveryoneGetsTheirs;
     procedure TestAWeightBelowOneCountsAsOne;
     procedure TestTheDistributionOfNothing;
+    procedure TestAGapStandsBetweenEveryTwoNeighbours;
+    procedure TestBetweenTwoOpenOnesTheLargerOfGapAndStrip;
+    procedure TestWithAGapTheSharesStillAddUpToTheRoom;
+    procedure TestAMinimumWithAGap;
     { the drag, as arithmetic }
     procedure TestADragStopsAtTheMinimums;
     { the layout text }
@@ -134,6 +138,20 @@ type
     procedure TestAFreedSectionLeavesTheStack;
     procedure TestASectionMadeWhereAFreedOneWasIsNotTakenForIt;
     procedure TestTheDefaultThemeStylesTheStack;
+    { #727: the gap between the children }
+    procedure TestSpacingStandsBetweenTheChildrenThatAreShown;
+    procedure TestSpacingFollowsItsTokenUntilItIsSet;
+    procedure TestSpacingIsStoredOnlyWhenSet;
+    procedure TestSpacingComesBackFromAFormFile;
+    procedure TestNoBuiltinThemeHasAGap;
+    procedure TestTheWholeGapIsTheDragStrip;
+    procedure TestOnlyTheStripsOwnThicknessIsPaintedInTheGap;
+    procedure TestADragStopsAtTheMinimumsWithAGap;
+    procedure TestTheGapKeepsItsWidthOnTheWay;
+    procedure TestTheGapInTheDesigner;
+    procedure TestTheSavedLayoutKnowsNoGap;
+    procedure TestTheGapScalesWithTheDpi;
+    procedure TestRightToLeftHasTheSameGaps;
   end;
 
 implementation
@@ -477,6 +495,79 @@ begin
   AssertEquals('no children, no slots', 0, Length(s));
   s := TyAccordionDistribute([Shut, Shut], 10, 4);
   AssertEquals('headers that do not fit keep their size', '20,20', HeightsOf(s));
+end;
+
+procedure TTyAccordionTest.TestAGapStandsBetweenEveryTwoNeighbours;
+var
+  s: TTyAccordionSlots;
+begin
+  s := TyAccordionDistribute([Shut, Fixed(33), Shut], 400, 6, 7);
+  AssertEquals('each its own size', '20,33,20', HeightsOf(s));
+  AssertEquals('none above the first, 7 under each but the last', '0,27,67', TopsOf(s));
+  { 400 - 20 - 30 - 3 gaps of 7: 329, all of it the open one's, and it ends at the bottom }
+  s := TyAccordionDistribute([Shut, Fixed(10), Fixed(20), Open(5)], 400, 6, 7);
+  AssertEquals('what is shared is less the gaps', '20,10,20,329', HeightsOf(s));
+  AssertEquals('0,27,44,71', TopsOf(s));
+  s := TyAccordionDistribute([Open(5)], 400, 6, 7);
+  AssertEquals('one child alone: no gap', '400', HeightsOf(s));
+  s := TyAccordionDistribute([Shut, Open(1), Shut], 240, 6, -7);
+  AssertEquals('below 0 is no gap', '20,200,20', HeightsOf(s));
+  AssertEquals('0,20,220', TopsOf(s));
+end;
+
+procedure TTyAccordionTest.TestBetweenTwoOpenOnesTheLargerOfGapAndStrip;
+var
+  s: TTyAccordionSlots;
+begin
+  { the gap is wider than the strip }
+  s := TyAccordionDistribute([Open(1), Open(1), Shut], 240, 6, 10);
+  AssertEquals('240 - 20 - two gaps of 10: 100 each', '100,100,20', HeightsOf(s));
+  AssertEquals('10 everywhere, not 16 between the open ones', '0,110,220', TopsOf(s));
+  { the strip is thicker than the gap }
+  s := TyAccordionDistribute([Open(1), Open(1), Shut], 240, 17, 3);
+  AssertEquals('240 - 20 - 17 - 3: 100 each', '100,100,20', HeightsOf(s));
+  AssertEquals('17 between the open ones, 3 above the shut one', '0,117,220', TopsOf(s));
+  { the call without a gap is the one with a gap of 0 }
+  s := TyAccordionDistribute([Open(1), Open(1), Shut], 237, 17);
+  AssertEquals('100,100,20', HeightsOf(s));
+  AssertEquals('0,117,217', TopsOf(s));
+end;
+
+procedure TTyAccordionTest.TestWithAGapTheSharesStillAddUpToTheRoom;
+var
+  s: TTyAccordionSlots;
+  h, gap, i, want: Integer;
+begin
+  for gap := 1 to 12 do
+    for h := 300 to 340 do
+    begin
+      s := TyAccordionDistribute([Open(3), Shut, Open(7), Open(11), Fixed(17)], h, 5, gap);
+      for i := 0 to High(s) - 1 do
+      begin
+        want := gap;
+        if (i = 2) and (want < 5) then want := 5;   // the two open neighbours
+        AssertEquals(Format('room %d, gap %d: under child %d', [h, gap, i]), want,
+          s[i + 1].Top - (s[i].Top + s[i].Height));
+      end;
+      AssertEquals('the first one at the top', 0, s[0].Top);
+      AssertEquals(Format('room %d, gap %d: the last one ends at the bottom', [h, gap]), h,
+        s[High(s)].Top + s[High(s)].Height);
+    end;
+end;
+
+procedure TTyAccordionTest.TestAMinimumWithAGap;
+var
+  s: TTyAccordionSlots;
+begin
+  { 300 less two gaps of 10 is 280: 10 : 190 : 100 of it would give the first one 9. It is
+    kept at 50, and the other two share 230. }
+  s := TyAccordionDistribute([Open(10), Open(190), Open(100)], 300, 4, 10);
+  AssertEquals('pinned at 50, then 230 as 190 : 100', '50,151,79', HeightsOf(s));
+  AssertEquals('and it still ends at 300', '0,60,221', TopsOf(s));
+  { the minimums fit without the gaps and do not with them: 50 + 50 + 20 in 130 }
+  s := TyAccordionDistribute([Open(5), Shut, Open(1)], 130, 4, 10);
+  AssertEquals('each its minimum', '50,20,50', HeightsOf(s));
+  AssertEquals('and the stack runs 10 past the bottom', '0,60,90', TopsOf(s));
 end;
 
 { ---- the drag, as arithmetic ---- }
@@ -1550,9 +1641,401 @@ begin
       m.ResolveMetric(TyAccordionSplitterVar, -1));
     AssertEquals('the least body', TyAccordionMinBodyDef,
       m.ResolveMetric(TyAccordionMinBodyVar, -1));
+    AssertEquals('the gap', TyAccordionSpacingDef,
+      m.ResolveMetric(TyAccordionSpacingVar, -1));
   finally
     m.Free;
   end;
+end;
+
+{ ---- #727: the gap between the children ---- }
+
+procedure TTyAccordionTest.TestSpacingStandsBetweenTheChildrenThatAreShown;
+var
+  bar: TPlainChild;
+begin
+  { A open, a bar of 30, B collapsed, C open }
+  FA := NewSection('SecA', 100);
+  bar := TPlainChild.Create(FForm);
+  bar.Parent := FAcc;
+  bar.Height := 30;
+  FB := NewSection('SecB', 100);
+  FB.Collapsed := True;
+  FC := NewSection('SecC', 300);
+  FAcc.Lay;
+  AssertEquals('setup: they touch', FA.Top + FA.Height, bar.Top);
+  FAcc.Spacing := 10;
+  { 400 - 30 - 20 - three gaps of 10: 320 for 100 : 300. Nobody asked for a layout. }
+  AssertEquals('A', 80, FA.Height);
+  AssertEquals('nothing above the first', 0, FA.Top);
+  AssertEquals('10 above the bar', 90, bar.Top);
+  AssertEquals('10 under it', 130, FB.Top);
+  AssertEquals('10 under the collapsed one', 160, FC.Top);
+  AssertEquals('nothing under the last', 400, FC.Top + FC.Height);
+  { a child that is not shown leaves no gap of its own }
+  FB.Visible := False;
+  FAcc.Lay;
+  AssertEquals('one gap between the bar and C, not two', bar.Top + bar.Height + 10, FC.Top);
+  AssertEquals('C still ends at the bottom', 400, FC.Top + FC.Height);
+  FA.Visible := False;
+  FAcc.Lay;
+  AssertEquals('the first shown child is at the top', 0, bar.Top);
+  FC.Visible := False;
+  FAcc.Lay;
+  AssertEquals('one left: at the top, its own height', 0, bar.Top);
+  AssertEquals(30, bar.Height);
+end;
+
+procedure TTyAccordionTest.TestSpacingFollowsItsTokenUntilItIsSet;
+const
+  CGap = 'TyAccordion { background: #FFFFFF; border-width: 0px; padding: 0px; }' +
+    'TyExPanel { background: #FFFFFF; color: #000000; border-width: 0px; padding: 0px; }';
+
+  function Gap: Integer;
+  begin
+    Result := FC.Top - (FB.Top + FB.Height);
+  end;
+
+begin
+  Three;
+  FA.Collapsed := True;
+  FB.Collapsed := True;
+  AssertEquals('the built-in value: none', 0, FAcc.Spacing);
+  AssertEquals('and none there', 0, Gap);
+  { every step below lays the stack out by itself: Lay is not called }
+  FCtl.LoadThemeCss(':root { --accordion-spacing: 9px; }' + CGap);
+  AssertEquals('the theme''s', 9, FAcc.Spacing);
+  AssertEquals('a new theme lays the stack out', 9, Gap);
+  AssertEquals('to the bottom', 400, FC.Top + FC.Height);
+  FAcc.StyleOverride := '--accordion-spacing: 5px;';
+  AssertEquals('this one stack''s', 5, FAcc.Spacing);
+  AssertEquals('its StyleOverride lays it out too', 5, Gap);
+  FAcc.Spacing := 12;
+  AssertEquals('set: the property wins', 12, FAcc.Spacing);
+  AssertEquals('at once', 12, Gap);
+  FAcc.StyleOverride := '';
+  FCtl.LoadThemeCss(':root { --accordion-spacing: 3px; }' + CGap);
+  AssertEquals('the theme does not move it any more', 12, Gap);
+  FAcc.Spacing := 0;
+  AssertEquals('0 is a value: no gap, whatever the theme says', 0, FAcc.Spacing);
+  AssertEquals('at once', 0, Gap);
+  FAcc.Spacing := -1;
+  AssertEquals('below 0 gives it back to the theme', 3, FAcc.Spacing);
+  AssertEquals('at once', 3, Gap);
+  FAcc.StyleOverride := '--accordion-spacing: -4px;';
+  AssertEquals('a token below 0 is no gap', 0, FAcc.Spacing);
+  AssertEquals(0, Gap);
+end;
+
+procedure TTyAccordionTest.TestSpacingIsStoredOnlyWhenSet;
+begin
+  AssertEquals('following the theme: not written', 0, Pos('Spacing', ComponentText(FAcc)));
+  FAcc.Spacing := 0;
+  AssertTrue('set, even to the theme''s value: written',
+    Pos('Spacing = 0', ComponentText(FAcc)) > 0);
+  FAcc.Spacing := 7;
+  AssertTrue('set: written', Pos('Spacing = 7', ComponentText(FAcc)) > 0);
+  FAcc.Spacing := -1;
+  AssertEquals('given back to the theme: not written', 0, Pos('Spacing', ComponentText(FAcc)));
+end;
+
+procedure TTyAccordionTest.TestSpacingComesBackFromAFormFile;
+var
+  src, back: TForm;
+  acc: TAccProbe;
+  ms: TMemoryStream;
+
+  procedure Sec(const AName: string);
+  var
+    s: TSecProbe;
+  begin
+    s := TSecProbe.Create(src);
+    s.Name := AName;
+    s.Parent := acc;
+    s.Font.PixelsPerInch := 96;
+    s.HeaderHeight := 20;
+    s.Collapsed := True;
+  end;
+
+begin
+  src := TForm.CreateNew(nil);
+  back := TForm.CreateNew(nil);
+  ms := TMemoryStream.Create;
+  try
+    src.Font.PixelsPerInch := 96;
+    back.Font.PixelsPerInch := 96;
+    acc := TAccProbe.Create(src);
+    acc.Name := 'Acc';
+    acc.Parent := src;
+    acc.SetBounds(0, 0, 200, 400);
+    Sec('SecA');
+    Sec('SecB');
+    acc.Spacing := 14;
+    ms.WriteComponent(src);
+    ms.Position := 0;
+    ms.ReadComponent(back);
+    acc := back.FindComponent('Acc') as TAccProbe;
+    AssertEquals('read back', 14, acc.Spacing);
+    acc.Controller := FCtl;
+    acc.Lay;
+    AssertEquals('and laid out by it', 20 + 14, acc.Section(1).Top);
+  finally
+    ms.Free;
+    back.Free;
+    src.Free;
+  end;
+end;
+
+procedure TTyAccordionTest.TestNoBuiltinThemeHasAGap;
+const
+  Modes: array[0..1] of string = ('light', 'dark');
+var
+  names: TStringArray;
+  name, mode: string;
+begin
+  { A form made before the property existed looks as it did, in every built-in theme. }
+  Three;
+  names := TyBuiltinThemeNames;
+  AssertTrue('setup: there are themes', Length(names) > 5);
+  for name in names do
+  begin
+    FCtl.LoadThemeCss(':root { --accordion-spacing: 9px; }');
+    AssertEquals('setup: a gap before ' + name, 9, FAcc.Spacing);
+    FCtl.LoadThemeCss(TyBuiltinThemeCss(name));
+    for mode in Modes do
+    begin
+      FCtl.Mode := mode;
+      AssertEquals(name + ' ' + mode, 0, FAcc.Spacing);
+      AssertEquals(name + ' ' + mode + ': the token is there', 0,
+        FCtl.Metric(TyAccordionSpacingVar, -1));
+    end;
+  end;
+end;
+
+procedure TTyAccordionTest.TestTheWholeGapIsTheDragStrip;
+begin
+  Three;
+  FAcc.Spacing := 20;
+  { 400 - two gaps of 20: 360 for 100 : 100 : 200 }
+  AssertEquals('setup', '90,90,180', Heights);
+  AssertEquals('two strips, no more', 2, FAcc.SplitterCount);
+  AssertTrue('the strip is all of the gap',
+    EqualRect(Rect(0, 90, 200, 110), FAcc.SplitterRect(0)));
+  AssertEquals('its first row', 0, FAcc.SplitterAt(50, 90));
+  AssertEquals('its last row', 0, FAcc.SplitterAt(50, 109));
+  AssertEquals('and not the section under it', -1, FAcc.SplitterAt(50, 110));
+  FAcc.Cursor := crHandPoint;
+  FAcc.MoveTo(50, 91);
+  AssertEquals('the size cursor away from the middle too', Ord(crVSplit), Ord(FAcc.Cursor));
+  FAcc.MoveTo(50, 50);
+  AssertEquals('and off it', Ord(crHandPoint), Ord(FAcc.Cursor));
+  { taken by its last row, the boundary goes with the pointer }
+  FAcc.Down(50, 109);
+  FAcc.MoveTo(50, 124);
+  AssertEquals('15 down', '105,75,180', Heights);
+  AssertEquals('the gap went with it', '0,125,220', Tops);
+  FAcc.Up(50, 124);
+  AssertEquals('the weights are the heights', 105, FA.ExpandedHeight);
+  { a gap beside a section that is not open is no strip }
+  FB.Collapsed := True;
+  AssertEquals('setup: the gaps are there', 20, FB.Top - (FA.Top + FA.Height));
+  AssertEquals('no strip', 0, FAcc.SplitterCount);
+  FAcc.MoveTo(50, FB.Top - 5);
+  AssertEquals('and no size cursor', Ord(crHandPoint), Ord(FAcc.Cursor));
+end;
+
+procedure TTyAccordionTest.TestOnlyTheStripsOwnThicknessIsPaintedInTheGap;
+var
+  shot: TBGRABitmap;
+
+  { the rows of the red strip, 'first..last', over the whole width }
+  function Rows: string;
+  var
+    x, y, n, first, last: Integer;
+  begin
+    first := -1;
+    last := -1;
+    for y := 0 to shot.Height - 1 do
+    begin
+      n := 0;
+      for x := 0 to shot.Width - 1 do
+        if IsRed(shot.GetPixel(x, y)) then Inc(n);
+      if n = 0 then Continue;
+      AssertEquals('row ' + IntToStr(y) + ': the full width', shot.Width, n);
+      if first < 0 then first := y;
+      last := y;
+    end;
+    Result := Format('%d..%d', [first, last]);
+  end;
+
+begin
+  FCtl.LoadThemeCss(
+    ':root { --accordion-min-body-height: 30px; --accordion-splitter-size: 6px; }' +
+    'TyAccordion { background: #FFFFFF; border-width: 0px; padding: 0px; }' +
+    'TyAccordionSplitter { background: none; }' +
+    'TyAccordionSplitter:hover { background: #FF0000; }' +
+    'TyExPanel { background: #FFFFFF; color: #000000; border-width: 0px; padding: 0px; }');
+  Three;
+  shot := TBGRABitmap.Create(200, 400);
+  try
+    FAcc.Spacing := 20;
+    FAcc.MoveTo(50, 91);
+    FAcc.Shot(shot);
+    AssertEquals('90..109 is the gap: 6 rows in the middle of it', '97..102', Rows);
+    FAcc.Spacing := 6;
+    AssertEquals('setup', 6, FAcc.SplitterRect(0).Bottom - FAcc.SplitterRect(0).Top);
+    FAcc.Shot(shot);
+    AssertEquals('as wide as the strip: all of it', '97..102', Rows);
+    FAcc.Spacing := 2;
+    FAcc.Shot(shot);
+    AssertEquals('narrower: the strip''s own 6', '97..102', Rows);
+    FAcc.Spacing := 20;
+    FAcc.StyleOverride := '--accordion-splitter-size: 0px;';
+    FAcc.Shot(shot);
+    AssertEquals('a strip of no thickness paints nothing', '-1..-1', Rows);
+    AssertEquals('and is still there to drag', 2, FAcc.SplitterCount);
+    FAcc.StyleOverride := '--accordion-splitter-size: -8px;';
+    FAcc.Shot(shot);
+    AssertEquals('nor does one below 0', '-1..-1', Rows);
+  finally
+    shot.Free;
+  end;
+end;
+
+procedure TTyAccordionTest.TestADragStopsAtTheMinimumsWithAGap;
+begin
+  Three;
+  FAcc.Spacing := 20;
+  FAcc.MoveSplitter(0, 1000);
+  AssertEquals('down: B stops at its header 20 and body 30', '130,50,180', Heights);
+  AssertEquals('the gaps are as they were', '0,150,220', Tops);
+  FAcc.MoveSplitter(0, -1000);
+  AssertEquals('up: A stops there', '50,130,180', Heights);
+  AssertEquals('0,70,220', Tops);
+end;
+
+procedure TTyAccordionTest.TestTheGapKeepsItsWidthOnTheWay;
+var
+  h, i, steps: Integer;
+  what: string;
+begin
+  Three;
+  FAcc.Spacing := 7;
+  FAcc.Eases := True;
+  FC.AnimationDuration := 160;
+  { over many heights: the edges beside a gap are rounded, and it takes the right distance to
+    go for the two to be rounded apart }
+  steps := 0;
+  for h := 380 to 420 do
+  begin
+    FAcc.Height := h;
+    FAcc.Lay;
+    FC.Collapsed := not FC.Collapsed;
+    for i := 1 to 10 do
+    begin
+      what := Format('height %d, step %d: ', [h, i]);
+      AssertEquals(what + 'A at the top', 0, FA.Top);
+      AssertEquals(what + 'under A', 7, FB.Top - (FA.Top + FA.Height));
+      AssertEquals(what + 'under B', 7, FC.Top - (FB.Top + FB.Height));
+      AssertEquals(what + 'C at the bottom', h, FC.Top + FC.Height);
+      if FAcc.Animating then Inc(steps);
+      FAcc.Step(16);
+    end;
+    AssertFalse('setup: there', FAcc.Animating);
+  end;
+  AssertTrue('setup: it did move', steps > 300);
+end;
+
+procedure TTyAccordionTest.TestTheGapInTheDesigner;
+begin
+  Three;
+  FAcc.MarkDesigning(True);
+  FAcc.Spacing := 20;
+  AssertEquals('setup', '90,90,180', Heights);
+  AssertTrue('the property is no gesture: the order is as it was',
+    (FAcc.Section(0) = FA) and (FAcc.Section(1) = FB) and (FAcc.Section(2) = FC));
+  AssertEquals('nor are the weights touched', 100, FA.ExpandedHeight);
+  { A's bottom grip pulled down by 90: twice its height, on the scale of the others }
+  FA.Height := 180;
+  FAcc.Lay;
+  AssertEquals('A''s weight', 180, FA.ExpandedHeight);
+  AssertEquals('B''s', 90, FB.ExpandedHeight);
+  { 360 for 180 : 90 : 180 }
+  AssertEquals('laid out by them, the gaps kept', '144,72,144', Heights);
+  AssertEquals('0,164,256', Tops);
+  { B dragged up into the gap above A }
+  FB.Top := -30;
+  FAcc.Lay;
+  AssertTrue('B, A, C', (FAcc.Section(0) = FB) and (FAcc.Section(1) = FA)
+    and (FAcc.Section(2) = FC));
+  AssertEquals('B first', 0, FB.Top);
+  AssertEquals('A a gap under it', 92, FA.Top);
+  AssertEquals('C at the bottom', 400, FC.Top + FC.Height);
+end;
+
+procedure TTyAccordionTest.TestTheSavedLayoutKnowsNoGap;
+var
+  plain: string;
+begin
+  Three;
+  plain := FAcc.SaveLayoutToString;
+  FAcc.Spacing := 20;
+  AssertEquals('the text is the same with a gap', plain, FAcc.SaveLayoutToString);
+  AssertTrue('a layout is applied', FAcc.LoadLayoutFromString(
+    'TYACCORDION/1|SecA=300,0|SecB=100,1|SecC=100,0|end'));
+  { 400 - 20 - two gaps of 20: 340 for 300 : 100 }
+  AssertEquals('with the gaps', '255,20,85', Heights);
+  AssertEquals('0,275,315', Tops);
+  AssertEquals('the gap is still the form''s', 20, FAcc.Spacing);
+end;
+
+procedure TTyAccordionTest.TestTheGapScalesWithTheDpi;
+
+  { the gaps as asked, and no pixel left over at either end }
+  procedure CheckGaps(const AWhat: string; AOpen, AOther: Integer);
+  begin
+    AssertEquals(AWhat + ': the first at the top', 0, FA.Top);
+    AssertEquals(AWhat + ': between the two open ones', AOpen, FB.Top - (FA.Top + FA.Height));
+    AssertEquals(AWhat + ': above the collapsed one', AOther, FC.Top - (FB.Top + FB.Height));
+    AssertEquals(AWhat + ': the last one ends at the bottom', FAcc.Height, FC.Top + FC.Height);
+  end;
+
+var
+  was: string;
+begin
+  FA := NewSection('SecA', 100);
+  FB := NewSection('SecB', 130);
+  FC := NewSection('SecC', 200);
+  FC.Collapsed := True;
+  FAcc.Spacing := 5;
+  FAcc.Lay;
+  CheckGaps('96', 6, 5);
+  was := Heights;
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 400, 600);
+  FAcc.Lay;
+  AssertEquals('setup: scaled', 600, FAcc.Height);
+  AssertEquals('the property is in logical px', 5, FAcc.Spacing);
+  { 6 is 9, 5 is 7.5 -- a whole 8 }
+  CheckGaps('144', 9, 8);
+  FAcc.Spacing := 7;
+  CheckGaps('144, wider', 11, 11);
+  FAcc.Spacing := 5;
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 144, 96, 600, 400);
+  FAcc.Lay;
+  AssertEquals('setup: back', 400, FAcc.Height);
+  CheckGaps('96 again', 6, 5);
+  AssertEquals('and the heights are what they were', was, Heights);
+end;
+
+procedure TTyAccordionTest.TestRightToLeftHasTheSameGaps;
+begin
+  Three;
+  FAcc.Spacing := 20;
+  FAcc.BiDiMode := bdRightToLeft;
+  FAcc.Lay;
+  AssertEquals('0,110,220', Tops);
+  AssertEquals('90,90,180', Heights);
+  AssertTrue('the strip is the gap', EqualRect(Rect(0, 90, 200, 110), FAcc.SplitterRect(0)));
 end;
 
 initialization

@@ -264,7 +264,8 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 `TTyButton`、`TTyGlyphButton` 的五个 `--commandlink-*` 令牌;
 工具按钮(含 `TTyColorToolButton`)的 `--toolbar-drop-arrow-width`、`--toolbar-marked-background`、
 `--toolbar-indeterminate-opacity`;
-`TTyColorPalette` 的五个 `--colorpalette-*` 令牌;`TTyFlowPanel` 的 `--flowpanel-spacing`、`TTyStackPanel` 的 `--stackpanel-spacing`(两个面板的 `Spacing` 属性就是读写它);表格的 `--grid-*` 令牌,包括树形列的 `--grid-tree-*`(§3.7);
+`TTyColorPalette` 的五个 `--colorpalette-*` 令牌;`TTyFlowPanel` 的 `--flowpanel-spacing`、`TTyStackPanel` 的 `--stackpanel-spacing`(两个面板的 `Spacing` 属性就是读写它);
+`TTyAccordion` 的 `--accordion-spacing`、`--accordion-splitter-size`、`--accordion-min-body-height`(设了 `Spacing`、`MinBodyHeight` 属性时以属性为准);表格的 `--grid-*` 令牌,包括树形列的 `--grid-tree-*`(§3.7);
 `TTyHeaderControl` 的 `--headercontrol-icon-size`、`--headercontrol-icon-gap`,以及它读来画分节复选框的
 `--checkbox-size`、`--checkbox-gap`;`TTyCheckListBox` 和 `TTyCheckComboBox` 的 `--checkbox-size`;
 `TTyNavigationView` 的 `--navview-*` 尺寸令牌和 `--navview-selection-style`;`TTySplitView` 的 `--splitview-animation-duration`。
@@ -1670,7 +1671,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | `TyExPanelHeader` | 折叠面板的标题带:箭头 + 标题墨色与字体;`background` **是选择性的**(写了才填带底,不写则透出面板表面);`border-color` + `border-width` 是标题带**顶边的一条线**;`:focus` 的 `outline` 是标题带的焦点环。变体 `.embedded`(内置):带底色和顶边线,配合 `TyExPanel.embedded`(无边框、无圆角)把堆叠的各节连成一块表面 | `TTyExPanel` | `:hover`(带内悬停,内置只给了 `.embedded`)、`:focus`(面板自己有焦点时,内置是 2px 焦点环) |
 | `TyExPanelActions` | 折叠面板标题带末端的操作区。内置不给 `background`:这时它接着画标题带的底、顶边线和焦点环;给了就按自己的画。子控件的排布读 `--expander-actions-pad` / `--expander-actions-gap` | `TTyExPanelActions` | — |
 | `TyAccordion` | 堆叠容器的外框(内置:表面色、无边框) | `TTyAccordion` | — |
-| `TyAccordionSplitter` | 堆叠容器里相邻两个展开节之间的拖动条(内置静止时 `background: none`);粗细读 `--accordion-splitter-size` | `TTyAccordion` | `:hover`(鼠标在条上)、`:active`(拖动中) |
+| `TyAccordionSplitter` | 堆叠容器里相邻两个展开节之间的拖动条(内置静止时 `background: none`);粗细读 `--accordion-splitter-size`,`--accordion-spacing` 的空隙更宽时画在空隙正中,整条空隙都能拖 | `TTyAccordion` | `:hover`(鼠标在条上)、`:active`(拖动中) |
 | `TyPageScroller` | 翻页滚动器(`TTyPageScroller`)子控件底下的表面:边距和子控件不够长时空出来的地方(内置:表面色、无边框)。两端的箭头是带 `ghost` 类的字形按钮(解析 `TyButton.ghost`),粗细读 `--pagescroller-button-size`,一步滚多远读 `--pagescroller-step` | `TTyPageScroller` | — |
 | `TyGroupBox` | 分组框(**必须声明 `background`**,用于遮盖标题处的边框线) | `TTyGroupBox`、`TTyRadioGroup`、`TTyCheckGroup`;`TTyOfficeListBox`/`TTyOfficeComboBox` 的分组标题带也解析它 | — |
 | `TyToolGroupPanel` | Ribbon 风格的命令簇(与 `TyGroupBox` 共块) | `TTyToolGroupPanel` | — |
@@ -2112,6 +2113,10 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
     - `--flowpanel-spacing` / `--stackpanel-spacing` — 流式面板(`TTyFlowPanel`)相邻控件之间、行与行之间的间距,
       堆叠面板(`TTyStackPanel`)相邻控件之间的间距(默认 0 / 2,和 LCL / VCL 的同名面板一样)。也可以只给一个
       面板设,见 §3.4;面板的 `Spacing` 属性读写的就是它自己 `StyleOverride` 里的这个令牌。
+    - `--accordion-spacing` / `--accordion-splitter-size` / `--accordion-min-body-height` — 堆叠容器
+      (`TTyAccordion`)相邻子控件之间的空隙、两个展开的节之间拖动条的粗细、展开的节至少留出的主体高度
+      (默认 0 / 4 / 48)。两个展开的节之间取前两者中较大的一个。`Spacing` 和 `MinBodyHeight` 属性设了就以
+      属性为准。也可以只给一个容器设,见 §3.4。
     - `--colorpalette-caption-weight` — 颜色卡片各段标题的字重(`100`–`900`)。**没有内置值**:未设时
       用卡片自己的字重;写 `700` 标题就加粗,其余文字不变。
     - `--colorbar-height` / `--colorbar-gap` — 工具按钮、快捷按钮(和 `TTyColorToolButton`)图标下面

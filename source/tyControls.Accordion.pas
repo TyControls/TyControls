@@ -9,6 +9,8 @@ unit tyControls.Accordion;
   what is left in proportion to their ExpandedHeight, which in a stack is the section's
   weight; a child that is not a TTyExPanel keeps its own height. Between two neighbouring
   expanded sections there is a strip the user drags to move height from one to the other.
+  Spacing (#727) is the gap between every two neighbours that are shown; between two expanded
+  sections the space is the larger of it and the strip, and all of it is the strip.
   No section is given less than its header and MinBodyHeight; when even that does not fit,
   the stack is taller than the container, and a vertical scroll bar at the trailing edge
   scrolls it (#480) -- the wheel too, and a section focused from the keyboard is scrolled
@@ -21,9 +23,9 @@ unit tyControls.Accordion;
 
   Theming: 'TyAccordion' is the container's frame; 'TyAccordionSplitter' is the drag strip
   (':hover' under the pointer, ':active' while dragged). --accordion-splitter-size is the
-  strip's thickness and --accordion-min-body-height the default MinBodyHeight. Whether the
-  sections have frames of their own is the sections' business: StyleClass 'embedded' on a
-  TTyExPanel takes its frame off. }
+  strip's thickness, --accordion-min-body-height the default MinBodyHeight and
+  --accordion-spacing the default Spacing. Whether the sections have frames of their own is
+  the sections' business: StyleClass 'embedded' on a TTyExPanel takes its frame off. }
 
 interface
 
@@ -36,6 +38,8 @@ const
   { Logical px. }
   TyAccordionMinBodyVar  = '--accordion-min-body-height';
   TyAccordionMinBodyDef  = 48;
+  TyAccordionSpacingVar  = '--accordion-spacing';
+  TyAccordionSpacingDef  = 0;
   TyAccordionSplitterVar = '--accordion-splitter-size';
   TyAccordionSplitterDef = 4;
   TyAccordionSplitterKey = 'TyAccordionSplitter';
@@ -72,7 +76,8 @@ type
   end;
   TTyAccordionLayoutDoc = array of TTyAccordionLayoutEntry;
 
-  { A drag strip: the two sections it lies between and its box, client coordinates. }
+  { A drag strip: the two sections it lies between and its box -- the whole space between
+    them -- in client coordinates. }
   TTyAccordionSplitter = record
     Upper, Lower: TTyCustomExPanel;
     Bounds: TRect;
@@ -99,6 +104,8 @@ type
     FImagesLink: TChangeLink;
     FMinBodyHeight: Integer;
     FMinBodyExplicit: Boolean;      { False: follow --accordion-min-body-height }
+    FSpacing: Integer;
+    FSpacingExplicit: Boolean;      { False: follow --accordion-spacing }
     FInLayout: Boolean;
     FApplying: Boolean;             { weights and states are being set by the stack itself }
     { What the last layout gave each child. The designer's changes are told from it. }
@@ -122,6 +129,13 @@ type
     function ScrollbarThick: Integer;
     function GetMinBodyHeight: Integer;
     procedure SetMinBodyHeight(AValue: Integer);
+    function GetSpacing: Integer;
+    procedure SetSpacing(AValue: Integer);
+    { --accordion-splitter-size, device px. }
+    function SplitterThick: Integer;
+    { What a drag strip with the box ABox paints: a strip as thick as the token says, in the
+      middle of a wider gap (#727). }
+    function SplitterFace(const ABox: TRect): TRect;
     function OwnPPI: Integer;
     function StackKids: TTyAccordionKids;
     function ItemOf(AControl: TControl): TTyAccordionItem;
@@ -143,6 +157,9 @@ type
     procedure AdjustClientRect(var ARect: TRect); override;
     { Not LCL's alignment: the stack places every child, whatever its Align and Anchors. }
     procedure AlignControls(AControl: TControl; var RemainingClientRect: TRect); override;
+    { #727: a theme or a StyleOverride with another gap, strip or least body lays the stack out
+      at once, as setting Spacing does -- LCL's own pass waits for the window to show. }
+    procedure StyleLayoutChanged; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -236,6 +253,11 @@ type
       below 0) it follows --accordion-min-body-height. }
     property MinBodyHeight: Integer read GetMinBodyHeight write SetMinBodyHeight
       stored FMinBodyExplicit;
+    { #727: the gap between every two neighbouring children that are shown, logical px; none
+      above the first and none below the last. Between two expanded sections the space is the
+      larger of it and --accordion-splitter-size, and all of it is the drag strip. Unset (or
+      set below 0) it follows --accordion-spacing, which is 0 in the built-in themes. }
+    property Spacing: Integer read GetSpacing write SetSpacing stored FSpacingExplicit;
     property OnLayoutChanged: TNotifyEvent read FOnLayoutChanged write FOnLayoutChanged;
     { #480: the header icons of the sections that have no Images of their own. }
     property Images: TCustomImageList read FImages write SetImages;
@@ -277,6 +299,7 @@ type
     property StyleOverride;
     property Controller;
     property MinBodyHeight;
+    property Spacing;
     property OnLayoutChanged;
     property Images;
   end;
@@ -290,7 +313,11 @@ type
   MinSize gets its MinSize, and the others share what is then left. When even the minimums
   do not fit, every expanded section gets its minimum and the stack is taller than AHeight. }
 function TyAccordionDistribute(const AItems: array of TTyAccordionItem;
-  AHeight, ASplitter: Integer): TTyAccordionSlots;
+  AHeight, ASplitter: Integer): TTyAccordionSlots; overload;
+{ #727: the same with AGap between every two neighbours, whatever they are. Between two
+  expanded ones the space is the larger of AGap and ASplitter, not both. }
+function TyAccordionDistribute(const AItems: array of TTyAccordionItem;
+  AHeight, ASplitter, AGap: Integer): TTyAccordionSlots; overload;
 
 { How far a boundary between an upper section AUpper high and a lower one ALower high can be
   moved when ADelta is asked for (down is positive): neither is taken below its minimum,
@@ -314,6 +341,12 @@ implementation
 
 function TyAccordionDistribute(const AItems: array of TTyAccordionItem;
   AHeight, ASplitter: Integer): TTyAccordionSlots;
+begin
+  Result := TyAccordionDistribute(AItems, AHeight, ASplitter, 0);
+end;
+
+function TyAccordionDistribute(const AItems: array of TTyAccordionItem;
+  AHeight, ASplitter, AGap: Integer): TTyAccordionSlots;
 var
   n, i, y, rest, prev, cur: Integer;
   w, acc, total: Int64;
@@ -326,10 +359,13 @@ var
     if Result < 1 then Result := 1;
   end;
 
-  function SplitterAfter(AIndex: Integer): Boolean;
+  { The space under a child: the gap, or the drag strip where that needs more. }
+  function SpaceAfter(AIndex: Integer): Integer;
   begin
-    Result := (AIndex < n - 1) and (AItems[AIndex].Kind = aikExpanded)
-      and (AItems[AIndex + 1].Kind = aikExpanded);
+    if AIndex >= n - 1 then Exit(0);
+    Result := AGap;
+    if (Result < ASplitter) and (AItems[AIndex].Kind = aikExpanded)
+       and (AItems[AIndex + 1].Kind = aikExpanded) then Result := ASplitter;
   end;
 
 begin
@@ -338,7 +374,8 @@ begin
   SetLength(Result, n);
   if n = 0 then Exit;
   if ASplitter < 0 then ASplitter := 0;
-  // What is not to share: the fixed heights, the collapsed headers, the drag strips.
+  if AGap < 0 then AGap := 0;
+  // What is not to share: the fixed heights, the collapsed headers, the gaps and drag strips.
   rest := AHeight;
   for i := 0 to n - 1 do
   begin
@@ -348,7 +385,7 @@ begin
       if Result[i].Height < 0 then Result[i].Height := 0;
       Dec(rest, Result[i].Height);
     end;
-    if SplitterAfter(i) then Dec(rest, ASplitter);
+    Dec(rest, SpaceAfter(i));
   end;
   pinned := nil;
   SetLength(pinned, n);
@@ -375,7 +412,7 @@ begin
       for i := 0 to n - 1 do
       begin
         if (AItems[i].Kind <> aikExpanded) or pinned[i] then Dec(rest, Result[i].Height);
-        if SplitterAfter(i) then Dec(rest, ASplitter);
+        Dec(rest, SpaceAfter(i));
       end;
     end;
   until not again;
@@ -396,8 +433,7 @@ begin
   for i := 0 to n - 1 do
   begin
     Result[i].Top := y;
-    Inc(y, Result[i].Height);
-    if SplitterAfter(i) then Inc(y, ASplitter);
+    Inc(y, Result[i].Height + SpaceAfter(i));
   end;
 end;
 
@@ -523,6 +559,8 @@ begin
   AccessibleRole := larGroup;   // a container, as TTyPanel says of itself
   FMinBodyHeight := TyAccordionMinBodyDef;   { fallback; unused while not explicit }
   FMinBodyExplicit := False;
+  FSpacing := TyAccordionSpacingDef;         { the same }
+  FSpacingExplicit := False;
   FHoverSplitter := -1;
   FDragSplitter := -1;
   FAnimator := TyAnimatorInit(0, teEaseOutCubic);
@@ -718,6 +756,44 @@ begin
   if GetMinBodyHeight <> was then LayoutSections;
 end;
 
+function TTyCustomAccordion.GetSpacing: Integer;
+begin
+  if FSpacingExplicit then
+    Result := FSpacing
+  else
+    Result := StyleMetric(TyAccordionSpacingVar, TyAccordionSpacingDef);
+  if Result < 0 then Result := 0;
+end;
+
+procedure TTyCustomAccordion.SetSpacing(AValue: Integer);
+var
+  was: Integer;
+begin
+  was := GetSpacing;
+  // As MinBodyHeight: below 0 is the theme's again, anything else is the form's own.
+  FSpacingExplicit := AValue >= 0;
+  if FSpacingExplicit then FSpacing := AValue;
+  if GetSpacing <> was then LayoutSections;
+end;
+
+function TTyCustomAccordion.SplitterThick: Integer;
+begin
+  Result := MulDiv(StyleMetric(TyAccordionSplitterVar, TyAccordionSplitterDef), OwnPPI, 96);
+  if Result < 0 then Result := 0;
+end;
+
+function TTyCustomAccordion.SplitterFace(const ABox: TRect): TRect;
+var
+  thick, spare: Integer;
+begin
+  Result := ABox;
+  thick := SplitterThick;
+  spare := ABox.Bottom - ABox.Top - thick;
+  if spare <= 0 then Exit;
+  Inc(Result.Top, spare div 2);
+  Result.Bottom := Result.Top + thick;
+end;
+
 function TTyCustomAccordion.SectionMinHeight(ASection: TTyCustomExPanel): Integer;
 begin
   Result := ASection.HeaderHeightPx + MulDiv(GetMinBodyHeight, OwnPPI, 96);
@@ -823,8 +899,7 @@ begin
     SetLength(items, Length(kids));
     for i := 0 to High(kids) do items[i] := ItemOf(kids[i]);
     room := cr.Bottom - cr.Top;
-    slots := TyAccordionDistribute(items, room,
-      MulDiv(StyleMetric(TyAccordionSplitterVar, TyAccordionSplitterDef), OwnPPI, 96));
+    slots := TyAccordionDistribute(items, room, SplitterThick, MulDiv(GetSpacing, OwnPPI, 96));
     { #480: taller than the room -- every section at its least and still too many -- and the
       stack scrolls. The bar goes flush to the trailing edge (it repaints the frame there,
       ITyScrollBarFrameHost) and takes its width off the sections: the heights do not depend
@@ -883,11 +958,13 @@ begin
       r := Bounds(cr.Left, cr.Top + slots[i].Top - FScrollY, cr.Right - cr.Left,
         slots[i].Height);
       { On its way to a new distribution each child is between where it started and where
-        it is going: its top and its bottom each, so the stack stays whole on the way. }
+        it is going: its top and its bottom each, so the stack stays whole on the way. It is
+        the way that is rounded, not the place: two edges a gap apart go the same way, and
+        rounding their places would have the gap a pixel off now and then (#727). }
       if FAnimating and FromOf(kids[i], from) then
       begin
-        r.Top := TyLerpI(from.Top, r.Top, t);
-        r.Bottom := TyLerpI(from.Bottom, r.Bottom, t);
+        r.Top := from.Top + TyLerpI(0, r.Top - from.Top, t);
+        r.Bottom := from.Bottom + TyLerpI(0, r.Bottom - from.Bottom, t);
       end;
       was := kids[i].BoundsRect;
       kids[i].SetBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
@@ -907,6 +984,14 @@ begin
   if FInLayout then Exit;
   AdoptDesignerChange;
   LayoutSections;
+end;
+
+procedure TTyCustomAccordion.StyleLayoutChanged;
+begin
+  inherited StyleLayoutChanged;
+  { Not half way through a DPI change: the sections are scaled and the stack is not yet, so they
+    would seem not to fit -- a scroll bar made for nothing, or the offset lost. }
+  if not InDpiAdjust then LayoutSections;
 end;
 
 procedure TTyCustomAccordion.AdoptDesignerChange;
@@ -1420,7 +1505,7 @@ begin
     begin
       strip := PartStyle(TyAccordionSplitterKey, StyleClass, SplitterStates(i), False);
       if (tpBackground in strip.Present) and (strip.Background.Kind <> tfkNone) then
-        P.FillBackground(list[i].Bounds, strip.Background, 0);
+        P.FillBackground(SplitterFace(list[i].Bounds), strip.Background, 0);
     end;
     P.EndPaint;
   finally

@@ -122,6 +122,7 @@ type
     property StyleOverride;
     property Controller;
     property MinBodyHeight;
+    property Spacing;
     property OnLayoutChanged;
     property Images;
   end;

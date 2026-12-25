@@ -315,6 +315,7 @@
      density pack overrides these names. Runtime geometry is not in the
      golden, so the guard is value==constant + full suite green. */
   --accordion-min-body-height: 48px;
+  --accordion-spacing: 0px;
   --accordion-splitter-size: 4px;
   --alert-action-gap: 8px;
   --alert-close-gap: 8px;
@@ -1219,8 +1220,11 @@ TySplitter:hover {
    neighbours that the user drags: nothing of its own at rest (the container's surface
    shows), lit under the pointer and while dragged. Its thickness is
    --accordion-splitter-size; --accordion-min-body-height is the least body an expanded
-   section is left with. Whether the sections have frames is theirs to say: StyleClass
-   'embedded' on the panels (TyExPanel.embedded) makes the stack one surface. */
+   section is left with. --accordion-spacing is the gap between every two neighbours (#727);
+   between two expanded sections the space is the larger of it and the strip, and the strip
+   is painted in the middle of it at its own thickness. Whether the sections have frames is
+   theirs to say: StyleClass 'embedded' on the panels (TyExPanel.embedded) makes the stack
+   one surface. */
 TyAccordion {
   background: var(--surface);
   color: var(--on-surface);

@@ -204,7 +204,8 @@ begin
     'TyScrollBox': ANames.Add('--scrollbox-bars');
     'TyToolBar': ANames.AddStrings(['--toolbar-icon-size', '--toolbar-display']);
     'TyStatusBar': ANames.Add('--statusbar-control-gap');
-    'TyAccordion': ANames.AddStrings(['--accordion-min-body-height', '--accordion-splitter-size']);
+    'TyAccordion': ANames.AddStrings(['--accordion-min-body-height', '--accordion-spacing',
+      '--accordion-splitter-size']);
     'TyActivityIndicator': ANames.Add('--activity-indicator-color');
     'TyAlert': ANames.Add('--alert-action-gap');
     'TyButtonGroup': ANames.AddStrings(['--accent', '--buttongroup-gap', '--buttongroup-icon-gap',

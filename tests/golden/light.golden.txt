@@ -1300,6 +1300,7 @@ TyToolWindowStripCommand||3 => pres[1,12,] bg=k0 ut=0 txt=801F2937 bd=00000000/0
 TyToolWindowStripCommand||4 => pres[1,] bg=k0 ut=0 txt=801F2937 bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 metric --alert-action-gap => 8
 metric --accordion-min-body-height => 48
+metric --accordion-spacing => 0
 metric --accordion-splitter-size => 4
 metric --alert-close-gap => 8
 metric --alert-close-size => 14

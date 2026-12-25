@@ -32,6 +32,7 @@ type
     FAcc: TAccScrollProbe;
     FSecs: array of TTyExPanel;
     procedure Sections(ACount: Integer);
+    procedure CheckDpiChange;
     function Thick: Integer;
   protected
     procedure SetUp; override;
@@ -50,9 +51,16 @@ type
     procedure RightToLeftTheBarIsOnTheLeft;
     procedure AFocusedSectionIsScrolledIntoView;
     procedure OnlyItsOwnBarIsEmbedded;
+    procedure TheRangeHasTheGapsInIt;
+    procedure WithAGapAStackThatFittedScrolls;
+    procedure ADpiChangeDoesNotScrollOnTheWay;
+    procedure NorWithTheFontOfTheForm;
   end;
 
 implementation
+
+type
+  TSecFont = class(TTyExPanel);   // reaches the protected ParentFont
 
 function TAccScrollProbe.CanAnimate: Boolean;
 begin
@@ -262,6 +270,89 @@ begin
   AssertTrue('its bar', host.EmbedsScrollBar(FAcc.ScrollBar));
   stray := TTyScrollBar.Create(FForm);
   AssertFalse('not another', host.EmbedsScrollBar(stray));
+end;
+
+procedure TAccordionScrollTest.TheRangeHasTheGapsInIt;
+begin
+  Sections(4);   // 480 in 300
+  FAcc.Spacing := 10;
+  AssertEquals('480 and three gaps of 10, less 300', 210, FAcc.ScrollMax);
+  AssertEquals('the bar goes as far', 210, FAcc.ScrollBar.Max);
+  FAcc.ScrollTo(1000);
+  AssertEquals('scrolled down, the last section ends at the bottom', 300,
+    FSecs[3].Top + FSecs[3].Height);
+  AssertEquals('a gap above it', 10, FSecs[3].Top - (FSecs[2].Top + FSecs[2].Height));
+  { the section is scrolled to, not the gap beside it }
+  FAcc.ScrollTo(0);
+  FAcc.Focus(FSecs[2]);
+  AssertEquals('the third section''s bottom is at the room''s', 300,
+    FSecs[2].Top + FSecs[2].Height);
+  AssertEquals('3 x 120 and two gaps, less 300', 80, FAcc.ScrollY);
+  FAcc.ScrollTo(210);
+  FAcc.Focus(FSecs[1]);
+  AssertEquals('and back up: the second one''s header is at the top', 0, FSecs[1].Top);
+  AssertEquals('one section and one gap down', 130, FAcc.ScrollY);
+  { no gap any more: the range shrinks, and the offset with it }
+  FAcc.ScrollTo(210);
+  FAcc.Spacing := 0;
+  AssertEquals(180, FAcc.ScrollMax);
+  AssertEquals('not further than the range', 180, FAcc.ScrollY);
+  AssertEquals(300, FSecs[3].Top + FSecs[3].Height);
+end;
+
+procedure TAccordionScrollTest.WithAGapAStackThatFittedScrolls;
+begin
+  FAcc.Height := 250;
+  Sections(2);   // 240 in 250
+  AssertEquals('setup: it fits', 0, FAcc.ScrollMax);
+  FAcc.Spacing := 10;
+  AssertEquals('exactly full: no bar', 0, FAcc.ScrollMax);
+  FAcc.Spacing := 11;
+  AssertEquals('one too many', 1, FAcc.ScrollMax);
+  AssertTrue('and a bar', FAcc.ScrollBar.Visible);
+  AssertEquals('the sections give it their width', 200 - Thick, FSecs[0].Width);
+  FAcc.Spacing := -1;
+  AssertEquals('the gap gone, the bar goes', 0, FAcc.ScrollMax);
+  AssertFalse(FAcc.ScrollBar.Visible);
+end;
+
+procedure TAccordionScrollTest.CheckDpiChange;
+begin
+  { LCL scales the sections first and the stack after them. Laid out in between, the sections of
+    150 % did not fit the stack of 100 %. }
+  FAcc.Spacing := 10;
+  AssertTrue('setup: 2 x 120 and a gap in 300 has no bar', FAcc.ScrollBar = nil);
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 400, 600);
+  AssertTrue('to 150 %: no bar was made', FAcc.ScrollBar = nil);
+  FAcc.Lay;
+  AssertTrue('and none is needed', FAcc.ScrollBar = nil);
+  AssertEquals('it fills the stack', FAcc.Height, FSecs[1].Top + FSecs[1].Height);
+  { and back: the sections of 100 % fitted the stack of 150 %, and the offset was gone }
+  FAcc.Height := 300;
+  FAcc.Lay;
+  AssertEquals('setup: 2 x 180 and a gap of 15 in 300', 75, FAcc.ScrollMax);
+  FAcc.ScrollTo(40);
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 144, 96, 600, 400);
+  FAcc.Lay;
+  AssertEquals('setup: 2 x 120 and a gap of 10 in 200', 50, FAcc.ScrollMax);
+  AssertEquals('still scrolled', 40, FAcc.ScrollY);
+end;
+
+procedure TAccordionScrollTest.ADpiChangeDoesNotScrollOnTheWay;
+begin
+  Sections(2);
+  CheckDpiChange;
+end;
+
+procedure TAccordionScrollTest.NorWithTheFontOfTheForm;
+begin
+  { the usual case: the new resolution comes with the form's font, after everybody's bounds }
+  Sections(2);
+  FAcc.ParentFont := True;
+  TSecFont(FSecs[0]).ParentFont := True;
+  TSecFont(FSecs[1]).ParentFont := True;
+  FAcc.Lay;
+  CheckDpiChange;
 end;
 
 initialization
