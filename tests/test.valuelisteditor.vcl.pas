@@ -16,7 +16,8 @@ unit test.valuelisteditor.vcl;
 interface
 
 uses
-  Classes, SysUtils, Types, TypInfo, Controls, Forms, Graphics, LCLType,
+  Classes, SysUtils, Types, TypInfo, Controls, Forms, Graphics, LCLType, BGRABitmap,
+  BGRABitmapTypes,
   fpcunit, testregistry,
   tyControls.ListBox, tyControls.Edit, tyControls.MaskEdit,
   tyControls.Controller, tyControls.ValueListEditor;
@@ -68,6 +69,86 @@ type
     procedure TestColumnTitlesStreamWithAnOptIn;
     procedure TestColumnTitlesStayAboveTheScrollingRows;
     procedure TestColumnTitleBandUsesTheGridHeaderStyle;
+  end;
+
+  { The same editor with its font dialog answered: no modal window. }
+  TDialogVle = class(TVclVle)
+  protected
+    function ExecuteFontDialog(AFont: TFont): Boolean; override;
+  public
+    FontDialogs: Integer;
+    function ButtonRect(AFlat: Integer): TRect;
+    procedure ClickButton(AFlat: Integer);
+    procedure CtrlEnterInTheList;
+  end;
+
+  { #708: TTyValueRow.HasDialog -- the '…' button in addition to what the row is edited with.
+    What the two suites below share: the one runs on a form that is never shown (a click does not
+    take the focus there), the other shows its windows -- a dropped list is a window of its own. }
+  TValueListRowDialogCase = class(TTestCase)
+  protected
+    FForm: TForm;
+    FVle: TDialogVle;
+    FEdited: string;          // 'key=value;' for every OnEditRow
+    FDone: Integer;           // OnEditingDone
+    function Shown: Boolean; virtual;
+    procedure SetUp; override;
+    procedure TearDown; override;
+    procedure EditRow(Sender: TObject; ARow: TTyValueRow);
+    procedure Done(Sender: TObject);
+    procedure RebuildInChanged(Sender: TObject; ARow: TTyValueRow);
+    procedure RemoveInChanged(Sender: TObject; ARow: TTyValueRow);
+    procedure LockRowInChanged(Sender: TObject; ARow: TTyValueRow);
+    procedure LockListInChanged(Sender: TObject; ARow: TTyValueRow);
+    procedure InsertInChanged(Sender: TObject; ARow: TTyValueRow);
+    procedure RebuildAroundInChanged(Sender: TObject; ARow: TTyValueRow);
+    procedure RebuildWithoutInChanged(Sender: TObject; ARow: TTyValueRow);
+    procedure InsertOnceMenuIsSelected(Sender: TObject);
+    function AddKind(AKind: TTyValueEditorKind; AHasDialog: Boolean = True): TTyValueRow;
+    procedure CheckTheClickedRowsDialogRuns;
+    { The control as it is drawn, without what lies on top of it. }
+    function Shot: TBGRABitmap;
+    function InkIn(AShot: TBGRABitmap; const ARect: TRect): Integer; overload;
+    function InkIn(const ARect: TRect): Integer; overload;
+    procedure CheckNothingIsOpen(const AMsg: string);
+  end;
+
+  TValueListRowDialogTest = class(TValueListRowDialogCase)
+  published
+    procedure TestOffUnlessSet;
+    procedure TestOneButtonAtTheEndOfTheCell;
+    procedure TestAClickOnItFiresOnEditRow;
+    procedure TestAClickOnItInARowThatIsScrolledIntoView;
+    procedure TestAClickOnItInARowThatMoves;
+    procedure TestTheEditorKeepsClearOfTheButton;
+    procedure TestTheEditorIsPlacedBeforeThereIsAWindow;
+    procedure TestTheButtonWhileTextIsTyped;
+    procedure TestTheButtonWhileAMaskIsTyped;
+    procedure TestTheButtonWhileTheNameIsTyped;
+    procedure TestCtrlEnterWhileTyping;
+    procedure TestReadOnlyAsADialogRow;
+    procedure TestAHeadingHasNone;
+    procedure TestAFontRowKeepsItsOwnDialog;
+    procedure TestTheRowBuiltAgainByTheCommit;
+    procedure TestTheRowRemovedByTheCommit;
+    procedure TestTheRowMadeReadOnlyByTheCommit;
+    procedure TestPaintedWhereItIsClicked;
+    procedure TestItemPropsCarryIt;
+  end;
+
+  TValueListRowDialogShownTest = class(TValueListRowDialogCase)
+  protected
+    function Shown: Boolean; override;
+  published
+    procedure TestAClickBesideItEditsAsBefore;
+    procedure TestAClickOnItWhenTheFocusLeavesAnotherEditor;
+    procedure TestTheMovedRowIsSelected;
+    procedure TestEditorAndButtonShareTheCell;
+    procedure TestTheButtonWhileTheListIsOpen;
+    procedure TestATypedPickListHasBothButtons;
+    procedure TestCtrlEnterOpensIt;
+    procedure TestCtrlEnterInAList;
+    procedure TestRightToLeft;
   end;
 
 implementation
@@ -663,6 +744,937 @@ begin
   end;
 end;
 
+{ ---- TDialogVle ---- }
+
+function TDialogVle.ExecuteFontDialog(AFont: TFont): Boolean;
+begin
+  Inc(FontDialogs);
+  Result := False;
+end;
+
+function TDialogVle.ButtonRect(AFlat: Integer): TRect;
+begin
+  Result := DialogButtonRect(AFlat);
+end;
+
+procedure TDialogVle.ClickButton(AFlat: Integer);
+var
+  r: TRect;
+begin
+  r := DialogButtonRect(AFlat);
+  if IsRectEmpty(r) then raise EAssertionFailedError.Create('no button on row ' + IntToStr(AFlat));
+  ClickAt((r.Left + r.Right) div 2, (r.Top + r.Bottom) div 2);
+end;
+
+type
+  TListKeys = class(TTyListBox);   // KeyDown is protected
+
+procedure TDialogVle.CtrlEnterInTheList;
+var
+  k: Word;
+begin
+  k := VK_RETURN;
+  TListKeys(DropList).KeyDown(k, [ssCtrl]);
+end;
+
+{ ---- TValueListRowDialogCase ---- }
+
+function TValueListRowDialogCase.Shown: Boolean;
+begin
+  Result := False;
+end;
+
+function TValueListRowDialogShownTest.Shown: Boolean;
+begin
+  Result := True;
+end;
+
+const
+  { Every kind that has no button of its own and can be edited. }
+  CPlainKinds = [vekText, vekInteger, vekFloat, vekBoolean, vekEnum, vekColor];
+
+procedure TValueListRowDialogCase.SetUp;
+begin
+  if not WidgetSetReady then
+  begin
+    Forms.Application.Initialize;
+    WidgetSetReady := True;
+  end;
+  FEdited := '';
+  FDone := 0;
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(40, 40, 420, 320);
+  FVle := TDialogVle.Create(FForm);
+  FVle.Parent := FForm;
+  FVle.SetBounds(0, 0, 360, 260);
+  FVle.Font.PixelsPerInch := 96;
+  FVle.KeyColumnWidth := 120;
+  FVle.OnEditRow := @EditRow;
+  FVle.OnEditingDone := @Done;
+  if Shown then FForm.Show
+  else FVle.TabStop := False;   // a click selects, and leaves the focus where it is
+  FVle.HandleNeeded;
+end;
+
+procedure TValueListRowDialogCase.TearDown;
+begin
+  FreeAndNil(FForm);
+  FVle := nil;
+end;
+
+procedure TValueListRowDialogCase.EditRow(Sender: TObject; ARow: TTyValueRow);
+begin
+  FEdited := FEdited + ARow.Key + '=' + ARow.Value + ';';
+end;
+
+procedure TValueListRowDialogCase.Done(Sender: TObject);
+begin
+  Inc(FDone);
+end;
+
+{ A row of each kind, its key the kind's name, with a value and a list that fit it. }
+function TValueListRowDialogCase.AddKind(AKind: TTyValueEditorKind;
+  AHasDialog: Boolean): TTyValueRow;
+begin
+  Result := FVle.AddRow(GetEnumName(TypeInfo(TTyValueEditorKind), Ord(AKind)), '1');
+  Result.EditorKind := AKind;
+  case AKind of
+    vekBoolean: Result.Value := 'True';
+    vekColor: Result.Value := 'clRed';
+    vekEnum: Result.EnumValues := '1' + LineEnding + '2';
+    vekFont: Result.Value := 'Arial, 10';
+  end;
+  Result.HasDialog := AHasDialog;
+end;
+
+procedure TValueListRowDialogCase.CheckNothingIsOpen(const AMsg: string);
+begin
+  AssertEquals(AMsg + ': nothing is being edited', -1, FVle.EditingRow);
+  AssertFalse(AMsg + ': no editor', FVle.InlineEditor.Visible or FVle.MaskEditor.Visible);
+  AssertNull(AMsg + ': no list', FVle.Dropped);
+end;
+
+function TValueListRowDialogCase.Shot: TBGRABitmap;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(FVle.ClientWidth, FVle.ClientHeight);
+    FVle.DrawTo(bmp.Canvas);
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ How many pixels of ARect differ from the pixel in its top left corner. }
+function TValueListRowDialogCase.InkIn(AShot: TBGRABitmap; const ARect: TRect): Integer;
+var
+  x, y: Integer;
+  p: PBGRAPixel;
+  ground: TBGRAPixel;
+begin
+  Result := 0;
+  ground := AShot.GetPixel(ARect.Left, ARect.Top);
+  for y := ARect.Top to ARect.Bottom - 1 do
+  begin
+    p := AShot.ScanLine[y] + ARect.Left;
+    for x := ARect.Left to ARect.Right - 1 do
+    begin
+      if p^ <> ground then Inc(Result);
+      Inc(p);
+    end;
+  end;
+end;
+
+function TValueListRowDialogCase.InkIn(const ARect: TRect): Integer;
+var
+  sh: TBGRABitmap;
+begin
+  sh := Shot;
+  try
+    Result := InkIn(sh, ARect);
+  finally
+    sh.Free;
+  end;
+end;
+
+{ Rows that set nothing are what they were: a button on font and dialog rows alone. }
+procedure TValueListRowDialogTest.TestOffUnlessSet;
+var
+  k: TTyValueEditorKind;
+  i: Integer;
+begin
+  for k := Low(k) to High(k) do
+  begin
+    FVle.AddRow('r', '').EditorKind := k;
+    i := FVle.RowCount - 1;
+    AssertFalse('a new row has no dialog', FVle.Row(i).HasDialog);
+    AssertEquals('button of row ' + IntToStr(i), k in [vekFont, vekDialog],
+      not IsRectEmpty(FVle.ButtonRect(i)));
+  end;
+end;
+
+procedure TValueListRowDialogTest.TestOneButtonAtTheEndOfTheCell;
+var
+  k: TTyValueEditorKind;
+  i: Integer;
+  own, r: TRect;
+begin
+  AddKind(vekDialog, False);
+  own := FVle.ButtonRect(0);
+  for k := Low(k) to High(k) do
+  begin
+    AddKind(k);
+    i := FVle.RowCount - 1;
+    r := FVle.ButtonRect(i);
+    AssertEquals('the place a dialog row has it: left', own.Left, r.Left);
+    AssertEquals('right', own.Right, r.Right);
+    AssertEquals('in its row: top', FVle.ItemRect(i).Top, r.Top);
+    AssertEquals('bottom', FVle.ItemRect(i).Bottom, r.Bottom);
+  end;
+end;
+
+procedure TValueListRowDialogTest.TestAClickOnItFiresOnEditRow;
+var
+  k: TTyValueEditorKind;
+  i: Integer;
+begin
+  for k := Low(k) to High(k) do
+    if k in CPlainKinds + [vekDialog] then
+    begin
+      i := FVle.RowCount;
+      AddKind(k);
+      FEdited := '';
+      FDone := 0;
+      FVle.ClickButton(i);
+      AssertEquals('the row''s event, once', FVle.Strings[i] + ';', FEdited);
+      AssertEquals('one edit done', 1, FDone);
+      AssertEquals('the row is selected', i, FVle.ItemIndex);
+      CheckNothingIsOpen(FVle.Keys[i]);
+    end;
+end;
+
+{ The last row is half out of view: the press scrolls it in, and the button was under the pointer
+  when it came. It opened the list. }
+procedure TValueListRowDialogTest.TestAClickOnItInARowThatIsScrolledIntoView;
+var
+  i, sh: Integer;
+begin
+  for i := 0 to 9 do AddKind(vekEnum);
+  sh := FVle.ItemRect(1).Top - FVle.ItemRect(0).Top;
+  FVle.Height := FVle.ItemRect(4).Top + sh div 2 + 2;
+  AssertEquals('setup: from the top', 0, FVle.TopIndex);
+  FVle.ClickAt(FVle.ButtonRect(4).Left + 8, FVle.ItemRect(4).Top + 3);
+  AssertTrue('setup: the click scrolled', FVle.TopIndex > 0);
+  AssertEquals('selected', 4, FVle.ItemIndex);
+  AssertEquals('the dialog', 'vekEnum=1;', FEdited);
+  CheckNothingIsOpen('scrolled in');
+end;
+
+procedure TValueListRowDialogShownTest.TestAClickBesideItEditsAsBefore;
+var
+  k: TTyValueEditorKind;
+  i: Integer;
+begin
+  for k := Low(k) to High(k) do
+    if k in CPlainKinds then
+    begin
+      i := FVle.RowCount;
+      AddKind(k);
+      FVle.ClickAt(FVle.ButtonRect(i).Left - 1, FVle.ButtonRect(i).Top + 3);
+      AssertEquals(FVle.Keys[i] + ' is being edited', i, FVle.EditingRow);
+      AssertEquals('with its list where it has one', k in [vekBoolean, vekEnum, vekColor],
+        FVle.Dropped <> nil);
+      FVle.EndEdit(False);
+      AssertEquals('no dialog', '', FEdited);
+    end;
+end;
+
+{ Neither covers the other, and no gap is left between them. }
+procedure TValueListRowDialogShownTest.TestEditorAndButtonShareTheCell;
+var
+  k: TTyValueEditorKind;
+  i, cellLeft, cellRight: Integer;
+begin
+  AddKind(vekText, False);
+  FVle.BeginEdit(0);
+  cellLeft := FVle.InlineEditor.Left;
+  cellRight := FVle.InlineEditor.BoundsRect.Right;
+  FVle.EndEdit(False);
+  for k := Low(k) to High(k) do
+    if k in CPlainKinds then
+    begin
+      i := FVle.RowCount;
+      AddKind(k);
+      FVle.BeginEdit(i);
+      AssertTrue(FVle.Keys[i] + ': the editor is up', FVle.InlineEditor.Visible);
+      AssertEquals('from the start of the cell', cellLeft, FVle.InlineEditor.Left);
+      AssertEquals('to the button', FVle.ButtonRect(i).Left, FVle.InlineEditor.BoundsRect.Right);
+      AssertEquals('which has the rest', cellRight, FVle.ButtonRect(i).Right);
+      AssertFalse('which it does not draw itself', FVle.InlineEditor.ShowEllipsis);
+      FVle.EndEdit(False);
+    end;
+  { The key of the row has a cell of its own, with no button in it. }
+  FVle.KeyOptions := [keyEdit];
+  FVle.BeginKeyEdit(1);
+  AssertEquals('a name is edited in the whole of its cell', cellLeft,
+    FVle.InlineEditor.BoundsRect.Right);
+  FVle.EndEdit(False);
+  { A dialog row draws its button in the editor, as ever. }
+  i := FVle.RowCount;
+  AddKind(vekDialog);
+  FVle.BeginEdit(i);
+  AssertTrue('in the editor', FVle.InlineEditor.ShowEllipsis);
+  AssertEquals('which has the whole cell', cellRight, FVle.InlineEditor.BoundsRect.Right);
+end;
+
+{ The editor is placed again when the columns or the control change their size. }
+procedure TValueListRowDialogTest.TestTheEditorKeepsClearOfTheButton;
+var
+  masked: Boolean;
+  r: TTyValueRow;
+  ed: TTyCustomEdit;
+  at: Integer;
+begin
+  for masked := False to True do
+  begin
+    FVle.Clear;
+    r := AddKind(vekText);
+    if masked then r.EditMask := '9';
+    FVle.BeginEdit(0);
+    if masked then ed := FVle.MaskEditor else ed := FVle.InlineEditor;
+    AssertTrue('setup: the editor is up', ed.Visible);
+    AssertEquals('at first', FVle.ButtonRect(0).Left, ed.BoundsRect.Right);
+    at := ed.Left;
+    FVle.KeyColumnWidth := 160;
+    AssertEquals('the divider moved: starts there', at + 40, ed.Left);
+    AssertEquals('and ends at the button', FVle.ButtonRect(0).Left, ed.BoundsRect.Right);
+    FVle.Width := 300;
+    AssertEquals('the control resized', FVle.ButtonRect(0).Left, ed.BoundsRect.Right);
+    FVle.Font.PixelsPerInch := 144;
+    FVle.Width := 420;
+    AssertEquals('at 150%', FVle.ButtonRect(0).Left, ed.BoundsRect.Right);
+    AssertEquals('where the button is 150% wide', 30,
+      FVle.ButtonRect(0).Right - FVle.ButtonRect(0).Left);
+    FVle.EndEdit(False);
+    FVle.Font.PixelsPerInch := 96;
+    FVle.Width := 360;
+    FVle.KeyColumnWidth := 120;
+  end;
+end;
+
+{ Without a window nothing lays the editor out again after it was placed. }
+procedure TValueListRowDialogTest.TestTheEditorIsPlacedBeforeThereIsAWindow;
+var
+  bare: TDialogVle;
+  masked: Boolean;
+  ed: TTyCustomEdit;
+begin
+  bare := TDialogVle.Create(nil);
+  try
+    bare.SetBounds(0, 0, 300, 200);
+    bare.Font.PixelsPerInch := 96;
+    bare.AddRow('a', '1').HasDialog := True;
+    for masked := False to True do
+    begin
+      if masked then bare.Row(0).EditMask := '9';
+      if masked then ed := bare.MaskEditor else ed := bare.InlineEditor;
+      bare.BeginEdit(0);
+      AssertTrue('setup: the editor is up', ed.Visible);
+      AssertEquals('it ends at the button', bare.ButtonRect(0).Left, ed.BoundsRect.Right);
+      bare.EndEdit(False);
+    end;
+  finally
+    bare.Free;
+  end;
+end;
+
+{ What was typed is written first: the dialog opens on it. }
+procedure TValueListRowDialogTest.TestTheButtonWhileTextIsTyped;
+begin
+  AddKind(vekText);
+  FVle.ClickValue(0);
+  FVle.InlineEditor.Text := 'typed';
+  FVle.ClickButton(0);
+  AssertEquals('the dialog has the typed text', 'vekText=typed;', FEdited);
+  AssertEquals('one edit done, when the dialog was over', 1, FDone);
+  CheckNothingIsOpen('text');
+end;
+
+procedure TValueListRowDialogTest.TestTheButtonWhileAMaskIsTyped;
+begin
+  AddKind(vekText).EditMask := '000';
+  FVle.ClickValue(0);
+  AssertTrue('setup: the mask editor is up', FVle.MaskEditor.Visible);
+  AssertEquals('beside the button', FVle.ButtonRect(0).Left, FVle.MaskEditor.BoundsRect.Right);
+  FVle.MaskEditor.Text := '123';
+  FVle.ClickButton(0);
+  AssertEquals('the dialog has the typed text', 'vekText=123;', FEdited);
+  AssertEquals('one edit done', 1, FDone);
+  CheckNothingIsOpen('mask');
+  FVle.ClickValue(0);
+  FVle.MaskEditor.Text := '4';
+  FVle.ClickButton(0);
+  AssertEquals('an unfilled mask is not written', 'vekText=123;vekText=123;', FEdited);
+end;
+
+{ A new name first, too -- and the list is sorted by it, so the row is somewhere else by then. }
+procedure TValueListRowDialogTest.TestTheButtonWhileTheNameIsTyped;
+begin
+  FVle.Sorted := True;
+  FVle.KeyOptions := [keyEdit];
+  FVle.AddRow('a', '1').HasDialog := True;
+  FVle.AddRow('b', '2').HasDialog := True;
+  FVle.BeginKeyEdit(0);
+  FVle.InlineEditor.Text := 'z';
+  FVle.ClickButton(0);
+  AssertEquals('setup: sorted again', 'b', FVle.Keys[0]);
+  AssertEquals('the dialog of the row that was clicked', 'z=1;', FEdited);
+  AssertEquals('one edit done', 1, FDone);
+  CheckNothingIsOpen('name');
+end;
+
+procedure TValueListRowDialogShownTest.TestTheButtonWhileTheListIsOpen;
+var
+  k: TTyValueEditorKind;
+  i: Integer;
+  line: string;
+begin
+  for k := Low(k) to High(k) do
+    if k in [vekBoolean, vekEnum, vekColor] then
+    begin
+      i := FVle.RowCount;
+      AddKind(k);
+      line := FVle.Strings[i];
+      FVle.ClickValue(i);
+      AssertNotNull('setup: the list dropped', FVle.Dropped);
+      FEdited := '';
+      FDone := 0;
+      FVle.ClickButton(i);
+      AssertEquals('the dialog, with nothing picked', line + ';', FEdited);
+      AssertEquals('one edit done', 1, FDone);
+      CheckNothingIsOpen(FVle.Keys[i]);
+    end;
+end;
+
+procedure TValueListRowDialogShownTest.TestATypedPickListHasBothButtons;
+begin
+  AddKind(vekEnum).TextEditable := True;
+  FVle.ClickValue(0);
+  AssertTrue('the drop button is in the editor', FVle.InlineEditor.ShowDropButton);
+  AssertEquals('the dialog button beside it', FVle.ButtonRect(0).Left,
+    FVle.InlineEditor.BoundsRect.Right);
+  FVle.ClickDropButton;
+  AssertNotNull('the one drops the list', FVle.Dropped);
+  AssertEquals('and no dialog', '', FEdited);
+  FVle.EndEdit(False);
+  FVle.ClickValue(0);
+  FVle.InlineEditor.Text := 'typed';
+  FVle.ClickButton(0);
+  AssertEquals('the other runs the dialog', 'vekEnum=typed;', FEdited);
+  CheckNothingIsOpen('typed list');
+  { With its list open: that closes, the text is written, the dialog opens. }
+  FEdited := '';
+  FDone := 0;
+  FVle.ClickValue(0);
+  FVle.InlineEditor.Text := 'again';
+  FVle.ClickDropButton;
+  FVle.ClickButton(0);
+  AssertEquals('with the list open', 'vekEnum=again;', FEdited);
+  AssertEquals('one edit done', 1, FDone);
+  CheckNothingIsOpen('typed list open');
+end;
+
+{ Ctrl+Enter on the selected row, as on a dialog row; Enter and F2 edit it as before. }
+procedure TValueListRowDialogShownTest.TestCtrlEnterOpensIt;
+var
+  k: TTyValueEditorKind;
+  i: Integer;
+begin
+  for k := Low(k) to High(k) do
+    if k in CPlainKinds then
+    begin
+      i := FVle.RowCount;
+      AddKind(k);
+      FVle.ItemIndex := i;
+      FEdited := '';
+      FVle.Press(VK_RETURN, [ssCtrl]);
+      AssertEquals('the dialog', FVle.Strings[i] + ';', FEdited);
+      CheckNothingIsOpen(FVle.Keys[i]);
+      FEdited := '';
+      FVle.Press(VK_RETURN);
+      AssertEquals('Enter edits it', i, FVle.EditingRow);
+      AssertEquals('with its list', k in [vekBoolean, vekEnum, vekColor], FVle.Dropped <> nil);
+      FVle.EndEdit(False);
+      FVle.Press(VK_F2);
+      AssertEquals('and so does F2', i, FVle.EditingRow);
+      FVle.EndEdit(False);
+      AssertEquals('without the dialog', '', FEdited);
+    end;
+  AddKind(vekText, False);
+  FVle.ItemIndex := FVle.RowCount - 1;
+  FVle.Press(VK_RETURN, [ssCtrl]);
+  AssertEquals('no dialog on a row without one', '', FEdited);
+end;
+
+procedure TValueListRowDialogTest.TestCtrlEnterWhileTyping;
+var
+  r: TTyValueRow;
+begin
+  r := AddKind(vekText);
+  FVle.ClickValue(0);
+  FVle.InlineEditor.Text := 'typed';
+  FVle.KeyInEditor(FVle.InlineEditor, VK_RETURN, [ssCtrl]);
+  AssertEquals('in the text', 'vekText=typed;', FEdited);
+  AssertEquals('one edit done', 1, FDone);
+
+  r.EditMask := 'aaa';
+  r.Value := 'abc';
+  FEdited := '';
+  FVle.ClickValue(0);
+  FVle.KeyInEditor(FVle.MaskEditor, VK_RETURN, [ssCtrl]);
+  AssertEquals('in a mask', 'vekText=abc;', FEdited);
+
+  { In the name of the row it ends the edit, as Enter does: the dialog is the value's. }
+  FEdited := '';
+  FVle.KeyOptions := [keyEdit];
+  FVle.BeginKeyEdit(0);
+  FVle.KeyInEditor(FVle.InlineEditor, VK_RETURN, [ssCtrl]);
+  AssertEquals('not in the name', '', FEdited);
+  CheckNothingIsOpen('name');
+end;
+
+procedure TValueListRowDialogShownTest.TestCtrlEnterInAList;
+begin
+  AddKind(vekEnum);
+  FVle.ClickValue(0);
+  FVle.CtrlEnterInTheList;
+  AssertEquals('with a list open', 'vekEnum=1;', FEdited);
+  CheckNothingIsOpen('list');
+
+  FEdited := '';
+  AddKind(vekColor);
+  FVle.ClickValue(1);
+  FVle.CtrlEnterInTheList;
+  AssertEquals('with the colours open', 'vekColor=clRed;', FEdited);
+  CheckNothingIsOpen('colours');
+
+  FEdited := '';
+  AddKind(vekEnum, False);
+  FVle.ClickValue(2);
+  FVle.CtrlEnterInTheList;
+  AssertEquals('a row without a dialog', '', FEdited);
+  AssertNotNull('keeps its list', FVle.Dropped);
+end;
+
+{ The button of a row that cannot be edited is there, as a dialog row's is, and does nothing. }
+procedure TValueListRowDialogTest.TestReadOnlyAsADialogRow;
+var
+  own, r: TTyValueRow;
+  i: Integer;
+begin
+  own := AddKind(vekDialog, False);
+  r := AddKind(vekEnum);
+  AddKind(vekReadOnly);
+  for i := 0 to 2 do
+    AssertTrue('button on row ' + IntToStr(i), InkIn(FVle.ButtonRect(i)) > 0);
+  own.ReadOnly := True;
+  r.ReadOnly := True;
+  for i := 0 to 2 do
+  begin
+    AssertTrue('still there on row ' + IntToStr(i), InkIn(FVle.ButtonRect(i)) > 0);
+    FVle.ClickButton(i);
+    FVle.Press(VK_RETURN, [ssCtrl]);
+    FVle.InvokeRowDialog(i);
+    AssertEquals('a read-only row: no dialog', '', FEdited);
+    CheckNothingIsOpen('read-only row');
+  end;
+  own.ReadOnly := False;
+  r.ReadOnly := False;
+  FVle.ReadOnly := True;
+  for i := 0 to 2 do
+  begin
+    FVle.ClickButton(i);
+    FVle.Press(VK_RETURN, [ssCtrl]);
+    FVle.InvokeRowDialog(i);
+    AssertEquals('a read-only list: no dialog', '', FEdited);
+    CheckNothingIsOpen('read-only list');
+  end;
+end;
+
+procedure TValueListRowDialogTest.TestAHeadingHasNone;
+var
+  r: TTyValueRow;
+begin
+  r := AddKind(vekText);
+  r.Heading := True;
+  AssertTrue('no button', IsRectEmpty(FVle.ButtonRect(0)));
+  FVle.ItemIndex := 0;
+  FVle.Press(VK_RETURN, [ssCtrl]);
+  FVle.InvokeRowDialog(0);
+  AssertEquals('no dialog', '', FEdited);
+end;
+
+procedure TValueListRowDialogTest.TestAFontRowKeepsItsOwnDialog;
+begin
+  AddKind(vekFont);
+  FVle.ClickButton(0);
+  AssertEquals('the font dialog', 1, FVle.FontDialogs);
+  AssertEquals('and no other', '', FEdited);
+end;
+
+{ A host that reads its rows again after every write: the row that was clicked is gone, and the
+  one in its place gets the dialog -- the one with its path, not the one at its old position or
+  at its old address. }
+procedure TValueListRowDialogCase.RebuildInChanged(Sender: TObject; ARow: TTyValueRow);
+var
+  v: string;
+begin
+  v := ARow.Value;
+  FVle.OnValueChanged := nil;
+  FVle.BeginUpdate;
+  try
+    FVle.Clear;
+    FVle.AddRow('New', 'n').HasDialog := True;
+    FVle.AddRow('Last', 'l').HasDialog := True;
+    FVle.AddRow('Name', v).HasDialog := True;
+  finally
+    FVle.EndUpdate;
+  end;
+end;
+
+procedure TValueListRowDialogCase.InsertInChanged(Sender: TObject; ARow: TTyValueRow);
+begin
+  FVle.OnValueChanged := nil;
+  FVle.InsertRowAt(1, 'New', 'n').HasDialog := True;
+end;
+
+{ The clicked row's name comes back one place further down ... }
+procedure TValueListRowDialogCase.RebuildAroundInChanged(Sender: TObject; ARow: TTyValueRow);
+begin
+  FVle.OnValueChanged := nil;
+  FVle.Clear;
+  FVle.AddRow('Count', '2');
+  FVle.AddRow('Font', 'f2').HasDialog := True;
+  FVle.AddRow('New', 'n').HasDialog := True;
+  FVle.AddRow('Menu', 'm2').HasDialog := True;
+end;
+
+{ ... or not at all. }
+procedure TValueListRowDialogCase.RebuildWithoutInChanged(Sender: TObject; ARow: TTyValueRow);
+begin
+  FVle.OnValueChanged := nil;
+  FVle.Clear;
+  FVle.AddRow('Count', '2');
+  FVle.AddRow('Font', 'f2').HasDialog := True;
+  FVle.AddRow('Other', 'o').HasDialog := True;
+end;
+
+{ A click on the '…' of one row ends the edit that is open in another, and what that writes can
+  move the rows, or build them again. The dialog is that of the row that was clicked, wherever it
+  is by then; it was that of whatever row had come to its place. For the button of every kind. }
+procedure TValueListRowDialogCase.CheckTheClickedRowsDialogRuns;
+var
+  own: Boolean;
+
+  procedure Add(const AKey, AValue: string);
+  begin
+    with FVle.AddRow(AKey, AValue) do
+      if own then EditorKind := vekDialog else HasDialog := True;
+  end;
+
+  procedure ClickMenuWhileCountIsTyped(AHandler: TTyValueEditEvent);
+  begin
+    FVle.Clear;
+    FVle.AddRow('Count', '1');
+    Add('Font', 'f');
+    Add('Menu', 'm');
+    FVle.OnValueChanged := AHandler;
+    FVle.ClickValue(0);
+    FVle.InlineEditor.Text := '2';
+    FEdited := '';
+    FVle.ClickButton(2);
+    CheckNothingIsOpen('after the dialog');
+  end;
+
+begin
+  for own := False to True do
+  begin
+    ClickMenuWhileCountIsTyped(@InsertInChanged);
+    AssertEquals('setup: moved', 'New', FVle.Keys[1]);
+    AssertEquals('a row was inserted above', 'Menu=m;', FEdited);
+    AssertEquals('it is the selected one', 'Menu', FVle.SelectedRow.Key);
+
+    ClickMenuWhileCountIsTyped(@RebuildAroundInChanged);
+    AssertEquals('the rows were built again', 'Menu=m2;', FEdited);
+
+    ClickMenuWhileCountIsTyped(@RebuildWithoutInChanged);
+    AssertEquals('setup: built without it', 'Other', FVle.Keys[2]);
+    AssertEquals('the row is gone', '', FEdited);
+
+    FVle.Clear;
+    FVle.Sorted := True;
+    FVle.KeyOptions := [keyEdit];
+    Add('a', '1');
+    Add('b', '2');
+    Add('c', '3');
+    FVle.BeginKeyEdit(0);
+    FVle.InlineEditor.Text := 'z';
+    FEdited := '';
+    FVle.ClickButton(1);
+    AssertEquals('setup: sorted by the new name', 'b', FVle.Keys[0]);
+    AssertEquals('a name was typed and the list sorted', 'b=2;', FEdited);
+    AssertEquals('it is the selected one', 'b', FVle.SelectedRow.Key);
+    FVle.Sorted := False;
+    FVle.KeyOptions := [];
+  end;
+end;
+
+procedure TValueListRowDialogTest.TestAClickOnItInARowThatMoves;
+begin
+  CheckTheClickedRowsDialogRuns;
+end;
+
+{ The same when the edit ends because the click takes the focus. }
+procedure TValueListRowDialogShownTest.TestAClickOnItWhenTheFocusLeavesAnotherEditor;
+begin
+  CheckTheClickedRowsDialogRuns;
+end;
+
+procedure TValueListRowDialogCase.InsertOnceMenuIsSelected(Sender: TObject);
+begin
+  if (FVle.SelectedRow = nil) or (FVle.SelectedRow.Key <> 'Menu') then Exit;
+  FVle.OnChange := nil;
+  FVle.InsertRowAt(0, 'First', 'x').HasDialog := True;
+end;
+
+{ The focus leaves the editor before the click selects, so the click selects the row that has come
+  to the place. The clicked one is selected in its stead -- and OnChange, which says so, may move
+  the rows too. Several selected rows stay selected. }
+procedure TValueListRowDialogShownTest.TestTheMovedRowIsSelected;
+
+  procedure Rows;
+  begin
+    FVle.Clear;
+    FVle.AddRow('Count', '1');
+    FVle.AddRow('Font', 'f').HasDialog := True;
+    FVle.AddRow('Menu', 'm').HasDialog := True;
+    FVle.OnValueChanged := @InsertInChanged;
+    FEdited := '';
+  end;
+
+begin
+  Rows;
+  FVle.OnChange := @InsertOnceMenuIsSelected;
+  FVle.BeginEdit(0);
+  FVle.InlineEditor.Text := '2';
+  FVle.ClickButton(2);
+  AssertEquals('setup: moved twice', 'First,Count,New,Font,Menu', FVle.Items.CommaText);
+  AssertEquals('its dialog', 'Menu=m;', FEdited);
+  AssertEquals('and it is selected', 'Menu', FVle.SelectedRow.Key);
+
+  Rows;
+  FVle.MultiSelect := True;
+  FVle.ExtendedSelect := False;
+  FVle.Selected[0] := True;
+  FVle.BeginEdit(0);
+  FVle.InlineEditor.Text := '2';
+  FVle.ClickButton(2);
+  AssertEquals('its dialog again', 'Menu=m;', FEdited);
+  AssertTrue('a row selected before stays so', FVle.Selected[0]);
+end;
+
+procedure TValueListRowDialogTest.TestTheRowBuiltAgainByTheCommit;
+begin
+  FVle.AddRow('Name', 'first').HasDialog := True;
+  FVle.AddRow('Last', 'l').HasDialog := True;
+  FVle.OnValueChanged := @RebuildInChanged;
+  FVle.ClickValue(0);
+  FVle.InlineEditor.Text := 'typed';
+  FVle.ClickButton(0);
+  AssertEquals('setup: the rows are the new ones', 3, FVle.RowCount);
+  AssertEquals('the dialog of the row of that name', 'Name=typed;', FEdited);
+end;
+
+procedure TValueListRowDialogCase.RemoveInChanged(Sender: TObject; ARow: TTyValueRow);
+begin
+  FVle.OnValueChanged := nil;
+  FVle.Clear;
+  FVle.AddRow('Other', 'o').HasDialog := True;
+end;
+
+procedure TValueListRowDialogTest.TestTheRowRemovedByTheCommit;
+begin
+  FVle.AddRow('Name', 'first').HasDialog := True;
+  FVle.OnValueChanged := @RemoveInChanged;
+  FVle.ClickValue(0);
+  FVle.InlineEditor.Text := 'typed';
+  FVle.ClickButton(0);
+  AssertEquals('setup: another row is there', 'Other', FVle.Keys[0]);
+  AssertEquals('no dialog: the row it was for is gone', '', FEdited);
+  AssertEquals('the edit is done all the same', 1, FDone);
+end;
+
+procedure TValueListRowDialogCase.LockRowInChanged(Sender: TObject; ARow: TTyValueRow);
+begin
+  ARow.ReadOnly := True;
+end;
+
+procedure TValueListRowDialogCase.LockListInChanged(Sender: TObject; ARow: TTyValueRow);
+begin
+  FVle.ReadOnly := True;
+end;
+
+procedure TValueListRowDialogTest.TestTheRowMadeReadOnlyByTheCommit;
+var
+  r: TTyValueRow;
+begin
+  r := FVle.AddRow('Name', 'first');
+  r.HasDialog := True;
+  FVle.OnValueChanged := @LockRowInChanged;
+  FVle.ClickValue(0);
+  FVle.InlineEditor.Text := 'typed';
+  FVle.ClickButton(0);
+  AssertEquals('setup: written', 'typed', r.Value);
+  AssertEquals('no dialog on a read-only row', '', FEdited);
+
+  r.ReadOnly := False;
+  FVle.OnValueChanged := @LockListInChanged;
+  FVle.ClickValue(0);
+  FVle.InlineEditor.Text := 'again';
+  FVle.ClickButton(0);
+  AssertEquals('setup: written again', 'again', r.Value);
+  AssertEquals('nor in a read-only list', '', FEdited);
+end;
+
+{ The '…' is inside the rect a click is tested against, and nowhere else at the end of the row --
+  at rest, and beside an open editor -- and a value too long for the cell leaves it as it is. }
+procedure TValueListRowDialogTest.TestPaintedWhereItIsClicked;
+var
+  ppi, x, y, differ: Integer;
+  r: TRect;
+  k: TTyValueEditorKind;
+  rest, editing, long: TBGRABitmap;
+begin
+  for ppi in [96, 144] do
+    for k in [vekText, vekEnum] do
+    begin
+      FVle.Clear;
+      FVle.Font.PixelsPerInch := ppi;
+      AddKind(k).TextEditable := True;   // an enum row typed as text: no list drops
+      AddKind(k, False);
+      r := FVle.ButtonRect(0);
+      rest := nil;
+      editing := nil;
+      long := nil;
+      try
+        rest := Shot;
+        AssertTrue('painted in its rect', InkIn(rest, r) > 3);
+        AssertEquals('and not before it', 0, InkIn(rest, Rect(r.Left - 40, r.Top, r.Left, r.Bottom)));
+        AssertEquals('a row without a dialog has none', 0,
+          InkIn(rest, Rect(r.Left, FVle.ItemRect(1).Top, r.Right, FVle.ItemRect(1).Bottom)));
+        FVle.BeginEdit(0);
+        AssertEquals('setup: being edited', 0, FVle.EditingRow);
+        editing := Shot;
+        FVle.EndEdit(False);
+        FVle.Row(0).Value := StringOfChar('W', 200);
+        long := Shot;
+        AssertTrue('setup: the long value is drawn', InkIn(long, Rect(r.Left - 40, r.Top, r.Left, r.Bottom)) > 3);
+        differ := 0;
+        for y := r.Top to r.Bottom - 1 do
+          for x := r.Left to r.Right - 1 do
+          begin
+            AssertTrue('the same beside the open editor',
+              rest.GetPixel(x, y) = editing.GetPixel(x, y));
+            if rest.GetPixel(x, y) <> long.GetPixel(x, y) then Inc(differ);
+          end;
+        AssertEquals('no pixel of the button is changed by a long value', 0, differ);
+      finally
+        long.Free;
+        editing.Free;
+        rest.Free;
+      end;
+    end;
+end;
+
+{ The control keeps its columns from left to right on a right-to-left form (RtlRowLayout), the
+  button with them: painted and clicked in one place there too. }
+procedure TValueListRowDialogShownTest.TestRightToLeft;
+var
+  r: TRect;
+begin
+  AddKind(vekEnum);
+  r := FVle.ButtonRect(0);
+  FForm.BiDiMode := bdRightToLeft;
+  AssertTrue('setup: right to left', FVle.IsRightToLeft);
+  AssertTrue('the same place', EqualRect(r, FVle.ButtonRect(0)));
+  AssertTrue('painted there', InkIn(r) > 3);
+  FVle.ClickButton(0);
+  AssertEquals('and clicked there', 'vekEnum=1;', FEdited);
+  FVle.ClickValue(0);
+  AssertEquals('the editor beside it', r.Left, FVle.InlineEditor.BoundsRect.Right);
+end;
+
+{ Set at design time by key, as the other settings of a row's editor. }
+procedure TValueListRowDialogTest.TestItemPropsCarryIt;
+var
+  ip, twin: TTyValueItemProp;
+  src, back: TTyValueListEditor;
+  ms: TMemoryStream;
+  txt: TStringStream;
+begin
+  ip := FVle.ItemProps.Add;
+  ip.KeyName := 'Shortcut';
+  AssertFalse('off by default', ip.HasDialog);
+  FVle.AddRow('Shortcut', 'F5');
+  AssertFalse('and on the row', FVle.Row(0).HasDialog);
+  ip.HasDialog := True;
+  AssertTrue('the row follows the item', FVle.Row(0).HasDialog);
+  twin := FVle.ItemProps.Add;
+  twin.Assign(ip);
+  AssertTrue('copied with the item', twin.HasDialog);
+
+  src := TTyValueListEditor.Create(nil);
+  back := TTyValueListEditor.Create(nil);
+  ms := TMemoryStream.Create;
+  txt := TStringStream.Create('');
+  try
+    src.ItemProps.Add.KeyName := 'Shortcut';
+    ms.WriteComponent(src);
+    ms.Position := 0;
+    ObjectBinaryToText(ms, txt);
+    AssertEquals('not written when it is off', 0, Pos('HasDialog', txt.DataString));
+    src.ItemProps[0].HasDialog := True;
+    ms.Clear;
+    ms.WriteComponent(src);
+    ms.Position := 0;
+    txt.Size := 0;
+    ObjectBinaryToText(ms, txt);
+    AssertTrue('written when it is on', Pos('HasDialog = True', txt.DataString) > 0);
+    { A form file's text: see TestItemPropsAreStreamed. }
+    txt.Free;
+    txt := TStringStream.Create('object Vle: TTyValueListEditor' + LineEnding +
+      '  Items.Strings = (' + LineEnding + '    ''Shortcut=F5''' + LineEnding + '  )' + LineEnding +
+      '  ItemProps = <' + LineEnding + '    item' + LineEnding +
+      '      KeyName = ''Shortcut''' + LineEnding + '      HasDialog = True' + LineEnding +
+      '    end>' + LineEnding + 'end' + LineEnding);
+    ms.Clear;
+    ObjectTextToBinary(txt, ms);
+    ms.Position := 0;
+    ms.ReadComponent(back);
+    AssertTrue('read back, on the row', back.Row(0).HasDialog);
+  finally
+    txt.Free;
+    ms.Free;
+    back.Free;
+    src.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TValueListVclTest);
+  RegisterTest(TValueListRowDialogTest);
+  RegisterTest(TValueListRowDialogShownTest);
 end.

@@ -19,7 +19,8 @@ TTyValueListEditor 是**属性检查器级的名/值两列编辑器**:左列是*
 
 - **`vekFont`/`vekDialog` 的内联文本默认是只读的**:值由对话框决定,文本只供查看/复制,编辑一律走"…"(避免手输脏值,也让复合 Font 行与子行不脱节)。`vekDialog` 行设了 `TextEditable` 才能直接输入;`vekFont` 行始终只读。
 - **文本、数字行**(`vekText` / `vekInteger` / `vekFloat`)可以逐行设 `EditMask`(掩码语言同 [TTyMaskEdit](maskedit.md))和 `MaxLength`(最多几个字符,0 = 不限)。有掩码的行用掩码编辑框输入:必填位没填满时 Enter 不关编辑框,失焦或滚动关掉时不写入;打开后一个字没动就离开,不会把掩码的占位符(`___`)写进值里。
-- 用 `InvokeRowDialog(flat)` 可编程触发 `vekFont`/`vekDialog` 行的对话框(即"…"按钮所做的)。
+- **既有编辑方式、又有对话框的行**:给行设 `HasDialog := True`,任何一种 `EditorKind` 的行,值单元末尾都多一个"…"。比如快捷键属性:`vekEnum` 照常点开下拉列表选,点"…"则触发 `OnEditRow`,和 `vekDialog` 行一样,由应用弹自己的对话框。就地编辑时编辑框让出"…"的位置,两边都能点;正在输入的内容先写进行里,再触发 `OnEditRow`。`vekFont` / `vekDialog` 行本来就有"…",设不设都一样,不会出现两个。只读的行(`ReadOnly`、`vekReadOnly`)和只读的列表,"…"照画但点了没有反应,和 `vekDialog` 行一致。
+- 用 `InvokeRowDialog(flat)` 可编程触发 `vekFont`、`vekDialog` 和 `HasDialog` 行的对话框(即"…"按钮所做的)。
 - **要做对象检查器、而对象不在本进程里**(或者不是 Pascal 对象):行按描述来建,改动经 `OnValueChanging` 交出去,完整做法见 §8。
 - **`vekDialog` 就是"用户侧自定义"入口**:一个 `OnEditRow` 事件覆盖全部 `vekDialog` 行,在处理器里按 `ARow.Key`(或行对象)分派到各自的动作——弹只读的关于框、选路径、跳消息框皆可。
 
@@ -83,7 +84,7 @@ uses tyControls.ValueListEditor;
 | `SetExpanded(ARow, bool)` | 展开/收起。 |
 | `UpdateRows` | 直接 `AddChild` 加了子行后调用,刷新可见列表。 |
 | `SetRowValue(ARow, AText)` | 按行对象改值(触发 `OnValueChanged`,并**向上更新复合父行**——见 §6)。 |
-| `InvokeRowDialog(flat)` | 编程触发 `vekFont`/`vekDialog` 行的对话框(等同点"…")。 |
+| `InvokeRowDialog(flat)` | 编程触发 `vekFont`、`vekDialog`、`HasDialog` 行的对话框(等同点"…")。 |
 | `KeyColumnWidth` | 键列宽 / 分隔线位置(逻辑 px,默认 110,可拖)。 |
 | `DisplayOptions` | 默认空集合。加入 `doColumnTitles` 后，顶部显示固定的两列标题。标题随列宽和横向滚动对齐，纵向滚动时保持在顶部。标题不属于数据行。 |
 | `TitleCaptions` | 标题文本，前两项依次对应键列和值列。缺少的项使用当前语言的「键」和「值」。可在对象检查器中编辑，现有窗体仍默认隐藏标题。标题样式使用 `TyGridHeader`。 |
@@ -99,7 +100,7 @@ uses tyControls.ValueListEditor;
 | `FilterText` | 只显示键里含这段文字的行(不分大小写,`''` 表示全部显示),见 §8.5。public,不发布。 |
 | `OnFilterRow(Sender, ARow, AFilter, var AMatch)` | `FilterText` 判断每一行时问:`AFilter` 是去掉首尾空格、转成小写的过滤文字,`AMatch` 进来时是控件自己的判断(`Key` 或 `DisplayKey` 里含这段文字;标题行自己不算命中),可以往任意一边改。 |
 | `Strings: TStrings` | **(VCL / LCL 同名)根行的 `键=值` 文本**,运行时可读可写:`Strings[i]` 就是第 i 根行,`Objects[i]` 是它的 `Data`;`Strings.Text := ...`、`Assign`、`LoadFromFile`、`SaveToFile`、`Add`、`Insert`、`Delete`、`Values[]` 都直接作用在行上。没有 `=` 的一行是只有键、没有值的行,写回去时仍然没有 `=`,所以一段文本读进来再读出去逐字节不变。这是把列表当数据整体读写的入口:写入只换行、加行,不触发 `OnValueChanging` / `OnValueChanged` / `OnKeyChanged`(和 `AddRow`、窗体文件一样)。不发布:设计期的行在 `Items` 里。 |
-| `ItemProps: TTyValueItemProps` | **按键名配置行怎么编辑,设计期可设**(VCL 的 `ItemProps` 只能运行时设)。每一项有 `KeyName`(不分大小写)、`EditorKind`、`PickList`(即 `EnumValues`)、`EditMask`、`MaxLength`、`ReadOnly`、`TextEditable`。读窗体、`AddRow` / `InsertRow`、改键名、经 `Strings` 写入,以及这一项本身改了的时候,把值复制到键名相同的根行上。行才是编辑时读的东西:之后用代码改行的字段照样生效;改名改成没有对应项的键,行保留原来的设置。没有项时不写进窗体文件。`ItemProps.Find(键名)` 按键名找项。 |
+| `ItemProps: TTyValueItemProps` | **按键名配置行怎么编辑,设计期可设**(VCL 的 `ItemProps` 只能运行时设)。每一项有 `KeyName`(不分大小写)、`EditorKind`、`PickList`(即 `EnumValues`)、`EditMask`、`MaxLength`、`ReadOnly`、`TextEditable`、`HasDialog`。读窗体、`AddRow` / `InsertRow`、改键名、经 `Strings` 写入,以及这一项本身改了的时候,把值复制到键名相同的根行上。行才是编辑时读的东西:之后用代码改行的字段照样生效;改名改成没有对应项的键,行保留原来的设置。没有项时不写进窗体文件。`ItemProps.Find(键名)` 按键名找项。 |
 | `OnGetPickList(Sender, KeyName, Values)` | **(VCL / LCL 同名同签名,类型 `TTyGetPickListEvent`)** 枚举行(`vekEnum`)的列表每次弹出前问:`KeyName` 是这一行的 `Key`,`Values` 里已经放好该行的 `EnumValues`,可以补充、修改或整个换掉。键名重复时(比如不同父行下的同名子行)要知道是哪一行，读 `EditedRow`(事件里它就是弹出列表的那一行;代码 `BeginEdit` 打开的行不一定是选中的行，所以别读 `SelectedRow`)。选项要现查(数据库、文件)的行,`EnumValues` 留空、在这里填就行。和 LCL 一样只问枚举行;VCL 还会把普通文本行变成下拉,这里不会。 |
 | `OnGetRowColors(Sender, ARow, AColors)` | 颜色行的下拉列表弹出前问:`AColors` 里已经放好控件自带的 16 种基本颜色(名字在 `AColors[i]`,颜色在 `Objects[i]`),可以增删,也可以整个换掉,见 §8.7。处理程序返回之后,行里现在的颜色如果不在列表里会补上,最后加「更多…」。 |
 | `BeginUpdate` / `EndUpdate` | 成批建行:两者之间 `AddRow`、`InsertRowAt`、`UpdateRows`、`SetExpanded`、`RestoreExpanded` 都不重建显示列表,到最后一个 `EndUpdate` 才重建一次。可以嵌套。删行(`Clear`、`DeleteRow`、改 `RowCount`)仍然立刻重建,显示列表里不会留着已经释放的行。 |
@@ -108,13 +109,13 @@ uses tyControls.ValueListEditor;
 | `DisplayRow(i)` / `DisplayIndexOf(ARow)` / `SelectedRow` / `EditedRow` | 显示位置和行对象互相换算:`ItemIndex`、`EditingRow`、`BeginEdit` 用的都是显示位置。没有显示位置的行(在收起的行里、`Hidden`、被过滤掉)得到 `-1`。`SelectedRow` 是当前选中的行,`EditedRow` 是正在编辑的行(即 `DisplayRow(EditingRow)`,没在编辑时是 `nil`)。 |
 | `SaveExpanded(APaths)` / `RestoreExpanded(APaths)` | 按路径记住哪些行展开着,重建行之后恢复,见 §8.4。 |
 
-**`TTyValueRow`**:`Key`、`DisplayKey`、`Value`、`DisplayValue`、`EditorKind`、`EnumValues`、`ReadOnly`、`EditMask`、`MaxLength`、`TextEditable`(见 §1)、`Bold`、`TextColor`、`ImageIndex`、`Expanded`、`Data`、`Heading`(标题行:键横跨整行、粗体、`TyValueListEditorGroup` 底色,没有分隔线和值,不能编辑,Enter 展开/收起)、`Hidden`(连同子行一起不显示,改完调 `UpdateRows`);`AddChild(k,v)` / `ChildCount` / `Child[i]` / `Parent` / `HasChildren` / `EffectiveKey` / `EffectiveValue`。
+**`TTyValueRow`**:`Key`、`DisplayKey`、`Value`、`DisplayValue`、`EditorKind`、`EnumValues`、`ReadOnly`、`EditMask`、`MaxLength`、`TextEditable`、`HasDialog`(见 §1)、`Bold`、`TextColor`、`ImageIndex`、`Expanded`、`Data`、`Heading`(标题行:键横跨整行、粗体、`TyValueListEditorGroup` 底色,没有分隔线和值,不能编辑,Enter 展开/收起)、`Hidden`(连同子行一起不显示,改完调 `UpdateRows`);`AddChild(k,v)` / `ChildCount` / `Child[i]` / `Parent` / `HasChildren` / `EffectiveKey` / `EffectiveValue`。
 
 ---
 
 ## 4. 交互
 
-- **点值列** → 按该行 `EditorKind` 编辑:文本(可选中/复制,数字类型限数字)/ 布尔·枚举·颜色下拉 / 字体·自定义**点行尾画着的"…"** 直接弹对话框,点值列别处先进入只读文本(尾部同样有"…"),选中行按 **Ctrl+Enter** 也弹对话框;**点键列** → 选中该行(开了 `keyEdit` 则**同时进入改名**)。选中行按 **F2 / Enter** 也进入编辑。
+- **点值列** → 按该行 `EditorKind` 编辑:文本(可选中/复制,数字类型限数字)/ 布尔·枚举·颜色下拉 / 字体·自定义**点行尾画着的"…"** 直接弹对话框,点值列别处先进入只读文本(尾部同样有"…"),选中行按 **Ctrl+Enter** 也弹对话框;设了 `HasDialog` 的行,点"…"或按 **Ctrl+Enter**(选中时、编辑框里、下拉列表开着时都行)弹对话框,点值列别处、按 F2 / Enter 照它的 `EditorKind` 编辑;**点键列** → 选中该行(开了 `keyEdit` 则**同时进入改名**)。选中行按 **F2 / Enter** 也进入编辑。
 - **`KeyOptions` 开出来的手势**(默认全关,见 §7):**点键列 / Shift+F2** 改键名(`keyEdit`)、**Insert** 在当前位置插空行(`keyAdd`)、**Ctrl+Delete** 删当前根行(`keyDelete`)。
 - **点键列前的 chevron** → 展开/收起子行;选中行按 **Alt+→ / Alt+←** 也一样(和 Lazarus 的对象查看器一致)。**层级无上限**(如 `Font → Style → Bold`)。
 - **拖分隔条**(光标变 ↔)→ 调整键/值列宽。
@@ -291,7 +292,7 @@ end;
 
 不用给每行另外记「它是哪个属性」:`VLE.RowPath(Row)` 就是 `Font.Size` 这样的路径,标题行不算在里面,正好拿去问远端。想挂自己的记录也行,`Row.Data` 是留给你的指针。
 
-其他类型照这个思路配:组件引用用 `vekEnum`,把候选名字放进 `EnumValues`;字符串列表、集合项这类要弹窗的用 `vekDialog`,在 `OnEditRow` 里弹你自己的对话框(库里有 `TyTextQuery`);只读的设 `ReadOnly`。
+其他类型照这个思路配:组件引用用 `vekEnum`,把候选名字放进 `EnumValues`;字符串列表、集合项这类要弹窗的用 `vekDialog`,在 `OnEditRow` 里弹你自己的对话框(库里有 `TyTextQuery`);既能从列表里选、又有对话框的(快捷键),用 `vekEnum` 加 `HasDialog`;只读的设 `ReadOnly`。
 
 ### 8.3 写回:`OnValueChanging`
 

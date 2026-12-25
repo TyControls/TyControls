@@ -15,7 +15,8 @@ type
       vekColor             a swatch pick list whose last row opens the colour dialog;
       vekFont              read-only inline text plus a '…' that opens the font dialog;
       vekDialog            read-only inline text plus a '…' that fires OnEditRow;
-      vekReadOnly          not editable (the same as TTyValueRow.ReadOnly). }
+      vekReadOnly          not editable (the same as TTyValueRow.ReadOnly).
+    TTyValueRow.HasDialog puts the '…' of a vekDialog row on a row of any other kind as well. }
   TTyValueEditorKind = (vekText, vekInteger, vekFloat, vekBoolean, vekEnum, vekColor, vekFont,
     vekDialog, vekReadOnly);
 
@@ -60,6 +61,12 @@ type
       typed beside its '…'. False (the default): the value is only picked, or only set by the
       dialog. }
     TextEditable: Boolean;
+    { #708: the row has a '…' at the end of its value cell in addition to what EditorKind edits
+      it with -- a property with a list of values and a dialog as well. A click on it, or
+      Ctrl+Enter, fires the editor's OnEditRow as on a vekDialog row, and text being typed is
+      written first; the rest of the cell is edited as without it. A font or dialog row has its
+      '…' anyway: nothing changes there. False by default. }
+    HasDialog: Boolean;
     Bold: Boolean;           // draw the value bold
     TextColor: TColor;       // value colour; clDefault => theme
     ImageIndex: Integer;     // value cell image (via the editor's Images); -1 => none
@@ -181,6 +188,7 @@ type
     FMaxLength: Integer;
     FReadOnly: Boolean;
     FTextEditable: Boolean;
+    FHasDialog: Boolean;
     procedure SetKeyName(const AValue: string);
     procedure SetEditorKind(AValue: TTyValueEditorKind);
     procedure SetPickList(AValue: TStrings);
@@ -188,6 +196,7 @@ type
     procedure SetMaxLength(AValue: Integer);
     procedure SetReadOnly(AValue: Boolean);
     procedure SetTextEditable(AValue: Boolean);
+    procedure SetHasDialog(AValue: Boolean);
     procedure PickListChanged(Sender: TObject);
   protected
     function GetDisplayName: string; override;
@@ -207,6 +216,7 @@ type
     property MaxLength: Integer read FMaxLength write SetMaxLength default 0;
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
     property TextEditable: Boolean read FTextEditable write SetTextEditable default False;
+    property HasDialog: Boolean read FHasDialog write SetHasDialog default False;
   end;
 
   TTyValueItemProps = class(TOwnedCollection)
@@ -342,6 +352,11 @@ type
     function ColumnSplit(ALeft, ARight, APPI: Integer): Integer;
     function SplitXDp: Integer;
     function CellRect(AFlat, ACol: Integer): TRect;   // client px; col 0=key,1=value
+    { Where the editor of that cell goes: the cell, short of the '…' that stays beside it. }
+    function EditorRect(AFlat, ACol: Integer): TRect;
+    { The place of the '…' at the end of the value cell ACell. The one definition: it is painted
+      in it (PaintItemContent), clicked in it (DialogButtonRect), and the editor ends at it. }
+    function DialogSlot(const ACell: TRect; APPI: Integer): TRect;
     function FlatAtY(AY: Integer): Integer;           // flat index at client Y (or -1)
     function TriangleHit(AFlat, AX: Integer): Boolean;
     function OverSplit(AX: Integer): Boolean;
@@ -393,6 +408,9 @@ type
     { That row is the one being edited. An event that is asked for a list's items can end the edit
       (#707), and begin another -- in a new row at the same place, too. }
     function IsEditingRow(AId: Int64): Boolean;
+    { #708: the row AId again, after a commit whose handlers may have moved it or built the rows
+      anew -- then it is the one at APath, which was its RowPath. nil when there is none. }
+    function FindRowAgain(AId: Int64; const APath: string): TTyValueRow;
     function ChildByKey(ARow: TTyValueRow; const AKey: string): TTyValueRow;
     function StyleFlags(ARow: TTyValueRow): string;      // 'Bold Italic' from bold/italic children
     function IsStyleComposite(ARow: TTyValueRow): Boolean;
@@ -412,8 +430,14 @@ type
     procedure DropPick(Sender: TObject);
     procedure DropClick(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure DropClosed(Sender: TObject);
+    procedure DropKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure EditorEllipsis(Sender: TObject);
-    procedure EditFontRow(AFlat: Integer);
+    { The row has a '…': its kind's own, or HasDialog's. }
+    function HasDialogButton(ARow: TTyValueRow): Boolean;
+    { ... which stays where it is while the value is edited, beside the editor. A font or dialog
+      row draws it in the editor instead. }
+    function ButtonBesideEditor(ARow: TTyValueRow): Boolean;
+    procedure EditFontRow(ARow: TTyValueRow);
     function FontSummary(AFont: TFont): string;
     procedure SeedFontFromRow(ARow: TTyValueRow; AFont: TFont);
     { Write AFont into ARow's child rows. False as RecomputeComposite. }
@@ -443,8 +467,9 @@ type
       both dropdowns, protected so the guards can read it headlessly -- the popup itself
       needs a real window, which is exactly what a test run does not have. }
     function DropdownHeightFor(ARows: Integer): Integer;
-    { Where the '…' of a font or dialog row (vekFont / vekDialog) at flat index AFlat is painted,
-      in client pixels -- a click there runs the row's dialog; an empty rect for any other row. }
+    { Where the '…' of the row at flat index AFlat is painted, in client pixels -- a click there
+      runs the row's dialog. An empty rect for a row without one: not a font or dialog row
+      (vekFont / vekDialog) and no HasDialog, or a heading. }
     function DialogButtonRect(AFlat: Integer): TRect;
     { Asked before ANY commit changes a row's value: the inline editor (Enter / focus-out), a
       pick from the boolean / enum / colour list, the colour dialog, the font dialog, SetRowValue
@@ -591,7 +616,7 @@ type
       will give; the dialog OnEditRow shows is the application's own to deal with.
       ARestoreFocus: the list itself takes the focus back. }
     procedure EndEdit(ACommit: Boolean; ARestoreFocus: Boolean = False);
-    // Run the dialog editor for a vekFont / vekDialog row (what the inline "…" button triggers).
+    // Run the dialog of a vekFont / vekDialog / HasDialog row (what its "…" button triggers).
     procedure InvokeRowDialog(AFlat: Integer);
     // Set a row's value programmatically (by identity): fires OnValueChanged and propagates to
     // composite ancestors (a Font/Style parent's value re-summarises from its children).
@@ -732,7 +757,7 @@ type
     { A keyUnique rename REFUSED. The row kept its old key; the app decides whether to tell the
       user (LCL pops its own ShowMessage from inside the control; we do not). }
     property OnKeyRejected: TTyKeyRejectedEvent read FOnKeyRejected write FOnKeyRejected;
-    // Fires for a vekDialog row (click its value / '…'): show a custom dialog and set ARow.Value.
+    // Fires for a vekDialog or HasDialog row (click its '…'): show a custom dialog and set ARow.Value.
     property OnEditRow: TTyValueEditEvent read FOnEditRow write FOnEditRow;
     { Only the rows whose key holds this text, ignoring case ('' = every row): a row that
       neither matches, nor has a match below it, nor sits below a match is left out; the rows
@@ -952,6 +977,7 @@ begin
     FMaxLength := src.FMaxLength;
     FReadOnly := src.FReadOnly;
     FTextEditable := src.FTextEditable;
+    FHasDialog := src.FHasDialog;
     Changed(False);
   end
   else
@@ -972,6 +998,7 @@ begin
   ARow.MaxLength := FMaxLength;
   ARow.ReadOnly := FReadOnly;
   ARow.TextEditable := FTextEditable;
+  ARow.HasDialog := FHasDialog;
 end;
 
 procedure TTyValueItemProp.SetKeyName(const AValue: string);
@@ -1024,6 +1051,13 @@ procedure TTyValueItemProp.SetTextEditable(AValue: Boolean);
 begin
   if FTextEditable = AValue then Exit;
   FTextEditable := AValue;
+  Changed(False);
+end;
+
+procedure TTyValueItemProp.SetHasDialog(AValue: Boolean);
+begin
+  if FHasDialog = AValue then Exit;
+  FHasDialog := AValue;
   Changed(False);
 end;
 
@@ -1448,6 +1482,19 @@ begin
     Result := Rect(splitX, rowTop, ContentRightDp, rowTop + sh);
 end;
 
+function TTyCustomValueListEditor.DialogSlot(const ACell: TRect; APPI: Integer): TRect;
+begin
+  { 16 px for the '…' and the 4 px margin the row keeps on its right. }
+  Result := Rect(ACell.Right - MulDiv(20, APPI, 96), ACell.Top, ACell.Right, ACell.Bottom);
+end;
+
+function TTyCustomValueListEditor.EditorRect(AFlat, ACol: Integer): TRect;
+begin
+  Result := CellRect(AFlat, ACol);
+  if (ACol = 1) and ButtonBesideEditor(FFlatRow[AFlat]) then
+    Result.Right := Max(Result.Left, DialogSlot(Result, Font.PixelsPerInch).Left);
+end;
+
 function TTyCustomValueListEditor.FlatAtY(AY: Integer): Integer;
 var sh: Integer;
 begin
@@ -1816,7 +1863,7 @@ begin
   if AValue < 16 then AValue := 16;
   if FKeyColumnWidth = AValue then Exit;
   FKeyColumnWidth := AValue;
-  if FEditFlat >= 0 then FEditor.BoundsRect := CellRect(FEditFlat, FEditCol);
+  RepositionEditor;
   Invalidate;
 end;
 
@@ -2392,6 +2439,12 @@ begin
   end;
 end;
 
+function TTyCustomValueListEditor.FindRowAgain(AId: Int64; const APath: string): TTyValueRow;
+begin
+  Result := RowOfId(AId);
+  if Result = nil then Result := FindRow(APath);
+end;
+
 function TTyCustomValueListEditor.IsEditingRow(AId: Int64): Boolean;
 begin
   Result := (EditedRow <> nil) and (EditedRow.FId = AId);
@@ -2468,7 +2521,7 @@ begin
     FMaskEditor.Controller := Controller;
     FMaskEditor.Mask := r.EditMask;
     FMaskEditor.Text := r.Value;
-    FMaskEditor.BoundsRect := CellRect(AFlat, 1);
+    FMaskEditor.BoundsRect := EditorRect(AFlat, 1);
     FEditOpenText := FMaskEditor.Text;
     FMaskEditor.Visible := True;
     if FMaskEditor.CanSetFocus then FMaskEditor.SetFocus;
@@ -2483,7 +2536,7 @@ begin
   FEditor.Controller := Controller;
   FEditor.Text := r.Value;
   FEditOpenText := FEditor.Text;
-  FEditor.BoundsRect := CellRect(AFlat, 1);
+  FEditor.BoundsRect := EditorRect(AFlat, 1);
   FEditor.Visible := True;
   if FEditor.CanSetFocus then FEditor.SetFocus;
   Invalidate;
@@ -2535,9 +2588,11 @@ begin
   FEnumList := TTyListBox.Create(nil);
   FEnumList.OnChange := @DropPick;      // a real selection change picks + closes
   FEnumList.OnMouseUp := @DropClick;    // ...and so does clicking the ALREADY-selected row
+  FEnumList.OnKeyDown := @DropKeyDown;
   FColorList := TTyColorMorePopupList.Create(nil);   // draws swatches; the "more…" row as text
   FColorList.OnChange := @DropPick;
   FColorList.OnMouseUp := @DropClick;
+  FColorList.OnKeyDown := @DropKeyDown;
 end;
 
 { Match the popup WINDOW's rounded region to the list's themed fill radius, else the square
@@ -2553,14 +2608,21 @@ begin
 end;
 
 function TTyCustomValueListEditor.DialogButtonRect(AFlat: Integer): TRect;
-var cell: TRect;
 begin
   Result := Rect(0, 0, 0, 0);
   if (AFlat < 0) or (AFlat > High(FFlatRow)) then Exit;
-  if FFlatRow[AFlat].Heading or not (FFlatRow[AFlat].EditorKind in [vekFont, vekDialog]) then Exit;
-  { PaintItemContent's: 16 px ending 4 px short of the row's right edge -- and that margin too. }
-  cell := CellRect(AFlat, 1);
-  Result := Rect(cell.Right - Dp(20), cell.Top, cell.Right, cell.Bottom);
+  if FFlatRow[AFlat].Heading or not HasDialogButton(FFlatRow[AFlat]) then Exit;
+  Result := DialogSlot(CellRect(AFlat, 1), Font.PixelsPerInch);
+end;
+
+function TTyCustomValueListEditor.HasDialogButton(ARow: TTyValueRow): Boolean;
+begin
+  Result := ARow.HasDialog or (ARow.EditorKind in [vekFont, vekDialog]);
+end;
+
+function TTyCustomValueListEditor.ButtonBesideEditor(ARow: TTyValueRow): Boolean;
+begin
+  Result := ARow.HasDialog and not (ARow.EditorKind in [vekFont, vekDialog]);
 end;
 
 function TTyCustomValueListEditor.DropdownHeightFor(ARows: Integer): Integer;
@@ -2579,11 +2641,10 @@ end;
 
 { AOptions: the items, one per line ('' for a vekEnum row: GetRowPickList gives them). }
 procedure TTyCustomValueListEditor.BeginDropdown(AFlat: Integer; const AOptions: string);
-var cell: TRect; id: Int64;
+var id: Int64;
 begin
   FEditFlat := AFlat;
   id := FFlatRow[AFlat].FId;
-  cell := CellRect(AFlat, 1);
   { The edit overlay is the field + the popup anchor — read-only, so the value is PICKED. }
   FEditor.NumericMode := vnmNone;
   FEditor.ShowEllipsis := False;
@@ -2592,7 +2653,7 @@ begin
   FEditor.Controller := Controller;
   FEditor.Text := FFlatRow[AFlat].Value;
   FEditOpenText := FEditor.Text;
-  FEditor.BoundsRect := cell;
+  FEditor.BoundsRect := EditorRect(AFlat, 1);
   FEditor.Visible := True;
   FDropBackToText := False;
   EnsureDropPopup;
@@ -2686,7 +2747,7 @@ begin
   FEditor.ReadOnly := True;
   FEditor.Controller := Controller;
   FEditor.Text := FFlatRow[AFlat].Value;
-  FEditor.BoundsRect := cell;
+  FEditor.BoundsRect := EditorRect(AFlat, 1);
   FEditor.Visible := True;
   EnsureDropPopup;
   FDropPopup.SetContent(FColorList);
@@ -2801,6 +2862,16 @@ begin
   if Button = mbLeft then HandleDropCommit;
 end;
 
+{ #708: the list has the keys while it is open; Ctrl+Enter runs the row's dialog from it as from
+  the text of a dialog row. The list closes without a pick. }
+procedure TTyCustomValueListEditor.DropKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key <> VK_RETURN) or (Shift <> [ssCtrl]) then Exit;
+  if (EditedRow = nil) or not HasDialogButton(EditedRow) then Exit;
+  Key := 0;
+  InvokeRowDialog(FEditFlat);
+end;
+
 procedure TTyCustomValueListEditor.DropClosed(Sender: TObject);
 begin
   FDropKind := dkNone;
@@ -2837,7 +2908,7 @@ begin
 end;
 
 procedure TTyCustomValueListEditor.InvokeRowDialog(AFlat: Integer);
-var r: TTyValueRow;
+var r: TTyValueRow; id: Int64; path: string;
 begin
   if (AFlat < 0) or (AFlat > High(FFlatRow)) then Exit;
   r := FFlatRow[AFlat];
@@ -2847,11 +2918,25 @@ begin
     dialog just set — the classic "font dialog changes nothing" bug. }
   FInDialog := True;   // one EditingDone, when the dialog is over
   try
-    if FEditFlat = AFlat then CloseEdit(True);
-    case r.EditorKind of
-      vekFont:   EditFontRow(AFlat);
-      vekDialog: if Assigned(FOnEditRow) then begin FOnEditRow(Self, r); Invalidate; end;
+    if FEditFlat = AFlat then
+    begin
+      id := r.FId;
+      path := RowPath(r);
+      CloseEdit(True);
+      r := FindRowAgain(id, path);
+      if (r <> nil) and (FReadOnly or r.ReadOnly) then r := nil;
     end;
+    if r <> nil then
+      case r.EditorKind of
+        vekFont: EditFontRow(r);
+        vekReadOnly: ;   // read-only, as ReadOnly: its '…' does nothing
+      else
+        if HasDialogButton(r) and Assigned(FOnEditRow) then
+        begin
+          FOnEditRow(Self, r);
+          Invalidate;
+        end;
+      end;
   finally
     FInDialog := False;
   end;
@@ -2978,11 +3063,11 @@ begin
   if flags <> '' then Result := Result + ' ' + flags;
 end;
 
-procedure TTyCustomValueListEditor.EditFontRow(AFlat: Integer);
+procedure TTyCustomValueListEditor.EditFontRow(ARow: TTyValueRow);
 var f: TFont; r: TTyValueRow; txt: string; id: Int64; calls: Cardinal;
 begin
   calls := FEndEditCalls;
-  r := FFlatRow[AFlat];
+  r := ARow;
   id := r.FId;
   f := TFont.Create;
   try
@@ -3097,7 +3182,7 @@ begin
   if FEditFlat > High(FFlatRow) then
     CloseEdit(False)
   else
-    ActiveTextEditor.BoundsRect := CellRect(FEditFlat, FEditCol);
+    ActiveTextEditor.BoundsRect := EditorRect(FEditFlat, FEditCol);
 end;
 
 function TTyCustomValueListEditor.ActiveTextEditor: TTyCustomEdit;
@@ -3112,8 +3197,9 @@ end;
 
 procedure TTyCustomValueListEditor.EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
-  { Ctrl+Enter in the read-only text of a font or dialog row: its '…' (#183). }
-  if (Key = VK_RETURN) and (Shift = [ssCtrl]) and FEditor.ShowEllipsis and (FEditFlat >= 0) then
+  { Ctrl+Enter in the text of a font or dialog row, or of one with HasDialog: its '…' (#183). }
+  if (Key = VK_RETURN) and (Shift = [ssCtrl]) and (EditedRow <> nil) and (FEditCol = 1)
+    and HasDialogButton(EditedRow) then
   begin
     Key := 0;
     InvokeRowDialog(FEditFlat);
@@ -3310,6 +3396,7 @@ var
   expSty, keySty, divSty, valSty, grpSty: TTyStyleSet;
   divider, keyCol, valCol, valDef, triCol: TTyColor;
   keyWeight: Integer;
+  editing: Boolean;
 begin
   if (AIndex < 0) or (AIndex > High(FFlatRow)) then Exit;
   r := FFlatRow[AIndex];
@@ -3399,17 +3486,18 @@ begin
 
   // Value cell (skipped while ITS inline editor is open -- a KEY edit on this row leaves the
   // value cell alone, so the row still reads as the thing being renamed).
-  if (AIndex <> FEditFlat) or (FEditCol <> 1) then
+  editing := (AIndex = FEditFlat) and (FEditCol = 1);
+  valR := Rect(splitX + pad, ARowRect.Top, ARowRect.Right - P.Scale(4), ARowRect.Bottom);
+  // '…' affordance for a row with a dialog (font / custom / HasDialog), at the right edge. An open
+  // editor draws a font or dialog row's itself, and ends short of any other row's.
+  if HasDialogButton(r) and (not editing or ButtonBesideEditor(r)) then
   begin
-    valR := Rect(splitX + pad, ARowRect.Top, ARowRect.Right - P.Scale(4), ARowRect.Bottom);
-    // '…' affordance for the ellipsis-dialog editors (font / custom), at the right edge. (vekColor
-    // uses a dropdown, so it shows a swatch instead of a '…'.)
-    if r.EditorKind in [vekFont, vekDialog] then
-    begin
-      P.DrawText(Rect(valR.Right - P.Scale(16), valR.Top, valR.Right, valR.Bottom), '…',
-        AStyle.FontName, ResolveFontSize(AStyle) + 2, 700, valDef, taCenter, tlCenter, False);
-      valR.Right := valR.Right - P.Scale(18);
-    end;
+    P.DrawText(Rect(DialogSlot(ARowRect, P.PPI).Left, valR.Top, valR.Right, valR.Bottom), '…',
+      AStyle.FontName, ResolveFontSize(AStyle) + 2, 700, valDef, taCenter, tlCenter, False);
+    valR.Right := valR.Right - P.Scale(18);
+  end;
+  if not editing then
+  begin
     { colour swatch for a colour row -- one that HAS a colour. A row with no value (several
       objects that disagree, a value not read yet) is drawn like any other empty value:
       StringToColorDef's fallback would paint it black, which reads as "the colour is black". }
@@ -3447,7 +3535,7 @@ end;
 { ---- mouse / keyboard ---- }
 
 procedure TTyCustomValueListEditor.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var flat: Integer;
+var flat: Integer; onDialog: Boolean; id: Int64; path: string;
 begin
   if (Button = mbLeft) and SplitHit(X, Y) then
   begin
@@ -3460,15 +3548,41 @@ begin
     SetExpanded(FFlatRow[flat], not FFlatRow[flat].Expanded);
     Exit;
   end;
+  { Asked before the row is selected: that scrolls a row that is half out of view, and the '…'
+    away from under the pointer (#708). }
+  onDialog := (Button = mbLeft) and PtInRect(DialogButtonRect(flat), Point(X, Y));
+  { #708: the '…' beside the open editor belongs to that edit, as the one drawn in a dialog
+    row's editor does: the dialog writes what was typed and ends the edit. (Below, the focus
+    would leave the editor first, and end the edit on its own.) }
+  if onDialog and (flat = FEditFlat) and ButtonBesideEditor(FFlatRow[flat]) then
+  begin
+    InvokeRowDialog(flat);
+    Exit;
+  end;
+  if onDialog then
+  begin
+    id := FFlatRow[flat].FId;
+    path := RowPath(FFlatRow[flat]);
+  end;
   inherited MouseDown(Button, Shift, X, Y);   // focus + row selection
   if (Button = mbLeft) and not FReadOnly and (flat >= 0) then
   begin
     { #183: the '…' painted at the end of a font or dialog row runs the dialog at once. It took
       a second click: the first only opened the inline text, with a '…' of its own. }
-    if PtInRect(DialogButtonRect(flat), Point(X, Y)) then
+    if onDialog then
     begin
       if FEditFlat >= 0 then CloseEdit(True);
-      if flat <= High(FFlatRow) then InvokeRowDialog(flat);
+      { The click has ended the edit in another row, if one was open, and that can move the rows
+        or build them again: the dialog is the clicked row's, not that of the row now in its
+        place -- which the click has selected, if the edit ended because the focus left it.
+        Nothing when the row is gone. }
+      flat := DisplayIndexOf(FindRowAgain(id, path));
+      if (flat >= 0) and (flat <> ItemIndex) and not MultiSelect then
+      begin
+        ItemIndex := flat;   // OnChange is the application's: look once more
+        flat := DisplayIndexOf(FindRowAgain(id, path));
+      end;
+      InvokeRowDialog(flat);
     end
     else if X >= SplitXDp then BeginEdit(flat)
     { keyEdit turns the key cell into the second editable column. Off, a click left of the
@@ -3538,11 +3652,11 @@ begin
     Key := 0;
     Exit;
   end;
-  { #183: Ctrl+Enter runs the dialog of a font or dialog row, as in LCL's object inspector
+  { #183: Ctrl+Enter runs the dialog of a row that has one, as in LCL's object inspector
     (objectinspector.pp: Ctrl+Enter -> ToggleRow -> DoCallEdit). }
   if (Key = VK_RETURN) and (Shift = [ssCtrl]) and (ItemIndex >= 0)
     and (ItemIndex <= High(FFlatRow)) and not FReadOnly
-    and (FFlatRow[ItemIndex].EditorKind in [vekFont, vekDialog]) then
+    and HasDialogButton(FFlatRow[ItemIndex]) then
   begin
     Key := 0;
     InvokeRowDialog(ItemIndex);

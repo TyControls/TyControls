@@ -54,11 +54,17 @@ type
     FElsewhere: TComponent;
     FGrid: TPGGrid;
     FAnswer: TFont;
+    FAsked: string;    // "Name=Value;" for every OnEditProperty
     FSetOn: TObject;   // the instance OnSetPropertyText was handed for Size
     procedure SetSizeText(Sender: TObject; AInstance: TPersistent; APropInfo: PPropInfo;
       const AText: string; var AHandled: Boolean);
     procedure AddForeignMenu(Sender: TObject; AInstance: TPersistent; APropInfo: PPropInfo;
       AList: TStrings);
+    { #708: a dialog on two rows that are edited in place as well. }
+    procedure DialogOnMenuAndHint(Sender: TObject; AInstance: TPersistent; APropInfo: PPropInfo;
+      ARow: TTyValueRow);
+    procedure EditProperty(Sender: TObject; ARow: TTyValueRow; AInstance: TPersistent;
+      const APropName: string; var AHandled: Boolean);
     function Lines(const AText: string): string;
   protected
     procedure SetUp; override;
@@ -79,6 +85,8 @@ type
     { #183 }
     procedure TestOnSetPropertyTextIsHandedTheButtonsOwnFont;
     procedure TestTheFontRowReadsTheFontAfterASubRowEdit;
+    { #708 }
+    procedure TestARowOfAnyKindCanHaveADialogToo;
   end;
 
 implementation
@@ -386,6 +394,46 @@ end;
 function TPropertyGridButtonTest.Lines(const AText: string): string;
 begin
   Result := StringReplace(Trim(AText), LineEnding, ',', [rfReplaceAll]);
+end;
+
+procedure TPropertyGridButtonTest.DialogOnMenuAndHint(Sender: TObject; AInstance: TPersistent;
+  APropInfo: PPropInfo; ARow: TTyValueRow);
+begin
+  if (APropInfo^.Name = 'PopupMenu') or (APropInfo^.Name = 'Hint') then ARow.HasDialog := True;
+end;
+
+procedure TPropertyGridButtonTest.EditProperty(Sender: TObject; ARow: TTyValueRow;
+  AInstance: TPersistent; const APropName: string; var AHandled: Boolean);
+begin
+  AssertSame('asked about the button', FButton, AInstance);
+  FAsked := FAsked + APropName + '=' + ARow.Value + ';';
+  if APropName = 'PopupMenu' then FButton.PopupMenu := FPop1;
+  AHandled := True;
+end;
+
+{ #708: OnGetPropertyRow gives a reference and a string a dialog, and both stay what they were:
+  the one picked from its list, the other typed. OnEditProperty is asked as for a dialog row. }
+procedure TPropertyGridButtonTest.TestARowOfAnyKindCanHaveADialogToo;
+begin
+  FGrid.OnGetPropertyRow := @DialogOnMenuAndHint;
+  FGrid.OnEditProperty := @EditProperty;
+  FGrid.Rebuild;
+  FAsked := '';
+  FGrid.ClickPaintedEllipsis(FGrid.RowAt('PopupMenu'));
+  AssertEquals('the handler ran', 'PopupMenu=' + rsTyPropGridNone + ';', FAsked);
+  AssertEquals('and the row shows what it wrote', 'PopupMenu1', FGrid.RowAt('PopupMenu').Value);
+  FGrid.Press(VK_F2);
+  AssertNotNull('the list still drops', FGrid.Dropped);
+  FGrid.Dropped.SelectItem(FGrid.Dropped.Items.IndexOf('PopupMenu2'));
+  AssertSame('and picks', FPop2, FButton.PopupMenu);
+
+  FAsked := '';
+  FGrid.Select(FGrid.RowAt('Hint'));
+  FGrid.Press(VK_F2);
+  FGrid.Editor.TypeText('typed');
+  FGrid.ClickPaintedEllipsis(FGrid.RowAt('Hint'));
+  AssertEquals('the property was written before the dialog', 'typed', FButton.Hint);
+  AssertEquals('which has it', 'Hint=typed;', FAsked);
 end;
 
 procedure TPropertyGridButtonTest.TestPopupMenuOffersTheOwnersMenusOnly;

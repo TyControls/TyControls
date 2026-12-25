@@ -140,7 +140,7 @@ OnPropertyError(Sender; AInstance: TPersistent; const APropName: string; E: Exce
 procedure (Sender: TObject; AInstance: TPersistent; APropInfo: PPropInfo; ARow: TTyValueRow)
 ```
 
-每个属性的行建好之后(连同它下面的行)调用一次;集合的元素行、集合项那一行、分类标题行不调。之后这一行的值每次重读出来变了(写回之后、`Refresh`),还会再问一次,所以按值算出来的 `DisplayValue` 会跟着值走。可以改 `ARow.EditorKind`、`EnumValues`、`DisplayValue`、样式(`Bold`、`TextColor`、`ImageIndex`),或者把行设成只读。例如把某个字符串属性换成对话框编辑:
+每个属性的行建好之后(连同它下面的行)调用一次;集合的元素行、集合项那一行、分类标题行不调。之后这一行的值每次重读出来变了(写回之后、`Refresh`),还会再问一次,所以按值算出来的 `DisplayValue` 会跟着值走。可以改 `ARow.EditorKind`、`EnumValues`、`DisplayValue`、样式(`Bold`、`TextColor`、`ImageIndex`),把行设成只读,或者用 `ARow.HasDialog := True` 在保留原来编辑方式的同时加一个 `…`。例如把某个字符串属性换成对话框编辑:
 
 ```pascal
 if APropInfo^.Name = 'FileName' then ARow.EditorKind := vekDialog;
@@ -169,7 +169,7 @@ procedure (Sender: TObject; ARow: TTyValueRow; AInstance: TPersistent;
   const APropName: string; var AHandled: Boolean)
 ```
 
-点任何对话框行(`vekDialog`)的 `…` 时先触发它。处理程序自己弹对话框、自己写**属性**(不是写行),然后设 `AHandled := True`,表格随后会重读所有行;没设 `AHandled`,就走内置的处理:`TStrings` 弹多行文本对话框,其他对话框行什么都不做。不是表格生成的行,`AInstance` 为 nil、`APropName` 为空。
+点任何对话框行(`vekDialog`,或者设了 `HasDialog` 的行)的 `…` 时先触发它。处理程序自己弹对话框、自己写**属性**(不是写行),然后设 `AHandled := True`,表格随后会重读所有行;没设 `AHandled`,就走内置的处理:`TStrings` 弹多行文本对话框,其他对话框行什么都不做。不是表格生成的行,`AInstance` 为 nil、`APropName` 为空。
 
 配合 `OnGetPropertyRow` 和 `PropertyAt`,就能给某一类属性接上自己的编辑器:
 
@@ -422,7 +422,7 @@ end;
 | 表格不认识的类型(接口、变体、不是 `TPersistent` 的类) | `OnFilterProperty` 放行 + `OnGetPropertyText` 给文字;要能改再挂 `OnSetPropertyText` |
 | 换一种显示或解析的写法(颜色写成 `#RRGGBB`、`TPicture` 当文件名) | `OnGetPropertyText` / `OnSetPropertyText` |
 | 换编辑器种类、选项、样式,或者设成只读 | `OnGetPropertyRow` |
-| 自己的对话框 | `OnGetPropertyRow` 设成 `vekDialog` + `OnEditProperty` |
+| 自己的对话框 | `OnGetPropertyRow` 设成 `vekDialog`(只用对话框)或 `HasDialog := True`(原来的编辑方式也留着)+ `OnEditProperty` |
 | 跨窗体选组件、限制可选的组件 | `OnGetComponentNames` |
 | 写之前确认、校验,写之后联动 | `OnPropertyChanging` / `OnPropertyChanged` / `OnPropertyError` |
 | 集合项:确认删除、交给宿主自己的方法去做 | `OnCollectionChanging` / `OnCollectionChanged` |
