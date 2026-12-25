@@ -398,6 +398,7 @@ uses
   test.grid.tree3,
   test.grid.groups,
   test.grid.groups2, test.grid.fillcost, test.grid.merges, test.grid.support, test.grid.hiderow,
+  test.grid.cells, test.grid.rowmove,
   test.grid.groups3,
   test.grid.reveal,
   test.alert, test.notification, test.empty, test.segmented,

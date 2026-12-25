@@ -45,8 +45,10 @@ begin
   tops := RowTops;
   for p := 0 to High(tops) do s := s + ' ' + IntToStr(tops[p]);
   ALines.Add('tops' + s);
-  ALines.Add(Format('height %d, bar %d of %d, page %d, top row %d', [GridHeight, VScrollBar.Position, VScrollBar.Max,
-    VScrollBar.PageSize, TopRow]));
+  s := '';
+  if VScrollBar.Visible then      { one that is not shown is not kept up to date }
+    s := Format(', bar %d of %d, page %d', [VScrollBar.Position, VScrollBar.Max, VScrollBar.PageSize]);
+  ALines.Add(Format('height %d, top row %d%s', [GridHeight, TopRow, s]));
   ALines.Add(Format('groups %d', [GroupCount]));
   s := '';
   for c := 0 to ColCount - 1 do s := s + '|' + FooterText(c);
@@ -84,8 +86,8 @@ var
 begin
   L := TStringList.Create;
   try
-    L.Add(Format('size %d x %d, %d cells, %d with attributes, hidden %d', [ColCount, RowCount, StoredCellCount,
-      StoredCellAttrCount, NumHiddenRows]));
+    L.Add(Format('size %d x %d, %d cells, %d with attributes, hidden %d, merged %s', [ColCount, RowCount,
+      StoredCellCount, StoredCellAttrCount, NumHiddenRows, BoolToStr(HasMergedCells, True)]));
     for c := 0 to ColCount - 1 do
     begin
       col1 := TTyGridColumn(Header.Columns.Items[c]);

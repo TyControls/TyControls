@@ -22,7 +22,7 @@ unit tyControls.Grid;
 interface
 
 uses
-  Classes, SysUtils, ImgList, Types, Math, contnrs, Clipbrd, Controls, Graphics, LCLType, LMessages, StdCtrls,
+  Classes, SysUtils, ImgList, Types, Math, Clipbrd, Controls, Graphics, LCLType, LMessages, StdCtrls,
   ExtCtrls, LazUTF8,
   BGRABitmap, BGRABitmapTypes, BGRATextBidi,
   tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.Columns,
@@ -31,7 +31,7 @@ uses
   tyControls.CalcEdit, tyControls.Panel, tyControls.Button, tyControls.CheckBox,
   tyControls.Css.Values, tyControls.ImageCollection, tyControls.ImageDraw, tyControls.Dialogs.Color,
   tyControls.StrConsts, tyControls.Controller,
-  tyControls.Grid.Layout, tyControls.Grid.Csv;
+  tyControls.Grid.Layout, tyControls.Grid.Csv, tyControls.Grid.Cells;
 
 type
   { 列头筛选下拉里的值列表:每个值右侧显示"有多少行是这个值"。
@@ -634,11 +634,13 @@ type
                      { #268: a tree node's collapsed flag, written when rows are inserted,
                        deleted or moved (Row, OldHidden = the flag before). }
                      gukTreeCollapsed,
-                     { #268: the collapsed flags shifted as rows were inserted or deleted:
-                       Row = where, OldCount = +1 (a row went in) or -1 (one came out),
-                       OldHidden = the flag of the row that came out. Undone by the opposite
-                       shift of the flags as they are THEN, so a node toggled in between keeps
-                       its state, and one entry stands for any number of collapsed nodes. }
+                     { #268, #697: a row was inserted or deleted: Row = where, OldCount = +1 (it
+                       went in) or -1 (it came out). Everything kept by row moved along, and is
+                       undone by the opposite move: the rows below as they are THEN (a node
+                       toggled in between keeps its state), so one entry stands for any number of
+                       rows and of cells in them. Of the row that came out the entry holds the
+                       texts and attributes (Texts, Attrs), the height (OldHeight), whether it
+                       was hidden (RowHidden) and a tree node's flags (OldHidden, OldCheck). }
                      gukTreeRowShift,
                      { #268: the collapsed flags moved with rows that changed places (MoveRow,
                        a physical sort): Rows = pairs (from, to) of the rows that moved. }
@@ -663,7 +665,8 @@ type
     **Obj 故意不在这里。** 这个栈是值语义的(上面那句就是它的立身之本),
     而 Obj 是宿主的指针、网格不拥有它:把它记进来,就等于允许一次 Ctrl+Z
     交还一个宿主在删掉那一行时已经释放掉的地址 —— 撤销变成 use-after-free,
-    而且是网格无从察觉的那一种。代价是撤销**不**把对象槽搬回原位;
+    而且是网格无从察觉的那一种。代价是删掉的行撤销回来时**不带**对象(#697:
+    其余的行整行搬,各自带着对象回去),换行与物理排序撤销之后对象槽留在原地;
     那顶多是"槽位需要宿主照自己的数据重挂一遍",比崩溃便宜得多。
     RestoreAttr 因此也不许**销毁**对象槽,见那里。 }
   TTyGridAttrSnapshot = record
@@ -727,6 +730,16 @@ type
     ValFilter:        string;
   end;
 
+  { #697: what a row that was deleted held, by column }
+  TTyGridHeldText = record
+    Col:  Integer;
+    Text: string;
+  end;
+  TTyGridHeldAttr = record
+    Col:  Integer;
+    Attr: TTyGridAttrSnapshot;
+  end;
+
   TTyGridUndoEntry = record
     Kind:      TTyGridUndoKind;
     Col, Row:  Integer;
@@ -742,6 +755,10 @@ type
     ColSnap:   TTyGridColumnSnapshot;
     { #268: gukTreeRowMove's pairs, gukTreeFlagsBack's rows }
     Rows:      array of Integer;
+    { #697: gukTreeRowShift }
+    RowHidden: Boolean;
+    Texts:     array of TTyGridHeldText;
+    Attrs:     array of TTyGridHeldAttr;
   end;
 
   { 属性存储"某一条即将被改动"的通知 —— 撤销记录点挂在它上面。 }
@@ -917,21 +934,26 @@ type
     procedure ResetKeepingObject;
   end;
 
-  { 逐格属性的稀疏存储,键空间与单元格文本一致('col:row')。 }
+  { 逐格属性的稀疏存储。
+    #697: the entries are kept with the texts, in the rows of a TTyGridCellStore, so that a
+    row that moves takes both along. A cell is named by the text 'col:row' where it goes on the
+    undo stack; what is asked while painting goes by column and row. }
   TTyGridCellAttrStore = class
   private
-    FItems: TStringList;      { Sorted + OwnsObjects → 二分查找、自动释放 }
+    FCells, FOwnCells: TTyGridCellStore;
     FOnChanging: TTyGridAttrChangingEvent;
     FLookups: Cardinal;
     FStamp: Cardinal;
     procedure Changing(const AKey: string);
   public
-    constructor Create;
+    { ACells: where the entries are kept; nil: in a store of their own }
+    constructor Create(ACells: TTyGridCellStore = nil);
     destructor Destroy; override;
     { 没有条目时返回 nil —— **查询不要凭空建条目**,否则遍历一遍表就把稀疏性毁了。
       Find 拿到的对象**只读**:要改字段就得走 Mutate/Ensure,那两个会先发
       Changing 通知(撤销记录点挂在那里)。绕过它们就地改 = 那次改动撤销不了。 }
-    function  Find(const AKey: string): TTyGridCellAttr;
+    function  Find(const AKey: string): TTyGridCellAttr; overload;
+    function  Find(ACol, ARow: Integer): TTyGridCellAttr; overload;
     { 已有条目 → 通知一次并交出对象;没有则 nil。"我要改这条现成的"。 }
     function  Mutate(const AKey: string): TTyGridCellAttr;
     function  Ensure(const AKey: string): TTyGridCellAttr;
@@ -948,6 +970,8 @@ type
     function  IsEmpty: Boolean;
     function  Count: Integer;
     procedure SnapshotKeys(ADest: TStrings);
+    { #697: rows or columns came or went in the cells the entries are kept in }
+    procedure CellsMoved;
     { #699: another value once an entry was handed out to be changed, moved or removed. }
     property Stamp: Cardinal read FStamp;
     { #699, for tests: how many times a cell's attributes were looked up. }
@@ -1062,7 +1086,7 @@ type
     { 显式行高的稀疏存储:行号 -> 高度(逻辑像素)。
       从前只有 OnGetRowHeight 回调,网格自己不存 —— 于是拖拽改行高、自动行高
       都**无处落盘**。优先级:显式存储 > 回调 > DefaultRowHeight。 }
-    FRowHeights:       TStringList;
+    FRowHeights:       TTyGridRowList;     { #697: TObject(height) by data row }
     { 正在拖的行分隔线(-1 = 没在拖)。与列那套 FResizeCol 对称。 }
     FResizeRow:        Integer;
     FResizeStartY:     Integer;
@@ -1196,6 +1220,7 @@ type
     FUndoStack, FRedoStack: array of TTyGridUndoStep;
     FUndoOpen:      TTyGridUndoStep;   { 正在攒的这一条; #679: longer than what it holds }
     FUndoOpenCount: Integer;           { #679: how many entries of FUndoOpen are taken }
+    FUndoOpenHeld:  Integer;           { #697: and how many cells they hold (see RecordUndo) }
     FUndoDepth:     Integer;           { >0 = 在事务里 }
     FUndoBusy:      Boolean;           { 正在撤销/重做 —— 此时不再记录,否则自噬 }
     FUndoLimit:     Integer;
@@ -1310,12 +1335,9 @@ type
       不相干的行上,而用户没有任何操作产生过它们。
       基类只知道行高;隐藏标记在 TTyStringGrid,由它覆写补上。 }
     procedure TrimRowStateTo(ANewCount: Integer); virtual;
-    procedure ShiftRowKeyedTable(AList: TStringList; AFromIndex, ADelta: Integer);
-    { 上一个的**列轴对偶**:把"列下标 = 值"的 Name=Value 表整体平移。
+    { 把"列下标 = 值"的 Name=Value 表整体平移。
       ADelta < 0 时,正落在 AFromIndex 上的那条丢弃(那一列没了)。
 
-      为什么要单独一个:行那边的键是整条字符串(或带 Objects),
-      这边是 Name=Value 的 Name —— 存法不同,但规则是同一条。
       **新增一张按列记账的旁挂表时,这里和 ShiftCells 的列分支都要加。** }
     procedure ShiftColKeyedTable(AList: TStringList; AFromIndex, ADelta: Integer);
   protected
@@ -2714,18 +2736,10 @@ type
     稀疏的意思是只有写过的单元格才占内存 —— 100 万 x 100 的空表不花一分钱。 }
   TTyCustomStringGrid = class(TTyCustomDrawGrid)
   private
-    { 'col:row' -> 文本,只存写过的格。
-      **必须是哈希表**:早先用有序 TStringList + Values[] 查找,而 IndexOfName 是
-      **线性扫描** —— 排序时 O(n^2) 次比较里每次再套一次 O(n) 查找,1000 行直接卡死。 }
-    FCells: TFPStringHashTable;
-    { 与 FCells 同步的键表。哈希表本身不提供好用的键枚举(Iterate 要全局回调),
-      而行列增删与自动适宽都需要遍历"写过的格" —— 单独维护一份键更简单也更快。 }
-    { 枚举"写过的格"的键时用的临时目标(SnapshotCellKeys 的接收方)。
-      从前这里挂着一份**有序的** FCellKeys 平行表,每写一格 Add 一次:
-      有序 TStringList 的插入要 memmove 半个表,于是填表整体是 O(n²) ——
-      10 万行填到一半就像卡死。稀疏存储本身(FCells 哈希表)就知道写过哪些格,
-      那份平行表是多余的。 }
-    FKeySink: TStrings;
+    { The cells written to: their texts, and with them their attributes (FAttrs). By row
+      (#697): it was a hash table under the text 'col:row', and a row that came or went gave
+      every cell below it another key. }
+    FCells: TTyGridCellStore;
     FCol: Integer;                { 当前单元格(光标) }
     FRow: Integer;
     FOnSelectCell: TTyGridSelectCellEvent;
@@ -2782,7 +2796,7 @@ type
     FOnGetFilterValues: TTyGridGetFilterValuesEvent;
     FAllowGrayed:    Boolean;
     { 全表有没有批注。渲染与悬停路径都要问一次"这格有批注吗",
-      没有批注的表不该为此每格建一个临时键(与 FAttrs.IsEmpty 同一条理由)。 }
+      没有批注的表不该为此每格查一次(与 FAttrs.IsEmpty 同一条理由)。 }
     FHasComments:    Boolean;
     FPickEditor: TTyComboBox;
     { A pick from the open list ended the edit: the grid takes the focus when the list has
@@ -2865,7 +2879,7 @@ type
     FBandRows: TTyIntArray;
     FBandRowsValid: Boolean;
     { 逐格附加属性(合并跨度、以及留给后面几批的底色/字体/只读)。
-      与 FCells 同一套键。**合并信息从前是自己一张表**,增删行时漏搬,已并进来。 }
+      住在 FCells 的行里。**合并信息从前是自己一张表**,增删行时漏搬,已并进来。 }
     FAttrs: TTyGridCellAttrStore;
     { Cols[]/Rows[] 交出去的活视图,按下标缓存(键是 IntToStr(下标),
       **只用来查,从不按这个顺序遍历** —— 字典序下 "9" 排在 "10" 后面,
@@ -3128,8 +3142,8 @@ type
     FSortIgnoreCase: Boolean;
     FOnCanSort: TTyGridCanSortEvent;
     FUpdatingOrder: Integer;
-    { 显式隐藏的行(数据行号)。 }
-    FHiddenRows: TStringList;
+    { 显式隐藏的行(数据行号)。#697: an item (any) for each }
+    FHiddenRows: TTyGridRowList;
     { 当前有多少个合并区。只为了让格线绘制能 O(1) 地判断"要不要走逐段慢路径"。 }
     FMergeCount: Integer;
     FMaxRowSpan: Integer;
@@ -3140,7 +3154,8 @@ type
       attributes, for every cell painted and several times each. }
     FMerges: array of TTyGridMergedRange;
     FMergesFor, FMergesShownFor: Cardinal;
-    procedure EnsureMerges;
+    procedure ReadMerges;
+    procedure EnsureMerges;      { ReadMerges, and which of them hold in the order shown }
     { the range whose base cell this is, -1 for none }
     function  MergeAt(ACol, ARow: Integer): Integer;
     { the columns range AIndex takes on the screen: its span, or 1 while they do not stand
@@ -3227,8 +3242,21 @@ type
     FAutoKinds: array of TTyGridSortKind;
     FAutoKindsValid: Boolean;
     FColumnsReshaping: Integer;   { #169: InsertColumn/DeleteColumn under way -- indexes in flux }
-    procedure CollectKey(Item: string; const Key: string; var AContinue: Boolean);
-    procedure SnapshotCellKeys(ADest: TStrings);
+    { #697. An empty row comes in at AShift.Row, or one that went comes back with what AShift
+      holds of it; every row from there on moves down, with all that is kept for it. }
+    procedure RowComes(const AShift: TTyGridUndoEntry);
+    { Row AShift.Row goes, and the rows after it move up. AShift then holds what a RowComes
+      needs to bring it back; not its objects, which are the host's (see
+      TTyGridAttrSnapshot). }
+    procedure RowGoes(var AShift: TTyGridUndoEntry);
+    { what an attribute holds, less its object; nil: a cell without }
+    function  SnapshotOf(AAttr: TTyGridCellAttr): TTyGridAttrSnapshot;
+    procedure DropOpenUndo;
+    { a cell's text is about to be another one }
+    procedure RecordCellUndo(ACol, ARow: Integer; const AOldText: string);
+    { the open editor shows the cell it stands on anew: its text was written, or another row
+      came under it }
+    procedure ReopenEditor;
     procedure ShiftCells(AFromIndex, ADelta: Integer; ARows: Boolean);
     procedure FilterPopupClosed(Sender: TObject);
     procedure InvalidateOrder;
@@ -3976,14 +4004,11 @@ type
       没做成"登记表 + 回调"的原因:这类存储只有两张,而它们的写回路径本就不同 ——
       行高必须走 SetRowHeights(撤销的记录点在那儿),隐藏标记直接进表。
       为两张表建一套注册框架,读起来比它替掉的重复更难。
-      增删行是另一类(行数会变),收口在 ShiftRowKeyedTable —— 加表时那里也要加。 }
+      增删行是另一类(行数会变),收口在 RowComes / RowGoes —— 加表时那里也要加。 }
     procedure PermuteRowState(const AMap: array of Integer);
     { 上一个的**增删版**:行数会变,所以不是置换而是平移。
-      从 AFromIndex 起整体挪 ADelta;ADelta < 0 时正落在 AFromIndex 上的那条丢弃。
-
-      为什么不直接用 `ShiftRowKeyedTable` 重建两张表:那样绕过了
-      `SetRowHeights` / `SetRowHidden` 两个记录点 —— 撤销一次增/删行之后,
-      文字回来了而行高和隐藏标记**永久错位一格**,被删那一条更是无处可还。 }
+      从 AFromIndex 起整体挪 ADelta;ADelta < 0 时正落在 AFromIndex 上的那一行丢弃。
+      #697: with the cells of the rows, and one undo entry for each row that came or went. }
     procedure ShiftRowStateWithUndo(AFromIndex, ADelta: Integer);
     { 增删行**穿过**某个合并块时,把它的行跨度跟着改掉。
 
@@ -4189,9 +4214,10 @@ type
       记账的平行表并在每次结构变动后重新对齐,那张表正是这个属性要消灭的东西。
 
       **不进撤销栈**:撤销栈是值语义的,而这是别人的指针 —— 记进去就等于允许
-      Ctrl+Z 交还一个宿主可能已经释放的地址。因此撤销既不把对象槽搬回原位,
-      也绝不销毁它;结构性编辑撤销之后,槽位停在正向操作把它放下的地方,
-      需要精确还原的宿主请照自己的数据重挂一遍。 }
+      Ctrl+Z 交还一个宿主可能已经释放的地址。撤销插行 / 删行时行是整行搬的,
+      对象跟着自己那一行走(#697);删掉的那一行回来时不带对象。撤销换行与物理排序
+      只还原文字与属性,对象槽停在正向操作把它放下的地方。需要精确还原的宿主
+      请照自己的数据重挂一遍。 }
     function  GetObjects(ACol, ARow: Integer): TObject;
     procedure SetObjects(ACol, ARow: Integer; AValue: TObject);
     property  Objects[ACol, ARow: Integer]: TObject
@@ -6144,30 +6170,49 @@ begin
   Obj := keep;
 end;
 
-constructor TTyGridCellAttrStore.Create;
+{ the text that names a cell on the undo stack, and back }
+function TyGridCellKey(ACol, ARow: Integer): string;
+begin
+  Result := IntToStr(ACol) + ':' + IntToStr(ARow);
+end;
+
+function TyGridCellOfKey(const AKey: string; out ACol, ARow: Integer): Boolean;
+var
+  sep: Integer;
+begin
+  sep := Pos(':', AKey);
+  ACol := 0;
+  ARow := 0;
+  Result := (sep > 1) and TryStrToInt(Copy(AKey, 1, sep - 1), ACol)
+    and TryStrToInt(Copy(AKey, sep + 1, MaxInt), ARow);
+end;
+
+constructor TTyGridCellAttrStore.Create(ACells: TTyGridCellStore);
 begin
   inherited Create;
-  FItems := TStringList.Create;
-  FItems.CaseSensitive := True;
-  FItems.UseLocale := False;      { #699: digits and a colon, only looked up }
-  FItems.Sorted := True;
-  FItems.Duplicates := dupIgnore;
-  FItems.OwnsObjects := True;
+  FCells := ACells;
+  if FCells <> nil then Exit;
+  FOwnCells := TTyGridCellStore.Create;
+  FCells := FOwnCells;
 end;
 
 destructor TTyGridCellAttrStore.Destroy;
 begin
-  FItems.Free;
+  FOwnCells.Free;
   inherited Destroy;
+end;
+
+function TTyGridCellAttrStore.Find(ACol, ARow: Integer): TTyGridCellAttr;
+begin
+  Inc(FLookups);
+  Result := TTyGridCellAttr(FCells.Attrs[ACol, ARow]);
 end;
 
 function TTyGridCellAttrStore.Find(const AKey: string): TTyGridCellAttr;
 var
-  i: Integer;
+  c, r: Integer;
 begin
-  Inc(FLookups);
-  i := FItems.IndexOf(AKey);
-  if i < 0 then Result := nil else Result := TTyGridCellAttr(FItems.Objects[i]);
+  if TyGridCellOfKey(AKey, c, r) then Result := Find(c, r) else Result := nil;
 end;
 
 procedure TTyGridCellAttrStore.Changing(const AKey: string);
@@ -6192,50 +6237,48 @@ end;
 
 function TTyGridCellAttrStore.EnsureQuiet(const AKey: string): TTyGridCellAttr;
 var
-  i: Integer;
+  c, r: Integer;
 begin
-  Result := Find(AKey);
+  Result := nil;
+  if not TyGridCellOfKey(AKey, c, r) then Exit;
+  Result := Find(c, r);
   if Result <> nil then Exit;
   Result := TTyGridCellAttr.Create;
-  i := FItems.AddObject(AKey, Result);
-  { dupIgnore 时重复键不会收下对象 —— 不管的话就是内存泄漏(文本缓存那里踩过)。 }
-  if (i < 0) or (FItems.Objects[i] <> Result) then
-  begin
-    Result.Free;
-    if i < 0 then Exit(nil);
-    Result := TTyGridCellAttr(FItems.Objects[i]);
-  end;
+  FCells.Attrs[c, r] := Result;
 end;
 
 procedure TTyGridCellAttrStore.Remove(const AKey: string);
 var
-  i: Integer;
+  c, r: Integer;
 begin
-  i := FItems.IndexOf(AKey);
-  if i < 0 then Exit;                  { 没这一条 —— 没有状态变化,别记 }
+  if not TyGridCellOfKey(AKey, c, r) or (Find(c, r) = nil) then Exit;   { 没这一条 —— 没有状态变化,别记 }
   Changing(AKey);
-  i := FItems.IndexOf(AKey);           { 通知之后重新定位,别拿着可能过期的下标删 }
-  if i >= 0 then FItems.Delete(i);     { OwnsObjects → 顺带释放 }
+  FCells.Attrs[c, r] := nil;           { 顺带释放 }
 end;
 
 procedure TTyGridCellAttrStore.DropIfDefault(const AKey: string);
 var
   a: TTyGridCellAttr;
-  i: Integer;
+  c, r: Integer;
 begin
-  a := Find(AKey);
+  if not TyGridCellOfKey(AKey, c, r) then Exit;
+  a := Find(c, r);
   if (a = nil) or (not a.IsDefault) then Exit;
   { 只是把退化成全默认值的条目回收掉 —— 语义上"全默认值"和"没有这一条"
     是同一个状态,所以**不**发 Changing:调用方在动字段之前已经发过一次了。
     再发一次会把一次操作拆成两条撤销记录,用户按一次 Ctrl+Z 只退回一半。 }
-  i := FItems.IndexOf(AKey);
-  if i >= 0 then FItems.Delete(i);
+  FCells.Attrs[c, r] := nil;
 end;
 
 procedure TTyGridCellAttrStore.Clear;
 begin
   Inc(FStamp);
-  FItems.Clear;
+  FCells.ClearAttrs;
+end;
+
+procedure TTyGridCellAttrStore.CellsMoved;
+begin
+  Inc(FStamp);
 end;
 
 procedure TTyGridCellAttrStore.MoveEntry(const AFrom, ATo: string);
@@ -6256,17 +6299,30 @@ end;
 
 function TTyGridCellAttrStore.IsEmpty: Boolean;
 begin
-  Result := FItems.Count = 0;
+  Result := FCells.AttrCount = 0;
 end;
 
 function TTyGridCellAttrStore.Count: Integer;
 begin
-  Result := FItems.Count;
+  Result := FCells.AttrCount;
 end;
 
 procedure TTyGridCellAttrStore.SnapshotKeys(ADest: TStrings);
+var
+  r, i: Integer;
+  s: TTyGridStoredRow;
 begin
-  ADest.Assign(FItems);
+  ADest.Clear;
+  if IsEmpty then Exit;
+  r := FCells.NextRow(0);
+  while r >= 0 do
+  begin
+    s := FCells.Rows[r];
+    for i := 0 to s.Count - 1 do
+      if s.Cells[i].Attr <> nil then
+        ADest.AddObject(TyGridCellKey(s.Cells[i].Col, r), s.Cells[i].Attr);
+    r := FCells.NextRow(r + 1);
+  end;
 end;
 
 constructor TTyCustomGrid.Create(AOwner: TComponent);
@@ -6323,10 +6379,7 @@ begin
   FPressedBtnCol := -1;
   FPressedBtnRow := -1;
   FResizeRow := -1;
-  FRowHeights := TStringList.Create;
-  FRowHeights.UseLocale := False;     { 键是行号,只查(#662) }
-  FRowHeights.Sorted := True;
-  FRowHeights.Duplicates := dupIgnore;
+  FRowHeights := TTyGridRowList.Create(False);
   FTextCache := TStringList.Create;
   FTextCache.CaseSensitive := True;   { 键以单元格文字开头:'abc' 和 'ABC' 是两张图(#663) }
   FTextCache.UseLocale := False;      { 只查不排给人看:逐字节比较,不走系统的语言比较 }
@@ -8482,18 +8535,11 @@ begin
 end;
 
 function TTyCustomGrid.GetRowHeights(ARow: Integer): Integer;
-var
-  i: Integer;
 begin
-  Result := 0;
-  i := FRowHeights.IndexOf(IntToStr(ARow));
-  if i >= 0 then Result := PtrInt(FRowHeights.Objects[i]);
+  Result := PtrInt(FRowHeights[ARow]);      { none: nil, 0 }
 end;
 
 procedure TTyCustomGrid.SetRowHeights(ARow, AValue: Integer);
-var
-  i: Integer;
-  k: string;
 begin
   if ARow < 0 then Exit;
   { 上下限在**存储入口**钳一次,而不是在每个调用方各钳一次 ——
@@ -8503,17 +8549,9 @@ begin
     if (FMinRowHeight > 0) and (AValue < FMinRowHeight) then AValue := FMinRowHeight;
     if (FMaxRowHeight > 0) and (AValue > FMaxRowHeight) then AValue := FMaxRowHeight;
   end;
-  k := IntToStr(ARow);
-  i := FRowHeights.IndexOf(k);
-  if AValue <= 0 then
-  begin
-    { <= 0 = 清掉这一条,回到回调/默认值。别存 0 —— 那会变成"行高 0"。 }
-    if i >= 0 then FRowHeights.Delete(i);
-  end
-  else if i >= 0 then
-    FRowHeights.Objects[i] := TObject(PtrInt(AValue))
-  else
-    FRowHeights.AddObject(k, TObject(PtrInt(AValue)));
+  { <= 0 = 清掉这一条,回到回调/默认值。 }
+  if AValue <= 0 then FRowHeights[ARow] := nil
+  else FRowHeights[ARow] := TObject(PtrInt(AValue));
   InvalidateRowMetrics;
   UpdateScrollBars;
   Invalidate;
@@ -12386,7 +12424,7 @@ constructor TTyCustomStringGrid.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FReportsClicks := False;   // its own MouseDown/MouseUp report, after moving the cursor (#109)
-  FCells := TFPStringHashTable.Create;
+  FCells := TTyGridCellStore.Create;
   FFilterText := TStringList.Create;
   FColFilters := TStringList.Create;
   FValFilters := TStringList.Create;
@@ -12402,13 +12440,10 @@ begin
   TyGroupPathList(FCollapsed);
   TyGroupPathList(FOpenedGroups);
   FGroupsExpandedLevels := -1;
-  FAttrs := TTyGridCellAttrStore.Create;
+  FAttrs := TTyGridCellAttrStore.Create(FCells);
   { 撤销的记录点。挂在存储上而不是挂在每个功能上 —— 收口一处、漏不掉。 }
   FAttrs.OnChanging := @HandleAttrChanging;
-  FHiddenRows := TStringList.Create;
-  FHiddenRows.UseLocale := False;     { 键是行号,只查(#662) }
-  FHiddenRows.Sorted := True;
-  FHiddenRows.Duplicates := dupIgnore;
+  FHiddenRows := TTyGridRowList.Create(False);
   FCol := 0;
   FRow := 0;
   TabStop := True;                      { 要接键盘 }
@@ -12575,7 +12610,6 @@ begin
   FFilterEditor.OnKeyDown := nil;
   FFilterEditor.OnChange := nil;
   FFilterEditor.OnExit := nil;
-  FCells.Free;
   FFilterText.Free;
   FColFilters.Free;
   FValFilters.Free;
@@ -12584,6 +12618,7 @@ begin
   FOpenedGroups.Free;
   FHeaderMenu.Free;    { #345 }
   FAttrs.Free;
+  FCells.Free;
   FFilterAllValues.Free;   // 列值筛选的两张表,构造里建了,这里原先漏了(#16)
   FFilterChecked.Free;
   { 视图对象归网格所有(OwnsObjects),交给宿主的引用随网格一起失效 ——
@@ -12596,12 +12631,12 @@ end;
 
 function TTyCustomStringGrid.CellKey(ACol, ARow: Integer): string;
 begin
-  Result := IntToStr(ACol) + ':' + IntToStr(ARow);
+  Result := TyGridCellKey(ACol, ARow);
 end;
 
 function TTyCustomStringGrid.GetCells(ACol, ARow: Integer): string;
 begin
-  Result := FCells.Items[CellKey(ACol, ARow)];   { 哈希查找,O(1) }
+  Result := FCells.Texts[ACol, ARow];
 end;
 
 procedure TTyCustomStringGrid.SetUndoLimit(AValue: Integer);
@@ -12656,9 +12691,15 @@ procedure TTyCustomStringGrid.ClearUndo;
 begin
   SetLength(FUndoStack, 0);
   SetLength(FRedoStack, 0);
+  DropOpenUndo;
+  FUndoOverflow := False;
+end;
+
+procedure TTyCustomStringGrid.DropOpenUndo;
+begin
   SetLength(FUndoOpen, 0);
   FUndoOpenCount := 0;
-  FUndoOverflow := False;
+  FUndoOpenHeld := 0;
 end;
 
 procedure TTyCustomStringGrid.PushUndoStep(const AStep: TTyGridUndoStep);
@@ -12904,124 +12945,125 @@ end;
 
 procedure TTyCustomStringGrid.GrowMergesSpanningRow(AFromIndex, ADelta: Integer);
 var
-  keys: TStringList;
-  i, sep, r: Integer;
+  i: Integer;
+  k: string;
   a: TTyGridCellAttr;
 begin
-  if (ADelta = 0) or FAttrs.IsEmpty then Exit;
-  keys := TStringList.Create;
-  try
-    FAttrs.SnapshotKeys(keys);
-    for i := 0 to keys.Count - 1 do
+  if (ADelta = 0) or (FMergeCount = 0) then Exit;
+  ReadMerges;
+  for i := 0 to High(FMerges) do
+  begin
+    { 这里读到的 Row 已经是**搬迁之后**的基准行:插入点在基准行之前时
+      基准格自己被搬走了,块整体平移、跨度不变;只有插入点落在
+      基准行**之后、块尾之内**时,块才被穿过。 }
+    if (AFromIndex <= FMerges[i].Row)
+       or (AFromIndex > FMerges[i].Row + FMerges[i].RowSpan - 1) then Continue;
+
+    k := CellKey(FMerges[i].Col, FMerges[i].Row);
+    a := FAttrs.Mutate(k);              { 走记录点 }
+    Inc(a.RowSpan, ADelta);
+    if a.RowSpan < 1 then a.RowSpan := 1;
+    if a.RowSpan > FMaxRowSpan then FMaxRowSpan := a.RowSpan;
+    if (a.ColSpan <= 1) and (a.RowSpan <= 1) then
     begin
-      a := FAttrs.Find(keys[i]);
-      if (a = nil) or (a.RowSpan <= 1) then Continue;
-
-      sep := Pos(':', keys[i]);
-      r := StrToIntDef(Copy(keys[i], sep + 1, MaxInt), -1);
-      if r < 0 then Continue;
-
-      { 这里读到的 r 已经是**搬迁之后**的基准行:插入点在基准行之前时
-        基准格自己被搬走了,块整体平移、跨度不变;只有插入点落在
-        基准行**之后、块尾之内**时,块才被穿过。 }
-      if AFromIndex <= r then Continue;
-      if AFromIndex > r + a.RowSpan - 1 then Continue;
-
-      a := FAttrs.Mutate(keys[i]);        { 走记录点 }
-      Inc(a.RowSpan, ADelta);
-      if a.RowSpan < 1 then a.RowSpan := 1;
-      if a.RowSpan > FMaxRowSpan then FMaxRowSpan := a.RowSpan;
-      if (a.ColSpan <= 1) and (a.RowSpan <= 1) then
-      begin
-        Dec(FMergeCount);                 { 缩没了就不再是合并区 }
-        if FMergeCount < 0 then FMergeCount := 0;
-      end;
-      FAttrs.DropIfDefault(keys[i]);
+      Dec(FMergeCount);                 { 缩没了就不再是合并区 }
+      if FMergeCount < 0 then FMergeCount := 0;
     end;
-  finally
-    keys.Free;
+    FAttrs.DropIfDefault(k);
   end;
 end;
 
 procedure TTyCustomStringGrid.ShiftRowStateWithUndo(AFromIndex, ADelta: Integer);
 var
-  heights: array of record R, H: Integer; end;
-  hidden: array of Integer;
+  i: Integer;
   e: TTyGridUndoEntry;
-  i, n, dst, hi: Integer;
-
-  { 平移后的新下标;-1 = 这一条随着被删的行一起没了。 }
-  function Shifted(ARow: Integer): Integer;
-  begin
-    Result := ARow;
-    if ARow < AFromIndex then Exit;
-    if (ADelta < 0) and (ARow = AFromIndex) then Exit(-1);
-    Inc(Result, ADelta);
-    if Result < 0 then Result := -1;
-  end;
-
 begin
-  if ADelta = 0 then Exit;
-
-  { 先全部快照再动手 —— 边搬边写会覆盖尚未搬走的条目。
-    上界取**旧的** RowCount 那一段:ShiftCells 跑在 RowCount 改变之前。 }
-  hi := RowCount;
-  if ADelta < 0 then Inc(hi, -ADelta);      { 删除时旧表可能还有更靠后的条目 }
-
-  SetLength(heights, 0);
-  n := 0;
-  for i := 0 to hi do
-    if GetRowHeights(i) > 0 then
-    begin
-      SetLength(heights, n + 1);
-      heights[n].R := i;
-      heights[n].H := GetRowHeights(i);
-      Inc(n);
-    end;
-
-  SetLength(hidden, 0);
-  n := 0;
-  for i := 0 to hi do
-    if IsHiddenRow(i) then
-    begin
-      SetLength(hidden, n + 1);
-      hidden[n] := i;
-      Inc(n);
-    end;
-
-  { 清掉再按新位置写回 —— 两趟都走记录点。 }
-  for i := 0 to High(heights) do
-    SetRowHeights(heights[i].R, 0);
-  for i := 0 to High(heights) do
-  begin
-    dst := Shifted(heights[i].R);
-    if dst >= 0 then SetRowHeights(dst, heights[i].H);
-  end;
-
-  for i := 0 to High(hidden) do
-    SetRowHidden(hidden[i], False);
-  for i := 0 to High(hidden) do
-  begin
-    dst := Shifted(hidden[i]);
-    if dst >= 0 then SetRowHidden(dst, True);
-  end;
-
-  { #268: a tree node's collapsed flag is kept by row too, and goes the same way -- but as one
-    shift of the flags from AFromIndex on, recorded as that shift. It was every flag cleared
-    and set again, each write recorded: with a hundred thousand collapsed nodes one InsertRow
-    put two hundred thousand entries on the undo step, which overflowed and wiped the undo
-    and redo stacks. And an undo that wrote the flags back by row number put a flag toggled
-    after the insert on whatever node then had that row. }
+  { #268, #697: an entry a row, whatever is below it and in it. Everything that moved used to be
+    cleared and written again, each write recorded: with a hundred thousand collapsed nodes, or
+    a quarter as many cells, one InsertRow overflowed the undo step and wiped the undo and redo
+    stacks. And an undo that wrote the flags back by row number put a flag toggled after the
+    insert on whatever node then had that row. }
   for i := 1 to Abs(ADelta) do
   begin
     e := Default(TTyGridUndoEntry);
     e.Kind := gukTreeRowShift;
     e.Row := AFromIndex;
-    if ADelta > 0 then e.OldCount := 1 else e.OldCount := -1;
-    e.OldHidden := ShiftTreeFlags(AFromIndex, e.OldCount, False);
-    e.OldCheck := ShiftTreeChecks(AFromIndex, e.OldCount, TyNodeCheckNew);     { #357 }
+    e.OldCheck := TyNodeCheckNew;     { #357 }
+    if ADelta > 0 then
+    begin
+      e.OldCount := 1;
+      RowComes(e);
+    end
+    else
+    begin
+      e.OldCount := -1;
+      RowGoes(e);
+    end;
     if not FUndoBusy and (FUndoLimit <> 0) then RecordUndo(e);
   end;
+end;
+
+procedure TTyCustomStringGrid.RowComes(const AShift: TTyGridUndoEntry);
+var
+  i: Integer;
+begin
+  FCells.InsertRow(AShift.Row);
+  FAttrs.CellsMoved;
+  FRowHeights.InsertRow(AShift.Row);
+  FHiddenRows.InsertRow(AShift.Row);
+  ShiftTreeFlags(AShift.Row, 1, AShift.OldHidden);
+  ShiftTreeChecks(AShift.Row, 1, AShift.OldCheck);
+  { a row that comes back }
+  for i := 0 to High(AShift.Texts) do
+    StoreCell(AShift.Texts[i].Col, AShift.Row, AShift.Texts[i].Text);
+  for i := 0 to High(AShift.Attrs) do
+    RestoreAttr(CellKey(AShift.Attrs[i].Col, AShift.Row), AShift.Attrs[i].Attr);
+  if AShift.OldHeight > 0 then FRowHeights[AShift.Row] := TObject(PtrInt(AShift.OldHeight));
+  if AShift.RowHidden then FHiddenRows[AShift.Row] := TObject(PtrInt(1));
+  InvalidateRowMetrics;
+end;
+
+procedure TTyCustomStringGrid.RowGoes(var AShift: TTyGridUndoEntry);
+var
+  s: TTyGridStoredRow;
+  a: TTyGridCellAttr;
+  i, texts, attrs: Integer;
+begin
+  s := FCells.Rows[AShift.Row];
+  if s <> nil then
+  begin
+    texts := 0;
+    attrs := 0;
+    SetLength(AShift.Texts, s.Count);
+    SetLength(AShift.Attrs, s.Count);
+    for i := 0 to s.Count - 1 do
+    begin
+      if s.Cells[i].Text <> '' then
+      begin
+        AShift.Texts[texts].Col := s.Cells[i].Col;
+        AShift.Texts[texts].Text := s.Cells[i].Text;
+        Inc(texts);
+      end;
+      a := TTyGridCellAttr(s.Cells[i].Attr);
+      if a = nil then Continue;
+      AShift.Attrs[attrs].Col := s.Cells[i].Col;
+      AShift.Attrs[attrs].Attr := SnapshotOf(a);
+      Inc(attrs);
+      { 合并计数是旁挂的汇总,不在属性对象里 —— 丢掉一个合并基准格必须跟着减。
+        不减的话 `HasMergedCells` 会一直答"有合并区"而实际一个都没有,
+        于是格线绘制永远走那条慢的逐列分段路径,取消合并也清不掉这个状态。 }
+      if ((a.ColSpan > 1) or (a.RowSpan > 1)) and (FMergeCount > 0) then Dec(FMergeCount);
+    end;
+    SetLength(AShift.Texts, texts);
+    SetLength(AShift.Attrs, attrs);
+  end;
+  FCells.DeleteRow(AShift.Row);
+  FAttrs.CellsMoved;
+  AShift.OldHeight := PtrInt(FRowHeights.TakeRow(AShift.Row));
+  AShift.RowHidden := FHiddenRows.TakeRow(AShift.Row) <> nil;
+  AShift.OldHidden := ShiftTreeFlags(AShift.Row, -1, False);
+  AShift.OldCheck := ShiftTreeChecks(AShift.Row, -1, TyNodeCheckNew);
+  InvalidateRowMetrics;
 end;
 
 function TTyCustomStringGrid.ShiftTreeFlags(AFrom, ADelta: Integer; AFlag: Boolean): Boolean;
@@ -13088,27 +13130,29 @@ begin
 end;
 
 function TTyCustomStringGrid.SnapshotAttr(const AKey: string): TTyGridAttrSnapshot;
-var
-  a: TTyGridCellAttr;
+begin
+  Result := SnapshotOf(FAttrs.Find(AKey));
+end;
+
+function TTyCustomStringGrid.SnapshotOf(AAttr: TTyGridCellAttr): TTyGridAttrSnapshot;
 begin
   Result := Default(TTyGridAttrSnapshot);
-  a := FAttrs.Find(AKey);
-  if a = nil then Exit;              { Present 留 False = "当时没有这一条" }
+  if AAttr = nil then Exit;              { Present 留 False = "当时没有这一条" }
   Result.Present := True;
-  Result.ColSpan := a.ColSpan;
-  Result.RowSpan := a.RowSpan;
-  Result.HasBackground := a.HasBackground;
-  Result.Background := a.Background;
-  Result.HasTextColor := a.HasTextColor;
-  Result.TextColor := a.TextColor;
-  Result.HasAlignment := a.HasAlignment;
-  Result.Alignment := a.Alignment;
-  Result.HasFontStyle := a.HasFontStyle;
-  Result.FontStyle := a.FontStyle;
-  Result.ReadOnly := a.ReadOnly;
-  Result.HasCellDisplay := a.HasCellDisplay;
-  Result.CellDisplay := a.CellDisplay;
-  Result.Comment := a.Comment;
+  Result.ColSpan := AAttr.ColSpan;
+  Result.RowSpan := AAttr.RowSpan;
+  Result.HasBackground := AAttr.HasBackground;
+  Result.Background := AAttr.Background;
+  Result.HasTextColor := AAttr.HasTextColor;
+  Result.TextColor := AAttr.TextColor;
+  Result.HasAlignment := AAttr.HasAlignment;
+  Result.Alignment := AAttr.Alignment;
+  Result.HasFontStyle := AAttr.HasFontStyle;
+  Result.FontStyle := AAttr.FontStyle;
+  Result.ReadOnly := AAttr.ReadOnly;
+  Result.HasCellDisplay := AAttr.HasCellDisplay;
+  Result.CellDisplay := AAttr.CellDisplay;
+  Result.Comment := AAttr.Comment;
 end;
 
 procedure TTyCustomStringGrid.RestoreAttr(const AKey: string;
@@ -13152,6 +13196,8 @@ begin
     a.Comment := ASnap.Comment;
     { 跨度提示只增不减(见 MaxRowSpanHint):恢复出一个更高的跨度时,滚动接缝要多留那么多行。 }
     if ASnap.RowSpan > FMaxRowSpan then FMaxRowSpan := ASnap.RowSpan;
+    { it had an object and nothing else, and the object is not kept }
+    FAttrs.DropIfDefault(AKey);
   end;
 
   { 合并计数是旁挂的汇总,不在属性对象里 —— 恢复属性时得跟着对账,
@@ -13164,9 +13210,10 @@ end;
 procedure TTyCustomStringGrid.TrimRowStateTo(ANewCount: Integer);
 var
   i, r: Integer;
-  doomed: array of Integer;
 begin
-  inherited TrimRowStateTo(ANewCount);    { 行高 }
+  { 行高. #697: not while an undo or a redo runs, nor the hidden marks: the step takes the rows
+    away, or brings them back, with what they have, before or after it sets the count }
+  if not FUndoBusy then inherited TrimRowStateTo(ANewCount);
   { #140: an edit on a row that goes is dropped, and the cursor and the selection anchor come
     back inside the grid -- left past the end, the next key or paint worked on no row. }
   if FEditing and (FEditRow >= ANewCount) then EndEdit(False);
@@ -13174,18 +13221,12 @@ begin
     if ANewCount > 0 then FRow := ANewCount - 1 else FRow := 0;
   if FSelAnchorRow >= ANewCount then FSelAnchorRow := FRow;
 
-  SetLength(doomed, 0);
-  for i := 0 to FHiddenRows.Count - 1 do
+  if not FUndoBusy then r := FHiddenRows.Next(ANewCount) else r := -1;
+  while r >= 0 do
   begin
-    r := StrToIntDef(FHiddenRows[i], -1);
-    if r >= ANewCount then
-    begin
-      SetLength(doomed, Length(doomed) + 1);
-      doomed[High(doomed)] := r;
-    end;
+    SetRowHidden(r, False);               { 走记录点 → 可撤销 }
+    r := FHiddenRows.Next(r + 1);
   end;
-  for i := 0 to High(doomed) do
-    SetRowHidden(doomed[i], False);       { 走记录点 → 可撤销 }
   { #268: so do the collapsed flags of the rows that go -- but not while an undo or a redo
     runs: there the step may still shift rows back under the count (undoing an insert sets
     the row count back before it shifts the flags back), and ApplyUndoStep takes the flags
@@ -13208,28 +13249,24 @@ end;
 
 procedure TTyCustomStringGrid.SetRowHidden(ARow: Integer; AHidden: Boolean);
 var
-  i: Integer;
   e: TTyGridUndoEntry;
-  k: string;
 begin
   { 只挡负数。**不挡上界** —— 增删行时这里会短暂地写到"即将存在"的那一行
     (ShiftCells 跑在 RowCount 改变之前),按当时的 RowCount 挡掉的话
     标记就丢了。公开入口 HideRow 自己有边界检查。 }
   if ARow < 0 then Exit;
-  k := IntToStr(ARow);
-  i := FHiddenRows.IndexOf(k);
-  if (i >= 0) = AHidden then Exit;      { 已经是这个状态 —— 不是一次改动 }
+  if IsHiddenRow(ARow) = AHidden then Exit;      { 已经是这个状态 —— 不是一次改动 }
 
   if (not FUndoBusy) and (FUndoLimit <> 0) then
   begin
     e := Default(TTyGridUndoEntry);
     e.Kind := gukRowHidden;
     e.Row := ARow;
-    e.OldHidden := i >= 0;
+    e.OldHidden := not AHidden;
     RecordUndo(e);
   end;
 
-  if AHidden then FHiddenRows.Add(k) else FHiddenRows.Delete(i);
+  FHiddenRows[ARow] := TObject(PtrInt(Ord(AHidden)));
   { 藏/放一行就改变了参与显示的行集合 —— 显示序、行高前缀和、汇总统统失效。
     **放在这里**而不是放在调用方:撤销走的是 ApplyUndoStep,它够不着
     HideRow/UnHideRow。(批量期间只置标志,EndUpdateOrder 统一重建。)
@@ -13270,6 +13307,7 @@ end;
 procedure TTyCustomStringGrid.RecordUndo(const AEntry: TTyGridUndoEntry);
 var
   step: TTyGridUndoStep;
+  held: Integer;
 begin
   if FUndoBusy or (FUndoLimit = 0) then Exit;
 
@@ -13279,14 +13317,15 @@ begin
   if FUndoDepth > 0 then
   begin
     if FUndoOverflow then Exit;
-    if FUndoOpenCount >= 200000 then
+    { #697: a row that went counts as the cells it held }
+    held := Max(1, Length(AEntry.Texts) + Length(AEntry.Attrs));
+    if FUndoOpenHeld + held > 200000 then
     begin
       { **别调 ClearUndo** —— 它顺手把 FUndoOverflow 清成 False,于是这条
         "本条作废"的标志自己把自己抹掉:后面的条目继续往 FUndoOpen 里攒,
         CloseUndoGroup 时 `if not FUndoOverflow` 成立,**正好把那半条残缺记录
         推进了栈**,设计要防的事照样发生。清栈的三行在这里内联。 }
-      SetLength(FUndoOpen, 0);
-      FUndoOpenCount := 0;
+      DropOpenUndo;
       SetLength(FUndoStack, 0);
       SetLength(FRedoStack, 0);
       FUndoOverflow := True;      { 必须在清栈**之后**置位 }
@@ -13298,6 +13337,7 @@ begin
       SetLength(FUndoOpen, FUndoOpenCount * 2 + 16);
     FUndoOpen[FUndoOpenCount] := AEntry;
     Inc(FUndoOpenCount);
+    Inc(FUndoOpenHeld, held);
     Exit;
   end;
 
@@ -13370,21 +13410,13 @@ begin
         end;
       gukTreeRowShift:
         begin
-          { the opposite shift, on the flags as they are now; its own opposite is the redo }
+          { the opposite move, on the rows as they are now; its own opposite is the redo }
           Result[n].Kind := gukTreeRowShift;
           Result[n].Row := e.Row;
           Result[n].OldCount := -e.OldCount;
-          if e.OldCount > 0 then
-          begin
-            Result[n].OldHidden := ShiftTreeFlags(e.Row, -1, False);
-            Result[n].OldCheck := ShiftTreeChecks(e.Row, -1, TyNodeCheckNew);   { #357 }
-          end
-          else
-          begin
-            ShiftTreeFlags(e.Row, 1, e.OldHidden);
-            ShiftTreeChecks(e.Row, 1, e.OldCheck);
-          end;
+          if e.OldCount > 0 then RowGoes(Result[n]) else RowComes(e);
           InvalidateOrder;
+          if FEditing and not FEndingEdit and (FEditRow >= e.Row) then ReopenEditor;
         end;
       gukTreeRowMove:
         begin
@@ -13432,7 +13464,14 @@ begin
             反记录是"插列",于是重做会把它再删掉。 }
           Result[n].Kind := gukColInsert;
           Result[n].Col := e.Col;
-          InsertColumn(e.Col);
+          { #697: the entries of the column's own cells follow, and those after it move with it
+            -- also when the program took so many columns away since that it has no place }
+          if e.Col <= Header.Columns.Count then InsertColumn(e.Col)
+          else
+          begin
+            FCells.InsertCol(e.Col);
+            FAttrs.CellsMoved;
+          end;
           ApplyColumnSnapshot(e.Col, e.ColSnap);
         end;
       gukColInsert:
@@ -13441,7 +13480,12 @@ begin
           Result[n].Kind := gukColDelete;
           Result[n].Col := e.Col;
           Result[n].ColSnap := SnapshotColumn(e.Col);
-          DeleteColumn(e.Col);
+          if e.Col < Header.Columns.Count then DeleteColumn(e.Col)
+          else
+          begin
+            FCells.DeleteCol(e.Col);
+            FAttrs.CellsMoved;
+          end;
         end;
       gukColMove:
         begin
@@ -13511,6 +13555,7 @@ begin
     EndUpdate;
     FUndoBusy := False;
   end;
+  UpdateScrollBars;         { #697: the heights and hidden marks came back last }
 end;
 
 procedure TTyCustomStringGrid.Redo;
@@ -13530,6 +13575,7 @@ begin
     EndUpdate;
     FUndoBusy := False;
   end;
+  UpdateScrollBars;
 end;
 
 procedure TTyCustomStringGrid.CheckCellIndex(ACol, ARow: Integer);
@@ -13546,35 +13592,44 @@ begin
   StoreCell(ACol, ARow, AValue);
 end;
 
-procedure TTyCustomStringGrid.StoreCell(ACol, ARow: Integer; const AValue: string);
+procedure TTyCustomStringGrid.RecordCellUndo(ACol, ARow: Integer; const AOldText: string);
 var
-  k: string;
   e: TTyGridUndoEntry;
 begin
-  k := CellKey(ACol, ARow);
+  if FUndoBusy or (FUndoLimit = 0) then Exit;
+  e := Default(TTyGridUndoEntry);
+  e.Kind := gukCell;
+  e.Col := ACol;
+  e.Row := ARow;
+  e.OldText := AOldText;
+  RecordUndo(e);
+end;
+
+procedure TTyCustomStringGrid.ReopenEditor;
+var
+  c, r: Integer;
+begin
+  c := FEditCol;
+  r := FEditRow;
+  EndEdit(False);
+  BeginEdit(c, r);
+end;
+
+procedure TTyCustomStringGrid.StoreCell(ACol, ARow: Integer; const AValue: string);
+var
+  old: string;
+begin
   { 脏标记挂在这个收口点上 —— 编辑提交、粘贴、填充柄、勾选框、撤销/重做、
     行列增删搬格子,统统经过这里(与撤销的记录点是同一处口子)。
     只在值**真的**变了时置位:重复写同一个值不算改过。 }
-  if GetCells(ACol, ARow) <> AValue then
+  old := GetCells(ACol, ARow);
+  if old <> AValue then
   begin
     FModified := True;
     if not FOrderOutdated and OrderGoesBy(ACol) then FOrderOutdated := True;    { #700 }
+    RecordCellUndo(ACol, ARow, old);
+    FCells.Texts[ACol, ARow] := AValue;     { 写空串 = 删除条目,稀疏存储不为空值留位置 }
   end;
-  if not FUndoBusy then
-  begin
-    e.Kind := gukCell;
-    e.Col := ACol;
-    e.Row := ARow;
-    e.OldText := GetCells(ACol, ARow);
-    e.OldCount := 0;
-    if e.OldText <> AValue then RecordUndo(e);
-  end;
-  if AValue = '' then
-  begin
-    FCells.Delete(k)                  { 写空串 = 删除条目,稀疏存储不为空值留位置 }
-  end
-  else
-    FCells.Items[k] := AValue;        { 已存在则覆写,不存在则新增 }
   { 数据变了 → 汇总要重算。挂在这个收口点上,于是编辑、粘贴、填充、
     行置换、撤销全都自动失效 —— 与撤销的记录点是同一处口子。 }
   InvalidateAggregates;
@@ -13593,10 +13648,7 @@ begin
   { #140: written while the user edits it, the cell's new value goes into the editor, as LCL's
     EditorDoSetValue does -- the commit used to write the user's draft over it. }
   if FEditing and not FEndingEdit and (ACol = FEditCol) and (ARow = FEditRow) then
-  begin
-    EndEdit(False);
-    BeginEdit(ACol, ARow);
-  end;
+    ReopenEditor;
 end;
 
 procedure TTyCustomStringGrid.ClearRowContents(AFrom, ACount: Integer);
@@ -13700,9 +13752,8 @@ end;
 
 procedure TTyCustomStringGrid.ClearCells;
 var
-  keys: TStringList;
-  i, sep, c, r: Integer;
-  e: TTyGridUndoEntry;
+  i, r: Integer;
+  s: TTyGridStoredRow;
 begin
   { 从前这里直接 `FCells.Clear` —— 绕过 SetCells 那个记录点,于是清空不可撤销,
     连带**导入 CSV**整件事也撤不回来(导入的第一步就是清空)。
@@ -13715,32 +13766,21 @@ begin
   begin
     BeginUpdate;                { 整个清空 = 一条记录 }
     try
-      keys := TStringList.Create;
-      try
-        SnapshotCellKeys(keys);
-        for i := 0 to keys.Count - 1 do
-        begin
-          sep := Pos(':', keys[i]);
-          c := StrToIntDef(Copy(keys[i], 1, sep - 1), -1);
-          r := StrToIntDef(Copy(keys[i], sep + 1, MaxInt), -1);
-          if (c < 0) or (r < 0) then Continue;
-          e := Default(TTyGridUndoEntry);
-          e.Kind := gukCell;
-          e.Col := c;
-          e.Row := r;
-          e.OldText := GetCells(c, r);
-          RecordUndo(e);
-        end;
-      finally
-        keys.Free;
+      r := FCells.NextRow(0);
+      while r >= 0 do
+      begin
+        s := FCells.Rows[r];
+        for i := 0 to s.Count - 1 do
+          if s.Cells[i].Text <> '' then RecordCellUndo(s.Cells[i].Col, r, s.Cells[i].Text);
+        r := FCells.NextRow(r + 1);
       end;
-      FCells.Clear;
+      FCells.ClearTexts;
     finally
       EndUpdate;
     end;
   end
   else
-    FCells.Clear;
+    FCells.ClearTexts;
 
   { 数据没了 → 汇总也得重算。SetCells 上挂的那处失效同样够不着这里。 }
   InvalidateAggregates;
@@ -13748,28 +13788,9 @@ begin
   Invalidate;
 end;
 
-{ 把"写过的格"的键快照到 ADest。顺序不定 —— 两个调用方都不关心顺序
-  (ShiftCells 自己按数值重排,AutoFitColumnWidth 只是扫一遍)。 }
-procedure TTyCustomStringGrid.CollectKey(Item: string; const Key: string;
-  var AContinue: Boolean);
-begin
-  if FKeySink <> nil then FKeySink.Add(Key);
-  AContinue := True;
-end;
-
-procedure TTyCustomStringGrid.SnapshotCellKeys(ADest: TStrings);
-begin
-  FKeySink := ADest;
-  try
-    FCells.Iterate(@CollectKey);
-  finally
-    FKeySink := nil;
-  end;
-end;
-
 function TTyCustomStringGrid.StoredCellCount: Integer;
 begin
-  Result := FCells.Count;
+  Result := FCells.TextCount;
 end;
 
 function TTyCustomStringGrid.StoredCellAttrCount: Integer;
@@ -14845,7 +14866,7 @@ end;
 
 function TTyCustomStringGrid.IsHiddenRow(ARow: Integer): Boolean;
 begin
-  Result := FHiddenRows.IndexOf(IntToStr(ARow)) >= 0;
+  Result := FHiddenRows[ARow] <> nil;
 end;
 
 function TTyCustomStringGrid.NumHiddenRows: Integer;
@@ -14855,20 +14876,20 @@ end;
 
 procedure TTyCustomStringGrid.UnHideAllRows;
 var
-  i: Integer;
-  hidden: array of Integer;   { 别叫 rows —— 与 Rows[] 属性撞名 }
+  r: Integer;
 begin
   if FHiddenRows.Count = 0 then Exit;
   { 逐行走记录点,而不是把表 Clear 掉 —— 直接清表的话这一步撤销不了
     (栈里那些 HideRow 的记录还原的是"本来就没藏"的行,按下去毫无动静)。
     整批算一条。 }
-  SetLength(hidden, FHiddenRows.Count);
-  for i := 0 to FHiddenRows.Count - 1 do
-    hidden[i] := StrToIntDef(FHiddenRows[i], -1);
   BeginUpdate;
   try
-    for i := 0 to High(hidden) do
-      if hidden[i] >= 0 then SetRowHidden(hidden[i], False);
+    r := FHiddenRows.Next(0);
+    while r >= 0 do
+    begin
+      SetRowHidden(r, False);
+      r := FHiddenRows.Next(r + 1);
+    end;
   finally
     EndUpdate;
   end;
@@ -17637,8 +17658,8 @@ end;
 
 function TTyCustomStringGrid.DetectSortKind(ACol: Integer): TTyGridSortKind;
 var
-  keys: TStringList;
-  i, sep, c, r: Integer;
+  i, r: Integer;
+  stored: TTyGridStoredRow;
   s: string;
   allNum, allDate, any: Boolean;
 begin
@@ -17646,24 +17667,21 @@ begin
   allNum := True;
   allDate := True;
   any := False;
-  keys := TStringList.Create;
-  try
-    SnapshotCellKeys(keys);
-    for i := 0 to keys.Count - 1 do
+  r := FCells.NextRow(0);
+  while (r >= 0) and (allNum or allDate) do
+  begin
+    stored := FCells.Rows[r];
+    if stored.Find(ACol, i) and (stored.Cells[i].Text <> '') then
     begin
-      sep := Pos(':', keys[i]);
-      c := StrToIntDef(Copy(keys[i], 1, sep - 1), -1);
-      if c <> ACol then Continue;
-      r := StrToIntDef(Copy(keys[i], sep + 1, MaxInt), -1);
       s := Trim(GetCellText(ACol, r));
-      if s = '' then Continue;
-      any := True;
-      if allNum and IsNan(StrToFloatDef(s, NaN)) then allNum := False;
-      if allDate and (TyGridDateOf(s) = NoDateSentinel) then allDate := False;
-      if not (allNum or allDate) then Break;
+      if s <> '' then
+      begin
+        any := True;
+        if allNum and IsNan(StrToFloatDef(s, NaN)) then allNum := False;
+        if allDate and (TyGridDateOf(s) = NoDateSentinel) then allDate := False;
+      end;
     end;
-  finally
-    keys.Free;
+    r := FCells.NextRow(r + 1);
   end;
   if any and allNum then Result := gskNumber
   else if any and allDate then Result := gskDate
@@ -18122,16 +18140,16 @@ end;
 
 function TTyCustomStringGrid.FAttrs2Find(ACol, ARow: Integer): TTyGridCellAttr;
 begin
-  { 同上:逐格属性是稀疏的例外,常态不该为它建字符串。 }
+  { 同上:逐格属性是稀疏的例外,常态不该为它查。 }
   if FAttrs.IsEmpty then Exit(nil);
-  Result := FAttrs.Find(CellKey(ACol, ARow));
+  Result := FAttrs.Find(ACol, ARow);
 end;
 
 function TTyCustomStringGrid.GetCellColor(ACol, ARow: Integer): TTyColor;
 var a: TTyGridCellAttr;
 begin
   Result := TyColorNone;
-  a := FAttrs.Find(CellKey(ACol, ARow));
+  a := FAttrs.Find(ACol, ARow);
   if (a <> nil) and a.HasBackground then Result := a.Background;
 end;
 
@@ -18168,7 +18186,7 @@ function TTyCustomStringGrid.GetCellTextColor(ACol, ARow: Integer): TTyColor;
 var a: TTyGridCellAttr;
 begin
   Result := TyColorNone;
-  a := FAttrs.Find(CellKey(ACol, ARow));
+  a := FAttrs.Find(ACol, ARow);
   if (a <> nil) and a.HasTextColor then Result := a.TextColor;
 end;
 
@@ -18216,10 +18234,10 @@ function TTyCustomStringGrid.GetCellReadOnly(ACol, ARow: Integer): Boolean;
 var a: TTyGridCellAttr;
 begin
   Result := False;
-  { 没有任何逐格属性时直接走人 —— 连 CellKey 那个临时字符串都别建。
+  { 没有任何逐格属性时直接走人。
     这条在渲染路径上每格都要走(EditorKindFor → ShouldDrawCellText)。 }
   if FAttrs.IsEmpty then Exit;
-  a := FAttrs.Find(CellKey(ACol, ARow));
+  a := FAttrs.Find(ACol, ARow);
   if a <> nil then Result := a.ReadOnly;
 end;
 
@@ -18258,9 +18276,9 @@ begin
   c := GridColumn(ACol);
   if (c <> nil) and c.UseCellDisplay then Result := c.CellDisplay;
   if Assigned(FOnGetCellDisplay) then FOnGetCellDisplay(Self, ACol, ARow, Result);
-  if not FAttrs.IsEmpty then          { 见 GetCellReadOnly:空存储别建临时键 }
+  if not FAttrs.IsEmpty then          { 见 GetCellReadOnly }
   begin
-    a := FAttrs.Find(CellKey(ACol, ARow));
+    a := FAttrs.Find(ACol, ARow);
     if (a <> nil) and a.HasCellDisplay then Result := a.CellDisplay;
   end;
 end;
@@ -18958,7 +18976,7 @@ var a: TTyGridCellAttr;
 begin
   Result := '';
   if FAttrs.IsEmpty then Exit;      { 见 GetCellReadOnly }
-  a := FAttrs.Find(CellKey(ACol, ARow));
+  a := FAttrs.Find(ACol, ARow);
   if a <> nil then Result := a.Comment;
 end;
 
@@ -18991,7 +19009,7 @@ var a: TTyGridCellAttr;
 begin
   Result := [];
   if FAttrs.IsEmpty then Exit;
-  a := FAttrs.Find(CellKey(ACol, ARow));
+  a := FAttrs.Find(ACol, ARow);
   if (a <> nil) and a.HasFontStyle then Result := a.FontStyle;
 end;
 
@@ -19027,7 +19045,7 @@ var a: TTyGridCellAttr;
 begin
   Result := gcdText;
   if FAttrs.IsEmpty then Exit;
-  a := FAttrs.Find(CellKey(ACol, ARow));
+  a := FAttrs.Find(ACol, ARow);
   if (a <> nil) and a.HasCellDisplay then Result := a.CellDisplay;
 end;
 
@@ -19035,8 +19053,8 @@ function TTyCustomStringGrid.GetObjects(ACol, ARow: Integer): TObject;
 var a: TTyGridCellAttr;
 begin
   Result := nil;
-  if FAttrs.IsEmpty then Exit;      { 见 GetCellReadOnly:空存储别建临时键 }
-  a := FAttrs.Find(CellKey(ACol, ARow));
+  if FAttrs.IsEmpty then Exit;      { 见 GetCellReadOnly }
+  a := FAttrs.Find(ACol, ARow);
   if a <> nil then Result := a.Obj;
 end;
 
@@ -19632,144 +19650,50 @@ end;
 { ---- 行列增删 ------------------------------------------------------------- }
 
 procedure TTyCustomStringGrid.ShiftCells(AFromIndex, ADelta: Integer; ARows: Boolean);
-type
-  TCellPos = record C, R: Integer; end;
-var
-  attrKeys, merged: TStringList;
-  order: array of TCellPos;
-  n, i, c, r, sep: Integer;
-  k: string;
 
-  procedure MoveKey(AOldC, AOldR, ANewC, ANewR: Integer);
-  var ov: string;
-  begin
-    ov := Cells[AOldC, AOldR];
-    StoreCell(AOldC, AOldR, '');
-    StoreCell(ANewC, ANewR, ov);
-    { 属性(合并跨度等)必须**跟着文字一起搬** —— 从前只搬文字,
-      于是在合并块上方插一行,内容跟着走了、合并框留在原地。 }
-    FAttrs.MoveEntry(CellKey(AOldC, AOldR), CellKey(ANewC, ANewR));
-  end;
-
-  procedure DropCell(AC, AR: Integer);
+  { What the column that goes holds, cell by cell: these are what an undo writes back. The
+    columns after it move with the column itself, there as here (gukColDelete). }
+  procedure DropColumnCells;
   var
+    r, i: Integer;
     a: TTyGridCellAttr;
   begin
-    StoreCell(AC, AR, '');
-    { 合并计数是旁挂的汇总,不在属性对象里 —— 丢掉一个合并基准格必须跟着减。
-      不减的话 `HasMergedCells` 会一直答"有合并区"而实际一个都没有,
-      于是格线绘制永远走那条慢的逐列分段路径,取消合并也清不掉这个状态。 }
-    a := FAttrs.Find(CellKey(AC, AR));
-    if (a <> nil) and ((a.ColSpan > 1) or (a.RowSpan > 1)) then
+    r := FCells.NextRow(0);
+    while r >= 0 do
     begin
-      Dec(FMergeCount);
-      if FMergeCount < 0 then FMergeCount := 0;
-    end;
-    FAttrs.Remove(CellKey(AC, AR));
-  end;
-
-  { 取被搬那条轴上的下标(排序键)。 }
-  function AxisOf(const AP: TCellPos): Integer;
-  begin
-    if ARows then Result := AP.R else Result := AP.C;
-  end;
-
-  { 按被搬轴的下标**数值升序**排。
-    从前这里是 TStringList.Sort —— 字典序。而键是 IntToStr 拼出来的无填充十进制,
-    于是 "9" 排在 "10" 之后:增序搬时第 9 行会先搬进还没腾空的第 10 行,
-    把第 10 行的数据**直接销毁**,第 10 行随后腾空成一条空行。
-    行数 <= 10 的表看不出来 —— 整套增删测试当初就是这么假绿的。 }
-  procedure SortByAxis(ALo, AHi: Integer);
-  var lo, hi, pivot: Integer; t: TCellPos;
-  begin
-    if ALo >= AHi then Exit;
-    lo := ALo; hi := AHi;
-    pivot := AxisOf(order[(ALo + AHi) div 2]);
-    repeat
-      while AxisOf(order[lo]) < pivot do Inc(lo);
-      while AxisOf(order[hi]) > pivot do Dec(hi);
-      if lo <= hi then
+      if FCells.Rows[r].Find(AFromIndex, i) then
       begin
-        t := order[lo]; order[lo] := order[hi]; order[hi] := t;
-        Inc(lo); Dec(hi);
+        StoreCell(AFromIndex, r, '');
+        a := FAttrs.Find(AFromIndex, r);
+        if (a <> nil) and ((a.ColSpan > 1) or (a.RowSpan > 1)) and (FMergeCount > 0) then
+          Dec(FMergeCount);        { as in RowGoes }
+        if a <> nil then FAttrs.Remove(CellKey(AFromIndex, r));
       end;
-    until lo > hi;
-    SortByAxis(ALo, hi);
-    SortByAxis(lo, AHi);
+      r := FCells.NextRow(r + 1);
+    end;
   end;
 
 begin
-  { 稀疏存储:只搬**写过的**格。先快照键表再改,避免边遍历边改。
-    键取"有文字的格"与"有属性的格"的**并集** —— 只有合并、没有文字的格也得搬。 }
-  attrKeys := TStringList.Create;
-  try
-    attrKeys.Sorted := False;
-    SnapshotCellKeys(attrKeys);
-    attrKeys.Sorted := True;      { 只为去重,**不**作为搬移顺序 }
-    attrKeys.Duplicates := dupIgnore;
-    merged := TStringList.Create;
-    try
-      FAttrs.SnapshotKeys(merged);
-      for i := 0 to merged.Count - 1 do
-        attrKeys.Add(merged[i]);
-    finally
-      merged.Free;
-    end;
-
-    n := attrKeys.Count;
-    SetLength(order, n);
-    for i := 0 to n - 1 do
-    begin
-      k := attrKeys[i];
-      sep := Pos(':', k);
-      order[i].C := StrToIntDef(Copy(k, 1, sep - 1), 0);
-      order[i].R := StrToIntDef(Copy(k, sep + 1, MaxInt), 0);
-    end;
-  finally
-    attrKeys.Free;
-  end;
-
-  if n > 1 then SortByAxis(0, n - 1);
-
-  { 增(ADelta>0)时从大到小搬,否则会覆盖尚未搬走的格;删时从小到大。 }
-  if ADelta > 0 then
-    for i := n - 1 downto 0 do
-    begin
-      c := order[i].C; r := order[i].R;
-      if ARows then
-      begin
-        if r >= AFromIndex then MoveKey(c, r, c, r + ADelta);
-      end
-      else
-        if c >= AFromIndex then MoveKey(c, r, c + ADelta, r);
-    end
-  else
-    for i := 0 to n - 1 do
-    begin
-      c := order[i].C; r := order[i].R;
-      if ARows then
-      begin
-        if r = AFromIndex then DropCell(c, r)          { 被删那行的内容与属性 }
-        else if r > AFromIndex then MoveKey(c, r, c, r + ADelta);
-      end
-      else
-      begin
-        if c = AFromIndex then DropCell(c, r)
-        else if c > AFromIndex then MoveKey(c, r, c + ADelta, r);
-      end;
-    end;
-
-  { 按下标存的**旁挂表**也得跟着数据走 —— 它们键的是行下标,而上面只搬了
-    文字与格属性。不搬的话:行高粘在原下标上、落到另一行数据头上;
-    隐藏标记同理,原来藏着的行冒出来、另一行凭空消失 —— 用户会读成"又多/少一行"。 }
   if ARows then
   begin
+    { 按下标存的一切都跟着数据走:文字、格属性、行高、隐藏标记、树的折叠与勾选。
+      漏搬一种,用户读到的就是"又多/少一行"或"颜色跑到别的行上"。 }
     ShiftRowStateWithUndo(AFromIndex, ADelta);
     GrowMergesSpanningRow(AFromIndex, ADelta);
     InvalidateOrder;
   end
   else
   begin
+    if ADelta > 0 then
+    begin
+      if FCells.InsertCol(AFromIndex) then FModified := True;
+    end
+    else
+    begin
+      DropColumnCells;
+      if FCells.DeleteCol(AFromIndex) then FModified := True;
+    end;
+    FAttrs.CellsMoved;
     { **列轴同理** —— 这三张表键的是列下标,上面只搬了格子。
       不搬的话:筛选留在旧列号上,取出来的文字是空 → 每一行都不匹配 →
       **整张表变空**,而漏斗图标已经跟着列走了,用户在界面上找不到地方去清它。
@@ -19783,61 +19707,20 @@ begin
   end;
 end;
 
-{ 把"以行下标为键"的旁挂表整体平移。ADelta < 0 时,正落在 AFromIndex 上的那条被丢弃。
-  就地改键会撞上重复键,所以整表重建。 }
 procedure TTyCustomGrid.TrimRowStateTo(ANewCount: Integer);
 var
-  i, r: Integer;
-  doomed: array of Integer;
+  r: Integer;
 begin
-  { 先收集再删 —— 边遍历边删会跳过条目。 }
-  SetLength(doomed, 0);
-  for i := 0 to FRowHeights.Count - 1 do
+  r := FRowHeights.Next(ANewCount);
+  while r >= 0 do
   begin
-    r := StrToIntDef(FRowHeights[i], -1);
-    if r >= ANewCount then
-    begin
-      SetLength(doomed, Length(doomed) + 1);
-      doomed[High(doomed)] := r;
-    end;
-  end;
-  for i := 0 to High(doomed) do
-    SetRowHeights(doomed[i], 0);        { 走记录点 → 可撤销 }
-end;
-
-procedure TTyCustomGrid.ShiftRowKeyedTable(AList: TStringList;
-  AFromIndex, ADelta: Integer);
-var
-  i, r: Integer;
-  rebuilt: TStringList;
-  wasSorted: Boolean;
-begin
-  if (AList = nil) or (AList.Count = 0) or (ADelta = 0) then Exit;
-  rebuilt := TStringList.Create;
-  try
-    for i := 0 to AList.Count - 1 do
-    begin
-      r := StrToIntDef(AList[i], -1);
-      if r < 0 then Continue;
-      if r >= AFromIndex then
-      begin
-        if (ADelta < 0) and (r = AFromIndex) then Continue;   { 被删的那一行 }
-        Inc(r, ADelta);
-        if r < 0 then Continue;
-      end;
-      rebuilt.AddObject(IntToStr(r), AList.Objects[i]);
-    end;
-    wasSorted := AList.Sorted;
-    AList.Sorted := False;
-    AList.Clear;
-    for i := 0 to rebuilt.Count - 1 do
-      AList.AddObject(rebuilt[i], rebuilt.Objects[i]);
-    AList.Sorted := wasSorted;
-  finally
-    rebuilt.Free;
+    SetRowHeights(r, 0);                { 走记录点 → 可撤销 }
+    r := FRowHeights.Next(r + 1);
   end;
 end;
 
+{ 把"以列下标为键"的旁挂表整体平移。ADelta < 0 时,正落在 AFromIndex 上的那条被丢弃。
+  就地改键会撞上重复键,所以整表重建。 }
 procedure TTyCustomGrid.ShiftColKeyedTable(AList: TStringList;
   AFromIndex, ADelta: Integer);
 var
@@ -20446,25 +20329,17 @@ end;
 
 procedure TTyCustomStringGrid.CollectColumnTexts(ACol: Integer; ATexts: TStrings);
 var
-  keys: TStringList;
-  i, sep, c, r: Integer;
-  k: string;
+  i, r: Integer;
+  s: TTyGridStoredRow;
 begin
   { 只量**写过的**格 —— 稀疏存储让百万行空表也只走几条记录,不必扫全表。 }
-  keys := TStringList.Create;
-  try
-    SnapshotCellKeys(keys);
-    for i := 0 to keys.Count - 1 do
-    begin
-      k := keys[i];
-      sep := Pos(':', k);
-      c := StrToIntDef(Copy(k, 1, sep - 1), -1);
-      if c <> ACol then Continue;
-      r := StrToIntDef(Copy(k, sep + 1, MaxInt), -1);
+  r := FCells.NextRow(0);
+  while r >= 0 do
+  begin
+    s := FCells.Rows[r];
+    if s.Find(ACol, i) and (s.Cells[i].Text <> '') then
       ATexts.AddObject(GetCellText(ACol, r), TObject(PtrInt(r)));
-    end;
-  finally
-    keys.Free;
+    r := FCells.NextRow(r + 1);
   end;
 end;
 
@@ -23357,8 +23232,7 @@ begin
   Inc(FUndoDepth);
   if FUndoDepth = 1 then
   begin
-    SetLength(FUndoOpen, 0);
-    FUndoOpenCount := 0;
+    DropOpenUndo;
     FUndoOverflow := False;
   end;
 end;
@@ -23375,8 +23249,7 @@ begin
     PushUndoStep(FUndoOpen);
     if FUndoOpenCount > 0 then SetLength(FRedoStack, 0);
   end;
-  SetLength(FUndoOpen, 0);
-  FUndoOpenCount := 0;
+  DropOpenUndo;
   FUndoOverflow := False;
 end;
 
@@ -24240,7 +24113,7 @@ end;
 
 procedure TTyCustomStringGrid.MergeCells(ACol, ARow, AColSpan, ARowSpan: Integer);
 var
-  cs, rs: Integer;
+  a: TTyGridCellAttr;
 begin
   if (AColSpan <= 1) and (ARowSpan <= 1) then
   begin
@@ -24260,7 +24133,8 @@ begin
     Exit;
   end;
   { 合并成它已经是的那个跨度 = 不是一次改动(见 SetCellColor 里那段说明)。 }
-  if CellSpan(ACol, ARow, cs, rs) and (cs = AColSpan) and (rs = ARowSpan) then Exit;
+  a := FAttrs.Find(ACol, ARow);
+  if (a <> nil) and (a.ColSpan = AColSpan) and (a.RowSpan = ARowSpan) then Exit;
   with FAttrs.Ensure(CellKey(ACol, ARow)) do
   begin
     if (ColSpan <= 1) and (RowSpan <= 1) then Inc(FMergeCount);
@@ -24328,13 +24202,11 @@ begin
   if Result < 1 then Result := 1;
 end;
 
-procedure TTyCustomStringGrid.EnsureMerges;
+procedure TTyCustomStringGrid.ReadMerges;
 var
-  keys: TStringList;
+  s: TTyGridStoredRow;
   a: TTyGridCellAttr;
-  m: TTyGridMergedRange;
-  held: array of TTyGridMergedRange;
-  i, j, n, gap, sep: Integer;
+  i, n, r: Integer;
 
   { the ranges from ALo to AHi are looked through from their middle one, as MergeAt and
     BaseCellOf do: Reach says whether there is anything to find in them }
@@ -24351,52 +24223,39 @@ var
   end;
 
 begin
-  EnsureOrder;      { first: it may ask the host, who may merge cells }
-  if FMergesFor <> FAttrs.Stamp + 1 then
+  if FMergesFor = FAttrs.Stamp + 1 then Exit;
+  n := 0;
+  SetLength(FMerges, FMergeCount);
+  r := FCells.NextRow(0);
+  while r >= 0 do
   begin
-    n := 0;
-    SetLength(FMerges, FMergeCount);
-    keys := TStringList.Create;
-    try
-      FAttrs.SnapshotKeys(keys);
-      for i := 0 to keys.Count - 1 do
-      begin
-        a := TTyGridCellAttr(keys.Objects[i]);
-        if (a.ColSpan <= 1) and (a.RowSpan <= 1) then Continue;
-        if n = Length(FMerges) then SetLength(FMerges, 2 * n + 8);
-        sep := Pos(':', keys[i]);
-        FMerges[n].Col := StrToIntDef(Copy(keys[i], 1, sep - 1), -1);
-        FMerges[n].Row := StrToIntDef(Copy(keys[i], sep + 1, MaxInt), -1);
-        FMerges[n].ColSpan := a.ColSpan;
-        FMerges[n].RowSpan := a.RowSpan;
-        Inc(n);
-      end;
-    finally
-      keys.Free;
-    end;
-    SetLength(FMerges, n);
-    { the keys are in the order of their digits: a shell sort by row, then column }
-    gap := n div 2;
-    while gap > 0 do
+    s := FCells.Rows[r];
+    for i := 0 to s.Count - 1 do
     begin
-      for i := gap to n - 1 do
-      begin
-        m := FMerges[i];
-        j := i;
-        while (j >= gap) and ((FMerges[j - gap].Row > m.Row)
-          or ((FMerges[j - gap].Row = m.Row) and (FMerges[j - gap].Col > m.Col))) do
-        begin
-          FMerges[j] := FMerges[j - gap];
-          Dec(j, gap);
-        end;
-        FMerges[j] := m;
-      end;
-      gap := gap div 2;
+      a := TTyGridCellAttr(s.Cells[i].Attr);
+      if (a = nil) or ((a.ColSpan <= 1) and (a.RowSpan <= 1)) then Continue;
+      if n = Length(FMerges) then SetLength(FMerges, 2 * n + 8);
+      FMerges[n].Col := s.Cells[i].Col;
+      FMerges[n].Row := r;
+      FMerges[n].ColSpan := a.ColSpan;
+      FMerges[n].RowSpan := a.RowSpan;
+      Inc(n);
     end;
-    SetReach(0, n - 1);
-    FMergesFor := FAttrs.Stamp + 1;
-    FMergesShownFor := 0;
+    r := FCells.NextRow(r + 1);
   end;
+  SetLength(FMerges, n);
+  SetReach(0, n - 1);
+  FMergesFor := FAttrs.Stamp + 1;
+  FMergesShownFor := 0;
+end;
+
+procedure TTyCustomStringGrid.EnsureMerges;
+var
+  held: array of TTyGridMergedRange;
+  i: Integer;
+begin
+  EnsureOrder;      { first: it may ask the host, who may merge cells }
+  ReadMerges;
   if FMergesShownFor <> FOrderBuilds + 1 then
   begin
     { 合并块记的是一段**数据行**。只有这段数据行此刻正连续升序地显示着,它才成立
@@ -25558,13 +25417,14 @@ procedure TTyCustomStringGrid.ApplyOrderToData;
 type
   TCellSnap = record C, R: Integer; V: string; end;
 var
-  keys: TStringList;
   snap: array of TCellSnap;
+  s: TTyGridStoredRow;
+  n: Integer;
   { 格属性按值快照。**不能存 TTyGridCellAttr 引用** —— 那是 FAttrs 持有的对象,
     先删后写会指向已释放的内存。 }
   attrSnap: array of record C, R: Integer; A: TTyGridCellAttr; end;
   attrKeys: TStringList;
-  i, sep, c, r: Integer;
+  i, sep, r: Integer;
   k: string;
 begin
   EnsureOrder;
@@ -25590,22 +25450,21 @@ begin
     end;
 
   { --- 快照 --- }
-  keys := TStringList.Create;
-  try
-    SnapshotCellKeys(keys);
-    SetLength(snap, keys.Count);
-    for i := 0 to keys.Count - 1 do
-    begin
-      k := keys[i];
-      sep := Pos(':', k);
-      c := StrToIntDef(Copy(k, 1, sep - 1), -1);
-      r := StrToIntDef(Copy(k, sep + 1, MaxInt), -1);
-      snap[i].C := c;
-      snap[i].R := r;
-      snap[i].V := GetCells(c, r);
-    end;
-  finally
-    keys.Free;
+  SetLength(snap, FCells.TextCount);
+  n := 0;
+  r := FCells.NextRow(0);
+  while r >= 0 do
+  begin
+    s := FCells.Rows[r];
+    for i := 0 to s.Count - 1 do
+      if s.Cells[i].Text <> '' then
+      begin
+        snap[n].C := s.Cells[i].Col;
+        snap[n].R := r;
+        snap[n].V := s.Cells[i].Text;
+        Inc(n);
+      end;
+    r := FCells.NextRow(r + 1);
   end;
 
   { 属性快照:先把每条按值拷出来(FAttrs.Find 给的是它自己持有的对象)。 }

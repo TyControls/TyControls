@@ -933,6 +933,10 @@ Homepage: https://tycontrols.github.io/"/>
         <UnitName Value="tyControls.Grid.Csv"/>
       </Item>
       <Item>
+        <Filename Value="source/tyControls.Grid.Cells.pas"/>
+        <UnitName Value="tyControls.Grid.Cells"/>
+      </Item>
+      <Item>
         <Filename Value="source/tyControls.Grid.pas"/>
         <UnitName Value="tyControls.Grid"/>
       </Item>
