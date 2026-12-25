@@ -1,6 +1,6 @@
 unit test.grid.rowmove;
 { What goes along when rows come, go and come back by an undo: the heights and hidden marks kept by
-  row, the range of the scroll bars. }
+  row, the range of the scroll bars, the order of a sorted grid. }
 {$mode objfpc}{$H+}
 interface
 uses
@@ -11,6 +11,10 @@ type
   public
     function VRange: Integer;
     function HRange: Integer;
+    { the rows as they are shown, from the top }
+    function Shown: string;
+    { the same after the order was built again from nothing }
+    function ShownAnew: string;
   end;
 
   TTyGridRowMoveTest = class(TTestCase)
@@ -25,6 +29,8 @@ type
     procedure TestSeveralRowsKeepWhatTheLastRowsHave;
     procedure TestTheScrollRangeFollowsAnUndo;
     procedure TestTheScrollRangeFollowsAnUndoneColumn;
+    procedure TestASortedGridStaysSortedAfterAnUndo;
+    procedure TestAnUndoneEditDoesNotSortAgain;
   end;
 
 implementation
@@ -37,6 +43,20 @@ end;
 function TMoveGrid.HRange: Integer;
 begin
   Result := HScrollBar.Max;
+end;
+
+function TMoveGrid.Shown: string;
+var
+  p: Integer;
+begin
+  Result := '';
+  for p := 0 to DisplayRowCount - 1 do Result := Result + ' ' + IntToStr(DisplayToData(p));
+end;
+
+function TMoveGrid.ShownAnew: string;
+begin
+  InvalidateGridOrder;
+  Result := Shown;
 end;
 
 procedure TTyGridRowMoveTest.SetUp;
@@ -121,6 +141,48 @@ begin
   AssertEquals('the column gone', narrow, G.HRange);
   G.Redo;
   AssertEquals('and there again', wide, G.HRange);
+end;
+
+procedure TTyGridRowMoveTest.TestASortedGridStaysSortedAfterAnUndo;
+var
+  before, now: string;
+begin
+  { a height that comes back while the texts are still on their way has the order built then }
+  G := NewGrid(3, 40);
+  G.RowHeights[20] := 30;
+  G.SortByColumn(1, sdDescending);
+  before := G.Shown;
+  G.InsertRows(3, 3);
+  G.Undo;
+  AssertEquals('an insert undone', before, G.Shown);
+  G.RemoveRows(5, 2);
+  G.Undo;
+  now := G.Shown;
+  AssertEquals('a delete undone', G.ShownAnew, now);
+  G.Redo;
+  now := G.Shown;
+  AssertEquals('and done again', G.ShownAnew, now);
+  G.Undo;
+  before := G.Shown;
+  G.SwapRows(20, 3);
+  G.Undo;
+  AssertEquals('two rows back in their places', before, G.Shown);
+end;
+
+procedure TTyGridRowMoveTest.TestAnUndoneEditDoesNotSortAgain;
+var
+  before: string;
+begin
+  { an edit leaves the rows where they are until the grid is sorted again; so does undoing it }
+  G := NewGrid(3, 40);
+  G.SortByColumn(1, sdDescending);
+  G.Cells[1, 0] := 'zzz';
+  G.ClearUndo;
+  before := G.Shown;
+  G.Cells[1, 7] := 'yyy';
+  G.Undo;
+  AssertEquals(before, G.Shown);
+  AssertTrue('sorting again would move them', before <> G.ShownAnew);
 end;
 
 initialization

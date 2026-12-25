@@ -2569,6 +2569,7 @@ type
     FSortIgnoreCase: Boolean;
     FOnCanSort: TTyGridCanSortEvent;
     FUpdatingOrder: Integer;
+    FOrderDrops: Cardinal;        { #723: goes up each time the display order is dropped }
     { 显式隐藏的行(数据行号)。 }
     FHiddenRows: TStringList;
     { 当前有多少个合并区。只为了让格线绘制能 O(1) 地判断"要不要走逐段慢路径"。 }
@@ -11136,7 +11137,9 @@ var
   i, n, i2: Integer;
   e: TTyGridUndoEntry;
   gone: array of Integer;
+  drops: Cardinal;
 begin
+  drops := FOrderDrops;
   SetLength(Result, Length(AStep));
   n := 0;
   for i := Length(AStep) - 1 downto 0 do
@@ -11274,6 +11277,10 @@ begin
     Result[0].Rows := gone;
   end;
   if Length(FTreeCollapsedRows) > RowCount then SetLength(FTreeCollapsedRows, RowCount);
+  { #723: the texts of rows that move come back last, and a height before them sets the scroll
+    bars, which has the order built from texts still on their way. It is dropped again now if
+    the step dropped it at all: undoing an edit leaves the rows where they are, like the edit. }
+  if FOrderDrops <> drops then InvalidateOrder;
   { 反记录也要倒着存,这样重做时再倒一次就回到原顺序。 }
 end;
 
@@ -12290,6 +12297,7 @@ end;
 
 procedure TTyStringGrid.InvalidateOrder;
 begin
+  Inc(FOrderDrops);
   { 显示序变了 → 参与统计的行集合就变了。筛选、隐藏行、分组、行数增删
     最终都汇到这里,所以汇总的失效也挂在这一处。 }
   InvalidateAggregates;
