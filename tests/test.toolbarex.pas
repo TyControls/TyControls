@@ -223,7 +223,7 @@ end;
   BottomBorderPx rows wipes the line.
 
   The override made that reachable because it laid every child out at exactly ButtonHeight and
-  SetBounds silently CLAMPS UP to Constraints.MinHeight -- so a caption that needs more height
+  SetBounds silently CLAMPS UP to a child's own floor -- so a caption that needs more height
   than ButtonHeight grew the button downward, out of the bar. It is font-dependent, which is
   why the suite never saw it: the headless fallback font measures 21 where the real CJK font
   measures 28. These force the condition with an explicit MinHeight instead of relying on the
@@ -266,9 +266,8 @@ begin
   end;
 end;
 
-{ A real TTyButton MEASURES its own caption and writes the answer into Constraints.MinHeight,
-  overwriting anything a test assigns. So the defect's precondition -- "a child refuses to be as
-  short as ButtonHeight" -- cannot be faked by assignment; it has to be created the way the
+{ A real TTyButton MEASURES its own caption and cannot be shorter than that. The defect's
+  precondition -- "a child refuses to be as short as ButtonHeight" -- is created the way the
   reporter's machine created it, by asking the bar for a row shorter than the button's own
   measurement. Every guard below therefore ASSERTS the precondition it just set up: if the
   ambient font ever changes so the button no longer overflows, these fail loudly instead of
@@ -348,8 +347,8 @@ var TB: TTyToolBarExAccess; tall: TTyPanel; short: TTyButton;
 begin
   { The base bar takes the tallest floor in the row FIRST and lays out against it. The override
     kept the pre-fix line, so one clamped-taller child left the row ragged -- the second half of
-    the same report. The tall child is a TTyPanel because, unlike TTyButton, it does not
-    overwrite an assigned Constraints.MinHeight. }
+    the same report. The tall child is a TTyPanel because, unlike TTyButton, it has no
+    floor of its own beside Constraints.MinHeight. }
   TB := TTyToolBarExAccess.Create(FForm);
   TB.Parent := FForm;
   TB.Font.PixelsPerInch := 96;

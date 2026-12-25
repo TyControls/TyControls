@@ -18,7 +18,7 @@ uses
   fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.StyleModel,
   tyControls.BuiltinThemes, tyControls.Panel, tyControls.ExPanel, tyControls.Accordion,
-  tyControls.GlyphButtons;
+  tyControls.GlyphButtons, tyControls.Button;
 
 type
   TSectionProbe = class(TTyExPanel)
@@ -134,6 +134,7 @@ type
     procedure TestAddingAButtonMakesRoomAtOnce;
     procedure TestTheAreaLaysItsChildrenOutInARow;
     procedure TestAChildCountsAtItsMinimumWidth;
+    procedure TestAButtonCountsAtWhatItHasToDraw;
     procedure TestAnAreaWithItsOwnBackgroundDrawsNoBand;
     procedure TestAnEmptyAreaShowsItsSlotInTheDesignerOnly;
     { clicks }
@@ -897,12 +898,42 @@ begin
   b := NewChild(act, 30, 16);
   FPanel.CallAlign;
   AssertEquals('setup: the row of 20 and 30', 61, act.Width);
-  { a button sets its minimum from its caption; its Width follows only when it is next placed }
+  { its Width follows only when it is next placed }
   a.Constraints.MinWidth := 44;
   FPanel.CallAlign;
   act.CallAlign;
   AssertEquals('the row is measured with the minimum', 3 + 44 + 5 + 30 + 3, act.Width);
   AssertEquals('and the next child starts after it', 3 + 44 + 5, b.Left);
+end;
+
+{ #704: the least size of a button is its own and not in its Constraints. }
+procedure TTyExPanelSectionTest.TestAButtonCountsAtWhatItHasToDraw;
+var
+  act: TActionsProbe;
+  a: TTyButton;
+  b: TTabChild;
+  w, h: Integer;
+begin
+  Flat;
+  act := TActionsProbe.Create(FForm);
+  act.Parent := FPanel;
+  a := TTyButton.Create(FForm);
+  a.Controller := FCtl;
+  a.Parent := act;
+  a.SetBounds(0, 0, 20, 14);
+  b := NewChild(act, 30, 16);
+  { the floor rises; the button follows only when it is next placed }
+  a.StyleOverride := 'font-size: 12px;';
+  a.Caption := 'A caption';
+  w := a.Constraints.EffectiveMinWidth;
+  h := a.Constraints.EffectiveMinHeight;
+  AssertTrue(Format('setup: larger than it is (%d x %d of %d x %d)', [a.Width, a.Height, w, h]),
+    (w > a.Width + 10) and (h > a.Height) and (h < 26));
+  FPanel.CallAlign;
+  act.CallAlign;
+  AssertEquals('the row is measured with its caption', 3 + w + 5 + 30 + 3, act.Width);
+  AssertEquals('the next child starts after it', 3 + w + 5, b.Left);
+  AssertEquals('and it is centred at the height it has', (26 - h) div 2, a.Top);
 end;
 
 procedure TTyExPanelSectionTest.TestAnAreaWithItsOwnBackgroundDrawsNoBand;

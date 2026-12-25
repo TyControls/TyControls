@@ -5,7 +5,7 @@ unit test.button.lowheight;
 
   Two heights where there was one. The COMFORTABLE height is a line of content plus the
   style's vertical padding: what a tool bar, a flow panel and a dialog size their rows by.
-  The FLOOR is a line of content plus the border: what Constraints.MinHeight holds, so a
+  The FLOOR is a line of content plus the border: what the button cannot go below, so a
   height stored below the comfortable one is kept. In a box lower than the comfortable
   height the padding gives way and the caption stays whole and centred.
 
@@ -270,7 +270,7 @@ end;
 
 procedure TButtonLowHeightTest.TheFloorIsALineAndTheBorder;
 begin
-  AssertEquals('what the constraint holds', FB.Line + CBorderV, FB.Constraints.MinHeight);
+  AssertEquals('what the constraint holds', FB.Line + CBorderV, FB.Constraints.EffectiveMinHeight);
   FB.Height := 5;
   AssertEquals('and so what a height of 5 comes to', FB.Line + CBorderV, FB.Height);
 end;
@@ -278,7 +278,7 @@ end;
 procedure TButtonLowHeightTest.WithNoBorderTheFloorIsTheLine;
 begin
   FB.StyleOverride := 'border-width: 0px;';
-  AssertEquals(FB.Line, FB.Constraints.MinHeight);
+  AssertEquals(FB.Line, FB.Constraints.EffectiveMinHeight);
 end;
 
 { What the issue is for: LCL's TButton is 25 px high, and a form ported from it stores 25. }
@@ -287,7 +287,7 @@ var
   low: Integer;
 begin
   low := FB.ComfortableHeight - 4;
-  AssertTrue('setup: between the floor and the comfortable height', low > FB.Constraints.MinHeight);
+  AssertTrue('setup: between the floor and the comfortable height', low > FB.Constraints.EffectiveMinHeight);
   FB.Height := low;
   AssertEquals(low, FB.Height);
 end;
@@ -296,10 +296,10 @@ procedure TButtonLowHeightTest.TheComfortableHeightFollowsThePadding;
 var
   floor: Integer;
 begin
-  floor := FB.Constraints.MinHeight;
+  floor := FB.Constraints.EffectiveMinHeight;
   FB.StyleOverride := 'padding: 10px 12px;';
   AssertEquals('more padding: more comfortable', FB.Line + 20, FB.ComfortableHeight);
-  AssertEquals('the floor has no padding in it', floor, FB.Constraints.MinHeight);
+  AssertEquals('the floor has no padding in it', floor, FB.Constraints.EffectiveMinHeight);
 end;
 
 procedure TButtonLowHeightTest.InALowBoxTheCaptionIsWholeAndCentred;
@@ -348,7 +348,7 @@ begin
   b := NewButton('Save');
   b.Parent := bar;
   LayOut(bar);
-  AssertTrue('setup: the floor is lower', b.Constraints.MinHeight < b.ComfortableHeight);
+  AssertTrue('setup: the floor is lower', b.Constraints.EffectiveMinHeight < b.ComfortableHeight);
   AssertEquals(b.ComfortableHeight, b.Height);
 end;
 
@@ -526,7 +526,7 @@ begin
   a.SetBounds(0, 280, 40, 40);
   roomy := ArrowInk(a, 40);
   AssertTrue('setup: the arrow is drawn', roomy.Bottom > roomy.Top);
-  low := a.Constraints.MinHeight;        // the floor: all the padding but the border's share
+  low := a.Constraints.EffectiveMinHeight;        // the floor: all the padding but the border's share
   tight := ArrowInk(a, low);
   AssertTrue('the arrow is drawn in the low box', tight.Bottom > tight.Top);
   AssertTrue(Format('in the middle of it (%d above, %d below)', [tight.Top, low - tight.Bottom]),
@@ -593,7 +593,7 @@ begin
   end;
   LayOut(bar);
   AssertTrue('setup: tools went into the overflow', bar.OverflowCount > 0);
-  AssertTrue('setup: the floor is lower', b.Constraints.MinHeight < b.ComfortableHeight);
+  AssertTrue('setup: the floor is lower', b.Constraints.EffectiveMinHeight < b.ComfortableHeight);
   AssertEquals(b.ComfortableHeight, bar.FlyoutItemHeight);
 end;
 

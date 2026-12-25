@@ -311,13 +311,13 @@ type
       resolves through a fallback face with taller metrics, and DrawText clips with tlCenter,
       so a bar shorter than the ink loses the BOTTOM of every segment.
 
-      Constraints, deliberately, and NOT a proposed PreferredHeight: proposing one makes the
-      bar negotiate with its parent, and a child on a TTyToolBar bounced against the bar's
-      ButtonHeight until LCL aborted with "ChangeBounds loop detected". Constraints clamp
-      inside SetBounds instead, with no negotiation.
+      A size floor (TTySizeFloor), deliberately, and NOT a proposed PreferredHeight: proposing
+      one makes the bar negotiate with its parent, and a child on a TTyToolBar bounced against
+      the bar's ButtonHeight until LCL aborted with "ChangeBounds loop detected". The floor
+      clamps inside SetBounds instead, with no negotiation.
 
-      覆盖基类钩子:基类的 UpdateSizeConstraints 带守卫,LCL 跨屏 DPI 流程正在缩放同一份
-      Constraints 时会挡住这里的重算(见 tyControls.Base.pas)。没有它,一次 100%->250%
+      覆盖基类钩子:基类的 UpdateSizeConstraints 带守卫,跨屏 DPI 流程正在缩放同一个
+      下限时会挡住这里的重算(见 tyControls.Base.pas)。没有它,一次 100%->250%
       把系数应用了两遍,分段条来回一趟从 200x28 变成 336x39。 }
     procedure DoUpdateSizeConstraints; override;
     { The buttons' rectangles in CONTENT space (before the scroll offset), device px, for a
@@ -1309,7 +1309,7 @@ begin
   // 条目变了(数量、文字)→ 要的宽度也变了,AutoSize 的分段条必须重新贴合。
   // 这是本控件的"标题改变"钩子(标题住在按钮上,不在 TControl.Caption 上),所以
   // 下限也得先跟着走一遍(对应 TTyButton.TextChanged 里的那一步)——顺序要紧:
-  // AdjustSize 得在新的 Constraints 下跑,不然它按旧下限落一次、下一次 Invalidate 再纠。
+  // AdjustSize 得在新的下限下跑,不然它按旧下限落一次、下一次 Invalidate 再纠。
   UpdateSizeConstraints;
   if AutoSize then
   begin
@@ -2263,8 +2263,7 @@ begin
   if csDestroying in ComponentState then Exit;
   // 和 CalculatePreferredSize 同一次测量:报出去的宽度和守住的下限不会各说各话。
   MeasureNeeded(w, h);
-  Constraints.MinWidth  := w;
-  Constraints.MinHeight := h;
+  SetSizeFloor(w, h);
 end;
 
 { ---- painting ---- }

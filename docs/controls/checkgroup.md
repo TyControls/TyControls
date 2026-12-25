@@ -88,7 +88,7 @@ uses tyControls.CheckGroup;
 - 子复选框在**分组框客户区**内排列——`TTyGroupBox.AdjustClientRect` 已把客户区顶边下移到标题带之下，因此子复选框不会遮盖标题。
 - `Columns` 列**等分客户区宽度**，最后一列吸收整数除法余数（无缝拼贴）。
 - 填充**顺序**由 `ColumnLayout` 决定：默认 `clHorizontalThenVertical` 先横着填满一行再换行；`clVerticalThenHorizontal` 先竖着填满一列再换列。两种顺序的行数都是 `ceil(项数 / 列数)`——它们是同一张网格的两种走法，不是两张网格。
-- 行距（**行高**）取 `--row-height` 与**托管复选框自身 `Constraints.MinHeight`** 中的较大者，都换算到设备像素后比较——见 `TyGroupRowPitch`（`tyControls.GroupBox`），与 `TTyRadioGroup` 共用同一条规则。
+- 行距（**行高**）取 `--row-height` 与**托管复选框自身的最小高度**中的较大者，都换算到设备像素后比较——见 `TyGroupRowPitch`（`tyControls.GroupBox`），与 `TTyRadioGroup` 共用同一条规则。
   之前这里写死 `rowH := 24`：既是硬编码视觉值，又比默认浅色主题 96ppi 下托管复选框自己要的 25 少 1px，而 LCL 会把每一次 `SetBounds` 上钳到 `MinHeight`——于是**相邻两行重叠 1px**，下面那一行（更晚创建的兄弟窗口、z 序更高）就把上一行底部刮掉，正好是 2px 焦点环下边所在的位置。与 `TTyRadioGroup` 的 3px 是同一个缺陷，只是浅一些。
 - 布局在 `Items` 变化、`Columns` 变化、控件 `Resize` 与 `SetParent` 时自动重算。
 

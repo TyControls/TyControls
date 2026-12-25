@@ -54,6 +54,45 @@ type
     function TitleBarInactive: Boolean;
   end;
 
+  { #704. A control's SIZE FLOOR: the least size it can draw its own content in, in device px.
+
+    It is kept where LCL has a place for a minimum that belongs to the control, the interface
+    constraints (TSizeConstraints.SetInterfaceConstraints). Constraints.MinWidth / MinHeight are
+    the developer's: they are published and go to the form file, and the controls used to write
+    what they had measured over them. LCL takes the larger of the two wherever it sizes a control;
+    code that wants to know how small a control can get asks Constraints.EffectiveMinWidth /
+    EffectiveMinHeight, never MinWidth / MinHeight.
+
+    LCL looks after the developer's minimum, not after this one, so the two control bases hand it
+    on where LCL would do so: when the control is scaled (Scale), and when its window is made --
+    the widgetset is asked for limits of its own then, and GTK answers for every control, writing
+    1 x 1 over what is there (Restore). Neither side may drop the other's: the larger counts. }
+  TTySizeFloor = record
+  private
+    FPut: TSize;      // the minimum last written into the interface constraints
+    FOthers: TSize;   // the one the widgetset wrote there
+    FStoring: Boolean;
+    function Store(AControl: TControl; AWidth, AHeight: Integer): Boolean;
+  public
+    Width, Height: Integer;   // what the control needs; 0: nothing
+    { AControl needs AWidth x AHeight. It grows to that where it is smaller, by the layout pass
+      a change of its Constraints makes, and is never made smaller. The control and its parent are
+      told once, as of a new Constraints.MinWidth, whether or not the control has to grow: a
+      container may lay out by the floor (a tool window's actions). Once and not twice, because
+      some containers (TTyFlowPanel, TTyStackPanel, TTyRelativePanel) lay out the moment they are
+      told, and LCL applies a minimum only where bounds change: a layout too many moves the next
+      control before its own floor has risen, and leaves it too small. }
+    procedure Put(AControl: TControl; AWidth, AHeight: Integer);
+    procedure Restore(AControl: TControl);
+    { Called before LCL scales the control's bounds, and nobody is told: one of those containers
+      would size the control up to the new floor there and then, and LCL scale that size once
+      more. LCL tells the parent as it sets the bounds. }
+    procedure Scale(AControl: TControl; const AXFactor, AYFactor: Double);
+    { The floor is just being written, which makes LCL ask for a layout where the control is too
+      small: the control's AdjustSize does not pass that on. }
+    property Storing: Boolean read FStoring;
+  end;
+
   { A container whose chrome -- its frame, its focus ring, the separators between its bands --
     stays whole on top of its children. A windowed child owns its pixels and a
     graphic child is painted after its parent, so either one placed on the frame or across a
@@ -248,6 +287,7 @@ type
       theme changes, which reaches it only as a bare Invalidate. }
     FFitsToStyle: Boolean;
     FDpiAdjusting: Boolean;
+    FSizeFloor: TTySizeFloor;   // set through SetSizeFloor (#704)
     procedure RefitToStyle;
     { Swallows the one silent write TyBornAtDesignPPI makes (#207); every other change goes on. }
     procedure FontChanged(Sender: TObject); override;
@@ -285,9 +325,10 @@ type
     { ===== PER-MONITOR DPI: the size floor (see the twin on TTyCustomControl, and
       plans/2026-08-08-permonitor-dpi.md) =====================================
 
-      A control that clamps itself with Constraints computes that clamp in DEVICE px from
-      the live Font.PixelsPerInch. LCL's per-monitor pass ALSO scales Constraints
+      A control with a size floor (TTySizeFloor) computes it in DEVICE px from the live
+      Font.PixelsPerInch. The per-monitor pass ALSO scales it -- LCL its Constraints
       (TControl.DoAutoAdjustLayout -> TSizeConstraints.AutoAdjustLayout, control.inc:3232),
+      where the floor used to be kept, and DoAutoAdjustLayout below the floor with them (#704) --
       and LCL's pass RE-DERIVES the floor for us on the way: ScaleFontsPPI runs first
       (control.inc:4224), the font change reaches TControl.FontChanged -> Invalidate
       (control.inc:623), and every one of these controls recomputes its floor from that
@@ -300,26 +341,35 @@ type
       The cure is the invariant the chrome now obeys: PPI-derived state is a pure function
       of (PPI-independent input, current PPI), never X := f(X). UpdateSizeConstraints
       ALREADY is such a function -- it measures the caption at the current PPI and reads
-      the theme, it never reads the old Constraints -- so the fix is not to change how the
+      the theme, it never reads the old floor -- so the fix is not to change how the
       floor is computed but to make sure it is applied ONCE per crossing:
 
-        - during the pass the recompute is suppressed (InDpiAdjust), leaving LCL's own
-          proportional scaling of Constraints as the single application, which keeps the
-          bounds clamp inside DoAutoAdjustLayout meaningful;
+        - during the pass the recompute is suppressed (InDpiAdjust), leaving the
+          proportional scaling as the single application, which keeps the bounds clamp
+          inside LCL's DoAutoAdjustLayout meaningful;
         - after the pass the floor is re-derived exactly at the settled PPI, so what
-          finally sits in Constraints is F(PPI) and not a product of round-off factors.
+          finally holds is F(PPI) and not a product of round-off factors.
 
       Call UpdateSizeConstraints (guarded); override DoUpdateSizeConstraints (the work). }
     procedure Loaded; override;
     function InDpiAdjust: Boolean;
-    { Re-derive the Constraints floor at the CURRENT PPI. Empty here: most controls have no
-      floor and pay nothing. Overridden by every control that writes Constraints. }
+    { Re-derive the size floor at the CURRENT PPI and hand it to SetSizeFloor. Empty here: most
+      controls have no floor and pay nothing. }
     procedure DoUpdateSizeConstraints; virtual;
+    { #704: what this control needs for its content, device px. Never written into Constraints,
+      which are the developer's -- see TTySizeFloor. }
+    procedure SetSizeFloor(AWidth, AHeight: Integer);
     { The guarded entry point every call site uses. A no-op while LCL's DPI pass is running
       on this control; see InDpiAdjust's comment for why that is the whole fix. }
     procedure UpdateSizeConstraints;
     procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
       const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer); override;
+    { #704: the floor is scaled where LCL scales Constraints -- here, and by ScaleBy -- before
+      LCL holds the new bounds to it. Left at the old size, the floor of the denser monitor kept
+      the control as large as it was there. }
+    procedure DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+      const AXProportion, AYProportion: Double); override;
+    procedure ChangeScale(Multiplier, Divider: Integer); override;
     { ===== PER-MONITOR DPI: the SECOND latch -- an unset font SIZE =============
       (plans/2026-08-08-permonitor-dpi.md section 5. Twin on TTyCustomControl.)
 
@@ -458,6 +508,8 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { Not passed on while the size floor is being written, see TTySizeFloor.Storing. }
+    procedure AdjustSize; override;
     procedure Invalidate; override;
     function GetVersion: string;
     { #98/#99. A theme length token, in logical px, as this control reads it: a '--'
@@ -599,6 +651,7 @@ type
       theme changes, which reaches it only as a bare Invalidate. }
     FFitsToStyle: Boolean;
     FDpiAdjusting: Boolean;
+    FSizeFloor: TTySizeFloor;   // set through SetSizeFloor (#704)
     procedure RefitToStyle;
     { Whether this control keeps its LCL Color themed for the controls on it
       (KeepColorThemed): by default, a control that accepts child controls. One that gives
@@ -661,6 +714,7 @@ type
       this side and TTyLabel is on the other. }
     function InDpiAdjust: Boolean;
     procedure DoUpdateSizeConstraints; virtual;
+    procedure SetSizeFloor(AWidth, AHeight: Integer);
     procedure UpdateSizeConstraints;
     { #702. For an Invalidate that works out what size the caption needs, because a theme switch
       arrives as nothing else: whether this one comes only of the frame around being drawn anew
@@ -669,6 +723,10 @@ type
     function RepaintKeepsSize: Boolean;
     procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
       const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer); override;
+    { #704, the floor's own scaling. Twins of the ones on TTyGraphicControl -- read them there. }
+    procedure DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+      const AXProportion, AYProportion: Double); override;
+    procedure ChangeScale(Multiplier, Divider: Integer); override;
     { The SECOND latch. Twin of the one on TTyGraphicControl -- read it there. }
     procedure ScaleFontsPPI(const AToPPI: Integer; const AProportion: Double); override;
     { Born in the design space, the parent's PPI on parenting. Twin of the one on
@@ -688,6 +746,8 @@ type
     { #690: what the window has been told of the bounds, see TyMoveChildrenTogether }
     procedure CreateWnd; override;
     procedure DoSendBoundsToInterface; override;
+    { #704: the widgetset has just written its own limits over the size floor, see TTySizeFloor }
+    procedure InitializeWnd; override;
     { 这个子控件在自己的矩形上**替父控件画了一截框**(边框、焦点环、父控件的底色)。
       答 True 的子控件在父控件 Invalidate 时跟着重画 —— 父控件的框变了(获得焦点出了焦点环、
       悬停换了边框色、禁用、换 StyleClass),而窗口化子控件那块矩形父控件自己画不进去,
@@ -704,6 +764,8 @@ type
       judges it (render style applied). }
     function BodyCovers(const AStyle: TTyStyleSet): Boolean;
   public
+    { Not passed on while the size floor is being written, see TTySizeFloor.Storing. }
+    procedure AdjustSize; override;
     { 见 PaintsParentFrame:父控件的框一变,替它画框的子控件一起重画。GTK3 下还要先给
       擦除色一次机会(见 RefreshGtk3EraseColor)。 }
     procedure Invalidate; override;
@@ -1324,6 +1386,61 @@ end;
 {$ENDIF}
 
 procedure TyParentChainFontChanged(AControl: TControl); forward;
+
+{ TTySizeFloor }
+
+type
+  { what a change of its Constraints tells a control; protected in TControl }
+  TFloorControlAccess = class(TControl);
+
+{ True when the interface constraints have changed. }
+function TTySizeFloor.Store(AControl: TControl; AWidth, AHeight: Integer): Boolean;
+var
+  c: TSizeConstraints;
+begin
+  Width := AWidth;
+  Height := AHeight;
+  c := AControl.Constraints;
+  { a minimum there that is not the one we wrote is the widgetset's }
+  if c.MinInterfaceWidth <> FPut.cx then FOthers.cx := c.MinInterfaceWidth;
+  if c.MinInterfaceHeight <> FPut.cy then FOthers.cy := c.MinInterfaceHeight;
+  if AWidth < FOthers.cx then AWidth := FOthers.cx;
+  if AHeight < FOthers.cy then AHeight := FOthers.cy;
+  FPut.cx := AWidth;
+  FPut.cy := AHeight;
+  Result := (AWidth <> c.MinInterfaceWidth) or (AHeight <> c.MinInterfaceHeight);
+  if not Result then Exit;
+  FStoring := True;
+  try
+    c.SetInterfaceConstraints(AWidth, AHeight, c.MaxInterfaceWidth, c.MaxInterfaceHeight);
+  finally
+    FStoring := False;
+  end;
+end;
+
+procedure TTySizeFloor.Put(AControl: TControl; AWidth, AHeight: Integer);
+begin
+  if not Store(AControl, AWidth, AHeight) then Exit;
+  { LCL asks for a layout first and then tells the widgetset: held back, the new size reaches the
+    window when it knows the new limits. Qt cuts a widget off at the old maximum otherwise. }
+  AControl.DisableAutoSizing{$IFDEF DebugDisableAutoSizing}('TTySizeFloor.Put'){$ENDIF};
+  try
+    TFloorControlAccess(AControl).DoConstraintsChange(AControl.Constraints);
+  finally
+    AControl.EnableAutoSizing{$IFDEF DebugDisableAutoSizing}('TTySizeFloor.Put'){$ENDIF};
+  end;
+end;
+
+procedure TTySizeFloor.Restore(AControl: TControl);
+begin
+  Put(AControl, Width, Height);
+end;
+
+procedure TTySizeFloor.Scale(AControl: TControl; const AXFactor, AYFactor: Double);
+begin
+  if (Width = 0) and (Height = 0) then Exit;
+  Store(AControl, Round(Width * AXFactor), Round(Height * AYFactor));   // rounded as LCL rounds MinWidth
+end;
 
 { TTyCheckActionLink }
 
@@ -2045,10 +2162,20 @@ begin
   // Most controls own no size floor. Overridden where one exists.
 end;
 
+procedure TTyGraphicControl.SetSizeFloor(AWidth, AHeight: Integer);
+begin
+  FSizeFloor.Put(Self, AWidth, AHeight);
+end;
+
+procedure TTyGraphicControl.AdjustSize;
+begin
+  if not FSizeFloor.Storing then inherited AdjustSize;
+end;
+
 procedure TTyGraphicControl.UpdateSizeConstraints;
 begin
   { The one guard, in the one place every call site already goes through. See the
-    declaration: while LCL's DPI pass is running it is LCL that scales this control's
+    declaration: while LCL's DPI pass is running this control's floor is scaled with its
     Constraints, and a recompute here would compose with it into a squared factor.
 
     Nor while the control is being read (#627): every property that arrives before the style
@@ -2093,6 +2220,22 @@ begin
   if (AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI])
      and (AToPPI > 0) and (Font.PixelsPerInch = AToPPI) then
     UpdateSizeConstraints;
+end;
+
+procedure TTyGraphicControl.DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+  const AXProportion, AYProportion: Double);
+begin
+  { the modes, and the factors, LCL scales Constraints with in here }
+  if AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI] then
+    FSizeFloor.Scale(Self, AXProportion, AYProportion);
+  inherited DoAutoAdjustLayout(AMode, AXProportion, AYProportion);
+end;
+
+procedure TTyGraphicControl.ChangeScale(Multiplier, Divider: Integer);
+begin
+  if Multiplier <> Divider then
+    FSizeFloor.Scale(Self, Multiplier / Divider, Multiplier / Divider);
+  inherited ChangeScale(Multiplier, Divider);
 end;
 
 procedure TTyGraphicControl.ScaleFontsPPI(const AToPPI: Integer; const AProportion: Double);
@@ -4359,6 +4502,22 @@ begin
   // Most controls own no size floor. Overridden where one exists.
 end;
 
+procedure TTyCustomControl.SetSizeFloor(AWidth, AHeight: Integer);
+begin
+  FSizeFloor.Put(Self, AWidth, AHeight);
+end;
+
+procedure TTyCustomControl.AdjustSize;
+begin
+  if not FSizeFloor.Storing then inherited AdjustSize;
+end;
+
+procedure TTyCustomControl.InitializeWnd;
+begin
+  inherited InitializeWnd;
+  FSizeFloor.Restore(Self);
+end;
+
 function TTyCustomControl.RepaintKeepsSize: Boolean;
 var
   ver: Cardinal;
@@ -4391,6 +4550,22 @@ begin
   if (AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI])
      and (AToPPI > 0) and (Font.PixelsPerInch = AToPPI) then
     UpdateSizeConstraints;
+end;
+
+procedure TTyCustomControl.DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+  const AXProportion, AYProportion: Double);
+begin
+  // See the TTyGraphicControl twin.
+  if AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI] then
+    FSizeFloor.Scale(Self, AXProportion, AYProportion);
+  inherited DoAutoAdjustLayout(AMode, AXProportion, AYProportion);
+end;
+
+procedure TTyCustomControl.ChangeScale(Multiplier, Divider: Integer);
+begin
+  if Multiplier <> Divider then
+    FSizeFloor.Scale(Self, Multiplier / Divider, Multiplier / Divider);
+  inherited ChangeScale(Multiplier, Divider);
 end;
 
 procedure TTyCustomControl.ScaleFontsPPI(const AToPPI: Integer; const AProportion: Double);

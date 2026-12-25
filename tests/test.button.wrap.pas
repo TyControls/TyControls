@@ -238,10 +238,10 @@ begin
     b := NewWrap(ctl);
     b.Caption := CLong;
     b.Invalidate;
-    AssertTrue('one line: the floor is the caption''s width', b.Constraints.MinWidth > 150);
+    AssertTrue('one line: the floor is the caption''s width', b.Constraints.EffectiveMinWidth > 150);
     b.WordWrap := True;
-    AssertEquals('wrapping: no width floor', 0, b.Constraints.MinWidth);
-    AssertTrue('the height floor stays a line', b.Constraints.MinHeight > 8);
+    AssertEquals('wrapping: no width floor', 0, b.Constraints.EffectiveMinWidth);
+    AssertTrue('the height floor stays a line', b.Constraints.EffectiveMinHeight > 8);
     b.SetBounds(0, 0, 90, 80);
     AssertEquals('so it can be narrower than its caption', 90, b.Width);
   finally
@@ -561,11 +561,11 @@ begin
     b := NewLink(ctl);
     b.SetBounds(0, 0, 260, 40);
     b.Preferred(w, hWith);
-    floorWith := b.Constraints.MinHeight;
+    floorWith := b.Constraints.EffectiveMinHeight;
     AssertEquals('a command link keeps its width', 0, w);
     b.CommandLinkHint := '';
     b.Preferred(w, hWithout);
-    floorWithout := b.Constraints.MinHeight;
+    floorWithout := b.Constraints.EffectiveMinHeight;
     AssertTrue(Format('the note is part of the height AutoSize asks for (%d vs %d)',
       [hWith, hWithout]), hWith > hWithout + 8);
     AssertTrue(Format('and of the floor (%d vs %d)', [floorWith, floorWithout]),

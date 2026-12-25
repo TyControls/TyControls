@@ -774,8 +774,8 @@ var
 begin
   { The children's sizes are device px at this control's density; asked for another, they
     are scaled over, so that one row is in one scale. A child counts at its minimum size
-    when that is larger: a button sets MinWidth from its caption, and SetBounds then makes
-    it wider than the Width it was given. }
+      when that is larger: a button is never narrower than its caption, and SetBounds makes
+      it wider than the Width it was given. }
   own := OwnPPI;
   AKids := nil;
   ws := nil;
@@ -789,9 +789,9 @@ begin
     c := Controls[i];
     if not c.IsControlVisible then Continue;
     w := c.Width;
-    if c.Constraints.MinWidth > w then w := c.Constraints.MinWidth;
+    if c.Constraints.EffectiveMinWidth > w then w := c.Constraints.EffectiveMinWidth;
     h := c.Height;
-    if c.Constraints.MinHeight > h then h := c.Constraints.MinHeight;
+    if c.Constraints.EffectiveMinHeight > h then h := c.Constraints.EffectiveMinHeight;
     AKids[n] := c;
     ws[n] := MulDiv(w, APPI, own);
     hs[n] := MulDiv(h, APPI, own);

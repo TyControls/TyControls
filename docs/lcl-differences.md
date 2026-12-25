@@ -40,6 +40,7 @@ TyControls 的属性名和语义尽量与 LCL 一致，从 Lazarus 移植的代�
 - **在 `TTyDateTimePicker` 里按 `Delete` 会把整个日期清成 NULL**,和 `N` 键一样(LCL 只认 `N`)。不想让用户清空，设 `NullInputAllowed := False`。
 - **Windows 上 `TTyForm` 的 `WindowState := wsFullScreen` 是真正的全屏**(4.0 起):盖满窗口所在的整块显示器，任务栏也盖住，直角、不能拖边改大小。LCL 在 Windows 上把 `wsFullScreen` 当最大化。设回 `wsNormal` / `wsMaximized` 退出。详见 [ttyform.md](controls/ttyform.md) §4.2。
 - **Windows 上顶层 `TTyForm` 的 `Width` / `Height` 是看得见的窗口**(4.0 起)。LCL 的窗体尺寸是窗口减去按窗口样式推算的边框，`TTyForm` 没有那圈边框，照 LCL 算会每次保存再设回都缩小;现在写进去、读回来都是看得见的大小，`ClientWidth` / `ClientHeight` 和 `Constraints` 也一样。`Left` / `Top` 仍是窗口坐标。设计期照 LCL 的规矩，嵌入的窗体窗口就是它的大小。详见 [ttyform.md](controls/ttyform.md) §8。
+- **按钮、复选框、单选钮、开关、标签和按钮组不会缩得比自己的内容还小**(标签只管高度)。这个最小尺寸是控件自己的，不写进 `Constraints`:`Constraints.MinWidth` / `MinHeight` 只放你设的值，两者取大的那个，比内容还小的 `MaxWidth` / `MaxHeight` 不起作用(4.0 起；3.x 把量出来的值写进 `Constraints`，还会存进窗体)。代码里要知道控件最小能到多少，读 `Constraints.EffectiveMinWidth` / `EffectiveMinHeight`。派生类想把它放低，覆盖 `DoUpdateSizeConstraints`,不调 `inherited`,自己调 `SetSizeFloor`;写 `Constraints.MinWidth := 0` 降不下来。旧版本存的窗体里带着当时量出来的值，载入后算是你设的，不需要就删掉。
 
 ## 容器的 `ParentBackground`
 

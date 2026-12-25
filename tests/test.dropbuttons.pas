@@ -104,7 +104,7 @@ type
     procedure TestPreferredHeightIsAlwaysZero;
   end;
 
-  { SIZE FLOOR(Constraints.Min*)。手写的 Height 和主题的 --control-height 都只是**请求**;
+  { SIZE FLOOR(Constraints.EffectiveMin*)。手写的 Height 和主题的 --control-height 都只是**请求**;
     真正**做得到**的尺寸由字体、内边距和箭头区决定,而这三样只有控件自己同时知道。
     Linux/Qt6 上同一个 9pt 中文标题会走一张 ink 更高的回落字体,DrawText 又是裁剪 + tlCenter,
     所以盒子矮了掉的是标题的**下半截**——只在那个平台上,而且悄无声息。
@@ -852,14 +852,14 @@ begin
     D.Caption := 'Export';
     D.ArrowWidth := 18;
     D.Invalidate;                       // 换肤送到控件手上的就是一个裸 Invalidate
-    w18 := D.Constraints.MinWidth;
-    h18 := D.Constraints.MinHeight;
+    w18 := D.Constraints.EffectiveMinWidth;
+    h18 := D.Constraints.EffectiveMinHeight;
 
     D.ArrowWidth := 0;                  // setter 自带 Invalidate,下限跟着重量
     AssertEquals('dropping the arrow zone lowers the width floor by exactly 18',
-      w18 - 18, D.Constraints.MinWidth);
+      w18 - 18, D.Constraints.EffectiveMinWidth);
     AssertEquals('the arrow sits BESIDE the caption, so the height floor does not move',
-      h18, D.Constraints.MinHeight);
+      h18, D.Constraints.EffectiveMinHeight);
   finally
     D.Free; Ctl.Free;
   end;
@@ -882,12 +882,12 @@ begin
 
     Ctl.LoadThemeCss(cDropTightCss);        // --drop-arrow-width: 18px
     M.Invalidate;
-    narrow := M.Constraints.MinWidth;
+    narrow := M.Constraints.EffectiveMinWidth;
 
     Ctl.LoadThemeCss(cDropWideArrowCss);    // 同样的字体和内边距,只有箭头 18 -> 40
     M.Invalidate;
     AssertEquals('a 22px wider arrow metric raises the width floor by exactly 22',
-      narrow + 22, M.Constraints.MinWidth);
+      narrow + 22, M.Constraints.EffectiveMinWidth);
   finally
     M.Free; Ctl.Free;
   end;
@@ -912,9 +912,9 @@ begin
     D.CallMeasure(96, tw, th);
 
     AssertTrue(Format('the split button''s height floor covers the caption ink (%d >= %d)',
-      [D.Constraints.MinHeight, th]), D.Constraints.MinHeight >= th);
+      [D.Constraints.EffectiveMinHeight, th]), D.Constraints.EffectiveMinHeight >= th);
     AssertTrue(Format('and the menu button''s does too (%d >= %d)',
-      [M.Constraints.MinHeight, th]), M.Constraints.MinHeight >= th);
+      [M.Constraints.EffectiveMinHeight, th]), M.Constraints.EffectiveMinHeight >= th);
 
     { 提一个不可能的尺寸,钳制必须赢——把下限放进 Constraints 而不是"提议尺寸",图的就是
       这个:它在 SetBounds 里钳,不参与协商。 }
@@ -944,15 +944,15 @@ begin
 
     Ctl.LoadThemeCss('TyButton { font-size: 20px; padding: 8px; }');
     D.Invalidate;
-    bigH := D.Constraints.MinHeight;
-    bigW := D.Constraints.MinWidth;
+    bigH := D.Constraints.EffectiveMinHeight;
+    bigW := D.Constraints.EffectiveMinWidth;
 
     Ctl.LoadThemeCss('TyButton { font-size: 8px; padding: 1px; }');
     D.Invalidate;
     AssertTrue(Format('a smaller font+padding lowers the height floor (%d -> %d)',
-      [bigH, D.Constraints.MinHeight]), D.Constraints.MinHeight < bigH);
+      [bigH, D.Constraints.EffectiveMinHeight]), D.Constraints.EffectiveMinHeight < bigH);
     AssertTrue(Format('...and the width floor with it (%d -> %d)',
-      [bigW, D.Constraints.MinWidth]), D.Constraints.MinWidth < bigW);
+      [bigW, D.Constraints.EffectiveMinWidth]), D.Constraints.EffectiveMinWidth < bigW);
   finally
     D.Free; Ctl.Free;
   end;
@@ -984,9 +984,9 @@ begin
     M.AutoSize := True;
     Bar.ButtonHeight := 41;            // 真要是循环了,进程在这里就没了
     AssertTrue(Format('the bar asks for a height the split button''s floor can honour (%d)',
-      [D.Constraints.MinHeight]), D.Constraints.MinHeight <= 40);
-    AssertTrue(Format('and the menu button''s too (%d)', [M.Constraints.MinHeight]),
-      M.Constraints.MinHeight <= 40);
+      [D.Constraints.EffectiveMinHeight]), D.Constraints.EffectiveMinHeight <= 40);
+    AssertTrue(Format('and the menu button''s too (%d)', [M.Constraints.EffectiveMinHeight]),
+      M.Constraints.EffectiveMinHeight <= 40);
   finally
     F.Free;
   end;

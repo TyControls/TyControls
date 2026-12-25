@@ -58,7 +58,7 @@ type
     procedure TestAutoSizedButtonDrawsItsWholeCaption;
   end;
 
-  { SIZE FLOOR(Constraints.Min*)。手写的 Height 和主题的 --control-height 都只是**请求**;
+  { SIZE FLOOR(Constraints.EffectiveMin*)。手写的 Height 和主题的 --control-height 都只是**请求**;
     做得到的尺寸由字体和内边距决定,而只有控件同时知道这两样。色块按钮的特别之处在于:它
     **一个字都不画 Caption**——高度下限要是照基类量 Caption 的一行来算,就等于替一行根本不
     存在的字留位置;而 ShowText 打开时画的那串 '#RRGGBB' 又确实需要一整行。
@@ -520,11 +520,11 @@ begin
     B.SetBounds(0, 0, 88, 30);
     B.Caption := '';
     B.Invalidate;
-    bare := B.Constraints.MinWidth;
+    bare := B.Constraints.EffectiveMinWidth;
 
     B.Caption := 'A caption this button DOES draw';
     AssertTrue('会画的 Caption 必须进宽度下限',
-      B.Constraints.MinWidth > bare);
+      B.Constraints.EffectiveMinWidth > bare);
   finally
     B.Free; Ctl.Free;
   end;
@@ -555,7 +555,7 @@ begin
     AssertEquals('comfortable: the swatch minimum plus 4px+4px of padding',
       TyColorButtonMinSwatch + 8, B.ComfortableHeight);
     AssertEquals('the floor is the swatch minimum itself (#241)',
-      TyColorButtonMinSwatch, B.Constraints.MinHeight);
+      TyColorButtonMinSwatch, B.Constraints.EffectiveMinHeight);
   finally
     B.Free; Ctl.Free;
   end;
@@ -581,9 +581,9 @@ begin
 
     AssertEquals('comfortable: one hex line plus the vertical padding',
       th + 8, B.ComfortableHeight);
-    AssertEquals('the floor is the hex line (#241)', th, B.Constraints.MinHeight);
+    AssertEquals('the floor is the hex line (#241)', th, B.Constraints.EffectiveMinHeight);
     AssertTrue('...and it really is above the swatch-only floor',
-      B.Constraints.MinHeight > TyColorButtonMinSwatch);
+      B.Constraints.EffectiveMinHeight > TyColorButtonMinSwatch);
   finally
     B.Free; Ctl.Free;
   end;
@@ -607,12 +607,12 @@ begin
     B.SetBounds(0, 0, 88, 30);
     B.ShowText := False;
     B.Invalidate;
-    swatchOnly := B.Constraints.MinWidth;
+    swatchOnly := B.Constraints.EffectiveMinWidth;
 
     B.ShowText := True;
     AssertEquals('the extra width is exactly the gap plus the hex string that gets drawn',
       swatchOnly + TyColorButtonSwatchGap + B.CallMeasureHex(96),
-      B.Constraints.MinWidth);
+      B.Constraints.EffectiveMinWidth);
   finally
     B.Free; Ctl.Free;
   end;
@@ -635,15 +635,15 @@ begin
 
     Ctl.LoadThemeCss('TyButton { font-size: 20px; padding: 8px; }');
     B.Invalidate;
-    bigH := B.Constraints.MinHeight;
-    bigW := B.Constraints.MinWidth;
+    bigH := B.Constraints.EffectiveMinHeight;
+    bigW := B.Constraints.EffectiveMinWidth;
 
     Ctl.LoadThemeCss('TyButton { font-size: 8px; padding: 1px; }');
     B.Invalidate;
     AssertTrue(Format('a smaller font+padding lowers the height floor (%d -> %d)',
-      [bigH, B.Constraints.MinHeight]), B.Constraints.MinHeight < bigH);
+      [bigH, B.Constraints.EffectiveMinHeight]), B.Constraints.EffectiveMinHeight < bigH);
     AssertTrue(Format('...and the width floor with it (%d -> %d)',
-      [bigW, B.Constraints.MinWidth]), B.Constraints.MinWidth < bigW);
+      [bigW, B.Constraints.EffectiveMinWidth]), B.Constraints.EffectiveMinWidth < bigW);
   finally
     B.Free; Ctl.Free;
   end;
@@ -669,7 +669,7 @@ begin
     B.AutoSize := True;
     Bar.ButtonHeight := 41;            // 真要是循环了,进程在这里就没了
     AssertTrue(Format('the bar asks for a height the floor can honour (%d)',
-      [B.Constraints.MinHeight]), B.Constraints.MinHeight <= 40);
+      [B.Constraints.EffectiveMinHeight]), B.Constraints.EffectiveMinHeight <= 40);
   finally
     F.Free;
   end;

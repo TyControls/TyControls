@@ -242,8 +242,7 @@ end;
 
 procedure TTyPageScrollerArrow.DoUpdateSizeConstraints;
 begin
-  Constraints.MinWidth := 0;
-  Constraints.MinHeight := 0;
+  SetSizeFloor(0, 0);
 end;
 
 procedure TTyPageScrollerArrow.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);

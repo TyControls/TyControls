@@ -12,7 +12,7 @@ interface
 uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, ExtCtrls, Menus, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.PlatformWS, tyControls.Form,
-  tyControls.WindowEffects;
+  tyControls.Button, tyControls.WindowEffects;
 
 type
   TFrameFormAccess = class(TTyForm)
@@ -86,6 +86,7 @@ type
     procedure TestTheWindowCannotGetNarrowerThanItsTitleBar;
     procedure TestAnchoredChildrenCountToo;
     procedure TestAStretchingChildShrinksToItsOwnMinimum;
+    procedure TestAStretchingButtonShrinksToItsCaption;
     procedure TestRightControlsAloneStopAtTheTrafficLights;
   end;
 
@@ -653,6 +654,37 @@ begin
     Application.ProcessMessages;
     AssertEquals('its left edge, its minimum, and the gap it keeps on its right',
       start + 120 + (bar.ClientWidth - (search.Left + search.Width)), TyTestPlatform.LastFrame.MinSize.cx);
+  finally
+    F.Free;
+  end;
+end;
+
+procedure TMacTitleBarAlignTest.TestAStretchingButtonShrinksToItsCaption;
+var
+  F: TFrameFormAccess;
+  bar: TTyCustomTitleBar;
+  b: TTyButton;
+  start: Integer;
+begin
+  { #704: a button has a least width of its own, which is not in its Constraints }
+  NeedWidgetSet;
+  F := NewMacForm;
+  try
+    bar := F.TitleBar;
+    bar.Align := alTop;
+    start := bar.CaptionLayout.Content.Left;
+    b := TTyButton.Create(F);
+    b.Parent := bar;
+    b.Caption := 'Search in all folders';
+    b.SetBounds(start, 2, 300, 20);
+    b.Anchors := [akTop, akLeft, akRight];
+    F.Show;
+    Application.ProcessMessages;
+    AssertTrue('setup: narrower than it is now, not nothing',
+      (b.Constraints.EffectiveMinWidth > 60) and (b.Constraints.EffectiveMinWidth < b.Width));
+    AssertEquals('its left edge, its caption, and the gap it keeps on its right',
+      start + b.Constraints.EffectiveMinWidth + (bar.ClientWidth - (b.Left + b.Width)),
+      TyTestPlatform.LastFrame.MinSize.cx);
   finally
     F.Free;
   end;

@@ -750,8 +750,7 @@ type
 
 procedure TTyCoolBandChevron.DoUpdateSizeConstraints;
 begin
-  Constraints.MinWidth := 0;
-  Constraints.MinHeight := 0;
+  SetSizeFloor(0, 0);
 end;
 
 // -----------------------------------------------------------------------------

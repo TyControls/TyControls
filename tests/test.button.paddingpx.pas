@@ -303,7 +303,7 @@ begin
     begin
       b := NewButton(CPads[d], CPPIs[p], 'Support');
       AssertEquals('setup: no border, so the floor is the content',
-        b.NeedH(CPPIs[p]), b.Constraints.MinHeight);
+        b.NeedH(CPPIs[p]), b.Constraints.EffectiveMinHeight);
       h := b.ComfortableHeight;
       bmp := TBitmap.Create;
       try

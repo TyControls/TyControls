@@ -317,7 +317,7 @@ begin
   Cross(HI);
 
   AssertTrue(Format('an auto-sized button designed 40 px tall is %d px tall at 168 PPI,'
-    + ' and it is %d (floor %d)', [S(40, HI), b.Height, b.Constraints.MinHeight]),
+    + ' and it is %d (floor %d)', [S(40, HI), b.Height, b.Constraints.EffectiveMinHeight]),
     Abs(b.Height - S(40, HI)) <= 1);
 end;
 

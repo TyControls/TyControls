@@ -99,13 +99,13 @@ type
       by the font, and only the control knows it — on Linux/Qt6 the same 9pt CJK caption
       resolves a fallback face whose ink is taller than Windows', and DrawText draws with
       Clipping on and tlCenter, so a box shorter than the ink loses the BOTTOM of the text.
-      Constraints, deliberately, and NOT CalculatePreferredSize's height: proposing a height
-      makes the control negotiate with its parent, and that is what once bounced a TTyButton
-      against a TTyToolBar's ButtonHeight until LCL aborted with "ChangeBounds loop detected".
-      Constraints clamp inside SetBounds instead, with no negotiation.
+      A size floor (TTySizeFloor), deliberately, and NOT CalculatePreferredSize's height:
+      proposing a height makes the control negotiate with its parent, and that is what once
+      bounced a TTyButton against a TTyToolBar's ButtonHeight until LCL aborted with
+      "ChangeBounds loop detected". The floor clamps inside SetBounds instead, with no negotiation.
 
-      覆盖基类钩子:基类的 UpdateSizeConstraints 带守卫,LCL 跨屏 DPI 流程正在缩放同一份
-      Constraints 时会挡住这里的重算(见 tyControls.Base.pas)。没有它,一次 100%->250%
+      覆盖基类钩子:基类的 UpdateSizeConstraints 带守卫,跨屏 DPI 流程正在缩放同一个
+      下限时会挡住这里的重算(见 tyControls.Base.pas)。没有它,一次 100%->250%
       把系数应用了两遍,来回三趟宽度还会继续往上爬。 }
     procedure DoUpdateSizeConstraints; override;
     { #172: the caption is the control's own Caption -- a field of its own hid it, and an
@@ -600,8 +600,7 @@ begin
       多大,滑块也是从高度推的 —— 一个 20x14 的裸开关画出来仍然是一个完整的小开关,没有
       任何东西"放不下"。所以这里不设地板,裸开关的尺寸完全还是宿主说了算(把它钉在 44x24
       上等于凭空多出一条谁也没要求过的规矩)。 }
-    Constraints.MinWidth := 0;
-    Constraints.MinHeight := 0;
+    SetSizeFloor(0, 0);
     Exit;
   end;
   ppi := Font.PixelsPerInch;
@@ -613,13 +612,12 @@ begin
   prefH := 0;
   CalculatePreferredSize(prefW, prefH, True);
   MeasureCaption(ppi, tw, th);
-  Constraints.MinWidth := prefW;
   { 高度就是标题的墨迹本身:这条绘制路径不用 padding 令牌(主题也没给它),而药丸和滑块
     都是按高度推出来的 —— 只有标题的墨迹是字体定死的、不会跟着盒子缩。
     #424: the state text's line too, which a theme may give a font of its own. }
   MeasureStateCaption(ppi, sw, sh);
   if sh > th then th := sh;
-  Constraints.MinHeight := th;
+  SetSizeFloor(prefW, th);
 end;
 
 procedure TTyCustomToggleSwitch.EnsureTimer;

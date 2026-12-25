@@ -1318,8 +1318,8 @@ begin
     C.CallMeasure(96, tw, th);
 
     AssertTrue('the height floor covers the measured caption',
-      C.Constraints.MinHeight >= th);
-    AssertTrue('the width floor covers it too', C.Constraints.MinWidth >= tw);
+      C.Constraints.EffectiveMinHeight >= th);
+    AssertTrue('the width floor covers it too', C.Constraints.EffectiveMinWidth >= tw);
 
     { Ask for something impossible; the clamp must win. }
     C.Height := 4;
@@ -1350,7 +1350,7 @@ begin
       C.Caption := 'Enable background sync';
       C.Invalidate;                       // the seam a theme switch arrives on
       C.CallPreferred(pw, ph);
-      AssertEquals('the width floor IS the preferred width', pw, C.Constraints.MinWidth);
+      AssertEquals('the width floor IS the preferred width', pw, C.Constraints.EffectiveMinWidth);
     finally C.Free; end;
   finally Ctl.Free; end;
 end;
@@ -1375,14 +1375,14 @@ begin
       Ctl.LoadThemeCss(':root { --checkbox-size: 16px; }' +
         'TyCheckBox { background: #FFFFFF; color: #000000; padding: 0px; font-size: 6px; }');
       C.Invalidate;
-      small := C.Constraints.MinHeight;
+      small := C.Constraints.EffectiveMinHeight;
       AssertTrue(Format('the box (16) holds the floor up when the text is tiny (%d)', [small]),
         small >= 16);
 
       Ctl.LoadThemeCss(':root { --checkbox-size: 40px; }' +
         'TyCheckBox { background: #FFFFFF; color: #000000; padding: 0px; font-size: 6px; }');
       C.Invalidate;
-      big := C.Constraints.MinHeight;
+      big := C.Constraints.EffectiveMinHeight;
       AssertTrue(Format('a bigger indicator raises the floor (%d -> %d)', [small, big]),
         big > small);
     finally C.Free; end;
@@ -1411,7 +1411,7 @@ begin
     C.AutoSize := True;
     Bar.ButtonHeight := 41;            // a loop would abort the process here
     AssertTrue('the bar asks for a height the floor can honour',
-      C.Constraints.MinHeight <= 40);
+      C.Constraints.EffectiveMinHeight <= 40);
   finally
     F.Free;
   end;
@@ -1438,12 +1438,12 @@ begin
     Ctl.LoadThemeCss(':root { --checkbox-size: 30px; }' +
       'TyCheckBox { font-size: 20px; padding: 8px; }');
     C.Invalidate;                      // the seam a theme switch arrives on
-    big := C.Constraints.MinHeight;
+    big := C.Constraints.EffectiveMinHeight;
 
     Ctl.LoadThemeCss(':root { --checkbox-size: 4px; }' +
       'TyCheckBox { font-size: 8px; padding: 1px; }');
     C.Invalidate;
-    small := C.Constraints.MinHeight;
+    small := C.Constraints.EffectiveMinHeight;
 
     AssertTrue(Format('a smaller font + padding + indicator lowers the floor (%d -> %d)',
       [big, small]), small < big);
@@ -1469,7 +1469,7 @@ begin
     R.CallMeasure(96, tw, th);
 
     AssertTrue('the height floor covers the measured caption',
-      R.Constraints.MinHeight >= th);
+      R.Constraints.EffectiveMinHeight >= th);
     R.Height := 4;
     R.Width := 4;
     AssertTrue('a too-short request is clamped up', R.Height >= th);
@@ -1497,7 +1497,7 @@ begin
     R.AutoSize := True;
     Bar.ButtonHeight := 41;
     AssertTrue('the bar asks for a height the floor can honour',
-      R.Constraints.MinHeight <= 40);
+      R.Constraints.EffectiveMinHeight <= 40);
   finally
     F.Free;
   end;

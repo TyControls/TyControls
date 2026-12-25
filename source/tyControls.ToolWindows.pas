@@ -3405,8 +3405,8 @@ begin
     AKids[n] := c;
     Result[n].Width := MulDiv(c.Width, APPI, own);
     Result[n].Height := MulDiv(c.Height, APPI, own);
-    Result[n].MinWidth := MulDiv(c.Constraints.MinWidth, APPI, own);
-    Result[n].MinHeight := MulDiv(c.Constraints.MinHeight, APPI, own);
+    Result[n].MinWidth := MulDiv(c.Constraints.EffectiveMinWidth, APPI, own);
+    Result[n].MinHeight := MulDiv(c.Constraints.EffectiveMinHeight, APPI, own);
     Inc(n);
   end;
   SetLength(Result, n);

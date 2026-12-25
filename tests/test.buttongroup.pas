@@ -53,7 +53,7 @@ type
     procedure TestAutoSizeSurvivesAHeightPinningParent;
   end;
 
-  { SIZE FLOOR (Constraints.Min*). A hand-set Height and the theme's --control-height are
+  { SIZE FLOOR (Constraints.EffectiveMin*). A hand-set Height and the theme's --control-height are
     REQUESTS; what is POSSIBLE is decided by the font and the padding, and only the control
     knows both. On Linux/Qt6 a 9pt CJK caption resolves through a fallback face whose ink is
     taller than Windows', and RenderTo draws each segment's text clipped and tlCenter, so a bar
@@ -671,8 +671,8 @@ begin
       G.Invalidate;                    // the seam a theme switch arrives on
       G.CallPreferred(pref, h);
 
-      AssertEquals('the width floor IS the preferred width', pref, G.Constraints.MinWidth);
-      AssertTrue('and there is a real height floor', G.Constraints.MinHeight > 0);
+      AssertEquals('the width floor IS the preferred width', pref, G.Constraints.EffectiveMinWidth);
+      AssertTrue('and there is a real height floor', G.Constraints.EffectiveMinHeight > 0);
     finally
       G.Free;
     end;
@@ -698,12 +698,12 @@ begin
       G.Font.PixelsPerInch := 96;
       // Identical captions, so every cell is provably the same width.
       G.Items.Add('Day'); G.Items.Add('Day'); G.Items.Add('Day');
-      three := G.Constraints.MinWidth;
+      three := G.Constraints.EffectiveMinWidth;
       AssertTrue('three cells must measure to something', three > 0);
 
       G.Items.Add('Day');              // Items.OnChange is this control's "caption changed"
       AssertEquals('a fourth identical cell costs exactly one more cell',
-        three + three div 3, G.Constraints.MinWidth);
+        three + three div 3, G.Constraints.EffectiveMinWidth);
     finally
       G.Free;
     end;
@@ -733,15 +733,15 @@ begin
 
       Ctl.LoadThemeCss(Format(cCssFmt, [2, 6, 12]));
       G.Invalidate;
-      thinH := G.Constraints.MinHeight;
-      thinW := G.Constraints.MinWidth;
+      thinH := G.Constraints.EffectiveMinHeight;
+      thinW := G.Constraints.EffectiveMinWidth;
 
       // 2px -> 20px of vertical padding; the font and the horizontal padding do not move.
       Ctl.LoadThemeCss(Format(cCssFmt, [20, 6, 12]));
       G.Invalidate;
       AssertEquals('vertical padding is not part of what the captions need',
-        thinH, G.Constraints.MinHeight);
-      AssertEquals('and horizontal padding did not change either', thinW, G.Constraints.MinWidth);
+        thinH, G.Constraints.EffectiveMinHeight);
+      AssertEquals('and horizontal padding did not change either', thinW, G.Constraints.EffectiveMinWidth);
     finally
       G.Free;
     end;
@@ -769,15 +769,15 @@ begin
 
       Ctl.LoadThemeCss(Format(cCssFmt, [4, 12, 20]));
       G.Invalidate;
-      bigH := G.Constraints.MinHeight;
-      bigW := G.Constraints.MinWidth;
+      bigH := G.Constraints.EffectiveMinHeight;
+      bigW := G.Constraints.EffectiveMinWidth;
 
       Ctl.LoadThemeCss(Format(cCssFmt, [1, 2, 8]));
       G.Invalidate;
       AssertTrue(Format('a smaller font lowers the height floor (%d -> %d)',
-        [bigH, G.Constraints.MinHeight]), G.Constraints.MinHeight < bigH);
+        [bigH, G.Constraints.EffectiveMinHeight]), G.Constraints.EffectiveMinHeight < bigH);
       AssertTrue(Format('a smaller font+padding lowers the width floor (%d -> %d)',
-        [bigW, G.Constraints.MinWidth]), G.Constraints.MinWidth < bigW);
+        [bigW, G.Constraints.EffectiveMinWidth]), G.Constraints.EffectiveMinWidth < bigW);
     finally
       G.Free;
     end;
@@ -802,11 +802,11 @@ begin
       G.Controller := Ctl;
       G.Font.PixelsPerInch := 96;
       G.Items.Add('A considerably longer segment caption');
-      AssertTrue('a populated bar has a floor', G.Constraints.MinWidth > 0);
+      AssertTrue('a populated bar has a floor', G.Constraints.EffectiveMinWidth > 0);
 
       G.Items.Clear;
-      AssertEquals('clearing the items releases the width floor', 0, G.Constraints.MinWidth);
-      AssertEquals('and the height floor with it', 0, G.Constraints.MinHeight);
+      AssertEquals('clearing the items releases the width floor', 0, G.Constraints.EffectiveMinWidth);
+      AssertEquals('and the height floor with it', 0, G.Constraints.EffectiveMinHeight);
     finally
       G.Free;
     end;
@@ -832,7 +832,7 @@ begin
       G.Font.PixelsPerInch := 96;
       G.Items.Add('新建'); G.Items.Add('打开');
       G.Invalidate;
-      minH := G.Constraints.MinHeight;
+      minH := G.Constraints.EffectiveMinHeight;
       AssertTrue('a 20px font needs a real line', minH > 1);
 
       G.Height := 2;
@@ -867,7 +867,7 @@ begin
     G.AutoSize := True;
     Bar.ButtonHeight := 41;            // a loop would abort the process here
     AssertTrue(Format('the bar asks for a height the floor can honour (min %d)',
-      [G.Constraints.MinHeight]), G.Constraints.MinHeight <= 40);
+      [G.Constraints.EffectiveMinHeight]), G.Constraints.EffectiveMinHeight <= 40);
   finally
     F.Free;
   end;

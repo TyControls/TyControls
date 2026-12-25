@@ -5,7 +5,7 @@ unit test.dialogfit;
   literal coordinates: a checkbox is given height 22 and the next row starts 26 lower, a
   button column steps by btnH + gap with nothing watching the bottom edge. Every one of those
   literals is a bet that the theme will never make a control taller -- and LCL settles that bet
-  the other way, because it ENFORCES Constraints.MinHeight inside SetBounds while the STRIDE
+  the other way, because it ENFORCES a control's minimum inside SetBounds while the STRIDE
   stays whatever was typed. So the control grows, the stride does not, and rows eat each other.
   That is one defect with many addresses; a guard with one address per site would have to be
   extended by hand every time a dialog is added, which is exactly how the existing sites got in.

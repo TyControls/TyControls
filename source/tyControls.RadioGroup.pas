@@ -72,7 +72,7 @@ type
       --row-height is the theme's say in it, but it is only the FLOOR-of-taste: the hosted
       radio has its own minimum height (caption line + the themed --pad-control, never less
       than --radio-size; TTyRadioButton.UpdateSizeConstraints), LCL clamps every SetBounds
-      up to Constraints.MinHeight, and a pitch shorter than that clamp does not produce
+      up to it, and a pitch shorter than that clamp does not produce
       shorter rows -- it produces OVERLAPPING ones. On the default light theme at 96ppi the
       token says 22 and the radio's own minimum is 25, so consecutive rows used to overlap
       by 3px; the next row is a LATER sibling and therefore higher in the z-order, so it
@@ -437,8 +437,8 @@ begin
   if ppi <= 0 then ppi := 96;
   itemMin := 0;
   for i := 0 to High(FButtons) do
-    if (FButtons[i] <> nil) and (FButtons[i].Constraints.MinHeight > itemMin) then
-      itemMin := FButtons[i].Constraints.MinHeight;
+    if (FButtons[i] <> nil) and (FButtons[i].Constraints.EffectiveMinHeight > itemMin) then
+      itemMin := FButtons[i].Constraints.EffectiveMinHeight;
   { The token is LOGICAL pixels; the cell rects are device pixels of our own client area.
     Without this MulDiv a 150% display laid 22-device-px rows under 37-device-px radios --
     the same overlap TyGroupRowPitch exists to stop, only worse, and only on a HiDPI

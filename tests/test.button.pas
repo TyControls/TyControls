@@ -700,8 +700,8 @@ begin
     B.Caption := '新建';
     B.CallMeasure(96, tw, th);
 
-    AssertTrue('the height floor covers the measured text', B.Constraints.MinHeight >= th);
-    AssertTrue('the width floor covers it too', B.Constraints.MinWidth >= tw);
+    AssertTrue('the height floor covers the measured text', B.Constraints.EffectiveMinHeight >= th);
+    AssertTrue('the width floor covers it too', B.Constraints.EffectiveMinWidth >= tw);
 
     { Ask for something impossible; the clamp must win. }
     B.Height := 4;
@@ -735,7 +735,7 @@ begin
     B.AutoSize := True;
     Bar.ButtonHeight := 41;            // a loop would abort the process here
     AssertTrue('the bar asks for a height the floor can honour',
-      B.Constraints.MinHeight <= 40);
+      B.Constraints.EffectiveMinHeight <= 40);
   finally
     F.Free;
   end;
@@ -760,11 +760,11 @@ begin
     B.Controller := C;
     B.Caption := '新建';
     B.Invalidate;                      // the seam a theme switch arrives on
-    big := B.Constraints.MinHeight;
+    big := B.Constraints.EffectiveMinHeight;
 
     C.LoadThemeCss('TyButton { font-size: 8px; padding: 1px; }');
     B.Invalidate;
-    small := B.Constraints.MinHeight;
+    small := B.Constraints.EffectiveMinHeight;
 
     AssertTrue(Format('a smaller font+padding lowers the floor (%d -> %d)', [big, small]),
       small < big);
@@ -799,7 +799,7 @@ begin
 
     AssertEquals('two identical lines are no wider', w1, w2);
     AssertEquals('and exactly twice as tall', h1 * 2, h2);
-    AssertTrue('the floor grew with them', B.Constraints.MinHeight >= h2);
+    AssertTrue('the floor grew with them', B.Constraints.EffectiveMinHeight >= h2);
   finally
     F.Free;
   end;

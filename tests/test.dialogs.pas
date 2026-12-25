@@ -61,6 +61,7 @@ type
     procedure TestCloseGivesCancel;
     procedure TestTwoButtonLayoutRightToLeft;
     procedure TestAHiddenButtonLeavesNoGap;
+    procedure TestAButtonHasRoomForItsCaption;
     procedure TestAHiddenButtonDoesNotSetTheBarHeight;
   end;
 
@@ -155,7 +156,7 @@ procedure TDialogButtonFitTest.TestRoomyThemeKeepsTheButtonInsideTheStrip;
   and that minimum is measured caption + padding -- but a headless runner has no real font, so
   the caption half collapses and the live aero numbers do not reproduce. Padding is pure theme
   data and needs no font, so it reproduces the SAME defect deterministically: LCL enforces
-  Constraints.MinHeight whatever SetBounds was told, and a strip sized to a literal cannot hold
+  the button's floor whatever SetBounds was told, and a strip sized to a literal cannot hold
   the result. }
 var d: TTyDialog; b: TTyButton;
 begin
@@ -364,6 +365,23 @@ begin
     secondary := d.AddButton('Cancel', mrCancel, False, True);
     d.AutoSizeToContent(200, 100);   // give the bar a real width + relayout
     AssertTrue('primary is right of secondary', primary.Left > secondary.Left);
+  finally d.Free; end;
+end;
+
+{ A caption wider than the usual slot takes a wider one; its neighbour does not lie on it. }
+procedure TDialogBaseTest.TestAButtonHasRoomForItsCaption;
+var d: TTyDialog; a, b: TTyButton;
+begin
+  d := TTyDialog.CreateNew(nil);
+  try
+    a := d.AddButton('Replace every one of them, without asking', mrOk, True, False);   // rightmost
+    b := d.AddButton('Cancel', mrCancel, False, True);
+    d.AutoSizeToContent(700, 100);
+    AssertTrue('setup: wider than the usual slot', a.Constraints.EffectiveMinWidth > d.Px(88));
+    AssertTrue('all of it shows', a.Width >= a.Constraints.EffectiveMinWidth);
+    AssertEquals('one spacing between them', d.Px(8), a.Left - (b.Left + b.Width));
+    AssertEquals('and the margin at the end of the strip', d.Px(12),
+      a.Parent.ClientWidth - (a.Left + a.Width));
   finally d.Free; end;
 end;
 

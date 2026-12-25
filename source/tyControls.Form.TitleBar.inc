@@ -730,7 +730,7 @@ end;
   group's reach (the reserved strip at that edge, then each control fixed to the left edge, by
   its right edge) plus the right group's (the strip at that edge, then each control fixed to the
   right edge, by its distance from it). A control fixed to both edges (alClient, or anchored
-  left and right) shrinks instead, down to its own Constraints.MinWidth. The strips are measured
+  left and right) shrinks instead, down to the least width it can have. The strips are measured
   on a bar wide enough that nothing in the layout clamps, so this holds in either reading
   direction; whatever the window has beside the bar is added on top. }
 function TTyCustomTitleBar.MinFormWidth: Integer;
@@ -770,7 +770,8 @@ begin
     else around := c.BorderSpacing.Around;
     if toLeft and toRight then
     begin
-      if c.Left + c.Constraints.MinWidth > leftReach then leftReach := c.Left + c.Constraints.MinWidth;
+      if c.Left + c.Constraints.EffectiveMinWidth > leftReach then
+        leftReach := c.Left + c.Constraints.EffectiveMinWidth;
       if w - (c.Left + c.Width) > rightReach then rightReach := w - (c.Left + c.Width);
     end
     else if toRight then

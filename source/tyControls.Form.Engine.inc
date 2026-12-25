@@ -393,13 +393,13 @@ begin
       with LCL's pass into a squared factor. It is the same expression
       ApplyChromeTheme already uses, which is why the two no longer fight.
 
-      FOLLOW-UP (measured, NOT fixed here -- the files belong to other controls):
-      TTyButton/TTyCheckBox/TTyToggleSwitch/TTyButtonGroup write a DEVICE-px floor
-      into Constraints.MinHeight (e.g. tyControls.Button.pas:697) that they derive
-      from the live PPI, while LCL independently scales both Constraints and Height
-      in its own pass. The two compose the same way this one did, and that one does
-      NOT come back: a TTyButton measured 29 px at 96, 175 px at 240, and 70 px on
-      return to 96. A plain LCL TButton in the same form round-tripped exactly.
+      FOLLOW-UP (measured then, fixed since -- in tyControls.Base.pas):
+      TTyButton/TTyCheckBox/TTyToggleSwitch/TTyButtonGroup have a DEVICE-px floor
+      that they derive from the live PPI, and the density pass scales it as well as
+      Height. The two composed the same way this one did, and that one did NOT come
+      back: a TTyButton measured 29 px at 96, 175 px at 240, and 70 px on return to
+      96. A plain LCL TButton in the same form round-tripped exactly. The floor is
+      now scaled once and measured again after the pass (TTySizeFloor).
 
       An EXPLICIT TitleHeight is honoured by scaling the LOGICAL value the user
       pinned (captured at its own PPI), not the running device value -- derived

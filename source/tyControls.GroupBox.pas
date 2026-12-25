@@ -142,11 +142,11 @@ type
   real child controls (TTyRadioGroup, TTyCheckGroup). Both arguments are DEVICE pixels.
 
   AThemeRowH is what the theme asks for (--row-height, already scaled to the control's ppi).
-  AItemMinH is what one hosted item's own Constraints.MinHeight demands -- itself entirely
+  AItemMinH is what one hosted item's own size floor demands -- itself entirely
   theme-derived (caption line + --pad-control, floored at --radio-size / --checkbox-size).
 
   The larger wins, and that is not a preference. LCL clamps EVERY SetBounds up to
-  Constraints.MinHeight, so laying rows AThemeRowH apart while each row is drawn AItemMinH
+  that floor, so laying rows AThemeRowH apart while each row is drawn AItemMinH
   tall does not produce shorter rows -- it produces OVERLAPPING ones, and the lower row is a
   later sibling and therefore higher in the child z-order, so it paints over the bottom of
   the row above it. The 2px :focus ring lives exactly at that edge, which is how "the focus

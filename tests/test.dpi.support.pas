@@ -91,9 +91,9 @@ begin
   for i := 0 to AParent.ControlCount - 1 do
   begin
     c := AParent.Controls[i];
-    if (c.Width < c.Constraints.MinWidth) or (c.Height < c.Constraints.MinHeight) then
-      c.SetBounds(c.Left, c.Top, Max(c.Width, c.Constraints.MinWidth),
-        Max(c.Height, c.Constraints.MinHeight));
+    if (c.Width < c.Constraints.EffectiveMinWidth) or (c.Height < c.Constraints.EffectiveMinHeight) then
+      c.SetBounds(c.Left, c.Top, Max(c.Width, c.Constraints.EffectiveMinWidth),
+        Max(c.Height, c.Constraints.EffectiveMinHeight));
   end;
   for i := 0 to AParent.ControlCount - 1 do
     if AParent.Controls[i] is TWinControl then

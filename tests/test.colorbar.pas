@@ -785,10 +785,10 @@ procedure TTyColorBarTest.TestSwitchedOffIsTheSameAsNeverTouched;
     TButtonCrack(AUntouched).CalculatePreferredSize(pw0, ph0, True);
     TButtonCrack(AToggled).CalculatePreferredSize(pw1, ph1, True);
     AssertEquals(AWhat + ': same preferred width', pw0, pw1);
-    AssertEquals(AWhat + ': same height floor', AUntouched.Constraints.MinHeight,
-      AToggled.Constraints.MinHeight);
-    AssertEquals(AWhat + ': same width floor', AUntouched.Constraints.MinWidth,
-      AToggled.Constraints.MinWidth);
+    AssertEquals(AWhat + ': same height floor', AUntouched.Constraints.EffectiveMinHeight,
+      AToggled.Constraints.EffectiveMinHeight);
+    AssertEquals(AWhat + ': same width floor', AUntouched.Constraints.EffectiveMinWidth,
+      AToggled.Constraints.EffectiveMinWidth);
   end;
 
 var
@@ -876,9 +876,9 @@ begin
       UseIcon(B);
       B.Caption := 'Ab';
       B.GlyphLayout := glTop;
-      h0 := B.Constraints.MinHeight;
+      h0 := B.Constraints.EffectiveMinHeight;
       B.ShowColorBar := True;
-      h1 := B.Constraints.MinHeight;
+      h1 := B.Constraints.EffectiveMinHeight;
       AssertEquals(Format('stacked at %d: the floor grows by height + gap', [ppi]),
         MulDiv(3, ppi, 96) + MulDiv(1, ppi, 96), h1 - h0);
     finally
@@ -888,9 +888,9 @@ begin
     B := NewTool(ppi);
     try
       B.Caption := 'Ab';
-      h0 := B.Constraints.MinHeight;
+      h0 := B.Constraints.EffectiveMinHeight;
       B.ShowColorBar := True;
-      h1 := B.Constraints.MinHeight;
+      h1 := B.Constraints.EffectiveMinHeight;
       AssertEquals(Format('caption only at %d', [ppi]),
         MulDiv(3, ppi, 96) + MulDiv(1, ppi, 96), h1 - h0);
     finally
@@ -903,7 +903,7 @@ begin
       B.Caption := 'Ab';
       B.ShowColorBar := True;
       AssertTrue(Format('beside the caption at %d the floor holds glyph + gap + bar', [ppi]),
-        B.Constraints.MinHeight >= MulDiv(16, ppi, 96) + MulDiv(3, ppi, 96) + MulDiv(1, ppi, 96));
+        B.Constraints.EffectiveMinHeight >= MulDiv(16, ppi, 96) + MulDiv(3, ppi, 96) + MulDiv(1, ppi, 96));
     finally
       B.Free;
     end;
@@ -1012,7 +1012,7 @@ begin
     AssertTrue('the bar is inside the content box ' + RectStr(br) + ' of ' + IntToStr(B.Height),
       (br.Top >= 0) and (br.Bottom <= B.Height));
     AssertEquals('glyph and bar fill the floor''s content height exactly',
-      B.Constraints.MinHeight, br.Bottom - B.GlyphDrawRect.Top);
+      B.Constraints.EffectiveMinHeight, br.Bottom - B.GlyphDrawRect.Top);
     CheckBarUnderGlyph('at the floor', B, 30, 1);
   finally
     B.Free;

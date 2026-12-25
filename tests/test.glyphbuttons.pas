@@ -154,7 +154,7 @@ type
     procedure TestMarginIsPublishedAndSaved;
   end;
 
-  { SIZE FLOOR (Constraints.Min*). A hand-set Height and the theme's --control-height are
+  { SIZE FLOOR (Constraints.EffectiveMin*). A hand-set Height and the theme's --control-height are
     REQUESTS; what is POSSIBLE is decided by the font, the padding and the glyph, and only the
     control knows all three. On Linux/Qt6 the same 9pt CJK caption resolves through a fallback
     face with taller ink than Windows', and DrawText draws clipped + tlCenter, so a box shorter
@@ -404,7 +404,6 @@ var
 begin
   b := NewButton(300);
   b.CallPreferred(w, h);
-  b.Constraints.MinWidth := 0;
   b.Width := w;
   CheckTogether('fitted', b, 0, 0);
   for i := 0 to High(PPIS) do
@@ -412,7 +411,6 @@ begin
     b := NewButton(500);
     b.Font.PixelsPerInch := PPIS[i];
     b.CallPreferred(w, h);
-    b.Constraints.MinWidth := 0;
     b.Width := w;
     box := b.PaintContentBox(PPIS[i], b.CurrentStyle);
     b.LayoutContent(box, PPIS[i], False, g, ink, c, bar);
@@ -495,7 +493,6 @@ begin
   b := NewButton(300);
   b.StyleOverride := 'font-size: 9;';
   b.Caption := StringOfChar('W', 100);
-  b.Constraints.MinWidth := 0;
   b.Width := 300;
   b.CallLayout(box, g, c);
   AssertEquals('the glyph at the edge', box.Left, g.Left);
@@ -561,9 +558,9 @@ var
 begin
   b := NewButton(120);
   b.GlyphLayout := glTop;
-  h0 := b.Constraints.MinHeight;
+  h0 := b.Constraints.EffectiveMinHeight;
   b.Margin := 8;
-  AssertEquals('part of the height', h0 + 16, b.Constraints.MinHeight);
+  AssertEquals('part of the height', h0 + 16, b.Constraints.EffectiveMinHeight);
   b.Height := 100;
   b.CallLayout(box, g, c);
   AssertEquals('from the top', box.Top + 8, g.Top);
@@ -1326,8 +1323,8 @@ begin
     B.CallMeasure(96, tw, th);
 
     AssertTrue(Format('the height floor covers the caption ink (%d >= %d)',
-      [B.Constraints.MinHeight, th]), B.Constraints.MinHeight >= th);
-    AssertTrue('the width floor covers it too', B.Constraints.MinWidth >= tw);
+      [B.Constraints.EffectiveMinHeight, th]), B.Constraints.EffectiveMinHeight >= th);
+    AssertTrue('the width floor covers it too', B.Constraints.EffectiveMinWidth >= tw);
 
     { Ask for something impossible; the clamp must win — that is the whole point of putting
       this in Constraints rather than in a proposed size. }
@@ -1364,19 +1361,19 @@ begin
     B.Caption := 'Save';
     B.GlyphSize := 16;
     B.Invalidate;
-    w16 := B.Constraints.MinWidth;
-    h16 := B.Constraints.MinHeight;
+    w16 := B.Constraints.EffectiveMinWidth;
+    h16 := B.Constraints.EffectiveMinHeight;
 
     B.GlyphSize := 32;                  // the setter invalidates, which re-measures the floor
     AssertEquals('a 16px bigger glyph raises the WIDTH floor by exactly 16',
-      w16 + 16, B.Constraints.MinWidth);
-    AssertEquals('...and leaves the HEIGHT floor alone', h16, B.Constraints.MinHeight);
+      w16 + 16, B.Constraints.EffectiveMinWidth);
+    AssertEquals('...and leaves the HEIGHT floor alone', h16, B.Constraints.EffectiveMinHeight);
 
     { And the slot is only reserved when the paint really draws one: drop the source and the
       floor gives back the 32px square AND the 6px '--glyph-button-gap' default. }
     B.GlyphName := '';
     AssertEquals('no glyph drawn -> no slot and no gap in the floor',
-      w16 - 16 - 6, B.Constraints.MinWidth);
+      w16 - 16 - 6, B.Constraints.EffectiveMinWidth);
   finally
     B.Free; Icons.Free; Ctl.Free;
   end;
@@ -1411,10 +1408,10 @@ begin
     // 24px glyph + the 6px default gap + one caption line + 4px top and 4px bottom padding.
     AssertEquals('comfortable: glyph + gap + caption line + padding', 24 + 6 + th + 8, C.ComfortableHeight);
     { #241: the floor is the stack itself; the theme here has no border to add. }
-    AssertEquals('the floor: glyph + gap + caption line', 24 + 6 + th, C.Constraints.MinHeight);
+    AssertEquals('the floor: glyph + gap + caption line', 24 + 6 + th, C.Constraints.EffectiveMinHeight);
     C.GlyphSize := 48;
     AssertEquals('a 24px bigger glyph raises the floor by exactly 24',
-      24 + 6 + th + 24, C.Constraints.MinHeight);
+      24 + 6 + th + 24, C.Constraints.EffectiveMinHeight);
     AssertEquals('and the comfortable height with it', 24 + 6 + th + 8 + 24, C.ComfortableHeight);
   finally
     C.Free; Icons.Free; Ctl.Free;
@@ -1444,7 +1441,7 @@ begin
     C.Invalidate;
     AssertEquals('a pure-icon tile is comfortable at the glyph plus the padding, nothing else',
       24 + 8, C.ComfortableHeight);
-    AssertEquals('and floored at the glyph (#241)', 24, C.Constraints.MinHeight);
+    AssertEquals('and floored at the glyph (#241)', 24, C.Constraints.EffectiveMinHeight);
   finally
     C.Free; Icons.Free; Ctl.Free;
   end;
@@ -1476,11 +1473,11 @@ begin
 
     C.Height := 64;
     C.Invalidate;
-    atSixtyFour := C.Constraints.MinHeight;
+    atSixtyFour := C.Constraints.EffectiveMinHeight;
     C.Height := 300;                    // a much taller box...
     C.Invalidate;
     AssertEquals('an auto glyph never raises the floor with the box it was given',
-      atSixtyFour, C.Constraints.MinHeight);
+      atSixtyFour, C.Constraints.EffectiveMinHeight);
 
     { #229: stacked on a caption that is drawn, an auto glyph does ask for something -- the
       least it can be, with the gap and the caption's line, so the caption is not left without
@@ -1521,15 +1518,15 @@ begin
 
     Ctl.LoadThemeCss('TyButton { font-size: 20px; padding: 8px; }');
     B.Invalidate;
-    bigH := B.Constraints.MinHeight;
-    bigW := B.Constraints.MinWidth;
+    bigH := B.Constraints.EffectiveMinHeight;
+    bigW := B.Constraints.EffectiveMinWidth;
 
     Ctl.LoadThemeCss('TyButton { font-size: 8px; padding: 1px; }');
     B.Invalidate;
     AssertTrue(Format('a smaller font+padding lowers the height floor (%d -> %d)',
-      [bigH, B.Constraints.MinHeight]), B.Constraints.MinHeight < bigH);
+      [bigH, B.Constraints.EffectiveMinHeight]), B.Constraints.EffectiveMinHeight < bigH);
     AssertTrue(Format('...and the width floor with it (%d -> %d)',
-      [bigW, B.Constraints.MinWidth]), B.Constraints.MinWidth < bigW);
+      [bigW, B.Constraints.EffectiveMinWidth]), B.Constraints.EffectiveMinWidth < bigW);
   finally
     B.Free; Icons.Free; Ctl.Free;
   end;
@@ -1746,7 +1743,7 @@ begin
     S.AutoSize := True;
     Bar.ButtonHeight := 41;            // a loop would abort the process here
     AssertTrue(Format('the bar asks for a height the floor can honour (min %d)',
-      [S.Constraints.MinHeight]), S.Constraints.MinHeight <= 40);
+      [S.Constraints.EffectiveMinHeight]), S.Constraints.EffectiveMinHeight <= 40);
   finally
     Icons.Free;
     F.Free;

@@ -49,7 +49,7 @@ type
       measured reason, as TTyRadioGroup.RowPitch (read the comment there).
       This used to be a bare `rowH := 24`, which is both a hardcoded visual value and, on the
       default light theme at 96ppi, one pixel SHORT of what a hosted TTyCheckBox's own
-      Constraints.MinHeight (25) forces LCL to clamp every SetBounds up to -- so consecutive
+      size floor (25) forces LCL to clamp every SetBounds up to -- so consecutive
       rows overlapped by 1px and the later row, being higher in the z-order, shaved the
       bottom edge off the row above it (the :focus ring lives exactly there). Milder than the
       radio group's 3px, same defect. }
@@ -487,8 +487,8 @@ begin
   if ppi <= 0 then ppi := 96;
   itemMin := 0;
   for i := 0 to High(FCheckBoxes) do
-    if (FCheckBoxes[i] <> nil) and (FCheckBoxes[i].Constraints.MinHeight > itemMin) then
-      itemMin := FCheckBoxes[i].Constraints.MinHeight;
+    if (FCheckBoxes[i] <> nil) and (FCheckBoxes[i].Constraints.EffectiveMinHeight > itemMin) then
+      itemMin := FCheckBoxes[i].Constraints.EffectiveMinHeight;
   Result := TyGroupRowPitch(
     MulDiv(ActiveController.Metric('--row-height', TyGroupDefaultRowH), ppi, 96), itemMin);
 end;

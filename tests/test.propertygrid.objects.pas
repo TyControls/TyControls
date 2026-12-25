@@ -603,8 +603,6 @@ begin
   AssertEquals('size kept', 9, FButton.Font.Size);
 end;
 
-{ MaxWidth, not MinWidth: TTyButton keeps MinWidth at its measured content width itself
-  (DoUpdateSizeConstraints), so a written MinWidth is overruled by the control, not lost by the grid. }
 procedure TPropertyGridButtonTest.TestConstraintsExpandAndWrite;
 begin
   AssertEquals('a sub-object', '(TSizeConstraints)', FGrid.RowAt('Constraints').Value);

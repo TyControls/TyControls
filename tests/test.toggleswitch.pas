@@ -923,8 +923,8 @@ begin
     Sw.Caption := '同步';
     Sw.CallMeasure(96, tw, th);
 
-    AssertTrue('the height floor covers the caption ink', Sw.Constraints.MinHeight >= th);
-    AssertTrue('the width floor covers the caption too', Sw.Constraints.MinWidth >= tw);
+    AssertTrue('the height floor covers the caption ink', Sw.Constraints.EffectiveMinHeight >= th);
+    AssertTrue('the width floor covers the caption too', Sw.Constraints.EffectiveMinWidth >= tw);
 
     Sw.Height := 3;
     Sw.Width := 3;
@@ -956,7 +956,7 @@ begin
       Sw.Caption := 'Synchronise automatically';
       Sw.Invalidate;                    // the seam a theme switch arrives on
       Sw.CallPreferred(pw, ph);
-      AssertEquals('the width floor IS the preferred width', pw, Sw.Constraints.MinWidth);
+      AssertEquals('the width floor IS the preferred width', pw, Sw.Constraints.EffectiveMinWidth);
     finally Sw.Free; end;
   finally Ctl.Free; end;
 end;
@@ -976,8 +976,8 @@ begin
     Sw.Parent := F;
     Sw.Caption := 'Something';          // floor goes up...
     Sw.Caption := '';                   // ...and must come back down with the caption
-    AssertEquals('a bare switch publishes no width floor', 0, Sw.Constraints.MinWidth);
-    AssertEquals('nor a height one', 0, Sw.Constraints.MinHeight);
+    AssertEquals('a bare switch publishes no width floor', 0, Sw.Constraints.EffectiveMinWidth);
+    AssertEquals('nor a height one', 0, Sw.Constraints.EffectiveMinHeight);
     Sw.SetBounds(0, 0, 20, 14);
     AssertEquals('so a deliberately small bare switch keeps its width', 20, Sw.Width);
     AssertEquals('and its height', 14, Sw.Height);
@@ -1007,7 +1007,7 @@ begin
     Sw.AutoSize := True;
     Bar.ButtonHeight := 41;             // a loop would abort the process here
     AssertTrue('the bar asks for a height the floor can honour',
-      Sw.Constraints.MinHeight <= 40);
+      Sw.Constraints.EffectiveMinHeight <= 40);
   finally
     F.Free;
   end;
@@ -1032,11 +1032,11 @@ begin
 
     Ctl.LoadThemeCss('TyToggleSwitch { background: #444444; color: #000000; font-size: 24px; }');
     Sw.Invalidate;
-    big := Sw.Constraints.MinHeight;
+    big := Sw.Constraints.EffectiveMinHeight;
 
     Ctl.LoadThemeCss('TyToggleSwitch { background: #444444; color: #000000; font-size: 8px; }');
     Sw.Invalidate;
-    small := Sw.Constraints.MinHeight;
+    small := Sw.Constraints.EffectiveMinHeight;
 
     AssertTrue(Format('a smaller theme font lowers the floor (%d -> %d)', [big, small]),
       small < big);

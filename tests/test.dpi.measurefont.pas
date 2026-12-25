@@ -326,8 +326,8 @@ begin
           frm.Width, MulDiv(frm.Width, APPI, 96));
       c.InvalidatePreferredSize;
       AFacts.Align := c.Align;
-      AFacts.MinW := c.Constraints.MinWidth;
-      AFacts.MinH := c.Constraints.MinHeight;
+      AFacts.MinW := c.Constraints.EffectiveMinWidth;
+      AFacts.MinH := c.Constraints.EffectiveMinHeight;
       { The box as LCL will have it: a floor is applied the next time the bounds are set,
         and in a 96-PPI form nothing may have set them since the caption arrived. }
       AFacts.W := Max(c.Width, AFacts.MinW);
@@ -701,7 +701,7 @@ begin
     AssertEquals('...with no size chosen', 0, btn.Font.Height);
     AssertTrue(Format('so the floor its constructor worked out belongs to the box its'
       + ' constructor made: %d px tall with a floor of %d',
-      [btn.Height, btn.Constraints.MinHeight]), btn.Height >= btn.Constraints.MinHeight);
+      [btn.Height, btn.Constraints.EffectiveMinHeight]), btn.Height >= btn.Constraints.EffectiveMinHeight);
   finally
     lbl.Free;
     btn.Free;
@@ -1107,7 +1107,7 @@ begin
         bad.Add(Format('%s: designed %dx%d, so %dx%d at 168 PPI, but it is %dx%d'
           + ' (floor %dx%d)',
           [c.Name, src.Controls[i].Width, src.Controls[i].Height, wantW, wantH,
-           c.Width, c.Height, c.Constraints.MinWidth, c.Constraints.MinHeight]));
+           c.Width, c.Height, c.Constraints.EffectiveMinWidth, c.Constraints.EffectiveMinHeight]));
     end;
     AssertEquals('a form designed at 96 PPI and loaded on a 168-PPI desktop must come out'
       + ' at its designed size times 1.75:' + LineEnding + bad.Text, 0, bad.Count);

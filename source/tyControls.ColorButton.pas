@@ -50,8 +50,7 @@ type
                           是一个方方正正的取色块,而不是一条被压扁的色带。
       高度同 TTyButton:保持 0(本轴无意见),交给排版决定。
 
-      本方法同时是**尺寸下限**的宽度来源(TTyButton.UpdateSizeConstraints 调它算
-      Constraints.MinWidth),所以「色块 + 间隙 + 文字」不是装饰,而是这个按钮的最小宽度。 }
+      本方法同时是**尺寸下限**的宽度来源(TTyButton.UpdateSizeConstraints 调它),所以「色块 + 间隙 + 文字」不是装饰,而是这个按钮的最小宽度。 }
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
     { 高度下限里的「内容」。基类量的是一行 Caption,可这个按钮**一个字都不画 Caption**:

@@ -399,7 +399,7 @@ begin
   AssertTrue('less than with the caption under it', Floor(b) < withCaption);
 end;
 
-{ The floor (Constraints.MinWidth) is the same measurement, and it is what overrules the
+{ The floor (Constraints.EffectiveMinWidth) is the same measurement, and it is what overrules the
   Width a form wrote: an icon-only button that takes a long caption -- from an action, most
   often -- was pushed out to the caption's width. }
 procedure TToolbarDisplayTest.ACaptionDoesNotWidenAnIconOnlyButtonsFloor;
@@ -419,15 +419,15 @@ begin
   b.Caption := '';
   b.Parent := FBar;
   b.Invalidate;
-  none := b.Constraints.MinWidth;
+  none := b.Constraints.EffectiveMinWidth;
   b.Caption := 'A rather long caption';
-  longer := b.Constraints.MinWidth;
+  longer := b.Constraints.EffectiveMinWidth;
   AssertEquals('the caption does not widen an icon-only button', none, longer);
   AssertEquals('the icon and the padding', 16 + PadX(b), longer);
   b.ShowCaption := True;
-  AssertTrue('with its caption shown it is wider again', b.Constraints.MinWidth > longer + 40);
+  AssertTrue('with its caption shown it is wider again', b.Constraints.EffectiveMinWidth > longer + 40);
   b.ShowCaption := False;
-  AssertEquals('and narrow again without it', none, b.Constraints.MinWidth);
+  AssertEquals('and narrow again without it', none, b.Constraints.EffectiveMinWidth);
 end;
 
 { A form as the designer writes it: an icon-only speed button, 28 wide, linked to an action
@@ -531,12 +531,12 @@ begin
   b.Width := 10;
   Layout;
   narrow := b.Width;
-  AssertEquals('setup: icon only, as wide as its floor', b.Constraints.MinWidth, narrow);
+  AssertEquals('setup: icon only, as wide as its floor', b.Constraints.EffectiveMinWidth, narrow);
   FBar.ShowCaptions := True;
   Layout;
   AssertTrue(Format('wider for its caption (%d against %d)', [b.Width, narrow]),
     b.Width > narrow + 40);
-  AssertEquals('exactly what it has to draw', b.Constraints.MinWidth, b.Width);
+  AssertEquals('exactly what it has to draw', b.Constraints.EffectiveMinWidth, b.Width);
   FBar.ShowCaptions := False;
   Layout;
   AssertEquals('and back to the width it had', narrow, b.Width);
@@ -561,7 +561,7 @@ begin
   Layout;
   AssertTrue(Format('wider for its caption (%d against %d)', [s.Width, narrow]),
     s.Width > narrow + 40);
-  AssertEquals('exactly what it has to draw', s.Constraints.MinWidth, s.Width);
+  AssertEquals('exactly what it has to draw', s.Constraints.EffectiveMinWidth, s.Width);
   FBar.ShowCaptions := False;
   Layout;
   AssertEquals('and back to the width it had', narrow, s.Width);
@@ -645,7 +645,7 @@ begin
   AssertEquals('and as wide as before', w, b.Width);
   ex.ShowCaptions := True;
   Layout(ex);
-  AssertEquals('wide enough for its caption', b.Constraints.MinWidth, b.Width);
+  AssertEquals('wide enough for its caption', b.Constraints.EffectiveMinWidth, b.Width);
   ex.ShowCaptions := False;
   Layout(ex);
   AssertEquals('and back', w, b.Width);
@@ -686,8 +686,8 @@ begin
   FBar.ShowCaptions := True;                              // the floors rise ...
   b.SetBounds(b.Left, b.Top + 1, b.Width, b.Height);      // ... and any change of bounds applies them
   s.SetBounds(s.Left, s.Top + 1, s.Width, s.Height);
-  AssertEquals('setup: LCL clamped the tool up to its floor', b.Constraints.MinWidth, b.Width);
-  AssertEquals('setup: and the speed button', s.Constraints.MinWidth, s.Width);
+  AssertEquals('setup: LCL clamped the tool up to its floor', b.Constraints.EffectiveMinWidth, b.Width);
+  AssertEquals('setup: and the speed button', s.Constraints.EffectiveMinWidth, s.Width);
   AssertTrue('setup: both wider than they were', (b.Width > wb + 40) and (s.Width > ws + 40));
   Layout;
   FBar.ShowCaptions := False;
@@ -704,7 +704,7 @@ begin
   b.Width := 70;
   Layout;
   AssertEquals('setup: the width the form gave it, wider than its icon', 70, b.Width);
-  AssertTrue('setup: its floor is under that', b.Constraints.MinWidth < 70);
+  AssertTrue('setup: its floor is under that', b.Constraints.EffectiveMinWidth < 70);
   FBar.ShowCaptions := True;
   Layout;
   AssertTrue(Format('setup: wider for its caption (%d)', [b.Width]), b.Width > 110);
@@ -728,13 +728,13 @@ begin
   b.Caption := 'Save';
   b.GlyphKind := tgCheck;
   AssertEquals('setup: still as wide as it was built', 23, b.Width);
-  AssertTrue('setup: under its floor', b.Constraints.MinWidth > 23);
+  AssertTrue('setup: under its floor', b.Constraints.EffectiveMinWidth > 23);
   FBar.ButtonHeight := 60;            // the first pass changes its height
   Layout;
-  AssertEquals('setup: laid out at its floor', b.Constraints.MinWidth, b.Width);
+  AssertEquals('setup: laid out at its floor', b.Constraints.EffectiveMinWidth, b.Width);
   FBar.StyleOverride := '--toolbar-icon-size: 4px;';   // a floor under 23
   Layout;
-  AssertTrue('setup: the floor is under what it was built with', b.Constraints.MinWidth < 23);
+  AssertTrue('setup: the floor is under what it was built with', b.Constraints.EffectiveMinWidth < 23);
   AssertEquals('back at the width it was built with', 23, b.Width);
 end;
 
@@ -1255,7 +1255,7 @@ begin
   AssertEquals('the new size, not the one remembered', 28 + PadX(b), w2);
 end;
 
-{ The layout reads each tool's comfortable height, which stands on its Constraints.MinHeight
+{ The layout reads each tool's comfortable height, which stands on its size floor
   (#241). A new icon size has to be in there before the bar lays out again, not after the
   tool happens to be repainted. }
 procedure TToolbarDisplayTest.ANewIconSizeMovesTheToolsFloorAtOnce;
@@ -1267,7 +1267,7 @@ begin
   AssertTrue('setup: under forty', b.ComfortableHeight < 40);
   FBar.StyleOverride := '--toolbar-icon-size: 40px;';
   AssertEquals('the height the layout will read', 40 + PadY(b), b.ComfortableHeight);
-  AssertTrue('and the floor under it holds the icon', b.Constraints.MinHeight >= 40);
+  AssertTrue('and the floor under it holds the icon', b.Constraints.EffectiveMinHeight >= 40);
 end;
 
 procedure TToolbarDisplayTest.ANegativeIconSizeIsNoIconSize;
@@ -1793,7 +1793,7 @@ begin
   plain.Width := 10;
   Layout;
   narrow := b.Width;
-  AssertEquals('setup: icon only, as wide as its floor', b.Constraints.MinWidth, narrow);
+  AssertEquals('setup: icon only, as wide as its floor', b.Constraints.EffectiveMinWidth, narrow);
   FBar.Display := tbdTextBesideIcon;
   Layout;
   AssertTrue(Format('wider for its caption (%d against %d)', [b.Width, narrow]),
@@ -2154,12 +2154,12 @@ begin
   b := AddTool('Save');
   b.GlyphLayout := glTop;
   b.ShowCaption := False;
-  alone := b.Constraints.MinHeight;
+  alone := b.Constraints.EffectiveMinHeight;
   FBar.ShowCaptions := True;
   AssertTrue(Format('the caption''s line is in its floor at once (%d against %d)',
-    [b.Constraints.MinHeight, alone]), b.Constraints.MinHeight > alone + 8);
+    [b.Constraints.EffectiveMinHeight, alone]), b.Constraints.EffectiveMinHeight > alone + 8);
   FBar.ShowCaptions := False;
-  AssertEquals('and out of it again', alone, b.Constraints.MinHeight);
+  AssertEquals('and out of it again', alone, b.Constraints.EffectiveMinHeight);
 end;
 
 initialization

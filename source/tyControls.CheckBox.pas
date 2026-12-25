@@ -57,13 +57,13 @@ type
       写死的 Height 都只是**请求**;真正可能的尺寸由字体、padding 和指示框尺寸决定,而这三样
       只有控件自己同时知道。Linux/Qt6 上同一句 9pt 中文标题走的是另一张回退字体,墨迹比
       Windows 高,DrawText 又是 tlCenter + 裁剪画的 —— 盒子比墨迹矮一像素,少掉的就是**底部**。
-      刻意用 Constraints,而不是 CalculatePreferredSize 的高度:提议高度等于让控件跟父容器
+      刻意用尺寸下限(TTySizeFloor),而不是 CalculatePreferredSize 的高度:提议高度等于让控件跟父容器
       谈判,TTyButton 当初就是这么在 TTyToolBar 上和 ButtonHeight 来回弹,直到 LCL 抛
-      "ChangeBounds loop detected" 把 demo 在启动时弄死的。Constraints 是在 SetBounds 内部
+      "ChangeBounds loop detected" 把 demo 在启动时弄死的。下限是在 SetBounds 内部
       直接钳,不谈判 —— 只要容器要的高度本身放得下,高度就还是容器说了算。
 
-      覆盖基类钩子而不是自立门户:基类的 UpdateSizeConstraints 是带守卫的入口,LCL 的跨屏
-      DPI 流程正在缩放同一份 Constraints 时,它会挡住这里的重算(见 tyControls.Base.pas)。
+      覆盖基类钩子而不是自立门户:基类的 UpdateSizeConstraints 是带守卫的入口,跨屏
+      DPI 流程正在缩放同一个下限时,它会挡住这里的重算(见 tyControls.Base.pas)。
       没有那道守卫,一次 100%->250% 就把系数应用了两遍,来回一趟后高度停在 60px 回不去。 }
     procedure DoUpdateSizeConstraints; override;
     { 运行期改 Caption 走这里(CM_TEXTCHANGED);开了 AutoSize 就得按新文字重新量。 }
@@ -765,12 +765,12 @@ begin
       caption's width -- a wrapping box is MEANT to be narrower than its caption -- only at the
       box and its gap, the part that cannot wrap; and a height floor that does not move with
       the width: the author's lines, unwrapped. Any width can only add lines. }
-    Constraints.MinWidth := MulDiv(S.Padding.Left + S.Padding.Right, ppi, 96) + boxSize +
+    prefW := MulDiv(S.Padding.Left + S.Padding.Right, ppi, 96) + boxSize +
       MulDiv(ActiveController.Metric('--checkbox-gap', TyCheckBoxGap), ppi, 96);
     minH := WrappedCaptionHeight(ActiveController, Caption, S.FontName, ResolveFontSize(S),
       S.FontWeight, ppi, 0) + padH;
     if boxSize > minH then minH := boxSize;
-    Constraints.MinHeight := minH;
+    SetSizeFloor(prefW, minH);
     Exit;
   end;
   { 宽度直接问 CalculatePreferredSize —— 那里已经是 RenderTo 的排布
@@ -786,8 +786,7 @@ begin
   MeasureCaption(ppi, tw, th);
   minH := th + padH;
   if boxSize > minH then minH := boxSize;
-  Constraints.MinWidth := prefW;
-  Constraints.MinHeight := minH;
+  SetSizeFloor(prefW, minH);
 end;
 
 procedure TTyCustomCheckBox.SetWordWrap(const AValue: Boolean);
@@ -1186,12 +1185,12 @@ begin
   if FWordWrap then
   begin
     { #422: see TTyCheckBox.DoUpdateSizeConstraints -- the dot and its gap, the author's lines. }
-    Constraints.MinWidth := MulDiv(S.Padding.Left + S.Padding.Right, ppi, 96) + dotSize +
+    prefW := MulDiv(S.Padding.Left + S.Padding.Right, ppi, 96) + dotSize +
       MulDiv(ActiveController.Metric('--radio-gap', TyCheckBoxGap), ppi, 96);
     minH := WrappedCaptionHeight(ActiveController, Caption, S.FontName, ResolveFontSize(S),
       S.FontWeight, ppi, 0) + padH;
     if dotSize > minH then minH := dotSize;
-    Constraints.MinHeight := minH;
+    SetSizeFloor(prefW, minH);
     Exit;
   end;
   prefW := 0;
@@ -1200,8 +1199,7 @@ begin
   MeasureCaption(ppi, tw, th);
   minH := th + padH;
   if dotSize > minH then minH := dotSize;
-  Constraints.MinWidth := prefW;
-  Constraints.MinHeight := minH;
+  SetSizeFloor(prefW, minH);
 end;
 
 procedure TTyCustomRadioButton.SetWordWrap(const AValue: Boolean);

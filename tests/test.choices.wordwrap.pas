@@ -301,7 +301,7 @@ begin
   AssertTrue(Format('narrower takes more lines (%d at 100 px, %d at 400 px)', [hNarrow, hWide]),
     hNarrow > hWide);
   AssertEquals('PreferredHeightAt says the same', hNarrow, cb.PreferredHeightAt(100));
-  AssertTrue('at least one line and the box', hWide >= cb.Constraints.MinHeight);
+  AssertTrue('at least one line and the box', hWide >= cb.Constraints.EffectiveMinHeight);
 end;
 
 procedure TChoiceWordWrapTest.TestTheFloorDoesNotHoldTheCaptionWidth;
@@ -313,15 +313,15 @@ begin
   cb.Parent := FForm;
   cb.Font.PixelsPerInch := 96;
   cb.Caption := LongCaption;
-  full := cb.Constraints.MinWidth;
+  full := cb.Constraints.EffectiveMinWidth;
   AssertTrue('without WordWrap the floor is the whole caption', full > 150);
   cb.WordWrap := True;
-  AssertTrue(Format('wrapping, only the box and its gap (%d)', [cb.Constraints.MinWidth]),
-    (cb.Constraints.MinWidth > 0) and (cb.Constraints.MinWidth < 40));
+  AssertTrue(Format('wrapping, only the box and its gap (%d)', [cb.Constraints.EffectiveMinWidth]),
+    (cb.Constraints.EffectiveMinWidth > 0) and (cb.Constraints.EffectiveMinWidth < 40));
   cb.SetBounds(0, 0, 90, 60);
   AssertEquals('so a narrow width stays', 90, cb.Width);
   cb.WordWrap := False;
-  AssertEquals('off again, the floor is the caption''s', full, cb.Constraints.MinWidth);
+  AssertEquals('off again, the floor is the caption''s', full, cb.Constraints.EffectiveMinWidth);
 end;
 
 procedure TChoiceWordWrapTest.TestTheRadioButtonWrapsToo;

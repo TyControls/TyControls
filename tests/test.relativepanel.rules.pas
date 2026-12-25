@@ -6,7 +6,7 @@ unit test.relativepanel.rules;
 interface
 uses
   Classes, SysUtils, Types, Controls, Forms, ExtCtrls, fpcunit, testregistry,
-  tyControls.RelativePanel;
+  tyControls.Button, tyControls.RelativePanel;
 type
   TTyRelativeLayoutTest = class(TTestCase)
   private
@@ -61,6 +61,8 @@ type
     procedure TestAnAxisWithoutRulesKeepsThePosition;
     procedure TestASelfSizingChildIsNotStretched;
     procedure TestASiblingIsPlacedAgainstTheRealBox;
+    procedure TestASiblingOfAButtonGoesByItsCaption;
+    procedure TestAMinimumCountsWhileThePanelIsRead;
     procedure TestARuleWithoutASiblingIsKept;
     procedure TestASiblingWithoutRulesIsObeyed;
     procedure TestTheRulesBeatAChildsAlign;
@@ -721,6 +723,85 @@ begin
   p.ControlCollection.ItemOf(c).RightOf := a;
   AssertEquals('the stretch stops at MaxWidth', 100, a.Width);
   AssertEquals('the sibling sits next to it', 100 + 10, c.Left);
+end;
+
+{ #704: a button is never smaller than its content, and says so not in its Constraints: squeezed
+  between two edges it is wider and higher than the room there is, and its siblings know. }
+procedure TTyRelativeRulesPanelTest.TestASiblingOfAButtonGoesByItsCaption;
+var p: TTyRelativePanel; b: TTyButton; right, below: TPanel; it: TTyRelativePanelControlItem;
+begin
+  p := MakePanel;
+  p.SetBounds(0, 0, 40, 6);
+  b := TTyButton.Create(FForm);
+  b.Parent := p;
+  b.Caption := 'A caption wider than the panel';
+  right := Child(p, 0, 0, 30, 20);
+  below := Child(p, 0, 0, 30, 20);
+  it := p.ControlCollection.ItemOf(b);
+  it.AlignLeftWithPanel := True;
+  it.AlignRightWithPanel := True;
+  it.AlignTopWithPanel := True;
+  it.AlignBottomWithPanel := True;
+  p.ControlCollection.ItemOf(right).RightOf := b;
+  p.ControlCollection.ItemOf(below).Below := b;
+  AssertTrue('setup: it does not fit', (b.Constraints.EffectiveMinWidth > 40)
+    and (b.Constraints.EffectiveMinHeight > 6));
+  AssertEquals('as wide as its caption', b.Constraints.EffectiveMinWidth, b.Width);
+  AssertEquals('what is right of it sits next to it', b.Width + 10, right.Left);
+  AssertEquals('what is below it, under it', b.Height + 10, below.Top);
+end;
+
+{ #704: a panel saved and read back on its own. The component a stream starts with is done before
+  what is on it, so the panel lays its children out once while they are still being read, when LCL
+  has no effective minimum for them. It is what stands there in the end that counts. }
+procedure TTyRelativeRulesPanelTest.TestAMinimumCountsWhileThePanelIsRead;
+
+  function Named(AOwner: TTyRelativePanel; const AName: string): TPanel;
+  begin
+    Result := TPanel.Create(AOwner);
+    Result.Name := AName;
+    Result.SetBounds(0, 0, 30, 20);
+    Result.Parent := AOwner;
+  end;
+
+  function At(AOwner: TComponent; const AName: string): TControl;
+  begin
+    Result := AOwner.FindComponent(AName) as TControl;
+  end;
+
+var
+  p, back: TTyRelativePanel;
+  a: TPanel;
+  it: TTyRelativePanelControlItem;
+  ms: TMemoryStream;
+begin
+  p := MakePanel;                   // 300 x 200
+  a := Named(p, 'A');
+  a.Constraints.MinWidth := 350;
+  a.Constraints.MinHeight := 260;
+  it := p.ControlCollection.ItemOf(a);
+  it.AlignLeftWithPanel := True;
+  it.AlignRightWithPanel := True;
+  it.AlignTopWithPanel := True;
+  it.AlignBottomWithPanel := True;
+  p.ControlCollection.ItemOf(Named(p, 'C')).RightOf := a;
+  p.ControlCollection.ItemOf(Named(p, 'D')).Below := a;
+  AssertEquals('setup: made in code', 350 + 10, At(p, 'C').Left);
+  AssertEquals('setup: and below it', 260 + 10, At(p, 'D').Top);
+  ms := TMemoryStream.Create;
+  back := TTyRelativePanel.Create(nil);
+  try
+    ms.WriteComponent(p);
+    ms.Position := 0;
+    ms.ReadComponent(back);
+    AssertEquals('as wide as its minimum', 350, At(back, 'A').Width);
+    AssertEquals('as high', 260, At(back, 'A').Height);
+    AssertEquals('the sibling next to it', 350 + 10, At(back, 'C').Left);
+    AssertEquals('and the one below it', 260 + 10, At(back, 'D').Top);
+  finally
+    back.Free;
+    ms.Free;
+  end;
 end;
 
 procedure TTyRelativeRulesPanelTest.TestARuleWithoutASiblingIsKept;

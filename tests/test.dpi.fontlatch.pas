@@ -489,17 +489,17 @@ begin
   MakeUnsetAt96(cb);
   cb.Invalidate;                       // re-derive the floor at the settled state
 
-  w0 := cb.Constraints.MinWidth;
-  h0 := cb.Constraints.MinHeight;
+  w0 := cb.Constraints.EffectiveMinWidth;
+  h0 := cb.Constraints.EffectiveMinHeight;
   AssertTrue('precondition: TTyCheckBox owns a size floor', (w0 > 0) and (h0 > 0));
 
   Cross(240);
   Cross(96);
 
   AssertEquals('TTyCheckBox width floor after 96->240->96 with an UNSET font size' + Ctx,
-    w0, cb.Constraints.MinWidth);
+    w0, cb.Constraints.EffectiveMinWidth);
   AssertEquals('TTyCheckBox height floor after 96->240->96 with an UNSET font size' + Ctx,
-    h0, cb.Constraints.MinHeight);
+    h0, cb.Constraints.EffectiveMinHeight);
 end;
 
 initialization

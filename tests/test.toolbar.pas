@@ -148,8 +148,8 @@ type
     procedure DoRenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure CallPreferred(out AW, AH: Integer);
     { The stacked-ink height the size FLOOR is built from. Probed DIRECTLY rather than through
-      Constraints.MinHeight: the two styles resolve DIFFERENT theme keys, so their padding
-      differs too, and a MinHeight comparison silently measures the padding instead of the
+      the floor: the two styles resolve DIFFERENT theme keys, so their padding
+      differs too, and a comparison of floors silently measures the padding instead of the
       content — a guard that passed for the wrong reason until a mutant said so. }
     function CallMeasureContentHeight(APPI: Integer): Integer;
     { TComponent.Loading — enters csLoading, which is the window the .lfm reader holds open
@@ -1299,7 +1299,7 @@ end;
   only in the gaps between buttons.)
 
   What made it reachable on the base bar is narrower than on the Ex bar. The base already
-  takes the tallest Constraints.MinHeight in the row and lays out against it, so the row is
+  takes the tallest minimum in the row and lays out against it, so the row is
   never ragged; but the only thing that kept the row INSIDE the bar was the auto-grow at the
   end of AlignControls, and that runs for alTop/alBottom alone. Give the bar any other
   Align -- alNone is the reported one, and it is what every bar hosted in a CoolBar band, a
@@ -1323,11 +1323,10 @@ begin
   FreeAndNil(FForm);
 end;
 
-{ A TTyPanel, not a TTyButton: a real button MEASURES its own caption and writes the answer
-  into Constraints.MinHeight, overwriting anything a test assigns, so the precondition "a
-  child refuses to be as short as ButtonHeight" could only be produced by whatever font
-  happens to be installed. A panel keeps the number it is given, which is what makes these
-  guards say the same thing on every machine. }
+{ A TTyPanel, not a TTyButton: a real button MEASURES its own caption and cannot be shorter
+  than that, so how much "a child refuses to be as short as ButtonHeight" would depend on
+  whatever font happens to be installed. A panel has only the number it is given, which is
+  what makes these guards say the same thing on every machine. }
 function TToolBarBottomBorderTest.TallChild(ABar: TTyToolBar; AWidth, AMinHeight: Integer): TTyPanel;
 begin
   Result := TTyPanel.Create(FForm);
@@ -1810,8 +1809,8 @@ begin
   AssertEquals('tbsDivider takes cDefDividerWidth', TyToolDividerWidth, b.Width);
   // ...and the FLOOR moved with it, or SetBounds would have clamped the shrink away.
   AssertTrue(Format('the size floor followed the style (MinWidth=%d, expected <= %d)',
-    [b.Constraints.MinWidth, TyToolDividerWidth]),
-    b.Constraints.MinWidth <= TyToolDividerWidth);
+    [b.Constraints.EffectiveMinWidth, TyToolDividerWidth]),
+    b.Constraints.EffectiveMinWidth <= TyToolDividerWidth);
 end;
 
 procedure TToolButtonTest.TestStreamedWidthOutranksTheStylesDefault;
@@ -1848,7 +1847,7 @@ begin
     ButtonHeight, and every row carrying one would be taller than every row that did not.
 
     ONE button, measured across a Style change, and through MeasureContentHeight itself rather
-    than through Constraints.MinHeight: the two styles resolve different theme keys and so have
+    than through the button's floor: the two styles resolve different theme keys and so have
     different padding, and comparing two DIFFERENT buttons' MinHeight measured that padding gap
     instead — it stayed green with the space-holder rule deleted. }
   b := AddButton(tbsButton, 40);

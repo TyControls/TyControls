@@ -798,6 +798,7 @@ procedure TyRegisterCustomControlWidgetset(AClass: TComponentClass);
 begin
   {$IFDEF LCLWin32} TyWin32RegisterCustomControl(AClass); {$ENDIF}
   {$IFDEF LCLGTK3} TyGtk3RegisterCustomControl(AClass); {$ENDIF}
+  {$IF DEFINED(LCLQt5) OR DEFINED(LCLQt6)} TyQtRegisterCustomControl(AClass); {$IFEND}
 end;
 
 procedure TyRegisterFormWidgetset(AClass: TComponentClass);

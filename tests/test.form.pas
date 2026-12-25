@@ -4209,10 +4209,10 @@ begin
   for pass := 1 to 2 do
     for i := 0 to High(FCtls) do
     begin
-      if FCtls[i].Constraints.MinHeight > 0 then
-        FCtls[i].Height := FCtls[i].Constraints.MinHeight + ASlackPx;
-      if FCtls[i].Constraints.MinWidth > 0 then
-        FCtls[i].Width := FCtls[i].Constraints.MinWidth + ASlackPx;
+      if FCtls[i].Constraints.EffectiveMinHeight > 0 then
+        FCtls[i].Height := FCtls[i].Constraints.EffectiveMinHeight + ASlackPx;
+      if FCtls[i].Constraints.EffectiveMinWidth > 0 then
+        FCtls[i].Width := FCtls[i].Constraints.EffectiveMinWidth + ASlackPx;
       FCtls[i].Invalidate;
     end;
 end;
@@ -4425,8 +4425,8 @@ begin
   SetLength(names, Length(FCtls));
   for i := 0 to High(FCtls) do
   begin
-    crossedW[i] := FCtls[i].Constraints.MinWidth;
-    crossedH[i] := FCtls[i].Constraints.MinHeight;
+    crossedW[i] := FCtls[i].Constraints.EffectiveMinWidth;
+    crossedH[i] := FCtls[i].Constraints.EffectiveMinHeight;
     crossedBounds[i] := BoundsOf(i);
     names[i] := FNames[i];
   end;
@@ -4446,9 +4446,9 @@ begin
   for i := 0 to High(FCtls) do
   begin
     AssertEquals(names[i] + ': width floor after 96->240 must equal the floor born at 240',
-      FCtls[i].Constraints.MinWidth, crossedW[i]);
+      FCtls[i].Constraints.EffectiveMinWidth, crossedW[i]);
     AssertEquals(names[i] + ': height floor after the crossing must equal the floor born there',
-      FCtls[i].Constraints.MinHeight, crossedH[i]);
+      FCtls[i].Constraints.EffectiveMinHeight, crossedH[i]);
   end;
 end;
 

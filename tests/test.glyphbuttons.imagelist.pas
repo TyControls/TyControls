@@ -773,14 +773,14 @@ begin
     b.GlyphSize := 16;
     b.SetBounds(0, 0, 96, 30);
     b.Caption := 'Save';
-    wide := b.Constraints.MinWidth;
+    wide := b.Constraints.EffectiveMinWidth;
     b.Action := act;
     AssertEquals('the caption came', 'Save', b.Caption);
     AssertTrue('and the image', b.CanShowGlyph);
     AssertTrue('from the action list', b.Source([tysNormal]).Images = il);
     AssertEquals('the action''s item', 1, b.Source([tysNormal]).ImageIndex);
     AssertTrue('Images is the button''s own and stays empty', b.Images = nil);
-    AssertTrue('the button is measured with the image', b.Constraints.MinWidth >= wide + 16);
+    AssertTrue('the button is measured with the image', b.Constraints.EffectiveMinWidth >= wide + 16);
     img.SetSize(96, 30);
     img.Canvas.Brush.Color := clWhite;
     img.Canvas.FillRect(0, 0, 96, 30);
@@ -1089,13 +1089,13 @@ begin
     b.GlyphSize := 16;
     b.SetBounds(0, 0, 60, 30);
     b.Action := act;
-    before := b.Constraints.MinWidth;
+    before := b.Constraints.EffectiveMinWidth;
     f.HandleNeeded;
     b.HandleNeeded;
     act.ActionList.Images := PlainList(f, 1);
     b.PaintNow;
     AssertTrue(Format('the size floor has room for the image (%d, was %d)',
-      [b.Constraints.MinWidth, before]), b.Constraints.MinWidth >= before + 16);
+      [b.Constraints.EffectiveMinWidth, before]), b.Constraints.EffectiveMinWidth >= before + 16);
   finally
     f.Free;
   end;

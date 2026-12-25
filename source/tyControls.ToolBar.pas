@@ -676,7 +676,7 @@ type
       bars would disagree about how wide a button is. Asking twice in a pass is harmless:
       the second answer is derived from the same remembered natural width.
 
-      #228: a button is also raised to what it has to draw (Constraints.MinWidth), and
+      #228: a button is also raised to what it has to draw (its size floor), and
       that is a lend too. LCL applies a control's constraints
       only when its bounds CHANGE, so a floor that rose under an unchanged width -- captions
       switched on over icon-only tools -- left the tool as narrow as it was, its caption cut
@@ -1334,9 +1334,9 @@ procedure TTyCustomToolButton.SetStyle(AValue: TTyToolButtonStyle);
 begin
   if FStyle = AValue then Exit;
   FStyle := AValue;
-  { Order matters: the floor has to move BEFORE the width does. Constraints.MinWidth is
-    clamped inside SetBounds, so assigning the 8/5px space-holder width while the old
-    command-button minimum is still in force would silently keep the button wide. }
+  { Order matters: the floor has to move BEFORE the width does. SetBounds clamps to it, so
+    assigning the 8/5px space-holder width while the old command-button minimum is still in
+    force would silently keep the button wide. }
   UpdateSizeConstraints;
   { LCL's SetStyle resizes to the space-holder width (toolbutton.inc:733) — but NOT while
     streaming. Width is declared on TControl and Style on this class, so an .lfm writes Width
@@ -1591,7 +1591,7 @@ begin
     taller, in the pass where a larger icon arrives). That is still the bar's to re-derive
     from; taken for the host's, the button would stay that wide after the floor fell. }
   else if (FBarNaturalWidth > 0) and (Width > FBarNaturalWidth)
-          and (Width = Constraints.MinWidth) then
+          and (Width = Constraints.EffectiveMinWidth) then
     Result := FBarNaturalWidth
   else
     Result := Width;
@@ -1979,7 +1979,7 @@ end;
 function TTyCustomToolButton.MeasureContentHeight(APPI: Integer): Integer;
 begin
   // A space holder stacks no ink. Reporting a caption line here would raise
-  // Constraints.MinHeight above the bar's ButtonHeight and make every row that carries a
+  // its size floor above the bar's ButtonHeight and make every row that carries a
   // separator taller than every row that does not.
   if FStyle in [tbsSeparator, tbsDivider] then Exit(0);
   Result := inherited MeasureContentHeight(APPI);
@@ -2729,8 +2729,7 @@ begin
     btn.AutoSize);
   { The content floor (see the declaration). An auto-sized button is at it already: its
     floor and the width LCL gives it are one measurement. }
-  if btn.Constraints.MinWidth > Result then
-    Result := btn.Constraints.MinWidth;
+  if btn.Constraints.EffectiveMinWidth > Result then Result := btn.Constraints.EffectiveMinWidth;
   { Record the lend NOW, against the natural width just read — the SetBounds that applies
     Result follows in the same pass. For a button the pass then hides instead (the Ex bar's
     overflow set), Width keeps the natural value, the equality test fails, and the stale
@@ -2791,12 +2790,11 @@ begin
     if (FLends[idx].Lent > 0) and (ACtl.Width = FLends[idx].Lent) then
       nat := FLends[idx].Natural
     else if (ACtl.Width > FLends[idx].Natural)
-            and (ACtl.Width = ACtl.Constraints.MinWidth) then
+            and (ACtl.Width = ACtl.Constraints.EffectiveMinWidth) then
       nat := FLends[idx].Natural;
   end;
   Result := nat;
-  if ACtl.Constraints.MinWidth > Result then
-    Result := ACtl.Constraints.MinWidth;
+  if ACtl.Constraints.EffectiveMinWidth > Result then Result := ACtl.Constraints.EffectiveMinWidth;
   if idx < 0 then
   begin
     SetLength(FLends, Length(FLends) + 1);
@@ -2887,7 +2885,7 @@ begin
       wrapAfter[i] := (kids[i] is TTyCustomToolButton) and TTyCustomToolButton(kids[i]).Wrap;
     end;
     { ButtonHeight is what the bar ASKS for; a child may refuse to be that short. Controls
-      whose caption decides their size publish Constraints.MinHeight, and SetBounds clamps to
+      whose caption decides their size have a floor, and SetBounds clamps to
       it -- so a row sized purely from ButtonHeight left the child overflowing DOWNWARD out
       of its slot: it covered the bar's bottom border and stopped lining up with the children
       that did fit. Take the tallest floor in the row first, then lay out against that. }
@@ -2919,7 +2917,7 @@ begin
       alClient) bar whose content is taller than the height the host gave it has nothing to
       grow into, so its bottom row simply overflowed the border.
 
-      Pull the rows UP rather than squash them: the children's own Constraints.MinHeight would
+      Pull the rows UP rather than squash them: the children's own size floors would
       defeat a squash anyway, since SetBounds clamps the height back up.
 
       The clamp is measured against the height this pass is ABOUT to have, not the stale one.
@@ -2962,7 +2960,7 @@ begin
         ih := kids[i].Height;
         if ih > bh then ih := bh;
       end;
-      if kids[i].Constraints.MinHeight > ih then ih := kids[i].Constraints.MinHeight;
+      if kids[i].Constraints.EffectiveMinHeight > ih then ih := kids[i].Constraints.EffectiveMinHeight;
       // The FLOORED width the slot was solved for, not kids[i].Width — with no floor the
       // two are the same number, so nothing moves until ButtonWidth is actually set.
       kids[i].SetBounds(rects[i].Left, rects[i].Top - rowShift + (bh - ih) div 2, sizes[i].cx, ih);

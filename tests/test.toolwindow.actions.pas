@@ -12,7 +12,7 @@ interface
 uses
   Classes, SysUtils, Types, TypInfo, Controls, Forms, Graphics, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
-  tyControls.Base, tyControls.Controller, tyControls.ToolWindows,
+  tyControls.Base, tyControls.Controller, tyControls.Button, tyControls.ToolWindows,
   tyControls.ToolWindows.Layout,
   test.toolwindow.window;
 
@@ -69,6 +69,7 @@ type
     procedure TestTheNoteOfAStrayAreaNeverSitsUnderItsChildren;
     procedure TestEnsureActionsMeasuresWithTheWindowController;
     procedure TestAChildMinWidthWidensItsSlotInTheFlow;
+    procedure TestAButtonIsLaidOutAtWhatItHasToDraw;
     procedure TestTheAreaOwnConstraintsReachTheHeader;
     procedure TestDraggingIntoADesignTimeOrphanReappliesItsFloor;
   end;
@@ -729,7 +730,7 @@ var
   act: TProbeActions;
   a, b: TBodyChild;
 begin
-  { TTyButton 按标题设 MinWidth(Button.pas:702),SetBounds 会把它撑得比 Width 宽。
+  { 有下限的子控件(TTyButton 按标题有自己的下限),SetBounds 会把它撑得比 Width 宽。
     只按 Width 排的话,撑宽的那个压到下一个身上,首选宽也少算一截。 }
   act := NewActions(FWin);
   a := NewChild(act, 20, 18);
@@ -743,6 +744,35 @@ begin
   AssertEquals('第一个按下限的宽排', 40, a.Width);
   AssertEquals('第二个排在撑宽之后的那个后面,不压上去',
     TyToolWindowHeaderPadDef + 40 + TyToolWindowHeaderGapDef, b.Left);
+end;
+
+{ #704:按钮的下限是它自己的,不在 Constraints.MinWidth / MinHeight 里;排列照样要算。 }
+procedure TTyToolWindowActionsTests.TestAButtonIsLaidOutAtWhatItHasToDraw;
+var
+  act: TProbeActions;
+  a: TTyButton;
+  b: TBodyChild;
+  w, h: Integer;
+begin
+  act := NewActions(FWin);
+  a := TTyButton.Create(FForm);
+  a.Controller := FCtl;
+  a.Parent := act;
+  a.SetBounds(0, 0, 20, 14);
+  b := NewChild(act, 30, 10);
+  a.StyleOverride := 'font-size: 14px;';
+  a.Caption := 'A caption';
+  w := a.Constraints.EffectiveMinWidth;
+  h := a.Constraints.EffectiveMinHeight;
+  AssertTrue(Format('前提:按钮此刻真的比下限小(%d x %d,下限 %d x %d)', [a.Width, a.Height, w, h]),
+    (w > a.Width) and (h > a.Height));
+  AssertEquals('首选宽按下限算', 2 * TyToolWindowHeaderPadDef + w + 30 + TyToolWindowHeaderGapDef,
+    act.PreferredSizeAt(96).cx);
+  AssertEquals('首选高也是', h + 2 * TyToolWindowHeaderPadDef, act.PreferredSizeAt(96).cy);
+  act.SetBounds(0, 0, act.PreferredSizeAt(96).cx, 40);
+  act.CallAlignControls;
+  AssertEquals('下一个排在它后面', TyToolWindowHeaderPadDef + w + TyToolWindowHeaderGapDef, b.Left);
+  AssertEquals('按它真正的高居中', (40 - h) div 2, a.Top);
 end;
 
 procedure TTyToolWindowActionsTests.TestTheAreaOwnConstraintsReachTheHeader;

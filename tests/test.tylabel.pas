@@ -708,7 +708,7 @@ begin
     L.Caption := '新建';
     L.MeasureCaption(96, 0, w, h);
 
-    AssertTrue('the height floor covers the measured block', L.Constraints.MinHeight >= h);
+    AssertTrue('the height floor covers the measured block', L.Constraints.EffectiveMinHeight >= h);
 
     L.Height := 2;
     L.Width := 2;
@@ -745,8 +745,8 @@ begin
 
     pw := 0; ph := 0;
     L.CallPreferredSize(pw, ph);
-    AssertEquals('the height floor IS the preferred height', ph, L.Constraints.MinHeight);
-    AssertEquals('and there is no width floor', 0, L.Constraints.MinWidth);
+    AssertEquals('the height floor IS the preferred height', ph, L.Constraints.EffectiveMinHeight);
+    AssertEquals('and there is no width floor', 0, L.Constraints.EffectiveMinWidth);
     AssertTrue('sanity: the preferred width was actually computed', pw > 0);
   finally
     L.Free;
@@ -772,7 +772,7 @@ begin
     L.Caption := 'The operation could not be completed because the destination folder is '
       + 'read-only and the source file is still open in another application.';
     L.WordWrap := True;
-    AssertEquals('a wrapping label publishes no width floor', 0, L.Constraints.MinWidth);
+    AssertEquals('a wrapping label publishes no width floor', 0, L.Constraints.EffectiveMinWidth);
     L.Width := 120;
     AssertEquals('so a narrow column sticks', 120, L.Width);
   finally
@@ -802,10 +802,10 @@ begin
 
     L.Width := 400;
     L.Invalidate;
-    wide := L.Constraints.MinHeight;
+    wide := L.Constraints.EffectiveMinHeight;
     L.Width := 60;                       // now it wraps into many lines
     L.Invalidate;
-    narrow := L.Constraints.MinHeight;
+    narrow := L.Constraints.EffectiveMinHeight;
     AssertEquals('the wrap floor does not move with the width', wide, narrow);
 
     { It is still a real floor: one line of ink must fit, whatever the width. }
@@ -838,11 +838,11 @@ begin
 
     Ctl.LoadThemeCss('TyLabel { color: #000000; font-size: 20px; padding: 8px; }');
     L.Invalidate;
-    big := L.Constraints.MinHeight;
+    big := L.Constraints.EffectiveMinHeight;
 
     Ctl.LoadThemeCss('TyLabel { color: #000000; font-size: 8px; padding: 0px; }');
     L.Invalidate;
-    small := L.Constraints.MinHeight;
+    small := L.Constraints.EffectiveMinHeight;
 
     AssertTrue(Format('a smaller font + padding lowers the floor (%d -> %d)', [big, small]),
       small < big);
@@ -873,7 +873,7 @@ begin
     L.AutoSize := True;
     Bar.ButtonHeight := 41;              // a loop would abort the process here
     AssertTrue('the bar asks for a height the floor can honour',
-      L.Constraints.MinHeight <= 40);
+      L.Constraints.EffectiveMinHeight <= 40);
   finally
     F.Free;
   end;

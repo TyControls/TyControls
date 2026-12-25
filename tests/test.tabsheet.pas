@@ -77,8 +77,8 @@ begin
     AssertEquals('a longer tab label does not resize the page', w, S.Width);
     AssertEquals('...on either axis', h, S.Height);
     AssertEquals('and the page publishes no height floor of its own',
-      0, S.Constraints.MinHeight);
-    AssertEquals('nor a width one', 0, S.Constraints.MinWidth);
+      0, S.Constraints.EffectiveMinHeight);
+    AssertEquals('nor a width one', 0, S.Constraints.EffectiveMinWidth);
   finally
     F.Free;
   end;

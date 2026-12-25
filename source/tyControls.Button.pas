@@ -113,14 +113,14 @@ type
       --control-height and a hand-set Height are REQUESTS; the font and the padding decide
       what is actually possible, and only the control knows both.
 
-      Constraints, deliberately, and NOT CalculatePreferredSize's height: proposing a height
-      makes the control negotiate with its parent, and a button on a TTyToolBar bounced
-      against the bar's ButtonHeight until LCL aborted with "ChangeBounds loop detected".
-      Constraints clamp inside SetBounds instead, with no negotiation.
+      A size floor (TTySizeFloor), deliberately, and NOT CalculatePreferredSize's height:
+      proposing a height makes the control negotiate with its parent, and a button on a
+      TTyToolBar bounced against the bar's ButtonHeight until LCL aborted with "ChangeBounds
+      loop detected". The floor clamps inside SetBounds instead, with no negotiation.
 
       Overrides the base hook rather than declaring its own method: the base's
       UpdateSizeConstraints is the guarded entry point that suppresses this recompute while
-      LCL's per-monitor DPI pass is scaling the SAME Constraints (see tyControls.Base.pas).
+      the per-monitor DPI pass is scaling the SAME floor (see tyControls.Base.pas).
       Without that, one 100%->250% crossing applied the factor twice and this button went
       29 -> 175 -> 70 px across a there-and-back trip. }
     procedure DoUpdateSizeConstraints; override;
@@ -232,10 +232,10 @@ type
     // handler (and headless tests) route through here.
     function WantsDialogKey(ACharCode: Word): Boolean;
     { #241. The height this button is comfortable at, in device px: one line of content plus
-      the style's vertical padding. What a tool bar, a flow panel and a dialog size their
-      rows by, and what Constraints.MinHeight used to hold. The constraint is now the HARD
-      floor -- one line of content plus the border -- so a height below this one is kept,
-      and painted with the padding giving way. }
+      the style's vertical padding, or Constraints.MinHeight when that is more. What a tool
+      bar, a flow panel and a dialog size their rows by. The button's own floor is lower --
+      one line of content plus the border -- so a height below this one is kept, and painted
+      with the padding giving way. }
     function ComfortableHeight: Integer;
     { A push button is a tab stop, exactly as the native TButton is: Tab reaches it and
       Space/Enter presses it (KeyDown below), and TTyCustomControl.MouseDown gates its
@@ -388,7 +388,7 @@ type
   AFlip = False is the identity row. }
 function TyBidiFlipBadgePosition(APos: TTyBadgePosition; AFlip: Boolean): TTyBadgePosition;
 { #241. The height a row is sized by for AControl: a button's ComfortableHeight; for any
-  other control its own floor, Constraints.MinHeight. }
+  other control the least it can be, Constraints.EffectiveMinHeight. }
 function TyComfortableHeight(AControl: TControl): Integer;
 { #331. A button's padding in device px at APPI, each side converted on its own and rounded as
   TTyPainter.Scale rounds it. The ONE conversion of the button family: RenderTo insets the
@@ -1289,7 +1289,7 @@ begin
     it), and that box stands on this floor (PaddingGivesWay). }
   borderV := 0;
   if TyBorderVisible(S) then borderV := 2 * MulDiv(S.BorderWidth, ppi, 96);
-  Constraints.MinHeight := MeasureContentHeight(ppi) + borderV;
+  SetSizeFloor(FSizeFloor.Width, MeasureContentHeight(ppi) + borderV);
   { WIDTH — ask the control what it would want if it were auto-sizing, i.e. run the very
     method that measures its own content beside the code that draws it. Going through
     CalculatePreferredSize is what keeps the floor honest for every descendant without each
@@ -1300,7 +1300,7 @@ begin
   ph := 0;
   CalculatePreferredSize(pw, ph, True);
   if pw < 0 then pw := 0;
-  Constraints.MinWidth := pw;
+  SetSizeFloor(pw, FSizeFloor.Height);
 end;
 
 function TTyCustomButton.ComfortableHeight: Integer;
@@ -1319,7 +1319,9 @@ begin
   { From the floor, which is the content plus the border and is there from the day the
     button is made: no text is measured again for a container that asks every tool on
     every layout pass. }
-  Result := Constraints.MinHeight - borderV + padV;
+  Result := FSizeFloor.Height - borderV + padV;
+  { #704: a minimum the developer set is no longer the floor, but the button cannot be lower. }
+  if Constraints.MinHeight > Result then Result := Constraints.MinHeight;
 end;
 
 function TTyCustomButton.PaddingGivesWay(ABoxH, APadSum, APPI: Integer;
@@ -1331,7 +1333,7 @@ begin
   if fontPPI <= 0 then fontPPI := 96;
   borderV := 0;
   if TyBorderVisible(AStyle) then borderV := 2 * MulDiv(AStyle.BorderWidth, fontPPI, 96);
-  ANeed := MulDiv(Constraints.MinHeight - borderV, APPI, fontPPI);
+  ANeed := MulDiv(FSizeFloor.Height - borderV, APPI, fontPPI);
   Result := (APadSum > 0) and (ABoxH < APadSum + ANeed);
 end;
 
@@ -1367,7 +1369,7 @@ begin
   if AControl is TTyCustomButton then
     Result := TTyCustomButton(AControl).ComfortableHeight
   else
-    Result := AControl.Constraints.MinHeight;
+    Result := AControl.Constraints.EffectiveMinHeight;
 end;
 
 procedure TTyCustomButton.TextChanged;

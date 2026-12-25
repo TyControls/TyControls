@@ -1222,9 +1222,9 @@ begin
     nodes[i].KeepSize := ctl.AutoSize;
     { What a stretch will really give: siblings are placed against the child's real box. A
       stretch with spacing never leaves the child itself under a pixel. }
-    nodes[i].MinWidth := OuterLimit(ctl.Constraints.MinWidth, sp.Left + sp.Right, True);
+    nodes[i].MinWidth := OuterLimit(ctl.Constraints.EffectiveMinWidth, sp.Left + sp.Right, True);
     nodes[i].MaxWidth := OuterLimit(ctl.Constraints.MaxWidth, sp.Left + sp.Right, False);
-    nodes[i].MinHeight := OuterLimit(ctl.Constraints.MinHeight, sp.Top + sp.Bottom, True);
+    nodes[i].MinHeight := OuterLimit(ctl.Constraints.EffectiveMinHeight, sp.Top + sp.Bottom, True);
     nodes[i].MaxHeight := OuterLimit(ctl.Constraints.MaxHeight, sp.Top + sp.Bottom, False);
     nodes[i].PanelAlign := items[i].FPanelAlign;
     for r := Low(TTyRelativeSibling) to High(TTyRelativeSibling) do

@@ -83,10 +83,10 @@ type
       caption resolves a fallback face whose ink is taller than Windows', and both text
       paths draw clipped, so a box shorter than the ink loses the BOTTOM of the text.
 
-      Constraints, deliberately, and NOT CalculatePreferredSize's height: a proposed height
-      is negotiated with the parent, and that negotiation is what once bounced a control
-      against a TTyToolBar's pinned height until LCL aborted with "ChangeBounds loop
-      detected". Constraints clamp inside SetBounds, with no negotiation.
+      A size floor (TTySizeFloor), deliberately, and NOT CalculatePreferredSize's height: a
+      proposed height is negotiated with the parent, and that negotiation is what once bounced a
+      control against a TTyToolBar's pinned height until LCL aborted with "ChangeBounds loop
+      detected". The floor clamps inside SetBounds, with no negotiation.
 
       WordWrap is the interesting case, and it gets a DIFFERENT floor:
       - No width floor at all. A wrapping label is MEANT to be narrower than its text —
@@ -103,7 +103,7 @@ type
 
       Overrides the base hook rather than declaring its own method: the base's
       UpdateSizeConstraints is the guarded entry point that suppresses this recompute while
-      LCL's per-monitor DPI pass is scaling the SAME Constraints (see tyControls.Base.pas).
+      the per-monitor DPI pass is scaling the SAME floor (see tyControls.Base.pas).
       Without that, one 100%->250% crossing applied the factor twice and this label went
       26 -> 100 -> 40 px across a there-and-back trip. }
     procedure DoUpdateSizeConstraints; override;
@@ -583,8 +583,7 @@ begin
     MeasureCaption(ppi, 0, w, h);
     S := CurrentStyle;
     padH := MulDiv(S.Padding.Top + S.Padding.Bottom, ppi, 96);
-    Constraints.MinWidth := 0;
-    Constraints.MinHeight := h + padH;
+    Inc(h, padH);
   end
   else
   begin
@@ -594,7 +593,6 @@ begin
     w := 0;
     h := 0;
     CalculatePreferredSize(w, h, True);
-    Constraints.MinHeight := h;
   end;
   { HEIGHT ONLY, for a label, in both branches. Clipping a caption vertically is never
     something anyone asked for -- that is the bug this floor exists to stop. Being NARROWER
@@ -606,7 +604,7 @@ begin
     label test set Width := 60 and got the whole caption's width back.
     Buttons are the opposite case and DO floor their width -- there the caption is the
     affordance, and an ellipsised button label is a usability failure rather than a layout. }
-  Constraints.MinWidth := 0;
+  SetSizeFloor(0, h);
 end;
 
 procedure TTyCustomLabel.Invalidate;

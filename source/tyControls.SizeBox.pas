@@ -293,8 +293,8 @@ begin
   tgt := ResolveTarget;
   if tgt = nil then Exit;
   scr := ClientToScreen(Point(X, Y));
-  minW := tgt.Constraints.MinWidth;
-  minH := tgt.Constraints.MinHeight;
+  minW := tgt.Constraints.EffectiveMinWidth;
+  minH := tgt.Constraints.EffectiveMinHeight;
   sz := TySizeApplyDelta(FStartW, FStartH, scr.X - FMouseStart.X, scr.Y - FMouseStart.Y,
     minW, minH);
   // Honour a MaxWidth/MaxHeight constraint too (0 = unbounded).

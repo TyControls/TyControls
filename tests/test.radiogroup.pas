@@ -661,7 +661,7 @@ end;
 { THE SECOND REPORTED BUG: "the focus ring's bottom edge is cut off."
 
   LayoutButtons used --row-height (22 logical px on the default light theme) as the row
-  PITCH, but a hosted TTyRadioButton's own Constraints.MinHeight is 25 there (caption line
+  PITCH, but a hosted TTyRadioButton's own size floor is 25 there (caption line
   + --pad-control, floored at --radio-size) and LCL clamps every SetBounds up to it. So
   each row was laid 22 apart and drawn 25 tall: consecutive rows overlapped by 3px, and the
   lower row -- a LATER sibling, therefore higher in the child z-order -- painted over the
@@ -726,7 +726,7 @@ end;
   on a live group's bounds.
 
   This test process is a console app: LCL measures the caption font at 9px where a GUI
-  process measures 17, so a hosted radio's own Constraints.MinHeight comes out at 17 here
+  process measures 17, so a hosted radio's own size floor comes out at 17 here
   and 25 on a real machine. --row-height is 22. So on a real machine the item's minimum
   EXCEEDS the token (25 > 22, the reported 3px overlap) and in this process it does not
   (17 < 22, no overlap possible). Measured, not reasoned: the first version of this guard

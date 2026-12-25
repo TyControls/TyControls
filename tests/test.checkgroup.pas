@@ -227,7 +227,7 @@ end;
 
 { The check group had the radio group's row-pitch defect too, one pixel deep instead of
   three: LayoutCheckBoxes tiled at a hardcoded 24 while a hosted TTyCheckBox's own
-  Constraints.MinHeight is 25 on the default light theme (caption line + --pad-control,
+  size floor is 25 on the default light theme (caption line + --pad-control,
   floored at --checkbox-size), and LCL clamps every SetBounds up to that minimum. So rows
   overlapped by 1px, and the lower row -- a later sibling, higher in the child z-order --
   shaved the bottom edge off the row above it, which is exactly where the 2px :focus ring

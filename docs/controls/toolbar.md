@@ -588,7 +588,7 @@ function TyToolbarLayout(const AItemSizes: array of TSize;
 
 伸进去的后果不是"画在线上面"，而是**把线擦掉**：工具按钮是**窗口化**子控件，它在父控件之后绘制，并把自己整个矩形擦成表面色。现象是底边线只在按钮之间的缝隙里还看得见。
 
-现在的规则:**整体上移，不压扁**。压扁没用——子控件自己的 `Constraints.MinHeight` 会被 `SetBounds` 原样顶回去。上移的额度以 `ContentPadY` 为上限（第一行不许被推到工具条外面）；内容比工具条高出的部分超过这个额度时（比如 20px 高的工具条里排五行），行仍会碰到底边——那时"内容看得见"优先于"保住一条 1px 的线"。
+现在的规则:**整体上移，不压扁**。压扁没用——子控件自己的最小高度会被 `SetBounds` 原样顶回去。上移的额度以 `ContentPadY` 为上限（第一行不许被推到工具条外面）；内容比工具条高出的部分超过这个额度时（比如 20px 高的工具条里排五行），行仍会碰到底边——那时"内容看得见"优先于"保住一条 1px 的线"。
 
 会自动长高的工具条**一个像素都不动**：钳制读的是这一趟**即将**长到的高度，而不是它进来时的旧高度。
 
@@ -775,7 +775,7 @@ B.Wrap := True;                        // 这一行到此为止，后面的工�
 - **重入守卫：** `AlignControls` 末尾对 `Height` 的赋值会再次触发 `AlignControls`，`FInLayout` 守卫防止无限递归。
 - **强制断行已经接线了：** `TyToolbarLayout` 的 `ABreakBefore`（见 [第 5.1 节](#51-排布函数-tytoolbarlayout)）由 `TTyToolButton.Wrap` 填入——`AlignControls` 把每个**可见**工具项的 `Wrap` 收成一个后置数组，再过一遍 `TyToolWrapToBreakBefore` 换成前置标志。没有任何工具项设 `Wrap` 时结果是全 `False`，排布函数读它与从前的无断行重载**逐像素相同**，所以既有工具条一个像素都不会动。两处与 LCL 的差异见 [第 3.2.4 节](#324-wrap两处与-lcl-的差异)。
 - **工具项不必是 `TTyToolButton`：** 工具条照旧排布任何可见子控件（`TTyButton`、`TTyToolSeparator`、编辑框、下拉框……）。只是 `Wrap` / `Grouped` / `Index` / `ImageIndex` / 六种 `Style` 这些**工具条语义**只有 `TTyToolButton` 才有，别的子控件在这些规则里读作"没有标志"——条上的 `ButtonWidth` 下限、`DropDownWidth`、`List` 同理，只够得着工具按钮（`TTyCustomToolButton` 的后代）。`Buttons[]` 里也只有工具按钮。
-- **`ButtonWidth` 是可逆的下限：** 调低（或清成 0）会还原各按钮自己的设计宽度——工具条记着它借出的宽度，不会把 `.lfm` 值棘轮掉。但**内容下限仍在**：按钮自己的 `Constraints.MinWidth`（标题 + 内边距 + 箭头区）比 `ButtonWidth` 大时按内容算，这与 LCL"取 preferred 与 ButtonWidth 的较大者"一致。
+- **`ButtonWidth` 是可逆的下限：** 调低（或清成 0）会还原各按钮自己的设计宽度——工具条记着它借出的宽度，不会把 `.lfm` 值棘轮掉。但**内容下限仍在**：按钮自己的最小宽度（标题 + 内边距 + 箭头区，或你设的 `Constraints.MinWidth`）比 `ButtonWidth` 大时按内容算，这与 LCL"取 preferred 与 ButtonWidth 的较大者"一致。
 - **`OnPaintButton` 是整体替换：** 挂上即接管每个工具按钮的全部绘制（含分隔占位），清掉即恢复主题默认。要"在主题绘制**之上**补一笔"用继承来的 `OnPaint`（[../events.md](../events.md)），不要用它。
 - **占位样式不吃 `Flat` 的 ghost：** `Flat = True` 时工具条会把空 `StyleClass` 的子 `TTyButton` 设成 `'ghost'`，但 `Style` 为 `tbsSeparator` / `tbsDivider` 的工具按钮**被跳过**——它解析的是 `TyToolSeparator` 键，套上按钮族的变体等于向主题要一条 `TyToolSeparator.ghost`（没有哪套皮肤定义过），还会在宿主从没设过样式的控件上留下一个 `StyleClass`。
 - **`TTyToolBarEx` 整份重写了 `AlignControls`：** `Wrapable = True` 时它把活儿原样交回基类（`inherited AlignControls`），于是走的是同一个排布函数、同一套几何；`Wrapable = False` 时它走自己的溢出 chevron 路径，**完全不调用 `TyToolbarLayout`**，那条路上只有一行，也就没有"断行"可言。改基类的排布时这两条路都要一起验——`TToolBarExControlTest.TestWrapableGeometryIsTheBaseSolvers` 就是钉住前者的那颗钉子。

@@ -457,7 +457,7 @@ begin
     padY := MulDiv(ContentPadY, ppi, 96);
 
     { ROW HEIGHT — ButtonHeight is what the bar ASKS for; a child may refuse to be that short.
-      A control whose caption decides its size publishes Constraints.MinHeight and SetBounds
+      A control whose caption decides its size has a floor (TTySizeFloor) and SetBounds
       CLAMPS UP to it, silently. The base bar takes the tallest floor in the row first and lays
       out against that; this override kept the old, pre-fix line (SetBounds(.., ButtonHeight))
       and so re-opened the very defect the base closed -- a clamped-taller button overflowed its

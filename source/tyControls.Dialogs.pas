@@ -333,7 +333,7 @@ const
 { Place one row of a hand-laid-out dialog and answer where the NEXT row starts.
 
   The stride is read back off the control AFTER placing it, never taken from the literal the
-  caller asked for. LCL enforces Constraints.MinHeight inside SetBounds, so a literal height is
+  caller asked for. LCL enforces a control's minimum inside SetBounds, so a literal height is
   only a REQUEST while a literal stride is an absolute: let the theme grow the control -- a
   bigger font, roomier padding, modern density -- and the row outgrows a stride that did not
   move, so the next row lands on top of it. Reading the control back is the only stride that
@@ -748,8 +748,8 @@ end;
     - cDlgBtnH, the classic box, so classic density under a lean theme is unchanged;
     - the density pack's --control-height, so a modern-density dialog's buttons match every
       other control in the app instead of staying classic-sized (30 vs 38);
-    - each button's OWN Constraints.MinHeight, which TTyButton derives from the theme's
-      padding plus the measured caption (Button.pas, DoUpdateSizeConstraints).
+    - each button's OWN ComfortableHeight, which TTyButton derives from the theme's
+      padding plus the measured caption.
 
   That third input is why a literal can never work here: LCL ENFORCES a control's constraint
   whatever we pass to SetBounds. Forcing 30 did not keep the button 30 -- it centred it as if
@@ -803,7 +803,7 @@ begin
   begin
     { Width has the same three inputs; a long caption under a big font wants more than 88. }
     w := Px(cDlgBtnW);
-    if shown[i].Constraints.MinWidth > w then w := shown[i].Constraints.MinWidth;
+    if shown[i].Constraints.EffectiveMinWidth > w then w := shown[i].Constraints.EffectiveMinWidth;
     sizes[i] := Size(w, h);
   end;
   rects := TyDialogButtonBar(sizes, FButtonBar.ClientWidth, Px(cDlgBarMargin),

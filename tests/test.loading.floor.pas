@@ -151,9 +151,9 @@ begin
     begin
       a := f.FindComponent(cNames[i]) as TControl;
       b := back.FindComponent(cNames[i]) as TControl;
-      AssertTrue(cNames[i] + ' has a floor', a.Constraints.MinHeight > 0);
-      AssertEquals(cNames[i] + ': height', a.Constraints.MinHeight, b.Constraints.MinHeight);
-      AssertEquals(cNames[i] + ': width', a.Constraints.MinWidth, b.Constraints.MinWidth);
+      AssertTrue(cNames[i] + ' has a floor', a.Constraints.EffectiveMinHeight > 0);
+      AssertEquals(cNames[i] + ': height', a.Constraints.EffectiveMinHeight, b.Constraints.EffectiveMinHeight);
+      AssertEquals(cNames[i] + ': width', a.Constraints.EffectiveMinWidth, b.Constraints.EffectiveMinWidth);
       AssertTrue(cNames[i] + ': the same place and size', (a.Left = b.Left) and (a.Top = b.Top)
         and (a.Width = b.Width) and (a.Height = b.Height));
     end;
@@ -196,8 +196,8 @@ begin
     back.SetBounds(-6000, -6000, 400, 300);
     back.Visible := True;
     Application.ProcessMessages;
-    AssertEquals('brought up to the floor', b.Constraints.MinWidth, b.Width);
-    AssertEquals('in height too', b.Constraints.MinHeight, b.Height);
+    AssertEquals('brought up to the floor', b.Constraints.EffectiveMinWidth, b.Width);
+    AssertEquals('in height too', b.Constraints.EffectiveMinHeight, b.Height);
     AssertEquals('from where it stands', 10, b.Left);
   finally
     s.Free;
@@ -219,9 +219,9 @@ begin
   try
     back := ReadBack(f);
     b := back.FindComponent('B') as TFloorButton;
-    before := b.Constraints.MinWidth;
+    before := b.Constraints.EffectiveMinWidth;
     b.Caption := b.Caption + ' and then some more of it';
-    AssertTrue('a longer caption, a wider floor', b.Constraints.MinWidth > before);
+    AssertTrue('a longer caption, a wider floor', b.Constraints.EffectiveMinWidth > before);
   finally
     back.Free;
     f.Free;

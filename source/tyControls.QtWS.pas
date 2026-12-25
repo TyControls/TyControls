@@ -23,7 +23,7 @@ unit tyControls.QtWS;
 interface
 
 {$IF defined(LCLQT6) or defined(LCLQT5)}
-uses Types, Forms, Controls, LCLType, tyControls.Types;   // tyControls.Types: TTyImeCommitEvent / TTyImeCaretQuery
+uses Classes, Types, Forms, Controls, LCLType, tyControls.Types;   // tyControls.Types: TTyImeCommitEvent / TTyImeCaretQuery
 
 { True iff this is a Qt build (so a caller can branch on it without its own IFDEFs). }
 function TyIsQt: Boolean;
@@ -56,6 +56,13 @@ procedure TyQtMaskWindowDeep(AForm: TCustomForm; AContentCtl: TWinControl; ARgn:
   SetWindowRgn(handle, 0, True) is a no-op there (it early-exits on a 0 region), so a reused popup
   switching to a 0-radius theme would otherwise keep a stale rounded mask. No-op off Qt. }
 procedure TyQtClearWindowMaskDeep(AForm: TCustomForm; AContentCtl: TWinControl);
+
+{ #704. The controls get a widgetset class of their own, which holds a widget to the maximum LCL goes
+  by. LCL-Qt hands Constraints.MaxWidth / MaxHeight on as they were set; a control is never smaller
+  than its content (TTySizeFloor in tyControls.Base), so a maximum below that has no effect in LCL,
+  and Qt cut the widget off at it. Once per process; Base.pas calls it from
+  TTyCustomControl.WSRegisterClass. }
+procedure TyQtRegisterCustomControl(AClass: TComponentClass);
 
 { Install a Qt input-method interceptor on AControl's native widget. Two jobs (custom-drawn controls
   get neither from LCL-Qt6):
@@ -93,8 +100,44 @@ implementation
 uses
   SysUtils, LazUTF8,
   {$IFDEF LCLQT6} qt6, {$ELSE} qt5, {$ENDIF}
-  qtwidgets, qtobjects,
+  qtwidgets, qtobjects, qtwscontrols, WSLCLClasses,
   tyControls.PlatformWS;   // TyEdgeZoneAction (implementation-section cycle, legal)
+
+type
+  TTyQtWSCustomControl = class(TQtWSCustomControl)
+  published
+    class procedure ConstraintsChange(const AWinControl: TWinControl); override;
+  end;
+
+{ TQtWidget.ConstraintsChange for a control, with the effective maximum in place of the one that
+  was set. The minimum stays the one that was set: LCL never sizes a control below its own. }
+class procedure TTyQtWSCustomControl.ConstraintsChange(const AWinControl: TWinControl);
+
+  function Limit(AEffective: Integer): Integer;
+  begin
+    if AEffective > 0 then Result := AEffective
+    else Result := $FFFFFF;   // Qt's "no maximum" (QWIDGETSIZE_MAX), as LCL gives it
+  end;
+
+var
+  w: TQtWidget;
+begin
+  if not AWinControl.HandleAllocated then Exit;
+  w := TQtWidget(AWinControl.Handle);
+  w.setMinimumSize(AWinControl.Constraints.MinWidth, AWinControl.Constraints.MinHeight);
+  w.setMaximumSize(Limit(AWinControl.Constraints.EffectiveMaxWidth),
+    Limit(AWinControl.Constraints.EffectiveMaxHeight));
+end;
+
+var
+  GCustomControlRegistered: Boolean = False;
+
+procedure TyQtRegisterCustomControl(AClass: TComponentClass);
+begin
+  if GCustomControlRegistered then Exit;
+  GCustomControlRegistered := True;
+  RegisterWSComponent(AClass, TTyQtWSCustomControl);
+end;
 
 {$IFDEF LCLQT6}
 // Exported by the Qt6Pas C bindings (cbindings/src/qinputmethod_c.cpp) but NOT declared in qt62.pas;
