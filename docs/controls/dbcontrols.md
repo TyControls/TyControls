@@ -114,7 +114,7 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 ### 选择
 
 - <a name="ttydbcheckbox"></a>**`TTyDBCheckBox`**：布尔字段走 `AsBoolean`。其他字段按 `ValueChecked` / `ValueUnchecked` 匹配字段文本：可以用 `;` 分隔多个词（如 `'Y;Yes'`），比较不分大小写，写回时用第一个词。默认值和 LCL 一样是 `BoolToStr(True)` / `BoolToStr(False)`，即 `'-1'` / `'0'`。程序设 `State` 或 `Checked` 也算编辑，马上写进记录，和 LCL 的 `TDBCheckBox` 相同。
-- <a name="ttydbtoggleswitch"></a>**`TTyDBToggleSwitch`**：值的对应规则同复选框，没有灰态。程序设 `Checked` 或调用 `Toggle` 也算编辑。
+- <a name="ttydbtoggleswitch"></a>**`TTyDBToggleSwitch`**：值的对应规则同复选框，没有灰态。程序设 `Checked` 或调用 `Toggle` 也算编辑。换到另一条记录时旋钮直接到位，用户拨动时才滑动。
 - <a name="ttydbradiogroup"></a>**`TTyDBRadioGroup`**、<a name="ttydbsegmented"></a>**`TTyDBSegmented`**：两者都从一组固定选项中选一个值。需展示一组单选按钮时用 `TTyDBRadioGroup`，需用分段按钮切换时用 `TTyDBSegmented`。第 i 项对应 `Values[i]`，`Values` 这一行为空时用 `Items[i]` 本身（照 LCL）。按 `Field.Text` 找到对应项选中，写回 `Field.Text`。字段值不在列表里就什么都不选（`ItemIndex = -1`）。程序改了 `Items`（比如打开数据集之后才填），会按字段的值重新选中。public 的 `Value` 可以直接读写当前值。程序设 `ItemIndex` / `Value` 也算编辑，马上写进记录，这一点和 LCL 的 `TDBRadioGroup` 相同。
 - <a name="ttydbrating"></a>**`TTyDBRating`**：数值字段，`AsFloat`。`AllowHalf` 关着时只显示、只写整星：字段里的 3.5 显示成 4，改了才写回。绑的是整数字段时，`AllowHalf` 开着也存不下半星：点出 2.5 颗，字段存 3（四舍五入，和数字编辑框一样），星星随即显示 3 颗；方向键在整数字段上一次走一整颗。程序设 `Value` 也算编辑。绑定之后改 `AllowHalf`，按新的精度重新显示字段的值。
 

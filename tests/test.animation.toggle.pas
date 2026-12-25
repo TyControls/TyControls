@@ -2,7 +2,7 @@ unit test.animation.toggle;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Graphics, Controls, fpcunit, testregistry,
+  Classes, SysUtils, Types, Graphics, Controls, Forms, ActnList, ExtCtrls, LCLType, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller,
   tyControls.ToggleSwitch;
@@ -25,8 +25,15 @@ type
     (no wall-clock), step the knob animator a fixed number of milliseconds, and
     read back the raw knob progress. }
   TTyToggleAnimProbe = class(TTyToggleSwitch)
+  protected
+    procedure ChangeChecked(AValue: Boolean); override;
   public
+    Refuses: Boolean;
     procedure SetAnimationsEnabled(AValue: Boolean);
+    procedure Key(ADown: Boolean);
+    function Ticking: Boolean;   // its timer runs
+    { what a descendant does that changes the switch itself, or lets no click through }
+    procedure ChangeItself(AValue: Boolean);
     function StepAnimation(AMs: Integer): Boolean;
     procedure ArmTo(ATarget: Single);
     function KnobProgress: Single;
@@ -41,6 +48,38 @@ type
     procedure TestAnimatedAdvanceFullReachesOnPosition;
     procedure TestHeadlessDefaultSnapsImmediately;
     procedure TestAnimationsEnabledDefaultsTrue;
+  end;
+
+  { #711: who moves the knob. The user's click or key (and Toggle, which is a click in code)
+    slides it over; a Checked that is set puts it there at once. Every switch here has a window,
+    without which nothing slides; the form is never shown. }
+  TTyToggleSlideTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FSw: TTyToggleAnimProbe;
+    FChanges: Integer;
+    procedure Changed(Sender: TObject);
+    procedure SetBack(Sender: TObject);
+    procedure CheckKnob(const AWhat: string; AProgress: Single);
+    procedure PressSpace;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAClickSlides;
+    procedure TestSpaceSlides;
+    procedure TestToggleSlides;
+    procedure TestCheckedIsThereAtOnce;
+    procedure TestCheckedStopsASlideToTheOtherSide;
+    procedure TestTheValueItAlreadyHasLetsTheSlideGoOn;
+    procedure TestAnActionIsCode;
+    procedure TestCheckedSetBackInOnChangeIsCode;
+    procedure TestAClickSlidesAgainAfterCode;
+    procedure TestSwitchedOffAClickIsThereAtOnce;
+    procedure TestOnChangeComesOnceEitherWay;
+    procedure TestADescendantsOwnChangeIsCode;
+    procedure TestARefusedClickLeavesNothingBehind;
   end;
 
 implementation
@@ -88,6 +127,33 @@ end;
 procedure TTyToggleAnimProbe.SetAnimationsEnabled(AValue: Boolean);
 begin
   AnimationsEnabled := AValue;
+end;
+
+procedure TTyToggleAnimProbe.Key(ADown: Boolean);
+var
+  k: Word;
+begin
+  k := VK_SPACE;
+  if ADown then KeyDown(k, []) else KeyUp(k, []);
+end;
+
+procedure TTyToggleAnimProbe.ChangeItself(AValue: Boolean);
+begin
+  ChangeChecked(AValue);
+end;
+
+procedure TTyToggleAnimProbe.ChangeChecked(AValue: Boolean);
+begin
+  if not Refuses then inherited ChangeChecked(AValue);
+end;
+
+function TTyToggleAnimProbe.Ticking: Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 0 to ComponentCount - 1 do
+    if (Components[i] is TTimer) and TTimer(Components[i]).Enabled then Result := True;
 end;
 
 function TTyToggleAnimProbe.StepAnimation(AMs: Integer): Boolean;
@@ -297,7 +363,189 @@ begin
   end;
 end;
 
+{ TTyToggleSlideTest }
+
+procedure TTyToggleSlideTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.AnimationMode := tamAlways;
+  FForm := TForm.CreateNew(nil);
+  FSw := TTyToggleAnimProbe.Create(FForm);
+  FSw.Parent := FForm;
+  FSw.Controller := FCtl;
+  FSw.HandleNeeded;
+  FSw.OnChange := @Changed;
+  FChanges := 0;
+  AssertTrue('setup: it has a window', FSw.HandleAllocated);
+end;
+
+procedure TTyToggleSlideTest.TearDown;
+begin
+  FreeAndNil(FForm);
+  FreeAndNil(FCtl);
+end;
+
+procedure TTyToggleSlideTest.Changed(Sender: TObject);
+begin
+  Inc(FChanges);
+end;
+
+procedure TTyToggleSlideTest.SetBack(Sender: TObject);
+begin
+  Inc(FChanges);
+  if FChanges = 1 then FSw.Checked := False;
+end;
+
+procedure TTyToggleSlideTest.CheckKnob(const AWhat: string; AProgress: Single);
+begin
+  AssertEquals(AWhat, AProgress, FSw.KnobProgress, 1e-6);
+end;
+
+procedure TTyToggleSlideTest.PressSpace;
+begin
+  FSw.Key(True);
+  FSw.Key(False);
+end;
+
+procedure TTyToggleSlideTest.TestAClickSlides;
+begin
+  FSw.Click;
+  AssertTrue('on', FSw.Checked);
+  CheckKnob('not there yet', 0);
+  AssertTrue('on its way', FSw.Ticking);
+  FSw.StepAnimation(60);
+  CheckKnob('half way', 0.5);
+  FSw.StepAnimation(60);
+  CheckKnob('there', 1);
+end;
+
+procedure TTyToggleSlideTest.TestSpaceSlides;
+begin
+  PressSpace;
+  AssertTrue('on', FSw.Checked);
+  CheckKnob('not there yet', 0);
+  AssertTrue('on its way', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestToggleSlides;
+begin
+  FSw.Toggle;
+  AssertTrue('on', FSw.Checked);
+  CheckKnob('not there yet', 0);
+  AssertTrue('on its way', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestCheckedIsThereAtOnce;
+begin
+  FSw.Checked := True;
+  CheckKnob('on', 1);
+  AssertFalse('and nothing moves', FSw.Ticking);
+  FSw.Checked := False;
+  CheckKnob('off', 0);
+  AssertFalse('nor now', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestCheckedStopsASlideToTheOtherSide;
+begin
+  FSw.Click;
+  FSw.StepAnimation(60);
+  CheckKnob('setup: half way to on', 0.5);
+  FSw.Checked := False;
+  CheckKnob('off, at once', 0);
+  AssertFalse('the slide is over', FSw.Ticking);
+  FSw.StepAnimation(60);
+  CheckKnob('for good', 0);
+end;
+
+procedure TTyToggleSlideTest.TestTheValueItAlreadyHasLetsTheSlideGoOn;
+begin
+  FSw.Click;
+  FSw.StepAnimation(60);
+  FSw.Checked := True;   // a form that writes back what it was just told
+  CheckKnob('where it was', 0.5);
+  AssertTrue('still on its way', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestAnActionIsCode;
+var
+  a: TAction;
+begin
+  a := TAction.Create(FForm);
+  FSw.Action := a;
+  a.Checked := True;
+  AssertTrue('setup: the switch follows the action', FSw.Checked);
+  CheckKnob('there at once', 1);
+  AssertFalse('nothing moves', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestCheckedSetBackInOnChangeIsCode;
+begin
+  { a handler that refuses the user's click }
+  FSw.OnChange := @SetBack;
+  FSw.Click;
+  AssertFalse('off again', FSw.Checked);
+  AssertEquals('both changes were told', 2, FChanges);
+  CheckKnob('where it came from', 0);
+  AssertFalse('and does not move', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestAClickSlidesAgainAfterCode;
+begin
+  FSw.Checked := True;
+  FSw.Click;
+  AssertFalse('off', FSw.Checked);
+  CheckKnob('not there yet', 1);
+  AssertTrue('on its way', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestSwitchedOffAClickIsThereAtOnce;
+begin
+  FSw.SetAnimationsEnabled(False);
+  FSw.Click;
+  CheckKnob('its own switch', 1);
+  FSw.SetAnimationsEnabled(True);
+  FCtl.AnimationMode := tamNever;
+  FSw.Click;
+  CheckKnob('the controller''s', 0);
+end;
+
+{ ChangeChecked is protected and virtual: a descendant may call it as well as override it. }
+procedure TTyToggleSlideTest.TestADescendantsOwnChangeIsCode;
+begin
+  FSw.Click;
+  FSw.StepAnimation(120);
+  CheckKnob('setup: a click, slid over', 1);
+  FSw.ChangeItself(False);
+  AssertFalse('off', FSw.Checked);
+  CheckKnob('there at once', 0);
+  AssertFalse('nothing moves', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestARefusedClickLeavesNothingBehind;
+begin
+  FSw.Refuses := True;
+  FSw.Click;
+  AssertFalse('setup: refused', FSw.Checked);
+  FSw.Refuses := False;
+  FSw.Checked := True;
+  CheckKnob('set by code, there at once', 1);
+  AssertFalse('nothing moves', FSw.Ticking);
+end;
+
+procedure TTyToggleSlideTest.TestOnChangeComesOnceEitherWay;
+begin
+  FSw.Checked := True;
+  AssertEquals('code', 1, FChanges);
+  FSw.Checked := True;
+  AssertEquals('nothing changed', 1, FChanges);
+  FSw.Click;
+  AssertEquals('a click', 2, FChanges);
+  FSw.Toggle;
+  AssertEquals('Toggle', 3, FChanges);
+end;
+
 initialization
   RegisterTest(TTyToggleKnobXTest);
   RegisterTest(TTyToggleKnobAnimTest);
+  RegisterTest(TTyToggleSlideTest);
 end.

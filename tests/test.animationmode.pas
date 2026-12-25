@@ -917,7 +917,7 @@ end;
 
 procedure TToggleCase.Change;
 begin
-  T.Checked := True;
+  T.Toggle;   // a Checked that is set does not slide (#711)
 end;
 
 function TToggleCase.AtEnd: Boolean;

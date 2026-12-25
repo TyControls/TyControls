@@ -83,6 +83,7 @@ type
     procedure TestWordListsMap;
     procedure TestCheckedSetFromCodeIsAnEdit;
     procedure TestCheckedSetFromCodeIsRefusedLikeAClick;
+    procedure TestOnlyTheUsersChangeSlides;
   end;
 
   TDBRadioGroupTest = class(TDBChoiceTestBase)
@@ -557,6 +558,33 @@ begin
   Switch.Checked := False;
   AssertEquals('the record in edit: taken', 'off', Shown);
   AssertFalse('and written', BoundField.AsBoolean);
+end;
+
+type
+  TDBSwitchCrack = class(TTyDBToggleSwitch);
+
+{ #711: the knob of a switch bound to a field slides when the user flips it, and is in its place
+  at once when another record comes. }
+procedure TDBToggleSwitchTest.TestOnlyTheUsersChangeSlides;
+begin
+  Switch.HandleNeeded;
+  Switch.AnimationsEnabled := True;
+  Bind('Active');
+  AssertEquals('setup: the first record', 'on', Shown);
+  AssertEquals('it came with the record', 1, TDBSwitchCrack(FCtl).KnobAnimProgress, 1e-6);
+  FFix.DS.Next;
+  AssertEquals('setup: the next record', 'off', Shown);
+  AssertEquals('so did this one', 0, TDBSwitchCrack(FCtl).KnobAnimProgress, 1e-6);
+  FFix.DS.Prior;
+  AssertEquals('and back', 1, TDBSwitchCrack(FCtl).KnobAnimProgress, 1e-6);
+  Switch.Click;
+  AssertEquals('setup: flipped', 'off', Shown);
+  AssertFalse('setup: and written', BoundField.AsBoolean);
+  TDBSwitchCrack(FCtl).AdvanceAnimation(60);
+  AssertEquals('the user''s slides', 0.5, TDBSwitchCrack(FCtl).KnobAnimProgress, 1e-6);
+  FFix.DS.Cancel;
+  AssertEquals('setup: taken back', 'on', Shown);
+  AssertEquals('by the record, at once', 1, TDBSwitchCrack(FCtl).KnobAnimProgress, 1e-6);
 end;
 
 { ============================================================== TDBRadioGroupTest ========= }

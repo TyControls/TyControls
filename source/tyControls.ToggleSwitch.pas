@@ -57,6 +57,7 @@ type
     FShowStateCaption: Boolean;
     FAlignment: TLeftRight;
     FReadOnly: Boolean;
+    FSlideOver: Boolean;   // the change under way is the user's: the knob slides over (#711)
     procedure SetChecked(const AValue: Boolean);
     procedure EnsureTimer;
     procedure HandleTimer(Sender: TObject);
@@ -77,8 +78,10 @@ type
     { #424: the state text shown now -- CaptionOn or CaptionOff. }
     function StateText: string;
     { Every change of Checked -- a click, a key, Toggle, code -- ends here, AValue differing
-      from Checked: the knob moves, then OnChange fires. A descendant that must ask before the
-      switch flips, or act after it, overrides this (the data-aware switch writes its field). }
+      from Checked: the knob moves -- it slides for a click, a key and Toggle, and is there at
+      once for a Checked that is set (#711) -- then OnChange fires. A descendant that must ask
+      before the switch flips, or act after it, overrides this (the data-aware switch writes its
+      field). }
     procedure ChangeChecked(AValue: Boolean); virtual;
     function GetStyleTypeKey: string; override;
     function CurrentStates: TTyStateSet; override;
@@ -144,18 +147,20 @@ type
     function AdvanceAnimation(AMs: Integer): Boolean;
     // Arm the knob slide toward ATarget without snapping (Progress is left where
     // it is so AdvanceAnimation can interpolate). Test seam only — at runtime
-    // the slide is driven by SetChecked + the lazy TTimer.
+    // the slide is driven by Toggle + the lazy TTimer.
     procedure ArmKnobAnim(ATarget: Single);
     // Raw (un-eased) knob progress, 0..1. Exposed for deterministic tests.
     property KnobAnimProgress: Single read GetKnobAnimProgress;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { Flips it as a click does: the knob slides over. Setting Checked puts it there at once. }
     procedure Toggle;
     procedure Click; override;
-    // On by default. When enabled and the control has a window handle, flipping
-    // Checked animates the knob slide; with no handle (every render test) it
-    // snaps, preserving the existing exact-pixel toggle tests.
+    // On by default. When enabled and the control has a window handle, a click, Space and
+    // Toggle animate the knob slide; with no handle (every render test) it
+    // snaps, preserving the existing exact-pixel toggle tests. Setting Checked never slides:
+    // a form that fills its switches in would look as if the settings changed by themselves.
     property AnimationsEnabled: Boolean read FAnimationsEnabled write FAnimationsEnabled default True;
     { The constructor turns this on (Space toggles a focused switch); declaring the default
       to match is what lets a host turn it OFF in the .lfm — against the inherited
@@ -464,10 +469,15 @@ begin
 end;
 
 procedure TTyCustomToggleSwitch.ChangeChecked(AValue: Boolean);
+var
+  slide: Boolean;
 begin
+  { For this one change: OnChange may set Checked again, and that is code. }
+  slide := FSlideOver;
+  FSlideOver := False;
   FChecked := AValue;
   FKnobAnim.Target := Ord(AValue);
-  if FAnimationsEnabled and HandleAllocated and ActiveController.AnimationsOn then
+  if slide and FAnimationsEnabled and HandleAllocated and ActiveController.AnimationsOn then
   begin
     // Animate: keep the current raw progress and let the lazy TTimer step the
     // knob toward the new target. Only reachable with a real window handle.
@@ -475,10 +485,14 @@ begin
     FTimer.Enabled := True;
   end
   else
-    // Headless (no window handle) or animations off: snap so paint is correct
-    // immediately. Because every render test runs handle-less, this keeps the
-    // existing exact-pixel toggle tests green regardless of the default.
+  begin
+    // Set by code (#711), headless (no window handle) or animations off: snap so paint is
+    // correct immediately. Because every render test runs handle-less, this keeps the
+    // existing exact-pixel toggle tests green regardless of the default. A slide under way to
+    // the other side ends here.
     FKnobAnim.SetTargetImmediate(Ord(AValue));
+    if FTimer <> nil then FTimer.Enabled := False;
+  end;
   Invalidate;
   if Assigned(FOnChange) then
     FOnChange(Self);
@@ -656,7 +670,12 @@ end;
 
 procedure TTyCustomToggleSwitch.Toggle;
 begin
-  SetChecked(not FChecked);
+  FSlideOver := True;
+  try
+    ChangeChecked(not FChecked);
+  finally
+    FSlideOver := False;   // a descendant may have refused the change
+  end;
 end;
 
 procedure TTyCustomToggleSwitch.Click;

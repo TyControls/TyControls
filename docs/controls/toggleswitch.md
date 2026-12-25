@@ -28,7 +28,7 @@ uses tyControls.ToggleSwitch;
 
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `Checked` | `Boolean` | `False` | 当前开关状态。写入时若值变化则触发重绘并调用 `OnChange`（已定义 `default False`，可参与 DFM 差量存储）。挂了 `Action` 时跟着动作的 `Checked` 走；鼠标点击和空格键都会执行动作并触发 `OnClick`。 |
+| `Checked` | `Boolean` | `False` | 当前开关状态。写入时若值变化则触发重绘并调用 `OnChange`（已定义 `default False`，可参与 DFM 差量存储）。代码给它赋值时旋钮直接到位，不播放滑动（见 §7）。挂了 `Action` 时跟着动作的 `Checked` 走；鼠标点击和空格键都会执行动作并触发 `OnClick`。 |
 | `Caption` | `string` | `''` | **（API parity 新增）** 开关**右侧**的文字标签，就是控件本身的 `Caption`（所以动作的标题会显示出来）；放到窗体上时不会自动取成控件名。为空（默认）时只渲染裸开关；非空时开关被约束到左侧固定宽度区（按高度推导的 44:24 比例），文字在右侧左对齐、垂直居中绘制。 |
 | `ShowStateCaption` | `Boolean` | `False` | （#424，对应 VCL 的同名属性）在开关旁边显示状态文字：开着显示 `StateCaptions.CaptionOn`，关着显示 `CaptionOff`。状态文字紧挨着开关，`Caption`（有的话）排在它后面；状态文字那一格按两句里较宽的那句留宽度，所以拨动开关时后面的标题不会跟着挪。`AutoSize` 和最小宽度都把这一格算进去。默认关（VCL 默认开）：已经放在窗体上的开关不会凭空多出文字。 |
 | `StateCaptions` | `TTyToggleSwitchStateCaptions` | `CaptionOn = '开'/'On'`、`CaptionOff = '关'/'Off'` | （#424）两句状态文字。默认值来自资源字符串 `rsTyToggleSwitchOn` / `rsTyToggleSwitchOff`，跟着库的翻译走；只有改过的那句才写进窗体文件，所以英文界面设计的窗体在中文下显示中文。 |
@@ -53,7 +53,7 @@ TTyToggleSwitch 继承自 `TTyCustomControl`（`tyControls.Base`）的通用状�
 
 #### `procedure Toggle`
 
-将 `Checked` 切换为相反值（等价于 `SetChecked(not FChecked)`）。`Click` 内部调用此方法，空格键松开时也经 `Click` 走到这里。
+将 `Checked` 切换为相反值，旋钮和用户点击时一样滑过去；写 `Checked := not Checked` 结果相同，但旋钮直接到位。`Click` 内部调用此方法，空格键松开时也经 `Click` 走到这里。
 
 ### 交互
 
@@ -135,8 +135,8 @@ begin
 end;
 
 // 代码直接切换
-SW.Toggle;         // 等价于 SW.Checked := not SW.Checked
-SW.Checked := True; // 直接设为 ON
+SW.Toggle;          // 切换到另一边，旋钮滑过去
+SW.Checked := True; // 设为 ON，旋钮直接到位
 ```
 
 完整可运行示例参见 `examples/classic/toggleswitch/umain.pas`。
@@ -159,8 +159,9 @@ SW.Checked := True; // 直接设为 ON
 
 ### 行为
 
-- **启用（`True`，默认）且控件已分配窗口句柄（`HandleAllocated`）时：** 切换 `Checked` 会让旋钮从当前位置平滑滑向新位置，而不是瞬间跳变。
-- **关闭（`False`）：** 切换 `Checked` 时旋钮**瞬间吸附**到目标位置（关→左、开→右）。逐像素绘制结果与状态严格对应。
+- **启用（`True`，默认）且控件已分配窗口句柄（`HandleAllocated`）时：** 用户点击、按空格键或快捷键，或者代码调用 `Toggle`，旋钮从当前位置平滑滑向新位置，而不是瞬间跳变。
+- **代码设 `Checked`（4.0 起，#711）：** 旋钮直接到位，不滑动。动作的 `Checked`、数据字段的值、载入窗体也算代码。设置页换一页内容、重新填一遍开关时，看起来不会像设置自己在变。旋钮正滑向另一边时，设 `Checked` 会让它当场停下、直接到位；设的就是它正滑向的那个值时，滑动照常走完。想在代码里要滑动，用 `Toggle`。
+- **关闭（`False`）：** 不管谁来切换，旋钮都**瞬间吸附**到目标位置（关→左、开→右）。逐像素绘制结果与状态严格对应。
 - 控件尚无窗口句柄（headless / 设计器）时，无论开关如何都按"瞬间吸附"处理（**headless-snap**），保证测试确定性。
 
 ### 实现细节
@@ -176,7 +177,8 @@ SW := TTyToggleSwitch.Create(Self);
 SW.Parent := Self;
 // AnimationsEnabled 默认即为 True（旋钮滑动动画，需在有窗口句柄时生效）；
 // 如需静态外观可显式关闭：SW.AnimationsEnabled := False;
-SW.Checked := True;             // 旋钮平滑滑到右侧（约 120ms）
+SW.Checked := True;             // 旋钮直接到右侧
+SW.Toggle;                      // 旋钮平滑滑回左侧（约 120ms），和用户点击一样
 ```
 
 ---
