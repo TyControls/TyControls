@@ -11296,6 +11296,7 @@ begin
     EndUpdate;
     FUndoBusy := False;
   end;
+  UpdateScrollBars;         { #722: a hidden mark or a column that came back does not set them }
 end;
 
 procedure TTyStringGrid.Redo;
@@ -11315,6 +11316,7 @@ begin
     EndUpdate;
     FUndoBusy := False;
   end;
+  UpdateScrollBars;
 end;
 
 procedure TTyStringGrid.CheckCellIndex(ACol, ARow: Integer);
