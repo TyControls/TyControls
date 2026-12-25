@@ -40,7 +40,7 @@ uses tyControls.TreeView, tyControls.Columns;
 | `NodeDataSize` | `Integer` | `-1` | 每个节点尾部附带的用户数据块字节数；`-1` 表示无数据块。设置后每个节点分配 `TreeNodeSize + NodeDataSize` 字节 |
 | `DefaultNodeHeight` | `Integer` | `18` | 未启用变高时每行的逻辑像素高度 |
 | `RootNodeCount` | `Cardinal` | `0` | 根级（顶层）节点数量。写入即创建这么多未初始化的根节点骨架 |
-| `Indent` | `Integer` | `16` | 每一层的缩进逻辑像素 |
+| `Indent` | `Integer` | `16` | 每一层的缩进逻辑像素，也是节点图标位的最小宽度：`Images` 里的图标画出来比它宽时，图标位就和图标一样宽，标题仍从图标后面开始（#706，3.0.7 起；从前图标会盖住标题的开头）。所以换大图标不用跟着加大 `Indent` |
 | `Images` | `TCustomImageList` | `nil` | 主列节点图标的图像列表，配合 `OnGetImageIndex` 使用。类型是 `TCustomImageList`（对齐 LCL），任何派生自它的列表都能赋值。列表是 `TTyVirtualImageList` / `TTyLucideImageList` 时，其中的字形图标跟着该行的文字色画（选中、禁用时也跟着变），图片不染色，见 [imagecollection.md](imagecollection.md#字形图标的颜色305-起) |
 | `EmptyListMessage` | `TCaption` | `''` | 树为空时在内容区居中显示的提示文字 |
 | `ShowButtons` | `Boolean` | `True` | 是否绘制展开 / 折叠按钮（±方块） |
