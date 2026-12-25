@@ -72,7 +72,9 @@ type
     StateX:      Integer;   { LEFT of the state image slot; valid iff StateW > 0 }
     StateW:      Integer;
     ImageX:      Integer;   { LEFT of the image slot; valid iff ImageW > 0 }
-    ImageW:      Integer;   { Scale(Indent), or 0 when no image list is assigned }
+    { Scale(Indent), or the width of the list's icons when that is more (#706); 0 when no
+      image list is assigned }
+    ImageW:      Integer;
     CaptionX:    Integer;   { LEFT of the caption region, BEFORE TextPad }
     CaptionRight:Integer;   { RIGHT of the caption region, before the same pad }
     TextPad:     Integer;   { Scale(2) in the main column, Scale(4) elsewhere }
@@ -978,6 +980,12 @@ type
       Every caller now names the same cell. }
     function  NodeCaptionSlots(Node: PTyTreeNode; ACellLeft, ACellRight, APPI: Integer;
                 AIsMainColumn: Boolean): TTyTreeCaptionSlots;
+    { #706. The size the icons of Images are drawn at, device px; (0, 0) without a list. }
+    function  NodeImageSize(APPI: Integer): TSize;
+    { #706. Where a node's image goes in its slot, as TyDrawImage takes it: the left edge of a
+      square ASize wide -- the icon's height -- in the middle of which it is drawn. }
+    procedure NodeImagePlace(const ASlots: TTyTreeCaptionSlots; APPI: Integer;
+                out ALeft, ASize: Integer);
     { #415. The state image Node shows: StateIndex[Node] as OnGetImageIndex (ikState) leaves it,
       -1 when there is no StateImages or the index names none of its images. The one question
       the slot walk, the paint and the hit test all ask, so a node has a state slot exactly
@@ -1778,6 +1786,13 @@ function TyTreeCaptionSlots(ACellLeft, ACellRight, APPI, AIndent, ALevel, AMargi
 function TyTreeCaptionSlots(ACellLeft, ACellRight, APPI, AIndent, ALevel, AMarginLogical,
   ACaptionGapLogical, AStateWidthLogical: Integer; AShowRoot, AHasCheckBox, AHasImage,
   AIsMainColumn, ARightToLeft: Boolean): TTyTreeCaptionSlots; overload;
+{ #706. The same walk with the width the node's image is drawn at, AImageWidthPx -- DEVICE px,
+  as an image list answers it, which may have no icon of the scaled size. The image slot is as
+  wide as the indent, or as the image when that is wider. The overload above is this one with
+  0: a slot as wide as the indent, which is also what an icon that fits in the indent gets. }
+function TyTreeCaptionSlots(ACellLeft, ACellRight, APPI, AIndent, ALevel, AMarginLogical,
+  ACaptionGapLogical, AStateWidthLogical, AImageWidthPx: Integer; AShowRoot, AHasCheckBox,
+  AHasImage, AIsMainColumn, ARightToLeft: Boolean): TTyTreeCaptionSlots; overload;
 
 implementation
 
@@ -2396,6 +2411,15 @@ end;
 function TyTreeCaptionSlots(ACellLeft, ACellRight, APPI, AIndent, ALevel, AMarginLogical,
   ACaptionGapLogical, AStateWidthLogical: Integer; AShowRoot, AHasCheckBox, AHasImage,
   AIsMainColumn, ARightToLeft: Boolean): TTyTreeCaptionSlots;
+begin
+  Result := TyTreeCaptionSlots(ACellLeft, ACellRight, APPI, AIndent, ALevel, AMarginLogical,
+    ACaptionGapLogical, AStateWidthLogical, 0, AShowRoot, AHasCheckBox, AHasImage,
+    AIsMainColumn, ARightToLeft);
+end;
+
+function TyTreeCaptionSlots(ACellLeft, ACellRight, APPI, AIndent, ALevel, AMarginLogical,
+  ACaptionGapLogical, AStateWidthLogical, AImageWidthPx: Integer; AShowRoot, AHasCheckBox,
+  AHasImage, AIsMainColumn, ARightToLeft: Boolean): TTyTreeCaptionSlots;
 
   { Reflect a [X, X+W) slot about the cell and return its new LEFT. Width is invariant,
     which is exactly why the fields can stay physical-left and every consumer's [X, X+W)
@@ -2453,7 +2477,8 @@ begin
   end;
   if AHasImage then
   begin
-    Result.ImageW := MulDiv(AIndent, APPI, 96);
+    { #706: an icon wider than the indent has its own width, or the caption begins under it }
+    Result.ImageW := Max(MulDiv(AIndent, APPI, 96), AImageWidthPx);
     Result.ImageX := Result.CaptionX;
     Inc(Result.CaptionX, Result.ImageW);
   end;
@@ -6370,15 +6395,18 @@ end;
 function TTyCustomTreeView.NodeCaptionSlots(Node: PTyTreeNode; ACellLeft, ACellRight, APPI: Integer;
   AIsMainColumn: Boolean): TTyTreeCaptionSlots;
 var
-  level, stateW: Integer;
+  level, stateW, imageW: Integer;
 begin
   if Node <> nil then level := GetNodeLevel(Node) else level := 0;
   { #415: a state slot only for a node that shows a state image (ShownStateIndex), the way
     the check box slot is only for a node that has a check box. A non-main cell asks nothing. }
   stateW := 0;
   if AIsMainColumn and (ShownStateIndex(Node) >= 0) then stateW := FStateImages.Width;
+  { #706: one width for the whole list, whether or not this node shows an icon -- as the slot
+    itself is held open for every row }
+  if AIsMainColumn then imageW := NodeImageSize(APPI).cx else imageW := 0;
   Result := TyTreeCaptionSlots(ACellLeft, ACellRight, APPI, FIndent, level,
-    MainColumnMargin, StyleMetric('--treeview-icon-gap', TyTvIconGap), stateW,
+    MainColumnMargin, StyleMetric('--treeview-icon-gap', TyTvIconGap), stateW, imageW,
     FShowRoot,
     { A checkbox slot is reserved only when the tree supports check marks AND this
       node actually asked for one -- the paint, the hit test and the editor all
@@ -6392,6 +6420,41 @@ begin
     { The direction is asked here and NOT passed in by the caller, so the six consumers
       cannot disagree about which way this tree reads. }
     RtlLayout);
+end;
+
+function TTyCustomTreeView.NodeImageSize(APPI: Integer): TSize;
+begin
+  { The size is the list's own nominal width scaled to this PPI -- TyImageSizePx renders our
+    lists at exactly that and answers a baked list's own resolution for it. }
+  Result.cx := 0;
+  Result.cy := 0;
+  if FImages <> nil then Result := TyImageSizePx(FImages, MulDiv(FImages.Width, APPI, 96), APPI);
+end;
+
+procedure TTyCustomTreeView.NodeImagePlace(const ASlots: TTyTreeCaptionSlots; APPI: Integer;
+  out ALeft, ASize: Integer);
+var
+  sz: TSize;
+  inset, x: Integer;
+  pastCaption: Boolean;
+begin
+  sz := NodeImageSize(APPI);
+  ASize := sz.cy;
+  ALeft := ASlots.ImageX;
+  { TyDrawImage centres an icon that is not square (a list of LCL's can hold such) in the
+    square ASize wide, so it need not begin at ALeft: a wide one begins before it, a tall one
+    ends past its own width. #706: in a slot widened for the icon it begins at the slot's
+    edge, and in no slot does it reach past the caption's side of it. A square icon, and one
+    that never reached the caption, stays where it always was. }
+  inset := (sz.cy - sz.cx) div 2;
+  if inset = 0 then Exit;
+  if ASlots.RightToLeft then pastCaption := inset < 0
+  else pastCaption := inset + sz.cx > ASlots.ImageW;
+  if pastCaption or (ASlots.ImageW > MulDiv(FIndent, APPI, 96)) then
+  begin
+    x := EnsureRange(ASlots.ImageX + inset, ASlots.ImageX, ASlots.ImageX + ASlots.ImageW - sz.cx);
+    ALeft := x - inset;
+  end;
 end;
 
 procedure TTyCustomTreeView.MainCellAnchor(const CR: TRect; APPI: Integer;
@@ -6730,7 +6793,7 @@ var
     List: TCustomImageList; end;
   pendingCount: Integer;
   iIcon: Integer;
-  icoPx: Integer;
+  icoX, icoPx: Integer;
   { ③d D1: per-cell owner-draw — collected during the row loop, drawn onto
     ACanvas AFTER P.EndPaint (the same post-composite path as pendingIcons,
     because any GDI draw to ACanvas DURING RenderTo is erased by the EndPaint
@@ -7676,13 +7739,11 @@ begin
                 row width / chrome layout is unchanged). }
               if (not skipContent) and (imgIdx >= 0) and (imgIdx < TyImageCount(FImages)) then
               begin
-                { Collect; drawn onto ACanvas after EndPaint (see below). The size is the list's
-                  own nominal width scaled to this PPI -- TyImageSizePx renders our lists at
-                  exactly that and centres a baked list's own resolution in the same box. }
-                icoPx := TyImageSizePx(FImages, MulDiv(FImages.Width, APPI, 96), APPI).cy;
+                { Collect; drawn onto ACanvas after EndPaint (see below). }
+                NodeImagePlace(slots, APPI, icoX, icoPx);
                 if pendingCount = Length(pendingIcons) then
                   SetLength(pendingIcons, pendingCount + 32);
-                pendingIcons[pendingCount].X   := ARect.Left + slots.ImageX;
+                pendingIcons[pendingCount].X   := ARect.Left + icoX;
                 pendingIcons[pendingCount].Y   := ARect.Top  + rowTop + (rowH - icoPx) div 2;
                 pendingIcons[pendingCount].Idx := imgIdx;
                 pendingIcons[pendingCount].Sz  := icoPx;
@@ -7954,12 +8015,11 @@ begin
           { ③d D1: owner-drawn cell owns its image — do not collect it. }
           if (not skipContent) and (imgIdx >= 0) and (imgIdx < TyImageCount(FImages)) then
           begin
-            { Collect; drawn onto ACanvas after EndPaint (see below). Size as in the
-              multi-column branch: the list's own nominal width at this PPI. }
-            icoPx := TyImageSizePx(FImages, MulDiv(FImages.Width, APPI, 96), APPI).cy;
+            { Collect; drawn onto ACanvas after EndPaint (see below). }
+            NodeImagePlace(slots, APPI, icoX, icoPx);
             if pendingCount = Length(pendingIcons) then
               SetLength(pendingIcons, pendingCount + 32);
-            pendingIcons[pendingCount].X   := ARect.Left + slots.ImageX;
+            pendingIcons[pendingCount].X   := ARect.Left + icoX;
             pendingIcons[pendingCount].Y   := ARect.Top  + rowTop + (rowH - icoPx) div 2;
             pendingIcons[pendingCount].Idx := imgIdx;
             pendingIcons[pendingCount].Sz  := icoPx;
@@ -8200,7 +8260,7 @@ procedure TTyCustomTreeView.DefaultDrawCell(ACanvas: TCanvas; Node: PTyTreeNode;
   Column: Integer; const ACellRect: TRect);
 var
   P: TTyPainter;
-  PPI, effCol, imgIdx, selIdx, icoPx: Integer;
+  PPI, effCol, imgIdx, selIdx, icoX, icoPx: Integer;
   isMain, ghosted: Boolean;
   states: TTyStateSet;
   st, ground: TTyStyleSet;
@@ -8270,8 +8330,8 @@ begin
     end;
     if (imgIdx >= 0) and (imgIdx < TyImageCount(FImages)) and (slots.ImageW > 0) then
     begin
-      icoPx := TyImageSizePx(FImages, MulDiv(FImages.Width, PPI, 96), PPI).cy;
-      TyDrawImage(ACanvas, FImages, imgIdx, slots.ImageX,
+      NodeImagePlace(slots, PPI, icoX, icoPx);
+      TyDrawImage(ACanvas, FImages, imgIdx, icoX,
         ACellRect.Top + (ACellRect.Bottom - ACellRect.Top - icoPx) div 2, icoPx, PPI,
         ghosted, NodeIconInk(ground, ghosted));
     end;
