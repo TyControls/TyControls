@@ -1393,7 +1393,7 @@ begin
     demo's tool-bar buttons did when it switched to the antdesign skin.
     TTyBadge re-measures from its own Invalidate override for the same reason.
     FRefitting guards the re-entry: AdjustSize -> SetBounds -> Invalidate would recurse. }
-  if not FRefitting and not (csDestroying in ComponentState) then
+  if not FRefitting and not (csDestroying in ComponentState) and not RepaintKeepsSize then
   begin
     FRefitting := True;
     try

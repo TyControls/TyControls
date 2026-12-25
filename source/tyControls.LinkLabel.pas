@@ -415,7 +415,8 @@ begin
     the old skin's width and the caption is clipped, which is exactly what a hand-set width
     does under the 'xp' skin.
     FRefitting guards the re-entry: AdjustSize -> SetBounds -> Invalidate would recurse. }
-  if AutoSize and not FRefitting and not (csDestroying in ComponentState) then
+  if AutoSize and not FRefitting and not (csDestroying in ComponentState)
+     and not RepaintKeepsSize then
   begin
     FRefitting := True;
     try

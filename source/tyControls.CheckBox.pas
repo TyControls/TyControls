@@ -861,7 +861,7 @@ begin
     地板同理,而且和 AutoSize 无关:主题决定字体、padding 和指示框尺寸,换主题就换了地板,
     所以它在 AutoSize 之外也要更新。
     FRefitting 挡住重入:AdjustSize -> SetBounds -> Invalidate 会绕回来。 }
-  if not FRefitting and not (csDestroying in ComponentState) then
+  if not FRefitting and not (csDestroying in ComponentState) and not RepaintKeepsSize then
   begin
     FRefitting := True;
     try
@@ -1266,7 +1266,7 @@ begin
   { 见 TTyCheckBox.Invalidate:换主题是一个裸 Invalidate,新主题的字体/padding/指示器
     令牌都变了,地板要跟着动(与 AutoSize 无关),AutoSize 还要重新贴合;FRefitting 挡住
     AdjustSize -> SetBounds -> Invalidate 的重入。 }
-  if not FRefitting and not (csDestroying in ComponentState) then
+  if not FRefitting and not (csDestroying in ComponentState) and not RepaintKeepsSize then
   begin
     FRefitting := True;
     try

@@ -1333,7 +1333,7 @@ begin
     "文字装得下的最小尺寸"整个抬高或压低,而这跟这条分段条愿不愿意自动贴合无关。下限必须
     始终是推导出来的——把字号和 padding 调小,它就该跟着降下去,不然"嫌大就改 CSS"这句话
     就是空话。 }
-  if not FRefitting and not (csDestroying in ComponentState) then
+  if not FRefitting and not (csDestroying in ComponentState) and not RepaintKeepsSize then
   begin
     FRefitting := True;
     try

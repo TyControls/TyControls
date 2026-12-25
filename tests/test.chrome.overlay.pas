@@ -26,7 +26,8 @@ uses
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.Base,
   tyControls.Card, tyControls.Button, tyControls.Panel, tyControls.TyLabel, tyControls.GroupBox,
-  tyControls.PageControl, tyControls.TabSheet, tyControls.ToolBar;
+  tyControls.PageControl, tyControls.TabSheet, tyControls.ToolBar, tyControls.CheckBox,
+  tyControls.ButtonGroup, tyControls.ToggleSwitch, tyControls.LinkLabel;
 
 type
   TOvlButton = class(TTyButton)
@@ -41,6 +42,13 @@ type
   TOvlStrip = class(TOvlButton)
   protected
     function PaintsParentFrame: Boolean; override;
+  end;
+
+  { #702. Tells another control, from its own Invalidate, that its size may have changed. }
+  TOvlTeller = class(TOvlButton)
+  public
+    Told: TControl;
+    procedure Invalidate; override;
   end;
 
   TOvlCard = class(TTyCard)
@@ -72,6 +80,48 @@ type
     procedure XRender(ACanvas: TCanvas);
   end;
 
+  { #702. Controls that count in Sized how often they work out what size their caption needs. }
+  TSizedButton = class(TTyButton)
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+    procedure DoUpdateSizeConstraints; override;
+  end;
+
+  TSizedCheck = class(TTyCheckBox)
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+    procedure DoUpdateSizeConstraints; override;
+  end;
+
+  TSizedRadio = class(TTyRadioButton)
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+    procedure DoUpdateSizeConstraints; override;
+  end;
+
+  TSizedToggle = class(TTyToggleSwitch)
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+    procedure DoUpdateSizeConstraints; override;
+  end;
+
+  TSizedGroup = class(TTyButtonGroup)
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+    procedure DoUpdateSizeConstraints; override;
+  end;
+
+  { its size is asked for later, when there is a window: dropping it is what counts }
+  TSizedLink = class(TTyLinkLabel)
+  public
+    procedure InvalidatePreferredSize; override;
+  end;
+
   { A form, a controller, children painted blue and the colour tests -- what both suites
     stand on. Not registered. }
   TChromeTestBase = class(TTestCase)
@@ -91,6 +141,7 @@ type
   TChromeOverlayTest = class(TChromeTestBase)
   private
     FCard: TOvlCard;
+    procedure AddSizedChildren(AAutoSize: Boolean);
   protected
     procedure SetUp; override;
   published
@@ -106,6 +157,10 @@ type
     procedure TestTheWholeAppCanOptOut;
     procedure TestTheSwitchTurnsItOff;
     procedure TestAChromeChangeRepaintsTheChildrenOnIt;
+    procedure TestAChromeChangeMeasuresNoCaption;
+    procedure TestAChildsOwnRepaintStillMeasures;
+    procedure TestAChildToldByARepaintedOneMeasures;
+    procedure TestAChromeChangeAfterAThemeMeasures;
     procedure TestMovingAChildOntoTheFrameRepaintsIt;
     procedure TestTheChildsPaintMessageDrawsIt;
     procedure TestTheCachedLayerDrawsTheSamePixels;
@@ -152,6 +207,9 @@ implementation
 uses
   LCLIntf, tyControls.Form;
 
+var
+  Sized: Integer = 0;     { how often a TSized... control worked its size out }
+
 type
   TChromeResizeForm = class(TTyForm)
   public
@@ -190,6 +248,12 @@ procedure TOvlButton.Invalidate;
 begin
   Inc(Invalidations);
   inherited Invalidate;
+end;
+
+procedure TOvlTeller.Invalidate;
+begin
+  inherited Invalidate;
+  if Told <> nil then Told.Invalidate;
 end;
 
 function TOvlButton.RenderOwn: TBGRABitmap;
@@ -244,6 +308,79 @@ end;
 procedure TOvlCard.XChromeChanged;
 begin
   CheckChromeChanged;
+end;
+
+{ #702 }
+
+procedure TSizedButton.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  Inc(Sized);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+procedure TSizedButton.DoUpdateSizeConstraints;
+begin
+  Inc(Sized);
+  inherited DoUpdateSizeConstraints;
+end;
+
+procedure TSizedCheck.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  Inc(Sized);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+procedure TSizedCheck.DoUpdateSizeConstraints;
+begin
+  Inc(Sized);
+  inherited DoUpdateSizeConstraints;
+end;
+
+procedure TSizedRadio.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  Inc(Sized);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+procedure TSizedRadio.DoUpdateSizeConstraints;
+begin
+  Inc(Sized);
+  inherited DoUpdateSizeConstraints;
+end;
+
+procedure TSizedToggle.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  Inc(Sized);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+procedure TSizedToggle.DoUpdateSizeConstraints;
+begin
+  Inc(Sized);
+  inherited DoUpdateSizeConstraints;
+end;
+
+procedure TSizedGroup.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  Inc(Sized);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+procedure TSizedGroup.DoUpdateSizeConstraints;
+begin
+  Inc(Sized);
+  inherited DoUpdateSizeConstraints;
+end;
+
+procedure TSizedLink.InvalidatePreferredSize;
+begin
+  Inc(Sized);
+  inherited InvalidatePreferredSize;
 end;
 
 { TOvlGroupBox }
@@ -633,6 +770,132 @@ begin
   FCard.XChromeChanged;
   AssertTrue('the frame changed: the child on it repaints', onIt.Invalidations > 0);
   AssertEquals('the one inside does not', 0, inside.Invalidations);
+end;
+
+{ One of each that measures its caption, all on the card's left edge. }
+procedure TChromeOverlayTest.AddSizedChildren(AAutoSize: Boolean);
+
+  procedure Add(AControl: TTyCustomControl; ATop: Integer);
+  begin
+    AControl.Font.PixelsPerInch := 96;
+    AControl.SetBounds(0, ATop, 90, 24);
+    AControl.Parent := FCard;
+    AControl.AutoSize := AAutoSize;
+  end;
+
+var
+  b: TSizedButton;
+  c: TSizedCheck;
+  r: TSizedRadio;
+  t: TSizedToggle;
+  g: TSizedGroup;
+  l: TSizedLink;
+begin
+  b := TSizedButton.Create(FForm);
+  b.Controller := FCtl;
+  b.Caption := 'Button';
+  Add(b, 40);
+  c := TSizedCheck.Create(FForm);
+  c.Controller := FCtl;
+  c.Caption := 'Check';
+  Add(c, 60);
+  r := TSizedRadio.Create(FForm);
+  r.Controller := FCtl;
+  r.Caption := 'Radio';
+  Add(r, 80);
+  t := TSizedToggle.Create(FForm);
+  t.Controller := FCtl;
+  t.Caption := 'Toggle';
+  Add(t, 100);
+  g := TSizedGroup.Create(FForm);
+  g.Controller := FCtl;
+  g.Items.Add('One');
+  Add(g, 120);
+  l := TSizedLink.Create(FForm);
+  l.Controller := FCtl;
+  l.Caption := 'Link';
+  Add(l, 140);
+end;
+
+{ #702. The frame is drawn anew, over a child that is what it was. }
+procedure TChromeOverlayTest.TestAChromeChangeMeasuresNoCaption;
+var
+  auto: Boolean;
+  i: Integer;
+  onIt: TOvlButton;
+begin
+  onIt := AddButton(FCard, 0, 70, 60, 24);
+  for auto := False to True do
+  begin
+    AddSizedChildren(auto);
+    for i := 0 to FCard.ControlCount - 1 do FCard.Controls[i].Invalidate;
+    FCard.XChromeChanged;
+    Sized := 0;
+    onIt.Invalidations := 0;
+    FCard.StyleOverride := Format('border-color: #%d00000; border-width: 2px; border-radius: 8px;',
+      [8 + Ord(auto)]);
+    FCard.XChromeChanged;
+    AssertTrue('the children are repainted', onIt.Invalidations > 0);
+    AssertEquals('and none works out its size, AutoSize ' + BoolToStr(auto, True), 0, Sized);
+  end;
+end;
+
+procedure TChromeOverlayTest.TestAChildsOwnRepaintStillMeasures;
+var
+  i, before: Integer;
+begin
+  AddSizedChildren(True);
+  FCard.XChromeChanged;
+  FCard.StyleOverride := 'border-color: #800000; border-width: 2px; border-radius: 8px;';
+  FCard.XChromeChanged;
+  for i := 0 to FCard.ControlCount - 1 do
+  begin
+    before := Sized;
+    FCard.Controls[i].Invalidate;
+    AssertTrue(FCard.Controls[i].ClassName + ' looks at its size', Sized > before);
+  end;
+end;
+
+{ As a tool bar does with its tools for a new icon size. }
+procedure TChromeOverlayTest.TestAChildToldByARepaintedOneMeasures;
+var
+  teller: TOvlTeller;
+  told: TSizedButton;
+begin
+  teller := TOvlTeller.Create(FForm);
+  teller.Controller := FCtl;
+  teller.SetBounds(0, 40, 60, 24);
+  teller.Parent := FCard;
+  told := TSizedButton.Create(FForm);
+  told.Controller := FCtl;
+  told.SetBounds(80, 70, 60, 24);
+  told.Parent := FCard;
+  FCard.XChromeChanged;
+  teller.Told := told;
+  try
+    Sized := 0;
+    FCard.StyleOverride := 'border-color: #800000; border-width: 2px; border-radius: 8px;';
+    FCard.XChromeChanged;
+    AssertTrue('it is not the one that is only painted', Sized > 0);
+  finally
+    teller.Told := nil;
+  end;
+end;
+
+{ A theme reaches a child as an Invalidate. The frame around it may be the first to send one. }
+procedure TChromeOverlayTest.TestAChromeChangeAfterAThemeMeasures;
+begin
+  AddSizedChildren(False);
+  FCard.XChromeChanged;
+  FCtl.Model.LoadFromCssAdditive('TyButton { padding: 20px; }');   { nobody has been told }
+  Sized := 0;
+  FCard.StyleOverride := 'border-color: #800000; border-width: 2px; border-radius: 8px;';
+  FCard.XChromeChanged;
+  AssertTrue('the size is worked out for the new theme', Sized > 0);
+  Sized := 0;
+  FCard.StyleOverride := 'border-color: #900000; border-width: 2px; border-radius: 8px;';
+  FCard.XChromeChanged;
+  AssertEquals('once', 0, Sized);
 end;
 
 procedure TChromeOverlayTest.TestMovingAChildOntoTheFrameRepaintsIt;

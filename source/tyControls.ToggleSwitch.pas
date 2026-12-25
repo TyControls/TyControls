@@ -505,7 +505,7 @@ begin
     的宽度,标题被切掉;TTyButton / TTyBadge 出于同样的理由也在自己的 Invalidate 里重量。
     地板同理,而且和 AutoSize 无关:字体是主题给的,换主题就换了标题的墨迹。
     FRefitting 挡住重入:AdjustSize -> SetBounds -> Invalidate 会递归。}
-  if not FRefitting and not (csDestroying in ComponentState) then
+  if not FRefitting and not (csDestroying in ComponentState) and not RepaintKeepsSize then
   begin
     FRefitting := True;
     try

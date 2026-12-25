@@ -540,6 +540,7 @@ type
     procedure SetOwnParentBackground(AValue: Boolean);
   private
     FFitThemeVer: Cardinal;    // theme version the AutoSize answer was last fitted for (#114)
+    FSizedThemeVer: Cardinal;  // theme version the caption was last measured for (#702)
     FRefittingStyle: Boolean;
     FStyleLayoutVer: Cardinal; // #146: theme version StyleLayoutChanged last ran for
     FStyleLayoutDirty: Boolean;// #146: StyleClass, StyleOverride, Controller or Font changed
@@ -661,6 +662,11 @@ type
     function InDpiAdjust: Boolean;
     procedure DoUpdateSizeConstraints; virtual;
     procedure UpdateSizeConstraints;
+    { #702. For an Invalidate that works out what size the caption needs, because a theme switch
+      arrives as nothing else: whether this one comes only of the frame around being drawn anew
+      (TyInvalidateTree). The control is painted then, but nothing it is measured by has changed.
+      False all the same for the first one after a theme switch. }
+    function RepaintKeepsSize: Boolean;
     procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
       const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer); override;
     { The SECOND latch. Twin of the one on TTyGraphicControl -- read it there. }
@@ -4079,6 +4085,11 @@ end;
 
 procedure TyInvalidateTree(AControl: TWinControl); forward;
 
+var
+  { The control TyInvalidateTree is invalidating (#702). Not the ones that one invalidates in turn:
+    a tool bar tells its tools about a new icon size with an Invalidate. }
+  RepaintedInTree: TWinControl = nil;
+
 procedure TTyCustomControl.SetOwnParentBackground(AValue: Boolean);
 var
   i: Integer;
@@ -4304,6 +4315,7 @@ begin
   { Two different models can have the same version. }
   FOvr.Drop;
   FFitThemeVer := not FStyleSource.Model.ThemeVersion;
+  FSizedThemeVer := FFitThemeVer;
   FStyleLayoutDirty := True;
   {$IFDEF LCLGTK3}
   FEraseThemeVer := not FStyleSource.Model.ThemeVersion;
@@ -4345,6 +4357,16 @@ end;
 procedure TTyCustomControl.DoUpdateSizeConstraints;
 begin
   // Most controls own no size floor. Overridden where one exists.
+end;
+
+function TTyCustomControl.RepaintKeepsSize: Boolean;
+var
+  ver: Cardinal;
+begin
+  if csLoading in ComponentState then Exit(False);   { it is not measured yet }
+  ver := ActiveController.Model.ThemeVersion;
+  Result := (RepaintedInTree = Self) and (ver = FSizedThemeVer);
+  FSizedThemeVer := ver;
 end;
 
 procedure TTyCustomControl.UpdateSizeConstraints;
@@ -5215,12 +5237,21 @@ end;
 
 procedure TyInvalidateTree(AControl: TWinControl);
 var
+  outer: TWinControl;
   i: Integer;
 begin
   {$IFDEF LCLWin32}
   if not TyChromeInvalidationPending(AControl) then
   {$ENDIF}
-    AControl.Invalidate;
+  begin
+    outer := RepaintedInTree;
+    RepaintedInTree := AControl;
+    try
+      AControl.Invalidate;
+    finally
+      RepaintedInTree := outer;
+    end;
+  end;
   // A child may have been added after its parent was first invalidated.
   for i := 0 to AControl.ControlCount - 1 do
     if AControl.Controls[i] is TWinControl then
