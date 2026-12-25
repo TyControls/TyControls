@@ -54,6 +54,7 @@ type
     { node -> the absolute directory path it maps to (the protected NodePath). }
     function XNodePath(ANode: PTyTreeNode): string;
     procedure XKey(AKey: Word);
+    procedure XFocusForMenu(ANode: PTyTreeNode);
   end;
 
   TCompCrack165 = class(TComponent);
@@ -101,6 +102,9 @@ type
   published
     procedure TestALinkedPairStartsInStep;              // #165
     procedure TestAMultiSelectTreeFollowsTheFocus;      // #165
+    { #724: what the tree does by itself with the focus lets no selected folder go }
+    procedure TestReadingABranchAgainKeepsTheOtherFoldersSelected;
+    procedure TestTheMenuOfASelectedFolderKeepsTheOthersSelected;
     { PopulateRoots seeds one node per TyFsRoots, and the roots include the kind
       expected for this OS (a drive on Windows; '/' on Unix). }
     procedure TestPopulateRootsSeedsRootsWithExpectedKind;
@@ -180,6 +184,11 @@ end;
 { ===========================================================================
   TTyShellTreeViewAccess
   =========================================================================== }
+
+procedure TTyShellTreeViewAccess.XFocusForMenu(ANode: PTyTreeNode);
+begin
+  FocusForMenu(ANode);
+end;
 
 procedure TTyShellTreeViewAccess.XKey(AKey: Word);
 var k: Word;
@@ -700,6 +709,62 @@ begin
   AssertTrue('naming the folder moved to', SamePath(FPathChangeSeen, FTree.XNodePath(FTree.FocusedNode)));
   AssertTrue('SelectedPath is the focused folder''s',
     SamePath(FTree.SelectedPath, FTree.XNodePath(FTree.FocusedNode)));
+end;
+
+{ Opening a folder reads it again, which frees the focused node in it and focuses the new one for
+  the same path. Breaks when that releases the folders selected elsewhere. }
+procedure TShellTreeViewTest.TestReadingABranchAgainKeepsTheOtherFoldersSelected;
+var
+  root, a, d, b: PTyTreeNode;
+
+  function Child(AParent: PTyTreeNode; const ABase: string): PTyTreeNode;
+  begin
+    Result := FTree.GetFirstChild(AParent);
+    while (Result <> nil) and not SameFileName(BaseNameOf(FTree.XNodePath(Result)), ABase) do
+      Result := FTree.GetNextSibling(Result);
+    AssertTrue('setup: ' + ABase, Result <> nil);
+  end;
+
+begin
+  root := ReachTempRoot;
+  FTree.Expanded[root] := True;
+  a := Child(root, 'a');
+  d := Child(root, 'd');
+  FTree.Expanded[a] := True;
+  b := Child(a, 'b');
+  FTree.Options := FTree.Options + [toMultiSelect];
+  FTree.SelectNodes([d, b]);
+  AssertEquals('setup', 2, FTree.SelectedCount);
+  FTree.Expanded[a] := False;
+  FTree.Expanded[a] := True;
+  b := Child(a, 'b');
+  AssertTrue('the focus is on the folder it was on', FTree.FocusedNode = b);
+  AssertTrue('selected', FTree.NodeSelected[b]);
+  AssertTrue('and the other folder too', FTree.NodeSelected[d]);
+  AssertEquals(2, FTree.SelectedCount);
+end;
+
+{ #72: a right click on a selected node keeps the selection and moves the focus, on any other
+  it selects that one. The folder menu moves the focus itself when RightClickSelect is off. }
+procedure TShellTreeViewTest.TestTheMenuOfASelectedFolderKeepsTheOthersSelected;
+var
+  root, first, second, third: PTyTreeNode;
+begin
+  root := ReachTempRoot;
+  FTree.Expanded[root] := True;
+  first := FTree.GetFirstChild(root);
+  second := FTree.GetNextSibling(first);
+  third := FTree.GetNextSibling(second);
+  AssertTrue('setup: three folders', third <> nil);
+  FTree.Options := FTree.Options + [toMultiSelect];
+  FTree.SelectNodes([first, second]);
+  FTree.XFocusForMenu(first);
+  AssertTrue('the focus is there', FTree.FocusedNode = first);
+  AssertEquals('both selected still', 2, FTree.SelectedCount);
+  FTree.XFocusForMenu(third);
+  AssertTrue('another: the focus', FTree.FocusedNode = third);
+  AssertEquals('and the selection', 1, FTree.SelectedCount);
+  AssertTrue(FTree.NodeSelected[third]);
 end;
 
 procedure TShellTreeViewTest.TestFolderFillRepaintsOnce;

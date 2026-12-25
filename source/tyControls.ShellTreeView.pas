@@ -315,6 +315,9 @@ type
     { #447: with AutoContextMenus, a right-click on a node shows Explorer's menu for it (the
       application's OnContextPopup is asked first and may take it). }
     procedure DoContextPopup(MousePos: TPoint; var Handled: Boolean); override;
+    { #724: the focus on the node the folder menu is about. As a right click (#72): one of
+      several selected nodes keeps them selected, any other is selected alone. }
+    procedure FocusForMenu(ANode: PTyTreeNode);
     { #447: whether the Explorer menu of ANode offers Rename -- only when the tree can rename
       it in place: editable (toEditable), and not a drive, a place or the scoped Root. }
     function ContextMenuCanRename(ANode: PTyTreeNode): Boolean; virtual;
@@ -1102,7 +1105,9 @@ begin
         than keep naming a freed node's path. }
       refound := FindNode(keptFocus);
       if refound <> nil then
-        FocusedNode := refound
+        { #724: a folder that opens is no reason to release those selected elsewhere, with
+          toMultiSelect; without, this is FocusedNode := refound }
+        AddToSelection(refound)
       else
       begin
         FSelectedPath := '';
@@ -2107,6 +2112,15 @@ begin
     and (NodePath(ANode) <> '');
 end;
 
+procedure TTyCustomShellTreeView.FocusForMenu(ANode: PTyTreeNode);
+begin
+  if ANode = FocusedNode then Exit;
+  if NodeSelected[ANode] then
+    AddToSelection(ANode)   { selected already: only the focus moves }
+  else
+    FocusedNode := ANode;
+end;
+
 procedure TTyCustomShellTreeView.DoContextPopup(MousePos: TPoint; var Handled: Boolean);
 var
   node: PTyTreeNode;
@@ -2129,7 +2143,7 @@ begin
   if node = nil then Exit;   { beside the nodes: PopupMenu, as before }
   target := NodePath(node);
   if target = '' then Exit;
-  if node <> FocusedNode then FocusedNode := node;
+  FocusForMenu(node);
   if ContextMenuCanRename(node) then
   begin
     if not TyShellContextMenuPopup(Handle, [target], pt, ['rename'], verb) then Exit;
