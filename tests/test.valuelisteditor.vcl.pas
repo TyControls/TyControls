@@ -19,7 +19,7 @@ uses
   Classes, SysUtils, Types, TypInfo, Controls, Forms, Graphics, LCLType, BGRABitmap,
   BGRABitmapTypes,
   fpcunit, testregistry,
-  tyControls.ListBox, tyControls.Edit, tyControls.MaskEdit,
+  tyControls.Types, tyControls.ListBox, tyControls.Edit, tyControls.MaskEdit,
   tyControls.Controller, tyControls.ValueListEditor;
 
 type
@@ -149,6 +149,50 @@ type
     procedure TestCtrlEnterOpensIt;
     procedure TestCtrlEnterInAList;
     procedure TestRightToLeft;
+  end;
+
+  { An editor one of whose rows is drawn as disabled -- what a descendant's ItemStatesFor does. }
+  TColorVle = class(TVclVle)
+  protected
+    function ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet; override;
+  public
+    DisabledRow: Integer;
+  end;
+
+  { #710: TTyValueRow.KeyColor, and the theme's own colours in the selected row. }
+  TValueListRowColorCase = class(TTestCase)
+  protected
+    FForm: TForm;
+    FCtl: TTyStyleController;
+    FVle: TColorVle;
+    procedure Theme(const ACss: string);
+    function CountOf(AFlat, ACol: Integer; const AColors: array of TColor): TIntegerDynArray;
+    procedure CheckInk(const AMsg: string; AFlat, ACol: Integer; AWant: TColor);
+    procedure CheckTheSelectedRow;
+    procedure SetUp; override;
+    procedure TearDown; override;
+  end;
+
+  { On a form that is never shown. }
+  TValueListRowColorTest = class(TValueListRowColorCase)
+  published
+    procedure TestTheThemesColourUnlessSet;
+    procedure TestEachColourItsOwnColumn;
+    procedure TestTheSelectedRowHasTheThemesColours;
+    procedure TestEveryRowOfAMultipleSelection;
+    procedure TestOwnColoursStayWhereTheSelectionGivesNone;
+    procedure TestASelectedInkLikeTheOneAtRestCounts;
+    procedure TestTheColumnsOwnSelectedColours;
+    procedure TestTheListsFontColourStopsAtTheSelection;
+    procedure TestAHeading;
+    procedure TestADisabledList;
+    procedure TestARowDrawnAsDisabled;
+  end;
+
+  { The focus needs a window. }
+  TValueListRowColorShownTest = class(TValueListRowColorCase)
+  published
+    procedure TestTheSelectedRowWithTheFocusAndWithoutIt;
   end;
 
 implementation
@@ -1673,8 +1717,330 @@ begin
   end;
 end;
 
+{ ---- TColorVle ---- }
+
+function TColorVle.ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet;
+begin
+  if AIndex = DisabledRow - 1 then Include(ABaseStates, tysDisabled);
+  Result := inherited ItemStatesFor(AIndex, ABaseStates);
+end;
+
+{ ---- TValueListRowColorCase ---- }
+
+const
+  { The colours of the theme below, and two of an application. }
+  CInk      = TColor($00000000);
+  CSelInk   = TColor($0000FFFF);   // yellow
+  COwnKey   = TColor($000000FF);   // red
+  COwnValue = TColor($0000FF00);   // green
+  { Big and heavy text: its strokes are wide enough to hold pixels of the ink itself. }
+  CListCss =
+    'TyValueListEditor { background: #FFFFFF; color: #000000; padding: 2px; border-width: 0; }' +
+    'TyValueListEditorRow { background: #FFFFFF; color: #000000; font-size: 20; font-weight: 700; }';
+  CSelCss = 'TyValueListEditorRow:active { background: #0000FF; color: #FFFF00; }';
+
+procedure TValueListRowColorCase.SetUp;
+begin
+  if not WidgetSetReady then
+  begin
+    Forms.Application.Initialize;
+    WidgetSetReady := True;
+  end;
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(40, 40, 420, 320);
+  FCtl := TTyStyleController.Create(FForm);
+  FVle := TColorVle.Create(FForm);
+  FVle.Parent := FForm;
+  FVle.SetBounds(0, 0, 360, 260);
+  FVle.Font.PixelsPerInch := 96;
+  FVle.KeyColumnWidth := 160;
+  FVle.ItemHeight := 36;
+  FVle.Controller := FCtl;
+  Theme(CListCss + CSelCss);
+  FVle.AddRow('HHHH', 'EEEE');
+  FVle.AddRow('HHHH', 'EEEE');
+end;
+
+procedure TValueListRowColorCase.TearDown;
+begin
+  FreeAndNil(FForm);
+  FVle := nil;
+  FCtl := nil;
+end;
+
+procedure TValueListRowColorCase.Theme(const ACss: string);
+begin
+  FCtl.LoadThemeCss(ACss);
+end;
+
+{ How many pixels of the cell (0: names, 1: values) are drawn in each of AColors. }
+function TValueListRowColorCase.CountOf(AFlat, ACol: Integer;
+  const AColors: array of TColor): TIntegerDynArray;
+var
+  bmp: TBitmap;
+  shot: TBGRABitmap;
+  r: TRect;
+  p: PBGRAPixel;
+  c: TColor;
+  x, y, i: Integer;
+begin
+  Result := nil;
+  SetLength(Result, Length(AColors));
+  r := FVle.ItemRect(AFlat);
+  if ACol = 0 then r.Right := r.Left + FVle.KeyColumnWidth - 2
+  else r.Left := r.Left + FVle.KeyColumnWidth + 3;
+  shot := nil;
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(FVle.ClientWidth, FVle.ClientHeight);
+    FVle.DrawTo(bmp.Canvas);
+    shot := TBGRABitmap.Create(bmp);
+    for y := r.Top to r.Bottom - 1 do
+    begin
+      p := shot.ScanLine[y] + r.Left;
+      for x := r.Left to r.Right - 1 do
+      begin
+        c := RGBToColor(p^.red, p^.green, p^.blue);
+        for i := 0 to High(AColors) do
+          if c = AColors[i] then Inc(Result[i]);
+        Inc(p);
+      end;
+    end;
+  finally
+    shot.Free;
+    bmp.Free;
+  end;
+end;
+
+{ The text of the cell is in AWant, and in no other of the colours these tests use. }
+procedure TValueListRowColorCase.CheckInk(const AMsg: string; AFlat, ACol: Integer; AWant: TColor);
+const
+  CAll: array[0..3] of TColor = (CInk, CSelInk, COwnKey, COwnValue);
+var
+  n: TIntegerDynArray;
+  i: Integer;
+  msg: string;
+begin
+  n := CountOf(AFlat, ACol, CAll);
+  for i := 0 to High(CAll) do
+  begin
+    msg := Format('%s: row %d, column %d, pixels of %s: %d', [AMsg, AFlat, ACol,
+      ColorToString(CAll[i]), n[i]]);
+    if CAll[i] = AWant then AssertTrue(msg, n[i] > 10)
+    else AssertTrue(msg + ', none wanted', n[i] = 0);
+  end;
+end;
+
+procedure TValueListRowColorTest.TestTheThemesColourUnlessSet;
+var
+  r: TTyValueRow;
+begin
+  r := TTyValueRow.Create;
+  try
+    AssertTrue('a new row leaves its name to the theme', r.KeyColor = clDefault);
+  finally
+    r.Free;
+  end;
+  CheckInk('at rest', 0, 0, CInk);
+  CheckInk('at rest', 0, 1, CInk);
+  FVle.ItemIndex := 0;
+  CheckInk('selected', 0, 0, CSelInk);
+  CheckInk('selected', 0, 1, CSelInk);
+end;
+
+procedure TValueListRowColorTest.TestEachColourItsOwnColumn;
+begin
+  FVle.Row(0).KeyColor := COwnKey;
+  CheckInk('a name of its own', 0, 0, COwnKey);
+  CheckInk('a name of its own', 0, 1, CInk);
+  CheckInk('the other row', 1, 0, CInk);
+  FVle.Row(0).TextColor := COwnValue;
+  CheckInk('both', 0, 0, COwnKey);
+  CheckInk('both', 0, 1, COwnValue);
+  FVle.Row(0).KeyColor := clDefault;
+  CheckInk('given back', 0, 0, CInk);
+  CheckInk('given back', 0, 1, COwnValue);
+end;
+
+{ The issue: a red value stood on the blue selection. }
+procedure TValueListRowColorCase.CheckTheSelectedRow;
+var
+  i: Integer;
+begin
+  for i := 0 to 1 do
+  begin
+    FVle.Row(i).KeyColor := COwnKey;
+    FVle.Row(i).TextColor := COwnValue;
+  end;
+  FVle.ItemIndex := 0;
+  CheckInk('the selected row', 0, 0, CSelInk);
+  CheckInk('the selected row', 0, 1, CSelInk);
+  CheckInk('the other one', 1, 0, COwnKey);
+  CheckInk('the other one', 1, 1, COwnValue);
+  FVle.ItemIndex := -1;
+  CheckInk('no longer selected', 0, 0, COwnKey);
+  CheckInk('no longer selected', 0, 1, COwnValue);
+end;
+
+procedure TValueListRowColorTest.TestTheSelectedRowHasTheThemesColours;
+begin
+  CheckTheSelectedRow;
+end;
+
+{ The row is drawn selected either way. }
+procedure TValueListRowColorShownTest.TestTheSelectedRowWithTheFocusAndWithoutIt;
+var
+  focus: Boolean;
+  other: TWinControl;
+begin
+  other := TWinControl.Create(FForm);
+  other.Parent := FForm;
+  other.SetBounds(365, 0, 20, 20);
+  FForm.Show;
+  for focus := False to True do
+  begin
+    if focus then FVle.SetFocus else other.SetFocus;
+    AssertEquals('setup: the focus', focus, FVle.Focused);
+    CheckTheSelectedRow;
+  end;
+end;
+
+procedure TValueListRowColorTest.TestEveryRowOfAMultipleSelection;
+var
+  i: Integer;
+begin
+  FVle.AddRow('HHHH', 'EEEE');
+  for i := 0 to 2 do
+  begin
+    FVle.Row(i).KeyColor := COwnKey;
+    FVle.Row(i).TextColor := COwnValue;
+  end;
+  FVle.MultiSelect := True;
+  FVle.Selected[0] := True;
+  FVle.Selected[2] := True;
+  for i := 0 to 2 do
+    if i <> 1 then
+    begin
+      CheckInk('selected', i, 0, CSelInk);
+      CheckInk('selected', i, 1, CSelInk);
+    end;
+  CheckInk('not selected', 1, 0, COwnKey);
+  CheckInk('not selected', 1, 1, COwnValue);
+end;
+
+{ A theme that marks the selected row without a word about its text. }
+procedure TValueListRowColorTest.TestOwnColoursStayWhereTheSelectionGivesNone;
+begin
+  Theme(CListCss + 'TyValueListEditorRow:active { background: #E0E0E0; }');
+  FVle.Row(0).KeyColor := COwnKey;
+  FVle.Row(0).TextColor := COwnValue;
+  FVle.ItemIndex := 0;
+  CheckInk('selected', 0, 0, COwnKey);
+  CheckInk('selected', 0, 1, COwnValue);
+end;
+
+{ ... and one that says the text stays as it is: that is the colour it gives. }
+procedure TValueListRowColorTest.TestASelectedInkLikeTheOneAtRestCounts;
+begin
+  Theme(CListCss + 'TyValueListEditorRow:active { background: #E0E0E0; color: #000000; }');
+  FVle.Row(0).KeyColor := COwnKey;
+  FVle.Row(0).TextColor := COwnValue;
+  FVle.ItemIndex := 0;
+  CheckInk('selected', 0, 0, CInk);
+  CheckInk('selected', 0, 1, CInk);
+end;
+
+{ A theme can give the two columns selected colours of their own (TyValueListEditorKey:active,
+  -Value:active); one column's is no reason to drop the row's own colour in the other. }
+procedure TValueListRowColorTest.TestTheColumnsOwnSelectedColours;
+const
+  CKeySel = TColor($00FF00FF);
+  CValueSel = TColor($00FFFF00);
+begin
+  Theme(CListCss + CSelCss + 'TyValueListEditorKey:active { color: #FF00FF; }' +
+    'TyValueListEditorValue:active { color: #00FFFF; } TyValueListEditorKey:hover { color: #FFFF00; }' +
+    'TyValueListEditorValue:hover { color: #00FF00; }');
+  FVle.ItemIndex := 0;
+  AssertTrue('the name in its own selected colour', CountOf(0, 0, [CKeySel])[0] > 10);
+  AssertTrue('the value in its own', CountOf(0, 1, [CValueSel])[0] > 10);
+  CheckInk('not at rest', 1, 0, CInk);
+  CheckInk('not at rest', 1, 1, CInk);
+  FVle.MouseMove([], 20, FVle.ItemRect(1).Top + 10);
+  CheckInk('under the pointer', 1, 0, CSelInk);
+  CheckInk('under the pointer', 1, 1, COwnValue);
+  FVle.Row(0).KeyColor := COwnKey;
+  FVle.Row(0).TextColor := COwnValue;
+  AssertTrue('before the row''s own name colour', CountOf(0, 0, [CKeySel])[0] > 10);
+  AssertTrue('before the row''s own value colour', CountOf(0, 1, [CValueSel])[0] > 10);
+
+  Theme(CListCss + 'TyValueListEditorRow:active { background: #E0E0E0; }' +
+    'TyValueListEditorKey:active { color: #FF00FF; }');
+  AssertTrue('the names have one', CountOf(0, 0, [CKeySel])[0] > 10);
+  CheckInk('the values have none', 0, 1, COwnValue);
+end;
+
+{ Font.Color of the list is the application's colour for every row; the selected one keeps the
+  theme's, as in the other lists. }
+procedure TValueListRowColorTest.TestTheListsFontColourStopsAtTheSelection;
+begin
+  FVle.Font.Color := COwnKey;
+  CheckInk('at rest', 0, 0, COwnKey);
+  CheckInk('at rest', 0, 1, COwnKey);
+  FVle.ItemIndex := 0;
+  CheckInk('selected', 0, 0, CSelInk);
+  CheckInk('selected', 0, 1, CSelInk);
+  FVle.Row(1).KeyColor := COwnValue;
+  CheckInk('a row''s own colour before the list''s', 1, 0, COwnValue);
+  { The same for a colour from its StyleOverride. }
+  FVle.Font.Color := clDefault;
+  FVle.Row(1).KeyColor := clDefault;
+  FVle.StyleOverride := 'color: #FF0000';
+  CheckInk('override, at rest', 1, 0, COwnKey);
+  CheckInk('override, at rest', 1, 1, COwnKey);
+  CheckInk('override, selected', 0, 0, CSelInk);
+  CheckInk('override, selected', 0, 1, CSelInk);
+end;
+
+{ A heading's name can be coloured too, over its band; selected it is as any other row. }
+procedure TValueListRowColorTest.TestAHeading;
+begin
+  Theme(CListCss + CSelCss + 'TyValueListEditorGroup { background: #E0E0E0; color: #000000; }');
+  FVle.Row(0).Heading := True;
+  CheckInk('at rest', 0, 0, CInk);
+  FVle.Row(0).KeyColor := COwnKey;
+  CheckInk('of its own', 0, 0, COwnKey);
+  FVle.ItemIndex := 0;
+  CheckInk('selected', 0, 0, CSelInk);
+end;
+
+{ A disabled list is dimmed whole, the rows' own colours with it. }
+procedure TValueListRowColorTest.TestADisabledList;
+begin
+  Theme(CListCss + CSelCss + 'TyValueListEditor:disabled { opacity: 0.5; }');
+  FVle.Row(0).KeyColor := COwnKey;
+  FVle.Row(0).TextColor := COwnValue;
+  CheckInk('enabled', 0, 0, COwnKey);
+  FVle.Enabled := False;
+  AssertEquals('no name at full strength', 0, CountOf(0, 0, [COwnKey])[0]);
+  AssertEquals('no value either', 0, CountOf(0, 1, [COwnValue])[0]);
+  AssertTrue('the names are still there', CountOf(0, 0, [clWhite])[0] <
+    (FVle.KeyColumnWidth - 2) * FVle.ItemHeight);
+end;
+
+procedure TValueListRowColorTest.TestARowDrawnAsDisabled;
+begin
+  Theme(CListCss + 'TyValueListEditorRow:disabled { color: #FFFF00; }');
+  FVle.DisabledRow := 1;
+  FVle.Row(0).KeyColor := COwnKey;
+  FVle.Row(0).TextColor := COwnValue;
+  CheckInk('the theme''s disabled colour', 0, 0, CSelInk);
+  CheckInk('the theme''s disabled colour', 0, 1, CSelInk);
+end;
+
 initialization
   RegisterTest(TValueListVclTest);
   RegisterTest(TValueListRowDialogTest);
   RegisterTest(TValueListRowDialogShownTest);
+  RegisterTest(TValueListRowColorTest);
+  RegisterTest(TValueListRowColorShownTest);
 end.

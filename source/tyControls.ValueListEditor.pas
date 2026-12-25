@@ -68,7 +68,12 @@ type
       '…' anyway: nothing changes there. False by default. }
     HasDialog: Boolean;
     Bold: Boolean;           // draw the value bold
-    TextColor: TColor;       // value colour; clDefault => theme
+    { The colour of the value, and (#710) of the name -- a heading's too; clDefault, as a row is
+      made: the theme's. A selected row is drawn in the theme's colours for selected text in both
+      columns, whatever these say. Only a theme that gives a selected row no text colour of its
+      own leaves them in it. }
+    TextColor: TColor;
+    KeyColor: TColor;
     ImageIndex: Integer;     // value cell image (via the editor's Images); -1 => none
     Expanded: Boolean;
     { Free for the application or a descendant to hang its own record on the row -- what the
@@ -1248,6 +1253,7 @@ begin
   FId := GLastRowId;
   EditorKind := vekText;
   TextColor := clDefault;
+  KeyColor := clDefault;
   ImageIndex := -1;
   Expanded := True;
 end;
@@ -3396,7 +3402,24 @@ var
   expSty, keySty, divSty, valSty, grpSty: TTyStyleSet;
   divider, keyCol, valCol, valDef, triCol: TTyColor;
   keyWeight: Integer;
-  editing: Boolean;
+  editing, ownInk: Boolean;
+  states: TTyStateSet;
+
+  { The colour of one column's text (its style is APart, its colour by the theme ATheme) in a
+    row that asks for AOwn. In a selected row, or one drawn as disabled, a colour the theme has
+    for that state goes first: an application's red is chosen for the row at rest and may be
+    unreadable on the selection. }
+  function InkOf(AOwn: TColor; const APart: string; ATheme: TTyColor): TTyColor;
+  var
+    st: TTyState;
+  begin
+    if AOwn = clDefault then Exit(ATheme);
+    for st in states * [tysActive, tysDisabled] do
+      if ActiveController.Model.StateGives(GetItemStyleTypeKey, st, tpTextColor)
+        or ActiveController.Model.StateGives(APart, st, tpTextColor) then Exit(ATheme);
+    Result := TyColorFromLCL(AOwn, 255);
+  end;
+
 begin
   if (AIndex < 0) or (AIndex > High(FFlatRow)) then Exit;
   r := FFlatRow[AIndex];
@@ -3408,10 +3431,16 @@ begin
     took from the ROW style before, so a theme that defines none of them paints exactly as it
     did -- these are hooks, not a repaint. Colour only: the geometry (indent, divider width,
     swatch size) stays where the layout constants put it. }
+  states := [];
+  if AIndex = FPaintRow then states := FPaintRowStates;
   expSty := ActiveController.Model.ResolveStyle('TyValueListEditorExpander', '', []);
-  keySty := PartStyle('TyValueListEditorKey', '', []);   // the editor's font (#113)
+  { The two columns in the row's state (#710): a theme's :active colour for a column is what its
+    text has in a selected row. With the editor's font (#113), whose colour stops at the
+    selection, as the row style's does. }
+  ownInk := not (tysActive in states);
+  keySty := PartStyle('TyValueListEditorKey', '', states, ownInk);
   divSty := ActiveController.Model.ResolveStyle('TyValueListEditorDivider', '', []);
-  valSty := PartStyle('TyValueListEditorValue', '', []);
+  valSty := PartStyle('TyValueListEditorValue', '', states, ownInk);
   if tpTextColor in expSty.Present then triCol := expSty.TextColor else triCol := AStyle.TextColor;
   if tpTextColor in keySty.Present then keyCol := keySty.TextColor else keyCol := AStyle.TextColor;
   if tpTextColor in valSty.Present then valDef := valSty.TextColor else valDef := AStyle.TextColor;
@@ -3423,7 +3452,7 @@ begin
   begin
     grpSty := ActiveController.Model.ResolveStyle('TyValueListEditorGroup', '', [tysNormal]);
     if tpFontWeight in grpSty.Present then keyWeight := grpSty.FontWeight else keyWeight := 700;
-    if not ((AIndex = FPaintRow) and (FPaintRowStates * [tysActive, tysHover] <> [])) then
+    if states * [tysActive, tysHover] = [] then
     begin
       if tpBackground in grpSty.Present then
         P.FillBackground(ARowRect, grpSty.Background, TyCorners(0, 0, 0, 0));
@@ -3434,6 +3463,7 @@ begin
       end;
     end;
   end;
+  keyCol := InkOf(r.KeyColor, 'TyValueListEditorKey', keyCol);
 
   splitX := ColumnSplit(ARowRect.Left, ARowRect.Right, P.PPI);
 
@@ -3522,10 +3552,9 @@ begin
         ARowRect.Top + ((ARowRect.Bottom - ARowRect.Top - imgSz) div 2), imgSz, False, valDef);
       valR.Left := valR.Left + imgSz + P.Scale(4);
     end;
-    { The per-row override still wins over the theme -- an app that colours one value red
-      means it, and the value column's key only supplies the DEFAULT. }
-    if r.TextColor <> clDefault then valCol := TyColorFromLCL(r.TextColor, 255)
-    else valCol := valDef;
+    { The per-row colour wins over the value column's key, which only supplies the DEFAULT --
+      until the row is selected, when the theme's colour for selected text does (#710). }
+    valCol := InkOf(r.TextColor, 'TyValueListEditorValue', valDef);
     if r.Bold then weight := 700 else weight := AStyle.FontWeight;
     P.DrawText(valR, r.EffectiveValue, AStyle.FontName, ResolveFontSize(AStyle), weight,
       valCol, taLeftJustify, tlCenter, True);

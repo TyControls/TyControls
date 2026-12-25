@@ -215,6 +215,11 @@ type
       loaded directly; zipped IMAGE assets are a documented follow-up (not yet resolved). }
     procedure LoadFromSource(ASource: ITyThemeSource);
     function ResolveStyle(const ATypeKey, AStyleClass: string; AStates: TTyStateSet): TTyStyleSet;
+    { Whether the rules for AState itself give ATypeKey the property (#710). What ResolveStyle
+      returns for a state holds the look at rest as well, so it does not tell a theme that gives
+      a selected row a text colour from one that gives it a background only. The keys above
+      ATypeKey in its chain count too; StyleClass variants do not. }
+    function StateGives(const ATypeKey: string; AState: TTyState; AProp: TTyProp): Boolean;
     { Distinct non-empty variant names defined for ATypeKey across the base + user layers
       (ignores :state). Powers the design-time StyleClass dropdown so it lists exactly the
       classes the active theme defines for THIS control type. Exact-case dedupe. }
@@ -2642,6 +2647,42 @@ begin
   box := TTyResolvedStyle.Create;
   box.Value := Result;
   FResolveCache.AddObject(key, box);
+end;
+
+function TTyStyleModel.StateGives(const ATypeKey: string; AState: TTyState;
+  AProp: TTyProp): Boolean;
+
+  function In_(ARules: TFPList; const AKey: string): Boolean;
+  var
+    i: Integer;
+    e: TTyStyleRuleEntry;
+  begin
+    for i := 0 to ARules.Count - 1 do
+    begin
+      e := TTyStyleRuleEntry(ARules[i]);
+      if e.HasState and (e.State = AState) and (e.Variant = '') and SameText(e.TypeName, AKey)
+         and (AProp in EntryProps(e)) then
+        Exit(True);
+    end;
+    Result := False;
+  end;
+
+var
+  key, savedBaseDir: string;
+begin
+  Result := False;
+  savedBaseDir := GThemeBaseDir;   // EntryProps reads declarations: see ResolveStyle
+  GThemeBaseDir := FThemeBaseDir;
+  try
+    for key in TyTypeKeyChain(ATypeKey) do
+    begin
+      { The layers that count for a key are ResolveStyle's. }
+      if In_(FRules, key) then Exit(True);
+      if (FPropertyCascade or not UserHasTypeKey(key)) and In_(FBaseRules, key) then Exit(True);
+    end;
+  finally
+    GThemeBaseDir := savedBaseDir;
+  end;
 end;
 
 procedure TTyStyleModel.GetVariantsForType(const ATypeKey: string; AList: TStrings);

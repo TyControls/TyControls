@@ -2,7 +2,7 @@
 
 ## 1. 概述
 
-TTyValueListEditor 是**属性检查器级的名/值两列编辑器**:左列是**键**(可展开的多级树,带 chevron),右列是**可编辑的值**,中间是**可拖动的分隔条**。每行是一个 `TTyValueRow` 对象——`Key`/`DisplayKey`、`Value`/`DisplayValue`、值类型 `EditorKind`、`ReadOnly`、逐行样式(`Bold`/`TextColor`/`ImageIndex`)以及**子行**(嵌套)。用 `AddRow`(返回行对象,便于嵌套 / 定类型 / 设样式)构建,或用简单的 `InsertRow(key, value)`。行布局、选择、滚动的**代码**来自 [TTyListBox](listbox.md)(但主题令牌自成一套,见 §2);值单元用主题化 [TTyEdit](edit.md) 覆盖层就地编辑。
+TTyValueListEditor 是**属性检查器级的名/值两列编辑器**:左列是**键**(可展开的多级树,带 chevron),右列是**可编辑的值**,中间是**可拖动的分隔条**。每行是一个 `TTyValueRow` 对象——`Key`/`DisplayKey`、`Value`/`DisplayValue`、值类型 `EditorKind`、`ReadOnly`、逐行样式(`Bold`/`TextColor`/`KeyColor`/`ImageIndex`)以及**子行**(嵌套)。用 `AddRow`(返回行对象,便于嵌套 / 定类型 / 设样式)构建,或用简单的 `InsertRow(key, value)`。行布局、选择、滚动的**代码**来自 [TTyListBox](listbox.md)(但主题令牌自成一套,见 §2);值单元用主题化 [TTyEdit](edit.md) 覆盖层就地编辑。
 
 **按 `EditorKind` 分派的值编辑器:**
 
@@ -43,8 +43,8 @@ TTyValueListEditor 是**属性检查器级的名/值两列编辑器**:左列是*
 |---|---|
 | `TyValueListEditor` | 外框:背景、边框、圆角、内边距 |
 | `TyValueListEditorRow` | 一根行(`GetItemStyleTypeKey`),含 `:hover` / `:active`(选中) |
-| `TyValueListEditorKey` | 键列文字色 |
-| `TyValueListEditorValue` | 值列**默认**文字色(逐行的 `TextColor` 覆盖仍然优先) |
+| `TyValueListEditorKey` | 键列**默认**文字色(行自己的 `KeyColor` 优先,选中行除外) |
+| `TyValueListEditorValue` | 值列**默认**文字色(行自己的 `TextColor` 优先,选中行除外) |
 | `TyValueListEditorDivider` | 键/值分隔线(读 `background`) |
 | `TyValueListEditorExpander` | 展开/收起 chevron 的墨色(chevron 本身是全库统一的展开标记:大小 `--glyph-chevron-size`,`--glyph-chevron-down` / `-right` 可换成图标字体字形) |
 | `TyValueListEditorGroup` | 标题行(`TTyValueRow.Heading`)**平时**的底色、文字色、字重;挂在 `TyValueListEditorRow` 下面。悬停、选中时标题行照普通行的 `:hover` / `:active` 画 |
@@ -52,7 +52,7 @@ TTyValueListEditor 是**属性检查器级的名/值两列编辑器**:左列是*
 > `Key`/`Value`/`Divider`/`Expander` 四个是**可选钩子**:`themes/light.tycss` 有意不定义它们,因为它们的后备值**随行状态而变**——
 > 都回落到**当前行**解析出的颜色(分隔线回落到该颜色的 alpha `0x28`)。在基层写一个固定值反而会动像素:
 > 选中行的后备墨色是 `--on-accent`,若在这里写死 `color: var(--on-surface)`,选中行的键名会直接看不清。
-> **要用就连 `:hover` / `:active` 变体一起写。**
+> **要用就连 `:hover` / `:active` 变体一起写。** `TyValueListEditorKey:active`、`TyValueListEditorValue:active` 就是选中行里这一列的文字色。
 
 值编辑器是一个内嵌的 [TTyEdit](edit.md)(`TTyValueEdit`),解析 `TyEdit`——这个借用是对的:
 它就是一个输入框,盒子、内边距和各状态都该与全库输入框一致,不同的只有输入过滤和尾部的"…"。
@@ -109,7 +109,7 @@ uses tyControls.ValueListEditor;
 | `DisplayRow(i)` / `DisplayIndexOf(ARow)` / `SelectedRow` / `EditedRow` | 显示位置和行对象互相换算:`ItemIndex`、`EditingRow`、`BeginEdit` 用的都是显示位置。没有显示位置的行(在收起的行里、`Hidden`、被过滤掉)得到 `-1`。`SelectedRow` 是当前选中的行,`EditedRow` 是正在编辑的行(即 `DisplayRow(EditingRow)`,没在编辑时是 `nil`)。 |
 | `SaveExpanded(APaths)` / `RestoreExpanded(APaths)` | 按路径记住哪些行展开着,重建行之后恢复,见 §8.4。 |
 
-**`TTyValueRow`**:`Key`、`DisplayKey`、`Value`、`DisplayValue`、`EditorKind`、`EnumValues`、`ReadOnly`、`EditMask`、`MaxLength`、`TextEditable`、`HasDialog`(见 §1)、`Bold`、`TextColor`、`ImageIndex`、`Expanded`、`Data`、`Heading`(标题行:键横跨整行、粗体、`TyValueListEditorGroup` 底色,没有分隔线和值,不能编辑,Enter 展开/收起)、`Hidden`(连同子行一起不显示,改完调 `UpdateRows`);`AddChild(k,v)` / `ChildCount` / `Child[i]` / `Parent` / `HasChildren` / `EffectiveKey` / `EffectiveValue`。
+**`TTyValueRow`**:`Key`、`DisplayKey`、`Value`、`DisplayValue`、`EditorKind`、`EnumValues`、`ReadOnly`、`EditMask`、`MaxLength`、`TextEditable`、`HasDialog`(见 §1)、`Bold`、`TextColor`(值的颜色)、`KeyColor`(键名的颜色)、`ImageIndex`、`Expanded`、`Data`、`Heading`(标题行:键横跨整行、粗体、`TyValueListEditorGroup` 底色,没有分隔线和值,不能编辑,Enter 展开/收起)、`Hidden`(连同子行一起不显示,改完调 `UpdateRows`);`AddChild(k,v)` / `ChildCount` / `Child[i]` / `Parent` / `HasChildren` / `EffectiveKey` / `EffectiveValue`。
 
 ---
 
@@ -161,6 +161,7 @@ VLE.OnValueChanged := @HandleChange;   // (Sender; ARow: TTyValueRow)
 - **窗体文件里存的是根行:** 每个根行存成一条 `键=值`(读进来时没有 `=` 的行,只要值还空着,写回去也没有 `=`),写在 `Items.Strings` 下;读回来时这些行变成真正的行(旧窗体文件里 `Items` 里的 `Name=Bob` 也一样)。继承来的 `Items` 只是视图的扁平键列表,对象查看器里不显示——加行请用 `AddRow` / `InsertRow` / `Values[]`。子行不存。
 - **`AddChild` 后要 `UpdateRows`:** 行对象是直接被你改的,控件观察不到;`AddRow` / `InsertRow` / `DeleteRow` / `SetExpanded` 会自己刷新,只有直接 `AddChild` 需要手动 `UpdateRows`。
 - **`DisplayKey`/`DisplayValue`:** 仅影响显示,不改实际 `Key`/`Value`(供 i18n / 格式化);值单元还可带 `ImageIndex`(图文)+ `Bold` / `TextColor`。
+- **`KeyColor`/`TextColor`:** 分别给一行的键名、值上色,默认 `clDefault`,即用主题的颜色;标题行的文字也听 `KeyColor`。**选中的行两列都用主题的选中文字色**,不管这两个属性设成什么(红字落在蓝色选中底上看不清),取消选中后恢复;列表有没有焦点都一样。只有主题没给选中行规定文字色时,选中行才保留自己的颜色。列表禁用时,这两种颜色和其他文字一起按主题变淡。
 - **内联编辑器是内部子控件:** `csNoDesignVisible`,不漏进设计器;`Enter`/失焦提交、`Esc` 取消,主题跟随 `Controller`;滚动会先提交并关闭。
 - **字体子行同步按键名匹配:** `vekFont` 行的直接子行里键名为 `Name`/`Size`/`Color` 或四个样式位 `Bold`/`Italic`/`Underline`/`StrikeOut`(也可放在嵌套 `Style` 节点下)会在选字体后被回写。**显示哪些子属性由你决定**——只 `AddChild` 你要暴露的那些即可(控件不设 `Options` 之类的隐藏开关,因为结构本就由你搭)。其它结构请自己在 `OnValueChanged` 里处理。
 - **复合父行双向联动(Font / Style):** 改子行(如 `Bold`)会**向上**重算 `Style` 与 `Font` 的显示值(`Style`→`Regular`/`Bold, Italic`;`Font`→`Name, Size` + 尾随样式词);点 `Font` 的"…"选字体则**向下**回写全部子行并重算 `Style`/`Font`。编程改值用 `SetRowValue`(会触发同样的向上联动),别直接写 `ARow.Value`。仅 `style` 键名 + `Bold`/`Italic` 子行、及 `vekFont` 行被识别为复合;其它复合语义自理。

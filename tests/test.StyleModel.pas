@@ -66,6 +66,7 @@ type
     procedure TestStateOnlyRuleDoesNotSuppressBase;
     procedure TestBaseRuleWithAVariantStillSuppresses;
     procedure TestFlippingTheFlagAfterAResolveTakesEffect;
+    procedure TestWhatAStateGivesByItself;
   end;
 
   { Phase 2 (theme v2): @import (A8) — file-level compose, cycle guard, diamond dedup }
@@ -633,6 +634,35 @@ begin
   FModel.PropertyCascade := False;
   AssertFalse('flipping it back re-suppresses the base layer',
     tpBackground in FModel.ResolveStyle('TyButton', '', []).Present);
+end;
+
+{ #710. StateGives answers for the state's own rules, in the layers ResolveStyle reads: the
+  resolved style has the colour at rest in it whether the state gives one or not. }
+procedure TTestStylePropertyCascade.TestWhatAStateGivesByItself;
+begin
+  AssertTrue('the built-in selected row has a colour', FModel.StateGives('TyListItem', tysActive, tpTextColor));
+  AssertFalse('the hovered one has none', FModel.StateGives('TyListItem', tysHover, tpTextColor));
+  AssertTrue('(its style holds the one at rest)', tpTextColor in
+    FModel.ResolveStyle('TyListItem', '', [tysHover]).Present);
+  AssertTrue('only a background', FModel.StateGives('TyListItem', tysHover, tpBackground));
+  AssertFalse('a key without rules', FModel.StateGives('SgNothing', tysActive, tpTextColor));
+
+  { A key taken over by the theme: the built-in rules for it are out, unless they cascade. }
+  FModel.LoadFromCss('TyListItem { color: #000000; } TyListItem:hover { color: #111111; } ' +
+    'TyListItem.big:active { color: #222222; }');
+  AssertFalse('the theme gives the selected row nothing', FModel.StateGives('TyListItem', tysActive, tpTextColor));
+  AssertTrue('and the hovered one a colour', FModel.StateGives('TyListItem', tysHover, tpTextColor));
+  FModel.PropertyCascade := True;
+  AssertTrue('the built-in rule counts again', FModel.StateGives('TyListItem', tysActive, tpTextColor));
+  FModel.PropertyCascade := False;
+
+  TyRegisterTypeKeyParent('SgChild', 'TyListItem');
+  try
+    AssertTrue('from the key above', FModel.StateGives('SgChild', tysHover, tpTextColor));
+    AssertFalse('which gives it no more than it has', FModel.StateGives('SgChild', tysActive, tpTextColor));
+  finally
+    TyUnregisterTypeKeyParent('SgChild');
+  end;
 end;
 
 procedure TTestStylePropertyCascade.TestVariantOnlyRuleDoesNotSuppressBase;
