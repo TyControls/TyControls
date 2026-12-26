@@ -12,7 +12,8 @@ unit test.treeview.vcl;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Graphics, Controls, Forms, LCLType, LMessages, ImgList, ComCtrls,
+  Classes, SysUtils, Types, Math, Graphics, Controls, Forms, LCLType, LCLIntf, LMessages, ImgList,
+  ComCtrls,
   fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.Columns,
@@ -24,8 +25,11 @@ type
   TTvVclAccess = class(TTyTreeView)
   private
     function  GetEditor: TTyEdit;
+  protected
+    procedure DoGetText(Node: PTyTreeNode; var AText: string); override;
   public
     Invalidations: Integer;
+    TextsAsked: Integer;                  { for the paint, a hint, a width: all of them }
     procedure Invalidate; override;
     procedure XMouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure XMouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
@@ -35,10 +39,12 @@ type
     procedure XKeyDown(AKey: Word; Shift: TShiftState);
     function  XRender: TBGRABitmap;
     function  XRenderAt(APPI: Integer): TBGRABitmap;
+    procedure XPaint(ACanvas: TCanvas);
     procedure XDragState(ASource, ATarget: PTyTreeNode; AMode: TTyTreeDropMode);
     function  XSelectionWalks: Cardinal;
     property  Editor: TTyEdit read GetEditor;
     function  XNodeStyle: TTyStyleSet;   { a plain row's }
+    function  XTextWidth(const AText: string): Integer;   { in a plain row, at 96 PPI }
   end;
 
   { The tree, its theme and the pixel / hit-test readers every suite here uses. }
@@ -441,6 +447,80 @@ type
     procedure TestLeftToRightIsAsItWas;
   end;
 
+  { #748: the range of the horizontal bar once the widest row is no longer that wide. }
+  TTreeRangeTest = class(TTreeVclTestBase)
+  private
+    FTexts: TStringList;       { a virtual tree's, by the index of the root }
+    FByRoom: Integer;          { RoomText: 0 a long or a short form, 1 cut to DisplayRect }
+    FTenW: Integer;            { how wide ten 'w' are }
+    procedure TextOf(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+    procedure HigherRow(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
+      var ANodeHeight: Integer);
+    procedure InitOpen(Sender: TTyCustomTreeView; ParentNode, Node: PTyTreeNode;
+      var InitStates: TTyNodeInitStates);
+    procedure OneChild(Sender: TTyCustomTreeView; Node: PTyTreeNode; var ChildCount: Cardinal);
+    procedure RoomText(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+    procedure SetTextByRoom(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
+      Column: Integer; const ACellRect: TRect; AState: TOwnerDrawState;
+      var DefaultDraw: Boolean);
+    procedure EmptyIt(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
+      Column: Integer; const ACellRect: TRect; AState: TOwnerDrawState;
+      var DefaultDraw: Boolean);
+    procedure SetTextByRoomAfter(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
+      Column: Integer; const ACellRect: TRect);
+    procedure EmptyItAfter(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
+      Column: Integer; const ACellRect: TRect);
+    procedure NothingAfter(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
+      Column: Integer; const ACellRect: TRect);
+    procedure LoadingText(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+    { the pointer rests at height Y, on a row or on the horizontal bar when that is there: how
+      many paints until neither changes; 40 = there is no end }
+    function  PointerPaints(Y: Integer): Integer;
+    { paints until none asks for another, as a window does: how many; 20 = there is no end }
+    function  PaintsToSettle: Integer;
+    { both bars as '--', 'H-', '-V' or 'HV' }
+    function  Bars: string;
+    procedure Paint;
+    { the range a layout from scratch comes to }
+    function  Fresh: Integer;
+    { AShort short items, then the wide one }
+    procedure Fill(AShort: Integer);
+    procedure FillVirtual(ACount: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAShorterCaptionNarrowsIt;
+    procedure TestTheOffsetStaysWhereItFits;
+    procedure TestTheOffsetIsHeldToTheNewRange;
+    procedure TestWithoutTheBarTheRowsGoDown;
+    procedure TestWithoutEitherBarTheRowsGoToTheSide;
+    procedure TestTheWidestRowOutOfViewIsShortened;
+    procedure TestAChangeOutOfViewThatNarrowsNothing;
+    procedure TestASlotOutOfViewComesAndGoes;
+    procedure TestARowMadeByThePaintKeepsIt;
+    procedure TestAnItemRowMadeByThePaintKeepsIt;
+    procedure TestATextThatDependsOnTheRoomSettles;
+    procedure TestSuchATextDoesNotMakeTheBarsComeAndGo;
+    procedure TestAnItemSetByTheRoomSettles;
+    procedure TestWhatThePaintShortensNarrowsNothing;
+    procedure TestTheBarUnderThePointerSettles;
+    procedure TestAVirtualTreeNarrowsWithANewLayout;
+    procedure TestALoadingTextNarrowsWithANewLayout;
+    procedure TestARowLitWideLeavesTheRangeWide;
+    procedure TestAnotherRowChangesNothing;
+    procedure TestOneOfTwoAsWideIsShortened;
+    procedure TestAnEmptyCaptionCountsAsNothing;
+    procedure TestAnotherRowGrowsMeanwhile;
+    procedure TestInsideAnUpdate;
+    procedure TestAPartOfTheViewDecidesNothing;
+    procedure TestScrollingAloneKeepsIt;
+    procedure TestTheRowTheWidestWasIsGone;
+    procedure TestAnOpenEditorGoesWithTheView;
+    procedure TestInColumnsTheColumnsDecide;
+    procedure TestChangingEveryCaptionAsksForOneRowMore;
+  end;
+
 implementation
 
 const
@@ -482,6 +562,12 @@ begin
   KeyDown(AKey, Shift);
 end;
 
+procedure TTvVclAccess.DoGetText(Node: PTyTreeNode; var AText: string);
+begin
+  Inc(TextsAsked);
+  inherited DoGetText(Node, AText);
+end;
+
 procedure TTvVclAccess.Invalidate;
 begin
   Inc(Invalidations);
@@ -508,9 +594,29 @@ begin
   Result := PartStyle('TyTreeNode', '', []);
 end;
 
+function TTvVclAccess.XTextWidth(const AText: string): Integer;
+var
+  bmp: TBGRABitmap;
+  st: TTyStyleSet;
+begin
+  st := XNodeStyle;
+  bmp := TBGRABitmap.Create(1, 1);
+  try
+    TyConfigureTextFont(bmp, st.FontName, ResolveFontSize(st), st.FontWeight, 96);
+    Result := bmp.TextSize(AText).cx;
+  finally
+    bmp.Free;
+  end;
+end;
+
 function TTvVclAccess.XRender: TBGRABitmap;
 begin
   Result := XRenderAt(96);
+end;
+
+procedure TTvVclAccess.XPaint(ACanvas: TCanvas);
+begin
+  RenderTo(ACanvas, Rect(0, 0, Width, Height), 96);
 end;
 
 function TTvVclAccess.XRenderAt(APPI: Integer): TBGRABitmap;
@@ -5087,8 +5193,1032 @@ begin
   end;
 end;
 
+{ ── #748 the horizontal range ─────────────────────────────────────────────── }
+
+const
+  WIDE_TEXT = 'a caption that is by far the widest in this tree, and wider than the view is, by half at least';
+  HALF_TEXT = 'a caption that is by far the widest in this tree, and wider than the view is, by ha';
+
+procedure TTreeRangeTest.SetUp;
+begin
+  inherited SetUp;
+  FTexts := TStringList.Create;
+  FTenW := FTree.XTextWidth(StringOfChar('w', 10));
+end;
+
+procedure TTreeRangeTest.TearDown;
+begin
+  inherited TearDown;
+  FreeAndNil(FTexts);
+end;
+
+procedure TTreeRangeTest.TextOf(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+begin
+  Text := FTexts[Node^.Index];
+end;
+
+procedure TTreeRangeTest.HigherRow(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
+  var ANodeHeight: Integer);
+begin
+  ANodeHeight := 26;
+end;
+
+procedure TTreeRangeTest.InitOpen(Sender: TTyCustomTreeView; ParentNode, Node: PTyTreeNode;
+  var InitStates: TTyNodeInitStates);
+begin
+  if Sender.GetNodeLevel(Node) = 0 then InitStates := InitStates + [ivsHasChildren, ivsExpanded];
+end;
+
+procedure TTreeRangeTest.OneChild(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var ChildCount: Cardinal);
+begin
+  ChildCount := 1;
+end;
+
+{ Row 1 has a text that fits the room there is -- which is less when the bars it brings are
+  there. }
+procedure TTreeRangeTest.RoomText(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+var
+  r: TRect;
+begin
+  Text := 'row ' + IntToStr(Node^.Index);
+  if Node^.Index <> 1 then Exit;
+  if FByRoom = 0 then
+  begin
+    if Sender.ContentRect.Width >= FTree.Width - 5 then Text := WIDE_TEXT else Text := 'short';
+    Exit;
+  end;
+  if not Sender.DisplayRect(Node, True, r) then Exit;
+  Text := StringOfChar('w', Max(1, (r.Right - r.Left) * 10 div FTenW));
+end;
+
+procedure TTreeRangeTest.SetTextByRoom(Sender: TTyCustomTreeView; ACanvas: TCanvas;
+  Node: PTyTreeNode; Column: Integer; const ACellRect: TRect; AState: TOwnerDrawState;
+  var DefaultDraw: Boolean);
+begin
+  if Sender.ContentRect.Width >= FTree.Width - 5 then Sender.Items[1].Text := WIDE_TEXT
+  else Sender.Items[1].Text := 'short';
+end;
+
+procedure TTreeRangeTest.EmptyIt(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
+  Column: Integer; const ACellRect: TRect; AState: TOwnerDrawState; var DefaultDraw: Boolean);
+begin
+  Sender.Items[0].Text := '';
+end;
+
+procedure TTreeRangeTest.SetTextByRoomAfter(Sender: TTyCustomTreeView; ACanvas: TCanvas;
+  Node: PTyTreeNode; Column: Integer; const ACellRect: TRect);
+var
+  dummy: Boolean;
+begin
+  dummy := True;
+  SetTextByRoom(Sender, ACanvas, Node, Column, ACellRect, [], dummy);
+end;
+
+procedure TTreeRangeTest.EmptyItAfter(Sender: TTyCustomTreeView; ACanvas: TCanvas;
+  Node: PTyTreeNode; Column: Integer; const ACellRect: TRect);
+begin
+  Sender.Items[0].Text := '';
+end;
+
+procedure TTreeRangeTest.NothingAfter(Sender: TTyCustomTreeView; ACanvas: TCanvas;
+  Node: PTyTreeNode; Column: Integer; const ACellRect: TRect);
+begin
+end;
+
+procedure TTreeRangeTest.LoadingText(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var Text: string);
+begin
+  if FTexts.Objects[Node^.Index] <> nil then
+    Text := FTexts[Node^.Index]
+  else
+  begin
+    Text := WIDE_TEXT;
+    FTexts.Objects[Node^.Index] := Self;   { read }
+    Sender.Invalidate;
+  end;
+end;
+
+function TTreeRangeTest.PointerPaints(Y: Integer): Integer;
+var
+  bar: Boolean;
+begin
+  Result := 0;
+  repeat
+    bar := FTree.HScroll.Visible;
+    if bar then FTree.XMouseLeave else FTree.XMouseMove([], 40, Y);
+    Inc(Result, PaintsToSettle);
+  until (FTree.HScroll.Visible = bar) or (Result >= 40);
+end;
+
+function TTreeRangeTest.PaintsToSettle: Integer;
+var
+  asked: Integer;
+begin
+  Result := 0;
+  repeat
+    asked := FTree.Invalidations;
+    Paint;
+    Inc(Result);
+  until (FTree.Invalidations = asked) or (Result = 20);
+end;
+
+function TTreeRangeTest.Bars: string;
+begin
+  Result := '--';
+  if FTree.HScroll.Visible then Result[1] := 'H';
+  if FTree.VScroll.Visible then Result[2] := 'V';
+end;
+
+procedure TTreeRangeTest.Paint;
+begin
+  FTree.XRender.Free;
+end;
+
+function TTreeRangeTest.Fresh: Integer;
+var
+  t: Integer;
+begin
+  t := FTree.ScrolledTop;
+  FTree.ShowRoot := not FTree.ShowRoot;
+  FTree.ShowRoot := not FTree.ShowRoot;   { InvalidateTreeLayout: nothing is known any more }
+  AssertEquals('precondition: nothing measured', 0, FTree.RangeX);
+  AssertEquals('precondition: the same rows in view', t, FTree.ScrolledTop);
+  Paint;
+  Result := FTree.RangeX;
+end;
+
+procedure TTreeRangeTest.Fill(AShort: Integer);
+var
+  i: Integer;
+begin
+  FTree.BeginUpdate;
+  try
+    for i := 1 to AShort do FTree.Items.AddChild(nil, 'item ' + IntToStr(i mod 10));
+    FTree.Items.AddChild(nil, WIDE_TEXT);
+  finally
+    FTree.EndUpdate;
+  end;
+  Paint;
+end;
+
+procedure TTreeRangeTest.FillVirtual(ACount: Integer);
+var
+  i: Integer;
+begin
+  for i := 0 to ACount - 1 do FTexts.Add('row ' + IntToStr(i mod 10));
+  FTree.OnGetText := @TextOf;
+  FTree.RootNodeCount := ACount;
+end;
+
+procedure TTreeRangeTest.TestAShorterCaptionNarrowsIt;
+var
+  wide, got: Integer;
+begin
+  Fill(4);
+  wide := FTree.RangeX;
+  AssertTrue('precondition: a bar', (wide > FTree.Width) and FTree.HScroll.Visible);
+  FTree.Items[4].Text := HALF_TEXT;
+  Paint;
+  got := FTree.RangeX;
+  AssertTrue(Format('narrower at once: %d, was %d', [got, wide]), got < wide);
+  AssertEquals('and as wide as it is', Fresh, got);
+  FTree.Items[4].Text := 'x';
+  Paint;
+  got := FTree.RangeX;
+  AssertFalse('no bar for what fits', FTree.HScroll.Visible);
+  AssertEquals('another row is the widest now', Fresh, got);
+end;
+
+procedure TTreeRangeTest.TestTheOffsetStaysWhereItFits;
+var
+  asked, wide: Integer;
+begin
+  Fill(4);
+  wide := FTree.RangeX;
+  FTree.Items[0].Text := HALF_TEXT;
+  Paint;
+  FTree.HScroll.Position := 5;
+  Paint;
+  FTree.Items[4].Text := 'x';
+  AssertEquals('nothing moves before the paint', 5, FTree.ScrolledLeft);
+  asked := FTree.Invalidations;
+  Paint;
+  AssertTrue('the range is narrower', FTree.RangeX < wide);
+  AssertEquals('there is that much to scroll still', 5, FTree.ScrolledLeft);
+  AssertEquals('so the picture is right, and no other is asked for', asked, FTree.Invalidations);
+  AssertEquals('the bar knows', FTree.RangeX - FTree.ContentRect.Width, FTree.HScroll.Max);
+end;
+
+{ The paint that finds the range narrower has painted at the old offset: it has to ask for
+  another. }
+procedure TTreeRangeTest.TestTheOffsetIsHeldToTheNewRange;
+var
+  asked: Integer;
+begin
+  Fill(4);
+  FTree.HScroll.Position := FTree.HScroll.Max;
+  Paint;
+  FTree.Items[0].Text := HALF_TEXT;
+  Paint;
+  FTree.Items[4].Text := 'x';
+  asked := FTree.Invalidations;
+  Paint;
+  AssertEquals('as far as there is content', FTree.RangeX - FTree.ContentRect.Width,
+    FTree.ScrolledLeft);
+  AssertTrue('and it is painted there', FTree.Invalidations > asked);
+  asked := FTree.Invalidations;
+  Paint;
+  AssertEquals('once', asked, FTree.Invalidations);
+end;
+
+{ The bar that goes leaves the rows more room, and a tree at the bottom shows more of what is
+  above: the paint that finds the range narrower has painted the rows too high. }
+procedure TTreeRangeTest.TestWithoutTheBarTheRowsGoDown;
+var
+  mirrored: Boolean;
+  asked, was: Integer;
+  r: TRect;
+begin
+  FTree.Options := FTree.Options + [toEditable];
+  for mirrored := False to True do
+  begin
+    if mirrored then FTree.BiDiMode := bdRightToLeft;
+    FTree.Items.Clear;
+    Fill(40);
+    FTree.ScrolledTop := 100000;
+    Paint;
+    AssertTrue('precondition: both bars', FTree.HScroll.Visible and FTree.VScroll.Visible);
+    Paint;
+    FTree.ScrolledTop := 100000;
+    Paint;
+    AssertTrue('precondition: it opens', FTree.EditNode(N(38), -1));
+    was := FTree.ScrolledTop;
+    FTree.Items[40].Text := 'x';
+    asked := FTree.Invalidations;
+    Paint;
+    AssertFalse('precondition: the bar has gone', FTree.HScroll.Visible);
+    AssertTrue('precondition: and the view has moved up', FTree.ScrolledTop < was);
+    AssertTrue('so it is painted again', FTree.Invalidations > asked);
+    AssertTrue('the editor is still open', FTree.Editor.Visible);
+    AssertTrue(FTree.GetCellRect(N(38), -1, r));
+    AssertEquals('and in its row', r.Top, FTree.Editor.Top);
+    asked := FTree.Invalidations;
+    Paint;
+    AssertEquals('once', asked, FTree.Invalidations);
+    FTree.CancelEdit;
+  end;
+end;
+
+{ Ten rows fill the view: only under a horizontal bar do they need the vertical one, which
+  goes with it, and then what a tree is laid out from -- the right edge, mirrored -- moves. }
+procedure TTreeRangeTest.TestWithoutEitherBarTheRowsGoToTheSide;
+var
+  asked: Integer;
+  r: TRect;
+begin
+  FTree.BiDiMode := bdRightToLeft;
+  FTree.Options := FTree.Options + [toEditable];
+  Fill(9);
+  Paint;
+  AssertTrue('precondition: both bars', FTree.HScroll.Visible and FTree.VScroll.Visible);
+  AssertTrue('precondition: it opens', FTree.EditNode(N(3), -1));
+  FTree.Items[9].Text := 'x';
+  asked := FTree.Invalidations;
+  Paint;
+  AssertFalse('precondition: neither', FTree.HScroll.Visible or FTree.VScroll.Visible);
+  AssertEquals('precondition: no offset has changed', 0, FTree.ScrolledTop + FTree.ScrolledLeft);
+  AssertTrue('it is painted again', FTree.Invalidations > asked);
+  AssertTrue(FTree.DisplayRect(N(3), True, r));
+  AssertEquals('and the editor is over its caption', r.Right, FTree.Editor.BoundsRect.Right);
+end;
+
+procedure TTreeRangeTest.TestTheWidestRowOutOfViewIsShortened;
+var
+  wide, got: Integer;
+begin
+  Fill(40);
+  FTree.ScrolledTop := 100000;
+  Paint;
+  wide := FTree.RangeX;
+  AssertTrue('precondition: the widest is in view', wide > FTree.Width);
+  FTree.ScrolledTop := 0;
+  Paint;
+  AssertEquals('precondition: out of view it still counts', wide, FTree.RangeX);
+  FTree.Items[40].Text := HALF_TEXT;
+  Paint;
+  got := FTree.RangeX;
+  AssertTrue(Format('it counts as wide as it is now: %d, was %d', [got, wide]),
+    (got < wide) and (got > FTree.Width));
+  FTree.Items[40].Text := 'x';
+  Paint;
+  got := FTree.RangeX;
+  AssertTrue('the bar has gone', not FTree.HScroll.Visible);
+  { from here on it is kept as ever }
+  FTree.Items[1].Text := WIDE_TEXT;
+  Paint;
+  FTree.ScrolledTop := 400;
+  Paint;
+  AssertEquals('a new widest row counts out of view too', wide, FTree.RangeX);
+  FTree.ScrolledTop := 0;
+  FTree.Items[1].Text := 'item 2';
+  Paint;
+  AssertEquals('and that one shortened', got, FTree.RangeX);
+  AssertEquals('the rows in view are what counts now', Fresh, got);
+end;
+
+{ An item tells the tree of every change. Breaks when one that leaves the row as wide as it
+  was, or wider, costs the range -- and a scrolled view its place. }
+procedure TTreeRangeTest.TestAChangeOutOfViewThatNarrowsNothing;
+var
+  wide, i: Integer;
+  it: TTyTreeNodeItem;
+begin
+  FTree.Options := FTree.Options + [toCheckSupport];
+  FTree.Images := FRed;
+  Fill(40);
+  it := FTree.Items[40];
+  it.CheckType := ctCheckBox;
+  it.ImageIndex := 0;
+  FTree.ScrolledTop := 100000;
+  Paint;
+  wide := FTree.RangeX;
+  FTree.ScrolledTop := 0;
+  FTree.ScrolledLeft := 30;
+  Paint;
+  for i := 0 to 4 do
+  begin
+    case i of
+      0: it.CheckState := csChecked;
+      1: it.ImageIndex := 0;                 { what it is }
+      2: it.ImageIndex := -1;                { the slot is the list's, not the row's }
+      3: it.Hint := 'a hint';
+      4: it.Text := WIDE_TEXT + ' and more';
+    end;
+    Paint;
+    if i = 4 then
+      AssertTrue('longer: wider', FTree.RangeX > wide)
+    else
+      AssertEquals(Format('change %d: as wide as it was', [i]), wide, FTree.RangeX);
+    AssertEquals(Format('change %d: the view stays where it is', [i]), 30, FTree.ScrolledLeft);
+  end;
+end;
+
+{ What does narrow such a row, besides its text: the check box, the state image. }
+procedure TTreeRangeTest.TestASlotOutOfViewComesAndGoes;
+var
+  wide, plain: Integer;
+  it: TTyTreeNodeItem;
+begin
+  FTree.Options := FTree.Options + [toCheckSupport];
+  FTree.StateImages := FStates;
+  Fill(40);
+  FTree.ScrolledTop := 100000;
+  Paint;
+  plain := FTree.RangeX;
+  it := FTree.Items[40];
+  it.CheckType := ctCheckBox;
+  it.StateIndex := 0;
+  Paint;
+  wide := FTree.RangeX;
+  AssertEquals('precondition: the box and the image', plain + 16 + ICON, wide);
+  FTree.ScrolledTop := 0;
+  Paint;
+  AssertEquals('precondition: kept', wide, FTree.RangeX);
+  it.StateIndex := -1;
+  Paint;
+  AssertEquals('without the state image', plain + 16, FTree.RangeX);
+  it.CheckType := ctNone;
+  Paint;
+  AssertEquals('without the box', plain, FTree.RangeX);
+end;
+
+{ A tree can make a row when it paints it, and one that is higher than the others, or comes with
+  an open branch, is a new layout in the middle of that paint. The range is kept all the same,
+  and so is where it comes from. }
+procedure TTreeRangeTest.TestARowMadeByThePaintKeepsIt;
+var
+  i, y, wide: Integer;
+begin
+  for i := 0 to 1 do
+  begin
+    FTexts.Clear;
+    FTree.Clear;
+    if i = 0 then
+    begin
+      FTree.Options := FTree.Options + [toVariableNodeHeight];
+      FTree.OnMeasureItem := @HigherRow;
+    end
+    else
+    begin
+      FTree.Options := FTree.Options - [toVariableNodeHeight];
+      FTree.OnMeasureItem := nil;
+      FTree.OnInitNode := @InitOpen;
+      FTree.OnInitChildren := @OneChild;
+    end;
+    FillVirtual(100);
+    FTexts[2] := WIDE_TEXT;
+    Paint;
+    Paint;
+    wide := FTree.RangeX;
+    AssertTrue(Format('%d: precondition: a bar', [i]), wide > FTree.Width);
+    y := 0;
+    while y < 600 do
+    begin
+      Inc(y, 90);
+      FTree.ScrolledTop := y;
+      Paint;
+      AssertEquals(Format('%d: scrolled to %d', [i, y]), wide, FTree.RangeX);
+      AssertTrue(Format('%d: the bar is there', [i]), FTree.HScroll.Visible);
+    end;
+  end;
+end;
+
+{ ... in an item tree too, which then knows whose change narrows it: also in a paint that has
+  made a row on the way, above the widest one or with that one out of view. }
+procedure TTreeRangeTest.TestAnItemRowMadeByThePaintKeepsIt;
+var
+  i, wide: Integer;
+begin
+  for i := 0 to 1 do
+  begin
+    FTree.Items.Clear;
+    FTree.Options := FTree.Options + [toVariableNodeHeight];
+    FTree.OnMeasureItem := @HigherRow;
+    Fill(60);
+    FTree.Items[60].Text := 'row';
+    FTree.Items[12].Text := WIDE_TEXT;
+    FTree.ScrolledTop := 200;
+    Paint;
+    Paint;
+    wide := FTree.RangeX;
+    AssertTrue('precondition: a bar', wide > FTree.Width);
+    if i = 0 then FTree.ScrolledTop := 180 else FTree.ScrolledTop := 700;
+    Paint;
+    AssertEquals(Format('%d: kept in a paint that makes rows', [i]), wide, FTree.RangeX);
+    if i = 0 then FTree.ScrolledTop := 160 else FTree.ScrolledTop := 900;
+    FTree.Items[12].Text := 'x';
+    Paint;
+    AssertTrue(Format('%d: narrower in such a paint', [i]), FTree.RangeX < FTree.Width);
+  end;
+end;
+
+{ A text made for the room there is brings the bars, has less room and is short: nothing that
+  narrows the range, or the bars would go, the text be long, the bars come, for ever. Over the
+  sizes at which the rows just fit and around them. }
+procedure TTreeRangeTest.TestATextThatDependsOnTheRoomSettles;
+var
+  w, h, k, kind, most, both: Integer;
+  mirrored: Boolean;
+begin
+  FTree.OnGetText := @RoomText;
+  FTree.RootNodeCount := 5;
+  for kind := 0 to 1 do
+    for mirrored := False to True do
+    begin
+      FByRoom := kind;
+      if mirrored then FTree.BiDiMode := bdRightToLeft else FTree.BiDiMode := bdLeftToRight;
+      most := 0;
+      both := 0;
+      for h := 49 to 57 do
+        for w := 200 to 206 do
+        begin
+          FTree.SetBounds(0, 0, w, 2 * h);
+          FTree.ShowRoot := not FTree.ShowRoot;   { nothing is known any more }
+          for k := 1 to 2 do
+          begin
+            FTree.Invalidate;
+            most := Max(most, PaintsToSettle);
+            { a part of the window is uncovered: nobody has asked the tree for that }
+            most := Max(most, PaintsToSettle);
+          end;
+          if Bars = 'HV' then Inc(both);
+        end;
+      AssertTrue(Format('text %d, mirrored %s: %d paints in a row',
+        [FByRoom, BoolToStr(mirrored, True), most]), most <= 2);
+      AssertTrue('precondition: some sizes have both bars', both > 5);
+    end;
+end;
+
+{ ... and the bars do not come and go with each repaint, which would take the view back to the
+  start. }
+procedure TTreeRangeTest.TestSuchATextDoesNotMakeTheBarsComeAndGo;
+var
+  i, wide, kind: Integer;
+begin
+  FTree.OnGetText := @RoomText;
+  for kind := 0 to 1 do
+  begin
+    FByRoom := kind;
+    FTree.Clear;
+    FTree.RootNodeCount := 5;
+    { a width at which a text cut to the room is a pixel or two too wide for no bar }
+    for i := 200 to 212 do
+    begin
+      FTree.SetBounds(0, 0, i, 100);
+      FTree.ShowRoot := not FTree.ShowRoot;
+      PaintsToSettle;
+      if Bars = 'HV' then Break;
+    end;
+    AssertEquals('precondition: both bars', 'HV', Bars);
+    wide := FTree.RangeX;
+    FTree.ScrolledLeft := 5;
+    for i := 1 to 4 do
+    begin
+      FTree.Invalidate;
+      Paint;
+      AssertEquals(Format('text %d, repaint %d: the bars', [FByRoom, i]), 'HV', Bars);
+      AssertEquals('the range', wide, FTree.RangeX);
+      AssertEquals('and the view', 5, FTree.ScrolledLeft);
+    end;
+  end;
+end;
+
+{ A handler that sets the caption of an item by the room, while the tree is painted -- before the
+  row's own text, or after all of the tree. Its changes narrow nothing. }
+procedure TTreeRangeTest.TestAnItemSetByTheRoomSettles;
+var
+  h, k, kind, most, both: Integer;
+begin
+  Fill(4);
+  FTree.Items[4].Text := 'row';
+  for kind := 0 to 2 do
+  begin
+    FTree.OnBeforeCellPaint := nil;
+    FTree.OnAfterCellPaint := nil;
+    case kind of
+      0: FTree.OnBeforeCellPaint := @SetTextByRoom;
+      1: FTree.OnAfterCellPaint := @SetTextByRoomAfter;
+    else
+      FTree.OnDrawNode := @SetTextByRoomAfter;
+      FTree.Options := FTree.Options + [toOwnerDraw];
+    end;
+    most := 0;
+    both := 0;
+    for h := 96 to 116 do
+    begin
+      FTree.SetBounds(0, 0, 200, h);
+      for k := 1 to 3 do
+      begin
+        FTree.Invalidate;
+        most := Max(most, PaintsToSettle);
+      end;
+      if Bars = 'HV' then Inc(both);
+    end;
+    AssertTrue(Format('handler %d: %d paints in a row', [kind, most]), most <= 4);
+    AssertTrue('precondition: some heights have both bars', (kind = 2) or (both > 5));
+  end;
+end;
+
+{ What a handler of the paint shortens, or empties, before the row is painted or after, leaves
+  the range; the next change from outside a paint is as any other. }
+procedure TTreeRangeTest.TestWhatThePaintShortensNarrowsNothing;
+var
+  i, wide: Integer;
+begin
+  for i := 0 to 1 do
+  begin
+    FTree.Items.Clear;
+    Fill(0);
+    wide := FTree.RangeX;
+    AssertTrue('precondition', FTree.HScroll.Visible);
+    if i = 0 then FTree.OnBeforeCellPaint := @EmptyIt else FTree.OnAfterCellPaint := @EmptyItAfter;
+    FTree.Invalidate;
+    AssertTrue(Format('%d: it settles', [i]), PaintsToSettle <= 2);
+    AssertEquals('precondition: emptied', '', FTree.Items[0].Text);
+    FTree.OnBeforeCellPaint := nil;
+    FTree.OnAfterCellPaint := nil;
+    FTree.Invalidate;
+    Paint;
+    AssertEquals(Format('%d: the range stays', [i]), wide, FTree.RangeX);
+    FTree.Items[0].Text := 'x';
+    Paint;
+    AssertFalse(Format('%d: from outside it narrows', [i]), FTree.HScroll.Visible);
+    { and with every caption empty there is no row the range is from }
+    FTree.Items[0].Text := '';
+    Paint;
+    Paint;
+    AssertEquals('nothing is there', 0, FTree.RangeX);
+    FTree.Items[0].Text := WIDE_TEXT;
+    Paint;
+    AssertEquals(Format('%d: wide again', [i]), wide, FTree.RangeX);
+  end;
+end;
+
+{ The pointer rests where the horizontal bar comes. It has left the row then, which is lit no
+  more, and with the bar gone it would be on the row again: no end, when that decides how wide
+  the row is. A row that is bold while it is lit, with and without a paint event (which makes
+  every change of the pointer repaint all of the tree), and a text made for the room. }
+procedure TTreeRangeTest.TestTheBarUnderThePointerSettles;
+var
+  kind, i, fits: Integer;
+  items: Boolean;
+  what: string;
+begin
+  FCtl.LoadThemeCss(THEME_CSS + ' TyTreeNode:hover { font-weight: 700; }');
+  FTree.HotTrack := True;
+  { it fits, vertical bar and all, but not in bold }
+  fits := (300 - 12 - 8) * 10 div FTenW;
+  for items := False to True do
+    for kind := 0 to 2 do
+    begin
+      what := Format('items %s, %d', [BoolToStr(items, True), kind]);
+      FTree.OnAfterCellPaint := nil;
+      FTree.OnBeforeCellPaint := nil;
+      FTree.OnGetText := nil;
+      FTree.XMouseLeave;
+      FTree.Items.Clear;
+      FTree.Clear;
+      FTexts.Clear;
+      if kind = 2 then
+      begin
+        FTree.SetBounds(0, 0, 200, 100);
+        FByRoom := 0;
+      end
+      else
+        FTree.SetBounds(0, 0, 300, 200);
+      if items then
+      begin
+        Fill(30);
+        FTree.Items[30].Text := 'row';
+        if kind < 2 then FTree.Items[9].Text := StringOfChar('w', fits)
+        else while FTree.Items.Count > 5 do FTree.Items.DeleteItem(FTree.Items[5]);
+        if kind = 2 then FTree.OnBeforeCellPaint := @SetTextByRoom;
+      end
+      else
+      begin
+        FillVirtual(30);
+        FTexts[9] := StringOfChar('w', fits);
+        if kind = 2 then
+        begin
+          FTree.OnGetText := @RoomText;
+          FTree.RootNodeCount := 5;
+        end;
+      end;
+      if kind = 1 then FTree.OnAfterCellPaint := @NothingAfter;
+      if (kind = 2) and not items then FTree.OnAfterCellPaint := @NothingAfter;
+      Paint;
+      if kind < 2 then AssertFalse(what + ': precondition: it fits', FTree.HScroll.Visible);
+      i := PointerPaints(FTree.Height - 6);
+      AssertTrue(Format('%s: %d paints', [what, i]), i <= 6);
+      AssertTrue(what + ': precondition: a bar has come', FTree.HScroll.Visible);
+    end;
+end;
+
+{ A virtual tree has no items to tell it of a change. Its range stays, as it did before #748,
+  whatever is repainted or scrolled, until the layout is a new one -- and no row out of view is
+  asked for its text. }
+procedure TTreeRangeTest.TestAVirtualTreeNarrowsWithANewLayout;
+var
+  i, wide, asked: Integer;
+  node: PTyTreeNode;
+begin
+  FillVirtual(100);
+  FTree.HasChildren[FTree.GetFirst] := True;
+  FTree.OnInitChildren := @OneChild;
+  for i := 0 to 4 do
+  begin
+    FTexts[4] := WIDE_TEXT;
+    FTree.ScrolledTop := 0;
+    Paint;
+    wide := FTree.RangeX;
+    AssertTrue('precondition', wide > FTree.Width);
+    FTexts[4] := 'x';
+    FTree.Invalidate;
+    Paint;
+    AssertEquals(Format('%d: Invalidate leaves it', [i]), wide, FTree.RangeX);
+    FTree.ScrolledTop := 60;
+    asked := FTree.TextsAsked;
+    Paint;
+    asked := FTree.TextsAsked - asked;
+    AssertTrue(Format('%d: the rows in view are asked for (%d)', [i, asked]), asked <= 11);
+    AssertEquals(Format('%d: so does scrolling', [i]), wide, FTree.RangeX);
+    node := FTree.GetFirst;
+    case i of
+      0: FTree.Expanded[node] := True;
+      1: FTree.Expanded[node] := False;
+      2: begin FTexts.Add('new'); FTree.AddChild(nil); end;
+      3: FTree.DeleteNode(FTree.GetLastChild(nil));
+      4: FTree.NodeVisible[FTree.GetLastChild(nil)] := False;
+    end;
+    AssertEquals(Format('%d: a new layout keeps the view where it is', [i]), 60, FTree.ScrolledTop);
+    Paint;
+    AssertTrue(Format('%d: and narrows it', [i]), FTree.RangeX < FTree.Width);
+  end;
+end;
+
+{ The text of a row that is read when it is painted: a long one meanwhile, and Invalidate. }
+procedure TTreeRangeTest.TestALoadingTextNarrowsWithANewLayout;
+var
+  wide: Integer;
+begin
+  FillVirtual(4);
+  FTree.OnGetText := @LoadingText;
+  Paint;
+  wide := FTree.RangeX;
+  AssertTrue('precondition: the long one was there', wide > FTree.Width);
+  AssertTrue('it settles', PaintsToSettle <= 2);
+  AssertEquals('the range is that of the long one', wide, FTree.RangeX);
+  FTree.Invalidate;
+  Paint;
+  AssertEquals('after Invalidate too', wide, FTree.RangeX);
+  FTexts.AddObject('new', Self);
+  FTree.AddChild(nil);
+  PaintsToSettle;
+  AssertFalse('a new layout measures what is there', FTree.HScroll.Visible);
+end;
+
+{ A row that is wider while the pointer lights it widens the range, and leaves it. }
+procedure TTreeRangeTest.TestARowLitWideLeavesTheRangeWide;
+var
+  plain, lit: Integer;
+begin
+  FCtl.LoadThemeCss(THEME_CSS + ' TyTreeNode:hover { font-weight: 700; }');
+  FTree.HotTrack := True;
+  Fill(4);
+  Paint;
+  plain := FTree.RangeX;
+  FTree.XMouseMove([], 20, MidY(N(4)));
+  Paint;
+  lit := FTree.RangeX;
+  AssertTrue('precondition: bold is wider', lit > plain);
+  FTree.XMouseMove([], 20, MidY(N(0)));
+  Paint;
+  AssertEquals('the bar does not follow the pointer', lit, FTree.RangeX);
+  FTree.Invalidate;
+  Paint;
+  AssertEquals('nor any repaint', lit, FTree.RangeX);
+  FTree.Items[4].ImageIndex := 0;
+  Paint;
+  AssertEquals('a change of the item measures it again', plain, FTree.RangeX);
+end;
+
+procedure TTreeRangeTest.TestAnotherRowChangesNothing;
+var
+  wide, asked, usual: Integer;
+begin
+  Fill(40);
+  FTree.ScrolledTop := 100000;
+  Paint;
+  wide := FTree.RangeX;
+  FTree.ScrolledTop := 0;
+  Paint;
+  usual := FTree.TextsAsked;
+  FTree.Invalidate;
+  Paint;
+  usual := FTree.TextsAsked - usual;
+  FTree.Items[3].Text := 'x';          { in view }
+  FTree.Items[30].Text := 'x';         { out of view }
+  asked := FTree.TextsAsked;
+  Paint;
+  AssertEquals('the widest is what it was', wide, FTree.RangeX);
+  AssertEquals('and is not measured for it', usual, FTree.TextsAsked - asked);
+end;
+
+procedure TTreeRangeTest.TestOneOfTwoAsWideIsShortened;
+var
+  wide, i: Integer;
+begin
+  Fill(4);
+  FTree.Items[1].Text := WIDE_TEXT;
+  Paint;
+  wide := FTree.RangeX;
+  FTree.Items[4].Text := 'x';
+  Paint;
+  AssertEquals('the other one is as wide', wide, FTree.RangeX);
+  FTree.Items[4].Text := WIDE_TEXT;
+  Paint;
+  FTree.Items[1].Text := 'x';
+  Paint;
+  AssertEquals('whichever of them it was', wide, FTree.RangeX);
+  for i := 0 to 4 do FTree.Items[i].Text := 'x';
+  Paint;
+  AssertTrue('neither any more', FTree.RangeX < FTree.Width);
+end;
+
+procedure TTreeRangeTest.TestAnEmptyCaptionCountsAsNothing;
+var
+  got: Integer;
+begin
+  Fill(4);
+  FTree.Items[4].Text := '';
+  Paint;
+  got := FTree.RangeX;
+  AssertFalse('no bar', FTree.HScroll.Visible);
+  AssertEquals(Fresh, got);
+end;
+
+procedure TTreeRangeTest.TestAnotherRowGrowsMeanwhile;
+var
+  wide, got: Integer;
+begin
+  Fill(4);
+  wide := FTree.RangeX;
+  FTree.Items[4].Text := 'x';
+  FTree.Items[2].Text := WIDE_TEXT + ' and more';
+  Paint;
+  got := FTree.RangeX;
+  AssertTrue('wider', got > wide);
+  AssertEquals(Fresh, got);
+  FTree.Items[2].Text := 'x';
+  Paint;
+  AssertFalse('and that one is what it is held to now', FTree.HScroll.Visible);
+end;
+
+procedure TTreeRangeTest.TestInsideAnUpdate;
+var
+  wide, got, i: Integer;
+begin
+  Fill(40);
+  for i := 0 to 1 do
+  begin
+    FTree.Items[40].Text := WIDE_TEXT;
+    FTree.ScrolledTop := 100000;
+    Paint;
+    wide := FTree.RangeX;
+    AssertTrue('precondition', wide > FTree.Width);
+    if i = 1 then FTree.ScrolledTop := 0;   { the widest row is out of view }
+    Paint;
+    FTree.BeginUpdate;
+    try
+      FTree.Items[40].Text := 'x';
+      Paint;   { a window may be uncovered at any time }
+    finally
+      FTree.EndUpdate;
+    end;
+    Paint;
+    got := FTree.RangeX;
+    AssertTrue('narrower after it', got < wide);
+    AssertFalse('without a bar', FTree.HScroll.Visible);
+    AssertEquals(Fresh, got);
+  end;
+end;
+
+{ During an update a change is not repainted, but a part of the window may be uncovered. }
+procedure TTreeRangeTest.TestAPartOfTheViewDecidesNothing;
+var
+  wide: Integer;
+  b: TBitmap;
+begin
+  Fill(4);
+  FTree.Items[2].Text := HALF_TEXT;
+  Paint;
+  wide := FTree.RangeX;
+  b := TBitmap.Create;
+  try
+    b.SetSize(FTree.Width, FTree.Height);
+    FTree.BeginUpdate;
+    try
+      FTree.Items[4].Text := 'x';
+      { the first row is uncovered meanwhile: this paint does not measure the others }
+      IntersectClipRect(b.Canvas.Handle, 0, 0, FTree.Width, 10);
+      FTree.XPaint(b.Canvas);
+      AssertEquals('not from the one row it has painted', wide, FTree.RangeX);
+    finally
+      FTree.EndUpdate;
+    end;
+  finally
+    b.Free;
+  end;
+  Paint;
+  AssertTrue('narrower after it', FTree.RangeX < wide);
+  AssertTrue('and that of the next widest', FTree.HScroll.Visible);
+end;
+
+{ The range is that of the widest row seen: going up and down it must not come and go. }
+procedure TTreeRangeTest.TestScrollingAloneKeepsIt;
+var
+  wide, i: Integer;
+begin
+  Fill(40);
+  FTree.ScrolledTop := 100000;
+  Paint;
+  wide := FTree.RangeX;
+  AssertTrue('precondition', wide > FTree.Width);
+  for i := 9 downto 0 do
+  begin
+    FTree.ScrolledTop := i * 60;
+    Paint;
+    AssertEquals(Format('at %d', [i * 60]), wide, FTree.RangeX);
+  end;
+end;
+
+{ Deleted, hidden, under a collapsed node: the layout is another one, and measured anew. A new
+  node may even have the memory of the one that has gone. }
+procedure TTreeRangeTest.TestTheRowTheWidestWasIsGone;
+var
+  i: Integer;
+begin
+  Fill(4);
+  FTree.NodeVisible[N(4)] := False;
+  Paint;
+  AssertFalse('hidden', FTree.HScroll.Visible);
+  FTree.NodeVisible[N(4)] := True;
+  Paint;
+  FTree.NodeVisible[N(4)] := False;
+  FTree.Items[4].Text := WIDE_TEXT + ' and more';
+  Paint;
+  AssertFalse('hidden, and changed since', FTree.HScroll.Visible);
+  FTree.NodeVisible[N(4)] := True;
+  Paint;
+  AssertTrue('shown', FTree.HScroll.Visible);
+  FTree.Items.DeleteItem(FTree.Items[4]);
+  Paint;
+  AssertFalse('deleted', FTree.HScroll.Visible);
+  FTree.Items.Clear;
+  FillVirtual(5);
+  FTexts[4] := WIDE_TEXT;
+  Paint;
+  AssertTrue('precondition', FTree.HScroll.Visible);
+  FTree.DeleteNode(FTree.GetLastChild(nil));
+  for i := 1 to 3 do
+  begin
+    FTexts.Add('new');
+    FTree.AddChild(nil);
+  end;
+  FTexts[4] := 'new';
+  Paint;
+  AssertFalse('deleted from a virtual tree', FTree.HScroll.Visible);
+end;
+
+{ From right to left the editor goes with the content, and so with a view that is taken back
+  because there is less to scroll to. }
+procedure TTreeRangeTest.TestAnOpenEditorGoesWithTheView;
+var
+  right: Integer;
+begin
+  FTree.BiDiMode := bdRightToLeft;
+  FTree.Options := FTree.Options + [toEditable];
+  FTree.Indent := 60;
+  FTree.ShowRoot := True;
+  Fill(4);
+  AssertTrue('precondition: it opens', FTree.EditNode(N(1), -1));
+  right := FTree.Editor.BoundsRect.Right;
+  FTree.HScroll.Position := 30;
+  AssertEquals('precondition: it has gone with the content', right + 30,
+    FTree.Editor.BoundsRect.Right);
+  FTree.Items[4].Text := 'x';
+  Paint;
+  AssertEquals('precondition: nothing to scroll any more', 0, FTree.ScrolledLeft);
+  AssertTrue('it is open still', FTree.Editor.Visible);
+  AssertEquals('and back over its caption', right, FTree.Editor.BoundsRect.Right);
+end;
+
+procedure TTreeRangeTest.TestInColumnsTheColumnsDecide;
+begin
+  Fill(4);
+  (FTree.Header.Columns.Add as TTyColumn).Width := 120;
+  (FTree.Header.Columns.Add as TTyColumn).Width := 280;
+  Paint;
+  AssertEquals(400, FTree.RangeX);
+  FTree.Items[4].Text := 'x';
+  Paint;
+  AssertEquals('their width, whatever the captions are', 400, FTree.RangeX);
+  FTree.HScroll.Position := 50;
+  FTree.Items[2].Text := WIDE_TEXT;
+  Paint;
+  AssertEquals(400, FTree.RangeX);
+  AssertEquals(50, FTree.ScrolledLeft);
+end;
+
+{ The cost. A change of a caption measures nothing, and the next paint asks for the texts it
+  paints and for that of the row that was the widest -- however many have changed, and that one
+  every time. }
+procedure TTreeRangeTest.TestChangingEveryCaptionAsksForOneRowMore;
+const
+  MANY = 3000;
+var
+  i, k, asked, usual: Integer;
+begin
+  Fill(MANY);
+  FTree.ScrolledTop := 100000;
+  Paint;
+  AssertTrue('precondition: the widest has been seen', FTree.RangeX > FTree.Width);
+  FTree.ScrolledTop := 0;
+  Paint;
+  usual := FTree.TextsAsked;
+  FTree.Invalidate;
+  Paint;
+  usual := FTree.TextsAsked - usual;
+  AssertTrue(Format('precondition: a paint asks for the rows in view (%d)', [usual]),
+    (usual >= 9) and (usual <= 11));
+  asked := FTree.TextsAsked;
+  for k := 1 to 3 do
+    for i := MANY downto 0 do FTree.Items[i].Text := 'changed ' + IntToStr(k);
+  AssertEquals('no text is asked for while they change', asked, FTree.TextsAsked);
+  Paint;
+  AssertEquals('the next paint asks for one more than it always does', usual + 1,
+    FTree.TextsAsked - asked);
+  AssertFalse('and has the range right', FTree.HScroll.Visible);
+  asked := FTree.TextsAsked;
+  FTree.Invalidate;
+  Paint;
+  AssertEquals('and the one after for what it always does', usual, FTree.TextsAsked - asked);
+end;
+
 initialization
   RegisterTest(TTreeMirroredScrollTest);
+  RegisterTest(TTreeRangeTest);
   RegisterTest(TTreeStateImageTest);
   RegisterTest(TTreeWideIconTest);
   RegisterTest(TTreeBeforeCellPaintTest);

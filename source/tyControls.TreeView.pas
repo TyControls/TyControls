@@ -749,6 +749,18 @@ type
       has no need to measure the rows outside that part. }
     FRangeSeen: Boolean;
     FRangeSeenY, FRangeSeenH, FRangeSeenPPI: Integer;
+    { #748. The row FRangeX is the width of, and whether its item has changed since that was
+      measured. The next paint that measures all rows in view then measures this one again, in
+      view or not, and when it is narrower the range is that of the widest row measured. So a
+      change of a caption costs a comparison, and however many change, one row more is measured.
+
+      Only an item that has changed narrows the range, and not one that a handler changes during
+      a paint. Whatever else makes a row narrower -- the pointer that leaves it, a text made for
+      the room there is -- can be the doing of the very bar that the wide row has brought: it
+      would go, the row be wide again, the bar come, for ever. The rows of a virtual tree have no
+      items, so there the range stays until a new layout. }
+    FRangeNode: PTyTreeNode;
+    FRangeStale: Boolean;
     FSyncingScroll: Boolean;    // reentrancy guard (mirrors ListBox pattern)
     FScrollBarAutoHide: TTyScrollBarAutoHide;
     { B (columns): header sub-object }
@@ -4381,7 +4393,8 @@ end;
     FRangeX is reset to 0 by InvalidateTreeLayout on every structural change
     and then re-accumulated during the paint pass (C3).  So between a structural
     change and the next repaint the bar is correctly hidden, and after the repaint
-    it reflects the true widest visible row.
+    it reflects the true widest visible row.  It is narrowed when the item of that
+    row has changed (#748, FRangeStale).
 
   FOffsetY is clamped to [-(ContentHeight - viewportH), 0] each call. }
 procedure TTyCustomTreeView.UpdateScrollBars;
@@ -5145,6 +5158,8 @@ begin
   if csLoading in ComponentState then Exit;
   if not FItemMode or FItemsPending then Exit;
   ApplyItemToNode(AItem);
+  { #748: whether that has changed how wide the row is the next paint finds out }
+  if (AItem <> nil) and (AItem.Node = FRangeNode) then FRangeStale := True;
   { #416: a caption that changed may move under stText / stBoth, a Data under stData / stBoth
     -- LCL's TTreeNode.SetText / SetData, and nothing else does: an icon, a check mark or a
     hint sorting the level again made a loop over a thousand items take seconds. }
@@ -5650,6 +5665,8 @@ begin
     FRangeX := MulDiv(FHeader.Columns.TotalWidth, Font.PixelsPerInch, 96)
   else
     FRangeX := 0;
+  FRangeNode  := nil;
+  FRangeStale := False;
   UpdateScrollBars;
   RequestRepaint;
   { ③e E4: central layout hub — covers expand/collapse, per-node height change,
@@ -5820,6 +5837,11 @@ begin
   end;
   if FSelectedNode = Node then FSelectedNode := nil;
   if FRangeAnchor  = Node then FRangeAnchor  := nil;
+  if FRangeNode    = Node then
+  begin
+    FRangeNode  := nil;      { #748: the range goes with the layout, which an update puts off }
+    FRangeStale := False;
+  end;
   UnmarkSortPending(Node);   { #416: not a parent to sort any more }
 
   // Recursively free all children first (depth-first)
@@ -7277,7 +7299,8 @@ end;
      • Indent + expand button + image + caption, all in scaled pixels.
      • Tree lines (simplified: vertical guide + elbow per indent slot).
      • Accumulate FRangeX for the horizontal scrollbar.
-  6. EndPaint; after the loop call UpdateScrollBars if FRangeX changed. }
+  6. EndPaint; after the loop call UpdateScrollBars if FRangeX changed. When
+     that moved what has been painted, ask for another paint. }
 procedure TTyCustomTreeView.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
@@ -7309,6 +7332,18 @@ var
   imgIdx: Integer;
   selIdx, ovlIdx: Integer;      { ikSelected / ikOverlay answers for the current row }
   rangeXNew: Integer;
+  { #748. The row FRangeX is the width of and whether its item has changed, both as they were
+    when the paint began, as rangeXNew is: a row that is made on the way (InitNode) can lay the
+    tree out anew, which clears them, and that is no reason to forget how wide the others are.
+    Then the widest row this paint has measured, and whether that first one is among them
+    because of a change. }
+  rangeNode: PTyTreeNode;
+  stale: Boolean;
+  widest: Integer;
+  widestNode, firstRow: PTyTreeNode;
+  measuredAgain: Boolean;
+  oldOffset: TPoint;
+  oldRight: Integer;
   inset, insetLogical: Integer;
   savedClip, nodeClip: TRect;
   measW: Integer;
@@ -7748,8 +7783,21 @@ var
     measW := slots.IndentPx + slots.CheckW + slots.StateW + slots.ImageW + slots.GapW + slots.TextPad +
       P.MeasureText(TySingleLineText(AText), NodeStyle.FontName, ResolveFontSize(NodeStyle),
                     NodeStyle.FontWeight).cx + P.Scale(4);
-    if measW > rangeXNew then
-      rangeXNew := measW;
+    if measW > widest then
+    begin
+      widest := measW;
+      widestNode := node;
+    end;
+  end;
+
+  { The width of the current row, one that is not painted, for the range. }
+  procedure MeasureRow;
+  begin
+    ResolveRowStyle;
+    slots := NodeCaptionSlots(node, rowCell.Left, rowCell.Right, APPI, True);
+    txt := '';
+    DoGetText(node, txt);
+    WidenRangeFor(txt);
   end;
 
   { #654. Whether anything of the main column's cell shows: the cell, or an image beside its
@@ -7768,6 +7816,7 @@ begin
   SyncNodeHeights;    // #75: a density or theme switch moved the default row height
   UpdateScrollBars;   // keep scrollbar range current (cheap; no-op when clean)
 
+  stale := FRangeStale;
   P := TTyPainter.Create;
   try
     { The painter's own direction flag: it resolves every alignment this method passes from
@@ -8141,6 +8190,10 @@ begin
     if firstTop = 0 then topRoot := node else topRoot := nil;
 
     rangeXNew := FRangeX;
+    rangeNode := FRangeNode;
+    widest := 0;
+    widestNode := nil;
+    measuredAgain := False;
 
     { #654: see the declarations }
     iconEdge := RowImageEdge(APPI);
@@ -8153,6 +8206,16 @@ begin
     FRangeSeenY := FOffsetY;
     FRangeSeenH := CR.Bottom - CR.Top;
     FRangeSeenPPI := APPI;
+    { #748: before the walk, whose events may free that node }
+    if stale and not rangeKnown and (rangeNode <> nil) then
+    begin
+      stale := False;
+      firstRow := node;
+      node := rangeNode;
+      MeasureRow;
+      node := firstRow;
+      measuredAgain := True;
+    end;
 
     { ── Per-row paint loop ───────────────────────────────────────────────── }
     while (node <> nil) and (rowTop < CR.Bottom) do
@@ -8172,13 +8235,7 @@ begin
       if not P.Shows(Rect(0, rowTop - over, W, rowTop + rowH + over)) then
       begin
         if not useColumns and not rangeKnown and not ownerDrawActive then
-        begin
-          ResolveRowStyle;
-          slots := NodeCaptionSlots(node, rowCell.Left, rowCell.Right, APPI, True);
-          txt := '';
-          DoGetText(node, txt);
-          WidenRangeFor(txt);
-        end;
+          MeasureRow;
         node := GetNextVisibleNoInit(node);
         Inc(rowTop, rowH);
         Continue;
@@ -8773,6 +8830,19 @@ begin
       Inc(rowTop, rowH);
     end;
 
+    { The range is the width of the widest row seen since the last layout: a wider one takes
+      its place. #748: and when the item of that row has changed, the widest one measured now
+      does, whatever its width is. }
+    if not useColumns then
+    begin
+      if (widest >= rangeXNew) or measuredAgain then
+      begin
+        rangeXNew := widest;
+        rangeNode := widestNode;
+      end;
+      FRangeNode := rangeNode;
+    end;
+
     { ── ③f F3 ── drop-mark overlay (drawn INTO the BGRA layer, before EndPaint) ─
       A node drag in progress paints a mark on the prospective drop target so the
       user sees where the node will land. Drawn here (after the rows, while the
@@ -8939,13 +9009,28 @@ begin
       end;
   finally
     P.Free;
+    { #748: what a handler of this paint has changed does not count (see FRangeStale) -- here,
+      after the last of them has run }
+    FRangeStale := stale;
   end;
 
   { After the loop: update the horizontal scrollbar if the widest row changed. }
   if rangeXNew <> FRangeX then
   begin
     FRangeX := rangeXNew;
+    oldOffset := Point(FOffsetX, FOffsetY);
+    oldRight := ContentRect.Right;
     UpdateScrollBars;
+    { #748: where the view was scrolled to there may be no content any more, sideways, or
+      downwards without the bar, which leaves the rows more room. And a vertical bar that comes
+      or goes with it moves the edge a mirrored row is laid out from, and a long caption is cut
+      at. This paint was made before all that. }
+    if (FOffsetX <> oldOffset.X) or (FOffsetY <> oldOffset.Y)
+      or (ContentRect.Right <> oldRight) then
+    begin
+      RequestRepaint;
+      RepositionEditor;
+    end;
   end;
 end;
 
