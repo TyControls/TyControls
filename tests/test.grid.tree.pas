@@ -188,6 +188,9 @@ type
     procedure ModelSnap;
     { #280: a row of the same parent as ANode is shown after display position APos }
     function  ShownSiblingAfter(ANode, APos: Integer): Boolean;
+    { #740: is a row above display position APos on the line ANode hangs on: its parent's, or a
+      sibling's }
+    function  LineBegunBefore(ANode, APos: Integer): Boolean;
     { #280: renders FG (classic, red) and checks every shown row: its elbow goes on down
       exactly when a sibling is shown after it, and an ancestor's line runs through it
       exactly when a sibling of that ancestor is shown after it. #726: and a line comes down
@@ -256,6 +259,9 @@ type
     procedure TestRootZeroKeepsTheRootsOpen;
     procedure TestClassicDrawsNothingAboveTheFirstRoot;
     procedure TestClassicLinesFollowTheRowsShown;
+    procedure TestAClassicLineStartsAtTheFirstRowShownOnIt;
+    procedure TestAParentOutOfViewStillHasItsLine;
+    procedure TestGuidesMarkTheLevelOfARowWithAHiddenParent;
     procedure TestTheFirstRootInViewHasALineFromTheOneAboveIt;
     { review gaps }
     procedure TestATreeInTheThirdColumn;
@@ -2229,6 +2235,18 @@ begin
     if FG.NodeParent(FG.DisplayRow(q)) = FG.NodeParent(ANode) then Exit(True);
 end;
 
+function TTyGridTreeTest.LineBegunBefore(ANode, APos: Integer): Boolean;
+var
+  q, r: Integer;
+begin
+  Result := False;
+  for q := 0 to APos - 1 do
+  begin
+    r := FG.DisplayRow(q);
+    if (r = FG.NodeParent(ANode)) or (FG.NodeParent(r) = FG.NodeParent(ANode)) then Exit(True);
+  end;
+end;
+
 procedure TTyGridTreeTest.AssertClassicFollowsShown(const AWhat: string);
 var
   bmp: TBGRABitmap;
@@ -2246,17 +2264,17 @@ begin
       { #726: a root as well, as in the tree view }
       AssertEquals(Format('%s: %s (shown %d) goes on down (a ├, not a └)',
         [AWhat, FG.Cells[0, r], p]), ShownSiblingAfter(r, p), IsRed(bmp, x, band.Bottom - 2));
-      { the first row shown is a root in each of these but where its root is hidden, and then
-        it is a child, whose line comes from its parent }
+      { #740: a line comes down from a row on it, the parent's or a sibling's, and from
+        nowhere else. It came down to every row but a root shown first. }
       AssertEquals(Format('%s: a line comes down to %s (shown %d)', [AWhat, FG.Cells[0, r], p]),
-        (p > 0) or (FG.NodeParent(r) >= 0), IsRed(bmp, x, band.Top + 1));
+        LineBegunBefore(r, p), IsRed(bmp, x, band.Top + 1));
       a := FG.NodeParent(r);
       while a >= 0 do
       begin
         x := band.Left + FG.NodeLevelOf(a) * 16 + 8;
         AssertEquals(Format('%s: the line of %s through %s (shown %d)',
           [AWhat, FG.Cells[0, a], FG.Cells[0, r], p]),
-          ShownSiblingAfter(a, p), IsRed(bmp, x, band.Top + 1));
+          LineBegunBefore(a, p) and ShownSiblingAfter(a, p), IsRed(bmp, x, band.Top + 1));
         a := FG.NodeParent(a);
       end;
     end;
@@ -2342,11 +2360,145 @@ begin
   FG.HideRow(0);
   AssertEquals('precondition: the later root and its rows', '10,11,12,13', Shown);
   AssertClassicFollowsShown('the first root hidden');
-  { its rows are shown without it: its line through them comes down to the next root }
+  { its rows are shown without it. #740 changed what this pinned: its line went through them,
+    from the top edge of the grid, down to the next root. The next root is the first shown, so
+    the roots' line starts there; the line of the hidden root's children at the first of them. }
   FG.ExpandNode(0);
   AssertEquals('precondition: the first root alone is hidden',
     '1,2,3,4,5,6,7,8,9,10,11,12,13', Shown);
   AssertClassicFollowsShown('the first root hidden, its rows shown');
+end;
+
+{ #740. A row shown although its parent is not: the line of the children starts at the first of
+  them, wherever that is, and one that joins the hidden row's own siblings only where a row
+  above is on it. Breaks when either half is left as it was: the elbow (a line from the top
+  edge of the row) or the vertical through the rows below a hidden one. }
+procedure TTyGridTreeTest.TestAClassicLineStartsAtTheFirstRowShownOnIt;
+const
+  { region > country > city > shop }
+  LV: array[0..13] of Integer = (0, 1, 2, 3, 3, 2, 3, 1, 2, 3, 0, 1, 2, 3);
+
+  procedure Make(const AHidden: array of Integer);
+  var i: Integer;
+  begin
+    FreeAndNil(FG);
+    MakeTree(LV);
+    TTyColumn(FG.Header.Columns.Items[0]).Width := 200;
+    FG.SetBounds(0, 0, 400, 340);
+    FG.StyleOverride := '--grid-tree-lines: classic; --grid-tree-lines-color: #ff0000';
+    for i := 0 to High(AHidden) do FG.HideRow(AHidden[i]);
+  end;
+
+  { the line at slot ASlot in the top and in the bottom part of shown row APos }
+  procedure Check(const AWhat: string; APos, ASlot: Integer; ATop, ABottom: Boolean);
+  var
+    bmp: TBGRABitmap;
+    band: TRect;
+    x: Integer;
+  begin
+    bmp := FG.Render;
+    try
+      band := CellBand(0, APos);
+      x := band.Left + ASlot * 16 + 8;
+      AssertEquals(Format('%s: row %d, slot %d, its top', [AWhat, APos, ASlot]), ATop,
+        IsRed(bmp, x, band.Top + 1));
+      AssertEquals(Format('%s: row %d, slot %d, its bottom', [AWhat, APos, ASlot]), ABottom,
+        IsRed(bmp, x, band.Bottom - 2));
+    finally
+      bmp.Free;
+    end;
+  end;
+
+begin
+  { the first row, with its children the first shown }
+  Make([0]);
+  AssertEquals('setup', '1,2,3,4,5,6,7,8,9,10,11,12,13', Shown);
+  AssertClassicFollowsShown('the first root hidden');
+  Check('its first child', 0, 1, False, True);
+  Check('its first child, the roots'' line', 0, 0, False, False);
+  Check('its second child', 6, 1, True, False);
+  Check('the next root, the first shown', 9, 0, False, False);
+  { a hidden row between shown ones }
+  Make([7]);
+  AssertEquals('setup', '0,1,2,3,4,5,6,8,9,10,11,12,13', Shown);
+  AssertClassicFollowsShown('a country hidden');
+  Check('its city, the last', 7, 2, False, False);
+  Check('the roots'' line goes on through it', 7, 0, True, True);
+  { its parent is shown: the line of the siblings goes on past the hidden one }
+  Make([1]);
+  AssertEquals('setup', '0,2,3,4,5,6,7,8,9,10,11,12,13', Shown);
+  AssertClassicFollowsShown('the first country hidden');
+  Check('its first city', 1, 2, False, True);
+  Check('its first city: the root''s line goes on to the other country', 1, 1, True, True);
+  { the grandparent hidden, and both }
+  Make([0, 1]);
+  AssertEquals('setup', '2,3,4,5,6,7,8,9,10,11,12,13', Shown);
+  AssertClassicFollowsShown('root and country hidden');
+  Check('the first city', 0, 2, False, True);
+  Check('the first city: no country above it', 0, 1, False, False);
+  Check('the other country is the first shown', 5, 1, False, False);
+  { every root and country }
+  Make([0, 1, 7, 10, 11]);
+  AssertEquals('setup', '2,3,4,5,6,8,9,12,13', Shown);
+  AssertClassicFollowsShown('roots and countries hidden');
+  Check('a city alone under its hidden country', 5, 2, False, False);
+  { a filter that shows the matches alone }
+  Make([]);
+  FG.Cells[3, 1] := 'x';
+  FG.Cells[3, 5] := 'x';
+  FG.Cells[3, 7] := 'x';
+  FG.Cells[3, 8] := 'x';
+  FG.TreeFilterMode := tfmMatchOnly;
+  FG.SetColumnFilter(3, 'x');
+  AssertEquals('setup', '1,5,7,8', Shown);
+  AssertClassicFollowsShown('matches alone');
+  Check('the first country', 0, 1, False, True);
+  Check('the second', 2, 1, True, False);
+end;
+
+{ #740. A parent that is only scrolled out of view is above its children all the same. }
+procedure TTyGridTreeTest.TestAParentOutOfViewStillHasItsLine;
+var
+  bmp: TBGRABitmap;
+  band: TRect;
+begin
+  MakeTree([0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0]);
+  FG.SetBounds(0, 0, 400, 150);
+  FG.StyleOverride := '--grid-tree-lines: classic; --grid-tree-lines-color: #ff0000';
+  FG.ScrollBy(20);
+  AssertTrue('setup: the root is out of view', IsRectEmpty(FG.CellVisibleRect(0, 0)));
+  bmp := FG.Render;
+  try
+    band := FG.CellVisibleRect(0, 1);
+    AssertTrue('setup: its first child is on top', band.Bottom - band.Top > 10);
+    AssertTrue('the line comes from the parent', IsRed(bmp, band.Left + 16 + 8, band.Top + 1));
+    AssertTrue('and the roots'' line', IsRed(bmp, band.Left + 8, band.Top + 1));
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ #740. Guides are not joined to rows: a guide is there for every row under an ancestor, from
+  the first of them on, whether the ancestor shows or not. They stay as they were. }
+procedure TTyGridTreeTest.TestGuidesMarkTheLevelOfARowWithAHiddenParent;
+var
+  bmp: TBGRABitmap;
+  band: TRect;
+begin
+  MakeTree([0, 1, 2, 1, 0]);
+  FG.StyleOverride := '--grid-tree-lines: guides; --grid-tree-lines-color: #ff0000';
+  FG.HideRow(0);
+  bmp := FG.Render;
+  try
+    band := FG.CellVisibleRect(0, 1);
+    AssertTrue('the root''s guide', IsRed(bmp, band.Left + 8, band.Top)
+      and IsRed(bmp, band.Left + 8, band.Bottom - 2));
+    band := FG.CellVisibleRect(0, 2);
+    AssertTrue('and in the next row, with the one of its parent',
+      IsRed(bmp, band.Left + 8, band.Top) and IsRed(bmp, band.Left + 24, band.Top));
+  finally
+    bmp.Free;
+  end;
 end;
 
 { #726. Breaks when the first root in VIEW is taken for the first root shown: scrolled down,
