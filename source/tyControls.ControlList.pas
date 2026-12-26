@@ -2560,7 +2560,12 @@ begin
   else
   begin
     Result := AcquireRow(AIndex, L.IW, L.IH, key);
-    RenderItem(FRows[Result].Bmp.Canvas, AIndex, L.IW, L.IH, AState, AItem, True);
+    try
+      RenderItem(FRows[Result].Bmp.Canvas, AIndex, L.IW, L.IH, AState, AItem, True);
+    except
+      FRows[Result].Index := -1;   { half a picture }
+      raise;
+    end;
   end;
 end;
 
@@ -2938,9 +2943,15 @@ procedure TTyCustomControlList.RenderItem(ACanvas: TCanvas; AIndex, AW, AH: Inte
   const AState: TOwnerDrawState; const AClientRect: TRect; AFillGround: Boolean);
 begin
   try
-    DrawRow(ACanvas, AIndex, AW, AH, AState, AClientRect, AFillGround);
-  finally
-    FTemplate.RowDone;
+    try
+      DrawRow(ACanvas, AIndex, AW, AH, AState, AClientRect, AFillGround);
+    finally
+      FTemplate.RowDone;
+    end;
+  except
+    { A row whose handler raised was not painted: its places are not kept either. }
+    ForgetPlaces(AIndex, AIndex);
+    raise;
   end;
 end;
 

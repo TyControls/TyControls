@@ -372,15 +372,33 @@ type
     procedure TestWritingWhileARowIsPainted;
   end;
 
-  { What the list leaves behind when it is freed. }
+  { What the list does around the application's handlers: an exception in one; and what it leaves
+    behind when it is freed. }
   TControlListHandlersTest = class(TTestCase)
   private
     FForm: TForm;
+    FList: TRowList;
+    FLabel: TTyLabel;
+    FOther: TShape;
+    FRaiseIn: string;       // the event that raises, once, for item 2
+    FHideOdd: Boolean;      // the odd rows hide FOther
+    FFilled: Integer;       // OnBeforeDrawItem for item 2
+    procedure MayRaise(const AEvent: string; AIndex: Integer);
+    procedure Before(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure After(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure ShowMayRaise(Sender: TObject; AIndex: Integer; AControl: TControl;
+      var AVisible: Boolean);
+    { Paints; True: a handler raised. }
+    function PaintRaises: Boolean;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
     procedure TestAFreedListLeavesNoPictures;
+    procedure TestARowThatRaisedIsDrawnAgain;
+    procedure TestARowThatRaisedForAnAnswerIsDrawnAgain;
   end;
 
 implementation
@@ -5345,11 +5363,65 @@ end;
 procedure TControlListHandlersTest.SetUp;
 begin
   FForm := THostForm.CreateNew(nil);
+  FList := TRowList.Create(FForm);
+  FList.Parent := FForm;
+  FList.SetBounds(0, 0, 300, 250);
+  FList.ItemHeight := 40;
+  FList.ItemCount := 6;
+  FLabel := TTyLabel.Create(FForm);
+  FLabel.AutoSize := False;
+  FLabel.SetBounds(0, 0, 100, 30);
+  FList.AddControlToItem(FLabel);
+  FOther := TShape.Create(FForm);
+  FOther.SetBounds(120, 0, 30, 30);
+  FList.AddControlToItem(FOther);
+  FList.OnBeforeDrawItem := @Before;
+  FList.OnAfterDrawItem := @After;
+  FRaiseIn := '';
+  FHideOdd := False;
+  FFilled := 0;
 end;
 
 procedure TControlListHandlersTest.TearDown;
 begin
   FreeAndNil(FForm);
+end;
+
+procedure TControlListHandlersTest.MayRaise(const AEvent: string; AIndex: Integer);
+begin
+  if (AIndex <> 2) or (FRaiseIn <> AEvent) then Exit;
+  FRaiseIn := '';
+  raise EAbort.Create('once');
+end;
+
+procedure TControlListHandlersTest.Before(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  if Index = 2 then Inc(FFilled);
+  if FHideOdd then FOther.Visible := not Odd(Index);
+  MayRaise('before', Index);
+end;
+
+procedure TControlListHandlersTest.After(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+begin
+  MayRaise('after', Index);
+end;
+
+procedure TControlListHandlersTest.ShowMayRaise(Sender: TObject; AIndex: Integer;
+  AControl: TControl; var AVisible: Boolean);
+begin
+  if AControl = FOther then MayRaise('show', AIndex);
+end;
+
+function TControlListHandlersTest.PaintRaises: Boolean;
+begin
+  Result := False;
+  try
+    PaintOnce(FList);
+  except
+    on EAbort do Result := True;
+  end;
 end;
 
 { #728. A picture is a TBitmap with its canvas and its pixels: counted here by the memory that
@@ -5397,6 +5469,60 @@ begin
   AssertTrue(Format('%d lists of %d rows leave %d GDI objects', [CLists, CRows, gdi]),
     gdi < CLists);
   {$ENDIF}
+end;
+
+{ #732: whatever handler it was, and whether or not the rows are laid out alike. }
+procedure TControlListHandlersTest.TestARowThatRaisedIsDrawnAgain;
+const
+  CEvents: array[0..2] of string = ('before', 'show', 'after');
+var
+  e: string;
+  differ: Boolean;
+  was: Integer;
+begin
+  FList.OnShowControl := @ShowMayRaise;
+  for differ := False to True do
+    for e in CEvents do
+    begin
+      FHideOdd := differ;
+      FList.Invalidate;
+      FRaiseIn := e;
+      AssertTrue(e + ': it raised', PaintRaises);
+      was := FFilled;
+      AssertFalse(e + ': it raises once', PaintRaises);
+      AssertEquals(e + ': the row is drawn again', was + 1, FFilled);
+      AssertFalse(PaintRaises);
+      AssertEquals(e + ': and kept now', was + 1, FFilled);
+    end;
+end;
+
+{ #732, the other road: a row that is painted because something asked where its controls are. }
+procedure TControlListHandlersTest.TestARowThatRaisedForAnAnswerIsDrawnAgain;
+var
+  cached, raised: Boolean;
+  was: Integer;
+begin
+  FHideOdd := True;
+  for cached := True downto False do
+  begin
+    FList.RowCache := cached;
+    FList.Invalidate;
+    AssertFalse('the rows differ', PaintRaises);
+    FList.UpdateItem(2);
+    FRaiseIn := 'after';
+    raised := False;
+    try
+      FList.IsControlVisible(2, FOther);
+    except
+      on EAbort do raised := True;
+    end;
+    AssertTrue('the answer raised', raised);
+    was := FFilled;
+    AssertTrue('shown in row 2', FList.IsControlVisible(2, FOther));
+    AssertEquals('it was painted again for the answer', was + 1, FFilled);
+    AssertTrue('and again', FList.IsControlVisible(2, FOther));
+    AssertEquals('but once', was + 1, FFilled);
+  end;
 end;
 
 initialization
