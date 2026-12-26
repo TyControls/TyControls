@@ -162,8 +162,9 @@ type
     never appears and its controls never paint themselves. The list still lays its controls out
     (Relayout): an Align or an Anchor follows the item's width, an auto-sized TTyLabel follows
     the caption the application gives it. Its background, as the controls on it ask for it, is
-    the background of the row being painted. }
-  TTyControlListTemplate = class(TWinControl, ITyBackgroundHost)
+    the background of the row being painted; their controller is the one the list is drawn
+    with. }
+  TTyControlListTemplate = class(TWinControl, ITyBackgroundHost, ITyControllerHost)
   private type
     { What the list knows of one control of the item. }
     TSlot = record
@@ -222,6 +223,10 @@ type
     function ChildClassAllowed(ChildClass: TClass): Boolean; override;
     { ITyBackgroundHost: the ground of the row being painted, laid over this item. }
     function OwnBackground(out AFill: TTyFill): Boolean;
+    { ITyControllerHost. The template has no parent, so the search for a controller would end
+      here: it goes on from the list. }
+    function LocalController: TTyCustomStyleController;
+    procedure ParentControllerChanged;
   public
     constructor CreateFor(AList: TTyCustomControlList);
     destructor Destroy; override;
@@ -450,6 +455,7 @@ type
     procedure Resize; override;
     procedure Paint; override;
     procedure PointerStateChanged; override;
+    procedure UpdateChildControllers; override;
     procedure DoEnter; override;
     procedure DoExit; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -896,6 +902,8 @@ end;
 
 destructor TTyControlListTemplate.Destroy;
 begin
+  { LCL detaches the controls without telling them. }
+  TyUpdateChildControllers(Self);
   inherited Destroy;
   FreeAndNil(FOrder);
 end;
@@ -1481,6 +1489,16 @@ function TTyControlListTemplate.OwnBackground(out AFill: TTyFill): Boolean;
 begin
   AFill := FGround;
   Result := FHasGround;
+end;
+
+function TTyControlListTemplate.LocalController: TTyCustomStyleController;
+begin
+  if FList <> nil then Result := FList.ActiveController else Result := nil;
+end;
+
+procedure TTyControlListTemplate.ParentControllerChanged;
+begin
+  TyUpdateChildControllers(Self);
 end;
 
 { TTyCustomControlList }
@@ -2504,6 +2522,12 @@ procedure TTyCustomControlList.PointerStateChanged;
 begin
   { Hover on the list changes its frame, not its rows. }
   RepaintKeep;
+end;
+
+procedure TTyCustomControlList.UpdateChildControllers;
+begin
+  inherited UpdateChildControllers;
+  if FTemplate <> nil then FTemplate.ParentControllerChanged;
 end;
 
 procedure TTyCustomControlList.DoEnter;

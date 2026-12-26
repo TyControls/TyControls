@@ -14,7 +14,8 @@ uses
   Classes, SysUtils, Types, Math, Graphics, Controls, ExtCtrls, StdCtrls, LCLType, LCLIntf,
   LMessages, Forms, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.TyLabel,
-  tyControls.Button, tyControls.ScrollBar, tyControls.Image, tyControls.ControlList;
+  tyControls.Button, tyControls.ScrollBar, tyControls.Image, tyControls.Panel,
+  tyControls.ControlList;
 
 type
   TCLProbe = class(TTyControlList)
@@ -420,6 +421,35 @@ type
     procedure TestAQuestionInsideAHandlerPaintsTheRowRight;
     procedure TestARepaintInsideAHandlerDrawsTheRowsRight;
     procedure TestOnResizeFindsTheNewLayout;
+  end;
+
+  { #729: the controls in the item are drawn with the list's controller, as the children of any
+    themed container are. FA makes a button green, FB makes it red. }
+  TControlListControllerTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FA, FB: TTyStyleController;
+    FList: TTyControlList;
+    FButton: TTyControlListButton;
+    FLabel: TTyLabel;
+    { The colour of the button in the second row, as the list paints it now: 'green', 'red' or
+      'other'. }
+    function Painted: string;
+    procedure CheckBoth(const AWhat: string; AController: TTyStyleController;
+      const AColor: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheItemFollowsTheList;
+    procedure TestTheItemFollowsTheListsContainer;
+    procedure TestTheItemFollowsThroughAPlainPanel;
+    procedure TestAFreedControllerIsLeft;
+    procedure TestAControlMayHaveItsOwnController;
+    procedure TestAThemeChangeReachesTheItem;
+    procedure TestInTheDesigner;
+    procedure TestReadFromAForm;
+    procedure TestTheControlsOutliveTheList;
   end;
 
 implementation
@@ -5830,11 +5860,248 @@ begin
   Sized('OnChangeBounds, which comes after it', 320, 250);
 end;
 
+{ TControlListControllerTest }
+
+type
+  TLabelAccess = class(TTyLabel);
+
+const
+  CGreenTheme = 'TyButton { background: #00FF00; color: #00FF00; border-width: 0; }';
+  CRedTheme = 'TyButton { background: #FF0000; color: #FF0000; border-width: 0; }';
+
+procedure TControlListControllerTest.SetUp;
+begin
+  FForm := THostForm.CreateNew(nil);
+  FA := TTyStyleController.Create(nil);
+  FB := TTyStyleController.Create(nil);
+  FA.LoadThemeCss(CGreenTheme);
+  FB.LoadThemeCss(CRedTheme);
+  FList := TTyControlList.Create(FForm);
+  FList.Parent := FForm;
+  FList.SetBounds(0, 0, 200, 150);
+  FList.ItemHeight := 40;
+  FList.ItemCount := 3;
+  FButton := TTyControlListButton.Create(FForm);
+  FButton.SetBounds(10, 5, 60, 30);
+  FList.AddControlToItem(FButton);
+  FLabel := TTyLabel.Create(FForm);
+  FLabel.Left := 100;
+  FLabel.Caption := 'text';
+  FList.AddControlToItem(FLabel);
+end;
+
+procedure TControlListControllerTest.TearDown;
+begin
+  FreeAndNil(FForm);
+  FreeAndNil(FA);
+  FreeAndNil(FB);
+end;
+
+function TControlListControllerTest.Painted: string;
+var
+  b: TBitmap;
+  r: TRect;
+  c: TColor;
+begin
+  b := TBitmap.Create;
+  try
+    b.PixelFormat := pf24bit;
+    b.SetSize(FList.Width, FList.Height);
+    FList.RenderTo(b.Canvas);
+    r := FList.ItemRect(1);
+    c := ColorToRGB(b.Canvas.Pixels[r.Left + 40, r.Top + 20]);
+  finally
+    b.Free;
+  end;
+  Result := 'other';
+  if SameRGB(c, clLime) then Result := 'green';
+  if SameRGB(c, clRed) then Result := 'red';
+end;
+
+procedure TControlListControllerTest.CheckBoth(const AWhat: string;
+  AController: TTyStyleController; const AColor: string);
+begin
+  AssertEquals(AWhat + ': the button in a row', AColor, Painted);
+  AssertSame(AWhat + ': the label', AController, TLabelAccess(FLabel).ActiveController);
+end;
+
+procedure TControlListControllerTest.TestTheItemFollowsTheList;
+begin
+  AssertEquals('setup: the global theme is neither', 'other', Painted);
+  FList.Controller := FA;
+  CheckBoth('set', FA, 'green');
+  AssertNull('the property stays unset', FLabel.Controller);
+  AssertNull('the property stays unset', FButton.Controller);
+  FList.Controller := FB;
+  CheckBoth('another one', FB, 'red');
+  FList.Controller := nil;
+  AssertEquals('taken away', 'other', Painted);
+  AssertSame('taken away: the global one', TyDefaultController,
+    TLabelAccess(FLabel).ActiveController);
+  FList.Controller := FA;
+  FLabel := TTyLabel.Create(FForm);
+  FList.AddControlToItem(FLabel);
+  AssertSame('a control that comes later', FA, TLabelAccess(FLabel).ActiveController);
+  FLabel.Parent := FForm;
+  AssertSame('and leaves again', TyDefaultController, TLabelAccess(FLabel).ActiveController);
+end;
+
+procedure TControlListControllerTest.TestTheItemFollowsTheListsContainer;
+var
+  host: TTyPanel;
+begin
+  host := TTyPanel.Create(FForm);
+  host.Parent := FForm;
+  host.SetBounds(0, 0, 300, 200);
+  host.Controller := FA;
+  FList.Parent := host;
+  CheckBoth('on a panel', FA, 'green');
+  host.Controller := FB;
+  CheckBoth('the panel changes', FB, 'red');
+  FList.Controller := FA;
+  CheckBoth('its own goes first', FA, 'green');
+  FList.Controller := nil;
+  CheckBoth('the panel''s again', FB, 'red');
+  FList.Parent := FForm;
+  AssertEquals('off the panel', 'other', Painted);
+  AssertSame('off the panel: the global one', TyDefaultController,
+    TLabelAccess(FLabel).ActiveController);
+end;
+
+{ Moving a plain LCL container between two themed ones tells no themed control. }
+procedure TControlListControllerTest.TestTheItemFollowsThroughAPlainPanel;
+var
+  first, second: TTyPanel;
+  outer, plain: TPanel;
+begin
+  first := TTyPanel.Create(FForm);
+  first.Parent := FForm;
+  first.Controller := FA;
+  second := TTyPanel.Create(FForm);
+  second.Parent := FForm;
+  second.Controller := FB;
+  outer := TPanel.Create(FForm);
+  outer.Parent := first;
+  plain := TPanel.Create(FForm);
+  plain.Parent := outer;
+  FList.Parent := plain;
+  CheckBoth('under the first', FA, 'green');
+  outer.Parent := second;
+  CheckBoth('under the second', FB, 'red');
+end;
+
+procedure TControlListControllerTest.TestAFreedControllerIsLeft;
+var
+  host: TTyPanel;
+begin
+  host := TTyPanel.Create(FForm);
+  host.Parent := FForm;
+  host.SetBounds(0, 0, 300, 200);
+  host.Controller := FB;
+  FList.Parent := host;
+  FList.Controller := FA;
+  CheckBoth('setup', FA, 'green');
+  FreeAndNil(FA);
+  CheckBoth('the list''s is freed', FB, 'red');
+  FreeAndNil(FB);
+  AssertEquals('the panel''s is freed', 'other', Painted);
+  AssertSame('the global one', TyDefaultController, TLabelAccess(FLabel).ActiveController);
+end;
+
+procedure TControlListControllerTest.TestAControlMayHaveItsOwnController;
+begin
+  FButton.Controller := FB;
+  FList.Controller := FA;
+  AssertEquals('it keeps it', 'red', Painted);
+  AssertSame('the others follow the list', FA, TLabelAccess(FLabel).ActiveController);
+  FButton.Controller := nil;
+  FList.Invalidate;
+  CheckBoth('and without one', FA, 'green');
+end;
+
+procedure TControlListControllerTest.TestAThemeChangeReachesTheItem;
+var
+  was: Integer;
+begin
+  FList.Controller := FA;
+  CheckBoth('setup', FA, 'green');
+  was := FLabel.Height;
+  FA.LoadThemeCss(CRedTheme + ' TyLabel { font-size: 40px; }');
+  CheckBoth('another theme', FA, 'red');
+  AssertTrue(Format('the label has the size its text needs now: %d, was %d',
+    [FLabel.Height, was]), FLabel.Height > was + 10);
+end;
+
+procedure TControlListControllerTest.TestInTheDesigner;
+var
+  F: THostForm;
+  l: TTyControlList;
+  c: TTyLabel;
+begin
+  F := THostForm.CreateNew(nil);
+  try
+    TComponentAccess(F).SetDesigning(True, True);
+    l := TTyControlList.Create(F);
+    l.Parent := F;
+    c := TTyLabel.Create(F);
+    c.Parent := l;
+    AssertTrue('setup: designing', csDesigning in c.ComponentState);
+    l.Controller := FA;
+    AssertSame('follows', FA, TLabelAccess(c).ActiveController);
+    l.Controller := FB;
+    AssertSame('and changes', FB, TLabelAccess(c).ActiveController);
+  finally
+    F.Free;
+  end;
+end;
+
+{ The list's Controller is set when the whole form was read, after the controls of the item. }
+procedure TControlListControllerTest.TestReadFromAForm;
+var
+  F: THostForm;
+  txt: TStringStream;
+  bin: TMemoryStream;
+begin
+  F := THostForm.CreateNew(nil);
+  txt := TStringStream.Create(
+    'object HostForm1: THostForm'#10'  Width = 400'#10'  Height = 300'#10 +
+    '  object CL: TTyControlList'#10'    Width = 300'#10'    Height = 200'#10 +
+    '    Controller = Dark'#10'    ItemCount = 3'#10'    ItemHeight = 40'#10 +
+    '    object Lbl: TTyLabel'#10'      Left = 10'#10'    end'#10 +
+    '  end'#10 +
+    '  object Dark: TTyStyleController'#10'  end'#10'end'#10);
+  bin := TMemoryStream.Create;
+  try
+    ObjectTextToBinary(txt, bin);
+    bin.Position := 0;
+    bin.ReadComponent(F);
+    AssertNotNull('setup: the list has it', F.CL.Controller);
+    AssertSame(F.CL.Controller, TLabelAccess(F.FindComponent('Lbl') as TTyLabel).ActiveController);
+  finally
+    bin.Free;
+    txt.Free;
+    F.Free;
+  end;
+end;
+
+procedure TControlListControllerTest.TestTheControlsOutliveTheList;
+begin
+  FList.Controller := FA;
+  CheckBoth('setup', FA, 'green');
+  FreeAndNil(FList);
+  AssertNull('setup: the label is on nothing', FLabel.Parent);
+  AssertSame('the global one', TyDefaultController, TLabelAccess(FLabel).ActiveController);
+  FreeAndNil(FA);
+  AssertSame('still', TyDefaultController, TLabelAccess(FLabel).ActiveController);
+end;
+
 initialization
-  RegisterClasses([TTyControlList, TTyControlListButton, TTyLabel, TShape]);
+  RegisterClasses([TTyControlList, TTyControlListButton, TTyLabel, TShape,
+    TTyStyleController]);
   RegisterTest(TControlListTest);
   RegisterTest(TControlListAnchorTest);
   RegisterTest(TControlListRowLayoutTest);
   RegisterTest(TControlListRowsApartTest);
   RegisterTest(TControlListHandlersTest);
+  RegisterTest(TControlListControllerTest);
 end.

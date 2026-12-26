@@ -700,6 +700,10 @@ type
     { #146: after the children have the new font too (TWinControl tells them last). }
     procedure FontChanged(Sender: TObject); override;
     procedure UpdateController;
+    { This control is drawn with another controller now: tells the controls that take theirs from
+      it, which are the ones on it. One that keeps some elsewhere, where the search up their
+      parents does not find it, tells those as well (#729). }
+    procedure UpdateChildControllers; virtual;
     procedure SetController(AValue: TTyCustomStyleController); virtual;
     function _AddRef: Integer; {$IFDEF WINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
     function _Release: Integer; {$IFDEF WINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
@@ -4559,8 +4563,13 @@ begin
   {$IFDEF LCLGTK3}
   FEraseThemeVer := not FStyleSource.Model.ThemeVersion;
   {$ENDIF}
-  TyUpdateChildControllers(Self);
+  UpdateChildControllers;
   Invalidate;
+end;
+
+procedure TTyCustomControl.UpdateChildControllers;
+begin
+  TyUpdateChildControllers(Self);
 end;
 
 procedure TTyCustomControl.Notification(AComponent: TComponent; Operation: TOperation);
