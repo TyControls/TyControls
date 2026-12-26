@@ -44,6 +44,9 @@ type
     procedure TestElevateDirection;
     procedure TestOnInk;
     procedure TestElevateOnViaEvalColor;
+    { #754: a token that is not there is told from a value that is wrong, by whatever road the
+      value names it. }
+    procedure TestAnUndefinedVariableHasAClassOfItsOwn;
   end;
 implementation
 
@@ -302,6 +305,51 @@ var
 begin
   for i := 0 to High(CASES) do
     AssertEquals('<' + CASES[i, 0] + '>', CASES[i, 1], TyCssFontName(CASES[i, 0]));
+end;
+
+procedure TTestCssValuesPhase0.TestAnUndefinedVariableHasAClassOfItsOwn;
+var
+  vars: TTyCssVarList;
+  road: Integer;
+  expr: string;
+
+  { The name that was missing, or the class of another exception. }
+  function Missing: string;
+  begin
+    Result := 'nothing';
+    try
+      case road of
+        0: TyEvalColor(expr, vars);
+        1: TyEvalLength(expr, vars);
+        2: TyEvalFloat(expr, vars);
+        3: TyExpandVars('2px ' + expr, vars);
+      end;
+    except
+      on e: ETyCssUndefinedVariable do Result := e.VarName;
+      on e: Exception do Result := e.ClassName;
+    end;
+  end;
+
+begin
+  vars := TTyCssVarList.Create;
+  try
+    vars.Values['there'] := 'var(--gone)';
+    vars.Values['wrong'] := '#12';
+    for road := 0 to 3 do
+    begin
+      for expr in TStringArray.Create('var(--gone)', '--gone') do
+        if (road < 3) or (expr[1] = 'v') then       // a list expands var() only
+          AssertEquals(IntToStr(road) + ' ' + expr, 'gone', Missing);
+    end;
+    road := 0;
+    for expr in TStringArray.Create('var(--there)', '--there', 'darken(--gone, 4%)',
+      'mix(#000000, var(--there), 50%)') do
+      AssertEquals(expr, 'gone', Missing);
+    expr := 'var(--wrong)';
+    AssertTrue('a value that is wrong: ' + Missing, (Missing <> 'gone') and (Missing <> 'nothing'));
+  finally
+    vars.Free;
+  end;
 end;
 
 initialization

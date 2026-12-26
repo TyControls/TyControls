@@ -31,6 +31,12 @@ type
     HasState: Boolean;
     State: TTyState;
     Decls: array of TTyCssDeclaration;
+    { #754: it came with an additive load -- a StyleOverride, a patch in code -- and not with the
+      theme. In a mode that lacks a token such a declaration names, it does not count and the
+      theme's own look stands, as with a control's own StyleOverride (ResolveOverride): the mode
+      changes long after the load that could have reported it, and an exception would come up in
+      the paint. }
+    Patch: Boolean;
   end;
 
   { ===== a6256 / DPI-storm fix: one boxed resolve result, so the cascade below can be
@@ -127,8 +133,14 @@ type
     procedure SnapshotBaseModeVars;
     function BaseModeVarsFor(const AMode: string): TTyCssVarList;
     function ModeVarsFor(const AMode: string): TTyCssVarList;
+    { The theme's vars in AMode, without the runtime overrides: the base's, the user layer's,
+      each with its @mode block. AVars and AModes (nil for none) go on top, a load that is not
+      committed yet: its :root vars and its @mode blocks. }
+    procedure MergeThemeVars(ADest: TTyCssVarList; const AMode: string; AVars: TTyCssVarList;
+      AModes: TStringList);
     procedure RebuildMergedVars;
     procedure ValidateRules(ARules: TFPList; AVars: TStrings);
+    procedure ValidatePatch(ARules: TFPList; AVars: TTyCssVarList; AModes: TStringList);
     procedure LoadInto(ARules: TFPList; AVars: TStrings; const ASource: string;
       AReplace: Boolean = True);
     procedure ExpandSheet(ASheet: TTyCssStylesheet; ATmpRules: TFPList;
@@ -1307,16 +1319,26 @@ begin
   FRawVarCache.AddObject(key, TObject(PtrInt(FTokenTexts.Add(Result))));
 end;
 
-procedure TTyStyleModel.RebuildMergedVars;
-{ Merge the token layers ONCE per load/mode-switch: base derives first, the user :root
-  overrides same-named vars, then the ACTIVE @mode block's vars overlay on top (so a
-  dual-mode theme's per-mode :root wins, P3/D7). ResolveStyle evaluates every rule
-  against this set, so overriding a SEED re-derives the whole family (var-on-var resolves
-  through TyEvalColor at resolve time). An unset/unknown FMode contributes nothing. }
-var i: Integer; mv, bmv: TTyCssVarList;
+procedure TTyStyleModel.MergeThemeVars(ADest: TTyCssVarList; const AMode: string;
+  AVars: TTyCssVarList; AModes: TStringList);
+{ base derives first, the user :root overrides same-named vars, then AMode's @mode vars overlay
+  on top (so a dual-mode theme's per-mode :root wins, P3/D7). An unset/unknown mode contributes
+  nothing. }
+
+  procedure Overlay(AFrom: TTyCssVarList);
+  var
+    i: Integer;
+  begin
+    if AFrom = nil then Exit;
+    for i := 0 to AFrom.Count - 1 do
+      ADest.Values[AFrom.Names[i]] := AFrom.ValueFromIndex[i];
+  end;
+
+var
+  i: Integer;
 begin
-  FMergedVars.Clear;
-  FMergedVars.Assign(FBaseVars);
+  ADest.Clear;
+  ADest.Assign(FBaseVars);
   { Base @mode UNDER the user layer (only when the USER theme itself is dual-mode). A skin's
     @mode blocks otherwise carry ONLY the tokens it overrides, so per-mode base tokens it omits
     (notably --on-surface) would fall back to the mode-less default and render dark ink on a dark
@@ -1324,23 +1346,29 @@ begin
     (menu/tree/tabset/…), while the user :root + user @mode below still WIN for anything the skin
     sets (its accent, radius, surfaces), so identity is preserved. A single-mode theme (no @mode)
     keeps its one look — the guard skips this layer. }
-  if FModeVars.Count > 0 then
+  if (FModeVars.Count > 0) or ((AModes <> nil) and (AModes.Count > 0)) then
+    Overlay(BaseModeVarsFor(AMode));
+  Overlay(FVars);
+  Overlay(AVars);
+  Overlay(ModeVarsFor(AMode));
+  if AModes <> nil then
   begin
-    bmv := BaseModeVarsFor(FMode);
-    if bmv <> nil then
-      for i := 0 to bmv.Count - 1 do
-        FMergedVars.Values[bmv.Names[i]] := bmv.ValueFromIndex[i];
+    i := AModes.IndexOf(AMode);
+    if i >= 0 then Overlay(TTyCssVarList(AModes.Objects[i]));
   end;
-  for i := 0 to FVars.Count - 1 do
-    FMergedVars.Values[FVars.Names[i]] := FVars.ValueFromIndex[i];
-  mv := ModeVarsFor(FMode);
-  if mv <> nil then
-    for i := 0 to mv.Count - 1 do
-      FMergedVars.Values[mv.Names[i]] := mv.ValueFromIndex[i];
   { P4 (A5 / D8) dynamic OS tokens. AFTER the merge, swap any 'system-accent' /
     'system-mode' sentinel VALUE for the live OS state, so '--accent: system-accent;'
     resolves to the OS accent and ResolveStyle sees a concrete hex/mode. }
-  ApplySystemTokens(FMergedVars);
+  ApplySystemTokens(ADest);
+end;
+
+procedure TTyStyleModel.RebuildMergedVars;
+{ Merge the token layers ONCE per load/mode-switch. ResolveStyle evaluates every rule
+  against this set, so overriding a SEED re-derives the whole family (var-on-var resolves
+  through TyEvalColor at resolve time). }
+var i: Integer;
+begin
+  MergeThemeVars(FMergedVars, FMode, nil, nil);
   { v3/A runtime overrides — the TOP layer. Applied AFTER the @mode overlay AND after
     ApplySystemTokens, so a user-picked --accent beats both the theme's per-mode accent
     and the live OS accent, and survives a light/dark flip (the override outranks @mode). }
@@ -1361,6 +1389,92 @@ begin
     dummy := EmptyStyleSet;
     for di := 0 to High(e.Decls) do
       TyApplyDeclaration(dummy, e.Decls[di].Prop, e.Decls[di].RawValue, AVars);
+  end;
+end;
+
+{ TyApplyDeclaration for a declaration of a patch: False when it names a token that is not in
+  AVars, and AStyle is then as it was, also where a shorthand had got half way. }
+function TryDeclaration(var AStyle: TTyStyleSet; const ADecl: TTyCssDeclaration;
+  AVars: TStrings): Boolean;
+var
+  before: TTyStyleSet;
+begin
+  before := AStyle;
+  try
+    TyApplyDeclaration(AStyle, ADecl.Prop, ADecl.RawValue, AVars);
+    Result := True;
+  except
+    on ETyCssUndefinedVariable do
+    begin
+      AStyle := before;
+      Result := False;
+    end;
+  end;
+end;
+
+procedure TTyStyleModel.ValidatePatch(ARules: TFPList; AVars: TTyCssVarList; AModes: TStringList);
+{ #754. ValidateRules for an additive load, with its :root vars and @mode blocks, not committed
+  yet. Its rules stand on the theme that is there, and that theme's tokens may have their values
+  in its @mode blocks only. In a mode a declaration may lack a token that another mode has (Patch
+  says what becomes of it there), as long as it evaluates in one of them. Anything else that is
+  wrong in any mode raises, as in ValidateRules. }
+var
+  modes: TStringList;     // Objects[i]: owned, the vars in that mode
+  dummy: TTyStyleSet;
+  e: TTyStyleRuleEntry;
+  i, di, mi: Integer;
+  good: Boolean;
+  vars: TTyCssVarList;
+
+  { Never the one that has just missed it. }
+  function SomeModeHas(const AName: string): Boolean;
+  var
+    k: Integer;
+  begin
+    for k := 0 to modes.Count - 1 do
+      if TStrings(modes.Objects[k]).IndexOfName(AName) >= 0 then Exit(True);
+    Result := False;
+  end;
+
+begin
+  if ARules.Count = 0 then Exit;
+  modes := TStringList.Create;
+  try
+    modes.OwnsObjects := True;
+    for i := 0 to FModeVars.Count - 1 do modes.Add(FModeVars[i]);
+    for i := 0 to AModes.Count - 1 do
+      if modes.IndexOf(AModes[i]) < 0 then modes.Add(AModes[i]);
+    if modes.Count = 0 then modes.Add('');
+    for mi := 0 to modes.Count - 1 do
+    begin
+      vars := TTyCssVarList.Create;
+      modes.Objects[mi] := vars;
+      MergeThemeVars(vars, modes[mi], AVars, AModes);
+    end;
+    for i := 0 to ARules.Count - 1 do
+    begin
+      e := TTyStyleRuleEntry(ARules[i]);
+      dummy := EmptyStyleSet;
+      for di := 0 to High(e.Decls) do
+      begin
+        good := False;
+        for mi := 0 to modes.Count - 1 do
+          try
+            TyApplyDeclaration(dummy, e.Decls[di].Prop, e.Decls[di].RawValue,
+              TStrings(modes.Objects[mi]));
+            good := True;
+          except
+            on m: ETyCssUndefinedVariable do
+              if not SomeModeHas(m.VarName) then raise;
+          end;
+        if not good then
+          TyApplyDeclaration(dummy, e.Decls[di].Prop, e.Decls[di].RawValue,
+            TStrings(modes.Objects[0]));
+      end;
+      e.Patch := True;
+    end;
+  finally
+    modes.Free;
   end;
 end;
 
@@ -1405,7 +1519,10 @@ procedure TTyStyleModel.ApplyEntry(var AResult: TTyStyleSet; AEntry: TTyStyleRul
 var di: Integer;
 begin
   for di := 0 to High(AEntry.Decls) do
-    TyApplyDeclaration(AResult, AEntry.Decls[di].Prop, AEntry.Decls[di].RawValue, FMergedVars);
+    if AEntry.Patch then
+      TryDeclaration(AResult, AEntry.Decls[di], FMergedVars)
+    else
+      TyApplyDeclaration(AResult, AEntry.Decls[di].Prop, AEntry.Decls[di].RawValue, FMergedVars);
 end;
 
 function TTyStyleModel.UserHasTypeKey(const ATypeKey: string): Boolean;
@@ -1638,22 +1755,25 @@ begin
     // SHARED body may reference vars defined ONLY inside @mode blocks (e.g. a per-mode
     // transparent-fill); union EVERY loaded mode's vars into the validation set so such
     // mode-conditional vars resolve here (a var defined in at least one mode is valid).
-    tmpMerged.Assign(FBaseVars);
-    if not AReplace then   // additive: the new rules also see the EXISTING user vars
-      for ri := 0 to AVars.Count - 1 do
-        tmpMerged.Values[AVars.Names[ri]] := AVars.ValueFromIndex[ri];
-    for ri := 0 to tmpVars.Count - 1 do
-      tmpMerged.Values[tmpVars.Names[ri]] := tmpVars.ValueFromIndex[ri];
-    for mi := 0 to tmpModes.Count - 1 do
+    // An additive load stands on the theme that is there: see ValidatePatch.
+    if not AReplace then
+      ValidatePatch(tmpRules, tmpVars, tmpModes)
+    else
     begin
-      mv := TTyCssVarList(tmpModes.Objects[mi]);
-      for vi := 0 to mv.Count - 1 do
-        tmpMerged.Values[mv.Names[vi]] := mv.ValueFromIndex[vi];
+      tmpMerged.Assign(FBaseVars);
+      for ri := 0 to tmpVars.Count - 1 do
+        tmpMerged.Values[tmpVars.Names[ri]] := tmpVars.ValueFromIndex[ri];
+      for mi := 0 to tmpModes.Count - 1 do
+      begin
+        mv := TTyCssVarList(tmpModes.Objects[mi]);
+        for vi := 0 to mv.Count - 1 do
+          tmpMerged.Values[mv.Names[vi]] := mv.ValueFromIndex[vi];
+      end;
+      // P4: resolve 'system-accent'/'system-mode' sentinels so a theme seeded with them
+      // validates against a concrete OS colour/mode (not the unparseable literal token).
+      ApplySystemTokens(tmpMerged);
+      ValidateRules(tmpRules, tmpMerged);
     end;
-    // P4: resolve 'system-accent'/'system-mode' sentinels so a theme seeded with them
-    // validates against a concrete OS colour/mode (not the unparseable literal token).
-    ApplySystemTokens(tmpMerged);
-    ValidateRules(tmpRules, tmpMerged);
     // Commit. Replace clears first; additive appends rules + merges vars (new wins) so
     // the appended entries sort LAST (importer/override wins via ApplyAllMatching order).
     // An additive load first brings in the base rules for a key it would take over (#106).
@@ -1721,6 +1841,7 @@ function TTyStyleModel.MaxGlassBlur: Integer;
   var
     i, di, gb: Integer;
     e: TTyStyleRuleEntry;
+    s: TTyStyleSet;
   begin
     Result := 0;
     for i := 0 to ARules.Count - 1 do
@@ -1733,6 +1854,8 @@ function TTyStyleModel.MaxGlassBlur: Integer;
       for di := 0 to High(e.Decls) do
         if LowerCase(Trim(e.Decls[di].Prop)) = 'glass-blur' then
         begin
+          s := EmptyStyleSet;
+          if e.Patch and not TryDeclaration(s, e.Decls[di], FMergedVars) then Continue;
           gb := TyEvalLength(e.Decls[di].RawValue, FMergedVars);
           if gb > Result then Result := gb;
         end;

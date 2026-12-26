@@ -37,6 +37,14 @@ type
     function IndexOfName(const Name: string): Integer; override;
   end;
 
+  { A value names a token the variables do not have. A class of its own (#754): to whoever knows
+    of a place that defines the token, that is another thing than a value that is wrong. }
+  ETyCssUndefinedVariable = class(Exception)
+  public
+    VarName: string;     // without the leading --
+    constructor CreateFor(const AName: string);
+  end;
+
 { The font's name in the value of a 'font-family' or of a token that names a font: without the
   quotes it may be written in, as CSS has it. }
 function TyCssFontName(const AValue: string): string;
@@ -426,6 +434,25 @@ end;
 
 // --- expression evaluation -------------------------------------------------
 
+constructor ETyCssUndefinedVariable.CreateFor(const AName: string);
+begin
+  CreateFmt(rsCssUndefinedVariable, [AName]);
+  VarName := AName;
+end;
+
+// The raw value of the variable AKey (without the leading --). One pass over Vars: IndexOfName is
+// a linear scan, and Values[] would make a second one.
+function VarValue(const AKey: string; Vars: TStrings): string;
+var
+  k: Integer;
+begin
+  k := -1;
+  if Vars <> nil then k := Vars.IndexOfName(AKey);
+  if k < 0 then
+    raise ETyCssUndefinedVariable.CreateFor(AKey);
+  Result := Vars.ValueFromIndex[k];
+end;
+
 // Resolve var(--name) -> the raw string from Vars (name without leading --).
 // Vars holds entries 'name=value'; var(--accent) looks up 'accent'.
 function ResolveVarRef(const Expr: string; Vars: TStrings): string;
@@ -439,9 +466,7 @@ begin
     key := inner;
   if Vars = nil then
     raise Exception.CreateFmt('var(%s) but no vars provided', [inner]);
-  if Vars.IndexOfName(key) < 0 then
-    raise Exception.CreateFmt(rsCssUndefinedVariable, [key]);
-  Result := Vars.Values[key];
+  Result := VarValue(key, Vars);
 end;
 
 // Split the comma-separated argument list of a function call, honoring nested parens.
@@ -555,7 +580,7 @@ begin
   end;
   // bare '--name' leaf: look up in Vars and recurse
   if (Length(E) >= 2) and (E[1] = '-') and (E[2] = '-') then
-    Exit(TyEvalColor(Vars.Values[Copy(E, 3, MaxInt)], Vars));
+    Exit(TyEvalColor(VarValue(Copy(E, 3, MaxInt), Vars), Vars));
   raise Exception.CreateFmt(rsCssCannotEvaluateColor, [Expr]);
 end;
 
@@ -649,7 +674,7 @@ begin
     E := Trim(ResolveVarRef(E, Vars));
   // bare '--name' leaf: look up in Vars and recurse
   if (Length(E) >= 2) and (E[1] = '-') and (E[2] = '-') then
-    Exit(TyEvalLength(Vars.Values[Copy(E, 3, MaxInt)], Vars));
+    Exit(TyEvalLength(VarValue(Copy(E, 3, MaxInt), Vars), Vars));
   if (Length(E) >= 2) and (LowerCase(Copy(E, Length(E) - 1, 2)) = 'px') then
     E := Trim(Copy(E, 1, Length(E) - 2));
   Result := Round(ParsePctOrNum(E));
@@ -664,7 +689,7 @@ begin
     E := Trim(ResolveVarRef(E, Vars));
   // bare '--name' leaf: look up in Vars and recurse
   if (Length(E) >= 2) and (E[1] = '-') and (E[2] = '-') then
-    Exit(TyEvalFloat(Vars.Values[Copy(E, 3, MaxInt)], Vars));
+    Exit(TyEvalFloat(VarValue(Copy(E, 3, MaxInt), Vars), Vars));
   Result := ParsePctOrNum(E);
 end;
 

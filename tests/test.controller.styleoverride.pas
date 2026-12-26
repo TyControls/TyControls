@@ -11,7 +11,7 @@ unit test.controller.styleoverride;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry;
+  Classes, SysUtils, fpcunit, testregistry, tyControls.Controller;
 
 type
   TControllerStyleOverrideTest = class(TTestCase)
@@ -40,10 +40,38 @@ type
     procedure APatchOnAThemedKeyBringsNoBaseBack;
   end;
 
+  { #754: a StyleOverride with the tokens of a theme that has light and dark modes. The rules of
+    an additive layer are read against the modes of the theme under it. }
+  TOverrideModeTokenTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FText: string;
+    { a theme of two modes: --both is in either, --by-day and --by-night in one of them only }
+    procedure LoadTwoModes;
+    procedure CheckRejected(const AWhere, AText, AToken: string);
+    procedure SetIt;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure EveryTokenOfEveryThemeInAnyOrder;
+    procedure AThemeFileALoadedTextAndAPatchInCode;
+    procedure DensityAndAccent;
+    procedure ATokenThatDoesNotExistIsReportedAtOnce;
+    procedure ARejectedOverrideLeavesTheThemeUsable;
+    procedure ABrokenValueInOneModeIsReportedAtOnce;
+    procedure ATokenOfOneModeCountsInThatModeOnly;
+    procedure ATokenOfOneModeByEveryRoad;
+    procedure AShorthandCountsAsAWholeOrNotAtAll;
+    procedure AGlassBlurWithATokenOfOneMode;
+    procedure APatchMayBringItsOwnModes;
+    procedure AThemesOwnMissingTokenIsStillReported;
+  end;
+
 implementation
 
 uses
-  tyControls.Types, tyControls.StyleModel, tyControls.Controller, tyControls.BuiltinThemes,
+  tyControls.Types, tyControls.StyleModel, tyControls.BuiltinThemes, tyControls.ThemeRegistry,
   tyControls.DefaultTheme, tyControls.Css.Parser;
 
 { The resolved border-width of TyButton -- a clean integer to watch an override land on. 7px is a
@@ -528,7 +556,439 @@ begin
   end;
 end;
 
+{ ===== #754: the tokens of a theme's modes ===== }
+
+procedure TOverrideModeTokenTest.SetUp;
+begin
+  TyRegisterBuiltinThemes;
+  FCtl := TTyStyleController.Create(nil);
+end;
+
+procedure TOverrideModeTokenTest.TearDown;
+begin
+  FreeAndNil(FCtl);
+  TyUnregisterTheme('two-modes-754');
+end;
+
+procedure TOverrideModeTokenTest.SetIt;
+begin
+  FCtl.StyleOverride := FText;
+end;
+
+procedure TOverrideModeTokenTest.LoadTwoModes;
+begin
+  { by name: a text that was loaded is not there any more once StyleOverride is set }
+  TyRegisterThemeCss('two-modes-754', 'TyEdit { background: #FFFFFF; color: #101010; border: 1px solid #202020; } '
+    + 'TyEdit:hover { border-color: #303030; } '
+    + '@mode light { :root { --both: #111111; --by-day: #222222; --day-blur: 7px; } } '
+    + '@mode dark { :root { --both: #EEEEEE; --by-night: #DDDDDD; --night-blur: 9px; '
+    + '--night-dim: 0.4; } }');
+  FCtl.ThemeName := 'two-modes-754';
+end;
+
+{ Every token AName's text defines that is a colour in light and in dark, as declarations of a
+  rule. ACount: how many of them the @mode blocks define. }
+function ColourTokensOf(ACtl: TTyStyleController; const AName: string; out ACount: Integer): string;
+const
+  cNone = TTyColor($01020304);
+var
+  parser: TTyCssParser;
+  sheet: TTyCssStylesheet;
+  names: TStringList;
+  i, k: Integer;
+  mode: string;
+begin
+  Result := '';
+  ACount := 0;
+  names := TStringList.Create;
+  parser := TTyCssParser.Create(tyControls.BuiltinThemes.TyBuiltinThemeCss(AName));
+  try
+    names.Sorted := True;
+    names.Duplicates := dupIgnore;
+    sheet := parser.Parse;
+    try
+      for i := 0 to sheet.RootVars.Count - 1 do names.Add(sheet.RootVars.Names[i]);
+      for i := 0 to sheet.ModeBlocks.Count - 1 do
+        with TTyCssModeBlock(sheet.ModeBlocks[i]) do
+          for k := 0 to Vars.Count - 1 do names.AddObject(Vars.Names[k], TObject(1));
+    finally
+      sheet.Free;
+    end;
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      ACtl.Mode := mode;
+      for i := names.Count - 1 downto 0 do
+        if ACtl.Model.ResolveColorToken('--' + names[i], cNone) = cNone then names.Delete(i);
+    end;
+    for i := 0 to names.Count - 1 do
+    begin
+      Result := Result + 'color: var(--' + names[i] + '); ';
+      if names.Objects[i] <> nil then Inc(ACount);
+    end;
+  finally
+    parser.Free;
+    names.Free;
+  end;
+end;
+
+{ --input-bg is the reported one: defined once in the skins, as a token of the mode. The order in
+  which the three properties are set is the order of a form file, or the program's. A token the
+  skin alone has can be named when the skin is there. }
+procedure TOverrideModeTokenTest.EveryTokenOfEveryThemeInAnyOrder;
+const
+  { T the theme, O the override, M a mode; without M the theme's default one applies }
+  cOrders: array[0..5] of string = ('TO', 'OT', 'MTO', 'TMO', 'OMT', 'MOT');
+var
+  name, order, mode, where, tokens, text: string;
+  step: Char;
+  n, ofModes: Integer;
+
+  procedure CheckLook;
+  begin
+    AssertEquals(where + ', ' + FCtl.Mode,
+      IntToHex(FCtl.Model.ResolveColorToken('--input-bg', 0), 8),
+      IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).TextColor, 8));
+  end;
+
+begin
+  ofModes := 0;
+  for name in TyBuiltinThemeNames do
+  begin
+    FreeAndNil(FCtl);
+    FCtl := TTyStyleController.Create(nil);
+    FCtl.ThemeName := name;
+    tokens := ColourTokensOf(FCtl, name, n);
+    Inc(ofModes, n);
+    text := 'TyEdit { ' + tokens + 'color: var(--input-bg); }';
+    for order in cOrders do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        where := name + ', ' + order;
+        FreeAndNil(FCtl);
+        FCtl := TTyStyleController.Create(nil);
+        for step in order do
+          case step of
+            'T': FCtl.ThemeName := name;
+            'O': if Pos('T', order) < Pos('O', order) then FCtl.StyleOverride := text
+                 else FCtl.StyleOverride := 'TyEdit { color: var(--input-bg); }';
+            'M': FCtl.Mode := mode;
+          end;
+        if Pos('M', order) > 0 then AssertEquals(where + ': the mode', mode, FCtl.Mode);
+        CheckLook;
+        if mode = 'light' then FCtl.Mode := 'dark' else FCtl.Mode := 'light';
+        CheckLook;
+      end;
+  end;
+  AssertTrue('the themes do have tokens in their modes', ofModes > 100);
+end;
+
+procedure TOverrideModeTokenTest.AThemeFileALoadedTextAndAPatchInCode;
+const
+  cText = 'TyEdit { background: var(--input-bg); }';
+
+  procedure CheckLook(const AWhere: string);
+  var
+    mode: string;
+  begin
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.Mode := mode;
+      AssertEquals(AWhere + ', ' + mode,
+        IntToHex(FCtl.Model.ResolveColorToken('--input-bg', 0), 8),
+        IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).Background.Color, 8));
+    end;
+  end;
+
+var
+  path: string;
+begin
+  path := ExtractFilePath(ParamStr(0)) + SetDirSeparators('../themes/builtin/win11.tycss');
+  FCtl.ThemeFile := path;
+  FCtl.StyleOverride := cText;
+  CheckLook('a theme file, then the override');
+  FCtl.LoadTheme(path);
+  CheckLook('the file loaded again');
+  FCtl.LoadThemeCss(tyControls.BuiltinThemes.TyBuiltinThemeCss('win10'));
+  CheckLook('a text loaded under the override');
+  FCtl.StyleOverride := '';
+  FCtl.LoadThemeCssAdditive('TyEdit { background: var(--field); }');
+  CheckLook('a patch in code');
+end;
+
+procedure TOverrideModeTokenTest.DensityAndAccent;
+begin
+  FCtl.ThemeName := 'win11';
+  FCtl.SetAccent('#123456');
+  FCtl.StyleOverride := 'TyEdit { background: var(--input-bg); border-color: var(--accent); }';
+  AssertEquals('the accent', 'FF123456',
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).BorderColor, 8));
+  FCtl.Density := tdModern;
+  AssertEquals('the accent, modern', 'FF123456',
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).BorderColor, 8));
+  AssertEquals('the well, modern', IntToHex(FCtl.Model.ResolveColorToken('--field', 0), 8),
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).Background.Color, 8));
+  FCtl.ResetAccent;
+  AssertEquals('the theme''s accent', IntToHex(FCtl.Model.ResolveColorToken('--accent', 0), 8),
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).BorderColor, 8));
+end;
+
+procedure TOverrideModeTokenTest.CheckRejected(const AWhere, AText, AToken: string);
+begin
+  FText := AText;
+  try
+    SetIt;
+  except
+    on E: Exception do
+    begin
+      AssertTrue(AWhere + ': the message names the token: ' + E.Message, Pos(AToken, E.Message) > 0);
+      Exit;
+    end;
+  end;
+  Fail(AWhere + ': nothing was reported');
+end;
+
+procedure TOverrideModeTokenTest.ATokenThatDoesNotExistIsReportedAtOnce;
+var
+  name, mode: string;
+begin
+  CheckRejected('no theme', 'TyEdit { color: var(--no-such-token); }', 'no-such-token');
+  for name in TyBuiltinThemeNames do
+    for mode in TStringArray.Create('', 'light', 'dark') do
+    begin
+      FreeAndNil(FCtl);
+      FCtl := TTyStyleController.Create(nil);
+      FCtl.ThemeName := name;
+      if mode <> '' then FCtl.Mode := mode;
+      CheckRejected(name + ' ' + mode, 'TyEdit { background: var(--input-bg); color: '
+        + 'var(--no-such-token); }', 'no-such-token');
+    end;
+  { through another token, and a value that is none in either mode }
+  FreeAndNil(FCtl);
+  FCtl := TTyStyleController.Create(nil);
+  LoadTwoModes;
+  CheckRejected('by reference', ':root { --mine: var(--no-such-token); } '
+    + 'TyEdit { color: var(--mine); }', 'no-such-token');
+  CheckRejected('no colour', ':root { --mine: 12px 3px 4px; } TyEdit { color: var(--mine); }',
+    '12px 3px 4px');
+end;
+
+procedure TOverrideModeTokenTest.ARejectedOverrideLeavesTheThemeUsable;
+var
+  ground: string;
+begin
+  FCtl.ThemeName := 'win11';
+  FCtl.Mode := 'dark';
+  ground := IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).Background.Color, 8);
+  CheckRejected('win11', 'TyEdit { background: #FF0000; color: var(--no-such-token); }',
+    'no-such-token');
+  AssertEquals('the mode', 'dark', FCtl.Mode);
+  AssertEquals('nothing of the override', ground,
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).Background.Color, 8));
+  FCtl.StyleOverride := 'TyEdit { color: var(--accent); }';
+  AssertEquals('the next one applies', IntToHex(FCtl.Model.ResolveColorToken('--accent', 0), 8),
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).TextColor, 8));
+  AssertEquals('and nothing else changed', ground,
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).Background.Color, 8));
+end;
+
+{ Good in one mode is not good enough: only a token that another mode has may be missing. A name
+  that no mode has, or a value that is none, would come up when the mode changes -- in every
+  control the theme draws with that token. In either mode, and whichever is at hand. }
+procedure TOverrideModeTokenTest.ABrokenValueInOneModeIsReportedAtOnce;
+var
+  good, bad, mode: string;
+
+  procedure Check(const AWhere, AText, ANamed: string);
+  begin
+    FreeAndNil(FCtl);
+    FCtl := TTyStyleController.Create(nil);
+    FCtl.ThemeName := 'win11';
+    FCtl.Mode := mode;
+    CheckRejected(AWhere + ', broken in ' + bad + ', at hand ' + mode, AText, ANamed);
+    { and the theme is whole in both modes }
+    FCtl.Mode := 'light';
+    FCtl.Model.ResolveStyle('TyPanel', '', []);
+    FCtl.Mode := 'dark';
+    FCtl.Model.ResolveStyle('TyPanel', '', []);
+  end;
+
+begin
+  for mode in TStringArray.Create('light', 'dark') do
+    for bad in TStringArray.Create('light', 'dark') do
+    begin
+      if bad = 'light' then good := 'dark' else good := 'light';
+      Check('a name misspelt',
+        '@mode ' + good + ' { :root { --mine: var(--accent); } } '
+        + '@mode ' + bad + ' { :root { --mine: var(--accnt); } } TyEdit { background: var(--mine); }',
+        'accnt');
+      Check('a value that is no colour',
+        '@mode ' + good + ' { :root { --mine: var(--accent); } } '
+        + '@mode ' + bad + ' { :root { --mine: #F000; } } TyEdit { background: var(--mine); }',
+        '#F000');
+      Check('a token of the theme overwritten',
+        '@mode ' + bad + ' { :root { --surface: var(--surfce-2); } } '
+        + 'TyEdit { background: var(--surface); }', 'surfce-2');
+      Check('a length that is none',
+        '@mode ' + good + ' { :root { --mine: 3px; } } '
+        + '@mode ' + bad + ' { :root { --mine: thick; } } TyEdit { border-width: var(--mine); }',
+        'thick');
+    end;
+  { nor is a value hidden that a later patch breaks }
+  FreeAndNil(FCtl);
+  FCtl := TTyStyleController.Create(nil);
+  LoadTwoModes;
+  FCtl.LoadThemeCssAdditive('TyEdit { color: var(--both); }');
+  FCtl.LoadThemeCssAdditive('@mode dark { :root { --both: #F000; } }');
+  FCtl.Mode := 'dark';
+  try
+    FCtl.Model.ResolveStyle('TyEdit', '', []);
+    good := 'nothing was reported';
+  except
+    on E: Exception do good := E.Message;
+  end;
+  AssertTrue('broken later: ' + good, Pos('#F000', good) > 0);
+  { each mode has what the other lacks: it counts in neither }
+  FreeAndNil(FCtl);
+  FCtl := TTyStyleController.Create(nil);
+  LoadTwoModes;
+  CheckRejected('in neither', 'TyEdit { color: mix(var(--by-day), var(--by-night), 50%); }', 'by-');
+end;
+
+{ In the mode that does not have the token the declaration does not count, as one that does not
+  evaluate in a control's own StyleOverride does not: the theme's own look stands. Raising there
+  would raise in the paint after the mode has changed. }
+procedure TOverrideModeTokenTest.ATokenOfOneModeCountsInThatModeOnly;
+var
+  s: TTyStyleSet;
+  round: Integer;
+begin
+  LoadTwoModes;
+  FCtl.StyleOverride := 'TyEdit { color: var(--by-night); background: var(--both); padding: 3px; }';
+  for round := 1 to 2 do
+  begin
+    FCtl.Mode := 'light';
+    s := FCtl.Model.ResolveStyle('TyEdit', '', []);
+    AssertEquals('light: the theme''s ink', 'FF101010', IntToHex(s.TextColor, 8));
+    AssertEquals('light: the rest of the rule', 'FF111111', IntToHex(s.Background.Color, 8));
+    AssertEquals('light: after it too', 3, s.Padding.Left);
+    FCtl.Mode := 'dark';
+    s := FCtl.Model.ResolveStyle('TyEdit', '', []);
+    AssertEquals('dark: the override''s ink', 'FFDDDDDD', IntToHex(s.TextColor, 8));
+    AssertEquals('dark: the rest of the rule', 'FFEEEEEE', IntToHex(s.Background.Color, 8));
+  end;
+  { also when the mode at hand is the one without it }
+  FCtl.Mode := 'dark';
+  FCtl.StyleOverride := 'TyEdit { color: var(--by-day); }';
+  AssertEquals('dark: the theme''s ink', 'FF101010',
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).TextColor, 8));
+  FCtl.Mode := 'light';
+  AssertEquals('light: the override''s ink', 'FF222222',
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).TextColor, 8));
+end;
+
+{ Every way a value can name a token: var() and the bare name, alone and inside a function, of a
+  colour, a length, a list of lengths and a number. }
+procedure TOverrideModeTokenTest.ATokenOfOneModeByEveryRoad;
+const
+  cDecls: array[0..8] of string = ('color: var(--by-night)', 'color: --by-night',
+    'color: darken(--by-night, 4%)', 'color: mix(#000000, var(--by-night), 50%)',
+    'border-width: var(--night-blur)', 'border-width: --night-blur',
+    'padding: 2px var(--night-blur)', 'opacity: var(--night-dim)', 'opacity: --night-dim');
+var
+  decl, plain: string;
+
+  function Look: string;
+  var
+    s: TTyStyleSet;
+  begin
+    s := FCtl.Model.ResolveStyle('TyEdit', '', []);
+    Result := IntToHex(s.TextColor, 8) + ' ' + IntToStr(s.BorderWidth) + ' '
+      + IntToStr(s.Padding.Left) + ' ' + IntToStr(Round(s.Opacity * 100));
+  end;
+
+begin
+  LoadTwoModes;
+  plain := Look;
+  for decl in cDecls do
+  begin
+    FCtl.StyleOverride := 'TyEdit { ' + decl + '; }';
+    FCtl.Mode := 'light';
+    AssertEquals(decl + ', light: as if it were not there', plain, Look);
+    FCtl.Mode := 'dark';
+    AssertTrue(decl + ', dark: it counts', Look <> plain);
+  end;
+end;
+
+procedure TOverrideModeTokenTest.AShorthandCountsAsAWholeOrNotAtAll;
+var
+  s: TTyStyleSet;
+begin
+  LoadTwoModes;
+  FCtl.StyleOverride := 'TyEdit { border: 5px solid var(--by-night); }';
+  FCtl.Mode := 'light';
+  s := FCtl.Model.ResolveStyle('TyEdit', '', []);
+  AssertEquals('light: the width', 1, s.BorderWidth);
+  AssertEquals('light: the colour', 'FF202020', IntToHex(s.BorderColor, 8));
+  FCtl.Mode := 'dark';
+  s := FCtl.Model.ResolveStyle('TyEdit', '', []);
+  AssertEquals('dark: the width', 5, s.BorderWidth);
+  AssertEquals('dark: the colour', 'FFDDDDDD', IntToHex(s.BorderColor, 8));
+end;
+
+procedure TOverrideModeTokenTest.AGlassBlurWithATokenOfOneMode;
+begin
+  LoadTwoModes;
+  FCtl.StyleOverride := 'TyEdit { glass-blur: var(--night-blur); }';
+  FCtl.Mode := 'dark';
+  AssertEquals('dark', 9, FCtl.Model.MaxGlassBlur);
+  FCtl.Mode := 'light';
+  AssertEquals('light', 0, FCtl.Model.MaxGlassBlur);
+end;
+
+procedure TOverrideModeTokenTest.APatchMayBringItsOwnModes;
+begin
+  { on a theme without modes }
+  FCtl.LoadThemeCss('TyEdit { color: #101010; background: #FFFFFF; }');
+  FCtl.LoadThemeCssAdditive('TyEdit { color: var(--mine); } @mode light { :root { --mine: #AA0000; } }'
+    + ' @mode dark { :root { --mine: #00AA00; } }');
+  FCtl.Mode := 'light';
+  AssertEquals('light', 'FFAA0000', IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).TextColor, 8));
+  FCtl.Mode := 'dark';
+  AssertEquals('dark', 'FF00AA00', IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).TextColor, 8));
+  { and beside those of the theme: its token is one of the theme's in the mode at hand }
+  LoadTwoModes;
+  FCtl.LoadThemeCssAdditive('TyEdit { color: var(--mine); } '
+    + '@mode light { :root { --mine: var(--by-day); } } '
+    + '@mode dark { :root { --mine: var(--by-night); } }');
+  AssertEquals('dark, by reference', 'FFDDDDDD',
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).TextColor, 8));
+  FCtl.Mode := 'light';
+  AssertEquals('light, by reference', 'FF222222',
+    IntToHex(FCtl.Model.ResolveStyle('TyEdit', '', []).TextColor, 8));
+end;
+
+{ Only what a patch adds is skipped. A theme whose own rule lacks a token in one of its modes
+  says so, as it did. }
+procedure TOverrideModeTokenTest.AThemesOwnMissingTokenIsStillReported;
+begin
+  FCtl.LoadThemeCss('TyEdit { color: var(--by-day); } '
+    + '@mode light { :root { --by-day: #222222; } } @mode dark { :root { --other: #111111; } }');
+  FCtl.StyleOverride := '';
+  FCtl.Mode := 'dark';
+  try
+    FCtl.Model.ResolveStyle('TyEdit', '', []);
+  except
+    on E: Exception do
+    begin
+      AssertTrue(E.Message, Pos('by-day', E.Message) > 0);
+      Exit;
+    end;
+  end;
+  Fail('nothing was reported');
+end;
+
 initialization
   RegisterTest(TControllerStyleOverrideTest);
+  RegisterTest(TOverrideModeTokenTest);
 
 end.
