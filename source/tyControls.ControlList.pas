@@ -2462,8 +2462,10 @@ end;
 
 procedure TTyCustomControlList.Resize;
 begin
-  inherited Resize;
+  { First: OnResize is raised in there, and what a handler asks the list is about its new size.
+    OnChangeBounds comes after this one in any case (TControl.ChangeBounds). }
   LayoutChanged;
+  inherited Resize;
 end;
 
 procedure TTyCustomControlList.CMBiDiModeChanged(var Message: TLMessage);

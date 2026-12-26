@@ -373,7 +373,7 @@ type
   end;
 
   { What the list does around the application's handlers: an exception in one, a question asked
-    in one; and what it leaves behind when it is freed. }
+    in one, OnResize; and what it leaves behind when it is freed. }
   TControlListHandlersTest = class(TTestCase)
   private
     FForm: TForm;
@@ -386,6 +386,7 @@ type
     FAsk: string;           // what the handlers of the questions ask
     FDepth, FDeepest: Integer;
     FInside: string;        // the answers they got
+    FResizes: string;       // what OnResize found
     procedure MayRaise(const AEvent: string; AIndex: Integer);
     procedure Before(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
       AState: TOwnerDrawState);
@@ -399,6 +400,7 @@ type
     procedure EnableAndAsk(Sender: TObject; AIndex: Integer; AControl: TControl;
       var AEnabled: Boolean);
     procedure EnableItemAndAsk(Sender: TObject; AIndex: Integer; var AEnabled: Boolean);
+    procedure NoteSize(Sender: TObject);
     { Paints; True: a handler raised. }
     function PaintRaises: Boolean;
     procedure ForgetTheDepth;
@@ -417,6 +419,7 @@ type
     procedure TestNoChainOfQuestionsIsEndless;
     procedure TestAQuestionInsideAHandlerPaintsTheRowRight;
     procedure TestARepaintInsideAHandlerDrawsTheRowsRight;
+    procedure TestOnResizeFindsTheNewLayout;
   end;
 
 implementation
@@ -5400,6 +5403,7 @@ begin
   FFilled := 0;
   FAsk := '';
   FInside := '';
+  FResizes := '';
   ForgetTheDepth;
 end;
 
@@ -5776,6 +5780,54 @@ begin
   AssertEquals('and the usual answer after that', 'y', FInside);
   FAsk := '';
   AssertEquals('and in the picture', 0, RedInItem2);
+end;
+
+procedure TControlListHandlersTest.NoteSize(Sender: TObject);
+begin
+  with FList.ItemRect(0) do
+    FResizes := FResizes + Format('%d..%d at %d, item %d;', [Left, Right, FList.ScrollPos,
+      FList.ItemControls.Width]);
+end;
+
+{ #730. The window says that it has another size: LCL sets the bounds and calls Resize at once.
+  (Bounds that code sets reach Resize twice, the first time without the event.) }
+procedure TControlListHandlersTest.TestOnResizeFindsTheNewLayout;
+
+  procedure Sized(const AWhat: string; AWidth, AHeight: Integer);
+  var
+    now: string;
+  begin
+    FResizes := '';
+    FList.Perform(LM_SIZE, SIZE_RESTORED or Size_SourceIsInterface,
+      AWidth or (AHeight shl 16));
+    AssertEquals(AWhat + ': setup', AWidth, FList.Width);
+    AssertTrue(AWhat + ': setup, the event came', FResizes <> '');
+    now := FResizes;
+    FResizes := '';
+    NoteSize(nil);
+    AssertEquals(AWhat, FResizes, now);
+  end;
+
+var
+  host: TPanel;
+begin
+  host := TPanel.Create(FForm);
+  host.SetBounds(0, 0, 500, 500);
+  host.ParentWindow := FForm.Handle;
+  FList.Parent := host;
+  FList.HandleNeeded;
+  FList.ItemRect(0);
+  FList.OnResize := @NoteSize;
+  Sized('wider', 400, 250);
+  Sized('a scroll bar comes', 400, 120);
+  FList.OnResize := nil;
+  FList.ScrollPos := 100;
+  FList.OnResize := @NoteSize;
+  Sized('scrolled to the end, and higher', 400, 200);
+  Sized('the scroll bar goes', 400, 300);
+  FList.OnResize := nil;
+  FList.OnChangeBounds := @NoteSize;
+  Sized('OnChangeBounds, which comes after it', 320, 250);
 end;
 
 initialization
