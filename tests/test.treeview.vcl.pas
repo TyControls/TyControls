@@ -4,6 +4,7 @@ unit test.treeview.vcl;
     TTreeWideIconTest          #706  node icons wider than the indent
     TTreeSelectFromCodeTest    #724  one node in the place of a multi-selection
     TTreeSelectedBoxTest       #725  the empty check box of a selected row
+    TTreeMirroredScrollTest    #747  right to left, scrolled sideways
 
   The trees here are on an inline theme (white ground, black text, a blue selection), 20 px
   rows at 96 PPI, no root lines, so that where something is drawn can be read off pixels and
@@ -12,7 +13,7 @@ unit test.treeview.vcl;
 interface
 
 uses
-  Classes, SysUtils, Types, Math, Graphics, Controls, Forms, LCLType, ImgList,
+  Classes, SysUtils, Types, Math, Graphics, Controls, Forms, LCLType, ImgList, ComCtrls,
   fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Columns, tyControls.TreeView,
@@ -28,6 +29,8 @@ type
     procedure Invalidate; override;
     { these nodes selected and no others, the focus on the last, as Ctrl clicks leave them }
     procedure SelectNodes(const ANodes: array of PTyTreeNode);
+    procedure XMouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure XMouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     function  XSelectionWalks: Cardinal;
     function  XRender: TBGRABitmap;
     function  XRenderAt(APPI: Integer): TBGRABitmap;
@@ -121,6 +124,35 @@ type
     procedure TestAHiddenSelectionDrawsThePlainRowsBox;
   end;
 
+  { #747: a tree without columns that reads from right to left moves with its horizontal
+    bar. }
+  TTreeMirroredScrollTest = class(TTreeVclTestBase)
+  private
+    FRed: TImageList;
+    { the node of the item captioned AText }
+    function  ItemNode(const AText: string): PTyTreeNode;
+    { how many pixels of AR are within 40 of the colour }
+    function  CountColour(ABmp: TBGRABitmap; const AR: TRect; R, G, B: Byte): Integer;
+    function  Shot: TBGRABitmap;
+    { every pixel of the view, and what is hit there, at several offsets: what the same tree
+      has at that place of its content when it is wide enough to show all of it }
+    procedure CheckTheViewIsAWindow(const AWhat: string);
+    { do the two pictures have the same row of ANode? }
+    function  SameRow(A, B: TBGRABitmap; ANode: PTyTreeNode): Boolean;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheViewIsAWindowOnTheContent;
+    procedure TestAtRestALongCaptionIsDrawnAsItWas;
+    procedure TestTheBarStartsAtTheRight;
+    procedure TestTheExpanderIsClickedWhereItHasGone;
+    procedure TestTheRectsMoveWithIt;
+    procedure TestTheEditorMovesWithItAndStaysInTheView;
+    procedure TestTheDropMarkStartsAtTheCaption;
+    procedure TestLeftToRightIsAsItWas;
+  end;
+
 implementation
 
 const
@@ -145,6 +177,16 @@ end;
 function TTvVclAccess.XSelectionWalks: Cardinal;
 begin
   Result := SelectionWalks;
+end;
+
+procedure TTvVclAccess.XMouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  MouseDown(Button, Shift, X, Y);
+end;
+
+procedure TTvVclAccess.XMouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  MouseUp(Button, Shift, X, Y);
 end;
 
 procedure TTvVclAccess.SelectNodes(const ANodes: array of PTyTreeNode);
@@ -1068,8 +1110,451 @@ begin
   end;
 end;
 
+{ ── #747 right to left, scrolled ──────────────────────────────────────────── }
+
+const
+  LONG_LATIN = 'Start of a caption much longer than the tree is wide, then its middle and at last its end';
+  { kovets arokh meod: "a file, a very long one" }
+  HEBREW = #$D7#$A7#$D7#$95#$D7#$91#$D7#$A5' '#$D7#$90#$D7#$A8#$D7#$95#$D7#$9A' '#$D7#$9E#$D7#$90#$D7#$95#$D7#$93' ';
+  LONG_HEBREW = HEBREW + HEBREW + HEBREW + HEBREW + HEBREW;
+
+procedure TTreeMirroredScrollTest.SetUp;
+var
+  alpha, it: TTyTreeNodeItem;
+  b: TBitmap;
+begin
+  inherited SetUp;
+  FTree.ShowRoot := True;
+  FTree.ShowTreeLines := True;
+  FTree.StyleOverride := '--treeview-lines: classic; --treeview-lines-style: dotted; '
+    + '--treeview-lines-color: #ff00ff; --treeview-expander: plus-minus';
+  FTree.HideSelection := False;
+  FTree.Options := FTree.Options + [toCheckSupport];
+  FRed := TImageList.Create(nil);
+  b := TBitmap.Create;
+  try
+    b.PixelFormat := pf24bit;
+    b.SetSize(16, 16);
+    b.Canvas.Brush.Color := RGBToColor(255, 0, 0);
+    b.Canvas.FillRect(0, 0, 16, 16);
+    FRed.Add(b, nil);
+  finally
+    b.Free;
+  end;
+  FTree.Images := FRed;
+  { rows: 0 Alpha, 1 Mid (a child, closed), 2 the long one, 3 the Hebrew one, 4 Beta }
+  alpha := FTree.Items.AddChild(nil, 'Alpha');
+  it := FTree.Items.AddChild(alpha, 'Mid');
+  it.CheckType := ctCheckBox;
+  FTree.Items.AddChild(it, 'Below');
+  it := FTree.Items.AddChild(alpha, LONG_LATIN);
+  it.ImageIndex := 0;
+  it.CheckType := ctCheckBox;
+  it := FTree.Items.AddChild(alpha, LONG_HEBREW);
+  FTree.Items.AddChild(nil, 'Beta').ImageIndex := 0;
+  alpha.Expanded := True;
+  FTree.BiDiMode := bdRightToLeft;
+  FTree.NodeSelected[ItemNode(LONG_LATIN)] := True;
+end;
+
+procedure TTreeMirroredScrollTest.TearDown;
+begin
+  if FTree <> nil then FTree.Images := nil;
+  FreeAndNil(FRed);
+  inherited TearDown;
+end;
+
+function TTreeMirroredScrollTest.ItemNode(const AText: string): PTyTreeNode;
+var
+  i: Integer;
+begin
+  for i := 0 to FTree.Items.Count - 1 do
+    if FTree.Items[i].Text = AText then Exit(FTree.Items[i].Node);
+  Result := nil;
+end;
+
+function TTreeMirroredScrollTest.CountColour(ABmp: TBGRABitmap; const AR: TRect; R, G, B: Byte): Integer;
+var
+  x, y: Integer;
+  p: TBGRAPixel;
+begin
+  Result := 0;
+  for y := Max(0, AR.Top) to Min(ABmp.Height, AR.Bottom) - 1 do
+    for x := Max(0, AR.Left) to Min(ABmp.Width, AR.Right) - 1 do
+    begin
+      p := ABmp.GetPixel(x, y);
+      if (Abs(p.red - R) < 40) and (Abs(p.green - G) < 40) and (Abs(p.blue - B) < 40) then
+        Inc(Result);
+    end;
+end;
+
+function TTreeMirroredScrollTest.Shot: TBGRABitmap;
+begin
+  Result := FTree.XRenderAt(FTree.Font.PixelsPerInch);
+end;
+
+procedure TTreeMirroredScrollTest.CheckTheViewIsAWindow(const AWhat: string);
+const
+  WIDER = 1600;   { a whole number of dash periods, whatever the density }
+var
+  wide, pic: TBGRABitmap;
+  wideCR, CR: TRect;
+  w, h, i, s, last, dx, x, y, bad, badX, badY: Integer;
+  wideParts: array of array of TTyTreeHitPart;
+  wideHits: array of array of THitTests;
+  ys: array of Integer;
+  part: TTyTreeHitPart;
+  what: string;
+  node: PTyTreeNode;
+begin
+  w := FTree.Width;
+  h := FTree.Height;
+  FTree.ScrolledLeft := 0;
+  FTree.SetBounds(0, 0, w + WIDER, h);
+  Shot.Free;
+  wide := Shot;
+  try
+    wideCR := FTree.ContentRect;
+    AssertTrue(AWhat + ': precondition: all of it fits there', FTree.RangeX <= wideCR.Width);
+    SetLength(ys, 5);
+    SetLength(wideParts, 5);
+    SetLength(wideHits, 5);
+    node := FTree.GetFirst;
+    for i := 0 to 4 do
+    begin
+      ys[i] := MidY(node);
+      node := FTree.GetNextVisibleNoInit(node);
+      SetLength(wideParts[i], FTree.Width);
+      SetLength(wideHits[i], FTree.Width);
+      for x := 0 to FTree.Width - 1 do
+      begin
+        FTree.GetNodeAtPoint(x, ys[i], wideParts[i][x]);
+        wideHits[i][x] := FTree.GetHitTestInfoAt(x, ys[i]);
+      end;
+    end;
+    FTree.SetBounds(0, 0, w, h);
+    Shot.Free;
+    AssertTrue(AWhat + ': precondition: a bar', FTree.HScroll.Visible);
+    last := FTree.HScroll.Max;
+    AssertTrue(AWhat + ': precondition: enough to scroll', last > 60);
+    for i := 0 to 5 do
+    begin
+      case i of
+        0: s := 1;
+        1: s := 12;
+        2: s := 37;
+        3: s := last div 2;
+        4: s := last - 5;
+      else
+        s := last;
+      end;
+      what := Format('%s, scrolled by %d', [AWhat, s]);
+      FTree.HScroll.Position := s;
+      AssertEquals(what + ': precondition', s, FTree.ScrolledLeft);
+      CR := FTree.ContentRect;
+      dx := wideCR.Right - CR.Right - s;
+      pic := Shot;
+      try
+        if i = 1 then
+        begin
+          AssertTrue(what + ': an image', CountColour(pic, CR, 255, 0, 0) > 40);
+          AssertTrue(what + ': a line', CountColour(pic, CR, 255, 0, 255) > 4);
+        end;
+        bad := 0;
+        badX := -1;
+        badY := -1;
+        for y := CR.Top to CR.Bottom - 1 do
+          for x := CR.Left to CR.Right - 1 do
+            if pic.GetPixel(x, y) <> wide.GetPixel(x + dx, y) then
+            begin
+              if bad = 0 then
+              begin
+                badX := x;
+                badY := y;
+              end;
+              Inc(bad);
+            end;
+        AssertEquals(Format('%s: pixels that are not the content''s there, the first at %d,%d',
+          [what, badX, badY]), 0, bad);
+        { what has gone out at the right is not seen in the padding or under a vertical bar }
+        bad := 0;
+        for y := CR.Top to CR.Bottom - 1 do
+          for x := 0 to FTree.Width - 1 do
+            if ((x < CR.Left) or (x >= CR.Right)) and (pic.GetPixel(x, y) <> BGRAWhite) then Inc(bad);
+        AssertEquals(what + ': pixels beside the content rect', 0, bad);
+      finally
+        pic.Free;
+      end;
+      for y := 0 to 4 do
+        for x := CR.Left to CR.Right - 1 do
+        begin
+          FTree.GetNodeAtPoint(x, ys[y], part);
+          if (part <> wideParts[y][x + dx])
+            or (FTree.GetHitTestInfoAt(x, ys[y]) <> wideHits[y][x + dx]) then
+            Fail(Format('%s: row %d, x=%d: another part is hit (%d) than is painted (%d)',
+              [what, y, x, Ord(part), Ord(wideParts[y][x + dx])]));
+        end;
+    end;
+  finally
+    wide.Free;
+  end;
+end;
+
+{ Breaks when any one thing in a row stays where it is, goes the other way or by another
+  distance, when a caption's end cannot be scrolled to, or when a click looks for a thing
+  where it was. }
+procedure TTreeMirroredScrollTest.TestTheViewIsAWindowOnTheContent;
+var
+  i: Integer;
+begin
+  CheckTheViewIsAWindow('boxes');
+  FTree.StyleOverride := '--treeview-lines-color: #ff00ff';
+  CheckTheViewIsAWindow('chevrons and guides');
+  FTree.Options := FTree.Options + [toFullRowSelect];
+  CheckTheViewIsAWindow('the whole row selected');
+  FTree.Options := FTree.Options - [toFullRowSelect];
+  for i := 1 to 30 do FTree.Items.AddChild(nil, 'More');
+  CheckTheViewIsAWindow('a vertical bar too');
+  FCtl.LoadThemeCss(THEME_CSS + ' TyTreeView { padding: 3px; }');
+  FTree.StyleOverride := '--treeview-lines: classic; --treeview-lines-style: dotted; '
+    + '--treeview-lines-color: #ff00ff; --treeview-expander: plus-minus';
+  FTree.Font.PixelsPerInch := 144;
+  FTree.SetBounds(0, 0, 400, 300);
+  CheckTheViewIsAWindow('150%, with a padding');
+end;
+
+function TTreeMirroredScrollTest.SameRow(A, B: TBGRABitmap; ANode: PTyTreeNode): Boolean;
+var
+  r: TRect;
+  x, y: Integer;
+begin
+  AssertTrue('precondition: on screen', FTree.GetCellRect(ANode, -1, r));
+  for y := r.Top to r.Bottom - 1 do
+    for x := r.Left to r.Right - 1 do
+      if A.GetPixel(x, y) <> B.GetPixel(x, y) then Exit(False);
+  Result := True;
+end;
+
+{ A view that is not scrolled shows the start of a caption that does not fit, and '...'.
+  Breaks when that is no longer so; and when, scrolled, it is still the start that shows. }
+procedure TTreeMirroredScrollTest.TestAtRestALongCaptionIsDrawnAsItWas;
+var
+  i: Integer;
+  a, b: TBGRABitmap;
+  it: TTyTreeNodeItem;
+begin
+  Shot.Free;
+  it := FTree.Items[3];
+  AssertEquals('precondition', LONG_LATIN, it.Text);
+  for i := 0 to 1 do
+  begin
+    if i = 1 then FTree.HScroll.Position := 1;
+    it.Text := LONG_LATIN;
+    b := nil;
+    a := Shot;
+    try
+      it.Text := Copy(LONG_LATIN, 1, Length(LONG_LATIN) - 3) + 'END';
+      b := Shot;
+      AssertEquals('precondition: still there', i, FTree.ScrolledLeft);
+      if i = 0 then
+        AssertTrue('at rest the end of the caption is not what shows', SameRow(a, b, it.Node))
+      else
+        AssertFalse('scrolled, the end is next to the image', SameRow(a, b, it.Node));
+    finally
+      b.Free;
+      a.Free;
+    end;
+  end;
+end;
+
+procedure TTreeMirroredScrollTest.TestTheBarStartsAtTheRight;
+begin
+  Shot.Free;
+  AssertTrue('its low end is at the right', FTree.HScroll.MirrorHorizontal);
+  AssertEquals('where the reading starts', 0, FTree.HScroll.Position);
+  FTree.HScroll.Position := FTree.HScroll.Max;
+  AssertEquals('the far end of the widest row, 4 px after its text',
+    FTree.RangeX - FTree.ContentRect.Width, FTree.ScrolledLeft);
+end;
+
+procedure TTreeMirroredScrollTest.TestTheExpanderIsClickedWhereItHasGone;
+var
+  mid: PTyTreeNode;
+  r0, r: TRect;
+  y: Integer;
+begin
+  mid := ItemNode('Mid');
+  Shot.Free;
+  AssertTrue(FTree.DisplayExpandSignRect(mid, r0));
+  FTree.HScroll.Position := 14;
+  AssertTrue(FTree.DisplayExpandSignRect(mid, r));
+  AssertEquals('it has moved right', r0.Left + 14, r.Left);
+  AssertEquals(r0.Right + 14, r.Right);
+  y := (r.Top + r.Bottom) div 2;
+  FTree.XMouseDown(mbLeft, [ssLeft], r0.Left, y);
+  FTree.XMouseUp(mbLeft, [], r0.Left, y);
+  AssertFalse('a click where it was does not open the node', FTree.Expanded[mid]);
+  FTree.XMouseDown(mbLeft, [ssLeft], (r.Left + r.Right) div 2, y);
+  FTree.XMouseUp(mbLeft, [], (r.Left + r.Right) div 2, y);
+  AssertTrue('one where it is does', FTree.Expanded[mid]);
+end;
+
+{ DisplayRect(TextOnly): what a handler places its own things by. }
+procedure TTreeMirroredScrollTest.TestTheRectsMoveWithIt;
+var
+  mid: PTyTreeNode;
+  r0, r, row: TRect;
+begin
+  mid := ItemNode('Mid');
+  Shot.Free;
+  AssertTrue(FTree.DisplayRect(mid, True, r0));
+  FTree.HScroll.Position := 30;
+  AssertTrue(FTree.DisplayRect(mid, True, r));
+  AssertEquals('the caption''s edge at the reading start', r0.Right + 30, r.Right);
+  AssertEquals('the other one is the view''s', r0.Left, r.Left);
+  AssertTrue(FTree.DisplayRect(mid, False, row));
+  AssertEquals('the row itself is the view''s', FTree.ContentRect.Right, row.Right);
+end;
+
+procedure TTreeMirroredScrollTest.TestTheEditorMovesWithItAndStaysInTheView;
+var
+  mid: PTyTreeNode;
+  right: Integer;
+begin
+  FTree.Options := FTree.Options + [toEditable];
+  Shot.Free;
+  mid := ItemNode('Mid');
+  AssertTrue('precondition: it opens', FTree.EditNode(mid, -1));
+  right := FTree.Editor.BoundsRect.Right;
+  AssertTrue('precondition: next to the check box', right < FTree.ContentRect.Right - 32);
+  FTree.HScroll.Position := 20;
+  AssertTrue('still open', FTree.Editor.Visible);
+  AssertEquals('it goes with the caption', right + 20, FTree.Editor.BoundsRect.Right);
+  FTree.HScroll.Position := FTree.HScroll.Max;
+  AssertEquals('but not out of the view', FTree.ContentRect.Right, FTree.Editor.BoundsRect.Right);
+  FTree.HScroll.Position := 0;
+  AssertEquals('and back', right, FTree.Editor.BoundsRect.Right);
+  FTree.CancelEdit;
+  FTree.HScroll.Position := 20;
+  AssertTrue('opened in a scrolled view', FTree.EditNode(mid, -1));
+  AssertEquals('it opens there', right + 20, FTree.Editor.BoundsRect.Right);
+end;
+
+{ The mark of a drop runs from the caption's reading start to the far edge of the view, as
+  from left to right: here from its right edge to the left. }
+procedure TTreeMirroredScrollTest.TestTheDropMarkStartsAtTheCaption;
+var
+  mid: PTyTreeNode;
+  i, x, first, last: Integer;
+  cell, r: TRect;
+  bmp: TBGRABitmap;
+  p: TBGRAPixel;
+  mode: TTyTreeDropMode;
+begin
+  FTree.StyleOverride := '--treeview-lines: none';
+  for i := 1 to 30 do FTree.Items.AddChild(nil, 'More');   { a vertical bar at the right }
+  mid := ItemNode('Mid');
+  Shot.Free;
+  for i := 0 to 4 do
+  begin
+    if i = 2 then
+    begin
+      (FTree.Header.Columns.Add as TTyColumn).Width := 200;
+      (FTree.Header.Columns.Add as TTyColumn).Width := 300;
+      Shot.Free;
+    end;
+    { without columns, then with: at rest, and scrolled -- as far as the caption still
+      begins in view, or until it does not; and from left to right }
+    if i = 4 then FTree.BiDiMode := bdLeftToRight;
+    case i of
+      0, 2, 4: FTree.HScroll.Position := 0;
+      1: FTree.HScroll.Position := 25;
+      3: FTree.HScroll.Position := 110;
+    end;
+    if i = 1 then mode := dmAbove else mode := dmBelow;
+    FTree.XDragState(FTree.GetFirst, mid, mode);
+    AssertTrue(FTree.GetCellRect(mid, -1, cell));
+    if mode = dmAbove then cell.Bottom := cell.Top + 1;
+    AssertTrue(FTree.DisplayRect(mid, True, r));
+    bmp := Shot;
+    try
+      first := -1;
+      last := -1;
+      for x := 0 to bmp.Width - 1 do
+      begin
+        p := bmp.GetPixel(x, cell.Bottom - 1);
+        if (Abs(p.red - $3B) < 8) and (Abs(p.green - $82) < 8) and (Abs(p.blue - $F6) < 8) then
+        begin
+          if first < 0 then first := x;
+          last := x;
+        end;
+      end;
+    finally
+      bmp.Free;
+    end;
+    if i = 3 then
+      AssertTrue('precondition: it begins out of view', r.Right > FTree.ContentRect.Right);
+    if i = 4 then
+    begin
+      AssertEquals('left to right: from the caption''s left edge', r.Left, first);
+      AssertEquals('to the right edge of the view', FTree.ContentRect.Right - 1, last);
+      Continue;
+    end;
+    AssertEquals(Format('%d: from the left edge of the view', [i]), FTree.ContentRect.Left, first);
+    AssertEquals(Format('%d: to the caption''s right edge, and not past the view''s', [i]),
+      Min(r.Right, FTree.ContentRect.Right) - 1, last);
+  end;
+end;
+
+{ What left to right had before: the content goes left by the offset. }
+procedure TTreeMirroredScrollTest.TestLeftToRightIsAsItWas;
+var
+  a, b: TBGRABitmap;
+  x, y, bad: Integer;
+  CR: TRect;
+begin
+  FTree.BiDiMode := bdLeftToRight;
+  Shot.Free;
+  AssertFalse('the bar starts at the left', FTree.HScroll.MirrorHorizontal);
+  CR := FTree.ContentRect;
+  FTree.Items.DeleteItem(FTree.Items[4]);   { from left to right a Hebrew caption is cut otherwise }
+  FTree.Items[3].Text := LONG_LATIN + LONG_LATIN;
+  { dashes of a period of 8 px: moved the wrong way they would show it }
+  FTree.StyleOverride := '--treeview-lines: classic; --treeview-lines-style: 5px 3px; '
+    + '--treeview-lines-color: #ff00ff; --treeview-expander: plus-minus';
+  FTree.HScroll.Position := 0;
+  Shot.Free;
+  b := nil;
+  a := Shot;
+  try
+    FTree.HScroll.Position := 10;
+    b := Shot;
+    AssertTrue('precondition: lines', CountColour(b, CR, 255, 0, 255) > 20);
+    bad := 0;
+    { the last 40 px hold the '...', which is at the view's edge }
+    for y := CR.Top to CR.Bottom - 1 do
+      for x := CR.Left to CR.Right - 1 - 10 - 40 do
+        if a.GetPixel(x + 10, y) <> b.GetPixel(x, y) then Inc(bad);
+    AssertEquals('pixels that have not gone 10 to the left', 0, bad);
+  finally
+    b.Free;
+    a.Free;
+  end;
+  { what has gone out at the left is seen up to the frame, in a wide padding too }
+  FCtl.LoadThemeCss(THEME_CSS + ' TyTreeView { padding: 3px 20px; }');
+  FTree.HScroll.Position := 150;
+  b := Shot;
+  try
+    AssertTrue('the caption goes on into the padding',
+      CountColour(b, Rect(0, 0, FTree.ContentRect.Left, FTree.Height), $3B, $82, $F6) > 40);
+  finally
+    b.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TTreeWideIconTest);
   RegisterTest(TTreeSelectFromCodeTest);
   RegisterTest(TTreeSelectedBoxTest);
+  RegisterTest(TTreeMirroredScrollTest);
 end.
