@@ -22,7 +22,7 @@
 | 项目 | 值 |
 |------|-----|
 | 单元 | `tyControls.CheckListBox` |
-| typeKey | `'TyListBox'` / `'TyListItem'`(行)+ `'TyCheckBox'`(勾选框)、`'TyCheckBoxOnSelection'`(选中行上的勾选框)+ `'TyCheckListHeader'`(标题行)|
+| typeKey | `'TyListBox'` / `'TyListItem'`(行)、`'TyListItemOnSelection'`(选中又被禁用的行)+ `'TyCheckBox'`(勾选框)、`'TyCheckBoxOnSelection'`(选中行上的勾选框)+ `'TyCheckListHeader'`(标题行)|
 
 标题行的样子由两个令牌决定,见 §3.2。
 
@@ -93,7 +93,7 @@ TyCheckListHeader:disabled { color: var(--muted); }
 - **点击勾选框列**(行左侧约一个行高宽的区域)→ 选中该行 + 切换勾选。
 - **空格键**(选中行)→ 切换勾选。禁用行上空格**仍被吃掉**(该行就是当前行,放行会触发窗体的默认按钮)。
 - 点击文字区 → 只选择(不切换)。
-- 被 `ItemEnabled[i] := False` 关掉的行:点击、空格、`Toggle` 都不动它,并按 disabled 样式渲染(行文字用 `TyListItem:disabled` 的禁用色,勾选框用 `TyCheckBox:disabled`)。
+- 被 `ItemEnabled[i] := False` 关掉的行:点击、空格、`Toggle` 都不动它,并按 disabled 样式渲染(行文字用 `TyListItem:disabled` 的禁用色,勾选框用 `TyCheckBox:disabled`)。这一行被选中时再叠 `TyListItemOnSelection:disabled`,行底和文字一起调淡,看得出选中了、也看得出不可用。
 - 标题行:点它既不选中也不切换,鼠标移上去也不高亮;方向键跳过它。
 - 多列(`Columns > 0`)时每一格都有自己的勾选框,点哪一格的框切换哪一行。
 

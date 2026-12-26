@@ -1704,6 +1704,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | `TyValueListEditor` | 属性网格外框(与 `TyListBox` 共块) | `TTyValueListEditor` | `:hover` `:focus` `:disabled` |
 | `TyRibbonGallery` | Ribbon 画廊的内嵌行外框(与 `TyListBox` 共块) | `TTyRibbonGallery` | `:hover` `:focus` `:disabled` |
 | `TyListItem` | 单行条目:`background` 决定行底、`color` 决定文字 | `TTyListBox`;`TTyRibbonGallery` 的图块也仍解析它 | `:hover` `:active`(=选中行) |
+| `TyListItemOnSelection` | 既选中又被禁用的一行(`ItemEnabled[i] := False`),叠在 `TyListItem` 上:`background` 是行底,`color` 是文字。内置主题把这一行的底色和文字一起调淡。什么时候用上,见[下面](#选中行上的键) | `TTyCheckListBox`、`TTyCheckComboBox`、`TTyAdvancedListBox` | `:disabled` |
 | `TyValueListEditorRow` | 属性网格的一行(与 `TyListItem` 共块) | `TTyValueListEditor` | `:hover` `:active` |
 | `TyValueListEditorGroup` | 属性网格的标题行(`TTyValueRow.Heading`,属性表格的分类)平时的底色、文字色、字重;挂在 `TyValueListEditorRow` 下面 | `TTyValueListEditor` | —(悬停、选中时照 `TyValueListEditorRow` 画) |
 | `TyCheckListHeader` | 勾选列表的标题行(`Header[]`):底带、文字色、字重、内距。颜色来自 `--checklist-header-color` / `--checklist-header-background`(§3.13) | `TTyCheckListBox` | `:disabled`(标题行不会被选中、也不悬停) |
@@ -1737,13 +1738,23 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 
 - **主题自己写了这个键**(主题文件里,或者控制器的 `StyleOverride` 里),每个选中行都用它。要把属性写全:
   给某个状态写的规则不会让基础层失效(§8.1),没写的属性还是取基础层的。只写 `background` 的
-  `TyCheckBoxOnSelection:active`,边框仍是基础层给的那一圈。从 `light.tycss` 复制出来改的主题里本来就有这些规则,
-  算主题自己写的,每个选中行都用。
+  `TyCheckBoxOnSelection:active`,边框仍是基础层给的那一圈;只写 `color` 的 `TyListItemOnSelection:disabled`,
+  行底仍是基础层的。从 `light.tycss` 复制出来改的主题里本来就有这些规则,算主题自己写的,每个选中行都用。
 - **主题没写**,用的是基层的规则。基层不知道你的选中底色是什么,所以只在需要时用:部件平时的样子从行上看不清
-  (对比度低于 3:1),而且加上这条规则更清楚。方框按边和底色里更清楚的那个算。悬停的选中格算的是悬停时的底色;
+  (对比度低于 3:1),而且加上这条规则更清楚。方框按边和底色里更清楚的那个算,被禁用的项按文字和行底色算。悬停的选中格算的是悬停时的底色;
   底色半透明时按叠出来的颜色算;底色是渐变或图片时算不出来,直接用。
 
-所以给选中行换一个浅色的底,方框不用另外写规则。
+所以给选中行换一个自己的颜色,方框不用另外写规则。被禁用的项通常要写:只要 `TyListItem:disabled` 的灰字在选中的底色上
+不到 3:1,基础层就把这一行换成浅浅的**强调色**,而默认的灰字在浅灰、浅绿的底色上也不到 3:1。于是一片灰的、绿的选中行里,
+这一行是浅蓝的。自己写一条,底色用你的选中底色,文字用在它上面看得清的颜色:
+
+```css
+TyListItem:active              { background: #E5E7EB; color: #111827; }
+TyListItemOnSelection:disabled { background: #E5E7EB; color: #6B7280; }   /* 3.9:1 */
+```
+
+整块强调色样式(`.fill`)的导航栏,对应的两个键是 `TyNavigationViewItem.fill:selected` 和
+`TyNavigationViewItemOnSelection.fill:disabled`。
 
 #### 8.2.10 数据网格 `TTyGrid`
 
@@ -1950,6 +1961,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | `TySplitView` | 可收起侧栏的底面。边框只是靠内容一侧的一条线(`border-color` 是线色、`border-width` 是粗细),另三边不画。`shadow` 只在覆盖模式的侧栏伸出槽位时才画,画在侧栏外侧那一条上;那一条铺的是它下面那个内容控件的底色(主题里的纯色背景或它的 `Color`),内容控件上的文字和子控件不画。`--splitview-animation-duration`(毫秒,默认 200)是开合一次的时间;这几个颜色走 `--splitview-bg`、`--splitview-edge-color`、`--splitview-shadow-color` | `TTySplitView` | `:disabled`;变体 `.overlay`(覆盖模式) |
 | `TyNavigationView` | 导航栏的外框。内置主题不铺底色,放在侧栏里显示侧栏的底色。`padding` 是项四周留的边 | `TTyNavigationView` | `:disabled` |
 | `TyNavigationViewItem` | 一项。`padding` 的左右是图标和文字离项边缘的距离;`:selected` 是选中项,`:active` 是按下,`:focus` 是键盘所在的项(画 `outline`)。选中样式是类:`.pill`(圆角底 + 短竖条)、`.bar`(方角底 + 整高竖条)、`.fill`(整块强调色);窄栏模式下再带 `.narrow`。尺寸令牌:`--navview-item-height`、`--navview-item-spacing`、`--navview-icon-size`、`--navview-icon-gap`、`--navview-scroll-button-height`;`--navview-selection-style` 是 `SelectionStyle` 为 `nvssDefault` 时用哪种(`pill` / `bar` / `fill`) | `TTyNavigationView` | `:hover` `:selected` `:active` `:focus` `:disabled`;变体 `.pill` `.bar` `.fill` `.narrow` |
+| `TyNavigationViewItemOnSelection` | 整个导航栏被禁用时,选中的那一项叠在 `TyNavigationViewItem` 上的样子,类也相同。内置的规则只写了 `.fill`(同 `TyListItemOnSelection`) | `:disabled` |
 | `TyNavigationViewIndicator` | 选中项起始一侧的竖条(`.pill`、`.bar` 样式)。只读 `background` 和 `border-radius`;宽、高是 `--navview-indicator-width`、`--navview-indicator-height`(`.bar` 用整个项高) | `TTyNavigationView` | 变体 `.pill` `.bar` |
 | `TyNavigationViewButton` | 菜单(汉堡)按钮和项放不下时的上、下滚动按钮;`color` 是图形的墨色 | `TTyNavigationView` | `:hover` `:active` `:disabled` |
 

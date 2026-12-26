@@ -34,7 +34,9 @@ type
     procedure PaintItemContent(P: TTyPainter; const ARowRect: TRect; AIndex: Integer;
       const AStyle: TTyStyleSet); override;
     { #751: a row the combo has turned off (ItemEnabled) is drawn as TTyCheckListBox draws one:
-      the row's own :disabled look, and none under the pointer. }
+      the row's own :disabled look, and none under the pointer. Not where the application draws
+      the row (#755): its handler is not told that the row is off (CollectRowOwnerDraw), so the
+      ground does not say so either. }
     function ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet; override;
     { The owner-draw dispatch TTyComboPopupList carries for every OTHER list in this family.
       Copied rather than inherited because this one descends from TTyCheckListBox, and a
@@ -310,11 +312,15 @@ end;
 
 function TTyCheckComboPopupList.ItemStatesFor(AIndex: Integer;
   ABaseStates: TTyStateSet): TTyStateSet;
+var
+  combo: TTyCustomCheckComboBox;
 begin
   Result := inherited ItemStatesFor(AIndex, ABaseStates);
-  if (Owner is TTyCustomCheckComboBox)
-     and not TTyCustomCheckComboBox(Owner).RowEnabled(AIndex) then
-    Result := Result - [tysNormal, tysHover] + [tysDisabled];
+  if not (Owner is TTyCustomCheckComboBox) then Exit;
+  combo := TTyCustomCheckComboBox(Owner);
+  if combo.RowEnabled(AIndex) then Exit;
+  Result := Result - [tysNormal, tysHover];
+  if not combo.OwnerDrawsRows then Include(Result, tysDisabled);
 end;
 
 function TTyCheckComboPopupList.CheckBoxSize: Integer;

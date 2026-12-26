@@ -852,6 +852,15 @@ begin
     '/* A row its list turned off (ItemEnabled of the check list and the rich list): the ink of a' + LineEnding +
     '   disabled tree node. */' + LineEnding +
     'TyListItem:disabled, TyValueListEditorRow:disabled { color: var(--muted); }' + LineEnding +
+    '/* #755: an item that is off, in a selected row (check lists, check combos, rich lists; and the' + LineEnding +
+    '   selected item of a navigation view in the fill style that is turned off). The grey of a disabled' + LineEnding +
+    '   item is for the ground of the list and cannot be read on the accent; and white on the accent is' + LineEnding +
+    '   often under 4:1, too little to dim. So the row is toned down with the text. As for the boxes on a' + LineEnding +
+    '   selected row (TyCheckBoxOnSelection), the rule applies where the text cannot be read without it. */' + LineEnding +
+    'TyListItemOnSelection:disabled, TyNavigationViewItemOnSelection.fill:disabled {' + LineEnding +
+    '  background: mix(var(--input-bg), var(--accent), 25%);' + LineEnding +
+    '  color: mix(mix(var(--input-bg), var(--accent), 25%), var(--on-surface), 57%);' + LineEnding +
+    '}' + LineEnding +
     '/* A heading row of the value list editor (TTyValueRow.Heading: the property grid''s categories),' + LineEnding +
     '   hung on TyValueListEditorRow. Only its REST look is read here -- the band, the ink, the' + LineEnding +
     '   weight; hovered or selected it is drawn as the row''s :hover / :active, so the selection reads' + LineEnding +

@@ -23,7 +23,7 @@ TTyAdvancedListBox 是一个**富行(rich row)列表框**:每一行可带一张*
 | 单元 | `tyControls.AdvancedListBox` |
 | typeKey | `'TyListBox'`(继承)/ 行样式 `'TyListItem'`(继承)|
 
-副标题**复用 `TyListItem` 的 `TextColor`**,只降低 alpha 以示弱化,颜色仍随主题变化。被关掉的行用 `TyListItem:disabled`。
+副标题**复用 `TyListItem` 的 `TextColor`**,只降低 alpha 以示弱化,颜色仍随主题变化。被关掉的行用 `TyListItem:disabled`,这一行被选中时再叠 `TyListItemOnSelection:disabled`。
 
 ```pascal
 uses tyControls.AdvancedListBox;

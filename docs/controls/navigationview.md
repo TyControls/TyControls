@@ -85,6 +85,7 @@ Delphi 的 `ItemOptions.ImageMargin` / `TextMargin` / `ItemsMargins` 和 `ItemSe
 |---|---|
 | `TyNavigationView` | 外框。内置主题不铺底色，放在侧栏里就是侧栏的颜色 |
 | `TyNavigationViewItem` | 项。`:hover`、`:selected`(选中)、`:active`(按下)、`:focus`(键盘所在的项，画 `outline`)、`:disabled`;选中样式是类 `.pill` / `.bar` / `.fill`,窄栏模式再加 `.narrow` |
+| `TyNavigationViewItemOnSelection` | 整个导航栏被禁用时,选中的那一项叠在上一个键上的样子,类也相同;内置主题只给 `.fill` 写了,把底色和文字一起调淡 |
 | `TyNavigationViewIndicator` | 选中项起始一侧的竖条，只读 `background` 和 `border-radius` |
 | `TyNavigationViewButton` | 菜单按钮和滚动按钮 |
 

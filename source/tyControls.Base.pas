@@ -979,17 +979,20 @@ function TyStatesUnlessDisabled(AControl: TControl; const AStates: TTyStateSet):
 { The colour AFill comes out as over AUnder. 0 where there is no one colour: a gradient, a picture,
   or something translucent with nothing opaque under it (AUnder is 0). }
 function TyFillOver(const AFill: TTyFill; AUnder: TTyColor): TTyColor;
-{ #752. A box -- a check box, a radio node, drawn as a part of a list, a tree or a grid -- on a row
-  that is highlighted. In most themes the highlight is the accent, which is the fill of a checked
-  box too. AStyle is the box's own look; the look for a selected row (AKey, 'TyCheckBoxOnSelection'
-  and its kind, in the same states) goes over it.
+{ What stands on a row that is highlighted. In most themes the highlight is the accent, and then
+  - a box (#752: a check box, a radio node, drawn as a part of a list, a tree or a grid) that is
+    checked has the same fill;
+  - the ink of a disabled item (#755; AText), chosen for the ground of the list, cannot be read.
+  AStyle is the usual look of the box, or of the item with the fill of its row. The look for a
+  selected row (AKey, 'TyCheckBoxOnSelection' and its kind, in the same states) goes over it.
   A rule the theme itself writes always applies. The base layer's is for a theme that says nothing
-  about it, so it must not make things worse: it applies where the box, by its edge or its fill,
-  stands out less than 3:1 from the row, and stands out more with the rule than without.
-  AGround is the colour the row has there, opaque (TyFillOver). 0: it cannot be told, and the rule
-  applies. }
+  about it, so it must not make things worse: it applies where the box, by its edge or its fill, or
+  the text stands out less than 3:1 from the row, and stands out more with the rule than without.
+  AGround is what AStyle is painted on, opaque: the row for a box, what lies under the row for an
+  item (TyFillOver). 0: it cannot be told, and the rule applies. }
 procedure TyStyleOnSelection(var AStyle: TTyStyleSet; AController: TTyCustomStyleController;
-  const AKey, AClass: string; const AStates: TTyStateSet; AGround: TTyColor);
+  const AKey, AClass: string; const AStates: TTyStateSet; AGround: TTyColor;
+  AText: Boolean = False);
 
 type
   { #154: a cursor a control shows for a while over part of itself -- a divider, a resize
@@ -4882,8 +4885,27 @@ begin
   end;
 end;
 
+{ How much the text of an item stands out from the fill of its own row. A translucent ink is laid
+  without gamma, as the renderers of Windows and Cocoa do (TyLayKeptText). }
+function TextOnRow(const AItem: TTyStyleSet; AUnder: TTyColor): Double;
+var
+  fill: TTyColor;
+begin
+  Result := 0;
+  fill := AUnder;
+  if tpBackground in AItem.Present then fill := TyFillOver(AItem.Background, AUnder);
+  if (TyAlphaOf(fill) > 0) and (tpTextColor in AItem.Present) then
+    Result := TyContrast(TyCompositeOver(AItem.TextColor, fill), fill);
+end;
+
 procedure TyStyleOnSelection(var AStyle: TTyStyleSet; AController: TTyCustomStyleController;
-  const AKey, AClass: string; const AStates: TTyStateSet; AGround: TTyColor);
+  const AKey, AClass: string; const AStates: TTyStateSet; AGround: TTyColor; AText: Boolean);
+
+  function StandsOut(const ALook: TTyStyleSet): Double;
+  begin
+    if AText then Result := TextOnRow(ALook, AGround) else Result := BoxOnRow(ALook, AGround);
+  end;
+
 var
   look, there: TTyStyleSet;
 begin
@@ -4891,8 +4913,7 @@ begin
   if look.Present = [] then Exit;
   there := AStyle;
   TyMergeStyleSet(there, look);
-  if AController.Model.ThemeWrites(AKey)
-     or OnSelectionHelps(BoxOnRow(AStyle, AGround), BoxOnRow(there, AGround)) then
+  if AController.Model.ThemeWrites(AKey) or OnSelectionHelps(StandsOut(AStyle), StandsOut(there)) then
     AStyle := there;
 end;
 

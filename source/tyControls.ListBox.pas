@@ -278,6 +278,9 @@ type
       two-column property inspector) uses it; every subclass that really does draw one line of
       text per row keeps the shared key, which is why they can all be restyled at once. }
     function GetItemStyleTypeKey: string; virtual;
+    { The look of a row in AStates, from that key; a row that is selected and off at once has a
+      look of its own (that key + 'OnSelection', #755). }
+    function RowStyleIn(const AStates: TTyStateSet): TTyStyleSet;
     { The state set ONE ROW resolves, after the base has decided active/hover/normal. The
       row loop lives in RenderTo, so this is the only seam through which a descendant can
       say something about an individual row's condition -- TTyCheckListBox adds tysDisabled
@@ -891,6 +894,15 @@ end;
 function TTyCustomListBox.GetItemStyleTypeKey: string;
 begin
   Result := 'TyListItem';
+end;
+
+function TTyCustomListBox.RowStyleIn(const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := PartStyle(GetItemStyleTypeKey, '', AStates,
+    not (tysActive in AStates));   // the list's font (#113); a selected row keeps its ink
+  if [tysActive, tysDisabled] <= AStates then
+    TyStyleOnSelection(Result, ActiveController, GetItemStyleTypeKey + 'OnSelection', '',
+      [tysDisabled], TyFillOver(CurrentStyle.Background, 0), True);
 end;
 
 function TTyCustomListBox.ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet;
@@ -2514,8 +2526,7 @@ var
       Include(ItemStates, tysNormal);
     ItemStates := ItemStatesFor(AIndex, ItemStates);
     // Resolve the row style for this row ('TyListItem', or the descendant's own key)
-    RowStyle := PartStyle(GetItemStyleTypeKey, '', ItemStates,
-      not (tysActive in ItemStates));   // the list's font (#113); a selected row keeps its ink
+    RowStyle := RowStyleIn(ItemStates);
     if tpBackground in RowStyle.Present then
       P.FillBackground(AFill, RowStyle.Background, ACorners);
     // Per-item content (default: the text; a subclass draws a swatch/glyph + text).
@@ -3120,8 +3131,7 @@ begin
   else if odHotLight in AState then st := [tysHover]
   else st := [tysNormal];
   st := ItemStatesFor(Index, st);
-  s := ItemContentStyle(Index,
-    PartStyle(GetItemStyleTypeKey, '', st, not (tysActive in st)));
+  s := ItemContentStyle(Index, RowStyleIn(st));
   { Dimmed as the box dims itself (:disabled's opacity): EndPaint mixes the box towards its
     parent's ground (TyApplyStyleOpacity), so the row's colours are mixed towards the same
     one here -- the text then comes out the colour the box's own text does. Not through the

@@ -1197,6 +1197,9 @@ end;
 function TTyCustomNavigationView.ItemStyle(AIndex: Integer; const AStates: TTyStateSet): TTyStyleSet;
 begin
   Result := PartStyle(TyNavigationViewItemKey, ItemClasses, AStates);
+  if [tysSelected, tysDisabled] <= AStates then   { #755: the view is off, a lone item cannot be }
+    TyStyleOnSelection(Result, ActiveController, 'TyNavigationViewItemOnSelection', ItemClasses,
+      [tysDisabled], TyFillOver(CurrentStyle.Background, 0), True);
 end;
 
 function TTyCustomNavigationView.OwnerDrawStateOf(AIndex: Integer): TOwnerDrawState;

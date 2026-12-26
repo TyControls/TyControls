@@ -1780,6 +1780,7 @@ This block has **no state rules**. To fade a disabled image you must write
 | `TyValueListEditor` | Property grid frame (shares a block with `TyListBox`) | `TTyValueListEditor` | `:hover` `:focus` `:disabled` |
 | `TyRibbonGallery` | The ribbon gallery's in-ribbon row frame (shares a block with `TyListBox`) | `TTyRibbonGallery` | `:hover` `:focus` `:disabled` |
 | `TyListItem` | A single row: `background` sets the row fill, `color` the text | `TTyListBox`; the tiles of `TTyRibbonGallery` still resolve it too | `:hover` `:active` (= the selected row) |
+| `TyListItemOnSelection` | A row that is selected and turned off at once (`ItemEnabled[i] := False`), laid over `TyListItem`: `background` is the row, `color` the text. The built-in themes tone both down. When it applies: see [below](#keys-for-a-selected-row) | `TTyCheckListBox`, `TTyCheckComboBox`, `TTyAdvancedListBox` | `:disabled` |
 | `TyValueListEditorRow` | One property grid row (shares a block with `TyListItem`) | `TTyValueListEditor` | `:hover` `:active` |
 | `TyValueListEditorGroup` | A heading row of the property grid (`TTyValueRow.Heading`, the property grid's categories) at rest: its band, ink and weight; hung on `TyValueListEditorRow` | `TTyValueListEditor` | — (hovered or selected it is drawn as `TyValueListEditorRow`) |
 | `TyCheckListHeader` | A header row of the check list (`Header[]`): band, ink, weight, padding. Its colours come from `--checklist-header-color` / `--checklist-header-background` (§3.13) | `TTyCheckListBox` | `:disabled` (a header is never selected and takes no hover) |
@@ -1815,15 +1816,26 @@ selection hidden by `HideSelection`, or the paler one of an unfocused grid, the 
 - **If the theme writes the key itself**, in the theme file or in a controller's `StyleOverride`, its rule applies on
   every selected row. Name every property in it: a rule for a state does not switch the base layer off (§8.1), so
   what it leaves out still comes from there. A `TyCheckBoxOnSelection:active` with a `background` only has the edge
-  of the base layer's rule too. A theme that starts as a copy of `light.tycss` contains these rules: there they are
-  its own, and always apply.
+  of the base layer's rule too, and a `TyListItemOnSelection:disabled` with a `color` only has its row fill. A theme
+  that starts as a copy of `light.tycss` contains these rules: there they are its own, and always apply.
 - **If it does not**, the rule of the base layer is used. The base layer cannot know your selection colour, so its
   rule applies only where it is needed: where the part's usual look is not clear on the row (a contrast under 3:1)
-  and the rule makes it clearer. For a box the clearer of its edge and its fill counts. The row's colour is the one
-  it really has: the hover fill on a hovered cell, the blended colour for a translucent fill. With a gradient or a
-  picture it cannot be worked out, and the rule applies.
+  and the rule makes it clearer. For a box the clearer of its edge and its fill counts, for an item that is turned
+  off its text against the row. The row's colour is the one it really has: the hover fill on a hovered cell, the
+  blended colour for a translucent fill. With a gradient or a picture it cannot be worked out, and the rule applies.
 
-So a theme can choose a pale selection without writing anything for the boxes on it.
+So the boxes need no rule when a theme gives the selected row a colour of its own. A disabled item usually does. The
+base layer turns its row into a pale tint of the **accent**, wherever the grey of `TyListItem:disabled` has less than
+3:1 on the selection, and the default grey has less even on a light grey or a light green. Among grey or green rows
+that one is then light blue. Write the rule with the fill of your selection and an ink that reads on it:
+
+```css
+TyListItem:active              { background: #E5E7EB; color: #111827; }
+TyListItemOnSelection:disabled { background: #E5E7EB; color: #6B7280; }   /* 3.9:1 */
+```
+
+For a navigation view in the fill style the two are `TyNavigationViewItem.fill:selected` and
+`TyNavigationViewItemOnSelection.fill:disabled`.
 
 #### 8.2.10 The data grid `TTyGrid`
 
@@ -2033,6 +2045,7 @@ key; they share one rule block.
 | `TySplitView` | The collapsible pane's surface. Its border is one line on the content side (`border-color` is the line, `border-width` its thickness); the other three sides have none. `shadow` is drawn only while an overlay pane is out of its slot, on a strip beside the pane; the strip takes the ground of the content control under it (its theme's solid background, or its `Color`), not the text or children on it. `--splitview-animation-duration` (ms, 200) is the open/close time; the colours are `--splitview-bg`, `--splitview-edge-color` and `--splitview-shadow-color` | `TTySplitView` | `:disabled`; variant `.overlay` (overlay mode) |
 | `TyNavigationView` | The navigation view's frame. The built-in theme paints no background: in a pane it shows the pane's. `padding` is the room around the items | `TTyNavigationView` | `:disabled` |
 | `TyNavigationViewItem` | One item. Left and right `padding` place the icon and caption; `:selected` is the selected item, `:active` pressed, `:focus` the keyboard's item (draws `outline`). The selection style is a class: `.pill` (rounded fill and a short bar), `.bar` (square fill and a full-height bar), `.fill` (the whole item in the accent); the narrow mode adds `.narrow`. Size tokens: `--navview-item-height`, `--navview-item-spacing`, `--navview-icon-size`, `--navview-icon-gap`, `--navview-scroll-button-height`; `--navview-selection-style` is the style when `SelectionStyle` is `nvssDefault` (`pill` / `bar` / `fill`) | `TTyNavigationView` | `:hover` `:selected` `:active` `:focus` `:disabled`; variants `.pill` `.bar` `.fill` `.narrow` |
+| `TyNavigationViewItemOnSelection` | Laid over `TyNavigationViewItem`, with the same classes, for the selected item of a navigation view that is turned off. The built-in rule is for `.fill` only (as `TyListItemOnSelection`) | `:disabled` |
 | `TyNavigationViewIndicator` | The bar at the reading start of the selected item (`.pill` and `.bar` styles). Reads `background` and `border-radius` only; its size is `--navview-indicator-width` and `--navview-indicator-height` (`.bar` takes the item's height) | `TTyNavigationView` | variants `.pill` `.bar` |
 | `TyNavigationViewButton` | The menu (hamburger) button and the scroll buttons shown when the items do not fit; `color` inks the glyphs | `TTyNavigationView` | `:hover` `:active` `:disabled` |
 
