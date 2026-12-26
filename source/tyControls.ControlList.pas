@@ -490,6 +490,8 @@ type
     procedure Loaded; override;
     procedure FontChanged(Sender: TObject); override;
     procedure Resize; override;
+    { Another theme may have another padding or other borders. }
+    procedure StyleLayoutChanged; override;
     procedure Paint; override;
     procedure PointerStateChanged; override;
     procedure UpdateChildControllers; override;
@@ -2679,6 +2681,12 @@ end;
 procedure TTyCustomControlList.MakeItemVisible(AIndex: Integer);
 begin
   ScrollIntoView(AIndex);
+end;
+
+procedure TTyCustomControlList.StyleLayoutChanged;
+begin
+  inherited StyleLayoutChanged;
+  LayoutChanged;
 end;
 
 procedure TTyCustomControlList.Resize;

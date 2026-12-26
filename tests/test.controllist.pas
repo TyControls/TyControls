@@ -421,6 +421,7 @@ type
     procedure TestAQuestionInsideAHandlerPaintsTheRowRight;
     procedure TestARepaintInsideAHandlerDrawsTheRowsRight;
     procedure TestOnResizeFindsTheNewLayout;
+    procedure TestAThemeWithAnotherPaddingMovesTheItems;
   end;
 
   { #729: the controls in the item are drawn with the list's controller, as the children of any
@@ -5935,6 +5936,24 @@ begin
   FList.OnResize := nil;
   FList.OnChangeBounds := @NoteSize;
   Sized('OnChangeBounds, which comes after it', 320, 250);
+end;
+
+procedure TControlListHandlersTest.TestAThemeWithAnotherPaddingMovesTheItems;
+var
+  ctl: TTyStyleController;
+begin
+  ctl := TTyStyleController.Create(FForm);
+  ctl.LoadThemeCss('TyListBox { padding: 2px; }');
+  FList.Controller := ctl;
+  PaintOnce(FList);
+  AssertEquals('setup', 2, FList.ItemRect(0).Left);
+  ctl.LoadThemeCss('TyListBox { padding: 20px; }');
+  AssertEquals('at once', 20, FList.ItemRect(0).Left);
+  AssertEquals('the first one is lower as well', 20, FList.ItemRect(0).Top);
+  AssertEquals('and the item is narrower', FList.ItemRect(0).Right - 20,
+    FList.ItemControls.Width);
+  FList.StyleOverride := 'padding: 7px';
+  AssertEquals('the list''s own', 7, FList.ItemRect(0).Left);
 end;
 
 { TControlListControllerTest }
