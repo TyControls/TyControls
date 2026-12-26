@@ -388,12 +388,15 @@ type
     FDepth, FDeepest: Integer;
     FInside: string;        // the answers they got
     FResizes: string;       // what OnResize found
+    FRepaints: Integer;     // how often TurnOffAndRepaint still paints
     procedure MayRaise(const AEvent: string; AIndex: Integer);
     procedure Before(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
       AState: TOwnerDrawState);
     procedure After(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
       AState: TOwnerDrawState);
     procedure ShowMayRaise(Sender: TObject; AIndex: Integer; AControl: TControl;
+      var AVisible: Boolean);
+    procedure TurnOffAndRepaint(Sender: TObject; AIndex: Integer; AControl: TControl;
       var AVisible: Boolean);
     procedure Ask(AIndex: Integer; AControl: TControl);
     procedure ShowAndAsk(Sender: TObject; AIndex: Integer; AControl: TControl;
@@ -411,6 +414,8 @@ type
     procedure TearDown; override;
   published
     procedure TestAFreedListLeavesNoPictures;
+    procedure TestWithoutARowCacheNoPictureIsKept;
+    procedure TestTheRowCacheTurnedOffInARepaintFromAHandler;
     procedure TestARowThatRaisedIsDrawnAgain;
     procedure TestARowThatRaisedForAnAnswerIsDrawnAgain;
     procedure TestTheUsualAnswerInsideOnShowControl;
@@ -5553,6 +5558,17 @@ begin
   if AControl = FOther then MayRaise('show', AIndex);
 end;
 
+procedure TControlListHandlersTest.TurnOffAndRepaint(Sender: TObject; AIndex: Integer;
+  AControl: TControl; var AVisible: Boolean);
+begin
+  while (AIndex = 2) and (FRepaints > 0) do
+  begin
+    Dec(FRepaints);
+    FList.RowCache := False;
+    PaintOnce(FList);
+  end;
+end;
+
 function TControlListHandlersTest.PaintRaises: Boolean;
 begin
   Result := False;
@@ -5565,6 +5581,36 @@ end;
 
 { #728. A picture is a TBitmap with its canvas and its pixels: counted here by the memory that
   stays, and on Windows by the GDI objects as well. }
+procedure TControlListHandlersTest.TestWithoutARowCacheNoPictureIsKept;
+begin
+  PaintOnce(FList);
+  AssertEquals('setup: all six', 6, FList.KeptRowCount);
+  FList.RowCache := False;
+  FFilled := 0;
+  PaintOnce(FList);
+  AssertTrue('painted afresh', FFilled > 0);
+  AssertEquals('the pictures are gone', 0, FList.KeptRowCount);
+  FList.RowCache := True;
+  PaintOnce(FList);
+  AssertEquals('kept again', 6, FList.KeptRowCount);
+  FFilled := 0;
+  PaintOnce(FList);
+  AssertEquals('and used', 0, FFilled);
+end;
+
+{ The handler of a row turns the pictures off and lets the list repaint, twice, before it returns:
+  the picture it is asked for is still being filled. }
+procedure TControlListHandlersTest.TestTheRowCacheTurnedOffInARepaintFromAHandler;
+begin
+  FList.OnShowControl := @TurnOffAndRepaint;
+  FRepaints := 2;
+  PaintOnce(FList);
+  AssertEquals('setup: it did', 0, FRepaints);
+  FList.OnShowControl := nil;
+  PaintOnce(FList);
+  AssertEquals('gone with the next painting', 0, FList.KeptRowCount);
+end;
+
 procedure TControlListHandlersTest.TestAFreedListLeavesNoPictures;
 const
   CLists = 20;

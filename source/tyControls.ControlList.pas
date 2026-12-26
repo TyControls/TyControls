@@ -3382,7 +3382,7 @@ var
   cell, item, ir: TRect;
   st: TOwnerDrawState;
   dc: HDC;
-  cache: Boolean;
+  cache, nested: Boolean;
   sc: TTyCanvasScale;
   asked: PQuestion;
 begin
@@ -3410,6 +3410,9 @@ begin
     themselves then, as in FindPlaces. }
   asked := FAsked;
   FAsked := nil;
+  { Such a repaint can come in the middle of another painting, too: the picture that one is
+    filling has to stay. }
+  nested := FPainting;
   FPainting := True;
   try
     IntersectClipRect(dc, L.Content.Left, L.Content.Top, L.Content.Right, L.Content.Bottom);
@@ -3443,11 +3446,16 @@ begin
     if Assigned(FOnAfterDrawItems) then FOnAfterDrawItems(Self, ACanvas, L.Content);
   finally
     FPaintIndex := -1;
-    FPainting := False;
+    FPainting := nested;
     FAsked := asked;
     RestoreDC(dc, savedOuter);
   end;
-  if cache then ReleaseUnusedRows else DropRowCache;
+  if cache then
+    ReleaseUnusedRows
+  else if FRowCache or nested then
+    DropRowCache
+  else
+    FreeRowCache;
   { Of the rows that went out of sight nothing is asked. }
   ForgetPlaces(Low(Integer), first - 1);
   ForgetPlaces(last + 1, High(Integer));
