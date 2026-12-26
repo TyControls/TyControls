@@ -45,6 +45,7 @@ type
     { the controls that have a floor, in every layout panel and beside it, AWider x AHigher larger
       than they need to be, over several densities and back: the panel changes nothing }
     procedure CheckRoundTrips(AShown, AAutoSize: Boolean; AWider, AHigher: Integer);
+    procedure SetSwitchHeight(Sender: TObject);
     function Panel(AClass: TWinControlClass; AOwner: TComponent; AParent: TWinControl): TWinControl;
   protected
     procedure SetUp; override;
@@ -89,6 +90,8 @@ type
     procedure AnExceptionOnTheWayLeavesThePanelLaidOut;
     procedure APanelGivesAChildTheRoomItNeeds;
     procedure ARelativePanelLeavesAChildWithoutRulesAlone;
+    procedure ASwitchGivenAnotherHeightOnTheWayKeepsItsWidth;
+    procedure ANewHeightOfASwitchIsToldOnce;
   end;
 
 implementation
@@ -1463,6 +1466,64 @@ begin
       p.Free;
     end;
   end;
+end;
+
+procedure TTySizeFloorTest.SetSwitchHeight(Sender: TObject);
+begin
+  (FForm.FindComponent('S') as TControl).Height := (Sender as TControl).Height + 10;
+end;
+
+{ An OnChangeBounds runs in the middle of the pass, and what it gives the switch is a new height to
+  an old font: together they make a width that belongs to neither density. }
+procedure TTySizeFloorTest.ASwitchGivenAnotherHeightOnTheWayKeepsItsWidth;
+var
+  sw: TControl;
+  p: TPanel;
+  w: Integer;
+begin
+  sw := Make(TTyToggleSwitch, 'S');
+  p := TPanel.Create(FForm);
+  p.Parent := FForm;
+  p.OnChangeBounds := @SetSwitchHeight;
+  p.SetBounds(0, 300, 100, 40);
+  AssertEquals('setup', 50, sw.Height);
+  sw.Width := 1;
+  w := sw.Width;
+  ToDensity(96, 192);
+  AssertEquals('setup: not scaled by the pass alone', 90, sw.Height);
+  ToDensity(192, 96);
+  AssertEquals('the height is as it was', 50, sw.Height);
+  AssertEquals('and so is the width', w, sw.Width);
+end;
+
+{ Its least width goes with the height, and the parent hears of both together: of the width first, a
+  container that lays out at once would do it for the switch as it was. }
+procedure TTySizeFloorTest.ANewHeightOfASwitchIsToldOnce;
+var
+  host: THost;
+  sw: TTyToggleSwitch;
+
+  function Told: Integer;
+  begin
+    sw.SetBounds(0, 0, 500, 30);
+    host.NTold := 0;
+    sw.Height := 60;
+    Result := host.NTold;
+  end;
+
+var
+  bare: Integer;
+begin
+  host := THost.Create(FForm);
+  host.Parent := FForm;
+  host.SetBounds(0, 0, 700, 300);
+  sw := Make(TTyToggleSwitch, 'S') as TTyToggleSwitch;
+  sw.Parent := host;
+  sw.Caption := '';
+  bare := Told;
+  AssertTrue('setup: it is told of a height', bare > 0);
+  sw.Caption := 'A caption to measure';
+  AssertEquals('as often as without a caption', bare, Told);
 end;
 
 initialization

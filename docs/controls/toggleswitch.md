@@ -84,6 +84,7 @@ TTyToggleSwitch 继承自 `TTyCustomControl`（`tyControls.Base`）的通用状�
 
 - **轨道：** 使用 `TyToggleSwitch` 样式规则绘制背景与边框；若主题未声明 `border-radius`，引擎自动使用控件高度的一半（胶囊形）。支持 `:hover`（Batch ④，悬停时轨道略深）、`:active`（ON 或按下）、`:focus`、`:disabled`。
 - **旋钮：是独立子部件 typeKey `TyToggleKnob`（Batch ④，tier-a 着色面）。** 旋钮的填充色取 `TyToggleKnob` 的 `background`（默认 `#FFFFFF`），圆角取其 `border-radius`（默认 `12px`），不再借用 `TyToggleSwitch` 的 `color`。旋钮在 OFF 时位于轨道左侧，ON 时位于右侧；边距为 3 逻辑像素（DPI 缩放）。
+- **带文字时，最小宽度跟着高度走：** 轨道的宽度是控件高度的 44/24，`Caption` 和状态文字排在它旁边，所以控件越高，最小宽度越大。改高度的同时最小宽度就更新了（`Constraints.EffectiveMinWidth`），不用等重画（#735）。因为变高而加宽的部分，高度降回来就收回去，回到你给它的宽度；锚定在右边的开关向左加宽。没有文字的开关没有最小尺寸，给多大画多大。
 - **旋钮圆角钳制：** `TyToggleKnob.border-radius` 经 `TyClampRadius` 钳到旋钮逻辑半径（`旋钮边长/2`）。默认 44×24 开关下旋钮半径约 9px，`Min(12, 9) = 9` → 仍是完整圆。把 token 调小即可得到圆角方块旋钮，超大值不会让旋钮越出自身轮廓。
 
 ### light.tycss 示例规则

@@ -244,6 +244,9 @@ type
     function ContentRect: TRect;   // interior after theme padding, in client coords
     { The item of AControl, made when it has none and ACreate. }
     function ItemFor(AControl: TControl; ACreate: Boolean): TTyRelativePanelControlItem;
+    { Lays the children out by the sizes they have. True when one came out in another size than it
+      was laid out in. }
+    function PlaceChildren: Boolean;
   protected
     procedure Resize; override;
     procedure Loaded; override;
@@ -1163,6 +1166,12 @@ begin
 end;
 
 procedure TTyCustomRelativePanel.PerformLayout;
+begin
+  { #735: see TTyCustomLayoutPanel.Relayout }
+  if PlaceChildren then PlaceChildren;
+end;
+
+function TTyCustomRelativePanel.PlaceChildren: Boolean;
 var
   nodes: TTyRelativeNodes;
   boxes: TTyRelativeBoxes;
@@ -1185,6 +1194,7 @@ var
   end;
 
 begin
+  Result := False;
   if FInLayout or FInAutoSize or (FControlCollection = nil) then Exit;
   if [csLoading, csDestroying] * ComponentState <> [] then Exit;
   if FControlCollection.UpdateCount > 0 then Exit;
@@ -1267,7 +1277,9 @@ begin
       b := Rect(b.Left + sp.Left, b.Top + sp.Top, b.Right - sp.Right, b.Bottom - sp.Bottom);
       if b.Right < b.Left then b.Right := b.Left;
       if b.Bottom < b.Top then b.Bottom := b.Top;
-      items[i].Control.SetBounds(b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top);
+      ctl := items[i].Control;
+      ctl.SetBounds(b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top);
+      if (ctl.Width <> b.Right - b.Left) or (ctl.Height <> b.Bottom - b.Top) then Result := True;
     end;
   finally
     EnableAlign;

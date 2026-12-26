@@ -58,6 +58,11 @@ type
     FAlignment: TLeftRight;
     FReadOnly: Boolean;
     FSlideOver: Boolean;   // the change under way is the user's: the knob slides over (#711)
+    FTextRoom: Integer;    // what the size floor holds beside the track, device px (#735)
+    { #735: the width it was given, and how high it was then. It is wider than that only while its
+      height asks for more. }
+    FGivenWidth, FGivenHeight: Integer;
+    FScaling: Boolean;     // LCL is scaling the bounds
     procedure SetChecked(const AValue: Boolean);
     procedure EnsureTimer;
     procedure HandleTimer(Sender: TObject);
@@ -65,6 +70,8 @@ type
     procedure SetStateCaptions(AValue: TTyToggleSwitchStateCaptions);
     procedure SetShowStateCaption(AValue: Boolean);
     procedure SetAlignment(AValue: TLeftRight);
+    procedure BeginScaling(const AXFactor, AYFactor: Double);
+    procedure EndScaling;
   protected
     { #424: the style the state text is drawn with: TyToggleSwitchState in the switch's class and
       states (on = tysActive), with the switch's font and StyleOverride laid over it (PartStyle);
@@ -111,6 +118,17 @@ type
       下限时会挡住这里的重算(见 tyControls.Base.pas)。没有它,一次 100%->250%
       把系数应用了两遍,来回三趟宽度还会继续往上爬。 }
     procedure DoUpdateSizeConstraints; override;
+    { #735. The track is as wide as the switch is high (44:24), so beside a caption the least
+      width goes with the height. It is there before LCL holds the new bounds to it, and nothing
+      is measured for it: the texts have not changed.
+      A height that asks for more width than the switch was given makes it wider, away from the
+      edge it is anchored to, and one that does not gives it its width back. A container that
+      stretches it hands it heights that do not last -- while the window's edge is dragged, or on
+      the way to a monitor of another density -- and none of them may leave its mark. }
+    procedure ChangeBounds(ALeft, ATop, AWidth, AHeight: Integer; KeepBase: Boolean); override;
+    procedure DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+      const AXProportion, AYProportion: Double); override;
+    procedure ChangeScale(Multiplier, Divider: Integer); override;
     { #172: the caption is the control's own Caption -- a field of its own hid it, and an
       action's caption never showed. A new one re-fits AutoSize and the size floor. }
     procedure TextChanged; override;
@@ -263,7 +281,7 @@ type
 implementation
 
 uses
-  tyControls.StrConsts;
+  Math, tyControls.StrConsts;
 
 { TTyToggleSwitchStateCaptions }
 
@@ -433,6 +451,13 @@ begin
   end;
 end;
 
+{ The width of the switch zone beside a text, in a switch AHeight high: RenderTo's SwitchW. }
+function TrackWidth(AHeight: Integer): Integer;
+begin
+  if AHeight < 1 then AHeight := 1;
+  Result := MulDiv(AHeight, 44, 24);
+end;
+
 function TTyCustomToggleSwitch.DisplayCaption: string;
 var
   mp: Integer;
@@ -571,18 +596,15 @@ end;
 procedure TTyCustomToggleSwitch.CalculatePreferredSize(var PreferredWidth,
   PreferredHeight: Integer; WithThemeSpace: Boolean);
 var
-  ppi, devH, switchW, tw, th, sw, sh: Integer;
+  ppi, tw, th, sw, sh: Integer;
 begin
   ppi := Font.PixelsPerInch;
   if ppi <= 0 then ppi := 96;
   { 开关区的宽度完全由高度推出(44:24 的药丸比例)—— RenderTo 里 SwitchW 的同一条式子。
     这个控件是无边框的窗口化控件,Paint 把 ClientRect 交给 RenderTo,所以那里的 DevH 就是
     这里的 Height。宽度依赖高度、高度不依赖宽度,所以两者之间不会来回弹。 }
-  devH := Height;
-  if devH < 1 then devH := 1;
-  switchW := MulDiv(devH, 44, 24);
   MeasureCaption(ppi, tw, th);
-  PreferredWidth := switchW;
+  PreferredWidth := TrackWidth(Height);
   { 有标题时,RenderTo 把标题画进 [开关区右缘 + TyCheckBoxGap, 客户区右缘],左对齐并裁剪到
     这个矩形 —— 少算一个像素就是吃掉标题最后一个字。所以这里必须把间隙和标题都算进来。
     (TyToggleSwitch 的绘制路径不使用 padding 令牌 —— 主题也没给它 —— 所以预留里也没有
@@ -631,7 +653,91 @@ begin
     #424: the state text's line too, which a theme may give a font of its own. }
   MeasureStateCaption(ppi, sw, sh);
   if sh > th then th := sh;
+  FTextRoom := prefW - TrackWidth(Height);
   SetSizeFloor(prefW, th);
+end;
+
+procedure TTyCustomToggleSwitch.ChangeBounds(ALeft, ATop, AWidth, AHeight: Integer;
+  KeepBase: Boolean);
+var
+  was, least, newHeight, asked: Integer;
+begin
+  was := Width;
+  least := Constraints.EffectiveMinWidth;
+  newHeight := Constraints.MinMaxHeight(AHeight);
+  { LCL scales the floor with the bounds in a DPI pass. }
+  if (AHeight <> Height) and (FSizeFloor.Width > 0) and not (FScaling and InDpiAdjust) then
+    FSizeFloor.PutWithBounds(Self, TrackWidth(newHeight) + FTextRoom, FSizeFloor.Height);
+  if not FScaling then
+    if (FSizeFloor.Width > 0) and ((AWidth = was) or ((AWidth = least) and (AWidth > was))) then
+    begin
+      { The width it has, or the least one for the height it has, which LCL asks for in the name of
+        whoever wants less: nobody asks for another width, and the one it was given counts. Longer
+        texts need theirs at every height, though, once they have been measured. }
+      asked := AWidth;
+      if not FSizeFloor.FontDue(Self) then
+        FGivenWidth := Max(FGivenWidth, TrackWidth(FGivenHeight) + FTextRoom);
+      AWidth := Constraints.MinMaxWidth(FGivenWidth);
+      if Anchors * [akLeft, akRight] = [akRight] then Inc(ALeft, asked - AWidth);
+    end
+    else
+    begin
+      asked := Constraints.MinMaxWidth(AWidth);
+      { one that comes to the width it has was refused, not given }
+      if (asked <> was) or (FSizeFloor.Width = 0) then
+      begin
+        FGivenWidth := asked;
+        FGivenHeight := newHeight;
+      end;
+    end;
+  { LCL may lay the parent out in here, and come back: what was given is what it was given now }
+  inherited ChangeBounds(ALeft, ATop, AWidth, AHeight, KeepBase);
+end;
+
+procedure TTyCustomToggleSwitch.DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+  const AXProportion, AYProportion: Double);
+begin
+  if not (AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI]) then
+  begin
+    inherited DoAutoAdjustLayout(AMode, AXProportion, AYProportion);
+    Exit;
+  end;
+  BeginScaling(AXProportion, AYProportion);
+  try
+    inherited DoAutoAdjustLayout(AMode, AXProportion, AYProportion);
+  finally
+    EndScaling;
+  end;
+end;
+
+procedure TTyCustomToggleSwitch.ChangeScale(Multiplier, Divider: Integer);
+begin
+  if Multiplier = Divider then Exit;
+  { it scales the floor and then sets the bounds; a new font is measured in between }
+  BeginScaling(Multiplier / Divider, Multiplier / Divider);
+  try
+    inherited ChangeScale(Multiplier, Divider);
+  finally
+    EndScaling;
+  end;
+end;
+
+{ What the floor and the bounds are made of is scaled as they are. }
+procedure TTyCustomToggleSwitch.BeginScaling(const AXFactor, AYFactor: Double);
+begin
+  FScaling := True;
+  FTextRoom := Round(FTextRoom * AXFactor);
+  if FGivenWidth = Width then
+    FGivenWidth := 0   // whatever LCL makes of it
+  else
+    FGivenWidth := Round(FGivenWidth * AXFactor);
+  FGivenHeight := Round(FGivenHeight * AYFactor);
+end;
+
+procedure TTyCustomToggleSwitch.EndScaling;
+begin
+  FScaling := False;
+  if FGivenWidth = 0 then FGivenWidth := Width;
 end;
 
 procedure TTyCustomToggleSwitch.EnsureTimer;

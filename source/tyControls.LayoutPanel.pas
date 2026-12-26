@@ -72,6 +72,9 @@ type
     function GetSpacing: Integer;
     procedure SetSpacing(AValue: Integer);
     procedure Relayout;
+    { Lays the children out by the sizes they have. True when one came out in another size than it
+      was laid out in. }
+    function PlaceChildren: Boolean;
     { #470/#471, designer: a child dropped or dragged takes the place in the order its centre
       lands on, next to the nearest other child (VCL's stack panel does the same). Inside an
       update of the list; the caller lays out. }
@@ -340,11 +343,8 @@ end;
 
 procedure TTyCustomLayoutPanel.Relayout;
 var
-  e: TTyLayoutEntries;
-  cr, r: TRect;
-  ext: TSize;
+  r: TRect;
   i, moved: Integer;
-  bs: TControlBorderSpacing;
 begin
   if FInLayout or (FItems = nil) then Exit;
   if [csLoading, csDestroying] * ComponentState <> [] then Exit;
@@ -380,6 +380,20 @@ begin
       FInLayout := False;
     end;
   end;
+  { #735: a switch that is stretched gets wider or narrower with its height, and the children
+    after it stand where it would have ended. The height is there now, so once more is enough. }
+  if PlaceChildren then PlaceChildren;
+end;
+
+function TTyCustomLayoutPanel.PlaceChildren: Boolean;
+var
+  e: TTyLayoutEntries;
+  cr, r: TRect;
+  ext: TSize;
+  i: Integer;
+  bs: TControlBorderSpacing;
+begin
+  Result := False;
   e := Entries;
   if Length(e) = 0 then Exit;
   cr := ClientRect;
@@ -398,6 +412,8 @@ begin
       if r.Right < r.Left then r.Right := r.Left;
       if r.Bottom < r.Top then r.Bottom := r.Top;
       e[i].Control.SetBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+      if (e[i].Control.Width <> r.Right - r.Left) or (e[i].Control.Height <> r.Bottom - r.Top) then
+        Result := True;
       e[i].Item.FSlot := e[i].Control.BoundsRect;
       e[i].Item.FHasSlot := True;
     end;

@@ -84,6 +84,10 @@ type
       told, and LCL applies a minimum only where bounds change: a layout too many moves the next
       control before its own floor has risen, and leaves it too small. }
     procedure Put(AControl: TControl; AWidth, AHeight: Integer);
+    { #735. For a floor that goes with the bounds LCL is about to set. The widgetset is told and
+      the parent is not: it hears of the bounds, and a container that lays out at once would do so
+      with the new floor and the old bounds. }
+    procedure PutWithBounds(AControl: TControl; AWidth, AHeight: Integer);
     procedure Restore(AControl: TControl);
     { Called before LCL scales the control's bounds, and nobody is told: one of those containers
       would size the control up to the new floor there and then, and LCL scale that size once
@@ -1464,6 +1468,17 @@ begin
     TFloorControlAccess(AControl).DoConstraintsChange(AControl.Constraints);
   finally
     AControl.EnableAutoSizing{$IFDEF DebugDisableAutoSizing}('TTySizeFloor.Put'){$ENDIF};
+  end;
+end;
+
+procedure TTySizeFloor.PutWithBounds(AControl: TControl; AWidth, AHeight: Integer);
+begin
+  if not Store(AControl, AWidth, AHeight) then Exit;
+  FStoring := True;
+  try
+    TFloorControlAccess(AControl).DoConstraintsChange(AControl.Constraints);
+  finally
+    FStoring := False;
   end;
 end;
 

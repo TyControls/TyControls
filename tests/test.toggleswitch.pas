@@ -5,7 +5,9 @@ uses
   Classes, SysUtils, Types, TypInfo, Graphics, Forms, Controls, LCLType, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Base,
-  tyControls.ToggleSwitch, tyControls.ToolBar;
+  ExtCtrls, ComCtrls, LCLIntf,
+  tyControls.ToggleSwitch, tyControls.ToolBar, tyControls.FlowPanel, tyControls.StackPanel,
+  tyControls.RelativePanel, tyControls.PageScroller;
 type
   { Probe subclass: exposes protected CurrentStates and RenderTo }
   TTyToggleSwitchProbe = class(TTyToggleSwitch)
@@ -18,6 +20,14 @@ type
     procedure CallPreferred(out AW, AH: Integer);
     // Expose the protected caption measurement the size floor is derived from.
     procedure CallMeasure(APPI: Integer; out AW, AH: Integer);
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+    procedure DoConstraintsChange(Sender: TObject); override;
+  public
+    Measured: Integer;   // how often its texts were measured for a size
+    { the least width it had when the widgetset was last told of one, and its height then }
+    ToldWidth, ToldAt: Integer;
   end;
 
   TChangeCounter = class
@@ -73,12 +83,50 @@ type
     floor the switch publishes for that, and the deliberate absence of one when there is no
     caption to protect. }
   TTyToggleSwitchSizeFloorTest = class(TTestCase)
+  private
+    { what the switch needs at the height it has }
+    function Need(ASwitch: TTyToggleSwitchProbe): Integer;
   published
     procedure TestMinimumFitsTheCaption;
     procedure TestMinimumWidthIsThePreferredWidth;
     procedure TestNoCaptionNoFloor;
     procedure TestMinimumSurvivesAHeightPinningParent;
     procedure TestSmallerFontLowersTheMinimum;
+    { #735: the track is as wide as the switch is high }
+    procedure TestTheMinimumWidthGoesWithTheHeight;
+    procedure TestAHeightItCannotHaveDoesNotCount;
+    procedure TestNothingIsMeasuredForAnotherHeight;
+    procedure TestWithoutATextAnyHeightLeavesTheWidthFree;
+    procedure TestItsNeighbourInAFlowPanelMovesAtOnce;
+    procedure TestScaleByTakesTheTextsShareAlong;
+    procedure TestTheWidgetsetHearsOfItBeforeTheBounds;
+  end;
+
+  { #735: a switch with a caption whose height somebody else decides -- on a form that shows, off the
+    screen, where LCL lays out as it does for a user, and on one that does not. }
+  TToggleSwitchStretchTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FSw, FNext: TTyToggleSwitchProbe;
+    procedure NewForm(AShow: Boolean);
+    procedure Settle;
+    procedure ToDensity(AFrom, ATo: Integer);
+    { on AHost, a container that stretches FSw from edge to edge, with FNext beside it }
+    procedure Stretched(AKind: Integer; AAlign: TAlign; AHeight: Integer; AHost: TWinControl);
+    function Where: string;
+  protected
+    procedure TearDown; override;
+  published
+    procedure TheWidthIsTheSameAfterEveryMonitor;
+    procedure AlsoOnAPageThatDoesNotShow;
+    procedure AndWhenTheWindowWasHigher;
+    procedure TheNextOneIsBesideItAtOnce;
+    procedure AlignedByItselfToo;
+    procedure ItGrowsAwayFromTheEdgeItIsAnchoredTo;
+    procedure TheLastWidthAskedForIsTheOneItWasGiven;
+    procedure ACaptionThatNeededMoreIsNoHeight;
+    procedure AtItsLeastWidthItIsAsWideAsOutsideAPanel;
+    procedure WhatItWasGivenIsScaledWithIt;
   end;
 
   TTyToggleSwitchPixelTest = class(TTestCase)
@@ -138,6 +186,20 @@ procedure TTyToggleSwitchProbe.CallPreferred(out AW, AH: Integer);
 begin
   AW := 0; AH := 0;
   CalculatePreferredSize(AW, AH, True);
+end;
+
+procedure TTyToggleSwitchProbe.CalculatePreferredSize(var PreferredWidth,
+  PreferredHeight: Integer; WithThemeSpace: Boolean);
+begin
+  Inc(Measured);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+procedure TTyToggleSwitchProbe.DoConstraintsChange(Sender: TObject);
+begin
+  ToldWidth := Constraints.EffectiveMinWidth;
+  ToldAt := Height;
+  inherited DoConstraintsChange(Sender);
 end;
 
 procedure TTyToggleSwitchProbe.CallMeasure(APPI: Integer; out AW, AH: Integer);
@@ -1046,7 +1108,633 @@ begin
   end;
 end;
 
+function NeededWidth(ASwitch: TTyToggleSwitchProbe): Integer;
+var
+  h: Integer;
+begin
+  ASwitch.CallPreferred(Result, h);
+end;
+
+function TTyToggleSwitchSizeFloorTest.Need(ASwitch: TTyToggleSwitchProbe): Integer;
+begin
+  Result := NeededWidth(ASwitch);
+end;
+
+{ No repaint in between: until one came the old least width was enforced, and that is the width a
+  layout got. }
+procedure TTyToggleSwitchSizeFloorTest.TestTheMinimumWidthGoesWithTheHeight;
+const
+  CHeights: array[0..4] of Integer = (60, 30, 100, 24, 41);
+var
+  F: TForm;
+  Sw: TTyToggleSwitchProbe;
+  texts, i: Integer;
+  s: string;
+begin
+  F := TForm.CreateNew(nil);
+  try
+    for texts := 1 to 3 do   // the caption, the state's text, both
+    begin
+      Sw := TTyToggleSwitchProbe.Create(F);
+      Sw.Parent := F;
+      if texts and 1 <> 0 then Sw.Caption := 'Synchronise';
+      Sw.ShowStateCaption := texts and 2 <> 0;
+      for i := 0 to High(CHeights) do
+      begin
+        s := Format('texts %d, %d high: ', [texts, CHeights[i]]);
+        Sw.SetBounds(0, 0, 10, CHeights[i]);
+        AssertEquals(s + 'setup', CHeights[i], Sw.Height);
+        AssertEquals(s + 'the least width', Need(Sw), Sw.Constraints.EffectiveMinWidth);
+        AssertEquals(s + 'and no narrower, by the same call', Need(Sw), Sw.Width);
+      end;
+      Sw.Height := 80;
+      AssertEquals('Height alone', Need(Sw), Sw.Width);
+      Sw.Free;
+    end;
+  finally
+    F.Free;
+  end;
+end;
+
+procedure TTyToggleSwitchSizeFloorTest.TestAHeightItCannotHaveDoesNotCount;
+var
+  F: TForm;
+  Sw: TTyToggleSwitchProbe;
+begin
+  F := TForm.CreateNew(nil);
+  try
+    Sw := TTyToggleSwitchProbe.Create(F);
+    Sw.Parent := F;
+    Sw.Caption := 'Synchronise';
+    Sw.SetBounds(0, 0, 10, 1);
+    AssertTrue('setup: no lower than its text', Sw.Height > 8);
+    AssertEquals('as wide as that height needs', Need(Sw), Sw.Width);
+    Sw.Constraints.MaxHeight := 50;
+    Sw.SetBounds(0, 0, 10, 90);
+    AssertEquals('setup: no higher than it may', 50, Sw.Height);
+    AssertEquals('nor wider for it', Need(Sw), Sw.Width);
+  finally
+    F.Free;
+  end;
+end;
+
+procedure TTyToggleSwitchSizeFloorTest.TestNothingIsMeasuredForAnotherHeight;
+var
+  F: TForm;
+  Sw: TTyToggleSwitchProbe;
+  w: Integer;
+begin
+  F := TForm.CreateNew(nil);
+  try
+    Sw := TTyToggleSwitchProbe.Create(F);
+    Sw.Parent := F;
+    Sw.Caption := 'Synchronise';
+    w := Sw.Constraints.EffectiveMinWidth;
+    Sw.Measured := 0;
+    Sw.Height := 60;
+    AssertTrue('setup: another least width', Sw.Constraints.EffectiveMinWidth > w);
+    Sw.Height := 24;
+    Sw.Width := 400;
+    Sw.SetBounds(5, 5, 420, 24);
+    AssertEquals('the text is the same', 0, Sw.Measured);
+  finally
+    F.Free;
+  end;
+end;
+
+procedure TTyToggleSwitchSizeFloorTest.TestWithoutATextAnyHeightLeavesTheWidthFree;
+var
+  F: TForm;
+  Sw: TTyToggleSwitchProbe;
+begin
+  F := TForm.CreateNew(nil);
+  try
+    Sw := TTyToggleSwitchProbe.Create(F);
+    Sw.Parent := F;
+    Sw.Caption := 'Synchronise';
+    Sw.Caption := '';
+    Sw.SetBounds(0, 0, 20, 60);
+    AssertEquals('it has no least width', 0, Sw.Constraints.EffectiveMinWidth);
+    AssertEquals('at any height', 20, Sw.Width);
+  finally
+    F.Free;
+  end;
+end;
+
+procedure TTyToggleSwitchSizeFloorTest.TestItsNeighbourInAFlowPanelMovesAtOnce;
+var
+  F: TForm;
+  P: TTyFlowPanel;
+  Sw, Next: TTyToggleSwitchProbe;
+begin
+  F := TForm.CreateNew(nil);
+  try
+    P := TTyFlowPanel.Create(F);
+    P.Parent := F;
+    P.SetBounds(0, 0, 900, 200);
+    Sw := TTyToggleSwitchProbe.Create(F);
+    Sw.Parent := P;
+    Sw.Caption := 'Synchronise';
+    Sw.SetBounds(0, 0, 10, 24);
+    Next := TTyToggleSwitchProbe.Create(F);
+    Next.Parent := P;
+    AssertEquals('setup: side by side', Sw.Left + Sw.Width, Next.Left);
+    Sw.Height := 60;
+    AssertEquals('wider by itself', Need(Sw), Sw.Width);
+    AssertEquals('still side by side', Sw.Left + Sw.Width, Next.Left);
+    Sw.SetBounds(Sw.Left, Sw.Top, 10, 30);
+    AssertEquals('and narrower again', Need(Sw), Sw.Width);
+    AssertEquals('the neighbour too', Sw.Left + Sw.Width, Next.Left);
+  finally
+    F.Free;
+  end;
+end;
+
+{ ScaleBy sets bounds of another height too, and scales what the texts were measured to with them:
+  held to the whole of it, the switch came out wider than the rest of the form. }
+procedure TTyToggleSwitchSizeFloorTest.TestScaleByTakesTheTextsShareAlong;
+var
+  F: TForm;
+  Sw: TTyToggleSwitchProbe;
+  w: Integer;
+begin
+  F := TForm.CreateNew(nil);
+  try
+    Sw := TTyToggleSwitchProbe.Create(F);
+    Sw.Parent := F;
+    Sw.Caption := 'Synchronise';
+    Sw.SetBounds(0, 0, 10, 48);
+    w := Sw.Width;
+    Sw.ScaleBy(1, 2);
+    AssertEquals('setup: half as high', 24, Sw.Height);
+    AssertTrue(Format('and half as wide (%d of %d)', [Sw.Width, w]), Abs(2 * Sw.Width - w) <= 2);
+    { a font of its own is scaled first, and measured in the switch that is as high as it was }
+    Sw.Font.Size := 24;
+    Sw.SetBounds(0, 0, 10, 80);
+    w := Sw.Width;
+    Sw.ScaleBy(1, 2);
+    AssertEquals('setup: half as high again', 40, Sw.Height);
+    AssertTrue(Format('with a font of its own (%d of %d)', [Sw.Width, w]),
+      Abs(2 * Sw.Width - w) <= 8);
+  finally
+    F.Free;
+  end;
+end;
+
+{ Qt holds a widget to the limits it was last given: a switch that gets lower and narrower in one
+  call would keep the old least width there. }
+procedure TTyToggleSwitchSizeFloorTest.TestTheWidgetsetHearsOfItBeforeTheBounds;
+var
+  F: TForm;
+  Sw: TTyToggleSwitchProbe;
+begin
+  F := TForm.CreateNew(nil);
+  try
+    Sw := TTyToggleSwitchProbe.Create(F);
+    Sw.Parent := F;
+    Sw.Caption := 'Synchronise';
+    Sw.SetBounds(0, 0, 10, 60);
+    Sw.ToldWidth := 0;
+    Sw.SetBounds(0, 0, 10, 24);
+    AssertEquals('the new least width', Need(Sw), Sw.ToldWidth);
+    AssertEquals('while it was as high as before', 60, Sw.ToldAt);
+  finally
+    F.Free;
+  end;
+end;
+
+{ TToggleSwitchStretchTest }
+
+const
+  CKinds: array[0..2] of string = ('stack', 'relative', 'page scroller');
+
+procedure TToggleSwitchStretchTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+procedure TToggleSwitchStretchTest.NewForm(AShow: Boolean);
+begin
+  FreeAndNil(FForm);
+  FForm := TForm.CreateNew(nil);
+  FForm.Font.PixelsPerInch := 96;
+  FForm.Position := poDesigned;
+  FForm.BorderStyle := bsNone;
+  FForm.SetBounds(-6000, -6000, 600, 300);
+  FForm.Visible := AShow;
+end;
+
+procedure TToggleSwitchStretchTest.Settle;
+begin
+  if FForm.Visible then Application.ProcessMessages;
+end;
+
+procedure TToggleSwitchStretchTest.ToDensity(AFrom, ATo: Integer);
+begin
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, AFrom, ATo, FForm.Width,
+    MulDiv(FForm.Width, ATo, AFrom));
+  Settle;
+end;
+
+procedure TToggleSwitchStretchTest.Stretched(AKind: Integer; AAlign: TAlign; AHeight: Integer;
+  AHost: TWinControl);
+var
+  p: TWinControl;
+begin
+  case AKind of
+    0: begin
+         p := TTyStackPanel.Create(FForm);
+         TTyStackPanel(p).Orientation := spoHorizontal;
+         TTyStackPanel(p).VerticalPositioning := spvpFill;
+       end;
+    1: p := TTyRelativePanel.Create(FForm);
+  else
+    p := TTyPageScroller.Create(FForm);
+  end;
+  p.SetBounds(0, 0, 600, AHeight);
+  p.Parent := AHost;
+  p.Align := AAlign;
+  FSw := TTyToggleSwitchProbe.Create(FForm);
+  FSw.Caption := 'Synchronise';
+  FSw.Parent := p;
+  FNext := nil;
+  if AKind < 2 then
+  begin
+    FNext := TTyToggleSwitchProbe.Create(FForm);
+    FNext.Parent := p;
+  end;
+  if AKind = 1 then
+    with TTyRelativePanel(p).ControlCollection do
+    begin
+      ItemOf(FSw).AlignLeftWithPanel := True;
+      ItemOf(FSw).AlignTopWithPanel := True;
+      ItemOf(FSw).AlignBottomWithPanel := True;
+      ItemOf(FNext).RightOf := FSw;
+      ItemOf(FNext).AlignTopWithPanel := True;
+    end;
+  if AKind = 2 then TTyPageScroller(p).Control := FSw;
+  Settle;
+  { a little more than it needs, so that no rounding of a minimum counts }
+  FSw.Width := FSw.Constraints.EffectiveMinWidth + 6;
+  Settle;
+end;
+
+function TToggleSwitchStretchTest.Where: string;
+begin
+  Result := Format('%d wide, %d high', [FSw.Width, FSw.Height]);
+  if FNext <> nil then Result := Result + Format(', the next at %d', [FNext.Left]);
+end;
+
+{ The panel scales the height it hands out, or gets another one when LCL lays the form out after the
+  pass; until then it is the old one. Each of them made the switch as wide as it needs to be there. }
+procedure TToggleSwitchStretchTest.TheWidthIsTheSameAfterEveryMonitor;
+const
+  CAligns: array[0..3] of TAlign = (alNone, alClient, alLeft, alTop);
+  CTrip: array[0..5] of Integer = (144, 96, 192, 96, 120, 96);
+var
+  shown, kind, a, h, i, from: Integer;
+  was, s: string;
+begin
+  for shown := 0 to 1 do
+    for kind := 0 to High(CKinds) do
+      for a := 0 to High(CAligns) do
+        for h := 0 to 1 do
+        begin
+          NewForm(shown = 1);
+          FForm.Height := 60 + 240 * h;
+          Stretched(kind, CAligns[a], FForm.Height, FForm);
+          s := Format('%s, align %d, %d high, shown %d: ', [CKinds[kind], Ord(CAligns[a]),
+            FForm.Height, shown]);
+          AssertTrue(s + 'setup: stretched', FSw.Height > FForm.Height div 2);
+          AssertEquals(s + 'setup: hardly wider than it has to be',
+            FSw.Constraints.EffectiveMinWidth + 6, FSw.Width);
+          was := Where;
+          from := 96;
+          for i := 0 to High(CTrip) do
+          begin
+            ToDensity(from, CTrip[i]);
+            from := CTrip[i];
+            if from = 96 then AssertEquals(s + Format('after stop %d', [i]), was, Where);
+          end;
+        end;
+end;
+
+{ LCL lays a page out when it shows, however many monitors later. }
+procedure TToggleSwitchStretchTest.AlsoOnAPageThatDoesNotShow;
+var
+  kind, i: Integer;
+  pages: TPageControl;
+  was: string;
+begin
+  for kind := 0 to High(CKinds) do
+  begin
+    NewForm(True);
+    pages := TPageControl.Create(FForm);
+    pages.Align := alClient;
+    pages.Parent := FForm;
+    pages.AddTabSheet;
+    pages.AddTabSheet;
+    pages.ActivePageIndex := 0;
+    Stretched(kind, alClient, 200, pages.Pages[0]);
+    was := Where;
+    for i := 0 to 1 do
+    begin
+      ToDensity(96, 192);
+      pages.ActivePageIndex := 1;
+      Settle;
+      ToDensity(192, 120);
+      ToDensity(120, 96);
+      pages.ActivePageIndex := 0;
+      Settle;
+      AssertEquals(CKinds[kind], was, Where);
+    end;
+  end;
+end;
+
+procedure TToggleSwitchStretchTest.AndWhenTheWindowWasHigher;
+var
+  kind: Integer;
+  was: string;
+begin
+  for kind := 0 to High(CKinds) do
+  begin
+    NewForm(True);
+    FForm.Height := 60;
+    Stretched(kind, alClient, 60, FForm);
+    was := Where;
+    FForm.Height := 500;
+    Settle;
+    AssertTrue(CKinds[kind] + ', setup: wider in the higher window', FSw.Width > 400);
+    FForm.Height := 60;
+    Settle;
+    AssertEquals(CKinds[kind], was, Where);
+  end;
+end;
+
+{ On a form that does not show there is no second layout to put it right. }
+procedure TToggleSwitchStretchTest.TheNextOneIsBesideItAtOnce;
+var
+  kind, h, gap: Integer;
+begin
+  for kind := 0 to 1 do
+  begin
+    NewForm(False);
+    Stretched(kind, alNone, 60, FForm);
+    gap := FNext.Left - FSw.Left - FSw.Width;
+    for h := 1 to 3 do
+    begin
+      FSw.Parent.Height := 100 + 70 * (h mod 2);
+      AssertTrue(CKinds[kind] + ', setup: stretched', FSw.Height > 80);
+      AssertTrue(CKinds[kind] + ', setup: as wide as that takes',
+        FSw.Width >= FSw.Constraints.EffectiveMinWidth);
+      AssertEquals(Format('%s, %d high', [CKinds[kind], FSw.Parent.Height]), gap,
+        FNext.Left - FSw.Left - FSw.Width);
+    end;
+    { stretched anew, in a panel that keeps its size }
+    if kind = 0 then TTyStackPanel(FSw.Parent).VerticalPositioning := spvpCenter
+    else TTyRelativePanel(FSw.Parent).ControlCollection.ItemOf(FSw).AlignBottomWithPanel := False;
+    FSw.Height := 20;
+    AssertTrue(CKinds[kind] + ', setup: low', FSw.Height < 30);
+    if kind = 0 then TTyStackPanel(FSw.Parent).VerticalPositioning := spvpFill
+    else TTyRelativePanel(FSw.Parent).ControlCollection.ItemOf(FSw).AlignBottomWithPanel := True;
+    AssertTrue(CKinds[kind] + ', setup: high again', FSw.Height > 80);
+    AssertEquals(CKinds[kind] + ', stretched anew', gap, FNext.Left - FSw.Left - FSw.Width);
+  end;
+end;
+
+procedure TToggleSwitchStretchTest.AlignedByItselfToo;
+const
+  CAligns: array[0..3] of TAlign = (alLeft, alRight, alNone, alNone);
+  CAnchors: array[0..3] of TAnchors = ([], [], [akLeft, akTop, akBottom],
+    [akRight, akTop, akBottom]);
+var
+  i, w: Integer;
+  s, was: string;
+begin
+  for i := 0 to High(CAligns) do
+  begin
+    NewForm(True);
+    FForm.Height := 60;
+    FSw := TTyToggleSwitchProbe.Create(FForm);
+    FSw.Caption := 'Synchronise';
+    FSw.SetBounds(0, 0, 10, 60);
+    FSw.Parent := FForm;
+    FSw.Width := FSw.Constraints.EffectiveMinWidth + 6;
+    if i = 3 then FSw.Left := 600 - FSw.Width;
+    if CAligns[i] <> alNone then FSw.Align := CAligns[i] else FSw.Anchors := CAnchors[i];
+    Settle;
+    w := FSw.Width;
+    s := Format('case %d: ', [i]);
+    AssertEquals(s + 'setup', FSw.Constraints.EffectiveMinWidth + 6, w);
+    was := Format('%d %d %d', [FSw.Left, w, FSw.Height]);
+    FForm.Height := 500;
+    Settle;
+    AssertEquals(s + 'as high as the window', 500, FSw.Height);
+    AssertEquals(s + 'and as wide as that takes', FSw.Constraints.EffectiveMinWidth, FSw.Width);
+    if Odd(i) then AssertEquals(s + 'at the right edge', 600, FSw.Left + FSw.Width)
+    else AssertEquals(s + 'at the left edge', 0, FSw.Left);
+    FForm.Height := 60;
+    Settle;
+    AssertEquals(s + 'and back', was, Format('%d %d %d', [FSw.Left, FSw.Width, FSw.Height]));
+    ToDensity(96, 192);
+    ToDensity(192, 96);
+    AssertEquals(s + 'from another monitor too', was,
+      Format('%d %d %d', [FSw.Left, FSw.Width, FSw.Height]));
+  end;
+end;
+
+procedure TToggleSwitchStretchTest.ItGrowsAwayFromTheEdgeItIsAnchoredTo;
+const
+  CAnchors: array[0..4] of TAnchors = ([akRight, akTop], [akRight, akBottom], [akLeft, akTop],
+    [akLeft, akTop, akRight], []);
+var
+  shown, i, auto, rtl, inPanel, edge, narrow: Integer;
+  host: TWinControl;
+  s: string;
+
+  { the edge that stays where it is }
+  function FixedEdge: Integer;
+  begin
+    Result := FSw.Left;
+    if CAnchors[i] * [akLeft, akRight] = [akRight] then Result := FSw.Left + FSw.Width;
+  end;
+
+  procedure SetHigh(AHeight: Integer);
+  begin
+    FSw.Height := AHeight;
+    Settle;
+    AssertEquals(s + Format('%d high: the edge', [AHeight]), edge, FixedEdge);
+    AssertTrue(s + Format('%d high: room for the caption', [AHeight]), FSw.Width >= NeededWidth(FSw));
+  end;
+
+begin
+  for shown := 0 to 1 do
+    for i := 0 to High(CAnchors) do
+      for auto := 0 to 1 do
+        for rtl := 0 to 1 do
+          for inPanel := 0 to 1 do
+          begin
+            NewForm(shown = 1);
+            if rtl = 1 then FForm.BiDiMode := bdRightToLeft;
+            host := FForm;
+            if inPanel = 1 then
+            begin
+              host := TPanel.Create(FForm);
+              host.SetBounds(0, 0, 600, 300);
+              host.Parent := FForm;
+            end;
+            FSw := TTyToggleSwitchProbe.Create(FForm);
+            FSw.Caption := 'Synchronise';
+            FSw.SetBounds(400, 100, 10, 24);
+            FSw.Parent := host;
+            FSw.Anchors := CAnchors[i];
+            FSw.AutoSize := auto = 1;
+            Settle;
+            FSw.Left := 400;
+            Settle;
+            edge := FixedEdge;
+            narrow := FSw.Width;
+            s := Format('shown %d, anchors %d, AutoSize %d, right to left %d, in a panel %d, ',
+              [shown, i, auto, rtl, inPanel]);
+            SetHigh(60);
+            AssertTrue(s + 'setup: wider', FSw.Width > narrow);
+            SetHigh(24);
+            AssertEquals(s + 'as wide as it was', narrow, FSw.Width);
+            SetHigh(90);
+            SetHigh(48);
+          end;
+end;
+
+procedure TToggleSwitchStretchTest.TheLastWidthAskedForIsTheOneItWasGiven;
+var
+  low, high: Integer;
+begin
+  NewForm(False);
+  FSw := TTyToggleSwitchProbe.Create(FForm);
+  FSw.Caption := 'Synchronise';
+  FSw.Parent := FForm;
+  FSw.SetBounds(0, 0, 10, 24);
+  low := FSw.Width;
+  FSw.Height := 60;
+  high := FSw.Width;
+  AssertTrue('setup', high > low + 20);
+  { asked for while it is high }
+  FSw.Width := high + 7;
+  FSw.Height := 24;
+  AssertEquals('a width it can have at any height', high + 7, FSw.Width);
+  FSw.Width := low + 5;
+  FSw.Height := 60;
+  AssertEquals('setup: as wide as it has to be', high, FSw.Width);
+  FSw.Width := 3;
+  AssertEquals('setup: refused', high, FSw.Width);
+  FSw.Height := 24;
+  AssertEquals('the one before', low + 5, FSw.Width);
+  { moved, and set to the size it has: nobody asked for a width }
+  FSw.Height := 60;
+  FSw.SetBounds(30, 40, FSw.Width, FSw.Height);
+  FSw.Height := 24;
+  AssertEquals('the one before that', low + 5, FSw.Width);
+end;
+
+{ Only a height is taken back. What a caption needed stays, as with a button. }
+procedure TToggleSwitchStretchTest.ACaptionThatNeededMoreIsNoHeight;
+var
+  w: Integer;
+begin
+  NewForm(True);
+  FSw := TTyToggleSwitchProbe.Create(FForm);
+  FSw.Caption := 'Sync';
+  FSw.Parent := FForm;
+  FSw.SetBounds(0, 0, 10, 24);
+  Settle;
+  w := FSw.Width;
+  FSw.Caption := 'Synchronise everything there is';
+  Settle;
+  AssertTrue('setup: wider for its caption', FSw.Width > w + 20);
+  w := FSw.Width;
+  FSw.Caption := 'Sync';
+  Settle;
+  AssertEquals('setup: it does not shrink', w, FSw.Width);
+  FSw.Height := 26;
+  Settle;
+  AssertEquals('nor at another height', w, FSw.Width);
+  { nor what its first caption needed at the height it had without one }
+  FSw.Caption := '';
+  FSw.SetBounds(0, 0, 40, 24);
+  FSw.Height := 60;
+  FSw.Caption := 'Sync';
+  Settle;
+  w := FSw.Width;
+  AssertTrue('setup: wider for it', w > 60);
+  FSw.Height := 24;
+  Settle;
+  AssertEquals('the first caption', w, FSw.Width);
+end;
+
+{ To the pixel: nothing is given to it on the way that was not measured. }
+procedure TToggleSwitchStretchTest.AtItsLeastWidthItIsAsWideAsOutsideAPanel;
+const
+  CTrip: array[0..5] of Integer = (144, 96, 192, 96, 120, 96);
+var
+  i, k, from: Integer;
+  flow, beside: TWinControl;
+  ins, outs: array[0..11] of TTyToggleSwitchProbe;
+begin
+  NewForm(True);
+  flow := TTyFlowPanel.Create(FForm);
+  flow.SetBounds(0, 0, 600, 140);
+  flow.Parent := FForm;
+  beside := TPanel.Create(FForm);
+  beside.SetBounds(0, 140, 600, 140);
+  beside.Parent := FForm;
+  for i := 0 to High(ins) do
+  begin
+    ins[i] := TTyToggleSwitchProbe.Create(FForm);
+    outs[i] := TTyToggleSwitchProbe.Create(FForm);
+    ins[i].Caption := StringOfChar('e', i + 1);
+    outs[i].Caption := ins[i].Caption;
+    ins[i].Parent := flow;
+    outs[i].Parent := beside;
+    ins[i].SetBounds(0, 0, 10, 17 + i mod 3);
+    outs[i].SetBounds(0, 0, 10, 17 + i mod 3);
+  end;
+  Settle;
+  from := 96;
+  for k := 0 to High(CTrip) do
+  begin
+    ToDensity(from, CTrip[k]);
+    from := CTrip[k];
+    for i := 0 to High(ins) do
+      AssertEquals(Format('stop %d, letters %d', [k, i + 1]), outs[i].Width, ins[i].Width);
+  end;
+end;
+
+procedure TToggleSwitchStretchTest.WhatItWasGivenIsScaledWithIt;
+var
+  i, low: Integer;
+begin
+  for i := 0 to 1 do
+  begin
+    NewForm(False);
+    FSw := TTyToggleSwitchProbe.Create(FForm);
+    FSw.Caption := 'Synchronise';
+    FSw.Parent := FForm;
+    FSw.SetBounds(0, 0, 10, 24);
+    FSw.Width := FSw.Width + 20;
+    low := FSw.Width;
+    FSw.Height := 100;
+    AssertTrue('setup: wider', FSw.Width > low);
+    if i = 0 then ToDensity(96, 192) else FForm.ScaleBy(2, 1);
+    AssertEquals('setup: scaled', 200, FSw.Height);
+    FSw.Height := 48;
+    AssertEquals(Format('case %d', [i]), 2 * low, FSw.Width);
+    if i = 0 then ToDensity(192, 96) else FForm.ScaleBy(1, 2);
+    AssertEquals(Format('case %d, and back', [i]), low, FSw.Width);
+  end;
+end;
+
 initialization
+  RegisterTest(TToggleSwitchStretchTest);
   RegisterTest(TTyToggleSwitchTest);
   RegisterTest(TTyToggleSwitchAutoSizeTest);
   RegisterTest(TTyToggleSwitchPixelTest);
