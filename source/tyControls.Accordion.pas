@@ -30,7 +30,7 @@ unit tyControls.Accordion;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Graphics, LCLType, ExtCtrls, ImgList,
+  Classes, SysUtils, Types, Controls, Graphics, LCLType, Forms, ExtCtrls, ImgList,
   tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.StyleModel,
   tyControls.Animation, tyControls.ExPanel, tyControls.ScrollBar, tyControls.ImageDraw;
 
@@ -99,6 +99,19 @@ type
     FVBar: TTyScrollBar;
     FScrollY: Integer;
     FScrollMax: Integer;
+    { #737: the place the stack is scrolled to, in the pixels of the density FTopPPI: the offset,
+      and whether that is the end; the child at the top of the room, its height, and how far down
+      it the room begins (below 0: in the gap above it). }
+    FTopPPI, FTopOffset: Integer;
+    FTopAtEnd: Boolean;
+    FTopChild: TControl;
+    FTopHeight, FTopInto: Integer;
+    { The density has changed, and LCL is not known to be through with the form since. The height
+      may still be the old one -- an aligned control gets its own when the form is laid out after
+      the change, or when it next shows -- or one of several on the way. So the place is kept, and
+      found again for every height, until one has come to stay or somebody scrolls. }
+    FTopHeld: Boolean;
+    FLetGoQueued: Boolean;
     FSyncingBar: Boolean;
     FImages: TCustomImageList;
     FImagesLink: TChangeLink;
@@ -115,6 +128,7 @@ type
     FAnimating: Boolean;
     FAnimator: TTyAnimator;
     FAnimFrom: array of TTyAccordionPlaced;
+    FAnimPPI: Integer;              { the density FAnimFrom is in the pixels of (#737) }
     FTimer: TTimer;
     FHoverSplitter, FDragSplitter: Integer;
     FDragUpper, FDragLower: TTyCustomExPanel;
@@ -127,6 +141,14 @@ type
     procedure ImagesChanged;
     procedure BarChange(Sender: TObject);
     function ScrollbarThick: Integer;
+    { #737: the offset at which FTopChild is at the top again, as far down it as it was, in a
+      stack laid out as ASlots that scrolls as far as AMax. }
+    function HeldOffset(const AKids: TTyAccordionKids; const ASlots: TTyAccordionSlots;
+      AMax: Integer): Integer;
+    procedure RememberTop(const AKids: TTyAccordionKids; const ASlots: TTyAccordionSlots);
+    { Whatever the offset is now, it is the place. True: another one was being kept. }
+    function LetGoOfTheTop: Boolean;
+    procedure AsyncLetGo(AData: PtrInt);
     function GetMinBodyHeight: Integer;
     procedure SetMinBodyHeight(AValue: Integer);
     function GetSpacing: Integer;
@@ -160,6 +182,11 @@ type
     { #727: a theme or a StyleOverride with another gap, strip or least body lays the stack out
       at once, as setting Spacing does -- LCL's own pass waits for the window to show. }
     procedure StyleLayoutChanged; override;
+    { #737: laid out for the new density at once, when its font is its own; one of the parent's
+      brings the layout with it (StyleLayoutChanged). }
+    procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
+      const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer); override;
+    procedure Resize; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -336,6 +363,9 @@ function TyAccordionLayoutFormat(const ADoc: TTyAccordionLayoutDoc): string;
 function TyAccordionLayoutUnwrap(const AText: string): string;
 
 implementation
+
+uses
+  Math;
 
 { ---- pure ---- }
 
@@ -561,6 +591,7 @@ begin
   FMinBodyExplicit := False;
   FSpacing := TyAccordionSpacingDef;         { the same }
   FSpacingExplicit := False;
+  FTopPPI := OwnPPI;
   FHoverSplitter := -1;
   FDragSplitter := -1;
   FAnimator := TyAnimatorInit(0, teEaseOutCubic);
@@ -575,6 +606,7 @@ destructor TTyCustomAccordion.Destroy;
 begin
   // The timer first, so that it cannot fire into a stack that is being taken down.
   FreeAndNil(FTimer);
+  if FLetGoQueued and (Application <> nil) then Application.RemoveAsyncCalls(Self);
   if FImages <> nil then FImages.UnRegisterChanges(FImagesLink);
   FImages := nil;
   inherited Destroy;
@@ -680,11 +712,68 @@ begin
   end;
 end;
 
+function TTyCustomAccordion.HeldOffset(const AKids: TTyAccordionKids;
+  const ASlots: TTyAccordionSlots; AMax: Integer): Integer;
+var
+  i, above, below: Integer;
+begin
+  { Not simply the offset times the factor: every section is rounded for itself, so far down a
+    long stack that is a few pixels off, and the end of the section before comes into view. }
+  for i := 0 to High(AKids) do
+    if AKids[i] = FTopChild then
+    begin
+      above := 0;
+      if i > 0 then above := ASlots[i - 1].Top + ASlots[i - 1].Height;
+      below := ASlots[i].Top + ASlots[i].Height;
+      { At the end it stays at the end, unless the next child would be at the top there. }
+      if FTopAtEnd and (AMax < below) then Exit(AMax);
+      if FTopInto < 0 then
+        Result := Max(above, ASlots[i].Top - MulDiv(-FTopInto, OwnPPI, FTopPPI))
+      else
+        Result := Min(below - 1, ASlots[i].Top + MulDiv(FTopInto, ASlots[i].Height, FTopHeight));
+      Exit;
+    end;
+  Result := MulDiv(FTopOffset, OwnPPI, FTopPPI);
+end;
+
+procedure TTyCustomAccordion.RememberTop(const AKids: TTyAccordionKids;
+  const ASlots: TTyAccordionSlots);
+var
+  i: Integer;
+begin
+  FTopPPI := OwnPPI;
+  FTopOffset := FScrollY;
+  FTopAtEnd := FScrollY >= FScrollMax;
+  FTopChild := nil;
+  for i := 0 to High(AKids) do
+    if ASlots[i].Top + ASlots[i].Height > FScrollY then
+    begin
+      FTopChild := AKids[i];
+      FTopHeight := ASlots[i].Height;
+      FTopInto := FScrollY - ASlots[i].Top;
+      Break;
+    end;
+end;
+
+function TTyCustomAccordion.LetGoOfTheTop: Boolean;
+begin
+  Result := FTopHeld;
+  FTopHeld := False;
+  if Result then FTopPPI := OwnPPI;
+end;
+
+procedure TTyCustomAccordion.AsyncLetGo(AData: PtrInt);
+begin
+  FLetGoQueued := False;
+  { not shown, it has not got its height yet, and there is a Resize when it is }
+  if not AutoSizeDelayed and LetGoOfTheTop then LayoutSections;
+end;
+
 procedure TTyCustomAccordion.ScrollTo(AY: Integer);
 begin
   if AY > FScrollMax then AY := FScrollMax;
   if AY < 0 then AY := 0;
-  if AY = FScrollY then Exit;
+  if not LetGoOfTheTop and (AY = FScrollY) then Exit;
   FScrollY := AY;
   LayoutSections;
 end;
@@ -872,7 +961,9 @@ begin
   for i := 0 to High(FAnimFrom) do
     if FAnimFrom[i].Control = AControl then
     begin
-      ABounds := FAnimFrom[i].Bounds;
+      with FAnimFrom[i].Bounds do
+        ABounds := Rect(MulDiv(Left, OwnPPI, FAnimPPI), MulDiv(Top, OwnPPI, FAnimPPI),
+          MulDiv(Right, OwnPPI, FAnimPPI), MulDiv(Bottom, OwnPPI, FAnimPPI));
       Exit(True);
     end;
   ABounds := Rect(0, 0, 0, 0);
@@ -890,9 +981,13 @@ var
   moved: Boolean;
 begin
   if FInLayout or ([csDestroying, csLoading] * ComponentState <> []) then Exit;
+  { Not half way through a DPI change: the sections are scaled and the stack is not yet, so they
+    would seem not to fit -- a scroll bar made for nothing. }
+  if InDpiAdjust then Exit;
   FInLayout := True;
   moved := False;
   try
+    if (FTopPPI <> OwnPPI) and (FScrollY > 0) then FTopHeld := True;
     cr := StackRect;
     kids := StackKids;
     items := nil;
@@ -920,6 +1015,7 @@ begin
         FVBar.Parent := Self;
       end;
       FVBar.Controller := Controller;
+      if FTopHeld then FScrollY := HeldOffset(kids, slots, total - room);
       FScrollMax := total - room;
       if FScrollY > FScrollMax then FScrollY := FScrollMax;
       if IsRightToLeft then
@@ -951,6 +1047,7 @@ begin
       FScrollY := 0;
       if FVBar <> nil then FVBar.Visible := False;
     end;
+    if not FTopHeld then RememberTop(kids, slots);
     SetLength(FPlaced, Length(kids));
     t := FAnimator.Eased;
     for i := 0 to High(kids) do
@@ -989,9 +1086,27 @@ end;
 procedure TTyCustomAccordion.StyleLayoutChanged;
 begin
   inherited StyleLayoutChanged;
-  { Not half way through a DPI change: the sections are scaled and the stack is not yet, so they
-    would seem not to fit -- a scroll bar made for nothing, or the offset lost. }
-  if not InDpiAdjust then LayoutSections;
+  LayoutSections;
+end;
+
+procedure TTyCustomAccordion.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
+  const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer);
+begin
+  if (AFromPPI <> AToPPI) and (FScrollY > 0) then FTopHeld := True;
+  inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth);
+  if Font.PixelsPerInch = AToPPI then LayoutSections;
+end;
+
+procedure TTyCustomAccordion.Resize;
+begin
+  inherited Resize;
+  { The form is being laid out, and may be so again before that is over: when the windows have got
+    their new sizes, or by an OnResize. Later is after all of it. }
+  if FTopHeld and not FLetGoQueued then
+  begin
+    FLetGoQueued := True;
+    Application.QueueAsyncCall(@AsyncLetGo, 0);
+  end;
 end;
 
 procedure TTyCustomAccordion.AdoptDesignerChange;
@@ -1121,6 +1236,7 @@ begin
     end;
   SetLength(FAnimFrom, n);
   if FAdopted.Control = AControl then FAdopted.Control := nil;
+  if FTopChild = AControl then FTopChild := nil;
   if AControl = FVBar then FVBar := nil;   // #480: freed with the stack, or by hand
   if (AControl = FDragUpper) or (AControl = FDragLower) then
   begin
@@ -1274,6 +1390,7 @@ begin
     { From where every child is now -- which, when a move is already on its way, is
       somewhere in between: the new move starts there. }
     kids := StackKids;
+    FAnimPPI := OwnPPI;
     SetLength(FAnimFrom, Length(kids));
     for i := 0 to High(kids) do
     begin

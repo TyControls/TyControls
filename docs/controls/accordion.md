@@ -87,6 +87,8 @@ uses tyControls.Accordion, tyControls.ExPanel;
 | `ScrollBar` | 滚动条控件（还没出现过时为 `nil`）。 |
 | `SectionArea` | 各节排布的区域：`StackRect` 减去滚动条占的宽度。 |
 
+窗口移到缩放比例不同的屏上以后，最上面仍是原来那一节，露出的位置也一样（#737）。当时没显示的页，等切到它时也是如此。
+
 滚轮一格滚动三条滚动条宽度的距离（`--scrollbar-size`）。滚动条按 `TyScrollBar` 绘制，贴边时由它把容器的边框补画回去。
 
 ### public
