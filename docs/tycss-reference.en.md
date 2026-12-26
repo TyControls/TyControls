@@ -24,7 +24,10 @@ How `ResolveStyle` combines the two depends on where a rule comes from:
   theme therefore renders exactly as it did before this feature existed, while a partial theme never leaves uncovered controls
   invisible.
 - **An additive patch** (`LoadThemeCssAdditive`, the controller's `StyleOverride`) takes over no key. It changes only the
-  properties it declares, whether the key comes from the theme or from the built-in layer (§8.1).
+  properties it declares, whether the key comes from the theme or from the built-in layer (§8.1). It can use every token of
+  the theme, those with one value per `@mode` included. A token that exists nowhere, or a value that is wrong in one of the
+  modes, is reported when the patch is loaded; a declaration with a token that only one mode has counts in that mode, and in
+  the others the theme's own look stands.
 
 > **Upgrading an existing theme? Read §8.1 first.** v3 split the 51 controls that borrowed another control's typeKey into keys of
 > their own. Because override semantics are **all-or-nothing per typeKey**, any new key your theme never mentions falls back to the

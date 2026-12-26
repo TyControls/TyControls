@@ -37,6 +37,14 @@ type
     function IndexOfName(const Name: string): Integer; override;
   end;
 
+  { A value names a token the variables do not have. A class of its own (#754): to whoever knows
+    of a place that defines the token, that is another thing than a value that is wrong. }
+  ETyCssUndefinedVariable = class(Exception)
+  public
+    VarName: string;     // without the leading --
+    constructor CreateFor(const AName: string);
+  end;
+
 { The font's name in the value of a 'font-family' or of a token that names a font: without the
   quotes it may be written in, as CSS has it. }
 function TyCssFontName(const AValue: string): string;
@@ -449,13 +457,30 @@ begin
     Result := AChain + k + '|';
 end;
 
+constructor ETyCssUndefinedVariable.CreateFor(const AName: string);
+begin
+  CreateFmt(rsCssUndefinedVariable, [AName]);
+  VarName := AName;
+end;
+
+// The raw value of the variable AKey (without the leading --). One pass over Vars: IndexOfName is
+// a linear scan, and Values[] would make a second one.
+function VarValue(const AKey: string; Vars: TStrings): string;
+var
+  k: Integer;
+begin
+  k := -1;
+  if Vars <> nil then k := Vars.IndexOfName(AKey);
+  if k < 0 then
+    raise ETyCssUndefinedVariable.CreateFor(AKey);
+  Result := Vars.ValueFromIndex[k];
+end;
+
 // Resolve var(--name) -> the raw string from Vars (name without leading --), and the name
-// in AKey. Vars holds entries 'name=value'; var(--accent) looks up 'accent'. One pass over
-// Vars: IndexOfName is a linear scan, and Values[] would make a second one.
+// in AKey. Vars holds entries 'name=value'; var(--accent) looks up 'accent'.
 function LookupVarRef(const Expr: string; Vars: TStrings; out AKey: string): string;
 var
   inner: string;
-  k: Integer;
 begin
   inner := Trim(Copy(Expr, 5, Length(Expr) - 5)); // strip 'var(' .. ')'
   if (Length(inner) >= 2) and (inner[1] = '-') and (inner[2] = '-') then
@@ -464,10 +489,7 @@ begin
     AKey := inner;
   if Vars = nil then
     raise Exception.CreateFmt('var(%s) but no vars provided', [inner]);
-  k := Vars.IndexOfName(AKey);
-  if k < 0 then
-    raise Exception.CreateFmt(rsCssUndefinedVariable, [AKey]);
-  Result := Vars.ValueFromIndex[k];
+  Result := VarValue(AKey, Vars);
 end;
 
 function ResolveVarRef(const Expr: string; Vars: TStrings): string;
@@ -593,7 +615,7 @@ begin
   if (Length(E) >= 2) and (E[1] = '-') and (E[2] = '-') then
   begin
     key := Copy(E, 3, MaxInt);
-    Exit(EvalColor(Vars.Values[key], Vars, EnterVar(AChain, key)));
+    Exit(EvalColor(VarValue(key, Vars), Vars, EnterVar(AChain, key)));
   end;
   raise Exception.CreateFmt(rsCssCannotEvaluateColor, [Expr]);
 end;
@@ -699,7 +721,7 @@ begin
   if (Length(E) >= 2) and (E[1] = '-') and (E[2] = '-') then
   begin
     key := Copy(E, 3, MaxInt);
-    Exit(EvalLength(Vars.Values[key], Vars, EnterVar(chain, key)));
+    Exit(EvalLength(VarValue(key, Vars), Vars, EnterVar(chain, key)));
   end;
   if (Length(E) >= 2) and (LowerCase(Copy(E, Length(E) - 1, 2)) = 'px') then
     E := Trim(Copy(E, 1, Length(E) - 2));
@@ -726,7 +748,7 @@ begin
   if (Length(E) >= 2) and (E[1] = '-') and (E[2] = '-') then
   begin
     key := Copy(E, 3, MaxInt);
-    Exit(EvalFloat(Vars.Values[key], Vars, EnterVar(chain, key)));
+    Exit(EvalFloat(VarValue(key, Vars), Vars, EnterVar(chain, key)));
   end;
   Result := ParsePctOrNum(E);
 end;
