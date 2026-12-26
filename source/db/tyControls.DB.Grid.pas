@@ -331,13 +331,17 @@ type
       that its fields changed -- and never of a block read. FDataEvents counts what it was told,
       FEditEvents is that count when the editor opened; -1 when no text of it is to be written, as
       its row was not the current record's, or the dataset has been closed or replaced.
-      FEditBookmark is the record's bookmark, nil when it has none, as a new record (FEditNew) has
-      until it is posted. FEditStored is what the edited field held. }
+      FEditBookmark is the record's bookmark, nil when it has none; a new record (FEditNew) has at
+      most that of the one it was put before. FEditStored is what the edited field held.
+      FEditRecords and FEditFresh are for a new one: how many records there were, and what it was
+      made with (FreshRecordText). }
     FDataEvents: Integer;
     FEditEvents: Integer;
     FEditNew: Boolean;
     FEditBookmark: TBookmark;
     FEditStored: string;
+    FEditRecords: Integer;
+    FEditFresh: string;
     FCommittingForData: Boolean;
     { #463: dgAutoSizeColumns has fitted the columns since the dataset opened (LCL's
       gsAutoSized): it fits them once per opening, and a column the user sizes afterwards
@@ -426,12 +430,19 @@ type
       (LCL's EditorTextChanged); refused, the edit closes unwritten. }
     procedure EditedTextChanged; override;
     { #757: a text goes to the record it was typed for, or nowhere. EditedRecordIsCurrent: the
-      dataset is on the record whose column ACol the editor was opened on -- False also when that
-      cannot be told, a new record or one without a bookmark after the controls of the dataset
-      were disabled. }
+      dataset is on the record whose column ACol the editor was opened on. Once the controls of the
+      dataset were disabled that is False for a record without a bookmark, which cannot be told
+      from another. A new record is taken for the same one as long as nothing speaks against it: a
+      record posted or deleted meanwhile, another place, what was written in it gone, or other
+      values in it while nobody has written any (FreshRecordText). So it is mistaken for one that
+      was put in its place, after a Cancel, with the same values, or that has been written to
+      already; and where the dataset cannot count its records, or as many went as came, for one
+      after a Post, too. }
     procedure EditorOpened; override;
     procedure WriteEditedText(ACol, ARow: Integer; const AText: string); override;
     function EditedRecordIsCurrent(ACol: Integer): Boolean;
+    { The values a new record was made with; '' when something has been written to it since. }
+    function FreshRecordText: string;
     { #533: Esc on an editor dgAlwaysShowEditor keeps open, with nothing typed into it, cancels
       the record -- what Esc on the grid does once the editor has closed, and what VCL's
       TGridDataLink.Reset does. With something typed, Esc only drops that, as before. }
@@ -2019,7 +2030,10 @@ begin
   if EditorMode and not EditedRecordIsCurrent(Col) then
     LinkDataSetChanged
   else
+  begin
+    if EditorMode then FEditEvents := FDataEvents;   { it is the same one, up to here }
     LayoutChanged;
+  end;
 end;
 
 procedure TTyCustomDBGrid.LinkRecordChanged(AField: TField);
@@ -2704,10 +2718,25 @@ begin
   f := ColumnField(Col);
   if (f = nil) or (Row <> FDataLink.ActiveRecord) then Exit;
   FEditEvents := FDataEvents;
-  { An inserted record has the bookmark of the one it was put before. }
-  FEditNew := FDataLink.DataSet.State = dsInsert;
-  if not FEditNew then FEditBookmark := FDataLink.DataSet.GetBookmark;
+  FEditBookmark := FDataLink.DataSet.GetBookmark;
   FEditStored := FieldEditText(f);
+  FEditNew := FDataLink.DataSet.State = dsInsert;
+  if not FEditNew then Exit;
+  FEditRecords := FDataLink.DataSet.RecordCount;
+  FEditFresh := FreshRecordText;
+end;
+
+function TTyCustomDBGrid.FreshRecordText: string;
+var
+  ds: TDataSet;
+  i: Integer;
+begin
+  Result := '';
+  ds := FDataLink.DataSet;
+  if ds.Modified then Exit;
+  for i := 0 to ds.FieldCount - 1 do
+    if (ds.Fields[i].FieldKind = fkData) and not ds.Fields[i].IsBlob then
+      Result := Result + ds.Fields[i].AsString + #0;
 end;
 
 function TTyCustomDBGrid.EditedRecordIsCurrent(ACol: Integer): Boolean;
@@ -2716,6 +2745,7 @@ var
   f: TField;
   mark: TBookmark;
   sure: Boolean;
+  fresh: string;
 begin
   Result := False;
   f := ColumnField(ACol);
@@ -2724,10 +2754,18 @@ begin
   if FEditNew <> (ds.State = dsInsert) then Exit;
   { nothing was told, and nothing kept back: the table is as it was }
   sure := (FDataEvents = FEditEvents) and not ds.ControlsDisabled;
-  if FEditBookmark = nil then Exit(sure);
+  if sure and (FEditNew or (FEditBookmark = nil)) then Exit(True);
+  if FEditNew then
+  begin
+    if ds.RecordCount <> FEditRecords then Exit;
+    fresh := FreshRecordText;
+    if (fresh <> '') and (fresh <> FEditFresh) then Exit;
+  end
+  else if FEditBookmark = nil then
+    Exit;
   mark := ds.GetBookmark;
   if (Length(mark) <> Length(FEditBookmark))
-    or not CompareMem(@mark[0], @FEditBookmark[0], Length(mark)) then
+    or ((mark <> nil) and not CompareMem(@mark[0], @FEditBookmark[0], Length(mark))) then
     { A dataset may write the same place another way. CompareBookmarks knows, but it takes two
       bookmarks which are still good: the record may be gone, and TBufDataset would follow a
       pointer to it. }

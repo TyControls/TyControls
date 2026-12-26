@@ -122,6 +122,7 @@ type
     FGrid: TDBGridProbe;
     FNoNames: Boolean;     // the records of the table have no name
     FGoOn: Boolean;        // what refuses the text moves the dataset too
+    FNumber: Integer;      // the last one NumberIt gave
     FNext: TDataSet;       // what OnCellEdited puts in the place of the dataset
     { A grid on AData, which is freed later. }
     procedure Show(AData: TDataSet);
@@ -145,6 +146,7 @@ type
       ANewText: string; var AAccept: Boolean);
     procedure RefuseTyped(Sender: TField);
     procedure NewKey(DataSet: TDataSet);
+    procedure NumberIt(DataSet: TDataSet);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -156,6 +158,8 @@ type
     procedure TestTheEditDoesNotGoToAnotherRecord;
     procedure TestTheFirstCharacterTypedAfterTheMove;
     procedure TestANewRecordIsNotTheOneBefore;
+    procedure TestANewRecordAfterAPost;
+    procedure TestANewRecordWithAnotherNumber;
     procedure TestAnotherRecordUnderTheSameBookmark;
     procedure TestOpenedAgainMeanwhile;
     procedure TestClosedMeanwhile;
@@ -168,6 +172,8 @@ type
     procedure TestTheSameRecordStillTakesIt;
     procedure TestNothingElseCountsAsAMove;
     procedure TestANewRecordTakesIt;
+    procedure TestANewRecordIsSavedByCode;
+    procedure TestANewRecordWhileAFieldIsShownAnotherWay;
     procedure TestThePostChangesTheKeyOrTheOrder;
     procedure TestAFieldShownAnotherWayKeepsTheEditor;
     procedure TestAnotherGridOnTheSameRecords;
@@ -1344,8 +1350,8 @@ begin
   AssertEquals('and has its own text', '', Strays(mine));
 end;
 
-{ A new record has nothing to be told by until it is posted: one new record is not another, nor
-  the one it was put before. }
+{ A new record has nothing of its own to be told by until it is posted. But another one shows: a
+  record was posted, or what had been written in it is gone. Nor is it the one it was put before. }
 procedure TDBGridTypedTextTest.TestANewRecordIsNotTheOneBefore;
 var
   way: Integer;
@@ -1380,6 +1386,68 @@ begin
     FData.FieldByName('ID').AsInteger := 101;
     WriteStr(what, 'way ', way, ':');
     AssertEquals(what, what, what + Strays(100));
+  end;
+end;
+
+{ A job that adds records: the first Append posted what the user was typing, and only the number of
+  records tells. The next one may be as empty, or the job has written to it already. }
+procedure TDBGridTypedTextTest.TestANewRecordAfterAPost;
+var
+  way: Integer;
+begin
+  FNoNames := True;
+  for way := 0 to 3 do
+  begin
+    Show(NewRows);
+    FData.Append;
+    if Odd(way) then FData.FieldByName('ID').AsInteger := 100;
+    TypeIn;
+    FData.DisableControls;
+    try
+      FData.Post;
+      FData.Append;
+      if way >= 2 then FData.FieldByName('ID').AsInteger := 101;
+      EndTheEdit(jeCommit);
+      AssertEquals(Format('way %d', [way]), '', FData.FieldByName('Name').AsString);
+    finally
+      FData.EnableControls;
+    end;
+    AssertEquals(Format('way %d: nowhere else', [way]), '', Strays(100));
+  end;
+end;
+
+procedure TDBGridTypedTextTest.NumberIt(DataSet: TDataSet);
+begin
+  Inc(FNumber);
+  DataSet.FieldByName('ID').AsInteger := FNumber;
+end;
+
+{ Nothing is written yet in either of the two, and none was posted: what they were made with
+  (OnNewRecord) is not the same. Nor is the place, when they are put into the table. }
+procedure TDBGridTypedTextTest.TestANewRecordWithAnotherNumber;
+var
+  way: Integer;
+begin
+  for way := 0 to 3 do
+  begin
+    Show(NewRows);
+    FNumber := 99;
+    if way < 2 then FData.OnNewRecord := @NumberIt;
+    FData.RecNo := 20;
+    if Odd(way) or (way = 2) then FData.Insert else FData.Append;
+    TypeIn;
+    FData.DisableControls;
+    try
+      FData.Cancel;
+      if way >= 2 then FData.RecNo := 10;
+      if way = 0 then FData.Append else FData.Insert;
+      EndTheEdit(jeCommit);
+      AssertTrue('setup: another new one', FData.State = dsInsert);
+      AssertEquals(Format('way %d', [way]), '', FData.FieldByName('Name').AsString);
+    finally
+      FData.EnableControls;
+    end;
+    FData.Cancel;
   end;
 end;
 
@@ -1773,6 +1841,80 @@ begin
     end;
     AssertEquals(Format('way %d: nowhere else', [way]), '', Strays(100));
     AssertEquals(Format('way %d', [way]), 'typed', NameOfRecord(100));
+  end;
+end;
+
+{ A button that does not take the focus: it disables the controls, writes a field or two of its
+  own, ends the edit and posts. What it writes may have been there from the start (OnNewRecord),
+  or not. The grid may be sized meanwhile. }
+procedure TDBGridTypedTextTest.TestANewRecordIsSavedByCode;
+var
+  way, put, mine: Integer;
+  what: string;
+begin
+  for put := 0 to 2 do
+    for way := 0 to 5 do
+    begin
+      Show(NewRows);
+      FNumber := 99;
+      FData.OnNewRecord := @NumberIt;
+      FData.RecNo := 20;
+      if put = 1 then FData.Insert else FData.Append;
+      if put = 2 then FData.FieldByName('Amount').AsFloat := 1;
+      TypeIn;
+      FData.DisableControls;
+      try
+        case way of
+          1: FData.FieldByName('Note').AsString := 'saved';
+          2: FData.FieldByName('ID').AsInteger := 200;
+          3: SizeTheGrid(jsSmaller);
+          4: SizeTheGrid(jsScaled);
+          5: begin
+               FData.FieldByName('ID').AsInteger := 200;
+               FData.FieldByName('Amount').AsFloat := 2;
+             end;
+        end;
+        mine := ID;
+        EndTheEdit(jeCommit);
+        FData.Post;
+      finally
+        FData.EnableControls;
+      end;
+      what := Format('put %d, way %d', [put, way]);
+      AssertEquals(what + ': nowhere else', '', Strays(mine));
+      AssertEquals(what, 'typed', NameOfRecord(mine));
+    end;
+end;
+
+{ Another control sets a label or a width while somebody types in a new record, and code writes a
+  field of it after that. }
+procedure TDBGridTypedTextTest.TestANewRecordWhileAFieldIsShownAnotherWay;
+var
+  way: Integer;
+  what: string;
+begin
+  for way := 0 to 7 do
+  begin
+    Show(NewRows);
+    FNumber := 99;
+    FData.OnNewRecord := @NumberIt;
+    FData.RecNo := 20;
+    if Odd(way) then FData.Insert else FData.Append;
+    TypeIn;
+    case way div 2 of
+      0: FData.FieldByName('Note').DisplayLabel := 'More';
+      1: FData.FieldByName('Amount').DisplayWidth := 25;
+      2: FData.FieldByName('Amount').ReadOnly := True;
+      3: FData.FieldByName('Note').Visible := False;
+    end;
+    what := Format('way %d', [way]);
+    AssertTrue(what + ': still editing', FGrid.Editing);
+    AssertEquals(what + ': with what was typed', 'typed', FGrid.EditorText);
+    FData.FieldByName('ID').AsInteger := 100;
+    FData.FieldByName('Name').AsString := 'by code';
+    EndTheEdit(jeCommit);
+    AssertEquals(what, 'typed', FData.FieldByName('Name').AsString);
+    AssertEquals(what + ': nowhere else', '', Strays(100));
   end;
 end;
 
