@@ -609,6 +609,9 @@ Tree.OnNodeMoved := @OnMoved;
 - **`MainColumn` 必须在列添加之后设置**（本文档最重要的陷阱）：`Columns.Count = 0` 时 `SetMainColumn` 把值夹紧为 `NoColumn(-1)`，主列块永不匹配 → 展开按钮 / 图标 / 主列文字全部消失。控件仅在**添加第一列时**自动把 `NoColumn` 兜底为 `0`；显式错误顺序仍会出问题。删除列时控件会自动跟随重编号修正 `MainColumn`。
 - **`Items` 与 `OnGetText` 不能同时用**（本轮新增的第二重要陷阱）：`Items` 非空即进入条目模式，此时再挂 `OnGetText` / `OnGetTextWithType` / 设 `NodeDataSize` / 调 `RootNodeCount :=` 都会抛 `ETyTreeItemMode`，反方向同样。控件**不会**静默择一。二选一：清空 `Items` 走虚拟模式，或者移除事件走条目模式。见第 3.5 节。
 - **虚拟 = 数据在你手里，不在树里**（这一段只适用于虚拟模式，即 `Items` 为空时）：树本身不存文本 / 图标 / 子节点。文本经 `OnGetText` / `OnGetTextWithType` 现算；子节点数经 `OnInitChildren` 现算。持久数据放进节点数据块（`NodeDataSize` + `GetNodeData`），**不要**用 `Node^.Index` 作为持久 key——排序会重新戳 `Index`，稳定 key 必须存在数据块里。
+- **横向滚动范围**（没有列的树）：等于滚进过视野的最宽一行。展开、折叠、增删、隐藏节点会让树重新布局，范围随后从视野里的行重新量。
+  条目模式下，最宽那一行的标题改短了，下一次绘制范围就跟着变窄，变成它和视野里各行当中最宽的一行；那一行在视野外也一样（#748，3.0.7 起）。在绘制事件里改的不算。
+  虚拟模式下树不知道文字变了，范围只会变宽，要到下一次重新布局才变窄，`Invalidate` 和滚动都不会让它变窄。没有专门用来重新布局的方法。
 - **三阶段懒惰初始化**：① `RootNodeCount :=` 创建根节点骨架（未初始化）；② 首次需要一个节点时 `InitNode` 触发 `OnInitNode`，app 声明 `ivsHasChildren` / `ivsExpanded` / `ivsSelected`（多选时，声明 `ivsSelected` 的节点加进已有的选择，不会放掉用户选中的；单选时由它顶替）；③ 展开一个声明了有子节点的节点时 `InitChildren` 触发 `OnInitChildren` 物化子节点。恒定内存直到用户实际展开。
 - **变高节点**：`toVariableNodeHeight` + `OnMeasureItem` 才生效；测量在 `InitNode` 末尾进行一次，运行时打开选项或默认行高变化时，已初始化的节点重新测量。未启用时每行都用 `DefaultNodeHeight`，用 `NodeHeight[]` 单独设过高度的行除外。PgUp / PgDn 按各行的实际高度翻一页。
 - **`OnNodeDragOver` 只能收紧不能放宽**：`CanMoveNode` 是硬闸（非空、模式非 `dmNone`、目标不在源子树内、非空操作等），对无效移动即便 handler 设 `Allowed := True` 也会被 `MoveNode` 拦下。

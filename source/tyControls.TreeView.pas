@@ -625,6 +625,18 @@ type
     FOffsetY:   Integer;        // ≤ 0; how many pixels the viewport is scrolled down
     FOffsetX:   Integer;        // ≤ 0; how many pixels the viewport is scrolled right
     FRangeX:    Integer;        // max content width; accumulated by paint pass (C3); reset to 0 by InvalidateTreeLayout on every structural change
+    { #748. The row FRangeX is the width of, and whether its item has changed since that was
+      measured. The next paint then measures this row again, in view or not, and when it is
+      narrower the range is that of the widest row measured. So a change of a caption costs a
+      comparison, and however many change, one row more is measured.
+
+      Only an item that has changed narrows the range, and not one that a handler changes during
+      a paint. Whatever else makes a row narrower -- the pointer that leaves it, a text made for
+      the room there is -- can be the doing of the very bar that the wide row has brought: it
+      would go, the row be wide again, the bar come, for ever. The rows of a virtual tree have no
+      items, so there the range stays until a new layout. }
+    FRangeNode: PTyTreeNode;
+    FRangeStale: Boolean;
     FSyncingScroll: Boolean;    // reentrancy guard (mirrors ListBox pattern)
     { B (columns): header sub-object }
     FHeader:    TTyHeader;
@@ -3268,7 +3280,8 @@ end;
     FRangeX is reset to 0 by InvalidateTreeLayout on every structural change
     and then re-accumulated during the paint pass (C3).  So between a structural
     change and the next repaint the bar is correctly hidden, and after the repaint
-    it reflects the true widest visible row.
+    it reflects the true widest visible row.  It is narrowed when the item of that
+    row has changed (#748, FRangeStale).
 
   FOffsetY is clamped to [-(ContentHeight - viewportH), 0] each call. }
 procedure TTyTreeView.UpdateScrollBars;
@@ -3886,6 +3899,8 @@ begin
   if csLoading in ComponentState then Exit;
   if not FItemMode or FItemsPending then Exit;
   ApplyItemToNode(AItem);
+  { #748: whether that has changed how wide the row is the next paint finds out }
+  if (AItem <> nil) and (AItem.Node = FRangeNode) then FRangeStale := True;
   RequestRepaint;
 end;
 
@@ -4262,6 +4277,8 @@ begin
     FRangeX := MulDiv(FHeader.Columns.TotalWidth, Font.PixelsPerInch, 96)
   else
     FRangeX := 0;
+  FRangeNode  := nil;
+  FRangeStale := False;
   UpdateScrollBars;
   RequestRepaint;
   { ③e E4: central layout hub — covers expand/collapse, per-node height change,
@@ -4431,6 +4448,11 @@ begin
   end;
   if FSelectedNode = Node then FSelectedNode := nil;
   if FRangeAnchor  = Node then FRangeAnchor  := nil;
+  if FRangeNode    = Node then
+  begin
+    FRangeNode  := nil;      { #748: the range goes with the layout, which an update puts off }
+    FRangeStale := False;
+  end;
 
   // Recursively free all children first (depth-first)
   while Node^.FirstChild <> nil do DeleteNode(Node^.FirstChild);
@@ -5826,7 +5848,8 @@ end;
      • Indent + expand button + image + caption, all in scaled pixels.
      • Tree lines (simplified: vertical guide + elbow per indent slot).
      • Accumulate FRangeX for the horizontal scrollbar.
-  6. EndPaint; after the loop call UpdateScrollBars if FRangeX changed. }
+  6. EndPaint; after the loop call UpdateScrollBars if FRangeX changed. When
+     that moved what has been painted, ask for another paint. }
 procedure TTyTreeView.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
@@ -5858,9 +5881,20 @@ var
   imgIdx: Integer;
   selIdx, ovlIdx: Integer;      { ikSelected / ikOverlay answers for the current row }
   rangeXNew: Integer;
+  { #748. The row FRangeX is the width of and whether its item has changed, both as they were
+    when the paint began, as rangeXNew is: a row that is made on the way (InitNode) can lay the
+    tree out anew, which clears them, and that is no reason to forget how wide the others are.
+    Then the widest row this paint has measured, and whether that first one is among them
+    because of a change. }
+  rangeNode: PTyTreeNode;
+  stale: Boolean;
+  widest: Integer;
+  widestNode, firstRow: PTyTreeNode;
+  measuredAgain: Boolean;
+  oldOffset: TPoint;
+  oldRight: Integer;
   inset, insetLogical: Integer;
   savedClip, nodeClip: TRect;
-  measW: Integer;
   { #101. How the lines and the expanders look, read once for the paint: the kind of line,
     the pen (its dash and gap, 0 = solid, its colour, the content origin a dash takes its
     phase from), and whether an expander is a boxed +/- rather than a chevron. }
@@ -5971,6 +6005,41 @@ var
       TyTreeBoxHalf(P, rowH), pen.Color, AInk, nsExpanded in node^.States);
   end;
 
+  { What the current row is painted as: its states and its style. }
+  procedure ResolveRowStyle;
+  begin
+    nodeStates := [];
+    if (nsSelected in node^.States) and (Focused or not FHideSelection) then
+      nodeStates := [tysSelected]
+    else if FHotTrack and (node = FHotNode) then
+      nodeStates := [tysHover];
+    NodeStyle := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, nodeStates));
+  end;
+
+  { Pure content WIDTH of the current row, with the caption AText, for the range -- independent
+    of CR.Left, FOffsetX and the reading direction, so the H-scroll range never drifts with
+    either. It is the chrome the shared walk reserved, read back off the record's own widths
+    rather than restated: restating that sum is what used to let the scroll range disagree
+    with the paint. Taking it as (CaptionX - anchor) was the same quantity only while the walk
+    ran left-to-right; mirrored, CaptionX is the caption's own left and that subtraction
+    answers ~0. }
+  procedure WidenRangeFor(const AText: string);
+  var
+    measW: Integer;
+  begin
+    if AText = '' then Exit;
+    { What the row shows: a multi-line text is drawn as its first line and '...', so that
+      is what the range is measured for, not every line glued together (#18). }
+    measW := slots.IndentPx + slots.CheckW + slots.ImageW + slots.GapW + slots.TextPad +
+      P.MeasureText(TySingleLineText(AText), NodeStyle.FontName, ResolveFontSize(NodeStyle),
+                    NodeStyle.FontWeight).cx + P.Scale(4);
+    if measW > widest then
+    begin
+      widest := measW;
+      widestNode := node;
+    end;
+  end;
+
 var
   mainColBase: Integer;
   { B2: checkbox APPEARANCE only -- the slot's x and width come from `slots`. }
@@ -6010,6 +6079,7 @@ begin
   SyncNodeHeights;    // #75: a density or theme switch moved the default row height
   UpdateScrollBars;   // keep scrollbar range current (cheap; no-op when clean)
 
+  stale := FRangeStale;
   P := TTyPainter.Create;
   try
     { The painter's own direction flag: it resolves every alignment this method passes from
@@ -6363,6 +6433,24 @@ begin
     pen.OriginY := rowTop - P.Scale(firstTop);   // #101: where content y 0 is, for a dash's phase
 
     rangeXNew := FRangeX;
+    rangeNode := FRangeNode;
+    widest := 0;
+    widestNode := nil;
+    measuredAgain := False;
+    { #748: before the walk, whose events may free that node }
+    if stale and not useColumns and (rangeNode <> nil) then
+    begin
+      stale := False;
+      firstRow := node;
+      node := rangeNode;
+      ResolveRowStyle;
+      slots := NodeCaptionSlots(node, rowCell.Left, rowCell.Right, APPI, True);
+      txt := '';
+      DoGetText(node, txt);
+      WidenRangeFor(txt);
+      node := firstRow;
+      measuredAgain := True;
+    end;
 
     { ── Per-row paint loop ───────────────────────────────────────────────── }
     while (node <> nil) and (rowTop < CR.Bottom) do
@@ -6378,13 +6466,7 @@ begin
         active. It HIDES rather than dims — the row resolves as an ordinary row, so
         no colour is invented in control code; whatever the skin says a plain
         TyTreeNode looks like is what an inactive selection looks like. }
-      nodeStates := [];
-      if (nsSelected in node^.States) and (Focused or not FHideSelection) then
-        nodeStates := [tysSelected]
-      else if FHotTrack and (node = FHotNode) then
-        nodeStates := [tysHover];
-
-      NodeStyle := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, nodeStates));
+      ResolveRowStyle;
       { #71: the row ground is the selection's only with toFullRowSelect, as treeview.md
         says and LCL's RowSelect does; without it the caption carries the highlight
         (FillCaptionHighlight) and everything else here is drawn plain. }
@@ -6935,28 +7017,24 @@ begin
               taLeftJustify, tlCenter, True);
         end;
 
-        { ── FRangeX accumulation ─────────────────────────────────────────── }
-        { Pure content WIDTH for this row — independent of CR.Left, FOffsetX and now of
-          the reading direction, so the H-scroll range never drifts with either. It is the
-          chrome the shared walk reserved, read back off the record's own widths rather
-          than restated: restating that sum is what used to let the scroll range disagree
-          with the paint. Taking it as (CaptionX - anchor) was the same quantity only
-          while the walk ran left-to-right; mirrored, CaptionX is the caption's own left
-          and that subtraction answers ~0. }
-        if txt <> '' then
-        begin
-          { What the row shows: a multi-line text is drawn as its first line and '...', so that
-            is what the range is measured for, not every line glued together (#18). }
-          measW := slots.IndentPx + slots.CheckW + slots.ImageW + slots.GapW + slots.TextPad +
-            P.MeasureText(TySingleLineText(txt), NodeStyle.FontName, ResolveFontSize(NodeStyle),
-                          NodeStyle.FontWeight).cx + P.Scale(4);
-          if measW > rangeXNew then
-            rangeXNew := measW;
-        end;
+        WidenRangeFor(txt);
       end; { end ③a single-column path }
 
       node   := GetNextVisibleNoInit(node);
       Inc(rowTop, rowH);
+    end;
+
+    { The range is the width of the widest row seen since the last layout: a wider one takes
+      its place. #748: and when the item of that row has changed, the widest one measured now
+      does, whatever its width is. }
+    if not useColumns then
+    begin
+      if (widest >= rangeXNew) or measuredAgain then
+      begin
+        rangeXNew := widest;
+        rangeNode := widestNode;
+      end;
+      FRangeNode := rangeNode;
     end;
 
     { ── ③f F3 ── drop-mark overlay (drawn INTO the BGRA layer, before EndPaint) ─
@@ -7124,13 +7202,28 @@ begin
       end;
   finally
     P.Free;
+    { #748: what a handler of this paint has changed does not count (see FRangeStale) -- here,
+      after the last of them has run }
+    FRangeStale := stale;
   end;
 
   { After the loop: update the horizontal scrollbar if the widest row changed. }
   if rangeXNew <> FRangeX then
   begin
     FRangeX := rangeXNew;
+    oldOffset := Point(FOffsetX, FOffsetY);
+    oldRight := ContentRect.Right;
     UpdateScrollBars;
+    { #748: where the view was scrolled to there may be no content any more, sideways, or
+      downwards without the bar, which leaves the rows more room. And a vertical bar that comes
+      or goes with it moves the edge a mirrored row is laid out from, and a long caption is cut
+      at. This paint was made before all that. }
+    if (FOffsetX <> oldOffset.X) or (FOffsetY <> oldOffset.Y)
+      or (ContentRect.Right <> oldRight) then
+    begin
+      RequestRepaint;
+      RepositionEditor;
+    end;
   end;
 end;
 
