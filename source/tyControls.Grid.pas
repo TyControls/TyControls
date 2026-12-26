@@ -3736,6 +3736,12 @@ type
       OnEditChange. The default does nothing; the DB grid puts the dataset in dsEdit here
       when the editor opened without (OpeningAlwaysShownEditor). }
     procedure EditedTextChanged; virtual;
+    { #757: an editor has opened on a cell, and holds its text. The default does nothing; the DB
+      grid notes here which record that is. }
+    procedure EditorOpened; virtual;
+    { #757: what the editor held goes into its cell, once the edit is over and nothing refused
+      it: SetEditText, unless a descendant knows that the cell is not the one it was typed in. }
+    procedure WriteEditedText(ACol, ARow: Integer; const AText: string); virtual;
     { #533: Esc has just dropped the open edit (EndEdit(False)), before goAlwaysShowEditor opens
       the editor again. AUntouched: nothing had changed it since it opened (EditNeverChanged,
       read before the edit ended). The default does nothing; the DB grid cancels the record there when the
@@ -26281,6 +26287,15 @@ procedure TTyCustomStringGrid.EditedTextChanged;
 begin
 end;
 
+procedure TTyCustomStringGrid.EditorOpened;
+begin
+end;
+
+procedure TTyCustomStringGrid.WriteEditedText(ACol, ARow: Integer; const AText: string);
+begin
+  SetEditText(ACol, ARow, AText);
+end;
+
 procedure TTyCustomStringGrid.EditorEscaped(AUntouched: Boolean);
 begin
 end;
@@ -26946,6 +26961,7 @@ begin
   reopened := FEditing and (ACol = FEditCol) and (ARow = FEditRow);
   Result := DoBeginEdit(ACol, ARow);
   if Result and FEditing then FPlacedEditorRect := EditorTargetRect;   { where DoBeginEdit put it }
+  if Result and FEditing and not reopened then EditorOpened;   { #757 }
   if Result and Assigned(FOnGetEditorProp) and (EditorControl <> nil) then
     FOnGetEditorProp(Self, FEditCol, FEditRow, EditorControl);
   if Result and FEditing and not reopened then   { #140 }
@@ -27334,7 +27350,7 @@ begin
       end;
       if Assigned(FOnCellEdited) then
         FOnCellEdited(Self, FEditCol, FEditRow, oldTxt, newTxt, accept);
-      if accept then SetEditText(FEditCol, FEditRow, newTxt);
+      if accept then WriteEditedText(FEditCol, FEditRow, newTxt);
       { #343: a value that takes the row into another group: the row goes there, and the
         cursor with it -- the group is opened if it is collapsed }
       if accept and CellGroupsRows(FEditCol) and (FEditRow = FRow) and not FGroupFocused then

@@ -24,13 +24,16 @@ unit test.db.grid.edit;
   * a value the field (OnValidate) or the dataset (BeforePost) refuses keeps the editor on its
     cell with the user's text, and the exception reaches the caller.
 
-  The records are read off the dataset, never through the grid. }
+  The records are read off the dataset, never through the grid.
+
+  TDBGridTypedTextTest (#757): a text goes to the record it was typed for, or nowhere, whatever
+  moves the dataset while its controls are disabled and the grid is not told. }
 
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Forms, StdCtrls, LCLType, LMessages, DB, BufDataset, DBGrids,
-  fpcunit, testregistry,
+  Classes, SysUtils, Types, Controls, Forms, StdCtrls, LCLType, LMessages, DB, BufDataset, memds,
+  DBGrids, fpcunit, testregistry,
   dbfixtures, tyControls.Grid, tyControls.DB.Grid, test.db.grid.nav;
 
 type
@@ -102,10 +105,76 @@ type
     procedure TestPostRefusalKeepsTheEditor;
   end;
 
+  { What a job does to the dataset, how the grid is sized meanwhile, and when the edit ends. }
+  TJobMove = (jmNext, jmPrior, jmOn3, jmBack3, jmFirst, jmLast, jmLocateNext, jmLocatePrior,
+    jmLocateFar, jmRecNo, jmDelete, jmInsert, jmAppend);
+  TJobSize = (jsSame, jsSmaller, jsLarger, jsScaled);
+  TJobEnd = (jeCommit, jeFocusLeaves, jeControlsOn);
+
+  { #757 }
+  TDBGridTypedTextTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FData: TDataSet;       // what the grid shows, freed with the test
+    FSrc: TDataSource;
+    FGrid: TDBGridProbe;
+    FNoNames: Boolean;     // the records of the table have no name
+    FGoOn: Boolean;        // what refuses the text moves the dataset too
+    FNext: TDataSet;       // what OnCellEdited puts in the place of the dataset
+    { A grid on AData, which is freed later. }
+    procedure Show(AData: TDataSet);
+    function NewRows: TBufDataset;
+    { Another kind of dataset: its bookmarks are places, and it makes its fields anew. }
+    function NewTable: TMemDataset;
+    function ID: Integer;
+    function NameCol: Integer;
+    procedure PaintNow;
+    procedure TypeIn(const AText: string = 'typed');
+    { In the middle of the table, in row ARow of the window: the record. }
+    function TypeInRow(ARow: Integer): Integer;
+    procedure MoveTheData(AMove: TJobMove);
+    procedure SizeTheGrid(ASize: TJobSize);
+    procedure EndTheEdit(AEnd: TJobEnd);
+    function NameOfRecord(AID: Integer): string;
+    { The records with a text that is not theirs; AMine may have 'typed'. The grid lets go of
+      the table first. }
+    function Strays(AMine: Integer): string;
+    procedure EditedGoesOn(Sender: TObject; ACol, ARow: Integer; const AOldText,
+      ANewText: string; var AAccept: Boolean);
+    procedure RefuseTyped(Sender: TField);
+    procedure NewKey(DataSet: TDataSet);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    { nowhere else }
+    procedure TestTheRecordTheJobMovedTo;
+    procedure TestTheStepsOfTheReport;
+    procedure TestABlockRead;
+    procedure TestTheFirstCharacterTypedAfterTheMove;
+    procedure TestANewRecordIsNotTheOneBefore;
+    procedure TestAnotherRecordUnderTheSameBookmark;
+    procedure TestOpenedAgainMeanwhile;
+    procedure TestClosedMeanwhile;
+    procedure TestItsFieldsAreFreedMeanwhile;
+    procedure TestAHandlerThatMovesTheRecord;
+    procedure TestAnEditorOpenedMeanwhile;
+    procedure TestADataSetWithoutBookmarks;
+    procedure TestARefusedTextIsTheSameEdit;
+    { and not lost }
+    procedure TestTheSameRecordStillTakesIt;
+    procedure TestNothingElseCountsAsAMove;
+    procedure TestANewRecordTakesIt;
+    procedure TestThePostChangesTheKeyOrTheOrder;
+    procedure TestAFieldShownAnotherWayKeepsTheEditor;
+    procedure TestAnotherGridOnTheSameRecords;
+    procedure TestOneBookmarkAnEdit;
+  end;
+
 implementation
 
 uses
-  tyControls.MaskEdit, test.db.edits;
+  Graphics, tyControls.MaskEdit, test.db.edits;
 
 { ================================================================== TDBGridEditTest ===== }
 
@@ -823,6 +892,866 @@ begin
   FRows.DS.BeforePost := nil;
 end;
 
+{ ============================================================= TDBGridTypedTextTest ===== }
+
+type
+  { Counts how often it is asked for a bookmark, or has none to give, or writes the one of a record
+    another way each time (what differs means nothing to it). }
+  TBookmarkSpyDataSet = class(TBufDataset)
+  protected
+    procedure GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer); override;
+  public
+    Asked: Integer;
+    Compared: Integer;
+    Restless: Boolean;
+    procedure HaveNoBookmarks;
+    function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint; override;
+  end;
+
+  TPaintCrack = class(TCustomControl);
+  TAlwaysCrack = class(TTyDBGrid);
+
+procedure TBookmarkSpyDataSet.HaveNoBookmarks;
+begin
+  BookmarkSize := 0;
+end;
+
+function TBookmarkSpyDataSet.CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint;
+begin
+  Inc(Compared);
+  Result := inherited CompareBookmarks(Bookmark1, Bookmark2);
+end;
+
+procedure TBookmarkSpyDataSet.GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer);
+begin
+  Inc(Asked);
+  if BookmarkSize > 0 then inherited GetBookmarkData(Buffer, Data);
+  if Restless then PBufBookmark(Data)^.BookmarkInt := Asked;
+end;
+
+procedure TDBGridTypedTextTest.SetUp;
+begin
+  NeedDBWidgetSet;
+  FNoNames := False;
+  FGoOn := False;
+  FNext := nil;
+  Show(NewRows);
+end;
+
+procedure TDBGridTypedTextTest.TearDown;
+begin
+  FreeAndNil(FForm);
+  FGrid := nil;
+  FreeAndNil(FSrc);
+  FreeAndNil(FData);
+end;
+
+procedure TDBGridTypedTextTest.Show(AData: TDataSet);
+begin
+  TearDown;
+  FData := AData;
+  FSrc := TDataSource.Create(nil);
+  FSrc.DataSet := FData;
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 600, 500);
+  FGrid := TDBGridProbe.Create(FForm);
+  FGrid.Font.PixelsPerInch := 96;
+  FGrid.Parent := FForm;
+  FGrid.DefaultRowHeight := 20;
+  FGrid.SetBounds(0, 0, 500, 300);
+  FGrid.DataSource := FSrc;
+end;
+
+function TDBGridTypedTextTest.NewRows: TBufDataset;
+begin
+  Result := TBufDataset.Create(nil);
+  FillRowsTable(Result);
+  if not FNoNames then Exit;
+  while not Result.EOF do
+  begin
+    Result.Edit;
+    Result.FieldByName('Name').Clear;
+    Result.Post;
+    Result.Next;
+  end;
+  Result.First;
+end;
+
+function TDBGridTypedTextTest.NewTable: TMemDataset;
+var
+  r: Integer;
+begin
+  Result := TMemDataset.Create(nil);
+  Result.FieldDefs.Add('ID', ftInteger);
+  Result.FieldDefs.Add('Name', ftString, 20);
+  Result.CreateTable;
+  Result.Open;
+  for r := 1 to CFixRowCount do Result.AppendRecord([r, FixRowName(r)]);
+  Result.First;
+end;
+
+function TDBGridTypedTextTest.ID: Integer;
+begin
+  Result := FData.FieldByName('ID').AsInteger;
+end;
+
+function TDBGridTypedTextTest.NameCol: Integer;
+var
+  i: Integer;
+begin
+  Result := -1;
+  for i := 0 to FGrid.Columns.Count - 1 do
+    if SameText(FGrid.Columns[i].FieldName, 'Name') then Result := i;
+  AssertTrue('setup: the column of the names', Result >= 0);
+end;
+
+procedure TDBGridTypedTextTest.PaintNow;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(FGrid.Width, FGrid.Height);
+    TPaintCrack(TCustomControl(FGrid)).PaintWindow(bmp.Canvas.Handle);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TDBGridTypedTextTest.TypeIn(const AText: string);
+begin
+  FGrid.Col := NameCol;
+  AssertTrue('setup: editing', FGrid.BeginEdit);
+  FGrid.SetEditorText(AText);
+  AssertTrue('setup: the record is in edit', FData.State in dsEditModes);
+end;
+
+function TDBGridTypedTextTest.TypeInRow(ARow: Integer): Integer;
+begin
+  FData.First;
+  FData.MoveBy(19);
+  AssertEquals('setup: the window has moved down', FGrid.RowCount - 1, FGrid.Row);
+  FData.MoveBy(ARow - FGrid.Row);
+  AssertEquals('setup: the row', ARow, FGrid.Row);
+  Result := ID;
+  TypeIn;
+end;
+
+procedure TDBGridTypedTextTest.MoveTheData(AMove: TJobMove);
+var
+  was: Integer;
+begin
+  was := ID;
+  case AMove of
+    jmNext:        FData.Next;
+    jmPrior:       FData.Prior;
+    jmOn3:         FData.MoveBy(3);
+    jmBack3:       FData.MoveBy(-3);
+    jmFirst:       FData.First;
+    jmLast:        FData.Last;
+    jmLocateNext:  FData.Locate('ID', was + 1, []);
+    jmLocatePrior: FData.Locate('ID', was - 1, []);
+    jmLocateFar:   FData.Locate('ID', 38, []);
+    jmRecNo:       FData.RecNo := was + 1;
+    jmDelete:      FData.Delete;
+    jmInsert:      FData.Insert;
+    jmAppend:      FData.Append;
+  end;
+end;
+
+procedure TDBGridTypedTextTest.SizeTheGrid(ASize: TJobSize);
+begin
+  case ASize of
+    jsSmaller: FGrid.Height := 180;
+    jsLarger:  FGrid.Height := 420;
+    jsScaled:  FGrid.Font.PixelsPerInch := 144;
+  end;
+end;
+
+procedure TDBGridTypedTextTest.EndTheEdit(AEnd: TJobEnd);
+begin
+  if (AEnd = jeFocusLeaves) and (FGrid.InplaceEditor <> nil) then
+    FGrid.InplaceEditor.Perform(CM_EXIT, 0, 0)
+  else
+    FGrid.TryEndEdit(True);
+end;
+
+function TDBGridTypedTextTest.NameOfRecord(AID: Integer): string;
+begin
+  AssertTrue(Format('record %d is there', [AID]), FData.Locate('ID', AID, []));
+  Result := FData.FieldByName('Name').AsString;
+end;
+
+function TDBGridTypedTextTest.Strays(AMine: Integer): string;
+var
+  n, own: string;
+begin
+  Result := '';
+  FSrc.DataSet := nil;
+  if FData.State in dsEditModes then FData.Post;
+  FData.First;
+  while not FData.EOF do
+  begin
+    n := FData.FieldByName('Name').AsString;
+    if (ID in [1..CFixRowCount]) and not FNoNames then own := FixRowName(ID) else own := '';
+    if (n <> own) and not ((ID = AMine) and (n = 'typed')) then
+      Result := Result + Format(' %d has "%s"', [ID, n]);
+    FData.Next;
+  end;
+end;
+
+{ Every way of moving on, from the first row of the window, one in the middle and the last one --
+  with and without the next record put in edit, the window left as it is or sized meanwhile,
+  painted or not, the edit ended by code, by the focus or after the controls are enabled again,
+  the names all different or all empty.
+  Breaks when the current record is taken for the one the text was typed in: its row is the same
+  one when the window has moved over the records. }
+procedure TDBGridTypedTextTest.TestTheRecordTheJobMovedTo;
+var
+  way, mine, n, bad: Integer;
+  mv: TJobMove;
+  sz: TJobSize;
+  put: Boolean;
+  how: TJobEnd;
+  wrong, list, what: string;
+begin
+  n := 0;
+  bad := 0;
+  list := '';
+  for way := 0 to 2 do
+    for mv := Low(TJobMove) to High(TJobMove) do
+      for sz := Low(TJobSize) to High(TJobSize) do
+        for put := False to True do
+        begin
+          { these two go round, so that each meets each of the others }
+          how := TJobEnd((n + Ord(mv)) mod 3);
+          FNoNames := Odd(n + way);
+          Inc(n);
+          Show(NewRows);
+          mine := TypeInRow(way * (FGrid.RowCount - 1) div 2);
+          wrong := '';
+          FData.DisableControls;
+          try
+            try
+              MoveTheData(mv);
+              if put and not (FData.State in dsEditModes) then FData.Edit;
+              SizeTheGrid(sz);
+              if Odd(n div 2) then PaintNow;
+              if how <> jeControlsOn then EndTheEdit(how);
+            except
+              on E: Exception do wrong := ' ' + E.ClassName + ': ' + E.Message;
+            end;
+          finally
+            FData.EnableControls;
+          end;
+          if how = jeControlsOn then EndTheEdit(how);
+          wrong := wrong + Strays(mine);
+          if wrong = '' then Continue;
+          Inc(bad);
+          WriteStr(what, mv, ' ', sz, ' ', put, ' ', how);
+          if bad <= 6 then list := list + LineEnding + Format('typed in %d (row %d), %s:%s',
+            [mine, way, what, wrong]);
+        end;
+  AssertEquals(Format('of %d%s', [n, list]), 0, bad);
+end;
+
+procedure TDBGridTypedTextTest.TestTheStepsOfTheReport;
+var
+  mine: Integer;
+begin
+  mine := TypeInRow(FGrid.RowCount - 1);
+  FData.DisableControls;
+  try
+    FData.Next;
+    FData.Edit;
+    EndTheEdit(jeFocusLeaves);
+    FData.Post;
+  finally
+    FData.EnableControls;
+  end;
+  AssertEquals('the record the job was on', mine + 1, ID);
+  AssertEquals('has its own text', '', Strays(mine));
+end;
+
+{ A block read (BlockReadSize) tells nobody anything, and after it only that the dataset browses.
+  The controls were never disabled. }
+procedure TDBGridTypedTextTest.TestABlockRead;
+var
+  way, mine: Integer;
+begin
+  for way := 0 to 2 do
+  begin
+    Show(NewRows);
+    if way = 2 then
+    begin
+      FData.Append;
+      FData.FieldByName('ID').AsInteger := 100;
+      mine := 100;
+      TypeIn;
+    end
+    else
+      mine := TypeInRow(FGrid.RowCount - 1);
+    FData.BlockReadSize := 1;
+    if way = 2 then FData.First else FData.Next;
+    if way = 1 then FData.Prior;
+    FData.BlockReadSize := 0;
+    AssertTrue('setup: still editing', FGrid.Editing);
+    EndTheEdit(jeCommit);
+    if way = 1 then
+      AssertEquals('back on its record', 'typed', FData.FieldByName('Name').AsString);
+    AssertEquals(Format('way %d', [way]), '', Strays(mine));
+  end;
+end;
+
+{ The editor dgAlwaysShowEditor keeps open leaves the record browsing until the first change --
+  which does not put the record in edit that the job is on by then. }
+procedure TDBGridTypedTextTest.TestTheFirstCharacterTypedAfterTheMove;
+var
+  mine: Integer;
+begin
+  FData.First;
+  FData.MoveBy(19);
+  mine := ID;
+  AssertEquals('setup: the last row', FGrid.RowCount - 1, FGrid.Row);
+  FGrid.Options := FGrid.Options + [dgAlwaysShowEditor];
+  FGrid.Col := NameCol;
+  TAlwaysCrack(TTyDBGrid(FGrid)).ShowAlwaysShownEditor(True);
+  AssertTrue('setup: an editor', FGrid.Editing);
+  AssertTrue('setup: only looking', FData.State = dsBrowse);
+  FData.DisableControls;
+  try
+    FData.Next;
+    FGrid.SetEditorText('typed');
+    AssertTrue('the job''s record is not put in edit', FData.State = dsBrowse);
+    EndTheEdit(jeCommit);
+  finally
+    FData.EnableControls;
+  end;
+  AssertEquals('and has its own text', '', Strays(mine));
+end;
+
+{ A new record has nothing to be told by until it is posted: one new record is not another, nor
+  the one it was put before. }
+procedure TDBGridTypedTextTest.TestANewRecordIsNotTheOneBefore;
+var
+  way: Integer;
+  what: string;
+begin
+  FNoNames := True;
+  for way := 0 to 7 do
+  begin
+    Show(NewRows);
+    FData.RecNo := 20;
+    if Odd(way) then FData.Insert else FData.Append;
+    FData.FieldByName('ID').AsInteger := 100;
+    TypeIn;
+    FData.DisableControls;
+    try
+      if way and 2 = 0 then FData.Cancel else FData.Post;
+      if way = 1 then
+      begin
+        AssertEquals('setup: the one it was put before', 20, ID);
+        FData.Edit;
+        EndTheEdit(jeCommit);
+      end;
+      if Odd(way) then FData.Insert else FData.Append;
+      { the columns are read again: all the grid hears when the controls are on again }
+      if way and 4 <> 0 then FData.FieldByName('Note').DisplayLabel := 'More'
+      else EndTheEdit(jeCommit);
+    finally
+      FData.EnableControls;
+    end;
+    AssertFalse(Format('way %d: its editor is gone', [way]), FGrid.Editing);
+    AssertTrue('setup: another new one', FData.State = dsInsert);
+    FData.FieldByName('ID').AsInteger := 101;
+    WriteStr(what, 'way ', way, ':');
+    AssertEquals(what, what, what + Strays(100));
+  end;
+end;
+
+{ A bookmark can be the place of a record in the table. Another record may be there now: the one
+  after a deleted one, or one of a table that was filled again. }
+procedure TDBGridTypedTextTest.TestAnotherRecordUnderTheSameBookmark;
+var
+  way, i, r: Integer;
+  mem: TMemDataset;
+begin
+  for way := 0 to 1 do
+  begin
+    mem := NewTable;
+    Show(mem);
+    TypeInRow(5);
+    i := mem.RecNo;
+    mem.DisableControls;
+    try
+      if way = 0 then
+      begin
+        mem.Cancel;
+        mem.Delete;
+      end
+      else
+      begin
+        mem.Cancel;
+        mem.Clear(False);
+        for r := 1 to 30 do mem.AppendRecord([r, 'Other']);
+        mem.RecNo := i;
+      end;
+      mem.Edit;
+      EndTheEdit(jeCommit);
+      AssertTrue(Format('way %d: %s has another''s text', [way, mem.FieldByName('ID').AsString]),
+        mem.FieldByName('Name').AsString <> 'typed');
+    finally
+      mem.EnableControls;
+    end;
+  end;
+end;
+
+{ A dataset opened while its controls are disabled tells the grid only that its fields may be
+  others, and the editor of a grid stays open when they are just shown another way. The bookmark
+  the grid has is of a record that is gone: not one to have compared, that follows its pointer. }
+procedure TDBGridTypedTextTest.TestOpenedAgainMeanwhile;
+var
+  way, mine: Integer;
+  data: TBookmarkSpyDataSet;
+  rows: TBufDataset;
+  saved: TMemoryStream;
+
+  procedure AddField(AClass: TFieldClass; const AName: string);
+  var
+    f: TField;
+  begin
+    f := AClass.Create(data);
+    f.FieldName := AName;
+    if f is TStringField then f.Size := 20;
+    f.DataSet := data;
+  end;
+
+begin
+  for way := 0 to 3 do
+  begin
+    saved := TMemoryStream.Create;
+    try
+      rows := NewRows;
+      try
+        rows.MergeChangeLog;
+        rows.SaveToStream(saved);
+      finally
+        rows.Free;
+      end;
+      data := TBookmarkSpyDataSet.Create(nil);
+      { fields of the application's own, or those the table makes each time it opens }
+      if way < 2 then
+      begin
+        AddField(TLongintField, 'ID');
+        AddField(TStringField, 'Name');
+        AddField(TFloatField, 'Amount');
+        AddField(TBooleanField, 'Flag');
+        AddField(TMemoField, 'Note');
+      end;
+      saved.Position := 0;
+      data.LoadFromStream(saved);
+      Show(data);
+      mine := TypeInRow(FGrid.RowCount - 1);
+      data.DisableControls;
+      try
+        data.Close;
+        saved.Position := 0;
+        data.LoadFromStream(saved);
+        data.MoveBy(mine);
+        data.Edit;
+        if not Odd(way) then EndTheEdit(jeCommit);
+      finally
+        data.EnableControls;
+      end;
+      AssertFalse(Format('way %d: its editor is gone', [way]), FGrid.Editing);
+      AssertEquals(Format('way %d: nothing compared', [way]), 0, data.Compared);
+      AssertEquals(Format('way %d', [way]), '', Strays(mine));
+    finally
+      saved.Free;
+    end;
+  end;
+end;
+
+procedure TDBGridTypedTextTest.TestClosedMeanwhile;
+begin
+  TypeInRow(3);
+  FData.DisableControls;
+  try
+    FData.Close;
+    EndTheEdit(jeCommit);
+  finally
+    FData.EnableControls;
+  end;
+  AssertFalse('the edit is over', FGrid.Editing);
+  AssertFalse('nothing opened the table', FData.Active);
+end;
+
+{ Some datasets free the fields they made when they close, and make others when they open: this
+  one, or a query. The columns kept the freed ones until the controls were enabled. }
+procedure TDBGridTypedTextTest.TestItsFieldsAreFreedMeanwhile;
+var
+  way, r: Integer;
+  mem: TMemDataset;
+begin
+  for way := 0 to 2 do
+  begin
+    mem := NewTable;
+    Show(mem);
+    r := TypeInRow(FGrid.RowCount - 1);
+    mem.DisableControls;
+    try
+      mem.Close;
+      AssertNull(Format('way %d: the column has none', [way]), FGrid.Columns[NameCol].Field);
+      mem.Open;
+      mem.MoveBy(r);
+      mem.Edit;
+      case way of
+        1: EndTheEdit(jeCommit);
+        2: PaintNow;
+      end;
+    finally
+      mem.EnableControls;
+    end;
+    EndTheEdit(jeCommit);
+    AssertFalse(Format('way %d: the edit is over', [way]), FGrid.Editing);
+    AssertSame(Format('way %d: its new field', [way]), mem.FieldByName('Name'),
+      FGrid.Columns[NameCol].Field);
+    AssertEquals(Format('way %d', [way]), '', Strays(r));
+  end;
+end;
+
+procedure TDBGridTypedTextTest.EditedGoesOn(Sender: TObject; ACol, ARow: Integer;
+  const AOldText, ANewText: string; var AAccept: Boolean);
+begin
+  if FNext <> nil then
+    FSrc.DataSet := FNext
+  else if FGoOn then
+    FData.Next
+  else
+    FData.Delete;
+end;
+
+{ The controls are on here: the grid is told of the move, but between the end of the edit and the
+  writing of its text. }
+procedure TDBGridTypedTextTest.TestAHandlerThatMovesTheRecord;
+var
+  way, mine: Integer;
+begin
+  for way := 0 to 1 do
+  begin
+    Show(NewRows);
+    mine := TypeInRow(FGrid.RowCount - 1);
+    FGrid.OnCellEdited := @EditedGoesOn;
+    FGoOn := way = 1;
+    EndTheEdit(jeCommit);
+    AssertEquals('setup: it moved', mine + 1, ID);
+    AssertEquals(Format('way %d: its record has its own text', [way]), '', Strays(mine));
+  end;
+  { the same place in another table, and the same text there }
+  Show(NewTable);
+  FNext := NewTable;
+  try
+    AssertEquals('setup: the first one', 1, ID);
+    TypeIn;
+    FGrid.OnCellEdited := @EditedGoesOn;
+    EndTheEdit(jeCommit);
+    AssertSame('setup: the other table', FNext, FGrid.DataLink.DataSet);
+    AssertEquals('its record has its own text', FixRowName(1), FNext.FieldByName('Name').AsString);
+  finally
+    FSrc.DataSet := nil;
+    FreeAndNil(FNext);
+  end;
+end;
+
+{ The grid is still on the row it was on: the editor shows that record, and the job is on the next
+  one. }
+procedure TDBGridTypedTextTest.TestAnEditorOpenedMeanwhile;
+var
+  mine: Integer;
+begin
+  FData.RecNo := 5;
+  FGrid.Col := NameCol;
+  FData.Edit;
+  FData.DisableControls;
+  try
+    FData.Next;
+    FData.Edit;
+    mine := ID;
+    AssertTrue('setup: an editor', FGrid.BeginEdit);
+    AssertEquals('setup: on the record before', FixRowName(mine - 1), FGrid.EditorText);
+    FGrid.SetEditorText('typed');
+    EndTheEdit(jeCommit);
+    AssertEquals('the job''s record', FixRowName(mine), FData.FieldByName('Name').AsString);
+  finally
+    FData.EnableControls;
+  end;
+  AssertEquals('nowhere else', '', Strays(mine - 1));
+end;
+
+procedure TDBGridTypedTextTest.TestADataSetWithoutBookmarks;
+var
+  way, mine: Integer;
+  data: TBookmarkSpyDataSet;
+begin
+  for way := 0 to 3 do
+  begin
+    data := TBookmarkSpyDataSet.Create(nil);
+    FillRowsTable(data);
+    { two with the same name }
+    data.RecNo := 21;
+    data.Edit;
+    data.FieldByName('Name').AsString := FixRowName(20);
+    data.Post;
+    data.HaveNoBookmarks;
+    Show(data);
+    mine := TypeInRow(FGrid.RowCount - 1);
+    AssertTrue('setup: none', data.GetBookmark = nil);
+    case way of
+      0: EndTheEdit(jeCommit);
+      1: data.Post;
+      2: data.Next;
+      3: begin
+           data.DisableControls;
+           try
+             data.Next;
+             data.Edit;
+             EndTheEdit(jeCommit);
+           finally
+             data.EnableControls;
+           end;
+           AssertEquals('setup: the next one', 21, ID);
+           AssertEquals('nowhere else', FixRowName(20), data.FieldByName('Name').AsString);
+           Continue;
+         end;
+    end;
+    AssertEquals(Format('way %d: nowhere else', [way]), ' 21 has "Row 20"', Strays(mine));
+    AssertEquals(Format('way %d: not lost', [way]), 'typed', NameOfRecord(mine));
+  end;
+end;
+
+procedure TDBGridTypedTextTest.RefuseTyped(Sender: TField);
+begin
+  if Sender.AsString <> 'typed' then Exit;
+  if FGoOn then FData.Next;
+  raise EDatabaseError.Create('not this one');
+end;
+
+{ The editor opens again on a value its field refused: for the record it was typed for, still. The
+  handler that refuses it may have gone to another one, which is not to have the text. }
+procedure TDBGridTypedTextTest.TestARefusedTextIsTheSameEdit;
+var
+  way, mine: Integer;
+begin
+  for way := 0 to 3 do
+  begin
+    Show(NewRows);
+    mine := TypeInRow(FGrid.RowCount - 1);
+    FGoOn := way = 2;
+    FData.FieldByName('Name').OnValidate := @RefuseTyped;
+    try
+      EndTheEdit(jeCommit);
+      Fail('setup: refused');
+    except
+      on E: EDatabaseError do;
+    end;
+    FData.FieldByName('Name').OnValidate := nil;
+    if way = 2 then
+    begin
+      AssertEquals('setup: the handler went on', mine + 1, ID);
+      EndTheEdit(jeCommit);
+      AssertEquals('the handler went on', '', Strays(mine));
+      Continue;
+    end;
+    AssertTrue('setup: open again', FGrid.Editing);
+    AssertEquals('setup: with the text', 'typed', FGrid.EditorText);
+    if way = 0 then
+    begin
+      EndTheEdit(jeCommit);
+      AssertEquals('it goes in now', 'typed', FData.FieldByName('Name').AsString);
+    end
+    else
+    begin
+      FData.DisableControls;
+      try
+        if way = 1 then
+        begin
+          FData.Next;
+          FData.Edit;
+        end;
+        EndTheEdit(jeCommit);
+        if way = 3 then
+          AssertEquals('it goes in, too', 'typed', FData.FieldByName('Name').AsString);
+      finally
+        FData.EnableControls;
+      end;
+    end;
+    AssertEquals(Format('way %d', [way]), '', Strays(mine));
+  end;
+end;
+
+{ Written while the controls are disabled, as code that saves does it; also when the job has been
+  elsewhere and come back. }
+procedure TDBGridTypedTextTest.TestTheSameRecordStillTakesIt;
+var
+  way, row, mine: Integer;
+begin
+  for way := 0 to 3 do
+    for row := 0 to 2 do
+    begin
+      Show(NewRows);
+      mine := TypeInRow(row * (FGrid.RowCount - 1) div 2);
+      FData.DisableControls;
+      try
+        case way of
+          1: begin FData.Next; FData.Prior; end;
+          2: begin FData.First; FData.Locate('ID', mine, []); end;
+          3: FData.Post;
+        end;
+        if not (FData.State in dsEditModes) then FData.Edit;
+        EndTheEdit(jeCommit);
+        FData.Post;
+      finally
+        FData.EnableControls;
+      end;
+      AssertEquals(Format('way %d, row %d: nowhere else', [way, row]), '', Strays(mine));
+      AssertEquals(Format('way %d, row %d', [way, row]), 'typed', NameOfRecord(mine));
+    end;
+end;
+
+{ Nothing disables the controls or moves the dataset here. }
+procedure TDBGridTypedTextTest.TestNothingElseCountsAsAMove;
+var
+  way, mine: Integer;
+  data: TBookmarkSpyDataSet;
+begin
+  for way := 0 to 1 do
+  begin
+    data := TBookmarkSpyDataSet.Create(nil);
+    FillRowsTable(data);
+    data.Restless := way = 0;
+    Show(data);
+    mine := TypeInRow(4);
+    { code writes the field that is being edited: the user has the last word }
+    if way = 1 then data.FieldByName('Name').AsString := 'by code';
+    EndTheEdit(jeCommit);
+    AssertEquals(Format('way %d', [way]), 'typed', data.FieldByName('Name').AsString);
+    AssertEquals(Format('way %d: nowhere else', [way]), '', Strays(mine));
+  end;
+end;
+
+procedure TDBGridTypedTextTest.TestANewRecordTakesIt;
+var
+  way: Integer;
+begin
+  for way := 0 to 5 do
+  begin
+    Show(NewRows);
+    FData.RecNo := 20;
+    if Odd(way) then FData.Insert else FData.Append;
+    FData.FieldByName('ID').AsInteger := 100;
+    TypeIn;
+    case way div 2 of
+      0: EndTheEdit(jeCommit);
+      1: FData.Post;
+      2: FData.Prior;
+    end;
+    AssertEquals(Format('way %d: nowhere else', [way]), '', Strays(100));
+    AssertEquals(Format('way %d', [way]), 'typed', NameOfRecord(100));
+  end;
+end;
+
+procedure TDBGridTypedTextTest.NewKey(DataSet: TDataSet);
+begin
+  DataSet.FieldByName('ID').AsInteger := 100;
+end;
+
+procedure TDBGridTypedTextTest.TestThePostChangesTheKeyOrTheOrder;
+var
+  mine: Integer;
+begin
+  TypeInRow(4);
+  FData.BeforePost := @NewKey;
+  FData.Post;
+  FData.BeforePost := nil;
+  AssertEquals('the key: nowhere else', '', Strays(100));
+  AssertEquals('the key', 'typed', NameOfRecord(100));
+
+  Show(NewRows);
+  TBufDataset(FData).IndexFieldNames := 'Name';
+  mine := TypeInRow(4);
+  FData.Post;
+  AssertEquals('setup: the record has gone to the end', CFixRowCount, FData.RecNo);
+  AssertEquals('the order: nowhere else', '', Strays(mine));
+  AssertEquals('the order', 'typed', NameOfRecord(mine));
+end;
+
+procedure TDBGridTypedTextTest.TestAFieldShownAnotherWayKeepsTheEditor;
+var
+  mine: Integer;
+begin
+  mine := TypeInRow(4);
+  FData.FieldByName('Note').DisplayLabel := 'More';
+  AssertTrue('still editing', FGrid.Editing);
+  AssertEquals('with what was typed', 'typed', FGrid.EditorText);
+  EndTheEdit(jeCommit);
+  AssertEquals('nowhere else', '', Strays(mine));
+  AssertEquals('typed', NameOfRecord(mine));
+end;
+
+{ The table has one window over its records for both; the rows of this grid may start elsewhere
+  in it when the other one is made smaller. The record is the same. }
+procedure TDBGridTypedTextTest.TestAnotherGridOnTheSameRecords;
+var
+  other: TDBGridProbe;
+  mine, row: Integer;
+begin
+  other := TDBGridProbe.Create(FForm);
+  other.Font.PixelsPerInch := 96;
+  other.Parent := FForm;
+  other.DefaultRowHeight := 20;
+  other.SetBounds(0, 0, 500, 600);
+  other.DataSource := FSrc;
+  FData.First;
+  FData.MoveBy(25);
+  FData.MoveBy(-3);
+  mine := ID;
+  TypeIn;
+  row := FGrid.Row;
+  other.Height := 200;
+  AssertEquals('setup: the same record', mine, ID);
+  AssertTrue('setup: another row', FGrid.DataLink.ActiveRecord <> row);
+  EndTheEdit(jeCommit);
+  AssertEquals('nowhere else', '', Strays(mine));
+  AssertEquals('typed', NameOfRecord(mine));
+end;
+
+{ The record is looked up when the editor opens and when it closes: not for each character, nor when
+  the grid is painted. }
+procedure TDBGridTypedTextTest.TestOneBookmarkAnEdit;
+var
+  data: TBookmarkSpyDataSet;
+  i: Integer;
+begin
+  data := TBookmarkSpyDataSet.Create(nil);
+  FillRowsTable(data);
+  Show(data);
+  data.RecNo := 5;
+  PaintNow;
+  data.Asked := 0;
+  TypeIn('');
+  AssertEquals('the editor opened', 1, data.Asked);
+  for i := 1 to 10 do
+  begin
+    FGrid.SetEditorText(StringOfChar('x', i));
+    PaintNow;
+  end;
+  AssertEquals('typing and painting', 1, data.Asked);
+  EndTheEdit(jeCommit);
+  AssertEquals('and writing', 2, data.Asked);
+  AssertEquals('setup: written', StringOfChar('x', 10), data.FieldByName('Name').AsString);
+end;
+
 initialization
   RegisterTest(TDBGridEditTest);
+  RegisterTest(TDBGridTypedTextTest);
 end.

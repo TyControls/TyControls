@@ -326,6 +326,18 @@ type
     FHoldingText: Boolean;
     FHeldCol, FHeldRow: Integer;
     FHeldText: string;
+    { #757: which record the editor was opened on. The grid is told of the moves of the dataset,
+      but not while its controls are disabled -- and when they are enabled again perhaps only
+      that its fields changed -- and never of a block read. FDataEvents counts what it was told,
+      FEditEvents is that count when the editor opened; -1 when no text of it is to be written, as
+      its row was not the current record's, or the dataset has been closed or replaced.
+      FEditBookmark is the record's bookmark, nil when it has none, as a new record (FEditNew) has
+      until it is posted. FEditStored is what the edited field held. }
+    FDataEvents: Integer;
+    FEditEvents: Integer;
+    FEditNew: Boolean;
+    FEditBookmark: TBookmark;
+    FEditStored: string;
     FCommittingForData: Boolean;
     { #463: dgAutoSizeColumns has fitted the columns since the dataset opened (LCL's
       gsAutoSized): it fits them once per opening, and a column the user sizes afterwards
@@ -413,6 +425,13 @@ type
     { #462: the first change in an editor dgAlwaysShowEditor opened puts the record in edit
       (LCL's EditorTextChanged); refused, the edit closes unwritten. }
     procedure EditedTextChanged; override;
+    { #757: a text goes to the record it was typed for, or nowhere. EditedRecordIsCurrent: the
+      dataset is on the record whose column ACol the editor was opened on -- False also when that
+      cannot be told, a new record or one without a bookmark after the controls of the dataset
+      were disabled. }
+    procedure EditorOpened; override;
+    procedure WriteEditedText(ACol, ARow: Integer; const AText: string); override;
+    function EditedRecordIsCurrent(ACol: Integer): Boolean;
     { #533: Esc on an editor dgAlwaysShowEditor keeps open, with nothing typed into it, cancels
       the record -- what Esc on the grid does once the editor has closed, and what VCL's
       TGridDataLink.Reset does. With something typed, Esc only drops that, as before. }
@@ -423,6 +442,7 @@ type
     procedure LinkActiveChanged; virtual;
     procedure LinkDataSetChanged; virtual;
     procedure LinkDataSetScrolled(ADistance: Integer); virtual;
+    procedure LinkLayoutChanged; virtual;
     procedure LinkRecordChanged(AField: TField); virtual;
     procedure LinkEditingChanged; virtual;
     procedure LinkUpdateData; virtual;
@@ -451,6 +471,8 @@ type
     function IsCheckBoxColumn(ACol: Integer): Boolean;
     { What a cell of field AField shows, read on the current buffer record. }
     function FieldCellText(AField: TField): string; virtual;
+    { What its editor opens with, read there too. }
+    function FieldEditText(AField: TField): string;
 
     function GetStyleTypeKey: string; override;
     function ColumnClass: TTyGridColumnClass; override;
@@ -929,7 +951,7 @@ end;
 
 procedure TTyDBGridDataLink.LayoutChanged;
 begin
-  if FGrid <> nil then FGrid.LayoutChanged;
+  if FGrid <> nil then FGrid.LinkLayoutChanged;
 end;
 
 procedure TTyDBGridDataLink.RecordChanged(Field: TField);
@@ -1105,6 +1127,9 @@ begin
     FField := ADataSet.FindField(FFieldName)
   else
     FField := nil;
+  { #757: a dataset frees the fields it made when it closes, and does not tell the grid while its
+    controls are disabled (TTyCustomDBGrid.Notification). }
+  if (FField <> nil) and (Grid <> nil) then FField.FreeNotification(Grid);
   ApplyDisplayFormat;
   ApplyFieldDefaults;
 end;
@@ -1551,8 +1576,14 @@ begin
 end;
 
 procedure TTyCustomDBGrid.Notification(AComponent: TComponent; Operation: TOperation);
+var
+  i: Integer;
 begin
   inherited Notification(AComponent, Operation);
+  if (Operation = opRemove) and (AComponent is TField)
+    and not (csDestroying in ComponentState) then
+    for i := 0 to Columns.Count - 1 do
+      if Columns[i].FField = AComponent then Columns[i].FField := nil;
   if (Operation = opRemove) and (FDataLink <> nil) and (AComponent = DataSource) then
     DataSource := nil;
 end;
@@ -1896,6 +1927,7 @@ var
 begin
   { The cell under an open editor is gone (its text, when there was a record to write it
     to, went in through UpdateData first). }
+  FEditEvents := -1;
   wasOpen := EditorMode;
   if not (csDestroying in ComponentState) and EditorMode then EndEdit(False);
   { The owner can destroy the dataset before the grid. Even during teardown, release
@@ -1920,6 +1952,7 @@ var
   wasOpen: Boolean;
 begin
   if csDestroying in ComponentState then Exit;
+  Inc(FDataEvents);
   { Posted, cancelled, inserted, deleted, refreshed: the record under an open editor may be
     another one now. A post wrote the editor's text first (UpdateData); a cancel drops it. }
   wasOpen := EditorMode or FEditorClosedForData;
@@ -1940,6 +1973,7 @@ var
   wasOpen: Boolean;
 begin
   if csDestroying in ComponentState then Exit;
+  Inc(FDataEvents);
   { The editor's cell now shows another record. A move in dsEdit wrote the editor's text
     before it moved (UpdateData); nothing else may land in the new record. }
   wasOpen := EditorMode or FEditorClosedForData;
@@ -1956,6 +1990,18 @@ begin
   Invalidate;
   { #462: the editor follows the record, as LCL's OnDataSetScrolled reopens it }
   if not FCommittingForData then ShowAlwaysShownEditor(wasOpen);
+end;
+
+procedure TTyCustomDBGrid.LinkLayoutChanged;
+begin
+  if csDestroying in ComponentState then Exit;
+  Inc(FDataEvents);
+  { A field is shown another way, and the edit goes on. Or the controls are enabled again: this is
+    all a dataset tells that was opened meanwhile, or that had such a change, wherever it is now. }
+  if EditorMode and not EditedRecordIsCurrent(Col) then
+    LinkDataSetChanged
+  else
+    LayoutChanged;
 end;
 
 procedure TTyCustomDBGrid.LinkRecordChanged(AField: TField);
@@ -2110,13 +2156,18 @@ begin
   old := FDataLink.ActiveRecord;
   FDataLink.ActiveRecord := ARow;
   try
-    if (f.DataType in [ftMemo, ftWideMemo]) and (dgDisplayMemoText in FDBOptions) then
-      Result := f.AsString
-    else
-      Result := f.Text;
+    Result := FieldEditText(f);
   finally
     FDataLink.ActiveRecord := old;
   end;
+end;
+
+function TTyCustomDBGrid.FieldEditText(AField: TField): string;
+begin
+  if (AField.DataType in [ftMemo, ftWideMemo]) and (dgDisplayMemoText in FDBOptions) then
+    Result := AField.AsString
+  else
+    Result := AField.Text;
 end;
 
 { Every user edit lands here (the editor's commit, a check box, paste, cut, fill, replace,
@@ -2126,18 +2177,21 @@ procedure TTyCustomDBGrid.SetEditText(ACol, ARow: Integer; const AText: string);
 var
   f: TField;
   kind: TTyGridEditorKind;
+  told: Integer;
 begin
   f := ColumnField(ACol);
   if (f = nil) or (ARow <> FDataLink.ActiveRecord) or ColumnIsReadOnly(ACol) then Exit;
   if not FDataLink.Editing and not FDataLink.Edit then Exit;   // refused: read-only
+  told := FDataEvents;
   try
     WriteFieldText(ACol, f, AText);
   except
     { The field (or its OnValidate) refused the text: the editor stays on its cell with what
       the user typed -- it has just been closed by the commit, so it opens again -- and the
-      exception goes on to the application, as LCL's grid lets it. }
+      exception goes on to the application, as LCL's grid lets it. #757: not when the handler
+      has gone to another record, which would have the text. }
     kind := EditorKindFor(ACol, ARow);
-    if (ACol = Col) and (ARow = Row) and not EditorMode
+    if (ACol = Col) and (ARow = Row) and (FDataEvents = told) and not EditorMode
       and not (kind in [gekNone, gekCheckBox, gekRating, gekColor]) then
     begin
       FHeldCol := ACol;
@@ -2621,6 +2675,56 @@ begin
   Result := not FHoldingText;
 end;
 
+procedure TTyCustomDBGrid.EditorOpened;
+var
+  f: TField;
+begin
+  inherited EditorOpened;
+  FEditEvents := -1;
+  FEditBookmark := nil;
+  FEditStored := '';
+  f := ColumnField(Col);
+  if (f = nil) or (Row <> FDataLink.ActiveRecord) then Exit;
+  FEditEvents := FDataEvents;
+  { An inserted record has the bookmark of the one it was put before. }
+  FEditNew := FDataLink.DataSet.State = dsInsert;
+  if not FEditNew then FEditBookmark := FDataLink.DataSet.GetBookmark;
+  FEditStored := FieldEditText(f);
+end;
+
+function TTyCustomDBGrid.EditedRecordIsCurrent(ACol: Integer): Boolean;
+var
+  ds: TDataSet;
+  f: TField;
+  mark: TBookmark;
+  sure: Boolean;
+begin
+  Result := False;
+  f := ColumnField(ACol);
+  if (f = nil) or (FEditEvents < 0) then Exit;
+  ds := FDataLink.DataSet;
+  if FEditNew <> (ds.State = dsInsert) then Exit;
+  { nothing was told, and nothing kept back: the table is as it was }
+  sure := (FDataEvents = FEditEvents) and not ds.ControlsDisabled;
+  if FEditBookmark = nil then Exit(sure);
+  mark := ds.GetBookmark;
+  if (Length(mark) <> Length(FEditBookmark))
+    or not CompareMem(@mark[0], @FEditBookmark[0], Length(mark)) then
+    { A dataset may write the same place another way. CompareBookmarks knows, but it takes two
+      bookmarks which are still good: the record may be gone, and TBufDataset would follow a
+      pointer to it. }
+    Exit(sure and (ds.CompareBookmarks(FEditBookmark, mark) = 0));
+  { It may be only a place in the table, where another record is by now. }
+  Result := sure or (FieldEditText(f) = FEditStored);
+end;
+
+procedure TTyCustomDBGrid.WriteEditedText(ACol, ARow: Integer; const AText: string);
+begin
+  { The record has another row when a grid beside this one, on the same dataset, was sized. }
+  if EditedRecordIsCurrent(ACol) then
+    inherited WriteEditedText(ACol, FDataLink.ActiveRecord, AText);
+end;
+
 function TTyCustomDBGrid.EnterInTheEditorMovesDown: Boolean;
 begin
   Result := False;
@@ -2630,7 +2734,7 @@ procedure TTyCustomDBGrid.EditedTextChanged;
 begin
   inherited EditedTextChanged;
   if (FDataLink = nil) or not FDataLink.Active or FDataLink.Editing then Exit;
-  if not EditorMode or (Row <> FDataLink.ActiveRecord) then Exit;
+  if not EditorMode or not EditedRecordIsCurrent(Col) then Exit;
   if not FDataLink.Edit then EndEdit(False);
 end;
 
