@@ -259,6 +259,16 @@ type
       Rects: array of TRect;         // in the item
       Shown: array of Boolean;       // Visible, before OnShowControl
     end;
+    { A question the application's handler is answering: which event, about which item and which
+      control (nil for an item's). They stand on the stack, the innermost first. }
+    TQuestionKind = (qkItemEnabled, qkControlShown, qkControlEnabled);
+    PQuestion = ^TQuestion;
+    TQuestion = record
+      Kind: TQuestionKind;
+      Index: Integer;
+      Control: TControl;   // compared, never used
+      Outer: PQuestion;
+    end;
     { Where everything is, device px, client coordinates. }
     TLayout = record
       Content: TRect;          // the rows' viewport: inside the padding, off the bars
@@ -311,6 +321,7 @@ type
     FPaintedPlaces: Integer;  // that many of them are the last painting's, the rest was asked for
     FHoldTemplate: Boolean;   // while the form's DPI pass scales the list itself
     FAskingEnabled: Boolean;  // inside OnEnableItem
+    FAsked: PQuestion;        // the questions that are being answered, nil for none
     { The item being painted, -1 outside a row's paint: what a TTyControlListButton asks. }
     FPaintIndex: Integer;
     FPainting: Boolean;
@@ -390,6 +401,14 @@ type
     { AControl's rectangle and Visible in APlaces; both left alone when it is not there. }
     procedure PlaceIn(const APlaces: TRowPlaces; AControl: TControl; var ARect: TRect;
       var AShown: Boolean);
+    { Whether the application is to be asked: False inside the event for that very question, and
+      for one about an item there is none of, asked in a handler. So no question leads back to
+      itself, and none goes on for ever from item to item. }
+    function MayAsk(AKind: TQuestionKind; AIndex: Integer; AControl: TControl): Boolean;
+    { Around the event. }
+    procedure BeginAsking(out AQuestion: TQuestion; AKind: TQuestionKind; AIndex: Integer;
+      AControl: TControl);
+    procedure EndAsking(const AQuestion: TQuestion);
     { Where row AIndex has AControl, in the item. }
     function RectInRow(AIndex: Integer; AControl: TControl): TRect;
     function ItemTyStates(const AState: TOwnerDrawState): TTyStateSet;
@@ -476,7 +495,8 @@ type
     { The answers OnEnableItem, OnShowControl and OnEnableControl give for an item; virtual.
       IsControlVisible starts from the control's Visible in that very row, where rows differ in
       it: a row that has to be painted for that is, OnBeforeDrawItem included. Asked while a row
-      is painted, it knows that row and those painted before. }
+      is painted, it knows that row and those painted before. Asked by a handler of one of the
+      events about the very thing it is being asked about, they give the answer without it. }
     function IsItemEnabled(AIndex: Integer): Boolean; virtual;
     function IsControlVisible(AIndex: Integer; AControl: TControl): Boolean; overload; virtual;
     function IsControlEnabled(AIndex: Integer; AControl: TControl): Boolean; virtual;
@@ -1917,17 +1937,51 @@ end;
 
 { ---- items ---- }
 
+function TTyCustomControlList.MayAsk(AKind: TQuestionKind; AIndex: Integer;
+  AControl: TControl): Boolean;
+var
+  q: PQuestion;
+begin
+  if FAsked = nil then Exit(True);
+  if (AIndex < 0) or (AIndex >= FItemCount) then Exit(False);
+  q := FAsked;
+  while q <> nil do
+  begin
+    if (q^.Kind = AKind) and (q^.Index = AIndex) and (q^.Control = AControl) then Exit(False);
+    q := q^.Outer;
+  end;
+  Result := True;
+end;
+
+procedure TTyCustomControlList.BeginAsking(out AQuestion: TQuestion; AKind: TQuestionKind;
+  AIndex: Integer; AControl: TControl);
+begin
+  AQuestion.Kind := AKind;
+  AQuestion.Index := AIndex;
+  AQuestion.Control := AControl;
+  AQuestion.Outer := FAsked;
+  FAsked := @AQuestion;
+end;
+
+procedure TTyCustomControlList.EndAsking(const AQuestion: TQuestion);
+begin
+  FAsked := AQuestion.Outer;
+end;
+
 function TTyCustomControlList.IsItemEnabled(AIndex: Integer): Boolean;
 var
   was: Boolean;
+  q: TQuestion;
 begin
   Result := True;
-  if not Assigned(FOnEnableItem) then Exit;
+  if not Assigned(FOnEnableItem) or not MayAsk(qkItemEnabled, AIndex, nil) then Exit;
   was := FAskingEnabled;
   FAskingEnabled := True;
+  BeginAsking(q, qkItemEnabled, AIndex, nil);
   try
     FOnEnableItem(Self, AIndex, Result);
   finally
+    EndAsking(q);
     FAskingEnabled := was;
   end;
 end;
@@ -1936,19 +1990,34 @@ function TTyCustomControlList.IsControlVisible(AIndex: Integer; AControl: TContr
 var
   places: TRowPlaces;
   r: TRect;
+  q: TQuestion;
 begin
   if AControl = nil then Exit(False);
   Result := AControl.Visible;
   r := Rect(0, 0, 0, 0);
   if FindPlaces(AIndex, True, places) then PlaceIn(places, AControl, r, Result);
-  if Assigned(FOnShowControl) then FOnShowControl(Self, AIndex, AControl, Result);
+  if not Assigned(FOnShowControl) or not MayAsk(qkControlShown, AIndex, AControl) then Exit;
+  BeginAsking(q, qkControlShown, AIndex, AControl);
+  try
+    FOnShowControl(Self, AIndex, AControl, Result);
+  finally
+    EndAsking(q);
+  end;
 end;
 
 function TTyCustomControlList.IsControlEnabled(AIndex: Integer; AControl: TControl): Boolean;
+var
+  q: TQuestion;
 begin
   if AControl = nil then Exit(False);
   Result := AControl.Enabled;
-  if Assigned(FOnEnableControl) then FOnEnableControl(Self, AIndex, AControl, Result);
+  if not Assigned(FOnEnableControl) or not MayAsk(qkControlEnabled, AIndex, AControl) then Exit;
+  BeginAsking(q, qkControlEnabled, AIndex, AControl);
+  try
+    FOnEnableControl(Self, AIndex, AControl, Result);
+  finally
+    EndAsking(q);
+  end;
 end;
 
 function TTyCustomControlList.GetItemState(AIndex: Integer): TOwnerDrawState;
@@ -2645,6 +2714,7 @@ var
   var
     slot: Integer;
     bmp: TBitmap;
+    asked: PQuestion;
   begin
     EnsureTemplateSize(L);
     if Length(FPlaces) > FPaintedPlaces + CAskedPlaces then
@@ -2653,6 +2723,10 @@ var
     slot := FindRow(AIndex, L.IW, L.IH, StateKey(st));
     if slot >= 0 then FRows[slot].Index := -1;
     bmp := nil;
+    { The picture is the row's, also when a handler asked for it that is answering a question
+      about the row itself: the painting asks them all. }
+    asked := FAsked;
+    FAsked := nil;
     FPainting := True;
     FPaintIndex := AIndex;
     try
@@ -2670,6 +2744,7 @@ var
     finally
       FPaintIndex := -1;
       FPainting := False;
+      FAsked := asked;
       bmp.Free;
     end;
   end;
@@ -3071,6 +3146,7 @@ var
   dc: HDC;
   cache: Boolean;
   sc: TTyCanvasScale;
+  asked: PQuestion;
 begin
   L := Layout;
   S := ScrollBarFrameStyle;
@@ -3092,6 +3168,10 @@ begin
   cache := FRowCache and ((sc.Scale <= 1) or sc.DeviceUnits);
   for i := 0 to High(FRows) do FRows[i].Used := False;
   savedOuter := SaveDC(dc);
+  { A handler that is answering a question may let the window repaint: the rows ask for
+    themselves then, as in FindPlaces. }
+  asked := FAsked;
+  FAsked := nil;
   FPainting := True;
   try
     IntersectClipRect(dc, L.Content.Left, L.Content.Top, L.Content.Right, L.Content.Bottom);
@@ -3126,6 +3206,7 @@ begin
   finally
     FPaintIndex := -1;
     FPainting := False;
+    FAsked := asked;
     RestoreDC(dc, savedOuter);
   end;
   if cache then ReleaseUnusedRows else DropRowCache;

@@ -43,7 +43,7 @@ end;
 
 ## 条目内的按钮
 
-在按钮的 `OnClick` 里读 `List.ItemIndex`。只有在同一行的同一控件上按下和松开才会触发点击。要按行隐藏或禁用某个控件，请使用 `OnShowControl` 和 `OnEnableControl`，传入的 `AIndex` 是对应行的下标。
+在按钮的 `OnClick` 里读 `List.ItemIndex`。只有在同一行的同一控件上按下和松开才会触发点击。要按行隐藏或禁用某个控件，请使用 `OnShowControl` 和 `OnEnableControl`，传入的 `AIndex` 是对应行的下标。在事件里可以用 `IsControlVisible(AIndex, AControl)`、`IsControlEnabled(AIndex, AControl)` 取这个控件不经过事件的默认答案。
 
 `TTyControlListButton` 支持普通、工具和链接三种 `Style`。通过 `Images` 和 `ImageIndex` 或 `ImageName` 选择图像，用 `Layout` 和 `Spacing` 调整图文。
 

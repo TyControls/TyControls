@@ -372,8 +372,8 @@ type
     procedure TestWritingWhileARowIsPainted;
   end;
 
-  { What the list does around the application's handlers: an exception in one; and what it leaves
-    behind when it is freed. }
+  { What the list does around the application's handlers: an exception in one, a question asked
+    in one; and what it leaves behind when it is freed. }
   TControlListHandlersTest = class(TTestCase)
   private
     FForm: TForm;
@@ -383,6 +383,9 @@ type
     FRaiseIn: string;       // the event that raises, once, for item 2
     FHideOdd: Boolean;      // the odd rows hide FOther
     FFilled: Integer;       // OnBeforeDrawItem for item 2
+    FAsk: string;           // what the handlers of the questions ask
+    FDepth, FDeepest: Integer;
+    FInside: string;        // the answers they got
     procedure MayRaise(const AEvent: string; AIndex: Integer);
     procedure Before(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
       AState: TOwnerDrawState);
@@ -390,8 +393,16 @@ type
       AState: TOwnerDrawState);
     procedure ShowMayRaise(Sender: TObject; AIndex: Integer; AControl: TControl;
       var AVisible: Boolean);
+    procedure Ask(AIndex: Integer; AControl: TControl);
+    procedure ShowAndAsk(Sender: TObject; AIndex: Integer; AControl: TControl;
+      var AVisible: Boolean);
+    procedure EnableAndAsk(Sender: TObject; AIndex: Integer; AControl: TControl;
+      var AEnabled: Boolean);
+    procedure EnableItemAndAsk(Sender: TObject; AIndex: Integer; var AEnabled: Boolean);
     { Paints; True: a handler raised. }
     function PaintRaises: Boolean;
+    procedure ForgetTheDepth;
+    function RedInItem2: Integer;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -399,6 +410,13 @@ type
     procedure TestAFreedListLeavesNoPictures;
     procedure TestARowThatRaisedIsDrawnAgain;
     procedure TestARowThatRaisedForAnAnswerIsDrawnAgain;
+    procedure TestTheUsualAnswerInsideOnShowControl;
+    procedure TestTheUsualAnswerInsideOnEnableControl;
+    procedure TestTheUsualAnswerInsideOnEnableItem;
+    procedure TestAnotherQuestionInsideAHandlerRaisesItsEvent;
+    procedure TestNoChainOfQuestionsIsEndless;
+    procedure TestAQuestionInsideAHandlerPaintsTheRowRight;
+    procedure TestARepaintInsideAHandlerDrawsTheRowsRight;
   end;
 
 implementation
@@ -5380,11 +5398,20 @@ begin
   FRaiseIn := '';
   FHideOdd := False;
   FFilled := 0;
+  FAsk := '';
+  FInside := '';
+  ForgetTheDepth;
 end;
 
 procedure TControlListHandlersTest.TearDown;
 begin
   FreeAndNil(FForm);
+end;
+
+procedure TControlListHandlersTest.ForgetTheDepth;
+begin
+  FDepth := 0;
+  FDeepest := 0;
 end;
 
 procedure TControlListHandlersTest.MayRaise(const AEvent: string; AIndex: Integer);
@@ -5523,6 +5550,232 @@ begin
     AssertTrue('and again', FList.IsControlVisible(2, FOther));
     AssertEquals('but once', was + 1, FFilled);
   end;
+end;
+
+{ What FAsk says, about the pair the handler is asked about; the depth is what an endless chain
+  would run up. }
+procedure TControlListHandlersTest.Ask(AIndex: Integer; AControl: TControl);
+begin
+  Inc(FDepth);
+  FDeepest := Math.Max(FDeepest, FDepth);
+  try
+    if FDepth >= 40 then Exit;
+    case FAsk of
+      'shown': FInside := FInside +
+        BoolToStr(FList.IsControlVisible(AIndex, AControl), 'y', 'n');
+      'enabled': FInside := FInside +
+        BoolToStr(FList.IsControlEnabled(AIndex, AControl), 'y', 'n');
+      'item': FInside := FInside + BoolToStr(FList.IsItemEnabled(AIndex), 'y', 'n');
+      'the other': if AControl = FLabel then
+        FInside := FInside + BoolToStr(FList.IsControlVisible(AIndex, FOther), 'y', 'n');
+      'the row''s picture is gone': if (FDepth = 1) and (AControl = FOther) then
+        begin
+          FList.UpdateItem(AIndex);
+          FList.IsControlVisible(AIndex, FLabel);
+          FInside := BoolToStr(FList.IsControlVisible(AIndex, FOther), 'y', 'n');
+        end;
+      'it lets the list repaint': if FDepth = 1 then
+        begin
+          FList.Invalidate;
+          PaintOnce(FList);
+          FInside := BoolToStr(FList.IsControlVisible(AIndex, AControl), 'y', 'n');
+        end;
+      'next shown': FList.IsControlVisible(AIndex + 1, AControl);
+      'last shown': FList.IsControlVisible(AIndex - 1, AControl);
+      'next item': FList.IsItemEnabled(AIndex + 1);
+      'there and back': FList.IsControlVisible(5 - AIndex, AControl);
+      'all':
+        begin
+          FList.IsControlVisible(AIndex, FLabel);
+          FList.IsControlVisible(AIndex, FOther);
+          FList.IsControlEnabled(AIndex, FLabel);
+          FList.IsItemEnabled(AIndex);
+        end;
+    end;
+  finally
+    Dec(FDepth);
+  end;
+end;
+
+procedure TControlListHandlersTest.ShowAndAsk(Sender: TObject; AIndex: Integer;
+  AControl: TControl; var AVisible: Boolean);
+begin
+  Ask(AIndex, AControl);
+  if AControl = FOther then AVisible := False;
+end;
+
+procedure TControlListHandlersTest.EnableAndAsk(Sender: TObject; AIndex: Integer;
+  AControl: TControl; var AEnabled: Boolean);
+begin
+  Ask(AIndex, AControl);
+  AEnabled := False;
+end;
+
+procedure TControlListHandlersTest.EnableItemAndAsk(Sender: TObject; AIndex: Integer;
+  var AEnabled: Boolean);
+begin
+  Ask(AIndex, FLabel);
+  AEnabled := False;
+end;
+
+{ #733. Inside the event the answer is the one without it; outside it is the handler's. }
+procedure TControlListHandlersTest.TestTheUsualAnswerInsideOnShowControl;
+begin
+  FAsk := 'shown';
+  FList.OnShowControl := @ShowAndAsk;
+  AssertFalse('the handler hides it', FList.IsControlVisible(1, FOther));
+  AssertEquals('the event came once', 1, FDeepest);
+  AssertEquals('inside: its Visible', 'y', FInside);
+  FInside := '';
+  FOther.Visible := False;
+  FList.IsControlVisible(1, FOther);
+  AssertEquals('its Visible again', 'n', FInside);
+  FOther.Visible := True;
+  { in a list whose rows differ it is the one of that row }
+  FHideOdd := True;
+  FList.Invalidate;
+  PaintOnce(FList);
+  FInside := '';
+  FList.IsControlVisible(1, FOther);
+  FList.IsControlVisible(2, FOther);
+  AssertEquals('hidden in row 1, shown in row 2', 'ny', FInside);
+  AssertEquals('painting asks no deeper', 1, FDeepest);
+  { and the next question raises the event as ever }
+  FInside := '';
+  FList.IsControlVisible(1, FOther);
+  AssertEquals('asked again', 'n', FInside);
+end;
+
+procedure TControlListHandlersTest.TestTheUsualAnswerInsideOnEnableControl;
+begin
+  FAsk := 'enabled';
+  FList.OnEnableControl := @EnableAndAsk;
+  AssertFalse('the handler turns it off', FList.IsControlEnabled(1, FOther));
+  AssertEquals('the event came once', 1, FDeepest);
+  AssertEquals('inside: its Enabled', 'y', FInside);
+  FInside := '';
+  FOther.Enabled := False;
+  FList.IsControlEnabled(1, FOther);
+  AssertEquals('its Enabled again', 'n', FInside);
+  FOther.Enabled := True;
+  PaintOnce(FList);
+  AssertEquals('while painting', 1, FDeepest);
+end;
+
+procedure TControlListHandlersTest.TestTheUsualAnswerInsideOnEnableItem;
+begin
+  FAsk := 'item';
+  FList.OnEnableItem := @EnableItemAndAsk;
+  AssertFalse('the handler turns it off', FList.IsItemEnabled(1));
+  AssertEquals('the event came once', 1, FDeepest);
+  AssertEquals('inside: enabled', 'y', FInside);
+  PaintOnce(FList);
+  AssertEquals('while painting', 1, FDeepest);
+end;
+
+{ Only the pair that is being asked about is answered without its event. }
+procedure TControlListHandlersTest.TestAnotherQuestionInsideAHandlerRaisesItsEvent;
+begin
+  FAsk := 'the other';
+  FList.OnShowControl := @ShowAndAsk;
+  FList.IsControlVisible(1, FLabel);
+  AssertEquals('the handler hides the other one', 'n', FInside);
+  AssertEquals('its event came', 2, FDeepest);
+  ForgetTheDepth;
+  FAsk := 'there and back';
+  FList.IsControlVisible(1, FLabel);
+  AssertEquals('item 4 and back to item 1', 2, FDeepest);
+  { nor is it the same question whether the control is enabled }
+  FInside := '';
+  FAsk := 'enabled';
+  FList.OnEnableControl := @EnableAndAsk;
+  FList.IsControlVisible(1, FOther);
+  AssertEquals('inside its own event, and what that says', 'yn', FInside);
+end;
+
+procedure TControlListHandlersTest.TestNoChainOfQuestionsIsEndless;
+const
+  CAsks: array[0..4] of string = ('next shown', 'last shown', 'next item', 'there and back',
+    'all');
+var
+  a: string;
+begin
+  FList.OnShowControl := @ShowAndAsk;
+  FList.OnEnableControl := @EnableAndAsk;
+  FList.OnEnableItem := @EnableItemAndAsk;
+  for a in CAsks do
+  begin
+    ForgetTheDepth;
+    FAsk := a;
+    FList.IsControlVisible(3, FLabel);
+    FList.IsControlEnabled(3, FLabel);
+    FList.IsItemEnabled(3);
+    AssertTrue(a + ': ' + IntToStr(FDeepest), FDeepest <= 8);
+    FList.Invalidate;
+    PaintOnce(FList);
+    AssertTrue(a + ' while painting: ' + IntToStr(FDeepest), FDeepest <= 8);
+  end;
+end;
+
+{ How much red there is in item 2, as the list paints it now. }
+function TControlListHandlersTest.RedInItem2: Integer;
+var
+  b: TBitmap;
+  r: TRect;
+  x, y: Integer;
+begin
+  Result := 0;
+  b := TBitmap.Create;
+  try
+    b.PixelFormat := pf24bit;
+    b.SetSize(FList.Width, FList.Height);
+    FList.RenderTo(b.Canvas);
+    r := FList.ItemRect(2);
+    for y := r.Top to r.Bottom - 1 do
+      for x := r.Left to r.Right - 1 do
+        if RedAt(b, x, y) then Inc(Result);
+  finally
+    b.Free;
+  end;
+end;
+
+{ A handler's question may be what makes the list paint the very row it is asked about. The
+  picture is the row's, with what the handler says about it, and is kept as such. }
+procedure TControlListHandlersTest.TestAQuestionInsideAHandlerPaintsTheRowRight;
+var
+  was: Integer;
+begin
+  FHideOdd := True;
+  FOther.Brush.Color := clRed;
+  FOther.Pen.Color := clRed;
+  AssertTrue('setup: it is red', RedInItem2 > 100);
+  FList.OnShowControl := @ShowAndAsk;
+  FList.Invalidate;
+  PaintOnce(FList);
+  FAsk := 'the row''s picture is gone';
+  was := FFilled;
+  AssertFalse('the handler hides it', FList.IsControlVisible(2, FOther));
+  AssertEquals('setup: the row was painted for the question', was + 1, FFilled);
+  AssertEquals('and the usual answer after that', 'y', FInside);
+  FAsk := '';
+  AssertEquals('hidden in the picture as well', 0, RedInItem2);
+  AssertEquals('setup: which is that one', was + 1, FFilled);
+end;
+
+{ The same when the handler lets the window repaint while it answers a question of the program: a
+  slow look-up that processes messages, say. }
+procedure TControlListHandlersTest.TestARepaintInsideAHandlerDrawsTheRowsRight;
+begin
+  FOther.Brush.Color := clRed;
+  FOther.Pen.Color := clRed;
+  AssertTrue('setup: it is red', RedInItem2 > 100);
+  FList.OnShowControl := @ShowAndAsk;
+  FAsk := 'it lets the list repaint';
+  AssertFalse('the handler hides it', FList.IsControlVisible(2, FOther));
+  AssertTrue('setup: the event came in that painting', FDeepest = 2);
+  AssertEquals('and the usual answer after that', 'y', FInside);
+  FAsk := '';
+  AssertEquals('and in the picture', 0, RedInItem2);
 end;
 
 initialization
