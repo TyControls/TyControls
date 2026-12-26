@@ -391,6 +391,7 @@ begin
   // A drop size for the designer: wide enough to read as a banner, one line tall.
   Width := 320;
   Height := 40;
+  FFitsToStyle := True;   // AutoSize follows the theme (#114, #736)
 end;
 
 function TTyAlert.GetStyleTypeKey: string;

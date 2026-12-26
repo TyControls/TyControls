@@ -229,7 +229,7 @@ end;
 
 - **两个手势互不串味：** 点 `x` **只**触发 `OnClose`，绝不触发 `OnClick`（否则一条「点正文看详情」的横条会「既看详情又消失」）。实现依赖 LCL 的既定次序——`TControl.WMLButtonUp` **先 `Click` 后 `MouseUp`**：`Click` 看到「本次按下起始于 `x`」就吞掉；`MouseUp`（知道抬起位置）才决定是否真的关闭。
 - **按下 `x` 拖开再抬起 = 取消：** 和任何按钮一致——不关闭，也不产生 `OnClick`（这次按下从来就不属于横条）。
-- **`AutoSize` 只管高度：** `CalculatePreferredSize` 返回宽度 `0`，即 LCL 的「无首选宽度，保持现有边界」。横条是用 `Align`/`Anchors` 横跨宿主的，把宽度回缩到文字宽会**和布局打架**。
+- **`AutoSize` 只管高度：** `CalculatePreferredSize` 返回宽度 `0`，即 LCL 的「无首选宽度，保持现有边界」。横条是用 `Align`/`Anchors` 横跨宿主的，把宽度回缩到文字宽会**和布局打架**。换主题、改密度时高度也重新算（#736，3.0.7 起）。
 - **图标与文字同色（两个 typeKey 的代价）：** 本控件只有 `TyAlert` / `TyAlertClose` 两个 typeKey，状态图标取的是**横条自己的 `color`**。所以 `TyAlert.warning { color: var(--warning); }` 会**同时**染上图标和文字——这正是上面 CSS 摘要选择 Bootstrap 式「淡底 + 深语义色文字」而非 AntD 式「彩色图标 + 中性深色文字」的原因。若主题层日后想让图标单独着色，需要新增第三个 typeKey（`TyAlertIcon`）。
 - **两行共用一份字体：** 同理，`Message` 与 `Description` 用的是同一条 `TyAlert` 规则解析出的字体，**无法**让标题加粗而描述常规（AntD 是那样做的）。要做需要给描述一个自己的 typeKey。
 - **不换行：** 两行都是单行 + 省略号截断，与本库其余文字一致。`Description` 是**第二行**，不是段落。

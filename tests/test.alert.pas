@@ -2,9 +2,10 @@ unit test.alert;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Graphics, Forms, Controls, TypInfo, fpcunit, testregistry,
+  Classes, SysUtils, Types, Graphics, Forms, Controls, ExtCtrls, TypInfo, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
-  tyControls.Painter, tyControls.Controller, tyControls.Alert;
+  tyControls.Painter, tyControls.Types, tyControls.Controller, tyControls.BuiltinThemes,
+  tyControls.Alert;
 
 type
   { Pure-rules tests: TyAlertVariant / TyAlertGlyph / TyAlertLayout / TyAlertPreferredHeight
@@ -73,6 +74,25 @@ type
     procedure TestCloseGlyphRendersThemeInk;
     procedure TestUndefinedBarKeyDrawsNothing;
     procedure TestUndefinedCloseKeyFallsBackToBarInk;
+  end;
+
+type
+  { #736: the height of a banner with AutoSize when the theme changes under it. }
+  TTyAlertFitTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FHost: TPanel;   // has a window to sit in, so that LCL sizes what is on it
+    { a banner with a message and, as asked, all the rest it can have }
+    function NewFitted(AFull: Boolean): TTyAlert;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheHeightFollowsTheTheme;
+    procedure TestTheHeightFollowsTheDensity;
+    procedure TestAnotherController;
+    procedure TestWithoutAutoSizeItStays;
   end;
 
 implementation
@@ -1026,7 +1046,124 @@ begin
   end;
 end;
 
+{ ---- TTyAlertFitTest ---- }
+
+const
+  cFitBar = 'TyAlert { background: #FFFFFF; color: #111111; padding: %s; font-size: %s; }';
+
+procedure TTyAlertFitTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.LoadThemeCss(Format(cFitBar, ['8px 12px 8px 12px', '12px']));
+  FForm := TForm.CreateNew(nil);
+  FHost := TPanel.Create(nil);
+  FHost.ParentWindow := FForm.Handle;
+  FHost.SetBounds(0, 0, 400, 600);
+end;
+
+procedure TTyAlertFitTest.TearDown;
+begin
+  FHost.Free;
+  FForm.Free;
+  FCtl.Free;
+end;
+
+function TTyAlertFitTest.NewFitted(AFull: Boolean): TTyAlert;
+begin
+  Result := TAlertAccess.Create(FHost);
+  Result.Controller := FCtl;
+  Result.Message := 'The connection dropped';
+  if AFull then
+  begin
+    Result.Description := 'Changes are kept.';
+    Result.Closable := True;
+  end;
+  Result.Align := alTop;
+  Result.AutoSize := True;
+  Result.Parent := FHost;
+end;
+
+procedure TTyAlertFitTest.TestTheHeightFollowsTheTheme;
+var
+  one, full: TAlertAccess;
+  oneWas, fullWas, w, h: Integer;
+
+  procedure Check(const AWhat, ACss: string);
+  begin
+    FCtl.LoadThemeCss(ACss);
+    AssertTrue(AWhat + ': higher', (one.Height > oneWas) and (full.Height > fullWas));
+    one.PreferredSize(w, h);
+    AssertEquals(AWhat + ': what the message needs', h, one.Height);
+    full.PreferredSize(w, h);
+    AssertEquals(AWhat + ': what it all needs', h, full.Height);
+    FCtl.LoadThemeCss(Format(cFitBar, ['8px 12px 8px 12px', '12px']));
+    AssertEquals(AWhat + ', and back', oneWas, one.Height);
+    AssertEquals(AWhat + ', all of it, and back', fullWas, full.Height);
+  end;
+
+begin
+  one := TAlertAccess(NewFitted(False));
+  full := TAlertAccess(NewFitted(True));
+  oneWas := one.Height;
+  fullWas := full.Height;
+  one.PreferredSize(w, h);
+  AssertEquals('setup: fitted', h, oneWas);
+  Check('the font', Format(cFitBar, ['8px 12px 8px 12px', '40px']));
+  Check('the padding', Format(cFitBar, ['28px 12px 8px 12px', '12px']));
+end;
+
+procedure TTyAlertFitTest.TestTheHeightFollowsTheDensity;
+var
+  one: TAlertAccess;
+  was, w, h: Integer;
+begin
+  FCtl.LoadThemeCss(TyBuiltinThemeCss('default'));
+  one := TAlertAccess(NewFitted(False));
+  was := one.Height;
+  FCtl.Density := tdModern;
+  one.PreferredSize(w, h);
+  AssertTrue('setup: the modern density asks for more', h > was);
+  AssertEquals('modern', h, one.Height);
+  FCtl.Density := tdClassic;
+  AssertEquals('and back', was, one.Height);
+end;
+
+procedure TTyAlertFitTest.TestAnotherController;
+var
+  other: TTyStyleController;
+  one: TAlertAccess;
+  w, h, was: Integer;
+begin
+  one := TAlertAccess(NewFitted(False));
+  was := one.Height;
+  other := TTyStyleController.Create(nil);
+  try
+    other.LoadThemeCss(Format(cFitBar, ['8px 12px 8px 12px', '40px']));
+    other.LoadThemeCss(Format(cFitBar, ['8px 12px 8px 12px', '40px']));   // not the version FCtl has
+    one.Controller := other;
+    one.PreferredSize(w, h);
+    AssertTrue('setup: another height', h > was);
+    AssertEquals(h, one.Height);
+    one.Controller := FCtl;
+    AssertEquals('and back', was, one.Height);
+  finally
+    other.Free;
+  end;
+end;
+
+procedure TTyAlertFitTest.TestWithoutAutoSizeItStays;
+var
+  one: TTyAlert;
+begin
+  one := NewFitted(False);
+  one.AutoSize := False;
+  one.Height := 77;
+  FCtl.LoadThemeCss(Format(cFitBar, ['8px 12px 8px 12px', '40px']));
+  AssertEquals(77, one.Height);
+end;
+
 initialization
   RegisterTest(TTyAlertLayoutTest);
+  RegisterTest(TTyAlertFitTest);
   RegisterTest(TTyAlertControlTest);
 end.
