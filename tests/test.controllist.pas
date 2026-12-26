@@ -452,6 +452,83 @@ type
     procedure TestTheControlsOutliveTheList;
   end;
 
+  { #731: a row is laid out as it is in a list that has only this one, whatever the rows painted
+    before it set, at any size of the list. FC is the control the rows change, FD stands beside
+    it. }
+  TControlListRowsAloneTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FC, FD: TControl;
+    FClass: TControlClass;  // of FC
+    FSizesItself: Boolean;  // if it is a TTyLabel
+    FAt: TPoint;            // where FC was put
+    FAlign: TAlign;         // of FC, as it was designed
+    FAnchors: TAnchors;     // with alNone, or if it has its own
+    FOwnAnchors: Boolean;
+    FShown: Boolean;
+    FBeside: TAlign;        // of FD
+    FSets: string;          // what the rows set, in that order
+    FFirst: Integer;        // the row a list of one row has
+    FSeen: array[0..4] of string;
+    FStarts: array[0..4] of Integer;   // how wide FC is when the row is filled
+    function NewList(ARows, AFirst: Integer): TTyControlList;
+    procedure Fill(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure Note(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure CheckAll(const AWhat, ARow: string);
+    procedure ShowTurned(Sender: TObject; AIndex: Integer; AControl: TControl;
+      var AVisible: Boolean);
+    procedure EnableTurned(Sender: TObject; AIndex: Integer; AControl: TControl;
+      var AEnabled: Boolean);
+    procedure BeforeAll(Sender: TObject; ACanvas: TCanvas; ARect: TRect);
+    procedure FillAndFree(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    procedure FillOnce(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TOwnerDrawState);
+    { What a row looks like with both at the right, FD, which was there first, at the edge. }
+    function BothAtTheRight(AList: TTyControlList): string;
+    { And with FC where it was designed. }
+    function Designed(AList: TTyControlList): string;
+    procedure Size(AList: TTyControlList; AStep: Integer);
+    { AScaled: the form was scaled and scaled back between the sizes. }
+    procedure CheckRows(const ASets: string; AScaled: Boolean = False);
+    { AHidden: designed so that it does not show. }
+    procedure CheckEveryControl(const ASets: string; AHidden: Boolean = False);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAGreatestWidthAndAnotherBound;
+    procedure TestAGreatestHeightAndAnotherBound;
+    procedure TestTheRowThatHasAGreatestSizeKeepsToIt;
+    procedure TestAnotherAlign;
+    procedure TestAnotherAlignAndAnotherBound;
+    procedure TestAnotherAlignInOneRowOnly;
+    procedure TestAnotherAlignThroughAScaledForm;
+    procedure TestAnotherAlignGivesTheAskedWidth;
+    procedure TestAStretchedControlStretchesAgain;
+    procedure TestAnAlignIsOneRowsOnly;
+    procedure TestAnAlignSetInAQuestionIsOneRowsOnly;
+    procedure TestAnAlignSetBeforeTheRowsIsTheItems;
+    procedure TestAnAlignSetOutsideTheRows;
+    procedure TestAGreatestWidthIsOneRowsOnly;
+    procedure TestAPlaceThatIsSetOnceStays;
+    procedure TestAGreatestWidthSetOutsideTheRows;
+    procedure TestAnAlignOutsideTheRowsIsAsOnAPanel;
+    procedure TestAnchorsOutsideTheRowsAreAsOnAPanel;
+    procedure TestAGreatestWidthAtRestIsScaled;
+    procedure TestTheLimitsComeBackAsTheyWere;
+    procedure TestANeighbourOrAnAutoSizeIsOneRowsOnly;
+    procedure TestAControlThatARowFrees;
+    procedure TestNeighboursKeepTheirOrder;
+    procedure TestATurnThatABoundGivesStays;
+    procedure TestAnchorsThatARowSetsAreItsOwn;
+    procedure TestALabelOfTheLclKeepsItsWidth;
+    procedure TestAnAlignedControlHeldAtTheFarSide;
+    procedure TestALabelThatNeedsMoreIsNotMoved;
+  end;
+
 implementation
 
 type
@@ -6095,6 +6172,969 @@ begin
   AssertSame('still', TyDefaultController, TLabelAccess(FLabel).ActiveController);
 end;
 
+{ TControlListRowsAloneTest }
+
+const
+  CSizes = 3;    // a list is given these, and at last the first one again, which it was made with
+  CSteps = 4;
+
+procedure TControlListRowsAloneTest.SetUp;
+begin
+  FForm := THostForm.CreateNew(nil);
+  FClass := TShape;
+  FSizesItself := False;
+  FAt := Point(15, 5);
+  FAlign := alNone;
+  FAnchors := [akLeft, akTop];
+  FOwnAnchors := False;
+  FShown := True;
+  FBeside := alLeft;
+end;
+
+procedure TControlListRowsAloneTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+function TControlListRowsAloneTest.NewList(ARows, AFirst: Integer): TTyControlList;
+begin
+  Result := TTyControlList.Create(FForm);
+  Result.Parent := FForm;
+  Result.SetBounds(0, 0, 150, 60 * ARows);   { small: these tests paint thousands of rows }
+  Result.ItemHeight := 50;
+  Result.ItemCount := ARows;
+  FC := FClass.Create(Result);
+  if FC is TTyLabel then
+  begin
+    TTyLabel(FC).AutoSize := False;
+    FC.Caption := 'x';
+  end;
+  FC.SetBounds(FAt.X, FAt.Y, 30, 12);
+  Result.AddControlToItem(FC);
+  FC.Align := FAlign;
+  if (FAlign = alNone) or FOwnAnchors then FC.Anchors := FAnchors;
+  if FSizesItself then TTyLabel(FC).AutoSize := True;
+  FC.Visible := FShown;
+  FD := TShape.Create(Result);
+  FD.SetBounds(75, 30, 20, 10);
+  Result.AddControlToItem(FD);
+  FD.Align := FBeside;
+  FFirst := AFirst;
+  Result.OnBeforeDrawItem := @Fill;
+  Result.OnAfterDrawItem := @Note;
+end;
+
+procedure TControlListRowsAloneTest.Fill(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+const
+  CTurns: array[0..4] of TAlign = (alTop, alRight, alLeft, alBottom, alLeft);
+var
+  row: Integer;
+  w: string;
+begin
+  row := FFirst + Index;
+  FStarts[row] := FC.Width;
+  FC.Visible := True;
+  for w in FSets.Split([' ']) do
+    case w of
+      'maxwidth': FC.Constraints.MaxWidth := IfThen(row = 1, 12, IfThen(row = 3, 22, 0));
+      'maxheight': FC.Constraints.MaxHeight := IfThen(row = 1, 5, IfThen(row = 3, 8, 0));
+      'width': FC.Width := 20 + 4 * row;
+      'height': FC.Height := 10 + 3 * row;
+      'low': FC.Height := 8;
+      'neighbour': if row = 1 then FC.AnchorToNeighbour(akLeft, 3, FD);
+      'under': if row = 1 then FC.AnchorSide[akLeft].Control := FD;
+      'leasthigh': if row = 1 then FC.Constraints.MinHeight := 26;
+      'first': if row = 1 then FD.Top := -5;
+      'sameturn': if row = 0 then FC.Top := 3;
+      'sidewards': if row = 1 then FC.Align := alLeft else FC.Align := FAlign;
+      'farside': if row = 1 then FC.Anchors := [akLeft, akTop, akRight];
+      'sizesitself': if row = 1 then FC.AutoSize := True;
+      'left': FC.Left := 15 + 2 * row;
+      'top': FC.Top := 6 + 2 * row;
+      'turn': FC.Align := CTurns[row];
+      'turnleft': if row > 0 then FC.Align := alLeft else FC.Align := FAlign;
+      'beside': FD.Left := 25 + row;
+      'font': FC.Font.Size := 6 + 7 * ((5 - row) mod 3);
+      'sides':
+        if row > 2 then
+          FC.Align := alLeft
+        else
+        begin
+          FC.Align := alRight;
+          FC.Top := 5 + row;
+        end;
+      'placed':
+        if row = 1 then
+        begin
+          FC.Align := alNone;
+          FC.Top := 9;
+        end;
+      'raised':
+        if row = 1 then
+        begin
+          FC.Align := alNone;
+          FC.Height := 20;
+          FC.Top := -8;
+        end;
+      'smaller': FC.Font.Size := 20 - 7 * (row mod 2);
+      'leastwidth': FC.Constraints.MinWidth := 60 - 7 * row;
+      'anchors':
+        if row = 3 then
+        begin
+          FC.Align := alRight;
+          FC.Anchors := [akTop, akRight, akBottom];
+        end
+        else
+        begin
+          FC.Align := FAlign;
+          FC.Anchors := FAnchors;
+        end;
+      'narrower': if row = 1 then FC.Constraints.MaxWidth := 12;
+      'least': if row = 1 then FC.Constraints.MinWidth := 26;
+      'turnone': if row = 1 then FC.Align := alTop else FC.Align := FAlign;
+      'hide': FC.Visible := row <> 2;
+    end;
+end;
+
+procedure TControlListRowsAloneTest.Note(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TOwnerDrawState);
+var
+  now: string;
+begin
+  now := '';
+  if FC.Visible then
+    now := Format('%d,%d %dx%d; ', [FC.Left, FC.Top, FC.Width, FC.Height]);
+  FSeen[FFirst + Index] := now + Format('%d,%d %dx%d', [FD.Left, FD.Top, FD.Width, FD.Height]);
+end;
+
+function TControlListRowsAloneTest.BothAtTheRight(AList: TTyControlList): string;
+var
+  w, h: Integer;
+begin
+  w := AList.ItemControls.Width;
+  h := AList.ItemControls.Height;
+  Result := Format('%d,0 30x%d; %d,0 20x%d', [w - 50, h, w - 20, h]);
+end;
+
+function TControlListRowsAloneTest.Designed(AList: TTyControlList): string;
+begin
+  Result := Format('15,5 30x12; %d,0 20x%d', [AList.ItemControls.Width - 20,
+    AList.ItemControls.Height]);
+end;
+
+procedure TControlListRowsAloneTest.Size(AList: TTyControlList; AStep: Integer);
+const
+  CWidths: array[0..CSizes - 1] of Integer = (150, 110, 190);
+  CHeights: array[0..CSizes - 1] of Integer = (50, 50, 35);
+begin
+  AList.Width := CWidths[AStep mod CSizes];
+  AList.ItemHeight := CHeights[AStep mod CSizes];
+end;
+
+procedure TControlListRowsAloneTest.CheckRows(const ASets: string; AScaled: Boolean);
+var
+  alone: array[0..CSizes - 1, 0..4] of string;
+  step, row: Integer;
+  l: TTyControlList;
+  c, d: TControl;
+begin
+  FSets := ASets;
+  for step := 0 to High(alone) do
+    for row := 0 to 4 do
+    begin
+      l := NewList(1, row);
+      { LCL puts a control that is held at the far side elsewhere if it is laid out for the first
+        time after its parent got narrower. }
+      if FOwnAnchors then PaintOnce(l);
+      Size(l, step);
+      PaintOnce(l);
+      alone[step, row] := FSeen[row];
+      l.Free;
+    end;
+  l := NewList(5, 0);
+  c := FC;
+  d := FD;
+  for step := 0 to CSteps - 1 do
+  begin
+    Size(l, step);
+    if AScaled and (step > 0) then
+    begin
+      FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 192, 0, 0);
+      if Odd(step) then PaintOnce(l);
+      FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 192, 96, 0, 0);
+    end;
+    for row := 0 to 4 do FSeen[row] := '';
+    l.Invalidate;
+    PaintOnce(l);
+    { and in another order; the last one is what the next size starts from }
+    for row in [3, 0] do l.UpdateItem(row);
+    PaintOnce(l);
+    l.UpdateItem(1 + step mod 3);
+    PaintOnce(l);
+    for row := 0 to 4 do
+      AssertEquals(Format('%s, size %d, row %d', [ASets, step, row]),
+        alone[step mod CSizes, row], FSeen[row]);
+  end;
+  AssertTrue('setup', (c = FC) and (d = FD));
+  l.Free;
+end;
+
+{ Whatever FC was designed as. }
+procedure TControlListRowsAloneTest.CheckEveryControl(const ASets: string; AHidden: Boolean);
+const
+  CAnchors: array[0..3] of TAnchors = ([akLeft, akTop], [akRight, akTop],
+    [akLeft, akTop, akRight], [akLeft, akTop, akRight, akBottom]);
+var
+  i: Integer;
+  a: TAlign;
+begin
+  FShown := not AHidden;
+  FAlign := alNone;
+  for i := 0 to High(CAnchors) do
+  begin
+    FAnchors := CAnchors[i];
+    CheckRows(ASets);
+  end;
+  for a in [alLeft, alRight, alBottom, alClient] do
+  begin
+    FAlign := a;
+    CheckRows(ASets);
+  end;
+end;
+
+procedure TControlListRowsAloneTest.TestAGreatestWidthAndAnotherBound;
+begin
+  CheckEveryControl('maxwidth height');
+  CheckEveryControl('maxwidth left hide');
+  CheckEveryControl('maxwidth width');
+end;
+
+procedure TControlListRowsAloneTest.TestAGreatestHeightAndAnotherBound;
+begin
+  CheckEveryControl('maxheight width');
+  CheckEveryControl('maxwidth maxheight left top');
+end;
+
+{ The numbers themselves: rows 1 and 3 have a greatest width, the others show all 30 px. }
+procedure TControlListRowsAloneTest.TestTheRowThatHasAGreatestSizeKeepsToIt;
+var
+  l: TTyControlList;
+begin
+  FBeside := alNone;
+  FSets := 'maxwidth height';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  AssertEquals('row 1', '15,5 12x13; 75,30 20x10', FSeen[1]);
+  AssertEquals('row 2', '15,5 30x16; 75,30 20x10', FSeen[2]);
+  AssertEquals('row 3', '15,5 22x19; 75,30 20x10', FSeen[3]);
+  AssertEquals('row 4', '15,5 30x22; 75,30 20x10', FSeen[4]);
+  l.Invalidate;
+  PaintOnce(l);
+  AssertEquals('row 0', '15,5 30x10; 75,30 20x10', FSeen[0]);
+end;
+
+procedure TControlListRowsAloneTest.TestAnotherAlign;
+begin
+  CheckEveryControl('turn');
+  CheckEveryControl('turn hide', True);
+  FBeside := alTop;
+  CheckEveryControl('turn');
+  { held at neither side it keeps to the middle }
+  FAlign := alNone;
+  FAnchors := [];
+  CheckRows('turn');
+  CheckRows('turnone');
+end;
+
+procedure TControlListRowsAloneTest.TestAnotherAlignAndAnotherBound;
+begin
+  CheckEveryControl('height turn', True);
+  CheckEveryControl('turn width');
+  CheckEveryControl('maxwidth height turn');
+  { the row that turns it sets the height it has already }
+  CheckEveryControl('low turnone');
+  CheckEveryControl('low turnone', True);
+  { also one without an Align, if its anchors do not stretch it }
+  FShown := True;
+  FAlign := alNone;
+  FAnchors := [akLeft, akTop];
+  CheckRows('low sidewards');
+  FAnchors := [akRight, akTop];
+  CheckRows('low sidewards');
+end;
+
+procedure TControlListRowsAloneTest.TestAnotherAlignInOneRowOnly;
+begin
+  CheckEveryControl('turnone height');
+  CheckEveryControl('height turnone');
+end;
+
+{ LCL scales a control by the Align it has at the moment. }
+procedure TControlListRowsAloneTest.TestAnotherAlignThroughAScaledForm;
+var
+  a: TAlign;
+  l: TTyControlList;
+begin
+  for a in [alNone, alLeft, alRight, alTop] do
+  begin
+    FAlign := a;
+    CheckRows('turn', True);
+    CheckRows('low turnone', True);
+  end;
+  { LCL has a mode in which nothing is scaled, though it says how much the heights would be }
+  FAlign := alTop;
+  FBeside := alNone;
+  FSets := '';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  FForm.AutoAdjustLayout(lapFixedLayout, 96, 192, 0, 0);
+  l.Invalidate;
+  PaintOnce(l);
+  CheckAll('not scaled', '0,0 146x12; 75,30 20x10');
+  l.Free;
+  { and at 200%, where one that is held at the far side as well is as far from it as it was made }
+  FAlign := alLeft;
+  FSets := 'farside';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  AssertEquals('row 1', '0,0 30x50; 75,30 20x10', FSeen[1]);
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 192, 0, 0);
+  l.Invalidate;
+  PaintOnce(l);
+  AssertEquals('row 1, at 200%', Format('0,0 %dx100; 150,60 40x20',
+    [60 + l.ItemControls.Width - 2 * 146]), FSeen[1]);
+  AssertEquals('row 2, at 200%', '0,0 60x100; 150,60 40x20', FSeen[2]);
+end;
+
+{ The numbers themselves, for a control that was designed at the bottom, and hidden: beside the
+  others it is as wide as it was made, not as wide as the item. }
+procedure TControlListRowsAloneTest.TestAnotherAlignGivesTheAskedWidth;
+var
+  l: TTyControlList;
+  step: Integer;
+begin
+  FAlign := alBottom;
+  FShown := False;
+  FBeside := alNone;
+  FSets := 'height turn';
+  l := NewList(5, 0);
+  for step := 0 to CSteps - 1 do
+  begin
+    Size(l, step);
+    l.Invalidate;
+    PaintOnce(l);
+    AssertEquals(Format('row 2, at the left, size %d', [step]),
+      Format('0,0 30x%d; 75,30 20x10', [l.ItemHeight]), FSeen[2]);
+    AssertEquals(Format('row 1, at the right, size %d', [step]),
+      Format('%d,0 30x%d; 75,30 20x10', [l.ItemControls.Width - 30, l.ItemHeight]), FSeen[1]);
+  end;
+end;
+
+{ LCL takes akRight from a control that comes back from alTop. }
+procedure TControlListRowsAloneTest.TestAStretchedControlStretchesAgain;
+var
+  l: TTyControlList;
+  wide: Integer;
+begin
+  FAnchors := [akLeft, akTop, akRight];
+  FBeside := alNone;
+  FSets := 'turnone';
+  l := NewList(5, 0);
+  wide := l.ItemControls.Width;
+  FC.Width := wide - 25;
+  PaintOnce(l);
+  AssertEquals('row 2', Format('15,5 %dx12; 75,30 20x10', [wide - 25]), FSeen[2]);
+  l.UpdateItem(1);
+  PaintOnce(l);
+  l.Width := l.Width + 50;
+  PaintOnce(l);
+  AssertEquals('row 2, wider', Format('15,5 %dx12; 75,30 20x10', [wide + 25]), FSeen[2]);
+  AssertEquals('row 0, wider', FSeen[2], FSeen[0]);
+  AssertEquals('and that is what row 3 finds', wide + 25, FStarts[3]);
+end;
+
+procedure TControlListRowsAloneTest.FillOnce(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  if FSets = 'once' then FC.Align := alRight;
+  if FSets = 'width once' then FC.Width := 50;
+  if FSets = 'place once' then FC.Left := 20;
+  if FSets = 'place once, down' then FC.Top := 10;
+  if FSets = 'maxwidth once' then
+  begin
+    FC.Constraints.MaxWidth := 12;
+    FC.Height := 14;
+  end;
+  FSets := '';
+end;
+
+{ LCL gives a control other bounds with another Align, so it is the row's alone: also if no other
+  row sets one. }
+procedure TControlListRowsAloneTest.TestAnAlignIsOneRowsOnly;
+var
+  l: TTyControlList;
+  step, row: Integer;
+begin
+  FBeside := alRight;
+  FSets := 'once';
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := @FillOnce;
+  for step := 0 to CSteps - 1 do
+  begin
+    Size(l, step);
+    l.Invalidate;
+    PaintOnce(l);
+    for row := Ord(step = 0) to 4 do
+      AssertEquals(Format('size %d, row %d', [step, row]), Designed(l), FSeen[row]);
+    if step = 0 then AssertEquals('the row that sets it', BothAtTheRight(l), FSeen[0]);
+  end;
+  AssertTrue('and it has the one it was designed with', FC.Align = alNone);
+end;
+
+procedure TControlListRowsAloneTest.ShowTurned(Sender: TObject; AIndex: Integer;
+  AControl: TControl; var AVisible: Boolean);
+begin
+  if (AIndex = 1) and (AControl = FC) then FC.Align := alRight;
+end;
+
+procedure TControlListRowsAloneTest.EnableTurned(Sender: TObject; AIndex: Integer;
+  AControl: TControl; var AEnabled: Boolean);
+begin
+  if (AIndex = 1) and (AControl = FC) then FC.Constraints.MaxWidth := 7;
+end;
+
+{ OnShowControl and OnEnableControl come while a row is painted, and when the program asks. }
+procedure TControlListRowsAloneTest.TestAnAlignSetInAQuestionIsOneRowsOnly;
+var
+  l: TTyControlList;
+
+  procedure Check(const AWhat: string);
+  var
+    row: Integer;
+  begin
+    l.Invalidate;
+    PaintOnce(l);
+    for row in [0, 2, 3, 4] do
+      AssertEquals(Format('%s, row %d', [AWhat, row]), Designed(l), FSeen[row]);
+  end;
+
+begin
+  FBeside := alRight;
+  FSets := '';
+  l := NewList(5, 0);
+  l.OnShowControl := @ShowTurned;
+  Check('painted');
+  AssertTrue('shown', l.IsControlVisible(1, FC));
+  Check('asked whether it shows');
+  l.OnShowControl := nil;
+  l.OnEnableControl := @EnableTurned;
+  Check('painted, enabled');
+  AssertTrue('enabled', l.IsControlEnabled(1, FC));
+  Check('asked whether it is enabled');
+  { a row asks as well: what it had set by then is still its own }
+  l.OnEnableControl := nil;
+  l.OnShowControl := @ShowTurned;
+  FSets := 'leasthigh';
+  Check('set in the row, and asked in it');
+  AssertEquals('it goes back', 0, FC.Constraints.MinHeight);
+  FSets := '';
+  { what is set outside of both is the item's, also right before a question }
+  l.OnEnableControl := nil;
+  l.OnShowControl := @ShowTurned;
+  FC.Constraints.MaxWidth := 9;
+  l.IsControlVisible(1, FC);
+  l.OnShowControl := nil;
+  l.Invalidate;
+  PaintOnce(l);
+  AssertEquals('row 3 has the item''s', 9, FC.Width);
+  AssertEquals('and the item keeps it', 9, FC.Constraints.MaxWidth);
+end;
+
+procedure TControlListRowsAloneTest.BeforeAll(Sender: TObject; ACanvas: TCanvas; ARect: TRect);
+begin
+  if FSets = '' then Exit;
+  FSets := '';
+  FC.Width := 44;
+  FC.Align := alRight;
+end;
+
+{ OnBeforeDrawItems comes after the item was laid out, and before the first row. }
+procedure TControlListRowsAloneTest.TestAnAlignSetBeforeTheRowsIsTheItems;
+var
+  l: TTyControlList;
+begin
+  FBeside := alNone;
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := nil;
+  l.OnBeforeDrawItems := @BeforeAll;
+  PaintOnce(l);
+  CheckAll('before', '15,5 30x12; 75,30 20x10');
+  FSets := 'now';
+  l.Invalidate;
+  PaintOnce(l);
+  CheckAll('set', '102,0 44x50; 75,30 20x10');
+  l.Width := 160;
+  l.Invalidate;
+  PaintOnce(l);
+  CheckAll('and wider', '112,0 44x50; 75,30 20x10');
+end;
+
+{ And what the application sets between two paintings is the item's: every row has it. }
+procedure TControlListRowsAloneTest.TestAnAlignSetOutsideTheRows;
+var
+  l: TTyControlList;
+  step, row: Integer;
+begin
+  FBeside := alRight;
+  FSets := 'turn';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  l.OnBeforeDrawItem := nil;
+  FC.Align := alRight;
+  for step := 0 to CSteps - 1 do
+  begin
+    Size(l, step);
+    l.Invalidate;
+    PaintOnce(l);
+    for row := 0 to 4 do
+      AssertEquals(Format('size %d, row %d', [step, row]), BothAtTheRight(l), FSeen[row]);
+  end;
+  { rows that turn it, and one that turns it back }
+  l.OnBeforeDrawItem := @Fill;
+  FAlign := alRight;
+  FSets := 'turnone';
+  for step := 0 to CSteps - 1 do
+  begin
+    Size(l, step);
+    l.Invalidate;
+    PaintOnce(l);
+    for row := 2 to 4 do
+      AssertEquals(Format('turned back, size %d, row %d', [step, row]), BothAtTheRight(l),
+        FSeen[row]);
+  end;
+end;
+
+procedure TControlListRowsAloneTest.CheckAll(const AWhat, ARow: string);
+var
+  row: Integer;
+begin
+  for row := 0 to 4 do
+    AssertEquals(Format('%s, row %d', [AWhat, row]), ARow, FSeen[row]);
+end;
+
+{ With all that the row set of the control. }
+procedure TControlListRowsAloneTest.TestAGreatestWidthIsOneRowsOnly;
+var
+  l: TTyControlList;
+begin
+  FBeside := alNone;
+  FSets := 'maxwidth once';
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := @FillOnce;
+  PaintOnce(l);
+  AssertEquals('the row that sets it', '15,5 12x14; 75,30 20x10', FSeen[0]);
+  l.UpdateItem(0);
+  PaintOnce(l);
+  CheckAll('the others', '15,5 30x12; 75,30 20x10');
+end;
+
+{ But a bound alone, set in whichever row, is the control's from then on. }
+procedure TControlListRowsAloneTest.TestAPlaceThatIsSetOnceStays;
+var
+  l: TTyControlList;
+begin
+  FAnchors := [akTop, akRight];
+  FBeside := alNone;
+  FSets := 'place once';
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := @FillOnce;
+  PaintOnce(l);
+  CheckAll('set', '20,5 30x12; 75,30 20x10');
+  Size(l, 2);
+  PaintOnce(l);
+  CheckAll('wider', '60,5 30x12; 75,30 20x10');
+  l.Free;
+  { and at the bottom }
+  FAnchors := [akLeft, akBottom];
+  FSets := 'place once, down';
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := @FillOnce;
+  PaintOnce(l);
+  CheckAll('set', '15,10 30x12; 75,30 20x10');
+  l.ItemHeight := 40;
+  PaintOnce(l);
+  CheckAll('lower', '15,0 30x12; 75,30 20x10');
+end;
+
+{ Between two paintings nothing is a row's: as on a panel, the control has the width it was left
+  when another bound was set, and keeps it. }
+procedure TControlListRowsAloneTest.TestAGreatestWidthSetOutsideTheRows;
+var
+  l: TTyControlList;
+  painted: Int64;
+begin
+  FBeside := alNone;
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := nil;
+  PaintOnce(l);
+  FC.Constraints.MaxWidth := 12;
+  FC.Height := 14;
+  l.Invalidate;
+  PaintOnce(l);
+  CheckAll('set', '15,5 12x14; 75,30 20x10');
+  FC.Constraints.MaxWidth := 0;
+  Size(l, 2);
+  PaintOnce(l);
+  CheckAll('and none', '15,5 12x14; 75,30 20x10');
+  { one that no other bound was set with: every row has it, so they are all alike }
+  FC.Constraints.MaxWidth := 8;
+  l.Invalidate;
+  PaintOnce(l);
+  CheckAll('all of them', '15,5 8x14; 75,30 20x10');
+  l.Invalidate;
+  painted := l.RenderedItemCount;
+  AssertTrue('shown', l.IsControlVisible(4, FC));
+  AssertEquals('no row is painted for that answer', painted, l.RenderedItemCount);
+end;
+
+{ The same for an Align: LCL gives the control the width it has at the moment, if another bound was
+  set just before. }
+procedure TControlListRowsAloneTest.TestAnAlignOutsideTheRowsIsAsOnAPanel;
+var
+  l: TTyControlList;
+begin
+  FAlign := alBottom;
+  FBeside := alNone;
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := nil;
+  PaintOnce(l);
+  FC.Height := 8;
+  l.Invalidate;
+  PaintOnce(l);
+  FC.Align := alLeft;
+  l.Invalidate;
+  PaintOnce(l);
+  CheckAll('', '0,0 146x50; 75,30 20x10');
+  l.Free;
+  { the same if it was a row that set the other one }
+  FSets := 'low';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  l.OnBeforeDrawItem := nil;
+  FC.Align := alLeft;
+  l.Invalidate;
+  PaintOnce(l);
+  CheckAll('after a row', '0,0 146x50; 75,30 20x10');
+  l.Free;
+  { and it is the last row that counts }
+  FSets := 'height';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  l.OnBeforeDrawItem := nil;
+  FC.Align := alTop;
+  l.Invalidate;
+  PaintOnce(l);
+  CheckAll('after rows of different heights', '0,0 146x22; 75,30 20x10');
+end;
+
+{ No row sets anything here. A control that is held at both sides ends as far from the item's edge
+  as when it was put there, and what is set later goes from where it is. }
+procedure TControlListRowsAloneTest.TestAnchorsOutsideTheRowsAreAsOnAPanel;
+var
+  l: TTyControlList;
+
+  procedure Check(const AWhat, ARow: string);
+  begin
+    l.Invalidate;
+    PaintOnce(l);
+    CheckAll(AWhat, ARow + '; 75,30 20x10');
+  end;
+
+begin
+  FBeside := alNone;
+  FAnchors := [akLeft, akTop, akRight];
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := nil;
+  FC.SetBounds(10, 5, 100, 12);
+  Check('made', '10,5 100x12');
+  FC.Align := alLeft;
+  Check('at the left', '0,0 110x50');
+  l.Width := 110;
+  Check('narrower', '0,0 70x50');
+  FC.Width := 60;
+  Check('its Width set', '0,0 60x50');
+  l.Free;
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := nil;
+  FC.SetBounds(10, 5, 100, 12);
+  Check('made', '10,5 100x12');
+  l.Width := 200;
+  Check('wider', '10,5 150x12');
+  FC.Top := 20;
+  Check('its Top set', '10,20 150x12');
+  FC.Anchors := [akLeft, akTop];
+  Check('not held at the right any more', '10,20 150x12');
+end;
+
+{ One it was designed with is scaled with the form, and the rows find the control as wide as that
+  whichever width a row has left it. }
+procedure TControlListRowsAloneTest.TestAGreatestWidthAtRestIsScaled;
+var
+  l: TTyControlList;
+begin
+  FSets := '';
+  l := NewList(5, 0);
+  FC.Constraints.MaxWidth := 20;
+  PaintOnce(l);
+  AssertEquals('at 100%', 20, FStarts[3]);
+  FSets := 'narrower';
+  l.UpdateItem(1);
+  PaintOnce(l);
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 192, 0, 0);
+  l.Width := l.Width + 10;
+  PaintOnce(l);
+  AssertEquals('at 200%', 40, FStarts[1]);
+end;
+
+{ LCL raises a greatest width when it is given a least one above it, and the other way round. }
+procedure TControlListRowsAloneTest.TestTheLimitsComeBackAsTheyWere;
+var
+  l: TTyControlList;
+
+  procedure Check(const ASets: string; ALeast, AMost, AWidth, AInRow1: Integer);
+  begin
+    FC.Constraints.MaxWidth := 0;
+    FC.Constraints.MinWidth := ALeast;
+    FC.Constraints.MaxWidth := AMost;
+    FSets := ASets;
+    l.Invalidate;
+    PaintOnce(l);
+    AssertEquals(ASets + ', row 1', Format('15,5 %dx12; 75,30 20x10', [AInRow1]), FSeen[1]);
+    AssertEquals(ASets + ', row 2', Format('15,5 %dx12; 75,30 20x10', [AWidth]), FSeen[2]);
+    AssertEquals(ASets + ', the least', ALeast, FC.Constraints.MinWidth);
+    AssertEquals(ASets + ', the greatest', AMost, FC.Constraints.MaxWidth);
+  end;
+
+begin
+  FBeside := alNone;
+  FSets := '';
+  l := NewList(5, 0);
+  Check('least', 0, 20, 20, 26);
+  Check('narrower', 40, 0, 40, 12);
+  Check('narrower', 40, 50, 40, 12);
+  FC.Constraints.MinWidth := 0;
+  FSets := 'leasthigh';
+  l.Invalidate;
+  PaintOnce(l);
+  AssertEquals('higher in row 1', '15,5 30x26; 75,30 20x10', FSeen[1]);
+  AssertEquals('and not in row 2', '15,5 30x12; 75,30 20x10', FSeen[2]);
+end;
+
+procedure TControlListRowsAloneTest.TestANeighbourOrAnAutoSizeIsOneRowsOnly;
+var
+  l: TTyControlList;
+begin
+  FBeside := alNone;
+  FSets := 'neighbour';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  AssertEquals('beside the other one', '98,5 30x12; 75,30 20x10', FSeen[1]);
+  AssertEquals('the row after it', '15,5 30x12; 75,30 20x10', FSeen[2]);
+  AssertTrue('no neighbour', FC.AnchorSide[akLeft].Control = nil);
+  AssertTrue('and no side of one', FC.AnchorSide[akLeft].Side = asrTop);
+  l.Free;
+  FSets := 'under';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  AssertEquals('under the other one', '75,5 30x12; 75,30 20x10', FSeen[1]);
+  AssertEquals('the row after that', '15,5 30x12; 75,30 20x10', FSeen[2]);
+  l.Free;
+  FClass := TTyLabel;
+  FSets := 'sizesitself';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  AssertTrue('as wide as its text', FSeen[1] <> FSeen[0]);
+  AssertEquals('the row after that', FSeen[0], FSeen[2]);
+  AssertFalse('it does not size itself', FC.AutoSize);
+end;
+
+procedure TControlListRowsAloneTest.FillAndFree(Sender: TObject; ACanvas: TCanvas;
+  Index: Integer; ARect: TRect; AState: TOwnerDrawState);
+begin
+  if Index <> 1 then Exit;
+  FD.Align := alNone;
+  FreeAndNil(FC);
+end;
+
+{ It was the neighbour of one that goes back. }
+procedure TControlListRowsAloneTest.TestAControlThatARowFrees;
+var
+  l: TTyControlList;
+begin
+  FBeside := alNone;
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := @FillAndFree;
+  l.OnAfterDrawItem := nil;
+  FD.AnchorToNeighbour(akLeft, 3, FC);
+  FD.Align := alTop;
+  FD.Anchors := [akLeft, akTop];
+  FD.AnchorSide[akBottom].Control := FC;
+  PaintOnce(l);
+  AssertTrue('setup: it is freed', FC = nil);
+  AssertTrue('the other one has its Align back', FD.Align = alTop);
+  AssertTrue('and no neighbour', FD.AnchorSide[akBottom].Control = nil);
+  l.Invalidate;
+  PaintOnce(l);
+end;
+
+{ FC stands before FD, though it was put farther from the side than FD stands now. }
+procedure TControlListRowsAloneTest.TestNeighboursKeepTheirOrder;
+begin
+  FAt := Point(40, 20);
+  FAlign := alLeft;
+  CheckRows('turnone');
+  AssertEquals('row 0', '0,0 30x50; 30,0 20x50', FSeen[0]);
+  FBeside := alRight;
+  FAlign := alRight;
+  FAt := Point(100, 20);
+  CheckRows('turnone');
+  FAt := Point(15, 5);
+  CheckRows('turnone', True);
+  FAt := Point(40, 20);
+  FBeside := alTop;
+  FAlign := alTop;
+  CheckRows('turn');
+  CheckRows('turn height');
+  { FD is sent to a place that is between those FC was made at and has at the right }
+  FAt := Point(15, 5);
+  FAlign := alRight;
+  FBeside := alLeft;
+  CheckRows('turnleft beside');
+end;
+
+{ One control goes back, and the other one was put before it for good, by its Top alone. }
+procedure TControlListRowsAloneTest.TestATurnThatABoundGivesStays;
+var
+  l: TTyControlList;
+begin
+  FAlign := alTop;
+  FBeside := alTop;
+  FSets := 'sameturn leasthigh first';   { row 0 gives FC its turn anew, and it is the same }
+  l := NewList(5, 0);
+  PaintOnce(l);
+  AssertEquals('row 0', '0,0 146x12; 0,12 146x10', FSeen[0]);
+  AssertEquals('row 1', '0,10 146x26; 0,0 146x10', FSeen[1]);
+  AssertEquals('row 2', '0,10 146x12; 0,0 146x10', FSeen[2]);
+end;
+
+{ LCL replaces only Anchors that go with an Align, and so does the list. }
+procedure TControlListRowsAloneTest.TestAnchorsThatARowSetsAreItsOwn;
+begin
+  FAnchors := [akLeft, akTop, akRight];
+  FBeside := alNone;
+  CheckRows('maxwidth anchors');
+  CheckRows('anchors');
+  AssertEquals('row 3 is as wide as it was made', '116,0 30x50; 75,30 20x10', FSeen[3]);
+end;
+
+{ The LCL's own label says that it sizes itself, but does so only on a control with a window. }
+procedure TControlListRowsAloneTest.TestALabelOfTheLclKeepsItsWidth;
+begin
+  FClass := TLabel;
+  CheckEveryControl('maxwidth maxheight left');
+  CheckEveryControl('top turn');
+  CheckEveryControl('turnone');
+end;
+
+{ An aligned control may be held at the far side too, and LCL measures that from the bounds it has
+  noted: not from where it stands beside another one when a bound is set. }
+procedure TControlListRowsAloneTest.TestAnAlignedControlHeldAtTheFarSide;
+var
+  l: TTyControlList;
+  row: Integer;
+  first: string;
+begin
+  FOwnAnchors := True;
+  FAt := Point(100, 5);
+  FAlign := alLeft;
+  FAnchors := [akLeft, akTop, akRight];
+  CheckRows('height');
+  CheckRows('width');
+  FBeside := alTop;
+  FAt := Point(15, 35);
+  FAlign := alTop;
+  FAnchors := [akLeft, akTop, akBottom];
+  CheckRows('width');
+  CheckRows('height');
+  { set between two paintings, it is where LCL has it in every row }
+  FAt := Point(100, 5);
+  FAlign := alLeft;
+  FAnchors := [akLeft, akTop, akRight];
+  FBeside := alLeft;
+  FSets := '';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  FC.Width := 50;
+  for row := 0 to 2 do
+  begin
+    l.Invalidate;
+    PaintOnce(l);
+    if row = 0 then first := FSeen[0];
+    CheckAll('set outside the rows', first);
+  end;
+  l.Free;
+  { a width that is set once ends as far from the item's edge as it did then }
+  FSets := 'width once';
+  l := NewList(5, 0);
+  l.OnBeforeDrawItem := @FillOnce;
+  PaintOnce(l);
+  CheckAll('set once', '20,0 50x50; 0,0 20x50');
+  Size(l, 2);
+  PaintOnce(l);
+  CheckAll('and 40 px wider', '20,0 90x35; 0,0 20x35');
+end;
+
+{ A TTyLabel is never lower than its text, and at the bottom it grows upwards. }
+procedure TControlListRowsAloneTest.TestALabelThatNeedsMoreIsNotMoved;
+var
+  l: TTyControlList;
+begin
+  FClass := TTyLabel;
+  FAnchors := [akRight, akBottom];
+  CheckRows('font turn');
+  CheckRows('font top turn');
+  CheckRows('smaller turnone');
+  { but a row that puts it somewhere has it there }
+  FAlign := alTop;
+  FBeside := alNone;
+  FSets := 'placed';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  AssertEquals('where row 1 puts it', '15,9 30x', Copy(FSeen[1], 1, 8));
+  l.Free;
+  { as any control, if it ends where it did before }
+  FClass := TShape;
+  FSets := 'raised';
+  l := NewList(5, 0);
+  PaintOnce(l);
+  AssertEquals('setup', '0,0 146x12; 75,30 20x10', FSeen[0]);
+  AssertEquals('raised in row 1', '15,-8 30x20; 75,30 20x10', FSeen[1]);
+  l.Free;
+  FClass := TTyLabel;
+  FAlign := alNone;
+  FBeside := alLeft;
+  { one that sizes itself has the width of its text at one side, and at another the one it was
+    given }
+  FSizesItself := True;
+  FAnchors := [akTop, akRight];
+  CheckRows('left turn');
+  CheckRows('sides');
+  FClass := TShape;
+  FSizesItself := False;
+  CheckRows('leastwidth turn');
+end;
+
 initialization
   RegisterClasses([TTyControlList, TTyControlListButton, TTyLabel, TShape,
     TTyStyleController]);
@@ -6104,4 +7144,6 @@ initialization
   RegisterTest(TControlListRowsApartTest);
   RegisterTest(TControlListHandlersTest);
   RegisterTest(TControlListControllerTest);
+  RegisterTest(TControlListRowsAloneTest);
+
 end.

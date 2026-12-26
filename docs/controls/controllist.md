@@ -24,6 +24,8 @@ end;
 
 画完一行后，控件回到条目平时的位置，一行的排布不会影响下一行：某一行的标签因为文字多而变高，其他行不变；同一侧对齐的几个控件，次序也始终不变。平时隐藏、只在某些行显示的控件也有自己的位置和次序，一样跟随条目的大小和缩放。`Visible`、`Caption`、字体和代码自己设的位置、大小不会被还原，设过一次就一直有效，所以每一行都要把会变的属性设一遍。
 
+`Align`、`Anchors`（包括 `AnchorSide`）、`Constraints` 和 `AutoSize` 例外：在某一行里改了其中任何一个，不管写在 `OnBeforeDrawItem` 还是 `OnShowControl` 里，都只对这一行有效。画完这一行，这个控件整个恢复到画之前的样子，同一行里给它设的位置和大小也一起还原，其他行不用再把它改回来。要让所有行都这样，就在绘制之外设置一次。
+
 用 `ItemControlAtPos` 或 `IsControlVisible` 询问还没画过的行时，如果各行的排布不同，列表会先为那一行调用 `OnBeforeDrawItem` 和 `OnAfterDrawItem`，再回答。
 
 `ARect` 使用条目内的设备像素坐标，左上角为 `(0, 0)`。`OnAfterDrawItem` 可在条目上叠加绘制。`OnBeforeDrawItems` 和 `OnAfterDrawItems` 包围整批条目的绘制。数据变化时调用 `UpdateItem(Index)` 让一行失效，或用 `Invalidate` 让全部缓存失效。默认开启 `RowCache`，命中缓存时不会再触发该行的绘制事件。

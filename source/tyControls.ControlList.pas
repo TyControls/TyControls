@@ -35,7 +35,10 @@ unit tyControls.ControlList;
   RowDone). A layout starts from the sizes the controls were given, never from what an earlier
   one made of them, and keeps the order of the aligned ones. Only places go back: a Visible, a
   Caption or a Font a row sets stays until another one sets it, and so do the bounds it sets
-  itself.
+  itself. Not so an Align, Anchors, an AnchorSide, Constraints or an AutoSize, in whichever
+  event of the row it is set: LCL gives the control other bounds with it, and those cannot be
+  told from the ones the row sets. After the row such a control is again what it was before it,
+  bounds and all (TakeBack).
 
   A list whose rows differ keeps with every painted row where its controls are and which are
   shown (TRowPlaces): that is what the mouse, the hints and ItemControlAtPos ask. A list whose
@@ -176,6 +179,23 @@ type
       Rest: TRect;          // its place in the item at rest
       RestShown: Boolean;   // its Visible at rest
       LeftShown: Boolean;   // its Visible as the row painted last left it
+      Turned: Boolean;      // the row being painted took it out of FOrder
+    end;
+    { What decides where a control stands, besides its bounds. }
+    TSetup = record
+      Align: TAlign;
+      Anchors: TAnchors;
+      SideOf: array[TAnchorKind] of TControl;
+      Side: array[TAnchorKind] of TAnchorSideReference;
+      AutoSize: Boolean;
+      Least, Most: TSize;   // Constraints
+    end;
+    { A control before the row that is being painted. }
+    TBefore = record
+      Slot: TSlot;
+      Setup: TSetup;
+      Base: TRect;          // the bounds LCL had noted for it, see NoteBase
+      BaseIn: TSize;
     end;
   private
     FList: TTyCustomControlList;
@@ -191,6 +211,9 @@ type
     FOrder: TFPList;
     FSettled: Boolean;     // painted once
     FAtRest: Boolean;      // with what the controls show now, the layout is the one at rest
+    FBefore: array of TBefore;   // while a row is painted
+    FOrderBefore: TFPList;       // FOrder before it
+    FNotedIn: TSize;       // see NoteBase
     function AnyLoading: Boolean;
     { FSlots after controls came or went; True: one is new. }
     function MatchSlots: Boolean;
@@ -216,8 +239,21 @@ type
     function LayRowOut: Boolean;
     { After a row was painted: the controls go back to the layout at rest. }
     procedure RowDone;
+    { LCL measures anchors from the bounds that were set last, in a parent of the size it had
+      then, and another Align starts from them. Makes ABase and AIn those; AControl is left at
+      ABounds. }
+    procedure NoteBase(AControl: TControl; const ABase: TRect; const AIn: TSize;
+      const ABounds: TRect);
+    function SetupOf(AControl: TControl): TSetup;
+    { Around a row, and a question about one (BeginAsking). A control whose TSetup is another one
+      after it becomes what it was. }
+    procedure BeforeRow;
+    procedure TakeBack;
     procedure KeepOrder(AList: TFPList);
   protected
+    procedure DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+      const AXProportion, AYProportion: Double); override;
+    function GetClientRect: TRect; override;
     function DoAlignChildControls(TheAlign: TAlign; AControl: TControl; AControlList: TFPList;
       var ARect: TRect): Boolean; override;
     function ChildClassAllowed(ChildClass: TClass): Boolean; override;
@@ -273,6 +309,7 @@ type
       Index: Integer;
       Control: TControl;   // compared, never used
       Outer: PQuestion;
+      OfARow: Boolean;   // asked while no row is painted; the handler may set what one would
     end;
     { Where everything is, device px, client coordinates. }
     TLayout = record
@@ -895,6 +932,7 @@ end;
 constructor TTyControlListTemplate.CreateFor(AList: TTyCustomControlList);
 begin
   FOrder := TFPList.Create;
+  FOrderBefore := TFPList.Create;
   inherited Create(nil);
   FList := AList;
   ControlStyle := ControlStyle + [csAcceptsControls];
@@ -906,10 +944,12 @@ begin
   TyUpdateChildControllers(Self);
   inherited Destroy;
   FreeAndNil(FOrder);
+  FreeAndNil(FOrderBefore);
 end;
 
 const
   CSides = [alTop, alBottom, alLeft, alRight];
+  CAligned = CSides + [alClient];
 
 { Whether the layout decides AControl's width (height): it is held at both sides. Its Align
   says so too, through the anchors that go with it. }
@@ -921,6 +961,13 @@ end;
 function HighByLayout(AControl: TControl): Boolean;
 begin
   Result := [akTop, akBottom] * AControl.Anchors = [akTop, akBottom];
+end;
+
+{ Whether AControl stands where its Align puts it, without Anchors of its own. }
+function AlignOnly(AControl: TControl): Boolean;
+begin
+  Result := (AControl.Align in CAligned)
+    and (AControl.Anchors = AnchorAlign[AControl.Align]);
 end;
 
 { Whether AControl sizes itself in that direction. }
@@ -1030,7 +1077,19 @@ begin
   h := Given(c.Height, ASlot.Held.Bottom - ASlot.Held.Top, c.Constraints.EffectiveMinHeight);
   if c.Align <> ASlot.Align then
   begin
-    { LCL gives it the bounds it was asked to have first. }
+    { LCL gives it the bounds it was asked to have first. In a row there may be more to those: with
+      one that the row has set LCL noted the others as the layout had made them, and a label that
+      needs more height it leaves where it ends (DoConstrainedResize), which is higher up if it
+      had grown upwards for the row painted last. }
+    if FBefore <> nil then
+    begin
+      if (c.Height = c.Constraints.EffectiveMinHeight)
+        and (r.Top = ASlot.Held.Bottom - c.Height) then y := False;
+      want := ASlot.Asked;
+      Change(want);
+      if not EqualRect(want, r) then NoteBase(c, want, Types.Size(Width, Height), want);
+      r := want;
+    end;
     x := True;
     y := True;
     w := True;
@@ -1065,7 +1124,10 @@ begin
   Change(ASlot.Rest);
   { Its place among the others of its side is open again if it was put somewhere. }
   if ((c.Align in [alLeft, alRight]) and x) or ((c.Align in [alTop, alBottom]) and y) then
+  begin
     FOrder.Remove(c);
+    ASlot.Turned := True;
+  end;
   ASlot.Align := c.Align;
   { LCL has noted the bounds as the ones that were asked for, and anchors measure from them: the
     size a layout had added is not to be in there, nor what the control grew just now, which it
@@ -1169,11 +1231,28 @@ begin
   for i := 0 to High(FSlots) do
     with FSlots[i] do
     begin
-      if Control = nil then Continue;
+      if (Control = nil) or AlignOnly(Control) then Continue;
       Asked := TControlAccess(Control).BaseBounds;
       AskedIn := TControlAccess(Control).BaseParentClientSize;
     end;
   Hold;
+end;
+
+procedure TTyControlListTemplate.DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+  const AXProportion, AYProportion: Double);
+var
+  i: Integer;
+begin
+  inherited DoAutoAdjustLayout(AMode, AXProportion, AYProportion);
+  if not (AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI]) then Exit;
+  { The controls are scaled by now, but not in what an Align decides: a row may give them another
+    one. }
+  for i := 0 to High(FSlots) do
+    with FSlots[i] do
+      if (Control <> nil) and AlignOnly(Control) then
+        Asked := Bounds(Round(Asked.Left * AXProportion), Round(Asked.Top * AYProportion),
+          Round((Asked.Right - Asked.Left) * AXProportion),
+          Round((Asked.Bottom - Asked.Top) * AYProportion));
 end;
 
 procedure TTyControlListTemplate.LayOut;
@@ -1343,6 +1422,118 @@ begin
   Result := True;
 end;
 
+function TTyControlListTemplate.GetClientRect: TRect;
+begin
+  Result := inherited GetClientRect;
+  if FNotedIn.cx > 0 then Result := Rect(0, 0, FNotedIn.cx, FNotedIn.cy);
+end;
+
+procedure TTyControlListTemplate.NoteBase(AControl: TControl; const ABase: TRect;
+  const AIn: TSize; const ABounds: TRect);
+begin
+  FNotedIn := AIn;
+  try
+    with ABase do
+      TControlAccess(AControl).DoSetBounds(Left, Top, Right - Left, Bottom - Top);
+    TControlAccess(AControl).UpdateBaseBounds(True, True, False);
+  finally
+    FNotedIn := Types.Size(0, 0);
+  end;
+  with ABounds do
+    TControlAccess(AControl).DoSetBounds(Left, Top, Right - Left, Bottom - Top);
+end;
+
+function TTyControlListTemplate.SetupOf(AControl: TControl): TSetup;
+var
+  k: TAnchorKind;
+begin
+  Result := Default(TSetup);   { all of it: the records are compared as bytes }
+  Result.Align := AControl.Align;
+  Result.Anchors := AControl.Anchors;
+  for k := Low(k) to High(k) do
+  begin
+    Result.SideOf[k] := AControl.AnchorSide[k].Control;
+    Result.Side[k] := AControl.AnchorSide[k].Side;
+  end;
+  Result.AutoSize := AControl.AutoSize;
+  Result.Least := Types.Size(AControl.Constraints.MinWidth, AControl.Constraints.MinHeight);
+  Result.Most := Types.Size(AControl.Constraints.MaxWidth, AControl.Constraints.MaxHeight);
+end;
+
+procedure TTyControlListTemplate.BeforeRow;
+var
+  i: Integer;
+begin
+  { What was set since the last row, in OnBeforeDrawItems say, is no row's. }
+  if TakeChanges then FAtRest := False;
+  Hold;
+  FOrderBefore.Assign(FOrder);
+  SetLength(FBefore, Length(FSlots));
+  for i := 0 to High(FBefore) do
+    with FBefore[i] do
+    begin
+      FSlots[i].Turned := False;
+      Slot := FSlots[i];
+      if Slot.Control = nil then Continue;
+      Setup := SetupOf(Slot.Control);
+      Base := TControlAccess(Slot.Control).BaseBounds;
+      BaseIn := TControlAccess(Slot.Control).BaseParentClientSize;
+      { LCL may have noted what a layout or a scaling gave it. No layout goes by that, but
+        another Align would. }
+      if AlignOnly(Slot.Control) and not EqualRect(Base, Slot.Asked) then
+        NoteBase(Slot.Control, Slot.Asked, Slot.AskedIn, Slot.Held);
+    end;
+end;
+
+procedure TTyControlListTemplate.TakeBack;
+var
+  i, j, turn: Integer;
+  k: TAnchorKind;
+  now: TSetup;
+  reopened: Boolean;
+begin
+  for i := 0 to High(FBefore) do
+    with FBefore[i], Slot do
+    begin
+      if Control = nil then Continue;
+      now := SetupOf(Control);
+      if CompareByte(now, Setup, SizeOf(now)) = 0 then
+      begin
+        if AlignOnly(Control) and not EqualRect(Base, Asked)
+          and EqualRect(Asked, TControlAccess(Control).BaseBounds) then
+          NoteBase(Control, Base, BaseIn, Control.BoundsRect);
+        Continue;
+      end;
+      Control.Constraints.MinWidth := Setup.Least.cx;
+      Control.Constraints.MinHeight := Setup.Least.cy;
+      Control.Constraints.MaxWidth := Setup.Most.cx;
+      Control.Constraints.MaxHeight := Setup.Most.cy;
+      { Before the Anchors and the sides: it changes them. }
+      Control.Align := Setup.Align;
+      if Control = nil then Continue;   { an OnChangeBounds may have freed it }
+      Control.Anchors := Setup.Anchors;
+      for k := Low(k) to High(k) do
+      begin
+        Control.AnchorSide[k].Control := Setup.SideOf[k];
+        Control.AnchorSide[k].Side := Setup.Side[k];
+      end;
+      Control.AutoSize := Setup.AutoSize;
+      NoteBase(Control, Base, BaseIn, Held);
+      j := High(FSlots);
+      while FSlots[j].Control <> Control do Dec(j);
+      reopened := FSlots[j].Turned;
+      FSlots[j] := Slot;
+      if not reopened then Continue;
+      { Its turn as well, among the others. }
+      FOrder.Remove(Control);
+      turn := FOrderBefore.IndexOf(Control);
+      j := 0;
+      while (j < FOrder.Count) and (FOrderBefore.IndexOf(FOrder[j]) < turn) do Inc(j);
+      if turn >= 0 then FOrder.Insert(j, Control);
+    end;
+  FBefore := nil;
+end;
+
 function TTyControlListTemplate.LayRowOut: Boolean;
 begin
   Result := TakeChanges;
@@ -1361,6 +1552,7 @@ begin
     itself is laid out, so if one is due now the next row needs it. }
   due := FLayoutDue;
   FAtRest := not TakeChanges and ShowsRest;
+  TakeBack;
   for i := 0 to High(FSlots) do
     with FSlots[i] do
     begin
@@ -1467,11 +1659,19 @@ end;
 procedure TTyControlListTemplate.RemoveControl(AControl: TControl);
 var
   i: Integer;
+  k: TAnchorKind;
 begin
   { One that comes back later, or another one at the same address, is a new one. }
   if FOrder <> nil then FOrder.Remove(AControl);
   for i := 0 to High(FSlots) do
     if FSlots[i].Control = AControl then FSlots[i].Control := nil;
+  for i := 0 to High(FBefore) do
+    with FBefore[i] do
+    begin
+      if Slot.Control = AControl then Slot.Control := nil;
+      for k := Low(k) to High(k) do
+        if Setup.SideOf[k] = AControl then Setup.SideOf[k] := nil;
+    end;
   if FList <> nil then
   begin
     if FList.FHotControl = AControl then
@@ -1979,10 +2179,13 @@ begin
   AQuestion.Control := AControl;
   AQuestion.Outer := FAsked;
   FAsked := @AQuestion;
+  AQuestion.OfARow := (AControl <> nil) and (FTemplate.FBefore = nil);
+  if AQuestion.OfARow then FTemplate.BeforeRow;
 end;
 
 procedure TTyCustomControlList.EndAsking(const AQuestion: TQuestion);
 begin
+  if AQuestion.OfARow then FTemplate.TakeBack;
   FAsked := AQuestion.Outer;
 end;
 
@@ -3043,6 +3246,7 @@ end;
 procedure TTyCustomControlList.RenderItem(ACanvas: TCanvas; AIndex, AW, AH: Integer;
   const AState: TOwnerDrawState; const AClientRect: TRect; AFillGround: Boolean);
 begin
+  FTemplate.BeforeRow;
   try
     try
       DrawRow(ACanvas, AIndex, AW, AH, AState, AClientRect, AFillGround);
