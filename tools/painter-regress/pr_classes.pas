@@ -5,7 +5,7 @@ unit pr_classes;
   name for the form reader (the ones that are not TPersistent are skipped). }
 { A deprecated class is registered too -- the forms that still name one must still be
   read -- so the deprecation warning has nothing to say here. }
-{$warn 5043 off}{$warn 5066 off}
+{$WARN SYMBOL_DEPRECATED OFF}{$warn 5066 off}
 
 interface
 
@@ -18,7 +18,6 @@ uses
   tyControls.Accel,
   tyControls.Accessible,
   tyControls.Accordion,
-  tyControls.PageScroller,
   tyControls.ActivityBar,
   tyControls.ActivityIndicator,
   tyControls.AdvancedComboBox,
@@ -56,17 +55,15 @@ uses
   tyControls.ColorGrid,
   tyControls.ColorListBox,
   tyControls.ColorMath,
+  tyControls.ColorPalette,
+  tyControls.ColorToolButton,
   tyControls.Columns,
   tyControls.ComboBox,
   tyControls.ComboBoxEx,
-  tyControls.EditButton,
-  tyControls.FileNameEdit,
-  tyControls.DirectoryEdit,
   tyControls.ComboEdit,
-  tyControls.SearchBox,
-  tyControls.HotKey,
   tyControls.Component,
   tyControls.ControlBar,
+  tyControls.ControlList,
   tyControls.Controller,
   tyControls.CoolBar,
   tyControls.Css.AddOns,
@@ -77,6 +74,7 @@ uses
   tyControls.Css.Tokens,
   tyControls.Css.Values,
   tyControls.CurrencyEdit,
+  tyControls.Cursors,
   tyControls.DateTimePicker,
   tyControls.DefaultTheme,
   tyControls.DensityPack,
@@ -94,12 +92,17 @@ uses
   tyControls.Dialogs.Progress,
   tyControls.Dialogs.SelectPath,
   tyControls.Dialogs.StructureEditor,
+  tyControls.Dialogs.TaskDialog,
+  tyControls.Dialogs.TextFile,
   tyControls.Dialogs.TreeNodesEditor,
+  tyControls.DirectoryEdit,
   tyControls.Divider,
   tyControls.DropButtons,
   tyControls.Edit,
+  tyControls.EditButton,
   tyControls.Empty,
   tyControls.ExPanel,
+  tyControls.FileNameEdit,
   tyControls.FileSystem,
   tyControls.FilterComboBox,
   tyControls.FloatSpinEdit,
@@ -119,6 +122,7 @@ uses
   tyControls.GlyphButtons,
   tyControls.GlyphImageList,
   tyControls.Grid,
+  tyControls.Grid.Cells,
   tyControls.Grid.Csv,
   tyControls.Grid.Layout,
   tyControls.GridCell,
@@ -127,6 +131,7 @@ uses
   tyControls.HSColorPicker,
   tyControls.HeaderControl,
   tyControls.Hint,
+  tyControls.HotKey,
   tyControls.HtmlLabel,
   tyControls.IconFont,
   tyControls.Icons.Lucide,
@@ -139,12 +144,10 @@ uses
   tyControls.LabeledEdit,
   tyControls.LayoutPanel,
   tyControls.LevelMeter,
+  tyControls.LineCover,
   tyControls.LinkLabel,
-  tyControls.ControlList,
   tyControls.ListBox,
   tyControls.ListGroupPanel,
-  tyControls.NavigationView,
-  tyControls.SplitView,
   tyControls.ListView,
   tyControls.ListView.Layout,
   tyControls.MRUComboBox,
@@ -154,16 +157,20 @@ uses
   tyControls.Meter,
   tyControls.MultiTrackBar,
   tyControls.NativeStyler,
+  tyControls.NavigationView,
   tyControls.Notification,
   tyControls.NumericEdit,
   tyControls.OfficeComboBox,
   tyControls.OfficeListBox,
   tyControls.PageControl,
+  tyControls.PageScroller,
   tyControls.Pagination,
   tyControls.PaintPanel,
   tyControls.Painter,
   tyControls.Panel,
+  tyControls.PictureCache,
   tyControls.PlatformWS,
+  tyControls.Png,
   tyControls.Popover,
   tyControls.Popup,
   tyControls.PopupSurface,
@@ -182,8 +189,12 @@ uses
   tyControls.RichEdit,
   tyControls.RichEdit.Actions,
   tyControls.RichEdit.Attrs,
+  tyControls.RichEdit.Bookmarks,
+  tyControls.RichEdit.Builder,
   tyControls.RichEdit.Commands,
   tyControls.RichEdit.Find,
+  tyControls.RichEdit.Formats,
+  tyControls.RichEdit.Grid,
   tyControls.RichEdit.Layout,
   tyControls.RichEdit.Model,
   tyControls.RichEdit.OleDrop,
@@ -191,22 +202,33 @@ uses
   tyControls.RichEdit.RtfRead,
   tyControls.RichEdit.RtfWrite,
   tyControls.RichEdit.Ruler,
+  tyControls.RichEdit.TableProps,
+  tyControls.RichEdit.TableSel,
   tyControls.RichEdit.Text,
   tyControls.RichEdit.TextIO,
+  tyControls.RichEdit.Visitor,
   tyControls.RichEdit.Wmf,
+  tyControls.RoundCover,
   tyControls.ScrollBar,
   tyControls.ScrollBox,
   tyControls.ScrollContent,
   tyControls.ScrollPanel,
+  tyControls.SearchBox,
   tyControls.Segmented,
   tyControls.ShadowLabel,
   tyControls.Shape,
+  tyControls.ShellChangeNotifier,
   tyControls.ShellComboBox,
+  tyControls.ShellIcons,
   tyControls.ShellListView,
+  tyControls.ShellPlaces,
+  tyControls.ShellPlacesView,
+  tyControls.ShellSystem,
   tyControls.ShellTreeView,
   tyControls.SizeBox,
   tyControls.Sparkline,
   tyControls.SpinEdit,
+  tyControls.SplitView,
   tyControls.Splitter,
   tyControls.StackPanel,
   tyControls.StarShape,
@@ -233,6 +255,7 @@ uses
   tyControls.ThemeBundle,
   tyControls.ThemeLint,
   tyControls.ThemeRegistry,
+  tyControls.TimeWheel,
   tyControls.ToggleSwitch,
   tyControls.ToolBar,
   tyControls.ToolBarEx,
@@ -246,6 +269,7 @@ uses
   tyControls.TrackEdit,
   tyControls.Transfer,
   tyControls.Transitions,
+  tyControls.TreeLines,
   tyControls.TreeSelect,
   tyControls.TreeView,
   tyControls.TreeView.Columns,
@@ -256,6 +280,10 @@ uses
   tyControls.Unicode.Width,
   tyControls.UpDown,
   tyControls.ValueListEditor,
+  tyControls.Win32ClientBuffer,
+  tyControls.Win32Glyphs,
+  tyControls.Win32Layer,
+  tyControls.Win32PlainText,
   tyControls.Win32WS,
   tyControls.WindowEffects;
 
@@ -269,8 +297,6 @@ procedure PrRegisterClasses;
 begin
   Reg(TTyCustomAccordion);
   Reg(TTyAccordion);
-  Reg(TTyCustomPageScroller);
-  Reg(TTyPageScroller);
   Reg(TTyCustomActivityBar);
   Reg(TTyActivityBar);
   Reg(TTyCustomActivityIndicator);
@@ -302,6 +328,10 @@ begin
   Reg(TTyBreadcrumb);
   Reg(TTyCustomButton);
   Reg(TTyButton);
+  Reg(TTyButtonGroupActionLink);
+  Reg(TTyButtonGroupButton);
+  Reg(TTyButtonGroupButtons);
+  Reg(TTyButtonGroupCaptions);
   Reg(TTyCustomButtonGroup);
   Reg(TTyButtonGroup);
   Reg(TTyCustomCalcCurrencyEdit);
@@ -311,6 +341,8 @@ begin
   Reg(TTyCalcEdit);
   Reg(TTyCustomCalculator);
   Reg(TTyCalculator);
+  Reg(TTyCalendarMark);
+  Reg(TTyCalendarMarks);
   Reg(TTyCustomCalendar);
   Reg(TTyCalendar);
   Reg(TTyCanvasTextRenderer);
@@ -348,10 +380,16 @@ begin
   Reg(TTyColorMorePopupList);
   Reg(TTyCustomColorComboBox);
   Reg(TTyColorComboBox);
+  Reg(TTyColorItem);
+  Reg(TTyColorItems);
   Reg(TTyCustomColorGrid);
   Reg(TTyColorGrid);
   Reg(TTyCustomColorListBox);
   Reg(TTyColorListBox);
+  Reg(TTyCustomColorPalette);
+  Reg(TTyColorPalette);
+  Reg(TTyCustomColorToolButton);
+  Reg(TTyColorToolButton);
   Reg(TTyColumn);
   Reg(TTyColumns);
   Reg(TTyCustomHeader);
@@ -364,28 +402,25 @@ begin
   Reg(TTyComboBoxExPopupList);
   Reg(TTyCustomComboBoxEx);
   Reg(TTyComboBoxEx);
-  Reg(TTyCustomEditButton);
-  Reg(TTyEditButton);
-  Reg(TTyCustomFileNameEdit);
-  Reg(TTyFileNameEdit);
-  Reg(TTyCustomDirectoryEdit);
-  Reg(TTyDirectoryEdit);
   Reg(TTyCustomComboEdit);
   Reg(TTyComboEdit);
-  Reg(TTyEditSecondButton);
-  Reg(TTyCustomSearchBox);
-  Reg(TTySearchBox);
-  Reg(TTyCustomHotKey);
-  Reg(TTyHotKey);
   Reg(TTyComponent);
   Reg(TTyCustomControlBar);
   Reg(TTyControlBar);
+  Reg(TTyControlListItemMargins);
+  Reg(TTyControlListSelectionOptions);
+  Reg(TTyControlListTemplate);
+  Reg(TTyCustomControlList);
+  Reg(TTyControlList);
+  Reg(TTyCustomControlListButton);
+  Reg(TTyControlListButton);
   Reg(TTyCustomStyleController);
   Reg(TTyStyleController);
   Reg(TTyCoolBand);
   Reg(TTyCoolBands);
   Reg(TTyCustomCoolBar);
   Reg(TTyCoolBar);
+  Reg(TTyCssVarList);
   Reg(TTyCustomCurrencyEdit);
   Reg(TTyCurrencyEdit);
   Reg(TTyCustomDateTimePicker);
@@ -405,6 +440,7 @@ begin
   Reg(TTySelectValueForm);
   Reg(TTyCustomSelectValueDialog);
   Reg(TTySelectValueDialog);
+  Reg(TTyAboutRow);
   Reg(TTyAboutForm);
   Reg(TTyCustomAboutDialog);
   Reg(TTyAboutDialog);
@@ -438,7 +474,22 @@ begin
   Reg(TTySelectPathForm);
   Reg(TTySelectPathDialog);
   Reg(TTyStructureEditorForm);
+  Reg(TTyTaskDialogBaseButtonItem);
+  Reg(TTyTaskDialogButtonItem);
+  Reg(TTyTaskDialogRadioButtonItem);
+  Reg(TTyTaskDialogButtons);
+  Reg(TTyTaskDialogProgressBar);
+  Reg(TTyTaskDialogCommandLink);
+  Reg(TTyTaskDialogIconView);
+  Reg(TTyTaskDialogForm);
+  Reg(TTyCustomTaskDialog);
+  Reg(TTyTaskDialog);
+  Reg(TTyTextFileDialogForm);
+  Reg(TTyOpenTextFileDialog);
+  Reg(TTySaveTextFileDialog);
   Reg(TTyTreeNodesEditorForm);
+  Reg(TTyCustomDirectoryEdit);
+  Reg(TTyDirectoryEdit);
   Reg(TTyCustomDivider);
   Reg(TTyDivider);
   Reg(TTyCustomDropDownButton);
@@ -447,12 +498,18 @@ begin
   Reg(TTyMenuButton);
   Reg(TTyCustomEdit);
   Reg(TTyEdit);
+  Reg(TTyEditButtonButton);
+  Reg(TTyEditSecondButton);
+  Reg(TTyCustomEditButton);
+  Reg(TTyEditButton);
   Reg(TTyCustomEmpty);
   Reg(TTyEmpty);
   Reg(TTyCustomExPanelActions);
   Reg(TTyExPanelActions);
   Reg(TTyCustomExPanel);
   Reg(TTyExPanel);
+  Reg(TTyCustomFileNameEdit);
+  Reg(TTyFileNameEdit);
   Reg(TTyCustomFilterComboBox);
   Reg(TTyFilterComboBox);
   Reg(TTyCustomFloatSpinEdit);
@@ -474,9 +531,7 @@ begin
   Reg(TTyChromeEngine);
   Reg(TTyForm);
   Reg(TTyCustomFormSurface);
-  {$PUSH}{$WARN SYMBOL_DEPRECATED OFF}   // deprecated since 4.0 (#302); still registered
   Reg(TTyFormSurface);
-  {$POP}
   Reg(TTyFrame);
   Reg(TTyCustomGauge);
   Reg(TTyGauge);
@@ -486,6 +541,7 @@ begin
   Reg(TTyGearDial);
   Reg(TTyCustomGlowLabel);
   Reg(TTyGlowLabel);
+  Reg(TTyGlyphActionLink);
   Reg(TTyGlyphButtonBase);
   Reg(TTyCustomGlyphButton);
   Reg(TTyGlyphButton);
@@ -514,11 +570,15 @@ begin
   Reg(TTyGroupBox);
   Reg(TTyCustomHSColorPicker);
   Reg(TTyHSColorPicker);
+  Reg(TTyHeaderSection);
+  Reg(TTyHeaderSections);
   Reg(TTyCustomHeaderControl);
   Reg(TTyHeaderControl);
   Reg(TTyHintWindow);
   Reg(TTyCustomHint);
   Reg(TTyHint);
+  Reg(TTyCustomHotKey);
+  Reg(TTyHotKey);
   Reg(TTyCustomHtmlLabel);
   Reg(TTyHtmlLabel);
   Reg(TTyCustomIconFont);
@@ -528,11 +588,12 @@ begin
   Reg(TTyLucideIconFont);
   Reg(TTyCustomLucideImageList);
   Reg(TTyLucideImageList);
+  Reg(TTyAnimatedGif);
+  Reg(TTyAnimatedPng);
   Reg(TTyCustomImage);
   Reg(TTyImage);
   Reg(TTyImageItem);
   Reg(TTyImageItems);
-  Reg(TTyImageCacheEntry);
   Reg(TTyCustomImageCollection);
   Reg(TTyImageCollection);
   Reg(TTyCustomVirtualImageList);
@@ -551,26 +612,12 @@ begin
   Reg(TTyLevelMeter);
   Reg(TTyCustomLinkLabel);
   Reg(TTyLinkLabel);
-  Reg(TTyControlListItemMargins);
-  Reg(TTyControlListSelectionOptions);
-  Reg(TTyControlListTemplate);
-  Reg(TTyCustomControlList);
-  Reg(TTyControlList);
-  Reg(TTyCustomControlListButton);
-  Reg(TTyControlListButton);
   Reg(TTyCustomListBox);
   Reg(TTyListBox);
   Reg(TTyListGroupItem);
   Reg(TTyListGroupItems);
   Reg(TTyCustomListGroupPanel);
   Reg(TTyListGroupPanel);
-  Reg(TTyNavigationViewItem);
-  Reg(TTyNavigationViewItems);
-  Reg(TTyCustomNavigationView);
-  Reg(TTyNavigationView);
-  Reg(TTySplitViewSlot);
-  Reg(TTyCustomSplitView);
-  Reg(TTySplitView);
   Reg(TTyListItem);
   Reg(TTyListItems);
   Reg(TTyCustomListView);
@@ -581,6 +628,7 @@ begin
   Reg(TTyMaskEdit);
   Reg(TTyCustomMemo);
   Reg(TTyMemo);
+  Reg(TTyMenuItem);
   Reg(TTyGlyphMenuItem);
   Reg(TTyMenuView);
   Reg(TTyMenuPopup);
@@ -606,6 +654,10 @@ begin
   Reg(TTyGradientTrackBar);
   Reg(TTyCustomNativeStyler);
   Reg(TTyNativeStyler);
+  Reg(TTyNavigationViewItem);
+  Reg(TTyNavigationViewItems);
+  Reg(TTyCustomNavigationView);
+  Reg(TTyNavigationView);
   Reg(TTyNotificationWindow);
   Reg(TTyCustomNotification);
   Reg(TTyNotification);
@@ -618,6 +670,9 @@ begin
   Reg(TTyOfficeListBox);
   Reg(TTyCustomPageControl);
   Reg(TTyPageControl);
+  Reg(TTyPageScrollerArrow);
+  Reg(TTyCustomPageScroller);
+  Reg(TTyPageScroller);
   Reg(TTyCustomPagination);
   Reg(TTyPagination);
   Reg(TTyCustomPaintPanel);
@@ -686,6 +741,8 @@ begin
   Reg(TTyRichEditIndentDecrease);
   Reg(TTyRichEditInsertPicture);
   Reg(TTyRichEditInsertTable);
+  Reg(TTyRichEditInsertLink);
+  Reg(TTyRichEditRemoveLink);
   Reg(TTyRichEditFind);
   Reg(TTyRichEditReplace);
   Reg(TTyRichEditUndo);
@@ -693,14 +750,62 @@ begin
   Reg(TTyRichEditZoomIn);
   Reg(TTyRichEditZoomOut);
   Reg(TTyRichEditZoomReset);
+  Reg(TTyRichEditCut);
+  Reg(TTyRichEditCopy);
+  Reg(TTyRichEditPaste);
+  Reg(TTyRichEditSelectAll);
+  Reg(TTyRichEditDelete);
+  Reg(TTyRichEditColorAction);
+  Reg(TTyRichEditTextColor);
+  Reg(TTyRichEditHighlightColor);
+  Reg(TTyRichEditFontName);
+  Reg(TTyRichEditFontSize);
+  Reg(TTyRichEditFontStepAction);
+  Reg(TTyRichEditFontGrow);
+  Reg(TTyRichEditFontShrink);
+  Reg(TTyRichEditClearFormat);
+  Reg(TTyRichEditLineSpacing);
+  Reg(TTyRichEditParagraphSpacing);
+  Reg(TTyRichEditTableAction);
+  Reg(TTyRichEditInsertRowAbove);
+  Reg(TTyRichEditInsertRowBelow);
+  Reg(TTyRichEditInsertColumnLeft);
+  Reg(TTyRichEditInsertColumnRight);
+  Reg(TTyRichEditDeleteRow);
+  Reg(TTyRichEditDeleteColumn);
+  Reg(TTyRichEditDeleteTable);
+  Reg(TTyRichEditSelectAction);
+  Reg(TTyRichEditSelectCell);
+  Reg(TTyRichEditSelectRow);
+  Reg(TTyRichEditSelectColumn);
+  Reg(TTyRichEditSelectTable);
+  Reg(TTyRichEditMergeCells);
+  Reg(TTyRichEditSplitCell);
+  Reg(TTyRichEditClearCells);
+  Reg(TTyRichEditCellShading);
+  Reg(TTyRichEditCellBorders);
+  Reg(TTyRichEditCellPadding);
+  Reg(TTyRichEditCellVAlign);
+  Reg(TTyRichEditTableAlign);
+  Reg(TTyRichEditTableProperties);
+  Reg(TTyRichEditTableSizeAction);
+  Reg(TTyRichEditAutoFitColumn);
+  Reg(TTyRichEditDistributeColumns);
+  Reg(TTyRichEditDistributeRows);
+  Reg(TTyRichEditFitTableToWindow);
   Reg(TTyRichTextAttributes);
   Reg(TTyRichParaAttributes);
   Reg(TTyRichInsertText);
   Reg(TTyRichDelete);
   Reg(TTyRichSetCharFormat);
   Reg(TTyRichSetParaFormat);
+  Reg(TTyRichSetCellsCharFormat);
+  Reg(TTyRichSetCellsParaFormat);
+  Reg(TTyRichChangeListLevel);
   Reg(TTyRichInsertObject);
   Reg(TTyRichResizeObject);
+  Reg(TTyRichInsertPicture);
+  Reg(TTyRichChangeSettings);
   Reg(TTyRichInsertFragment);
   Reg(TTyRichRangeTransfer);
   Reg(TTyRichCopy);
@@ -708,42 +813,74 @@ begin
   Reg(TTyRichCompositeCommand);
   Reg(TTyRichTableCommand);
   Reg(TTyRichInsertTable);
+  Reg(TTyRichInsertParaBeforeTable);
   Reg(TTyRichInsertRow);
   Reg(TTyRichDeleteRow);
   Reg(TTyRichInsertColumn);
   Reg(TTyRichDeleteColumn);
+  Reg(TTyRichInsertGridColumn);
+  Reg(TTyRichDeleteGridColumns);
+  Reg(TTyRichMergeCells);
+  Reg(TTyRichSplitCell);
+  Reg(TTyRichTablePropsCommand);
+  Reg(TTyRichSetCellProps);
+  Reg(TTyRichSetCellsProps);
+  Reg(TTyRichSetRowProps);
+  Reg(TTyRichSetColumnEdge);
+  Reg(TTyRichSetRowHeight);
+  Reg(TTyRichSetRowWidths);
+  Reg(TTyRichInsertLink);
+  Reg(TTyRichSetLink);
+  Reg(TTyRichRemoveLink);
+  Reg(TTyRichAddBookmark);
+  Reg(TTyRichDeleteBookmark);
+  Reg(TTyRichRenameBookmark);
   Reg(TTyRichReplaceAllCommand);
   Reg(TTyRichBgraDevice);
   Reg(TTyParaLayout);
   Reg(TTyRowLayout);
+  Reg(TTyRichRefCounted);
   Reg(TTyRichObject);
   Reg(TTyRichPicture);
   Reg(TTyRichKeptPicture);
   Reg(TTyRichOpaque);
+  Reg(TTyRichBookmarkMark);
   Reg(TTyRichFieldMark);
   Reg(TTyRichTable);
   Reg(TTyRichParaLoader);
   Reg(TTyCustomRichEditRuler);
   Reg(TTyRichEditRuler);
+  Reg(TTyRichCellsEdit);
+  Reg(TTyRichDropLoneMarks);
+  Reg(TTyRichAgreeEdges);
+  Reg(TTyRichBuilderVisitor);
   Reg(TTyCustomScrollBar);
   Reg(TTyScrollBar);
+  Reg(TTyScrollBoxBar);
   Reg(TTyCustomScrollBox);
   Reg(TTyScrollBox);
   Reg(TTyCustomScrollContent);
   Reg(TTyScrollContent);
   Reg(TTyCustomScrollPanel);
   Reg(TTyScrollPanel);
+  Reg(TTyCustomSearchBox);
+  Reg(TTySearchBox);
   Reg(TTyCustomSegmented);
   Reg(TTySegmented);
   Reg(TTyCustomShadowLabel);
   Reg(TTyShadowLabel);
   Reg(TTyCustomShape);
   Reg(TTyShape);
+  Reg(TTyShellWatcher);
+  Reg(TTyCustomShellChangeNotifier);
+  Reg(TTyShellChangeNotifier);
   Reg(TTyCustomShellComboBox);
   Reg(TTyShellComboBox);
   Reg(TTyShellTreeLink);
   Reg(TTyCustomShellListView);
   Reg(TTyShellListView);
+  Reg(TTyCustomShellPlacesView);
+  Reg(TTyShellPlacesView);
   Reg(TTyCustomShellTreeView);
   Reg(TTyShellTreeView);
   Reg(TTyCustomSizeBox);
@@ -752,6 +889,9 @@ begin
   Reg(TTySparkline);
   Reg(TTyCustomSpinEdit);
   Reg(TTySpinEdit);
+  Reg(TTySplitViewSlot);
+  Reg(TTyCustomSplitView);
+  Reg(TTySplitView);
   Reg(TTySplitterBand);
   Reg(TTyCustomSplitter);
   Reg(TTySplitter);
@@ -767,6 +907,8 @@ begin
   Reg(TTyStatusBar);
   Reg(TTyCustomSteps);
   Reg(TTySteps);
+  Reg(TTyTabItem);
+  Reg(TTyTabItems);
   Reg(TTyCustomTabSet);
   Reg(TTyTabSet);
   Reg(TTyCustomTabSheet);
@@ -784,6 +926,8 @@ begin
   Reg(TTyTextEditMenu);
   Reg(TTyThemeDirSource);
   Reg(TTyThemeZipSource);
+  Reg(TTyTimeWheel);
+  Reg(TTyToggleSwitchStateCaptions);
   Reg(TTyCustomToggleSwitch);
   Reg(TTyToggleSwitch);
   Reg(TTyCustomToolSeparator);
@@ -827,9 +971,14 @@ begin
   Reg(TTyURLEdit);
   Reg(TTyCustomUpDown);
   Reg(TTyUpDown);
+  Reg(TTyValueItemProp);
+  Reg(TTyValueItemProps);
+  Reg(TTyValueListStrings);
   Reg(TTyValueEdit);
   Reg(TTyCustomValueListEditor);
   Reg(TTyValueListEditor);
+  Reg(TTyWin32Layer);
+  Reg(TTyWin32Picture);
 end;
 
 end.
