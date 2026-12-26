@@ -20,13 +20,14 @@ uses
   BGRABitmapTypes,
   fpcunit, testregistry,
   tyControls.Types, tyControls.ListBox, tyControls.Edit, tyControls.MaskEdit,
-  tyControls.Controller, tyControls.ValueListEditor;
+  tyControls.Controller, tyControls.PlatformWS, tyControls.ValueListEditor;
 
 type
   TVclVle = class(TTyValueListEditor)
   public
     procedure ClickValue(AFlat: Integer);
     procedure ClickAt(AX, AY: Integer);
+    procedure PressAt(AX, AY: Integer; AShift: TShiftState);
     procedure DrawTo(ACanvas: TCanvas);
     procedure Press(AKey: Word; AShift: TShiftState = []);
     procedure KeyInEditor(AEditor: TTyCustomEdit; AKey: Word; AShift: TShiftState = []);
@@ -151,6 +152,57 @@ type
     procedure TestRightToLeft;
   end;
 
+  { #743: a click that ends the edit in another row, whose commit moves the rows or builds them
+    again, is for the row that was clicked. Here on a form that is never shown: the click selects,
+    and the edit ends after it. }
+  TValueListMovedRowTest = class(TValueListRowDialogCase)
+  protected
+    FLog: string;      // 'key=value;' for OnValueChanged, 'key;' for OnChange (its SelectedRow)
+    FNext: string;     // the keys the next commit builds the rows with
+    FKeep: Boolean;    // it puts in the rows of FNext that are missing instead
+    FOpen: Boolean;    // the rows with children are built open
+    procedure SetUp; override;
+    { Whether the click takes the focus, and ends the edit before it selects. }
+    function TakesFocus: Boolean; virtual;
+    procedure SelectionChanged(Sender: TObject);
+    procedure SelectTheFirst(Sender: TObject);
+    procedure InsertOnceItIsWritten(Sender: TObject);
+    procedure Written(Sender: TObject; ARow: TTyValueRow);
+    procedure WrittenAndSelected(Sender: TObject; ARow: TTyValueRow);
+    procedure Renamed(Sender: TObject; ARow: TTyValueRow);
+    procedure Arrange;
+    procedure Rows(const AKeys: string);
+    { ATyped is being typed in the value of row 0, and the commit will make the rows ANext. }
+    procedure TypeInFirst(const ANext: string; AKeep: Boolean = False);
+    function Spot(AFlat, ACol: Integer): TPoint;
+    procedure Click(AFlat, ACol: Integer; AShift: TShiftState = []);
+    procedure Press(const APoint: TPoint; AShift: TShiftState = []);
+    { The keys of the selected rows. }
+    function Picked: string;
+    procedure CheckEdits(const AMsg, AKey: string; AName: Boolean = False);
+  published
+    procedure TestAClickOnAValue;
+    procedure TestAClickOnAName;
+    procedure TestAClickThatOnlySelects;
+    procedure TestAClickBelowTheRows;
+    procedure TestTheRowThatIsRenamed;
+    procedure TestTheRowIsScrolledIntoView;
+    procedure TestRowsThatShareAName;
+    procedure TestTheTriangle;
+    procedure TestADoubleClick;
+    procedure TestADoubleClickOnTheTriangleAndTheButton;
+    procedure TestSeveralSelectedRows;
+    procedure TestNothingMoves;
+  end;
+
+  { The same with the focus: the click takes it, and that ends the edit. Shows a window, off any
+    screen. }
+  TValueListMovedRowFocusTest = class(TValueListMovedRowTest)
+  protected
+    procedure SetUp; override;
+    function TakesFocus: Boolean; override;
+  end;
+
   { An editor one of whose rows is drawn as disabled -- what a descendant's ItemStatesFor does. }
   TColorVle = class(TVclVle)
   protected
@@ -212,6 +264,12 @@ procedure TVclVle.ClickAt(AX, AY: Integer);
 begin
   MouseDown(mbLeft, [], AX, AY);
   MouseUp(mbLeft, [], AX, AY);
+end;
+
+procedure TVclVle.PressAt(AX, AY: Integer; AShift: TShiftState);
+begin
+  MouseDown(mbLeft, AShift, AX, AY);
+  MouseUp(mbLeft, AShift - [ssLeft], AX, AY);
 end;
 
 procedure TVclVle.DrawTo(ACanvas: TCanvas);
@@ -1725,6 +1783,606 @@ begin
   Result := inherited ItemStatesFor(AIndex, ABaseStates);
 end;
 
+{ ---- #743 ---- }
+
+procedure TValueListMovedRowTest.SetUp;
+begin
+  inherited SetUp;
+  FLog := '';
+  FNext := '';
+  FKeep := False;
+  FOpen := False;
+  FVle.OnChange := @SelectionChanged;
+  FVle.OnValueChanged := @Written;
+  FVle.OnKeyChanged := @Renamed;
+end;
+
+procedure TValueListMovedRowFocusTest.SetUp;
+begin
+  inherited SetUp;
+  FVle.TabStop := True;
+  FForm.SetBounds(-12000, -12000, 420, 320);
+  TyShowPassive(FForm);
+  FVle.SetFocus;
+  AssertTrue('setup: the list can have the focus', FVle.Focused);
+end;
+
+function TValueListMovedRowTest.TakesFocus: Boolean;
+begin
+  Result := False;
+end;
+
+function TValueListMovedRowFocusTest.TakesFocus: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TValueListMovedRowTest.SelectionChanged(Sender: TObject);
+begin
+  if FVle.SelectedRow <> nil then FLog := FLog + FVle.SelectedRow.Key;
+  FLog := FLog + ';';
+end;
+
+procedure TValueListMovedRowTest.SelectTheFirst(Sender: TObject);
+begin
+  FVle.OnChange := nil;
+  FVle.ItemIndex := 0;
+end;
+
+procedure TValueListMovedRowTest.InsertOnceItIsWritten(Sender: TObject);
+begin
+  if (Pos('=', FLog) = 0) or (FVle.SelectedRow = nil) then Exit;
+  FVle.OnChange := nil;
+  FVle.InsertRowAt(0, 'First', 'x');
+end;
+
+procedure TValueListMovedRowTest.WrittenAndSelected(Sender: TObject; ARow: TTyValueRow);
+begin
+  Written(Sender, ARow);
+  FVle.ItemIndex := FVle.DisplayIndexOf(FVle.FindRow('Font'));
+end;
+
+procedure TValueListMovedRowTest.Written(Sender: TObject; ARow: TTyValueRow);
+begin
+  FLog := FLog + ARow.Key + '=' + ARow.Value + ';';
+  Arrange;
+end;
+
+procedure TValueListMovedRowTest.Renamed(Sender: TObject; ARow: TTyValueRow);
+begin
+  FLog := FLog + ARow.Key + '!;';
+  Arrange;
+end;
+
+procedure TValueListMovedRowTest.Arrange;
+var
+  i: Integer;
+  keys: TStringList;
+begin
+  if FNext = '' then Exit;
+  if FKeep then
+  begin
+    keys := TStringList.Create;
+    try
+      keys.CommaText := FNext;
+      for i := 0 to keys.Count - 1 do
+        if FVle.FindRow(keys[i]) = nil then FVle.InsertRowAt(i, keys[i], 'new');
+    finally
+      keys.Free;
+    end;
+  end
+  else
+    Rows(FNext);
+  FNext := '';
+end;
+
+{ A row for each key; 'key+' has two children. The value of each is its key in lower case. }
+procedure TValueListMovedRowTest.Rows(const AKeys: string);
+var
+  keys: TStringList;
+  i: Integer;
+  k: string;
+  r: TTyValueRow;
+begin
+  keys := TStringList.Create;
+  FVle.BeginUpdate;
+  try
+    keys.CommaText := AKeys;
+    FVle.Clear;
+    for i := 0 to keys.Count - 1 do
+    begin
+      k := StringReplace(keys[i], '+', '', []);
+      r := FVle.AddRow(k, LowerCase(k));
+      if k = keys[i] then Continue;
+      r.Expanded := FOpen;
+      r.AddChild('One', '1');
+      r.AddChild('Two', '2');
+    end;
+  finally
+    FVle.EndUpdate;
+    keys.Free;
+  end;
+end;
+
+procedure TValueListMovedRowTest.TypeInFirst(const ANext: string; AKeep: Boolean);
+begin
+  FVle.EndEdit(False);
+  Click(0, 1);
+  AssertEquals('setup: the first row is edited', 0, FVle.EditingRow);
+  FVle.InlineEditor.Text := '2';
+  FNext := ANext;
+  FKeep := AKeep;
+  FLog := '';
+end;
+
+function TValueListMovedRowTest.Spot(AFlat, ACol: Integer): TPoint;
+begin
+  Result := FVle.ItemRect(AFlat).CenterPoint;
+  if ACol = 0 then Result.X := 80 else Result.X := FVle.ClientWidth - 80;
+end;
+
+procedure TValueListMovedRowTest.Press(const APoint: TPoint; AShift: TShiftState);
+begin
+  FVle.PressAt(APoint.X, APoint.Y, AShift + [ssLeft]);
+end;
+
+procedure TValueListMovedRowTest.Click(AFlat, ACol: Integer; AShift: TShiftState);
+begin
+  Press(Spot(AFlat, ACol), AShift);
+end;
+
+function TValueListMovedRowTest.Picked: string;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 0 to FVle.DisplayRowCount - 1 do
+    if FVle.Selected[i] then Result := Result + FVle.DisplayRow(i).Key + ' ';
+  Result := Trim(Result);
+end;
+
+{ The editor is open for the row AKey, over it, with what it holds; and that row is selected. }
+procedure TValueListMovedRowTest.CheckEdits(const AMsg, AKey: string; AName: Boolean);
+var
+  r, cell: TRect;
+begin
+  AssertNotNull(AMsg + ': a row is being edited', FVle.EditedRow);
+  AssertEquals(AMsg + ': the clicked one', AKey, FVle.EditedRow.Key);
+  AssertEquals(AMsg + ': its name or its value', AName, FVle.IsEditingKey);
+  if AName then
+    AssertEquals(AMsg + ': the text', AKey, FVle.InlineEditor.Text)
+  else
+    AssertEquals(AMsg + ': the text', FVle.EditedRow.Value, FVle.InlineEditor.Text);
+  r := FVle.InlineEditor.BoundsRect;
+  cell := FVle.ItemRect(FVle.EditingRow);
+  AssertTrue(AMsg + ': the editor is on it', (r.Top = cell.Top) and (r.Bottom = cell.Bottom));
+  AssertTrue(AMsg + ': in view', (r.Top >= 0) and (r.Bottom <= FVle.ClientHeight));
+  AssertNotNull(AMsg + ': a row is selected', FVle.SelectedRow);
+  AssertEquals(AMsg + ': the same', AKey, FVle.SelectedRow.Key);
+end;
+
+procedure TValueListMovedRowTest.TestAClickOnAValue;
+begin
+  Rows('Count,Font,Menu');
+  TypeInFirst('Count,New,Font,Menu', True);
+  Click(2, 1);
+  CheckEdits('a row came in above', 'Menu');
+  if TakesFocus then
+    AssertEquals('written, then one selection', 'Count=2;Menu;', FLog)
+  else
+    AssertEquals('one selection, then written', 'Menu;Count=2;', FLog);
+
+  Rows('Count,Font,Menu');
+  TypeInFirst('Menu,Count,Font');
+  Click(2, 1);
+  CheckEdits('built again in another order', 'Menu');
+  if TakesFocus then
+    AssertEquals('selected once', 'Count=2;Menu;', FLog)
+  else
+    AssertEquals('and selected again among the new rows', 'Menu;Count=2;Menu;', FLog);
+
+  Rows('Count,Font,Menu');
+  TypeInFirst('Count,Font,Other');
+  Click(2, 1);
+  CheckNothingIsOpen('built again without it');
+  AssertNull('nothing is selected in its stead', FVle.SelectedRow);
+  if TakesFocus then AssertEquals('nor was', 'Count=2;', FLog);
+
+  { The handler of the write selects a row. The click selects after it, or has done so before. }
+  Rows('Count,Font,Menu');
+  TypeInFirst('Menu,Count,Font');
+  FVle.OnValueChanged := @WrittenAndSelected;
+  Click(2, 1);
+  AssertEquals('the clicked one is edited', 'Menu', FVle.EditedRow.Key);
+  if TakesFocus then AssertEquals('and selected', 'Menu', FVle.SelectedRow.Key)
+  else AssertEquals('the application''s choice stands', 'Font', FVle.SelectedRow.Key);
+  FVle.OnValueChanged := @Written;
+
+  { OnChange says that it is selected, and may move the rows once more. }
+  Rows('Count,Font,Menu');
+  TypeInFirst('Menu,Count,Font');
+  FVle.OnChange := @InsertOnceItIsWritten;
+  Click(2, 1);
+  AssertEquals('setup: moved twice', 'First,Menu,Count,Font', FVle.Items.CommaText);
+  CheckEdits('moved twice', 'Menu');
+end;
+
+procedure TValueListMovedRowTest.TestAClickOnAName;
+begin
+  FVle.KeyOptions := [keyEdit];
+  Rows('Count,Font,Menu');
+  TypeInFirst('Count,New,Font,Menu', True);
+  Click(2, 0);
+  CheckEdits('a row came in above', 'Menu', True);
+
+  Rows('Count,Font,Menu');
+  TypeInFirst('Menu,Count,Font');
+  Click(2, 0);
+  CheckEdits('built again in another order', 'Menu', True);
+
+  Rows('Count,Font,Menu');
+  TypeInFirst('Count,Font,Other');
+  Click(2, 0);
+  CheckNothingIsOpen('built again without it');
+  AssertNull('nothing is selected in its stead', FVle.SelectedRow);
+
+  { Sorted by the name that was typed, by the list itself. }
+  Rows('a,b,c');
+  FVle.Sorted := True;
+  Click(0, 0);
+  FVle.InlineEditor.Text := 'z';
+  Click(1, 0);
+  AssertEquals('setup: sorted', 'b,c,z', FVle.Items.CommaText);
+  CheckEdits('sorted', 'b', True);
+end;
+
+{ On a name that cannot be edited, or on the value of a row that is read-only. }
+procedure TValueListMovedRowTest.TestAClickThatOnlySelects;
+var
+  i: Integer;
+begin
+  Rows('Count,Font,Menu');
+  TypeInFirst('Count,New,Font,Menu', True);
+  Click(2, 0);
+  CheckNothingIsOpen('a click on the name ends the edit');
+  AssertEquals('and selects', 'Menu', Picked);
+
+  Rows('Count,Font,Menu');
+  TypeInFirst('Menu,Count,Font');
+  Click(2, 0);
+  CheckNothingIsOpen('built again');
+  AssertEquals('built again: selected', 'Menu', Picked);
+
+  Rows('Count,Font,Menu');
+  TypeInFirst('Count,Font,Other');
+  Click(2, 0);
+  CheckNothingIsOpen('gone');
+  AssertEquals('gone: nothing is selected', '', Picked);
+
+  if not TakesFocus then
+  begin
+    { The value of a row that cannot be edited ends no edit by itself, as before. }
+    for i := 0 to 1 do
+    begin
+      Rows('Count,Font,Menu');
+      if i = 0 then FVle.Row(2).ReadOnly := True else FVle.Row(2).Heading := True;
+      TypeInFirst('Menu,Font,Count');
+      Click(2, 1);
+      AssertEquals('the edit goes on', 0, FVle.EditingRow);
+      AssertEquals('with what was typed', '2', FVle.InlineEditor.Text);
+      AssertEquals('the row is selected', 'Menu', Picked);
+      FNext := '';
+    end;
+    Exit;
+  end;
+  Rows('Count,Font,Menu');
+  FVle.Row(2).ReadOnly := True;
+  TypeInFirst('Count,New,Font,Menu', True);
+  Click(2, 1);
+  CheckNothingIsOpen('a read-only row');
+  AssertEquals('is selected', 'Menu', Picked);
+end;
+
+{ There was no row there. That one has come to the place is not a click on it. }
+procedure TValueListMovedRowTest.TestAClickBelowTheRows;
+var
+  p: TPoint;
+begin
+  Rows('Count,Font');
+  TypeInFirst('Count,Font,New', True);
+  p := Spot(1, 1);
+  p.Y := p.Y + FVle.ItemRect(1).Height;
+  Press(p);
+  if not TakesFocus then FVle.EndEdit(True);
+  AssertEquals('setup: a row came there', 'Count,Font,New', FVle.Items.CommaText);
+  CheckNothingIsOpen('nothing was clicked');
+  AssertEquals('the selection is as it was', 'Count', Picked);
+end;
+
+{ The name of a row is typed, then its value or one below it is clicked. Built again, the row has
+  the new name. }
+procedure TValueListMovedRowTest.TestTheRowThatIsRenamed;
+begin
+  FVle.KeyOptions := [keyEdit];
+  Rows('Count,Font,Menu');
+  Click(1, 0);
+  FVle.InlineEditor.Text := 'Face';
+  FNext := 'Count,Face,Menu';
+  Click(1, 1);
+  CheckEdits('its value', 'Face');
+
+  Rows('Count,Font+,Menu');
+  FVle.SetExpanded(FVle.Row(1), True);
+  Click(1, 0);
+  FVle.InlineEditor.Text := 'Face';
+  FNext := 'Menu,Face+,Count';
+  Click(3, 1);
+  AssertNull('setup: in a row that is closed now', FVle.EditedRow);
+  FVle.SetExpanded(FVle.Row(1), True);
+  AssertEquals('nothing is open, nor selected in its stead', '', Picked);
+
+  Rows('Count,Font+,Menu');
+  FVle.SetExpanded(FVle.Row(1), True);
+  Click(1, 0);
+  FVle.InlineEditor.Text := 'Face';
+  FOpen := True;
+  FNext := 'New,Count,Face+';
+  Click(3, 1);
+  CheckEdits('a row below it', 'Two');
+  AssertEquals('in the renamed one', 'Face.Two', FVle.RowPath(FVle.EditedRow));
+end;
+
+procedure TValueListMovedRowTest.TestTheRowIsScrolledIntoView;
+var
+  i: Integer;
+  keys: string;
+begin
+  keys := '';
+  for i := 10 to 60 do keys := keys + ',a' + IntToStr(i);
+  Rows(Copy(keys, 2, MaxInt));
+  FVle.KeyOptions := [keyEdit];
+  FVle.Sorted := True;
+  Click(2, 0);
+  FVle.InlineEditor.Text := 'z';
+  Click(2, 1);
+  AssertEquals('setup: it is the last one now', 50, FVle.DisplayIndexOf(FVle.FindRow('z')));
+  CheckEdits('down', 'z');
+
+  FVle.EndEdit(False);
+  Click(48, 0);
+  FVle.InlineEditor.Text := 'a';
+  Click(48, 1);
+  AssertEquals('setup: and the first one', 'a', FVle.DisplayRow(0).Key);
+  CheckEdits('up', 'a');
+end;
+
+{ Built again, rows are told apart by their names; where those are the same, or there are none, it
+  is the one in the same place. }
+procedure TValueListMovedRowTest.TestRowsThatShareAName;
+begin
+  Rows('Count,Same,Same,Same');
+  TypeInFirst('New,Count,Same', True);
+  FVle.Row(2).Value := 'the second';
+  Click(2, 1);
+  AssertEquals('setup: they are the same rows', 'the second', FVle.Row(3).Value);
+  CheckEdits('moved', 'Same');
+  AssertEquals('it is that one', 3, FVle.EditingRow);
+
+  Rows('Count,Same,Same,Same');
+  TypeInFirst('Count,Same,Same,Same');
+  Click(2, 1);
+  CheckEdits('the same names', 'Same');
+  AssertEquals('the second of them', 2, FVle.EditingRow);
+
+  Rows('Count,"","",""');
+  TypeInFirst('Count,"","",""');
+  Click(2, 1);
+  CheckEdits('no names', '');
+  AssertEquals('the second of those', 2, FVle.EditingRow);
+
+  Rows('Count,"","",Menu');
+  TypeInFirst('Count,Menu,Font');
+  Click(2, 1);
+  CheckNothingIsOpen('one without a name is not one that has one');
+end;
+
+procedure TValueListMovedRowTest.TestTheTriangle;
+
+  function Open: string;
+  var
+    i: Integer;
+  begin
+    Result := '';
+    for i := 0 to FVle.RowCount - 1 do
+      if FVle.Row(i).HasChildren and FVle.Row(i).Expanded then
+        Result := Result + FVle.Row(i).Key + ' ';
+    Result := Trim(Result);
+  end;
+
+  procedure ClickTriangle(AFlat: Integer);
+  begin
+    Press(Point(6, FVle.ItemRect(AFlat).CenterPoint.Y));
+  end;
+
+begin
+  Rows('Count,Font+,Menu+');
+  ClickTriangle(1);
+  AssertEquals('setup: that is the triangle', 'Font', Open);
+  ClickTriangle(1);
+  AssertEquals('setup: both ways', '', Open);
+
+  TypeInFirst('Menu+,Font+,Count');
+  ClickTriangle(2);
+  AssertEquals('setup: written', 'Count=2;', FLog);
+  AssertEquals('the clicked row is opened', 'Menu', Open);
+
+  Rows('Count,Font+,Menu+');
+  TypeInFirst('Count,Font+,Other+');
+  ClickTriangle(2);
+  AssertEquals('no other one when it is gone', '', Open);
+
+  Rows('Count,Font+,Menu+');
+  FVle.SetExpanded(FVle.Row(2), True);
+  TypeInFirst('Count,New,Font,Menu', True);
+  ClickTriangle(2);
+  AssertEquals('one that is open is closed', '', Open);
+end;
+
+{ The second press of a double click comes at the same point, and the row has gone from there. }
+procedure TValueListMovedRowTest.TestADoubleClick;
+var
+  p: TPoint;
+begin
+  Rows('Count,Font,Menu');
+  TypeInFirst('Count,New,Font,Menu', True);
+  p := Spot(2, 1);
+  Press(p);
+  AssertEquals('setup: another row is there', 'Font', FVle.DisplayRow(2).Key);
+  Press(p, [ssDouble]);
+  CheckEdits('a value', 'Menu');
+  Press(p);   // a third one too: the LCL tells this control of double clicks only
+  CheckEdits('a click of its own', 'Font');
+  Press(p, [ssDouble]);
+  CheckEdits('and the double click that begins with it', 'Font');
+
+  { What an OnDblClick reads. }
+  Rows('Count,Font,Menu');
+  TypeInFirst('Menu,Count,Font');
+  p := Spot(2, 0);
+  Press(p);
+  Press(p, [ssDouble]);
+  AssertEquals('a name', 'Menu', Picked);
+
+  Rows('Count,Font,Menu');
+  TypeInFirst('Count,Font,Other');
+  p := Spot(2, 1);
+  Press(p);
+  Press(p, [ssDouble]);
+  CheckNothingIsOpen('a row that is gone');
+  AssertEquals('and nothing is selected', '', Picked);
+
+  { Where nothing moved it is the row under the pointer, whatever was clicked before. }
+  Rows('Count,Font,Menu');
+  Click(1, 1);
+  Click(2, 1, [ssDouble]);
+  CheckEdits('no first press to go by', 'Menu');
+end;
+
+procedure TValueListMovedRowTest.TestADoubleClickOnTheTriangleAndTheButton;
+var
+  p: TPoint;
+begin
+  Rows('Count,Font+,Menu+');
+  TypeInFirst('Count,New,Font,Menu', True);
+  p := Point(6, FVle.ItemRect(2).CenterPoint.Y);
+  Press(p);
+  AssertTrue('the first press opens it', FVle.FindRow('Menu').Expanded);
+  Press(p, [ssDouble]);
+  AssertFalse('the second closes it, as where nothing moves', FVle.FindRow('Menu').Expanded);
+  AssertFalse('and opens no other', FVle.FindRow('Font').Expanded);
+
+  Rows('Count,Font,Menu');
+  FVle.Row(1).HasDialog := True;
+  FVle.Row(2).HasDialog := True;
+  TypeInFirst('Count,New,Font,Menu', True);
+  FEdited := '';
+  p := FVle.ButtonRect(2).CenterPoint;
+  Press(p);
+  Press(p, [ssDouble]);
+  AssertEquals('its dialog, both times', 'Menu=menu;Menu=menu;', FEdited);
+
+  { The button beside the open editor. }
+  Rows('Count,Font,Menu');
+  FVle.Row(0).HasDialog := True;
+  TypeInFirst('New,Other,Count,Font,Menu', True);
+  FEdited := '';
+  p := FVle.ButtonRect(0).CenterPoint;
+  Press(p);
+  AssertEquals('setup: moved', 2, FVle.DisplayIndexOf(FVle.FindRow('Count')));
+  FVle.Row(0).HasDialog := True;
+  Press(p, [ssDouble]);
+  AssertEquals('its own', 'Count=2;Count=2;', FEdited);
+end;
+
+procedure TValueListMovedRowTest.TestSeveralSelectedRows;
+begin
+  FVle.MultiSelect := True;
+  Rows('Count,Font,Menu,Last');
+  TypeInFirst('Count,New,Font,Menu,Last', True);
+  Click(2, 0, [ssCtrl]);
+  AssertEquals('Ctrl adds the clicked one', 'Count Menu', Picked);
+  FNext := '';
+  Click(3, 0, [ssCtrl]);
+  AssertEquals('and takes it out', 'Count', Picked);
+
+  Rows('Count,Font,Menu,Last');
+  Click(0, 0);
+  FNext := '';
+  Click(2, 0, [ssShift]);
+  AssertEquals('Shift, nothing being edited', 'Count Font Menu', Picked);
+
+  Rows('Count,Font,Menu,Last');
+  TypeInFirst('Last,Menu,Font,Count');
+  Click(2, 0, [ssCtrl]);
+  AssertEquals('built again', 'Menu', Picked);
+
+  Rows('Count,Font,Menu,Last');
+  TypeInFirst('Count,New,Font,Menu,Last', True);
+  Click(2, 0);
+  AssertEquals('a plain click leaves that one', 'Menu', Picked);
+
+  FVle.ExtendedSelect := False;
+  Rows('Count,Font,Menu,Last');
+  TypeInFirst('Count,New,Font,Menu,Last', True);
+  Click(2, 0);
+  AssertEquals('the simple kind adds it', 'Count Menu', Picked);
+
+  if TakesFocus then Exit;
+  { The click took the row out of the selection. Built again, it is not put back. }
+  FVle.ExtendedSelect := True;
+  Rows('Count,Font,Menu,Last');
+  Click(0, 0);
+  Click(2, 0, [ssCtrl]);
+  FVle.BeginEdit(0);
+  FVle.InlineEditor.Text := '2';
+  FNext := 'Last,Menu,Font,Count';
+  FKeep := False;
+  Click(2, 0, [ssCtrl]);
+  AssertEquals('taken out', '', Picked);
+end;
+
+{ The same events, in the order they always came in. }
+procedure TValueListMovedRowTest.TestNothingMoves;
+begin
+  Rows('Count,Font,Menu');
+  TypeInFirst('');
+  if not TakesFocus then
+  begin
+    Click(0, 1);
+    AssertEquals('the cell that is edited: the typing goes on', '2', FVle.InlineEditor.Text);
+    AssertEquals('nothing is written', '', FLog);
+  end;
+  Click(2, 1);
+  CheckEdits('a value', 'Menu');
+  if TakesFocus then
+    AssertEquals('a value: written, selected', 'Count=2;Menu;', FLog)
+  else
+    AssertEquals('a value: selected, written', 'Menu;Count=2;', FLog);
+  FLog := '';
+  Click(2, 0);
+  CheckNothingIsOpen('the name of the same row');
+  AssertEquals('the name of the same row: nothing to tell', '', FLog);
+  Click(1, 0);
+  AssertEquals('a name: selected', 'Font;', FLog);
+
+  { What the application does to the selection while it is told stays done. }
+  FLog := '';
+  FVle.OnChange := @SelectTheFirst;
+  Click(2, 1);
+  AssertEquals('it selected another row', 'Count', FVle.SelectedRow.Key);
+  AssertEquals('and the clicked one is edited', 'Menu', FVle.EditedRow.Key);
+end;
+
 { ---- TValueListRowColorCase ---- }
 
 const
@@ -2041,6 +2699,8 @@ initialization
   RegisterTest(TValueListVclTest);
   RegisterTest(TValueListRowDialogTest);
   RegisterTest(TValueListRowDialogShownTest);
+  RegisterTest(TValueListMovedRowTest);
+  RegisterTest(TValueListMovedRowFocusTest);
   RegisterTest(TValueListRowColorTest);
   RegisterTest(TValueListRowColorShownTest);
 end.

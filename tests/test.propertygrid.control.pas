@@ -57,6 +57,7 @@ type
       ARow: TTyValueRow);
     procedure EditCount(Sender: TObject; ARow: TTyValueRow; AInstance: TPersistent;
       const APropName: string; var AHandled: Boolean);
+    procedure ChangedHidesAlpha(Sender: TObject; AInstance: TPersistent; const APropName: string);
     procedure ValueChanging(Sender: TObject; ARow: TTyValueRow; var AText: string;
       var AAllow: Boolean);
     procedure ValueChangingRebuilds(Sender: TObject; ARow: TTyValueRow; var AText: string;
@@ -98,6 +99,7 @@ type
     { #183 }
     procedure TestASetterThatRebuildsTheRowsEndsTheWrite;
     procedure TestTheStringsDialogWritesAfterARebuildWhileItWasUp;
+    procedure TestAClickThatEndsAnEditGoesToTheClickedProperty;
     procedure TestAWriteThatChangesTheStructureRebuildsTheRows;
     procedure TestAStreamedSelectionIsReadAgainOnceLoadingIsOver;
     procedure TestTheGridsOwnLinksOutliveTheSelection;
@@ -233,6 +235,13 @@ procedure TPropertyGridControlTest.HideAlpha(Sender: TObject; AInstance: TPersis
   const APropName: string; var AShow: Boolean);
 begin
   if APropName = 'Alpha' then AShow := False;
+end;
+
+procedure TPropertyGridControlTest.ChangedHidesAlpha(Sender: TObject; AInstance: TPersistent;
+  const APropName: string);
+begin
+  Inc(FChanged);
+  FGrid.HiddenProperties.Add('Alpha');   // rebuilds the rows, one less above the others
 end;
 
 function TPropertyGridControlTest.Lines(const AText: string): string;
@@ -772,6 +781,26 @@ end;
 
 { The rows are rebuilt while the strings dialog is up (a timer, say). OK still writes the list:
   into the same property of the same object, found again by its path. }
+{ #743: a property is being typed and another one is clicked. Writing the first one takes a row away
+  above the clicked one, which is made anew with the rest; it is the one that is edited then. }
+procedure TPropertyGridControlTest.TestAClickThatEndsAnEditGoesToTheClickedProperty;
+var
+  r: TRect;
+begin
+  FGrid.ClickValue(FGrid.RowAt('Ratio'));
+  AssertEquals('setup: Ratio is edited', 'Ratio', FGrid.EditedRow.Key);
+  FGrid.Editor.TypeText('2');
+  FGrid.OnPropertyChanged := @ChangedHidesAlpha;
+  r := FGrid.ItemRect(FGrid.DisplayIndexOf(FGrid.RowAt('Title')));
+  FGrid.PressAt(FGrid.ClientWidth - 24, (r.Top + r.Bottom) div 2);
+  FGrid.ReleaseAt(FGrid.ClientWidth - 24, (r.Top + r.Bottom) div 2);
+  AssertEquals('setup: written once', 1, FChanged);
+  AssertFalse('setup: a row went', FGrid.HasRow('Alpha'));
+  AssertEquals('the clicked property is edited', 'Title', FGrid.EditedRow.Key);
+  AssertEquals('with its value', FObj.Title, FGrid.InlineEditor.Text);
+  AssertEquals('and selected', 'Title', FGrid.SelectedRow.Key);
+end;
+
 procedure TPropertyGridControlTest.TestTheStringsDialogWritesAfterARebuildWhileItWasUp;
 begin
   FGrid.SelectedObject := FHolder;

@@ -390,6 +390,11 @@ type
       not items (TTyOfficeListBox's group headers) says so once. Defaults: every row, and
       ATarget itself; -1 from FocusTarget means there is nowhere to go. }
     function RowSelectable(AIndex: Integer): Boolean; virtual;
+    { #743: the row a left press at (X, Y) selects, -1 for none: the one under the pointer. Asked
+      once the press has moved the focus, and OnMouseDown has run. A descendant whose rows can
+      move by that -- TTyValueListEditor ends an edit there -- answers with the row that was
+      under the pointer when the button went down. }
+    function PressedRow(X, Y: Integer): Integer; virtual;
     function FocusTarget(ATarget: Integer): Integer; virtual;
     { The selectable row nearest ATarget in the direction the caret is travelling (from
       ItemIndex towards ATarget), turning back at the end of the list; -1 when no row is
@@ -1558,6 +1563,14 @@ begin
   Result := (AIndex >= 0) and (AIndex < FItems.Count);
 end;
 
+function TTyCustomListBox.PressedRow(X, Y: Integer): Integer;
+begin
+  { GetIndexAtXY, not a division of its own: with per-row heights there is no single row height
+    a second copy of the arithmetic could use, and there never should have been two. It is
+    RowAtY outside columns and reads X too in them. }
+  Result := GetIndexAtXY(X, Y);
+end;
+
 function TTyCustomListBox.FocusTarget(ATarget: Integer): Integer;
 begin
   Result := ATarget;
@@ -2242,10 +2255,7 @@ begin
   inherited MouseDown(Button, Shift, X, Y);
   if Button = mbLeft then
   begin
-    { RowAtY, not a division of its own: with per-row heights there is no single row height
-      a second copy of the arithmetic could use, and there never should have been two.
-      Through GetIndexAtXY, which is RowAtY outside columns and reads X too in them. }
-    Row := GetIndexAtXY(X, Y);
+    Row := PressedRow(X, Y);
     { #164: a row that is not an item (TTyOfficeListBox's group header) takes the click -- the
       event and the focus below -- but not the selection. }
     if (Row >= 0) and (Row < FItems.Count) and RowSelectable(Row) then

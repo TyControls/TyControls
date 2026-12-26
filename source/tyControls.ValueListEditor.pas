@@ -285,6 +285,13 @@ type
     property OnDropDown: TNotifyEvent read FOnDropDown write FOnDropDown;
   end;
 
+  { #743: a row by what it is, for finding it again when its place may have changed. }
+  TTyHeldRow = record
+    Id: Int64;       // its FId; 0: no row
+    Path: string;    // its RowPath
+    Place: Integer;  // the flat index it had
+  end;
+
   { A property-inspector-class two-column editor: a KEY column (labels, with expand/collapse
     triangles for nested rows) and an editable VALUE column, split by a DRAGGABLE divider. Rows
     are TTyValueRow objects (Key/DisplayKey, Value/DisplayValue, a value TYPE, per-row bold/colour/
@@ -350,6 +357,11 @@ type
       just before PaintItemContent): a heading row draws its band only at rest. }
     FPaintRow: Integer;
     FPaintRowStates: TTyStateSet;
+    { #743: rows held on to while an edit ends, the last one on top (HoldRow). }
+    FHeld: array of TTyHeldRow;
+    { The row of the last press, when it moved as that press ended an edit: the second press of
+      a double click is for it as well. Id = 0: none. }
+    FPressMoved: TTyHeldRow;
     function Dp(ALogical: Integer): Integer;
     function ContentLeftDp: Integer;
     function ContentRightDp: Integer;
@@ -413,9 +425,25 @@ type
     { That row is the one being edited. An event that is asked for a list's items can end the edit
       (#707), and begin another -- in a new row at the same place, too. }
     function IsEditingRow(AId: Int64): Boolean;
-    { #708: the row AId again, after a commit whose handlers may have moved it or built the rows
-      anew -- then it is the one at APath, which was its RowPath. nil when there is none. }
-    function FindRowAgain(AId: Int64; const APath: string): TTyValueRow;
+    { #708, #743: hold on to the row at flat index AFlat while an edit ends, whose handlers may
+      move the rows or build them anew. The result is its place in FHeld; whoever holds a row
+      lets go of it again by cutting FHeld back to that length. }
+    function HoldRow(AFlat: Integer): Integer;
+    { The held row, nil when it is gone. Of rows built anew it is the one with its path, the one
+      in its place first: rows can share a key, or have none. }
+    function HeldRow(const AHeld: TTyHeldRow): TTyValueRow;
+    { Where that is now, as a flat index: -1 also for a row that is not on display. }
+    function HeldIndex(const AHeld: TTyHeldRow): Integer;
+    { End the open edit because the click on the held row APlace begins something else, and
+      answer HeldIndex. The click has selected the row; it still is when the rows are new. }
+    function EndEditFor(APlace: Integer): Integer;
+    { Whether a click on that cell opens an editor or a list: 0 = the key, 1 = the value. }
+    function CanEditCell(AFlat, ACol: Integer): Boolean;
+    procedure ScrollToRow(AFlat: Integer);
+    { MouseDown on the held row AHeld (which may be none), off its triangle: select it, and begin
+      what the click on that cell begins. AAt: where to look for its '…'. }
+    procedure PressRow(AHeld: Integer; Button: TMouseButton; Shift: TShiftState; X, Y: Integer;
+      const AAt: TPoint);
     function ChildByKey(ARow: TTyValueRow; const AKey: string): TTyValueRow;
     function StyleFlags(ARow: TTyValueRow): string;      // 'Bold Italic' from bold/italic children
     function IsStyleComposite(ARow: TTyValueRow): Boolean;
@@ -548,6 +576,8 @@ type
     procedure PaintItemContent(P: TTyPainter; const ARowRect: TRect; AIndex: Integer;
       const AStyle: TTyStyleSet); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    { The row that was under the pointer as the button went down (#743). }
+    function PressedRow(X, Y: Integer): Integer; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -2227,6 +2257,8 @@ begin
 end;
 
 function TTyCustomValueListEditor.CommitKeyEdit(ARow: TTyValueRow; const AText: string): Boolean;
+var
+  i: Integer;
 begin
   Result := True;
   if ARow = nil then Exit;
@@ -2239,6 +2271,8 @@ begin
     Exit;
   end;
   ARow.Key := AText;
+  for i := 0 to High(FHeld) do   // by its new name from here on, and what is below it
+    if RowOfId(FHeld[i].Id) <> nil then FHeld[i].Path := RowPath(RowOfId(FHeld[i].Id));
   ApplyItemProps(ARow);   { #464 }
   if FSortRows then RebuildFlat;   // see SetKey
   if Assigned(FOnKeyChanged) then FOnKeyChanged(Self, ARow);
@@ -2445,10 +2479,61 @@ begin
   end;
 end;
 
-function TTyCustomValueListEditor.FindRowAgain(AId: Int64; const APath: string): TTyValueRow;
+function TTyCustomValueListEditor.HoldRow(AFlat: Integer): Integer;
 begin
-  Result := RowOfId(AId);
-  if Result = nil then Result := FindRow(APath);
+  Result := Length(FHeld);
+  SetLength(FHeld, Result + 1);
+  FHeld[Result] := Default(TTyHeldRow);
+  if (AFlat < 0) or (AFlat > High(FFlatRow)) then Exit;
+  FHeld[Result].Id := FFlatRow[AFlat].FId;
+  FHeld[Result].Path := RowPath(FFlatRow[AFlat]);
+  FHeld[Result].Place := AFlat;
+end;
+
+function TTyCustomValueListEditor.HeldRow(const AHeld: TTyHeldRow): TTyValueRow;
+begin
+  if AHeld.Id = 0 then Exit(nil);
+  Result := RowOfId(AHeld.Id);
+  if Result <> nil then Exit;
+  Result := DisplayRow(AHeld.Place);
+  if (Result = nil) or not SameText(RowPath(Result), AHeld.Path) then
+    Result := FindRow(AHeld.Path);
+end;
+
+function TTyCustomValueListEditor.HeldIndex(const AHeld: TTyHeldRow): Integer;
+begin
+  Result := DisplayIndexOf(HeldRow(AHeld));
+end;
+
+function TTyCustomValueListEditor.EndEditFor(APlace: Integer): Integer;
+var
+  wasSelected: Boolean;
+begin
+  wasSelected := Selected[HeldIndex(FHeld[APlace])];
+  CloseEdit(True);
+  Result := HeldIndex(FHeld[APlace]);
+  if wasSelected and (Result >= 0) and (ItemIndex < 0) then
+  begin
+    ItemIndex := Result;   // OnChange is the application's: look once more
+    Result := HeldIndex(FHeld[APlace]);
+  end;
+end;
+
+function TTyCustomValueListEditor.CanEditCell(AFlat, ACol: Integer): Boolean;
+begin
+  if FReadOnly or (AFlat < 0) or (AFlat > High(FFlatRow)) or FFlatRow[AFlat].Heading then
+    Exit(False);
+  if ACol = 0 then
+    Result := keyEdit in FKeyOptions
+  else
+    Result := not FFlatRow[AFlat].ReadOnly and (FFlatRow[AFlat].EditorKind <> vekReadOnly);
+end;
+
+procedure TTyCustomValueListEditor.ScrollToRow(AFlat: Integer);
+begin
+  if AFlat < 0 then Exit;
+  if AFlat < TopIndex then TopIndex := AFlat
+  else if AFlat >= TopIndex + VisibleRows then TopIndex := AFlat - VisibleRows + 1;
 end;
 
 function TTyCustomValueListEditor.IsEditingRow(AId: Int64): Boolean;
@@ -2914,7 +2999,7 @@ begin
 end;
 
 procedure TTyCustomValueListEditor.InvokeRowDialog(AFlat: Integer);
-var r: TTyValueRow; id: Int64; path: string;
+var r: TTyValueRow; held: Integer;
 begin
   if (AFlat < 0) or (AFlat > High(FFlatRow)) then Exit;
   r := FFlatRow[AFlat];
@@ -2926,10 +3011,13 @@ begin
   try
     if FEditFlat = AFlat then
     begin
-      id := r.FId;
-      path := RowPath(r);
-      CloseEdit(True);
-      r := FindRowAgain(id, path);
+      held := HoldRow(AFlat);
+      try
+        CloseEdit(True);
+        r := HeldRow(FHeld[held]);
+      finally
+        SetLength(FHeld, held);
+      end;
       if (r <> nil) and (FReadOnly or r.ReadOnly) then r := nil;
     end;
     if r <> nil then
@@ -3563,62 +3651,96 @@ end;
 
 { ---- mouse / keyboard ---- }
 
-procedure TTyCustomValueListEditor.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var flat: Integer; onDialog: Boolean; id: Int64; path: string;
+function TTyCustomValueListEditor.PressedRow(X, Y: Integer): Integer;
 begin
+  if FHeld = nil then Result := inherited PressedRow(X, Y)
+  else Result := HeldIndex(FHeld[High(FHeld)]);   // MouseDown's, see there
+end;
+
+procedure TTyCustomValueListEditor.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  flat, held: Integer;
+  again, open: Boolean;
+  at: TPoint;
+begin
+  { #743: the first press of a double click has moved its row away from under the pointer. The
+    second one is for that row as well, not for the one that is there now. }
+  again := (Button = mbLeft) and (ssDouble in Shift) and (FPressMoved.Id <> 0);
+  if not again then FPressMoved.Id := 0;
   if (Button = mbLeft) and SplitHit(X, Y) then
   begin
     FDraggingSplit := True;
     Exit;   // start dragging the divider (don't select / edit)
   end;
-  flat := FlatAtY(Y);
-  if (Button = mbLeft) and TriangleHit(flat, X) then
+  at := Point(X, Y);
+  if again then
   begin
-    SetExpanded(FFlatRow[flat], not FFlatRow[flat].Expanded);
-    Exit;
+    flat := HeldIndex(FPressMoved);
+    if flat >= 0 then at.Y := CellRect(flat, 1).Top;
+  end
+  else
+    flat := FlatAtY(Y);
+  { #743: the press can end an edit in another row -- the focus leaves its editor -- and what that
+    writes can move the rows, or build them again. Everything below is for the row that was under
+    the pointer as the button went down, wherever it is by then, and for none when it is gone. }
+  held := HoldRow(flat);
+  try
+    if (Button = mbLeft) and TriangleHit(flat, X) then
+    begin
+      open := not FFlatRow[flat].Expanded;
+      if FEditFlat >= 0 then CloseEdit(True);
+      SetExpanded(DisplayRow(HeldIndex(FHeld[held])), open);
+    end
+    { #708: the '…' beside the open editor belongs to that edit, as the one drawn in a dialog
+      row's editor does: the dialog writes what was typed and ends the edit. (In PressRow the
+      focus would leave the editor first, and end the edit on its own.) }
+    else if (Button = mbLeft) and (flat >= 0) and (flat = FEditFlat)
+      and PtInRect(DialogButtonRect(flat), at) and ButtonBesideEditor(FFlatRow[flat]) then
+      InvokeRowDialog(flat)
+    else
+      PressRow(held, Button, Shift, X, Y, at);
+    if (Button = mbLeft) and (HeldIndex(FHeld[held]) <> flat) then FPressMoved := FHeld[held];
+  finally
+    SetLength(FHeld, held);
   end;
+end;
+
+procedure TTyCustomValueListEditor.PressRow(AHeld: Integer; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer; const AAt: TPoint);
+var
+  flat, now, col: Integer;
+  onDialog, begins: Boolean;
+begin
+  flat := HeldIndex(FHeld[AHeld]);
   { Asked before the row is selected: that scrolls a row that is half out of view, and the '…'
     away from under the pointer (#708). }
-  onDialog := (Button = mbLeft) and PtInRect(DialogButtonRect(flat), Point(X, Y));
-  { #708: the '…' beside the open editor belongs to that edit, as the one drawn in a dialog
-    row's editor does: the dialog writes what was typed and ends the edit. (Below, the focus
-    would leave the editor first, and end the edit on its own.) }
-  if onDialog and (flat = FEditFlat) and ButtonBesideEditor(FFlatRow[flat]) then
-  begin
-    InvokeRowDialog(flat);
-    Exit;
-  end;
+  onDialog := (Button = mbLeft) and PtInRect(DialogButtonRect(flat), AAt);
+  col := Ord(X >= SplitXDp);
+  inherited MouseDown(Button, Shift, X, Y);   // focus + row selection
+  now := HeldIndex(FHeld[AHeld]);
+  if (Button <> mbLeft) or FReadOnly or (now < 0) then Exit;
+  { #183: the '…' painted at the end of a font or dialog row runs the dialog at once. It took
+    a second click: the first only opened the inline text, with a '…' of its own. }
   if onDialog then
   begin
-    id := FFlatRow[flat].FId;
-    path := RowPath(FFlatRow[flat]);
-  end;
-  inherited MouseDown(Button, Shift, X, Y);   // focus + row selection
-  if (Button = mbLeft) and not FReadOnly and (flat >= 0) then
-  begin
-    { #183: the '…' painted at the end of a font or dialog row runs the dialog at once. It took
-      a second click: the first only opened the inline text, with a '…' of its own. }
-    if onDialog then
+    if FEditFlat >= 0 then CloseEdit(True);
+    now := HeldIndex(FHeld[AHeld]);
+    if (now >= 0) and (now <> ItemIndex) and not MultiSelect then
     begin
-      if FEditFlat >= 0 then CloseEdit(True);
-      { The click has ended the edit in another row, if one was open, and that can move the rows
-        or build them again: the dialog is the clicked row's, not that of the row now in its
-        place -- which the click has selected, if the edit ended because the focus left it.
-        Nothing when the row is gone. }
-      flat := DisplayIndexOf(FindRowAgain(id, path));
-      if (flat >= 0) and (flat <> ItemIndex) and not MultiSelect then
-      begin
-        ItemIndex := flat;   // OnChange is the application's: look once more
-        flat := DisplayIndexOf(FindRowAgain(id, path));
-      end;
-      InvokeRowDialog(flat);
-    end
-    else if X >= SplitXDp then BeginEdit(flat)
-    { keyEdit turns the key cell into the second editable column. Off, a click left of the
-      divider keeps doing what it always did: commit whatever was open and select the row. }
-    else if keyEdit in FKeyOptions then BeginKeyEdit(flat)
-    else if FEditFlat >= 0 then CloseEdit(True);
+      ItemIndex := now;   // OnChange is the application's: look once more
+      now := HeldIndex(FHeld[AHeld]);
+    end;
+    InvokeRowDialog(now);
+    Exit;
   end;
+  begins := CanEditCell(now, col) and not ((now = FEditFlat) and (col = FEditCol));
+  { keyEdit turns the key cell into the second editable column. Off, a click left of the
+    divider keeps doing what it always did: commit whatever was open and select the row. }
+  if (FEditFlat >= 0) and (begins or ((col = 0) and not (keyEdit in FKeyOptions))) then
+    now := EndEditFor(AHeld);
+  if now <> flat then ScrollToRow(now);   // moved, maybe out of view
+  if not begins then Exit;
+  if col = 0 then BeginKeyEdit(now) else BeginEdit(now);
 end;
 
 procedure TTyCustomValueListEditor.MouseMove(Shift: TShiftState; X, Y: Integer);
