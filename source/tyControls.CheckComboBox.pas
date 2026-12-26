@@ -33,6 +33,9 @@ type
   protected
     procedure PaintItemContent(P: TTyPainter; const ARowRect: TRect; AIndex: Integer;
       const AStyle: TTyStyleSet); override;
+    { #751: a row the combo has turned off (ItemEnabled) is drawn as TTyCheckListBox draws one:
+      the row's own :disabled look, and none under the pointer. }
+    function ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet; override;
     { The owner-draw dispatch TTyComboPopupList carries for every OTHER list in this family.
       Copied rather than inherited because this one descends from TTyCheckListBox, and a
       class cannot have two ancestors -- the reason the protocol is free functions instead
@@ -273,7 +276,6 @@ var
   rowEnabled: Boolean;
   pad: Integer;
   boxR, textR: TRect;
-  ink: TTyColor;
 begin
   { Owner-draw first: this override replaces the whole row, so leaving it to an inherited
     call would be too late. True only when the combo has an owner-draw Style AND a handler;
@@ -299,15 +301,19 @@ begin
   { The box of a TTyCheckBox in this row's state, as TTyCheckListBox paints it. }
   TyPaintCheckBoxPart(P, ActiveController, boxR, combo.RowState(AIndex), rowEnabled);
 
-  { Row text: a disabled row takes the list's own :disabled ink so it reads as
-    unavailable without the caller having to grey the string itself. }
-  ink := AStyle.TextColor;
-  if not rowEnabled then
-    ink := ActiveController.Model.ResolveStyle(GetStyleTypeKey, '', [tysDisabled]).TextColor;
   textR := Rect(boxR.Right + pad, ARowRect.Top,
     ARowRect.Right - P.Scale(AStyle.Padding.Right), ARowRect.Bottom);
   P.DrawText(textR, Items[AIndex], AStyle.FontName, ResolveFontSize(AStyle),
-    AStyle.FontWeight, ink, taLeftJustify, tlCenter, True);
+    AStyle.FontWeight, AStyle.TextColor, taLeftJustify, tlCenter, True);
+end;
+
+function TTyCheckComboPopupList.ItemStatesFor(AIndex: Integer;
+  ABaseStates: TTyStateSet): TTyStateSet;
+begin
+  Result := inherited ItemStatesFor(AIndex, ABaseStates);
+  if (Owner is TTyCustomCheckComboBox)
+     and not TTyCustomCheckComboBox(Owner).RowEnabled(AIndex) then
+    Result := Result - [tysNormal, tysHover] + [tysDisabled];
 end;
 
 function TTyCheckComboPopupList.CheckBoxSize: Integer;

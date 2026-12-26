@@ -23,9 +23,12 @@ type
     procedure TestCheckAllBatchesOnlyChangedRows;
     procedure TestItemsUpdateKeepsPopupFlagsAndHighlight;
     procedure TestCheckAllReleasesBatchesWhenAHandlerClosesAndRaises;
+    { #751 }
+    procedure TestADisabledRowLooksAsInACheckList;
   end;
 implementation
-uses Forms, tyControls.CheckListBox;
+uses Types, Graphics, Forms, BGRABitmap, BGRABitmapTypes, tyControls.CheckListBox,
+  tyControls.Controller, tyControls.BuiltinThemes;
 
 type
   TCountedCheckCombo = class(TTyCheckComboBox)
@@ -275,6 +278,106 @@ begin
     c.Style := csDropDown;   // must be refused
     AssertTrue('stays csDropDownList', c.Style = csDropDownList);
   finally c.Free; end;
+end;
+
+type
+  TDropList = class(TTyCheckComboPopupList);
+  TPlainList = class(TTyCheckListBox);
+
+{ The rows of a list whose row AHover is under the pointer and row ASelected selected (-1: none). }
+function RowsPicture(AList: TTyCustomCheckListBox; ASelected, AHover: Integer): TBGRABitmap;
+var
+  bmp: TBitmap;
+begin
+  AList.ItemIndex := ASelected;
+  TPlainList(AList).MouseMove([], 100, AHover * AList.ItemHeight + 8);
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(AList.Width, AList.Height);
+    TPlainList(AList).RenderTo(bmp.Canvas, Rect(0, 0, bmp.Width, bmp.Height), 96);
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ #751. The same rows in a check list and in the list a check combo drops down: one picture, the
+  second and the third row being off. Alone, under the pointer, and selected -- in a drop-down by
+  the keyboard or a click; the pointer only hovers. The combo drew the text of such a row as dark
+  as the others. }
+procedure TCheckComboBoxTest.TestADisabledRowLooksAsInACheckList;
+var
+  ctl: TTyStyleController;
+  combo: TTyCheckComboBox;
+  drop: TDropList;
+  plain: TTyCheckListBox;
+  theme, mode, where, item: string;
+  a, b, allOn: TBGRABitmap;
+  selected, hover, i, x, y, differ: Integer;
+begin
+  TyRegisterBuiltinThemes;
+  ctl := TTyStyleController.Create(nil);
+  combo := TTyCheckComboBox.Create(nil);
+  plain := TTyCheckListBox.Create(nil);
+  try
+    combo.Controller := ctl;
+    drop := TDropList.Create(combo);          // what the combo drops down
+    drop.Controller := ctl;
+    drop.Font.PixelsPerInch := 96;
+    drop.SetBounds(0, 0, 200, 90);
+    plain.Controller := ctl;
+    plain.Font.PixelsPerInch := 96;
+    plain.SetBounds(0, 0, 200, 90);
+    for item in TStringArray.Create('Apple', 'Banana', 'Cherry') do
+    begin
+      combo.Items.Add(item);
+      drop.Items.Add(item);
+      plain.Items.Add(item);
+    end;
+    combo.Checked[2] := True;
+    plain.Checked[2] := True;
+    for theme in TStringArray.Create('default', 'adwaita', 'classic', 'win10') do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        ctl.ThemeName := theme;
+        ctl.Mode := mode;
+        for selected := -1 to 2 do
+          for hover := 0 to 2 do
+          begin
+            where := Format('%s %s, selected %d, hovered %d', [theme, mode, selected, hover]);
+            for i := 1 to 2 do
+            begin
+              combo.ItemEnabled[i] := True;
+              plain.ItemEnabled[i] := True;
+            end;
+            allOn := RowsPicture(plain, selected, hover);
+            for i := 1 to 2 do
+            begin
+              combo.ItemEnabled[i] := False;
+              plain.ItemEnabled[i] := False;
+            end;
+            a := RowsPicture(plain, selected, hover);
+            b := RowsPicture(drop, selected, hover);
+            try
+              AssertFalse(where + ': setup: the rows that are off can be told', a.Equals(allOn));
+              differ := 0;
+              for y := 0 to a.Height - 1 do
+                for x := 0 to a.Width - 1 do
+                  if a.GetPixel(x, y) <> b.GetPixel(x, y) then Inc(differ);
+              AssertEquals(where + ': pixels that differ from the check list', 0, differ);
+            finally
+              allOn.Free;
+              a.Free;
+              b.Free;
+            end;
+          end;
+      end;
+  finally
+    plain.Free;
+    combo.Free;
+    ctl.Free;
+  end;
 end;
 
 initialization

@@ -29,7 +29,7 @@ uses tyControls.CheckComboBox;
 |------|------|
 | `Checked[AIndex]: Boolean` | 第 i 项是否勾选(读/写;写会同步已打开的弹层)。等价于 `State[i] = cbChecked`——**`cbGrayed` 读作"未勾选"**,不进汇总也不计入 `CheckedCount`。 |
 | `State[AIndex]: TCheckBoxState` | **（API parity 新增）** 完整三态:`cbUnchecked` / `cbChecked` / `cbGrayed`。写入会触发 `OnItemChange`。`cbGrayed` 就是"部分选中 / 继承"那一行。 |
-| `ItemEnabled[AIndex]: Boolean` | **（API parity 新增）** 每行的启用标志(默认 `True`)。禁用的行**照常显示**(画成 `:disabled` 的样子)、**代码照常可写**,但用户在弹层里的点击 / 空格会被**拒绝**——就是"本许可证不可用,置灰但别删掉"那个模式。 |
+| `ItemEnabled[AIndex]: Boolean` | **（API parity 新增）** 每行的启用标志(默认 `True`)。禁用的行**照常显示**(画成 `:disabled` 的样子,与 `TTyCheckListBox` 相同:文字用 `TyListItem:disabled`,勾选框用 `TyCheckBox:disabled`)、**代码照常可写**,但用户在弹层里的点击 / 空格会被**拒绝**——就是"本许可证不可用,置灰但别删掉"那个模式。 |
 | `AllowGrayed: Boolean`(published,默认 `False`) | **（API parity 新增）** 让用户的切换能经过 `cbGrayed`。 |
 | `Objects[AIndex]: TObject` | **应用自己的每行数据**(读/写)。对应 LCL `TCustomCheckCombo.Objects[]`,存在状态对象的 `Data` 字段里,与勾选状态互不影响。用 `Items.AddObject(s, Data)` 挂上去的对象会在首次用到时被自动接管进 `Data`,所以两种顺序都行。 |
 | `CheckedCount: Integer` | 已勾选项数(`cbChecked` 才算)。 |
