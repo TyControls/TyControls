@@ -312,6 +312,12 @@ type
     FDpiAdjusting: Boolean;
     FSizeFloor: TTySizeFloor;   // set through SetSizeFloor (#704)
     procedure RefitToStyle;
+    { #736. Asked by RefitToStyle, once per theme change: whether the style can make AutoSize give
+      another answer now. True here -- that takes measuring to know. A control that remembers what
+      its size was made of answers False to one of the colours alone: light and dark, another
+      accent. On this side only: no windowed control asks for it yet, and its RefitToStyle
+      measures after every theme change. }
+    function StyleMovesFit: Boolean; virtual;
     { Swallows the one silent write TyBornAtDesignPPI makes (#207); every other change goes on. }
     procedure FontChanged(Sender: TObject); override;
     function _AddRef: Integer; {$IFDEF WINDOWS}stdcall{$ELSE}cdecl{$ENDIF};
@@ -2452,11 +2458,17 @@ begin
   FRefittingStyle := True;
   try
     FFitThemeVer := ver;
+    if not StyleMovesFit then Exit;
     InvalidatePreferredSize;
     AdjustSize;
   finally
     FRefittingStyle := False;
   end;
+end;
+
+function TTyGraphicControl.StyleMovesFit: Boolean;
+begin
+  Result := True;
 end;
 
 function TTyGraphicControl.CurrentStyle: TTyStyleSet;

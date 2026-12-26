@@ -315,6 +315,9 @@ type
     FOvrModel: TTyStyleModel;   // compared, never used: two models can have the same version
     FOvrVer: Cardinal;
     FOvrValid: Boolean;
+    { #736: HeightKey as the height was last measured, and as of the height AutoSize last gave the
+      banner -- LCL may give it one that was measured under the theme before. }
+    FMeasuredKey, FFitKey: string;
     procedure SetAlertType(AValue: TTyAlertType);
     procedure SetMessage(const AValue: TCaption);
     procedure SetDescription(const AValue: TCaption);
@@ -366,9 +369,9 @@ type
     function PtOnClose(X, Y: Integer): Boolean;
     { AutoSize re-fit + repaint, for every change that can move the measured height. }
     procedure Refit;
-    { A theme switch reaches the banner as a bare repaint. One whose lines depend on the
-      theme's font must be measured again then (FFitsToStyle, #114). }
-    procedure FlowChanged;
+    { #736: all of the style that the height of a banner that does not flow is made of, as text --
+      what CalculatePreferredSize reads for one, and nothing is measured for it. }
+    function HeightKey: string;
     { The collection changed: an action was added, removed, moved or edited. }
     procedure ActionsChanged;
     function HasVisibleActions: Boolean;
@@ -444,6 +447,10 @@ type
       width changes. Only then, so that the pass which sets the height ends it (TTyLabel's
       WordWrap does the same). }
     procedure DoSetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
+    { #736: a theme switch reaches the banner as a bare repaint, and AutoSize fits it again then
+      (FFitsToStyle), unless only the colours are others. }
+    procedure DoAutoSize; override;
+    function StyleMovesFit: Boolean; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -1104,6 +1111,7 @@ begin
   FHoverActionID := -1;
   FPressedActionID := -1;
   FActions := TTyAlertActions.Create(Self, TTyAlertAction);
+  FFitsToStyle := True;   // AutoSize follows the theme (#114, #736)
   // A drop size for the designer: wide enough to read as a banner, one line tall.
   Width := 320;
   Height := 40;
@@ -1245,24 +1253,18 @@ begin
   FActions.Assign(AValue);
 end;
 
-procedure TTyCustomAlert.FlowChanged;
-begin
-  FFitsToStyle := FWordWrap or (FActionsPosition <> aapBeside);
-  Refit;
-end;
-
 procedure TTyCustomAlert.SetWordWrap(AValue: Boolean);
 begin
   if FWordWrap = AValue then Exit;
   FWordWrap := AValue;
-  FlowChanged;
+  Refit;
 end;
 
 procedure TTyCustomAlert.SetActionsPosition(AValue: TTyAlertActionsPosition);
 begin
   if FActionsPosition = AValue then Exit;
   FActionsPosition := AValue;
-  FlowChanged;
+  Refit;
 end;
 
 procedure TTyCustomAlert.ActionsChanged;
@@ -1562,6 +1564,7 @@ begin
     end;
     Exit;
   end;
+  FMeasuredKey := HeightKey;
   lineH := LineHeightAtPPI(ppi, S);
   // The action row as LayoutWith measures it; no visible action, no row.
   actionH := RowHeightAtPPI(ppi, S);
@@ -1575,6 +1578,39 @@ begin
     MulDiv(ActiveController.Metric(TyAlertIconSizeVar, TyAlertIconSize), ppi, 96),
     MulDiv(ActiveController.Metric(TyAlertCloseSizeVar, TyAlertCloseSize), ppi, 96),
     actionH);
+end;
+
+function TTyCustomAlert.HeightKey: string;
+
+  procedure Add(const AStyle: TTyStyleSet);
+  begin
+    Result := Result + Format('%s,%d,%d,%d,%d;', [AStyle.FontName, ResolveFontSize(AStyle),
+      AStyle.FontWeight, AStyle.Padding.Top, AStyle.Padding.Bottom]);
+  end;
+
+var
+  S: TTyStyleSet;
+  i: Integer;
+begin
+  S := AlertStyle;
+  Result := Format('%d,%d,%d;', [ActiveController.Metric(TyAlertTextGapVar, TyAlertTextGap),
+    ActiveController.Metric(TyAlertIconSizeVar, TyAlertIconSize),
+    ActiveController.Metric(TyAlertCloseSizeVar, TyAlertCloseSize)]);
+  Add(S);
+  for i := 0 to FActions.Count - 1 do
+    if FActions[i].Visible then Add(ActionStyle(FActions[i], S, [tysNormal]));
+end;
+
+procedure TTyCustomAlert.DoAutoSize;
+begin
+  inherited DoAutoSize;
+  FFitKey := FMeasuredKey;
+end;
+
+function TTyCustomAlert.StyleMovesFit: Boolean;
+begin
+  // The lines of one that flows depend on the widths of its texts as well.
+  Result := Flows or (HeightKey <> FFitKey);
 end;
 
 { --- the action row ----------------------------------------------------------- }
