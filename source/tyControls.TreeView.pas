@@ -1067,6 +1067,10 @@ type
       the slot walk, the paint and the hit test all ask, so a node has a state slot exactly
       where it shows a state image. }
     function  ShownStateIndex(Node: PTyTreeNode): Integer;
+    { #746. Whether Node's row has an expander, to draw and to hit: the buttons are shown, it
+      has children, and its level has a slot for one -- the top level has none without
+      ShowRoot. }
+    function  HasExpander(Node: PTyTreeNode): Boolean;
     { #99. The main column's leading inset, logical px (--treeview-margin, per control):
       the slots take it, and so do the tree lines, the one x not drawn from the slots. }
     function  MainColumnMargin: Integer;
@@ -3991,6 +3995,12 @@ begin
   ghosted := False;
   DoGetImageIndex(Node, ikState, col, ghosted, Result);
   if (Result < 0) or (Result >= TyImageCount(FStateImages)) then Result := -1;
+end;
+
+function TTyCustomTreeView.HasExpander(Node: PTyTreeNode): Boolean;
+begin
+  Result := FShowButtons and (nsHasChildren in Node^.States)
+    and (FShowRoot or (Node^.Parent <> FRoot));
 end;
 
 procedure TTyCustomTreeView.SetShowButtons(AValue: Boolean);
@@ -7364,8 +7374,9 @@ var
     ancestor's vertical only while a sibling of it is shown below, and the node's own elbow
     through the centre of its expander slot -- the junction a boxed +/- sits on, where the
     elbow stops at the box's edges. #726: a root has its elbow too, except without ShowRoot,
-    which leaves it no slot. The strokes are tyControls.TreeLines' (#280); the geometry
-    -- which ancestors, where their slots are, how it mirrors -- is the tree's. }
+    which leaves it no slot -- nor one for its line through the rows below it (#746). The
+    strokes are tyControls.TreeLines' (#280); the geometry -- which ancestors, where their
+    slots are, how it mirrors -- is the tree's. }
   procedure PaintTreeLines(ABase, ARight: Integer);
   var
     a: PTyTreeNode;
@@ -7377,6 +7388,7 @@ var
     while (a <> nil) and (a <> FRoot) and (a <> PTyTreeNode(Self)) do
     begin
       Dec(aLevel);
+      if (aLevel = 0) and not FShowRoot then Break;
       x := TreeLineX(ABase, ARight,
              ABase + P.Scale(MainColumnMargin + (aLevel + Ord(FShowRoot)) * FIndent)
                    - (slots.ButtonSlotW shr 1));
@@ -8248,9 +8260,9 @@ begin
             PaintTreeLines(mainColBase, colCellRight);
 
             { Expand button (anchored at mainColBase) }
-            if FShowButtons and (nsHasChildren in node^.States) and plusMinus then
+            if HasExpander(node) and plusMinus then
               PaintExpanderBox(mainColBase, colCellRight, ChromeStyle.TextColor)
-            else if FShowButtons and (nsHasChildren in node^.States) then
+            else if HasExpander(node) then
             begin
               gSz := slots.ButtonSlotW;
               if rowH < gSz then gSz := rowH;
@@ -8514,9 +8526,9 @@ begin
         PaintTreeLines(contentLeft, CR.Right);
 
         { ── Expand button ────────────────────────────────────────────────── }
-        if FShowButtons and (nsHasChildren in node^.States) and plusMinus then
+        if HasExpander(node) and plusMinus then
           PaintExpanderBox(contentLeft, CR.Right, ChromeStyle.TextColor)
-        else if FShowButtons and (nsHasChildren in node^.States) then
+        else if HasExpander(node) then
         begin
           { The button occupies the slot just before indentPx. Use a CENTRED
             SQUARE filling the slot (side = min(slot, rowH)) so the chevron is
@@ -9075,9 +9087,9 @@ begin
   else if (absX >= slots.ButtonSlotX) and
           (absX < slots.ButtonSlotX + slots.ButtonSlotW) then
   begin
-    { In the button slot — classify as hpButton only if the node has children
-      AND buttons are shown.  Otherwise treat as hpIndent. }
-    if FShowButtons and (nsHasChildren in node^.States) then
+    { In the button slot — classify as hpButton only if the node's expander is drawn
+      there.  Otherwise treat as hpIndent. }
+    if HasExpander(node) then
       APart := hpButton
     else
       APart := hpIndent;
@@ -11187,7 +11199,7 @@ begin
   ARect  := Rect(0, 0, 0, 0);
   Result := False;
   if Node = nil then Exit;
-  if not (FShowButtons and (nsHasChildren in Node^.States)) then Exit;
+  if not HasExpander(Node) then Exit;
   col := NoColumn;
   if (FHeader <> nil) and (FHeader.Columns.Count > 0) then col := FHeader.MainColumn;
   if not GetCellRect(Node, col, cell) then Exit;
