@@ -24,7 +24,7 @@ uses
   tyControls.Panel, tyControls.Columns, tyControls.Edit, tyControls.ScrollBar,
   tyControls.ComboBox, tyControls.DateTimePicker, tyControls.SpinEdit,
   tyControls.TrackBar, tyControls.Memo, tyControls.MaskEdit, tyControls.CalcEdit,
-  tyControls.Grid;
+  tyControls.Grid.Layout, tyControls.Grid;
 
 type
   TProbeColumn = class(TTyGridColumn);
@@ -243,6 +243,12 @@ type
     function  BodyWidth: Integer;
     function  BodyHeight: Integer;
     function  FrozenH: Integer;
+    { the first row and column that show whole, from the end }
+    function  LastWholeRow: Integer;
+    function  LastWholeCol: Integer;
+    function  IsWhole(ACol, ARow: Integer): Boolean;
+    { what is free between the cell and the end of the body, px }
+    procedure SpaceAfter(ACol, ARow: Integer; out AAcross, ADown: Integer);
   end;
 
   { A grid that changes its font while it is made: before it has its bars, or its header. }
@@ -286,6 +292,12 @@ type
     procedure TestTopLeftChangedOnlyWhenItDid;
     procedure TestTheEventWaitsAndTheGridMayGo;
     procedure TestTheEditorStaysOnItsCell;
+    procedure TestTheEditedCellStaysInViewWhereLessFits;
+    procedure TestEveryRowThatWasInViewIsWhole;
+    procedure TestTheEditedCellMovesNothingInAGridThatGrows;
+    procedure TestTheEditedCellAtTheEdgeCountsAsWhole;
+    procedure TestAnEditedCellThatWasNotInViewIsLeft;
+    procedure TestAColumnMovedInBetweenIsNotFollowed;
     procedure TestAScrollInBetweenCounts;
     procedure TestAPaintedClampCounts;
     procedure TestContentThatChangedInBetweenCounts;
@@ -2317,6 +2329,33 @@ begin Result := ViewportH - FrozenHeightPx; end;
 function TScaleGrid.FrozenH: Integer;
 begin Result := FrozenHeightPx; end;
 
+function TScaleGrid.IsWhole(ACol, ARow: Integer): Boolean;
+begin
+  Result := not IsRectEmpty(CellRect(ACol, ARow))
+    and EqualRect(CellRect(ACol, ARow), CellVisibleRect(ACol, ARow));
+end;
+
+function TScaleGrid.LastWholeRow: Integer;
+begin
+  Result := TopRow + 1;
+  while IsWhole(LeftCol + 1, Result + 1) do Inc(Result);
+end;
+
+function TScaleGrid.LastWholeCol: Integer;
+begin
+  Result := LeftCol + 1;
+  while IsWhole(Result + 1, TopRow + 1) do Inc(Result);
+end;
+
+procedure TScaleGrid.SpaceAfter(ACol, ARow: Integer; out AAcross, ADown: Integer);
+var
+  body: TRect;
+begin
+  body := TyGridPaneRect(GridMetrics, gpBody);
+  ADown := body.Bottom - CellRect(ACol, ARow).Bottom;
+  AAcross := ToReadingRect(body).Right - ToReadingRect(CellRect(ACol, ARow)).Right;
+end;
+
 function TRestlessGrid.ColumnClass: TTyGridColumnClass;
 begin
   Font.PixelsPerInch := 144;
@@ -2773,6 +2812,261 @@ begin
     AssertTrue('still editing', FGrid.Editing);
     AssertEquals('what was typed', 'typed', FGrid.Editor.Text);
   end;
+end;
+
+{ A window that keeps its size -- a maximized one -- on a denser screen: fewer rows and columns
+  fit, and the first ones stay where they are only as far as the cell being edited can stay in
+  view with them. Just so far, both ways, and told once. Breaks when the editor is left outside,
+  or the grid goes further than it has to. }
+procedure TGridScrollScaleTest.TestTheEditedCellStaysInViewWhereLessFits;
+var
+  h: TScaleHeights;
+  v, col, row, x, y, across, down, i: Integer;
+  msg: string;
+begin
+  for h := Low(TScaleHeights) to High(TScaleHeights) do
+    for v := 0 to 7 do
+    begin
+      Build(h, v and 1 <> 0, v and 2 <> 0);
+      FGrid.Width := 900;             { room for the widest column beside the frozen ones }
+      { from the start too, where nothing is scrolled yet }
+      if v and 4 = 0 then FGrid.ScrollTo(1003, 6011);
+      x := FGrid.OffsetX;
+      y := FGrid.OffsetY;
+      col := FGrid.LastWholeCol;
+      row := FGrid.LastWholeRow;
+      msg := Format('heights %d, case %d', [Ord(h), v]);
+      AssertTrue(msg + ': setup: editing', FGrid.BeginEdit(col, row));
+      AssertTrue(msg + ': setup: no scroll for it', (x = FGrid.OffsetX) and (y = FGrid.OffsetY));
+      FGrid.Editor.Text := 'typed';
+      FMoves := 0;
+      FGrid.OnTopLeftChanged := @CountMove;
+      for i := 0 to 1 do
+      begin
+        FGrid.Font.PixelsPerInch := 120;
+        FGrid.Font.PixelsPerInch := 144;
+        AssertTrue(msg + ': all of the cell is in view', FGrid.IsWhole(col, row));
+        AssertTrue(msg + ': the editor is on it', EqualRect(FGrid.InplaceEditor.BoundsRect,
+          FGrid.CellVisibleRect(col, row)));
+        AssertTrue(msg + ': still editing', FGrid.Editing and (FGrid.Editor.Text = 'typed'));
+        FGrid.SpaceAfter(col, row, across, down);
+        AssertEquals(msg + ': no further down than that', 0, down);
+        AssertEquals(msg + ': nor across', 0, across);
+        CheckBars(msg);
+        { nobody has seen it: back at the old scale it is where it was }
+        if i = 0 then
+        begin
+          FGrid.Font.PixelsPerInch := 96;
+          AssertEquals(msg + ': back, down', y, FGrid.OffsetY);
+          AssertEquals(msg + ': back, across', x, FGrid.OffsetX);
+        end;
+      end;
+      AssertEquals(msg + ': nothing told yet', 0, FMoves);
+      Application.ProcessMessages;
+      AssertEquals(msg + ': told once', 1, FMoves);
+      { without the edit the first row and column have the say }
+      FGrid.EndEdit(False);
+      FGrid.PaintNow;
+      col := FGrid.LeftCol;
+      row := FGrid.TopRow;
+      FGrid.Font.PixelsPerInch := 192;
+      AssertEquals(msg + ': no editor: the first row', row, FGrid.TopRow);
+      AssertEquals(msg + ': and column', col, FGrid.LeftCol);
+    end;
+end;
+
+{ Every row that was all in view is all in view, also one that the end would only cut; and the
+  first row moves for those alone that would not be. }
+procedure TGridScrollScaleTest.TestEveryRowThatWasInViewIsWhole;
+var
+  row, last, held, moved: Integer;
+begin
+  held := 0;
+  moved := 0;
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(0, 100 * 23);
+  last := FGrid.LastWholeRow;
+  for row := 100 to last do
+  begin
+    Build(shAlike, False, False);
+    FGrid.ScrollTo(0, 100 * 23);
+    AssertTrue('setup: editing', FGrid.BeginEdit(1, row));
+    FGrid.Font.PixelsPerInch := 144;
+    AssertTrue(Format('row %d', [row]), FGrid.IsWhole(1, row));
+    if (row - 100 + 1) * 35 <= FGrid.BodyHeight then
+    begin
+      Inc(held);
+      AssertEquals(Format('row %d fits: nothing moves', [row]), 100 * 35, FGrid.OffsetY);
+    end
+    else
+    begin
+      Inc(moved);
+      AssertTrue(Format('row %d does not', [row]), FGrid.OffsetY > 100 * 35);
+    end;
+  end;
+  AssertTrue('setup: some do and some do not', (held > 3) and (moved > 3));
+end;
+
+{ The same cell in a grid that is as much larger as the scale: it is in view as it is, and what
+  the scaling passes through -- the new scale in the old size, where it is not -- leaves no
+  trace. Breaks when the grid scrolls for it there and does not come back. }
+procedure TGridScrollScaleTest.TestTheEditedCellMovesNothingInAGridThatGrows;
+var
+  own, i, row, col: Integer;
+begin
+  for own := 0 to 1 do
+  begin
+    Build(shAlike, False, False);
+    { all of the last row at every scale }
+    FGrid.Height := FGrid.FrozenH + 22 * 15 + FGrid.HScrollBar.Height;
+    FGrid.DefaultRowHeight := 22;
+    if own = 1 then FGrid.Font.Size := 11;
+    FGrid.ScrollTo(976, 100 * 22);
+    row := FGrid.TopRow;
+    col := FGrid.LeftCol;
+    AssertEquals('setup', 100, row);
+    AssertTrue('setup: editing', FGrid.BeginEdit(FGrid.LastWholeCol, FGrid.LastWholeRow));
+    AssertEquals('setup: in the last row', 114, FGrid.Row);
+    FGrid.OnTopLeftChanged := @CountMove;
+    FMoves := 0;
+    for i := 0 to 1 do
+    begin
+      ScaleForm(96, 192);
+      AssertEquals('the first row', row, FGrid.TopRow);
+      AssertEquals('to the pixel', 100 * 44, FGrid.OffsetY);
+      AssertEquals('the first column', col, FGrid.LeftCol);
+      if i = 1 then FGrid.PaintNow;
+      ScaleForm(192, 96);
+      AssertEquals('back', 100 * 22, FGrid.OffsetY);
+      AssertEquals('and across', 976, FGrid.OffsetX);
+    end;
+    Application.ProcessMessages;
+    AssertEquals('nothing to tell', 0, FMoves);
+    { scrolled away, a few rows below the end. Both ways there is a state in which it shows, the
+      small rows in the large grid, but that is not where it was }
+    FGrid.TopRow := 97;
+    FGrid.PaintNow;
+    AssertTrue('setup: out of view', IsRectEmpty(FGrid.CellVisibleRect(FGrid.Col, 114)));
+    ScaleForm(96, 192);
+    AssertEquals('it is not fetched for that', 97 * 44, FGrid.OffsetY);
+    FGrid.PaintNow;
+    ScaleForm(192, 96);
+    AssertEquals('nor on the way back', 97 * 22, FGrid.OffsetY);
+  end;
+end;
+
+{ What the user had scrolled away stays away, and what only half showed need not show more. Nor
+  is the grid pulled back to the cell once somebody has scrolled, or seen it. }
+{ LCL scales what is on a control before the control, so the bars are thicker already when the grid
+  looks how much of the cell shows. It ends where they began: all of it showed. Rounded, it may
+  need a pixel or two more than the grid has grown. }
+procedure TGridScrollScaleTest.TestTheEditedCellAtTheEdgeCountsAsWhole;
+const
+  Scales: array[0..5] of Integer = (96, 144, 120, 168, 192, 96);
+var
+  rowH, i, col, row, across, down: Integer;
+begin
+  for rowH := 17 to 28 do
+  begin
+    Build(shAlike, False, False);
+    FGrid.DefaultRowHeight := rowH;
+    FGrid.Height := FGrid.FrozenH + rowH * 12 + FGrid.HScrollBar.Height;
+    FGrid.ScrollTo(976, 100 * rowH);
+    row := FGrid.LastWholeRow;
+    col := FGrid.LastWholeCol;
+    FGrid.SpaceAfter(col, row, across, down);
+    FGrid.ScrollTo(976 - across, 100 * rowH - down);
+    FGrid.SpaceAfter(col, row, across, down);
+    AssertEquals('setup: at the end, across', 0, across);
+    AssertEquals('setup: and down', 0, down);
+    AssertTrue('setup: editing', FGrid.BeginEdit(col, row));
+    AssertTrue('setup: all of it', FGrid.IsWhole(col, row));
+    for i := 1 to High(Scales) do
+    begin
+      ScaleForm(Scales[i - 1], Scales[i]);
+      AssertTrue(Format('rows of %d, from %d to %d: all of the cell is in view',
+        [rowH, Scales[i - 1], Scales[i]]), FGrid.IsWhole(col, row));
+      CheckBars(Format('rows of %d at %d', [rowH, Scales[i]]));
+    end;
+  end;
+end;
+
+procedure TGridScrollScaleTest.TestAnEditedCellThatWasNotInViewIsLeft;
+var
+  row, col, y: Integer;
+begin
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(0, 100 * 23);
+  AssertTrue('setup: editing', FGrid.BeginEdit(1, 105));
+  FGrid.ScrollTo(0, 200 * 23);
+  FGrid.Font.PixelsPerInch := 144;
+  AssertEquals('out of view: the first row stays', 200, FGrid.TopRow);
+  AssertTrue('the edit is open', FGrid.Editing);
+
+  { half of it was in view, and is }
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(0, 100 * 23);
+  AssertTrue('setup: editing', FGrid.BeginEdit(1, 100));
+  FGrid.ScrollTo(0, 100 * 23 + 10);
+  FGrid.Font.PixelsPerInch := 144;
+  AssertEquals('half in view: the first row stays', 100, FGrid.TopRow);
+  AssertEquals('as much of it', MulDiv(10, 35, 23), FGrid.OffsetY - 100 * 35);
+  { half of the last one was, and none would be }
+  FGrid.EndEdit(False);
+  FGrid.Font.PixelsPerInch := 96;
+  FGrid.ScrollTo(0, 100 * 23);
+  row := FGrid.LastWholeRow + 1;
+  AssertFalse('setup: the next one shows in part', IsRectEmpty(FGrid.CellVisibleRect(1, row)));
+  FGrid.ScrollTo(0, FGrid.OffsetY + 23);
+  AssertTrue('setup: editing it', FGrid.BeginEdit(1, row));
+  FGrid.ScrollTo(0, FGrid.OffsetY - 23);
+  AssertFalse('setup: in part again', FGrid.IsWhole(1, row));
+  FGrid.Font.PixelsPerInch := 144;
+  AssertTrue('it is in view', FGrid.IsWhole(1, row));
+
+  { scrolled since: the user''s word }
+  y := FGrid.OffsetY;
+  FGrid.ScrollTo(0, 10 * 35);
+  FGrid.Height := FGrid.Height - 1;
+  AssertEquals('it is not pulled back', 10 * 35, FGrid.OffsetY);
+  { one way alone, too }
+  FGrid.ScrollTo(0, y);
+  FGrid.Font.PixelsPerInch := 168;
+  FGrid.TopRow := 10;
+  FGrid.Height := FGrid.Height + 1;
+  AssertEquals('down', 10, FGrid.TopRow);
+  FGrid.Font.PixelsPerInch := 144;
+  FGrid.ScrollTo(0, y);
+  FGrid.Font.PixelsPerInch := 168;
+  FGrid.LeftCol := 10;
+  col := FGrid.OffsetX;
+  FGrid.Height := FGrid.Height - 1;
+  AssertEquals('across', col, FGrid.OffsetX);
+  FGrid.Font.PixelsPerInch := 144;
+  { and painted since: a smaller grid hides the cell, as it always did }
+  FGrid.ScrollTo(0, y);
+  FGrid.Font.PixelsPerInch := 168;
+  FGrid.PaintNow;
+  y := FGrid.OffsetY;
+  FGrid.Height := FGrid.Height div 2;
+  AssertEquals('nor for the size alone', y, FGrid.OffsetY);
+end;
+
+{ Not painted since the scaling, and the first column is moved to the front: the grid stays where
+  it is and does not go along. }
+procedure TGridScrollScaleTest.TestAColumnMovedInBetweenIsNotFollowed;
+var
+  x, col: Integer;
+begin
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(1003, 0);
+  FGrid.Font.PixelsPerInch := 144;
+  x := FGrid.OffsetX;
+  col := FGrid.LeftCol;
+  FGrid.Header.Columns.Items[col].Position := 0;
+  AssertEquals('setup: it is in front', 0, Integer(FGrid.Header.Columns.Items[col].Position));
+  FGrid.Height := FGrid.Height - 1;
+  AssertEquals('the grid stays', x, FGrid.OffsetX);
 end;
 
 { The place is remembered from one scale to the next only as long as nobody goes elsewhere. }

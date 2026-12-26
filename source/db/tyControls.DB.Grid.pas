@@ -481,6 +481,7 @@ type
     procedure Loaded; override;
     procedure Paint; override;
     procedure UpdateScrollBars; override;
+    function EditedCell(out ACol, ARow: Integer): Boolean; override;
     function GetCellText(ACol, ARow: Integer): string; override;
     function GetEditText(ACol, ARow: Integer): string; override;
     procedure SetEditText(ACol, ARow: Integer; const AText: string); override;
@@ -1843,7 +1844,14 @@ begin
     if FDataLink.Active then
     begin
       n := RecordCapacity;
-      if FDataLink.BufferCount <> n then FDataLink.BufferCount := n;
+      if FDataLink.BufferCount <> n then
+      begin
+        FDataLink.BufferCount := n;
+        { #756: a smaller window goes after the current record, and a larger one back from it at
+          the end of the table. The record being edited has another row then, and the edit goes
+          on there: its row may be one of those that go, and what was typed went with it. }
+        if EditorMode and EditedRecordIsCurrent(Col) then EditedRowIs(FDataLink.ActiveRecord);
+      end;
       recs := FDataLink.RecordCount;
     end;
     if RowCount <> recs then
@@ -1874,6 +1882,16 @@ begin
   finally
     FSyncingRow := False;
   end;
+end;
+
+function TTyCustomDBGrid.EditedCell(out ACol, ARow: Integer): Boolean;
+begin
+  { #756: across, as in the string grid. ARow is not the row of the editor: the record being
+    edited is in the window whatever its size (UpdateBufferCount), and this grid does not scroll
+    by pixels that way. The first row, which is in view if any is, stands for it. }
+  Result := inherited EditedCell(ACol, ARow)
+    and (ViewportH - FrozenHeightPx >= ScaleI(DefaultRowHeight));
+  ARow := 0;
 end;
 
 procedure TTyCustomDBGrid.UpdateScrollBars;

@@ -53,6 +53,8 @@ type
     function DoCommit: Boolean;
     function Cell(ACol, ARow: Integer): string;
     function EditKind(ACol, ARow: Integer): TTyGridEditorKind;
+    { where the first row begins }
+    function HeaderBottom: Integer;
     function EditorText: string;
     procedure SetEditorText(const AText: string);
     procedure PressKeyInEditor(AKey: Word);
@@ -225,6 +227,11 @@ end;
 function TDBGridProbe.DoCommit: Boolean;
 begin
   Result := CommitEditor;
+end;
+
+function TDBGridProbe.HeaderBottom: Integer;
+begin
+  Result := FrozenHeightPx;
 end;
 
 function TDBGridProbe.Cell(ACol, ARow: Integer): string;

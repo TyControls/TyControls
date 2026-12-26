@@ -63,6 +63,8 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    { #756 }
+    procedure TestTheRecordBeingEditedStaysThroughAScaling;
     { typing, writing, posting }
     procedure TestTypingEntersEditAndLeavingTheRecordPosts;
     procedure TestLeavingTheCellWritesTheField;
@@ -151,6 +153,7 @@ type
     procedure TestTheRecordTheJobMovedTo;
     procedure TestTheStepsOfTheReport;
     procedure TestABlockRead;
+    procedure TestTheEditDoesNotGoToAnotherRecord;
     procedure TestTheFirstCharacterTypedAfterTheMove;
     procedure TestANewRecordIsNotTheOneBefore;
     procedure TestAnotherRecordUnderTheSameBookmark;
@@ -175,6 +178,9 @@ implementation
 
 uses
   Graphics, tyControls.MaskEdit, test.db.edits;
+
+type
+  TPaintCrack = class(TCustomControl);
 
 { ================================================================== TDBGridEditTest ===== }
 
@@ -225,6 +231,96 @@ begin
   FGrid.Parent := FForm;
   FGrid.SetBounds(0, 0, 520, 260);
   FGrid.DataSource := FRows.Src;
+end;
+
+{ Where fewer records fit, the window goes after the record being edited and its row is another
+  one; at the end of the table a larger window goes back from it. The edit goes on there with
+  what was typed: it was dropped with the rows that go. Across, the grid scrolls as far as the
+  cell needs. Breaks when the edit stays on its row, or the column is left outside. }
+procedure TDBGridEditTest.TestTheRecordBeingEditedStaysThroughAScaling;
+var
+  way, col, rec, row: Integer;
+  first: string;
+
+  procedure PaintNow;
+  var
+    bmp: TBitmap;
+  begin
+    bmp := TBitmap.Create;
+    try
+      bmp.SetSize(FGrid.Width, FGrid.Height);
+      TPaintCrack(TCustomControl(FGrid)).PaintWindow(bmp.Canvas.Handle);
+    finally
+      bmp.Free;
+    end;
+  end;
+
+  procedure Check(const AWhen: string);
+  begin
+    PaintNow;
+    AssertTrue(AWhen + ': still editing', FGrid.Editing);
+    AssertEquals(AWhen + ': with what was typed', 'typed', FGrid.EditorText);
+    AssertEquals(AWhen + ': the record', rec, ID);
+    AssertEquals(AWhen + ': on its row', FGrid.DataLink.ActiveRecord, FGrid.Row);
+    AssertEquals(AWhen + ': and its column', col, FGrid.Col);
+    AssertEquals(AWhen + ': the only one selected', FGrid.Row, FGrid.Selection.Top);
+    AssertEquals(AWhen + ': down to it', FGrid.Row, FGrid.Selection.Bottom);
+    AssertTrue(AWhen + ': all of the cell is in view', not IsRectEmpty(FGrid.CellRect(col,
+      FGrid.Row)) and EqualRect(FGrid.CellRect(col, FGrid.Row), FGrid.CellVisibleRect(col,
+      FGrid.Row)));
+    AssertTrue(AWhen + ': the editor is on it', EqualRect(FGrid.InplaceEditor.BoundsRect,
+      FGrid.CellVisibleRect(col, FGrid.Row)));
+    AssertEquals(AWhen + ': the records are not between two rows', FGrid.HeaderBottom,
+      FGrid.CellRect(col, 0).Top);
+  end;
+
+begin
+  for way := 0 to 3 do
+  begin
+    TearDown;
+    SetUp;
+    FGrid.DefaultRowHeight := 20;
+    FGrid.SetBounds(0, 0, 500, 300);
+    FGrid.Columns[ColOf('ID')].Width := 200;
+    FGrid.Columns[ColOf('Name')].Width := 200;
+    col := ColOf('Name');
+    { the last row of the window: at the end of the table, or in the middle of it }
+    if Odd(way) then DS.Last else DS.MoveBy(FGrid.RowCount - 1);
+    rec := ID;
+    FGrid.Col := col;
+    AssertTrue('setup: editing', FGrid.BeginEdit);
+    FGrid.SetEditorText('typed');
+    row := FGrid.Row;
+    first := FGrid.Cell(ColOf('ID'), 0);
+    Check('at first');
+    AssertEquals('setup: on the last row', FGrid.RowCount - 1, row);
+    if way < 2 then FGrid.Font.PixelsPerInch := 144 else FGrid.Height := 180;
+    AssertEquals('before it is painted, too: it does not scroll by pixels', FGrid.HeaderBottom,
+      FGrid.CellRect(col, 0).Top);
+    Check(Format('way %d, fewer fit', [way]));
+    AssertTrue('setup: they do', FGrid.Row < row);
+    if way < 2 then FGrid.Font.PixelsPerInch := 96 else FGrid.Height := 300;
+    Check(Format('way %d, back', [way]));
+    if Odd(way) then
+    begin
+      AssertEquals('at the end the window goes back', row, FGrid.Row);
+      AssertEquals('to the record it began with', first, FGrid.Cell(ColOf('ID'), 0));
+    end;
+    { not even one record fits: there is nothing to go to, and no part of a row to go by }
+    FGrid.Height := FGrid.HeaderBottom + FGrid.HScrollBar.Height + 24;
+    PaintNow;
+    FGrid.Font.PixelsPerInch := 144;
+    PaintNow;
+    AssertEquals(Format('way %d: folded together, the records begin under the titles', [way]),
+      FGrid.HeaderBottom, FGrid.CellRect(col, 0).Top);
+    FGrid.Font.PixelsPerInch := 96;
+    FGrid.Height := 300;
+    Check(Format('way %d, unfolded', [way]));
+    AssertTrue('it commits', FGrid.TryEndEdit(True));
+    AssertEquals('into its record', 'typed', NameOf);
+    AssertEquals(rec, ID);
+    DS.Post;
+  end;
 end;
 
 procedure TDBGridEditTest.TearDown;
@@ -908,7 +1004,6 @@ type
     function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint; override;
   end;
 
-  TPaintCrack = class(TCustomControl);
   TAlwaysCrack = class(TTyDBGrid);
 
 procedure TBookmarkSpyDataSet.HaveNoBookmarks;
@@ -1201,6 +1296,25 @@ begin
       AssertEquals('back on its record', 'typed', FData.FieldByName('Name').AsString);
     AssertEquals(Format('way %d', [way]), '', Strays(mine));
   end;
+end;
+
+{ The window is made smaller, and the edit goes along with its record in it (#756): not with the
+  one the job is on. }
+procedure TDBGridTypedTextTest.TestTheEditDoesNotGoToAnotherRecord;
+var
+  mine: Integer;
+begin
+  mine := TypeInRow(FGrid.RowCount - 1);
+  FData.DisableControls;
+  try
+    FData.Next;
+    SizeTheGrid(jsSmaller);
+    AssertEquals('setup: on its row', FGrid.DataLink.ActiveRecord, FGrid.Row);
+    AssertFalse('no editor there', FGrid.Editing);
+  finally
+    FData.EnableControls;
+  end;
+  AssertEquals('nowhere else', '', Strays(mine));
 end;
 
 { The editor dgAlwaysShowEditor keeps open leaves the record browsing until the first change --
@@ -1590,12 +1704,12 @@ begin
 end;
 
 { Written while the controls are disabled, as code that saves does it; also when the job has been
-  elsewhere and come back. }
+  elsewhere and come back, or the grid was sized. }
 procedure TDBGridTypedTextTest.TestTheSameRecordStillTakesIt;
 var
   way, row, mine: Integer;
 begin
-  for way := 0 to 3 do
+  for way := 0 to 5 do
     for row := 0 to 2 do
     begin
       Show(NewRows);
@@ -1606,6 +1720,8 @@ begin
           1: begin FData.Next; FData.Prior; end;
           2: begin FData.First; FData.Locate('ID', mine, []); end;
           3: FData.Post;
+          4: SizeTheGrid(jsSmaller);
+          5: SizeTheGrid(jsScaled);
         end;
         if not (FData.State in dsEditModes) then FData.Edit;
         EndTheEdit(jeCommit);

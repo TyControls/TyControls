@@ -1166,9 +1166,18 @@ type
       new size, a grid that follows its parent before that has its size -- and a position cut
       off at the end there is not lost. Forgotten when somebody scrolls, when a paint has shown
       what there is, and when the rows or columns are others (FHeldHeight, FHeldWidth: how large
-      they were). }
+      they were) or the column has moved (FHeldPlace: where it was). }
     FHeldRow, FHeldRowPart, FHeldRowWhole, FHeldHeight: Integer;
-    FHeldCol, FHeldColPart, FHeldColWhole, FHeldWidth: Integer;
+    FHeldCol, FHeldColPart, FHeldColWhole, FHeldWidth, FHeldPlace: Integer;
+    { #756: how much of the cell being edited was in view then (CellInView), -1 for not looked at.
+      It does not get out of view by the scaling: where less fits, the grid scrolls on from the
+      position held just far enough (KeepEditedCell) -- at every layout again, so what it does in
+      a size on the way is gone with that size. }
+    FHeldEdit:         Integer;
+    { #756: how thick the bars were at the scale that goes, while the grid looks at that (HoldScroll);
+      0: as thick as they are. LCL scales them before the grid. }
+    FOldBarSize:       Integer;
+    FPlacing:          Boolean;       { SetScrollX/Y place the grid within a layout: no more }
     FBarsScale:        Integer;       { the scale the offsets and the bars are at }
     FRescaling:        Boolean;
     FFitting:          Boolean;       { the grid itself is giving its columns other widths }
@@ -1303,7 +1312,10 @@ type
       scale there is now, and the bars after a change of the scale }
     procedure HoldScroll;
     procedure PutScrollBack;
+    procedure KeepEditedCell;
     procedure Rescale;
+    { 0 none of the cell is in view, 1 a part, 2 all of it }
+    function  CellInView(ACol, ARow: Integer): Integer;
     procedure SetOnTopLeftChanged(AValue: TNotifyEvent);
     procedure SetHeaderWordWrap(AValue: Boolean);
     procedure SetHeaderAutoHeight(AValue: Boolean);
@@ -2088,6 +2100,10 @@ type
     { #756: UpdateScrollBars runs because the scale changed, maybe in a size the grid will not
       keep: nothing that cannot be taken back may hang on it. }
     property Rescaling: Boolean read FRescaling;
+    { #756: the cell a scaling keeps in view because an editor is open: the one it is open on, or
+      a cell that stands for it in a grid with another way of scrolling. False for none; the base
+      grid has no editor. }
+    function EditedCell(out ACol, ARow: Integer): Boolean; virtual;
     procedure Loaded; override;   { #155 }
     { #280: the style changed (a theme, StyleOverride, a controller): --grid-tree-root is read
       again here, and the row order rebuilt when it changed }
@@ -3909,6 +3925,12 @@ type
       not take the faint look of its own :disabled rule as well. }
     function  BoxStates(P: TTyPainter; const AStates: TTyStateSet): TTyStateSet;
     procedure EditorFollowCell; override;
+    function  EditedCell(out ACol, ARow: Integer): Boolean; override;
+    { #756: the row being edited, if one is, is row ARow by now: the same record in a window that
+      has moved over the records (a data-aware grid's). The cursor goes with it and the edit goes
+      on. Only for a caller who knows that it is the same record: what the editor holds goes into
+      that row. }
+    procedure EditedRowIs(ARow: Integer);
     function  HoverIsHyperlink(X, Y: Integer): Boolean; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure MouseLeave; override;
@@ -6432,6 +6454,7 @@ begin
   FScale := Font.PixelsPerInch;
   FHeldRow := -1;
   FHeldCol := -1;
+  FHeldEdit := -1;
   { 网格要接键盘。这行以前只在 TTyStringGrid 里写,于是 TTyDrawGrid 明明 published 了
     `TabStop default True`,构造出来却是 False —— 声明的默认值和实际值对不上,设计器
     还会把 TabStop=False 写进每个 .lfm。焦点也一样收不到:TTyCustomControl.MouseDown
@@ -6588,9 +6611,23 @@ end;
 procedure TTyCustomGrid.HoldScroll;
 var
   M: TTyGridMetrics;
-  first, last, rowTop, fixedTop, fixedH, c: Integer;
+  first, last, rowTop, fixedTop, fixedH, c, r: Integer;
 begin
-  if (FHeldRow < 0) and (FScrollY > 0) then
+  if FHeldEdit < 0 then
+  begin
+    FHeldEdit := 0;
+    if EditedCell(c, r) then
+    begin
+      FOldBarSize := ScaleI(ActiveController.Metric('--scrollbar-size', TyScrollbarSize));
+      try
+        FHeldEdit := CellInView(c, r);
+      finally
+        FOldBarSize := 0;
+      end;
+    end;
+  end;
+  { at the start there is nothing to put back, except from where the edited cell takes it }
+  if (FHeldRow < 0) and ((FScrollY > 0) or (FHeldEdit > 0)) then
   begin
     M := GridMetrics;
     M.ClientH := MaxInt div 4;         { the first row is the first one in any height }
@@ -6603,16 +6640,48 @@ begin
       if FHeldRowWhole > 0 then FHeldRow := first;
     end;
   end;
-  if (FHeldCol < 0) and (FScrollX > 0) then
+  if (FHeldCol < 0) and ((FScrollX > 0) or (FHeldEdit > 0)) then
   begin
     c := GetLeftCol;
     FHeldColWhole := ColumnWidthPx(c);
     if FHeldColWhole > 0 then
     begin
       FHeldCol := c;
+      FHeldPlace := ColumnPlace(c);
       FHeldColPart := FScrollX - (FColBasePx[c] - FrozenWidthPx);
     end;
   end;
+end;
+
+function TTyCustomGrid.EditedCell(out ACol, ARow: Integer): Boolean;
+begin
+  ACol := -1;
+  ARow := -1;
+  Result := False;
+end;
+
+function TTyCustomGrid.CellInView(ACol, ARow: Integer): Integer;
+var
+  r: TRect;
+begin
+  r := CellVisibleRect(ACol, ARow);
+  if IsRectEmpty(r) then Result := 0
+  else if EqualRect(r, CellRect(ACol, ARow)) then Result := 2
+  else Result := 1;
+end;
+
+procedure TTyCustomGrid.KeepEditedCell;
+var
+  c, r: Integer;
+begin
+  if (FHeldEdit <= 0) or not EditedCell(c, r) or (CellInView(c, r) >= FHeldEdit) then Exit;
+  FPlacing := True;
+  try
+    ScrollIntoView(c, r);
+  finally
+    FPlacing := False;
+  end;
+  SyncScrollBars;
 end;
 
 procedure TTyCustomGrid.PutScrollBack;
@@ -6981,14 +7050,16 @@ end;
 function TTyCustomGrid.ViewportW: Integer;
 begin
   Result := ClientWidth;
-  if (FVScroll <> nil) and FVScroll.Visible then Dec(Result, FVScroll.Width);
+  if (FVScroll <> nil) and FVScroll.Visible then
+    if FOldBarSize > 0 then Dec(Result, FOldBarSize) else Dec(Result, FVScroll.Width);
   if Result < 0 then Result := 0;
 end;
 
 function TTyCustomGrid.ViewportH: Integer;
 begin
   Result := ClientHeight;
-  if (FHScroll <> nil) and FHScroll.Visible then Dec(Result, FHScroll.Height);
+  if (FHScroll <> nil) and FHScroll.Visible then
+    if FOldBarSize > 0 then Dec(Result, FOldBarSize) else Dec(Result, FHScroll.Height);
   { 汇总带钉在底部、不滚动 —— 从视口里扣掉,否则最后一行会钻到它底下。 }
   Dec(Result, FooterHeightPx);
   if Result < 0 then Result := 0;
@@ -7456,7 +7527,8 @@ begin
   if (FBarsScale = Dpi) and not FFitting then
   begin
     if (FHeldRow >= 0) and (ContentHeightPx <> FHeldHeight) then FHeldRow := -1;
-    if (FHeldCol >= 0) and (ContentWidthPx <> FHeldWidth) then FHeldCol := -1;
+    if (FHeldCol >= 0) and ((ContentWidthPx <> FHeldWidth)
+       or (ColumnPlace(FHeldCol) <> FHeldPlace)) then FHeldCol := -1;
   end;
 
   { 自动列宽。两条都放在两趟收敛**之前**:列宽变了会影响横向内容量,
@@ -7602,6 +7674,7 @@ begin
   finally
     FSyncingScroll := False;
   end;
+  KeepEditedCell;         { #756: the view is what it is only now that the bars are there }
   EditorFollowCell;
 end;
 
@@ -9329,7 +9402,13 @@ procedure TTyCustomGrid.SetScrollX(AValue: Integer);
 begin
   if AValue < 0 then AValue := 0;
   if AValue > MaxScrollX then AValue := MaxScrollX;
+  if FPlacing then
+  begin
+    FScrollX := AValue;
+    Exit;
+  end;
   FHeldCol := -1;
+  FHeldEdit := -1;
   if FScrollX = AValue then Exit;
   FScrollX := AValue;
   SyncScrollBars;
@@ -9350,7 +9429,13 @@ var
 begin
   if AValue < 0 then AValue := 0;
   if AValue > MaxScrollY then AValue := MaxScrollY;
+  if FPlacing then
+  begin
+    FScrollY := AValue;
+    Exit;
+  end;
   FHeldRow := -1;
+  FHeldEdit := -1;
   if FScrollY = AValue then Exit;
   dy := AValue - FScrollY;
   FScrollY := AValue;
@@ -12282,6 +12367,7 @@ procedure TTyCustomGrid.Paint;
 begin
   FHeldRow := -1;     { #756: what is shown now is what is kept at the next scale }
   FHeldCol := -1;
+  FHeldEdit := -1;
   EditorFollowCell;   { a no-op unless the editor's place changed since it was last put }
   RenderTo(Canvas, ClientRect, Dpi);
 end;
@@ -27442,6 +27528,21 @@ begin
   r := WidenEditorRect(FEditCol, FEditRow, r);
   if FEditKind = gekMemo then r.Bottom := Max(r.Bottom, r.Top + ScaleI(72));
   Result := r;
+end;
+
+function TTyCustomStringGrid.EditedCell(out ACol, ARow: Integer): Boolean;
+begin
+  ACol := FEditCol;
+  ARow := FEditRow;
+  Result := FEditing;
+end;
+
+procedure TTyCustomStringGrid.EditedRowIs(ARow: Integer);
+begin
+  if not FEditing then Exit;
+  FEditRow := ARow;
+  FRow := ARow;
+  FSelAnchorRow := ARow;
 end;
 
 { #48. The editor's place was worked out once, when editing started, and nothing moved it
