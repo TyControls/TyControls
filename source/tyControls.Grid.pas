@@ -1156,6 +1156,8 @@ type
     FColPlace:         array of Integer;
     FColCacheValid:    Boolean;
     FColCachePPI:      Integer;
+    { #739: the scale (Dpi) the places kept in pixels are of. }
+    FScale:            Integer;
     { --- 脏区重绘 ---
       上一帧的完整表面。滚动时正文那一大块像素是可以整体平移复用的,
       只有露出来的那一条带需要重画。
@@ -2056,6 +2058,8 @@ type
       accessors of its own (a data-aware grid's Columns). Same rules as ColumnClass. }
     function ColumnsClass: TTyColumnsClass; virtual;
     procedure Resize; override;
+    { #739: another scale comes as another PixelsPerInch of the font }
+    procedure FontChanged(Sender: TObject); override;
     procedure Loaded; override;   { #155 }
     { #280: the style changed (a theme, StyleOverride, a controller): --grid-tree-root is read
       again here, and the row order rebuilt when it changed }
@@ -2873,6 +2877,9 @@ type
   private
     FRowTopsCache: TTyIntArray;
     FRowTopsValid: Boolean;
+    { #739: the heights FRowTopsCache was made of, before scaling, and the scale it is for. }
+    FRowTopsOf: TTyIntArray;
+    FRowTopsScale: Integer;
     FAggregates: TStringList;      { 列索引 -> 聚合方式序号 }
     { 逐列的汇总缓存。页脚每帧都要问一次,而算一次要遍历全部显示行。
       长度 <> 列数 = 整体失效(见 InvalidateAggregates)。 }
@@ -6376,6 +6383,7 @@ end;
 constructor TTyCustomGrid.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FScale := Dpi;
   { 网格要接键盘。这行以前只在 TTyStringGrid 里写,于是 TTyDrawGrid 明明 published 了
     `TabStop default True`,构造出来却是 False —— 声明的默认值和实际值对不上,设计器
     还会把 TabStop=False 写进每个 .lfm。焦点也一样收不到:TTyCustomControl.MouseDown
@@ -6505,6 +6513,20 @@ function TTyCustomGrid.Dpi: Integer;
 begin
   Result := Font.PixelsPerInch;
   if Result <= 0 then Result := 96;
+end;
+
+procedure TTyCustomGrid.FontChanged(Sender: TObject);
+begin
+  { #739. Where the columns are is kept in pixels. Another scale comes as a change of the font,
+    and they were not dropped then: the next paint put the cell editor where the old columns had
+    its cell (EditorFollowCell) and only then took the new ones. Before inherited, which tells
+    everybody who may ask. Where the rows are knows its scale (RowTops). }
+  if FScale <> Dpi then
+  begin
+    FScale := Dpi;
+    InvalidateColumnCache;
+  end;
+  inherited FontChanged(Sender);
 end;
 
 function TTyCustomGrid.ScaleI(AValue: Integer): Integer;
@@ -17994,21 +18016,30 @@ begin
   if not Assigned(FOnGetRowHeight) and not HasExplicitRowHeights then Exit(nil);
 
   n := DisplayRowCount;
-  if FRowTopsValid and (Length(FRowTopsCache) = n + 1) then Exit(FRowTopsCache);
+  if not FRowTopsValid or (Length(FRowTopsCache) <> n + 1) then
+  begin
+    SetLength(FRowTopsOf, n);
+    for pos := 0 to n - 1 do
+    begin
+      dataRow := DisplayToData(pos);
+      { 分组行(dataRow < 0)按默认行高;它不是数据行,问宿主要行高没有意义。 }
+      if dataRow >= 0 then FRowTopsOf[pos] := RowHeightOf(dataRow)
+      else FRowTopsOf[pos] := DefaultRowHeight;
+    end;
+  end
+  else if FRowTopsScale = Dpi then
+    Exit(FRowTopsCache);
 
+  { #739: at another scale the same heights, without asking the host for every row again }
   SetLength(FRowTopsCache, n + 1);
   acc := 0;
   for pos := 0 to n - 1 do
   begin
     FRowTopsCache[pos] := acc;
-    dataRow := DisplayToData(pos);
-    { 分组行(dataRow < 0)按默认行高;它不是数据行,问宿主要行高没有意义。 }
-    if dataRow >= 0 then
-      Inc(acc, ScaleI(RowHeightOf(dataRow)))
-    else
-      Inc(acc, ScaleI(DefaultRowHeight));
+    Inc(acc, ScaleI(FRowTopsOf[pos]));
   end;
   FRowTopsCache[n] := acc;
+  FRowTopsScale := Dpi;
   FRowTopsValid := True;
   Result := FRowTopsCache;
 end;
