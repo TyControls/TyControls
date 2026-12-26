@@ -31,6 +31,7 @@ type
     procedure APopoverOffersWhatItsBubblePaints;
     procedure APopoverSeedsValuesFromItsOwnController;
     procedure EveryTokenAControlReadsIsOffered;
+    procedure AButtonGroupOffersItsOpacity;
   end;
 
 implementation
@@ -43,7 +44,7 @@ uses
   tyControls.Shape, tyControls.CharImage, tyControls.ShellTreeView, tyControls.ListGroupPanel,
   tyControls.CheckBox,
   tyControls.Grid, tyControls.PageControl, tyControls.Ribbon, tyControls.Form, tyControls.Dialogs,
-  tyControls.Popover;
+  tyControls.Popover, tyControls.ButtonGroup;
 
 type
   TThirdPartyButton = class(TTyCustomButton)
@@ -190,6 +191,13 @@ begin
   AssertTrue(Has(ref.Properties, 'color'));
   AssertTrue(Has(ref.Properties, 'opacity'));
   AssertFalse(Has(ref.Properties, 'border'));
+end;
+
+procedure TStyleOverrideReferenceTest.AButtonGroupOffersItsOpacity;
+var ref: TTyOverrideReference;
+begin
+  ref := ReferenceFor(TTyButtonGroup.Create(nil));
+  AssertTrue(Has(ref.Properties, 'opacity'));
 end;
 
 procedure TStyleOverrideReferenceTest.TreeInheritsLocalTokensButNotOtherLists;

@@ -2591,8 +2591,6 @@ begin
     begin
       FCtl.ThemeName := theme;
       FCtl.Mode := mode;
-      { these two draw a disabled TTyCheckBox as an enabled one, so its look elsewhere too }
-      if (AKey = 'TyCheckBox') and ((theme = 'classic') or (theme = 'ubuntu')) then Continue;
       where := Format('%s, %s %s', [AName, theme, mode]);
       { a form of glass or with a picture has no colour: on the colour of the box's own well }
       ground := Resolve('TyForm', []).Background.Color;

@@ -94,7 +94,7 @@ begin
     'TyCharImage', 'TyAnalogClock': Result := [ink, opacity];
     'TyShape', 'TyStarShape', 'TyArrow': Result := [solid, edge, edgeWidth];
     'TyBevel': Result := [solid, edge, ink];
-    'TyButtonGroup': Result := Fill + Text + [padding, glass, edge, edgeWidth, radius];
+    'TyButtonGroup': Result := Fill + Text + [padding, glass, edge, edgeWidth, radius, opacity];
     'TyCalculator', 'TyRibbonGroup': Result := Fill + Text + [radius, glass];
     'TyRibbonBackstage': Result := Fill + Text + [opacity];
     'TyActivityIndicator', 'TyGearActivityIndicator': Result := [solid, opacity];

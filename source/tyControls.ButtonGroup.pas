@@ -2495,6 +2495,7 @@ var
   L: TTyRectArray;
   cell, savedClip: TRect;
   st: TTyButtonDrawState;
+  group: TTyStyleSet;
   ownerDraw, split, events, segmented: Boolean;
 
   { A handler's turn on the control's canvas, clipped to the button (and the rows' area). }
@@ -2541,6 +2542,8 @@ begin
     // transparent background, which on the Win10 DWM sheet-of-glass would otherwise bleed
     // through as white/mismatched patches on dark themes (same fix as TTyButton).
     TyFillParentBg(Self, P, Rect(0, 0, W, H), StyleInState([tysNormal]));
+    group := CurrentStyle;
+    TyApplyStyleOpacity(Self, P, group);   // :disabled { opacity } — this control self-draws (no DrawFrame)
     if (n <= 0) or (Length(L) = 0) then
     begin
       // Nothing to draw beyond the frame — an empty group still fills its background
@@ -2598,6 +2601,7 @@ begin
     P := TTyPainter.Create;
     try
       P.BeginPaint(ACanvas, ARect, APPI);
+      if tpOpacity in group.Present then P.Opacity := group.Opacity;   // over the picture that is there
       if LW < W then P.Bitmap.ClipRect := P.Dev(Rect(0, 0, LW, H));
       for i := 0 to n - 1 do
       begin

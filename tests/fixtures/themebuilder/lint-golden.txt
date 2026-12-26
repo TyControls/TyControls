@@ -231,6 +231,8 @@ undefined variable --on-accent
 undefined variable --focus-ring
 undefined variable --disabled-opacity
 undefined variable --pad-tight
+undefined variable --disabled-opacity
+undefined variable --disabled-opacity
 undefined variable --pad-control
 undefined variable --font-size-base
 undefined variable --pad-datetime
@@ -240,6 +242,7 @@ undefined variable --font-size-base
 undefined variable --pad-tight
 undefined variable --font-size-base
 undefined variable --font-size-base
+undefined variable --disabled-opacity
 undefined variable --pad-control
 undefined variable --pad-control
 undefined variable --pad-tooltip

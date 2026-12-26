@@ -748,6 +748,7 @@ begin
     'TyButton:focus, TySpeedButton:focus, TyGlyphContainerButton:focus, TyRibbonAppMenu:focus, TyButtonGroup:focus, TyUpDown:focus    { border-color: var(--accent); outline: 2px var(--focus-ring); }' + LineEnding +
     'TyButton:active, TySpeedButton:active, TyGlyphContainerButton:active, TyRibbonAppMenu:active, TyButtonGroup:active, TyUpDown:active   { background: var(--surface-active); }' + LineEnding +
     'TyButton:selected, TySpeedButton:selected, TyGlyphContainerButton:selected, TyRibbonAppMenu:selected, TyButtonGroup:selected, TyUpDown:selected { background: var(--surface-active); border-color: var(--accent); color: var(--accent); }' + LineEnding +
+    'TyButton:disabled, TySpeedButton:disabled, TyGlyphContainerButton:disabled, TyRibbonAppMenu:disabled, TyButtonGroup:disabled, TyUpDown:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     'TyButton.primary, TySpeedButton.primary, TyGlyphContainerButton.primary, TyRibbonAppMenu.primary, TyButtonGroup.primary, TyUpDown.primary  { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }TyButton.primary:hover, TySpeedButton.primary:hover, TyGlyphContainerButton.primary:hover, TyRibbonAppMenu.primary:hover, TyButtonGroup.primary:hover, TyUpDown.primary:hover    { background: var(--accent-hover); }TyButton.primary:active, TySpeedButton.primary:active, TyGlyphContainerButton.primary:active, TyRibbonAppMenu.primary:active, TyButtonGroup.primary:active, TyUpDown.primary:active   { background: var(--accent-active); }' + LineEnding +
     'TyButton.primary:selected, TySpeedButton.primary:selected, TyGlyphContainerButton.primary:selected, TyRibbonAppMenu.primary:selected, TyButtonGroup.primary:selected, TyUpDown.primary:selected { background: var(--accent-active); border-color: var(--accent); color: var(--on-accent); }' + LineEnding +
     'TyButton.danger, TySpeedButton.danger, TyGlyphContainerButton.danger, TyRibbonAppMenu.danger, TyButtonGroup.danger, TyUpDown.danger   { background: var(--danger); color: var(--on-danger); border-color: var(--danger); }TyButton.danger:hover, TySpeedButton.danger:hover, TyGlyphContainerButton.danger:hover, TyRibbonAppMenu.danger:hover, TyButtonGroup.danger:hover, TyUpDown.danger:hover     { background: var(--danger-hover); }TyButton.danger:active, TySpeedButton.danger:active, TyGlyphContainerButton.danger:active, TyRibbonAppMenu.danger:active, TyButtonGroup.danger:active, TyUpDown.danger:active    { background: var(--danger-active); }' + LineEnding +
@@ -1588,7 +1589,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -2442,6 +2443,7 @@ begin
     '   background. The title is the one piece of bold in this flat skin (Ant''s head is fontWeightStrong); no padding' + LineEnding +
     '   on the band, so the title falls back to the card''s own 12px and lines up with the body. */' + LineEnding +
     'TyCardHeader  { color: var(--ink); border-color: var(--border); border-width: 1px; font-weight: bold; }' + LineEnding +
+    'TyCardHeader:disabled { color: var(--ink-disabled); }' + LineEnding +
     'TyCardActions { border-color: var(--border); border-width: 1px; }' + LineEnding +
     '' + LineEnding +
     '/* Tag: an Ant tag is a small 2px-radius CHIP, not a round pill — the base layer''s --radius-round would give it' + LineEnding +
@@ -2537,7 +2539,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -3068,7 +3070,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -3310,6 +3312,7 @@ begin
     '   left unset on purpose, so the title sits on the card''s own 9px gutter, level with the' + LineEnding +
     '   body. */' + LineEnding +
     'TyCardHeader  { background: var(--surface); color: var(--ink); border: 1px solid var(--field-border); font-weight: bold; }' + LineEnding +
+    'TyCardHeader:disabled { color: var(--ink-disabled); }' + LineEnding +
     'TyCardActions { background: var(--surface); border: 1px solid var(--field-border); }' + LineEnding +
     '' + LineEnding +
     '/* Tag: a Kirigami chip, i.e. a miniature Breeze button — near-white face, hairline, 3px' + LineEnding +
@@ -3370,7 +3373,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -3577,6 +3580,7 @@ begin
     '' + LineEnding +
     '/* Fields: sunken white wells. */' + LineEnding +
     'TyEdit          { render-style: inset3d; background: var(--field); color: var(--ink); padding: 4px 6px; }' + LineEnding +
+    'TyEdit:disabled { color: var(--ink-disabled); }' + LineEnding +
     '/* An edit EMBEDDED in another control''s field -- the editable combo box puts a real TTyEdit' + LineEnding +
     '   over its text zone. The host already drew the field and owns the focus ring; a second frame' + LineEnding +
     '   inside the first is what pushed the drop chevron into the gap between them. This has to be' + LineEnding +
@@ -3586,10 +3590,13 @@ begin
     'TyEdit.embedded:hover   { border-color: transparent; }' + LineEnding +
     'TyEdit.embedded:focus   { border-color: transparent; outline: 0px transparent; }' + LineEnding +
     'TyComboBox      { render-style: inset3d; background: var(--field); color: var(--ink); padding: 4px 6px; }' + LineEnding +
+    'TyComboBox:disabled { color: var(--ink-disabled); }' + LineEnding +
     '' + LineEnding +
     '/* Check box: a white well with a grey border (the indicator box is stroked, not beveled). */' + LineEnding +
     'TyCheckBox      { background: var(--field); color: var(--ink); border: 1px solid var(--checkbox-border); border-radius: 0; }' + LineEnding +
     'TyCheckBox:active { background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 0; }' + LineEnding +
+    '/* Disabled the well is gone: grey on the form''s face, as in the system, and white in a list. */' + LineEnding +
+    'TyCheckBox:disabled { background: transparent; color: var(--ink-disabled); border-color: mix(var(--field), var(--checkbox-border), 80%); }' + LineEnding +
     '' + LineEnding +
     '/* Radio button: the base layer''s own rules, but a checked one keeps its grey edge (#714). */' + LineEnding +
     'TyRadioButton          { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); border-width: var(--input-border-width); border-radius: var(--radius-pill); padding: var(--pad-control); }' + LineEnding +
@@ -3622,6 +3629,7 @@ begin
     '   the title bar''s own gradient and caption ink — the card reads as a little window pane.' + LineEnding +
     '   The grey line under it is the shadow half of the classic etched divider. */' + LineEnding +
     'TyCardHeader    { background: linear-gradient(0deg, var(--accent), var(--title-mid), var(--title-light)); color: var(--title-ink); border: 1px solid var(--border); font-weight: bold; }' + LineEnding +
+    'TyCardHeader:disabled { background: var(--ink-disabled); color: var(--face); }   /* the caption of an inactive window */' + LineEnding +
     '/* Actions rail: no band of its own — the strip IS the panel face, like a dialog''s button row;' + LineEnding +
     '   only the etched divider above it separates the two. */' + LineEnding +
     'TyCardActions   { border: 1px solid var(--border); }' + LineEnding +
@@ -3678,7 +3686,10 @@ begin
     '   ''render-style: inset3d'' derives the two-tone 2px frame from the white face. Hover and focus' + LineEnding +
     '   change nothing (this era had no hover, and focus was the caret or a dotted rect). */' + LineEnding +
     'TyListBox, TyValueListEditor, TyRibbonGallery { render-style: inset3d; background: var(--input-bg); color: var(--on-surface); padding: var(--pad-tight); }' + LineEnding +
-    'TyListBox:disabled, TyValueListEditor:disabled, TyRibbonGallery:disabled { color: var(--ink-disabled); }' + LineEnding +
+    '/* Dimmed, where the other fields go grey: the rows take their ink from keys of their own (TyListItem),' + LineEnding +
+    '   and the text of a rich edit takes the paper''s. */' + LineEnding +
+    'TyListBox:disabled, TyValueListEditor:disabled, TyRibbonGallery:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyRichEdit:disabled { opacity: var(--disabled-opacity); color: var(--on-surface); }   /* not TyMemo''s grey on top of it */' + LineEnding +
     'TySpinEdit, TyMemo, TyCascader { render-style: inset3d; background: var(--input-bg); color: var(--on-surface); padding: var(--pad-control); font-size: var(--font-size-base); }' + LineEnding +
     'TySpinEdit:disabled, TyMemo:disabled, TyCascader:disabled { color: var(--ink-disabled); }' + LineEnding +
     'TyDateTimePicker { render-style: inset3d; background: var(--input-bg); color: var(--on-surface); padding: var(--pad-datetime); font-size: var(--font-size-base); }' + LineEnding +
@@ -3691,7 +3702,7 @@ begin
     '   flat (the base layer''s grey frame): the panel''s rules are shared by shapes, images and charts,' + LineEnding +
     '   which must not grow a bevel. */' + LineEnding +
     'TyPageControl, TyTabControl, TyTabSet { render-style: bevel3d; background: var(--surface); color: var(--on-surface); }' + LineEnding +
-    'TyPageControl:disabled, TyTabControl:disabled, TyTabSet:disabled { color: var(--ink-disabled); }' + LineEnding +
+    'TyPageControl:disabled, TyTabControl:disabled, TyTabSet:disabled { opacity: var(--disabled-opacity); }   /* the tabs have an ink of their own */' + LineEnding +
     'TyTab        { render-style: bevel3d; background: var(--surface); color: var(--on-surface); padding: var(--pad-control); }' + LineEnding +
     'TyTab:active { render-style: bevel3d; background: var(--surface); color: var(--accent); }   /* the page shown: navy caption */' + LineEnding +
     'TyTab:focus  { border-color: var(--accent); }' + LineEnding +
@@ -3725,7 +3736,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyCalendar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyCalendar:disabled, TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -4438,7 +4449,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -4656,6 +4667,7 @@ begin
     '   title inherits the card''s 16px and lines up with the body; the title is M3' + LineEnding +
     '   "title-medium" = the same 500 weight the filled buttons carry, not bold. */' + LineEnding +
     'TyCardHeader    { color: var(--ink); border-width: 0; font-weight: 500; }' + LineEnding +
+    'TyCardHeader:disabled { color: alpha(var(--ink), 0.38); }' + LineEnding +
     'TyCardActions   { border-width: 0; }' + LineEnding +
     '' + LineEnding +
     '/* Chips ARE the M3 tag, and they are the one M3 component that is not a pill: 8px' + LineEnding +
@@ -4710,7 +4722,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -5103,7 +5115,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -5952,12 +5964,14 @@ begin
     'TyCheckBox:active    { background: var(--field); border-color: var(--accent); }' + LineEnding +
     'TyCheckBox:selected  { background: var(--accent); color: on(var(--accent)); border-color: var(--accent); }' + LineEnding +
     'TyCheckBox:focus     { outline: 2px alpha(var(--accent), 0.35); outline-offset: 2px; }' + LineEnding +
+    'TyCheckBox:disabled  { background: darken(var(--field), 3%); color: var(--muted); border-color: mix(var(--field), var(--checkbox-border), 40%); }' + LineEnding +
     '' + LineEnding +
     '/* Radio — round mirror of the checkbox. */' + LineEnding +
     'TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 100px; }' + LineEnding +
     'TyRadioButton:hover    { border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:selected { background: var(--accent); color: on(var(--accent)); border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:focus    { outline: 2px alpha(var(--accent), 0.35); outline-offset: 2px; }' + LineEnding +
+    'TyRadioButton:disabled { background: darken(var(--field), 3%); color: var(--muted); border-color: mix(var(--field), var(--checkbox-border), 40%); }' + LineEnding +
     '' + LineEnding +
     '/* Progress — flat pill track, solid orange fill. */' + LineEnding +
     'TyProgressBar  { background: var(--track); border: none; border-radius: 100px; }' + LineEnding +
@@ -6017,7 +6031,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -6286,6 +6300,7 @@ begin
     '   stay normal weight). Padding is left unset on purpose, so the title lines up with the' + LineEnding +
     '   body on the card''s own gutter. */' + LineEnding +
     'TyCardHeader  { color: var(--ink); border: 1px solid var(--button-border); font-weight: bold; }' + LineEnding +
+    'TyCardHeader:disabled { color: var(--ink-dim); }' + LineEnding +
     'TyCardActions { border: 1px solid var(--button-border); }' + LineEnding +
     '' + LineEnding +
     '/* Tag: a flat SQUARE chip, not a round pill — Win10 has no round-ended anything, so the' + LineEnding +
@@ -6329,7 +6344,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +
@@ -6540,7 +6555,6 @@ begin
     '' + LineEnding +
     'TyLabel, TyHtmlLabel, TyLinkLabel, TyShadowLabel, TyGlowLabel, TyDivider, TyCharImage          { color: var(--ink); }' + LineEnding +
     'TyLinkLabel:focus, TyHtmlLabel:focus { outline: 1px var(--focus-ring); outline-offset: -2px; }   /* #426: round the link that has the keyboard */' + LineEnding +
-    'TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { color: var(--ink-dim); }' + LineEnding +
     '' + LineEnding +
     '/* Default button: soft-rounded card, near-invisible hairline, faint 2px shadow, TIGHT' + LineEnding +
     '   native padding (6px v / 9px h — never enlarged), normal weight. */' + LineEnding +
@@ -6619,6 +6633,7 @@ begin
     '   Weight 600 is Fluent''s "Body Strong" — a semibold title, never the heavy bold of the classic' + LineEnding +
     '   skins. No padding of its own, so the title lines up with the body. */' + LineEnding +
     'TyCardHeader  { color: var(--ink); border-color: var(--border); border-width: 1px; font-weight: 600; }' + LineEnding +
+    'TyCardHeader:disabled { color: var(--disabled-ink); }' + LineEnding +
     'TyCardActions { border-color: var(--border); border-width: 1px; }' + LineEnding +
     '' + LineEnding +
     '/* Tag: a Fluent chip. The neutral fill is the TRANSLUCENT overlay rather than a solid tone, so' + LineEnding +
@@ -6669,7 +6684,7 @@ begin
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
-    'TyBadge:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
+    'TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Navigation and dialogs share the active palette in both modes. */' + LineEnding +
     ':root {' + LineEnding +

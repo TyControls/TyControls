@@ -145,12 +145,14 @@ TyCheckBox:hover     { border-color: var(--accent); }
 TyCheckBox:active    { background: var(--field); border-color: var(--accent); }
 TyCheckBox:selected  { background: var(--accent); color: on(var(--accent)); border-color: var(--accent); }
 TyCheckBox:focus     { outline: 2px alpha(var(--accent), 0.35); outline-offset: 2px; }
+TyCheckBox:disabled  { background: darken(var(--field), 3%); color: var(--muted); border-color: mix(var(--field), var(--checkbox-border), 40%); }
 
 /* Radio — round mirror of the checkbox. */
 TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 100px; }
 TyRadioButton:hover    { border-color: var(--accent); }
 TyRadioButton:selected { background: var(--accent); color: on(var(--accent)); border-color: var(--accent); }
 TyRadioButton:focus    { outline: 2px alpha(var(--accent), 0.35); outline-offset: 2px; }
+TyRadioButton:disabled { background: darken(var(--field), 3%); color: var(--muted); border-color: mix(var(--field), var(--checkbox-border), 40%); }
 
 /* Progress — flat pill track, solid orange fill. */
 TyProgressBar  { background: var(--track); border: none; border-radius: 100px; }
@@ -210,7 +212,7 @@ TyMenuItem.on-titlebar:active   { color: var(--on-accent); }
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */
-TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
+TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {

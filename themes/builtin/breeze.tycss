@@ -193,6 +193,7 @@ TyCard:disabled { background: var(--field-disabled); color: var(--ink-disabled);
    left unset on purpose, so the title sits on the card's own 9px gutter, level with the
    body. */
 TyCardHeader  { background: var(--surface); color: var(--ink); border: 1px solid var(--field-border); font-weight: bold; }
+TyCardHeader:disabled { color: var(--ink-disabled); }
 TyCardActions { background: var(--surface); border: 1px solid var(--field-border); }
 
 /* Tag: a Kirigami chip, i.e. a miniature Breeze button — near-white face, hairline, 3px
@@ -253,7 +254,7 @@ TyMenuItem.on-titlebar:active   { color: var(--on-accent); }
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */
-TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
+TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {

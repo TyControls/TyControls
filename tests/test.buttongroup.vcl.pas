@@ -6,7 +6,7 @@ unit test.buttongroup.vcl;
 interface
 uses
   Classes, SysUtils, TypInfo, fpcunit, testregistry, Types, Forms, Controls, Graphics,
-  LCLType, LMessages, ImgList, ActnList,
+  LCLType, LMessages, ImgList, ActnList, Math,
   tyControls.Base, tyControls.ButtonGroup, tyControls.Types, tyControls.Controller;
 type
   TVclGroup = class(TTyButtonGroup)
@@ -80,6 +80,8 @@ type
     procedure TestImageIsDrawn;
     procedure TestOnDrawButtonReplaces;
     procedure TestBeforeDrawIsUnderTheCaption;
+    { #750 }
+    procedure TestTheOpacityOfItsStyleDimsIt;
     procedure TestDrawDefaultButtonPaintsTheDefault;
     procedure TestPlainBarLeavesSpaceAlone;
     procedure TestKeyboardButtonIsDrawnOnTop;
@@ -795,6 +797,46 @@ begin
         if Bmp.Canvas.Pixels[x, y] = clRed then Inc(red) else Inc(other);
     AssertTrue('the handler''s fill shows', red > 1000);
     AssertTrue('and the caption is painted over it', other > 10);
+  finally
+    Bmp.Free;
+  end;
+end;
+
+{ What the themes dim a disabled one with. Under a handler the captions are painted in a layer of
+  their own, over what the handler drew. }
+procedure TButtonGroupVclTest.TestTheOpacityOfItsStyleDimsIt;
+var
+  G: TVclGroup;
+  Bmp: TBitmap;
+  under: Boolean;
+
+  { The red of the darkest pixel in the first button: its caption is black on white, or on the
+    handler's red. }
+  function Darkest: Integer;
+  var
+    x, y: Integer;
+  begin
+    G.Render(Bmp.Canvas, Rect(0, 0, 240, 30));
+    Result := 255;
+    for y := 2 to 27 do
+      for x := 2 to 77 do
+        Result := Min(Result, Red(Bmp.Canvas.Pixels[x, y]));
+  end;
+
+begin
+  Bmp := TBitmap.Create;
+  try
+    Bmp.PixelFormat := pf32bit;
+    Bmp.SetSize(240, 30);
+    for under := False to True do
+    begin
+      G := NewGroup(240, 30, ['WWW', 'b', 'c']);
+      if under then G.OnBeforeDrawButton := @BeforeRed;
+      AssertTrue('black', Darkest < 60);
+      G.StyleOverride := 'opacity: 0.25;';
+      AssertTrue('dimmed, under a handler ' + BoolToStr(under, True) + ': ' + IntToStr(Darkest),
+        Darkest > 150);
+    end;
   finally
     Bmp.Free;
   end;
