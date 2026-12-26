@@ -157,10 +157,9 @@ TyComboBox:disabled { opacity: 0.5; }
 
 TyScrollBar {
   background: alpha(#FFFFFF, 0);   /* transparent track: photo shows through (overlay-scrollbar look) */
-  color: var(--border);
+  color: var(--scrollbar-arrow);
   border-radius: 4px;
 }
-TyScrollBar:hover  { color: darken(--border, 15%); }
 TyScrollBar:active { color: var(--accent); }
 TyScrollBar:focus  { outline: 2px var(--focus-ring); }
 TyScrollBar:disabled { opacity: 0.5; }

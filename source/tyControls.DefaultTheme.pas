@@ -106,6 +106,12 @@ begin
     '     than 3:1 in a light mode and in a dark one; mixed and not translucent, so that it comes out' + LineEnding +
     '     the same wherever a box stands. A skin that has its own outline names it here. */' + LineEnding +
     '  --checkbox-border:  mix(var(--surface), var(--on-surface), 60%);' + LineEnding +
+    '  /* #753: the arrows at the two ends of a scroll bar, the `color` of TyScrollBar. Apart from' + LineEnding +
+    '     --scroll-handle, which is chosen for the area of the thumb and vanishes in a small triangle.' + LineEnding +
+    '     Mixed like the outline above, a little stronger, as a track may be darker than the surface:' + LineEnding +
+    '     more than 3:1 against the track in a light mode and in a dark one. A skin whose system has a' + LineEnding +
+    '     colour of its own names it here. */' + LineEnding +
+    '  --scrollbar-arrow:  mix(var(--surface), var(--on-surface), 70%);' + LineEnding +
     '  /* The data grid''s body. Its own token, not --input-bg: dark modes raise the field wells above' + LineEnding +
     '     the surface and the grid has always sat on the surface itself, so a skin that wants a' + LineEnding +
     '     field-white grid says so here. */' + LineEnding +
@@ -786,10 +792,9 @@ begin
     '' + LineEnding +
     'TyScrollBar {' + LineEnding +
     '  background: var(--chrome-bar-bg);' + LineEnding +
-    '  color: var(--scroll-handle);' + LineEnding +
+    '  color: var(--scrollbar-arrow);' + LineEnding +
     '  border-radius: var(--radius-scroll);' + LineEnding +
     '}' + LineEnding +
-    'TyScrollBar:hover  { color: var(--scroll-handle-hover); }' + LineEnding +
     'TyScrollBar:active { color: var(--accent); }' + LineEnding +
     'TyScrollBar:focus  { outline: 2px var(--focus-ring); }' + LineEnding +
     'TyScrollBar:disabled { opacity: var(--disabled-opacity); }' + LineEnding +

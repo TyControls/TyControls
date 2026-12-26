@@ -174,10 +174,9 @@ TyComboBox:disabled { opacity: var(--disabled-opacity); }
 
 TyScrollBar {
   background: var(--surface-chrome);
-  color: var(--scroll-handle);
+  color: var(--scrollbar-arrow);
   border-radius: var(--radius-scroll);
 }
-TyScrollBar:hover  { color: var(--scroll-handle-hover); }
 TyScrollBar:active { color: var(--accent); }
 TyScrollBar:focus  { outline: 2px var(--focus-ring); }
 TyScrollBar:disabled { opacity: var(--disabled-opacity); }

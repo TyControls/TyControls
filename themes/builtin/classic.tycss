@@ -60,6 +60,7 @@
   --input-bg:      var(--field);
   --input-border:  var(--border);
   --checkbox-border: var(--border);   /* #714: an empty check box, radio button, tree or list box */
+  --scrollbar-arrow: var(--ink);   /* #753: black, as in the system */
   --grid-bg:       var(--field);
   /* #349: a group row is a band of the button face across the white well, a footer row a
      plain row under a shadow-grey rule -- no translucent tint in this idiom. */
@@ -289,7 +290,7 @@ TyPageControl.no-active-tab:focus { outline: 2px var(--accent); }
 TyMenuView, TyMenuPopup { render-style: bevel3d; background: var(--surface); color: var(--on-surface); padding: var(--pad-control); }
 
 /* Scroll bar and track bar: a raised grey thumb on a light channel -- no pill, no accent. */
-TyScrollBar        { background: var(--surface-track); color: var(--ink); border-radius: 0; }
+TyScrollBar        { background: var(--surface-track); color: var(--scrollbar-arrow); border-radius: 0; }
 TyScrollBar:disabled { color: var(--ink-disabled); }
 TyScrollThumb      { render-style: bevel3d; background: var(--scroll-handle); }
 TyScrollThumb:hover  { render-style: bevel3d; background: var(--scroll-handle-hover); }

@@ -29,6 +29,7 @@
   --input-bg:      var(--field);
   --input-border:  var(--field-border);
   --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */
+  --scrollbar-arrow: var(--ink);   /* #753: Breeze draws them in its text colour */
   --grid-bg:       var(--field);
 }
 

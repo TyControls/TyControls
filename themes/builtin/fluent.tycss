@@ -35,6 +35,7 @@
   --input-bg:     var(--field);
   --input-border: var(--border);
   --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */
+  --scrollbar-arrow: var(--check-border);   /* #753: the arrows of a scroll bar */
   --grid-bg:      var(--field);
 }
 

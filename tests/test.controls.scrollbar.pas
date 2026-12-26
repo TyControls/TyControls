@@ -5,7 +5,7 @@ uses
   Classes, SysUtils, Types, TypInfo, fpcunit, testregistry,
   Forms, Controls, Graphics, LCLType, StdCtrls,
   BGRABitmap, BGRABitmapTypes,
-  tyControls.Types, tyControls.Controller, tyControls.ScrollBar,
+  tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.ScrollBar,
   DateUtils, tyControls.Edit, tyControls.Button, tyControls.TrackBar, tyControls.Calendar, tyControls.LColorPicker,
   tyControls.Calculator;
 type
@@ -45,6 +45,35 @@ type
     procedure TestThumbDefaultPixelIsBorderColor;
     procedure TestTheThumbsEdgesAreSharp;
     procedure TestThumbHoverActiveStatesDiscriminate;
+  end;
+
+  { #753: the end arrows are in the colour of TyScrollBar, which in the built-in themes is the
+    token --scrollbar-arrow. }
+  TTyScrollBarArrowTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FCtl: TTyStyleController;
+    function NewBar(AKind: TTyScrollBarKind): TTyScrollBar;
+    { ABar's picture at 96 ppi. }
+    function PictureOf(ABar: TTyScrollBar): TBGRABitmap;
+    { The colour of ABar's arrows as painted: that of the pixel in the end buttons that stands
+      out most against the track. }
+    function ArrowOf(ABar: TTyScrollBar): string;
+    procedure CheckHost(const AName: string; AHost: TTyCustomControl);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure StandsOutInEveryTheme;
+    procedure StandsOutAsPaintedInEveryTheme;
+    procedure TheTokenIsMixedFromTheThemesOwnColours;
+    procedure AThemesOwnColourStays;
+    procedure ABarWithoutAColourHasNoArrows;
+    procedure AThemeAControllerAndTheBarSetIt;
+    procedure TheControlABarIsPartOfSetsIt;
+    procedure ABarPutOnAControlIsNotPartOfIt;
+    procedure TheBarsOwnColourStillCounts;
+    procedure HoverPressedAndDisabled;
   end;
 
   TTyScrollBarMouseTest = class(TTestCase)
@@ -159,7 +188,16 @@ type
   end;
 
 implementation
+
+uses
+  tyControls.StyleModel, tyControls.BuiltinThemes, tyControls.ListBox,
+  tyControls.CheckListBox, tyControls.Memo, tyControls.Grid, tyControls.TreeView,
+  tyControls.ListView, tyControls.ScrollBox, tyControls.ControlList, tyControls.ButtonGroup,
+  tyControls.DB.CtrlGrid, tyControls.Dialogs.IconBrowser, tyControls.Panel;
+
 type
+  TBarList = class(TTyListBox);
+  TBarMemo = class(TTyMemo);
   TScrollAccess = class(TTyScrollBar)
   public
     procedure SmokeRender(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
@@ -2033,7 +2071,485 @@ begin
   AssertEquals('at least 0', 0, cp.Sat, 0.001);
 end;
 
+{ ---- #753: the arrows ---- }
+
+{ WCAG 2's contrast of two colours. }
+function ContrastOf(AR, AG, AB, BR, BG, BB: Byte): Double;
+
+  function Lum(R, G, B: Byte): Double;
+
+    function Lin(C: Byte): Double;
+    begin
+      Result := C / 255;
+      if Result <= 0.04045 then Result := Result / 12.92
+      else Result := Exp(2.4 * Ln((Result + 0.055) / 1.055));
+    end;
+
+  begin
+    Result := 0.2126 * Lin(R) + 0.7152 * Lin(G) + 0.0722 * Lin(B);
+  end;
+
+var
+  la, lb: Double;
+begin
+  la := Lum(AR, AG, AB);
+  lb := Lum(BR, BG, BB);
+  if la < lb then Result := (lb + 0.05) / (la + 0.05) else Result := (la + 0.05) / (lb + 0.05);
+end;
+
+procedure TTyScrollBarArrowTest.SetUp;
+begin
+  TyRegisterBuiltinThemes;
+  FForm := TForm.CreateNew(nil);
+  FCtl := TTyStyleController.Create(FForm);
+end;
+
+procedure TTyScrollBarArrowTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+function TTyScrollBarArrowTest.NewBar(AKind: TTyScrollBarKind): TTyScrollBar;
+begin
+  Result := TTyScrollBar.Create(FForm);
+  Result.Parent := FForm;
+  Result.Controller := FCtl;
+  Result.Font.PixelsPerInch := 96;
+  Result.Kind := AKind;
+  if AKind = sbVertical then Result.SetBounds(0, 0, 17, 120) else Result.SetBounds(0, 0, 120, 17);
+  Result.PageSize := 40;
+end;
+
+function TTyScrollBarArrowTest.PictureOf(ABar: TTyScrollBar): TBGRABitmap;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(ABar.Width, ABar.Height);
+    TScrollAccess(ABar).SmokeRender(bmp.Canvas, Rect(0, 0, bmp.Width, bmp.Height), 96);
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ The pixel of AButton that stands out most against ATrack, and how much. }
+function MostVisible(ABmp: TBGRABitmap; const AButton: TRect; const ATrack: TBGRAPixel;
+  out AContrast: Double): TBGRAPixel;
+var
+  x, y: Integer;
+  c: Double;
+  p: TBGRAPixel;
+begin
+  AContrast := 0;
+  Result := ATrack;
+  for y := AButton.Top + 1 to AButton.Bottom - 2 do
+    for x := AButton.Left + 2 to AButton.Right - 3 do
+    begin
+      p := ABmp.GetPixel(x, y);
+      c := ContrastOf(p.red, p.green, p.blue, ATrack.red, ATrack.green, ATrack.blue);
+      if c > AContrast then
+      begin
+        AContrast := c;
+        Result := p;
+      end;
+    end;
+end;
+
+{ The two end buttons of a bar that is ABmp. }
+procedure EndButtons(ABmp: TBGRABitmap; AKind: TTyScrollBarKind; out ALow, AHigh: TRect);
+var
+  n: Integer;
+begin
+  n := TyScrollButtonSize(Rect(0, 0, ABmp.Width, ABmp.Height), AKind);
+  ALow := Rect(0, 0, n, n);
+  AHigh := Rect(ABmp.Width - n, ABmp.Height - n, ABmp.Width, ABmp.Height);
+end;
+
+function TTyScrollBarArrowTest.ArrowOf(ABar: TTyScrollBar): string;
+var
+  img: TBGRABitmap;
+  lo, hi: TRect;
+  track, p, q: TBGRAPixel;
+  c: Double;
+begin
+  img := PictureOf(ABar);
+  try
+    EndButtons(img, ABar.Kind, lo, hi);
+    { between the first button's edge and its arrow, half way across }
+    if ABar.Kind = sbVertical then track := img.GetPixel(lo.Right div 2, lo.Bottom - 1)
+    else track := img.GetPixel(lo.Right - 1, lo.Bottom div 2);
+    p := MostVisible(img, lo, track, c);
+    q := MostVisible(img, hi, track, c);
+    Result := Format('%.2x%.2x%.2x', [p.red, p.green, p.blue]);
+    AssertEquals('the two arrows', Result, Format('%.2x%.2x%.2x', [q.red, q.green, q.blue]));
+  finally
+    img.Free;
+  end;
+end;
+
+{ An arrow is a button's sign: 3:1 against what it stands on, at rest and under the pointer. While
+  the button is down it is in the accent, which some systems have fainter. }
+procedure TTyScrollBarArrowTest.StandsOutInEveryTheme;
+const
+  cFiles: array[0..3] of string = ('themes/light.tycss', 'themes/dark.tycss', 'themes/green.tycss',
+    'examples/classic/theming/green.tycss');
+var
+  faint, name, mode: string;
+
+  procedure Check(const AWhere: string);
+  var
+    arrow, track: TTyColor;
+    c: Double;
+    hover: Boolean;
+    bar: TTyStyleSet;
+  begin
+    for hover := False to True do
+    begin
+      if hover then bar := FCtl.Model.ResolveStyle('TyScrollBar', '', [tysHover])
+      else bar := FCtl.Model.ResolveStyle('TyScrollBar', '', []);
+      arrow := bar.TextColor;
+      track := bar.Background.Color;
+      { green's track shows what is under the bar }
+      if TyAlphaOf(track) < 255 then track := FCtl.Model.ResolveColorToken('--surface', 0);
+      { what it is painted as must not depend on how it is blended }
+      AssertEquals(AWhere + ': opaque', 255, TyAlphaOf(arrow));
+      c := ContrastOf(TyRedOf(arrow), TyGreenOf(arrow), TyBlueOf(arrow), TyRedOf(track),
+        TyGreenOf(track), TyBlueOf(track));
+      if c < 3 then
+        faint := faint + Format('%s, hovered %s: %s on %s, %.2f:1', [AWhere,
+          BoolToStr(hover, True), IntToHex(arrow, 8), IntToHex(track, 8), c]) + LineEnding;
+    end;
+  end;
+
+begin
+  faint := '';
+  Check('no theme');
+  for name in TyBuiltinThemeNames do
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.ThemeName := name;
+      FCtl.Mode := mode;
+      Check(name + ' ' + mode);
+    end;
+  for name in cFiles do
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.LoadTheme(ExtractFilePath(ParamStr(0)) + SetDirSeparators('../' + name));
+      FCtl.Mode := mode;
+      Check(name + ' ' + mode);
+    end;
+  AssertEquals('too faint', '', faint);
+end;
+
+{ As thick as the bars of a list are, and as the system's. }
+procedure TTyScrollBarArrowTest.StandsOutAsPaintedInEveryTheme;
+var
+  bars: array[TTyScrollBarKind] of TTyScrollBar;
+  k: TTyScrollBarKind;
+  thick: Integer;
+  faint, name, mode: string;
+  img: TBGRABitmap;
+  lo, hi: TRect;
+  track: TBGRAPixel;
+  c, d: Double;
+begin
+  faint := '';
+  for k in TTyScrollBarKind do bars[k] := NewBar(k);
+  for name in TyBuiltinThemeNames do
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.ThemeName := name;
+      FCtl.Mode := mode;
+      for k in TTyScrollBarKind do
+        for thick in TIntegerDynArray.Create(12, 17) do
+        begin
+          if k = sbVertical then bars[k].Width := thick else bars[k].Height := thick;
+          img := PictureOf(bars[k]);
+          try
+            EndButtons(img, k, lo, hi);
+            if k = sbVertical then track := img.GetPixel(lo.Right div 2, lo.Bottom - 1)
+            else track := img.GetPixel(lo.Right - 1, lo.Bottom div 2);
+            MostVisible(img, lo, track, c);
+            MostVisible(img, hi, track, d);
+            if (c < 3) or (d < 3) then
+              faint := faint + Format('%s %s, %d, %d px: %.2f:1 and %.2f:1', [name, mode, Ord(k),
+                thick, c, d])
+                + LineEnding;
+          finally
+            img.Free;
+          end;
+        end;
+    end;
+  AssertEquals('too faint', '', faint);
+end;
+
+{ A theme that leaves the bar to the base layer. }
+procedure TTyScrollBarArrowTest.TheTokenIsMixedFromTheThemesOwnColours;
+begin
+  FCtl.LoadThemeCss(':root { --surface: #000000; --on-surface: #FFFFFF; --chrome-bar-bg: #000000; }');
+  AssertEquals('B2B2B2', ArrowOf(NewBar(sbVertical)));
+end;
+
+{ The `color` of TyScrollBar inks the arrows and nothing else, and always has: a theme that sets
+  it, with colour names of its own and none of ours, keeps what it had. }
+procedure TTyScrollBarArrowTest.AThemesOwnColourStays;
+var
+  bar: TTyScrollBar;
+begin
+  bar := NewBar(sbVertical);
+  FCtl.LoadThemeCss(':root { --night: #1E1E1E; } TyForm { background: var(--night); } '
+    + 'TyScrollBar { background: #252526; color: #C8C8C8; } TyScrollThumb { background: #424242; }');
+  AssertEquals('a theme''s', 'C8C8C8', ArrowOf(bar));
+  TScrollAccess(bar).SetHoverState(True);
+  AssertEquals('under the pointer', 'C8C8C8', ArrowOf(bar));
+  TScrollAccess(bar).SetHoverState(False);
+  FCtl.ThemeName := 'win11';
+  FCtl.StyleOverride := 'TyScrollBar { color: #C2410C; }';
+  AssertEquals('a controller''s', 'C2410C', ArrowOf(bar));
+end;
+
+{ Nor does one that sets no colour, or a transparent one, get arrows it does not have. }
+procedure TTyScrollBarArrowTest.ABarWithoutAColourHasNoArrows;
+var
+  bar: TTyScrollBar;
+  colour: string;
+begin
+  for colour in TStringArray.Create('', 'color: transparent; ', 'color: alpha(#000000, 0); ') do
+  begin
+    FCtl.LoadThemeCss('TyScrollBar { background: #FFFFFF; ' + colour + 'border-width: 0; } '
+      + 'TyScrollThumb { background: #D0D0D0; }');
+    bar := NewBar(sbVertical);
+    AssertEquals('"' + colour + '"', 'FFFFFF', ArrowOf(bar));
+    bar.Free;
+  end;
+end;
+
+{ The token, on a theme whose bar is in it. }
+procedure TTyScrollBarArrowTest.AThemeAControllerAndTheBarSetIt;
+var
+  bar, other: TTyScrollBar;
+begin
+  bar := NewBar(sbVertical);
+  other := NewBar(sbHorizontal);
+  FCtl.LoadThemeCss(':root { --scrollbar-arrow: #AA0000; }');
+  AssertEquals('the theme', 'AA0000', ArrowOf(bar));
+  FCtl.ThemeName := 'win11';
+  FCtl.StyleOverride := ':root { --scrollbar-arrow: #00AA00; }';
+  AssertEquals('the controller', '00AA00', ArrowOf(bar));
+  FCtl.Mode := 'dark';
+  AssertEquals('the controller, dark', '00AA00', ArrowOf(bar));
+  bar.StyleOverride := '--scrollbar-arrow: #0000FF;';
+  AssertEquals('the bar', '0000FF', ArrowOf(bar));
+  AssertEquals('and no other bar', '00AA00', ArrowOf(other));
+  bar.StyleOverride := '--scrollbar-arrow: none;';
+  AssertEquals('a value that is no colour', '00AA00', ArrowOf(bar));
+  { and on a theme that has a colour of its own there }
+  FCtl.LoadThemeCss('TyScrollBar { background: #FFFFFF; color: #C8C8C8; }');
+  bar.StyleOverride := '--scrollbar-arrow: #0000FF;';
+  AssertEquals('the bar, over the theme''s own colour', '0000FF', ArrowOf(bar));
+end;
+
+{ AHost's scroll bars, every one of them: in the colour of the theme, and in AHost's own. }
+procedure TTyScrollBarArrowTest.CheckHost(const AName: string; AHost: TTyCustomControl);
+var
+  i, n: Integer;
+  painted: Cardinal;
+begin
+  n := 0;
+  for i := 0 to AHost.ControlCount - 1 do
+    if AHost.Controls[i] is TTyScrollBar then
+      with TTyScrollBar(AHost.Controls[i]) do
+      begin
+        Inc(n);
+        Visible := True;             // an empty grid hides its own,
+        Enabled := True;             // one without data disables it
+        { away from the edges, where no frame of the host lies over it }
+        if Kind = sbVertical then SetBounds(20, 20, 17, 100) else SetBounds(20, 20, 100, 17);
+        AHost.StyleOverride := '';
+        AssertEquals(AName + ', the theme', '00AA00',
+          ArrowOf(TTyScrollBar(AHost.Controls[i])));
+        painted := TScrollAccess(AHost.Controls[i]).FInvalidations;
+        AHost.StyleOverride := '--scrollbar-arrow: #AA00AA;';
+        if not (AHost is TTyIconGrid) then      // in a dialog that is made and shown at once
+          AssertTrue(AName + ': the bar is painted again',
+            TScrollAccess(AHost.Controls[i]).FInvalidations > painted);
+        Enabled := True;
+        AssertEquals(AName + ', its own', 'AA00AA', ArrowOf(TTyScrollBar(AHost.Controls[i])));
+        AHost.StyleOverride := '';
+      end;
+  AssertTrue(AName + ': it has a bar', n > 0);
+end;
+
+procedure TTyScrollBarArrowTest.TheControlABarIsPartOfSetsIt;
+var
+  i: Integer;
+  list: TTyListBox;
+  checks: TTyCheckListBox;
+  memo: TTyMemo;
+  box: TTyScrollBox;
+  inner: TTyPanel;
+  buttons: TTyButtonGroup;
+  rows: TTyControlList;
+
+  function Placed(AControl: TTyCustomControl): TTyCustomControl;
+  begin
+    AControl.Parent := FForm;
+    AControl.Controller := FCtl;
+    AControl.Font.PixelsPerInch := 96;
+    AControl.SetBounds(0, 0, 160, 160);
+    Result := AControl;
+  end;
+
+begin
+  FCtl.LoadThemeCss(':root { --scrollbar-arrow: #00AA00; }');
+  list := TTyListBox.Create(FForm);
+  Placed(list);
+  checks := TTyCheckListBox.Create(FForm);
+  Placed(checks);
+  memo := TTyMemo.Create(FForm);
+  Placed(memo);
+  for i := 1 to 60 do
+  begin
+    list.Items.Add('row');
+    checks.Items.Add('row');
+    memo.Lines.Add('row');
+  end;
+  TBarList(list).UpdateScrollBar;
+  TBarList(TTyListBox(checks)).UpdateScrollBar;
+  TBarMemo(memo).UpdateScrollBar;
+  box := TTyScrollBox.Create(FForm);
+  Placed(box);
+  inner := TTyPanel.Create(FForm);
+  inner.Parent := box;
+  inner.SetBounds(0, 0, 900, 900);
+  box.UpdateScrollRange;
+  CheckHost('a list box', list);
+  CheckHost('a check list box', checks);
+  CheckHost('a memo', memo);
+  CheckHost('a scroll box', box);
+  CheckHost('a grid', Placed(TTyStringGrid.Create(FForm)));
+  CheckHost('a tree', Placed(TTyTreeView.Create(FForm)));
+  CheckHost('a list view', Placed(TTyListView.Create(FForm)));
+  buttons := TTyButtonGroup.Create(FForm);
+  Placed(buttons);
+  for i := 1 to 20 do buttons.Items.Add('button');
+  buttons.ButtonWidth := 100;
+  buttons.ButtonHeight := 30;
+  CheckHost('a button group', buttons);
+  rows := TTyControlList.Create(FForm);
+  Placed(rows);
+  rows.ItemCount := 100;
+  CheckHost('a control list', rows);
+  CheckHost('a database control grid', Placed(TTyDBCtrlGrid.Create(FForm)));
+  CheckHost('the icon grid of the icon browser', Placed(TTyIconGrid.Create(FForm)));
+end;
+
+{ A StyleOverride is for the control it is written in and the bars it is made with, not for a bar
+  somebody puts on it -- also when the control owns that bar, as in code it often does. }
+procedure TTyScrollBarArrowTest.ABarPutOnAControlIsNotPartOfIt;
+var
+  panel: TTyPanel;
+  box: TTyScrollBox;
+  bar: TTyScrollBar;
+begin
+  FCtl.LoadThemeCss(':root { --scrollbar-arrow: #00AA00; }');
+  panel := TTyPanel.Create(FForm);
+  panel.Parent := FForm;
+  panel.Controller := FCtl;
+  panel.StyleOverride := '--scrollbar-arrow: #AA00AA;';
+  bar := NewBar(sbVertical);
+  bar.Parent := panel;
+  AssertEquals('on a panel', '00AA00', ArrowOf(bar));
+  box := TTyScrollBox.Create(FForm);
+  box.Parent := FForm;
+  box.Controller := FCtl;
+  box.SetBounds(0, 0, 160, 160);
+  box.StyleOverride := '--scrollbar-arrow: #AA00AA;';
+  bar := TTyScrollBar.Create(box);
+  bar.Parent := box;
+  bar.Controller := FCtl;
+  bar.SetBounds(20, 20, 17, 100);
+  AssertEquals('on a scroll box, its owner', '00AA00', ArrowOf(bar));
+end;
+
+{ A bar's arrows are coloured on the bar itself like any other text. }
+procedure TTyScrollBarArrowTest.TheBarsOwnColourStillCounts;
+var
+  bar: TTyScrollBar;
+  box: TTyScrollBox;
+begin
+  FCtl.LoadThemeCss(':root { --scrollbar-arrow: #00AA00; } TyScrollBar { background: #FFFFFF; '
+    + 'color: var(--scrollbar-arrow); } TyScrollBar.warm { color: #AA5500; }');
+  bar := NewBar(sbVertical);
+  AssertEquals('nothing of its own', '00AA00', ArrowOf(bar));
+  bar.StyleOverride := 'color: #0000AA';
+  AssertEquals('StyleOverride', '0000AA', ArrowOf(bar));
+  bar.StyleOverride := 'color: #0000AA; --scrollbar-arrow: #AA00AA;';
+  AssertEquals('the token is the closer word', 'AA00AA', ArrowOf(bar));
+  bar.StyleOverride := '';
+  bar.StyleClass := 'warm';
+  AssertEquals('StyleClass', 'AA5500', ArrowOf(bar));
+  bar.StyleClass := '';
+  bar.Font.Color := RGBToColor(0, 0, 255);
+  AssertEquals('Font', '0000FF', ArrowOf(bar));
+  { also when the control it stands on owns it, as if it had made it }
+  box := TTyScrollBox.Create(FForm);
+  box.Parent := FForm;
+  box.Controller := FCtl;
+  box.SetBounds(0, 0, 160, 160);
+  bar := TTyScrollBar.Create(box);
+  bar.Parent := box;
+  bar.Controller := FCtl;
+  bar.SetBounds(20, 20, 17, 100);
+  bar.StyleOverride := 'color: #0000AA';
+  AssertEquals('StyleOverride, on its owner', '0000AA', ArrowOf(bar));
+  bar.StyleOverride := '';
+  bar.StyleClass := 'warm';
+  AssertEquals('StyleClass, on its owner', 'AA5500', ArrowOf(bar));
+  bar.StyleClass := '';
+  bar.Font.Color := RGBToColor(0, 0, 255);
+  AssertEquals('Font, on its owner', '0000FF', ArrowOf(bar));
+end;
+
+
+{ Under the pointer the arrows stay as they are, the thumb alone changes; while the button is down
+  they take the accent with it, and on a disabled bar they are dimmed or grey, as the theme has it. }
+procedure TTyScrollBarArrowTest.HoverPressedAndDisabled;
+var
+  bar: TTyScrollBar;
+  theme, rest: string;
+  accent: TTyColor;
+begin
+  bar := NewBar(sbVertical);
+  for theme in TStringArray.Create('default', 'system', 'showcase', 'classic', 'win10', 'ubuntu') do
+  begin
+    FCtl.ThemeName := theme;
+    rest := ArrowOf(bar);
+    TScrollAccess(bar).SetHoverState(True);
+    AssertEquals(theme + ', under the pointer', rest, ArrowOf(bar));
+    TScrollAccess(bar).SetPressedState(True);
+    if (theme <> 'classic') and (theme <> 'showcase') then
+    begin
+      accent := FCtl.Model.ResolveColorToken('--accent', 0);
+      AssertEquals(theme + ', pressed', Format('%.2x%.2x%.2x', [TyRedOf(accent),
+        TyGreenOf(accent), TyBlueOf(accent)]), ArrowOf(bar));
+    end;
+    TScrollAccess(bar).SetPressedState(False);
+    TScrollAccess(bar).SetHoverState(False);
+    bar.Enabled := False;
+    AssertTrue(theme + ', disabled', rest <> ArrowOf(bar));
+    bar.Enabled := True;
+  end;
+  FCtl.ThemeName := 'classic';
+  bar.Enabled := False;
+  AssertEquals('classic, disabled', '808080', ArrowOf(bar));
+end;
+
 initialization
+  RegisterTest(TTyScrollBarArrowTest);
   RegisterTest(TInput180Test);
   RegisterTest(TTyScrollGeometryTest);
   RegisterTest(TTyScrollBarDragTest);

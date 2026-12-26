@@ -38,7 +38,7 @@ uses
   tyControls.Base, tyControls.StyleModel, tyControls.Css.Catalog,
   tyControls.Css.AddOns, tyControls.Button, tyControls.GlyphButtons,
   tyControls.ListBox, tyControls.CheckListBox, tyControls.CheckComboBox, tyControls.TabStrip,
-  tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover,
+  tyControls.ToolBar, tyControls.Ribbon, tyControls.Popover, tyControls.ScrollBar,
   tyControls.Css.Complete;
 
 type
@@ -196,6 +196,10 @@ begin
     ANames.AddStrings(['--checklist-header-background', '--checklist-header-color']);
   if (ATarget is TTyCustomCheckListBox) or (ATarget is TTyCustomCheckComboBox) then
     ANames.Add('--checkbox-size');
+  { the scroll bar, and whatever has bars of its own: they ask the control they are part of }
+  if (AKey = 'TyScrollBar') or (AKey = 'TyButtonGroup') or (AKey = 'TyDBCtrlGrid')
+     or Supports(ATarget, ITyScrollBarFrameHost) then
+    ANames.Add(TyScrollBarArrowVar);
   if (AKey = 'TyTreeView') or (AKey = 'TyListView') or (AKey = 'TyGrid') then
     ANames.AddStrings(['--sort-glyph', '--sort-glyph-color', '--sort-glyph-size']);
   case AKey of

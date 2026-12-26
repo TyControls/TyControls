@@ -73,6 +73,12 @@
      than 3:1 in a light mode and in a dark one; mixed and not translucent, so that it comes out
      the same wherever a box stands. A skin that has its own outline names it here. */
   --checkbox-border:  mix(var(--surface), var(--on-surface), 60%);
+  /* #753: the arrows at the two ends of a scroll bar, the `color` of TyScrollBar. Apart from
+     --scroll-handle, which is chosen for the area of the thumb and vanishes in a small triangle.
+     Mixed like the outline above, a little stronger, as a track may be darker than the surface:
+     more than 3:1 against the track in a light mode and in a dark one. A skin whose system has a
+     colour of its own names it here. */
+  --scrollbar-arrow:  mix(var(--surface), var(--on-surface), 70%);
   /* The data grid's body. Its own token, not --input-bg: dark modes raise the field wells above
      the surface and the grid has always sat on the surface itself, so a skin that wants a
      field-white grid says so here. */
@@ -753,10 +759,9 @@ TyComboBox:disabled { opacity: var(--disabled-opacity); }
 
 TyScrollBar {
   background: var(--chrome-bar-bg);
-  color: var(--scroll-handle);
+  color: var(--scrollbar-arrow);
   border-radius: var(--radius-scroll);
 }
-TyScrollBar:hover  { color: var(--scroll-handle-hover); }
 TyScrollBar:active { color: var(--accent); }
 TyScrollBar:focus  { outline: 2px var(--focus-ring); }
 TyScrollBar:disabled { opacity: var(--disabled-opacity); }

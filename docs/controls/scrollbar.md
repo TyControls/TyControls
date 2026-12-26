@@ -272,10 +272,9 @@ TTyScrollBar 继承 `TTyCustomControl` 的状态机制：
 ```css
 TyScrollBar {
   background: var(--chrome-bar-bg);      /* 轨道背景 */
-  color: var(--scroll-handle);           /* 端部箭头墨色（tier-b 字形） */
+  color: var(--scrollbar-arrow);         /* 端部箭头墨色（tier-b 字形） */
   border-radius: var(--radius-scroll);
 }
-TyScrollBar:hover  { color: var(--scroll-handle-hover); }
 TyScrollBar:active { color: var(--accent); }
 TyScrollBar:focus    { outline: 2px var(--focus-ring); }   /* 焦点环 */
 TyScrollBar:disabled { opacity: var(--disabled-opacity); }
@@ -288,6 +287,17 @@ TyScrollThumb:active { background: var(--accent); }
 
 另有一个 metric 令牌 `--scrollbar-auto-hide`，控制闲下来之后淡不淡出，`light.tycss` 里是 `-1`（不淡）。见 §7。
 
+端部箭头用 `TyScrollBar` 的 `color`。内置主题里它是令牌 `--scrollbar-arrow`（4.0），`light.tycss` 里的值是 `mix(var(--surface), var(--on-surface), 70%)`；以前是滑块的颜色，画小三角太淡。
+
+- 在主题或控制器的 `StyleOverride` 里，设这个令牌，或者直接写 `TyScrollBar { color: … }`。主题给 `TyScrollBar` 写了别的颜色，箭头就用那个颜色，不看令牌；没写颜色就没有箭头。
+- 在单个滚动条的 `StyleOverride` 里，`--scrollbar-arrow: …;` 和 `color: …;` 都行，都写时以令牌为准。令牌也可以写在列表框、表格、备忘框这类自带滚动条的控件的 `StyleOverride` 里，管它自己的条。这样设了颜色，按下时也是它。
+- 指针移上去箭头颜色不变，变的是滑块。按住鼠标时箭头和滑块一起变成强调色；禁用时整条变淡，`classic` 皮肤里箭头变灰。
+- 内置主题里，静止时箭头和滑轨的对比度都不低于 3:1。按下时是强调色，有几套皮肤达不到：浅色的 `breeze`（1.92:1）、`macos`，深色的 `office`（2.22:1）、`material3`、`bootstrap`。
+
+```css
+:root { --scrollbar-arrow: #C2410C; }
+```
+
 宿主内嵌的条贴着宿主的边，滑道圆角不读 `TyScrollBar` 的 `border-radius`，读令牌 `--radius-scroll-embedded`，`light.tycss` 里是 `0`（方角）。改成非零，滑道两端会露出宿主底色的缺口。滑块照旧用 `TyScrollThumb` 的圆角。
 
 ### 纯主题菜谱：平时淡、碰到才亮
@@ -295,15 +305,15 @@ TyScrollThumb:active { background: var(--accent); }
 不动一行代码，只靠皮肤让滚动条平时退到背景里：
 
 ```css
-TyScrollBar { background: var(--chrome-bar-bg); color: var(--scroll-handle);
+TyScrollBar { background: var(--chrome-bar-bg); color: var(--scrollbar-arrow);
   border-radius: var(--radius-scroll); opacity: 0.3; }
-TyScrollBar:hover  { color: var(--scroll-handle-hover); opacity: 1; }
+TyScrollBar:hover  { opacity: 1; }
 TyScrollBar:active { color: var(--accent); opacity: 1; }
 TyScrollBar:focus  { outline: 2px var(--focus-ring); }
 TyScrollBar:disabled { opacity: var(--disabled-opacity); }
 ```
 
-**整块抄全，别只抄要改的那一条。** 皮肤里只要出现了 `TyScrollBar` 的任意一条规则，内置的那一整块就作废——不是逐条合并，`:hover` / `:focus` / `:disabled` 一起没。只写一句 `TyScrollBar { opacity: 0.3 }`，得到的是一条没有轨道底色、没有圆角、没有焦点环的滚动条。
+**整块抄全，别只抄要改的那一条。** 皮肤里只要出现了 `TyScrollBar` 的任意一条规则，内置的那一整块就作废——不是逐条合并，`:active` / `:focus` / `:disabled` 一起没。只写一句 `TyScrollBar { opacity: 0.3 }`，得到的是一条没有轨道底色、没有箭头、没有圆角、没有焦点环的滚动条。
 
 **半透明的条压在渐变或图片背景上，它那一竖条是单点采样出来的平色，不跟着背景走**——这份菜谱的 `opacity: 0.3`、内置的 `:disabled`，以及自动隐藏的淡入淡出过程，走的都是同一条合成分支。
 
@@ -311,7 +321,7 @@ TyScrollBar:disabled { opacity: var(--disabled-opacity); }
 
 - `DrawFrame` 绘制轨道背景（使用 `TyScrollBar` 的 `background`），并施加 `:focus` 焦点环、`:disabled` 的 `opacity`。
 - **滑块（thumb）是独立子部件 typeKey `TyScrollThumb`**（tier-a 着色面）：渲染器解析 `TyScrollThumb` 的样式，用其 `background.Color` 构造 `tfkSolid` 填充、以其 `border-radius` 为圆角绘制 thumb 矩形——不再借用 `TyScrollBar` 的 `color`。`TyScrollThumb` 支持 `:hover` / `:active`，其内置默认（`var(--scroll-handle)` / hover `var(--scroll-handle-hover)` / active `var(--accent)`、`border-radius: var(--radius-scroll)`）与旧版借用 `color` 时的渲染结果**逐字一致**，老主题升级后外观不变。
-- **端部箭头**仍是 tier-b 单色字形，墨色取 `TyScrollBar` 的 `color`（`TextColor`）。要单独改箭头颜色，改 `TyScrollBar { color: … }`；要改滑块颜色，改 `TyScrollThumb { background: … }`。详见 [tycss-reference.md](../tycss-reference.md) §8.3。
+- **端部箭头**仍是 tier-b 单色字形，墨色取 `TyScrollBar` 的 `color`（`TextColor`），见上文。要单独改箭头颜色，改令牌 `--scrollbar-arrow` 或 `TyScrollBar { color: … }`；要改滑块颜色，改 `TyScrollThumb { background: … }`。详见 [tycss-reference.md](../tycss-reference.md) §8.3。
 - 没有内置命名变体（`.class`）。
 
 ## 6. 状态过渡动画（batch⑤+⑥）

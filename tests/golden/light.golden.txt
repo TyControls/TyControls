@@ -48,11 +48,11 @@ TyComboBox||1 => pres[0,1,2,3,4,5,7,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFBCC0
 TyComboBox||2 => pres[0,1,2,3,4,5,7,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFD1D5DB/1/0 rad=6/6,6,6,6 pad=9,4,9,4 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyComboBox||3 => pres[0,1,2,3,4,5,7,12,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FF3B82F6/1/0 rad=6/6,6,6,6 pad=9,4,9,4 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=FF3B82F6/2/0
 TyComboBox||4 => pres[0,1,2,3,4,5,7,9,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFD1D5DB/1/0 rad=6/6,6,6,6 pad=9,4,9,4 fnt=/9/0 op=500 sh=00000000/0/0,0 ol=00000000/0/0
-TyScrollBar||0 => pres[0,1,4,] bg=k1/FFF0F0F0 ut=0 txt=FFD1D5DB bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyScrollBar||1 => pres[0,1,4,] bg=k1/FFF0F0F0 ut=0 txt=FFB2B5BA bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyScrollBar||0 => pres[0,1,4,] bg=k1/FFF0F0F0 ut=0 txt=FF626973 bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyScrollBar||1 => pres[0,1,4,] bg=k1/FFF0F0F0 ut=0 txt=FF626973 bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyScrollBar||2 => pres[0,1,4,] bg=k1/FFF0F0F0 ut=0 txt=FF3B82F6 bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyScrollBar||3 => pres[0,1,4,12,] bg=k1/FFF0F0F0 ut=0 txt=FFD1D5DB bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=FF3B82F6/2/0
-TyScrollBar||4 => pres[0,1,4,9,] bg=k1/FFF0F0F0 ut=0 txt=FFD1D5DB bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=500 sh=00000000/0/0,0 ol=00000000/0/0
+TyScrollBar||3 => pres[0,1,4,12,] bg=k1/FFF0F0F0 ut=0 txt=FF626973 bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=FF3B82F6/2/0
+TyScrollBar||4 => pres[0,1,4,9,] bg=k1/FFF0F0F0 ut=0 txt=FF626973 bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=500 sh=00000000/0/0,0 ol=00000000/0/0
 TyScrollThumb||0 => pres[0,4,] bg=k1/FFD1D5DB ut=0 txt=00000000 bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyScrollThumb||1 => pres[0,4,] bg=k1/FFB2B5BA ut=0 txt=00000000 bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyScrollThumb||2 => pres[0,4,] bg=k1/FF3B82F6 ut=0 txt=00000000 bd=00000000/0/0 rad=4/4,4,4,4 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0

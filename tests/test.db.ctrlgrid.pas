@@ -35,6 +35,8 @@ type
     procedure TestTemplateChildrenRoundTrip;
     procedure TestDesignerProvidesTheTemplateWhenUnbound;
     procedure TestScrollBarTracksRecords;
+    { #753 }
+    procedure TestScrollBarIsPaintedAgainInANewStyle;
     procedure TestSelectedColorPaintsTheLivePanel;
     procedure TestDarkSelectionUsesDarkSurface;
     procedure TestInactivePanelAndChildDrawAtDeviceScale;
@@ -84,6 +86,7 @@ uses
 
 type
   TGridAccess = class(TTyDBCtrlGrid);
+  TBarAccess = class(TTyScrollBar);
   TWindowAccess = class(TTyCustomDBEdit);
   TCustomControlAccess = class(TCustomControl);
   TComponentAccess = class(TComponent);
@@ -459,6 +462,24 @@ begin
     FGrid.Parent := FForm;
   end;
   AssertFalse('no live controls when dataset is closed', FGrid.Panel.Visible);
+end;
+
+{ Its arrows are in the colour the grid's StyleOverride gives. }
+procedure TDBCtrlGridTest.TestScrollBarIsPaintedAgainInANewStyle;
+var
+  Bar: TTyScrollBar;
+  Before: Cardinal;
+  I: Integer;
+begin
+  Bar := nil;
+  for I := 0 to FGrid.ControlCount - 1 do
+    if FGrid.Controls[I] is TTyScrollBar then Bar := TTyScrollBar(FGrid.Controls[I]);
+  AssertNotNull(Bar);
+  AssertTrue('there is something to scroll', Bar.Enabled);
+  FGrid.Invalidate;
+  Before := TBarAccess(Bar).FInvalidations;
+  FGrid.StyleOverride := '--scrollbar-arrow: #AA00AA;';
+  AssertTrue(TBarAccess(Bar).FInvalidations > Before);
 end;
 
 procedure TDBCtrlGridTest.TestScrollBarTracksRecords;

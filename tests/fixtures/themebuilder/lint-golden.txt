@@ -8,6 +8,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -435,6 +436,7 @@ undefined variable --overlay-hover
 == themes/builtin/showcase.tycss
 undefined variable --checkbox-border
 undefined variable --checkbox-border
+undefined variable --scrollbar-arrow
 undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --checkbox-border
@@ -605,6 +607,7 @@ undefined variable --pad-field
 undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
+undefined variable --scrollbar-arrow
 undefined variable --pad-field
 undefined variable --pad-field
 undefined variable --checkbox-border
@@ -616,6 +619,7 @@ undefined variable --pad-field
 undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
+undefined variable --scrollbar-arrow
 undefined variable --disabled-opacity
 undefined variable --pad-field
 undefined variable --surface-hover
@@ -635,6 +639,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -672,6 +677,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -709,6 +715,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -746,6 +753,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -783,6 +791,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -820,6 +829,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -857,6 +867,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -894,6 +905,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -931,6 +943,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -968,6 +981,7 @@ undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
 undefined variable --font-size-base
+undefined variable --scrollbar-arrow
 undefined variable --font-size-title
 undefined variable --font-size-base
 undefined variable --font-size-base
@@ -1000,6 +1014,7 @@ undefined variable --pad-field
 undefined variable --checkbox-border
 undefined variable --checkbox-border
 undefined variable --pad-field
+undefined variable --scrollbar-arrow
 undefined variable --pad-field
 undefined variable --pad-field
 undefined variable --checkbox-border

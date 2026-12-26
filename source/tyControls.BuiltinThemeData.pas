@@ -150,10 +150,9 @@ begin
     '' + LineEnding +
     'TyScrollBar {' + LineEnding +
     '  background: var(--surface-chrome);' + LineEnding +
-    '  color: var(--scroll-handle);' + LineEnding +
+    '  color: var(--scrollbar-arrow);' + LineEnding +
     '  border-radius: var(--radius-scroll);' + LineEnding +
     '}' + LineEnding +
-    'TyScrollBar:hover  { color: var(--scroll-handle-hover); }' + LineEnding +
     'TyScrollBar:active { color: var(--accent); }' + LineEnding +
     'TyScrollBar:focus  { outline: 2px var(--focus-ring); }' + LineEnding +
     'TyScrollBar:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
@@ -851,10 +850,9 @@ begin
     '' + LineEnding +
     'TyScrollBar {' + LineEnding +
     '  background: var(--surface-chrome);' + LineEnding +
-    '  color: var(--scroll-handle);' + LineEnding +
+    '  color: var(--scrollbar-arrow);' + LineEnding +
     '  border-radius: var(--radius-scroll);' + LineEnding +
     '}' + LineEnding +
-    'TyScrollBar:hover  { color: var(--scroll-handle-hover); }' + LineEnding +
     'TyScrollBar:active { color: var(--accent); }' + LineEnding +
     'TyScrollBar:focus  { outline: 2px var(--focus-ring); }' + LineEnding +
     'TyScrollBar:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
@@ -3148,6 +3146,7 @@ begin
     '  --input-bg:      var(--field);' + LineEnding +
     '  --input-border:  var(--field-border);' + LineEnding +
     '  --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */' + LineEnding +
+    '  --scrollbar-arrow: var(--ink);   /* #753: Breeze draws them in its text colour */' + LineEnding +
     '  --grid-bg:       var(--field);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -3482,6 +3481,7 @@ begin
     '  --input-bg:      var(--field);' + LineEnding +
     '  --input-border:  var(--border);' + LineEnding +
     '  --checkbox-border: var(--border);   /* #714: an empty check box, radio button, tree or list box */' + LineEnding +
+    '  --scrollbar-arrow: var(--ink);   /* #753: black, as in the system */' + LineEnding +
     '  --grid-bg:       var(--field);' + LineEnding +
     '  /* #349: a group row is a band of the button face across the white well, a footer row a' + LineEnding +
     '     plain row under a shadow-grey rule -- no translucent tint in this idiom. */' + LineEnding +
@@ -3711,7 +3711,7 @@ begin
     'TyMenuView, TyMenuPopup { render-style: bevel3d; background: var(--surface); color: var(--on-surface); padding: var(--pad-control); }' + LineEnding +
     '' + LineEnding +
     '/* Scroll bar and track bar: a raised grey thumb on a light channel -- no pill, no accent. */' + LineEnding +
-    'TyScrollBar        { background: var(--surface-track); color: var(--ink); border-radius: 0; }' + LineEnding +
+    'TyScrollBar        { background: var(--surface-track); color: var(--scrollbar-arrow); border-radius: 0; }' + LineEnding +
     'TyScrollBar:disabled { color: var(--ink-disabled); }' + LineEnding +
     'TyScrollThumb      { render-style: bevel3d; background: var(--scroll-handle); }' + LineEnding +
     'TyScrollThumb:hover  { render-style: bevel3d; background: var(--scroll-handle-hover); }' + LineEnding +
@@ -3810,6 +3810,7 @@ begin
     '  --input-bg:     var(--field);' + LineEnding +
     '  --input-border: var(--border);' + LineEnding +
     '  --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */' + LineEnding +
+    '  --scrollbar-arrow: var(--check-border);   /* #753: the arrows of a scroll bar */' + LineEnding +
     '  --grid-bg:      var(--field);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -5334,10 +5335,9 @@ begin
     '' + LineEnding +
     'TyScrollBar {' + LineEnding +
     '  background: var(--surface-chrome);' + LineEnding +
-    '  color: var(--scroll-handle);' + LineEnding +
+    '  color: var(--scrollbar-arrow);' + LineEnding +
     '  border-radius: var(--radius-scroll);' + LineEnding +
     '}' + LineEnding +
-    'TyScrollBar:hover  { color: var(--scroll-handle-hover); }' + LineEnding +
     'TyScrollBar:active { color: darken(--accent, 8%); }' + LineEnding +
     'TyScrollBar:focus  { outline: 2px var(--focus-ring); }' + LineEnding +
     'TyScrollBar:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
@@ -6106,6 +6106,7 @@ begin
     '  --input-bg:      var(--field);' + LineEnding +
     '  --input-border:  var(--field-border);' + LineEnding +
     '  --checkbox-border: var(--check-border);   /* #714: an empty check box, radio button, tree or list box */' + LineEnding +
+    '  --scrollbar-arrow: mix(var(--surface), var(--ink), 60%);   /* #753: the arrows of a scroll bar, #606060 in the system */' + LineEnding +
     '  --grid-bg:       var(--field);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -6417,6 +6418,7 @@ begin
     '  --input-bg:     var(--field);' + LineEnding +
     '  --input-border: var(--border);' + LineEnding +
     '  --checkbox-border: var(--border-strong);   /* #714: an empty check box, radio button, tree or list box */' + LineEnding +
+    '  --scrollbar-arrow: var(--border-strong);   /* #753: the arrows of a scroll bar */' + LineEnding +
     '  --grid-bg:      var(--field);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -6773,6 +6775,7 @@ begin
     '  --input-bg:      var(--field);' + LineEnding +
     '  --input-border:  var(--field-border);' + LineEnding +
     '  --checkbox-border: var(--field-border);   /* #714: an empty check box, radio button, tree or list box */' + LineEnding +
+    '  --scrollbar-arrow: #4D6185;   /* #753: the arrows of a scroll bar, in the blue of Luna */' + LineEnding +
     '  --grid-bg:       var(--field);' + LineEnding +
     '  /* #349: a group row is a band of the Luna window colour across the white well, a footer' + LineEnding +
     '     row a plain row under the field-edge rule -- no translucent tint in this idiom. */' + LineEnding +

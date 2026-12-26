@@ -594,6 +594,7 @@ begin
   FScrollBar.Parent := Self;
   FScrollBar.AutoHide := sbahNever;
   FScrollBar.AnimationsEnabled := False;
+  FScrollBar.BuiltIn := True;
   FScrollBar.OnChange := @ScrollBarChanged;
   ResizeToPanels;
   if Application <> nil then Application.AddOnKeyDownBeforeHandler(@AppKeyDownBefore);
@@ -818,6 +819,7 @@ var
   Ink: TTyColor;
 begin
   inherited StyleLayoutChanged;
+  if FScrollBar <> nil then FScrollBar.Invalidate;   // its arrows (#753)
   FReplicasStale := True;
   if FPanel <> nil then
   begin

@@ -199,6 +199,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 | `--input-bg` | `var(--surface)` | 输入类控件的底色:编辑框、下拉框、列表框、备忘框、微调框、日历、日期框、树、列表视图 |
 | `--input-border` | `var(--border)` | 同一批输入类控件的边框色;与 `--border` 分开,皮肤改输入框边框时不会连带分隔线、网格线和面板边框 |
 | `--checkbox-border` | `mix(var(--surface), var(--on-surface), 60%)` | 没勾选的方框的轮廓:复选框、单选框,以及树、列表视图、复选列表框、表格和表头分节里的方框(4.0)。以前用的是输入框的边框色,太淡,空框看不出来。默认值在浅色和深色下和底色的对比都超过 3:1。模仿系统的皮肤设的是那个系统复选框的轮廓色,其中 `adwaita`、`aero`、`antdesign`、`bootstrap`、`breeze`、`macos`、`ubuntu`、`xp` 比较淡:想要更明显,改这一个令牌就行。禁用的框轮廓保持很淡 |
+| `--scrollbar-arrow` | `mix(var(--surface), var(--on-surface), 70%)` | 滚动条两端的箭头,由 `TyScrollBar` 的 `color` 引用(4.0)。以前用的是滑块的颜色,画小三角太淡。`breeze`、`classic`、`fluent`、`win10`、`win11`、`xp` 设的是各自系统的箭头颜色;内置主题里静止时和滑轨的对比都不低于 3:1 |
 | `--grid-bg` | `var(--surface)` | 数据表格正文的底色 |
 | `--richedit-colors` | `document` | 富文本的外观:`document`(白纸,不随主题)或 `theme`(底和字随主题);由 `TTyRichEdit` 读,控件自己 StyleOverride 里的写法是 `ColorMode`;写了这两个词以外的词会被忽略,由上一层决定 |
 | `--paper` | `#FFFFFF` | 富文本文档外观的纸色;随主题外观只认控件自己 StyleOverride 里的这个(= `PaperColor`)。页面设置和打印预览也使用这个纸色 |
@@ -270,6 +271,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 `TTyAccordion` 的 `--accordion-spacing`、`--accordion-splitter-size`、`--accordion-min-body-height`(设了 `Spacing`、`MinBodyHeight` 属性时以属性为准);表格的 `--grid-*` 令牌,包括树形列的 `--grid-tree-*`(§3.7);
 `TTyHeaderControl` 的 `--headercontrol-icon-size`、`--headercontrol-icon-gap`,以及它读来画分节复选框的
 `--checkbox-size`、`--checkbox-gap`;`TTyCheckListBox` 和 `TTyCheckComboBox` 的 `--checkbox-size`;
+`TTyScrollBar` 的 `--scrollbar-arrow`,自带滚动条的控件(列表框、备忘框、表格、树、列表视图、滚动框等)也认它,管自己的条;
 `TTyNavigationView` 的 `--navview-*` 尺寸令牌和 `--navview-selection-style`;`TTySplitView` 的 `--splitview-animation-duration`。
 其他控件暂时只认主题里的值。另外,每个控件都认 §3.6 的 `--over-parent-chrome`。
 3.0.4 以前的版本会忽略控件 `StyleOverride` 里的 `--` 声明,用新版本保存的窗体在旧版本里照样能打开。
@@ -1683,7 +1685,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 
 | typeKey | 画什么 | 谁解析 | 状态 |
 |---|---|---|---|
-| `TyScrollBar` | 滚动条轨道背景;端部箭头墨色用 `color`(tier-b) | `TTyScrollBar` | `:hover` `:active` `:focus` `:disabled` |
+| `TyScrollBar` | 滚动条轨道背景;端部箭头墨色用 `color`(tier-b),内置主题里是令牌 `--scrollbar-arrow`(§3.3) | `TTyScrollBar` | `:hover` `:active` `:focus` `:disabled` |
 | `TyScrollThumb` | 滑块的独立填充与圆角(tier-a) | `TTyScrollBar` | `:hover` `:active` |
 | `TySplitter` | 分隔条(内置 `background: none`,只有握把墨色) | `TTySplitter` | `:hover` |
 | `TyStatusBar` | 状态栏条带 | `TTyStatusBar` | — |

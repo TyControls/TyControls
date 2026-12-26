@@ -351,6 +351,7 @@ type
     { A theme switch reaches every control as a bare Invalidate, and the new theme's font and
       padding change the width the captions need — so an AutoSize bar must re-fit here too. }
     procedure Invalidate; override;
+    procedure StyleLayoutChanged; override;
     procedure Paint; override;
     procedure Resize; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -1661,6 +1662,7 @@ begin
         FScrollBar.TabStop := False;
         FScrollBar.OnChange := @ScrollBarChange;
         FScrollBar.AnimationsEnabled := False;
+        FScrollBar.BuiltIn := True;
         FScrollBar.ControlStyle := FScrollBar.ControlStyle + [csNoDesignVisible];
       end;
       FScrollBar.Align := alRight;
@@ -1711,6 +1713,12 @@ begin
     UpdateScrollBar;
     Invalidate;
   end;
+end;
+
+procedure TTyCustomButtonGroup.StyleLayoutChanged;
+begin
+  inherited StyleLayoutChanged;
+  if FScrollBar <> nil then FScrollBar.Invalidate;   // its arrows (#753)
 end;
 
 procedure TTyCustomButtonGroup.Resize;

@@ -35,6 +35,9 @@ const
     抹白;令牌走合并后的变量层,皮肤不写就继承基础层,没有这两种故障。 }
   TyScrollBarEmbeddedRadiusVar = '--radius-scroll-embedded';
   TyScrollBarEmbeddedRadiusDef = 0;
+  { #753. The colour of the two end arrows in the built-in themes, whose TyScrollBar rules take
+    their `color` from it. The control asks for it only in a StyleOverride, see ArrowColor. }
+  TyScrollBarArrowVar = '--scrollbar-arrow';
 
 type
   TTyScrollBar = class;
@@ -89,6 +92,7 @@ type
     FTrackPos: Integer;
     FAnimEnabled: Boolean;
     FAutoHide: TTyScrollBarAutoHide;
+    FBuiltIn: Boolean;
     { 上一次缓动滴答的时刻(0 = 还没开始)。用来算真实经过时间。 }
     FLastTickMs: QWord;
     { 本次位置变化要不要立刻刷自己(只在拖动中置位)。 }
@@ -206,6 +210,9 @@ type
     procedure FocusAfterClick;
     { 主题说的延时，按 (model, ThemeVersion) 缓存。见实现处：热路径上一拍要问两次。 }
     function ThemeAutoHideMs: Integer;
+    { The end arrows of a bar in AStyle: TyScrollBarArrowVar from this bar's own StyleOverride or
+      from that of the control it is built into, else the text colour of AStyle. }
+    function ArrowColor(const AStyle: TTyStyleSet): TTyColor;
   protected
     FDragging: Boolean;
     { Invalidate 被调过几次。只增不减,只给测试读 —— 它记在**真正的** Invalidate 里,所以
@@ -403,6 +410,10 @@ type
 
       延时**故意不给属性**：单控件要不同延时是臆想需求。整体调快调慢改主题。 }
     property AutoHide: TTyScrollBarAutoHide read FAutoHide write SetAutoHide default sbahDefault;
+    { Set by a control on a bar it makes for itself when it is no ITyScrollBarFrameHost, whose bars
+      are known without it (IsEmbedded). The arrows of such a bar go with that control's
+      StyleOverride. Owner does not tell, for the reason given at EmbedsScrollBar. }
+    property BuiltIn: Boolean read FBuiltIn write FBuiltIn;
     { RIGHT-TO-LEFT HORIZONTAL BAR: Min sits at the RIGHT end of the track and a rising
       Position walks the thumb LEFTWARDS. That is Windows' behaviour for a mirrored window,
       not a preference — a horizontal bar under WS_EX_LAYOUTRTL comes out reflected. The
@@ -1581,10 +1592,22 @@ begin
   Result := (Parent <> nil) and TyApplicationPaints(Parent);
 end;
 
+type
+  THostStyle = class(TTyCustomControl);
+
+function TTyCustomScrollBar.ArrowColor(const AStyle: TTyStyleSet): TTyColor;
+begin
+  if OwnStyleColor(TyScrollBarArrowVar, Result) then Exit;
+  if not ((FBuiltIn or IsEmbedded) and (Parent is TTyCustomControl)
+     and THostStyle(Parent).OwnStyleColor(TyScrollBarArrowVar, Result)) then
+    Result := AStyle.TextColor;
+end;
+
 procedure TTyCustomScrollBar.PaintBody(APainter: TTyPainter; const ARect, ASpan: TRect;
   const AStyle: TTyStyleSet);
 var
   ThumbS: TTyStyleSet;
+  Arrow: TTyColor;
   Track, ThumbR, LoR, HiR: TRect;
   ThumbFill: TTyFill;
   ThumbStates: TTyStateSet;
@@ -1646,12 +1669,13 @@ begin
   ButtonRects(ARect, LoR, HiR);
   if (LoR.Right > LoR.Left) then   // buttons exist
   begin
+    Arrow := ArrowColor(AStyle);
     if FKind = sbVertical then
     begin
       // v3/C5 overridable. Triangles: a scroll-bar end button steps the view, the same role
       // the spin buttons have, and Windows draws both from the same triangular idiom.
-      TyDrawGlyph(APainter, ActiveController, GlyphBox(LoR), tgTriangleUp,   AStyle.TextColor, 2, 1);
-      TyDrawGlyph(APainter, ActiveController, GlyphBox(HiR), tgTriangleDown, AStyle.TextColor, 2, 1);
+      TyDrawGlyph(APainter, ActiveController, GlyphBox(LoR), tgTriangleUp,   Arrow, 2, 1);
+      TyDrawGlyph(APainter, ActiveController, GlyphBox(HiR), tgTriangleDown, Arrow, 2, 1);
     end
     else
     begin
@@ -1662,8 +1686,8 @@ begin
         the left-end button now steps Position UP (see MouseDown), because that is the
         direction the thumb travels when it goes left. Drawing tgArrowRight on the left
         would make the button point away from where it sends the thumb. }
-      TyDrawGlyph(APainter, ActiveController, GlyphBox(LoR), tgTriangleLeft,  AStyle.TextColor, 2, 1);
-      TyDrawGlyph(APainter, ActiveController, GlyphBox(HiR), tgTriangleRight, AStyle.TextColor, 2, 1);
+      TyDrawGlyph(APainter, ActiveController, GlyphBox(LoR), tgTriangleLeft,  Arrow, 2, 1);
+      TyDrawGlyph(APainter, ActiveController, GlyphBox(HiR), tgTriangleRight, Arrow, 2, 1);
     end;
   end;
 end;

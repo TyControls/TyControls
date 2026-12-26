@@ -32,6 +32,7 @@ type
     procedure APopoverSeedsValuesFromItsOwnController;
     procedure EveryTokenAControlReadsIsOffered;
     procedure AButtonGroupOffersItsOpacity;
+    procedure AControlWithScrollBarsOffersTheirArrows;
   end;
 
 implementation
@@ -44,7 +45,8 @@ uses
   tyControls.Shape, tyControls.CharImage, tyControls.ShellTreeView, tyControls.ListGroupPanel,
   tyControls.CheckBox,
   tyControls.Grid, tyControls.PageControl, tyControls.Ribbon, tyControls.Form, tyControls.Dialogs,
-  tyControls.Popover, tyControls.ButtonGroup;
+  tyControls.Popover, tyControls.ScrollBar, tyControls.ScrollBox, tyControls.ButtonGroup,
+  tyControls.DB.CtrlGrid;
 
 type
   TThirdPartyButton = class(TTyCustomButton)
@@ -191,6 +193,33 @@ begin
   AssertTrue(Has(ref.Properties, 'color'));
   AssertTrue(Has(ref.Properties, 'opacity'));
   AssertFalse(Has(ref.Properties, 'border'));
+end;
+
+{ #753: the bars a control is made with ask it for the token (TTyCustomScrollBar.ArrowColor). }
+procedure TStyleOverrideReferenceTest.AControlWithScrollBarsOffersTheirArrows;
+
+  procedure Offered(ATarget: TComponent; AYes: Boolean);
+  var
+    name: string;
+  begin
+    name := ATarget.ClassName;
+    AssertEquals(name, AYes, Has(ReferenceFor(ATarget).Tokens, '--scrollbar-arrow'));
+  end;
+
+begin
+  Offered(TTyScrollBar.Create(nil), True);
+  Offered(TTyListBox.Create(nil), True);
+  Offered(TTyCheckListBox.Create(nil), True);
+  Offered(TTyDBMemo.Create(nil), True);
+  Offered(TTyRichEdit.Create(nil), True);
+  Offered(TTyStringGrid.Create(nil), True);
+  Offered(TTyShellTreeView.Create(nil), True);
+  Offered(TTyScrollBox.Create(nil), True);
+  Offered(TTyListGroupPanel.Create(nil), True);
+  Offered(TTyButtonGroup.Create(nil), True);
+  Offered(TTyDBCtrlGrid.Create(nil), True);
+  Offered(TTyButton.Create(nil), False);
+  Offered(TTyCheckBox.Create(nil), False);
 end;
 
 procedure TStyleOverrideReferenceTest.AButtonGroupOffersItsOpacity;

@@ -241,6 +241,7 @@ begin
   FScroll.Parent := Self;
   FScroll.Kind := sbVertical;
   FScroll.Align := alRight;
+  FScroll.BuiltIn := True;
   FScroll.OnChange := @ScrollChanged;
 end;
 
