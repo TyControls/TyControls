@@ -9,7 +9,7 @@ uses
   testregistry,
   {$IFDEF LCLWin32}
   StdCtrls, ExtCtrls, tyControls.Edit,   // #720: a form with the focus in it, and a Cancel button
-  tyControls.ComboBox, tyControls.Menu,  // #745: what opens a window of its own
+  tyControls.ComboBox, tyControls.DateTimePicker, tyControls.Menu,  // #745: what opens a window
   {$ENDIF}
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Popover,
@@ -340,15 +340,23 @@ type
     FItemClicks: Integer;
     FMenu: TTyPopupMenu;
     FListProc: TWndMethod;
+    FGiveTo: HWND;          // who gets the activation as the list is hidden, 0: nobody
+    FStranger: HWND;        // a window the LCL does not know
     FInner: TTyPopover;     // a TPopWindowed; ShowInner's
     procedure ShowInner(Sender: TObject);
     procedure HideOuter(Sender: TObject);
     procedure ListMessage(var AMessage: TLMessage);
     procedure ShowOrdinary;
     procedure OpenList;
+    procedure OpenCalendar(AField: TTyDateTimePicker);
     { The window that has the activation: what was opened. }
     function Opened: TCustomForm;
     function OpenedContent: TWinControl;
+    { A window the LCL does not know becomes the active one; for the LCL, what was opened still
+      is. The system activates another window when the active one closes, but only in the program
+      the user is in: a test run may be that one, or not, or on a locked desktop. What closes
+      after this is not the active window, so the system leaves it to the test who is next. }
+    procedure LeaveItToAStranger;
     { The popover is up, and what was opened from it has the activation. }
     procedure CheckUnder(const AMsg: string);
     { The popover is up, has the activation, and a click away closes it. }
@@ -369,7 +377,7 @@ type
     procedure TestAClickElsewhereClosesBoth;
     procedure TestAClickIntoThePopoverClosesTheList;
     procedure TestTheSystemHandsTheActivationOnToTheForm;
-    procedure TestItTakesTheActivationBackFromTheForm;
+    procedure TestItHasTheActivationAgainWhoeverGotIt;
     procedure TestAPressOnItsTarget;
     procedure TestWithCloseOnClickOutsideOff;
     procedure TestTheCalendarOfADateField;
@@ -402,7 +410,7 @@ uses
   CocoaAll,
   {$ENDIF}
   {$IFDEF LCLWin32}
-  LCLIntf, tyControls.PlatformWS, tyControls.DateTimePicker, tyControls.ValueListEditor,
+  LCLIntf, tyControls.PlatformWS, tyControls.ValueListEditor,
   {$ENDIF}
   Menus,   // ActivePopupMenu
   tyControls.ToolBar;
@@ -5996,10 +6004,14 @@ begin
   FCombo.Items.CommaText := 'One,Two,Three';
   FItemClicks := 0;
   FFailure := '';
+  FStranger := CreateWindowEx720(0, 'STATIC', '', LongInt(WS_POPUP), CFar720 + 600, CFar720, 100,
+    50, 0, 0, HInstance, nil);
+  AssertTrue('setup: a window', FStranger <> 0);
 end;
 
 procedure TPopoverOpened745Test.TearDown;
 begin
+  DestroyWindow(FStranger);
   FreeAndNil(FMenu);
   inherited TearDown;
   FCombo := nil;
@@ -6032,6 +6044,17 @@ begin
   AssertTrue('setup: the list is open', FCombo.DroppedDown);
 end;
 
+{ Nor does a date field, and it does not let a test say otherwise. }
+procedure TPopoverOpened745Test.OpenCalendar(AField: TTyDateTimePicker);
+begin
+  ShowOrdinary;
+  Pump720(210);
+  AField.DroppedDown := True;
+  Pump720(20);
+  AssertTrue('setup: the calendar is open', AField.DroppedDown);
+  CheckUnder('the calendar');
+end;
+
 function TPopoverOpened745Test.Opened: TCustomForm;
 begin
   Result := Screen.ActiveCustomForm;
@@ -6040,6 +6063,13 @@ end;
 function TPopoverOpened745Test.OpenedContent: TWinControl;
 begin
   Result := Opened.Controls[0] as TWinControl;
+end;
+
+procedure TPopoverOpened745Test.LeaveItToAStranger;
+begin
+  ShowWindow(FStranger, SW_SHOWNA);
+  Activate720(FStranger);
+  AssertTrue('setup: the stranger is the active window', GetActiveWindow = FStranger);
 end;
 
 procedure TPopoverOpened745Test.CheckUnder(const AMsg: string);
@@ -6159,14 +6189,13 @@ end;
   thread's activation is then no news to the LCL until the form gets it. }
 procedure TPopoverOpened745Test.TestTheSystemHandsTheActivationOnToTheForm;
 var
-  raw: HWND;
   P: TPopWindowed;
 
   procedure ListGoesAndTheFormIsActive;
   begin
     P.Refused := False;
     OpenList;
-    Activate720(raw);
+    LeaveItToAStranger;
     P.Refused := True;
     P.Activations := 0;
     FCombo.CloseUp;
@@ -6183,52 +6212,68 @@ var
 
 begin
   P := TPopWindowed(FPop);
-  raw := CreateWindowEx720(0, 'STATIC', '', LongInt(WS_POPUP) or WS_VISIBLE, CFar720 + 600,
-    CFar720, 100, 50, 0, 0, HInstance, nil);
-  AssertTrue('setup: a window', raw <> 0);
-  try
-    ListGoesAndTheFormIsActive;
-    ClickAt(FEdit);
-    CheckClosed('the next click elsewhere');
+  ListGoesAndTheFormIsActive;
+  ClickAt(FEdit);
+  CheckClosed('the next click elsewhere');
 
-    ListGoesAndTheFormIsActive;
-    PressEscape(FEdit);
-    AssertFalse('Escape closes it from there', P.Showing);
-    AssertTrue('as Escape', P.HideReason = phrEscape);
+  ListGoesAndTheFormIsActive;
+  PressEscape(FEdit);
+  AssertFalse('Escape closes it from there', P.Showing);
+  AssertTrue('as Escape', P.HideReason = phrEscape);
 
-    ListGoesAndTheFormIsActive;
-    ClickAt(FFirst);
-    CheckOrdinary('a click into it');
-  finally
-    DestroyWindow(raw);
-  end;
+  ListGoesAndTheFormIsActive;
+  ClickAt(FFirst);
+  CheckOrdinary('a click into it');
 end;
 
 procedure TPopoverOpened745Test.ListMessage(var AMessage: TLMessage);
 begin
   FListProc(AMessage);
-  if (AMessage.Msg = CM_VISIBLECHANGED) and (AMessage.WParam = 0) then Activate720(FForm.Handle);
+  if (AMessage.Msg = CM_VISIBLECHANGED) and (AMessage.WParam = 0) and (FGiveTo <> 0) then
+    Activate720(FGiveTo);
 end;
 
-{ As the list is hidden the system activates another window, and that is the form: so it goes on
-  Windows for a menu, which the popover does not own. The popover has it back at once. }
-procedure TPopoverOpened745Test.TestItTakesTheActivationBackFromTheForm;
+{ As the list is hidden the system activates another window: the popover, as the owner of the list;
+  for a menu, which it does not own, the one that was active before; or none, where the user is in
+  another program. In the end the popover has the activation, and asks for it only where it was not
+  given it. }
+procedure TPopoverOpened745Test.TestItHasTheActivationAgainWhoeverGotIt;
+type
+  TGiven = (gvNobody, gvThePopover, gvTheForm);
+const
+  CNames: array[TGiven] of string = ('nobody', 'the popover', 'the form');
 var
+  P: TPopWindowed;
   f: TCustomForm;
+  given: TGiven;
 begin
-  OpenList;
-  f := Opened;
-  FListProc := f.WindowProc;
-  f.WindowProc := @ListMessage;
-  try
-    TForm720(FForm).Inactive := 0;
-    PressEscape(OpenedContent);
-    AssertFalse('setup: the list is closed', FCombo.DroppedDown);
-    AssertEquals('setup: the form was the active window', 1, TForm720(FForm).Inactive);
-  finally
-    f.WindowProc := FListProc;
+  P := TPopWindowed(FPop);
+  for given := Low(TGiven) to High(TGiven) do
+  begin
+    OpenList;
+    f := Opened;
+    FListProc := f.WindowProc;
+    f.WindowProc := @ListMessage;
+    try
+      case given of
+        gvNobody: FGiveTo := 0;
+        gvThePopover: FGiveTo := P.Win.Handle;
+        gvTheForm: FGiveTo := FForm.Handle;
+      end;
+      LeaveItToAStranger;
+      TForm720(FForm).Inactive := 0;
+      P.Activations := 0;
+      PressEscape(OpenedContent);
+    finally
+      f.WindowProc := FListProc;
+    end;
+    AssertFalse(CNames[given] + ', setup: the list is closed', FCombo.DroppedDown);
+    AssertEquals(CNames[given] + ', setup: the form was the active window meanwhile',
+      Ord(given = gvTheForm), TForm720(FForm).Inactive);
+    AssertEquals(CNames[given] + ': the popover has asked for the activation',
+      Ord(given <> gvThePopover), P.Activations);
+    CheckOrdinary(CNames[given]);
   end;
-  CheckOrdinary('the popover');
 end;
 
 procedure TPopoverOpened745Test.TestAPressOnItsTarget;
@@ -6273,25 +6318,15 @@ end;
 procedure TPopoverOpened745Test.TestTheCalendarOfADateField;
 var
   d: TTyDateTimePicker;
-
-  procedure Drop;
-  begin
-    ShowOrdinary;
-    d.DroppedDown := True;
-    Pump720(20);
-    AssertTrue('setup: the calendar is open', d.DroppedDown);
-    CheckUnder('the calendar');
-  end;
-
 begin
   d := TTyDateTimePicker.Create(FForm);
   d.Parent := FPanel;
   d.SetBounds(110, 40, 100, 24);
-  Drop;
+  OpenCalendar(d);
   PressEscape(OpenedContent);
   AssertFalse('Escape closes the calendar', d.DroppedDown);
   CheckOrdinary('and that only');
-  Drop;
+  OpenCalendar(d);
   ClickAt(FEdit);
   AssertFalse('a click elsewhere: the calendar goes', d.DroppedDown);
   CheckClosed('with it');
@@ -6493,6 +6528,7 @@ begin
     ClickAt(box);
     AssertTrue('clicked into: both are up', inner.Showing and FPop.Showing);
     TPopWindowed(FPop).Activations := 0;
+    LeaveItToAStranger;
     inner.Hide;
     AssertEquals('the outer one does not take the activation', 0, TPopWindowed(FPop).Activations);
     AssertTrue('and stays', FPop.Showing);
@@ -6578,6 +6614,7 @@ begin
     All;
     inner.Refused := True;
     TPopWindowed(FPop).Activations := 0;
+    LeaveItToAStranger;
     PressEscape(OpenedContent);
     AssertTrue('refused: both stay', not c.DroppedDown and inner.Showing and FPop.Showing);
     AssertEquals('refused: the list was not the outer one''s', 0, TPopWindowed(FPop).Activations);
@@ -6625,11 +6662,8 @@ begin
         FInner.ActivateOnPopup := takesFocus;
         if calendar then
         begin
-          ShowOrdinary;
           d.OnChange := nil;
-          d.DroppedDown := True;
-          Pump720(20);
-          CheckUnder(msg + ', setup');
+          OpenCalendar(d);
           d.OnChange := @ShowInner;
           SendMessage(OpenedContent.Handle, LM_KEYDOWN, VK_RIGHT, 1);   // the next day
           SendMessage(OpenedContent.Handle, LM_KEYDOWN, VK_RETURN, 1);  // is picked
@@ -6794,6 +6828,7 @@ begin
   CheckClosed('back');
 
   OpenList;
+  LeaveItToAStranger;
   LoseTheUser;
   TPopWindowed(FPop).Activations := 0;
   FCombo.CloseUp;
@@ -6892,6 +6927,7 @@ begin
     AssertTrue('the user is left where he is', GetActiveWindow = f[0].Handle);
     AssertEquals('undisturbed', 0, P.Activations);
     P.Refused := True;
+    LeaveItToAStranger;
     f[0].Hide;
     AssertEquals('that one closed: it asks for the activation', 1, P.Activations);
     TyShowPassive(f[1]);
@@ -6916,11 +6952,13 @@ begin
   P.Activations := 0;
   Application.ModalStarted;
   try
+    LeaveItToAStranger;   // the dialog
     FCombo.CloseUp;
     P.WatchTick(50);
     AssertFalse('setup: the list is closed', FCombo.DroppedDown);
     AssertTrue('it stays', P.Showing);
     AssertEquals('where it is', 0, P.Activations);
+    AssertTrue('and the user in the dialog', GetActiveWindow = FStranger);
   finally
     Application.ModalFinished;
   end;
