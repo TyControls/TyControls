@@ -119,6 +119,14 @@ type
     function ChromeSignature: string;
   end;
 
+  { #741. A control that opens an editor over a cell: a grid. TTyDBCtrlGrid asks it, without
+    depending on the grid's unit. }
+  ITyCellEditorHost = interface
+    ['{9C4D1E57-2B80-4A6F-93D5-6E17A0C8F2B4}']
+    { The editor that is open, the control's own or one the application gave it; nil for none. }
+    function InplaceEditor: TWinControl;
+  end;
+
   { #172: a control whose Checked (a speed button's Down) and GroupIndex an action drives --
     TTyCheckBox, TTyRadioButton, TTyToggleSwitch and TTySpeedButton, of different lineages, so
     the link asks through this. LCL does the same with TButtonActionLink and

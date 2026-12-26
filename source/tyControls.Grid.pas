@@ -2742,7 +2742,7 @@ type
 
   { 完整体:自带**稀疏**单元格存储 + 二维光标 + 键鼠导航。
     稀疏的意思是只有写过的单元格才占内存 —— 100 万 x 100 的空表不花一分钱。 }
-  TTyCustomStringGrid = class(TTyCustomDrawGrid)
+  TTyCustomStringGrid = class(TTyCustomDrawGrid, ITyCellEditorHost)
   private
     { The cells written to: their texts, and with them their attributes (FAttrs). By row
       (#697): it was a hash table under the text 'col:row', and a row that came or went gave

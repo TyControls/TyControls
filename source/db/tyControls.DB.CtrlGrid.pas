@@ -196,8 +196,7 @@ implementation
 uses
   Math, TypInfo, DBCtrls, LCLIntf, LCLType,
   tyControls.Types, tyControls.Painter, tyControls.StyleModel, tyControls.ColorMath,
-  tyControls.Css.Parser, tyControls.RichEdit, tyControls.Edit, tyControls.Memo,
-  tyControls.ComboBox, tyControls.DateTimePicker, tyControls.TrackBar;
+  tyControls.Css.Parser, tyControls.RichEdit, tyControls.Edit;
 
 const
   CSelectedToken = '--dbctrlgrid-selected-bg';
@@ -342,17 +341,23 @@ begin
   Handled := True;
 end;
 
-{ An editor AParent made for itself and has open: a grid's cell editor, the box a name is
-  changed in. It stands in for something the current record shows while the user edits it, and
-  is no part of the template (#717). csNoDesignVisible marks the parts a control makes for
-  itself; its owner alone does not tell, as code may create a control with the panel it goes
-  on as its owner. Scroll bars, arrows and a "more" button have the mark as well, but a copy
-  shows those, so only what takes input counts. }
+{ An editor AParent has open: it stands in for something the current record shows while the
+  user edits it, and is no part of the template (#717). A grid says which one it is; it may be
+  the application's (OnCreateEditLink, OnSelectEditor), which nothing marks, and AChild, what the
+  grid holds, that control or the one it stands on (#741). The others open the edit a name is
+  changed in, or a filter typed in, which they made for themselves. csNoDesignVisible marks the
+  parts a control makes for itself; its owner alone does not tell, as code may create a control
+  with the panel it goes on as its owner. Scroll bars, arrows and a "more" button have the mark
+  as well, but a copy shows those, so only an edit counts. }
 function IsOpenEditorOf(AParent: TWinControl; AChild: TControl): Boolean;
+var
+  Host: ITyCellEditorHost;
 begin
   Result := (AChild.Owner = AParent) and (csNoDesignVisible in AChild.ControlStyle) and
-    ((AChild is TTyCustomEdit) or (AChild is TTyCustomMemo) or (AChild is TTyCustomComboBox) or
-     (AChild is TTyCustomDateTimePicker) or (AChild is TTyCustomTrackBar));
+    (AChild is TTyCustomEdit);
+  if Result or not (AChild is TWinControl) or
+    not Supports(AParent, ITyCellEditorHost, Host) then Exit;
+  Result := TWinControl(AChild).ContainsControl(Host.InplaceEditor);     { nil: no }
 end;
 
 procedure TPanelReplica.CopyChildren(ALive, ACopy: TWinControl);

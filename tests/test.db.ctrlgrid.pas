@@ -7,7 +7,8 @@ uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType, DB,
   fpcunit, testregistry, dbfixtures, tyControls.DB.CtrlGrid, tyControls.DB.Edits,
   tyControls.ScrollBar, tyControls.Controller, tyControls.BuiltinThemes,
-  tyControls.ColorMath, tyControls.Css.Values, tyControls.Panel, tyControls.Painter;
+  tyControls.ColorMath, tyControls.Css.Values, tyControls.Panel, tyControls.Painter,
+  tyControls.Grid, tyControls.DB.Grid;
 
 type
   TDBCtrlGridTest = class(TTestCase)
@@ -17,6 +18,10 @@ type
     FGrid: TTyDBCtrlGrid;
     FSeen: TStringList;
     FKeysSeen: Integer;
+    FLink: TTyGridEditLink;    { what GiveLink hands a grid }
+    FEditor: TWinControl;      { what PickEditor does }
+    procedure GiveLink(Sender: TObject; ACol, ARow: Integer; var ALink: TTyGridEditLink);
+    procedure PickEditor(Sender: TObject; Column: TTyDBGridColumn; var Editor: TWinControl);
     procedure PaintPanel(Sender: TObject; ACanvas: TCanvas; AIndex: Integer;
       const ARect: TRect; ASelected: Boolean);
     procedure Press(AKey: Word);
@@ -65,6 +70,10 @@ type
     procedure TestAnOpenRenameEditorIsNotOnTheOtherRecords;
     procedure TestWhatCodePutThereIsOnEveryRecord;
     procedure TestTheOtherPartsOfAControlAreOnEveryRecord;
+    { #741 }
+    procedure TestAHostEditorIsNotOnTheOtherRecords;
+    procedure TestASelectedEditorIsNotOnTheOtherRecords;
+    procedure TestItDoesNotTakeTheGridAlong;
     { #532 leftover: a grid in the panel }
     procedure TestEscapeInANestedGridCancelsTheCellFirst;
     procedure TestF2InANestedGridOpensItsEditor;
@@ -80,8 +89,8 @@ implementation
 
 uses
   LMessages, BufDataset, tyControls.TyLabel, tyControls.DB.Lists, tyControls.ComboBox,
-  tyControls.DB.DateTime, tyControls.Grid, tyControls.Columns, tyControls.Edit,
-  tyControls.Memo, tyControls.DB.Grid, tyControls.HotKey, tyControls.Button,
+  tyControls.DB.DateTime, tyControls.Columns, tyControls.Edit,
+  tyControls.Memo, tyControls.HotKey, tyControls.Button,
   tyControls.ListGroupPanel, tyControls.ListView, tyControls.TreeView, tyControls.ScrollBox;
 
 type
@@ -103,6 +112,21 @@ type
     constructor Create(AOwner: TComponent); override;
   end;
 
+  { An editor of the application's: the form owns it, and it may stand on a holder of its own
+    (InHolder), which the grid is not told of. }
+  THostEditLink = class(TTyGridEditLink)
+  public
+    Edit: TCountingProbe;
+    Holder: TTyPanel;
+    InHolder: Boolean;
+    function  CreateEditor(AParent: TWinControl; ACol, ARow: Integer): TWinControl; override;
+    procedure SetBounds(const ARect: TRect); override;
+    function  GetValue: string; override;
+    procedure SetValue(const AValue: string); override;
+    procedure FocusEditor; override;
+    procedure ReleaseEditor; override;
+  end;
+
   TFieldReads = class
     Count: Integer;
     procedure GetText(Sender: TField; var aText: string; DisplayText: Boolean);
@@ -122,6 +146,55 @@ constructor TCountingProbe.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   Inc(ProbeCreates);
+end;
+
+function THostEditLink.CreateEditor(AParent: TWinControl; ACol, ARow: Integer): TWinControl;
+begin
+  if Edit = nil then
+  begin
+    Holder := TTyPanel.Create(AParent.Owner);
+    Edit := TCountingProbe.Create(AParent.Owner);
+  end;
+  if InHolder then
+  begin
+    Holder.Parent := AParent;
+    Holder.Visible := True;
+    Edit.Parent := Holder;
+  end
+  else
+    Edit.Parent := AParent;
+  Edit.Visible := True;
+  Result := Edit;
+end;
+
+procedure THostEditLink.SetBounds(const ARect: TRect);
+begin
+  if not InHolder then Edit.BoundsRect := ARect
+  else
+  begin
+    Holder.BoundsRect := ARect;
+    Edit.SetBounds(2, 2, ARect.Right - ARect.Left - 4, ARect.Bottom - ARect.Top - 4);
+  end;
+end;
+
+function THostEditLink.GetValue: string;
+begin
+  Result := Edit.Text;
+end;
+
+procedure THostEditLink.SetValue(const AValue: string);
+begin
+  Edit.Text := AValue;
+end;
+
+procedure THostEditLink.FocusEditor;
+begin
+end;
+
+procedure THostEditLink.ReleaseEditor;
+begin
+  Edit.Visible := False;
+  Holder.Visible := False;
 end;
 
 procedure TFieldReads.GetText(Sender: TField; var aText: string; DisplayText: Boolean);
@@ -260,6 +333,18 @@ begin
   FGrid.Parent := FForm;
   FGrid.DataSource := FFixture.Src;
   FSeen := TStringList.Create;
+end;
+
+procedure TDBCtrlGridTest.GiveLink(Sender: TObject; ACol, ARow: Integer;
+  var ALink: TTyGridEditLink);
+begin
+  ALink := FLink;
+end;
+
+procedure TDBCtrlGridTest.PickEditor(Sender: TObject; Column: TTyDBGridColumn;
+  var Editor: TWinControl);
+begin
+  Editor := FEditor;
 end;
 
 procedure TDBCtrlGridTest.TearDown;
@@ -1691,6 +1776,143 @@ begin
   AssertTrue('no less while a cell is edited: ' + FSeen.CommaText,
     Shown('Row 02') and Shown('Row 03') and Shown('2') and Shown('3'));
   AssertEquals('none of them: ' + FSeen.CommaText, 6, FSeen.Count);
+end;
+
+{ #741. An editor from OnCreateEditLink is the application's control, and nothing marks it: the
+  grid says which one it is. A control the application put on the same grid stays on every
+  record. Mutations: the grid is not asked; only its child that IS the editor is left out, not
+  the one that holds it. The editor is not copied either: a control made for one place may not
+  stand being made again. }
+procedure TDBCtrlGridTest.TestAHostEditorIsNotOnTheOtherRecords;
+var
+  G: TTyStringGrid;
+  L: THostEditLink;
+  Idle, Edited: TMemoryStream;
+  B: TTyButton;
+  Pass: Integer;
+  R: TRect;
+begin
+  FForm.SetBounds(0, 0, 500, 500);
+  FGrid.SetBounds(0, 0, 480, 460);
+  FGrid.PanelWidth := 440;
+  FGrid.PanelHeight := 140;
+  G := NestedGrid(FForm, FGrid);
+  G.SetBounds(8, 8, 300, 120);
+  B := TTyButton.Create(FForm);
+  B.Parent := G;
+  B.SetBounds(200, 60, 60, 24);
+  B.Caption := 'Mine';
+  L := THostEditLink.Create;
+  FLink := L;
+  G.OnCreateEditLink := @GiveLink;
+  Idle := nil;
+  Edited := nil;
+  try
+    for Pass := 0 to 1 do
+    begin
+      L.InHolder := Pass = 1;
+      G.Col := 1;
+      G.Row := 1;
+      FreeAndNil(Idle);
+      Idle := OtherRecords(FGrid);
+      ProbeCreates := 0;
+      AssertTrue('setup: an edit opens', G.BeginEdit(1, 1));
+      AssertSame('setup: in the application''s control', L.Edit, G.InplaceEditor);
+      L.Edit.Text := 'typed';
+      R := L.Edit.BoundsRect;
+      FreeAndNil(Edited);
+      Edited := OtherRecords(FGrid);
+      AssertSameRecords(Format('pass %d: the other records without it', [Pass]), Idle, Edited);
+      AssertEquals('no copy of it was made', 1 - Pass, ProbeCreates);
+      AssertTrue('it is as it was', L.Edit.Visible and EqualRect(R, L.Edit.BoundsRect)
+        and (L.Edit.Text = 'typed') and (G.InplaceEditor = TWinControl(L.Edit)));
+      G.EndEdit(True);
+      AssertEquals('and commits', 'typed', G.Cells[1, 1]);
+      G.Cells[1, 1] := '1.1';
+    end;
+    { the comparison sees the button }
+    B.Visible := False;
+    FreeAndNil(Edited);
+    Edited := OtherRecords(FGrid);
+    AssertFalse('the button on the grid shows', CompareMem(Idle.Memory, Edited.Memory, Idle.Size));
+  finally
+    G.EndEdit(False);
+    G.OnCreateEditLink := nil;
+    FLink := nil;
+    L.Free;
+    Edited.Free;
+    Idle.Free;
+  end;
+end;
+
+{ #741. The same for the control OnSelectEditor gives a data grid, which stays on it, hidden,
+  when the edit is over. }
+procedure TDBCtrlGridTest.TestASelectedEditorIsNotOnTheOtherRecords;
+var
+  Inner: TDbRowsFixture;
+  DG: TTyDBGrid;
+  Idle, Edited: TMemoryStream;
+begin
+  Idle := nil;
+  Edited := nil;
+  Inner := NewRowsFixture(nil);
+  try
+    FForm.SetBounds(0, 0, 500, 500);
+    FGrid.SetBounds(0, 0, 480, 460);
+    FGrid.PanelWidth := 440;
+    FGrid.PanelHeight := 140;
+    DG := TTyDBGrid.Create(FForm);
+    DG.Parent := FGrid.Panel;
+    DG.SetBounds(8, 8, 400, 120);
+    DG.DataSource := Inner.Src;
+    FEditor := TTyEdit.Create(FForm);
+    FEditor.Parent := FForm;
+    FEditor.Visible := False;
+    DG.OnSelectEditor := @PickEditor;
+    DG.Col := 1;
+    Idle := OtherRecords(FGrid);
+    AssertTrue('setup: an edit opens', DG.BeginEdit);
+    AssertSame('setup: in the application''s control', FEditor, DG.InplaceEditor);
+    AssertTrue('setup: on the grid', (FEditor.Parent = DG) and FEditor.Visible);
+    Edited := OtherRecords(FGrid);
+    AssertSameRecords('the other records without it', Idle, Edited);
+    AssertTrue('it is as it was', (FEditor.Parent = DG) and FEditor.Visible);
+    DG.EndEdit(False);
+    FreeAndNil(Edited);
+    Edited := OtherRecords(FGrid);
+    AssertSameRecords('nor when the edit is over', Idle, Edited);
+    DG.DataSource := nil;
+  finally
+    Edited.Free;
+    Idle.Free;
+    Inner.Free;
+  end;
+end;
+
+{ #741. A program with cards and no grid is not linked with one: the control grid asks through
+  ITyCellEditorHost. Nor with the other kinds of editor a grid has. }
+procedure TDBCtrlGridTest.TestItDoesNotTakeTheGridAlong;
+const
+  CKept: array[0..4] of string = ('tyControls.Grid', 'tyControls.Memo', 'tyControls.ComboBox',
+    'tyControls.DateTimePicker', 'tyControls.TrackBar');
+var
+  Src: TStringList;
+  Text, Name: string;
+begin
+  Src := TStringList.Create;
+  try
+    Src.LoadFromFile(ExtractFilePath(ParamStr(0)) + '..' + PathDelim + 'source' + PathDelim +
+      'db' + PathDelim + 'tyControls.DB.CtrlGrid.pas');
+    Text := Src.Text;
+  finally
+    Src.Free;
+  end;
+  AssertTrue('setup: the unit was read', Pos('TPanelReplica.CopyChildren', Text) > 0);
+  for Name in CKept do
+  begin
+    AssertEquals(Name, 0, Pos(Name + ',', Text));
+    AssertEquals(Name + ', the last', 0, Pos(Name + ';', Text));
+  end;
 end;
 
 { A scroll box's bars, a page scroller's arrows, a tool bar's "more" button are the control's
