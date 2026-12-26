@@ -306,6 +306,7 @@ TyGridGroupPanel            分组面板(ShowGroupPanel)的底色、提示文字
 TyGridGroupChip             分组面板里的标签(:hover;按住或拖着时 :active)
 TyGridSummaryRow            汇总带的文字色与字体(带底走 FillRegion 的同一个键)
 TyGridCheckBox              勾选框单元格(:selected = 已勾选,:disabled = 网格被禁用)
+TyGridCheckBoxOnSelection   选区底色上的勾选框,叠在上一个键上;树列里打了勾的框也用它(:selected = 已勾选)
 TyGridProgress / TyGridProgressFill   进度条单元格的槽与填充
 TyGridRating                评分单元格里**已评**的星(读 color)
 TyGridRatingEmpty           评分单元格里**未评**的空星(读 color)—— 配成淡色,
@@ -791,6 +792,7 @@ end;
 
 `TreeCheckBoxes := True` 给每个节点一个勾选框,画在展开符号后面,样子和树视图(`TTyTreeView`)的勾选框一样:
 同一个主题键 `TyTreeCheckBox`,勾上时 `:active`,在选中的格子上 `:selected`,同样的大小。
+选区的底色是表格自己的,所以勾上的框在选中的格子上再叠一层 `TyGridCheckBoxOnSelection:selected`,和勾选框格子一样。
 
 - 父节点跟着孩子走:孩子都勾上就是勾上,都没勾就是没勾,不一样就是半选。勾上或者清掉一个父节点,它下面所有的行跟着勾上或者清掉。
 - 点勾选框,或者按空格(光标所在的那一行),切换这个节点:勾上的清掉,没勾的和半选的勾上。点勾选框不挪光标、不进编辑,

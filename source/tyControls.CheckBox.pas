@@ -331,9 +331,12 @@ type
 { The box of a TTyCheckBox as a part of another control -- a row of a check list, a section of a
   header -- in the look TTyCheckBox gives its own in that state (the 'TyCheckBox' style). Disabled
   that is the :disabled look whether it is checked or not, and the style's opacity: a check box
-  fades as a whole, so a part has to fade itself. ABox is in P's layout pixels. }
+  fades as a whole, so a part has to fade itself. ABox is in P's layout pixels. AOnSelection: the
+  box stands on a row that is highlighted, and ARow is the colour the row has there, 0 where there
+  is no one colour ('TyCheckBoxOnSelection', see TyStyleOnSelection; #752). }
 procedure TyPaintCheckBoxPart(P: TTyPainter; AController: TTyCustomStyleController;
-  const ABox: TRect; AState: TCheckBoxState; AEnabled: Boolean);
+  const ABox: TRect; AState: TCheckBoxState; AEnabled: Boolean; AOnSelection: Boolean = False;
+  ARow: TTyColor = 0);
 
 implementation
 
@@ -374,7 +377,8 @@ begin
 end;
 
 procedure TyPaintCheckBoxPart(P: TTyPainter; AController: TTyCustomStyleController;
-  const ABox: TRect; AState: TCheckBoxState; AEnabled: Boolean);
+  const ABox: TRect; AState: TCheckBoxState; AEnabled: Boolean; AOnSelection: Boolean;
+  ARow: TTyColor);
 var
   states: TTyStateSet;
   cs: TTyStyleSet;
@@ -387,6 +391,8 @@ begin
   else if AState <> cbUnchecked then states := [tysActive]
   else states := [tysNormal];
   cs := AController.Model.ResolveStyle('TyCheckBox', '', states);
+  if AOnSelection then
+    TyStyleOnSelection(cs, AController, 'TyCheckBoxOnSelection', '', states, ARow);
   under := nil;
   { a painter that fades the whole control already fades the box with it }
   if (tpOpacity in cs.Present) and (cs.Opacity < 1) and (P.Opacity >= 1)

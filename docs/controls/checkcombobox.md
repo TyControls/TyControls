@@ -13,7 +13,7 @@ TTyCheckComboBox 是**下拉为勾选列表的组合框**:点开后可勾选任�
 | 项目 | 值 |
 |------|-----|
 | 单元 | `tyControls.CheckComboBox` |
-| typeKey | `'TyComboBox'`(字段)/ `'TyListBox'` + `'TyCheckBox'`(弹层每行的复选框)|
+| typeKey | `'TyComboBox'`(字段)/ `'TyListBox'` + `'TyListItem'`(弹层的行)+ `'TyCheckBox'`(弹层每行的复选框)、`'TyCheckBoxOnSelection'`(选中行上的)|
 
 无新增 `.tycss`。
 

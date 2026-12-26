@@ -67,6 +67,7 @@ type
     procedure TestBaseRuleWithAVariantStillSuppresses;
     procedure TestFlippingTheFlagAfterAResolveTakesEffect;
     procedure TestWhatAStateGivesByItself;
+    procedure TestWhetherTheThemeWritesAKey;
   end;
 
   { Phase 2 (theme v2): @import (A8) — file-level compose, cycle guard, diamond dedup }
@@ -634,6 +635,22 @@ begin
   FModel.PropertyCascade := False;
   AssertFalse('flipping it back re-suppresses the base layer',
     tpBackground in FModel.ResolveStyle('TyButton', '', []).Present);
+end;
+
+{ #752. The theme's own rules, whatever their state or variant, and not those of the base layer. The
+  answer is kept, and it is the one for the theme there is now: nothing is resolved in between. }
+procedure TTestStylePropertyCascade.TestWhetherTheThemeWritesAKey;
+begin
+  AssertFalse('no theme: the base layer has it', FModel.ThemeWrites('TyListItem'));
+  FModel.LoadFromCss('TyListItem:active { color: #00FF00; }');
+  AssertTrue('a theme with a rule for one state', FModel.ThemeWrites('TyListItem'));
+  AssertTrue('asked again', FModel.ThemeWrites('tylistitem'));
+  AssertFalse('it says nothing of another key', FModel.ThemeWrites('TyTreeNode'));
+  FModel.LoadFromCss('TyTreeNode.wide { color: #00FF00; }');
+  AssertFalse('another theme, which does not write it', FModel.ThemeWrites('TyListItem'));
+  AssertTrue('and has a rule for a variant of the other', FModel.ThemeWrites('TyTreeNode'));
+  FModel.LoadFromCssAdditive('TyListItem:hover { color: #00FF00; }');
+  AssertTrue('a sheet laid over it counts', FModel.ThemeWrites('TyListItem'));
 end;
 
 { #710. StateGives answers for the state's own rules, in the layers ResolveStyle reads: the

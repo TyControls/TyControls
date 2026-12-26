@@ -3278,6 +3278,9 @@ begin
     'TyCheckBox:active    { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }' + LineEnding +
     'TyCheckBox:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 2; }' + LineEnding +
     'TyCheckBox:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: 2; }' + LineEnding +
+    '/* On a selected row (lists, trees, grids). Not the white of the row''s text, as in the base layer:' + LineEnding +
+    '   Breeze''s white on its blue is 2.5:1, too faint for the thin edge of a box. */' + LineEnding +
+    'TyCheckBoxOnSelection:active, TyTreeCheckBoxOnSelection:active, TyListViewCheckBoxOnSelection:active, TyGridCheckBoxOnSelection:selected { border-color: on(var(--accent), #232629, #FFFFFF); }' + LineEnding +
     '' + LineEnding +
     '/* Radio: same treatment as the check box, but round. */' + LineEnding +
     'TyRadioButton           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }' + LineEnding +
@@ -4980,6 +4983,9 @@ begin
     'TyCheckBox:hover    { background: var(--field); color: var(--accent); border: 1px solid var(--accent); border-radius: 2px; }' + LineEnding +
     'TyCheckBox:active   { background: alpha(var(--accent), 0.12); color: var(--accent); border: 1px solid var(--accent); border-radius: 2px; }' + LineEnding +
     'TyCheckBox:disabled { background: var(--surface); color: var(--muted); border: 1px solid var(--line); border-radius: 2px; }' + LineEnding +
+    '/* On a selected row of a check list: the tint and the tick of a checked box are the row''s own' + LineEnding +
+    '   colour there, so the tick changes too, not just the edge as in the base layer. */' + LineEnding +
+    'TyCheckBoxOnSelection:active { color: on(var(--accent)); border-color: on(var(--accent)); }' + LineEnding +
     '' + LineEnding +
     '/* Radio: mirror the check box — white well, accent dot, thin field border, circular. */' + LineEnding +
     'TyRadioButton {' + LineEnding +

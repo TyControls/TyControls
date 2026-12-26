@@ -299,7 +299,8 @@ begin
   boxR := TyCheckBoxSlotRect(ARowRect, pad, False, P.Scale(CheckBoxSize));
 
   { The box of a TTyCheckBox in this row's state, as TTyCheckListBox paints it. }
-  TyPaintCheckBoxPart(P, ActiveController, boxR, combo.RowState(AIndex), rowEnabled);
+  TyPaintCheckBoxPart(P, ActiveController, boxR, combo.RowState(AIndex), rowEnabled,
+    Selected[AIndex], TyFillOver(AStyle.Background, TyFillOver(CurrentStyle.Background, 0)));
 
   textR := Rect(boxR.Right + pad, ARowRect.Top,
     ARowRect.Right - P.Scale(AStyle.Padding.Right), ARowRect.Bottom);

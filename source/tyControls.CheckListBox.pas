@@ -748,7 +748,8 @@ begin
   end;
   pad := P.Scale(4);
   boxR := TyCheckBoxSlotRect(ARowRect, pad, RtlRowLayout, P.Scale(CheckBoxSize));
-  TyPaintCheckBoxPart(P, ActiveController, boxR, GetState(AIndex), GetItemEnabled(AIndex));
+  TyPaintCheckBoxPart(P, ActiveController, boxR, GetState(AIndex), GetItemEnabled(AIndex),
+    Selected[AIndex], TyFillOver(AStyle.Background, TyFillOver(CurrentStyle.Background, 0)));
   // What is left is the text's, on the far side of the checkbox from the row's leading edge.
   if RtlRowLayout then
     Result := Rect(ARowRect.Left, ARowRect.Top, boxR.Left - pad, ARowRect.Bottom)

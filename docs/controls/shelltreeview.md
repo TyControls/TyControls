@@ -12,7 +12,7 @@
 
 主题完全继承:它不 override `GetStyleTypeKey`,解析的就是树自己那套键 —— `TyTreeView`(外框)、
 `TyTreeNode`(节点行,含 `:hover` / `:selected` / `:disabled`)、`TyTreeHeader` / `TyTreeHeaderSection`
-(列头带与列头格)、`TyTreeCheckBox`(节点复选框)。**这一次"借用"是刻意保留的**:适配器只换数据源,
+(列头带与列头格)、`TyTreeCheckBox`(节点复选框,选中行上再叠 `TyTreeCheckBoxOnSelection`)。**这一次"借用"是刻意保留的**:适配器只换数据源,
 自己不画任何一个像素,一棵目录树在视觉上就是一棵树。给它换皮肤 = 改 `TyTreeView*` 规则。
 
 > 注意区分:同一批审计里 `TTyListView` **不再**借树的键了(它画的图标流式格、分组带、橡皮筋树没有),

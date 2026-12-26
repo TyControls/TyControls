@@ -976,6 +976,20 @@ function TyShownInForm(AControl: TControl): Boolean;
 { AStates, or [tysDisabled] when AControl -- or one of its parents -- is disabled (#118): for a
   part a control resolves with states of its own, which would otherwise never look disabled. }
 function TyStatesUnlessDisabled(AControl: TControl; const AStates: TTyStateSet): TTyStateSet;
+{ The colour AFill comes out as over AUnder. 0 where there is no one colour: a gradient, a picture,
+  or something translucent with nothing opaque under it (AUnder is 0). }
+function TyFillOver(const AFill: TTyFill; AUnder: TTyColor): TTyColor;
+{ #752. A box -- a check box, a radio node, drawn as a part of a list, a tree or a grid -- on a row
+  that is highlighted. In most themes the highlight is the accent, which is the fill of a checked
+  box too. AStyle is the box's own look; the look for a selected row (AKey, 'TyCheckBoxOnSelection'
+  and its kind, in the same states) goes over it.
+  A rule the theme itself writes always applies. The base layer's is for a theme that says nothing
+  about it, so it must not make things worse: it applies where the box, by its edge or its fill,
+  stands out less than 3:1 from the row, and stands out more with the rule than without.
+  AGround is the colour the row has there, opaque (TyFillOver). 0: it cannot be told, and the rule
+  applies. }
+procedure TyStyleOnSelection(var AStyle: TTyStyleSet; AController: TTyCustomStyleController;
+  const AKey, AClass: string; const AStates: TTyStateSet; AGround: TTyColor);
 
 type
   { #154: a cursor a control shows for a while over part of itself -- a divider, a resize
@@ -1374,7 +1388,7 @@ function TyEffectiveController(AObject: TPersistent): TTyCustomStyleController;
 implementation
 
 uses
-  ActnList, LCLIntf, tyControls.PlatformWS;
+  ActnList, LCLIntf, BGRABlend, tyControls.PlatformWS;
 
 {$IFDEF LCLWin32}
 threadvar
@@ -4815,6 +4829,71 @@ end;
 function TyStatesUnlessDisabled(AControl: TControl; const AStates: TTyStateSet): TTyStateSet;
 begin
   if (AControl = nil) or AControl.IsEnabled then Result := AStates else Result := [tysDisabled];
+end;
+
+{ ATop over the opaque AUnder as the painter lays a fill or an edge: in linear light. }
+function PaintedOver(ATop, AUnder: TTyColor): TTyColor;
+var
+  px: TBGRAPixel;
+begin
+  px := TyColorToBGRA(AUnder);
+  DrawPixelInlineWithAlphaCheck(@px, TyColorToBGRA(ATop));
+  Result := TyColorFromBGRA(px);
+end;
+
+function TyFillOver(const AFill: TTyFill; AUnder: TTyColor): TTyColor;
+begin
+  Result := 0;
+  case AFill.Kind of
+    tfkNone: Result := AUnder;
+    tfkSolid:
+      if TyAlphaOf(AFill.Color) = 255 then Result := AFill.Color
+      else if TyAlphaOf(AUnder) = 255 then Result := PaintedOver(AFill.Color, AUnder);
+  end;
+end;
+
+const
+  { WCAG's measure for the outline of a control, and for large text }
+  cStandsOut = 3.0;
+
+{ Whether a rule of the base layer applies on a selected row: AOwn and ANew are the contrasts
+  without it and with it, 0 where it cannot be told. }
+function OnSelectionHelps(AOwn, ANew: Double): Boolean;
+begin
+  Result := (AOwn = 0) or (ANew = 0) or ((AOwn < cStandsOut) and (ANew > AOwn));
+end;
+
+{ How much a box stands out from the row it is on: the better of its fill and its edge. }
+function BoxOnRow(const ABox: TTyStyleSet; ARow: TTyColor): Double;
+var
+  fill: TTyColor;
+  edge: Double;
+begin
+  Result := 0;
+  if TyAlphaOf(ARow) = 0 then Exit;
+  fill := ARow;
+  if tpBackground in ABox.Present then fill := TyFillOver(ABox.Background, ARow);
+  if TyAlphaOf(fill) = 0 then Exit;
+  Result := TyContrast(fill, ARow);
+  if (tpBorderColor in ABox.Present) and (ABox.BorderWidth > 0) then
+  begin
+    edge := TyContrast(PaintedOver(ABox.BorderColor, ARow), ARow);
+    if edge > Result then Result := edge;
+  end;
+end;
+
+procedure TyStyleOnSelection(var AStyle: TTyStyleSet; AController: TTyCustomStyleController;
+  const AKey, AClass: string; const AStates: TTyStateSet; AGround: TTyColor);
+var
+  look, there: TTyStyleSet;
+begin
+  look := AController.Model.ResolveStyle(AKey, AClass, AStates);
+  if look.Present = [] then Exit;
+  there := AStyle;
+  TyMergeStyleSet(there, look);
+  if AController.Model.ThemeWrites(AKey)
+     or OnSelectionHelps(BoxOnRow(AStyle, AGround), BoxOnRow(there, AGround)) then
+    AStyle := there;
 end;
 
 type

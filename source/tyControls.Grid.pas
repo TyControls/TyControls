@@ -3893,6 +3893,11 @@ type
     { #60: the cursor cell keeps its own look (TyGridActiveCell) instead of the selection's,
       because the selection holds more than that one cell. }
     function  CursorStandsOut(ACol, ARow: Integer): Boolean;
+    { #752: the cell is filled with the selection colour -- not with the paler one of a grid
+      without the focus, nor with the wash over a cell that has a background of its own. AColor:
+      what it comes out as there, 0 where there is no one colour. }
+    function  OnSelectionFill(ACol, ARow: Integer; const AFrame: TTyStyleSet;
+      out AColor: TTyColor): Boolean;
     procedure EditorFollowCell; override;
     function  HoverIsHyperlink(X, Y: Integer): Boolean; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -16264,7 +16269,7 @@ var
   state: TCheckBoxState;
   states: TTyStateSet;
   cb, tv, node: TTyStyleSet;
-  ink: TTyColor;
+  ink, ground: TTyColor;
 begin
   if not (FTreeCheckBoxes or TreeIconsShown) then Exit;
   vis := CellVisibleRect(TreeColumn, ARow);
@@ -16293,6 +16298,10 @@ begin
         else
           states := [];
         cb := GridPart('TyTreeCheckBox', TyStatesUnlessDisabled(Self, states));
+        { #752: on the grid's own selection colour it is one of the grid's boxes }
+        if (state = cbChecked) and OnSelectionFill(TreeColumn, ARow, AFrame, ground) then
+          TyStyleOnSelection(cb, ActiveController, 'TyGridCheckBoxOnSelection', StyleClass,
+            TyStatesUnlessDisabled(Self, [tysSelected]), ground);
         tv := ActiveController.Model.ResolveStyle('TyTreeView', '', TyStatesUnlessDisabled(Self, []));
         node := ActiveController.Model.ResolveStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, []));
         h := ScaleI(TyGridTreeCheckBox);
@@ -19019,6 +19028,37 @@ begin
   end;
 end;
 
+function TTyCustomStringGrid.OnSelectionFill(ACol, ARow: Integer;
+  const AFrame: TTyStyleSet; out AColor: TTyColor): Boolean;
+var
+  marked: Boolean;
+  ap: TTyGridCellAppearance;
+  sel: TTyFill;
+begin
+  AColor := 0;
+  { a row a data grid has marked (dgMultiselect): its cells are painted in their selected state }
+  marked := tysSelected in CellStates(ACol, ARow);
+  if not marked and not IsCellSelected(ACol, ARow) then Exit(False);
+  ap := CellAppearance(ACol, ARow, DataToDisplay(ARow), AFrame);
+  if ap.HasExplicitBackground then Exit(False);
+  AColor := TyFillOver(AFrame.Background, 0);
+  if ap.HasBackground then AColor := TyFillOver(ap.Background, AColor);
+  if marked and ap.HasBackground then
+  begin
+    sel := GridPart('TyGridCell', [tysSelected]).Background;
+    if (ap.Background.Kind = sel.Kind) and (ap.Background.Color = sel.Color) then Exit(True);
+  end;
+  Result := IsCellSelected(ACol, ARow) and not CursorStandsOut(ACol, ARow)
+    and not (FHideSelectionWhenInactive and not SelectionIsActive);
+  if not Result then Exit;
+  { the fill RenderCells lays over it }
+  sel := SelectionFillStyle.Background;
+  if tysHover in CellStates(ACol, ARow) then
+    with GridPartPlain('TyGridCellSelectedHover', []) do
+      if (tpBackground in Present) and (Background.Kind <> tfkNone) then sel := Background;
+  AColor := TyFillOver(sel, AColor);
+end;
+
 function TTyCustomStringGrid.SelectionInk(ACol, ARow: Integer;
   const AAppearance: TTyGridCellAppearance; out AInk: TTyColor): Boolean;
 var
@@ -19655,7 +19695,7 @@ var
   box: TRect;
   boxS: TTyStyleSet;
   states: TTyStateSet;
-  ink: TTyColor;
+  ink, ground: TTyColor;
   dash: TRect;
 begin
   box := CheckBoxRect(ACol, ARow);
@@ -19666,8 +19706,11 @@ begin
     （用自己的 typeKey,不借 TyCheckBox:借来的键在外观层够不着,改它还会波及复选框控件。）
     网格被禁用不是瞬时状态:那时整格的框按 :disabled 画,和树列的框一样(#714)。 }
   if CellChecked(ACol, ARow) then states := [tysSelected] else states := [];
-  boxS := ActiveController.Model.ResolveStyle('TyGridCheckBox', StyleClass,
-    TyStatesUnlessDisabled(Self, states));
+  states := TyStatesUnlessDisabled(Self, states);
+  boxS := ActiveController.Model.ResolveStyle('TyGridCheckBox', StyleClass, states);
+  if OnSelectionFill(ACol, ARow, AFrame, ground) then
+    TyStyleOnSelection(boxS, ActiveController, 'TyGridCheckBoxOnSelection', StyleClass, states,
+      ground);
 
   if tpBackground in boxS.Present then
     P.FillBackground(box, boxS.Background, TyEffectiveCorners(boxS), TyBorderVisible(boxS));

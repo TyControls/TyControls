@@ -161,6 +161,9 @@ TyCheckBox:hover     { background: var(--check-bg); color: var(--accent); border
 TyCheckBox:active    { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }
 TyCheckBox:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 2; }
 TyCheckBox:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: 2; }
+/* On a selected row (lists, trees, grids). Not the white of the row's text, as in the base layer:
+   Breeze's white on its blue is 2.5:1, too faint for the thin edge of a box. */
+TyCheckBoxOnSelection:active, TyTreeCheckBoxOnSelection:active, TyListViewCheckBoxOnSelection:active, TyGridCheckBoxOnSelection:selected { border-color: on(var(--accent), #232629, #FFFFFF); }
 
 /* Radio: same treatment as the check box, but round. */
 TyRadioButton           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }

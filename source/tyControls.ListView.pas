@@ -722,7 +722,8 @@ type
     procedure DrawImage(P: TTyPainter; AList: TCustomImageList;
       AImageIndex, AX, AY, ASizePx: Integer; AGhosted: Boolean = False;
       AInk: TTyColor = TyGlyphColorDefault);
-    procedure RenderCheckBox(P: TTyPainter; const ABox: TRect; AIndex: Integer);
+    { ARow: what the item is filled with where it is highlighted. }
+    procedure RenderCheckBox(P: TTyPainter; const ABox: TRect; AIndex: Integer; const ARow: TTyFill);
     { #413: the state image (AStateR) and the icon with its overlay (AIconR) of one item. }
     procedure RenderItemImages(P: TTyPainter; AIndex: Integer; AList: TCustomImageList;
       const AStateR, AIconR: TRect; AInk: TTyColor);
@@ -4406,7 +4407,8 @@ end;
   when checked, '' otherwise, [tysDisabled] in a list or an item that is disabled, #714) — no
   literal colours. Mirrors the checkbox path in TTyTreeView, but a skin can now size/tint a file
   list's boxes without touching the tree's. }
-procedure TTyCustomListView.RenderCheckBox(P: TTyPainter; const ABox: TRect; AIndex: Integer);
+procedure TTyCustomListView.RenderCheckBox(P: TTyPainter; const ABox: TRect; AIndex: Integer;
+  const ARow: TTyFill);
 var
   cb, S: TTyStyleSet;
   st: TTyListItemStates;
@@ -4418,8 +4420,11 @@ begin
   states := [];
   if lisDisabled in st then states := [tysDisabled]
   else if lisChecked in st then states := [tysActive];
-  cb := ActiveController.Model.ResolveStyle('TyListViewCheckBox', '',
-    TyStatesUnlessDisabled(Self, states));
+  states := TyStatesUnlessDisabled(Self, states);
+  cb := ActiveController.Model.ResolveStyle('TyListViewCheckBox', '', states);
+  if tysSelected in StatesFor(AIndex) then   { #752: the row is drawn highlighted }
+    TyStyleOnSelection(cb, ActiveController, 'TyListViewCheckBoxOnSelection', '', states,
+      TyFillOver(ARow, TyFillOver(S.Background, 0)));
   if tpBackground in cb.Present then
     P.FillBackground(ABox, cb.Background, cb.BorderRadius, True)
   else
@@ -4555,7 +4560,7 @@ begin
       begin
         chk := CheckRectForCell(ACell);
         if chk.Right > chk.Left then
-          RenderCheckBox(P, chk, AIndex);   { AIndex is an item index }
+          RenderCheckBox(P, chk, AIndex, AStyle.Background);   { AIndex is an item index }
       end;
       RenderItemImages(P, AIndex, FSmallImages, stR, icoR, ink);
     end
@@ -4637,7 +4642,7 @@ begin
   begin
     chk := CheckRectForCell(ACell);
     if chk.Right > chk.Left then
-      RenderCheckBox(P, chk, AIndex);   { AIndex is an item index }
+      RenderCheckBox(P, chk, AIndex, AStyle.Background);   { AIndex is an item index }
   end;
 end;
 
@@ -5545,6 +5550,7 @@ begin
   if hasFill then
   begin
     Exclude(st.Present, tpBackground);
+    st.Background := fill;   // painted here, and what a check box in it stands on
     { A sub item its handler painted itself (ADefaultDraw := False) keeps what it painted,
       as in VCL, where the ground is painted with each sub item: then the ground goes column
       by column (RenderReportRow). Otherwise in one piece, so a gradient stays one sweep. }

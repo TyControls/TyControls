@@ -8,7 +8,7 @@ unit tyControls.Css.Catalog;
     - TyCatalogTokens   : the --custom-property names a theme defines (445 of them).
                           OPEN axis -- a theme may invent more, so the editor SUGGESTS these but
                           must not reject an unknown one.
-    - TyCatalogTypeKeys : the control selector heads (279 of them), for the
+    - TyCatalogTypeKeys : the control selector heads (283 of them), for the
                           controller-level (selector-carrying) override.
 
   Property names, colour functions and pseudo-states are closed sets and live in code beside their
@@ -465,7 +465,7 @@ const
     '--treeview-margin',
     '--warning');
 
-  TyCatalogTypeKeys: array[0..278] of string = (
+  TyCatalogTypeKeys: array[0..282] of string = (
     'TyAccordion',
     'TyAccordionSplitter',
     'TyActivityBar',
@@ -510,6 +510,7 @@ const
     'TyChartSeries8',
     'TyChartTooltip',
     'TyCheckBox',
+    'TyCheckBoxOnSelection',
     'TyCheckListHeader',
     'TyCircularProgress',
     'TyCircularProgressFill',
@@ -560,6 +561,7 @@ const
     'TyGridCellSelectedInactive',
     'TyGridCellSorted',
     'TyGridCheckBox',
+    'TyGridCheckBoxOnSelection',
     'TyGridCommentMark',
     'TyGridFilterRow',
     'TyGridFixed',
@@ -605,6 +607,7 @@ const
     'TyListItem',
     'TyListView',
     'TyListViewCheckBox',
+    'TyListViewCheckBoxOnSelection',
     'TyListViewGroupHeader',
     'TyListViewHeader',
     'TyListViewHeaderSection',
@@ -737,6 +740,7 @@ const
     'TyTransfer',
     'TyTransferTitle',
     'TyTreeCheckBox',
+    'TyTreeCheckBoxOnSelection',
     'TyTreeHeader',
     'TyTreeHeaderSection',
     'TyTreeNode',

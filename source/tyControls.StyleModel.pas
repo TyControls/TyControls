@@ -232,6 +232,10 @@ type
       a selected row a text colour from one that gives it a background only. The keys above
       ATypeKey in its chain count too; StyleClass variants do not. }
     function StateGives(const ATypeKey: string; AState: TTyState; AProp: TTyProp): Boolean;
+    { Whether the theme itself, and not only the built-in base layer, has a rule for ATypeKey, in
+      any state or variant (#752). UserHasTypeKey asks another question: whether it has a plain
+      rule, without either, for only such a rule makes ResolveStyle leave the base layer out. }
+    function ThemeWrites(const ATypeKey: string): Boolean;
     { Distinct non-empty variant names defined for ATypeKey across the base + user layers
       (ignores :state). Powers the design-time StyleClass dropdown so it lists exactly the
       classes the active theme defines for THIS control type. Exact-case dedupe. }
@@ -2809,6 +2813,26 @@ begin
   finally
     GThemeBaseDir := savedBaseDir;
   end;
+end;
+
+function TTyStyleModel.ThemeWrites(const ATypeKey: string): Boolean;
+{ Asked for every selected row that is painted: kept with the metrics, under a name no metric has. }
+var
+  key: string;
+  i: Integer;
+begin
+  if not CacheCurrent then ReanchorCache;
+  key := ATypeKey + '?';
+  i := FMetricCache.IndexOf(key);
+  if i >= 0 then Exit(FMetricCache.Objects[i] <> nil);
+  Result := False;
+  for i := 0 to FRules.Count - 1 do
+    if SameText(TTyStyleRuleEntry(FRules[i]).TypeName, ATypeKey) then
+    begin
+      Result := True;
+      Break;
+    end;
+  FMetricCache.AddObject(key, TObject(PtrInt(Ord(Result))));
 end;
 
 procedure TTyStyleModel.GetVariantsForType(const ATypeKey: string; AList: TStrings);

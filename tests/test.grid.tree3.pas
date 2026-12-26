@@ -1237,11 +1237,13 @@ begin
           finally
             sel.Free;
           end;
-          { it and the mixed one look as they do on a row that is not selected }
+          { it and the mixed one look as they do on a row that is not selected; the checked one
+            only where the highlight is not there (#752: on it, it has an edge) }
           if cThemes[i] <> 'green.tycss' then
             for faint := False to True do
               for k := 0 to 2 do
               begin
+                if (k = 1) and not faint then Continue;
                 sel := APaint(k, faint, boxes);
                 try
                   TAssert.AssertEquals(Format('%s: box %d, selected and not (pale: %s)', [where, k,

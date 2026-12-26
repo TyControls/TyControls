@@ -28,6 +28,7 @@
 | `TyListViewHeaderSection` | 列头带里的**单个**列头格,含 `:hover` / `:selected` |
 | `TyListViewGroupHeader` | 可折叠的分组带(与列头带彻底分开) |
 | `TyListViewCheckBox` | 行首复选框,勾选态取 `:active` |
+| `TyListViewCheckBoxOnSelection` | 选中项的底色上的复选框,叠在上一个键上;勾选态取 `:active`(4.0) |
 | `TyListViewLine` | `GridLines` 的行/列格线 |
 | `TyListViewMarquee` | 空白处拖拽的框选橡皮筋 |
 | `TyListViewGroupFooter` | 分组的页脚(组里各项下面那行字,4.0) |

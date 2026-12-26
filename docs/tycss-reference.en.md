@@ -1701,6 +1701,7 @@ States: `:disabled` only (`opacity`).
 | typeKey | What it paints | Resolved by | States |
 |---|---|---|---|
 | `TyCheckBox` | The check box square (the control itself is transparent) | `TTyCheckBox`, `TTyCheckListBox`, `TTyDateTimePicker` | `:hover` `:active` `:focus` `:disabled` |
+| `TyCheckBoxOnSelection` | The box on a selected row (`TyListItem:active`): laid over `TyCheckBox`, it changes the properties it names. The states are those of the box itself; checked or mixed is `:active`. The built-in themes give it an edge in `--on-accent`, or the accent box would melt into the accent row. When it applies: see [below](#keys-for-a-selected-row) | `TTyCheckListBox`, `TTyCheckComboBox` | `:active` `:disabled` |
 | `TyRadioButton` | The radio circle | `TTyRadioButton` | `:hover` `:active` `:focus` `:disabled` |
 | `TyToggleSwitch` | The switch track (`:active` is added while `Checked=True`) | `TTyToggleSwitch` | `:hover` `:active` `:focus` `:disabled` |
 | `TyToggleKnob` | The switch knob (a tier-a colored surface) | `TTyToggleSwitch` | none |
@@ -1801,8 +1802,28 @@ This block has **no state rules**. To fade a disabled image you must write
 | `TyListViewHeaderSection` | The list view's column header cell (shares a block with the above) | `TTyListView` | `:hover` `:selected` |
 | `TyTreeCheckBox` | Tree node check box | `TTyTreeView` | `:active` `:selected` `:disabled` |
 | `TyListViewCheckBox` | List view check box (shares a block with the above) | `TTyListView` | `:active` `:selected` `:disabled` |
+| `TyTreeCheckBoxOnSelection` `TyListViewCheckBoxOnSelection` | The box or radio node on the fill of a selected row, laid over the two keys above (as `TyCheckBoxOnSelection`). In a tree the box stands on that fill only with `toFullRowSelect`; a selection hidden by `HideSelection` does not use it | `TTyTreeView`, `TTyListView` | `:active` `:selected` (in a tree, a box that is not checked) `:disabled` |
 
 `TyListViewLine` / `TyListViewMarquee` / `TyListViewGroupFooter` (a group's footer, 4.0) are resolved by code but **deliberately undefined** in the base layer; see §8.4.
+
+##### Keys for a selected row
+
+The keys whose name ends in `OnSelection` describe a part **on a selected row**. They are laid over the part's usual
+look and change the properties they name. They are asked for only where the row really shows a highlight: with a
+selection hidden by `HideSelection`, or the paler one of an unfocused grid, the part looks as usual.
+
+- **If the theme writes the key itself**, in the theme file or in a controller's `StyleOverride`, its rule applies on
+  every selected row. Name every property in it: a rule for a state does not switch the base layer off (§8.1), so
+  what it leaves out still comes from there. A `TyCheckBoxOnSelection:active` with a `background` only has the edge
+  of the base layer's rule too. A theme that starts as a copy of `light.tycss` contains these rules: there they are
+  its own, and always apply.
+- **If it does not**, the rule of the base layer is used. The base layer cannot know your selection colour, so its
+  rule applies only where it is needed: where the part's usual look is not clear on the row (a contrast under 3:1)
+  and the rule makes it clearer. For a box the clearer of its edge and its fill counts. The row's colour is the one
+  it really has: the hover fill on a hovered cell, the blended colour for a translucent fill. With a gradient or a
+  picture it cannot be worked out, and the rule applies.
+
+So a theme can choose a pale selection without writing anything for the boxes on it.
 
 #### 8.2.10 The data grid `TTyGrid`
 
@@ -1833,6 +1854,7 @@ ListView / ValueListEditor do not do this.
 | `TyGridSummaryRow` | Summary/footer band. **Deliberately has no `border-color`**: `RenderFooter` never reads it, so writing one is a dead property | — |
 | `TyGridLine` | Grid lines, reads `background` only; set it transparent to remove the lines | — |
 | `TyGridCheckBox` | Check box cell | `:selected` `:disabled` |
+| `TyGridCheckBoxOnSelection` | A box on the selection fill, laid over `TyGridCheckBox` (as `TyCheckBoxOnSelection`); a checked box of the tree column uses it too. Not on the paler selection of an unfocused grid, nor in a cell with its own background | `:selected` (checked) `:disabled` |
 | `TyGridHyperlink` | Hyperlink cell ink | — |
 | `TyGridCommentMark` | Comment corner mark ink | — |
 | `TyGridProgress` | Progress cell track | — |

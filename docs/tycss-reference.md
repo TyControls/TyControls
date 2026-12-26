@@ -1626,6 +1626,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | typeKey | 画什么 | 谁解析 | 状态 |
 |---|---|---|---|
 | `TyCheckBox` | 复选框的小方块(控件整体透明) | `TTyCheckBox`、`TTyCheckListBox`、`TTyDateTimePicker` | `:hover` `:active` `:focus` `:disabled` |
+| `TyCheckBoxOnSelection` | 选中行(`TyListItem:active`)上的方框:叠在 `TyCheckBox` 上面,写了哪个属性就改哪个;状态与方框自己的相同,打了勾或半选是 `:active`。内置主题给它一圈 `--on-accent` 的边,否则强调色的方框和强调色的行融在一起。什么时候用上,见[下面](#选中行上的键) | `TTyCheckListBox`、`TTyCheckComboBox` | `:active` `:disabled` |
 | `TyRadioButton` | 单选钮的圆圈 | `TTyRadioButton` | `:hover` `:active` `:focus` `:disabled` |
 | `TyToggleSwitch` | 开关的轨道(`Checked=True` 时追加 `:active`) | `TTyToggleSwitch` | `:hover` `:active` `:focus` `:disabled` |
 | `TyToggleKnob` | 开关旋钮(tier-a 着色面) | `TTyToggleSwitch` | 无状态 |
@@ -1725,8 +1726,24 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | `TyListViewHeaderSection` | 列表视图的列头单元格(与上共块) | `TTyListView` | `:hover` `:selected` |
 | `TyTreeCheckBox` | 树节点勾选框 | `TTyTreeView` | `:active` `:selected` `:disabled` |
 | `TyListViewCheckBox` | 列表视图勾选框(与上共块) | `TTyListView` | `:active` `:selected` `:disabled` |
+| `TyTreeCheckBoxOnSelection` `TyListViewCheckBoxOnSelection` | 选中行的底色上的方框或单选圆点,分别叠在上面两个键上(同 `TyCheckBoxOnSelection`)。树只在 `toFullRowSelect` 时方框才在选中的底色上;`HideSelection` 把选中藏起来时不用它 | `TTyTreeView`、`TTyListView` | `:active` `:selected`(树里没打勾的) `:disabled` |
 
 `TyListViewLine` / `TyListViewMarquee` / `TyListViewGroupFooter`(分组页脚,4.0)由代码解析但**基础层刻意不定义**,见 §8.4。
+
+##### 选中行上的键
+
+名字以 `OnSelection` 结尾的键说的是**选中行上**的样子,叠在那个部件平时的样子上面:写了哪个属性就改哪个。
+它们只在行上真有选中的底色时才问;`HideSelection` 藏起来的选中、失焦变淡的选区,部件都是平时的样子。
+
+- **主题自己写了这个键**(主题文件里,或者控制器的 `StyleOverride` 里),每个选中行都用它。要把属性写全:
+  给某个状态写的规则不会让基础层失效(§8.1),没写的属性还是取基础层的。只写 `background` 的
+  `TyCheckBoxOnSelection:active`,边框仍是基础层给的那一圈。从 `light.tycss` 复制出来改的主题里本来就有这些规则,
+  算主题自己写的,每个选中行都用。
+- **主题没写**,用的是基层的规则。基层不知道你的选中底色是什么,所以只在需要时用:部件平时的样子从行上看不清
+  (对比度低于 3:1),而且加上这条规则更清楚。方框按边和底色里更清楚的那个算。悬停的选中格算的是悬停时的底色;
+  底色半透明时按叠出来的颜色算;底色是渐变或图片时算不出来,直接用。
+
+所以给选中行换一个浅色的底,方框不用另外写规则。
 
 #### 8.2.10 数据网格 `TTyGrid`
 
@@ -1756,6 +1773,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | `TyGridSummaryRow` | 汇总/页脚带。**刻意没有 `border-color`** —— `RenderFooter` 不读,写了是死属性 | — |
 | `TyGridLine` | 格线,只读 `background`;设成透明即可去掉格子 | — |
 | `TyGridCheckBox` | 勾选框单元格 | `:selected` `:disabled` |
+| `TyGridCheckBoxOnSelection` | 选区底色上的方框,叠在 `TyGridCheckBox` 上(同 `TyCheckBoxOnSelection`);树列里打了勾的方框也用它。失焦变淡的选区、自己有底色的格不用 | `:selected`(打了勾) `:disabled` |
 | `TyGridHyperlink` | 超链接单元格墨色 | — |
 | `TyGridCommentMark` | 批注角标墨色 | — |
 | `TyGridProgress` | 进度条单元格轨道 | — |

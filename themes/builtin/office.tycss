@@ -208,6 +208,9 @@ TyCheckBox {
 TyCheckBox:hover    { background: var(--field); color: var(--accent); border: 1px solid var(--accent); border-radius: 2px; }
 TyCheckBox:active   { background: alpha(var(--accent), 0.12); color: var(--accent); border: 1px solid var(--accent); border-radius: 2px; }
 TyCheckBox:disabled { background: var(--surface); color: var(--muted); border: 1px solid var(--line); border-radius: 2px; }
+/* On a selected row of a check list: the tint and the tick of a checked box are the row's own
+   colour there, so the tick changes too, not just the edge as in the base layer. */
+TyCheckBoxOnSelection:active { color: on(var(--accent)); border-color: on(var(--accent)); }
 
 /* Radio: mirror the check box — white well, accent dot, thin field border, circular. */
 TyRadioButton {

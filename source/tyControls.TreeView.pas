@@ -7767,6 +7767,23 @@ var
     NodeStyle := PartStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, nodeStates));
   end;
 
+  { The look of the current row's check box or radio node. }
+  function RowBoxStyle: TTyStyleSet;
+  var
+    states: TTyStateSet;
+    onHighlight: Boolean;
+  begin
+    onHighlight := (tysSelected in nodeStates) and fullRow;   { #71 }
+    if node^.CheckState = csChecked then states := [tysActive]
+    else if onHighlight then states := [tysSelected]
+    else states := [];
+    states := TyStatesUnlessDisabled(Self, states);
+    Result := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', states);
+    if onHighlight then   { #752 }
+      TyStyleOnSelection(Result, ActiveController, 'TyTreeCheckBoxOnSelection', '', states,
+        TyFillOver(NodeStyle.Background, TyFillOver(S.Background, 0)));
+  end;
+
   { ── FRangeX accumulation ─────────────────────────────────────────── }
   { Pure content WIDTH of the current row — independent of CR.Left, FOffsetX and now of
     the reading direction, so the H-scroll range never drifts with either. It is the
@@ -8397,12 +8414,7 @@ begin
             if (toCheckSupport in FOptions) and (node^.CheckType <> ctNone) then
             begin
               { Resolve checkbox style — fall back gracefully if typeKey absent }
-              if node^.CheckState = csChecked then
-                cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, [tysActive]))
-              else if (tysSelected in nodeStates) and fullRow then   { #71: on the highlight }
-                cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, [tysSelected]))
-              else
-                cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, []));
+              cbStyle := RowBoxStyle;
               cbBoxSize := P.Scale(12);
               if cbBoxSize > rowH - P.Scale(2) then cbBoxSize := rowH - P.Scale(2);
               if cbBoxSize < 4 then cbBoxSize := 4;
@@ -8667,12 +8679,7 @@ begin
         if (toCheckSupport in FOptions) and (node^.CheckType <> ctNone) then
         begin
           { Resolve checkbox style }
-          if node^.CheckState = csChecked then
-            cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, [tysActive]))
-          else if (tysSelected in nodeStates) and fullRow then   { #71: on the highlight }
-            cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, [tysSelected]))
-          else
-            cbStyle := ActiveController.Model.ResolveStyle('TyTreeCheckBox', '', TyStatesUnlessDisabled(Self, []));
+          cbStyle := RowBoxStyle;
           cbBoxSize := P.Scale(12);
           if cbBoxSize > rowH - P.Scale(2) then cbBoxSize := rowH - P.Scale(2);
           if cbBoxSize < 4 then cbBoxSize := 4;

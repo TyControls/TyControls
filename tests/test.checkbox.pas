@@ -2,7 +2,7 @@ unit test.checkbox;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, StdCtrls, TypInfo, fpcunit, testregistry, Forms, Controls, Graphics, LCLType,
+  Classes, SysUtils, Types, Math, StdCtrls, TypInfo, fpcunit, testregistry, Forms, Controls, Graphics, LCLType,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.CheckBox,
   tyControls.ToolBar, tyControls.Painter, tyControls.Accel, test.captionfit,
@@ -198,6 +198,67 @@ type
   published
     procedure EveryThemesRadiusMakesACircle;
     procedure RoundAsPaintedInEveryTheme;
+  end;
+
+  { #752: a control with a checked box in its first rows. }
+  TBoxHost = class
+  protected
+    FCtl: TTyStyleController;
+    FControl: TWinControl;
+    FPaint: TOutlinePaint;
+  public
+    constructor Create(ACtl: TTyStyleController); virtual;
+    destructor Destroy; override;
+    function Name: string; virtual;
+    function Rows: Integer; virtual;
+    { Row ARow selected, and no other (-1: none). }
+    procedure Select(ARow: Integer); virtual; abstract;
+    { The selection is there and its highlight is not, or is a pale one. False: this control has
+      no such state. }
+    function Fade(AOn: Boolean): Boolean; virtual;
+    { The pointer over row ARow. }
+    procedure Hover(ARow: Integer); virtual;
+    function Box(ARow: Integer): TRect; virtual; abstract;
+    function Picture: TBGRABitmap;
+  end;
+  TBoxHostClass = class of TBoxHost;
+
+  TBoxHostStep = procedure(AHost: TBoxHost; const ATheme, AWhere: string) of object;
+
+  { #752: a checked box on a row that is filled with the selection colour. In every control that
+    has one, painted, under every theme. }
+  TCheckedBoxOnSelectionTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    { Calls AStep for every control under every built-in theme and theme file, light and dark. }
+    procedure EachHost(AStep: TBoxHostStep);
+    procedure CanBeSeen(AHost: TBoxHost; const ATheme, AWhere: string);
+    procedure LooksAsOnAnyRow(AHost: TBoxHost; const ATheme, AWhere: string);
+    procedure CheckUnchanged(const AWhat, ACss: string);
+    procedure PaleGround(Sender: TObject; ACanvas: TCanvas; AIndex: Integer; ARect: TRect;
+      AState: TOwnerDrawState; var ADefaultDraw: Boolean);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure ACheckedBoxCanBeSeen;
+    procedure WithoutTheHighlightItLooksAsOnAnyRow;
+    procedure ACellWithItsOwnColourKeepsThePlainBox;
+    procedure TheCursorsCellKeepsThePlainBox;
+    procedure ATreeThatHighlightsTheCaptionKeepsThePlainBox;
+    procedure AThemeChangesItWithOneRule;
+    procedure OnlyABoxOnTheHighlightChanges;
+    procedure UnderThePointerItCanBeSeenToo;
+    procedure APaleSelectionOfAUsersThemeKeepsThePlainBox;
+    procedure AStrongSelectionThatIsNotTheAccentKeepsThePlainBox;
+    procedure ATranslucentSelectionIsMeasuredOverItsGround;
+    procedure ARuleOfTheThemeAppliesAsItStands;
+    procedure AnItemThatTheProgramFillsKeepsThePlainBox;
+    procedure ABoxWhoseFillCanBeSeenKeepsItsEdge;
+    procedure OnAGradientTheEdgeIsThere;
+    procedure AColumnsColourUnderAPaleSelectionCounts;
+    procedure ATranslucentFillIsReckonedAsItIsPainted;
+    procedure SoIsATranslucentEdge;
   end;
 
 implementation
@@ -3006,9 +3067,1115 @@ begin
   AssertEquals('not round', '', square);
 end;
 
+{ ---- #752: a checked box on a selected row ---- }
+
+const
+  cHostPPI = 144;     // from here on a circle's edge is a whole pixel wide too
+
+type
+  TCheckListHost = class(TBoxHost)            // checked, mixed
+  protected
+    function List: TTyCustomCheckListBox;
+  public
+    constructor Create(ACtl: TTyStyleController); override;
+    function Rows: Integer; override;
+    procedure Select(ARow: Integer); override;
+    function Box(ARow: Integer): TRect; override;
+  end;
+
+  TDropDownHost = class(TCheckListHost)       // the list a check combo drops down
+  private
+    FCombo: TTyCheckComboBox;
+  public
+    constructor Create(ACtl: TTyStyleController); override;
+    destructor Destroy; override;
+  end;
+
+  TTreeHost = class(TBoxHost)                 // a check box, a radio node
+  public
+    constructor Create(ACtl: TTyStyleController); override;
+    function Rows: Integer; override;
+    procedure Select(ARow: Integer); override;
+    function Fade(AOn: Boolean): Boolean; override;
+    function Box(ARow: Integer): TRect; override;
+  end;
+
+  TColumnTreeHost = class(TTreeHost)          // painted by a branch of its own
+  public
+    constructor Create(ACtl: TTyStyleController); override;
+  end;
+
+  TListHost = class(TBoxHost)
+  public
+    constructor Create(ACtl: TTyStyleController); override;
+    procedure Select(ARow: Integer); override;
+    function Fade(AOn: Boolean): Boolean; override;
+    function Box(ARow: Integer): TRect; override;
+  end;
+
+  TReportHost = class(TListHost)
+  public
+    constructor Create(ACtl: TTyStyleController); override;
+  end;
+
+  TGridCellHost = class(TBoxHost)             // a check box cell
+  public
+    constructor Create(ACtl: TTyStyleController); override;
+    procedure Select(ARow: Integer); override;
+    function Fade(AOn: Boolean): Boolean; override;
+    function Box(ARow: Integer): TRect; override;
+  end;
+
+  TGridTreeHost = class(TGridCellHost)        // the box of the tree column
+  public
+    function Box(ARow: Integer): TRect; override;
+  end;
+
+const
+  cHosts: array[0..7] of TBoxHostClass = (TCheckListHost, TDropDownHost, TTreeHost,
+    TColumnTreeHost, TListHost, TReportHost, TGridCellHost, TGridTreeHost);
+
+constructor TBoxHost.Create(ACtl: TTyStyleController);
+begin
+  inherited Create;
+  FCtl := ACtl;
+end;
+
+destructor TBoxHost.Destroy;
+begin
+  FControl.Free;
+  inherited Destroy;
+end;
+
+function TBoxHost.Name: string;
+begin
+  Result := ClassName;
+end;
+
+function TBoxHost.Rows: Integer;
+begin
+  Result := 1;
+end;
+
+function TBoxHost.Fade(AOn: Boolean): Boolean;
+begin
+  Result := False;
+end;
+
+type
+  THostControl = class(TWinControl);
+
+procedure TBoxHost.Hover(ARow: Integer);
+var
+  r: TRect;
+begin
+  r := Box(ARow);
+  THostControl(FControl).MouseMove([], r.Right + 4, (r.Top + r.Bottom) div 2);
+end;
+
+function TBoxHost.Picture: TBGRABitmap;
+begin
+  Result := PictureOf(FControl, FPaint,
+    FCtl.Model.ResolveStyle('TyForm', '', []).Background.Color, cHostPPI);
+end;
+
+{ ASize wide and tall, in the middle of ARect. }
+function CentredBox(const ARect: TRect; ASize: Integer): TRect;
+begin
+  Result.Left := ARect.Left + (ARect.Right - ARect.Left - ASize) div 2;
+  Result.Top := ARect.Top + (ARect.Bottom - ARect.Top - ASize) div 2;
+  Result.Right := Result.Left + ASize;
+  Result.Bottom := Result.Top + ASize;
+end;
+
+constructor TCheckListHost.Create(ACtl: TTyStyleController);
+begin
+  inherited Create(ACtl);
+  FControl := TTyCheckListBox.Create(nil);
+  FPaint := @PaintChecks;
+  FControl.Font.PixelsPerInch := cHostPPI;
+  FControl.SetBounds(0, 0, 200, 120);
+  List.Controller := ACtl;
+  List.Items.Add('');
+  List.Items.Add('');
+  List.Items.Add('');
+  List.AllowGrayed := True;
+  List.State[0] := cbChecked;
+  List.State[1] := cbGrayed;
+end;
+
+function TCheckListHost.List: TTyCustomCheckListBox;
+begin
+  Result := TTyCustomCheckListBox(FControl);
+end;
+
+function TCheckListHost.Rows: Integer;
+begin
+  Result := 2;
+end;
+
+procedure TCheckListHost.Select(ARow: Integer);
+begin
+  List.ItemIndex := ARow;
+end;
+
+function TCheckListHost.Box(ARow: Integer): TRect;
+begin
+  Result := TyCheckBoxSlotRect(TOutlineChecks(FControl).ItemContentRect(ARow),
+    MulDiv(4, cHostPPI, 96), False, MulDiv(TOutlineChecks(FControl).CheckBoxSize, cHostPPI, 96));
+end;
+
+constructor TDropDownHost.Create(ACtl: TTyStyleController);
+begin
+  inherited Create(ACtl);
+  FControl.Free;
+  FCombo := TTyCheckComboBox.Create(nil);
+  FCombo.Controller := ACtl;
+  FCombo.AddItem('', cbChecked);
+  FCombo.AddItem('', cbGrayed);
+  FCombo.AddItem('', cbUnchecked);
+  FControl := TTyCheckComboPopupList.Create(FCombo);
+  FControl.Font.PixelsPerInch := cHostPPI;
+  FControl.SetBounds(0, 0, 200, 120);
+  List.Controller := ACtl;
+  List.Items.Add('');
+  List.Items.Add('');
+  List.Items.Add('');
+end;
+
+destructor TDropDownHost.Destroy;
+begin
+  FreeAndNil(FControl);
+  FCombo.Free;
+  inherited Destroy;
+end;
+
+constructor TTreeHost.Create(ACtl: TTyStyleController);
+var
+  t: TTyTreeView;
+  i: Integer;
+const
+  cType: array[0..1] of TTyCheckType = (ctCheckBox, ctRadioButton);
+begin
+  inherited Create(ACtl);
+  t := TTyTreeView.Create(nil);
+  FControl := t;
+  FPaint := @PaintTree;
+  t.Controller := ACtl;
+  t.Font.PixelsPerInch := cHostPPI;
+  t.SetBounds(0, 0, 200, 120);
+  t.Options := t.Options + [toCheckSupport, toFullRowSelect];
+  for i := 0 to 1 do
+    with t.Items.Add(nil, '') do
+    begin
+      CheckType := cType[i];
+      CheckState := csChecked;
+    end;
+  Fade(False);
+end;
+
+function TTreeHost.Rows: Integer;
+begin
+  Result := 2;
+end;
+
+function NodeAt(ATree: TTyTreeView; ARow: Integer): PTyTreeNode;
+begin
+  Result := ATree.GetFirst;
+  if ARow > 0 then Result := ATree.GetNext(Result);
+end;
+
+procedure TTreeHost.Select(ARow: Integer);
+var
+  i: Integer;
+begin
+  with TTyTreeView(FControl) do
+    for i := 0 to 1 do
+      NodeSelected[NodeAt(TTyTreeView(FControl), i)] := i = ARow;
+end;
+
+function TTreeHost.Fade(AOn: Boolean): Boolean;
+begin
+  TTyTreeView(FControl).HideSelection := AOn;     // nothing has the focus here
+  Result := True;
+end;
+
+function TTreeHost.Box(ARow: Integer): TRect;
+var
+  t: TTyTreeView;
+  row, zone: TRect;
+  part: TTyTreeHitPart;
+  x, y: Integer;
+begin
+  t := TTyTreeView(FControl);
+  if t.Header.Columns.Count > 0 then x := 0 else x := -1;
+  t.GetCellRect(NodeAt(t, ARow), x, row);
+  zone := Rect(-1, row.Top, -1, row.Bottom);
+  y := (row.Top + row.Bottom) div 2;
+  for x := row.Left to row.Right - 1 do
+    if (t.GetNodeAtPoint(x, y, part) = NodeAt(t, ARow)) and (part = hpCheckBox) then
+    begin
+      if zone.Left < 0 then zone.Left := x;
+      zone.Right := x + 1;
+    end;
+  Result := CentredBox(zone, MulDiv(12, cHostPPI, 96));
+end;
+
+constructor TColumnTreeHost.Create(ACtl: TTyStyleController);
+begin
+  inherited Create(ACtl);
+  TTyTreeView(FControl).Header.Columns.Add.Width := 120;
+end;
+
+constructor TListHost.Create(ACtl: TTyStyleController);
+var
+  l: TTyListView;
+begin
+  inherited Create(ACtl);
+  l := TTyListView.Create(nil);
+  FControl := l;
+  FPaint := @PaintList;
+  l.Controller := ACtl;
+  l.Font.PixelsPerInch := cHostPPI;
+  l.SetBounds(0, 0, 240, 120);
+  l.ViewStyle := lvsList;
+  l.Checkboxes := True;
+  l.Items.Add;
+  l.Items.Add;
+  l.Checked[0] := True;
+end;
+
+procedure TListHost.Select(ARow: Integer);
+var
+  i: Integer;
+begin
+  for i := 0 to 1 do
+    TTyListView(FControl).Selected[i] := i = ARow;
+end;
+
+function TListHost.Fade(AOn: Boolean): Boolean;
+begin
+  TTyListView(FControl).HideSelection := AOn;
+  Result := True;
+end;
+
+function TListHost.Box(ARow: Integer): TRect;
+begin
+  Result := TOutlineList(FControl).CheckRectForCell(TOutlineList(FControl).ItemCellRect(ARow));
+end;
+
+constructor TReportHost.Create(ACtl: TTyStyleController);
+begin
+  inherited Create(ACtl);
+  TTyListView(FControl).ViewStyle := lvsReport;
+  TTyListView(FControl).Header.Columns.Add.Width := 120;
+end;
+
+constructor TGridCellHost.Create(ACtl: TTyStyleController);
+var
+  g: TTyStringGrid;
+  i: Integer;
+begin
+  inherited Create(ACtl);
+  g := TTyStringGrid.Create(nil);
+  FControl := g;
+  FPaint := @PaintGrid;
+  g.Controller := ACtl;
+  g.Font.PixelsPerInch := cHostPPI;
+  g.DoubleBuffered := False;
+  g.SetBounds(0, 0, 300, 160);
+  for i := 0 to 2 do
+    g.Header.Columns.Add.Width := 60;
+  g.RowCount := 4;
+  with TTyGridColumn(g.Header.Columns.Items[1]) do
+  begin
+    UseEditorKind := True;
+    EditorKind := gekCheckBox;
+  end;
+  g.TreeColumn := 0;
+  g.TreeCheckBoxes := True;
+  for i := 0 to 3 do
+  begin
+    g.Cells[1, i] := '1';
+    g.NodeChecked[i] := True;
+  end;
+  g.SelectionMode := gsmRow;
+  g.Col := 2;                    // the cursor's own cell keeps its look
+end;
+
+procedure TGridCellHost.Select(ARow: Integer);
+begin
+  if ARow < 0 then ARow := 3;    // a grid always has a selected row: one nobody looks at
+  TTyStringGrid(FControl).SelectRows(ARow, ARow);
+end;
+
+function TGridCellHost.Fade(AOn: Boolean): Boolean;
+begin
+  TTyStringGrid(FControl).HideSelectionWhenInactive := AOn;
+  Result := True;
+end;
+
+function TGridCellHost.Box(ARow: Integer): TRect;
+begin
+  Result := TOutlineGrid(FControl).CheckBoxRect(1, ARow);
+end;
+
+function TGridTreeHost.Box(ARow: Integer): TRect;
+begin
+  Result := CentredBox(TTyStringGrid(FControl).TreeCheckRect(ARow), MulDiv(12, cHostPPI, 96));
+end;
+
+{ How much ABox stands out from the row it is on, half way down its left side and half way along its
+  top: the better of its edge, two pixels here, and the fill behind it. A check mark is further in. }
+function EdgeAgainstRow(ABmp: TBGRABitmap; const ABox: TRect): Double;
+var
+  mx, my, d: Integer;
+  row, left, top: Double;
+begin
+  mx := (ABox.Left + ABox.Right) div 2;
+  my := (ABox.Top + ABox.Bottom) div 2;
+  row := PixelLum(ABmp.GetPixel(ABox.Right + 2, my));      // where nothing else is drawn
+  left := 1;
+  top := 1;
+  for d := 0 to 2 do
+  begin
+    left := Max(left, ContrastOf(PixelLum(ABmp.GetPixel(ABox.Left + d, my)), row));
+    top := Max(top, ContrastOf(PixelLum(ABmp.GetPixel(mx, ABox.Top + d)), row));
+  end;
+  Result := Min(left, top);
+end;
+
+{ How much the mark in the middle of ABox stands out from what is round it there. }
+function MarkAgainstBox(ABmp: TBGRABitmap; const ABox: TRect): Double;
+var
+  x, y, q: Integer;
+  l, low, high: Double;
+begin
+  q := (ABox.Right - ABox.Left) div 4;
+  low := 1;
+  high := 0;
+  for y := ABox.Top + q to ABox.Bottom - 1 - q do
+    for x := ABox.Left + q to ABox.Right - 1 - q do
+    begin
+      l := PixelLum(ABmp.GetPixel(x, y));
+      low := Min(low, l);
+      high := Max(high, l);
+    end;
+  Result := ContrastOf(low, high);
+end;
+
+{ The pixels of ABox that differ. Its corners, where the row shows through the rounding -- all but
+  a cross through a circle --, are left out. }
+function BoxPixelsThatDiffer(A, B: TBGRABitmap; const ABox: TRect): Integer;
+var
+  x, y, q: Integer;
+begin
+  Result := 0;
+  q := (ABox.Right - ABox.Left) div 3;
+  for y := ABox.Top to ABox.Bottom - 1 do
+    for x := ABox.Left to ABox.Right - 1 do
+      if ((x >= ABox.Left + q) and (x < ABox.Right - q))
+         or ((y >= ABox.Top + q) and (y < ABox.Bottom - q)) then
+        if A.GetPixel(x, y) <> B.GetPixel(x, y) then Inc(Result);
+end;
+
+function WindowsAccent: string;
+begin
+  Result := '#0067C0';      // a dark one in the dark mode too; not what this machine is set to
+end;
+
+procedure TCheckedBoxOnSelectionTest.SetUp;
+begin
+  TyRegisterBuiltinThemes;
+  FCtl := TTyStyleController.Create(nil);
+end;
+
+procedure TCheckedBoxOnSelectionTest.TearDown;
+begin
+  FreeAndNil(FCtl);
+end;
+
+procedure TCheckedBoxOnSelectionTest.EachHost(AStep: TBoxHostStep);
+var
+  themes: TStringArray;
+  theme, mode: string;
+  k: Integer;
+  host: TBoxHost;
+  saved: TTySystemAccentHook;
+begin
+  themes := TyBuiltinThemeNames;
+  for theme in TStringArray.Create('light.tycss', 'dark.tycss', 'auto.tycss', 'green.tycss') do
+  begin
+    SetLength(themes, Length(themes) + 1);
+    themes[High(themes)] := theme;
+  end;
+  saved := TySystemAccentHook;
+  TySystemAccentHook := @WindowsAccent;
+  try
+    for k := 0 to High(cHosts) do
+    begin
+      host := cHosts[k].Create(FCtl);
+      try
+        for theme in themes do
+        begin
+          if Pos('.tycss', theme) > 0 then
+            FCtl.LoadTheme(ExtractFilePath(ParamStr(0)) + '..' + PathDelim + 'themes'
+              + PathDelim + theme)
+          else
+            FCtl.ThemeName := theme;
+          for mode in TStringArray.Create('light', 'dark') do
+          begin
+            FCtl.Mode := mode;
+            AStep(host, theme, theme + ' ' + mode + ', ' + host.Name);
+          end;
+        end;
+      finally
+        host.Free;
+      end;
+    end;
+  finally
+    TySystemAccentHook := saved;
+  end;
+end;
+
+{ At least 3:1 between the box and the row, WCAG's measure for a control's outline; the mark is
+  still there. }
+procedure TCheckedBoxOnSelectionTest.CanBeSeen(AHost: TBoxHost; const ATheme, AWhere: string);
+var
+  plain, sel: TBGRABitmap;
+  row: Integer;
+  box: TRect;
+  c: Double;
+begin
+  AHost.Select(-1);
+  plain := AHost.Picture;
+  try
+    for row := 0 to AHost.Rows - 1 do
+    begin
+      AHost.Select(row);
+      box := AHost.Box(row);
+      sel := AHost.Picture;
+      try
+        AssertTrue(AWhere + ': setup: the row is highlighted',
+          sel.GetPixel(box.Right + 2, box.Top + 4) <> plain.GetPixel(box.Right + 2, box.Top + 4));
+        c := EdgeAgainstRow(sel, box);
+        AssertTrue(Format('%s, row %d: the box against the row, %.2f:1', [AWhere, row, c]), c >= 3);
+        c := MarkAgainstBox(sel, box);
+        AssertTrue(Format('%s, row %d: the mark in the box, %.2f:1', [AWhere, row, c]), c >= 2);
+      finally
+        sel.Free;
+      end;
+    end;
+  finally
+    plain.Free;
+  end;
+end;
+
+procedure TCheckedBoxOnSelectionTest.LooksAsOnAnyRow(AHost: TBoxHost; const ATheme, AWhere: string);
+var
+  plain, sel: TBGRABitmap;
+  row: Integer;
+begin
+  if not AHost.Fade(True) then Exit;
+  AHost.Select(-1);
+  plain := AHost.Picture;
+  try
+    for row := 0 to AHost.Rows - 1 do
+    begin
+      AHost.Select(row);
+      sel := AHost.Picture;
+      try
+        AssertEquals(Format('%s, row %d', [AWhere, row]), 0,
+          BoxPixelsThatDiffer(sel, plain, AHost.Box(row)));
+      finally
+        sel.Free;
+      end;
+    end;
+  finally
+    plain.Free;
+  end;
+end;
+
+procedure TCheckedBoxOnSelectionTest.ACheckedBoxCanBeSeen;
+begin
+  EachHost(@CanBeSeen);
+end;
+
+{ The selection hidden, or paler, because something else has the focus. }
+procedure TCheckedBoxOnSelectionTest.WithoutTheHighlightItLooksAsOnAnyRow;
+begin
+  EachHost(@LooksAsOnAnyRow);
+end;
+
+{ The selection is a wash over a cell the program has coloured, not a fill. }
+procedure TCheckedBoxOnSelectionTest.ACellWithItsOwnColourKeepsThePlainBox;
+var
+  k: Integer;
+  host: TBoxHost;
+  plain, sel: TBGRABitmap;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  for k := 0 to High(cHosts) do
+    if cHosts[k].InheritsFrom(TGridCellHost) then
+    begin
+      host := cHosts[k].Create(FCtl);
+      try
+        TTyStringGrid(host.FControl).CellColors[0, 0] := TyRGB(255, 240, 180);
+        TTyStringGrid(host.FControl).CellColors[1, 0] := TyRGB(255, 240, 180);
+        host.Select(-1);
+        plain := host.Picture;
+        host.Select(0);
+        sel := host.Picture;
+        try
+          AssertTrue('setup: the wash is there', sel.GetPixel(host.Box(0).Right + 2, host.Box(0).Top)
+            <> plain.GetPixel(host.Box(0).Right + 2, host.Box(0).Top));
+          AssertEquals(host.Name, 0, BoxPixelsThatDiffer(sel, plain, host.Box(0)));
+        finally
+          sel.Free;
+          plain.Free;
+        end;
+      finally
+        host.Free;
+      end;
+    end;
+end;
+
+{ The cell of the cursor stands out of a selected row by taking none of the fill (#60). }
+procedure TCheckedBoxOnSelectionTest.TheCursorsCellKeepsThePlainBox;
+var
+  k: Integer;
+  host: TBoxHost;
+  plain, sel: TBGRABitmap;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  for k := 0 to High(cHosts) do
+    if cHosts[k].InheritsFrom(TGridCellHost) then
+    begin
+      host := cHosts[k].Create(FCtl);
+      try
+        host.Select(-1);
+        plain := host.Picture;
+        if host is TGridTreeHost then
+          TTyStringGrid(host.FControl).Col := 0
+        else
+          TTyStringGrid(host.FControl).Col := 1;
+        TTyStringGrid(host.FControl).Row := 0;       // selects the row with it
+        sel := host.Picture;
+        try
+          AssertTrue('setup: the row is selected',
+            TTyStringGrid(host.FControl).IsCellSelected(2, 0));
+          AssertEquals(host.Name, 0, BoxPixelsThatDiffer(sel, plain, host.Box(0)));
+        finally
+          sel.Free;
+          plain.Free;
+        end;
+      finally
+        host.Free;
+      end;
+    end;
+end;
+
+{ Without toFullRowSelect the box is not on the highlight (#71). }
+procedure TCheckedBoxOnSelectionTest.ATreeThatHighlightsTheCaptionKeepsThePlainBox;
+var
+  k, row: Integer;
+  host: TBoxHost;
+  plain, sel: TBGRABitmap;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  for k := 0 to High(cHosts) do
+    if cHosts[k].InheritsFrom(TTreeHost) then
+    begin
+      host := cHosts[k].Create(FCtl);
+      try
+        with TTyTreeView(host.FControl) do Options := Options - [toFullRowSelect];
+        for row := 0 to host.Rows - 1 do
+        begin
+          host.Select(-1);
+          plain := host.Picture;
+          host.Select(row);
+          sel := host.Picture;
+          try
+            AssertEquals(Format('%s, row %d', [host.Name, row]), 0,
+              BoxPixelsThatDiffer(sel, plain, host.Box(row)));
+          finally
+            sel.Free;
+            plain.Free;
+          end;
+        end;
+      finally
+        host.Free;
+      end;
+    end;
+end;
+
+{ One rule for all of them, in a style sheet of the program, over a theme that says something else;
+  and it changes what it names, no more. }
+procedure TCheckedBoxOnSelectionTest.AThemeChangesItWithOneRule;
+var
+  k, row: Integer;
+  host: TBoxHost;
+  before, after: TBGRABitmap;
+  box: TRect;
+  p: TBGRAPixel;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  for k := 0 to High(cHosts) do
+  begin
+    host := cHosts[k].Create(FCtl);
+    try
+      for row := 0 to host.Rows - 1 do
+      begin
+        host.Select(row);
+        box := host.Box(row);
+        FCtl.StyleOverride := '';
+        before := host.Picture;
+        FCtl.StyleOverride := 'TyCheckBoxOnSelection:active, TyTreeCheckBoxOnSelection:active, '
+          + 'TyListViewCheckBoxOnSelection:active, TyGridCheckBoxOnSelection:selected '
+          + '{ border-color: #FF00FF; }';
+        after := host.Picture;
+        try
+          p := after.GetPixel((box.Left + box.Right) div 2, box.Top + 1);
+          AssertTrue(Format('%s, row %d: the edge, %d %d %d', [host.Name, row, p.red, p.green, p.blue]),
+            (p.red > 180) and (p.green < 100) and (p.blue > 180));
+          AssertEquals(host.Name + ': the mark is left alone', MarkAgainstBox(before, box),
+            MarkAgainstBox(after, box), 0.001);
+        finally
+          after.Free;
+          before.Free;
+        end;
+      end;
+    finally
+      host.Free;
+    end;
+  end;
+end;
+
+{ The hovered cell of a selection has a fill of its own (TyGridCellSelectedHover): in antdesign,
+  whose selection is pale, the full accent. And with the whole row hovered. }
+procedure TCheckedBoxOnSelectionTest.UnderThePointerItCanBeSeenToo;
+var
+  k: Integer;
+  theme, mode, where, wide: string;
+  host: TBoxHost;
+  img: TBGRABitmap;
+  c: Double;
+begin
+  for k := 0 to High(cHosts) do
+  begin
+    host := cHosts[k].Create(FCtl);
+    try
+      for theme in TStringArray.Create('default', 'antdesign', 'breeze', 'macos') do
+        for mode in TStringArray.Create('light', 'dark') do
+          for wide in TStringArray.Create('', '--grid-hover: row;') do
+          begin
+            if (wide <> '') and not (host is TGridCellHost) then Continue;
+            FCtl.ThemeName := theme;
+            FCtl.Mode := mode;
+            if host is TGridCellHost then TTyStringGrid(host.FControl).StyleOverride := wide;
+            host.Select(0);
+            host.Hover(0);
+            img := host.Picture;
+            try
+              where := Format('%s %s, %s %s', [theme, mode, host.Name, wide]);
+              c := EdgeAgainstRow(img, host.Box(0));
+              AssertTrue(Format('%s: the box against the row, %.2f:1', [where, c]), c >= 3);
+            finally
+              img.Free;
+            end;
+          end;
+    finally
+      host.Free;
+    end;
+  end;
+end;
+
+const
+  cSelections = 'TyListItem:active { background: %0:s; color: %1:s; } '
+    + 'TyTreeNode:selected { background: %0:s; color: %1:s; } '
+    + 'TyListViewItem:selected { background: %0:s; color: %1:s; } '
+    + 'TyGridCell:selected { background: %0:s; color: %1:s; } ';
+  { a checked box that is white with an edge and a mark in the accent }
+  cWhiteBoxes = 'TyCheckBox:active { background: #FFFFFF; color: #3B82F6; border-color: #3B82F6; } '
+    + 'TyTreeCheckBox:active { background: #FFFFFF; color: #3B82F6; border-color: #3B82F6; } '
+    + 'TyListViewCheckBox:active { background: #FFFFFF; color: #3B82F6; border-color: #3B82F6; } '
+    + 'TyGridCheckBox:selected { background: #FFFFFF; color: #3B82F6; border-color: #3B82F6; } ';
+
+{ The style sheet of a program written before the rule existed, over a theme that does not write it:
+  every checked box on a selected row looks as on any other one. }
+procedure TCheckedBoxOnSelectionTest.CheckUnchanged(const AWhat, ACss: string);
+var
+  k, row: Integer;
+  host: TBoxHost;
+  plain, sel: TBGRABitmap;
+  box: TRect;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  FCtl.StyleOverride := ACss;
+  for k := 0 to High(cHosts) do
+  begin
+    host := cHosts[k].Create(FCtl);
+    try
+      host.Select(-1);
+      plain := host.Picture;
+      try
+        for row := 0 to host.Rows - 1 do
+        begin
+          host.Select(row);
+          sel := host.Picture;
+          try
+            AssertTrue(AWhat + ': setup: the row is selected',
+              sel.GetPixel(host.Box(row).Right + 2, host.Box(row).Top + 4)
+              <> plain.GetPixel(host.Box(row).Right + 2, host.Box(row).Top + 4));
+            box := host.Box(row);
+            { the outermost pixels of a radio node's ring are half the row's }
+            if (host is TTreeHost) and (row = 1) then
+              box := Rect(box.Left + 1, (box.Top + box.Bottom) div 2 - 2, box.Right - 1,
+                (box.Top + box.Bottom) div 2 + 2);
+            AssertEquals(Format('%s, %s, row %d', [AWhat, host.Name, row]), 0,
+              BoxPixelsThatDiffer(sel, plain, box));
+          finally
+            sel.Free;
+          end;
+        end;
+      finally
+        plain.Free;
+      end;
+    finally
+      host.Free;
+    end;
+  end;
+end;
+
+{ The edge that reads on the accent is white: on a pale row it takes away the edge the box has. }
+procedure TCheckedBoxOnSelectionTest.APaleSelectionOfAUsersThemeKeepsThePlainBox;
+begin
+  CheckUnchanged('boxes filled with the accent', Format(cSelections, ['#DBEAFE', '#1E3A8A']));
+  CheckUnchanged('white boxes', Format(cSelections, ['#DBEAFE', '#1E3A8A']) + cWhiteBoxes);
+  { under 3:1, and a white edge would be less still }
+  CheckUnchanged('a stronger selection', Format(cSelections, ['#BFDBFE', '#1E3A8A']));
+end;
+
+{ An edge in white would stand out even more here, but the box needs none. }
+procedure TCheckedBoxOnSelectionTest.AStrongSelectionThatIsNotTheAccentKeepsThePlainBox;
+begin
+  CheckUnchanged('a dark selection', Format(cSelections, ['#101828', '#FFFFFF']));
+end;
+
+{ A selection that is a wash of the accent is as strong as its alpha makes it on the ground of the
+  control: at 0.10 the box is as anywhere, at 0.9 it needs its edge. }
+procedure TCheckedBoxOnSelectionTest.ATranslucentSelectionIsMeasuredOverItsGround;
+var
+  k: Integer;
+  host: TBoxHost;
+  img: TBGRABitmap;
+  c: Double;
+begin
+  CheckUnchanged('a light wash', Format(cSelections, ['alpha(#3B82F6, 0.10)', '#1E3A8A']));
+  FCtl.StyleOverride := Format(cSelections, ['alpha(#3B82F6, 0.92)', '#FFFFFF']);
+  for k := 0 to High(cHosts) do
+  begin
+    host := cHosts[k].Create(FCtl);
+    try
+      host.Select(0);
+      img := host.Picture;
+      try
+        c := EdgeAgainstRow(img, host.Box(0));
+        AssertTrue(Format('a strong wash, %s: the box against the row, %.2f:1', [host.Name, c]), c >= 3);
+      finally
+        img.Free;
+      end;
+    finally
+      host.Free;
+    end;
+  end;
+end;
+
+{ Also where the box could do without it. }
+procedure TCheckedBoxOnSelectionTest.ARuleOfTheThemeAppliesAsItStands;
+var
+  k: Integer;
+  host: TBoxHost;
+  img: TBGRABitmap;
+  box: TRect;
+  p: TBGRAPixel;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  FCtl.StyleOverride := Format(cSelections, ['#DBEAFE', '#1E3A8A'])
+    + 'TyCheckBoxOnSelection:active, TyTreeCheckBoxOnSelection:active, '
+    + 'TyListViewCheckBoxOnSelection:active, TyGridCheckBoxOnSelection:selected '
+    + '{ border-color: #FFF0F0; }';
+  for k := 0 to High(cHosts) do
+  begin
+    host := cHosts[k].Create(FCtl);
+    try
+      host.Select(0);
+      box := host.Box(0);
+      img := host.Picture;
+      try
+        p := img.GetPixel((box.Left + box.Right) div 2, box.Top + 1);
+        AssertTrue(Format('%s: %d %d %d', [host.Name, p.red, p.green, p.blue]),
+          (p.red > 245) and (p.green > 225) and (p.blue > 225) and (p.blue < 250));
+      finally
+        img.Free;
+      end;
+    finally
+      host.Free;
+    end;
+  end;
+end;
+
+{ classic's checked box is white with a black mark in a grey edge, on navy: no edge has to help. }
+procedure TCheckedBoxOnSelectionTest.ABoxWhoseFillCanBeSeenKeepsItsEdge;
+var
+  host: TBoxHost;
+  plain, sel: TBGRABitmap;
+begin
+  FCtl.ThemeName := 'classic';
+  FCtl.Mode := 'light';
+  host := TCheckListHost.Create(FCtl);
+  try
+    host.Select(-1);
+    plain := host.Picture;
+    host.Select(0);
+    sel := host.Picture;
+    try
+      AssertEquals('pixels that differ', 0, BoxPixelsThatDiffer(sel, plain, host.Box(0)));
+    finally
+      plain.Free;
+      sel.Free;
+    end;
+  finally
+    host.Free;
+  end;
+end;
+
+{ There is no one colour to measure against, so the rule applies. }
+procedure TCheckedBoxOnSelectionTest.OnAGradientTheEdgeIsThere;
+var
+  k: Integer;
+  host: TBoxHost;
+  img: TBGRABitmap;
+  box: TRect;
+  p: TBGRAPixel;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  FCtl.StyleOverride := Format(cSelections, ['linear-gradient(90deg, #3B82F6, #2563EB)', '#FFFFFF']);
+  for k := 0 to High(cHosts) do
+  begin
+    host := cHosts[k].Create(FCtl);
+    try
+      host.Select(0);
+      box := host.Box(0);
+      img := host.Picture;
+      try
+        p := img.GetPixel((box.Left + box.Right) div 2, box.Top + 1);
+        AssertTrue(Format('%s: the edge, %d %d %d', [host.Name, p.red, p.green, p.blue]),
+          (p.red > 200) and (p.green > 200) and (p.blue > 200));
+      finally
+        img.Free;
+      end;
+    finally
+      host.Free;
+    end;
+  end;
+end;
+
+{ A wash of 10% over a column in the accent: the row is as good as the accent there. }
+procedure TCheckedBoxOnSelectionTest.AColumnsColourUnderAPaleSelectionCounts;
+var
+  k: Integer;
+  host: TBoxHost;
+  img: TBGRABitmap;
+  c: Double;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  FCtl.StyleOverride := Format(cSelections, ['alpha(#3B82F6, 0.10)', '#1E3A8A']);
+  for k := 0 to High(cHosts) do
+    if cHosts[k].InheritsFrom(TGridCellHost) then
+    begin
+      host := cHosts[k].Create(FCtl);
+      try
+        TTyGridColumn(TTyStringGrid(host.FControl).Header.Columns.Items[0]).Color := TyRGB($3B, $82, $F6);
+        TTyGridColumn(TTyStringGrid(host.FControl).Header.Columns.Items[1]).Color := TyRGB($3B, $82, $F6);
+        host.Select(0);
+        img := host.Picture;
+        try
+          c := EdgeAgainstRow(img, host.Box(0));
+          AssertTrue(Format('%s: the box against the row, %.2f:1', [host.Name, c]), c >= 3);
+        finally
+          img.Free;
+        end;
+      finally
+        host.Free;
+      end;
+    end;
+end;
+
+procedure TCheckedBoxOnSelectionTest.PaleGround(Sender: TObject; ACanvas: TCanvas; AIndex: Integer;
+  ARect: TRect; AState: TOwnerDrawState; var ADefaultDraw: Boolean);
+begin
+  if odSelected in AState then ACanvas.Brush.Color := RGBToColor(219, 234, 254);
+end;
+
+{ A list view whose OnCustomDrawItem gives a selected item a ground of its own: it is that ground
+  the box stands on, and not the theme's highlight. }
+procedure TCheckedBoxOnSelectionTest.AnItemThatTheProgramFillsKeepsThePlainBox;
+var
+  k: Integer;
+  host: TBoxHost;
+  plain, sel: TBGRABitmap;
+  p: TBGRAPixel;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  for k := 0 to High(cHosts) do
+    if cHosts[k].InheritsFrom(TListHost) then
+    begin
+      host := cHosts[k].Create(FCtl);
+      try
+        TTyListView(host.FControl).OnCustomDrawItem := @PaleGround;
+        host.Select(-1);
+        plain := host.Picture;
+        host.Select(0);
+        sel := host.Picture;
+        try
+          p := sel.GetPixel(host.Box(0).Right + 2, host.Box(0).Top + 4);
+          AssertTrue(Format('setup: the ground is the program''s, %d %d %d', [p.red, p.green, p.blue]),
+            p = BGRA(219, 234, 254));
+          AssertEquals(host.Name, 0, BoxPixelsThatDiffer(sel, plain, host.Box(0)));
+        finally
+          plain.Free;
+          sel.Free;
+        end;
+      finally
+        host.Free;
+      end;
+    end;
+end;
+
+{ With the rule for every state: a checked box on a row that is not selected does not take it, nor
+  does one in a control that is off. }
+procedure TCheckedBoxOnSelectionTest.OnlyABoxOnTheHighlightChanges;
+var
+  k, step: Integer;
+  host: TBoxHost;
+  before, after: TBGRABitmap;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  for k := 0 to High(cHosts) do
+  begin
+    host := cHosts[k].Create(FCtl);
+    try
+      for step := 0 to 1 do
+      begin
+        host.Select(step - 1);
+        host.FControl.Enabled := step = 0;
+        { a check list that is off fades as a whole, highlight and all }
+        if (step = 1) and (host is TCheckListHost) then Continue;
+        FCtl.StyleOverride := '';
+        before := host.Picture;
+        FCtl.StyleOverride := 'TyCheckBoxOnSelection:active, TyTreeCheckBoxOnSelection:active, '
+          + 'TyListViewCheckBoxOnSelection:active, TyGridCheckBoxOnSelection:selected '
+          + '{ border-color: #FF00FF; }';
+        after := host.Picture;
+        try
+          AssertEquals(Format('%s, step %d', [host.Name, step]), 0,
+            BoxPixelsThatDiffer(before, after, host.Box(0)));
+        finally
+          after.Free;
+          before.Free;
+        end;
+      end;
+    finally
+      host.Free;
+    end;
+  end;
+end;
+
+{ The painter blends in linear light, where white at 0.2 makes a dark ground much lighter than the
+  plain mean of the two does. }
+procedure TCheckedBoxOnSelectionTest.ATranslucentFillIsReckonedAsItIsPainted;
+const
+  cGrounds: array[0..3] of TTyColor = ($FF252526, $FFFFFFFF, $FF3B82F6, $FF000000);
+  cWashes: array[0..2] of TTyColor = ($FFFFFF, $3B82F6, $000000);
+var
+  bmp: TBitmap;
+  img: TBGRABitmap;
+  p: TTyPainter;
+  ground, wash: TTyFill;
+  g, over: TTyColor;
+  px: TBGRAPixel;
+  a: Integer;
+begin
+  ground := Default(TTyFill);
+  ground.Kind := tfkSolid;
+  wash := ground;
+  for g in cGrounds do
+    for over in cWashes do
+      for a := 0 to 5 do
+      begin
+        ground.Color := g;
+        wash.Color := TyRGBA(TyRedOf(over), TyGreenOf(over), TyBlueOf(over), a * 51);
+        img := nil;
+        bmp := TBitmap.Create;
+        p := TTyPainter.Create;
+        try
+          bmp.PixelFormat := pf32bit;
+          bmp.SetSize(8, 8);
+          p.BeginPaint(bmp.Canvas, Rect(0, 0, 8, 8), 96);
+          p.FillBackground(Rect(0, 0, 8, 8), ground, 0);
+          p.FillBackground(Rect(0, 0, 8, 8), wash, 0);
+          p.EndPaint;
+          img := TBGRABitmap.Create(bmp);
+          px := img.GetPixel(4, 4);
+          AssertEquals(Format('%s over %s', [IntToHex(wash.Color, 8), IntToHex(g, 8)]),
+            IntToHex(TyRGB(px.red, px.green, px.blue), 8), IntToHex(TyFillOver(wash, g), 8));
+        finally
+          img.Free;
+          p.Free;
+          bmp.Free;
+        end;
+      end;
+end;
+
+{ An edge of white at 0.25 makes 3.4:1 on a dark row as it is painted, and 2.3:1 by the plain mean:
+  the rule of the base layer is not needed. At 0.1 it is. }
+procedure TCheckedBoxOnSelectionTest.SoIsATranslucentEdge;
+const
+  cRow = TTyColor($FF252526);
+
+  function EdgeAfter(AAlpha: Integer): string;
+  var
+    box: TTyStyleSet;
+  begin
+    box := FCtl.Model.ResolveStyle('TyCheckBox', '', [tysActive]);
+    box.Background.Kind := tfkNone;
+    box.BorderColor := TyRGBA(255, 255, 255, AAlpha);
+    TyStyleOnSelection(box, FCtl, 'TyCheckBoxOnSelection', '', [tysActive], cRow);
+    Result := IntToHex(box.BorderColor, 8);
+  end;
+
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  AssertEquals('it can be seen', IntToHex(TyRGBA(255, 255, 255, 64), 8), EdgeAfter(64));
+  AssertEquals('it cannot', IntToHex(TyRGB(255, 255, 255), 8), EdgeAfter(26));
+end;
+
 initialization
   RegisterTest(TRoundRadioTest);
   RegisterTest(TCheckBoxOutlineTest);
+  RegisterTest(TCheckedBoxOnSelectionTest);
   RegisterTest(TActionCheck172Test);
   RegisterTest(TCheckBoxTest);
   RegisterTest(TCheckBoxTriStateTest);

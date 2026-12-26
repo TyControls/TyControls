@@ -370,6 +370,7 @@ Delphi 的 "TreeView Items Editor" 体验——此前的标准集合编辑器（
 | `TyTreeNode` | `:disabled` | 该节点不可用 |
 | `TyTreeHeaderSection` | `:hover` / `:selected` | 表头分区的底色 / 文字色 / 字体；`hoHotTrack` 时鼠标下的分区是 `:hover`，按住的分区是 `:selected` |
 | `TyTreeCheckBox` | `:active` / `:selected` / `:disabled` | 已勾选 / 选中行内 / 禁用的复选槽 |
+| `TyTreeCheckBoxOnSelection` | 同上 | 整行选中(`toFullRowSelect`)且选中的底色看得见时,叠在 `TyTreeCheckBox` 上(4.0) |
 
 ### light.tycss 内置规则摘要
 
@@ -401,6 +402,7 @@ TyTreeCheckBox:active   { background: var(--accent); color: var(--on-accent);
 TyTreeCheckBox:selected { background: var(--input-bg); color: var(--on-surface);
                           border-color: var(--checkbox-border); }   /* 选中行上的空框和平时一样（4.0） */
 TyTreeCheckBox:disabled { color: var(--muted); border-color: mix(var(--input-bg), var(--checkbox-border), 40%); }
+TyTreeCheckBoxOnSelection:active { border-color: var(--on-accent); }   /* 选中行上打了勾的框:底色和行一样,靠这圈边看出来（4.0） */
 ```
 
 ### 渲染细节

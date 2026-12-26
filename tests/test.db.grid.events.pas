@@ -158,6 +158,8 @@ type
     procedure TestSelectedRowsDeleteAndIndexOf;
     procedure TestSelectedRowsRefreshDropsStaleBookmarks;
     procedure TestSelectedRowsAreDrawnSelectedWithADot;
+    { #752 }
+    procedure TestACheckedBoxCanBeSeenInASelectedRow;
     procedure TestClosingEmptiesTheSelection;
     procedure TestClosingDuringOwnerDestructionReleasesSelection;
     { titles and headers }
@@ -1114,6 +1116,55 @@ begin
     r := FGrid.CellRect(ColOf('Name'), 4);
     AssertTrue('an unselected row''s has not',
       Dist(b.GetPixel(r.Right - 4, r.Top + 3), sel) >= 40);
+  finally
+    b.Free;
+  end;
+end;
+
+{ #752. The rows of dgMultiselect are filled with the selection colour as cells in the selected
+  state, not by the base grid's selection: the box has to know both. On the row of the cursor,
+  the cursor being elsewhere in it, and on one it has left. M: only the base grid's asked. }
+procedure TDBGridEventsTest.TestACheckedBoxCanBeSeenInASelectedRow;
+var
+  b: TBGRABitmap;
+  box: TRect;
+  edge, plain, ground: TBGRAPixel;
+  row, y: Integer;
+begin
+  Multiselect;
+  FGrid.Columns[ColOf('Flag')].EditorKind := gekCheckBox;
+  FGrid.ClickCellWith(ColOf('Name'), 2, []);
+  FGrid.ClickCellWith(ColOf('Name'), 4, [ssCtrl]);
+  AssertEquals('setup: two records, both with the flag', '3,5', SelectedIDs);
+  FGrid.Hover(ColOf('Name'), 1);
+  b := FGrid.Snapshot;
+  try
+    box := FGrid.CheckBoxRect(ColOf('Flag'), 0);
+    y := (box.Top + box.Bottom) div 2;
+    plain := b.GetPixel(box.Left, y);
+    for row in [2, 4] do
+    begin
+      box := FGrid.CheckBoxRect(ColOf('Flag'), row);
+      y := (box.Top + box.Bottom) div 2;
+      ground := b.GetPixel(box.Left - 3, y);
+      AssertTrue(Format('row %d: setup: it is on the selection colour', [row]),
+        Dist(ground, FGrid.SelectedBackground) < 30);
+      edge := b.GetPixel(box.Left, y);
+      AssertTrue(Format('row %d: its edge stands out from the row (%d)', [row, Dist(edge, ground)]),
+        Dist(edge, ground) > 200);
+      AssertTrue(Format('row %d: setup: an unselected one has another', [row]), Dist(edge, plain) > 200);
+    end;
+  finally
+    b.Free;
+  end;
+  { a colour of the column's own lies over the selected look: there it is a box as in any row }
+  FGrid.Columns[ColOf('Flag')].Color := TyRGB(255, 240, 180);
+  b := FGrid.Snapshot;
+  try
+    box := FGrid.CheckBoxRect(ColOf('Flag'), 2);
+    y := (box.Top + box.Bottom) div 2;
+    AssertTrue('setup: the column''s colour', Dist(b.GetPixel(box.Left - 3, y), BGRA(255, 240, 180)) < 10);
+    AssertEquals('the edge of an unselected one', 0, Dist(b.GetPixel(box.Left, y), plain));
   finally
     b.Free;
   end;

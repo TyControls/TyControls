@@ -22,7 +22,7 @@
 | 项目 | 值 |
 |------|-----|
 | 单元 | `tyControls.CheckListBox` |
-| typeKey | `'TyListBox'` / `'TyListItem'`(行)+ `'TyCheckBox'`(勾选框)+ `'TyCheckListHeader'`(标题行)|
+| typeKey | `'TyListBox'` / `'TyListItem'`(行)+ `'TyCheckBox'`(勾选框)、`'TyCheckBoxOnSelection'`(选中行上的勾选框)+ `'TyCheckListHeader'`(标题行)|
 
 标题行的样子由两个令牌决定,见 §3.2。
 

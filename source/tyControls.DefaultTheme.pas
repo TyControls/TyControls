@@ -1476,6 +1476,12 @@ begin
     'TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
     'TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--input-bg); color: var(--on-surface); border-color: var(--checkbox-border); }' + LineEnding +
     'TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); border-color: mix(var(--input-bg), var(--checkbox-border), 40%); }' + LineEnding +
+    '/* #752: a checked box on a selected row, laid over the box''s own look (check lists and check combos,' + LineEnding +
+    '   trees, list views, grids; the states are the box''s own). Where the row and the box are both filled' + LineEnding +
+    '   with the accent, the box takes an edge in the ink that reads on it. Here, in the base layer, the' + LineEnding +
+    '   rule applies only where the box alone is not clear enough on the row (under 3:1) and the edge' + LineEnding +
+    '   helps; a theme that writes one of these keys itself has its rule applied to every selected row. */' + LineEnding +
+    'TyCheckBoxOnSelection:active, TyTreeCheckBoxOnSelection:active, TyListViewCheckBoxOnSelection:active, TyGridCheckBoxOnSelection:selected { border-color: var(--on-accent); }' + LineEnding +
     '' + LineEnding +
     '/* ── Card + Tag (Ant Design-gap batch 1) ───────────────────────────────── */' + LineEnding +
     '' + LineEnding +

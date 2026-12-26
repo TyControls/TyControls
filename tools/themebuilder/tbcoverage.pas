@@ -81,8 +81,8 @@ const
     (U: 'tyControls.Button'; K: 'TyBadge,TyButton'),
     (U: 'tyControls.Calendar'; K: 'TyCalendar,TyCalendarCell,TyCalendarMark,TyCalendarTitle,TyCalendarWeekday'),
     (U: 'tyControls.Card'; K: 'TyCard,TyCardActions,TyCardHeader'),
-    (U: 'tyControls.CheckBox'; K: 'TyCheckBox,TyRadioButton'),
-    (U: 'tyControls.CheckListBox'; K: 'TyCheckBox,TyCheckListHeader'),
+    (U: 'tyControls.CheckBox'; K: 'TyCheckBox,TyCheckBoxOnSelection,TyRadioButton'),
+    (U: 'tyControls.CheckListBox'; K: 'TyCheckBox,TyCheckBoxOnSelection,TyCheckListHeader'),
     (U: 'tyControls.CircularProgress'; K: 'TyCircularProgress,TyCircularProgressFill'),
     (U: 'tyControls.ComboBox'; K: 'TyComboBox,TyListBox,TyTextHint'),
     (U: 'tyControls.DateTimePicker'; K: 'TyCalendar,TyCheckBox,TyDateTimePicker,TyTextSelection'),
@@ -99,7 +99,7 @@ const
     (U: 'tyControls.GlyphButtons'; K: 'TyGlyphContainerButton,TySpeedButton'),
     (U: 'tyControls.Grid'; K: 'TyGrid,TyGridActiveCell,TyGridButton,TyGridCell,TyGridCellAlt,' +
       'TyGridCellMarked,TyGridCellSelectedHover,TyGridCellSelectedInactive,TyGridCellSorted,' +
-      'TyGridCheckBox,TyGridCommentMark,TyGridFilterRow,TyGridFixed,TyGridGroupChip,' +
+      'TyGridCheckBox,TyGridCheckBoxOnSelection,TyGridCommentMark,TyGridFilterRow,TyGridFixed,TyGridGroupChip,' +
       'TyGridGroupFooter,TyGridGroupPanel,TyGridGroupRow,TyGridHeader,' +
       'TyGridHeaderFiltered,TyGridHeaderGroup,TyGridHeaderSection,TyGridHeaderSorted,' +
       'TyGridHyperlink,TyGridIndicator,TyGridIndicatorActive,TyGridLine,TyGridProgress,' +
@@ -112,7 +112,7 @@ const
     (U: 'tyControls.HeaderControl'; K: 'TyCheckBox,TyHeaderControl,TyTreeHeaderSection'),
     (U: 'tyControls.LinkLabel'; K: 'TyLinkLabel,TyLinkLabelLink'),
     (U: 'tyControls.ListBox'; K: 'TyListBox,TyListItem'),
-    (U: 'tyControls.ListView'; K: 'TyListView,TyListViewCheckBox,TyListViewGroupFooter,TyListViewGroupHeader,' +
+    (U: 'tyControls.ListView'; K: 'TyListView,TyListViewCheckBox,TyListViewCheckBoxOnSelection,TyListViewGroupFooter,TyListViewGroupHeader,' +
       'TyListViewHeader,TyListViewHeaderSection,TyListViewItem,TyListViewLine,TyListViewMarquee'),
     (U: 'tyControls.Memo'; K: 'TyMemo,TyTextSelection'),
     (U: 'tyControls.Menu'; K: 'TyMenuBar,TyMenuItem,TyMenuPopup,TyMenuView'),
@@ -137,7 +137,7 @@ const
     (U: 'tyControls.ToggleSwitch'; K: 'TyToggleKnob,TyToggleSwitch,TyToggleSwitchState'),
     (U: 'tyControls.ToolBar'; K: 'TyToolBar,TyToolSeparator'),
     (U: 'tyControls.TrackBar'; K: 'TyTrackBar,TyTrackGroove,TyTrackSelection,TyTrackThumb'),
-    (U: 'tyControls.TreeView'; K: 'TyTreeCheckBox,TyTreeHeader,TyTreeHeaderSection,TyTreeNode,TyTreeView'),
+    (U: 'tyControls.TreeView'; K: 'TyTreeCheckBox,TyTreeCheckBoxOnSelection,TyTreeHeader,TyTreeHeaderSection,TyTreeNode,TyTreeView'),
     (U: 'tyControls.TyLabel'; K: 'TyLabel'),
     (U: 'tyControls.UpDown'; K: 'TyButton,TyUpDown'),
     (U: 'tyControls.ValueListEditor'; K: 'TyGridHeader,TyListBox,TyValueListEditor,TyValueListEditorDivider,' +
