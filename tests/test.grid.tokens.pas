@@ -12,7 +12,8 @@ uses
   BGRABitmap, BGRABitmapTypes, LMessages,
   tyControls.Types, tyControls.Controller, tyControls.Columns, tyControls.Grid, tyControls.Grid.Layout,
   tyControls.ListView,
-  tyControls.ListView.Layout, tyControls.TreeView, tyControls.Panel;
+  tyControls.ListView.Layout, tyControls.TreeView, tyControls.Panel, tyControls.Painter,
+  tyControls.StyleModel, tyControls.BuiltinThemes, test.devicescale.support;
 
 type
   TGridTokensTest = class(TTestCase)
@@ -90,6 +91,39 @@ type
     procedure TestOneGridsHeaderFontFromItsOverride;
   end;
 
+  { #742: a disabled grid is faded as a whole, by the theme's TyGrid:disabled. }
+  TGridDisabledTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FHost: TTyPanel;
+    FGrid: TTyStringGrid;
+    procedure DrawIcon(Sender: TObject; ACol, ARow: Integer; const ARect: TRect;
+      APainter: TTyPainter; var AHandled: Boolean);
+    { The grid through its own paint, on what its surface holds; Whole: after an Invalidate. }
+    function Paint: TBGRABitmap;
+    function Whole: TBGRABitmap;
+    function Differ(A, B: TBGRABitmap): Integer;
+    { AOff is AOn, every pixel of it, mixed with the ground behind the grid. }
+    procedure CheckFaded(const AWhat: string; AOn, AOff: TBGRABitmap; AOpacity: Double);
+    function GridOpacity: Double;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure InEveryThemeEveryPartIsFadedOnce;
+    procedure TheSelectionLosesTheFullAccent;
+    procedure ItsBoxesLoseTheAccent;
+    procedure ADisabledParentCounts;
+    procedure TurningItOffAndOnRepaintsEverything;
+    procedure ScrollingItDoesNotFadeItAgain;
+    procedure PaintingACellOfItDoesNotFadeItAgain;
+    procedure AThemeDecidesHowMuch;
+    procedure WhereTheThemeFadesNothingItsBoxesStillLookDisabled;
+    procedure ATranslucentGroundIsFadedOnce;
+    procedure WithoutAnyAreaItIsNoError;
+  end;
+
 implementation
 
 type
@@ -104,6 +138,10 @@ type
     procedure ScrollBy(ADy: Integer);
     procedure ForgetSurface;
     function FastFrames: Integer;
+    function BoxRect(ACol, ARow: Integer): TRect;
+    function Repaints: Integer;
+    function Fresh: Boolean;
+    function Waiting: Integer;
   end;
 
   TListAccess = class(TTyListView)
@@ -124,6 +162,26 @@ end;
 procedure TGridAccess.HoverAt(X, Y: Integer);
 begin
   MouseMove([], X, Y);
+end;
+
+function TGridAccess.BoxRect(ACol, ARow: Integer): TRect;
+begin
+  Result := CheckBoxRect(ACol, ARow);
+end;
+
+function TGridAccess.Repaints: Integer;
+begin
+  Result := RealInvalidateCount;
+end;
+
+function TGridAccess.Fresh: Boolean;
+begin
+  Result := SurfaceFresh;
+end;
+
+function TGridAccess.Waiting: Integer;
+begin
+  Result := PendingCellPaints;
 end;
 
 procedure TGridAccess.EnterControl;
@@ -1138,7 +1196,512 @@ begin
   AssertTrue(Format('a larger caption has more ink: %d against %d', [large, plain]), large > plain + 20);
 end;
 
+{ ---- #742: a disabled grid ---- }
+
+procedure TGridDisabledTest.SetUp;
+var
+  i: Integer;
+begin
+  TyRegisterBuiltinThemes;
+  FCtl := TTyStyleController.Create(nil);
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 440, 240);
+  FHost := TTyPanel.Create(FForm);
+  FHost.Parent := FForm;
+  FHost.Controller := FCtl;
+  FHost.SetBounds(0, 0, 420, 220);
+  FGrid := TTyStringGrid.Create(FForm);
+  FGrid.Parent := FHost;
+  FGrid.Controller := FCtl;
+  FGrid.Font.PixelsPerInch := 96;
+  FGrid.DoubleBuffered := False;
+  FGrid.SetBounds(10, 10, 400, 200);
+  for i := 0 to 4 do
+  begin
+    FGrid.Header.Columns.Add.Width := 60;
+    FGrid.Header.Columns.Items[i].Text := 'Col ' + IntToStr(i);
+  end;
+  FGrid.RowCount := 60;
+  for i := 0 to 59 do
+  begin
+    FGrid.Cells[0, i] := 'row ' + IntToStr(i);
+    FGrid.Cells[2, i] := IntToStr(i * 7);
+    if Odd(i) then FGrid.Cells[1, i] := '1';
+  end;
+  with TTyGridColumn(FGrid.Header.Columns.Items[1]) do
+  begin
+    UseEditorKind := True;
+    EditorKind := gekCheckBox;
+  end;
+  FGrid.OnDrawCell := @DrawIcon;
+  FGrid.SelectRange(0, 1, 2, 3);        // the cursor's cell stands out of it, and it has a frame
+end;
+
+procedure TGridDisabledTest.TearDown;
+begin
+  FForm.Free;
+  FCtl.Free;
+end;
+
+{ An application's icon, in the last column: a colour no theme has. }
+procedure TGridDisabledTest.DrawIcon(Sender: TObject; ACol, ARow: Integer; const ARect: TRect;
+  APainter: TTyPainter; var AHandled: Boolean);
+var
+  fill: TTyFill;
+begin
+  if ACol <> 4 then Exit;
+  fill := Default(TTyFill);
+  fill.Kind := tfkSolid;
+  fill.Color := TyRGB(230, 20, 200);
+  APainter.FillBackground(Rect(ARect.Left + 4, ARect.Top + 4, ARect.Left + 20, ARect.Bottom - 4),
+    fill, 0);
+end;
+
+function TGridDisabledTest.Paint: TBGRABitmap;
+begin
+  Result := TyPaintOwnSurface(FGrid, 1);
+end;
+
+function TGridDisabledTest.Whole: TBGRABitmap;
+begin
+  FGrid.Invalidate;
+  Result := Paint;
+end;
+
+function TGridDisabledTest.Differ(A, B: TBGRABitmap): Integer;
+var
+  x, y: Integer;
+begin
+  Result := 0;
+  for y := 0 to A.Height - 1 do
+    for x := 0 to A.Width - 1 do
+      if A.GetPixel(x, y) <> B.GetPixel(x, y) then Inc(Result);
+end;
+
+function TGridDisabledTest.GridOpacity: Double;
+var
+  s: TTyStyleSet;
+begin
+  s := FCtl.Model.ResolveStyle('TyGrid', '', [tysDisabled]);
+  if tpOpacity in s.Present then Result := s.Opacity else Result := 1;
+end;
+
+procedure TGridDisabledTest.CheckFaded(const AWhat: string; AOn, AOff: TBGRABitmap;
+  AOpacity: Double);
+var
+  x, y, wrong: Integer;
+  ground, a, b: TBGRAPixel;
+  first: string;
+
+  function Off(AEnabled, AGround, ADisabled: Byte): Boolean;
+  begin
+    Result := Abs(AGround + (AEnabled - AGround) * AOpacity - ADisabled) > 3;
+  end;
+
+begin
+  ground := TyColorToBGRA(FCtl.Model.ResolveStyle('TyPanel', '', []).Background.Color);
+  wrong := 0;
+  first := '';
+  for y := 0 to AOn.Height - 1 do
+    for x := 0 to AOn.Width - 1 do
+    begin
+      a := AOn.GetPixel(x, y);
+      b := AOff.GetPixel(x, y);
+      if Off(a.red, ground.red, b.red) or Off(a.green, ground.green, b.green)
+         or Off(a.blue, ground.blue, b.blue) then
+      begin
+        Inc(wrong);
+        if first = '' then
+          first := Format('%d,%d: %d %d %d became %d %d %d', [x, y, a.red, a.green, a.blue,
+            b.red, b.green, b.blue]);
+      end;
+    end;
+  AssertEquals(AWhat + ': pixels that are not the enabled ones faded once; the first at ' + first,
+    0, wrong);
+end;
+
+function SomeAccent: string;
+begin
+  Result := '#0067C0';
+end;
+
+{ The header and its captions, the text, the lines, the selection, its frame and the cursor's
+  cell, what the application draws, the grid's own frame: the whole picture. No boxes here: they
+  change their look too (ItsBoxesLoseTheAccent). }
+procedure TGridDisabledTest.InEveryThemeEveryPartIsFadedOnce;
+var
+  themes: TStringArray;
+  theme, mode, where: string;
+  a, b: TBGRABitmap;
+  saved: TTySystemAccentHook;
+begin
+  TTyGridColumn(FGrid.Header.Columns.Items[1]).EditorKind := gekText;
+  themes := TyBuiltinThemeNames;
+  for theme in TStringArray.Create('light.tycss', 'dark.tycss', 'auto.tycss', 'green.tycss') do
+  begin
+    SetLength(themes, Length(themes) + 1);
+    themes[High(themes)] := theme;
+  end;
+  saved := TySystemAccentHook;
+  TySystemAccentHook := @SomeAccent;
+  try
+    for theme in themes do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        if Pos('.tycss', theme) > 0 then
+          FCtl.LoadTheme(ExtractFilePath(ParamStr(0)) + '..' + PathDelim + 'themes'
+            + PathDelim + theme)
+        else
+          FCtl.ThemeName := theme;
+        FCtl.Mode := mode;
+        where := theme + ' ' + mode;
+        AssertTrue(Format('%s: the theme fades it, %.2f', [where, GridOpacity]),
+          (GridOpacity > 0.2) and (GridOpacity < 0.8));
+        FGrid.Enabled := True;
+        a := Whole;
+        FGrid.Enabled := False;
+        b := Paint;
+        try
+          { a panel of glass, or of a gradient, has no one colour to compare with }
+          if FCtl.Model.ResolveStyle('TyPanel', '', []).Background.Kind = tfkSolid then
+            if TyAlphaOf(FCtl.Model.ResolveStyle('TyPanel', '', []).Background.Color) = 255 then
+              CheckFaded(where, a, b, GridOpacity);
+          AssertTrue(where + ': it can be told from the enabled one', Differ(a, b) > 5000);
+        finally
+          a.Free;
+          b.Free;
+        end;
+      end;
+  finally
+    TySystemAccentHook := saved;
+  end;
+end;
+
+procedure TGridDisabledTest.TheSelectionLosesTheFullAccent;
+var
+  img: TBGRABitmap;
+  r: TRect;
+  p, accent: TBGRAPixel;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  accent := TyColorToBGRA(FCtl.Model.ResolveColorToken('--accent', 0));
+  r := FGrid.CellRect(2, 2);
+  img := Whole;
+  try
+    p := img.GetPixel(r.Right - 4, r.Top + 4);
+    AssertTrue('setup: a selected cell has the accent', p = accent);
+  finally
+    img.Free;
+  end;
+  FGrid.Enabled := False;
+  img := Paint;
+  try
+    p := img.GetPixel(r.Right - 4, r.Top + 4);
+    AssertTrue(Format('it is paler, %d %d %d', [p.red, p.green, p.blue]), p.red > accent.red + 60);
+    AssertTrue('and still a selection', p.red < p.blue - 40);
+  finally
+    img.Free;
+  end;
+end;
+
+{ As a check box that is disabled (#714): no accent, and faded once, with the grid -- not made
+  faint by a rule of its own first. The empty one is the enabled one faded; the checked one is an
+  empty one with a mark, on a selected row too. In a check box cell and in the tree column. }
+procedure TGridDisabledTest.ItsBoxesLoseTheAccent;
+var
+  a, b: TBGRABitmap;
+  empty, on_, sel: TRect;
+  x, y, marks, size: Integer;
+  p, q: TBGRAPixel;
+  tree: Boolean;
+  what: string;
+
+  function BoxOf(ARow: Integer): TRect;
+  begin
+    if not tree then Exit(TGridAccess(FGrid).BoxRect(1, ARow));
+    Result := FGrid.TreeCheckRect(ARow);
+    Result := Bounds((Result.Left + Result.Right) div 2 - 6, (Result.Top + Result.Bottom) div 2 - 6,
+      12, 12);
+  end;
+
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  FGrid.TreeColumn := 0;
+  FGrid.TreeCheckBoxes := True;
+  FGrid.NodeChecked[1] := True;
+  FGrid.NodeChecked[5] := True;
+  a := Whole;
+  FGrid.Enabled := False;
+  b := Paint;
+  try
+    for tree := False to True do
+    begin
+      if tree then what := 'the tree column' else what := 'a check box cell';
+      empty := BoxOf(4);        // neither is on a selected row
+      on_ := BoxOf(5);
+      sel := BoxOf(1);
+      size := empty.Right - empty.Left;
+      marks := 0;
+      for y := 0 to size - 1 do
+        for x := 0 to size - 1 do
+        begin
+          p := a.GetPixel(empty.Left + x, empty.Top + y);
+          q := b.GetPixel(empty.Left + x, empty.Top + y);
+          AssertTrue(Format('%s: the empty one at %d,%d: %d became %d', [what, x, y, p.red, q.red]),
+            Abs(Integer(p.red + 255) div 2 - q.red) <= 3);
+          p := q;
+          q := b.GetPixel(on_.Left + x, on_.Top + y);
+          AssertTrue(Format('%s: the checked one at %d,%d has no accent, %d %d %d', [what, x, y,
+            q.red, q.green, q.blue]), q.blue - q.red < 25);
+          if p <> q then Inc(marks);
+          if ((x >= 4) and (x < size - 4)) or ((y >= 4) and (y < size - 4)) then   // not the corners
+            AssertTrue(Format('%s: on a selected row it is the same, at %d,%d', [what, x, y]),
+              b.GetPixel(sel.Left + x, sel.Top + y) = q);
+        end;
+      AssertTrue(Format('%s: it has its mark, %d', [what, marks]), marks > 10);
+    end;
+  finally
+    a.Free;
+    b.Free;
+  end;
+end;
+
+procedure TGridDisabledTest.ADisabledParentCounts;
+var
+  own, parents: TBGRABitmap;
+  n: Integer;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'dark';
+  FGrid.Enabled := False;
+  own := Whole;
+  FGrid.Enabled := True;
+  Paint.Free;
+  n := TGridAccess(FGrid).Repaints;
+  AssertTrue('setup: its picture is good', TGridAccess(FGrid).Fresh);
+  FHost.Enabled := False;
+  AssertTrue('it is told, and paints all of it again', (TGridAccess(FGrid).Repaints > n)
+    and not TGridAccess(FGrid).Fresh);
+  parents := Paint;
+  try
+    AssertEquals('as if it were disabled itself', 0, Differ(own, parents));
+  finally
+    parents.Free;
+    own.Free;
+  end;
+end;
+
+procedure TGridDisabledTest.TurningItOffAndOnRepaintsEverything;
+var
+  before, off, again: TBGRABitmap;
+  n: Integer;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  before := Whole;
+  n := TGridAccess(FGrid).Repaints;
+  FGrid.Enabled := False;
+  AssertTrue('off: asked for', (TGridAccess(FGrid).Repaints > n) and not TGridAccess(FGrid).Fresh);
+  off := Paint;
+  n := TGridAccess(FGrid).Repaints;
+  FGrid.Enabled := True;
+  AssertTrue('on: asked for', (TGridAccess(FGrid).Repaints > n) and not TGridAccess(FGrid).Fresh);
+  again := Paint;
+  try
+    AssertTrue('off it is another picture', Differ(before, off) > 5000);
+    AssertEquals('on again it is the first one', 0, Differ(before, again));
+  finally
+    before.Free;
+    off.Free;
+    again.Free;
+  end;
+end;
+
+{ A program may scroll a disabled grid. The pixels that move are those of the last frame: were
+  they the faded ones, they would be fainter with every step. }
+procedure TGridDisabledTest.ScrollingItDoesNotFadeItAgain;
+var
+  moved, whole_: TBGRABitmap;
+  frames, i, dy: Integer;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  { a box in a row that the header cuts is centred in what is left of the row: it moves }
+  TTyGridColumn(FGrid.Header.Columns.Items[1]).EditorKind := gekText;
+  FGrid.Enabled := False;
+  Whole.Free;
+  for i := 1 to 4 do
+  begin
+    if i = 3 then dy := -20 else dy := 33;
+    frames := TGridAccess(FGrid).FastFrames;
+    TGridAccess(FGrid).ScrollBy(dy);
+    moved := Paint;
+    try
+      AssertEquals(Format('step %d: the rows were moved', [i]), frames + 1,
+        TGridAccess(FGrid).FastFrames);
+      TGridAccess(FGrid).ForgetSurface;
+      whole_ := Paint;
+      try
+        AssertEquals(Format('step %d: pixels that differ from a whole repaint', [i]), 0,
+          Differ(moved, whole_));
+      finally
+        whole_.Free;
+      end;
+    finally
+      moved.Free;
+    end;
+  end;
+end;
+
+procedure TGridDisabledTest.PaintingACellOfItDoesNotFadeItAgain;
+var
+  before, after, whole_: TBGRABitmap;
+  i: Integer;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  FGrid.Enabled := False;
+  before := Whole;
+  try
+    for i := 1 to 3 do
+    begin
+      FGrid.InvalidateCell(2, 5);
+      AssertEquals('setup: one cell waits', 1, TGridAccess(FGrid).Waiting);
+      after := Paint;
+      whole_ := Whole;
+      try
+        AssertEquals(Format('time %d: pixels that differ from the picture before', [i]), 0,
+          Differ(before, after));
+        AssertEquals(Format('time %d: and from a whole repaint', [i]), 0, Differ(whole_, after));
+      finally
+        whole_.Free;
+        after.Free;
+      end;
+    end;
+  finally
+    before.Free;
+  end;
+end;
+
+procedure TGridDisabledTest.AThemeDecidesHowMuch;
+var
+  a, b: TBGRABitmap;
+  opacity: Double;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  TTyGridColumn(FGrid.Header.Columns.Items[1]).EditorKind := gekText;
+  for opacity in TDoubleDynArray.Create(0.25, 0.8) do
+  begin
+    FCtl.StyleOverride := Format('TyGrid:disabled { opacity: 0.%d; }', [Round(opacity * 100)]);
+    FGrid.Enabled := True;
+    a := Whole;
+    FGrid.Enabled := False;
+    b := Paint;
+    try
+      CheckFaded(Format('%.2f', [opacity]), a, b, opacity);
+    finally
+      a.Free;
+      b.Free;
+    end;
+  end;
+end;
+
+{ Then the boxes have only their own rule to say it with, TyGridCheckBox:disabled. }
+procedure TGridDisabledTest.WhereTheThemeFadesNothingItsBoxesStillLookDisabled;
+var
+  img: TBGRABitmap;
+  r: TRect;
+  p: TBGRAPixel;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  FCtl.StyleOverride := 'TyGrid:disabled { opacity: 1; } '
+    + 'TyGridCheckBox:disabled { border-color: #FF0000; } TyTreeCheckBox:disabled { border-color: #FF0000; }';
+  FGrid.TreeColumn := 0;
+  FGrid.TreeCheckBoxes := True;
+  FGrid.Enabled := False;
+  img := Whole;
+  try
+    r := TGridAccess(FGrid).BoxRect(1, 5);
+    p := img.GetPixel(r.Left, (r.Top + r.Bottom) div 2);
+    AssertTrue(Format('a check box cell, %d %d %d', [p.red, p.green, p.blue]),
+      (p.red > 200) and (p.green < 60));
+    r := FGrid.TreeCheckRect(5);
+    p := img.GetPixel((r.Left + r.Right) div 2 - 6, (r.Top + r.Bottom) div 2);
+    AssertTrue(Format('the box of the tree column, %d %d %d', [p.red, p.green, p.blue]),
+      (p.red > 200) and (p.green < 60));
+  finally
+    img.Free;
+  end;
+end;
+
+{ A theme may let the ground behind the grid through its body. }
+procedure TGridDisabledTest.ATranslucentGroundIsFadedOnce;
+var
+  first, moved, whole_: TBGRABitmap;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  FCtl.StyleOverride := ':root { --grid-bg: alpha(#3B82F6, 0.2); }';
+  TTyGridColumn(FGrid.Header.Columns.Items[1]).EditorKind := gekText;
+  FGrid.Enabled := False;
+  first := Whole;
+  TGridAccess(FGrid).ScrollBy(40);
+  moved := Paint;
+  TGridAccess(FGrid).ForgetSurface;
+  whole_ := Paint;
+  try
+    AssertTrue('setup: it scrolled', Differ(first, moved) > 100);
+    AssertEquals('pixels that differ from a whole repaint', 0, Differ(moved, whole_));
+  finally
+    first.Free;
+    moved.Free;
+    whole_.Free;
+  end;
+end;
+
+{ A layout may leave a grid no width or no height, disabled or not. }
+procedure TGridDisabledTest.WithoutAnyAreaItIsNoError;
+const
+  cSizes: array[0..2] of TPoint = ((X: 0; Y: 100), (X: 100; Y: 0), (X: 0; Y: 0));
+var
+  bmp: TBitmap;
+  shot: TBGRABitmap;
+  size: TPoint;
+  on_: Boolean;
+begin
+  FCtl.ThemeName := 'default';
+  FCtl.Mode := 'light';
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(120, 120);
+    for on_ in [True, False] do
+      for size in cSizes do
+      begin
+        bmp.Canvas.Brush.Color := RGBToColor(1, 2, 3);
+        bmp.Canvas.FillRect(0, 0, 120, 120);
+        FGrid.Enabled := on_;
+        FGrid.Invalidate;
+        TGridAccess(FGrid).DoRender(bmp.Canvas, Rect(0, 0, size.X, size.Y), 96);
+        shot := TBGRABitmap.Create(bmp);
+        try
+          AssertTrue(Format('%d x %d: nothing is painted', [size.X, size.Y]),
+            shot.GetPixel(50, 50) = BGRA(1, 2, 3));
+        finally
+          shot.Free;
+        end;
+      end;
+  finally
+    bmp.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TGridTokensTest);
+  RegisterTest(TGridDisabledTest);
 
 end.

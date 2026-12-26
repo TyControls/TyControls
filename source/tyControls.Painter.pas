@@ -3799,15 +3799,17 @@ begin
   if Assigned(FBmp) then
   begin
     { What lands is the raster rect. A caller's bitmap larger than it (BeginPaintOn) keeps the
-      rest for itself: that part is neither drawn nor dimmed. }
+      rest for itself: that part is neither drawn nor dimmed. And what is dimmed is a copy: the
+      caller goes on painting on its own (#742). A rect without an area lands nothing. }
     layer := FBmp;
     rw := (FRect.Right - FRect.Left) * FScale;
     rh := (FRect.Bottom - FRect.Top) * FScale;
-    partOnly := Assigned(FCanvas) and (not FOwnsBmp) and ((FBmp.Width > rw) or (FBmp.Height > rh));
+    partOnly := Assigned(FCanvas) and (not FOwnsBmp)
+      and ((Opacity < 1.0) or (FBmp.Width > rw) or (FBmp.Height > rh));
     if partOnly then
       layer := FBmp.GetPart(Rect(0, 0, rw, rh)) as TBGRABitmap;
     try
-    if Assigned(FCanvas) then
+    if Assigned(FCanvas) and (rw > 0) and (rh > 0) then
     begin
       if (Opacity < 1.0) and ((TyAlphaOf(OpacityBase) > 0) or (OpacityBaseImage <> nil)) then
       begin

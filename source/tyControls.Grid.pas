@@ -3898,6 +3898,10 @@ type
       what it comes out as there, 0 where there is no one colour. }
     function  OnSelectionFill(ACol, ARow: Integer; const AFrame: TTyStyleSet;
       out AColor: TTyColor): Boolean;
+    { #742: the states a box is drawn in, AStates in an enabled grid. In a disabled one it has no
+      accent; where the theme fades the grid (TyGrid:disabled) the box is faded with it, and does
+      not take the faint look of its own :disabled rule as well. }
+    function  BoxStates(P: TTyPainter; const AStates: TTyStateSet): TTyStateSet;
     procedure EditorFollowCell; override;
     function  HoverIsHyperlink(X, Y: Integer): Boolean; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
@@ -16297,13 +16301,13 @@ begin
           states := [tysSelected]
         else
           states := [];
-        cb := GridPart('TyTreeCheckBox', TyStatesUnlessDisabled(Self, states));
+        cb := GridPart('TyTreeCheckBox', BoxStates(P, states));
         { #752: on the grid's own selection colour it is one of the grid's boxes }
         if (state = cbChecked) and OnSelectionFill(TreeColumn, ARow, AFrame, ground) then
           TyStyleOnSelection(cb, ActiveController, 'TyGridCheckBoxOnSelection', StyleClass,
-            TyStatesUnlessDisabled(Self, [tysSelected]), ground);
-        tv := ActiveController.Model.ResolveStyle('TyTreeView', '', TyStatesUnlessDisabled(Self, []));
-        node := ActiveController.Model.ResolveStyle('TyTreeNode', '', TyStatesUnlessDisabled(Self, []));
+            BoxStates(P, [tysSelected]), ground);
+        tv := ActiveController.Model.ResolveStyle('TyTreeView', '', BoxStates(P, []));
+        node := ActiveController.Model.ResolveStyle('TyTreeNode', '', BoxStates(P, []));
         h := ScaleI(TyGridTreeCheckBox);
         if h > (slot.Bottom - slot.Top) - ScaleI(2) then h := (slot.Bottom - slot.Top) - ScaleI(2);
         if h < 4 then h := 4;
@@ -19059,6 +19063,13 @@ begin
   AColor := TyFillOver(sel, AColor);
 end;
 
+function TTyCustomStringGrid.BoxStates(P: TTyPainter; const AStates: TTyStateSet): TTyStateSet;
+begin
+  if IsEnabled then Result := AStates
+  else if P.Opacity < 1 then Result := []
+  else Result := [tysDisabled];
+end;
+
 function TTyCustomStringGrid.SelectionInk(ACol, ARow: Integer;
   const AAppearance: TTyGridCellAppearance; out AInk: TTyColor): Boolean;
 var
@@ -19704,9 +19715,9 @@ begin
   { 状态**只由该格自己勾没勾决定**,绝不掺入网格的 CurrentStates ——
     否则鼠标一按下网格进入 :active,满屏未勾选的框会集体闪成实心再变回去。
     （用自己的 typeKey,不借 TyCheckBox:借来的键在外观层够不着,改它还会波及复选框控件。）
-    网格被禁用不是瞬时状态:那时整格的框按 :disabled 画,和树列的框一样(#714)。 }
+    网格被禁用不是瞬时状态:那时整格的框没有强调色,和树列的框一样(#714;见 BoxStates)。 }
   if CellChecked(ACol, ARow) then states := [tysSelected] else states := [];
-  states := TyStatesUnlessDisabled(Self, states);
+  states := BoxStates(P, states);
   boxS := ActiveController.Model.ResolveStyle('TyGridCheckBox', StyleClass, states);
   if OnSelectionFill(ACol, ARow, AFrame, ground) then
     TyStyleOnSelection(boxS, ActiveController, 'TyGridCheckBoxOnSelection', StyleClass, states,

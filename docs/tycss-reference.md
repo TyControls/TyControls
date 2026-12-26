@@ -1753,7 +1753,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 
 | typeKey | 画什么 | 状态 |
 |---|---|---|
-| `TyGrid` | 网格外框 | — |
+| `TyGrid` | 网格外框。`:disabled` 的 `opacity` 把整张表一起调淡:列头、文字、选区、格线,还有应用在 `OnDrawCell` 里画的 | `:disabled` |
 | `TyGridCell` | 正文单元格(内置 `background: none`,让表面透出) | `:hover` `:selected` |
 | `TyGridCellSelectedInactive` | 失焦时的选区(`HideSelectionWhenInactive`) | — |
 | `TyGridActiveCell` | 焦点格(整行选中模式下指示光标所在格) | — |
@@ -1772,7 +1772,7 @@ bootstrap 主题另有 `.outline` 变体:蓝字蓝边的描边按钮(Bootstrap �
 | `TyGridGroupChip` | 分组面板里的标签 | `:hover`、`:active`(按住或拖着) |
 | `TyGridSummaryRow` | 汇总/页脚带。**刻意没有 `border-color`** —— `RenderFooter` 不读,写了是死属性 | — |
 | `TyGridLine` | 格线,只读 `background`;设成透明即可去掉格子 | — |
-| `TyGridCheckBox` | 勾选框单元格 | `:selected` `:disabled` |
+| `TyGridCheckBox` | 勾选框单元格。表格禁用且主题把整张表调淡(`TyGrid:disabled`)时,方框跟着一起淡,不再用 `:disabled` | `:selected` `:disabled` |
 | `TyGridCheckBoxOnSelection` | 选区底色上的方框,叠在 `TyGridCheckBox` 上(同 `TyCheckBoxOnSelection`);树列里打了勾的方框也用它。失焦变淡的选区、自己有底色的格不用 | `:selected`(打了勾) `:disabled` |
 | `TyGridHyperlink` | 超链接单元格墨色 | — |
 | `TyGridCommentMark` | 批注角标墨色 | — |

@@ -1834,7 +1834,7 @@ ListView / ValueListEditor do not do this.
 
 | typeKey | What it paints | States |
 |---|---|---|
-| `TyGrid` | Grid frame | — |
+| `TyGrid` | Grid frame. The `opacity` of `:disabled` fades the whole table: header, text, selection, lines and what the application draws in `OnDrawCell` | `:disabled` |
 | `TyGridCell` | Body cell (built-in `background: none`, letting the surface show through) | `:hover` `:selected` |
 | `TyGridCellSelectedInactive` | The selection while unfocused (`HideSelectionWhenInactive`) | — |
 | `TyGridActiveCell` | The focused cell (marks the cursor cell in whole-row selection mode) | — |
@@ -1853,7 +1853,7 @@ ListView / ValueListEditor do not do this.
 | `TyGridGroupChip` | A chip in the grouping panel | `:hover`, `:active` (pressed or dragged) |
 | `TyGridSummaryRow` | Summary/footer band. **Deliberately has no `border-color`**: `RenderFooter` never reads it, so writing one is a dead property | — |
 | `TyGridLine` | Grid lines, reads `background` only; set it transparent to remove the lines | — |
-| `TyGridCheckBox` | Check box cell | `:selected` `:disabled` |
+| `TyGridCheckBox` | Check box cell. In a disabled grid that the theme fades (`TyGrid:disabled`) the box fades with it and does not take `:disabled` | `:selected` `:disabled` |
 | `TyGridCheckBoxOnSelection` | A box on the selection fill, laid over `TyGridCheckBox` (as `TyCheckBoxOnSelection`); a checked box of the tree column uses it too. Not on the paler selection of an unfocused grid, nor in a cell with its own background | `:selected` (checked) `:disabled` |
 | `TyGridHyperlink` | Hyperlink cell ink | — |
 | `TyGridCommentMark` | Comment corner mark ink | — |

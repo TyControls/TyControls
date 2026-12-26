@@ -244,6 +244,7 @@ undefined variable --pad-tight
 undefined variable --font-size-base
 undefined variable --font-size-base
 undefined variable --disabled-opacity
+undefined variable --disabled-opacity
 undefined variable --pad-control
 undefined variable --pad-control
 undefined variable --pad-tooltip

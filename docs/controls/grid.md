@@ -275,7 +275,7 @@ end;
 这类变体在子部件上一样管用):
 
 ```
-TyGrid                      整体表面 / 边框 / 字体
+TyGrid                      整体表面 / 边框 / 字体;:disabled 的 opacity 把整张表一起调淡(见下)
 TyGridCell                  正文单元格(:hover / :selected)
 TyGridCellSelectedHover     选中且鼠标在上面的格
 TyGridCellSorted            排序列的正文底色(默认不上色)
@@ -305,7 +305,7 @@ TyGridGroupFooter           组尾行(GroupFooters)的底色与文字色
 TyGridGroupPanel            分组面板(ShowGroupPanel)的底色、提示文字色、底边线色
 TyGridGroupChip             分组面板里的标签(:hover;按住或拖着时 :active)
 TyGridSummaryRow            汇总带的文字色与字体(带底走 FillRegion 的同一个键)
-TyGridCheckBox              勾选框单元格(:selected = 已勾选,:disabled = 网格被禁用)
+TyGridCheckBox              勾选框单元格(:selected = 已勾选,:disabled = 网格被禁用、而主题没有调淡它)
 TyGridCheckBoxOnSelection   选区底色上的勾选框,叠在上一个键上;树列里打了勾的框也用它(:selected = 已勾选)
 TyGridProgress / TyGridProgressFill   进度条单元格的槽与填充
 TyGridRating                评分单元格里**已评**的星(读 color)
@@ -324,6 +324,11 @@ TyGridButton                按钮单元格(:hover / :active)
 正文悬停范围由 `--grid-hover` 控制，支持 `cell`、`row`、`column`、`cross` 和 `none`。
 也可以在代码中设置 `Grid.StyleOverride := '--grid-hover: none';`，或将这条声明追加到已有的 `StyleOverride`。
 `none` 会关闭普通单元格和按钮单元格的悬停样式。列头分段高亮由 `Header.Options` 中的 `hoHotTrack` 控制。
+
+禁用的表格(`Enabled := False`,或者它所在的容器被禁用)整张一起变淡,和列表框一样:列头、文字、选区、格线、
+`OnDrawCell` 里画的图标都算。淡到什么程度由主题的 `TyGrid:disabled { opacity: … }` 决定,内置主题用 `--disabled-opacity`。
+方框不再显示强调色,跟着整张表变淡;主题把 `opacity` 写成 `1` 时,才单独用 `TyGridCheckBox:disabled`(树列是 `TyTreeCheckBox:disabled`)。
+自己写了 `TyGrid` 规则的主题要把 `:disabled` 也写上:写了一个键,基层给这个键的规则就都不用了。
 
 基层(`themes/light.tycss`)已给全套键,所以**新皮肤一条网格规则都不写也能正常显示**。
 

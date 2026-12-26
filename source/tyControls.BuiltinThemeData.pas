@@ -3700,6 +3700,7 @@ begin
     'TyCalendar { render-style: inset3d; background: var(--input-bg); color: var(--on-surface); padding: var(--pad-button); font-size: var(--font-size-base); }' + LineEnding +
     'TyTreeView, TyListView { render-style: inset3d; background: var(--input-bg); color: var(--on-surface); padding: var(--pad-tight); font-size: var(--font-size-base); }' + LineEnding +
     'TyGrid { render-style: inset3d; background: var(--grid-bg); color: var(--on-surface); font-size: var(--font-size-base); }' + LineEnding +
+    'TyGrid:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '' + LineEnding +
     '/* Raised: the tab page frame and each tab, and the menu popup stand out of the face. Panels stay' + LineEnding +
     '   flat (the base layer''s grey frame): the panel''s rules are shared by shapes, images and charts,' + LineEnding +

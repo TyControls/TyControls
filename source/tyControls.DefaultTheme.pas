@@ -1376,6 +1376,9 @@ begin
     '   基层给全套键,新皮肤即使一条网格规则都不写也能正常显示(基层垫在每个主题之下)。' + LineEnding +
     '   网格自成一套 typeKey,不借用树/列表的键 —— 借来的键在外观主题层够不着。 */' + LineEnding +
     'TyGrid { background: var(--grid-bg); color: var(--on-surface); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); font-size: var(--font-size-base); }' + LineEnding +
+    '/* #742: a disabled grid is faded as a whole, as a list box is: header, text, selection, lines, and' + LineEnding +
+    '   what the application draws in its cells. */' + LineEnding +
+    'TyGrid:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     '/* 正文单元格。resting 透明,让网格表面透出来;选中/悬停才上色。 */' + LineEnding +
     'TyGridCell { background: var(--grid-cell-bg); color: var(--grid-cell-color); padding: var(--pad-cell); }' + LineEnding +
     'TyGridCell:hover    { background: var(--grid-hover-bg); }' + LineEnding +

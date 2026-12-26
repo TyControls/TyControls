@@ -160,6 +160,8 @@ type
     procedure TestSelectedRowsAreDrawnSelectedWithADot;
     { #752 }
     procedure TestACheckedBoxCanBeSeenInASelectedRow;
+    { #742 }
+    procedure TestADisabledDataGridIsFaded;
     procedure TestClosingEmptiesTheSelection;
     procedure TestClosingDuringOwnerDestructionReleasesSelection;
     { titles and headers }
@@ -1166,6 +1168,32 @@ begin
     AssertTrue('setup: the column''s colour', Dist(b.GetPixel(box.Left - 3, y), BGRA(255, 240, 180)) < 10);
     AssertEquals('the edge of an unselected one', 0, Dist(b.GetPixel(box.Left, y), plain));
   finally
+    b.Free;
+  end;
+end;
+
+{ #742. The rule is TyGrid's, which the data grid's own key takes after. }
+procedure TDBGridEventsTest.TestADisabledDataGridIsFaded;
+var
+  a, b: TBGRABitmap;
+  r: TRect;
+  p, q: TBGRAPixel;
+begin
+  Multiselect;
+  FGrid.ClickCellWith(ColOf('Name'), 2, []);
+  FGrid.ClickCellWith(ColOf('Name'), 4, [ssCtrl]);
+  a := FGrid.Snapshot;
+  FGrid.Enabled := False;
+  b := FGrid.Snapshot;
+  try
+    r := FGrid.CellRect(ColOf('Amount'), 2);
+    p := a.GetPixel(r.Left + 4, r.Top + 3);
+    AssertTrue('setup: a selected row', Dist(p, FGrid.SelectedBackground) < 30);
+    q := b.GetPixel(r.Left + 4, r.Top + 3);
+    AssertTrue(Format('it is not the full accent any more, %d %d %d', [q.red, q.green, q.blue]),
+      Dist(p, q) > 100);
+  finally
+    a.Free;
     b.Free;
   end;
 end;

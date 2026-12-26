@@ -33,6 +33,8 @@ type
     procedure TestAMirroredCanvasIsDrawnTheUsualWay;
     procedure TestAScaledCanvasIsDrawnTheUsualWay;
     procedure TestALayerTheCallerKeepsIsNotChanged;
+    procedure TestALayerTheCallerKeepsIsNotFaded;
+    procedure TestAnEmptyRectangleLandsNothing;
     procedure TestABitmapSharedWithAnotherIsDrawnOnItsOwnCopy;
     procedure TestASmallBitmapGoesTheSameWay;
     procedure TestAStretchedOrOpaqueBitmapIsDrawnByBGRA;
@@ -485,6 +487,100 @@ begin
     AssertEquals('green', 100, px.green);
     AssertEquals('blue', 50, px.blue);
     AssertEquals('alpha', 128, px.alpha);
+  finally
+    p.Free;
+    kept.Free;
+    target.Free;
+  end;
+end;
+
+{ #742. A frame that lands faded, as a disabled control's does, fades what lands and not the
+  picture the caller goes on painting on: faded in place it would be fainter with every frame.
+  Towards a colour and towards what is on the canvas. }
+procedure TTyLayerDrawTest.TestALayerTheCallerKeepsIsNotFaded;
+var
+  target: TBitmap;
+  shot: TBGRABitmap;
+  p: TTyPainter;
+  kept: TBGRABitmap;
+  px: TBGRAPixel;
+  frame: Integer;
+  based: Boolean;
+begin
+  for based := False to True do
+  begin
+    target := TBitmap.Create;
+    kept := TBGRABitmap.Create(88, 30);
+    p := TTyPainter.Create;
+    try
+      target.PixelFormat := pf32bit;
+      target.SetSize(120, 60);
+      kept.Fill(BGRA(200, 100, 50, 255));
+      for frame := 1 to 2 do
+      begin
+        target.Canvas.Brush.Color := clBlack;
+        target.Canvas.FillRect(0, 0, 120, 60);
+        p.BeginPaintOn(target.Canvas, Rect(10, 10, 98, 40), 96, kept);
+        p.Opacity := 0.5;
+        if based then p.OpacityBase := TyRGB(0, 0, 0);
+        p.EndPaint;
+        px := kept.GetPixel(40, 15);
+        AssertTrue(Format('frame %d, based %s: the caller''s picture, %d %d %d %d', [frame,
+          BoolToStr(based, True), px.red, px.green, px.blue, px.alpha]),
+          px = BGRA(200, 100, 50, 255));
+        shot := TBGRABitmap.Create(target);
+        try
+          px := shot.GetPixel(50, 25);
+          AssertTrue(Format('frame %d, based %s: half of it landed, %d %d %d', [frame,
+            BoolToStr(based, True), px.red, px.green, px.blue]),
+            (Abs(px.red - 100) <= 2) and (Abs(px.green - 50) <= 2) and (Abs(px.blue - 25) <= 2));
+        finally
+          shot.Free;
+        end;
+      end;
+    finally
+      p.Free;
+      kept.Free;
+      target.Free;
+    end;
+  end;
+end;
+
+{ A caller's bitmap keeps its size when the rectangle has none, faded or not (#742). }
+procedure TTyLayerDrawTest.TestAnEmptyRectangleLandsNothing;
+const
+  cEmpty: array[0..2] of TRect = ((Left: 5; Top: 5; Right: 5; Bottom: 25),
+    (Left: 5; Top: 5; Right: 25; Bottom: 5), (Left: 5; Top: 5; Right: 5; Bottom: 5));
+var
+  target: TBitmap;
+  shot, kept: TBGRABitmap;
+  p: TTyPainter;
+  r: TRect;
+  k: Integer;
+begin
+  target := TBitmap.Create;
+  kept := TBGRABitmap.Create(40, 30, BGRA(200, 100, 50, 255));
+  p := TTyPainter.Create;
+  try
+    target.PixelFormat := pf32bit;
+    target.SetSize(60, 60);
+    target.Canvas.Brush.Color := clBlack;
+    target.Canvas.FillRect(0, 0, 60, 60);
+    for r in cEmpty do
+      for k := 0 to 2 do
+      begin
+        p.BeginPaintOn(target.Canvas, r, 96, kept);
+        if k > 0 then p.Opacity := 0.5;
+        if k > 1 then p.OpacityBase := TyRGB(255, 255, 255);
+        p.EndPaint;
+        shot := TBGRABitmap.Create(target);
+        try
+          AssertTrue(Format('%d x %d, case %d', [r.Right - r.Left, r.Bottom - r.Top, k]),
+            shot.GetPixel(8, 8) = BGRA(0, 0, 0));
+        finally
+          shot.Free;
+        end;
+      end;
   finally
     p.Free;
     kept.Free;

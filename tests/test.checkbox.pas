@@ -161,7 +161,7 @@ type
       the inside of the box; the smaller of the two contrasts. }
     function PaintedContrast(ABmp: TBGRABitmap; const ABox: TRect): Double;
     procedure CheckDisabled(const AName, AKey: string; AControl: TControl; APaint: TOutlinePaint;
-      ASetUp: TOutlineSetUp; AFrom, AY, ASize: Integer);
+      ASetUp: TOutlineSetUp; AFrom, AY, ASize: Integer; AWin10Dark: Double = 3);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -2624,12 +2624,13 @@ end;
   as TTyCheckBox shows its own -- and a disabled one that is checked loses the accent. In every
   theme; where the enabled outline is faint as it is (TheSkinsKeepTheOutlineOfTheirCheckBox) the
   disabled one just stays under 3:1. AKey: the box's style. The box is looked for on the
-  picture's row AY, from AFrom on, and is ASize wide. }
+  picture's row AY, from AFrom on, and is ASize wide. AWin10Dark: what
+  it stays under in that skin, where not 3:1 as in the others. }
 procedure TCheckBoxOutlineTest.CheckDisabled(const AName, AKey: string; AControl: TControl;
-  APaint: TOutlinePaint; ASetUp: TOutlineSetUp; AFrom, AY, ASize: Integer);
+  APaint: TOutlinePaint; ASetUp: TOutlineSetUp; AFrom, AY, ASize: Integer; AWin10Dark: Double);
 var
   theme, mode, where: string;
-  on_, off: Double;
+  on_, off, most: Double;
   img: TBGRABitmap;
   box: TRect;
   ground: TTyColor;
@@ -2658,9 +2659,10 @@ begin
       if TyAlphaOf(ground) < 255 then ground := Resolve('TyCheckBox', []).Background.Color;
       on_ := Contrast(False);
       off := Contrast(True);
+      if (theme = 'win10') and (mode = 'dark') then most := AWin10Dark else most := 3;
       if on_ >= 3 then
         AssertTrue(Format('%s: disabled %.2f:1, enabled %.2f:1', [where, off, on_]),
-          (off < 3) and (off < on_ * 0.75))
+          (off < most) and (off < on_ * 0.75))
       else
         AssertTrue(Format('%s: disabled %.2f:1, enabled %.2f:1', [where, off, on_]),
           off < 3);
@@ -2939,8 +2941,10 @@ begin
     g.RowCount := 3;
     g.DefaultEditorKind := gekCheckBox;
     r := TOutlineGrid(g).CheckBoxRect(1, 1);        // not the cursor's cell
+    { #742: a disabled grid is faded as a whole, its boxes with everything else in it. win10's
+      dark outline is 80% white; at half strength that is 3.4:1. }
     CheckDisabled('a grid cell', 'TyGridCheckBox', g, @PaintGrid, @SetGrid, r.Left - 3,
-      (r.Top + r.Bottom) div 2, r.Right - r.Left);
+      (r.Top + r.Bottom) div 2, r.Right - r.Left, 3.5);
   finally
     g.Free;
   end;

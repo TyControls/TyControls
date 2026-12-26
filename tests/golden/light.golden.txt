@@ -692,7 +692,7 @@ TyGrid||0 => pres[0,1,2,3,4,7,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFD1D5DB/1/0
 TyGrid||1 => pres[0,1,2,3,4,7,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFD1D5DB/1/0 rad=3/3,3,3,3 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyGrid||2 => pres[0,1,2,3,4,7,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFD1D5DB/1/0 rad=3/3,3,3,3 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyGrid||3 => pres[0,1,2,3,4,7,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFD1D5DB/1/0 rad=3/3,3,3,3 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyGrid||4 => pres[0,1,2,3,4,7,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFD1D5DB/1/0 rad=3/3,3,3,3 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyGrid||4 => pres[0,1,2,3,4,7,9,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=FFD1D5DB/1/0 rad=3/3,3,3,3 pad=0,0,0,0 fnt=/9/0 op=500 sh=00000000/0/0,0 ol=00000000/0/0
 TyGridActiveCell||0 => pres[0,1,] bg=k1/FFE6E6E6 ut=0 txt=FF1F2937 bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyGridActiveCell||1 => pres[0,1,] bg=k1/FFE6E6E6 ut=0 txt=FF1F2937 bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyGridActiveCell||2 => pres[0,1,] bg=k1/FFE6E6E6 ut=0 txt=FF1F2937 bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
