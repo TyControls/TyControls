@@ -376,6 +376,9 @@ type
 
 implementation
 
+uses
+  Math;
+
 const
   SiblingHRules = [trRightOf, trLeftOf, traAlignLeftOf, traAlignRightOf];
   SiblingVRules = [trBelow, trAbove, traAlignTopOf, traAlignBottomOf];
@@ -1217,6 +1220,13 @@ begin
     nodes[i].Top := ctl.Top - sp.Top;
     nodes[i].Width := ctl.Width + sp.Left + sp.Right;
     nodes[i].Height := ctl.Height + sp.Top + sp.Bottom;
+    { One the rules place is not left smaller than it can be: SetBounds does nothing for a child
+      that is to stay as it is, and LCL's own layout, which would, does not place it. }
+    if items[i].HasRules then
+    begin
+      Inc(nodes[i].Width, Max(0, ctl.Constraints.EffectiveMinWidth - ctl.Width));
+      Inc(nodes[i].Height, Max(0, ctl.Constraints.EffectiveMinHeight - ctl.Height));
+    end;
     { A child that sizes itself is not stretched: LCL's autosizing would size it back after every
       layout, and the two would take turns for ever. }
     nodes[i].KeepSize := ctl.AutoSize;

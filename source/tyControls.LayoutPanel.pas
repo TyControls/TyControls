@@ -132,7 +132,7 @@ type
 implementation
 
 uses
-  tyControls.Css.Parser;
+  Math, tyControls.Css.Parser;
 
 { ---- TTyLayoutPanelItem ---- }
 
@@ -326,8 +326,12 @@ begin
     if not c.Visible and not (csDesigning in ComponentState) then Continue;
     Result[n].Item := it;
     Result[n].Control := c;
-    Result[n].OuterWidth := c.BorderSpacing.ControlWidth;
-    Result[n].OuterHeight := c.BorderSpacing.ControlHeight;
+    { A child keeps the size it has, and is not left smaller than it can be: SetBounds does nothing
+      for one that is to stay as it is, and LCL's own layout, which would, does not place it. }
+    Result[n].OuterWidth := c.BorderSpacing.ControlWidth
+      + Max(0, c.Constraints.EffectiveMinWidth - c.Width);
+    Result[n].OuterHeight := c.BorderSpacing.ControlHeight
+      + Max(0, c.Constraints.EffectiveMinHeight - c.Height);
     Result[n].Placed := Rect(0, 0, 0, 0);
     Inc(n);
   end;

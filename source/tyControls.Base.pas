@@ -71,6 +71,7 @@ type
   private
     FPut: TSize;      // the minimum last written into the interface constraints
     FOthers: TSize;   // the one the widgetset wrote there
+    FLeftPPI: Integer;   // see FontDue; 0: no font is waited for
     FStoring: Boolean;
     function Store(AControl: TControl; AWidth, AHeight: Integer): Boolean;
   public
@@ -88,6 +89,16 @@ type
       would size the control up to the new floor there and then, and LCL scale that size once
       more. LCL tells the parent as it sets the bounds. }
     procedure Scale(AControl: TControl; const AXFactor, AYFactor: Double);
+    { #734. LCL's DPI pass scales a control before its parent, and gives one with ParentFont its
+      parent's font back at the end of its own part (TTyGraphicControl.AutoAdjustLayout): that of
+      the density the window is leaving. The new one comes when the pass has reached the control
+      the font belongs to. A floor measured in between -- every Invalidate measures it -- is that
+      of the old density, and one of the containers above held the control to it for good: what
+      had been on a denser monitor never got small again.
+      ScaledTo is told that the control's own part is over. FontDue: the pass goes on around it,
+      and the font is still the one it went back to; there is nothing to measure yet. }
+    procedure ScaledTo(AControl: TControl; APPI: Integer);
+    function FontDue(AControl: TControl): Boolean;
     { The floor is just being written, which makes LCL ask for a layout where the control is too
       small: the control's AdjustSize does not pass that on. }
     property Storing: Boolean read FStoring;
@@ -1467,6 +1478,36 @@ begin
   Store(AControl, Round(Width * AXFactor), Round(Height * AYFactor));   // rounded as LCL rounds MinWidth
 end;
 
+procedure TTySizeFloor.ScaledTo(AControl: TControl; APPI: Integer);
+begin
+  FLeftPPI := AControl.Font.PixelsPerInch;
+  if FLeftPPI = APPI then FLeftPPI := 0;
+end;
+
+function TTySizeFloor.FontDue(AControl: TControl): Boolean;
+var
+  top: TControl;
+  above: Boolean;
+begin
+  if FLeftPPI = 0 then Exit(False);
+  { Nobody above has the old font any more: the new one has come to stay. A parent that has it
+    already while its own parent has not is about to go back too, so all of them are asked. }
+  above := False;
+  top := AControl;
+  while top.Parent <> nil do
+  begin
+    top := top.Parent;
+    if top.Font.PixelsPerInch = FLeftPPI then above := True;
+  end;
+  { Nor is there anything to wait for when the pass is over and did not reach the control the font
+    belongs to: it was one of this part of the form alone, or something raised in it. LCL locks the
+    layout for the length of a pass, and a lock goes up to the topmost parent. The locks taken while
+    LCL lays the form out are not a pass's: that is what it does when a pass has let go. }
+  if not above or (TFloorControlAccess(top).AutoSizingLockCount = 0)
+     or TFloorControlAccess(top).AutoSizingAll then FLeftPPI := 0;
+  Result := FLeftPPI = AControl.Font.PixelsPerInch;
+end;
+
 { TTyCheckActionLink }
 
 function TTyCheckActionLink.IsCheckedLinked: Boolean;
@@ -2206,7 +2247,7 @@ begin
     Nor while the control is being read (#627): every property that arrives before the style
     class, the controller or the font does would measure the caption in a font it is never
     shown in. Loaded works the floor out, once, from all of them. }
-  if InDpiAdjust or (csLoading in ComponentState) then Exit;
+  if InDpiAdjust or (csLoading in ComponentState) or FSizeFloor.FontDue(Self) then Exit;
   DoUpdateSizeConstraints;
 end;
 
@@ -2240,10 +2281,13 @@ begin
     Skipping is safe and is not a hole: the parent's own pass pushes the new font down
     through CM_PARENTFONTCHANGED, that reaches TControl.FontChanged -> Invalidate
     (control.inc:623), the guard above is down by then, and the control re-derives its floor
-    at the correct PPI in the ordinary way. The explicit call here exists for the OTHER
+    at the correct PPI in the ordinary way. Until then nobody else re-derives it either
+    (TTySizeFloor.FontDue, #734). The explicit call here exists for the OTHER
     case -- ParentFont = False -- where nothing arrives later and this is the only chance. }
-  if (AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI])
-     and (AToPPI > 0) and (Font.PixelsPerInch = AToPPI) then
+  if not (AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI])
+     or (AToPPI <= 0) then Exit;
+  FSizeFloor.ScaledTo(Self, AToPPI);
+  if Font.PixelsPerInch = AToPPI then
     UpdateSizeConstraints;
 end;
 
@@ -4556,7 +4600,7 @@ end;
 procedure TTyCustomControl.UpdateSizeConstraints;
 begin
   // See the TTyGraphicControl twin.
-  if InDpiAdjust or (csLoading in ComponentState) then Exit;
+  if InDpiAdjust or (csLoading in ComponentState) or FSizeFloor.FontDue(Self) then Exit;
   DoUpdateSizeConstraints;
 end;
 
@@ -4572,8 +4616,10 @@ begin
   end;
   { See the TTyGraphicControl twin for why the font PPI is tested here -- it is the
     ParentFont default, and getting it wrong reintroduces the whole defect. }
-  if (AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI])
-     and (AToPPI > 0) and (Font.PixelsPerInch = AToPPI) then
+  if not (AMode in [lapAutoAdjustWithoutHorizontalScrolling, lapAutoAdjustForDPI])
+     or (AToPPI <= 0) then Exit;
+  FSizeFloor.ScaledTo(Self, AToPPI);
+  if Font.PixelsPerInch = AToPPI then
     UpdateSizeConstraints;
 end;
 

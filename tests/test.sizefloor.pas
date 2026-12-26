@@ -42,6 +42,9 @@ type
     procedure CheckScaleBy(AControl: TControl);
     { FForm goes from one density to another, as on another monitor }
     procedure ToDensity(AFrom, ATo: Integer);
+    { the controls that have a floor, in every layout panel and beside it, AWider x AHigher larger
+      than they need to be, over several densities and back: the panel changes nothing }
+    procedure CheckRoundTrips(AShown, AAutoSize: Boolean; AWider, AHigher: Integer);
     function Panel(AClass: TWinControlClass; AOwner: TComponent; AParent: TWinControl): TWinControl;
   protected
     procedure SetUp; override;
@@ -73,6 +76,19 @@ type
     procedure AButtonAnchoredOnBothSidesKeepsItsFloor;
     procedure TheParentIsToldOnce;
     procedure AWindowIsAsLargeAsItsControl;
+    procedure AVisitToADenserMonitorLeavesNothingBehind;
+    procedure NorOnAFormThatShows;
+    procedure NorWithAutoSize;
+    procedure NorInAPanelOnAPanel;
+    procedure NorInAPanelScaledAlone;
+    procedure NorInAContainerThatLaysOutAtOnce;
+    procedure WithoutTheParentsFontTheFloorIsMeasuredAllTheSame;
+    procedure AnotherFormOfTheOldDensityIsMeasuredFor;
+    procedure WithAFontOfItsOwnItIsMeasuredOnTheSpot;
+    procedure ScaledAloneItIsMeasuredWhenItIsLaidOut;
+    procedure AnExceptionOnTheWayLeavesThePanelLaidOut;
+    procedure APanelGivesAChildTheRoomItNeeds;
+    procedure ARelativePanelLeavesAChildWithoutRulesAlone;
   end;
 
 implementation
@@ -113,6 +129,49 @@ type
     NLayouts, NTold: Integer;
     procedure AdjustSize; override;
   end;
+
+type
+  { an application's own container: side by side, each child as large as it is, the moment one of
+    them tells it of a change }
+  TRow = class(TCustomControl)
+  private
+    FBusy: Boolean;
+  public
+    procedure AdjustSize; override;
+  end;
+
+type
+  { breaks the DPI pass off where it comes to it }
+  TRaiser = class(TCustomControl)
+  protected
+    procedure DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+      const AXProportion, AYProportion: Double); override;
+  end;
+
+procedure TRaiser.DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
+  const AXProportion, AYProportion: Double);
+begin
+  raise EAbort.Create('broken off');
+end;
+
+procedure TRow.AdjustSize;
+var
+  i, x: Integer;
+begin
+  inherited AdjustSize;
+  if FBusy or (csDestroying in ComponentState) then Exit;
+  FBusy := True;
+  try
+    x := 0;
+    for i := 0 to ControlCount - 1 do
+    begin
+      Controls[i].SetBounds(x, 0, Controls[i].Width, Controls[i].Height);
+      Inc(x, Controls[i].Width + 5);
+    end;
+  finally
+    FBusy := False;
+  end;
+end;
 
 function TButtonCrack.RoomIn(ABoxH: Integer): Integer;
 begin
@@ -753,7 +812,7 @@ end;
   its floor, as the designer leaves it. }
 procedure TTySizeFloorTest.ALabelInALayoutPanelIsScaledOnce;
 var
-  i, k, h, there, ppi: Integer;
+  i, k, h, ppi: Integer;
   p: TWinControl;
   l: TControl;
   s: string;
@@ -772,13 +831,9 @@ begin
       AssertEquals(s + 'the width', Round(60 * ppi / 96), l.Width);
       AssertEquals(s + 'the height', Max(Round(h * ppi / 96), l.Constraints.EffectiveMinHeight),
         l.Height);
-      there := l.Constraints.EffectiveMinHeight;
       ToDensity(ppi, 96);
       AssertEquals(s + 'and back, the width', 60, l.Width);
-      { in a flow or stack panel a control does not shrink below what it needed there; that was
-        so before }
-      AssertTrue(Format('%sand back, the height (%d)', [s, l.Height]),
-        (l.Height >= h) and (l.Height <= Max(h, there)));
+      AssertEquals(s + 'and back, the height', h, l.Height);
       l.Free;
       p.Free;
     end;
@@ -988,6 +1043,426 @@ begin
   ToDensity(96, 144);
   Check('another density', b);
   Check('another density, the check box', c);
+end;
+
+{ #734. A control with the font of its parent -- the usual case -- is back at the old density's font
+  after its own part of the pass. Measured then, its floor was that of the monitor the form was
+  leaving, and the panel, which keeps the size a child has, held it to that for good. }
+procedure TTySizeFloorTest.CheckRoundTrips(AShown, AAutoSize: Boolean; AWider, AHigher: Integer);
+const
+  CClasses: array[0..5] of TControlClass = (TTyButton, TTyCheckBox, TTyRadioButton,
+    TTyToggleSwitch, TTyLabel, TTyButtonGroup);
+  CTrip: array[0..7] of Integer = (144, 96, 192, 96, 120, 168, 144, 96);
+var
+  i, k, n, from: Integer;
+  p, beside: TWinControl;
+  ins, outs: array[0..High(CClasses)] of TControl;
+  ws, hs: array[0..High(CClasses)] of Integer;
+  s: string;
+
+  procedure Settle;
+  begin
+    if AShown then Application.ProcessMessages;
+  end;
+
+begin
+  FForm.SetBounds(-6000, -6000, 1200, 900);
+  if AShown then ShowForm;
+  for i := 0 to High(CLayoutPanels) do
+  begin
+    p := Panel(CLayoutPanels[i], FForm, FForm);
+    p.SetBounds(0, 0, 1100, 400);
+    beside := TPanel.Create(FForm);
+    beside.Parent := FForm;
+    beside.SetBounds(0, 420, 1100, 400);
+    for k := 0 to High(CClasses) do
+    begin
+      ins[k] := Make(CClasses[k], 'I' + IntToStr(k));
+      outs[k] := Make(CClasses[k], 'O' + IntToStr(k));
+      ins[k].Parent := p;
+      outs[k].Parent := beside;
+      if p is TTyRelativePanel then
+        with TTyRelativePanel(p).ControlCollection.ItemOf(ins[k]) do
+        begin
+          AlignLeftWithPanel := True;
+          if k = 0 then AlignTopWithPanel := True else Below := ins[k - 1];
+        end;
+      for n := 1 to 2 do   // twice, see Squeeze
+      begin
+        outs[k].SetBounds(0, k * 60, outs[k].Constraints.EffectiveMinWidth + AWider,
+          outs[k].Constraints.EffectiveMinHeight + AHigher);
+        ins[k].SetBounds(0, 0, outs[k].Width, outs[k].Height);
+        outs[k].Invalidate;
+        ins[k].Invalidate;
+      end;
+      ins[k].AutoSize := AAutoSize;
+      outs[k].AutoSize := AAutoSize;
+    end;
+    Settle;
+    for k := 0 to High(CClasses) do
+    begin
+      ws[k] := ins[k].Width;
+      hs[k] := ins[k].Height;
+    end;
+    from := 96;
+    for n := 0 to High(CTrip) do
+    begin
+      ToDensity(from, CTrip[n]);
+      from := CTrip[n];
+      Settle;
+      for k := 0 to High(CClasses) do
+      begin
+        s := Format('%s, stop %d at %d, %s: ', [p.ClassName, n + 1, from, ins[k].ClassName]);
+        { LCL sizes a control outside to its floor only on a form that shows }
+        if AShown then
+        begin
+          AssertEquals(s + 'as wide as outside', outs[k].Width, ins[k].Width);
+          AssertEquals(s + 'as high as outside', outs[k].Height, ins[k].Height);
+        end;
+        if (from = 96) and (AAutoSize or (AWider > 0)) then
+        begin
+          AssertEquals(s + 'the width it had', ws[k], ins[k].Width);
+          AssertEquals(s + 'the height it had', hs[k], ins[k].Height);
+        end;
+      end;
+    end;
+    for k := 0 to High(CClasses) do
+    begin
+      ins[k].Free;
+      outs[k].Free;
+    end;
+    p.Free;
+    beside.Free;
+  end;
+end;
+
+procedure TTySizeFloorTest.AVisitToADenserMonitorLeavesNothingBehind;
+begin
+  CheckRoundTrips(False, False, 13, 5);
+end;
+
+procedure TTySizeFloorTest.NorOnAFormThatShows;
+begin
+  CheckRoundTrips(True, False, 13, 5);
+  { at the floor itself, where every pixel it rises shows }
+  CheckRoundTrips(True, False, 0, 0);
+end;
+
+procedure TTySizeFloorTest.NorWithAutoSize;
+begin
+  CheckRoundTrips(True, True, 13, 5);
+end;
+
+procedure TTySizeFloorTest.NorInAPanelOnAPanel;
+var
+  i, k: Integer;
+  host, p: TWinControl;
+  b: array[0..1] of TControl;
+  w, h: array[0..1] of Integer;
+begin
+  { between the form and the panel is another control whose font comes and goes in the pass: one of
+    LCL's and one of this library's }
+  for i := 0 to 1 do
+  begin
+    if i = 0 then
+    begin
+      host := TPanel.Create(FForm);
+      host.Parent := FForm;
+      host.SetBounds(0, 0, 700, 400);
+    end
+    else
+      host := Panel(TTyFlowPanel, FForm, FForm);
+    p := Panel(TTyFlowPanel, FForm, host);
+    p.SetBounds(0, 0, 600, 200);
+    for k := 0 to 1 do
+    begin
+      b[k] := Make(TTyButton, Format('B%d%d', [i, k]));
+      b[k].Parent := p;
+      if k = 1 then TTyButton(b[k]).Font.Italic := True;   // a font of its own
+      b[k].SetBounds(0, 0, b[k].Constraints.EffectiveMinWidth + 3,
+        b[k].Constraints.EffectiveMinHeight + 2);
+      w[k] := b[k].Width;
+      h[k] := b[k].Height;
+    end;
+    ToDensity(96, 192);
+    AssertTrue('setup: it is larger there', b[0].Height >= 2 * h[0]);
+    ToDensity(192, 96);
+    for k := 0 to 1 do
+    begin
+      AssertEquals(Format('on a %s, %d, the width', [host.ClassName, k]), w[k], b[k].Width);
+      AssertEquals(Format('on a %s, %d, the height', [host.ClassName, k]), h[k], b[k].Height);
+    end;
+    host.Free;
+  end;
+end;
+
+{ What LCL does with a form shown in a control of another form: the font belongs to the panel, and
+  the form around it was at the new density all the time. }
+procedure TTySizeFloorTest.NorInAPanelScaledAlone;
+var
+  host: TPanel;
+  b: TControl;
+  w, h: Integer;
+begin
+  host := TPanel.Create(FForm);
+  host.Parent := FForm;
+  host.SetBounds(0, 0, 700, 400);
+  host.Font.PixelsPerInch := 192;
+  b := Make(TTyButton, 'B');
+  b.Parent := Panel(TTyStackPanel, FForm, host);
+  AssertEquals('setup: the panel''s font', 192, TControlCrack(b).Font.PixelsPerInch);
+  w := b.Constraints.EffectiveMinWidth;
+  h := b.Constraints.EffectiveMinHeight;
+  b.SetBounds(0, 0, w + 4, h + 4);
+  host.AutoAdjustLayout(lapAutoAdjustForDPI, 192, 96, 0, 0);
+  AssertEquals('the width', (w + 4) div 2, b.Width);
+  AssertEquals('the height', (h + 4) div 2, b.Height);
+end;
+
+{ The cure is in the controls, and holds for whatever container they are in. }
+procedure TTySizeFloorTest.NorInAContainerThatLaysOutAtOnce;
+const
+  CClasses: array[0..5] of TControlClass = (TTyLabel, TTyButton, TTyLabel, TTyCheckBox,
+    TTyButtonGroup, TTyLabel);
+var
+  row: TRow;
+  c: array[0..High(CClasses)] of TControl;
+  w, h: array[0..High(CClasses)] of Integer;
+  i: Integer;
+begin
+  row := TRow.Create(FForm);
+  row.Parent := FForm;
+  row.SetBounds(0, 0, 780, 100);
+  for i := 0 to High(CClasses) do
+  begin
+    c[i] := Make(CClasses[i], 'C' + IntToStr(i));
+    c[i].Parent := row;
+    c[i].SetBounds(0, 0, c[i].Constraints.EffectiveMinWidth + 13,
+      c[i].Constraints.EffectiveMinHeight + 3);
+    w[i] := c[i].Width;
+    h[i] := c[i].Height;
+  end;
+  AssertEquals('setup: side by side', c[0].Width + 5, c[1].Left);
+  ToDensity(96, 192);
+  ToDensity(192, 96);
+  for i := 0 to High(CClasses) do
+  begin
+    AssertEquals(Format('%d, a %s, the width', [i, c[i].ClassName]), w[i], c[i].Width);
+    AssertEquals(Format('%d, a %s, the height', [i, c[i].ClassName]), h[i], c[i].Height);
+  end;
+end;
+
+{ A control scaled by itself keeps the font of a parent that nobody scales. Nothing is on its way
+  then, and what it needs is measured in the font it has. }
+procedure TTySizeFloorTest.WithoutTheParentsFontTheFloorIsMeasuredAllTheSame;
+var
+  b, fresh: TControl;
+begin
+  b := Make(TTyButton, 'B');
+  b.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 192, 0, 0);
+  AssertEquals('setup: the font of the form', 96, TControlCrack(b).Font.PixelsPerInch);
+  TControlCrack(b).Caption := 'Quite another caption';
+  fresh := Make(TTyButton, 'F');
+  TControlCrack(fresh).Caption := 'Quite another caption';
+  AssertEquals('the width', fresh.Constraints.EffectiveMinWidth, b.Constraints.EffectiveMinWidth);
+  AssertEquals('the height', fresh.Constraints.EffectiveMinHeight,
+    b.Constraints.EffectiveMinHeight);
+end;
+
+{ The pass came to its end long ago; what it waited for must not be waited for again. LCL holds the
+  layout back while a control gets another parent, as it does in a pass. }
+procedure TTySizeFloorTest.AnotherFormOfTheOldDensityIsMeasuredFor;
+var
+  other: TForm;
+  b: TControl;
+  h: Integer;
+begin
+  b := Make(TTyButton, 'B');
+  h := b.Constraints.EffectiveMinHeight;
+  ToDensity(96, 192);
+  ToDensity(192, 96);
+  AssertEquals('setup: as before', h, b.Constraints.EffectiveMinHeight);
+  other := TForm.CreateNew(nil);
+  try
+    other.Font.PixelsPerInch := 192;
+    b.Parent := other;
+    AssertEquals('setup: its font', 192, TControlCrack(b).Font.PixelsPerInch);
+    AssertTrue('the floor of the denser form', b.Constraints.EffectiveMinHeight > h + h div 2);
+    b.Parent := FForm;
+  finally
+    other.Free;
+  end;
+end;
+
+{ LCL scales the floor by the factor; what holds in the end is what is measured. For a font of its
+  own there is nothing to wait for, whatever the density of the form around the panel. }
+procedure TTySizeFloorTest.WithAFontOfItsOwnItIsMeasuredOnTheSpot;
+var
+  host: TPanel;
+  b, fresh: TControl;
+begin
+  FForm.Font.PixelsPerInch := 192;
+  host := TPanel.Create(FForm);
+  host.Parent := FForm;
+  host.Font.PixelsPerInch := 96;
+  b := Make(TTyButton, 'B');
+  b.Parent := host;
+  TTyButton(b).Font.Italic := True;
+  TTyButton(b).Font.PixelsPerInch := 96;
+  b.Invalidate;
+  host.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 192, 0, 0);
+  AssertEquals('setup: scaled', 192, TTyButton(b).Font.PixelsPerInch);
+  fresh := Make(TTyButton, 'F');
+  TTyButton(fresh).Font.Italic := True;
+  AssertEquals('the width', fresh.Constraints.EffectiveMinWidth, b.Constraints.EffectiveMinWidth);
+  AssertEquals('the height', fresh.Constraints.EffectiveMinHeight,
+    b.Constraints.EffectiveMinHeight);
+end;
+
+{ Scaled alone, while the application holds the layout back: the lock is not the one of a pass, and
+  the font that is waited for does not come. The locks LCL takes to lay the form out say nothing
+  about it either. }
+procedure TTySizeFloorTest.ScaledAloneItIsMeasuredWhenItIsLaidOut;
+var
+  above: TPanel;
+  l: TControl;
+  h: Integer;
+begin
+  above := TPanel.Create(FForm);
+  above.Align := alTop;
+  above.Height := 20;
+  above.Parent := FForm;
+  l := Make(TTyLabel, 'L');
+  l.Align := alClient;
+  h := l.Constraints.EffectiveMinHeight;
+  ShowForm;
+  FForm.DisableAlign;
+  try
+    l.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 192, 0, 0);
+    AssertEquals('setup: the floor is scaled', 2 * h, l.Constraints.EffectiveMinHeight);
+    AssertEquals('setup: the font is not', 96, TControlCrack(l).Font.PixelsPerInch);
+    above.Height := 50;
+  finally
+    FForm.EnableAlign;
+  end;
+  AssertEquals('setup: laid out', 50, l.Top);
+  AssertEquals('it needs what its font needs', h, l.Constraints.EffectiveMinHeight);
+end;
+
+{ These panels keep the size a child has, and SetBounds does nothing for one that is to stay as it is.
+  What a control has come to need -- by its caption, or by the font of another density, which comes
+  after its size has been scaled -- was never given to it there. }
+procedure TTySizeFloorTest.APanelGivesAChildTheRoomItNeeds;
+var
+  i, shown: Integer;
+  p: TWinControl;
+  b, next: TControl;
+  s: string;
+begin
+  for shown := 0 to 1 do
+  begin
+    if shown = 1 then ShowForm;
+    for i := 0 to High(CLayoutPanels) do
+    begin
+      p := Panel(CLayoutPanels[i], FForm, FForm);
+      p.Width := 700;
+      if p is TTyStackPanel then TTyStackPanel(p).Orientation := spoHorizontal;
+      b := Make(TTyButton, Format('A%d%d', [shown, i]));
+      next := Make(TTyButton, Format('B%d%d', [shown, i]));
+      b.Parent := p;
+      next.Parent := p;
+      if p is TTyRelativePanel then
+        with TTyRelativePanel(p).ControlCollection do
+        begin
+          ItemOf(b).AlignLeftWithPanel := True;
+          ItemOf(next).RightOf := b;
+        end;
+      b.Width := 10;
+      next.Width := 10;
+      s := Format('%s, shown %d: ', [p.ClassName, shown]);
+      AssertEquals(s + 'setup', b.Constraints.EffectiveMinWidth, b.Width);
+      TControlCrack(b).Caption := 'A caption to measure, and longer than the one it had, by far';
+      AssertTrue(s + 'setup: longer', b.Constraints.EffectiveMinWidth > 250);
+      AssertEquals(s + 'as wide as it has to be', b.Constraints.EffectiveMinWidth, b.Width);
+      AssertTrue(s + 'and the next one beside it', next.Left >= b.Left + b.Width);
+      TControlCrack(b).Caption := 'A';   // wide enough for the next font: its height is all that changes
+      b.Height := 1;
+      TTyButton(b).StyleOverride := 'font-size: 40px;';
+      AssertTrue(s + 'setup: larger letters', b.Constraints.EffectiveMinHeight > 30);
+      AssertEquals(s + 'as high as it has to be', b.Constraints.EffectiveMinHeight, b.Height);
+      next.Free;
+      b.Free;
+      p.Free;
+    end;
+  end;
+end;
+
+{ A child without rules stays as it was put, and its siblings go by what it is. }
+procedure TTySizeFloorTest.ARelativePanelLeavesAChildWithoutRulesAlone;
+var
+  p: TTyRelativePanel;
+  b, next: TControl;
+  gap: Integer;
+begin
+  p := Panel(TTyRelativePanel, FForm, FForm) as TTyRelativePanel;
+  p.Width := 900;
+  b := Make(TTyButton, 'A');
+  next := Make(TTyButton, 'B');
+  b.Parent := p;
+  next.Parent := p;
+  b.SetBounds(30, 20, 10, 10);
+  p.ControlCollection.ItemOf(next).RightOf := b;
+  gap := next.Left - b.Left - b.Width;
+  TControlCrack(b).Caption := 'A caption to measure, and longer than the one it had, by far';
+  AssertTrue('setup: it needs more', b.Constraints.EffectiveMinWidth > b.Width);
+  p.PerformLayout;
+  AssertEquals('beside it as it is', gap, next.Left - b.Left - b.Width);
+end;
+
+{ A pass that is broken off leaves the form half scaled, and it has to work all the same. }
+procedure TTySizeFloorTest.AnExceptionOnTheWayLeavesThePanelLaidOut;
+var
+  i, k: Integer;
+  p: TWinControl;
+  b: array[0..1] of TControl;
+  boom: TRaiser;
+  s: string;
+begin
+  for k := 0 to 1 do
+  begin
+    if k = 1 then ShowForm;
+    for i := 0 to 1 do
+    begin
+      p := Panel(CLayoutPanels[i], FForm, FForm);
+      if p is TTyStackPanel then TTyStackPanel(p).Orientation := spoHorizontal;
+      p.Width := 1500;
+      b[0] := Make(TTyButton, Format('A%d%d', [k, i]));
+      b[1] := Make(TTyButton, Format('B%d%d', [k, i]));
+      b[0].Parent := p;
+      b[1].Parent := p;
+      b[0].SetBounds(0, 0, 10, 10);
+      b[1].SetBounds(0, 0, 10, 10);
+      boom := TRaiser.Create(FForm);
+      boom.Parent := FForm;   // scaled after the panel
+      try
+        ToDensity(96, 192);
+        Fail('setup: it raises');
+      except
+        on EAbort do ;
+      end;
+      s := Format('%s, shown %d: ', [p.ClassName, k]);
+      AssertTrue(s + 'setup: scaled', b[0].Constraints.EffectiveMinHeight >= 24);
+      AssertTrue(s + 'side by side', Abs(b[1].Left - b[0].Left - b[0].Width) <= 2);
+      b[0].Width := 400;
+      AssertTrue(s + 'still, when one gets wider', Abs(b[1].Left - b[0].Left - b[0].Width) <= 2);
+      TControlCrack(b[0]).Caption := 'A caption to measure, and longer than the one it had, by far';
+      AssertTrue(s + 'a new caption is measured', b[0].Constraints.EffectiveMinWidth > 300);
+      boom.Free;
+      b[1].Free;
+      b[0].Free;
+      p.Free;
+    end;
+  end;
 end;
 
 initialization
