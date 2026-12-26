@@ -4,7 +4,8 @@ unit test.cursorloan;
 
 { #154: a control that shows a cursor or a hint for a while -- over a divider, a resize edge,
   a hinted grid cell -- gives its own Cursor, Hint and ShowHint back afterwards. They were
-  overwritten on every mouse move, so what the application or the designer set was lost. }
+  overwritten on every mouse move, so what the application or the designer set was lost.
+  #738: a grid no longer borrows Hint, and ShowHint only as LCL sees it. }
 
 interface
 
@@ -128,17 +129,21 @@ begin
   AssertTrue('setup: the grid follows its parent''s ShowHint', g.ParentShowHint);
   p := g.CellMid(0, 1);
   TCrack(g).MouseMove([], p.X, p.Y);
-  AssertEquals('over a hinted cell: the cell''s hint', 'cell', g.Hint);
-  AssertTrue('shown', g.ShowHint);
+  { #738 changed what this pinned: g.Hint was the cell's hint here, and g.ShowHint on }
+  AssertEquals('over a hinted cell: the grid''s own hint', 'grid', g.Hint);
+  AssertFalse('and its own ShowHint', g.ShowHint);
+  AssertTrue('LCL asks for the cell''s', TControl(g).ShowHint);
   p := g.CellMid(1, 1);
   TCrack(g).MouseMove([], p.X, p.Y);
   AssertEquals('over a cell with none: the grid''s own hint', 'grid', g.Hint);
   AssertTrue('and its own ParentShowHint', g.ParentShowHint);
+  AssertFalse('LCL does not ask', TControl(g).ShowHint);
   p := g.CellMid(0, 2);
   TCrack(g).MouseMove([], p.X, p.Y);
-  AssertEquals('setup: a hinted cell again', 'cell', g.Hint);
+  AssertTrue('setup: a hinted cell again', TControl(g).ShowHint);
   TCrack(g).MouseLeave;
-  AssertEquals('the mouse gone: the grid''s own hint', 'grid', g.Hint);
+  AssertFalse('the mouse gone: LCL does not ask', TControl(g).ShowHint);
+  AssertEquals('the grid''s own hint', 'grid', g.Hint);
   AssertTrue('and its own ParentShowHint', g.ParentShowHint);
 end;
 

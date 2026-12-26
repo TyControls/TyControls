@@ -11751,6 +11751,7 @@ var
   G: TStrGridAccess;
   r: TRect;
   before, after: TBGRABitmap;
+  info: THintInfo;
 begin
   G := MakeStrGrid(FForm, FCtl);
   G.RowCount := 4;
@@ -11793,7 +11794,14 @@ begin
   { 悬停时给出提示文字。 }
   r := G.CellRect(1, 1);
   G.HoverAt(r.Left + 4, r.Top + 4);
-  AssertEquals('悬停显示批注', '这里有话说', G.Hint);
+  { #738: LCL asks for it, it no longer stands in the grid's Hint }
+  AssertTrue('悬停时 LCL 会来问', TControl(G).ShowHint);
+  info := Default(THintInfo);
+  info.HintControl := G;
+  info.CursorPos := Point(r.Left + 4, r.Top + 4);
+  info.CursorRect := G.ClientRect;
+  G.Perform(CM_HINTSHOW, 0, LParam(PtrUInt(@info)));
+  AssertEquals('悬停显示批注', '这里有话说', info.HintStr);
 end;
 
 { T14:列级 CellDisplay + 逐格持久化的显示类型。

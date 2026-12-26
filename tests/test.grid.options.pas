@@ -28,6 +28,7 @@ unit test.grid.options;
 interface
 uses
   Classes, SysUtils, StrUtils, Types, TypInfo, Controls, Forms, Graphics, LCLType, LMessages,
+  LCLVersion,
   BGRABitmap, BGRABitmapTypes,
   fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Columns, tyControls.ScrollBar, tyControls.Edit,
@@ -53,6 +54,8 @@ type
     procedure DragFromTo(X1, Y1, X2, Y2: Integer);
     procedure DoubleClickDivider(X, Y: Integer);
     procedure HoverAt(X, Y: Integer);
+    { #738: the hint LCL shows there; it is asked for, no longer written into Hint }
+    function  HintAt(X, Y: Integer): string;
     procedure RenderInto(ABmp: TBGRABitmap);
     { #48: the open editor's bounds, the cell's visible part, typing into the text editor,
       a scroll that goes through the real entry. }
@@ -153,6 +156,74 @@ type
     { --- 流式化 --- }
     procedure TestOptionsSurviveARoundTrip;
     procedure TestOldLfmWithOnlyTheNamedPropertyStillLoads;
+  end;
+
+  { A grid of three columns and six rows, 80 px and 20 px, with a hint of its own; cell (0, 0) is
+    cut off, (1, 0) has a comment, (0, 1) both. The event has a hint for column 2. }
+  THintGrid = class(TTyStringGrid)
+  protected
+    procedure RestartHint; override;
+  public
+    Restarts: Integer;     { how often the grid had LCL start the hint over }
+    procedure Hover(ACol, ARow: Integer; ADx: Integer = 0);
+    procedure HoverAt(X, Y: Integer);
+    procedure Leave;
+    function  Mid(ACol, ARow: Integer): TPoint;
+    function  Shown(ACol, ARow: Integer): TRect;
+    function  HeaderMid: TPoint;
+    procedure ScrollRows(ADy: Integer);
+    procedure ScrollCols(AX: Integer);
+  end;
+
+  { #738: a cell's hint is given when LCL asks for it (CM_HINTSHOW); Hint, ShowHint and
+    ParentShowHint are the application's throughout. }
+  TGridCellHintTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FGrid: THintGrid;
+    FCalls: Integer;         { how often OnGetCellHint was asked }
+    FGiven: string;          { what it was given to start from }
+    FSays: string;           { what it answers in column 2; '' = leaves it as it is }
+    FArea: TRect;            { where the hint asked for last is to stay }
+    FFor: Integer;           { and for how long, ms }
+    FMayShow: Boolean;       { what the grid answered }
+    FShowHints: Integer;     { how often OnShowHint was asked }
+    FSetsShowHint: Boolean;  { OnGetCellHint sets the grid's ShowHint ... }
+    FShowHintTo: Boolean;    { ... to this }
+    procedure HintFor(Sender: TObject; ACol, ARow: Integer; var AHint: string);
+    procedure LastWord(Sender: TObject; HintInfo: PHintInfo);
+    { what LCL would show at that place: CM_HINTSHOW as TApplication sends it }
+    function  AskAt(X, Y: Integer): string;
+    function  Ask(ACol, ARow: Integer): string;
+    { ShowHint as LCL has it, which is not always as the application set it }
+    function  LclShows: Boolean;
+    procedure CheckRect(const AWhat: string; const AExpected, AGot: TRect);
+    procedure CheckOwn(const AWhat, AHint: string; AShow, AParentShow: Boolean);
+    function  Written: string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestHintAndShowHintStayTheApplications;
+    procedure TestEachSourceGivesTheHintOfItsCell;
+    procedure TestTheEventIsGivenTheCommentAndHasTheLastWord;
+    procedure TestTheFormFileHasTheApplicationsValues;
+    procedure TestWhatTheApplicationSetsMeanwhileStays;
+    procedure TestTheParentsShowHintIsFollowedMeanwhile;
+    procedure TestWithShowHintOnTheOtherCellsHaveTheGridsHint;
+    procedure TestWithShowHintOffOnlyACellsHintShows;
+    procedure TestTheHintHoldsOnItsCell;
+    procedure TestAMergedCellIsOnePlace;
+    procedure TestTheHintStaysAsLongAsItsTextTakes;
+    procedure TestOnShowHintHasTheLastWord;
+    procedure TestACellIsAskedAboutOnceWhileThePointerIsOnIt;
+    procedure TestTheHintStartsOverOnACellWithItsOwn;
+    procedure TestTheHintStartsOverWhenTheRowsMoveUnderThePointer;
+    procedure TestTheMasterSwitchAndNoSourceAtAll;
+    procedure TestTheTextShowsWhole;
+    procedure TestAHandlerThatSetsShowHintIsAskedOnceACell;
+    procedure TestNobodyIsAskedWhereNothingShows;
+    procedure TestAMergeThatStartsInAFixedRow;
   end;
 
 implementation
@@ -295,6 +366,22 @@ procedure TOptGrid.HoverAt(X, Y: Integer);
 begin
   MouseMove([], 0, 0);           { 先离开当前格(左上角是列头/槽,不是格) }
   MouseMove([], X, Y);
+end;
+
+function TOptGrid.HintAt(X, Y: Integer): string;
+var
+  info: THintInfo;
+begin
+  info := Default(THintInfo);
+  info.HintControl := Self;
+  info.CursorPos := Point(X, Y);
+  info.CursorRect := ClientRect;
+  info.HintStr := Hint;
+  { LCL asks a control only while its ShowHint is on }
+  if TControl(Self).ShowHint and (Perform(CM_HINTSHOW, 0, LParam(PtrUInt(@info))) = 0) then
+    Result := info.HintStr
+  else
+    Result := '';
 end;
 
 procedure TOptGrid.RenderInto(ABmp: TBGRABitmap);
@@ -1143,15 +1230,16 @@ begin
   r := FGrid.CellRectOf(0, 0);
 
   FGrid.HoverAt((r.Left + r.Right) div 2, (r.Top + r.Bottom) div 2);
-  AssertEquals('默认含 goCellHints → 批注变成提示', '这是批注', FGrid.Hint);
-  AssertTrue('…且 ShowHint 被打开', FGrid.ShowHint);
+  AssertEquals('默认含 goCellHints → 批注变成提示', '这是批注',
+    FGrid.HintAt((r.Left + r.Right) div 2, (r.Top + r.Bottom) div 2));
 
   { 关掉时不只是"以后不再给",**已经挂上的那条也要摘掉** ——
     不摘的话鼠标停在格上时关开关,提示会一直悬在那儿。 }
   FGrid.Options := FGrid.Options - [goCellHints];
   FGrid.HoverAt((r.Left + r.Right) div 2 + 1, (r.Top + r.Bottom) div 2);
-  AssertEquals('关掉后提示必须被摘掉', '', FGrid.Hint);
-  AssertFalse('…ShowHint 也要关', FGrid.ShowHint);
+  AssertEquals('关掉后提示必须被摘掉', '',
+    FGrid.HintAt((r.Left + r.Right) div 2 + 1, (r.Top + r.Bottom) div 2));
+  AssertFalse('…LCL 那边的 ShowHint 也要关', TControl(FGrid).ShowHint);
 end;
 
 procedure TGridOptionsTest.TestTruncCellHintsShowsTheFullText;
@@ -1170,16 +1258,19 @@ begin
 
   r := FGrid.CellRectOf(0, 0);
   FGrid.HoverAt((r.Left + r.Right) div 2, (r.Top + r.Bottom) div 2);
-  AssertEquals('默认不含 goTruncCellHints → 不给提示', '', FGrid.Hint);
+  AssertEquals('默认不含 goTruncCellHints → 不给提示', '',
+    FGrid.HintAt((r.Left + r.Right) div 2, (r.Top + r.Bottom) div 2));
 
   FGrid.Options := FGrid.Options + [goTruncCellHints];
   FGrid.HoverAt((r.Left + r.Right) div 2 + 1, (r.Top + r.Bottom) div 2);
-  AssertEquals('加上之后放不下的格用全文当提示', longTxt, FGrid.Hint);
+  AssertEquals('加上之后放不下的格用全文当提示', longTxt,
+    FGrid.HintAt((r.Left + r.Right) div 2 + 1, (r.Top + r.Bottom) div 2));
 
   { 批注比它强:两者都在时批注赢。 }
   FGrid.CellComment[0, 0] := '批注赢';
   FGrid.HoverAt((r.Left + r.Right) div 2 + 2, (r.Top + r.Bottom) div 2);
-  AssertEquals('批注优先于截断全文', '批注赢', FGrid.Hint);
+  AssertEquals('批注优先于截断全文', '批注赢',
+    FGrid.HintAt((r.Left + r.Right) div 2 + 2, (r.Top + r.Bottom) div 2));
 end;
 
 { 整行高亮。断言在 CellAppearance 上而不是像素上:这一层就是绘制读的那一层,
@@ -2169,8 +2260,580 @@ begin
   end;
 end;
 
+{ ---- #738 cell hints ---------------------------------------------------- }
+
+const
+  LONG_TEXT = 'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM';
+
+procedure THintGrid.RestartHint;
+begin
+  Inc(Restarts);      { not LCL's: it goes by where the mouse of this machine is }
+end;
+
+function THintGrid.Mid(ACol, ARow: Integer): TPoint;
+var
+  r: TRect;
+begin
+  r := CellVisibleRect(ACol, ARow);
+  Result := Point((r.Left + r.Right) div 2, (r.Top + r.Bottom) div 2);
+end;
+
+function THintGrid.Shown(ACol, ARow: Integer): TRect;
+begin
+  Result := CellVisibleRect(ACol, ARow);
+end;
+
+function THintGrid.HeaderMid: TPoint;
+begin
+  Result := Point(20, HeaderHeightPx div 2);
+end;
+
+procedure THintGrid.HoverAt(X, Y: Integer);
+begin
+  MouseMove([], X, Y);
+end;
+
+procedure THintGrid.Hover(ACol, ARow: Integer; ADx: Integer);
+var
+  p: TPoint;
+begin
+  p := Mid(ACol, ARow);
+  MouseMove([], p.X + ADx, p.Y);
+end;
+
+procedure THintGrid.Leave;
+begin
+  MouseLeave;
+end;
+
+procedure THintGrid.ScrollRows(ADy: Integer);
+begin
+  ScrollVerticallyBy(ADy);
+end;
+
+procedure THintGrid.ScrollCols(AX: Integer);
+begin
+  ScrollX := AX;
+end;
+
+procedure TGridCellHintTest.SetUp;
+var
+  i: Integer;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 700, 500);
+  FGrid := THintGrid.Create(FForm);
+  FGrid.Parent := FForm;
+  FGrid.Font.PixelsPerInch := 96;
+  FGrid.SetBounds(0, 0, 400, 240);
+  FGrid.DefaultRowHeight := 20;
+  for i := 0 to 2 do
+    TTyColumn(FGrid.Header.Columns.Add).Width := 80;
+  FGrid.RowCount := 6;
+  FGrid.Cells[0, 0] := LONG_TEXT;
+  FGrid.CellComment[1, 0] := 'the comment';
+  FGrid.Cells[0, 1] := LONG_TEXT;
+  FGrid.CellComment[0, 1] := 'both';
+  FGrid.Hint := 'the grid';
+  FGrid.Options := FGrid.Options + [goTruncCellHints];
+  FGrid.OnGetCellHint := @HintFor;
+  FSays := 'from the event';
+  FCalls := 0;
+end;
+
+procedure TGridCellHintTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+procedure TGridCellHintTest.HintFor(Sender: TObject; ACol, ARow: Integer; var AHint: string);
+begin
+  Inc(FCalls);
+  FGiven := AHint;
+  if (ACol = 2) and (FSays <> '') then AHint := FSays;
+  if FSetsShowHint then FGrid.ShowHint := FShowHintTo;
+end;
+
+procedure TGridCellHintTest.LastWord(Sender: TObject; HintInfo: PHintInfo);
+begin
+  Inc(FShowHints);
+  HintInfo^.HintStr := HintInfo^.HintStr + ', says the application';
+end;
+
+function TGridCellHintTest.AskAt(X, Y: Integer): string;
+var
+  info: THintInfo;
+begin
+  info := Default(THintInfo);
+  info.HintControl := FGrid;
+  info.CursorPos := Point(X, Y);
+  info.HintStr := FGrid.Hint;
+  info.HideTimeout := Application.HintHidePause
+    + Application.HintHidePausePerChar * Length(info.HintStr);
+  info.CursorRect := FGrid.ClientRect;
+  FMayShow := FGrid.Perform(CM_HINTSHOW, 0, LParam(PtrUInt(@info))) = 0;
+  if FMayShow then Result := info.HintStr else Result := '';
+  FArea := info.CursorRect;
+  FFor := info.HideTimeout;
+end;
+
+function TGridCellHintTest.Ask(ACol, ARow: Integer): string;
+var
+  p: TPoint;
+begin
+  p := FGrid.Mid(ACol, ARow);
+  Result := AskAt(p.X, p.Y);
+end;
+
+function TGridCellHintTest.LclShows: Boolean;
+begin
+  Result := TControl(FGrid).ShowHint;
+end;
+
+procedure TGridCellHintTest.CheckRect(const AWhat: string; const AExpected, AGot: TRect);
+begin
+  AssertEquals(AWhat, Format('%d,%d,%d,%d', [AExpected.Left, AExpected.Top, AExpected.Right,
+    AExpected.Bottom]), Format('%d,%d,%d,%d', [AGot.Left, AGot.Top, AGot.Right, AGot.Bottom]));
+end;
+
+procedure TGridCellHintTest.CheckOwn(const AWhat, AHint: string; AShow, AParentShow: Boolean);
+begin
+  AssertEquals(AWhat + ': Hint', AHint, FGrid.Hint);
+  AssertEquals(AWhat + ': ShowHint', AShow, FGrid.ShowHint);
+  AssertEquals(AWhat + ': ParentShowHint', AParentShow, FGrid.ParentShowHint);
+end;
+
+function TGridCellHintTest.Written: string;
+var
+  bin, txt: TMemoryStream;
+begin
+  bin := TMemoryStream.Create;
+  txt := TMemoryStream.Create;
+  try
+    bin.WriteComponent(FGrid);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    SetString(Result, PChar(txt.Memory), txt.Size);
+  finally
+    txt.Free;
+    bin.Free;
+  end;
+end;
+
+{ Breaks when a cell's hint is written into the grid's properties again, whichever source it
+  comes from, or when LCL -- which asks only a control with ShowHint on -- would not ask. }
+procedure TGridCellHintTest.TestHintAndShowHintStayTheApplications;
+
+  procedure On_(const AWhat: string; ACol, ARow: Integer);
+  begin
+    FGrid.Hover(ACol, ARow);
+    AssertTrue(AWhat + ': LCL asks for the hint', LclShows);
+    CheckOwn(AWhat, 'the grid', False, True);
+  end;
+
+begin
+  CheckOwn('at first', 'the grid', False, True);
+  On_('a cell that is cut off', 0, 0);
+  On_('a comment', 1, 0);
+  On_('the event', 2, 0);
+  FGrid.Hover(1, 1);
+  AssertFalse('a cell with none: LCL does not ask', LclShows);
+  CheckOwn('there', 'the grid', False, True);
+  On_('a comment again', 1, 0);
+  FGrid.HoverAt(FGrid.HeaderMid.X, FGrid.HeaderMid.Y);
+  AssertFalse('the header: LCL does not ask', LclShows);
+  On_('and again', 1, 0);
+  FGrid.Leave;
+  AssertFalse('the pointer gone: LCL does not ask', LclShows);
+  CheckOwn('the pointer gone', 'the grid', False, True);
+  { ParentShowHint off is not turned on by it }
+  FGrid.ParentShowHint := False;
+  FGrid.Hover(1, 0);
+  CheckOwn('not the parent''s', 'the grid', False, False);
+  FGrid.Leave;
+  CheckOwn('nor after', 'the grid', False, False);
+  AssertFalse('nor for LCL', LclShows);
+  FForm.ShowHint := True;
+  AssertFalse('it does not follow the parent', LclShows);
+end;
+
+procedure TGridCellHintTest.TestEachSourceGivesTheHintOfItsCell;
+begin
+  FGrid.Hover(0, 0);
+  AssertEquals('the whole text of a cell that is cut off', LONG_TEXT, Ask(0, 0));
+  FGrid.Hover(1, 0);
+  AssertEquals('the comment', 'the comment', Ask(1, 0));
+  FGrid.Hover(2, 0);
+  AssertEquals('what the event says', 'from the event', Ask(2, 0));
+  FGrid.Hover(0, 1);
+  AssertEquals('a comment comes before the text', 'both', Ask(0, 1));
+  { the cell under the pointer decides, not the one it was on last: the rows may have moved }
+  AssertEquals('another cell than the one it moved over', 'the comment', Ask(1, 0));
+  { and as it is by now }
+  FGrid.CellComment[1, 0] := 'another comment';
+  AssertEquals('the comment as it is by now', 'another comment', Ask(1, 0));
+  { either one alone }
+  FGrid.OnGetCellHint := nil;
+  AssertEquals('the text without the event', LONG_TEXT, Ask(0, 0));
+  AssertEquals('the comment without it', 'both', Ask(0, 1));
+  FGrid.Options := FGrid.Options - [goTruncCellHints];
+  AssertEquals('the comment alone', 'both', Ask(0, 1));
+  FGrid.Hover(0, 0);
+  AssertEquals('no text without its option', '', Ask(0, 0));
+end;
+
+procedure TGridCellHintTest.TestTheEventIsGivenTheCommentAndHasTheLastWord;
+begin
+  FGrid.Cells[2, 0] := LONG_TEXT;
+  Ask(2, 0);
+  AssertEquals('it is given the text', LONG_TEXT, FGiven);
+  FGrid.CellComment[2, 0] := 'a comment';
+  AssertEquals('it has the last word', 'from the event', Ask(2, 0));
+  AssertEquals('it is given the comment', 'a comment', FGiven);
+  FSays := '';
+  FGrid.Hover(2, 0);
+  AssertEquals('and may leave it', 'a comment', Ask(2, 0));
+end;
+
+procedure TGridCellHintTest.TestTheFormFileHasTheApplicationsValues;
+var
+  before: string;
+begin
+  before := Written;
+  AssertTrue('setup: the hint is written', Pos('Hint = ''the grid''', before) > 0);
+  AssertEquals('setup: ShowHint, off, is not', 0, Pos('ShowHint', before));
+  FGrid.Hover(1, 0);
+  AssertTrue('setup: on a cell with a hint', LclShows);
+  AssertEquals('the same form file', before, Written);
+  FGrid.Leave;
+  FGrid.ShowHint := True;
+  before := Written;
+  AssertTrue('setup: ShowHint is written', Pos('ShowHint = True', before) > 0);
+  FGrid.Hover(1, 0);
+  AssertEquals('the same with ShowHint on', before, Written);
+  { on, but the form's: ParentShowHint says so, and nothing is written }
+  FGrid.Leave;
+  FGrid.ParentShowHint := True;
+  FForm.ShowHint := True;
+  AssertTrue('setup: the form''s', FGrid.ShowHint);
+  AssertEquals('the parent''s is not written', 0, Pos('ShowHint', Written));
+end;
+
+{ Breaks when what the pointer's leaving gives back is an older value. }
+procedure TGridCellHintTest.TestWhatTheApplicationSetsMeanwhileStays;
+begin
+  FGrid.Hover(1, 0);
+  FGrid.Hint := 'new';
+  FGrid.ShowHint := True;
+  CheckOwn('set', 'new', True, False);
+  FGrid.Hover(1, 1);
+  CheckOwn('off the cell', 'new', True, False);
+  AssertTrue('LCL has it too', LclShows);
+  FGrid.Leave;
+  CheckOwn('gone', 'new', True, False);
+
+  FGrid.Hover(1, 0);
+  FGrid.ShowHint := False;
+  CheckOwn('off', 'new', False, False);
+  AssertTrue('the cell''s hint shows with it off', LclShows);
+  AssertEquals('it does', 'the comment', Ask(1, 0));
+  CheckOwn('still off', 'new', False, False);
+  FGrid.ParentShowHint := True;
+  CheckOwn('the parent''s', 'new', False, True);
+  AssertTrue('the cell''s hint shows still', LclShows);
+  FGrid.Hover(1, 1);
+  FGrid.ShowHint := True;
+  FGrid.ShowHint := False;
+  AssertFalse('off on a cell with none: LCL does not ask', LclShows);
+  FGrid.ParentShowHint := True;
+  FGrid.Hover(1, 0);
+  FGrid.Leave;
+  FGrid.ShowHint := True;
+  FGrid.ShowHint := False;
+  AssertFalse('off with the pointer away', LclShows);
+  FGrid.ParentShowHint := True;
+  CheckOwn('gone again', 'new', False, True);
+  AssertFalse('LCL has it off', LclShows);
+end;
+
+procedure TGridCellHintTest.TestTheParentsShowHintIsFollowedMeanwhile;
+begin
+  FGrid.Hover(1, 0);
+  FForm.ShowHint := True;
+  CheckOwn('the form turns it on', 'the grid', True, True);
+  AssertEquals('the cell''s hint', 'the comment', Ask(1, 0));
+  AssertEquals('and the grid''s own, now it is on', 'the grid', Ask(1, 1));
+  FGrid.Hover(1, 1);
+  CheckOwn('off the cell', 'the grid', True, True);
+  AssertTrue('LCL has it on', LclShows);
+  FForm.ShowHint := False;
+  CheckOwn('the form turns it off', 'the grid', False, True);
+end;
+
+procedure TGridCellHintTest.TestWithShowHintOnTheOtherCellsHaveTheGridsHint;
+begin
+  FGrid.ShowHint := True;
+  FGrid.Hover(1, 1);
+  AssertEquals('a cell with none', 'the grid', Ask(1, 1));
+  CheckRect('all over the grid', FGrid.ClientRect, FArea);
+  FGrid.Hover(1, 0);
+  AssertEquals('a cell with one', 'the comment', Ask(1, 0));
+  CheckOwn('the properties', 'the grid', True, False);
+  AssertEquals('the header', 'the grid', AskAt(FGrid.HeaderMid.X, FGrid.HeaderMid.Y));
+  AssertEquals('under the last row', 'the grid', AskAt(20, 230));
+  { LCL asks a disabled control too: it has the hint it always had }
+  FGrid.Enabled := False;
+  AssertEquals('a disabled grid', 'the grid', Ask(1, 0));
+end;
+
+{ Breaks when the grid's own hint shows because ShowHint is only lent to a cell. }
+procedure TGridCellHintTest.TestWithShowHintOffOnlyACellsHintShows;
+begin
+  FGrid.Hover(1, 0);
+  AssertTrue('setup: lent', LclShows);
+  AssertEquals('a cell with a hint', 'the comment', Ask(1, 0));
+  AssertEquals('one with none', '', Ask(1, 1));
+  AssertEquals('the header', '', AskAt(FGrid.HeaderMid.X, FGrid.HeaderMid.Y));
+end;
+
+{ LCL asks for another hint when the pointer leaves the rect the last one named. }
+procedure TGridCellHintTest.TestTheHintHoldsOnItsCell;
+var
+  part: TPoint;
+begin
+  Ask(1, 0);
+  CheckRect('the cell', FGrid.Shown(1, 0), FArea);
+  { a cell half under the frozen column holds only where it shows }
+  FGrid.FixedCols := 1;
+  FGrid.SetBounds(0, 0, 160, 240);
+  FGrid.ScrollCols(30);
+  AssertTrue('setup: column 1 is half under column 0', FGrid.Shown(1, 0).Right
+    - FGrid.Shown(1, 0).Left < 80);
+  part := FGrid.Mid(1, 0);
+  AssertEquals('the comment', AskAt(part.X, part.Y));
+  CheckRect('what shows of it', FGrid.Shown(1, 0), FArea);
+end;
+
+procedure TGridCellHintTest.TestAMergedCellIsOnePlace;
+var
+  a, b: TRect;
+begin
+  FGrid.MergeCells(1, 0, 2, 2);
+  a := FGrid.Shown(1, 0);
+  AssertEquals('setup: merged', 160, a.Right - a.Left);
+  FSays := '';
+  FGrid.HoverAt(a.Right - 5, a.Bottom - 5);
+  AssertEquals('the base cell''s hint at its far corner', 'the comment',
+    AskAt(a.Right - 5, a.Bottom - 5));
+  CheckRect('over all of it', a, FArea);
+  { cut by the frozen edge: the part that scrolls is not in the first column's pane }
+  FGrid.ClearMerges;
+  FGrid.FixedCols := 2;
+  FGrid.MergeCells(1, 0, 2, 1);
+  a := FGrid.Shown(1, 0);
+  b := FGrid.Shown(2, 1);
+  AssertTrue('setup: column 2 is out of that pane', b.Left >= a.Right);
+  AssertEquals('there', 'the comment', AskAt(b.Left + 10, a.Top + 5));
+  AssertTrue('it holds where the pointer is', PtInRect(FArea, Point(b.Left + 10, a.Top + 5)));
+end;
+
+{ Breaks when the time is left as LCL works it out, from the grid's Hint: a long text was gone
+  after a short one's time. }
+procedure TGridCellHintTest.TestTheHintStaysAsLongAsItsTextTakes;
+begin
+  Ask(0, 0);
+  AssertEquals(Application.HintHidePause
+    + Application.HintHidePausePerChar * Length(LONG_TEXT), FFor);
+  FGrid.ShowHint := True;
+  Ask(1, 1);
+  AssertEquals('the grid''s own as LCL has it', Application.HintHidePause
+    + Application.HintHidePausePerChar * Length('the grid'), FFor);
+end;
+
+procedure TGridCellHintTest.TestOnShowHintHasTheLastWord;
+begin
+  FGrid.OnShowHint := @LastWord;
+  AssertEquals('the comment, says the application', Ask(1, 0));
+end;
+
+procedure TGridCellHintTest.TestACellIsAskedAboutOnceWhileThePointerIsOnIt;
+begin
+  FGrid.Hover(1, 1);
+  AssertEquals('asked', 1, FCalls);
+  FGrid.Hover(1, 1, 2);
+  FGrid.Hover(1, 1, -2);
+  AssertEquals('not at every move', 1, FCalls);
+  FGrid.Hover(1, 2);
+  AssertEquals('the next cell', 2, FCalls);
+  FGrid.Hover(1, 1);
+  AssertEquals('and back', 3, FCalls);
+  FGrid.Leave;
+  FGrid.Hover(1, 1);
+  AssertEquals('and after the pointer was away', 4, FCalls);
+end;
+
+{ With ShowHint on, the grid's own hint holds all over the grid, and LCL does not ask again
+  when the pointer comes to a cell that has one. The grid has it start over there -- and only
+  there: the grid's hint does not flicker from cell to cell. }
+procedure TGridCellHintTest.TestTheHintStartsOverOnACellWithItsOwn;
+begin
+  FGrid.ShowHint := True;
+  FGrid.Hover(1, 1);
+  FGrid.Hover(1, 0);
+  FGrid.Hover(1, 1);
+  AssertEquals('nothing shows yet: LCL is still waiting to ask', 0, FGrid.Restarts);
+  AssertEquals('setup: the grid''s own shows', 'the grid', Ask(1, 1));
+  FGrid.Hover(1, 2);
+  FGrid.Hover(1, 3);
+  FGrid.HoverAt(FGrid.HeaderMid.X, FGrid.HeaderMid.Y);
+  AssertEquals('it stays where it is', 0, FGrid.Restarts);
+  FGrid.Hover(1, 0);
+  AssertEquals('over again on the cell with a comment', 1, FGrid.Restarts);
+  FGrid.Hover(1, 0, 3);
+  FGrid.Hover(2, 0);
+  FGrid.Hover(1, 0);
+  AssertEquals('once: LCL is waiting again', 1, FGrid.Restarts);
+  { LCL 4 asks by itself off a cell with a hint, before the grid hears of the move }
+  AssertEquals('setup: the comment shows', 'the comment', Ask(1, 0));
+  AssertEquals('setup: LCL has asked for the next', 'from the event', Ask(2, 0));
+  FGrid.Hover(2, 0);
+  AssertEquals('that one is not started over', 1, FGrid.Restarts);
+  { LCL saw the pointer leave the cell and has begun to wait again. Before 4.0 it did not. }
+  FGrid.Hover(1, 0);
+  AssertEquals('nor is one it is waiting to ask for', {$IF LCL_FULLVERSION >= 4000000} 1
+    {$ELSE} 2 {$ENDIF}, FGrid.Restarts);
+  { the pointer goes, and LCL takes its hint down }
+  AssertEquals('setup: the grid''s own shows', 'the grid', Ask(1, 1));
+  FGrid.Leave;
+  FGrid.Restarts := 0;
+  FGrid.Hover(1, 0);
+  AssertEquals('nor one the pointer comes back to', 0, FGrid.Restarts);
+end;
+
+{ A row that scrolls in under the pointer: it is still where the last hint holds. }
+procedure TGridCellHintTest.TestTheHintStartsOverWhenTheRowsMoveUnderThePointer;
+var
+  p: TPoint;
+begin
+  FGrid.RowCount := 100;
+  FGrid.ShowHint := True;
+  FGrid.CellComment[1, 1] := 'the second';
+  FGrid.Hover(1, 0);
+  p := FGrid.Mid(1, 0);
+  AssertEquals('setup', 'the comment', AskAt(p.X, p.Y));
+  FGrid.ScrollRows(20);
+  FGrid.HoverAt(p.X + 1, p.Y);
+  AssertEquals('another cell under it', 1, FGrid.Restarts);
+  AssertEquals('has another hint', 'the second', AskAt(p.X + 1, p.Y));
+end;
+
+procedure TGridCellHintTest.TestTheMasterSwitchAndNoSourceAtAll;
+begin
+  FGrid.Hover(1, 0);
+  AssertTrue('setup', LclShows);
+  FGrid.Options := FGrid.Options - [goCellHints];
+  AssertEquals('goCellHints off: no hint', '', Ask(1, 0));
+  FGrid.Hover(1, 0, 1);
+  AssertFalse('and LCL is told at the next move', LclShows);
+  FCalls := 0;
+  FGrid.Hover(2, 0);
+  AssertEquals('nobody is asked', 0, FCalls);
+  FGrid.Options := FGrid.Options + [goCellHints];
+  FGrid.Hover(1, 0);
+  AssertTrue('on again', LclShows);
+  FGrid.OnGetCellHint := nil;
+  FGrid.Options := FGrid.Options - [goTruncCellHints];
+  FGrid.CellComment[1, 0] := '';
+  FGrid.CellComment[0, 1] := '';
+  AssertEquals('no source left', '', Ask(1, 0));
+  FGrid.Hover(1, 1);
+  AssertFalse('LCL is told', LclShows);
+end;
+
+{ LCL shows only the part of a control's Hint before a '|'. A cell's text, cut off, was shown
+  up to its first one while it went through Hint. What the event writes may be such a hint. }
+procedure TGridCellHintTest.TestTheTextShowsWhole;
+begin
+  FGrid.Cells[0, 0] := 'a|' + LONG_TEXT;
+  AssertEquals('the text', 'a|' + LONG_TEXT, Ask(0, 0));
+  FGrid.CellComment[1, 0] := 'this|that';
+  AssertEquals('the comment', 'this|that', Ask(1, 0));
+  FSays := 'short|and long';
+  AssertEquals('the event''s, as LCL has it', 'short', Ask(2, 0));
+end;
+
+{ Breaks when setting ShowHint has the cell looked up again: a handler that sets it was asked
+  at every move. }
+procedure TGridCellHintTest.TestAHandlerThatSetsShowHintIsAskedOnceACell;
+var
+  on_, i: Integer;
+begin
+  FSetsShowHint := True;
+  for on_ := 0 to 1 do
+  begin
+    FShowHintTo := on_ = 1;
+    FGrid.Leave;
+    FCalls := 0;
+    for i := -3 to 3 do FGrid.Hover(1, 0, i);
+    AssertEquals(Format('set to %d: once in seven moves', [on_]), 1, FCalls);
+    CheckOwn(Format('set to %d', [on_]), 'the grid', on_ = 1, on_ = 0);
+    AssertTrue('the hint shows', LclShows);
+    AssertEquals('it does', 'the comment', Ask(1, 0));
+    FCalls := 0;
+    for i := -3 to 3 do FGrid.Hover(1, 2, i);
+    AssertEquals('and on a cell with none', 1, FCalls);
+    AssertEquals('where LCL asks as the application set it', on_ = 1, LclShows);
+  end;
+end;
+
+{ With ShowHint off nothing shows on a cell without a hint, and OnShowHint is not asked there:
+  one that adds to the text showed its own part alone. With it on, it is asked with the grid's
+  hint, and also with an empty one, as on any control. }
+procedure TGridCellHintTest.TestNobodyIsAskedWhereNothingShows;
+begin
+  FGrid.OnShowHint := @LastWord;
+  FGrid.Hover(1, 0);
+  AssertEquals('setup: asked on the cell with a hint', 'the comment, says the application',
+    Ask(1, 0));
+  AssertEquals('setup', 1, FShowHints);
+  AssertEquals('LCL asks for the next cell before the grid hears of the move', '', Ask(1, 1));
+  AssertEquals('the application is not asked', 1, FShowHints);
+  AssertFalse('nor Application.OnShowHint: LCL is told no', FMayShow);
+  AssertEquals('nor on the header', '', AskAt(FGrid.HeaderMid.X, FGrid.HeaderMid.Y));
+  AssertEquals('there neither', 1, FShowHints);
+  FGrid.ShowHint := True;
+  AssertEquals('with ShowHint on', 'the grid, says the application', Ask(1, 1));
+  FGrid.Hint := '';
+  AssertEquals('and no hint of the grid''s', ', says the application', Ask(1, 1));
+  AssertEquals('it is asked', 3, FShowHints);
+end;
+
+{ A merge from a fixed row down into the rows that scroll: scrolled, its rect ends above its
+  start. LCL is given one that holds the pointer all the same, or it would ask at every move. }
+procedure TGridCellHintTest.TestAMergeThatStartsInAFixedRow;
+var
+  p, q: TPoint;
+begin
+  FGrid.RowCount := 100;
+  FGrid.FixedRows := 1;
+  FGrid.MergeCells(1, 0, 1, 3);
+  p := FGrid.Mid(1, 0);
+  q := FGrid.Mid(0, 0);
+  FGrid.ScrollRows(80);
+  AssertTrue('setup: its rect holds nothing', IsRectEmpty(FGrid.Shown(1, 0)));
+  p.Y := q.Y;
+  FGrid.HoverAt(p.X, p.Y);
+  AssertEquals('its hint', 'the comment', AskAt(p.X, p.Y));
+  AssertTrue('where the pointer is', PtInRect(FArea, p));
+  AssertTrue('and a little beside it', PtInRect(FArea, Point(p.X + 10, p.Y + 2)));
+  { the rect may be too large, so the grid sees to it that the next cell is asked for }
+  FGrid.HoverAt(q.X, q.Y);
+  AssertEquals('the next cell', 1, FGrid.Restarts);
+end;
+
 initialization
   RegisterTest(TGridOptionsTest);
+  RegisterTest(TGridCellHintTest);
   { .lfm 文本要能被 ObjectTextToBinary 认出类名。 }
   RegisterClass(TOptGrid);
 end.

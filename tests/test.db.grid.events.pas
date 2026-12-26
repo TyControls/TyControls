@@ -1439,15 +1439,37 @@ begin
 end;
 
 procedure TDBGridEventsTest.TestGetCellHintOnTheHoveredRecord;
+
+  { the hint LCL shows on that cell, which it asks for (#738) }
+  function Asked(ACol, ARow: Integer): string;
+  var
+    info: THintInfo;
+    r: TRect;
+  begin
+    r := FGrid.CellRect(ACol, ARow);
+    info := Default(THintInfo);
+    info.HintControl := FGrid;
+    info.CursorPos := Point((r.Left + r.Right) div 2, (r.Top + r.Bottom) div 2);
+    info.CursorRect := FGrid.ClientRect;
+    info.HintStr := FGrid.Hint;
+    FGrid.Perform(CM_HINTSHOW, 0, LParam(PtrUInt(@info)));
+    Result := info.HintStr;
+  end;
+
 begin
   FGrid.Options := FGrid.Options + [dgCellHints];   // LCL's switch for cell hints
   FGrid.Hint := 'mine';
   FGrid.Hover(ColOf('Name'), 2);
   AssertEquals('no handler: the grid''s hint is left alone', 'mine', FGrid.Hint);
+  AssertFalse('and LCL is not made to ask', TControl(FGrid).ShowHint);
   FGrid.OnGetCellHint := @HintTheName;
   FGrid.Hover(ColOf('Amount'), 4);
   FGrid.Hover(ColOf('Name'), 3);
-  AssertEquals('the hovered record''s value', 'Name: ' + FixRowName(4), FGrid.Hint);
+  AssertTrue('LCL asks', TControl(FGrid).ShowHint);
+  AssertEquals('the hovered record''s value', 'Name: ' + FixRowName(4), Asked(ColOf('Name'), 3));
+  { #738 changed what this pinned: the value stood in the grid's Hint, with ShowHint on }
+  AssertEquals('the grid''s Hint is the application''s', 'mine', FGrid.Hint);
+  AssertFalse('and its ShowHint', FGrid.ShowHint);
   AssertTrue('asked', FCount > 0);
   AssertEquals('the dataset stays put', 1, ID);
 end;

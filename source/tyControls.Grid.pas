@@ -2841,16 +2841,35 @@ type
     FDefaultCellDisplay: TTyGridCellDisplay;
     FOnGetRowHeight: TTyGridGetRowHeightEvent;
     FOnGetCellHint: TTyGridGetCellHintEvent;
+    { The cell the pointer was last looked up on for its hint, -1 for none, and whether it has
+      one. }
     FHintCol: Integer;
     FHintRow: Integer;
-    { #154: a cell hint borrows Hint and ShowHint; these are the grid's own, given back off the
-      hinted cells and when the mouse leaves -- they were overwritten for good. }
+    FHintHere: Boolean;
+    { #738: LCL's ShowHint is on although the application has it off, while the pointer is on a
+      cell with a hint; FOwnParentShowHint is the ParentShowHint that goes back with it. }
     FHintLent: Boolean;
-    FOwnHint: string;
-    FOwnShowHint: Boolean;
     FOwnParentShowHint: Boolean;
-    procedure LendCellHint(const AText: string);
-    procedure GiveHintBack;
+    { #738: what LCL was last told (CMHintShow): where its hint holds, and the cell that hint is
+      of, -1 for the grid's own. Empty: it was told nothing since the pointer came. }
+    FHintArea: TRect;
+    FHintAreaCol: Integer;
+    FHintAreaRow: Integer;
+    { What cell (ACol, ARow) shows as its hint, '' for nothing of its own. }
+    function  CellHintText(ACol, ARow: Integer): string;
+    { The cell at (X, Y) if it may have a hint: goCellHints is on and something could give one.
+      None on a disabled grid, which has only its own. }
+    function  HintCellAt(X, Y: Integer; out ACol, ARow: Integer): Boolean;
+    { The pointer is at (X, Y): on another cell than before, whether LCL has to ask for a hint. }
+    procedure LookUpCellHint(X, Y: Integer);
+    { LCL's ShowHint on for a cell's hint, and as it was after. True only for a grid whose
+      ShowHint is off. }
+    procedure LendShowHint(AOn: Boolean);
+    function  GetShowHint: Boolean;
+    procedure SetShowHint(AValue: Boolean);
+    function  ShowHintIsStored: Boolean;
+    function  GetParentShowHint: Boolean;
+    procedure SetParentShowHint(AValue: Boolean);
   private
     FRowTopsCache: TTyIntArray;
     FRowTopsValid: Boolean;
@@ -3819,6 +3838,13 @@ type
       protected 而不是 private —— 派生类改写了 DisplayCellText / 列宽的话
       也该能改写"什么算放不下"。 }
     function  TruncatedCellHint(ACol, ARow: Integer): string; virtual;
+    { #738: LCL asks for the hint at a point: the cell's own (goTruncCellHints, its comment,
+      OnGetCellHint), else the grid's Hint. OnShowHint is asked after it. }
+    procedure CMHintShow(var Message: TLMessage); message CM_HINTSHOW;
+    { #738: has LCL start the hint over: the one it shows, or is waiting to show, is no longer
+      the one under the pointer, and LCL would not notice. }
+    procedure RestartHint; virtual;
+    property  ParentShowHint: Boolean read GetParentShowHint write SetParentShowHint default True;
     function  CellAppearance(ACol, ARow, ADisplayPos: Integer;
       const AFrame: TTyStyleSet): TTyGridCellAppearance; override;
     function  SelectionInk(ACol, ARow: Integer; const AAppearance: TTyGridCellAppearance;
@@ -3833,7 +3859,6 @@ type
     procedure EditorFollowCell; override;
     function  HoverIsHyperlink(X, Y: Integer): Boolean; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
-    { #154: the borrowed Hint and ShowHint given back. }
     procedure MouseLeave; override;
     function  RowHeightOf(ARow: Integer): Integer; override;
     function  RowTops: TTyIntArray; override;
@@ -5090,6 +5115,9 @@ type
     { 逐格提示文本(悬停显示)。 }
     property OnGetCellHint: TTyGridGetCellHintEvent
       read FOnGetCellHint write FOnGetCellHint;
+    { #738: as the application set it, also while LCL is shown another value because the
+      pointer is on a cell with a hint. Setting it, or ParentShowHint, ends that. }
+    property ShowHint: Boolean read GetShowHint write SetShowHint stored ShowHintIsStored default False;
   end;
 
   { TTyStringGrid publishes TTyCustomStringGrid's properties; everything lives in TTyCustomStringGrid. }
@@ -5407,6 +5435,7 @@ function TyGridEllipsisFit(ABmp: TBGRABitmap; const AText: string;
 implementation
 
 uses
+  LCLVersion,
   Forms,   { #168: THintWindow, HintWindowClass, Mouse }
   LCLIntf, { #255: InvalidateRect }
   Menus, tyControls.Menu,  { #345: the header menu }
@@ -18393,13 +18422,14 @@ begin
   inherited MouseLeave;
   FHintCol := -1;
   FHintRow := -1;
-  GiveHintBack;
+  FHintHere := False;
+  FHintArea := Rect(0, 0, 0, 0);
+  LendShowHint(False);
 end;
 
 procedure TTyCustomStringGrid.MouseMove(Shift: TShiftState; X, Y: Integer);
 var
   hit: TTyGridHit;
-  txt, cmt: string;
   h: Integer;
 begin
   if FGestureRefused and (ssLeft in Shift) then Exit;   { the refused press is still held }
@@ -18487,77 +18517,181 @@ begin
     Exit;
   end;
 
-  { goCellHints 是总闸。关掉时还要把**已经挂上**的那条提示摘掉,
-    否则鼠标停在某格上时关掉开关,那条提示会一直悬在那儿。 }
-  if not (goCellHints in Options) then
-  begin
-    if (FHintCol <> -1) or (FHintRow <> -1) then
-    begin
-      FHintCol := -1;
-      FHintRow := -1;
-      GiveHintBack;
-    end;
-    Exit;
-  end;
+  LookUpCellHint(X, Y);
+end;
 
-  { 批注也要出提示,所以**不能**因为没挂 OnGetCellHint 就走人 ——
-    那样批注在没挂钩子的表上永远显示不出来(存了却看不见 = 等于没存)。
-    goTruncCellHints 是第三个来源(放不下的文字用全文当提示),
-    所以它也算"有理由继续往下走"。 }
+{ goCellHints 是总闸。批注也要出提示,所以**不能**因为没挂 OnGetCellHint 就走人 ——
+  那样批注在没挂钩子的表上永远显示不出来(存了却看不见 = 等于没存)。
+  goTruncCellHints 是第三个来源(放不下的文字用全文当提示)。
+  三个来源一个都没有时连命中测试都不做。 }
+function TTyCustomStringGrid.HintCellAt(X, Y: Integer; out ACol, ARow: Integer): Boolean;
+var
+  hit: TTyGridHit;
+begin
+  ACol := -1;
+  ARow := -1;
+  Result := False;
+  if not (goCellHints in Options) or not IsEnabled then Exit;
   if (not Assigned(FOnGetCellHint)) and (not FHasComments)
      and not (goTruncCellHints in Options) then Exit;
-
   hit := CellAt(X, Y);
-  if hit.Part <> ghpCell then
-  begin
-    if (FHintCol <> -1) or (FHintRow <> -1) then
-    begin
-      FHintCol := -1;
-      FHintRow := -1;
-      GiveHintBack;
-    end;
-    Exit;
-  end;
+  if hit.Part <> ghpCell then Exit;
+  ACol := hit.Col;
+  ARow := hit.Row;
+  Result := True;
+end;
 
+{ 三层,由弱到强:截断全文 → 批注 → 宿主钩子。宿主永远是最具体的那一层
+  (与别处的优先级同向),截断全文最弱 —— 它只是"没有别的可说时"的兜底。 }
+function TTyCustomStringGrid.CellHintText(ACol, ARow: Integer): string;
+var
+  s: string;
+begin
+  Result := '';
+  if goTruncCellHints in Options then Result := TruncatedCellHint(ACol, ARow);
+  s := GetCellComment(ACol, ARow);
+  if s <> '' then Result := s;
+  if not Assigned(FOnGetCellHint) then Exit;
+  s := Result;
+  FOnGetCellHint(Self, ACol, ARow, s);
+  { what the application writes may be a hint as LCL has them, 'short|long', of which the
+    short one shows; a cell's text and its comment show whole }
+  if s <> Result then Result := GetShortHint(s);
+end;
+
+{ #738. The text is given when LCL asks (CMHintShow); a move only has to see to it that LCL
+  does. LCL asks a control whose ShowHint is on, once the pointer has rested, and again when it
+  leaves the place the last answer named. }
+procedure TTyCustomStringGrid.LookUpCellHint(X, Y: Integer);
+var
+  c, r: Integer;
+  isCell: Boolean;
+begin
+  isCell := HintCellAt(X, Y, c, r);
   { 只在**换格**时才问宿主 —— 否则鼠标每动一像素都要回调一次。 }
-  if (hit.Col = FHintCol) and (hit.Row = FHintRow) then Exit;
-  FHintCol := hit.Col;
-  FHintRow := hit.Row;
-  { 三层,由弱到强:截断全文 → 批注 → 宿主钩子。宿主永远是最具体的那一层
-    (与别处的优先级同向),截断全文最弱 —— 它只是"没有别的可说时"的兜底。 }
-  txt := '';
-  if goTruncCellHints in Options then txt := TruncatedCellHint(hit.Col, hit.Row);
-  cmt := GetCellComment(hit.Col, hit.Row);
-  if cmt <> '' then txt := cmt;
-  if Assigned(FOnGetCellHint) then FOnGetCellHint(Self, hit.Col, hit.Row, txt);
-  LendCellHint(txt);
+  if (c = FHintCol) and (r = FHintRow) then Exit;
+  FHintCol := c;
+  FHintRow := r;
+  FHintHere := isCell and (CellHintText(c, r) <> '');
+  LendShowHint(FHintHere and not ShowHint);
+
+  { the hint LCL was given last may be another one's than of where the pointer is by now }
+  if not FHintHere then
+  begin
+    c := -1;
+    r := -1;
+  end;
+  if IsRectEmpty(FHintArea) or ((c = FHintAreaCol) and (r = FHintAreaRow)) then Exit;
+  {$IF LCL_FULLVERSION >= 4000000}
+  { LCL sees for itself that the pointer has left the place (before 4.0 it did not): this is for
+    a cell with a hint inside the grid's own, which holds everywhere, and for rows that moved }
+  if not PtInRect(FHintArea, Point(X, Y)) then Exit;
+  {$ENDIF}
+  FHintArea := Rect(0, 0, 0, 0);
+  RestartHint;
 end;
 
-procedure TTyCustomStringGrid.LendCellHint(const AText: string);
+procedure TTyCustomStringGrid.RestartHint;
 begin
-  if AText = '' then
+  if Application <> nil then Application.ActivateHint(Mouse.CursorPos);
+end;
+
+procedure TTyCustomStringGrid.CMHintShow(var Message: TLMessage);
+var
+  info: PHintInfo;
+  c, r: Integer;
+  h: string;
+  area: TRect;
+begin
+  info := PHintInfo(Message.LParam);
+  if info <> nil then
   begin
-    GiveHintBack;   // no cell hint: the grid's own shows, as in LCL
-    Exit;
+    h := '';
+    if HintCellAt(info^.CursorPos.X, info^.CursorPos.Y, c, r) then h := CellHintText(c, r);
+    if h <> '' then
+    begin
+      info^.HintStr := h;
+      { LCL worked it out from the grid's Hint, before it asked }
+      if Application <> nil then
+        info^.HideTimeout := Application.HintHidePause
+          + Application.HintHidePausePerChar * Length(h);
+      { Leaving this rect asks again. A merged cell that the frozen edge cuts through: the
+        pointer may be in the part its first column's pane does not show; and scrolled, a merge
+        that starts in a fixed row ends above its start, a rect that holds nothing. LCL's own
+        rect stays then, the whole grid: LookUpCellHint starts over at the next cell. }
+      area := CellVisibleRect(c, r);
+      if not PtInRect(area, info^.CursorPos) then area := CellRect(c, r);
+      if PtInRect(area, info^.CursorPos) then info^.CursorRect := area;
+    end
+    else
+    begin
+      c := -1;
+      r := -1;
+      if not ShowHint then
+      begin
+        { ShowHint is only lent, for a cell's hint: LCL would not have asked here, so nothing
+          shows and nobody is asked }
+        info^.HintStr := '';
+        Message.Result := 1;
+        Exit;
+      end;
+    end;
   end;
-  if not FHintLent then
+  inherited;   { OnShowHint has the last word }
+  if info = nil then Exit;
+  FHintAreaCol := c;
+  FHintAreaRow := r;
+  FHintArea := info^.CursorRect;
+end;
+
+procedure TTyCustomStringGrid.LendShowHint(AOn: Boolean);
+begin
+  if AOn = FHintLent then Exit;
+  if AOn then
   begin
-    FOwnHint := Hint;
-    FOwnShowHint := ShowHint;
-    FOwnParentShowHint := ParentShowHint;
+    FOwnParentShowHint := inherited ParentShowHint;
     FHintLent := True;
+    inherited ShowHint := True;
+  end
+  else
+  begin
+    FHintLent := False;
+    inherited ShowHint := False;
+    inherited ParentShowHint := FOwnParentShowHint;   { ShowHint := took it off }
   end;
-  Hint := AText;
-  ShowHint := True;
 end;
 
-procedure TTyCustomStringGrid.GiveHintBack;
+function TTyCustomStringGrid.GetShowHint: Boolean;
 begin
-  if not FHintLent then Exit;
-  FHintLent := False;
-  Hint := FOwnHint;
-  ShowHint := FOwnShowHint;
-  ParentShowHint := FOwnParentShowHint;   // ShowHint := took it off
+  { lent, the application's own is off -- or the parent's, which may be another one since }
+  if FHintLent then
+    Result := FOwnParentShowHint and (Parent <> nil) and Parent.ShowHint
+  else
+    Result := inherited ShowHint;
+end;
+
+procedure TTyCustomStringGrid.SetShowHint(AValue: Boolean);
+begin
+  LendShowHint(False);
+  inherited ShowHint := AValue;
+  LendShowHint(FHintHere and not ShowHint);  { the pointer may be on a cell with a hint }
+end;
+
+function TTyCustomStringGrid.ShowHintIsStored: Boolean;
+begin
+  Result := not ParentShowHint;   { as TControl's own }
+end;
+
+function TTyCustomStringGrid.GetParentShowHint: Boolean;
+begin
+  if FHintLent then Result := FOwnParentShowHint else Result := inherited ParentShowHint;
+end;
+
+procedure TTyCustomStringGrid.SetParentShowHint(AValue: Boolean);
+begin
+  LendShowHint(False);
+  inherited ParentShowHint := AValue;
+  LendShowHint(FHintHere and not ShowHint);
 end;
 
 { goTruncCellHints:这一格的文字放得下就答空串,放不下就答**全文**。

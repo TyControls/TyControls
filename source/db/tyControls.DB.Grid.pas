@@ -3418,8 +3418,8 @@ end;
 procedure TTyCustomDBGrid.SetOnGetCellHint(AValue: TTyDBGridCellHintEvent);
 begin
   FOnGetCellHint := AValue;
-  { The string grid sets Hint and ShowHint whenever its own hint event is assigned; it is
-    hooked only while the application asks, so the grid's Hint is left alone otherwise. }
+  { The string grid's own is hooked only while the application asks: with it, every cell the
+    pointer comes to is looked up. }
   if Assigned(AValue) then
     inherited OnGetCellHint := @BaseCellHint
   else
