@@ -460,6 +460,7 @@ uses
   test.db.grid.edit,
   test.db.grid.events,
   test.grid.alwaysshow,
+  test.grid.editorfocus,
   test.db.grid.autosize,
   test.grid.vclextras,
   test.db.typekeys,

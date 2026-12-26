@@ -3676,6 +3676,8 @@ type
     { 把焦点还给正在打开的编辑器。只从**手势处理**里调(点击/按键之后,焦点变化已经完成);
       绝不从 EditorExit 这类失焦回调里调 —— 那是 widgetset 层的焦点递归陷阱。 }
     procedure RefocusEditor;
+    { #758: the grid takes the focus from the editor that is about to go. }
+    procedure TakeFocusFrom(AEditor: TControl);
     { #52: an arrow one of the grid's own children leaves standing. See the implementation. }
     function ChildKey(var Message: TLMKey): Boolean; override;
     { Tab's cell-to-cell move (goTabs). False at the last cell (the first with ABack), where
@@ -27378,6 +27380,32 @@ begin
   EndEdit(True);
 end;
 
+{ #758. LCL hands the focus of a control that is hidden or freed to the form, and the form to its
+  first control: the grid was left at every commit, and at best entered again. The grid takes it
+  now, from an editor that still has it. When the edit ends because the user goes elsewhere, the
+  form's ActiveControl is the other control already; or, where a native control took the focus by
+  itself and LCL is only about to hear of it, the focus is (GetFocus). ActiveControl and not
+  SetFocus: that would bring a form to the front that is not active, where the grid is to have the
+  focus once it is. }
+procedure TTyCustomStringGrid.TakeFocusFrom(AEditor: TControl);
+var
+  form: TCustomForm;
+begin
+  if not (AEditor is TWinControl) then Exit;
+  form := GetParentForm(Self);
+  if (form = nil) or not CanFocus
+    or not TWinControl(AEditor).ContainsControl(form.ActiveControl) then Exit;
+  if form.Active then
+  begin
+    if not TWinControl(AEditor).ContainsControl(FindOwnerControl(GetFocus)) then Exit;
+  end
+  { the open list is active instead, and handles the click that picks: PickEditorCloseUp has the
+    focus given to the grid (#59) }
+  else if (AEditor = FPickEditor) and FPickEditor.DroppedDown then
+    Exit;
+  form.ActiveControl := Self;
+end;
+
 procedure TTyCustomStringGrid.EndEdit(ACommit: Boolean);
 
   procedure HideEditor(AEditor: TWinControl);
@@ -27388,6 +27416,7 @@ procedure TTyCustomStringGrid.EndEdit(ACommit: Boolean);
 var
   oldTxt, newTxt: string;
   accept, valid, preValidated, maskRefused: Boolean;
+  shown: TControl;
 begin
   { 先收旗子再过守卫:TryEndEdit 举了旗又被守卫弹回来的话,旗不能留到下一次。 }
   preValidated := FValidatedPending;
@@ -27404,7 +27433,9 @@ begin
     if ACommit then newTxt := EditedText else newTxt := oldTxt;
     { #67. Not written, even by a close that nothing can refuse. }
     maskRefused := ACommit and MaskUnfilled;
+    shown := EditorControl;
     FEditing := False;
+    TakeFocusFrom(shown);
     if FEditLink <> nil then
     begin
       FEditLink.ReleaseEditor;
