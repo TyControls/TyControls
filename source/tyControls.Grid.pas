@@ -1737,9 +1737,9 @@ type
     { The tree lines through row ARow's tree cell (--grid-tree-lines), clipped to it; drawn
       under its text. Nothing under the default, none. }
     procedure DrawTreeLines(P: TTyPainter; ARow: Integer; const AFrame: TTyStyleSet);
-    { #280. classic: whether row ARow, shown at display position APos, has a line coming
-      down to its elbow from the row's top -- a node always does (from its parent), a root
-      only when a root is shown before it. }
+    { #280. classic: whether the line of row ARow's level comes down to display position APos
+      from above -- #740: ARow's parent, or a row with the same parent, is SHOWN before APos.
+      With neither, the line starts at the first row it belongs to, at or below APos. }
     function  TreeLineFromAbove(ARow, APos: Integer): Boolean; virtual;
     { #280. classic: whether the line of node ANode's level goes on below display position
       APos -- a row with ANode's parent is SHOWN after APos. NodeHasNextSibling answers for
@@ -2573,12 +2573,13 @@ type
     FTreeOrderIgnoresCollapse: Boolean;
     { #280: what the tree lines need to know about the rows SHOWN, worked out once per build
       of the order (FOrderBuilds counts them; FTreeShownFor = the build it was worked out for,
-      plus one): the display position of the first root shown, and per parent (slot p + 1,
-      slot 0 for the roots) the display position of its last child shown, -1 for none. }
+      plus one): per parent (slot p + 1, slot 0 for the roots) the display position of its
+      last child shown, -1 for none. #740: and of the first row on its children's line -- its
+      own, or, when it is not shown, its first child shown. }
     FOrderBuilds:      Cardinal;
     FTreeShownFor:     Cardinal;
-    FTreeFirstRootPos: Integer;
     FTreeLastShown:    array of Integer;
+    FTreeLineTop:      array of Integer;
     FTreeFilterMode: TTyGridTreeFilterMode;
     { #279: the nodes one call changed, told after the order is rebuilt once for all }
     FOnNodeExpanding:  TTyGridNodeAllowEvent;
@@ -9533,7 +9534,9 @@ begin
   try
     { the ancestors' verticals: guides always, classic while the ancestor has a sibling SHOWN
       below this row (not one in the data: after a sort or a filter the line ran on past the
-      last shown sibling to the bottom of the grid) }
+      last shown sibling to the bottom of the grid). #740: and something of that line is shown
+      above it: with the ancestor and its parent hidden (HideRow, tfmMatchOnly) it came out of
+      the top edge of the grid }
     pos := DataToDisplay(ARow);
     a := NodeParent(ARow);
     while a >= 0 do
@@ -9541,7 +9544,7 @@ begin
       aSlot := TreeSlotLevel(a);
       if aSlot >= 0 then
         TyTreeAncestorLine(pen, kind, PX(TreeSlotLineX(cellR, aSlot, sz)), rowTop, rowH,
-          (kind = tlkClassic) and TreeLineContinues(a, pos));
+          (kind = tlkClassic) and TreeLineContinues(a, pos) and TreeLineFromAbove(a, pos));
       a := NodeParent(a);
     end;
     { classic: the row's own elbow, to where its content starts }
@@ -9565,8 +9568,9 @@ end;
 
 function TTyCustomGrid.TreeLineFromAbove(ARow, APos: Integer): Boolean;
 begin
-  { the base grid shows its rows in data order, all of them: row 0 is the first root }
-  Result := (NodeParent(ARow) >= 0) or (ARow > 0);
+  { the base grid shows its rows in data order, all of them, a parent above its children: only
+    the first root has nothing above it }
+  Result := (NodeParent(ARow) >= 0) or (APos > 0);
 end;
 
 function TTyCustomGrid.TreeLineContinues(ANode, APos: Integer): Boolean;
@@ -13431,16 +13435,21 @@ begin
   EnsureOrder;
   if FTreeShownFor = FOrderBuilds + 1 then Exit;
   { one pass over the rows shown; the last write for a parent is its last child shown }
-  FTreeFirstRootPos := -1;
   SetLength(FTreeLastShown, RowCount + 1);
-  for p := 0 to High(FTreeLastShown) do FTreeLastShown[p] := -1;
+  SetLength(FTreeLineTop, RowCount + 1);
+  for p := 0 to High(FTreeLastShown) do
+  begin
+    FTreeLastShown[p] := -1;
+    FTreeLineTop[p] := -1;
+  end;
   for pos := 0 to High(FOrder) do
   begin
     r := FOrder[pos];
     if r < 0 then Continue;               { a group row }
     p := NodeParent(r);
-    if (p < 0) and (FTreeFirstRootPos < 0) then FTreeFirstRootPos := pos;
     FTreeLastShown[p + 1] := pos;
+    if FTreeLineTop[p + 1] < 0 then FTreeLineTop[p + 1] := pos;
+    if FTreeLineTop[r + 1] < 0 then FTreeLineTop[r + 1] := pos;
   end;
   FTreeShownFor := FOrderBuilds + 1;
 end;
@@ -13457,12 +13466,18 @@ begin
 end;
 
 function TTyStringGrid.TreeLineFromAbove(ARow, APos: Integer): Boolean;
+var
+  p: Integer;
 begin
-  if NodeParent(ARow) >= 0 then Exit(True);
   { a root: only when another root is shown above it. The first root's line came down from
-    the row's top with nothing above it (#280). }
+    the row's top with nothing above it (#280). #740: a row whose parent is not shown, the
+    same: only below a row that hangs on the same line. }
+  Result := False;
+  if (ARow < 0) or (ARow >= RowCount) then Exit;
   EnsureTreeShown;
-  Result := (FTreeFirstRootPos >= 0) and (FTreeFirstRootPos < APos);
+  p := NodeParent(ARow);
+  if p + 1 < Length(FTreeLineTop) then
+    Result := (FTreeLineTop[p + 1] >= 0) and (FTreeLineTop[p + 1] < APos);
 end;
 
 function TTyStringGrid.TreeKeyDown(var Key: Word; Shift: TShiftState): Boolean;
