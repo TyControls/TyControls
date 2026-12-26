@@ -1519,7 +1519,7 @@ begin
     'TyCheckBox:disabled { background: var(--window); color: var(--muted); border-color: lighten(var(--check-border), 3); }' + LineEnding +
     '' + LineEnding +
     '/* --- radio --------------------------------------------------------------- */' + LineEnding +
-    'TyRadioButton        { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); }' + LineEnding +
+    'TyRadioButton        { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }' + LineEnding +
     'TyRadioButton:hover  { border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:active { background: var(--accent); color: #FFFFFF; border: 1px solid var(--accent); }' + LineEnding +
     'TyRadioButton:disabled { background: var(--window); color: var(--muted); border-color: lighten(var(--check-border), 3); }' + LineEnding +
@@ -2056,13 +2056,13 @@ begin
     'TyCheckBox:focus    { outline: 2px var(--focus-ring); }' + LineEnding +
     'TyCheckBox:disabled { opacity: 0.5; }' + LineEnding +
     '' + LineEnding +
-    '/* Radio: mirrors the check box (control rounds it into a dot). */' + LineEnding +
+    '/* Radio: mirrors the check box, but round. */' + LineEnding +
     'TyRadioButton {' + LineEnding +
     '  background: var(--check-bg);' + LineEnding +
     '  color: var(--ink);' + LineEnding +
     '  border-color: var(--checkbox-border);' + LineEnding +
     '  border-width: 1px;' + LineEnding +
-    '  border-radius: 2px;' + LineEnding +
+    '  border-radius: var(--radius-pill);' + LineEnding +
     '  padding: 4px;' + LineEnding +
     '}' + LineEnding +
     'TyRadioButton:hover    { border-color: var(--accent); }' + LineEnding +
@@ -2416,8 +2416,8 @@ begin
     'TyCheckBox:active   { background: var(--surface); color: var(--accent); border: 1px solid var(--accent); border-radius: 4; }' + LineEnding +
     'TyCheckBox:disabled { background: var(--disabled-fill); color: var(--ink-disabled); border-color: var(--border); }' + LineEnding +
     '' + LineEnding +
-    '/* Radio: same well, rounded fully by the control; hairline warms to accent, accent dot drawn in color. */' + LineEnding +
-    'TyRadioButton          { background: var(--surface); color: var(--accent); border: 1px solid var(--checkbox-border); }' + LineEnding +
+    '/* Radio: same well, round; hairline warms to accent, accent dot drawn in color. */' + LineEnding +
+    'TyRadioButton          { background: var(--surface); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }' + LineEnding +
     'TyRadioButton:hover    { border-color: lighten(var(--accent), 12); }' + LineEnding +
     'TyRadioButton:disabled { background: var(--disabled-fill); color: var(--ink-disabled); border-color: var(--border); }' + LineEnding +
     '' + LineEnding +
@@ -2919,11 +2919,12 @@ begin
     '  opacity: 0.65;' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
-    '/* ---- Radio (same treatment; the control rounds it into a dot) ----------- */' + LineEnding +
+    '/* ---- Radio (same treatment, but round) ---------------------------------- */' + LineEnding +
     'TyRadioButton {' + LineEnding +
     '  background: var(--surface);' + LineEnding +
     '  color: var(--ink);' + LineEnding +
     '  border: 1px solid var(--checkbox-border);' + LineEnding +
+    '  border-radius: var(--radius-pill);' + LineEnding +
     '  render-style: flat;' + LineEnding +
     '}' + LineEnding +
     'TyRadioButton:hover {' + LineEnding +
@@ -3277,12 +3278,12 @@ begin
     'TyCheckBox:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 2; }' + LineEnding +
     'TyCheckBox:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: 2; }' + LineEnding +
     '' + LineEnding +
-    '/* Radio: same treatment as the check box (the control paints the circle itself). */' + LineEnding +
-    'TyRadioButton           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 2; }' + LineEnding +
-    'TyRadioButton:hover     { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }' + LineEnding +
-    'TyRadioButton:active    { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }' + LineEnding +
-    'TyRadioButton:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 2; }' + LineEnding +
-    'TyRadioButton:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: 2; }' + LineEnding +
+    '/* Radio: same treatment as the check box, but round. */' + LineEnding +
+    'TyRadioButton           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }' + LineEnding +
+    'TyRadioButton:hover     { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }' + LineEnding +
+    'TyRadioButton:active    { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }' + LineEnding +
+    'TyRadioButton:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }' + LineEnding +
+    'TyRadioButton:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: var(--radius-pill); }' + LineEnding +
     '' + LineEnding +
     '/* Progress: a thin groove with a solid Breeze-blue fill. */' + LineEnding +
     'TyProgressBar   { render-style: flat; background: var(--groove); color: var(--ink); border: 1px solid var(--groove-border); border-radius: 3; }' + LineEnding +
@@ -4366,8 +4367,8 @@ begin
     'TyCheckBox:focus    { border-color: var(--accent); outline: 3 alpha(var(--accent), 0.35); outline-offset: 1; }' + LineEnding +
     'TyCheckBox:disabled { background: var(--check-disabled-bg); color: var(--check-disabled-ink); border-color: var(--check-disabled-border); }' + LineEnding +
     '' + LineEnding +
-    '/* Radio: same material as the check box (the control paints the circle). */' + LineEnding +
-    'TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); }' + LineEnding +
+    '/* Radio: same material as the check box, but round. */' + LineEnding +
+    'TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }' + LineEnding +
     'TyRadioButton:hover    { border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:active   { background: var(--check-active-bg); border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:selected { background: var(--accent); color: on(var(--accent)); border-color: darken(var(--accent), 8%); }' + LineEnding +
@@ -6255,11 +6256,11 @@ begin
     'TyCheckBox:active   { background: var(--accent-wash-strong); color: var(--accent); border: 1px solid var(--accent); border-radius: 0; }' + LineEnding +
     'TyCheckBox:disabled { background: var(--surface); color: var(--ink-dim); border: 1px solid var(--disabled-border); border-radius: 0; }' + LineEnding +
     '' + LineEnding +
-    '/* Radio button: mirrors the check box — same stroked well, accent dot. */' + LineEnding +
-    'TyRadioButton          { background: var(--checkbox-well); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 0; }' + LineEnding +
-    'TyRadioButton:hover    { background: var(--checkbox-well); color: var(--accent); border: 1px solid var(--accent); border-radius: 0; }' + LineEnding +
-    'TyRadioButton:active   { background: var(--accent-wash-strong); color: var(--accent); border: 1px solid var(--accent); border-radius: 0; }' + LineEnding +
-    'TyRadioButton:disabled { background: var(--surface); color: var(--ink-dim); border: 1px solid var(--disabled-border); border-radius: 0; }' + LineEnding +
+    '/* Radio button: mirrors the check box — same stroked well, accent dot — but round. */' + LineEnding +
+    'TyRadioButton          { background: var(--checkbox-well); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }' + LineEnding +
+    'TyRadioButton:hover    { background: var(--checkbox-well); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }' + LineEnding +
+    'TyRadioButton:active   { background: var(--accent-wash-strong); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }' + LineEnding +
+    'TyRadioButton:disabled { background: var(--surface); color: var(--ink-dim); border: 1px solid var(--disabled-border); border-radius: var(--radius-pill); }' + LineEnding +
     '' + LineEnding +
     '/* Progress: #E6E6E6 flat track, hairline border, solid accent fill, square. */' + LineEnding +
     'TyProgressBar  { render-style: flat; background: var(--progress-track); border: 1px solid var(--field-border); border-radius: 0; }' + LineEnding +
@@ -6591,8 +6592,8 @@ begin
     'TyCheckBox:focus    { outline: 2px var(--accent); outline-offset: 1px; }' + LineEnding +
     'TyCheckBox:disabled { background: var(--check-disabled-bg); color: var(--check-disabled-ink); border-color: var(--check-disabled-border); }' + LineEnding +
     '' + LineEnding +
-    '/* Radio: same well/outline as the check box (renderer draws the circle). */' + LineEnding +
-    'TyRadioButton          { background: var(--field); color: var(--accent); border-color: var(--checkbox-border); border-width: 1px; border-radius: var(--radius-sm); padding: 4px; }' + LineEnding +
+    '/* Radio: same well/outline as the check box, but round. */' + LineEnding +
+    'TyRadioButton          { background: var(--field); color: var(--accent); border-color: var(--checkbox-border); border-width: 1px; border-radius: var(--radius-pill); padding: 4px; }' + LineEnding +
     'TyRadioButton:hover    { border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:focus    { outline: 2px var(--accent); outline-offset: 1px; }' + LineEnding +

@@ -157,7 +157,7 @@ TyCheckBox:active { background: var(--accent); color: #FFFFFF; border: 1px solid
 TyCheckBox:disabled { background: var(--window); color: var(--muted); border-color: lighten(var(--check-border), 3); }
 
 /* --- radio --------------------------------------------------------------- */
-TyRadioButton        { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); }
+TyRadioButton        { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }
 TyRadioButton:hover  { border-color: var(--accent); }
 TyRadioButton:active { background: var(--accent); color: #FFFFFF; border: 1px solid var(--accent); }
 TyRadioButton:disabled { background: var(--window); color: var(--muted); border-color: lighten(var(--check-border), 3); }

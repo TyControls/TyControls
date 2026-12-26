@@ -39,6 +39,7 @@ undefined variable --font-size-base
 undefined variable --on-surface
 unknown property 'border-bottom'
 undefined variable --focus-ring
+undefined variable --radius-pill
 undefined variable --on-accent
 undefined variable --disabled-opacity
 undefined variable --surface
@@ -79,6 +80,7 @@ undefined variable --focus-ring
 undefined variable --focus-ring
 undefined variable --overlay-hover
 == themes/builtin/aero.tycss
+undefined variable --radius-pill
 undefined variable --pad-container
 undefined variable --muted
 undefined variable --disabled-opacity
@@ -108,6 +110,7 @@ undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --focus-ring
+undefined variable --radius-pill
 undefined variable --pad-card
 undefined variable --on-surface
 undefined variable --disabled-opacity
@@ -138,6 +141,7 @@ undefined variable --overlay-hover
 undefined variable --grid-bg
 undefined variable --on-surface
 undefined variable --focus-ring
+undefined variable --radius-pill
 undefined variable --disabled-opacity
 undefined variable --on-surface
 undefined variable --input-border-width
@@ -174,6 +178,11 @@ undefined variable --overlay-hover
 undefined variable --surface-chrome
 undefined variable --border
 undefined variable --focus-ring
+undefined variable --radius-pill
+undefined variable --radius-pill
+undefined variable --radius-pill
+undefined variable --radius-pill
+undefined variable --radius-pill
 undefined variable --radius-round
 undefined variable --disabled-opacity
 undefined variable --on-surface
@@ -298,6 +307,7 @@ undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --focus-ring
+undefined variable --radius-pill
 undefined variable --on-accent
 undefined variable --disabled-opacity
 undefined variable --on-surface
@@ -466,6 +476,10 @@ undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --on-surface
 undefined variable --focus-ring
+undefined variable --radius-pill
+undefined variable --radius-pill
+undefined variable --radius-pill
+undefined variable --radius-pill
 undefined variable --on-accent
 undefined variable --disabled-opacity
 undefined variable --on-surface

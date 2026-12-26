@@ -190,11 +190,11 @@ TyCheckBox:hover    { background: var(--checkbox-well); color: var(--accent); bo
 TyCheckBox:active   { background: var(--accent-wash-strong); color: var(--accent); border: 1px solid var(--accent); border-radius: 0; }
 TyCheckBox:disabled { background: var(--surface); color: var(--ink-dim); border: 1px solid var(--disabled-border); border-radius: 0; }
 
-/* Radio button: mirrors the check box — same stroked well, accent dot. */
-TyRadioButton          { background: var(--checkbox-well); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 0; }
-TyRadioButton:hover    { background: var(--checkbox-well); color: var(--accent); border: 1px solid var(--accent); border-radius: 0; }
-TyRadioButton:active   { background: var(--accent-wash-strong); color: var(--accent); border: 1px solid var(--accent); border-radius: 0; }
-TyRadioButton:disabled { background: var(--surface); color: var(--ink-dim); border: 1px solid var(--disabled-border); border-radius: 0; }
+/* Radio button: mirrors the check box — same stroked well, accent dot — but round. */
+TyRadioButton          { background: var(--checkbox-well); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }
+TyRadioButton:hover    { background: var(--checkbox-well); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }
+TyRadioButton:active   { background: var(--accent-wash-strong); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }
+TyRadioButton:disabled { background: var(--surface); color: var(--ink-dim); border: 1px solid var(--disabled-border); border-radius: var(--radius-pill); }
 
 /* Progress: #E6E6E6 flat track, hairline border, solid accent fill, square. */
 TyProgressBar  { render-style: flat; background: var(--progress-track); border: 1px solid var(--field-border); border-radius: 0; }

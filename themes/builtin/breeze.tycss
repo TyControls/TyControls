@@ -161,12 +161,12 @@ TyCheckBox:active    { background: var(--check-bg); color: var(--accent); border
 TyCheckBox:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 2; }
 TyCheckBox:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: 2; }
 
-/* Radio: same treatment as the check box (the control paints the circle itself). */
-TyRadioButton           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 2; }
-TyRadioButton:hover     { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }
-TyRadioButton:active    { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: 2; }
-TyRadioButton:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 2; }
-TyRadioButton:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: 2; }
+/* Radio: same treatment as the check box, but round. */
+TyRadioButton           { background: var(--check-bg); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }
+TyRadioButton:hover     { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }
+TyRadioButton:active    { background: var(--check-bg); color: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }
+TyRadioButton:selected  { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: var(--radius-pill); }
+TyRadioButton:disabled  { background: var(--field-disabled); color: var(--ink-disabled); border: 1px solid var(--border-disabled); border-radius: var(--radius-pill); }
 
 /* Progress: a thin groove with a solid Breeze-blue fill. */
 TyProgressBar   { render-style: flat; background: var(--groove); color: var(--ink); border: 1px solid var(--groove-border); border-radius: 3; }

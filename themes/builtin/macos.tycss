@@ -216,8 +216,8 @@ TyCheckBox:selected { background: var(--accent); color: on(var(--accent)); borde
 TyCheckBox:focus    { border-color: var(--accent); outline: 3 alpha(var(--accent), 0.35); outline-offset: 1; }
 TyCheckBox:disabled { background: var(--check-disabled-bg); color: var(--check-disabled-ink); border-color: var(--check-disabled-border); }
 
-/* Radio: same material as the check box (the control paints the circle). */
-TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); }
+/* Radio: same material as the check box, but round. */
+TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }
 TyRadioButton:hover    { border-color: var(--accent); }
 TyRadioButton:active   { background: var(--check-active-bg); border-color: var(--accent); }
 TyRadioButton:selected { background: var(--accent); color: on(var(--accent)); border-color: darken(var(--accent), 8%); }

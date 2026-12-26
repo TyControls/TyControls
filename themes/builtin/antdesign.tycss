@@ -160,8 +160,8 @@ TyCheckBox:hover    { border-color: lighten(var(--accent), 12); }
 TyCheckBox:active   { background: var(--surface); color: var(--accent); border: 1px solid var(--accent); border-radius: 4; }
 TyCheckBox:disabled { background: var(--disabled-fill); color: var(--ink-disabled); border-color: var(--border); }
 
-/* Radio: same well, rounded fully by the control; hairline warms to accent, accent dot drawn in color. */
-TyRadioButton          { background: var(--surface); color: var(--accent); border: 1px solid var(--checkbox-border); }
+/* Radio: same well, round; hairline warms to accent, accent dot drawn in color. */
+TyRadioButton          { background: var(--surface); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }
 TyRadioButton:hover    { border-color: lighten(var(--accent), 12); }
 TyRadioButton:disabled { background: var(--disabled-fill); color: var(--ink-disabled); border-color: var(--border); }
 

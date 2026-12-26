@@ -188,6 +188,18 @@ type
     procedure ADisabledGridsBoxIsFaint;
   end;
 
+  { #749: a radio button is round, also in a skin whose other corners are square. }
+  TRoundRadioTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure EveryThemesRadiusMakesACircle;
+    procedure RoundAsPaintedInEveryTheme;
+  end;
+
 implementation
 
 var
@@ -2469,6 +2481,11 @@ begin
   TTyCheckBoxAccess(AControl).RenderTo(ACanvas, Rect(R.Left + 4, R.Top, R.Right, R.Bottom), APPI);
 end;
 
+procedure PaintRadioInset(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
+begin
+  TTyRadioAccess(AControl).RenderTo(ACanvas, Rect(R.Left + 4, R.Top, R.Right, R.Bottom), APPI);
+end;
+
 procedure PaintChecks(AControl: TControl; ACanvas: TCanvas; const R: TRect; APPI: Integer);
 begin
   TOutlineChecks(AControl).RenderTo(ACanvas, R, APPI);
@@ -2870,7 +2887,129 @@ begin
   end;
 end;
 
+{ ---- #749: radio buttons are round ---- }
+
+procedure TRoundRadioTest.SetUp;
+begin
+  TyRegisterBuiltinThemes;
+  FCtl := TTyStyleController.Create(nil);
+end;
+
+procedure TRoundRadioTest.TearDown;
+begin
+  FreeAndNil(FCtl);
+end;
+
+{ In every state, the theme files that are not built in and the denser pack included: the corner
+  is at least half of the dot, which is what the control caps it at. }
+procedure TRoundRadioTest.EveryThemesRadiusMakesACircle;
+const
+  cStates: array[0..6] of TTyStateSet = ([], [tysHover], [tysFocused], [tysActive],
+    [tysActive, tysHover], [tysSelected], [tysDisabled]);
+  cFiles: array[0..3] of string = ('themes/light.tycss', 'themes/dark.tycss', 'themes/green.tycss',
+    'examples/classic/theming/green.tycss');
+var
+  square, name: string;
+
+  procedure Check(const AWhere: string);
+  var
+    mode: string;
+    i, r, half: Integer;
+  begin
+    for mode in TStringArray.Create('light', 'dark') do
+    begin
+      FCtl.Mode := mode;
+      half := FCtl.Metric('--radio-size', 16) div 2;
+      for i := 0 to High(cStates) do
+      begin
+        r := FCtl.Model.ResolveStyle('TyRadioButton', '', cStates[i]).BorderRadius;
+        if r < half then
+          square := square + Format('%s %s, state %d: %d of %d', [AWhere, mode, i, r, half])
+            + LineEnding;
+      end;
+    end;
+  end;
+
+begin
+  square := '';
+  for name in TyBuiltinThemeNames do
+  begin
+    FCtl.ThemeName := name;
+    Check(name);
+  end;
+  FCtl.Density := tdModern;
+  Check('modern');
+  FCtl.Density := tdClassic;
+  for name in cFiles do
+  begin
+    FCtl.LoadTheme(ExtractFilePath(ParamStr(0)) + SetDirSeparators('../' + name));
+    Check(name);
+  end;
+  AssertEquals('not round', '', square);
+end;
+
+procedure TRoundRadioTest.RoundAsPaintedInEveryTheme;
+const
+  cGround = TTyColor($FFFF00FF);     // no theme draws in it
+  cLooks: array[0..3] of string = ('empty', 'under the pointer', 'checked', 'disabled');
+var
+  rb: TTyRadioAccess;
+  img: TBGRABitmap;
+  box: TRect;
+  ground: TBGRAPixel;
+  name, mode, square: string;
+  look, ppi, size, d: Integer;
+begin
+  square := '';
+  rb := TTyRadioAccess.Create(nil);
+  try
+    rb.Controller := FCtl;
+    for name in TyBuiltinThemeNames do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        FCtl.ThemeName := name;
+        FCtl.Mode := mode;
+        for ppi in TIntegerDynArray.Create(96, 144) do
+        begin
+          rb.Font.PixelsPerInch := ppi;
+          rb.SetBounds(0, 0, 100, MulDiv(30, ppi, 96));
+          size := MulDiv(FCtl.Metric('--radio-size', 16), ppi, 96);
+          for look := 0 to High(cLooks) do
+          begin
+            rb.Enabled := look <> 3;
+            rb.Checked := look = 2;
+            if look = 1 then rb.MouseEnter else rb.MouseLeave;
+            img := PictureOf(rb, @PaintRadioInset, cGround, ppi);
+            try
+              ground := img.GetPixel(0, 0);
+              box := BoxOnRow(img, img.Height div 2, 0, size);
+              AssertTrue(name + ': there is a dot', box.Left < size);
+              { where a square has its corner, and one with its corners a little rounded too }
+              d := size div 12;
+              if (img.GetPixel(box.Left + d, box.Top + d) <> ground)
+                or (img.GetPixel(box.Right - 1 - d, box.Top + d) <> ground)
+                or (img.GetPixel(box.Left + d, box.Bottom - 1 - d) <> ground)
+                or (img.GetPixel(box.Right - 1 - d, box.Bottom - 1 - d) <> ground) then
+                square := square + Format('%s %s at %d ppi, %s', [name, mode, ppi, cLooks[look]])
+                  + LineEnding;
+              { and it does reach the middle of its sides }
+              AssertTrue(name + ': as high as it is wide',
+                (img.GetPixel(box.Left + size div 2, box.Top) <> ground)
+                and (img.GetPixel(box.Left + size div 2, box.Bottom - 1) <> ground));
+            finally
+              img.Free;
+            end;
+          end;
+        end;
+      end;
+  finally
+    rb.Free;
+  end;
+  AssertEquals('not round', '', square);
+end;
+
 initialization
+  RegisterTest(TRoundRadioTest);
   RegisterTest(TCheckBoxOutlineTest);
   RegisterTest(TActionCheck172Test);
   RegisterTest(TCheckBoxTest);

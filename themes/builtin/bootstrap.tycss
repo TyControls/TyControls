@@ -342,11 +342,12 @@ TyCheckBox:disabled {
   opacity: 0.65;
 }
 
-/* ---- Radio (same treatment; the control rounds it into a dot) ----------- */
+/* ---- Radio (same treatment, but round) ---------------------------------- */
 TyRadioButton {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--checkbox-border);
+  border-radius: var(--radius-pill);
   render-style: flat;
 }
 TyRadioButton:hover {

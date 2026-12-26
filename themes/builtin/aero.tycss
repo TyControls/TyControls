@@ -419,13 +419,13 @@ TyCheckBox:active   { background: var(--accent); color: on(var(--accent)); borde
 TyCheckBox:focus    { outline: 2px var(--focus-ring); }
 TyCheckBox:disabled { opacity: 0.5; }
 
-/* Radio: mirrors the check box (control rounds it into a dot). */
+/* Radio: mirrors the check box, but round. */
 TyRadioButton {
   background: var(--check-bg);
   color: var(--ink);
   border-color: var(--checkbox-border);
   border-width: 1px;
-  border-radius: 2px;
+  border-radius: var(--radius-pill);
   padding: 4px;
 }
 TyRadioButton:hover    { border-color: var(--accent); }
