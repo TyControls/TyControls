@@ -1074,12 +1074,28 @@ type
     { #99. The main column's leading inset, logical px (--treeview-margin, per control):
       the slots take it, and so do the tree lines, the one x not drawn from the slots. }
     function  MainColumnMargin: Integer;
+    { #747. Where the one cell of a tree without columns has its content, from ACell, the part
+      of its row in view: the edge the reading starts at is moved out by what the view is
+      scrolled -- the left one, from right to left the right one. }
+    function  ContentCell(const ACell: TRect): TRect;
+    { The cell the caption and the chrome are laid out in, from GetCellRect's: with columns
+      that one. Without, from right to left, its ContentCell; from left to right it is the row
+      in view, scrolled or not, as it has always been for those who ask here. }
+    function  CellLaidOut(const ACell: TRect): TRect;
+    { #747. From right to left a caption is laid against its chrome, on the right. In a view
+      that is scrolled there its rectangle, ARect, is given room on the left for all of AText,
+      so that the text keeps its place in the content and the view shows the part it is at.
+      Cut to the room there is, a left-to-right text would show its start at every offset.
+      Nothing changes in a view that is not scrolled: the start, and '...'. }
+    procedure RoomForScrolledCaption(P: TTyPainter; var ARect: TRect; const AText,
+                AFontName: string; AFontSize, AWeight: Integer);
     { The main column's cell left, expressed in GetNodeAtPoint's CONTENT space
       (x 0 = logical x 0, i.e. CR.Left + FOffsetX). That is Scale(MainColumn.Left)
-      in multi-column mode and 0 in the 0-column tree, whose single cell is anchored
-      at contentLeft by the paint. Derived from InternalCellRect -- the cell rect the
-      PAINT fills -- so neither the geometry nor the "which column is the main one"
-      policy (range check, coVisible, NoColumn -> MainColumn) exists twice.
+      in multi-column mode and 0 in the 0-column tree, whose single cell the paint
+      anchors there (from right to left it anchors the other edge: ContentCell).
+      Derived from InternalCellRect -- the cell rect the PAINT fills -- so neither the
+      geometry nor the "which column is the main one" policy (range check, coVisible,
+      NoColumn -> MainColumn) exists twice.
 
       BOTH edges, because the slot walk needs the cell it is reflected in and not just
       the point it starts from. }
@@ -3438,7 +3454,7 @@ begin
   else
   begin
     AColumn := NoColumn;
-    cell := Rect(CR.Left + FOffsetX, 0, CR.Right, 0);   { from the content's origin, as painted }
+    cell := ContentCell(Rect(CR.Left, 0, CR.Right, 0));   { from the content's origin, as painted }
   end;
 
   InitNode(ANode);   { as the paint does, before a virtual tree's text is asked for }
@@ -7067,11 +7083,34 @@ begin
   end;
 end;
 
+function TTyCustomTreeView.ContentCell(const ACell: TRect): TRect;
+begin
+  Result := ACell;
+  if RtlLayout then Dec(Result.Right, FOffsetX) else Inc(Result.Left, FOffsetX);
+end;
+
+function TTyCustomTreeView.CellLaidOut(const ACell: TRect): TRect;
+begin
+  Result := ACell;
+  if RtlLayout and ((FHeader = nil) or (FHeader.Columns.Count = 0)) then
+    Result := ContentCell(ACell);
+end;
+
+procedure TTyCustomTreeView.RoomForScrolledCaption(P: TTyPainter; var ARect: TRect;
+  const AText, AFontName: string; AFontSize, AWeight: Integer);
+begin
+  if (FOffsetX = 0) or not RtlLayout then Exit;
+  if (FHeader <> nil) and (FHeader.Columns.Count > 0) then Exit;
+  { 2 px more: at twice the size (a Retina window) a text can need one more than twice }
+  ARect.Left := Min(ARect.Left, ARect.Right - P.Scale(2)
+    - P.MeasureText(TySingleLineText(AText), AFontName, AFontSize, AWeight).cx);
+end;
+
 procedure TTyCustomTreeView.MainCellAnchor(const CR: TRect; APPI: Integer;
   out ALeft, ARight: Integer);
-{ 主列单元格的两条边,换算到 GetNodeAtPoint 的内容坐标系(x=0 即 contentLeft)。
+{ 主列单元格的两条边,换算到 GetNodeAtPoint 的内容坐标系(x=0 即 CR.Left + FOffsetX)。
   绘制侧的单元格来自 InternalCellRect,其 Left = (CR.Left + FOffsetX) + Scale(col.Left);
-  这里减掉同一个 contentLeft,得到的就是同一组整数 —— 同一个 MulDiv、同一次反射,
+  这里减掉同一个原点,得到的就是同一组整数 —— 同一个 MulDiv、同一次反射,
   不会有第二次取整。走 InternalCellRect 而不是自己取列,是为了不让"哪一列是主列"
   (越界判断、coVisible、NoColumn→MainColumn)这套策略出现第二份。
 
@@ -7081,15 +7120,16 @@ var
   cell: TRect;
 begin
   ALeft  := 0;
-  { 0-column tree: the single cell IS the main column and the paint anchors it at
-    contentLeft, which is content x 0. Guarded here rather than left to
-    InternalCellRect, whose 0-column branch answers CR.Left (not contentLeft) —
-    the two differ by FOffsetX once such a tree scrolls horizontally. }
   ARight := (CR.Right - CR.Left) - FOffsetX;
-  if (FHeader = nil) or (FHeader.Columns.Count = 0) then Exit;
+  { 0-column tree: the single cell IS the main column and the paint lays it out in
+    ContentCell. Guarded here rather than left to InternalCellRect, whose 0-column
+    branch answers the row in view — the two differ by FOffsetX once such a tree
+    scrolls horizontally. }
+  if (FHeader = nil) or (FHeader.Columns.Count = 0) then
+    cell := ContentCell(CR)
   { False when MainColumn is out of range or hidden — exactly the case in which the
     paint's `colIdx = MainColumn` branch never fires and no chrome is drawn at all. }
-  if not InternalCellRect(CR, 0, 0, NoColumn, APPI, cell) then Exit;
+  else if not InternalCellRect(CR, 0, 0, NoColumn, APPI, cell) then Exit;
   ALeft  := cell.Left  - (CR.Left + FOffsetX);
   ARight := cell.Right - (CR.Left + FOffsetX);
 end;
@@ -7283,7 +7323,8 @@ var
   { #726. Per level, the last node asked about in this paint (SiblingShownBelow), and the
     answer. }
   belowKnown: array of record Node: PTyTreeNode; Shown: Boolean; end;
-  contentLeft: Integer;
+  rowCell: TRect;               { no columns: what a row is laid out in (its left and right) }
+  dashOrigin: Integer;
   gSz, slotBaseX: Integer;
   { ── C (columns) variables ───────────────────────────────────────────────── }
   colSpan: TTyColumnSpan;       // shared column-x source result (see TyColumnSpan)
@@ -7773,10 +7814,11 @@ begin
     if (FHScroll <> nil) and FHScroll.Visible then
       Dec(CR.Bottom, SBThick);
 
-    { Content origin: shifted left by the horizontal scroll offset (FOffsetX <= 0).
-      Row backgrounds, the right-clip and the clip rect stay anchored to the
-      VISIBLE frame (CR); only content x-positions use contentLeft. }
-    contentLeft := CR.Left + FOffsetX;
+    { The content's place: moved out at the left by the horizontal scroll offset
+      (FOffsetX <= 0), from right to left at the right (#747). Row backgrounds, the
+      right-clip and the clip rect stay anchored to the VISIBLE frame (CR); only
+      content x-positions use rowCell. }
+    rowCell := ContentCell(CR);
 
     { ── Column guard: are we in multi-column mode? ─────────────────────────── }
     useColumns := (FHeader <> nil) and (FHeader.Columns.Count > 0);
@@ -8050,14 +8092,23 @@ begin
       header band -- and, clipped only to the frame inset, it painted over the header (#19). }
     nodeClip := Rect(inset, inset, W - inset, H - inset);
     if hasHeader and (nodeClip.Top < CR.Top) then nodeClip.Top := CR.Top;
+    { #747: what goes out at the right ends at the content rect -- right of it may be the
+      vertical bar's strip -- and a caption that is wider than the view ends at its left }
+    if RtlLayout and not useColumns and (FOffsetX < 0) then
+    begin
+      nodeClip.Left := Max(nodeClip.Left, CR.Left);
+      nodeClip.Right := Min(nodeClip.Right, CR.Right);
+    end;
     P.Bitmap.ClipRect := TRect.Intersect(savedClip, P.Dev(nodeClip));
 
     { #101. How the lines and the expanders look: the theme's choice, or this tree's own
       (StyleToken / StyleColor), read once for the paint. }
     linesKind := TyTreeLinesKind(StyleToken('--treeview-lines', 'guides'));
-    { the pen's y origin is set below, once the first row's top is known }
+    { the pattern goes the way the content goes; the pen's y origin is set below, once the
+      first row's top is known }
+    if RtlLayout then dashOrigin := CR.Left - FOffsetX else dashOrigin := CR.Left + FOffsetX;
     pen := TyTreeLinePen(P, TyColorToBGRA(StyleColor('--treeview-lines-color', S.BorderColor)),
-      StyleToken('--treeview-lines-style', 'solid'), contentLeft, 0);
+      StyleToken('--treeview-lines-style', 'solid'), dashOrigin, 0);
     plusMinus := SameText(StyleToken('--treeview-expander', 'chevron'), 'plus-minus');
 
     { ── First on-screen node ─────────────────────────────────────────────── }
@@ -8123,7 +8174,7 @@ begin
         if not useColumns and not rangeKnown and not ownerDrawActive then
         begin
           ResolveRowStyle;
-          slots := NodeCaptionSlots(node, contentLeft, CR.Right, APPI, True);
+          slots := NodeCaptionSlots(node, rowCell.Left, rowCell.Right, APPI, True);
           txt := '';
           DoGetText(node, txt);
           WidenRangeFor(txt);
@@ -8253,7 +8304,7 @@ begin
           if colIdx = FHeader.MainColumn then
           begin
             { ── Main column: draw ③a chrome (tree-lines + button + image) ── }
-            { mainColBase is the left of the main column cell (like contentLeft in ③a) }
+            { mainColBase is the left of the main column cell (like rowCell.Left in ③a) }
             mainColBase := colCellLeft;
 
             { Tree lines (anchored at mainColBase) }
@@ -8493,10 +8544,11 @@ begin
         InternalCellRect(CR, rowTop, rowH, -1, APPI, cellRect);
 
         { The 0-column tree's single cell IS the main column, so the same walk runs
-          with the content origin as its anchor. Its far edge is the VISIBLE frame
-          (CR.Right), which is what the caption has always been clipped to and therefore
-          what the mirrored walk must reflect in. }
-        slots := NodeCaptionSlots(node, contentLeft, CR.Right, APPI, True);
+          with the content origin as its anchor. Its far edge is the VISIBLE frame's
+          (CR.Right, mirrored CR.Left), which is what the caption has always been
+          clipped to. #747: mirrored, the walk is reflected in that same cell, so the
+          chrome and the caption go out at the right together. }
+        slots := NodeCaptionSlots(node, rowCell.Left, rowCell.Right, APPI, True);
 
         { ③d D1: 0-column owner-draw — Column = -1 (the whole row cell). Same
           collection as the multi-column paths; default caption/image skipped
@@ -8523,11 +8575,11 @@ begin
         end;
 
         { ── Tree lines ───────────────────────────────────────────────────────── }
-        PaintTreeLines(contentLeft, CR.Right);
+        PaintTreeLines(rowCell.Left, rowCell.Right);
 
         { ── Expand button ────────────────────────────────────────────────── }
         if HasExpander(node) and plusMinus then
-          PaintExpanderBox(contentLeft, CR.Right, ChromeStyle.TextColor)
+          PaintExpanderBox(rowCell.Left, rowCell.Right, ChromeStyle.TextColor)
         else if HasExpander(node) then
         begin
           { The button occupies the slot just before indentPx. Use a CENTRED
@@ -8708,6 +8760,7 @@ begin
           ptWeight := NodeStyle.FontWeight;
           ptColor := NodeStyle.TextColor;
           AskPaintText(ACanvas, node, -1, ptName, ptSize, ptWeight, ptColor);
+          RoomForScrolledCaption(P, textRect, txt, ptName, ptSize, ptWeight);
           if (textRect.Left < textRect.Right) and (txt <> '') then
             P.DrawText(textRect, txt, ptName, ptSize, ptWeight, ptColor,
               taLeftJustify, tlCenter, True);
@@ -8743,17 +8796,25 @@ begin
         else
           accentPx := TyColorToBGRA(S.BorderColor);
         { Text-left of the target's main cell → the line starts at the caption
-          indent so it reads as "between these siblings at this level". }
+          indent so it reads as "between these siblings at this level". #747: from
+          right to left that is the caption's right edge, and it goes to the left. }
         textRect := CellTextRect(FDropTarget, mainColBase, rowRect);
+        if RtlLayout then
+        begin
+          textRect.Left := CR.Left;
+          textRect.Right := Min(textRect.Right, CR.Right);
+        end
+        else
+          textRect.Right := CR.Right;
         case FDropMode of
           { dmAbove / dmBelow: a Scale(2)-thick accent line at the target row's
-            top / bottom, from the caption indent to the content right edge. }
+            top / bottom, from the caption indent to the content's far edge. }
           dmAbove:
             P.Bitmap.FillRect(P.Dev(Rect(textRect.Left, rowRect.Top,
-                              CR.Right,      rowRect.Top + P.Scale(2))), accentPx);
+                              textRect.Right, rowRect.Top + P.Scale(2))), accentPx);
           dmBelow:
             P.Bitmap.FillRect(P.Dev(Rect(textRect.Left, rowRect.Bottom - P.Scale(2),
-                              CR.Right,      rowRect.Bottom)),           accentPx);
+                              textRect.Right, rowRect.Bottom)),           accentPx);
           { dmOn: an accent outline around the whole target row (distinct shape
             from the line, so "make child" reads differently from "reorder"). The
             HORIZONTAL extent spans the full content width (CR.Left..CR.Right, like
@@ -8913,7 +8974,7 @@ var
   isMain, ghosted: Boolean;
   st, ground: TTyStyleSet;
   slots: TTyTreeCaptionSlots;
-  textRect: TRect;
+  textRect, cell: TRect;
   txt, fName: string;
   fSize, fWeight: Integer;
   fColor: TTyColor;
@@ -8948,6 +9009,7 @@ begin
     try
       P.BeginPaint(ACanvas, ACellRect, PPI, RtlLayout);
       OffsetRect(textRect, -ACellRect.Left, -ACellRect.Top);
+      RoomForScrolledCaption(P, textRect, txt, fName, fSize, fWeight);
       P.DrawText(textRect, txt, fName, fSize, fWeight, fColor, aln, tlCenter, True);
       P.EndPaint;
     finally
@@ -8957,7 +9019,8 @@ begin
   { the node image, after the text's layer has landed (TyDrawImage is a post-EndPaint call) }
   if isMain and (FImages <> nil) and (TyImageCount(FImages) > 0) then
   begin
-    slots := NodeCaptionSlots(Node, ACellRect.Left, ACellRect.Right, PPI, True);
+    cell := CellLaidOut(ACellRect);
+    slots := NodeCaptionSlots(Node, cell.Left, cell.Right, PPI, True);
     imgIdx := -1;
     ghosted := False;
     DoGetImageIndex(Node, ikNormal, Column, ghosted, imgIdx);
@@ -10531,6 +10594,7 @@ var
   PPI, effCol: Integer;
   isMain: Boolean;
   slots: TTyTreeCaptionSlots;
+  cell: TRect;
 begin
   Result := ACellRect;
   PPI := Font.PixelsPerInch;
@@ -10550,7 +10614,8 @@ begin
   { The cell band's own left IS the anchor here — this is the one consumer that is
     handed the cell rect directly, so it can never be looking at a different cell
     from the one it was asked about. }
-  slots := NodeCaptionSlots(Node, ACellRect.Left, ACellRect.Right, PPI, isMain);
+  cell := CellLaidOut(ACellRect);
+  slots := NodeCaptionSlots(Node, cell.Left, cell.Right, PPI, isMain);
   Result.Left  := slots.CaptionX + slots.TextPad;
   { The walk's own far edge, not the cell's: mirrored they are different numbers, and
     using the cell's would open the editor across the chrome it must sit beside. }
@@ -10564,11 +10629,13 @@ end;
   (indent + checkbox + image slots in the main column, the flat text pad
   elsewhere) so the edit text lands ON the caption, not over the chevron/icon.
   Vertically the editor fills the cell band (CellTextRect leaves top/bottom
-  untouched) so it lines up with the row. }
+  untouched) so it lines up with the row. #747: a caption that has gone out of a
+  mirrored view at the right is edited in the part of its row that is in view. }
 function TTyCustomTreeView.EditorBoundsFromCell(Node: PTyTreeNode; Column: Integer;
   const r: TRect): TRect;
 begin
   Result := CellTextRect(Node, Column, r);
+  Result.Right := Min(Result.Right, r.Right);
 end;
 
 { CurrentCellText — the cell's display text, read via the EXACT painter path
@@ -11203,6 +11270,7 @@ begin
   col := NoColumn;
   if (FHeader <> nil) and (FHeader.Columns.Count > 0) then col := FHeader.MainColumn;
   if not GetCellRect(Node, col, cell) then Exit;
+  cell := CellLaidOut(cell);
 
   { The expander slot comes from the shared walk (the same one RenderTo's btnRect
     block reads), anchored on the cell this node's main column actually occupies;
