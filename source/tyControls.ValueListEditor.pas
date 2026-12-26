@@ -154,6 +154,10 @@ type
     FDraggingSplit: Boolean;
     FSplitCursor: TTyCursorLoan;      // crHSplit over the key/value divider (#154)
     FImages: TCustomImageList;
+    { #744: the state set the row loop resolved for the row it is painting (ItemStatesFor hands it
+      over just before PaintItemContent). }
+    FPaintRow: Integer;
+    FPaintRowStates: TTyStateSet;
     FOnValueChanged: TTyValueEditEvent;
     FOnKeyChanged: TTyValueEditEvent;      // a keyEdit rename committed
     FOnKeyRejected: TTyKeyRejectedEvent;   // a keyUnique collision refused a rename
@@ -280,6 +284,8 @@ type
     function RtlRowLayout: Boolean; override;
     function GetStyleTypeKey: string; override;
     function GetItemStyleTypeKey: string; override;
+    { Unchanged states; it only notes them for PaintItemContent (see FPaintRowStates). }
+    function ItemStatesFor(AIndex: Integer; ABaseStates: TTyStateSet): TTyStateSet; override;
     procedure PaintItemContent(P: TTyPainter; const ARowRect: TRect; AIndex: Integer;
       const AStyle: TTyStyleSet); override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
@@ -2045,6 +2051,14 @@ begin
   Result := 'TyValueListEditorRow';
 end;
 
+function TTyValueListEditor.ItemStatesFor(AIndex: Integer;
+  ABaseStates: TTyStateSet): TTyStateSet;
+begin
+  Result := inherited ItemStatesFor(AIndex, ABaseStates);
+  FPaintRow := AIndex;
+  FPaintRowStates := Result;
+end;
+
 procedure TTyValueListEditor.PaintItemContent(P: TTyPainter; const ARowRect: TRect;
   AIndex: Integer; const AStyle: TTyStyleSet);
 var
@@ -2055,6 +2069,7 @@ var
     case-insensitive), and the compiler reports it as a duplicate identifier. }
   expSty, keySty, divSty, valSty: TTyStyleSet;
   divider, keyCol, valCol, valDef, triCol: TTyColor;
+  states: TTyStateSet;
 begin
   if (AIndex < 0) or (AIndex > High(FFlatRow)) then Exit;
   r := FFlatRow[AIndex];
@@ -2065,11 +2080,15 @@ begin
     the key column, the column divider and the value column. Every one falls back to what it
     took from the ROW style before, so a theme that defines none of them paints exactly as it
     did -- these are hooks, not a repaint. Colour only: the geometry (indent, divider width,
-    swatch size) stays where the layout constants put it. }
-  expSty := ActiveController.Model.ResolveStyle('TyValueListEditorExpander', '', []);
-  keySty := PartStyle('TyValueListEditorKey', '', []);   // the editor's font (#113)
-  divSty := ActiveController.Model.ResolveStyle('TyValueListEditorDivider', '', []);
-  valSty := PartStyle('TyValueListEditorValue', '', []);
+    swatch size) stays where the layout constants put it.
+    #744: all four in the row's state. A colour that suits a row at rest may be unreadable on
+    the selection. }
+  states := [];
+  if AIndex = FPaintRow then states := FPaintRowStates;
+  expSty := ActiveController.Model.ResolveStyle('TyValueListEditorExpander', '', states);
+  keySty := PartStyle('TyValueListEditorKey', '', states);   // the editor's font (#113)
+  divSty := ActiveController.Model.ResolveStyle('TyValueListEditorDivider', '', states);
+  valSty := PartStyle('TyValueListEditorValue', '', states);
   if tpTextColor in expSty.Present then triCol := expSty.TextColor else triCol := AStyle.TextColor;
   if tpTextColor in keySty.Present then keyCol := keySty.TextColor else keyCol := AStyle.TextColor;
   if tpTextColor in valSty.Present then valDef := valSty.TextColor else valDef := AStyle.TextColor;

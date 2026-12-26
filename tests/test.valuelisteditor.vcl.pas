@@ -7,13 +7,16 @@ unit test.valuelisteditor.vcl;
     TValueListMovedRowFocusTest        the same with the focus: the click takes it, and that
                                        ends the edit.
 
-  Both show a window, off any screen. }
+  Both show a window, off any screen.
+
+    TValueListPartStateTest      #744  the triangle, the divider and the two columns in the
+                                       colours the theme has for the state of the row }
 {$mode objfpc}{$H+}
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Forms, fpcunit, testregistry,
-  tyControls.PlatformWS, tyControls.ValueListEditor;
+  Classes, SysUtils, Types, Graphics, Controls, Forms, fpcunit, testregistry,
+  tyControls.Controller, tyControls.PlatformWS, tyControls.ValueListEditor;
 
 type
   TVclVle = class(TTyValueListEditor)
@@ -21,6 +24,8 @@ type
     procedure PressAt(const APoint: TPoint; AShift: TShiftState);
     procedure Finish(ACommit: Boolean);
     function DotsAt(AFlat: Integer): TPoint;
+    procedure Hover(X, Y: Integer);
+    procedure DrawTo(ACanvas: TCanvas);
   end;
 
   TValueListMovedRowTest = class(TTestCase)
@@ -72,6 +77,24 @@ type
     function TakesFocus: Boolean; override;
   end;
 
+  TValueListPartStateTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FVle: TVclVle;
+    { how many pixels of the row are drawn in each of AColors }
+    function CountOf(AFlat: Integer; const AColors: array of TColor): TIntegerDynArray;
+    { in all of them, colour AState of each part and none of its others }
+    procedure Check(const AMsg: string; AFlat, AState: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestEveryPartInTheRowsState;
+    procedure TestAPlainRuleIsForEveryState;
+    procedure TestWithoutARuleTheRowsOwnColour;
+    procedure TestTheColoursOfTheApplicationStay;
+  end;
+
 implementation
 
 { ---- TVclVle ---- }
@@ -90,6 +113,16 @@ end;
 function TVclVle.DotsAt(AFlat: Integer): TPoint;
 begin
   Result := DialogButtonRect(AFlat).CenterPoint;
+end;
+
+procedure TVclVle.Hover(X, Y: Integer);
+begin
+  MouseMove([], X, Y);
+end;
+
+procedure TVclVle.DrawTo(ACanvas: TCanvas);
+begin
+  RenderTo(ACanvas, ClientRect, Font.PixelsPerInch);
 end;
 
 { ---- TValueListMovedRowTest ---- }
@@ -566,7 +599,147 @@ begin
   AssertEquals('a name', 'Font', Picked);
 end;
 
+{ ---- TValueListPartStateTest ---- }
+
+const
+  { The triangle in its colour, not a paler one; big and heavy text, whose strokes are wide enough
+    to hold pixels of the ink itself. }
+  CListCss =
+    ':root { --glyph-chevron-alpha: 255; }' +
+    'TyValueListEditor { background: #FFFFFF; color: #000000; padding: 2px; border-width: 0; }' +
+    'TyValueListEditorRow { background: none; color: #000000; font-size: 14px; font-weight: 700; }' +
+    'TyValueListEditorRow:hover { background: #F0F0F0; }' +
+    'TyValueListEditorRow:active { background: #303030; color: #FFFF00; }';
+  { per part a colour for a row at rest, under the pointer and selected }
+  CPart: array[0..3] of string = ('Expander', 'Divider', 'Key', 'Value');
+  CRule: array[0..3] of string = ('color', 'background', 'color', 'color');
+  CState: array[0..2] of string = ('', ':hover', ':active');
+  CColour: array[0..3, 0..2] of TColor = (
+    (TColor($0000FF), TColor($00FF00), TColor($FF00FF)),
+    (TColor($800000), TColor($008000), TColor($800080)),
+    (TColor($FF0000), TColor($FFFF00), TColor($0080FF)),
+    (TColor($004080), TColor($804000), TColor($80FF80)));
+
+function Css(AColour: TColor): string;
+begin
+  Result := '#' + IntToHex(Red(AColour), 2) + IntToHex(Green(AColour), 2) + IntToHex(Blue(AColour), 2);
+end;
+
+function PartRules(ALast: Integer): string;
+var
+  p, s: Integer;
+begin
+  Result := '';
+  for p := 0 to High(CPart) do
+    for s := 0 to ALast do
+      Result := Result + 'TyValueListEditor' + CPart[p] + CState[s] + ' { ' + CRule[p] + ': '
+        + Css(CColour[p, s]) + '; } ';
+end;
+
+procedure TValueListPartStateTest.SetUp;
+var
+  i: Integer;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.LoadThemeCss(CListCss);
+  FVle := TVclVle.Create(nil);
+  FVle.Controller := FCtl;
+  { a scale at which the triangle's thin lines hold pixels of its colour }
+  FVle.Font.PixelsPerInch := 384;
+  FVle.SetBounds(0, 0, 1200, 700);
+  for i := 0 to 2 do FVle.AddRow('MM', 'WW').AddChild('', '');
+  FVle.UpdateRows;
+  for i := 0 to 2 do FVle.SetExpanded(FVle.Row(i), False);
+  FVle.ItemIndex := 1;
+  FVle.Hover(60, FVle.ItemRect(2).Top + 10);
+end;
+
+procedure TValueListPartStateTest.TearDown;
+begin
+  FreeAndNil(FVle);
+  FreeAndNil(FCtl);
+end;
+
+function TValueListPartStateTest.CountOf(AFlat: Integer;
+  const AColors: array of TColor): TIntegerDynArray;
+var
+  bmp: TBitmap;
+  r: TRect;
+  x, y, i: Integer;
+  c: TColor;
+begin
+  Result := nil;
+  SetLength(Result, Length(AColors));
+  r := FVle.ItemRect(AFlat);
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(FVle.Width, FVle.Height);
+    FVle.DrawTo(bmp.Canvas);
+    for y := r.Top to r.Bottom - 1 do
+      for x := r.Left to r.Right - 1 do
+      begin
+        c := bmp.Canvas.Pixels[x, y];
+        for i := 0 to High(AColors) do
+          if c = AColors[i] then Inc(Result[i]);
+      end;
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TValueListPartStateTest.Check(const AMsg: string; AFlat, AState: Integer);
+var
+  all: array[0..11] of TColor;
+  n: TIntegerDynArray;
+  p, s: Integer;
+begin
+  for p := 0 to 3 do
+    for s := 0 to 2 do all[p * 3 + s] := CColour[p, s];
+  n := CountOf(AFlat, all);
+  for p := 0 to 3 do
+    for s := 0 to 2 do
+      AssertEquals(Format('%s: %s in the colour of "%s" (%d pixels)',
+        [AMsg, CPart[p], CState[s], n[p * 3 + s]]), s = AState, n[p * 3 + s] > 3);
+end;
+
+{ Breaks when a part is drawn by its plain rule whatever the row is: a colour that suits a row at
+  rest stood on the selection too, where it may not be readable. }
+procedure TValueListPartStateTest.TestEveryPartInTheRowsState;
+begin
+  FCtl.LoadThemeCss(CListCss + PartRules(2));
+  Check('at rest', 0, 0);
+  Check('under the pointer', 2, 1);
+  Check('selected', 1, 2);
+end;
+
+procedure TValueListPartStateTest.TestAPlainRuleIsForEveryState;
+var
+  i: Integer;
+begin
+  FCtl.LoadThemeCss(CListCss + PartRules(0));
+  for i := 0 to 2 do Check(Format('row %d', [i]), i, 0);
+end;
+
+procedure TValueListPartStateTest.TestWithoutARuleTheRowsOwnColour;
+begin
+  AssertTrue('selected: the selected text''s', CountOf(1, [TColor($0000FFFF)])[0] > 20);
+  AssertTrue('at rest: the text''s', CountOf(0, [clBlack])[0] > 20);
+end;
+
+{ A value's own colour and the list's font win over the theme's, in the selected row too: as before
+  (4.0 lets go of them there). }
+procedure TValueListPartStateTest.TestTheColoursOfTheApplicationStay;
+begin
+  FCtl.LoadThemeCss(CListCss + PartRules(2));
+  FVle.Row(1).TextColor := TColor($00123456);
+  FVle.Font.Color := TColor($00654321);
+  AssertTrue('the value''s own', CountOf(1, [TColor($00123456)])[0] > 3);
+  AssertTrue('the list''s font, for the names', CountOf(1, [TColor($00654321)])[0] > 3);
+end;
+
 initialization
   RegisterTest(TValueListMovedRowTest);
   RegisterTest(TValueListMovedRowFocusTest);
+  RegisterTest(TValueListPartStateTest);
 end.
