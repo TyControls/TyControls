@@ -94,6 +94,7 @@ type
     procedure TestPageKeysMoveByTheWindow;
     procedure TestCtrlHomeAndEndAreFirstAndLast;
     procedure TestHomeAndEndMoveBetweenColumns;
+    procedure TestTheRecordsShownStayThroughAScaling;
     procedure TestEnterMovesToTheNextRecord;
     { the wheel }
     procedure TestWheelMovesOneRecordPerNotch;
@@ -120,7 +121,7 @@ procedure WheelTick(ATarget: TControl; ADelta: Integer);
 implementation
 
 uses
-  tyControls.ComboBox, tyControls.MaskEdit, test.db.edits;
+  tyControls.Columns, tyControls.ComboBox, tyControls.MaskEdit, test.db.edits;
 
 function TNonSeqDataSet.IsSequenced: Boolean;
 begin
@@ -429,6 +430,56 @@ begin
   AssertEquals('Ctrl+Home: the first record', 1, ID);
   AssertEquals('on the first row', 0, FGrid.Row);
   AssertEquals('the first window', FixRowName(1), FGrid.Cell(ColOf('Name'), 0));
+end;
+
+{ #756. The grid moves by records: a scaling leaves the window of them where it is, wherever the
+  current record stands in it, and the first column with it. Breaks when the buffer follows the
+  sizes a scaling passes through: made smaller it is pulled to the current record, and larger at
+  the end of the table back from it. }
+procedure TDBGridNavTest.TestTheRecordsShownStayThroughAScaling;
+const
+  SCALES: array[0..4] of Integer = (96, 144, 192, 144, 96);
+var
+  own, start, s, i, rec, rows, col: Integer;
+  first, msg: string;
+begin
+  for own := 0 to 1 do
+    for start := 0 to 3 do
+    begin
+      TearDown;
+      SetUp;
+      FForm.Font.PixelsPerInch := 96;
+      { rows of 20 and a body of 200: ten records at every scale }
+      FGrid.DefaultRowHeight := 20;
+      FGrid.DataSource := FRows.Src;
+      for i := 0 to FGrid.Header.Columns.Count - 1 do
+        TTyColumn(FGrid.Header.Columns.Items[i]).Width := 160;
+      if own = 1 then FGrid.Font.Size := 11;
+      case start of
+        0: FRows.DS.RecNo := 1;
+        1: FRows.DS.RecNo := 25;
+        2: FRows.DS.Last;
+        3: begin FRows.DS.Last; FRows.DS.MoveBy(-5); end;
+      end;
+      FGrid.LeftCol := 1;
+      rec := ID;
+      rows := FGrid.RowCount;
+      first := FGrid.Cell(ColOf('Name'), 0);
+      col := FGrid.LeftCol;
+      AssertEquals('setup: scrolled across', 1, col);
+      for s := 1 to High(SCALES) do
+      begin
+        FForm.AutoAdjustLayout(lapAutoAdjustForDPI, SCALES[s - 1], SCALES[s], FForm.Width,
+          MulDiv(FForm.Width, SCALES[s], SCALES[s - 1]));
+        msg := Format('own font %d, start %d, step %d', [own, start, s]);
+        AssertEquals(msg + ': precondition: scaled', SCALES[s], FGrid.Font.PixelsPerInch);
+        AssertEquals(msg + ': the current record', rec, ID);
+        AssertEquals(msg + ': as many rows', rows, FGrid.RowCount);
+        AssertEquals(msg + ': the first record shown', first, FGrid.Cell(ColOf('Name'), 0));
+        AssertEquals(msg + ': the first column', col, FGrid.LeftCol);
+        AssertRowShowsTheRecord(msg);
+      end;
+    end;
 end;
 
 procedure TDBGridNavTest.TestHomeAndEndMoveBetweenColumns;

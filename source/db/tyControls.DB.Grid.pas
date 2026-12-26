@@ -1861,8 +1861,10 @@ begin
     FMeasuringBars := False;
   end;
   { The body's height is settled here (a resize, a row height, the header): the buffer
-    follows it. }
-  UpdateBufferCount;
+    follows it. #756: not when only the scale changed. The size that goes with it may be still to
+    come, and a buffer that shrinks and grows again holds other records; the resize sets it, or
+    the next paint. }
+  if Rescaling then UpdateRecordBar else UpdateBufferCount;
 end;
 
 procedure TTyCustomDBGrid.Paint;

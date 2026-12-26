@@ -226,6 +226,73 @@ type
     procedure TestTheHostIsNotAskedForTheHeightsAgain;
   end;
 
+  { A grid whose first row and column, bars and places can be read. }
+  TScaleGrid = class(TTyStringGrid)
+  public
+    { what of the first row / column is scrolled away, and how large that is, px }
+    procedure RowPart(out APart, AWhole: Integer);
+    procedure ColPart(out APart, AWhole: Integer);
+    procedure ScrollTo(AX, AY: Integer);
+    function  OffsetX: Integer;
+    function  OffsetY: Integer;
+    function  MostX: Integer;
+    function  MostY: Integer;
+    procedure PaintNow;
+    procedure BeginLoad;
+    procedure EndLoad;
+    function  BodyWidth: Integer;
+    function  BodyHeight: Integer;
+    function  FrozenH: Integer;
+  end;
+
+  { A grid that changes its font while it is made: before it has its bars, or its header. }
+  TRestlessGrid = class(TTyStringGrid)
+  protected
+    function ColumnClass: TTyGridColumnClass; override;
+  end;
+
+  TScaleHeights = (shAlike, shStored, shAsked);
+
+  { #756: a scrolled grid shows the same first row and column after a change of the scale. }
+  TGridScrollScaleTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FPanel: TTyPanel;
+    FGrid: TScaleGrid;
+    FMoves: Integer;
+    FAsked: Integer;
+    procedure CountMove(Sender: TObject);
+    procedure HeightOf(Sender: TObject; ARow: Integer; var AHeight: Integer);
+    { a grid of 400 rows and 30 columns of different widths on a panel on a form }
+    procedure Build(AHeights: TScaleHeights; ARtl, AFrozen: Boolean);
+    procedure Drop;
+    procedure ScaleForm(AFrom, ATo: Integer);
+    { the bars agree with the grid }
+    procedure CheckBars(const AMsg: string);
+    { ARow and ACol are the first, and the same part of them is scrolled away as when it was
+      ARowPart of ARowWhole, to a pixel }
+    procedure CheckFirst(const AMsg: string; ARow, ACol, ARowPart, ARowWhole, AColPart,
+      AColWhole, ASlack: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheFirstRowAndColumnStay;
+    procedure TestTheyStayWhenItIsPaintedInBetween;
+    procedure TestThePixelsAtTheEdgesOfARowAndAColumn;
+    procedure TestTheEndStaysTheEndInAGridThatFollowsItsParent;
+    procedure TestAGridThatKeepsItsSizeGetsItsBarsRight;
+    procedure TestScalingALoadingAndAHiddenGrid;
+    procedure TestTopLeftChangedOnlyWhenItDid;
+    procedure TestTheEventWaitsAndTheGridMayGo;
+    procedure TestTheEditorStaysOnItsCell;
+    procedure TestAScrollInBetweenCounts;
+    procedure TestAPaintedClampCounts;
+    procedure TestContentThatChangedInBetweenCounts;
+    procedure TestColumnsThatFillTheGrid;
+    procedure TestAFontChangedWhileTheGridIsMade;
+  end;
+
 implementation
 
 uses
@@ -2204,8 +2271,695 @@ begin
   CheckRect('back on its cell', CellAt(1, 1, 144), ed.BoundsRect);
 end;
 
+{ ---- #756: the scroll position and the scale ---- }
+
+const
+  { there and back, over scales at which a row or a column is no whole number of pixels }
+  CHAIN: array[0..6] of Integer = (96, 144, 120, 168, 192, 120, 96);
+
+procedure TScaleGrid.RowPart(out APart, AWhole: Integer);
+var
+  r: TRect;
+begin
+  r := CellRect(FirstVisibleCol, DisplayToData(TopRow));
+  APart := FrozenHeightPx - r.Top;
+  AWhole := r.Bottom - r.Top;
+end;
+
+procedure TScaleGrid.ColPart(out APart, AWhole: Integer);
+var
+  r: TRect;
+begin
+  r := ToReadingRect(CellRect(LeftCol, DisplayToData(TopRow)));
+  APart := FrozenWidthPx - r.Left;
+  AWhole := r.Right - r.Left;
+end;
+
+procedure TScaleGrid.ScrollTo(AX, AY: Integer);
+begin
+  ScrollX := AX;
+  ScrollY := AY;
+end;
+
+function TScaleGrid.OffsetX: Integer;
+begin Result := ScrollX; end;
+function TScaleGrid.OffsetY: Integer;
+begin Result := ScrollY; end;
+function TScaleGrid.MostX: Integer;
+begin Result := MaxScrollX; end;
+function TScaleGrid.MostY: Integer;
+begin Result := MaxScrollY; end;
+function TScaleGrid.BodyWidth: Integer;
+begin Result := ViewportW - FrozenWidthPx; end;
+function TScaleGrid.BodyHeight: Integer;
+begin Result := ViewportH - FrozenHeightPx; end;
+
+function TScaleGrid.FrozenH: Integer;
+begin Result := FrozenHeightPx; end;
+
+function TRestlessGrid.ColumnClass: TTyGridColumnClass;
+begin
+  Font.PixelsPerInch := 144;
+  Result := inherited ColumnClass;
+end;
+
+procedure TScaleGrid.PaintNow;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(Width, Height);
+    PaintWindow(bmp.Canvas.Handle);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TScaleGrid.BeginLoad;
+begin
+  Loading;
+end;
+
+procedure TScaleGrid.EndLoad;
+begin
+  Loaded;
+end;
+
+procedure TGridScrollScaleTest.SetUp;
+begin
+  FMoves := 0;
+  FAsked := 0;
+end;
+
+procedure TGridScrollScaleTest.TearDown;
+begin
+  Drop;
+end;
+
+procedure TGridScrollScaleTest.Drop;
+begin
+  FreeAndNil(FForm);
+  FGrid := nil;
+  FPanel := nil;
+end;
+
+procedure TGridScrollScaleTest.CountMove(Sender: TObject);
+begin
+  Inc(FMoves);
+end;
+
+procedure TGridScrollScaleTest.HeightOf(Sender: TObject; ARow: Integer; var AHeight: Integer);
+begin
+  if ARow = 17 then Inc(FAsked);     { one of those out of view: a fixed row is asked often }
+  AHeight := 21 + 9 * (ARow mod 4);
+end;
+
+procedure TGridScrollScaleTest.Build(AHeights: TScaleHeights; ARtl, AFrozen: Boolean);
+var
+  i: Integer;
+begin
+  Drop;
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 900, 700);
+  FForm.Font.PixelsPerInch := 96;
+  FPanel := TTyPanel.Create(FForm);
+  FPanel.Parent := FForm;
+  FPanel.SetBounds(10, 10, 800, 600);
+  FGrid := TScaleGrid.Create(FForm);
+  FGrid.Parent := FPanel;
+  FGrid.SetBounds(10, 10, 640, 420);
+  FGrid.DefaultRowHeight := 23;
+  for i := 0 to 29 do
+    TTyColumn(FGrid.Header.Columns.Add).Width := 61 + 17 * (i mod 5);
+  FGrid.RowCount := 400;
+  case AHeights of
+    shStored: for i := 0 to 399 do if i mod 7 = 3 then FGrid.RowHeights[i] := 47;
+    shAsked:  FGrid.OnGetRowHeight := @HeightOf;
+  end;
+  if ARtl then FGrid.BiDiMode := bdRightToLeft;
+  if AFrozen then
+  begin
+    FGrid.FixedCols := 2;
+    FGrid.FixedColsRight := 1;
+    FGrid.FixedRows := 2;
+    FGrid.FixedRowsBottom := 1;
+    FGrid.ShowIndicator := True;
+  end;
+end;
+
+procedure TGridScrollScaleTest.ScaleForm(AFrom, ATo: Integer);
+begin
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, AFrom, ATo, FForm.Width,
+    MulDiv(FForm.Width, ATo, AFrom));
+end;
+
+procedure TGridScrollScaleTest.CheckBars(const AMsg: string);
+begin
+  AssertTrue(AMsg + ': no further than the end', (FGrid.OffsetX <= FGrid.MostX)
+    and (FGrid.OffsetY <= FGrid.MostY));
+  AssertEquals(AMsg + ': a vertical bar', FGrid.MostY > 0, FGrid.VScrollBar.Visible);
+  AssertEquals(AMsg + ': a horizontal bar', FGrid.MostX > 0, FGrid.HScrollBar.Visible);
+  if FGrid.MostY > 0 then
+  begin
+    AssertEquals(AMsg + ': its end', FGrid.MostY, FGrid.VScrollBar.Max);
+    AssertEquals(AMsg + ': its page', FGrid.BodyHeight, FGrid.VScrollBar.PageSize);
+    AssertEquals(AMsg + ': its place', FGrid.OffsetY, FGrid.VScrollBar.Position);
+  end;
+  if FGrid.MostX > 0 then
+  begin
+    AssertEquals(AMsg + ': the horizontal end', FGrid.MostX, FGrid.HScrollBar.Max);
+    AssertEquals(AMsg + ': the horizontal page', FGrid.BodyWidth, FGrid.HScrollBar.PageSize);
+    AssertEquals(AMsg + ': the horizontal place', FGrid.OffsetX, FGrid.HScrollBar.Position);
+  end;
+end;
+
+procedure TGridScrollScaleTest.CheckFirst(const AMsg: string; ARow, ACol, ARowPart, ARowWhole,
+  AColPart, AColWhole, ASlack: Integer);
+var
+  part, whole: Integer;
+begin
+  AssertEquals(AMsg + ': the first row', ARow, FGrid.TopRow);
+  AssertEquals(AMsg + ': the first column', ACol, FGrid.LeftCol);
+  FGrid.RowPart(part, whole);
+  AssertTrue(Format('%s: %d of %d px of the row are gone, %d of %d were', [AMsg, part, whole,
+    ARowPart, ARowWhole]), Abs(part * ARowWhole - ARowPart * whole) <= ASlack * ARowWhole);
+  FGrid.ColPart(part, whole);
+  AssertTrue(Format('%s: %d of %d px of the column are gone, %d of %d were', [AMsg, part, whole,
+    AColPart, AColWhole]), Abs(part * AColWhole - AColPart * whole) <= ASlack * AColWhole);
+end;
+
+{ Breaks when the offsets are left as they are, or multiplied by the scale (a row is a whole
+  number of pixels at every scale, so 200 rows on that is another row), or read by the new
+  scale's rows. Uniform, stored and asked heights; both reading directions; with and without
+  frozen columns and rows; the form's font and one of the grid's own; windows and none. }
+procedure TGridScrollScaleTest.TestTheFirstRowAndColumnStay;
+var
+  h: TScaleHeights;
+  v, s, row, col, rp, rw, cp, cw, x, y: Integer;
+  msg: string;
+begin
+  for h := Low(TScaleHeights) to High(TScaleHeights) do
+    for v := 0 to 15 do
+    begin
+      Build(h, v and 1 <> 0, v and 2 <> 0);
+      if v and 4 <> 0 then FGrid.Font.Size := 11;
+      if v and 8 <> 0 then FGrid.HandleNeeded;
+      FGrid.ScrollTo(1003, 6011);
+      x := FGrid.OffsetX;
+      y := FGrid.OffsetY;
+      AssertTrue('setup: scrolled', (x = 1003) and (y = 6011));
+      row := FGrid.TopRow;
+      col := FGrid.LeftCol;
+      FGrid.RowPart(rp, rw);
+      FGrid.ColPart(cp, cw);
+      FAsked := 0;
+      for s := 1 to High(CHAIN) do
+      begin
+        ScaleForm(CHAIN[s - 1], CHAIN[s]);
+        msg := Format('heights %d, case %d, step %d at %d', [Ord(h), v, s, CHAIN[s]]);
+        AssertEquals(msg + ': precondition: scaled', CHAIN[s], FGrid.Font.PixelsPerInch);
+        CheckFirst(msg, row, col, rp, rw, cp, cw, 1);
+        CheckBars(msg);
+      end;
+      AssertEquals(msg + ': back where it was, down', y, FGrid.OffsetY);
+      AssertEquals(msg + ': and across', x, FGrid.OffsetX);
+      AssertEquals(msg + ': the heights were not asked for again', 0, FAsked);
+    end;
+end;
+
+{ What is on the screen is what stays: from one paint to the next no more than a pixel is lost,
+  and never a row or a column. }
+procedure TGridScrollScaleTest.TestTheyStayWhenItIsPaintedInBetween;
+var
+  h: TScaleHeights;
+  i, s, row, col, rp, rw, cp, cw: Integer;
+  msg: string;
+begin
+  for h := Low(TScaleHeights) to High(TScaleHeights) do
+    for i := 0 to 23 do
+    begin
+      Build(h, Odd(i), False);
+      { every part of a row and of a column, the last pixel too }
+      FGrid.ScrollTo(900 + 3 * i, 5000 + i);
+      FGrid.PaintNow;
+      row := FGrid.TopRow;
+      col := FGrid.LeftCol;
+      for s := 1 to High(CHAIN) do
+      begin
+        FGrid.RowPart(rp, rw);
+        FGrid.ColPart(cp, cw);
+        ScaleForm(CHAIN[s - 1], CHAIN[s]);
+        FGrid.PaintNow;
+        msg := Format('heights %d, offset %d, step %d at %d', [Ord(h), i, s, CHAIN[s]]);
+        CheckFirst(msg, row, col, rp, rw, cp, cw, 1);
+        CheckBars(msg);
+      end;
+    end;
+end;
+
+{ Rounded the wrong way, the last pixel of a row is the first of the next at half the scale; and
+  a column before the first one, rounded up, reaches a pixel into it and would be the first
+  itself -- also when there are hidden columns between the two. }
+procedure TGridScrollScaleTest.TestThePixelsAtTheEdgesOfARowAndAColumn;
+var
+  i, hidden, part, whole: Integer;
+  r: TRect;
+begin
+  Build(shAlike, False, False);
+  ScaleForm(96, 192);
+  for i := 3 to 9 do
+  begin
+    FGrid.TopRow := 100 + i;
+    FGrid.LeftCol := i;
+    r := FGrid.CellRect(i, 100 + i);
+    FGrid.ScrollTo(FGrid.OffsetX + r.Right - r.Left - 1, FGrid.OffsetY + r.Bottom - r.Top - 1);
+    FGrid.PaintNow;
+    FGrid.RowPart(part, whole);
+    AssertTrue('setup: one pixel of the row is left', (FGrid.TopRow = 100 + i)
+      and (part = whole - 1));
+    FGrid.ColPart(part, whole);
+    AssertTrue('setup: and of the column', (FGrid.LeftCol = i) and (part = whole - 1));
+    ScaleForm(192, 96);
+    AssertEquals('the row at half the scale', 100 + i, FGrid.TopRow);
+    AssertEquals('the column at half the scale', i, FGrid.LeftCol);
+    ScaleForm(96, 192);
+  end;
+  for hidden := 0 to 3 do
+  begin
+    Build(shAlike, Odd(hidden), False);
+    for i := 0 to 29 do
+      if (hidden >= 2) and (i mod 3 = 1) then
+        FGrid.Header.Columns.Items[i].Options := FGrid.Header.Columns.Items[i].Options
+          - [coVisible];
+    for i := 1 to 20 do
+      if coVisible in FGrid.Header.Columns.Items[i].Options then
+      begin
+        FGrid.LeftCol := i;
+        FGrid.PaintNow;
+        AssertEquals('setup: the first column', i, FGrid.LeftCol);
+        ScaleForm(96, 144);
+        AssertEquals(Format('case %d: the first column at 144', [hidden]), i, FGrid.LeftCol);
+        ScaleForm(144, 120);
+        AssertEquals(Format('case %d: the first column at 120', [hidden]), i, FGrid.LeftCol);
+        ScaleForm(120, 96);
+        AssertEquals(Format('case %d: and back', [hidden]), i, FGrid.LeftCol);
+      end;
+  end;
+end;
+
+{ While a form is scaled the grid passes through states that are not to be seen: the font at the
+  new scale in the old size, the parent's old font again in the new size, and, held at all four
+  sides, a size its parent will not leave it. In one of them the end of the grid is nearer.
+  Breaks when the position is cut off there. }
+procedure TGridScrollScaleTest.TestTheEndStaysTheEndInAGridThatFollowsItsParent;
+var
+  anchored, up, row, col, i: Integer;
+  small, large: TRect;
+  msg: string;
+
+  { the parent gives the grid its place: without windows LCL does not align }
+  procedure Settle(APPI: Integer);
+  begin
+    if APPI = 96 then FGrid.BoundsRect := small else FGrid.BoundsRect := large;
+  end;
+
+  procedure Check(const AWhen: string);
+  begin
+    AssertEquals(msg + AWhen + ': the first row', row, FGrid.TopRow);
+    AssertEquals(msg + AWhen + ': the first column', col, FGrid.LeftCol);
+    CheckBars(msg + AWhen);
+  end;
+
+begin
+  for anchored := 0 to 1 do
+    for up := 0 to 1 do
+    begin
+      Build(shAlike, False, False);
+      { a row at the end, whole at every scale }
+      FGrid.Height := FGrid.FrozenH + 23 * 15 + FGrid.HScrollBar.Height;
+      small := FGrid.BoundsRect;
+      large := Rect(small.Left * 2, small.Top * 2, small.Right * 2, small.Bottom * 2);
+      if anchored = 1 then
+      begin
+        FPanel.Anchors := [akLeft, akTop, akRight, akBottom];
+        FGrid.Anchors := [akLeft, akTop, akRight, akBottom];
+      end;
+      if up = 0 then
+      begin
+        ScaleForm(96, 192);
+        Settle(192);
+      end;
+      FGrid.ScrollTo(MaxInt div 2, MaxInt div 2);
+      AssertEquals('setup: at the end', FGrid.MostY, FGrid.OffsetY);
+      row := FGrid.TopRow;
+      col := FGrid.LeftCol;
+      msg := Format('anchored %d, up %d', [anchored, up]);
+      FMoves := 0;
+      FGrid.OnTopLeftChanged := @CountMove;
+      for i := 0 to 1 do
+      begin
+        if up = 1 then ScaleForm(96, 192) else ScaleForm(192, 96);
+        if up = 1 then Settle(192) else Settle(96);
+        Check(' there');
+        if up = 1 then ScaleForm(192, 96) else ScaleForm(96, 192);
+        if up = 1 then Settle(96) else Settle(192);
+        Check(' back');
+        FGrid.PaintNow;
+      end;
+      Application.ProcessMessages;
+      AssertEquals(msg + ': and no word of what was in between', 0, FMoves);
+    end;
+end;
+
+{ Nothing resizes the grid here, which is what used to give the bars their range. }
+procedure TGridScrollScaleTest.TestAGridThatKeepsItsSizeGetsItsBarsRight;
+var
+  i, row, col, most: Integer;
+  r: TRect;
+begin
+  Build(shStored, False, True);
+  FGrid.ScrollTo(700, 4000);
+  row := FGrid.TopRow;
+  col := FGrid.LeftCol;
+  r := FGrid.BoundsRect;
+  most := FGrid.MostY;
+  for i := 0 to 1 do
+  begin
+    if i = 0 then FGrid.Font.PixelsPerInch := 144
+    else FGrid.AutoAdjustLayout(lapAutoAdjustWithoutHorizontalScrolling, 144, 192, 100, 100);
+    if i = 1 then FGrid.BoundsRect := r;
+    AssertEquals('the first row', row, FGrid.TopRow);
+    AssertEquals('the first column', col, FGrid.LeftCol);
+    AssertTrue('there is more to scroll', FGrid.VScrollBar.Max > most);
+    most := FGrid.VScrollBar.Max;
+    CheckBars(Format('pass %d', [i]));
+  end;
+  { smaller again: at the end there are fewer rows to the end, and the bars say so }
+  FGrid.ScrollTo(MaxInt div 2, MaxInt div 2);
+  FGrid.Font.PixelsPerInch := 96;
+  AssertEquals('the end is the end', FGrid.MostY, FGrid.OffsetY);
+  CheckBars('at the end');
+  FGrid.Font.PixelsPerInch := 192;
+  CheckBars('and twice as large');
+end;
+
+procedure TGridScrollScaleTest.TestScalingALoadingAndAHiddenGrid;
+var
+  i, row, col: Integer;
+  msg: string;
+begin
+  for i := 0 to 3 do
+  begin
+    Build(shAlike, False, False);
+    msg := Format('case %d', [i]);
+    case i of
+      0: FGrid.BeginLoad;
+      1: FGrid.Visible := False;
+      2: FPanel.Visible := False;
+      3: FGrid.Height := 10;              { folded away: not even the header fits }
+    end;
+    FGrid.ScrollTo(1003, 6011);
+    row := FGrid.TopRow;
+    col := FGrid.LeftCol;
+    if i = 3 then row := 6011 div 23;
+    AssertTrue('setup: scrolled', (row > 200) and (col > 5) and (FGrid.OffsetY = 6011));
+    if i = 0 then
+    begin
+      FGrid.Font.PixelsPerInch := 144;
+      FGrid.EndLoad;
+    end
+    else
+      ScaleForm(96, 144);
+    if i = 3 then FGrid.Height := 600;
+    AssertEquals(msg + ': the first row', row, FGrid.TopRow);
+    AssertEquals(msg + ': the first column', col, FGrid.LeftCol);
+    CheckBars(msg);
+    if i = 0 then FGrid.Font.PixelsPerInch := 96 else ScaleForm(144, 96);
+    AssertEquals(msg + ': back', 6011, FGrid.OffsetY);
+    AssertEquals(msg + ': back across', 1003, FGrid.OffsetX);
+    CheckBars(msg + ', back');
+  end;
+end;
+
+procedure TGridScrollScaleTest.TestTopLeftChangedOnlyWhenItDid;
+var
+  s, row: Integer;
+begin
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(1003, 6011);
+  FGrid.OnTopLeftChanged := @CountMove;
+  for s := 1 to High(CHAIN) do
+  begin
+    ScaleForm(CHAIN[s - 1], CHAIN[s]);
+    Application.ProcessMessages;
+    AssertEquals(Format('step %d', [s]), 0, FMoves);
+  end;
+  { in a grid that keeps its size more rows fit at the end of a smaller scale }
+  FGrid.Font.PixelsPerInch := 192;
+  FGrid.ScrollTo(0, MaxInt div 2);
+  Application.ProcessMessages;
+  FMoves := 0;
+  row := FGrid.TopRow;
+  FGrid.Font.PixelsPerInch := 96;
+  AssertTrue('setup: another first row', FGrid.TopRow < row);
+  Application.ProcessMessages;
+  AssertEquals('it is told', 1, FMoves);
+  Application.ProcessMessages;
+  AssertEquals('once', 1, FMoves);
+end;
+
+{ The event waits for the messages: what the scaling passes through is not told, and a grid may
+  go before that. }
+procedure TGridScrollScaleTest.TestTheEventWaitsAndTheGridMayGo;
+begin
+  Build(shAlike, False, False);
+  FGrid.Font.PixelsPerInch := 192;
+  FGrid.ScrollTo(0, MaxInt div 2);
+  FGrid.OnTopLeftChanged := @CountMove;
+  FGrid.Font.PixelsPerInch := 96;
+  FGrid.Font.PixelsPerInch := 192;
+  Application.ProcessMessages;
+  AssertEquals('there and back: nothing changed', 0, FMoves);
+  FGrid.Font.PixelsPerInch := 96;
+  Drop;
+  Application.ProcessMessages;
+  AssertEquals('gone', 0, FMoves);
+end;
+
+{ The issue's case: a cell near the bottom right in editing. }
+procedure TGridScrollScaleTest.TestTheEditorStaysOnItsCell;
+var
+  col, row, s: Integer;
+  r, box: TRect;
+begin
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(1003, 6011);
+  col := FGrid.LeftCol + 4;
+  row := FGrid.TopRow + 12;
+  AssertTrue('setup: editing', FGrid.BeginEdit(col, row));
+  AssertEquals('setup: no scroll for it', 6011, FGrid.OffsetY);
+  FGrid.Editor.Text := 'typed';
+  for s := 1 to High(CHAIN) do
+  begin
+    ScaleForm(CHAIN[s - 1], CHAIN[s]);
+    r := FGrid.CellVisibleRect(col, row);
+    box := FGrid.InplaceEditor.BoundsRect;
+    AssertTrue(Format('at %d: on its cell', [CHAIN[s]]), EqualRect(r, box));
+    AssertTrue(Format('at %d: in view', [CHAIN[s]]), (box.Left >= 0) and (box.Top >= 0)
+      and (box.Right <= FGrid.ClientWidth) and (box.Bottom <= FGrid.ClientHeight)
+      and (box.Bottom - box.Top >= MulDiv(20, CHAIN[s], 96)));
+    AssertTrue('still editing', FGrid.Editing);
+    AssertEquals('what was typed', 'typed', FGrid.Editor.Text);
+  end;
+end;
+
+{ The place is remembered from one scale to the next only as long as nobody goes elsewhere. }
+procedure TGridScrollScaleTest.TestAScrollInBetweenCounts;
+var
+  row, col: Integer;
+begin
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(1003, 6011);
+  ScaleForm(96, 144);
+  FGrid.TopRow := 50;
+  col := FGrid.LeftCol;
+  ScaleForm(144, 96);
+  AssertEquals('the row gone to', 50, FGrid.TopRow);
+  AssertEquals('the column as it was', col, FGrid.LeftCol);
+  AssertEquals('to the pixel', 1003, FGrid.OffsetX);
+  ScaleForm(96, 144);
+  FGrid.LeftCol := 5;
+  row := FGrid.TopRow;
+  ScaleForm(144, 96);
+  AssertEquals('the column gone to', 5, FGrid.LeftCol);
+  AssertEquals('the row as it was', row, FGrid.TopRow);
+  { gone to where the scaling left it: that is asking for it too }
+  FGrid.Font.PixelsPerInch := 192;
+  FGrid.ScrollTo(MaxInt div 2, MaxInt div 2);
+  FGrid.Font.PixelsPerInch := 96;
+  row := FGrid.TopRow;
+  col := FGrid.LeftCol;
+  FGrid.ScrollTo(FGrid.OffsetX, FGrid.OffsetY);
+  FGrid.Font.PixelsPerInch := 192;
+  AssertEquals('the row asked for', row, FGrid.TopRow);
+  AssertEquals('the column asked for', col, FGrid.LeftCol);
+end;
+
+{ Resized so far that the end cuts the position off, and painted: that is what the user sees. }
+procedure TGridScrollScaleTest.TestAPaintedClampCounts;
+var
+  row, was: Integer;
+begin
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(0, MaxInt div 2);
+  was := FGrid.TopRow;
+  ScaleForm(96, 144);
+  FGrid.Height := 2 * FGrid.Height;
+  row := FGrid.TopRow;
+  AssertTrue('setup: the end is nearer', row < was - 5);
+  FGrid.PaintNow;
+  FGrid.Font.PixelsPerInch := 168;
+  AssertEquals('the row that was on top', row, FGrid.TopRow);
+end;
+
+{ Never painted: rows and columns that went have taken the position with them. }
+procedure TGridScrollScaleTest.TestContentThatChangedInBetweenCounts;
+var
+  i: Integer;
+begin
+  Build(shAlike, False, False);
+  FGrid.ScrollTo(1003, 6011);
+  ScaleForm(96, 144);
+  FGrid.RowCount := 5;
+  FGrid.RowCount := 400;
+  AssertEquals('setup: at the top', 0, FGrid.TopRow);
+  for i := 0 to 29 do FGrid.Header.Columns.Items[i].Width := 5;
+  for i := 0 to 29 do FGrid.Header.Columns.Items[i].Width := 80;
+  AssertEquals('setup: at the start', 0, FGrid.LeftCol);
+  ScaleForm(144, 96);
+  AssertEquals('still at the top', 0, FGrid.OffsetY);
+  AssertEquals('still at the start', 0, FGrid.OffsetX);
+  { a filter that is not taken in yet when the scale changes: there is no such row any more }
+  FGrid.Cells[0, 3] := 'x';
+  FGrid.ScrollTo(0, 6011);
+  FGrid.PaintNow;
+  ScaleForm(96, 144);
+  FGrid.BeginUpdate;
+  try
+    FGrid.SetColumnFilter(0, 'x');
+    FGrid.Font.PixelsPerInch := 192;
+  finally
+    FGrid.EndUpdate;
+  end;
+  AssertEquals('setup: one row', 1, FGrid.DisplayRowCount);
+  AssertEquals('at the top', 0, FGrid.OffsetY);
+  FGrid.SetColumnFilter(0, '');
+  FGrid.Font.PixelsPerInch := 96;
+  { rows and columns that are frozen by now do not scroll }
+  FGrid.ScrollTo(200, 60);
+  FGrid.Font.PixelsPerInch := 144;
+  FGrid.FixedRows := 6;
+  FGrid.FixedCols := 6;
+  AssertTrue('nowhere before the start', (FGrid.OffsetX >= 0) and (FGrid.OffsetY >= 0));
+  FGrid.Font.PixelsPerInch := 96;
+  AssertTrue('nor at the next scale', (FGrid.OffsetX >= 0) and (FGrid.OffsetY >= 0));
+  AssertEquals('the first row that scrolls', 6, FGrid.TopRow);
+  CheckBars('and scaled');
+end;
+
+{ Breaks when the bars are laid out before there are any. LCL 5 tells the control of the font it
+  is born with, too. }
+procedure TGridScrollScaleTest.TestAFontChangedWhileTheGridIsMade;
+var
+  g: TRestlessGrid;
+begin
+  Build(shAlike, False, False);
+  g := TRestlessGrid.Create(FForm);
+  AssertEquals('it has the scale', 144, g.Font.PixelsPerInch);
+  g.Parent := FPanel;
+  g.DefaultRowHeight := 20;
+  g.ColCount := 2;
+  g.RowCount := 10;
+  AssertEquals('and works by it', MulDiv(20, g.Font.PixelsPerInch, 96),
+    g.CellRect(0, 1).Bottom - g.CellRect(0, 1).Top);
+end;
+
+{ Columns the grid fits to itself get other widths in the places the scaling passes through, and
+  the position is not lost over that: columns that fill it, but do not all fit; one that takes
+  the rest; and those that spring with its width, which rounds. At the end, where it is cut off
+  first. }
+procedure TGridScrollScaleTest.TestColumnsThatFillTheGrid;
+var
+  mode, i, col, x, y: Integer;
+  msg, widths: string;
+
+  function AllWidths: string;
+  var
+    k: Integer;
+  begin
+    Result := '';
+    for k := 0 to 29 do
+      Result := Result + IntToStr(FGrid.Header.Columns.Items[k].Width) + ' ';
+  end;
+
+begin
+  for mode := 0 to 2 do
+  begin
+    Build(shAlike, False, False);
+    msg := Format('mode %d', [mode]);
+    case mode of
+      0: begin
+           FGrid.MinColWidth := 24;
+           FGrid.AutoFillColumns := True;
+         end;
+      1: begin
+           FGrid.Header.AutoSizeIndex := 4;
+           FGrid.Header.Options := FGrid.Header.Options + [hoAutoResize];
+         end;
+      2: for i := 0 to 29 do
+           FGrid.Header.Columns.Items[i].Options :=
+             FGrid.Header.Columns.Items[i].Options + [coAutoSpring];
+    end;
+    FGrid.ScrollTo(MaxInt div 2, MaxInt div 2);
+    x := FGrid.OffsetX;
+    y := FGrid.OffsetY;
+    AssertTrue(msg + ': setup: they do not all fit', x > 0);
+    col := FGrid.LeftCol;
+    widths := AllWidths;
+    for i := 0 to 1 do
+    begin
+      ScaleForm(96, 192);
+      AssertEquals(msg + ': the first column', col, FGrid.LeftCol);
+      AssertEquals(msg + ': as wide as before', widths, AllWidths);
+      CheckBars(msg + ', twice');
+      ScaleForm(192, 96);
+      AssertEquals(msg + ': back', x, FGrid.OffsetX);
+      AssertEquals(msg + ': back, down', y, FGrid.OffsetY);
+      AssertEquals(msg + ': as wide as at first', widths, AllWidths);
+      CheckBars(msg + ', back');
+    end;
+  end;
+  { the size is rounded one way and what the columns share the other: one of them gives a pixel }
+  Build(shAlike, False, False);
+  for i := 0 to 29 do
+    FGrid.Header.Columns.Items[i].Options :=
+      FGrid.Header.Columns.Items[i].Options + [coAutoSpring];
+  ScaleForm(96, 192);
+  FGrid.Width := 1281;
+  FGrid.ScrollTo(MaxInt div 2, 0);
+  FGrid.PaintNow;
+  widths := AllWidths;
+  col := FGrid.LeftCol;
+  ScaleForm(192, 96);
+  AssertTrue('setup: another width', widths <> AllWidths);
+  AssertEquals('the first column all the same', col, FGrid.LeftCol);
+end;
+
 initialization
   RegisterTest(TGridHooksTest);
   RegisterTest(TGridHeaderHooksTest);
   RegisterTest(TGridEditorBirthTest);
+  RegisterTest(TGridScrollScaleTest);
 end.
