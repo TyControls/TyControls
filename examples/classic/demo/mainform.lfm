@@ -747,7 +747,6 @@ object DemoMainForm: TDemoMainForm
           Controller = TyController
           Header.Options = [hoVisible, hoColumnResize, hoShowSortGlyphs, hoHeaderClickAutoSort, hoDrag]
           NodeDataSize = 0
-          ShowRoot = False
           Align = alClient
           OnInitNode = TyColTreeInitNode
           OnInitChildren = TyColTreeInitChildren
