@@ -10,6 +10,7 @@ unit test.controllist;
 interface
 
 uses
+  {$IFDEF LCLWin32}Windows,{$ENDIF}
   Classes, SysUtils, Types, Math, Graphics, Controls, ExtCtrls, StdCtrls, LCLType, LCLIntf,
   LMessages, Forms, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.TyLabel,
@@ -369,6 +370,17 @@ type
     procedure TestEveryAnchorSetByTheArithmetic;
     procedure TestAHandlerMayFreeTheButtonUnderThePointer;
     procedure TestWritingWhileARowIsPainted;
+  end;
+
+  { What the list leaves behind when it is freed. }
+  TControlListHandlersTest = class(TTestCase)
+  private
+    FForm: TForm;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAFreedListLeavesNoPictures;
   end;
 
 implementation
@@ -5328,10 +5340,70 @@ begin
   AssertEquals('and what they find', found, FReads);
 end;
 
+{ TControlListHandlersTest }
+
+procedure TControlListHandlersTest.SetUp;
+begin
+  FForm := THostForm.CreateNew(nil);
+end;
+
+procedure TControlListHandlersTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+{ #728. A picture is a TBitmap with its canvas and its pixels: counted here by the memory that
+  stays, and on Windows by the GDI objects as well. }
+procedure TControlListHandlersTest.TestAFreedListLeavesNoPictures;
+const
+  CLists = 20;
+  CRows = 6;
+
+  procedure OneList;
+  var
+    l: TTyControlList;
+  begin
+    l := TTyControlList.Create(nil);
+    try
+      l.Parent := FForm;
+      l.SetBounds(0, 0, 200, 260);
+      l.ItemHeight := 40;
+      l.ItemCount := CRows;
+      PaintOnce(l);
+      AssertEquals('setup: it keeps its rows', CRows, l.KeptRowCount);
+    finally
+      l.Free;
+    end;
+  end;
+
+var
+  i: Integer;
+  used: Int64;
+  {$IFDEF LCLWin32}
+  gdi: Integer;
+  {$ENDIF}
+begin
+  for i := 1 to 3 do OneList;   { what the theme and the painter keep }
+  used := GetFPCHeapStatus.CurrHeapUsed;
+  {$IFDEF LCLWin32}
+  gdi := GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS);
+  {$ENDIF}
+  for i := 1 to CLists do OneList;
+  used := Int64(GetFPCHeapStatus.CurrHeapUsed) - used;
+  AssertTrue(Format('%d lists of %d rows leave %d bytes', [CLists, CRows, used]),
+    used < CLists * CRows * 100);
+  {$IFDEF LCLWin32}
+  gdi := Integer(GetGuiResources(GetCurrentProcess, GR_GDIOBJECTS)) - gdi;
+  AssertTrue(Format('%d lists of %d rows leave %d GDI objects', [CLists, CRows, gdi]),
+    gdi < CLists);
+  {$ENDIF}
+end;
+
 initialization
   RegisterClasses([TTyControlList, TTyControlListButton, TTyLabel, TShape]);
   RegisterTest(TControlListTest);
   RegisterTest(TControlListAnchorTest);
   RegisterTest(TControlListRowLayoutTest);
   RegisterTest(TControlListRowsApartTest);
+  RegisterTest(TControlListHandlersTest);
 end.

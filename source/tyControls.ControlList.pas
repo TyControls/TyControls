@@ -368,7 +368,10 @@ type
     procedure SyncTemplateFont;
     { --- painting --- }
     procedure RepaintKeep;
+    { The kept pictures are not the rows' any more; the bitmaps are used again. }
     procedure DropRowCache;
+    { The bitmaps go. }
+    procedure FreeRowCache;
     function FindRow(AIndex, AW, AH, AState: Integer): Integer;
     function AcquireRow(AIndex, AW, AH, AState: Integer): Integer;
     procedure ReleaseUnusedRows;
@@ -1487,10 +1490,10 @@ end;
 
 destructor TTyCustomControlList.Destroy;
 begin
-  DropRowCache;
   if FTemplate <> nil then FTemplate.FList := nil;
   FreeAndNil(FTemplate);
   inherited Destroy;
+  FreeRowCache;
   FreeAndNil(FSelOptions);
   FreeAndNil(FItemMargins);
 end;
@@ -2481,6 +2484,14 @@ var
 begin
   for i := 0 to High(FRows) do
     FRows[i].Index := -1;
+end;
+
+procedure TTyCustomControlList.FreeRowCache;
+var
+  i: Integer;
+begin
+  for i := 0 to High(FRows) do FreeAndNil(FRows[i].Bmp);
+  SetLength(FRows, 0);
 end;
 
 function TTyCustomControlList.StateKey(const AState: TOwnerDrawState): Integer;
