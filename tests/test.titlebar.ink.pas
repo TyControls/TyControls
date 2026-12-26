@@ -17,6 +17,7 @@ uses
 type
   TTitleBarInkTest = class(TTestCase)
   private
+    FInFull, FThin: Integer;   // disabled captions in the ink of the bar, as it is and thinner
     FForm: TForm;
     FCtl: TTyStyleController;
     FBar: TTyTitleBar;
@@ -221,7 +222,7 @@ procedure TTitleBarInkTest.CheckCaptions(Sender: TObject);
 var
   i: Integer;
   behind: TTyFill;
-  plain, got: TTyColor;
+  plain, got, bar: TTyColor;
   key, what: string;
   st: TTyStateSet;
   en: Boolean;
@@ -251,7 +252,21 @@ begin
       if Reads(plain, behind) >= 1.5 then
         AssertEquals(what + ': it reads, and is as it was', IntToHex(plain, 8), IntToHex(got, 8))
       else
+      begin
         AssertTrue(Format('%s: it reads, %.2f', [what, Reads(got, behind)]), Reads(got, behind) >= 2);
+        { Not the theme's own ink for one there, but the ink of a label: a disabled one takes it
+          thinner, where it can be read like that (#750). }
+        bar := FCtl.Model.ResolveStyle('TyLabel', 'on-titlebar', []).TextColor;
+        if en or (got = FCtl.Model.ResolveStyle(key, 'on-titlebar', st).TextColor) then Continue;
+        if got = bar then
+        begin
+          AssertTrue(what + ': in full only where a thin one is lost',
+            Reads(TyAlpha(bar, 0.55), behind) < 2);
+          Inc(FInFull);
+        end
+        else
+          Inc(FThin);
+      end;
     end;
 end;
 
@@ -277,7 +292,10 @@ begin
     c.Parent := FBar;
     c.SetBounds((i mod 3) * 250, 3, 80, 24);
   end;
+  FInFull := 0;
+  FThin := 0;
   EveryTheme(@CheckCaptions);
+  AssertTrue('setup: both kinds of disabled captions were there', (FInFull > 0) and (FThin > 0));
 end;
 
 { Its text is not on its track, whatever the two colours are. }

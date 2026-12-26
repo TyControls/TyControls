@@ -160,6 +160,7 @@ TyCard:disabled { background: alpha(var(--ink), 0.04); color: alpha(var(--ink), 
    title inherits the card's 16px and lines up with the body; the title is M3
    "title-medium" = the same 500 weight the filled buttons carry, not bold. */
 TyCardHeader    { color: var(--ink); border-width: 0; font-weight: 500; }
+TyCardHeader:disabled { color: alpha(var(--ink), 0.38); }
 TyCardActions   { border-width: 0; }
 
 /* Chips ARE the M3 tag, and they are the one M3 component that is not a pill: 8px
@@ -214,7 +215,7 @@ TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */
-TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
+TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {

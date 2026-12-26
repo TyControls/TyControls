@@ -98,8 +98,7 @@ uses tyControls.ButtonGroup;
 > **随库主题的覆盖情况：** 选中段解析为 `TyButtonGroup` + `[tysSelected]`。全部 20 份随库样式表
 > 都已把 `TyButtonGroup` 列进 `TyButton` 的每一条规则——含 `.ghost:selected` 与 `:disabled`，
 > 所以 `StyleClass := 'ghost'` 的选中反馈和 `Enabled := False` 的变淡都是开箱可用的。
-> （唯一例外 `system.tycss` 没有 `:disabled`，但那是因为它**连 `TyButton:disabled` 都没写**，
-> 两者一致，非本控件特有。）
+> （3.0.6 及以前，用 `opacity` 表示禁用的主题在本控件上看不出变淡，`system.tycss` 则两者都没有 `:disabled`；3.0.7 修好，#750。）
 >
 > **默认变体的选中段也看得出来**（3.0.6 起）：`TyButtonGroup:selected` 和 `TyButton:selected` 写在同一条规则里，
 > 是按钮按住时的样子，底色差得太少的主题另加强调色边框。默认主题里就是：

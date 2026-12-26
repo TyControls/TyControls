@@ -212,6 +212,7 @@ TyCard:disabled { background: var(--surface); color: var(--ink-dim); border: 1px
    stay normal weight). Padding is left unset on purpose, so the title lines up with the
    body on the card's own gutter. */
 TyCardHeader  { color: var(--ink); border: 1px solid var(--button-border); font-weight: bold; }
+TyCardHeader:disabled { color: var(--ink-dim); }
 TyCardActions { border: 1px solid var(--button-border); }
 
 /* Tag: a flat SQUARE chip, not a round pill — Win10 has no round-ended anything, so the
@@ -249,7 +250,7 @@ TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */
-TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
+TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {

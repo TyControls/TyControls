@@ -146,6 +146,7 @@ TyButton.ghost:selected, TySpeedButton.ghost:selected, TyGlyphContainerButton.gh
 
 /* Fields: sunken white wells. */
 TyEdit          { render-style: inset3d; background: var(--field); color: var(--ink); padding: 4px 6px; }
+TyEdit:disabled { color: var(--ink-disabled); }
 /* An edit EMBEDDED in another control's field -- the editable combo box puts a real TTyEdit
    over its text zone. The host already drew the field and owns the focus ring; a second frame
    inside the first is what pushed the drop chevron into the gap between them. This has to be
@@ -155,10 +156,13 @@ TyEdit.embedded         { border-width: 0; border-radius: 0; padding: 0; }
 TyEdit.embedded:hover   { border-color: transparent; }
 TyEdit.embedded:focus   { border-color: transparent; outline: 0px transparent; }
 TyComboBox      { render-style: inset3d; background: var(--field); color: var(--ink); padding: 4px 6px; }
+TyComboBox:disabled { color: var(--ink-disabled); }
 
 /* Check box: a white well with a grey border (the indicator box is stroked, not beveled). */
 TyCheckBox      { background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 0; }
 TyCheckBox:active { background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 0; }
+/* Disabled the well is gone: grey on the form's face, as in the system, and white in a list. */
+TyCheckBox:disabled { background: transparent; color: var(--ink-disabled); border-color: mix(var(--field), var(--border), 80%); }
 
 /* Progress: a sunken grey track with a solid blue fill. */
 TyProgressBar   { render-style: inset3d; background: var(--face); }
@@ -184,6 +188,7 @@ TyCard:disabled { render-style: bevel3d; background: var(--face); color: var(--i
    the title bar's own gradient and caption ink — the card reads as a little window pane.
    The grey line under it is the shadow half of the classic etched divider. */
 TyCardHeader    { background: linear-gradient(0deg, var(--accent), var(--title-mid), var(--title-light)); color: var(--title-ink); border: 1px solid var(--border); font-weight: bold; }
+TyCardHeader:disabled { background: var(--ink-disabled); color: var(--face); }   /* the caption of an inactive window */
 /* Actions rail: no band of its own — the strip IS the panel face, like a dialog's button row;
    only the etched divider above it separates the two. */
 TyCardActions   { border: 1px solid var(--border); }
@@ -235,7 +240,9 @@ TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
    'render-style: inset3d' derives the two-tone 2px frame from the white face. Hover and focus
    change nothing (this era had no hover, and focus was the caret or a dotted rect). */
 TyListBox, TyValueListEditor, TyRibbonGallery { render-style: inset3d; background: var(--input-bg); color: var(--on-surface); padding: var(--pad-tight); }
-TyListBox:disabled, TyValueListEditor:disabled, TyRibbonGallery:disabled { color: var(--ink-disabled); }
+/* Dimmed, where the other fields go grey: the rows take their ink from keys of their own (TyListItem).
+   The ink here is that of a disabled item in the list of a check combo box. */
+TyListBox:disabled, TyValueListEditor:disabled, TyRibbonGallery:disabled { color: var(--ink-disabled); opacity: var(--disabled-opacity); }
 TySpinEdit, TyMemo, TyCascader { render-style: inset3d; background: var(--input-bg); color: var(--on-surface); padding: var(--pad-control); font-size: var(--font-size-base); }
 TySpinEdit:disabled, TyMemo:disabled, TyCascader:disabled { color: var(--ink-disabled); }
 TyDateTimePicker { render-style: inset3d; background: var(--input-bg); color: var(--on-surface); padding: var(--pad-datetime); font-size: var(--font-size-base); }
@@ -248,7 +255,7 @@ TyGrid { render-style: inset3d; background: var(--grid-bg); color: var(--on-surf
    flat (the base layer's grey frame): the panel's rules are shared by shapes, images and charts,
    which must not grow a bevel. */
 TyPageControl, TyTabControl, TyTabSet { render-style: bevel3d; background: var(--surface); color: var(--on-surface); }
-TyPageControl:disabled, TyTabControl:disabled, TyTabSet:disabled { color: var(--ink-disabled); }
+TyPageControl:disabled, TyTabControl:disabled, TyTabSet:disabled { opacity: var(--disabled-opacity); }   /* the tabs have an ink of their own */
 TyTab        { render-style: bevel3d; background: var(--surface); color: var(--on-surface); padding: var(--pad-control); }
 TyTab:active { render-style: bevel3d; background: var(--surface); color: var(--accent); }   /* the page shown: navy caption */
 TyTab:focus  { border-color: var(--accent); }
@@ -275,7 +282,7 @@ TyHint { background: #FFFFE1; color: var(--ink); border-color: #000000; border-w
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */
-TyCalendar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
+TyCalendar:disabled, TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {

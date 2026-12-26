@@ -1382,6 +1382,7 @@ const
 var
   behind: TTyFill;
   look: TTyStyleSet;
+  thin: TTyColor;
 begin
   Result := AInk;
   if not TyOnTitleBar(AControl) then Exit;
@@ -1392,7 +1393,12 @@ begin
   if not (tpTextColor in look.Present) or (InkContrast(look.TextColor, behind) < cInkIsLost) then
   begin
     look := AModel.ResolveStyle('TyLabel', 'on-titlebar', []);
-    if tysDisabled in AStates then look.TextColor := TyAlpha(look.TextColor, cDisabledInk);
+    if tysDisabled in AStates then
+    begin
+      thin := TyAlpha(look.TextColor, cDisabledInk);
+      { Halfway along the title bar of classic it could not be read then (#750): in full there. }
+      if InkContrast(thin, behind) >= cInkIsLost then look.TextColor := thin;
+    end;
   end;
   if (tpTextColor in look.Present) and (InkContrast(look.TextColor, behind) >= cInkIsLost) then
     Result := look.TextColor;

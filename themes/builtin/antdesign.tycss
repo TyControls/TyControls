@@ -185,6 +185,7 @@ TyCard:disabled { background: var(--disabled-fill); color: var(--ink-disabled); 
    background. The title is the one piece of bold in this flat skin (Ant's head is fontWeightStrong); no padding
    on the band, so the title falls back to the card's own 12px and lines up with the body. */
 TyCardHeader  { color: var(--ink); border-color: var(--border); border-width: 1px; font-weight: bold; }
+TyCardHeader:disabled { color: var(--ink-disabled); }
 TyCardActions { border-color: var(--border); border-width: 1px; }
 
 /* Tag: an Ant tag is a small 2px-radius CHIP, not a round pill — the base layer's --radius-round would give it
@@ -280,7 +281,7 @@ TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */
-TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
+TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {

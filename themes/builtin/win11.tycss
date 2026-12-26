@@ -153,7 +153,8 @@ TyCaptionButton.close:hover  { background: #C42B1C; color: #FFFFFF; }
 TyCaptionButton.close:active { background: #B0271A; color: #FFFFFF; }
 
 TyLabel, TyHtmlLabel, TyLinkLabel, TyShadowLabel, TyGlowLabel, TyDivider, TyCharImage          { color: var(--ink); }
-TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { color: var(--ink-dim); }
+/* Faded by as much as --ink-dim is: a link has a colour of its own, which an ink does not reach. */
+TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: 0.6; }
 
 /* Default button: soft-rounded card, near-invisible hairline, faint 2px shadow, TIGHT
    native padding (6px v / 9px h — never enlarged), normal weight. */
@@ -232,6 +233,7 @@ TyCard:disabled { background: var(--disabled-bg); color: var(--disabled-ink); bo
    Weight 600 is Fluent's "Body Strong" — a semibold title, never the heavy bold of the classic
    skins. No padding of its own, so the title lines up with the body. */
 TyCardHeader  { color: var(--ink); border-color: var(--border); border-width: 1px; font-weight: 600; }
+TyCardHeader:disabled { color: var(--disabled-ink); }
 TyCardActions { border-color: var(--border); border-width: 1px; }
 
 /* Tag: a Fluent chip. The neutral fill is the TRANSLUCENT overlay rather than a solid tone, so
@@ -276,7 +278,7 @@ TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */
-TyBadge:disabled { opacity: var(--disabled-opacity); }
+TyProgressBar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {

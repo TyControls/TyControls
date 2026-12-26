@@ -619,6 +619,9 @@ begin
     // through as white/mismatched patches on dark themes (same fix as TTyButton).
     TyFillParentBg(Self, P, Rect(0, 0, W, H),
       StyleInState([tysNormal]));
+    { #750: no DrawFrame here, which would apply the opacity of a disabled one. One for an enabled
+      group has never had an effect in 3.0, and has none now. }
+    if not IsEnabled then TyApplyStyleOpacity(Self, P, CurrentStyle);
     n := FItems.Count;
     if n <= 0 then
     begin

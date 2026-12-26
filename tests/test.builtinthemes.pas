@@ -62,6 +62,25 @@ type
     procedure InLightModeTheInkIsTheAccent;
   end;
 
+  { #750: a control that is disabled can be told from one that is not. }
+  TThemeDisabledLookTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    { A theme that writes a rule for a key drops the base layer's rules for it, :disabled
+      included: for every key the base layer has a :disabled of, every theme has to have one that
+      shows. }
+    procedure EveryThemeHasALookForWhateverTheBaseDims;
+    procedure DisabledFieldsAndButtonsAsPainted;
+    { The rules above are not all: a list draws its rows in a key of their own, a card its title.
+      So the controls with text are painted, and it is the text that has to change. }
+    procedure DisabledTextAsPainted;
+    procedure UbuntusDisabledBoxesGoWithItsFields;
+  end;
+
   TControllerThemeNameTest = class(TTestCase)
   published
     procedure TestThemeNameLoadsBuiltinCss;
@@ -76,7 +95,16 @@ type
   end;
 implementation
 
-uses Graphics, BGRABitmap, BGRABitmapTypes, BGRABlend, tyControls.Css.Parser, tyControls.Css.Values;
+uses
+  Types, Math, Controls, Graphics, LMessages, BGRABitmap, BGRABitmapTypes,
+  BGRABlend, tyControls.Css.Parser, tyControls.Css.Values, tyControls.Base, tyControls.Edit, tyControls.ComboBox,
+  tyControls.CheckBox, tyControls.Button, tyControls.ProgressBar, Forms, LCLType, tyControls.ListBox,
+  tyControls.CheckListBox, tyControls.ValueListEditor, tyControls.RibbonGallery, tyControls.TreeView,
+  tyControls.ListView, tyControls.ListView.Layout, tyControls.Memo, tyControls.Calendar,
+  tyControls.PageControl, tyControls.Card, tyControls.LinkLabel,
+  tyControls.HtmlLabel, tyControls.TyLabel, tyControls.ButtonGroup, tyControls.ListGroupPanel,
+  tyControls.Panel, tyControls.StatusBar, tyControls.HeaderControl,
+  tyControls.AdvancedListBox, tyControls.DateTimePicker, tyControls.SpinEdit;
 
 function ThemesPath(const AName: string): string;
 begin
@@ -1456,7 +1484,402 @@ begin
   end;
 end;
 
+{ ---- #750: the look of something disabled ---- }
+
+procedure TThemeDisabledLookTest.SetUp;
+begin
+  TyRegisterBuiltinThemes;
+  FCtl := TTyStyleController.Create(nil);
+end;
+
+procedure TThemeDisabledLookTest.TearDown;
+begin
+  FreeAndNil(FCtl);
+end;
+
+{ What a :disabled rule may change. }
+function SameLook(const A, B: TTyStyleSet): Boolean;
+begin
+  Result := (A.Present = B.Present) and (A.Opacity = B.Opacity)
+    and (A.TextColor = B.TextColor) and (A.BorderColor = B.BorderColor)
+    and (A.RenderStyle = B.RenderStyle) and (A.Background.Kind = B.Background.Kind)
+    and (A.Background.Color = B.Background.Color)
+    and (A.Background.GradFrom = B.Background.GradFrom)
+    and (A.Background.GradTo = B.Background.GradTo);
+end;
+
+procedure TThemeDisabledLookTest.EveryThemeHasALookForWhateverTheBaseDims;
+var
+  keys: TStringList;
+  parser: TTyCssParser;
+  sheet: TTyCssStylesheet;
+  sel: TTyCssSelector;
+  name, mode, same: string;
+  i: Integer;
+
+  procedure Check(const AWhere: string);
+  var
+    k: Integer;
+  begin
+    for k := 0 to keys.Count - 1 do
+      if SameLook(FCtl.Model.ResolveStyle(keys[k], '', []),
+        FCtl.Model.ResolveStyle(keys[k], '', [tysDisabled])) then
+        same := same + AWhere + ': ' + keys[k] + LineEnding;
+  end;
+
+begin
+  same := '';
+  keys := TStringList.Create;
+  parser := nil;
+  try
+    keys.LoadFromFile(ThemesPath('light.tycss'));      // the base layer
+    parser := TTyCssParser.Create(keys.Text);
+    keys.Clear;
+    keys.Sorted := True;
+    keys.Duplicates := dupIgnore;
+    sheet := parser.Parse;
+    try
+      for i := 0 to sheet.Rules.Count - 1 do
+        for sel in TTyCssRule(sheet.Rules[i]).Selectors do
+          if sel.HasState and (sel.State = tysDisabled) and (sel.Variant = '')
+            and not SameLook(FCtl.Model.ResolveStyle(sel.TypeName, '', []),
+              FCtl.Model.ResolveStyle(sel.TypeName, '', [tysDisabled])) then
+            keys.Add(sel.TypeName);
+    finally
+      sheet.Free;
+    end;
+    AssertTrue('the base layer dims a good many keys', keys.Count > 50);
+    for name in TyBuiltinThemeNames do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        FCtl.ThemeName := name;
+        FCtl.Mode := mode;
+        Check(name + ' ' + mode);
+      end;
+    for name in TStringArray.Create('light.tycss', 'dark.tycss', 'green.tycss') do
+    begin
+      FCtl.LoadTheme(ThemesPath(name));
+      Check(name);
+    end;
+  finally
+    parser.Free;
+    keys.Free;
+  end;
+  AssertEquals('looks the same disabled', '', same);
+end;
+
+type
+  TDimEdit = class(TTyEdit);
+  TDimCombo = class(TTyComboBox);
+  TDimCheck = class(TTyCheckBox);
+  TDimRadio = class(TTyRadioButton);
+  TDimButton = class(TTyButton);
+  TDimProgress = class(TTyProgressBar);
+
+procedure TThemeDisabledLookTest.DisabledFieldsAndButtonsAsPainted;
+const
+  cNames: array[0..5] of string = ('edit', 'combo box', 'check box', 'radio button', 'button',
+    'progress bar');
+var
+  ctls: array[0..5] of TControl;
+  owner: TComponent;
+  name, mode, same: string;
+  i, x, y, from, differ: Integer;
+  on_, off: TBGRABitmap;
+  a, b: TBGRAPixel;
+
+  function Picture(AIndex: Integer; AEnabled: Boolean): TBGRABitmap;
+  var
+    bmp: TBitmap;
+    r: TRect;
+  begin
+    ctls[AIndex].Enabled := AEnabled;
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf32bit;
+      bmp.SetSize(120, 28);
+      bmp.Canvas.Brush.Color := TyColorToLCL(FCtl.Model.ResolveColorToken('--surface', 0));
+      bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+      r := Rect(0, 0, bmp.Width, bmp.Height);
+      case AIndex of
+        0: TDimEdit(ctls[0]).RenderTo(bmp.Canvas, r, 96);
+        1: TDimCombo(ctls[1]).RenderTo(bmp.Canvas, r, 96);
+        2: TDimCheck(ctls[2]).RenderTo(bmp.Canvas, r, 96);
+        3: TDimRadio(ctls[3]).RenderTo(bmp.Canvas, r, 96);
+        4: TDimButton(ctls[4]).RenderTo(bmp.Canvas, r, 96);
+        5: TDimProgress(ctls[5]).RenderTo(bmp.Canvas, r, 96);
+      end;
+      Result := TBGRABitmap.Create(bmp);
+    finally
+      bmp.Free;
+    end;
+  end;
+
+begin
+  same := '';
+  owner := TComponent.Create(nil);
+  try
+    ctls[0] := TDimEdit.Create(owner);
+    TDimEdit(ctls[0]).Text := 'Some text';
+    ctls[1] := TDimCombo.Create(owner);
+    TDimCombo(ctls[1]).Items.Add('Some text');
+    TDimCombo(ctls[1]).ItemIndex := 0;
+    ctls[2] := TDimCheck.Create(owner);
+    TDimCheck(ctls[2]).Caption := 'Some text';
+    ctls[3] := TDimRadio.Create(owner);
+    TDimRadio(ctls[3]).Caption := 'Some text';
+    ctls[4] := TDimButton.Create(owner);
+    TDimButton(ctls[4]).Caption := 'Some text';
+    ctls[5] := TDimProgress.Create(owner);
+    TDimProgress(ctls[5]).Position := 50;
+    for i := 0 to High(ctls) do
+    begin
+      if ctls[i] is TTyCustomControl then TTyCustomControl(ctls[i]).Controller := FCtl
+      else TDimProgress(ctls[i]).Controller := FCtl;
+      ctls[i].Font.PixelsPerInch := 96;
+      ctls[i].SetBounds(0, 0, 120, 28);
+    end;
+    for name in TyBuiltinThemeNames do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        FCtl.ThemeName := name;
+        FCtl.Mode := mode;
+        for i := 0 to High(ctls) do
+        begin
+          { of the check box and the radio button the caption: some skins hardly change an empty
+            box, and TCheckBoxOutlineTest has a look at that }
+          if i in [2, 3] then from := 26 else from := 0;
+          on_ := Picture(i, True);
+          off := Picture(i, False);
+          try
+            differ := 0;
+            for y := 0 to on_.Height - 1 do
+              for x := from to on_.Width - 1 do
+              begin
+                a := on_.GetPixel(x, y);
+                b := off.GetPixel(x, y);
+                if Abs(a.red - b.red) + Abs(a.green - b.green) + Abs(a.blue - b.blue) > 24 then
+                  Inc(differ);
+              end;
+            if differ < 20 then
+              same := same + Format('%s %s, %s: %d pixels', [name, mode, cNames[i], differ])
+                + LineEnding;
+          finally
+            on_.Free;
+            off.Free;
+          end;
+        end;
+      end;
+  finally
+    owner.Free;
+  end;
+  AssertEquals('looks the same disabled', '', same);
+end;
+
+type
+  TPaintsOn = class(TWinControl);
+
+procedure TThemeDisabledLookTest.DisabledTextAsPainted;
+const
+  cW = 150;
+  cH = 90;
+var
+  form: TForm;
+  names: TStringList;
+  ctl: TControl;
+  i, share: Integer;
+  name, mode, same: string;
+
+  function Put(AClass: TControlClass; const AName: string): TControl;
+  begin
+    Result := AClass.Create(form);
+    Result.Parent := form;
+    if Result is TTyCustomControl then TTyCustomControl(Result).Controller := FCtl
+    else TTyGraphicControl(Result).Controller := FCtl;
+    Result.Font.PixelsPerInch := 96;
+    Result.Align := alNone;
+    Result.AutoSize := False;
+    { apart: one with no ground of its own shows what is under it }
+    Result.SetBounds(0, names.Count * cH, cW, cH);
+    names.AddObject(AName, Result);
+  end;
+
+  procedure PutThemAll;
+  var
+    values: TTyValueListEditor;
+    tree: TTyTreeView;
+    list: TTyListView;
+    pages: TTyPageControl;
+    group: TTyListGroupPanel;
+  begin
+    TTyListBox(Put(TTyListBox, 'a list box')).Items.CommaText := 'one,two,three';
+    TTyCheckListBox(Put(TTyCheckListBox, 'a check list box')).Items.CommaText := 'one,two,three';
+    TTyAdvancedListBox(Put(TTyAdvancedListBox, 'an advanced list box')).Items.CommaText := 'one,two';
+    values := TTyValueListEditor(Put(TTyValueListEditor, 'a value list editor'));
+    values.InsertRow('a', '1');
+    values.InsertRow('b', '2');
+    TTyRibbonGallery(Put(TTyRibbonGallery, 'a ribbon gallery')).Items.CommaText := 'one,two';
+    tree := TTyTreeView(Put(TTyTreeView, 'a tree view'));
+    tree.Items.Add(nil, 'one');
+    tree.Items.Add(nil, 'two');
+    list := TTyListView(Put(TTyListView, 'a list view'));
+    list.ViewStyle := lvsReport;
+    list.Header.Columns.Add.Width := 100;
+    list.ShowColumnHeaders := False;      // the header's band is no text
+    list.Items.Add.Caption := 'one';
+    TTyMemo(Put(TTyMemo, 'a memo')).Lines.Text := 'one';
+    Put(TTyCalendar, 'a calendar');
+    Put(TTyDateTimePicker, 'a date picker');
+    Put(TTySpinEdit, 'a spin edit');
+    pages := TTyPageControl(Put(TTyPageControl, 'a page control'));
+    pages.AddPage('One');
+    pages.AddPage('Two');
+    TTyCard(Put(TTyCard, 'a card')).Title := 'Card';
+    TTyLabel(Put(TTyLabel, 'a label')).Caption := 'Label';
+    TTyLinkLabel(Put(TTyLinkLabel, 'a link label')).Caption := 'Link';
+    TTyHtmlLabel(Put(TTyHtmlLabel, 'the link of an HTML label')).Html := '<a href="x">Link</a>';
+    TTyButtonGroup(Put(TTyButtonGroup, 'a button group')).Items.CommaText := 'one,two';
+    group := TTyListGroupPanel(Put(TTyListGroupPanel, 'a list group panel'));
+    group.Groups.Add.Caption := 'Group';
+    TTyHeaderControl(Put(TTyHeaderControl, 'a header')).AddSection('One');
+    TTyStatusBar(Put(TTyStatusBar, 'a status bar')).Panels.Add.Text := 'One';
+    TTyPanel(Put(TTyPanel, 'a panel')).Caption := 'Panel';
+  end;
+
+  { As the control paints itself, through the window procedure's own entry. }
+  function Picture(AEnabled: Boolean): TBGRABitmap;
+  var
+    bmp: TBitmap;
+    dc: HDC;
+  begin
+    ctl.Enabled := AEnabled;
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf32bit;
+      bmp.SetSize(cW, cH);
+      bmp.Canvas.Brush.Color := TyColorToLCL(FCtl.Model.ResolveColorToken('--surface', 0));
+      bmp.Canvas.FillRect(0, 0, cW, cH);
+      dc := bmp.Canvas.Handle;
+      if ctl is TWinControl then TPaintsOn(ctl).PaintWindow(dc)
+      else ctl.Perform(LM_PAINT, WPARAM(dc), 0);
+      Result := TBGRABitmap.Create(bmp);
+    finally
+      bmp.Free;
+    end;
+  end;
+
+  function Apart(const A, B: TBGRAPixel): Integer;
+  begin
+    Result := Abs(A.red - B.red) + Abs(A.green - B.green) + Abs(A.blue - B.blue);
+  end;
+
+  { How much of the text is in another colour, or stands out from its ground less than before, in
+    percent. The ground is the commonest colour, the text what stands out from it; the outermost
+    pixels are the frame's. }
+  function Dimmed: Integer;
+  var
+    on_, off: TBGRABitmap;
+    seen: array[0..4095] of Integer;
+    p, ground, groundOff: TBGRAPixel;
+    x, y, n, best, ink: Integer;
+  begin
+    on_ := Picture(True);
+    off := Picture(False);
+    try
+      FillChar(seen, SizeOf(seen), 0);
+      best := 0;
+      ground := BGRABlack;
+      groundOff := BGRABlack;
+      for y := 8 to cH - 9 do
+        for x := 8 to cW - 9 do
+        begin
+          p := on_.GetPixel(x, y);
+          n := (p.red shr 4) shl 8 + (p.green shr 4) shl 4 + p.blue shr 4;
+          Inc(seen[n]);
+          if seen[n] > seen[best] then
+          begin
+            best := n;
+            ground := p;
+            groundOff := off.GetPixel(x, y);
+          end;
+        end;
+      ink := 0;
+      Result := 0;
+      for y := 8 to cH - 9 do
+        for x := 8 to cW - 9 do
+          if Apart(on_.GetPixel(x, y), ground) > 150 then
+          begin
+            Inc(ink);
+            if (Apart(on_.GetPixel(x, y), off.GetPixel(x, y)) > 60)
+              or (Abs(Apart(on_.GetPixel(x, y), ground)
+                - Apart(off.GetPixel(x, y), groundOff)) > 60) then
+              Inc(Result);
+          end;
+      if ink = 0 then same := same + name + ' ' + mode + ': no text in ' + names[i] + LineEnding;
+      Result := Result * 100 div Max(1, ink);
+    finally
+      on_.Free;
+      off.Free;
+    end;
+  end;
+
+begin
+  same := '';
+  form := TForm.CreateNew(nil);
+  names := TStringList.Create;
+  try
+    PutThemAll;
+    form.SetBounds(0, 0, cW, names.Count * cH);
+    for name in TyBuiltinThemeNames do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        FCtl.ThemeName := name;
+        FCtl.Mode := mode;
+        { what an opacity dims towards }
+        form.Color := TyColorToLCL(FCtl.Model.ResolveColorToken('--surface', 0));
+        for i := 0 to names.Count - 1 do
+        begin
+          ctl := TControl(names.Objects[i]);
+          share := Dimmed;
+          { not all of it need change, a line under a title for one }
+          if share < 25 then
+            same := same + Format('%s %s: %s, %d%%', [name, mode, names[i], share]) + LineEnding;
+        end;
+      end;
+  finally
+    form.Free;
+    names.Free;
+  end;
+  AssertEquals('the text looks the same disabled', '', same);
+end;
+
+{ The well, the ink and the outline of its disabled edit: the skin has no look of its own for these
+  two. }
+procedure TThemeDisabledLookTest.UbuntusDisabledBoxesGoWithItsFields;
+var
+  mode, key: string;
+  box, edit: TTyStyleSet;
+begin
+  FCtl.ThemeName := 'ubuntu';
+  for mode in TStringArray.Create('light', 'dark') do
+  begin
+    FCtl.Mode := mode;
+    edit := FCtl.Model.ResolveStyle('TyEdit', '', [tysDisabled]);
+    for key in TStringArray.Create('TyCheckBox', 'TyRadioButton') do
+    begin
+      box := FCtl.Model.ResolveStyle(key, '', [tysDisabled]);
+      AssertEquals(mode + ', ' + key + ': the well', IntToHex(edit.Background.Color, 8),
+        IntToHex(box.Background.Color, 8));
+      AssertEquals(mode + ', ' + key + ': the ink', IntToHex(edit.TextColor, 8),
+        IntToHex(box.TextColor, 8));
+      AssertEquals(mode + ', ' + key + ': the outline', IntToHex(edit.BorderColor, 8),
+        IntToHex(box.BorderColor, 8));
+    end;
+  end;
+end;
+
 initialization
+  RegisterTest(TThemeDisabledLookTest);
   RegisterTest(TThemeRegistryCssTest);
   RegisterTest(TBuiltinSyncTest);
   RegisterTest(TBuiltinThemesTest);
