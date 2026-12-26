@@ -3521,13 +3521,15 @@ begin
     swatch size) stays where the layout constants put it. }
   states := [];
   if AIndex = FPaintRow then states := FPaintRowStates;
-  expSty := ActiveController.Model.ResolveStyle('TyValueListEditorExpander', '', []);
-  { The two columns in the row's state (#710): a theme's :active colour for a column is what its
+  { All four in the row's state (#744): a colour that suits a row at rest may be unreadable on
+    the selection. }
+  expSty := ActiveController.Model.ResolveStyle('TyValueListEditorExpander', '', states);
+  { The two columns (#710): a theme's :active colour for a column is what its
     text has in a selected row. With the editor's font (#113), whose colour stops at the
     selection, as the row style's does. }
   ownInk := not (tysActive in states);
   keySty := PartStyle('TyValueListEditorKey', '', states, ownInk);
-  divSty := ActiveController.Model.ResolveStyle('TyValueListEditorDivider', '', []);
+  divSty := ActiveController.Model.ResolveStyle('TyValueListEditorDivider', '', states);
   valSty := PartStyle('TyValueListEditorValue', '', states, ownInk);
   if tpTextColor in expSty.Present then triCol := expSty.TextColor else triCol := AStyle.TextColor;
   if tpTextColor in keySty.Present then keyCol := keySty.TextColor else keyCol := AStyle.TextColor;

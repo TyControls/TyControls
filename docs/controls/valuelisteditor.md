@@ -52,7 +52,7 @@ TTyValueListEditor 是**属性检查器级的名/值两列编辑器**:左列是*
 > `Key`/`Value`/`Divider`/`Expander` 四个是**可选钩子**:`themes/light.tycss` 有意不定义它们,因为它们的后备值**随行状态而变**——
 > 都回落到**当前行**解析出的颜色(分隔线回落到该颜色的 alpha `0x28`)。在基层写一个固定值反而会动像素:
 > 选中行的后备墨色是 `--on-accent`,若在这里写死 `color: var(--on-surface)`,选中行的键名会直接看不清。
-> **要用就连 `:hover` / `:active` 变体一起写。** `TyValueListEditorKey:active`、`TyValueListEditorValue:active` 就是选中行里这一列的文字色。
+> **要用就连 `:hover` / `:active` 变体一起写。** `TyValueListEditorKey:active`、`TyValueListEditorValue:active` 就是选中行里这一列的文字色,`TyValueListEditorExpander:active` 是选中行里 chevron 的颜色,`TyValueListEditorDivider:active` 是选中行里那一段分隔线的颜色。标题行平时的 chevron 跟着 `TyValueListEditorGroup` 的文字色走,悬停、选中时和普通行一样看 `TyValueListEditorExpander`。
 
 值编辑器是一个内嵌的 [TTyEdit](edit.md)(`TTyValueEdit`),解析 `TyEdit`——这个借用是对的:
 它就是一个输入框,盒子、内边距和各状态都该与全库输入框一致,不同的只有输入过滤和尾部的"…"。

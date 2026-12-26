@@ -221,6 +221,7 @@ type
     function CountOf(AFlat, ACol: Integer; const AColors: array of TColor): TIntegerDynArray;
     procedure CheckInk(const AMsg: string; AFlat, ACol: Integer; AWant: TColor);
     procedure CheckTheSelectedRow;
+    procedure DrawLarge;
     procedure SetUp; override;
     procedure TearDown; override;
   end;
@@ -235,6 +236,8 @@ type
     procedure TestOwnColoursStayWhereTheSelectionGivesNone;
     procedure TestASelectedInkLikeTheOneAtRestCounts;
     procedure TestTheColumnsOwnSelectedColours;
+    procedure TestTheExpanderAndTheDividerInTheRowsState;
+    procedure TestTheExpanderOfAHeading;
     procedure TestTheListsFontColourStopsAtTheSelection;
     procedure TestAHeading;
     procedure TestADisabledList;
@@ -2391,6 +2394,7 @@ const
   CSelInk   = TColor($0000FFFF);   // yellow
   COwnKey   = TColor($000000FF);   // red
   COwnValue = TColor($0000FF00);   // green
+  COwnGroup = TColor($00FFFF00);   // cyan, a heading's
   { Big and heavy text: its strokes are wide enough to hold pixels of the ink itself. }
   CListCss =
     'TyValueListEditor { background: #FFFFFF; color: #000000; padding: 2px; border-width: 0; }' +
@@ -2431,7 +2435,8 @@ begin
   FCtl.LoadThemeCss(ACss);
 end;
 
-{ How many pixels of the cell (0: names, 1: values) are drawn in each of AColors. }
+{ How many pixels of the cell (0: names, 1: values, -1: the whole row) are drawn in each of
+  AColors. }
 function TValueListRowColorCase.CountOf(AFlat, ACol: Integer;
   const AColors: array of TColor): TIntegerDynArray;
 var
@@ -2446,7 +2451,7 @@ begin
   SetLength(Result, Length(AColors));
   r := FVle.ItemRect(AFlat);
   if ACol = 0 then r.Right := r.Left + FVle.KeyColumnWidth - 2
-  else r.Left := r.Left + FVle.KeyColumnWidth + 3;
+  else if ACol = 1 then r.Left := r.Left + FVle.KeyColumnWidth + 3;
   shot := nil;
   bmp := TBitmap.Create;
   try
@@ -2635,6 +2640,112 @@ begin
     'TyValueListEditorKey:active { color: #FF00FF; }');
   AssertTrue('the names have one', CountOf(0, 0, [CKeySel])[0] > 10);
   CheckInk('the values have none', 0, 1, COwnValue);
+end;
+
+const
+  { The triangle in its colour, not a paler one. }
+  CChevronCss = ':root { --glyph-chevron-alpha: 255; }';
+  { A colour for the triangle and one for the divider, each for a row at rest, under the pointer,
+    selected and disabled. }
+  CPartCss =
+    'TyValueListEditorExpander { color: #FF0000; } TyValueListEditorExpander:hover { color: #00FF00; }' +
+    'TyValueListEditorExpander:active { color: #FF00FF; }' +
+    'TyValueListEditorExpander:disabled { color: #808000; }' +
+    'TyValueListEditorDivider { background: #000080; }' +
+    'TyValueListEditorDivider:hover { background: #008000; }' +
+    'TyValueListEditorDivider:active { background: #800080; }' +
+    'TyValueListEditorDivider:disabled { background: #008080; }';
+  CTriangle: array[0..3] of TColor = ($000000FF, $0000FF00, $00FF00FF, $00008080);
+  CDivider: array[0..3] of TColor = ($00800000, $00008000, $00800080, $00808000);
+
+{ No rows, and a scale at which the triangle's thin lines hold pixels of its colour. }
+procedure TValueListRowColorCase.DrawLarge;
+begin
+  FVle.Clear;
+  FVle.Font.PixelsPerInch := 384;
+  FVle.SetBounds(0, 0, 900, 700);
+end;
+
+{ #744: the two are drawn in the state of the row, as the columns' text is. A colour for the row at
+  rest stood on the selection too. }
+procedure TValueListRowColorTest.TestTheExpanderAndTheDividerInTheRowsState;
+
+  { AState: the place in the lists above. }
+  procedure Check(const AMsg: string; AFlat, AState: Integer);
+  var
+    tri, line: TIntegerDynArray;
+    i: Integer;
+  begin
+    tri := CountOf(AFlat, 0, CTriangle);
+    line := CountOf(AFlat, -1, CDivider);
+    for i := 0 to 3 do
+    begin
+      AssertEquals(Format('%s: the triangle in colour %d (%d pixels)', [AMsg, i, tri[i]]),
+        i = AState, tri[i] > 3);
+      AssertEquals(Format('%s: the divider in colour %d (%d pixels)', [AMsg, i, line[i]]),
+        i = AState, line[i] > 20);
+    end;
+  end;
+
+var
+  i: Integer;
+begin
+  Theme(CChevronCss + CListCss + CSelCss + CPartCss +
+    'TyValueListEditorRow:hover { background: #F0F0F0; }');
+  DrawLarge;
+  for i := 0 to 2 do FVle.AddRow('', '').AddChild('', '');
+  FVle.UpdateRows;
+  for i := 0 to 2 do FVle.SetExpanded(FVle.Row(i), False);
+  FVle.ItemIndex := 1;
+  FVle.MouseMove([], 60, FVle.ItemRect(2).Top + 10);
+  Check('at rest', 0, 0);
+  Check('selected', 1, 2);
+  Check('under the pointer', 2, 1);
+  FVle.DisabledRow := 1;   // counted from 1
+  Check('disabled', 0, 3);
+  FVle.DisabledRow := 0;
+  Check('at rest again', 0, 0);
+
+  { Only the plain rules: they are for every state, as they were. }
+  Theme(CChevronCss + CListCss + CSelCss + 'TyValueListEditorExpander { color: #FF0000; }' +
+    'TyValueListEditorDivider { background: #000080; }');
+  Check('one colour, at rest', 0, 0);
+  Check('one colour, selected', 1, 0);
+
+  { No rules: the row's own colour, as it was. }
+  Theme(CChevronCss + CListCss + CSelCss);
+  AssertTrue('no rule: the selected text''s', CountOf(1, 0, [CSelInk])[0] > 3);
+  AssertTrue('no rule: the text''s', CountOf(0, 0, [CInk])[0] > 3);
+end;
+
+{ At rest the triangle has the colour of the heading's text; under the pointer and selected the
+  heading is a row like any other. }
+procedure TValueListRowColorTest.TestTheExpanderOfAHeading;
+
+  function Colours: string;
+  var
+    n: TIntegerDynArray;
+    i: Integer;
+  begin
+    n := CountOf(0, 0, [CTriangle[0], CTriangle[1], CTriangle[2], COwnGroup]);
+    Result := '';
+    for i := 0 to High(n) do
+      if n[i] > 3 then Result := Result + IntToStr(i);
+  end;
+
+begin
+  Theme(CChevronCss + CListCss + CSelCss + CPartCss +
+    'TyValueListEditorGroup { background: #E0E0E0; color: #00FFFF; }');
+  DrawLarge;
+  FVle.AddRow('', '').AddChild('', '');
+  FVle.Row(0).Heading := True;
+  FVle.UpdateRows;
+  AssertEquals('at rest: the heading''s', '3', Colours);
+  FVle.MouseMove([], 60, FVle.ItemRect(0).Top + 10);
+  AssertEquals('under the pointer', '1', Colours);
+  FVle.MouseMove([], 60, 650);
+  FVle.ItemIndex := 0;
+  AssertEquals('selected', '2', Colours);
 end;
 
 { Font.Color of the list is the application's colour for every row; the selected one keeps the
