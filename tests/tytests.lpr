@@ -233,6 +233,7 @@ uses
   test.grid.groups,
   test.grid.fillcost,
   test.grid.rowmove,
+  test.grid.scaling,
   test.grid.editorfocus,
   test.grid.reveal,
   test.alert, test.notification, test.empty, test.segmented,
