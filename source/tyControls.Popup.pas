@@ -60,6 +60,17 @@ var
 // TTyDropdownPopup — borderless popup-window host.
 // ---------------------------------------------------------------------------
 type
+  { #745: a pop-up window that says which form it was opened from, where its PopupParent does not:
+    a context menu and a submenu have none. A popover asks, to tell what belongs to it. }
+  TTyOpenedForm = class(TForm)
+  private
+    FOpener: TCustomForm;
+    function GetOpener: TCustomForm;
+  public
+    { nil when that form is gone, too. }
+    property Opener: TCustomForm read GetOpener write FOpener;
+  end;
+
   TTyDropdownPopup = class
   private
     FForm        : TForm;
@@ -189,6 +200,12 @@ begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and (AComponent = FController) then
     FController := nil;
+end;
+
+function TTyOpenedForm.GetOpener: TCustomForm;
+begin
+  Result := FOpener;
+  if Screen.CustomFormIndex(Result) < 0 then Result := nil;
 end;
 
 destructor TDropdownForm.Destroy;

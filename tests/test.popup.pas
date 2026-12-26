@@ -26,6 +26,7 @@ type
     procedure TestCreateDestroyNoRaise;
     procedure TestCloseOnHiddenIsNoOp;
     procedure TestSetContentSwaps;
+    procedure TestAnOpenerThatIsGoneIsNone;
     {$IFDEF LCLGTK3}
     procedure TestWaylandPopupClipsChildrenAndClearsOldRadius;
     procedure TestWaylandBalloonKeepsItsPointer;
@@ -195,6 +196,27 @@ begin
   r := TyPopupRect(Rect(50, 900, 250, 920), 200, 200, 1000);
   AssertEquals('bottom at anchor top', 900, r.Bottom);
   AssertEquals('top = anchor.top - height', 700, r.Top);
+end;
+
+{ #745: a menu's window lives on after the form it was last opened from. }
+procedure TPopupSmokeTest.TestAnOpenerThatIsGoneIsNone;
+var
+  f: TTyOpenedForm;
+  host: TForm;
+begin
+  host := nil;
+  f := TTyOpenedForm.CreateNew(nil);
+  try
+    AssertNull('opened from nowhere', f.Opener);
+    host := TForm.CreateNew(nil);
+    f.Opener := host;
+    AssertSame('the form it was opened from', host, f.Opener);
+    FreeAndNil(host);
+    AssertTrue('which is gone', f.Opener = nil);
+  finally
+    host.Free;
+    f.Free;
+  end;
 end;
 
 procedure TPopupSmokeTest.TestCreateDestroyNoRaise;

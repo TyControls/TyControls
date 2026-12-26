@@ -468,6 +468,12 @@ type
       what it stands at. FActiveSeen: the last look found the window active all the same. }
     FPassive: Boolean;
     FActiveSeen: Boolean;
+    { #745. Of a passive one: a window opened from inside has the activation, or had it last -- the
+      list of a combo box, a menu, another popover. It is an ordinary popover for all that, and
+      does not go by what it stands at. FHandedFrom: the last window that had closed as the
+      activation went on to a form that is not this popover's (only compared, it may be gone). }
+    FLent: Boolean;
+    FHandedFrom: TCustomForm;
     FInputHooked: Boolean;
     FPassiveHooked: Boolean;
     FWatchTimer: TTimer;
@@ -506,6 +512,9 @@ type
     { Whether AForm is the popup window, or was opened from inside it: a drop-down, a menu,
       another popover. }
     function IsOwnWindow(AForm: TCustomForm): Boolean;
+    { #745. Whether this ordinary popover has a dialog over it that came up while something of
+      its own had the activation: that is something of its own as well. }
+    function DialogOverLent: Boolean;
     { Whether something opened from inside has the focus: the popover that came up over this one
       and that the user clicked into. It depends on that, then, whether the user goes away. }
     function FocusInOpened: Boolean;
@@ -536,6 +545,7 @@ type
       application. }
     procedure AppUnhandledKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+    procedure FormVisibleChanged(Sender: TObject; Form: TCustomForm);
     procedure AppDeactivated(Sender: TObject);
     procedure SetCloseOnMouseLeave(AValue: Boolean);
     { Start / stop waiting for the press on Target to be over. Dropping it settles nothing. }
@@ -678,7 +688,8 @@ type
       ms while the popover is passive or CloseOnMouseLeave is on. }
     procedure WatchTick(AMs: Integer);
     { #720. The popover is up without the activation: ActivateOnPopup was off, and the user has
-      not clicked into it yet, or went on from it into another one that came up over it. }
+      not clicked into it yet, or went on from it into something opened from inside it: another
+      popover, a drop-down list, a menu (#745). }
     property PopupPassive: Boolean read FPassive;
     { Whether a mouse button is down. Only the safety net reads it (TargetPressTick). }
     function PointerButtonHeld: Boolean; virtual;
@@ -838,6 +849,9 @@ type
     { Dismiss when the user clicks away (the popup's window deactivating). On by default: that
       is what a flyout does. Turn it OFF for a popover whose content the user must answer —
       it then stays until Hide, or Escape.
+      What is opened from inside the popover belongs to it (#745): the list of a combo box, a
+      calendar, a menu, another popover for a control in it, a dialog. Going there, and back, is
+      not a click away; one elsewhere closes both.
       A press on Target is not a click away: the popover stays up for the Target's own
       handler, so `if P.Showing then P.Hide else P.Show` in the Target's OnClick toggles it.
       Once that click is over, a popover the handler did not touch -- and whose window did
@@ -2440,14 +2454,14 @@ begin
   { #720. A passive popover was not the active one. Where the widgetset cannot show a window
     without activating it, this is the focus going back to where it was. }
   if FPassive then Exit;
-  { The user clicked into a popover that came up over this one without taking the focus. That is
-    not going elsewhere; but the next click away will not be told to this window. One that takes
-    the activation as it opens closes this one, as it always did. }
+  { The user goes on into something opened from inside this one: it took the activation as it
+    opened (#745), or it is a popover that did not, and was clicked into. That is not going
+    elsewhere; but the next click away will not be told to this window. }
   f := Screen.ActiveCustomForm;
-  if FShowing and FCloseOnClickOutside and (f <> FWin) and (f is TTyPopoverWindow)
-     and not TTyPopoverWindow(f).FOwnerPop.FActivateOnPopup and IsOwnWindow(f) then
+  if FShowing and FCloseOnClickOutside and (f <> FWin) and IsOwnWindow(f) then
   begin
     BeginPassive;
+    FLent := not (f is TTyPopoverWindow) or TTyPopoverWindow(f).FOwnerPop.FActivateOnPopup;
     SyncWatch;
   end
   else
@@ -2602,18 +2616,24 @@ begin
   if Result = nil then Result := FTarget;
 end;
 
-{ The form AForm was opened from: for a popover the one it was put up over, otherwise the
-  parent a drop-down or a menu is given, or the form of the control that owns it. nil: none. }
+{ The form AForm was opened from: for a popover the one it was put up over, for a menu the one it
+  names (#745), otherwise the parent a drop-down is given, or the form of the control that owns it.
+  nil: none. }
 function OpenerOf(AForm: TCustomForm): TCustomForm;
 var
   c: TControl;
 begin
   if AForm is TTyPopoverWindow then
   begin
-    Result := TTyPopoverWindow(AForm).FOwnerPop.FHostForm;
+    Result := nil;
+    { The LCL tells of a window while it is being made, before it knows its popover. }
+    if TTyPopoverWindow(AForm).FOwnerPop <> nil then
+      Result := TTyPopoverWindow(AForm).FOwnerPop.FHostForm;
     if Screen.CustomFormIndex(Result) < 0 then Result := nil;
     Exit;
   end;
+  if (AForm is TTyOpenedForm) and (TTyOpenedForm(AForm).Opener <> nil) then
+    Exit(TTyOpenedForm(AForm).Opener);
   c := nil;
   if AForm.PopupParent <> nil then
     c := AForm.PopupParent
@@ -2636,9 +2656,20 @@ begin
   Result := False;
 end;
 
+function TTyCustomPopover.DialogOverLent: Boolean;
+begin
+  Result := FPassive and FLent and (Application.ModalLevel > FModalLevel);
+end;
+
 function TTyCustomPopover.FocusInOpened: Boolean;
 begin
   Result := (Screen.ActiveCustomForm <> FWin) and IsOwnWindow(Screen.ActiveCustomForm);
+end;
+
+{ Whether AForm, which may be gone, is there and visible. }
+function FormIsUp(AForm: TCustomForm): Boolean;
+begin
+  Result := (Screen.CustomFormIndex(AForm) >= 0) and AForm.Visible;
 end;
 
 { Whether AForm is on screen and not minimised, as the system has it: minimising the application
@@ -2674,6 +2705,8 @@ end;
 procedure TTyCustomPopover.BeginPassive;
 begin
   FPassive := True;
+  FLent := False;
+  FHandedFrom := nil;
   FActiveSeen := False;
   FActiveForm := Screen.ActiveCustomForm;
   FHostShown := False;
@@ -2714,12 +2747,14 @@ begin
       Application.AddOnKeyDownHandler(@AppUnhandledKeyDown, False);
       Application.AddOnDeactivateHandler(@AppDeactivated);
       Screen.AddHandlerActiveFormChanged(@ActiveFormChanged);
+      Screen.AddHandlerFormVisibleChanged(@FormVisibleChanged);
     end
     else
     begin
       Application.RemoveOnKeyDownHandler(@AppUnhandledKeyDown);
       Application.RemoveOnDeactivateHandler(@AppDeactivated);
       Screen.RemoveHandlerActiveFormChanged(@ActiveFormChanged);
+      Screen.RemoveHandlerFormVisibleChanged(@FormVisibleChanged);
     end;
   end;
 end;
@@ -2746,7 +2781,8 @@ begin
   if ASender is TControl then f := GetParentForm(TControl(ASender));
   if not IsOwnWindow(f) then
   begin
-    if FPassive then WentElsewhere;   // otherwise the window's deactivation says so
+    // Without FPassive the window's deactivation says so.
+    if FPassive and not DialogOverLent then WentElsewhere;
     Exit;
   end;
   if f <> FWin then Exit;   // in something opened from inside
@@ -2773,6 +2809,9 @@ begin
   Result := FShowing and FPassive and FCloseOnEscape and (AForm <> nil)
     and (Application.ModalLevel <= FModalLevel)
     and ((AForm = FHostForm) or (AForm = FActiveForm) or IsOwnWindow(AForm));
+  { #745. What was opened from an ordinary one has its Escape to itself, with a use for it or not:
+    the popover under it does not go first. }
+  if FLent and (AForm <> FWin) and IsOwnWindow(AForm) then Result := False;
 end;
 
 function TTyCustomPopover.LeavesEscape: Boolean;
@@ -2807,8 +2846,25 @@ begin
 end;
 
 procedure TTyCustomPopover.ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+var
+  old: TCustomForm;
 begin
-  if not (FShowing and FPassive) or (Form = nil) or IsOwnWindow(Form) then Exit;
+  if not (FShowing and FPassive) or (Form = nil) then Exit;
+  if FLent then
+  begin
+    old := FActiveForm;
+    FActiveForm := Form;
+    if Form = FWin then
+      EndPassive   // what was opened has closed, or the user has come back from it
+    else if IsOwnWindow(Form) or DialogOverLent then
+      // it goes on in there
+    else if FormIsUp(old) then
+      WentElsewhere   // the user left what was opened, or the application did
+    else
+      FHandedFrom := old;   // closed first: where the activation went was the system's choice
+    Exit;
+  end;
+  if IsOwnWindow(Form) then Exit;
   { No form was active yet, or the one that was is gone (neither is in the list); or it has
     closed and handed on, as a drop-down does whose pick put the popover up; or it is the
     popover's own form that comes to the front. }
@@ -2818,9 +2874,20 @@ begin
   if Form <> FActiveForm then WentElsewhere;
 end;
 
+{ #745. What had the activation from this popover closes: take it back, unless the user or the
+  application has put it somewhere since. The system has passed it on already, and not always here:
+  on Windows it goes to the window's owner, which is the popover for a list but not for a menu.
+  Where the widgetset cannot give it back the popover goes on watching. }
+procedure TTyCustomPopover.FormVisibleChanged(Sender: TObject; Form: TCustomForm);
+begin
+  if not (FShowing and FPassive and FLent) or Form.Visible or (OpenerOf(Form) <> FWin) then Exit;
+  if DialogOverLent or not Application.Active then Exit;
+  if (Form = FHandedFrom) or not FormIsUp(FActiveForm) then ActivateWindow;
+end;
+
 procedure TTyCustomPopover.AppDeactivated(Sender: TObject);
 begin
-  if FShowing and FPassive and not FocusInOpened then WentElsewhere;
+  if FShowing and FPassive and not FocusInOpened and not DialogOverLent then WentElsewhere;
 end;
 
 function TTyCustomPopover.AnchorGone: Boolean;
@@ -2898,13 +2965,14 @@ begin
   if not FShowing then Exit;
   if FPassive then
   begin
-    if AnchorGone then
+    if not FLent and AnchorGone then
     begin
       Hide;
       Exit;
     end;
     // A dialog of the system takes the activation too, and there is no form to tell of it.
-    if FCloseOnClickOutside and (Application.ModalLevel > FModalLevel) and not FocusInOpened then
+    if FCloseOnClickOutside and not FLent and (Application.ModalLevel > FModalLevel)
+       and not FocusInOpened then
     begin
       Dismiss(phrClickOutside);
       Exit;

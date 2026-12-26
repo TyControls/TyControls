@@ -684,6 +684,7 @@ begin
   Reg(TTyPopoverWindow);
   Reg(TTyCustomPopover);
   Reg(TTyPopover);
+  Reg(TTyOpenedForm);
   Reg(TTyPopupSurface);
   Reg(TTyCustomPreviewBox);
   Reg(TTyPreviewBox);
