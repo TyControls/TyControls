@@ -45,7 +45,7 @@ uses tyControls.TreeView, tyControls.Columns;
 | `EmptyListMessage` | `TCaption` | `''` | 树为空时在内容区居中显示的提示文字 |
 | `ShowButtons` | `Boolean` | `True` | 是否绘制展开 / 折叠按钮（±方块） |
 | `ShowTreeLines` | `Boolean` | `True` | 是否绘制树线（总开关）；画成什么样由主题令牌决定，见上文「树线与展开符号」 |
-| `ShowRoot` | `Boolean` | `True` | 根节点是否显示展开按钮 / 缩进（`False` 时根节点平铺无缩进） |
+| `ShowRoot` | `Boolean` | `True` | 根节点是否显示展开按钮 / 缩进。`False` 时根节点平铺无缩进，不画展开按钮和它的竖线，那里点了也不会展开（#746，3.0.7 起）；有子节点的根节点仍可以用键盘和双击展开 |
 | `ToggleOnDblClick` | `Boolean` | `True` | 双击一行是否展开 / 折叠该节点（双击展开按钮或复选框不算，那两处每次按下已经各自生效） |
 | `HotTrack` | `Boolean` | `False` | 是否高亮鼠标悬停行（`:hover` 状态） |
 | `SearchTimeout` | `Integer` | `1000` | 键入查找（type-to-find）缓冲区空闲多少毫秒后自动重置 |

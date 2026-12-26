@@ -25,7 +25,7 @@ unit test.treeview.lines;
 interface
 
 uses
-  Classes, SysUtils, Types, Graphics, Controls, Forms, fpcunit, testregistry,
+  Classes, SysUtils, Types, Graphics, Controls, Forms, LCLType, ComCtrls, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.Columns,
   tyControls.TreeView, tyControls.BuiltinThemes;
@@ -35,6 +35,9 @@ type
   public
     procedure XRender(ABmp: TBGRABitmap; APPI: Integer = 96);
     function XBorder: TTyColor;
+    procedure XPress(X, Y: Integer);
+    procedure XDblClick;
+    procedure XKey(AKey: Word);
   end;
 
   TTreeViewLinesTest = class(TTestCase)
@@ -59,6 +62,11 @@ type
     procedure CheckXs(const AMsg: string; const AExpected: array of Integer;
       const AActual: TIntegerDynArray);
     procedure UseColumns;
+    { #746: do row ARow of the two pictures differ? }
+    function RowDiffers(A, B: TBGRABitmap; ARow: Integer): Boolean;
+    { #746: without ShowRoot, neither root (rows 0 and 4) has an expander, drawn or to hit;
+      A1 (row 1) has its own }
+    procedure CheckRootsHaveNoExpander(const AWhat: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -66,6 +74,9 @@ type
     procedure TestTheDefaultDrawsGuidesThatDoNotReachTheExpander;
     procedure TestClassicDrawsTheConnectors;
     procedure TestAGuideRunsUnderALastChildToo;
+    procedure TestWithoutShowRootTheMarginIsEmpty;
+    procedure TestWithoutShowRootARootHasNoExpander;
+    procedure TestARootWithoutAnExpanderStillOpens;
     procedure TestNoneDrawsNoLines;
     procedure TestShowTreeLinesIsTheMasterSwitch;
     procedure TestTheThemeChoosesForEveryTree;
@@ -110,6 +121,22 @@ end;
 function TTvLinesAccess.XBorder: TTyColor;
 begin
   Result := CurrentStyle.BorderColor;
+end;
+
+procedure TTvLinesAccess.XPress(X, Y: Integer);
+begin
+  MouseDown(mbLeft, [ssLeft], X, Y);
+  MouseUp(mbLeft, [], X, Y);
+end;
+
+procedure TTvLinesAccess.XDblClick;
+begin
+  DblClick;
+end;
+
+procedure TTvLinesAccess.XKey(AKey: Word);
+begin
+  KeyDown(AKey, []);
 end;
 
 procedure TTreeViewLinesTest.SetUp;
@@ -199,7 +226,7 @@ end;
 function TTreeViewLinesTest.Render: TBGRABitmap;
 begin
   Result := TBGRABitmap.Create(FTree.Width, FTree.Height);
-  FTree.XRender(Result);
+  FTree.XRender(Result, FTree.Font.PixelsPerInch);
 end;
 
 function TTreeViewLinesTest.IsLine(ABmp: TBGRABitmap; X, Y: Integer): Boolean;
@@ -350,6 +377,158 @@ begin
   finally
     bmp.Free;
   end;
+end;
+
+{ #746. Without ShowRoot the top level has no slot, so nothing of its expander and no line of it
+  either: a wide margin has room for one where the slot would be. }
+procedure TTreeViewLinesTest.TestWithoutShowRootTheMarginIsEmpty;
+var
+  bmp: TBGRABitmap;
+  i, x, y, inMargin: Integer;
+begin
+  FTree.ShowRoot := False;
+  for i := 0 to 1 do
+  begin
+    if i = 0 then FTree.StyleOverride := RED + '--treeview-lines: classic; --treeview-margin: 40px'
+    else FTree.StyleOverride := RED + '--treeview-margin: 40px';
+    bmp := Render;
+    try
+      AssertTrue('the child''s own lines are there', LineCount(bmp) > 0);
+      inMargin := 0;
+      for y := 0 to bmp.Height - 1 do
+        for x := 0 to 39 do
+          if IsLine(bmp, x, y) then Inc(inMargin);
+      AssertEquals('and the margin is empty', 0, inMargin);
+    finally
+      bmp.Free;
+    end;
+  end;
+end;
+
+function TTreeViewLinesTest.RowDiffers(A, B: TBGRABitmap; ARow: Integer): Boolean;
+var
+  x, y, y0: Integer;
+begin
+  y0 := RowTop(ARow);
+  for y := y0 to y0 + RowH(0) - 1 do
+    for x := 0 to A.Width - 1 do
+      if A.GetPixel(x, y) <> B.GetPixel(x, y) then Exit(True);
+  Result := False;
+end;
+
+procedure TTreeViewLinesTest.CheckRootsHaveNoExpander(const AWhat: string);
+var
+  shown, off: TBGRABitmap;
+  row, x, y: Integer;
+  part: TTyTreeHitPart;
+  n: PTyTreeNode;
+  r: TRect;
+begin
+  off := nil;
+  shown := Render;
+  try
+    FTree.ShowButtons := False;
+    off := Render;
+    FTree.ShowButtons := True;
+    AssertFalse(AWhat + ': Alpha, open: nothing drawn', RowDiffers(shown, off, 0));
+    AssertFalse(AWhat + ': Beta, closed: nothing drawn', RowDiffers(shown, off, 4));
+    AssertTrue(AWhat + ': A1 has its expander', RowDiffers(shown, off, 1));
+  finally
+    off.Free;
+    shown.Free;
+  end;
+  for row := 0 to 1 do
+  begin
+    y := RowTop(row * 4) + RowH(0) div 2;
+    n := FTree.GetNodeAtPoint(FTree.Width div 2, y, part);
+    AssertTrue(AWhat + ': precondition: a root with children',
+      FTree.HasChildren[n] and (FTree.GetNodeLevel(n) = 0));
+    for x := 0 to FTree.Width - 1 do
+    begin
+      AssertTrue(AWhat + ': precondition: its row', FTree.GetNodeAtPoint(x, y, part) = n);
+      AssertFalse(Format('%s: root %d, x=%d: no expander to hit', [AWhat, row, x]), part = hpButton);
+      AssertFalse(Format('%s: root %d, x=%d: nor for GetHitTestInfoAt', [AWhat, row, x]),
+        htOnButton in FTree.GetHitTestInfoAt(x, y));
+      AssertTrue(Format('%s: root %d, x=%d: nor for GetNodeWithExpandSignAt', [AWhat, row, x]),
+        FTree.GetNodeWithExpandSignAt(x, y) = nil);
+    end;
+    AssertFalse(AWhat + ': and it has no rect', FTree.DisplayExpandSignRect(n, r));
+  end;
+  { A1's is where the hit test has it }
+  n := FTree.GetNodeAtPoint(FTree.Width div 2, RowTop(1) + 2, part);
+  AssertTrue(AWhat + ': A1''s expander has a rect', FTree.DisplayExpandSignRect(n, r));
+  FTree.GetNodeAtPoint((r.Left + r.Right) div 2, (r.Top + r.Bottom) div 2, part);
+  AssertTrue(AWhat + ': and is hit there', part = hpButton);
+end;
+
+{ #746. Without ShowRoot the top level has no room for an expander: it was drawn half outside
+  the left edge, or whole on a wide margin, and could be hit there. }
+procedure TTreeViewLinesTest.TestWithoutShowRootARootHasNoExpander;
+const
+  EXPANDERS: array[0..1] of string = ('chevron', 'plus-minus');
+var
+  i, ppi: Integer;
+  mirrored, columns: Boolean;
+  what: string;
+begin
+  FTree.Items.AddChild(FTree.Items[5], 'B1');   { Beta: a root with a child, collapsed }
+  FTree.SetBounds(0, 0, 400, 300);
+  FTree.ShowRoot := False;
+  for ppi := 0 to 1 do
+  begin
+    FTree.Font.PixelsPerInch := 96 + 48 * ppi;
+    for columns := False to True do
+    begin
+      if columns then UseColumns;
+      for mirrored := False to True do
+      begin
+        if mirrored then FTree.BiDiMode := bdRightToLeft else FTree.BiDiMode := bdLeftToRight;
+        for i := 0 to High(EXPANDERS) do
+        begin
+          what := Format('%d%%, columns %s, mirrored %s, %s',
+            [100 + 50 * ppi, BoolToStr(columns, True), BoolToStr(mirrored, True), EXPANDERS[i]]);
+          FTree.StyleOverride := '--treeview-expander: ' + EXPANDERS[i];
+          CheckRootsHaveNoExpander(what);
+          FTree.StyleOverride := '--treeview-margin: 40px; --treeview-expander: ' + EXPANDERS[i];
+          CheckRootsHaveNoExpander(what + ', a wide margin');
+        end;
+      end;
+    end;
+    FTree.Header.Columns.Clear;
+  end;
+  { with ShowRoot they have it }
+  FTree.Font.PixelsPerInch := 96;
+  FTree.BiDiMode := bdLeftToRight;
+  FTree.ShowRoot := True;
+  AssertTrue('ShowRoot: Alpha''s is there to hit', FirstX(hpButton, 0) >= 0);
+end;
+
+{ #746. The keyboard and a double-click open such a root; a click where the expander was is one
+  on the row. }
+procedure TTreeViewLinesTest.TestARootWithoutAnExpanderStillOpens;
+var
+  beta: PTyTreeNode;
+  y: Integer;
+begin
+  FTree.Items.AddChild(FTree.Items[5], 'B1');
+  FTree.StyleOverride := '--treeview-margin: 40px';
+  FTree.ShowRoot := False;
+  beta := FTree.Items[5].Node;
+  y := RowTop(4) + RowH(0) div 2;
+  FTree.XPress(40 - 8, y);
+  AssertFalse('a click on the margin does not open it', FTree.Expanded[beta]);
+  FTree.XPress(60, y);
+  AssertTrue('precondition: Beta has the focus', FTree.FocusedNode = beta);
+  FTree.XDblClick;
+  AssertTrue('a double-click does', FTree.Expanded[beta]);
+  FTree.XDblClick;
+  AssertFalse('and closes it', FTree.Expanded[beta]);
+  FTree.XKey(VK_RIGHT);
+  AssertTrue('so does the right arrow', FTree.Expanded[beta]);
+  FTree.XKey(VK_LEFT);
+  AssertFalse('and the left one closes it', FTree.Expanded[beta]);
+  FTree.XKey(VK_ADD);
+  AssertTrue('and the plus of the keypad', FTree.Expanded[beta]);
 end;
 
 procedure TTreeViewLinesTest.TestNoneDrawsNoLines;
