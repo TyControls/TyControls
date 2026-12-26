@@ -989,8 +989,31 @@ type
     FColPlace:         array of Integer;
     FColCacheValid:    Boolean;
     FColCachePPI:      Integer;
-    { #739: the scale (Dpi) the places kept in pixels are of. }
+    { #739: the scale (Dpi) the places kept in pixels are of. #756: Dpi is this one. }
     FScale:            Integer;
+    { #756. The scroll offsets are pixels too. The first row and column shown are kept over a
+      change of the scale: the row's display position and the column's index, -1 for none, and
+      how much of each is scrolled away, Part of Whole px. The offsets are made of them again
+      (PutScrollBack) each time the bars are laid out: a scaling passes through sizes and scales
+      that do not belong together -- the new font in the old size, the parent's old font in the
+      new size, a grid that follows its parent before that has its size -- and a position cut
+      off at the end there is not lost. Forgotten when somebody scrolls, when a paint has shown
+      what there is, and when the rows or columns are others (FHeldHeight, FHeldWidth: how large
+      they were) or the column has moved (FHeldPlace: where it was). }
+    FHeldRow, FHeldRowPart, FHeldRowWhole, FHeldHeight: Integer;
+    FHeldCol, FHeldColPart, FHeldColWhole, FHeldWidth, FHeldPlace: Integer;
+    { #756: how much of the cell being edited was in view then (CellInView), -1 for not looked at.
+      It does not get out of view by the scaling: where less fits, the grid scrolls on from the
+      position held just far enough (KeepEditedCell) -- at every layout again, so what it does in
+      a size on the way is gone with that size. }
+    FHeldEdit:         Integer;
+    { #756: how thick the bars were at the scale that goes, while the grid looks at that (HoldScroll);
+      0: as thick as they are. LCL scales them before the grid. }
+    FOldBarSize:       Integer;
+    FPlacing:          Boolean;       { SetScrollX/Y place the grid within a layout: no more }
+    FBarsScale:        Integer;       { the scale the offsets and the bars are at }
+    FFitting:          Boolean;       { the grid itself is giving its columns other widths }
+    FTopLeftQueued:    Boolean;       { OnTopLeftChanged waits for the message loop }
     { --- 脏区重绘 ---
       上一帧的完整表面。滚动时正文那一大块像素是可以整体平移复用的,
       只有露出来的那一条带需要重画。
@@ -1113,6 +1136,15 @@ type
     { 左上角换格了就通知宿主。每一条改变滚动量的路径都要经过它 ——
       少接一条就是"用滚轮滚不发、拖滑块才发"这种最难查的半吊子事件。 }
     procedure NotifyTopLeftChanged;
+    procedure TellTopLeft(Data: PtrInt);
+    { #756: the first row and column kept (FHeldRow, FHeldCol), the offsets made of them at the
+      scale there is now, and the bars after a change of the scale }
+    procedure HoldScroll;
+    procedure PutScrollBack;
+    procedure KeepEditedCell;
+    procedure Rescale;
+    { 0 none of the cell is in view, 1 a part, 2 all of it }
+    function  CellInView(ACol, ARow: Integer): Integer;
     procedure SetOnTopLeftChanged(AValue: TNotifyEvent);
     procedure SetHeaderWordWrap(AValue: Boolean);
     procedure SetHeaderAutoHeight(AValue: Boolean);
@@ -1780,6 +1812,10 @@ type
     procedure Resize; override;
     { #739: another scale comes as another PixelsPerInch of the font }
     procedure FontChanged(Sender: TObject); override;
+    { #756: the cell a scaling keeps in view because an editor is open: the one it is open on, or
+      a cell that stands for it in a grid with another way of scrolling. False for none; the base
+      grid has no editor. }
+    function EditedCell(out ACol, ARow: Integer): Boolean; virtual;
     procedure Loaded; override;   { #155 }
     { #280: the style changed (a theme, StyleOverride, a controller): --grid-tree-root is read
       again here, and the row order rebuilt when it changed }
@@ -2874,6 +2910,7 @@ type
       because the selection holds more than that one cell. }
     function  CursorStandsOut(ACol, ARow: Integer): Boolean;
     procedure EditorFollowCell; override;
+    function  EditedCell(out ACol, ARow: Integer): Boolean; override;
     function  HoverIsHyperlink(X, Y: Integer): Boolean; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     { #154: the borrowed Hint and ShowHint given back. }
@@ -4668,7 +4705,10 @@ end;
 constructor TTyCustomGrid.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FScale := Dpi;
+  FScale := Font.PixelsPerInch;
+  FHeldRow := -1;
+  FHeldCol := -1;
+  FHeldEdit := -1;
   { 网格要接键盘。这行以前只在 TTyStringGrid 里写,于是 TTyDrawGrid 明明 published 了
     `TabStop default True`,构造出来却是 False —— 声明的默认值和实际值对不上,设计器
     还会把 TabStop=False 写进每个 .lfm。焦点也一样收不到:TTyCustomControl.MouseDown
@@ -4772,6 +4812,7 @@ end;
 
 destructor TTyCustomGrid.Destroy;
 begin
+  if FTopLeftQueued then Application.RemoveAsyncCalls(Self);
   { 先摘监听再释放:否则析构过程中列集合的变更会回调到半毁的控件上。 }
   FHeader.OnChange := nil;
   FHeader.Free;
@@ -4792,22 +4833,163 @@ end;
 
 function TTyCustomGrid.Dpi: Integer;
 begin
-  Result := Font.PixelsPerInch;
+  { #756: not the font's, which has the new one before the grid is told (FontChanged) }
+  Result := FScale;
   if Result <= 0 then Result := 96;
 end;
 
 procedure TTyCustomGrid.FontChanged(Sender: TObject);
+var
+  other: Boolean;
 begin
   { #739. Where the columns are is kept in pixels. Another scale comes as a change of the font,
     and they were not dropped then: the next paint put the cell editor where the old columns had
     its cell (EditorFollowCell) and only then took the new ones. Before inherited, which tells
     everybody who may ask. Where the rows are knows its scale (RowTops). }
-  if FScale <> Dpi then
+  other := (FScale <> Font.PixelsPerInch) and not (csDestroying in ComponentState);
+  if other then
   begin
-    FScale := Dpi;
+    HoldScroll;                        { #756: by the old scale's places }
+    FScale := Font.PixelsPerInch;
     InvalidateColumnCache;
   end;
   inherited FontChanged(Sender);
+  { no bars: the grid is just being made }
+  if other and (FHScroll <> nil) then Rescale;
+end;
+
+procedure TTyCustomGrid.HoldScroll;
+var
+  M: TTyGridMetrics;
+  first, last, rowTop, fixedTop, fixedH, c, r: Integer;
+begin
+  if FHeldEdit < 0 then
+  begin
+    FHeldEdit := 0;
+    if EditedCell(c, r) then
+    begin
+      FOldBarSize := ScaleI(ActiveController.Metric('--scrollbar-size', TyScrollbarSize));
+      try
+        FHeldEdit := CellInView(c, r);
+      finally
+        FOldBarSize := 0;
+      end;
+    end;
+  end;
+  { at the start there is nothing to put back, except from where the edited cell takes it }
+  if (FHeldRow < 0) and ((FScrollY > 0) or (FHeldEdit > 0)) then
+  begin
+    M := GridMetrics;
+    M.ClientH := MaxInt div 4;         { the first row is the first one in any height }
+    if TyGridVisibleRows(M, first, last) then
+    begin
+      TyGridRowExtent(first, M, rowTop, FHeldRowWhole);
+      fixedTop := 0;
+      if FFixedRows > 0 then TyGridRowExtent(FFixedRows, M, fixedTop, fixedH);
+      FHeldRowPart := FScrollY - (rowTop - fixedTop);
+      if FHeldRowWhole > 0 then FHeldRow := first;
+    end;
+  end;
+  if (FHeldCol < 0) and ((FScrollX > 0) or (FHeldEdit > 0)) then
+  begin
+    c := GetLeftCol;
+    FHeldColWhole := ColumnWidthPx(c);
+    if FHeldColWhole > 0 then
+    begin
+      FHeldCol := c;
+      FHeldPlace := ColumnPlace(c);
+      FHeldColPart := FScrollX - (FColBasePx[c] - FrozenWidthPx);
+    end;
+  end;
+end;
+
+function TTyCustomGrid.EditedCell(out ACol, ARow: Integer): Boolean;
+begin
+  ACol := -1;
+  ARow := -1;
+  Result := False;
+end;
+
+function TTyCustomGrid.CellInView(ACol, ARow: Integer): Integer;
+var
+  r: TRect;
+begin
+  r := CellVisibleRect(ACol, ARow);
+  if IsRectEmpty(r) then Result := 0
+  else if EqualRect(r, CellRect(ACol, ARow)) then Result := 2
+  else Result := 1;
+end;
+
+procedure TTyCustomGrid.KeepEditedCell;
+var
+  c, r: Integer;
+begin
+  if (FHeldEdit <= 0) or not EditedCell(c, r) or (CellInView(c, r) >= FHeldEdit) then Exit;
+  FPlacing := True;
+  try
+    ScrollIntoView(c, r);
+  finally
+    FPlacing := False;
+  end;
+  SyncScrollBars;
+end;
+
+procedure TTyCustomGrid.PutScrollBack;
+var
+  M: TTyGridMetrics;
+  pos, rowTop, rowH, fixedTop, fixedH, w, p: Integer;
+begin
+  if FHeldRow >= 0 then
+  begin
+    M := GridMetrics;
+    pos := Min(FHeldRow, M.RowCount - 1);
+    FScrollY := 0;
+    if pos >= FFixedRows then
+    begin
+      TyGridRowExtent(pos, M, rowTop, rowH);
+      fixedTop := 0;
+      if FFixedRows > 0 then TyGridRowExtent(FFixedRows, M, fixedTop, fixedH);
+      { rounded, but never on to the next row }
+      FScrollY := rowTop - fixedTop
+        + Max(0, Min(MulDiv(FHeldRowPart, rowH, FHeldRowWhole), rowH - 1));
+    end;
+    FHeldHeight := ContentHeightPx;
+  end;
+  if FHeldCol >= 0 then
+  begin
+    w := ColumnWidthPx(FHeldCol);
+    if w > 0 then
+    begin
+      FScrollX := Max(0, FColBasePx[FHeldCol] - FrozenWidthPx)     { it may be frozen by now }
+        + Max(0, Min(MulDiv(FHeldColPart, w, FHeldColWhole), w - 1));
+      { each column is rounded on its own, so the one before may reach a pixel into this one,
+        and would be the first }
+      p := ColumnPlace(FHeldCol) - 1;
+      while (p >= FFixedCols) and (ColumnWidthPx(ColumnAtPlace(p)) = 0) do Dec(p);
+      if p >= FFixedCols then
+        FScrollX := Max(FScrollX, FColBasePx[ColumnAtPlace(p)] + ColumnWidthPx(ColumnAtPlace(p))
+          - FrozenWidthPx);
+    end;
+    FHeldWidth := ContentWidthPx;
+  end;
+end;
+
+procedure TTyCustomGrid.Rescale;
+begin
+  UpdateScrollBars;
+  { The first row or column may have changed after all: more rows fit at the end of a smaller
+    scale. That is known when the scaling is through, and the grid is not told of that. }
+  if Assigned(FOnTopLeftChanged) and not FTopLeftQueued then
+  begin
+    FTopLeftQueued := True;
+    Application.QueueAsyncCall(@TellTopLeft, 0);
+  end;
+end;
+
+procedure TTyCustomGrid.TellTopLeft(Data: PtrInt);
+begin
+  FTopLeftQueued := False;
+  NotifyTopLeftChanged;
 end;
 
 function TTyCustomGrid.ScaleI(AValue: Integer): Integer;
@@ -5088,14 +5270,16 @@ end;
 function TTyCustomGrid.ViewportW: Integer;
 begin
   Result := ClientWidth;
-  if (FVScroll <> nil) and FVScroll.Visible then Dec(Result, FVScroll.Width);
+  if (FVScroll <> nil) and FVScroll.Visible then
+    if FOldBarSize > 0 then Dec(Result, FOldBarSize) else Dec(Result, FVScroll.Width);
   if Result < 0 then Result := 0;
 end;
 
 function TTyCustomGrid.ViewportH: Integer;
 begin
   Result := ClientHeight;
-  if (FHScroll <> nil) and FHScroll.Visible then Dec(Result, FHScroll.Height);
+  if (FHScroll <> nil) and FHScroll.Visible then
+    if FOldBarSize > 0 then Dec(Result, FOldBarSize) else Dec(Result, FHScroll.Height);
   { 汇总带钉在底部、不滚动 —— 从视口里扣掉,否则最后一行会钻到它底下。 }
   Dec(Result, FooterHeightPx);
   if Result < 0 then Result := 0;
@@ -5138,7 +5322,14 @@ begin
   { #155:coAutoSpring 的列分掉宽度的变化 —— DistributeSpring 从前没有调用点。
     AutoFillColumns 开着时整行由它铺满,弹簧就不再插手。 }
   if not FAutoFillColumns and not (csLoading in ComponentState) then
-    FHeader.Columns.SpringTo(UnscaleI(ClientWidth), FSpringW);
+  begin
+    FFitting := True;
+    try
+      FHeader.Columns.SpringTo(UnscaleI(ClientWidth), FSpringW);
+    finally
+      FFitting := False;
+    end;
+  end;
   UpdateScrollBars;
 end;
 
@@ -5433,7 +5624,7 @@ end;
 procedure TTyCustomGrid.UpdateScrollBars;
 var
   sb, vw, vh, pass, bodyH, bodyW, maxV, maxH: Integer;
-  needV, needH: Boolean;
+  needV, needH, fitting: Boolean;
 begin
   { csDestroying 留着,判空删了 —— 两句看着像一对,实际管的是**两件事**。
     析构那一侧:两个字段那时是野指针而不是 nil,判空救不了,csDestroying 才是护栏。
@@ -5444,6 +5635,16 @@ begin
   sb := ScaleI(ActiveController.Metric('--scrollbar-size', TyScrollbarSize));
   needV := False;
   needH := False;
+
+  { #756: other rows or columns since the bars were laid out last: the held position was not of
+    them. Not what the grid does to its columns itself, below and in Resize: it does that at
+    every size a scaling passes through. }
+  if (FBarsScale = Dpi) and not FFitting then
+  begin
+    if (FHeldRow >= 0) and (ContentHeightPx <> FHeldHeight) then FHeldRow := -1;
+    if (FHeldCol >= 0) and ((ContentWidthPx <> FHeldWidth)
+       or (ColumnPlace(FHeldCol) <> FHeldPlace)) then FHeldCol := -1;
+  end;
 
   { 自动列宽。两条都放在两趟收敛**之前**:列宽变了会影响横向内容量,
     进而影响横条是否出现。
@@ -5466,17 +5667,26 @@ begin
     LCL gave up after 2000 rounds ("InvalidatePreferredSize loop detected"). Filled columns
     that never overshoot keep the horizontal bar out, so the vertical bar depends on the
     rows alone and the bars settle. }
-  if FAutoFillColumns and not FSyncingScroll then
-    FHeader.Columns.DistributeFill(TyFitLogicalWidth(ViewportW, Dpi)
-      - IfThen(FShowIndicator, FIndicatorWidth, 0), FMinColWidth, FMaxColWidth);   { #127 }
-  { #127:喂给 ApplyAutoSize 的也是列可用的宽度(与铺满同一个式子)。从前给的是
-    ClientWidth - 冻结列宽,而 ApplyAutoSize 自己又减了一遍所有可见列(冻结列在内),
-    冻结列就被减了两次;用 ClientWidth 也没让出纵向滚动条那一条。 }
-  if (hoAutoResize in FHeader.Options) and (FHeader.AutoSizeIndex >= 0)
-     and not FSyncingScroll then
-    FHeader.Columns.ApplyAutoSize(TyFitLogicalWidth(ViewportW, Dpi)
-      - IfThen(FShowIndicator, FIndicatorWidth, 0), FHeader.AutoSizeIndex,
-      FMinColWidth, FMaxColWidth);
+  fitting := FFitting;
+  FFitting := True;
+  try
+    if FAutoFillColumns and not FSyncingScroll then
+      FHeader.Columns.DistributeFill(TyFitLogicalWidth(ViewportW, Dpi)
+        - IfThen(FShowIndicator, FIndicatorWidth, 0), FMinColWidth, FMaxColWidth);   { #127 }
+    { #127:喂给 ApplyAutoSize 的也是列可用的宽度(与铺满同一个式子)。从前给的是
+      ClientWidth - 冻结列宽,而 ApplyAutoSize 自己又减了一遍所有可见列(冻结列在内),
+      冻结列就被减了两次;用 ClientWidth 也没让出纵向滚动条那一条。 }
+    if (hoAutoResize in FHeader.Options) and (FHeader.AutoSizeIndex >= 0)
+       and not FSyncingScroll then
+      FHeader.Columns.ApplyAutoSize(TyFitLogicalWidth(ViewportW, Dpi)
+        - IfThen(FShowIndicator, FIndicatorWidth, 0), FHeader.AutoSizeIndex,
+        FMinColWidth, FMaxColWidth);
+  finally
+    FFitting := fitting;
+  end;
+  { #756: the offsets, by the columns as they were just made to fit }
+  FBarsScale := Dpi;
+  PutScrollBack;
 
   { 两趟收敛"互夺":一条轴出现滚动条会吃掉另一条轴的可用空间,可能反过来又逼出对方。 }
   for pass := 0 to 1 do
@@ -5574,6 +5784,7 @@ begin
   finally
     FSyncingScroll := False;
   end;
+  KeepEditedCell;         { #756: the view is what it is only now that the bars are there }
   EditorFollowCell;
 end;
 
@@ -7274,6 +7485,13 @@ procedure TTyCustomGrid.SetScrollX(AValue: Integer);
 begin
   if AValue < 0 then AValue := 0;
   if AValue > MaxScrollX then AValue := MaxScrollX;
+  if FPlacing then
+  begin
+    FScrollX := AValue;
+    Exit;
+  end;
+  FHeldCol := -1;
+  FHeldEdit := -1;
   if FScrollX = AValue then Exit;
   FScrollX := AValue;
   SyncScrollBars;
@@ -7294,6 +7512,13 @@ var
 begin
   if AValue < 0 then AValue := 0;
   if AValue > MaxScrollY then AValue := MaxScrollY;
+  if FPlacing then
+  begin
+    FScrollY := AValue;
+    Exit;
+  end;
+  FHeldRow := -1;
+  FHeldEdit := -1;
   if FScrollY = AValue then Exit;
   dy := AValue - FScrollY;
   FScrollY := AValue;
@@ -9939,6 +10164,9 @@ end;
 
 procedure TTyCustomGrid.Paint;
 begin
+  FHeldRow := -1;     { #756: what is shown now is what is kept at the next scale }
+  FHeldCol := -1;
+  FHeldEdit := -1;
   EditorFollowCell;   { a no-op unless the editor's place changed since it was last put }
   RenderTo(Canvas, ClientRect, Dpi);
 end;
@@ -20888,6 +21116,13 @@ begin
   r := WidenEditorRect(FEditCol, FEditRow, r);
   if FEditKind = gekMemo then r.Bottom := Max(r.Bottom, r.Top + ScaleI(72));
   Result := r;
+end;
+
+function TTyStringGrid.EditedCell(out ACol, ARow: Integer): Boolean;
+begin
+  ACol := FEditCol;
+  ARow := FEditRow;
+  Result := FEditing;
 end;
 
 { #48. The editor's place was worked out once, when editing started, and nothing moved it
