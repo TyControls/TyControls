@@ -22,10 +22,12 @@ type
     procedure TestItemsUpdateDefersPaintButNotItemChange;
     procedure TestCheckAllBatchesOnlyChangedRows;
     procedure TestItemsUpdateKeepsPopupFlagsAndHighlight;
+    procedure TestADisabledItemCanBeReadOnTheSelection;
     procedure TestCheckAllReleasesBatchesWhenAHandlerClosesAndRaises;
   end;
 implementation
-uses Forms, tyControls.CheckListBox;
+uses Types, Graphics, Forms, BGRABitmap, BGRABitmapTypes, tyControls.Controller, tyControls.BuiltinThemes,
+  tyControls.CheckListBox;
 
 type
   TCountedCheckCombo = class(TTyCheckComboBox)
@@ -275,6 +277,92 @@ begin
     c.Style := csDropDown;   // must be refused
     AssertTrue('stays csDropDownList', c.Style = csDropDownList);
   finally c.Free; end;
+end;
+
+{ #755. In the drop-down list a disabled item took the grey of a disabled list on the selected row
+  too, which is filled with the accent, and could hardly be read there. It has the ink of that row
+  now; on any other row it is grey, as it was. }
+procedure TCheckComboBoxTest.TestADisabledItemCanBeReadOnTheSelection;
+var
+  ctl: TTyStyleController;
+  c: TTyCheckComboBox;
+  lst: TTyCheckComboPopupList;
+
+  function Shot(ADisabled, ASelected: Integer): TBGRABitmap;
+  var
+    b: TBitmap;
+    i: Integer;
+  begin
+    for i := 0 to 2 do c.ItemEnabled[i] := i <> ADisabled;
+    lst.ItemIndex := ASelected;
+    b := TBitmap.Create;
+    try
+      b.PixelFormat := pf32bit;
+      b.SetSize(lst.Width, lst.Height);
+      lst.RenderWithOwnerDraw(b.Canvas, Rect(0, 0, lst.Width, lst.Height), 96);
+      Result := TBGRABitmap.Create(b);
+    finally
+      b.Free;
+    end;
+  end;
+
+  { do the texts of row ARow, right of the boxes, look the same? }
+  function SameText(A, B: TBGRABitmap; ARow: Integer): Boolean;
+  var
+    r: TRect;
+    x, y: Integer;
+  begin
+    r := lst.ItemRect(ARow);
+    for y := r.Top + 2 to r.Bottom - 3 do
+      for x := r.Left + 30 to r.Right - 4 do
+        if A.GetPixel(x, y) <> B.GetPixel(x, y) then Exit(False);
+    Result := True;
+  end;
+
+var
+  name, mode, where: string;
+  off, on_: TBGRABitmap;
+begin
+  TyRegisterBuiltinThemes;
+  ctl := TTyStyleController.Create(nil);
+  c := TTyCheckComboBox.Create(nil);
+  try
+    c.Controller := ctl;
+    c.Font.PixelsPerInch := 96;
+    c.Items.CommaText := 'one,two,three';
+    lst := TTyCheckComboPopupList.Create(c);
+    lst.Controller := ctl;
+    lst.Font.PixelsPerInch := 96;
+    lst.Items.Assign(c.Items);
+    lst.SetBounds(0, 0, 160, 100);
+    for name in TStringArray.Create('default', 'classic', 'win11', 'bootstrap') do
+      for mode in TStringArray.Create('light', 'dark') do
+      begin
+        ctl.ThemeName := name;
+        ctl.Mode := mode;
+        where := name + ' ' + mode;
+        on_ := Shot(-1, 1);
+        off := Shot(1, 1);
+        try
+          AssertTrue(where + ': on the selection it is read as an enabled one is', SameText(on_, off, 1));
+        finally
+          off.Free;
+          on_.Free;
+        end;
+        if name <> 'classic' then Continue;   { it has a grey of its own for a disabled list }
+        on_ := Shot(-1, 0);
+        off := Shot(1, 0);
+        try
+          AssertFalse(where + ': on any other row it is grey', SameText(on_, off, 1));
+        finally
+          off.Free;
+          on_.Free;
+        end;
+      end;
+  finally
+    c.Free;
+    ctl.Free;
+  end;
 end;
 
 initialization

@@ -240,9 +240,11 @@ begin
   end;
 
   { Row text: a disabled row takes the list's own :disabled ink so it reads as
-    unavailable without the caller having to grey the string itself. }
+    unavailable without the caller having to grey the string itself. #755: not in the selected
+    row, whose ground is not the one that ink was chosen for: it has the row's own ink there,
+    and the box says that it is off. }
   ink := AStyle.TextColor;
-  if not rowEnabled then
+  if not (rowEnabled or Selected[AIndex]) then
     ink := ActiveController.Model.ResolveStyle(GetStyleTypeKey, '', [tysDisabled]).TextColor;
   textR := Rect(boxR.Right + pad, ARowRect.Top,
     ARowRect.Right - P.Scale(AStyle.Padding.Right), ARowRect.Bottom);
