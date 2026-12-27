@@ -127,6 +127,14 @@ type
     function ThemedBgColor(out AColor: TTyColor): Boolean;
   end;
 
+  { #769. For a container that paints the background of its style in full, whatever opacity the
+    style has as well: the page of a ribbon and the backstage, which are the ground their controls
+    stand on. Without it a disabled one passes for a container the form's picture shows through,
+    and a disabled control on it is faded toward the picture. }
+  ITyFullGround = interface
+    ['{95936665-B8DD-43D6-B877-B5860A568AE0}']
+  end;
+
   { A container's own look does not change between the frames a moving CHILD forces out of it.
     A graphic control's Invalidate damages its PARENT (that is how it gets a background), and
     the parent's Paint then renders its WHOLE client area -- measured at ~23 ns/px once warm,
@@ -2926,6 +2934,7 @@ begin
   begin
     if not (p is TTyCustomControl) then Exit;
     st := TTyCustomControl(p).CurrentStyle;
+    if Supports(p, ITyFullGround) then Exclude(st.Present, tpOpacity);   // #769
     corners := TyEffectiveCorners(st);
     TyApplyRenderStyle(st, corners);
     if TyFrameBodyCovers(st) then Exit;

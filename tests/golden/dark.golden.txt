@@ -122,7 +122,7 @@ TyRibbon||0 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1
 TyRibbon||1 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbon||2 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbon||3 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyRibbon||4 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyRibbon||4 => pres[0,1,2,3,4,7,9,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=500 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbonGroup||0 => pres[0,1,2,3,7,] bg=k1/00FFFFFF ut=0 txt=80E5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbonGroup||1 => pres[0,1,2,3,7,] bg=k1/00FFFFFF ut=0 txt=80E5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbonGroup||2 => pres[0,1,2,3,7,] bg=k1/00FFFFFF ut=0 txt=80E5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
@@ -272,7 +272,7 @@ TyRibbonBackstage||0 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=F
 TyRibbonBackstage||1 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbonBackstage||2 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbonBackstage||3 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyRibbonBackstage||4 => pres[0,1,2,3,4,7,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyRibbonBackstage||4 => pres[0,1,2,3,4,7,9,] bg=k1/FF1E1E1E ut=0 txt=FFE5E7EB bd=FF3F3F46/1/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/0 op=500 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbonQuickAccess||0 => pres[0,1,7,8,] bg=k1/FF272727 ut=0 txt=FFE5E7EB bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/700 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbonQuickAccess||1 => pres[0,1,7,8,] bg=k1/FF272727 ut=0 txt=FFE5E7EB bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/700 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyRibbonQuickAccess||2 => pres[0,1,7,8,] bg=k1/FF272727 ut=0 txt=FFE5E7EB bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/9/700 op=1000 sh=00000000/0/0,0 ol=00000000/0/0

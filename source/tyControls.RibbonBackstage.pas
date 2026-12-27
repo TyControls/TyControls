@@ -33,7 +33,7 @@ const
 type
   TTyBackstageSelectEvent = procedure(Sender: TObject; AIndex: Integer) of object;
 
-  TTyRibbonBackstage = class(TTyCustomControl)
+  TTyRibbonBackstage = class(TTyCustomControl, ITyFullGround)
   private
     FCommands: TStrings;
     FCommandGlyphs: TStrings;
@@ -433,10 +433,11 @@ var
   nt, nb, k, divY, lineH: Integer;
   rr: TRect;
   arrowCx, arrowCy: Integer;
-  glyph: TBGRABitmap;
+  glyph, ground: TBGRABitmap;
   glyphName: string;
   sepFill: TTyFill;
 begin
+  ground := nil;
   P := TTyPainter.Create;
   try
     P.BeginPaint(ACanvas, ARect, APPI);
@@ -451,6 +452,15 @@ begin
     ContentS := CurrentStyle;
     if tpBackground in ContentS.Present then
       P.FillBackground(Rect(0, 0, W, H), ContentS.Background, 0);
+    { #769: that surface is the ground of the controls the application puts there, so it stays,
+      and what is drawn on it fades toward it. One that lets the window through does not count. }
+    if (P.Opacity < 1) and (P.Bitmap.GetPixel(0, 0).alpha = 255)
+      and (P.Bitmap.GetPixel(P.Bitmap.Width - 1, P.Bitmap.Height - 1).alpha = 255) then
+    begin
+      ground := P.Bitmap.Duplicate as TBGRABitmap;
+      P.OpacityBaseImage := ground;
+      P.OpacityBaseOffset := Point(0, 0);
+    end;
 
     // Sidebar accent panel via the 'TyButton' primary style.
     { The backstage's font, the accent's ink (#113): the sidebar is an accent surface. }
@@ -553,6 +563,7 @@ begin
     P.EndPaint;
   finally
     P.Free;
+    ground.Free;
   end;
 end;
 

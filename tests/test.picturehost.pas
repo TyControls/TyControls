@@ -19,7 +19,7 @@ uses
   BGRABitmap, BGRABitmapTypes,
   fpcunit, testregistry,
   tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Form, tyControls.Button,
-  tyControls.Panel,
+  tyControls.Panel, tyControls.Ribbon, tyControls.RibbonBackstage,
   test.devicescale.support;
 
 type
@@ -41,6 +41,8 @@ type
     procedure TestADimmedButtonsCornersAreThePicture;
     procedure TestADimmedButtonIsDimmedTowardThePicture;
     procedure TestADimmedButtonOnAnOpaquePanelIsDimmedTowardThePanel;
+    procedure TestADimmedButtonInADisabledRibbonIsDimmedTowardItsPage;   // #769
+    procedure TestADimmedButtonOnADisabledBackstageIsDimmedTowardIt;
     procedure TestAGhostButtonShowsThePicture;
     procedure TestAGhostButtonInADarkThemeShowsThePicture;
   end;
@@ -231,6 +233,61 @@ begin
     AssertTrue('the body: half grey, half the panel''s white, got ' + PixStr(p), Near(p, 160, 160, 160, 10));
     p := bmp.GetPixel(bmp.Width - 20, bmp.Height div 2);
     AssertTrue('the body at the other end: the same, got ' + PixStr(p), Near(p, 160, 160, 160, 10));
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TPictureHostTest.TestADimmedButtonInADisabledRibbonIsDimmedTowardItsPage;
+var
+  ribbon: TTyRibbon;
+  b: TTyButton;
+  bmp: TBGRABitmap;
+  p: TBGRAPixel;
+begin
+  // The page has the ribbon's own key and paints its ground in full, also where the opacity of
+  // that key fades the ribbon. Red when the opacity is taken for a page the picture shows through:
+  // half #404040 and half white is 160 in every channel, over the picture's red it is (160,32,32).
+  NewForm(Css(cDimmed + ' TyRibbon { background: #FFFFFF; } TyRibbon:disabled { opacity: 0.5; }'));
+  ribbon := TTyRibbon.Create(FForm);
+  ribbon.Controller := FCtl;
+  ribbon.Align := alNone;
+  ribbon.Parent := FForm;
+  ribbon.SetBounds(0, 0, cFormW, 120);
+  ribbon.AddPage('Home').Controller := FCtl;
+  ribbon.Enabled := False;
+  b := AddButton(ribbon.Pages[0], 10, 10, '', True);
+  bmp := Shoot(b);
+  try
+    p := bmp.GetPixel(20, 20);
+    AssertTrue('half way to the page, got ' + PixStr(p), Near(p, 160, 160, 160));
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TPictureHostTest.TestADimmedButtonOnADisabledBackstageIsDimmedTowardIt;
+var
+  stage: TTyRibbonBackstage;
+  b: TTyButton;
+  bmp: TBGRABitmap;
+  p: TBGRAPixel;
+begin
+  // Its content side keeps its colour as well, whatever the opacity of its style.
+  NewForm(Css(cDimmed + ' TyRibbonBackstage { background: #FFFFFF; } '
+    + 'TyRibbonBackstage:disabled { opacity: 0.5; }'));
+  stage := TTyRibbonBackstage.Create(FForm);
+  stage.Controller := FCtl;
+  stage.Align := alNone;
+  stage.Parent := FForm;
+  stage.SetBounds(0, 0, cFormW, 120);
+  stage.Visible := True;
+  stage.Enabled := False;
+  b := AddButton(stage, 10, 10, '', True);
+  bmp := Shoot(b);
+  try
+    p := bmp.GetPixel(20, 20);
+    AssertTrue('half way to the content side, got ' + PixStr(p), Near(p, 160, 160, 160));
   finally
     bmp.Free;
   end;

@@ -271,6 +271,7 @@ TyRibbon, TyRibbonBackstage {
   border-radius: 0;
   font-size: var(--font-size-base);
 }
+TyRibbon:disabled, TyRibbonBackstage:disabled { opacity: var(--disabled-opacity); }
 TyRibbonGroup {
   background: alpha(#FFFFFF, 0);
   color: var(--muted);

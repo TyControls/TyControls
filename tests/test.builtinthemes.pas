@@ -105,7 +105,7 @@ uses
   tyControls.HtmlLabel, tyControls.TyLabel, tyControls.ButtonGroup, tyControls.ListGroupPanel,
   tyControls.Panel, tyControls.StatusBar, tyControls.HeaderControl,
   tyControls.AdvancedListBox, tyControls.DateTimePicker, tyControls.SpinEdit, Menus,
-  tyControls.TabSet, tyControls.Menu;
+  tyControls.TabSet, tyControls.Menu, tyControls.Ribbon, tyControls.RibbonBackstage;
 
 function ThemesPath(const AName: string): string;
 begin
@@ -1723,6 +1723,7 @@ var
     pages: TTyPageControl;
     group: TTyListGroupPanel;
     tabs: TTyTabSet;
+    ribbon: TTyRibbon;
   begin
     TTyListBox(Put(TTyListBox, 'a list box')).Items.CommaText := 'one,two,three';
     TTyCheckListBox(Put(TTyCheckListBox, 'a check list box')).Items.CommaText := 'one,two,three';
@@ -1760,6 +1761,18 @@ var
     tabs.Tabs.CommaText := 'One,Two';
     tabs.TabHeight := cH;
     TTyMenuBar(Put(TTyMenuBar, 'a menu bar')).Menu := MainMenu;
+    { #769: its tabs, and what it draws itself over the strip }
+    ribbon := TTyRibbon(Put(TTyRibbon, 'a ribbon'));
+    ribbon.ShowCollapseButton := False;
+    ribbon.AddPage('Home');
+    ribbon.AddPage('Insert');
+    ribbon := TTyRibbon(Put(TTyRibbon, 'the File tab of a ribbon'));
+    ribbon.ShowCollapseButton := False;
+    ribbon.TabHeight := cH;
+    ribbon.FileTab := True;
+    ribbon := TTyRibbon(Put(TTyRibbon, 'the arrow of a ribbon'));
+    ribbon.TabHeight := cH;
+    TTyRibbonBackstage(Put(TTyRibbonBackstage, 'a ribbon''s backstage')).Commands.CommaText := 'One,Two';
   end;
 
   { As the control paints itself, through the window procedure's own entry. }

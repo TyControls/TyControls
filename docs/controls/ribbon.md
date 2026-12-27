@@ -22,6 +22,8 @@ Batch-C 的按钮家族([TTyGlyphButton](glyphbuttons.md)/[TTyGlyphContainerButt
 
 折叠(`Minimized`)时点标签弹出的页面,和分组放不下时点 `»` 弹出的窗口,在点别处或者按 Escape 时收起。从里面打开的下拉列表、日历和菜单算它们自己的东西(3.0.7 起,#766):选完之后窗口还开着,Escape 也先关里面那个。细节与工具条的溢出浮层相同,见 [toolbarex.md 第 8 节](toolbarex.md#8-注意事项)。
 
+禁用时(`Enabled = False`,或者某个父控件被禁用),标签条、边框和折叠箭头按主题里 `TyRibbon:disabled` 的 `opacity` 一起变淡,File 标签按禁用的按钮画(3.0.7 起,#769)。页面和分组的底色不变淡——它们是里面控件的底,控件各自按自己的 `:disabled` 变淡一次。自己写了 `TyRibbon` 规则的主题要一并写上 `TyRibbon:disabled`,内置的那条这时不再生效。
+
 > **右到左镜像:刻意不做。** 基类 `TTyCustomTabStrip` 的标签带已经支持 `BiDiMode := bdRightToLeft`
 > (`TTyPageControl` / `TTyTabSet` 都会镜像),但 Ribbon 自己的装饰件还没有:File 标签绘制并命中在
 > `x ∈ [0, FileTabWidthPx)`,折叠箭头在 `CollapseRectPx`,Alt KeyTip 徽标居中在标签矩形上,

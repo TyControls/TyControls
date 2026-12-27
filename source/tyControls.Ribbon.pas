@@ -208,7 +208,7 @@ type
   end;
 
   { One ribbon tab page — hosts groups. }
-  TTyRibbonPage = class(TTyCustomControl)
+  TTyRibbonPage = class(TTyCustomControl, ITyFullGround)
   private
     FCaption: TCaption;
     FContext: string;
@@ -816,6 +816,7 @@ begin
   P := TTyPainter.Create;
   try
     P.BeginPaint(Canvas, R, Font.PixelsPerInch);
+    P.Opacity := CurrentStyle.Opacity;   // #769: fades with the strip, whose layer has landed
     TyDrawChevron(P, ActiveController, Rect(0, 0, R.Right - R.Left, R.Bottom - R.Top), g, S.TextColor);
     P.EndPaint;
   finally
@@ -841,6 +842,7 @@ begin
   P := TTyPainter.Create;
   try
     P.BeginPaint(Canvas, Rect(0, 0, w, h), ppi);
+    P.Opacity := S.Opacity;   // #769: what most themes dim a disabled button with
     if tpBackground in S.Present then
       P.FillBackground(Rect(0, 0, w, h), S.Background, 0);
     P.DrawText(Rect(0, 0, w, h), FFileTabCaption, S.FontName, fs, S.FontWeight,
@@ -1281,6 +1283,8 @@ begin
     // Fill the surface only — NO border. The ribbon's own frame already draws the outer
     // border; a page border here would DOUBLE the edge in the empty area (where no group
     // covers it), making it look thicker than where groups sit. (Reported.)
+    // In full: the opacity of a disabled ribbon is not the page's (#769, ITyFullGround). It is
+    // the ground its controls stand on, which fade themselves toward it.
     if tpBackground in S.Present then
       P.FillBackground(Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top),
         S.Background, 0);

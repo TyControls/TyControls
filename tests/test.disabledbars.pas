@@ -1,14 +1,15 @@
 unit test.disabledbars;
-{ #763: a tab set and a menu bar that are disabled look it, and nothing on them is faded twice.
-  That every built-in theme has a rule for them is TThemeDisabledLookTest's. }
+{ #763, #769: a tab set, a menu bar and a ribbon that are disabled look it, and nothing on them is
+  faded twice. That every built-in theme has a rule for them is TThemeDisabledLookTest's. }
 {$mode objfpc}{$H+}
 interface
 
 uses
   Classes, SysUtils, Types, Controls, Forms, Graphics, Menus, LCLType, fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
-  tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.Panel,
-  tyControls.ButtonGroup, tyControls.TabStrip, tyControls.TabSet, tyControls.PageControl, tyControls.Menu;
+  tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.Panel, tyControls.Button,
+  tyControls.ButtonGroup, tyControls.TabStrip, tyControls.TabSet, tyControls.PageControl, tyControls.Menu, tyControls.Ribbon,
+  tyControls.RibbonBackstage;
 
 type
   TDisabledBarsTest = class(TTestCase)
@@ -20,8 +21,11 @@ type
     FPager: TTyPageControl;
     FMenu: TMainMenu;
     FBar: TTyMenuBar;
+    FRibbon: TTyRibbon;
+    FButton: TTyButton;
     { ACss after the rules every test has. }
     procedure Build(const ACss: string = '');
+    procedure BuildRibbon;
     { As the window procedure has it painted, over fuchsia. }
     function Shot(ACtl: TWinControl; AClip: PRect = nil): TBGRABitmap;
     function Inked(const AInk: TBGRAPixel): Integer;
@@ -43,6 +47,9 @@ type
     procedure TestAMenuBarShowsNothingOfThePointer;
     procedure TestAMenuBarWithoutARuleTakesTheBaseLook;
     procedure TestAnOpacityOfTheMenuBarFadesItOnce;
+    procedure TestARibbonIsFadedAsAWholeAndOnce;
+    procedure TestWhatIsOnARibbonIsNotFadedAgain;
+    procedure TestABackstageFadesOnItsOwnGround;
   end;
 
 implementation
@@ -452,6 +459,117 @@ begin
   FMenu.Items[0].Enabled := True;
   FCtl.LoadThemeCss(cPlain + 'TyMenuBar, TyMenuBar:disabled { opacity: 0.8; }');
   AssertEquals('as faint when enabled: the items are grey', 0, Inked(BGRA($3A, $4A, $4D)));
+end;
+
+{ ---- the ribbon ---- }
+
+procedure TDisabledBarsTest.BuildRibbon;
+var
+  group: TTyRibbonGroup;
+begin
+  Build('TyRibbon { background: #FFFFFF; border-color: #2040A0; border-width: 1px; border-radius: 0px; } ' +
+    'TyRibbon:disabled { opacity: 0.5; } ' +
+    'TyRibbonGroup { background: transparent; color: #602020; border-width: 0px; } ' +
+    'TyButton { background: #FFE0A0; color: #000000; border-width: 0px; border-radius: 0px; } ' +
+    'TyButton.primary { background: #0000FF; color: #FFFFFF; } ' +
+    'TyButton:disabled { opacity: 0.5; }');
+  FreeAndNil(FPanel);
+  FRibbon := TTyRibbon.Create(FForm);
+  FRibbon.Controller := FCtl;
+  FRibbon.Font.PixelsPerInch := 96;
+  FRibbon.Parent := FForm;
+  FRibbon.Align := alNone;
+  FRibbon.TabHeight := 28;
+  FRibbon.SetBounds(0, 0, 400, 130);
+  FRibbon.FileTab := True;
+  FRibbon.AddPage('Home');
+  FRibbon.AddPage('Insert');
+  FRibbon.Pages[0].Controller := FCtl;
+  group := TTyRibbonGroup.Create(FForm);
+  group.Controller := FCtl;
+  group.Caption := 'Group';
+  group.Parent := FRibbon.Pages[0];
+  group.Width := 200;
+  FButton := TTyButton.Create(FForm);
+  FButton.Controller := FCtl;
+  FButton.Font.PixelsPerInch := 96;
+  FButton.Caption := 'Paste';
+  FButton.Parent := group;
+  FButton.SetBounds(10, 10, 80, 26);
+end;
+
+procedure TDisabledBarsTest.TestARibbonIsFadedAsAWholeAndOnce;
+begin
+  BuildRibbon;
+  { the File tab is laid over the top line of the frame, which shows through it a little }
+  CheckFadesOnce('the strip, the File tab and the arrow', FRibbon, 2000, Rect(0, 27, 52, 28));
+end;
+
+{ The page and the groups are the ground their controls stand on, and the controls fade themselves
+  toward it. }
+procedure TDisabledBarsTest.TestWhatIsOnARibbonIsNotFadedAgain;
+var
+  shots: array[0..5] of TBGRABitmap;
+  i: Integer;
+begin
+  BuildRibbon;
+  for i := 0 to High(shots) do shots[i] := nil;
+  try
+    shots[0] := Shot(FRibbon.Pages[0]);
+    shots[1] := Shot(FButton.Parent);
+    FButton.Enabled := False;
+    shots[2] := Shot(FButton);
+    FButton.Enabled := True;
+    FRibbon.Enabled := False;
+    shots[3] := Shot(FRibbon.Pages[0]);
+    shots[4] := Shot(FButton.Parent);
+    shots[5] := Shot(FButton);
+    CheckSame('the page', shots[0], shots[3]);
+    CheckSame('the group', shots[1], shots[4]);
+    CheckSame('a button, as when it alone is disabled', shots[2], shots[5]);
+  finally
+    for i := 0 to High(shots) do shots[i].Free;
+  end;
+end;
+
+{ Its content side is the ground of the controls the application puts there: that stays, and the
+  side bar and the texts fade toward it. }
+procedure TDisabledBarsTest.TestABackstageFadesOnItsOwnGround;
+const
+  cStage = 'TyRibbonBackstage:disabled { opacity: 0.5; } TyButton.primary { background: #0000FF; color: #FFFFFF; } ';
+var
+  b: TTyRibbonBackstage;
+  off: TBGRABitmap;
+  q: TBGRAPixel;
+begin
+  Build('TyRibbonBackstage { background: #FFFFFF; color: #000000; } ' + cStage);
+  FreeAndNil(FPanel);
+  b := TTyRibbonBackstage.Create(FForm);
+  b.Controller := FCtl;
+  b.Font.PixelsPerInch := 96;
+  b.Parent := FForm;
+  b.Align := alNone;
+  b.SetBounds(0, 0, 400, 120);
+  b.SidebarWidth := 100;
+  b.Enabled := False;
+  off := Shot(b);
+  try
+    q := off.GetPixel(300, 60);
+    AssertEquals('the content side stays', 'FFFFFF',
+      IntToHex(q.red, 2) + IntToHex(q.green, 2) + IntToHex(q.blue, 2));
+    q := off.GetPixel(90, 110);
+    AssertTrue(Format('the side bar half way to it: %d,%d,%d', [q.red, q.green, q.blue]),
+      (Abs(q.red - 128) <= 3) and (Abs(q.green - 128) <= 3) and (q.blue >= 252));
+    { one without a colour shows the form: that is what it fades toward }
+    FreeAndNil(off);
+    FCtl.LoadThemeCss('TyRibbonBackstage { background: transparent; color: #000000; } ' + cStage);
+    off := Shot(b);
+    q := off.GetPixel(300, 60);
+    AssertEquals('the form under a transparent one', 'E0F0C0',
+      IntToHex(q.red, 2) + IntToHex(q.green, 2) + IntToHex(q.blue, 2));
+  finally
+    off.Free;
+  end;
 end;
 
 initialization
