@@ -2,10 +2,10 @@ unit test.tylabel;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, fpcunit, testregistry, Forms, Controls, StdCtrls,
-  Graphics, BGRABitmap, BGRABitmapTypes, LazUTF8,
+  Classes, SysUtils, Types, fpcunit, testregistry, Forms, Controls, StdCtrls, ExtCtrls,
+  Graphics, BGRABitmap, BGRABitmapTypes, LazUTF8, LMessages, LCLType,
   tyControls.Base, tyControls.TyLabel, tyControls.Painter, tyControls.Controller,
-  tyControls.ToolBar, test.captionfit;
+  tyControls.ToolBar, tyControls.Types, tyControls.BuiltinThemes, test.captionfit;
 type
   TTyLabelAccess = class(TTyLabel)
   public
@@ -61,6 +61,54 @@ type
     procedure TestMinimumSurvivesAHeightPinningParent;
     procedure TestAutoSizedLabelDrawsItsWholeCaption;
   end;
+
+  { How often LCL fitted the label, how often its size was asked for (by LCL, and by the size
+    floor of a label that does not wrap), and how often it asked for a repaint. }
+  TCountedLabel = class(TTyLabel)
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+    procedure DoAutoSize; override;
+  public
+    Measured, Fitted, Repaints: Integer;
+    procedure Invalidate; override;
+  end;
+
+  { #764: AutoSize when the style changes under the label. }
+  TLabelFitTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FHost: TPanel;   // has a window to sit in, so that LCL sizes what is on it
+    function NewLabel(AWrap: Boolean = False): TCountedLabel;
+    { The size a label like ALabel gets that is made now. }
+    function Fresh(ALabel: TTyLabel): string;
+    function SizeOf(ALabel: TControl): string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheSizeFollowsAllItIsMadeOf;
+    procedure TestTheSizeFollowsTheDensity;
+    procedure TestTheFamilyAndTheWeightAreMeasured;
+    procedure TestOtherColoursAreNotMeasured;
+    procedure TestAPointerAndARepaintMeasureNothing;
+    procedure TestOtherColoursAfterAFontOfItsOwn;
+    procedure TestAnotherController;
+    procedure TestAWrappingLabelKeepsItsWidth;
+    procedure TestAWrappingLabelTooNarrowForACharacterGrows;
+    procedure TestANewCaptionStillNarrowsAWrappingLabel;
+    procedure TestAWidthOfItsOwnIsStillTheOneItWrapsAt;
+    procedure TestAFontStillNarrowsAWrappingLabel;
+    procedure TestTheSideThatIsAnchoredStays;
+    procedure TestAlignedAndHeldLabelsKeepTheirWidth;
+    procedure TestTheMaximumWidthHolds;
+    procedure TestAThemeThereAndBackWhileTheLayoutIsHeld;
+    procedure TestALabelThatIsHiddenMeanwhile;
+    procedure TestWithoutAutoSizeTheWidthIsTheAuthors;
+    procedure TestAThemeThatCameWhileAutoSizeWasOff;
+  end;
+
 implementation
 
 procedure TTyLabelAccess.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
@@ -918,7 +966,487 @@ begin
   end;
 end;
 
+{ TCountedLabel }
+
+procedure TCountedLabel.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  Inc(Measured);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+procedure TCountedLabel.DoAutoSize;
+begin
+  Inc(Fitted);
+  inherited DoAutoSize;
+end;
+
+procedure TCountedLabel.Invalidate;
+begin
+  Inc(Repaints);
+  inherited Invalidate;
+end;
+
+{ TLabelFitTest }
+
+const
+  cFitCss = 'TyLabel { color: #111111; padding: 2px 3px 4px 5px; font-size: 12px; }';
+  cFitBig = 'TyLabel { color: #111111; padding: 9px 13px; font-size: 30px; }';
+  cFitOwn = 'padding: 9px 13px; font-size: 30px;';
+  cFitText = 'The quick brown fox jumps over the lazy dog';
+
+procedure TLabelFitTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.LoadThemeCss(cFitCss);
+  FForm := TForm.CreateNew(nil);
+  FHost := TPanel.Create(nil);
+  FHost.ParentWindow := FForm.Handle;
+  FHost.SetBounds(0, 0, 600, 400);
+end;
+
+procedure TLabelFitTest.TearDown;
+begin
+  FHost.Free;
+  FForm.Free;
+  FCtl.Free;
+end;
+
+function TLabelFitTest.NewLabel(AWrap: Boolean): TCountedLabel;
+begin
+  Result := TCountedLabel.Create(FHost);
+  Result.Controller := FCtl;
+  Result.SetBounds(20, 20, 200, 20);
+  Result.WordWrap := AWrap;
+  Result.Caption := cFitText;
+  Result.AutoSize := True;
+  Result.Parent := FHost;
+  Result.Measured := 0;
+  Result.Fitted := 0;
+end;
+
+function TLabelFitTest.SizeOf(ALabel: TControl): string;
+begin
+  Result := Format('%d x %d', [ALabel.Width, ALabel.Height]);
+end;
+
+function TLabelFitTest.Fresh(ALabel: TTyLabel): string;
+var
+  L: TTyLabel;
+begin
+  L := TTyLabel.Create(FHost);
+  try
+    L.Controller := ALabel.Controller;
+    L.StyleClass := ALabel.StyleClass;
+    L.StyleOverride := ALabel.StyleOverride;
+    L.Caption := ALabel.Caption;
+    L.AutoSize := True;
+    L.Parent := FHost;
+    Result := SizeOf(L);
+  finally
+    L.Free;
+  end;
+end;
+
+procedure TLabelFitTest.TestTheSizeFollowsAllItIsMadeOf;
+const
+  cRule = 'TyLabel { color: #111111; padding: %s; font-size: %s; }';
+  cLast = 6;
+  cWhat: array[1..cLast] of string = ('the font', 'the padding on the left', 'above', 'on the right',
+    'below', 'the line height');
+
+  function Css(AWhat: Integer): string;
+  begin
+    case AWhat of
+      1: Result := Format(cRule, ['2px 3px 4px 5px', '30px']);
+      2: Result := Format(cRule, ['2px 3px 4px 45px', '12px']);
+      3: Result := Format(cRule, ['42px 3px 4px 5px', '12px']);
+      4: Result := Format(cRule, ['2px 43px 4px 5px', '12px']);
+      5: Result := Format(cRule, ['2px 3px 44px 5px', '12px']);
+      6: Result := ':root { --line-height: 60px; }' + cFitCss;
+    end;
+  end;
+
+var
+  L, wrapped: TTyLabel;
+  i, w, h: Integer;
+  was, wrappedWas: string;
+begin
+  L := NewLabel;
+  wrapped := NewLabel(True);
+  was := SizeOf(L);
+  wrappedWas := SizeOf(wrapped);
+  AssertEquals('setup: fitted', Fresh(L), was);
+  for i := 1 to cLast do
+  begin
+    FCtl.LoadThemeCss(Css(i));
+    AssertTrue(cWhat[i] + ': setup, another size', Fresh(L) <> was);
+    AssertEquals(cWhat[i], Fresh(L), SizeOf(L));
+    { the floor does not know how many lines there are, so this one is AutoSize's alone }
+    h := wrapped.Height;
+    wrapped.InvalidatePreferredSize;
+    wrapped.GetPreferredSize(w, h);
+    AssertEquals(cWhat[i] + ', of all the lines', h, wrapped.Height);
+    FCtl.LoadThemeCss(cFitCss);
+    AssertEquals(cWhat[i] + ', and back', was, SizeOf(L));
+    AssertEquals(cWhat[i] + ', of all the lines, and back', wrappedWas, SizeOf(wrapped));
+  end;
+end;
+
+procedure TLabelFitTest.TestTheSizeFollowsTheDensity;
+var
+  L: TTyLabel;
+  was: string;
+begin
+  FCtl.LoadThemeCss(TyBuiltinThemeCss('default'));
+  L := NewLabel;
+  was := SizeOf(L);
+  FCtl.Density := tdModern;
+  AssertTrue('setup: the modern density asks for more', Fresh(L) <> was);
+  AssertEquals('modern', Fresh(L), SizeOf(L));
+  FCtl.Density := tdClassic;
+  AssertEquals('and back', was, SizeOf(L));
+end;
+
+{ Whether another family or weight is another size depends on the fonts of the machine; that the
+  label looks does not. }
+procedure TLabelFitTest.TestTheFamilyAndTheWeightAreMeasured;
+var
+  L: TCountedLabel;
+
+  procedure Check(const AWhat, ACss: string);
+  begin
+    L.Fitted := 0;
+    FCtl.LoadThemeCss('TyLabel { color: #111111; font-size: 12px; ' + ACss + ' }');
+    AssertEquals(AWhat, 1, L.Fitted);
+  end;
+
+begin
+  L := NewLabel;
+  Check('a family', 'font-family: Arial;');
+  Check('another one', 'font-family: "Courier New";');
+  Check('a weight', 'font-family: "Courier New"; font-weight: 700;');
+end;
+
+{ A form has hundreds of labels. Light, dark, another accent, a rule that changes a colour: the
+  size floor asks for the size of the caption, as it always did, and AutoSize for nothing. }
+procedure TLabelFitTest.TestOtherColoursAreNotMeasured;
+var
+  one, wrapped: TCountedLabel;
+  was, wrappedWas: string;
+  ink: TTyColor;
+
+  procedure Check(const AWhat: string);
+  begin
+    AssertEquals(AWhat + ': the floor', 1, one.Measured);
+    AssertEquals(AWhat + ': no fit', 0, one.Fitted);
+    AssertEquals(AWhat + ', wrapping', 0, wrapped.Measured);
+    AssertEquals(AWhat + ', wrapping: no fit', 0, wrapped.Fitted);
+    AssertEquals(AWhat + ': the size', was, SizeOf(one));
+    AssertEquals(AWhat + ', wrapping: the size', wrappedWas, SizeOf(wrapped));
+    one.Measured := 0;
+    wrapped.Measured := 0;
+  end;
+
+begin
+  FCtl.LoadThemeCss(TyBuiltinThemeCss('system'));
+  FCtl.Mode := 'light';
+  one := NewLabel;
+  wrapped := NewLabel(True);
+  was := SizeOf(one);
+  wrappedWas := SizeOf(wrapped);
+  ink := one.CurrentStyle.TextColor;
+  FCtl.Mode := 'dark';
+  AssertTrue('setup: other colours', one.CurrentStyle.TextColor <> ink);
+  Check('dark');
+  FCtl.Mode := 'light';
+  Check('light');
+  FCtl.SetAccent('#D04000');
+  Check('an accent');
+  FCtl.StyleOverride := 'TyLabel { color: #FF0000; }';
+  Check('a rule with a colour');
+end;
+
+procedure TLabelFitTest.TestAPointerAndARepaintMeasureNothing;
+var
+  L: TCountedLabel;
+begin
+  L := NewLabel;
+  FCtl.LoadThemeCss(cFitBig);
+  L.Measured := 0;
+  L.Fitted := 0;
+  L.Repaints := 0;
+  L.Perform(CM_MOUSEENTER, 0, 0);
+  L.Perform(CM_MOUSELEAVE, 0, 0);
+  L.Invalidate;
+  FHost.Repaint;
+  AssertTrue('setup: it asked for a repaint', L.Repaints > 0);
+  AssertEquals('the floor alone, once for each', L.Repaints, L.Measured);
+  AssertEquals('and no fit', 0, L.Fitted);
+end;
+
+procedure TLabelFitTest.TestOtherColoursAfterAFontOfItsOwn;
+var
+  L: TCountedLabel;
+begin
+  FCtl.LoadThemeCss(TyBuiltinThemeCss('system'));
+  FCtl.Mode := 'light';
+  L := NewLabel;
+  L.Font.Name := 'Courier New';
+  L.Font.Size := 20;
+  L.Measured := 0;
+  L.Fitted := 0;
+  FCtl.Mode := 'dark';
+  AssertEquals('the floor alone', 1, L.Measured);
+  AssertEquals('no fit', 0, L.Fitted);
+end;
+
+procedure TLabelFitTest.TestAnotherController;
+var
+  other: TTyStyleController;
+  L: TTyLabel;
+  was: string;
+begin
+  L := NewLabel;
+  was := SizeOf(L);
+  other := TTyStyleController.Create(nil);
+  try
+    other.LoadThemeCss(cFitBig);
+    L.Controller := other;
+    AssertTrue('setup: another size', Fresh(L) <> was);
+    AssertEquals('fitted', Fresh(L), SizeOf(L));
+    L.Controller := FCtl;
+    AssertEquals('and back', was, SizeOf(L));
+  finally
+    other.Free;
+  end;
+end;
+
+{ The width is the one it was told to wrap at. Fitted to its widest line with each theme, a label
+  would come back narrower from every one of them. }
+procedure TLabelFitTest.TestAWrappingLabelKeepsItsWidth;
+var
+  L: TTyLabel;
+  was: string;
+  i, w: Integer;
+begin
+  L := NewLabel(True);
+  was := SizeOf(L);
+  w := L.Width;
+  AssertTrue('setup: it wraps', L.Height > 30);
+  for i := 1 to 3 do
+  begin
+    FCtl.LoadThemeCss(cFitBig);
+    AssertEquals('the width stays', w, L.Width);
+    AssertTrue(Format('higher (%d, was %s)', [L.Height, was]), L.Height > 200);
+    L.Visible := False;   // LCL measures it again when it is back
+    L.Visible := True;
+    AssertEquals('hidden and shown', w, L.Width);
+    FCtl.LoadThemeCss(cFitCss);
+    AssertEquals('and back', was, SizeOf(L));
+  end;
+end;
+
+procedure TLabelFitTest.TestAWrappingLabelTooNarrowForACharacterGrows;
+var
+  L: TTyLabel;
+begin
+  L := NewLabel(True);
+  L.Width := 24;
+  AssertTrue('setup: no wider than the padding of the theme to come', L.Width <= 26);
+  FCtl.LoadThemeCss(cFitBig);
+  AssertTrue(Format('room for the padding and a character (%d)', [L.Width]), L.Width > 30);
+end;
+
+procedure TLabelFitTest.TestANewCaptionStillNarrowsAWrappingLabel;
+var
+  L: TTyLabel;
+  one: Integer;
+begin
+  L := NewLabel(True);
+  L.Caption := 'short';
+  one := L.Width;
+  L.Free;
+  L := NewLabel(True);
+  FCtl.LoadThemeCss(cFitBig);
+  FCtl.LoadThemeCss(cFitCss);
+  AssertTrue('setup: wider than the caption to come', L.Width > one + 20);
+  L.Caption := 'short';
+  AssertEquals('as wide as its caption', one, L.Width);
+end;
+
+procedure TLabelFitTest.TestAWidthOfItsOwnIsStillTheOneItWrapsAt;
+var
+  plain, L: TTyLabel;
+  i, narrowed: Integer;
+begin
+  plain := NewLabel(True);
+  L := NewLabel(True);
+  FCtl.LoadThemeCss(cFitBig);
+  plain.Free;
+  FCtl.LoadThemeCss(cFitCss);
+  plain := NewLabel(True);
+  narrowed := 0;
+  for i := 0 to 9 do
+  begin
+    plain.Width := 100 + 7 * i;
+    L.Width := 100 + 7 * i;
+    AssertEquals(Format('told %d', [100 + 7 * i]), SizeOf(plain), SizeOf(L));
+    if L.Width < 100 + 7 * i then Inc(narrowed);
+  end;
+  AssertTrue('setup: narrowed to its widest line', narrowed > 0);
+end;
+
+procedure TLabelFitTest.TestAFontStillNarrowsAWrappingLabel;
+var
+  L: TTyLabel;
+  one: Integer;
+
+  procedure Restyle;
+  begin
+    L := NewLabel(True);
+    L.Caption := 'Abcdefghi abcdefghi abcdefghi';
+    L.Width := 200;
+  end;
+
+begin
+  FCtl.LoadThemeCss('TyLabel { color: #111111; }');   // the label's own font counts
+  Restyle;
+  L.Font.Size := 24;
+  one := L.Width;
+  L.Free;
+  Restyle;
+  AssertTrue('setup: another widest line', L.Width <> one);
+  FCtl.LoadThemeCss('TyLabel { color: #111111; padding: 9px; }');
+  FCtl.LoadThemeCss('TyLabel { color: #111111; }');
+  L.Font.Size := 24;
+  AssertEquals('as wide as its widest line', one, L.Width);
+end;
+
+procedure TLabelFitTest.TestTheSideThatIsAnchoredStays;
+var
+  left, right, rtl: TTyLabel;
+  edge, i: Integer;
+begin
+  left := NewLabel;
+  rtl := NewLabel;
+  rtl.BiDiMode := bdRightToLeft;
+  right := NewLabel;
+  right.Anchors := [akTop, akRight];
+  edge := right.Left + right.Width;
+  for i := 1 to 2 do
+  begin
+    FCtl.LoadThemeCss(cFitBig);
+    AssertEquals('fitted', Fresh(right), SizeOf(right));
+    AssertEquals('the left side', 20, left.Left);
+    AssertEquals('the left side, right to left too', 20, rtl.Left);
+    AssertEquals('the right side of one anchored there', edge, right.Left + right.Width);
+    FCtl.LoadThemeCss(cFitCss);
+    AssertEquals('the right side, and back', edge, right.Left + right.Width);
+  end;
+end;
+
+procedure TLabelFitTest.TestAlignedAndHeldLabelsKeepTheirWidth;
+var
+  top, both: TTyLabel;
+  topW, topH, bothH: Integer;
+begin
+  top := NewLabel;
+  top.Align := alTop;
+  both := NewLabel;
+  both.Anchors := [akLeft, akTop, akRight];
+  both.SetBounds(20, 100, 150, 20);
+  topW := top.Width;
+  topH := top.Height;
+  bothH := both.Height;
+  FCtl.LoadThemeCss(cFitBig);
+  AssertEquals('across the top', topW, top.Width);
+  AssertTrue('and higher', top.Height > topH + 20);
+  AssertEquals('held on both sides', 150, both.Width);
+  AssertTrue('and higher', both.Height > bothH + 20);
+  FCtl.LoadThemeCss(cFitCss);
+  AssertEquals('across the top, and back', topH, top.Height);
+  AssertEquals('held on both sides, and back', bothH, both.Height);
+end;
+
+procedure TLabelFitTest.TestTheMaximumWidthHolds;
+var
+  L: TTyLabel;
+begin
+  L := NewLabel;
+  L.Constraints.MaxWidth := L.Width + 10;
+  FCtl.LoadThemeCss(cFitBig);
+  AssertEquals('no wider than it may be', L.Constraints.MaxWidth, L.Width);
+  FCtl.LoadThemeCss(cFitCss);
+  AssertEquals('and back', L.Constraints.MaxWidth - 10, L.Width);
+end;
+
+procedure TLabelFitTest.TestAThemeThereAndBackWhileTheLayoutIsHeld;
+var
+  L: TCountedLabel;
+  was: string;
+  w, h: Integer;
+begin
+  L := NewLabel;
+  was := SizeOf(L);
+  FHost.DisableAlign;
+  try
+    FCtl.LoadThemeCss(cFitBig);
+    AssertEquals('nothing moves while it is held', was, SizeOf(L));
+    w := 0;
+    h := 0;
+    L.GetPreferredSize(w, h);   // as a parent does that sizes to its children: LCL keeps it
+    AssertTrue('setup: asked for the size of the other theme', w > L.Width);
+    FCtl.LoadThemeCss(cFitCss);
+  finally
+    FHost.EnableAlign;
+  end;
+  AssertEquals('the size of the theme it has', was, SizeOf(L));
+end;
+
+procedure TLabelFitTest.TestALabelThatIsHiddenMeanwhile;
+var
+  L: TCountedLabel;
+begin
+  L := NewLabel;
+  L.Visible := False;
+  L.Fitted := 0;
+  FCtl.LoadThemeCss(cFitBig);
+  AssertEquals('hidden, it waits', 0, L.Fitted);
+  L.Visible := True;
+  AssertEquals('fitted when it is there again', Fresh(L), SizeOf(L));
+end;
+
+procedure TLabelFitTest.TestWithoutAutoSizeTheWidthIsTheAuthors;
+var
+  L: TCountedLabel;
+begin
+  L := NewLabel;
+  L.AutoSize := False;
+  L.Width := 60;
+  L.Fitted := 0;
+  FCtl.LoadThemeCss(cFitBig);
+  L.StyleOverride := cFitOwn;
+  AssertEquals(60, L.Width);
+  AssertEquals(0, L.Fitted);
+end;
+
+{ The size floor measured the caption for the new theme, AutoSize did not: LCL still has the size of
+  the old one. }
+procedure TLabelFitTest.TestAThemeThatCameWhileAutoSizeWasOff;
+var
+  L: TTyLabel;
+begin
+  L := NewLabel;
+  L.AutoSize := False;
+  FCtl.LoadThemeCss(cFitBig);
+  L.AutoSize := True;
+  L.Invalidate;
+  AssertEquals('fitted with the next Invalidate', Fresh(L), SizeOf(L));
+end;
+
 initialization
   RegisterTest(TLabelTest);
   RegisterTest(TLabelSizeFloorTest);
+  RegisterTest(TLabelFitTest);
 end.

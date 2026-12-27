@@ -340,6 +340,7 @@ end;
 constructor TTyCustomEmpty.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FFitsToStyle := True;   // AutoSize follows the theme (#764)
   // Designer container: the IDE drops the action control INTO the placeholder, where it
   // lands in the band AdjustClientRect carves (which needs ShowAction — see the doc).
   ControlStyle := ControlStyle + [csAcceptsControls];

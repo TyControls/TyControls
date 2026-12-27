@@ -9,12 +9,15 @@ unit test.autosize.effect;
 interface
 
 uses
-  Classes, SysUtils, Controls, Graphics, Forms, fpcunit, testregistry,
+  Classes, SysUtils, Controls, Graphics, Forms, ExtCtrls, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.Edit,
   tyControls.NumericEdit, tyControls.SpinEdit, tyControls.ComboBox, tyControls.StatusBar,
   tyControls.ScrollBar, tyControls.Rating, tyControls.Memo, tyControls.TreeView,
   tyControls.Badge, tyControls.Tag, tyControls.Segmented, tyControls.Pagination,
-  tyControls.Steps, tyControls.Breadcrumb, test.dpi.support;
+  tyControls.Steps, tyControls.Breadcrumb, tyControls.TyLabel, tyControls.HtmlLabel,
+  tyControls.DateTimePicker, tyControls.Empty, tyControls.RichEdit.Ruler, tyControls.Alert,
+  tyControls.Calendar, tyControls.Cascader, tyControls.TreeSelect, tyControls.Divider,
+  tyControls.HeaderControl, tyControls.LabeledEdit, tyControls.BuiltinThemes, test.dpi.support;
 
 type
   TAutoSizeEffectTest = class(TTestCase)
@@ -44,6 +47,37 @@ type
     procedure TestAMemoAndATreeKeepTheirBounds;
     procedure TestAThemeSwitchRefits;
     procedure TestAThemeSwitchRefitsTheContentSizedBars;
+  end;
+
+  TFitClass = class of TControl;
+  TStyleChange = (scTheme, scOverride, scClass);
+
+  { #764, #765: a control that is there already is as large as one that is made now, whatever
+    changed the style: the theme, the control's own StyleOverride or its StyleClass. }
+  TAutoSizeStyleTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FHost: TPanel;   // has a window to sit in, so that LCL sizes what is on it
+    function NewControl(AClass: TFitClass; const AOverride, AStyleClass: string): TControl;
+    function SizeOf(AControl: TControl): string;
+    { on its own: the interface it asks is let go before the control is freed }
+    function KeyOf(AControl: TControl): string;
+    function Fresh(AClass: TFitClass; const AOverride, AStyleClass: string): string;
+    { every control in turn: changed, compared with a new one, and changed back }
+    procedure Change(AWhat: TStyleChange);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheTheme;
+    procedure TestAllTheSizeOfAnHtmlLabelIsMadeOf;
+    procedure TestOtherColoursOfAnHtmlLabelAreNotMeasured;
+    procedure TestAWrappingHtmlLabelKeepsItsWidth;
+    procedure TestAnHtmlLabelTooNarrowForACharacterGrows;
+    procedure TestANewTextStillNarrowsAnHtmlLabel;
+    procedure TestAFontStillNarrowsAnHtmlLabel;
+    procedure TestAWidthOfItsOwnIsStillTheOneAnHtmlLabelWrapsAt;
   end;
 
 implementation
@@ -355,6 +389,355 @@ begin
   end;
 end;
 
+{ TAutoSizeStyleTest }
+
+const
+  cFits: array[0..21] of TFitClass = (TTyLabel, TTyHtmlLabel, TTyDateTimePicker, TTyEmpty,
+    TTyRichEditRuler, TTyBadge, TTyAlert, TTyComboBox, TTyStatusBar, TTyEdit, TTySpinEdit,
+    TTyTag, TTyPagination, TTySteps, TTyBreadcrumb, TTyCascader, TTyTreeSelect, TTyDivider,
+    TTyLabeledEdit, TTyCalendar, TTySegmented, TTyHeaderControl);
+  { the last three take their size from the rules of their parts, and not from the one of their
+    own key: only a StyleOverride reaches it }
+  cByPart = 3;
+  cStyle = 'font-size: 26px; padding: 11px 15px;';
+
+type
+  TFitAccess = class(TControl);
+  TCountedHtml = class(TTyHtmlLabel)
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+  public
+    Measured: Integer;
+  end;
+
+procedure TCountedHtml.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  Inc(Measured);
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+end;
+
+procedure TAutoSizeStyleTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.LoadThemeCss(TyBuiltinThemeCss('system'));
+  FCtl.Mode := 'light';
+  FForm := TForm.CreateNew(nil);
+  FHost := TPanel.Create(nil);
+  FHost.ParentWindow := FForm.Handle;
+  FHost.SetBounds(0, 0, 900, 700);
+end;
+
+procedure TAutoSizeStyleTest.TearDown;
+begin
+  FHost.Free;
+  FForm.Free;
+  FCtl.Free;
+end;
+
+function TAutoSizeStyleTest.SizeOf(AControl: TControl): string;
+begin
+  Result := Format('%d x %d', [AControl.Width, AControl.Height]);
+end;
+
+function TAutoSizeStyleTest.KeyOf(AControl: TControl): string;
+begin
+  Result := (AControl as ITyStyleable).GetStyleTypeKey;
+end;
+
+function TAutoSizeStyleTest.NewControl(AClass: TFitClass; const AOverride,
+  AStyleClass: string): TControl;
+begin
+  Result := AClass.Create(FHost);
+  if Result is TTyGraphicControl then
+  begin
+    TTyGraphicControl(Result).Controller := FCtl;
+    TTyGraphicControl(Result).StyleOverride := AOverride;
+    TTyGraphicControl(Result).StyleClass := AStyleClass;
+  end
+  else
+  begin
+    TTyCustomControl(Result).Controller := FCtl;
+    TTyCustomControl(Result).StyleOverride := AOverride;
+    TTyCustomControl(Result).StyleClass := AStyleClass;
+  end;
+  TFitAccess(Result).Caption := 'Caption';
+  if Result is TTyHtmlLabel then
+  begin
+    TTyHtmlLabel(Result).WordWrap := False;
+    TTyHtmlLabel(Result).Html := 'Some <b>text</b>';
+  end
+  else if Result is TTyEmpty then TTyEmpty(Result).Description := 'Nothing here'
+  else if Result is TTyAlert then TTyAlert(Result).Message := 'A message'
+  else if Result is TTyBadge then TTyBadge(Result).Value := 5
+  else if Result is TTySegmented then TTySegmented(Result).Items.CommaText := 'One,Two'
+  else if Result is TTyPagination then TTyPagination(Result).PageCount := 5
+  else if Result is TTySteps then TTySteps(Result).Items.CommaText := 'Cart,Pay'
+  else if Result is TTyBreadcrumb then TTyBreadcrumb(Result).Items.CommaText := 'Home,Docs';
+  Result.Align := alNone;
+  Result.Parent := FHost;
+  TFitAccess(Result).AutoSize := True;
+end;
+
+function TAutoSizeStyleTest.Fresh(AClass: TFitClass; const AOverride, AStyleClass: string): string;
+var
+  c: TControl;
+begin
+  c := NewControl(AClass, AOverride, AStyleClass);
+  try
+    Result := SizeOf(c);
+  finally
+    c.Free;
+  end;
+end;
+
+procedure TAutoSizeStyleTest.Change(AWhat: TStyleChange);
+var
+  i: Integer;
+  c: TControl;
+  was, got, wants, bad: string;
+
+  procedure Put(AOn: Boolean);
+  begin
+    if AWhat = scTheme then
+    begin
+      if AOn then FCtl.StyleOverride := KeyOf(c) + ' { ' + cStyle + ' }'
+      else FCtl.StyleOverride := '';
+    end
+    else if c is TTyGraphicControl then
+    begin
+      if AWhat = scOverride then
+        TTyGraphicControl(c).StyleOverride := BoolToStr(AOn, cStyle, '')
+      else
+        TTyGraphicControl(c).StyleClass := BoolToStr(AOn, 'big', '');
+    end
+    else if AWhat = scOverride then
+      TTyCustomControl(c).StyleOverride := BoolToStr(AOn, cStyle, '')
+    else
+      TTyCustomControl(c).StyleClass := BoolToStr(AOn, 'big', '');
+  end;
+
+  procedure Check(const AStep, AGot, AWants: string);
+  begin
+    if AGot <> AWants then
+      bad := bad + Format('%s%s: %s and not %s; ', [c.ClassName, AStep, AGot, AWants]);
+  end;
+
+begin
+  bad := '';
+  for i := 0 to High(cFits) do
+  begin
+    if (AWhat <> scOverride) and (i > High(cFits) - cByPart) then Break;
+    c := NewControl(cFits[i], '', '');
+    if AWhat = scClass then FCtl.StyleOverride := KeyOf(c) + '.big { ' + cStyle + ' }';
+    was := SizeOf(c);
+    Put(True);
+    got := SizeOf(c);   // before a new one makes LCL lay the parent out once more
+    case AWhat of
+      scTheme:    wants := Fresh(cFits[i], '', '');
+      scOverride: wants := Fresh(cFits[i], cStyle, '');
+      scClass:    wants := Fresh(cFits[i], '', 'big');
+    end;
+    AssertTrue(cFits[i].ClassName + ': setup, another size', wants <> was);
+    Check('', got, wants);
+    Put(False);
+    Check(', and back', SizeOf(c), was);
+    c.Free;
+    FCtl.StyleOverride := '';
+  end;
+  AssertEquals('as large as one made now', '', bad);
+end;
+
+procedure TAutoSizeStyleTest.TestTheTheme;
+begin
+  Change(scTheme);
+end;
+
+procedure TAutoSizeStyleTest.TestAllTheSizeOfAnHtmlLabelIsMadeOf;
+const
+  cBase = 'font-size: 12px; padding: 2px 3px 4px 5px;';
+  cOther: array[0..4] of string = ('font-size: 26px; padding: 2px 3px 4px 5px;',
+    'font-size: 12px; padding: 22px 3px 4px 5px;', 'font-size: 12px; padding: 2px 23px 4px 5px;',
+    'font-size: 12px; padding: 2px 3px 24px 5px;', 'font-size: 12px; padding: 2px 3px 4px 25px;');
+  cRule = 'TyHtmlLabel { %s }';
+var
+  h: TTyHtmlLabel;
+  i: Integer;
+  was, got: string;
+begin
+  FCtl.StyleOverride := Format(cRule, [cBase]);
+  h := TTyHtmlLabel(NewControl(TTyHtmlLabel, '', ''));
+  was := SizeOf(h);
+  for i := 0 to High(cOther) do
+  begin
+    FCtl.StyleOverride := Format(cRule, [cOther[i]]);
+    got := SizeOf(h);
+    AssertTrue(cOther[i] + ': setup, another size', Fresh(TTyHtmlLabel, '', '') <> was);
+    AssertEquals(cOther[i], Fresh(TTyHtmlLabel, '', ''), got);
+    FCtl.StyleOverride := Format(cRule, [cBase]);
+    AssertEquals(cOther[i] + ', and back', was, SizeOf(h));
+  end;
+end;
+
+procedure TAutoSizeStyleTest.TestOtherColoursOfAnHtmlLabelAreNotMeasured;
+var
+  h: TCountedHtml;
+begin
+  h := TCountedHtml(NewControl(TCountedHtml, '', ''));
+  h.Measured := 0;
+  FCtl.Mode := 'dark';
+  AssertEquals('dark', 0, h.Measured);
+  FCtl.SetAccent('#D04000');
+  AssertEquals('an accent', 0, h.Measured);
+  FCtl.StyleOverride := 'TyHtmlLabel { color: #FF0000; }';
+  AssertEquals('a rule with a colour', 0, h.Measured);
+  FCtl.StyleOverride := 'TyHtmlLabel { font-weight: 700; }';
+  AssertTrue('a weight', h.Measured > 0);
+  h.Measured := 0;
+  FCtl.StyleOverride := 'TyHtmlLabel { font-weight: 700; font-family: "Courier New"; }';
+  AssertTrue('a family', h.Measured > 0);
+end;
+
+{ See TLabelFitTest.TestAWrappingLabelKeepsItsWidth. }
+procedure TAutoSizeStyleTest.TestAWrappingHtmlLabelKeepsItsWidth;
+var
+  h: TTyHtmlLabel;
+  was: string;
+  i, w, start, narrower: Integer;
+
+  function Make(const AOverride: string; AWidth: Integer): TTyHtmlLabel;
+  begin
+    Result := TTyHtmlLabel(NewControl(TTyHtmlLabel, AOverride, ''));
+    Result.Html := 'The <b>quick</b> brown fox jumps over the lazy dog';
+    Result.WordWrap := True;
+    Result.Width := AWidth;
+  end;
+
+begin
+  narrower := 0;
+  for start := 15 to 24 do   // at some of them the widest line does not fill the label
+  begin
+    h := Make('', 10 * start);
+    was := SizeOf(h);
+    w := h.Width;
+    for i := 1 to 2 do
+    begin
+      FCtl.StyleOverride := 'TyHtmlLabel { ' + cStyle + ' }';
+      AssertEquals('the width stays', w, h.Width);
+      AssertTrue(Format('higher (%d, was %s)', [h.Height, was]), h.Height > 100);
+      FHost.AdjustSize;
+      h.Visible := False;
+      h.Visible := True;
+      AssertEquals('hidden and shown', w, h.Width);
+      FCtl.StyleOverride := '';
+      AssertEquals('and back', was, SizeOf(h));
+    end;
+    h.Free;
+    h := Make(cStyle, w);
+    if h.Width < w then Inc(narrower);
+    h.Free;
+  end;
+  AssertTrue('setup: narrower fitted to its widest line', narrower > 0);
+end;
+
+procedure TAutoSizeStyleTest.TestAnHtmlLabelTooNarrowForACharacterGrows;
+var
+  h: TTyHtmlLabel;
+begin
+  h := TTyHtmlLabel(NewControl(TTyHtmlLabel, '', ''));
+  h.WordWrap := True;
+  h.Width := 24;
+  AssertTrue('setup: no wider than the padding of the style to come', h.Width <= 30);
+  FCtl.StyleOverride := 'TyHtmlLabel { ' + cStyle + ' }';
+  AssertTrue(Format('room for the padding and a character (%d)', [h.Width]), h.Width > 34);
+end;
+
+procedure TAutoSizeStyleTest.TestANewTextStillNarrowsAnHtmlLabel;
+var
+  h: TTyHtmlLabel;
+  one: Integer;
+
+  procedure Make;
+  begin
+    h := TTyHtmlLabel(NewControl(TTyHtmlLabel, '', ''));
+    h.Html := 'The <b>quick</b> brown fox jumps over the lazy dog';
+    h.WordWrap := True;
+    h.Width := 150;
+  end;
+
+begin
+  Make;
+  h.Html := 'short';
+  one := h.Width;
+  h.Free;
+  Make;
+  FCtl.StyleOverride := 'TyHtmlLabel { ' + cStyle + ' }';
+  FCtl.StyleOverride := '';
+  AssertTrue('setup: wider than the text to come', h.Width > one + 20);
+  h.Html := 'short';
+  AssertEquals('as wide as its text', one, h.Width);
+end;
+
+procedure TAutoSizeStyleTest.TestAFontStillNarrowsAnHtmlLabel;
+const
+  cPlain = 'TyHtmlLabel { color: #111111; }';   // the label's own font counts
+var
+  h: TTyHtmlLabel;
+  one: Integer;
+
+  procedure Make;
+  begin
+    h := TTyHtmlLabel(NewControl(TTyHtmlLabel, '', ''));
+    h.WordWrap := True;
+    h.Html := 'Abcdefghi abcdefghi abcdefghi';
+    h.Width := 200;
+  end;
+
+begin
+  FCtl.LoadThemeCss(cPlain);
+  Make;
+  h.Font.Size := 24;
+  one := h.Width;
+  h.Free;
+  Make;
+  AssertTrue('setup: another widest line', h.Width <> one);
+  FCtl.LoadThemeCss('TyHtmlLabel { color: #111111; padding: 9px; }');
+  FCtl.LoadThemeCss(cPlain);
+  h.Font.Size := 24;
+  AssertEquals('as wide as its widest line', one, h.Width);
+end;
+
+procedure TAutoSizeStyleTest.TestAWidthOfItsOwnIsStillTheOneAnHtmlLabelWrapsAt;
+var
+  plain, h: TTyHtmlLabel;
+  i, narrowed: Integer;
+
+  function Make: TTyHtmlLabel;
+  begin
+    Result := TTyHtmlLabel(NewControl(TTyHtmlLabel, '', ''));
+    Result.Html := 'The <b>quick</b> brown fox jumps over the lazy dog';
+    Result.WordWrap := True;
+    Result.Width := 220;
+  end;
+
+begin
+  h := Make;
+  FCtl.StyleOverride := 'TyHtmlLabel { ' + cStyle + ' }';
+  FCtl.StyleOverride := '';
+  plain := Make;
+  narrowed := 0;
+  for i := 0 to 9 do
+  begin
+    plain.Width := 100 + 7 * i;
+    h.Width := 100 + 7 * i;
+    AssertEquals(Format('told %d', [100 + 7 * i]), SizeOf(plain), SizeOf(h));
+    if h.Width < 100 + 7 * i then Inc(narrowed);
+  end;
+  AssertTrue('setup: narrowed to its widest line', narrowed > 0);
+end;
+
 initialization
   RegisterTest(TAutoSizeEffectTest);
+  RegisterTest(TAutoSizeStyleTest);
 end.

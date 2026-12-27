@@ -48,7 +48,7 @@ uses tyControls.DateTimePicker;
 | `MinuteIncrement` | `Integer` | `1` | 分钟一步走几分，1–30（同 VCL `TTimePicker`）。分钟段的方向键、滚轮、上下箭头和下拉里的分钟列都按它走，第一步先对齐到格点（7 分往上一步是 15 分，步长 15 时）；手打的分钟原样进去。 |
 | `CalAlignment` | `TTyDTCalAlignment` | `dtaDefault` | 下拉挂在字段的哪条边：`dtaLeft` 左边、`dtaRight` 右边、`dtaDefault` 读起点那边（从左到右是左边，镜像时是右边）。和 LCL 同名同成员。日历和时间下拉都听它的。 |
 | `ParseInput` | `Boolean` | `False` | 允许整串输入（同 VCL）：按 F2 把当前值放进字段里供改写，或直接打一个字母开始输入；回车（或离开字段）时把文字变成值——先交给 `OnUserInput`，没有处理器时按字段自己的格式、再按系统区域的格式解析；Esc 放弃。开着它时 `N` 是打字而不是清空，清空用 `Delete`。详见第 12 节。 |
-| `AutoSize` | `Boolean` | `False` | 打开后控件按"内边距 + 复选框 + 该格式可能渲染出的最宽文字 + 按钮列"自行测量并收缩包裹。默认关闭（LCL 的 picker 默认是开的）——统一打开会改动现有窗体上每一个字段的尺寸。 |
+| `AutoSize` | `Boolean` | `False` | 打开后控件按"内边距 + 复选框 + 该格式可能渲染出的最宽文字 + 按钮列"自行测量并收缩包裹，换主题或密度后重新测量（4.0 起，#764）。默认关闭（LCL 的 picker 默认是开的）——统一打开会改动现有窗体上每一个字段的尺寸。 |
 | `ReadOnly` | `Boolean` | `False` | 为 `True` 时禁止步进 / 数字录入，也不弹下拉日历（与 LCL 一致；日历开着时设为只读，在日历里点选也不改值）。仍可切换字段。 |
 | `ShowCheckBox` | `Boolean` | `False` | 为 `True` 时字段左侧绘制一个复选框；未勾选（`Checked=False`）时字段进入 inert 空态。 |
 | `Checked` | `Boolean` | `True` | 仅在 `ShowCheckBox=True` 时有意义。为 `False` 时控件 inert：所有编辑、步进、滚轮、下拉均被屏蔽，文字置灰。 |

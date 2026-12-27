@@ -35,6 +35,12 @@ type
     FEllipsisPosition: TTyEllipsisPosition;
     FShowAccelChar: Boolean;
     FRefitting: Boolean;   // guards the size-floor refresh in Invalidate against re-entry
+    { #764: FitKey as AutoSize last measured the caption, and the width it came to. '' before
+      that, and when there is another text or font to measure: LCL fits the label itself then. }
+    FFitKey: string;
+    FFitWidth: Integer;
+    { All of AStyle that the size of the caption is made of, as text. Colours are not in it. }
+    function FitKey(const AStyle: TTyStyleSet): string;
     procedure SetAlignment(AValue: TAlignment);
     procedure SetLayout(AValue: TTextLayout);
     procedure SetWordWrap(AValue: Boolean);
@@ -77,6 +83,10 @@ type
     procedure ShouldAutoAdjust(var AWidth, AHeight: Boolean); override;
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
+    { #764: AutoSize fits the label again when the theme or the density changes (FFitsToStyle),
+      unless only the colours are others. }
+    function StyleMovesFit: Boolean; override;
+    procedure FontChanged(Sender: TObject); override;
     { Clamp the label so it can never be smaller than the text it must draw. A hand-set
       Height and the theme's metrics are REQUESTS; what is possible is decided by the font
       and the padding, and only the control knows both — on Linux/Qt6 the same 9pt CJK
@@ -430,6 +440,7 @@ begin
   FTransparent := True;
   FEllipsisPosition := tepNone;
   FShowAccelChar := DefaultShowAccelChar;
+  FFitsToStyle := True;   // AutoSize follows the theme (#114, #764)
   { Assistive technology has no native peer to fall back on for a self-drawn control, so
     without this a caption reads as an unidentified custom control -- and a label whose whole
     job is to name the control beside it is the worst one to lose. LCL assigns the role in the
@@ -572,6 +583,7 @@ procedure TTyCustomLabel.DoUpdateSizeConstraints;
 var
   S: TTyStyleSet;
   ppi, padH, w, h: Integer;
+  key: string;
 begin
   if csDestroying in ComponentState then Exit;
   ppi := Font.PixelsPerInch;
@@ -592,7 +604,9 @@ begin
       the arithmetic, and the two can never disagree. }
     w := 0;
     h := 0;
+    key := FFitKey;   // this answer is not the one LCL keeps for AutoSize
     CalculatePreferredSize(w, h, True);
+    FFitKey := key;
   end;
   { HEIGHT ONLY, for a label, in both branches. Clipping a caption vertically is never
     something anyone asked for -- that is the bug this floor exists to stop. Being NARROWER
@@ -628,6 +642,7 @@ end;
 procedure TTyCustomLabel.TextChanged;
 begin
   inherited TextChanged;
+  FFitKey := '';
   UpdateSizeConstraints;   // the new caption needs a different floor
   if AutoSize then
   begin
@@ -725,6 +740,32 @@ begin
   PreferredHeight := th + padH;
   if PreferredWidth < 1 then PreferredWidth := 1;
   if PreferredHeight < 1 then PreferredHeight := 1;
+
+  { #764. A wrapping label that is measured again with nothing new but its style keeps the width
+    it has, and only its height follows. Narrowed to its widest line, as for a new caption, it
+    would be a little narrower after each change, and never as wide again as it was. }
+  if FWordWrap and (FFitKey <> '') and (Width = FFitWidth) then
+    PreferredWidth := Max(PreferredWidth, Width);
+  FFitKey := FitKey(S);
+  FFitWidth := PreferredWidth;
+end;
+
+function TTyCustomLabel.FitKey(const AStyle: TTyStyleSet): string;
+begin
+  Result := Format('%s;%d,%d,%d;%d,%d,%d,%d', [TyEffectiveFontName(AStyle.FontName),
+    ResolveFontSize(AStyle), AStyle.FontWeight, TyLineHeight(ActiveController),
+    AStyle.Padding.Left, AStyle.Padding.Top, AStyle.Padding.Right, AStyle.Padding.Bottom]);
+end;
+
+function TTyCustomLabel.StyleMovesFit: Boolean;
+begin
+  Result := FitKey(CurrentStyle) <> FFitKey;
+end;
+
+procedure TTyCustomLabel.FontChanged(Sender: TObject);
+begin
+  FFitKey := '';
+  inherited FontChanged(Sender);
 end;
 
 procedure TTyCustomLabel.RenderEllipsised(APainter: TTyPainter; const AContentRect: TRect;

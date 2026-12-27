@@ -1568,6 +1568,7 @@ end;
 constructor TTyCustomDateTimePicker.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FFitsToStyle   := True;   // AutoSize follows the theme (#764)
   TabStop        := True;
   Cursor         := crArrow;
   FKind          := dtkDate;

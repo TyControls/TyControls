@@ -332,8 +332,7 @@ type
     { #736. Asked by RefitToStyle, once per theme change: whether the style can make AutoSize give
       another answer now. True here -- that takes measuring to know. A control that remembers what
       its size was made of answers False to one of the colours alone: light and dark, another
-      accent. On this side only: no windowed control asks for it yet, and its RefitToStyle
-      measures after every theme change. }
+      accent. }
     function StyleMovesFit: Boolean; virtual;
     { Swallows the one silent write TyBornAtDesignPPI makes (#207); every other change goes on. }
     procedure FontChanged(Sender: TObject); override;
@@ -699,6 +698,8 @@ type
     FDpiAdjusting: Boolean;
     FSizeFloor: TTySizeFloor;   // set through SetSizeFloor (#704)
     procedure RefitToStyle;
+    { #736, #764. Twin of the one on TTyGraphicControl -- read it there. }
+    function StyleMovesFit: Boolean; virtual;
     { Whether this control keeps its LCL Color themed for the controls on it
       (KeepColorThemed): by default, a control that accepts child controls. One that gives
       itself a Color for its own reasons answers False. }
@@ -4501,11 +4502,17 @@ begin
   FRefittingStyle := True;
   try
     FFitThemeVer := ver;
+    if not StyleMovesFit then Exit;
     InvalidatePreferredSize;
     AdjustSize;
   finally
     FRefittingStyle := False;
   end;
+end;
+
+function TTyCustomControl.StyleMovesFit: Boolean;
+begin
+  Result := True;
 end;
 
 class procedure TTyCustomControl.WSRegisterClass;

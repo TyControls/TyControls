@@ -320,6 +320,7 @@ end;
 constructor TTyCustomRichEditRuler.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FFitsToStyle := True;   // AutoSize follows the theme (#764)
   // never a tab stop, never the focus (CanFocus): the caret stays in the rich edit
   TabStop := False;
   FMeasureUnit := ruAuto;

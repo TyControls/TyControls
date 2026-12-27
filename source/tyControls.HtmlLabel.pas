@@ -63,6 +63,12 @@ type
     FLinkHref: array of string;
     FFocusLink: Integer;
     FSpaceDown: Boolean;     { Space held on a link: it is opened on the key-up }
+    { #764: FitKey as AutoSize last measured the text, and the width it came to. '' before that,
+      and when there is another text or font to measure: LCL fits the label itself then. }
+    FFitKey: string;
+    FFitWidth: Integer;
+    { All of AStyle that the size of the text is made of, as text. Colours are not in it. }
+    function FitKey(const AStyle: TTyStyleSet): string;
     procedure SetHtml(const AValue: string);
     procedure IndexLinks;
     procedure SetFocusedLink(AValue: Integer);
@@ -88,6 +94,9 @@ type
     procedure ShouldAutoAdjust(var AWidth, AHeight: Boolean); override;
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
+    { #764: a change of the theme fits the label again, unless only the colours are others. }
+    function StyleMovesFit: Boolean; override;
+    procedure FontChanged(Sender: TObject); override;
     procedure DoSetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
     { #153: the layout runs the other way }
     procedure CMBiDiModeChanged(var Message: TLMessage); message CM_BIDIMODECHANGED;
@@ -475,6 +484,7 @@ end;
 constructor TTyCustomHtmlLabel.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FFitsToStyle := True;   // AutoSize follows the theme (#764)
   FWordWrap := True;
   FFocusLink := -1;
   TabStop := False;   // a label is not a tab stop by default
@@ -696,6 +706,7 @@ begin
   FRuns := TyHtmlParse(FHtml);
   IndexLinks;
   SetLength(FLayout, 0);   // force a re-layout
+  FFitKey := '';
   if AutoSize then
   begin
     InvalidatePreferredSize;
@@ -998,6 +1009,29 @@ begin
   PreferredHeight := eh + padH;
   if PreferredWidth < 1 then PreferredWidth := 1;
   if PreferredHeight < 1 then PreferredHeight := 1;
+  { #764: nothing new but the style, and the width stays -- see TTyLabel.CalculatePreferredSize }
+  if FWordWrap and (FFitKey <> '') and (Width = FFitWidth) then
+    PreferredWidth := Max(PreferredWidth, Width);
+  FFitKey := FitKey(S);
+  FFitWidth := PreferredWidth;
+end;
+
+function TTyCustomHtmlLabel.FitKey(const AStyle: TTyStyleSet): string;
+begin
+  Result := Format('%s;%d,%d;%d,%d,%d,%d', [TyEffectiveFontName(AStyle.FontName),
+    ResolveFontSize(AStyle), AStyle.FontWeight, AStyle.Padding.Left, AStyle.Padding.Top,
+    AStyle.Padding.Right, AStyle.Padding.Bottom]);
+end;
+
+function TTyCustomHtmlLabel.StyleMovesFit: Boolean;
+begin
+  Result := FitKey(CurrentStyle) <> FFitKey;
+end;
+
+procedure TTyCustomHtmlLabel.FontChanged(Sender: TObject);
+begin
+  FFitKey := '';
+  inherited FontChanged(Sender);
 end;
 
 procedure TTyCustomHtmlLabel.DoSetBounds(ALeft, ATop, AWidth, AHeight: Integer);
