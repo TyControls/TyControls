@@ -27398,11 +27398,11 @@ begin
   if form.Active then
   begin
     if not TWinControl(AEditor).ContainsControl(FindOwnerControl(GetFocus)) then Exit;
-  end
-  { the open list is active instead, and handles the click that picks: PickEditorCloseUp has the
-    focus given to the grid (#59) }
-  else if (AEditor = FPickEditor) and FPickEditor.DroppedDown then
-    Exit;
+  end;
+  { In a form that is not active this is a note of who gets the focus, and takes it from nobody.
+    So it is while the drop-down list is open: the list handles the click that picks, and stays
+    the active window (#59). Without the note the form gave the focus to its first control when
+    the list had closed. }
   form.ActiveControl := Self;
 end;
 
