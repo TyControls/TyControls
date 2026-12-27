@@ -5,7 +5,7 @@ uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, StdCtrls, LCLType,
   fpcunit, testregistry,
   tyControls.ToolBar, tyControls.ToolBarEx, tyControls.Button, tyControls.Panel,
-  tyControls.GlyphButtons, tyControls.PopupSurface, test.monitorscale;
+  tyControls.GlyphButtons, tyControls.PopupSurface, test.monitorscale, test.danglingrefs;   // BeginPoison
 type
   { The pure fit/overflow decision — the headless-tested core. }
   TToolBarExOverflowTest = class(TTestCase)
@@ -86,6 +86,8 @@ type
     FClicks: string;
     procedure MakeBar(AToolWidth: Integer);
     procedure FreeTheOther(Sender: TObject);
+    procedure FreeTheBar(Sender: TObject);
+    procedure RunTheOther(Sender: TObject);
     function Shown: string;
     function Flyout: TTyPopupSurface;
     procedure Open;
@@ -112,6 +114,7 @@ type
     procedure TestAToolNobodyOwnsFreedInTheFlyout;
     procedure TestToolsAsWideAsTheirCaptionsScaledWhileTheFlyoutIsUp;
     procedure TestATallLabelInTheFlyoutDoesNotCoverTheToolBelow;
+    procedure TestAToolThatFreesTheBar;
   end;
 
 implementation
@@ -1417,6 +1420,46 @@ begin
         [i, FTools[i].Top, l.Top + l.Height]), FTools[i].Top >= l.Top + l.Height);
     end;
   AssertTrue('setup: there are tools below it', after > 0);
+end;
+
+procedure TToolBarExFlyoutTest.FreeTheBar(Sender: TObject);
+begin
+  FClicks := FClicks + 'F';
+  FreeAndNil(FBar);
+end;
+
+procedure TToolBarExFlyoutTest.RunTheOther(Sender: TObject);
+begin
+  FClicks := FClicks + 'O';
+  FTools[5].Click;
+end;
+
+{ #770: the bar queued a call on itself after the tool's OnClick, freed by that or not. Also where
+  one tool's OnClick runs another's. }
+procedure TToolBarExFlyoutTest.TestAToolThatFreesTheBar;
+var
+  byAnother: Boolean;
+begin
+  for byAnother := False to True do
+  begin
+    TearDown;
+    SetUp;
+    FClicks := '';
+    MakeBar(66);
+    FTools[5].OnClick := @FreeTheBar;
+    FTools[6].OnClick := @RunTheOther;
+    Open;
+    BeginPoison;
+    try
+      if byAnother then FTools[6].Click else FTools[5].Click;
+      Application.ProcessMessages;
+      AssertEquals('it ran', BoolToStr(byAnother, 'OF', 'F'), FClicks);
+      AssertNull('and freed the bar', FBar);
+      AssertSame('the tool is where the bar was', TWinControl(FForm), FTools[5].Parent);
+    finally
+      EndPoison;
+    end;
+  end;
 end;
 
 initialization

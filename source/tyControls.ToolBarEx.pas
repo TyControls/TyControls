@@ -47,6 +47,7 @@ type
     FInExLayout: Boolean;                // re-entrancy guard for the overflow relayout
     FPopupOpen: Boolean;                 // flyout is open/opening: freeze the fit-relayout so the
                                          // reparent-into-popup pass can't rebuild FOverflow mid-loop
+    FGone: PBoolean;                     // #770: set when the bar is freed while a tool's OnClick runs
     procedure EnsureMoreButton;
     procedure MoreClick(Sender: TObject);
     procedure PopupItemClick(Sender: TObject);
@@ -154,6 +155,7 @@ end;
 destructor TTyToolBarEx.Destroy;
 var i: Integer;
 begin
+  if FGone <> nil then FGone^ := True;
   Application.RemoveAsyncCalls(Self);   // drop any queued DeferredClosePopup before we go
   // If we're freed while the overflow popup is still open, its adopted buttons (form-owned but
   // re-parented INTO the popup) would be left orphaned: freeing the popup only un-parents them
@@ -542,6 +544,8 @@ procedure TTyToolBarEx.PopupItemClick(Sender: TObject);
 var
   i: Integer;
   orig: TNotifyEvent;
+  gone: Boolean;
+  keep: PBoolean;
 begin
   orig := nil;
   for i := 0 to High(FPopupItems) do
@@ -550,7 +554,20 @@ begin
       orig := FPopupItems[i].Click;
       Break;
     end;
-  if Assigned(orig) then orig(Sender);   // run the app's command first
+  { Run the app's command first. #770: which may free the bar, and with it goes the flyout; the
+    command of another tool may be what has run this one. }
+  gone := False;
+  keep := FGone;
+  FGone := @gone;
+  try
+    if Assigned(orig) then orig(Sender);
+  finally
+    if not gone then
+      FGone := keep
+    else if keep <> nil then
+      keep^ := True;
+  end;
+  if gone then Exit;
   // Defer the dismiss to the next message-loop turn: closing now would re-parent + hide THIS button
   // while it is still mid-click (inside its own OnClick), which is fragile. QueueAsyncCall runs
   // after the click fully unwinds.
