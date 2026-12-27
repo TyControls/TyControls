@@ -196,7 +196,7 @@ implementation
 uses
   Math, TypInfo, DBCtrls, LCLIntf, LCLType,
   tyControls.Types, tyControls.Painter, tyControls.StyleModel, tyControls.ColorMath,
-  tyControls.Css.Parser, tyControls.RichEdit, tyControls.Edit;
+  tyControls.Css.Parser, tyControls.RichEdit, tyControls.Edit, tyControls.DB.Common;
 
 const
   CSelectedToken = '--dbctrlgrid-selected-bg';
@@ -918,7 +918,7 @@ end;
 function TTyCustomDBCtrlGrid.GetPanelCount: Integer;
 begin
   Result := 0;
-  if FDataLink.Active and not FDataLink.DataSet.IsUniDirectional then
+  if TyDBHasData(FDataLink) and not FDataLink.DataSet.IsUniDirectional then
     Result := FDataLink.RecordCount;
 end;
 
@@ -1165,7 +1165,7 @@ begin
               Replica.Paint(Canvas, R);
             end;
           finally
-            if FDataLink.Active then FDataLink.ActiveRecord := Saved;
+            if TyDBHasData(FDataLink) then FDataLink.ActiveRecord := Saved;
           end;
         end
         else
@@ -1351,7 +1351,7 @@ var
 begin
   inherited KeyDown(Key, Shift);
   Data := FDataLink.DataSet;
-  if (Key = 0) or FPaintingPanels or (Data = nil) or not FDataLink.Active or
+  if (Key = 0) or FPaintingPanels or (Data = nil) or not TyDBHasData(FDataLink) or
     Data.IsUniDirectional then Exit;
   GridKey := cgkNull;
   if Shift = [] then
@@ -1386,7 +1386,7 @@ var
   HInc, VInc: Integer;
 begin
   Data := FDataLink.DataSet;
-  if FPaintingPanels or (Data = nil) or not FDataLink.Active or Data.IsUniDirectional then Exit;
+  if FPaintingPanels or (Data = nil) or not TyDBHasData(FDataLink) or Data.IsUniDirectional then Exit;
   if FOrientation = cgoVertical then
   begin
     HInc := 1;
@@ -1483,7 +1483,7 @@ begin
     OnKeyDown(Sender, Key, Shift);
     if Key = 0 then Exit;
   end;
-  if not FDataLink.Active or ((Key <> VK_ESCAPE) and (Key <> VK_F2)) then Exit;
+  if not TyDBHasData(FDataLink) or ((Key <> VK_ESCAPE) and (Key <> VK_F2)) then Exit;
   { A control that uses the key itself now (an open drop-down closes on Escape) says so. }
   if TemplateControlUsesKey(TControl(Sender), Key) then Exit;
   GridKey := ChildGridKey(Key, Shift);
@@ -1497,7 +1497,7 @@ var
   Form: TCustomForm;
   GridKey: TTyDBCtrlGridKey;
 begin
-  if not FPaintingPanels and FDataLink.Active and
+  if not FPaintingPanels and TyDBHasData(FDataLink) and
     ((Message.CharCode = VK_TAB) or (Message.CharCode = VK_RETURN)) then
   begin
     Form := GetParentForm(Self);

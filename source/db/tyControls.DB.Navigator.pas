@@ -269,7 +269,7 @@ implementation
 
 uses
   Dialogs, tyControls.StyleModel, tyControls.ImageDraw, tyControls.Dialogs,
-  tyControls.DB.StrConsts;
+  tyControls.DB.Common, tyControls.DB.StrConsts;
 
 function TyDBNavButtonRects(const AArea: TRect; AVisible: TDBNavButtonSet;
   ADirection: TDBNavButtonDirection; AGap: Integer; ARightToLeft: Boolean): TTyDBNavButtonRects;
@@ -691,7 +691,7 @@ var
   ds: TDataSet;
   active, canModify: Boolean;
 begin
-  active := Enabled and (FDataLink <> nil) and FDataLink.Active;
+  active := Enabled and (FDataLink <> nil) and TyDBHasData(FDataLink);
   if not active then Exit(False);
   ds := FDataLink.DataSet;
   canModify := ds.CanModify;

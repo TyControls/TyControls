@@ -201,6 +201,7 @@ type
   TTyDBGridDataLink = class(TDataLink)
   private
     FGrid: TTyCustomDBGrid;
+    function HasData: Boolean;
   protected
     procedure ActiveChanged; override;
     procedure DataSetChanged; override;
@@ -213,6 +214,9 @@ type
     constructor Create(AGrid: TTyCustomDBGrid);
     { TDataLink keeps it protected; the grid moves through it. }
     function MoveBy(Distance: Integer): Integer; override;
+    { #771: TDataLink's is True until this link has been told that the dataset is gone or closed.
+      A control that is told before it may have the form laid out, and the grid with it. }
+    property Active: Boolean read HasData;
   end;
 
   { What TTyCustomDBGrid.DataOp does to the dataset. }
@@ -934,6 +938,11 @@ begin
   inherited Create;
   FGrid := AGrid;
   VisualControl := True;
+end;
+
+function TTyDBGridDataLink.HasData: Boolean;
+begin
+  Result := TyDBHasData(Self);
 end;
 
 procedure TTyDBGridDataLink.ActiveChanged;

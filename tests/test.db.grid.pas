@@ -27,9 +27,9 @@ interface
 
 uses
   Classes, SysUtils, Types, Controls, Forms, Graphics, StdCtrls, LMessages, DB, DBCtrls,
-  DBGrids, fpcunit, testregistry,
+  BufDataset, DBGrids, fpcunit, testregistry,
   dbfixtures, tyControls.Columns, tyControls.Grid, tyControls.StyleModel,
-  tyControls.DB.Grid;
+  tyControls.DB.Edits, tyControls.DB.Grid;
 
 type
   TProbeDBGrid = class(TTyDBGrid)
@@ -100,10 +100,30 @@ type
     procedure TestTypeKeyHangsOnTheGrid;
   end;
 
+  { #771: a data source tells its controls one by one that its dataset is gone, closed or opened. What
+    the first of them does reaches the others while they still take it for what it was. }
+  TDBToldLastTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FData, FNext: TDataSet;
+    FSrc: TDataSource;
+    FFirst: TTyDBEdit;
+    FLast: TCustomControl;
+    FSteps: Integer;
+    procedure UseTheLast(Sender: TObject);
+    function NewTable(AKind: Integer): TDataSet;
+    procedure Drop;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheDatasetGoes;
+  end;
+
 implementation
 
 uses
-  test.db.edits;
+  memds, tyControls.DB.CtrlGrid, tyControls.DB.Navigator, test.db.edits;
 
 { ===================================================================== TProbeDBGrid ===== }
 
@@ -807,7 +827,136 @@ begin
   AssertEquals('then the grid''s', 'TyGrid', chain[1]);
 end;
 
+{ =================================================================== TDBToldLastTest ===== }
+
+type
+  TPaintCrack = class(TCustomControl);
+
+procedure TDBToldLastTest.SetUp;
+begin
+  NeedDBWidgetSet;
+end;
+
+procedure TDBToldLastTest.TearDown;
+begin
+  Drop;
+end;
+
+procedure TDBToldLastTest.Drop;
+begin
+  FLast := nil;
+  FreeAndNil(FForm);
+  FreeAndNil(FSrc);
+  FreeAndNil(FData);
+  FreeAndNil(FNext);
+end;
+
+{ A layout of the form, as LCL's own TDBEdit asks for when its text is another one, and a paint. }
+procedure TDBToldLastTest.UseTheLast(Sender: TObject);
+var
+  bmp: TBitmap;
+begin
+  if FLast = nil then Exit;
+  Inc(FSteps);
+  FLast.Height := FLast.Height - 30;
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(FLast.Width, FLast.Height);
+    TPaintCrack(FLast).PaintWindow(bmp.Canvas.Handle);
+  finally
+    bmp.Free;
+  end;
+  FLast.Height := FLast.Height + 10;
+end;
+
+function TDBToldLastTest.NewTable(AKind: Integer): TDataSet;
+var
+  i: Integer;
+begin
+  if AKind = 0 then Result := TBufDataset.Create(nil) else Result := TMemDataset.Create(nil);
+  Result.FieldDefs.Add('ID', ftInteger);
+  Result.FieldDefs.Add('Name', ftString, 20);
+  if AKind = 0 then
+    TBufDataset(Result).CreateDataset
+  else
+    TMemDataset(Result).CreateTable;
+  Result.Open;
+  for i := 1 to 40 do Result.AppendRecord([i, 'n' + IntToStr(i)]);
+  Result.First;
+end;
+
+procedure TDBToldLastTest.TestTheDatasetGoes;
+var
+  kind, table, way: Integer;
+  what: string;
+  e: TTyDBEdit;
+begin
+  for kind := 0 to 2 do
+    for table := 0 to 1 do
+      for way := 0 to 5 do
+      begin
+        Drop;
+        what := Format('control %d, table %d, way %d', [kind, table, way]);
+        FData := NewTable(table);
+        FNext := NewTable(table);
+        FNext.Last;
+        FSrc := TDataSource.Create(nil);
+        FSrc.DataSet := FData;
+        FForm := TForm.CreateNew(nil);
+        FForm.SetBounds(0, 0, 600, 500);
+        FFirst := TTyDBEdit.Create(FForm);
+        FFirst.Parent := FForm;
+        FFirst.DataField := 'Name';
+        FFirst.DataSource := FSrc;
+        FFirst.OnChange := @UseTheLast;
+        case kind of
+          0:
+            begin
+              FLast := TTyDBGrid.Create(FForm);
+              TTyDBGrid(FLast).DataSource := FSrc;
+            end;
+          1:
+            begin
+              FLast := TTyDBCtrlGrid.Create(FForm);
+              TTyDBCtrlGrid(FLast).DataSource := FSrc;
+              e := TTyDBEdit.Create(FForm);
+              e.Parent := TTyDBCtrlGrid(FLast).Panel;
+              e.DataField := 'Name';
+              e.DataSource := FSrc;
+            end;
+          2:
+            begin
+              FLast := TTyDBNavigator.Create(FForm);
+              TTyDBNavigator(FLast).DataSource := FSrc;
+            end;
+        end;
+        FLast.Parent := FForm;
+        FLast.SetBounds(0, 40, 400, 200);
+        FData.MoveBy(3);
+        if way = 5 then
+        begin
+          FFirst.OnChange := nil;
+          FSrc.DataSet := nil;
+          FFirst.OnChange := @UseTheLast;
+        end;
+        FSteps := 0;
+        case way of
+          0: FSrc.DataSet := nil;
+          1: FSrc.DataSet := FNext;
+          2: FData.Close;
+          3: FreeAndNil(FData);
+          4: begin FData.Edit; FSrc.DataSet := nil; end;
+          5: FSrc.DataSet := FNext;
+        end;
+        AssertTrue(what + ': setup: the last one was used', FSteps > 0);
+        if kind = 0 then
+          AssertEquals(what + ': records', way in [1, 5], TTyDBGrid(FLast).RowCount > 1);
+        FFirst.OnChange := nil;
+      end;
+end;
+
 initialization
   RegisterClass(TDataSource);
   RegisterTest(TDBGridTest);
+  RegisterTest(TDBToldLastTest);
 end.
