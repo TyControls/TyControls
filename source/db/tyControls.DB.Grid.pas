@@ -1392,9 +1392,42 @@ begin
   Changed;
 end;
 
+type
+  TBookmarks = array of TBookmark;
+
+{ #778: AMarks, the one that is last in the table first. The bookmark of a TMemDataset is the place
+  of the record, and those after a deleted one move up. The bookmark of a TBufDataset stays with its
+  record, and that dataset is better not asked (TyDBSameBookmark): its marks come as they are. }
+function LastFirst(ADataSet: TDataSet; const AMarks: array of TBookmark): TBookmarks;
+var
+  i, at, after, half: Integer;
+begin
+  Result := nil;
+  for i := 0 to High(AMarks) do
+  begin
+    at := i;
+    if not (ADataSet is TCustomBufDataset) then
+    begin
+      at := 0;
+      after := i;
+      while at < after do
+      begin
+        half := (at + after) div 2;
+        if ADataSet.CompareBookmarks(Result[half], AMarks[i]) >= 0 then
+          at := half + 1
+        else
+          after := half;
+      end;
+    end;
+    System.Insert(AMarks[i], Result, at);
+  end;
+end;
+
 procedure TTyBookmarkList.Delete;
 var
   ds: TDataSet;
+  marks: TBookmarks;
+  gone: TBooleanDynArray;
   i, had: Integer;
 begin
   ds := LinkDataSet;
@@ -1403,18 +1436,17 @@ begin
   try
     ds.CheckBrowseMode;
     Refresh;
-    i := 0;
-    while i < Length(FList) do
+    marks := LastFirst(ds, FList);
+    gone := nil;
+    for i := 0 to High(marks) do
     begin
-      if ds.BookmarkValid(FList[i]) then
-      begin
-        ds.GotoBookmark(FList[i]);
-        had := ds.RecordCount;
-        ds.Delete;
-        { A handler may have deleted others, which are marked, too. }
-        if (ds is TCustomBufDataset) and (ds.RecordCount <> had - 1) then DropGone(True);
-      end;
-      Inc(i);
+      if ((gone <> nil) and gone[i]) or not ds.BookmarkValid(marks[i]) then Continue;
+      ds.GotoBookmark(marks[i]);
+      had := ds.RecordCount;
+      ds.Delete;
+      { A handler may have deleted others, which are marked, too. }
+      if (ds is TCustomBufDataset) and (ds.RecordCount <> had - 1) then
+        gone := TyDBGoneBookmarks(ds, marks);
     end;
   finally
     Clear;

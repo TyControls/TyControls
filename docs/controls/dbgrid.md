@@ -165,6 +165,8 @@ end;
 
 `TBufDataset` 和 `TSQLQuery` 的书签是指向记录的指针。选中的新记录被 `CancelUpdates` 取消后，表格会把它们从选区里去掉。删除并 `ApplyUpdates` 之后，那一项变成 `nil`，后面各项的序号不变，所以可以在循环里逐条删除、逐条提交；`Refresh` 会去掉这些空项。`DisableControls` 期间表格收不到通知，这时取消或提交更改之后要马上调用 `Refresh`，再使用 `SelectedRows` 或者新增记录（`Delete` 会自己先检查）。
 
+`TMemDataset` 的书签是记录在表里的位置。别的代码删掉一条记录后，它后面的选中标记都会错到下一条上，LCL 的 `TDBGrid` 也是这样。所以删除选中的记录要用 `SelectedRows.Delete`，它从表里靠后的记录删起；自己写循环逐条删除会删错。
+
 ---
 
 ## 9. 排序与筛选
