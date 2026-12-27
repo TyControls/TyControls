@@ -947,6 +947,10 @@ end;
 
 procedure TTyDBGridDataLink.ActiveChanged;
 begin
+  { #774: the window begins at the first record again. A dataset that was open before may be on one
+    that is further down than the window goes. }
+  inherited ActiveChanged;
+  if Active and (ActiveRecord >= BufferCount) then FirstRecord := ActiveRecord - BufferCount + 1;
   if FGrid <> nil then FGrid.LinkActiveChanged;
 end;
 

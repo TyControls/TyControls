@@ -186,6 +186,7 @@ type
     procedure TestMoreRecordsAreNoMove;
     procedure TestMoreRecordsAndAnotherRow;
     procedure TestARecordTheGridWasNotToldOf;
+    procedure TestTypingAfterAnotherDataset;
     procedure TestANewRecordWhileAFieldIsShownAnotherWay;
     procedure TestThePostChangesTheKeyOrTheOrder;
     procedure TestAFieldShownAnotherWayKeepsTheEditor;
@@ -2286,6 +2287,68 @@ begin
     AssertEquals(Format('way %d', [way]), 'typed', NameOfRecord(mine));
     AssertEquals(Format('way %d: nowhere else', [way]), '', Strays(mine));
   end;
+end;
+
+{ #774: the grid gets another dataset, which is open already and stands on some record. Its window
+  begins anew there: it does not go on from where the grid was scrolled to in the one before, and it
+  goes down to the record when that is further away than the grid has rows. }
+procedure TDBGridTypedTextTest.TestTypingAfterAnotherDataset;
+const
+  CDown: array[0..5] of Integer = (0, 4, 9, 25, 32, CFixRowCount - 1);
+var
+  size, was, down, way, r, mine: Integer;
+  own: Boolean;
+  what: string;
+  before: TDataSet;
+begin
+  for size := 0 to 1 do
+    for was := 0 to 2 do
+      for down := 0 to High(CDown) do
+        for own := False to True do
+          for way := 0 to 3 do
+          begin
+            WriteStr(what, 'size ', size, ', was ', was, ', on ', CDown[down], ', its own source ',
+              own, ', way ', way, ': ');
+            Show(NewRows);
+            if size = 1 then FGrid.Height := 120;      { fewer rows than a dataset has buffers }
+            case was of
+              1: FData.MoveBy(25);
+              2: FData.Last;
+            end;
+            before := FData;
+            try
+              if own then FData := NewTable else FData := NewRows;
+              FData.MoveBy(CDown[down]);
+              mine := ID;
+              { the controls of neither are disabled, of one, or of both }
+              if Odd(way) then before.DisableControls;
+              if way > 1 then FData.DisableControls;
+              if own then
+              begin
+                FGrid.DataSource := nil;
+                FSrc.DataSet := FData;
+                FGrid.DataSource := FSrc;
+              end
+              else
+                FSrc.DataSet := FData;
+              if Odd(way) then before.EnableControls;
+              if way > 1 then FData.EnableControls;
+
+              AssertEquals(what + 'on the same record', mine, ID);
+              AssertEquals(what + 'its row', FGrid.DataLink.ActiveRecord, FGrid.Row);
+              for r := 0 to FGrid.RowCount - 1 do
+                AssertEquals(what + 'a row', FixRowName(mine + r - FGrid.Row), FGrid.Cell(NameCol, r));
+              AssertEquals(what + 'the bar', mine - 1, FGrid.VScrollBar.Position);
+              TypeIn;
+              EndTheEdit(TJobEnd(way mod 2));
+              AssertEquals(what + 'nowhere else', '', Strays(mine));
+              AssertEquals(what + 'saved', 'typed', NameOfRecord(mine));
+              FreeAndNil(FData);
+            finally
+              if FData = nil then FData := before else before.Free;
+            end;
+            AssertEquals(what + 'nor in the one before', '', Strays(0));
+          end;
 end;
 
 { Another control sets a label or a width while somebody types in a new record, and code writes a
