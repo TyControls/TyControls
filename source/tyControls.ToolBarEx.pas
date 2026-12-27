@@ -351,6 +351,15 @@ begin
   if Wrapable then
   begin
     if FMoreBtn <> nil then FMoreBtn.Visible := False;
+    { #783: there is no overflow any more, and nobody else shows the tools in it. Those in the flyout
+      come back when it closes, and pass here then. A handler may free one, so one by one. }
+    if not FPopupOpen then
+      while Length(FOverflow) > 0 do
+      begin
+        ctl := FOverflow[High(FOverflow)];
+        SetLength(FOverflow, High(FOverflow));
+        ctl.Visible := True;
+      end;
     inherited AlignControls(AControl, ARect);
     Exit;
   end;

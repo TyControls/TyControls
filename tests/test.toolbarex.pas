@@ -92,6 +92,7 @@ type
     FTools: array[0..7] of TTySpeedButton;
     FClicks: string;
     procedure MakeBar(AToolWidth: Integer);
+    procedure FreeTheOther(Sender: TObject);
     function Shown: string;
     function Flyout: TTyPopupSurface;
     procedure Open;
@@ -102,6 +103,9 @@ type
   published
     procedure TestTheBarIsAsBeforeOnceTheFlyoutIsClosed;
     procedure TestAWiderBarStillShowsTheToolsAfterwards;
+    procedure TestTurnedToWrappingTheBarShowsAllTools;
+    procedure TestTurnedToWrappingWhileTheFlyoutIsUp;
+    procedure TestAToolFreedAsTheBarTurnsToWrapping;
     procedure TestClosedTwice;
     procedure TestAToolTheApplicationHidInTheFlyoutStaysHidden;
     procedure TestNoToolShowsOnTheBarAsItComesBack;
@@ -1165,6 +1169,58 @@ begin
   AssertEquals('room for all of them', '01234567', Shown);
   FBar.Width := 300;
   AssertEquals('and as before', '012 and the button', Shown);
+end;
+
+{ #783: the bar knows the tools in the overflow as hidden by itself. Wrapping, it has no overflow: it
+  forgot them, and nothing showed them again. }
+procedure TToolBarExFlyoutTest.TestTurnedToWrappingTheBarShowsAllTools;
+begin
+  MakeBar(66);
+  FTools[1].Visible := False;
+  AssertEquals('setup', '023 and the button', Shown);
+  FBar.Wrapable := True;
+  AssertEquals('all but the one the application has hidden', '0234567', Shown);
+  AssertTrue('in several rows', FTools[7].Top > FTools[0].Top);
+  AssertEquals('none is in the overflow', 0, FBar.OverflowCount);
+  FBar.Wrapable := False;
+  AssertEquals('no longer wrapping', '023 and the button', Shown);
+  AssertEquals('the others are in the overflow', 4, FBar.OverflowCount);
+  FBar.Width := 700;
+  AssertEquals('room for all of them', '0234567', Shown);
+end;
+
+procedure TToolBarExFlyoutTest.TestTurnedToWrappingWhileTheFlyoutIsUp;
+begin
+  MakeBar(66);
+  Open;
+  FTools[5].Visible := False;
+  FBar.Wrapable := True;
+  AssertSame('it is in use', TWinControl(Flyout), FTools[7].Parent);
+  AssertFalse('one the application hid there stays hidden', FTools[5].Visible);
+  Close;
+  AssertSame('back on the bar', TWinControl(FBar), FTools[7].Parent);
+  AssertEquals('they show there', '0123467', Shown);
+  AssertTrue('in several rows', FTools[7].Top > FTools[0].Top);
+  FBar.Wrapable := False;
+  AssertEquals('no longer wrapping', '012 and the button', Shown);
+end;
+
+procedure TToolBarExFlyoutTest.FreeTheOther(Sender: TObject);
+begin
+  if Sender = FTools[7] then FreeAndNil(FTools[3]) else FreeAndNil(FTools[7]);
+end;
+
+procedure TToolBarExFlyoutTest.TestAToolFreedAsTheBarTurnsToWrapping;
+var
+  i: Integer;
+begin
+  MakeBar(66);
+  FTools[3].AddHandlerOnVisibleChanged(@FreeTheOther);
+  FTools[7].AddHandlerOnVisibleChanged(@FreeTheOther);
+  FBar.Wrapable := True;
+  AssertTrue('setup: one is gone', (FTools[3] = nil) <> (FTools[7] = nil));
+  for i := 0 to High(FTools) do
+    if FTools[i] <> nil then AssertTrue(Format('tool %d shows', [i]), FTools[i].Visible);
 end;
 
 { Losing the focus closes it too, once more after a pick has. }
