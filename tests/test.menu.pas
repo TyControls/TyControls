@@ -179,13 +179,15 @@ type
     procedure AThemeThatSaysNothingGetsTheBaseLook;
     procedure AnOpacityOfTheBarFadesItOnce;
     procedure AnOpacityOfTheRestingBarDoesNotCount;
+    { #768 }
+    procedure ItsAccessKeysOpenNothing;
   end;
 
 implementation
 
 uses
   {$IFDEF LCLGTK3}LazGtk3, LazGdk3, LazGObject2, gtk3widgets, tyControls.PlatformWS,{$ENDIF}
-  BGRABitmapTypes, ExtCtrls, tyControls.Types, tyControls.Base, tyControls.BuiltinThemes;
+  LMessages, BGRABitmapTypes, ExtCtrls, tyControls.Types, tyControls.Base, tyControls.BuiltinThemes;
 
 procedure TMenuModelTest.TestBuildRowsMapsFields;
 var mm: TMainMenu; top, sub: TMenuItem; rows: TTyMenuRowArray;
@@ -2295,6 +2297,38 @@ begin
     off.Free;
     items.Free;
   end;
+end;
+
+type
+  TForm768 = class(TTyForm);   // its DialogChar
+
+{ The form hands Alt and a letter to every control on it, disabled ones too. }
+procedure TMenuBarDisabledTest.ItsAccessKeysOpenNothing;
+
+  function AltE: Boolean;
+  var
+    m: TLMKey;
+  begin
+    FillChar(m, SizeOf(m), 0);
+    m.Msg := LM_SYSCHAR;
+    m.CharCode := Ord('e');
+    m.KeyData := MK_ALT;
+    Result := TForm768(FForm).DialogChar(m);
+  end;
+
+begin
+  Build(FPanel);
+  FMenu.Items[1].Caption := '&Edit';
+  FBar.Enabled := False;
+  AssertFalse('disabled: the key is left for others', AltE);
+  AssertEquals('and no menu opens', -1, FBar.OpenIndexForTest);
+  FBar.Enabled := True;
+  FPanel.Enabled := False;
+  AssertFalse('in a disabled parent', AltE);
+  AssertEquals('no menu either', -1, FBar.OpenIndexForTest);
+  FPanel.Enabled := True;
+  AssertTrue('enabled: the key is the bar''s', AltE);
+  AssertEquals('and opens its menu', 1, FBar.OpenIndexForTest);
 end;
 
 initialization

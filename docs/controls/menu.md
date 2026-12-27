@@ -361,7 +361,7 @@ end;
 
 - **数据模型是标准 LCL：** 菜单结构完全用原生 `TMainMenu` / `TPopupMenu` + `TMenuItem` 描述——`Caption`、`Enabled`、`Checked`、`RadioItem`、`AutoCheck`、`ShortCut`、`Default`、`Hint`、`RightJustify`、`ShowAlwaysCheckable`、`Visible`、子项（`Add`）都是标准 LCL 语义，且都**真的被读**。TyControls 只接管**外观**（重绘），不改数据模型。
 - **命令挂在 `TMenuItem.OnClick`：** 激活叶子项会调用 `TMenuItem.Click` 触发**该项自己**的 `OnClick`；不要指望菜单栏/弹出菜单类上有汇总的选择事件（它们没有）。
-- **禁用的顶层项打不开：** `Enabled = False` 的顶层项，点击、悬停切换、Alt+助记符三条路都打不开它的下拉（三者都汇到同一个 `OpenTop`，所以判定就写在那里）；它同时按 `:disabled` 绘制，用户看得出来点不动。
+- **禁用的顶层项打不开：** `Enabled = False` 的顶层项，点击、悬停切换、Alt+助记符三条路都打不开它的下拉（三者都汇到同一个 `OpenTop`，所以判定就写在那里）；它同时按 `:disabled` 绘制，用户看得出来点不动。整条菜单栏（或它的某个父控件）被禁用时，鼠标、`F10` 和 Alt+助记符都打不开任何菜单。
 - **没有子项的顶层项是一个命令按钮：** 与原生菜单栏一致，点一个没有子项的顶层项直接触发它的 `OnClick`（先收起已打开的下拉）。这就是"帮助"这类单条命令能直接摆在菜单栏上的做法。
 - **菜单栏跟着 `TMainMenu` 走：** 运行时改了顶层项的 `Visible` / `Enabled` / 标题，菜单栏在程序空闲时重画（开了 `AutoSizeWidth` 还会重新贴合宽度）。
 - **`AutoLineReduction`：** 默认（`maAutomatic`）不画两头的分隔线和连着的分隔线，与 LCL 相同；菜单项本身的 `Visible` 不被改动。设 `maManual` 则每条都画。Lazarus 3.x 没有这个属性（4.0 才有），在那里总是按默认去掉多余的分隔线。

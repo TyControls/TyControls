@@ -3987,7 +3987,9 @@ var i: Integer; ch: Char; mi: TMenuItem;
 begin
   // Only Alt+<mnemonic> opens a top menu (mirrors TCustomLabel.DialogChar); a plain keystroke
   // that reaches the form-level DialogChar broadcast must not spuriously open one.
-  if KeyDataToShiftState(Message.KeyData) * [ssCtrl, ssAlt, ssShift] = [ssAlt] then
+  // #768: the broadcast reaches disabled controls too, and a disabled bar opens nothing (IsEnabled:
+  // one in a disabled parent neither).
+  if IsEnabled and (KeyDataToShiftState(Message.KeyData) * [ssCtrl, ssAlt, ssShift] = [ssAlt]) then
   begin
     // Message.CharCode here is the TRANSLATED character (lowercase 'f' for Alt+F), NOT a VK code:
     // map only ASCII letters/digits to an upper-cased char; anything else stays #0 (no match).
