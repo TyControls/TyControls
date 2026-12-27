@@ -206,6 +206,18 @@ type
     function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint; override;
   end;
 
+  { As TParadox: a bookmark is a place, and the dataset does not say which are valid, nor which of
+    two comes first. NoNumbers: nor how many records there are, and at which it is. }
+  TSilentDataSet = class(TDbMemDataset)
+  protected
+    function GetRecNo: Integer; override;
+    function GetRecordCount: Integer; override;
+  public
+    NoNumbers: Boolean;
+    function BookmarkValid(ABookmark: TBookmark): Boolean; override;
+    function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint; override;
+  end;
+
   { #775: the bookmarks of a TBufDataset are pointers to its records. Rows are marked, and the
     records of some of them go. }
   TDBGridMarkedRowsTest = class(TTestCase)
@@ -213,7 +225,8 @@ type
     FForm: TForm;
     FGrid: TDBGridEventProbe;
     FData: TGoneRecordDataSet;
-    FPlaces: TDbMemDataset;         // in its place, when the bookmarks are to be places
+    FPlaces: TDataSet;              // in its place, when it is to be another dataset
+    FDir: string;                   // where the files of a TDbf and a TSdfDataSet are
     FSrc: TDataSource;
     FMarks: array of Integer;
     FLog: string;                   // the records LogTheDelete heard of
@@ -223,6 +236,8 @@ type
     procedure Show(ANew: Integer; const AMarks: array of Integer);
     { Ten records in a TMemDataset, whose bookmarks are places. }
     procedure ShowPlaces(const AMarks: array of Integer);
+    { The ten in a TDbf (0), a TJSONDataSet (1), a TSdfDataSet (2) or a TSilentDataSet (3). }
+    procedure ShowOther(AKind: Integer; const AMarks: array of Integer);
     procedure ShowGrid(ADataSet: TDataSet; const AMarks: array of Integer);
     procedure Drop;
     function Table: TDataSet;
@@ -233,9 +248,12 @@ type
     procedure DeleteRow(AID: Integer);
     procedure DeleteTheSixth(DataSet: TDataSet);
     procedure DeleteTheTenth(DataSet: TDataSet);
+    procedure DeleteTheFirst(DataSet: TDataSet);
     procedure DeleteAllOthers(DataSet: TDataSet);
     procedure ClearTheMarks(DataSet: TDataSet);
     procedure LogTheDelete(DataSet: TDataSet);
+    procedure LogTheScroll(DataSet: TDataSet);
+    procedure FromTheFifthOn(DataSet: TDataSet; var Accept: Boolean);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -252,12 +270,16 @@ type
     procedure TestDeletingWhereBookmarksArePlaces;
     procedure TestAHandlerWhereBookmarksArePlaces;
     procedure TestAHandlerRefusesOne;
+    procedure TestDatasetsThatDoNotAnswer;
+    procedure TestARowIsGoneAndTheDatasetDoesNotAnswer;
+    procedure TestADatasetWithoutNumbers;
+    procedure TestARowIsHiddenByAFilter;
   end;
 
 implementation
 
 uses
-  fpjson, fpjsondataset, tyControls.StyleModel, test.db.edits;
+  FileUtil, memds, dbf, sdfdata, fpjson, fpjsondataset, tyControls.StyleModel, test.db.edits;
 
 type
   TGridAcc = class(TTyCustomGrid);
@@ -315,6 +337,26 @@ begin
   Result := inherited BookmarkValid(ABookmark);
   if Result and (Stale <> nil) and (CompareBookmarks(ABookmark, Stale) = 0) then
     Result := False;
+end;
+
+function TSilentDataSet.BookmarkValid(ABookmark: TBookmark): Boolean;
+begin
+  Result := False;
+end;
+
+function TSilentDataSet.GetRecNo: Integer;
+begin
+  if NoNumbers then Result := -1 else Result := inherited GetRecNo;
+end;
+
+function TSilentDataSet.GetRecordCount: Integer;
+begin
+  if NoNumbers then Result := -1 else Result := inherited GetRecordCount;
+end;
+
+function TSilentDataSet.CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint;
+begin
+  Result := 0;
 end;
 
 { =============================================================== TGoneRecordDataSet ===== }
@@ -1828,6 +1870,8 @@ end;
 procedure TDBGridMarkedRowsTest.TearDown;
 begin
   Drop;
+  if FDir <> '' then DeleteDirectory(FDir, False);
+  FDir := '';
 end;
 
 procedure TDBGridMarkedRowsTest.Drop;
@@ -1852,9 +1896,66 @@ begin
   Drop;
   FPlaces := TDbMemDataset.Create(nil);
   FPlaces.FieldDefs.Add('ID', ftInteger);
-  FPlaces.CreateTable;
+  TMemDataset(FPlaces).CreateTable;
   FPlaces.Open;
   for i := 1 to 10 do FPlaces.AppendRecord([i]);
+  ShowGrid(FPlaces, AMarks);
+end;
+
+procedure TDBGridMarkedRowsTest.ShowOther(AKind: Integer; const AMarks: array of Integer);
+var
+  i: Integer;
+  lines: TStringList;
+  list: TJSONArray;
+begin
+  Drop;
+  if FDir = '' then
+  begin
+    FDir := GetTempDir(False) + 'ty_marked_' + IntToStr(GetProcessID);
+    AssertTrue('setup: ' + FDir, ForceDirectories(FDir));
+  end;
+  case AKind of
+    0: FPlaces := TDbf.Create(nil);
+    1: FPlaces := TJSONDataSet.Create(nil);
+    2: FPlaces := TSdfDataSet.Create(nil);
+    3: FPlaces := TSilentDataSet.Create(nil);
+  end;
+  if AKind = 2 then
+  begin
+    lines := TStringList.Create;
+    try
+      lines.Add('ID,Name');
+      for i := 1 to 10 do lines.Add(Format('%d,n%d', [i, i]));
+      lines.SaveToFile(FDir + '/marked.csv');
+    finally
+      lines.Free;
+    end;
+    TSdfDataSet(FPlaces).FileName := FDir + '/marked.csv';
+    TSdfDataSet(FPlaces).FirstLineAsSchema := True;
+    TSdfDataSet(FPlaces).Delimiter := ',';
+  end
+  else
+  begin
+    FPlaces.FieldDefs.Add('ID', ftInteger);
+    FPlaces.FieldDefs.Add('Name', ftString, 20);
+  end;
+  case AKind of
+    0: begin
+         TDbf(FPlaces).FilePathFull := FDir;
+         TDbf(FPlaces).TableName := 'marked.dbf';
+         TDbf(FPlaces).CreateTable;
+       end;
+    1: begin
+         list := TJSONArray.Create;
+         for i := 1 to 10 do list.Add(TJSONObject.Create(['ID', i, 'Name', 'n' + IntToStr(i)]));
+         TJSONDataSet(FPlaces).Rows := list;
+         TJSONDataSet(FPlaces).OwnsData := True;
+       end;
+    3: TMemDataset(FPlaces).CreateTable;
+  end;
+  FPlaces.Open;
+  if AKind in [0, 3] then
+    for i := 1 to 10 do FPlaces.AppendRecord([i, 'n' + IntToStr(i)]);
   ShowGrid(FPlaces, AMarks);
 end;
 
@@ -1923,10 +2024,12 @@ procedure TDBGridMarkedRowsTest.DeleteRow(AID: Integer);
 var
   bm: TBookmark;
 begin
-  AssertTrue('setup: the record', FData.Locate('ID', AID, []));
-  bm := FData.GetBookmark;
-  FData.Delete;
-  FData.IsGone(bm);
+  Table.First;
+  while not Table.EOF and (Table.FieldByName('ID').AsInteger <> AID) do Table.Next;
+  AssertFalse('setup: the record', Table.EOF);
+  bm := Table.GetBookmark;
+  Table.Delete;
+  if FData <> nil then FData.IsGone(bm);
 end;
 
 function TDBGridMarkedRowsTest.Rows: string;
@@ -1945,7 +2048,8 @@ begin
     Result := Result + ' ';
     Table.Next;
   end;
-  AssertEquals('RecordCount', n, Table.RecordCount);
+  { TDbf counts the deleted ones, too }
+  if not (Table is TDbf) then AssertEquals('RecordCount', n, Table.RecordCount);
 end;
 
 { The rows that are left stay marked. The ones that are added have the memory of those that went,
@@ -2230,6 +2334,13 @@ begin
   DataSet.First;
 end;
 
+procedure TDBGridMarkedRowsTest.DeleteTheFirst(DataSet: TDataSet);
+begin
+  DataSet.AfterDelete := nil;
+  DataSet.First;
+  DataSet.Delete;
+end;
+
 procedure TDBGridMarkedRowsTest.DeleteAllOthers(DataSet: TDataSet);
 begin
   DataSet.AfterDelete := nil;
@@ -2248,6 +2359,13 @@ begin
   FGrid.SelectedRows.Delete;
   AssertEquals('1 3 5 6 7 9 ', Rows);
 
+  { it deletes one further up: 2 and 4 are not where they were marked, and those that are there now
+    are not deleted for them }
+  ShowPlaces([2, 8, 4]);
+  FPlaces.AfterDelete := @DeleteTheFirst;
+  FGrid.SelectedRows.Delete;
+  AssertEquals('2 3 4 5 6 7 9 10 ', Rows);
+
   { it takes the marks away: the records that had one when it began are deleted }
   ShowPlaces([2, 8, 4]);
   FPlaces.AfterDelete := @ClearTheMarks;
@@ -2265,6 +2383,16 @@ procedure TDBGridMarkedRowsTest.LogTheDelete(DataSet: TDataSet);
 begin
   FLog := FLog + DataSet.FieldByName('ID').AsString + ' ';
   if DataSet.FieldByName('ID').AsInteger = FRefused then Abort;
+end;
+
+procedure TDBGridMarkedRowsTest.LogTheScroll(DataSet: TDataSet);
+begin
+  FLog := FLog + DataSet.FieldByName('ID').AsString + ' ';
+end;
+
+procedure TDBGridMarkedRowsTest.FromTheFifthOn(DataSet: TDataSet; var Accept: Boolean);
+begin
+  Accept := DataSet.FieldByName('ID').AsInteger >= 5;
 end;
 
 { As ever: it ends there, and the caller gets the exception. The ones before are deleted, and
@@ -2299,6 +2427,135 @@ begin
       AssertEquals('1 2 3 4 5 7 9 10 ', Rows);
     end;
   end;
+end;
+
+{ #781: a dataset may not say whether a bookmark is valid, and answer no to all, or not say which of
+  two comes first. The marked records are deleted all the same, in whatever order they were marked,
+  and Refresh lets the marks be: it neither moves the dataset nor ends an edit. }
+procedure TDBGridMarkedRowsTest.TestDatasetsThatDoNotAnswer;
+const
+  CNames: array[0..3] of string = ('TDbf', 'TJSONDataSet', 'TSdfDataSet', 'one as TParadox');
+
+  procedure Check(AKind: Integer; const AMarks: array of Integer; const ALeft: string);
+  var
+    i: Integer;
+    what: string;
+  begin
+    what := CNames[AKind] + ': ';
+    for i := 0 to High(AMarks) do what := what + IntToStr(AMarks[i]) + ' ';
+    ShowOther(AKind, AMarks);
+    AssertFalse(what + ': Refresh', FGrid.SelectedRows.Refresh);
+    AssertEquals(what + ': on the same record', 5, Table.FieldByName('ID').AsInteger);
+    Table.Edit;
+    AssertFalse(what + ': in edit', FGrid.SelectedRows.Refresh);
+    AssertTrue(what + ': still', Table.State = dsEdit);
+    Table.Cancel;
+    Table.Append;
+    AssertFalse(what + ': with a new record', FGrid.SelectedRows.Refresh);
+    Table.Cancel;
+    AssertEquals(what + ': the count', Length(AMarks), FGrid.SelectedRows.Count);
+    FGrid.SelectedRows.Delete;
+    AssertEquals(what + ': none is marked', 0, FGrid.SelectedRows.Count);
+    AssertEquals(what, ALeft, Rows);
+  end;
+
+var
+  kind: Integer;
+begin
+  for kind := 0 to 3 do
+  begin
+    Check(kind, [2, 4, 6], '1 3 5 7 8 9 10 ');
+    Check(kind, [6, 4, 2], '1 3 5 7 8 9 10 ');
+    Check(kind, [4, 6, 2], '1 3 5 7 8 9 10 ');
+    Check(kind, [6, 2, 4], '1 3 5 7 8 9 10 ');
+    Check(kind, [10, 1], '2 3 4 5 6 7 8 9 ');
+    Check(kind, [3, 1, 2, 10, 5, 4, 7, 9, 8, 6], '');
+  end;
+end;
+
+{ Going to a record that was deleted raises in a TDbf. A TJSONDataSet stays where it is, and what is
+  there must not be deleted for it. }
+procedure TDBGridMarkedRowsTest.TestARowIsGoneAndTheDatasetDoesNotAnswer;
+var
+  kind, way: Integer;
+  what: string;
+begin
+  for kind := 0 to 2 do
+    for way := 0 to 2 do
+    begin
+      what := Format('dataset %d, way %d', [kind, way]);
+      ShowOther(kind, [8, 6, 2, 4]);
+      if way = 2 then
+        Table.AfterDelete := @DeleteTheSixth
+      else
+      begin
+        while Table.FieldByName('ID').AsInteger < 6 do Table.Next;
+        while Table.FieldByName('ID').AsInteger > 6 do Table.Prior;
+        Table.Delete;
+      end;
+      if way = 1 then
+      begin
+        AssertTrue(what + ': Refresh', FGrid.SelectedRows.Refresh);
+        AssertEquals(what + ': three are left', 3, FGrid.SelectedRows.Count);
+      end;
+      FGrid.SelectedRows.Delete;
+      AssertEquals(what, '1 3 5 7 9 10 ', Rows);
+    end;
+
+  { The bookmarks are places, and a handler deletes the first record: 2 and 4 are not where they were
+    marked. Rather than those that are there now, none is deleted. }
+  ShowOther(3, [2, 8, 4]);
+  Table.AfterDelete := @DeleteTheFirst;
+  FGrid.SelectedRows.Delete;
+  AssertEquals('2 3 4 5 6 7 9 10 ', Rows);
+
+  { no record is left to go to }
+  for kind := 0 to 3 do
+  begin
+    ShowOther(kind, [2, 8]);
+    while not Table.IsEmpty do Table.Delete;
+    FGrid.SelectedRows.Delete;
+    AssertEquals(Format('dataset %d: Delete', [kind]), 0, FGrid.SelectedRows.Count);
+
+    ShowOther(kind, [2, 8]);
+    while not Table.IsEmpty do Table.Delete;
+    AssertTrue(Format('dataset %d', [kind]), FGrid.SelectedRows.Refresh);
+    AssertEquals(Format('dataset %d', [kind]), 0, FGrid.SelectedRows.Count);
+  end;
+end;
+
+{ The records cannot be put in order then. Those that are not where they were marked any more stay,
+  and nothing else goes for them. }
+procedure TDBGridMarkedRowsTest.TestADatasetWithoutNumbers;
+
+  procedure Check(const AMarks: array of Integer; const ALeft: string);
+  begin
+    ShowOther(3, AMarks);
+    TSilentDataSet(FPlaces).NoNumbers := True;
+    FGrid.SelectedRows.Delete;
+    TSilentDataSet(FPlaces).NoNumbers := False;
+    AssertEquals(ALeft, Rows);
+  end;
+
+begin
+  Check([6, 4, 2], '1 3 5 7 8 9 10 ');
+  Check([2, 4, 6], '1 3 4 5 6 7 8 9 10 ');
+  Check([4, 6, 2], '1 3 5 6 7 8 9 10 ');
+end;
+
+{ The dataset does not go to it, and the others are deleted. Nobody hears of the looking. }
+procedure TDBGridMarkedRowsTest.TestARowIsHiddenByAFilter;
+begin
+  ShowPlaces([8, 2, 6]);
+  FPlaces.OnFilterRecord := @FromTheFifthOn;
+  FPlaces.Filtered := True;
+  FPlaces.Last;
+  FPlaces.AfterScroll := @LogTheScroll;
+  FGrid.SelectedRows.Delete;
+  AssertEquals('to a record, and it goes, twice', '8 9 6 7 ', FLog);
+  FPlaces.AfterScroll := nil;
+  FPlaces.Filtered := False;
+  AssertEquals('1 2 3 4 5 7 9 10 ', Rows);
 end;
 
 initialization

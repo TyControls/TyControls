@@ -1403,41 +1403,54 @@ begin
 end;
 
 type
-  TBookmarks = array of TBookmark;
+  TMarkedRecords = array of TTyDBRecordMark;
 
-{ #778: AMarks, the one that is last in the table first. The bookmark of a TMemDataset is the place
-  of the record, and those after a deleted one move up. The bookmark of a TBufDataset stays with its
-  record, and that dataset is better not asked (TyDBSameBookmark): its marks come as they are. }
-function LastFirst(ADataSet: TDataSet; const AMarks: array of TBookmark): TBookmarks;
+{ #778: the records of AMarks, the one that is last in the table first. The bookmark of a TMemDataset
+  is the place of the record, and those after a deleted one move up. The bookmark of a TBufDataset
+  stays with its record: its marks come as they are.
+  #781: not every dataset can tell which of two bookmarks comes first. It says at which record it is
+  when it goes there, and what that holds is noted. }
+function LastFirst(ADataSet: TDataSet; const AMarks: array of TBookmark): TMarkedRecords;
 var
-  i, at, after, half: Integer;
+  numbers: array of Integer;
+  mark: TTyDBRecordMark;
+  here: TBookmark;
+  i, at, after, half, number: Integer;
 begin
   Result := nil;
+  numbers := nil;
+  if ADataSet is TCustomBufDataset then
+  begin
+    SetLength(Result, Length(AMarks));
+    for i := 0 to High(AMarks) do Result[i].Place := AMarks[i];
+    Exit;
+  end;
+  here := ADataSet.GetBookmark;
   for i := 0 to High(AMarks) do
   begin
-    at := i;
-    if not (ADataSet is TCustomBufDataset) then
+    if not TyDBGoTo(ADataSet, AMarks[i]) then Continue;
+    mark := TyDBMarkRecord(ADataSet);
+    number := ADataSet.RecNo;
+    at := 0;
+    after := Length(Result);
+    while at < after do
     begin
-      at := 0;
-      after := i;
-      while at < after do
-      begin
-        half := (at + after) div 2;
-        if ADataSet.CompareBookmarks(Result[half], AMarks[i]) >= 0 then
-          at := half + 1
-        else
-          after := half;
-      end;
+      half := (at + after) div 2;
+      if numbers[half] >= number then at := half + 1 else after := half;
     end;
-    System.Insert(AMarks[i], Result, at);
+    System.Insert(mark, Result, at);
+    System.Insert(number, numbers, at);
   end;
+  TyDBGoTo(ADataSet, here);
 end;
 
 procedure TTyBookmarkList.Delete;
 var
   ds: TDataSet;
-  marks: TBookmarks;
+  marks: TMarkedRecords;
+  bookmarks: array of TBookmark;
   gone: TBooleanDynArray;
+  tells, buffers: Boolean;
   i, had: Integer;
 begin
   ds := LinkDataSet;
@@ -1446,17 +1459,24 @@ begin
   try
     ds.CheckBrowseMode;
     Refresh;
+    tells := TyDBTellsValid(ds);
+    buffers := ds is TCustomBufDataset;
     marks := LastFirst(ds, FList);
+    SetLength(bookmarks, Length(marks));
+    for i := 0 to High(marks) do bookmarks[i] := marks[i].Place;
     gone := nil;
     for i := 0 to High(marks) do
     begin
-      if ((gone <> nil) and gone[i]) or not ds.BookmarkValid(marks[i]) then Continue;
-      ds.GotoBookmark(marks[i]);
+      if ((gone <> nil) and gone[i]) or (tells and not ds.BookmarkValid(bookmarks[i])) then Continue;
+      { rather none than another one, when the bookmarks have moved: a handler deleted others, or the
+        records have no numbers and did not come last first }
+      if not buffers and not TyDBHasRecord(ds, marks[i]) then Continue;
+      ds.GotoBookmark(bookmarks[i]);
       had := ds.RecordCount;
       ds.Delete;
       { A handler may have deleted others, which are marked, too. }
-      if (ds is TCustomBufDataset) and (ds.RecordCount <> had - 1) then
-        gone := TyDBGoneBookmarks(ds, marks);
+      if buffers and (ds.RecordCount <> had - 1) then
+        gone := TyDBGoneBookmarks(ds, bookmarks);
     end;
   finally
     Clear;

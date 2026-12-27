@@ -55,9 +55,18 @@ function TyDBHasData(ALink: TDataLink): Boolean;
   writes a place in one way only, so there the bytes tell. AAsk False: no other dataset is asked,
   either. }
 function TyDBSameBookmark(ADataSet: TDataSet; const A, B: TBookmark; AAsk: Boolean): Boolean;
+{ Does ADataSet, which is browsed, say of a bookmark whether it has a record? One that says no even to
+  that of the record it is on does not: TDataSet's own answer, which TDbf leaves at that, and
+  TJSONDataSet's (#781). }
+function TyDBTellsValid(ADataSet: TDataSet): Boolean;
+{ Goes to the record of ABookmark, to look at it and go back: without the scroll events. False when
+  that is not there: some datasets raise then, some stay where they are, or go elsewhere. }
+function TyDBGoTo(ADataSet: TDataSet; const ABookmark: TBookmark): Boolean;
 { Which of ABookmarks have no record any more? BookmarkValid tells, but TBufDataset's says yes to
   all, also to that of a record which was cancelled, or deleted, and is not there to go to. Of that
-  one the records are looked through: no move, no event, and none is fetched. }
+  one the records are looked through: no move, no event, and none is fetched.
+  A dataset that does not tell is made to go there, and back, but not while a record is being
+  edited: then none is gone. }
 function TyDBGoneBookmarks(ADataSet: TDataSet; const ABookmarks: array of TBookmark):
   TBooleanDynArray;
 
@@ -106,6 +115,9 @@ function TyDBIsMarkedRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark;
   That is the key as a rule. False when there was none. }
 function TyDBHasFirstValueOf(ADataSet: TDataSet; const AMark: TTyDBRecordMark; AExcept: TField):
   Boolean;
+{ Is there a record at the place of AMark, and does it hold what AMark was taken with? ADataSet, which
+  is browsed, goes there and back (TyDBGoTo). }
+function TyDBHasRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
 
 type
   { The link of a control that edits one field: LCL's, which knows the record its control shows.
@@ -203,6 +215,9 @@ implementation
 uses
   Classes, SysUtils, BufDataset, DynHashArray, LazUTF8;
 
+type
+  TDataSetAccess = class(TDataSet);
+
 function TyFieldIsEditable(AField: TField): Boolean;
 begin
   Result := (AField <> nil) and (AField.FieldKind <> fkCalculated) and not AField.Calculated
@@ -276,12 +291,38 @@ function TyDBSameBookmark(ADataSet: TDataSet; const A, B: TBookmark; AAsk: Boole
 begin
   if (Length(A) = Length(B)) and ((A = nil) or CompareMem(@A[0], @B[0], Length(A))) then
     Exit(True);
-  Result := AAsk and not (ADataSet is TCustomBufDataset) and (ADataSet.CompareBookmarks(A, B) = 0);
+  Result := AAsk and not (ADataSet is TCustomBufDataset) and (ADataSet.CompareBookmarks(A, B) = 0)
+    { TDataSet's own answer is 0, to any two (#781). }
+    and (ADataSet.CompareBookmarks(A, nil) <> 0);
+end;
+
+function TyDBTellsValid(ADataSet: TDataSet): Boolean;
+var
+  here: TBookmark;
+begin
+  here := ADataSet.GetBookmark;
+  Result := ADataSet.IsEmpty or ((here <> nil) and ADataSet.BookmarkValid(here));
+end;
+
+function TyDBGoTo(ADataSet: TDataSet; const ABookmark: TBookmark): Boolean;
+begin
+  if ABookmark = nil then Exit(False);
+  try
+    { as TDataSet.GotoBookmark does }
+    TDataSetAccess(ADataSet).InternalGotoBookmark(Pointer(ABookmark));
+    ADataSet.Resync([rmExact, rmCenter]);
+  except
+    { not always an EDatabaseError: EParadox is none }
+    on E: Exception do
+      if (E is EAbort) or (E is EExternal) then raise else Exit(False);
+  end;
+  Result := TyDBSameBookmark(ADataSet, ADataSet.GetBookmark, ABookmark, True);
 end;
 
 function TyDBGoneBookmarks(ADataSet: TDataSet; const ABookmarks: array of TBookmark):
   TBooleanDynArray;
 var
+  tells: Boolean;
   i, left, order: Integer;
   here: TBookmark;
   missing: TDynHashArray;
@@ -305,7 +346,25 @@ var
 begin
   Result := nil;
   SetLength(Result, Length(ABookmarks));
-  for i := 0 to High(ABookmarks) do Result[i] := not ADataSet.BookmarkValid(ABookmarks[i]);
+  tells := False;
+  for i := 0 to High(ABookmarks) do
+  begin
+    Result[i] := not ADataSet.BookmarkValid(ABookmarks[i]);
+    if not Result[i] then tells := True;
+  end;
+  if not tells and not TyDBTellsValid(ADataSet) then
+  begin
+    here := ADataSet.GetBookmark;
+    ADataSet.DisableControls;
+    try
+      for i := 0 to High(ABookmarks) do
+        Result[i] := (ADataSet.State = dsBrowse) and not TyDBGoTo(ADataSet, ABookmarks[i]);
+      if ADataSet.State = dsBrowse then TyDBGoTo(ADataSet, here);
+    finally
+      ADataSet.EnableControls;
+    end;
+    Exit;
+  end;
   if not (ADataSet is TCustomBufDataset) or not (ADataSet.State in [dsBrowse, dsEdit]) then Exit;
   missing := TDynHashArray.Create;
   try
@@ -373,6 +432,15 @@ begin
   if AOnlyPlace then Exit;
   Result.Count := ADataSet.RecordCount;
   Result.Values := RecordValues(ADataSet);
+end;
+
+function TyDBHasRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
+var
+  here: TBookmark;
+begin
+  here := ADataSet.GetBookmark;
+  Result := TyDBGoTo(ADataSet, AMark.Place) and (RecordValues(ADataSet) = AMark.Values);
+  TyDBGoTo(ADataSet, here);
 end;
 
 function TyDBIsMarkedRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark;
