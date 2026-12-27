@@ -105,6 +105,7 @@ type
     procedure Paint; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure AlignControls(AControl: TControl; var RemainingClientRect: TRect); override;
+    function LaysOutBy(AHeights: Boolean): Boolean; override;
     procedure Resize; override;
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -420,7 +421,7 @@ end;
 
 procedure TTyCustomPageScroller.UpdateScroller;
 var
-  r: TRect;
+  r, slot: TRect;
   m, bs, mx: Integer;
   showFirst, showLast: Boolean;
   b: TTyPageScrollerButton;
@@ -437,13 +438,14 @@ begin
     if FPosition < 0 then FPosition := 0;
     if (FControl <> nil) and (FControl.Parent = Self) then
     begin
-      { Along the axis the child keeps its own length; across it, it fills the room. }
+      { Along the axis the child keeps its own length; across it, it fills the room -- unless it
+        sizes itself there (#759). }
       if FOrientation = psoHorizontal then
-        FControl.SetBounds(r.Left + m - FPosition, r.Top + m, FControl.Width,
-          r.Bottom - r.Top - 2 * m)
+        slot := Bounds(r.Left + m - FPosition, r.Top + m, FControl.Width, r.Bottom - r.Top - 2 * m)
       else
-        FControl.SetBounds(r.Left + m, r.Top + m - FPosition, r.Right - r.Left - 2 * m,
+        slot := Bounds(r.Left + m, r.Top + m - FPosition, r.Right - r.Left - 2 * m,
           FControl.Height);
+      FControl.BoundsRect := TyBoundsInSlot(FControl, slot, IsRightToLeft);
     end;
     { An arrow at each end with more to show; none while the child fits. }
     showFirst := (mx > 0) and (FPosition > 0);
@@ -492,6 +494,11 @@ begin
     FInLayout := False;
   end;
   Invalidate;
+end;
+
+function TTyCustomPageScroller.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  Result := AHeights = (FOrientation = psoVertical);
 end;
 
 procedure TTyCustomPageScroller.AlignControls(AControl: TControl; var RemainingClientRect: TRect);

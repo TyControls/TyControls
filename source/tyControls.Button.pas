@@ -388,7 +388,8 @@ type
   AFlip = False is the identity row. }
 function TyBidiFlipBadgePosition(APos: TTyBadgePosition; AFlip: Boolean): TTyBadgePosition;
 { #241. The height a row is sized by for AControl: a button's ComfortableHeight; for any
-  other control the least it can be, Constraints.EffectiveMinHeight. }
+  other control the least it can be, Constraints.EffectiveMinHeight. #759: for one that sizes its
+  own height the height it has (TyKeepsSize). }
 function TyComfortableHeight(AControl: TControl): Integer;
 { #331. A button's padding in device px at APPI, each side converted on its own and rounded as
   TTyPainter.Scale rounds it. The ONE conversion of the button family: RenderTo insets the
@@ -1365,11 +1366,15 @@ begin
 end;
 
 function TyComfortableHeight(AControl: TControl): Integer;
+var
+  ownWidth, ownHeight: Boolean;
 begin
-  if AControl is TTyCustomButton then
+  TyKeepsSize(AControl, ownWidth, ownHeight);
+  if (AControl is TTyCustomButton) and not ownHeight then
     Result := TTyCustomButton(AControl).ComfortableHeight
   else
     Result := AControl.Constraints.EffectiveMinHeight;
+  if ownHeight and (AControl.Height > Result) then Result := AControl.Height;
 end;
 
 procedure TTyCustomButton.TextChanged;

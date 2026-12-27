@@ -161,6 +161,7 @@ type
     function OwnPPI: Integer;
     function StackKids: TTyAccordionKids;
     function ItemOf(AControl: TControl): TTyAccordionItem;
+    { A section that is open and takes a share of the room. }
     function IsOpenSection(AControl: TControl): Boolean;
     function FromOf(AControl: TControl; out ABounds: TRect): Boolean;
     function SplitterStates(AIndex: Integer): TTyStateSet;
@@ -184,6 +185,7 @@ type
     procedure StyleLayoutChanged; override;
     { #737: laid out for the new density at once, when its font is its own; one of the parent's
       brings the layout with it (StyleLayoutChanged). }
+    function LaysOutBy(AHeights: Boolean): Boolean; override;
     procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
       const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer); override;
     procedure Resize; override;
@@ -925,16 +927,25 @@ begin
 end;
 
 function TTyCustomAccordion.IsOpenSection(AControl: TControl): Boolean;
+var
+  ownWidth, ownHeight: Boolean;
 begin
   Result := (AControl is TTyCustomExPanel) and not TTyCustomExPanel(AControl).Collapsed;
+  if not Result then Exit;
+  TyKeepsSize(AControl, ownWidth, ownHeight);
+  Result := not ownHeight;
 end;
 
 function TTyCustomAccordion.ItemOf(AControl: TControl): TTyAccordionItem;
 var
   sec: TTyCustomExPanel;
+  ownWidth, ownHeight: Boolean;
 begin
   Result := Default(TTyAccordionItem);
-  if AControl is TTyCustomExPanel then
+  TyKeepsSize(AControl, ownWidth, ownHeight);
+  { #759: a section with AutoSize is as high as its content, open or collapsed, and takes no
+    share of the room. }
+  if (AControl is TTyCustomExPanel) and not ownHeight then
   begin
     sec := TTyCustomExPanel(AControl);
     Result.Size := sec.HeaderHeightPx;
@@ -1064,7 +1075,8 @@ begin
         r.Bottom := from.Bottom + TyLerpI(0, r.Bottom - from.Bottom, t);
       end;
       was := kids[i].BoundsRect;
-      kids[i].SetBounds(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+      { #759: a child that sizes itself is not stretched, as in a TTyStackPanel. }
+      kids[i].BoundsRect := TyBoundsInSlot(kids[i], r, IsRightToLeft);
       FPlaced[i].Control := kids[i];
       FPlaced[i].Bounds := kids[i].BoundsRect;
       if not EqualRect(was, FPlaced[i].Bounds) then moved := True;
@@ -1087,6 +1099,11 @@ procedure TTyCustomAccordion.StyleLayoutChanged;
 begin
   inherited StyleLayoutChanged;
   LayoutSections;
+end;
+
+function TTyCustomAccordion.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  Result := AHeights;
 end;
 
 procedure TTyCustomAccordion.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;

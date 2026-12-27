@@ -5,7 +5,8 @@ uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType,
   fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base,
-  tyControls.Panel, tyControls.Painter, tyControls.ControlBar, tyControls.CoolBar;
+  tyControls.Panel, tyControls.Painter, tyControls.ControlBar, tyControls.CoolBar,
+  test.base;   // TAskingControl
 
 type
   { Pure band math — the headless-tested core (no window handle). }
@@ -136,6 +137,7 @@ type
     procedure TestBandDisplayNamePrefersItsCaption;
     procedure TestVerticalPutsTheGripAboveTheBand;
     procedure TestGripperDragMovesTheSeamNotTheDraggedBand;
+    procedure TestABandLowerThanItsRowHasTheGripOfTheRow;
     procedure TestGripperDragHonoursMinClamp;
     procedure TestRowLeadingGripperIsAMoveNotAResize;
     procedure TestDragPastANeighbourReordersTheBands;
@@ -501,6 +503,35 @@ end;
   gripper is not a resize handle at all -- the reference makes that gesture a move
   (coolbar.inc:899). The old tests pinned the defect the user reported, which is why the suite
   stayed green while the gesture was visibly wrong. }
+
+{ #759: a band with AutoSize is in the middle of its row, and lower than that. Its gripper, and
+  what else goes by the row it is on, go by the row all the same. }
+procedure TCoolBarControlTest.TestABandLowerThanItsRowHasTheGripOfTheRow;
+var
+  CB: TCoolBarAccess;
+  a, c: TControl;
+  low: TAskingControl;
+begin
+  CB := TCoolBarAccess.Create(FForm);
+  CB.Parent := FForm;
+  CB.Font.PixelsPerInch := 96;
+  CB.RowSize := 40;
+  CB.SetBounds(0, 0, 500, 60);
+  a := MakeBand(CB, 0, 0, 80, 20);
+  low := TAskingControl.Create(FForm);
+  low.SetBounds(0, 0, 60, 17);
+  low.Parent := CB;
+  c := MakeBand(CB, 0, 0, 80, 20);
+  CB.Pack;
+  AssertEquals('setup: the others fill the row', 40, a.Height);
+  AssertEquals('setup: this one does not', 17, low.Height);
+  AssertEquals('it is in the middle', a.Top + 11, low.Top);
+  AssertEquals('the grip starts with the row', a.Top, CB.BandRect(low).Top);
+  AssertEquals('and ends with it', a.Top + 40, CB.BandRect(low).Bottom);
+  AssertSame('the seam before it is that of the band before it', a, CB.SeamOwner(low));
+  AssertSame('and the one after it is its own', low, CB.SeamOwner(c));
+  AssertEquals('one row', 0, CB.BandIndexOf(low));
+end;
 
 procedure TCoolBarControlTest.TestGripperDragMovesTheSeamNotTheDraggedBand;
 var CB: TCoolBarAccess; b0, b1: TControl;

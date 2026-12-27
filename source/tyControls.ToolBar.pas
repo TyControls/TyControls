@@ -571,7 +571,7 @@ type
     Natural, Lent: Integer;
   end;
 
-  TTyCustomToolBar = class(TTyCustomControl, ITyChromeHost, ITyGlyphSizeHost,
+  TTyCustomToolBar = class(TTyCustomControl, ITySelfSizing, ITyChromeHost, ITyGlyphSizeHost,
     ITyGlyphDisplayHost)
   private
     FButtonHeight: Integer;
@@ -693,6 +693,9 @@ type
       buttons with the wide floor of the tall row. Protected for TTyToolBarEx, like the
       width. }
     procedure SettleRowHeight(const AKids: array of TControl; ARowHeight: Integer);
+    function LaysOutBy(AHeights: Boolean): Boolean; override;
+    { ITySelfSizing: aligned to the top or bottom the bar is as high as its rows. }
+    procedure SizesItself(out AWidth, AHeight: Boolean);
     function GetStyleTypeKey: string; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
@@ -2745,10 +2748,13 @@ type
 procedure TTyCustomToolBar.SettleRowHeight(const AKids: array of TControl; ARowHeight: Integer);
 var
   i, w: Integer;
+  ownWidth, ownHeight: Boolean;
 begin
   for i := 0 to High(AKids) do
     if (AKids[i] is TTyCustomButton) and (AKids[i].Height <> ARowHeight) then
     begin
+      TyKeepsSize(AKids[i], ownWidth, ownHeight);
+      if ownHeight then Continue;   // #759: a caption that wraps, with AutoSize
       { The width goes in floored, and recorded as a lend: SetBounds applies the WIDTH
         constraint as well, and a width it pushed up here, unrecorded, would be taken for
         the button's own from then on. }
@@ -2800,6 +2806,18 @@ begin
     FLends[idx].Lent := 0;      // laid out at its own width: nothing is lent
 end;
 
+function TTyCustomToolBar.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  { By the heights, too: a tool that is no button keeps its own, up to that of the row. }
+  Result := True;
+end;
+
+procedure TTyCustomToolBar.SizesItself(out AWidth, AHeight: Boolean);
+begin
+  AWidth := False;
+  AHeight := (Align in [alTop, alBottom]) and not FHostSizesHeight;
+end;
+
 procedure TTyCustomToolBar.RemoveControl(AControl: TControl);
 var
   i: Integer;
@@ -2845,6 +2863,7 @@ var
   newH, bh, padY: Integer;
   ppi, indentPx, spacingPx: Integer;
   rowShift, limitH, contentBottom, bottomBorder: Integer;
+  ownWidth, ownHeight: Boolean;
 begin
   // re-entrancy guard: Height assignment at the end triggers another AlignControls call
   if FInLayout then Exit;
@@ -2944,8 +2963,10 @@ begin
         bar reads as ragged -- which is the second half of the same report. }
       { #230: a BUTTON and a SEPARATOR take the row's height -- that is what ButtonHeight
         says it sets, and what LCL's bar does. Every child used to keep its own, so a taller
-        ButtonHeight moved the rows apart and left the buttons as they were. }
-      if (kids[i] is TTyCustomButton) or (kids[i] is TTyCustomToolSeparator) then
+        ButtonHeight moved the rows apart and left the buttons as they were. #759: save one
+        that sizes its own height. The row is as high as that (TyComfortableHeight). }
+      TyKeepsSize(kids[i], ownWidth, ownHeight);
+      if not ownHeight and ((kids[i] is TTyCustomButton) or (kids[i] is TTyCustomToolSeparator)) then
         ih := bh
       else
       begin

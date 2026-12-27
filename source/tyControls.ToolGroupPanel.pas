@@ -170,6 +170,9 @@ constructor TTyCustomToolGroupPanel.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   // csAcceptsControls is set by TTyGroupBox; keep it — this is a real container.
+  { #759: with an AutoSize of its own LCL moved the tools to the top-left, the flow moved a lower
+    one back to the middle of its row, and so on: "ChangeBounds loop detected". }
+  ControlStyle := ControlStyle + [csAutoSizeKeepChildLeft, csAutoSizeKeepChildTop];
   FSpacing := 4;
   FButtonHeight := 26;
   Width := 220;
@@ -262,8 +265,10 @@ begin
     for i := 0 to n - 1 do
       if TyComfortableHeight(list[i]) > rowH then rowH := TyComfortableHeight(list[i]);   // #241
     rects := TyToolFlowRects(cr, sizes, spacingPx, rowH);
+    { #759: one that sizes itself keeps that size, in the middle of the row. }
     for i := 0 to n - 1 do
-      list[i].SetBounds(rects[i].Left, rects[i].Top, list[i].Width, rowH);
+      list[i].BoundsRect := TyBoundsInSlot(list[i],
+        Bounds(rects[i].Left, rects[i].Top, list[i].Width, rowH), False);
   finally
     FInLayout := False;
   end;

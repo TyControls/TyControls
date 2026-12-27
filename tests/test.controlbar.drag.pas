@@ -16,7 +16,7 @@ interface
 uses
   Classes, SysUtils, Types, TypInfo, Controls, Graphics, Forms, LCLType, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.Panel,
-  tyControls.ControlBar;
+  tyControls.ControlBar, tyControls.TyLabel, test.base;   // TAskingControl
 
 type
   TBarDragProbe = class(TTyControlBar)
@@ -72,6 +72,8 @@ type
     procedure DraggingBackRestoresTheOrder;
     procedure DraggingBelowTheLastRowGivesARowOfItsOwn;
     procedure DraggingBackUpRejoinsTheRow;
+    procedure ABandLowerThanItsRowHasTheGripOfTheRow;
+    procedure DraggingOntoTheRowOfALowerBand;
     procedure DraggingToTheFrontOfALaterRowOpensIt;
     procedure DraggingTheOpenerAwayLeavesItsRowABreak;
     procedure ATwitchIsNoDrag;
@@ -84,6 +86,8 @@ type
     procedure AShortAlignedBandLeavesTheRowABandHigh;
     procedure AFormGivesADraggedRowItsBreakBack;
     procedure AFormWhoseRowsOnlyWrappedGetsNoBreak;
+    procedure AFormWithALowBandInAHighRowGetsNoBreak;
+    procedure AFreedLowBandTakesItsPlaceAlong;
     procedure TheNewPropertiesArePublished;
   end;
 
@@ -450,6 +454,60 @@ begin
   AssertFalse('no break any more', FBar.BandBreak(A));
 end;
 
+{ #759: a band with AutoSize is in the middle of its row, and lower than that: 17 px of 26. }
+procedure TControlBarDragTest.ABandLowerThanItsRowHasTheGripOfTheRow;
+var
+  low: TAskingControl;
+  per: Boolean;
+begin
+  A := TTyPanel.Create(FForm);
+  low := TAskingControl.Create(FForm);
+  low.SetBounds(0, 0, 60, 17);
+  low.Parent := FBar;
+  A.SetBounds(0, 0, 100, 20);
+  A.Parent := FBar;
+  for per := False to True do
+  begin
+    FBar.BandGrippers := per;
+    FBar.Lay;
+    AssertEquals('setup: its height', 17, low.Height);
+    AssertEquals('setup: in the middle', A.Top + (26 - 17) div 2, low.Top);
+    AssertEquals('the grip starts with the row', A.Top, FBar.Grip(low).Top);
+    AssertEquals('and ends with it', A.Top + 26, FBar.Grip(low).Bottom);
+  end;
+  A.Visible := False;
+  for per := False to True do
+  begin
+    FBar.BandGrippers := per;
+    FBar.Lay;
+    AssertEquals('alone on the row the grip starts with it', FBar.Content.Top, FBar.Grip(low).Top);
+    AssertEquals('alone on the row it ends with it', FBar.Content.Top + 26, FBar.Grip(low).Bottom);
+  end;
+end;
+
+procedure TControlBarDragTest.DraggingOntoTheRowOfALowerBand;
+var
+  low: TAskingControl;
+begin
+  Three;
+  low := TAskingControl.Create(FForm);
+  low.Name := 'L';
+  low.SetBounds(0, 0, 60, 17);
+  low.Parent := FBar;
+  FBar.SetBandBreak(low, True);
+  FBar.Lay;
+  AssertEquals('setup: alone on the second row', 'A0B0C0L1', Order);
+  FBar.DragGrip(A, 390, FBar.Grip(low).Top + 1);
+  AssertEquals('above it, but on its row', 'B0C0L1A1', Order);
+  FBar.DragGrip(A, 50, 10);
+  AssertEquals('setup: back', 'A0B0C0L1', Order);
+  { In one step: on the way there it would join the row, which then is as high as A. }
+  FBar.Down(FBar.Grip(A).Left + 2, FBar.Grip(A).Top + 5);
+  FBar.MoveTo(390, FBar.Grip(low).Bottom - 1);
+  FBar.Up(390, FBar.Grip(low).Bottom - 1);
+  AssertEquals('below it, but on its row', 'B0C0L1A1', Order);
+end;
+
 procedure TControlBarDragTest.DraggingToTheFrontOfALaterRowOpensIt;
 begin
   Three;
@@ -650,6 +708,96 @@ begin
   finally
     f.Free;
   end;
+end;
+
+{ #759: a band with AutoSize is in the middle of its row. In a high row that is below a low band
+  before it, which was taken for a row of its own: the bar was higher each time the form was
+  saved and read. }
+procedure TControlBarDragTest.AFormWithALowBandInAHighRowGetsNoBreak;
+var
+  f: TForm;
+  bar: TTyControlBar;
+
+  function Band(const AName, AClass: string; AL, AT, AW, AH: Integer; const AMore: string): string;
+  begin
+    Result := Format('    object %s: %s'#10'      Left = %d'#10'      Height = %d'#10
+      + '      Top = %d'#10'      Width = %d'#10'      %s'#10'    end'#10,
+      [AName, AClass, AL, AH, AT, AW, AMore]);
+  end;
+
+  procedure Load(const ABands: string);
+  begin
+    f := LoadForm(
+      '  object Bar: TTyControlBar'#10 +
+      '    Left = 0'#10'    Height = 130'#10'    Top = 0'#10'    Width = 400'#10 +
+      '    BandHeight = 26'#10 + ABands + '  end'#10);
+    bar := f.FindComponent('Bar') as TTyControlBar;
+  end;
+
+  function Broken(const AName: string): Boolean;
+  begin
+    Result := bar.BandBreak(f.FindComponent(AName) as TControl);
+  end;
+
+begin
+  RegisterClass(TTyLabel);
+  Load(Band('P1', 'TTyPanel', 13, 1, 100, 26, 'Align = alTop')
+    + Band('L1', 'TTyLabel', 128, 40, 40, 14, 'AutoSize = True')
+    + Band('P2', 'TTyPanel', 183, 1, 80, 90, 'Align = alTop')
+    + Band('L2', 'TTyLabel', 13, 100, 60, 14, 'AutoSize = True')
+    + Band('P3', 'TTyPanel', 88, 94, 60, 26, 'Align = alTop'));
+  try
+    AssertFalse('it is on the row of the band before it', Broken('L1'));
+    AssertFalse('and so is the one after it', Broken('P2'));
+    AssertTrue('this one is back at the start: a row of its own', Broken('L2'));
+    AssertFalse('and one beside it', Broken('P3'));
+  finally
+    f.Free;
+  end;
+  { The same in the second row, whose first band is narrower than that of the first. }
+  Load(Band('P1', 'TTyPanel', 13, 1, 100, 26, 'Align = alTop')
+    + Band('P2', 'TTyPanel', 13, 30, 40, 26, 'Align = alTop')
+    + Band('L1', 'TTyLabel', 68, 68, 40, 14, 'AutoSize = True')
+    + Band('P3', 'TTyPanel', 123, 30, 80, 90, 'Align = alTop'));
+  try
+    AssertTrue('setup: the second row', Broken('P2'));
+    AssertFalse('it is on the second row', Broken('L1'));
+  finally
+    f.Free;
+  end;
+  { Right to left the start is the right. }
+  Load(Band('P1', 'TTyPanel', 287, 1, 100, 26, 'Align = alTop')
+    + Band('L1', 'TTyLabel', 232, 40, 40, 14, 'AutoSize = True')
+    + Band('P2', 'TTyPanel', 137, 1, 80, 90, 'Align = alTop')
+    + Band('L2', 'TTyLabel', 327, 100, 60, 14, 'AutoSize = True'));
+  try
+    AssertFalse('right to left: on the row of the band before it', Broken('L1'));
+    bar.BiDiMode := bdRightToLeft;
+    AssertEquals('right to left: laid out again on its row', 0, bar.BandIndexOf(f.FindComponent('L1') as TControl));
+  finally
+    f.Free;
+  end;
+end;
+
+{ What a band knows of its row is kept by its place in a list. }
+procedure TControlBarDragTest.AFreedLowBandTakesItsPlaceAlong;
+var
+  low: TAskingControl;
+  was: TRect;
+begin
+  low := TAskingControl.Create(FForm);
+  low.SetBounds(0, 0, 60, 17);
+  low.Parent := FBar;
+  B := TTyPanel.Create(FForm);
+  B.SetBounds(0, 0, 100, 20);
+  B.Parent := FBar;
+  FBar.SetBandBreak(B, True);
+  FBar.Lay;
+  was := FBar.Grip(B);
+  AssertTrue('setup: on another row', was.Top > FBar.Grip(low).Bottom);
+  low.Free;
+  AssertEquals('the gripper of the other one stays', was.Top, FBar.Grip(B).Top);
+  AssertEquals('as high as it was', was.Bottom, FBar.Grip(B).Bottom);
 end;
 
 procedure TControlBarDragTest.TheNewPropertiesArePublished;

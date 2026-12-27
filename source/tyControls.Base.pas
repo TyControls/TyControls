@@ -108,6 +108,14 @@ type
     property Storing: Boolean read FStoring;
   end;
 
+  { #759. A control that gives itself a size with AutoSize off, too, as a bar that is aligned to the
+    top or the bottom and is as high as its rows. TyKeepsSize asks it. }
+  ITySelfSizing = interface
+    ['{2F7C61D8-0B3E-4A95-8E1F-6D40B97A5C13}']
+    { On which axes it does so now. }
+    procedure SizesItself(out AWidth, AHeight: Boolean);
+  end;
+
   { A container whose chrome -- its frame, its focus ring, the separators between its bands --
     stays whole on top of its children. A windowed child owns its pixels and a
     graphic child is painted after its parent, so either one placed on the frame or across a
@@ -747,6 +755,12 @@ type
       common ancestor below TControl; five of the six controls that own a floor
       (TTyButton, TTyCheckBox, TTyRadioButton, TTyToggleSwitch, TTyButtonGroup) are on
       this side and TTyLabel is on the other. }
+    { #759. True for a container that lays its children out by the widths they have, or by their
+      heights. LCL does not scale the width of one that is aligned to the top or the bottom, or
+      anchored left and right, nor the height of one aligned to the left or the right, or anchored
+      at the top and the bottom: that is the parent's to give, and this one does not give it. It
+      is scaled here, or a tool bar on a control bar had larger buttons and no more room for them. }
+    function LaysOutBy(AHeights: Boolean): Boolean; virtual;
     function InDpiAdjust: Boolean;
     procedure DoUpdateSizeConstraints; virtual;
     procedure SetSizeFloor(AWidth, AHeight: Integer);
@@ -1000,6 +1014,18 @@ function TyIsShortcutShift(AShift: TShiftState): Boolean;
   the user meant, and took the key from the visible control with the same one. The form's own
   visibility is not asked, so the answer is the same before the form shows. }
 function TyShownInForm(AControl: TControl): Boolean;
+{ #759. Whether AControl sizes itself on an axis: it has AutoSize and asks for a size there (a push
+  button asks for no height), or does so by itself (ITySelfSizing), and its Align and Anchors
+  leave the axis free. Another size a container gives it there LCL takes back in the same layout,
+  the container gives it again, and the two end in "ChangeBounds loop detected". So a container
+  that lays its children out leaves such an axis alone and makes room for the size the control has.
+  Anchored on both sides, the control takes the container's size, as it does on any parent. }
+procedure TyKeepsSize(AControl: TControl; out AWidth, AHeight: Boolean);
+{ #759. The bounds AControl gets in ASlot, the room a container has for it: all of it, save the size
+  it keeps (TyKeepsSize). With a width of its own it is at the start, the right with ARightToLeft,
+  as is one that cannot be as narrow as the room;
+  with a height of its own in the middle, or at the top where the room is too low. }
+function TyBoundsInSlot(AControl: TControl; const ASlot: TRect; ARightToLeft: Boolean): TRect;
 { AStates, or [tysDisabled] when AControl -- or one of its parents -- is disabled (#118): for a
   part a control resolves with states of its own, which would otherwise never look disabled. }
 function TyStatesUnlessDisabled(AControl: TControl; const AStates: TTyStateSet): TTyStateSet;
@@ -4638,6 +4664,11 @@ begin
   end;
 end;
 
+function TTyCustomControl.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  Result := False;
+end;
+
 function TTyCustomControl.InDpiAdjust: Boolean;
 begin
   Result := FDpiAdjusting;
@@ -4683,11 +4714,44 @@ end;
 
 procedure TTyCustomControl.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
   const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer);
+var
+  kids: array of TControl;
+  sizes: array of TSize;
+  i, w, h: Integer;
+  c: TControl;
 begin
+  kids := nil;
+  sizes := nil;
+  if (AMode = lapAutoAdjustForDPI) and (AFromPPI > 0) and (LaysOutBy(False) or LaysOutBy(True)) then
+  begin
+    SetLength(kids, ControlCount);
+    SetLength(sizes, ControlCount);
+  end;
+  for i := 0 to High(kids) do
+  begin
+    kids[i] := Controls[i];
+    sizes[i] := Size(kids[i].Width, kids[i].Height);
+  end;
   // See the TTyGraphicControl twin.
   FDpiAdjusting := True;
   try
     inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth);
+    for i := 0 to High(kids) do
+    begin
+      { By the control, not by its index: a page scroller has brought its arrows to the front
+        meanwhile. A handler may have freed one or moved it elsewhere. }
+      c := kids[i];
+      if GetControlIndex(c) < 0 then Continue;
+      w := c.Width;
+      h := c.Height;
+      if LaysOutBy(False) and ((c.Align in [alTop, alBottom, alClient])
+         or ([akLeft, akRight] * c.Anchors = [akLeft, akRight])) then
+        w := MulDiv(sizes[i].cx, AToPPI, AFromPPI);
+      if LaysOutBy(True) and ((c.Align in [alLeft, alRight, alClient])
+         or ([akTop, akBottom] * c.Anchors = [akTop, akBottom])) then
+        h := MulDiv(sizes[i].cy, AToPPI, AFromPPI);
+      c.SetBounds(c.Left, c.Top, w, h);
+    end;
   finally
     FDpiAdjusting := False;
   end;
@@ -5089,6 +5153,51 @@ begin
   begin
     ALoan.Lent := False;
     AControl.Cursor := ALoan.Saved;
+  end;
+end;
+
+type
+  { reach WidthIsAnchored / HeightIsAnchored (protected): LCL's own question before it sizes a control }
+  TAnchoredAccess = class(TControl);
+
+procedure TyKeepsSize(AControl: TControl; out AWidth, AHeight: Boolean);
+var
+  w, h, least: Integer;
+  byItself: ITySelfSizing;
+begin
+  AWidth := False;
+  AHeight := False;
+  if AControl.AutoSize then
+  begin
+    w := 0;
+    h := 0;
+    AControl.GetPreferredSize(w, h, True, True);   // raw: 0 is "no size asked for"
+    if csAutoSize0x0 in AControl.ControlStyle then least := 0 else least := 1;
+    AWidth := w >= least;
+    AHeight := h >= least;
+  end
+  else if AControl.GetInterface(ITySelfSizing, byItself) then
+    byItself.SizesItself(AWidth, AHeight);
+  if AWidth then AWidth := not TAnchoredAccess(AControl).WidthIsAnchored;
+  if AHeight then AHeight := not TAnchoredAccess(AControl).HeightIsAnchored;
+end;
+
+function TyBoundsInSlot(AControl: TControl; const ASlot: TRect; ARightToLeft: Boolean): TRect;
+var
+  ownWidth, ownHeight: Boolean;
+begin
+  Result := ASlot;
+  TyKeepsSize(AControl, ownWidth, ownHeight);
+  if ownWidth then
+    if ARightToLeft then Result.Left := Result.Right - AControl.Width
+    else Result.Right := Result.Left + AControl.Width
+  else if ARightToLeft and (Result.Right - Result.Left < AControl.Constraints.EffectiveMinWidth) then
+    Result.Left := Result.Right - AControl.Constraints.EffectiveMinWidth;
+  if ownHeight then
+  begin
+    if ASlot.Bottom - ASlot.Top > AControl.Height then
+      Inc(Result.Top, (ASlot.Bottom - ASlot.Top - AControl.Height) div 2);
+    Result.Bottom := Result.Top + AControl.Height;
   end;
 end;
 

@@ -341,8 +341,8 @@ end;
 procedure TTyCustomToolBarEx.AlignControls(AControl: TControl; var ARect: TRect);
 var
   i, j, n, visCount, x, chevW, padY, rowH, rowTop, bottomBorder, newH, limitH: Integer;
-  ppi, indentPx, spacingPx: Integer;
-  ours: Boolean;
+  ppi, indentPx, spacingPx, w, h: Integer;
+  ours, ownWidth, ownHeight: Boolean;
   kids: array of TControl;
   widths, steps: array of Integer;
   ctl: TControl;
@@ -386,6 +386,20 @@ begin
       Inc(n);
     end;
     SetLength(kids, n);
+    { #759: LCL sizes no hidden control. One in the overflow with AutoSize gets the size it asks
+      for now, or the fit and the row go by the one it had when it was last on the bar. }
+    for i := 0 to n - 1 do
+      if kids[i].AutoSize and not kids[i].Visible then
+      begin
+        TyKeepsSize(kids[i], ownWidth, ownHeight);
+        if not (ownWidth or ownHeight) then Continue;
+        w := 0;
+        h := 0;
+        kids[i].GetPreferredSize(w, h);
+        if not ownWidth then w := kids[i].Width;
+        if not ownHeight then h := kids[i].Height;
+        kids[i].SetBounds(kids[i].Left, kids[i].Top, w, h);
+      end;
 
     if n = 0 then
     begin
@@ -502,7 +516,8 @@ begin
       begin
         // The FLOORED width the fit was decided over, not kids[i].Width — same rule as the
         // base bar's SetBounds, and the two are equal until ButtonWidth is set.
-        kids[i].SetBounds(x, rowTop, widths[i], rowH);
+        // #759: a tool that sizes itself keeps that size, in the middle of the row.
+        kids[i].BoundsRect := TyBoundsInSlot(kids[i], Bounds(x, rowTop, widths[i], rowH), False);
         kids[i].Visible := True;
         Inc(x, widths[i] + spacingPx);
       end

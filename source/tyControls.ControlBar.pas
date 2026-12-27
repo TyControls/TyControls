@@ -27,7 +27,8 @@ unit tyControls.ControlBar;
   A CHILD THAT SIZES ITSELF. A band aligned alTop / alBottom -- a TTyToolBar is, by default --
   grows its own height to its content (a tool bar to its rows). The bar does not fight it: that
   band keeps its height and its row grows to it, the way a rebar row is as tall as its tallest
-  band. Every other band is stretched to its row. Forcing the row height on such a band was a
+  band. A control with AutoSize keeps the height that gives it the same way, in the middle of its
+  row (#759). Every other band is stretched to its row. Forcing the row height on such a band was a
   layout loop: the bar set RowSize, the tool bar set its rows back, and on a shown form the LCL
   stopped the pair with "ChangeBounds loop detected". The band's Align is never changed: it is
   the user's published property, and is saved with the form (#549). On a vertical TTyCoolBar
@@ -62,7 +63,7 @@ type
     var Drag: Boolean) of object;
 
   { TTyControlBar — a dockable band host (descends from TTyCustomPanel). }
-  TTyCustomControlBar = class(TTyCustomPanel)
+  TTyCustomControlBar = class(TTyCustomPanel, ITySelfSizing)
   private
     { #477: the drag, the row breaks, and the properties that steer them. }
     FBreakCtl: TTyControlBarCtls;      // the bands that start a row on purpose
@@ -90,6 +91,9 @@ type
       takes no preferred-band parameter, so setting it does not steer the packer. }
     FAssignCtl: array of TControl;
     FAssignBand: array of Integer;
+    { #759: the room the band has in its row, for one that is lower than that; empty for one that
+      is as the packer placed it. See BandSlot. }
+    FAssignSlot: array of TRect;
     { The last packing had a band of its own height (BandOwnHeight), so its rows may differ in
       height: row ordinals are counted, not divided out of RowSize. }
     FRowsVary: Boolean;
@@ -133,11 +137,19 @@ type
     function IsBand(AControl: TControl): Boolean; virtual;
     { The height a band gives itself, which the bar keeps (device px), or 0 for a band the bar
       stretches to its row. A band aligned alTop / alBottom sizes its own height -- a TTyToolBar
-      grows to its rows -- so it keeps it. TTyCoolBar.Vertical answers 0: a band there runs DOWN
-      the column, so its height is the band's length, not its row's height (#549). }
+      grows to its rows -- so it keeps it, and so does one with AutoSize (#759). TTyCoolBar.Vertical
+      answers 0: a band there runs DOWN the column, so its height is the band's length, not its
+      row's height (#549). }
     function BandOwnHeight(AControl: TControl): Integer; virtual;
+    { #759: AControl's bounds along the row, and its row's across it: what the gripper is as high
+      as and the rows are read off. A band that fills its row, or sits at the row's top at a height
+      of its own, answers its bounds. }
+    function BandSlot(AControl: TControl): TRect;
     { The last layout had a band of its own height, so its rows may differ in height. }
     property RowsVary: Boolean read FRowsVary;
+    function LaysOutBy(AHeights: Boolean): Boolean; override;
+    { ITySelfSizing: aligned to the top or bottom the bar is as high as its rows. }
+    procedure SizesItself(out AWidth, AHeight: Boolean);
     procedure Paint; override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
     { The bands are placed with SetBounds, and LCL's own CM_BIDIMODECHANGED handling only
@@ -590,10 +602,27 @@ begin
 end;
 
 function TTyCustomControlBar.BandOwnHeight(AControl: TControl): Integer;
+var
+  ownWidth, ownHeight: Boolean;
 begin
   Result := 0;
-  if (AControl <> nil) and (AControl.Align in [alTop, alBottom]) then
+  if AControl = nil then Exit;
+  TyKeepsSize(AControl, ownWidth, ownHeight);
+  if ownHeight or (AControl.Align in [alTop, alBottom]) then
     Result := AControl.Height;
+end;
+
+function TTyCustomControlBar.BandSlot(AControl: TControl): TRect;
+var
+  i: Integer;
+begin
+  Result := AControl.BoundsRect;
+  for i := 0 to High(FAssignCtl) do
+    if (FAssignCtl[i] = AControl) and (FAssignSlot[i].Bottom > FAssignSlot[i].Top) then
+    begin
+      Result.Top := FAssignSlot[i].Top;
+      Result.Bottom := FAssignSlot[i].Bottom;
+    end;
 end;
 
 { ---- #477: breaks, grippers, the drag ---- }
@@ -654,8 +683,9 @@ end;
 procedure TTyCustomControlBar.AdoptStreamedBreaks;
 var
   i, gw, sp, lead: Integer;
-  prev, cur: TControl;
+  prev, cur, first: TControl;
   content: TRect;
+  newRow: Boolean;
 begin
   { A form keeps where the bands were. A band that starts a later row although it would have
     fitted after the band before it was put there on purpose -- dragged onto a row of its own --
@@ -666,11 +696,19 @@ begin
   sp := MulDiv(FBandSpacing, Font.PixelsPerInch, 96);
   if FBandGrippers then lead := gw else lead := 0;
   prev := nil;
+  first := nil;
   for i := 0 to ControlCount - 1 do
   begin
     cur := Controls[i];
     if not IsBand(cur) then Continue;
-    if (prev <> nil) and (cur.Top >= prev.Top + prev.Height) then
+    newRow := (prev <> nil) and (cur.Top >= prev.Top + prev.Height);
+    { #759: one with AutoSize is in the middle of its row, and below a low band on that same row
+      when the row is high enough. The first of another row is also back at the start, where the
+      first band of this one is. }
+    if newRow and cur.AutoSize and not (cur.Align in [alTop, alBottom]) then
+      newRow := (cur.Left < first.Left + first.Width) and (first.Left < cur.Left + cur.Width);
+    if newRow or (prev = nil) then first := cur;
+    if newRow then
     begin
       if IsRightToLeft then
       begin
@@ -693,7 +731,7 @@ end;
 function TTyCustomControlBar.BandGripRect(AControl: TControl): TRect;
 var
   i, row, gw, rTop, rBottom: Integer;
-  content: TRect;
+  content, slot: TRect;
   c: TControl;
 begin
   Result := Rect(0, 0, 0, 0);
@@ -705,12 +743,11 @@ begin
   if FBandGrippers then
   begin
     { Immediately before the band, on its reading side. }
+    slot := BandSlot(AControl);
     if IsRightToLeft then
-      Result := Rect(AControl.Left + AControl.Width, AControl.Top,
-        AControl.Left + AControl.Width + gw, AControl.Top + AControl.Height)
+      Result := Rect(slot.Right, slot.Top, slot.Right + gw, slot.Bottom)
     else
-      Result := Rect(AControl.Left - gw, AControl.Top, AControl.Left,
-        AControl.Top + AControl.Height);
+      Result := Rect(slot.Left - gw, slot.Top, slot.Left, slot.Bottom);
     Exit;
   end;
   { One per row, the first band's: as tall as the row's tallest band. }
@@ -722,8 +759,9 @@ begin
     if not IsBand(c) or (BandIndexOf(c) <> row) then Continue;
     if rTop = MaxInt then
       if c <> AControl then Exit;   // a later band of the row: the grip is the first one's
-    if c.Top < rTop then rTop := c.Top;
-    if c.Top + c.Height > rBottom then rBottom := c.Top + c.Height;
+    slot := BandSlot(c);
+    if slot.Top < rTop then rTop := slot.Top;
+    if slot.Bottom > rBottom then rBottom := slot.Bottom;
   end;
   if rTop = MaxInt then Exit;
   content := BandContentRect;
@@ -799,7 +837,7 @@ begin
     begin
       list[n] := Controls[i];
       if list[n] = ABand then idx := n;
-      if list[n].Top + list[n].Height > maxBottom then maxBottom := list[n].Top + list[n].Height;
+      if BandSlot(list[n]).Bottom > maxBottom then maxBottom := BandSlot(list[n]).Bottom;
       Inc(n);
     end;
   SetLength(list, n);
@@ -822,7 +860,7 @@ begin
     { The row under the pointer: the last row starting at or above it. }
     targetRow := 0;
     for i := 0 to n - 1 do
-      if list[i].Top <= Y then targetRow := BandIndexOf(list[i]);
+      if BandSlot(list[i]).Top <= Y then targetRow := BandIndexOf(list[i]);
     SetLength(rowList, n);
     k := 0;
     for i := 0 to n - 1 do
@@ -964,6 +1002,17 @@ begin
   Invalidate;
 end;
 
+function TTyCustomControlBar.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  Result := not AHeights or not FRowSnap;
+end;
+
+procedure TTyCustomControlBar.SizesItself(out AWidth, AHeight: Boolean);
+begin
+  AWidth := False;
+  AHeight := Align in [alTop, alBottom];
+end;
+
 function TTyCustomControlBar.FrameInsetPx: Integer;
 var
   S: TTyStyleSet;
@@ -1020,7 +1069,8 @@ var
   ppi: Integer;
   ctl: TControl;
   newH, maxBottom, b: Integer;
-  content: TRect;
+  content, slot, r: TRect;
+  rowTops, rowHeights: TIntegerDynArray;
 begin
   // Re-entrancy guard: the trailing Height assignment triggers another AlignControls.
   if FInLayout then Exit;
@@ -1076,6 +1126,8 @@ begin
     // survives relayouts and is dropped on free.
     SetLength(FAssignCtl, N);
     SetLength(FAssignBand, N);
+    SetLength(FAssignSlot, N);
+    TyBandRowsOf(rects, bandH, rowTops, rowHeights);
     maxBottom := 0;
     for I := 0 to N - 1 do
     begin
@@ -1101,8 +1153,15 @@ begin
       { The packed rect's own height, not bandH: the two are the same across a row, but a
         packer that runs bands DOWN a column (TTyCoolBar.Vertical) hands back each band's
         length there, and bandH made every one of them a band-height long. }
-      list[I].SetBounds(rects[I].Left + content.Left, rects[I].Top + content.Top,
-                        rects[I].Right - rects[I].Left, rects[I].Bottom - rects[I].Top);
+      slot := rects[I];
+      OffsetRect(slot, content.Left, content.Top);
+      { #759: one with AutoSize is in the middle of its row, not at the top as a tool bar. }
+      if FRowSnap and (own[I] > 0) and not (list[I].Align in [alTop, alBottom]) then
+        slot.Bottom := slot.Top + rowHeights[FAssignBand[I]];
+      r := TyBoundsInSlot(list[I], slot, IsRightToLeft);
+      list[I].BoundsRect := r;
+      if r.Bottom - r.Top < slot.Bottom - slot.Top then FAssignSlot[I] := slot
+      else FAssignSlot[I] := Rect(0, 0, 0, 0);
     end;
     bands := BandCount;
 
@@ -1168,9 +1227,11 @@ begin
         begin
           FAssignCtl[J] := FAssignCtl[J + 1];
           FAssignBand[J] := FAssignBand[J + 1];
+          FAssignSlot[J] := FAssignSlot[J + 1];
         end;
         SetLength(FAssignCtl, Length(FAssignCtl) - 1);
         SetLength(FAssignBand, Length(FAssignBand) - 1);
+        SetLength(FAssignSlot, Length(FAssignSlot) - 1);
       end
       else
         Inc(I);
