@@ -1375,7 +1375,7 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 |---|---|---|---|
 | `TyPageControl` | 多页控件的页容器外框。没有可见的当前页签能显示焦点时,外框还带类 `.no-active-tab`(见下) | `TTyPageControl` | `:hover` `:focus` `:disabled` |
 | `TyTabSheet` | 页体:只有不透明表面填充,**无边框**,以免透出 OS 窗体背景 | `TTyTabSheet` | — |
-| `TyTabSet` | 只有页签条、**没有页体**的标签条 | `TTyTabSet` | `:hover` `:focus` `:disabled` |
+| `TyTabSet` | 只有页签条、**没有页体**的标签条 | `TTyTabSet` | `:hover` `:focus` `:disabled`(`opacity`:整条变淡) |
 | `TyTab` | 单个页签头(`:active` 在此表示**选中**而非按下) | 页签条引擎(`TTyPageControl` / `TTyTabSet`);Ribbon 的页签头也解析它 | `:hover` `:active` `:focus`(只有页控件用:控件有键盘焦点时的当前页签,按 `[:active, :focus]` 解析) |
 | `TyTabClose` | 关闭 × 悬停时的圆角底片(× 笔画本身用 `TyTab` 的 `color`,tier-b) | 页签条引擎 | 无状态 |
 
@@ -1390,7 +1390,7 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 > [controls/pagecontrol.md](controls/pagecontrol.md)。
 
 > `TyTabSet` 因为 `HasPageBody = False` 而**跳过 `DrawFrame`**,只画一条基线导轨,
-> 所以它实际只消费 `border-color` 与 `border-width`;写 `background` / `border-radius` /
+> 所以它实际只消费 `border-color` 与 `border-width`,禁用时再加 `opacity`(整条连页签一起变淡);写 `background` / `border-radius` /
 > `shadow` 不会被画出来。专属的 `TyTabSetRail` 是推迟项,不存在(§8.4)。
 
 #### 8.2.12 菜单
@@ -1400,7 +1400,7 @@ TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth
 | `TyMenuBar` | 顶部应用菜单条 | `TTyMenuBar` | — |
 | `TyMenuView` | 下拉/右键弹出体 | `TTyMenuView` | — |
 | `TyMenuPopup` | 弹出宿主(与 `TyMenuView` 同值的镜像键) | `TTyMenuView` | — |
-| `TyMenuItem` | 一行菜单项 / 菜单条单元;基础态的 `border-color` 就是分隔线墨色 | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled` |
+| `TyMenuItem` | 一行菜单项 / 菜单条单元;基础态的 `border-color` 就是分隔线墨色。菜单条被禁用时,它的单元都是 `:disabled`(主题用 `TyMenuBar:disabled { opacity }` 整条调淡时除外) | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled` |
 
 #### 8.2.13 日历与日期
 

@@ -104,7 +104,8 @@ uses
   tyControls.PageControl, tyControls.Card, tyControls.LinkLabel,
   tyControls.HtmlLabel, tyControls.TyLabel, tyControls.ButtonGroup, tyControls.ListGroupPanel,
   tyControls.Panel, tyControls.StatusBar, tyControls.HeaderControl,
-  tyControls.AdvancedListBox, tyControls.DateTimePicker, tyControls.SpinEdit;
+  tyControls.AdvancedListBox, tyControls.DateTimePicker, tyControls.SpinEdit, Menus,
+  tyControls.TabSet, tyControls.Menu;
 
 function ThemesPath(const AName: string): string;
 begin
@@ -1704,6 +1705,16 @@ var
     names.AddObject(AName, Result);
   end;
 
+  function MainMenu: TMainMenu;
+  var
+    item: TMenuItem;
+  begin
+    Result := TMainMenu.Create(form);
+    item := TMenuItem.Create(Result);
+    item.Caption := 'File';
+    Result.Items.Add(item);
+  end;
+
   procedure PutThemAll;
   var
     values: TTyValueListEditor;
@@ -1711,6 +1722,7 @@ var
     list: TTyListView;
     pages: TTyPageControl;
     group: TTyListGroupPanel;
+    tabs: TTyTabSet;
   begin
     TTyListBox(Put(TTyListBox, 'a list box')).Items.CommaText := 'one,two,three';
     TTyCheckListBox(Put(TTyCheckListBox, 'a check list box')).Items.CommaText := 'one,two,three';
@@ -1744,6 +1756,10 @@ var
     TTyHeaderControl(Put(TTyHeaderControl, 'a header')).AddSection('One');
     TTyStatusBar(Put(TTyStatusBar, 'a status bar')).Panels.Add.Text := 'One';
     TTyPanel(Put(TTyPanel, 'a panel')).Caption := 'Panel';
+    tabs := TTyTabSet(Put(TTyTabSet, 'a tab set'));      // #763
+    tabs.Tabs.CommaText := 'One,Two';
+    tabs.TabHeight := cH;
+    TTyMenuBar(Put(TTyMenuBar, 'a menu bar')).Menu := MainMenu;
   end;
 
   { As the control paints itself, through the window procedure's own entry. }

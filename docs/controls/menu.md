@@ -120,7 +120,7 @@ uses tyControls.Menu;
 |------|----------|
 | `:hover` | **菜单栏单元格**：鼠标悬停在该顶层单元格上（`FHotIndex`）。<br>（下拉/弹出的**行**内部用高亮 `FHighlight` 表达"当前行"，映射为下方的 `:active`，不单独用 `:hover`。） |
 | `:active` | **菜单栏单元格**：该单元格的下拉已打开（`FOpenIndex`）。<br>**弹出行**：该行被键盘/鼠标高亮选中（`FHighlight`）。 |
-| `:disabled` | 对应 `TMenuItem.Enabled = False` 的**行**（`TyBuildMenuRows` 中读取 `mi.Enabled`），以及 `Enabled = False` 的**顶层单元格**。禁用**压过** `:hover` / `:active`：禁用的顶层不给悬停高亮，免得那层高亮反过来邀请用户去点一个点不开的东西。 |
+| `:disabled` | 对应 `TMenuItem.Enabled = False` 的**行**（`TyBuildMenuRows` 中读取 `mi.Enabled`），以及 `Enabled = False` 的**顶层单元格**。菜单栏自己或它的某个父控件被禁用时，**所有**顶层单元格都按它画（3.0.7 起，#763）；主题也可以写 `TyMenuBar:disabled { opacity: … }` 让整条变淡，这时单元格按平时的样子画，和菜单栏一起变淡一次。禁用**压过** `:hover` / `:active`：禁用的顶层不给悬停高亮，免得那层高亮反过来邀请用户去点一个点不开的东西。 |
 
 ### 5.2 light.tycss 内置规则摘要
 

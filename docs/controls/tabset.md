@@ -129,11 +129,11 @@ uses tyControls.TabSet;
 |--------|------|----------|
 | `TyTabSet` | `:hover` | 鼠标悬停控件 |
 | `TyTabSet` | `:focus` | 获得键盘焦点 |
-| `TyTabSet` | `:disabled` | `Enabled = False` |
+| `TyTabSet` | `:disabled` | 控件或它的某个父控件 `Enabled = False` |
 | `TyTab` | `:hover` | 鼠标悬停在该页签头（`FHoverTab`） |
 | `TyTab` | `:active` | 该页签为当前选中项（`I = FTabIndex`） |
 
-> 外框那三个伪类里，只有会改到 `border-color` / `border-width` 的部分对本控件可见（见上一节）。
+> 外框那三个伪类里，只有会改到 `border-color` / `border-width` 的部分对本控件可见（见上一节），`:disabled` 另有 `opacity`：整条连页签一起变淡（3.0.7 起，#763）。没有禁用时 `opacity` 不起作用。
 
 > **`TyTab:active` = 选中态：** 引擎渲染时把 `I = FTabIndex` 的页签头解析为 `[tysActive]`，因此"选中"用 `:active` 表达；悬停但未选中的页签用 `:hover`，其余用 `:normal`。切换页签时新激活头的背景从 inactive 交叉淡入到 active（约 120ms，`AnimationsEnabled` 控制，无句柄时吸附）。
 

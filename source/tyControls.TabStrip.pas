@@ -2313,7 +2313,9 @@ var
   disp: string;
   mp: Integer;
   Rtl: Boolean;
+  Ground: TBGRABitmap;
 begin
+  Ground := nil;
   { #616: one layout for the whole paint -- the band, every tab, the arrows -- instead of one
     per geometry question (see RebuildLayout). A layout built before the paint is not one of
     its own: the first question builds afresh. }
@@ -2361,6 +2363,17 @@ begin
         fill rather than StrokeBorder's antialiased edge (a hairline rail reads
         sharper that way, and there is no rounded box left for it to follow). Drawn
         BEFORE the headers, as the frame was, so an active tab still merges into it. }
+      { #763: DrawFrame would have applied the opacity of a disabled strip. The layer holds the
+        parent's ground and nothing else yet, and that is what the strip fades toward: a strip is
+        largely empty, and on a title bar with a gradient one colour would show there as a box.
+        An opacity for an enabled strip has never had an effect in 3.0, and has none now. }
+      if not IsEnabled then TyApplyStyleOpacity(Self, P, BoxStyle);
+      if (P.Opacity < 1) and ((TyAlphaOf(P.OpacityBase) > 0) or (P.OpacityBaseImage <> nil)) then
+      begin
+        Ground := P.Bitmap.Duplicate as TBGRABitmap;
+        P.OpacityBaseImage := Ground;
+        P.OpacityBaseOffset := Point(0, 0);
+      end;
       if (TabH > 0) and TyBorderVisible(BoxStyle) then
       begin
         BaseW := MulDiv(BoxStyle.BorderWidth, APPI, 96);
@@ -2577,6 +2590,7 @@ begin
     P.EndPaint;
   finally
     P.Free;
+    Ground.Free;
   end;
   finally
     Dec(FLayoutHold);

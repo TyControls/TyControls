@@ -1417,7 +1417,7 @@ ListView / ValueListEditor do not do this.
 |---|---|---|---|
 | `TyPageControl` | The multi-page control's page container frame. While no visible active tab can carry the focus, the frame is also in the class `.no-active-tab` (see below) | `TTyPageControl` | `:hover` `:focus` `:disabled` |
 | `TyTabSheet` | The page body: an opaque surface fill only, **no border**, so the OS form background cannot show through | `TTyTabSheet` | — |
-| `TyTabSet` | A tab strip with **no page body** | `TTyTabSet` | `:hover` `:focus` `:disabled` |
+| `TyTabSet` | A tab strip with **no page body** | `TTyTabSet` | `:hover` `:focus` `:disabled` (`opacity`: the whole strip fades) |
 | `TyTab` | A single tab header (`:active` here means **selected**, not pressed) | The tab strip engine (`TTyPageControl` / `TTyTabSet`); ribbon tab headers resolve it too | `:hover` `:active` `:focus` (page control only: the active tab, while the control has the keyboard focus; it resolves as `[:active, :focus]`) |
 | `TyTabClose` | The rounded backdrop behind a hovered close × (the × stroke itself uses `TyTab`'s `color`, tier-b) | The tab strip engine | none |
 
@@ -1433,7 +1433,8 @@ ListView / ValueListEditor do not do this.
 > `TyTabSet:focus` applies. Why the page control differs: [controls/pagecontrol.md](controls/pagecontrol.md).
 
 > Because `HasPageBody = False`, `TyTabSet` **skips `DrawFrame`** and draws only a baseline rail, so it actually consumes
-> just `border-color` and `border-width`; writing `background` / `border-radius` / `shadow` draws nothing.
+> just `border-color` and `border-width`, and the `opacity` of a disabled one (the whole strip fades, tabs included);
+> writing `background` / `border-radius` / `shadow` draws nothing.
 > A dedicated `TyTabSetRail` is deferred and does not exist (§8.4).
 
 #### 8.2.12 Menus
@@ -1443,7 +1444,7 @@ ListView / ValueListEditor do not do this.
 | `TyMenuBar` | The application menu bar at the top | `TTyMenuBar` | — |
 | `TyMenuView` | The dropdown/context popup body | `TTyMenuView` | — |
 | `TyMenuPopup` | The popup host (a mirror key holding the same values as `TyMenuView`) | `TTyMenuView` | — |
-| `TyMenuItem` | One menu row / menu bar cell; the base-state `border-color` is the separator ink | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled` |
+| `TyMenuItem` | One menu row / menu bar cell; the base-state `border-color` is the separator ink. The cells of a disabled menu bar are all `:disabled`, unless the theme fades the whole bar with `TyMenuBar:disabled { opacity }` | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled` |
 
 #### 8.2.13 Calendar and dates
 
