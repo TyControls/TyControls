@@ -193,11 +193,11 @@ type
   private
     FFitThemeVer: Cardinal;    // theme version the AutoSize answer was last fitted for (#114)
     FFitModel: TObject;        // and the model that version is of; compared, never used (#543)
-    FRefittingStyle: Boolean;
   protected
     FHover, FPressed: Boolean;
     { Set by a control whose AutoSize answer comes from its style (#114): it re-fits when the
-      theme changes, which reaches it only as a bare Invalidate. }
+      theme changes, which reaches it only as a bare Invalidate, and when its StyleClass or
+      StyleOverride does (#765). }
     FFitsToStyle: Boolean;
     FDpiAdjusting: Boolean;
     procedure RefitToStyle;
@@ -527,7 +527,6 @@ type
   private
     FFitThemeVer: Cardinal;    // theme version the AutoSize answer was last fitted for (#114)
     FFitModel: TObject;        // and the model that version is of; compared, never used (#543)
-    FRefittingStyle: Boolean;
     FStyleLayoutVer: Cardinal; // #146: theme version StyleLayoutChanged last ran for
     FStyleLayoutDirty: Boolean;// #146: StyleClass, StyleOverride, Controller or Font changed
     FInStyleLayout: Boolean;
@@ -561,7 +560,8 @@ type
   protected
     FHover, FPressed: Boolean;
     { Set by a control whose AutoSize answer comes from its style (#114): it re-fits when the
-      theme changes, which reaches it only as a bare Invalidate. }
+      theme changes, which reaches it only as a bare Invalidate, and when its StyleClass or
+      StyleOverride does (#765). }
     FFitsToStyle: Boolean;
     FDpiAdjusting: Boolean;
     procedure RefitToStyle;
@@ -1601,6 +1601,7 @@ procedure TTyGraphicControl.SetStyleClass(const AValue: string);
 begin
   if FStyleClass = AValue then Exit;
   FStyleClass := AValue;
+  FFitModel := nil;   // #765: another style, as another theme is (RefitToStyle)
   Invalidate;
 end;
 
@@ -1609,6 +1610,7 @@ begin
   if FStyleOverride = AValue then Exit;
   FStyleOverride := AValue;
   FOvrCacheValid := False;   // force a re-parse on the next CurrentStyle
+  FFitModel := nil;   // #765
   Invalidate;
 end;
 
@@ -1829,27 +1831,23 @@ begin
 end;
 
 { #114: an AutoSize answer that comes from the style moves with the theme, and a theme switch
-  reaches a control only as a bare Invalidate -- so re-fit here, once per theme version (a hover
-  repaint finds nothing to do), guarded against AdjustSize -> SetBounds -> Invalidate. A font
-  change needs none of this: LCL re-fits on it itself. }
+  reaches a control only as a bare Invalidate -- so re-fit here, once per theme version, and per
+  change of StyleClass or StyleOverride. A hover repaint finds nothing to do, nor does the
+  Invalidate that AdjustSize comes back with through SetBounds; an OnResize that sets another
+  StyleOverride there does. A font change needs none of this: LCL re-fits on it itself. }
 procedure TTyGraphicControl.RefitToStyle;
 var
   ver: Cardinal;
   model: TTyStyleModel;
 begin
-  if FRefittingStyle or ([csLoading, csDestroying] * ComponentState <> []) then Exit;
+  if [csLoading, csDestroying] * ComponentState <> [] then Exit;
   model := ActiveController.Model;
   ver := model.ThemeVersion;
   if (ver = FFitThemeVer) and (model = FFitModel) then Exit;
-  FRefittingStyle := True;
-  try
-    FFitThemeVer := ver;
-    FFitModel := model;
-    InvalidatePreferredSize;
-    AdjustSize;
-  finally
-    FRefittingStyle := False;
-  end;
+  FFitThemeVer := ver;
+  FFitModel := model;
+  InvalidatePreferredSize;
+  AdjustSize;
 end;
 
 function TTyGraphicControl.CurrentStyle: TTyStyleSet;
@@ -3368,6 +3366,7 @@ procedure TTyCustomControl.SetStyleClass(const AValue: string);
 begin
   if FStyleClass = AValue then Exit;
   FStyleClass := AValue;
+  FFitModel := nil;   // #765: another style, as another theme is (RefitToStyle)
   FStyleLayoutDirty := True;   // #146
   Invalidate;
 end;
@@ -3377,6 +3376,7 @@ begin
   if FStyleOverride = AValue then Exit;
   FStyleOverride := AValue;
   FOvrCacheValid := False;   // force a re-parse on the next CurrentStyle
+  FFitModel := nil;   // #765
   FStyleLayoutDirty := True;   // #146
   Invalidate;
 end;
@@ -3392,27 +3392,23 @@ begin
 end;
 
 { #114: an AutoSize answer that comes from the style moves with the theme, and a theme switch
-  reaches a control only as a bare Invalidate -- so re-fit here, once per theme version (a hover
-  repaint finds nothing to do), guarded against AdjustSize -> SetBounds -> Invalidate. A font
-  change needs none of this: LCL re-fits on it itself. }
+  reaches a control only as a bare Invalidate -- so re-fit here, once per theme version, and per
+  change of StyleClass or StyleOverride. A hover repaint finds nothing to do, nor does the
+  Invalidate that AdjustSize comes back with through SetBounds; an OnResize that sets another
+  StyleOverride there does. A font change needs none of this: LCL re-fits on it itself. }
 procedure TTyCustomControl.RefitToStyle;
 var
   ver: Cardinal;
   model: TTyStyleModel;
 begin
-  if FRefittingStyle or ([csLoading, csDestroying] * ComponentState <> []) then Exit;
+  if [csLoading, csDestroying] * ComponentState <> [] then Exit;
   model := ActiveController.Model;
   ver := model.ThemeVersion;
   if (ver = FFitThemeVer) and (model = FFitModel) then Exit;
-  FRefittingStyle := True;
-  try
-    FFitThemeVer := ver;
-    FFitModel := model;
-    InvalidatePreferredSize;
-    AdjustSize;
-  finally
-    FRefittingStyle := False;
-  end;
+  FFitThemeVer := ver;
+  FFitModel := model;
+  InvalidatePreferredSize;
+  AdjustSize;
 end;
 
 class procedure TTyCustomControl.WSRegisterClass;

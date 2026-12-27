@@ -14,12 +14,13 @@ uses
   tyControls.NumericEdit, tyControls.SpinEdit, tyControls.ComboBox, tyControls.StatusBar,
   tyControls.ScrollBar, tyControls.Rating, tyControls.Memo, tyControls.TreeView,
   tyControls.Badge, tyControls.Tag, tyControls.Segmented, tyControls.Pagination,
-  tyControls.Steps, tyControls.Breadcrumb, test.dpi.support;
+  tyControls.Steps, tyControls.Breadcrumb, tyControls.Alert, test.dpi.support;
 
 type
   TAutoSizeEffectTest = class(TTestCase)
   private
     FForm: TForm;
+    FCtl: TTyStyleController;   // of the controls Shown makes; nil: the default one
     function ThemePath(const AName: string): string;
     procedure Place(AControl: TControl; W, H: Integer);
     { LCL applies AutoSize once the form can lay out, which a headless form never does;
@@ -28,6 +29,10 @@ type
     { The preferred size LCL holds now, NOT invalidated first: what a re-fit would have
       to have refreshed. }
     function Held(AControl: TControl): Integer;
+    { Shown, with AutoSize, 200 x 60 at first: the size a control of this class comes to. }
+    function Shown(AClass: TControlClass; const AOverride, AClassName: string): TControl;
+    procedure CheckRefits(const AOverride, AClassName: string);
+    procedure ShrinkWhenWide(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -44,6 +49,10 @@ type
     procedure TestAMemoAndATreeKeepTheirBounds;
     procedure TestAThemeSwitchRefits;
     procedure TestAThemeSwitchRefitsTheContentSizedBars;
+    { #765 }
+    procedure TestItsOwnStyleOverrideRefits;
+    procedure TestItsStyleClassRefits;
+    procedure TestAnOnResizeThatSetsAnotherStyle;
   end;
 
 implementation
@@ -353,6 +362,111 @@ begin
     FreeAndNil(FForm);   // the controls go before their controller
     ctl.Free;
   end;
+end;
+
+function TAutoSizeEffectTest.Shown(AClass: TControlClass; const AOverride, AClassName: string): TControl;
+begin
+  Result := AClass.Create(FForm);
+  Place(Result, 200, 60);
+  if Result is TTyGraphicControl then
+  begin
+    TTyGraphicControl(Result).Controller := FCtl;
+    TTyGraphicControl(Result).StyleOverride := AOverride;
+    TTyGraphicControl(Result).StyleClass := AClassName;
+  end
+  else
+  begin
+    TTyCustomControl(Result).Controller := FCtl;
+    TTyCustomControl(Result).StyleOverride := AOverride;
+    TTyCustomControl(Result).StyleClass := AClassName;
+  end;
+  if Result is TTyTag then TTyTag(Result).Caption := 'A caption';
+  if Result is TTyAlert then TTyAlert(Result).Caption := 'A caption';
+  Result.AutoSize := True;
+  FForm.Show;
+  Application.ProcessMessages;
+end;
+
+{ The control comes to the size one has that had the style from the start. }
+procedure TAutoSizeEffectTest.CheckRefits(const AOverride, AClassName: string);
+const
+  Classes_: array[0..4] of TControlClass = (TTyEdit, TTyComboBox, TTyAlert, TTyTag, TTyBadge);
+var
+  i: Integer;
+  c: TControl;
+  was, fresh: string;
+
+  function SizeOf_(AControl: TControl): string;
+  begin
+    Result := Format('%d x %d', [AControl.Width, AControl.Height]);
+  end;
+
+begin
+  for i := 0 to High(Classes_) do
+  begin
+    TearDown;
+    SetUp;
+    FForm.SetBounds(20000, 100, 500, 300);
+    fresh := SizeOf_(Shown(Classes_[i], AOverride, AClassName));
+    c := Shown(Classes_[i], '', '');
+    was := SizeOf_(c);
+    AssertFalse(Format('setup: %s, %s and %s', [c.ClassName, was, fresh]), was = fresh);
+    if c is TTyGraphicControl then
+    begin
+      TTyGraphicControl(c).StyleOverride := AOverride;
+      TTyGraphicControl(c).StyleClass := AClassName;
+    end
+    else
+    begin
+      TTyCustomControl(c).StyleOverride := AOverride;
+      TTyCustomControl(c).StyleClass := AClassName;
+    end;
+    Application.ProcessMessages;
+    AssertEquals(c.ClassName, fresh, SizeOf_(c));
+  end;
+end;
+
+{ The theme has the version it had: only the style of this one control is another. }
+procedure TAutoSizeEffectTest.TestItsOwnStyleOverrideRefits;
+begin
+  CheckRefits('font-size: 24px; padding: 9px 11px;', '');
+end;
+
+procedure TAutoSizeEffectTest.TestItsStyleClassRefits;
+var
+  css: string;
+begin
+  css := '.big { font-size: 24px; padding: 9px 11px; } ';
+  FCtl := TTyStyleController.Create(nil);
+  try
+    FCtl.LoadThemeCss('TyEdit' + css + 'TyComboBox' + css + 'TyAlert' + css + 'TyTag' + css
+      + 'TyBadge' + css);
+    CheckRefits('', 'big');
+  finally
+    FreeAndNil(FForm);   // the controls go before their controller
+    FreeAndNil(FCtl);
+  end;
+end;
+
+procedure TAutoSizeEffectTest.ShrinkWhenWide(Sender: TObject);
+begin
+  if TControl(Sender).Width > 100 then TTyTag(Sender).StyleOverride := 'font-size: 7px;';
+end;
+
+procedure TAutoSizeEffectTest.TestAnOnResizeThatSetsAnotherStyle;
+var
+  t: TTyTag;
+  fresh: Integer;
+begin
+  FForm.SetBounds(20000, 100, 500, 300);
+  fresh := Shown(TTyTag, 'font-size: 7px;', '').Width;
+  t := TTyTag(Shown(TTyTag, '', ''));
+  AssertTrue(Format('setup: narrow, %d', [t.Width]), t.Width < 100);
+  t.OnResize := @ShrinkWhenWide;
+  t.StyleOverride := 'font-size: 30px;';
+  AssertEquals('setup: the handler has set its own', 'font-size: 7px;', t.StyleOverride);
+  Application.ProcessMessages;
+  AssertEquals('fitted to the last', fresh, t.Width);
 end;
 
 initialization
