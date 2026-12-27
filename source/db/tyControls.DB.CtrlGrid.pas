@@ -245,6 +245,7 @@ type
     FOrigins, FCopies, FLinks: TFPList;
     FHandlers: array of TNotifyEvent;
     FDirty: Boolean;
+    FRecord: TBookmark;    { the one it shows }
     procedure SuppressMethods(Writer: TWriter; Instance: TPersistent;
       PropInfo: PPropInfo; const MethodValue, DefMethodValue: TMethod; var Handled: Boolean);
     procedure CopyChildren(ALive, ACopy: TWinControl);
@@ -252,7 +253,7 @@ type
   public
     constructor Create(AGrid: TTyCustomDBCtrlGrid; ASource: TDataSource);
     destructor Destroy; override;
-    { Read the record the grid's link has active now. }
+    { Read the record the grid's link has active now, if it does not show that already. }
     procedure Refresh;
     procedure Paint(ACanvas: TCanvas; const ARect: TRect);
     property Dirty: Boolean read FDirty write FDirty;
@@ -457,7 +458,14 @@ procedure TPanelReplica.Refresh;
 var
   I: Integer;
   Link: TDataLink;
+  Here: TBookmark;
 begin
+  { The window over the records may have moved, which nobody tells: this grid was sized, or another
+    control on the dataset needs more records, or fewer. }
+  Here := FGrid.FDataLink.DataSet.GetBookmark;
+  if not FDirty and (Here <> nil) and
+    TyDBSameBookmark(FGrid.FDataLink.DataSet, FRecord, Here, False) then Exit;
+  FRecord := Here;
   for I := 0 to FLinks.Count - 1 do
   begin
     Link := TDataLink(FLinks[I]);
@@ -1124,6 +1132,8 @@ begin
   end;
   Count := PanelCount;
   Current := PanelIndex;
+  { The window has moved without a word: the live panel goes where its record is now. }
+  if Current <> FLastCurrent then UpdatePanels;
   FPaintingPanels := True;
   try
     if FReplicasStale then
@@ -1165,7 +1175,7 @@ begin
             if UseReplicas then
             begin
               Replica := TPanelReplica(ReplicaFor(I));
-              if Replica.Dirty then Replica.Refresh;
+              Replica.Refresh;
               Replica.Paint(Canvas, R);
             end;
           finally
@@ -1342,10 +1352,15 @@ begin
 end;
 
 procedure TTyCustomDBCtrlGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  Index: Integer;
 begin
   inherited MouseDown(Button, Shift, X, Y);
   if Button <> mbLeft then Exit;
-  PanelIndex := PanelAt(X, Y);
+  { The user means what he sees, and the live panel stands where it was painted. }
+  Index := PanelAt(X, Y);
+  if (Index >= 0) and (Index < PanelCount) and (Index <> FLastCurrent) then
+    FDataLink.DataSet.MoveBy(Index - FLastCurrent);
 end;
 
 procedure TTyCustomDBCtrlGrid.KeyDown(var Key: Word; Shift: TShiftState);

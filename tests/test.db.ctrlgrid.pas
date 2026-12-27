@@ -28,6 +28,10 @@ type
     procedure CtrlPress(AKey: Word);
     procedure CountKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure EatEsc(Sender: TObject; var Key: Word; Shift: TShiftState);
+    { Ten panels at most, on record ARecord in panel APanel, painted once; Name in each. }
+    function ShowPanels(ARecord, APanel: Integer): TTyDBEdit;
+    { What the panels show, * after the live one, and where that stands. }
+    function PaintedPanels(AEdit: TTyDBEdit): string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -60,6 +64,10 @@ type
     procedure TestKeyHandlerGoneWithGrid;
     procedure TestReplicasSurviveSourceAndDataSetChanges;
     procedure TestAnotherOpenDataset;
+    procedure TestTheWindowMovesWithoutAWord;
+    procedure TestAClickAfterTheWindowMoved;
+    procedure TestTheWindowMovesWithoutBookmarks;
+    procedure TestAClickThatGoesNowhere;
     procedure TestEscapeClosesDatePickerDropDownFirst;
     procedure TestOnKeyDownWithoutDataAndNotForAlt;
     procedure TestDesignerAreaIsTheRunTimeCell;
@@ -128,6 +136,11 @@ type
     procedure ReleaseEditor; override;
   end;
 
+  TNoBookmarks = class(TDbMemDataset)
+  protected
+    function GetBookmarkFlag(Buffer: TRecordBuffer): TBookmarkFlag; override;
+  end;
+
   TFieldReads = class
     Count: Integer;
     procedure GetText(Sender: TField; var aText: string; DisplayText: Boolean);
@@ -136,6 +149,13 @@ type
 var
   PaintedText: TStringList;
   ProbeCreates: Integer;
+
+{ So GetBookmark has none to give. }
+function TNoBookmarks.GetBookmarkFlag(Buffer: TRecordBuffer): TBookmarkFlag;
+begin
+  Result := inherited GetBookmarkFlag(Buffer);
+  if Result = bfCurrent then Result := bfInserted;
+end;
 
 procedure TRecordPaintProbe.Paint;
 begin
@@ -1281,6 +1301,179 @@ begin
     PaintedText := nil;
     Bmp.Free;
   end;
+end;
+
+function TDBCtrlGridTest.ShowPanels(ARecord, APanel: Integer): TTyDBEdit;
+var
+  I: Integer;
+begin
+  for I := FGrid.Panel.ControlCount - 1 downto 0 do
+    if FGrid.Panel.Controls[I] is TTyDBEdit then FGrid.Panel.Controls[I].Free;
+  FGrid.RowCount := 10;
+  FGrid.PanelHeight := 80;
+  FGrid.SetBounds(0, 0, 400, 340);
+  AssertEquals('setup: four panels', 4, FGrid.PanelCount);
+  FFixture.DS.First;
+  FFixture.DS.MoveBy(ARecord - 1 + 3 - APanel);    { it is in the last panel }
+  FGrid.PanelIndex := APanel;
+  AssertEquals('setup: the panel', APanel, FGrid.PanelIndex);
+  AssertEquals('setup: the record', ARecord, FFixture.DS.FieldByName('ID').AsInteger);
+  Result := TRecordPaintProbe.Create(FForm);
+  Result.Parent := FGrid.Panel;
+  Result.SetBounds(8, 8, 120, 26);
+  Result.DataField := 'ID';
+  PaintedPanels(Result);
+end;
+
+function TDBCtrlGridTest.PaintedPanels(AEdit: TTyDBEdit): string;
+var
+  Bmp: TBitmap;
+  I, Live: Integer;
+begin
+  Bmp := TBitmap.Create;
+  PaintedText := FSeen;
+  try
+    Bmp.SetSize(FGrid.Width, FGrid.Height);
+    FSeen.Clear;
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+    Live := FGrid.Panel.Top div FGrid.Panel.Height;
+    if Live <= FSeen.Count then FSeen.Insert(Live, AEdit.Text + '*');
+    Result := '';
+    for I := 0 to FSeen.Count - 1 do
+      Result := Result + StringReplace(FSeen[I], '@96', '', []) + ' ';
+  finally
+    PaintedText := nil;
+    Bmp.Free;
+  end;
+end;
+
+{ The panels show other records of the table when the grid is made smaller and larger again before
+  it is painted, as on a page that is not in front. So they do when another control on the dataset
+  gets room for more records, or needs fewer: the dataset tells nobody then. }
+procedure TDBCtrlGridTest.TestTheWindowMovesWithoutAWord;
+var
+  Way, Rec, Panel, I, First: Integer;
+  What, Want: string;
+  E: TTyDBEdit;
+  Room: TDataLink;
+begin
+  for Way := 0 to 3 do
+    for Rec := 9 to 14 do
+      for Panel := 0 to 3 do
+      begin
+        What := Format('way %d, record %d in panel %d', [Way, Rec, Panel]);
+        E := ShowPanels(Rec, Panel);
+        Room := TDataLink.Create;
+        try
+          case Way of
+            0: begin FGrid.Height := 170; FGrid.Height := 340; end;
+            1: begin FGrid.Height := 660; FGrid.Height := 340; end;
+            2: begin Room.DataSource := FFixture.Src; Room.BufferCount := 20; end;
+            3: begin
+                 Room.DataSource := FFixture.Src;
+                 Room.BufferCount := 20;
+                 PaintedPanels(E);
+                 Room.DataSource := nil;
+               end;
+          end;
+          First := Rec - FGrid.PanelIndex;
+          Want := '';
+          for I := First to First + FGrid.PanelCount - 1 do
+          begin
+            Want := Want + IntToStr(I);
+            if I = Rec then Want := Want + '*';
+            Want := Want + ' ';
+          end;
+          AssertEquals(What, Want, PaintedPanels(E));
+          AssertEquals(What + ', painted again', Want, PaintedPanels(E));
+        finally
+          Room.Free;
+        end;
+      end;
+end;
+
+{ Nor is it painted when another control moves the window. The user clicks on what he sees. }
+procedure TDBCtrlGridTest.TestAClickAfterTheWindowMoved;
+var
+  Panel, Click: Integer;
+  What: string;
+  E: TTyDBEdit;
+  Room: TDataLink;
+begin
+  for Panel := 0 to 3 do
+    for Click := 0 to 3 do
+    begin
+      What := Format('record 12 in panel %d, a click on %d', [Panel, Click]);
+      E := ShowPanels(12, Panel);
+      Room := TDataLink.Create;
+      try
+        Room.DataSource := FFixture.Src;
+        Room.BufferCount := 20;
+        TGridAccess(FGrid).MouseDown(mbLeft, [ssLeft], 20, Click * FGrid.Panel.Height + 60);
+        AssertEquals(What, IntToStr(12 - Panel + Click), E.Text);
+      finally
+        Room.Free;
+      end;
+    end;
+end;
+
+{ The records of a dataset without bookmarks cannot be told from one another: the panels read them
+  each time. }
+procedure TDBCtrlGridTest.TestTheWindowMovesWithoutBookmarks;
+var
+  E: TTyDBEdit;
+  Room: TDataLink;
+  Other: TNoBookmarks;
+  I: Integer;
+begin
+  E := ShowPanels(12, 0);
+  Room := TDataLink.Create;
+  Other := TNoBookmarks.Create(nil);
+  try
+    Other.FieldDefs.Add('ID', ftInteger);
+    Other.CreateTable;
+    Other.Open;
+    for I := 1 to 40 do Other.AppendRecord([I]);
+    Other.First;
+    FFixture.Src.DataSet := Other;
+    Other.MoveBy(14);
+    FGrid.PanelIndex := 0;
+    AssertTrue('setup: it has none', Other.GetBookmark = nil);
+    AssertEquals('12* 13 14 15 ', PaintedPanels(E));
+    Room.DataSource := FFixture.Src;
+    Room.BufferCount := 20;
+    AssertEquals('setup: it has moved', 1, FGrid.PanelIndex);
+    AssertEquals('11 12* 13 14 ', PaintedPanels(E));
+  finally
+    FFixture.Src.DataSet := FFixture.DS;
+    Room.Free;
+    Other.Free;
+  end;
+end;
+
+{ The current panel again, which is no move and posts nothing; beside the panels; and on a panel
+  that has no record. }
+procedure TDBCtrlGridTest.TestAClickThatGoesNowhere;
+var
+  Two: TTyDBEdit;
+begin
+  Two := ShowPanels(12, 1);
+  FFixture.DS.Edit;
+  TGridAccess(FGrid).MouseDown(mbLeft, [ssLeft], 20, FGrid.Panel.Top + 60);
+  AssertTrue('still in edit', FFixture.DS.State = dsEdit);
+  TGridAccess(FGrid).MouseDown(mbLeft, [ssLeft], FGrid.Panel.Width + 5, 60);
+  TGridAccess(FGrid).MouseDown(mbLeft, [ssLeft], 20, 4 * FGrid.Panel.Height + 5);
+  AssertTrue('beside them', FFixture.DS.State = dsEdit);
+  AssertEquals('12', Two.Text);
+  FFixture.DS.Cancel;
+  FFixture.DS.Filter := 'ID < 3';
+  FFixture.DS.Filtered := True;
+  FFixture.DS.First;
+  AssertEquals('setup: two records', 2, FGrid.PanelCount);
+  TGridAccess(FGrid).MouseDown(mbLeft, [ssLeft], 20, 3 * FGrid.Panel.Height + 20);
+  AssertEquals('no record there', '1', Two.Text);
+  FFixture.DS.Close;
+  TGridAccess(FGrid).MouseDown(mbLeft, [ssLeft], 20, 20);
 end;
 
 procedure TDBCtrlGridTest.TestReplicasSurviveSourceAndDataSetChanges;
