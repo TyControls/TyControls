@@ -164,7 +164,7 @@ uses
   test.imagecollection.streaming,
   test.imagecollection.names,
   test.picturecache,
-  test.picturehost,
+  test.picturehost, test.controller.sameversion,
   test.glyphbuttons,
   test.dropbuttons,
   test.colorbutton,

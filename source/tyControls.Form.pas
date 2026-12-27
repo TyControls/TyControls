@@ -508,6 +508,7 @@ type
     FOvrCache: TTyStyleSet;
     FOvrCacheText: string;
     FOvrCacheVer: Cardinal;
+    FOvrCacheModel: TObject;   // compared, never used: two models can have the same version (#543)
     FOvrCacheValid: Boolean;
     procedure SetStyleOverride(const AValue: string);
     { The form's chrome style: ACtrl's resolved 'TyForm' set with the per-instance StyleOverride
@@ -4389,10 +4390,12 @@ begin
   if FStyleOverride <> '' then
   begin
     if (not FOvrCacheValid) or (FOvrCacheText <> FStyleOverride)
+       or (FOvrCacheModel <> TObject(ACtrl.Model))
        or (FOvrCacheVer <> ACtrl.Model.ThemeVersion) then
     begin
       FOvrCache := ACtrl.Model.ResolveOverride(FStyleOverride);
       FOvrCacheText := FStyleOverride;
+      FOvrCacheModel := TObject(ACtrl.Model);
       FOvrCacheVer := ACtrl.Model.ThemeVersion;
       FOvrCacheValid := True;
     end;

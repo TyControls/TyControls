@@ -141,6 +141,7 @@ type
       private) — see AlertStyle for why this control cannot use inherited CurrentStyle. }
     FOvrSet: TTyStyleSet;
     FOvrText: string;
+    FOvrModel: TTyStyleModel;   // compared, never used: two models can have the same version (#543)
     FOvrVer: Cardinal;
     FOvrValid: Boolean;
     procedure SetAlertType(AValue: TTyAlertType);
@@ -432,14 +433,16 @@ begin
   TyApplyControlFont(Result, Self, CurrentStates);   // the alert's own font, as CurrentStyle lays it (#113)
   // Resolving for ourselves means re-applying the StyleOverride layer the base would
   // otherwise have added, with the same staleness rule (the text changed, or the theme
-  // version bumped so var(--...) must re-bind). The base's cache fields are private,
-  // hence this second copy rather than a call into it.
+  // version bumped so var(--...) must re-bind, or the controller is another one, #543). The
+  // base's cache fields are private, hence this second copy rather than a call into it.
   if StyleOverride <> '' then
   begin
-    if (not FOvrValid) or (FOvrText <> StyleOverride) or (FOvrVer <> model.ThemeVersion) then
+    if (not FOvrValid) or (FOvrText <> StyleOverride) or (FOvrModel <> model)
+       or (FOvrVer <> model.ThemeVersion) then
     begin
       FOvrSet := model.ResolveOverride(StyleOverride);
       FOvrText := StyleOverride;
+      FOvrModel := model;
       FOvrVer := model.ThemeVersion;
       FOvrValid := True;
     end;

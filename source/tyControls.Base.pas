@@ -160,6 +160,7 @@ type
     FStyleOverride: string;
     FOvrCache: TTyStyleSet;
     FOvrCacheText: string;
+    FOvrCacheModel: TObject;   // compared, never used: two models can have the same version (#543)
     FOvrCacheVer: Cardinal;
     FOvrCacheValid: Boolean;
     { #98/#99: what StyleMetric read -- 'name|default' -> px in Objects -- for this override
@@ -176,6 +177,7 @@ type
     procedure SetController(AValue: TTyStyleController);
   private
     FFitThemeVer: Cardinal;    // theme version the AutoSize answer was last fitted for (#114)
+    FFitModel: TObject;        // and the model that version is of; compared, never used (#543)
     FRefittingStyle: Boolean;
   protected
     FHover, FPressed: Boolean;
@@ -483,6 +485,7 @@ type
     FStyleOverride: string;
     FOvrCache: TTyStyleSet;
     FOvrCacheText: string;
+    FOvrCacheModel: TObject;   // compared, never used: two models can have the same version (#543)
     FOvrCacheVer: Cardinal;
     FOvrCacheValid: Boolean;
     { #98/#99: what StyleMetric read -- 'name|default' -> px in Objects -- for this override
@@ -508,6 +511,7 @@ type
     procedure SetStyleOverride(const AValue: string);
   private
     FFitThemeVer: Cardinal;    // theme version the AutoSize answer was last fitted for (#114)
+    FFitModel: TObject;        // and the model that version is of; compared, never used (#543)
     FRefittingStyle: Boolean;
     FStyleLayoutVer: Cardinal; // #146: theme version StyleLayoutChanged last ran for
     FStyleLayoutDirty: Boolean;// #146: StyleClass, StyleOverride, Controller or Font changed
@@ -1788,13 +1792,16 @@ end;
 procedure TTyGraphicControl.RefitToStyle;
 var
   ver: Cardinal;
+  model: TTyStyleModel;
 begin
   if FRefittingStyle or ([csLoading, csDestroying] * ComponentState <> []) then Exit;
-  ver := ActiveController.Model.ThemeVersion;
-  if ver = FFitThemeVer then Exit;
+  model := ActiveController.Model;
+  ver := model.ThemeVersion;
+  if (ver = FFitThemeVer) and (model = FFitModel) then Exit;
   FRefittingStyle := True;
   try
     FFitThemeVer := ver;
+    FFitModel := model;
     InvalidatePreferredSize;
     AdjustSize;
   finally
@@ -1826,10 +1833,11 @@ end;
 procedure TTyGraphicControl.RefreshOverride(AModel: TTyStyleModel);
 begin
   if (not FOvrCacheValid) or (FOvrCacheText <> FStyleOverride)
-     or (FOvrCacheVer <> AModel.ThemeVersion) then
+     or (FOvrCacheModel <> AModel) or (FOvrCacheVer <> AModel.ThemeVersion) then
   begin
     FOvrCache := AModel.ResolveOverride(FStyleOverride);
     FOvrCacheText := FStyleOverride;
+    FOvrCacheModel := AModel;
     FOvrCacheVer := AModel.ThemeVersion;
     FOvrCacheValid := True;
   end;
@@ -3342,13 +3350,16 @@ end;
 procedure TTyCustomControl.RefitToStyle;
 var
   ver: Cardinal;
+  model: TTyStyleModel;
 begin
   if FRefittingStyle or ([csLoading, csDestroying] * ComponentState <> []) then Exit;
-  ver := ActiveController.Model.ThemeVersion;
-  if ver = FFitThemeVer then Exit;
+  model := ActiveController.Model;
+  ver := model.ThemeVersion;
+  if (ver = FFitThemeVer) and (model = FFitModel) then Exit;
   FRefittingStyle := True;
   try
     FFitThemeVer := ver;
+    FFitModel := model;
     InvalidatePreferredSize;
     AdjustSize;
   finally
@@ -3621,10 +3632,11 @@ end;
 procedure TTyCustomControl.RefreshOverride(AModel: TTyStyleModel);
 begin
   if (not FOvrCacheValid) or (FOvrCacheText <> FStyleOverride)
-     or (FOvrCacheVer <> AModel.ThemeVersion) then
+     or (FOvrCacheModel <> AModel) or (FOvrCacheVer <> AModel.ThemeVersion) then
   begin
     FOvrCache := AModel.ResolveOverride(FStyleOverride);
     FOvrCacheText := FStyleOverride;
+    FOvrCacheModel := AModel;
     FOvrCacheVer := AModel.ThemeVersion;
     FOvrCacheValid := True;
   end;

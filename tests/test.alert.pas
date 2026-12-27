@@ -1139,7 +1139,6 @@ begin
   other := TTyStyleController.Create(nil);
   try
     other.LoadThemeCss(Format(cFitBar, ['8px 12px 8px 12px', '40px']));
-    other.LoadThemeCss(Format(cFitBar, ['8px 12px 8px 12px', '40px']));   // not the version FCtl has
     one.Controller := other;
     one.PreferredSize(w, h);
     AssertTrue('setup: another height', h > was);
