@@ -46,6 +46,10 @@ type
     function PressKey(AKey: Word; AShift: TShiftState = []): Word;
     function TypeChar(AChar: Char): Char;
     procedure ClickAt(X, Y: Integer; AShift: TShiftState = []);
+    procedure Press(X, Y: Integer);
+    procedure DragTo(X, Y: Integer);
+    procedure Release(X, Y: Integer);
+    procedure HoverAt(X, Y: Integer);
     procedure ClickCell(ACol, ARow: Integer);
     procedure ClickCheckBox(ACol, ARow: Integer);
     procedure DblClickCell(ACol, ARow: Integer);
@@ -190,6 +194,26 @@ procedure TDBGridProbe.ClickAt(X, Y: Integer; AShift: TShiftState);
 begin
   MouseDown(mbLeft, AShift, X, Y);
   MouseUp(mbLeft, AShift, X, Y);
+end;
+
+procedure TDBGridProbe.Press(X, Y: Integer);
+begin
+  MouseDown(mbLeft, [ssLeft], X, Y);
+end;
+
+procedure TDBGridProbe.DragTo(X, Y: Integer);
+begin
+  MouseMove([ssLeft], X, Y);
+end;
+
+procedure TDBGridProbe.Release(X, Y: Integer);
+begin
+  MouseUp(mbLeft, [], X, Y);
+end;
+
+procedure TDBGridProbe.HoverAt(X, Y: Integer);
+begin
+  MouseMove([], X, Y);
 end;
 
 procedure TDBGridProbe.ClickCell(ACol, ARow: Integer);

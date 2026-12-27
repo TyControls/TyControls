@@ -125,6 +125,8 @@ type
     FGoOn: Boolean;        // what refuses the text moves the dataset too
     FNumber: Integer;      // the last one NumberIt gave
     FNext: TDataSet;       // what OnCellEdited puts in the place of the dataset
+    FRoom: TDataLink;      // of another control, which gets or has more records
+    FMoves: Integer;       // of the mouse, that were heard of
     { A grid on AData, which is freed later. }
     procedure Show(AData: TDataSet);
     function NewRows: TBufDataset;
@@ -139,6 +141,9 @@ type
     function TypeInRow(ARow: Integer): Integer;
     procedure MoveTheData(AMove: TJobMove);
     procedure SizeTheGrid(ASize: TJobSize);
+    procedure ShowWindow(ARow: Integer; AFewer: Boolean);
+    procedure CountTheMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+    procedure MoveTheWindow(AFewer: Boolean);
     procedure EndTheEdit(AEnd: TJobEnd);
     function NameOfRecord(AID: Integer): string;
     { The records with a text that is not theirs; AMine may have 'typed'. The grid lets go of
@@ -187,6 +192,10 @@ type
     procedure TestMoreRecordsAndAnotherRow;
     procedure TestARecordTheGridWasNotToldOf;
     procedure TestTypingAfterAnotherDataset;
+    procedure TestTypingAfterTheWindowMoved;
+    procedure TestAKeyAfterTheWindowMoved;
+    procedure TestAClickAfterTheWindowMoved;
+    procedure TestAHandThatShakesAfterTheWindowMoved;
     procedure TestANewRecordWhileAFieldIsShownAnotherWay;
     procedure TestThePostChangesTheKeyOrTheOrder;
     procedure TestAFieldShownAnotherWayKeepsTheEditor;
@@ -1054,6 +1063,7 @@ end;
 
 procedure TDBGridTypedTextTest.TearDown;
 begin
+  FreeAndNil(FRoom);
   FreeAndNil(FForm);
   FGrid := nil;
   FreeAndNil(FSrc);
@@ -2287,6 +2297,233 @@ begin
     AssertEquals(Format('way %d', [way]), 'typed', NameOfRecord(mine));
     AssertEquals(Format('way %d: nowhere else', [way]), '', Strays(mine));
   end;
+end;
+
+{ Four rows, on record 12 in row ARow, and painted. Another control gets more records, or it has
+  them already and goes: the dataset moves the window of the grid and tells it nothing. }
+procedure TDBGridTypedTextTest.ShowWindow(ARow: Integer; AFewer: Boolean);
+begin
+  FreeAndNil(FRoom);
+  Show(NewRows);
+  FGrid.Height := 120;
+  AssertEquals('setup: four rows', 4, FGrid.RowCount);
+  FRoom := TDataLink.Create;
+  if AFewer then
+  begin
+    FRoom.DataSource := FSrc;
+    FRoom.BufferCount := 20;
+  end;
+  FData.First;
+  FData.MoveBy(11 + 3 - ARow);
+  FData.MoveBy(ARow - 3);
+  PaintNow;
+  AssertEquals('setup: the record', 12, ID);
+  AssertEquals('setup: the row', ARow, FGrid.Row);
+end;
+
+procedure TDBGridTypedTextTest.MoveTheWindow(AFewer: Boolean);
+begin
+  if AFewer then
+    FRoom.DataSource := nil
+  else
+  begin
+    FRoom.BufferCount := 20;
+    FRoom.DataSource := FSrc;
+  end;
+end;
+
+{ #780. Before the user types, while he does, and before the edit ends, painted meanwhile or not. }
+procedure TDBGridTypedTextTest.TestTypingAfterTheWindowMoved;
+var
+  start, moment, moved: Integer;
+  fewer, seen, put: Boolean;
+  what: string;
+
+  procedure Now(AMoment: Integer);
+  begin
+    if moment <> AMoment then Exit;
+    MoveTheWindow(fewer);
+    if FGrid.Row <> FGrid.DataLink.ActiveRecord then Inc(moved);
+    if not seen then Exit;
+    PaintNow;
+    AssertEquals(what + 'the current row', FGrid.DataLink.ActiveRecord, FGrid.Row);
+    AssertEquals(what + 'shows the current record', FixRowName(12),
+      FGrid.Cell(NameCol, FGrid.Row));
+  end;
+
+begin
+  moved := 0;
+  for start := 0 to 3 do
+    for moment := 0 to 2 do
+      for fewer := False to True do
+        for seen := False to True do
+          for put := False to True do
+          begin
+            WriteStr(what, 'row ', start, ', moment ', moment, ', fewer ', fewer, ', painted ', seen,
+              ', in edit ', put, ': ');
+            ShowWindow(start, fewer);
+            FGrid.Col := NameCol;
+            if put then FData.Edit;
+            Now(0);
+            AssertTrue(what + 'an editor', FGrid.BeginEdit);
+            AssertEquals(what + 'on the current record', FixRowName(12), FGrid.EditorText);
+            Now(1);
+            FGrid.SetEditorText('typed');
+            Now(2);
+            EndTheEdit(TJobEnd(Ord(put)));
+            AssertEquals(what + 'nowhere else', '', Strays(12));
+            AssertEquals(what + 'saved', 'typed', NameOfRecord(12));
+          end;
+  AssertTrue('setup: it does move', moved > 40);
+end;
+
+{ A key that means the current cell, on the grid as it was painted before: a character that opens the
+  editor, and the space bar on a check box. The last way has no bookmarks. }
+procedure TDBGridTypedTextTest.TestAKeyAfterTheWindowMoved;
+var
+  way, i: Integer;
+  data: TBookmarkSpyDataSet;
+begin
+  for way := 0 to 2 do
+  begin
+    ShowWindow(1, False);
+    if way = 2 then
+    begin
+      data := TBookmarkSpyDataSet.Create(nil);
+      FillRowsTable(data);
+      data.HaveNoBookmarks;
+      FSrc.DataSet := data;
+      FreeAndNil(FData);
+      FData := data;
+      FData.MoveBy(13);
+      FData.MoveBy(-2);
+      AssertEquals('setup: the record', 12, ID);
+      AssertEquals('setup: the row', 1, FGrid.Row);
+    end;
+    FGrid.Col := NameCol;
+    if way = 1 then
+      for i := 0 to FGrid.Columns.Count - 1 do
+        if SameText(FGrid.Columns[i].FieldName, 'Flag') then FGrid.Col := i;
+    MoveTheWindow(False);
+    AssertTrue('setup: it has moved', FGrid.Row <> FGrid.DataLink.ActiveRecord);
+    if way = 1 then
+    begin
+      FGrid.PressKey(VK_SPACE);
+      AssertTrue('the box of record 12', FData.FieldByName('Flag').AsBoolean);
+    end
+    else
+    begin
+      if way = 0 then FGrid.PressKey(VK_F2) else AssertTrue('an editor', FGrid.BeginEdit);
+      AssertEquals(Format('way %d', [way]), FixRowName(12), FGrid.EditorText);
+      FGrid.SetEditorText('typed');
+      EndTheEdit(jeCommit);
+      AssertEquals(Format('way %d: saved', [way]), 'typed', FData.FieldByName('Name').AsString);
+    end;
+    AssertEquals('on the same record', 12, ID);
+  end;
+end;
+
+{ On the row the user sees, whether that was painted after the move or before. }
+procedure TDBGridTypedTextTest.TestAClickAfterTheWindowMoved;
+var
+  start, click, want: Integer;
+  fewer, seen: Boolean;
+  what: string;
+begin
+  for start := 0 to 3 do
+    for click := 0 to 3 do
+      for fewer := False to True do
+        for seen := False to True do
+        begin
+          WriteStr(what, 'row ', start, ', a click on ', click, ', fewer ', fewer, ', painted ',
+            seen, ': ');
+          ShowWindow(start, fewer);
+          FGrid.Options := FGrid.Options + [dgMultiselect];
+          want := 12 - start + click;
+          MoveTheWindow(fewer);
+          if seen then
+          begin
+            PaintNow;
+            FGrid.DataLink.ActiveRecord := click;
+            want := ID;
+            FGrid.DataLink.ActiveRecord := FGrid.Row;
+          end;
+          FGrid.ClickCell(NameCol, click);
+          AssertEquals(what + 'the record', want, ID);
+          AssertEquals(what + 'its row', FGrid.DataLink.ActiveRecord, FGrid.Row);
+          AssertEquals(what + 'one is marked', 1, FGrid.SelectedRows.Count);
+          AssertTrue(what + 'this one', FGrid.SelectedRows.CurrentRowSelected);
+          FGrid.SelectedRows.Delete;
+          AssertFalse(what + 'deleted', FData.Locate('ID', want, []));
+          AssertEquals(what + 'alone', CFixRowCount - 1, FData.RecordCount);
+        end;
+end;
+
+procedure TDBGridTypedTextTest.CountTheMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
+begin
+  Inc(FMoves);
+end;
+
+{ The mouse moves before the button is let go. It is over another record than the one that was clicked
+  on when the window has moved under it, and that is no drag. The next press may begin one, as any
+  does that needs no such correction. }
+procedure TDBGridTypedTextTest.TestAHandThatShakesAfterTheWindowMoved;
+var
+  start, click, slid, x, want: Integer;
+  fewer: Boolean;
+  what: string;
+
+  function RowMiddle(ARow: Integer): Integer;
+  var
+    r: TRect;
+  begin
+    r := FGrid.CellRect(NameCol, ARow);
+    Result := (r.Top + r.Bottom) div 2;
+  end;
+
+  procedure Check(const AWhen: string);
+  begin
+    AssertEquals(what + AWhen, want, ID);
+    AssertEquals(what + AWhen + ', one is marked', 1, FGrid.SelectedRows.Count);
+    AssertTrue(what + AWhen + ', this one', FGrid.SelectedRows.CurrentRowSelected);
+  end;
+
+begin
+  slid := 0;
+  for start := 0 to 3 do
+    for click := 0 to 3 do
+      for fewer := False to True do
+      begin
+        WriteStr(what, 'row ', start, ', a click on ', click, ', fewer ', fewer, ': ');
+        ShowWindow(start, fewer);
+        FGrid.Options := FGrid.Options + [dgMultiselect];
+        x := FGrid.CellRect(NameCol, click).Left + 5;
+        MoveTheWindow(fewer);
+        want := 12 - start + click;
+        FGrid.Press(x, RowMiddle(click));
+        Check('pressed');
+        FGrid.DragTo(x, RowMiddle(click) + 1);
+        Check('it shakes');
+        if FGrid.Row <> click then
+        begin
+          Inc(slid);
+          FGrid.DragTo(x, RowMiddle(3 - click));
+          Check('it goes on');
+        end;
+        FGrid.Release(x, RowMiddle(click) + 1);
+        Check('let go');
+        FMoves := 0;
+        FGrid.OnMouseMove := @CountTheMove;
+        FGrid.HoverAt(x, RowMiddle(click));
+        AssertEquals(what + 'then it moves again', 1, FMoves);
+
+        FGrid.Press(x, RowMiddle(1));
+        want := ID + 1;
+        FGrid.DragTo(x, RowMiddle(2));
+        AssertEquals(what + 'a drag', want, ID);
+        FGrid.Release(x, RowMiddle(2));
+      end;
+  AssertTrue('setup: it was over another record', slid > 8);
 end;
 
 { #774: the grid gets another dataset, which is open already and stands on some record. Its window

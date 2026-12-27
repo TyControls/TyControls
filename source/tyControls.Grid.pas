@@ -4392,7 +4392,7 @@ type
     function StoredCellAttrCount: Integer;
 
     { 开始编辑当前(或指定)单元格。只读、或该格编辑器为 gekNone 时不开。 }
-    function BeginEdit: Boolean; overload;
+    function BeginEdit: Boolean; overload; virtual;
     function BeginEdit(ACol, ARow: Integer): Boolean; overload;
     { 结束编辑。ACommit=True 写回存储(经 OnCellEdited 可否决)。 }
     procedure EndEdit(ACommit: Boolean);

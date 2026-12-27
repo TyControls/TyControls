@@ -348,6 +348,8 @@ type
     FEditStored: string;
     { #761: the record the grid shows in its current row, as it was told last. }
     FRowMark: TTyDBRecordMark;
+    { #780: the rows have gone on under the mouse in this press. }
+    FRowsSlid: Boolean;
     { #762: a value is being written into its field, and the events of that may be called. }
     FWritingField: Integer;
     FCommittingForData: Boolean;
@@ -472,6 +474,10 @@ type
     procedure UpdateBufferCount;
     { Row := DataLink.ActiveRecord. }
     procedure SyncCurrentRow;
+    { #780. Another control on the dataset got more records, or fewer. The dataset moves the window
+      of every link then, and tells none: the current record has another row than Row says. }
+    function WindowMoved: Boolean;
+    procedure FollowTheWindow;
     { How many whole rows the body has room for (at least one). }
     function RecordCapacity: Integer;
     { The field column ACol shows, nil for none. }
@@ -527,7 +533,9 @@ type
     procedure DoVScroll(APosition: Integer); override;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer;
       MousePos: TPoint): Boolean; override;
+    function PointAfterTheWindow(X, Y: Integer): Integer;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
     procedure UTF8KeyPress(var UTF8Key: TUTF8Char); override;
@@ -670,6 +678,8 @@ type
       default TyDBGridDefaultExtraOptions;
     { The rows the user selected (dgMultiselect). }
     property SelectedRows: TTyBookmarkList read FSelectedRows;
+    { On the current record, wherever that is in the window (#780). }
+    function BeginEdit: Boolean; override; overload;
     { The edit mask of a cell of Field, starting from Field.EditMask (LCL's). }
     property OnFieldEditMask: TGetDbEditMaskEvent read FOnFieldEditMask write FOnFieldEditMask;
     { LCL's events (plan D9). OnCellClick: a left click on a body cell, the record moved
@@ -1937,14 +1947,12 @@ begin
     if FDataLink.Active then
     begin
       n := RecordCapacity;
-      if FDataLink.BufferCount <> n then
-      begin
-        FDataLink.BufferCount := n;
-        { #756: a smaller window goes after the current record, and a larger one back from it at
-          the end of the table. The record being edited has another row then, and the edit goes
-          on there: its row may be one of those that go, and what was typed went with it. }
-        if EditorMode and EditedRecordIsCurrent(Col) then EditedRowIs(FDataLink.ActiveRecord);
-      end;
+      FDataLink.BufferCount := n;
+      { #756: a smaller window goes after the current record, and a larger one back from it at
+        the end of the table. The record being edited has another row then, and the edit goes
+        on there: its row may be one of those that go, and what was typed went with it. }
+      if EditorMode and (Row <> FDataLink.ActiveRecord) and EditedRecordIsCurrent(Col) then
+        EditedRowIs(FDataLink.ActiveRecord);
       recs := FDataLink.RecordCount;
     end;
     if RowCount <> recs then
@@ -1960,6 +1968,24 @@ begin
     count may have another digit. }
   UpdateNumberWidth;
   UpdateRecordBar;
+end;
+
+function TTyCustomDBGrid.WindowMoved: Boolean;
+begin
+  Result := (FDataLink <> nil) and FDataLink.Active and not FSyncingRow
+    and (Row <> FDataLink.ActiveRecord)
+    { Not the dataset itself, which the grid is still to be told of (#757, #761). Without bookmarks
+      that can be said only while it does tell. }
+    and (TyDBIsMarkedRecord(FDataLink.DataSet, FRowMark, False)
+      or ((FRowMark.Place = nil) and not FRowMark.IsNew
+        and not FDataLink.DataSet.ControlsDisabled));
+end;
+
+procedure TTyCustomDBGrid.FollowTheWindow;
+begin
+  if not WindowMoved then Exit;
+  UpdateBufferCount;
+  if not WindowMoved then Invalidate;      { it may be on the way to a record }
 end;
 
 procedure TTyCustomDBGrid.SyncCurrentRow;
@@ -2018,6 +2044,7 @@ begin
     { A theme that changes the row height reaches no hook of ours before the next paint. }
     if (FDataLink <> nil) and FDataLink.Active and (FDataLink.BufferCount <> RecordCapacity) then
       UpdateBufferCount;
+    FollowTheWindow;
     inherited Paint;
   finally
     FPainting := False;
@@ -2579,10 +2606,38 @@ begin
   ShowAlwaysShownEditor(wasEditing);
 end;
 
+{ The user means what he sees: a row counts from the current one as it was painted. }
+function TTyCustomDBGrid.PointAfterTheWindow(X, Y: Integer): Integer;
+var
+  hit: TTyGridHit;
+  step: Integer;
+begin
+  Result := Y;
+  if not WindowMoved then Exit;
+  hit := CellAt(X, Y);
+  step := hit.Row - Row;
+  FollowTheWindow;
+  if hit.Part <> ghpCell then Exit;
+  if (Row + step < 0) or (Row + step >= RowCount) then
+  begin
+    { that record is not in the window any more }
+    DataOp(dgoMoveBy, step);
+    step := 0;
+  end;
+  Inc(Result, (Row + step - hit.Row) * ScaleI(DefaultRowHeight));
+end;
+
 procedure TTyCustomDBGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   hit: TTyGridHit;
+  seen: Integer;
 begin
+  if Button = mbLeft then
+  begin
+    seen := Y;
+    Y := PointAfterTheWindow(X, Y);
+    FRowsSlid := Y <> seen;
+  end;
   { LCL: a click on another row first drops a new record nobody typed into, when it is the
     appended one (the editor's text written first -- what was typed is a change). The
     string grid then moves the cursor, which moves the record (MoveCursor). }
@@ -2616,6 +2671,13 @@ begin
   end;
 end;
 
+procedure TTyCustomDBGrid.MouseMove(Shift: TShiftState; X, Y: Integer);
+begin
+  { The mouse is not over the record it was pressed on any more: moving it is no drag from there. }
+  if FRowsSlid and (ssLeft in Shift) then Exit;
+  inherited MouseMove(Shift, X, Y);
+end;
+
 procedure TTyCustomDBGrid.UserKeyDown(var Key: Word; Shift: TShiftState);
 begin
   if Assigned(OnKeyDown) then OnKeyDown(Self, Key, Shift);
@@ -2629,6 +2691,7 @@ var
   prevSel, newSel: Boolean;
   moves: Integer;
 begin
+  FollowTheWindow;
   { Tab wraps to another record only off the window's last field (first, backwards); every
     other Tab is the string grid's, which moves within the window (and so through
     MoveCursor). Last and first on screen: a dragged column's index is not its place (#111). }
@@ -2949,8 +3012,15 @@ begin
     Key := #0;
 end;
 
+function TTyCustomDBGrid.BeginEdit: Boolean;
+begin
+  FollowTheWindow;
+  Result := inherited BeginEdit;
+end;
+
 procedure TTyCustomDBGrid.UTF8KeyPress(var UTF8Key: TUTF8Char);
 begin
+  FollowTheWindow;
   inherited UTF8KeyPress(UTF8Key);
   if (FDataLink <> nil) and FDataLink.Active and not EditorMode and (Length(UTF8Key) > 1) then
     UTF8Key := '';
