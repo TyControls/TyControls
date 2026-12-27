@@ -546,6 +546,10 @@ begin
   finally
     FInExLayout := False;
   end;
+  { #772: on this one row, those in the overflow too. }
+  w := 2 * indentPx - spacingPx;
+  for i := 0 to n - 1 do Inc(w, steps[i]);
+  AskFor(w, newH);
 end;
 
 procedure TTyCustomToolBarEx.MoreClick(Sender: TObject);

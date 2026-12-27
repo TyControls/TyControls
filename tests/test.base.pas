@@ -90,6 +90,33 @@ type
     procedure TestOneWiderThanItsRoom;
   end;
 
+  { #772: the bars with an AutoSize of their own. }
+  TAutoSizeBarTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FBar, FTwin: TWinControl;
+    FChild: TAskingControl;
+    FButton: TTyButton;
+    procedure Bars(AClass: TWinControlClass; AAlign: TAlign; ATwin: Boolean = True);
+    procedure Check(const AWhat: string; AWidth, AHeight: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAlignedToTheTop;
+    procedure TestAToolBarAsWideAsItsTools;
+    procedure TestAToolBarAtTheSide;
+    procedure TestAToolBarWithAnOverflow;
+    procedure TestABandHost;
+    procedure TestAVerticalCoolBar;
+    procedure TestAVerticalCoolBarRightToLeft;
+    procedure TestAVerticalCoolBarHoldsAWideButton;
+    procedure TestAToolBarWithTheLengthOfItsBand;
+    procedure TestABarInABar;
+    procedure TestSavedAndRead;
+    procedure TestTurnedOnAndOff;
+  end;
+
 implementation
 
 function TTestStyleControl.GetStyleTypeKey: string;
@@ -1126,7 +1153,344 @@ begin
     end;
 end;
 
+{ ---- #772 ---- }
+
+procedure TAutoSizeBarTest.SetUp;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.Position := poDesigned;
+  FForm.SetBounds(20000, 100, 600, 400);
+  FForm.Font.PixelsPerInch := 96;
+end;
+
+procedure TAutoSizeBarTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+{ A bar with AutoSize and, to compare with, one without it that grows to its rows since it is
+  aligned to the top: each with a control that sizes itself and a button. }
+procedure TAutoSizeBarTest.Bars(AClass: TWinControlClass; AAlign: TAlign; ATwin: Boolean);
+
+  function Bar(AAt: TAlign): TWinControl;
+  begin
+    Result := AClass.Create(FForm);
+    Result.Parent := FForm;
+    Result.SetBounds(0, 0, 300, 90);
+    Result.Align := AAt;
+    if Result is TTyCustomToolBar then TTyCustomToolBar(Result).ButtonHeight := 30
+    else TTyCustomControlBar(Result).RowSize := 40;
+    FChild := TAskingControl.Create(FForm);
+    FChild.Parent := Result;
+    FButton := TTyButton.Create(FForm);
+    FButton.Width := 80;
+    FButton.Parent := Result;
+  end;
+
+begin
+  FTwin := nil;
+  if ATwin then FTwin := Bar(alTop);
+  FBar := Bar(AAlign);
+  FBar.AutoSize := True;
+  FForm.Show;
+  Application.ProcessMessages;
+end;
+
+procedure TAutoSizeBarTest.Check(const AWhat: string; AWidth, AHeight: Integer);
+begin
+  Application.ProcessMessages;
+  AssertEquals(AWhat, Format('%d x %d', [AWidth, AHeight]),
+    Format('%d x %d', [FBar.Width, FBar.Height]));
+end;
+
+procedure TAutoSizeBarTest.TestAlignedToTheTop;
+const
+  Classes_: array[0..3] of TWinControlClass = (TTyToolBar, TTyToolBarEx, TTyControlBar, TTyCoolBar);
+var
+  i: Integer;
+begin
+  for i := 0 to High(Classes_) do
+  begin
+    Bars(Classes_[i], alTop);
+    Check(FBar.ClassName + ': as high as one without AutoSize', FForm.ClientWidth, FTwin.Height);
+    FForm.Width := 100;
+    Check(FBar.ClassName + ': on a narrow form', FForm.ClientWidth, FTwin.Height);
+    FForm.Width := 600;
+    FChild.Ask(60, 70);
+    AssertTrue(FBar.ClassName + ': it grows with a tool', FBar.Height > FTwin.Height);
+    AssertTrue(FBar.ClassName + ': and holds it', FBar.ClientHeight >= FChild.Top + 70);
+    FChild.Ask(60, 17);
+    Check(FBar.ClassName + ': and back', FForm.ClientWidth, FTwin.Height);
+    TearDown;
+    SetUp;
+  end;
+end;
+
+procedure TAutoSizeBarTest.TestAToolBarAsWideAsItsTools;
+var
+  h: Integer;
+begin
+  Bars(TTyToolBar, alNone);
+  h := FTwin.Height;
+  Check('the tools on one row', 4 + 60 + 2 + 80 + 4, h);
+  FChild.Ask(90, 17);
+  Check('a wider one', 180, h);
+  TTyToolBar(FBar).Indent := 10;
+  Check('another indent', 192, h);
+  { 31 px, and then 32: a tool in the middle of the row does not move for each of them. }
+  TTyToolBar(FBar).ButtonHeight := 31;
+  Check('a pixel higher', 192, h + 1);
+  FButton.Free;
+  Check('one tool', 110, h + 1);
+  TTyToolBar(FBar).ButtonHeight := 32;
+  Check('a pixel higher, and no tool that moves', 110, h + 2);
+  TTyToolBar(FBar).ButtonHeight := 33;
+  Check('and once more', 110, h + 3);
+end;
+
+procedure TAutoSizeBarTest.TestAToolBarAtTheSide;
+begin
+  Bars(TTyToolBar, alLeft, False);
+  Check('as wide as the widest tool', 4 + 80 + 4, FForm.ClientHeight);
+  AssertTrue('the tools below each other', FButton.Top >= FChild.Top + FChild.Height);
+  FChild.Ask(120, 17);
+  Check('a wider one', 128, FForm.ClientHeight);
+end;
+
+procedure TAutoSizeBarTest.TestAToolBarWithAnOverflow;
+var
+  h: Integer;
+begin
+  Bars(TTyToolBarEx, alNone);
+  h := FTwin.Height;
+  Check('the tools on its row', 150, h);
+  AssertEquals('none in the overflow', 0, TTyToolBarEx(FBar).OverflowCount);
+  FBar.Constraints.MaxWidth := 110;
+  Check('kept narrower', 110, h);
+  AssertEquals('one in the overflow', 1, TTyToolBarEx(FBar).OverflowCount);
+  FBar.Constraints.MaxWidth := 0;
+  FBar.AdjustSize;
+  Check('it still asks for the width of all', 150, h);
+  AssertEquals('and has none in the overflow', 0, TTyToolBarEx(FBar).OverflowCount);
+end;
+
+procedure TAutoSizeBarTest.TestABandHost;
+var
+  i, h, pass: Integer;
+begin
+  for i := 0 to 1 do
+  begin
+    if i = 0 then Bars(TTyControlBar, alNone) else Bars(TTyCoolBar, alNone);
+    Check(FBar.ClassName + ': its width, and the height of its rows', 300, FTwin.Height);
+    FBar.Width := 100;
+    Check(FBar.ClassName + ': two rows', 100, FBar.Height);
+    AssertTrue(FBar.ClassName + ': two rows', FBar.Height > FTwin.Height + 30);
+    FBar.Width := 300;
+    { A gap below the row moves no band. }
+    h := FBar.Height;
+    for pass := 1 to 2 do
+    begin
+      TTyCustomControlBar(FBar).BandSpacing := TTyCustomControlBar(FBar).BandSpacing + 5;
+      FBar.Width := 301 - pass;
+      Application.ProcessMessages;
+    end;
+    AssertTrue(FBar.ClassName + ': a larger gap', FBar.Height > FTwin.Height);
+    AssertTrue(FBar.ClassName + ': setup', h >= FTwin.Height);
+    TearDown;
+    SetUp;
+  end;
+end;
+
+procedure TAutoSizeBarTest.TestAVerticalCoolBar;
+var
+  w: Integer;
+begin
+  FForm.Show;
+  Bars(TTyCoolBar, alNone, False);
+  FBar.Align := alLeft;
+  TTyCoolBar(FBar).Vertical := True;
+  Application.ProcessMessages;
+  w := FBar.Width;
+  AssertTrue(Format('it holds the column, %d', [w]), (w >= 60) and (w < 90));
+  AssertEquals('as high as the form', FForm.ClientHeight, FBar.Height);
+  FChild.Ask(100, 17);
+  Check('a wider control', w + 40, FForm.ClientHeight);
+  FBar.Align := alNone;
+  FBar.Height := 200;
+  Check('its height is its own', w + 40, 200);
+end;
+
+{ Right to left a control that is wider than its column goes out at the left, and a button that is
+  no narrower than its caption is at the one or the other place in turn: the bar asked for another
+  width each time. }
+procedure TAutoSizeBarTest.TestAVerticalCoolBarRightToLeft;
+begin
+  FForm.BiDiMode := bdRightToLeft;
+  Bars(TTyCoolBar, alNone, False);
+  FButton.Free;
+  FChild.Ask(200, 17);
+  FBar.Align := alLeft;
+  TTyCoolBar(FBar).Vertical := True;
+  Application.ProcessMessages;
+  FButton := TTyButton.Create(FForm);
+  FButton.Caption := 'A long caption';
+  FButton.Parent := FBar;
+  Application.ProcessMessages;
+  AssertTrue('setup: the button is wider than its column', FButton.Width > 60);
+  AssertTrue(Format('it holds the wide one, %d in %d', [FChild.Left, FBar.Width]),
+    (FChild.Left >= 0) and (FBar.Width >= 200));
+end;
+
+{ A button is no narrower than its caption, whatever the width of its column. Right to left it was
+  cut off at the right of the bar. }
+procedure TAutoSizeBarTest.TestAVerticalCoolBarHoldsAWideButton;
+var
+  rtl: Boolean;
+  what: string;
+begin
+  for rtl := False to True do
+  begin
+    if rtl then FForm.BiDiMode := bdRightToLeft;
+    Bars(TTyCoolBar, alNone, False);
+    FChild.Free;
+    FButton.Free;
+    FBar.Align := alLeft;
+    TTyCoolBar(FBar).Vertical := True;
+    FButton := TTyButton.Create(FForm);
+    FButton.Caption := 'A long caption';
+    FButton.Parent := FBar;
+    Application.ProcessMessages;
+    what := Format('right to left %s: %d..%d in %d', [BoolToStr(rtl, True), FButton.Left,
+      FButton.Left + FButton.Width, FBar.ClientWidth]);
+    AssertTrue('setup: wider than its column, ' + what, FButton.Width > 60);
+    AssertTrue(what, (FButton.Left >= 0) and (FButton.Left + FButton.Width <= FBar.ClientWidth));
+    AssertTrue('and no wider than that, ' + what, FBar.Width < FButton.Width + 20);
+    TearDown;
+    SetUp;
+  end;
+end;
+
+{ With a length given to its band the cool bar lays the height of a tool bar out. }
+procedure TAutoSizeBarTest.TestAToolBarWithTheLengthOfItsBand;
+var
+  t: TTyToolBar;
+  b: TTyButton;
+begin
+  Bars(TTyCoolBar, alNone, False);
+  FBar.AutoSize := False;
+  FBar.SetBounds(0, 0, 200, 300);
+  TTyCoolBar(FBar).Vertical := True;
+  t := TTyToolBar.Create(FForm);
+  t.Parent := FBar;
+  b := TTyButton.Create(FForm);
+  b.Parent := t;
+  t.AutoSize := True;
+  TTyCoolBar(FBar).SetBandWidth(t, 120);
+  Application.ProcessMessages;
+  AssertEquals('as long as its band', 120, t.Height);
+end;
+
+procedure TAutoSizeBarTest.TestABarInABar;
+const
+  Classes_: array[0..3] of TWinControlClass = (TTyToolBar, TTyToolBarEx, TTyControlBar, TTyCoolBar);
+var
+  i, k: Integer;
+  inner: TWinControl;
+  t: TAskingControl;
+  what: string;
+begin
+  for i := 0 to High(Classes_) do
+    for k := 0 to High(Classes_) do
+    begin
+      Bars(Classes_[i], alTop, False);
+      inner := Classes_[k].Create(FForm);
+      inner.Width := 150;
+      inner.AutoSize := True;
+      inner.Parent := FBar;
+      t := TAskingControl.Create(FForm);
+      t.Parent := inner;
+      Application.ProcessMessages;
+      what := Classes_[k].ClassName + ' in ' + Classes_[i].ClassName;
+      AssertTrue(what + ': it holds its tool', inner.ClientHeight >= t.Top + t.Height);
+      AssertTrue(what + ': and is held', FBar.ClientHeight >= inner.Top + inner.Height);
+      t.Ask(60, 70);
+      AssertTrue(what + ': grown it holds its tool', inner.ClientHeight >= t.Top + 70);
+      AssertTrue(what + ': grown it is held', FBar.ClientHeight >= inner.Top + inner.Height);
+      TearDown;
+      SetUp;
+    end;
+end;
+
+procedure TAutoSizeBarTest.TestSavedAndRead;
+const
+  Classes_: array[0..3] of TWinControlClass = (TTyToolBar, TTyToolBarEx, TTyControlBar, TTyCoolBar);
+var
+  i: Integer;
+  saved: TMemoryStream;
+  form: TForm;
+  bar: TWinControl;
+begin
+  for i := 0 to High(Classes_) do
+  begin
+    RegisterClasses([Classes_[i], TTyButton]);
+    Bars(Classes_[i], alNone, False);
+    FChild.Free;
+    FBar.Name := 'Bar';
+    Application.ProcessMessages;
+    saved := TMemoryStream.Create;
+    form := TForm.CreateNew(nil);
+    try
+      saved.WriteComponent(FForm);
+      saved.Position := 0;
+      saved.ReadComponent(form);
+      form.Show;
+      Application.ProcessMessages;
+      bar := form.FindComponent('Bar') as TWinControl;
+      AssertTrue(FBar.ClassName + ': AutoSize is kept', bar.AutoSize);
+      AssertEquals(FBar.ClassName + ': the size it had', Format('%d x %d', [FBar.Width, FBar.Height]),
+        Format('%d x %d', [bar.Width, bar.Height]));
+    finally
+      form.Free;
+      saved.Free;
+    end;
+    TearDown;
+    SetUp;
+  end;
+end;
+
+procedure TAutoSizeBarTest.TestTurnedOnAndOff;
+const
+  Classes_: array[0..2] of TWinControlClass = (TTyToolBar, TTyToolBarEx, TTyControlBar);
+  Widths: array[0..2] of Integer = (150, 150, 400);   // a control bar keeps the width it has
+var
+  i, h, asksW, asksH: Integer;
+begin
+  for i := 0 to High(Classes_) do
+  begin
+    Bars(Classes_[i], alNone);
+    h := FTwin.Height;
+    FBar.AutoSize := False;
+    FBar.SetBounds(0, 100, 400, 200);
+    Check(FBar.ClassName + ', off: the size it is given', 400, 200);
+    { LCL keeps the answer. The one from while it was off is not the one for AutoSize. }
+    FBar.GetPreferredSize(asksW, asksH);
+    FBar.AutoSize := True;
+    Check(FBar.ClassName + ', on again', Widths[i], h);
+    { One that grows to its rows by itself was sized in turn by that answer and by the bar. }
+    FBar.AutoSize := False;
+    FBar.Align := alTop;
+    Application.ProcessMessages;
+    FBar.InvalidatePreferredSize;
+    FBar.GetPreferredSize(asksW, asksH);
+    FBar.AutoSize := True;
+    Check(FBar.ClassName + ', aligned to the top', FForm.ClientWidth, h);
+    TearDown;
+    SetUp;
+  end;
+end;
+
 initialization
   RegisterTest(TBaseTest);
   RegisterTest(TAutoSizeChildTest);
+  RegisterTest(TAutoSizeBarTest);
 end.

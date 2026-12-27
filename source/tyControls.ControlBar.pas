@@ -84,6 +84,7 @@ type
     FGripperWidth: Integer;
     FBandSpacing: Integer;
     FInLayout: Boolean;
+    FAsksFor: TSize;   // #772: the bar that just holds the bands, for AutoSize; see AskFor
     { Per-child band assignment, keyed by the child control. A parallel pair of arrays
       (FAssignCtl[i] -> FAssignBand[i]); dropped in Notification(opRemove). This is what a
       live drag-to-reband would update. NOTE it is currently write-only from the layout's
@@ -150,6 +151,14 @@ type
     function LaysOutBy(AHeights: Boolean): Boolean; override;
     { ITySelfSizing: aligned to the top or bottom the bar is as high as its rows. }
     procedure SizesItself(out AWidth, AHeight: Boolean);
+    { #772: a layout tells AutoSize what size just holds the bands. As LCL's TCoolBar: the answer
+      is what the last layout found, and one that finds another has LCL size the bar, which lays
+      it out again. Only the height is asked for: the rows wrap at the width the bar has. A bar
+      with columns (AsksForWidth) asks for their width instead. }
+    procedure AskFor(AWidth, AHeight: Integer);
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+    function AsksForWidth: Boolean; virtual;
     procedure Paint; override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
     { The bands are placed with SetBounds, and LCL's own CM_BIDIMODECHANGED handling only
@@ -527,6 +536,9 @@ begin
   { #176: a band host has no caption -- dropped in the designer it showed its own Name in the
     middle, as a panel does. TTyCoolBar inherits this. }
   ControlStyle := ControlStyle - [csSetCaption];
+  { #772: it places its children itself. With AutoSize LCL moved them to the top-left, the bar moved
+    them back, and LCL raised "ChangeBounds loop detected". }
+  ControlStyle := ControlStyle + [csAutoSizeKeepChildLeft, csAutoSizeKeepChildTop];
   // TTyPanel already sets csAcceptsControls; keep the band host a designer container.
   FBandHeight := 26;             { classic fallback; unused while FBandHeightExplicit=False }
   FBandHeightExplicit := False;  { follow --header-control-height (density-aware) until set }
@@ -995,6 +1007,32 @@ begin
   Result := (AControl <> nil) and AControl.Visible;
 end;
 
+procedure TTyCustomControlBar.AskFor(AWidth, AHeight: Integer);
+begin
+  if not AutoSize or ((FAsksFor.cx = AWidth) and (FAsksFor.cy = AHeight)) then Exit;
+  FAsksFor := Size(AWidth, AHeight);
+  InvalidatePreferredSize;
+  AdjustSize;
+end;
+
+procedure TTyCustomControlBar.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+  if AutoSize then
+  begin
+    PreferredWidth := FAsksFor.cx;
+    PreferredHeight := FAsksFor.cy;
+  end
+  else
+    FAsksFor := Size(0, 0);   // LCL keeps this answer; the next layout asks anew
+end;
+
+function TTyCustomControlBar.AsksForWidth: Boolean;
+begin
+  Result := False;
+end;
+
 procedure TTyCustomControlBar.Relayout;
 begin
   if csDestroying in ComponentState then Exit;
@@ -1068,13 +1106,16 @@ var
   spacing, gripW, bandH: Integer;
   ppi: Integer;
   ctl: TControl;
-  newH, maxBottom, b: Integer;
-  content, slot, r: TRect;
+  newH, maxBottom, b, extra: Integer;
+  content, slot, r, held: TRect;
   rowTops, rowHeights: TIntegerDynArray;
 begin
   // Re-entrancy guard: the trailing Height assignment triggers another AlignControls.
   if FInLayout then Exit;
   FInLayout := True;
+  newH := 0;
+  extra := 0;
+  held := Rect(0, 0, 0, 0);
   try
     ppi := Font.PixelsPerInch;
     // Scale the logical band metrics to device px (headless PPI=96 -> identity).
@@ -1160,13 +1201,15 @@ begin
         slot.Bottom := slot.Top + rowHeights[FAssignBand[I]];
       r := TyBoundsInSlot(list[I], slot, IsRightToLeft);
       list[I].BoundsRect := r;
+      r.Right := r.Left + list[I].Width;   // a button is no narrower than its caption
+      if I = 0 then held := r else UnionRect(held, held, r);
       if r.Bottom - r.Top < slot.Bottom - slot.Top then FAssignSlot[I] := slot
       else FAssignSlot[I] := Rect(0, 0, 0, 0);
     end;
     bands := BandCount;
 
     // Grow the bar to fit the bands when top/bottom-docked (like the toolbar auto-grow).
-    if (Align in [alTop, alBottom]) and (bands > 0) then
+    if bands > 0 then
     begin
       { The last row's bottom -- every row RowSize high with RowSnap, its own height without, or
         with a band of its own height on it. }
@@ -1178,13 +1221,15 @@ begin
       // start at the content top, so the frame has to be paid for twice or the bar would be one
       // inset too short and the bottom stroke would land back under the last band. BorderWidth
       // is paid for on both edges too: the bands start inside it (#115).
-      Inc(newH, 2 * spacing + 2 * (FrameInsetPx + BorderInsetPx));
-      if Height <> newH then
+      extra := 2 * spacing + 2 * (FrameInsetPx + BorderInsetPx);
+      Inc(newH, extra);
+      if (Align in [alTop, alBottom]) and (Height <> newH) then
         Height := newH;   // re-lays via a fresh AlignControls once FInLayout clears
     end;
   finally
     FInLayout := False;
   end;
+  if AsksForWidth then AskFor(held.Right - held.Left + extra, 0) else AskFor(0, newH);
 end;
 
 procedure TTyCustomControlBar.CMBiDiModeChanged(var Message: TLMessage);

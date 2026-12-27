@@ -395,6 +395,7 @@ type
     function BandGripAt(X, Y: Integer): TControl; override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
     function LaysOutBy(AHeights: Boolean): Boolean; override;
+    function AsksForWidth: Boolean; override;   // #772: vertically
   public
     { #549: a tool bar taken off the bar sizes itself again. }
     procedure RemoveControl(AControl: TControl); override;
@@ -1709,6 +1710,11 @@ begin
   for i := 0 to ControlCount - 1 do SyncHostSizing(Controls[i]);
   inherited AlignControls(AControl, ARect);
   UpdateChevrons;
+end;
+
+function TTyCustomCoolBar.AsksForWidth: Boolean;
+begin
+  Result := FVertical;
 end;
 
 function TTyCustomCoolBar.LaysOutBy(AHeights: Boolean): Boolean;

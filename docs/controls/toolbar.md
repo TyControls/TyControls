@@ -74,6 +74,7 @@ uses tyControls.ToolBar, tyControls.Button;
 | `HotImages` | `TCustomImageList` | `nil` | **悬停时的替换图**。工具项有名字、这份列表也有名字时按**名字**取，否则按工具项画的**序号**取（LCL 的做法）。运行时换掉它（或 `DisabledImages`），或者它的内容变了，都会重画每个工具按钮。见下方 [3.1.2 节](#312-hotimages--disabledimages按状态换形状不换颜色)。 |
 | `DisabledImages` | `TCustomImageList` | `nil` | **禁用时的替换图**，取法同上，原样画、不再变淡（它本身就是禁用的样子）。两者都到齐时**禁用优先**（LCL 同序：禁用的工具即使指针在上面也不算悬停）。 |
 | `Align` | `TAlign` | `alTop` | 停靠方式（**默认 `alTop`**，与原生工具条一致）。 |
+| `AutoSize` | `Boolean` | `False` | `True`：工具条刚好放下它的工具。高度是各行的高度（`alTop` / `alBottom` 时本来就是这样）；宽度没有被 `Align` 或 `Anchors` 定住时，所有工具排成一行那么宽，`Constraints.MaxWidth` 更窄时在那里折行；`alLeft` / `alRight` 且 `Wrapable` 时，和最宽的工具一样宽，工具从上往下排。 |
 | `Anchors` | `TAnchors` | — | 锚点布局（继承）。 |
 
 > **`Images` 是图像列表，和 LCL 的 `TToolBar.Images` 同一个类型。** 按名字取图走的是列表
