@@ -46,6 +46,9 @@ type
     procedure AHiddenGroupStaysHidden;
     procedure AnOverflowedGroupComesBackWithRoom;
     procedure AGroupHiddenWhileOverflowedStaysHidden;
+    { #777 }
+    procedure TheDesignerLeavesVisibleAlone;
+    procedure GroupsPastTheEndKeepTheirOrder;
     procedure AGroupMovedAwayIsForgotten;
     { Freed while the overflow fly-out holds it, where the page is not its parent. }
     procedure AGroupFreedInTheFlyOutIsForgotten;
@@ -569,6 +572,114 @@ begin
     AssertFalse('it stays hidden when room comes back', c.Visible);
   finally
     form.Free;
+  end;
+end;
+
+type
+  TComponentAccess = class(TComponent);
+
+{ How often the form is written with a hidden control, the page aside: that one is hidden by default. }
+function WrittenHidden(AForm: TForm): Integer;
+var
+  bin: TMemoryStream;
+  txt: TStringStream;
+  s: string;
+begin
+  bin := TMemoryStream.Create;
+  txt := TStringStream.Create('');
+  try
+    bin.WriteComponent(AForm);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    s := txt.DataString;
+    Result := (Length(s) - Length(StringReplace(s, 'Visible = False', '', [rfReplaceAll])))
+      div Length('Visible = False');
+  finally
+    txt.Free;
+    bin.Free;
+  end;
+end;
+
+{ The page hid the groups that do not fit by their Visible in the designer, too, and there that is
+  written into the form: opened again they were gone. }
+procedure TRibbonTest.TheDesignerLeavesVisibleAlone;
+var
+  form: TForm;
+  page: TRibbonPageAccess;
+  a, b, c: TTyRibbonGroup;
+  i: Integer;
+  more: TControl;
+begin
+  form := TForm.CreateNew(nil);
+  try
+    TComponentAccess(form).SetDesigning(True, True);
+    page := MakeGroupPage(form, 600, a, b, c);
+    page.Width := 150;
+    page.Lay;
+    AssertEquals('none is written as hidden', 0, WrittenHidden(form));
+    more := nil;
+    for i := 0 to page.ControlCount - 1 do
+      if page.Controls[i] is TTyButton then more := page.Controls[i];
+    AssertTrue('the button says that some do not fit', (more <> nil) and more.Visible);
+    AssertEquals('it is after the first', a.Left + GroupW + GroupGap, more.Left);
+    AssertEquals('the others go on after it', more.Left + more.Width, b.Left);
+    AssertEquals('one after the other', b.Left + GroupW + GroupGap, c.Left);
+    page.Width := 600;
+    page.Lay;
+    AssertEquals('wide enough: one after the other', a.Left + GroupW + GroupGap, b.Left);
+    AssertFalse('and no button', more.IsControlVisible);
+    b.Visible := False;   // in the Object Inspector
+    page.Width := 150;
+    page.Lay;
+    page.Width := 600;
+    page.Lay;
+    AssertEquals('one hidden there is, and stays so', 1, WrittenHidden(form));
+    AssertFalse('that one', b.Visible);
+  finally
+    form.Free;
+  end;
+end;
+
+{ LCL gives all groups past the end of the page the same Left at the first layout. Which of them
+  comes first was the order they were created in, and the designer would write that into the form. }
+procedure TRibbonTest.GroupsPastTheEndKeepTheirOrder;
+var
+  form: TForm;
+  ribbon: TTyRibbon;
+  page: TTyRibbonPage;
+  g: array[0..4] of TTyRibbonGroup;
+  i, designing: Integer;
+begin
+  for designing := 0 to 1 do
+  begin
+    form := TForm.CreateNew(nil);
+    try
+      if designing = 1 then TComponentAccess(form).SetDesigning(True, True);
+      form.SetBounds(20000, 100, 200, 200);
+      form.DisableAutoSizing;
+      try
+        ribbon := TTyRibbon.Create(form);
+        ribbon.Align := alTop;
+        ribbon.Parent := form;
+        page := ribbon.AddPage('Home');
+        for i := 4 downto 0 do
+        begin
+          g[i] := TTyRibbonGroup.Create(form);
+          g[i].SetBounds(i * 90, 0, 90, 90);
+          g[i].Parent := page;
+        end;
+      finally
+        form.EnableAutoSizing;
+      end;
+      form.Visible := True;
+      form.Width := 900;
+      Application.ProcessMessages;
+      for i := 1 to 4 do
+        AssertTrue(Format('designing %d: group %d is after the one before it', [designing, i]),
+          g[i].Left > g[i - 1].Left);
+    finally
+      form.Free;
+    end;
   end;
 end;
 

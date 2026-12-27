@@ -1568,7 +1568,10 @@ begin
   begin
     tmp := FVisualGroups[i];
     j := i - 1;
-    while (j >= 0) and (FVisualGroups[j].Left > tmp.Left) do
+    { Those past the end of a narrow page all have the same Left. The one they asked for tells then,
+      as it does for LCL. }
+    while (j >= 0) and ((FVisualGroups[j].Left > tmp.Left) or ((FVisualGroups[j].Left = tmp.Left)
+      and (FVisualGroups[j].BaseBounds.Left > tmp.BaseBounds.Left))) do
     begin FVisualGroups[j + 1] := FVisualGroups[j]; Dec(j); end;
     FVisualGroups[j + 1] := tmp;
   end;
@@ -1587,11 +1590,13 @@ begin
   FMoreBtn.Hint := rsRibbonMoreGroups;   { #68: was a Chinese literal no catalogue could reach }
   FMoreBtn.ShowHint := True;
   FMoreBtn.OnClick := @MoreClick;
+  { As the one of TTyToolBarEx: or the designer shows it although nothing is behind it any more. }
+  FMoreBtn.ControlStyle := FMoreBtn.ControlStyle + [csNoDesignVisible];
 end;
 
 procedure TTyCustomRibbonPage.LayoutOverflow;
 var
-  i, n, x, moreW, visCount, bandH, total, gap: Integer;
+  i, n, x, moreX, moreW, visCount, bandH, total, gap: Integer;
   widths: array of Integer;
   shown: array of TTyCustomRibbonGroup;   // the groups the application has not hidden, in visual order
   g: TTyCustomRibbonGroup;
@@ -1641,8 +1646,17 @@ begin
       EnsureMoreButton;
     end;
     x := 0;
+    moreX := 0;
     for i := 0 to n - 1 do
-      if i < visCount then
+    begin
+      if i = visCount then
+      begin
+        moreX := x;
+        Inc(x, moreW);
+      end;
+      { #777: Visible is written into the form. In the designer the groups that do not fit go on
+        after the button, and are cut off at the end of the page. }
+      if (i < visCount) or (csDesigning in ComponentState) then
       begin
         shown[i].SetBounds(x, 0, widths[i] - gap, bandH);   // real width (footprint - gap)
         PageShowGroup(shown[i], True, False);
@@ -1650,6 +1664,7 @@ begin
       end
       else
         PageShowGroup(shown[i], False, True);
+    end;
     { Where the fly-out starts taking groups (MoreClick). }
     FOverflowFrom := Length(FVisualGroups);
     for i := 0 to High(FVisualGroups) do
@@ -1660,7 +1675,7 @@ begin
       end;
     if visCount < n then
     begin
-      FMoreBtn.SetBounds(x, 0, moreW, bandH);
+      FMoreBtn.SetBounds(moreX, 0, moreW, bandH);
       FMoreBtn.Visible := True;
       FMoreBtn.BringToFront;
     end;

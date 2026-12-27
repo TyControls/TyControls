@@ -513,7 +513,11 @@ begin
     for i := 0 to n - 1 do
     begin
       kids[i].Align := alNone;
-      if i < visCount then
+      { #777: Visible is written into the form. In the designer the tools that do not fit go on past
+        the end of the bar, where they are cut off, and the chevron says so. None of them starts
+        before the end: the chevron has no window there, and one that has would cover it. }
+      if i = visCount then x := ClientWidth;
+      if (i < visCount) or (csDesigning in ComponentState) then
       begin
         // The FLOORED width the fit was decided over, not kids[i].Width — same rule as the
         // base bar's SetBounds, and the two are equal until ButtonWidth is set.

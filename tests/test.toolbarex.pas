@@ -80,6 +80,8 @@ type
     procedure TestChevronStaysOffTheBottomBorder;
     procedure TestRowIsUniformWhenAChildDemandsMoreHeight;
     procedure TestFittingRowIsUnmoved;
+    { #777 }
+    procedure TestTheDesignerLeavesVisibleAlone;
   end;
 
   { #668, #667: the overflow flyout opened and closed, on a window that lays itself out. }
@@ -902,6 +904,131 @@ begin
   TB.ForceLayout;
   AssertTrue('one px short of the row: it overflows', TB.OverflowVisible);
   AssertTrue('and a tool went into the overflow', TB.OverflowCount >= 1);
+end;
+
+{ ---- #777 ---- }
+
+type
+  TComponentAccess = class(TComponent);
+
+{ What the form is written as, and which of the tools T1 to T4 it says are hidden. }
+function WrittenHidden(AForm: TForm; out AText: string): string;
+var
+  bin: TMemoryStream;
+  txt: TStringStream;
+  lines: TStringList;
+  i: Integer;
+  name: string;
+begin
+  bin := TMemoryStream.Create;
+  txt := TStringStream.Create('');
+  lines := TStringList.Create;
+  try
+    bin.WriteComponent(AForm);
+    bin.Position := 0;
+    ObjectBinaryToText(bin, txt);
+    AText := txt.DataString;
+    lines.Text := AText;
+    Result := '';
+    name := '';
+    for i := 0 to lines.Count - 1 do
+      if Pos('object ', Trim(lines[i])) = 1 then name := Copy(Trim(lines[i]), 8, 2)
+      else if Trim(lines[i]) = 'Visible = False' then Result := Result + name + ' ';
+  finally
+    lines.Free;
+    txt.Free;
+    bin.Free;
+  end;
+end;
+
+{ A form with a bar of four tools of 60 px. }
+function MakeToolForm(AForm: TForm; AWidth: Integer): TTyToolBarExAccess;
+var
+  i: Integer;
+begin
+  Result := TTyToolBarExAccess.Create(AForm);
+  Result.Name := 'Bar';
+  Result.Parent := AForm;
+  Result.Font.PixelsPerInch := 96;
+  Result.Align := alNone;
+  Result.Indent := 0;
+  Result.ButtonSpacing := 0;
+  Result.Width := AWidth;
+  for i := 1 to 4 do
+    with TTyButton.Create(AForm) do
+    begin
+      Name := 'T' + IntToStr(i);
+      Width := 60;
+      Parent := Result;
+    end;
+  Result.ForceLayout;
+end;
+
+{ The bar hid the tools that do not fit by their Visible in the designer, too, and there that is
+  written into the form: opened again they were gone. }
+procedure TToolBarExControlTest.TestTheDesignerLeavesVisibleAlone;
+var
+  bar: TTyToolBarExAccess;
+  first, txt: string;
+  opened: TForm;
+  bin: TMemoryStream;
+
+  function Tool(AIndex: Integer): TControl;
+  begin
+    Result := FForm.FindComponent('T' + IntToStr(AIndex)) as TControl;
+  end;
+
+  procedure Resize_(AWidth: Integer);
+  begin
+    bar.Width := AWidth;
+    bar.ForceLayout;
+  end;
+
+begin
+  TComponentAccess(FForm).SetDesigning(True, True);
+  bar := MakeToolForm(FForm, 200);
+  AssertEquals('none is written as hidden', '', WrittenHidden(FForm, first));
+  AssertTrue('the chevron says that some do not fit', bar.OverflowVisible);
+  AssertEquals('those start at the end of the bar, not under the chevron', 200, Tool(3).Left);
+  AssertEquals('one after the other', 260, Tool(4).Left);
+  AssertEquals('on the same row', Tool(1).Top, Tool(4).Top);
+  Resize_(500);
+  AssertFalse('wide enough: no chevron', bar.OverflowVisible);
+  AssertEquals('and they are on the bar', 120, Tool(3).Left);
+  AssertEquals('both of them', 180, Tool(4).Left);
+  Resize_(70);
+  Resize_(200);
+  WrittenHidden(FForm, txt);
+  AssertEquals('there and back it is written as it was', first, txt);
+  bar.Wrapable := True;
+  bar.ForceLayout;
+  AssertEquals('wrapping', '', WrittenHidden(FForm, txt));
+  bar.Wrapable := False;
+  bar.ForceLayout;
+
+  Tool(3).Visible := False;   // in the Object Inspector
+  Resize_(500);
+  Resize_(200);
+  AssertEquals('one hidden there is, and stays so', 'T3 ', WrittenHidden(FForm, txt));
+  AssertEquals('it takes no place', 120, Tool(4).Left);
+
+  RegisterClasses([TTyToolBarExAccess, TTyButton]);
+  opened := TForm.CreateNew(nil);
+  bin := TMemoryStream.Create;
+  try
+    bin.WriteComponent(FForm);
+    bin.Position := 0;
+    bin.ReadComponent(opened);
+    bar := opened.FindComponent('Bar') as TTyToolBarExAccess;
+    bar.Width := 150;
+    bar.ForceLayout;
+    AssertTrue('the program shows the chevron', bar.OverflowVisible);
+    AssertEquals('with those that do not fit', 1, bar.OverflowCount);
+    AssertFalse('as hidden there as ever', (opened.FindComponent('T4') as TControl).Visible);
+  finally
+    bin.Free;
+    opened.Free;
+  end;
 end;
 
 { ---- TToolBarExFlyoutTest ---- }
