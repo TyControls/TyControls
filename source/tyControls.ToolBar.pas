@@ -450,7 +450,7 @@ type
       off; and a width the floor had pushed up never came back when the floor fell. }
     function EffectiveToolWidth(ACtl: TControl): Integer;
     { The height of a row this pass, in device px: ButtonHeight, raised to the tallest floor
-      among AKids. }
+      among AKids, and to one that keeps a height of its own (#759). }
     function RowHeightPx(const AKids: array of TControl): Integer;
     { Gives each button among AKids the height the row is about to have, and has one whose
       height really changed measure itself again -- BEFORE the widths of the pass are read
@@ -460,6 +460,7 @@ type
       buttons with the wide floor of the tall row. Protected for TTyToolBarEx, like the
       width. }
     procedure SettleRowHeight(const AKids: array of TControl; ARowHeight: Integer);
+    function GrowsToItsRows: Boolean; override;
     function GetStyleTypeKey: string; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
@@ -1909,7 +1910,12 @@ var
 begin
   Result := MulDiv(GetButtonHeight, LayoutPPI, 96);
   for i := 0 to High(AKids) do
-    if AKids[i].Constraints.MinHeight > Result then Result := AKids[i].Constraints.MinHeight;
+    if TyLeastRowHeight(AKids[i]) > Result then Result := TyLeastRowHeight(AKids[i]);
+end;
+
+function TTyToolBar.GrowsToItsRows: Boolean;
+begin
+  Result := Align in [alTop, alBottom];
 end;
 
 type
@@ -2060,9 +2066,7 @@ begin
     ppi := LayoutPPI;
     indentPx := MulDiv(FIndent, ppi, 96);
     spacingPx := MulDiv(FButtonSpacing, ppi, 96);
-    bh := MulDiv(GetButtonHeight, ppi, 96);
-    for i := 0 to n - 1 do
-      if kids[i].Constraints.MinHeight > bh then bh := kids[i].Constraints.MinHeight;
+    bh := RowHeightPx(kids);
     padY := MulDiv(ContentPadY, ppi, 96);
     { LCL's TRAILING Wrap -> the solver's LEADING break, through the one function that shift
       lives in. With no tool button carrying Wrap the result is all-False, which the solver

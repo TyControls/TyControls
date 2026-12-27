@@ -2,7 +2,7 @@ unit test.toolbarex;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType,
+  Classes, SysUtils, Types, Controls, Graphics, Forms, StdCtrls, LCLType,
   fpcunit, testregistry,
   tyControls.ToolBar, tyControls.ToolBarEx, tyControls.Button, tyControls.Panel,
   tyControls.GlyphButtons, tyControls.PopupSurface, test.monitorscale;
@@ -105,6 +105,7 @@ type
     procedure TestAToolFreedInTheFlyoutLeavesTheOthersTheirClicks;
     procedure TestAToolNobodyOwnsFreedInTheFlyout;
     procedure TestToolsAsWideAsTheirCaptionsScaledWhileTheFlyoutIsUp;
+    procedure TestATallLabelInTheFlyoutDoesNotCoverTheToolBelow;
   end;
 
 implementation
@@ -1196,6 +1197,43 @@ begin
   ScaleFormToMonitor(FForm);
   Close;
   AssertEquals('as wide as one that stayed', FTools[0].Width, FTools[7].Width);
+end;
+
+{ #759: a control with AutoSize keeps its height in the flyout as on the bar. LCL's label, which
+  unlike the library's has no Constraints.MinHeight to say how high it is. }
+procedure TToolBarExFlyoutTest.TestATallLabelInTheFlyoutDoesNotCoverTheToolBelow;
+var
+  l: TLabel;
+  i, after: Integer;
+begin
+  MakeBar(66);
+  l := TLabel.Create(FForm);
+  l.Font.Height := -40;
+  l.Caption := 'Tall';
+  { It has its size from the bar, where there is room for it at first. }
+  FForm.Width := 1000;
+  FBar.Width := 900;
+  l.AutoSize := True;
+  l.Parent := FBar;
+  FBar.SetControlIndex(l, 5);
+  Application.ProcessMessages;
+  AssertTrue('setup: it is on the bar', l.Visible);
+  FBar.Width := 300;
+  Application.ProcessMessages;
+  AssertFalse('setup: it is in the overflow', l.Visible);
+  Open;
+  Application.ProcessMessages;
+  AssertSame('setup: and now in the flyout', TWinControl(Flyout), l.Parent);
+  AssertTrue(Format('setup: higher than the tools (%d)', [l.Height]), l.Height > FBar.ButtonHeight);
+  after := 0;
+  for i := 0 to High(FTools) do
+    if (FTools[i].Parent = Flyout) and (FTools[i].Top > l.Top) then
+    begin
+      Inc(after);
+      AssertTrue(Format('tool %d starts at %d, the label ends at %d',
+        [i, FTools[i].Top, l.Top + l.Height]), FTools[i].Top >= l.Top + l.Height);
+    end;
+  AssertTrue('setup: there are tools below it', after > 0);
 end;
 
 initialization

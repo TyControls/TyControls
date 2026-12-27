@@ -13,7 +13,9 @@ unit tyControls.ControlBar;
   (TTyCoolBar is the one that does implement band dragging.)
 
   It subclasses TTyPanel (GetStyleTypeKey='TyPanel') — reusing the panel's themed frame —
-  and adds the band packing. The PACKING is a pure unit-level function (TyControlBarPack)
+  and adds the band packing. A child that sets its own height -- one with AutoSize, a tool bar with
+  Align alTop or alBottom -- keeps it, and the rows are as high as the tallest of those (#759).
+  The PACKING is a pure unit-level function (TyControlBarPack)
   the tests exercise directly with no window handle; the control is a thin shell that runs
   the solver in AlignControls and SetBounds()s each child. Live drag-to-reband is a
   real-machine follow-up (the drag interaction), but a per-child band assignment (which
@@ -48,6 +50,9 @@ type
       takes no preferred-band parameter, so setting it does not steer the packer. }
     FAssignCtl: array of TControl;
     FAssignBand: array of Integer;
+    { #759: the room the band has in its row, for one that is lower than that; empty for one that
+      is as the packer placed it. See BandSlot. }
+    FAssignSlot: array of TRect;
     function GetBandHeight: Integer;
     procedure SetBandHeight(AValue: Integer);
     procedure SetGripperWidth(AValue: Integer);
@@ -77,6 +82,17 @@ type
       AAvail, ABandHeight, AGripperW, ASpacing: Integer): TTyRectArray; virtual;
     procedure PaintGrippers(APainter: TTyPainter; const AStyle: TTyStyleSet;
       ABandCount, ABandHeight, AGripperW, ASpacing: Integer); virtual;
+    { The height of every row, in device px: BandHeight, raised to the tallest band that has a
+      height of its own (#759) -- a control with AutoSize, a tool bar that grows to its rows. The
+      bar cannot give such a band BandHeight: LCL or the tool bar sets its height back in the
+      same layout, and the two end in "ChangeBounds loop detected". }
+    function RowHeightPx: Integer; virtual;
+    { #759: AControl's bounds along the row, and its row's across it: what the gripper is as high
+      as and the rows are read off. A band that fills its row, or sits at the row's top at a height
+      of its own, answers its bounds. }
+    function BandSlot(AControl: TControl): TRect;
+    { A bar on a bar, with Align alTop or alBottom: it sets its own height, as a tool bar does. }
+    function GrowsToItsRows: Boolean; override;
     procedure Paint; override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
     { The bands are placed with SetBounds, and LCL's own CM_BIDIMODECHANGED handling only
@@ -93,10 +109,11 @@ type
     function BandIndexOf(AControl: TControl): Integer;
   published
     { The uniform pixel height of each band (row). Every child is forced to this height when
-      packed. Changing it re-lays the bands. RowSize is a VCL-familiar alias. Left unset it
-      follows the theme's --header-control-height token, so bands pack denser at classic
-      density (26) and roomier at modern automatically; set it explicitly and that value wins
-      and is streamed (stored FBandHeightExplicit). }
+      packed, save one that sets its own height, which the rows grow to (#759). Changing it
+      re-lays the bands. RowSize is a VCL-familiar alias. Left unset it follows the theme's
+      --header-control-height token, so bands pack denser at classic density (26) and roomier
+      at modern automatically; set it explicitly and that value wins and is streamed (stored
+      FBandHeightExplicit). }
     property BandHeight: Integer read GetBandHeight write SetBandHeight stored FBandHeightExplicit;
     property RowSize: Integer read GetBandHeight write SetBandHeight stored FBandHeightExplicit;
     { The left gripper rail width reserved on each band; children start past it. }
@@ -332,6 +349,43 @@ begin
     if FAssignBand[I] + 1 > Result then Result := FAssignBand[I] + 1;
 end;
 
+function TTyControlBar.GrowsToItsRows: Boolean;
+begin
+  Result := (Align in [alTop, alBottom]) and (BandCount > 0);
+end;
+
+{ AControl has AutoSize and sizes its height by it. }
+function SizesItsHeight(AControl: TControl): Boolean;
+var
+  ownWidth: Boolean;
+begin
+  TyKeepsSize(AControl, ownWidth, Result);
+end;
+
+function TTyControlBar.RowHeightPx: Integer;
+var
+  I: Integer;
+begin
+  Result := MulDiv(GetBandHeight, Font.PixelsPerInch, 96);
+  for I := 0 to ControlCount - 1 do
+    if Controls[I].Visible and (Controls[I].Height > Result)
+       and (TyGrowsToItsRows(Controls[I]) or SizesItsHeight(Controls[I])) then
+      Result := Controls[I].Height;
+end;
+
+function TTyControlBar.BandSlot(AControl: TControl): TRect;
+var
+  I: Integer;
+begin
+  Result := AControl.BoundsRect;
+  for I := 0 to High(FAssignCtl) do
+    if (FAssignCtl[I] = AControl) and (FAssignSlot[I].Bottom > FAssignSlot[I].Top) then
+    begin
+      Result.Top := FAssignSlot[I].Top;
+      Result.Bottom := FAssignSlot[I].Bottom;
+    end;
+end;
+
 procedure TTyControlBar.AlignControls(AControl: TControl; var ARect: TRect);
 var
   I, N, bands: Integer;
@@ -342,7 +396,7 @@ var
   ppi: Integer;
   ctl: TControl;
   newH: Integer;
-  content: TRect;
+  content, slot: TRect;
 begin
   // Re-entrancy guard: the trailing Height assignment triggers another AlignControls.
   if FInLayout then Exit;
@@ -350,7 +404,7 @@ begin
   try
     ppi := Font.PixelsPerInch;
     // Scale the logical band metrics to device px (headless PPI=96 -> identity).
-    bandH := MulDiv(GetBandHeight, ppi, 96);
+    bandH := RowHeightPx;
     gripW := MulDiv(FGripperWidth, ppi, 96);
     spacing := MulDiv(FBandSpacing, ppi, 96);
 
@@ -382,6 +436,7 @@ begin
     // survives relayouts and is dropped on free.
     SetLength(FAssignCtl, N);
     SetLength(FAssignBand, N);
+    SetLength(FAssignSlot, N);
     for I := 0 to N - 1 do
     begin
       FAssignCtl[I] := list[I];
@@ -394,8 +449,16 @@ begin
       { The packed rect's own height, not bandH: the two are the same across a row, but a
         packer that runs bands DOWN a column (TTyCoolBar.Vertical) hands back each band's
         length there, and bandH made every one of them a band-height long. }
-      list[I].SetBounds(rects[I].Left + content.Left, rects[I].Top + content.Top,
-                        rects[I].Right - rects[I].Left, rects[I].Bottom - rects[I].Top);
+      slot := rects[I];
+      OffsetRect(slot, content.Left, content.Top);
+      { #759: a band with a height of its own keeps it -- a tool bar at the top of its row, a
+        control with AutoSize in the middle. }
+      if TyGrowsToItsRows(list[I]) then slot.Bottom := slot.Top + list[I].Height;
+      list[I].BoundsRect := TyBoundsInSlot(list[I], slot, IsRightToLeft);
+      if SizesItsHeight(list[I]) and (list[I].Height < slot.Bottom - slot.Top) then
+        FAssignSlot[I] := slot
+      else
+        FAssignSlot[I] := Rect(0, 0, 0, 0);
     end;
     bands := BandCount;
 
@@ -448,9 +511,11 @@ begin
         begin
           FAssignCtl[J] := FAssignCtl[J + 1];
           FAssignBand[J] := FAssignBand[J + 1];
+          FAssignSlot[J] := FAssignSlot[J + 1];
         end;
         SetLength(FAssignCtl, Length(FAssignCtl) - 1);
         SetLength(FAssignBand, Length(FAssignBand) - 1);
+        SetLength(FAssignSlot, Length(FAssignSlot) - 1);
       end
       else
         Inc(I);
@@ -499,7 +564,7 @@ begin
   inherited Paint;
   // Then overlay a gripper rail per occupied band.
   ppi := Font.PixelsPerInch;
-  bandH := MulDiv(GetBandHeight, ppi, 96);
+  bandH := RowHeightPx;
   gripW := MulDiv(FGripperWidth, ppi, 96);
   spacing := MulDiv(FBandSpacing, ppi, 96);
   if (gripW <= 0) or (bandH <= 0) then Exit;

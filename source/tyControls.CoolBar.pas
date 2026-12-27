@@ -270,6 +270,8 @@ type
     function ReorderFromPointer(AX, AY: Integer): Boolean;
     { The distance from one row to the next, in device px -- the pitch the packer advances by. }
     function RowStepPx: Integer;
+    { Vertically a row is a column, and BandHeight its width: a band's height is its length. }
+    function RowHeightPx: Integer; override;
     { Which row (COLUMN, when vertical) a laid-out band sits on, and which one a pointer is
       over. ONE division rule behind both, because the rejoin compares three counts -- the
       dragged band's row, the pointer's row, and the row each candidate band belongs to -- and
@@ -1285,7 +1287,7 @@ begin
   { EVERY band has its own gripper, immediately to its left -- the packer reserves it there.
     The old rule returned an empty rect for anything that was not the row's first child, which
     is a ControlBar's one-grip-per-row model: band 2 had no handle to grab and none drawn. }
-  Result := ACtl.BoundsRect;
+  Result := BandSlot(ACtl);   // #759: as high as the row, where the child is lower
   { The packer reserves the band's whole LEAD before its child -- the gripper, then the caption
     when ShowText is on (TyCoolBarPack) -- so the gripper starts a whole lead before the child,
     not against it. Placed against the child it sat on the end of the caption's strip and left
@@ -1633,7 +1635,7 @@ var
   i, n: Integer;
   ctl: TControl;
 begin
-  { Read straight off the children's BoundsRect -- what the packer last wrote and what
+  { Read straight off the children's bounds (BandSlot) -- what the packer last wrote and what
     BandRectFor derives every gripper from. Recomputing a packing here instead would open the
     door to the seam lookup and the paint disagreeing about which bands share a row. }
   SetLength(ACtls, ControlCount);
@@ -1644,7 +1646,7 @@ begin
     ctl := Controls[i];
     if (ctl = nil) or (not ctl.Visible) then Continue;   // an invisible band is not on any row
     ACtls[n] := ctl;
-    ARects[n] := ctl.BoundsRect;
+    ARects[n] := BandSlot(ctl);
     Inc(n);
   end;
   SetLength(ACtls, n);
@@ -1669,11 +1671,14 @@ begin
 end;
 
 function TTyCoolBar.RowStepPx: Integer;
-var
-  ppi: Integer;
 begin
-  ppi := Font.PixelsPerInch;
-  Result := MulDiv(BandHeight, ppi, 96) + MulDiv(BandSpacing, ppi, 96);
+  Result := RowHeightPx + MulDiv(BandSpacing, Font.PixelsPerInch, 96);
+end;
+
+function TTyCoolBar.RowHeightPx: Integer;
+begin
+  if FVertical then Result := MulDiv(BandHeight, Font.PixelsPerInch, 96)
+  else Result := inherited RowHeightPx;
 end;
 
 function TTyCoolBar.RowOrdinalOfBand(const ARect: TRect): Integer;

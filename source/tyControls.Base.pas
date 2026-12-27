@@ -550,6 +550,9 @@ type
     FFitsToStyle: Boolean;
     FDpiAdjusting: Boolean;
     procedure RefitToStyle;
+    { #759: this control sets its own Height to the rows it lays out, as a tool bar does with
+      Align alTop or alBottom. A container that gives it another one starts a loop. }
+    function GrowsToItsRows: Boolean; virtual;
     { Whether this control keeps its LCL Color themed for the controls on it
       (KeepColorThemed): by default, a control that accepts child controls. One that gives
       itself a Color for its own reasons answers False. }
@@ -863,6 +866,22 @@ function TyIsShortcutShift(AShift: TShiftState): Boolean;
   the user meant, and took the key from the visible control with the same one. The form's own
   visibility is not asked, so the answer is the same before the form shows. }
 function TyShownInForm(AControl: TControl): Boolean;
+{ #759. Whether AControl sizes itself on an axis: it has AutoSize, asks for a size there (a push
+  button asks for no height) and its Align and Anchors leave the axis free. Another size a
+  container gives it there LCL takes back in the same layout, the container gives it again, and
+  the two end in "ChangeBounds loop detected". So a container that lays its children out leaves
+  such an axis alone and makes room for the size the control has. Anchored on both sides, the
+  control takes the container's size, as it does on any parent. }
+procedure TyKeepsSize(AControl: TControl; out AWidth, AHeight: Boolean);
+{ #759. The bounds AControl gets in ASlot, the room a container has for it: all of it, save the size
+  it keeps (TyKeepsSize). With a width of its own it is at the start, the right with ARightToLeft;
+  with a height of its own in the middle, or at the top where the room is too low. }
+function TyBoundsInSlot(AControl: TControl; const ASlot: TRect; ARightToLeft: Boolean): TRect;
+{ #759. The least height a row has for AControl: the one it keeps (TyKeepsSize, TyGrowsToItsRows),
+  for any other its Constraints.MinHeight, below which SetBounds does not go. }
+function TyLeastRowHeight(AControl: TControl): Integer;
+{ #759. AControl sets its own Height to its rows (TTyCustomControl.GrowsToItsRows): a tool bar. }
+function TyGrowsToItsRows(AControl: TControl): Boolean;
 { AStates, or [tysDisabled] when AControl -- or one of its parents -- is disabled (#118): for a
   part a control resolves with states of its own, which would otherwise never look disabled. }
 function TyStatesUnlessDisabled(AControl: TControl; const AStates: TTyStateSet): TTyStateSet;
@@ -3246,6 +3265,11 @@ begin
   if ControlCount > 0 then ReAlign;
 end;
 
+function TTyCustomControl.GrowsToItsRows: Boolean;
+begin
+  Result := False;
+end;
+
 function TTyCustomControl.ThemesChildBackdrop: Boolean;
 begin
   Result := csAcceptsControls in ControlStyle;
@@ -3788,6 +3812,56 @@ begin
     ALoan.Lent := False;
     AControl.Cursor := ALoan.Saved;
   end;
+end;
+
+type
+  { reach WidthIsAnchored / HeightIsAnchored (protected): LCL's own question before it sizes a control }
+  TAnchoredAccess = class(TControl);
+
+procedure TyKeepsSize(AControl: TControl; out AWidth, AHeight: Boolean);
+var
+  w, h, least: Integer;
+begin
+  AWidth := False;
+  AHeight := False;
+  if not AControl.AutoSize then Exit;
+  w := 0;
+  h := 0;
+  AControl.GetPreferredSize(w, h, True, True);   // raw: 0 is "no size asked for"
+  if csAutoSize0x0 in AControl.ControlStyle then least := 0 else least := 1;
+  AWidth := (w >= least) and not TAnchoredAccess(AControl).WidthIsAnchored;
+  AHeight := (h >= least) and not TAnchoredAccess(AControl).HeightIsAnchored;
+end;
+
+function TyBoundsInSlot(AControl: TControl; const ASlot: TRect; ARightToLeft: Boolean): TRect;
+var
+  ownWidth, ownHeight: Boolean;
+begin
+  Result := ASlot;
+  TyKeepsSize(AControl, ownWidth, ownHeight);
+  if ownWidth then
+    if ARightToLeft then Result.Left := Result.Right - AControl.Width
+    else Result.Right := Result.Left + AControl.Width;
+  if ownHeight then
+  begin
+    if ASlot.Bottom - ASlot.Top > AControl.Height then
+      Inc(Result.Top, (ASlot.Bottom - ASlot.Top - AControl.Height) div 2);
+    Result.Bottom := Result.Top + AControl.Height;
+  end;
+end;
+
+function TyLeastRowHeight(AControl: TControl): Integer;
+var
+  ownWidth, ownHeight: Boolean;
+begin
+  TyKeepsSize(AControl, ownWidth, ownHeight);
+  if ownHeight or TyGrowsToItsRows(AControl) then Result := AControl.Height
+  else Result := AControl.Constraints.MinHeight;
+end;
+
+function TyGrowsToItsRows(AControl: TControl): Boolean;
+begin
+  Result := (AControl is TTyCustomControl) and TTyCustomControl(AControl).GrowsToItsRows;
 end;
 
 function TyShownInForm(AControl: TControl): Boolean;

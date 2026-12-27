@@ -1,0 +1,647 @@
+unit test.autosize.inbars;
+{ #759: controls that size themselves in the containers that lay their children out: the tool bars,
+  the tool group, the control bar and the cool bar. The container gave such a control the height
+  of its row, LCL took it back in the same layout, the container gave it again, and the form
+  ended in "ChangeBounds loop detected" instead of showing. A tool bar on a control bar or a cool
+  bar did the same: it sets its own height, by its rows.
+
+  LCL sizes a control only on a form that shows, so these forms do, off the screen. }
+{$mode objfpc}{$H+}
+interface
+
+uses
+  Classes, SysUtils, Types, Controls, Graphics, Forms, ExtCtrls, StdCtrls, LCLType, fpcunit, testregistry,
+  tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.Panel, tyControls.Button, tyControls.TyLabel,
+  tyControls.Edit, tyControls.ToolBar, tyControls.ToolBarEx, tyControls.ToolGroupPanel,
+  tyControls.ControlBar, tyControls.CoolBar;
+
+type
+  { A control with AutoSize that asks for the size it is told to ask for: 60 x 17 at first. }
+  TAskingControl = class(TGraphicControl)
+  private
+    FWant: TSize;
+  protected
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Ask(AWidth, AHeight: Integer);
+  end;
+
+  TAutoSizeChildTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FHost: TWinControl;
+    FChild: TAskingControl;
+    procedure Host(AClass: TWinControlClass; AAlign: TAlign = alTop);
+    function Beside: TTyButton;
+    procedure Check(const AWhat: string; AWidth, AHeight: Integer);
+    procedure CheckMiddle(const AWhat: string; AOther: TControl);
+    procedure Rescale(AFrom, ATo: Integer);
+    { a tool bar as it is dropped, with two buttons, on a bar }
+    procedure CheckAToolBarOn(AClass: TWinControlClass; ABarClass: TWinControlClass);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheAxesAControlSizesItselfOn;
+    procedure TestTheBoundsInASlot;
+    procedure TestToolBarEx;
+    procedure TestToolBar;
+    procedure TestToolGroupPanel;
+    procedure TestControlBar;
+    procedure TestCoolBar;
+    procedure TestVerticalCoolBar;
+    procedure TestTheGripOfALowerBandIsAsHighAsTheRow;
+    procedure TestTheRowsOfACoolBarAreCountedByTheirHeight;
+    procedure TestTheGrippersOfAControlBarAreAsHighAsTheRow;
+    procedure TestAToolBarOnAControlBar;
+    procedure TestAToolBarOnACoolBar;
+    procedure TestAToolBarOnAToolBar;
+    procedure TestAToolBarExOnAControlBar;
+    procedure TestAToolBarExOnACoolBar;
+    procedure TestAnEmptyToolBarOnAControlBar;
+    procedure TestAnEmptyToolBarExKeepsBandHeight;
+    procedure TestAToolBarOnAVerticalCoolBar;
+    procedure TestAControlBarOnAControlBar;
+    procedure TestAnAlignedPanelStillGetsBandHeight;
+    procedure TestRealControlsOnAToolBar;
+    procedure TestRealControlsOnAToolBarEx;
+    procedure TestRealControlsInAToolGroup;
+    procedure TestRealControlsOnAControlBar;
+    procedure TestRealControlsOnACoolBar;
+  private
+    procedure CheckRealControlsIn(AHost: TWinControlClass);
+  end;
+
+implementation
+
+type
+  TCoolAccess = class(TTyCoolBar);
+
+  { what the bar draws its grippers with }
+  TGripProbe = class(TTyControlBar)
+  public
+    Bands, RowHeight: Integer;
+  protected
+    procedure PaintGrippers(APainter: TTyPainter; const AStyle: TTyStyleSet;
+      ABandCount, ABandHeight, AGripperW, ASpacing: Integer); override;
+  end;
+
+  TCaptionAccess = class(TControl);
+
+constructor TAskingControl.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FWant.cx := 60;
+  FWant.cy := 17;
+  AutoSize := True;
+end;
+
+procedure TAskingControl.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  PreferredWidth := FWant.cx;
+  PreferredHeight := FWant.cy;
+end;
+
+procedure TAskingControl.Ask(AWidth, AHeight: Integer);
+begin
+  FWant.cx := AWidth;
+  FWant.cy := AHeight;
+  InvalidatePreferredSize;
+  AdjustSize;
+  Application.ProcessMessages;
+end;
+
+procedure TAutoSizeChildTest.SetUp;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.Position := poDesigned;
+  FForm.SetBounds(20000, 100, 600, 400);
+  FForm.Font.PixelsPerInch := 96;
+  FHost := nil;
+  FChild := nil;
+end;
+
+procedure TAutoSizeChildTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+procedure TAutoSizeChildTest.Host(AClass: TWinControlClass; AAlign: TAlign);
+begin
+  FHost := AClass.Create(FForm);
+  FHost.Parent := FForm;
+  FHost.SetBounds(0, 0, 300, 60);
+  FHost.Align := AAlign;
+  FChild := TAskingControl.Create(FForm);
+  FChild.Parent := FHost;
+end;
+
+function TAutoSizeChildTest.Beside: TTyButton;
+begin
+  Result := TTyButton.Create(FForm);
+  Result.Width := 80;
+  Result.Parent := FHost;
+end;
+
+procedure TAutoSizeChildTest.Check(const AWhat: string; AWidth, AHeight: Integer);
+begin
+  AssertEquals(AWhat + ': its size', Format('%d x %d', [AWidth, AHeight]),
+    Format('%d x %d', [FChild.Width, FChild.Height]));
+end;
+
+procedure TAutoSizeChildTest.CheckMiddle(const AWhat: string; AOther: TControl);
+begin
+  AssertTrue(AWhat + ': the row is as high as it', AOther.Height >= FChild.Height);
+  AssertTrue(Format('%s: in the middle of the row, %d..%d beside %d..%d', [AWhat, FChild.Top,
+    FChild.Top + FChild.Height, AOther.Top, AOther.Top + AOther.Height]),
+    Abs(2 * FChild.Top + FChild.Height - 2 * AOther.Top - AOther.Height) <= 1);
+end;
+
+procedure TAutoSizeChildTest.Rescale(AFrom, ATo: Integer);
+begin
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, AFrom, ATo, FForm.Width, MulDiv(FForm.Width, ATo, AFrom));
+  Application.ProcessMessages;
+end;
+
+procedure TAutoSizeChildTest.TestTheAxesAControlSizesItselfOn;
+var
+  p: TPanel;
+
+  function Axes(AControl: TControl): string;
+  var
+    w, h: Boolean;
+  begin
+    TyKeepsSize(AControl, w, h);
+    Result := '';
+    if w then Result := 'width ';
+    if h then Result := Result + 'height';
+    Result := Trim(Result);
+  end;
+
+begin
+  Host(TPanel);
+  AssertEquals('it asks for both', 'width height', Axes(FChild));
+  FChild.Ask(60, 0);
+  AssertEquals('it asks for no height, as a push button', 'width', Axes(FChild));
+  FChild.Ask(60, 17);
+  FChild.Anchors := [akLeft, akTop, akRight];
+  AssertEquals('anchored left and right', 'height', Axes(FChild));
+  FChild.Anchors := [akLeft, akTop, akBottom];
+  AssertEquals('anchored top and bottom', 'width', Axes(FChild));
+  FChild.Anchors := [akLeft, akTop];
+  FChild.Align := alTop;
+  AssertEquals('aligned to the top', 'height', Axes(FChild));
+  FChild.Align := alNone;
+  FChild.AutoSize := False;
+  AssertEquals('without AutoSize', '', Axes(FChild));
+  { LCL's panel goes down to nothing without children (csAutoSize0x0). }
+  p := TPanel.Create(FForm);
+  p.Parent := FHost;
+  p.AutoSize := True;
+  AssertEquals('a control that may be 0 x 0', 'width height', Axes(p));
+end;
+
+procedure TAutoSizeChildTest.TestTheBoundsInASlot;
+
+  function Got(ARightToLeft: Boolean): string;
+  begin
+    with TyBoundsInSlot(FChild, Rect(10, 20, 110, 61), ARightToLeft) do
+      Result := Format('%d,%d %dx%d', [Left, Top, Right - Left, Bottom - Top]);
+  end;
+
+begin
+  Host(TPanel);
+  FChild.SetBounds(0, 0, 60, 17);
+  AssertEquals('its size, at the start, in the middle', '10,32 60x17', Got(False));
+  AssertEquals('right to left', '50,32 60x17', Got(True));
+  FChild.Anchors := [akLeft, akTop, akRight];
+  AssertEquals('the width of the slot', '10,32 100x17', Got(False));
+  FChild.Anchors := [akLeft, akTop, akBottom];
+  AssertEquals('the height of the slot', '10,20 60x41', Got(False));
+  FChild.Anchors := [akLeft, akTop];
+  FChild.SetBounds(0, 0, 200, 90);
+  AssertEquals('larger than the slot: from its top', '10,20 200x90', Got(False));
+  AssertEquals('and from its right', '-90,20 200x90', Got(True));
+  FChild.AutoSize := False;
+  AssertEquals('without AutoSize the slot', '10,20 100x41', Got(False));
+end;
+
+procedure TAutoSizeChildTest.TestToolBarEx;
+var
+  b: TTyButton;
+begin
+  Host(TTyToolBarEx);
+  TTyToolBarEx(FHost).ButtonHeight := 30;
+  b := Beside;
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('shown', 60, 17);
+  CheckMiddle('shown', b);
+  AssertEquals('the button has the row''s height', 30, b.Height);
+  AssertTrue('the button after it', b.Left >= FChild.Left + 60);
+  FChild.Ask(90, 50);
+  Check('grown', 90, 50);
+  CheckMiddle('grown', b);
+  AssertEquals('the row grows with it', 50, b.Height);
+  AssertTrue('and so does the bar', FHost.Height >= 50);
+  FChild.Ask(20, 8);
+  Check('smaller again', 20, 8);
+  AssertEquals('and the row', 30, b.Height);
+  FForm.Width := 400;
+  FChild.Visible := False;
+  Application.ProcessMessages;
+  FChild.Visible := True;
+  Application.ProcessMessages;
+  Check('hidden and shown', 20, 8);
+end;
+
+procedure TAutoSizeChildTest.TestToolBar;
+var
+  b: TTyButton;
+begin
+  Host(TTyToolBar);
+  TTyToolBar(FHost).ButtonHeight := 30;
+  b := Beside;
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('shown', 60, 17);
+  CheckMiddle('shown', b);
+  { Higher than ButtonHeight the bar cut it to that, and AutoSize undid it. }
+  FChild.Ask(90, 50);
+  Check('grown', 90, 50);
+  AssertEquals('the row grows with it', 50, b.Height);
+  CheckMiddle('grown', b);
+end;
+
+procedure TAutoSizeChildTest.TestToolGroupPanel;
+var
+  b: TTyButton;
+begin
+  Host(TTyToolGroupPanel, alNone);
+  FHost.Height := 120;
+  b := Beside;
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('shown', 60, 17);
+  CheckMiddle('shown', b);
+  FChild.Ask(90, 50);
+  Check('grown', 90, 50);
+  AssertEquals('the row grows with it', 50, b.Height);
+end;
+
+procedure TAutoSizeChildTest.TestControlBar;
+var
+  b: TTyButton;
+begin
+  Host(TTyControlBar);
+  TTyControlBar(FHost).RowSize := 40;
+  b := Beside;
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('shown', 60, 17);
+  AssertEquals('the button fills the row', 40, b.Height);
+  CheckMiddle('shown', b);
+  FChild.Ask(90, 70);
+  Check('grown', 90, 70);
+  AssertEquals('the row grows with it', 70, b.Height);
+  { Wider than the bar: a band was cut to the row, and AutoSize undid it. }
+  FChild.Ask(900, 17);
+  Check('wider than the bar', 900, 17);
+end;
+
+procedure TAutoSizeChildTest.TestCoolBar;
+var
+  b: TTyButton;
+begin
+  Host(TTyCoolBar);
+  TTyCoolBar(FHost).RowSize := 40;
+  b := Beside;
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('shown', 60, 17);
+  AssertEquals('the button fills the row', 40, b.Height);
+  CheckMiddle('shown', b);
+  FChild.Ask(90, 70);
+  Check('grown', 90, 70);
+  AssertEquals('the row grows with it', 70, b.Height);
+  FChild.Ask(900, 17);
+  Check('wider than the bar', 900, 17);
+end;
+
+procedure TAutoSizeChildTest.TestVerticalCoolBar;
+begin
+  Host(TTyCoolBar, alLeft);
+  TTyCoolBar(FHost).Vertical := True;
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('shown', 60, 17);
+  FChild.Ask(20, 900);
+  Check('longer than the column', 20, 900);
+end;
+
+{ A label between two buttons is lower than its row and in the middle of it. Its gripper is as
+  high as the row all the same, and the bands still share the row: a gripper beside it moves the
+  seam. }
+procedure TAutoSizeChildTest.TestTheGripOfALowerBandIsAsHighAsTheRow;
+var
+  a, b: TTyButton;
+  bar: TCoolAccess;
+begin
+  Host(TTyCoolBar);
+  bar := TCoolAccess(FHost);
+  bar.RowSize := 40;
+  FChild.Parent := nil;
+  a := Beside;
+  FChild.Parent := FHost;
+  b := Beside;
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('shown', 60, 17);
+  AssertEquals('setup: one row', a.Top, b.Top);
+  CheckMiddle('shown', a);
+  AssertEquals('the grip starts with the row', a.Top, bar.BandRectFor(FChild).Top);
+  AssertEquals('and ends with it', a.Top + 40, bar.BandRectFor(FChild).Bottom);
+  AssertSame('the seam before it is that of the band before it', a, bar.SeamOwnerOf(FChild));
+  AssertSame('and the one after it is its own', FChild, bar.SeamOwnerOf(b));
+  { The bar forgets a freed band at once, and lays out later. }
+  bar.Notification(a, opRemove);
+  AssertEquals('with the first band gone the grip is as it was', b.Top, bar.BandRectFor(FChild).Top);
+  AssertEquals('down to its end', b.Top + 40, bar.BandRectFor(FChild).Bottom);
+end;
+
+{ Dragging a band goes by which row the pointer is on. }
+procedure TAutoSizeChildTest.TestTheRowsOfACoolBarAreCountedByTheirHeight;
+var
+  a, b: TTyButton;
+  bar: TCoolAccess;
+begin
+  Host(TTyCoolBar);
+  bar := TCoolAccess(FHost);
+  a := Beside;
+  b := Beside;
+  bar.SetBandBreak(b, True);
+  FChild.Ask(60, 90);
+  FForm.Show;
+  Application.ProcessMessages;
+  AssertEquals('setup: the row is as high as the control', 90, a.Height);
+  AssertTrue('setup: two rows', b.Top > a.Top);
+  AssertEquals('the band is on the second', 1, bar.RowOrdinalOfBand(b.BoundsRect));
+  AssertEquals('and so is a pointer at its end', 1, bar.RowOrdinalOfPoint(b.Left, b.Top + b.Height - 1));
+  AssertEquals('at the end of the first', 0, bar.RowOrdinalOfPoint(a.Left, a.Top + a.Height - 1));
+end;
+
+procedure TGripProbe.PaintGrippers(APainter: TTyPainter; const AStyle: TTyStyleSet;
+  ABandCount, ABandHeight, AGripperW, ASpacing: Integer);
+begin
+  Bands := ABandCount;
+  RowHeight := ABandHeight;
+  inherited PaintGrippers(APainter, AStyle, ABandCount, ABandHeight, AGripperW, ASpacing);
+end;
+
+procedure TAutoSizeChildTest.TestTheGrippersOfAControlBarAreAsHighAsTheRow;
+var
+  b: TBitmap;
+begin
+  Host(TGripProbe);
+  Beside;
+  FChild.Ask(60, 90);
+  FForm.Show;
+  Application.ProcessMessages;
+  b := TBitmap.Create;
+  try
+    b.SetSize(FHost.Width, FHost.Height);
+    FHost.PaintTo(b.Canvas, 0, 0);
+  finally
+    b.Free;
+  end;
+  AssertEquals('one row', 1, TGripProbe(FHost).Bands);
+  AssertEquals('its gripper', 90, TGripProbe(FHost).RowHeight);
+end;
+
+procedure TAutoSizeChildTest.CheckAToolBarOn(AClass: TWinControlClass; ABarClass: TWinControlClass);
+var
+  bar: TTyToolBar;
+  b: TTyButton;
+  i, h: Integer;
+begin
+  Host(AClass);
+  FreeAndNil(FChild);
+  bar := ABarClass.Create(FForm) as TTyToolBar;
+  AssertTrue('setup: a tool bar is aligned to the top', bar.Align = alTop);
+  bar.Parent := FHost;
+  bar.Width := 180;
+  bar.ButtonHeight := 44;
+  for i := 1 to 2 do
+  begin
+    b := TTyButton.Create(FForm);
+    b.Width := 40;
+    b.Parent := bar;
+  end;
+  b := Beside;
+  FForm.Show;
+  Application.ProcessMessages;
+  h := bar.Height;
+  AssertTrue(Format('the tool bar has the height of its row (%d)', [h]), h >= 44);
+  AssertTrue('and its Align, which is saved with the form', bar.Align = alTop);
+  AssertEquals('the band beside it is as high', h, b.Height);
+  AssertTrue('the bar holds it', FHost.ClientHeight >= bar.Top + h);
+  FForm.Width := 400;
+  Application.ProcessMessages;
+  Rescale(96, 144);
+  Rescale(144, 96);
+  AssertEquals('there and back', h, bar.Height);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarOnAControlBar;
+begin
+  CheckAToolBarOn(TTyControlBar, TTyToolBar);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarOnACoolBar;
+begin
+  CheckAToolBarOn(TTyCoolBar, TTyToolBar);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarOnAToolBar;
+begin
+  CheckAToolBarOn(TTyToolBar, TTyToolBar);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarExOnAControlBar;
+begin
+  CheckAToolBarOn(TTyControlBar, TTyToolBarEx);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarExOnACoolBar;
+begin
+  CheckAToolBarOn(TTyCoolBar, TTyToolBarEx);
+end;
+
+procedure TAutoSizeChildTest.TestAnEmptyToolBarOnAControlBar;
+var
+  bar: TTyToolBar;
+begin
+  Host(TTyControlBar);
+  FreeAndNil(FChild);
+  bar := TTyToolBar.Create(FForm);
+  bar.Parent := FHost;
+  FForm.Show;
+  Application.ProcessMessages;
+  AssertTrue('it has the height of the row a button would have', bar.Height >= bar.ButtonHeight);
+end;
+
+{ The overflow bar sets no height while it is empty, so it always had the bar's there. }
+procedure TAutoSizeChildTest.TestAnEmptyToolBarExKeepsBandHeight;
+var
+  bar: TTyToolBarEx;
+begin
+  Host(TTyControlBar);
+  FreeAndNil(FChild);
+  TTyControlBar(FHost).BandHeight := 27;
+  bar := TTyToolBarEx.Create(FForm);
+  bar.Parent := FHost;
+  FForm.Show;
+  Application.ProcessMessages;
+  AssertEquals(27, bar.Height);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarOnAVerticalCoolBar;
+var
+  bar: TTyToolBar;
+  i: Integer;
+begin
+  Host(TTyCoolBar, alLeft);
+  FreeAndNil(FChild);
+  TTyCoolBar(FHost).Vertical := True;
+  bar := TTyToolBar.Create(FForm);
+  bar.Parent := FHost;
+  for i := 1 to 3 do
+    with TTyButton.Create(FForm) do
+    begin
+      Width := 24;
+      Parent := bar;
+    end;
+  FForm.Show;
+  Application.ProcessMessages;
+  AssertEquals('as wide as the column', TTyCoolBar(FHost).BandHeight, bar.Width);
+  AssertTrue('as long as its three rows', bar.Height >= 3 * bar.ButtonHeight);
+  TTyCoolBar(FHost).SetBandWidth(bar, 30);
+  Application.ProcessMessages;
+  AssertTrue('its rows decide its length', bar.Height >= 3 * bar.ButtonHeight);
+end;
+
+procedure TAutoSizeChildTest.TestAControlBarOnAControlBar;
+var
+  inner: TTyControlBar;
+begin
+  Host(TTyControlBar);
+  FreeAndNil(FChild);
+  inner := TTyControlBar.Create(FForm);
+  inner.Align := alTop;
+  inner.BandHeight := 50;
+  inner.Parent := FHost;
+  with TTyButton.Create(FForm) do Parent := inner;
+  FForm.Show;
+  Application.ProcessMessages;
+  AssertTrue(Format('the inner bar has the height of its row (%d)', [inner.Height]), inner.Height >= 50);
+  AssertTrue('the outer one holds it', FHost.ClientHeight >= inner.Top + inner.Height);
+end;
+
+{ Only a control that sets its own height keeps it. Any other one with Align alTop has always had
+  the height of the row, and forms are laid out by that. }
+procedure TAutoSizeChildTest.TestAnAlignedPanelStillGetsBandHeight;
+var
+  p: TTyPanel;
+begin
+  Host(TTyControlBar);
+  FreeAndNil(FChild);
+  TTyControlBar(FHost).BandHeight := 30;
+  p := TTyPanel.Create(FForm);
+  p.Align := alTop;
+  p.Height := 90;
+  p.Parent := FHost;
+  FForm.Show;
+  Application.ProcessMessages;
+  AssertEquals(30, p.Height);
+end;
+
+{ The library's and LCL's own controls, through what makes them ask for another size. }
+procedure TAutoSizeChildTest.CheckRealControlsIn(AHost: TWinControlClass);
+const
+  Kids: array[0..4] of TControlClass = (TTyLabel, TTyEdit, TTyButton, TLabel, TButton);
+var
+  k: Integer;
+  c: TControl;
+  what, first: string;
+
+  function Size: string;
+  begin
+    Application.ProcessMessages;
+    Result := Format('%d x %d', [c.Width, c.Height]);
+  end;
+
+begin
+  for k := 0 to High(Kids) do
+  begin
+    FreeAndNil(FForm);
+    SetUp;
+    FHost := AHost.Create(FForm);
+    FHost.Parent := FForm;
+    FHost.Align := alTop;
+    c := Kids[k].Create(FForm);
+    TCaptionAccess(c).Caption := 'Caption';
+    c.Parent := FHost;
+    c.AutoSize := True;
+    what := Kids[k].ClassName + ' in ' + AHost.ClassName;
+    FForm.Show;
+    first := Size;
+    TCaptionAccess(c).Caption := 'A caption that is much longer than that';
+    TCaptionAccess(c).Font.Size := 24;
+    Size;
+    FForm.Width := 200;
+    Size;
+    FForm.Width := 600;
+    TCaptionAccess(c).Caption := 'Caption';
+    TCaptionAccess(c).Font.Size := 0;
+    Size;
+    AssertEquals(what + ': as before', first, Size);
+    Rescale(96, 144);
+    Rescale(144, 96);
+    FHost.Visible := False;
+    Size;
+    FHost.Visible := True;
+    AssertEquals(what + ': there and back', first, Size);
+  end;
+end;
+
+procedure TAutoSizeChildTest.TestRealControlsOnAToolBar;
+begin
+  CheckRealControlsIn(TTyToolBar);
+end;
+
+procedure TAutoSizeChildTest.TestRealControlsOnAToolBarEx;
+begin
+  CheckRealControlsIn(TTyToolBarEx);
+end;
+
+procedure TAutoSizeChildTest.TestRealControlsInAToolGroup;
+begin
+  CheckRealControlsIn(TTyToolGroupPanel);
+end;
+
+procedure TAutoSizeChildTest.TestRealControlsOnAControlBar;
+begin
+  CheckRealControlsIn(TTyControlBar);
+end;
+
+procedure TAutoSizeChildTest.TestRealControlsOnACoolBar;
+begin
+  CheckRealControlsIn(TTyCoolBar);
+end;
+
+initialization
+  RegisterTest(TAutoSizeChildTest);
+end.

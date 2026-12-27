@@ -191,10 +191,12 @@ begin
     spacingPx := MulDiv(FSpacing, ppi, 96);
     rowH := MulDiv(FButtonHeight, ppi, 96);
     for i := 0 to n - 1 do
-      if list[i].Constraints.MinHeight > rowH then rowH := list[i].Constraints.MinHeight;
+      if TyLeastRowHeight(list[i]) > rowH then rowH := TyLeastRowHeight(list[i]);
     rects := TyToolFlowRects(cr, sizes, spacingPx, rowH);
+    { #759: one that sizes itself keeps that size, in the middle of the row. }
     for i := 0 to n - 1 do
-      list[i].SetBounds(rects[i].Left, rects[i].Top, list[i].Width, rowH);
+      list[i].BoundsRect := TyBoundsInSlot(list[i],
+        Bounds(rects[i].Left, rects[i].Top, list[i].Width, rowH), False);
   finally
     FInLayout := False;
   end;

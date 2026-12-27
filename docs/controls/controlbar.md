@@ -39,7 +39,7 @@ uses tyControls.ControlBar;
 
 | 属性 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `BandHeight` | `Integer` | `26` | 每条 band（行）的统一逻辑高度；排布时每个子控件的高度被强制设为此值。改值触发重排。 |
+| `BandHeight` | `Integer` | `26` | 每条 band（行）的统一逻辑高度；排布时每个子控件的高度被强制设为此值，自己定高度的除外（见[第 8 节](#8-注意事项)）。改值触发重排。 |
 | `RowSize` | `Integer` | `26` | `BandHeight` 的 VCL 习惯别名（读写同一字段），二者等价。 |
 | `GripperWidth` | `Integer` | `12` | 每条 band 左侧为抓手预留的逻辑宽度；子控件从此宽度右侧开始排布。改值触发重排。 |
 | `BandSpacing` | `Integer` | `3` | 相邻 band 之间（以及一行内相邻子控件之间）的逻辑间距。改值触发重排。 |
@@ -161,6 +161,7 @@ ShowMessage(Format('TB3 在第 %d 条 band', [Bar.BandIndexOf(TB3)]));
 ## 8. 注意事项
 
 - **子控件即 band 项：** 把控件的 `Parent` 设为 band 宿主即完成停靠；宿主是 `csAcceptsControls` 容器（继承自 `TTyPanel`），在 `AlignControls` 里按子控件顺序（仅可见者）逐个装带。band 高度由 `BandHeight` 统一覆盖子控件高度，子控件只需设 `Width`。
+- **自己定高度的子控件：** `AutoSize = True` 的控件（比如标签）、`Align` 为 `alTop` / `alBottom` 的工具条（`TTyToolBar` 默认就是 `alTop`）保持自己的高度，比 `BandHeight` 高时所有行都跟着变高。`AutoSize` 的控件比行矮时在行里垂直居中。3.0.7 以前宿主硬把它们压回 `BandHeight`，窗体显示时 LCL 报 “ChangeBounds loop detected”（#759）。别的控件不看 `Align`，高度仍是 `BandHeight`。
 - **Align 自动增高：** 当 `Align in [alTop, alBottom]` 时，宿主高度按 band 行数自动调整（`bands*BandHeight + (bands-1)*BandSpacing + 2*BandSpacing + 两条边框描边`）——不要在代码里硬设与之冲突的 `Height`。
 - **band 排在 `BandContentRect` 里，不是 `ClientRect` 里：** `TTyPanel` 的 `DrawFrame` 把 `border-width` 描在客户区**内侧**，而 band 是窗口化子控件——它在父控件之后绘制，并且会把自己的矩形整个擦成表面色。所以一条排在 `(0,0)` 的 band 不是"盖住"边框，是**抹掉**它（表现为 rebar 顶边只剩圆角那一小段）。排布、夹具绘制、自动增高三处都读同一个 `BandContentRect`，内缩宽度取自同一个 `border-width` 主题令牌，边框更粗的皮肤会自动一起让位。**注意 LCL 的 `ClientRect` 不含 `AdjustClientRect` 的内缩**，自己 `SetBounds` 子控件的容器必须自己算这一圈。
 - **重入守卫：** `AlignControls` 末尾对 `Height` 的赋值会再次触发 `AlignControls`，`FInLayout` 守卫防止无限递归。

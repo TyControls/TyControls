@@ -59,6 +59,7 @@ type
     { The overflow flyout, made on first use. Protected so that a test reaches it without
       putting a window on the screen. }
     function EnsureFlyout: TTyPopupSurface;
+    function GrowsToItsRows: Boolean; override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
@@ -176,6 +177,19 @@ begin
   // cell like the ribbon's "more" button. It used to be the bare 30, on the grounds that
   // the layout "matches device px at PPI 96" -- which is the only PPI it matched at.
   Result := MulDiv(30, LayoutPPI, 96);
+end;
+
+function TTyToolBarEx.GrowsToItsRows: Boolean;
+var
+  i: Integer;
+begin
+  Result := inherited GrowsToItsRows;
+  { The single row leaves the height alone while there is nothing in it; the wrapping bar has a
+    row all the same. }
+  if not Result or Wrapable then Exit;
+  for i := 0 to ControlCount - 1 do
+    if Controls[i].Visible and not IsInternalChild(Controls[i]) then Exit;
+  Result := False;
 end;
 
 function TTyToolBarEx.IsInternalChild(AControl: TControl): Boolean;
@@ -364,9 +378,7 @@ begin
       and so re-opened the very defect the base closed -- a clamped-taller button overflowed its
       slot downward and left the row ragged. Same bug shape as the StyleClass one above: the
       base was fixed, the override that duplicates its layout was not. }
-    rowH := MulDiv(ButtonHeight, ppi, 96);
-    for i := 0 to n - 1 do
-      if kids[i].Constraints.MinHeight > rowH then rowH := kids[i].Constraints.MinHeight;
+    rowH := RowHeightPx(kids);
 
     { ROW TOP — keep the row OUT of the strip RenderTo strokes the bottom hairline into.
       A tool button is a windowed child: it paints after the bar and erases its whole rect to
@@ -395,7 +407,8 @@ begin
       begin
         // The FLOORED width the fit was decided over, not kids[i].Width — same rule as the
         // base bar's SetBounds, and the two are equal until ButtonWidth is set.
-        kids[i].SetBounds(x, rowTop, widths[i], rowH);
+        // #759: a tool that sizes itself keeps that size, in the middle of the row.
+        kids[i].BoundsRect := TyBoundsInSlot(kids[i], Bounds(x, rowTop, widths[i], rowH), False);
         kids[i].Visible := True;
         Inc(x, widths[i] + spacingPx);
       end
@@ -461,8 +474,8 @@ begin
   gap := MulDiv(ButtonSpacing, ppi, 96);
   itemH := MulDiv(ButtonHeight, ppi, 96);
   for i := 0 to High(FPopupItems) do
-    if FPopupItems[i].Control.Constraints.MinHeight > itemH then
-      itemH := FPopupItems[i].Control.Constraints.MinHeight;
+    if TyLeastRowHeight(FPopupItems[i].Control) > itemH then
+      itemH := TyLeastRowHeight(FPopupItems[i].Control);
 
   // Stack the overflow buttons vertically in the popup; keep their own OnClick intact.
   maxW := 0;
