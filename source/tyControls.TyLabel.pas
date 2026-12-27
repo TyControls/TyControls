@@ -83,8 +83,8 @@ type
     procedure ShouldAutoAdjust(var AWidth, AHeight: Boolean); override;
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
-    { #764: AutoSize fits the label again when the theme or the density changes (FFitsToStyle),
-      unless only the colours are others. }
+    { #764: AutoSize fits the label again when the theme, the density, StyleClass or StyleOverride
+      changes (FFitsToStyle), unless only the colours are others. }
     function StyleMovesFit: Boolean; override;
     procedure FontChanged(Sender: TObject); override;
     { Clamp the label so it can never be smaller than the text it must draw. A hand-set

@@ -74,7 +74,7 @@ type
     procedure Invalidate; override;
   end;
 
-  { #764: AutoSize when the style changes under the label. }
+  { #764, #765: AutoSize when the style changes under the label. }
   TLabelFitTest = class(TTestCase)
   private
     FCtl: TTyStyleController;
@@ -84,6 +84,7 @@ type
     { The size a label like ALabel gets that is made now. }
     function Fresh(ALabel: TTyLabel): string;
     function SizeOf(ALabel: TControl): string;
+    procedure ShrinkWhenWide(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -94,6 +95,9 @@ type
     procedure TestOtherColoursAreNotMeasured;
     procedure TestAPointerAndARepaintMeasureNothing;
     procedure TestOtherColoursAfterAFontOfItsOwn;
+    procedure TestItsOwnStyleOverride;
+    procedure TestItsOwnStyleClass;
+    procedure TestItsOwnColourIsNotMeasured;
     procedure TestAnotherController;
     procedure TestAWrappingLabelKeepsItsWidth;
     procedure TestAWrappingLabelTooNarrowForACharacterGrows;
@@ -105,6 +109,7 @@ type
     procedure TestTheMaximumWidthHolds;
     procedure TestAThemeThereAndBackWhileTheLayoutIsHeld;
     procedure TestALabelThatIsHiddenMeanwhile;
+    procedure TestAnOnResizeThatSetsAnotherStyle;
     procedure TestWithoutAutoSizeTheWidthIsTheAuthors;
     procedure TestAThemeThatCameWhileAutoSizeWasOff;
   end;
@@ -1048,6 +1053,12 @@ begin
   end;
 end;
 
+procedure TLabelFitTest.ShrinkWhenWide(Sender: TObject);
+begin
+  if TControl(Sender).Width > 400 then
+    TTyLabel(Sender).StyleOverride := 'font-size: 9px;';
+end;
+
 procedure TLabelFitTest.TestTheSizeFollowsAllItIsMadeOf;
 const
   cRule = 'TyLabel { color: #111111; padding: %s; font-size: %s; }';
@@ -1197,6 +1208,45 @@ begin
   L.Measured := 0;
   L.Fitted := 0;
   FCtl.Mode := 'dark';
+  AssertEquals('the floor alone', 1, L.Measured);
+  AssertEquals('no fit', 0, L.Fitted);
+end;
+
+procedure TLabelFitTest.TestItsOwnStyleOverride;
+var
+  L: TTyLabel;
+  was: string;
+begin
+  L := NewLabel;
+  was := SizeOf(L);
+  L.StyleOverride := cFitOwn;
+  AssertTrue('setup: another size', Fresh(L) <> was);
+  AssertEquals('fitted', Fresh(L), SizeOf(L));
+  L.StyleOverride := '';
+  AssertEquals('and back', was, SizeOf(L));
+end;
+
+procedure TLabelFitTest.TestItsOwnStyleClass;
+var
+  L: TTyLabel;
+  was: string;
+begin
+  FCtl.LoadThemeCss(cFitCss + 'TyLabel.big { ' + cFitOwn + ' }');
+  L := NewLabel;
+  was := SizeOf(L);
+  L.StyleClass := 'big';
+  AssertTrue('setup: another size', Fresh(L) <> was);
+  AssertEquals('fitted', Fresh(L), SizeOf(L));
+  L.StyleClass := '';
+  AssertEquals('and back', was, SizeOf(L));
+end;
+
+procedure TLabelFitTest.TestItsOwnColourIsNotMeasured;
+var
+  L: TCountedLabel;
+begin
+  L := NewLabel;
+  L.StyleOverride := 'color: #FF0000;';
   AssertEquals('the floor alone', 1, L.Measured);
   AssertEquals('no fit', 0, L.Fitted);
 end;
@@ -1415,6 +1465,18 @@ begin
   AssertEquals('hidden, it waits', 0, L.Fitted);
   L.Visible := True;
   AssertEquals('fitted when it is there again', Fresh(L), SizeOf(L));
+end;
+
+procedure TLabelFitTest.TestAnOnResizeThatSetsAnotherStyle;
+var
+  L: TTyLabel;
+begin
+  L := NewLabel;
+  AssertTrue('setup: narrow', L.Width < 400);
+  L.OnResize := @ShrinkWhenWide;
+  L.StyleOverride := cFitOwn;
+  AssertEquals('setup: the handler set its own', 'font-size: 9px;', L.StyleOverride);
+  AssertEquals('fitted to the last', Fresh(L), SizeOf(L));
 end;
 
 procedure TLabelFitTest.TestWithoutAutoSizeTheWidthIsTheAuthors;

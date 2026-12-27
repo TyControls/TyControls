@@ -66,11 +66,15 @@ type
     function Fresh(AClass: TFitClass; const AOverride, AStyleClass: string): string;
     { every control in turn: changed, compared with a new one, and changed back }
     procedure Change(AWhat: TStyleChange);
+    procedure ShrinkWhenWide(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
     procedure TestTheTheme;
+    procedure TestItsOwnStyleOverride;
+    procedure TestItsStyleClass;
+    procedure TestAnOnResizeThatSetsAnotherStyle;
     procedure TestAllTheSizeOfAnHtmlLabelIsMadeOf;
     procedure TestOtherColoursOfAnHtmlLabelAreNotMeasured;
     procedure TestAWrappingHtmlLabelKeepsItsWidth;
@@ -552,6 +556,34 @@ end;
 procedure TAutoSizeStyleTest.TestTheTheme;
 begin
   Change(scTheme);
+end;
+
+procedure TAutoSizeStyleTest.TestItsOwnStyleOverride;
+begin
+  Change(scOverride);
+end;
+
+procedure TAutoSizeStyleTest.TestItsStyleClass;
+begin
+  Change(scClass);
+end;
+
+procedure TAutoSizeStyleTest.ShrinkWhenWide(Sender: TObject);
+begin
+  if TControl(Sender).Width > 150 then
+    TTyHtmlLabel(Sender).StyleOverride := 'font-size: 9px;';
+end;
+
+procedure TAutoSizeStyleTest.TestAnOnResizeThatSetsAnotherStyle;
+var
+  h: TTyHtmlLabel;
+begin
+  h := TTyHtmlLabel(NewControl(TTyHtmlLabel, '', ''));
+  AssertTrue('setup: narrow', h.Width < 150);
+  h.OnResize := @ShrinkWhenWide;
+  h.StyleOverride := cStyle;
+  AssertEquals('setup: the handler set its own', 'font-size: 9px;', h.StyleOverride);
+  AssertEquals('fitted to the last', Fresh(TTyHtmlLabel, 'font-size: 9px;', ''), SizeOf(h));
 end;
 
 procedure TAutoSizeStyleTest.TestAllTheSizeOfAnHtmlLabelIsMadeOf;

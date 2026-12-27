@@ -14,12 +14,8 @@ type
     belong in the form file. The edit supplies its anchors and focus target. }
   TTyBoundLabel = class(TTyCustomLabel)
   private
-    FFitClass, FFitOverride: string;
     function IsFixedSize: Boolean;
     function StoreWidth: Boolean;
-    procedure Refit;
-  protected
-    procedure DoUpdateSizeConstraints; override;
   public
     constructor Create(AOwner: TComponent); override;
     procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
@@ -170,7 +166,6 @@ begin
   SetSubComponent(True);
   ControlStyle := ControlStyle + [csNoDesignSelectable] - [csSetCaption];
   Name := 'SubLabel';
-  FFitsToStyle := True;
   AutoSize := True;
 end;
 
@@ -182,23 +177,6 @@ end;
 function TTyBoundLabel.StoreWidth: Boolean;
 begin
   Result := not AutoSize or WordWrap;
-end;
-
-procedure TTyBoundLabel.Refit;
-begin
-  if not AutoSize or ([csLoading, csDestroying] * ComponentState <> []) then Exit;
-  InvalidatePreferredSize;
-  AdjustSize;
-end;
-
-procedure TTyBoundLabel.DoUpdateSizeConstraints;
-begin
-  inherited DoUpdateSizeConstraints;
-  { Local changes leave the model's theme version unchanged. }
-  if (FFitClass = StyleClass) and (FFitOverride = StyleOverride) then Exit;
-  FFitClass := StyleClass;
-  FFitOverride := StyleOverride;
-  Refit;
 end;
 
 procedure TTyBoundLabel.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
@@ -270,9 +248,7 @@ end;
 procedure TTyCustomLabeledEdit.SetController(AValue: TTyCustomStyleController);
 begin
   inherited SetController(AValue);
-  if (FEditLabel = nil) or (FEditLabel.Controller = Controller) then Exit;
-  FEditLabel.Controller := Controller;
-  FEditLabel.Refit;   // two controllers can have the same theme version
+  if FEditLabel <> nil then FEditLabel.Controller := Controller;
 end;
 
 procedure TTyCustomLabeledEdit.VisibleChanged;

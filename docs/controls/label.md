@@ -31,7 +31,7 @@ uses tyControls.TyLabel;
 | `Alignment` | `TAlignment` | `taLeftJustify` | **（API parity 新增）** 每行文字的**水平**对齐（左 / 右 / 居中）。 |
 | `Layout` | `TTextLayout` | `tlCenter` | **（API parity 新增）** 整段文字块的**垂直**对齐（顶 / 居中 / 底）；在 `WordWrap = True` 时按每行块高计算统一垂直偏移后应用。 |
 | `WordWrap` | `Boolean` | `False` | **（API parity 新增）** 为 `True` 时文字按控件宽度自动换行；写入会触发重新度量首选尺寸并（在 `AutoSize` 开启时）调整大小。比整行还宽的词（例如网址）另起一行，放不下的部分接着折到下一行，不再被右边缘截掉。 |
-| `AutoSize` | `Boolean`（继承重 published） | — | **（API parity 新增 published）** 由父类继承；**在 `Caption` 变更、以及 `WordWrap` 开启时宽度变更时重新触发**度量与 `AdjustSize`。换主题、改密度时也重新适应（#764）；只换颜色（明暗切换、换强调色）不重新量。`WordWrap` 开启时，换样式不改宽度，只按新字体重算高度。 |
+| `AutoSize` | `Boolean`（继承重 published） | — | **（API parity 新增 published）** 由父类继承；**在 `Caption` 变更、以及 `WordWrap` 开启时宽度变更时重新触发**度量与 `AdjustSize`。换主题、改密度、改 `StyleClass` 或 `StyleOverride` 时也重新适应（#764、#765）；只换颜色（明暗切换、换强调色）不重新量。`WordWrap` 开启时，换样式不改宽度，只按新字体重算高度。 |
 | `Transparent` | `Boolean` | `True` | **（API parity 新增）** 为 `True`（默认）时**不**填充背景，透出父 / 窗体背景（`opacity` 仍被尊重）；为 `False` 时不透明，盖住它下面的东西：先铺父控件的背景（图片 / 玻璃主题下是对应的那一片），主题给了 `background` 再画在上面，与 LCL `TLabel` 的不透明行为一致。自带主题都不给 `TyLabel` 背景，所以它看上去和父控件一样——区别在它压在别的控件上时。 |
 | `FocusControl` | `TWinControl` | `nil` | **（API parity 新增）** 点击标签时将焦点设到该控件（若非空且可聚焦）；setter 安装 free notification，目标被销毁时自动清空引用。 |
 | `EllipsisPosition` | `TTyEllipsisPosition` | `tepNone` | 文字放不下时怎么办（#423，对应 VCL 的 `EllipsisPosition`，LCL 的 `TLabel` 没有）。`tepNone`：在边上截断，标签一直是这样；`tepEndEllipsis`：截掉末尾，换成 `...`；`tepWordEllipsis`：在词的边界截断再加 `...`，中文按字断开，第一个词就放不下时按字截；`tepPathEllipsis`：保留最后一段路径，截掉中间（`C:\Program...\file.txt`），没有 `\` 或 `/` 时截掉正中间。开了 `WordWrap`（或文字里有换行）时，放不下的行不画，最后一行末尾加 `...`。只影响画法，`AutoSize` 和最小高度仍按完整文字算。 |

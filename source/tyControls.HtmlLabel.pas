@@ -94,7 +94,8 @@ type
     procedure ShouldAutoAdjust(var AWidth, AHeight: Boolean); override;
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
-    { #764: a change of the theme fits the label again, unless only the colours are others. }
+    { #764: a change of the theme, StyleClass or StyleOverride fits the label again, unless only
+      the colours are others. }
     function StyleMovesFit: Boolean; override;
     procedure FontChanged(Sender: TObject); override;
     procedure DoSetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
