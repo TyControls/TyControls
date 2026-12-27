@@ -613,6 +613,12 @@ type
       common ancestor below TControl; five of the six controls that own a floor
       (TTyButton, TTyCheckBox, TTyRadioButton, TTyToggleSwitch, TTyButtonGroup) are on
       this side and TTyLabel is on the other. }
+    { #759. True for a container that lays its children out by the widths they have, or by their
+      heights. LCL does not scale the width of one that is aligned to the top or the bottom, or
+      anchored left and right, nor the height of one aligned to the left or the right, or anchored
+      at the top and the bottom: that is the parent's to give, and this one does not give it. It
+      is scaled here, or a tool bar on a control bar had larger buttons and no more room for them. }
+    function LaysOutBy(AHeights: Boolean): Boolean; virtual;
     function InDpiAdjust: Boolean;
     procedure DoUpdateSizeConstraints; virtual;
     procedure UpdateSizeConstraints;
@@ -3486,6 +3492,11 @@ begin
     Result := TyDefaultController;
 end;
 
+function TTyCustomControl.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  Result := False;
+end;
+
 function TTyCustomControl.InDpiAdjust: Boolean;
 begin
   Result := FDpiAdjusting;
@@ -3505,11 +3516,43 @@ end;
 
 procedure TTyCustomControl.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
   const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer);
+var
+  kids: array of TControl;
+  sizes: array of TSize;
+  i, w, h: Integer;
+  c: TControl;
 begin
+  kids := nil;
+  sizes := nil;
+  if (AMode = lapAutoAdjustForDPI) and (AFromPPI > 0) and (LaysOutBy(False) or LaysOutBy(True)) then
+  begin
+    SetLength(kids, ControlCount);
+    SetLength(sizes, ControlCount);
+  end;
+  for i := 0 to High(kids) do
+  begin
+    kids[i] := Controls[i];
+    sizes[i] := Size(kids[i].Width, kids[i].Height);
+  end;
   // See the TTyGraphicControl twin.
   FDpiAdjusting := True;
   try
     inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth);
+    for i := 0 to High(kids) do
+    begin
+      { By the control, not by its index: a handler may have freed one or moved it elsewhere. }
+      c := kids[i];
+      if GetControlIndex(c) < 0 then Continue;
+      w := c.Width;
+      h := c.Height;
+      if LaysOutBy(False) and ((c.Align in [alTop, alBottom, alClient])
+         or ([akLeft, akRight] * c.Anchors = [akLeft, akRight])) then
+        w := MulDiv(sizes[i].cx, AToPPI, AFromPPI);
+      if LaysOutBy(True) and ((c.Align in [alLeft, alRight, alClient])
+         or ([akTop, akBottom] * c.Anchors = [akTop, akBottom])) then
+        h := MulDiv(sizes[i].cy, AToPPI, AFromPPI);
+      c.SetBounds(c.Left, c.Top, w, h);
+    end;
   finally
     FDpiAdjusting := False;
   end;

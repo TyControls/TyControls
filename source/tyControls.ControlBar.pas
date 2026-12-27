@@ -93,6 +93,7 @@ type
     function BandSlot(AControl: TControl): TRect;
     { A bar on a bar, with Align alTop or alBottom: it sets its own height, as a tool bar does. }
     function GrowsToItsRows: Boolean; override;
+    function LaysOutBy(AHeights: Boolean): Boolean; override;
     procedure Paint; override;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
     { The bands are placed with SetBounds, and LCL's own CM_BIDIMODECHANGED handling only
@@ -352,6 +353,11 @@ end;
 function TTyControlBar.GrowsToItsRows: Boolean;
 begin
   Result := (Align in [alTop, alBottom]) and (BandCount > 0);
+end;
+
+function TTyControlBar.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  Result := not AHeights;
 end;
 
 { AControl has AutoSize and sizes its height by it. }

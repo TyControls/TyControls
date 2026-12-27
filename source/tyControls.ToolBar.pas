@@ -461,6 +461,7 @@ type
       width. }
     procedure SettleRowHeight(const AKids: array of TControl; ARowHeight: Integer);
     function GrowsToItsRows: Boolean; override;
+    function LaysOutBy(AHeights: Boolean): Boolean; override;
     function GetStyleTypeKey: string; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
@@ -1916,6 +1917,12 @@ end;
 function TTyToolBar.GrowsToItsRows: Boolean;
 begin
   Result := Align in [alTop, alBottom];
+end;
+
+function TTyToolBar.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  { By the heights, too: a tool that is no button keeps its own, up to that of the row. }
+  Result := True;
 end;
 
 type

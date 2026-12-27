@@ -313,6 +313,7 @@ type
       grown left by the gripper strip (so the gripper column is part of the band). If a
       future TTyControlBar exposes a real per-band rect, override/redirect here. }
     function BandRectFor(ACtl: TControl): TRect; virtual;
+    function LaysOutBy(AHeights: Boolean): Boolean; override;
     function PackBands(const ABands: array of TControl; const ASizes: array of TSize;
       AAvail, ABandHeight, AGripperW, ASpacing: Integer): TTyRectArray; override;
     procedure PaintGrippers(APainter: TTyPainter; const AStyle: TTyStyleSet;
@@ -1551,6 +1552,11 @@ end;
 procedure TTyCoolBar.Changed;
 begin
   if Assigned(FOnChange) then FOnChange(Self);
+end;
+
+function TTyCoolBar.LaysOutBy(AHeights: Boolean): Boolean;
+begin
+  Result := AHeights = FVertical;
 end;
 
 function TTyCoolBar.PackBands(const ABands: array of TControl; const ASizes: array of TSize;

@@ -33,6 +33,9 @@ type
     FForm: TForm;
     FHost: TWinControl;
     FChild: TAskingControl;
+    FLeaving: TControl;
+    FWidthAsItLeft: Integer;
+    procedure LetItGo(Sender: TObject);
     procedure Host(AClass: TWinControlClass; AAlign: TAlign = alTop);
     function Beside: TTyButton;
     procedure Check(const AWhat: string; AWidth, AHeight: Integer);
@@ -40,6 +43,7 @@ type
     procedure Rescale(AFrom, ATo: Integer);
     { a tool bar as it is dropped, with two buttons, on a bar }
     procedure CheckAToolBarOn(AClass: TWinControlClass; ABarClass: TWinControlClass);
+    procedure CheckIsScaledOn(AClass: TWinControlClass);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -65,6 +69,12 @@ type
     procedure TestAToolBarOnAVerticalCoolBar;
     procedure TestAControlBarOnAControlBar;
     procedure TestAnAlignedPanelStillGetsBandHeight;
+    procedure TestAToolBarOnAControlBarIsScaledWithItsTools;
+    procedure TestAToolBarOnACoolBarIsScaledWithItsTools;
+    procedure TestAToolBarOnAToolBarIsScaledWithItsTools;
+    procedure TestToolGroupPanelScalesAnAnchoredToolOnce;
+    procedure TestHeightsAreScaledWhereTheBarGoesByThem;
+    procedure TestAChildThatLeavesWhileItsBarIsScaled;
     procedure TestRealControlsOnAToolBar;
     procedure TestRealControlsOnAToolBarEx;
     procedure TestRealControlsInAToolGroup;
@@ -566,6 +576,208 @@ begin
   FForm.Show;
   Application.ProcessMessages;
   AssertEquals(30, p.Height);
+end;
+
+{ LCL leaves the width of a control aligned to the top to its parent when it scales a form. On a
+  bar nobody gave it: the tools of a tool bar got larger, and wrapped. }
+procedure TAutoSizeChildTest.CheckIsScaledOn(AClass: TWinControlClass);
+var
+  bar: TTyToolBar;
+  low, filled, both: TTyPanel;
+  first: string;
+  i, w: Integer;
+
+  function Bounds_: string;
+  begin
+    Result := Format('%d,%d %dx%d in %d, %d,%d %dx%d, %d,%d %dx%d, %d,%d %dx%d', [bar.Left, bar.Top,
+      bar.Width, bar.Height, FHost.Height, low.Left, low.Top, low.Width, low.Height, filled.Left,
+      filled.Top, filled.Width, filled.Height, both.Left, both.Top, both.Width, both.Height]);
+  end;
+
+begin
+  Host(AClass);
+  FreeAndNil(FChild);
+  bar := TTyToolBar.Create(FForm);
+  bar.Anchors := [akLeft, akTop];          // it is the Align that LCL goes by
+  bar.Width := 140;
+  for i := 1 to 3 do
+    with TTyButton.Create(FForm) do
+    begin
+      Width := 40;
+      Parent := bar;
+    end;
+  bar.Parent := FHost;
+  low := TTyPanel.Create(FForm);
+  low.SetBounds(150, 0, 80, 20);
+  low.Align := alBottom;
+  low.Anchors := [akLeft, akBottom];
+  low.Parent := FHost;
+  filled := TTyPanel.Create(FForm);
+  filled.SetBounds(240, 0, 60, 20);
+  filled.Align := alClient;
+  filled.Anchors := [akLeft, akTop];
+  filled.Parent := FHost;
+  both := TTyPanel.Create(FForm);
+  both.SetBounds(310, 0, 101, 20);
+  both.Anchors := [akLeft, akTop, akRight];
+  both.Parent := FHost;
+  FForm.Show;
+  Application.ProcessMessages;
+  first := Bounds_;
+  w := bar.Width;
+  AssertEquals('setup: the tools are on one row', bar.Controls[0].Top, bar.Controls[2].Top);
+  Rescale(96, 144);
+  AssertEquals('its width is scaled', MulDiv(w, 144, 96), bar.Width);
+  AssertEquals('its tools are on one row', bar.Controls[0].Top, bar.Controls[2].Top);
+  AssertEquals('aligned to the bottom', 120, low.Width);
+  AssertEquals('filling', 90, filled.Width);
+  AssertEquals('anchored left and right', 152, both.Width);
+  Rescale(144, 96);
+  AssertEquals('there and back', first, Bounds_);
+  Rescale(96, 192);
+  AssertEquals('twice the width', 2 * w, bar.Width);
+  Rescale(192, 96);
+  AssertEquals('there and back once more', first, Bounds_);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarOnAControlBarIsScaledWithItsTools;
+begin
+  CheckIsScaledOn(TTyControlBar);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarOnACoolBarIsScaledWithItsTools;
+begin
+  CheckIsScaledOn(TTyCoolBar);
+end;
+
+procedure TAutoSizeChildTest.TestAToolBarOnAToolBarIsScaledWithItsTools;
+begin
+  CheckIsScaledOn(TTyToolBar);
+end;
+
+{ This panel leaves anchors to LCL: a tool that is anchored left and right gets its width from there,
+  and every tool the height of the row. It is not scaled besides, as on a tool bar. }
+procedure TAutoSizeChildTest.TestToolGroupPanelScalesAnAnchoredToolOnce;
+var
+  tool: TTyPanel;
+  i: Integer;
+
+  function Size_: string;
+  begin
+    Result := Format('%d x %d', [tool.Width, tool.Height]);
+  end;
+
+begin
+  for i := 0 to 1 do
+  begin
+    FreeAndNil(FForm);
+    SetUp;
+    Host(TTyToolGroupPanel);
+    FChild.Visible := False;
+    FHost.SetBounds(0, 0, 600, 200);
+    tool := TTyPanel.Create(FForm);
+    tool.SetBounds(130, 0, 340, 20);
+    tool.Anchors := [akLeft, akTop, akRight];
+    if i = 1 then tool.Anchors := [akLeft, akTop, akRight, akBottom];
+    tool.Parent := FHost;
+    FForm.Show;
+    Application.ProcessMessages;
+    AssertEquals('setup', '340 x 26', Size_);
+    Rescale(96, 144);
+    AssertEquals('at 144', '510 x 39', Size_);
+    Rescale(144, 96);
+    AssertEquals('and back at 96', '340 x 26', Size_);
+  end;
+end;
+
+{ LCL leaves the height of a control aligned to the left to its parent when it scales a form, and
+  gives one that is anchored at the top and the bottom the height the parent has left. A bar that
+  goes by that height has none of its own to give: it stayed as it was, or was 0. }
+procedure TAutoSizeChildTest.TestHeightsAreScaledWhereTheBarGoesByThem;
+const
+  Ppis: array[0..5] of Integer = (96, 144, 96, 192, 120, 96);
+  Names: array[0..1] of string = ('vertical cool bar', 'tool bar');
+var
+  i, k, s, tall: Integer;
+  p: TTyPanel;
+  first, what: string;
+
+  function Bounds_: string;
+  begin
+    Result := Format('%d,%d %dx%d', [p.Left, p.Top, p.Width, p.Height]);
+  end;
+
+begin
+  for i := 0 to High(Names) do
+    for k := 0 to 3 do
+    begin
+      FreeAndNil(FForm);
+      SetUp;
+      if i = 0 then FHost := TTyCoolBar.Create(FForm) else FHost := TTyToolBar.Create(FForm);
+      FHost.Parent := FForm;
+      FHost.Align := alNone;
+      FHost.SetBounds(0, 0, 400, 300);
+      if i = 0 then TTyCoolBar(FHost).Vertical := True;
+      if i = 0 then tall := 60 else tall := 20;   // no higher than the row of the tool bar
+      p := TTyPanel.Create(FForm);
+      p.SetBounds(0, 0, 140, tall);
+      case k of
+        0: p.Align := alLeft;
+        1: p.Align := alRight;
+        2: p.Align := alClient;
+      else
+        p.Anchors := [akLeft, akTop, akBottom];
+      end;
+      if (i = 0) and (k < 3) then p.Anchors := [akLeft, akTop];   // the Align is what counts
+      p.Parent := FHost;
+      FForm.Show;
+      Application.ProcessMessages;
+      first := Bounds_;
+      what := Format('%s, case %d', [Names[i], k]);
+      AssertEquals('setup: ' + what, tall, p.Height);
+      for s := 1 to High(Ppis) do
+      begin
+        Rescale(Ppis[s - 1], Ppis[s]);
+        AssertEquals(Format('%s, at %d', [what, Ppis[s]]), MulDiv(tall, Ppis[s], 96), p.Height);
+      end;
+      AssertEquals(what + ', back again', first, Bounds_);
+    end;
+end;
+
+procedure TAutoSizeChildTest.LetItGo(Sender: TObject);
+begin
+  if FLeaving = nil then Exit;
+  FLeaving.Parent := FForm.FindComponent('Other') as TWinControl;
+  FWidthAsItLeft := FLeaving.Width;
+  FLeaving := nil;
+end;
+
+{ A handler takes a control off the bar while the bar is scaled. It is not the bar's to scale then,
+  nor to touch, for it may as well be freed. }
+procedure TAutoSizeChildTest.TestAChildThatLeavesWhileItsBarIsScaled;
+var
+  other, goes, last: TTyPanel;
+begin
+  Host(TTyControlBar);
+  other := TTyPanel.Create(FForm);
+  other.Name := 'Other';
+  other.SetBounds(0, 200, 300, 100);
+  other.Parent := FForm;
+  goes := TTyPanel.Create(FForm);
+  goes.SetBounds(0, 0, 100, 20);
+  goes.Anchors := [akLeft, akTop, akRight];
+  goes.Parent := FHost;
+  last := TTyPanel.Create(FForm);
+  last.SetBounds(150, 0, 60, 20);
+  last.Parent := FHost;
+  FForm.Show;
+  Application.ProcessMessages;
+  FLeaving := goes;
+  last.OnChangeBounds := @LetItGo;
+  FHost.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 0, 0);
+  AssertTrue('setup: it has left', goes.Parent = other);
+  AssertEquals('it is as wide as it left', FWidthAsItLeft, goes.Width);
+  AssertEquals('the other one is scaled', 90, last.Width);
 end;
 
 { The library's and LCL's own controls, through what makes them ask for another size. }
