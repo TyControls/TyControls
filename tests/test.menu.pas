@@ -130,6 +130,8 @@ type
   published
     procedure TestTopCellsAndHitTest;
     procedure TestAutoSizeWidthFitsContentExceptAlignTopBottom;
+    { #768 }
+    procedure TestTheAccessKeysOfADisabledBarOpenNothing;
   end;
 
   { Verifies TTyPopupMenu (Task 7): a themed context menu over the LCL TPopupMenu
@@ -149,7 +151,7 @@ implementation
 
 uses
   {$IFDEF LCLGTK3}tyControls.Form, tyControls.Types, LazGtk3, LazGdk3, LazGObject2, gtk3widgets, tyControls.PlatformWS, tyControls.Panel,{$ENDIF}
-  Graphics, BGRABitmap, BGRABitmapTypes, tyControls.Controller;
+  LMessages, Graphics, BGRABitmap, BGRABitmapTypes, tyControls.Controller;
 
 procedure TMenuModelTest.TestBuildRowsMapsFields;
 var mm: TMainMenu; top, sub: TMenuItem; rows: TTyMenuRowArray;
@@ -1618,6 +1620,62 @@ begin
     AssertEquals('with one OnClose', 1, FCloses);
   finally
     f.Free;
+  end;
+end;
+
+type
+  TForm768 = class(TForm);   // its DialogChar
+
+{ The form hands Alt and a letter to every control on it, disabled ones too. }
+procedure TMenuBarTest.TestTheAccessKeysOfADisabledBarOpenNothing;
+var
+  form: TForm;
+  parent: TCustomControl;
+  bar: TTyMenuBar;
+  menu: TMainMenu;
+
+  function AltE: Boolean;
+  var
+    m: TLMKey;
+  begin
+    FillChar(m, SizeOf(m), 0);
+    m.Msg := LM_SYSCHAR;
+    m.CharCode := Ord('e');
+    m.KeyData := MK_ALT;
+    Result := TForm768(form).DialogChar(m);
+  end;
+
+begin
+  if not Menu175WidgetSet then
+  begin
+    Application.Initialize;
+    Menu175WidgetSet := True;
+  end;
+  form := TForm.CreateNew(nil);
+  try
+    form.SetBounds(20000, 100, 400, 200);
+    parent := TCustomControl.Create(form);
+    parent.Align := alClient;
+    parent.Parent := form;
+    menu := TMainMenu.Create(form);
+    menu.Items.Add(NewSubMenu('&File', 0, '', [NewItem('New', 0, False, True, nil, 0, '')]));
+    menu.Items.Add(NewSubMenu('&Edit', 0, '', [NewItem('Cut', 0, False, True, nil, 0, '')]));
+    bar := TTyMenuBar.Create(form);
+    bar.Parent := parent;
+    bar.Menu := menu;
+    form.Show;
+    bar.Enabled := False;
+    AssertFalse('disabled: the key is left for others', AltE);
+    AssertEquals('and no menu opens', -1, bar.OpenIndexForTest);
+    bar.Enabled := True;
+    parent.Enabled := False;
+    AssertFalse('in a disabled parent', AltE);
+    AssertEquals('no menu either', -1, bar.OpenIndexForTest);
+    parent.Enabled := True;
+    AssertTrue('enabled: the key is the bar''s', AltE);
+    AssertEquals('and opens its menu', 1, bar.OpenIndexForTest);
+  finally
+    form.Free;
   end;
 end;
 
