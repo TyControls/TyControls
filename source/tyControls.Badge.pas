@@ -145,6 +145,12 @@ type
       why this is more than a repaint hook: TTyGraphicControl.SetController is private,
       so a graphic control has no theme-change seam of its own to listen on. }
     procedure Invalidate; override;
+    { #782: no, while LCL lays out the target the badge is in. LCL counted it for the size of a
+      target with AutoSize and moved it to the top left, the badge went back to its corner, and that
+      ended in "ChangeBounds loop detected". It has its place by itself, and takes no room. }
+    function IsControlVisible: Boolean; override;
+    { But it shows, also when it is painted meanwhile, or has to be. }
+    function IsVisible: Boolean; override;
     { The text this badge currently draws ('' in dot mode). }
     function DisplayText: string;
     { Whether it currently draws anything: the Value / ShowZero rule, and an attached badge is
@@ -499,6 +505,7 @@ var
     if (pt.X <> Left) or (pt.Y <> Top) or (w <> Width) or (h <> Height) then
     begin
       InvalidatePreferredSize;   // LCL keeps the size AutoSize asked for, and gave it that one again
+      InvalidateControl(IsVisible, False);   // the old place: LCL goes by IsControlVisible there
       SetBounds(pt.X, pt.Y, w, h);
     end;
   end;
@@ -533,6 +540,22 @@ var
   host: TRect;
 begin
   Result := (Align = alNone) and AnchorHost(host);
+end;
+
+function TTyCustomBadge.IsControlVisible: Boolean;
+begin
+  Result := inherited IsControlVisible;
+  { Locked as well: LCL asks once more after the layout, for OnResize. A control that is anchored to
+    the badge asks, too, and would not find its place. }
+  if Result and (Parent <> nil) and (Parent = FTarget) and (Align = alNone)
+     and (AnchoredControlCount = 0)
+     and ([caspComputingBounds, caspChangingProperties] <= Parent.AutoSizePhases) then
+    Result := False;
+end;
+
+function TTyCustomBadge.IsVisible: Boolean;
+begin
+  Result := inherited IsControlVisible and ((Parent = nil) or Parent.IsVisible);
 end;
 
 procedure TTyCustomBadge.UpdateAttachment;

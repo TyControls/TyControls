@@ -2,13 +2,15 @@ unit test.badge;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, TypInfo, Graphics, Forms, Controls, ExtCtrls, LMessages,
+  {$IFDEF LCLWin32} Windows, {$ENDIF}
+  Classes, SysUtils, Types, TypInfo, Graphics, Forms, Controls, ExtCtrls, StdCtrls, LMessages,
   fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Controller, tyControls.Badge, tyControls.Button, tyControls.Divider,
   tyControls.Types, tyControls.Panel, tyControls.ToolBar, tyControls.ToolBarEx,
   tyControls.ToolGroupPanel, tyControls.ControlBar, tyControls.CoolBar, tyControls.Accordion,
-  tyControls.StackPanel, tyControls.FlowPanel, tyControls.TyLabel, tyControls.RelativePanel, tyControls.PageScroller, tyControls.StatusBar;
+  tyControls.StackPanel, tyControls.FlowPanel, tyControls.TyLabel, tyControls.RelativePanel, tyControls.PageScroller, tyControls.StatusBar,
+  tyControls.CheckBox, tyControls.Edit, tyControls.GroupBox;
 
 type
   { Pure rules / geometry: plain integers in, plain values out — no control, no
@@ -33,6 +35,8 @@ type
     FForm: TForm;
     FMoves: Integer;
     procedure MoveTheTargetAlong(Sender: TObject);
+    procedure ToTheOtherCorner(Sender: TObject);
+    procedure Count(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -64,6 +68,12 @@ type
     procedure TestATargetGivenWhileItShows;
     procedure TestTheTargetTakenAway;
     procedure TestAHandlerThatMovesTheTargetAlong;
+    { #782 }
+    procedure TestOnATargetWithAutoSize;
+    procedure TestAControlAnchoredToItHasItsPlace;
+    procedure TestOnAGroupBoxInAPanelWithAutoSize;
+    procedure TestMovedWhileItsTargetIsLaidOutItIsRepainted;
+    procedure TestItIsThereSaveForTheLayout;
   end;
 
 implementation
@@ -1269,6 +1279,296 @@ begin
   l.Left := 40;
   Application.ProcessMessages;
   AssertTrue(Format('it does not run after it for ever, %d', [FMoves]), FMoves < 10);
+end;
+
+{ ---- #782 ---- }
+
+type
+  TTargetAccess = class(TWinControl);
+
+{ To take its size a control with AutoSize has LCL move its children to its top left, and counts them.
+  The badge went back to its corner: "ChangeBounds loop detected". }
+procedure TTyBadgeControlTest.TestOnATargetWithAutoSize;
+const
+  Kinds: array[0..9] of TWinControlClass = (TTyButton, TTyCheckBox, TTyEdit, TButton, TTyGroupBox,
+    TGroupBox, TTyPanel, TPanel, TTyStackPanel, TTyToolBar);
+var
+  i: Integer;
+  pos_: TTyBadgePosition;
+  anchored: Boolean;
+  anchors_: TAnchors;
+  t, twin: TWinControl;
+  B: TTyBadge;
+  what: string;
+
+  function Make: TWinControl;
+  begin
+    Result := Kinds[i].Create(FForm);
+    Result.Align := alNone;
+    Result.SetBounds(20, 20, 120, 40);
+    Result.Parent := FForm;
+    TTargetAccess(Result).Caption := 'Messages';
+    if i > 3 then
+      with TTyButton.Create(FForm) do
+      begin
+        SetBounds(10, 10, 90, 28);
+        Parent := Result;
+      end;
+    Result.AutoSize := True;
+  end;
+
+  function At_(AControl: TWinControl): string;
+  var
+    k: Integer;
+  begin
+    Result := Format('%d x %d', [AControl.Width, AControl.Height]);
+    for k := 0 to AControl.ControlCount - 1 do
+      if AControl.Controls[k] <> B then
+        Result := Result + Format(', %d,%d %d x %d', [AControl.Controls[k].Left,
+          AControl.Controls[k].Top, AControl.Controls[k].Width, AControl.Controls[k].Height]);
+  end;
+
+  procedure Check(const AWhen: string);
+  var
+    want: TPoint;
+  begin
+    Application.ProcessMessages;
+    { LCL's group box knows the height of its caption one layout late. }
+    TTargetAccess(t).InvalidatePreferredSize;
+    TTargetAccess(t).AdjustSize;
+    TTargetAccess(twin).InvalidatePreferredSize;
+    TTargetAccess(twin).AdjustSize;
+    Application.ProcessMessages;
+    AssertEquals(what + AWhen + ': the target is as without a badge', At_(twin), At_(t));
+    want := TyBadgeCornerPos(Rect(0, 0, t.ClientWidth, t.ClientHeight), B.Width, B.Height,
+      MulDiv(TyBadgeInset, FForm.Font.PixelsPerInch, 96), pos_);
+    AssertEquals(what + AWhen + ': the badge is in its corner', Format('%d,%d', [want.X, want.Y]),
+      Format('%d,%d', [B.Left, B.Top]));
+  end;
+
+  procedure Both(const ACaption: string; AFontSize: Integer);
+  begin
+    TTargetAccess(t).Caption := ACaption;
+    TTargetAccess(twin).Caption := ACaption;
+    TTargetAccess(t).Font.Size := AFontSize;
+    TTargetAccess(twin).Font.Size := AFontSize;
+  end;
+
+begin
+  for i := 0 to High(Kinds) do
+    for pos_ in TTyBadgePosition do
+      for anchored := False to True do
+      begin
+        { All corners on a button, which goes by its caption, and on a group box, which goes by its
+          children. One is enough for the others. }
+        if ((pos_ <> bpBottomRight) or anchored) and (i <> 0) and (i <> 4) then Continue;
+        FreeAndNil(FForm);
+        SetUp;
+        FForm.SetBounds(20000, 100, 500, 300);
+        FForm.Font.PixelsPerInch := 96;
+        B := nil;
+        t := Make;
+        twin := Make;
+        B := TTyBadge.Create(FForm);
+        B.Value := 5;
+        B.Position := pos_;
+        if anchored then B.Anchors := [akRight, akBottom];
+        B.Target := t;
+        anchors_ := B.Anchors;
+        what := Format('%s, corner %d, anchored %s', [Kinds[i].ClassName, Ord(pos_),
+          BoolToStr(anchored, True)]);
+        FForm.Show;
+        Check('');
+        B.Value := 120;
+        Check(', another value');
+        Both('Many more messages', 9);
+        Check(', a longer caption');
+        Both('M', 9);
+        Check(', a shorter one');
+        Both('M', 20);
+        Check(', a larger font');
+        FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 500, 750);
+        Check(', at 144');
+        FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 144, 96, 750, 500);
+        Check(', back at 96');
+        AssertTrue(what + ': its Anchors, which are saved, are as they were', B.Anchors = anchors_);
+      end;
+end;
+
+{ The panel asks the group box for its size, which has no AutoSize itself. }
+procedure TTyBadgeControlTest.TestOnAGroupBoxInAPanelWithAutoSize;
+var
+  k: Integer;
+  p: array[0..1] of TTyPanel;
+  g: array[0..1] of TTyGroupBox;
+  B: TTyBadge;
+
+  procedure Check(const AWhen: string);
+  begin
+    Application.ProcessMessages;
+    AssertEquals('the panel is as without a badge' + AWhen, Format('%d x %d', [p[1].Width, p[1].Height]),
+      Format('%d x %d', [p[0].Width, p[0].Height]));
+    AssertEquals('the group box too' + AWhen, Format('%d x %d', [g[1].Width, g[1].Height]),
+      Format('%d x %d', [g[0].Width, g[0].Height]));
+    AssertEquals('the badge is in its corner' + AWhen, g[0].ClientWidth
+      - MulDiv(TyBadgeInset, FForm.Font.PixelsPerInch, 96), B.Left + B.Width);
+  end;
+
+begin
+  FForm.SetBounds(20000, 100, 500, 300);
+  FForm.Font.PixelsPerInch := 96;
+  for k := 0 to 1 do
+  begin
+    p[k] := TTyPanel.Create(FForm);
+    p[k].Parent := FForm;
+    p[k].SetBounds(10, 10, 200, 100);
+    g[k] := TTyGroupBox.Create(FForm);
+    g[k].Parent := p[k];
+    g[k].Align := alTop;
+    g[k].Height := 60;
+    with TTyButton.Create(FForm) do
+    begin
+      SetBounds(10, 20, 90, 28);
+      Parent := g[k];
+    end;
+    p[k].AutoSize := True;
+  end;
+  B := TTyBadge.Create(FForm);
+  B.Value := 5;
+  B.Target := g[0];
+  FForm.Show;
+  Check('');
+  B.Value := 120;
+  Check(', another value');
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 500, 750);
+  Check(', at 144');
+end;
+
+{ LCL passes over a control that says it is not visible when it places one that is anchored to it. }
+procedure TTyBadgeControlTest.TestAControlAnchoredToItHasItsPlace;
+var
+  auto: Boolean;
+  p: TPanel;
+  B: TTyBadge;
+  l: TLabel;
+begin
+  for auto := False to True do
+  begin
+    FreeAndNil(FForm);
+    SetUp;
+    FForm.SetBounds(20000, 100, 400, 200);
+    p := TPanel.Create(FForm);
+    p.SetBounds(10, 10, 200, 40);
+    p.Parent := FForm;
+    with TTyButton.Create(FForm) do
+    begin
+      SetBounds(0, 0, 200, 40);
+      Parent := p;
+    end;
+    B := TTyBadge.Create(FForm);
+    B.Value := 5;
+    B.Target := p;
+    l := TLabel.Create(FForm);
+    l.Caption := 'new';
+    l.Parent := p;
+    l.Anchors := [akTop, akRight];
+    l.AnchorSide[akRight].Control := B;
+    l.AnchorSide[akRight].Side := asrLeft;
+    l.BorderSpacing.Right := 4;
+    p.AutoSize := auto;
+    FForm.Show;
+    Application.ProcessMessages;
+    AssertEquals(Format('beside the badge, AutoSize %s', [BoolToStr(auto, True)]), B.Left - 4,
+      l.Left + l.Width);
+    B.Value := 120;
+    Application.ProcessMessages;
+    AssertEquals(Format('and with a wider one, AutoSize %s', [BoolToStr(auto, True)]), B.Left - 4,
+      l.Left + l.Width);
+  end;
+end;
+
+procedure TTyBadgeControlTest.ToTheOtherCorner(Sender: TObject);
+begin
+  (FForm.FindComponent('Badge') as TTyBadge).Position := bpTopLeft;
+end;
+
+{ The panel moves with the right side of the form, and has nothing to paint for that. Its handler,
+  which runs in the midst of the layout, moves the badge from one corner to another. }
+procedure TTyBadgeControlTest.TestMovedWhileItsTargetIsLaidOutItIsRepainted;
+{$IFDEF LCLWin32}
+var
+  p: TPanel;
+  B: TTyBadge;
+  was, r: TRect;
+begin
+  FForm.SetBounds(20000, 100, 300, 200);
+  p := TPanel.Create(FForm);
+  p.SetBounds(50, 0, 200, 100);
+  p.Anchors := [akTop, akRight];
+  p.Parent := FForm;
+  B := TTyBadge.Create(FForm);
+  B.Name := 'Badge';
+  B.Value := 5;
+  B.Target := p;
+  FForm.Show;
+  Application.ProcessMessages;
+  Windows.ValidateRect(p.Handle, nil);
+  was := B.BoundsRect;
+  FForm.Width := 320;
+  AssertEquals('setup: the panel has moved', 70, p.Left);
+  AssertFalse('setup: with nothing to paint', Windows.GetUpdateRect(p.Handle, @r, False));
+  p.OnChangeBounds := @ToTheOtherCorner;
+  FForm.Width := 340;
+  AssertTrue('setup: the badge is in the other corner', B.Left < was.Left);
+  AssertTrue('the panel has something to paint', Windows.GetUpdateRect(p.Handle, @r, False));
+  AssertEquals('from where the badge is', Format('%d,%d', [B.Left, B.Top]),
+    Format('%d,%d', [r.Left, r.Top]));
+  AssertEquals('to where it was', Format('%d,%d', [was.Right, was.Bottom]),
+    Format('%d,%d', [r.Right, r.Bottom]));
+end;
+{$ELSE}
+begin
+  Ignore('asks the Win32 window system for the update region');
+end;
+{$ENDIF}
+
+procedure TTyBadgeControlTest.Count(Sender: TObject);
+begin
+  Inc(FMoves);
+end;
+
+procedure TTyBadgeControlTest.TestItIsThereSaveForTheLayout;
+var
+  p: TPanel;
+  B: TTyBadge;
+begin
+  FForm.SetBounds(20000, 100, 300, 200);
+  FForm.Font.PixelsPerInch := 96;
+  p := TPanel.Create(FForm);
+  p.SetBounds(0, 0, 200, 100);
+  p.Parent := FForm;
+  B := TTyBadge.Create(FForm);
+  B.Value := 5;
+  B.Target := p;
+  FForm.Show;
+  Application.ProcessMessages;
+  B.OnResize := @Count;
+  FMoves := 0;
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, 96, 144, 300, 450);
+  Application.ProcessMessages;
+  AssertEquals('its OnResize runs when the form is scaled', 1, FMoves);
+  FForm.DisableAutoSizing;
+  try
+    AssertTrue('there while no layout can run', B.IsControlVisible);
+  finally
+    FForm.EnableAutoSizing;
+  end;
+  p.Visible := False;
+  AssertTrue('its own Visible, not the panel''s', B.IsControlVisible);
+  AssertFalse('it does not show with the panel', B.IsVisible);
+  p.Visible := True;
+  B.Visible := False;
+  AssertFalse('nor by its own Visible', B.IsVisible or B.IsControlVisible);
 end;
 
 initialization

@@ -42,6 +42,7 @@ uses tyControls.Badge, tyControls.Button;   // 后者提供 bpTopRight 等枚举
 
 - 放进工具条、控件条、手风琴等自己排布子控件的容器,角标保持这个大小,在行里垂直居中(4.0 起,#773;以前窗体显示时报 “ChangeBounds loop detected”)。LCL 自己的 `TToolBar` 只认 `AutoSize`,放在那里要设成 `True`。
 - 设了 `Target` 的角标不参与这种排布:目标是工具条上的一个标签,或者就是工具条本身,角标都贴在它的角上,不占位置。
+- 目标是有句柄的控件(按钮、编辑框、分组框等)时,目标的 `AutoSize` 不把角标算进去:目标的大小和没有角标时一样,角标留在自己的角上(4.0 起,#782;以前窗体显示时报 “ChangeBounds loop detected”)。
 - 用代码设了 `Align`,或者 `Anchors` 同时包含相对的两边时,被拉伸的方向由父控件定,角标仍按自然尺寸画在分到的位置里:靠左(从右往左时靠右),垂直居中。
 
 ---
