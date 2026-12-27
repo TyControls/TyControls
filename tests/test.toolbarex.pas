@@ -134,6 +134,8 @@ type
     procedure RunSlowMenu(Sender: TObject);
     procedure RunOwnWindow(Sender: TObject);
     procedure WidenTheBar(Sender: TObject);
+    procedure FreeTheBar(Sender: TObject);
+    procedure RunTheOther(Sender: TObject);
     procedure LookAround;
     function Flyout: TTyPopupSurface;
     procedure OpenFlyout(AFromTheForm: Boolean = True);
@@ -153,6 +155,7 @@ type
     procedure TestTheToolIsFreedMeanwhile;
     procedure TestTheBarIsFreedMeanwhile;
     procedure TestTheFormIsFreedMeanwhile;
+    procedure TestAToolThatFreesTheBar;
   end;
   {$ENDIF}
 
@@ -1360,6 +1363,18 @@ begin
   FBar.Width := 480;
 end;
 
+procedure TToolBarExOpened766Test.FreeTheBar(Sender: TObject);
+begin
+  Inc(FRuns);
+  FreeAndNil(FBar);
+end;
+
+procedure TToolBarExOpened766Test.RunTheOther(Sender: TObject);
+begin
+  Inc(FRuns);
+  FCommand.Click;
+end;
+
 function TToolBarExOpened766Test.Flyout: TTyPopupSurface;
 var
   i: Integer;
@@ -1696,6 +1711,40 @@ begin
     end;
   finally
     other.Free;
+  end;
+end;
+{ #770: the bar queued a call on itself after the tool's OnClick, freed by that or not. Also where
+  one tool's OnClick runs another's. }
+procedure TToolBarExOpened766Test.TestAToolThatFreesTheBar;
+var
+  b: TTySpeedButton;
+  byAnother: Boolean;
+begin
+  for byAnother := False to True do
+  begin
+    if byAnother then
+    begin
+      TearDown;
+      SetUp;
+    end;
+    FCommand.OnClick := @FreeTheBar;
+    b := TTySpeedButton.Create(FForm);
+    b.Parent := FBar;
+    b.Left := 600;
+    b.Width := 70;
+    b.OnClick := @RunTheOther;
+    OpenFlyout;
+    BeginPoison;
+    try
+      if byAnother then ClickAt(b) else ClickAt(FCommand);
+      Pump720(50);
+      AssertEquals('it ran', 1 + Ord(byAnother), FRuns);
+      AssertNull('and freed the bar', FBar);
+      AssertSame('the tool is where the bar was', FForm, FCommand.Parent);
+      ClickAt(FEdit);
+    finally
+      EndPoison;
+    end;
   end;
 end;
 {$ENDIF}
