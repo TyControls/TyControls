@@ -141,12 +141,12 @@
 |---|---|
 | `Count`、`Items[i]` | 选中的记录数、第 i 条的书签 |
 | `CurrentRowSelected` | 当前记录选中没有；赋值就选中或取消 |
-| `IndexOf(书签)` | 这条记录在不在里面（-1 = 不在）；比较用数据集的 `CompareBookmarks` |
+| `IndexOf(书签)` | 这条记录在不在里面（-1 = 不在） |
 | `Clear` | 清空选区 |
 | `Delete` | 把选中的记录从数据集里删掉，然后清空 |
-| `Refresh` | 去掉数据集已经不认的书签（`BookmarkValid`），有去掉的返回 True |
+| `Refresh` | 去掉记录已经不在的书签，有去掉的返回 True |
 
-书签由数据集生成、比较和释放。删除选中的记录：
+书签由数据集生成和释放。删除选中的记录：
 
 ```pascal
 if Grid.SelectedRows.Count > 0 then
@@ -162,6 +162,8 @@ begin
   Total := Total + Orders.FieldByName('Amount').AsFloat;
 end;
 ```
+
+`TBufDataset` 和 `TSQLQuery` 的书签是指向记录的指针。选中的新记录被 `CancelUpdates` 取消后，表格会把它们从选区里去掉。删除并 `ApplyUpdates` 之后，那一项变成 `nil`，后面各项的序号不变，所以可以在循环里逐条删除、逐条提交；`Refresh` 会去掉这些空项。`DisableControls` 期间表格收不到通知，这时取消或提交更改之后要马上调用 `Refresh`，再使用 `SelectedRows` 或者新增记录（`Delete` 会自己先检查）。
 
 ---
 

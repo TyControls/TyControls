@@ -164,13 +164,14 @@ type
     var AText: string) of object;
 
   { LCL's TBookmarkList, for the rows the user picked under dgMultiselect: a bookmark per
-    record, made, compared (CompareBookmarks) and freed by the dataset. The list is the
+    record, made, compared (TyDBSameBookmark) and freed by the dataset. The list is the
     grid's; it empties when the dataset closes or dgMultiselect goes. }
   TTyBookmarkList = class
   private
     FGrid: TTyCustomDBGrid;
     FList: array of TBookmark;
     FDataSet: TDataSet;   // the one the bookmarks came from
+    FChanges, FRecords: Integer;    // of a TBufDataset, when it was last looked at
     function GetCount: Integer;
     function GetItem(AIndex: Integer): TBookmark;
     function GetCurrentRowSelected: Boolean;
@@ -178,6 +179,10 @@ type
     function LinkDataSet: TDataSet;
     procedure FreeOne(ABookmark: TBookmark);
     procedure Changed;
+    { Forget the bookmarks whose record is gone. AKeepPlaces: code may be going through the list,
+      so the others keep their index, and nil is where one was; none stays at the end. }
+    function DropGone(AKeepPlaces: Boolean): Boolean;
+    procedure DataSetChanged;
   public
     constructor Create(AGrid: TTyCustomDBGrid);
     destructor Destroy; override;
@@ -186,9 +191,10 @@ type
     procedure Delete;
     { The position of the record ABookmark marks, -1 when it is not selected. }
     function IndexOf(const ABookmark: TBookmark): Integer;
-    { Forget the bookmarks the dataset no longer holds (BookmarkValid); True when any went. }
+    { Forget the bookmarks whose record the dataset no longer has; True when any went. }
     function Refresh: Boolean;
     property Count: Integer read GetCount;
+    { nil when the record was deleted, and that applied (TBufDataset). }
     property Items[AIndex: Integer]: TBookmark read GetItem; default;
     { Is the dataset's current record selected? Setting it selects or deselects it. }
     property CurrentRowSelected: Boolean read GetCurrentRowSelected
@@ -800,7 +806,7 @@ implementation
 uses
   Variants, Dialogs, BGRABitmap, tyControls.StyleModel, tyControls.Dialogs,
   tyControls.ScrollBar,
-  tyControls.DB.StrConsts;
+  tyControls.DB.StrConsts, BufDataset;
 
 type
   { TControl keeps Text protected; the editor a handler gave OnSelectEditor is read and
@@ -1328,7 +1334,7 @@ begin
   ds := LinkDataSet;
   if (ds = nil) or (ABookmark = nil) or (ds <> FDataSet) then Exit;
   for i := 0 to High(FList) do
-    if ds.CompareBookmarks(FList[i], ABookmark) = 0 then Exit(i);
+    if TyDBSameBookmark(ds, FList[i], ABookmark, True) then Exit(i);
 end;
 
 function TTyBookmarkList.GetCurrentRowSelected: Boolean;
@@ -1369,6 +1375,7 @@ begin
   if AValue then
   begin
     n := Length(FList);
+    if n = 0 then DataSetChanged;
     SetLength(FList, n + 1);
     FList[n] := bm;
   end
@@ -1388,18 +1395,27 @@ end;
 procedure TTyBookmarkList.Delete;
 var
   ds: TDataSet;
-  i: Integer;
+  i, had: Integer;
 begin
   ds := LinkDataSet;
   if (ds = nil) or (Length(FList) = 0) then Exit;
   ds.DisableControls;
   try
-    for i := 0 to High(FList) do
+    ds.CheckBrowseMode;
+    Refresh;
+    i := 0;
+    while i < Length(FList) do
+    begin
       if ds.BookmarkValid(FList[i]) then
       begin
         ds.GotoBookmark(FList[i]);
+        had := ds.RecordCount;
         ds.Delete;
+        { A handler may have deleted others, which are marked, too. }
+        if (ds is TCustomBufDataset) and (ds.RecordCount <> had - 1) then DropGone(True);
       end;
+      Inc(i);
+    end;
   finally
     Clear;
     ds.EnableControls;
@@ -1407,25 +1423,51 @@ begin
 end;
 
 function TTyBookmarkList.Refresh: Boolean;
+begin
+  Result := DropGone(False);
+end;
+
+{ #775: what TBufDataset has to say about its records. When it holds fewer changes than before some
+  were cancelled or applied, and the records that went by it are freed: the next new one may get the
+  memory, and with it the bookmark. When it has fewer records as well they were cancelled. }
+procedure TTyBookmarkList.DataSetChanged;
 var
   ds: TDataSet;
+  changes: Integer;
+begin
+  ds := LinkDataSet;
+  if not (ds is TCustomBufDataset) then Exit;
+  changes := TCustomBufDataset(ds).ChangeCount;
+  if (Length(FList) > 0) and (changes < FChanges) then DropGone(ds.RecordCount >= FRecords);
+  FChanges := changes;
+  FRecords := ds.RecordCount;
+end;
+
+function TTyBookmarkList.DropGone(AKeepPlaces: Boolean): Boolean;
+var
+  ds: TDataSet;
+  gone: TBooleanDynArray;
   i, n: Integer;
 begin
   Result := False;
   ds := LinkDataSet;
-  if ds = nil then Exit;
+  if (ds = nil) or (Length(FList) = 0) then Exit;
+  gone := TyDBGoneBookmarks(ds, FList);
   n := 0;
   for i := 0 to High(FList) do
-    if ds.BookmarkValid(FList[i]) then
-    begin
-      FList[n] := FList[i];
-      Inc(n);
-    end
-    else
+  begin
+    if gone[i] then
     begin
       FreeOne(FList[i]);
+      FList[i] := nil;
       Result := True;
+      if not AKeepPlaces then Continue;
     end;
+    FList[n] := FList[i];
+    Inc(n);
+  end;
+  if AKeepPlaces then
+    while (n > 0) and (FList[n - 1] = nil) do Dec(n);
   SetLength(FList, n);
   if n = 0 then FDataSet := nil;
   if Result then Changed;
@@ -1991,6 +2033,7 @@ var
 begin
   if csDestroying in ComponentState then Exit;
   DataTold;
+  FSelectedRows.DataSetChanged;
   { Posted, cancelled, inserted, deleted, refreshed: the record under an open editor may be
     another one now. A post wrote the editor's text first (UpdateData); a cancel drops it. }
   wasOpen := EditorMode or FEditorClosedForData;

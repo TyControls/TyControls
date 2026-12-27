@@ -193,6 +193,53 @@ type
     procedure TestOneNotchFiresTheEventOnce;
   end;
 
+  { Told which records are gone it counts who asks it to compare two bookmarks, or to go to one of
+    those; it does not follow them. Its updates have nowhere to go, and are applied. }
+  TGoneRecordDataSet = class(TBufDataset)
+  protected
+    procedure InternalGotoBookmark(ABookmark: Pointer); override;
+    procedure ApplyRecUpdate(UpdateKind: TUpdateKind); override;
+  public
+    Gone: array of TBookmark;
+    Compared, Followed: Integer;
+    procedure IsGone(const ABookmark: TBookmark);
+    function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint; override;
+  end;
+
+  { #775: the bookmarks of a TBufDataset are pointers to its records. Rows are marked, and the
+    records of some of them go. }
+  TDBGridMarkedRowsTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FGrid: TDBGridEventProbe;
+    FData: TGoneRecordDataSet;
+    FSrc: TDataSource;
+    FMarks: array of Integer;
+    { A table of ten records, applied, IDs 1..10, and ANew more, 11.., which are not; the rows
+      AMarks are marked, and record 5 is the current one. }
+    procedure Show(ANew: Integer; const AMarks: array of Integer);
+    procedure Drop;
+    { All records, * after a marked one, and whether RecordCount is their number. }
+    function Rows: string;
+    { The marked ones of the new records are gone. }
+    procedure Cancel;
+    procedure DeleteRow(AID: Integer);
+    procedure DeleteTheSixth(DataSet: TDataSet);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestCancelledRows;
+    procedure TestDeletingTheMarkedRowsAfterThat;
+    procedure TestARowIsDeletedByCodeBefore;
+    procedure TestARowIsDeletedByAHandlerMeanwhile;
+    procedure TestDeletedAndApplied;
+    procedure TestALoopThatDeletesAndApplies;
+    procedure TestRefresh;
+    procedure TestASortedTable;
+    procedure TestOnlyTheRowsThatAreLeft;
+  end;
+
 implementation
 
 uses
@@ -254,6 +301,38 @@ begin
   Result := inherited BookmarkValid(ABookmark);
   if Result and (Stale <> nil) and (CompareBookmarks(ABookmark, Stale) = 0) then
     Result := False;
+end;
+
+{ =============================================================== TGoneRecordDataSet ===== }
+
+procedure TGoneRecordDataSet.IsGone(const ABookmark: TBookmark);
+begin
+  SetLength(Gone, Length(Gone) + 1);
+  Gone[High(Gone)] := ABookmark;
+end;
+
+procedure TGoneRecordDataSet.InternalGotoBookmark(ABookmark: Pointer);
+var
+  i: Integer;
+begin
+  for i := 0 to High(Gone) do
+    if PBufBookmark(ABookmark)^.BookmarkData = PBufBookmark(@Gone[i][0])^.BookmarkData then
+    begin
+      Inc(Followed);
+      Exit;
+    end;
+  inherited InternalGotoBookmark(ABookmark);
+end;
+
+procedure TGoneRecordDataSet.ApplyRecUpdate(UpdateKind: TUpdateKind);
+begin
+end;
+
+function TGoneRecordDataSet.CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint;
+begin
+  Inc(Compared);
+  if Gone <> nil then Exit(1);
+  Result := inherited CompareBookmarks(Bookmark1, Bookmark2);
 end;
 
 { ================================================================ TDBGridEventProbe ===== }
@@ -1725,6 +1804,343 @@ begin
   AssertEquals('without one: once', 1, FCount);
 end;
 
+{ ============================================================ TDBGridMarkedRowsTest ===== }
+
+procedure TDBGridMarkedRowsTest.SetUp;
+begin
+  NeedDBWidgetSet;
+end;
+
+procedure TDBGridMarkedRowsTest.TearDown;
+begin
+  Drop;
+end;
+
+procedure TDBGridMarkedRowsTest.Drop;
+begin
+  FreeAndNil(FForm);
+  FreeAndNil(FSrc);
+  FreeAndNil(FData);
+end;
+
+procedure TDBGridMarkedRowsTest.Show(ANew: Integer; const AMarks: array of Integer);
+var
+  i: Integer;
+begin
+  Drop;
+  FData := TGoneRecordDataSet.Create(nil);
+  FData.FieldDefs.Add('ID', ftInteger);
+  FData.FieldDefs.Add('Name', ftString, 20);
+  FData.CreateDataset;
+  for i := 1 to 10 + ANew do
+  begin
+    FData.AppendRecord([i, 'n' + IntToStr(i)]);
+    if i = 10 then FData.MergeChangeLog;
+  end;
+  FSrc := TDataSource.Create(nil);
+  FSrc.DataSet := FData;
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 640, 500);
+  FGrid := TDBGridEventProbe.Create(FForm);
+  FGrid.Parent := FForm;
+  FGrid.SetBounds(0, 0, 600, 260);
+  FGrid.Options := FGrid.Options + [dgMultiselect, dgPersistentMultiSelect];
+  FGrid.DataSource := FSrc;
+  SetLength(FMarks, Length(AMarks));
+  for i := 0 to High(AMarks) do
+  begin
+    FMarks[i] := AMarks[i];
+    { as the user does: the grid hears of moves only }
+    FData.MoveBy(AMarks[i] - FData.FieldByName('ID').AsInteger);
+    FGrid.SelectedRows.CurrentRowSelected := True;
+  end;
+  AssertEquals('setup: marked', Length(AMarks), FGrid.SelectedRows.Count);
+  FData.MoveBy(5 - FData.FieldByName('ID').AsInteger);
+  FGrid.PaintNow;
+  FData.Compared := 0;
+end;
+
+procedure TDBGridMarkedRowsTest.Cancel;
+var
+  i: Integer;
+  them: array of TBookmark;
+begin
+  SetLength(them, FGrid.SelectedRows.Count);
+  for i := 0 to High(them) do them[i] := FGrid.SelectedRows[i];
+  FData.DisableControls;
+  try
+    FData.CancelUpdates;
+    for i := 0 to High(them) do
+      if FMarks[i] > 10 then FData.IsGone(them[i]);
+  finally
+    FData.EnableControls;
+  end;
+end;
+
+procedure TDBGridMarkedRowsTest.DeleteRow(AID: Integer);
+var
+  bm: TBookmark;
+begin
+  AssertTrue('setup: the record', FData.Locate('ID', AID, []));
+  bm := FData.GetBookmark;
+  FData.Delete;
+  FData.IsGone(bm);
+end;
+
+function TDBGridMarkedRowsTest.Rows: string;
+var
+  n: Integer;
+begin
+  Result := '';
+  n := 0;
+  FData.Gone := nil;
+  FData.First;
+  while not FData.EOF and (n < 100) do
+  begin
+    Inc(n);
+    Result := Result + FData.FieldByName('ID').AsString;
+    if FGrid.SelectedRows.CurrentRowSelected then Result := Result + '*';
+    Result := Result + ' ';
+    FData.Next;
+  end;
+  AssertEquals('RecordCount', n, FData.RecordCount);
+end;
+
+{ The rows that are left stay marked. The ones that are added have the memory of those that went,
+  or may have it, and are not. }
+procedure TDBGridMarkedRowsTest.TestCancelledRows;
+var
+  way, i: Integer;
+  what: string;
+begin
+  for way := 0 to 1 do
+  begin
+    what := Format('way %d', [way]);
+    Show(3, [2, 11, 8, 12, 13]);
+    if way = 1 then FData.DisableControls;
+    Cancel;
+    FGrid.PaintNow;
+    if way = 1 then FData.EnableControls;
+    FGrid.PaintNow;
+    AssertEquals(what + ': two are left', 2, FGrid.SelectedRows.Count);
+    for i := 21 to 23 do FData.AppendRecord([i, 'new']);
+    AssertEquals(what, '1 2* 3 4 5 6 7 8* 9 10 21 22 23 ', Rows);
+    AssertEquals(what + ': nothing compared', 0, FData.Compared);
+  end;
+end;
+
+procedure TDBGridMarkedRowsTest.TestDeletingTheMarkedRowsAfterThat;
+var
+  way: Integer;
+  what: string;
+begin
+  for way := 0 to 3 do
+  begin
+    what := Format('way %d', [way]);
+    Show(3, [2, 11, 8, 13]);
+    if way > 0 then FData.DisableControls;
+    Cancel;
+    if way = 2 then FData.Edit;
+    if way = 3 then FData.Append;
+    FGrid.SelectedRows.Delete;
+    if way > 0 then FData.EnableControls;
+    AssertEquals(what + ': not followed', 0, FData.Followed);
+    AssertEquals(what + ': none is marked', 0, FGrid.SelectedRows.Count);
+    AssertEquals(what, '1 3 4 5 6 7 9 10 ', Rows);
+  end;
+end;
+
+{ Deleted, but not freed: it was deleted once more, and the dataset had one record less than it
+  has. }
+procedure TDBGridMarkedRowsTest.TestARowIsDeletedByCodeBefore;
+var
+  way: Integer;
+  what: string;
+begin
+  for way := 0 to 1 do
+  begin
+    what := Format('way %d', [way]);
+    Show(0, [2, 6, 8, 4]);
+    if way = 1 then FData.DisableControls;
+    DeleteRow(4);
+    FGrid.SelectedRows.Delete;
+    if way = 1 then FData.EnableControls;
+    AssertEquals(what + ': not followed', 0, FData.Followed);
+    AssertEquals(what, '1 3 5 7 9 10 ', Rows);
+  end;
+end;
+
+procedure TDBGridMarkedRowsTest.DeleteTheSixth(DataSet: TDataSet);
+begin
+  DataSet.AfterDelete := nil;
+  DeleteRow(6);
+end;
+
+procedure TDBGridMarkedRowsTest.TestARowIsDeletedByAHandlerMeanwhile;
+begin
+  Show(0, [2, 8, 4, 6]);
+  FData.AfterDelete := @DeleteTheSixth;
+  FGrid.SelectedRows.Delete;
+  AssertEquals('not followed', 0, FData.Followed);
+  AssertEquals('1 3 5 7 9 10 ', Rows);
+end;
+
+{ Its memory is free when the deletion has been applied, and the next new record gets it. }
+procedure TDBGridMarkedRowsTest.TestDeletedAndApplied;
+var
+  way, i: Integer;
+  what: string;
+begin
+  for way := 0 to 1 do
+  begin
+    what := Format('way %d', [way]);
+    if way = 0 then Show(0, [2, 4, 8]) else Show(0, [2, 8, 4]);
+    DeleteRow(4);
+    FData.ApplyUpdates;
+    if way = 0 then
+      AssertTrue(what + ': the others have their places', (FGrid.SelectedRows.Count = 3)
+        and (FGrid.SelectedRows[1] = nil) and (FGrid.SelectedRows[2] <> nil))
+    else
+      AssertEquals(what + ': there is none after it', 2, FGrid.SelectedRows.Count);
+    for i := 21 to 23 do FData.AppendRecord([i, 'new']);
+    AssertEquals(what, '1 2* 3 5 6 7 8* 9 10 21 22 23 ', Rows);
+    AssertEquals(what + ': Refresh', way = 0, FGrid.SelectedRows.Refresh);
+    AssertEquals(what + ': closes the gap', 2, FGrid.SelectedRows.Count);
+    AssertEquals(what, '1 2* 3 5 6 7 8* 9 10 21 22 23 ', Rows);
+  end;
+end;
+
+{ What an application does that writes each deletion at once. }
+procedure TDBGridMarkedRowsTest.TestALoopThatDeletesAndApplies;
+var
+  way, i, n: Integer;
+
+  procedure TakeOne(AIndex: Integer);
+  begin
+    FData.GotoBookmark(FGrid.SelectedRows[AIndex]);
+    FData.Delete;
+    FData.ApplyUpdates;
+  end;
+
+begin
+  for way := 0 to 1 do
+  begin
+    Show(1, [2, 4, 11, 8]);
+    n := FGrid.SelectedRows.Count;
+    if way = 0 then
+      for i := 0 to n - 1 do TakeOne(i)
+    else
+      for i := n - 1 downto 0 do TakeOne(i);
+    AssertEquals(Format('way %d: none is left', [way]), 0, FGrid.SelectedRows.Count);
+    AssertEquals(Format('way %d', [way]), '1 3 5 6 7 9 10 ', Rows);
+  end;
+end;
+
+procedure TDBGridMarkedRowsTest.TestRefresh;
+var
+  way: Integer;
+begin
+  for way := 0 to 1 do
+  begin
+    Show(2, [2, 11, 8, 12]);
+    FData.DisableControls;
+    try
+      Cancel;
+      if way = 1 then FData.Edit;
+      AssertTrue('some went', FGrid.SelectedRows.Refresh);
+      AssertEquals('two are left', 2, FGrid.SelectedRows.Count);
+      AssertFalse('no more', FGrid.SelectedRows.Refresh);
+    finally
+      FData.EnableControls;
+    end;
+    FData.Cancel;
+    AssertEquals('1 2* 3 4 5 6 7 8* 9 10 ', Rows);
+  end;
+end;
+
+{ CancelUpdates puts a deleted record back in the order that is shown, and in no other. In that of
+  the table it still has the new record after it that was there, and is gone. }
+procedure TDBGridMarkedRowsTest.TestASortedTable;
+var
+  way: Integer;
+begin
+  for way := 0 to 1 do
+  begin
+    Show(0, [2, 5, 8]);
+    FData.IndexFieldNames := 'Name';
+    FData.Locate('ID', 6, []);
+    FData.InsertRecord([11, 'zz']);
+    FData.Locate('ID', 5, []);
+    FData.Delete;
+    FData.DisableControls;
+    FData.CancelUpdates;
+    if way = 1 then FData.Locate('ID', 5, []);
+    FData.EnableControls;
+    AssertEquals(Format('way %d: on', [way]), 6 - way, FData.FieldByName('ID').AsInteger);
+    AssertEquals(Format('way %d: marked', [way]), 3, FGrid.SelectedRows.Count);
+    AssertEquals(Format('way %d', [way]), '1 10 2* 3 4 5* 6 7 8* 9 ', Rows);
+  end;
+
+  { an index that cannot be found: the marks go, and nothing is read that may be freed }
+  FData.IndexDefs.Find('CUSTOM_ORDER').Name := 'another';
+  AssertTrue('the order is not known', FGrid.SelectedRows.Refresh);
+  AssertEquals('none is marked', 0, FGrid.SelectedRows.Count);
+end;
+
+{ Nothing else takes a mark away: a record that is changed, one that is deleted and comes back,
+  another order, what is applied, and a new record, which has no bookmark while it is typed. }
+procedure TDBGridMarkedRowsTest.TestOnlyTheRowsThatAreLeft;
+var
+  way: Integer;
+  want: string;
+begin
+  for way := 0 to 6 do
+  begin
+    Show(1, [2, 8, 11]);
+    want := '1 2* 3 4 5 6 7 8* 9 10 11* ';
+    case way of
+      0: FData.ApplyUpdates;
+      1: begin
+           FData.Edit;
+           FData.FieldByName('Name').AsString := 'other';
+           FData.Post;
+           FData.ApplyUpdates;
+         end;
+      2: begin
+           FData.Locate('ID', 8, []);
+           FData.Delete;
+           FData.CancelUpdates;
+           want := '1 2* 3 4 5 6 7 8* 9 10 ';
+         end;
+      3: begin
+           FData.IndexFieldNames := 'Name';
+           FData.ApplyUpdates;
+           want := '1 10 11* 2* 3 4 5 6 7 8* 9 ';
+         end;
+      4: begin
+           FData.Locate('ID', 5, []);
+           FData.Delete;
+           FData.ApplyUpdates;
+           want := '1 2* 3 4 6 7 8* 9 10 11* ';
+         end;
+      5: begin
+           FData.Insert;
+           FData.FieldByName('ID').AsInteger := 12;
+           FData.Post;
+           FData.RevertRecord;
+         end;
+      6: begin
+           FData.MergeChangeLog;
+           FData.Append;
+           AssertFalse('none went', FGrid.SelectedRows.Refresh);
+           FData.Cancel;
+         end;
+    end;
+    AssertEquals(Format('way %d', [way]), want, Rows);
+  end;
+end;
+
 initialization
+  RegisterTest(TDBGridMarkedRowsTest);
   RegisterTest(TDBGridEventsTest);
 end.

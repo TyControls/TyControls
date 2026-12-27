@@ -10,7 +10,7 @@ unit tyControls.DB.Common;
 interface
 
 uses
-  DB, DBCtrls;
+  Types, DB, DBCtrls;
 
 { May the user change AField through a control? Not when it is nil, computed (a calculated
   field, or one flagged Calculated), an auto-increment counter or a lookup field. The same
@@ -48,6 +48,18 @@ function TyDBLoadedDate(AValue: TDateTime; AIsNull: Boolean): TTyDBLoadedValue;
 { ALink.Active, and there is an open dataset. A data source tells its links one after the other
   that the dataset is gone or closed, and until then ALink.Active says what was. }
 function TyDBHasData(ALink: TDataLink): Boolean;
+
+{ Are A and B bookmarks of the same record? A dataset may write the same place another way, and
+  CompareBookmarks knows. But it takes two bookmarks which are still good, and the record of one
+  may be gone. TBufDataset (and TSQLQuery, which is one) would follow a pointer to it then. It
+  writes a place in one way only, so there the bytes tell. AAsk False: no other dataset is asked,
+  either. }
+function TyDBSameBookmark(ADataSet: TDataSet; const A, B: TBookmark; AAsk: Boolean): Boolean;
+{ Which of ABookmarks have no record any more? BookmarkValid tells, but TBufDataset's says yes to
+  all, also to that of a record which was cancelled, or deleted, and is not there to go to. Of that
+  one the records are looked through: no move, no event, and none is fetched. }
+function TyDBGoneBookmarks(ADataSet: TDataSet; const ABookmarks: array of TBookmark):
+  TBooleanDynArray;
 
 { --- A text goes to the record it was typed for, or nowhere (#757, #761). ---
 
@@ -189,7 +201,7 @@ function TyDBStoredNumber(AField: TField; AValue: Double): Double;
 implementation
 
 uses
-  Classes, SysUtils, BufDataset, LazUTF8;
+  Classes, SysUtils, BufDataset, DynHashArray, LazUTF8;
 
 function TyFieldIsEditable(AField: TField): Boolean;
 begin
@@ -260,6 +272,65 @@ begin
   Result := ALink.Active and (ALink.DataSet <> nil) and ALink.DataSet.Active;
 end;
 
+function TyDBSameBookmark(ADataSet: TDataSet; const A, B: TBookmark; AAsk: Boolean): Boolean;
+begin
+  if (Length(A) = Length(B)) and ((A = nil) or CompareMem(@A[0], @B[0], Length(A))) then
+    Exit(True);
+  Result := AAsk and not (ADataSet is TCustomBufDataset) and (ADataSet.CompareBookmarks(A, B) = 0);
+end;
+
+function TyDBGoneBookmarks(ADataSet: TDataSet; const ABookmarks: array of TBookmark):
+  TBooleanDynArray;
+var
+  i, left, order: Integer;
+  here: TBookmark;
+  missing: TDynHashArray;
+
+  { A bookmark of a TBufDataset is a pointer to the record. }
+  function RecordOf(const ABookmark: TBookmark): PBufRecLinkItem;
+  begin
+    Result := PBufBookmark(@ABookmark[0])^.BookmarkData;
+  end;
+
+  procedure Look(ARecord: PBufRecLinkItem; AForward: Boolean);
+  begin
+    while (ARecord <> nil) and (left > 0) and (missing.Count > 0) do
+    begin
+      if missing.Contains(ARecord) then missing.Remove(ARecord);
+      Dec(left);
+      if AForward then ARecord := ARecord[order].next else ARecord := ARecord[order].prior;
+    end;
+  end;
+
+begin
+  Result := nil;
+  SetLength(Result, Length(ABookmarks));
+  for i := 0 to High(ABookmarks) do Result[i] := not ADataSet.BookmarkValid(ABookmarks[i]);
+  if not (ADataSet is TCustomBufDataset) or not (ADataSet.State in [dsBrowse, dsEdit]) then Exit;
+  missing := TDynHashArray.Create;
+  try
+    for i := 0 to High(ABookmarks) do
+      if not Result[i] then missing.Add(RecordOf(ABookmarks[i]));
+    { The current record is there, and the others are linked to it in both directions. After the last
+      one comes a spare, which is not to be looked at: RecordCount tells when that is.
+      There are links for each index, and CancelUpdates puts a deleted record back into the one in use
+      only. If that is not found, renamed meanwhile, no record is: a mark less, but none that leads
+      to a freed record. }
+    here := ADataSet.GetBookmark;
+    with TCustomBufDataset(ADataSet) do order := IndexDefs.IndexOf(IndexName);
+    if (here <> nil) and (order >= 0) then
+    begin
+      left := ADataSet.RecordCount;
+      Look(RecordOf(here), False);
+      Look(RecordOf(here)[order].next, True);
+    end;
+    for i := 0 to High(ABookmarks) do
+      if not Result[i] then Result[i] := missing.Contains(RecordOf(ABookmarks[i]));
+  finally
+    missing.Free;
+  end;
+end;
+
 { Is there a value in ANow wherever there is one in ANoted? It may be another one. }
 function NoneIsGone(const ANow, ANoted: string): Boolean;
 var
@@ -307,7 +378,6 @@ end;
 function TyDBIsMarkedRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark;
   ASure: Boolean): Boolean;
 var
-  place: TBookmark;
   values: string;
 begin
   Result := False;
@@ -320,15 +390,7 @@ begin
     Exit(ADataSet.Modified or (RecordValues(ADataSet) = AMark.Values));
   if ASure and (AMark.Place = nil) then Exit(True);
   if not AMark.IsNew and (AMark.Place = nil) then Exit;
-  place := ADataSet.GetBookmark;
-  if (Length(place) <> Length(AMark.Place))
-    or ((place <> nil) and not CompareMem(@place[0], @AMark.Place[0], Length(place))) then
-    { A dataset may write the same place another way, and CompareBookmarks knows. But it takes two
-      bookmarks which are still good, and the record may be gone with nobody told yet: another
-      control hears of it first. TBufDataset (and TSQLQuery, which is one) would follow a pointer
-      to it then. It writes a place in one way only, so there the bytes have told already. }
-    Exit(ASure and not (ADataSet is TCustomBufDataset)
-      and (ADataSet.CompareBookmarks(AMark.Place, place) = 0));
+  if not TyDBSameBookmark(ADataSet, AMark.Place, ADataSet.GetBookmark, ASure) then Exit;
   if ASure or (AMark.Count < 0) then Exit(True);
   values := RecordValues(ADataSet);
   if not AMark.IsNew then
