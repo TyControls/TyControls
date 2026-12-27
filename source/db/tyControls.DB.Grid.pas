@@ -169,7 +169,10 @@ type
   TTyBookmarkList = class
   private
     FGrid: TTyCustomDBGrid;
-    FList: array of TBookmark;
+    FMarks: TTyDBRecordMarks;
+    { #785: the record in edit as it was before, and what is known to have been written since. }
+    FEdited: TTyDBRecordMark;
+    FWritten: string;
     FDataSet: TDataSet;   // the one the bookmarks came from
     FChanges, FRecords: Integer;    // of a TBufDataset, when it was last looked at
     function GetCount: Integer;
@@ -183,6 +186,16 @@ type
       so the others keep their index, and nil is where one was; none stays at the end. }
     function DropGone(AKeepPlaces: Boolean): Boolean;
     procedure DataSetChanged;
+    { Is the dataset on FEdited, and does the record hold FWritten? }
+    function IsEdited: Boolean;
+    { Told that the record in edit was written to, or else that the dataset may have changed. }
+    procedure EditTold(AWritten: Boolean);
+    { The current record, to be marked. }
+    function CurrentRecord: TTyDBRecordMark;
+    { The current record has the bookmark of mark AIndex. Is it the one that was marked? }
+    function IsTheOne(AIndex: Integer): Boolean;
+    { The marked records, the last one in the table first. }
+    function LastFirst: TTyDBRecordMarks;
   public
     constructor Create(AGrid: TTyCustomDBGrid);
     destructor Destroy; override;
@@ -997,7 +1010,10 @@ end;
 
 procedure TTyDBGridDataLink.UpdateData;
 begin
-  if FGrid <> nil then FGrid.LinkUpdateData;
+  if FGrid = nil then Exit;
+  FGrid.LinkUpdateData;
+  { The link is not told of what the grid has just written, and a TJSONDataSet tells of nothing. }
+  FGrid.FSelectedRows.EditTold(True);
 end;
 
 function TTyDBGridDataLink.MoveBy(Distance: Integer): Integer;
@@ -1312,25 +1328,25 @@ end;
 
 function TTyBookmarkList.GetCount: Integer;
 begin
-  Result := Length(FList);
+  Result := Length(FMarks);
 end;
 
 function TTyBookmarkList.GetItem(AIndex: Integer): TBookmark;
 begin
-  if (AIndex < 0) or (AIndex >= Length(FList)) then
+  if (AIndex < 0) or (AIndex >= Length(FMarks)) then
     raise EListError.CreateFmt('TTyBookmarkList: index %d out of bounds (count %d)',
-      [AIndex, Length(FList)]);
-  Result := FList[AIndex];
+      [AIndex, Length(FMarks)]);
+  Result := FMarks[AIndex].Place;
 end;
 
 procedure TTyBookmarkList.Clear;
 var
   i: Integer;
 begin
-  if Length(FList) = 0 then Exit;
-  for i := 0 to High(FList) do
-    FreeOne(FList[i]);
-  SetLength(FList, 0);
+  if Length(FMarks) = 0 then Exit;
+  for i := 0 to High(FMarks) do
+    FreeOne(FMarks[i].Place);
+  SetLength(FMarks, 0);
   FDataSet := nil;
   Changed;
 end;
@@ -1343,21 +1359,75 @@ begin
   Result := -1;
   ds := LinkDataSet;
   if (ds = nil) or (ABookmark = nil) or (ds <> FDataSet) then Exit;
-  for i := 0 to High(FList) do
-    if TyDBSameBookmark(ds, FList[i], ABookmark, True) then Exit(i);
+  for i := 0 to High(FMarks) do
+    if TyDBSameBookmark(ds, ABookmark, FMarks[i].Place, True) then Exit(i);
+end;
+
+function TTyBookmarkList.IsEdited: Boolean;
+var
+  ds: TDataSet;
+begin
+  ds := LinkDataSet;
+  Result := (FEdited.Place <> nil) and TyDBSameBookmark(ds, FEdited.Place, ds.GetBookmark, False)
+    and (TyDBMarkRecord(ds).Values = FWritten);
+end;
+
+{ #785: a record that is written to stays the one that was marked. That can be said as long as the
+  grid is told of all that is written: the mark is noted anew when the record is posted. }
+procedure TTyBookmarkList.EditTold(AWritten: Boolean);
+var
+  ds: TDataSet;
+  i: Integer;
+begin
+  ds := LinkDataSet;
+  if (ds = nil) or not (dgMultiselect in FGrid.FDBOptions)
+    or not (ds.State in [dsBrowse, dsEdit]) then
+  begin
+    FEdited.Place := nil;
+    Exit;
+  end;
+  if FEdited.Place <> nil then
+  begin
+    if AWritten then FWritten := TyDBMarkRecord(ds).Values;
+    if IsEdited then
+    begin
+      if ds.State = dsEdit then Exit;
+      i := IndexOf(FEdited.Place);
+      if (i >= 0) and (FMarks[i].Values = FEdited.Values) then FMarks[i] := TyDBNoteRecord(ds);
+    end;
+    FEdited.Place := nil;
+  end;
+  if ds.State <> dsEdit then Exit;
+  FEdited := TyDBNoteRecord(ds);
+  FWritten := FEdited.Values;
+  i := IndexOf(FEdited.Place);
+  if (i >= 0) and TyDBIsSameRecord(ds, FMarks[i]) then FMarks[i] := FEdited;
+end;
+
+function TTyBookmarkList.CurrentRecord: TTyDBRecordMark;
+begin
+  if IsEdited then Result := FEdited else Result := TyDBNoteRecord(LinkDataSet);
+end;
+
+function TTyBookmarkList.IsTheOne(AIndex: Integer): Boolean;
+begin
+  Result := TyDBIsSameRecord(LinkDataSet, FMarks[AIndex])
+    or (IsEdited and (FMarks[AIndex].Values = FEdited.Values));
 end;
 
 function TTyBookmarkList.GetCurrentRowSelected: Boolean;
 var
   ds: TDataSet;
   bm: TBookmark;
+  i: Integer;
 begin
   Result := False;
   ds := LinkDataSet;
-  if (ds = nil) or (Length(FList) = 0) or (ds.State in [dsInsert, dsSetKey]) then Exit;
+  if (ds = nil) or (Length(FMarks) = 0) or (ds.State in [dsInsert, dsSetKey]) then Exit;
   bm := ds.GetBookmark;
   try
-    Result := IndexOf(bm) >= 0;
+    i := IndexOf(bm);
+    Result := (i >= 0) and IsTheOne(i);
   finally
     ds.FreeBookmark(bm);
   end;
@@ -1380,57 +1450,54 @@ begin
   if AValue = (i >= 0) then
   begin
     ds.FreeBookmark(bm);
+    if not AValue then Exit;
+    { It may have been another record's until now, or have been changed. }
+    if not IsTheOne(i) then Changed;
+    FMarks[i] := CurrentRecord;
     Exit;
   end;
   if AValue then
   begin
-    n := Length(FList);
+    n := Length(FMarks);
     if n = 0 then DataSetChanged;
-    SetLength(FList, n + 1);
-    FList[n] := bm;
+    SetLength(FMarks, n + 1);
+    FMarks[n] := CurrentRecord;
+    FMarks[n].Place := bm;
   end
   else
   begin
     ds.FreeBookmark(bm);
-    FreeOne(FList[i]);
+    FreeOne(FMarks[i].Place);
     { Element by element: the bookmarks are managed, Move would skip their reference counts. }
-    for n := i to High(FList) - 1 do
-      FList[n] := FList[n + 1];
-    SetLength(FList, Length(FList) - 1);
-    if Length(FList) = 0 then FDataSet := nil;
+    for n := i to High(FMarks) - 1 do
+      FMarks[n] := FMarks[n + 1];
+    SetLength(FMarks, Length(FMarks) - 1);
+    if Length(FMarks) = 0 then FDataSet := nil;
   end;
   Changed;
 end;
 
-type
-  TMarkedRecords = array of TTyDBRecordMark;
-
-{ #778: the records of AMarks, the one that is last in the table first. The bookmark of a TMemDataset
-  is the place of the record, and those after a deleted one move up. The bookmark of a TBufDataset
-  stays with its record: its marks come as they are.
+{ #778: the bookmark of a TMemDataset is the place of the record, and those after a deleted one move
+  up. The bookmark of a TBufDataset stays with its record: its marks come as they are.
   #781: not every dataset can tell which of two bookmarks comes first. It says at which record it is
-  when it goes there, and what that holds is noted. }
-function LastFirst(ADataSet: TDataSet; const AMarks: array of TBookmark): TMarkedRecords;
+  when it goes there.
+  #785: only the marks that are still on their records, which are noted as they are now. }
+function TTyBookmarkList.LastFirst: TTyDBRecordMarks;
 var
+  ds: TDataSet;
   numbers: array of Integer;
-  mark: TTyDBRecordMark;
   here: TBookmark;
   i, at, after, half, number: Integer;
 begin
   Result := nil;
   numbers := nil;
-  if ADataSet is TCustomBufDataset then
+  ds := LinkDataSet;
+  here := ds.GetBookmark;
+  for i := 0 to High(FMarks) do
   begin
-    SetLength(Result, Length(AMarks));
-    for i := 0 to High(AMarks) do Result[i].Place := AMarks[i];
-    Exit;
-  end;
-  here := ADataSet.GetBookmark;
-  for i := 0 to High(AMarks) do
-  begin
-    if not TyDBGoTo(ADataSet, AMarks[i]) then Continue;
-    mark := TyDBMarkRecord(ADataSet);
-    number := ADataSet.RecNo;
+    if not TyDBGoTo(ds, FMarks[i].Place) or not IsTheOne(i) then Continue;
+    number := 0;
+    if not (ds is TCustomBufDataset) then number := ds.RecNo;
     at := 0;
     after := Length(Result);
     while at < after do
@@ -1438,45 +1505,40 @@ begin
       half := (at + after) div 2;
       if numbers[half] >= number then at := half + 1 else after := half;
     end;
-    System.Insert(mark, Result, at);
+    System.Insert(TyDBNoteRecord(ds), Result, at);
     System.Insert(number, numbers, at);
   end;
-  TyDBGoTo(ADataSet, here);
+  TyDBGoTo(ds, here);
 end;
 
 procedure TTyBookmarkList.Delete;
 var
   ds: TDataSet;
-  marks: TMarkedRecords;
-  bookmarks: array of TBookmark;
-  gone: TBooleanDynArray;
-  tells, buffers: Boolean;
+  marks: TTyDBRecordMarks;
+  told, stay: Boolean;
   i, had: Integer;
 begin
   ds := LinkDataSet;
-  if (ds = nil) or (Length(FList) = 0) then Exit;
+  if (ds = nil) or (Length(FMarks) = 0) then Exit;
   ds.DisableControls;
   try
+    told := IsEdited;
     ds.CheckBrowseMode;
+    if told then EditTold(True);      { posted now, and the grid was not told }
     Refresh;
-    tells := TyDBTellsValid(ds);
-    buffers := ds is TCustomBufDataset;
-    marks := LastFirst(ds, FList);
-    SetLength(bookmarks, Length(marks));
-    for i := 0 to High(marks) do bookmarks[i] := marks[i].Place;
-    gone := nil;
+    marks := LastFirst;
+    { The bookmark of a TBufDataset stays with its record, even when a handler changes that, until one
+      deletes others, or applies or cancels something. }
+    stay := ds is TCustomBufDataset;
     for i := 0 to High(marks) do
     begin
-      if ((gone <> nil) and gone[i]) or (tells and not ds.BookmarkValid(bookmarks[i])) then Continue;
-      { rather none than another one, when the bookmarks have moved: a handler deleted others, or the
-        records have no numbers and did not come last first }
-      if not buffers and not TyDBHasRecord(ds, marks[i]) then Continue;
-      ds.GotoBookmark(bookmarks[i]);
+      { Rather none than another one: the bookmarks may have moved. A handler has deleted others, or
+        the records have no numbers and did not come last first. }
+      if not stay and not TyDBHasRecord(ds, marks[i]) then Continue;
+      ds.GotoBookmark(marks[i].Place);
       had := ds.RecordCount;
       ds.Delete;
-      { A handler may have deleted others, which are marked, too. }
-      if buffers and (ds.RecordCount <> had - 1) then
-        gone := TyDBGoneBookmarks(ds, bookmarks);
+      stay := stay and (ds.RecordCount = had - 1) and TyDBDeletionWaits(ds, marks[i]);
     end;
   finally
     Clear;
@@ -1497,10 +1559,11 @@ var
   ds: TDataSet;
   changes: Integer;
 begin
+  EditTold(False);
   ds := LinkDataSet;
   if not (ds is TCustomBufDataset) then Exit;
   changes := TCustomBufDataset(ds).ChangeCount;
-  if (Length(FList) > 0) and (changes < FChanges) then DropGone(ds.RecordCount >= FRecords);
+  if (Length(FMarks) > 0) and (changes < FChanges) then DropGone(ds.RecordCount >= FRecords);
   FChanges := changes;
   FRecords := ds.RecordCount;
 end;
@@ -1513,24 +1576,24 @@ var
 begin
   Result := False;
   ds := LinkDataSet;
-  if (ds = nil) or (Length(FList) = 0) then Exit;
-  gone := TyDBGoneBookmarks(ds, FList);
+  if (ds = nil) or (Length(FMarks) = 0) then Exit;
+  gone := TyDBGoneRecords(ds, FMarks);
   n := 0;
-  for i := 0 to High(FList) do
+  for i := 0 to High(FMarks) do
   begin
     if gone[i] then
     begin
-      FreeOne(FList[i]);
-      FList[i] := nil;
+      FreeOne(FMarks[i].Place);
+      FMarks[i].Place := nil;
       Result := True;
       if not AKeepPlaces then Continue;
     end;
-    FList[n] := FList[i];
+    FMarks[n] := FMarks[i];
     Inc(n);
   end;
   if AKeepPlaces then
-    while (n > 0) and (FList[n - 1] = nil) do Dec(n);
-  SetLength(FList, n);
+    while (n > 0) and (FMarks[n - 1].Place = nil) do Dec(n);
+  SetLength(FMarks, n);
   if n = 0 then FDataSet := nil;
   if Result then Changed;
 end;
@@ -2170,6 +2233,7 @@ end;
 procedure TTyCustomDBGrid.LinkRecordChanged(AField: TField);
 begin
   if csDestroying in ComponentState then Exit;
+  FSelectedRows.EditTold(AField <> nil);
   Invalidate;
 end;
 

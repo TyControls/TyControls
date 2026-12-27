@@ -198,6 +198,7 @@ type
     procedure TestAHandThatShakesAfterTheWindowMoved;
     procedure TestANewRecordWhileAFieldIsShownAnotherWay;
     procedure TestThePostChangesTheKeyOrTheOrder;
+    procedure TestTheRowIsMarked;
     procedure TestAFieldShownAnotherWayKeepsTheEditor;
     procedure TestAnotherGridOnTheSameRecords;
     procedure TestAPasteAndACheckBoxByCodeThatSaves;
@@ -2643,6 +2644,30 @@ begin
   AssertEquals('setup: the record has gone to the end', CFixRowCount, FData.RecNo);
   AssertEquals('the order: nowhere else', '', Strays(mine));
   AssertEquals('the order', 'typed', NameOfRecord(mine));
+end;
+
+{ #785: a mark is for a record that holds what it held. What the user types into it, and what is
+  written when it is posted, is known. }
+procedure TDBGridTypedTextTest.TestTheRowIsMarked;
+var
+  way: Integer;
+begin
+  for way := 0 to 1 do
+  begin
+    Show(NewRows);
+    FGrid.Options := FGrid.Options + [dgMultiselect];
+    FData.MoveBy(3);
+    FGrid.SelectedRows.CurrentRowSelected := True;
+    FGrid.Col := NameCol;
+    AssertTrue('an editor', FGrid.BeginEdit);
+    FGrid.SetEditorText('typed');
+    if way = 1 then FData.BeforePost := @NewKey;
+    FData.Post;
+    AssertEquals('typed', FData.FieldByName('Name').AsString);
+    AssertTrue(Format('way %d', [way]), FGrid.SelectedRows.CurrentRowSelected);
+    FGrid.SelectedRows.Delete;
+    AssertEquals('deleted', CFixRowCount - 1, FData.RecordCount);
+  end;
 end;
 
 procedure TDBGridTypedTextTest.TestAFieldShownAnotherWayKeepsTheEditor;

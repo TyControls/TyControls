@@ -53,7 +53,7 @@ function TyDBHasData(ALink: TDataLink): Boolean;
   CompareBookmarks knows. But it takes two bookmarks which are still good, and the record of one
   may be gone. TBufDataset (and TSQLQuery, which is one) would follow a pointer to it then. It
   writes a place in one way only, so there the bytes tell. AAsk False: no other dataset is asked,
-  either. }
+  either. A is the one whose record is there: TSqlite3Dataset looks into that, and not into B's. }
 function TyDBSameBookmark(ADataSet: TDataSet; const A, B: TBookmark; AAsk: Boolean): Boolean;
 { Does ADataSet, which is browsed, say of a bookmark whether it has a record? One that says no even to
   that of the record it is on does not: TDataSet's own answer, which TDbf leaves at that, and
@@ -62,14 +62,6 @@ function TyDBTellsValid(ADataSet: TDataSet): Boolean;
 { Goes to the record of ABookmark, to look at it and go back: without the scroll events. False when
   that is not there: some datasets raise then, some stay where they are, or go elsewhere. }
 function TyDBGoTo(ADataSet: TDataSet; const ABookmark: TBookmark): Boolean;
-{ Which of ABookmarks have no record any more? BookmarkValid tells, but TBufDataset's says yes to
-  all, also to that of a record which was cancelled, or deleted, and is not there to go to. Of that
-  one the records are looked through: no move, no event, and none is fetched.
-  A dataset that does not tell is made to go there, and back, but not while a record is being
-  edited: then none is gone. }
-function TyDBGoneBookmarks(ADataSet: TDataSet; const ABookmarks: array of TBookmark):
-  TBooleanDynArray;
-
 { --- A text goes to the record it was typed for, or nowhere (#757, #761). ---
 
   A dataset tells its controls when it goes to another record, but not while they are disabled
@@ -88,7 +80,11 @@ type
     Count: Integer;
     { What it held, blobs aside: each value with a #0 after it. }
     Values: string;
+    { What it held when the changes were last applied, if that is known and was something else.
+      TyDBNoteRecord looks it up. }
+    Applied: string;
   end;
+  TTyDBRecordMarks = array of TTyDBRecordMark;
 
 { The record ADataSet is on. AOnlyPlace: IsNew and Place, which cost next to nothing. }
 function TyDBMarkRecord(ADataSet: TDataSet; AOnlyPlace: Boolean = False): TTyDBRecordMark;
@@ -115,9 +111,30 @@ function TyDBIsMarkedRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark;
   That is the key as a rule. False when there was none. }
 function TyDBHasFirstValueOf(ADataSet: TDataSet; const AMark: TTyDBRecordMark; AExcept: TField):
   Boolean;
-{ Is there a record at the place of AMark, and does it hold what AMark was taken with? ADataSet, which
-  is browsed, goes there and back (TyDBGoTo). }
+{ --- A record that was marked, and may be gone (#775, #781, #785). ---
+
+  The bookmark of a record may be that of another one by now. It may be a place in the table, where
+  the next record is after one was deleted; or the address of the record, as TBufDataset's is, and a
+  new one can get the memory of one that was cancelled or applied, or all of them after Close. }
+
+{ The record ADataSet is on, to be known by TyDBIsSameRecord. }
+function TyDBNoteRecord(ADataSet: TDataSet): TTyDBRecordMark;
+{ ADataSet is on a record with the bookmark of AMark. Is it the same one? It has to hold what it held
+  when it was noted, or when the changes were last applied; or it was changed, and held that before.
+  What the server writes may differ. Two records that hold the same are not told apart. }
+function TyDBIsSameRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
+{ Is the record of AMark there? ADataSet, which is browsed, goes to its place and back (TyDBGoTo). }
 function TyDBHasRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
+{ Which of the bookmarks of AMarks have no record any more? BookmarkValid tells, but TBufDataset's
+  says yes to all, also to that of a record which was cancelled, or deleted, and is not there to go
+  to. Of that one the records are looked through: no move, no event, and none is fetched.
+  A dataset that does not tell is made to go there, and back, but not while a record is being
+  edited: then none is gone. }
+function TyDBGoneRecords(ADataSet: TDataSet; const AMarks: array of TTyDBRecordMark):
+  TBooleanDynArray;
+{ ADataSet, a TBufDataset, has deleted the record of AMark. Is that still to be applied? If not, all
+  that was changed was applied, or cancelled, and there may be new records where others were. }
+function TyDBDeletionWaits(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
 
 type
   { The link of a control that edits one field: LCL's, which knows the record its control shows.
@@ -217,6 +234,7 @@ uses
 
 type
   TDataSetAccess = class(TDataSet);
+  TBufDatasetAccess = class(TCustomBufDataset);
 
 function TyFieldIsEditable(AField: TField): Boolean;
 begin
@@ -319,7 +337,7 @@ begin
   Result := TyDBSameBookmark(ADataSet, ADataSet.GetBookmark, ABookmark, True);
 end;
 
-function TyDBGoneBookmarks(ADataSet: TDataSet; const ABookmarks: array of TBookmark):
+function TyDBGoneRecords(ADataSet: TDataSet; const AMarks: array of TTyDBRecordMark):
   TBooleanDynArray;
 var
   tells: Boolean;
@@ -345,11 +363,11 @@ var
 
 begin
   Result := nil;
-  SetLength(Result, Length(ABookmarks));
+  SetLength(Result, Length(AMarks));
   tells := False;
-  for i := 0 to High(ABookmarks) do
+  for i := 0 to High(AMarks) do
   begin
-    Result[i] := not ADataSet.BookmarkValid(ABookmarks[i]);
+    Result[i] := not ADataSet.BookmarkValid(AMarks[i].Place);
     if not Result[i] then tells := True;
   end;
   if not tells and not TyDBTellsValid(ADataSet) then
@@ -357,8 +375,8 @@ begin
     here := ADataSet.GetBookmark;
     ADataSet.DisableControls;
     try
-      for i := 0 to High(ABookmarks) do
-        Result[i] := (ADataSet.State = dsBrowse) and not TyDBGoTo(ADataSet, ABookmarks[i]);
+      for i := 0 to High(AMarks) do
+        Result[i] := (ADataSet.State = dsBrowse) and not TyDBGoTo(ADataSet, AMarks[i].Place);
       if ADataSet.State = dsBrowse then TyDBGoTo(ADataSet, here);
     finally
       ADataSet.EnableControls;
@@ -368,8 +386,8 @@ begin
   if not (ADataSet is TCustomBufDataset) or not (ADataSet.State in [dsBrowse, dsEdit]) then Exit;
   missing := TDynHashArray.Create;
   try
-    for i := 0 to High(ABookmarks) do
-      if not Result[i] then missing.Add(RecordOf(ABookmarks[i]));
+    for i := 0 to High(AMarks) do
+      if not Result[i] then missing.Add(RecordOf(AMarks[i].Place));
     { The current record is there, and the others are linked to it in both directions. After the last
       one comes a spare, which is not to be looked at: RecordCount tells when that is.
       There are links for each index, and CancelUpdates puts a deleted record back into the one in use
@@ -383,8 +401,8 @@ begin
       Look(RecordOf(here), False);
       Look(RecordOf(here)[order].next, True);
     end;
-    for i := 0 to High(ABookmarks) do
-      if not Result[i] then Result[i] := missing.Contains(RecordOf(ABookmarks[i]));
+    for i := 0 to High(AMarks) do
+      if not Result[i] then Result[i] := missing.Contains(RecordOf(AMarks[i].Place));
   finally
     missing.Free;
   end;
@@ -434,13 +452,91 @@ begin
   Result.Values := RecordValues(ADataSet);
 end;
 
+{ What the record held before the changes that are not applied yet; '' when there are none, or the
+  dataset does not say. }
+function AppliedValues(ADataSet: TDataSet): string;
+var
+  state: TDataSetState;
+begin
+  Result := '';
+  if not (ADataSet is TCustomBufDataset) or (ADataSet.UpdateStatus <> usModified) then Exit;
+  { as TField.OldValue does }
+  state := TDataSetAccess(ADataSet).SetTempState(dsOldValue);
+  try
+    Result := RecordValues(ADataSet);
+  finally
+    TDataSetAccess(ADataSet).RestoreState(state);
+  end;
+end;
+
+function TyDBNoteRecord(ADataSet: TDataSet): TTyDBRecordMark;
+begin
+  Result := TyDBMarkRecord(ADataSet);
+  Result.Applied := AppliedValues(ADataSet);
+end;
+
+{ Are ANow the values of the record that held ANoted? Applying a change can fill an empty number, and
+  what else the server is known to write. }
+function SameValues(ADataSet: TDataSet; const ANow, ANoted: string): Boolean;
+var
+  now, noted: TStringArray;
+  f: TField;
+  i, n: Integer;
+begin
+  if ANow = ANoted then Exit(True);
+  now := ANow.Split([#0]);
+  noted := ANoted.Split([#0]);
+  if (ANoted = '') or (Length(now) <> Length(noted)) then Exit(False);
+  n := 0;
+  for i := 0 to ADataSet.FieldCount - 1 do
+  begin
+    f := ADataSet.Fields[i];
+    if not IsNoted(f) then Continue;
+    if (now[n] <> noted[n]) and not (pfRefreshOnUpdate in f.ProviderFlags)
+      and ((noted[n] <> '') or not ((f.DataType = ftAutoInc)
+        or (pfRefreshOnInsert in f.ProviderFlags))) then Exit(False);
+    Inc(n);
+  end;
+  Result := True;
+end;
+
+function TyDBIsSameRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
+var
+  values: string;
+begin
+  values := RecordValues(ADataSet);
+  Result := SameValues(ADataSet, values, AMark.Values) or SameValues(ADataSet, values, AMark.Applied);
+  if Result then Exit;
+  values := AppliedValues(ADataSet);
+  Result := (values <> '') and (SameValues(ADataSet, values, AMark.Values)
+    or SameValues(ADataSet, values, AMark.Applied));
+end;
+
 function TyDBHasRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
 var
   here: TBookmark;
 begin
   here := ADataSet.GetBookmark;
-  Result := TyDBGoTo(ADataSet, AMark.Place) and (RecordValues(ADataSet) = AMark.Values);
+  Result := not TyDBGoneRecords(ADataSet, AMark)[0] and TyDBGoTo(ADataSet, AMark.Place)
+    and TyDBIsSameRecord(ADataSet, AMark);
   TyDBGoTo(ADataSet, here);
+end;
+
+function TyDBDeletionWaits(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
+var
+  data: TBufDatasetAccess;
+  here: TBufBookmark;
+begin
+  { UpdateStatus is that of the record in the active buffer, which it finds by its bookmark. It does
+    not look into the record. }
+  data := TBufDatasetAccess(ADataSet);
+  data.GetBookmarkData(data.ActiveBuffer, @here);
+  data.SetBookmarkData(data.ActiveBuffer, @AMark.Place[0]);
+  try
+    Result := data.UpdateStatus = usDeleted;
+  finally
+    data.SetBookmarkData(data.ActiveBuffer, @here);
+  end;
 end;
 
 function TyDBIsMarkedRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark;
@@ -458,7 +554,7 @@ begin
     Exit(ADataSet.Modified or (RecordValues(ADataSet) = AMark.Values));
   if ASure and (AMark.Place = nil) then Exit(True);
   if not AMark.IsNew and (AMark.Place = nil) then Exit;
-  if not TyDBSameBookmark(ADataSet, AMark.Place, ADataSet.GetBookmark, ASure) then Exit;
+  if not TyDBSameBookmark(ADataSet, ADataSet.GetBookmark, AMark.Place, ASure) then Exit;
   if ASure or (AMark.Count < 0) then Exit(True);
   values := RecordValues(ADataSet);
   if not AMark.IsNew then

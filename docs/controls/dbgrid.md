@@ -163,11 +163,15 @@ begin
 end;
 ```
 
-`TBufDataset` 和 `TSQLQuery` 的书签是指向记录的指针。选中的新记录被 `CancelUpdates` 取消后，表格会把它们从选区里去掉。删除并 `ApplyUpdates` 之后，那一项变成 `nil`，后面各项的序号不变，所以可以在循环里逐条删除、逐条提交；`Refresh` 会去掉这些空项。`DisableControls` 期间表格收不到通知，这时取消或提交更改之后要马上调用 `Refresh`，再使用 `SelectedRows` 或者新增记录（`Delete` 会自己先检查）。
+`TBufDataset` 和 `TSQLQuery` 的书签是指向记录的指针。选中的新记录被 `CancelUpdates` 取消后，表格会把它们从选区里去掉。删除并 `ApplyUpdates` 之后，那一项变成 `nil`，后面各项的序号不变，所以可以在循环里逐条删除、逐条提交；`Refresh` 会去掉这些空项。`DisableControls` 期间表格收不到通知，这时取消或提交更改之后要马上调用 `Refresh`，再使用 `Items` 或者新增记录。
 
-`TMemDataset` 的书签是记录在表里的位置。别的代码删掉一条记录后，它后面的选中标记都会错到下一条上，LCL 的 `TDBGrid` 也是这样。所以删除选中的记录要用 `SelectedRows.Delete`，它从表里靠后的记录删起；自己写循环逐条删除会删错。
+`TMemDataset` 的书签是记录在表里的位置。别的代码删掉一条记录后，它后面的书签都会错到下一条上，原来选中的那些记录就不再是选中的。删除选中的记录要用 `SelectedRows.Delete`，它从表里靠后的记录删起；自己写循环逐条删除会删错。
 
 `TDbf` 和 `TJSONDataSet` 说不出书签还有没有对应的记录。这时 `Refresh` 会逐条定位过去看，再回到原来的记录，不触发数据集的滚动事件；正在编辑记录时不检查，选区不变。
+
+书签可能换到别的记录上，所以表格还记着每条选中记录的内容（blob 除外）。画出选中的行、`CurrentRowSelected` 和 `Delete` 都会核对，内容对不上的记录不算选中，也不会被删；内容完全相同的两条记录分不出来。用户改了选中的记录，它仍然是选中的。程序在 `DisableControls` 期间改了它，标记可能失效，改完后再设一次 `CurrentRowSelected := True`。`TSQLQuery` 设了 `RefreshSQL`，`ApplyUpdates` 时服务器又改了别的字段，标记也会失效。被筛选隐藏的记录，`Delete` 不删。
+
+`Count`、`Items` 和自己写的循环不核对内容，所以程序重新加载数据时要调用 `Clear`。
 
 ---
 
