@@ -2,11 +2,13 @@ unit test.badge;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, TypInfo, Graphics, Forms, Controls, LMessages,
+  Classes, SysUtils, Types, TypInfo, Graphics, Forms, Controls, ExtCtrls, LMessages,
   fpcunit, testregistry,
   BGRABitmap, BGRABitmapTypes,
   tyControls.Controller, tyControls.Badge, tyControls.Button, tyControls.Divider,
-  tyControls.Types;
+  tyControls.Types, tyControls.Panel, tyControls.ToolBar, tyControls.ToolBarEx,
+  tyControls.ToolGroupPanel, tyControls.ControlBar, tyControls.CoolBar, tyControls.TyLabel,
+  tyControls.RelativePanel;
 
 type
   { Pure rules / geometry: plain integers in, plain values out — no control, no
@@ -29,6 +31,8 @@ type
   TTyBadgeControlTest = class(TTestCase)
   private
     FForm: TForm;
+    FMoves: Integer;
+    procedure MoveTheTargetAlong(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -50,6 +54,15 @@ type
     procedure TestHiddenAtZeroDrawsNothing;
     procedure TestRendersThemedPill;
     procedure TestMatchesButtonBadgeGeometry;
+    { #773 }
+    procedure TestInAContainerItKeepsItsSize;
+    procedure TestWithATargetItIsNotLaidOut;
+    procedure TestWithATargetItIsNoBand;
+    procedure TestAlignedItTakesTheRoomOfItsSide;
+    procedure TestAlignedThePillIsDrawnAtItsSize;
+    procedure TestATargetGivenWhileItShows;
+    procedure TestTheTargetTakenAway;
+    procedure TestAHandlerThatMovesTheTargetAlong;
   end;
 
 implementation
@@ -837,6 +850,413 @@ begin
     Bmp.Free;
     Ctl.Free;
   end;
+end;
+
+{ #773. A badge sizes itself with AutoSize off, too. The container gave it the height of the row
+  or the width of the column, the badge took its own back at once, and LCL raised "ChangeBounds
+  loop detected" when the form showed. }
+procedure TTyBadgeControlTest.TestInAContainerItKeepsItsSize;
+const
+  Hosts: array[0..4] of TWinControlClass = (TTyToolBar, TTyToolBarEx, TTyToolGroupPanel,
+    TTyControlBar, TTyCoolBar);
+var
+  i: Integer;
+  h: TWinControl;
+  B, own: TTyBadge;
+  auto: Boolean;
+  what: string;
+
+  function SizeOf_(ABadge: TTyBadge): string;
+  begin
+    Application.ProcessMessages;
+    Result := Format('%d x %d', [ABadge.Width, ABadge.Height]);
+  end;
+
+begin
+  for i := 0 to High(Hosts) do
+  for auto := False to True do
+  begin
+    FreeAndNil(FForm);
+    SetUp;
+    FForm.SetBounds(20000, 100, 500, 300);
+    own := TTyBadge.Create(FForm);   // one the form leaves alone
+    own.Parent := FForm;
+    own.Top := 200;
+    h := Hosts[i].Create(FForm);
+    h.Parent := FForm;
+    h.Align := alTop;
+    h.Height := 60;
+    B := TTyBadge.Create(FForm);
+    B.Parent := h;
+    B.AutoSize := auto;
+    what := 'in ' + Hosts[i].ClassName + ', AutoSize ' + BoolToStr(auto, True);
+    FForm.Show;
+    AssertEquals(what, SizeOf_(own), SizeOf_(B));
+    own.Value := 1234;
+    B.Value := 1234;
+    AssertEquals(what + ', another value', SizeOf_(own), SizeOf_(B));
+    own.Font.Size := 20;
+    B.Font.Size := 20;
+    AssertEquals(what + ', another font', SizeOf_(own), SizeOf_(B));
+    own.Dot := True;
+    B.Dot := True;
+    AssertEquals(what + ', a dot', SizeOf_(own), SizeOf_(B));
+  end;
+end;
+
+{ A label is no window, so its badge has the parent of the label: a container that lays the badge out
+  as well took it from the corner of the label again and again. The same on the container itself. }
+procedure TTyBadgeControlTest.TestWithATargetItIsNotLaidOut;
+const
+  Hosts: array[0..5] of TWinControlClass = (TTyToolBar, TTyToolBarEx, TTyToolGroupPanel,
+    TTyControlBar, TTyCoolBar, TTyRelativePanel);
+var
+  i, on_: Integer;
+  h: TWinControl;
+  l: TTyLabel;
+  t: TTyButton;
+  B: TTyBadge;
+  what, without: string;
+
+  function Others: string;
+  begin
+    Application.ProcessMessages;
+    Result := Format('%d; %d,%d %dx%d; %d,%d %dx%d', [h.Height, l.Left, l.Top, l.Width, l.Height,
+      t.Left, t.Top, t.Width, t.Height]);
+  end;
+
+begin
+  for i := 0 to High(Hosts) do
+    for on_ := 0 to 1 do
+    begin
+      FreeAndNil(FForm);
+      SetUp;
+      FForm.SetBounds(20000, 100, 500, 300);
+      h := Hosts[i].Create(FForm);
+      h.Parent := FForm;
+      h.Align := alTop;
+      h.Height := 90;
+      l := TTyLabel.Create(FForm);
+      l.Caption := 'A label';
+      l.AutoSize := True;
+      l.Parent := h;
+      t := TTyButton.Create(FForm);
+      t.Width := 60;
+      t.Parent := h;
+      FForm.Show;
+      without := Others;
+      B := TTyBadge.Create(FForm);
+      if on_ = 0 then B.Target := l else B.Target := h;
+      what := 'in ' + Hosts[i].ClassName + BoolToStr(on_ = 0, ', on the label', ', on it');
+      AssertEquals(what + ': the others are where they were', without, Others);
+      B.Value := 1234;
+      AssertEquals(what + ', another value', without, Others);
+      if on_ = 0 then
+        AssertEquals(what + ': at the corner of the label', l.Left + l.Width - TyBadgeInset,
+          B.Left + B.Width)
+      else
+        AssertEquals(what + ': at the corner', h.ClientWidth - TyBadgeInset, B.Left + B.Width);
+    end;
+end;
+
+type
+  TCoolBarAccess773 = class(TTyCoolBar);
+
+procedure TTyBadgeControlTest.TestWithATargetItIsNoBand;
+var
+  h: TCoolBarAccess773;
+  l: TTyLabel;
+  B: TTyBadge;
+  ctls: TTyCoolBandCtls;
+  rects: TTyRectArray;
+begin
+  FForm.SetBounds(20000, 100, 500, 300);
+  h := TCoolBarAccess773.Create(FForm);
+  h.Parent := FForm;
+  h.Align := alTop;
+  l := TTyLabel.Create(FForm);
+  l.Caption := 'A label that is long enough';
+  l.AutoSize := True;
+  l.Parent := h;
+  B := TTyBadge.Create(FForm);
+  B.Value := 8;
+  B.Target := l;
+  FForm.Show;
+  Application.ProcessMessages;
+  h.CollectLaidOutBands(ctls, rects);
+  AssertEquals('one band', 1, Length(ctls));
+  AssertTrue('the label', ctls[0] = l);
+  B.Align := alTop;   // it is not at the corner of the label then
+  Application.ProcessMessages;
+  h.CollectLaidOutBands(ctls, rects);
+  AssertEquals('aligned it is a band', 2, Length(ctls));
+end;
+
+procedure TTyBadgeControlTest.TestAlignedItTakesTheRoomOfItsSide;
+var
+  p: TTyPanel;
+  B: TTyBadge;
+  w, h: Integer;
+
+  procedure Check(const AWhat: string; AWidth, AHeight: Integer);
+  begin
+    Application.ProcessMessages;
+    AssertEquals(AWhat, Format('%d x %d', [AWidth, AHeight]), Format('%d x %d', [B.Width, B.Height]));
+  end;
+
+begin
+  FForm.SetBounds(20000, 100, 500, 300);
+  p := TTyPanel.Create(FForm);
+  p.Parent := FForm;
+  p.SetBounds(0, 0, 200, 100);
+  B := TTyBadge.Create(FForm);
+  B.Value := 88;
+  B.Parent := p;
+  FForm.Show;
+  Application.ProcessMessages;
+  w := B.Width;
+  h := B.Height;
+  B.Align := alTop;
+  Check('at the top', p.ClientWidth, h);
+  B.Value := 8;
+  B.Value := 88;
+  Check('with another value', p.ClientWidth, h);
+  B.Align := alLeft;
+  Check('at the left', w, p.ClientHeight);
+  B.Align := alClient;
+  Check('in all of it', p.ClientWidth, p.ClientHeight);
+  p.Width := 150;
+  Check('in all of a narrower one', p.ClientWidth, p.ClientHeight);
+  B.Align := alNone;
+  B.Value := 8;
+  B.Value := 88;
+  Check('no longer aligned', w, h);
+  B.Anchors := [akLeft, akTop, akRight];
+  p.Width := 170;
+  Check('anchored to both sides it is stretched', w + 20, h);
+  B.Anchors := [akLeft, akTop];
+  B.Target := p;
+  Check('attached', w, h);
+  AssertTrue('attached it is in its corner', B.Left > p.ClientWidth div 2);
+  B.Align := alTop;
+  Check('attached and aligned', p.ClientWidth, h);
+end;
+
+procedure TTyBadgeControlTest.TestAlignedThePillIsDrawnAtItsSize;
+var
+  Ctl: TTyStyleController;
+  p: TPanel;
+  B: TBadgeAccess;
+  bb: TRect;
+  w, h: Integer;
+  rtl: Boolean;
+
+  { Where the pill shows on the panel. }
+  function Pill: TRect;
+  var
+    Bmp: TBitmap;
+    Reread: TBGRABitmap;
+  begin
+    Bmp := TBitmap.Create;
+    try
+      Bmp.PixelFormat := pf32bit;
+      Bmp.SetSize(p.Width, p.Height);
+      Bmp.Canvas.Brush.Color := clBlack;
+      Bmp.Canvas.FillRect(0, 0, p.Width, p.Height);
+      p.PaintTo(Bmp.Canvas, 0, 0);
+      Reread := TBGRABitmap.Create(Bmp);
+      try
+        Result := BlueCoreBBox(Reread);
+      finally
+        Reread.Free;
+      end;
+    finally
+      Bmp.Free;
+    end;
+  end;
+
+begin
+  Ctl := TTyStyleController.Create(nil);
+  try
+    Ctl.LoadThemeCss('TyBadge { background: #3B82F6; color: #3B82F6; font-size: 12px; padding: 0px 4px; }');
+    FForm.SetBounds(20000, 100, 300, 200);
+    p := TPanel.Create(FForm);
+    p.BevelOuter := bvNone;
+    p.Color := clBlack;
+    p.SetBounds(0, 0, 200, 100);
+    p.Parent := FForm;
+    B := TBadgeAccess.Create(FForm);
+    B.Controller := Ctl;
+    B.Value := 88;
+    B.Parent := p;
+    w := B.Width;
+    h := B.Height;
+    B.Align := alClient;
+    FForm.Show;
+    for rtl := False to True do
+    begin
+      if rtl then B.BiDiMode := bdRightToLeft;
+      Application.ProcessMessages;
+      AssertEquals('setup: in all of the panel', 200, B.Width);
+      bb := Pill;
+      AssertEquals('as wide as the pill is', w, bb.Right - bb.Left, 2);
+      AssertEquals('and as high', h, bb.Bottom - bb.Top, 2);
+      if rtl then
+        AssertTrue(Format('right to left: at the right, %d', [bb.Left]), bb.Left > 100)
+      else
+        AssertTrue(Format('at the start, %d', [bb.Left]), bb.Left < 20);
+      AssertEquals('in the middle', 100, bb.Top + bb.Bottom, 3);
+    end;
+    { Anchored to both sides it did not raise: the pill was where the badge starts, and still is. }
+    B.Align := alNone;
+    B.SetBounds(30, 20, w, h);
+    B.Anchors := [akLeft, akTop, akRight, akBottom];
+    p.SetBounds(0, 0, 240, 160);
+    Application.ProcessMessages;
+    AssertEquals('setup: it is stretched', w + 40, B.Width);
+    bb := Pill;
+    AssertEquals('at its left', 30, bb.Left, 2);
+    AssertEquals('at its top', 20, bb.Top, 2);
+    AssertEquals('as high as the pill is', h, bb.Bottom - bb.Top, 2);
+  finally
+    FreeAndNil(FForm);
+    Ctl.Free;
+  end;
+end;
+
+{ The badge comes first in the container, which closes the gap when it leaves, and the target moves
+  while the badge takes its place on it. On a button it was put in twice, and the bars divided by
+  zero. On a label it stayed where that had been. }
+procedure TTyBadgeControlTest.TestATargetGivenWhileItShows;
+const
+  Hosts: array[0..6] of TWinControlClass = (TTyPanel, TTyToolBar, TTyToolBarEx, TTyToolGroupPanel,
+    TTyControlBar, TTyCoolBar, TTyRelativePanel);
+  Targets: array[0..1] of TControlClass = (TTyButton, TTyLabel);
+var
+  i, k: Integer;
+  h: TWinControl;
+  t: TControl;
+  B: TTyBadge;
+  what: string;
+
+  procedure CheckCorner(const AWhen: string);
+  begin
+    Application.ProcessMessages;
+    if t is TWinControl then
+    begin
+      AssertTrue(what + AWhen + ': it is in the target', B.Parent = t);
+      AssertEquals(what + AWhen, Format('%d,%d', [TWinControl(t).ClientWidth - TyBadgeInset,
+        TWinControl(t).ClientHeight - TyBadgeInset]), Format('%d,%d', [B.Left + B.Width, B.Top + B.Height]));
+    end
+    else
+      AssertEquals(what + AWhen, Format('%d,%d', [t.Left + t.Width - TyBadgeInset,
+        t.Top + t.Height - TyBadgeInset]), Format('%d,%d', [B.Left + B.Width, B.Top + B.Height]));
+  end;
+
+begin
+  for i := 0 to High(Hosts) do
+    for k := 0 to High(Targets) do
+    begin
+      FreeAndNil(FForm);
+      SetUp;
+      FForm.SetBounds(20000, 100, 500, 300);
+      h := Hosts[i].Create(FForm);
+      h.Parent := FForm;
+      h.SetBounds(0, 0, 450, 70);
+      B := TTyBadge.Create(FForm);
+      B.Value := 5;
+      B.Parent := h;
+      t := Targets[k].Create(FForm);
+      t.SetBounds(60, 10, 80, 28);
+      t.Parent := h;
+      FForm.Show;
+      Application.ProcessMessages;
+      what := Targets[k].ClassName + ' in ' + Hosts[i].ClassName;
+      B.Target := t;
+      CheckCorner('');
+      B.Target := nil;
+      B.Parent := h;
+      B.SendToBack;
+      Application.ProcessMessages;
+      B.Target := t;
+      CheckCorner(', once more');
+    end;
+end;
+
+procedure TTyBadgeControlTest.TestTheTargetTakenAway;
+const
+  Hosts: array[0..4] of TWinControlClass = (TTyToolBar, TTyToolBarEx, TTyToolGroupPanel,
+    TTyControlBar, TTyCoolBar);
+var
+  i, on_: Integer;
+  h: TWinControl;
+  l: TTyLabel;
+  B: TTyBadge;
+  what, at_: string;
+  hit: TRect;
+
+  function Places: string;
+  begin
+    Application.ProcessMessages;
+    Result := Format('badge %d,%d, label %d,%d', [B.Left, B.Top, l.Left, l.Top]);
+  end;
+
+begin
+  for i := 0 to High(Hosts) do
+    for on_ := 0 to 1 do
+    begin
+      FreeAndNil(FForm);
+      SetUp;
+      FForm.SetBounds(20000, 100, 500, 300);
+      h := Hosts[i].Create(FForm);
+      h.Parent := FForm;
+      h.SetBounds(0, 0, 450, 70);
+      B := TTyBadge.Create(FForm);
+      B.Value := 5;
+      B.Parent := h;
+      l := TTyLabel.Create(FForm);
+      l.Caption := 'A label';
+      l.AutoSize := True;
+      l.Parent := h;
+      FForm.Show;
+      Places;
+      if on_ = 0 then B.Target := l else B.Target := h;
+      what := 'in ' + Hosts[i].ClassName + BoolToStr(on_ = 0, ', on the label', ', on it');
+      at_ := Places;
+      h.ReAlign;
+      AssertEquals(what + ': the gap is closed', Places, at_);
+      B.Target := nil;
+      at_ := Places;
+      h.ReAlign;
+      AssertEquals(what + ': it has its place among the others at once', Places, at_);
+      AssertFalse(what + ': beside the label', IntersectRect(hit, B.BoundsRect, l.BoundsRect));
+    end;
+end;
+
+procedure TTyBadgeControlTest.MoveTheTargetAlong(Sender: TObject);
+begin
+  Inc(FMoves);
+  if FMoves < 1000 then TTyBadge(Sender).Target.Left := TTyBadge(Sender).Target.Left + 1;
+end;
+
+procedure TTyBadgeControlTest.TestAHandlerThatMovesTheTargetAlong;
+var
+  l: TTyLabel;
+  B: TTyBadge;
+begin
+  FForm.SetBounds(20000, 100, 500, 300);
+  l := TTyLabel.Create(FForm);
+  l.SetBounds(20, 20, 80, 28);
+  l.Parent := FForm;
+  B := TTyBadge.Create(FForm);
+  B.Value := 5;
+  B.OnChangeBounds := @MoveTheTargetAlong;
+  FForm.Show;
+  B.Target := l;
+  FMoves := 0;
+  l.Left := 40;
+  Application.ProcessMessages;
+  AssertTrue(Format('it does not run after it for ever, %d', [FMoves]), FMoves < 10);
 end;
 
 initialization

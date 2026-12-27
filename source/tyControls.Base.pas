@@ -38,6 +38,21 @@ type
     ['{A1B2C3D4-0001-0002-0003-000000000003}']
   end;
 
+  { #773. A control that always gives itself its size, with AutoSize off, too, as a badge does.
+    TyKeepsSize asks it. }
+  ITySelfSizing = interface
+    ['{2F7C61D8-0B3E-4A95-8E1F-6D40B97A5C13}']
+    { On which axes it does so now. }
+    procedure SizesItself(out AWidth, AHeight: Boolean);
+  end;
+
+  { #773. A control that puts itself at another one, as a badge with a Target. A container that
+    lays its children out leaves it out: see TyPlacesItself. }
+  ITySelfPlacing = interface
+    ['{9B0E4D57-63A1-4C2F-B7D8-15E9C40A8F26}']
+    function PlacesItself: Boolean;
+  end;
+
   { A container whose chrome -- its frame, its focus ring, the separators between its bands --
     stays whole on top of its children. A windowed child owns its pixels and a
     graphic child is painted after its parent, so either one placed on the frame or across a
@@ -872,13 +887,15 @@ function TyIsShortcutShift(AShift: TShiftState): Boolean;
   the user meant, and took the key from the visible control with the same one. The form's own
   visibility is not asked, so the answer is the same before the form shows. }
 function TyShownInForm(AControl: TControl): Boolean;
-{ #759. Whether AControl sizes itself on an axis: it has AutoSize, asks for a size there (a push
-  button asks for no height) and its Align and Anchors leave the axis free. Another size a
-  container gives it there LCL takes back in the same layout, the container gives it again, and
-  the two end in "ChangeBounds loop detected". So a container that lays its children out leaves
-  such an axis alone and makes room for the size the control has. Anchored on both sides, the
-  control takes the container's size, as it does on any parent. }
+{ #759. Whether AControl sizes itself on an axis: it has AutoSize and asks for a size there (a push
+  button asks for no height), or does so by itself (ITySelfSizing), and its Align and Anchors
+  leave the axis free. Another size a container gives it there LCL takes back in the same layout,
+  the container gives it again, and the two end in "ChangeBounds loop detected". So a container
+  that lays its children out leaves such an axis alone and makes room for the size the control has.
+  Anchored on both sides, the control takes the container's size, as it does on any parent. }
 procedure TyKeepsSize(AControl: TControl; out AWidth, AHeight: Boolean);
+{ #773. Whether AControl has its place at another control (ITySelfPlacing). }
+function TyPlacesItself(AControl: TControl): Boolean;
 { #759. The bounds AControl gets in ASlot, the room a container has for it: all of it, save the size
   it keeps (TyKeepsSize). With a width of its own it is at the start, the right with ARightToLeft,
   as is one that cannot be as narrow as the room;
@@ -3865,16 +3882,30 @@ type
 procedure TyKeepsSize(AControl: TControl; out AWidth, AHeight: Boolean);
 var
   w, h, least: Integer;
+  byItself: ITySelfSizing;
 begin
   AWidth := False;
   AHeight := False;
-  if not AControl.AutoSize then Exit;
-  w := 0;
-  h := 0;
-  AControl.GetPreferredSize(w, h, True, True);   // raw: 0 is "no size asked for"
-  if csAutoSize0x0 in AControl.ControlStyle then least := 0 else least := 1;
-  AWidth := (w >= least) and not TAnchoredAccess(AControl).WidthIsAnchored;
-  AHeight := (h >= least) and not TAnchoredAccess(AControl).HeightIsAnchored;
+  if AControl.AutoSize then
+  begin
+    w := 0;
+    h := 0;
+    AControl.GetPreferredSize(w, h, True, True);   // raw: 0 is "no size asked for"
+    if csAutoSize0x0 in AControl.ControlStyle then least := 0 else least := 1;
+    AWidth := w >= least;
+    AHeight := h >= least;
+  end
+  else if AControl.GetInterface(ITySelfSizing, byItself) then
+    byItself.SizesItself(AWidth, AHeight);
+  if AWidth then AWidth := not TAnchoredAccess(AControl).WidthIsAnchored;
+  if AHeight then AHeight := not TAnchoredAccess(AControl).HeightIsAnchored;
+end;
+
+function TyPlacesItself(AControl: TControl): Boolean;
+var
+  byItself: ITySelfPlacing;
+begin
+  Result := AControl.GetInterface(ITySelfPlacing, byItself) and byItself.PlacesItself;
 end;
 
 function TyBoundsInSlot(AControl: TControl; const ASlot: TRect; ARightToLeft: Boolean): TRect;

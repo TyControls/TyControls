@@ -4,7 +4,7 @@ interface
 uses
   Classes, SysUtils, Types, Graphics, Forms, Controls, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller,
-  tyControls.Base, tyControls.Panel, tyControls.RelativePanel;
+  tyControls.Base, tyControls.Panel, tyControls.RelativePanel, tyControls.Badge, tyControls.TyLabel;
 type
   { Pure relative-layout solver — the headless-tested core. Exercised DIRECTLY with
     no window handle: build a TTyRelativeItemArray, call TyRelativeSolve, assert the
@@ -95,6 +95,7 @@ type
     procedure TestCentredInAPanelAlignedToTheTop;
     procedure TestAChildWithoutRulesIsLaidOutAsBefore;
     procedure TestCentredChildrenAreLaidOutAsBefore;
+    procedure TestABadgeAtAChildTakesNoRoom;
   end;
 
 implementation
@@ -993,6 +994,30 @@ begin
   FPanel.AutoSize := True;
   Go;
   AssertEquals('80x40 0,5 10,0', Format('%dx%d %s %s', [FPanel.Width, FPanel.Height, At(a), At(b)]));
+end;
+
+{ #773: it has no rules, and has its place at the label all the same. }
+procedure TTyRelativeAutoSizeTest.TestABadgeAtAChildTakesNoRoom;
+var
+  l: TTyLabel;
+  badge: TTyBadge;
+  first: string;
+begin
+  Build(0);
+  l := TTyLabel.Create(FForm);
+  l.Caption := 'A label';
+  l.Parent := FPanel;
+  FPanel.SetRules(l, [trBelow], a);
+  FPanel.AutoSize := True;
+  Go;
+  CheckFits('without a badge');
+  first := State;
+  badge := TTyBadge.Create(FForm);
+  badge.Value := 5;
+  badge.Target := l;
+  Go;
+  AssertEquals('with one at the label', first, State);
+  AssertEquals('it is at its corner', l.Left + l.Width - TyBadgeInset, badge.Left + badge.Width);
 end;
 
 initialization

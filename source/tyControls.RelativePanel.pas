@@ -576,7 +576,7 @@ begin
   if not AutoSize then Exit;
   centred := not (WidthIsAnchored or HeightIsAnchored);
   for i := 0 to ControlCount - 1 do
-    if Controls[i].IsControlVisible then
+    if Controls[i].IsControlVisible and not TyPlacesItself(Controls[i]) then
     begin
       rec := PRelChildRec(FindRec(Controls[i]));
       if (rec = nil) or (Controls[i].Align <> alNone) then Exit(False);

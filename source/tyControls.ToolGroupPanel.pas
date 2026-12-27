@@ -164,7 +164,7 @@ begin
     for i := 0 to ControlCount - 1 do
     begin
       ctl := Controls[i];
-      if ctl.Visible and (ctl.Align = alNone) then
+      if ctl.Visible and (ctl.Align = alNone) and not TyPlacesItself(ctl) then
       begin
         list[n] := ctl;
         Inc(n);

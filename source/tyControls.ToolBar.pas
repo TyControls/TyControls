@@ -2043,7 +2043,7 @@ begin
     for i := 0 to ControlCount - 1 do
     begin
       ctl := Controls[i];
-      if ctl.Visible then begin kids[n] := ctl; Inc(n); end;
+      if ctl.Visible and not TyPlacesItself(ctl) then begin kids[n] := ctl; Inc(n); end;
     end;
     SetLength(kids, n); SetLength(sizes, n); SetLength(wrapAfter, n);
     for i := 0 to n - 1 do

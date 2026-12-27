@@ -91,6 +91,8 @@ type
       as and the rows are read off. A band that fills its row, or sits at the row's top at a height
       of its own, answers its bounds. }
     function BandSlot(AControl: TControl): TRect;
+    { AControl is laid out as a band: it shows, and is no badge at another control (#773). }
+    function IsBand(AControl: TControl): Boolean;
     { A bar on a bar, with Align alTop or alBottom: it sets its own height, as a tool bar does. }
     function GrowsToItsRows: Boolean; override;
     function LaysOutBy(AHeights: Boolean): Boolean; override;
@@ -374,9 +376,14 @@ var
 begin
   Result := MulDiv(GetBandHeight, Font.PixelsPerInch, 96);
   for I := 0 to ControlCount - 1 do
-    if Controls[I].Visible and (Controls[I].Height > Result)
+    if IsBand(Controls[I]) and (Controls[I].Height > Result)
        and (TyGrowsToItsRows(Controls[I]) or SizesItsHeight(Controls[I])) then
       Result := Controls[I].Height;
+end;
+
+function TTyControlBar.IsBand(AControl: TControl): Boolean;
+begin
+  Result := (AControl <> nil) and AControl.Visible and not TyPlacesItself(AControl);
 end;
 
 function TTyControlBar.BandSlot(AControl: TControl): TRect;
@@ -420,7 +427,7 @@ begin
     for I := 0 to ControlCount - 1 do
     begin
       ctl := Controls[I];
-      if ctl.Visible then begin list[N] := ctl; Inc(N); end;
+      if IsBand(ctl) then begin list[N] := ctl; Inc(N); end;
     end;
     SetLength(list, N);
     SetLength(sizes, N);
