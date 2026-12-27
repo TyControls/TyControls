@@ -338,6 +338,8 @@ type
     FEditStored: string;
     { #761: the record the grid shows in its current row, as it was told last. }
     FRowMark: TTyDBRecordMark;
+    { #762: a value is being written into its field, and the events of that may be called. }
+    FWritingField: Integer;
     FCommittingForData: Boolean;
     { #463: dgAutoSizeColumns has fitted the columns since the dataset opened (LCL's
       gsAutoSized): it fits them once per opening, and a column the user sizes afterwards
@@ -2212,7 +2214,12 @@ begin
   if not FDataLink.Editing and not FDataLink.Edit then Exit;   // refused: read-only
   told := FDataEvents;
   try
-    WriteFieldText(ACol, f, AText);
+    Inc(FWritingField);
+    try
+      WriteFieldText(ACol, f, AText);
+    finally
+      Dec(FWritingField);
+    end;
   except
     { The field (or its OnValidate) refused the text: the editor stays on its cell with what
       the user typed -- it has just been closed by the commit, so it opens again -- and the
@@ -2897,9 +2904,10 @@ end;
 procedure TTyCustomDBGrid.DoExit;
 begin
   { dgCancelOnExit: a new record nobody typed into does not outlive the focus. An editor
-    still open here holds a refused value -- the user did type. }
+    still open here holds a refused value -- the user did type. #762: and so did the one whose
+    value is on its way into the record, when a handler moves the focus meanwhile. }
   if (FDataLink <> nil) and FDataLink.Active and (dgCancelOnExit in FDBOptions)
-    and not EditorMode and InsertCancelable then
+    and not EditorMode and not WritingCells and (FWritingField = 0) and InsertCancelable then
     FDataLink.DataSet.Cancel;
   inherited DoExit;
 end;

@@ -98,7 +98,7 @@
 - 粘贴、剪切和点勾选框不经过编辑器，也只写进表格当前行显示的那条记录：控件被禁用、数据集已经移到别的记录上时，什么也不写，那条记录也不会进入编辑。
 - Esc：编辑器里按，撤销这一格；没有编辑器时按，取消整条记录。
 - Insert 键插入；Ctrl+Del 删除，`dgConfirmDelete` 时先问（主题化的消息框，经 protected virtual `ConfirmDeleteRecord`，子类可以换掉）。
-- 一条插入之后谁也没动过的新记录，上移、下移、点别的行、焦点离开（`dgCancelOnExit`）时自动取消。
+- 一条插入之后谁也没动过的新记录，上移、下移、点别的行、焦点离开（`dgCancelOnExit`）时自动取消。用户改了一格，值正在写进去的时候，事件处理程序（比如 `OnCellEdited`、字段的 `OnValidate`）把焦点移到别的控件上，不算用户离开：值照样写进新记录，记录留着。
 - 字段或数据集拒收（`OnValidate`、`BeforePost` 抛异常）时，异常照常交给应用程序，编辑器留在原格，里面是用户刚才输入的内容。
 - 不能编辑的情况：表格 `ReadOnly`、没有 `dgEditing`、数据连接只读、数据集或字段不能修改、列 `ReadOnly`、计算字段、自增字段、键字段不能改的查找字段、没开 `dgDisplayMemoText` 的备注。勾选框在这些情况下点了也不翻转，也不触发 `OnCheckBoxChange`。
 

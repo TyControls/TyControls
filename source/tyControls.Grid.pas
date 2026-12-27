@@ -2810,6 +2810,7 @@ type
     FEditCol: Integer;
     FEditRow: Integer;
     FEndingEdit: Boolean;         { 防重入:提交过程里又触发提交 }
+    FWritingCells: Integer;       { see WritingCells }
     FReadOnly: Boolean;
     FDefaultEditorKind: TTyGridEditorKind;
     FOnGetEditorKind: TTyGridGetEditorKindEvent;
@@ -3678,6 +3679,9 @@ type
     procedure RefocusEditor;
     { #758: the grid takes the focus from the editor that is about to go. }
     procedure TakeFocusFrom(AEditor: TControl);
+    { #762: OnCellEdited, and the value into its cell unless that refuses it (False). For a value no
+      editor held. }
+    function WriteValue(ACol, ARow: Integer; const AOldText, ANewText: string): Boolean;
     { #52: an arrow one of the grid's own children leaves standing. See the implementation. }
     function ChildKey(var Message: TLMKey): Boolean; override;
     { Tab's cell-to-cell move (goTabs). False at the last cell (the first with ABack), where
@@ -3760,6 +3764,11 @@ type
     { #757: what the editor held goes into its cell, once the edit is over and nothing refused
       it: SetEditText, unless a descendant knows that the cell is not the one it was typed in. }
     procedure WriteEditedText(ACol, ARow: Integer; const AText: string); virtual;
+    { #762: the user has changed a cell, by an edit, a check box, a paste ..., and the value is on
+      its way into it: the events about it are being called (OnCellEdited ...), or it is written.
+      A handler may move the focus. The DB grid does not take that for the user leaving a new
+      record nobody typed into. }
+    function WritingCells: Boolean;
     { #533: Esc has just dropped the open edit (EndEdit(False)), before goAlwaysShowEditor opens
       the editor again. AUntouched: nothing had changed it since it opened (EditNeverChanged,
       read before the edit ended). The default does nothing; the DB grid cancels the record there when the
@@ -19288,10 +19297,7 @@ begin
   if newTxt = oldTxt then Exit;
   { 写回照常走 OnCellEdited —— 省略号只是换了个"值从哪来",
     不该绕过宿主已有的校验。 }
-  accept := True;
-  if Assigned(FOnCellEdited) then
-    FOnCellEdited(Self, ACol, ARow, oldTxt, newTxt, accept);
-  if accept then SetEditText(ACol, ARow, newTxt);
+  WriteValue(ACol, ARow, oldTxt, newTxt);
 end;
 
 procedure TTyCustomStringGrid.SetRatingByPoint(ACol, ARow, X, Y: Integer);
@@ -19311,21 +19317,14 @@ end;
 procedure TTyCustomStringGrid.SetRatingValue(ACol, ARow, AValue: Integer);
 var
   oldTxt, newTxt: string;
-  accept: Boolean;
 begin
   if FReadOnly then Exit;
   if (AValue < 0) or (AValue > TyGridRatingMax) then Exit;
   oldTxt := GetCellText(ACol, ARow);
   newTxt := IntToStr(AValue);
   if newTxt = oldTxt then Exit;
-  accept := True;
-  if Assigned(FOnCellEdited) then
-    FOnCellEdited(Self, ACol, ARow, oldTxt, newTxt, accept);
-  if accept then
-  begin
-    SetEditText(ACol, ARow, newTxt);
-    if Assigned(FOnRatingChange) then FOnRatingChange(Self, ACol, ARow, AValue);
-  end;
+  if WriteValue(ACol, ARow, oldTxt, newTxt) and Assigned(FOnRatingChange) then
+    FOnRatingChange(Self, ACol, ARow, AValue);
 end;
 
 function TTyCustomStringGrid.RatingStarRect(ACol, ARow, AStar: Integer): TRect;
@@ -19480,12 +19479,8 @@ begin
     end
   else
     if CellChecked(ACol, ARow) then newTxt := wordU else newTxt := wordC;
-  accept := True;
-  if Assigned(FOnCellEdited) then
-    FOnCellEdited(Self, ACol, ARow, oldTxt, newTxt, accept);
-  if accept then
+  if WriteValue(ACol, ARow, oldTxt, newTxt) then
   begin
-    SetEditText(ACol, ARow, newTxt);
     { 切换成功了才通知 —— 让宿主不用自己再判一次有没有真的变。
       判据是"不等于**未勾的那个词**",不是"不等于空串":列词汇里未勾写成 'N' 时
       空串判法会把 'N' 当成勾上了。词汇没设时 wordU 就是 '',与从前一模一样
@@ -19498,7 +19493,6 @@ end;
 procedure TTyCustomStringGrid.ToggleCellColor(ACol, ARow: Integer);
 var
   c: TTyColor;
-  accept: Boolean;
   oldTxt, newTxt: string;
 begin
   if FReadOnly then Exit;
@@ -19506,10 +19500,7 @@ begin
   if oldTxt <> '' then c := TyParseColor(oldTxt) else c := TyRGB(255, 255, 255);
   if not TySelectColor(rsGridPickColor, c) then Exit;
   newTxt := TyColorToHex(c, False);
-  accept := True;
-  if Assigned(FOnCellEdited) then
-    FOnCellEdited(Self, ACol, ARow, oldTxt, newTxt, accept);
-  if accept then SetEditText(ACol, ARow, newTxt);
+  WriteValue(ACol, ARow, oldTxt, newTxt);
 end;
 
 { 省略号按钮:贴在格的右缘,方形。与绘制同源 —— 画在哪就点在哪。 }
@@ -25333,6 +25324,7 @@ begin
     而头文件里一直写着"一次批量操作算一条"。 }
   BeginUpdate;
   BeginUpdateOrder;
+  Inc(FWritingCells);
   try
     lines.Text := txt;
     { 末尾那个空行是 TStringList.Text 的产物,不是真的一行。 }
@@ -25419,6 +25411,7 @@ begin
       end;
     end;
   finally
+    Dec(FWritingCells);
     lines.Free;
     EndUpdateOrder;
     EndUpdate;
@@ -26382,6 +26375,25 @@ end;
 procedure TTyCustomStringGrid.WriteEditedText(ACol, ARow: Integer; const AText: string);
 begin
   SetEditText(ACol, ARow, AText);
+end;
+
+function TTyCustomStringGrid.WritingCells: Boolean;
+begin
+  Result := FWritingCells > 0;
+end;
+
+function TTyCustomStringGrid.WriteValue(ACol, ARow: Integer;
+  const AOldText, ANewText: string): Boolean;
+begin
+  Result := True;
+  Inc(FWritingCells);
+  try
+    if Assigned(FOnCellEdited) then
+      FOnCellEdited(Self, ACol, ARow, AOldText, ANewText, Result);
+    if Result then SetEditText(ACol, ARow, ANewText);
+  finally
+    Dec(FWritingCells);
+  end;
 end;
 
 procedure TTyCustomStringGrid.EditorEscaped(AUntouched: Boolean);
@@ -27415,7 +27427,7 @@ procedure TTyCustomStringGrid.EndEdit(ACommit: Boolean);
 
 var
   oldTxt, newTxt: string;
-  accept, valid, preValidated, maskRefused: Boolean;
+  accept, valid, preValidated, maskRefused, writing: Boolean;
   shown: TControl;
 begin
   { 先收旗子再过守卫:TryEndEdit 举了旗又被守卫弹回来的话,旗不能留到下一次。 }
@@ -27424,6 +27436,7 @@ begin
   if not FEditing then Exit;
   if FEndingEdit then Exit;          { 重入守卫:提交里若又触发提交会写两次 }
   FEndingEdit := True;
+  writing := False;
   FRefused := False;                 { 这次编辑到此为止,拒绝记录跟着作废 }
   FRefusedText := '';
   try
@@ -27431,6 +27444,8 @@ begin
       取值走 PendingEditText —— 校验时宿主看到的字符串和这里写回的是同一个。 }
     oldTxt := GetEditText(FEditCol, FEditRow);
     if ACommit then newTxt := EditedText else newTxt := oldTxt;
+    writing := newTxt <> oldTxt;
+    if writing then Inc(FWritingCells);
     { #67. Not written, even by a close that nothing can refuse. }
     maskRefused := ACommit and MaskUnfilled;
     shown := EditorControl;
@@ -27479,6 +27494,7 @@ begin
     end;
     Invalidate;
   finally
+    if writing then Dec(FWritingCells);
     FEndingEdit := False;
   end;
 end;

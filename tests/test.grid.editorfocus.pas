@@ -12,7 +12,9 @@ unit test.grid.editorfocus;
     Enter, Esc, a key that moves, a Post or EndEdit from code, with an editor of the application's
     too, and with one that is always there;
   * it does not come back to a grid the user leaves, nor go to one that is hidden or disabled, nor
-    bring a form to the front.
+    bring a form to the front;
+  * a handler that moves it while a value is on its way into a new record does not cost the user
+    that record (#762).
 
   The form is shown, off the screen, and the focus is the real one; the keys are posted to the
   window that has it. }
@@ -28,6 +30,8 @@ uses
 type
   { How the edit ends. }
   TEndOfEdit = (eeEnter, eeEsc, eeUp, eeClick, eeCode, eePost);
+  { Who moves the focus while the text is on its way, and whether the text is taken. }
+  TFocusMover = (fmEdited, fmValidateCell, fmFieldValidate, fmEditedRefuses, fmFieldRefuses);
 
   TGridEditorFocusTest = class(TTestCase)
   private
@@ -43,6 +47,7 @@ type
     FHost: TEdit;                // the application's own editor
     FLink: TTyGridEditLink;
     FCloseOnEnter: Boolean;
+    FMover: TFocusMover;
     procedure Trap(Sender: TObject; E: Exception);
     procedure Entered(Sender: TObject);
     procedure Left(Sender: TObject);
@@ -58,7 +63,8 @@ type
     procedure ClickCell(ACol, ARow: Integer);
     procedure EndIt(AEnd: TEndOfEdit);
     function InTheGrid: Boolean;
-    function Names: string;
+    { what the records have in their first field, or in another }
+    function Names(AField: Integer = 0): string;
     { what the string grid has where something was typed }
     function CellText: string;
     procedure GiveHost;
@@ -71,6 +77,15 @@ type
     procedure HostDone(Sender: TObject);
     procedure CancelIt(Sender: TObject; ACol, ARow: Integer; const AOldText, ANewText: string;
       var AAccept: Boolean);
+    { what the user wrote goes elsewhere, or is refused: all of these move the focus }
+    procedure EditedGoesAway(Sender: TObject; ACol, ARow: Integer; const AOldText,
+      ANewText: string; var AAccept: Boolean);
+    procedure PasteGoesAway(Sender: TObject; ACol, ARow: Integer; var AText: string;
+      var AAllow: Boolean);
+    procedure FieldGoesAway(Sender: TField);
+    procedure SetTextGoesAway(Sender: TField; const AText: string);
+    procedure GiveDefault(DataSet: TDataSet);
+    procedure SetMover(AMover: TFocusMover);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -88,6 +103,10 @@ type
     procedure TestAFormThatIsNotActive;
     procedure TestTheFormCloses;
     procedure TestACancelledInsertGivesItsTextToNobody;
+    procedure TestAHandlerThatMovesTheFocus;
+    procedure TestAValueNoEditorHeld;
+    procedure TestADefaultThatIsChanged;
+    procedure TestTheUserLeavesANewRecord;
   end;
 
 implementation
@@ -325,7 +344,7 @@ begin
     and FGrid.ContainsControl(FindOwnerControl(GetFocus));
 end;
 
-function TGridEditorFocusTest.Names: string;
+function TGridEditorFocusTest.Names(AField: Integer): string;
 begin
   Result := '';
   FSrc.DataSet := nil;
@@ -333,7 +352,7 @@ begin
   FData.First;
   while not FData.EOF do
   begin
-    Result := Result + FData.Fields[0].AsString + ' ';
+    Result := Result + FData.Fields[AField].AsString + ' ';
     FData.Next;
   end;
   Result := LowerCase(Result);   // Caps Lock may be on
@@ -744,6 +763,210 @@ begin
     EndIt(eeEnter);
     AssertEquals('no error', '', FTrapped);
     AssertEquals('a1 a2 a3 a4 a5 ', Names);
+  end;
+end;
+
+procedure TGridEditorFocusTest.EditedGoesAway(Sender: TObject; ACol, ARow: Integer; const AOldText,
+  ANewText: string; var AAccept: Boolean);
+begin
+  AAccept := FMover <> fmEditedRefuses;   // also the AValid of OnValidateCell
+  FBefore.SetFocus;
+end;
+
+procedure TGridEditorFocusTest.PasteGoesAway(Sender: TObject; ACol, ARow: Integer;
+  var AText: string; var AAllow: Boolean);
+begin
+  FBefore.SetFocus;
+end;
+
+procedure TGridEditorFocusTest.FieldGoesAway(Sender: TField);
+begin
+  FBefore.SetFocus;
+  if FMover = fmFieldRefuses then raise EDatabaseError.Create('refused');
+end;
+
+procedure TGridEditorFocusTest.SetMover(AMover: TFocusMover);
+begin
+  FMover := AMover;
+  case AMover of
+    fmEdited, fmEditedRefuses: DBGrid.OnCellEdited := @EditedGoesAway;
+    fmValidateCell: DBGrid.OnValidateCell := @EditedGoesAway;
+    fmFieldValidate, fmFieldRefuses: FData.Fields[0].OnValidate := @FieldGoesAway;
+  end;
+end;
+
+{ #762. The grid is left while the text is on its way into the new record. That is not the user
+  leaving a record nobody typed into: the text is written first, and the record is there. }
+procedure TGridEditorFocusTest.TestAHandlerThatMovesTheFocus;
+var
+  full, always: Boolean;
+  mover: TFocusMover;
+  how: TEndOfEdit;
+  what, log: string;
+begin
+  for full := False to True do
+  for always := False to True do
+    for mover := fmEdited to fmFieldValidate do
+      for how := Low(TEndOfEdit) to High(TEndOfEdit) do
+      begin
+        if how = eeEsc then Continue;
+        { each time is a form that shows: the editor that is always there with two of them only }
+        if always and (full or not (how in [eeEnter, eeUp])) then Continue;
+        ShowDataGrid(full);
+        WriteStr(what, 'full ', full, ', an editor always ', always, ', ', mover, ', ', how);
+        if always then DBGrid.Options := DBGrid.Options + [dgAlwaysShowEditor];
+        SetMover(mover);
+        Key(VK_DOWN);
+        AssertTrue(what + ': setup: a new record', FData.State = dsInsert);
+        TypeText('xy');
+        EndIt(how);
+        log := FLog;
+        AssertFalse(what + ': the edit is over', FGrid.Editing and not always);
+        AssertEquals(what, 'a1 a2 a3 a4 a5 xy ', Names);
+        AssertEquals(what + ': no error', '', FTrapped);
+        AssertTrue(what + ': setup: the grid was left', Pos('-grid +other', log) > 0);
+      end;
+end;
+
+{ A check box, a rating, a paste: the value goes into the new record, and not into the one that has
+  its row once it is cancelled. }
+procedure TGridEditorFocusTest.TestAValueNoEditorHeld;
+var
+  full, field: Boolean;
+  way: Integer;
+  what: string;
+begin
+  for full := False to True do
+    for field := False to True do
+      for way := 0 to 2 do
+      begin
+        ShowDataGrid(full);
+        WriteStr(what, 'full ', full, ', by the field ', field, ', way ', way);
+        if field then
+          FData.Fields[1].OnValidate := @FieldGoesAway
+        else
+        begin
+          DBGrid.OnCellEdited := @EditedGoesAway;
+          DBGrid.OnBeforePasteCell := @PasteGoesAway;
+        end;
+        FMover := fmEdited;
+        if way = 0 then DBGrid.Columns[1].EditorKind := gekCheckBox;
+        if way = 1 then DBGrid.Columns[1].EditorKind := gekRating;
+        DBGrid.Columns[1].ValueChecked := '4';
+        FGrid.Col := 1;
+        Key(VK_DOWN);
+        AssertTrue(what + ': setup: a new record', FData.State = dsInsert);
+        case way of
+          0: Key(VK_SPACE);
+          1: Key(Ord('4'));
+          2: FGrid.PasteFromText('4');
+        end;
+        Settle;
+        AssertTrue(what + ': setup: the grid was left', Pos('-grid +other', FLog) > 0);
+        AssertEquals(what, 'b1 b2 b3 b4 b5 4 ', Names(1));
+        AssertEquals(what + ': no error', '', FTrapped);
+      end;
+end;
+
+procedure TGridEditorFocusTest.SetTextGoesAway(Sender: TField; const AText: string);
+begin
+  FBefore.SetFocus;
+  Sender.AsString := AText;
+end;
+
+procedure TGridEditorFocusTest.GiveDefault(DataSet: TDataSet);
+begin
+  DataSet.Fields[1].AsString := 'given';
+end;
+
+{ A new record that has a value from OnNewRecord, and nobody has written anything yet. Clearing the
+  cell or replacing in it calls no event of the grid, only the field's. }
+procedure TGridEditorFocusTest.TestADefaultThatIsChanged;
+var
+  full, taken: Boolean;
+  way: Integer;
+  what, want: string;
+begin
+  for full := False to True do
+    for taken := False to True do
+      for way := 0 to 2 do
+      begin
+        ShowDataGrid(full);
+        WriteStr(what, 'full ', full, ', OnSetText ', taken, ', way ', way);
+        FData.OnNewRecord := @GiveDefault;
+        FMover := fmEdited;
+        FGrid.Col := 1;
+        Key(VK_DOWN);
+        AssertTrue(what + ': setup: a new record', FData.State = dsInsert);
+        AssertEquals(what + ': setup: its value', 'given', FData.Fields[1].AsString);
+        if taken then
+          FData.Fields[1].OnSetText := @SetTextGoesAway
+        else
+          FData.Fields[1].OnValidate := @FieldGoesAway;
+        case way of
+          0: FGrid.ClearRowContents(FGrid.Row, 1);
+          1: AssertEquals(what + ': setup: replaced', 1,
+               FGrid.ReplaceCells('given', 'other', True, True, True));
+          2: FGrid.PasteFromText('other');
+        end;
+        Settle;
+        if way = 0 then want := 'b1 b2 b3 b4 b5  ' else want := 'b1 b2 b3 b4 b5 other ';
+        AssertTrue(what + ': setup: the grid was left', Pos('-grid +other', FLog) > 0);
+        AssertEquals(what, want, Names(1));
+        AssertEquals(what + ': no error', '', FTrapped);
+      end;
+end;
+
+{ dgCancelOnExit is what it was: a new record nobody typed into goes with the focus, an editor open
+  in it or not, whatever was changed in the grid before. So does one whose text a handler refused,
+  once the user leaves; and it stays while only the handler has moved the focus. }
+procedure TGridEditorFocusTest.TestTheUserLeavesANewRecord;
+var
+  way: Integer;
+  what: string;
+begin
+  for way := 0 to 6 do
+  begin
+    FTrapped := '';
+    ShowDataGrid(True);
+    what := Format('way %d', [way]);
+    if way = 6 then
+    begin
+      DBGrid.Columns[1].EditorKind := gekCheckBox;
+      FGrid.ToggleCellChecked(1, FGrid.Row);
+      AssertTrue(what + ': setup: toggled', FData.Fields[1].AsString <> 'b5');
+      FGrid.PasteFromText('zz');
+      AssertEquals(what + ': setup: pasted', 'zz', FData.Fields[0].AsString);
+      TypeText('a5');
+      Key(VK_RETURN);
+      AssertEquals(what + ': setup: typed', 'a5', LowerCase(FData.Fields[0].AsString));
+    end;
+    Key(VK_DOWN);
+    AssertTrue(what + ': setup: a new record', FData.State = dsInsert);
+    case way of
+      1: AssertTrue(what + ': setup: an editor', FGrid.BeginEdit);
+      2: begin TypeText('x'); Key(VK_BACK); end;
+      3: begin SetMover(fmEditedRefuses); TypeText('xy'); end;
+      4: begin SetMover(fmEditedRefuses); TypeText('xy'); Key(VK_RETURN); end;
+      5: begin SetMover(fmFieldRefuses); TypeText('xy'); Key(VK_RETURN); end;
+    end;
+    if way = 5 then
+    begin
+      AssertEquals(what + ': the refusal is reported', ' EDatabaseError: refused', FTrapped);
+      AssertTrue(what + ': the text stays in its editor', FGrid.Editing);
+    end
+    else
+      AssertEquals(what + ': no error', '', FTrapped);
+    if way in [4, 5] then
+    begin
+      AssertTrue(what + ': the new record is there', FData.State = dsInsert);
+      Continue;
+    end;
+    FBefore.SetFocus;
+    Settle;
+    AssertTrue(what + ': the focus is where the user went', FBefore.Focused);
+    AssertTrue(what + ': the new record is gone', FData.State = dsBrowse);
+    AssertEquals(what, 'a1 a2 a3 a4 a5 ', Names);
   end;
 end;
 
