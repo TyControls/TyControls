@@ -256,6 +256,7 @@ begin
     '  border-radius: 0;' + LineEnding +
     '  font-size: var(--font-size-base);' + LineEnding +
     '}' + LineEnding +
+    'TyRibbon:disabled, TyRibbonBackstage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     'TyRibbonGroup {' + LineEnding +
     '  background: alpha(#FFFFFF, 0);' + LineEnding +
     '  color: var(--muted);' + LineEnding +
@@ -954,6 +955,7 @@ begin
     '  border-radius: 0;' + LineEnding +
     '  font-size: var(--font-size-base);' + LineEnding +
     '}' + LineEnding +
+    'TyRibbon:disabled, TyRibbonBackstage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     'TyRibbonGroup {' + LineEnding +
     '  background: alpha(#FFFFFF, 0);' + LineEnding +
     '  color: var(--muted);' + LineEnding +
@@ -5449,6 +5451,7 @@ begin
     '  border-radius: 0;' + LineEnding +
     '  font-size: var(--font-size-base);' + LineEnding +
     '}' + LineEnding +
+    'TyRibbon:disabled, TyRibbonBackstage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
     'TyRibbonGroup {' + LineEnding +
     '  background: alpha(#FFFFFF, 0);' + LineEnding +
     '  color: var(--muted);' + LineEnding +

@@ -87,7 +87,8 @@ uses
   tyControls.Panel, tyControls.StatusBar, tyControls.HeaderControl,
   tyControls.NavigationView, tyControls.PropertyGrid,
   tyControls.AdvancedListBox, tyControls.DateTimePicker, tyControls.SpinEdit,
-  Menus, tyControls.TabSet, tyControls.Menu, tyControls.Form;
+  Menus, tyControls.TabSet, tyControls.Menu, tyControls.Form, tyControls.Ribbon,
+  tyControls.RibbonBackstage;
 
 function ThemesPath(const AName: string): string;
 begin
@@ -1441,6 +1442,7 @@ var
     where: string;
     tabs: TTyTabSet;
     menu: TTyMenuBar;
+    ribbon: TTyRibbon;
   begin
     TTyListBox(Put(TTyListBox, 'a list box')).Items.CommaText := 'one,two,three';
     TTyCheckListBox(Put(TTyCheckListBox, 'a check list box')).Items.CommaText := 'one,two,three';
@@ -1478,6 +1480,18 @@ var
     TTyStatusBar(Put(TTyStatusBar, 'a status bar')).Panels.Add.Text := 'One';
     TTyPanel(Put(TTyPanel, 'a panel')).Caption := 'Panel';
     TTyButtonGroup(Put(TTyButtonGroup, cOneButton)).Items.Add('One');
+    { #769: its tabs, and what it draws itself over the strip }
+    ribbon := TTyRibbon(Put(TTyRibbon, 'a ribbon'));
+    ribbon.ShowCollapseButton := False;
+    ribbon.AddPage('Home');
+    ribbon.AddPage('Insert');
+    ribbon := TTyRibbon(Put(TTyRibbon, 'the File tab of a ribbon'));
+    ribbon.ShowCollapseButton := False;
+    ribbon.TabHeight := cH;
+    ribbon.FileTab := True;
+    ribbon := TTyRibbon(Put(TTyRibbon, 'the arrow of a ribbon'));
+    ribbon.TabHeight := cH;
+    TTyRibbonBackstage(Put(TTyRibbonBackstage, 'a ribbon''s backstage')).Commands.CommaText := 'One,Two';
     { #763: these two on a form and on a title bar. That is wide: one with a gradient has a single
       colour under them. }
     bar := TTyTitleBar.Create(form);

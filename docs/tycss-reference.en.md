@@ -1930,9 +1930,9 @@ ListView / ValueListEditor do not do this.
 
 | typeKey | What it paints | Resolved by | States |
 |---|---|---|---|
-| `TyRibbon` | The command ribbon surface | `TTyRibbon`; `TTyRibbonPage` shares it deliberately (§8.5); it is also the default `StyleKey` of `TTyPopupSurface` | — |
+| `TyRibbon` | The command ribbon surface | `TTyRibbon`; `TTyRibbonPage` shares it deliberately (§8.5); it is also the default `StyleKey` of `TTyPopupSurface` | `:disabled` (`opacity`: the tab strip, the frame and the collapse arrow fade, the page does not) |
 | `TyRibbonGroup` | The captioned command group box | `TTyRibbonGroup` | — |
-| `TyRibbonBackstage` | The backstage view's **content pane** (shares a block with `TyRibbon`) | `TTyRibbonBackstage` | — |
+| `TyRibbonBackstage` | The backstage view's **content pane** (shares a block with `TyRibbon`) | `TTyRibbonBackstage` | `:disabled` (`opacity`: the whole view fades) |
 | `TyRibbonQuickAccess` | The quick access strip (shares a block with `TyTitleBar`) | `TTyRibbonQuickAccess` | — |
 | `TyRibbonAppMenu` | See §8.2.2 | `TTyRibbonAppMenu` | same as the button family |
 | `TyRibbonGallery` | See §8.2.8 | `TTyRibbonGallery` | `:hover` `:focus` `:disabled` |

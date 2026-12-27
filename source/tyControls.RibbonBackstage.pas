@@ -33,7 +33,7 @@ const
 type
   TTyBackstageSelectEvent = procedure(Sender: TObject; AIndex: Integer) of object;
 
-  TTyCustomRibbonBackstage = class(TTyCustomControl)
+  TTyCustomRibbonBackstage = class(TTyCustomControl, ITyBackgroundHost)
   private
     FCommands: TStrings;
     FCommandGlyphs: TStrings;
@@ -91,6 +91,9 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    { ITyBackgroundHost: the content side, which keeps its colour while the backstage is disabled
+      (#769). }
+    function OwnBackground(out AFill: TTyFill): Boolean;
     { Cover AHost (a form) below its top ATopPx px (the title-bar height), show + focus,
       and bring to front. Anchored so it tracks the host's size. }
     procedure ShowOver(AHost: TWinControl; ATopPx: Integer);
@@ -568,6 +571,15 @@ begin
   if Assigned(FOnClose) then FOnClose(Self);
 end;
 
+function TTyCustomRibbonBackstage.OwnBackground(out AFill: TTyFill): Boolean;
+var
+  S: TTyStyleSet;
+begin
+  S := CurrentStyle;
+  AFill := S.Background;
+  Result := tpBackground in S.Present;
+end;
+
 procedure TTyCustomRibbonBackstage.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
@@ -576,10 +588,11 @@ var
   nt, nb, k, divY, lineH, imgIdx: Integer;
   rr: TRect;
   arrowCx, arrowCy: Integer;
-  glyph: TBGRABitmap;
+  glyph, ground: TBGRABitmap;
   glyphName: string;
   sepFill: TTyFill;
 begin
+  ground := nil;
   P := TTyPainter.Create;
   try
     P.BeginPaint(ACanvas, ARect, APPI);
@@ -594,6 +607,15 @@ begin
     ContentS := CurrentStyle;
     if tpBackground in ContentS.Present then
       P.FillBackground(Rect(0, 0, W, H), ContentS.Background, 0);
+    { #769: that surface is the ground of the controls the application puts there, so it stays,
+      and what is drawn on it fades toward it. One that lets the window through does not count. }
+    if (P.Opacity < 1) and (P.Bitmap.GetPixel(0, 0).alpha = 255)
+      and (P.Bitmap.GetPixel(P.Bitmap.Width - 1, P.Bitmap.Height - 1).alpha = 255) then
+    begin
+      ground := P.Bitmap.Duplicate as TBGRABitmap;
+      P.OpacityBaseImage := ground;
+      P.OpacityBaseOffset := Point(0, 0);
+    end;
 
     // Sidebar accent panel via the 'TyButton' primary style.
     { The backstage's font, the accent's ink (#113): the sidebar is an accent surface. }
@@ -696,6 +718,7 @@ begin
     P.EndPaint;
   finally
     P.Free;
+    ground.Free;
   end;
 end;
 

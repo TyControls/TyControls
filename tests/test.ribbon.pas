@@ -51,6 +51,9 @@ type
 
 implementation
 
+uses
+  Graphics, BGRABitmap, BGRABitmapTypes, tyControls.Controller;
+
 type
   TRibbonPageAccess = class(TTyRibbonPage)
   public
@@ -1220,8 +1223,240 @@ begin
   AssertEquals('End', 3, b.ItemIndex);
 end;
 
+{ ---- #769: a disabled ribbon ---- }
+
+type
+  TPainter769 = class(TWinControl);   // PaintWindow
+
+  TRibbonDisabledTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FCtl: TTyStyleController;
+    FRibbon: TTyRibbon;
+    FButton: TTyButton;
+    procedure Build;
+    function Shot(ACtl: TWinControl): TBGRABitmap;
+    procedure CheckSame(const AWhat: string; A, B: TBGRABitmap);
+  protected
+    procedure TearDown; override;
+  published
+    procedure ItIsFadedAsAWholeAndOnce;
+    procedure WhatIsOnItIsNotFadedAgain;
+    procedure ABackstageFadesOnItsOwnGround;
+  end;
+
+procedure TRibbonDisabledTest.Build;
+var
+  group: TTyRibbonGroup;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.Color := $C0F0E0;   // #E0F0C0
+  FForm.SetBounds(0, 0, 420, 200);
+  FCtl := TTyStyleController.Create(FForm);
+  FCtl.LoadThemeCss(
+    'TyRibbon { background: #FFFFFF; border-color: #2040A0; border-width: 1px; border-radius: 0px; } ' +
+    'TyRibbon:disabled { opacity: 0.5; } ' +
+    'TyRibbonGroup { background: transparent; color: #602020; border-width: 0px; } ' +
+    'TyTab { background: #C8C8FF; color: #101010; border-radius: 0px; } ' +
+    'TyTab:active { background: #FFFFFF; color: #C02020; } ' +
+    'TyButton { background: #FFE0A0; color: #000000; border-width: 0px; border-radius: 0px; } ' +
+    'TyButton.primary { background: #0000FF; color: #FFFFFF; } ' +
+    'TyButton:disabled { opacity: 0.5; }');
+  FRibbon := TTyRibbon.Create(FForm);
+  FRibbon.Controller := FCtl;
+  FRibbon.Font.PixelsPerInch := 96;
+  FRibbon.Parent := FForm;
+  FRibbon.Align := alNone;
+  FRibbon.TabHeight := 28;
+  FRibbon.SetBounds(0, 0, 400, 130);
+  FRibbon.FileTab := True;
+  FRibbon.AddPage('Home');
+  FRibbon.AddPage('Insert');
+  FRibbon.Pages[0].Controller := FCtl;
+  group := TTyRibbonGroup.Create(FForm);
+  group.Controller := FCtl;
+  group.Caption := 'Group';
+  group.Parent := FRibbon.Pages[0];
+  group.Width := 200;
+  FButton := TTyButton.Create(FForm);
+  FButton.Controller := FCtl;
+  FButton.Font.PixelsPerInch := 96;
+  FButton.Caption := 'Paste';
+  FButton.Parent := group;
+  FButton.SetBounds(10, 10, 80, 26);
+end;
+
+procedure TRibbonDisabledTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+{ As the window procedure has it painted: the strip, the File tab and the arrow. }
+function TRibbonDisabledTest.Shot(ACtl: TWinControl): TBGRABitmap;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf24bit;
+    bmp.SetSize(ACtl.Width, ACtl.Height);
+    bmp.Canvas.Brush.Color := clFuchsia;
+    bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+    TPainter769(ACtl).PaintWindow(bmp.Canvas.Handle);
+    Result := TBGRABitmap.Create(bmp.Width, bmp.Height);
+    Result.GetImageFromCanvas(bmp.Canvas, 0, 0);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TRibbonDisabledTest.CheckSame(const AWhat: string; A, B: TBGRABitmap);
+var
+  x, y, n: Integer;
+  p, q: TBGRAPixel;
+begin
+  n := 0;
+  for y := 0 to A.Height - 1 do
+    for x := 0 to A.Width - 1 do
+    begin
+      p := A.GetPixel(x, y);
+      q := B.GetPixel(x, y);
+      if (p.red <> q.red) or (p.green <> q.green) or (p.blue <> q.blue) then Inc(n);
+    end;
+  AssertEquals(AWhat + ': pixels that differ', 0, n);
+end;
+
+procedure TRibbonDisabledTest.ItIsFadedAsAWholeAndOnce;
+var
+  on_, off, back: TBGRABitmap;
+  x, y, wrong, changed: Integer;
+  p, q: TBGRAPixel;
+
+  function Off_(AEnabled, AForm, AIs: Integer): Boolean;
+  begin
+    Result := Abs((AEnabled + AForm) div 2 - AIs) > 3;   // two times rounded to a byte
+  end;
+
+begin
+  Build;
+  off := nil;
+  back := nil;
+  on_ := Shot(FRibbon);
+  try
+    FRibbon.Enabled := False;
+    off := Shot(FRibbon);
+    wrong := 0;
+    changed := 0;
+    for y := 0 to on_.Height - 1 do
+      for x := 0 to on_.Width - 1 do
+      begin
+        { the File tab is laid over the top line of the frame, which shows through it a little }
+        if (y = 27) and (x < 52) then Continue;
+        p := on_.GetPixel(x, y);
+        q := off.GetPixel(x, y);
+        if Off_(p.red, $E0, q.red) or Off_(p.green, $F0, q.green) or Off_(p.blue, $C0, q.blue) then
+          Inc(wrong);
+        if Abs(p.red - q.red) + Abs(p.green - q.green) + Abs(p.blue - q.blue) > 24 then Inc(changed);
+      end;
+    AssertTrue('it changes', changed > 2000);
+    AssertEquals('pixels not half way to the form: the File tab, the tabs, the arrow', 0, wrong);
+    FRibbon.Enabled := True;
+    back := Shot(FRibbon);
+    CheckSame('enabled again', on_, back);
+  finally
+    on_.Free;
+    off.Free;
+    back.Free;
+  end;
+end;
+
+{ The page and the groups are the ground their controls stand on, and the controls fade
+  themselves toward it. }
+procedure TRibbonDisabledTest.WhatIsOnItIsNotFadedAgain;
+var
+  page, group, button: array[Boolean] of TBGRABitmap;
+  i: Boolean;
+begin
+  Build;
+  for i := False to True do
+  begin
+    page[i] := nil;
+    group[i] := nil;
+    button[i] := nil;
+  end;
+  try
+    page[True] := Shot(FRibbon.Pages[0]);
+    group[True] := Shot(FButton.Parent);
+    FButton.Enabled := False;
+    button[True] := Shot(FButton);
+    FButton.Enabled := True;
+    FRibbon.Enabled := False;
+    page[False] := Shot(FRibbon.Pages[0]);
+    group[False] := Shot(FButton.Parent);
+    button[False] := Shot(FButton);
+    CheckSame('the page', page[True], page[False]);
+    CheckSame('the group', group[True], group[False]);
+    CheckSame('a button, as when it alone is disabled', button[True], button[False]);
+  finally
+    for i := False to True do
+    begin
+      page[i].Free;
+      group[i].Free;
+      button[i].Free;
+    end;
+  end;
+end;
+
+{ Its content side is the ground of the controls the application puts there: that stays, and the
+  side bar and the texts fade toward it. }
+procedure TRibbonDisabledTest.ABackstageFadesOnItsOwnGround;
+var
+  b: TTyRibbonBackstage;
+  on_, off: TBGRABitmap;
+  p, q: TBGRAPixel;
+begin
+  Build;
+  FCtl.LoadThemeCss('TyRibbonBackstage { background: #FFFFFF; color: #000000; } ' +
+    'TyRibbonBackstage:disabled { opacity: 0.5; } ' +
+    'TyButton.primary { background: #0000FF; color: #FFFFFF; }');
+  b := TTyRibbonBackstage.Create(FForm);
+  b.Controller := FCtl;
+  b.Font.PixelsPerInch := 96;
+  b.Parent := FForm;
+  b.Align := alNone;
+  b.SetBounds(0, 0, 400, 120);
+  b.SidebarWidth := 100;
+  off := nil;
+  on_ := Shot(b);
+  try
+    b.Enabled := False;
+    off := Shot(b);
+    p := on_.GetPixel(300, 60);
+    q := off.GetPixel(300, 60);
+    AssertTrue('setup: the content side', (p.red = 255) and (p.green = 255) and (p.blue = 255));
+    AssertEquals('it stays', IntToHex(p.red, 2) + IntToHex(p.green, 2) + IntToHex(p.blue, 2),
+      IntToHex(q.red, 2) + IntToHex(q.green, 2) + IntToHex(q.blue, 2));
+    q := off.GetPixel(90, 110);
+    AssertTrue(Format('the side bar half way to it: %d,%d,%d', [q.red, q.green, q.blue]),
+      (Abs(q.red - 128) <= 3) and (Abs(q.green - 128) <= 3) and (q.blue >= 252));
+    { one without a colour shows the form: that is what it fades toward }
+    FreeAndNil(off);
+    FCtl.LoadThemeCss('TyRibbonBackstage { background: transparent; color: #000000; } ' +
+      'TyRibbonBackstage:disabled { opacity: 0.5; } ' +
+      'TyButton.primary { background: #0000FF; color: #FFFFFF; }');
+    off := Shot(b);
+    q := off.GetPixel(300, 60);
+    AssertEquals('the form under a transparent one', 'E0F0C0',
+      IntToHex(q.red, 2) + IntToHex(q.green, 2) + IntToHex(q.blue, 2));
+  finally
+    on_.Free;
+    off.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TRibbon177Test);
   RegisterTest(TRibbonScaleTest);
   RegisterTest(TRibbonTest);
+  RegisterTest(TRibbonDisabledTest);
 end.

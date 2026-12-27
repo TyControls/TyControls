@@ -1846,9 +1846,9 @@ TyListItemOnSelection:disabled { background: #E5E7EB; color: #6B7280; }   /* 3.9
 
 | typeKey | 画什么 | 谁解析 | 状态 |
 |---|---|---|---|
-| `TyRibbon` | 命令带表面 | `TTyRibbon`;`TTyRibbonPage` 刻意共用(§8.5);`TTyPopupSurface` 的默认 `StyleKey` 也是它 | — |
+| `TyRibbon` | 命令带表面 | `TTyRibbon`;`TTyRibbonPage` 刻意共用(§8.5);`TTyPopupSurface` 的默认 `StyleKey` 也是它 | `:disabled`(`opacity`:标签条、边框和折叠箭头变淡,页面不变) |
 | `TyRibbonGroup` | 带标题的命令分组框 | `TTyRibbonGroup` | — |
-| `TyRibbonBackstage` | 后台视图的**内容面**(与 `TyRibbon` 共块) | `TTyRibbonBackstage` | — |
+| `TyRibbonBackstage` | 后台视图的**内容面**(与 `TyRibbon` 共块) | `TTyRibbonBackstage` | `:disabled`(`opacity`:整个视图变淡) |
 | `TyRibbonQuickAccess` | 快速访问条(与 `TyTitleBar` 共块) | `TTyRibbonQuickAccess` | — |
 | `TyRibbonAppMenu` | 见 §8.2.2 | `TTyRibbonAppMenu` | 同按钮族 |
 | `TyRibbonGallery` | 见 §8.2.8 | `TTyRibbonGallery` | `:hover` `:focus` `:disabled` |

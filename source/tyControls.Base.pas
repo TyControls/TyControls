@@ -196,7 +196,9 @@ type
     over its client rect; False when it has none: it shows what is behind it, and the
     resolution goes on to its parent with the rectangle translated. Declared here so Base
     need not use the Frame unit. A TTyCustomControl whose style has no background is asked
-    too (#621): what shows through it, when that is not simply its parent's background. }
+    too (#621): what shows through it, when that is not simply its parent's background. One that
+    answers with the very background of its style paints it in full, whatever opacity the style
+    has as well (#769, a ribbon's page and backstage). }
   ITyBackgroundHost = interface
     ['{5E0C7B42-9A1D-4F63-8B2E-6D4A1C3F7E90}']
     function OwnBackground(out AFill: TTyFill): Boolean;
@@ -3649,8 +3651,9 @@ end;
 function TyPictureReaches(AControl: TControl): Boolean;
 var
   p: TControl;
-  st: TTyStyleSet;
+  st, own: TTyStyleSet;
   corners: TTyCorners;
+  bh: ITyBackgroundHost;
 begin
   Result := False;
   p := AControl.Parent;
@@ -3658,6 +3661,10 @@ begin
   begin
     if not (p is TTyCustomControl) then Exit;
     st := TTyCustomControl(p).CurrentStyle;
+    own := st;
+    if (tpBackground in st.Present) and Supports(p, ITyBackgroundHost, bh)
+       and bh.OwnBackground(own.Background) and TySameStyleSet(own, st) then
+      Exclude(st.Present, tpOpacity);   // #769: painted in full
     corners := TyEffectiveCorners(st);
     TyApplyRenderStyle(st, corners);
     if TyFrameBodyCovers(st) then Exit;

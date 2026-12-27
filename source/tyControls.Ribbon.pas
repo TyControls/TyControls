@@ -285,7 +285,7 @@ type
   end;
 
   { One ribbon tab page — hosts groups. }
-  TTyCustomRibbonPage = class(TTyCustomControl)
+  TTyCustomRibbonPage = class(TTyCustomControl, ITyBackgroundHost)
   private
     FCaption: TCaption;
     FContext: string;
@@ -327,6 +327,9 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     property Caption: TCaption read FCaption write SetCaption;
+    { ITyBackgroundHost: the page's ground, which it paints in full. Its style is the ribbon's
+      own, and the opacity a disabled one has there fades the ribbon only (#769). }
+    function OwnBackground(out AFill: TTyFill): Boolean;
     { When non-empty, this page is a CONTEXTUAL tab: shown only while its host ribbon's
       context of this name is active (TTyRibbon.ShowContext/HideContext). Empty = a
       normal always-visible tab. }
@@ -996,6 +999,7 @@ begin
   P := TTyPainter.Create;
   try
     P.BeginPaint(Canvas, R, Font.PixelsPerInch);
+    P.Opacity := CurrentStyle.Opacity;   // #769: fades with the strip, whose layer has landed
     TyDrawChevron(P, ActiveController, Rect(0, 0, R.Right - R.Left, R.Bottom - R.Top), g, S.TextColor);
     P.EndPaint;
   finally
@@ -1021,6 +1025,7 @@ begin
   P := TTyPainter.Create;
   try
     P.BeginPaint(Canvas, Rect(0, 0, w, h), ppi);
+    P.Opacity := S.Opacity;   // #769: what most themes dim a disabled button with
     if tpBackground in S.Present then
       P.FillBackground(Rect(0, 0, w, h), S.Background, 0);
     P.DrawText(Rect(0, 0, w, h), FFileTabCaption, S.FontName, fs, S.FontWeight,
@@ -1460,6 +1465,8 @@ begin
     // Fill the surface only — NO border. The ribbon's own frame already draws the outer
     // border; a page border here would DOUBLE the edge in the empty area (where no group
     // covers it), making it look thicker than where groups sit. (Reported.)
+    // In full: the opacity of a disabled ribbon is not the page's (#769). It is the ground
+    // its controls stand on, which fade themselves toward it.
     if tpBackground in S.Present then
       P.FillBackground(Rect(0, 0, ARect.Right - ARect.Left, ARect.Bottom - ARect.Top),
         S.Background, 0);
@@ -1469,6 +1476,15 @@ begin
   finally
     P.Free;
   end;
+end;
+
+function TTyCustomRibbonPage.OwnBackground(out AFill: TTyFill): Boolean;
+var
+  S: TTyStyleSet;
+begin
+  S := CurrentStyle;
+  AFill := S.Background;
+  Result := tpBackground in S.Present;
 end;
 
 procedure TTyCustomRibbonPage.DrawGroupDividers(P: TTyPainter; APPI: Integer);
