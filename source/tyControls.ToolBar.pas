@@ -384,6 +384,7 @@ type
     FHotImages: TTyImageCollection;
     FDisabledImages: TTyImageCollection;
     FInLayout: Boolean;
+    FAsksFor: TSize;   // see AskFor; 0: no size asked for
     { #231: the icon size last told to the tools (HostGlyphSize), so that a change -- the
       theme, the controller's or this bar's own StyleOverride -- is noticed and passed on. }
     FSeenGlyphSize: Integer;
@@ -462,6 +463,13 @@ type
     procedure SettleRowHeight(const AKids: array of TControl; ARowHeight: Integer);
     function GrowsToItsRows: Boolean; override;
     function LaysOutBy(AHeights: Boolean): Boolean; override;
+    { #772: a layout tells AutoSize what size just holds the tools: the height of the rows, and
+      the width of all tools on one row -- on a bar at the left or right, where they go below
+      each other, of the widest one. As LCL's TCoolBar: the answer is what the last layout
+      found, and one that finds another has LCL size the bar, which lays it out again. }
+    procedure AskFor(AWidth, AHeight: Integer);
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
     function GetStyleTypeKey: string; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
@@ -1604,6 +1612,9 @@ constructor TTyToolBar.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csAcceptsControls];   // hosts the tool buttons
+  { #772: it places its children itself. With AutoSize LCL moved them to the top-left, the bar moved
+    them back, and LCL raised "ChangeBounds loop detected". }
+  ControlStyle := ControlStyle + [csAutoSizeKeepChildLeft, csAutoSizeKeepChildTop];
   FButtonHeight := 24; FButtonHeightExplicit := False;   // follow --control-height (density-aware) until set
   FButtonWidth := 0; FButtonWidthExplicit := False;      // no width floor until set (see ButtonWidth)
   FDropDownWidth := 0;                                   // follow --drop-arrow-width until set
@@ -2013,6 +2024,27 @@ begin
   ApplyToolProperties;
 end;
 
+procedure TTyToolBar.AskFor(AWidth, AHeight: Integer);
+begin
+  if not AutoSize or ((FAsksFor.cx = AWidth) and (FAsksFor.cy = AHeight)) then Exit;
+  FAsksFor := Size(AWidth, AHeight);
+  InvalidatePreferredSize;
+  AdjustSize;
+end;
+
+procedure TTyToolBar.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+begin
+  inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+  if AutoSize then
+  begin
+    PreferredWidth := FAsksFor.cx;
+    PreferredHeight := FAsksFor.cy;
+  end
+  else
+    FAsksFor := Size(0, 0);   // LCL keeps this answer; the next layout asks anew
+end;
+
 procedure TTyToolBar.Relayout;
 begin
   if csDestroying in ComponentState then Exit;
@@ -2030,7 +2062,8 @@ var
   kids: array of TControl;
   wrapAfter: array of Boolean;
   breaks: TBooleanDynArray;
-  newH, bh, padY: Integer;
+  newH, bh, padY, asks: Integer;
+  slot: TRect;
   ppi, indentPx, spacingPx: Integer;
   rowShift, limitH, contentBottom, bottomBorder: Integer;
 begin
@@ -2148,9 +2181,15 @@ begin
       if Height <> newH then
         Height := newH;
     end;
+    asks := 0;
+    if Align in [alLeft, alRight] then i := 0 else i := MaxInt div 2;
+    if AutoSize then
+      for slot in TyToolbarLayout(sizes, breaks, i, indentPx, padY, spacingPx, bh, FWrapable, rows) do
+        if slot.Right + indentPx > asks then asks := slot.Right + indentPx;
   finally
     FInLayout := False;
   end;
+  if n > 0 then AskFor(asks, newH) else AskFor(0, 0);   // empty it keeps the size it has
 end;
 
 procedure TTyToolBar.Notification(AComponent: TComponent; Operation: TOperation);

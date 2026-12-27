@@ -1277,8 +1277,8 @@ type
   The badge went back to its corner: "ChangeBounds loop detected". }
 procedure TTyBadgeControlTest.TestOnATargetWithAutoSize;
 const
-  Kinds: array[0..7] of TWinControlClass = (TTyButton, TTyCheckBox, TTyEdit, TButton, TTyGroupBox,
-    TGroupBox, TTyPanel, TPanel);
+  Kinds: array[0..8] of TWinControlClass = (TTyButton, TTyCheckBox, TTyEdit, TButton, TTyGroupBox,
+    TGroupBox, TTyPanel, TPanel, TTyToolBar);
 var
   i: Integer;
   pos_: TTyBadgePosition;

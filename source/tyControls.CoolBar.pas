@@ -314,6 +314,7 @@ type
       future TTyControlBar exposes a real per-band rect, override/redirect here. }
     function BandRectFor(ACtl: TControl): TRect; virtual;
     function LaysOutBy(AHeights: Boolean): Boolean; override;
+    function AsksForWidth: Boolean; override;   // #772: vertically
     function PackBands(const ABands: array of TControl; const ASizes: array of TSize;
       AAvail, ABandHeight, AGripperW, ASpacing: Integer): TTyRectArray; override;
     procedure PaintGrippers(APainter: TTyPainter; const AStyle: TTyStyleSet;
@@ -1552,6 +1553,11 @@ end;
 procedure TTyCoolBar.Changed;
 begin
   if Assigned(FOnChange) then FOnChange(Self);
+end;
+
+function TTyCoolBar.AsksForWidth: Boolean;
+begin
+  Result := FVertical;
 end;
 
 function TTyCoolBar.LaysOutBy(AHeights: Boolean): Boolean;
