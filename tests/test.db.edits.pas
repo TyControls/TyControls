@@ -4,7 +4,8 @@ unit test.db.edits;
 { The data-aware text controls (issue #34, plan Task 3): TTyDBEdit, TTyDBMaskEdit, TTyDBMemo and
   TTyDBText.
 
-  TDBControlTestBase runs the eight criteria every data-aware control owes (plan C1-C8) against
+  TDBControlTestBase runs the criteria every data-aware control owes (plan C1-C8, and C9 of #761:
+  a change goes to the record it was made on, or nowhere) against
   whatever control a subclass builds: the subclass says which field it binds, what the control
   shows for each fixture row, how a USER changes it and how the user finishes. Every subclass
   registered runs the whole set, so a control cannot pass by having been left out of one. The
@@ -18,9 +19,10 @@ unit test.db.edits;
 interface
 
 uses
-  Classes, SysUtils, Controls, Forms, LCLType, LMessages, DB, DBCtrls, BufDataset, TypInfo,
+  Classes, SysUtils, FileUtil, Controls, Forms, LCLType, LMessages, DB, DBCtrls, BufDataset,
+  memds, dbf, fpjson, fpjsondataset, TypInfo,
   fpcunit, testregistry,
-  dbfixtures, tyControls.DB.Edits;
+  dbfixtures, tyControls.DB.Common, tyControls.DB.Edits;
 
 type
   { Protected input methods, reached the way the widgetset reaches them. }
@@ -47,6 +49,14 @@ type
   public
     Clip: string;
   end;
+
+  { How code saves what the user is changing: as ever; a button that does not take the focus
+    disables the controls first, may write a field of its own, and ends the edit, or the focus
+    leaves. In a dialog that is made for one record already in edit; and there with the controls
+    disabled all the while. Its Apply posts the record and edits it again; or something has
+    cleared the field, and the control was not told. }
+  TSaveWay = (swPlain, swButton, swButtonWrites, swFocusLeaves,
+    swDialog, swDialogDark, swDialogWrites, swDialogApply, swDialogCleared);
 
   TDBControlTestBase = class(TTestCase)
   protected
@@ -98,6 +108,15 @@ type
     procedure LeaveControl;
     procedure AssertBrowsing(const AWhen: string);
     procedure AssertRefused(const AWhen, AFieldBefore: string);
+    { A form and tables of its own, for one more round. }
+    procedure StartAnew;
+    { What the field holds in the records that are not ARow, and how many there are. }
+    function OtherRecords(ARow: Integer): string;
+    { What the record holds, row 1 or a new one, once the user has changed the control and code
+      has saved it. }
+    function SavedValue(ANew: Boolean; AWay: TSaveWay): string;
+    { OnStateChange of the data source: the focus goes when a new record is there. }
+    procedure LeaveForANewRecord(Sender: TObject);
   published
     procedure TestC1ShowsTheRowItIsOn;
     procedure TestC2LoadingNeverEdits;
@@ -111,6 +130,10 @@ type
     procedure TestC7DataSourceRemovedFromItsOwnerUnbinds;
     procedure TestC7NewDataFieldIsLoaded;
     procedure TestC8GetDataLinkAnswersTheLink;
+    procedure TestC9AChangeGoesToNoOtherRecord;
+    procedure TestC9AChangeBegunAfterTheMove;
+    procedure TestC9AChangeWhileTheControlsAreEnabled;
+    procedure TestC9CodeThatSavesKeepsTheChange;
   end;
 
   TDBEditTest = class(TDBControlTestBase)
@@ -139,6 +162,7 @@ type
     procedure TestPasteRefusedWhenFieldIsReadOnly;
     procedure TestEmptyTextWritesNullToANumberField;
     procedure TestOldValuePutBackAfterAWriteIsWritten;
+    procedure TestTheLocaleChangesWhileOneTypes;
   end;
 
   TDBMaskEditTest = class(TDBControlTestBase)
@@ -205,6 +229,79 @@ type
     procedure TestUnboundIsEmptyAtRunTime;
     procedure TestUnboundShowsItsNameInTheDesigner;
     procedure TestShowsDisplayText;
+  end;
+
+  { Which dataset the edit is on: the bookmarks of the second are places in the table, and it
+    makes its fields anew each time it opens. }
+  TTextTable = (ttBuf, ttMem, ttDbf);
+
+  { #761: a text goes to the record it was typed for, or nowhere. The criterion C9 above asks that
+    of every control; this is the rest of it, with a TTyDBEdit. }
+  TDBTypedTextTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FEdit, FOther: TTyDBEdit;    // on Name and on More
+    FData: TDataSet;
+    FSrc: TDataSource;
+    FDir: string;                // where the table of a TDbf is
+    FNumber: Integer;            // the last one NumberIt gave
+    FNoNames: Boolean;
+    FNewName: string;            // what OnNewRecord puts there
+    FRefuse: string;
+    FKey: Word;
+    FLeaving: TTyDBEdit;         // what LeaveIt takes the focus from
+    { Five records, on the third: 1..5, 'n1'.., 'm1'... }
+    procedure Show(ATable: TTextTable);
+    { The form and the two edits, on FData. }
+    procedure ShowEdits;
+    procedure Drop;
+    { Somebody else adds a record to the table of the TDbf. }
+    procedure Colleague;
+    procedure LeaveIt(Sender: TObject);
+    procedure TypeIn(AEdit: TTyDBEdit; const AText: string);
+    procedure Enter(AEdit: TTyDBEdit);
+    procedure Leave(AEdit: TTyDBEdit);
+    function Names: string;
+    procedure NumberIt(DataSet: TDataSet);
+    procedure RefuseIt(Sender: TField);
+    procedure SetInCapitals(Sender: TField; const AText: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    { nowhere else }
+    procedure TestTheStepsOfTheReport;
+    procedure TestTheRecordIsNotInEditAnyMore;
+    procedure TestATableThatWasFilledAgain;
+    procedure TestAnotherRecordInItsPlace;
+    procedure TestANewRecordIsNotAnother;
+    procedure TestItsFieldsAreFreedMeanwhile;
+    procedure TestItsFieldIsAnotherOne;
+    procedure TestABlockRead;
+    procedure TestTypingOnAfterTheMove;
+    procedure TestAnotherControlIsToldFirst;
+    procedure TestSaveAndNew;
+    procedure TestItsRecordIsGoneAndNobodyTold;
+    procedure TestNothingIsComparedMeanwhile;
+    procedure TestTheDatasetGoesWhileOneTypes;
+    { and not lost }
+    procedure TestAButtonThatSaves;
+    procedure TestAButtonThatEmptiesAField;
+    procedure TestANewRecordThatWasPosted;
+    procedure TestSomebodyElseAddsARecord;
+    procedure TestMoreRecordsAreRead;
+    procedure TestABookmarkWrittenAnotherWay;
+    procedure TestATextBegunInANewRecord;
+    procedure TestATextForTheRecordThatIsShown;
+    procedure TestTwoTextsWithAPostBetween;
+    procedure TestTheFieldRefusesIt;
+    procedure TestTheFieldHasItsOwnSay;
+    procedure TestTwoEditsOnOneField;
+    procedure TestNothingElseCountsAsAMove;
+    procedure TestAFieldThatCannotBeRead;
+    procedure TestALinkWithoutADataset;
+    { and at no cost }
+    procedure TestBookmarksAreTakenForAnEditOnly;
   end;
 
   TComponentAccess = class(TComponent);
@@ -623,6 +720,220 @@ begin
   AssertSame('bound to the field', BoundField, TFieldDataLink(PtrUInt(p)).Field);
 end;
 
+procedure TDBControlTestBase.StartAnew;
+begin
+  TearDown;
+  SetUp;
+end;
+
+function TDBControlTestBase.OtherRecords(ARow: Integer): string;
+var
+  n: Integer;
+begin
+  Result := '';
+  n := 0;
+  FFix.DS.First;
+  while not FFix.DS.EOF do
+  begin
+    if FFix.DS.FieldByName('ID').AsInteger <> ARow then
+    begin
+      Inc(n);
+      Result := Result + FFix.DS.FieldByName('ID').AsString + '=' + BoundField.AsString + ';';
+    end;
+    FFix.DS.Next;
+  end;
+  Result := IntToStr(n) + ' others: ' + Result;
+end;
+
+{ C9 (#761). Code moves the dataset while its controls are disabled, so nobody tells the control
+  that shows, and still holds, what the user changed. }
+procedure TDBControlTestBase.TestC9AChangeGoesToNoOtherRecord;
+var
+  way: Integer;
+  what, before, held: string;
+begin
+  if not Editable then
+  begin
+    AssertFalse('takes no input, so C9 does not apply', FCtl is TWinControl);
+    Exit;
+  end;
+  for way := 0 to 9 do
+  begin
+    what := Format('way %d', [way]);
+    StartAnew;
+    before := OtherRecords(1);
+    GoRow(1);
+    Bind(FieldName);
+    UserEdit;
+    FFix.DS.DisableControls;
+    try
+      case way div 2 of
+        0: FFix.DS.Next;
+        1: GoRow(3);
+        2: FFix.DS.Delete;
+        3: FFix.DS.Insert;
+        4: FFix.DS.Append;
+      end;
+      if FFix.DS.State = dsBrowse then FFix.DS.Edit;
+      held := BoundField.AsString;
+      if Odd(way) then LeaveControl else FCtl.EditingDone;
+      AssertEquals(what + ': the record the code is on', held, BoundField.AsString);
+      if FFix.DS.State = dsInsert then FFix.DS.Cancel else FFix.DS.Post;
+    finally
+      FFix.DS.EnableControls;
+    end;
+    AssertEquals(what, before, OtherRecords(1));
+    if FCtl is TWinControl then LeaveControl;
+    GoRow(2);
+    AssertEquals(what + ': it shows the record again', ExpectedShown(2), Shown);
+  end;
+end;
+
+{ The record is in edit, the control untouched. The change is made once the dataset has gone on,
+  and the control shows the record from before -- which another control may have changed. }
+procedure TDBControlTestBase.TestC9AChangeBegunAfterTheMove;
+var
+  way: Integer;
+  before, held: string;
+begin
+  if not Editable then
+  begin
+    AssertFalse('takes no input, so C9 does not apply', FCtl is TWinControl);
+    Exit;
+  end;
+  for way := 0 to 2 do
+  begin
+    StartAnew;
+    before := OtherRecords(1);
+    GoRow(1);
+    Bind(FieldName);
+    EnterControl;
+    if way > 0 then FFix.DS.Edit;
+    if way = 2 then FFix.DS.FieldByName('ID').AsInteger := 1;
+    FFix.DS.DisableControls;
+    try
+      FFix.DS.Next;
+      if way > 0 then FFix.DS.Edit;
+      held := BoundField.AsString;
+      UserEdit;
+      if way = 0 then
+        AssertTrue('the record the code is on is not put in edit', FFix.DS.State = dsBrowse);
+      LeaveControl;
+      AssertEquals(Format('way %d: the record the code is on', [way]), held, BoundField.AsString);
+      if way > 0 then FFix.DS.Post;
+    finally
+      FFix.DS.EnableControls;
+    end;
+    AssertEquals(Format('way %d', [way]), before, OtherRecords(1));
+  end;
+end;
+
+procedure TDBControlTestBase.LeaveForANewRecord(Sender: TObject);
+begin
+  if FFix.DS.State <> dsInsert then Exit;
+  LeaveControl;
+  FCtl.EditingDone;
+end;
+
+{ EnableControls ends the silence first, tells of the new state, and only then of the record. What
+  runs in between finds the control as it was: OnStateChange that sets the focus for a new record. }
+procedure TDBControlTestBase.TestC9AChangeWhileTheControlsAreEnabled;
+var
+  way: Integer;
+  what, before: string;
+begin
+  if not Editable then
+  begin
+    AssertFalse('takes no input, so C9 does not apply', FCtl is TWinControl);
+    Exit;
+  end;
+  for way := 0 to 1 do
+  begin
+    what := Format('way %d', [way]);
+    StartAnew;
+    before := OtherRecords(1);
+    GoRow(1);
+    Bind(FieldName);
+    FFix.Src.OnStateChange := @LeaveForANewRecord;
+    UserEdit;
+    FFix.DS.DisableControls;
+    try
+      if way = 0 then FFix.DS.Append else FFix.DS.Insert;
+    finally
+      FFix.DS.EnableControls;
+    end;
+    AssertTrue(what + ': setup: a new record', FFix.DS.State = dsInsert);
+    AssertTrue(what + ': the new record has none', BoundField.IsNull);
+    FFix.DS.Cancel;
+    AssertEquals(what, before, OtherRecords(1));
+  end;
+end;
+
+function TDBControlTestBase.SavedValue(ANew: Boolean; AWay: TSaveWay): string;
+begin
+  StartAnew;
+  if AWay < swDialog then
+  begin
+    Bind(FieldName);
+    if ANew then FFix.DS.Append;
+  end
+  else
+  begin
+    if ANew then FFix.DS.Append else FFix.DS.Edit;
+    if AWay > swDialog then FFix.DS.DisableControls;
+    Bind(FieldName);
+    if AWay = swDialogCleared then BoundField.Clear;
+    if AWay = swDialogApply then
+    begin
+      FFix.DS.Post;
+      FFix.DS.Edit;
+    end;
+  end;
+  UserEdit;
+  if AWay in [swButton, swButtonWrites, swFocusLeaves] then FFix.DS.DisableControls;
+  try
+    if AWay in [swButtonWrites, swDialogWrites] then FFix.DS.FieldByName('ID').AsInteger := 100;
+    if AWay = swFocusLeaves then LeaveControl else FCtl.EditingDone;
+    FFix.DS.Post;
+  finally
+    if FFix.DS.ControlsDisabled then FFix.DS.EnableControls;
+  end;
+  Result := BoundField.AsString;
+end;
+
+{ ...and the change is not lost. }
+procedure TDBControlTestBase.TestC9CodeThatSavesKeepsTheChange;
+var
+  new: Boolean;
+  way: TSaveWay;
+  what, want, old: string;
+begin
+  want := '';
+  if not Editable then
+  begin
+    AssertFalse('takes no input, so C9 does not apply', FCtl is TWinControl);
+    Exit;
+  end;
+  old := BoundField.AsString;
+  for new := False to True do
+  begin
+    if new then old := '';
+    for way := Low(TSaveWay) to High(TSaveWay) do
+    begin
+      WriteStr(what, 'new ', new, ', ', way);
+      if way in [swPlain, swDialog] then
+      begin
+        want := SavedValue(new, way);
+        AssertTrue(what + ': setup: it is a change', want <> old);
+      end
+      else if way = swDialogCleared then
+        AssertTrue(what, SavedValue(new, way) <> '')
+      else
+        AssertEquals(what, want, SavedValue(new, way));
+    end;
+  end;
+end;
+
 { ====================================================================== TDBEditTest ======= }
 
 function TDBEditTest.NewControl: TControl;
@@ -851,6 +1162,26 @@ begin
   AssertEquals('the old value, back in one change', CFixNames[1], Shown);
   FCtl.EditingDone;
   AssertEquals('EditingDone writes it', CFixNames[1], BoundField.AsString);
+end;
+
+{ #761. The field shows its old value in another way by then. That is no other record. }
+procedure TDBEditTest.TestTheLocaleChangesWhileOneTypes;
+var
+  saved: TFormatSettings;
+begin
+  saved := DefaultFormatSettings;
+  try
+    DefaultFormatSettings.DecimalSeparator := '.';
+    Bind('Amount');
+    EnterControl;
+    Key(VK_A, [ssCtrl]);
+    TypeText('42');
+    DefaultFormatSettings.DecimalSeparator := ',';
+    Ed.EditingDone;
+    AssertEquals(42, FFix.DS.FieldByName('Amount').AsFloat, 0);
+  finally
+    DefaultFormatSettings := saved;
+  end;
 end;
 
 { ================================================================== TDBMaskEditTest ======= }
@@ -1264,7 +1595,1265 @@ begin
   end;
 end;
 
+{ ================================================================= TDBTypedTextTest ======= }
+
+type
+  { Counts how often it is asked for a bookmark, for what is in a blob, and to compare two
+    bookmarks. It does not follow those: the record of one may be gone. }
+  TBookmarkCounter = class(TBufDataset)
+  protected
+    procedure GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer); override;
+    procedure SetBookmarkData(Buffer: TRecordBuffer; Data: Pointer); override;
+  public
+    Asked, BlobsRead, Compared: Integer;
+    procedure HaveNoBookmarks;
+    function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint; override;
+    function CreateBlobStream(Field: TField; Mode: TBlobStreamMode): TStream; override;
+  end;
+
+function TBookmarkCounter.CreateBlobStream(Field: TField; Mode: TBlobStreamMode): TStream;
+begin
+  if Mode = bmRead then Inc(BlobsRead);
+  Result := inherited CreateBlobStream(Field, Mode);
+end;
+
+procedure TBookmarkCounter.GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer);
+begin
+  Inc(Asked);
+  if BookmarkSize > 0 then inherited GetBookmarkData(Buffer, Data);
+end;
+
+function TBookmarkCounter.CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint;
+begin
+  Inc(Compared);
+  Result := 1;
+end;
+
+procedure TBookmarkCounter.SetBookmarkData(Buffer: TRecordBuffer; Data: Pointer);
+begin
+  if BookmarkSize > 0 then inherited SetBookmarkData(Buffer, Data);
+end;
+
+procedure TBookmarkCounter.HaveNoBookmarks;
+begin
+  BookmarkSize := 0;
+end;
+
+procedure TDBTypedTextTest.SetUp;
+begin
+  NeedDBWidgetSet;
+  FNoNames := False;
+  FNewName := '';
+  FNumber := 99;
+  FLeaving := nil;
+  FDir := '';
+end;
+
+procedure TDBTypedTextTest.TearDown;
+begin
+  Drop;
+  if FDir <> '' then DeleteDirectory(FDir, False);
+end;
+
+procedure TDBTypedTextTest.Drop;
+begin
+  FreeAndNil(FForm);
+  FreeAndNil(FSrc);
+  FreeAndNil(FData);
+end;
+
+procedure TDBTypedTextTest.ShowEdits;
+
+  function NewEdit(const AField: string): TTyDBEdit;
+  begin
+    Result := TTyDBEdit.Create(FForm);
+    Result.Parent := FForm;
+    Result.DataField := AField;
+    Result.DataSource := FSrc;
+  end;
+
+begin
+  FSrc := TDataSource.Create(nil);
+  FSrc.DataSet := FData;
+  FForm := TForm.CreateNew(nil);
+  FEdit := NewEdit('Name');
+  FOther := NewEdit('More');
+end;
+
+procedure TDBTypedTextTest.Colleague;
+var
+  same: TDbf;
+begin
+  same := TDbf.Create(nil);
+  try
+    same.FilePathFull := FDir;
+    same.TableName := 'typed.dbf';
+    same.Open;
+    same.AppendRecord([77, 'c', 'c']);
+  finally
+    same.Free;
+  end;
+end;
+
+procedure TDBTypedTextTest.LeaveIt(Sender: TObject);
+begin
+  if FLeaving <> nil then Leave(FLeaving);
+end;
+
+procedure TDBTypedTextTest.Show(ATable: TTextTable);
+var
+  i: Integer;
+begin
+  Drop;
+  case ATable of
+    ttBuf: FData := TBookmarkCounter.Create(nil);
+    ttMem: FData := TDbMemDataset.Create(nil);
+    ttDbf:
+      begin
+        if FDir = '' then
+        begin
+          FDir := GetTempDir(False) + 'ty_dbtext_' + IntToStr(GetProcessID);
+          AssertTrue('setup: ' + FDir, ForceDirectories(FDir));
+        end;
+        FData := TDbf.Create(nil);
+        TDbf(FData).FilePathFull := FDir;
+        TDbf(FData).TableName := 'typed.dbf';
+        TDbf(FData).TableLevel := 7;
+      end;
+  end;
+  FData.FieldDefs.Add('ID', ftInteger);
+  FData.FieldDefs.Add('Name', ftString, 20);
+  FData.FieldDefs.Add('More', ftString, 20);
+  if ATable = ttBuf then FData.FieldDefs.Add('Note', ftMemo);
+  case ATable of
+    ttBuf: TBufDataset(FData).CreateDataset;
+    ttMem: TMemDataset(FData).CreateTable;
+    ttDbf: TDbf(FData).CreateTable;
+  end;
+  FData.Open;
+  for i := 1 to 5 do
+  begin
+    FData.Append;
+    FData.FieldByName('ID').AsInteger := i;
+    if not FNoNames then FData.FieldByName('Name').AsString := 'n' + IntToStr(i);
+    FData.FieldByName('More').AsString := 'm' + IntToStr(i);
+    if ATable = ttBuf then FData.FieldByName('Note').AsString := 'note';
+    FData.Post;
+  end;
+  FData.First;
+  FData.MoveBy(2);
+  ShowEdits;
+end;
+
+procedure TDBTypedTextTest.Enter(AEdit: TTyDBEdit);
+begin
+  TInputAccess(TWinControl(AEdit)).DoEnter;
+end;
+
+procedure TDBTypedTextTest.Leave(AEdit: TTyDBEdit);
+begin
+  TInputAccess(TWinControl(AEdit)).DoExit;
+end;
+
+{ In the place of what it holds. }
+procedure TDBTypedTextTest.TypeIn(AEdit: TTyDBEdit; const AText: string);
+var
+  i: Integer;
+  c: TUTF8Char;
+begin
+  Enter(AEdit);
+  AEdit.SelectAll;
+  for i := 1 to Length(AText) do
+  begin
+    c := AText[i];
+    TInputAccess(TWinControl(AEdit)).UTF8KeyPress(c);
+  end;
+end;
+
+{ Of all the records, after whatever is in edit has been posted. }
+function TDBTypedTextTest.Names: string;
+begin
+  Result := '';
+  if FData.State in dsEditModes then FData.Post;
+  FData.First;
+  while not FData.EOF do
+  begin
+    Result := Result + FData.FieldByName('ID').AsString + FData.FieldByName('Name').AsString + ' ';
+    FData.Next;
+  end;
+end;
+
+procedure TDBTypedTextTest.NumberIt(DataSet: TDataSet);
+begin
+  Inc(FNumber);
+  DataSet.FieldByName('ID').AsInteger := FNumber;
+  if FNewName <> '' then DataSet.FieldByName('Name').AsString := FNewName;
+end;
+
+procedure TDBTypedTextTest.RefuseIt(Sender: TField);
+begin
+  if Sender.AsString = FRefuse then raise EDatabaseError.Create('refused');
+end;
+
+procedure TDBTypedTextTest.SetInCapitals(Sender: TField; const AText: string);
+begin
+  Sender.AsString := UpperCase(AText);
+end;
+
+procedure TDBTypedTextTest.TestTheStepsOfTheReport;
+var
+  t: TTextTable;
+  leaves, more: Boolean;
+  what: string;
+begin
+  for t := Low(TTextTable) to High(TTextTable) do
+    for leaves := False to True do
+    for more := False to True do
+    begin
+      Show(t);
+      WriteStr(what, t, ', the focus leaves ', leaves, ', another field is written ', more);
+      TypeIn(FEdit, 'typed');
+      if more then FData.FieldByName('More').AsString := 'more';
+      FData.DisableControls;
+      try
+        FData.Next;
+        FData.Edit;
+        if leaves then Leave(FEdit) else FEdit.EditingDone;
+        FData.Post;
+      finally
+        FData.EnableControls;
+      end;
+      AssertEquals(what + ': the edit shows the record', 'n4', FEdit.Text);
+      TypeIn(FEdit, 'again');
+      FEdit.EditingDone;
+      AssertEquals(what + ': the next text is written', '1n1 2n2 3n3 4again 5n5 ', Names);
+    end;
+end;
+
+{ The record is posted or cancelled, and not in edit any more: that is no error. }
+procedure TDBTypedTextTest.TestTheRecordIsNotInEditAnyMore;
+var
+  way: Integer;
+  new: Boolean;
+  what: string;
+begin
+  for new := False to True do
+    for way := 0 to 3 do
+    begin
+      Show(ttBuf);
+      WriteStr(what, 'new ', new, ', way ', way);
+      if new then
+      begin
+        FData.Append;
+        FData.FieldByName('ID').AsInteger := 6;
+      end;
+      TypeIn(FEdit, 'typed');
+      FData.DisableControls;
+      try
+        if way < 2 then FData.Post else FData.Cancel;
+        if Odd(way) then Leave(FEdit) else FEdit.EditingDone;
+      finally
+        FData.EnableControls;
+      end;
+      if new and (way < 2) then
+        AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 6 ', Names)
+      else
+        AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 ', Names);
+    end;
+end;
+
+{ The same place in a table that was filled with something else, as many records as before. }
+procedure TDBTypedTextTest.TestATableThatWasFilledAgain;
+var
+  i: Integer;
+begin
+  Show(ttMem);
+  TypeIn(FEdit, 'typed');
+  FData.DisableControls;
+  try
+    FData.Cancel;
+    TMemDataset(FData).Clear(False);
+    for i := 1 to 5 do FData.AppendRecord([i, 'o' + IntToStr(i), '']);
+    FData.RecNo := 3;
+    FData.Edit;
+    FEdit.EditingDone;
+    FData.Post;
+  finally
+    FData.EnableControls;
+  end;
+  AssertEquals('1o1 2o2 3o3 4o4 5o5 ', Names);
+end;
+
+{ A bookmark can be the place of a record in the table, where the next one is by now. Nothing is in
+  the field of either, and the job may have written another. The text may be the second one that
+  is typed in the record. }
+procedure TDBTypedTextTest.TestAnotherRecordInItsPlace;
+var
+  way: Integer;
+  want: string;
+begin
+  for way := 0 to 7 do
+  begin
+    FNoNames := way and 2 = 0;
+    Show(ttMem);
+    if way > 3 then
+    begin
+      TypeIn(FEdit, 'first');
+      FEdit.EditingDone;
+    end;
+    TypeIn(FEdit, 'typed');
+    FData.DisableControls;
+    try
+      FData.Delete;
+      FData.Edit;
+      AssertEquals('setup: the next one', 4, FData.FieldByName('ID').AsInteger);
+      if Odd(way) then FData.FieldByName('More').AsString := 'job';
+      FEdit.EditingDone;
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    if FNoNames then want := '1 2 4 5 ' else want := '1n1 2n2 4n4 5n5 ';
+    AssertEquals(Format('way %d', [way]), want, Names);
+  end;
+end;
+
+{ A job adds a record of its own while the user is in a new one: that one was posted, or cancelled
+  with its number or its place; or a record is gone, too, and the job has written to its own; or the
+  job has written a number to its own, but not all that was in the other one. }
+procedure TDBTypedTextTest.TestANewRecordIsNotAnother;
+var
+  t: TTextTable;
+  way: Integer;
+  what: string;
+begin
+  for t := ttBuf to ttMem do
+    for way := 0 to 5 do
+    begin
+      Show(t);
+      WriteStr(what, t, ', way ', way);
+      FNumber := 99;
+      if way < 2 then FData.OnNewRecord := @NumberIt;
+      if way = 3 then FData.Insert else FData.Append;
+      if way in [1, 5] then FData.FieldByName('More').AsString := 'mine';
+      if way > 4 then FData.FieldByName('ID').AsInteger := 100;
+      TypeIn(FEdit, 'typed');
+      FData.DisableControls;
+      try
+        case way of
+          0: FData.Cancel;
+          1: FData.Post;
+          2: FData.Cancel;
+          3: begin FData.Cancel; FData.First; end;
+          4: begin FData.Cancel; FData.Delete; end;
+          5: FData.Post;
+        end;
+        if way = 2 then FData.Edit
+        else if way = 3 then FData.Insert
+        else FData.Append;
+        if way = 4 then FData.FieldByName('More').AsString := 'job';
+        if way = 5 then FData.FieldByName('ID').AsInteger := 100;
+        FEdit.EditingDone;
+        AssertTrue(what, Pos('typed', FData.FieldByName('Name').AsString) = 0);
+        FData.Cancel;
+      finally
+        FData.EnableControls;
+      end;
+      AssertEquals(what + ': nowhere else', 0, Pos('typed', Names));
+    end;
+end;
+
+{ A table that is closed frees its fields, and the link keeps the one it had until the controls are
+  enabled. }
+procedure TDBTypedTextTest.TestItsFieldsAreFreedMeanwhile;
+var
+  way: Integer;
+  what: string;
+begin
+  for way := 0 to 7 do
+  begin
+    Show(ttMem);
+    what := Format('way %d', [way]);
+    TypeIn(FEdit, 'typed');
+    FData.DisableControls;
+    try
+      FData.Close;
+      if way < 6 then FData.Open;
+      if way < 4 then FData.MoveBy(3);
+      if way < 2 then FData.Edit;
+      if Odd(way) then Leave(FEdit) else if way <> 2 then FEdit.EditingDone;
+      Enter(FEdit);
+    finally
+      FData.EnableControls;
+    end;
+    AssertSame(what + ': the field it has now', FData.FindField('Name'), FEdit.Field);
+    Leave(FEdit);
+    if not FData.Active then
+      AssertEquals(what + ': nothing to show', '', FEdit.Text)
+    else
+    begin
+      AssertEquals(what + ': the record is shown', FData.FieldByName('Name').AsString, FEdit.Text);
+      AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 ', Names);
+    end;
+  end;
+end;
+
+{ What the link has is another field by now, which holds something else. }
+procedure TDBTypedTextTest.TestItsFieldIsAnotherOne;
+var
+  way: Integer;
+  what: string;
+  name, more: TField;
+begin
+  for way := 0 to 1 do
+  begin
+    Show(ttBuf);
+    what := Format('way %d', [way]);
+    name := FData.FieldByName('Name');
+    more := FData.FieldByName('More');
+    TypeIn(FEdit, 'typed');
+    FData.DisableControls;
+    try
+      name.FieldName := 'Other';
+      more.FieldName := 'Name';
+      name.FieldName := 'More';
+      if way = 0 then FEdit.EditingDone else FData.Cancel;
+      AssertEquals(what + ': what was the name', 'n3', name.AsString);
+      AssertEquals(what + ': what is the name', 'm3', more.AsString);
+    finally
+      FData.EnableControls;
+    end;
+    AssertSame(what + ': the edit has it', more, FEdit.Field);
+    AssertEquals(what + ': and shows it', 'm3', FEdit.Text);
+  end;
+end;
+
+{ When the controls are enabled again they hear of it one by one. A handler of the first one takes
+  the focus from the second, which still holds the text of the record before. }
+procedure TDBTypedTextTest.TestAnotherControlIsToldFirst;
+var
+  t: TTextTable;
+  put: Boolean;
+  what, more: string;
+begin
+  for t := Low(TTextTable) to High(TTextTable) do
+    for put := False to True do
+    begin
+      Show(t);
+      WriteStr(what, t, ', a new record ', put);
+      TypeIn(FOther, 'typed');
+      FEdit.OnChange := @LeaveIt;
+      FLeaving := FOther;
+      FData.DisableControls;
+      try
+        if put then
+          FData.Append
+        else
+        begin
+          FData.Next;
+          FData.Edit;
+        end;
+        more := FData.FieldByName('More').AsString;
+      finally
+        FData.EnableControls;
+      end;
+      FLeaving := nil;
+      AssertEquals(what, more, FData.FieldByName('More').AsString);
+    end;
+end;
+
+{ "Save and new": two new records follow one another, and OnNewRecord has given each a number. }
+procedure TDBTypedTextTest.TestSaveAndNew;
+var
+  t: TTextTable;
+  way: Integer;
+  what: string;
+begin
+  for t := Low(TTextTable) to High(TTextTable) do
+    for way := 0 to 2 do
+    begin
+      Show(t);
+      WriteStr(what, t, ', way ', way);
+      FNumber := 99;
+      FData.OnNewRecord := @NumberIt;
+      FData.Append;
+      if way = 1 then FData.FieldByName('Name').AsString := 'mine';
+      TypeIn(FOther, 'typed');
+      FEdit.DataField := 'ID';
+      FEdit.OnChange := @LeaveIt;
+      FLeaving := FOther;
+      FData.DisableControls;
+      try
+        if way = 2 then FData.Cancel else FData.Post;
+        FData.Append;
+      finally
+        FData.EnableControls;
+      end;
+      FLeaving := nil;
+      AssertEquals('setup: another number', 101, FData.FieldByName('ID').AsInteger);
+      AssertEquals(what, '', FData.FieldByName('More').AsString);
+      FData.Cancel;
+    end;
+end;
+
+{ The same when the record is gone: the bookmark the second edit has is a pointer to it, and nobody
+  told. The dataset must not be asked to compare it with another, for it would follow it. }
+procedure TDBTypedTextTest.TestItsRecordIsGoneAndNobodyTold;
+var
+  way: Integer;
+  more: string;
+begin
+  for way := 0 to 2 do
+  begin
+    Show(ttBuf);
+    TBufDataset(FData).MergeChangeLog;
+    FData.AppendRecord([6, 'n6', 'm6']);
+    if way = 2 then FData.RecNo := 3;
+    TypeIn(FOther, 'typed');
+    FEdit.OnChange := @LeaveIt;
+    FLeaving := FOther;
+    FData.DisableControls;
+    try
+      if way = 2 then
+        FData.Delete
+      else
+        TBufDataset(FData).CancelUpdates;
+      FData.RecNo := 1 + way;
+      FData.Edit;
+      more := FData.FieldByName('More').AsString;
+    finally
+      FData.EnableControls;
+    end;
+    FLeaving := nil;
+    AssertEquals(Format('way %d: nothing compared', [way]), 0, TBookmarkCounter(FData).Compared);
+    AssertEquals(Format('way %d', [way]), more, FData.FieldByName('More').AsString);
+  end;
+end;
+
+{ Nor is any other dataset asked while the controls are disabled: its bookmarks may be pointers as
+  well, and the record may be gone. }
+procedure TDBTypedTextTest.TestNothingIsComparedMeanwhile;
+begin
+  Show(ttMem);
+  TDbMemDataset(FData).BeRestless;
+  TypeIn(FEdit, 'typed');
+  FData.DisableControls;
+  try
+    FData.Delete;
+    FData.Edit;
+    Leave(FEdit);
+    AssertEquals(0, TDbMemDataset(FData).Compared);
+    AssertEquals('n4', FData.FieldByName('Name').AsString);
+  finally
+    FData.EnableControls;
+  end;
+end;
+
+{ The same when the dataset is taken from the data source, closed or freed: the second edit still
+  takes the record for being edited. }
+procedure TDBTypedTextTest.TestTheDatasetGoesWhileOneTypes;
+var
+  way: Integer;
+begin
+  for way := 0 to 5 do
+  begin
+    Show(ttMem);
+    TypeIn(FOther, 'typed');
+    FEdit.OnChange := @LeaveIt;
+    FLeaving := FOther;
+    if way > 2 then FData.DisableControls;
+    case way mod 3 of
+      0: FSrc.DataSet := nil;
+      1: FData.Close;
+      2: FreeAndNil(FData);
+    end;
+    if (way > 2) and (FData <> nil) then FData.EnableControls;
+    AssertEquals(Format('way %d: nothing to show', [way]), '', FOther.Text);
+    FLeaving := nil;
+  end;
+end;
+
+procedure TDBTypedTextTest.TestABlockRead;
+var
+  way: Integer;
+begin
+  for way := 0 to 1 do
+  begin
+    Show(ttBuf);
+    TypeIn(FEdit, 'typed');
+    FData.BlockReadSize := 1;
+    FData.Next;
+    if way = 0 then FEdit.EditingDone;
+    FData.BlockReadSize := 0;
+    FData.Edit;
+    Leave(FEdit);
+    AssertEquals(Format('way %d', [way]), '1n1 2n2 3n3 4n4 5n5 ', Names);
+  end;
+end;
+
+{ The user types while the job is at it: goes on with a text, or begins one. The record of the job
+  is not put in edit either. After a text that went nowhere the edit shows the record there is. }
+procedure TDBTypedTextTest.TestTypingOnAfterTheMove;
+var
+  way: Integer;
+  what: string;
+  c: TUTF8Char;
+begin
+  for way := 0 to 5 do
+  begin
+    Show(ttBuf);
+    what := Format('way %d', [way]);
+    if way < 4 then TypeIn(FEdit, 'typed') else TypeIn(FOther, 'other');
+    FData.DisableControls;
+    try
+      FData.Next;
+      if Odd(way) then FData.Edit;
+      if way in [2, 3] then
+      begin
+        FEdit.EditingDone;
+        AssertEquals(what + ': it shows the job''s record', 'n4', FEdit.Text);
+      end
+      else
+      begin
+        c := 'x';
+        TInputAccess(TWinControl(FEdit)).UTF8KeyPress(c);
+      end;
+      AssertEquals(what + ': the record is in edit', Odd(way), FData.State = dsEdit);
+      FEdit.EditingDone;
+      AssertEquals(what + ': what the job''s record has', 'n4', FData.FieldByName('Name').AsString);
+      if Odd(way) then FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 ', Names);
+  end;
+
+  { in a new record that is gone, and the edit still shows it }
+  Show(ttBuf);
+  Enter(FEdit);
+  FData.Append;
+  FData.DisableControls;
+  try
+    FData.Cancel;
+    FData.Edit;
+    AssertEquals('setup: the last one', 5, FData.FieldByName('ID').AsInteger);
+    TypeIn(FEdit, 'typed');
+    FData.FieldByName('More').AsString := 'job';
+    Leave(FEdit);
+    FData.Post;
+  finally
+    FData.EnableControls;
+  end;
+  AssertEquals('the new one is gone', '1n1 2n2 3n3 4n4 5n5 ', Names);
+
+  { and an edit nobody typed in stays as it is }
+  Show(ttBuf);
+  FData.Edit;
+  FData.DisableControls;
+  try
+    FData.Next;
+    FEdit.EditingDone;
+    AssertEquals('untouched', 'n3', FEdit.Text);
+  finally
+    FData.EnableControls;
+  end;
+end;
+
+{ It does not take the focus. It may disable the controls and write other fields first, and end the
+  edit in any way there is. }
+procedure TDBTypedTextTest.TestAButtonThatSaves;
+var
+  t: TTextTable;
+  put, way: Integer;
+  what, want: string;
+begin
+  for t := Low(TTextTable) to High(TTextTable) do
+    for put := 0 to 3 do
+      for way := 0 to 7 do
+      begin
+        Show(t);
+        WriteStr(what, t, ', put ', put, ', way ', way);
+        FNumber := 99;
+        FData.OnNewRecord := @NumberIt;
+        case put of
+          1, 3: FData.Append;
+          2: FData.Insert;
+        end;
+        if put = 3 then FData.FieldByName('More').AsString := 'before';
+        TypeIn(FEdit, 'typed');
+        if way < 6 then FData.DisableControls;
+        try
+          if way in [2, 3] then FData.FieldByName('More').AsString := 'saved';
+          if way = 3 then FData.FieldByName('ID').AsInteger := 50;
+          case way of
+            0, 2: FEdit.EditingDone;
+            4: Leave(FEdit);
+            5: TFieldDataLink(FEdit.Perform(CM_GETDATALINK, 0, 0)).UpdateRecord;
+            6: FData.UpdateRecord;
+            7: ;
+          else
+            FForm.ActiveControl := nil;
+            Leave(FEdit);
+          end;
+          FData.Post;
+        finally
+          if way < 6 then FData.EnableControls;
+        end;
+        want := 'typed';
+        AssertEquals(what, want, FData.FieldByName('Name').AsString);
+        if put = 0 then want := '1n1 2n2 3n3 4n4 5n5 ' else want := '';
+        if put = 0 then
+        begin
+          want := StringReplace(want, '3n3', '3typed', []);
+          if way = 3 then want := StringReplace(want, '3typed', '50typed', []);
+          AssertEquals(what + ': nowhere else', want, Names);
+        end;
+        AssertEquals(what + ': once', 1,
+          Length(Names) - Length(StringReplace(Names, 'typed', 'type', [rfReplaceAll])));
+      end;
+end;
+
+{ A value that is gone speaks against a new record only when records were added, too. }
+procedure TDBTypedTextTest.TestAButtonThatEmptiesAField;
+var
+  t: TTextTable;
+  what: string;
+begin
+  for t := Low(TTextTable) to High(TTextTable) do
+  begin
+    Show(t);
+    WriteStr(what, t);
+    FData.Append;
+    FData.FieldByName('ID').AsInteger := 100;
+    FData.FieldByName('More').AsString := 'draft';
+    TypeIn(FEdit, 'typed');
+    FData.DisableControls;
+    try
+      FData.FieldByName('More').Clear;
+      FEdit.EditingDone;
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 100typed ', Names);
+  end;
+end;
+
+{ Next at the end of the table, and Append, post a new record in which something has been written,
+  and so may the program, also one that has only its number from OnNewRecord. When it is in edit again
+  the text is for it; but not for the job's record, which may be as new, nor for one with other
+  values. }
+procedure TDBTypedTextTest.TestANewRecordThatWasPosted;
+var
+  t: TTextTable;
+  way: Integer;
+  what: string;
+begin
+  for t := Low(TTextTable) to High(TTextTable) do
+    for way := 0 to 7 do
+    begin
+      Show(t);
+      WriteStr(what, t, ', way ', way);
+      FNumber := 99;
+      if way = 7 then FData.OnNewRecord := @NumberIt;
+      FData.Append;
+      if way < 6 then FData.FieldByName('ID').AsInteger := 100;
+      TypeIn(FEdit, 'typed');
+      FData.DisableControls;
+      try
+        if way = 5 then FData.FieldByName('More').AsString := 'job';
+        FData.Post;
+        case way of
+          1: begin FData.First; FData.Last; end;
+          2: FData.Prior;
+          3: begin FData.Append; FData.FieldByName('ID').AsInteger := 101; FData.Post; end;
+          4: begin FData.Append; FData.FieldByName('ID').AsInteger := 100; FData.Post; end;
+        end;
+        FData.Edit;
+        FEdit.EditingDone;
+        FData.Post;
+      finally
+        FData.EnableControls;
+      end;
+      case way of
+        0, 1, 7: AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 100typed ', Names);
+        2, 5: AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 100 ', Names);
+        3: AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 100 101 ', Names);
+        4: AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 100 100 ', Names);
+      else
+        AssertEquals(what, 0, Pos('typed', Names));
+      end;
+    end;
+end;
+
+{ A dialog that has the controls disabled all the while: Enter in the edit, its Apply button, and
+  the user types on in the same edit. }
+procedure TDBTypedTextTest.TestTwoTextsWithAPostBetween;
+var
+  new: Boolean;
+  what: string;
+begin
+  for new := False to True do
+  begin
+    Show(ttBuf);
+    WriteStr(what, 'new ', new);
+    if new then
+    begin
+      FData.Append;
+      FData.FieldByName('ID').AsInteger := 6;
+    end
+    else
+      FData.Edit;
+    FData.DisableControls;
+    try
+      TypeIn(FEdit, 'one');
+      FEdit.EditingDone;
+      FData.Post;
+      FData.Edit;
+      TypeIn(FEdit, 'two');
+      FEdit.EditingDone;
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    if new then
+      AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 6two ', Names)
+    else
+      AssertEquals(what, '1n1 2n2 3two 4n4 5n5 ', Names);
+  end;
+end;
+
+{ A shared table: a colleague adds a record while the user types in a new one, and a button that
+  does not take the focus saves it. It has got more records then, and none of them is this one. The
+  button may write first: into a record that was blank, or over what OnNewRecord put there. }
+procedure TDBTypedTextTest.TestSomebodyElseAddsARecord;
+var
+  way: Integer;
+  what: string;
+begin
+  for way := 0 to 7 do
+  begin
+    Show(ttDbf);
+    what := Format('way %d', [way]);
+    FNumber := 99;
+    if way in [3, 4, 6, 7] then FData.OnNewRecord := @NumberIt;
+    if way = 1 then FData.Insert else FData.Append;
+    if way in [2, 7] then
+    begin
+      TypeIn(FOther, 'other');
+      Leave(FOther);
+    end;
+    TypeIn(FEdit, 'typed');
+    Colleague;
+    AssertEquals(what + ': setup: one more', 6, FData.RecordCount);
+    FData.DisableControls;
+    try
+      if way in [4, 5, 7] then FData.FieldByName('More').AsString := 'saved';
+      if way in [6, 7] then FData.FieldByName('ID').AsInteger := 57;
+      if way = 3 then Leave(FEdit) else FEdit.EditingDone;
+      AssertEquals(what, 'typed', FData.FieldByName('Name').AsString);
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    AssertTrue(what + ': both are there',
+      (Pos('typed', Names) > 0) and (Pos('77c', Names) > 0));
+  end;
+end;
+
+{ A query reads its records in packets. Another control on it gets room for more, and it has got more
+  records then. In the last way the controls are not disabled, and code empties a field. }
+procedure TDBTypedTextTest.TestMoreRecordsAreRead;
+var
+  way, had: Integer;
+  what: string;
+  writes: Boolean;
+  room: TDataLink;
+  data: TDbPacketDataset;
+begin
+  room := TDataLink.Create;
+  try
+    for writes := False to True do
+    for way := 0 to 4 do
+    begin
+      room.DataSource := nil;
+      Drop;
+      data := TDbPacketDataset.Create(nil);
+      FData := data;
+      data.FieldDefs.Add('ID', ftInteger);
+      data.FieldDefs.Add('Name', ftString, 20);
+      data.FieldDefs.Add('More', ftString, 20);
+      data.Total := 60;
+      data.PacketRecords := 10;
+      data.Open;
+      ShowEdits;
+      room.BufferCount := 5;
+      room.DataSource := FSrc;
+      WriteStr(what, 'way ', way, ', the button writes ', writes);
+      data.MoveBy(2);
+      FNumber := 99;
+      if Odd(way) or (way = 4) then data.OnNewRecord := @NumberIt;
+      if way in [0, 1, 4] then data.Insert else data.Edit;
+      TypeIn(FEdit, 'typed');
+      had := data.RecordCount;
+      room.BufferCount := 40;
+      AssertTrue(what + ': setup: more were read', data.RecordCount > had);
+      if way = 4 then data.FieldByName('ID').Clear else data.DisableControls;
+      try
+        if writes then
+        begin
+          data.FieldByName('ID').AsInteger := 57;
+          data.FieldByName('More').AsString := 'saved';
+        end;
+        FEdit.EditingDone;
+        AssertEquals(what, 'typed', data.FieldByName('Name').AsString);
+        data.Post;
+      finally
+        if way <> 4 then data.EnableControls;
+      end;
+    end;
+  finally
+    room.Free;
+  end;
+end;
+
+{ As ever: the controls are not disabled, and the text is saved -- also where a bookmark is not
+  always written the same way, or where there is none. }
+procedure TDBTypedTextTest.TestABookmarkWrittenAnotherWay;
+var
+  way: Integer;
+begin
+  for way := 0 to 3 do
+  begin
+    if Odd(way) then
+    begin
+      Show(ttMem);
+      TDbMemDataset(FData).BeRestless;
+    end
+    else
+    begin
+      Show(ttBuf);
+      FreeAndNil(FForm);
+      FreeAndNil(FSrc);
+      TBookmarkCounter(FData).HaveNoBookmarks;
+      ShowEdits;
+      AssertTrue('setup: none', FData.GetBookmark = nil);
+    end;
+    if way > 1 then
+    begin
+      FData.Append;
+      FData.FieldByName('ID').AsInteger := 6;
+    end;
+    TypeIn(FEdit, 'typed');
+    FEdit.EditingDone;
+    AssertEquals(Format('way %d', [way]), 'typed', FData.FieldByName('Name').AsString);
+    FData.Post;
+  end;
+end;
+
+{ The first character comes when the controls are disabled already. The edit shows what the field
+  holds, from OnNewRecord or written by code. Or the record was posted, and is in edit again. }
+procedure TDBTypedTextTest.TestATextBegunInANewRecord;
+var
+  way: Integer;
+begin
+  for way := 0 to 3 do
+  begin
+    Show(ttBuf);
+    FNumber := 99;
+    FNewName := 'new';
+    FData.OnNewRecord := @NumberIt;
+    Enter(FEdit);
+    FData.Append;
+    if Odd(way) then FData.FieldByName('Name').AsString := 'by code';
+    FData.DisableControls;
+    try
+      if way > 1 then
+      begin
+        FData.Post;
+        FData.Edit;
+      end;
+      TypeIn(FEdit, 'typed');
+      Leave(FEdit);
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    AssertEquals(Format('way %d', [way]), '1n1 2n2 3n3 4n4 5n5 100typed ', Names);
+  end;
+end;
+
+{ The edit reads the field again when it is entered, on Esc, and when a change that no key gate sees
+  is refused, a paste say: what is typed then is for the record it shows, whether anybody was told
+  of it or not. }
+procedure TDBTypedTextTest.TestATextForTheRecordThatIsShown;
+var
+  way: Integer;
+begin
+  for way := 0 to 2 do
+  begin
+    Show(ttBuf);
+    if way = 2 then Enter(FEdit);
+    if way = 1 then TypeIn(FEdit, 'first') else FData.Edit;
+    FData.DisableControls;
+    try
+      FData.Next;
+      FData.Edit;
+      case way of
+        0: Enter(FEdit);
+        1:
+          begin
+            FKey := VK_ESCAPE;
+            TInputAccess(TWinControl(FEdit)).KeyDown(FKey, []);
+          end;
+        2: FEdit.Text := 'pasted';
+      end;
+      AssertEquals('setup: the record it shows', 'n4', FEdit.Text);
+      TypeIn(FEdit, 'typed');
+      Leave(FEdit);
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    AssertEquals(Format('way %d', [way]), '1n1 2n2 3n3 4typed 5n5 ', Names);
+  end;
+end;
+
+{ An exception from the field: the text stays in the edit, and once it is corrected it is written,
+  also when the controls were disabled meanwhile. }
+procedure TDBTypedTextTest.TestTheFieldRefusesIt;
+var
+  dark, moved: Boolean;
+  what: string;
+begin
+  for dark := False to True do
+    for moved := False to dark do
+    begin
+      Show(ttBuf);
+      WriteStr(what, 'dark ', dark, ', moved ', moved);
+      FRefuse := 'typed';
+      FData.FieldByName('Name').OnValidate := @RefuseIt;
+      TypeIn(FEdit, 'typed');
+      try
+        FEdit.EditingDone;
+        Fail(what + ': setup: refused');
+      except
+        on EDatabaseError do ;
+      end;
+      AssertEquals(what + ': it stays', 'typed', FEdit.Text);
+      if dark then FData.DisableControls;
+      try
+        if moved then
+        begin
+          FData.Next;
+          FData.Edit;
+        end;
+        TypeIn(FEdit, 'right');
+        FEdit.EditingDone;
+        FData.Post;
+      finally
+        if dark then FData.EnableControls;
+      end;
+      if moved then
+        AssertEquals(what, '1n1 2n2 3n3 4n4 5n5 ', Names)
+      else
+        AssertEquals(what, '1n1 2n2 3right 4n4 5n5 ', Names);
+    end;
+end;
+
+{ OnSetText and OnGetText: what the edit shows is not what the field holds. }
+procedure TDBTypedTextTest.TestTheFieldHasItsOwnSay;
+var
+  way: Integer;
+begin
+  for way := 0 to 2 do
+  begin
+    Show(ttBuf);
+    FData.FieldByName('Name').OnSetText := @SetInCapitals;
+    TypeIn(FEdit, 'one');
+    FEdit.EditingDone;
+    if way > 0 then FData.DisableControls;
+    try
+      if way = 2 then FData.FieldByName('More').AsString := 'job';
+      TypeIn(FEdit, 'two');
+      FEdit.EditingDone;
+      FData.Post;
+    finally
+      if way > 0 then FData.EnableControls;
+    end;
+    AssertEquals(Format('way %d', [way]), '1n1 2n2 3TWO 4n4 5n5 ', Names);
+  end;
+end;
+
+procedure TDBTypedTextTest.TestTwoEditsOnOneField;
+var
+  dark: Boolean;
+  what: string;
+begin
+  for dark := False to True do
+  begin
+    Show(ttBuf);
+    WriteStr(what, 'dark ', dark);
+    FOther.DataField := 'Name';
+    TypeIn(FEdit, 'one');
+    if dark then FData.DisableControls;
+    try
+      Leave(FEdit);
+      Enter(FOther);
+      AssertEquals(what + ': the other one shows it', 'one', FOther.Text);
+      TypeIn(FOther, 'two');
+      Leave(FOther);
+      Enter(FEdit);
+      AssertEquals(what + ': and this one', 'two', FEdit.Text);
+      TypeIn(FEdit, 'three');
+      Leave(FEdit);
+      FData.Post;
+    finally
+      if dark then FData.EnableControls;
+    end;
+    AssertEquals(what, '1n1 2n2 3three 4n4 5n5 ', Names);
+  end;
+end;
+
+{ What does not take the dataset to another record while somebody types: another control writes its
+  field, code writes one, a field is shown another way. And a job that goes round and comes back, or
+  deletes another record on the way. }
+procedure TDBTypedTextTest.TestNothingElseCountsAsAMove;
+var
+  way: Integer;
+  want: string;
+  c: TUTF8Char;
+begin
+  for way := 0 to 7 do
+  begin
+    Show(ttBuf);
+    if way = 7 then TypeIn(FEdit, 'typ') else TypeIn(FEdit, 'typed');
+    if way > 1 then FData.DisableControls;
+    try
+      case way of
+        7:    { the user types on meanwhile }
+          begin
+            FData.Next;
+            c := 'e';
+            TInputAccess(TWinControl(FEdit)).UTF8KeyPress(c);
+            FData.Prior;
+            FData.Edit;
+            c := 'd';
+            TInputAccess(TWinControl(FEdit)).UTF8KeyPress(c);
+          end;
+        0, 2: begin TypeIn(FOther, 'other'); Leave(FOther); end;
+        1, 3: FData.FieldByName('ID').AsInteger := 3;
+        4: FData.FieldByName('More').DisplayWidth := 9;
+        5, 6:
+          begin
+            FData.First;
+            while not FData.EOF do FData.Next;
+            if way = 6 then FData.Delete;
+            FData.Locate('ID', 3, []);
+            FData.Edit;
+          end;
+      end;
+      Leave(FEdit);
+      FData.Post;
+    finally
+      if way > 1 then FData.EnableControls;
+    end;
+    want := '1n1 2n2 3typed 4n4 5n5 ';
+    if way = 6 then want := '1n1 2n2 3typed 4n4 ';
+    AssertEquals(Format('way %d', [way]), want, Names);
+  end;
+end;
+
+{ Nothing to change, and no record it could be on. }
+{ The record is noted by the values of its fields. A TJSONDataSet raises for a date that is not written
+  as it expects, and nothing need show that field. }
+procedure TDBTypedTextTest.TestAFieldThatCannotBeRead;
+var
+  table: TJSONDataSet;
+  raised: Boolean;
+begin
+  Drop;
+  table := TJSONDataSet.Create(nil);
+  FData := table;
+  table.FieldDefs.Add('ID', ftInteger);
+  table.FieldDefs.Add('Name', ftString, 20);
+  table.FieldDefs.Add('More', ftString, 20);
+  table.FieldDefs.Add('At', ftDateTime);
+  table.Rows := TJSONArray.Create([
+    TJSONObject.Create(['ID', 1, 'Name', 'n1', 'More', 'm1', 'At', '2026-12-28T10:00:00']),
+    TJSONObject.Create(['ID', 2, 'Name', 'n2', 'More', 'm2', 'At', 'some day'])]);
+  table.Open;
+  raised := False;
+  try
+    table.FieldByName('At').AsString;
+  except
+    on E: EConvertError do raised := True;
+  end;
+  AssertTrue('setup: the date cannot be read', raised);
+  ShowEdits;
+  Enter(FEdit);
+  TypeIn(FEdit, 'typed');
+  Leave(FEdit);
+  table.Post;
+  AssertEquals('typed', table.FieldByName('Name').AsString);
+  table.Next;
+  AssertEquals('and nowhere else', 'n2', table.FieldByName('Name').AsString);
+end;
+
+procedure TDBTypedTextTest.TestALinkWithoutADataset;
+var
+  link: TTyDBFieldLink;
+begin
+  link := TTyDBFieldLink.Create;
+  try
+    AssertFalse('nothing begins', link.BeginChange);
+    AssertFalse('on no record', link.IsOnItsRecord);
+    link.UpdateRecord;
+    link.Reset;
+  finally
+    link.Free;
+  end;
+end;
+
+procedure TDBTypedTextTest.TestBookmarksAreTakenForAnEditOnly;
+var
+  data: TBookmarkCounter;
+  memo: TTyDBMemo;
+  i, one: Integer;
+  c: TUTF8Char;
+begin
+  Show(ttBuf);
+  data := TBookmarkCounter(FData);
+  FEdit.DataSource := nil;
+  FOther.DataSource := nil;
+  data.Asked := 0;
+  for i := 1 to 3 do begin data.First; data.Last; end;
+  one := data.Asked;                { the dataset's own }
+  FEdit.DataSource := FSrc;
+  FOther.DataSource := FSrc;
+  data.Asked := 0;
+  for i := 1 to 3 do begin data.First; data.Last; end;
+  AssertEquals('browsing', one, data.Asked);
+  TypeIn(FEdit, 't');
+  one := data.Asked;
+  for i := 1 to 10 do TypeIn(FEdit, StringOfChar('t', i));
+  AssertEquals('typing on', one, data.Asked);
+  { a memo is not read once more for it }
+  data.Post;
+  memo := TTyDBMemo.Create(FForm);
+  memo.Parent := FForm;
+  memo.DataField := 'Note';
+  memo.DataSource := FSrc;
+  TInputAccess(TWinControl(memo)).DoEnter;
+  data.BlobsRead := 0;
+  c := 'x';
+  TInputAccess(TWinControl(memo)).UTF8KeyPress(c);
+  AssertTrue('setup: in edit', data.State = dsEdit);
+  AssertEquals('the memo', 0, data.BlobsRead);
+end;
+
 initialization
+  RegisterTest(TDBTypedTextTest);
   RegisterTest(TDBEditTest);
   RegisterTest(TDBMaskEditTest);
   RegisterTest(TDBMemoTest);

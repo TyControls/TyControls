@@ -70,7 +70,7 @@ type
   { A combo box bound to a text field (Field.Text in, Text out). }
   TTyCustomDBComboBox = class(TTyCustomComboBox)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -204,7 +204,7 @@ type
     user's selection is written with Field.Text. Single selection only. }
   TTyCustomDBListBox = class(TTyCustomListBox)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -978,7 +978,7 @@ end;
   fields) when editing can begin -- what LCL's TDBLookup.HandleNullKey does, which it keeps
   private. Unbound, it only drops the selection; that part is the caller's. Returns True when
   the key was the shortcut. }
-function NullKeyPressed(ALink: TFieldDataLink; ANullKey: TShortCut; AKey: Word;
+function NullKeyPressed(ALink: TTyDBFieldLink; ANullKey: TShortCut; AKey: Word;
   AShift: TShiftState; var AInUserEdit: Boolean): Boolean;
 var
   fields: TList;
@@ -989,7 +989,7 @@ begin
   if not Result or (ALink.Field = nil) then Exit;
   AInUserEdit := True;
   try
-    started := ALink.Edit;
+    started := ALink.BeginChange and ALink.IsOnItsRecord;   { written here, not by the link }
   finally
     AInUserEdit := False;
   end;
@@ -1030,7 +1030,7 @@ constructor TTyCustomDBComboBox.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -1218,7 +1218,7 @@ constructor TTyCustomDBListBox.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;

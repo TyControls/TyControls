@@ -23,7 +23,7 @@ uses
   Classes, SysUtils, Controls, Forms, LCLType, LMessages, Variants, DB, BufDataset, TypInfo,
   fpcunit, testregistry,
   dbfixtures, test.db.edits, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
-  tyControls.DB.Lists;
+  tyControls.DB.Common, tyControls.DB.Lists;
 
 type
   TDBComboBoxTest = class(TDBControlTestBase)
@@ -102,6 +102,7 @@ type
     procedure TestEmptyValueAddsAFirstRow;
     procedure TestNullValueKeyClearsTheField;
     procedure TestNullValueKeyIsRefusedWhenNotEditable;
+    procedure TestNullValueKeyClearsNoOtherRecord;
     procedure TestListFollowsTheLookupTable;
     procedure TestLookupFieldBringsItsOwnDefinition;
     procedure TestScrollListDatasetMovesTheListWhenUnbound;
@@ -591,6 +592,39 @@ begin
   AssertTrue('still NULL', BoundField.IsNull);
 end;
 
+{ #761. It clears the field itself: not in the record code has gone to with the controls disabled,
+  be it the first change or the next one. }
+procedure TDBLookupTestBase.TestNullValueKeyClearsNoOtherRecord;
+var
+  way: Integer;
+  what: string;
+begin
+  for way := 0 to 3 do
+  begin
+    StartAnew;
+    what := Format('way %d', [way]);
+    SetOrdProp(FCtl, 'NullValueKey', KeyToShortCut(VK_DELETE, []));
+    Bind(FieldName);
+    EnterControl;
+    FFix.DS.Edit;
+    { a change that is still to be written, as a text in the editable field is }
+    if Odd(way) then
+      AssertTrue('setup: a change', TTyDBFieldLink(Link).BeginChange);
+    FFix.DS.DisableControls;
+    try
+      if way < 2 then FFix.DS.Next;
+      FFix.DS.Edit;
+      Key(VK_DELETE);
+      if way < 2 then
+        AssertEquals(what + ': the record the code is on', CFixCityIDs[2], BoundField.AsInteger)
+      else
+        AssertTrue(what + ': its own', BoundField.IsNull);
+    finally
+      FFix.DS.EnableControls;
+    end;
+  end;
+end;
+
 procedure TDBLookupTestBase.TestNullValueKeyIsRefusedWhenNotEditable;
 begin
   FFix.Src.AutoEdit := False;
@@ -660,6 +694,21 @@ begin
     AssertEquals('the key field written', 3, ds.FieldByName('CityID').AsInteger);
     ds.Post;
     AssertEquals('and the lookup field follows', 'Lima', ds.FieldByName('City').AsString);
+    { #761: its value is that of its key, also in a new record that is posted and edited again while
+      the controls are disabled }
+    ds.Append;
+    ds.FieldByName('CityID').AsInteger := 1;
+    AssertEquals('the key, by code', 'Paris', Shown);
+    ds.DisableControls;
+    try
+      ds.Post;
+      ds.Edit;
+      Key(VK_DOWN);
+      ds.Post;
+    finally
+      ds.EnableControls;
+    end;
+    AssertEquals('picked in the new record', 2, ds.FieldByName('CityID').AsInteger);
   finally
     SetObjectProp(FCtl, 'DataSource', nil);
     src.Free;

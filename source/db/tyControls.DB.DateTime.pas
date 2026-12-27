@@ -35,7 +35,7 @@ uses
 type
   TTyCustomDBDateTimePicker = class(TTyCustomDateTimePicker)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -163,7 +163,7 @@ type
 
   TTyCustomDBCalendar = class(TTyCustomCalendar)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
     function GetDataField: string;
@@ -302,7 +302,7 @@ constructor TTyCustomDBDateTimePicker.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -517,7 +517,7 @@ constructor TTyCustomDBCalendar.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;

@@ -2,10 +2,11 @@ unit tyControls.DB.Common;
 {$mode objfpc}{$H+}
 { What every data-aware control in tycontrols_db shares.
 
-  The data link itself is LCL's: TFieldDataLink, TDBLookup and ChangeDataSource sit in the
-  interface of DBCtrls and are the same in Lazarus 3.0 and 4.4, so the controls use them as
-  they are. What LCL keeps to itself is here, and so are the few steps every control takes the
-  same way (the controls derive from different base controls, so they cannot share a class). }
+  TFieldDataLink, TDBLookup and ChangeDataSource sit in the interface of LCL's DBCtrls and are the
+  same in Lazarus 3.0 and 4.4, so the controls build on them. Their data link, TTyDBFieldLink, is
+  LCL's with one thing more: it knows which record a change was made on. What LCL keeps to itself
+  is here, and so are the few steps every control takes the same way (the controls derive from
+  different base controls, so they cannot share a class). }
 interface
 
 uses
@@ -43,6 +44,85 @@ function TyDBLoadedNumber(AValue: Double; AIsNull: Boolean): TTyDBLoadedValue;
 function TyDBLoadedIndex(AIndex: Integer): TTyDBLoadedValue;
 { A date, or NULL (AValue is then ignored, so two NULLs compare equal). }
 function TyDBLoadedDate(AValue: TDateTime; AIsNull: Boolean): TTyDBLoadedValue;
+
+{ ALink.Active, and there is an open dataset. A data source tells its links one after the other
+  that the dataset is gone or closed, and until then ALink.Active says what was. }
+function TyDBHasData(ALink: TDataLink): Boolean;
+
+{ --- A text goes to the record it was typed for, or nowhere (#757, #761). ---
+
+  A dataset tells its controls when it goes to another record, but not while they are disabled
+  (DisableControls), nor during a block read; and then it tells one after the other. A text typed
+  before that would go to the record that is current when the edit ends. So a control notes the
+  record, and asks before it writes. }
+type
+  { The record a dataset was on. }
+  TTyDBRecordMark = record
+    { Inserted, and not posted yet. }
+    IsNew: Boolean;
+    { Its bookmark, nil when it has none; a new record has at most that of the one it was put
+      before. }
+    Place: TBookmark;
+    { How many records there were; -1: only the two above were noted. }
+    Count: Integer;
+    { What it held, blobs aside: each value with a #0 after it. }
+    Values: string;
+  end;
+
+{ The record ADataSet is on. AOnlyPlace: IsNew and Place, which cost next to nothing. }
+function TyDBMarkRecord(ADataSet: TDataSet; AOnlyPlace: Boolean = False): TTyDBRecordMark;
+{ Is ADataSet on the record AMark is of? ASure: it has told of no move since, and could have. Then it
+  is, but another control may have heard of a move first.
+  Otherwise it is False for a record without a bookmark, which cannot be told from another.
+
+  A bookmark may be just a place in the table, where the next record is once one was deleted: with
+  fewer records than there were, what the record holds has to be the same, too.
+
+  A new record is taken for the same one as long as nothing speaks against it: fewer records,
+  another place, or other values in it while nobody has written any. More records are no move by
+  themselves: others may add some to a shared table, and a query reads them in packets. Then a
+  value that is gone speaks against it, too; one that is another does not, as a button that saves
+  may write some of its own before it ends the edit, and must not lose the text for that. One that
+  was posted and is in edit again is known by what was in it, as long as nothing was added.
+
+  So a new record is mistaken for one that was put in its place, after a Cancel or a Post, with the
+  same values, or that has been written to already (after a Post: in every field in which the first
+  one had something). }
+function TyDBIsMarkedRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark;
+  ASure: Boolean): Boolean;
+{ Has the record ADataSet is on the first of the values AMark was taken with, AExcept's left out?
+  That is the key as a rule. False when there was none. }
+function TyDBHasFirstValueOf(ADataSet: TDataSet; const AMark: TTyDBRecordMark; AExcept: TField):
+  Boolean;
+
+type
+  { The link of a control that edits one field: LCL's, which knows the record its control shows.
+    What the user changed goes to that record, or nowhere (UpdateData). }
+  TTyDBFieldLink = class(TFieldDataLink)
+  private
+    { The record the control shows, noted while that is in edit, and what the field holds there;
+      from the first change on (FChanging) the record that change was made on. }
+    FMark: TTyDBRecordMark;
+    FMarkValue: string;
+    FChanging: Boolean;
+    function FieldIsGone: Boolean;
+    function FieldValue: string;
+    procedure MarkShown;
+  protected
+    procedure EditingChanged; override;
+    procedure RecordChanged(AField: TField); override;
+    procedure UpdateData; override;
+  public
+    { LCL's Reset is not virtual: this one is for the control itself, whose link has this type. }
+    procedure Reset;
+    { The user is about to change the value, or just has: LCL's Edit, and the record is noted.
+      While the controls are disabled it does not put the dataset in edit, which the link would
+      not be told; and it is False when the dataset has gone to another record than the one that
+      is shown. }
+    function BeginChange: Boolean;
+    { Is the dataset on the record the change was made on? }
+    function IsOnItsRecord: Boolean;
+  end;
 
 { The user changed the control's value: put the dataset in dsEdit and mark the link modified,
   so UpdateData writes it back (on EditingDone, on leaving the control, or on a Post made
@@ -109,7 +189,7 @@ function TyDBStoredNumber(AField: TField; AValue: Double): Double;
 implementation
 
 uses
-  SysUtils, LazUTF8;
+  Classes, SysUtils, BufDataset, LazUTF8;
 
 function TyFieldIsEditable(AField: TField): Boolean;
 begin
@@ -152,26 +232,241 @@ begin
   if not AIsNull then Result.Date := AValue;
 end;
 
+function IsNoted(AField: TField): Boolean;
+begin
+  Result := (AField.FieldKind = fkData) and not AField.IsBlob;
+end;
+
+function RecordValues(ADataSet: TDataSet): string;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 0 to ADataSet.FieldCount - 1 do
+    if IsNoted(ADataSet.Fields[i]) then
+    begin
+      { a TJSONDataSet raises for a date it cannot read, also in a field that nothing shows }
+      try
+        Result := Result + ADataSet.Fields[i].AsString;
+      except
+        on E: EConvertError do ;
+      end;
+      Result := Result + #0;
+    end;
+end;
+
+function TyDBHasData(ALink: TDataLink): Boolean;
+begin
+  Result := ALink.Active and (ALink.DataSet <> nil) and ALink.DataSet.Active;
+end;
+
+{ Is there a value in ANow wherever there is one in ANoted? It may be another one. }
+function NoneIsGone(const ANow, ANoted: string): Boolean;
+var
+  now, noted: TStringArray;
+  i: Integer;
+begin
+  now := ANow.Split([#0]);
+  noted := ANoted.Split([#0]);
+  Result := Length(now) = Length(noted);
+  for i := 0 to High(noted) do
+    Result := Result and ((noted[i] = '') or (now[i] <> ''));
+end;
+
+function TyDBHasFirstValueOf(ADataSet: TDataSet; const AMark: TTyDBRecordMark; AExcept: TField):
+  Boolean;
+var
+  noted: TStringArray;
+  f: TField;
+  i, n: Integer;
+begin
+  noted := AMark.Values.Split([#0]);
+  n := 0;
+  for i := 0 to ADataSet.FieldCount - 1 do
+  begin
+    f := ADataSet.Fields[i];
+    if not IsNoted(f) then Continue;
+    if n > High(noted) then Break;
+    if (f <> AExcept) and (noted[n] <> '') then Exit(f.AsString = noted[n]);
+    Inc(n);
+  end;
+  Result := False;
+end;
+
+function TyDBMarkRecord(ADataSet: TDataSet; AOnlyPlace: Boolean): TTyDBRecordMark;
+begin
+  Result := Default(TTyDBRecordMark);
+  Result.IsNew := ADataSet.State = dsInsert;
+  Result.Place := ADataSet.GetBookmark;
+  Result.Count := -1;
+  if AOnlyPlace then Exit;
+  Result.Count := ADataSet.RecordCount;
+  Result.Values := RecordValues(ADataSet);
+end;
+
+function TyDBIsMarkedRecord(ADataSet: TDataSet; const AMark: TTyDBRecordMark;
+  ASure: Boolean): Boolean;
+var
+  place: TBookmark;
+  values: string;
+begin
+  Result := False;
+  if AMark.IsNew and (ADataSet.State = dsEdit) then
+    Exit((Trim(AMark.Values) <> '') and (ADataSet.RecordCount = AMark.Count + 1)
+      and (RecordValues(ADataSet) = AMark.Values));
+  if AMark.IsNew <> (ADataSet.State = dsInsert) then Exit;
+  { Another new record has other values, from OnNewRecord, and nobody has written any. }
+  if ASure and AMark.IsNew then
+    Exit(ADataSet.Modified or (RecordValues(ADataSet) = AMark.Values));
+  if ASure and (AMark.Place = nil) then Exit(True);
+  if not AMark.IsNew and (AMark.Place = nil) then Exit;
+  place := ADataSet.GetBookmark;
+  if (Length(place) <> Length(AMark.Place))
+    or ((place <> nil) and not CompareMem(@place[0], @AMark.Place[0], Length(place))) then
+    { A dataset may write the same place another way, and CompareBookmarks knows. But it takes two
+      bookmarks which are still good, and the record may be gone with nobody told yet: another
+      control hears of it first. TBufDataset (and TSQLQuery, which is one) would follow a pointer
+      to it then. It writes a place in one way only, so there the bytes have told already. }
+    Exit(ASure and not (ADataSet is TCustomBufDataset)
+      and (ADataSet.CompareBookmarks(AMark.Place, place) = 0));
+  if ASure or (AMark.Count < 0) then Exit(True);
+  values := RecordValues(ADataSet);
+  if not AMark.IsNew then
+    Result := (ADataSet.RecordCount >= AMark.Count) or (values = AMark.Values)
+  else
+    Result := (ADataSet.RecordCount >= AMark.Count) and ((values = AMark.Values)
+      or (ADataSet.Modified
+        and ((ADataSet.RecordCount = AMark.Count) or NoneIsGone(values, AMark.Values))));
+end;
+
+{ TTyDBFieldLink }
+
+{ Some datasets free the fields they made when they close, and all of them when they are freed. With
+  the controls disabled the link is not told, and LCL's goes on with the field it had. One without
+  an open dataset is about to be told, and leaves its field alone till then: the dataset may be in
+  its destructor. }
+function TTyDBFieldLink.FieldIsGone: Boolean;
+begin
+  Result := (Field <> nil) and (not TyDBHasData(Self) or (DataSet.Fields.IndexOf(Field) < 0)
+    or not SameText(Field.FieldName, FieldName));
+end;
+
+{ '' for a blob, which may be large: that is not compared. }
+function TTyDBFieldLink.FieldValue: string;
+begin
+  if (Field = nil) or Field.IsBlob then Result := '' else Result := Field.AsString;
+end;
+
+procedure TTyDBFieldLink.MarkShown;
+begin
+  FChanging := False;
+  if not Editing then Exit;
+  FMark := TyDBMarkRecord(DataSet, True);
+  FMarkValue := FieldValue;
+end;
+
+procedure TTyDBFieldLink.EditingChanged;
+begin
+  if FieldIsGone and TyDBHasData(Self) then
+    LayoutChanged   { finds the new one, and comes here again }
+  else
+  begin
+    inherited EditingChanged;
+    MarkShown;
+  end;
+end;
+
+procedure TTyDBFieldLink.RecordChanged(AField: TField);
+begin
+  inherited RecordChanged(AField);
+  if (AField = nil) or (AField = Field) then
+    MarkShown
+  else if (Field <> nil) and (Field.FieldKind = fkLookup) then
+    FMarkValue := FieldValue;   { with its key }
+end;
+
+procedure TTyDBFieldLink.Reset;
+begin
+  if not FieldIsGone then
+  begin
+    inherited Reset;
+    MarkShown;
+  end
+  else if TyDBHasData(Self) then
+    LayoutChanged;
+end;
+
+{ Asked also while the dataset tells of its moves: the links hear of one after the other. When the
+  controls are enabled again, OnStateChange, or a handler of a control that has been told, may take
+  the focus from this one, whose link still has the record from before. }
+function TTyDBFieldLink.IsOnItsRecord: Boolean;
+begin
+  Result := (DataSet <> nil) and not FieldIsGone and (DataSet.State in dsEditModes)
+    and TyDBIsMarkedRecord(DataSet, FMark, not DataSet.ControlsDisabled)
+    { As in TyDBIsMarkedRecord; code may have written the field meanwhile. }
+    and (not DataSet.ControlsDisabled or DataSet.Modified or (FieldValue = FMarkValue));
+end;
+
+function TTyDBFieldLink.BeginChange: Boolean;
+begin
+  Result := (DataSet <> nil) and (not DataSet.ControlsDisabled or FChanging or IsOnItsRecord
+      { A new record that a program has posted and edits again, all with the controls disabled,
+        has a bookmark now that tells nothing. The control shows what the field holds. }
+      or (FMark.IsNew and (DataSet.State = dsEdit) and not FieldIsGone
+        and (FieldValue = FMarkValue)))
+    and Edit;
+  if not Result or FChanging then Exit;
+  FMark := TyDBMarkRecord(DataSet);
+  FChanging := True;
+end;
+
+procedure TTyDBFieldLink.UpdateData;
+var
+  writer: TNotifyEvent;
+  lost: Boolean;
+begin
+  lost := FChanging and not IsOnItsRecord;
+  writer := OnUpdateData;
+  if lost then OnUpdateData := nil;   { nowhere: LCL's forgets the change }
+  try
+    inherited UpdateData;             { refused, it raises: the user goes on with the same change }
+  finally
+    OnUpdateData := writer;
+  end;
+  if lost then
+    Reset                             { the record there is }
+  else if FChanging then
+    MarkShown;
+end;
+
 { ALink.Edit with the control's DataChange held off (see TyDBUserChanged). }
 function StartEdit(ALink: TFieldDataLink; var AInUserEdit: Boolean): Boolean;
 begin
   AInUserEdit := True;
   try
-    Result := ALink.Edit;
+    if ALink is TTyDBFieldLink then
+      Result := TTyDBFieldLink(ALink).BeginChange
+    else
+      Result := ALink.Edit;
   finally
     AInUserEdit := False;
   end;
+end;
+
+procedure ResetLink(ALink: TFieldDataLink);
+begin
+  if ALink is TTyDBFieldLink then TTyDBFieldLink(ALink).Reset else ALink.Reset;
 end;
 
 procedure TyDBUserChanged(ALink: TFieldDataLink; var AInUserEdit: Boolean);
 begin
   if (ALink.Field <> nil) and (ALink.Field.FieldKind <> fkLookup)
     and not TyFieldIsEditable(ALink.Field) then
-    ALink.Reset
+    ResetLink(ALink)
   else if StartEdit(ALink, AInUserEdit) then
     ALink.Modified
   else
-    ALink.Reset;
+    ResetLink(ALink);
 end;
 
 function TyDBEditAllowed(ALink: TFieldDataLink; var AInUserEdit: Boolean): Boolean;

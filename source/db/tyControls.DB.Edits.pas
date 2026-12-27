@@ -41,7 +41,7 @@ type
     to its size when MaxLength is 0, and the field's Alignment is copied, as in LCL. }
   TTyCustomDBEdit = class(TTyCustomEdit)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -165,7 +165,7 @@ type
     masked field can still be cleared. Without a mask it behaves as TTyDBEdit. }
   TTyCustomDBMaskEdit = class(TTyCustomMaskEdit)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -293,7 +293,7 @@ type
     and the like change the memo without notifying it and are not edits of the field. }
   TTyCustomDBMemo = class(TTyCustomMemo)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -513,7 +513,7 @@ type
     MinValue..MaxValue shows clamped; it is only written back if the user changes it. }
   TTyCustomDBNumericEdit = class(TTyCustomNumericEdit)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -660,7 +660,7 @@ type
     display. A currency field is read and written with AsCurrency. }
   TTyCustomDBCurrencyEdit = class(TTyCustomCurrencyEdit)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -809,7 +809,7 @@ type
     an edit like a typed digit, refused the same way when the dataset cannot be edited. }
   TTyCustomDBFloatSpinEdit = class(TTyCustomFloatSpinEdit)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -960,7 +960,7 @@ type
     refused one. Enter writes the value back, as it does in the text edits. }
   TTyCustomDBSpinEdit = class(TTyCustomSpinEdit)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FLoaded: TTyDBLoadedValue;
@@ -1094,7 +1094,7 @@ constructor TTyCustomDBEdit.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -1297,7 +1297,7 @@ constructor TTyCustomDBMaskEdit.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -1539,7 +1539,7 @@ begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
   FAutoDisplay := True;
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -1907,7 +1907,7 @@ begin
   inherited Create(AOwner);
   EmptyAllowed := True;   // an empty field is NULL, and leaving it must not make it 0.00
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -2202,7 +2202,7 @@ begin
   inherited Create(AOwner);
   EmptyAllowed := True;   // an empty field is NULL, and leaving it must not make it 0.00
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -2497,7 +2497,7 @@ begin
   inherited Create(AOwner);
   EmptyAllowed := True;   // an empty field is NULL, and leaving it must not make it 0.00
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -2794,7 +2794,7 @@ constructor TTyCustomDBSpinEdit.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;

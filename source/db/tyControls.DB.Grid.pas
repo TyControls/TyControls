@@ -111,7 +111,7 @@ uses
   Classes, SysUtils, Math, Types, Controls, Graphics, StdCtrls, LCLType, LMessages, LazUTF8,
   DB, DBCtrls, Grids, DBGrids,
   tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.Columns, tyControls.Grid,
-  tyControls.Grid.Layout;
+  tyControls.Grid.Layout, tyControls.DB.Common;
 
 const
   { LCL's TDBGrid defaults (dbgrids.pas, TCustomDBGrid.Options / OptionsExtra). Untyped, so
@@ -331,17 +331,13 @@ type
       that its fields changed -- and never of a block read. FDataEvents counts what it was told,
       FEditEvents is that count when the editor opened; -1 when no text of it is to be written, as
       its row was not the current record's, or the dataset has been closed or replaced.
-      FEditBookmark is the record's bookmark, nil when it has none; a new record (FEditNew) has at
-      most that of the one it was put before. FEditStored is what the edited field held.
-      FEditRecords and FEditFresh are for a new one: how many records there were, and what it was
-      made with (FreshRecordText). }
+      FEditMark is the record, FEditStored what the edited field held. }
     FDataEvents: Integer;
     FEditEvents: Integer;
-    FEditNew: Boolean;
-    FEditBookmark: TBookmark;
+    FEditMark: TTyDBRecordMark;
     FEditStored: string;
-    FEditRecords: Integer;
-    FEditFresh: string;
+    { #761: the record the grid shows in its current row, as it was told last. }
+    FRowMark: TTyDBRecordMark;
     FCommittingForData: Boolean;
     { #463: dgAutoSizeColumns has fitted the columns since the dataset opened (LCL's
       gsAutoSized): it fits them once per opening, and a column the user sizes afterwards
@@ -430,19 +426,16 @@ type
       (LCL's EditorTextChanged); refused, the edit closes unwritten. }
     procedure EditedTextChanged; override;
     { #757: a text goes to the record it was typed for, or nowhere. EditedRecordIsCurrent: the
-      dataset is on the record whose column ACol the editor was opened on. Once the controls of the
-      dataset were disabled that is False for a record without a bookmark, which cannot be told
-      from another. A new record is taken for the same one as long as nothing speaks against it: a
-      record posted or deleted meanwhile, another place, what was written in it gone, or other
-      values in it while nobody has written any (FreshRecordText). So it is mistaken for one that
-      was put in its place, after a Cancel, with the same values, or that has been written to
-      already; and where the dataset cannot count its records, or as many went as came, for one
-      after a Post, too. }
+      dataset is on the record whose column ACol the editor was opened on, as far as that can be
+      told (TyDBIsMarkedRecord). }
     procedure EditorOpened; override;
     procedure WriteEditedText(ACol, ARow: Integer; const AText: string); override;
     function EditedRecordIsCurrent(ACol: Integer): Boolean;
-    { The values a new record was made with; '' when something has been written to it since. }
-    function FreshRecordText: string;
+    { #761: the dataset has told of something: the grid shows the record it is on. }
+    procedure DataTold;
+    { The dataset has gone to another record, and its controls are disabled: the grid does not show
+      the record that is current. }
+    function DataLeftTheRow: Boolean;
     { #533: Esc on an editor dgAlwaysShowEditor keeps open, with nothing typed into it, cancels
       the record -- what Esc on the grid does once the editor has closed, and what VCL's
       TGridDataLink.Reset does. With something typed, Esc only drops that, as before. }
@@ -801,7 +794,7 @@ implementation
 uses
   Variants, Dialogs, BGRABitmap, tyControls.StyleModel, tyControls.Dialogs,
   tyControls.ScrollBar,
-  tyControls.DB.Common, tyControls.DB.StrConsts;
+  tyControls.DB.StrConsts;
 
 type
   { TControl keeps Text protected; the editor a handler gave OnSelectEditor is read and
@@ -1963,6 +1956,7 @@ begin
     the selection here while the dataset that made the bookmarks still exists. }
   if FSelectedRows <> nil then FSelectedRows.Clear;
   if csDestroying in ComponentState then Exit;
+  DataTold;
   { #463: each opening is fitted again under dgAutoSizeColumns (LCL's RenewColWidths). }
   FAutoSized := False;
   { Opened: make the automatic columns, find the fields, size the window. Closed: drop the
@@ -1981,7 +1975,7 @@ var
   wasOpen: Boolean;
 begin
   if csDestroying in ComponentState then Exit;
-  Inc(FDataEvents);
+  DataTold;
   { Posted, cancelled, inserted, deleted, refreshed: the record under an open editor may be
     another one now. A post wrote the editor's text first (UpdateData); a cancel drops it. }
   wasOpen := EditorMode or FEditorClosedForData;
@@ -2002,7 +1996,7 @@ var
   wasOpen: Boolean;
 begin
   if csDestroying in ComponentState then Exit;
-  Inc(FDataEvents);
+  DataTold;
   { The editor's cell now shows another record. A move in dsEdit wrote the editor's text
     before it moved (UpdateData); nothing else may land in the new record. }
   wasOpen := EditorMode or FEditorClosedForData;
@@ -2024,7 +2018,7 @@ end;
 procedure TTyCustomDBGrid.LinkLayoutChanged;
 begin
   if csDestroying in ComponentState then Exit;
-  Inc(FDataEvents);
+  DataTold;
   { A field is shown another way, and the edit goes on. Or the controls are enabled again: this is
     all a dataset tells that was opened meanwhile, or that had such a change, wherever it is now. }
   if EditorMode and not EditedRecordIsCurrent(Col) then
@@ -2204,7 +2198,8 @@ end;
 
 { Every user edit lands here (the editor's commit, a check box, paste, cut, fill, replace,
   clear): into the field of the current record, never into the cell store. Another row's
-  cell is not the current record and is left alone, and so is a read-only cell. }
+  cell is not the current record and is left alone, and so is a read-only cell. #761: and all of
+  them, when the current record is another one than the grid shows there. }
 procedure TTyCustomDBGrid.SetEditText(ACol, ARow: Integer; const AText: string);
 var
   f: TField;
@@ -2212,7 +2207,8 @@ var
   told: Integer;
 begin
   f := ColumnField(ACol);
-  if (f = nil) or (ARow <> FDataLink.ActiveRecord) or ColumnIsReadOnly(ACol) then Exit;
+  if (f = nil) or (ARow <> FDataLink.ActiveRecord) or ColumnIsReadOnly(ACol)
+    or DataLeftTheRow then Exit;
   if not FDataLink.Editing and not FDataLink.Edit then Exit;   // refused: read-only
   told := FDataEvents;
   try
@@ -2713,72 +2709,57 @@ var
 begin
   inherited EditorOpened;
   FEditEvents := -1;
-  FEditBookmark := nil;
-  FEditStored := '';
   f := ColumnField(Col);
   if (f = nil) or (Row <> FDataLink.ActiveRecord) then Exit;
   FEditEvents := FDataEvents;
-  FEditBookmark := FDataLink.DataSet.GetBookmark;
+  FEditMark := TyDBMarkRecord(FDataLink.DataSet);
   FEditStored := FieldEditText(f);
-  FEditNew := FDataLink.DataSet.State = dsInsert;
-  if not FEditNew then Exit;
-  FEditRecords := FDataLink.DataSet.RecordCount;
-  FEditFresh := FreshRecordText;
 end;
 
-function TTyCustomDBGrid.FreshRecordText: string;
-var
-  ds: TDataSet;
-  i: Integer;
+procedure TTyCustomDBGrid.DataTold;
 begin
-  Result := '';
-  ds := FDataLink.DataSet;
-  if ds.Modified then Exit;
-  for i := 0 to ds.FieldCount - 1 do
-    if (ds.Fields[i].FieldKind = fkData) and not ds.Fields[i].IsBlob then
-      Result := Result + ds.Fields[i].AsString + #0;
+  Inc(FDataEvents);
+  if FDataLink.Active then FRowMark := TyDBMarkRecord(FDataLink.DataSet, True);
+end;
+
+function TTyCustomDBGrid.DataLeftTheRow: Boolean;
+begin
+  Result := FDataLink.DataSet.ControlsDisabled
+    and not TyDBIsMarkedRecord(FDataLink.DataSet, FRowMark, False);
 end;
 
 function TTyCustomDBGrid.EditedRecordIsCurrent(ACol: Integer): Boolean;
 var
-  ds: TDataSet;
   f: TField;
-  mark: TBookmark;
   sure: Boolean;
-  fresh: string;
 begin
-  Result := False;
   f := ColumnField(ACol);
-  if (f = nil) or (FEditEvents < 0) then Exit;
-  ds := FDataLink.DataSet;
-  if FEditNew <> (ds.State = dsInsert) then Exit;
+  if (f = nil) or (FEditEvents < 0) then Exit(False);
   { nothing was told, and nothing kept back: the table is as it was }
-  sure := (FDataEvents = FEditEvents) and not ds.ControlsDisabled;
-  if sure and (FEditNew or (FEditBookmark = nil)) then Exit(True);
-  if FEditNew then
-  begin
-    if ds.RecordCount <> FEditRecords then Exit;
-    fresh := FreshRecordText;
-    if (fresh <> '') and (fresh <> FEditFresh) then Exit;
-  end
-  else if FEditBookmark = nil then
-    Exit;
-  mark := ds.GetBookmark;
-  if (Length(mark) <> Length(FEditBookmark))
-    or ((mark <> nil) and not CompareMem(@mark[0], @FEditBookmark[0], Length(mark))) then
-    { A dataset may write the same place another way. CompareBookmarks knows, but it takes two
-      bookmarks which are still good: the record may be gone, and TBufDataset would follow a
-      pointer to it. }
-    Exit(sure and (ds.CompareBookmarks(FEditBookmark, mark) = 0));
-  { It may be only a place in the table, where another record is by now. }
-  Result := sure or (FieldEditText(f) = FEditStored);
+  sure := (FDataEvents = FEditEvents) and not FDataLink.DataSet.ControlsDisabled;
+  Result := TyDBIsMarkedRecord(FDataLink.DataSet, FEditMark, sure)
+    { It may be only a place in the table, where another record is by now. Or code has written the
+      edited field: then a new record is the same one when none was added, any other when it has its
+      key. }
+    and (sure or (FieldEditText(f) = FEditStored)
+      or (FDataLink.DataSet.Modified
+        and ((FEditMark.IsNew and (FDataLink.DataSet.RecordCount = FEditMark.Count))
+          or TyDBHasFirstValueOf(FDataLink.DataSet, FEditMark, f))))
+    { #761: with more records than there were, a new one may be the next one after the one that was
+      edited, and has the next row if there is room. }
+    and (sure or not FEditMark.IsNew or (Row = FDataLink.ActiveRecord)
+      or (FDataLink.DataSet.RecordCount = FEditMark.Count));
 end;
 
 procedure TTyCustomDBGrid.WriteEditedText(ACol, ARow: Integer; const AText: string);
 begin
+  if not EditedRecordIsCurrent(ACol) then Exit;
+  { SetEditText asks again, and the grid may not have been told of the record: it was opened on
+    this one, or a new one has been posted since. }
+  if FDataLink.DataSet.ControlsDisabled then
+    FRowMark := TyDBMarkRecord(FDataLink.DataSet, True);
   { The record has another row when a grid beside this one, on the same dataset, was sized. }
-  if EditedRecordIsCurrent(ACol) then
-    inherited WriteEditedText(ACol, FDataLink.ActiveRecord, AText);
+  inherited WriteEditedText(ACol, FDataLink.ActiveRecord, AText);
 end;
 
 function TTyCustomDBGrid.EnterInTheEditorMovesDown: Boolean;
@@ -2989,8 +2970,9 @@ begin
   if OpeningAlwaysShownEditor and not FDataLink.Editing then
     Result := not FDataLink.ReadOnly and (FDataLink.DataSource <> nil)
       and FDataLink.DataSource.AutoEdit
-  { LCL's EditorIsReadOnly: not editing yet, start; refused, read-only. }
-  else if not FDataLink.Editing then Result := FDataLink.Edit;
+  { LCL's EditorIsReadOnly: not editing yet, start; refused, read-only. #761: not in a record the
+    grid does not show, which the dataset would put in edit without telling it. }
+  else if not FDataLink.Editing then Result := not DataLeftTheRow and FDataLink.Edit;
   if not Result then Exit;
   f := ColumnField(ACol);
   if (f <> nil) and (f.FieldKind = fkLookup) and (EditorKindFor(ACol, ARow) = gekPickList) then
@@ -3167,7 +3149,8 @@ begin
   if not Result or (FDataLink = nil) or not FDataLink.Active then Exit;
   { Only the current record is written (SetEditText); LCL's EditorIsReadOnly: a dataset that
     will not go into dsEdit makes the cell read-only, and the toggle is not a toggle. }
-  if (ARow <> FDataLink.ActiveRecord) or ColumnIsReadOnly(ACol) then Exit(False);
+  if (ARow <> FDataLink.ActiveRecord) or ColumnIsReadOnly(ACol) or DataLeftTheRow then
+    Exit(False);
   if not FDataLink.Editing then Result := FDataLink.Edit;
 end;
 

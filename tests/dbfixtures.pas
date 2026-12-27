@@ -35,7 +35,7 @@ unit dbfixtures;
 interface
 
 uses
-  Classes, SysUtils, DB, BufDataset;
+  Classes, SysUtils, DB, BufDataset, memds;
 
 type
   TDbFixture = class(TComponent)
@@ -84,6 +84,37 @@ type
 const
   CFixRowCount = 40;
 
+type
+  { Reads its records in packets of PacketRecords, as a query does: RecordCount is how many it has
+    read. Total records: ID 1.., Name 'n1'.., More 'm1'.. (whichever of the last two it has). }
+  TDbPacketDataset = class(TCustomBufDataset)
+  private
+    FAt: Integer;
+  protected
+    function Fetch: Boolean; override;
+    function LoadField(FieldDef: TFieldDef; Buffer: Pointer; out CreateBlob: Boolean): Boolean;
+      override;
+    procedure InternalOpen; override;
+  public
+    Total: Integer;
+    property PacketRecords;
+  end;
+
+  { A dataset whose bookmarks are places in its table. Told to be restless it writes the one of a
+    record another way each time: what differs means nothing to it, and CompareBookmarks knows. It
+    counts how often it is asked to compare two. }
+  TDbMemDataset = class(TMemDataset)
+  private
+    FRestless: Boolean;
+    FGiven: Longint;
+  protected
+    procedure GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer); override;
+  public
+    Compared: Integer;
+    procedure BeRestless;
+    function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint; override;
+  end;
+
 { The two tables, open, on row 1, owned by AOwner (nil is fine; then the caller frees it). }
 function NewDbFixture(AOwner: TComponent): TDbFixture;
 { The numbered table, open, on row 1, owned by AOwner. }
@@ -102,6 +133,51 @@ implementation
 
 uses
   DateUtils, FPImage, FPWritePNG;
+
+procedure TDbPacketDataset.InternalOpen;
+begin
+  FAt := 0;
+  if Fields.Count = 0 then CreateFields;
+  BindFields(True);
+  inherited InternalOpen;
+end;
+
+function TDbPacketDataset.Fetch: Boolean;
+begin
+  Inc(FAt);
+  Result := FAt <= Total;
+end;
+
+function TDbPacketDataset.LoadField(FieldDef: TFieldDef; Buffer: Pointer;
+  out CreateBlob: Boolean): Boolean;
+begin
+  CreateBlob := False;
+  Result := True;
+  if FieldDef.DataType = ftInteger then
+    PInteger(Buffer)^ := FAt
+  else
+    StrPCopy(PChar(Buffer), LowerCase(FieldDef.Name[1]) + IntToStr(FAt));
+end;
+
+procedure TDbMemDataset.BeRestless;
+begin
+  FRestless := True;
+  BookmarkSize := 2 * SizeOf(Longint);
+end;
+
+procedure TDbMemDataset.GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer);
+begin
+  inherited GetBookmarkData(Buffer, Data);
+  if not FRestless then Exit;
+  Inc(FGiven);
+  PLongint(Data)[1] := FGiven;
+end;
+
+function TDbMemDataset.CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint;
+begin
+  Inc(Compared);
+  Result := inherited CompareBookmarks(Bookmark1, Bookmark2);
+end;
 
 function FixBorn(ARow: Integer): TDateTime;
 begin

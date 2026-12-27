@@ -2,7 +2,7 @@
 
 ## 1. 概述
 
-`tycontrols_db` 是独立的数据感知控件包。把 `DataSource` 指向一个 `TDataSource`，在字段编辑器上设置 `DataField`，就能显示并编辑当前记录。数据连接沿用 LCL 的 `TFieldDataLink` 和 `TDBLookup`，外观使用 TyControls 主题。需要为每条记录重复一组编辑器时，可用 [TTyDBCtrlGrid](dbctrlgrid.md)。
+`tycontrols_db` 是独立的数据感知控件包。把 `DataSource` 指向一个 `TDataSource`，在字段编辑器上设置 `DataField`，就能显示并编辑当前记录。数据连接建立在 LCL 的 `TFieldDataLink` 和 `TDBLookup` 上，另外记着用户的改动是在哪条记录上做的（见 3.3），外观使用 TyControls 主题。需要为每条记录重复一组编辑器时，可用 [TTyDBCtrlGrid](dbctrlgrid.md)。
 
 | 组 | 控件 | 建在 | LCL 对应 |
 |---|---|---|---|
@@ -74,6 +74,10 @@ TranslateUnitResourceStringsEx('', LangDir, 'tycontrols_db', 'tyControls.DB.StrC
 | 编辑框、数值框、多行编辑框、组合框、列表框、日期时间框、日历 | 按 Enter（`EditingDone`）、离开控件，或别处 `Post` |
 | 富文本框 | `EditingDone`、离开控件，或别处 `Post` |
 | 复选框、开关、单选组、分段、评分、两个查找控件、图片 | 改的那一刻就写进记录（数据集同时进入编辑），由 `Post` / `Cancel` 决定去留 |
+
+改动只写进改的时候的那条记录。代码在 `DisableControls` 和 `EnableControls` 之间移动数据集时，控件得不到通知；`EnableControls` 时再逐个通知，先收到的控件或 `OnStateChange` 可能已经把焦点移走。所以写回之前总要核对当前记录：不是那一条就不写，控件改为显示当前记录的值。核对的办法和 `TTyDBGrid` 一样，看不出来的情况也一样，见 [dbgrid.md 第 6 节](dbgrid.md#6-编辑插入删除)。
+
+`DisableControls` 之后直接 `Post`（或者 `DataSet.UpdateRecord`），数据集不会来问控件，还没写回的改动就丢了，LCL 的控件也是这样。不拿焦点的保存按钮要先结束编辑再 `Post`：调用控件的 `EditingDone`，或者把焦点移走（`ActiveControl := nil`）。最好在 `DisableControls` 之前做，这时控件不会认错记录；放在后面，新记录要靠上面说的核对来认。
 
 在编辑中按 Esc，控件回到字段的值。组合框有一点特别（照 LCL）：如果是它让记录进入编辑的，Esc 直接取消整条记录。选择类控件改了就已经写进记录，Esc 没有东西可退，要撤销用数据集的 `Cancel`（导航条上的 ✕）。
 

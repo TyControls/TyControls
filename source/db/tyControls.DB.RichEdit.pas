@@ -42,7 +42,7 @@ uses
 type
   TTyCustomDBRichEdit = class(TTyCustomRichEdit)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FAutoDisplay: Boolean;
@@ -223,7 +223,7 @@ begin
   ControlStyle := ControlStyle + [csReplicatable];
   CustomFormats := False;
   FAutoDisplay := True;
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;

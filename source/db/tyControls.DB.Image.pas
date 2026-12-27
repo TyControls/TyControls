@@ -66,7 +66,7 @@ type
   TTyCustomDBImage = class(TTyCustomControl)
   private
     FImage: TTyCustomImage;   // the picture and the image-list reference; never shown
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FAutoDisplay: Boolean;
@@ -355,7 +355,7 @@ begin
   FAutoDisplay := True;
   FQuickDraw := True;
   FWriteHeader := True;
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;

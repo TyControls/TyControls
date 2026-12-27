@@ -43,7 +43,7 @@ type
     that applies. NULL, or a text in neither list, shows cbGrayed. }
   TTyCustomDBCheckBox = class(TTyCustomCheckBox)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FValueChecked: string;
@@ -160,7 +160,7 @@ type
     ask first. }
   TTyCustomDBToggleSwitch = class(TTyCustomToggleSwitch)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FValueChecked: string;
@@ -284,7 +284,7 @@ type
     Field.Text. Value is the selected option's value. }
   TTyCustomDBRadioGroup = class(TTyCustomRadioGroup)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FValues: TStringList;
@@ -420,7 +420,7 @@ type
     selection is an edit. }
   TTyCustomDBSegmented = class(TTyCustomSegmented)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     FValues: TStringList;
@@ -536,7 +536,7 @@ type
     while this ReadOnly is, or while the field cannot be changed. }
   TTyCustomDBRating = class(TTyCustomRating)
   private
-    FDataLink: TFieldDataLink;
+    FDataLink: TTyDBFieldLink;
     FLoading: Boolean;
     FInUserEdit: Boolean;
     function GetDataField: string;
@@ -656,7 +656,7 @@ begin
   ControlStyle := ControlStyle + [csReplicatable];
   FValueChecked := BoolToStr(True);
   FValueUnchecked := BoolToStr(False);
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -827,7 +827,7 @@ begin
   ControlStyle := ControlStyle + [csReplicatable];
   FValueChecked := BoolToStr(True);
   FValueUnchecked := BoolToStr(False);
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -1011,7 +1011,7 @@ begin
   FValues.OnChange := @ValuesChanged;
   FBaseItemsChanged := TStringList(Items).OnChange;
   TStringList(Items).OnChange := @FieldItemsChanged;
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -1178,7 +1178,7 @@ begin
   FValues.OnChange := @ValuesChanged;
   FBaseItemsChanged := TStringList(Items).OnChange;
   TStringList(Items).OnChange := @FieldItemsChanged;
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;
@@ -1341,7 +1341,7 @@ constructor TTyCustomDBRating.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   ControlStyle := ControlStyle + [csReplicatable];
-  FDataLink := TFieldDataLink.Create;
+  FDataLink := TTyDBFieldLink.Create;
   FDataLink.Control := Self;
   FDataLink.OnDataChange := @DataChange;
   FDataLink.OnUpdateData := @UpdateData;

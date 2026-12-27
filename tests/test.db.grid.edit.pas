@@ -27,14 +27,15 @@ unit test.db.grid.edit;
   The records are read off the dataset, never through the grid.
 
   TDBGridTypedTextTest (#757): a text goes to the record it was typed for, or nowhere, whatever
-  moves the dataset while its controls are disabled and the grid is not told. }
+  moves the dataset while its controls are disabled and the grid is not told. So does what is
+  pasted into a row, and the check box that is pressed in it (#761). }
 
 interface
 
 uses
   Classes, SysUtils, Types, Controls, Forms, StdCtrls, LCLType, LMessages, DB, BufDataset, memds,
   DBGrids, fpcunit, testregistry,
-  dbfixtures, tyControls.Grid, tyControls.DB.Grid, test.db.grid.nav;
+  dbfixtures, tyControls.Grid, tyControls.DB.Edits, tyControls.DB.Grid, test.db.grid.nav;
 
 type
   TDBGridEditTest = class(TTestCase)
@@ -127,8 +128,9 @@ type
     { A grid on AData, which is freed later. }
     procedure Show(AData: TDataSet);
     function NewRows: TBufDataset;
-    { Another kind of dataset: its bookmarks are places, and it makes its fields anew. }
-    function NewTable: TMemDataset;
+    { Another kind of dataset: its bookmarks are places, and it makes its fields anew. All its
+      records have the same Kind, and none a Phone or a Fax. }
+    function NewTable: TDbMemDataset;
     function ID: Integer;
     function NameCol: Integer;
     procedure PaintNow;
@@ -145,6 +147,7 @@ type
     procedure EditedGoesOn(Sender: TObject; ACol, ARow: Integer; const AOldText,
       ANewText: string; var AAccept: Boolean);
     procedure RefuseTyped(Sender: TField);
+    procedure EndItNow(Sender: TObject);
     procedure NewKey(DataSet: TDataSet);
     procedure NumberIt(DataSet: TDataSet);
   protected
@@ -159,24 +162,35 @@ type
     procedure TestTheFirstCharacterTypedAfterTheMove;
     procedure TestANewRecordIsNotTheOneBefore;
     procedure TestANewRecordAfterAPost;
+    procedure TestThePriceTheJobsNewRecordGetsTheText;
     procedure TestANewRecordWithAnotherNumber;
     procedure TestAnotherRecordUnderTheSameBookmark;
     procedure TestOpenedAgainMeanwhile;
+    procedure TestItsRecordIsGoneAndNobodyTold;
+    procedure TestSaveAndNew;
     procedure TestClosedMeanwhile;
     procedure TestItsFieldsAreFreedMeanwhile;
     procedure TestAHandlerThatMovesTheRecord;
     procedure TestAnEditorOpenedMeanwhile;
     procedure TestADataSetWithoutBookmarks;
     procedure TestARefusedTextIsTheSameEdit;
+    procedure TestAPasteAndACheckBoxAfterTheMove;
     { and not lost }
     procedure TestTheSameRecordStillTakesIt;
     procedure TestNothingElseCountsAsAMove;
+    procedure TestCodeWritesTheFieldFirst;
+    procedure TestCodeWritesTheFieldOfABlankRecord;
+    procedure TestCodeWritesTheFirstField;
     procedure TestANewRecordTakesIt;
     procedure TestANewRecordIsSavedByCode;
+    procedure TestMoreRecordsAreNoMove;
+    procedure TestMoreRecordsAndAnotherRow;
+    procedure TestARecordTheGridWasNotToldOf;
     procedure TestANewRecordWhileAFieldIsShownAnotherWay;
     procedure TestThePostChangesTheKeyOrTheOrder;
     procedure TestAFieldShownAnotherWayKeepsTheEditor;
     procedure TestAnotherGridOnTheSameRecords;
+    procedure TestAPasteAndACheckBoxByCodeThatSaves;
     procedure TestOneBookmarkAnEdit;
   end;
 
@@ -997,15 +1011,14 @@ end;
 { ============================================================= TDBGridTypedTextTest ===== }
 
 type
-  { Counts how often it is asked for a bookmark, or has none to give, or writes the one of a record
-    another way each time (what differs means nothing to it). }
+  { Counts how often it is asked for a bookmark, or has none to give, and how often to compare two.
+    It does not follow those: the record of one may be gone. }
   TBookmarkSpyDataSet = class(TBufDataset)
   protected
     procedure GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer); override;
   public
     Asked: Integer;
     Compared: Integer;
-    Restless: Boolean;
     procedure HaveNoBookmarks;
     function CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint; override;
   end;
@@ -1020,14 +1033,13 @@ end;
 function TBookmarkSpyDataSet.CompareBookmarks(Bookmark1, Bookmark2: TBookmark): Longint;
 begin
   Inc(Compared);
-  Result := inherited CompareBookmarks(Bookmark1, Bookmark2);
+  Result := 1;
 end;
 
 procedure TBookmarkSpyDataSet.GetBookmarkData(Buffer: TRecordBuffer; Data: Pointer);
 begin
   Inc(Asked);
   if BookmarkSize > 0 then inherited GetBookmarkData(Buffer, Data);
-  if Restless then PBufBookmark(Data)^.BookmarkInt := Asked;
 end;
 
 procedure TDBGridTypedTextTest.SetUp;
@@ -1078,16 +1090,21 @@ begin
   Result.First;
 end;
 
-function TDBGridTypedTextTest.NewTable: TMemDataset;
+function TDBGridTypedTextTest.NewTable: TDbMemDataset;
 var
   r: Integer;
 begin
-  Result := TMemDataset.Create(nil);
+  Result := TDbMemDataset.Create(nil);
   Result.FieldDefs.Add('ID', ftInteger);
   Result.FieldDefs.Add('Name', ftString, 20);
+  Result.FieldDefs.Add('Amount', ftFloat);
+  Result.FieldDefs.Add('Kind', ftString, 20);
+  Result.FieldDefs.Add('Phone', ftString, 20);
+  Result.FieldDefs.Add('Fax', ftString, 20);
   Result.CreateTable;
   Result.Open;
-  for r := 1 to CFixRowCount do Result.AppendRecord([r, FixRowName(r)]);
+  for r := 1 to CFixRowCount do
+    Result.AppendRecord([r, FixRowName(r), FixRowAmount(r), 'one kind']);
   Result.First;
 end;
 
@@ -1389,30 +1406,179 @@ begin
   end;
 end;
 
-{ A job that adds records: the first Append posted what the user was typing, and only the number of
-  records tells. The next one may be as empty, or the job has written to it already. }
+{ A job that adds records: the first Append posted what the user was typing, and there is one record
+  more. The next one has another row when there is room for both in the window. What it holds tells
+  as long as the job has not written to it, and after that a value that is gone. }
 procedure TDBGridTypedTextTest.TestANewRecordAfterAPost;
 var
-  way: Integer;
+  way, i: Integer;
 begin
   FNoNames := True;
-  for way := 0 to 3 do
+  for way := 0 to 2 do
+  begin
+    Show(NewRows);
+    FData.First;
+    for i := 1 to CFixRowCount - 5 do FData.Delete;
+    AssertTrue('setup: there is room', FData.RecordCount < FGrid.DataLink.BufferCount - 2);
+    if way = 1 then FData.Append else FData.Insert;
+    if way = 1 then FData.FieldByName('ID').AsInteger := 100;
+    TypeIn;
+    FData.DisableControls;
+    try
+      FData.Post;
+      if way = 2 then FData.Last;
+      FData.Append;
+      if way > 0 then FData.FieldByName('ID').AsInteger := 101;
+      EndTheEdit(jeCommit);
+      AssertEquals(Format('room, way %d', [way]), '', FData.FieldByName('Name').AsString);
+    finally
+      FData.EnableControls;
+    end;
+  end;
+  for way := 0 to 2 do
   begin
     Show(NewRows);
     FData.Append;
-    if Odd(way) then FData.FieldByName('ID').AsInteger := 100;
+    if way < 2 then FData.FieldByName('ID').AsInteger := 100;
+    if way = 1 then FData.FieldByName('Amount').AsFloat := 1;
     TypeIn;
     FData.DisableControls;
     try
       FData.Post;
       FData.Append;
-      if way >= 2 then FData.FieldByName('ID').AsInteger := 101;
+      { of two values one is gone; or there were none, and the job writes the field of the text }
+      if way = 1 then FData.FieldByName('ID').AsInteger := 101;
+      if way = 2 then FData.FieldByName('Name').AsString := 'by code';
       EndTheEdit(jeCommit);
-      AssertEquals(Format('way %d', [way]), '', FData.FieldByName('Name').AsString);
+      AssertTrue(Format('no room, way %d', [way]), FData.FieldByName('Name').AsString <> 'typed');
     finally
       FData.EnableControls;
     end;
-    AssertEquals(Format('way %d: nowhere else', [way]), '', Strays(100));
+    if way = 0 then AssertEquals('nowhere else', '', Strays(100));
+  end;
+end;
+
+{ NOT what is wanted: here the text goes to the wrong record, the one the job adds after it has
+  posted the user's. It holds nothing that tells it from that: both are blank, or the job has
+  written to it, as a button that saves may have done, with a record that others added meanwhile
+  (#761). This is the price of not losing the text there (TestMoreRecordsAreNoMove). Should these go
+  red because the text goes nowhere now, all the better. }
+procedure TDBGridTypedTextTest.TestThePriceTheJobsNewRecordGetsTheText;
+var
+  way: Integer;
+begin
+  for way := 0 to 2 do
+  begin
+    Show(NewRows);
+    FData.Append;
+    if way = 2 then FData.FieldByName('ID').AsInteger := 100;
+    TypeIn;
+    FData.DisableControls;
+    try
+      FData.Post;
+      FData.Append;
+      if way > 0 then FData.FieldByName('ID').AsInteger := 101;
+      EndTheEdit(jeCommit);
+      AssertEquals(Format('way %d', [way]), 'typed', FData.FieldByName('Name').AsString);
+    finally
+      FData.EnableControls;
+    end;
+  end;
+end;
+
+{ As ever: the user leaves the cell, in a new record or another, and it is saved wherever the record
+  is in the window by then. So it is by a button, when the record is not a new one. }
+procedure TDBGridTypedTextTest.TestMoreRecordsAndAnotherRow;
+var
+  way: Integer;
+  what: string;
+  room: TDataLink;
+  data: TDbPacketDataset;
+begin
+  room := TDataLink.Create;
+  try
+    for way := 0 to 2 do
+    begin
+      what := Format('way %d', [way]);
+      room.DataSource := nil;
+      data := TDbPacketDataset.Create(nil);
+      data.FieldDefs.Add('ID', ftInteger);
+      data.FieldDefs.Add('Name', ftString, 20);
+      data.Total := 90;
+      data.PacketRecords := 10;
+      data.Open;
+      Show(data);
+      room.BufferCount := 60;
+      room.DataSource := FSrc;
+      data.MoveBy(45);
+      data.MoveBy(-4);
+      if way = 0 then data.Insert else data.Edit;
+      TypeIn;
+      { another grid gets larger and small again: more are read, and the record has another row }
+      room.BufferCount := 85;
+      AssertTrue(what + ': setup: more were read', data.RecordCount > 80);
+      room.BufferCount := 5;
+      AssertTrue(what + ': setup: another row', FGrid.DataLink.ActiveRecord <> FGrid.Row);
+      if way = 2 then data.DisableControls;
+      try
+        EndTheEdit(jeCommit);
+        AssertEquals(what, 'typed', data.FieldByName('Name').AsString);
+        data.Post;
+      finally
+        if way = 2 then data.EnableControls;
+      end;
+    end;
+  finally
+    room.Free;
+  end;
+end;
+
+{ A query has read more records, as a control got room for them, or a colleague has added one to a
+  shared table: a button that ends the edit and posts saves the text all the same. }
+procedure TDBGridTypedTextTest.TestMoreRecordsAreNoMove;
+var
+  way, had: Integer;
+  what: string;
+  writes: Boolean;
+  room: TDataLink;
+  data: TDbPacketDataset;
+begin
+  room := TDataLink.Create;
+  try
+    for writes := False to True do
+    for way := 0 to 3 do
+    begin
+      room.DataSource := nil;
+      data := TDbPacketDataset.Create(nil);
+      data.FieldDefs.Add('ID', ftInteger);
+      data.FieldDefs.Add('Name', ftString, 20);
+      data.Total := 90;
+      data.PacketRecords := 10;
+      data.Open;
+      Show(data);
+      FNumber := 99;
+      if Odd(way) then data.OnNewRecord := @NumberIt;
+      room.BufferCount := 5;
+      room.DataSource := FSrc;
+      WriteStr(what, 'way ', way, ', the button writes ', writes);
+      data.MoveBy(2);
+      if way < 2 then data.Insert else data.Edit;
+      TypeIn;
+      had := data.RecordCount;
+      room.BufferCount := 60;
+      AssertTrue(what + ': setup: more were read', data.RecordCount > had);
+      data.DisableControls;
+      try
+        if writes then data.FieldByName('ID').AsInteger := 57;
+        EndTheEdit(jeCommit);
+        AssertEquals(what, 'typed', data.FieldByName('Name').AsString);
+        data.Post;
+      finally
+        data.EnableControls;
+      end;
+    end;
+  finally
+    room.Free;
   end;
 end;
 
@@ -1452,13 +1618,14 @@ begin
 end;
 
 { A bookmark can be the place of a record in the table. Another record may be there now: the one
-  after a deleted one, or one of a table that was filled again. }
+  after a deleted one, or one of a table that was filled again. Neither is the one that was edited
+  because code has written to it. }
 procedure TDBGridTypedTextTest.TestAnotherRecordUnderTheSameBookmark;
 var
-  way, i, r: Integer;
+  way, i, r, n: Integer;
   mem: TMemDataset;
 begin
-  for way := 0 to 1 do
+  for way := 0 to 3 do
   begin
     mem := NewTable;
     Show(mem);
@@ -1466,19 +1633,27 @@ begin
     i := mem.RecNo;
     mem.DisableControls;
     try
-      if way = 0 then
+      if way in [0, 3] then
       begin
         mem.Cancel;
         mem.Delete;
+        if way = 3 then
+        begin
+          mem.AppendRecord([99, 'Other']);     { as many as before }
+          mem.RecNo := i;
+        end;
       end
       else
       begin
         mem.Cancel;
         mem.Clear(False);
-        for r := 1 to 30 do mem.AppendRecord([r, 'Other']);
+        n := 30;
+        if way = 2 then n := CFixRowCount;   { as many as before }
+        for r := 1 to n do mem.AppendRecord([r, 'Other', FixRowAmount(r), 'one kind']);
         mem.RecNo := i;
       end;
       mem.Edit;
+      if way = 3 then mem.FieldByName('Name').AsString := 'by code';
       EndTheEdit(jeCommit);
       AssertTrue(Format('way %d: %s has another''s text', [way, mem.FieldByName('ID').AsString]),
         mem.FieldByName('Name').AsString <> 'typed');
@@ -1552,6 +1727,51 @@ begin
       saved.Free;
     end;
   end;
+end;
+
+{ Its record is gone, and another control, which is told of it first, ends the edit: the grid has not
+  been told, and its bookmark is a pointer to that record. }
+procedure TDBGridTypedTextTest.TestItsRecordIsGoneAndNobodyTold;
+var
+  way: Integer;
+  data: TBookmarkSpyDataSet;
+  first: TTyDBEdit;
+  own: string;
+begin
+  for way := 0 to 1 do
+  begin
+    data := TBookmarkSpyDataSet.Create(nil);
+    FillRowsTable(data);
+    data.MergeChangeLog;
+    data.AppendRecord([100, 'New']);
+    Show(data);
+    FGrid.DataSource := nil;
+    first := TTyDBEdit.Create(FForm);
+    first.Parent := FForm;
+    first.DataField := 'Name';
+    first.DataSource := FSrc;
+    FGrid.DataSource := FSrc;
+    if way = 1 then data.RecNo := 20;
+    TypeIn;
+    first.OnChange := @EndItNow;
+    data.DisableControls;
+    try
+      if way = 0 then data.CancelUpdates else data.Delete;
+      data.RecNo := 5;
+      data.Edit;
+      own := FixRowName(5);
+    finally
+      data.EnableControls;
+    end;
+    first.OnChange := nil;
+    AssertEquals(Format('way %d: nothing compared', [way]), 0, data.Compared);
+    AssertEquals(Format('way %d', [way]), own, data.FieldByName('Name').AsString);
+  end;
+end;
+
+procedure TDBGridTypedTextTest.EndItNow(Sender: TObject);
+begin
+  EndTheEdit(jeCommit);
 end;
 
 procedure TDBGridTypedTextTest.TestClosedMeanwhile;
@@ -1802,17 +2022,160 @@ begin
     end;
 end;
 
+{ A button that saves writes the very field the user is typing in, before it ends the edit, and
+  another one: the user has the last word there, as when the controls are not disabled. }
+procedure TDBGridTypedTextTest.TestCodeWritesTheFieldFirst;
+var
+  way, mine: Integer;
+  what: string;
+begin
+  for way := 0 to 7 do
+  begin
+    WriteStr(what, 'way ', way);
+    if way < 4 then Show(NewRows) else Show(NewTable);
+    if Odd(way) then
+      mine := TypeInRow(4)
+    else
+    begin
+      FData.Append;
+      FData.FieldByName('ID').AsInteger := 100;
+      FData.FieldByName('Amount').AsFloat := 1;
+      mine := 100;
+      TypeIn;
+    end;
+    FData.DisableControls;
+    try
+      FData.FieldByName('Name').AsString := 'by code';
+      FData.FieldByName('Amount').AsFloat := 2;
+      EndTheEdit(TJobEnd(way div 2 mod 2));
+      AssertEquals(what, 'typed', FData.FieldByName('Name').AsString);
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    AssertEquals(what + ': nowhere else', '', Strays(mine));
+  end;
+end;
+
+{ The same in a new record that holds nothing yet, which is the ordinary case, and in a table that
+  has no other field, or only another one that is empty. }
+procedure TDBGridTypedTextTest.TestCodeWritesTheFieldOfABlankRecord;
+var
+  fields, way: Integer;
+  what: string;
+  data: TBufDataset;
+begin
+  for fields := 1 to 3 do
+    for way := 0 to 3 do
+    begin
+      WriteStr(what, fields, ' fields, way ', way);
+      data := TBufDataset.Create(nil);
+      if fields > 1 then data.FieldDefs.Add('ID', ftInteger);
+      data.FieldDefs.Add('Name', ftString, 20);
+      if fields > 2 then data.FieldDefs.Add('Phone', ftString, 20);
+      data.CreateDataset;
+      Show(data);
+      if way > 1 then
+      begin
+        data.Append;
+        data.FieldByName('Name').AsString := 'another';
+        data.Post;
+      end;
+      if Odd(way) then data.Insert else data.Append;
+      TypeIn;
+      data.DisableControls;
+      try
+        data.FieldByName('Name').AsString := 'by code';
+        EndTheEdit(TJobEnd(way mod 2));
+        AssertEquals(what, 'typed', data.FieldByName('Name').AsString);
+        data.Post;
+      finally
+        data.EnableControls;
+      end;
+    end;
+end;
+
+{ The key of a record is what comes first in it, but not the field that is being edited, nor one
+  that is empty or a memo. }
+procedure TDBGridTypedTextTest.TestCodeWritesTheFirstField;
+var
+  way: Integer;
+  data: TBufDataset;
+begin
+  for way := 0 to 1 do
+  begin
+    data := TBufDataset.Create(nil);
+    if way = 1 then
+    begin
+      data.FieldDefs.Add('Note', ftMemo);
+      data.FieldDefs.Add('Fax', ftString, 20);
+    end;
+    data.FieldDefs.Add('Name', ftString, 20);
+    data.FieldDefs.Add('Phone', ftString, 20);
+    data.CreateDataset;
+    data.Append;
+    data.FieldByName('Name').AsString := 'mine';
+    data.FieldByName('Phone').AsString := '123';
+    if way = 1 then data.FieldByName('Note').AsString := 'note';
+    data.Post;
+    Show(data);
+    TypeIn;
+    data.DisableControls;
+    try
+      data.FieldByName('Name').AsString := 'by code';
+      EndTheEdit(jeCommit);
+      AssertEquals(Format('way %d', [way]), 'typed', data.FieldByName('Name').AsString);
+    finally
+      data.EnableControls;
+    end;
+  end;
+end;
+
+{ "Save and new" while the user types in a new record, and the control that hears of it first takes
+  the focus from the grid, which has not heard of it: two new records follow one another. }
+procedure TDBGridTypedTextTest.TestSaveAndNew;
+var
+  way: Integer;
+  first: TTyDBEdit;
+begin
+  for way := 0 to 3 do
+  begin
+    Show(NewRows);
+    FNumber := 99;
+    FData.OnNewRecord := @NumberIt;
+    FGrid.DataSource := nil;
+    first := TTyDBEdit.Create(FForm);
+    first.Parent := FForm;
+    first.DataField := 'ID';
+    first.DataSource := FSrc;
+    FGrid.DataSource := FSrc;
+    FData.Append;
+    if way = 1 then FData.FieldByName('Amount').AsFloat := 1;
+    TypeIn;
+    first.OnChange := @EndItNow;
+    FData.DisableControls;
+    try
+      if way = 3 then FData.Cancel else FData.Post;
+      if way = 2 then FData.Insert else FData.Append;
+    finally
+      FData.EnableControls;
+    end;
+    first.OnChange := nil;
+    AssertEquals('setup: another number', 101, ID);
+    AssertEquals(Format('way %d', [way]), '', FData.FieldByName('Name').AsString);
+  end;
+end;
+
 { Nothing disables the controls or moves the dataset here. }
 procedure TDBGridTypedTextTest.TestNothingElseCountsAsAMove;
 var
   way, mine: Integer;
-  data: TBookmarkSpyDataSet;
+  data: TDbMemDataset;
 begin
   for way := 0 to 1 do
   begin
-    data := TBookmarkSpyDataSet.Create(nil);
-    FillRowsTable(data);
-    data.Restless := way = 0;
+    data := NewTable;
+    if way = 0 then data.BeRestless;
     Show(data);
     mine := TypeInRow(4);
     { code writes the field that is being edited: the user has the last word }
@@ -1884,6 +2247,45 @@ begin
       AssertEquals(what + ': nowhere else', '', Strays(mine));
       AssertEquals(what, 'typed', NameOfRecord(mine));
     end;
+end;
+
+{ Code posts the new record, which something has been written in, and goes on editing it; or it
+  opens the editor on a record it has gone to. }
+procedure TDBGridTypedTextTest.TestARecordTheGridWasNotToldOf;
+var
+  way, mine: Integer;
+begin
+  for way := 0 to 1 do
+  begin
+    Show(NewRows);
+    if way = 0 then
+    begin
+      FData.Append;
+      FData.FieldByName('ID').AsInteger := 100;
+      TypeIn;
+      FData.DisableControls;
+      FData.Post;
+      FData.Edit;
+    end
+    else
+    begin
+      FData.MoveBy(19);
+      FData.Edit;
+      FData.DisableControls;
+      FData.Next;
+      FData.Edit;
+      TypeIn;
+    end;
+    try
+      mine := ID;
+      EndTheEdit(jeCommit);
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    AssertEquals(Format('way %d', [way]), 'typed', NameOfRecord(mine));
+    AssertEquals(Format('way %d: nowhere else', [way]), '', Strays(mine));
+  end;
 end;
 
 { Another control sets a label or a width while somebody types in a new record, and code writes a
@@ -2007,6 +2409,92 @@ begin
   EndTheEdit(jeCommit);
   AssertEquals('and writing', 2, data.Asked);
   AssertEquals('setup: written', StringOfChar('x', 10), data.FieldByName('Name').AsString);
+end;
+
+{ No editor holds these: they go straight into the record that is current, if that has the row they
+  are meant for. In the last row of the window it has, after Next; and a second line that is pasted
+  finds it in the next row, wherever that is. }
+procedure TDBGridTypedTextTest.TestAPasteAndACheckBoxAfterTheMove;
+var
+  way, mine: Integer;
+  put: Boolean;
+  what, flag: string;
+begin
+  for way := 0 to 3 do
+    for put := False to True do
+    begin
+      Show(NewRows);
+      WriteStr(what, 'way ', way, ', in edit ', put, ': ');
+      FData.First;
+      if way < 2 then FData.MoveBy(19) else FData.MoveBy(5);
+      if way < 2 then AssertEquals('setup: the last row', FGrid.RowCount - 1, FGrid.Row);
+      FGrid.Col := NameCol;
+      mine := ID;
+      if put then FData.Edit;
+      FData.DisableControls;
+      try
+        FData.Next;
+        if put then FData.Edit;
+        flag := FData.FieldByName('Flag').AsString;
+        case way of
+          0: FGrid.PasteFromText('typed');
+          2: FGrid.PasteFromText('typed' + LineEnding + 'typed');
+        else
+          FGrid.ToggleCellChecked(FGrid.Columns.ColumnByFieldName('Flag').Index, FGrid.Row);
+        end;
+        AssertEquals(what + 'the name', FixRowName(mine + 1), FData.FieldByName('Name').AsString);
+        AssertEquals(what + 'the check box', flag, FData.FieldByName('Flag').AsString);
+        AssertEquals(what + 'put in edit by nobody else', put, FData.State = dsEdit);
+      finally
+        FData.EnableControls;
+      end;
+      AssertEquals(what + 'nowhere else', '', Strays(mine));
+    end;
+end;
+
+procedure TDBGridTypedTextTest.TestAPasteAndACheckBoxByCodeThatSaves;
+var
+  way, mine: Integer;
+  what: string;
+begin
+  for way := 0 to 3 do
+  begin
+    Show(NewRows);
+    what := Format('way %d', [way]);
+    case way of
+      0: FData.RecNo := 5;
+      1: FData.Append;
+      2: FData.Insert;
+      3: begin FData.Close; FData := nil; end;
+    end;
+    if way = 3 then
+    begin
+      { opened under the grid, and nothing has happened to it since }
+      FSrc.DataSet.Free;
+      FData := NewTable;
+      FSrc.DataSet := FData;
+    end;
+    if way in [1, 2] then FData.FieldByName('ID').AsInteger := 100;
+    mine := ID;
+    FGrid.Col := NameCol;
+    if way in [0, 3] then FData.Edit;
+    FData.DisableControls;
+    try
+      FGrid.PasteFromText('typed');
+      if way < 3 then
+      begin
+        FData.FieldByName('Flag').AsBoolean := False;
+        FGrid.ToggleCellChecked(FGrid.Columns.ColumnByFieldName('Flag').Index, FGrid.Row);
+      end;
+      FData.Post;
+    finally
+      FData.EnableControls;
+    end;
+    if way < 3 then
+      AssertTrue(what + ': the check box', FData.FieldByName('Flag').AsBoolean);
+    AssertEquals(what, 'typed', NameOfRecord(mine));
+    AssertEquals(what + ': nowhere else', '', Strays(mine));
+  end;
 end;
 
 initialization
