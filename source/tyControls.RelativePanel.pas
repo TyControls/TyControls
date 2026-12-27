@@ -1350,7 +1350,7 @@ begin
     end;
     { A child that sizes itself is not stretched: LCL's autosizing would size it back after every
       layout, and the two would take turns for ever. }
-    nodes[i].KeepSize := ctl.AutoSize;
+    nodes[i].KeepSize := TySizesItself(ctl);
     { What a stretch will really give: siblings are placed against the child's real box. A
       stretch with spacing never leaves the child itself under a pixel. }
     nodes[i].MinWidth := OuterLimit(ctl.Constraints.EffectiveMinWidth, sp.Left + sp.Right, True);

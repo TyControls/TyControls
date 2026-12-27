@@ -714,10 +714,10 @@ begin
     cur := Controls[i];
     if not IsBand(cur) then Continue;
     newRow := (prev <> nil) and (cur.Top >= prev.Top + prev.Height);
-    { #759: one with AutoSize is in the middle of its row, and below a low band on that same row
+    { #759: one that sizes itself is in the middle of its row, and below a low band on that same row
       when the row is high enough. The first of another row is also back at the start, where the
       first band of this one is. }
-    if newRow and cur.AutoSize and not (cur.Align in [alTop, alBottom]) then
+    if newRow and TySizesItself(cur) and not (cur.Align in [alTop, alBottom]) then
       newRow := (cur.Left < first.Left + first.Width) and (first.Left < cur.Left + cur.Width);
     if newRow or (prev = nil) then first := cur;
     if newRow then
@@ -1004,7 +1004,7 @@ end;
 
 function TTyCustomControlBar.IsBand(AControl: TControl): Boolean;
 begin
-  Result := (AControl <> nil) and AControl.Visible;
+  Result := (AControl <> nil) and AControl.Visible and not TyPlacesItself(AControl);
 end;
 
 procedure TTyCustomControlBar.AskFor(AWidth, AHeight: Integer);

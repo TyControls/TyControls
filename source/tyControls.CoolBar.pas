@@ -2376,7 +2376,7 @@ begin
   for i := 0 to ControlCount - 1 do
   begin
     ctl := Controls[i];
-    if (ctl = nil) or (not ctl.Visible) or IsChevron(ctl) then Continue;
+    if not IsBand(ctl) then Continue;
     r := BandRectFor(ctl);
     if r.Right > r.Left then DrawGripper(APainter, r, AStyle);
     bnd := FBandList.FindBand(ctl);
@@ -2444,7 +2444,7 @@ begin
   begin
     ctl := Controls[i];
     // an invisible band is not on any row, and a chevron is no band at all (#478)
-    if (ctl = nil) or (not ctl.Visible) or IsChevron(ctl) then Continue;
+    if not IsBand(ctl) then Continue;
     ACtls[n] := ctl;
     ARects[n] := BandSlot(ctl);
     Inc(n);
@@ -2747,7 +2747,7 @@ begin
   for i := 0 to ControlCount - 1 do
   begin
     ctl := Controls[i];
-    if (ctl = nil) or not ctl.Visible or IsChevron(ctl) then Continue;
+    if not IsBand(ctl) then Continue;
     r := BandRectFor(ctl);
     { BandRectFor already returns the grip strip itself, on whichever axis it lives, so plain
       containment is the right test -- TyCoolGripperHit's "leftmost gw px" rule only describes

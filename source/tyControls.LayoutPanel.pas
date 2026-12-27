@@ -327,6 +327,7 @@ begin
     c := it.Control;
     if (c = nil) or (c.Parent <> Self) then Continue;
     if not c.Visible and not (csDesigning in ComponentState) then Continue;
+    if TyPlacesItself(c) then Continue;
     Result[n].Item := it;
     Result[n].Control := c;
     { A child keeps the size it has, and is not left smaller than it can be: SetBounds does nothing

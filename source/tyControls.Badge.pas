@@ -75,7 +75,7 @@ function TyBadgeCornerPos(const AHost: TRect; AW, AH, AInset: Integer;
   APosition: TTyBadgePosition): TPoint;
 
 type
-  TTyCustomBadge = class(TTyGraphicControl)
+  TTyCustomBadge = class(TTyGraphicControl, ITySelfSizing, ITySelfPlacing)
   private
     FTarget: TControl;
     FTargetHooked: Boolean;   // our bounds-follow handler is in FTarget's handler list
@@ -84,6 +84,7 @@ type
     FDot: Boolean;
     FPosition: TTyBadgePosition;
     FUpdatingBounds: Boolean; // breaks the SetBounds -> Invalidate -> re-measure loop
+    FAttaching: Boolean;      // UpdateAttachment is at it: the target's moves do not start it again
     FReady: Boolean;          // construction finished: measuring/gluing is safe
     procedure SetTarget(AValue: TControl);
     procedure SetValue(AValue: Integer);
@@ -116,15 +117,22 @@ type
     function GetStyleTypeKey: string; override;   // 'TyBadge' (shared with TTyButton's badge)
     { The natural pill size in DEVICE px for APPI. }
     function MeasureBadge(APPI: Integer): TSize;
+    { ITySelfSizing: always, on both axes. }
+    procedure SizesItself(out AWidth, AHeight: Boolean);
+    { ITySelfPlacing: at a corner of Target, and not aligned. }
+    function PlacesItself: Boolean;
     { The rect Position anchors the pill to, in the badge's OWN coordinate space, and
       whether there is one at all (False = standalone: the user places the badge). }
     function AnchorHost(out AHost: TRect): Boolean;
     { Re-measure and re-place within the CURRENT parent. Never reparents — it runs from
-      Invalidate, which can fire at awkward moments. }
+      Invalidate, which can fire at awkward moments. #773: not on an axis on which the parent
+      stretches the badge (Align, Anchors on both sides): the parent would do so again, and LCL
+      raised "ChangeBounds loop detected". }
     procedure ApplyNaturalSize;
     { Establish/refresh the whole attachment: reparent onto the target, then size+place. }
     procedure UpdateAttachment;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
+    { The pill at its natural size, at the start and in the middle of the room the parent gave. }
     procedure Paint; override;
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -384,6 +392,7 @@ begin
   if FTarget <> nil then FTarget.FreeNotification(Self);
   HookTarget;
   UpdateAttachment;
+  AdjustSize;   // a container that lays its children out leaves it out from now on, or takes it in again
 end;
 
 { --- target following --------------------------------------------------------- }
@@ -469,9 +478,31 @@ end;
 procedure TTyCustomBadge.ApplyNaturalSize;
 var
   sz: TSize;
-  pt: TPoint;
-  host: TRect;
   ppi: Integer;
+  host, moved: TRect;
+
+  procedure Place;
+  var
+    pt: TPoint;
+    w, h: Integer;
+  begin
+    w := sz.cx;
+    h := sz.cy;
+    if AnchorHost(host) and (Align = alNone) then
+      pt := TyBadgeCornerPos(host, w, h, MulDiv(InsetLogical, ppi, 96), FPosition)
+    else
+    begin
+      pt := Point(Left, Top);   // standalone: the user owns the position
+      if WidthIsAnchored then w := Width;
+      if HeightIsAnchored then h := Height;
+    end;
+    if (pt.X <> Left) or (pt.Y <> Top) or (w <> Width) or (h <> Height) then
+    begin
+      InvalidatePreferredSize;   // LCL keeps the size AutoSize asked for, and gave it that one again
+      SetBounds(pt.X, pt.Y, w, h);
+    end;
+  end;
+
 begin
   if (not FReady) or FUpdatingBounds then Exit;
   if csDestroying in ComponentState then Exit;
@@ -481,38 +512,58 @@ begin
     ppi := Font.PixelsPerInch;
     if ppi <= 0 then ppi := 96;
     sz := MeasureBadge(ppi);
-    if AnchorHost(host) then
-      pt := TyBadgeCornerPos(host, sz.cx, sz.cy, MulDiv(InsetLogical, ppi, 96), FPosition)
-    else
-      pt := Point(Left, Top);   // standalone: the user owns the position
-    if (pt.X <> Left) or (pt.Y <> Top) or (sz.cx <> Width) or (sz.cy <> Height) then
-      SetBounds(pt.X, pt.Y, sz.cx, sz.cy);
+    Place;
+    { #773: the container has closed the gap the badge left among its children, and moved the target
+      with it. So a second look, and no third: the badge is out of that layout now, and its move does
+      not move the target again. If a handler does that, it has the last word. }
+    if AnchorHost(moved) and not EqualRect(moved, host) then Place;
   finally
     FUpdatingBounds := False;
   end;
+end;
+
+procedure TTyCustomBadge.SizesItself(out AWidth, AHeight: Boolean);
+begin
+  AWidth := True;
+  AHeight := True;
+end;
+
+function TTyCustomBadge.PlacesItself: Boolean;
+var
+  host: TRect;
+begin
+  Result := (Align = alNone) and AnchorHost(host);
 end;
 
 procedure TTyCustomBadge.UpdateAttachment;
 begin
   if (not FReady) or (csDestroying in ComponentState) then Exit;
   if csLoading in ComponentState then Exit;
+  { #773: the container the badge leaves closes the gap at once. The target moves with it and comes
+    back here, and the badge was put into the target twice. }
+  if FAttaching then Exit;
   if (FTarget <> nil) and not (csDestroying in FTarget.ComponentState) then
   begin
-    { A badge has to live in the target's coordinate space or it could not sit on it at
-      all. A WINDOWED target becomes the badge's PARENT: a windowless control paints onto
-      its parent's canvas, which is the only way to appear ON a control that owns a handle
-      (as a mere sibling it would be clipped away behind that handle). A windowless target
-      cannot be a parent, so there the badge joins it as a sibling instead. }
-    if FTarget is TWinControl then
-    begin
-      if Parent <> FTarget then Parent := TWinControl(FTarget);
-    end
-    else if (FTarget.Parent <> nil) and (Parent <> FTarget.Parent) then
-      Parent := FTarget.Parent;
-    // Sibling of a windowless target: graphic controls paint in child order, so the badge
-    // must come last to sit ON the target rather than under it.
-    if (Parent <> nil) and (Parent = FTarget.Parent) then
-      BringToFront;
+    FAttaching := True;
+    try
+      { A badge has to live in the target's coordinate space or it could not sit on it at
+        all. A WINDOWED target becomes the badge's PARENT: a windowless control paints onto
+        its parent's canvas, which is the only way to appear ON a control that owns a handle
+        (as a mere sibling it would be clipped away behind that handle). A windowless target
+        cannot be a parent, so there the badge joins it as a sibling instead. }
+      if FTarget is TWinControl then
+      begin
+        if Parent <> FTarget then Parent := TWinControl(FTarget);
+      end
+      else if (FTarget.Parent <> nil) and (Parent <> FTarget.Parent) then
+        Parent := FTarget.Parent;
+      // Sibling of a windowless target: graphic controls paint in child order, so the badge
+      // must come last to sit ON the target rather than under it.
+      if (Parent <> nil) and (Parent = FTarget.Parent) then
+        BringToFront;
+    finally
+      FAttaching := False;
+    end;
   end;
   ApplyNaturalSize;
 end;
@@ -621,8 +672,19 @@ begin
 end;
 
 procedure TTyCustomBadge.Paint;
+var
+  r: TRect;
+  sz: TSize;
 begin
-  RenderTo(Canvas, ClientRect, Font.PixelsPerInch);
+  r := ClientRect;
+  if WidthIsAnchored or HeightIsAnchored then
+  begin
+    sz := MeasureBadge(Font.PixelsPerInch);
+    if IsRightToLeft then r.Left := r.Right - sz.cx else r.Right := r.Left + sz.cx;
+    if sz.cy < r.Bottom then r.Top := (r.Bottom - sz.cy) div 2;
+    r.Bottom := r.Top + sz.cy;
+  end;
+  RenderTo(Canvas, r, Font.PixelsPerInch);
 end;
 
 end.

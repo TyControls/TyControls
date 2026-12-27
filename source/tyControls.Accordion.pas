@@ -918,7 +918,8 @@ begin
   SetLength(Result, ControlCount);
   n := 0;
   for i := 0 to ControlCount - 1 do
-    if Controls[i].IsControlVisible and (Controls[i] <> FVBar) then   // #480: chrome, not a child
+    if Controls[i].IsControlVisible and (Controls[i] <> FVBar)   // #480: chrome, not a child
+       and not TyPlacesItself(Controls[i]) then
     begin
       Result[n] := Controls[i];
       Inc(n);

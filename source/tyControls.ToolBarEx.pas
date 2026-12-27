@@ -371,7 +371,8 @@ begin
     for i := 0 to ControlCount - 1 do
     begin
       ctl := Controls[i];
-      if IsInternalChild(ctl) then Continue;   // the chevron is placed by us, not laid out
+      // the chevron is placed by us, not laid out, and a badge with a Target by itself
+      if IsInternalChild(ctl) or TyPlacesItself(ctl) then Continue;
       { #176: a child the application hid is not a tool on the bar -- it was counted, took
         its width, and was shown again by the placement below. Only the ones WE hid into the
         overflow come back. }

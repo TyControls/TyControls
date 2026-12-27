@@ -16,7 +16,7 @@ interface
 uses
   Classes, SysUtils, Types, TypInfo, Controls, Graphics, Forms, LCLType, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.Panel,
-  tyControls.ControlBar, tyControls.TyLabel, test.base;   // TAskingControl
+  tyControls.ControlBar, tyControls.Badge, tyControls.TyLabel, test.base;   // TAskingControl
 
 type
   TBarDragProbe = class(TTyControlBar)
@@ -762,6 +762,16 @@ begin
   try
     AssertTrue('setup: the second row', Broken('P2'));
     AssertFalse('it is on the second row', Broken('L1'));
+  finally
+    f.Free;
+  end;
+  { #773: a badge sizes itself with AutoSize off. }
+  RegisterClass(TTyBadge);
+  Load(Band('P1', 'TTyPanel', 13, 1, 100, 26, 'Align = alTop')
+    + Band('B1', 'TTyBadge', 128, 60, 15, 12, 'Value = 8')
+    + Band('P2', 'TTyPanel', 158, 1, 80, 130, 'Align = alTop'));
+  try
+    AssertFalse('a badge is on the row of the band before it', Broken('B1'));
   finally
     f.Free;
   end;

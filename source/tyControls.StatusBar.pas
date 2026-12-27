@@ -704,7 +704,7 @@ begin
     cellH := ACell.Bottom - ACell.Top;
     { At its own size unless the cell is smaller. An AutoSize control keeps its size: it
       would only take it back, and the two would resize it in turn on every layout pass. }
-    if not c.AutoSize then
+    if not TySizesItself(c) then
     begin
       room := ATextBox.Right - ATextBox.Left;
       if room < 0 then room := 0;
