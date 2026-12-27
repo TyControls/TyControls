@@ -1203,6 +1203,7 @@ var
   pick: TTyComboBox;
   list: TTyListBox;
   r: TRect;
+  active: HWND;
 begin
   grid := NewPickListGrid;
   try
@@ -1219,14 +1220,17 @@ begin
     list := pick.PopupList;
     r := list.ItemRect(2);
     AssertTrue('setup: cherry''s row is on the list', r.Bottom > r.Top);
+    active := GetActiveWindow;
     { Through the widgetset, as a real click comes: the list's own window proc. }
     SendMessage(list.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MousePos((r.Left + r.Right) div 2,
       (r.Top + r.Bottom) div 2));
     SendMessage(list.Handle, LM_LBUTTONUP, 0, MousePos((r.Left + r.Right) div 2,
       (r.Top + r.Bottom) div 2));
     AssertTrue('setup: the list is still open while its click is handled', pick.DroppedDown);
-    AssertFalse('the grid does not take the focus under the list''s click',
-      FForm.ActiveControl = grid);
+    { #758: the form notes the grid as the one to have the focus. It was the first control of the
+      form, which was visited when the list closed; this test asked for the note not to be made. }
+    AssertEquals('the grid does not take the activation under the list''s click', active,
+      GetActiveWindow);
     Forms.Application.ProcessMessages;   // the deferred close-up
     Forms.Application.ProcessMessages;
     AssertFalse('the list closed', pick.DroppedDown);
