@@ -542,6 +542,10 @@ end;
 procedure TTyDBCtrlGridLink.ActiveChanged;
 begin
   inherited ActiveChanged;
+  { #776: the window begins at the first record now. A dataset that was open before may be on one
+    that is further down than the panels go. }
+  if TyDBHasData(Self) and (ActiveRecord >= BufferCount) then
+    FirstRecord := ActiveRecord - BufferCount + 1;
   { The replicas' links follow the dataset themselves (their fields are dropped on a close);
     the replicas are built again at the next paint, outside this event: the dataset is
     walking its data sources now, and must not lose one under its loop. }

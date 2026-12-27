@@ -59,6 +59,7 @@ type
     procedure TestOnKeyDownCanTakeEscape;
     procedure TestKeyHandlerGoneWithGrid;
     procedure TestReplicasSurviveSourceAndDataSetChanges;
+    procedure TestAnotherOpenDataset;
     procedure TestEscapeClosesDatePickerDropDownFirst;
     procedure TestOnKeyDownWithoutDataAndNotForAlt;
     procedure TestDesignerAreaIsTheRunTimeCell;
@@ -1174,6 +1175,112 @@ end;
 procedure TDBCtrlGridTest.CountKey(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   Inc(FKeysSeen);
+end;
+
+{ #776: the grid gets another dataset, which is open already and stands on some record. The panels
+  show that one and those next to it. }
+procedure TDBCtrlGridTest.TestAnotherOpenDataset;
+const
+  CRows: array[0..2] of Integer = (3, 1, 2);
+  CCols: array[0..2] of Integer = (1, 3, 2);
+  CDown: array[0..6] of Integer = (0, 2, 3, 6, 9, 25, 39);
+var
+  Shape, Was, Down, Way, I: Integer;
+  What, Want: string;
+  E: TTyDBEdit;
+  Bmp: TBitmap;
+  Other: TDbPacketDataset;
+  Src: TDataSource;
+  Room: TDataLink;
+
+  procedure PaintGrid;
+  begin
+    Bmp.SetSize(FGrid.Width, FGrid.Height);
+    FSeen.Clear;
+    TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
+  end;
+
+begin
+  E := TRecordPaintProbe.Create(FForm);
+  E.Parent := FGrid.Panel;
+  E.SetBounds(8, 8, 120, 26);
+  E.DataField := 'Name';
+  FGrid.SetBounds(0, 0, 640, 480);
+  Bmp := TBitmap.Create;
+  PaintedText := FSeen;
+  try
+    for Shape := 0 to 2 do
+      for Was := 0 to 1 do
+        for Down := 0 to High(CDown) do
+          for Way := 0 to 5 do
+          begin
+            What := Format('shape %d, was %d, on %d, way %d: ', [Shape, Was, CDown[Down], Way]);
+            FGrid.RowCount := CRows[Shape];
+            FGrid.ColCount := CCols[Shape];
+            FFixture.DS.First;
+            FFixture.DS.MoveBy(20 * Was);
+            PaintGrid;
+            Other := TDbPacketDataset.Create(nil);
+            Src := TDataSource.Create(nil);
+            Room := TDataLink.Create;
+            try
+              Other.FieldDefs.Add('ID', ftInteger);
+              Other.FieldDefs.Add('Name', ftString, 20);
+              Other.Total := 40;
+              { made before its dataset is open }
+              if Way = 4 then FFixture.Src.DataSet := Other;
+              Other.Open;
+              { a larger control shows it, too }
+              if Way = 3 then
+              begin
+                Src.DataSet := Other;
+                Room.DataSource := Src;
+                Room.BufferCount := 25;
+              end;
+              if Way <> 5 then Other.MoveBy(CDown[Down]);
+              if Way in [1, 5] then
+              begin
+                FFixture.DS.DisableControls;
+                Other.DisableControls;
+              end;
+              if Way = 2 then
+              begin
+                Src.DataSet := Other;
+                FGrid.DataSource := Src;
+              end
+              else
+                FFixture.Src.DataSet := Other;
+              if Way = 5 then Other.MoveBy(CDown[Down]);
+              if Way in [1, 5] then
+              begin
+                Other.EnableControls;
+                FFixture.DS.EnableControls;
+              end;
+
+              PaintGrid;
+              AssertEquals(What + 'panels', CRows[Shape] * CCols[Shape], FGrid.PanelCount);
+              Want := '';
+              for I := 0 to FGrid.PanelCount - 1 do
+                if I <> FGrid.PanelIndex then
+                  Want := Want + Format('n%d@96 ', [CDown[Down] + 1 + I - FGrid.PanelIndex]);
+              FSeen.Delimiter := ' ';
+              AssertEquals(What + 'the others', Trim(Want), FSeen.DelimitedText);
+              AssertEquals(What + 'its own', Format('n%d', [CDown[Down] + 1]), E.Text);
+              FGrid.PanelIndex := 0;
+              Want := Copy(Want, 1, Pos('@', Want) - 1);
+              if CDown[Down] > 0 then AssertEquals(What + 'the first one', Want, E.Text);
+            finally
+              FGrid.DataSource := FFixture.Src;
+              FFixture.Src.DataSet := FFixture.DS;
+              Room.Free;
+              Src.Free;
+              Other.Free;
+            end;
+          end;
+  finally
+    PaintedText := nil;
+    Bmp.Free;
+  end;
 end;
 
 procedure TDBCtrlGridTest.TestReplicasSurviveSourceAndDataSetChanges;
