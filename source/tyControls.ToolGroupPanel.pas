@@ -101,6 +101,9 @@ constructor TTyToolGroupPanel.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   // csAcceptsControls is set by TTyGroupBox; keep it — this is a real container.
+  { #759: with an AutoSize of its own LCL moved the tools to the top-left, the flow moved a lower
+    one back to the middle of its row, and so on: "ChangeBounds loop detected". }
+  ControlStyle := ControlStyle + [csAutoSizeKeepChildLeft, csAutoSizeKeepChildTop];
   FSpacing := 4;
   FButtonHeight := 26;
   Width := 220;

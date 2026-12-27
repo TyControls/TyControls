@@ -72,9 +72,14 @@ type
     procedure TestAToolBarOnAControlBarIsScaledWithItsTools;
     procedure TestAToolBarOnACoolBarIsScaledWithItsTools;
     procedure TestAToolBarOnAToolBarIsScaledWithItsTools;
+    procedure TestAToolThatIsNotYetAsHighAsItMustBe;
+    procedure TestAToolInTheOverflowGoesByTheSizeItAsksForNow;
+    procedure TestAToolInTheOverflowKeepsWhatIsNotItsToAsk;
+    procedure TestToolGroupPanelWithAnAutoSizeOfItsOwn;
     procedure TestToolGroupPanelScalesAnAnchoredToolOnce;
     procedure TestHeightsAreScaledWhereTheBarGoesByThem;
     procedure TestAChildThatLeavesWhileItsBarIsScaled;
+    procedure TestOneWiderThanItsColumn;
     procedure TestRealControlsOnAToolBar;
     procedure TestRealControlsOnAToolBarEx;
     procedure TestRealControlsInAToolGroup;
@@ -655,6 +660,116 @@ begin
   CheckIsScaledOn(TTyToolBar);
 end;
 
+{ LCL gives a control its Constraints.MinHeight with its next bounds. The first layout took the
+  height from before that for the row, and cut a higher tool to it for good. }
+procedure TAutoSizeChildTest.TestAToolThatIsNotYetAsHighAsItMustBe;
+const
+  Bars: array[0..1] of TWinControlClass = (TTyControlBar, TTyCoolBar);
+var
+  other: TTyPanel;
+  b: TTyButton;
+  i: Integer;
+begin
+  Host(TTyToolBar);
+  TTyToolBar(FHost).ButtonHeight := 30;
+  other := TTyPanel.Create(FForm);
+  other.SetBounds(100, 0, 50, 45);
+  other.Parent := FHost;
+  FChild.Constraints.MinHeight := 50;
+  AssertTrue('setup: not yet', FChild.Height < 50);
+  FForm.Show;
+  Check('shown', 60, 50);
+  AssertEquals('the other one keeps its height', 45, other.Height);
+  for i := 0 to High(Bars) do
+  begin
+    FreeAndNil(FForm);
+    SetUp;
+    Host(Bars[i]);
+    b := Beside;
+    FChild.Constraints.MinHeight := 50;
+    FForm.Show;
+    Application.ProcessMessages;
+    Check('shown', 60, 50);
+    AssertEquals(FHost.ClassName + ': the row is as other as it', 50, b.Height);
+    AssertTrue(FHost.ClassName + ': the bar holds it', FHost.ClientHeight >= FChild.Top + 50);
+  end;
+end;
+
+{ LCL sizes no hidden control: the tool had the size it was last on the bar with, and the row was
+  as high as that, and it was taken not to fit. }
+procedure TAutoSizeChildTest.TestAToolInTheOverflowGoesByTheSizeItAsksForNow;
+var
+  b: TTyButton;
+begin
+  Host(TTyToolBarEx);
+  TTyToolBarEx(FHost).ButtonHeight := 30;
+  b := Beside;
+  FHost.RemoveControl(FChild);
+  FHost.InsertControl(FChild);
+  FForm.Show;
+  FChild.Ask(200, 50);
+  AssertEquals('setup: the row is as high as it', 50, b.Height);
+  FForm.Width := 200;
+  Application.ProcessMessages;
+  AssertFalse('setup: it is in the overflow', FChild.Visible);
+  AssertEquals('it counts for the row there too', 50, b.Height);
+  FChild.Ask(200, 8);
+  FHost.Realign;
+  Application.ProcessMessages;
+  AssertFalse('setup: it is still in the overflow', FChild.Visible);
+  AssertEquals('lower, it leaves the row its height', 30, b.Height);
+  FChild.Ask(20, 8);
+  FHost.Realign;
+  Application.ProcessMessages;
+  AssertEquals('the row goes by the height it asks for now', 30, b.Height);
+  AssertTrue('and the fit by the width', FChild.Visible);
+  Check('back on the bar', 20, 8);
+end;
+
+{ The width of a tool that is anchored left and right is not for it to ask for, nor the height of one
+  that is anchored at the top and the bottom. }
+procedure TAutoSizeChildTest.TestAToolInTheOverflowKeepsWhatIsNotItsToAsk;
+var
+  b: TAskingControl;
+begin
+  Host(TTyToolBarEx);
+  TTyToolBarEx(FHost).ButtonHeight := 30;
+  Beside;
+  FHost.RemoveControl(FChild);
+  FHost.InsertControl(FChild);
+  FChild.Anchors := [akLeft, akTop, akRight];
+  FChild.Width := 200;
+  b := TAskingControl.Create(FForm);
+  b.Anchors := [akLeft, akTop, akBottom];
+  b.Parent := FHost;
+  FForm.Show;
+  Application.ProcessMessages;
+  AssertTrue('setup: all on the bar', FChild.Visible and b.Visible);
+  FForm.Width := 200;
+  FHost.Realign;
+  Application.ProcessMessages;
+  AssertFalse('setup: in the overflow', FChild.Visible or b.Visible);
+  AssertEquals('the width it was given', 200, FChild.Width);
+  AssertEquals('the height of the row', 30, b.Height);
+end;
+
+procedure TAutoSizeChildTest.TestToolGroupPanelWithAnAutoSizeOfItsOwn;
+var
+  b: TTyButton;
+begin
+  Host(TTyToolGroupPanel, alNone);
+  FHost.AutoSize := True;
+  FForm.Show;
+  Application.ProcessMessages;
+  Check('alone in it', 60, 17);
+  AssertTrue('the panel holds it', FHost.ClientHeight >= FChild.Top + 17);
+  AssertTrue('and no more than its row and the frame', FHost.Height < 60);
+  b := Beside;
+  Application.ProcessMessages;
+  AssertEquals('one beside or below it has the row''s height', 26, b.Height, 6);
+  AssertTrue('the panel holds both', FHost.ClientHeight >= b.Top + b.Height);
+end;
+
 { This panel leaves anchors to LCL: a tool that is anchored left and right gets its width from there,
   and every tool the height of the row. It is not scaled besides, as on a tool bar. }
 procedure TAutoSizeChildTest.TestToolGroupPanelScalesAnAnchoredToolOnce;
@@ -778,6 +893,38 @@ begin
   AssertTrue('setup: it has left', goes.Parent = other);
   AssertEquals('it is as wide as it left', FWidthAsItLeft, goes.Width);
   AssertEquals('the other one is scaled', 90, last.Width);
+end;
+
+{ A button without AutoSize that cannot be as narrow as the column of the cool bar. Right to left it
+  went out at the right, where its start is, and was cut off there. }
+procedure TAutoSizeChildTest.TestOneWiderThanItsColumn;
+var
+  wide, other: TTyButton;
+  rtl: Boolean;
+  what: string;
+begin
+  for rtl := False to True do
+  begin
+    FreeAndNil(FForm);
+    SetUp;
+    if rtl then FForm.BiDiMode := bdRightToLeft;
+    FHost := TTyCoolBar.Create(FForm);
+    TTyCoolBar(FHost).Vertical := True;
+    TTyCoolBar(FHost).BandHeight := 80;
+    FHost.Parent := FForm;
+    FHost.Align := alNone;
+    FHost.SetBounds(0, 0, 100, 300);
+    other := Beside;
+    wide := Beside;
+    wide.Caption := 'A caption that is wider than the column of the bar';
+    FForm.Show;
+    Application.ProcessMessages;
+    what := BoolToStr(rtl, 'right to left', 'left to right');
+    AssertTrue(Format('setup: %s, %d', [what, wide.Width]), wide.Width > 100);
+    AssertTrue('setup: the other fits, ' + what, other.Width <= 100);
+    if rtl then AssertEquals(what, other.Left + other.Width, wide.Left + wide.Width)
+    else AssertEquals(what, other.Left, wide.Left);
+  end;
 end;
 
 { The library's and LCL's own controls, through what makes them ask for another size. }

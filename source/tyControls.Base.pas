@@ -880,11 +880,12 @@ function TyShownInForm(AControl: TControl): Boolean;
   control takes the container's size, as it does on any parent. }
 procedure TyKeepsSize(AControl: TControl; out AWidth, AHeight: Boolean);
 { #759. The bounds AControl gets in ASlot, the room a container has for it: all of it, save the size
-  it keeps (TyKeepsSize). With a width of its own it is at the start, the right with ARightToLeft;
+  it keeps (TyKeepsSize). With a width of its own it is at the start, the right with ARightToLeft,
+  as is one that cannot be as narrow as the room;
   with a height of its own in the middle, or at the top where the room is too low. }
 function TyBoundsInSlot(AControl: TControl; const ASlot: TRect; ARightToLeft: Boolean): TRect;
-{ #759. The least height a row has for AControl: the one it keeps (TyKeepsSize, TyGrowsToItsRows),
-  for any other its Constraints.MinHeight, below which SetBounds does not go. }
+{ #759. The least height a row has for AControl: its Constraints.MinHeight, below which SetBounds
+  does not go, or the height it keeps (TyKeepsSize, TyGrowsToItsRows) when that is more. }
 function TyLeastRowHeight(AControl: TControl): Integer;
 { #759. AControl sets its own Height to its rows (TTyCustomControl.GrowsToItsRows): a tool bar. }
 function TyGrowsToItsRows(AControl: TControl): Boolean;
@@ -3884,7 +3885,9 @@ begin
   TyKeepsSize(AControl, ownWidth, ownHeight);
   if ownWidth then
     if ARightToLeft then Result.Left := Result.Right - AControl.Width
-    else Result.Right := Result.Left + AControl.Width;
+    else Result.Right := Result.Left + AControl.Width
+  else if ARightToLeft and (Result.Right - Result.Left < AControl.Constraints.EffectiveMinWidth) then
+    Result.Left := Result.Right - AControl.Constraints.EffectiveMinWidth;
   if ownHeight then
   begin
     if ASlot.Bottom - ASlot.Top > AControl.Height then
@@ -3897,9 +3900,10 @@ function TyLeastRowHeight(AControl: TControl): Integer;
 var
   ownWidth, ownHeight: Boolean;
 begin
+  Result := AControl.Constraints.MinHeight;
+  if AControl.Height <= Result then Exit;
   TyKeepsSize(AControl, ownWidth, ownHeight);
-  if ownHeight or TyGrowsToItsRows(AControl) then Result := AControl.Height
-  else Result := AControl.Constraints.MinHeight;
+  if ownHeight or TyGrowsToItsRows(AControl) then Result := AControl.Height;
 end;
 
 function TyGrowsToItsRows(AControl: TControl): Boolean;
