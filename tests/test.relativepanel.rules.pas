@@ -46,6 +46,10 @@ type
     function MakePanel: TTyRelativePanel;
     function Child(AP: TWinControl; AL, AT, AW, AH: Integer): TPanel;
     function AutoPanel(out AChild: TPanel): TTyRelativePanel;
+    { #760 }
+    function ShownPanel(const AWidths: array of Integer): TTyRelativePanel;
+    function Places(APanel: TTyRelativePanel): string;
+    procedure Step(APanel: TTyRelativePanel; const AWhat, AExpected: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -71,6 +75,21 @@ type
     procedure TestAutoSizeOnTopKeepsTheChildAtTheRight;
     procedure TestAutoSizeWithAChildAtTheBottom;
     procedure TestAutoSizeWithACentredChild;
+    procedure TestAutoSizeWithTheFirstChildHidden;
+    procedure TestAutoSizeWithAHiddenChildNoRuleHolds;
+    procedure TestAutoSizeWithTheLastChildHidden;
+    procedure TestAutoSizeWithAHiddenChildInAColumn;
+    procedure TestAutoSizeWithAHiddenChildAndOnesAtBothEdges;
+    procedure TestAutoSizeWithARowLeftOfTheMiddle;
+    procedure TestAutoSizeWithAChildOutPastAnEdge;
+    procedure TestAutoSizeKeepsTheGapOfAHiddenChild;
+    procedure TestAutoSizeWithAChildWithoutRulesIsAsBefore;
+    procedure TestAutoSizeWithACentredRowAndOneAtTheRightIsAsBefore;
+    procedure TestAutoSizeWithAChildWithoutRulesOutPastTheEdge;
+    procedure TestAutoSizeWithAHiddenChildAtTheRightBelowAWideOne;
+    procedure TestAutoSizeOnTheLeftKeepsTheChildAtTheBottom;
+    procedure TestAutoSizeWithinItsConstraints;
+    procedure TestTurningAutoSizeOffLaysOut;
     procedure TestAChildWithoutRulesIsLeftAlone;
     procedure TestAChildTakenOffKeepsItsItem;
     procedure TestControlIndex;
@@ -901,6 +920,282 @@ begin
   Application.ProcessMessages;
   AssertEquals('the panel takes the child''s width', 60, p.Width);
   AssertEquals('centred: at the left', 0, c.Left);
+end;
+
+{ #760. Rules that hold the shown children away from the content's top-left, as those of a hidden
+  child do: AutoSize moved them there, the rules moved them back, and LCL raised "ChangeBounds loop
+  detected". A panel of 300 x 200 with spacing 10, on a form that shows. }
+function TTyRelativeRulesPanelTest.ShownPanel(const AWidths: array of Integer): TTyRelativePanel;
+var
+  i: Integer;
+begin
+  FForm.SetBounds(20000, 100, 500, 400);
+  FForm.Show;
+  Result := MakePanel;
+  for i := 0 to High(AWidths) do Child(Result, 0, 0, AWidths[i], 20);
+end;
+
+function TTyRelativeRulesPanelTest.Places(APanel: TTyRelativePanel): string;
+var
+  i: Integer;
+begin
+  Application.ProcessMessages;
+  Result := Format('%dx%d', [APanel.Width, APanel.Height]);
+  for i := 0 to APanel.ControlCount - 1 do
+    if APanel.Controls[i].Visible then
+      Result := Result + Format(' %d,%d', [APanel.Controls[i].Left, APanel.Controls[i].Top])
+    else
+      Result := Result + ' -';
+end;
+
+procedure TTyRelativeRulesPanelTest.Step(APanel: TTyRelativePanel; const AWhat, AExpected: string);
+begin
+  AssertEquals(AWhat, AExpected, Places(APanel));
+  APanel.PerformLayout;
+  APanel.AdjustSize;
+  AssertEquals(AWhat + ', laid out once more', AExpected, Places(APanel));
+end;
+
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithTheFirstChildHidden;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft, traAlignParentTop]);
+  p.SetRules(p.Controls[1], [trRightOf], p.Controls[0]);
+  p.Controls[0].Visible := False;
+  Step(p, 'setup: the second is beside it', '300x200 - 60,0');
+  p.AutoSize := True;
+  Step(p, 'the size of the shown child', '70x20 - 0,0');
+  p.Controls[1].Width := 90;
+  Step(p, 'that child grown', '90x20 - 0,0');
+  p.Controls[0].Visible := True;
+  Step(p, 'both shown', '150x20 0,0 60,0');
+  p.Controls[0].Visible := False;
+  Step(p, 'hidden again', '90x20 - 0,0');
+  FForm.Hide;
+  FForm.Show;
+  Step(p, 'the form hidden and shown', '90x20 - 0,0');
+end;
+
+{ Placed by a rule against a child that has none itself: that one goes along. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithAHiddenChildNoRuleHolds;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70]);
+  p.SetRules(p.Controls[1], [trRightOf, traAlignTopOf], p.Controls[0]);
+  p.Controls[0].Visible := False;
+  p.AutoSize := True;
+  Step(p, 'the size of the shown child', '70x20 - 0,0');
+  p.Controls[0].Visible := True;
+  Step(p, 'both shown, where they were to each other', '130x20 0,0 60,0');
+end;
+
+{ The mirror image: a row that starts at the right edge. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithTheLastChildHidden;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70]);
+  p.SetRules(p.Controls[0], [traAlignParentRight]);
+  p.SetRules(p.Controls[1], [trLeftOf], p.Controls[0]);
+  p.Controls[0].Visible := False;
+  p.AutoSize := True;
+  Step(p, 'the size of the shown child', '70x20 - 0,0');
+  p.Controls[0].Visible := True;
+  Step(p, 'both shown', '130x20 80,0 0,0');
+end;
+
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithAHiddenChildInAColumn;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70, 90]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft, traAlignParentTop]);
+  p.SetRules(p.Controls[1], [trBelow, traAlignLeftOf], p.Controls[0]);
+  p.SetRules(p.Controls[2], [trBelow, traAlignLeftOf], p.Controls[1]);
+  p.Controls[0].Visible := False;
+  p.AutoSize := True;
+  Step(p, 'the two that are shown', '90x50 - 0,0 0,30');
+end;
+
+{ The hidden child has the left edge, the last one is at the right: the panel gets narrower by the
+  room of the hidden one, and keeps the width it is given. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithAHiddenChildAndOnesAtBothEdges;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70, 40]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft]);
+  p.SetRules(p.Controls[1], [trRightOf], p.Controls[0]);
+  p.SetRules(p.Controls[2], [traAlignParentRight]);
+  p.Controls[0].Visible := False;
+  p.AutoSize := True;
+  Step(p, 'one at each edge', '240x20 - 0,0 200,0');
+  p.Width := 180;
+  Step(p, 'made narrower', '180x20 - 0,0 140,0');
+  { There is no room for both; the two sizes it could have used to take turns. }
+  p.Width := 60;
+  Application.ProcessMessages;
+  AssertTrue('made too narrow: it holds the shown children, ' + Places(p),
+    (p.Controls[1].Left >= 0) and (p.Controls[1].Left + 70 <= p.Width)
+    and (p.Controls[2].Left >= 0) and (p.Controls[2].Left + 40 <= p.Width));
+end;
+
+{ Nothing hidden: beside a centred child there is more on the one side than on the other. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithARowLeftOfTheMiddle;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70]);
+  p.SetRules(p.Controls[0], [traCenterHorizontal]);
+  p.SetRules(p.Controls[1], [trLeftOf], p.Controls[0]);
+  p.AutoSize := True;
+  Step(p, 'both', '130x20 80,0 0,0');
+end;
+
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithAChildOutPastAnEdge;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft]);
+  p.SetRules(p.Controls[1], [traAlignRightOf], p.Controls[0]);
+  p.AutoSize := True;
+  Step(p, 'to the left', '70x20 20,0 0,0');
+  p.SetRules(p.Controls[0], [traAlignParentRight]);
+  p.SetRules(p.Controls[1], [traAlignLeftOf], p.Controls[0]);
+  Step(p, 'to the right', '70x20 0,0 0,0');
+  { With one at the left the panel grew by the 20 px at every pass. }
+  Child(p, 0, 0, 30, 20);
+  p.SetRules(p.Controls[2], [traAlignParentLeft]);
+  p.Width := 200;
+  Step(p, 'to the right, and one at the left', '200x20 130,0 130,0 0,0');
+end;
+
+{ As it was: a hidden child between shown ones keeps its place, and one after them has none. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeKeepsTheGapOfAHiddenChild;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70, 90]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft]);
+  p.SetRules(p.Controls[1], [trRightOf], p.Controls[0]);
+  p.SetRules(p.Controls[2], [trRightOf], p.Controls[1]);
+  p.Controls[1].Visible := False;
+  p.AutoSize := True;
+  Step(p, 'the one in the middle', '230x20 0,0 - 140,0');
+  p.Controls[1].Visible := True;
+  p.Controls[2].Visible := False;
+  Step(p, 'the last one', '130x20 0,0 60,0 -');
+end;
+
+{ As it was: a shown child without rules is what goes to the start, and the ruled ones stand
+  where the rules put them in the panel. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithAChildWithoutRulesIsAsBefore;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70, 40]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft, traAlignParentTop]);
+  p.SetRules(p.Controls[1], [trRightOf, traAlignTopOf], p.Controls[0]);
+  p.Controls[2].SetBounds(20, 60, 40, 20);
+  p.Controls[0].Visible := False;
+  p.AutoSize := True;
+  Step(p, 'it is at the start', '130x80 - 60,0 0,60');
+  { It is not the first of them from the left: that does not matter. }
+  p.AutoSize := False;
+  p.SetBounds(0, 0, 300, 200);
+  p.Controls[2].SetBounds(200, 60, 40, 20);
+  p.AutoSize := True;
+  Step(p, 'from further right', '130x80 - 60,0 0,60');
+end;
+
+{ One sticks out to the left, and so does a child without rules, by less. All go to the right
+  together, and the distance between them stays. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithAChildWithoutRulesOutPastTheEdge;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70, 40]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft, traAlignParentTop]);
+  p.SetRules(p.Controls[1], [traAlignRightOf, trBelow], p.Controls[0]);
+  p.Controls[2].SetBounds(-5, 60, 40, 20);
+  p.AutoSize := True;
+  Step(p, 'the row and the one without rules', '70x80 20,0 0,30 15,60');
+end;
+
+{ As it was: a hidden child at the right edge keeps its room there, and the panel gets narrower
+  until the widest one that is shown just fits. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithAHiddenChildAtTheRightBelowAWideOne;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([200, 70, 40]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft, traAlignParentTop]);
+  p.SetRules(p.Controls[2], [traAlignParentRight, traAlignParentTop]);
+  p.SetRules(p.Controls[1], [trBelow], p.Controls[0]);
+  p.ControlCollection.ItemOf(p.Controls[1]).LeftOf := p.Controls[2];
+  p.Controls[2].Visible := False;
+  p.AutoSize := True;
+  Step(p, 'the wide one and the one below it', '200x50 0,0 80,30 -');
+end;
+
+{ As it was, to the pixel: the panel gets narrower until the row at the left of the middle has
+  just the room it takes. What is centred goes along with the edge by half, and must not be taken
+  for what is placed by it. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithACentredRowAndOneAtTheRightIsAsBefore;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70, 100]);
+  p.SetRules(p.Controls[0], [traCenterHorizontal]);
+  p.SetRules(p.Controls[1], [trLeftOf], p.Controls[0]);
+  p.SetRules(p.Controls[2], [traAlignParentRight]);
+  p.AutoSize := True;
+  Step(p, 'the row and the one at the right', '211x20 80,0 0,0 111,0');
+end;
+
+procedure TTyRelativeRulesPanelTest.TestAutoSizeOnTheLeftKeepsTheChildAtTheBottom;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50]);
+  p.Align := alLeft;
+  p.SetRules(p.Controls[0], [traAlignParentBottom]);
+  p.AutoSize := True;
+  Application.ProcessMessages;
+  AssertEquals('the parent stretches the panel height', FForm.ClientHeight, p.Height);
+  AssertEquals('the panel takes the child''s width', 50, p.Width);
+  AssertEquals('the child stays at the bottom edge', p.Height, p.Controls[0].Top + 20);
+end;
+
+{ As it was: a panel its Constraints keep larger than its children lays them out in all of it. }
+procedure TTyRelativeRulesPanelTest.TestAutoSizeWithinItsConstraints;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50]);
+  p.SetRules(p.Controls[0], [traCenterInParent]);
+  p.Constraints.MinWidth := 250;
+  p.Constraints.MinHeight := 100;
+  p.AutoSize := True;
+  Step(p, 'in the middle', '250x100 100,40');
+end;
+
+procedure TTyRelativeRulesPanelTest.TestTurningAutoSizeOffLaysOut;
+var
+  p: TTyRelativePanel;
+begin
+  p := ShownPanel([50, 70]);
+  p.SetRules(p.Controls[0], [traAlignParentLeft]);
+  p.SetRules(p.Controls[1], [trRightOf], p.Controls[0]);
+  p.Controls[0].Visible := False;
+  p.AutoSize := True;
+  Step(p, 'setup', '70x20 - 0,0');
+  p.AutoSize := False;
+  Step(p, 'the rules count from the panel''s edge again', '70x20 - 60,0');
 end;
 
 procedure TTyRelativeRulesPanelTest.TestAChildWithoutRulesIsLeftAlone;

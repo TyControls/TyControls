@@ -245,8 +245,17 @@ type
     { The item of AControl, made when it has none and ACreate. }
     function ItemFor(AControl: TControl; ACreate: Boolean): TTyRelativePanelControlItem;
     { Lays the children out by the sizes they have. True when one came out in another size than it
-      was laid out in. }
-    function PlaceChildren: Boolean;
+      was laid out in.
+
+      #760. On an axis whose size AutoSize gives, the shown children as a whole start where the
+      content starts, whatever the rules make of it: they may be placed beside a hidden one that
+      has the edge, or stick out past it. DoAutoSize moves the children like that to take their
+      size; the rules used to move them back every time, and LCL raised "ChangeBounds loop
+      detected".
+
+      With ATry nothing is moved: it is a content rect to lay out in, and becomes the one that just
+      holds the shown children then (on such an axis; the other stays). }
+    function PlaceChildren(ATry: PRect = nil): Boolean;
   protected
     procedure Resize; override;
     procedure Loaded; override;
@@ -259,6 +268,7 @@ type
     { AutoSize, as VCL's TRelativePanel: the children move together to the content's top-left
       and the panel takes the size of their extent, then the rules are laid out once. }
     procedure DoAutoSize; override;
+    procedure SetAutoSize(AValue: Boolean); override;
     procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
       WithThemeSpace: Boolean); override;
   public
@@ -1171,7 +1181,7 @@ begin
   if PlaceChildren then PlaceChildren;
 end;
 
-function TTyCustomRelativePanel.PlaceChildren: Boolean;
+function TTyCustomRelativePanel.PlaceChildren(ATry: PRect): Boolean;
 var
   nodes: TTyRelativeNodes;
   boxes: TTyRelativeBoxes;
@@ -1183,6 +1193,107 @@ var
   b, sp: TRect;
   spaces: array of TRect;   // each child's BorderSpacing per side: Left, Top, Right, Bottom
   bs: TControlBorderSpacing;
+  content, held: TRect;
+  gap: Integer;
+
+  function Shown(AIndex: Integer): Boolean;
+  begin
+    Result := items[AIndex].Control.Visible or (csDesigning in ComponentState);
+  end;
+
+  { #760: on one axis (0 across, 1 down: TRect.Vector[AAxis] and [AAxis + 2] are its two sides)
+    moves the shown children, as the rules have placed them in boxes, to the start of the content.
+    It is the panel rect that moves, and the rules place them in that: so they go on holding
+    among the children. }
+  procedure FitAxis(AAxis: Integer);
+  var
+    panel, cr: TRect;
+    tried: TTyRelativeBoxes;
+    first, last, lo, hi, size, past: Integer;
+
+    { Where the shown children start and end. }
+    procedure Measure;
+    var
+      n: Integer;
+    begin
+      lo := MaxInt;
+      hi := -MaxInt;
+      for n := 0 to High(tried) do
+        if Shown(n) then
+        begin
+          lo := Min(lo, tried[n].Vector[AAxis]);
+          hi := Max(hi, tried[n].Vector[AAxis + 2]);
+        end;
+    end;
+
+    { The rules with the panel rect moved on by ABy, and its far edge by AFar more. False when a
+      shown child does not go along: no rule holds it. }
+    function Move(ABy, AFar: Integer): Boolean;
+    var
+      n: Integer;
+      was: TTyRelativeBoxes;
+    begin
+      Inc(panel.Vector[AAxis], ABy);
+      Inc(panel.Vector[AAxis + 2], ABy + AFar);
+      was := tried;
+      tried := TyRelativeLayout(nodes, panel, gap);
+      Result := True;
+      for n := 0 to High(tried) do
+        if Shown(n) and (tried[n].Vector[AAxis] = was[n].Vector[AAxis]) then Result := False;
+      Measure;
+    end;
+
+    procedure Take;
+    var
+      n: Integer;
+    begin
+      for n := 0 to High(tried) do
+      begin
+        boxes[n].Vector[AAxis] := tried[n].Vector[AAxis];
+        boxes[n].Vector[AAxis + 2] := tried[n].Vector[AAxis + 2];
+      end;
+      held.Vector[AAxis + 2] := hi;
+    end;
+
+  begin
+    first := content.Vector[AAxis];
+    last := content.Vector[AAxis + 2];
+    panel := content;
+    tried := boxes;
+    Measure;
+    if lo = MaxInt then Exit;
+    { As DoAutoSize: not where Constraints keep the panel at another size than theirs. }
+    cr := ContentRect;
+    if AAxis = 0 then
+    begin
+      size := hi - lo + Width - (cr.Right - cr.Left);
+      if Constraints.MinMaxWidth(size) <> size then Exit;
+    end
+    else
+    begin
+      size := hi - lo + Height - (cr.Bottom - cr.Top);
+      if Constraints.MinMaxHeight(size) <> size then Exit;
+    end;
+    if lo <> first then
+    begin
+      { To the left or up only if all go. A child no rule holds is brought to the start by
+        DoAutoSize, and the others are where the rules put them then. }
+      size := lo;
+      if not Move(first - lo, 0) and (size > first) then Exit;
+      if lo <> first then Exit;
+    end;
+    Take;
+    if (hi = last) or ((hi < last) and EqualRect(panel, content)) then Exit;
+    { Some that the rules place by the far edge stick out past it, and would by as much in a panel
+      as large as they are; or have gone too far from it, by the way the panel rect has moved.
+      With the far edge moved by the difference they fill the content. A step further first: what
+      is centred in the panel would follow by half of it. }
+    past := Sign(last - hi);
+    Move(0, last - hi + past);
+    if (lo <> first) or (hi <> last + past) then Exit;
+    Move(0, -past);
+    if (lo = first) and (hi = last) then Take;
+  end;
 
   { A size constraint of the child as one of its outer box. 0 is none; with spacing, a minimum
     of at least a pixel, so a stretch that the spacing eats leaves the child visible. }
@@ -1195,7 +1306,7 @@ var
 
 begin
   Result := False;
-  if FInLayout or FInAutoSize or (FControlCollection = nil) then Exit;
+  if FInLayout or (FInAutoSize and (ATry = nil)) or (FControlCollection = nil) then Exit;
   if [csLoading, csDestroying] * ComponentState <> [] then Exit;
   if FControlCollection.UpdateCount > 0 then Exit;
 
@@ -1264,7 +1375,17 @@ begin
   { Spacing is logical px (it follows the theme's --spacing until pinned); the children's
     sizes and the content rect it is solved with are device px. ContentRect scales its
     padding the same way. }
-  boxes := TyRelativeLayout(nodes, ContentRect, MulDiv(GetSpacing, Font.PixelsPerInch, 96));
+  gap := MulDiv(GetSpacing, Font.PixelsPerInch, 96);
+  if ATry <> nil then content := ATry^ else content := ContentRect;
+  boxes := TyRelativeLayout(nodes, content, gap);
+  held := content;
+  if AutoSize and not WidthIsAnchored then FitAxis(0);
+  if AutoSize and not HeightIsAnchored then FitAxis(1);
+  if ATry <> nil then
+  begin
+    ATry^ := held;
+    Exit;
+  end;
 
   FInLayout := True;
   DisableAlign;
@@ -1330,10 +1451,11 @@ begin
         (Constraints.MinMaxHeight(Height + ext.Height - cr.Height) = Height + ext.Height - cr.Height) then
         dy := ext.Top - cr.Top;
       if (dx <> 0) or (dy <> 0) then
+        { The hidden ones too (#760): the rules may place others against one, and shown again it
+          is where it was among them. }
         for i := 0 to ControlCount - 1 do
         begin
           c := Controls[i];
-          if not c.Visible and not (csDesigning in ComponentState) then Continue;
           c.SetBounds(c.Left - dx, c.Top - dy, c.Width, c.Height);
         end;
     end;
@@ -1344,10 +1466,17 @@ begin
   PerformLayout;
 end;
 
+procedure TTyCustomRelativePanel.SetAutoSize(AValue: Boolean);
+begin
+  if AutoSize = AValue then Exit;
+  inherited SetAutoSize(AValue);
+  if not AValue then PerformLayout;   // #760: the rules count from the panel's own edges again
+end;
+
 procedure TTyCustomRelativePanel.CalculatePreferredSize(var PreferredWidth,
   PreferredHeight: Integer; WithThemeSpace: Boolean);
 var
-  ext, cr: TRect;
+  ext, cr, room: TRect;
   i: Integer;
   c: TControl;
   any: Boolean;
@@ -1370,6 +1499,15 @@ begin
   cr := ContentRect;
   PreferredWidth := (ext.Right - ext.Left) + (Width - (cr.Right - cr.Left));
   PreferredHeight := (ext.Bottom - ext.Top) + (Height - (cr.Bottom - cr.Top));
+  { #760: smaller only where the rules make do with that. Children held at both edges may need
+    more room again in a panel of the size they take now, and it would have the two in turn. }
+  if AutoSize and ((PreferredWidth < Width) or (PreferredHeight < Height)) then
+  begin
+    room := Bounds(cr.Left, cr.Top, ext.Right - ext.Left, ext.Bottom - ext.Top);
+    PlaceChildren(@room);
+    if (PreferredWidth < Width) and (room.Width > ext.Width) then PreferredWidth := Width;
+    if (PreferredHeight < Height) and (room.Height > ext.Height) then PreferredHeight := Height;
+  end;
 end;
 
 procedure TTyCustomRelativePanel.AdjustSize;
