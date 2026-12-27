@@ -3,7 +3,12 @@ unit test.popupsurface;
 interface
 uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType, LCLIntf, fpcunit, testregistry,
-  tyControls.PopupSurface,
+  {$IFDEF LCLWin32}
+  Menus, LMessages,
+  tyControls.ComboBox, tyControls.CalcEdit, tyControls.Menu, tyControls.Popover, tyControls.PlatformWS,
+  test.popover,        // #766: forms off any screen, and who has the activation
+  {$ENDIF}
+  tyControls.Popup, tyControls.PopupSurface,
   test.monitorscale,   // #667
   test.adoptwatch,     // #380: the watched content and the form that counts its layout passes
   test.danglingrefs;   // #381: BeginPoison / EndPoison
@@ -14,6 +19,8 @@ type
     procedure PlacesBelowWhenItFits;
     procedure FlipsAboveWhenOffBottom;
     procedure ClampsXIntoScreen;
+    { Asked of no form, as of a control that is on none: #766. }
+    procedure NobodyOpenedNoForm;
   end;
 
   { #380 on the popup surface, the window the minimised ribbon flies its page out in: the
@@ -49,6 +56,64 @@ type
     procedure TestAnApplicationThatIsNotScaled;
     procedure TestControlsOfItsOwnAreScaledToTheMonitor;
   end;
+
+  {$IFDEF LCLWin32}
+  { #766: what is opened from inside takes the activation: a list, a menu, a popover, a dialog.
+    Real windows, as TPopoverOpened745Test has them: off any screen, and the test gives the
+    activation where it goes. Whom the system gives it to when a window closes is never asked. }
+  TPopupSurfaceOpened766Test = class(TPopoverWindow720Case)
+  private
+    FSurface: TTyPopupSurface;   // a TOwnSurface766 that has borrowed FPanel
+    FCombo: TTyComboBox;
+    FClosed: Integer;            // OnPopupClose calls
+    FMenu: TTyPopupMenu;
+    FPicks: Integer;
+    FListProc: TWndMethod;
+    FGiveTo: HWND;
+    procedure SurfaceClosed(Sender: TObject);
+    procedure Pick(Sender: TObject);
+    procedure ListMessage(var AMessage: TLMessage);
+    procedure ShowSurface;
+    procedure OpenList;
+    procedure OpenMenu;
+    procedure PressRow(ARow: Integer);
+    function Opened: TCustomForm;
+    { Up, with its content; what was opened from it has the activation, or it has it again. }
+    procedure CheckUp(const AMsg: string);
+    procedure CheckUnder(const AMsg: string);
+    procedure CheckBack(const AMsg: string);
+    { Closed, once, its content at home, and no list left behind. }
+    procedure CheckClosed(const AMsg: string);
+    { It listens to nothing any more: whatever happens now does not close it another time. }
+    procedure CheckDeaf(const AMsg: string);
+    procedure ShowDialogNow(Sender: TObject);
+    procedure UseTheDialog;
+    procedure HideTheForm(Sender: TObject);
+    procedure OnTheDialog;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheListOfAComboBox;
+    procedure TestEscapeClosesTheListFirst;
+    procedure TestEscapeClosesASuggestionListFirst;
+    procedure TestLeavingClosesBoth;
+    procedure TestLeavingTwoOfThem;
+    procedure TestAClickIntoItClosesTheListOnly;
+    procedure TestItHasTheActivationAgainWhoeverGotIt;
+    procedure TestWhereTheActivationDoesNotComeBack;
+    procedure TestAMenuAndItsSubmenu;
+    procedure TestASubmenuWhoeverGetsTheActivation;
+    procedure TestAPopover;
+    procedure TestTwoWindowsOpenedFromIt;
+    procedure TestADialog;
+    procedure TestOnAModalForm;
+    procedure TestAnotherApplication;
+    procedure TestClosedByTheProgram;
+    procedure TestItGoesWithItsForm;
+    procedure TestHiddenOrFreedItListensToNothing;
+  end;
+  {$ENDIF}
 
 implementation
 
@@ -114,6 +179,14 @@ begin
   // would run off the left edge -> clamp to 0.
   R := TyPopupPlaceBelow(Rect(-50, 20, 0, 40), 200, 100, Rect(0, 0, 1000, 800));
   AssertEquals('clamped to left 0', 0, R.Left);
+end;
+
+procedure TPopupSurfaceTest.NobodyOpenedNoForm;
+begin
+  AssertNull('who opened it', TyOpenerOf(nil));
+  AssertFalse('from no window', TyOpenedFrom(nil, nil));
+  AssertFalse('nor is anything open over it', TyHasOpened(nil));
+  AssertFalse('nor is it up', TyFormIsUp(nil));
 end;
 
 procedure TPopupSurfaceAdoptTest.TestReleaseNeverShowsHiddenContentOnItsForm;
@@ -497,8 +570,812 @@ begin
   FSurface.ClosePopup;
 end;
 
+{$IFDEF LCLWin32}
+{ ---- TPopupSurfaceOpened766Test ---- }
+
+type
+  { Notes when it asks for the activation, and can be refused it, as a desktop may. }
+  TOwnSurface766 = class(TTyPopupSurface)
+  protected
+    procedure TakeActivation; override;
+  public
+    Asked: Integer;
+    Refused: Boolean;
+  end;
+  TMenuViewAccess766 = class(TTyMenuView);  // RowBounds
+
+procedure TOwnSurface766.TakeActivation;
+begin
+  Inc(Asked);
+  if not Refused then inherited TakeActivation;
+end;
+
+procedure TPopupSurfaceOpened766Test.SetUp;
+begin
+  inherited SetUp;
+  FCombo := TTyComboBox.Create(FForm);
+  FCombo.Parent := FPanel;
+  FCombo.SetBounds(110, 5, 100, 24);
+  FCombo.Items.CommaText := 'One,Two,Three';
+  FCombo.OnChange := @Pick;
+  FSurface := TOwnSurface766.CreateNew(FHolder);   // of a control on the form, as a tool bar's
+  FSurface.OnPopupClose := @SurfaceClosed;
+  FMenu := nil;
+  FFailure := '';
+end;
+
+procedure TPopupSurfaceOpened766Test.TearDown;
+begin
+  FreeAndNil(FMenu);
+  inherited TearDown;   // the form, and with it the rest
+end;
+
+procedure TPopupSurfaceOpened766Test.SurfaceClosed(Sender: TObject);
+begin
+  Inc(FClosed);
+end;
+
+procedure TPopupSurfaceOpened766Test.Pick(Sender: TObject);
+begin
+  Inc(FPicks);
+end;
+
+procedure TPopupSurfaceOpened766Test.ShowSurface;
+begin
+  MakeActive;
+  FSurface.AdoptContent(FPanel);
+  FSurface.ShowAt(Rect(CFar720 + 20, CFar720 + 60, CFar720 + 240, CFar720 + 140));
+  Activate720(FSurface.Handle);
+  Pump720(20);
+  TOwnSurface766(FSurface).Asked := 0;
+  TOwnSurface766(FSurface).Refused := False;
+  FClosed := 0;
+  FPicks := 0;
+  CheckBack('setup');
+end;
+
+procedure TPopupSurfaceOpened766Test.OpenList;
+begin
+  OpenListOf(FCombo);
+end;
+
+procedure TPopupSurfaceOpened766Test.OpenMenu;
+
+  function Add(AParent: TMenuItem; const ACaption: string): TMenuItem;
+  begin
+    Result := TMenuItem.Create(FMenu);
+    Result.Caption := ACaption;
+    Result.OnClick := @Pick;
+    AParent.Add(Result);
+  end;
+
+begin
+  if FMenu = nil then
+  begin
+    FMenu := TTyPopupMenu.Create(nil);
+    Add(FMenu.Items, 'First');
+    Add(Add(FMenu.Items, 'More'), 'Inner');
+  end;
+  FMenu.PopUp(CFar720 + 100, CFar720 + 100);
+  Pump720(20);
+end;
+
+procedure TPopupSurfaceOpened766Test.PressRow(ARow: Integer);
+var
+  v: TTyMenuView;
+  c: TPoint;
+begin
+  v := Opened.Controls[0] as TTyMenuView;
+  c := TMenuViewAccess766(v).RowBounds(ARow, v.Font.PixelsPerInch).CenterPoint;
+  SendMessage(v.Handle, LM_MOUSEMOVE, 0, MakeLParam(c.X, c.Y));
+  SendMessage(v.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(c.X, c.Y));
+  SendMessage(v.Handle, LM_LBUTTONUP, 0, MakeLParam(c.X, c.Y));
+  Pump720(30);
+end;
+
+function TPopupSurfaceOpened766Test.Opened: TCustomForm;
+begin
+  Result := Screen.ActiveCustomForm;
+end;
+
+procedure TPopupSurfaceOpened766Test.CheckUp(const AMsg: string);
+begin
+  AssertTrue(AMsg + ': the window stays', FSurface.Visible and IsWindowVisible(FSurface.Handle));
+  AssertSame(AMsg + ': with what it has borrowed', TWinControl(FSurface), FPanel.Parent);
+  AssertEquals(AMsg + ': it has not closed', 0, FClosed);
+end;
+
+procedure TPopupSurfaceOpened766Test.CheckUnder(const AMsg: string);
+begin
+  CheckUp(AMsg);
+  AssertTrue(AMsg + ': what was opened has the activation', (Opened <> nil)
+    and (Opened <> FSurface) and (Opened <> FForm) and IsWindowVisible(Opened.Handle)
+    and (GetActiveWindow = Opened.Handle));
+end;
+
+procedure TPopupSurfaceOpened766Test.CheckBack(const AMsg: string);
+begin
+  CheckUp(AMsg);
+  AssertTrue(AMsg + ': it is the active window', GetActiveWindow = FSurface.Handle);
+  AssertSame(AMsg + ': and the active form', FSurface, Opened);
+end;
+
+procedure TPopupSurfaceOpened766Test.CheckClosed(const AMsg: string);
+begin
+  AssertFalse(AMsg + ': the window is closed', FSurface.Visible or IsWindowVisible(FSurface.Handle));
+  AssertTrue(AMsg + ': it says so', FClosed > 0);
+  AssertSame(AMsg + ': what it had borrowed is home', FForm, FPanel.Parent);
+  AssertFalse(AMsg + ': no list is left', FCombo.DroppedDown);
+  AssertFalse(AMsg + ': nothing else either', TyHasOpened(FSurface));
+  CheckDeaf(AMsg);
+end;
+
+procedure TPopupSurfaceOpened766Test.CheckDeaf(const AMsg: string);
+var
+  other: TForm;
+begin
+  { Closed with the focus in it, it hears that go, and says so once more. }
+  ClickAt(FEdit);
+  FClosed := 0;
+  other := TForm720.CreateNew(nil);
+  try
+    other.SetBounds(CFar720 + 600, CFar720, 100, 100);
+    TyShowPassive(other);
+    TySetPopupNoActivate(other, False);
+    ClickAt(other);
+    ClickAt(FEdit);
+    other.Hide;
+  finally
+    other.Free;
+  end;
+  AssertEquals(AMsg + ': it listens to nothing any more', 0, FClosed);
+end;
+
+{ The issue: the window went as the list opened, and the list stood there alone. }
+procedure TPopupSurfaceOpened766Test.TestTheListOfAComboBox;
+var
+  turn: Integer;
+begin
+  ShowSurface;
+  for turn := 1 to 2 do
+  begin
+    OpenList;
+    CheckUnder('open');
+    Pump720(100);
+    CheckUnder('a while later');
+    AssertTrue('and the list is still open', FCombo.DroppedDown);
+    PickTheNext;
+    AssertFalse('a pick closes the list', FCombo.DroppedDown);
+    AssertEquals('it is picked', turn, FPicks);
+    CheckBack('picked');
+  end;
+  ClickAt(FFirst);
+  CheckBack('what else is in it can be used');
+  AssertTrue('and has the focus', GetFocus = FFirst.Handle);
+  ClickAt(FEdit);
+  CheckClosed('a click elsewhere');
+end;
+
+procedure TPopupSurfaceOpened766Test.TestEscapeClosesTheListFirst;
+begin
+  ShowSurface;
+  OpenList;
+  PressEscape(Opened.Controls[0] as TWinControl);
+  AssertFalse('the list closes', FCombo.DroppedDown);
+  CheckBack('and that only');
+  PressEscape(FCombo);
+  CheckClosed('the next one');
+  AssertEquals('the form''s Cancel button had no part in it', 0, FCancelled);
+end;
+
+{ That one leaves the focus in the combo box, so the key comes to this window. }
+procedure TPopupSurfaceOpened766Test.TestEscapeClosesASuggestionListFirst;
+var
+  field: TWinControl;
+  hint: THintWindow;
+begin
+  FCombo.Style := csDropDown;
+  FCombo.AutoDropDown := True;
+  ShowSurface;
+  field := FCombo.Controls[0] as TWinControl;
+  ClickAt(field);
+  AssertTrue('setup: the field has the focus', GetFocus = field.Handle);
+  SendMessage(field.Handle, LM_KEYDOWN, VK_DOWN, 1);
+  Pump720(20);
+  AssertTrue('setup: the list is open', FCombo.DroppedDown);
+  CheckBack('without the activation');
+  PressEscape(field);
+  AssertFalse('the list closes', FCombo.DroppedDown);
+  CheckBack('and that only');
+  AssertEquals('it had the activation all along', 0, TOwnSurface766(FSurface).Asked);
+  { The value a track bar shows beside its thumb, say. It has no use for the key. }
+  hint := THintWindow.Create(FCombo);
+  try
+    hint.SetBounds(CFar720 + 600, CFar720, 50, 20);
+    TyShowPassive(hint);
+    AssertTrue('setup: a hint is up', hint.Visible);
+    PressEscape(field);
+    CheckClosed('the next one, past a hint');
+  finally
+    hint.Free;
+  end;
+end;
+
+procedure TPopupSurfaceOpened766Test.TestLeavingClosesBoth;
+var
+  other: TForm;
+begin
+  ShowSurface;
+  OpenList;
+  ClickAt(FEdit);
+  AssertTrue('what was clicked has the focus', GetFocus = FEdit.Handle);
+  CheckClosed('a click on the form');
+
+  ShowSurface;
+  OpenList;
+  Activate720(FForm.Handle);
+  Pump720(20);
+  CheckClosed('no click, but the form is the active one');
+
+  other := TForm720.CreateNew(nil);
+  try
+    other.SetBounds(CFar720 + 600, CFar720 + 200, 100, 100);
+    TyShowPassive(other);
+    TySetPopupNoActivate(other, False);
+    ShowSurface;
+    OpenList;
+    Activate720(other.Handle);
+    Pump720(20);
+    CheckClosed('another form');
+  finally
+    other.Free;
+  end;
+end;
+
+{ One opened from the other, and something from that. As the user leaves, the second one closes
+  before the first has heard where he went: that is not the second one handing back. The calculator
+  sets the focus to its edit as it closes, which is not possible any more by then. }
+procedure TPopupSurfaceOpened766Test.TestLeavingTwoOfThem;
+const
+  CNames: array[0..2] of string = ('a list', 'a calculator', 'a menu');
+var
+  second: TOwnSurface766;
+  box: TWinControl;
+  list: TTyComboBox;
+  calc: TTyCalcEdit;
+  other: TForm;
+  kind: Integer;
+  toAnother: Boolean;
+  msg: string;
+begin
+  box := TWinControl.Create(FForm);
+  box.Visible := False;
+  box.Parent := FForm;
+  box.SetBounds(300, 200, 150, 60);
+  list := TTyComboBox.Create(FForm);
+  list.Parent := box;
+  list.SetBounds(5, 5, 100, 24);
+  list.Items.CommaText := 'One,Two,Three';
+  calc := TTyCalcEdit.Create(FForm);
+  calc.Parent := box;
+  calc.SetBounds(5, 32, 100, 24);
+  second := TOwnSurface766.CreateNew(FFirst);   // of a control in the first one
+  other := TForm720.CreateNew(nil);
+  Application.OnException := @NoteException;
+  try
+    other.SetBounds(CFar720 + 600, CFar720 + 200, 100, 100);
+    TyShowPassive(other);
+    TySetPopupNoActivate(other, False);
+    for toAnother := False to True do
+      for kind := 0 to 2 do
+      begin
+        msg := Format('%s, another form %s', [CNames[kind], BoolToStr(toAnother, True)]);
+        ShowSurface;
+        second.AdoptContent(box);
+        second.ShowAt(Rect(CFar720 + 20, CFar720 + 160, CFar720 + 200, CFar720 + 240));
+        Activate720(second.Handle);
+        Pump720(20);
+        case kind of
+          0: OpenListOf(list);
+          1: ClickAt(calc, calc.Width - 10);
+          2: OpenMenu;
+        end;
+        CheckUnder(msg);
+        AssertTrue(msg + ', setup: opened from the second one', TyHasOpened(second));
+        second.Asked := 0;
+        if toAnother then Activate720(other.Handle) else ClickAt(FEdit);
+        Pump720(30);
+        AssertEquals(msg + ': nothing is raised', '', FFailure);
+        AssertEquals(msg + ': the first one does not ask for the activation', 0,
+          TOwnSurface766(FSurface).Asked);
+        AssertEquals(msg + ': nor the second', 0, second.Asked);
+        AssertFalse(msg + ': both close', FSurface.Visible or second.Visible);
+        AssertSame(msg + ': what the first had borrowed is home', FForm, FPanel.Parent);
+        AssertSame(msg + ': and the second', FForm, box.Parent);
+        AssertFalse(msg + ': nothing is left', TyHasOpened(second));
+        if toAnother then
+          AssertTrue(msg + ': the user is where he went', GetActiveWindow = other.Handle)
+        else
+          AssertTrue(msg + ': the user is where he clicked', GetFocus = FEdit.Handle);
+      end;
+  finally
+    Application.OnException := nil;
+    other.Free;
+    second.Free;
+  end;
+end;
+
+procedure TPopupSurfaceOpened766Test.TestAClickIntoItClosesTheListOnly;
+begin
+  ShowSurface;
+  OpenList;
+  ClickAt(FFirst);
+  AssertFalse('the list closes', FCombo.DroppedDown);
+  AssertTrue('the clicked control has the focus', GetFocus = FFirst.Handle);
+  CheckBack('the window stays');
+  Activate720(FForm.Handle);
+  Pump720(20);
+  CheckClosed('and closes as ever');
+end;
+
+procedure TPopupSurfaceOpened766Test.ListMessage(var AMessage: TLMessage);
+begin
+  FListProc(AMessage);
+  if (AMessage.Msg = CM_VISIBLECHANGED) and (AMessage.WParam = 0) and (FGiveTo <> 0) then
+    Activate720(FGiveTo);
+end;
+
+{ As what was opened is hidden the system activates another window: this one, or the form, or none.
+  In the end this one has the activation, and asks for it only where it was not given it. }
+procedure TPopupSurfaceOpened766Test.TestItHasTheActivationAgainWhoeverGotIt;
+type
+  TGiven = (gvNobody, gvTheWindow, gvTheForm);
+const
+  CNames: array[TGiven] of string = ('nobody', 'the window', 'the form');
+var
+  S: TOwnSurface766;
+  f: TCustomForm;
+  given: TGiven;
+begin
+  S := TOwnSurface766(FSurface);
+  for given := Low(TGiven) to High(TGiven) do
+  begin
+    ShowSurface;
+    OpenList;
+    f := Opened;
+    FListProc := f.WindowProc;
+    f.WindowProc := @ListMessage;
+    try
+      case given of
+        gvNobody: FGiveTo := 0;
+        gvTheWindow: FGiveTo := S.Handle;
+        gvTheForm: FGiveTo := FForm.Handle;
+      end;
+      LeaveItToAStranger;
+      PressEscape(f.Controls[0] as TWinControl);
+    finally
+      f.WindowProc := FListProc;
+    end;
+    AssertFalse(CNames[given] + ', setup: the list is closed', FCombo.DroppedDown);
+    AssertEquals(CNames[given] + ': it has asked for the activation',
+      Ord(given <> gvTheWindow), S.Asked);
+    CheckBack(CNames[given]);
+    ClickAt(FEdit);
+    CheckClosed(CNames[given] + ', then a click elsewhere');
+  end;
+end;
+
+{ A desktop may give it to the form and leave it there. Nobody went to the form, so the window
+  stays; and as the form is the active one already, nothing but the watching tells of the click. }
+procedure TPopupSurfaceOpened766Test.TestWhereTheActivationDoesNotComeBack;
+var
+  S: TOwnSurface766;
+
+  procedure ListGoesAndTheFormIsActive;
+  var
+    other: TForm;
+  begin
+    ShowSurface;
+    OpenList;
+    S.Refused := True;
+    LeaveItToAStranger;
+    FCombo.CloseUp;
+    AssertFalse('setup: the list is closed', FCombo.DroppedDown);
+    AssertEquals('it has asked for the activation', 1, S.Asked);
+    Activate720(FForm.Handle);
+    Pump720(20);
+    AssertSame('setup: the form is the active one', FForm, Opened);
+    other := TForm720.CreateNew(nil);
+    try
+      other.SetBounds(CFar720 + 600, CFar720, 100, 100);
+      TyShowPassive(other);
+      other.Hide;
+    finally
+      other.Free;
+    end;
+    AssertEquals('it does not for a form that is not its own', 1, S.Asked);
+    other := TForm720.CreateNew(nil);
+    try
+      other.SetBounds(CFar720 + 600, CFar720, 100, 100);
+      other.PopupMode := pmExplicit;
+      other.PopupParent := FSurface;
+      TyShowPassive(other);
+      AssertEquals('nor for one of its own that comes up', 1, S.Asked);
+    finally
+      other.Free;
+    end;
+    Pump720(50);
+    CheckUp('nobody clicked');
+  end;
+
+begin
+  S := TOwnSurface766(FSurface);
+  ListGoesAndTheFormIsActive;
+  SendMessage(FEdit.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
+  SendMessage(FEdit.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+  Pump720(20);
+  CheckClosed('a press on the form');
+
+  ListGoesAndTheFormIsActive;
+  SendMessage(FEdit.Handle, LM_KEYDOWN, VK_A, 1);
+  SendMessage(FEdit.Handle, LM_KEYUP, VK_A, PtrInt($C0000001));
+  CheckClosed('a key in the form');
+
+  ShowSurface;
+  OpenList;
+  SendMessage(FEdit.Handle, LM_KEYDOWN, VK_A, 1);
+  SendMessage(FEdit.Handle, LM_KEYUP, VK_A, PtrInt($C0000001));
+  CheckUnder('a key by way of the form, with the list open');
+  SendMessage(FEdit.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
+  SendMessage(FEdit.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+  AssertFalse('a press, and the form does not get the activation', S.Visible);
+  AssertEquals('nor does the window ask for it', 0, S.Asked);
+  Activate720(FForm.Handle);
+  Pump720(20);
+  CheckClosed('until later');
+
+  ListGoesAndTheFormIsActive;
+  SendMessage(FFirst.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
+  SendMessage(FFirst.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+  CheckUp('a press in the window itself');
+  ClickAt(FFirst);
+  CheckBack('and a click');
+  ClickAt(FEdit);
+  CheckClosed('it closes as ever');
+
+  ShowSurface;
+  OpenList;
+  S.Refused := True;
+  LeaveItToAStranger;
+  BeginPoison;
+  try
+    FreeAndNil(FCombo);   // with its list
+    Activate720(FForm.Handle);
+    Pump720(20);
+    CheckUp('what had the activation is freed, and the form gets it');
+    SendMessage(FEdit.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
+    SendMessage(FEdit.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+  finally
+    EndPoison;
+  end;
+  AssertFalse('a press on the form', S.Visible);
+end;
+
+procedure TPopupSurfaceOpened766Test.TestASubmenuWhoeverGetsTheActivation;
+var
+  formGetsIt: Boolean;
+  f: TCustomForm;
+begin
+  { The submenu goes first, then the click runs, then the menu goes; the form may have the
+    activation from the first of these on, or nobody. }
+  for formGetsIt := False to True do
+  begin
+    ShowSurface;
+    OpenMenu;
+    PressRow(1);
+    f := Opened;
+    FListProc := f.WindowProc;   // not given back: the submenu is freed
+    f.WindowProc := @ListMessage;
+    if formGetsIt then FGiveTo := FForm.Handle else FGiveTo := 0;
+    FPicks := 0;
+    LeaveItToAStranger;
+    PickTheNext;
+    AssertEquals('setup: picked from the submenu', 1, FPicks);
+    CheckBack('whoever got the activation');
+    ClickAt(FEdit);
+    CheckClosed('and a click elsewhere');
+  end;
+end;
+
+procedure TPopupSurfaceOpened766Test.TestAMenuAndItsSubmenu;
+begin
+  ShowSurface;
+  OpenMenu;
+  CheckUnder('the menu');
+  PressRow(1);
+  CheckUnder('the submenu');
+  FPicks := 0;
+  PressRow(0);
+  AssertEquals('an item of that', 1, FPicks);
+  AssertNull('the menu is closed', ActivePopupMenu);
+  CheckBack('an item');
+
+  OpenMenu;
+  PressEscape(Opened.Controls[0] as TWinControl);
+  AssertNull('Escape closes the menu', ActivePopupMenu);
+  CheckBack('and that only');
+
+  OpenMenu;
+  PressRow(1);
+  CheckUnder('the submenu again');
+  ClickAt(FEdit);
+  AssertNull('a click elsewhere closes the menu', ActivePopupMenu);
+  CheckClosed('and the window');
+end;
+
+procedure TPopupSurfaceOpened766Test.TestAPopover;
+var
+  box: TWinControl;
+  pop: TTyPopover;
+begin
+  pop := NewInner(box);   // its Target is in the window
+  try
+    pop.ActivateOnPopup := True;
+    ShowSurface;
+    pop.Show;
+    Pump720(20);
+    CheckUnder('the popover');
+    PressEscape(box);
+    AssertFalse('Escape closes it', pop.Showing);
+    CheckBack('and that only');
+    pop.Show;
+    Pump720(20);
+    ClickAt(FEdit);
+    AssertFalse('a click elsewhere closes the popover', pop.Showing);
+    CheckClosed('and the window');
+
+    { One that came up without the focus. }
+    pop.ActivateOnPopup := False;
+    ShowSurface;
+    pop.Show;
+    Pump720(20);
+    CheckBack('it leaves the activation here');
+    PressEscape(FFirst);
+    AssertFalse('Escape closes the popover first', pop.Showing);
+    CheckBack('and that only, again');
+    PressEscape(FFirst);
+    CheckClosed('then the window');
+  finally
+    pop.Free;
+    box.Free;
+  end;
+end;
+
+{ One of them closes, and the user is in the other. }
+procedure TPopupSurfaceOpened766Test.TestTwoWindowsOpenedFromIt;
+var
+  other: TForm;
+begin
+  other := TForm720.CreateNew(nil);
+  try
+    ShowSurface;
+    other.SetBounds(CFar720 + 600, CFar720, 100, 100);
+    other.PopupMode := pmExplicit;
+    other.PopupParent := FSurface;
+    TyShowPassive(other);
+    OpenList;
+    CheckUnder('both open');
+    other.Hide;
+    Pump720(20);
+    CheckUnder('the other one closed');
+    AssertTrue('the list is still open', FCombo.DroppedDown);
+    AssertEquals('undisturbed', 0, TOwnSurface766(FSurface).Asked);
+  finally
+    other.Free;
+  end;
+end;
+
+{ In the loop of the dialog, with the user in it. }
+procedure TPopupSurfaceOpened766Test.UseTheDialog;
+begin
+  CheckUp('under the dialog');
+  ClickAt(FDialogEdit);
+  Pump720(50);
+  CheckUp('and while that is used');
+  if FCombo.DroppedDown then FCombo.CloseUp;   // the list it was shown from
+  AssertEquals('it leaves the dialog the activation', 0, TOwnSurface766(FSurface).Asked);
+  PressEscape(FDialogEdit);
+  CheckUp('Escape is the dialog''s');
+end;
+
+procedure TPopupSurfaceOpened766Test.ShowDialogNow(Sender: TObject);
+begin
+  FCombo.OnChange := nil;
+  try
+    RunInModal(@UseTheDialog, False);
+  except
+    on E: Exception do FFailure := E.Message;   // this may be running inside a message
+  end;
+end;
+
+{ From a button in the window, and from a pick while the list is still open. }
+procedure TPopupSurfaceOpened766Test.TestADialog;
+begin
+  ShowSurface;
+  ShowDialogNow(nil);
+  if FFailure <> '' then Fail(FFailure);
+  CheckUp('the dialog is over');
+  ClickAt(FFirst);
+  CheckBack('it is as before');
+  FCombo.OnChange := @ShowDialogNow;
+  OpenList;
+  PickTheNext;
+  if FFailure <> '' then Fail(FFailure);
+  CheckUp('one shown by a pick is over');
+  AssertFalse('the list has closed', FCombo.DroppedDown);
+  ClickAt(FEdit);
+  CheckClosed('a click elsewhere');
+end;
+
+{ The window is over a dialog, where the LCL does not raise it. }
+procedure TPopupSurfaceOpened766Test.OnTheDialog;
+begin
+  FSurface.AdoptContent(FPanel);
+  FSurface.ShowAt(Rect(CFar720 + 20, CFar720 + 60, CFar720 + 240, CFar720 + 140));
+  Activate720(FSurface.Handle);
+  Pump720(20);
+  FClosed := 0;
+  CheckBack('on a dialog');
+  OpenMenu;
+  CheckUnder('the menu');
+  PressEscape(Opened.Controls[0] as TWinControl);
+  CheckBack('Escape closes the menu');
+  OpenList;
+  CheckUnder('the list');
+  ClickAt(FDialogEdit);
+  AssertFalse('a click on the dialog closes the list', FCombo.DroppedDown);
+  AssertFalse('and the window', FSurface.Visible);
+  AssertTrue('once', FClosed > 0);
+end;
+
+procedure TPopupSurfaceOpened766Test.TestOnAModalForm;
+begin
+  MakeActive;
+  RunInModal(@OnTheDialog, True);
+end;
+
+{ The LCL does not tell the active form that the user goes to another application, so the window is
+  still there when the user comes back. With a list open it is no different. }
+procedure TPopupSurfaceOpened766Test.TestAnotherApplication;
+begin
+  ShowSurface;
+  LoseTheUser;
+  Pump720(20);
+  CheckUp('without a list');
+  OpenList;
+  LoseTheUser;
+  Pump720(20);
+  CheckUp('with a list');
+  AssertTrue('which is open', FCombo.DroppedDown);
+  LeaveItToAStranger;
+  LoseTheUser;
+  FCombo.CloseUp;
+  AssertEquals('that closes meanwhile: the window does not come to the front', 0,
+    TOwnSurface766(FSurface).Asked);
+  CheckUp('nor does it go');
+  ClickAt(FEdit);
+  CheckClosed('back, and elsewhere');
+
+  ShowSurface;
+  OpenList;
+  LeaveItToAStranger;
+  LoseTheUser;
+  FSurface.ClosePopup;
+  AssertEquals('closed by the program meanwhile: nor then', 0, TOwnSurface766(FSurface).Asked);
+  AssertFalse('the list goes along', FCombo.DroppedDown);
+end;
+
+{ Not by the user: what is open over it goes along. }
+procedure TPopupSurfaceOpened766Test.TestClosedByTheProgram;
+begin
+  ShowSurface;
+  OpenList;
+  FSurface.ClosePopup;
+  Pump720(20);
+  CheckClosed('with a list');
+  ShowSurface;
+  OpenMenu;
+  PressRow(1);
+  FSurface.ClosePopup;
+  Pump720(20);
+  AssertNull('the menu goes along', ActivePopupMenu);
+  CheckClosed('with a submenu');
+end;
+
+procedure TPopupSurfaceOpened766Test.HideTheForm(Sender: TObject);
+begin
+  FForm.Hide;
+end;
+
+{ A window for a form that is not there: nothing would close it but Escape. }
+procedure TPopupSurfaceOpened766Test.TestItGoesWithItsForm;
+begin
+  ShowSurface;
+  FForm.Hide;
+  AssertFalse('the form is hidden', FSurface.Visible);
+  AssertTrue('it is closed', FClosed > 0);
+  TyShowPassive(FForm);
+  TySetPopupNoActivate(FForm, False);
+  CheckClosed('hidden');
+
+  FCombo.OnChange := @HideTheForm;
+  ShowSurface;
+  OpenList;
+  PickTheNext;
+  AssertFalse('hidden by a pick', FSurface.Visible or FCombo.DroppedDown);
+  TyShowPassive(FForm);
+  TySetPopupNoActivate(FForm, False);
+  CheckClosed('by a pick');
+end;
+
+{ However it goes: no handler stays behind, and none is called of one that is gone. }
+procedure TPopupSurfaceOpened766Test.TestHiddenOrFreedItListensToNothing;
+begin
+  ShowSurface;
+  OpenList;
+  FSurface.Hide;
+  AssertFalse('the list goes along', FCombo.DroppedDown);
+  AssertEquals('a hidden window asks for nothing', 0, TOwnSurface766(FSurface).Asked);
+  SendMessage(FEdit.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
+  SendMessage(FEdit.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+  AssertEquals('hidden, and the user presses elsewhere', 0, FClosed);
+  CheckDeaf('hidden');
+  FSurface.ReleaseContent;
+
+  ShowSurface;
+  OpenMenu;   // which goes only once the user goes elsewhere
+  FSurface.Hide;
+  FSurface.Perform(CM_DEACTIVATE, 0, 0);   // as the LCL tells one that was hidden with the focus
+  AssertEquals('it does not begin to watch then', 1, FClosed);
+  CheckDeaf('hidden under a menu');
+  FSurface.ReleaseContent;
+
+  { Nobody gets the activation as it goes, so nothing tells the list. }
+  ShowSurface;
+  OpenList;
+  LeaveItToAStranger;
+  BeginPoison;
+  try
+    FreeAndNil(FSurface);
+    AssertFalse('the list goes along with one that is freed', FCombo.DroppedDown);
+    ClickAt(FEdit);
+    FForm.Hide;
+  finally
+    EndPoison;
+  end;
+
+  FSurface := TOwnSurface766.CreateNew(FHolder);
+  TyShowPassive(FForm);
+  TySetPopupNoActivate(FForm, False);
+  FPanel.Parent := FForm;
+  FSurface.OnPopupClose := @SurfaceClosed;
+  ShowSurface;
+  OpenList;
+  BeginPoison;
+  try
+    FreeAndNil(FForm);   // with everything on it
+  finally
+    EndPoison;
+  end;
+  AssertEquals('it does not lay out a form that is being freed', 0, FClosed);
+end;
+{$ENDIF}
+
 initialization
   RegisterTest(TPopupSurfaceTest);
   RegisterTest(TPopupSurfaceAdoptTest);
   RegisterTest(TPopupSurfaceScaleTest);
+  {$IFDEF LCLWin32}
+  RegisterTest(TPopupSurfaceOpened766Test);
+  {$ENDIF}
 end.

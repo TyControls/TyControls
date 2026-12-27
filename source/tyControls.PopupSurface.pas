@@ -10,7 +10,8 @@ unit tyControls.PopupSurface;
   It can ADOPT an existing control (temporarily re-parent it into the popup so its live child
   controls keep working), and RELEASE it back to its original parent on close — the LCL-native
   way Office moves a group's content into a flyout. It closes on Escape or when it loses focus
-  (a click outside).
+  (a click outside). What is opened from inside it, the list of a combo box, a menu, a popover,
+  takes the focus as well, and belongs to it: it stays for that (#766), as TTyPopover does.
 
   What it borrows is laid out at the scale of the form it comes from. The window takes that scale
   over (TakeScaleOf), so a borrowed control looks as it does on its form, also where the form is
@@ -24,6 +25,7 @@ interface
 
 uses
   Classes, SysUtils, Types, Controls, Forms, Graphics, LCLType,
+  LCLVersion, LMessages,   // the user-input handler's signature differs by LCL version
   tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.PlatformWS;
 
 type
@@ -36,8 +38,37 @@ type
     FOrigVisible: Boolean;
     FStyleKey: string;
     FOnPopupClose: TNotifyEvent;
+    { #766. FLent: a window opened from inside has the activation, or had it last. This one is not
+      told any more, then, that the user goes elsewhere, and watches for it (Lend). FLentTo: the
+      form that has the activation meanwhile; looked up before it is used, it may be gone.
+      FHost, FModalLevel: the form this window came from (only compared) and the application's
+      level, as it came up. }
+    FLent: Boolean;
+    FLentTo: TCustomForm;
+    FHost: TCustomForm;
+    FModalLevel: Integer;
     procedure DoDeactivate(Sender: TObject);
+    { Begin and end the watching: the one place its handlers come and go. }
+    procedure Lend(AValue: Boolean);
+    { It goes, and not because the user went elsewhere: what is open over it goes along. }
+    procedure EndLent;
+    procedure ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+    procedure FormVisibleChanged(Sender: TObject; Form: TCustomForm);
+    { LCL's type for this handler changed with Lazarus 5.0. }
+    {$IF LCL_FULLVERSION >= 4990000}
+    procedure AppUserInput(Sender: TObject; var Msg: TLMessage);
+    {$ELSE}
+    procedure AppUserInput(Sender: TObject; Msg: Cardinal);
+    {$ENDIF}
+    procedure InputSeen(ASender: TObject; AMsg: Cardinal);
+    { A dialog is up that was not as this window came up: it was shown from inside. }
+    function DialogUp: Boolean;
   protected
+    { Whether a window that was opened from inside this one has the activation. }
+    function OpenedIsActive: Boolean;
+    { Get the activation back: what had it was opened from inside, and has closed. }
+    procedure TakeActivation; virtual;
+    procedure VisibleChanged; override;
     procedure Paint; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -80,7 +111,8 @@ function TyPopupPlaceBelow(const AAnchor: TRect; AW, AH: Integer; const AScreen:
 implementation
 
 uses
-  LCLIntf;
+  LCLIntf,
+  tyControls.Popup;        // what was opened from inside (#766)
 
 function TyPopupPlaceBelow(const AAnchor: TRect; AW, AH: Integer; const AScreen: TRect): TRect;
 var
@@ -114,7 +146,133 @@ end;
 
 procedure TTyPopupSurface.DoDeactivate(Sender: TObject);
 begin
-  // Lost focus (a click outside) -> dismiss, like a menu/flyout.
+  // Lost focus (a click outside) -> dismiss, like a menu/flyout. Not to what was opened from
+  // inside: the user goes on in there.
+  if Visible and OpenedIsActive then
+    Lend(True)
+  else
+    ClosePopup;
+end;
+
+function TTyPopupSurface.OpenedIsActive: Boolean;
+var
+  f: TCustomForm;
+begin
+  f := Screen.ActiveCustomForm;
+  Result := (f <> Self) and TyFormIsUp(f) and TyOpenedFrom(f, Self);
+end;
+
+function TTyPopupSurface.DialogUp: Boolean;
+begin
+  Result := Application.ModalLevel > FModalLevel;
+end;
+
+procedure TTyPopupSurface.TakeActivation;
+begin
+  { Not BringToFront: that does nothing for a window over a modal dialog, and asks for more than
+    the activation. }
+  SetActiveWindow(Handle);
+end;
+
+procedure TTyPopupSurface.Lend(AValue: Boolean);
+begin
+  if FLent = AValue then Exit;
+  FLent := AValue;
+  if AValue then
+  begin
+    FLentTo := Screen.ActiveCustomForm;
+    Application.AddOnUserInputHandler(@AppUserInput);
+    Screen.AddHandlerActiveFormChanged(@ActiveFormChanged);
+    Exit;
+  end;
+  // At the end of the program Application is nil already as the forms go.
+  if Application <> nil then Application.RemoveOnUserInputHandler(@AppUserInput);
+  if Screen <> nil then Screen.RemoveHandlerActiveFormChanged(@ActiveFormChanged);
+end;
+
+procedure TTyPopupSurface.EndLent;
+var
+  along: Boolean;
+begin
+  along := FLent and OpenedIsActive;
+  if along and Visible and Application.Active then TakeActivation;
+  Lend(False);
+  { It did not lose the activation: this window is gone already, or the user is in another
+    application. A list whose window goes with this one would count as open for ever. }
+  if along and OpenedIsActive then Screen.ActiveCustomForm.Perform(CM_DEACTIVATE, 0, 0);
+end;
+
+procedure TTyPopupSurface.VisibleChanged;
+begin
+  inherited VisibleChanged;
+  if not Visible then EndLent;   // whoever hid it, or freed it
+  if Screen = nil then Exit;
+  if Visible then
+    Screen.AddHandlerFormVisibleChanged(@FormVisibleChanged)
+  else
+    Screen.RemoveHandlerFormVisibleChanged(@FormVisibleChanged);
+end;
+
+{ Only while lent. }
+procedure TTyPopupSurface.ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+var
+  old: TCustomForm;
+begin
+  if Form = nil then Exit;
+  old := FLentTo;
+  FLentTo := Form;
+  if Form = Self then
+    Lend(False)   // what was opened has closed, or the user has come back from it
+  else if OpenedIsActive or DialogUp then
+    // it goes on in there
+  else if TyFormIsUp(old) then
+    ClosePopup;   // the user left what was opened
+  { Otherwise that closed first: where the activation went was the system's choice. }
+end;
+
+{ The form this window came from is hidden, by the item picked in a menu say: it does not stay
+  behind on its own. Or what had the activation closes: take it back. The system has passed it on
+  already, and not always here: on Windows it goes to the window's owner, which is this one for a
+  list but not for a menu. Where the widgetset does not give it back, the watching goes on.
+  Not while the user leaves: with two of these open the inner one closes before this one has heard
+  of the form he went to (FLentTo is the one before, still), and ActiveFormChanged closes this. }
+procedure TTyPopupSurface.FormVisibleChanged(Sender: TObject; Form: TCustomForm);
+begin
+  if Form.Visible or (csDestroying in ComponentState) then Exit;
+  if Form = FHost then
+    ClosePopup
+  else if FLent and (TyOpenerOf(Form) = Self) and not (OpenedIsActive or DialogUp)
+    and Application.Active
+    and ((Screen.ActiveCustomForm = nil) or (Screen.ActiveCustomForm = FLentTo)) then
+    TakeActivation;
+end;
+
+{$IF LCL_FULLVERSION >= 4990000}
+procedure TTyPopupSurface.AppUserInput(Sender: TObject; var Msg: TLMessage);
+begin
+  InputSeen(Sender, Msg.Msg);
+end;
+{$ELSE}
+procedure TTyPopupSurface.AppUserInput(Sender: TObject; Msg: Cardinal);
+begin
+  InputSeen(Sender, Msg);
+end;
+{$ENDIF}
+
+{ A press on another form, or a key in it. For where the activation did not come back: the form may
+  have it already, and nothing else tells then that the user went there. Only while lent. }
+procedure TTyPopupSurface.InputSeen(ASender: TObject; AMsg: Cardinal);
+begin
+  case AMsg of
+    LM_LBUTTONDOWN, LM_RBUTTONDOWN, LM_MBUTTONDOWN, LM_XBUTTONDOWN, LM_NCLBUTTONDOWN: ;
+    LM_KEYDOWN, LM_SYSKEYDOWN, CN_KEYDOWN, CN_SYSKEYDOWN:
+      if OpenedIsActive then Exit;   // for that one, by way of the form maybe
+    else
+      Exit;
+  end;
+  if not (ASender is TControl) or DialogUp
+     or TyOpenedFrom(GetParentForm(TControl(ASender)), Self) then Exit;
+  Lend(False);   // the user went there: the activation is not to be taken back
   ClosePopup;
 end;
 
@@ -254,6 +412,8 @@ begin
   // GTK3/Wayland: a top-level can't be placed by screen coords, so anchor the popup to the
   // control it drops from (no-op off GTK3, and off GTK3-Wayland; harmless when AAnchor is nil).
   TyAnchorPopupBelow(Self, AAnchor);
+  FHost := TyOpenerOf(Self);
+  FModalLevel := Application.ModalLevel;
   TyRaisePopupWindow(Self);   // macOS: above a modal dialog it opens in (#104)
   Show;
   BringToFront;
@@ -261,6 +421,7 @@ end;
 
 procedure TTyPopupSurface.ClosePopup;
 begin
+  EndLent;
   ReleaseContent;
   if Visible then Hide;
   if Assigned(FOnPopupClose) then FOnPopupClose(Self);
@@ -281,7 +442,8 @@ end;
 procedure TTyPopupSurface.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited KeyDown(Key, Shift);
-  if Key = VK_ESCAPE then
+  { #766: what is open over it goes first. A list that leaves the focus here gets the key next. }
+  if (Key = VK_ESCAPE) and not TyHasOpened(Self, False) then
   begin
     Key := 0;
     ClosePopup;

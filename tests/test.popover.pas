@@ -261,6 +261,20 @@ type
   end;
 
 {$IFDEF LCLWin32}
+const
+  CFar720 = -12000;   // off any screen
+
+type
+  { Every form these tests make. Counts being deactivated for another window of this process.
+    Another process that takes the foreground (a test run alongside) or gives it back is no doing
+    of the popover's. }
+  TForm720 = class(TForm)
+  protected
+    procedure WMActivate(var Message: TLMActivate); message LM_ACTIVATE;
+  public
+    Inactive: Integer;
+  end;
+
   { #720 with real windows, as TPassiveActivation615Test has them: a window that never takes the
     activation, a click that gives it one, and what a popover without it stands at going away.
     All of it off any screen, and nothing here asks for the foreground but the modal dialog: the
@@ -285,12 +299,24 @@ type
     FDeactivations: Integer;
     FCancelled: Integer;
     FFailure: string;
+    FStranger: HWND;   // a window the LCL does not know
     procedure FormDeactivate(Sender: TObject);
     procedure CancelClick(Sender: TObject);
     procedure MakeActive;
     procedure ShowPassive;
     procedure CheckUntouched(const AMsg: string);
-    procedure ClickAt(AControl: TWinControl);
+    procedure ClickAt(AControl: TWinControl; AX: Integer = 4);
+    { A click on ACombo opens its list; then the next row of a list or a menu that is open. }
+    procedure OpenListOf(ACombo: TTyComboBox);
+    procedure PickTheNext;
+    { A window the LCL does not know becomes the active one; for the LCL, what was opened still
+      is. The system activates another window when the active one closes, but only in the program
+      the user is in: a test run may be that one, or not, or on a locked desktop. What closes
+      after this is not the active window, so the system leaves it to the test who is next. }
+    procedure LeaveItToAStranger;
+    { For Application.OnException, where one may be raised inside a message: into FFailure, and
+      not into a dialog that waits for the user. }
+    procedure NoteException(Sender: TObject; E: Exception);
     { Run ATest inside the loop of a modal dialog that has an edit, FDialogEdit, and a Cancel
       button; the Target is on it when ATargetOnIt. }
     procedure RunInModal(ATest: TThreadMethod; ATargetOnIt: Boolean);
@@ -341,7 +367,6 @@ type
     FMenu: TTyPopupMenu;
     FListProc: TWndMethod;
     FGiveTo: HWND;          // who gets the activation as the list is hidden, 0: nobody
-    FStranger: HWND;        // a window the LCL does not know
     FInner: TTyPopover;     // a TPopWindowed; ShowInner's
     procedure ShowInner(Sender: TObject);
     procedure HideOuter(Sender: TObject);
@@ -352,11 +377,6 @@ type
     { The window that has the activation: what was opened. }
     function Opened: TCustomForm;
     function OpenedContent: TWinControl;
-    { A window the LCL does not know becomes the active one; for the LCL, what was opened still
-      is. The system activates another window when the active one closes, but only in the program
-      the user is in: a test run may be that one, or not, or on a locked desktop. What closes
-      after this is not the active window, so the system leaves it to the test who is next. }
-    procedure LeaveItToAStranger;
     { The popover is up, and what was opened from it has the activation. }
     procedure CheckUnder(const AMsg: string);
     { The popover is up, has the activation, and a click away closes it. }
@@ -401,6 +421,11 @@ type
     procedure TestTwoWindowsOpenedFromIt;
     procedure TestADialogOfTheSystemFromTheList;
   end;
+
+{ For the other windows that hold on to what was opened from inside them (#766). }
+procedure Activate720(AWnd: HWND);
+procedure Pump720(AMs: Integer);
+procedure LoseTheUser;
 {$ENDIF}
 
 implementation
@@ -4757,7 +4782,6 @@ end;
 { ====================== TPopoverWindow720Case, TPopoverPassiveWindow720Test ====================== }
 
 const
-  CFar720 = -12000;   // off any screen
   GW_HWNDPREV = 3;
   WS_EX_NOACTIVATE = $08000000;
 
@@ -4781,17 +4805,7 @@ type
     function Win: TForm;
   end;
 
-  { Every form these tests make. Counts being deactivated for another window of this process.
-    Another process that takes the foreground (a test run alongside) or gives it back is no doing
-    of the popover's. }
-  TForm720 = class(TForm)
-  protected
-    procedure WMActivate(var Message: TLMActivate); message LM_ACTIVATE;
-  public
-    Inactive: Integer;
-  end;
-
-  { The same for the focus. }
+  { As TForm720, for the focus. }
   TEdit720 = class(TTyEdit)
   protected
     procedure WMKillFocus(var Message: TLMKillFocus); message LM_KILLFOCUS;
@@ -5004,12 +5018,16 @@ begin
   FPop.ActivateOnPopup := False;
   FPop.AnimationsEnabled := False;
   TyPopupWorkArea := @FarArea720;
+  FStranger := CreateWindowEx720(0, 'STATIC', '', LongInt(WS_POPUP), CFar720 + 600, CFar720, 100,
+    50, 0, 0, HInstance, nil);
+  AssertTrue('setup: a window', FStranger <> 0);
 end;
 
 procedure TPopoverWindow720Case.TearDown;
 begin
   TyPopupWorkArea := @TyMonitorWorkArea;
   Application.RemoveOnDeactivateHandler(@AppDeactivated);
+  DestroyWindow(FStranger);
   FreeAndNil(FPop);
   FreeAndNil(FForm);
   Pump720(10);
@@ -5080,15 +5098,51 @@ end;
 
 { A click as the system has it: the window under the pointer is activated, unless it is one that
   is not to be, and then come the press and the release. }
-procedure TPopoverWindow720Case.ClickAt(AControl: TWinControl);
+procedure TPopoverWindow720Case.ClickAt(AControl: TWinControl; AX: Integer);
 var
   top: HWND;
 begin
   top := GetParentForm(AControl).Handle;
   if GetWindowLong(top, GWL_EXSTYLE) and WS_EX_NOACTIVATE = 0 then Activate720(top);
-  SendMessage(AControl.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(4, 4));
-  SendMessage(AControl.Handle, LM_LBUTTONUP, 0, MakeLParam(4, 4));
+  SendMessage(AControl.Handle, LM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(AX, 4));
+  SendMessage(AControl.Handle, LM_LBUTTONUP, 0, MakeLParam(AX, 4));
   Pump720(20);
+end;
+
+type
+  TComboAccess = class(TTyComboBox);   // FCloseUpTick
+
+procedure TPopoverWindow720Case.OpenListOf(ACombo: TTyComboBox);
+begin
+  { It does not open again right after it has closed; as if that were long ago. The LCL takes a
+    second click that soon for a double click, unless another button was pressed in between. }
+  TComboAccess(ACombo).FCloseUpTick := 0;
+  SendMessage(ACombo.Handle, LM_MBUTTONDOWN, 0, MakeLParam(4, 4));
+  SendMessage(ACombo.Handle, LM_MBUTTONUP, 0, MakeLParam(4, 4));
+  ClickAt(ACombo);
+  AssertTrue('setup: the list is open', ACombo.DroppedDown);
+end;
+
+procedure TPopoverWindow720Case.PickTheNext;
+var
+  list: TWinControl;
+begin
+  list := Screen.ActiveCustomForm.Controls[0] as TWinControl;
+  SendMessage(list.Handle, LM_KEYDOWN, VK_DOWN, 1);
+  SendMessage(list.Handle, LM_KEYDOWN, VK_RETURN, 1);
+  Pump720(30);
+end;
+
+procedure TPopoverWindow720Case.NoteException(Sender: TObject; E: Exception);
+begin
+  FFailure := E.ClassName + ': ' + E.Message;
+end;
+
+procedure TPopoverWindow720Case.LeaveItToAStranger;
+begin
+  ShowWindow(FStranger, SW_SHOWNA);
+  Activate720(FStranger);
+  AssertTrue('setup: the stranger is the active window', GetActiveWindow = FStranger);
 end;
 
 procedure TPopoverPassiveWindow720Test.TestTheFocusStaysWhereItIs;
@@ -5631,6 +5685,7 @@ var
   P: TPopWindowed;
   c: TTyComboBox;
   f: TForm;
+  hint: THintWindow;
 begin
   P := TPopWindowed(FPop);
   P.CloseOnMouseLeave := True;
@@ -5668,6 +5723,16 @@ begin
     P.WatchTick(5000);
     AssertTrue('up while a window of a control in it is', P.Showing);
     f.Hide;
+    { The value beside the thumb of a track bar in it: the mouse is dragging that, then. }
+    hint := THintWindow.Create(FFirst);
+    try
+      hint.SetBounds(CFar720 + 600, CFar720, 50, 20);
+      TyShowPassive(hint);
+      P.WatchTick(5000);
+      AssertTrue('and while a hint of a control in it is', P.Showing);
+    finally
+      hint.Free;
+    end;
     P.WatchTick(5000);
     AssertFalse('and not after', P.Showing);
   finally
@@ -6004,14 +6069,10 @@ begin
   FCombo.Items.CommaText := 'One,Two,Three';
   FItemClicks := 0;
   FFailure := '';
-  FStranger := CreateWindowEx720(0, 'STATIC', '', LongInt(WS_POPUP), CFar720 + 600, CFar720, 100,
-    50, 0, 0, HInstance, nil);
-  AssertTrue('setup: a window', FStranger <> 0);
 end;
 
 procedure TPopoverOpened745Test.TearDown;
 begin
-  DestroyWindow(FStranger);
   FreeAndNil(FMenu);
   inherited TearDown;
   FCombo := nil;
@@ -6026,9 +6087,6 @@ begin
     and (GetActiveWindow = TPopWindowed(FPop).Win.Handle));
   AssertFalse('setup: an ordinary one', TPopWindowed(FPop).IsPassive);
 end;
-
-type
-  TComboAccess = class(TTyComboBox);   // FCloseUpTick
 
 { A combo box does not open again right after it has closed; as if that were long ago. }
 procedure ClickCombo(ACase: TPopoverOpened745Test; ACombo: TTyComboBox);
@@ -6063,13 +6121,6 @@ end;
 function TPopoverOpened745Test.OpenedContent: TWinControl;
 begin
   Result := Opened.Controls[0] as TWinControl;
-end;
-
-procedure TPopoverOpened745Test.LeaveItToAStranger;
-begin
-  ShowWindow(FStranger, SW_SHOWNA);
-  Activate720(FStranger);
-  AssertTrue('setup: the stranger is the active window', GetActiveWindow = FStranger);
 end;
 
 procedure TPopoverOpened745Test.CheckUnder(const AMsg: string);

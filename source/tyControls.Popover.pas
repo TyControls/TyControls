@@ -38,7 +38,8 @@ uses
   Classes, SysUtils, Types, Controls, Forms, Graphics, ExtCtrls, LCLType, LCLIntf,
   LCLVersion, LMessages,   // the user-input handler's signature differs by LCL version
   tyControls.Types, tyControls.Animation, tyControls.Component, tyControls.Painter, tyControls.Base,
-  tyControls.Controller, tyControls.StyleModel;
+  tyControls.Controller, tyControls.StyleModel,
+  tyControls.Popup;        // TTyOpenedForm (#745), TyPopupWorkArea (#148)
 
 const
   { Built-in logical-px defaults (96-PPI baseline) for the popover's own metrics. A skin
@@ -360,7 +361,7 @@ type
 
     It holds no state of its own: it paints by calling back into the component, so the card
     is fully renderable with no window at all. }
-  TTyPopoverWindow = class(TForm)
+  TTyPopoverWindow = class(TTyOpenedForm)
   private
     FOwnerPop: TTyCustomPopover;
     FSide: TTyPopoverSide;
@@ -370,6 +371,8 @@ type
     procedure ApplyShape;
     procedure DoDeactivate(Sender: TObject);
   protected
+    { The form the popover was put up over. }
+    function GetOpener: TCustomForm; override;
     procedure CreateWnd; override;
     procedure Paint; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
@@ -954,12 +957,15 @@ type
   that held the reference has been changed. }
 procedure TyDropFreeNotificationLink(A, B: TComponent);
 
+{ Whether a popover that was put up from inside AWindow is showing, with the focus or without. One
+  that is fading out is not. }
+function TyPopoverShowingIn(AWindow: TCustomForm): Boolean;
+
 implementation
 
 uses
   Math, Menus, BGRABitmapTypes, BGRACanvas2D,
-  tyControls.PlatformWS,
-  tyControls.Popup;        // TyPopupWorkArea (#148)
+  tyControls.PlatformWS;
 
 const
   { How often a press on Target that was let through polls the mouse buttons, in ms. Only
@@ -1499,6 +1505,14 @@ begin
   KeyPreview := True;         // Escape must reach us past whatever the content focused
   OnDeactivate := @DoDeactivate;
   Visible := False;
+end;
+
+function TTyPopoverWindow.GetOpener: TCustomForm;
+begin
+  Result := nil;
+  { The LCL tells of a window while it is being made, before it knows its popover. }
+  if FOwnerPop <> nil then Result := FOwnerPop.FHostForm;
+  if Screen.CustomFormIndex(Result) < 0 then Result := nil;
 end;
 
 procedure TTyPopoverWindow.CreateWnd;
@@ -2616,42 +2630,21 @@ begin
   if Result = nil then Result := FTarget;
 end;
 
-{ The form AForm was opened from: for a popover the one it was put up over, for a menu the one it
-  names (#745), otherwise the parent a drop-down is given, or the form of the control that owns it.
-  nil: none. }
-function OpenerOf(AForm: TCustomForm): TCustomForm;
-var
-  c: TControl;
+function TTyCustomPopover.IsOwnWindow(AForm: TCustomForm): Boolean;
 begin
-  if AForm is TTyPopoverWindow then
-  begin
-    Result := nil;
-    { The LCL tells of a window while it is being made, before it knows its popover. }
-    if TTyPopoverWindow(AForm).FOwnerPop <> nil then
-      Result := TTyPopoverWindow(AForm).FOwnerPop.FHostForm;
-    if Screen.CustomFormIndex(Result) < 0 then Result := nil;
-    Exit;
-  end;
-  if (AForm is TTyOpenedForm) and (TTyOpenedForm(AForm).Opener <> nil) then
-    Exit(TTyOpenedForm(AForm).Opener);
-  c := nil;
-  if AForm.PopupParent <> nil then
-    c := AForm.PopupParent
-  else if AForm.Owner is TControl then
-    c := TControl(AForm.Owner);
-  Result := nil;
-  if c <> nil then Result := GetParentForm(c);
+  Result := TyOpenedFrom(AForm, FWin);
 end;
 
-function TTyCustomPopover.IsOwnWindow(AForm: TCustomForm): Boolean;
+function TyPopoverShowingIn(AWindow: TCustomForm): Boolean;
 var
   i: Integer;
+  f: TCustomForm;
 begin
-  for i := 1 to 32 do   // bounded: nothing forbids two forms to name each other
+  for i := 0 to Screen.CustomFormCount - 1 do
   begin
-    if (AForm = nil) or (FWin = nil) then Exit(False);
-    if AForm = FWin then Exit(True);
-    AForm := OpenerOf(AForm);
+    f := Screen.CustomForms[i];
+    if (f is TTyPopoverWindow) and (TTyPopoverWindow(f).FOwnerPop <> nil)
+       and TTyPopoverWindow(f).FOwnerPop.FShowing and TyOpenedFrom(f, AWindow) then Exit(True);
   end;
   Result := False;
 end;
@@ -2664,12 +2657,6 @@ end;
 function TTyCustomPopover.FocusInOpened: Boolean;
 begin
   Result := (Screen.ActiveCustomForm <> FWin) and IsOwnWindow(Screen.ActiveCustomForm);
-end;
-
-{ Whether AForm, which may be gone, is there and visible. }
-function FormIsUp(AForm: TCustomForm): Boolean;
-begin
-  Result := (Screen.CustomFormIndex(AForm) >= 0) and AForm.Visible;
 end;
 
 { Whether AForm is on screen and not minimised, as the system has it: minimising the application
@@ -2858,7 +2845,7 @@ begin
       EndPassive   // what was opened has closed, or the user has come back from it
     else if IsOwnWindow(Form) or DialogOverLent then
       // it goes on in there
-    else if FormIsUp(old) then
+    else if TyFormIsUp(old) then
       WentElsewhere   // the user left what was opened, or the application did
     else
       FHandedFrom := old;   // closed first: where the activation went was the system's choice
@@ -2880,9 +2867,9 @@ end;
   Where the widgetset cannot give it back the popover goes on watching. }
 procedure TTyCustomPopover.FormVisibleChanged(Sender: TObject; Form: TCustomForm);
 begin
-  if not (FShowing and FPassive and FLent) or Form.Visible or (OpenerOf(Form) <> FWin) then Exit;
+  if not (FShowing and FPassive and FLent) or Form.Visible or (TyOpenerOf(Form) <> FWin) then Exit;
   if DialogOverLent or not Application.Active then Exit;
-  if (Form = FHandedFrom) or not FormIsUp(FActiveForm) then ActivateWindow;
+  if (Form = FHandedFrom) or not TyFormIsUp(FActiveForm) then ActivateWindow;
 end;
 
 procedure TTyCustomPopover.AppDeactivated(Sender: TObject);
@@ -2943,19 +2930,11 @@ begin
 end;
 
 function TTyCustomPopover.HeldOpen: Boolean;
-var
-  i: Integer;
-  f: TCustomForm;
 begin
   if FUserInside and WindowActive then Exit(True);
   // A context menu does not say what window it was opened from. There is one at a time.
-  if (ActivePopupMenu <> nil) or (Application.ModalLevel > FModalLevel) then Exit(True);
-  for i := 0 to Screen.CustomFormCount - 1 do
-  begin
-    f := Screen.CustomForms[i];
-    if (f <> FWin) and f.Visible and IsOwnWindow(f) then Exit(True);
-  end;
-  Result := False;
+  Result := (ActivePopupMenu <> nil) or (Application.ModalLevel > FModalLevel)
+    or TyHasOpened(FWin);
 end;
 
 procedure TTyCustomPopover.WatchTick(AMs: Integer);

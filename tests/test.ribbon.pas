@@ -5,6 +5,11 @@ uses
   Classes, SysUtils, Types, Controls, Forms, LCLType, LCLIntf, LMessages, fpcunit, testregistry,
   tyControls.Base, tyControls.Ribbon, tyControls.PopupSurface, tyControls.Button,
   Menus, tyControls.Menu, tyControls.RibbonGallery, tyControls.RibbonAppMenu, tyControls.RibbonBackstage,
+  {$IFDEF LCLWin32}
+  tyControls.ComboBox, tyControls.CalcEdit, tyControls.Popup,
+  test.popover,        // #766: forms off any screen, and who has the activation
+  test.danglingrefs,
+  {$ENDIF}
   test.monitorscale,   // #667
   test.adoptwatch;   // #382: the form that counts its layout passes, and LookAt
 
@@ -1454,7 +1459,264 @@ begin
   end;
 end;
 
+{$IFDEF LCLWin32}
+type
+  { #766: the window a minimized ribbon shows its page in, the one for the groups that do not fit,
+    and the second opened from the first. Real windows, as TPopupSurfaceOpened766Test has them. }
+  TRibbonOpened766Test = class(TPopoverWindow720Case)
+  private
+    FRibbon: TTyRibbon;
+    FPage: TTyRibbonPage;
+    FGroups: array[0..2] of TTyRibbonGroup;
+    FCombos: array[0..2] of TTyComboBox;
+    function PageWindow: TTyPopupSurface;
+    procedure OpenPage;
+    procedure OpenGroups;
+    procedure CheckHome(const AMsg: string);
+  protected
+    procedure SetUp; override;
+  published
+    procedure TestTheGroupsThatDoNotFit;
+    procedure TestTheMinimizedRibbon;
+    procedure TestTheGroupsThatDoNotFitOnAMinimizedRibbon;
+    procedure TestTheRibbonIsFreedMeanwhile;
+    procedure TestTheFormIsFreedWithAllOfThemOpen;
+  end;
+
+procedure TRibbonOpened766Test.SetUp;
+var
+  i: Integer;
+begin
+  inherited SetUp;
+  FEdit.Top := 200;   // below the ribbon
+  FRibbon := TTyRibbon.Create(FForm);
+  FRibbon.Parent := FForm;
+  FRibbon.Align := alNone;
+  FRibbon.SetBounds(0, 0, 300, 130);
+  FPage := FRibbon.AddPage('Home');
+  for i := 0 to High(FGroups) do
+  begin
+    FGroups[i] := TTyRibbonGroup.Create(FForm);
+    FGroups[i].Parent := FPage;
+    FGroups[i].Align := alLeft;
+    FGroups[i].Left := i * 200;
+    FGroups[i].Width := 180;
+    FCombos[i] := TTyComboBox.Create(FForm);
+    FCombos[i].Parent := FGroups[i];
+    FCombos[i].SetBounds(8, 10, 100, 24);
+    FCombos[i].Items.CommaText := 'One,Two,Three';
+  end;
+  Pump720(20);
+end;
+
+function TRibbonOpened766Test.PageWindow: TTyPopupSurface;
+var
+  i: Integer;
+begin
+  Result := nil;
+  for i := 0 to FRibbon.ComponentCount - 1 do
+    if FRibbon.Components[i] is TTyPopupSurface then
+      Result := TTyPopupSurface(FRibbon.Components[i]);
+end;
+
+procedure TRibbonOpened766Test.OpenPage;
+begin
+  MakeActive;
+  ClickAt(FRibbon, 30);   // the tab
+  AssertTrue('setup: the page is up', (PageWindow <> nil) and PageWindow.Visible);
+  Activate720(PageWindow.Handle);
+  Pump720(20);
+end;
+
+procedure TRibbonOpened766Test.OpenGroups;
+begin
+  ClickAt(MoreButtonOf(FPage));
+  AssertTrue('setup: the groups are up', (FlyOutOf(FPage) <> nil) and FlyOutOf(FPage).Visible);
+  Activate720(FlyOutOf(FPage).Handle);
+  Pump720(20);
+  AssertSame('setup: the last group is in it', TWinControl(FlyOutOf(FPage)), FGroups[2].Parent);
+end;
+
+procedure TRibbonOpened766Test.CheckHome(const AMsg: string);
+var
+  i: Integer;
+begin
+  AssertFalse(AMsg + ': the page''s window is closed', (PageWindow <> nil) and PageWindow.Visible);
+  AssertFalse(AMsg + ': the groups'' too',
+    (FlyOutOf(FPage) <> nil) and FlyOutOf(FPage).Visible);
+  AssertSame(AMsg + ': the page is on the ribbon', TWinControl(FRibbon), FPage.Parent);
+  for i := 0 to High(FGroups) do
+  begin
+    AssertSame(AMsg + ': the groups are on the page', TWinControl(FPage), FGroups[i].Parent);
+    AssertFalse(AMsg + ': no list is left', FCombos[i].DroppedDown);
+  end;
+end;
+
+procedure TRibbonOpened766Test.TestTheGroupsThatDoNotFit;
+begin
+  MakeActive;
+  OpenGroups;
+  OpenListOf(FCombos[2]);
+  Pump720(50);
+  AssertTrue('the list and the groups stay', FCombos[2].DroppedDown and FlyOutOf(FPage).Visible);
+  PickTheNext;
+  AssertEquals('a pick', 0, FCombos[2].ItemIndex);
+  AssertFalse('closes the list', FCombos[2].DroppedDown);
+  AssertTrue('and that only', FlyOutOf(FPage).Visible);
+  AssertTrue('the groups have the keyboard', GetActiveWindow = FlyOutOf(FPage).Handle);
+  OpenListOf(FCombos[2]);
+  ClickAt(FEdit);
+  CheckHome('a click elsewhere');
+  AssertFalse('no room for the last group, as before', FGroups[2].Visible);
+end;
+
+procedure TRibbonOpened766Test.TestTheMinimizedRibbon;
+begin
+  FRibbon.Minimized := True;
+  OpenPage;
+  OpenListOf(FCombos[0]);
+  Pump720(50);
+  AssertTrue('the list and the page stay', FCombos[0].DroppedDown and PageWindow.Visible);
+  PickTheNext;
+  AssertEquals('a pick', 0, FCombos[0].ItemIndex);
+  AssertFalse('closes the list', FCombos[0].DroppedDown);
+  AssertTrue('and that only', PageWindow.Visible);
+  AssertTrue('the page has the keyboard', GetActiveWindow = PageWindow.Handle);
+  OpenListOf(FCombos[0]);
+  ClickAt(FEdit);
+  CheckHome('a click elsewhere');
+end;
+
+{ The window for the groups comes out of the page's window, and the list out of that. }
+procedure TRibbonOpened766Test.TestTheGroupsThatDoNotFitOnAMinimizedRibbon;
+var
+  calc: TTyCalcEdit;
+
+  procedure OpenAll;
+  begin
+    OpenPage;
+    OpenGroups;
+    OpenListOf(FCombos[2]);
+    Pump720(30);
+    AssertTrue('all three are up', PageWindow.Visible and FlyOutOf(FPage).Visible
+      and FCombos[2].DroppedDown);
+  end;
+
+begin
+  FRibbon.Minimized := True;
+  OpenAll;
+  PressEscape(Screen.ActiveCustomForm.Controls[0] as TWinControl);
+  AssertFalse('Escape: the list', FCombos[2].DroppedDown);
+  AssertTrue('and that only', PageWindow.Visible and FlyOutOf(FPage).Visible);
+  PressEscape(FCombos[2]);
+  AssertFalse('Escape: the groups', FlyOutOf(FPage).Visible);
+  AssertTrue('and those only', PageWindow.Visible);
+  AssertSame('they are on the page', TWinControl(FPage), FGroups[2].Parent);
+  AssertTrue('which has the keyboard', GetActiveWindow = PageWindow.Handle);
+  PressEscape(FCombos[0]);
+  CheckHome('Escape: the page');
+
+  OpenAll;
+  ClickAt(FCombos[0]);   // in the page's window
+  AssertFalse('a click there closes the groups', FlyOutOf(FPage).Visible or FCombos[2].DroppedDown);
+  AssertTrue('and not the page', PageWindow.Visible);
+  ClickAt(FEdit);
+  CheckHome('a click elsewhere');
+
+  OpenAll;
+  ClickAt(FEdit);
+  CheckHome('a click elsewhere, all of them open');
+
+  { A calculator sets the focus to its edit as it closes: not on a page that is gone by then. }
+  calc := TTyCalcEdit.Create(FForm);
+  calc.Parent := FGroups[2];
+  calc.SetBounds(8, 40, 100, 24);
+  OpenPage;
+  OpenGroups;
+  ClickAt(calc, calc.Width - 10);
+  AssertTrue('setup: the calculator is up', (Screen.ActiveCustomForm <> FlyOutOf(FPage))
+    and TyHasOpened(FlyOutOf(FPage)));
+  FFailure := '';
+  Application.OnException := @NoteException;
+  try
+    ClickAt(FEdit);
+  finally
+    Application.OnException := nil;
+  end;
+  AssertEquals('nothing is raised', '', FFailure);
+  AssertFalse('the calculator goes', TyHasOpened(FlyOutOf(FPage)));
+  CheckHome('a click elsewhere, with a calculator');
+  AssertTrue('and the user is where he clicked', GetFocus = FEdit.Handle);
+end;
+
+{ Its page is the form's, and the window for the groups the page's: those two are still there. }
+procedure TRibbonOpened766Test.TestTheRibbonIsFreedMeanwhile;
+var
+  minimized: Boolean;
+  i: Integer;
+begin
+  for minimized := False to True do
+  begin
+    if minimized then
+    begin
+      FreeAndNil(FPage);
+      for i := 0 to High(FGroups) do FreeAndNil(FGroups[i]);
+      TearDown;
+      SetUp;
+      FRibbon.Minimized := True;
+      OpenPage;
+    end
+    else
+      MakeActive;
+    OpenGroups;
+    OpenListOf(FCombos[2]);
+    LeaveItToAStranger;
+    BeginPoison;
+    try
+      FreeAndNil(FRibbon);
+      Pump720(20);
+      AssertFalse('the window of the groups goes along', FlyOutOf(FPage).Visible);
+      AssertFalse('and the list', FCombos[2].DroppedDown);
+      for i := 0 to High(FGroups) do
+        AssertSame('the groups are on their page', TWinControl(FPage), FGroups[i].Parent);
+      ClickAt(FEdit);
+    finally
+      EndPoison;
+    end;
+  end;
+end;
+
+procedure TRibbonOpened766Test.TestTheFormIsFreedWithAllOfThemOpen;
+var
+  other: TForm;
+begin
+  other := TForm720.CreateNew(nil);
+  try
+    other.SetBounds(CFar720 + 600, CFar720, 100, 100);
+    other.Show;
+    FRibbon.Minimized := True;
+    OpenPage;
+    OpenGroups;
+    OpenListOf(FCombos[2]);
+    BeginPoison;
+    try
+      FreeAndNil(FForm);
+      Pump720(20);
+      ClickAt(other);
+      other.Hide;
+    finally
+      EndPoison;
+    end;
+  finally
+    other.Free;
+  end;
+end;
+{$ENDIF}
+
 initialization
+  {$IFDEF LCLWin32}
+  RegisterTest(TRibbonOpened766Test);
+  {$ENDIF}
   RegisterTest(TRibbon177Test);
   RegisterTest(TRibbonScaleTest);
   RegisterTest(TRibbonTest);

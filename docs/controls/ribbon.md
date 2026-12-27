@@ -30,6 +30,10 @@ Batch-C 的按钮家族([TTyGlyphButton](glyphbuttons.md)/[TTyGlyphContainerButt
 > 右到左 Ribbon,得在删掉这一行的**同一次提交**里把上面那些装饰件与命中一起挪。
 > `tests/test.rtl.pas` 的 `TRtlExclusionTest` 钉着这条弃权。
 
+功能区折叠(`Minimized`)时点标签弹出的页面,和分组放不下时点 `»` 弹出的窗口,在点别处或者按 Escape 时收起。
+从里面打开的下拉列表、菜单、`TTyPopover` 和对话框算它们自己的东西:选完之后窗口还开着,Escape 也先关里面那个。
+细节与工具条的溢出浮层相同,见 [toolbarex.md 第 8 节](toolbarex.md#8-注意事项)。
+
 ## TTyRibbonPage
 
 一个标签页,托管 `TTyRibbonGroup`(分组通过 `Align=alLeft` 自左向右排布)。`Caption` 是**标签文字**

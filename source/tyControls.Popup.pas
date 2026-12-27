@@ -61,11 +61,13 @@ var
 // ---------------------------------------------------------------------------
 type
   { #745: a pop-up window that says which form it was opened from, where its PopupParent does not:
-    a context menu and a submenu have none. A popover asks, to tell what belongs to it. }
+    a context menu and a submenu have none. A popover and a fly-out ask (TyOpenerOf), to tell
+    what belongs to them. }
   TTyOpenedForm = class(TForm)
   private
     FOpener: TCustomForm;
-    function GetOpener: TCustomForm;
+  protected
+    function GetOpener: TCustomForm; virtual;
   public
     { nil when that form is gone, too. }
     property Opener: TCustomForm read GetOpener write FOpener;
@@ -166,6 +168,18 @@ type
   popup form takes the anchor's form's font, the content the anchor's own. }
 procedure TyHandPopupFont(APopupForm: TCustomForm; AContent, AAnchor: TControl);
 
+{ The form AForm was opened from: the one it names (TTyOpenedForm), otherwise the parent a
+  drop-down is given, or the form of the control that owns it. nil: none; of nil, too. }
+function TyOpenerOf(AForm: TCustomForm): TCustomForm;
+{ Whether AForm is AWindow, or was opened from inside it, in however many steps: a drop-down, a
+  menu, a popover, a fly-out. A window that closes when it loses the activation stays for these. }
+function TyOpenedFrom(AForm, AWindow: TCustomForm): Boolean;
+{ Whether a window that was opened from inside AWindow is up; a hint window as well, unless AHints
+  is off. }
+function TyHasOpened(AWindow: TCustomForm; AHints: Boolean = True): Boolean;
+{ Whether AForm, which may be gone, is there and visible. }
+function TyFormIsUp(AForm: TCustomForm): Boolean;
+
 implementation
 
 uses
@@ -206,6 +220,53 @@ function TTyOpenedForm.GetOpener: TCustomForm;
 begin
   Result := FOpener;
   if Screen.CustomFormIndex(Result) < 0 then Result := nil;
+end;
+
+function TyOpenerOf(AForm: TCustomForm): TCustomForm;
+var
+  c: TControl;
+begin
+  Result := nil;
+  if AForm is TTyOpenedForm then Result := TTyOpenedForm(AForm).Opener;
+  if (Result <> nil) or (AForm = nil) then Exit;
+  c := nil;
+  if AForm.PopupParent <> nil then
+    c := AForm.PopupParent
+  else if AForm.Owner is TControl then
+    c := TControl(AForm.Owner);
+  if c <> nil then Result := GetParentForm(c);
+end;
+
+function TyOpenedFrom(AForm, AWindow: TCustomForm): Boolean;
+var
+  i: Integer;
+begin
+  for i := 1 to 32 do   // bounded: nothing forbids two forms to name each other
+  begin
+    if (AForm = nil) or (AWindow = nil) then Exit(False);
+    if AForm = AWindow then Exit(True);
+    AForm := TyOpenerOf(AForm);
+  end;
+  Result := False;
+end;
+
+function TyHasOpened(AWindow: TCustomForm; AHints: Boolean): Boolean;
+var
+  i: Integer;
+  f: TCustomForm;
+begin
+  for i := 0 to Screen.CustomFormCount - 1 do
+  begin
+    f := Screen.CustomForms[i];
+    if (f <> AWindow) and f.Visible and (AHints or not (f is THintWindow))
+       and TyOpenedFrom(f, AWindow) then Exit(True);
+  end;
+  Result := False;
+end;
+
+function TyFormIsUp(AForm: TCustomForm): Boolean;
+begin
+  Result := (Screen.CustomFormIndex(AForm) >= 0) and AForm.Visible;
 end;
 
 destructor TDropdownForm.Destroy;

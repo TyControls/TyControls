@@ -4,6 +4,13 @@ interface
 uses
   Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType,
   fpcunit, testregistry,
+  {$IFDEF LCLWin32}
+  Menus, LMessages, LCLIntf,
+  tyControls.ComboBox, tyControls.DropButtons, tyControls.Menu, tyControls.Popover,
+  tyControls.PlatformWS,
+  test.popover,   // #766: forms off any screen, and who has the activation
+  test.danglingrefs,
+  {$ENDIF}
   tyControls.ToolBar, tyControls.ToolBarEx, tyControls.Button, tyControls.Panel,
   tyControls.GlyphButtons, tyControls.PopupSurface, test.monitorscale;
 type
@@ -106,6 +113,48 @@ type
     procedure TestAToolNobodyOwnsFreedInTheFlyout;
     procedure TestToolsAsWideAsTheirCaptionsScaledWhileTheFlyoutIsUp;
   end;
+
+  {$IFDEF LCLWin32}
+  { #766: the tools in the open flyout open windows of their own. Real windows, as
+    TPopupSurfaceOpened766Test has them, which tests the watching itself. }
+  TToolBarExOpened766Test = class(TPopoverWindow720Case)
+  private
+    FBar: TTyToolBarEx;
+    FCombo: TTyComboBox;         // a THomingCombo
+    FCommand: TTySpeedButton;
+    FMenu: TTyPopupMenu;
+    FPicks: Integer;
+    FRuns: Integer;
+    FPopFor: TTyPopover;
+    FOwn: TForm;
+    procedure Pick(Sender: TObject);
+    procedure Run(Sender: TObject);
+    procedure RunDialog(Sender: TObject);
+    procedure RunPopover(Sender: TObject);
+    procedure RunSlowMenu(Sender: TObject);
+    procedure RunOwnWindow(Sender: TObject);
+    procedure WidenTheBar(Sender: TObject);
+    procedure LookAround;
+    function Flyout: TTyPopupSurface;
+    procedure OpenFlyout(AFromTheForm: Boolean = True);
+    procedure CheckOpen(const AMsg: string);
+    procedure CheckOnTheBar(const AMsg: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAComboBoxInTheFlyout;
+    procedure TestAMenuOfATool;
+    procedure TestAToolThatIsClickedClosesIt;
+    procedure TestAToolThatShowsAPopover;
+    procedure TestAToolWithSomethingOpenAlready;
+    procedure TestOnAPopover;
+    procedure TestTheBarIsResizedMeanwhile;
+    procedure TestTheToolIsFreedMeanwhile;
+    procedure TestTheBarIsFreedMeanwhile;
+    procedure TestTheFormIsFreedMeanwhile;
+  end;
+  {$ENDIF}
 
 implementation
 
@@ -1197,8 +1246,465 @@ begin
   AssertEquals('as wide as one that stayed', FTools[0].Width, FTools[7].Width);
 end;
 
+{$IFDEF LCLWin32}
+{ ---- TToolBarExOpened766Test ---- }
+
+type
+  { Counts its homecomings. }
+  THomingCombo = class(TTyComboBox)
+  protected
+    procedure SetParent(NewParent: TWinControl); override;
+  public
+    Returned: Integer;
+  end;
+
+procedure THomingCombo.SetParent(NewParent: TWinControl);
+begin
+  if (NewParent is TTyToolBarEx) and (Parent <> NewParent) then Inc(Returned);
+  inherited SetParent(NewParent);
+end;
+
+procedure TToolBarExOpened766Test.SetUp;
+var
+  i: Integer;
+  t: TTySpeedButton;
+begin
+  inherited SetUp;
+  FBar := TTyToolBarEx.Create(FForm);
+  FBar.Parent := FForm;
+  FBar.Align := alNone;
+  FBar.SetBounds(10, 200, 200, 32);
+  for i := 0 to 1 do
+  begin
+    t := TTySpeedButton.Create(FForm);
+    t.Parent := FBar;
+    t.Left := i * 80;
+    t.Width := 70;
+  end;
+  FCombo := THomingCombo.Create(FForm);
+  FCombo.Parent := FBar;
+  FCombo.Left := 200;
+  FCombo.Width := 100;
+  FCombo.Items.CommaText := 'One,Two,Three';
+  FCombo.OnChange := @Pick;
+  FCommand := TTySpeedButton.Create(FForm);
+  FCommand.Parent := FBar;
+  FCommand.Left := 400;
+  FCommand.Width := 70;
+  FCommand.OnClick := @Run;
+  FMenu := nil;
+  FPopFor := nil;
+  FPicks := 0;
+  FRuns := 0;
+end;
+
+procedure TToolBarExOpened766Test.TearDown;
+begin
+  FreeAndNil(FMenu);
+  FreeAndNil(FPopFor);
+  inherited TearDown;
+end;
+
+procedure TToolBarExOpened766Test.Pick(Sender: TObject);
+begin
+  Inc(FPicks);
+end;
+
+procedure TToolBarExOpened766Test.Run(Sender: TObject);
+begin
+  Inc(FRuns);
+end;
+
+procedure TToolBarExOpened766Test.LookAround;
+begin
+  Pump720(20);
+  AssertTrue('the flyout stays under the dialog', Flyout.Visible);
+  AssertSame('with the tools', TWinControl(Flyout), FCombo.Parent);
+end;
+
+procedure TToolBarExOpened766Test.RunDialog(Sender: TObject);
+begin
+  Inc(FRuns);
+  try
+    RunInModal(@LookAround, False);
+  except
+    on E: Exception do FFailure := E.Message;   // this runs inside a message
+  end;
+end;
+
+procedure TToolBarExOpened766Test.RunPopover(Sender: TObject);
+begin
+  Inc(FRuns);
+  FPopFor.ShowFor(TControl(Sender));
+end;
+
+procedure TToolBarExOpened766Test.RunSlowMenu(Sender: TObject);
+begin
+  Inc(FRuns);
+  ActivePopupMenu := FMenu;
+end;
+
+{ As the documentation has it: a window of the application's own that names the form of the tool. }
+procedure TToolBarExOpened766Test.RunOwnWindow(Sender: TObject);
+begin
+  Inc(FRuns);
+  FOwn.PopupMode := pmExplicit;
+  FOwn.PopupParent := GetParentForm(TControl(Sender));
+  TyShowPassive(FOwn);
+  TySetPopupNoActivate(FOwn, False);
+  Activate720(FOwn.Handle);
+end;
+
+procedure TToolBarExOpened766Test.WidenTheBar(Sender: TObject);
+begin
+  FBar.Width := 480;
+end;
+
+function TToolBarExOpened766Test.Flyout: TTyPopupSurface;
+var
+  i: Integer;
+begin
+  Result := nil;
+  for i := 0 to FBar.ComponentCount - 1 do
+    if FBar.Components[i] is TTyPopupSurface then Result := TTyPopupSurface(FBar.Components[i]);
+end;
+
+procedure TToolBarExOpened766Test.OpenFlyout(AFromTheForm: Boolean);
+var
+  i: Integer;
+begin
+  if AFromTheForm then MakeActive;
+  for i := 0 to FBar.ControlCount - 1 do
+    if FBar.Controls[i].Visible and (FBar.Controls[i].ClassType = TTyGlyphButton) then
+    begin
+      ClickAt(TWinControl(FBar.Controls[i]));
+      Break;
+    end;
+  AssertTrue('setup: the flyout is up', (Flyout <> nil) and Flyout.Visible);
+  Activate720(Flyout.Handle);
+  Pump720(20);
+  if FCombo <> nil then THomingCombo(FCombo).Returned := 0;
+  CheckOpen('setup');
+end;
+
+procedure TToolBarExOpened766Test.CheckOpen(const AMsg: string);
+begin
+  AssertTrue(AMsg + ': the flyout is up', Flyout.Visible and IsWindowVisible(Flyout.Handle));
+  if FCombo = nil then Exit;
+  AssertSame(AMsg + ': the combo box is in it', TWinControl(Flyout), FCombo.Parent);
+  AssertTrue(AMsg + ': to be seen', FCombo.IsVisible);
+  AssertEquals(AMsg + ': it has not been away', 0, THomingCombo(FCombo).Returned);
+end;
+
+procedure TToolBarExOpened766Test.CheckOnTheBar(const AMsg: string);
+begin
+  AssertFalse(AMsg + ': the flyout is closed', Flyout.Visible);
+  AssertFalse(AMsg + ': no list is left', FCombo.DroppedDown);
+  AssertSame(AMsg + ': the combo box is back', TWinControl(FBar), FCombo.Parent);
+  AssertEquals(AMsg + ': once', 1, THomingCombo(FCombo).Returned);
+  AssertFalse(AMsg + ': where there is no room for it', FCombo.Visible);
+  AssertTrue(AMsg + ': the button for the rest is there', FBar.OverflowVisible);
+end;
+
+{ The issue: the flyout went as the list opened, and the combo box with it. }
+procedure TToolBarExOpened766Test.TestAComboBoxInTheFlyout;
+var
+  turn: Integer;
+begin
+  OpenFlyout;
+  for turn := 1 to 2 do
+  begin
+    OpenListOf(FCombo);
+    Pump720(50);
+    AssertTrue('the list stays open', FCombo.DroppedDown);
+    CheckOpen('with the list open');
+    PickTheNext;
+    AssertEquals('picked', turn, FPicks);
+    AssertFalse('the list closes', FCombo.DroppedDown);
+    CheckOpen('picked');
+    AssertTrue('it has the activation', GetActiveWindow = Flyout.Handle);
+  end;
+  ClickAt(FEdit);
+  CheckOnTheBar('a click elsewhere');
+  OpenFlyout;
+  OpenListOf(FCombo);
+  ClickAt(FEdit);
+  CheckOnTheBar('a click elsewhere with the list open');
+end;
+
+{ By its arrow or by its whole face, whose OnClick runs as well: the flyout stays for the menu. }
+procedure TToolBarExOpened766Test.TestAMenuOfATool;
+var
+  item: TMenuItem;
+  kind: Integer;
+  b: TTyCustomButton;
+  t: TTyToolButton;
+begin
+  FMenu := TTyPopupMenu.Create(nil);
+  item := TMenuItem.Create(FMenu);
+  item.Caption := 'First';
+  item.OnClick := @Pick;
+  FMenu.Items.Add(item);
+  for kind := 0 to 2 do
+  begin
+    if kind = 2 then
+    begin
+      b := TTyMenuButton.Create(FForm);
+      TTyMenuButton(b).DropDownMenu := FMenu;
+    end
+    else
+    begin
+      t := TTyToolButton.Create(FForm);
+      if kind = 0 then t.Style := tbsDropDown else t.Style := tbsButtonDrop;
+      t.DropdownMenu := FMenu;
+      b := t;
+    end;
+    b.OnClick := @Run;
+    b.Caption := 'Menu';
+    b.Parent := FBar;
+    b.Left := 300;
+    b.Width := 80;
+    FPicks := 0;
+    FRuns := 0;
+    OpenFlyout;
+    ClickAt(b, b.Width - 10);
+    Pump720(30);
+    AssertTrue(Format('kind %d: the menu is up', [kind]), ActivePopupMenu = FMenu);
+    AssertEquals(Format('kind %d: its OnClick', [kind]), Ord(kind > 0), FRuns);
+    CheckOpen(Format('kind %d: with the menu open', [kind]));
+    PickTheNext;
+    AssertEquals(Format('kind %d: picked', [kind]), 1, FPicks);
+    AssertNull(Format('kind %d: the menu is closed', [kind]), ActivePopupMenu);
+    CheckOpen(Format('kind %d: picked', [kind]));
+    ClickAt(FCommand);
+    AssertEquals('a click on another tool runs it', Ord(kind > 0) + 1, FRuns);
+    CheckOnTheBar('and closes the flyout, as ever');
+    b.Free;
+  end;
+
+  { Where the focus comes to the menu only a while after it is up. }
+  FCommand.OnClick := @RunSlowMenu;
+  OpenFlyout;
+  ClickAt(FCommand);
+  try
+    CheckOpen('a menu without the focus yet');
+  finally
+    ActivePopupMenu := nil;
+  end;
+  ClickAt(FEdit);
+  CheckOnTheBar('a click elsewhere');
+end;
+
+procedure TToolBarExOpened766Test.TestAToolThatIsClickedClosesIt;
+begin
+  OpenFlyout;
+  ClickAt(FCommand);
+  AssertEquals('it runs', 1, FRuns);
+  CheckOnTheBar('a click');
+  FCommand.OnClick := @RunDialog;
+  FFailure := '';
+  OpenFlyout;
+  ClickAt(FCommand);
+  if FFailure <> '' then Fail(FFailure);
+  AssertEquals('it shows a dialog', 2, FRuns);
+  CheckOnTheBar('the dialog is over');
+end;
+
+procedure TToolBarExOpened766Test.TestAToolThatShowsAPopover;
+var
+  box: TWinControl;
+  takesFocus: Boolean;
+begin
+  FPopFor := NewInner(box);
+  FCommand.OnClick := @RunPopover;
+  for takesFocus := True downto False do
+  begin
+    FPopFor.ActivateOnPopup := takesFocus;
+    FRuns := 0;
+    OpenFlyout;
+    ClickAt(FCommand);
+    AssertEquals('it is clicked', 1, FRuns);
+    AssertTrue('the popover is up', FPopFor.Showing);
+    CheckOpen('and what it stands at');
+    Pump720(150);
+    AssertTrue('a while later too', FPopFor.Showing);
+    FPopFor.Hide;
+    CheckOpen('it is closed');
+    ClickAt(FEdit);
+    CheckOnTheBar('a click elsewhere');
+  end;
+
+  FCommand.OnClick := @RunOwnWindow;
+  FOwn := TForm720.CreateNew(nil);
+  try
+    FOwn.SetBounds(CFar720 + 600, CFar720, 100, 100);
+    OpenFlyout;
+    ClickAt(FCommand);
+    CheckOpen('a window of the application''s own');
+    FOwn.Hide;
+    CheckOpen('that is closed');
+    ClickAt(FEdit);
+    CheckOnTheBar('a click elsewhere, again');
+  finally
+    FreeAndNil(FOwn);
+  end;
+end;
+
+{ What was up before the click, without the focus, does not keep the flyout: a popover that shows
+  what a tool is for and fades out as the tool is clicked, and the list of what one may mean. }
+procedure TToolBarExOpened766Test.TestAToolWithSomethingOpenAlready;
+var
+  box, field: TWinControl;
+begin
+  FPop.CloseOnClickOutside := False;   // one that has nothing to do with the flyout
+  MakeActive;
+  FPop.Show;
+  FPopFor := NewInner(box);
+  FPopFor.AnimationsEnabled := True;
+  FPopFor.AnimationOptions.HidingAnimationTime := 5000;
+  OpenFlyout;
+  AssertTrue('setup: the popover of the form is up', FPop.Showing);
+  FPopFor.ShowFor(FCommand);
+  Pump720(20);
+  AssertTrue('setup: the popover is up', FPopFor.Showing);
+  CheckOpen('without the focus');
+  ClickAt(FCommand);
+  AssertEquals('the tool runs', 1, FRuns);
+  AssertFalse('the popover goes', FPopFor.Showing);
+  CheckOnTheBar('and the flyout');
+  FreeAndNil(FPopFor);
+  box.Free;
+
+  FCombo.Style := csDropDown;
+  FCombo.AutoDropDown := True;
+  OpenFlyout;
+  field := FCombo.Controls[0] as TWinControl;
+  ClickAt(field);
+  SendMessage(field.Handle, LM_KEYDOWN, VK_DOWN, 1);
+  Pump720(20);
+  AssertTrue('setup: the list is open', FCombo.DroppedDown);
+  CheckOpen('without the focus, again');
+  ClickAt(FCommand);
+  AssertEquals('the tool runs, again', 2, FRuns);
+  AssertFalse('and the flyout goes', Flyout.Visible);
+end;
+
+{ The program hides it, with the flyout of the bar that is on it open, and a list over that. Its
+  content is home, on the form, by the time it goes. }
+procedure TToolBarExOpened766Test.TestOnAPopover;
+begin
+  FBar.Parent := FPanel;
+  FBar.SetBounds(0, 0, 200, 32);
+  FPop.ActivateOnPopup := True;
+  MakeActive;
+  FPop.Show;
+  Pump720(20);
+  OpenFlyout(False);
+  OpenListOf(FCombo);
+  CheckOpen('with the list open');
+  AssertTrue('and the popover', FPop.Showing);
+  FPop.Hide;
+  Pump720(20);
+  CheckOnTheBar('hidden');
+end;
+
+procedure TToolBarExOpened766Test.TestTheBarIsResizedMeanwhile;
+begin
+  FCombo.OnChange := @WidenTheBar;
+  OpenFlyout;
+  OpenListOf(FCombo);
+  PickTheNext;
+  AssertEquals('setup: the pick has made the bar wide', 480, FBar.Width);
+  CheckOpen('it stays');
+  ClickAt(FEdit);
+  AssertFalse('the flyout closes', Flyout.Visible);
+  AssertSame('the combo box is on the bar', TWinControl(FBar), FCombo.Parent);
+  AssertTrue('where there is room for it now', FCombo.Visible);
+  AssertFalse('and for all of them', FBar.OverflowVisible);
+end;
+
+procedure TToolBarExOpened766Test.TestTheToolIsFreedMeanwhile;
+begin
+  OpenFlyout;
+  OpenListOf(FCombo);
+  BeginPoison;
+  try
+    FreeAndNil(FCombo);
+    Pump720(20);
+    CheckOpen('the combo box is gone, and its list');
+    AssertTrue('the flyout has the activation', GetActiveWindow = Flyout.Handle);
+    ClickAt(FEdit);
+  finally
+    EndPoison;
+  end;
+  AssertFalse('a click elsewhere', Flyout.Visible);
+  AssertEquals('the other one is in the overflow', 1, FBar.OverflowCount);
+end;
+
+{ Whoever gets the activation as the flyout goes; where nobody does, nothing tells the list. }
+procedure TToolBarExOpened766Test.TestTheBarIsFreedMeanwhile;
+var
+  form: TCustomForm;
+  nobody: Boolean;
+begin
+  for nobody := False to True do
+  begin
+    if nobody then
+    begin
+      TearDown;
+      SetUp;
+    end;
+    OpenFlyout;
+    form := Flyout;
+    OpenListOf(FCombo);
+    if nobody then LeaveItToAStranger;
+    BeginPoison;
+    try
+      FreeAndNil(FBar);
+      Pump720(20);
+      AssertTrue('the flyout is gone', Screen.CustomFormIndex(form) < 0);
+      AssertFalse('and the list', FCombo.DroppedDown);
+      AssertSame('the tools are where the bar was', FForm, FCombo.Parent);
+      AssertFalse('not to be seen', FCombo.Visible);
+      FCommand.Click;
+      AssertEquals('they have their OnClick', 1, FRuns);
+      ClickAt(FEdit);
+    finally
+      EndPoison;
+    end;
+  end;
+end;
+
+procedure TToolBarExOpened766Test.TestTheFormIsFreedMeanwhile;
+var
+  other: TForm;
+begin
+  other := TForm720.CreateNew(nil);
+  try
+    other.SetBounds(CFar720 + 600, CFar720, 100, 100);
+    other.Show;
+    OpenFlyout;
+    OpenListOf(FCombo);
+    BeginPoison;
+    try
+      FreeAndNil(FForm);
+      Pump720(20);
+      ClickAt(other);
+      other.Hide;
+    finally
+      EndPoison;
+    end;
+  finally
+    other.Free;
+  end;
+end;
+{$ENDIF}
+
 initialization
   RegisterTest(TToolBarExOverflowTest);
   RegisterTest(TToolBarExControlTest);
   RegisterTest(TToolBarExFlyoutTest);
+  {$IFDEF LCLWin32}
+  RegisterTest(TToolBarExOpened766Test);
+  {$ENDIF}
 end.
