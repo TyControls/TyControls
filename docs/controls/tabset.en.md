@@ -47,4 +47,6 @@ Use `TyTab:disabled` in the theme to style a disabled item. When normal and disa
 TyTab:disabled { color: var(--muted); }
 ```
 
+When the whole strip is disabled, the `opacity` of `TyTabSet:disabled` fades it as a whole, once: a tab that is disabled as well is no paler than the others, and an icon is dimmed with it and not once more: the paired or grey picture of its image list is used, its `DisabledOpacity` is not. Tabs drawn with `DefaultDrawTab` fade with the strip.
+
 `OnDrawTab` and `OnDrawTabContent` receive `tdsDisabled` for a disabled item and when the entire strip or a parent is disabled. Use `TabItems[I].Enabled` to inspect the item's own setting.

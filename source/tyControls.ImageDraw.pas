@@ -104,9 +104,13 @@ procedure TyBlitImage(ADest: TBGRABitmap; AList: TCustomImageList; AIndex: Integ
   AX, AY, ASizePx, APPI: Integer; AGhosted: Boolean; AInk: TTyColor = TyGlyphColorDefault);
 { TyBlitImage onto a painter's layer, with the position and size in LAYOUT pixels: they are
   mapped by the painter's device scale and the icon is taken at its raster PPI, so it stays
-  sharp on a Retina layer (#83). At S = 1 it is TyBlitImage(P.Bitmap, ..., P.PPI, ...). }
+  sharp on a Retina layer (#83). At S = 1 it is TyBlitImage(P.Bitmap, ..., P.PPI, ...).
+  AHostFades (#763): the control fades its whole layer while it is disabled, this picture with
+  it. Ghosted, a picture of our list is then its pair, or grey, but not faded to the list's
+  DisabledOpacity as well. }
 procedure TyBlitImageScaled(P: TTyPainter; AList: TCustomImageList; AIndex: Integer;
-  AX, AY, ASizePx: Integer; AGhosted: Boolean; AInk: TTyColor = TyGlyphColorDefault);
+  AX, AY, ASizePx: Integer; AGhosted: Boolean; AInk: TTyColor = TyGlyphColorDefault;
+  AHostFades: Boolean = False);
 
 { AInk at the ghosted strength, for a row that is ghosted while its text is not (a cut item):
   a glyph drawn in the ink is not faded by AGhosted, so the fade goes into the ink and the
@@ -468,11 +472,11 @@ end;
   DisabledOpacity and DisabledGrayscale say). A glyph drawn in AInk comes from the list in that
   colour and is not ghosted on top of it. }
 function TyTakeVectorBitmap(AList: TTyCustomVirtualImageList; AIndex, ASizePx: Integer;
-  AGhosted: Boolean; AInk: TTyColor): TBGRABitmap;
+  AGhosted: Boolean; AInk: TTyColor; AFade: Boolean = True): TBGRABitmap;
 begin
   if (AIndex < 0) or (AIndex >= AList.Names.Count) then Exit(nil);
   if AGhosted then
-    Result := AList.CachedDisabledIndex(AIndex, ASizePx, AInk)
+    Result := AList.CachedDisabledIndex(AIndex, ASizePx, AInk, AFade)
   else
     Result := AList.CachedIndex(AIndex, ASizePx, AInk);
 end;
@@ -812,11 +816,19 @@ begin
 end;
 
 procedure TyBlitImageScaled(P: TTyPainter; AList: TCustomImageList; AIndex: Integer;
-  AX, AY, ASizePx: Integer; AGhosted: Boolean; AInk: TTyColor);
+  AX, AY, ASizePx: Integer; AGhosted: Boolean; AInk: TTyColor; AHostFades: Boolean);
 var
   bmp: TBGRABitmap;
   lw, lh: Integer;
 begin
+  if AGhosted and AHostFades and (AList is TTyCustomVirtualImageList) then
+  begin
+    if (P.Bitmap = nil) or (ASizePx < 1) then Exit;
+    bmp := TyTakeVectorBitmap(TTyCustomVirtualImageList(AList), AIndex, P.Dev(ASizePx), True, AInk,
+      False);
+    if bmp <> nil then P.Bitmap.PutImage(P.Dev(AX), P.Dev(AY), bmp, dmDrawWithTransparency);
+    Exit;
+  end;
   if (P.DeviceScale <= 1) or (AList is TTyCustomVirtualImageList) then
   begin
     { S = 1 is TyBlitImage exactly; our own list renders the vector at the raster size. }

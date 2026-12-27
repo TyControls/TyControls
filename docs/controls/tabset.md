@@ -19,7 +19,7 @@
 
 | typeKey | 画什么 |
 |---|---|
-| `TyTabSet` | 外框键。**但本控件是"纯标题条"，只用到它的 `border-color` + `border-width`**——那条页签下方的基线。见下方说明 |
+| `TyTabSet` | 外框键。**但本控件是"纯标题条"，只用到它的 `border-color` + `border-width`**（页签下方的那条基线）和 `opacity`（整条变淡，内置主题写在 `:disabled` 里）。见下方说明 |
 | `TyTab` | 每个页签头的 `:normal` / `:hover` / `:active`（选中）/ `:disabled`（单项禁用）。溢出时的左右滚动箭头也取 `TyTab:normal` 的文字色 |
 | `TyTab.preview` | 预览页签（状态里 `Preview = True`）的页签头；内置主题不写这条规则，斜体来自令牌 `--tab-preview-font-style` |
 | `TyTabClose` | 关闭 × 悬停时垫在字形下的底片（底色、圆角；图钉上也有）。关闭按钮的其余样式用 `--tab-close-*` 令牌，见 §5「关闭按钮」 |
@@ -32,8 +32,8 @@
 > 而真正生效的键叫着一个不存在的控件的名。现在两者归一。
 > 内建主题把 `TyTabControl, TyTabSet` 写在同一条规则里，解析值一个没变。
 
-> **纯标题条只吃 `border-color` / `border-width`。** 因为 `HasPageBody = False`，
-> 引擎会**跳过 `DrawFrame`**，只用外框的边框色与边框宽在页签条底部铺一条基线轨。
+> **纯标题条只吃 `border-color` / `border-width` / `opacity`。** 因为 `HasPageBody = False`，
+> 引擎会**跳过 `DrawFrame`**，只用外框的边框色与边框宽在页签条底部铺一条基线轨，`opacity` 则把整条（连页签）调淡。
 > 所以写在 `TyTabSet` 上的 `background` / `border-radius` / `shadow` / `outline` **不会被画出来**
 > （图片主题下的 `glass` 是例外，它参与内容区的玻璃底）。
 > 想做 Material 那种"2px 强调色下划线"，现在改 `TyTabSet { border-width; border-color }` 即可，
@@ -151,12 +151,14 @@ uses tyControls.TabSet;
 |--------|------|----------|
 | `TyTabSet` | `:hover` | 鼠标悬停控件 |
 | `TyTabSet` | `:focus` | 获得键盘焦点 |
-| `TyTabSet` | `:disabled` | `Enabled = False` |
+| `TyTabSet` | `:disabled` | 控件或它的某个父控件 `Enabled = False` |
 | `TyTab` | `:hover` | 鼠标悬停在该页签头（`FHoverTab`） |
 | `TyTab` | `:active` | 该页签为当前选中项（`I = FTabIndex`） |
 | `TyTab` | `:disabled` | `TabItems[I].Enabled = False`。禁用态与普通态的文字色相同时，使用主题的 `--muted` |
 
-> 外框那三个伪类里，只有会改到 `border-color` / `border-width` 的部分对本控件可见（见上一节）。
+> 外框那三个伪类里，只有会改到 `border-color` / `border-width` / `opacity` 的部分对本控件可见（见上一节）。
+
+> **整条禁用时**，主题的 `TyTabSet:disabled { opacity: … }` 把整条一起调淡一次：单独禁用的页签和别的页签一样淡，图标也只跟着淡这一次（图像列表设的禁用图和灰度照样用，`DisabledOpacity` 不再另算），鼠标停留的高亮不画。在 `OnDrawTab` 里用 `DefaultDrawTab` 画的页签同样变淡。
 
 > **`TyTab:active` = 选中态：** 引擎渲染时把 `I = FTabIndex` 的页签头解析为 `[tysActive]`，因此"选中"用 `:active` 表达；悬停但未选中的页签用 `:hover`，其余用 `:normal`。切换页签时新激活头的背景从 inactive 交叉淡入到 active（约 120ms，`AnimationsEnabled` 控制，无句柄时吸附）。
 

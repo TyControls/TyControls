@@ -4058,7 +4058,7 @@ var
   i, cellL, cellW, padL: Integer;
   cells: TTopCells;
   CellStates: TTyStateSet;
-  rtl, inactive: Boolean;
+  rtl, inactive, enabledBar, dimmed: Boolean;
 begin
   P := TTyPainter.Create;
   try
@@ -4072,6 +4072,11 @@ begin
     S := CurrentStyle;
     DrawFrame(P, R, S);
 
+    { #763: a disabled bar -- or one in a disabled parent -- greys its cells as a disabled item
+      is grey. Where the theme fades the bar with an opacity instead, that is its look: the cells
+      are drawn as at rest, a disabled one too, and fade together. }
+    enabledBar := IsEnabled;
+    dimmed := not enabledBar and (S.Opacity < StyleInState([tysNormal]).Opacity);
     inactive := TyTitleBarInactive(Self);
     cells := MeasureTops(APPI);
     for i := 0 to cells.Count - 1 do
@@ -4085,7 +4090,9 @@ begin
         painted identically to an enabled one -- the user clicks, nothing opens, and the
         bar has told them nothing. Disabled also suppresses the hover highlight, which
         would otherwise invite exactly that click. }
-      if not TopEnabled(i) then
+      if dimmed then
+        Include(CellStates, tysNormal)
+      else if not enabledBar or not TopEnabled(i) then
         Include(CellStates, tysDisabled)
       else
       begin

@@ -539,7 +539,7 @@ type
       font has no cache of its own to borrow from -- RenderGlyph mints a new bitmap every
       call. Keyed on (name, size, colour) and the source, which is ResolveSource's answer: 1 = a
       tinted collection image, 2 = a font glyph; + cDimmed: that picture dimmed for a disabled
-      host (#652). A glyph is known by its codepoint as well, so mapping a name to another one
+      host (#652); + cGreyed: grey, but not dimmed (#763). A glyph is known by its codepoint as well, so mapping a name to another one
       asks for another picture; all of them belong to one FaceStamp of the font and are dropped
       together when it moves. }
     FGlyphCache: TTyPictureCache;
@@ -728,9 +728,11 @@ type
     function RenderDisabledIndex(AIndex, ASizePx: Integer;
       AInk: TTyColor = TyGlyphColorDefault): TBGRABitmap;
     { The same picture BORROWED, as CachedIndex lends an enabled one: it is the list's (or the
-      collection's) own, good until the next call, and must not be changed. }
+      collection's) own, good until the next call, and must not be changed. AFade False (#763) is
+      for a host that fades as a whole while it is disabled, its pictures with it: the pair or
+      the grey picture, but at full strength, since DisabledOpacity would fade it a second time. }
     function CachedDisabledIndex(AIndex, ASizePx: Integer;
-      AInk: TTyColor = TyGlyphColorDefault): TBGRABitmap;
+      AInk: TTyColor = TyGlyphColorDefault; AFade: Boolean = True): TBGRABitmap;
     { Paint item AIndex onto ACanvas at (AX, AY) at the list's DefaultSize.
 
       DELIBERATELY LCL's signature, argument for argument (imglist.pp:356
@@ -2438,6 +2440,7 @@ end;
 
 const
   cDimmed = 8;   { see FGlyphCache }
+  cGreyed = 4;
 
 { The key FGlyphCache has for a picture of ASource, dimmed or not: a glyph is its codepoint. }
 function GlyphKey(ASource: Integer; ACode: Cardinal): Integer;
@@ -2831,10 +2834,10 @@ begin
 end;
 
 function TTyCustomVirtualImageList.CachedDisabledIndex(AIndex, ASizePx: Integer;
-  AInk: TTyColor): TBGRABitmap;
+  AInk: TTyColor; AFade: Boolean): TBGRABitmap;
 var
   nm: string;
-  src: Integer;
+  src, key: Integer;
   code: Cardinal;
   bmp: TBGRABitmap;
 begin
@@ -2854,12 +2857,15 @@ begin
   { Drawn in the host's ink: that is a disabled row's ink already, faded or greyed by the
     theme as the text beside it is. }
   if (bmp = nil) or SourceTakesInk(src, AInk) then Exit(bmp);
+  if not (AFade or FDisabledGrayscale) then Exit(bmp);
   { The ink that does not reach the picture is not part of its key: one dimmed copy serves all. }
-  Result := FindGlyph(GlyphKey(src + cDimmed, code), nm, ASizePx, FGlyphColor);
+  if AFade then key := GlyphKey(src + cDimmed, code) else key := GlyphKey(src + cGreyed, code);
+  Result := FindGlyph(key, nm, ASizePx, FGlyphColor);
   if Result <> nil then Exit;
   Result := bmp.Duplicate as TBGRABitmap;
-  TyDisableBitmap(Result, FDisabledOpacity, FDisabledGrayscale);
-  Result := FGlyphCache.Add(Result, nm, ASizePx, GlyphKey(src + cDimmed, code), FGlyphColor);
+  if AFade then TyDisableBitmap(Result, FDisabledOpacity, FDisabledGrayscale)
+  else TyDisableBitmap(Result, 255, True);
+  Result := FGlyphCache.Add(Result, nm, ASizePx, key, FGlyphColor);
 end;
 
 function TTyCustomVirtualImageList.RenderDisabledIndex(AIndex, ASizePx: Integer;

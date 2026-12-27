@@ -211,13 +211,13 @@ end;
 
 ### 5.1 支持的伪类状态
 
-菜单栏面板（`TyMenuBar`）与弹出面板（`TyMenuView` / `TyMenuPopup`）本身**不使用伪类**——它们只提供背景/边框/圆角/padding 的基础样式。伪类作用在 **`TyMenuItem`**（每个顶层单元格 / 每一行）上：
+菜单栏面板（`TyMenuBar`）与弹出面板（`TyMenuView` / `TyMenuPopup`）本身**不使用伪类**——它们只提供背景/边框/圆角/padding 的基础样式。（主题想让禁用的菜单栏整条变淡，可以写 `TyMenuBar:disabled { opacity: … }`；这时单元格按平时的样子画，和菜单栏一起变淡一次。）伪类作用在 **`TyMenuItem`**（每个顶层单元格 / 每一行）上：
 
 | 伪类 | 触发条件 |
 |------|----------|
 | `:hover` | **菜单栏单元格**：鼠标悬停在该顶层单元格上（`FHotIndex`）。<br>（下拉/弹出的**行**内部用高亮 `FHighlight` 表达"当前行"，映射为下方的 `:active`，不单独用 `:hover`。） |
 | `:active` | **菜单栏单元格**：该单元格的下拉已打开（`FOpenIndex`）。<br>**弹出行**：该行被键盘/鼠标高亮选中（`FHighlight`）。 |
-| `:disabled` | 对应 `TMenuItem.Enabled = False` 的**行**（`TyBuildMenuRows` 中读取 `mi.Enabled`），以及 `Enabled = False` 的**顶层单元格**。禁用**压过** `:hover` / `:active`：禁用的顶层不给悬停高亮，免得那层高亮反过来邀请用户去点一个点不开的东西。 |
+| `:disabled` | 对应 `TMenuItem.Enabled = False` 的**行**（`TyBuildMenuRows` 中读取 `mi.Enabled`），以及 `Enabled = False` 的**顶层单元格**。菜单栏自己或它的某个父控件被禁用时，**所有**顶层单元格都按它画。禁用**压过** `:hover` / `:active`：禁用的顶层不给悬停高亮，免得那层高亮反过来邀请用户去点一个点不开的东西。 |
 
 ### 5.2 light.tycss 内置规则摘要
 

@@ -221,6 +221,8 @@ Coll.Images.Count;                     // -> 3(三张母版)
 2. **跟着文字色画的图**(字形、`TintImages` 下的图片):按控件传进来的禁用文字色画,不再变淡变灰——禁用行的文字色已经是禁用的颜色。
 3. **其他图**:alpha 降到 `DisabledOpacity`;开了 `DisabledGrayscale` 再变成灰度。
 
+`TTyTabSet`、`TTyPageControl` 和 `TTyButtonGroup` 被主题的 `opacity` 整个调淡时(内置主题大多这样画禁用态),图跟着控件一起淡,`DisabledOpacity` 就不再另算,免得淡两次;成对的禁用图和灰度照样用。只禁用一个页签、控件本身不变淡时,`DisabledOpacity` 仍按上面的规则起作用。
+
 ```pascal
 VirtualImageList1.DisabledGrayscale := True;   // 禁用的彩色图标画成灰色
 VirtualImageList1.DisabledOpacity := 160;      // 比默认的 96 实一些

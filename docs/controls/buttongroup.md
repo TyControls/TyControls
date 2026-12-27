@@ -100,7 +100,7 @@ uses tyControls.ButtonGroup;
 |------|----------|
 | `:selected`（别名 `:checked`） | 该段被选中（单选：`= ItemIndex`；多选：其位为 `True`） |
 | `:hover` | 鼠标悬停在该段上（`FHoverSeg`） |
-| `:disabled` | `Enabled = False`（优先级最高，全段禁用，不叠加其它状态） |
+| `:disabled` | `Enabled = False`（优先级最高，全段禁用，不叠加其它状态），或者只有这一段 `Buttons[i].Enabled = False`。主题写了 `opacity` 时，前者整条变淡，后者只有这一段变淡 |
 | `:normal` | 既未选中也未悬停的普通段 |
 
 ### 解析的主题键
@@ -255,7 +255,7 @@ end;
 | `Caption` | `''` | 标题，支持 `&` 助记符。 |
 | `ImageName` / `ImageIndex` | `''` / `-1` | 图标，从控件的 `Images` 里取。规则和库里其他控件一样：名字为准，序号是名字的另一种写法。 |
 | `Hint` | `''` | 鼠标停在这个按钮上时显示（控件的 `ShowHint` 要打开）。没有自己提示的按钮显示控件的 `Hint`，在这些按钮之间移动时提示不会重新弹出，移到有自己提示的按钮上才换。 |
-| `Enabled` | `True` | 禁用的按钮画成 `:disabled`，点不动，键盘也跳过它。 |
+| `Enabled` | `True` | 禁用的按钮画成 `:disabled`（和整个控件禁用时这个按钮的样子一样），点不动，键盘也跳过它。 |
 | `Action` | `nil` | 点击时执行这个动作。标题、提示、图标序号、启用状态跟着动作走。 |
 | `Tag` | `0` | 给点击处理用的稳定标识，按钮增删、换位置都不变。 |
 | `Data` | `nil` | 运行时挂一个指针，不保存。 |

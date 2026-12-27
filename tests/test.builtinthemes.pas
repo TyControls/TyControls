@@ -86,7 +86,8 @@ uses
   tyControls.HtmlLabel, tyControls.TyLabel, tyControls.ButtonGroup, tyControls.ListGroupPanel,
   tyControls.Panel, tyControls.StatusBar, tyControls.HeaderControl,
   tyControls.NavigationView, tyControls.PropertyGrid,
-  tyControls.AdvancedListBox, tyControls.DateTimePicker, tyControls.SpinEdit;
+  tyControls.AdvancedListBox, tyControls.DateTimePicker, tyControls.SpinEdit,
+  Menus, tyControls.TabSet, tyControls.Menu, tyControls.Form;
 
 function ThemesPath(const AName: string): string;
 begin
@@ -1396,6 +1397,7 @@ procedure TThemeDisabledLookTest.DisabledTextAsPainted;
 const
   cW = 150;
   cH = 90;
+  cOneButton = 'one button of a group';
 var
   form: TForm;
   names: TStringList;
@@ -1417,6 +1419,16 @@ var
     names.AddObject(AName, Result);
   end;
 
+  function MainMenu: TMainMenu;
+  var
+    item: TMenuItem;
+  begin
+    Result := TMainMenu.Create(form);
+    item := TMenuItem.Create(Result);
+    item.Caption := 'File';
+    Result.Items.Add(item);
+  end;
+
   procedure PutThemAll;
   var
     values: TTyValueListEditor;
@@ -1425,6 +1437,10 @@ var
     pages: TTyPageControl;
     group: TTyListGroupPanel;
     grid: TTyPropertyGrid;
+    bar: TTyTitleBar;
+    where: string;
+    tabs: TTyTabSet;
+    menu: TTyMenuBar;
   begin
     TTyListBox(Put(TTyListBox, 'a list box')).Items.CommaText := 'one,two,three';
     TTyCheckListBox(Put(TTyCheckListBox, 'a check list box')).Items.CommaText := 'one,two,three';
@@ -1461,6 +1477,24 @@ var
     TTyHeaderControl(Put(TTyHeaderControl, 'a header')).Sections.Add.Text := 'One';
     TTyStatusBar(Put(TTyStatusBar, 'a status bar')).Panels.Add.Text := 'One';
     TTyPanel(Put(TTyPanel, 'a panel')).Caption := 'Panel';
+    TTyButtonGroup(Put(TTyButtonGroup, cOneButton)).Items.Add('One');
+    { #763: these two on a form and on a title bar. That is wide: one with a gradient has a single
+      colour under them. }
+    bar := TTyTitleBar.Create(form);
+    bar.Controller := FCtl;
+    bar.Parent := form;
+    bar.Align := alNone;
+    bar.SetBounds(2 * cW, 0, 40 * cW, 3 * cH);
+    for where in TStringArray.Create('', ' on a title bar') do
+    begin
+      tabs := TTyTabSet(Put(TTyTabSet, 'a tab set' + where));
+      tabs.Tabs.CommaText := 'One,Two';
+      tabs.TabHeight := cH;
+      if where <> '' then tabs.Parent := bar;
+      menu := TTyMenuBar(Put(TTyMenuBar, 'a menu bar' + where));
+      menu.Menu := MainMenu;
+      if where <> '' then menu.Parent := bar;
+    end;
   end;
 
   { As the control paints itself, through the window procedure's own entry. }
@@ -1469,7 +1503,8 @@ var
     bmp: TBitmap;
     dc: HDC;
   begin
-    ctl.Enabled := AEnabled;
+    if Pos(cOneButton, names[i]) = 1 then TTyButtonGroup(ctl).Buttons[0].Enabled := AEnabled
+    else ctl.Enabled := AEnabled;
     bmp := TBitmap.Create;
     try
       bmp.PixelFormat := pf32bit;

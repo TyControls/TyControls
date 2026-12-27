@@ -87,7 +87,7 @@ begin
     'TyToolWindow', 'TyToolWindowActions', 'TyDBCtrlGrid', 'TyDBCtrlGridPanel',
     'TyActivityBar', 'TyGridPanelCell', 'TyImageView', 'TyRibbonQuickAccess', 'TyTabSheet':
       Result := Frame;
-    'TyTabSet': Result := Text + [edge, edgeWidth, glass];
+    'TyTabSet': Result := Text + [edge, edgeWidth, glass, opacity];
     'TyShadowLabel', 'TyGlowLabel', 'TyLinkLabel': Result := Text + [opacity, padding];
     'TyDivider': Result := Text + [opacity, padding, edge];
     'TyBadge': Result := Fill + Text + [padding, opacity];

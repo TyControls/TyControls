@@ -9,7 +9,7 @@ unit test.tabstrip.vcl;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Math, TypInfo, Controls, Forms, Graphics, LCLType, LMessages, Menus, StdCtrls,
+  Classes, SysUtils, Types, Math, TypInfo, Controls, Forms, Graphics, LCLType, LCLIntf, LMessages, Menus, StdCtrls,
   BGRABitmap, BGRABitmapTypes, ComCtrls,
   fpcunit, testregistry,
   ExtCtrls,
@@ -287,6 +287,45 @@ type
     procedure InheritedCaptionTabsCanResetPerTabSettings;
     procedure ALinkedControlIsForgottenWhenItGoes;
     procedure TheStripEndButtonsHaveTooltips;
+  end;
+
+  { #763: a strip that is disabled is faded as the theme says -- all of it, and once. }
+  TTabDisabledLookTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FPanel: TTyPanel;
+    FCtl: TTyStyleController;
+    FSet: TVclTabSet;
+    FPager: TVclPager;
+    FList: TTyVirtualImageList;
+    FProbe: TDrawProbe;
+    procedure Build(const ACss: string = '');
+    procedure GiveImages;
+    function  Shot(AStrip: TTyCustomTabStrip; AClip: PRect = nil): TBGRABitmap;
+    procedure CheckSame(const AWhat: string; A, B: TBGRABitmap);
+    procedure CheckHalfway(const AWhat: string; AOn, AOff: TBGRABitmap; ARail: Integer);
+    procedure CheckFadesOnce(const AWhat: string; AStrip: TTyCustomTabStrip; ARail: Integer = 0);
+    function  Icon: TBGRAPixel;
+    procedure CheckIcon(const AWhat: string; const AColor: TBGRAPixel; AFaded: Boolean);
+    procedure DrawWholeTab(Sender: TObject; ACanvas: TCanvas; AIndex: Integer; ARect: TRect;
+      AState: TTyTabDrawState; var DefaultDraw: Boolean);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure ADisabledStripIsFadedAsAWhole;
+    procedure TabsAHandlerDrawsAreFadedToo;
+    procedure AHandlerCanAskForTheEnabledLook;
+    procedure ADisabledPanelFadesItsStripOnce;
+    procedure ADisabledTabIsNotFadedAgainWithItsStrip;
+    procedure AnIconIsFadedOnce;
+    procedure AListHasItsSayOnItsDisabledPictures;
+    procedure AnLclListStaysGrey;
+    procedure ATabDrawnInTheContentHandlerIsFadedOnce;
+    procedure AnOpacityOfTheRestingStripLeavesTheOtherDisabledLooks;
+    procedure ADisabledStripShowsNothingOfThePointer;
+    procedure TheGroundUnderADisabledStripStays;
+    procedure APartialRepaintOfADisabledStripFits;
   end;
 
   { #433 }
@@ -3130,6 +3169,540 @@ begin
   Check(GetPropInfo(pager, 'BackgroundHitTestTransparent') = nil, 'not on a page control');
 end;
 
+{ ---- #763: the look of a disabled strip ---- }
+
+const
+  { What a tab is under the pointer and selected, the rail, and what a theme dims a disabled one
+    with. The panel has a colour that is neither white nor a window's. }
+  DisabledCss = VclCss +
+    ':root         { --muted: #00FF00; }' +
+    'TyPanel       { background: #E0F0C0; border-width: 0px; border-radius: 0px; }' +
+    'TyTabSet      { border-color: #204080; border-width: 2px; }' +
+    'TyTabSet:disabled, TyPageControl:disabled { opacity: 0.5; }' +
+    'TyTab:hover   { background: #FFFF00; }' +
+    'TyTab:active  { background: #FF8040; color: #000080; }';
+
+function DisabledGround: TBGRAPixel;
+begin
+  Result := BGRA($E0, $F0, $C0);
+end;
+
+procedure TTabDisabledLookTest.SetUp;
+begin
+  FProbe := TDrawProbe.Create;
+end;
+
+procedure TTabDisabledLookTest.TearDown;
+begin
+  FreeAndNil(FForm);
+  if FList <> nil then FList.Collection.Free;
+  FreeAndNil(FList);
+  FreeAndNil(FProbe);
+end;
+
+procedure TTabDisabledLookTest.Build(const ACss: string);
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 400, 200);
+  FCtl := TTyStyleController.Create(FForm);
+  FCtl.LoadThemeCss(DisabledCss + ACss);
+  FPanel := TTyPanel.Create(FForm);
+  FPanel.Parent := FForm;
+  FPanel.Controller := FCtl;
+  FPanel.SetBounds(0, 0, 400, 200);
+  FSet := TVclTabSet.Create(FForm);
+  FSet.Parent := FPanel;
+  FSet.Controller := FCtl;
+  FSet.Font.PixelsPerInch := 96;
+  FSet.TabHeight := 28;
+  FSet.SetBounds(0, 0, 400, 28);
+  FSet.TabsClosable := True;
+  FSet.ShowAddTabButton := True;
+  FSet.Tabs.CommaText := 'Alpha,Beta,Gamma';
+  FSet.TabItems[2].Modified := True;
+  FSet.TabIndex := 0;
+  FPager := TVclPager.Create(FForm);
+  FPager.Parent := FPanel;
+  FPager.Controller := FCtl;
+  FPager.Font.PixelsPerInch := 96;
+  FPager.TabHeight := 28;
+  FPager.SetBounds(0, 40, 400, 80);
+  FPager.AddPage('Alpha');
+  FPager.AddPage('Beta');
+end;
+
+{ A red picture on the first two tabs of both strips. }
+procedure TTabDisabledLookTest.GiveImages;
+var
+  coll: TTyImageCollection;
+  bmp: TBGRABitmap;
+begin
+  coll := TTyImageCollection.Create(nil);
+  bmp := TBGRABitmap.Create(32, 32, BGRA(255, 0, 0));
+  try
+    coll.AddBitmap('it', bmp);
+    bmp.Fill(BGRA(0, 0, 255));
+    coll.AddBitmap('it_off', bmp);
+  finally
+    bmp.Free;
+  end;
+  FList := TTyVirtualImageList.Create(nil);
+  FList.Collection := coll;
+  FList.Names.Add('it');
+  FSet.Images := FList;
+  FSet.TabItems[0].ImageIndex := 0;
+  FSet.TabItems[1].ImageIndex := 0;
+  FPager.Images := FList;
+  FPager.Pages[0].ImageIndex := 0;
+  FPager.Pages[1].ImageIndex := 0;
+end;
+
+function TTabDisabledLookTest.Shot(AStrip: TTyCustomTabStrip; AClip: PRect): TBGRABitmap;
+var
+  host: TBitmap;
+  r: TRect;
+begin
+  r := Rect(0, 0, AStrip.Width, AStrip.Height);
+  host := TBitmap.Create;
+  try
+    host.PixelFormat := pf24bit;
+    host.SetSize(r.Right, r.Bottom);
+    host.Canvas.Brush.Color := clFuchsia;
+    host.Canvas.FillRect(r);
+    if AClip <> nil then
+      IntersectClipRect(host.Canvas.Handle, AClip^.Left, AClip^.Top, AClip^.Right, AClip^.Bottom);
+    if AStrip is TVclTabSet then TVclTabSet(AStrip).Render(host.Canvas, r, 96)
+    else TVclPager(AStrip).Render(host.Canvas, r, 96);
+    Result := TBGRABitmap.Create(host);
+  finally
+    host.Free;
+  end;
+end;
+
+procedure TTabDisabledLookTest.CheckSame(const AWhat: string; A, B: TBGRABitmap);
+var
+  x, y, n: Integer;
+  p, q: TBGRAPixel;
+begin
+  n := 0;
+  for y := 0 to A.Height - 1 do
+    for x := 0 to A.Width - 1 do
+    begin
+      p := A.GetPixel(x, y);
+      q := B.GetPixel(x, y);
+      if (Abs(p.red - q.red) > 1) or (Abs(p.green - q.green) > 1)
+         or (Abs(p.blue - q.blue) > 1) then Inc(n);
+    end;
+  CheckEquals(0, n, AWhat + ': pixels that differ');
+end;
+
+{ Every pixel of AOff is half way from the one of AOn to the panel's colour; but for the last
+  ARail rows of the band. }
+procedure TTabDisabledLookTest.CheckHalfway(const AWhat: string; AOn, AOff: TBGRABitmap;
+  ARail: Integer);
+var
+  x, y, n, changed: Integer;
+  p, q: TBGRAPixel;
+
+  function Off(AOnByte, AGround, AIs: Integer): Boolean;
+  begin
+    Result := Abs((AOnByte + AGround) div 2 - AIs) > 3;   // two times rounded to a byte
+  end;
+
+begin
+  n := 0;
+  changed := 0;
+  for y := 0 to AOn.Height - 1 do
+    for x := 0 to AOn.Width - 1 do
+    begin
+      if (y >= 28 - ARail) and (y < 28) then Continue;
+      p := AOn.GetPixel(x, y);
+      q := AOff.GetPixel(x, y);
+      if Off(p.red, DisabledGround.red, q.red) or Off(p.green, DisabledGround.green, q.green)
+         or Off(p.blue, DisabledGround.blue, q.blue) then Inc(n);
+      if Abs(p.red - q.red) + Abs(p.green - q.green) + Abs(p.blue - q.blue) > 24 then
+        Inc(changed);
+    end;
+  Check(changed > 1000, AWhat + ': it looks enabled, only ' + IntToStr(changed) + ' pixels changed');
+  CheckEquals(0, n, AWhat + ': pixels not half way to the ground');
+end;
+
+procedure TTabDisabledLookTest.CheckFadesOnce(const AWhat: string; AStrip: TTyCustomTabStrip;
+  ARail: Integer);
+var
+  on_, off, back: TBGRABitmap;
+begin
+  off := nil;
+  back := nil;
+  on_ := Shot(AStrip);
+  try
+    AStrip.Enabled := False;
+    off := Shot(AStrip);
+    CheckHalfway(AWhat, on_, off, ARail);
+    AStrip.Enabled := True;
+    back := Shot(AStrip);
+    CheckSame(AWhat + ', enabled again', on_, back);
+  finally
+    on_.Free;
+    off.Free;
+    back.Free;
+  end;
+end;
+
+procedure TTabDisabledLookTest.ADisabledStripIsFadedAsAWhole;
+begin
+  Build;
+  CheckFadesOnce('a tab set', FSet);
+  CheckFadesOnce('a page control', FPager);
+end;
+
+{ They are drawn over the strip that is there, so the rail under them shows through a little. }
+procedure TTabDisabledLookTest.TabsAHandlerDrawsAreFadedToo;
+begin
+  Build;
+  FProbe.Mode := dmDefault;
+  FSet.OnDrawTab := @FProbe.DrawTab;
+  FPager.OnDrawTab := @FProbe.DrawTab;
+  CheckFadesOnce('a tab set', FSet, 2);
+  CheckFadesOnce('a page control', FPager);
+end;
+
+{ The state a handler passes on is its own business. }
+procedure TTabDisabledLookTest.AHandlerCanAskForTheEnabledLook;
+var
+  a, b: TBGRABitmap;
+  host: TBitmap;
+
+  function Tab: TBGRABitmap;
+  begin
+    host.Canvas.Brush.Color := clWhite;
+    host.Canvas.FillRect(0, 0, 80, 28);
+    FSet.DefaultDrawTab(host.Canvas, 1, Rect(0, 0, 80, 28), []);
+    Result := TBGRABitmap.Create(host);
+  end;
+
+begin
+  Build;
+  host := TBitmap.Create;
+  a := nil;
+  b := nil;
+  try
+    host.PixelFormat := pf24bit;
+    host.SetSize(80, 28);
+    a := Tab;
+    FSet.Enabled := False;
+    b := Tab;
+    CheckSame('a tab at rest', a, b);
+  finally
+    a.Free;
+    b.Free;
+    host.Free;
+  end;
+end;
+
+procedure TTabDisabledLookTest.ADisabledPanelFadesItsStripOnce;
+var
+  own, by, both: TBGRABitmap;
+begin
+  Build;
+  by := nil;
+  both := nil;
+  FSet.Enabled := False;
+  own := Shot(FSet);
+  try
+    FPanel.Enabled := False;
+    both := Shot(FSet);
+    CheckSame('the strip and its panel', own, both);
+    FSet.Enabled := True;
+    by := Shot(FSet);
+    CheckSame('the panel alone', own, by);
+  finally
+    own.Free;
+    by.Free;
+    both.Free;
+  end;
+end;
+
+procedure TTabDisabledLookTest.ADisabledTabIsNotFadedAgainWithItsStrip;
+var
+  all_, one: TBGRABitmap;
+  handler: Boolean;
+begin
+  Build;
+  GiveImages;
+  FProbe.Mode := dmDefault;
+  for handler := False to True do
+  begin
+    if handler then FSet.OnDrawTab := @FProbe.DrawTab;
+    FSet.Enabled := False;
+    one := nil;
+    all_ := Shot(FSet);
+    try
+      FSet.TabItems[1].Enabled := False;
+      one := Shot(FSet);
+      CheckSame('one tab disabled in the disabled strip', all_, one);
+    finally
+      all_.Free;
+      one.Free;
+    end;
+    { ... and alone it has the look of a disabled tab }
+    FSet.Enabled := True;
+    one := nil;
+    all_ := Shot(FSet);
+    try
+      FSet.TabItems[1].Enabled := True;
+      one := Shot(FSet);
+      Check(all_.GetPixel(FSet.TabContentRect(1).Left + 4, 14).red
+        <> one.GetPixel(FSet.TabContentRect(1).Left + 4, 14).red, 'its icon is dimmed');
+    finally
+      all_.Free;
+      one.Free;
+    end;
+  end;
+end;
+
+procedure TTabDisabledLookTest.AnIconIsFadedOnce;
+begin
+  Build;
+  GiveImages;
+  CheckFadesOnce('a tab set', FSet);
+  CheckFadesOnce('a page control', FPager);
+end;
+
+{ The middle of the first tab's icon, in the strip as it is. }
+function TTabDisabledLookTest.Icon: TBGRAPixel;
+var
+  bmp: TBGRABitmap;
+begin
+  bmp := Shot(FSet);
+  try
+    Result := bmp.GetPixel(FSet.TabContentRect(0).Left + 8, 14);
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ It is AColor, or half way from it to the ground. }
+procedure TTabDisabledLookTest.CheckIcon(const AWhat: string; const AColor: TBGRAPixel;
+  AFaded: Boolean);
+var
+  p, want: TBGRAPixel;
+begin
+  want := AColor;
+  if AFaded then
+  begin
+    want.red := (want.red + DisabledGround.red) div 2;
+    want.green := (want.green + DisabledGround.green) div 2;
+    want.blue := (want.blue + DisabledGround.blue) div 2;
+  end;
+  p := Icon;
+  Check((Abs(p.red - want.red) <= 3) and (Abs(p.green - want.green) <= 3)
+    and (Abs(p.blue - want.blue) <= 3), Format('%s: %d,%d,%d, expected %d,%d,%d', [AWhat,
+      p.red, p.green, p.blue, want.red, want.green, want.blue]));
+end;
+
+{ #421: the picture a list has for a disabled host is drawn -- its pair, or grey -- and dimmed with
+  the strip. The opacity of the list is what dims it in a host that does not fade. }
+procedure TTabDisabledLookTest.AListHasItsSayOnItsDisabledPictures;
+var
+  alone: TBGRAPixel;
+begin
+  Build;
+  GiveImages;
+  CheckIcon('enabled', BGRA(255, 0, 0), False);
+  FSet.Enabled := False;
+  CheckIcon('nothing said', BGRA(255, 0, 0), True);
+  FList.DisabledSuffix := '_off';
+  CheckIcon('a picture of its own', BGRA(0, 0, 255), True);
+  FList.DisabledSuffix := '';
+  FList.DisabledGrayscale := True;
+  CheckIcon('grey', BGRA(76, 76, 76), True);
+  FList.DisabledGrayscale := False;
+  FList.DisabledOpacity := 160;
+  CheckIcon('an opacity of its own', BGRA(255, 0, 0), True);
+  { a disabled tab of an enabled strip: that is a host that does not fade }
+  FSet.Enabled := True;
+  FSet.TabIndex := 1;
+  FSet.TabItems[0].Enabled := False;
+  alone := Icon;
+  FList.DisabledOpacity := 96;
+  Check(alone.green < Icon.green - 20, 'and there it counts');
+end;
+
+{ LCL draws the disabled picture of a list of its own grey, and as strong as the enabled one. }
+procedure TTabDisabledLookTest.AnLclListStaysGrey;
+var
+  list: TImageList;
+  bmp: TBitmap;
+  p: TBGRAPixel;
+  r, g, b: Integer;
+begin
+  Build;
+  list := TImageList.Create(FForm);
+  list.Width := 16;
+  list.Height := 16;
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(16, 16);
+    bmp.Canvas.Brush.Color := clRed;
+    bmp.Canvas.FillRect(0, 0, 16, 16);
+    list.Add(bmp, nil);
+  finally
+    bmp.Free;
+  end;
+  FSet.Images := list;
+  FSet.TabItems[0].ImageIndex := 0;
+  CheckIcon('enabled', BGRA(255, 0, 0), False);
+  FSet.Enabled := False;
+  p := Icon;
+  { what was half way to the ground }
+  r := 2 * p.red - DisabledGround.red;
+  g := 2 * p.green - DisabledGround.green;
+  b := 2 * p.blue - DisabledGround.blue;
+  Check((Abs(r - g) <= 6) and (Abs(g - b) <= 6), Format('grey: %d,%d,%d', [r, g, b]));
+  Check(r < 160, 'and dimmed once');
+end;
+
+{ The handler of a tab's content draws in the strip's own layer, which is faded as a whole. }
+procedure TTabDisabledLookTest.ATabDrawnInTheContentHandlerIsFadedOnce;
+begin
+  Build;
+  FSet.OnDrawTabContent := @DrawWholeTab;
+  FPager.OnDrawTabContent := @DrawWholeTab;
+  CheckFadesOnce('a tab set', FSet);
+  CheckFadesOnce('a page control', FPager);
+end;
+
+procedure TTabDisabledLookTest.DrawWholeTab(Sender: TObject; ACanvas: TCanvas; AIndex: Integer;
+  ARect: TRect; AState: TTyTabDrawState; var DefaultDraw: Boolean);
+begin
+  (Sender as TTyCustomTabStrip).DefaultDrawTab(ACanvas, AIndex, ARect, AState);
+  DefaultDraw := False;
+end;
+
+{ A strip that is as faint when it is enabled is not told from it by that: its pictures and a
+  disabled tab keep the look they have in a theme without an opacity. }
+procedure TTabDisabledLookTest.AnOpacityOfTheRestingStripLeavesTheOtherDisabledLooks;
+var
+  on_, off, one: TBGRABitmap;
+  at: TPoint;
+begin
+  Build('TyTabSet, TyTabSet:disabled { opacity: 0.8; }');
+  GiveImages;
+  off := nil;
+  one := nil;
+  at := Point(FSet.TabContentRect(1).Left + 8, 14);
+  on_ := Shot(FSet);
+  try
+    FSet.Enabled := False;
+    off := Shot(FSet);
+    Check(off.GetPixel(at.X, at.Y).green > on_.GetPixel(at.X, at.Y).green + 40,
+      'the icon is dimmed by itself');
+    FSet.TabItems[1].Enabled := False;
+    one := Shot(FSet);
+    CheckFalse(one.Equals(off), 'a disabled tab in it has the ink of one');
+  finally
+    on_.Free;
+    off.Free;
+    one.Free;
+  end;
+end;
+
+procedure TTabDisabledLookTest.ADisabledStripShowsNothingOfThePointer;
+var
+  hot, off, plain, back: TBGRABitmap;
+begin
+  Build;
+  off := nil;
+  plain := nil;
+  back := nil;
+  FSet.TabItems[1].Modified := True;
+  FSet.MoveTo(CenterPoint(FSet.TabSlotRect(1)));
+  CheckTrue(FSet.TabSlotMark(1) = tsmClose, 'setup: its dot gives way to the close button');
+  hot := Shot(FSet);
+  try
+    FSet.Enabled := False;
+    CheckTrue(FSet.TabSlotMark(1) = tsmModified, 'the slot of a disabled strip');
+    CheckFalse(tdsHot in FSet.TabDrawState(1), 'the handlers of a disabled strip');
+    FSet.Enabled := True;
+    FSet.Press(CenterPoint(FSet.TabContentRect(0)));
+    CheckTrue(tdsPressed in FSet.TabDrawState(0), 'setup: pressed');
+    FSet.Enabled := False;
+    CheckFalse(tdsPressed in FSet.TabDrawState(0), 'nor pressed');
+    FSet.Release(CenterPoint(FSet.TabContentRect(0)));
+    off := Shot(FSet);
+    FSet.Enabled := True;
+    back := Shot(FSet);
+    CheckSame('enabled again under the pointer', hot, back);
+    FSet.Leave;
+    FSet.Enabled := False;
+    plain := Shot(FSet);
+    CheckSame('disabled under the pointer', plain, off);
+  finally
+    hot.Free;
+    off.Free;
+    plain.Free;
+    back.Free;
+  end;
+end;
+
+{ A title bar can have a gradient: the part of the strip without tabs is a part of it. }
+procedure TTabDisabledLookTest.TheGroundUnderADisabledStripStays;
+var
+  on_, off: TBGRABitmap;
+  x, n, from, upTo: Integer;
+begin
+  Build('TyPanel { background: linear-gradient(0deg, #102060, #F0F0F0); }');
+  FPanel.Width := 800;
+  FSet.Width := 800;
+  off := nil;
+  on_ := Shot(FSet);
+  try
+    FSet.Enabled := False;
+    off := Shot(FSet);
+    from := FSet.TabRect(2).Right;
+    upTo := FSet.TabButtonRect(tbkAdd).Left - 1;
+    Check(on_.GetPixel(upTo, 10).red - on_.GetPixel(from, 10).red > 60, 'setup: a gradient');
+    n := 0;
+    for x := from to upTo do
+      if Abs(on_.GetPixel(x, 10).red - off.GetPixel(x, 10).red) > 3 then Inc(n);
+    CheckEquals(0, n, 'pixels of the ground that changed');
+  finally
+    on_.Free;
+    off.Free;
+  end;
+end;
+
+procedure TTabDisabledLookTest.APartialRepaintOfADisabledStripFits;
+var
+  whole, part: TBGRABitmap;
+  clip: TRect;
+  x, y, wrong: Integer;
+  p, q: TBGRAPixel;
+begin
+  Build;
+  FSet.Enabled := False;
+  clip := Rect(37, 3, 171, 22);
+  part := nil;
+  whole := Shot(FSet);
+  try
+    part := Shot(FSet, @clip);
+    wrong := 0;
+    for y := 0 to whole.Height - 1 do
+      for x := 0 to whole.Width - 1 do
+      begin
+        p := part.GetPixel(x, y);
+        if PtInRect(clip, Point(x, y)) then q := whole.GetPixel(x, y) else q := BGRA(255, 0, 255);
+        if (Abs(p.red - q.red) > 1) or (Abs(p.green - q.green) > 1) or (Abs(p.blue - q.blue) > 1) then
+          Inc(wrong);
+      end;
+    CheckEquals(0, wrong, 'pixels that do not fit what is round them');
+  finally
+    whole.Free;
+    part.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TTabWidthTest);
   RegisterTest(TTabOwnerDrawTest);
@@ -3137,4 +3710,5 @@ initialization
   RegisterTest(TTabMultiSelectTest);
   RegisterTest(TTabItemsTest);
   RegisterTest(TTabTitleBarHandOffTest);
+  RegisterTest(TTabDisabledLookTest);
 end.

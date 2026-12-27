@@ -1902,7 +1902,8 @@ ListView / ValueListEditor do not do this.
 > `TyTabSet:focus` applies. Why the page control differs: [controls/pagecontrol.md](controls/pagecontrol.md).
 
 > Because `HasPageBody = False`, `TyTabSet` **skips `DrawFrame`** and draws only a baseline rail, so it actually consumes
-> just `border-color` and `border-width`; writing `background` / `border-radius` / `shadow` draws nothing.
+> just `border-color`, `border-width` and `opacity` (the whole strip fades, tabs included; for `:disabled`);
+> writing `background` / `border-radius` / `shadow` draws nothing.
 > A dedicated `TyTabSetRail` is deferred and does not exist (§8.4).
 
 #### 8.2.12 Menus
@@ -1912,7 +1913,7 @@ ListView / ValueListEditor do not do this.
 | `TyMenuBar` | The application menu bar at the top | `TTyMenuBar` | — |
 | `TyMenuView` | The dropdown/context popup body | `TTyMenuView` | — |
 | `TyMenuPopup` | The popup host (a mirror key holding the same values as `TyMenuView`) | `TTyMenuView` | — |
-| `TyMenuItem` | One menu row / menu bar cell; the base-state `border-color` is the separator ink. A menu bar's cells carry the bar's own `StyleClass`, plus `.on-titlebar` when the bar sits in a title bar; the rows of its drop-downs do not | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled`; variant `.on-titlebar` (menu bar cells only) |
+| `TyMenuItem` | One menu row / menu bar cell; the base-state `border-color` is the separator ink. A menu bar's cells carry the bar's own `StyleClass`, plus `.on-titlebar` when the bar sits in a title bar; the rows of its drop-downs do not. The cells of a disabled menu bar are all `:disabled`, unless the theme fades the whole bar with `TyMenuBar:disabled { opacity }` | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled`; variant `.on-titlebar` (menu bar cells only) |
 
 #### 8.2.13 Calendar and dates
 

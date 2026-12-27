@@ -7,7 +7,9 @@ interface
 uses
   Classes, SysUtils, TypInfo, fpcunit, testregistry, Types, Forms, Controls, Graphics,
   LCLType, LMessages, ImgList, ActnList, Math,
-  tyControls.Base, tyControls.ButtonGroup, tyControls.Types, tyControls.Controller;
+  BGRABitmap, BGRABitmapTypes,
+  tyControls.Base, tyControls.ButtonGroup, tyControls.Types, tyControls.Controller,
+  tyControls.ImageCollection;
 type
   TVclGroup = class(TTyButtonGroup)
   public
@@ -51,6 +53,11 @@ type
       AState: TTyButtonDrawState);
     procedure AfterLog(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
       AState: TTyButtonDrawState);
+    procedure DrawNothing(Sender: TObject; ACanvas: TCanvas; Index: Integer; ARect: TRect;
+      AState: TTyButtonDrawState);
+    { #763: a group of three on its own ground, painted the APath-th way (TGroupPath) }
+    function Group763(APath: Integer): TVclGroup;
+    function Shot763(AGroup: TVclGroup): TBitmap;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -82,6 +89,14 @@ type
     procedure TestBeforeDrawIsUnderTheCaption;
     { #750 }
     procedure TestTheOpacityOfItsStyleDimsIt;
+    { #763 }
+    procedure TestOneDisabledButtonLooksAsInADisabledGroup;
+    procedure TestADisabledGroupIsDimmedOnce;
+    procedure TestADisabledButtonOfAFadedGroupIsDimmedOnce;
+    procedure TestTheIconOfADisabledButtonIsDimmedOnce;
+    procedure TestTheIconIsDimmedWhereTheOpacitySaysNothing;
+    procedure TestDrawDefaultButtonTakesTheStateItIsGiven;
+    procedure TestTheLineADisabledButtonSharesIsDimmedToo;
     procedure TestDrawDefaultButtonPaintsTheDefault;
     procedure TestPlainBarLeavesSpaceAlone;
     procedure TestKeyboardButtonIsDrawnOnTop;
@@ -247,6 +262,11 @@ procedure TButtonGroupVclTest.DrawDefault(Sender: TObject; ACanvas: TCanvas; Ind
   ARect: TRect; AState: TTyButtonDrawState);
 begin
   (Sender as TTyCustomButtonGroup).DrawDefaultButton(ACanvas, Index, ARect, AState);
+end;
+
+procedure TButtonGroupVclTest.DrawNothing(Sender: TObject; ACanvas: TCanvas; Index: Integer;
+  ARect: TRect; AState: TTyButtonDrawState);
+begin
 end;
 
 procedure TButtonGroupVclTest.BeforeRed(Sender: TObject; ACanvas: TCanvas; Index: Integer;
@@ -839,6 +859,342 @@ begin
     end;
   finally
     Bmp.Free;
+  end;
+end;
+
+{ ---- #763 ---- }
+
+const
+  { Buttons with a line round them, dimmed with an opacity as the default theme does it, on a form
+    in a colour of its own. }
+  c763Css = 'TyButtonGroup { background: #FFFFFF; color: #000000; border-color: #2040A0; ' +
+    'border-width: 1px; border-radius: 5px; padding: 0px 0px; font-size: 12px; } ' +
+    'TyButtonGroup:selected { background: #0000FF; color: #FFFFFF; } ' +
+    'TyButtonGroup:disabled { opacity: 0.5; } ' +
+    ':root { --buttongroup-gap: 0px; }';
+  c763Ground = TColor($C0F0E0);   // #E0F0C0
+
+type
+  { How the buttons are painted: by the group; by a handler that calls DrawDefaultButton; in two
+    layers, with OnBeforeDrawButton between them. }
+  TGroupPath = (gpOwn, gpHandler, gpLayers);
+
+{ In the buttons' coordinates, without the columns two of them share: the pixels in which A and B
+  are further than ATol apart. }
+function Differing763(A, B: TBitmap; AButton, ATol: Integer): Integer;
+var
+  x, y: Integer;
+  p, q: TColor;
+begin
+  Result := 0;
+  for y := 0 to 29 do
+    for x := AButton * 80 + 2 to AButton * 80 + 77 do
+    begin
+      p := A.Canvas.Pixels[x, y];
+      q := B.Canvas.Pixels[x, y];
+      if (Abs(Red(p) - Red(q)) > ATol) or (Abs(Green(p) - Green(q)) > ATol)
+        or (Abs(Blue(p) - Blue(q)) > ATol) then Inc(Result);
+    end;
+end;
+
+{ The pixels of AOff that are not half way from the one of AOn to the form's colour. }
+function NotHalfway763(AOn, AOff: TBitmap; AFrom, ATo: Integer): Integer;
+var
+  x, y: Integer;
+  p, q: TColor;
+
+  function Wrong(AEnabled, AForm, AIs: Integer): Boolean;
+  begin
+    Result := Abs((AEnabled + AForm) div 2 - AIs) > 3;   // two times rounded to a byte
+  end;
+
+begin
+  Result := 0;
+  for y := 0 to 29 do
+    for x := AFrom to ATo do
+    begin
+      p := AOn.Canvas.Pixels[x, y];
+      q := AOff.Canvas.Pixels[x, y];
+      if Wrong(Red(p), Red(c763Ground), Red(q)) or Wrong(Green(p), Green(c763Ground), Green(q))
+        or Wrong(Blue(p), Blue(c763Ground), Blue(q)) then Inc(Result);
+    end;
+end;
+
+function TButtonGroupVclTest.Group763(APath: Integer): TVclGroup;
+begin
+  FCtl.LoadThemeCss(c763Css);
+  FForm.Color := c763Ground;
+  Result := NewGroup(240, 30, ['one', 'WWW', 'three']);
+  case TGroupPath(APath) of
+    gpHandler: Result.OnDrawButton := @DrawDefault;
+    gpLayers: Result.OnBeforeDrawButton := @DrawNothing;
+  end;
+end;
+
+function TButtonGroupVclTest.Shot763(AGroup: TVclGroup): TBitmap;
+begin
+  Result := TBitmap.Create;
+  Result.PixelFormat := pf24bit;
+  Result.SetSize(240, 30);
+  Result.Canvas.Brush.Color := clFuchsia;
+  Result.Canvas.FillRect(0, 0, 240, 30);
+  AGroup.Render(Result.Canvas, Rect(0, 0, 240, 30));
+end;
+
+procedure TButtonGroupVclTest.TestOneDisabledButtonLooksAsInADisabledGroup;
+var
+  G: TVclGroup;
+  on_, one, all_, back: TBitmap;
+  path: TGroupPath;
+  sel: Integer;
+  s: string;
+begin
+  for path := Low(TGroupPath) to High(TGroupPath) do
+    for sel := 0 to 1 do   { another button selected; the disabled one }
+    begin
+      s := Format('path %d, button %d selected: ', [Ord(path), sel]);
+      G := Group763(Ord(path));
+      G.ItemIndex := sel;
+      one := nil;
+      all_ := nil;
+      back := nil;
+      on_ := Shot763(G);
+      try
+        G.Buttons[1].Enabled := False;
+        one := Shot763(G);
+        G.Enabled := False;
+        all_ := Shot763(G);
+        AssertTrue(s + 'told from an enabled one', Differing763(on_, one, 1, 30) > 1000);
+        AssertEquals(s + 'the button before it stays', 0, Differing763(on_, one, 0, 0));
+        AssertEquals(s + 'the one after it too', 0, Differing763(on_, one, 2, 0));
+        AssertEquals(s + 'as in a disabled group', 0, Differing763(all_, one, 1, 2));
+        G.Enabled := True;
+        G.Buttons[1].Enabled := True;
+        back := Shot763(G);
+        AssertEquals(s + 'enabled again', 0, Differing763(on_, back, 1, 0));
+      finally
+        on_.Free;
+        one.Free;
+        all_.Free;
+        back.Free;
+      end;
+    end;
+end;
+
+{ In two layers the caption is faded over a body that is faded itself, as before. }
+procedure TButtonGroupVclTest.TestADisabledGroupIsDimmedOnce;
+var
+  G: TVclGroup;
+  on_, off, one: TBitmap;
+  path: TGroupPath;
+  s: string;
+begin
+  for path := gpOwn to gpHandler do
+  begin
+    s := Format('path %d: ', [Ord(path)]);
+    G := Group763(Ord(path));
+    off := nil;
+    one := nil;
+    on_ := Shot763(G);
+    try
+      G.Enabled := False;
+      off := Shot763(G);
+      AssertEquals(s + 'pixels not half way to the form', 0, NotHalfway763(on_, off, 0, 239));
+      G.Buttons[1].Enabled := False;
+      one := Shot763(G);
+      AssertEquals(s + 'a disabled button in it', 0, NotHalfway763(on_, one, 0, 239));
+    finally
+      on_.Free;
+      off.Free;
+      one.Free;
+    end;
+  end;
+end;
+
+{ A group that is itself drawn at an opacity: what is disabled ends up at the opacity of its own
+  rule, not at the product of the two. }
+procedure TButtonGroupVclTest.TestADisabledButtonOfAFadedGroupIsDimmedOnce;
+var
+  G: TVclGroup;
+  full, one: TBitmap;
+begin
+  G := Group763(Ord(gpOwn));
+  one := nil;
+  full := Shot763(G);
+  try
+    FCtl.LoadThemeCss(c763Css + ' TyButtonGroup { opacity: 0.8; } TyButtonGroup:disabled { opacity: 0.5; }');
+    G.Buttons[1].Enabled := False;
+    one := Shot763(G);
+    AssertTrue('setup: the group is dimmed', Differing763(full, one, 0, 10) > 100);
+    AssertEquals('pixels not half way to the form', 0, NotHalfway763(full, one, 82, 157));
+  finally
+    full.Free;
+    one.Free;
+  end;
+end;
+
+{ A red picture in one of our own lists, and in one of LCL's, which draws a disabled picture grey
+  and as strong as the enabled one: that is what is dimmed then. }
+procedure TButtonGroupVclTest.TestTheIconOfADisabledButtonIsDimmedOnce;
+var
+  G: TVclGroup;
+  il: TImageList;
+  coll: TTyImageCollection;
+  own: TTyVirtualImageList;
+  pic: TBGRABitmap;
+  on_, one, off: TBitmap;
+  path: TGroupPath;
+  lcl: Boolean;
+  s: string;
+
+  procedure CheckGrey(const AWhat: string; AColor: TColor);
+  var
+    r, gr, b: Integer;
+  begin
+    r := 2 * Red(AColor) - Red(c763Ground);
+    gr := 2 * Green(AColor) - Green(c763Ground);
+    b := 2 * Blue(AColor) - Blue(c763Ground);
+    AssertTrue(Format('%s: grey, dimmed once: %d,%d,%d', [AWhat, r, gr, b]),
+      (Abs(r - gr) <= 6) and (Abs(gr - b) <= 6) and (r < 160));
+  end;
+
+begin
+  il := SolidList(clRed);
+  coll := TTyImageCollection.Create(nil);
+  own := TTyVirtualImageList.Create(nil);
+  pic := TBGRABitmap.Create(32, 32, BGRA(255, 0, 0));
+  try
+    coll.AddBitmap('it', pic);
+    own.Collection := coll;
+    own.Names.Add('it');
+    for lcl := False to True do
+      for path := gpOwn to gpHandler do
+      begin
+        s := Format('LCL %s, path %d, ', [BoolToStr(lcl, True), Ord(path)]);
+        G := Group763(Ord(path));
+        if lcl then G.Images := il else G.Images := own;
+        G.ButtonOptions := [gboGroupStyle];   // images only
+        G.Buttons[1].ImageIndex := 0;
+        one := nil;
+        off := nil;
+        on_ := Shot763(G);
+        try
+          AssertEquals(s + 'setup: the icon', clRed, on_.Canvas.Pixels[120, 15]);
+          G.Buttons[1].Enabled := False;
+          one := Shot763(G);
+          G.Enabled := False;
+          off := Shot763(G);
+          if lcl then
+          begin
+            CheckGrey(s + 'one button', one.Canvas.Pixels[120, 15]);
+            CheckGrey(s + 'the group', off.Canvas.Pixels[120, 15]);
+          end
+          else
+          begin
+            AssertEquals(s + 'one button', 0, NotHalfway763(on_, one, 82, 157));
+            AssertEquals(s + 'the group', 0, NotHalfway763(on_, off, 0, 239));
+          end;
+        finally
+          on_.Free;
+          one.Free;
+          off.Free;
+        end;
+        G.Images := nil;
+      end;
+  finally
+    pic.Free;
+    own.Free;
+    coll.Free;
+    il.Free;
+  end;
+end;
+
+{ A StyleOverride that sets the opacity sets it for a disabled button too, so that the icon is what
+  tells it from the others. }
+procedure TButtonGroupVclTest.TestTheIconIsDimmedWhereTheOpacitySaysNothing;
+var
+  G: TVclGroup;
+  coll: TTyImageCollection;
+  own: TTyVirtualImageList;
+  pic: TBGRABitmap;
+  on_, one: TBitmap;
+begin
+  coll := TTyImageCollection.Create(nil);
+  own := TTyVirtualImageList.Create(nil);
+  pic := TBGRABitmap.Create(32, 32, BGRA(255, 0, 0));
+  one := nil;
+  on_ := nil;
+  try
+    coll.AddBitmap('it', pic);
+    own.Collection := coll;
+    own.Names.Add('it');
+    G := Group763(Ord(gpOwn));
+    G.Images := own;
+    G.ButtonOptions := [gboGroupStyle];   // images only
+    G.Buttons[1].ImageIndex := 0;
+    G.StyleOverride := 'opacity: 0.8;';
+    on_ := Shot763(G);
+    G.Buttons[1].Enabled := False;
+    one := Shot763(G);
+    AssertTrue('the icon', Green(one.Canvas.Pixels[120, 15]) > Green(on_.Canvas.Pixels[120, 15]) + 60);
+    G.Images := nil;
+  finally
+    on_.Free;
+    one.Free;
+    pic.Free;
+    own.Free;
+    coll.Free;
+  end;
+end;
+
+procedure TButtonGroupVclTest.TestDrawDefaultButtonTakesTheStateItIsGiven;
+var
+  G: TVclGroup;
+  a, b: TBitmap;
+
+  function Drawn(AState: TTyButtonDrawState): TBitmap;
+  begin
+    Result := TBitmap.Create;
+    Result.PixelFormat := pf24bit;
+    Result.SetSize(80, 30);
+    Result.Canvas.Brush.Color := c763Ground;
+    Result.Canvas.FillRect(0, 0, 80, 30);
+    G.DrawDefaultButton(Result.Canvas, 1, Rect(0, 0, 80, 30), AState);
+  end;
+
+begin
+  G := Group763(Ord(gpOwn));
+  b := nil;
+  a := Drawn([]);
+  try
+    b := Drawn([bdsDisabled]);
+    AssertEquals('disabled, in an enabled group', 0, NotHalfway763(a, b, 0, 79));
+    FreeAndNil(b);
+    G.Enabled := False;
+    b := Drawn([]);
+    AssertEquals('at rest, in a disabled group', 0, Differing763(a, b, 0, 0));
+  finally
+    a.Free;
+    b.Free;
+  end;
+end;
+
+{ #196: a button's left line lies on the right one of the button before it. }
+procedure TButtonGroupVclTest.TestTheLineADisabledButtonSharesIsDimmedToo;
+var
+  G: TVclGroup;
+  one: TBitmap;
+  r: Integer;
+begin
+  G := Group763(Ord(gpOwn));
+  FCtl.LoadThemeCss(c763Css + ' TyButtonGroup:disabled { border-color: #FF0000; }');
+  G.Buttons[1].Enabled := False;
+  one := Shot763(G);
+  try
+    r := Red(one.Canvas.Pixels[79, 15]);     // between the #20 of the one and the #FF of the other
+    AssertTrue('half its red: ' + IntToStr(r), (r > 120) and (r < 165));
+  finally
+    one.Free;
   end;
 end;
 

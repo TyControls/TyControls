@@ -1819,8 +1819,8 @@ TyListItemOnSelection:disabled { background: #E5E7EB; color: #6B7280; }   /* 3.9
 > [controls/pagecontrol.md](controls/pagecontrol.md)。
 
 > `TyTabSet` 因为 `HasPageBody = False` 而**跳过 `DrawFrame`**,只画一条基线导轨,
-> 所以它实际只消费 `border-color` 与 `border-width`;写 `background` / `border-radius` /
-> `shadow` 不会被画出来。专属的 `TyTabSetRail` 是推迟项,不存在(§8.4)。
+> 所以它实际只消费 `border-color`、`border-width` 和 `opacity`(整条连页签一起变淡,用于 `:disabled`);
+> 写 `background` / `border-radius` / `shadow` 不会被画出来。专属的 `TyTabSetRail` 是推迟项,不存在(§8.4)。
 
 #### 8.2.12 菜单
 
@@ -1829,7 +1829,7 @@ TyListItemOnSelection:disabled { background: #E5E7EB; color: #6B7280; }   /* 3.9
 | `TyMenuBar` | 顶部应用菜单条 | `TTyMenuBar` | — |
 | `TyMenuView` | 下拉/右键弹出体 | `TTyMenuView` | — |
 | `TyMenuPopup` | 弹出宿主(与 `TyMenuView` 同值的镜像键) | `TTyMenuView` | — |
-| `TyMenuItem` | 一行菜单项 / 菜单条单元;基础态的 `border-color` 就是分隔线墨色。菜单条的单元带着菜单条自己的 `StyleClass`,菜单条放在标题栏里时再带 `.on-titlebar`;下拉出来的行不带 | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled`;变体 `.on-titlebar`(只给菜单条的单元) |
+| `TyMenuItem` | 一行菜单项 / 菜单条单元;基础态的 `border-color` 就是分隔线墨色。菜单条的单元带着菜单条自己的 `StyleClass`,菜单条放在标题栏里时再带 `.on-titlebar`;下拉出来的行不带。菜单条被禁用时,它的单元都是 `:disabled`(主题用 `TyMenuBar:disabled { opacity }` 整条调淡时除外) | `TTyMenuBar` / `TTyMenuView` | `:hover` `:active` `:disabled`;变体 `.on-titlebar`(只给菜单条的单元) |
 
 #### 8.2.13 日历与日期
 

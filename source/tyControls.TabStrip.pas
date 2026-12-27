@@ -192,7 +192,7 @@ type
     pair, in a tab's own words, because two of a tab's states have no owner-draw flag: the
     ACTIVE tab and the multi-SELECTED ones are different things on a strip with MultiSelect.
       tdsActive    the current tab (TabIndex).
-      tdsHot       the pointer is over it.
+      tdsHot       the pointer is over it (not on a disabled strip, like tdsPressed).
       tdsPressed   the left button went down on it and is still held (a drag carries it).
       tdsFocused   the current tab, while the strip holds the keyboard focus.
       tdsDisabled  the tab or strip is disabled (a disabled parent counts).
@@ -242,6 +242,7 @@ type
     PPI: Integer;
     Rtl: Boolean;
     Fade: Boolean;            // the strip's own frame: the active tab may be cross-fading
+    Dimmed: Boolean;          // #763: the strip is disabled, and its style's opacity fades it whole
     PreviewFlags: Integer;
     LookRead: Boolean;
     Look: TTyTabCloseLook;
@@ -839,8 +840,8 @@ type
         at both ends and, where it has one, its slot and the gap before it. Empty for an index
         out of range or a hidden tab.
       DefaultDrawTab: paints tab AIndex as the strip paints it -- background, icon, caption,
-        slot mark -- into ARect on ACanvas, in AState's look (tdsActive, tdsHot, tdsSelected and
-        tdsFocused choose it). For an OnDrawTab handler that wants the default tab and something
+        slot mark -- into ARect on ACanvas, in AState's look (tdsActive, tdsHot, tdsSelected,
+        tdsFocused and tdsDisabled choose it). For an OnDrawTab handler that wants the default tab and something
         on top: call it with the rect and the state it was given. The icon, slot and caption keep
         their places relative to the rect's top-left corner. Draws through a painter of its own
         and lands over what ACanvas holds, so call it before drawing your additions. }
@@ -3420,7 +3421,8 @@ function TTyCustomTabStrip.TabSlotMark(AIndex: Integer): TTyTabSlotMark;
 begin
   if (AIndex < 0) or (AIndex >= GetTabCount) or not GetTabVisibleAt(AIndex) then
     Exit(tsmNone);
-  Result := SlotMarkOf(AIndex, TabState(AIndex), AIndex = FHoverTab, CloseShowMode);
+  Result := SlotMarkOf(AIndex, TabState(AIndex), IsEnabled and (AIndex = FHoverTab),
+    CloseShowMode);
 end;
 
 function TTyCustomTabStrip.TabSlotRect(AIndex: Integer): TRect;
@@ -3783,6 +3785,8 @@ begin
   ACtx.PPI := APPI;
   ACtx.Rtl := HeaderRightToLeft;
   ACtx.Fade := AFade;
+  ACtx.Dimmed := not IsEnabled
+    and (PageFrameStyle.Opacity < StyleInState([tysNormal], PageFrameStyleClass).Opacity);
   ACtx.PreviewFlags := PreviewFontFlags;   { the theme's, read once for the frame }
   ACtx.LookRead := False;
   ACtx.Pad := MulDiv(ActiveController.Metric('--tab-padding', TyTabPad), APPI, 96);
@@ -3824,8 +3828,9 @@ begin
   HasSlot := ASlot.Right > ASlot.Left;
 
   { A disabled item has its own look. Disabling the whole strip keeps the
-    current header and the strip's existing disabled treatment. }
-  DisabledItem := (tdsDisabled in AState) and not GetTabEnabledAt(AIndex);
+    current header and the strip's existing disabled treatment; where that is
+    an opacity, it fades the disabled item with the others, not once more. }
+  DisabledItem := (tdsDisabled in AState) and not GetTabEnabledAt(AIndex) and not ACtx.Dimmed;
   TabStates := [];
   if DisabledItem then
     Include(TabStates, tysDisabled)
@@ -3927,7 +3932,7 @@ begin
     begin
       { a font glyph of our own list in the tab's ink, like its caption }
       TyBlitImageScaled(P, FImages, IconIdx, AIcon.Left, AIcon.Top,
-        AIcon.Right - AIcon.Left, tdsDisabled in AState, TabStyle.TextColor);
+        AIcon.Right - AIcon.Left, tdsDisabled in AState, TabStyle.TextColor, ACtx.Dimmed);
       if ACtx.Rtl then
       begin
         if AIcon.Left < TextRect.Right then TextRect.Right := AIcon.Left;
@@ -3994,7 +3999,8 @@ begin
     Mark := SlotMarkOf(AIndex, St, tdsHot in AState, ACtx.Look.Show);
     { Lit only while what the pointer came for is still there: a slot whose close
       button went off screen under a resting pointer (the selection moved) is not. }
-    OnClose := not DisabledItem and (AIndex = FHoverClose) and (Mark in [tsmClose, tsmPin]);
+    OnClose := IsEnabled and not DisabledItem and (AIndex = FHoverClose)
+      and (Mark in [tsmClose, tsmPin]);
 
     { The mark's ink: the tab's own (the tier-b "ink" of the convention) unless a token
       names one for the close glyph. }
@@ -4077,6 +4083,7 @@ var
   P: TTyPainter;
   Ctx: TTyTabPaintCtx;
   S, I: TRect;
+  Frame: TTyStyleSet;
 begin
   if (AHdr.Right <= AHdr.Left) or (AHdr.Bottom <= AHdr.Top) then Exit;
   S := ASlot;
@@ -4087,6 +4094,13 @@ begin
   P := TTyPainter.Create;
   try
     P.BeginPaint(ACanvas, AHdr, APPI, HeaderRightToLeft);
+    { #763: a layer of its own, over the strip that is there -- not when OnDrawTabContent asks,
+      whose canvas is a part of the strip's own layer: that one is faded when it lands. A handler
+      that takes tdsDisabled out of the state gets the tab as it is when enabled. }
+    Frame := PageFrameStyle;
+    if ((FLayoutHold = 0) or (FRenderPPI > 0))
+      and (tpOpacity in Frame.Present) and (IsEnabled or (tdsDisabled in AState)) then
+      P.Opacity := Frame.Opacity;
     InitPaintCtx(Ctx, APPI, False);
     PaintTab(P, AIndex, Rect(0, 0, AHdr.Right - AHdr.Left, AHdr.Bottom - AHdr.Top), S, I,
       AState, AParts, Ctx);
@@ -4107,9 +4121,13 @@ begin
     Include(Result, tdsSelected);
     if IsEnabled and Focused then Include(Result, tdsFocused);
   end;
-  if AIndex = FHoverTab then Include(Result, tdsHot);
-  if AIndex = FDragTab then Include(Result, tdsPressed);
-  if not IsEnabled then Include(Result, tdsDisabled);
+  if not IsEnabled then
+    Include(Result, tdsDisabled)
+  else
+  begin
+    if AIndex = FHoverTab then Include(Result, tdsHot);
+    if AIndex = FDragTab then Include(Result, tdsPressed);
+  end;
   if GetTabSelectedAt(AIndex) then Include(Result, tdsSelected);
 end;
 
@@ -4177,9 +4195,11 @@ var
   Ctx: TTyTabPaintCtx;
   State: TTyTabDrawState;
   Pend: array of TPendingTab;
+  Ground: TBGRABitmap;
 begin
   NPend := 0;
   Pend := nil;
+  Ground := nil;
   ClipBand := Rect(0, 0, 0, 0);
   { #616: one layout for the whole paint -- the band, every tab, the arrows, and the owner-draw
     handlers' DefaultDrawTab -- instead of one per geometry question (see RebuildLayout). A
@@ -4228,6 +4248,16 @@ begin
         fill rather than StrokeBorder's antialiased edge (a hairline rail reads
         sharper that way, and there is no rounded box left for it to follow). Drawn
         BEFORE the headers, as the frame was, so an active tab still merges into it. }
+      { #763: DrawFrame would have applied the opacity. The layer holds the parent's ground and
+        nothing else yet, and that is what the strip fades toward: a strip is largely empty, and
+        on a title bar with a gradient one colour would show there as a box. }
+      TyApplyStyleOpacity(Self, P, BoxStyle);
+      if (P.Opacity < 1) and ((TyAlphaOf(P.OpacityBase) > 0) or (P.OpacityBaseImage <> nil)) then
+      begin
+        Ground := P.Bitmap.Duplicate as TBGRABitmap;
+        P.OpacityBaseImage := Ground;
+        P.OpacityBaseOffset := Point(0, 0);
+      end;
       if (TabH > 0) and TyBorderVisible(BoxStyle) then
       begin
         BaseW := MulDiv(BoxStyle.BorderWidth, APPI, 96);
@@ -4359,6 +4389,7 @@ begin
     end;
   finally
     P.Free;
+    Ground.Free;
   end;
   finally
     Dec(FLayoutHold);

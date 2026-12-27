@@ -343,39 +343,6 @@ implementation
 uses
   BGRABitmap, BGRABitmapTypes;
 
-{ #714. What was painted in ARect (bitmap pixels) since AUnder was copied from there, faded to
-  AOpacity: mixed with what lies under it channel by channel, as a disabled control is mixed with
-  its parent's ground (TTyPainter.EndPaint) -- not blended by BGRA, whose blend is in linear
-  light and comes out paler. }
-procedure FadeOver(ABitmap, AUnder: TBGRABitmap; const ARect: TRect; AOpacity: Single);
-var
-  x, y, a, wa, wu, w: Integer;
-  p, u: PBGRAPixel;
-begin
-  a := Round(AOpacity * 255);
-  for y := 0 to ARect.Bottom - ARect.Top - 1 do
-  begin
-    p := ABitmap.ScanLine[ARect.Top + y] + ARect.Left;
-    u := AUnder.ScanLine[y];
-    for x := 0 to ARect.Right - ARect.Left - 1 do
-    begin
-      wa := p^.alpha * a;               // each colour counts as much as it covers
-      wu := u^.alpha * (255 - a);
-      w := wa + wu;
-      if w > 0 then
-      begin
-        p^.red := (p^.red * wa + u^.red * wu + w div 2) div w;
-        p^.green := (p^.green * wa + u^.green * wu + w div 2) div w;
-        p^.blue := (p^.blue * wa + u^.blue * wu + w div 2) div w;
-      end;
-      p^.alpha := (w + 127) div 255;
-      Inc(p);
-      Inc(u);
-    end;
-  end;
-  ABitmap.InvalidateBitmap;
-end;
-
 procedure TyPaintCheckBoxPart(P: TTyPainter; AController: TTyCustomStyleController;
   const ABox: TRect; AState: TCheckBoxState; AEnabled: Boolean; AOnSelection: Boolean;
   ARow: TTyColor);
@@ -410,7 +377,7 @@ begin
       cbGrayed:  TyDrawGlyph(P, AController, ABox, '--glyph-check-indeterminate',
                    tgCheckIndeterminate, cs.TextColor, 2);
     end;
-    if under <> nil then FadeOver(P.Bitmap, under, dev, cs.Opacity);
+    if under <> nil then TyFadeOver(P.Bitmap, under, dev, cs.Opacity);
   finally
     under.Free;
   end;

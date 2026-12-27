@@ -32,6 +32,7 @@ type
     procedure APopoverSeedsValuesFromItsOwnController;
     procedure EveryTokenAControlReadsIsOffered;
     procedure AButtonGroupOffersItsOpacity;
+    procedure ATabSetOffersItsOpacity;   // #763
     procedure AControlWithScrollBarsOffersTheirArrows;
   end;
 
@@ -46,7 +47,7 @@ uses
   tyControls.CheckBox,
   tyControls.Grid, tyControls.PageControl, tyControls.Ribbon, tyControls.Form, tyControls.Dialogs,
   tyControls.Popover, tyControls.ScrollBar, tyControls.ScrollBox, tyControls.ButtonGroup,
-  tyControls.DB.CtrlGrid;
+  tyControls.TabSet, tyControls.DB.CtrlGrid;
 
 type
   TThirdPartyButton = class(TTyCustomButton)
@@ -226,6 +227,13 @@ procedure TStyleOverrideReferenceTest.AButtonGroupOffersItsOpacity;
 var ref: TTyOverrideReference;
 begin
   ref := ReferenceFor(TTyButtonGroup.Create(nil));
+  AssertTrue(Has(ref.Properties, 'opacity'));
+end;
+
+procedure TStyleOverrideReferenceTest.ATabSetOffersItsOpacity;
+var ref: TTyOverrideReference;
+begin
+  ref := ReferenceFor(TTyTabSet.Create(nil));
   AssertTrue(Has(ref.Properties, 'opacity'));
 end;
 

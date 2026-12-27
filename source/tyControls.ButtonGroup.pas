@@ -545,7 +545,7 @@ procedure TyHintRectAvoid(var ARect: TRect; const AAvoid: TRect; const APt: TPoi
 implementation
 
 uses
-  Forms;
+  Forms, BGRABitmap;
 
 function TySegmentAt(AX, AWidthPx, ACount: Integer): Integer;
 var
@@ -2332,7 +2332,8 @@ var
   sz: TSize;
   fill: TTyFill;
   ink: TTyColor;
-  markR: TRect;
+  markR, dev: TRect;
+  under: TBGRABitmap;
 begin
   n := Count;
   segmented := IsSegmented;
@@ -2390,6 +2391,14 @@ begin
     Dec(frameR.Bottom, gap - gap div 2);
   end;
 
+  { #763: the opacity of a button's own style -- one that is disabled in a group that is not, or
+    any button in a layer of its own (DrawDefaultButton). What the painter fades the whole layer
+    to already counts, so that nothing is faded twice. }
+  under := nil;
+  if (tpOpacity in segStyle.Present) and (segStyle.Opacity < P.Opacity)
+     and IntersectRect(dev, P.Dev(TRect.Union(frameR, ACell)), P.Bitmap.ClipRect) then
+    under := P.Bitmap.GetPart(dev) as TBGRABitmap;
+
   if ABody then
   begin
     if tpBackground in segStyle.Present then
@@ -2432,7 +2441,8 @@ begin
       else
         x := contentR.Left;
       TyBlitImageScaled(P, FImages, imgIdx, x, contentR.Top + (contentR.Bottom - contentR.Top - iconPx) div 2,
-        iconPx, disabled, segStyle.TextColor);
+        iconPx, disabled, segStyle.TextColor,
+        disabled and (segStyle.Opacity < StyleInState([tysNormal]).Opacity));
       textR := Rect(x + iconPx + gapPx, contentR.Top, contentR.Right, contentR.Bottom);
       if disp <> '' then
         P.DrawText(textR, disp, segStyle.FontName, ResolveFontSize(segStyle), segStyle.FontWeight,
@@ -2441,6 +2451,13 @@ begin
     else if disp <> '' then
       P.DrawText(contentR, disp, segStyle.FontName, ResolveFontSize(segStyle), segStyle.FontWeight,
         segStyle.TextColor, hAlign, tlCenter, True, TyAccelGatePos(mp));
+  end;
+
+  if under <> nil then
+  try
+    TyFadeOver(P.Bitmap, under, dev, segStyle.Opacity / P.Opacity);
+  finally
+    under.Free;
   end;
 
   { Where a dragged button would land: a bar in the accent on that side of this one. }

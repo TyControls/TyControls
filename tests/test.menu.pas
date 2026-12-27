@@ -2,7 +2,8 @@ unit test.menu;
 {$mode objfpc}{$H+}
 interface
 uses Classes, SysUtils, Types, Controls, Forms, Menus, LCLVersion, fpcunit, testregistry, tyControls.Menu, tyControls.Accel,
-  LCLType, ActnList, tyControls.DropButtons, tyControls.Popup, test.danglingrefs;
+  LCLType, ActnList, tyControls.DropButtons, tyControls.Popup, test.danglingrefs,
+  Graphics, BGRABitmap, tyControls.Controller, tyControls.Form, tyControls.Panel;
 type
   TMenuModelTest = class(TTestCase)
   published
@@ -154,12 +155,37 @@ type
     procedure TestEveryBuiltinThemeReadsOnItsTitleBar;
   end;
 
+  { #763: a menu bar that is disabled looks it. }
+  TMenuBarDisabledTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TTyForm;
+    FPanel: TTyPanel;
+    FTitleBar: TTyTitleBar;
+    FMenu: TMainMenu;
+    FBar: TTyCustomMenuBar;
+    procedure Build(AParent: TWinControl; const ACss: string = '');
+    function  Shot: TBGRABitmap;
+    function  Inked(AInk: TColor): Integer;
+    procedure CheckSame(const AWhat: string; A, B: TBGRABitmap);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure ADisabledBarGreysAllItsItems;
+    procedure ItLooksDisabledInADisabledParent;
+    procedure OnATitleBarItTakesTheTitleBarsDisabledInk;
+    procedure ItShowsNothingOfThePointer;
+    procedure AThemeThatSaysNothingGetsTheBaseLook;
+    procedure AnOpacityOfTheBarFadesItOnce;
+    procedure AnOpacityOfTheRestingBarDoesNotCount;
+  end;
+
 implementation
 
 uses
-  {$IFDEF LCLGTK3}LazGtk3, LazGdk3, LazGObject2, gtk3widgets, tyControls.PlatformWS, tyControls.Panel,{$ENDIF}
-  Graphics, BGRABitmap, BGRABitmapTypes, tyControls.Controller,
-  ExtCtrls, tyControls.Types, tyControls.Base, tyControls.Form, tyControls.BuiltinThemes;
+  {$IFDEF LCLGTK3}LazGtk3, LazGdk3, LazGObject2, gtk3widgets, tyControls.PlatformWS,{$ENDIF}
+  BGRABitmapTypes, ExtCtrls, tyControls.Types, tyControls.Base, tyControls.BuiltinThemes;
 
 procedure TMenuModelTest.TestBuildRowsMapsFields;
 var mm: TMainMenu; top, sub: TMenuItem; rows: TTyMenuRowArray;
@@ -2008,6 +2034,269 @@ begin
   AssertEquals('menu bar items under 3:1 on their title bar:' + bad, '', bad);
 end;
 
+{ ===== #763: TMenuBarDisabledTest ============================================== }
+
+const
+  c763Css = c577Css +
+    'TyPanel { background: #E0F0C0; border-width: 0px; } ' +
+    'TyMenuItem:disabled { color: #C01010; } ' +
+    'TyMenuItem.on-titlebar:disabled { color: #10C010; } ';
+
+procedure TMenuBarDisabledTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FForm := TTyForm.CreateNew(nil);
+  FTitleBar := TTyTitleBar.Create(FForm);
+  FTitleBar.Controller := FCtl;
+  FTitleBar.Parent := FForm;
+  FTitleBar.Align := alTop;
+  FPanel := TTyPanel.Create(FForm);
+  FPanel.Controller := FCtl;
+  FPanel.Parent := FForm;
+  FPanel.SetBounds(0, 60, 250, 40);
+  FMenu := NewMenu577;
+end;
+
+procedure TMenuBarDisabledTest.TearDown;
+begin
+  FreeAndNil(FForm);
+  FreeAndNil(FMenu);
+  FreeAndNil(FCtl);
+end;
+
+procedure TMenuBarDisabledTest.Build(AParent: TWinControl; const ACss: string);
+begin
+  FCtl.LoadThemeCss(c763Css + ACss);
+  FBar := TBar577.Create(FForm);
+  FBar.Controller := FCtl;
+  FBar.Parent := AParent;
+  FBar.Menu := FMenu;
+  FBar.SetBounds(0, 0, 200, 30);
+end;
+
+function TMenuBarDisabledTest.Shot: TBGRABitmap;
+var
+  bmp: TBitmap;
+begin
+  bmp := NewSentinel577(FBar.Width, FBar.Height);
+  try
+    TBar577(FBar).RenderTo(bmp.Canvas, Rect(0, 0, FBar.Width, FBar.Height), 96);
+    Result := TBGRABitmap.Create(bmp);
+  finally
+    bmp.Free;
+  end;
+end;
+
+{ How many pixels of the whole bar carry AInk. }
+function TMenuBarDisabledTest.Inked(AInk: TColor): Integer;
+var
+  bmp: TBitmap;
+begin
+  bmp := NewSentinel577(FBar.Width, FBar.Height);
+  try
+    TBar577(FBar).RenderTo(bmp.Canvas, Rect(0, 0, FBar.Width, FBar.Height), 96);
+    Result := InkPixels(bmp, 0, bmp.Width, AInk);
+  finally
+    bmp.Free;
+  end;
+end;
+
+procedure TMenuBarDisabledTest.CheckSame(const AWhat: string; A, B: TBGRABitmap);
+var
+  x, y, n: Integer;
+  p, q: TBGRAPixel;
+begin
+  n := 0;
+  for y := 0 to A.Height - 1 do
+    for x := 0 to A.Width - 1 do
+    begin
+      p := A.GetPixel(x, y);
+      q := B.GetPixel(x, y);
+      if (p.red <> q.red) or (p.green <> q.green) or (p.blue <> q.blue) then Inc(n);
+    end;
+  AssertEquals(AWhat + ': pixels that differ', 0, n);
+end;
+
+procedure TMenuBarDisabledTest.ADisabledBarGreysAllItsItems;
+var
+  on_, back: TBGRABitmap;
+  one: Integer;
+begin
+  Build(FPanel);
+  back := nil;
+  on_ := Shot;
+  try
+    AssertTrue('enabled: the ink of the items', Inked($302010 {#102030}) > 0);
+    AssertEquals('enabled: none is grey', 0, Inked($1010C0 {#C01010}));
+    FMenu.Items[0].Enabled := False;
+    one := Inked($1010C0);
+    AssertTrue('setup: one item disabled', one > 0);
+    FMenu.Items[0].Enabled := True;
+    FBar.Enabled := False;
+    AssertEquals('disabled: nothing in the ink of an enabled item', 0, Inked($302010));
+    AssertTrue('disabled: every item is grey, not the first alone', Inked($1010C0) > one);
+    FBar.Enabled := True;
+    back := Shot;
+    CheckSame('enabled again', on_, back);
+  finally
+    on_.Free;
+    back.Free;
+  end;
+end;
+
+procedure TMenuBarDisabledTest.ItLooksDisabledInADisabledParent;
+var
+  own, by: TBGRABitmap;
+begin
+  Build(FPanel);
+  by := nil;
+  FBar.Enabled := False;
+  own := Shot;
+  try
+    FBar.Enabled := True;
+    FPanel.Enabled := False;
+    by := Shot;
+    CheckSame('as when it is disabled itself', own, by);
+    AssertEquals('nothing in the ink of an enabled item', 0, Inked($302010 {#102030}));
+  finally
+    own.Free;
+    by.Free;
+  end;
+end;
+
+procedure TMenuBarDisabledTest.OnATitleBarItTakesTheTitleBarsDisabledInk;
+var
+  i: Integer;
+begin
+  Build(FTitleBar);
+  AssertTrue('setup: the bar is on a title bar', TyOnTitleBar(FBar));
+  for i := 0 to 1 do
+  begin
+    FBar.Enabled := i = 1;
+    FTitleBar.Enabled := i = 0;
+    AssertTrue('the ink of a disabled item there', Inked($10C010) > 0);
+    AssertEquals('no enabled one', 0, Inked($A0F0E0 {#E0F0A0}));
+    AssertEquals('nor the plain disabled one', 0, Inked($1010C0 {#C01010}));
+  end;
+end;
+
+procedure TMenuBarDisabledTest.ItShowsNothingOfThePointer;
+var
+  hot, back: TBGRABitmap;
+begin
+  Build(FPanel);
+  back := nil;
+  TBar577(FBar).MouseMove([], TBar577(FBar).TopLeft(0, 96) + 2, 5);
+  hot := Shot;
+  try
+    AssertTrue('setup: hovered', Inked($C8C8C8) > 0);
+    FBar.Enabled := False;
+    AssertEquals('no highlight on a disabled bar', 0, Inked($C8C8C8));
+    FBar.Enabled := True;
+    back := Shot;
+    CheckSame('enabled again under the pointer', hot, back);
+  finally
+    hot.Free;
+    back.Free;
+  end;
+end;
+
+{ A theme with a rule for the bar itself and none for it disabled: the items take their own look,
+  which is the base layer's here. }
+procedure TMenuBarDisabledTest.AThemeThatSaysNothingGetsTheBaseLook;
+var
+  items, whole: TBGRABitmap;
+  ink: TColor;
+  i: Integer;
+begin
+  Build(FPanel);
+  FCtl.LoadThemeCss('TyMenuBar { background: #FFFFFF; padding: 2px; }');
+  ink := TyColorToLCL(FCtl.Model.ResolveStyle('TyMenuItem', '', [tysNormal]).TextColor);
+  AssertTrue('enabled', Inked(ink) > 0);
+  for i := 0 to 1 do FMenu.Items[i].Enabled := False;
+  whole := nil;
+  items := Shot;
+  try
+    for i := 0 to 1 do FMenu.Items[i].Enabled := True;
+    FBar.Enabled := False;
+    AssertEquals('disabled: none in the ink of an enabled one', 0, Inked(ink));
+    whole := Shot;
+    CheckSame('as when every item is disabled', items, whole);
+  finally
+    items.Free;
+    whole.Free;
+  end;
+end;
+
+{ Then the items are drawn as at rest, and the bar is faded with them: one that is disabled
+  itself is no paler than the rest. }
+procedure TMenuBarDisabledTest.AnOpacityOfTheBarFadesItOnce;
+var
+  on_, off, one: TBGRABitmap;
+  x, y, n, changed: Integer;
+  p, q: TBGRAPixel;
+
+  function Wrong(AEnabled, APanel, AIs: Integer): Boolean;
+  begin
+    Result := Abs((AEnabled + APanel) div 2 - AIs) > 3;   // two times rounded to a byte
+  end;
+
+begin
+  Build(FPanel, 'TyMenuBar:disabled { opacity: 0.5; }');
+  off := nil;
+  one := nil;
+  on_ := Shot;
+  try
+    FBar.Enabled := False;
+    off := Shot;
+    n := 0;
+    changed := 0;
+    for y := 0 to on_.Height - 1 do
+      for x := 0 to on_.Width - 1 do
+      begin
+        p := on_.GetPixel(x, y);
+        q := off.GetPixel(x, y);
+        if Wrong(p.red, $E0, q.red) or Wrong(p.green, $F0, q.green) or Wrong(p.blue, $C0, q.blue) then
+          Inc(n);
+        if Abs(p.red - q.red) > 24 then Inc(changed);
+      end;
+    AssertTrue('the captions are paler', changed > 50);
+    AssertEquals('pixels not half way to the panel', 0, n);
+    FMenu.Items[0].Enabled := False;
+    one := Shot;
+    CheckSame('a disabled item in the disabled bar', off, one);
+  finally
+    on_.Free;
+    off.Free;
+    one.Free;
+  end;
+end;
+
+{ A bar that is as faint when it is enabled is not told from it by that. }
+procedure TMenuBarDisabledTest.AnOpacityOfTheRestingBarDoesNotCount;
+var
+  on_, off, items: TBGRABitmap;
+  i: Integer;
+begin
+  Build(FPanel, 'TyMenuBar, TyMenuBar:disabled { opacity: 0.8; }');
+  off := nil;
+  items := nil;
+  on_ := Shot;
+  try
+    for i := 0 to 1 do FMenu.Items[i].Enabled := False;
+    items := Shot;
+    for i := 0 to 1 do FMenu.Items[i].Enabled := True;
+    FBar.Enabled := False;
+    off := Shot;
+    AssertFalse('told from an enabled one', off.Equals(on_));
+    CheckSame('as when every item is disabled', items, off);
+  finally
+    on_.Free;
+    off.Free;
+    items.Free;
+  end;
+end;
+
 initialization
   RegisterTest(TMenu175Test);
   RegisterTest(TMenuModelTest);
@@ -2016,4 +2305,5 @@ initialization
   RegisterTest(TMenuBarTest);
   RegisterTest(TPopupMenuTest);
   RegisterTest(TMenuBarOnTitleBarTest);
+  RegisterTest(TMenuBarDisabledTest);
 end.

@@ -20,6 +20,7 @@ type
     procedure TestTheDefaultsAreTheOldFade;
     procedure TestDisabledOpacityIsTheListsOwn;
     procedure TestDisabledGrayscaleGreysTheImage;
+    procedure TestAHostThatFadesTakesThePictureWithoutTheOpacity;   // #763
     procedure TestAPairedPictureIsDrawnAsItIs;
     procedure TestTheDisabledNameNamesThePair;
     procedure TestAnEmptySuffixTurnsPairingOff;
@@ -186,6 +187,34 @@ begin
     AssertEquals('the enabled image keeps its red', 200, Centre(bmp).red);
   finally
     bmp.Free;
+    FreeList(list);
+  end;
+end;
+
+{ Grey, or its pair; and each kept beside the dimmed one, so that a host of either kind gets its
+  own from the same list. }
+procedure TVirtualImageListDisabledLookTest.TestAHostThatFadesTakesThePictureWithoutTheOpacity;
+var
+  list: TTyVirtualImageList;
+  p: TBGRAPixel;
+begin
+  list := MakeList(['sq', 'two'], RED, ['two_off']);
+  try
+    AssertEquals('dimmed for a host that does not', TyGhostedAlpha,
+      Centre(list.CachedDisabledIndex(0, 16)).alpha);
+    p := Centre(list.CachedDisabledIndex(0, 16, TyGlyphColorDefault, False));
+    AssertTrue('the picture itself', (p.alpha = 255) and (p.red = 200) and (p.green = 40));
+    list.DisabledGrayscale := True;
+    p := Centre(list.CachedDisabledIndex(0, 16, TyGlyphColorDefault, False));
+    AssertTrue('grey, and as strong', (p.alpha = 255) and (p.red = p.green) and (p.green = p.blue));
+    AssertEquals('the other host''s is still dimmed', TyGhostedAlpha,
+      Centre(list.CachedDisabledIndex(0, 16)).alpha);
+    AssertTrue('kept', list.CachedDisabledIndex(0, 16, TyGlyphColorDefault, False)
+      = list.CachedDisabledIndex(0, 16, TyGlyphColorDefault, False));
+    list.DisabledSuffix := '_off';
+    p := Centre(list.CachedDisabledIndex(1, 16, TyGlyphColorDefault, False));
+    AssertTrue('its pair as it is', (p.alpha = 255) and (p.blue > p.red + 60));
+  finally
     FreeList(list);
   end;
 end;
