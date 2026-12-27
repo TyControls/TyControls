@@ -33,6 +33,9 @@ Batch-C 的按钮家族([TTyGlyphButton](glyphbuttons.md)/[TTyGlyphContainerButt
 一个标签页,托管 `TTyRibbonGroup`(分组通过 `Align=alLeft` 自左向右排布)。`Caption` 是**标签文字**
 (由宿主标签条绘制,不画在页面上)。设计期标志与 `TTyTabSheet` 一致(固定、可放控件、非激活隐藏)。
 
+页面放不下的分组,运行时收进 `»` 按钮。窗体设计器里不隐藏它们:接着排在 `»` 后面,超出页面的部分被裁掉,
+`Visible` 不变(3.0.7 起,#777;以前会存成 `Visible = False`,这样存过的分组在对象检查器里改回 `True`)。
+
 ## TTyRibbonGroup
 
 带标题的分组盒(typeKey `TyRibbonGroup`):底部标题带 + 右侧分隔线,命令控件放在标题之上的区域
