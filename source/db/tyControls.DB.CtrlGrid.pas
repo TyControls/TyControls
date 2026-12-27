@@ -954,6 +954,7 @@ var
 begin
   if (FScrollBar = nil) or FUpdatingLayout or FPaintingPanels or
     (csLoading in ComponentState) or (csDestroying in ComponentState) then Exit;
+  TyDBFillWindow(FDataLink);
   Index := PanelIndex;
   FPanel.BoundsRect := PanelRect(Max(0, Index));
   FPanel.Visible := (Index >= 0) and not (csDesigning in ComponentState);

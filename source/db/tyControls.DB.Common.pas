@@ -48,6 +48,10 @@ function TyDBLoadedDate(AValue: TDateTime; AIsNull: Boolean): TTyDBLoadedValue;
 { ALink.Active, and there is an open dataset. A data source tells its links one after the other
   that the dataset is gone or closed, and until then ALink.Active says what was. }
 function TyDBHasData(ALink: TDataLink): Boolean;
+{ #784. TDataLink lets its window go past the last record there is: when it gets longer, or records
+  go, it moves up by one. Its rows past the end have what is left of other records. This moves it up
+  as far as it takes to be full, or to the first record. }
+procedure TyDBFillWindow(ALink: TDataLink);
 
 { Are A and B bookmarks of the same record? A dataset may write the same place another way, and
   CompareBookmarks knows. But it takes two bookmarks which are still good, and the record of one
@@ -234,6 +238,7 @@ uses
 
 type
   TDataSetAccess = class(TDataSet);
+  TDataLinkAccess = class(TDataLink);
   TBufDatasetAccess = class(TCustomBufDataset);
 
 function TyFieldIsEditable(AField: TField): Boolean;
@@ -303,6 +308,24 @@ end;
 function TyDBHasData(ALink: TDataLink): Boolean;
 begin
   Result := ALink.Active and (ALink.DataSet <> nil) and ALink.DataSet.Active;
+end;
+
+procedure TyDBFillWindow(ALink: TDataLink);
+var
+  link: TDataLinkAccess;
+  first, rows, last: Integer;
+begin
+  if not TyDBHasData(ALink) then Exit;
+  link := TDataLinkAccess(ALink);
+  first := link.FirstRecord;
+  rows := link.BufferCount;
+  { Over all that the dataset holds RecordCount is the number of records in that. }
+  link.BufferCount := TDataSetAccess(link.DataSet).BufferCount;
+  last := link.RecordCount - rows;
+  link.BufferCount := rows;
+  if first > last then first := last;
+  if first < 0 then first := 0;
+  link.FirstRecord := first;
 end;
 
 function TyDBSameBookmark(ADataSet: TDataSet; const A, B: TBookmark; AAsk: Boolean): Boolean;

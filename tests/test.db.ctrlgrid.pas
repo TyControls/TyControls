@@ -4,7 +4,7 @@ unit test.db.ctrlgrid;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType, DB,
+  Classes, SysUtils, Types, Math, Controls, Graphics, Forms, LCLType, DB,
   fpcunit, testregistry, dbfixtures, tyControls.DB.CtrlGrid, tyControls.DB.Edits,
   tyControls.ScrollBar, tyControls.Controller, tyControls.BuiltinThemes,
   tyControls.ColorMath, tyControls.Css.Values, tyControls.Panel, tyControls.Painter,
@@ -68,6 +68,8 @@ type
     procedure TestAClickAfterTheWindowMoved;
     procedure TestTheWindowMovesWithoutBookmarks;
     procedure TestAClickThatGoesNowhere;
+    procedure TestRoomForMorePanelsAtTheEnd;
+    procedure TestRecordsGoAtTheEnd;
     procedure TestEscapeClosesDatePickerDropDownFirst;
     procedure TestOnKeyDownWithoutDataAndNotForAlt;
     procedure TestDesignerAreaIsTheRunTimeCell;
@@ -1336,7 +1338,8 @@ begin
     Bmp.SetSize(FGrid.Width, FGrid.Height);
     FSeen.Clear;
     TGridAccess(FGrid).PaintWindow(Bmp.Canvas.Handle);
-    Live := FGrid.Panel.Top div FGrid.Panel.Height;
+    Live := FGrid.Panel.Top div FGrid.Panel.Height * FGrid.ColCount
+      + FGrid.Panel.Left div FGrid.Panel.Width;
     if Live <= FSeen.Count then FSeen.Insert(Live, AEdit.Text + '*');
     Result := '';
     for I := 0 to FSeen.Count - 1 do
@@ -1474,6 +1477,64 @@ begin
   AssertEquals('no record there', '1', Two.Text);
   FFixture.DS.Close;
   TGridAccess(FGrid).MouseDown(mbLeft, [ssLeft], 20, 20);
+end;
+
+{ A table of a few records more than there are panels, and room for more of these. The grid goes up as
+  far as it can, and where no record is left the panels are empty: none shows one that another panel
+  shows, too. }
+procedure TDBCtrlGridTest.TestRoomForMorePanelsAtTheEnd;
+var
+  Way, Rec, Panel, Panels, I, First: Integer;
+  What, Want: string;
+  E: TTyDBEdit;
+begin
+  FFixture.DS.Filter := 'ID <= 7';
+  FFixture.DS.Filtered := True;
+  for Way := 0 to 3 do
+    for Rec := 4 to 7 do
+      for Panel := Rec - 4 to 3 do
+      begin
+        What := Format('way %d, record %d in panel %d', [Way, Rec, Panel]);
+        E := ShowPanels(Rec, Panel);
+        case Way of
+          0: begin FGrid.Height := 420; Panels := 5; end;
+          1: begin FGrid.Height := 820; Panels := 10; end;
+          2: begin FGrid.RowCount := 4; FGrid.RowCount := 6; Panels := 6; end;
+          3: begin FGrid.RowCount := 4; FGrid.ColCount := 2; Panels := 8; end;
+        end;
+        if Panels > 7 then Panels := 7;
+        AssertEquals(What + ': with a record', Panels, FGrid.PanelCount);
+        First := Rec - FGrid.PanelIndex;
+        Want := '';
+        for I := First to Min(First + Panels - 1, 7) do
+        begin
+          Want := Want + IntToStr(I);
+          if I = Rec then Want := Want + '*';
+          Want := Want + ' ';
+        end;
+        AssertEquals(What, Want, PaintedPanels(E));
+        AssertEquals(What + ': the current one', IntToStr(Rec), E.Text);
+        FGrid.ColCount := 1;
+      end;
+end;
+
+{ Some are deleted at once, or a filter hides them. }
+procedure TDBCtrlGridTest.TestRecordsGoAtTheEnd;
+var
+  E: TTyDBEdit;
+begin
+  FFixture.DS.Filter := 'ID <= 7';
+  FFixture.DS.Filtered := True;
+  E := ShowPanels(7, 3);
+  FFixture.DS.DisableControls;
+  FFixture.DS.Delete;
+  FFixture.DS.Delete;
+  FFixture.DS.Delete;
+  FFixture.DS.EnableControls;
+  AssertEquals('1 2 3 4* ', PaintedPanels(E));
+  FFixture.DS.Filter := 'ID <= 3';
+  FFixture.DS.Last;
+  AssertEquals('1 2 3* ', PaintedPanels(E));
 end;
 
 procedure TDBCtrlGridTest.TestReplicasSurviveSourceAndDataSetChanges;
