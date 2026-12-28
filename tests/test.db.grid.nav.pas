@@ -18,7 +18,8 @@ unit test.db.grid.nav;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Forms, LCLType, LMessages, DB, BufDataset, memds, dbf, DBGrids,
+  Classes, SysUtils, Types, Controls, Graphics, Forms, LCLType, LMessages, DB, BufDataset, memds, dbf,
+  sdfdata, DBGrids,
   fpcunit, testregistry,
   DBCtrls, dbfixtures, tyControls.Grid, tyControls.ScrollBar, tyControls.DB.Grid;
 
@@ -198,9 +199,26 @@ type
     procedure TestTheButtonThatWasPressed;
     procedure TestAnEditorOnAnotherRow;
     procedure TestWithoutBookmarks;
+    { #793 }
+    procedure TestTheBarIsWhereTheNewRecordIs;
+    procedure TestTheRecordGoesWhereItWasPut;
+    procedure TestTheBarOfAnEmptyTable;
+    procedure TestAStepOfTheBarIsThatOfTheKeys;
+    procedure TestTheThumbGoesToTheRecordUnderIt;
+    procedure TestTheBarAndOtherNumbers;
+    procedure TestTheBarAsksOnlyWhenARecordIsNew;
   end;
 
-{ So its new records have no place but the end. }
+  { What it says to RecNo while there is a new record, or always. }
+  TNumberDataSet = class(TBufDataset)
+  protected
+    function GetRecNo: Longint; override;
+  public
+    OfANewOne, OfAll: Integer;     { 0: as TBufDataset }
+    Asked: Integer;
+  end;
+
+  { So its new records have no place but the end. }
   TMarklessDataSet = class(TMemDataset)
   public
     function GetBookmark: TBookmark; override;
@@ -218,6 +236,10 @@ implementation
 uses
   tyControls.Columns, tyControls.ComboBox, tyControls.MaskEdit, test.db.edits;
 
+type
+  THeldBar = class(TTyScrollBar);
+  TPaintCrack = class(TCustomControl);
+
 function TNonSeqDataSet.IsSequenced: Boolean;
 begin
   Result := False;
@@ -227,6 +249,14 @@ procedure TRecNoSpyDataSet.SetRecNo(Value: Longint);
 begin
   Inc(RecNoSets);
   inherited SetRecNo(Value);
+end;
+
+function TNumberDataSet.GetRecNo: Longint;
+begin
+  Inc(Asked);
+  Result := inherited GetRecNo;
+  if (OfANewOne <> 0) and (State = dsInsert) then Result := OfANewOne;
+  if OfAll <> 0 then Result := OfAll;
 end;
 
 function TMarklessDataSet.GetBookmark: TBookmark;
@@ -2110,6 +2140,238 @@ begin
       AssertEquals('the record ' + IntToStr(i) + ' above', want, ID);
       AssertTrue('the new one is gone', data.State = dsBrowse);
     end;
+end;
+
+{ ------------------------------------------------ the bar beside a new record, #793 ----- }
+
+{ The bar shows the place of the record, and a new one has that of the one it is put before. In the last
+  row of a grid of ten rows or more the dataset does not hold that one. }
+procedure TDBGridNewRecordTest.TestTheBarIsWhereTheNewRecordIs;
+const
+  CPlaces: array[0..6] of Integer = (1, 2, 11, 12, 20, 39, 40);
+var
+  kind: TTableKind;
+  rows, i, place: Integer;
+  what: string;
+begin
+  for kind in TTableKind do
+    for rows := 1 to 13 do
+      for i := 0 to High(CPlaces) do
+      begin
+        WriteStr(what, kind, ', rows ', rows, ', before ', CPlaces[i], ': ');
+        Show(kind, rows, 40);
+        FData.First;
+        FData.MoveBy(CPlaces[i] - 1);
+        place := FGrid.VScrollBar.Position;
+        if kind = tkFiltered then AssertTrue(what + 'three positions', place in [0, 2, 4])
+        else AssertEquals(what + 'setup', CPlaces[i] - 1, place);
+        FData.Insert;
+        { in the middle, also when it is before the first: that is not the start any more }
+        if (kind = tkFiltered) and (place = 0) then place := 2;
+        AssertEquals(what + 'inserted', place, FGrid.VScrollBar.Position);
+        FData.FieldByName('Name').AsString := 'typed';
+        AssertEquals(what + 'typed', place, FGrid.VScrollBar.Position);
+        FData.Cancel;
+        FData.First;
+        FData.MoveBy(CPlaces[i] - 1);
+        FData.Append;
+        AssertEquals(what + 'appended', FGrid.VScrollBar.Max, FGrid.VScrollBar.Position);
+      end;
+end;
+
+{ Asking for the numbers leaves the dataset where it was, for a Cancel and for a Post. TSdfDataSet
+  has a cursor that goes along with what it is asked. }
+procedure TDBGridNewRecordTest.TestTheRecordGoesWhereItWasPut;
+var
+  sdf: TSdfDataSet;
+  lines: TStringList;
+  name, what: string;
+  post: Boolean;
+  rows, i: Integer;
+begin
+  name := GetTempDir(False) + 'ty_newrecord_' + IntToStr(GetProcessID) + '.csv';
+  lines := TStringList.Create;
+  try
+    for post := False to True do
+      for rows := 6 to 13 do
+      begin
+        WriteStr(what, 'post ', post, ', rows ', rows, ', ');
+        Show(tkBuf, rows, 40);
+        FData.MoveBy(14);
+        FData.Insert;
+        if post then FData.FieldByName('Name').AsString := 'typed';
+        if post then FData.Post else FData.Cancel;
+        AssertEquals(what + 'TBufDataset', 15, FData.RecNo);
+        AssertEquals(what + 'with its text', BoolToStr(post, 'typed', 'Name 15'),
+          FData.FieldByName('Name').AsString);
+
+        Show(tkBuf, rows);
+        lines.Clear;
+        lines.Add('ID,Name');
+        for i := 1 to 40 do lines.Add(IntToStr(i) + ',n');
+        lines.SaveToFile(name);
+        sdf := TSdfDataSet.Create(nil);
+        ShowOther(sdf);
+        sdf.FileName := name;
+        sdf.FirstLineAsSchema := True;
+        sdf.Open;
+        sdf.MoveBy(14);
+        sdf.Insert;
+        AssertEquals(what + 'setup: the bar', 14, FGrid.VScrollBar.Position);
+        if post then sdf.FieldByName('Name').AsString := 'typed';
+        if post then sdf.Post else sdf.Cancel;
+        AssertEquals(what + 'TSdfDataSet', 15, sdf.RecNo);
+        AssertEquals(what + 'the same record', BoolToStr(post, 'typed', 'n'),
+          sdf.FieldByName('Name').AsString);
+        TearDown;
+      end;
+  finally
+    lines.Free;
+    DeleteFile(name);
+  end;
+end;
+
+procedure TDBGridNewRecordTest.TestTheBarOfAnEmptyTable;
+var
+  kind: TTableKind;
+  append: Boolean;
+  what: string;
+begin
+  for kind in TTableKind do
+    for append := False to True do
+    begin
+      WriteStr(what, kind, ', append ', append, ': ');
+      Show(kind, 6, 0);
+      FGrid.VertScrollBarMode := gsbAlways;
+      if append then FData.Append else FData.Insert;
+      if kind <> tkFiltered then AssertEquals(what + 'the bar', 0, FGrid.VScrollBar.Position);
+      FGrid.PressKey(VK_UP);
+      AssertTrue(what + 'empty again', FData.IsEmpty);
+    end;
+end;
+
+procedure TDBGridNewRecordTest.TestAStepOfTheBarIsThatOfTheKeys;
+const
+  CSteps: array[0..3] of Integer = (1, -1, 9, -9);
+  CWant: array[0..3] of Integer = (20, 19, 28, 11);
+  CKeys: array[0..3] of Word = (VK_DOWN, VK_UP, VK_NEXT, VK_PRIOR);
+var
+  kind: TTableKind;
+  typed, bar: Boolean;
+  i: Integer;
+  what: string;
+begin
+  for kind in [tkBuf, tkSorted, tkMem, tkDbf] do
+    for typed := False to True do
+      for bar := False to True do
+        for i := 0 to 3 do
+        begin
+          { past the window: TestPastTheWindow }
+          if (i > 1) and ((kind = tkDbf) or (typed and (kind <> tkBuf))) then Continue;
+          WriteStr(what, kind, ', typed ', typed, ', bar ', bar, ', step ', CSteps[i]);
+          Show(kind, 9, 60);
+          PutNew(20, 4, False);
+          if typed then FData.FieldByName('Name').AsString := 'typed';
+          if bar then FGrid.VScrollBar.Position := FGrid.VScrollBar.Position + CSteps[i]
+          else FGrid.PressKey(CKeys[i]);
+          AssertEquals(what, CWant[i], ID);
+          AssertTrue(what + ': left', FData.State = dsBrowse);
+          AssertEquals(what + ': and the bar', FData.RecNo - 1, FGrid.VScrollBar.Position);
+        end;
+  { and up from the end }
+  Show(tkBuf, 9, 60);
+  FData.Append;
+  FGrid.VScrollBar.Position := FGrid.VScrollBar.Position - 1;
+  AssertEquals('up from an appended one', 60, ID);
+end;
+
+procedure TDBGridNewRecordTest.TestTheThumbGoesToTheRecordUnderIt;
+var
+  kind: TTableKind;
+  what: string;
+begin
+  for kind in [tkBuf, tkSorted, tkMem, tkDbf] do
+  begin
+    WriteStr(what, kind, ': ');
+    Show(kind, 9, 60);
+    PutNew(20, 4, False);
+    FGrid.VScrollBar.Position := 49;
+    AssertEquals(what + 'far away', 50, ID);
+    PutNew(20, 4, False);
+    { the mouse holds the thumb, and the first step drops the record }
+    THeldBar(FGrid.VScrollBar).FDragging := True;
+    FGrid.VScrollBar.Position := 20;
+    AssertEquals(what + 'held, one on', 21, ID);
+    AssertEquals(what + 'the thumb stays in the hand', 20, FGrid.VScrollBar.Position);
+    FGrid.VScrollBar.Position := 21;
+    AssertEquals(what + 'and one more', 22, ID);
+    THeldBar(FGrid.VScrollBar).FDragging := False;
+  end;
+end;
+
+procedure TDBGridNewRecordTest.TestTheBarAndOtherNumbers;
+var
+  data: TNumberDataSet;
+  asked: Integer;
+begin
+  Show(tkBuf, 12);
+  data := TNumberDataSet.Create(nil);
+  ShowOther(data);
+  FillRowsTable(data);
+  data.MoveBy(19);
+  data.OfANewOne := 8;
+  data.Insert;
+  AssertEquals('it has a number for a new one', 7, FGrid.VScrollBar.Position);
+  data.Cancel;
+  data.OfANewOne := 0;
+  data.OfAll := -1;
+  data.Asked := 0;
+  data.MoveBy(1);
+  asked := data.Asked;
+  data.OfAll := 0;
+  data.MoveBy(-1);
+  AssertEquals('without a new one it is not asked twice', asked, data.Asked - asked);
+  data.OfAll := -1;
+  data.Insert;
+  AssertEquals('it has none for any', 0, FGrid.VScrollBar.Position);
+  data.Cancel;
+  AssertEquals('and is where it was', 20, ID);
+end;
+
+{ Nothing more than before is asked without a new record, and nothing for a paint. }
+procedure TDBGridNewRecordTest.TestTheBarAsksOnlyWhenARecordIsNew;
+var
+  data: TNumberDataSet;
+  bmp: TBitmap;
+  way, updates: Integer;
+begin
+  Show(tkBuf, 12);
+  data := TNumberDataSet.Create(nil);
+  ShowOther(data);
+  FillRowsTable(data);
+  data.MoveBy(19);
+  data.Asked := 0;
+  data.MoveBy(1);
+  updates := data.Asked;
+  AssertTrue('setup: once for each time the bar is set', updates in [1, 2]);
+  data.Edit;
+  data.Asked := 0;
+  data.Post;
+  AssertTrue('nor in edit', data.Asked <= 2 * updates);
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(FGrid.Width, FGrid.Height);
+    for way := 0 to 2 do
+    begin
+      if way = 1 then data.Insert;
+      if way = 2 then data.Append;
+      data.Asked := 0;
+      TPaintCrack(TCustomControl(FGrid)).PaintWindow(bmp.Canvas.Handle);
+      AssertEquals('a paint', 0, data.Asked);
+    end;
+  finally
+    bmp.Free;
+  end;
 end;
 
 initialization

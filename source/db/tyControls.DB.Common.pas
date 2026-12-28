@@ -167,6 +167,11 @@ function TyDBReachGoal(ALink: TDataLink; const AGoal: TTyDBGoal): Boolean;
 { Is it on the record that was noted? False when none was. }
 function TyDBIsAtGoal(ALink: TDataLink; const AGoal: TTyDBGoal): Boolean;
 
+{ #793. The number of the record ALink is on, as RecNo, for a scroll bar. Most datasets have none for a
+  new record, and it is 0 there. That record gets the number of the one below it, which it is put
+  before, and one past the last when it is appended. 0 when the dataset has no numbers. }
+function TyDBRecordNumber(ALink: TDataLink): Integer;
+
 type
   { The link of a control that edits one field: LCL's, which knows the record its control shows.
     What the user changed goes to that record, or nowhere (UpdateData). }
@@ -705,6 +710,30 @@ begin
   end;
   if rows <> 0 then Result := TDataLinkAccess(ALink).MoveBy(rows) <> 0
   else if untold then TDataSetAccess(ds).DoAfterScroll;
+end;
+
+function TyDBRecordNumber(ALink: TDataLink): Integer;
+var
+  ds: TDataSetAccess;
+  state: TDataSetState;
+  here: Integer;
+begin
+  ds := TDataSetAccess(ALink.DataSet);
+  if IsAppended(ds) then Exit(ds.RecordCount + 1);
+  Result := ds.RecNo;
+  if (Result > 0) or (ds.State <> dsInsert) then Exit;
+  { There is one below. TDataSet.DoInsert moves the records from there on by a buffer: when the new one
+    is in the last, that is in the spare one after it. Many datasets say 0 to all while there is a new
+    record, so it is asked as if there were none; nobody hears of that, as with TField.OldValue. }
+  here := ALink.ActiveRecord;
+  state := ds.SetTempState(dsBrowse);
+  try
+    ALink.ActiveRecord := here + 1;
+    Result := ds.RecNo;
+  finally
+    ALink.ActiveRecord := here;
+    ds.RestoreState(state);
+  end;
 end;
 
 { TTyDBFieldLink }

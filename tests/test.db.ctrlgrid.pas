@@ -94,6 +94,9 @@ type
     procedure TestTheProgramHearsOfTheRecord;
     procedure TestARecordThatIsEditedAgainIsLeft;
     procedure TestTabFromANewRecord;
+    { #793 }
+    procedure TestTheBarIsWhereTheNewRecordIs;
+    procedure TestAStepOfTheBarIsThatOfTheKeys;
     procedure TestARefusalKeepsTheNewRecord;
     { #717 }
     procedure TestAnOpenCellEditorIsNotOnTheOtherRecords;
@@ -2794,6 +2797,110 @@ begin
   Result := nil;
   for I := 0 to FGrid.ControlCount - 1 do
     if FGrid.Controls[I] is TTyScrollBar then Result := TTyScrollBar(FGrid.Controls[I]);
+end;
+
+procedure TDBCtrlGridTest.TestTheBarIsWhereTheNewRecordIs;
+const
+  CPlaces: array[0..5] of Integer = (1, 2, 12, 13, 19, 20);
+var
+  Kind: TTableKind;
+  Rows, I: Integer;
+  Data: TDataSet;
+  What: string;
+begin
+  for Kind in [tkBuf, tkSorted, tkMem, tkDbf] do
+    for Rows := 1 to 4 do
+      for I := 0 to High(CPlaces) do
+      begin
+        WriteStr(What, Kind, ', rows ', Rows * 3, ', before ', CPlaces[I], ': ');
+        FGrid.RowCount := Rows * 3;
+        FGrid.Height := FGrid.RowCount * FGrid.PanelHeight;
+        Data := NewTableOfKind(Kind, 20);
+        try
+          FFixture.Src.DataSet := Data;
+          Data.MoveBy(CPlaces[I] - 1);
+          AssertEquals(What + 'setup', CPlaces[I] - 1, TheBar.Position);
+          Data.Insert;
+          AssertEquals(What + 'inserted', CPlaces[I] - 1, TheBar.Position);
+          Data.FieldByName('Name').AsString := 'typed';
+          AssertEquals(What + 'typed', CPlaces[I] - 1, TheBar.Position);
+          Data.Cancel;
+          Data.Append;
+          AssertEquals(What + 'appended', 19, TheBar.Position);
+        finally
+          FFixture.Src.DataSet := FFixture.DS;
+          Data.Free;
+        end;
+      end;
+  { few, so that the dataset has buffers without a record }
+  for Rows := 0 to 5 do
+    for Kind in [tkBuf, tkMem, tkDbf] do
+    begin
+      Data := NewTableOfKind(Kind, Rows);
+      try
+        FFixture.Src.DataSet := Data;
+        Data.Append;
+        WriteStr(What, Kind, ', after ', Rows);
+        AssertEquals(What, Max(0, Rows - 1), TheBar.Position);
+      finally
+        FFixture.Src.DataSet := FFixture.DS;
+        Data.Free;
+      end;
+    end;
+end;
+
+procedure TDBCtrlGridTest.TestAStepOfTheBarIsThatOfTheKeys;
+const
+  CSteps: array[0..3] of Integer = (1, -1, 5, -5);
+  CWant: array[0..3] of Integer = (20, 19, 24, 15);
+  CKeys: array[0..3] of Word = (VK_DOWN, VK_UP, VK_NEXT, VK_PRIOR);
+var
+  Typed: Boolean;
+  Way, I: Integer;
+  What: string;
+  Spy: TRecNoSpyDataSet;
+begin
+  FGrid.RowCount := 5;
+  FGrid.Height := 5 * FGrid.PanelHeight;
+  for Typed := False to True do
+    for Way := 0 to 1 do
+      for I := 0 to 3 do
+      begin
+        WriteStr(What, 'typed ', Typed, ', way ', Way, ', step ', CSteps[I]);
+        FFixture.DS.Filtered := False;
+        FFixture.DS.First;
+        FFixture.DS.Locate('ID', 20, []);
+        FFixture.DS.Insert;
+        if Typed then FFixture.DS.FieldByName('Name').AsString := 'typed';
+        if Way = 0 then TheBar.Position := TheBar.Position + CSteps[I] else Press(CKeys[I]);
+        AssertEquals(What, CWant[I], FFixture.DS.FieldByName('ID').AsInteger);
+        AssertEquals(What + ': and the bar', FFixture.DS.RecNo - 1, TheBar.Position);
+        if Typed and FFixture.DS.Locate('Name', 'typed', []) then FFixture.DS.Delete;
+      end;
+  { the thumb, let go far away, and held by the mouse }
+  FFixture.DS.Locate('ID', 20, []);
+  FFixture.DS.Insert;
+  TheBar.Position := 29;
+  AssertEquals('far away', 30, FFixture.DS.FieldByName('ID').AsInteger);
+  FFixture.DS.Locate('ID', 20, []);
+  FFixture.DS.Insert;
+  TBarAccess(TheBar).FDragging := True;
+  TheBar.Position := 20;
+  AssertEquals('held, one on', 21, FFixture.DS.FieldByName('ID').AsInteger);
+  TBarAccess(TheBar).FDragging := False;
+  { without a new record a step is a RecNo, as before }
+  Spy := TRecNoSpyDataSet.Create(nil);
+  try
+    FillRowsTable(Spy);
+    FFixture.Src.DataSet := Spy;
+    Spy.RecNoSets := 0;
+    TheBar.Position := 1;
+    AssertEquals('one on', 2, Spy.FieldByName('ID').AsInteger);
+    AssertEquals('by its number', 1, Spy.RecNoSets);
+  finally
+    FFixture.Src.DataSet := FFixture.DS;
+    Spy.Free;
+  end;
 end;
 
 initialization

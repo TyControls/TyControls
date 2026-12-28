@@ -38,6 +38,7 @@ type
     FLastCurrent: Integer;
     { #788: the record that was pressed has another panel now. }
     FPanelsSlid: Boolean;
+    FBarPosition: Integer;    { where the bar was put }
     { The replicas are to be built again. Set where freeing them is not safe -- inside a
       dataset event, whose loop over the dataset's data sources must not see one go -- and
       acted on at the next paint. }
@@ -989,7 +990,7 @@ begin
       FScrollBar.Max := Max(0, Data.RecordCount - 1);
       FScrollBar.PageSize := FDataLink.BufferCount;
       FScrollBar.LargeChange := FDataLink.BufferCount;
-      FScrollBar.Position := Max(0, Data.RecNo - 1);
+      FScrollBar.Position := Max(0, TyDBRecordNumber(FDataLink) - 1);
     end
     else
     begin
@@ -1000,6 +1001,7 @@ begin
       else if Data.EOF then FScrollBar.Position := 4
       else FScrollBar.Position := 2;
     end;
+    FBarPosition := FScrollBar.Position;
   finally
     FUpdatingBar := False;
   end;
@@ -1008,10 +1010,16 @@ end;
 procedure TTyCustomDBCtrlGrid.ScrollBarChanged(Sender: TObject);
 var
   Data: TDataSet;
+  Step: Integer;
 begin
   if FUpdatingBar or FPaintingPanels or (PanelCount = 0) then Exit;
   Data := FDataLink.DataSet;
-  if Data.IsSequenced then
+  Step := FScrollBar.Position - FBarPosition;
+  { #793: a step goes on from a new record as the keys do. Its number is that of the one below. }
+  if Data.IsSequenced and (Data.State = dsInsert) and not FScrollBar.Dragging
+    and ((Abs(Step) = 1) or (Abs(Step) = FScrollBar.LargeChange)) then
+    MoveBy(Step)
+  else if Data.IsSequenced then
     Data.RecNo := FScrollBar.Position + 1
   else if FScrollBar.Position < 2 then
     MoveBy(-1)

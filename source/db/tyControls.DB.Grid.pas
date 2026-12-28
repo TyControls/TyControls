@@ -52,7 +52,8 @@ unit tyControls.DB.Grid;
   (LCL's VisibleRowCount, no overlap row); Ctrl+Home / Ctrl+End are First / Last; Home / End
   stay the string grid's (first / last column); one wheel notch is MoveBy(+-1). The vertical
   bar is the grid's own, scrolled by whole records: for a sequenced dataset (IsSequenced and not
-  Filtered) its range is the records and its position RecNo - 1, and moving it sets RecNo; for
+  Filtered) its range is the records and its position RecNo - 1, and moving it sets RecNo (a new
+  record has the place of the one below it, and a step goes on from it as the keys do, #793); for
   any other dataset it is LCL's three-position bar (top, middle, bottom -- BOF, inside, EOF) and
   moving it moves by its direction: one step MoveBy(+-1), more MoveBy(+-the window's rows). It
   shows when the records do not all fit in the window (a sequenced dataset), or when the window
@@ -2521,7 +2522,7 @@ begin
     else if ds.EOF then
       APosition := AMax
     else
-      APosition := ds.RecNo - 1;
+      APosition := TyDBRecordNumber(FDataLink) - 1;
   end
   else
   begin
@@ -2615,7 +2616,9 @@ begin
   if APosition = FBarPosition then Exit;
   delta := APosition - FBarPosition;
   FBarPosition := APosition;
-  if DataSetIsSequenced then
+  { #793: a step goes on from a new record as the keys do. Its number is that of the one below. }
+  if DataSetIsSequenced and ((FDataLink.DataSet.State <> dsInsert) or VScrollBar.Dragging
+    or ((Abs(delta) <> 1) and (Abs(delta) <> PageRecords))) then
   begin
     { Line, page or thumb, the position is a record: RecNo is position + 1. }
     recNo := APosition + 1;
