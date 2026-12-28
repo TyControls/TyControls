@@ -184,6 +184,6 @@ end;
 - **增删 / 移动子控件后调 `PerformLayout`：** 控件仅在 `Resize`、规则变化、`Spacing` 变化时自动重排。运行时用代码 `SetBounds` 改了子控件尺寸后，调一次 `PerformLayout` 才能让依赖它的兄弟跟随更新。
 - **锚点必须是本容器的子控件：** `SetRules` 的 `AAnchor` 应当是同一 `TTyRelativePanel` 下、且已通过 `SetRules` 登记过的兄弟；否则该兄弟不在求解输入里，兄弟规则会被当作「未知锚点」忽略。
 - **空规则集 = 清除：** `SetRules(child, [])` 等价于 `ClearRules(child)`，该子控件此后保持自身位置。
-- **不做尺寸自适应：** 与 `TTyPanel` 一致，容器不会根据子控件内容自动改变自身或子控件的大小；求解器只摆放位置。
+- **面板大小默认不变：** 容器不会根据子控件改变自身或子控件的大小（子控件永远保留自己的 `Width/Height`）。设 `AutoSize := True` 后，看得见的子控件都带规则时，面板正好放下它们，四周留出 `padding`；第一个子控件隐藏时，其余的从内容区的起点开始排（3.0.7 起，#760；以前窗体一显示就报 “ChangeBounds loop detected”）。有不带规则的子控件时，按 LCL 的 `AutoSize`：那个控件移到面板左上角，不留 `padding`。
 - **刻意借用 `TyPanel` 主题：** 本控件自己不画任何东西，共用面板的键是有意为之（见第 2 节）；因此改 `TyPanel` 样式会同时影响普通面板与相对布局面板。需要区分时用 `StyleClass` 加类选择器（如 `TyPanel.form { … }`）——这是本控件**唯一**的区分手段，它没有自己的 typeKey 可写。
 ```

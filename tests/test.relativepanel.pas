@@ -65,6 +65,38 @@ type
     procedure TestReplaceRules;
   end;
 
+  { #760: AutoSize and rules. LCL sizes a panel only on a form that shows, so these do, off the
+    screen. Padding 10, spacing 8; a is 80 x 30, b 60 x 40, c 50 x 20. }
+  TTyRelativeAutoSizeTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FCtl: TTyStyleController;
+    FPanel: TTyRelativePanel;
+    a, b, c: TTyPanel;
+    function Child(AX, AY, AW, AH: Integer): TTyPanel;
+    procedure Build(AKind: Integer; AAlign: TAlign = alNone);
+    procedure Go;
+    function At(AControl: TControl): string;
+    function State: string;
+    procedure CheckFits(const AWhat: string; AWidthFits: Boolean = True);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestEveryArrangementFits;
+    procedure TestARowBesideAHiddenChild;
+    procedure TestARowFromTheRight;
+    procedure TestAlignedToTheTopOnlyTheHeightFits;
+    procedure TestOneThatSticksOutDoesNotMakeThePanelGrow;
+    procedure TestConstraintsKeepThePanelWider;
+    procedure TestTurnedOffTheRulesCountFromThePanel;
+    procedure TestOneHiddenAsAnotherShows;
+    procedure TestAsWideAsItsChildrenByItsAlign;
+    procedure TestCentredInAPanelAlignedToTheTop;
+    procedure TestAChildWithoutRulesIsLaidOutAsBefore;
+    procedure TestCentredChildrenAreLaidOutAsBefore;
+  end;
+
 implementation
 
 type
@@ -627,7 +659,344 @@ begin
   AssertTrue('rules replaced', RP.GetRules(ch) = [traAlignParentRight]);
 end;
 
+{ ---- TTyRelativeAutoSizeTest ---- }
+
+procedure TTyRelativeAutoSizeTest.SetUp;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(20000, 100, 700, 500);
+  FForm.Font.PixelsPerInch := 96;
+  FCtl := TTyStyleController.Create(FForm);
+  FCtl.LoadThemeCss('TyPanel { padding: 10px; }');
+end;
+
+procedure TTyRelativeAutoSizeTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+function TTyRelativeAutoSizeTest.Child(AX, AY, AW, AH: Integer): TTyPanel;
+begin
+  Result := TTyPanel.Create(FForm);
+  Result.SetBounds(AX, AY, AW, AH);
+  Result.Parent := FPanel;
+end;
+
+const
+  Arrangements = 8;
+
+procedure TTyRelativeAutoSizeTest.Build(AKind: Integer; AAlign: TAlign);
+begin
+  FPanel := TTyRelativePanel.Create(FForm);
+  FPanel.Controller := FCtl;
+  FPanel.Spacing := 8;
+  FPanel.SetBounds(0, 0, 400, 200);
+  FPanel.Align := AAlign;
+  FPanel.Parent := FForm;
+  a := Child(0, 0, 80, 30);
+  b := Child(100, 0, 60, 40);
+  c := Child(200, 0, 50, 20);
+  case AKind of
+    0: begin   // a row
+         FPanel.SetRules(a, [traAlignParentLeft, traAlignParentTop]);
+         FPanel.SetRules(b, [trRightOf, traAlignTopOf], a);
+         FPanel.SetRules(c, [trRightOf, traAlignTopOf], b);
+       end;
+    1: begin   // a column
+         FPanel.SetRules(a, [traAlignParentLeft, traAlignParentTop]);
+         FPanel.SetRules(b, [trBelow, traAlignLeftOf], a);
+         FPanel.SetRules(c, [trBelow, traAlignLeftOf], b);
+       end;
+    2: begin   // a row from the right
+         FPanel.SetRules(a, [traAlignParentRight]);
+         FPanel.SetRules(b, [trLeftOf], a);
+         FPanel.SetRules(c, [trLeftOf], b);
+       end;
+    3: begin   // the first at the left end of it
+         FPanel.SetRules(c, [traAlignParentRight]);
+         FPanel.SetRules(b, [trLeftOf], c);
+         FPanel.SetRules(a, [trLeftOf], b);
+       end;
+    4: begin   // below a centred one
+         FPanel.SetRules(a, [traCenterHorizontal]);
+         FPanel.SetRules(b, [trBelow, traAlignLeftOf], a);
+         FPanel.SetRules(c, [trBelow, traAlignRightOf], b);
+       end;
+    5: begin   // on both sides of a centred one
+         FPanel.SetRules(a, [traCenterInParent]);
+         FPanel.SetRules(b, [trLeftOf, traAlignTopOf], a);
+         FPanel.SetRules(c, [trRightOf, traAlignTopOf], a);
+       end;
+    6: begin   // at both ends
+         FPanel.SetRules(a, [traAlignParentLeft]);
+         FPanel.SetRules(b, [traAlignParentRight]);
+         FPanel.SetRules(c, [trBelow], a);
+       end;
+    7: begin   // at the bottom
+         FPanel.SetRules(a, [traAlignParentBottom]);
+         FPanel.SetRules(b, [traAlignParentBottom, trRightOf], a);
+         FPanel.SetRules(c, [trAbove], a);
+       end;
+    { a class of its own: past the far edge in a panel of any width }
+    8: begin
+         FPanel.SetRules(a, [traAlignParentLeft]);
+         FPanel.SetRules(b, [traAlignParentRight]);
+         FPanel.SetRules(c, [trRightOf], b);
+       end;
+  end;
+end;
+
+procedure TTyRelativeAutoSizeTest.Go;
+begin
+  if not FForm.Visible then FForm.Show;
+  Application.ProcessMessages;
+end;
+
+function TTyRelativeAutoSizeTest.At(AControl: TControl): string;
+begin
+  Result := Format('%d,%d', [AControl.Left, AControl.Top]);
+end;
+
+function TTyRelativeAutoSizeTest.State: string;
+begin
+  Result := Format('%dx%d: %s %s %s', [FPanel.Width, FPanel.Height, At(a), At(b), At(c)]);
+end;
+
+{ The shown children start after the padding, and the panel ends a padding after them. }
+procedure TTyRelativeAutoSizeTest.CheckFits(const AWhat: string; AWidthFits: Boolean);
+var
+  i: Integer;
+  r, one: TRect;
+begin
+  r := Rect(MaxInt, MaxInt, 0, 0);
+  for i := 0 to FPanel.ControlCount - 1 do
+    if FPanel.Controls[i].Visible then
+    begin
+      one := FPanel.Controls[i].BoundsRect;
+      if one.Left < r.Left then r.Left := one.Left;
+      if one.Top < r.Top then r.Top := one.Top;
+      if one.Right > r.Right then r.Right := one.Right;
+      if one.Bottom > r.Bottom then r.Bottom := one.Bottom;
+    end;
+  AssertEquals(AWhat + ': top', 10, r.Top);
+  AssertEquals(AWhat + ': height', r.Bottom + 10, FPanel.Height);
+  if not AWidthFits then Exit;
+  AssertEquals(AWhat + ': left', 10, r.Left);
+  AssertEquals(AWhat + ': width', r.Right + 10, FPanel.Width);
+end;
+
+procedure TTyRelativeAutoSizeTest.TestEveryArrangementFits;
+var
+  k, late: Integer;
+  what, first: string;
+begin
+  for k := 0 to Arrangements - 1 do
+    for late := 0 to 1 do
+    begin
+      TearDown;
+      SetUp;
+      what := Format('arrangement %d, AutoSize set %s', [k, BoolToStr(late = 1, 'later', 'before')]);
+      Build(k);
+      if late = 1 then Go;
+      FPanel.AutoSize := True;
+      Go;
+      CheckFits(what);
+      first := State;
+      FPanel.Realign;
+      FForm.Width := FForm.Width + 10;
+      Go;
+      AssertEquals(what + ': it stays', first, State);
+      a.Visible := False;
+      Go;
+      CheckFits(what + ', the first hidden');
+      a.Visible := True;
+      Go;
+      CheckFits(what + ', shown again');
+      if k <> 6 then AssertEquals(what + ': as before', first, State);   // what is at both ends has moved together
+      c.Visible := False;
+      Go;
+      CheckFits(what + ', the last hidden');
+      a.Width := 120;
+      Go;
+      CheckFits(what + ', the first wider');
+    end;
+end;
+
+procedure TTyRelativeAutoSizeTest.TestARowBesideAHiddenChild;
+begin
+  Build(0);
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('226x60: 10,10 98,10 166,10', State);
+  a.Visible := False;
+  Go;
+  AssertEquals('the rest starts where the first did', '10,10 78,10', At(b) + ' ' + At(c));
+  AssertEquals('and the panel is as wide as that', 138, FPanel.Width);
+end;
+
+procedure TTyRelativeAutoSizeTest.TestARowFromTheRight;
+begin
+  Build(2);
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('226x60: 136,10 68,10 10,10', State);
+  c.Visible := False;
+  Go;
+  AssertEquals('168', IntToStr(FPanel.Width));
+  AssertEquals('78,10 10,10', At(a) + ' ' + At(b));
+end;
+
+procedure TTyRelativeAutoSizeTest.TestAlignedToTheTopOnlyTheHeightFits;
+var
+  k: Integer;
+  plain: string;
+begin
+  for k := 0 to Arrangements do
+  begin
+    TearDown;
+    SetUp;
+    Build(k, alTop);
+    Go;
+    plain := Format('%d %d %d', [a.Left, b.Left, c.Left]);
+    FPanel.AutoSize := True;
+    Go;
+    CheckFits(Format('arrangement %d', [k]), False);
+    AssertEquals(Format('arrangement %d: as wide as the form', [k]), FForm.ClientWidth, FPanel.Width);
+    AssertEquals(Format('arrangement %d: across, the rules count from the panel', [k]), plain,
+      Format('%d %d %d', [a.Left, b.Left, c.Left]));
+    a.Visible := False;
+    Go;
+    CheckFits(Format('arrangement %d, the first hidden', [k]), False);
+  end;
+end;
+
+{ In a wider panel c is further to the right, and sticks out again. }
+procedure TTyRelativeAutoSizeTest.TestOneThatSticksOutDoesNotMakeThePanelGrow;
+begin
+  Build(8);
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('400x60: 10,10 330,10 398,10', State);
+  a.Visible := False;
+  Go;
+  CheckFits('without the left one it fits');
+  TearDown;
+  SetUp;
+  Build(0);
+  FPanel.SetRules(a, [traAlignParentTop]);
+  FPanel.SetRules(b, [traAlignParentBottom]);
+  FPanel.SetRules(c, [trBelow], b);
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('past the bottom', '100x200: 10,10 10,150 10,198', State);
+end;
+
+procedure TTyRelativeAutoSizeTest.TestConstraintsKeepThePanelWider;
+begin
+  Build(2);
+  FPanel.Constraints.MinWidth := 500;
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('at the right end of a panel that is wider', '500x60: 410,10 342,10 284,10', State);
+  TearDown;
+  SetUp;
+  Build(7);
+  FPanel.Constraints.MinHeight := 120;
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('at the bottom of one that is higher', '168x120: 10,80 98,70 10,52', State);
+end;
+
+procedure TTyRelativeAutoSizeTest.TestTurnedOffTheRulesCountFromThePanel;
+begin
+  Build(0);
+  FPanel.AutoSize := True;
+  a.Visible := False;
+  Go;
+  AssertEquals('setup', '10,10', At(b));
+  FPanel.AutoSize := False;
+  Go;
+  AssertEquals('beside the hidden one', '98,10 166,10', At(b) + ' ' + At(c));
+end;
+
+{ The panel has the size it needs before and after, so nothing but this layout moves them. }
+procedure TTyRelativeAutoSizeTest.TestOneHiddenAsAnotherShows;
+begin
+  Build(0);
+  c.Width := a.Width;
+  c.Visible := False;
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('setup', '168x60: 10,10 98,10', Copy(State, 1, 19));
+  FForm.DisableAutoSizing;
+  try
+    a.Visible := False;
+    c.Visible := True;
+  finally
+    FForm.EnableAutoSizing;
+  end;
+  Go;
+  AssertEquals('as wide as before', 168, FPanel.Width);
+  AssertEquals('the two that show start where the first did', '10,10 78,10', At(b) + ' ' + At(c));
+end;
+
+{ It has that width by chance, and the rules count from its edges all the same. }
+procedure TTyRelativeAutoSizeTest.TestAsWideAsItsChildrenByItsAlign;
+begin
+  Build(0, alTop);
+  a.Visible := False;
+  FPanel.AutoSize := True;
+  FForm.Constraints.MinWidth := 0;
+  FForm.ClientWidth := 138;
+  Go;
+  AssertEquals('setup', 138, FPanel.Width);
+  AssertEquals('beside the hidden one', 98, b.Left);
+end;
+
+procedure TTyRelativeAutoSizeTest.TestCentredInAPanelAlignedToTheTop;
+begin
+  Build(0, alTop);
+  FreeAndNil(c);
+  FPanel.SetRules(a, [traCenterInParent]);
+  FPanel.SetRules(b, [traCenterInParent]);
+  FPanel.AutoSize := True;
+  Go;
+  CheckFits('the height', False);
+  AssertEquals('in the middle', 10 + (FPanel.Width - 20 - 80) div 2, a.Left);
+end;
+
+{ LCL moves that one to the top-left, without the padding. A form that does so today stays so. }
+procedure TTyRelativeAutoSizeTest.TestAChildWithoutRulesIsLaidOutAsBefore;
+var
+  u: TTyPanel;
+begin
+  Build(0);
+  u := Child(300, 120, 40, 25);
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('216x50: 10,10 98,10 166,10', State);
+  AssertEquals('0,0', At(u));
+  u.Visible := False;
+  Go;
+  CheckFits('all that show have rules');
+  u.Visible := True;
+  Go;
+  AssertEquals('it is back', '0,0', At(u));
+end;
+
+procedure TTyRelativeAutoSizeTest.TestCentredChildrenAreLaidOutAsBefore;
+begin
+  Build(0);
+  FreeAndNil(c);
+  FPanel.SetRules(a, [traCenterInParent]);
+  FPanel.SetRules(b, [traCenterHorizontal, traCenterVertical]);
+  FPanel.AutoSize := True;
+  Go;
+  AssertEquals('80x40 0,5 10,0', Format('%dx%d %s %s', [FPanel.Width, FPanel.Height, At(a), At(b)]));
+end;
+
 initialization
   RegisterTest(TTyRelativeSolveTest);
   RegisterTest(TTyRelativePanelTest);
+  RegisterTest(TTyRelativeAutoSizeTest);
 end.

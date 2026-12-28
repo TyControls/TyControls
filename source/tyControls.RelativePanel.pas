@@ -2,7 +2,7 @@ unit tyControls.RelativePanel;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Controls, LCLType,
+  Classes, SysUtils, Types, Math, Controls, LCLType,
   tyControls.Types, tyControls.Base, tyControls.Controller, tyControls.Panel;
 
 type
@@ -53,6 +53,7 @@ type
     Left, Top: Integer;
   end;
   TTyRelativePosArray = array of TTyRelativePos;
+  TTyRelativeControls = array of TControl;
 
 { --- Pure, headless-tested relative-layout solver -------------------------------- }
 
@@ -103,8 +104,29 @@ type
     function GetSpacing: Integer;
     procedure SetSpacing(AValue: Integer);
     function ContentRect: TRect;   // interior after theme padding, in client coords
+    function ContentRectOf(AWidth, AHeight: Integer): TRect;   // that of a panel of this size
+    { The ruled children that are on the panel, and where the rules put them in a panel of this
+      size. False when there is none. }
+    function SolveRules(AWidth, AHeight: Integer; out AControls: TTyRelativeControls;
+      out APositions: TTyRelativePosArray): Boolean;
+    { #760. LCL's AutoSize moves the children of a panel to its top-left and takes their size. The
+      rules moved them back to where they belong, after the padding at least, LCL moved them again,
+      and the form ended in "ChangeBounds loop detected" instead of showing.
+
+      True when the panel is sized by the rules instead: they place every child that shows. These
+      start where the content starts then, also where a hidden one has the edge, and the panel ends
+      a padding after them. LCL's way is kept where it did work: with a child that has no rules,
+      which is the one it moves, and with nothing but children that are centred both ways. }
+    function SizedByRules: Boolean;
+    { The size of a panel that just holds the shown children as the rules place them in one of
+      AWidth x AHeight; AStart is where they start in that. }
+    function SizeForRules(AWidth, AHeight: Integer; out AStart: TPoint): TSize;
   protected
     procedure Resize; override;
+    procedure DoAutoSize; override;
+    procedure SetAutoSize(AValue: Boolean); override;
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -392,6 +414,11 @@ begin
 end;
 
 function TTyRelativePanel.ContentRect: TRect;
+begin
+  Result := ContentRectOf(Width, Height);
+end;
+
+function TTyRelativePanel.ContentRectOf(AWidth, AHeight: Integer): TRect;
 var
   S: TTyStyleSet;
   padL, padT, padR, padB, ppi: Integer;
@@ -412,7 +439,7 @@ begin
   begin
     padL := 0; padT := 0; padR := 0; padB := 0;
   end;
-  Result := Rect(padL, padT, Width - padR, Height - padB);
+  Result := Rect(padL, padT, AWidth - padR, AHeight - padB);
   InflateRect(Result, -BorderInsetPx, -BorderInsetPx);   // and the BorderWidth band (#115)
   // Never let padding invert the rect (tiny panel + big padding).
   if Result.Right < Result.Left then Result.Right := Result.Left;
@@ -477,18 +504,18 @@ begin
   else Result := FItems.Count;
 end;
 
-procedure TTyRelativePanel.PerformLayout;
+function TTyRelativePanel.SolveRules(AWidth, AHeight: Integer; out AControls: TTyRelativeControls;
+  out APositions: TTyRelativePosArray): Boolean;
 var
   items: TTyRelativeItemArray;
-  positions: TTyRelativePosArray;
-  cr: TRect;
   i, n, m, a: Integer;
   rec: PRelChildRec;
   ctl: TControl;
   slot: array of Integer;    { FItems index -> items index, -1 when not laid out }
-  recOf: array of PRelChildRec;
 begin
-  if FInLayout then Exit;
+  Result := False;
+  AControls := nil;
+  APositions := nil;
   if FItems = nil then Exit;
   n := FItems.Count;
   if n = 0 then Exit;
@@ -512,13 +539,13 @@ begin
   // the anchor id = the item of the anchor's rec (or -1 when the anchor is nil / not a
   // ruled child of ours — the solver then treats it as no sibling).
   SetLength(items, m);
-  SetLength(recOf, m);
+  SetLength(AControls, m);
   for i := 0 to n - 1 do
   begin
     if slot[i] < 0 then Continue;
     rec := PRelChildRec(FItems[i]);
     ctl := rec^.Control;
-    recOf[slot[i]] := rec;
+    AControls[slot[i]] := ctl;
     items[slot[i]].Id := slot[i];
     items[slot[i]].W := ctl.Width;
     items[slot[i]].H := ctl.Height;
@@ -531,23 +558,139 @@ begin
     end;
   end;
 
-  cr := ContentRect;
   { Spacing is logical px (it follows the theme's --spacing until pinned); the children's
     sizes and the content rect it is solved with are device px. ContentRect scales its
     padding the same way. }
-  positions := TyRelativeSolve(items, cr, MulDiv(GetSpacing, Font.PixelsPerInch, 96));
+  APositions := TyRelativeSolve(items, ContentRectOf(AWidth, AHeight),
+    MulDiv(GetSpacing, Font.PixelsPerInch, 96));
+  Result := True;
+end;
+
+function TTyRelativePanel.SizedByRules: Boolean;
+var
+  i: Integer;
+  rec: PRelChildRec;
+  centred: Boolean;
+begin
+  Result := False;
+  if not AutoSize then Exit;
+  centred := not (WidthIsAnchored or HeightIsAnchored);
+  for i := 0 to ControlCount - 1 do
+    if Controls[i].IsControlVisible then
+    begin
+      rec := PRelChildRec(FindRec(Controls[i]));
+      if (rec = nil) or (Controls[i].Align <> alNone) then Exit(False);
+      Result := True;
+      centred := centred and (rec^.Rules * AllSiblingRules = [])
+        and (rec^.Rules * [traCenterHorizontal, traCenterInParent] <> [])
+        and (rec^.Rules * [traCenterVertical, traCenterInParent] <> []);
+    end;
+  if centred then Result := False;
+end;
+
+function TTyRelativePanel.SizeForRules(AWidth, AHeight: Integer; out AStart: TPoint): TSize;
+const
+  Ample = 10000;   // px: a panel in which the padding does not eat all of the content
+var
+  ruled: TTyRelativeControls;
+  positions: TTyRelativePosArray;
+  i, right, bottom: Integer;
+  content: TRect;
+begin
+  Result := Size(AWidth, AHeight);
+  content := ContentRectOf(Ample, Ample);
+  AStart := content.TopLeft;
+  if not SolveRules(AWidth, AHeight, ruled, positions) then Exit;
+  AStart := Point(MaxInt, MaxInt);
+  right := -MaxInt;
+  bottom := -MaxInt;
+  for i := 0 to High(ruled) do
+    if ruled[i].IsControlVisible then
+    begin
+      AStart.X := Min(AStart.X, positions[i].Left);
+      AStart.Y := Min(AStart.Y, positions[i].Top);
+      right := Max(right, positions[i].Left + ruled[i].Width);
+      bottom := Max(bottom, positions[i].Top + ruled[i].Height);
+    end;
+  Result.cx := right - AStart.X + Ample - (content.Right - content.Left);
+  Result.cy := bottom - AStart.Y + Ample - (content.Bottom - content.Top);
+end;
+
+procedure TTyRelativePanel.PerformLayout;
+var
+  ruled: TTyRelativeControls;
+  positions: TTyRelativePosArray;
+  i, dx, dy: Integer;
+  start: TPoint;
+  fits: TSize;
+begin
+  if FInLayout then Exit;
+  if not SolveRules(Width, Height, ruled, positions) then Exit;
+
+  { #760: a panel that is as large as they are, and no more, holds all that show: they start where
+    the content does. On an axis on which it has another size, by its Align or its Constraints, the
+    rules count from its edges. }
+  dx := 0;
+  dy := 0;
+  if SizedByRules then
+  begin
+    fits := SizeForRules(Width, Height, start);
+    if not WidthIsAnchored and (fits.cx = Width) then dx := ContentRect.Left - start.X;
+    if not HeightIsAnchored and (fits.cy = Height) then dy := ContentRect.Top - start.Y;
+  end;
 
   FInLayout := True;
   try
-    for i := 0 to m - 1 do
-    begin
-      ctl := recOf[i]^.Control;
+    for i := 0 to High(ruled) do
       // Keep each child's own Width/Height; only place its Left/Top.
-      ctl.SetBounds(positions[i].Left, positions[i].Top, ctl.Width, ctl.Height);
-    end;
+      ruled[i].SetBounds(positions[i].Left + dx, positions[i].Top + dy, ruled[i].Width,
+        ruled[i].Height);
   finally
     FInLayout := False;
   end;
+end;
+
+procedure TTyRelativePanel.DoAutoSize;
+const
+  Kept = [csAutoSizeKeepChildLeft, csAutoSizeKeepChildTop];
+begin
+  if not SizedByRules then
+  begin
+    inherited DoAutoSize;
+    Exit;
+  end;
+  ControlStyle := ControlStyle + Kept;
+  try
+    inherited DoAutoSize;
+  finally
+    ControlStyle := ControlStyle - Kept;
+  end;
+end;
+
+procedure TTyRelativePanel.SetAutoSize(AValue: Boolean);
+begin
+  if AutoSize = AValue then Exit;
+  inherited SetAutoSize(AValue);
+  if not AValue then PerformLayout;   // the rules count from the panel's edges again
+end;
+
+procedure TTyRelativePanel.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+var
+  fits, again: TSize;
+  start: TPoint;
+begin
+  if not SizedByRules then
+  begin
+    inherited CalculatePreferredSize(PreferredWidth, PreferredHeight, WithThemeSpace);
+    Exit;
+  end;
+  { As large as the children are, but only when they fit into a panel of that size. One beside a
+    child at the right end is past the end of a panel of any width, and it would grow without end. }
+  fits := SizeForRules(Width, Height, start);
+  again := SizeForRules(fits.cx, fits.cy, start);
+  if again.cx > fits.cx then PreferredWidth := Width else PreferredWidth := fits.cx;
+  if again.cy > fits.cy then PreferredHeight := Height else PreferredHeight := fits.cy;
 end;
 
 procedure TTyRelativePanel.Resize;
