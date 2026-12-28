@@ -630,6 +630,15 @@ begin
       // after the reload. (PollThemeFile is the one replace that isn't a theme switch.)
       savedAccent := FModel.VarOverride('accent');
       FModel.LoadFromFile(FThemeFile);
+      { #791: replacing layer 1 drops what rides on top of it. The file may be saved without a variable
+        the StyleOverride uses: the theme shows then without the patch, which is tried again with the
+        next change. }
+      ApplyDensityPack;
+      try
+        ApplyStyleOverride;
+      except
+        on E: Exception do ;
+      end;
       if savedAccent <> '' then
         FModel.SetVarOverride('accent', savedAccent);
       // FThemeFile unchanged; named-theme already cleared when ThemeFile was set.
