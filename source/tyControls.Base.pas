@@ -314,6 +314,7 @@ type
     FOvrReads: TObject;
     procedure SetStyleClass(const AValue: string);
     procedure SetStyleOverride(const AValue: string);
+    function StyleOfClass(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
     procedure UpdateController;
     procedure SetController(AValue: TTyCustomStyleController);
   private
@@ -634,6 +635,7 @@ type
     FChromeCacheKey: string;
     procedure SetStyleClass(const AValue: string);
     procedure SetStyleOverride(const AValue: string);
+    function StyleOfClass(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
     procedure SetOwnParentBackground(AValue: Boolean);
   private
     FFitThemeVer: Cardinal;    // theme version the AutoSize answer was last fitted for (#114)
@@ -1278,13 +1280,31 @@ function TyChevronInk(AController: TTyCustomStyleController; AColor: TTyColor): 
   ink for its type, which is tuned for the SURFACE, and its caption then sits nearly
   invisible. The bar's own caption stays readable because TyTitleBar carries its own
   contrasting ink; a child has no way to reach it. So the child appends an 'on-titlebar'
-  variant and the theme says, once, what ink belongs on its own bar. }
+  variant and the theme says, once, what ink belongs on its own bar.
+  #790. A control inside a container that has a face of its own there -- a panel, a card, a tool
+  bar -- is not on the bar: that face is what lies behind it. }
 function TyOnTitleBar(AControl: TControl): Boolean;
 { The control's own StyleClass, plus 'on-titlebar' when it is hosted on one. Appended LAST so
   it wins on the properties it sets, and COMPOSED rather than replacing, so a ghost button on
   a title bar stays a ghost button and only its ink moves. A theme that says nothing about
   .on-titlebar is unaffected: the variant matches no rule. }
 function TyStyleClassFor(AControl: TControl; const AStyleClass: string): string;
+
+type
+  { A control's look, or a part's, in the style classes AClass. }
+  TTyClassLook = function(const AClass: string; const AStates: TTyStateSet): TTyStyleSet of object;
+
+{ #790. The look ALook gives in AStyleClass and the title bar's classes, for a control or a part
+  of one that is drawn on whatever AControl sits on; AExtraClass comes after them all. The ink of
+  the bar ('on-titlebar-bare') goes to a look without a face: no background, one that covers less
+  than a third (a ghost button's hover wash), or one that hardly stands out from the bar, 1.5:1,
+  on which an ink that reads on the bar reads as well. In a container with a face of its own the
+  look is the plain one.
+  Whichever ink that gives: where it cannot be read (2:1) on what it stands on -- the look's own
+  background, else that container's -- and the other one can (3:1), the other one is taken. An
+  application may have given the background and left the ink to the theme. }
+function TyLookOnTitleBar(AControl: TControl; const AStyleClass, AExtraClass: string;
+  const AStates: TTyStateSet; ALook: TTyClassLook): TTyStyleSet;
 { #577. Whether the nearest title bar AControl sits in resolves :inactive (its window is not
   the active one; never in the designer: the bar answers through ITyTitleBarState). False for a
   control on no title bar, and for a bar that does not say. }
@@ -1657,19 +1677,19 @@ begin
   end;
 end;
 
-function TyOnTitleBar(AControl: TControl): Boolean;
-var
-  p: TControl;
-  tag: ITyTitleBarTag;
-begin
-  Result := False;
-  if AControl = nil then Exit;
-  p := AControl.Parent;
-  while p <> nil do
-  begin
-    if Supports(p, ITyTitleBarTag, tag) then Exit(True);
-    p := p.Parent;
+type
+  { #790. What lies behind a control in a title bar. }
+  TBarGround = record
+    Bar: TControl;        // nil: it is in no title bar
+    OnTheBar: Boolean;    // Fill is the bar's; else that of a container between the two
+    Fill: TTyFill;
   end;
+
+function GroundOf(AControl: TControl): TBarGround; forward;
+
+function TyOnTitleBar(AControl: TControl): Boolean;
+begin
+  Result := GroundOf(AControl).OnTheBar;
 end;
 
 function TyStyleClassFor(AControl: TControl; const AStyleClass: string): string;
@@ -1682,19 +1702,11 @@ end;
 
 function TyTitleBarInactive(AControl: TControl): Boolean;
 var
-  p: TControl;
-  tag: ITyTitleBarTag;
+  ground: TBarGround;
   st: ITyTitleBarState;
 begin
-  Result := False;
-  if AControl = nil then Exit;
-  p := AControl.Parent;
-  while p <> nil do
-  begin
-    if Supports(p, ITyTitleBarTag, tag) then
-      Exit(Supports(p, ITyTitleBarState, st) and st.TitleBarInactive);
-    p := p.Parent;
-  end;
+  ground := GroundOf(AControl);
+  Result := ground.OnTheBar and Supports(ground.Bar, ITyTitleBarState, st) and st.TitleBarInactive;
 end;
 
 function TyChromeWidthLogical(const AStyle: TTyStyleSet): Integer;
@@ -2525,11 +2537,17 @@ begin
 end;
 
 function TTyGraphicControl.StyleInState(const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := TyLookOnTitleBar(Self, FStyleClass, '', AStates, @StyleOfClass);
+end;
+
+function TTyGraphicControl.StyleOfClass(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
 var
   model: TTyStyleModel;
 begin
   model := ActiveController.Model;
-  Result := model.ResolveStyle(GetStyleTypeKey, TyStyleClassFor(Self, FStyleClass), AStates);
+  Result := model.ResolveStyle(GetStyleTypeKey, AClass, AStates);
   TyApplyControlFont(Result, Self, AStates);   // #92, #112
   // A9 layer 2: overlay the per-instance override last. Recompute only when stale —
   // the override text changed or the theme version bumped (so var(--...) re-binds).
@@ -4901,15 +4919,17 @@ end;
 
 function TTyCustomControl.StyleInState(const AStates: TTyStateSet;
   const AExtraClass: string): TTyStyleSet;
+begin
+  Result := TyLookOnTitleBar(Self, FStyleClass, AExtraClass, AStates, @StyleOfClass);
+end;
+
+function TTyCustomControl.StyleOfClass(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
 var
   model: TTyStyleModel;
-  cls: string;
 begin
   model := ActiveController.Model;
-  cls := TyStyleClassFor(Self, FStyleClass);
-  if AExtraClass <> '' then
-    if cls = '' then cls := AExtraClass else cls := cls + ' ' + AExtraClass;
-  Result := model.ResolveStyle(GetStyleTypeKey, cls, AStates);
+  Result := model.ResolveStyle(GetStyleTypeKey, AClass, AStates);
   TyApplyControlFont(Result, Self, AStates);   // #92, #112
   { #582: no background of the control's own, whatever the state: what the theme resolved for
     it is replaced by the transparent fill `background: transparent` gives, and the glass
@@ -5060,6 +5080,185 @@ end;
 const
   { WCAG's measure for the outline of a control, and for large text }
   cStandsOut = 3.0;
+
+type
+  TFillEnds = array[0..1] of TTyColor;
+
+{ The colours at the two ends of a background; False for a picture. }
+function FillEnds(const AFill: TTyFill; out AEnds: TFillEnds): Boolean;
+begin
+  AEnds[0] := tyTransparent;
+  if AFill.Kind = tfkSolid then AEnds[0] := AFill.Color;
+  AEnds[1] := AEnds[0];
+  if AFill.Kind = tfkLinearGradient then
+  begin
+    AEnds[0] := AFill.GradFrom;
+    AEnds[1] := AFill.GradTo;
+  end;
+  Result := not (AFill.Kind in [tfkNineSlice, tfkImage]);
+end;
+
+{ Whether a control, or a container, with the background AFill has a face of its own on AGround
+  (TyLookOnTitleBar). }
+function StandsOut(const AFill, AGround: TTyFill): Boolean;
+const
+  cAThird = 85;           // of 255
+  cStandsOutOnBar = 1.5;
+var
+  under, face: TFillEnds;
+  i, k: Integer;
+begin
+  if not FillEnds(AFill, face) then Exit(True);
+  FillEnds(AGround, under);
+  Result := False;
+  for i := 0 to 1 do
+    if TyAlphaOf(face[i]) >= cAThird then
+      for k := 0 to 1 do
+      begin
+        { the same sweep over both: end against end }
+        if (i <> k) and (AFill.Kind = tfkLinearGradient) and (AGround.Kind = tfkLinearGradient)
+          and (AFill.GradAngleDeg = AGround.GradAngleDeg) then Continue;
+        { nothing to compare with where that shows a picture or lets one through }
+        if (TyAlphaOf(under[k]) < 255)
+          or (TyContrast(PaintedOver(face[i], under[k]), under[k]) >= cStandsOutOnBar) then
+          Exit(True);
+      end;
+end;
+
+{ The contrast of a look's ink with what it stands on, the lesser at the two ends: the look's own
+  background, or AGround where that covers less than a third. 100 where there is nothing opaque
+  to tell by. }
+function ReadsOn(const ALook: TTyStyleSet; const AGround: TTyFill): Double;
+var
+  fill: TTyFill;
+  face: TFillEnds;
+  f: TTyColor;
+  c: Double;
+begin
+  Result := 100;
+  if not (tpTextColor in ALook.Present) then Exit;
+  fill := AGround;
+  { on nothing, whatever covers a third stands out }
+  if (tpBackground in ALook.Present) and StandsOut(ALook.Background, Default(TTyFill)) then
+    fill := ALook.Background;
+  if not FillEnds(fill, face) or (TyAlphaOf(face[0]) < 255) or (TyAlphaOf(face[1]) < 255) then Exit;
+  for f in face do
+  begin
+    c := TyContrast(TyCompositeOver(ALook.TextColor, f), f);
+    if c < Result then Result := c;
+  end;
+end;
+
+{ TyLookOnTitleBar, for something that lies on AGround. }
+function LookOnGround(const AGround: TBarGround; const AStyleClass, AExtraClass: string;
+  const AStates: TTyStateSet; ALook: TTyClassLook): TTyStyleSet;
+
+  function Look(const ABarClasses: string): TTyStyleSet;
+  var
+    cls: string;
+  begin
+    cls := AStyleClass;
+    if (ABarClasses <> '') and (cls <> '') then cls := cls + ' ';
+    cls := cls + ABarClasses;
+    if (AExtraClass <> '') and (cls <> '') then cls := cls + ' ';
+    Result := ALook(cls + AExtraClass, AStates);
+  end;
+
+const
+  cUnreadable = 2.0;
+  cReadable = 3.0;
+var
+  other: TTyStyleSet;
+  under: TTyFill;
+  bare: Boolean;
+begin
+  if AGround.Bar = nil then Exit(Look(''));
+  { on the bar itself the theme's ink for it is not questioned }
+  under := Default(TTyFill);
+  bare := False;
+  if AGround.OnTheBar then
+  begin
+    Result := Look('on-titlebar');
+    bare := not (tpBackground in Result.Present) or not StandsOut(Result.Background, AGround.Fill);
+  end
+  else
+  begin
+    Result := Look('');
+    under := AGround.Fill;
+  end;
+  if not bare and (ReadsOn(Result, under) >= cUnreadable) then Exit;
+  other := Look('on-titlebar-bare on-titlebar');
+  if bare then
+  begin
+    if (ReadsOn(other, under) < cUnreadable) and (ReadsOn(Result, under) >= cReadable) then Exit;
+  end
+  else if ReadsOn(other, under) < cReadable then Exit;
+  Result := other;
+end;
+
+function TyLookOnTitleBar(AControl: TControl; const AStyleClass, AExtraClass: string;
+  const AStates: TTyStateSet; ALook: TTyClassLook): TTyStyleSet;
+begin
+  Result := LookOnGround(GroundOf(AControl), AStyleClass, AExtraClass, AStates, ALook);
+end;
+
+{ The background of the container AParent, which lies on AGround; False: it has none. One of
+  another lineage is the colour it hands its children (TyResolveParentBgFill). }
+function ContainerFill(AParent: TControl; const AGround: TBarGround; out AFill: TTyFill): Boolean;
+var
+  look: TTyStyleSet;
+  host: ITyBackgroundHost;
+  r, g, b: Byte;
+begin
+  AFill := Default(TTyFill);
+  if AParent is TTyCustomControl then
+  begin
+    look := LookOnGround(AGround, TTyCustomControl(AParent).FStyleClass, '', [tysNormal],
+      @TTyCustomControl(AParent).StyleOfClass);
+    AFill := look.Background;
+    Exit(tpBackground in look.Present);
+  end;
+  if Supports(AParent, ITyBackgroundHost, host) then Exit(host.OwnBackground(AFill));
+  { the colour the bar hands down is the bar, also where that one colour stands for a gradient }
+  if AGround.OnTheBar
+    and (AParent.GetColorResolvingParent = AGround.Bar.GetColorResolvingParent) then Exit(False);
+  RedGreenBlue(ColorToRGB(AParent.GetColorResolvingParent), r, g, b);
+  AFill.Kind := tfkSolid;
+  AFill.Color := TyRGB(r, g, b);
+  Result := True;
+end;
+
+{ Down from the bar: each container is asked once, in the look it has on what lies behind it, so
+  the walk costs one style a level. }
+function GroundOf(AControl: TControl): TBarGround;
+
+  procedure LayDown(AParent: TControl);
+  var
+    fill: TTyFill;
+  begin
+    if AParent = Result.Bar then Exit;
+    LayDown(AParent.Parent);
+    if ContainerFill(AParent, Result, fill) and StandsOut(fill, Result.Fill) then
+    begin
+      Result.Fill := fill;
+      Result.OnTheBar := False;
+    end;
+  end;
+
+var
+  tag: ITyTitleBarTag;
+begin
+  Result := Default(TBarGround);
+  if AControl = nil then Exit;
+  Result.Bar := AControl.Parent;
+  while (Result.Bar <> nil) and not Supports(Result.Bar, ITyTitleBarTag, tag) do
+    Result.Bar := Result.Bar.Parent;
+  if Result.Bar = nil then Exit;
+  Result.OnTheBar := True;
+  if Result.Bar is TTyCustomControl then
+    Result.Fill := TTyCustomControl(Result.Bar).StyleInState([tysNormal]).Background;
+  LayDown(AControl.Parent);
+end;
 
 { Whether a rule of the base layer applies on a selected row: AOwn and ANew are the contrasts
   without it and with it, 0 where it cannot be told. }

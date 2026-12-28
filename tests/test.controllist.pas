@@ -15,9 +15,16 @@ uses
   LMessages, Forms, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.TyLabel,
   tyControls.Button, tyControls.ScrollBar, tyControls.Image, tyControls.Panel,
-  tyControls.ControlList;
+  tyControls.ControlList, tyControls.Form, BGRABitmap, BGRABitmapTypes;
 
 type
+  { #790 }
+  TControlListButtonOnTitleBarTest = class(TTestCase)
+  published
+    { A button of the tool button kind builds its style classes itself. }
+    procedure TestAToolButtonTakesTheInkOfWhatItIsOn;
+  end;
+
   TCLProbe = class(TTyControlList)
   public
     procedure Down(X, Y: Integer; AShift: TShiftState = []);
@@ -7200,7 +7207,86 @@ begin
   CheckRows('leastwidth turn');
 end;
 
+procedure TControlListButtonOnTitleBarTest.TestAToolButtonTakesTheInkOfWhatItIsOn;
+var
+  form: TForm;
+  ctl: TTyStyleController;
+  bar: TTyTitleBar;
+  panel: TTyPanel;
+  btn: TTyControlListButton;
+
+  { How many pixels of the caption are in the ink AInk. }
+  function Ink(AInk: TColor): Integer;
+  var
+    bmp: TBitmap;
+    pic: TBGRABitmap;
+    p: TBGRAPixel;
+    x, y: Integer;
+  begin
+    Result := 0;
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf32bit;
+      bmp.SetSize(100, 40);
+      btn.RenderTo(bmp.Canvas, Rect(0, 0, 100, 40), 96);
+      pic := TBGRABitmap.Create(bmp);
+      try
+        for y := 0 to 39 do
+          for x := 0 to 99 do
+          begin
+            p := pic.GetPixel(x, y);
+            if Abs(p.red - Red(AInk)) + Abs(p.green - Green(AInk)) + Abs(p.blue - Blue(AInk)) < 45 then
+              Inc(Result);
+          end;
+      finally
+        pic.Free;
+      end;
+    finally
+      bmp.Free;
+    end;
+  end;
+
+const
+  cOwn = TColor($101010);
+  cBars = TColor($00E0F0);     // #F0E000
+begin
+  form := TForm.CreateNew(nil);
+  try
+    ctl := TTyStyleController.Create(form);
+    ctl.LoadThemeCss('TyTitleBar { background: #204080; } TyPanel { background: #FFFFFF; } '
+      + 'TyButton { background: #FFFFFF; color: #A00000; border-width: 0px; font-size: 18; '
+      + 'font-weight: 700; } TyButton.ghost { background: transparent; color: #101010; } '
+      + 'TyButton.on-titlebar-bare { color: #F0E000; }');
+    bar := TTyTitleBar.Create(form);
+    bar.Controller := ctl;
+    bar.Parent := form;
+    panel := TTyPanel.Create(form);
+    panel.Controller := ctl;
+    panel.Parent := bar;
+    btn := TTyControlListButton.Create(form);
+    btn.Controller := ctl;
+    btn.Style := clbsToolButton;
+    btn.Caption := 'MM';
+    btn.SetBounds(0, 0, 100, 40);
+    btn.Font.PixelsPerInch := 96;
+    btn.Parent := bar;
+    AssertTrue('on the bar', Ink(cBars) > 20);
+    AssertEquals('on the bar, not its own', 0, Ink(cOwn));
+    btn.Parent := panel;
+    AssertTrue('in a panel with a face', Ink(cOwn) > 20);
+    btn.Parent := form;
+    AssertTrue('on the form', Ink(cOwn) > 20);
+    btn.Font.Color := $00A000;
+    AssertTrue('its Font', Ink($00A000) > 20);
+    btn.StyleOverride := 'color: #F0E000';
+    AssertTrue('its StyleOverride', Ink(cBars) > 20);
+  finally
+    form.Free;
+  end;
+end;
+
 initialization
+  RegisterTest(TControlListButtonOnTitleBarTest);
   RegisterClasses([TTyControlList, TTyControlListButton, TTyLabel, TShape,
     TTyStyleController]);
   RegisterTest(TControlListTest);

@@ -2062,13 +2062,29 @@ Any identifier can be a variant; it matches as soon as the control's `StyleClass
 - The button family's `.primary` / `.danger` / `.ghost`;
 - `TyCaptionButton`'s `.close` / `.min` / `.max` (assigned to the three title bar buttons automatically by the form chrome);
 - `.on-titlebar`: a control placed in a title bar (`TTyTitleBar`) gets it automatically, after its own `StyleClass`.
-  The built-in themes give the button family, `TyLabel`, `TyCheckBox`, `TyToggleSwitch` and the menu bar's cells
-  (`TyMenuItem`) `color: var(--on-titlebar)`; the skins with a strongly coloured title bar (office, classic, xp,
+  Inside a container that has a background of its own there (a panel, a card, a tool bar) it does not: what is behind
+  the text is the container, not the bar (since 4.0). A container without a background, or with one much like the bar's,
+  makes no difference.
+  The built-in themes give `TyLabel`, `TyToggleSwitch` and the menu bar's cells (`TyMenuItem`)
+  `color: var(--on-titlebar)`; the skins with a strongly coloured title bar (office, classic, xp,
   showcase) also say how a menu bar cell looks there hovered, open and disabled. The rows a menu bar drops down are in
   their own popup window and do not get the variant. To change a menu bar cell's hover fill on the title bar, for example:
   ```css
   TyMenuItem.on-titlebar:hover { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }
   ```
+- `.on-titlebar-bare` (since 4.0): a control on a title bar gets this one too, before `.on-titlebar`, while the bar is what
+  is behind its text in the current state. That is so with no background (a `.ghost` button), with one that is only a
+  light wash (less than a third opaque), and with one of nearly the bar's colour (a contrast below 1.5:1). The caption of
+  a check box or radio button always counts; its box is looked at separately. What counts is the final background, one
+  from `StyleOverride` included.
+  The built-in themes write `TyButton.on-titlebar-bare { color: var(--on-titlebar); }` for the button family,
+  `TyCheckBox` and `TyRadioButton` (classic leaves out the last two): a button with a background of its own keeps its own
+  text colour, and one without takes the title bar's. In a theme of your own, put the text colour of buttons on this
+  variant as well; on `TyButton.on-titlebar` it applies to the buttons with a background too.
+  Where only a background was given and no text colour (a `StyleOverride` with nothing but `background`, say), and the
+  colour chosen this way cannot be read on it (below 2:1) while the other one can (3:1 or more), the other one is used.
+  The same goes for a container on the title bar: where an application gave a panel a dark background and a control's own
+  text colour cannot be read on it, the control takes the title bar's (and gets both variants).
 - `TyTag`'s `.accent` / `.danger`;
 - The `.info` / `.success` / `.warning` / `.error` of `TyAlert` / `TyNotification`:
   these four are a **hard contract**; the control's `AlertType` / `NotificationType` maps directly onto the four names

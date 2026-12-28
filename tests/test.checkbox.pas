@@ -8,7 +8,8 @@ uses
   tyControls.ToolBar, tyControls.Painter, tyControls.Accel, test.captionfit,
   ActnList, tyControls.ToggleSwitch, tyControls.GlyphButtons, tyControls.TreeView, tyControls.Columns,
   tyControls.ListView, tyControls.ListView.Layout, tyControls.StyleModel, tyControls.BuiltinThemes,
-  tyControls.CheckListBox, tyControls.CheckComboBox, tyControls.HeaderControl, tyControls.Grid;
+  tyControls.CheckListBox, tyControls.CheckComboBox, tyControls.HeaderControl, tyControls.Grid,
+  tyControls.Form;
 type
   TTyCheckBoxAccess = class(TTyCheckBox)
   public
@@ -68,6 +69,27 @@ type
     procedure TestBoxPaddingShiftsBoxRight;
     procedure TestCheckBoxOnChangeFires;
     procedure TestRadioOnChangeAndSiblings;
+  end;
+
+  { #790: on a title bar the caption stands on the bar, and the mark in the box. }
+  TCheckBoxOnTitleBarTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FCtl: TTyStyleController;
+    FBox: TTyCheckBoxAccess;
+    FRadio: TTyRadioAccess;
+    { How many pixels of the box, or right of it, are close to AInk; ABox 0 is the check box. A
+      radio button's dot has no more than four of them. }
+    function Ink(ABox: Integer; AInk: TColor; AInTheBox: Boolean): Integer;
+    procedure Load(const ACss: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheCaptionTakesTheBarsInk;
+    procedure TestTheMarkKeepsTheInkOfTheBox;
+    procedure TestATintedBoxHasTheBarBehindItsMark;
+    procedure TestTheUsersOnTitleBarRuleReachesTheCaption;
   end;
 
   TCheckBoxTriStateTest = class(TTestCase)
@@ -4176,7 +4198,146 @@ begin
   AssertEquals('it cannot', IntToHex(TyRGB(255, 255, 255), 8), EdgeAfter(26));
 end;
 
+{ TCheckBoxOnTitleBarTest }
+
+procedure TCheckBoxOnTitleBarTest.Load(const ACss: string);
+var
+  key: string;
+begin
+  FCtl.LoadThemeCss('TyTitleBar { background: #204080; } '
+    + StringReplace(ACss, 'Box', 'TyCheckBox', [rfReplaceAll])
+    + StringReplace(ACss, 'Box', 'TyRadioButton', [rfReplaceAll]));
+  for key in TStringArray.Create('TyCheckBox', 'TyRadioButton') do
+    AssertTrue('setup: ' + key, FCtl.Model.ThemeWrites(key));
+end;
+
+procedure TCheckBoxOnTitleBarTest.SetUp;
+var
+  bar: TTyTitleBar;
+begin
+  FForm := TForm.CreateNew(nil);
+  FCtl := TTyStyleController.Create(FForm);
+  bar := TTyTitleBar.Create(FForm);
+  bar.Controller := FCtl;
+  bar.Parent := FForm;
+  FBox := TTyCheckBoxAccess.Create(FForm);
+  FBox.Parent := bar;
+  FBox.Controller := FCtl;
+  FBox.Caption := 'MMM';
+  FRadio := TTyRadioAccess.Create(FForm);
+  FRadio.Parent := bar;
+  FRadio.Controller := FCtl;
+  FRadio.Caption := 'MMM';
+end;
+
+procedure TCheckBoxOnTitleBarTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+function TCheckBoxOnTitleBarTest.Ink(ABox: Integer; AInk: TColor; AInTheBox: Boolean): Integer;
+var
+  bmp: TBitmap;
+  pic: TBGRABitmap;
+  p: TBGRAPixel;
+  x, y, from, till: Integer;
+begin
+  Result := 0;
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(140, 40);
+    if ABox = 0 then FBox.RenderTo(bmp.Canvas, Rect(0, 0, 140, 40), 96)
+    else FRadio.RenderTo(bmp.Canvas, Rect(0, 0, 140, 40), 96);
+    pic := TBGRABitmap.Create(bmp);
+    try
+      from := 16;          // the box is 16 px at the left edge
+      till := 139;
+      if AInTheBox then
+      begin
+        from := 1;
+        till := 14;
+      end;
+      for y := 0 to 39 do
+        for x := from to till do
+        begin
+          p := pic.GetPixel(x, y);
+          if Abs(p.red - Red(AInk)) + Abs(p.green - Green(AInk)) + Abs(p.blue - Blue(AInk)) < 45 then
+            Inc(Result);
+        end;
+    finally
+      pic.Free;
+    end;
+  finally
+    bmp.Free;
+  end;
+end;
+
+const
+  cTheBox = 'Box { background: #FFFFFF; color: #101010; padding: 0px; font-size: 18; '
+    + 'font-weight: 700; } Box:active { color: #A00000; } '
+    + 'Box.on-titlebar-bare { color: #F0E000; } ';
+
+procedure TCheckBoxOnTitleBarTest.TestTheCaptionTakesTheBarsInk;
+var
+  i: Integer;
+begin
+  Load(cTheBox + 'Box:hover { border-color: #FFFFFF; } ');
+  for i := 0 to 1 do
+  begin
+    AssertTrue(IntToStr(i) + ': the caption', Ink(i, RGBToColor($F0, $E0, 0), False) > 20);
+    AssertEquals(IntToStr(i) + ': none of it in the ink of the box', 0,
+      Ink(i, RGBToColor($10, $10, $10), False));
+  end;
+  FBox.Checked := True;
+  FRadio.Checked := True;
+  for i := 0 to 1 do
+    AssertTrue(IntToStr(i) + ', ticked: the caption', Ink(i, RGBToColor($F0, $E0, 0), False) > 20);
+end;
+
+procedure TCheckBoxOnTitleBarTest.TestTheMarkKeepsTheInkOfTheBox;
+var
+  i: Integer;
+begin
+  Load(cTheBox);
+  FBox.Checked := True;
+  FRadio.Checked := True;
+  for i := 0 to 1 do
+    AssertTrue(IntToStr(i) + ': ticked', Ink(i, RGBToColor($A0, 0, 0), True) > 0);
+  { disabled, the box is no longer :active and its mark is in its plain ink }
+  FBox.Enabled := False;
+  FRadio.Enabled := False;
+  for i := 0 to 1 do
+  begin
+    AssertTrue(IntToStr(i) + ': ticked and disabled', Ink(i, RGBToColor($10, $10, $10), True) > 0);
+    AssertEquals(IntToStr(i) + ': not in the bar''s', 0, Ink(i, RGBToColor($F0, $E0, 0), True));
+  end;
+end;
+
+procedure TCheckBoxOnTitleBarTest.TestATintedBoxHasTheBarBehindItsMark;
+{ The office theme's: the ticked box is a tint of the accent, and the bar shows through it. }
+var
+  i: Integer;
+begin
+  Load(cTheBox + 'Box:active { background: alpha(#204080, 0.1); } '
+    + 'Box.on-titlebar-bare:active { color: #F0E000; } ');
+  FBox.Checked := True;
+  FRadio.Checked := True;
+  for i := 0 to 1 do
+    AssertTrue(IntToStr(i), Ink(i, RGBToColor($F0, $E0, 0), True) > 0);
+end;
+
+procedure TCheckBoxOnTitleBarTest.TestTheUsersOnTitleBarRuleReachesTheCaption;
+var
+  i: Integer;
+begin
+  Load(cTheBox + 'Box.on-titlebar { color: #00E0F0; } ');
+  for i := 0 to 1 do
+    AssertTrue(IntToStr(i), Ink(i, RGBToColor(0, $E0, $F0), False) > 20);
+end;
+
 initialization
+  RegisterTest(TCheckBoxOnTitleBarTest);
   RegisterTest(TRoundRadioTest);
   RegisterTest(TCheckBoxOutlineTest);
   RegisterTest(TCheckedBoxOnSelectionTest);

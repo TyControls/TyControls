@@ -8,7 +8,7 @@ uses
   tyControls.Panel, tyControls.GroupBox, tyControls.ComboBox, tyControls.Button, tyControls.TyLabel,
   tyControls.Edit, tyControls.ToolBar, tyControls.ToolBarEx, tyControls.ToolGroupPanel,
   tyControls.ControlBar, tyControls.CoolBar, tyControls.Accordion, tyControls.ExPanel,
-  tyControls.PageScroller;
+  tyControls.PageScroller, tyControls.Controller, tyControls.Form;
 type
   TTestStyleControl = class(TTyCustomControl)
   protected
@@ -115,6 +115,74 @@ type
     procedure TestABarInABar;
     procedure TestSavedAndRead;
     procedure TestTurnedOnAndOff;
+  end;
+
+  { #790: which of the two classes for a title bar a control gets, and when. }
+  TOnTitleBarClassTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FCtl: TTyStyleController;
+    FBar: TTyTitleBar;
+    FButton: TTyButton;
+    function Ink(const AStates: TTyStateSet = []): string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAFaceKeepsItsInkAndNoFaceTakesTheBars;
+    procedure TestAWashOrAPlateInTheBarsColourIsNoFace;
+    procedure TestTheStyleOverrideGivesAndTakesTheFace;
+    procedure TestOffTheBarNothingChanges;
+    procedure TestTheUsersOnTitleBarRuleWins;
+    procedure TestAClassForTheMomentStaysLast;
+    procedure TestABareRuleThatPaintsAFaceStands;
+    procedure TestAGraphicControl;
+    procedure TestWhatIsAFace;
+    procedure TestABarOfNoOneColour;
+    { A background somebody gave without an ink for it -- the way round #790 -- takes the ink that
+      can be read on it. }
+    procedure TestABackgroundWithoutAnInkTakesTheOneThatReads;
+    procedure TestTheSecondLookIsAskedForOnlyWhenItIsNeeded;
+  end;
+
+  { A title bar that is not the active window's, for TyTitleBarInactive. }
+  TInactiveBar = class(TTyTitleBar, ITyTitleBarState)
+  public
+    function TitleBarInactive: Boolean;
+  end;
+
+  { A container of another lineage that says what its background is, as TTyFrame does. }
+  THostBox = class(TCustomControl, ITyBackgroundHost)
+  public
+    Fill: TTyFill;
+    function OwnBackground(out AFill: TTyFill): Boolean;
+  end;
+
+  { #790: a control in a container on the bar. What lies behind it is the container's face, if
+    that has one. }
+  TOnTitleBarContainerTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FCtl: TTyStyleController;
+    FBar: TInactiveBar;
+    FButton: TTyButton;
+    function Panel(AParent: TWinControl; const AOverride: string): TTyPanel;
+    procedure Check(const AWhat: string; AParent: TWinControl; AOnTheBar: Boolean);
+    procedure CheckDark(const AWhat: string; AParent: TWinControl; const AInk: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAContainerWithAFaceIsNoTitleBar;
+    procedure TestOneWithoutAFaceLeavesTheBar;
+    { ... but not where its own ink cannot be read: an application made the panel dark. }
+    procedure TestADarkContainerTakesTheInkThatReads;
+    procedure TestAContainersOwnClass;
+    procedure TestContainersInContainers;
+    procedure TestTheBarsOwnSweepIsNoFace;
+    procedure TestContainersOfTheLCLAndHosts;
+    procedure TestALabelInAPanel;
+    procedure TestTheWalkAsksEachContainerOnce;
   end;
 
 implementation
@@ -1489,7 +1557,448 @@ begin
   end;
 end;
 
+{ TOnTitleBarClassTest }
+
+type
+  TBarButton = class(TTyButton);   // StyleInState
+  TBarLabel = class(TTyLabel);
+
+  { Counts the looks it is asked for: each one reads the type key once. }
+  TCountingButton = class(TTyButton)
+  protected
+    function GetStyleTypeKey: string; override;
+  end;
+  TCountingPanel = class(TTyPanel)
+  protected
+    function GetStyleTypeKey: string; override;
+  end;
+
+var
+  GLooks: Integer;
+
+function TCountingButton.GetStyleTypeKey: string;
+begin
+  Inc(GLooks);
+  Result := inherited GetStyleTypeKey;
+end;
+
+function TCountingPanel.GetStyleTypeKey: string;
+begin
+  Inc(GLooks);
+  Result := inherited GetStyleTypeKey;
+end;
+
+const
+  cBarCss = 'TyTitleBar { background: #204080; color: #F0F0F0; } '
+    + 'TyButton { background: #FFFFFF; color: #101010; } '
+    + 'TyButton.flat { background: transparent; } '
+    + 'TyButton.flat:hover { background: alpha(#FFFFFF, 0.2); } '
+    + 'TyButton.flat:active { background: #DDDDDD; } '
+    + 'TyButton.fade { background: linear-gradient(90deg, #FFFFFF, #CCCCCC); } '
+    + 'TyButton.on-titlebar-bare { color: #B0E0F0; } ';
+  cFaceInk = 'FF101010';
+  cBarInk = 'FFB0E0F0';
+
+procedure TOnTitleBarClassTest.SetUp;
+begin
+  FForm := TForm.CreateNew(nil);
+  FCtl := TTyStyleController.Create(FForm);
+  FCtl.LoadThemeCss(cBarCss);
+  FBar := TTyTitleBar.Create(FForm);
+  FBar.Controller := FCtl;
+  FBar.Parent := FForm;
+  FButton := TTyButton.Create(FForm);
+  FButton.Controller := FCtl;
+  FButton.Parent := FBar;
+end;
+
+procedure TOnTitleBarClassTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+function TOnTitleBarClassTest.Ink(const AStates: TTyStateSet): string;
+begin
+  Result := IntToHex(TBarButton(FButton).StyleInState(AStates).TextColor, 8);
+end;
+
+procedure TOnTitleBarClassTest.TestAFaceKeepsItsInkAndNoFaceTakesTheBars;
+begin
+  AssertEquals('a button with a face', cFaceInk, Ink);
+  FButton.StyleClass := 'flat';
+  AssertEquals('one without', cBarInk, Ink);
+  AssertEquals('... that gets a face when pressed', cFaceInk, Ink([tysHover, tysActive]));
+  FButton.StyleClass := 'fade';
+  AssertEquals('a gradient is a face', cFaceInk, Ink);
+end;
+
+procedure TOnTitleBarClassTest.TestAWashOrAPlateInTheBarsColourIsNoFace;
+begin
+  FButton.StyleClass := 'flat';
+  AssertEquals('a fifth of white', cBarInk, Ink([tysHover]));
+  FCtl.LoadThemeCssAdditive('TyButton.flat:hover { background: alpha(#FFFFFF, 0.4); }');
+  AssertEquals('two fifths', cFaceInk, Ink([tysHover]));
+  { what reads on the bar reads on this }
+  FCtl.LoadThemeCssAdditive('TyButton.flat:hover { background: #28488A; }');
+  AssertEquals('hardly another colour than the bar''s', cBarInk, Ink([tysHover]));
+end;
+
+procedure TOnTitleBarClassTest.TestTheStyleOverrideGivesAndTakesTheFace;
+begin
+  FButton.StyleOverride := 'background: none';
+  AssertEquals('taken away', cBarInk, Ink);
+  FButton.StyleClass := 'flat';
+  FButton.StyleOverride := 'background: #FFFFFF';
+  AssertEquals('given', cFaceInk, Ink);
+  FButton.StyleOverride := 'color: #445566';
+  AssertEquals('its own ink comes last', 'FF445566', Ink);
+end;
+
+procedure TOnTitleBarClassTest.TestOffTheBarNothingChanges;
+begin
+  FButton.Parent := FForm;
+  FButton.StyleClass := 'flat';
+  AssertEquals('on the form', cFaceInk, Ink);
+  AssertEquals('no class added', 'flat', TyStyleClassFor(FButton, 'flat'));
+end;
+
+procedure TOnTitleBarClassTest.TestTheUsersOnTitleBarRuleWins;
+{ What a user's theme says of .on-titlebar goes on for every control of the key, as it is
+  documented: it comes after the control's own classes and after the bare one. }
+begin
+  FCtl.LoadThemeCssAdditive('TyButton.on-titlebar { color: #445566; }');
+  AssertEquals('with a face', 'FF445566', Ink);
+  FButton.StyleClass := 'flat';
+  AssertEquals('without', 'FF445566', Ink);
+end;
+
+procedure TOnTitleBarClassTest.TestAClassForTheMomentStaysLast;
+begin
+  FCtl.LoadThemeCssAdditive('TyButton.moment { color: #445566; }');
+  FButton.StyleClass := 'flat';
+  AssertEquals('after the bar''s', 'FF445566',
+    IntToHex(TBarButton(FButton).StyleInState([], 'moment').TextColor, 8));
+end;
+
+procedure TOnTitleBarClassTest.TestABareRuleThatPaintsAFaceStands;
+begin
+  FCtl.LoadThemeCssAdditive('TyButton.on-titlebar-bare { background: #335577; }');
+  FButton.StyleClass := 'flat';
+  AssertEquals('the rule''s ink', cBarInk, Ink);
+  AssertEquals('and its background', 'FF335577',
+    IntToHex(TBarButton(FButton).StyleInState([]).Background.Color, 8));
+end;
+
+procedure TOnTitleBarClassTest.TestAGraphicControl;
+var
+  lbl: TTyLabel;
+begin
+  FCtl.LoadThemeCss(cBarCss + 'TyLabel { color: #101010; } TyLabel.chip { background: #FFFFFF; } '
+    + 'TyLabel.on-titlebar-bare { color: #B0E0F0; }');
+  lbl := TTyLabel.Create(FForm);
+  lbl.Controller := FCtl;
+  lbl.Parent := FBar;
+  AssertEquals('no face', cBarInk, IntToHex(TBarLabel(lbl).StyleInState([]).TextColor, 8));
+  lbl.StyleClass := 'chip';
+  AssertEquals('a face', cFaceInk, IntToHex(TBarLabel(lbl).StyleInState([]).TextColor, 8));
+end;
+
+procedure TOnTitleBarClassTest.TestWhatIsAFace;
+
+  procedure Check(const AWhat, ABackground: string; AFace: Boolean);
+  begin
+    FButton.StyleOverride := 'background' + ABackground;
+    if AFace then AssertEquals(AWhat, cFaceInk, Ink) else AssertEquals(AWhat, cBarInk, Ink);
+  end;
+
+begin
+  Check('white', ': #FFFFFF', True);
+  Check('none', ': none', False);
+  Check('less than a third of white', ': #FFFFFF54', False);
+  Check('a third', ': #FFFFFF55', True);
+  Check('the bar''s colour', ': #204080', False);
+  Check('1.4:1', ': #30559A', False);
+  Check('1.6:1', ': #355DA5', True);
+  Check('a gradient from white', ': linear-gradient(90deg, #FFFFFF, #204080)', True);
+  Check('a gradient to white', ': linear-gradient(90deg, #204080, #FFFFFF)', True);
+  Check('a gradient of washes', ': linear-gradient(90deg, #FFFFFF54, #FFFFFF00)', False);
+  Check('a picture', '-image: url(nowhere.png)', True);
+end;
+
+procedure TOnTitleBarClassTest.TestABarOfNoOneColour;
+begin
+  FCtl.LoadThemeCssAdditive('TyTitleBar { background: linear-gradient(90deg, #204080, #FFFFFF); }');
+  AssertEquals('white: apart from one end of the bar', cFaceInk, Ink);
+  FCtl.LoadThemeCssAdditive('TyTitleBar { background: linear-gradient(90deg, #FFFFFF, #204080); }');
+  AssertEquals('whichever it is', cFaceInk, Ink);
+  { a picture under the bar, the green theme's: nothing to compare with }
+  FCtl.LoadThemeCssAdditive('TyTitleBar { background: alpha(#FFFFFF, 0); }');
+  AssertEquals('a clear bar', cFaceInk, Ink);
+  { a face on which the ink of the bar would do as well }
+  FButton.StyleOverride := 'background: #8090A0';
+  AssertEquals('a clear bar, a middle grey', cFaceInk, Ink);
+  FButton.StyleOverride := '';
+  FButton.StyleClass := 'flat';
+  AssertEquals('and a wash on it', cBarInk, Ink([tysHover]));
+end;
+
+procedure TOnTitleBarClassTest.TestABackgroundWithoutAnInkTakesTheOneThatReads;
+begin
+  { dark ground, dark ink of the button's own: 1.2:1 }
+  FButton.StyleOverride := 'background: #14284D';
+  AssertEquals('from a StyleOverride', cBarInk, Ink);
+  FButton.StyleOverride := 'background: linear-gradient(90deg, #081020, #304878)';
+  AssertEquals('a gradient on which it reads at one end only', cBarInk, Ink);
+  FButton.StyleOverride := 'background: linear-gradient(90deg, #304878, #081020)';
+  AssertEquals('at the other end', cBarInk, Ink);
+  FButton.StyleOverride := '';
+  FCtl.LoadThemeCssAdditive('TyButton.navy { background: #14284D; }');
+  FButton.StyleClass := 'navy';
+  AssertEquals('from a class of the application''s', cBarInk, Ink);
+  AssertEquals('which keeps its background', 'FF14284D',
+    IntToHex(TBarButton(FButton).StyleInState([]).Background.Color, 8));
+  FButton.StyleClass := '';
+  FCtl.LoadThemeCssAdditive('TyButton.on-titlebar { background: #14284D; }');
+  AssertEquals('from a theme''s rule for the title bar', cBarInk, Ink);
+  FButton.StyleOverride := 'color: #202020';
+  AssertEquals('an ink that somebody did give stays', 'FF202020', Ink);
+  { a translucent ink is what it looks like there: white, but nearly nothing of it }
+  FCtl.LoadThemeCssAdditive('TyButton { color: #FFFFFF18; }');
+  FButton.StyleOverride := 'background: #081020';
+  AssertEquals('a ghost of an ink', cBarInk, Ink);
+  { the other way round: the bar made white, its ink still made for a dark one }
+  FCtl.LoadThemeCss(StringReplace(cBarCss, '#B0E0F0', '#FFFFFF', []));
+  FButton.StyleOverride := '';
+  FBar.StyleOverride := 'background: #FFFFFF';
+  AssertEquals('a white button on a white bar', cFaceInk, Ink);
+  { neither can be read: no reason to change }
+  FCtl.LoadThemeCss(StringReplace(cBarCss, '#B0E0F0', '#181818', []));
+  FBar.StyleOverride := '';
+  FButton.StyleOverride := 'background: #000000';
+  AssertEquals('black on black either way', cFaceInk, Ink);
+end;
+
+procedure TOnTitleBarClassTest.TestTheSecondLookIsAskedForOnlyWhenItIsNeeded;
+var
+  b: TCountingButton;
+
+  function Looks(AParent: TWinControl; const AClass: string): Integer;
+  begin
+    b.Parent := AParent;
+    b.StyleClass := AClass;
+    GLooks := 0;
+    TBarButton(b).StyleInState([]);
+    Result := GLooks;
+  end;
+
+begin
+  b := TCountingButton.Create(FForm);
+  b.Controller := FCtl;
+  AssertEquals('on the form', 1, Looks(FForm, ''));
+  AssertEquals('with a face its ink reads on', 1, Looks(FBar, ''));
+  AssertEquals('without a face', 2, Looks(FBar, 'flat'));
+end;
+
+{ TInactiveBar, THostBox }
+
+function TInactiveBar.TitleBarInactive: Boolean;
+begin
+  Result := True;
+end;
+
+function THostBox.OwnBackground(out AFill: TTyFill): Boolean;
+begin
+  AFill := Fill;
+  Result := Fill.Kind <> tfkNone;
+end;
+
+{ TOnTitleBarContainerTest }
+
+procedure TOnTitleBarContainerTest.SetUp;
+begin
+  FForm := TForm.CreateNew(nil);
+  FCtl := TTyStyleController.Create(FForm);
+  FCtl.LoadThemeCss(cBarCss + 'TyPanel { background: #F0F0F0; } TyPanel.clear { background: none; } '
+    + 'TyLabel { color: #101010; } TyLabel.on-titlebar { color: #B0E0F0; } ');
+  FBar := TInactiveBar.Create(FForm);
+  FBar.Controller := FCtl;
+  FBar.Parent := FForm;
+  FButton := TTyButton.Create(FForm);
+  FButton.Controller := FCtl;
+  FButton.StyleClass := 'flat';
+end;
+
+procedure TOnTitleBarContainerTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+function TOnTitleBarContainerTest.Panel(AParent: TWinControl; const AOverride: string): TTyPanel;
+begin
+  Result := TTyPanel.Create(FForm);
+  Result.Controller := FCtl;
+  Result.Parent := AParent;
+  Result.StyleOverride := AOverride;
+end;
+
+procedure TOnTitleBarContainerTest.Check(const AWhat: string; AParent: TWinControl;
+  AOnTheBar: Boolean);
+const
+  cInks: array[Boolean] of string = (cFaceInk, cBarInk);
+  cClasses: array[Boolean] of string = ('x', 'x on-titlebar');
+begin
+  FButton.Parent := AParent;
+  AssertEquals(AWhat + ': on the bar', AOnTheBar, TyOnTitleBar(FButton));
+  AssertEquals(AWhat + ': the ink', cInks[AOnTheBar],
+    IntToHex(TBarButton(FButton).StyleInState([]).TextColor, 8));
+  AssertEquals(AWhat + ': the classes', cClasses[AOnTheBar], TyStyleClassFor(FButton, 'x'));
+  AssertEquals(AWhat + ': the bar''s inactive state', AOnTheBar, TyTitleBarInactive(FButton));
+end;
+
+procedure TOnTitleBarContainerTest.TestAContainerWithAFaceIsNoTitleBar;
+begin
+  Check('the bar itself', FBar, True);
+  Check('a light panel', Panel(FBar, ''), False);
+  Check('a card in the bar''s own colour', Panel(FBar, 'background: #204080'), True);
+end;
+
+procedure TOnTitleBarContainerTest.CheckDark(const AWhat: string; AParent: TWinControl; const AInk: string);
+begin
+  FButton.Parent := AParent;
+  AssertFalse(AWhat + ': not on the bar', TyOnTitleBar(FButton));
+  AssertEquals(AWhat + ': no class for it', 'x', TyStyleClassFor(FButton, 'x'));
+  AssertEquals(AWhat + ': the ink', AInk, IntToHex(TBarButton(FButton).StyleInState([]).TextColor, 8));
+end;
+
+procedure TOnTitleBarContainerTest.TestADarkContainerTakesTheInkThatReads;
+var
+  p: ExtCtrls.TPanel;
+  lbl: TTyLabel;
+begin
+  CheckDark('a black panel', Panel(FBar, 'background: #000000'), cBarInk);
+  FButton.StyleOverride := 'background: #FFFFFF';
+  CheckDark('a white button on it', FButton.Parent, cFaceInk);
+  FButton.StyleOverride := '';
+  p := ExtCtrls.TPanel.Create(FForm);
+  p.Parent := FBar;
+  p.Color := 0;
+  CheckDark('a black panel of the LCL', p, cBarInk);
+  lbl := TTyLabel.Create(FForm);
+  lbl.Controller := FCtl;
+  lbl.Parent := p;
+  AssertEquals('a label', cBarInk, IntToHex(TBarLabel(lbl).StyleInState([]).TextColor, 8));
+  { each lies on the one before: this one is dark on a light one, though no other than the bar }
+  CheckDark('the bar''s colour in light', Panel(Panel(FBar, ''), 'background: #204080'), cBarInk);
+  FBar.Color := $804020;
+  p.Color := $804020;
+  p.Parent := Panel(FBar, '');
+  CheckDark('the bar''s colour in light, of the LCL', p, cBarInk);
+  CheckDark('light in black', Panel(Panel(FBar, 'background: #000000'), ''), cFaceInk);
+  CheckDark('clear in black', Panel(Panel(FBar, 'background: #000000'), 'background: none'), cBarInk);
+  { the limit is 2:1; a light bar, so that these stand out }
+  FBar.StyleOverride := 'background: #FFFFFF';
+  CheckDark('1.6:1', Panel(FBar, 'background: #283850'), cBarInk);
+  CheckDark('2.1:1', Panel(FBar, 'background: #3A4A62'), cFaceInk);
+end;
+
+procedure TOnTitleBarContainerTest.TestOneWithoutAFaceLeavesTheBar;
+var
+  p: TTyPanel;
+begin
+  Check('transparent', Panel(FBar, 'background: none'), True);
+  Check('a wash', Panel(FBar, 'background: #FFFFFF20'), True);
+  p := Panel(FBar, '');
+  p.ParentBackground := True;
+  Check('ParentBackground', p, True);
+end;
+
+procedure TOnTitleBarContainerTest.TestContainersInContainers;
+begin
+  Check('clear in light', Panel(Panel(FBar, ''), 'background: none'), False);
+  Check('light in clear', Panel(Panel(FBar, 'background: none'), ''), False);
+  Check('clear in clear', Panel(Panel(FBar, 'background: none'), 'background: none'), True);
+end;
+
+procedure TOnTitleBarContainerTest.TestAContainersOwnClass;
+var
+  p: TTyPanel;
+begin
+  p := Panel(FBar, '');
+  p.StyleClass := 'clear';
+  Check('a panel its class makes clear', p, True);
+end;
+
+procedure TOnTitleBarContainerTest.TestTheBarsOwnSweepIsNoFace;
+const
+  cSweep = 'background: linear-gradient(90deg, #6D9AE9, #204080)';
+begin
+  { a quick access bar under xp: its ends are far apart, but each lies on its like }
+  FBar.StyleOverride := cSweep;
+  Check('the same sweep', Panel(FBar, cSweep), True);
+  Check('another direction', Panel(FBar, StringReplace(cSweep, '90', '0', [])), False);
+  Check('one colour', Panel(FBar, 'background: #F0F0F0'), False);
+end;
+
+procedure TOnTitleBarContainerTest.TestContainersOfTheLCLAndHosts;
+var
+  p: ExtCtrls.TPanel;
+  h: THostBox;
+begin
+  p := ExtCtrls.TPanel.Create(FForm);
+  p.Parent := FBar;
+  p.Color := $F0F0F0;
+  Check('a panel of the LCL, light', p, False);
+  p.Color := $804020;     // #204080
+  Check('in the bar''s colour', p, True);
+  { a bar with a gradient hands down one colour, which stands out from the other end }
+  FBar.StyleOverride := 'background: linear-gradient(90deg, #FFFFFF, #204080)';
+  FBar.Color := $804020;
+  p.ParentColor := True;
+  Check('in the colour the bar hands down', p, True);
+  h := THostBox.Create(FForm);
+  h.Parent := FBar;
+  Check('a frame without a background', h, True);
+  h.Fill.Kind := tfkSolid;
+  h.Fill.Color := TyRGB(255, 255, 255);
+  Check('a frame with one', h, False);
+end;
+
+procedure TOnTitleBarContainerTest.TestALabelInAPanel;
+var
+  lbl: TTyLabel;
+begin
+  lbl := TTyLabel.Create(FForm);
+  lbl.Controller := FCtl;
+  lbl.Parent := FBar;
+  AssertEquals('on the bar', cBarInk, IntToHex(TBarLabel(lbl).StyleInState([]).TextColor, 8));
+  lbl.Parent := Panel(FBar, '');
+  AssertEquals('in a panel', cFaceInk, IntToHex(TBarLabel(lbl).StyleInState([]).TextColor, 8));
+end;
+
+procedure TOnTitleBarContainerTest.TestTheWalkAsksEachContainerOnce;
+var
+  p: TWinControl;
+  i: Integer;
+  c: TCountingPanel;
+begin
+  p := FBar;
+  for i := 1 to 8 do
+  begin
+    c := TCountingPanel.Create(FForm);
+    c.Controller := FCtl;
+    c.Parent := p;
+    c.StyleOverride := 'background: none';
+    p := c;
+  end;
+  FButton.Parent := p;
+  GLooks := 0;
+  AssertTrue('setup: on the bar', TyOnTitleBar(FButton));
+  AssertEquals('eight clear panels, each in its two looks', 16, GLooks);
+end;
+
 initialization
+  RegisterTest(TOnTitleBarClassTest);
+  RegisterTest(TOnTitleBarContainerTest);
   RegisterTest(TBaseTest);
   RegisterTest(TAutoSizeChildTest);
   RegisterTest(TAutoSizeBarTest);

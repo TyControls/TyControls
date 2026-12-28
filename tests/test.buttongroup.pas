@@ -5,7 +5,7 @@ uses
   Classes, SysUtils, TypInfo, fpcunit, testregistry, Types, Forms, Controls, Graphics,
   BGRABitmap,
   tyControls.Base, tyControls.ButtonGroup, tyControls.Types, tyControls.Controller,
-  tyControls.ToolBar;
+  tyControls.ToolBar, tyControls.Form;
 type
   // Expose the protected SelectAt/RenderTo seams for headless testing.
   TTyButtonGroupAccess = class(TTyButtonGroup)
@@ -36,6 +36,14 @@ type
     procedure TestMultiSelectToggleFires;
     procedure TestPaintSmokeEmpty;
     procedure TestPaintSmokePopulated;
+  end;
+
+  { #790 }
+  TButtonGroupOnTitleBarTest = class(TTestCase)
+  published
+    { The selected segment is drawn from a style of its own (PartStyle), so it has to find out by
+      itself whether the bar is what its ink stands on. }
+    procedure TestTheSelectedSegmentsInk;
   end;
 
   { AutoSize / preferred-size suite. Every assertion goes through CalculatePreferredSize
@@ -873,7 +881,76 @@ begin
   end;
 end;
 
+procedure TButtonGroupOnTitleBarTest.TestTheSelectedSegmentsInk;
+
+  function Ink(ABmp: TBGRABitmap; ASegment, AR, AG, AB: Integer): Integer;
+  var
+    x, y: Integer;
+  begin
+    Result := 0;
+    for y := 0 to 39 do
+      for x := ASegment * 100 to ASegment * 100 + 99 do
+        with ABmp.GetPixel(x, y) do
+          if Abs(red - AR) + Abs(green - AG) + Abs(blue - AB) < 45 then Inc(Result);
+  end;
+
+const
+  cCss = 'TyTitleBar { background: #204080; } '
+    + 'TyButtonGroup { background: transparent; color: #101010; border-width: 0px; padding: 0px; '
+    + 'font-size: 18; font-weight: 700; } '
+    + 'TyButtonGroup.on-titlebar-bare { color: #F0E000; } ';
+var
+  form: TForm;
+  ctl: TTyStyleController;
+  bar: TTyTitleBar;
+  g: TTyButtonGroupAccess;
+  bmp: TBitmap;
+  pic: TBGRABitmap;
+  face: Integer;
+begin
+  form := TForm.CreateNew(nil);
+  bmp := TBitmap.Create;
+  try
+    ctl := TTyStyleController.Create(form);
+    bar := TTyTitleBar.Create(form);
+    bar.Controller := ctl;
+    bar.Parent := form;
+    g := TTyButtonGroupAccess.Create(form);
+    g.Controller := ctl;
+    g.Parent := bar;
+    g.SetBounds(0, 0, 200, 40);
+    g.Font.PixelsPerInch := 96;
+    g.Items.CommaText := 'MM,MM';
+    g.ItemIndex := 0;
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(200, 40);
+    for face := 0 to 1 do
+    begin
+      if face = 0 then ctl.LoadThemeCss(cCss + 'TyButtonGroup:selected { border-color: #FFFFFF; } ')
+      else ctl.LoadThemeCss(cCss + 'TyButtonGroup:selected { background: #FFFFFF; } ');
+      g.RenderTo(bmp.Canvas, Rect(0, 0, 200, 40), 96);
+      pic := TBGRABitmap.Create(bmp);
+      try
+        AssertTrue('the other segment is in the ink of the bar', Ink(pic, 1, $F0, $E0, 0) > 20);
+        if face = 0 then
+          AssertTrue('selected, without a face: the ink of the bar', Ink(pic, 0, $F0, $E0, 0) > 20)
+        else
+        begin
+          AssertTrue('selected, with a face: its own ink', Ink(pic, 0, $10, $10, $10) > 20);
+          AssertEquals('and none of the bar''s', 0, Ink(pic, 0, $F0, $E0, 0));
+        end;
+      finally
+        pic.Free;
+      end;
+    end;
+  finally
+    bmp.Free;
+    form.Free;
+  end;
+end;
+
 initialization
+  RegisterTest(TButtonGroupOnTitleBarTest);
   RegisterTest(TButtonGroupTest);
   RegisterTest(TButtonGroupAutoSizeTest);
   RegisterTest(TButtonGroupFloorTest);

@@ -339,6 +339,8 @@ type
     function ButtonDrawState(AIndex: Integer): TTyButtonDrawState;
     { The theme states button AIndex is drawn in, for AState (see PaintButton). }
     function SegmentStates(AState: TTyButtonDrawState): TTyStateSet;
+    { The selected segment's look (a TTyClassLook). }
+    function SelectedLook(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
     { Paints button AIndex into ACell (painter space) in AState. ABody: the fill and border;
       AContent: the icon and caption. AFirst / ALast: its place in the bar, for the rounded
       outer corners of the segmented look. }
@@ -2301,6 +2303,12 @@ begin
   end;
 end;
 
+function TTyCustomButtonGroup.SelectedLook(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := PartStyle(GetStyleTypeKey, AClass, AStates);
+end;
+
 function TTyCustomButtonGroup.SegmentStates(AState: TTyButtonDrawState): TTyStateSet;
 begin
   { Disabled wins; else selected + hover (the keyboard's button too, while the mouse is
@@ -2346,7 +2354,7 @@ begin
     would leave nothing to show which segment is selected. }
   if tysSelected in segStates then
   begin
-    segStyle := PartStyle(GetStyleTypeKey, TyStyleClassFor(Self, StyleClass), segStates);
+    segStyle := TyLookOnTitleBar(Self, StyleClass, '', segStates, @SelectedLook);
     // BorderWidth insets its caption as it does the others' (#115)
     Inc(segStyle.Padding.Left, BorderWidth);
     Inc(segStyle.Padding.Right, BorderWidth);

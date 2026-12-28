@@ -1923,18 +1923,22 @@ begin
     '   left it unreachable from the theme layer. */' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
     'TyMenuItem.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
-    'TyButton.on-titlebar:selected, TySpeedButton.on-titlebar:selected, TyGlyphButton.on-titlebar:selected, TyGlyphContainerButton.on-titlebar:selected, TyDropDownButton.on-titlebar:selected, TyMenuButton.on-titlebar:selected, TyColorButton.on-titlebar:selected, TyButtonGroup.on-titlebar:selected { color: var(--on-titlebar); }' + LineEnding +
+    'TyButton.on-titlebar-bare:selected, TySpeedButton.on-titlebar-bare:selected, TyGlyphButton.on-titlebar-bare:selected, TyGlyphContainerButton.on-titlebar-bare:selected, TyDropDownButton.on-titlebar-bare:selected, TyMenuButton.on-titlebar-bare:selected, TyColorButton.on-titlebar-bare:selected, TyButtonGroup.on-titlebar-bare:selected { color: var(--on-titlebar); }' + LineEnding +
     '/* #577: the top items of a menu bar on the title bar take its ink too (the rows of its' + LineEnding +
     '   drop-downs do not). Hovered, open and disabled they keep the plain TyMenuItem rules,' + LineEnding +
     '   fills made for the surface; a skin whose bar is a strong colour says what they become' + LineEnding +

@@ -601,18 +601,22 @@ TyTagClose.accent:hover { color: var(--on-accent); }
 TyTagClose.danger:hover { color: var(--on-danger); }
 
 /* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an
-   ordinary button's surface-tuned ink nearly invisible there; the control appends the
-   'on-titlebar' variant automatically (TyStyleClassFor), so this is the only place a theme
-   has to say what belongs on its own bar. Composed with whatever class the host set, so a
-   ghost button on a title bar stays a ghost button and only its ink moves. */
-TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,
-TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,
-TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
-TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,
+   ink tuned for the surface nearly invisible there; the control appends the 'on-titlebar'
+   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what
+   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a
+   title bar stays a ghost button and only its ink moves.
+   #790: what fills its face keeps the ink of that face. While nothing of its own is behind
+   the ink -- a ghost button at rest, the caption of a check box -- the control gets
+   'on-titlebar-bare' too, and that is what takes the ink of the bar. */
+TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,
+TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,
+TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,
+TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,
+TyLabel.on-titlebar, TyToggleSwitch.on-titlebar,
 TyMenuItem.on-titlebar {
   color: var(--on-titlebar);
 }
-TyButton.on-titlebar:selected, TySpeedButton.on-titlebar:selected, TyGlyphButton.on-titlebar:selected, TyGlyphContainerButton.on-titlebar:selected, TyDropDownButton.on-titlebar:selected, TyMenuButton.on-titlebar:selected, TyColorButton.on-titlebar:selected, TyButtonGroup.on-titlebar:selected { color: var(--on-titlebar); }
+TyButton.on-titlebar-bare:selected, TySpeedButton.on-titlebar-bare:selected, TyGlyphButton.on-titlebar-bare:selected, TyGlyphContainerButton.on-titlebar-bare:selected, TyDropDownButton.on-titlebar-bare:selected, TyMenuButton.on-titlebar-bare:selected, TyColorButton.on-titlebar-bare:selected, TyButtonGroup.on-titlebar-bare:selected { color: var(--on-titlebar); }
 /* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that
    ink when hovered or open, as the caption buttons are: the surface fills would hide it. */
 TyMenuItem.on-titlebar:hover    { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }

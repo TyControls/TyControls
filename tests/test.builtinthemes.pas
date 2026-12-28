@@ -77,6 +77,39 @@ type
     procedure InLightModeTheInkIsTheAccent;
   end;
 
+  { #790: what is written on a title bar can be read, in every built-in theme and state. Measured,
+    not looked at: the ink against what is behind it -- the control's own face, or the bar where
+    it has none -- as WCAG's contrast, a gradient at both its ends. }
+  TOnTitleBarInkTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FHost: TComponent;
+    FBar: TObject;    // a title bar and a panel, the same controls on both
+    FHome: TObject;
+    FBarFill: TTyFill;
+    procedure UseTheme(const AName, AMode: string);
+    function OnBar(const AStyle: TTyStyleSet; AFace: Boolean): Double;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TheInkReadsOnTheFaceOrOnTheBar;
+    { A face of its own keeps its own ink: a primary button is white on the accent on a title
+      bar too, where the bar's ink might just be readable. }
+    procedure AFaceOfItsOwnLooksAsItDoesElsewhere;
+    procedure WhatHasNoFaceTakesTheBarsInk;
+    procedure DisabledInkIsNoFainterThanElsewhere;
+    procedure CaptionsOfCheckBoxesAsPainted;
+    { In a panel, a card or a tool bar on the bar the container is what the ink is read against. }
+    procedure InAContainerTheInkReadsOnTheContainer;
+    { A gradient bar hands its LCL children one colour. It is the bar, not a face on it. }
+    procedure TheColourXpsBarHandsDownIsTheBar;
+    { The application gave the container a dark background and no ink: the bar's is taken where
+      the control's own cannot be read on it. }
+    procedure OnADarkContainerOfTheApplicationTheInkReads;
+    procedure InACardOfItsUsualHeightAsPainted;
+  end;
+
   TControllerThemeNameTest = class(TTestCase)
   published
     procedure TestThemeNameLoadsBuiltinCss;
@@ -92,7 +125,8 @@ type
 implementation
 
 uses
-  Types, Math, Controls, Graphics, LMessages, BGRABitmap, BGRABitmapTypes, BGRABlend,
+  Types, Math, Controls, Graphics, LMessages, BGRABitmap, BGRABitmapTypes, BGRABlend, ExtCtrls,
+  StdCtrls,
   tyControls.Css.Parser, tyControls.Base, tyControls.Edit, tyControls.ComboBox,
   tyControls.CheckBox, tyControls.Button, tyControls.ProgressBar, Forms, LCLType, tyControls.ListBox,
   tyControls.CheckListBox, tyControls.ValueListEditor, tyControls.RibbonGallery, tyControls.TreeView,
@@ -103,7 +137,8 @@ uses
   tyControls.NavigationView, tyControls.PropertyGrid,
   tyControls.AdvancedListBox, tyControls.DateTimePicker, tyControls.SpinEdit,
   Menus, tyControls.TabSet, tyControls.Menu, tyControls.Form, tyControls.Ribbon,
-  tyControls.RibbonBackstage, tyControls.Css.Values, tyControls.Css.Catalog;
+  tyControls.RibbonBackstage, tyControls.Css.Values, tyControls.Css.Catalog,
+  tyControls.GlyphButtons, tyControls.ToggleSwitch, tyControls.ToolBar, tyControls.ToolBarEx;
 
 function ThemesPath(const AName: string): string;
 begin
@@ -727,6 +762,7 @@ const
   CNoBorder: array[0..4] of string = ('antdesign', 'fluent', 'macos', 'ubuntu', 'win11');
   { The themes whose plain :selected rule sets the accent ink. }
   COwnInk: array[0..2] of string = ('default', 'system', 'showcase');
+  cBare = 'on-titlebar-bare on-titlebar';
   CModes: array[0..1] of string = ('light', 'dark');
 var
   m: TTyStyleModel;
@@ -744,13 +780,15 @@ begin
         AssertEquals(COwnInk[i] + '/' + CModes[mode] + ': a pressed ghost button keeps its ink',
           IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'ghost', []).TextColor), 8),
           IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'ghost', [tysSelected]).TextColor), 8));
+        { #790: 'on-titlebar-bare' while the button does not stand out from the bar; one that does,
+          a pressed one on showcase's, keeps the ink of its face (TOnTitleBarInkTest). }
         AssertEquals(COwnInk[i] + '/' + CModes[mode] + ': on a title bar it keeps the bar''s ink',
-          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'ghost on-titlebar', []).TextColor), 8),
-          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'ghost on-titlebar',
+          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'ghost ' + cBare, []).TextColor), 8),
+          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'ghost ' + cBare,
             [tysSelected]).TextColor), 8));
         AssertEquals(COwnInk[i] + '/' + CModes[mode] + ': and so does a plain button there',
-          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'on-titlebar', []).TextColor), 8),
-          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', 'on-titlebar', [tysSelected]).TextColor), 8));
+          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', cBare, []).TextColor), 8),
+          IntToHex(Cardinal(m.ResolveStyle('TySpeedButton', cBare, [tysSelected]).TextColor), 8));
       finally
         m.Free;
       end;
@@ -878,7 +916,8 @@ procedure TControllerThemeNameTest.TestOnTitleBarInkReadsOnTheBar;
   every theme answers it. The contract is CONTRAST, not equality: a skin may legitimately
   give its caption a different ink from a button's (antdesign's bar ink is pure black at 88%
   alpha where its surface ink is #1F2937), so what has to hold is that the ink a control gets
-  ON the bar is readable ON the bar. }
+  ON the bar is readable ON the bar. #790: this is the ink of a button without a face of its own;
+  one with a face is read against that (TOnTitleBarInkTest). }
 var
   c: TTyStyleController;
   names: TStringArray;
@@ -917,7 +956,7 @@ begin
         c.ThemeName := names[i];
         c.Mode := mode;
         bar := c.Model.ResolveStyle('TyTitleBar', '', []);
-        onbar := c.Model.ResolveStyle('TyButton', 'on-titlebar', []);
+        onbar := c.Model.ResolveStyle('TyButton', 'ghost on-titlebar-bare on-titlebar', []);
         AssertTrue(Format('%s/%s: a button on the title bar has an ink', [names[i], mode]),
           tpTextColor in onbar.Present);
         AssertTrue(Format('%s/%s: that ink is not fully transparent', [names[i], mode]),
@@ -1791,8 +1830,829 @@ begin
   end;
 end;
 
+{ TOnTitleBarInkTest }
+
+type
+  TInkCtl = class(TTyCustomControl);    // StyleInState, FHover
+  TInkLabel = class(TTyGraphicControl);
+  TInkLcl = class(TWinControl);         // Color, Caption
+  TInkCheck = class(TTyCheckBox);       // RenderTo
+  TInkRadio = class(TTyRadioButton);
+  TInkSwitch = class(TTyToggleSwitch);  // StateStyle
+
+const
+  cReads = 3.0;    // WCAG's least for large text and for the parts of a control
+  cInkModes: array[0..1] of string = ('light', 'dark');
+  { the button keys; every theme gives them one look }
+  cInkButtons: array[0..3] of TControlClass = (TTyButton, TTySpeedButton,
+    TTyGlyphContainerButton, TTyButtonGroup);
+  cInkBoxes: array[0..1] of TControlClass = (TTyCheckBox, TTyRadioButton);
+  cInkStates: array[0..5] of TTyStateSet = ([], [tysHover], [tysHover, tysActive], [tysFocused],
+    [tysSelected], [tysSelected, tysHover]);
+  cInkStateNames: array[0..5] of string = ('', ':hover', ':active', ':focus', ':selected',
+    ':selected:hover');
+
+function PlainAccent: string;
+begin
+  Result := '#3B82F6';
+end;
+
+{ The compiled-in themes, and the two theme files that are not among them. }
+function InkThemes: TStringArray;
+begin
+  Result := TyBuiltinThemeNames;
+  SetLength(Result, Length(Result) + 2);
+  Result[High(Result) - 1] := 'light.tycss';
+  Result[High(Result)] := 'dark.tycss';
+end;
+
+var
+  InkAccentHook: TTySystemAccentHook;
+
+procedure TOnTitleBarInkTest.SetUp;
+var
+  bar: TTyTitleBar;
+  home: TTyPanel;
+begin
+  TyRegisterBuiltinThemes;
+  InkAccentHook := TySystemAccentHook;
+  TySystemAccentHook := @PlainAccent;     // 'system' in the accent of this machine otherwise
+  FCtl := TTyStyleController.Create(nil);
+  FHost := TForm.CreateNew(nil);
+  bar := TTyTitleBar.Create(FHost);
+  bar.Parent := TForm(FHost);
+  bar.Controller := FCtl;
+  bar.Align := alNone;
+  bar.SetBounds(0, 0, 400, 40);
+  FBar := bar;
+  home := TTyPanel.Create(FHost);
+  home.Parent := TForm(FHost);
+  home.Controller := FCtl;
+  home.SetBounds(0, 0, 400, 40);
+  FHome := home;
+end;
+
+procedure TOnTitleBarInkTest.TearDown;
+begin
+  FreeAndNil(FHost);
+  FreeAndNil(FCtl);
+  TySystemAccentHook := InkAccentHook;
+end;
+
+procedure TOnTitleBarInkTest.UseTheme(const AName, AMode: string);
+begin
+  if ExtractFileExt(AName) = '' then FCtl.ThemeName := AName
+  else FCtl.ThemeFile := ThemesPath(AName);
+  FCtl.Mode := AMode;
+  FBarFill := TInkCtl(FBar).StyleInState([]).Background;
+  AssertTrue(AName + '/' + AMode + ': setup, a bar of one colour or of a gradient',
+    FBarFill.Kind in [tfkSolid, tfkLinearGradient]);
+end;
+
+{ An ink on AUnder, as the renderers of text lay it: without gamma. }
+function Laid(ATop, AUnder: TTyColor): TTyColor;
+
+  function Mixed(T, U: Integer): Integer;
+  begin
+    Result := (T * TyAlphaOf(ATop) + U * (255 - TyAlphaOf(ATop)) + 127) div 255;
+  end;
+
+begin
+  Result := TyRGBA(Mixed(TyRedOf(ATop), TyRedOf(AUnder)), Mixed(TyGreenOf(ATop), TyGreenOf(AUnder)),
+    Mixed(TyBlueOf(ATop), TyBlueOf(AUnder)), 255);
+end;
+
+{ The two ends of AFill, laid on AUnder. }
+procedure EndsOf(const AFill: TTyFill; AUnder: TTyColor; out A, B: TTyColor);
+begin
+  A := AUnder;
+  B := AUnder;
+  case AFill.Kind of
+    tfkSolid:
+      begin
+        A := FillOn(AFill.Color, AUnder);
+        B := A;
+      end;
+    tfkLinearGradient:
+      begin
+        A := FillOn(AFill.GradFrom, AUnder);
+        B := FillOn(AFill.GradTo, AUnder);
+      end;
+  end;
+end;
+
+function InkOn(const AStyle: TTyStyleSet; AFace: Boolean; const AGround: TTyFill): Double;
+var
+  ground, face: array[0..1] of TTyColor;
+  i, k: Integer;
+begin
+  Result := 100;
+  EndsOf(AGround, $FFFFFFFF, ground[0], ground[1]);
+  for i := 0 to 1 do
+  begin
+    face[0] := ground[i];
+    face[1] := ground[i];
+    if AFace and (tpBackground in AStyle.Present) then
+      EndsOf(AStyle.Background, ground[i], face[0], face[1]);
+    for k := 0 to 1 do
+      Result := Min(Result, TyContrast(Laid(AStyle.TextColor, face[k]), face[k]));
+  end;
+end;
+
+function TOnTitleBarInkTest.OnBar(const AStyle: TTyStyleSet; AFace: Boolean): Double;
+begin
+  Result := InkOn(AStyle, AFace, FBarFill);
+end;
+
+{ Whether the control fills itself: the wash of a ghost button does not. }
+function HasAFill(const AStyle: TTyStyleSet): Boolean;
+begin
+  Result := (tpBackground in AStyle.Present)
+    and (((AStyle.Background.Kind = tfkSolid) and (TyAlphaOf(AStyle.Background.Color) > 96))
+      or (AStyle.Background.Kind = tfkLinearGradient));
+end;
+
+{ Whether it does in a colour that anybody can tell from ABar. }
+function InPlainSight(const AStyle: TTyStyleSet; const ABar: TTyFill): Boolean;
+var
+  ground, fill: array[0..1] of TTyColor;
+  i, k: Integer;
+begin
+  Result := False;
+  if not HasAFill(AStyle) then Exit;
+  EndsOf(ABar, $FFFFFFFF, ground[0], ground[1]);
+  for i := 0 to 1 do
+  begin
+    EndsOf(AStyle.Background, ground[i], fill[0], fill[1]);
+    for k := 0 to 1 do
+      if TyContrast(fill[k], ground[i]) > 1.75 then Result := True;
+  end;
+end;
+
+function PutInk(AClass: TControlClass; AParent: TObject; AOwner: TComponent;
+  ACtl: TTyStyleController): TControl;
+begin
+  Result := AClass.Create(AOwner);
+  Result.Parent := AParent as TWinControl;
+  if Result is TTyCustomControl then TTyCustomControl(Result).Controller := ACtl
+  else TTyGraphicControl(Result).Controller := ACtl;
+end;
+
+function LookOf(AControl: TControl; const AStates: TTyStateSet): TTyStyleSet;
+begin
+  if AControl is TTyCustomControl then Result := TInkCtl(AControl).StyleInState(AStates)
+  else Result := TInkLabel(AControl).StyleInState(AStates);
+end;
+
+procedure TOnTitleBarInkTest.TheInkReadsOnTheFaceOrOnTheBar;
+const
+  { Below that on a title bar and exactly as they are anywhere else: the theme's own ink on its
+    own face. A pressed button that the pointer is on is as a hovered one.
+    breeze/light .primary and aero/light .primary:hover and .danger:hover could be read better
+    before #790: the bar's dark ink stood on the accent there. That is meant. It was the fault:
+    a primary button is to look the same wherever it is, and its white is the theme's choice. }
+  cSameElsewhere =
+    'aero/light: .primary:hover .danger:hover' + LineEnding
+    + 'aero/dark: .primary .primary:hover .primary:focus .danger:hover' + LineEnding
+    + 'antdesign/dark: :active :selected' + LineEnding
+    + 'breeze/light: .primary .primary:hover .primary:focus TTyCheckBox:active TTyRadioButton:active'
+      + LineEnding
+    + 'breeze/dark: .primary .primary:hover .primary:focus' + LineEnding
+    + 'win10/dark: :hover .ghost:hover .ghost:active .ghost:selected TTyCheckBox:active'
+      + ' TTyRadioButton:active' + LineEnding
+    + 'xp/light: .primary:hover .danger .danger:hover .danger:focus' + LineEnding
+    + 'xp/dark: .primary:hover .danger .danger:hover .danger:focus' + LineEnding;
+  { Bars whose own caption does not read at the light end of their gradient: what takes the bar's
+    ink cannot either. (The captions of check boxes do not take it under classic.) }
+  cPaleEnd: array[0..1] of string = ('classic', 'xp');
+var
+  name, mode, bad, known, same, line, v: string;
+  on_, off: array[0..7] of TControl;
+  classes: array[0..7] of TControlClass;
+  variants: TStringList;
+  k, st: Integer;
+  a, b: TTyStyleSet;
+  least, c: Double;
+  face: Boolean;
+begin
+  bad := '';
+  known := '';
+  for k := 0 to 3 do classes[k] := cInkButtons[k];
+  classes[4] := TTyLabel;
+  classes[5] := TTyToggleSwitch;    // the texts beside it
+  classes[6] := TTyCheckBox;        // these two: the mark in the box
+  classes[7] := TTyRadioButton;
+  for k := 0 to 7 do
+  begin
+    on_[k] := PutInk(classes[k], FBar, FHost, FCtl);
+    off[k] := PutInk(classes[k], FHome, FHost, FCtl);
+  end;
+  variants := TStringList.Create;
+  try
+    for name in InkThemes do
+      for mode in cInkModes do
+      begin
+        UseTheme(name, mode);
+        least := cReads;
+        if (name = cPaleEnd[0]) or (name = cPaleEnd[1]) then
+        begin
+          least := OnBar(TInkCtl(FBar).StyleInState([]), False);
+          AssertTrue(name + ': its bar has a pale end', least < cReads);
+        end;
+        same := '';
+        for k := 0 to 7 do
+        begin
+          variants.Clear;
+          if k < 4 then
+          begin
+            FCtl.Model.GetVariantsForType('TyButton', variants);
+            AssertTrue(name + ': has ghost buttons', variants.IndexOf('ghost') >= 0);
+          end;
+          variants.Insert(0, '');
+          for v in variants do
+          begin
+            if Pos('on-titlebar', v) = 1 then Continue;
+            if k < 4 then
+            begin
+              TInkCtl(on_[k]).StyleClass := v;
+              TInkCtl(off[k]).StyleClass := v;
+            end;
+            for st := 0 to High(cInkStates) do
+            begin
+              { a switch that is on and a ticked box are :active; an empty box has no mark }
+              if (k >= 4) and (tysSelected in cInkStates[st]) then Continue;
+              if (k >= 6) and not (tysActive in cInkStates[st]) then Continue;
+              a := LookOf(on_[k], cInkStates[st]);
+              b := LookOf(off[k], cInkStates[st]);
+              face := HasAFill(a) and (k <> 5);
+              c := OnBar(a, k <> 5);
+              if (c >= cReads) or (not face and (c >= least - 0.01)) then Continue;
+              if v = '' then line := cInkStateNames[st] else line := '.' + v + cInkStateNames[st];
+              if not (face and TySameStyleSet(a, b)) then
+                bad := bad + Format('%s/%s %s%s: %.2f, %s', [name, mode, classes[k].ClassName, line, c,
+                  IntToHex(a.TextColor, 8)]) + LineEnding
+              else if cInkStates[st] = [tysSelected, tysHover] then
+                Continue
+              else if k = 0 then
+                same := same + ' ' + line
+              else if k > 3 then
+                same := same + ' ' + classes[k].ClassName + line;
+            end;
+          end;
+        end;
+        if same <> '' then known := known + name + '/' + mode + ':' + same + LineEnding;
+      end;
+  finally
+    variants.Free;
+  end;
+  AssertEquals('cannot be read on the title bar', '', bad);
+  AssertEquals('hard to read there as anywhere else', cSameElsewhere, known);
+end;
+
+procedure TOnTitleBarInkTest.AFaceOfItsOwnLooksAsItDoesElsewhere;
+var
+  name, mode, v, bad: string;
+  on_, off: TControl;
+  cls: TControlClass;
+  st, seen: Integer;
+  a, b: TTyStyleSet;
+begin
+  bad := '';
+  for cls in cInkButtons do
+  begin
+    on_ := PutInk(cls, FBar, FHost, FCtl);
+    off := PutInk(cls, FHome, FHost, FCtl);
+    for name in InkThemes do
+      for mode in cInkModes do
+      begin
+        UseTheme(name, mode);
+        seen := 0;
+        for v in TStringArray.Create('', 'primary', 'danger', 'ghost') do
+        begin
+          TInkCtl(on_).StyleClass := v;
+          TInkCtl(off).StyleClass := v;
+          for st := 0 to High(cInkStates) do
+          begin
+            a := LookOf(on_, cInkStates[st]);
+            b := LookOf(off, cInkStates[st]);
+            { these two always: the accent and the danger colour have an ink made for them }
+            if (v <> 'primary') and (v <> 'danger') and not InPlainSight(b, FBarFill) then Continue;
+            Inc(seen);
+            if not TySameStyleSet(a, b) then
+              bad := bad + Format('%s/%s %s .%s%s: %s, elsewhere %s', [name, mode, cls.ClassName, v,
+                cInkStateNames[st], IntToHex(a.TextColor, 8), IntToHex(b.TextColor, 8)]) + LineEnding;
+          end;
+        end;
+        AssertTrue(name + '/' + mode + ': setup, buttons with a face', seen >= 12);
+        if (name = 'office') or (name = 'xp') or (name = 'classic') or (name = 'showcase') then
+        begin
+          AssertTrue(name + '/' + mode + ': setup, the plain ones too', seen >= 18);
+          TInkCtl(on_).StyleClass := '';
+          TInkCtl(off).StyleClass := '';
+          AssertTrue(name + '/' + mode + ': a disabled one', TySameStyleSet(
+            LookOf(on_, [tysDisabled]), LookOf(off, [tysDisabled])));
+        end;
+      end;
+  end;
+  { the mark of a ticked box is in the box; office's box is a tint of its bar's colour }
+  for cls in cInkBoxes do
+  begin
+    on_ := PutInk(cls, FBar, FHost, FCtl);
+    off := PutInk(cls, FHome, FHost, FCtl);
+    for name in InkThemes do
+      for mode in cInkModes do
+      begin
+        if name = 'office' then Continue;
+        UseTheme(name, mode);
+        a := LookOf(on_, [tysActive]);
+        b := LookOf(off, [tysActive]);
+        if a.TextColor <> b.TextColor then
+          bad := bad + Format('%s/%s the mark of %s: %s, elsewhere %s', [name, mode, cls.ClassName,
+            IntToHex(a.TextColor, 8), IntToHex(b.TextColor, 8)]) + LineEnding;
+      end;
+  end;
+  AssertEquals('another look on the title bar', '', bad);
+end;
+
+procedure TOnTitleBarInkTest.WhatHasNoFaceTakesTheBarsInk;
+var
+  name, mode, key, bad: string;
+  btn, lbl: TControl;
+  cls: TControlClass;
+  st: TTyStateSet;
+  ink: TTyColor;
+begin
+  bad := '';
+  lbl := PutInk(TTyLabel, FBar, FHost, FCtl);
+  for cls in cInkButtons do
+  begin
+    btn := PutInk(cls, FBar, FHost, FCtl);
+    TInkCtl(btn).StyleClass := 'ghost';
+    for name in InkThemes do
+      for mode in cInkModes do
+      begin
+        UseTheme(name, mode);
+        ink := LookOf(lbl, []).TextColor;
+        AssertEquals(name + '/' + mode + ': the bar''s ink is the token''s', IntToHex(
+          FCtl.Model.ResolveColorToken('--on-titlebar', 0), 8), IntToHex(ink, 8));
+        for st in cInkStates do
+        begin
+          if st * [tysHover, tysActive, tysSelected] <> [] then Continue;
+          if LookOf(btn, st).TextColor <> ink then
+            bad := bad + name + '/' + mode + ' ' + cls.ClassName + ': '
+              + IntToHex(LookOf(btn, st).TextColor, 8) + ', the bar''s is ' + IntToHex(ink, 8)
+              + LineEnding;
+        end;
+      end;
+  end;
+  { and the caption of a check box, which a hover must not turn into the accent either. Not under
+    classic: its bar fades to a light blue, and black reads better on most of it. }
+  for name in InkThemes do
+    for mode in cInkModes do
+    begin
+      UseTheme(name, mode);
+      for key in TStringArray.Create('TyCheckBox', 'TyRadioButton') do
+      begin
+        if name = 'classic' then ink := FCtl.Model.ResolveStyle(key, '', []).TextColor
+        else ink := LookOf(lbl, []).TextColor;
+        for st in cInkStates do
+          if (st * [tysActive, tysSelected] = []) and (FCtl.Model.ResolveStyle(key,
+            'on-titlebar-bare on-titlebar', st).TextColor <> ink) then
+            bad := bad + name + '/' + mode + ' the caption of ' + key + LineEnding;
+      end;
+    end;
+  AssertEquals('in another ink than the bar''s', '', bad);
+end;
+
+procedure TOnTitleBarInkTest.DisabledInkIsNoFainterThanElsewhere;
+{ The ink itself: what an opacity does to it is the same on both. }
+var
+  name, mode, bad: string;
+  ghost, off: TControl;
+  form: TTyFill;
+  here, there: Double;
+begin
+  bad := '';
+  ghost := PutInk(TTyButton, FBar, FHost, FCtl);
+  off := PutInk(TTyButton, FHome, FHost, FCtl);
+  TInkCtl(ghost).StyleClass := 'ghost';
+  TInkCtl(off).StyleClass := 'ghost';
+  for name in InkThemes do
+    for mode in cInkModes do
+    begin
+      UseTheme(name, mode);
+      form := FCtl.Model.ResolveStyle('TyForm', '', []).Background;
+      here := OnBar(LookOf(ghost, [tysDisabled]), True);
+      there := InkOn(LookOf(off, [tysDisabled]), True, form);
+      if here < Min(2.5, 0.8 * there) then
+        bad := bad + Format('%s/%s: %.2f, elsewhere %.2f', [name, mode, here, there]) + LineEnding;
+    end;
+  AssertEquals('a disabled ghost button', '', bad);
+end;
+
+procedure TOnTitleBarInkTest.CaptionsOfCheckBoxesAsPainted;
+{ The caption is not the control's own style: that is the box. So these are painted: with a
+  caption and without one, at the left end of the bar and at the right one. }
+const
+  cW = 110;
+  cH = 40;
+var
+  name, mode, bad: string;
+  ctls: array[0..1] of TTyCustomControl;
+  i, side, look: Integer;
+  least, c: Double;
+
+  function Picture(const ACaption: string): TBGRABitmap;
+  var
+    bmp: TBitmap;
+  begin
+    ctls[i].Caption := ACaption;
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf32bit;
+      bmp.SetSize(cW, cH);
+      if i = 0 then TInkCheck(ctls[0]).RenderTo(bmp.Canvas, Rect(0, 0, cW, cH), 96)
+      else TInkRadio(ctls[1]).RenderTo(bmp.Canvas, Rect(0, 0, cW, cH), 96);
+      Result := TBGRABitmap.Create(bmp);
+    finally
+      bmp.Free;
+    end;
+  end;
+
+  { The best contrast of the caption's pixels with the same pixels without it: the middle of a
+    stroke has the ink itself, its edges less. }
+  function CaptionReads: Double;
+  var
+    with_, without: TBGRABitmap;
+    x, y: Integer;
+    p, q: TBGRAPixel;
+  begin
+    Result := 0;
+    with_ := Picture('MMM');
+    without := Picture('');
+    try
+      for y := 0 to cH - 1 do
+        for x := 0 to cW - 1 do
+        begin
+          p := with_.GetPixel(x, y);
+          q := without.GetPixel(x, y);
+          if p = q then Continue;
+          Result := Max(Result, TyContrast(TyRGBA(p.red, p.green, p.blue, 255),
+            TyRGBA(q.red, q.green, q.blue, 255)));
+        end;
+    finally
+      with_.Free;
+      without.Free;
+    end;
+  end;
+
+begin
+  bad := '';
+  ctls[0] := TInkCheck.Create(FHost);
+  ctls[1] := TInkRadio.Create(FHost);
+  for i := 0 to 1 do
+  begin
+    ctls[i].Parent := FBar as TWinControl;
+    ctls[i].Controller := FCtl;
+    ctls[i].AutoSize := False;
+    ctls[i].Font.PixelsPerInch := 96;
+    ctls[i].StyleOverride := 'font-size: 18; font-weight: 700;';   // strokes with a middle
+  end;
+  for name in InkThemes do
+    for mode in cInkModes do
+    begin
+      UseTheme(name, mode);
+      for i := 0 to 1 do
+        for side := 0 to 1 do
+        begin
+          { classic's own black is for the light part of the bar, more than two thirds of it }
+          if (name = 'classic') and (side = 0) then Continue;
+          ctls[i].SetBounds(side * (TControl(FBar).Width - cW), 0, cW, cH);
+          for look := 0 to 3 do      // at rest, hovered, ticked, disabled
+          begin
+            ctls[i].Enabled := look < 3;
+            TInkCtl(ctls[i]).FHover := look = 1;
+            if i = 0 then TTyCheckBox(ctls[0]).Checked := look = 2
+            else TTyRadioButton(ctls[1]).Checked := look = 2;
+            least := cReads;
+            if look = 3 then least := 1.3;
+            { neither does the bar's own caption at the light end of xp's }
+            if name = 'xp' then least := Min(least, OnBar(TInkCtl(FBar).StyleInState([]), False));
+            c := CaptionReads;
+            if c < least - 0.1 then
+              bad := bad + Format('%s/%s %s, look %d, side %d: %.2f', [name, mode,
+                ctls[i].ClassName, look, side, c]) + LineEnding;
+          end;
+        end;
+    end;
+  AssertEquals('captions that cannot be read on the title bar', '', bad);
+end;
+
+procedure TOnTitleBarInkTest.InAContainerTheInkReadsOnTheContainer;
+const
+  cBoxes: array[0..3] of TControlClass = (TTyPanel, TTyCard, TTyToolBar, TTyToolBarEx);
+  { ghost, plain, label, switch, and the captions of the two boxes }
+  cThings: array[0..5] of TControlClass = (TTyButton, TTyButton, TTyLabel, TTyToggleSwitch,
+    TTyCheckBox, TTyRadioButton);
+var
+  name, mode, bad, what: string;
+  box, home: array[0..3] of TControl;
+  on_, off: array[0..3, 0..5] of TControl;
+  k, t, st, apart: Integer;
+  states: TTyStateSet;
+  a, b, face: TTyStyleSet;
+  ground: TTyFill;
+  e: array[0..1] of TTyColor;
+  c, least: Double;
+  leaves: Boolean;
+
+  function Look(ACtl: TControl): TTyStyleSet;
+  begin
+    if t < 3 then Exit(LookOf(ACtl, states));
+    { a text beside the control's own face: its style is that of the face }
+    case t of
+      3: what := 'TyToggleSwitch';
+      4: what := 'TyCheckBox';
+    else
+      what := 'TyRadioButton';
+    end;
+    if TyOnTitleBar(ACtl) then
+      Result := FCtl.Model.ResolveStyle(what, 'on-titlebar-bare on-titlebar', states)
+    else
+      Result := FCtl.Model.ResolveStyle(what, '', states);
+  end;
+
+begin
+  bad := '';
+  for k := 0 to 3 do
+  begin
+    box[k] := PutInk(cBoxes[k], FBar, FHost, FCtl);
+    home[k] := PutInk(cBoxes[k], FHome, FHost, FCtl);
+    for t := 0 to 5 do
+    begin
+      on_[k, t] := PutInk(cThings[t], box[k], FHost, FCtl);
+      off[k, t] := PutInk(cThings[t], home[k], FHost, FCtl);
+      if t = 0 then TInkCtl(on_[k, t]).StyleClass := 'ghost'
+      else if t = 1 then TInkCtl(on_[k, t]).StyleClass := '';
+      if t < 2 then TInkCtl(off[k, t]).StyleClass := TInkCtl(on_[k, t]).StyleClass;
+    end;
+  end;
+  for name in InkThemes do
+    for mode in cInkModes do
+    begin
+      UseTheme(name, mode);
+      apart := 0;
+      for k := 0 to 3 do
+      begin
+        face := TInkCtl(box[k]).StyleInState([]);
+        ground := FBarFill;
+        if tpBackground in face.Present then
+        begin
+          { the container on the bar: solid ends, whatever it lets through }
+          EndsOf(FBarFill, $FFFFFFFF, e[0], e[1]);
+          EndsOf(face.Background, e[0], ground.GradFrom, e[0]);
+          EndsOf(face.Background, e[1], e[1], ground.GradTo);
+          ground.Kind := tfkLinearGradient;
+        end;
+        leaves := not TyOnTitleBar(on_[k, 0]);
+        if leaves then Inc(apart);
+        if InPlainSight(face, FBarFill) then
+          AssertTrue(Format('%s/%s: a control in a %s is not on the bar', [name, mode,
+            cBoxes[k].ClassName]), leaves);
+        for t := 0 to 5 do
+          for st := 0 to 3 do      // at rest, hovered, pressed, focused
+          begin
+            states := cInkStates[st];
+            if (t > 3) and (tysActive in states) then Continue;
+            a := Look(on_[k, t]);
+            b := Look(off[k, t]);
+            { as in the same container anywhere else, or on a face of its own as anywhere else }
+            if TySameStyleSet(a, b) and (leaves or (HasAFill(a) and (t < 2))) then Continue;
+            c := InkOn(a, t < 2, ground);
+            least := cReads;
+            { xp and classic: on what shows their bar, no better than its own caption }
+            if not leaves then least := Min(least, OnBar(TInkCtl(FBar).StyleInState([]), False) - 0.01);
+            if leaves or (c < least) then
+              bad := bad + Format('%s/%s %s in a %s%s: %.2f, %s', [name, mode, cThings[t].ClassName,
+                cBoxes[k].ClassName, cInkStateNames[st], c, IntToHex(a.TextColor, 8)]) + LineEnding;
+          end;
+      end;
+      if (name = 'office') or (name = 'showcase') or (name = 'xp') or (name = 'classic') then
+        AssertTrue(name + '/' + mode + ': setup, containers with a face', apart >= 3);
+    end;
+  AssertEquals('in a container on the title bar', '', bad);
+end;
+
+procedure TOnTitleBarInkTest.TheColourXpsBarHandsDownIsTheBar;
+const
+  cBoxes: array[0..3] of TWinControlClass = (ExtCtrls.TPanel, TFrame, StdCtrls.TGroupBox,
+    Forms.TScrollBox);
+var
+  boxClass: TWinControlClass;
+  box: TWinControl;
+  ghost, lbl: TControl;
+  bar: TTyTitleBar;
+begin
+  bar := TTyTitleBar(FBar);
+  UseTheme('xp', 'light');
+  AssertTrue('setup: a gradient', FBarFill.Kind = tfkLinearGradient);
+  AssertTrue('setup: one end stands out from the other',
+    TyContrast(FBarFill.GradFrom, FBarFill.GradTo) > 1.5);
+  bar.Color := TyColorToLCL(FBarFill.GradTo);      // as the form does
+  for boxClass in cBoxes do
+  begin
+    box := boxClass.Create(FHost);
+    box.Parent := bar;
+    ghost := PutInk(TTyButton, box, FHost, FCtl);
+    TInkCtl(ghost).StyleClass := 'ghost';
+    lbl := PutInk(TTyLabel, box, FHost, FCtl);
+    AssertTrue(boxClass.ClassName + ': the bar', TyOnTitleBar(ghost));
+    AssertEquals(boxClass.ClassName + ': a ghost button', 'FFFFFFFF', IntToHex(LookOf(ghost, []).TextColor, 8));
+    AssertEquals(boxClass.ClassName + ': a label', 'FFFFFFFF', IntToHex(LookOf(lbl, []).TextColor, 8));
+    TInkLcl(box).Color := clWhite;
+    AssertFalse(boxClass.ClassName + ': white', TyOnTitleBar(ghost));
+  end;
+end;
+
+{ The contrast of the text ACtl draws with what is under it: painted with ACaption and with a
+  blank (without a caption a switch takes the whole width). The middle of a stroke has the ink
+  itself, its edges less. }
+function PaintedContrast(ACtl: TWinControl; const ACaption: string): Double;
+
+  function Picture(const AText: string): TBGRABitmap;
+  var
+    bmp: TBitmap;
+    dc: HDC;
+  begin
+    TInkLcl(ACtl).Caption := AText;
+    bmp := TBitmap.Create;
+    try
+      bmp.PixelFormat := pf32bit;
+      bmp.SetSize(ACtl.Width, ACtl.Height);
+      bmp.Canvas.Brush.Color := clGray;
+      bmp.Canvas.FillRect(0, 0, bmp.Width, bmp.Height);
+      dc := bmp.Canvas.Handle;
+      TPaintsOn(ACtl).PaintWindow(dc);
+      Result := TBGRABitmap.Create(bmp);
+    finally
+      bmp.Free;
+    end;
+  end;
+
+var
+  a, b: TBGRABitmap;
+  p, q: TBGRAPixel;
+  x, y: Integer;
+begin
+  Result := 0;
+  a := Picture(ACaption);
+  b := Picture(' ');
+  try
+    for y := 0 to a.Height - 1 do
+      for x := 0 to a.Width - 1 do
+      begin
+        p := a.GetPixel(x, y);
+        q := b.GetPixel(x, y);
+        { by colour: painted this way the pixels have no alpha, and two such are equal to BGRA }
+        Result := Max(Result, TyContrast(TyRGB(p.red, p.green, p.blue), TyRGB(q.red, q.green, q.blue)));
+      end;
+  finally
+    a.Free;
+    b.Free;
+  end;
+  if Result = 1 then raise Exception.Create(ACtl.ClassName + ' painted no text');
+end;
+
+procedure TOnTitleBarInkTest.OnADarkContainerOfTheApplicationTheInkReads;
+const
+  { on each of them the own ink of some of the four themes cannot be read }
+  cGrounds: array[0..2] of string = ('#14284D', '#1B3864', '#2A5FBF');
+  { ghost, check box, radio button and switch are painted, the label is asked }
+  cThings: array[0..4] of TWinControlClass = (TTyButton, TTyCheckBox, TTyRadioButton,
+    TTyToggleSwitch, nil);
+var
+  name, ground, key, bad, what: string;
+  tyBox: TTyPanel;
+  lclBox: ExtCtrls.TPanel;
+  box: TWinControl;
+  ctls: array[0..4] of TControl;
+  own, bars, got: Double;
+  face: TTyColor;
+  t, lcl, switched: Integer;
+  a: TTyStyleSet;
+begin
+  bad := '';
+  tyBox := TTyPanel(PutInk(TTyPanel, FBar, FHost, FCtl));
+  lclBox := ExtCtrls.TPanel.Create(FHost);
+  lclBox.Parent := FBar as TWinControl;
+  for t := 0 to 3 do
+  begin
+    ctls[t] := PutInk(cThings[t], tyBox, FHost, FCtl);
+    ctls[t].AutoSize := False;
+    ctls[t].Font.PixelsPerInch := 96;
+    ctls[t].SetBounds(0, 0, 150, 40);
+    TInkCtl(ctls[t]).StyleOverride := 'font-size: 18; font-weight: 700;';
+  end;
+  TInkCtl(ctls[0]).StyleClass := 'ghost';
+  ctls[4] := PutInk(TTyLabel, tyBox, FHost, FCtl);
+  for name in TStringArray.Create('office', 'xp', 'classic', 'showcase') do
+  begin
+    UseTheme(name, 'light');
+    for t := 0 to 4 do
+    begin
+      switched := 0;
+      for ground in cGrounds do
+        for lcl := 0 to 1 do
+        begin
+          face := TyParseColor(ground);
+          tyBox.StyleOverride := 'background: ' + ground;
+          lclBox.Color := TyColorToLCL(face);
+          if lcl = 0 then box := tyBox else box := lclBox;
+          ctls[t].Parent := box;
+          what := Format('%s %s on %s in a %s', [name, ctls[t].ClassName, ground, box.ClassName]);
+          if TyOnTitleBar(ctls[t]) then Continue;     // much like this theme's bar
+          case t of
+            0: key := 'TyButton';
+            1: key := 'TyCheckBox';
+            2: key := 'TyRadioButton';
+            3: key := 'TyToggleSwitch';
+            4: key := 'TyLabel';
+          end;
+          if t = 0 then own := TyContrast(FCtl.Model.ResolveStyle(key, 'ghost', []).TextColor, face)
+          else own := TyContrast(FCtl.Model.ResolveStyle(key, '', []).TextColor, face);
+          a := FCtl.Model.ResolveStyle(key, 'on-titlebar-bare on-titlebar', []);
+          bars := TyContrast(a.TextColor, face);
+          if (own < 2) and (bars >= 3) then
+          begin
+            Inc(switched);
+            own := bars;
+          end;
+          if t = 4 then got := TyContrast(LookOf(ctls[t], []).TextColor, face)
+          else got := PaintedContrast(TWinControl(ctls[t]), 'MM');
+          { the text for on and off beside a switch }
+          if (t = 3) and (Abs(TyContrast(TInkSwitch(ctls[t]).StateStyle.TextColor, face) - own) > 0.15) then
+            bad := bad + what + ': the state text' + LineEnding;
+          if Abs(got - own) > 0.15 then
+            bad := bad + Format('%s: %.2f, not %.2f', [what, got, own]) + LineEnding;
+        end;
+      { classic's check boxes have no ink for the bar }
+      if (name = 'classic') and (t in [1, 2]) then
+        AssertEquals(name + ', ' + ctls[t].ClassName + ': setup, never the bar''s ink', 0, switched)
+      else
+        AssertTrue(name + ', ' + ctls[t].ClassName + ': setup, the bar''s ink on some', switched >= 2);
+    end;
+  end;
+  AssertEquals('on a dark container', '', bad);
+end;
+
+procedure TOnTitleBarInkTest.InACardOfItsUsualHeightAsPainted;
+const
+  cThings: array[0..3] of TWinControlClass = (TTyButton, TTyCheckBox, TTyRadioButton,
+    TTyToggleSwitch);
+var
+  name, mode, bad: string;
+  cards: array[0..1] of TTyCard;
+  ctls: array[0..1, 0..3] of TControl;
+  c, t: Integer;
+  here, there: Double;
+begin
+  bad := '';
+  TControl(FBar).SetBounds(0, 0, 400, 160);
+  for c := 0 to 1 do
+  begin
+    if c = 0 then cards[c] := TTyCard(PutInk(TTyCard, FBar, FHost, FCtl))
+    else cards[c] := TTyCard(PutInk(TTyCard, FHome, FHost, FCtl));
+    cards[c].SetBounds(8, 8, 300, 144);
+    cards[c].Title := 'Card';
+    for t := 0 to 3 do
+    begin
+      ctls[c, t] := PutInk(cThings[t], cards[c], FHost, FCtl);
+      ctls[c, t].AutoSize := False;
+      ctls[c, t].Font.PixelsPerInch := 96;
+      ctls[c, t].SetBounds(20, 80, 150, 40);
+      TInkCtl(ctls[c, t]).StyleOverride := 'font-size: 18; font-weight: 700;';
+    end;
+    TInkCtl(ctls[c, 0]).StyleClass := 'ghost';
+  end;
+  for name in InkThemes do
+    for mode in cInkModes do
+    begin
+      UseTheme(name, mode);
+      for t := 0 to 3 do
+      begin
+        here := PaintedContrast(TWinControl(ctls[0, t]), 'MM');
+        there := PaintedContrast(TWinControl(ctls[1, t]), 'MM');
+        if here < Min(cReads, there) - 0.1 then
+          bad := bad + Format('%s/%s %s: %.2f, in a card elsewhere %.2f', [name, mode,
+            cThings[t].ClassName, here, there]) + LineEnding;
+      end;
+    end;
+  AssertEquals('in a card on the title bar', '', bad);
+end;
+
 initialization
   RegisterTest(TOfficeAccentInkTest);
+  RegisterTest(TOnTitleBarInkTest);
   RegisterTest(TThemeDisabledLookTest);
   RegisterTest(TThemeRegistryCssTest);
   RegisterTest(TBuiltinSyncTest);

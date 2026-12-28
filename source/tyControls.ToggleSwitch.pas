@@ -72,6 +72,9 @@ type
     procedure SetAlignment(AValue: TLeftRight);
     procedure BeginScaling(const AXFactor, AYFactor: Double);
     procedure EndScaling;
+    { The look of the texts beside the switch, on what the control sits on (#790). }
+    function CaptionLook(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
+    function CaptionStyle: TTyStyleSet;
   protected
     { #424: the style the state text is drawn with: TyToggleSwitchState in the switch's class and
       states (on = tysActive), with the switch's font and StyleOverride laid over it (PartStyle);
@@ -407,11 +410,23 @@ begin
     Result := FStateCaptions.CaptionOff;
 end;
 
+function TTyCustomToggleSwitch.CaptionLook(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := PartStyle(GetStyleTypeKey, AClass, AStates);
+  Exclude(Result.Present, tpBackground);   // the track's
+end;
+
+function TTyCustomToggleSwitch.CaptionStyle: TTyStyleSet;
+begin
+  Result := TyLookOnTitleBar(Self, StyleClass, '', CurrentStates, @CaptionLook);
+end;
+
 function TTyCustomToggleSwitch.StateStyle: TTyStyleSet;
 var
   S: TTyStyleSet;
 begin
-  S := CurrentStyle;
+  S := CaptionStyle;
   Result := PartStyle(TyToggleSwitchStateKey, StyleClass, CurrentStates);
   if not (tpTextColor in Result.Present) then
   begin
@@ -986,7 +1001,7 @@ begin
       begin
         TyParseMnemonic(Caption, dispCap, mp);
         P.DrawText(CaptionRect, dispCap, S.FontName, ResolveFontSize(S),
-          S.FontWeight, S.TextColor, taLeftJustify, tlCenter, True, TyAccelGatePos(mp));
+          S.FontWeight, CaptionStyle.TextColor, taLeftJustify, tlCenter, True, TyAccelGatePos(mp));
       end;
     end;
 

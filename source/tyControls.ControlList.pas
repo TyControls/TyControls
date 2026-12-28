@@ -712,6 +712,7 @@ type
     procedure SetStyle(AValue: TTyControlListButtonStyle);
     procedure SetLayout(AValue: TButtonLayout);
     procedure SetSpacing(AValue: Integer);
+    function ToolLook(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
   protected
     function GetStyleTypeKey: string; override;   // 'TyControlListButton', child of 'TyButton'
     function CurrentStates: TTyStateSet; override;
@@ -4062,12 +4063,23 @@ begin
   if FImageRef <> nil then FImageRef.Notification(AComponent, Operation);
 end;
 
+{ clbsToolButton's look in the classes AClass: StyleInState's, which knows StyleClass alone. }
+function TTyCustomControlListButton.ToolLook(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
+var
+  model: TTyStyleModel;
+begin
+  model := ActiveController.Model;
+  Result := model.ResolveStyle(GetStyleTypeKey, AClass, AStates);
+  TyApplyControlFont(Result, Self, AStates);
+  if StyleOverride <> '' then TyMergeStyleSet(Result, model.ResolveOverride(StyleOverride));
+end;
+
 procedure TTyCustomControlListButton.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
   S: TTyStyleSet;
   R, content, imgR, textR: TRect;
-  model: TTyStyleModel;
   ink: TTyColor;
   states: TTyStateSet;
   idx, sz, gap, tw, total: Integer;
@@ -4085,11 +4097,7 @@ begin
       clbsToolButton:
         begin
           { The button's ghost look: flat at rest, filled under the pointer. }
-          model := ActiveController.Model;
-          S := model.ResolveStyle(GetStyleTypeKey,
-            TyStyleClassFor(Self, Trim(StyleClass + ' ghost')), states);
-          TyApplyControlFont(S, Self, states);
-          if StyleOverride <> '' then TyMergeStyleSet(S, model.ResolveOverride(StyleOverride));
+          S := TyLookOnTitleBar(Self, Trim(StyleClass + ' ghost'), '', states, @ToolLook);
           DrawFrame(P, R, S);
         end;
       clbsLink:

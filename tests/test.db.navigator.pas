@@ -96,6 +96,8 @@ type
     procedure TestShowButtonHintsOffLeavesTheControlsHint;
     procedure TestHintsAssignedFromAListAreCopied;
     procedure TestEveryVisibleButtonCarriesAMark;
+    { #790 }
+    procedure TestOnATitleBarAMarkWithoutAFaceTakesTheBarsInk;
     procedure TestThemeGlyphReplacesTheBuiltInMark;
     procedure TestImagesReplaceTheMarks;
     procedure TestTheStripDrawsNoFrame;
@@ -110,7 +112,7 @@ type
 implementation
 
 uses
-  ImgList, tyControls.Panel, test.db.edits;
+  ImgList, tyControls.Panel, tyControls.Form, test.db.edits;
 
 type
   TNavInput = class(TWinControl);
@@ -760,6 +762,34 @@ end;
 
 { A space in a real font: the theme's glyph is drawn, and it draws nothing -- so a mark that
   is still there is the built-in one, drawn regardless. }
+procedure TDBNavigatorTest.TestOnATitleBarAMarkWithoutAFaceTakesTheBarsInk;
+const
+  cBare = 'TyDBNavigatorButton.on-titlebar-bare { color: #FF0000; } ';
+var
+  bar: TTyTitleBar;
+  bmp: TBGRABitmap;
+  flat: Boolean;
+begin
+  FDS.First;
+  FDS.Next;
+  bar := TTyTitleBar.Create(FForm);
+  bar.Parent := FForm;
+  FNav.Parent := bar;
+  for flat in Boolean do
+  begin
+    if flat then
+      bmp := Render(cBare + 'TyDBNavigatorButton { background: transparent; }')
+    else
+      bmp := Render(cBare);
+    try
+      AssertEquals('red marks', flat, InkIn(bmp, FNav.ButtonRect(nbNext), True) > 4);
+      AssertEquals('white ones', not flat, InkIn(bmp, FNav.ButtonRect(nbNext), False) > 4);
+    finally
+      bmp.Free;
+    end;
+  end;
+end;
+
 procedure TDBNavigatorTest.TestThemeGlyphReplacesTheBuiltInMark;
 var
   bmp: TBGRABitmap;

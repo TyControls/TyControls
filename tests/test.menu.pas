@@ -150,6 +150,8 @@ type
   TMenuBarOnTitleBarTest = class(TTestCase)
   published
     procedure TestTopItemsPaintTheTitleBarInk;
+    { #790: the panel is what lies behind them then. }
+    procedure TestInAPanelWithAFaceTheItemsKeepThePlainInk;
     procedure TestAPlainBarAndTheDropDownRowsKeepThePlainInk;
     procedure TestTheBarsStyleClassReachesItsItems;
     procedure TestEveryBuiltinThemeReadsOnItsTitleBar;
@@ -1773,6 +1775,54 @@ begin
     PaintCell577(bar, $C0D0F0 {#F0D0C0}, $504030 {#304050}, got, wrong);
     AssertTrue(Format('open: the on-titlebar:active ink is painted (%d px)', [got]), got > 0);
     AssertEquals('open: no pixel of the plain :active ink', 0, wrong);
+  finally
+    frm.Free;
+    mm.Free;
+    c.Free;
+  end;
+end;
+
+procedure TMenuBarOnTitleBarTest.TestInAPanelWithAFaceTheItemsKeepThePlainInk;
+var
+  c: TTyStyleController;
+  frm: TTyForm;
+  tb: TTyTitleBar;
+  pnl: TTyPanel;
+  bar: TBar577;
+  mm: TMainMenu;
+  got, wrong: Integer;
+begin
+  c := TTyStyleController.Create(nil);
+  mm := NewMenu577;
+  frm := TTyForm.CreateNew(nil);
+  try
+    c.LoadThemeCss(c577Css + ' TyPanel { background: #F0F0F0; }');
+    tb := TTyTitleBar.Create(frm);
+    tb.Controller := c;
+    tb.Parent := frm;
+    tb.Align := alTop;
+    pnl := TTyPanel.Create(frm);
+    pnl.Controller := c;
+    pnl.Parent := tb;
+    pnl.SetBounds(0, 0, 250, 30);
+    bar := TBar577.Create(frm);
+    bar.Controller := c;
+    bar.Parent := pnl;
+    bar.Menu := mm;
+    bar.SetBounds(0, 0, 200, 30);
+    PaintCell577(bar, $302010 {#102030}, $A0F0E0 {#E0F0A0}, got, wrong);
+    AssertTrue(Format('the plain ink is painted (%d px)', [got]), got > 0);
+    AssertEquals('no pixel of the on-titlebar ink', 0, wrong);
+    pnl.StyleOverride := 'background: none';
+    PaintCell577(bar, $A0F0E0 {#E0F0A0}, $302010 {#102030}, got, wrong);
+    AssertTrue(Format('a clear panel: the on-titlebar ink (%d px)', [got]), got > 0);
+    { dark, and no title bar: the ink of the bar all the same, the plain one cannot be read }
+    pnl.StyleOverride := 'background: #0C1420';
+    c.LoadThemeCssAdditive('TyTitleBar { background: #A0B0C0; }');
+    AssertFalse('setup: not on the bar', TyOnTitleBar(bar));
+    PaintCell577(bar, $A0F0E0 {#E0F0A0}, $302010 {#102030}, got, wrong);
+    AssertTrue(Format('a dark panel: the on-titlebar ink (%d px)', [got]), got > 0);
+    AssertEquals('a dark panel: none of the plain one', 0, wrong);
   finally
     frm.Free;
     mm.Free;

@@ -1976,13 +1976,26 @@ TyListItemOnSelection:disabled { background: #E5E7EB; color: #6B7280; }   /* 3.9
 - 按钮族的 `.primary` / `.danger` / `.ghost`;
 - `TyCaptionButton` 的 `.close` / `.min` / `.max`(由窗体镶边自动赋给三个标题栏按钮);
 - `.on-titlebar`:放在标题栏(`TTyTitleBar`)里的控件自动带上它,排在自己的 `StyleClass` 后面。
-  内置主题给按钮族、`TyLabel`、`TyCheckBox`、`TyToggleSwitch` 和菜单条的单元(`TyMenuItem`)写了
+  隔着一个自己有底色的容器(面板、卡片、工具栏)就不算在标题栏里:文字底下是容器，不是标题栏(4.0 起)。
+  没有底色的容器，或者底色和标题栏差不多的，不影响。
+  内置主题给 `TyLabel`、`TyToggleSwitch` 和菜单条的单元(`TyMenuItem`)写了
   `color: var(--on-titlebar)`;标题栏是浓重颜色的皮肤(office、classic、xp、showcase)还给菜单条的单元写了
   悬停、展开和禁用时的样子。菜单条下拉出来的行在自己的弹出窗里，不带这个变体。改菜单条单元在标题栏上的
   悬停底色，例如:
   ```css
   TyMenuItem.on-titlebar:hover { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }
   ```
+- `.on-titlebar-bare`(4.0 起):标题栏上的控件，在当前状态下文字底下就是标题栏时，再多带上这一个，排在
+  `.on-titlebar` 前面。没有背景的(`.ghost` 按钮)、背景只是一层淡淡罩色的(不透明度不到三分之一)、背景和标题栏
+  几乎同色的(对比度不到 1.5:1)，都算;复选框和单选按钮的文字总是算，方框和圆圈另算。背景看的是最后的结果，
+  `StyleOverride` 里写的也算。
+  内置主题给按钮族、`TyCheckBox` 和 `TyRadioButton` 写了
+  `TyButton.on-titlebar-bare { color: var(--on-titlebar); }`(classic 没有给后两个写):自己有底色的按钮用自己的
+  文字颜色，没有的用标题栏的。自己的主题里，按钮的文字颜色也写在这个变体上;写在 `TyButton.on-titlebar` 上的话，
+  有底色的按钮也会用它。
+  只给了背景、没给文字颜色时(比如 `StyleOverride` 里只写 `background`)，按上面选出来的颜色在这个背景上要是看不清
+  (对比度不到 2:1)，而另一个看得清(3:1 以上)，就用另一个。标题栏上的容器也一样:程序把面板改成深色，里面控件自己的
+  颜色在它上面看不清，就用标题栏的(这时两个变体都带上)。
 - `TyTag` 的 `.accent` / `.danger`;
 - `TyAlert` / `TyNotification` 的 `.info` / `.success` / `.warning` / `.error`
   —— 这四个是**硬契约**,控件的 `AlertType` / `NotificationType` 直接映射到这四个名字并据此画图标。

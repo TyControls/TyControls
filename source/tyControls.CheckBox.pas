@@ -20,6 +20,8 @@ type
     procedure SetChecked(const AValue: Boolean);
     procedure SetAlignment(const AValue: TLeftRight);
     procedure SetWordWrap(const AValue: Boolean);
+    { The caption's look: it stands beside the box, on what the control sits on (#790). }
+    function CaptionLook(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
   protected
     { #422: a wrapping box's height follows its width, so a new width re-fits AutoSize (the
       label's DoSetBounds, the same guard). }
@@ -204,6 +206,8 @@ type
     procedure SetGroupIndex(const AValue: Integer);
     procedure SetWordWrap(const AValue: Boolean);
     procedure UncheckSiblings;
+    { The caption's look: it stands beside the box, on what the control sits on (#790). }
+    function CaptionLook(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
   protected
     { #422: see TTyCustomCheckBox.DoSetBounds. }
     procedure DoSetBounds(ALeft, ATop, AWidth, AHeight: Integer); override;
@@ -543,6 +547,13 @@ begin
   Result := 'TyCheckBox';
 end;
 
+function TTyCustomCheckBox.CaptionLook(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := ActiveController.Model.ResolveStyle(GetStyleTypeKey, AClass, AStates);
+  Exclude(Result.Present, tpBackground);   // the box's
+end;
+
 function TTyCustomCheckBox.CurrentStates: TTyStateSet;
 begin
   // A checked checkbox enters tysActive so the theme's :active rule (accent box
@@ -658,8 +669,7 @@ begin
     // checked-derived tysActive so the :active 'color:#FFFFFF' never whitens the
     // caption text — keeping the accent + white-glyph effect box-only.
     S := CurrentStyle;
-    CaptionS := ActiveController.Model.ResolveStyle(
-      GetStyleTypeKey, StyleClass, CurrentStates - [tysActive]);
+    CaptionS := TyLookOnTitleBar(Self, StyleClass, '', CurrentStates - [tysActive], @CaptionLook);
     // DrawFrame propagates opacity (and shadow) for the whole control, but the
     // theme's background/border style the small BOX, not the control rect —
     // so the frame copy clears them to keep the v1 transparent look.
@@ -971,6 +981,13 @@ begin
   Result := 'TyRadioButton';
 end;
 
+function TTyCustomRadioButton.CaptionLook(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := ActiveController.Model.ResolveStyle(GetStyleTypeKey, AClass, AStates);
+  Exclude(Result.Present, tpBackground);   // the box's
+end;
+
 function TTyCustomRadioButton.CurrentStates: TTyStateSet;
 begin
   // See TTyCheckBox.CurrentStates: checked -> tysActive so :active accent fill +
@@ -1092,8 +1109,7 @@ begin
     // fill + white dot. CaptionS is resolved WITHOUT the checked-derived tysActive
     // so the caption text colour stays normal (box-only). See TTyCheckBox.RenderTo.
     S := CurrentStyle;
-    CaptionS := ActiveController.Model.ResolveStyle(
-      GetStyleTypeKey, StyleClass, CurrentStates - [tysActive]);
+    CaptionS := TyLookOnTitleBar(Self, StyleClass, '', CurrentStates - [tysActive], @CaptionLook);
     // See TTyCheckBox.RenderTo: frame copy clears background/border so the
     // theme's box styling doesn't paint a control-wide fill or outline.
     FrameS := S;

@@ -142,7 +142,7 @@ TyComboBox:disabled { background: darken(var(--field), 3%); color: var(--muted);
 /* Check box — white box, grey border, 5px radius; checked fills solid orange. */
 TyCheckBox           { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 5px; }
 TyCheckBox:hover     { border-color: var(--accent); }
-TyCheckBox:active    { background: var(--field); border-color: var(--accent); }
+TyCheckBox:active    { background: var(--field); color: var(--accent); border-color: var(--accent); }
 TyCheckBox:selected  { background: var(--accent); color: on(var(--accent)); border-color: var(--accent); }
 TyCheckBox:focus     { outline: 2px alpha(var(--accent), 0.35); outline-offset: 2px; }
 TyCheckBox:disabled  { background: darken(var(--field), 3%); color: var(--muted); border-color: mix(var(--field), var(--checkbox-border), 40%); }
@@ -150,6 +150,7 @@ TyCheckBox:disabled  { background: darken(var(--field), 3%); color: var(--muted)
 /* Radio — round mirror of the checkbox. */
 TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 100px; }
 TyRadioButton:hover    { border-color: var(--accent); }
+TyRadioButton:active   { background: var(--field); color: var(--accent); }   /* the dot, on a title bar too (#790) */
 TyRadioButton:selected { background: var(--accent); color: on(var(--accent)); border-color: var(--accent); }
 TyRadioButton:focus    { outline: 2px alpha(var(--accent), 0.35); outline-offset: 2px; }
 TyRadioButton:disabled { background: darken(var(--field), 3%); color: var(--muted); border-color: mix(var(--field), var(--checkbox-border), 40%); }
@@ -193,14 +194,28 @@ TyTagClose:hover { background: alpha(var(--ink), 0.10); color: var(--ink); borde
 TyBadge { background: var(--accent); color: on(var(--accent)); border-radius: 100px; font-weight: bold; padding: 0px 4px; }
 
 /* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an
-   ordinary button's surface-tuned ink nearly invisible there; the control appends the
-   'on-titlebar' variant automatically (TyStyleClassFor), so this is the only place a theme
-   has to say what belongs on its own bar. Composed with whatever class the host set, so a
-   ghost button on a title bar stays a ghost button and only its ink moves. */
-TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,
-TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,
-TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
-TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
+   ink tuned for the surface nearly invisible there; the control appends the 'on-titlebar'
+   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what
+   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a
+   title bar stays a ghost button and only its ink moves.
+   #790: what fills its face keeps the ink of that face. While nothing of its own is behind
+   the ink -- a ghost button at rest, the caption of a check box -- the control gets
+   'on-titlebar-bare' too, and that is what takes the ink of the bar. */
+TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,
+TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,
+TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,
+TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,
+TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {
+  color: var(--on-titlebar);
+}
+/* #790: hovered or pressed, a ghost button takes the accent on a wash of itself, too faint to
+   read on the bar. */
+TyButton.on-titlebar-bare:hover, TySpeedButton.on-titlebar-bare:hover,
+TyGlyphContainerButton.on-titlebar-bare:hover, TyButtonGroup.on-titlebar-bare:hover,
+TyButton.on-titlebar-bare:active, TySpeedButton.on-titlebar-bare:active,
+TyGlyphContainerButton.on-titlebar-bare:active, TyButtonGroup.on-titlebar-bare:active,
+TyButton.on-titlebar-bare:selected, TySpeedButton.on-titlebar-bare:selected,
+TyGlyphContainerButton.on-titlebar-bare:selected, TyButtonGroup.on-titlebar-bare:selected {
   color: var(--on-titlebar);
 }
 /* #577: the top items of a menu bar on the title bar dim with its caption in an inactive

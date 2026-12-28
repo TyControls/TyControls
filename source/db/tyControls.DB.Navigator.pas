@@ -138,6 +138,7 @@ type
     function ButtonRectsFor(AWidth, AHeight, APPI: Integer): TTyDBNavButtonRects;
     { The resolved style of one button in its present state. }
     function ButtonStyle(AButton: TDBNavButtonType): TTyStyleSet;
+    function ButtonLook(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
     procedure DrawButton(APainter: TTyPainter; AButton: TDBNavButtonType; const ARect: TRect;
       const AStrip: TTyStyleSet);
     procedure CMGetDataLink(var Message: TLMessage); message CM_GETDATALINK;
@@ -896,6 +897,12 @@ begin
     FOnNavClick(Self, AButton);
 end;
 
+function TTyCustomDBNavigator.ButtonLook(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := ActiveController.Model.ResolveStyle('TyDBNavigatorButton', AClass, AStates);
+end;
+
 function TTyCustomDBNavigator.ButtonStyle(AButton: TDBNavButtonType): TTyStyleSet;
 var
   states: TTyStateSet;
@@ -912,8 +919,7 @@ begin
     end;
     if states = [] then Include(states, tysNormal);
   end;
-  Result := ActiveController.Model.ResolveStyle('TyDBNavigatorButton',
-    TyStyleClassFor(Self, StyleClass), states);
+  Result := TyLookOnTitleBar(Self, StyleClass, '', states, @ButtonLook);
 end;
 
 procedure TTyCustomDBNavigator.DrawButton(APainter: TTyPainter; AButton: TDBNavButtonType;

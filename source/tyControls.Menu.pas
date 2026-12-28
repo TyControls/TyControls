@@ -649,6 +649,7 @@ type
       painting agree. The rows of the drop-downs are a menu of their own and keep the plain
       TyMenuItem. }
     function TopItemStyle(const AStates: TTyStateSet): TTyStyleSet;
+    function TopItemLook(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
     { The width of a cell that says ACaption in AStyle, a top item's style at rest. }
     function CaptionCellWidth(const AStyle: TTyStyleSet; const ACaption: string;
       APPI: Integer): Integer;
@@ -3493,10 +3494,15 @@ begin
   Result := 'TyMenuBar';
 end;
 
+function TTyCustomMenuBar.TopItemLook(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := ActiveController.Model.ResolveStyle('TyMenuItem', AClass, AStates);
+end;
+
 function TTyCustomMenuBar.TopItemStyle(const AStates: TTyStateSet): TTyStyleSet;
 begin
-  Result := ActiveController.Model.ResolveStyle('TyMenuItem', TyStyleClassFor(Self, StyleClass),
-    AStates);
+  Result := TyLookOnTitleBar(Self, StyleClass, '', AStates, @TopItemLook);
 end;
 
 procedure TTyCustomMenuBar.SetMenu(AValue: TMainMenu);

@@ -673,18 +673,22 @@ begin
     '}' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
     'TyMenuItem.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
-    'TyButton.on-titlebar:selected, TySpeedButton.on-titlebar:selected, TyGlyphButton.on-titlebar:selected, TyGlyphContainerButton.on-titlebar:selected, TyDropDownButton.on-titlebar:selected, TyMenuButton.on-titlebar:selected, TyColorButton.on-titlebar:selected, TyButtonGroup.on-titlebar:selected { color: var(--on-titlebar); }' + LineEnding +
+    'TyButton.on-titlebar-bare:selected, TySpeedButton.on-titlebar-bare:selected, TyGlyphButton.on-titlebar-bare:selected, TyGlyphContainerButton.on-titlebar-bare:selected, TyDropDownButton.on-titlebar-bare:selected, TyMenuButton.on-titlebar-bare:selected, TyColorButton.on-titlebar-bare:selected, TyButtonGroup.on-titlebar-bare:selected { color: var(--on-titlebar); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -1315,17 +1319,21 @@ begin
     '}' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
-    'TyButton.on-titlebar:selected, TySpeedButton.on-titlebar:selected, TyGlyphButton.on-titlebar:selected, TyGlyphContainerButton.on-titlebar:selected, TyDropDownButton.on-titlebar:selected, TyMenuButton.on-titlebar:selected, TyColorButton.on-titlebar:selected, TyButtonGroup.on-titlebar:selected { color: var(--on-titlebar); }' + LineEnding +
+    'TyButton.on-titlebar-bare:selected, TySpeedButton.on-titlebar-bare:selected, TyGlyphButton.on-titlebar-bare:selected, TyGlyphContainerButton.on-titlebar-bare:selected, TyDropDownButton.on-titlebar-bare:selected, TyMenuButton.on-titlebar-bare:selected, TyColorButton.on-titlebar-bare:selected, TyButtonGroup.on-titlebar-bare:selected { color: var(--on-titlebar); }' + LineEnding +
     '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
@@ -1570,14 +1578,18 @@ begin
     'TyBadge           { background: var(--accent); color: on(var(--accent)); border-radius: 100; font-weight: normal; padding: 0px 4px; }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
@@ -2194,14 +2206,18 @@ begin
     '}' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -2420,6 +2436,7 @@ begin
     '/* Radio: same well, round; hairline warms to accent, accent dot drawn in color. */' + LineEnding +
     'TyRadioButton          { background: var(--surface); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }' + LineEnding +
     'TyRadioButton:hover    { border-color: lighten(var(--accent), 12); }' + LineEnding +
+    'TyRadioButton:active   { background: var(--surface); color: var(--accent); }   /* the dot, on a title bar too (#790) */' + LineEnding +
     'TyRadioButton:disabled { background: var(--disabled-fill); color: var(--ink-disabled); border-color: var(--border); }' + LineEnding +
     '' + LineEnding +
     '/* Progress: a #F5F5F5 pill trough with a solid #1677FF pill fill (Ant''s rounded bar). */' + LineEnding +
@@ -2526,14 +2543,18 @@ begin
     'TyGridCell:hover    { background: alpha(var(--accent), 0.05); }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -3057,14 +3078,18 @@ begin
     '}' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -3358,14 +3383,29 @@ begin
     'TyBadge { background: var(--accent); color: var(--on-accent); border-radius: var(--radius-round); font-weight: normal; padding: 0px 4px; }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '  color: var(--on-titlebar);' + LineEnding +
+    '}' + LineEnding +
+    '/* #790: hovered or pressed, a ghost button takes the accent on a wash of itself, too faint to' + LineEnding +
+    '   read on the bar; so does the caption of a hovered check box. */' + LineEnding +
+    'TyButton.on-titlebar-bare:hover, TySpeedButton.on-titlebar-bare:hover,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:hover, TyButtonGroup.on-titlebar-bare:hover,' + LineEnding +
+    'TyButton.on-titlebar-bare:active, TySpeedButton.on-titlebar-bare:active,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:active, TyButtonGroup.on-titlebar-bare:active,' + LineEnding +
+    'TyButton.on-titlebar-bare:selected, TySpeedButton.on-titlebar-bare:selected,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:selected, TyButtonGroup.on-titlebar-bare:selected,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare:hover, TyRadioButton.on-titlebar-bare:hover {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
@@ -3667,16 +3707,21 @@ begin
     'TyBadge         { background: var(--accent); color: var(--ink-inverse); border-radius: 0; font-weight: bold; padding: 0px 4px; }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* No rule for TyCheckBox and TyRadioButton: this bar fades to a light blue, on most of which' + LineEnding +
+    '   their black captions read better than its white. */' + LineEnding +
     '/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that' + LineEnding +
     '   ink when hovered or open, as the caption buttons are: the surface fills would hide it. */' + LineEnding +
     'TyMenuItem.on-titlebar:hover    { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }' + LineEnding +
@@ -4101,14 +4146,18 @@ begin
     '}' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
@@ -4380,7 +4429,7 @@ begin
     '/* Check box: white well, #B0B0B0 rim, accent fill when checked, 4px corners. */' + LineEnding +
     'TyCheckBox          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 4; }' + LineEnding +
     'TyCheckBox:hover    { border-color: var(--accent); }' + LineEnding +
-    'TyCheckBox:active   { background: var(--check-active-bg); border-color: var(--accent); }' + LineEnding +
+    'TyCheckBox:active   { background: var(--check-active-bg); color: var(--accent); border-color: var(--accent); }' + LineEnding +
     'TyCheckBox:selected { background: var(--accent); color: on(var(--accent)); border-color: darken(var(--accent), 8%); border-radius: 4; }' + LineEnding +
     'TyCheckBox:focus    { border-color: var(--accent); outline: 3 alpha(var(--accent), 0.35); outline-offset: 1; }' + LineEnding +
     'TyCheckBox:disabled { background: var(--check-disabled-bg); color: var(--check-disabled-ink); border-color: var(--check-disabled-border); }' + LineEnding +
@@ -4388,7 +4437,7 @@ begin
     '/* Radio: same material as the check box, but round. */' + LineEnding +
     'TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: var(--radius-pill); }' + LineEnding +
     'TyRadioButton:hover    { border-color: var(--accent); }' + LineEnding +
-    'TyRadioButton:active   { background: var(--check-active-bg); border-color: var(--accent); }' + LineEnding +
+    'TyRadioButton:active   { background: var(--check-active-bg); color: var(--accent); border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:selected { background: var(--accent); color: on(var(--accent)); border-color: darken(var(--accent), 8%); }' + LineEnding +
     'TyRadioButton:focus    { border-color: var(--accent); outline: 3 alpha(var(--accent), 0.35); outline-offset: 1; }' + LineEnding +
     'TyRadioButton:disabled { background: var(--check-disabled-bg); color: var(--check-disabled-ink); border-color: var(--check-disabled-border); }' + LineEnding +
@@ -4437,14 +4486,26 @@ begin
     'TyBadge { background: var(--danger); color: on(var(--danger)); border-radius: 100; font-weight: bold; padding: 0px 4px; }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '  color: var(--on-titlebar);' + LineEnding +
+    '}' + LineEnding +
+    '/* #790: hovered or pressed, a ghost button takes the accent on a wash of itself, too faint to' + LineEnding +
+    '   read on the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare:hover, TySpeedButton.on-titlebar-bare:hover,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:hover, TyButtonGroup.on-titlebar-bare:hover,' + LineEnding +
+    'TyButton.on-titlebar-bare:active, TySpeedButton.on-titlebar-bare:active,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:active, TyButtonGroup.on-titlebar-bare:active {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
@@ -4716,14 +4777,18 @@ begin
     'TyBadge         { background: var(--danger); color: var(--on-danger); border-radius: 100px; font-weight: 500; padding: 0px 4px; }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
@@ -5110,15 +5175,36 @@ begin
     '}' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
+    '}' + LineEnding +
+    '/* #790: hovered, a ghost button and a check box take the accent here, and the bar IS the accent.' + LineEnding +
+    '   So is the tint of a ticked box, which has the bar for its ground then: mark and edge in the' + LineEnding +
+    '   bar''s ink. Disabled, the grey of the surface would sink into the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare:hover, TySpeedButton.on-titlebar-bare:hover,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:hover, TyButtonGroup.on-titlebar-bare:hover,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare:hover, TyRadioButton.on-titlebar-bare:hover {' + LineEnding +
+    '  color: var(--on-titlebar);' + LineEnding +
+    '}' + LineEnding +
+    'TyCheckBox.on-titlebar-bare:active, TyRadioButton.on-titlebar-bare:active {' + LineEnding +
+    '  color: var(--on-titlebar);' + LineEnding +
+    '  border-color: var(--on-titlebar);' + LineEnding +
+    '}' + LineEnding +
+    'TyButton.on-titlebar-bare:disabled, TySpeedButton.on-titlebar-bare:disabled,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:disabled, TyButtonGroup.on-titlebar-bare:disabled,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare:disabled, TyRadioButton.on-titlebar-bare:disabled {' + LineEnding +
+    '  color: alpha(var(--on-titlebar), 0.55);' + LineEnding +
     '}' + LineEnding +
     '/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that' + LineEnding +
     '   ink when hovered or open, as the caption buttons are: the surface fills would hide it. */' + LineEnding +
@@ -5792,18 +5878,22 @@ begin
     'TyTagClose.danger:hover { color: var(--on-danger); }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar,' + LineEnding +
     'TyMenuItem.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
-    'TyButton.on-titlebar:selected, TySpeedButton.on-titlebar:selected, TyGlyphButton.on-titlebar:selected, TyGlyphContainerButton.on-titlebar:selected, TyDropDownButton.on-titlebar:selected, TyMenuButton.on-titlebar:selected, TyColorButton.on-titlebar:selected, TyButtonGroup.on-titlebar:selected { color: var(--on-titlebar); }' + LineEnding +
+    'TyButton.on-titlebar-bare:selected, TySpeedButton.on-titlebar-bare:selected, TyGlyphButton.on-titlebar-bare:selected, TyGlyphContainerButton.on-titlebar-bare:selected, TyDropDownButton.on-titlebar-bare:selected, TyMenuButton.on-titlebar-bare:selected, TyColorButton.on-titlebar-bare:selected, TyButtonGroup.on-titlebar-bare:selected { color: var(--on-titlebar); }' + LineEnding +
     '/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that' + LineEnding +
     '   ink when hovered or open, as the caption buttons are: the surface fills would hide it. */' + LineEnding +
     'TyMenuItem.on-titlebar:hover    { background: alpha(var(--on-titlebar), 0.18); color: var(--on-titlebar); }' + LineEnding +
@@ -5988,7 +6078,7 @@ begin
     '/* Check box — white box, grey border, 5px radius; checked fills solid orange. */' + LineEnding +
     'TyCheckBox           { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 5px; }' + LineEnding +
     'TyCheckBox:hover     { border-color: var(--accent); }' + LineEnding +
-    'TyCheckBox:active    { background: var(--field); border-color: var(--accent); }' + LineEnding +
+    'TyCheckBox:active    { background: var(--field); color: var(--accent); border-color: var(--accent); }' + LineEnding +
     'TyCheckBox:selected  { background: var(--accent); color: on(var(--accent)); border-color: var(--accent); }' + LineEnding +
     'TyCheckBox:focus     { outline: 2px alpha(var(--accent), 0.35); outline-offset: 2px; }' + LineEnding +
     'TyCheckBox:disabled  { background: darken(var(--field), 3%); color: var(--muted); border-color: mix(var(--field), var(--checkbox-border), 40%); }' + LineEnding +
@@ -5996,6 +6086,7 @@ begin
     '/* Radio — round mirror of the checkbox. */' + LineEnding +
     'TyRadioButton          { background: var(--field); color: var(--accent); border: 1px solid var(--checkbox-border); border-radius: 100px; }' + LineEnding +
     'TyRadioButton:hover    { border-color: var(--accent); }' + LineEnding +
+    'TyRadioButton:active   { background: var(--field); color: var(--accent); }   /* the dot, on a title bar too (#790) */' + LineEnding +
     'TyRadioButton:selected { background: var(--accent); color: on(var(--accent)); border-color: var(--accent); }' + LineEnding +
     'TyRadioButton:focus    { outline: 2px alpha(var(--accent), 0.35); outline-offset: 2px; }' + LineEnding +
     'TyRadioButton:disabled { background: darken(var(--field), 3%); color: var(--muted); border-color: mix(var(--field), var(--checkbox-border), 40%); }' + LineEnding +
@@ -6039,14 +6130,28 @@ begin
     'TyBadge { background: var(--accent); color: on(var(--accent)); border-radius: 100px; font-weight: bold; padding: 0px 4px; }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '  color: var(--on-titlebar);' + LineEnding +
+    '}' + LineEnding +
+    '/* #790: hovered or pressed, a ghost button takes the accent on a wash of itself, too faint to' + LineEnding +
+    '   read on the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare:hover, TySpeedButton.on-titlebar-bare:hover,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:hover, TyButtonGroup.on-titlebar-bare:hover,' + LineEnding +
+    'TyButton.on-titlebar-bare:active, TySpeedButton.on-titlebar-bare:active,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:active, TyButtonGroup.on-titlebar-bare:active,' + LineEnding +
+    'TyButton.on-titlebar-bare:selected, TySpeedButton.on-titlebar-bare:selected,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare:selected, TyButtonGroup.on-titlebar-bare:selected {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
@@ -6353,16 +6458,22 @@ begin
     'TyBadge { background: var(--accent); color: on(var(--accent)); border-radius: 0; font-weight: normal; padding: 0px 4px; }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
+    '/* #790: TyCheckBox:hover states the accent again; the caption keeps the bar''s ink. */' + LineEnding +
+    'TyCheckBox.on-titlebar-bare:hover, TyRadioButton.on-titlebar-bare:hover { color: var(--on-titlebar); }' + LineEnding +
     '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
     '   window. Hovered or open they look as in an active one: these restate the colour, which' + LineEnding +
     '   the base layer''s :hover / :active would otherwise lose to :inactive here. */' + LineEnding +
@@ -6694,14 +6805,18 @@ begin
     'TyBadge { background: var(--accent); color: var(--on-accent); border-radius: var(--radius-pill); font-weight: normal; padding: 0px 4px; }' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '/* #577: the top items of a menu bar on the title bar dim with its caption in an inactive' + LineEnding +
@@ -7119,14 +7234,18 @@ begin
     '}' + LineEnding +
     '' + LineEnding +
     '/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an' + LineEnding +
-    '   ordinary button''s surface-tuned ink nearly invisible there; the control appends the' + LineEnding +
-    '   ''on-titlebar'' variant automatically (TyStyleClassFor), so this is the only place a theme' + LineEnding +
-    '   has to say what belongs on its own bar. Composed with whatever class the host set, so a' + LineEnding +
-    '   ghost button on a title bar stays a ghost button and only its ink moves. */' + LineEnding +
-    'TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,' + LineEnding +
-    'TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,' + LineEnding +
-    'TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,' + LineEnding +
-    'TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
+    '   ink tuned for the surface nearly invisible there; the control appends the ''on-titlebar''' + LineEnding +
+    '   variant automatically (TyStyleClassFor), so this is the only place a theme has to say what' + LineEnding +
+    '   belongs on its own bar. Composed with whatever class the host set, so a ghost button on a' + LineEnding +
+    '   title bar stays a ghost button and only its ink moves.' + LineEnding +
+    '   #790: what fills its face keeps the ink of that face. While nothing of its own is behind' + LineEnding +
+    '   the ink -- a ghost button at rest, the caption of a check box -- the control gets' + LineEnding +
+    '   ''on-titlebar-bare'' too, and that is what takes the ink of the bar. */' + LineEnding +
+    'TyButton.on-titlebar-bare, TySpeedButton.on-titlebar-bare, TyGlyphButton.on-titlebar-bare,' + LineEnding +
+    'TyGlyphContainerButton.on-titlebar-bare, TyDropDownButton.on-titlebar-bare,' + LineEnding +
+    'TyMenuButton.on-titlebar-bare, TyColorButton.on-titlebar-bare, TyButtonGroup.on-titlebar-bare,' + LineEnding +
+    'TyCheckBox.on-titlebar-bare, TyRadioButton.on-titlebar-bare,' + LineEnding +
+    'TyLabel.on-titlebar, TyToggleSwitch.on-titlebar {' + LineEnding +
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '/* #577: the top items of a menu bar on this title bar. Its ink, and the bar washed with that' + LineEnding +
