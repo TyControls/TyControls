@@ -4588,7 +4588,7 @@ begin
     '  --grid-header-bg: var(--surface-chrome);' + LineEnding +
     '  --grid-header-separator-color: var(--border);' + LineEnding +
     '  --grid-indicator-bg: var(--surface-chrome);' + LineEnding +
-    '  --grid-indicator-active-color: var(--accent);' + LineEnding +
+    '  --grid-indicator-active-color: var(--accent-ink);' + LineEnding +
     '  --grid-line-color: darken(--surface, 10%);' + LineEnding +
     '  --radius:        2px;' + LineEnding +
     '  --radius-sm:     2px;' + LineEnding +
@@ -4601,6 +4601,7 @@ begin
     '@mode light {' + LineEnding +
     '  :root {' + LineEnding +
     '    --accent:        #2B579A;   /* Office blue — the runtime accent-picker recolours everything */' + LineEnding +
+    '    --accent-ink:    var(--accent);   /* the accent as the colour of text and glyphs */' + LineEnding +
     '    --danger:        #A4262C;   /* Office error red — fixed, never follows the accent-picker */' + LineEnding +
     '    --surface:       #F3F2F1;   /* Fluent neutral window; also default-button hover face */' + LineEnding +
     '    --field:         #FFFFFF;   /* white content + input wells + default button face */' + LineEnding +
@@ -4617,6 +4618,7 @@ begin
     '@mode dark {' + LineEnding +
     '  :root {' + LineEnding +
     '    --accent:        #2B579A;   /* same brand seed — the picker recolours through it */' + LineEnding +
+    '    --accent-ink:    lighten(var(--accent), 60);   /* #792: the seed itself is only 2:1 on this canvas */' + LineEnding +
     '    --danger:        #D13438;   /* lighter Office error red — lifts off the dark canvas */' + LineEnding +
     '    --surface:       #252423;   /* Office-dark window; also default-button hover face */' + LineEnding +
     '    --field:         #292827;   /* raised dark input wells + default button face */' + LineEnding +
@@ -4718,14 +4720,14 @@ begin
     '/* Ghost: chrome-less until touched — a command-bar affordance, faint neutral wash. */' + LineEnding +
     'TyButton.ghost, TySpeedButton.ghost, TyGlyphContainerButton.ghost, TyRibbonAppMenu.ghost, TyButtonGroup.ghost, TyUpDown.ghost {' + LineEnding +
     '  background: transparent;' + LineEnding +
-    '  color: var(--accent);' + LineEnding +
+    '  color: var(--accent-ink);' + LineEnding +
     '  border: 1px solid transparent;' + LineEnding +
     '  border-radius: 2px;' + LineEnding +
     '  font-weight: normal;' + LineEnding +
     '  padding: 5px 10px;' + LineEnding +
-    '}TyButton.ghost:hover, TySpeedButton.ghost:hover, TyGlyphContainerButton.ghost:hover, TyRibbonAppMenu.ghost:hover, TyButtonGroup.ghost:hover, TyUpDown.ghost:hover  { background: var(--hover-overlay); color: var(--accent); border: 1px solid transparent; }TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active { background: var(--pressed);       color: var(--accent); border: 1px solid transparent; }' + LineEnding +
+    '}TyButton.ghost:hover, TySpeedButton.ghost:hover, TyGlyphContainerButton.ghost:hover, TyRibbonAppMenu.ghost:hover, TyButtonGroup.ghost:hover, TyUpDown.ghost:hover  { background: var(--hover-overlay); color: var(--accent-ink); border: 1px solid transparent; }TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active { background: var(--pressed);       color: var(--accent-ink); border: 1px solid transparent; }' + LineEnding +
     '/* #581: a selected ghost button (a tool bar''s check button that is down) wears the pressed look. */' + LineEnding +
-    'TyButton.ghost:selected, TySpeedButton.ghost:selected, TyGlyphContainerButton.ghost:selected, TyRibbonAppMenu.ghost:selected, TyButtonGroup.ghost:selected, TyUpDown.ghost:selected { background: var(--pressed); color: var(--accent); border: 1px solid transparent; }' + LineEnding +
+    'TyButton.ghost:selected, TySpeedButton.ghost:selected, TyGlyphContainerButton.ghost:selected, TyRibbonAppMenu.ghost:selected, TyButtonGroup.ghost:selected, TyUpDown.ghost:selected { background: var(--pressed); color: var(--accent-ink); border: 1px solid transparent; }' + LineEnding +
     'TyButton.ghost:disabled, TySpeedButton.ghost:disabled, TyGlyphContainerButton.ghost:disabled, TyRibbonAppMenu.ghost:disabled, TyButtonGroup.ghost:disabled, TyUpDown.ghost:disabled { background: transparent; color: var(--muted); border: 1px solid transparent; }' + LineEnding +
     '' + LineEnding +
     '/* Fields: bright wells, stronger hairline, accent focus. */' + LineEnding +
@@ -4762,23 +4764,23 @@ begin
     '/* Check box: white indicator, thin field border, accent tick (color inks the check). */' + LineEnding +
     'TyCheckBox {' + LineEnding +
     '  background: var(--field);' + LineEnding +
-    '  color: var(--accent);' + LineEnding +
+    '  color: var(--accent-ink);' + LineEnding +
     '  border: 1px solid var(--line-field);' + LineEnding +
     '  border-radius: 2px;' + LineEnding +
     '}' + LineEnding +
-    'TyCheckBox:hover    { background: var(--field); color: var(--accent); border: 1px solid var(--accent); border-radius: 2px; }' + LineEnding +
-    'TyCheckBox:active   { background: alpha(var(--accent), 0.12); color: var(--accent); border: 1px solid var(--accent); border-radius: 2px; }' + LineEnding +
+    'TyCheckBox:hover    { background: var(--field); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 2px; }' + LineEnding +
+    'TyCheckBox:active   { background: alpha(var(--accent), 0.12); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 2px; }' + LineEnding +
     'TyCheckBox:disabled { background: var(--surface); color: var(--muted); border: 1px solid var(--line); border-radius: 2px; }' + LineEnding +
     '' + LineEnding +
     '/* Radio: mirror the check box — white well, accent dot, thin field border, circular. */' + LineEnding +
     'TyRadioButton {' + LineEnding +
     '  background: var(--field);' + LineEnding +
-    '  color: var(--accent);' + LineEnding +
+    '  color: var(--accent-ink);' + LineEnding +
     '  border: 1px solid var(--line-field);' + LineEnding +
     '  border-radius: 8px;' + LineEnding +
     '}' + LineEnding +
-    'TyRadioButton:hover    { background: var(--field); color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; }' + LineEnding +
-    'TyRadioButton:active   { background: alpha(var(--accent), 0.12); color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; }' + LineEnding +
+    'TyRadioButton:hover    { background: var(--field); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 8px; }' + LineEnding +
+    'TyRadioButton:active   { background: alpha(var(--accent), 0.12); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: 8px; }' + LineEnding +
     'TyRadioButton:disabled { background: var(--surface); color: var(--muted); border: 1px solid var(--line); border-radius: 8px; }' + LineEnding +
     '' + LineEnding +
     '/* Progress: flat neutral groove, solid accent fill. */' + LineEnding +
@@ -4898,6 +4900,20 @@ begin
     '  color: var(--on-titlebar);' + LineEnding +
     '}' + LineEnding +
     '' + LineEnding +
+    '/* #792: what this theme leaves to the base layer writes in --accent there, too dark for text on' + LineEnding +
+    '   the dark canvas. A plain rule replaces all the base layer has for its key, so the two that need' + LineEnding +
+    '   one restate it. */' + LineEnding +
+    'TyLinkLabelLink, TyGridHyperlink, TyAlert.info, TyNotification.info, TyScrollBar:active,' + LineEnding +
+    'TySplitter:hover, TyCalendarTitle:hover, TyDateTimeButton:hover, TyPaginationItem:hover { color: var(--accent-ink); }' + LineEnding +
+    'TyBreadcrumbItem          { color: var(--accent-ink); font-size: var(--font-size-base); padding: var(--pad-breadcrumb-item); }' + LineEnding +
+    'TyBreadcrumbItem:hover    { color: lighten(var(--accent-ink), 8); }   /* --accent-hover of that ink */' + LineEnding +
+    'TyBreadcrumbItem:selected { color: var(--on-surface); }' + LineEnding +
+    'TyBreadcrumbItem:disabled { color: var(--muted); }' + LineEnding +
+    'TyStepsItem               { background: var(--surface); color: var(--accent-ink); border-color: var(--accent); border-width: var(--input-border-width); border-radius: var(--radius-round); font-size: var(--font-size-base); }' + LineEnding +
+    'TyStepsItem:selected      { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }' + LineEnding +
+    'TyStepsItem:hover         { border-color: var(--accent-hover); }' + LineEnding +
+    'TyStepsItem:disabled      { background: var(--surface-track); color: var(--muted); border-color: var(--border); }' + LineEnding +
+    '' + LineEnding +
     '/* #118: this theme dresses these keys itself, which drops the base layer''s :disabled --' + LineEnding +
     '   so it is restated here (see light.tycss). */' + LineEnding +
     'TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }' + LineEnding +
@@ -4920,11 +4936,11 @@ begin
     'TyListGroupPanel:disabled { color: var(--muted); }' + LineEnding +
     'TyListGroupHeader { color: var(--muted); font-size: var(--font-size-base); font-weight: var(--font-weight-bold); padding: var(--pad-group-header); }' + LineEnding +
     'TyListGroupHeader:hover { color: var(--on-surface); }' + LineEnding +
-    'TyListGroupHeader:selected { color: var(--accent); }' + LineEnding +
+    'TyListGroupHeader:selected { color: var(--accent-ink); }' + LineEnding +
     'TyListGroupHeader:disabled { color: alpha(var(--on-surface), 0.38); }' + LineEnding +
     'TyListGroupItem { color: var(--on-surface); border-radius: var(--radius); font-size: var(--font-size-base); padding: var(--pad-group-header); }' + LineEnding +
     'TyListGroupItem:hover { background: var(--surface-hover); }' + LineEnding +
-    'TyListGroupItem:active { background: var(--selection); color: var(--accent); }' + LineEnding +
+    'TyListGroupItem:active { background: var(--selection); color: var(--accent-ink); }' + LineEnding +
     'TyListGroupItem:disabled { color: var(--muted); }' + LineEnding +
     'TyToolSeparator { background: var(--chrome-bar-bg); border-color: var(--border); border-width: var(--input-border-width); }' + LineEnding +
     '/* The unset color uses TyToolSeparator. The unset width is one device pixel. */' + LineEnding +

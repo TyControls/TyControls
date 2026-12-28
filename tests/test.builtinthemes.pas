@@ -47,6 +47,21 @@ type
     procedure TestAPressedGhostButtonKeepsItsLook;
   end;
 
+  { #792: office keeps one accent in both modes, and as the colour of text it is too dark on the
+    dark canvas. Text and glyphs take it from --accent-ink. }
+  TOfficeAccentInkTest = class(TTestCase)
+  private
+    FModel: TTyStyleModel;
+    function InksThatAre(AColor: TTyColor): string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure NothingIsWrittenInTheAccentInDarkMode;
+    procedure TheInkReadsOnTheDarkCanvasWhateverTheAccent;
+    procedure InLightModeTheInkIsTheAccent;
+  end;
+
   TControllerThemeNameTest = class(TTestCase)
   published
     procedure TestThemeNameLoadsBuiltinCss;
@@ -61,7 +76,7 @@ type
   end;
 implementation
 
-uses tyControls.Css.Parser;
+uses Math, Graphics, BGRABitmap, BGRABitmapTypes, BGRABlend, tyControls.Css.Parser, tyControls.Css.Values;
 
 function ThemesPath(const AName: string): string;
 begin
@@ -1284,9 +1299,192 @@ begin
   end;
 end;
 
+{ TOfficeAccentInkTest }
+
+{ The contrast of two opaque colours, as WCAG 2 has it: 1 to 21. }
+function TyContrast(a, b: TTyColor): Double;
+
+  function Luminance(AColor: TTyColor): Double;
+
+    function Part(AValue: Byte): Double;
+    begin
+      Result := AValue / 255;
+      if Result <= 0.04045 then Result := Result / 12.92
+      else Result := Power((Result + 0.055) / 1.055, 2.4);
+    end;
+
+  begin
+    Result := 0.2126 * Part(TyRedOf(AColor)) + 0.7152 * Part(TyGreenOf(AColor))
+      + 0.0722 * Part(TyBlueOf(AColor));
+  end;
+
+var
+  x, y: Double;
+begin
+  x := Luminance(a);
+  y := Luminance(b);
+  Result := (Max(x, y) + 0.05) / (Min(x, y) + 0.05);
+end;
+
+{ The type keys the theme's own rules and those of the base layer are for. }
+procedure CollectTypeKeys(AList: TStringList);
+var
+  css: string;
+  i, j: Integer;
+begin
+  AList.Sorted := True;
+  AList.Duplicates := dupIgnore;
+  css := TyBuiltinThemeCss('office') + TyBuiltinThemeCss('default');
+  i := 1;
+  while i < Length(css) - 2 do
+  begin
+    if (css[i] = 'T') and (css[i + 1] = 'y') and (css[i + 2] in ['A'..'Z']) then
+    begin
+      j := i;
+      while css[j] in ['A'..'Z', 'a'..'z', '0'..'9'] do Inc(j);
+      AList.Add(Copy(css, i, j - i));
+      i := j;
+    end;
+    Inc(i);
+  end;
+end;
+
+{ ATop on AUnder as the painter lays a fill: in linear light. }
+function FillOn(ATop, AUnder: TTyColor): TTyColor;
+var
+  p, q: TBGRAPixel;
+begin
+  p := BGRA(TyRedOf(AUnder), TyGreenOf(AUnder), TyBlueOf(AUnder));
+  q := BGRA(TyRedOf(ATop), TyGreenOf(ATop), TyBlueOf(ATop), TyAlphaOf(ATop));
+  DrawPixelInlineWithAlphaCheck(@p, q);
+  Result := TyRGB(p.red, p.green, p.blue);
+end;
+
+procedure TOfficeAccentInkTest.SetUp;
+begin
+  FModel := TTyStyleModel.Create;
+  FModel.LoadFromCss(TyBuiltinThemeCss('office'));
+  FModel.SetMode('dark');
+end;
+
+procedure TOfficeAccentInkTest.TearDown;
+begin
+  FreeAndNil(FModel);
+end;
+
+{ Every key, variant and state the theme or the base layer under it has, whose ink is AColor. }
+function TOfficeAccentInkTest.InksThatAre(AColor: TTyColor): string;
+const
+  cStates: array[0..5] of TTyStateSet = ([], [tysHover], [tysActive], [tysFocused], [tysSelected],
+    [tysDisabled]);
+  cNames: array[0..5] of string = ('', ':hover', ':active', ':focus', ':selected', ':disabled');
+var
+  key, v: string;
+  variants, keys: TStringList;
+  st: Integer;
+  s: TTyStyleSet;
+begin
+  Result := '';
+  variants := TStringList.Create;
+  keys := TStringList.Create;
+  try
+    CollectTypeKeys(keys);
+    for key in keys do
+    begin
+      if key = 'TyTab' then Continue;     // the tabs' rules are not part of #792
+      variants.Clear;
+      FModel.GetVariantsForType(key, variants);
+      variants.Insert(0, '');
+      for v in variants do
+        for st := 0 to High(cStates) do
+        begin
+          s := FModel.ResolveStyle(key, v, cStates[st]);
+          if (tpTextColor in s.Present)
+            and ((s.TextColor and $00FFFFFF) = (AColor and $00FFFFFF)) then
+            Result := Result + key + '.' + v + cNames[st] + LineEnding;
+        end;
+    end;
+  finally
+    keys.Free;
+    variants.Free;
+  end;
+end;
+
+procedure TOfficeAccentInkTest.NothingIsWrittenInTheAccentInDarkMode;
+var
+  accent, ink: TTyColor;
+  used, key: string;
+begin
+  accent := FModel.ResolveColorToken('--accent', 0);
+  AssertEquals('written in the accent', '', InksThatAre(accent));
+  AssertTrue('nor the number of the grid''s current row', accent
+    <> FModel.ResolveColorToken('--grid-indicator-active-color', accent));
+  { ... but in the ink made of it }
+  ink := FModel.ResolveColorToken('--accent-ink', 0);
+  used := LineEnding + InksThatAre(ink);
+  for key in TStringArray.Create('TyButton.ghost', 'TySpeedButton.ghost:hover',
+    'TyButtonGroup.ghost:selected', 'TyCheckBox.', 'TyCheckBox.:hover', 'TyCheckBox.:active',
+    'TyRadioButton.', 'TyRadioButton.:active', 'TyListGroupItem.:active',
+    'TyListGroupHeader.:selected', 'TyLinkLabelLink.', 'TyGridHyperlink.',
+    'TyBreadcrumbItem.', 'TyStepsItem.', 'TyAlert.info', 'TyNotification.info',
+    'TyPaginationItem.:hover', 'TyScrollBar.:active', 'TySplitter.:hover',
+    'TyCalendarTitle.:hover', 'TyDateTimeButton.:hover') do
+    AssertTrue(key, Pos(LineEnding + key + LineEnding, used) > 0);
+end;
+
+procedure TOfficeAccentInkTest.TheInkReadsOnTheDarkCanvasWhateverTheAccent;
+const
+  { office's own, and what the accent picker is used with: Excel, PowerPoint, OneNote, Outlook,
+    Access }
+  cAccents: array[0..5] of string = ('#2B579A', '#217346', '#B7472A', '#7719AA', '#0078D4',
+    '#A4373A');
+var
+  accent, ground: string;
+  under, wash, ink: TTyColor;
+begin
+  for accent in cAccents do
+  begin
+    FModel.SetVarOverride('--accent', accent);
+    AssertTrue(accent + ': setup, the accent has moved', TyParseColor(accent)
+      = FModel.ResolveColorToken('--accent', 0));
+    ink := FModel.ResolveColorToken('--accent-ink', 0);
+    AssertTrue(accent + ': a ghost button', ink = FModel.ResolveStyle('TyButton', 'ghost',
+      []).TextColor);
+    { the window, the wells and the content }
+    for ground in TStringArray.Create('--surface', '--field', '--pressed') do
+    begin
+      under := FModel.ResolveColorToken(ground, 0);
+      AssertTrue(Format('%s on %s: %.2f', [accent, ground, TyContrast(ink, under)]),
+        TyContrast(ink, under) >= 4.5);
+    end;
+    { under the pointer a ghost button lays a wash on the window }
+    under := FModel.ResolveColorToken('--surface', 0);
+    wash := FillOn(FModel.ResolveStyle('TyButton', 'ghost', [tysHover]).Background.Color, under);
+    AssertTrue(accent + ': setup, a wash', wash <> under);
+    AssertTrue(Format('%s, hovered: %.2f', [accent, TyContrast(ink, wash)]),
+      TyContrast(ink, wash) >= 4);
+  end;
+end;
+
+procedure TOfficeAccentInkTest.InLightModeTheInkIsTheAccent;
+var
+  accent: string;
+begin
+  FModel.SetMode('light');
+  for accent in TStringArray.Create('#2B579A', '#217346', '#FFB900') do
+  begin
+    FModel.SetVarOverride('--accent', accent);
+    AssertEquals(accent, IntToHex(TyParseColor(accent), 8),
+      IntToHex(FModel.ResolveColorToken('--accent-ink', 0), 8));
+    AssertEquals(accent + ': a hovered crumb', IntToHex(FModel.ResolveColorToken('--accent-hover', 0),
+      8), IntToHex(FModel.ResolveStyle('TyBreadcrumbItem', '', [tysHover]).TextColor, 8));
+  end;
+end;
+
 initialization
   RegisterTest(TThemeRegistryCssTest);
   RegisterTest(TBuiltinSyncTest);
   RegisterTest(TBuiltinThemesTest);
   RegisterTest(TControllerThemeNameTest);
+  RegisterTest(TOfficeAccentInkTest);
 end.
