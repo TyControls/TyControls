@@ -214,6 +214,8 @@ type
       -- a segment, a button in a group -- so that the font and every StyleOverride
       declaration reach each part as they reach the control. }
     function StyleInState(const AStates: TTyStateSet): TTyStyleSet;
+    { The same in the style classes AClass, not in those the control is in. }
+    function StyleOfClass(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
     { The style a PART of this control draws its text with (#113): AKey's own theme rule -- a
       list row, a cell, a tab, a header section -- with this control's font and StyleOverride's
       text declarations (font-family, font-size, font-weight, color) laid over it, by
@@ -600,6 +602,11 @@ type
       written for it (`TyKey.class:state`) applies on top of the plain ones (#324). }
     function StyleInState(const AStates: TTyStateSet;
       const AExtraClass: string = ''): TTyStyleSet;
+    { The same in the style classes AClass, not in those the control is in. }
+    function StyleOfClass(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
+    { #790. False for a control that writes beside what its background is for, as a switch does
+      beside its track: its ink has nothing to do with that background. }
+    function InkIsOnItsBackground: Boolean; virtual;
     { The style a PART of this control draws its text with (#113): AKey's own theme rule -- a
       list row, a cell, a tab, a header section -- with this control's font and StyleOverride's
       text declarations (font-family, font-size, font-weight, color) laid over it, by
@@ -1110,6 +1117,18 @@ function TyOnTitleBar(AControl: TControl): Boolean;
   a title bar stays a ghost button and only its ink moves. A theme that says nothing about
   .on-titlebar is unaffected: the variant matches no rule. }
 function TyStyleClassFor(AControl: TControl; const AStyleClass: string): string;
+{ #790. A theme gives its on-titlebar ink to every button on a title bar, also to one that has a
+  background of its own there, where that ink may not be read at all: white on white. AStyle, with
+  the variant, takes the ink of APlain, the look without it, when its own cannot be read on its
+  own background (2:1) and that one reads better. Whatever can be read stays as it is. }
+procedure TyKeepInkReadable(var AStyle: TTyStyleSet; const APlain: TTyStyleSet);
+{ Whether AStyle has an ink that cannot be read on its own background; False without an opaque one. }
+function TyInkIsLost(const AStyle: TTyStyleSet): Boolean;
+{ #790. The ink of a caption beside its control's box, as a check box has it: AInk, or the one the
+  theme has for a title bar where AControl is on one and AInk cannot be read on what lies behind.
+  AKey, AStyleClass and AStates are those AInk is from. }
+function TyCaptionInkOnTitleBar(AControl: TControl; AModel: TTyStyleModel; const AKey,
+  AStyleClass: string; const AStates: TTyStateSet; AInk: TTyColor): TTyColor;
 
 var
   { ITyChromeHost for the whole application: True (the default) keeps every container's
@@ -1207,6 +1226,7 @@ uses
   ActnList, LCLIntf, tyControls.PlatformWS;
 
 procedure TyParentChainFontChanged(AControl: TControl); forward;
+function TyCompositeOver(ATop, AUnder: TTyColor): TTyColor; forward;
 
 { TTyCheckActionLink }
 
@@ -1307,6 +1327,75 @@ begin
   if not TyOnTitleBar(AControl) then Exit;
   if Result = '' then Result := 'on-titlebar'
   else Result := Result + ' on-titlebar';
+end;
+
+const
+  cInkIsLost = 2.0;   // a contrast under this cannot be read (#790)
+
+{ The contrast of AInk with AFill, the lesser one at the two ends of a gradient; 100 where AFill is
+  no opaque colour and there is nothing to tell by. }
+function InkContrast(AInk: TTyColor; const AFill: TTyFill): Double;
+var
+  a, b: TTyColor;
+  atEnd: Double;
+begin
+  Result := 100;
+  case AFill.Kind of
+    tfkSolid:
+      begin
+        a := AFill.Color;
+        b := a;
+      end;
+    tfkLinearGradient:
+      begin
+        a := AFill.GradFrom;
+        b := AFill.GradTo;
+      end;
+  else
+    Exit;
+  end;
+  if (TyAlphaOf(a) < 255) or (TyAlphaOf(b) < 255) then Exit;
+  Result := TyContrast(TyCompositeOver(AInk, a), a);
+  atEnd := TyContrast(TyCompositeOver(AInk, b), b);
+  if atEnd < Result then Result := atEnd;
+end;
+
+function TyInkIsLost(const AStyle: TTyStyleSet): Boolean;
+begin
+  Result := ([tpTextColor, tpBackground] <= AStyle.Present)
+    and (InkContrast(AStyle.TextColor, AStyle.Background) < cInkIsLost);
+end;
+
+procedure TyKeepInkReadable(var AStyle: TTyStyleSet; const APlain: TTyStyleSet);
+begin
+  if TyInkIsLost(AStyle) and (tpTextColor in APlain.Present)
+    and (InkContrast(APlain.TextColor, AStyle.Background)
+      > InkContrast(AStyle.TextColor, AStyle.Background)) then
+    AStyle.TextColor := APlain.TextColor;
+end;
+
+function TyCaptionInkOnTitleBar(AControl: TControl; AModel: TTyStyleModel; const AKey,
+  AStyleClass: string; const AStates: TTyStateSet; AInk: TTyColor): TTyColor;
+const
+  cCaptionIsLost = 1.5;   // less than for a button's: some themes have pale captions there, but seen
+  cDisabledInk = 0.55;    // as the themes thin the bar's ink for what is disabled on it
+var
+  behind: TTyFill;
+  look: TTyStyleSet;
+begin
+  Result := AInk;
+  if not TyOnTitleBar(AControl) then Exit;
+  if not TyResolveParentBgFill(AControl, Rect(0, 0, AControl.Width, AControl.Height), behind, True)
+    or (InkContrast(AInk, behind) >= cCaptionIsLost) then Exit;
+  look := AModel.ResolveStyle(AKey, TyStyleClassFor(AControl, AStyleClass), AStates);
+  { No rule for it, or one a state's plain rule wins over: the theme's ink for a label there. }
+  if not (tpTextColor in look.Present) or (InkContrast(look.TextColor, behind) < cInkIsLost) then
+  begin
+    look := AModel.ResolveStyle('TyLabel', 'on-titlebar', []);
+    if tysDisabled in AStates then look.TextColor := TyAlpha(look.TextColor, cDisabledInk);
+  end;
+  if (tpTextColor in look.Present) and (InkContrast(look.TextColor, behind) >= cInkIsLost) then
+    Result := look.TextColor;
 end;
 
 function TyChromeInsetLogical(const AStyle: TTyStyleSet): Integer;
@@ -1857,10 +1946,20 @@ end;
 
 function TTyGraphicControl.StyleInState(const AStates: TTyStateSet): TTyStyleSet;
 var
+  cls: string;
+begin
+  cls := TyStyleClassFor(Self, FStyleClass);
+  Result := StyleOfClass(cls, AStates);
+  if (cls <> FStyleClass) and TyInkIsLost(Result) then   // #790
+    TyKeepInkReadable(Result, StyleOfClass(FStyleClass, AStates));
+end;
+
+function TTyGraphicControl.StyleOfClass(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
+var
   model: TTyStyleModel;
 begin
   model := ActiveController.Model;
-  Result := model.ResolveStyle(GetStyleTypeKey, TyStyleClassFor(Self, FStyleClass), AStates);
+  Result := model.ResolveStyle(GetStyleTypeKey, AClass, AStates);
   TyApplyControlFont(Result, Self, AStates);   // #92, #112
   // A9 layer 2: overlay the per-instance override last. Recompute only when stale —
   // the override text changed or the theme version bumped (so var(--...) re-binds).
@@ -3683,15 +3782,34 @@ end;
 
 function TTyCustomControl.StyleInState(const AStates: TTyStateSet;
   const AExtraClass: string): TTyStyleSet;
+
+  function Classes_(const AClass: string): string;
+  begin
+    Result := AClass;
+    if AExtraClass <> '' then
+      if Result = '' then Result := AExtraClass else Result := Result + ' ' + AExtraClass;
+  end;
+
 var
-  model: TTyStyleModel;
   cls: string;
 begin
-  model := ActiveController.Model;
   cls := TyStyleClassFor(Self, FStyleClass);
-  if AExtraClass <> '' then
-    if cls = '' then cls := AExtraClass else cls := cls + ' ' + AExtraClass;
-  Result := model.ResolveStyle(GetStyleTypeKey, cls, AStates);
+  Result := StyleOfClass(Classes_(cls), AStates);
+  if (cls <> FStyleClass) and InkIsOnItsBackground and TyInkIsLost(Result) then   // #790
+    TyKeepInkReadable(Result, StyleOfClass(Classes_(FStyleClass), AStates));
+end;
+
+function TTyCustomControl.InkIsOnItsBackground: Boolean;
+begin
+  Result := True;
+end;
+
+function TTyCustomControl.StyleOfClass(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
+var
+  model: TTyStyleModel;
+begin
+  model := ActiveController.Model;
+  Result := model.ResolveStyle(GetStyleTypeKey, AClass, AStates);
   TyApplyControlFont(Result, Self, AStates);   // #92, #112
   // A9 layer 2: overlay the per-instance override last. Recompute only when stale —
   // the override text changed or the theme version bumped (so var(--...) re-binds).

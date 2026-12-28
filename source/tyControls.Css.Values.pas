@@ -54,6 +54,8 @@ function TyDarken(c: TTyColor; Pct: Single): TTyColor;   // Pct 0..100
 function TyAlpha(c: TTyColor; A: Single): TTyColor;       // A 0..1
 function TyMix(c1, c2: TTyColor; Pct: Single): TTyColor;  // Pct 0..100 of c2
 function TyLuminance(c: TTyColor): Single;                // Rec.601 perceived brightness 0..1
+{ How far two opaque colours are apart, as WCAG 2 measures it: 1 (the same) to 21. }
+function TyContrast(a, b: TTyColor): Double;
 function TyElevate(c: TTyColor; Pct: Single; const Mode: string): TTyColor;  // mode-aware darken/lighten
 function TyOn(bg: TTyColor): TTyColor; overload;                              // readable black/white ink
 function TyOn(bg, inkOnLight, inkOnDark: TTyColor): TTyColor; overload;       // bg light->inkOnLight
@@ -406,6 +408,28 @@ begin
   // purpose: it puts saturated accents (#3B82F6 -> ~0.48) below 0.5 so on() gives
   // them white ink — matching the common convention + the existing themes.
   Result := (0.299 * TyRedOf(c) + 0.587 * TyGreenOf(c) + 0.114 * TyBlueOf(c)) / 255.0;
+end;
+
+function TyContrast(a, b: TTyColor): Double;
+
+  function Lin(v: Byte): Double;
+  begin
+    Result := v / 255;
+    if Result <= 0.04045 then Result := Result / 12.92
+    else Result := Exp(2.4 * Ln((Result + 0.055) / 1.055));
+  end;
+
+  function Lum(c: TTyColor): Double;
+  begin
+    Result := 0.2126 * Lin(TyRedOf(c)) + 0.7152 * Lin(TyGreenOf(c)) + 0.0722 * Lin(TyBlueOf(c));
+  end;
+
+var
+  la, lb: Double;
+begin
+  la := Lum(a) + 0.05;
+  lb := Lum(b) + 0.05;
+  if la > lb then Result := la / lb else Result := lb / la;
 end;
 
 function TyElevate(c: TTyColor; Pct: Single; const Mode: string): TTyColor;

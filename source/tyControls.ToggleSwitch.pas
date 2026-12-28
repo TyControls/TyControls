@@ -29,6 +29,8 @@ type
     function GetKnobAnimProgress: Single;
   protected
     function GetStyleTypeKey: string; override;
+    { The background is the track's, and the texts stand beside it (#790). }
+    function InkIsOnItsBackground: Boolean; override;
     function CurrentStates: TTyStateSet; override;
     { The size the caption actually needs, in DEVICE px at APPI. Measured with the SAME
       measurer the paint draws with (see the implementation), so what AutoSize reserves and
@@ -188,6 +190,11 @@ begin
     Exit(True);
   end;
   Result := inherited DialogChar(Message);
+end;
+
+function TTyToggleSwitch.InkIsOnItsBackground: Boolean;
+begin
+  Result := False;
 end;
 
 function TTyToggleSwitch.GetStyleTypeKey: string;

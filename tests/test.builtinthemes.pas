@@ -76,7 +76,7 @@ type
   end;
 implementation
 
-uses Math, Graphics, BGRABitmap, BGRABitmapTypes, BGRABlend, tyControls.Css.Parser, tyControls.Css.Values;
+uses Graphics, BGRABitmap, BGRABitmapTypes, BGRABlend, tyControls.Css.Parser, tyControls.Css.Values;
 
 function ThemesPath(const AName: string): string;
 begin
@@ -1300,31 +1300,6 @@ begin
 end;
 
 { TOfficeAccentInkTest }
-
-{ The contrast of two opaque colours, as WCAG 2 has it: 1 to 21. }
-function TyContrast(a, b: TTyColor): Double;
-
-  function Luminance(AColor: TTyColor): Double;
-
-    function Part(AValue: Byte): Double;
-    begin
-      Result := AValue / 255;
-      if Result <= 0.04045 then Result := Result / 12.92
-      else Result := Power((Result + 0.055) / 1.055, 2.4);
-    end;
-
-  begin
-    Result := 0.2126 * Part(TyRedOf(AColor)) + 0.7152 * Part(TyGreenOf(AColor))
-      + 0.0722 * Part(TyBlueOf(AColor));
-  end;
-
-var
-  x, y: Double;
-begin
-  x := Luminance(a);
-  y := Luminance(b);
-  Result := (Max(x, y) + 0.05) / (Min(x, y) + 0.05);
-end;
 
 { The type keys the theme's own rules and those of the base layer are for. }
 procedure CollectTypeKeys(AList: TStringList);

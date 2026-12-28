@@ -659,6 +659,8 @@ begin
       if tysSelected in segStates then
       begin
         segStyle := PartStyle(GetStyleTypeKey, TyStyleClassFor(Self, StyleClass), segStates);
+        if TyInkIsLost(segStyle) and TyOnTitleBar(Self) then   // as StyleInState does (#790)
+          TyKeepInkReadable(segStyle, PartStyle(GetStyleTypeKey, StyleClass, segStates));
         // BorderWidth insets its caption as it does the others' (#115)
         Inc(segStyle.Padding.Left, BorderWidth);
         Inc(segStyle.Padding.Right, BorderWidth);

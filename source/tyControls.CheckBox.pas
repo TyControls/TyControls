@@ -33,6 +33,9 @@ type
     function GetActionLinkClass: TControlActionLinkClass; override;
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function GetStyleTypeKey: string; override;
+    { The ink of the caption: without the look of a checked box, and on a title bar one that reads
+      there (#790). }
+    function CaptionInk: TTyColor;
     function CurrentStates: TTyStateSet; override;
     { 控件真正需要的宽度:主题 padding + 指示框 + 间距 + 量出来的标题 —— 也就是 RenderTo
       排的那几段,所以 AutoSize 预留的宽度和实际画出来的宽度不会走偏。没有这个,复选框就
@@ -140,6 +143,9 @@ type
     function GetActionLinkClass: TControlActionLinkClass; override;
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function GetStyleTypeKey: string; override;
+    { The ink of the caption: without the look of a checked box, and on a title bar one that reads
+      there (#790). }
+    function CaptionInk: TTyColor;
     function CurrentStates: TTyStateSet; override;
     { 与 TTyCheckBox.CalculatePreferredSize 同理,只是指示器读的是 --radio-size /
       --radio-gap 这两个令牌(RenderTo 用的也是它们)。 }
@@ -226,6 +232,15 @@ begin
     Exit(True);
   end;
   Result := inherited DialogChar(Message);
+end;
+
+function TTyCheckBox.CaptionInk: TTyColor;
+var
+  states: TTyStateSet;
+begin
+  states := CurrentStates - [tysActive];
+  Result := TyCaptionInkOnTitleBar(Self, ActiveController.Model, GetStyleTypeKey, StyleClass, states,
+    ActiveController.Model.ResolveStyle(GetStyleTypeKey, StyleClass, states).TextColor);
 end;
 
 function TTyCheckBox.GetStyleTypeKey: string;
@@ -321,7 +336,7 @@ end;
 procedure TTyCheckBox.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
-  S, FrameS, CaptionS: TTyStyleSet;
+  S, FrameS: TTyStyleSet;
   ContentRect, BoxRect, TextRect, FullRect: TRect;
   BoxSize, Gap, BoxTop: Integer;
   TextAlign, SideAlign: TAlignment;
@@ -339,12 +354,10 @@ begin
       at paint time, checklst.pas:199 flips the check side unconditionally). }
     SideAlign := BidiFlipAlignment(FAlignment, IsRightToLeft);
     // S drives the BOX (and its glyph): when checked it carries tysActive so the
-    // :active accent fill + white glyph resolve. CaptionS is resolved WITHOUT the
+    // :active accent fill + white glyph resolve. CaptionInk is resolved WITHOUT the
     // checked-derived tysActive so the :active 'color:#FFFFFF' never whitens the
     // caption text — keeping the accent + white-glyph effect box-only.
     S := CurrentStyle;
-    CaptionS := ActiveController.Model.ResolveStyle(
-      GetStyleTypeKey, StyleClass, CurrentStates - [tysActive]);
     // DrawFrame propagates opacity (and shadow) for the whole control, but the
     // theme's background/border style the small BOX, not the control rect —
     // so the frame copy clears them to keep the v1 transparent look.
@@ -403,7 +416,7 @@ begin
       TextAlign := taLeftJustify;
     TyParseMnemonic(Caption, disp, mp);
     P.DrawText(TextRect, disp, S.FontName, ResolveFontSize(S), S.FontWeight,
-      CaptionS.TextColor, TextAlign, tlCenter, True, TyAccelGatePos(mp));
+      CaptionInk, TextAlign, tlCenter, True, TyAccelGatePos(mp));
     // Focus ring on top, hugging the control's OUTER edge — NOT the themed inward offset,
     // which lands under the indicator box. Frames the whole control and is never clipped.
     if (tpOutline in S.Present) and (S.OutlineWidth > 0) then
@@ -426,7 +439,7 @@ var
   disp: string;
   mp, rw: Integer;
 begin
-  // RenderTo 画标题用的是 S(盒子那份样式)的字体,CaptionS 只提供墨色 —— 所以这里也
+  // RenderTo 画标题用的是 S(盒子那份样式)的字体,CaptionInk 只提供墨色 —— 所以这里也
   // 必须用 S 量,否则 :active 一旦带了自己的字体,量出来的和画出来的就对不上。
   S := CurrentStyle;
   // & 标记画成下划线,不是字符,所以不能算进宽度里。
@@ -581,6 +594,15 @@ begin
   Result := inherited DialogChar(Message);
 end;
 
+function TTyRadioButton.CaptionInk: TTyColor;
+var
+  states: TTyStateSet;
+begin
+  states := CurrentStates - [tysActive];
+  Result := TyCaptionInkOnTitleBar(Self, ActiveController.Model, GetStyleTypeKey, StyleClass, states,
+    ActiveController.Model.ResolveStyle(GetStyleTypeKey, StyleClass, states).TextColor);
+end;
+
 function TTyRadioButton.GetStyleTypeKey: string;
 begin
   Result := 'TyRadioButton';
@@ -689,7 +711,7 @@ end;
 procedure TTyRadioButton.RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
 var
   P: TTyPainter;
-  S, FrameS, CaptionS: TTyStyleSet;
+  S, FrameS: TTyStyleSet;
   ContentRect, DotRect, TextRect, FullRect: TRect;
   BoxSize, Gap, DotRadiusLogical, DotTop: Integer;
   TextAlign, SideAlign: TAlignment;
@@ -702,11 +724,9 @@ begin
     // MIRRORING: see TTyCheckBox.RenderTo -- same switch, same two readings of Alignment.
     SideAlign := BidiFlipAlignment(FAlignment, IsRightToLeft);
     // S drives the dot box (+ its glyph): checked -> tysActive -> :active accent
-    // fill + white dot. CaptionS is resolved WITHOUT the checked-derived tysActive
+    // fill + white dot. CaptionInk is resolved WITHOUT the checked-derived tysActive
     // so the caption text colour stays normal (box-only). See TTyCheckBox.RenderTo.
     S := CurrentStyle;
-    CaptionS := ActiveController.Model.ResolveStyle(
-      GetStyleTypeKey, StyleClass, CurrentStates - [tysActive]);
     // See TTyCheckBox.RenderTo: frame copy clears background/border so the
     // theme's box styling doesn't paint a control-wide fill or outline.
     FrameS := S;
@@ -762,7 +782,7 @@ begin
       TextAlign := taLeftJustify;
     TyParseMnemonic(Caption, disp, mp);
     P.DrawText(TextRect, disp, S.FontName, ResolveFontSize(S), S.FontWeight,
-      CaptionS.TextColor, TextAlign, tlCenter, True, TyAccelGatePos(mp));
+      CaptionInk, TextAlign, tlCenter, True, TyAccelGatePos(mp));
     // Focus ring on top, hugging the control's OUTER edge — NOT the themed inward offset,
     // which lands under the indicator box. Frames the whole control and is never clipped.
     if (tpOutline in S.Present) and (S.OutlineWidth > 0) then
@@ -785,7 +805,7 @@ var
   disp: string;
   mp, rw: Integer;
 begin
-  // 见 TTyCheckBox.MeasureCaption:字体取自 S(圆点那份样式),CaptionS 只给墨色。
+  // 见 TTyCheckBox.MeasureCaption:字体取自 S(圆点那份样式),CaptionInk 只给墨色。
   S := CurrentStyle;
   TyParseMnemonic(Caption, disp, mp);   // & 画成下划线,不占宽度
   Meas := TBitmap.Create;

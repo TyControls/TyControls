@@ -164,7 +164,7 @@ uses
   test.imagecollection.streaming,
   test.imagecollection.names,
   test.picturecache,
-  test.autosize.inbars,
+  test.autosize.inbars, test.titlebar.ink,
   test.picturehost, test.controller.sameversion,
   test.glyphbuttons,
   test.dropbuttons,
