@@ -2031,6 +2031,7 @@ begin
     begin
       n := RecordCapacity;
       FDataLink.BufferCount := n;
+      TyDBFillWindow(FDataLink);     { #786 }
       { #756: a smaller window goes after the current record, and a larger one back from it at
         the end of the table. The record being edited has another row then, and the edit goes
         on there: its row may be one of those that go, and what was typed went with it. }

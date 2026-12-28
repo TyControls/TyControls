@@ -102,6 +102,8 @@ type
     procedure TestHomeAndEndMoveBetweenColumns;
     procedure TestTheRecordsShownStayThroughAScaling;
     procedure TestEnterMovesToTheNextRecord;
+    { the end of a small table }
+    procedure TestNoRecordIsShownTwice;
     { the wheel }
     procedure TestWheelMovesOneRecordPerNotch;
     procedure TestWheelHandlerCanTakeTheWheel;
@@ -532,6 +534,66 @@ begin
   FGrid.PressKey(VK_RETURN);
   AssertEquals('Enter: the next record', 2, ID);
   AssertRowShowsTheRecord('Enter');
+end;
+
+{ #786. Several records go at once, or the grid has room for more rows, on the last record: a dataset
+  moves the window over its records up by one, and the rows below had an earlier record again. }
+procedure TDBGridNavTest.TestNoRecordIsShownTwice;
+var
+  way, total, goes, i, left, rows, first: Integer;
+  what: string;
+begin
+  for way := 0 to 2 do
+    for total := 5 to 9 do
+      for goes := 2 to 4 do
+      begin
+        TearDown;
+        SetUp;
+        FGrid.Height := FGrid.HeaderBottom + 4 * 24 + 4;
+        FGrid.DefaultRowHeight := 24;
+        FRows.DS.Filter := 'ID <= ' + IntToStr(total);
+        FRows.DS.Filtered := True;
+        FGrid.DataSource := FRows.Src;
+        FGrid.Options := FGrid.Options + [dgMultiselect];
+        rows := FGrid.RowCount;
+        AssertTrue('setup: more records than rows', rows < total);
+        FRows.DS.Last;
+        left := total - goes;
+        case way of
+          0:
+            begin
+              FRows.DS.DisableControls;
+              for i := 1 to goes do FRows.DS.Delete;
+              FRows.DS.EnableControls;
+            end;
+          1:
+            begin
+              for i := 1 to goes do
+              begin
+                FGrid.SelectedRows.CurrentRowSelected := True;
+                FRows.DS.Prior;
+              end;
+              FGrid.SelectedRows.Delete;
+            end;
+          2:
+            begin
+              FGrid.DefaultRowHeight := 24 div goes;
+              left := total;
+              rows := FGrid.RowCount;
+            end;
+        end;
+        what := Format('way %d, %d records, %d: ', [way, total, goes]);
+        AssertEquals(what + 'the current one', left, ID);
+        if left < rows then rows := left;
+        AssertEquals(what + 'the rows', rows, FGrid.RowCount);
+        first := left - rows + 1;
+        for i := 0 to rows - 1 do
+          AssertEquals(what + Format('row %d of %d', [i, rows]), FixRowName(first + i),
+            FGrid.Cell(ColOf('Name'), i));
+        AssertRowShowsTheRecord(what);
+        FGrid.ClickCell(ColOf('Name'), 0);
+        AssertEquals(what + 'a click goes to the record that is shown', first, ID);
+      end;
 end;
 
 { --------------------------------------------------------------------- the wheel ----- }
