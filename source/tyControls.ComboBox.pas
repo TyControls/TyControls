@@ -197,7 +197,9 @@ type
     procedure EditorChange(Sender: TObject);
     { The autocomplete popup shows non-activating (editor keeps focus), so it never
       fires OnDeactivate and the popup form's key handler never runs — the editable
-      field drives close: OnExit closes on focus-out, OnKeyDown handles Escape. }
+      field drives close: OnExit closes on focus-out, OnKeyDown handles Escape. Where the
+      field keeps the focus of its form and the user goes elsewhere all the same, the popup
+      closes by itself (#789, TTyDropdownPopup.Watch). }
     procedure EditorExit(Sender: TObject);
     procedure EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     { #161: the field's key and editing events are the combo's, as one control's are in LCL. }
@@ -2226,14 +2228,14 @@ begin
   { #161: nothing open, no close-up -- OnCloseUp fired on every keystroke that matched no item,
     and from Clear. }
   if not FOpen and not ((FPopup <> nil) and FPopup.IsOpen) then Exit;
-  FOpen := False;
-  { If the popup is open, close it — FPopup.Close fires PopupClosed (OnClose)
-    which mirrors FCloseUpTick, Invalidates, and calls DoCloseUp. }
-  if (FPopup <> nil) and FPopup.IsOpen then
+  { FPopup.Close fires PopupClosed (OnClose), which clears FOpen and calls DoCloseUp: also for a list
+    that its widgetset has hidden by itself. }
+  if FPopup <> nil then
   begin
-    FPopup.Close;   // → PopupClosed fires here
-    Exit;
+    FPopup.Close;
+    if not FOpen or FPopup.IsOpen then Exit;
   end;
+  FOpen := False;
   { Popup was not open (headless test path or already closed): record the tick
     and fire bookkeeping so the race guard still works in tests. }
   FCloseUpTick := GetTickCount64;

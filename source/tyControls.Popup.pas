@@ -15,7 +15,7 @@ unit tyControls.Popup;
 
 interface
 uses
-  Classes, SysUtils, Types, Controls, Forms, LCLType, LCLIntf,
+  Classes, SysUtils, Types, Controls, Forms, ExtCtrls, LCLType, LCLIntf, LMessages, LCLVersion,
   tyControls.Types, tyControls.Controller, tyControls.PlatformWS;
 
 // ---------------------------------------------------------------------------
@@ -73,6 +73,33 @@ type
     FCloseUpTick : QWord;           // tick when popup last closed (deactivate-reopen-race guard)
     FNoActivate  : Boolean;         // show without stealing activation (autocomplete popups)
     FRightToLeft : Boolean;         // alignment edge of the last Popup (Resize re-uses it)
+    { #789. A NoActivate popup never has the activation, so nothing tells it that the user has gone
+      elsewhere. While one is up it is watched for: another form becomes the active one, the
+      application loses the activation, a mouse button goes down anywhere but on the popup and the
+      anchor. The timer looks for what sends no notice (AnchorGone). }
+    FWatching    : Boolean;
+    FWatchTimer  : TTimer;
+    FHost        : TCustomForm;     // the anchor's form; may be gone, so only compared
+    FAnchorPos   : TPoint;          // where the anchor was on the screen as the popup was put there
+    { What was typed may move the anchor: OnChange comes after the popup, and a window manager moves
+      a form later still. So the popup goes with the anchor for these looks of the timer yet. }
+    FSettling    : Integer;
+    procedure Watch(AOn: Boolean);
+    function AnchorMoved: Boolean;
+    { The anchor is not where the popup is any more: it has moved, with its form or on it, or it is
+      on another form. Or that form is hidden, minimized, or disabled, as by a dialog of the
+      system. }
+    function AnchorGone: Boolean;
+    { Close, once what the user did there is through. }
+    procedure WentElsewhere(Sender: TObject);
+    procedure ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+    {$IF LCL_FULLVERSION >= 4990000}
+    procedure AppUserInput(Sender: TObject; var Msg: TLMessage);
+    {$ELSE}
+    procedure AppUserInput(Sender: TObject; Msg: Cardinal);
+    {$ENDIF}
+    procedure InputSeen(ASender: TObject; AMsg: Cardinal);
+    procedure WatchTick(Sender: TObject);
 
     procedure FormDeactivate(Sender: TObject);
     procedure FormResize(Sender: TObject);
@@ -82,7 +109,7 @@ type
       panel) and GDK unmapped it. Sync the LCL side. Deferred so we never re-enter teardown from
       inside GDK's own hide; idempotent because the signal also fires when we hide ourselves. }
     procedure HandleCompositorDismiss(Sender: TObject);
-    procedure DeferredCompositorClose(Data: PtrInt);
+    procedure DeferredClose(Data: PtrInt);
   public
     constructor Create;
     destructor Destroy; override;
@@ -129,7 +156,8 @@ type
       (e.g. an editable ComboBox's embedded edit) keeps focus and keystrokes keep
       flowing. On Win32 the window is never activated, not even for a moment (#628);
       elsewhere it is shown as usual and the owner puts the focus back. Either way the
-      popup does not close on OnDeactivate, so the OWNER must drive Close (focus-out /
+      popup does not close on OnDeactivate: it closes by itself when the user goes elsewhere
+      (#789), and the OWNER must drive Close for the rest (focus-out within the form /
       row-click / Escape). Default False (list-mode popups activate and auto-close on
       deactivate, unchanged). Set before Popup. }
     property NoActivate: Boolean read FNoActivate write FNoActivate;
@@ -155,6 +183,12 @@ type
 procedure TyHandPopupFont(APopupForm: TCustomForm; AContent, AAnchor: TControl);
 
 implementation
+
+const
+  { #789. How often a passive popup looks whether its anchor is there, in ms (TTyPopover's), and for
+    how many looks after it was put there it goes with an anchor that moves. }
+  CWatchMs = 50;
+  CSettleLooks = 4;
 
 procedure TyHandPopupFont(APopupForm: TCustomForm; AContent, AAnchor: TControl);
 var
@@ -268,6 +302,8 @@ destructor TTyDropdownPopup.Destroy;
 begin
   // Detach handlers before freeing the form to prevent callbacks into a
   // half-destroyed object during TForm's own destruction.
+  Watch(False);
+  FWatchTimer.Free;
   if FForm <> nil then
   begin
     FForm.OnDeactivate := nil;
@@ -367,6 +403,11 @@ begin
 
   ApplyRegion(PopupW, PopupH);
   Application.QueueAsyncCall(@DeferredReapplyGeometry, 0);
+
+  FHost := ParentForm;
+  FAnchorPos := AnchorTL;
+  FSettling := CSettleLooks;
+  Watch(FNoActivate);
 end;
 
 procedure TTyDropdownPopup.Resize(AContentWidth, AContentHeight: Integer);
@@ -388,6 +429,8 @@ begin
   H := FRect.Bottom - FRect.Top;
   FForm.SetBounds(FRect.Left, FRect.Top, W, H);
   ApplyRegion(W, H);
+  FAnchorPos := AnchorTL;
+  FSettling := CSettleLooks;
 end;
 
 procedure TTyDropdownPopup.Close;
@@ -396,7 +439,11 @@ begin
   if FClosing then Exit;
   FClosing := True;
   try
-    WasVisible := (FForm <> nil) and FForm.Visible;
+    { Watched, it was open: Qt hides a popup by itself when the mouse is pressed outside. }
+    WasVisible := FWatching or IsOpen;
+    Watch(False);
+    { A close that is still to come was for this popup, not for the next one. }
+    if Application <> nil then Application.RemoveAsyncCalls(Self);
     if WasVisible then
     begin
       // Detach deactivate to prevent re-entering Close from TForm.Hide.
@@ -494,6 +541,91 @@ begin
   Close;
 end;
 
+procedure TTyDropdownPopup.Watch(AOn: Boolean);
+begin
+  if AOn = FWatching then Exit;
+  FWatching := AOn;
+  if AOn and (FWatchTimer = nil) then
+  begin
+    FWatchTimer := TTimer.Create(nil);
+    FWatchTimer.Interval := CWatchMs;
+    FWatchTimer.OnTimer := @WatchTick;
+  end;
+  FWatchTimer.Enabled := AOn;
+  // At the end of the program these are gone before the popup.
+  if (Application = nil) or (Screen = nil) then Exit;
+  if AOn then
+  begin
+    Application.AddOnDeactivateHandler(@WentElsewhere);
+    Application.AddOnUserInputHandler(@AppUserInput);
+    Screen.AddHandlerActiveFormChanged(@ActiveFormChanged);
+  end
+  else
+  begin
+    Application.RemoveOnDeactivateHandler(@WentElsewhere);
+    Application.RemoveOnUserInputHandler(@AppUserInput);
+    Screen.RemoveHandlerActiveFormChanged(@ActiveFormChanged);
+  end;
+end;
+
+function TTyDropdownPopup.AnchorMoved: Boolean;
+begin
+  Result := FAnchor.ClientToScreen(Types.Point(0, 0)) <> FAnchorPos;   // LCL makes no window for it
+end;
+
+function TTyDropdownPopup.AnchorGone: Boolean;
+begin
+  if GetParentForm(FAnchor) <> FHost then Exit(True);
+  Result := (FHost <> nil) and (not FHost.HandleAllocated or not IsWindowVisible(FHost.Handle)
+    or IsIconic(FHost.Handle) or not IsWindowEnabled(FHost.Handle)) or AnchorMoved;
+end;
+
+procedure TTyDropdownPopup.WentElsewhere(Sender: TObject);
+begin
+  Application.QueueAsyncCall(@DeferredClose, 0);
+end;
+
+procedure TTyDropdownPopup.ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+begin
+  { Its own window has the activation for a moment where the widgetset gives it to every window
+    that shows. }
+  if (Form <> FForm) and (Form <> FHost) then WentElsewhere(nil);
+end;
+
+{$IF LCL_FULLVERSION >= 4990000}
+procedure TTyDropdownPopup.AppUserInput(Sender: TObject; var Msg: TLMessage);
+begin
+  InputSeen(Sender, Msg.Msg);
+end;
+{$ELSE}
+procedure TTyDropdownPopup.AppUserInput(Sender: TObject; Msg: Cardinal);
+begin
+  InputSeen(Sender, Msg);
+end;
+{$ENDIF}
+
+procedure TTyDropdownPopup.InputSeen(ASender: TObject; AMsg: Cardinal);
+begin
+  case AMsg of
+    LM_LBUTTONDOWN, LM_RBUTTONDOWN, LM_MBUTTONDOWN, LM_XBUTTONDOWN, LM_NCLBUTTONDOWN: ;
+  else
+    Exit;
+  end;
+  // A press on the frame of a window names no control.
+  if (ASender is TControl) and ((GetParentForm(TControl(ASender)) = FForm)
+     or (FAnchor is TWinControl) and TWinControl(FAnchor).ContainsControl(TControl(ASender))) then Exit;
+  WentElsewhere(nil);
+end;
+
+procedure TTyDropdownPopup.WatchTick(Sender: TObject);
+begin
+  { Resize starts the looks again, so it follows an anchor that is still moving, a popover that
+    slides in say, until that rests. }
+  Dec(FSettling);
+  if (FSettling > 0) and AnchorMoved then Resize(FForm.Width, FForm.Height);
+  if not IsOpen or AnchorGone then WentElsewhere(nil);
+end;
+
 { One event-loop turn after Show, once Qt's map-time reparent/flag churn has
   settled — re-assert bounds and region so they stick on Qt/X11. }
 procedure TTyDropdownPopup.DeferredReapplyGeometry(Data: PtrInt);
@@ -513,10 +645,10 @@ end;
 procedure TTyDropdownPopup.HandleCompositorDismiss(Sender: TObject);
 begin
   if not FClosing then
-    Application.QueueAsyncCall(@DeferredCompositorClose, 0);
+    Application.QueueAsyncCall(@DeferredClose, 0);
 end;
 
-procedure TTyDropdownPopup.DeferredCompositorClose(Data: PtrInt);
+procedure TTyDropdownPopup.DeferredClose(Data: PtrInt);
 begin
   Close;
 end;

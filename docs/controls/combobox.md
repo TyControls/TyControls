@@ -177,7 +177,7 @@ DroppedDown = False → DropDown
 
 弹出窗口通过以下三条路径关闭：
 
-1. **失焦关闭**：`FPopup.OnDeactivate` → `CloseUp`（点击弹出窗口外部时触发）。
+1. **失焦关闭**：`FPopup.OnDeactivate` → `CloseUp`（点击弹出窗口外部时触发）。输入时弹出的过滤列表不抢激活，光标还在字段里；字段失去焦点、在组合框和列表以外的地方按下鼠标、切到别的窗体或程序，或者组合框所在的窗体隐藏、最小化、被系统对话框（`MessageBox`、打开文件等）禁用，或者组合框换了位置（窗体移动、容器滚动），它就关闭。输入时 `OnChange` 自己移动了窗体或组合框，列表跟着走，不关。3.0.7 以前只有字段失去焦点时才关（#789）。
 2. **按键**：弹出窗口的 `KeyPreview=True`，`OnKeyDown` 捕获 `Esc` → `CloseUp`，`Enter` / `Tab` 选中高亮行再关闭；组合框自身的 `KeyDown` 也处理 `Esc`（当 `DroppedDown=True` 时）。
 
 没有打开的列表时 `CloseUp` 什么都不做，也不触发 `OnCloseUp`；已经打开时 `DropDown` / `DroppedDown := True` 不会再打开一次（`OnGetItems` / `OnDropDown` 只触发一次），禁用的组合框也打不开。
