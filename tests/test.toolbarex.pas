@@ -152,6 +152,7 @@ type
     procedure TearDown; override;
   published
     procedure TestAComboBoxInTheFlyout;
+    procedure TestTheListThatTypingOpens;
     procedure TestAMenuOfATool;
     procedure TestAToolThatIsClickedClosesIt;
     procedure TestAToolThatShowsAPopover;
@@ -1628,6 +1629,21 @@ begin
   OpenListOf(FCombo);
   ClickAt(FEdit);
   CheckOnTheBar('a click elsewhere with the list open');
+end;
+
+{ #789: that list never has the activation, and stayed as the flyout went. }
+procedure TToolBarExOpened766Test.TestTheListThatTypingOpens;
+begin
+  FCombo.Style := csDropDown;
+  OpenFlyout;
+  FCombo.SetFocus;
+  SendMessage(GetFocus, LM_CHAR, Ord('T'), 0);
+  Pump720(120);
+  AssertTrue('the list is open, and stays', FCombo.DroppedDown);
+  CheckOpen('with the list open');
+  ClickAt(FEdit);
+  Pump720(120);
+  CheckOnTheBar('a click elsewhere');
 end;
 
 { By its arrow or by its whole face, whose OnClick runs as well: the flyout stays for the menu. }

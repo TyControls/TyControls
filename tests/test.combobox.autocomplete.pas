@@ -90,7 +90,8 @@ implementation
 
 {$IFDEF LCLWin32}
 uses
-  Windows, LMessages, tyControls.PlatformWS, tyControls.Popover, tyControls.ScrollBar;
+  Windows, LMessages, tyControls.PlatformWS, tyControls.Popover, tyControls.ScrollBar,
+  tyControls.TyLabel, tyControls.Panel, tyControls.Popup;
 {$ENDIF}
 
 type
@@ -939,6 +940,7 @@ type
     procedure LogCloseUp(Sender: TObject);
     procedure LogEnter(Sender: TObject);
     procedure LogExit(Sender: TObject);
+    procedure LogPress(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure FormDeactivate(Sender: TObject);
     procedure FormActivate(Sender: TObject);
     procedure OwnerProc(var AMessage: TLMessage);
@@ -949,6 +951,14 @@ type
     procedure TakeActive(AOwner: TCustomForm; C: TTyComboBox);
     procedure AssertPassive(const AMsg: string; AOwner: TCustomForm; C: TTyComboBox);
     procedure InModal(Data: PtrInt);
+    { #789: a combo box on AParent with the list open that typing opens. }
+    function Typed(AOwner: TCustomForm; AParent: TWinControl): TTyComboBox;
+    { The list goes within a moment, and OnCloseUp comes once. }
+    procedure AssertCloses(const AMsg: string; C: TTyComboBox);
+    procedure AssertStays(const AMsg: string; C: TTyComboBox);
+    procedure InModal789(Data: PtrInt);
+    { OnChange: the form goes on by 7 pixels. }
+    procedure MoveTheForm(Sender: TObject);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -966,6 +976,25 @@ type
     procedure TestAComboInAPopoverKeepsThePopoverOpen;
     procedure TestOverAStayOnTopForm;
     procedure TestInAModalDialog;
+    { #789: the user goes elsewhere, and the list does not stay behind. }
+    procedure TestGoingToAnotherFormClosesTheList;
+    procedure TestLeavingTheApplicationClosesTheList;
+    procedure TestAPressAnywhereElseClosesTheList;
+    procedure TestAPressOnTheComboBoxIsItsOwn;
+    procedure TestTheListDoesNotStayWithoutItsForm;
+    procedure TestTheListDoesNotStayWhereTheComboBoxWas;
+    procedure TestTheListGoesWithAFormThatTypingMoves;
+    procedure TestAListWhoseComboBoxRestsIsLeftAlone;
+    procedure TestTheListStaysWhileItsFormGrows;
+    procedure TestGoingFromAPopoverClosesTheList;
+    procedure TestADialogClosesTheList;
+    procedure TestTheListsOwnWindowIsNotElsewhere;
+    procedure TestTheArrowsListIsNotWatched;
+    procedure TestTheWatchingEndsWithTheList;
+    procedure TestAListItsWidgetsetHidesIsClosed;
+    procedure TestAHiddenListClosesOnceWhenNothingMatches;
+    procedure TestACloseThatIsLateLeavesTheNextListOpen;
+    procedure TestAComboBoxThatIsFreedWithItsListOpen;
   end;
 
 var
@@ -1079,6 +1108,12 @@ end;
 procedure TComboSuggestActivation628Test.LogExit(Sender: TObject);
 begin
   FLog := FLog + 'exit ';
+end;
+
+procedure TComboSuggestActivation628Test.LogPress(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  FLog := FLog + 'press ';
 end;
 
 procedure TComboSuggestActivation628Test.FormDeactivate(Sender: TObject);
@@ -1671,6 +1706,548 @@ begin
     FCombos.Remove(FDialogCombo);
     FreeAndNil(FDialogCombo);
     FreeAndNil(FDialog);
+  end;
+end;
+
+{ ---- #789 ---- }
+
+function TComboSuggestActivation628Test.Typed(AOwner: TCustomForm; AParent: TWinControl): TTyComboBox;
+begin
+  Result := NewCombo(AParent);
+  TakeActive(AOwner, Result);
+  TypeInto(Result, 'A');
+  Settle;
+  AssertPassive('setup', AOwner, Result);
+  AssertStays('setup', Result);
+  FLog := '';
+end;
+
+procedure TComboSuggestActivation628Test.AssertCloses(const AMsg: string; C: TTyComboBox);
+var i: Integer;
+begin
+  for i := 1 to 100 do
+    if C.DroppedDown then Settle;
+  AssertFalse(AMsg + ': the list is closed', C.DroppedDown or Windows.IsWindowVisible(PopupOf(C).Handle));
+  for i := 1 to 4 do Settle;
+  AssertEquals(AMsg + ': OnCloseUp', 1, Length(FLog) - Length(StringReplace(FLog, 'closeup ', 'closeup', [rfReplaceAll])));
+end;
+
+procedure TComboSuggestActivation628Test.AssertStays(const AMsg: string; C: TTyComboBox);
+var i: Integer;
+begin
+  for i := 1 to 8 do Settle;   // longer than the list goes with the combo box after a letter
+  AssertTrue(AMsg + ': the list is open', C.DroppedDown and Windows.IsWindowVisible(PopupOf(C).Handle));
+  AssertEquals(AMsg + ': OnCloseUp', 0, Pos('closeup', FLog));
+end;
+
+procedure TComboSuggestActivation628Test.TestGoingToAnotherFormClosesTheList;
+var c: TTyComboBox; other: TForm;
+begin
+  other := TForm.CreateNew(nil);
+  try
+    other.SetBounds(-3500, -3500, 200, 100);
+    c := Typed(FForm, FForm);
+    other.Show;
+    Settle;
+    Windows.SetActiveWindow(other.Handle);
+    AssertCloses('another form', c);
+    AssertEquals('the text stays', 'A', c.Text);
+    // back again, and on
+    TakeActive(FForm, c);
+    TypeInto(c, 'p');
+    Settle;
+    AssertPassive('typing goes on', FForm, c);
+    AssertStays('and', c);
+    FLog := '';
+    ClickAt(other, 20, 20);   // its press alone, as from a window that takes no activation
+    AssertCloses('a press on another form', c);
+  finally
+    other.Free;
+  end;
+end;
+
+procedure TComboSuggestActivation628Test.TestLeavingTheApplicationClosesTheList;
+var c: TTyComboBox;
+begin
+  Forms.Application.IntfAppActivate;   // it need not have the foreground here
+  try
+    c := Typed(FForm, FForm);
+    Forms.Application.IntfAppDeactivate;   // what the widgetset calls
+    AssertCloses('another application', c);
+  finally
+    Forms.Application.IntfAppActivate;
+  end;
+end;
+
+procedure TComboSuggestActivation628Test.TestAPressAnywhereElseClosesTheList;
+var c: TTyComboBox; lab: TTyLabel; panel: TTyPanel; i: Integer;
+const Msgs: array[0..3] of UINT = (WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN);
+begin
+  lab := TTyLabel.Create(nil);
+  panel := TTyPanel.Create(nil);
+  try
+    lab.Parent := FForm;
+    lab.SetBounds(10, 100, 60, 20);
+    panel.Parent := FForm;
+    panel.SetBounds(10, 140, 60, 40);
+    panel.OnMouseDown := @LogPress;
+    for i := 0 to High(Msgs) do
+    begin
+      c := Typed(FForm, FForm);
+      { HTCLIENT for the frame: a press on the caption would start to drag the window }
+      Windows.SendMessage(FForm.Handle, Msgs[i], HTCLIENT, MakeLParam(300, 250));
+      AssertCloses('on the form, ' + IntToStr(i), c);
+      AssertTrue('the field has the focus still', Windows.GetFocus = FieldOf(c).Handle);
+      FCombos.Remove(c);
+      Unwatch;
+      c.Free;
+    end;
+    c := Typed(FForm, FForm);
+    ClickAt(FForm, 20, 110);
+    AssertCloses('on a label', c);
+    Unwatch;
+    FCombos.Remove(c);
+    c.Free;
+    c := Typed(FForm, FForm);
+    ClickAt(panel, 5, 5);
+    AssertCloses('on a panel', c);
+    AssertEquals('which has its press first', 'press closeup ', FLog);
+  finally
+    lab.Free;
+    panel.Free;
+  end;
+end;
+
+procedure TComboSuggestActivation628Test.TestAPressOnTheComboBoxIsItsOwn;
+var c: TTyComboBox;
+begin
+  c := Typed(FForm, FForm);
+  ClickAt(FieldOf(c), FieldOf(c).Width - 3, 3);   // the caret after the text
+  AssertStays('in the field', c);
+  TypeInto(c, 'p');
+  Settle;
+  AssertPassive('typing goes on', FForm, c);
+  Windows.SendMessage(FForm.Handle, WM_MOUSEMOVE, 0, MakeLParam(300, 250));
+  AssertStays('and the pointer may go over the form', c);
+  { closed by the press, the list would open again with the click }
+  Windows.SendMessage(c.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(c.Width - 5, c.Height div 2));
+  AssertStays('on the arrow, until the button comes up', c);
+  Windows.SendMessage(c.Handle, WM_LBUTTONUP, 0, MakeLParam(c.Width - 5, c.Height div 2));
+end;
+
+procedure TComboSuggestActivation628Test.TestTheListDoesNotStayWithoutItsForm;
+var c: TTyComboBox; own, other: TForm; way: Integer;
+const Ways: array[0..6] of string = ('hidden', 'minimized', 'minimized by the system',
+  'moved sideways', 'moved down', 'the combo box on another form', 'under a dialog of the system');
+begin
+  for way := 0 to High(Ways) do
+  begin
+    own := TForm.CreateNew(nil);
+    other := TForm.CreateNew(nil);
+    c := nil;
+    { minimized with another form there, Windows says something of it that closes the list }
+    FForm.Visible := not (way in [1, 2]);
+    try
+      other.SetBounds(-3500, -3500, 300, 200);
+      if way = 5 then other.Show;   // in the same place: the combo box is there on either
+      own.SetBounds(-3500, -3500, 300, 200);
+      own.Show;
+      Settle;
+      c := Typed(own, own);
+      case way of
+        0: own.Hide;
+        1:
+          begin   // at once: the list still goes with a combo box that moves
+            TypeInto(c, 'p');
+            own.WindowState := wsMinimized;
+          end;
+        2: Windows.ShowWindow(own.Handle, SW_SHOWMINNOACTIVE);
+        3: own.Left := own.Left + 1;
+        4: own.Top := own.Top + 1;
+        5: c.Parent := other;
+        6: Windows.EnableWindow(own.Handle, False);   // MessageBox and the file dialogs do this
+      end;
+      AssertCloses(Ways[way], c);
+    finally
+      Unwatch;
+      FCombos.Remove(c);
+      c.Free;
+      own.Free;
+      other.Free;
+      FForm.Visible := True;
+    end;
+  end;
+end;
+
+{ The form stays, and the place of the combo box on it changes. }
+procedure TComboSuggestActivation628Test.TestTheListDoesNotStayWhereTheComboBoxWas;
+var c: TTyComboBox; box: TScrollBox; inner: TTyPanel; page: TForm; way: Integer;
+const Ways: array[0..3] of string = ('moved on its form', 'the panel moved', 'scrolled',
+  'on a form in a form that moved');
+begin
+  for way := 0 to High(Ways) do
+  begin
+    c := nil;
+    page := TForm.CreateNew(nil);
+    box := TScrollBox.Create(nil);
+    try
+      box.SetBounds(0, 0, 300, 100);
+      box.Parent := FForm;
+      inner := TTyPanel.Create(box);
+      inner.SetBounds(0, 0, 250, 400);
+      inner.Parent := box;
+      if way = 3 then
+      begin
+        page.BorderStyle := bsNone;
+        page.SetBounds(0, 0, 200, 80);
+        page.Parent := inner;
+        page.Visible := True;
+        c := Typed(FForm, page);
+      end
+      else
+        c := Typed(FForm, inner);
+      case way of
+        0: c.Top := c.Top + 9;
+        1: inner.Left := 9;
+        2: box.VertScrollBar.Position := 9;
+        3: page.Left := 9;
+      end;
+      AssertCloses(Ways[way], c);
+    finally
+      Unwatch;
+      FCombos.Remove(c);
+      c.Free;
+      page.Free;
+      box.Free;
+    end;
+  end;
+end;
+
+procedure TComboSuggestActivation628Test.MoveTheForm(Sender: TObject);
+begin
+  FOwner.Left := FOwner.Left + 7;
+end;
+
+{ A monitor where the forms of these tests are: a list is not put outside the one there is. }
+function WideMonitor(const AAnchorScreen: TRect): TRect;
+begin
+  Result := Types.Rect(-10000, -10000, 10000, 10000);
+end;
+
+{ OnChange comes after the list is there. }
+procedure TComboSuggestActivation628Test.TestTheListGoesWithAFormThatTypingMoves;
+var c: TTyComboBox; own: TForm; i: Integer;
+begin
+  own := TForm.CreateNew(nil);
+  c := nil;
+  TyPopupWorkArea := @WideMonitor;
+  try
+    own.SetBounds(-3500, -3500, 300, 200);
+    own.Show;
+    Settle;
+    c := NewCombo(own);
+    c.Items.Add('Appendix');
+    TakeActive(own, c);
+    c.OnChange := @MoveTheForm;
+    for i := 1 to 3 do   // the first letter opens it, the others find it open
+    begin
+      if i = 1 then TypeInto(c, 'A') else TypeInto(c, 'p');
+      AssertStays('typing goes on', c);
+      AssertEquals('the form moves', -3500 + 7 * i, own.Left);
+      AssertEquals('and the list with it', c.ClientToScreen(Types.Point(0, 0)).X, PopupOf(c).Left);
+    end;
+    { and as long as it moves, as a popover does that slides in }
+    TypeInto(c, 'e');
+    for i := 1 to 20 do
+    begin
+      own.Left := own.Left + 3;
+      Forms.Application.ProcessMessages;
+      Sleep(25);
+    end;
+    AssertStays('a form that slides', c);
+    AssertEquals('the list where it comes to rest', c.ClientToScreen(Types.Point(0, 0)).X,
+      PopupOf(c).Left);
+    own.Left := own.Left + 7;
+    AssertCloses('moved by something else', c);
+  finally
+    TyPopupWorkArea := @TyMonitorWorkArea;
+    Unwatch;
+    FCombos.Remove(c);
+    c.Free;
+    own.Free;
+  end;
+end;
+
+{ Put in its place again it would be drawn again as well: only where the combo box has moved. }
+procedure TComboSuggestActivation628Test.TestAListWhoseComboBoxRestsIsLeftAlone;
+var c: TTyComboBox; x: Integer;
+begin
+  c := NewCombo(FForm);
+  TakeActive(FForm, c);
+  TypeInto(c, 'A');
+  Forms.Application.ProcessMessages;   // what the opening left to do
+  x := PopupOf(c).Left + 5;
+  PopupOf(c).Left := x;
+  AssertStays('looked at', c);
+  AssertEquals('and not moved', x, PopupOf(c).Left);
+end;
+
+procedure TComboSuggestActivation628Test.TestTheListStaysWhileItsFormGrows;
+var c: TTyComboBox; own: TForm;
+begin
+  own := TForm.CreateNew(nil);
+  c := nil;
+  try
+    own.SetBounds(-3500, -3500, 300, 200);
+    own.Show;
+    Settle;
+    c := Typed(own, own);
+    own.Height := 260;   // room for what was found, say
+    own.Width := 340;
+    AssertStays('a larger form', c);
+    TypeInto(c, 'p');
+    AssertStays('typing goes on', c);
+  finally
+    Unwatch;
+    FCombos.Remove(c);
+    c.Free;
+    own.Free;
+  end;
+end;
+
+procedure TComboSuggestActivation628Test.TestGoingFromAPopoverClosesTheList;
+var
+  p: TTyPopover;
+  panel: TWinControl;
+  c: TTyComboBox;
+  way: Integer;
+begin
+  for way := 0 to 1 do
+  begin
+    c := nil;
+    panel := TWinControl.Create(nil);
+    p := TTyPopover.Create(nil);
+    try
+      panel.Parent := FForm;
+      panel.SetBounds(10, 50, 200, 60);
+      panel.Visible := False;
+      c := NewCombo(panel);
+      p.Content := panel;
+      p.AnimationOptions.FadeEffect := False;
+      p.AnimationOptions.MoveEffect := False;
+      p.ShowAt(Types.Rect(FForm.Left + 20, FForm.Top + 60, FForm.Left + 120, FForm.Top + 84));
+      Settle;
+      TakeActive(GetParentForm(panel), c);
+      TypeInto(c, 'A');
+      AssertStays('in the popover', c);
+      AssertTrue('which stays, too', p.Showing);
+      Unwatch;
+      FLog := '';
+      if way = 0 then Windows.SetActiveWindow(FForm.Handle) else p.Hide;
+      AssertCloses('out of the popover, ' + IntToStr(way), c);
+      AssertFalse('the popover is closed', p.Showing);
+    finally
+      Unwatch;
+      FCombos.Remove(c);
+      c.Free;
+      p.Free;
+      panel.Free;
+    end;
+  end;
+end;
+
+procedure TComboSuggestActivation628Test.InModal789(Data: PtrInt);
+begin
+  try
+    try
+      FModalFailure := '';
+      AssertCloses('under a dialog', FDialogCombo);
+    except
+      on E: Exception do FModalFailure := E.Message;
+    end;
+  finally
+    FDialog.ModalResult := mrOk;
+  end;
+end;
+
+procedure TComboSuggestActivation628Test.TestADialogClosesTheList;
+begin
+  FDialogCombo := Typed(FForm, FForm);
+  FDialog := TForm.CreateNew(nil);
+  try
+    FDialog.SetBounds(-3500, -3500, 300, 200);
+    FDialog.PopupMode := pmExplicit;
+    FDialog.PopupParent := FForm;
+    FModalFailure := 'the dialog never ran its test';
+    Forms.Application.QueueAsyncCall(@InModal789, 0);
+    FDialog.ShowModal;
+    Settle;
+    if FModalFailure <> '' then Fail(FModalFailure);
+  finally
+    FreeAndNil(FDialog);
+  end;
+end;
+
+{ On other widgetsets the window of the list has the activation as it shows, and after a press on it. }
+procedure TComboSuggestActivation628Test.TestTheListsOwnWindowIsNotElsewhere;
+var c: TTyComboBox;
+begin
+  c := Typed(FForm, FForm);
+  Windows.SetActiveWindow(PopupOf(c).Handle);
+  Settle;
+  AssertSame('setup: the list has the activation', PopupOf(c), Screen.ActiveCustomForm);
+  AssertStays('the list itself', c);
+  Windows.SetActiveWindow(FForm.Handle);
+  Settle;
+  AssertSame('setup: the form has it again', FForm, Screen.ActiveCustomForm);
+  AssertStays('and back', c);
+end;
+
+{ That one has the activation, and goes when it loses it, whatever else is done to it. }
+procedure TComboSuggestActivation628Test.TestTheArrowsListIsNotWatched;
+var c: TTyComboBox;
+begin
+  c := Typed(FForm, FForm);
+  PressIn(c, VK_ESCAPE);
+  AssertCloses('Escape', c);
+  FLog := '';
+  c.DropDown;
+  Settle;
+  Windows.SendMessage(FForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(300, 250));
+  Windows.SendMessage(FForm.Handle, WM_LBUTTONUP, 0, MakeLParam(300, 250));
+  AssertStays('the arrow''s list', c);
+  Windows.SetActiveWindow(FForm.Handle);
+  AssertCloses('and it goes with the activation', c);
+end;
+
+var
+  Ticks789: Integer;
+
+{ Counts what the timers of this thread send. }
+function CountTicks789(ACode: Integer; AWParam: WPARAM; ALParam: LPARAM): LRESULT; stdcall;
+begin
+  if (ACode = HC_ACTION) and (AWParam = PM_REMOVE) and (PMsg(ALParam)^.message = WM_TIMER) then
+    Inc(Ticks789);
+  Result := Windows.CallNextHookEx(0, ACode, AWParam, ALParam);
+end;
+
+{ The timers that go off in eight looks of the watching one, which is 400 ms. }
+function TicksNow: Integer;
+var
+  hook: HHOOK;
+  t0: QWord;
+begin
+  Ticks789 := 0;
+  hook := Windows.SetWindowsHookEx(WH_GETMESSAGE, @CountTicks789, 0, Windows.GetCurrentThreadId);
+  t0 := GetTickCount64;
+  repeat
+    Forms.Application.ProcessMessages;
+    Sleep(5);
+  until GetTickCount64 - t0 > 400;
+  Windows.UnhookWindowsHookEx(hook);
+  Result := Ticks789;
+end;
+
+procedure TComboSuggestActivation628Test.TestTheWatchingEndsWithTheList;
+var c: TTyComboBox; before, open, after, i: Integer;
+begin
+  c := NewCombo(FForm);
+  TakeActive(FForm, c);
+  before := TicksNow;   // the caret's
+  TypeInto(c, 'A');
+  Settle;
+  AssertPassive('setup', FForm, c);
+  open := 0;
+  for i := 1 to 8 do   // a busy machine may send none for a while
+    if open < before + 3 then open := TicksNow;
+  AssertTrue(Format('setup: a timer looks while the list is open (%d, %d)', [before, open]),
+    open >= before + 3);
+  PressIn(c, VK_ESCAPE);
+  AssertFalse('closed', c.DroppedDown);
+  after := TicksNow;
+  AssertTrue(Format('and not when it is closed (%d, %d, %d)', [before, open, after]),
+    after <= before + 1);
+end;
+
+{ Qt does so, on a press outside, and says nothing of it. }
+procedure TComboSuggestActivation628Test.TestAListItsWidgetsetHidesIsClosed;
+var c: TTyComboBox; before, after: Integer;
+begin
+  c := NewCombo(FForm);
+  TakeActive(FForm, c);
+  before := TicksNow;
+  TypeInto(c, 'A');
+  Settle;
+  AssertPassive('setup', FForm, c);
+  FLog := '';
+  PopupOf(c).Hide;
+  AssertCloses('hidden', c);
+  after := TicksNow;
+  AssertTrue(Format('nothing goes on looking (%d, %d)', [before, after]), after <= before + 1);
+  AssertTrue('the list is a tab stop again, for the arrow', c.PopupList.TabStop);
+  FLog := '';
+  TypeInto(c, 'p');
+  AssertStays('and it opens again', c);
+end;
+
+{ The same, and a letter that no item has comes before the next look at the list. }
+procedure TComboSuggestActivation628Test.TestAHiddenListClosesOnceWhenNothingMatches;
+var c: TTyComboBox;
+begin
+  c := Typed(FForm, FForm);
+  FLog := '';
+  PopupOf(c).Hide;
+  TypeInto(c, 'z');
+  AssertCloses('nothing matches', c);
+  AssertTrue('the list is a tab stop again, for the arrow', c.PopupList.TabStop);
+end;
+
+{ The press asks for a close, and before it comes the list is closed and opened again. }
+procedure TComboSuggestActivation628Test.TestACloseThatIsLateLeavesTheNextListOpen;
+var c: TTyComboBox; r: TRect;
+begin
+  c := Typed(FForm, FForm);
+  Windows.SendMessage(FForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(300, 250));
+  c.CloseUp;
+  FLog := '';
+  TypeInto(c, 'p');
+  AssertTrue('setup: open again', c.DroppedDown);
+  { what is to come for the new list still comes: it is put in its place once more }
+  r := PopupOf(c).BoundsRect;
+  PopupOf(c).SetBounds(r.Left + 5, r.Top + 5, 50, 50);
+  AssertStays('the next list', c);
+  AssertTrue('in its place', Types.EqualRect(r, PopupOf(c).BoundsRect));
+end;
+
+procedure TComboSuggestActivation628Test.TestAComboBoxThatIsFreedWithItsListOpen;
+var c: TTyComboBox; other: TForm; i: Integer;
+begin
+  other := TForm.CreateNew(nil);
+  try
+    other.SetBounds(-3500, -3500, 200, 100);
+    other.Show;
+    Settle;
+    c := Typed(FForm, FForm);
+    Unwatch;
+    FCombos.Remove(c);
+    c.Free;
+    for i := 1 to 4 do Settle;
+    ClickAt(FForm, 300, 250);
+    Windows.SetActiveWindow(other.Handle);
+    Forms.Application.IntfAppActivate;
+    Forms.Application.IntfAppDeactivate;
+    Forms.Application.IntfAppActivate;
+    Settle;
+    { and with the close under way }
+    c := Typed(FForm, FForm);
+    ClickAt(FForm, 300, 250);
+    Unwatch;
+    FCombos.Remove(c);
+    c.Free;
+    Settle;
+    AssertEquals('nothing more is heard', 0, Pos('closeup', FLog));
+  finally
+    other.Free;
   end;
 end;
 {$ENDIF}
