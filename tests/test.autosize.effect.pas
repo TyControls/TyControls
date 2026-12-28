@@ -9,7 +9,7 @@ unit test.autosize.effect;
 interface
 
 uses
-  Classes, SysUtils, Controls, Graphics, Forms, ExtCtrls, fpcunit, testregistry,
+  Classes, SysUtils, Types, Controls, Graphics, Forms, ExtCtrls, LCLIntf, LCLType, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.Edit,
   tyControls.NumericEdit, tyControls.SpinEdit, tyControls.ComboBox, tyControls.StatusBar,
   tyControls.ScrollBar, tyControls.Rating, tyControls.Memo, tyControls.TreeView,
@@ -17,7 +17,15 @@ uses
   tyControls.Steps, tyControls.Breadcrumb, tyControls.TyLabel, tyControls.HtmlLabel,
   tyControls.DateTimePicker, tyControls.Empty, tyControls.RichEdit.Ruler, tyControls.Alert,
   tyControls.Calendar, tyControls.Cascader, tyControls.TreeSelect, tyControls.Divider,
-  tyControls.HeaderControl, tyControls.LabeledEdit, tyControls.BuiltinThemes, test.dpi.support;
+  tyControls.HeaderControl, tyControls.LabeledEdit, tyControls.BuiltinThemes,
+  tyControls.MRUComboBox, tyControls.ComboBoxEx, tyControls.FontComboBox,
+  tyControls.FontSizeComboBox, tyControls.CheckComboBox, tyControls.ColorBox,
+  tyControls.ColorComboBox, tyControls.OfficeComboBox, tyControls.AdvancedComboBox,
+  tyControls.FilterComboBox, tyControls.ShellComboBox, tyControls.DB.Lists,
+  tyControls.ToolBar, tyControls.ToolBarEx, tyControls.ToolGroupPanel, tyControls.ControlBar,
+  tyControls.CoolBar, tyControls.Accordion, tyControls.PageScroller, tyControls.StackPanel,
+  tyControls.FlowPanel, tyControls.RelativePanel, tyControls.Panel,
+  tyControls.Form, test.dpi.support;
 
 type
   TAutoSizeEffectTest = class(TTestCase)
@@ -82,6 +90,39 @@ type
     procedure TestANewTextStillNarrowsAnHtmlLabel;
     procedure TestAFontStillNarrowsAnHtmlLabel;
     procedure TestAWidthOfItsOwnIsStillTheOneAnHtmlLabelWrapsAt;
+  end;
+
+  { #787: a combo box with an edit box, and a title bar, whose parts lie in them. LCL sizes a
+    control only on a form that shows, so these forms do, off the screen. }
+  TAutoSizePartsTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FCombo, FList, FPlain: TTyComboBox;
+    FBar: TTyTitleBar;
+    procedure NewForm(AClass: TFormClass);
+    procedure Rescale(AFrom, ATo: Integer);
+    procedure Combos;
+    { FCombo is as high as FList, which is pick-only, and its field is where the one of FPlain is,
+      which has no AutoSize. The height, for the caller to look at. }
+    function Fits(const AWhat: string): Integer;
+    procedure Bar(AClass: TFormClass);
+    { FBar has this height, and its buttons are where they belong. }
+    procedure CheckBar(const AWhat: string; AHeight: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestEveryComboInEveryStyle;
+    procedure TestAComboFollowsItsStyle;
+    procedure TestAComboWhoseStyleChanges;
+    procedure TestAComboInEveryContainer;
+    procedure TestATitleBarHasTheHeightOfTheTheme;
+    procedure TestATitleBarHasTheHeightTheFormPins;
+    procedure TestATitleBarIsHigherForAControlOnIt;
+    procedure TestATitleBarIsHigherForOneThatGoesByIt;
+    procedure TestATitleBarIsHigherForALabelThatWraps;
+    procedure TestASecondaryTitleBarIsAsHighAsThePrimary;
   end;
 
 implementation
@@ -769,7 +810,550 @@ begin
   AssertTrue('setup: narrowed to its widest line', narrowed > 0);
 end;
 
+{ TAutoSizePartsTest }
+
+const
+  cBig = 'font-size: 30px; padding: 12px 14px;';
+
+type
+  TPartAccess = class(TTyCustomComboBox);
+
+procedure TAutoSizePartsTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.LoadThemeCss(TyBuiltinThemeCss('system'));
+  FCtl.Mode := 'light';
+  FForm := nil;
+end;
+
+procedure TAutoSizePartsTest.TearDown;
+begin
+  FreeAndNil(FForm);
+  FCtl.Free;
+end;
+
+procedure TAutoSizePartsTest.NewForm(AClass: TFormClass);
+begin
+  FreeAndNil(FForm);
+  FForm := AClass.CreateNew(nil);
+  FForm.Position := poDesigned;
+  FForm.SetBounds(20000, 100, 600, 400);
+  FForm.Font.PixelsPerInch := 96;
+end;
+
+procedure TAutoSizePartsTest.Rescale(AFrom, ATo: Integer);
+begin
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, AFrom, ATo, FForm.Width, MulDiv(FForm.Width, ATo, AFrom));
+  Application.ProcessMessages;
+end;
+
+function FieldOf(ACombo: TTyCustomComboBox): TControl;
+var
+  i: Integer;
+begin
+  for i := 0 to ACombo.ControlCount - 1 do
+    if ACombo.Controls[i].Visible and (ACombo.Controls[i] is TTyEdit) then Exit(ACombo.Controls[i]);
+  Result := nil;
+end;
+
+function BoundsText(AControl: TControl): string;
+begin
+  if AControl = nil then Exit('none');
+  Result := Format('%d,%d %d x %d', [AControl.Left, AControl.Top, AControl.Width, AControl.Height]);
+end;
+
+procedure TAutoSizePartsTest.Combos;
+
+  function Make(ATop: Integer; AStyle: TTyComboBoxStyle; AAutoSize: Boolean): TTyComboBox;
+  begin
+    Result := TTyComboBox.Create(FForm);
+    Result.Controller := FCtl;
+    Result.Parent := FForm;
+    Result.SetBounds(10, ATop, 160, 70);
+    Result.Style := AStyle;
+    Result.AutoSize := AAutoSize;
+  end;
+
+begin
+  NewForm(TForm);
+  FCombo := Make(10, csDropDown, True);
+  FList := Make(110, csDropDownList, True);
+  FPlain := Make(210, csDropDown, False);
+  FForm.Show;
+  Application.ProcessMessages;
+end;
+
+function TAutoSizePartsTest.Fits(const AWhat: string): Integer;
+begin
+  Application.ProcessMessages;
+  Result := FCombo.Height;
+  AssertEquals(AWhat + ': the height a pick-only one asks for', FList.Height, Result);
+  AssertEquals(AWhat + ': its width stays', FPlain.Width, FCombo.Width);
+  FPlain.Height := Result;
+  AssertEquals(AWhat + ': the field is where it is without AutoSize',
+    BoundsText(FieldOf(FPlain)), BoundsText(FieldOf(FCombo)));
+end;
+
+procedure TAutoSizePartsTest.TestEveryComboInEveryStyle;
+const
+  All: array[0..13] of TControlClass = (TTyComboBox, TTyMRUComboBox, TTyComboBoxEx,
+    TTyFontComboBox, TTyFontSizeComboBox, TTyDBComboBox, TTyDBLookupComboBox, TTyCheckComboBox,
+    TTyColorBox, TTyColorComboBox, TTyOfficeComboBox, TTyAdvancedComboBox, TTyFilterComboBox,
+    TTyShellComboBox);
+var
+  i, h: Integer;
+  st: TTyComboBoxStyle;
+  rtl: Boolean;
+  c, plain: TPartAccess;
+  what: string;
+
+  function Make(ATop: Integer): TPartAccess;
+  begin
+    Result := TPartAccess(All[i].Create(FForm));
+    Result.Controller := FCtl;
+    Result.Parent := FForm;
+    Result.SetBounds(10, ATop, 160, 90);
+    Result.Style := st;
+  end;
+
+begin
+  for i := 0 to High(All) do
+    for st := Low(st) to High(st) do
+      for rtl := False to True do
+      begin
+        NewForm(TForm);
+        if rtl then FForm.BiDiMode := bdRightToLeft;
+        c := Make(10);
+        c.AutoSize := True;
+        plain := Make(150);
+        WriteStr(what, All[i].ClassName, ' ', st, ' right to left ', rtl);
+        FForm.Show;
+        Application.ProcessMessages;
+        { with an edit box and without, the same height; a simple one has a list, too, and keeps its own }
+        h := TyFieldPreferredHeight(c.CurrentStyle, c.ResolveFontSize(c.CurrentStyle), 96);
+        if c.Style = csSimple then h := 90;
+        AssertEquals(what, h, c.Height);
+        plain.Height := c.Height;
+        AssertEquals(what + ': the field', BoundsText(FieldOf(plain)), BoundsText(FieldOf(c)));
+        if c.Style = csSimple then
+          AssertEquals(what + ': the list', BoundsText(plain.PopupList), BoundsText(c.PopupList));
+      end;
+end;
+
+procedure TAutoSizePartsTest.TestAComboFollowsItsStyle;
+var
+  first, h: Integer;
+
+  procedure Grown(const AWhat: string);
+  begin
+    h := Fits(AWhat);
+    AssertTrue(Format('%s: %d, %d at first', [AWhat, h, first]), h > first + 8);
+  end;
+
+  procedure Override_(const S: string);
+  begin
+    FCombo.StyleOverride := S;
+    FList.StyleOverride := S;
+    FPlain.StyleOverride := S;
+  end;
+
+  procedure FontSize(ASize: Integer);
+  begin
+    FCombo.Font.Size := ASize;
+    FList.Font.Size := ASize;
+    FPlain.Font.Size := ASize;
+  end;
+
+  procedure Direction(AMode: TBiDiMode);
+  begin
+    FCombo.BiDiMode := AMode;
+    FList.BiDiMode := AMode;
+    FPlain.BiDiMode := AMode;
+  end;
+
+begin
+  Combos;
+  first := Fits('shown');
+  AssertTrue('not the 70 it had', first < 70);
+  FCtl.StyleOverride := 'TyComboBox { ' + cBig + ' }';
+  Grown('a theme with a larger font');
+  Rescale(96, 144);
+  Fits('that at 144');
+  Rescale(144, 96);
+  AssertEquals('and back at 96', h, Fits('back at 96'));
+  FCtl.StyleOverride := '';
+  AssertEquals('the theme it had', first, Fits('the theme it had'));
+  Override_(cBig);
+  Grown('its own StyleOverride');
+  Override_('');
+  AssertEquals('without it', first, Fits('without a StyleOverride'));
+  Direction(bdRightToLeft);
+  AssertEquals('right to left', first, Fits('right to left'));
+  Direction(bdLeftToRight);
+  AssertEquals('left to right', first, Fits('left to right'));
+  FCtl.LoadThemeCss('TyComboBox { padding: 4px 8px; }');
+  Fits('a theme without a font size');
+  FontSize(30);
+  Grown('its own font');
+  FontSize(9);
+  Fits('a small font again');
+  Rescale(96, 144);
+  h := Fits('at 144');
+  AssertTrue('higher at 144', h > first);
+  Rescale(144, 96);
+  Fits('at 96');
+end;
+
+procedure TAutoSizePartsTest.TestAComboWhoseStyleChanges;
+var
+  first: Integer;
+begin
+  Combos;
+  first := Fits('shown');
+  FCombo.Style := csDropDownList;
+  Application.ProcessMessages;
+  AssertEquals('pick-only', first, FCombo.Height);
+  FCombo.Style := csDropDown;
+  AssertEquals('with the edit box again', first, Fits('with the edit box again'));
+  FCombo.Style := csSimple;
+  Application.ProcessMessages;
+  FCombo.Height := 150;
+  Application.ProcessMessages;
+  AssertEquals('a simple one has the height it is given', 150, FCombo.Height);
+  FPlain.Style := csSimple;
+  FPlain.Height := 150;
+  AssertEquals('and its list has the room', BoundsText(FPlain.PopupList), BoundsText(FCombo.PopupList));
+  FPlain.Style := csDropDown;
+  FCombo.Style := csDropDown;
+  AssertEquals('and no longer', first, Fits('no longer simple'));
+  FCombo.Style := csSimple;
+  FCombo.Height := 150;
+  FCombo.Style := csDropDownList;
+  Application.ProcessMessages;
+  AssertEquals('from simple to pick-only', first, FCombo.Height);
+  FCombo.Style := csDropDown;
+  FCombo.AutoSize := False;
+  FCombo.Height := 60;
+  Application.ProcessMessages;
+  AssertEquals('without AutoSize the height it is given', 60, FCombo.Height);
+  FCombo.AutoSize := True;
+  AssertEquals('with it again', first, Fits('with it again'));
+end;
+
+procedure TAutoSizePartsTest.TestAComboInEveryContainer;
+const
+  Hosts: array[0..10] of TWinControlClass = (TTyPanel, TTyToolBar, TTyToolBarEx, TTyToolGroupPanel,
+    TTyControlBar, TTyCoolBar, TTyAccordion, TTyPageScroller, TTyStackPanel, TTyFlowPanel,
+    TTyRelativePanel);
+var
+  i, k, want: Integer;
+  host: TWinControl;
+  c: array[0..1] of TTyComboBox;
+  what: string;
+
+  procedure Check(const AWhat: string);
+  begin
+    Application.ProcessMessages;
+    AssertEquals(what + ', ' + AWhat, c[1].Height, c[0].Height);
+    AssertEquals(what + ', ' + AWhat + ': the height it asks for', want, c[0].Height);
+    AssertTrue(what + ', ' + AWhat + ': its field is in it', (FieldOf(c[0]).Left > 0)
+      and (FieldOf(c[0]).Top > 0));
+  end;
+
+begin
+  Combos;
+  want := Fits('on the form');
+  for i := 0 to High(Hosts) do
+  begin
+    NewForm(TForm);
+    host := Hosts[i].Create(FForm);
+    host.Align := alTop;
+    host.Height := 120;
+    host.Parent := FForm;
+    for k := 0 to 1 do
+    begin
+      c[k] := TTyComboBox.Create(FForm);
+      c[k].Controller := FCtl;
+      if k = 0 then c[k].Style := csDropDown;
+      c[k].Parent := host;
+      c[k].AutoSize := True;
+    end;
+    what := Hosts[i].ClassName;
+    FForm.Show;
+    Check('shown');
+    FForm.Width := 250;
+    Application.ProcessMessages;
+    FForm.Width := 600;
+    Check('narrow and wide again');
+    Rescale(96, 144);
+    Rescale(144, 96);
+    Check('at 144 and back');
+  end;
+end;
+
+procedure TAutoSizePartsTest.Bar(AClass: TFormClass);
+begin
+  NewForm(AClass);
+  FBar := TTyTitleBar.Create(FForm);
+  FBar.Controller := FCtl;
+  FBar.Parent := FForm;
+  if FForm is TTyForm then
+  begin
+    TTyForm(FForm).Controller := FCtl;
+    TTyForm(FForm).TitleBar := FBar;
+  end;
+  FBar.AutoSize := True;
+end;
+
+procedure TAutoSizePartsTest.CheckBar(const AWhat: string; AHeight: Integer);
+var
+  lay: TTyCaptionLayout;
+begin
+  Application.ProcessMessages;
+  AssertEquals(AWhat, AHeight, FBar.Height);
+  AssertEquals(AWhat + ': as wide as the form', FForm.ClientWidth, FBar.Width);
+  lay := FBar.CaptionLayout;
+  AssertTrue(AWhat + ': the close button', EqualRect(lay.CloseBtn, FBar.CloseButton.BoundsRect));
+  AssertTrue(AWhat + ': the minimize button', EqualRect(lay.MinBtn, FBar.MinButton.BoundsRect));
+end;
+
+procedure TAutoSizePartsTest.TestATitleBarHasTheHeightOfTheTheme;
+var
+  own: Boolean;
+  h: Integer;
+begin
+  for own := False to True do
+  begin
+    FCtl.StyleOverride := '';
+    FCtl.Density := tdClassic;
+    if own then Bar(TTyForm) else Bar(TForm);
+    FForm.Show;
+    CheckBar('shown', TyTitleBarHeightFor(FCtl));
+    FForm.Width := 450;
+    CheckBar('a narrower form', TyTitleBarHeightFor(FCtl));
+    FBar.BiDiMode := bdRightToLeft;
+    CheckBar('right to left', TyTitleBarHeightFor(FCtl));
+    FBar.BiDiMode := bdLeftToRight;
+    FBar.ShowMinimize := False;
+    FBar.ShowMaximize := False;
+    FBar.ShowClose := False;
+    Application.ProcessMessages;
+    AssertEquals('without buttons', TyTitleBarHeightFor(FCtl), FBar.Height);
+    FBar.ShowMinimize := True;
+    FBar.ShowMaximize := True;
+    FBar.ShowClose := True;
+    CheckBar('with buttons', TyTitleBarHeightFor(FCtl));
+    { insets around the buttons: they are lower than the bar }
+    FCtl.StyleOverride := ':root { --caption-button-margin: 5px; }';
+    CheckBar('buttons with a margin', TyTitleBarHeightFor(FCtl));
+    FCtl.Density := tdModern;
+    FCtl.StyleOverride := ':root { --titlebar-height: 47px; }';
+    AssertEquals('setup', 47, TyTitleBarHeightFor(FCtl));
+    CheckBar('a higher one', 47);
+    { nothing but the height }
+    FCtl.StyleOverride := ':root { --titlebar-height: 60px; }';
+    CheckBar('higher still', 60);
+    FCtl.StyleOverride := ':root { --titlebar-height: 47px; }';
+    CheckBar('and lower', 47);
+    Rescale(96, 144);
+    CheckBar('that at 144', MulDiv(47, 144, 96));
+    Rescale(144, 96);
+    CheckBar('and back at 96', 47);
+    h := FForm.Height;
+    FBar.AutoSize := False;
+    FBar.AutoSize := True;
+    CheckBar('off and on', 47);
+    AssertEquals('the form keeps its height', h, FForm.Height);
+  end;
+end;
+
+procedure TAutoSizePartsTest.TestATitleBarHasTheHeightTheFormPins;
+begin
+  Bar(TTyForm);
+  TTyForm(FForm).TitleHeight := 50;
+  FForm.Show;
+  CheckBar('pinned before it shows', 50);
+  TTyForm(FForm).TitleHeight := 41;
+  CheckBar('another', 41);
+  Rescale(96, 144);
+  CheckBar('at 144', MulDiv(41, 144, 96));
+  Rescale(144, 96);
+  CheckBar('at 96', 41);
+  TTyForm(FForm).TitleHeight := 0;
+  CheckBar('the theme''s again', TyTitleBarHeightFor(FCtl));
+end;
+
+procedure TAutoSizePartsTest.TestATitleBarIsHigherForAControlOnIt;
+var
+  p, side: TTyPanel;
+  h: Integer;
+begin
+  Bar(TTyForm);
+  h := TyTitleBarHeightFor(FCtl);
+  side := TTyPanel.Create(FForm);
+  side.SetBounds(0, 0, 40, 90);
+  side.Align := alLeft;
+  side.Parent := FBar;
+  p := TTyPanel.Create(FForm);
+  p.SetBounds(120, 3, 60, 20);
+  p.Parent := FBar;
+  FForm.Show;
+  CheckBar('they have room', h);
+  AssertEquals('it is where the form has it', '120,3 60 x 20', BoundsText(p));
+  AssertEquals('one that is aligned has the height of the bar', h, side.Height);
+  p.Height := 57;
+  CheckBar('a higher one', 60);
+  AssertEquals('and where it was', '120,3 60 x 57', BoundsText(p));
+  Rescale(96, 144);
+  CheckBar('at 144', 90);
+  Rescale(144, 96);
+  CheckBar('at 96', 60);
+  p.Anchors := [akLeft, akTop, akBottom];
+  CheckBar('one that goes by the height of the bar', h);
+  p.Anchors := [akLeft, akTop];
+  p.Height := 57;
+  CheckBar('it does not any more', 60);
+  p.AnchorSide[akTop].Side := asrCenter;
+  p.AnchorSide[akTop].Control := FBar;
+  CheckBar('one in the middle of the bar', 57);
+  p.AnchorSide[akTop].Control := nil;
+  p.Top := 3;
+  CheckBar('and no longer', 60);
+  p.Visible := False;
+  CheckBar('hidden', h);
+end;
+
+{ What such a control needs, and not how high the bar is: it goes up and down again with it. }
+procedure TAutoSizePartsTest.TestATitleBarIsHigherForOneThatGoesByIt;
+const
+  Aligns: array[0..4] of TAlign = (alTop, alBottom, alLeft, alRight, alClient);
+  Kinds: array[0..1] of TFitClass = (TTyLabel, TTyEdit);
+var
+  p: TTyPanel;
+  l, twin: TControl;
+  h, i, k, large: Integer;
+  what: string;
+
+  function Make(AParent: TWinControl): TControl;
+  begin
+    Result := Kinds[k].Create(FForm);
+    if Result is TTyLabel then TTyLabel(Result).Controller := FCtl
+    else TTyEdit(Result).Controller := FCtl;
+    TFitAccess(Result).Caption := 'Large';
+    TFitAccess(Result).Font.Size := 40;
+    Result.AutoSize := True;
+    Result.Parent := AParent;
+  end;
+
+begin
+  for k := 0 to High(Kinds) do
+    for i := 0 to High(Aligns) do
+    begin
+      WriteStr(what, Kinds[k].ClassName, ' ', Aligns[i]);
+      Bar(TForm);
+      h := TyTitleBarHeightFor(FCtl);
+      twin := Make(FForm);   // as high as it wants to be
+      twin.Top := 200;
+      l := Make(FBar);
+      l.Align := Aligns[i];
+      FForm.Show;
+      Application.ProcessMessages;
+      large := twin.Height;
+      AssertTrue(what + ': setup: higher than the bar', large > h + 10);
+      CheckBar(what + ': a large one', large);
+      AssertEquals(what + ': and it is not cut', large, l.Height);
+      TFitAccess(l).Font.Size := 8;
+      CheckBar(what + ': a small one', h);
+      TFitAccess(l).Font.Size := 40;
+      l.BorderSpacing.Around := 2;
+      l.BorderSpacing.Top := 1;
+      l.BorderSpacing.Bottom := 4;
+      CheckBar(what + ': a large one with room around it', large + 9);
+      Rescale(96, 144);
+      AssertTrue(what + ': higher at 144', FBar.Height > large + 20);
+      Rescale(144, 96);
+      CheckBar(what + ': at 96', large + 9);
+      l.Free;
+      CheckBar(what + ': gone', h);
+      p := TTyPanel.Create(FForm);
+      p.SetBounds(60, 4, 64, 20);
+      p.Constraints.MinHeight := 50;
+      p.Align := Aligns[i];
+      p.Parent := FBar;
+      CheckBar(what + ': a panel that must be 50 high', 50);
+      p.Constraints.MinHeight := 0;
+      p.Height := 20;
+      CheckBar(what + ': and no longer', h);
+    end;
+  p.Align := alNone;
+  p.Anchors := [akLeft, akBottom];
+  p.Height := 50;
+  CheckBar('at the bottom of the bar', 50);
+  p.Height := 20;
+  CheckBar('lower', h);
+end;
+
+{ How high it is goes by the width it has. }
+procedure TAutoSizePartsTest.TestATitleBarIsHigherForALabelThatWraps;
+var
+  l: TTyLabel;
+  h, wide, i: Integer;
+begin
+  for i := 0 to 1 do
+  begin
+    Bar(TForm);
+    h := TyTitleBarHeightFor(FCtl);
+    l := TTyLabel.Create(FForm);
+    l.Controller := FCtl;
+    l.WordWrap := True;
+    l.AutoSize := True;
+    l.Caption := 'There is much more to be read here than fits on one line of the bar';
+    if i = 0 then l.Align := alClient else l.Align := alTop;
+    l.Parent := FBar;
+    FForm.Show;
+    CheckBar('on one line', h);
+    FForm.Width := 220;
+    Application.ProcessMessages;
+    wide := FBar.Height;
+    AssertTrue(Format('on more lines: %d', [wide]), wide > h);
+    CheckBar('and all of it is seen', l.Top + l.Height);
+    FForm.Width := 600;
+    CheckBar('on one line again', h);
+    FForm.Width := 220;
+    CheckBar('and on more', wide);
+  end;
+end;
+
+procedure TAutoSizePartsTest.TestASecondaryTitleBarIsAsHighAsThePrimary;
+var
+  p, b: TTyPanel;
+  other: TTyTitleBar;
+begin
+  Bar(TTyForm);
+  p := TTyPanel.Create(FForm);
+  p.Align := alClient;
+  p.Parent := FForm;
+  other := TTyTitleBar.Create(FForm);
+  other.Parent := p;
+  other.AutoSize := True;
+  b := TTyPanel.Create(FForm);
+  b.SetBounds(60, 4, 64, 60);
+  b.Parent := other;
+  AssertTrue('setup', other.Secondary);
+  FForm.Show;
+  CheckBar('shown', TyTitleBarHeightFor(FCtl));
+  AssertEquals('as high', FBar.Height, other.Height);
+  TTyForm(FForm).TitleHeight := 50;
+  CheckBar('pinned', 50);
+  AssertEquals('it follows', 50, other.Height);
+  Rescale(96, 144);
+  AssertEquals('at 144', 75, other.Height);
+  Rescale(144, 96);
+  AssertEquals('at 96', 50, other.Height);
+end;
+
 initialization
   RegisterTest(TAutoSizeEffectTest);
   RegisterTest(TAutoSizeStyleTest);
+  RegisterTest(TAutoSizePartsTest);
 end.

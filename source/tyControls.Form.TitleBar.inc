@@ -10,7 +10,9 @@ begin
   // Act as a real container: the designer drops controls INTO the bar (a menubar,
   // a button, …) instead of as siblings, and they lay out in the content zone that
   // AdjustClientRect carves out (left pad .. start of the caption buttons).
-  ControlStyle := ControlStyle + [csAcceptsControls];
+  { #787, the KeepChild flags: with AutoSize LCL moves the children of a control to its top left.
+    LayoutButtons put the caption buttons back, and that ended in "ChangeBounds loop detected". }
+  ControlStyle := ControlStyle + [csAcceptsControls, csAutoSizeKeepChildLeft, csAutoSizeKeepChildTop];
   FButtonWidth := TyTitleButtonWidth;
   FButtonWidthPPI := 96;   // a6256: the un-pinned default is a LOGICAL constant
   FParentCaption := True;  // #485: the form's Caption until the bar gets one of its own
@@ -75,6 +77,43 @@ begin
   if MinButton <> nil then MinButton.OnClick := nil;
   if MaxButton <> nil then MaxButton.OnClick := nil;
   if CloseButton <> nil then CloseButton.OnClick := nil;
+end;
+
+{ #787. What AutoSize asks for: the height without it, the theme's or the TitleHeight its form pins,
+  and more where a control on the bar needs it. LCL's own answer went by the caption buttons, too,
+  which are as high as the bar. A secondary bar asks for nothing, the form gives it the height of the
+  primary one. No width: that is the parent's.
+  Nothing here may go by the height the bar has now. So a control that is as high as the bar counts
+  with what it needs itself, and Top only where it is the distance to the upper edge. Not for one
+  anchored to another control: that one counts with its height alone. }
+procedure TTyCustomTitleBar.CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+  WithThemeSpace: Boolean);
+var
+  i, w, h: Integer;
+  c: TControl;
+begin
+  PreferredWidth := 0;
+  PreferredHeight := 0;
+  if Secondary then Exit;
+  PreferredHeight := TyTitleBarDeviceHeight(FPrimaryForm, Self, Font.PixelsPerInch);
+  for i := 0 to ControlCount - 1 do
+  begin
+    c := Controls[i];
+    if not c.IsControlVisible or (c is TTyCaptionButton) then Continue;
+    h := c.Height;
+    if [akTop, akBottom] <= c.Anchors then   // alLeft, alRight and alClient have these
+    begin
+      h := 0;
+      if c.AutoSize then c.GetPreferredSize(w, h, True, True);
+      h := c.Constraints.MinMaxHeight(h);
+    end;
+    if (akTop in c.Anchors) and (c.AnchorSide[akTop].Control = nil) then
+      Inc(h, c.Top)
+    else
+      Inc(h, c.BorderSpacing.GetSideSpace(akTop));
+    Inc(h, c.BorderSpacing.GetSideSpace(akBottom));
+    if h > PreferredHeight then PreferredHeight := h;
+  end;
 end;
 
 function TTyCustomTitleBar.HeightIsTheForms: Boolean;

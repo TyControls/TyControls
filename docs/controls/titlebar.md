@@ -59,6 +59,7 @@ LeftBar.ShowIcon := True;
 | `ParentCaption` | `Boolean` | `True` | 4.0。True：显示窗体的 `Caption`，运行时改 `Form.Caption` 标题栏跟着变（和 VCL、LCL 窗体一样）。False：显示自己的 `Caption`，可以是空的。用法同 LCL 的 `ParentFont`。从 3.0 迁来的窗体可能用令牌 `--titlebar-caption: own` 表达同一件事（见 [tycss-reference.md](../tycss-reference.md) §3.18），4.0 照样认。 |
 | `Align` | `TAlign` | `alNone` | 对齐方式（继承自 LCL，现 published）。新建标题栏时设为 `alTop`。 |
 | `Anchors` | `TAnchors` | `[akLeft, akTop]` | 锚定（继承自 LCL，现 published）。 |
+| `AutoSize` | `Boolean` | `False` | 打开后高度取主题的标题栏高度（窗体设了 `TitleHeight` 就取它），宽度不变。标题栏上的控件放不下时，标题栏会加高到能放下。跟着标题栏高度走的控件（对齐到左右两侧、铺满，或同时锚定上下边）按它自己需要的高度算：打开了 `AutoSize` 就按内容，否则只看 `Constraints.MinHeight`。锚定到另一个控件的，只算它自己的高度，不算它往下错开的距离；一个在另一个下面时，需要的话自己设 `TitleHeight`。副标题栏的高度始终跟主标题栏一致。 |
 | `ButtonWidth` | `Integer` | `46` | 每个系统按钮的宽度（逻辑像素）。写入时重排按钮并刷新右侧内缩（`RightInset`）。 |
 | `ShowIcon` | `Boolean` | `False` | 在标题栏阅读起始侧显示图标。默认关，升级后标题栏样子不变。见 §6「图标」。 |
 | `Icon` | `TIcon` | 空 | `ShowIcon` 画的图标。空着就用所在窗体的 `Icon`，再没有就用 `Application.Icon`。只在设了图时写进 `.lfm`；对象查看器里用 LCL 自带的图像编辑器（和 `TForm.Icon` 同一个）。 |

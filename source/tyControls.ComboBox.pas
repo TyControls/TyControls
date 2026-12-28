@@ -1047,8 +1047,11 @@ begin
   inherited Create(AOwner);
   FFitsToStyle := True;   // AutoSize follows the theme (#114)
   { Not csSetCaption: Caption reads the field now (RealGetText), and LCL's SetName would
-    otherwise write a fresh combo's Name into it the first time it is named. }
-  ControlStyle := ControlStyle - [csSetCaption];
+    otherwise write a fresh combo's Name into it the first time it is named.
+    #787, the KeepChild flags: with AutoSize LCL moves the children of a control to its top left.
+    LayoutEditor put the field back, and that ended in "ChangeBounds loop detected". }
+  ControlStyle := ControlStyle - [csSetCaption]
+    + [csAutoSizeKeepChildLeft, csAutoSizeKeepChildTop];
   FItems := TTyComboItemList.Create;
   FItems.OnChange := @ItemsChanged;
   FItemIndex := -1;

@@ -320,6 +320,9 @@ type
     { #564: not while Color is the one the form's theme gave the bar (FChromeColor). TTyTitleBar
       does not publish Color; a descendant that does writes only a colour of its own. }
     function ColorIsStored: Boolean; override;
+    { #787: what AutoSize asks for -- see the body. }
+    procedure CalculatePreferredSize(var PreferredWidth, PreferredHeight: Integer;
+      WithThemeSpace: Boolean); override;
     procedure SetParent(AParent: TWinControl); override;
     procedure Loaded; override;
     procedure LayoutButtons;
