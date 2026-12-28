@@ -447,5 +447,5 @@ Combo.Style := csOwnerDrawFixed;
 |----------|------|
 | `Items: TStrings` | 本控件是 `TStringList`。`Combo.Items := Screen.Fonts`（`TStrings`）编译不过，要写 `Items.Assign(...)`。 |
 | `AutoComplete` / `AutoCompleteText` / `AutoDropDown` / `AutoSelect` | 全无。本控件可编辑模式下**恒定**在每次按键时过滤并弹出建议列表（`AutoDropDown` 相当于永远开着且无法关闭），也没有"把匹配的剩余部分补进字段"的就地补全，没有获得焦点自动全选。 |
-| `AutoSize`（LCL 默认 `True`） | 未 published。高度在构造函数里定死（`TyDensityHeight(..., 26)`）。 |
+| `AutoSize`（LCL 默认 `True`） | 默认 `False`，高度由你定（新建时 `TyDensityHeight(..., 26)`）。打开后高度由主题的字号、内边距和边框决定，宽度不变，各种样式一样高；`csSimple` 没有自然高度，保持你设的 `Height`。3.0.7 以前，带输入框的样式一打开它，窗体就报 “ChangeBounds loop detected”（#787）。 |
 | `ArrowKeysTraverseList` / `Canvas` / `EmulatedTextHintStatus` / `MatchListItem` | 无。 |

@@ -9,12 +9,18 @@ unit test.autosize.effect;
 interface
 
 uses
-  Classes, SysUtils, Controls, Graphics, Forms, fpcunit, testregistry,
+  Classes, SysUtils, Controls, Graphics, Forms, LCLType, LCLIntf, fpcunit, testregistry,
   tyControls.Types, tyControls.Controller, tyControls.Base, tyControls.Edit,
   tyControls.NumericEdit, tyControls.SpinEdit, tyControls.ComboBox, tyControls.StatusBar,
   tyControls.ScrollBar, tyControls.Rating, tyControls.Memo, tyControls.TreeView,
   tyControls.Badge, tyControls.Tag, tyControls.Segmented, tyControls.Pagination,
-  tyControls.Steps, tyControls.Breadcrumb, tyControls.Alert, test.dpi.support;
+  tyControls.Steps, tyControls.Breadcrumb, tyControls.Alert, tyControls.BuiltinThemes, tyControls.ListBox,
+  tyControls.Panel, tyControls.ToolBar, tyControls.ToolBarEx, tyControls.ToolGroupPanel,
+  tyControls.ControlBar, tyControls.CoolBar, tyControls.RelativePanel,
+  tyControls.MRUComboBox, tyControls.ComboBoxEx, tyControls.FontComboBox,
+  tyControls.FontSizeComboBox, tyControls.CheckComboBox, tyControls.ColorBox,
+  tyControls.ColorComboBox, tyControls.OfficeComboBox, tyControls.AdvancedComboBox,
+  tyControls.FilterComboBox, tyControls.ShellComboBox, test.dpi.support;
 
 type
   TAutoSizeEffectTest = class(TTestCase)
@@ -53,6 +59,29 @@ type
     procedure TestItsOwnStyleOverrideRefits;
     procedure TestItsStyleClassRefits;
     procedure TestAnOnResizeThatSetsAnotherStyle;
+  end;
+
+  { #787: a combo box with an edit box, whose parts lie in it. LCL sizes a control only on a form
+    that shows, so these do, off the screen. }
+  TAutoSizeComboTest = class(TTestCase)
+  private
+    FCtl: TTyStyleController;
+    FForm: TForm;
+    FCombo, FList, FPlain: TTyComboBox;
+    procedure NewForm;
+    procedure Rescale(AFrom, ATo: Integer);
+    procedure Combos;
+    { FCombo is as high as FList, which is pick-only, and its field is where the one of FPlain is,
+      which has no AutoSize. The height, for the caller to look at. }
+    function Fits(const AWhat: string): Integer;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestEveryComboInEveryStyle;
+    procedure TestAComboFollowsItsStyle;
+    procedure TestAComboWhoseStyleChanges;
+    procedure TestAComboInEveryContainer;
   end;
 
 implementation
@@ -469,6 +498,290 @@ begin
   AssertEquals('fitted to the last', fresh, t.Width);
 end;
 
+{ ---- #787 ---- }
+
+const
+  cBig = 'font-size: 30px; padding: 12px 14px;';
+
+function PartOf(ACombo: TTyComboBox; AClass: TControlClass): TControl;
+var
+  i: Integer;
+begin
+  for i := 0 to ACombo.ControlCount - 1 do
+    if ACombo.Controls[i].Visible and (ACombo.Controls[i] is AClass) then Exit(ACombo.Controls[i]);
+  Result := nil;
+end;
+
+function FieldOf(ACombo: TTyComboBox): TControl;
+begin
+  Result := PartOf(ACombo, TTyEdit);
+end;
+
+function BoundsText(AControl: TControl): string;
+begin
+  if AControl = nil then Exit('none');
+  Result := Format('%d,%d %d x %d', [AControl.Left, AControl.Top, AControl.Width, AControl.Height]);
+end;
+
+procedure TAutoSizeComboTest.SetUp;
+begin
+  FCtl := TTyStyleController.Create(nil);
+  FCtl.LoadThemeCss(TyBuiltinThemeCss('system'));
+  FCtl.Mode := 'light';
+  FForm := nil;
+end;
+
+procedure TAutoSizeComboTest.TearDown;
+begin
+  FreeAndNil(FForm);
+  FCtl.Free;
+end;
+
+procedure TAutoSizeComboTest.NewForm;
+begin
+  FreeAndNil(FForm);
+  FForm := TForm.CreateNew(nil);
+  FForm.Position := poDesigned;
+  FForm.SetBounds(20000, 100, 600, 400);
+  FForm.Font.PixelsPerInch := 96;
+end;
+
+procedure TAutoSizeComboTest.Rescale(AFrom, ATo: Integer);
+begin
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, AFrom, ATo, FForm.Width, MulDiv(FForm.Width, ATo, AFrom));
+  Application.ProcessMessages;
+end;
+
+procedure TAutoSizeComboTest.Combos;
+
+  function Make(ATop: Integer; AStyle: TTyComboBoxStyle; AAutoSize: Boolean): TTyComboBox;
+  begin
+    Result := TTyComboBox.Create(FForm);
+    Result.Controller := FCtl;
+    Result.Parent := FForm;
+    Result.SetBounds(10, ATop, 160, 70);
+    Result.Style := AStyle;
+    Result.AutoSize := AAutoSize;
+  end;
+
+begin
+  NewForm;
+  FCombo := Make(10, csDropDown, True);
+  FList := Make(110, csDropDownList, True);
+  FPlain := Make(210, csDropDown, False);
+  FForm.Show;
+  Application.ProcessMessages;
+end;
+
+function TAutoSizeComboTest.Fits(const AWhat: string): Integer;
+begin
+  Application.ProcessMessages;
+  Result := FCombo.Height;
+  AssertEquals(AWhat + ': the height a pick-only one asks for', FList.Height, Result);
+  AssertEquals(AWhat + ': its width stays', FPlain.Width, FCombo.Width);
+  FPlain.Height := Result;
+  AssertEquals(AWhat + ': the field is where it is without AutoSize',
+    BoundsText(FieldOf(FPlain)), BoundsText(FieldOf(FCombo)));
+end;
+
+procedure TAutoSizeComboTest.TestEveryComboInEveryStyle;
+const
+  All: array[0..11] of TControlClass = (TTyComboBox, TTyMRUComboBox, TTyComboBoxEx,
+    TTyFontComboBox, TTyFontSizeComboBox, TTyCheckComboBox,
+    TTyColorBox, TTyColorComboBox, TTyOfficeComboBox, TTyAdvancedComboBox, TTyFilterComboBox,
+    TTyShellComboBox);
+var
+  i: Integer;
+  st: TTyComboBoxStyle;
+  rtl: Boolean;
+  c, plain, pick: TTyComboBox;
+  what: string;
+
+  function Make(ATop: Integer; AStyle: TTyComboBoxStyle): TTyComboBox;
+  begin
+    Result := All[i].Create(FForm) as TTyComboBox;
+    Result.Controller := FCtl;
+    Result.Parent := FForm;
+    Result.SetBounds(10, ATop, 160, 90);
+    Result.Style := AStyle;
+  end;
+
+begin
+  for i := 0 to High(All) do
+    for st := Low(st) to High(st) do
+      for rtl := False to True do
+      begin
+        NewForm;
+        if rtl then FForm.BiDiMode := bdRightToLeft;
+        c := Make(10, st);
+        c.AutoSize := True;
+        plain := Make(110, st);
+        pick := Make(210, csDropDownList);
+        pick.AutoSize := True;
+        WriteStr(what, All[i].ClassName, ' ', st, ' right to left ', rtl);
+        FForm.Show;
+        Application.ProcessMessages;
+        { with an edit box and without, the same height; a simple one has a list, too, and keeps its own }
+        if c.Style = csSimple then AssertEquals(what, 90, c.Height)
+        else AssertEquals(what, pick.Height, c.Height);
+        plain.Height := c.Height;
+        AssertEquals(what + ': the field', BoundsText(FieldOf(plain)), BoundsText(FieldOf(c)));
+        if c.Style = csSimple then
+          AssertEquals(what + ': the list', BoundsText(PartOf(plain, TTyListBox)), BoundsText(PartOf(c, TTyListBox)));
+      end;
+end;
+
+procedure TAutoSizeComboTest.TestAComboFollowsItsStyle;
+var
+  first, h: Integer;
+
+  procedure Grown(const AWhat: string);
+  begin
+    h := Fits(AWhat);
+    AssertTrue(Format('%s: %d, %d at first', [AWhat, h, first]), h > first + 8);
+  end;
+
+  procedure Override_(const S: string);
+  begin
+    FCombo.StyleOverride := S;
+    FList.StyleOverride := S;
+    FPlain.StyleOverride := S;
+  end;
+
+  procedure FontSize(ASize: Integer);
+  begin
+    FCombo.Font.Size := ASize;
+    FList.Font.Size := ASize;
+    FPlain.Font.Size := ASize;
+  end;
+
+  procedure Direction(AMode: TBiDiMode);
+  begin
+    FCombo.BiDiMode := AMode;
+    FList.BiDiMode := AMode;
+    FPlain.BiDiMode := AMode;
+  end;
+
+begin
+  Combos;
+  first := Fits('shown');
+  AssertTrue('not the 70 it had', first < 70);
+  FCtl.StyleOverride := 'TyComboBox { ' + cBig + ' }';
+  Grown('a theme with a larger font');
+  Rescale(96, 144);
+  Fits('that at 144');
+  Rescale(144, 96);
+  AssertEquals('and back at 96', h, Fits('back at 96'));
+  FCtl.StyleOverride := '';
+  AssertEquals('the theme it had', first, Fits('the theme it had'));
+  Override_(cBig);
+  Grown('its own StyleOverride');
+  Override_('');
+  AssertEquals('without it', first, Fits('without a StyleOverride'));
+  Direction(bdRightToLeft);
+  AssertEquals('right to left', first, Fits('right to left'));
+  Direction(bdLeftToRight);
+  AssertEquals('left to right', first, Fits('left to right'));
+  FCtl.LoadThemeCss('TyComboBox { padding: 4px 8px; }');
+  Fits('a theme without a font size');
+  FontSize(30);
+  Grown('its own font');
+  FontSize(9);
+  Fits('a small font again');
+  Rescale(96, 144);
+  h := Fits('at 144');
+  AssertTrue('higher at 144', h > first);
+  Rescale(144, 96);
+  Fits('at 96');
+end;
+
+procedure TAutoSizeComboTest.TestAComboWhoseStyleChanges;
+var
+  first: Integer;
+begin
+  Combos;
+  first := Fits('shown');
+  FCombo.Style := csDropDownList;
+  Application.ProcessMessages;
+  AssertEquals('pick-only', first, FCombo.Height);
+  FCombo.Style := csDropDown;
+  AssertEquals('with the edit box again', first, Fits('with the edit box again'));
+  FCombo.Style := csSimple;
+  Application.ProcessMessages;
+  FCombo.Height := 150;
+  Application.ProcessMessages;
+  AssertEquals('a simple one has the height it is given', 150, FCombo.Height);
+  FPlain.Style := csSimple;
+  FPlain.Height := 150;
+  AssertEquals('and its list has the room', BoundsText(PartOf(FPlain, TTyListBox)), BoundsText(PartOf(FCombo, TTyListBox)));
+  FPlain.Style := csDropDown;
+  FCombo.Style := csDropDown;
+  AssertEquals('and no longer', first, Fits('no longer simple'));
+  FCombo.Style := csSimple;
+  FCombo.Height := 150;
+  FCombo.Style := csDropDownList;
+  Application.ProcessMessages;
+  AssertEquals('from simple to pick-only', first, FCombo.Height);
+  FCombo.Style := csDropDown;
+  FCombo.AutoSize := False;
+  FCombo.Height := 60;
+  Application.ProcessMessages;
+  AssertEquals('without AutoSize the height it is given', 60, FCombo.Height);
+  FCombo.AutoSize := True;
+  AssertEquals('with it again', first, Fits('with it again'));
+end;
+
+procedure TAutoSizeComboTest.TestAComboInEveryContainer;
+const
+  Hosts: array[0..6] of TWinControlClass = (TTyPanel, TTyToolBar, TTyToolBarEx, TTyToolGroupPanel,
+    TTyControlBar, TTyCoolBar, TTyRelativePanel);
+var
+  i, k, want: Integer;
+  host: TWinControl;
+  c: array[0..1] of TTyComboBox;
+  what: string;
+
+  procedure Check(const AWhat: string);
+  begin
+    Application.ProcessMessages;
+    AssertEquals(what + ', ' + AWhat, c[1].Height, c[0].Height);
+    AssertEquals(what + ', ' + AWhat + ': the height it asks for', want, c[0].Height);
+    AssertTrue(what + ', ' + AWhat + ': its field is in it', (FieldOf(c[0]).Left > 0)
+      and (FieldOf(c[0]).Top > 0));
+  end;
+
+begin
+  Combos;
+  want := Fits('on the form');
+  for i := 0 to High(Hosts) do
+  begin
+    NewForm;
+    host := Hosts[i].Create(FForm);
+    host.Align := alTop;
+    host.Height := 120;
+    host.Parent := FForm;
+    for k := 0 to 1 do
+    begin
+      c[k] := TTyComboBox.Create(FForm);
+      c[k].Controller := FCtl;
+      if k = 0 then c[k].Style := csDropDown;
+      c[k].Parent := host;
+      c[k].AutoSize := True;
+    end;
+    what := Hosts[i].ClassName;
+    FForm.Show;
+    Check('shown');
+    FForm.Width := 250;
+    Application.ProcessMessages;
+    FForm.Width := 600;
+    Check('narrow and wide again');
+    Rescale(96, 144);
+    Rescale(144, 96);
+    Check('at 144 and back');
+  end;
+end;
+
 initialization
   RegisterTest(TAutoSizeEffectTest);
+  RegisterTest(TAutoSizeComboTest);
 end.

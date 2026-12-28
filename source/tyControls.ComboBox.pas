@@ -772,6 +772,9 @@ constructor TTyComboBox.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FFitsToStyle := True;   // AutoSize follows the theme (#114)
+  { #787: with AutoSize LCL moves the children of a control to its top left. LayoutEditor put the
+    field back, and that ended in "ChangeBounds loop detected". }
+  ControlStyle := ControlStyle + [csAutoSizeKeepChildLeft, csAutoSizeKeepChildTop];
   FItems := TTyComboItemList.Create;
   FItems.OnChange := @ItemsChanged;
   FItemIndex := -1;
