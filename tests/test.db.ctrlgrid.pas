@@ -18,6 +18,7 @@ type
     FGrid: TTyDBCtrlGrid;
     FSeen: TStringList;
     FKeysSeen: Integer;
+    FHeard: string;            { where AfterScroll was called }
     FLink: TTyGridEditLink;    { what GiveLink hands a grid }
     FEditor: TWinControl;      { what PickEditor does }
     procedure GiveLink(Sender: TObject; ACol, ARow: Integer; var ALink: TTyGridEditLink);
@@ -25,6 +26,15 @@ type
     procedure PaintPanel(Sender: TObject; ACanvas: TCanvas; AIndex: Integer;
       const ARect: TRect; ASelected: Boolean);
     procedure Press(AKey: Word);
+    { A press on panel APanel, and the record it shows. }
+    procedure PressPanel(APanel: Integer; AShift: TShiftState = []);
+    function SeenIn(APanel: Integer): Integer;
+    procedure DropTheNewOne(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+      X, Y: Integer);
+    procedure RefuseIt(ADataSet: TDataSet);
+    procedure HearScroll(ADataSet: TDataSet);
+    procedure EditAgain(Sender: TObject);
+    function TheBar: TTyScrollBar;
     procedure CtrlPress(AKey: Word);
     procedure CountKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure EatEsc(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -76,6 +86,15 @@ type
     procedure TestDesignerHatchesTheOtherPanels;
     procedure TestInheritedFormKeepsTheTemplate;
     procedure TestInvalidateReplicasRebuilds;
+    { #788 }
+    procedure TestAClickBesideANewRecord;
+    procedure TestADoubleClickBesideANewRecord;
+    procedure TestKeysAndCodeFromANewRecord;
+    procedure TestAStepOfTheBarFromANewRecord;
+    procedure TestTheProgramHearsOfTheRecord;
+    procedure TestARecordThatIsEditedAgainIsLeft;
+    procedure TestTabFromANewRecord;
+    procedure TestARefusalKeepsTheNewRecord;
     { #717 }
     procedure TestAnOpenCellEditorIsNotOnTheOtherRecords;
     procedure TestAnOpenRenameEditorIsNotOnTheOtherRecords;
@@ -99,7 +118,7 @@ type
 implementation
 
 uses
-  LMessages, BufDataset, tyControls.TyLabel, tyControls.DB.Lists, tyControls.ComboBox,
+  LMessages, BufDataset, test.db.grid.nav, tyControls.TyLabel, tyControls.DB.Lists, tyControls.ComboBox,
   tyControls.DB.DateTime, tyControls.Columns, tyControls.Edit,
   tyControls.Memo, tyControls.HotKey, tyControls.Button,
   tyControls.ListGroupPanel, tyControls.ListView, tyControls.TreeView, tyControls.ScrollBox;
@@ -2472,6 +2491,309 @@ begin
   Check('an edit', E);
   Check('a memo', M);
   Check('a DB memo', DM);
+end;
+
+{ ----------------------------------------------------------------- a new record, #788 ----- }
+
+procedure TDBCtrlGridTest.PressPanel(APanel: Integer; AShift: TShiftState);
+var
+  R: TRect;
+begin
+  R := FGrid.PanelRect(APanel);
+  TGridAccess(FGrid).MouseDown(mbLeft, AShift, R.Left + 5, R.Top + 5);
+  TGridAccess(FGrid).MouseUp(mbLeft, [], R.Left + 5, R.Top + 5);
+end;
+
+function TDBCtrlGridTest.SeenIn(APanel: Integer): Integer;
+var
+  Link: TDataLink;
+  Here: Integer;
+begin
+  Link := TDataLink(Pointer(FGrid.Perform(CM_GETDATALINK, 0, 0)));
+  Here := Link.ActiveRecord;
+  Link.ActiveRecord := APanel;
+  Result := Link.DataSet.FieldByName('ID').AsInteger;
+  Link.ActiveRecord := Here;
+end;
+
+procedure TDBCtrlGridTest.DropTheNewOne(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  FGrid.DataSource.DataSet.Cancel;
+end;
+
+procedure TDBCtrlGridTest.RefuseIt(ADataSet: TDataSet);
+begin
+  Abort;
+end;
+
+{ Two columns of three panels on 20 records, a new one in each panel, and a click on each other. }
+procedure TDBCtrlGridTest.TestAClickBesideANewRecord;
+var
+  Kind: TTableKind;
+  Way, Panel, Click, Want: Integer;
+  Data: TDataSet;
+  What: string;
+begin
+  FGrid.ColCount := 2;
+  FGrid.RowCount := 3;
+  for Kind in TTableKind do
+    for Way := 0 to 4 do
+      for Panel := 0 to 5 do
+        for Click := 0 to 5 do
+        begin
+          WriteStr(What, Kind, ', way ', Way, ', from ', Panel, ' to ', Click, ': ');
+          Data := NewTableOfKind(Kind, 20);
+          try
+            FFixture.Src.DataSet := Data;
+            Data.MoveBy(14 - Panel);
+            Data.MoveBy(Panel - 5);
+            if Way = 1 then Data.Append else Data.Insert;
+            if Way = 2 then Data.FieldByName('Name').AsString := 'typed';
+            { as another grid does that loses the focus }
+            if Way = 3 then FGrid.OnMouseDown := @DropTheNewOne else FGrid.OnMouseDown := nil;
+            if Way = 4 then
+            begin
+              Data.Cancel;
+              Data.Edit;
+              Data.FieldByName('Key').AsInteger := 1;
+            end;
+            if Click = FGrid.PanelIndex then Continue;
+            Want := SeenIn(Click);
+            PressPanel(Click);
+            AssertEquals(What + 'the record', Want, Data.FieldByName('ID').AsInteger);
+            AssertTrue(What + 'browsed', Data.State = dsBrowse);
+            AssertEquals(What + 'its panel', Want, SeenIn(FGrid.PanelIndex));
+            AssertEquals(What + 'the records', 20 + Ord(Way = 2), Data.RecordCount);
+          finally
+            FFixture.Src.DataSet := FFixture.DS;
+            Data.Free;
+          end;
+        end;
+end;
+
+{ The second press finds the next record under the mouse. }
+procedure TDBCtrlGridTest.TestADoubleClickBesideANewRecord;
+var
+  Pressed, Want: Integer;
+begin
+  FGrid.RowCount := 5;
+  FGrid.Height := 5 * FGrid.PanelHeight;
+  FFixture.DS.MoveBy(1);
+  FFixture.DS.Insert;
+  Pressed := FGrid.PanelIndex + 2;
+  Want := SeenIn(Pressed);
+  PressPanel(Pressed);
+  AssertEquals('setup: it went up', Pressed - 1, FGrid.PanelIndex);
+  PressPanel(Pressed, [ssDouble]);
+  AssertEquals('twice', Want, FFixture.DS.FieldByName('ID').AsInteger);
+  PressPanel(Pressed);
+  AssertEquals('then what is there now', Want + 1, FFixture.DS.FieldByName('ID').AsInteger);
+  PressPanel(0);
+  PressPanel(Pressed, [ssDouble]);
+  AssertEquals('that was no new record', Want + 1, FFixture.DS.FieldByName('ID').AsInteger);
+end;
+
+procedure TDBCtrlGridTest.TestKeysAndCodeFromANewRecord;
+
+  procedure Check(const AHow: string; AWant: Integer);
+  begin
+    AssertEquals(AHow, AWant, FFixture.DS.FieldByName('ID').AsInteger);
+    AssertTrue(AHow + ': gone', FFixture.DS.State = dsBrowse);
+    FFixture.DS.First;
+    FFixture.DS.MoveBy(9);
+    FFixture.DS.MoveBy(-2);
+    FFixture.DS.Insert;
+  end;
+
+begin
+  FGrid.RowCount := 5;
+  FGrid.Height := 5 * FGrid.PanelHeight;
+  Check('setup', 1);
+  Press(VK_DOWN);
+  Check('Down', 8);
+  Press(VK_RIGHT);
+  Check('Right', 8);
+  Press(VK_UP);
+  Check('Up', 7);
+  Press(VK_NEXT);
+  Check('PgDn', 12);
+  Press(VK_PRIOR);
+  Check('PgUp', 3);
+  TGridAccess(FGrid).DoMouseWheel([], -120, Point(0, 0));
+  Check('a notch', 8);
+  FGrid.PanelIndex := FGrid.PanelIndex + 1;
+  Check('PanelIndex := below', 8);
+  FGrid.PanelIndex := FGrid.PanelIndex - 2;
+  Check('PanelIndex := above', 6);
+  FFixture.DS.Cancel;
+  FFixture.DS.Append;
+  Press(VK_UP);
+  Check('Up from an appended one', CFixRowCount);
+end;
+
+{ A dataset that cannot be counted: a step of the bar is a record. }
+procedure TDBCtrlGridTest.TestAStepOfTheBarFromANewRecord;
+var
+  Data: TNonSeqDataSet;
+  Way: Integer;
+begin
+  Data := TNonSeqDataSet.Create(nil);
+  try
+    FillRowsTable(Data);
+    FFixture.Src.DataSet := Data;
+    for Way := 0 to 2 do
+    begin
+      Data.First;
+      Data.MoveBy(9);
+      if Way = 2 then Data.Append else Data.Insert;
+      if Way = 0 then TheBar.Position := TheBar.Position + 1 else TheBar.Position := 1;
+      case Way of
+        0: AssertEquals('down', 10, Data.FieldByName('ID').AsInteger);
+        1: AssertEquals('up', 9, Data.FieldByName('ID').AsInteger);
+        2: AssertEquals('up from the end', CFixRowCount, Data.FieldByName('ID').AsInteger);
+      end;
+    end;
+  finally
+    FFixture.Src.DataSet := FFixture.DS;
+    Data.Free;
+  end;
+end;
+
+procedure TDBCtrlGridTest.TestARefusalKeepsTheNewRecord;
+var
+  Typed: Boolean;
+  Panel, Raised: Integer;
+begin
+  for Typed := False to True do
+  begin
+    FFixture.DS.Insert;
+    if Typed then FFixture.DS.FieldByName('Name').AsString := 'typed';
+    FFixture.DS.BeforeCancel := @RefuseIt;
+    FFixture.DS.BeforePost := @RefuseIt;
+    Panel := FGrid.PanelIndex;
+    Raised := 0;
+    try
+      PressPanel(Panel + 1);
+    except
+      on E: EAbort do Inc(Raised);
+    end;
+    AssertEquals('it is told', 1, Raised);
+    AssertTrue('it is there', FFixture.DS.State = dsInsert);
+    AssertEquals('in its panel', Panel, FGrid.PanelIndex);
+    AssertEquals('with its text', BoolToStr(Typed, 'typed', ''),
+      FFixture.DS.FieldByName('Name').AsString);
+    FFixture.DS.BeforeCancel := nil;
+    FFixture.DS.BeforePost := nil;
+    FFixture.DS.Cancel;
+  end;
+end;
+
+procedure TDBCtrlGridTest.HearScroll(ADataSet: TDataSet);
+begin
+  if ADataSet.State = dsInsert then FHeard := FHeard + ' new'
+  else FHeard := FHeard + ' ' + ADataSet.FieldByName('ID').AsString;
+end;
+
+procedure TDBCtrlGridTest.EditAgain(Sender: TObject);
+begin
+  if FFixture.DS.State = dsBrowse then FFixture.DS.Edit;
+end;
+
+{ A Cancel tells of no scroll. }
+procedure TDBCtrlGridTest.TestTheProgramHearsOfTheRecord;
+var
+  Way: Integer;
+begin
+  FGrid.RowCount := 5;
+  FGrid.Height := 5 * FGrid.PanelHeight;
+  for Way := 0 to 5 do
+  begin
+    FFixture.DS.AfterScroll := nil;
+    FGrid.OnMouseDown := nil;
+    FFixture.DS.First;
+    FFixture.DS.MoveBy(2);
+    if Way = 2 then FFixture.DS.Append else FFixture.DS.Insert;
+    FHeard := '';
+    FFixture.DS.AfterScroll := @HearScroll;
+    case Way of
+      0: PressPanel(FGrid.PanelIndex + 1);
+      1: PressPanel(FGrid.PanelIndex + 2);
+      2: PressPanel(FGrid.PanelIndex - 1);
+      3: Press(VK_DOWN);
+      4: FGrid.PanelIndex := FGrid.PanelIndex + 1;
+      5:
+        begin
+          FGrid.OnMouseDown := @DropTheNewOne;
+          PressPanel(FGrid.PanelIndex + 1);
+        end;
+    end;
+    AssertEquals('way ' + IntToStr(Way), ' ' + FFixture.DS.FieldByName('ID').AsString, FHeard);
+  end;
+end;
+
+procedure TDBCtrlGridTest.TestARecordThatIsEditedAgainIsLeft;
+var
+  I, Want: Integer;
+begin
+  FGrid.RowCount := 5;
+  FGrid.Height := 5 * FGrid.PanelHeight;
+  FFixture.Src.OnStateChange := @EditAgain;
+  FFixture.DS.Edit;
+  for I := 1 to 3 do
+  begin
+    Want := SeenIn(FGrid.PanelIndex + 1);
+    PressPanel(FGrid.PanelIndex + 1);
+    AssertEquals('a click on ' + IntToStr(Want), Want, FFixture.DS.FieldByName('ID').AsInteger);
+  end;
+  FFixture.Src.OnStateChange := nil;
+end;
+
+{ Past the last control, and before the first one, to the record that is seen there. }
+procedure TDBCtrlGridTest.TestTabFromANewRecord;
+var
+  Kind: TTableKind;
+  Data: TDataSet;
+  Edit: TTyDBEdit;
+  What: string;
+begin
+  FForm.Show;
+  FGrid.RowCount := 5;
+  FGrid.Height := 5 * FGrid.PanelHeight;
+  Edit := TTyDBEdit.Create(FForm);
+  Edit.Parent := FGrid.Panel;
+  Edit.DataSource := FFixture.Src;
+  Edit.DataField := 'Name';
+  for Kind in TTableKind do
+  begin
+    WriteStr(What, Kind, ': ');
+    Data := NewTableOfKind(Kind, 20);
+    try
+      FFixture.Src.DataSet := Data;
+      Data.MoveBy(6);
+      Data.MoveBy(-2);
+      Data.Insert;
+      Edit.SetFocus;
+      FGrid.DoKey(cgkNextTab);
+      AssertEquals(What + 'Tab', 5, Data.FieldByName('ID').AsInteger);
+      Data.Insert;
+      FGrid.DoKey(cgkPriorTab);
+      AssertEquals(What + 'Shift+Tab', 4, Data.FieldByName('ID').AsInteger);
+      AssertTrue(What + 'gone', Data.State = dsBrowse);
+    finally
+      FFixture.Src.DataSet := FFixture.DS;
+      Data.Free;
+    end;
+  end;
+end;
+
+function TDBCtrlGridTest.TheBar: TTyScrollBar;
+var
+  I: Integer;
+begin
+  Result := nil;
+  for I := 0 to FGrid.ControlCount - 1 do
+    if FGrid.Controls[I] is TTyScrollBar then Result := TTyScrollBar(FGrid.Controls[I]);
 end;
 
 initialization

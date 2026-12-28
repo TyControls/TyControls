@@ -99,6 +99,7 @@
 - Esc：编辑器里按，撤销这一格；没有编辑器时按，取消整条记录。
 - Insert 键插入；Ctrl+Del 删除，`dgConfirmDelete` 时先问（主题化的消息框，经 protected virtual `ConfirmDeleteRecord`，子类可以换掉）。
 - 一条插入之后谁也没动过的新记录，上移、下移、点别的行、焦点离开（`dgCancelOnExit`）时自动取消。用户改了一格，值正在写进去的时候，事件处理程序（比如 `OnCellEdited`、字段的 `OnValidate`）把焦点移到别的控件上，不算用户离开：值照样写进新记录，记录留着。
+- 离开新记录或正在编辑的记录时，数据集先取消或保存它，各行可能因此错开。点哪一行，仍然转到那一行原来显示的记录；`Row := n`、Enter、上移、下移、滚轮也按原来看到的行算。到达后触发一次 `AfterScroll`，数据集自己取消新记录时是不触发的。目标不在看得见的行里时只能按行数推算：`TMemDataset`、`TDbf` 把新记录存到末尾，排序的表存到别的位置，`TDbf` 取消插入后回到第一条，这时会从那里算起。
 - 字段或数据集拒收（`OnValidate`、`BeforePost` 抛异常）时，异常照常交给应用程序，编辑器留在原格，里面是用户刚才输入的内容。
 - 不能编辑的情况：表格 `ReadOnly`、没有 `dgEditing`、数据连接只读、数据集或字段不能修改、列 `ReadOnly`、计算字段、自增字段、键字段不能改的查找字段、没开 `dgDisplayMemoText` 的备注。勾选框在这些情况下点了也不翻转，也不触发 `OnCheckBoxChange`。
 

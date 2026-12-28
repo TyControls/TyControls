@@ -18,9 +18,9 @@ unit test.db.grid.nav;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Forms, LCLType, LMessages, DB, BufDataset, DBGrids,
+  Classes, SysUtils, Types, Controls, Forms, LCLType, LMessages, DB, BufDataset, memds, dbf, DBGrids,
   fpcunit, testregistry,
-  dbfixtures, tyControls.Grid, tyControls.ScrollBar, tyControls.DB.Grid;
+  DBCtrls, dbfixtures, tyControls.Grid, tyControls.ScrollBar, tyControls.DB.Grid;
 
 type
   { A table that says it cannot be counted or reached by RecNo (a server cursor would). }
@@ -121,6 +121,93 @@ type
     procedure TestAutoFillKeepsTheRecordBarOnResize;
   end;
 
+  { The datasets #788 is tried on. A record that is posted goes where it was put in a TBufDataset,
+    to its place in the order when that is sorted, and to the end in the others. When a new one is
+    cancelled TDbf goes to its first record. }
+  TTableKind = (tkBuf, tkSorted, tkFiltered, tkMem, tkDbf);
+
+  { #788: a new record is showing, and the user goes to another one. }
+  TDBGridNewRecordTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FData: TDataSet;
+    FSrc: TDataSource;
+    FGrid: TDBGridProbe;
+    FClicks: string;      // the records of OnCellClick, and the rows of OnClickCell
+    FScrolls: Integer;
+    FStraight: Boolean;       // GoToIt goes to no other row first
+    FHeard: string;           // where AfterScroll was called
+    FDetail: TDataSet;        // which follows in AfterScroll
+    FLink: TFieldDataLink;    // of another control, which holds a text for the record
+    procedure Show(AKind: TTableKind; ARows: Integer = 6; ARecords: Integer = 20);
+    procedure ShowOther(AData: TDataSet);
+    procedure PutNew(AOn, ARow: Integer; AAppend: Boolean);
+    function ID: Integer;
+    function Seen(ARow: Integer): Integer;
+    procedure HearClick(Column: TTyDBGridColumn);
+    procedure HearCell(Sender: TObject; ACol, ARow: Integer);
+    procedure Refuse(ADataSet: TDataSet);
+    procedure RefuseError(ADataSet: TDataSet; E: EDatabaseError; var AAction: TDataAction);
+    procedure DropIt(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure GoToIt(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure DeleteSeven(ADataSet: TDataSet);
+    procedure BeginAnother(ADataSet: TDataSet);
+    procedure CloseIt(ADataSet: TDataSet);
+    procedure CountScroll(ADataSet: TDataSet);
+    procedure HearScroll(ADataSet: TDataSet);
+    procedure CloseOnPress(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure SkipOne(ADataSet: TDataSet);
+    procedure HearFromNow(ADataSet: TDataSet);
+    procedure HearNoMore(ADataSet: TDataSet);
+    procedure EditAgain(Sender: TObject);
+    procedure StampAgain(ADataSet: TDataSet);
+    procedure EditOnce(ADataSet: TDataSet);
+    procedure Veto(Sender: TObject; ACol, ARow: Integer; var AAllow: Boolean);
+    procedure EditIt(Sender: TObject; ACol, ARow: Integer);
+    procedure HearButton(Sender: TObject; ACol, ARow: Integer);
+    procedure WriteText(Sender: TObject);
+    procedure FillIt(ADataSet: TDataSet);
+  protected
+    procedure TearDown; override;
+  published
+    procedure TestAClickGoesToTheRecordThatIsSeen;
+    procedure TestAClickAfterSomethingWasTyped;
+    procedure TestAClickAfterAKeyWasChanged;
+    procedure TestTheEventsAndTheMarkOfAClick;
+    procedure TestTheCheckBoxOfTheRecordThatIsSeen;
+    procedure TestADoubleClickAndADrag;
+    procedure TestKeysTheWheelAndCode;
+    procedure TestPastTheWindow;
+    procedure TestARefusalKeepsTheRecord;
+    procedure TestItIsDroppedDuringTheClick;
+    procedure TestAHandlerGoesThereItself;
+    procedure TestTheRecordIsGone;
+    procedure TestAHandlerBeginsAnotherOrCloses;
+    procedure TestTheWindowStays;
+    procedure TestATextOfAnotherControl;
+    procedure TestAStepOfTheBar;
+    procedure TestTheProgramHearsOfTheRecord;
+    procedure TestTheProgramChangesItsHandlerInTheMove;
+    procedure TestTheDetailsAreThoseOfTheRecord;
+    procedure TestARecordThatIsEditedAgainIsLeft;
+    procedure TestAHandlerClosesDuringTheMove;
+    procedure TestTheNextPressAndMove;
+    procedure TestAHandlerGoesOnFromThere;
+    procedure TestUpGoesToTheRecordAbove;
+    procedure TestTheMarkAfterAKey;
+    procedure TestTheButtonThatWasPressed;
+    procedure TestAnEditorOnAnotherRow;
+    procedure TestWithoutBookmarks;
+  end;
+
+{ So its new records have no place but the end. }
+  TMarklessDataSet = class(TMemDataset)
+  public
+    function GetBookmark: TBookmark; override;
+  end;
+
+{ #788: ARecords records, ID from 1 on. Freed by the caller. }
+function NewTableOfKind(AKind: TTableKind; ARecords: Integer): TDataSet;
 { The numbered rows (dbfixtures' TDbRowsFixture layout), into ADS, which is created here. }
 procedure FillRowsTable(ADS: TBufDataset);
 { A real wheel notch: LM_MOUSEWHEEL through TControl.WMMouseWheel. }
@@ -140,6 +227,11 @@ procedure TRecNoSpyDataSet.SetRecNo(Value: Longint);
 begin
   Inc(RecNoSets);
   inherited SetRecNo(Value);
+end;
+
+function TMarklessDataSet.GetBookmark: TBookmark;
+begin
+  Result := nil;
 end;
 
 procedure FillRowsTable(ADS: TBufDataset);
@@ -829,6 +921,1198 @@ begin
     FGrid.ClientWidth - FGrid.VScrollBar.Width - TyDBGridIndicatorWidth, FGrid.Columns.TotalWidth);
 end;
 
+{ ============================================================= TDBGridNewRecordTest ===== }
+
+function NewTableOfKind(AKind: TTableKind; ARecords: Integer): TDataSet;
+var
+  i: Integer;
+  defs: TFieldDefs;
+begin
+  case AKind of
+    tkMem: Result := TMemDataset.Create(nil);
+    tkDbf: Result := TDbf.Create(nil);
+  else
+    Result := TBufDataset.Create(nil);
+  end;
+  defs := Result.FieldDefs;
+  defs.Add('ID', ftInteger);
+  defs.Add('Name', ftString, 20);
+  defs.Add('Flag', ftBoolean);
+  defs.Add('Key', ftInteger);
+  case AKind of
+    tkMem: TMemDataset(Result).CreateTable;
+    tkDbf:
+      begin
+        TDbf(Result).Storage := stoMemory;
+        TDbf(Result).TableLevel := 7;
+        TDbf(Result).CreateTable;
+      end;
+  else
+    TBufDataset(Result).CreateDataset;
+  end;
+  Result.Open;
+  for i := 1 to ARecords do
+    Result.AppendRecord([i, 'Name ' + IntToStr(i), False, i * 10]);
+  if AKind = tkSorted then TBufDataset(Result).IndexFieldNames := 'Key';
+  if AKind = tkFiltered then
+  begin
+    Result.Filter := 'ID<>9';
+    Result.Filtered := True;
+  end;
+  Result.First;
+end;
+
+procedure TDBGridNewRecordTest.Show(AKind: TTableKind; ARows, ARecords: Integer);
+begin
+  TearDown;
+  NeedDBWidgetSet;
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 600, 500);
+  FData := NewTableOfKind(AKind, ARecords);
+  FSrc := TDataSource.Create(nil);
+  FSrc.DataSet := FData;
+  FGrid := TDBGridProbe.Create(FForm);
+  FGrid.Font.PixelsPerInch := 96;
+  FGrid.Parent := FForm;
+  FGrid.DefaultRowHeight := 20;
+  FGrid.SetBounds(0, 0, 500, 100);
+  { How wide the columns are is a matter of the font, and that bar would take a row. }
+  FGrid.HorzScrollBarMode := gsbNever;
+  FGrid.DataSource := FSrc;
+  FGrid.Options := FGrid.Options + [dgMultiselect];
+  FGrid.Height := FGrid.HeaderBottom + 20 * ARows + 5;
+  FClicks := '';
+end;
+
+{ AData, which is freed later, in the place of the table. }
+procedure TDBGridNewRecordTest.ShowOther(AData: TDataSet);
+begin
+  FSrc.DataSet := nil;
+  FData.Free;
+  FData := AData;
+  FSrc.DataSet := AData;
+end;
+
+procedure TDBGridNewRecordTest.TearDown;
+begin
+  FreeAndNil(FLink);
+  FreeAndNil(FDetail);
+  FreeAndNil(FForm);
+  FreeAndNil(FSrc);
+  FreeAndNil(FData);
+end;
+
+{ Record AOn in row ARow, as far as the table allows, and a new one before it or at the end. The rows
+  may go down by one then: a dataset holds ten records, and TDataLink moves a smaller window. }
+procedure TDBGridNewRecordTest.PutNew(AOn, ARow: Integer; AAppend: Boolean);
+begin
+  FData.First;
+  FData.MoveBy(AOn - 1 + FGrid.RowCount - 1 - ARow);
+  FData.MoveBy(ARow - FGrid.RowCount + 1);
+  if AAppend then FData.Append else FData.Insert;
+  AssertTrue('setup: a new record', FData.State = dsInsert);
+end;
+
+function TDBGridNewRecordTest.ID: Integer;
+begin
+  Result := FData.FieldByName('ID').AsInteger;
+end;
+
+{ The record a row shows. }
+function TDBGridNewRecordTest.Seen(ARow: Integer): Integer;
+begin
+  Result := StrToIntDef(FGrid.Cell(0, ARow), 0);
+end;
+
+procedure TDBGridNewRecordTest.HearClick(Column: TTyDBGridColumn);
+begin
+  FClicks := FClicks + ' ' + IntToStr(ID);
+end;
+
+procedure TDBGridNewRecordTest.HearCell(Sender: TObject; ACol, ARow: Integer);
+begin
+  FClicks := FClicks + ' row' + IntToStr(Seen(ARow));
+end;
+
+procedure TDBGridNewRecordTest.Refuse(ADataSet: TDataSet);
+begin
+  Abort;
+end;
+
+procedure TDBGridNewRecordTest.RefuseError(ADataSet: TDataSet; E: EDatabaseError;
+  var AAction: TDataAction);
+begin
+  AAction := daAbort;
+end;
+
+procedure TDBGridNewRecordTest.DropIt(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+  X, Y: Integer);
+begin
+  FData.Cancel;
+end;
+
+procedure TDBGridNewRecordTest.GoToIt(Sender: TObject; Button: TMouseButton; Shift: TShiftState;
+  X, Y: Integer);
+var
+  other: Integer;
+begin
+  if not FStraight then
+  begin
+    other := Seen(FGrid.Row - 1);
+    FGrid.Row := FGrid.Row - 1;
+    AssertEquals('the one the handler wants', other, ID);
+  end;
+  FGrid.Row := FGrid.CellAt(X, Y).Row;
+end;
+
+procedure TDBGridNewRecordTest.DeleteSeven(ADataSet: TDataSet);
+begin
+  ADataSet.AfterCancel := nil;
+  if ADataSet.Locate('ID', 7, []) then ADataSet.Delete;
+end;
+
+procedure TDBGridNewRecordTest.BeginAnother(ADataSet: TDataSet);
+begin
+  ADataSet.AfterCancel := nil;
+  ADataSet.Insert;
+end;
+
+procedure TDBGridNewRecordTest.CloseIt(ADataSet: TDataSet);
+begin
+  ADataSet.Close;
+end;
+
+procedure TDBGridNewRecordTest.CountScroll(ADataSet: TDataSet);
+begin
+  Inc(FScrolls);
+end;
+
+procedure TDBGridNewRecordTest.HearScroll(ADataSet: TDataSet);
+begin
+  if ADataSet.State = dsInsert then FHeard := FHeard + ' new'
+  else FHeard := FHeard + ' ' + ADataSet.FieldByName('ID').AsString;
+  if FDetail = nil then Exit;
+  FDetail.Filtered := False;
+  FDetail.Filter := 'Key=' + IntToStr(ADataSet.FieldByName('ID').AsInteger);
+  FDetail.Filtered := True;
+  FDetail.First;
+end;
+
+procedure TDBGridNewRecordTest.CloseOnPress(Sender: TObject; Button: TMouseButton;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  FData.Close;
+end;
+
+procedure TDBGridNewRecordTest.SkipOne(ADataSet: TDataSet);
+begin
+  ADataSet.AfterScroll := nil;
+  ADataSet.Next;
+end;
+
+procedure TDBGridNewRecordTest.HearFromNow(ADataSet: TDataSet);
+begin
+  ADataSet.AfterScroll := @HearScroll;
+end;
+
+procedure TDBGridNewRecordTest.HearNoMore(ADataSet: TDataSet);
+begin
+  ADataSet.AfterScroll := nil;
+end;
+
+procedure TDBGridNewRecordTest.EditAgain(Sender: TObject);
+begin
+  if FData.State = dsBrowse then FData.Edit;
+end;
+
+procedure TDBGridNewRecordTest.EditOnce(ADataSet: TDataSet);
+begin
+  ADataSet.AfterCancel := nil;
+  ADataSet.Edit;
+end;
+
+procedure TDBGridNewRecordTest.Veto(Sender: TObject; ACol, ARow: Integer; var AAllow: Boolean);
+begin
+  AAllow := False;
+end;
+
+procedure TDBGridNewRecordTest.EditIt(Sender: TObject; ACol, ARow: Integer);
+begin
+  FGrid.BeginEdit;
+end;
+
+procedure TDBGridNewRecordTest.StampAgain(ADataSet: TDataSet);
+begin
+  ADataSet.Edit;
+  ADataSet.FieldByName('Name').AsString := 'stamped';
+end;
+
+procedure TDBGridNewRecordTest.HearButton(Sender: TObject; ACol, ARow: Integer);
+begin
+  FClicks := FClicks + ' ' + IntToStr(Seen(ARow));
+end;
+
+procedure TDBGridNewRecordTest.WriteText(Sender: TObject);
+begin
+  FLink.Field.AsString := 'elsewhere';
+end;
+
+procedure TDBGridNewRecordTest.FillIt(ADataSet: TDataSet);
+begin
+  ADataSet.FieldByName('Name').AsString := 'filled';
+end;
+
+{ Every row, from every row a new one can be in: at the top of the table, in the middle, in a window
+  that has been scrolled, and at the end; the editor open, or not. Breaks when the rows are counted
+  from the new record, and in a TDbf when they are counted at all. }
+procedure TDBGridNewRecordTest.TestAClickGoesToTheRecordThatIsSeen;
+var
+  kind: TTableKind;
+  way, row, click, want: Integer;
+  what: string;
+begin
+  for kind in TTableKind do
+    for way := 0 to 4 do
+      for row := 0 to 5 do
+        for click := 0 to 5 do
+        begin
+          WriteStr(what, kind, ', way ', way, ', from row ', row, ' to ', click, ': ');
+          Show(kind);
+          case way of
+            0: PutNew(row + 1, row, False);     { the window at the top of the table }
+            1: PutNew(10, row, False);
+            2: PutNew(10, row, True);
+            3: begin PutNew(10, row, False); FGrid.Col := 1; FGrid.BeginEdit; end;
+            4: begin FData.Last; FData.MoveBy(row - 5); FData.Insert; end;
+          end;
+          if click = FGrid.Row then Continue;
+          want := Seen(click);
+          AssertTrue(what + 'setup: a record', want > 0);
+          FGrid.ClickCell(3 * (click and 1), click);
+          AssertEquals(what + 'the record', want, ID);
+          AssertTrue(what + 'the new one is gone', FData.State = dsBrowse);
+          AssertEquals(what + 'nothing is added', 20, FData.RecordCount);
+          AssertEquals(what + 'its row', want, Seen(FGrid.Row));
+          AssertEquals(what + 'its column', 3 * (click and 1), FGrid.Col);
+        end;
+end;
+
+{ What was typed, or put in by AfterInsert, is posted. Where to differs. }
+procedure TDBGridNewRecordTest.TestAClickAfterSomethingWasTyped;
+var
+  kind: TTableKind;
+  way, row, click, want: Integer;
+  what: string;
+begin
+  for kind in TTableKind do
+    for way := 0 to 3 do
+      for row := 0 to 5 do
+        for click := 0 to 5 do
+        begin
+          WriteStr(what, kind, ', way ', way, ', from row ', row, ' to ', click, ': ');
+          Show(kind);
+          if way = 3 then FData.AfterInsert := @FillIt;
+          PutNew(10, row, way = 1);
+          FGrid.Col := 1;
+          if way < 2 then FGrid.BeginEdit;
+          if way < 2 then FGrid.SetEditorText('typed');
+          if way = 2 then FData.FieldByName('Name').AsString := 'typed';
+          if (way = 2) and (kind = tkSorted) then FData.FieldByName('Key').AsInteger := 175;
+          if click = FGrid.Row then Continue;
+          want := Seen(click);
+          FGrid.ClickCell(click and 1, click);
+          AssertEquals(what + 'the record', want, ID);
+          AssertEquals(what + 'with its name', 'Name ' + IntToStr(want), FData.FieldByName('Name').AsString);
+          AssertEquals(what + 'its row', want, Seen(FGrid.Row));
+          AssertEquals(what + 'one more', 21, FData.RecordCount);
+          AssertTrue(what + 'with the text', FData.Locate('Name', BoolToStr(way = 3, 'filled', 'typed'), []));
+          AssertTrue(what + 'the new one has it', FData.FieldByName('ID').IsNull or (ID = 0));
+        end;
+end;
+
+{ No new one, but the record goes away from its row all the same. }
+procedure TDBGridNewRecordTest.TestAClickAfterAKeyWasChanged;
+var
+  click, want: Integer;
+begin
+  for click := 0 to 5 do
+  begin
+    Show(tkSorted);
+    FData.MoveBy(2);
+    if click = 2 then Continue;
+    want := Seen(click);
+    FData.Edit;
+    FData.FieldByName('Key').AsInteger := 155;
+    FGrid.ClickCell(1, click);
+    AssertEquals('a click on ' + IntToStr(click), want, ID);
+    AssertTrue(FData.Locate('ID', 3, []));
+    AssertEquals('it went to its place', 16, FData.RecNo - 1 + 2);
+  end;
+end;
+
+{ The rows go up by one under the mouse. All that comes of the click is about the clicked record. }
+procedure TDBGridNewRecordTest.TestTheEventsAndTheMarkOfAClick;
+
+  procedure Click(const AHow: string; ARows: Integer; AShift: TShiftState; AMarks: Integer);
+  var
+    want: string;
+  begin
+    want := IntToStr(Seen(FGrid.Row + ARows));
+    FClicks := '';
+    FGrid.ClickAt(FGrid.CellRect(1, 0).Left + 5, FGrid.CellRect(1, FGrid.Row + ARows).Top + 5, AShift);
+    AssertEquals(AHow + ': its events', ' row' + want + ' ' + want, FClicks);
+    AssertEquals(AHow + ': marked', AMarks, FGrid.SelectedRows.Count);
+    AssertTrue(AHow + ': this one, too', FGrid.SelectedRows.CurrentRowSelected);
+  end;
+
+begin
+  Show(tkBuf, 9);
+  FGrid.OnCellClick := @HearClick;
+  FGrid.OnClickCell := @HearCell;
+  PutNew(10, 1, False);
+  Click('a click', 2, [], 1);
+  FData.Insert;
+  Click('Ctrl', 2, [ssCtrl], 2);
+  FData.Append;
+  Click('Shift', -1, [ssShift], 1);
+end;
+
+procedure TDBGridNewRecordTest.TestTheCheckBoxOfTheRecordThatIsSeen;
+var
+  kind: TTableKind;
+  want, checked: Integer;
+  what: string;
+begin
+  for kind in TTableKind do
+  begin
+    WriteStr(what, kind, ': ');
+    Show(kind);
+    PutNew(10, 1, False);
+    want := Seen(4);
+    FGrid.ClickCheckBox(2, 4);
+    AssertEquals(what + 'the record', want, ID);
+    AssertTrue(what + 'its box', FData.FieldByName('Flag').AsBoolean);
+    FData.Post;
+    checked := 0;
+    FData.First;
+    while not FData.EOF do
+    begin
+      if FData.FieldByName('Flag').AsBoolean then Inc(checked);
+      FData.Next;
+    end;
+    AssertEquals(what + 'and no other', 1, checked);
+  end;
+end;
+
+{ The second press finds the next record under the mouse, and so does a hand that shakes. }
+procedure TDBGridNewRecordTest.TestADoubleClickAndADrag;
+var
+  typed: Boolean;
+  x, y: Integer;
+begin
+  for typed := False to True do
+  begin
+    Show(tkBuf);
+    PutNew(2, 1, False);
+    if typed then FData.FieldByName('Name').AsString := 'typed';
+    x := FGrid.CellRect(1, 0).Left + 5;
+    y := FGrid.CellRect(1, FGrid.Row + 2).Top + 10;
+    AssertEquals('setup', 3, Seen(FGrid.Row + 2));
+    FGrid.Press(x, y);
+    FGrid.DragTo(x, y + 1);
+    AssertEquals('the hand shakes', 3, ID);
+    FGrid.Release(x, y + 1);
+    FGrid.ClickAt(x, y, [ssDouble]);
+    FGrid.DblClick;
+    AssertEquals('twice', 3, ID);
+    AssertTrue('its editor', FGrid.EditorMode);
+    AssertEquals('with its text', 'Name 3', FGrid.EditorText);
+    FGrid.ClickAt(x, y);
+    { one that was typed into stays there, and nothing goes up }
+    AssertEquals('then what is there now', 4 - Ord(typed), ID);
+  end;
+
+  Show(tkBuf);
+  PutNew(2, 1, False);
+  FGrid.Press(x, FGrid.CellRect(1, FGrid.Row).Top + 10);
+  FGrid.DragTo(x, y);
+  AssertEquals('a drag from the new one', 3, ID);
+  FGrid.DragTo(x, y + 1);
+  AssertEquals('it goes on', 3, ID);
+  FGrid.Release(x, y + 1);
+end;
+
+{ So many rows on, as the user counts them: the new record is where he is. }
+procedure TDBGridNewRecordTest.TestKeysTheWheelAndCode;
+var
+  kind: TTableKind;
+  what: string;
+
+  procedure Check(const AHow: string; AWant: Integer);
+  begin
+    AssertEquals(what + AHow, AWant, ID);
+    AssertTrue(what + AHow + ': gone', FData.State = dsBrowse);
+    Show(kind);
+    PutNew(8, 1, False);
+  end;
+
+begin
+  for kind in [tkBuf, tkSorted, tkMem, tkDbf] do
+  begin
+    WriteStr(what, kind, ': ');
+    Show(kind);
+    PutNew(8, 1, False);
+    FGrid.PressKey(VK_DOWN);
+    Check('Down', 8);
+    FGrid.PressKey(VK_RETURN);
+    Check('Enter', 8);
+    FGrid.Col := FGrid.Columns.Count - 1;
+    FGrid.PressKey(VK_TAB);
+    AssertEquals(what + 'Tab goes to the first column', 0, FGrid.Col);
+    Check('Tab', 8);
+    WheelTick(FGrid, -120);
+    Check('a notch down', 8);
+    WheelTick(FGrid, -360);
+    Check('three notches', 10);
+    WheelTick(FGrid, 120);
+    Check('a notch up', 7);
+    FGrid.Row := FGrid.Row + 2;
+    Check('Row := below', 9);
+    FGrid.Row := FGrid.Row - 1;
+    Check('Row := above', 7);
+    FGrid.PressKey(VK_UP);
+    Check('Up', 7);
+    FData.Cancel;
+    FData.Append;
+    FGrid.PressKey(VK_UP);
+    Check('Up from an appended one', 20);
+    FData.Cancel;
+    FData.Append;
+    WheelTick(FGrid, 120);
+    Check('a notch up from it', 20);
+    FData.Cancel;
+    FData.Append;
+    FGrid.Row := FGrid.Row - 4;
+    Check('Row := from it', 17);
+  end;
+end;
+
+{ Nothing of the target is seen: the rows are counted, without the new one. Neither TDbf, which is on
+  its first record then, nor a sorted table are in this. }
+procedure TDBGridNewRecordTest.TestPastTheWindow;
+var
+  kind: TTableKind;
+  what: string;
+
+  procedure Check(const AHow: string; AWant: Integer);
+  begin
+    AssertEquals(what + AHow, AWant, ID);
+    Show(kind);
+    PutNew(8, 5, False);
+  end;
+
+begin
+  for kind in [tkBuf, tkMem] do
+  begin
+    WriteStr(what, kind, ': ');
+    Show(kind);
+    PutNew(8, 5, False);
+    AssertEquals('setup: on the last row', 5, FGrid.Row);
+    FGrid.PressKey(VK_DOWN);
+    Check('Down', 8);
+    WheelTick(FGrid, -120);
+    Check('a notch', 8);
+    FGrid.PressKey(VK_NEXT);
+    Check('PgDn', 13);
+    FGrid.PressKey(VK_PRIOR);
+    Check('PgUp', 2);
+    FData.Cancel;
+    FData.Append;
+    FGrid.PressKey(VK_PRIOR);
+    Check('PgUp from an appended one', 15);
+    { EOF stays True here, and it is not at the end }
+    FData.Cancel;
+    FData.Last;
+    FData.Insert;
+    FGrid.PressKey(VK_PRIOR);
+    Check('PgUp from one before the last', 14);
+  end;
+end;
+
+{ Nothing moves, and what was typed is still there. }
+procedure TDBGridNewRecordTest.TestARefusalKeepsTheRecord;
+var
+  kind: TTableKind;
+  way, row, click, raised: Integer;
+  what: string;
+begin
+  for kind in TTableKind do
+    for way := 0 to 3 do
+      for click := 0 to 5 do
+        begin
+          WriteStr(what, kind, ', way ', way, ', a click on ', click, ': ');
+          Show(kind);
+          PutNew(10, 2, False);
+          row := FGrid.Row;
+          if click = row then Continue;
+          if way > 0 then FData.FieldByName('Name').AsString := 'typed';
+          case way of
+            0: FData.BeforeCancel := @Refuse;
+            1: FData.BeforePost := @Refuse;
+            2: FData.FieldByName('Key').Required := True;
+            3:
+              begin
+                FData.FieldByName('Key').Required := True;
+                FData.OnPostError := @RefuseError;
+              end;
+          end;
+          raised := 0;
+          FGrid.OnCellClick := @HearClick;
+          try
+            FGrid.ClickCell(1, click);
+          except
+            on E: Exception do Inc(raised);
+          end;
+          AssertEquals(what + 'it is told', 1, raised);
+          AssertTrue(what + 'the new one is there', FData.State = dsInsert);
+          AssertEquals(what + 'in its row', row, FGrid.Row);
+          AssertEquals(what + 'with its text', BoolToStr(way > 0, 'typed', ''),
+            FData.FieldByName('Name').AsString);
+          AssertEquals(what + 'no click', '', FClicks);
+          FData.BeforeCancel := nil;
+          FData.Cancel;
+        end;
+end;
+
+{ What loses the focus to the grid may drop it, as another grid does (dgCancelOnExit). That is after
+  the press has begun, and before the grid looks what is under the mouse. When all the records are
+  shown the last row is gone by then. }
+procedure TDBGridNewRecordTest.TestItIsDroppedDuringTheClick;
+var
+  kind: TTableKind;
+  few: Boolean;
+  click, want: Integer;
+  what: string;
+begin
+  for kind in TTableKind do
+    for few := False to True do
+      for click := 0 to 5 do
+        begin
+          WriteStr(what, kind, ', few ', few, ', a click on ', click, ': ');
+          if few then
+          begin
+            Show(kind, 8, 5);
+            PutNew(3, 2, False);
+          end
+          else
+          begin
+            Show(kind);
+            PutNew(10, 2, False);
+          end;
+          if click = FGrid.Row then Continue;
+          want := Seen(click);
+          FGrid.OnMouseDown := @DropIt;
+          FGrid.OnCellClick := @HearClick;
+          FGrid.ClickCell(1, click);
+          AssertEquals(what + 'the record', want, ID);
+          AssertEquals(what + 'its row', want, Seen(FGrid.Row));
+          AssertEquals(what + 'told', ' ' + IntToStr(want), FClicks);
+          AssertTrue(what + 'marked', FGrid.SelectedRows.CurrentRowSelected);
+        end;
+end;
+
+procedure TDBGridNewRecordTest.TestAHandlerGoesThereItself;
+var
+  way, click, want: Integer;
+begin
+  for way := 0 to 1 do
+    for click := 0 to 5 do
+    begin
+      FStraight := way = 1;
+      Show(tkBuf);
+      PutNew(10, 2, False);
+      if click = FGrid.Row then Continue;
+      want := Seen(click);
+      FGrid.OnMouseDown := @GoToIt;
+      FGrid.OnCellClick := @HearClick;
+      FScrolls := 0;
+      FData.AfterScroll := @CountScroll;
+      FGrid.ClickCell(1, click);
+      AssertEquals('a click on ' + IntToStr(click), want, ID);
+      AssertEquals('told once', ' ' + IntToStr(want), FClicks);
+      { it was there already when the grid came to it }
+      if FStraight then AssertTrue('one move, or none', FScrolls <= 1);
+    end;
+end;
+
+{ A handler deletes the record that was clicked on. The click is nobody's: least of all does it check
+  the box of the one that is there now. }
+procedure TDBGridNewRecordTest.TestTheRecordIsGone;
+begin
+  Show(tkBuf);
+  PutNew(5, 1, False);
+  AssertEquals('setup', 7, Seen(FGrid.Row + 3));
+  FData.AfterCancel := @DeleteSeven;
+  FGrid.OnCellClick := @HearClick;
+  FGrid.ClickCheckBox(2, FGrid.Row + 3);
+  AssertFalse('it is gone', FData.Locate('ID', 7, []));
+  AssertFalse('no box is checked', FData.Locate('Flag', True, []));
+  AssertEquals('no click', '', FClicks);
+end;
+
+procedure TDBGridNewRecordTest.TestAHandlerBeginsAnotherOrCloses;
+begin
+  Show(tkBuf);
+  PutNew(5, 1, False);
+  FData.AfterCancel := @BeginAnother;
+  FGrid.OnCellClick := @HearClick;
+  FGrid.ClickCell(1, FGrid.Row + 2);
+  AssertTrue('the other new one stays', FData.State = dsInsert);
+  AssertEquals('in its row', FGrid.DataLink.ActiveRecord, FGrid.Row);
+  AssertEquals('no click', '', FClicks);
+
+  Show(tkBuf);
+  PutNew(5, 1, False);
+  FData.AfterCancel := @CloseIt;
+  FGrid.OnCellClick := @HearClick;
+  FGrid.ClickCell(1, FGrid.Row + 2);
+  AssertFalse('closed', FData.Active);
+  AssertEquals('no click', '', FClicks);
+end;
+
+{ The dataset goes there in one move. If it is made to go there once more the window jumps: that is
+  for a dataset that is somewhere else. }
+procedure TDBGridNewRecordTest.TestTheWindowStays;
+var
+  way, click, want, below: Integer;
+  what: string;
+begin
+  for way := 0 to 4 do
+    for click := 0 to 9 do
+    begin
+      WriteStr(what, 'way ', way, ', a click on ', click, ': ');
+      Show(tkBuf, 10, 40);
+      if way < 3 then PutNew(20, 4, way = 2)
+      else
+      begin
+        FData.MoveBy(24);
+        FData.MoveBy(-5);
+        FData.Edit;
+      end;
+      if way in [1, 3] then FData.FieldByName('Name').AsString := 'typed';
+      if click = FGrid.Row then Continue;
+      want := Seen(click);
+      FScrolls := 0;
+      FData.AfterScroll := @CountScroll;
+      FGrid.ClickCell(1, click);
+      AssertEquals(what + 'the record', want, ID);
+      AssertTrue(what + 'one move, or none', FScrolls <= 1);
+      { a row that is gone lets the others move by one }
+      AssertTrue(what + 'about where it was', Abs(FGrid.Row - click) <= Ord(way in [0, 2]));
+      { that press is over }
+      FData.First;
+      if click = 0 then Continue;
+      want := Seen(click);
+      FGrid.Row := click;
+      AssertEquals(what + 'Row := to the same row later', want, ID);
+    end;
+
+  { What is not seen is counted, and there one too few would show. }
+  for way := 0 to 2 do
+  begin
+    Show(tkBuf, 10, 40);
+    FData.MoveBy(11);
+    if way = 2 then FData.Insert else FData.Edit;
+    if way > 0 then FData.FieldByName('Name').AsString := 'typed';
+    FGrid.PressKey(VK_NEXT);
+    AssertEquals('PgDn, way ' + IntToStr(way), 22 - Ord(way = 2), ID);
+  end;
+end;
+
+{ The text of another control is written when the record is left, as the dataset asks for it: then the
+  new record is not one that nobody has typed into. }
+procedure TDBGridNewRecordTest.TestATextOfAnotherControl;
+var
+  append: Boolean;
+  want: Integer;
+begin
+  for append := False to True do
+  begin
+    Show(tkBuf);
+    PutNew(10, 2, append);
+    FLink := TFieldDataLink.Create;
+    FLink.DataSource := FSrc;
+    FLink.FieldName := 'Name';
+    FLink.OnUpdateData := @WriteText;
+    FLink.Edit;
+    FLink.Modified;
+    AssertFalse('setup: the dataset does not know', FData.Modified);
+    want := Seen(FGrid.Row - 1);
+    FGrid.ClickCell(1, FGrid.Row - 1);
+    AssertEquals('the record', want, ID);
+    AssertEquals('the new one is kept', 21, FData.RecordCount);
+    AssertTrue('with the text', FData.Locate('Name', 'elsewhere', []));
+    AssertTrue('and no other has it', FData.FieldByName('ID').IsNull);
+  end;
+end;
+
+{ A dataset that cannot be counted: a step of the bar is a row. }
+procedure TDBGridNewRecordTest.TestAStepOfTheBar;
+begin
+  Show(tkBuf);
+  ShowOther(TNonSeqDataSet.Create(nil));
+  FillRowsTable(TBufDataset(FData));
+  PutNew(10, 2, False);
+  FGrid.VScrollBar.Position := FGrid.VScrollBar.Position + 1;
+  AssertEquals('down', 10, ID);
+  FData.Insert;
+  FGrid.VScrollBar.Position := FGrid.VScrollBar.Position - 1;
+  AssertEquals('up', 9, ID);
+end;
+
+{ Cancel tells of no scroll, and neither does Post. A program that shows something about the record in
+  AfterScroll would go on with the new one, which is gone. It is told once. }
+procedure TDBGridNewRecordTest.TestTheProgramHearsOfTheRecord;
+var
+  kind: TTableKind;
+  way: Integer;
+  what: string;
+begin
+  for kind in TTableKind do
+    for way := 0 to 12 do
+    begin
+      WriteStr(what, kind, ', way ', way);
+      Show(kind);
+      if way in [1, 2] then PutNew(5, 1, True)
+      else if way > 10 then PutNew(8, 5, False)      { and nothing is seen of the next one }
+      else if way = 8 then PutNew(1, 0, False)
+      else PutNew(5, 1, False);
+      if (way = 9) and (kind <> tkFiltered) then Continue;
+      if way = 9 then
+      begin
+        { it goes out of the filter when it is posted, and leaves the dataset on the next one }
+        FData.Cancel;
+        FData.First;
+        FData.MoveBy(4);
+        FData.Edit;
+        FData.FieldByName('ID').AsInteger := 9;
+      end;
+      FHeard := '';
+      FScrolls := 0;
+      FData.AfterScroll := @HearScroll;
+      FData.BeforeScroll := @CountScroll;
+      case way of
+        0: FGrid.ClickCell(1, FGrid.Row + 1);
+        1: FGrid.ClickCell(1, FGrid.Row - 1);
+        2: FGrid.PressKey(VK_UP);
+        3: FGrid.PressKey(VK_DOWN);
+        4: FGrid.PressKey(VK_RETURN);
+        5: WheelTick(FGrid, -120);
+        6: FGrid.Row := FGrid.Row + 1;
+        7:
+          begin
+            FGrid.OnMouseDown := @DropIt;
+            FGrid.ClickCell(1, FGrid.Row + 1);
+          end;
+        8: FGrid.ClickCell(1, 1);      { in a TDbf this is where a Cancel goes }
+        9: FGrid.ClickCell(1, FGrid.Row + 1);
+        10: FGrid.ClickCell(1, FGrid.Row + 2);
+        11: FGrid.PressKey(VK_DOWN);
+        12: WheelTick(FGrid, -120);
+      end;
+      AssertTrue(what + ': setup, it is left', FData.State = dsBrowse);
+      AssertEquals(what, ' ' + IntToStr(ID), FHeard);
+      { BeforeScroll only when it scrolls, and once: a TDbf has to come back from its first record }
+      if (way in [0, 3..7]) or (way = 9) or (way = 10) then
+        AssertEquals(what + ': before', Ord((way = 10) or (kind = tkDbf)), FScrolls)
+      else
+        AssertTrue(what + ': before', FScrolls <= 1);
+    end;
+end;
+
+{ AfterScroll is the program's: what BeforeScroll puts there is what is called, and it stays there. }
+procedure TDBGridNewRecordTest.TestTheProgramChangesItsHandlerInTheMove;
+var
+  kind: TTableKind;
+  what: string;
+begin
+  for kind in TTableKind do
+  begin
+    WriteStr(what, kind);
+    Show(kind);
+    PutNew(5, 1, False);
+    FHeard := '';
+    FScrolls := 0;
+    FData.AfterScroll := @CountScroll;
+    FData.BeforeScroll := @HearFromNow;
+    FGrid.ClickCell(1, FGrid.Row + 2);
+    AssertEquals(what + ': the new one', ' ' + IntToStr(ID), FHeard);
+    AssertEquals(what + ': the old one', 0, FScrolls);
+    FGrid.ClickCell(1, FGrid.Row + 1);
+    AssertEquals(what + ': it stays', 0, FScrolls);
+
+    Show(kind);
+    PutNew(5, 1, False);
+    FScrolls := 0;
+    FData.AfterScroll := @CountScroll;
+    FData.BeforeScroll := @HearNoMore;
+    FGrid.ClickCell(1, FGrid.Row + 2);
+    AssertEquals(what + ': none', 0, FScrolls);
+    AssertFalse(what + ': and none stays', Assigned(FData.AfterScroll));
+  end;
+end;
+
+{ Details that a program filters in AfterScroll, and a real master and detail. }
+procedure TDBGridNewRecordTest.TestTheDetailsAreThoseOfTheRecord;
+var
+  detail: TDbf;
+  i, rows: Integer;
+begin
+  Show(tkBuf);
+  FDetail := NewTableOfKind(tkBuf, 20);
+  FDetail.First;
+  while not FDetail.EOF do
+  begin
+    FDetail.Edit;
+    FDetail.FieldByName('Key').AsInteger := (FDetail.FieldByName('ID').AsInteger + 1) div 2;
+    FDetail.Post;
+    FDetail.Next;
+  end;
+  FData.AfterScroll := @HearScroll;
+  PutNew(5, 1, False);
+  AssertTrue('setup: a new one has none', FDetail.IsEmpty);
+  FGrid.ClickCell(1, FGrid.Row + 1);
+  AssertEquals('setup: the record', 5, ID);
+  AssertEquals('filtered', 5, FDetail.FieldByName('Key').AsInteger);
+
+  for rows := 1 to 2 do
+  begin
+    Show(tkDbf);
+    detail := TDbf.Create(nil);
+    FDetail := detail;
+    detail.Storage := stoMemory;
+    detail.TableLevel := 4;
+    detail.TableName := 'detail.dbf';
+    detail.FieldDefs.Add('N', ftInteger);
+    detail.FieldDefs.Add('M', ftInteger);
+    detail.CreateTable;
+    detail.Open;
+    for i := 1 to 40 do detail.AppendRecord([i, (i + 1) div 2]);
+    detail.AddIndex('BYM', 'M', []);
+    detail.IndexName := 'BYM';
+    detail.MasterFields := 'ID';
+    detail.MasterSource := FSrc;
+    PutNew(5, 1, False);
+    AssertTrue('setup: no details of a new one', detail.EOF and detail.BOF);
+    FGrid.ClickCell(1, FGrid.Row + rows);
+    AssertEquals('setup: the record', 4 + rows, ID);
+    AssertEquals('MasterSource', 4 + rows, detail.FieldByName('M').AsInteger);
+    detail.MasterSource := nil;
+    FreeAndNil(FDetail);
+  end;
+end;
+
+{ A form that stays in edit: the user has to be able to go on, whatever state the dataset is in. }
+procedure TDBGridNewRecordTest.TestARecordThatIsEditedAgainIsLeft;
+var
+  way, i, want: Integer;
+  what: string;
+begin
+  for way := 0 to 3 do
+  begin
+    what := 'way ' + IntToStr(way) + ', click ';
+    Show(tkBuf, 9);
+    if way < 2 then FSrc.OnStateChange := @EditAgain else FData.AfterPost := @StampAgain;
+    FData.Edit;
+    if Odd(way) then FData.FieldByName('Name').AsString := 'typed';
+    for i := 1 to 4 do
+    begin
+      want := Seen(FGrid.Row + 1);
+      FGrid.ClickCell(1, FGrid.Row + 1);
+      AssertEquals(what + IntToStr(i), want, ID);
+    end;
+    FSrc.OnStateChange := nil;
+    FData.AfterPost := nil;
+    { TDbf is on its first record after the Cancel. In edit there it would write the next Post to it. }
+    if way = 3 then
+    begin
+      Show(tkDbf);
+      PutNew(5, 1, False);
+      FData.AfterCancel := @EditOnce;
+      FGrid.ClickCell(1, FGrid.Row + 1);
+      AssertEquals('TDbf: the record', 5, ID);
+      FData.Edit;
+      FData.FieldByName('Name').AsString := 'typed';
+      FData.Post;
+      FData.First;
+      AssertEquals('TDbf: the first one is as it was', 'Name 1', FData.FieldByName('Name').AsString);
+      AssertTrue('TDbf: this one was written', FData.Locate('Name', 'typed', []) and (ID = 5));
+    end;
+    FData.Insert;
+    if way = 0 then
+    begin
+      FSrc.OnStateChange := @EditAgain;
+      want := Seen(FGrid.Row + 1);
+      FGrid.ClickCell(1, FGrid.Row + 1);
+      AssertEquals('from a new one', want, ID);
+      FSrc.OnStateChange := nil;
+    end;
+    FData.Cancel;
+  end;
+end;
+
+procedure TDBGridNewRecordTest.TestAHandlerClosesDuringTheMove;
+var
+  kind: TTableKind;
+  way, rows: Integer;
+  typed: Boolean;
+  what: string;
+begin
+  for kind in TTableKind do
+    for typed := False to True do
+      for way := 0 to 4 do
+        for rows := 1 to 2 do
+        begin
+          WriteStr(what, kind, ', typed ', typed, ', way ', way, ', rows ', rows, ': ');
+          Show(kind);
+          PutNew(5, 1, False);
+          if typed then FData.FieldByName('Key').AsInteger := 175;
+          FGrid.OnCellClick := @HearClick;
+          case way of
+            0: FData.BeforeScroll := @CloseIt;
+            1: FData.AfterScroll := @CloseIt;
+            2: FData.AfterCancel := @CloseIt;
+            3: FData.AfterPost := @CloseIt;
+            4: FData.AfterScroll := @CloseIt;
+          end;
+          { nothing is raised }
+          if way < 4 then FGrid.ClickCell(1, FGrid.Row + rows)
+          else if rows = 1 then FGrid.PressKey(VK_DOWN)
+          else FGrid.PressKey(VK_UP);
+          if FData.Active then
+            AssertTrue(what + 'setup: it was not heard', (way = 0) or (typed = (way = 2)))
+          else
+            AssertEquals(what + 'no click', '', FClicks);
+        end;
+  { and before it, when all the rows are shown and the last one is pressed }
+  Show(tkBuf, 9, 5);
+  PutNew(3, 2, False);
+  FGrid.OnMouseDown := @CloseOnPress;
+  FGrid.OnCellClick := @HearClick;
+  FGrid.ClickCell(1, FGrid.RowCount - 1);
+  AssertFalse('setup: closed', FData.Active);
+  AssertEquals('no click', '', FClicks);
+  AssertTrue('the cursor is not sent out of the grid', FGrid.Row >= 0);
+  { BeforeScroll closes it: there is no record AfterScroll could be told of }
+  for kind in [tkBuf, tkDbf] do
+  begin
+    Show(kind);
+    PutNew(5, 1, False);
+    FData.BeforeScroll := @CloseIt;
+    FData.AfterScroll := @CountScroll;
+    FScrolls := 0;
+    FGrid.ClickCell(1, FGrid.Row + 1 + Ord(kind = tkBuf));
+    AssertFalse('setup: closed by BeforeScroll', FData.Active);
+    AssertEquals('not told', 0, FScrolls);
+  end;
+end;
+
+{ What was noted of one press is not taken for the next. }
+procedure TDBGridNewRecordTest.TestTheNextPressAndMove;
+var
+  row, want: Integer;
+begin
+  { a press goes to another row than the one that was pressed; one that is vetoed there is none }
+  Show(tkBuf, 9);
+  PutNew(2, 1, False);
+  row := FGrid.Row + 2;
+  FGrid.ClickCell(1, row);
+  AssertEquals('setup: it went up', row - 1, FGrid.Row);
+  want := ID;
+  FGrid.OnCanClickCell := @Veto;
+  FGrid.OnCellClick := @HearClick;
+  FGrid.ClickCell(1, row);
+  AssertEquals('vetoed: no click', '', FClicks);
+  AssertEquals('vetoed: it stays', want, ID);
+
+  { and an editor opens in that row later }
+  Show(tkBuf, 9);
+  PutNew(2, 1, False);
+  row := FGrid.Row + 2;
+  FGrid.Row := row;
+  AssertEquals('setup: it went up, too', row - 1, FGrid.Row);
+  want := Seen(row);
+  AssertTrue('the editor opens', FGrid.BeginEdit(1, row));
+  AssertEquals('on that record', want, ID);
+
+  { a handler opens the editor on the last row of a small table, which goes with the new record }
+  Show(tkBuf, 9, 5);
+  PutNew(3, 2, False);
+  FGrid.Col := 1;
+  FGrid.OnClickCell := @EditIt;
+  FGrid.ClickCell(1, FGrid.RowCount - 1);
+  AssertEquals('setup: the last one', 5, ID);
+  AssertTrue('the editor stays open', FGrid.EditorMode);
+end;
+
+{ AfterScroll goes on to another record. The click was on the one it came from: the other one, which is
+  in the row that was pressed now, is neither marked nor checked. }
+procedure TDBGridNewRecordTest.TestAHandlerGoesOnFromThere;
+begin
+  Show(tkBuf);
+  PutNew(5, 1, False);
+  FGrid.OnCellClick := @HearClick;
+  FGrid.OnClickCell := @HearCell;
+  FData.AfterScroll := @SkipOne;
+  FGrid.ClickCheckBox(2, FGrid.Row + 2);
+  AssertTrue('setup: it went on', ID > 6);
+  AssertEquals('no click', '', FClicks);
+  AssertTrue('nothing is written', FData.State = dsBrowse);
+  AssertEquals('nothing is marked', 0, FGrid.SelectedRows.Count);
+  { and the next press on that row is one }
+  FGrid.ClickCell(1, FGrid.Row);
+  AssertEquals('then a click', ' row' + IntToStr(ID) + ' ' + IntToStr(ID), FClicks);
+end;
+
+procedure TDBGridNewRecordTest.TestUpGoesToTheRecordAbove;
+var
+  kind: TTableKind;
+  what: string;
+begin
+  for kind in TTableKind do
+  begin
+    WriteStr(what, kind, ': ');
+    Show(kind);
+    PutNew(5, 2, False);
+    FGrid.PressKey(VK_UP);
+    AssertEquals(what + 'above', 4, ID);
+    PutNew(5, 2, True);
+    FGrid.PressKey(VK_UP);
+    AssertEquals(what + 'above the end', 20, ID);
+    { EOF is True here and this is not the end }
+    FData.Last;
+    FData.Insert;
+    FGrid.PressKey(VK_UP);
+    AssertEquals(what + 'before the last', 19, ID);
+    FData.First;
+    FData.Insert;
+    FGrid.PressKey(VK_UP);
+    AssertEquals(what + 'nothing is above the first', 1, ID);
+    AssertTrue(what + 'and it is gone', FData.State = dsBrowse);
+    PutNew(5, 2, False);
+    FGrid.Col := 0;
+    AssertTrue(what + 'the editor claims it', FGrid.BeginEdit and FGrid.ChildArrow(VK_UP));
+    AssertEquals(what + 'from its editor', 4, ID);
+  end;
+end;
+
+{ LCL marks no record when a new one is dropped by a key, and with Shift there is none that was left. A
+  posted one is left like any other, also when the dataset does not come to the next by itself. }
+procedure TDBGridNewRecordTest.TestTheMarkAfterAKey;
+var
+  key: Word;
+begin
+  for key in [VK_UP, VK_DOWN] do
+  begin
+    Show(tkBuf);
+    PutNew(5, 2, False);
+    FGrid.PressKey(key, [ssShift]);
+    AssertTrue('setup: gone', FData.State = dsBrowse);
+    AssertEquals('dropped', 0, FGrid.SelectedRows.Count);
+  end;
+  Show(tkMem);
+  PutNew(5, 2, False);
+  FData.FieldByName('Name').AsString := 'typed';
+  FGrid.PressKey(VK_DOWN);
+  AssertEquals('setup: from the end to the one below', 5, ID);
+  AssertEquals('posted', 1, FGrid.SelectedRows.Count);
+  AssertTrue('this one is marked', FGrid.SelectedRows.CurrentRowSelected);
+end;
+
+procedure TDBGridNewRecordTest.TestTheButtonThatWasPressed;
+var
+  rows, want: Integer;
+begin
+  for rows := 1 to 3 do
+  begin
+    Show(tkBuf, 9);
+    FGrid.Columns[1].CellDisplay := gcdButton;
+    FGrid.OnCellButtonClick := @HearButton;
+    PutNew(2, 1, False);
+    want := Seen(FGrid.Row + rows);
+    with FGrid.CellButtonRect(1, FGrid.Row + rows) do
+      FGrid.ClickAt((Left + Right) div 2, (Top + Bottom) div 2);
+    AssertEquals('the record', want, ID);
+    AssertEquals('its button', ' ' + IntToStr(want), FClicks);
+  end;
+  { a handler has gone on to another record: that is in the row, and its button was not pressed }
+  Show(tkBuf, 9);
+  FGrid.Columns[1].CellDisplay := gcdButton;
+  FGrid.OnCellButtonClick := @HearButton;
+  PutNew(5, 1, False);
+  FData.AfterScroll := @SkipOne;
+  with FGrid.CellButtonRect(1, FGrid.Row + 2) do
+    FGrid.ClickAt((Left + Right) div 2, (Top + Bottom) div 2);
+  AssertEquals('nobody''s', '', FClicks);
+end;
+
+procedure TDBGridNewRecordTest.TestAnEditorOnAnotherRow;
+var
+  kind: TTableKind;
+  row, want: Integer;
+  what: string;
+begin
+  for kind in TTableKind do
+    for row := 0 to 5 do
+    begin
+      WriteStr(what, kind, ', row ', row, ': ');
+      Show(kind);
+      PutNew(5, 2, False);
+      if row = FGrid.Row then Continue;
+      want := Seen(row);
+      AssertTrue(what + 'it opens', FGrid.BeginEdit(1, row));
+      AssertEquals(what + 'on the record', want, ID);
+      AssertEquals(what + 'with its text', 'Name ' + IntToStr(want), FGrid.EditorText);
+      FGrid.SetEditorText('edited');
+      FGrid.EndEdit(True);
+      AssertEquals(what + 'which goes there', 'edited', FData.FieldByName('Name').AsString);
+      AssertEquals(what + 'and only there', want, ID);
+    end;
+  { not where a handler has gone on to }
+  Show(tkBuf);
+  PutNew(5, 1, False);
+  FData.AfterScroll := @SkipOne;
+  AssertFalse('no editor', FGrid.BeginEdit(1, FGrid.Row + 2));
+  AssertFalse('none is open', FGrid.EditorMode);
+end;
+
+{ Above an appended record: the dataset is on the last one then, and that is known without them. }
+procedure TDBGridNewRecordTest.TestWithoutBookmarks;
+var
+  few: Boolean;
+  i, want: Integer;
+  data: TMarklessDataSet;
+begin
+  for few := False to True do
+    for i := 1 to 3 do
+    begin
+      Show(tkBuf, 12);
+      data := TMarklessDataSet.Create(nil);
+      ShowOther(data);
+      data.FieldDefs.Add('ID', ftInteger);
+      data.CreateTable;
+      data.Open;
+      while data.RecordCount < 30 - 24 * Ord(few) do data.AppendRecord([data.RecordCount + 1]);
+      data.Append;
+      AssertTrue('setup: it has none', data.GetBookmark = nil);
+      want := Seen(FGrid.Row - i);
+      FGrid.ClickCell(0, FGrid.Row - i);
+      AssertEquals('the record ' + IntToStr(i) + ' above', want, ID);
+      AssertTrue('the new one is gone', data.State = dsBrowse);
+    end;
+end;
+
 initialization
   RegisterTest(TDBGridNavTest);
+  RegisterTest(TDBGridNewRecordTest);
 end.

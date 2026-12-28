@@ -36,6 +36,8 @@ type
     FReplicaSource: TDataSource;
     FReplicaKey: string;
     FLastCurrent: Integer;
+    { #788: the record that was pressed has another panel now. }
+    FPanelsSlid: Boolean;
     { The replicas are to be built again. Set where freeing them is not safe -- inside a
       dataset event, whose loop over the dataset's data sources must not see one go -- and
       acted on at the next paint. }
@@ -83,6 +85,8 @@ type
       out AWrap: Integer): TWinControl;
     procedure SelectNextTemplate(AForward: Boolean);
     procedure ScrollRecord(AInc: Integer);
+    { To the record that many panels on. }
+    procedure MoveBy(APanels: Integer);
     procedure AppKeyDownBefore(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure CMGetDataLink(var Message: TLMessage); message CM_GETDATALINK;
     procedure CMControlListChange(var Message: TLMessage); message CM_CONTROLLISTCHANGE;
@@ -945,7 +949,7 @@ procedure TTyCustomDBCtrlGrid.SetPanelIndex(AValue: Integer);
 begin
   if (AValue >= 0) and (AValue < PanelCount) and (AValue <> PanelIndex) and
     not FPaintingPanels then
-    FDataLink.DataSet.MoveBy(AValue - PanelIndex);
+    MoveBy(AValue - PanelIndex);
 end;
 
 procedure TTyCustomDBCtrlGrid.UpdatePanels;
@@ -1010,9 +1014,9 @@ begin
   if Data.IsSequenced then
     Data.RecNo := FScrollBar.Position + 1
   else if FScrollBar.Position < 2 then
-    FDataLink.DataSet.MoveBy(-1)
+    MoveBy(-1)
   else if FScrollBar.Position > 2 then
-    FDataLink.DataSet.MoveBy(1);
+    MoveBy(1);
   UpdateScrollBar;
 end;
 
@@ -1352,16 +1356,30 @@ begin
   Result := S;
 end;
 
+procedure TTyCustomDBCtrlGrid.MoveBy(APanels: Integer);
+begin
+  TyDBReachGoal(FDataLink, TyDBNoteGoal(FDataLink, APanels));
+end;
+
 procedure TTyCustomDBCtrlGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   Index: Integer;
+  Goal: TTyDBGoal;
 begin
-  inherited MouseDown(Button, Shift, X, Y);
-  if Button <> mbLeft then Exit;
-  { The user means what he sees, and the live panel stands where it was painted. }
+  { The user means what he sees, and the live panel stands where it was painted. #788: which record
+    it is, before the grid gets the focus: the control that loses it may drop a new one. }
   Index := PanelAt(X, Y);
-  if (Index >= 0) and (Index < PanelCount) and (Index <> FLastCurrent) then
-    FDataLink.DataSet.MoveBy(Index - FLastCurrent);
+  Goal := Default(TTyDBGoal);
+  if (Button = mbLeft) and (Index >= 0) and (Index < PanelCount) then
+    Goal := TyDBNoteGoal(FDataLink, Index - FLastCurrent);
+  inherited MouseDown(Button, Shift, X, Y);
+  { the next press of a double click is on the record of the first }
+  if (Button <> mbLeft) or ((Shift * [ssDouble, ssTriple] <> []) and FPanelsSlid) then Exit;
+  if (Goal.Mark.Place <> nil) and TyDBHasData(FDataLink) then
+    TyDBReachGoal(FDataLink, Goal)
+  else if (Index >= 0) and (Index < PanelCount) and (Index <> FLastCurrent) then
+    MoveBy(Index - FLastCurrent);
+  FPanelsSlid := (Goal.Mark.Place <> nil) and (PanelIndex <> Index);
 end;
 
 procedure TTyCustomDBCtrlGrid.KeyDown(var Key: Word; Shift: TShiftState);
@@ -1421,12 +1439,12 @@ begin
     cgkEditMode: EditMode := not EditMode;
     cgkPriorTab: SelectNextTemplate(False);
     cgkNextTab: SelectNextTemplate(True);
-    cgkLeft: Data.MoveBy(-HInc);
-    cgkRight: Data.MoveBy(HInc);
-    cgkUp, cgkScrollUp: Data.MoveBy(-VInc);
-    cgkDown, cgkScrollDown: Data.MoveBy(VInc);
-    cgkPageUp: Data.MoveBy(-FDataLink.BufferCount);
-    cgkPageDown: Data.MoveBy(FDataLink.BufferCount);
+    cgkLeft: MoveBy(-HInc);
+    cgkRight: MoveBy(HInc);
+    cgkUp, cgkScrollUp: MoveBy(-VInc);
+    cgkDown, cgkScrollDown: MoveBy(VInc);
+    cgkPageUp: MoveBy(-FDataLink.BufferCount);
+    cgkPageDown: MoveBy(FDataLink.BufferCount);
     cgkHome: Data.First;
     cgkEnd: Data.Last;
     cgkInsert, cgkAppend:
@@ -1645,7 +1663,7 @@ begin
   begin
     Data.UpdateRecord;
     if Data.Modified then Data.Post
-    else if (AInc < 0) or not Data.EOF then Data.Cancel;
+    else if (AInc < 0) or not Data.EOF then MoveBy(AInc);
   end
   else
   begin
@@ -1664,7 +1682,7 @@ begin
   if Result or FPaintingPanels or (PanelCount = 0) or (WheelDelta = 0) then Exit;
   Step := Max(1, Abs(WheelDelta) div 120);
   if WheelDelta > 0 then Step := -Step;
-  FDataLink.DataSet.MoveBy(Step);
+  MoveBy(Step);
   Result := True;
 end;
 

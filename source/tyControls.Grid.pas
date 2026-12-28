@@ -3795,6 +3795,9 @@ type
     { 先于列 / 行数读到的 Col / Row 在这里落位 —— SetCol / SetRow 读窗体时那一半的另一半。 }
     procedure Loaded; override;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    { #788: the cursor was sent to a cell in row ARow. A grid whose rows are others by then says which
+      row that cell has now; -1: it is not there. }
+    function RowSentTo(ARow: Integer): Integer; virtual;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     { #345: the capture taken away while a chip is held: the chip is let go (CancelChipPress) }
     procedure CaptureChanged; override;
@@ -14664,6 +14667,10 @@ begin
       FExtendingSelection := False;
       FSuppressScrollIntoView := False;
     end;
+    gPos := RowSentTo(hit.Row);
+    if gPos < 0 then Exit;
+    Inc(Y, (gPos - hit.Row) * ScaleI(DefaultRowHeight));
+    hit.Row := gPos;
     SelectionChanged;
     { 勾选框:点在方块上就切换。命中用的是绘制同一个槽,所以点哪切哪。 }
     if (EditorKindFor(hit.Col, hit.Row) = gekCheckBox)
@@ -14763,7 +14770,10 @@ begin
     hit := CellAt(X, Y);
     if (hit.Part = ghpCell) and (hit.Col = bc) and (hit.Row = br)
        and PtInRect(CellButtonRect(bc, br), Point(X, Y)) then
-      if Assigned(OnCellButtonClick) then OnCellButtonClick(Self, bc, br);
+    begin
+      br := RowSentTo(br);
+      if (br >= 0) and Assigned(OnCellButtonClick) then OnCellButtonClick(Self, bc, br);
+    end;
   end;
 
   { 列头点击 = 按下并在**同一列头**上松开,中间没把列拖走。排序挂在这儿而不是
@@ -27126,6 +27136,7 @@ begin
     finally
       ReleaseAlwaysShownEditor;
     end;
+    ARow := RowSentTo(ARow);
     if (FCol <> ACol) or (FRow <> ARow) then Exit;   { 被 OnSelectCell 否决 }
   end;
 
@@ -27910,6 +27921,11 @@ begin
     递归陷阱,LCL 自家的网格也从不这么干)。焦点若是去了网格里的另一格,用户还在网格里,
     点回来接着改;若是离开了整个网格,DoExit 会把这次编辑作废。 }
   TryEndEdit(True);
+end;
+
+function TTyCustomStringGrid.RowSentTo(ARow: Integer): Integer;
+begin
+  Result := ARow;
 end;
 
 procedure TTyCustomStringGrid.DblClick;

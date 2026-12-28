@@ -140,6 +140,33 @@ function TyDBGoneRecords(ADataSet: TDataSet; const AMarks: array of TTyDBRecordM
   that was changed was applied, or cancelled, and there may be new records where others were. }
 function TyDBDeletionWaits(ADataSet: TDataSet; const AMark: TTyDBRecordMark): Boolean;
 
+{ --- The user goes to a record he sees (#788). ---
+
+  He goes so many rows on from the current one. If that is new, or in edit, the dataset drops or posts
+  it before it moves, and the rows are others then: a new one that nobody has typed into is gone, and
+  one that is posted may go to another place, as in a sorted table. So they are counted without the
+  one that is dropped. But that is not always enough: TDbf goes to its first record when a new one is
+  cancelled, and a handler may do anything. So the record he goes to is noted before all that begins,
+  and if the dataset is on another one in the end it is made to go there. }
+type
+  TTyDBGoal = record
+    Rows: Integer;
+    { How many less it is when the current record is new and is dropped. }
+    Less: Integer;
+    { The record in that row. No Place: the row is not in the window, or nothing is to be dropped or
+      posted, or the dataset has no bookmarks. }
+    Mark: TTyDBRecordMark;
+  end;
+  PTyDBGoal = ^TTyDBGoal;
+
+{ ARows rows on from the record ALink is on, as the rows are now. }
+function TyDBNoteGoal(ALink: TDataLink; ARows: Integer): TTyDBGoal;
+{ Drops or posts, and goes there; it stays when that raises. A handler may prevent it, or go on from
+  there: ask TyDBIsAtGoal. True: the dataset has moved, and not just dropped the record. }
+function TyDBReachGoal(ALink: TDataLink; const AGoal: TTyDBGoal): Boolean;
+{ Is it on the record that was noted? False when none was. }
+function TyDBIsAtGoal(ALink: TDataLink; const AGoal: TTyDBGoal): Boolean;
+
 type
   { The link of a control that edits one field: LCL's, which knows the record its control shows.
     What the user changed goes to that record, or nowhere (UpdateData). }
@@ -234,7 +261,7 @@ function TyDBStoredNumber(AField: TField; AValue: Double): Double;
 implementation
 
 uses
-  Classes, SysUtils, BufDataset, DynHashArray, LazUTF8;
+  Classes, SysUtils, Math, BufDataset, DynHashArray, LazUTF8;
 
 type
   TDataSetAccess = class(TDataSet);
@@ -586,6 +613,98 @@ begin
     Result := (ADataSet.RecordCount >= AMark.Count) and ((values = AMark.Values)
       or (ADataSet.Modified
         and ((ADataSet.RecordCount = AMark.Count) or NoneIsGone(values, AMark.Values))));
+end;
+
+{ Is ADataSet on a new record that goes to the end? EOF does not tell: it stays True when one is
+  inserted before the last. }
+function IsAppended(ADataSet: TDataSet): Boolean;
+begin
+  Result := (ADataSet.State = dsInsert)
+    and (TDataSetAccess(ADataSet).GetBookmarkFlag(ADataSet.ActiveBuffer) = bfEOF);
+end;
+
+function TyDBNoteGoal(ALink: TDataLink; ARows: Integer): TTyDBGoal;
+var
+  here: Integer;
+begin
+  Result := Default(TTyDBGoal);
+  Result.Rows := ARows;
+  if (ARows = 0) or (ALink = nil) or not TyDBHasData(ALink)
+    or not (ALink.DataSet.State in [dsEdit, dsInsert]) then Exit;
+  here := ALink.ActiveRecord;
+  { After a Cancel the dataset is on the record below the new one, or on the last one when that was
+    appended. }
+  if (ALink.DataSet.State = dsInsert) and ((ARows < 0) = IsAppended(ALink.DataSet)) then
+    Result.Less := Sign(ARows);
+  if (here + ARows < 0) or (here + ARows >= ALink.RecordCount) then Exit;
+  ALink.ActiveRecord := here + ARows;
+  try
+    Result.Mark := TyDBMarkRecord(ALink.DataSet, True);
+  finally
+    ALink.ActiveRecord := here;
+  end;
+end;
+
+function TyDBIsAtGoal(ALink: TDataLink; const AGoal: TTyDBGoal): Boolean;
+begin
+  Result := (AGoal.Mark.Place <> nil) and TyDBHasData(ALink)
+    and TyDBSameBookmark(ALink.DataSet, ALink.DataSet.GetBookmark, AGoal.Mark.Place, True);
+end;
+
+function TyDBReachGoal(ALink: TDataLink; const AGoal: TTyDBGoal): Boolean;
+var
+  ds: TDataSet;
+  rows, here, i: Integer;
+  untold: Boolean;
+begin
+  Result := False;
+  ds := ALink.DataSet;
+  rows := AGoal.Rows - AGoal.Less;
+  { The record is left, or was since, and Cancel and Post tell of no scroll. }
+  untold := (ds.State in [dsEdit, dsInsert]) or ((AGoal.Rows <> 0) and (AGoal.Mark.Place <> nil));
+  if ds.State in [dsEdit, dsInsert] then
+  begin
+    ds.UpdateRecord;       { as CheckBrowseMode does: another control may have a text for it }
+    if ds.Modified then
+    begin
+      rows := AGoal.Rows;
+      ds.Post;
+    end
+    else
+      ds.Cancel;
+    { A handler has closed it, or begun a new record. One that edits again is left all the same. }
+    if not TyDBHasData(ALink) or (ds.State = dsInsert) then Exit;
+  end;
+  if AGoal.Mark.Place <> nil then
+  begin
+    { Which row has it now? }
+    here := ALink.ActiveRecord;
+    i := ALink.RecordCount;
+    try
+      repeat
+        Dec(i);
+        if i >= 0 then ALink.ActiveRecord := i;
+      until (i < 0) or TyDBIsAtGoal(ALink, AGoal);
+    finally
+      ALink.ActiveRecord := here;
+    end;
+    rows := i - here;
+    if i < 0 then
+    begin
+      Result := not TyDBGoneRecords(ds, AGoal.Mark)[0];
+      if Result then
+      begin
+        { as GotoBookmark does, but that goes on when BeforeScroll has closed it }
+        ds.CheckBrowseMode;
+        TDataSetAccess(ds).DoBeforeScroll;
+        Result := TyDBHasData(ALink) and TyDBGoTo(ds, AGoal.Mark.Place);
+      end;
+      if untold and TyDBHasData(ALink) then TDataSetAccess(ds).DoAfterScroll;
+      Exit;
+    end;
+  end;
+  if rows <> 0 then Result := TDataLinkAccess(ALink).MoveBy(rows) <> 0
+  else if untold then TDataSetAccess(ds).DoAfterScroll;
 end;
 
 { TTyDBFieldLink }

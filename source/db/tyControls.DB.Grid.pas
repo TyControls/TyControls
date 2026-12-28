@@ -46,7 +46,9 @@ unit tyControls.DB.Grid;
   MOVING is the dataset's, as in LCL's TDBGrid: every move the user makes becomes a move of the
   data link and the cursor row only follows the dataset (DataSetScrolled). A row move of the
   string grid -- an arrow, Enter, Tab wrapping, a click on another row, Row := from code -- is
-  DataLink.MoveBy(the row difference) (MoveCursor); PgUp / PgDn are MoveBy(+-the window's rows)
+  DataLink.MoveBy(the row difference) (MoveCursor), and from a record that is new or in edit it
+  goes to the one that row showed before that was dropped or posted (TyDBNoteGoal, #788);
+  PgUp / PgDn are MoveBy(+-the window's rows)
   (LCL's VisibleRowCount, no overlap row); Ctrl+Home / Ctrl+End are First / Last; Home / End
   stay the string grid's (first / last column); one wheel notch is MoveBy(+-1). The vertical
   bar is the grid's own, scrolled by whole records: for a sequenced dataset (IsSequenced and not
@@ -361,8 +363,14 @@ type
     FEditStored: string;
     { #761: the record the grid shows in its current row, as it was told last. }
     FRowMark: TTyDBRecordMark;
-    { #780: the rows have gone on under the mouse in this press. }
-    FRowsSlid: Boolean;
+    { #780: how far the rows have gone down under the mouse in this press, in pixels. }
+    FRowsSlid: Integer;
+    { #788: the row that is pressed, and the record that was in it. Its Rows are 0 when the grid has
+      gone there. }
+    FPressRow: Integer;
+    FPressGoal: TTyDBGoal;
+    { Where the cursor was sent last, and the row that record has now; -1: it is not there. }
+    FSentRow, FGotRow: Integer;
     { #762: a value is being written into its field, and the events of that may be called. }
     FWritingField: Integer;
     FCommittingForData: Boolean;
@@ -548,6 +556,7 @@ type
       MousePos: TPoint): Boolean; override;
     function PointAfterTheWindow(X, Y: Integer): Integer;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
+    function RowSentTo(ARow: Integer): Integer; override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
@@ -560,8 +569,8 @@ type
     { Do AOp to the dataset (ADelta: the distance, or the RecNo), the open editor's text
       written first. False when the editor's value was refused (the editor stays) or there is
       no dataset. An exception -- the dataset would not post the record being left -- keeps
-      the editor on the cell it was on, and goes on. }
-    function DataOp(AOp: TTyDBGridDataOp; ADelta: Integer = 0): Boolean;
+      the editor on the cell it was on, and goes on. AGoal: where ADelta leads was noted (#788). }
+    function DataOp(AOp: TTyDBGridDataOp; ADelta: Integer = 0; AGoal: PTyDBGoal = nil): Boolean;
     { Close the open editor, writing its text (TryEndEdit). False: refused, still open. }
     function CommitEditor: Boolean;
     { Open the editor on the current cell again, after the dataset refused what it held. }
@@ -2664,14 +2673,25 @@ end;
 procedure TTyCustomDBGrid.MoveCursor(ACol, ARow: Integer);
 var
   wasEditing: Boolean;
+  goal: TTyDBGoal;
 begin
+  FSentRow := -1;
+  if (FPressGoal.Mark.Place <> nil) and (ARow = FPressRow) and not FSyncingRow then
+  begin
+    goal := FPressGoal;
+    { A handler of the press may go there first. Then there is nothing more to count. }
+    FPressGoal.Rows := 0;
+    FPressGoal.Less := 0;
+  end
+  else if not FSyncingRow then
+    goal := TyDBNoteGoal(FDataLink, ARow - Row);
   { LCL's BeforeMoveSelection: the column the user is leaving hears it first, while it is
     still the current one. }
   if Assigned(FOnColExit) and not FSyncingRow and (ACol <> Col) and (ACol >= 0)
     and (ACol < Columns.Count) and not (csDesigning in ComponentState) then
     FOnColExit(Self);
   if FSyncingRow or (FDataLink = nil) or not FDataLink.Active or (RowCount = 0)
-    or (ARow = Row) then
+    or ((ARow = Row) and (goal.Mark.Place = nil)) then
   begin
     inherited MoveCursor(ACol, ARow);
     Exit;
@@ -2683,7 +2703,17 @@ begin
   try
     { The record moves; the row follows it (DataSetScrolled). Out of the window is fine --
       the window scrolls. }
-    if not DataOp(dgoMoveBy, ARow - Row) then Exit;
+    if not DataOp(dgoMoveBy, ARow - Row, @goal) then Exit;
+    if goal.Mark.Place <> nil then
+    begin
+      FSentRow := ARow;
+      FGotRow := -1;
+      if TyDBIsAtGoal(FDataLink, goal) then
+      begin
+        FGotRow := Row;
+        FRowsSlid := (Row - ARow) * ScaleI(DefaultRowHeight);
+      end;
+    end;
     if ACol <> Col then inherited MoveCursor(ACol, Row);
   finally
     ReleaseAlwaysShownEditor;
@@ -2720,22 +2750,30 @@ begin
   if Button = mbLeft then
   begin
     seen := Y;
+    { the next press of a double click is on the record of the first }
+    if Shift * [ssDouble, ssTriple] <> [] then Inc(Y, FRowsSlid);
     Y := PointAfterTheWindow(X, Y);
-    FRowsSlid := Y <> seen;
+    FRowsSlid := 0;
+    FSentRow := -1;
   end;
-  { LCL: a click on another row first drops a new record nobody typed into, when it is the
-    appended one (the editor's text written first -- what was typed is a change). The
-    string grid then moves the cursor, which moves the record (MoveCursor). }
+  { A click on another row leaves the record: the string grid moves the cursor, which moves the
+    record (MoveCursor), and a new one nobody typed into is dropped. }
   FEditorWasOpen := EditorMode;
   try
     hit := CellAt(X, Y);
-    if (FDataLink <> nil) and FDataLink.Active and (Button = mbLeft) then
+    if (FDataLink <> nil) and FDataLink.Active and (Button = mbLeft) and (hit.Part = ghpCell) then
     begin
-      if (hit.Part = ghpCell) and (hit.Row <> Row) and CommitEditor and InsertCancelable
-        and FDataLink.DataSet.EOF then
-        FDataLink.DataSet.Cancel;
+      { #788: which record it is, before the editor closes and another control loses the focus: a new
+        one may be dropped then. }
+      FPressRow := hit.Row;
+      FPressGoal := TyDBNoteGoal(FDataLink, hit.Row - Row);
     end;
     inherited MouseDown(Button, Shift, X, Y);
+    { It was dropped, and the last row, which was pressed, went with it before the grid looked. }
+    if (FPressGoal.Mark.Place <> nil) and (FPressGoal.Rows <> 0) and FDataLink.Active
+      and (CellAt(X, Y).Part = ghpNowhere) then
+      MoveCursor(hit.Col, hit.Row);
+    hit.Row := RowSentTo(hit.Row);
     { The record is the clicked one now (unless the click was refused). }
     if (FDataLink <> nil) and FDataLink.Active and (Button = mbLeft)
       and (hit.Part = ghpCell) and (hit.Row = Row) and (hit.Col = Col) then
@@ -2753,13 +2791,20 @@ begin
     end;
   finally
     FEditorWasOpen := False;
+    FPressGoal.Mark.Place := nil;
+    if Button = mbLeft then Inc(FRowsSlid, Y - seen);
   end;
+end;
+
+function TTyCustomDBGrid.RowSentTo(ARow: Integer): Integer;
+begin
+  if ARow = FSentRow then Result := FGotRow else Result := inherited RowSentTo(ARow);
 end;
 
 procedure TTyCustomDBGrid.MouseMove(Shift: TShiftState; X, Y: Integer);
 begin
   { The mouse is not over the record it was pressed on any more: moving it is no drag from there. }
-  if FRowsSlid and (ssLeft in Shift) then Exit;
+  if (FRowsSlid <> 0) and (ssLeft in Shift) then Exit;
   inherited MouseMove(Shift, X, Y);
 end;
 
@@ -2898,8 +2943,9 @@ begin
     ds := FDataLink.DataSet;
     if InsertCancelable then
     begin
-      { On the appended record, Down stays; on one inserted inside the dataset it drops it. }
-      if not ds.EOF then ds.Cancel;
+      { On the appended record, Down stays; on one inserted inside the dataset it drops it, and the
+        one below is the next. }
+      if not ds.EOF then DataOp(dgoMoveBy, 1);
       Exit;
     end;
     if not DataOp(dgoMoveBy, 1) then Exit;
@@ -2915,11 +2961,8 @@ procedure TTyCustomDBGrid.KeyUpRecord;
 begin
   FEditorWasOpen := EditorMode;
   try
-    if not CommitEditor then Exit;
-    if InsertCancelable then
-      FDataLink.DataSet.Cancel
-    else
-      DataOp(dgoMoveBy, -1);
+    { From a new record, too, this goes to the one above, as the VCL's grid does. LCL's only drops it. }
+    if CommitEditor then DataOp(dgoMoveBy, -1);
   finally
     FEditorWasOpen := False;
   end;
@@ -3035,13 +3078,16 @@ begin
   end;
 end;
 
-function TTyCustomDBGrid.DataOp(AOp: TTyDBGridDataOp; ADelta: Integer): Boolean;
+function TTyCustomDBGrid.DataOp(AOp: TTyDBGridDataOp; ADelta: Integer; AGoal: PTyDBGoal): Boolean;
 var
   ds: TDataSet;
-  wasEditing: Boolean;
+  wasEditing, dropped: Boolean;
+  goal: TTyDBGoal;
 begin
   Result := False;
   if (FDataLink = nil) or not FDataLink.Active then Exit;
+  if AGoal <> nil then goal := AGoal^
+  else if AOp = dgoMoveBy then goal := TyDBNoteGoal(FDataLink, ADelta);
   wasEditing := EditorMode or FEditorWasOpen;
   FEditorClosedForData := False;
   if not CommitEditor then Exit;
@@ -3052,7 +3098,11 @@ begin
     try
       case AOp of
         dgoMoveBy:
-          if FDataLink.MoveBy(ADelta) <> 0 then Inc(FMoveCount);
+          begin
+            { That is no move from one record to another, which Shift would mark. }
+            dropped := InsertCancelable;
+            if TyDBReachGoal(FDataLink, goal) and not dropped then Inc(FMoveCount);
+          end;
         dgoRecNo:  ds.RecNo := ADelta;
         dgoFirst:  ds.First;
         dgoLast:   ds.Last;
