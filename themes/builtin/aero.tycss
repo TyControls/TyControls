@@ -116,17 +116,8 @@
     --chrome-bar-bg:  #D2DFEC;   /* tool band, status bar, scroll track: a deeper cold steel */
     --border:         #AFC4DA;   /* fallback frames, bar hairlines, scroll thumb: cold, not neutral */
 
-    /* Tab family: same disease, same cure as the chrome family above. aero leaves TyTab to
-       the base layer, whose MAP derives the strip's rest/hover from the WHITE base surface
-       (darken 5%/2% = neutral greys): a second design system sitting on the cold wash.
-       Alias both into the chrome family instead — rest is the command-band fill, hover
-       lifts one step to the header steel — and the base rule's selected state stays
-       var(--surface): the white page sheet with accent ink. So rest (#D2DFEC, luma ~221)
-       < hover (#DCE6F0, ~228) < selected (#FFFFFF, 255) is one strictly cold ramp, and the
-       strip's own ink (base --on-surface #1F2937, luma ~40) keeps ~180 luma of contrast on
-       every step — triple the coherence guard's 60 floor. var() references, not copies:
-       a future retune of the chrome family carries the strip along. Per-mode like the
-       chrome family — a plain-:root steel would drag into dark mode. */
+    /* The backgrounds tabs had before 4.0 (#794), for whoever writes a TyTab rule that asks
+       for them: steel of the chrome family above instead of the base layer's neutral greys. */
     --surface-tab-rest:  var(--chrome-bar-bg);   /* a resting tab is command chrome */
     --surface-tab-hover: var(--surface-chrome);  /* hover lifts a step toward the page */
 
@@ -261,16 +252,9 @@
     --surface:        var(--field-bg);   /* #141C27 — the page sheet IS the field well, as in light */
     --on-surface:     var(--ink);        /* #D9E4F0 — fallback captions in the skin's own ink */
 
-    /* Tab family, dark side (the light block has the full story). Rest sits on the band
-       fill; hover LIGHTS UP one step to the header steel — the same direction as
-       --btn-h1, the Win7 hover light-up — and selected keeps the base rule's
-       var(--surface): the dark page sheet (#141C27, luma ~27). Dark chrome lifts off the
-       wash, so rest (#22303F, ~46) and hover (#273544, ~51) sit ABOVE the page value
-       where light's sit below the white one; the strip still reads as one family because
-       both values are cut from the same form-to-titlebar axis, and the selected tab
-       stays legible by CONNECTING to the page rather than by luma distance alone (its
-       ink flips to the accent, ~97 luma above the sheet). Dark ink #D9E4F0 keeps
-       ~180 luma on both steps. */
+    /* The current tab: a step more than the base layer's, for it has to stand out from the
+       title bar's glass as well. The two below it: see the light block. */
+    --tab-active-bg:     lighten(--surface, 14%);
     --surface-tab-rest:  var(--chrome-bar-bg);   /* a resting tab is command chrome */
     --surface-tab-hover: var(--surface-chrome);  /* hover lights up a step */
 }
@@ -578,6 +562,7 @@ TyBadge:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {
+  --tab-line-size: 2px;   /* the line of the current tab */
   --about-title-size: 22px; --about-icon-size: 64px; --about-width: 420px;
   --listgroup-header-height: 26px; --listgroup-item-height: 24px;
   --listgroup-item-indent: 16px; --listgroup-item-inset: 6px;
@@ -609,10 +594,16 @@ TyTabControl:hover, TyTabSet:hover, TyPageControl:hover { border-color: var(--in
 TyTabControl:focus, TyTabSet:focus { border-color: var(--accent); outline: 2px var(--focus-ring); }
 TyTabControl:disabled, TyTabSet:disabled, TyPageControl:disabled { opacity: var(--disabled-opacity); }
 TyTabSheet { background: var(--surface); }
-TyTab { background: var(--surface-tab-rest); color: var(--on-surface); padding: var(--pad-control); border-radius: var(--radius) var(--radius) 0 0; }
-TyTab:hover { background: var(--surface-tab-hover); }
-TyTab:active { background: var(--surface); color: var(--accent); }
+TyTab { background: transparent; color: var(--tab-rest-color); padding: var(--pad-control); border-radius: var(--radius) var(--radius) 0 0; }
+TyTab:selected { color: var(--on-surface); }
+TyTab:hover { background: var(--tab-hover-bg); }
+TyTab:active { background: var(--tab-active-bg); color: var(--on-surface); }
+TyTab:disabled { color: alpha(var(--tab-rest-color), 0.5); }
 TyTab:focus { border-color: var(--focus-ring); border-width: 1px; }
+/* A strip on a title bar: a tab with nothing but the bar behind it takes the ink of the bar. */
+TyTab.on-titlebar-bare { color: alpha(var(--on-titlebar), 0.85); }
+TyTab.on-titlebar-bare:active, TyTab.on-titlebar-bare:selected { color: var(--on-titlebar); }
+TyTab.on-titlebar-bare:disabled { color: alpha(var(--on-titlebar), 0.4); }
 /* With no visible active tab to carry the focus, the page frame takes it (#324). */
 TyPageControl.no-active-tab:focus { outline: 2px var(--focus-ring); }
 TyTabClose { background: var(--overlay-hover); border-radius: var(--radius); }

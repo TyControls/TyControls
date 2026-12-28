@@ -684,7 +684,7 @@ const
     'TyToolWindowSeparator|', 'TyToolWindowDropIndicator|', 'TyToolWindowNote|',
     'TyToolWindowBadge|', 'TyToolWindowDropZone|', 'TyToolWindowStripCommand|');
 
-  GMETRICS: array[0..138] of string = (
+  GMETRICS: array[0..139] of string = (
     '--alert-action-gap',
     '--accordion-min-body-height',
     '--accordion-spacing',
@@ -791,6 +791,7 @@ const
     '--tab-arrow-band',
     '--tab-close-size',
     '--tab-gap',
+    '--tab-line-size',
     '--tab-margin',
     '--tab-min-width',
     '--tab-padding',

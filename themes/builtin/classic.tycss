@@ -283,14 +283,20 @@ TyTreeView, TyListView { render-style: inset3d; background: var(--input-bg); col
 TyGrid { render-style: inset3d; background: var(--grid-bg); color: var(--on-surface); font-size: var(--font-size-base); }
 TyGrid:disabled { opacity: var(--disabled-opacity); }
 
-/* Raised: the tab page frame and each tab, and the menu popup stand out of the face. Panels stay
+/* Raised: the tab page frame and the current tab, and the menu popup stand out of the face. Panels stay
    flat (the base layer's grey frame): the panel's rules are shared by shapes, images and charts,
    which must not grow a bevel. */
 TyPageControl, TyTabControl, TyTabSet { render-style: bevel3d; background: var(--surface); color: var(--on-surface); }
 TyPageControl:disabled, TyTabControl:disabled, TyTabSet:disabled { opacity: var(--disabled-opacity); }   /* the tabs have an ink of their own */
-TyTab        { render-style: bevel3d; background: var(--surface); color: var(--on-surface); padding: var(--pad-control); }
-TyTab:active { render-style: bevel3d; background: var(--surface); color: var(--accent); }   /* the page shown: navy caption */
-TyTab:focus  { border-color: var(--accent); }
+/* #794: only the current tab is raised, the others lie flat on the face; no line. */
+TyTab          { background: transparent; color: var(--tab-rest-color); padding: var(--pad-control); }
+TyTab:selected { color: var(--on-surface); }
+TyTab:hover    { background: var(--tab-hover-bg); }
+TyTab:active   { render-style: bevel3d; background: var(--tab-active-bg); color: var(--on-surface); }
+TyTab:disabled { color: alpha(var(--tab-rest-color), 0.5); }
+TyTab:focus    { border-color: var(--accent); }
+/* On the title bar's gradient the tabs keep the grey face, and their dark text. */
+TyTab.on-titlebar-bare { background: var(--face); }
 /* With no visible active tab to carry the focus, the page frame takes it (#324). */
 TyPageControl.no-active-tab:focus { outline: 2px var(--accent); }
 TyMenuView, TyMenuPopup { render-style: bevel3d; background: var(--surface); color: var(--on-surface); padding: var(--pad-control); }
@@ -325,6 +331,10 @@ TyCalendar:disabled, TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled,
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {
+  --tab-line-size: 0px;
+  --tab-rest-color: mix(var(--on-surface), var(--surface), 18%);
+  --tab-hover-bg: var(--face-hover);
+  --tab-active-bg: var(--surface);
   --about-title-size: 22px; --about-icon-size: 64px; --about-width: 420px;
   --listgroup-header-height: 26px; --listgroup-item-height: 24px;
   --listgroup-item-indent: 16px; --listgroup-item-inset: 6px;

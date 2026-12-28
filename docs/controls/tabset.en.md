@@ -47,6 +47,8 @@ Use `TyTab:disabled` in the theme to style a disabled item. When normal and disa
 TyTab:disabled { color: var(--muted); }
 ```
 
+The current tab has a background of its own (`--tab-active-bg`) and a line in the accent colour along its outer edge. `--tab-line-size`, `--tab-line-color` and `--tab-line-edge` (`outer` or `page`) change the line, in the theme's `:root` or in the `StyleOverride` of one strip; a size of `0px` takes it away. The line is part of the tab's background: with `OnDrawTab` it is the handler's to draw, with `OnDrawTabContent` the strip draws it. See [§3.19 of the tycss reference](../tycss-reference.en.md#319-the-current-tab-and-its-line), also for the look before 4.0.
+
 When the whole strip is disabled, the `opacity` of `TyTabSet:disabled` fades it as a whole, once: a tab that is disabled as well is no paler than the others, and an icon is dimmed with it and not once more: the paired or grey picture of its image list is used, its `DisabledOpacity` is not. Tabs drawn with `DefaultDrawTab` fade with the strip.
 
 `OnDrawTab` and `OnDrawTabContent` receive `tdsDisabled` for a disabled item and when the entire strip or a parent is disabled. Use `TabItems[I].Enabled` to inspect the item's own setting.

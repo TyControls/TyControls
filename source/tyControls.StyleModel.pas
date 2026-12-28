@@ -42,6 +42,8 @@ type
       changes long after the load that could have reported it, and an exception would come up in
       the paint. }
     Patch: Boolean;
+    { #794: a copy of a base rule, made for a patch (AdoptBaseRules). }
+    Adopted: Boolean;
   end;
 
   { ===== a6256 / DPI-storm fix: one boxed resolve result, so the cascade below can be
@@ -185,7 +187,7 @@ type
       var AProps: TTyPropSet; var ALastTier: array of Integer);
     procedure LayerChainChildren(const AChain: TStringArray; const AStyleClass: string;
       AStates: TTyStateSet; var AResult: TTyStyleSet);
-    function UserHasTypeKey(const ATypeKey: string): Boolean;
+    function UserHasTypeKey(const ATypeKey: string; ACountAdopted: Boolean = True): Boolean;
     procedure AdoptBaseRules(ANewRules: TFPList);
     { ACss read as a base layer, on fresh lists as in a new model; the caller owns the result.
       The model's own layers are what they were afterwards, also when it raises. }
@@ -309,6 +311,11 @@ type
       when the var is absent or unparseable — a theme that doesn't set it keeps the built-in
       constant, so the golden is unaffected. Value may be '16', '16px' or a var(). }
     function ResolveMetric(const AName: string; ADefault: Integer): Integer;
+    { #794. The same for a token that belongs to the look the built-in layer gives ATypeKey, such
+      as the line of the current tab. A theme that draws ATypeKey by a plain rule of its own has
+      given that look up, so the built-in value of the token does not count for it: ADefault,
+      unless the theme (or a patch on it) sets AName itself. }
+    function ResolveLookMetric(const ATypeKey, AName: string; ADefault: Integer): Integer;
     { v3/C5. Raw (un-evaluated) merged-var value for AName, '' if unset. Used to read
       STRUCTURED tokens the value grammar doesn't parse — e.g. a glyph override
       '"Family" "\e5ca"'. Names may be passed with or without the leading '--'. }
@@ -1782,6 +1789,22 @@ begin
   FMetricCache.AddObject(key, TObject(PtrInt(Result)));
 end;
 
+function TTyStyleModel.ResolveLookMetric(const ATypeKey, AName: string; ADefault: Integer): Integer;
+var
+  mv: TTyCssVarList;
+  n: string;
+begin
+  { With the property cascade on, what a theme leaves out it takes from the built-in layer. }
+  if not FPropertyCascade and UserHasTypeKey(ATypeKey, False) then
+  begin
+    n := TyNormVarName(AName);
+    mv := ModeVarsFor(FMode);
+    if (FVars.IndexOfName(n) < 0) and ((mv = nil) or (mv.IndexOfName(n) < 0)) then
+      Exit(ADefault);
+  end;
+  Result := ResolveMetric(AName, ADefault);
+end;
+
 function TTyStyleModel.RawVar(const AName: string): string;
 { v3/C5. Raw merged-var value ('' if unset). No evaluation.
   #204: memoised on the FVersion anchor, as ResolveToken is -- see FRawVarCache. }
@@ -2014,7 +2037,7 @@ begin
       TyApplyDeclaration(AResult, AEntry.Decls[di].Prop, AEntry.Decls[di].RawValue, FMergedVars);
 end;
 
-function TTyStyleModel.UserHasTypeKey(const ATypeKey: string): Boolean;
+function TTyStyleModel.UserHasTypeKey(const ATypeKey: string; ACountAdopted: Boolean): Boolean;
 { True if the user layer supplies a BASE rule for this typeKey — variant-less and
   state-less, i.e. a rule that can stand as the control's plain look. That single match
   suppresses the ENTIRE built-in layer for the typeKey, including base-state defaults the
@@ -2031,7 +2054,8 @@ function TTyStyleModel.UserHasTypeKey(const ATypeKey: string): Boolean;
   add-on-only case.
 
   Only a THEME takes a key over this way. An additive load copies the base rules for a key in
-  ahead of its own plain rule for it (AdoptBaseRules), so a patch never does. }
+  ahead of its own plain rule for it (AdoptBaseRules), so a patch never does. Those copies count
+  here unless ACountAdopted is False (#794), which asks whether the theme itself did. }
 var
   i: Integer;
   e: TTyStyleRuleEntry;
@@ -2041,7 +2065,8 @@ begin
   begin
     e := TTyStyleRuleEntry(FRules[i]);
     if SameText(e.TypeName, ATypeKey) and (e.Variant = '') and (not e.HasState) then
-      Exit(True);
+      { the copies are in front: a plain rule that follows them is the patch's }
+      Exit(ACountAdopted or not e.Adopted);
   end;
 end;
 
@@ -2079,6 +2104,7 @@ begin
       e := TTyStyleRuleEntry(FBaseRules[i]);
       if keys.IndexOf(e.TypeName) < 0 then Continue;
       AddEntryTo(FRules, e.TypeName, e.Variant, e.HasState, e.State, e.Decls);
+      TTyStyleRuleEntry(FRules.Last).Adopted := True;
       FRules.Move(FRules.Count - 1, ins);
       Inc(ins);
     end;

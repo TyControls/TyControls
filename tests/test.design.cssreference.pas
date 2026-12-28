@@ -278,6 +278,9 @@ begin
   AssertTrue(Has(ref.Tokens, '--tab-close-show'));
   AssertTrue(Has(ref.Tokens, '--tab-close-hover-background'));
   AssertTrue(Has(ref.Tokens, '--glyph-tab-close'));
+  AssertTrue(Has(ref.Tokens, '--tab-line-size'));
+  AssertTrue(Has(ref.Tokens, '--tab-line-color'));
+  AssertTrue(Has(ref.Tokens, '--tab-line-edge'));
   AssertFalse(Has(ref.Tokens, '--memo-tab-size'));
 end;
 

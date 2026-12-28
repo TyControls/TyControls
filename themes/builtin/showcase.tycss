@@ -361,15 +361,22 @@ TyTabSheet {
 }
 
 TyTab {
-  background: var(--surface-tab-rest);
-  color: var(--on-surface);
+  background: transparent;
+  color: var(--tab-rest-color);
   padding: 6px;
   font-weight: var(--font-weight-bold);
   border-radius: var(--radius) var(--radius) 0 0;
 }
-TyTab:hover  { background: var(--surface-tab-hover); }
-TyTab:active { background: var(--surface); color: var(--accent); }
-TyTab:focus  { border-color: var(--focus-ring); border-width: 1px; }
+TyTab:selected { color: var(--on-surface); }
+TyTab:hover    { background: var(--tab-hover-bg); }
+TyTab:active   { background: var(--tab-active-bg); color: var(--on-surface); }
+TyTab:disabled { color: alpha(var(--tab-rest-color), 0.5); }
+TyTab:focus    { border-color: var(--focus-ring); border-width: 1px; }
+/* A strip on a title bar: a tab with nothing but the bar behind it takes the ink of the bar. */
+TyTab.on-titlebar-bare { color: var(--on-titlebar); }
+TyTab.on-titlebar-bare:active, TyTab.on-titlebar-bare:selected { color: var(--on-titlebar); }
+TyTab.on-titlebar-bare:disabled { color: alpha(var(--on-titlebar), 0.4); }
+TyTabSelection.on-titlebar { background: alpha(#000000, 0.35); }   /* the accent would vanish on this bar */
 /* With no visible active tab to carry the focus, the page frame takes it (#324). */
 TyPageControl.no-active-tab:focus { outline: 2px var(--focus-ring); }
 
@@ -630,6 +637,8 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {
+  --tab-line-size: 2px;   /* the line of the current tab */
+  --tab-active-bg: var(--surface);
   --about-title-size: 22px; --about-icon-size: 64px; --about-width: 420px;
   --listgroup-header-height: 26px; --listgroup-item-height: 24px;
   --listgroup-item-indent: 16px; --listgroup-item-inset: 6px;

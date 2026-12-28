@@ -27,6 +27,9 @@
   --accent-hover:  lighten(--accent, 8%);   --accent-active: darken(--accent, 8%);
   --danger-hover:  lighten(--danger, 8%);   --danger-active: darken(--danger, 8%);
   --danger-press-close: darken(--danger, 10%);
+  --tab-rest-color:           mix(var(--on-surface), var(--surface), 38%);
+  --tab-hover-bg:             alpha(var(--on-surface), 0.025);
+  --tab-line-size:            2px;
 
   /* ── ALIAS: semantic ── */
   --focus-ring: var(--accent);
@@ -366,17 +369,21 @@ TyTabSheet {
   background: var(--surface);
 }
 
-/* 暗色下无法靠 darken 拉开与内容区的差异(surface 已接近黑),改用 lighten 让
-   未选中页签"抬起"于内容之上,选中页签回落到 surface 与内容融合。 */
 TyTab {
-  background: var(--surface-tab-rest);
-  color: var(--on-surface);
+  background: transparent;
+  color: var(--tab-rest-color);
   padding: 4px;
   border-radius: var(--radius) var(--radius) 0 0;
 }
-TyTab:hover  { background: var(--surface-tab-hover); }
-TyTab:active { background: var(--surface); color: var(--accent); }
-TyTab:focus  { border-color: var(--focus-ring); border-width: 1px; }
+TyTab:selected { color: var(--on-surface); }
+TyTab:hover    { background: var(--tab-hover-bg); }
+TyTab:active   { background: var(--tab-active-bg); color: var(--on-surface); }
+TyTab:disabled { color: alpha(var(--tab-rest-color), 0.5); }
+TyTab:focus    { border-color: var(--focus-ring); border-width: 1px; }
+/* A strip on a title bar: a tab with nothing but the bar behind it takes the ink of the bar. */
+TyTab.on-titlebar-bare { color: alpha(var(--on-titlebar), 0.85); }
+TyTab.on-titlebar-bare:active, TyTab.on-titlebar-bare:selected { color: var(--on-titlebar); }
+TyTab.on-titlebar-bare:disabled { color: alpha(var(--on-titlebar), 0.4); }
 /* With no visible active tab to carry the focus, the page frame takes it (#324). */
 TyPageControl.no-active-tab:focus { outline: 2px var(--focus-ring); }
 

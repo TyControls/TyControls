@@ -300,6 +300,7 @@ TyProgressBar:disabled, TyBadge:disabled, TyLabel:disabled, TyHtmlLabel:disabled
 
 /* Navigation and dialogs share the active palette in both modes. */
 :root {
+  --tab-line-size: 2px;   /* the line of the current tab */
   --about-title-size: 22px; --about-icon-size: 64px; --about-width: 420px;
   --listgroup-header-height: 26px; --listgroup-item-height: 24px;
   --listgroup-item-indent: 16px; --listgroup-item-inset: 6px;
@@ -331,10 +332,16 @@ TyTabControl:hover, TyTabSet:hover, TyPageControl:hover { border-color: var(--in
 TyTabControl:focus, TyTabSet:focus { border-color: var(--accent); outline: 2px var(--focus-ring); }
 TyTabControl:disabled, TyTabSet:disabled, TyPageControl:disabled { opacity: var(--disabled-opacity); }
 TyTabSheet { background: var(--surface); }
-TyTab { background: var(--surface-tab-rest); color: var(--on-surface); padding: var(--pad-control); border-radius: var(--radius) var(--radius) 0 0; }
-TyTab:hover { background: var(--surface-tab-hover); }
-TyTab:active { background: var(--surface); color: var(--accent); }
+TyTab { background: transparent; color: var(--tab-rest-color); padding: var(--pad-control); border-radius: var(--radius) var(--radius) 0 0; }
+TyTab:selected { color: var(--on-surface); }
+TyTab:hover { background: var(--tab-hover-bg); }
+TyTab:active { background: var(--tab-active-bg); color: var(--on-surface); }
+TyTab:disabled { color: alpha(var(--tab-rest-color), 0.5); }
 TyTab:focus { border-color: var(--focus-ring); border-width: 1px; }
+/* A strip on a title bar: a tab with nothing but the bar behind it takes the ink of the bar. */
+TyTab.on-titlebar-bare { color: alpha(var(--on-titlebar), 0.85); }
+TyTab.on-titlebar-bare:active, TyTab.on-titlebar-bare:selected { color: var(--on-titlebar); }
+TyTab.on-titlebar-bare:disabled { color: alpha(var(--on-titlebar), 0.4); }
 /* With no visible active tab to carry the focus, the page frame takes it (#324). */
 TyPageControl.no-active-tab:focus { outline: 2px var(--focus-ring); }
 TyTabClose { background: var(--overlay-hover); border-radius: var(--radius); }

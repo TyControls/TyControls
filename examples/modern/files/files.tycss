@@ -26,6 +26,7 @@
   --tab-padding: 13px;
   --tab-min-width: 118px;
   --tab-close-size: 14px;
+  --tab-line-size: 0px;
   --listview-text-margin: 10px;
   --listview-icon-gap: 8px;
   --listview-small-icon-size: 20px;

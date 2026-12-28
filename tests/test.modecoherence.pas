@@ -67,11 +67,10 @@ const
     ALIAS_EXEMPTIONS rows in test.themes): once a key stops being a donor clone it can
     carry its own mistakes, and a rebar fill in a plain :root would drag light chrome
     into dark exactly like the bars above. In every non-diverged theme they resolve as
-    TyPanel and the check is a free duplicate. TyTab rides for the same reason: aero
-    re-seats the strip's rest state on the chrome family per-mode (--surface-tab-rest),
-    and this sweep is what makes per-mode the mandatory shape for it. Labels are not
-    parented to tab headers, but the tab's OWN rest ink is the same --on-surface seed
-    the TyLabel floor models, so the floor transfers.
+    TyPanel and the check is a free duplicate. TyTab rides for the same reason, by its
+    current state (#794: at rest a tab has no fill): a skin names that background per mode
+    (--tab-active-bg). Labels are not parented to tab headers, but the current tab's OWN ink
+    is the same --on-surface seed the TyLabel floor models, so the floor transfers.
     TyScrollContent is the scrolling containers' windowed VIEWPORT (the child that clips
     the content inside TTyScrollBox / TTyScrollPanel). It joined when the aero-dark residue
     pass found the key had NO rule in ANY layer: TTyScrollContent.Paint fills its resolved
@@ -279,7 +278,10 @@ begin
         detail := '';
         for k := 0 to High(cSurfaceKeys) do
         begin
-          s := c.Model.ResolveStyle(cSurfaceKeys[k], '', []);
+          if cSurfaceKeys[k] = 'TyTab' then
+            s := c.Model.ResolveStyle(cSurfaceKeys[k], '', [tysActive])
+          else
+            s := c.Model.ResolveStyle(cSurfaceKeys[k], '', []);
           opaque[k] := (tpBackground in s.Present) and FillIsOpaque(s.Background);
           { The opacity floor (cMustPaintKeys). For a control that paints its background
             and nothing else, an absent/transparent resolve IS the light-patch defect —

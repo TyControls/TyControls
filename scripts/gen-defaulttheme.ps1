@@ -38,7 +38,7 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.Append("implementation`r`n`r`n")
 [void]$sb.Append("function TyBuiltinBaseModeCss: string;`r`nbegin`r`n  Result :=`r`n")
 [void]$sb.Append("    '@mode light { :root { --on-surface: #1F2937; --surface: #FFFFFF; --border: #D1D5DB; } }' + LineEnding +`r`n")
-[void]$sb.Append("    '@mode dark  { :root { --on-surface: #E5E7EB; --surface: #1E1E1E; --border: #3F3F46; } }' + LineEnding;`r`n")
+[void]$sb.Append("    '@mode dark  { :root { --on-surface: #E5E7EB; --surface: #1E1E1E; --border: #3F3F46; --tab-rest-color: mix(var(--on-surface), var(--surface), 38%); --tab-hover-bg: alpha(var(--on-surface), 0.025); } }' + LineEnding;`r`n")
 [void]$sb.Append("end;`r`n`r`n")
 # --- generated from light.tycss -------------------------------------------------------
 [void]$sb.Append("function TyBuiltinThemeCss: string;`r`nbegin`r`n  Result :=`r`n")

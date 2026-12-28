@@ -154,13 +154,14 @@ uses tyControls.TabSet;
 | `TyTabSet` | `:disabled` | 控件或它的某个父控件 `Enabled = False` |
 | `TyTab` | `:hover` | 鼠标悬停在该页签头（`FHoverTab`） |
 | `TyTab` | `:active` | 该页签为当前选中项（`I = FTabIndex`） |
+| `TyTab` | `:selected` | 多选时当前页签以外被选中的页签，只取文字色。用补丁给 `TyTab` 换底色和文字色时，这里也要写 |
 | `TyTab` | `:disabled` | `TabItems[I].Enabled = False`。禁用态与普通态的文字色相同时，使用主题的 `--muted` |
 
 > 外框那三个伪类里，只有会改到 `border-color` / `border-width` / `opacity` 的部分对本控件可见（见上一节）。
 
 > **整条禁用时**，主题的 `TyTabSet:disabled { opacity: … }` 把整条一起调淡一次：单独禁用的页签和别的页签一样淡，图标也只跟着淡这一次（图像列表设的禁用图和灰度照样用，`DisabledOpacity` 不再另算），鼠标停留的高亮不画。在 `OnDrawTab` 里用 `DefaultDrawTab` 画的页签同样变淡。
 
-> **`TyTab:active` = 选中态：** 引擎渲染时把 `I = FTabIndex` 的页签头解析为 `[tysActive]`，因此"选中"用 `:active` 表达；悬停但未选中的页签用 `:hover`，其余用 `:normal`。切换页签时新激活头的背景从 inactive 交叉淡入到 active（约 120ms，`AnimationsEnabled` 控制，无句柄时吸附）。
+> **`TyTab:active` = 选中态：** 引擎渲染时把 `I = FTabIndex` 的页签头解析为 `[tysActive]`，因此"选中"用 `:active` 表达；悬停但未选中的页签用 `:hover`，其余用 `:normal`。切换页签时新激活头的背景从原来的样子（指针在上面时是 `:hover`）淡入到 active，它的线一起淡入（约 120ms，`AnimationsEnabled` 控制，无句柄时吸附）。
 
 ### light.tycss 内置规则摘要
 
@@ -183,15 +184,34 @@ TyTabControl:disabled, TyTabSet:disabled { opacity: var(--disabled-opacity); }
 
 ```css
 TyTab {
-  background: var(--surface-tab-rest);
-  color: var(--on-surface);
+  background: transparent;
+  color: var(--tab-rest-color);                    /* 没选中：没有底色，文字淡一些 */
   padding: 4px;
   border-radius: var(--radius) var(--radius) 0 0;  /* 顶部圆角 */
 }
-TyTab:hover  { background: var(--surface-tab-hover); }
-TyTab:active { background: var(--surface); color: var(--accent); }  /* 选中：白底 + accent 文字 */
+TyTab:selected { color: var(--on-surface); }
+TyTab:hover    { background: var(--tab-hover-bg); }
+TyTab:active   { background: var(--tab-active-bg); color: var(--on-surface); }  /* 当前页签 */
+TyTab:disabled { color: alpha(var(--tab-rest-color), 0.5); }
 /* TyTabClose：关闭 × 悬停时的令牌驱动底片（--overlay-hover 填充 + --radius 圆角） */
 ```
+
+### 当前页签的线
+
+当前页签的外侧边缘有一条强调色的线，由三个令牌决定。写在主题的 `:root` 里，对所有页签条、`TTyPageControl` 和 `TTyRibbon` 生效；写在某个控件的 `StyleOverride` 里，只对它生效。
+
+| 令牌 | 取值 | 默认 | 含义 |
+|------|------|------|------|
+| `--tab-line-size` | 长度 | `2px` | 粗细，逻辑像素。`0px`：不画。 |
+| `--tab-line-color` | 颜色 | `var(--accent)` | 颜色。 |
+| `--tab-line-edge` | `outer` / `page` | `outer` | `outer`：背向页面的那条边。`page`：靠页面的那条边。跟着 `TabPosition` 和从右向左布局换边。 |
+
+```pascal
+Bar.StyleOverride := '--tab-line-size: 0px;';                          // 不要线
+Bar.StyleOverride := '--tab-line-color: #e5484d; --tab-line-edge: page;';  // 红色，靠页面一侧
+```
+
+线属于页签的背景：处理 `OnDrawTab` 时由处理程序负责，处理 `OnDrawTabContent` 时仍由页签条画。主题里有不带状态的 `TyTab { … }` 规则时，要在 `:root` 里写上 `--tab-line-size` 才有线；`classic` 主题没有线。怎样恢复 4.0 以前的样子，见 [`tycss-reference.md` §3.19](../tycss-reference.md#319-当前页签和它的线)。4.0 新增。
 
 ### 关闭按钮
 

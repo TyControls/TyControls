@@ -238,6 +238,13 @@ type
     the class takes them. }
   TTyTabPaintPart = (tppBackground, tppContent, tppSlot);
   TTyTabPaintParts = set of TTyTabPaintPart;
+  { #794. How the tabs of one kind are drawn: in the same states, preview or not, in the
+    selection or not. Sel: what lies over the background of a selected one. }
+  TTyTabKind = record
+    Preview, Selected: Boolean;
+    States: TTyStateSet;
+    Style, Sel: TTyStyleSet;
+  end;
   TTyTabPaintCtx = record
     PPI: Integer;
     Rtl: Boolean;
@@ -246,6 +253,7 @@ type
     PreviewFlags: Integer;
     LookRead: Boolean;
     Look: TTyTabCloseLook;
+    Kinds: array of TTyTabKind;   // those met in this frame; see TabKind
     Pad, Gap, IconSlot, CloseSlot, LineHLog: Integer;   // device px at PPI; LineHLog logical
   end;
 
@@ -446,6 +454,10 @@ type
     function  CloseShown(AIndex, AHoverTab: Integer; AShow: TTyTabCloseShow): Boolean;
     function  CloseColorToken(const AName: string; out AColor: TTyColor): Boolean;
     procedure ReadCloseLook(out ALook: TTyTabCloseLook);
+    { #794. The line along one edge of the current tab, AStrength (0..1) of its colour. AHdr and
+      ACorners are the tab as its background was painted. }
+    procedure PaintTabLine(P: TTyPainter; const AHdr: TRect; const ACorners: TTyCorners;
+      AStrength: Single);
     function  TabHPx(APPI: Integer): Integer;
     function  IconPx(APPI: Integer): Integer;
     function  TabCaptionWidth(const ACaption: string;
@@ -456,10 +468,20 @@ type
     { The font-style flags (TyFontItalic ...) the theme gives a preview tab's caption. Read
       once per layout and once per paint, and handed to TabTextStyle. }
     function  PreviewFontFlags: Integer;
+    { #794. What the theme says of a tab, and that with the strip's own Font and StyleOverride:
+      the two looks a strip on a title bar is asked for in the bar's classes (TyLookOnTitleBar).
+      The current tab and a disabled one keep the theme's ink. }
+    function  TabRuleOfClass(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
+    function  TabStyleOfClass(const AClass: string; const AStates: TTyStateSet): TTyStyleSet;
+    function  TabRule(APreview: Boolean; const AStates: TTyStateSet): TTyStyleSet;
+    { The look of a tab as it is painted. Worked out for the first tab of its kind in a frame:
+      on a title bar a look asks for what lies behind the strip. }
+    function  TabKind(var ACtx: TTyTabPaintCtx; APreview, ASelected: Boolean;
+                      const AStates: TTyStateSet): TTyTabKind;
     { The style a tab's caption is MEASURED and DRAWN with -- the one definition both use, so
       the box a caption is given is the box its own font needs. }
     function  TabTextStyle(APreview: Boolean; APreviewFlags: Integer;
-                           const AStates: TTyStateSet; AInk: Boolean): TTyStyleSet;
+                           const AStates: TTyStateSet): TTyStyleSet;
     { What the slot shows: AHot is whether the pointer is over the tab, AShow which closable
       tabs show their close button (--tab-close-show, #223). }
     function  SlotMarkOf(AIndex: Integer; const AState: TTyTabState; AHot: Boolean;
@@ -1133,6 +1155,7 @@ implementation
 
 uses
   LCLIntf, // IntersectClipRect -- the owner-draw clip (#429)
+  tyControls.Css.Values,  // TyAlpha -- the current tab's line fading in (#794)
   tyControls.Menu,  // TTyImagesMenu -- the themed tabs menu (#431)
   tyControls.StrConsts   // the strip-end buttons' tooltips (#431)
   {$IFDEF LCLWin32}
@@ -1482,6 +1505,37 @@ begin
   ALook.HasHoverInk  := CloseColorToken('--tab-close-hover-color', ALook.HoverInk);
   ALook.HasHoverChip := CloseColorToken('--tab-close-hover-background', ALook.HoverChip);
   ALook.Radius := StyleMetric('--tab-close-radius', -1);
+end;
+
+procedure TTyCustomTabStrip.PaintTabLine(P: TTyPainter; const AHdr: TRect;
+  const ACorners: TTyCorners; AStrength: Single);
+var
+  Size: Integer;
+  Ink: TTyColor;
+  Fill: TTyFill;
+  Edge, SavedClip: TRect;
+begin
+  if not OwnStyleMetric('--tab-line-size', Size) then
+    Size := ActiveController.Model.ResolveLookMetric('TyTab', '--tab-line-size', 0);
+  if Size <= 0 then Exit;
+  Size := MulDiv(Size, P.PPI, 96);
+  Ink := StyleColor('--tab-line-color', 0);
+  Fill := Default(TTyFill);
+  Fill.Kind := tfkSolid;
+  Fill.Color := TyAlpha(Ink, TyAlphaOf(Ink) / 255 * AStrength);
+  { BandEdgeOf is the edge on the band's side, which on a tab is the outer one. }
+  Edge := BandEdgeOf(AHdr, Size);
+  if SameText(Trim(StyleToken('--tab-line-edge')), 'page') then   // the one opposite
+    Edge := Rect(AHdr.Left + AHdr.Right - Edge.Right, AHdr.Top + AHdr.Bottom - Edge.Bottom,
+      AHdr.Left + AHdr.Right - Edge.Left, AHdr.Top + AHdr.Bottom - Edge.Top);
+  { A strip of the tab's own shape: rounded corners cut the line as they cut the background. }
+  SavedClip := P.Bitmap.ClipRect;
+  P.Bitmap.ClipRect := TRect.Intersect(SavedClip, P.Dev(Edge));
+  try
+    P.FillBackground(AHdr, Fill, ACorners);
+  finally
+    P.Bitmap.ClipRect := SavedClip;
+  end;
 end;
 
 procedure TTyCustomTabStrip.DoSelectTab(AIndex: Integer);
@@ -2372,7 +2426,7 @@ begin
     IconGap := 0;
   IconSlot  := IconSize + IconGap;              // 0 without a list -> pre-icon arithmetic
 
-  TabStyle := TabTextStyle(False, 0, [tysNormal], True);   // the strip's font (#113)
+  TabStyle := TabTextStyle(False, 0, [tysNormal]);   // the strip's font (#113)
   HavePreviewStyle := False;
 
   { Pass 1 -- measure each tab's CAPTION BOX. This is the number the old single-position
@@ -2407,7 +2461,7 @@ begin
         only when there is a preview tab to measure. }
       if not HavePreviewStyle then
       begin
-        PreviewStyle := TabTextStyle(True, PreviewFontFlags, [tysNormal], True);
+        PreviewStyle := TabTextStyle(True, PreviewFontFlags, [tysNormal]);
         HavePreviewStyle := True;
       end;
       CapStyle := PreviewStyle;
@@ -3515,13 +3569,68 @@ begin
   if (v = 'italic') or (v = 'oblique') then Result := TyFontItalic;
 end;
 
-function TTyCustomTabStrip.TabTextStyle(APreview: Boolean; APreviewFlags: Integer;
-  const AStates: TTyStateSet; AInk: Boolean): TTyStyleSet;
+function TTyCustomTabStrip.TabRuleOfClass(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
 begin
-  if not APreview then
-    Exit(PartStyle('TyTab', '', AStates, AInk));
-  Result := PartStyle('TyTab', 'preview', AStates, AInk);
-  if APreviewFlags <> 0 then
+  Result := ActiveController.Model.ResolveStyle('TyTab', AClass, AStates);
+end;
+
+function TTyCustomTabStrip.TabStyleOfClass(const AClass: string;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := PartStyle('TyTab', AClass, AStates, AStates * [tysActive, tysDisabled] = []);
+end;
+
+const
+  cPreviewClass: array[Boolean] of string = ('', 'preview');
+
+function TTyCustomTabStrip.TabRule(APreview: Boolean; const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := TyLookOnTitleBar(Self, cPreviewClass[APreview], '', AStates, @TabRuleOfClass);
+end;
+
+function TTyCustomTabStrip.TabKind(var ACtx: TTyTabPaintCtx; APreview, ASelected: Boolean;
+  const AStates: TTyStateSet): TTyTabKind;
+var
+  i: Integer;
+  cls: string;
+begin
+  for i := 0 to High(ACtx.Kinds) do
+    if (ACtx.Kinds[i].Preview = APreview) and (ACtx.Kinds[i].Selected = ASelected)
+      and (ACtx.Kinds[i].States = AStates) then Exit(ACtx.Kinds[i]);
+  Result := Default(TTyTabKind);
+  Result.Preview := APreview;
+  Result.Selected := ASelected;
+  Result.States := AStates;
+  Result.Style := TabTextStyle(APreview, ACtx.PreviewFlags, AStates);
+  if tysDisabled in AStates then
+  begin
+    { Skins predating per-tab enablement have no TyTab:disabled ink. }
+    if Result.Style.TextColor = TabRule(APreview, [tysNormal]).TextColor then
+      Result.Style.TextColor := StyleColor('--muted', Result.Style.TextColor);
+  end
+  { #794: the ink a TyTab:selected rule gives, for the quiet ink of a resting tab is too faint on
+    the selection. A colour that came from the strip's Font or its StyleOverride stays. }
+  else if ASelected
+    and (Result.Style.TextColor = TabRule(APreview, [tysNormal]).TextColor) then
+    Result.Style.TextColor := TabRule(APreview, [tysSelected]).TextColor;
+  if ASelected then
+  begin
+    { over a tab with no background, or a mere wash, it has to stand out from the title bar }
+    cls := '';
+    if (Result.Style.Background.Kind in [tfkNone, tfkSolid])
+      and (TyAlphaOf(Result.Style.Background.Color) < 85) then cls := TyStyleClassFor(Self, '');
+    Result.Sel := ActiveController.Model.ResolveStyle('TyTabSelection', cls, [tysNormal]);
+  end;
+  SetLength(ACtx.Kinds, Length(ACtx.Kinds) + 1);
+  ACtx.Kinds[High(ACtx.Kinds)] := Result;
+end;
+
+function TTyCustomTabStrip.TabTextStyle(APreview: Boolean; APreviewFlags: Integer;
+  const AStates: TTyStateSet): TTyStyleSet;
+begin
+  Result := TyLookOnTitleBar(Self, cPreviewClass[APreview], '', AStates, @TabStyleOfClass);
+  if APreview and (APreviewFlags <> 0) then
   begin
     Result.FontWeight := Result.FontWeight or APreviewFlags;
     Include(Result.Present, tpFontWeight);
@@ -3702,6 +3811,9 @@ begin
     begin
       EnsureTimer;
       FTimer.Enabled := True;
+      { #794: the first step at once. The timer waits until the new page has painted, and all
+        that time the tab would look as if it had not been clicked. }
+      AdvanceAnimation(FTimer.Interval);
     end
     else
       FTabFade.SetTargetImmediate(1);
@@ -3813,7 +3925,9 @@ procedure TTyCustomTabStrip.PaintTab(P: TTyPainter; AIndex: Integer;
 var
   St: TTyTabState;
   TabStates: TTyStateSet;
-  TabStyle, InactiveS, ActiveS, CloseS, SelS: TTyStyleSet;
+  Kind: TTyTabKind;
+  TabStyle, CloseS: TTyStyleSet;
+  Was: TTyFill;
   CaptionInk, CloseInk: TTyColor;
   CloseHi: TTyFill;
   CloseRadius, IconIdx, mp: Integer;
@@ -3821,8 +3935,8 @@ var
   Mark: TTyTabSlotMark;
   TextRect: TRect;
   Corners: TTyCorners;
-  FadeEased: Single;
-  VariantClass, disp: string;
+  FadeEased, Cover: Single;
+  disp: string;
 begin
   St := TabState(AIndex);
   HasSlot := ASlot.Right > ASlot.Left;
@@ -3847,15 +3961,8 @@ begin
   { The strip's font (#113); the current tab keeps the theme's ink, as a native tab does.
     A preview tab takes the theme's preview look -- the style RebuildLayout measured it
     with. }
-  TabStyle := TabTextStyle(St.Preview, ACtx.PreviewFlags, TabStates,
-    not (tysActive in TabStates) and not DisabledItem);
-  if DisabledItem then
-  begin
-    { Skins predating per-tab enablement have no TyTab:disabled ink. }
-    InactiveS := TabTextStyle(St.Preview, ACtx.PreviewFlags, [tysNormal], False);
-    if TabStyle.TextColor = InactiveS.TextColor then
-      TabStyle.TextColor := StyleColor('--muted', TabStyle.TextColor);
-  end;
+  Kind := TabKind(ACtx, St.Preview, (tdsSelected in AState) and not (tdsActive in AState), TabStates);
+  TabStyle := Kind.Style;
   { The caption's ink: the state's TextColor where it gives one -- at rest, under the
     pointer and selected alike, so a tab marked by its colour does not lose the mark as
     the pointer crosses it -- and the theme's otherwise. A disabled strip keeps the
@@ -3867,41 +3974,47 @@ begin
 
   if tppBackground in AParts then
   begin
-    { Active-tab header cross-fade. For the newly-active tab only, while the
-      fade is mid-flight, blend the inactive TyTab background into the active
-      TyTab:active background. Resolving both states explicitly keeps the maths
-      independent of the live style and lets the eased animator drive the
-      visible colour. At Eased=1 (settled / headless-snapped) it is exactly the
-      active background, so existing tab pixel tests are unchanged. Only the
-      background fill is touched — text/close glyph/geometry are unaffected. Only in the
-      strip's own frame (ACtx.Fade): a tab painted for a handler is painted settled. }
+    Corners := TyTabCornersOnBand(TyEffectiveCorners(TabStyle), EffectiveBandSide, ACtx.Rtl);
+    { Active-tab header cross-fade, for the newly-active tab only: it keeps the background it had
+      -- at rest, or under the pointer that clicked it (#794) -- and the active one comes up over
+      that with the eased animator, so no step on the way is another colour than the two. An
+      active background one can see through lets the other go meanwhile. At Eased=1 (settled /
+      headless-snapped) there is only the active background. Only the background fill and the
+      line (#794) are touched -- text/close glyph/geometry are unaffected. Only in the strip's own
+      frame (ACtx.Fade): a tab painted for a handler is painted settled. }
+    FadeEased := 1;
     if ACtx.Fade and (AIndex = FTabIndex) then
     begin
       FadeEased := FTabFade.Eased;
-      if (FadeEased > 0) and (FadeEased < 1) and (TabStyle.Background.Kind = tfkSolid) then
+      if (FadeEased < 1) and (TabStyle.Background.Kind = tfkSolid) then
       begin
-        if St.Preview then VariantClass := 'preview' else VariantClass := '';
-        InactiveS := ActiveController.Model.ResolveStyle('TyTab', VariantClass, [tysNormal]);
-        ActiveS   := ActiveController.Model.ResolveStyle('TyTab', VariantClass, [tysActive]);
-        if (InactiveS.Background.Kind = tfkSolid) and (ActiveS.Background.Kind = tfkSolid) then
-          TabStyle.Background.Color :=
-            TyLerpColor(InactiveS.Background.Color, ActiveS.Background.Color, FadeEased);
+        if tdsHot in AState then
+          Was := TabKind(ACtx, St.Preview, False, [tysHover]).Style.Background
+        else
+          Was := TabKind(ACtx, St.Preview, False, [tysNormal]).Style.Background;
+        if Was.Kind = tfkSolid then
+        begin
+          Cover := TyAlphaOf(TabStyle.Background.Color) / 255;
+          if Cover < 1 then
+            Was.Color := TyAlpha(Was.Color, TyAlphaOf(Was.Color) / 255 * (1 - FadeEased));
+          P.FillBackground(AHdr, Was, Corners);
+          TabStyle.Background.Color := TyAlpha(TabStyle.Background.Color, Cover * FadeEased);
+        end;
       end;
     end;
 
     { Fill header background }
-    Corners := TyTabCornersOnBand(TyEffectiveCorners(TabStyle), EffectiveBandSide, ACtx.Rtl);
     TyFillSubElement(P, AHdr, TabStyle, Corners);
 
     { #432. A tab in the selection that is not the current one: TyTabSelection laid over its
       background, in the tab's own corners -- its own typeKey, so the built-in rule reaches
       every theme, which a TyTab state would not (a skin that writes TyTab rules drops the base
       layer's TyTab rules, states and all). }
-    if (tdsSelected in AState) and not (tdsActive in AState) then
-    begin
-      SelS := ActiveController.Model.ResolveStyle('TyTabSelection', '', [tysNormal]);
-      TyFillSubElement(P, AHdr, SelS, Corners);
-    end;
+    if Kind.Selected then
+      TyFillSubElement(P, AHdr, Kind.Sel, Corners);
+
+    if tysActive in TabStates then
+      PaintTabLine(P, AHdr, Corners, FadeEased);
   end;
 
   if tppContent in AParts then
@@ -4336,7 +4449,7 @@ begin
     P.Bitmap.ClipRect := SavedClip;
     if FShowScrollAffordance then
     begin
-      ArrowStyle := ActiveController.Model.ResolveStyle('TyTab', '', [tysNormal]);
+      ArrowStyle := TabRule(False, [tysNormal]);
       if tpBackground in ArrowStyle.Present then
       begin
         P.FillBackground(FScrollLeftRect,  ArrowStyle.Background, 0);

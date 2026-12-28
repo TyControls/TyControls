@@ -25,7 +25,7 @@ function TyBuiltinBaseModeCss: string;
 begin
   Result :=
     '@mode light { :root { --on-surface: #1F2937; --surface: #FFFFFF; --border: #D1D5DB; } }' + LineEnding +
-    '@mode dark  { :root { --on-surface: #E5E7EB; --surface: #1E1E1E; --border: #3F3F46; } }' + LineEnding;
+    '@mode dark  { :root { --on-surface: #E5E7EB; --surface: #1E1E1E; --border: #3F3F46; --tab-rest-color: mix(var(--on-surface), var(--surface), 38%); --tab-hover-bg: alpha(var(--on-surface), 0.025); } }' + LineEnding;
 end;
 
 function TyBuiltinThemeCss: string;
@@ -60,6 +60,7 @@ begin
     '  --surface-sunk:             darken(--surface, 8%);' + LineEnding +
     '  --surface-track:            darken(--surface, 10%);' + LineEnding +
     '  --surface-listitem-hover:   darken(--surface, 5%);' + LineEnding +
+    '  /* Not read by the built-in themes since 4.0: here for themes with TyTab rules of their own. */' + LineEnding +
     '  --surface-tab-rest:         darken(--surface, 5%);' + LineEnding +
     '  --surface-tab-hover:        darken(--surface, 2%);' + LineEnding +
     '  --surface-toggle-off:       darken(--surface, 18%);' + LineEnding +
@@ -71,6 +72,15 @@ begin
     '  --accent-hover:  lighten(--accent, 8%);   --accent-active: darken(--accent, 8%);' + LineEnding +
     '  --danger-hover:  lighten(--danger, 8%);   --danger-active: darken(--danger, 8%);' + LineEnding +
     '  --danger-press-close: darken(--danger, 10%);' + LineEnding +
+    '  /* #794, the tabs. One that is not current has no background, a quieter text and a wash under' + LineEnding +
+    '     the pointer. The current one stands out by a background and by a line along its outer edge' + LineEnding +
+    '     (--tab-line-size, --tab-line-edge below). The background is the page''s own white; a dark' + LineEnding +
+    '     page has hardly another colour than the form, so there it is a lighter tone. A skin whose' + LineEnding +
+    '     light page has the colour of the form names a darker one. */' + LineEnding +
+    '  --tab-rest-color:           mix(var(--on-surface), var(--surface), 26%);' + LineEnding +
+    '  --tab-hover-bg:             alpha(var(--on-surface), 0.07);' + LineEnding +
+    '  --tab-active-bg:            lighten(--surface, 12%);' + LineEnding +
+    '  --tab-line-color:           var(--accent);' + LineEnding +
     '' + LineEnding +
     '  /* ── ALIAS: semantic ── */' + LineEnding +
     '  --focus-ring:       var(--accent);' + LineEnding +
@@ -567,6 +577,10 @@ begin
     '  --tab-close-show: always;' + LineEnding +
     '  --tab-close-size: 14px;' + LineEnding +
     '  --tab-gap: 6px;' + LineEnding +
+    '  /* outer: the edge away from the page. page: the one next to it. */' + LineEnding +
+    '  --tab-line-edge: outer;' + LineEnding +
+    '  /* 0px: no line. A theme with a TyTab rule of its own has one only if it sets this itself. */' + LineEnding +
+    '  --tab-line-size: 2px;' + LineEnding +
     '  --tab-margin: 6px;' + LineEnding +
     '  --tab-max-width: 0px;' + LineEnding +
     '  --tab-min-width: 48px;' + LineEnding +
@@ -1075,14 +1089,20 @@ begin
     '}' + LineEnding +
     '' + LineEnding +
     'TyTab {' + LineEnding +
-    '  background: var(--surface-tab-rest);' + LineEnding +
-    '  color: var(--on-surface);' + LineEnding +
+    '  background: transparent;' + LineEnding +
+    '  color: var(--tab-rest-color);' + LineEnding +
     '  padding: var(--pad-control);' + LineEnding +
     '  border-radius: var(--radius) var(--radius) 0 0;' + LineEnding +
     '}' + LineEnding +
-    'TyTab:hover  { background: var(--surface-tab-hover); }' + LineEnding +
-    'TyTab:active { background: var(--surface); color: var(--accent); }' + LineEnding +
-    'TyTab:focus  { border-color: var(--focus-ring); border-width: 1px; }' + LineEnding +
+    'TyTab:selected { color: var(--on-surface); }' + LineEnding +
+    'TyTab:hover    { background: var(--tab-hover-bg); }' + LineEnding +
+    'TyTab:active   { background: var(--tab-active-bg); color: var(--on-surface); }' + LineEnding +
+    'TyTab:disabled { color: alpha(var(--tab-rest-color), 0.5); }' + LineEnding +
+    'TyTab:focus    { border-color: var(--focus-ring); border-width: 1px; }' + LineEnding +
+    '/* A strip on a title bar: a tab with nothing but the bar behind it takes the ink of the bar. */' + LineEnding +
+    'TyTab.on-titlebar-bare { color: alpha(var(--on-titlebar), 0.85); }' + LineEnding +
+    'TyTab.on-titlebar-bare:active, TyTab.on-titlebar-bare:selected { color: var(--on-titlebar); }' + LineEnding +
+    'TyTab.on-titlebar-bare:disabled { color: alpha(var(--on-titlebar), 0.4); }' + LineEnding +
     '/* With no visible active tab to carry the focus, the page frame takes it (#324). */' + LineEnding +
     'TyPageControl.no-active-tab:focus { outline: 2px var(--focus-ring); }' + LineEnding +
     '' + LineEnding +

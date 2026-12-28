@@ -55,6 +55,7 @@
   --admin-red-ink: #B22E3A;
   /* Warnings take the amber ink, so a warning bar reads like the rest of the palette. */
   --warning: var(--admin-amber-ink);
+  --tab-line-size: 0px;
 
   /* TyCSS font sizes are points. At 96 PPI, 10pt is about 13px. */
   --admin-body-size: 10;

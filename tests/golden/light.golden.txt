@@ -313,11 +313,11 @@ TyTabSheet||1 => pres[0,] bg=k1/FFFFFFFF ut=0 txt=00000000 bd=00000000/0/0 rad=0
 TyTabSheet||2 => pres[0,] bg=k1/FFFFFFFF ut=0 txt=00000000 bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyTabSheet||3 => pres[0,] bg=k1/FFFFFFFF ut=0 txt=00000000 bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyTabSheet||4 => pres[0,] bg=k1/FFFFFFFF ut=0 txt=00000000 bd=00000000/0/0 rad=0/0,0,0,0 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyTab||0 => pres[0,1,4,5,] bg=k1/FFF2F2F2 ut=0 txt=FF1F2937 bd=00000000/0/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyTab||1 => pres[0,1,4,5,] bg=k1/FFFAFAFA ut=0 txt=FF1F2937 bd=00000000/0/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyTab||2 => pres[0,1,4,5,] bg=k1/FFFFFFFF ut=0 txt=FF3B82F6 bd=00000000/0/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyTab||3 => pres[0,1,2,3,4,5,] bg=k1/FFF2F2F2 ut=0 txt=FF1F2937 bd=FF3B82F6/1/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
-TyTab||4 => pres[0,1,4,5,] bg=k1/FFF2F2F2 ut=0 txt=FF1F2937 bd=00000000/0/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyTab||0 => pres[0,1,4,5,] bg=k1/00000000 ut=0 txt=FF59616B bd=00000000/0/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyTab||1 => pres[0,1,4,5,] bg=k1/121F2937 ut=0 txt=FF59616B bd=00000000/0/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyTab||2 => pres[0,1,4,5,] bg=k1/FFFFFFFF ut=0 txt=FF1F2937 bd=00000000/0/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyTab||3 => pres[0,1,2,3,4,5,] bg=k1/00000000 ut=0 txt=FF59616B bd=FF3B82F6/1/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
+TyTab||4 => pres[0,1,4,5,] bg=k1/00000000 ut=0 txt=8059616B bd=00000000/0/0 rad=6/6,6,0,0 pad=4,4,4,4 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyTabClose||0 => pres[0,4,] bg=k1/1F1F2937 ut=0 txt=00000000 bd=00000000/0/0 rad=6/6,6,6,6 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyTabClose||1 => pres[0,4,] bg=k1/1F1F2937 ut=0 txt=00000000 bd=00000000/0/0 rad=6/6,6,6,6 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
 TyTabClose||2 => pres[0,4,] bg=k1/1F1F2937 ut=0 txt=00000000 bd=00000000/0/0 rad=6/6,6,6,6 pad=0,0,0,0 fnt=/0/0 op=1000 sh=00000000/0/0,0 ol=00000000/0/0
@@ -1404,6 +1404,7 @@ metric --steps-marker-size => 24
 metric --tab-arrow-band => 16
 metric --tab-close-size => 14
 metric --tab-gap => 6
+metric --tab-line-size => 2
 metric --tab-margin => 6
 metric --tab-min-width => 48
 metric --tab-padding => 12

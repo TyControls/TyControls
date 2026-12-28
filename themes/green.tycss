@@ -13,6 +13,7 @@
   --selection:     alpha(var(--accent), 0.30);
   --muted:         alpha(var(--on-surface), 0.5);
   --overlay-hover: alpha(var(--on-surface), 0.12);
+  --tab-line-size: 2px;
 }
 
 /* @mode light = the CURRENT green look (unchanged colours). */
@@ -362,6 +363,7 @@ TyTab {
 }
 TyTab:hover  { color: var(--accent); }
 TyTab:active { color: var(--accent); font-weight: 700; }   /* active = accent + bold, no bg (photo shows) */
+TyTab:disabled { color: var(--muted); }
 TyTab:focus  { border-color: var(--focus-ring); border-width: 1px; }
 /* With no visible active tab to carry the focus, the page frame takes it (#324). */
 TyPageControl.no-active-tab:focus { outline: 2px var(--focus-ring); }

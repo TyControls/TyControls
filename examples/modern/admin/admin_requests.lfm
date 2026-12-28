@@ -788,6 +788,7 @@ object AdminRequestsForm: TAdminRequestsForm
       '  --admin-red-ink: #B22E3A;'#10 +
       '  /* Warnings take the amber ink, so a warning bar reads like the rest of the palette. */'#10 +
       '  --warning: var(--admin-amber-ink);'#10 +
+      '  --tab-line-size: 0px;'#10 +
       #10 +
       '  /* TyCSS font sizes are points. At 96 PPI, 10pt is about 13px. */'#10 +
       '  --admin-body-size: 10;'#10 +

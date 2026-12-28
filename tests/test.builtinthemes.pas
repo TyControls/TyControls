@@ -1163,7 +1163,10 @@ begin
 end;
 
 procedure TControllerThemeNameTest.TestAeroTabRampIsOneColdFamilyInBothModes;
-{ aero's tab HOVER step shipped unverified -- it was reasoned about in the stylesheet
+{ #794: the built-in rules no longer fill a tab at rest. What follows is the look before that,
+  which the documentation tells how to get back with a patch; the two tokens are kept for it.
+
+  aero's tab HOVER step shipped unverified -- it was reasoned about in the stylesheet
   comment and never looked at. The reasoning is sound (hover aliases --surface-chrome, the
   same cold family the chrome band is cut from) but "likely fine" is not a check, and the
   one thing that could have gone wrong is cheap to measure: aero does not restyle TyTab at
@@ -1219,6 +1222,9 @@ begin
       if m = 0 then mode := 'light' else mode := 'dark';
       c.Mode := mode;
 
+      c.Model.LoadFromCssAdditive('TyTab { background: var(--surface-tab-rest); color: var(--on-surface); } '
+        + 'TyTab:hover { background: var(--surface-tab-hover); } '
+        + 'TyTab:active { background: var(--surface); color: var(--accent); }');
       rest  := c.Model.ResolveStyle('TyTab', '', []);
       hover := c.Model.ResolveStyle('TyTab', '', [tysHover]);
       sel   := c.Model.ResolveStyle('TyTab', '', [tysActive]);

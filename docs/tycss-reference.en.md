@@ -269,7 +269,7 @@ length token it reads -- `--listview-*`, `--row-height` and `--scrollbar-size`; 
 `TTyShellTreeView`), for `--treeview-margin`, `--treeview-icon-gap` and the four tree-line tokens of
 §3.5; `TTyMemo`, for `--memo-tab-size`; `TTyPopover`, for its six `--popover-*` tokens (it is not a
 control, but its `StyleOverride` follows the same rule); `TTyTabSet` and `TTyPageControl`, for the
-close-button tokens of §3.8; `TTyToolBar`, for `--toolbar-icon-size` (§3.9); `TTyTitleBar`, for `--titlebar-button-icon-size` (§3.9); `TTyTrackBar`, for the three thumb tokens of §3.10; `TTyScrollBox` (and `TTyScrollPanel`), for `--scrollbox-bars` (§3.11); `TTyToolButton`, `TTySpeedButton` and `TTyColorToolButton`, for `--colorbar-height` and `--colorbar-gap`; `TTyButton` and `TTyGlyphButton`, for the five `--commandlink-*` tokens; `TTyToolButton` and `TTyColorToolButton`, for `--toolbar-drop-arrow-width`, `--toolbar-marked-background` and `--toolbar-indeterminate-opacity`; `TTyColorPalette`, for its five `--colorpalette-*` tokens; `TTyFlowPanel`, for `--flowpanel-spacing`, and `TTyStackPanel`, for `--stackpanel-spacing` (the panels' `Spacing` property reads and writes it); `TTyAccordion`, for `--accordion-spacing`, `--accordion-splitter-size` and `--accordion-min-body-height` (its `Spacing` and `MinBodyHeight` properties win when set); the grids, for their `--grid-*` tokens, the tree column's `--grid-tree-*` among them (§3.7); `TTyHeaderControl`, for `--headercontrol-icon-size`, `--headercontrol-icon-gap`, and the `--checkbox-size` / `--checkbox-gap` it sizes its section check boxes by; `TTyCheckListBox` and `TTyCheckComboBox`, for `--checkbox-size`; `TTyScrollBar`, for `--scrollbar-arrow`, and for their own bars the controls that have some (list boxes, memos, grids, trees, list views, scroll boxes and so on); `TTyNavigationView`, for its `--navview-*` size tokens and `--navview-selection-style`; `TTySplitView`, for `--splitview-animation-duration`. Other controls take the theme's values only,
+close-button tokens of §3.8 and the tokens of the current tab's line (§3.19); `TTyToolBar`, for `--toolbar-icon-size` (§3.9); `TTyTitleBar`, for `--titlebar-button-icon-size` (§3.9); `TTyTrackBar`, for the three thumb tokens of §3.10; `TTyScrollBox` (and `TTyScrollPanel`), for `--scrollbox-bars` (§3.11); `TTyToolButton`, `TTySpeedButton` and `TTyColorToolButton`, for `--colorbar-height` and `--colorbar-gap`; `TTyButton` and `TTyGlyphButton`, for the five `--commandlink-*` tokens; `TTyToolButton` and `TTyColorToolButton`, for `--toolbar-drop-arrow-width`, `--toolbar-marked-background` and `--toolbar-indeterminate-opacity`; `TTyColorPalette`, for its five `--colorpalette-*` tokens; `TTyFlowPanel`, for `--flowpanel-spacing`, and `TTyStackPanel`, for `--stackpanel-spacing` (the panels' `Spacing` property reads and writes it); `TTyAccordion`, for `--accordion-spacing`, `--accordion-splitter-size` and `--accordion-min-body-height` (its `Spacing` and `MinBodyHeight` properties win when set); the grids, for their `--grid-*` tokens, the tree column's `--grid-tree-*` among them (§3.7); `TTyHeaderControl`, for `--headercontrol-icon-size`, `--headercontrol-icon-gap`, and the `--checkbox-size` / `--checkbox-gap` it sizes its section check boxes by; `TTyCheckListBox` and `TTyCheckComboBox`, for `--checkbox-size`; `TTyScrollBar`, for `--scrollbar-arrow`, and for their own bars the controls that have some (list boxes, memos, grids, trees, list views, scroll boxes and so on); `TTyNavigationView`, for its `--navview-*` size tokens and `--navview-selection-style`; `TTySplitView`, for `--splitview-animation-duration`. Other controls take the theme's values only,
 for now -- except for `--over-parent-chrome` (§3.6), which every control reads.
 Versions before 3.0.4 ignore `--`
 declarations in a control's `StyleOverride`, so a form saved with them still loads there.
@@ -877,6 +877,65 @@ word means `form`.
 ```
 
 New in 3.0.6.
+
+### 3.19 The current tab and its line
+
+In the tabs of `TTyTabSet`, `TTyPageControl` and `TTyRibbon`, a tab that is not the current one has no
+background and a quieter text, and a light wash under the pointer. The current tab has a background of
+its own, the normal text colour and a line in the accent colour along its outer edge. The `TyTab` rules
+take the background and text colours from the first three tokens below; the control itself reads the
+last three, which can also go in the `StyleOverride` of one control, like the tokens of §3.4.
+
+| Token | Default | Meaning |
+|---|---|---|
+| `--tab-rest-color` | `mix(var(--on-surface), var(--surface), 26%)`, in dark mode `38%` | The text of a tab that is not the current one, under the pointer as well |
+| `--tab-hover-bg` | `alpha(var(--on-surface), 0.07)`, in dark mode `0.025` | The background of the tab under the pointer, unless it is the current one |
+| `--tab-active-bg` | `lighten(--surface, 12%)` | The background of the current tab. In a light theme a white page stays white, and the tab joins it; in a dark one the tab is a step lighter than the page. A skin whose page has the colour of the form in light mode (`office`, `win10` and others) sets a darker step |
+| `--tab-line-size` | `2px` | How thick the line is, in logical pixels. `0px`: no line |
+| `--tab-line-color` | `var(--accent)` | The colour of the line. A skin whose accent is too close to the tab sets a lighter or darker shade of it; `xp` has orange |
+| `--tab-line-edge` | `outer` | `outer`: the edge away from the page, the top one with the tabs at the top. `page`: the edge next to the page. Both follow `TabPosition` and right-to-left layout |
+
+`classic` has no line: the current tab is raised and the others are flat. In `green` the current tab
+keeps its bold accent-coloured text and gets the line as well.
+
+```css
+/* The whole application: a thicker line, next to the page */
+:root { --tab-line-edge: page; --tab-line-size: 3px; }
+```
+
+To take the line off one strip, write `--tab-line-size: 0px;` in its `StyleOverride`.
+
+In a strip on a title bar, a tab with nothing but the bar behind its text gets the `TyTab.on-titlebar-bare`
+rule (§8.3), where the built-in themes give it the text colour of the bar. `classic` gives it the grey
+face instead and keeps its text. `TyTabSelection`, the layer on a tab selected with `MultiSelect`, is in
+the class `.on-titlebar` over such a tab: the skins whose bar is the accent colour (`office`, `xp`,
+`showcase`) give it another colour there, as it would not show.
+
+**A theme with a plain `TyTab { … }` rule**, one without a state, leaves out all the built-in rules for
+tabs (§8.1). Its tabs look as they did, without the line, unless its `:root` sets `--tab-line-size`. A theme
+that writes only `TyTab:active` or `TyTab:hover` keeps the built-in look, line included. A patch (the
+controller's `StyleOverride`, `LoadThemeCssAdditive`) is not a theme: it changes the tabs of the theme
+that is loaded, and the line stays unless the patch sets `--tab-line-size` to `0px`.
+
+`TyTab:selected`, a tab selected with `MultiSelect` besides the current one, has a text colour of its own
+in the built-in themes. A patch that gives `TyTab` another background and text colour gives
+`TyTab:selected` one, too.
+
+New in 4.0. Before, a tab that was not current had a background, and the current one had the background
+of the page and accent-coloured text. To get that look back on a built-in theme, write this in the
+controller's `StyleOverride`:
+
+```css
+:root { --tab-line-size: 0px; }
+TyTab, TyTab.on-titlebar { background: var(--surface-tab-rest); color: var(--on-surface); }
+TyTab:hover { background: var(--surface-tab-hover); }
+TyTab:selected, TyTab.on-titlebar:selected { color: var(--on-surface); }
+TyTab:active, TyTab.on-titlebar:active { background: var(--surface); color: var(--accent); }
+TyTab:disabled, TyTab.on-titlebar:disabled { color: var(--muted); }
+```
+
+`--surface-tab-rest` and `--surface-tab-hover` are kept for this; the built-in themes' own rules no
+longer use them. With `classic`, add `TyTab { render-style: bevel3d; }`; `green` needs the first line only.
 
 ---
 
@@ -1887,7 +1946,7 @@ ListView / ValueListEditor do not do this.
 | `TyPageControl` | The multi-page control's page container frame. While no visible active tab can carry the focus, the frame is also in the class `.no-active-tab` (see below) | `TTyPageControl` | `:hover` `:focus` `:disabled` |
 | `TyTabSheet` | The page body: an opaque surface fill only, **no border**, so the OS form background cannot show through | `TTyTabSheet` | — |
 | `TyTabSet` | A tab strip with **no page body** | `TTyTabSet` | `:hover` `:focus` `:disabled` |
-| `TyTab` | A single tab header (`:active` here means **selected**, not pressed) | The tab strip engine (`TTyPageControl` / `TTyTabSet`); ribbon tab headers resolve it too | `:hover` `:active` `:focus` (page control only: the active tab, while the control has the keyboard focus; it resolves as `[:active, :focus]`) |
+| `TyTab` | A single tab header (`:active` here means **selected**, not pressed) | The tab strip engine (`TTyPageControl` / `TTyTabSet`); ribbon tab headers resolve it too | `:hover` `:active` `:disabled` `:selected` (with `MultiSelect`, a selected tab other than the current one; only the text colour is used) `:focus` (page control only: the active tab, while the control has the keyboard focus; it resolves as `[:active, :focus]`). The current tab's line: §3.19 |
 | `TyTabClose` | The rounded backdrop behind a hovered close × (the × stroke itself uses `TyTab`'s `color`, tier-b) | The tab strip engine | none |
 
 > **Where a page control shows its focus.** `TTyPageControl` marks the keyboard focus on the **active tab**
@@ -2077,9 +2136,9 @@ Any identifier can be a variant; it matches as soon as the control's `StyleClass
   light wash (less than a third opaque), and with one of nearly the bar's colour (a contrast below 1.5:1). The caption of
   a check box or radio button always counts; its box is looked at separately. What counts is the final background, one
   from `StyleOverride` included.
-  The built-in themes write `TyButton.on-titlebar-bare { color: var(--on-titlebar); }` for the button family,
-  `TyCheckBox` and `TyRadioButton` (classic leaves out the last two): a button with a background of its own keeps its own
-  text colour, and one without takes the title bar's. In a theme of your own, put the text colour of buttons on this
+  The built-in themes write rules like `TyButton.on-titlebar-bare { color: var(--on-titlebar); }` for the button family,
+  `TyCheckBox`, `TyRadioButton` and the tabs (`TyTab`, §3.19); classic leaves out check boxes and radio
+  buttons: a button with a background of its own keeps its own text colour, and one without takes the title bar's. In a theme of your own, put the text colour of buttons on this
   variant as well; on `TyButton.on-titlebar` it applies to the buttons with a background too.
   Where only a background was given and no text colour (a `StyleOverride` with nothing but `background`, say), and the
   colour chosen this way cannot be read on it (below 2:1) while the other one can (3:1 or more), the other one is used.

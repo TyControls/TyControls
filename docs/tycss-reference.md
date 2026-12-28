@@ -261,7 +261,7 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 `--listview-*`、`--row-height` 和 `--scrollbar-size`;`TTyTreeView`(含 `TTyShellTreeView`)的
 `--treeview-margin`、`--treeview-icon-gap` 和 §3.5 的四个树线令牌;`TTyMemo` 的 `--memo-tab-size`;
 `TTyPopover` 的六个 `--popover-*` 令牌(它不是控件,但 `StyleOverride` 的规则相同);
-`TTyTabSet` 和 `TTyPageControl` 的关闭按钮令牌(§3.8);`TTyToolBar` 的 `--toolbar-icon-size`(§3.9);`TTyTitleBar` 的 `--titlebar-button-icon-size`(§3.9);
+`TTyTabSet` 和 `TTyPageControl` 的关闭按钮令牌(§3.8)和当前页签那条线的令牌(§3.19);`TTyToolBar` 的 `--toolbar-icon-size`(§3.9);`TTyTitleBar` 的 `--titlebar-button-icon-size`(§3.9);
 `TTyTrackBar` 的三个滑块令牌(§3.10);`TTyScrollBox`(含 `TTyScrollPanel`)的 `--scrollbox-bars`(§3.11);
 `TTyToolButton`、`TTySpeedButton`、`TTyColorToolButton` 的 `--colorbar-height`、`--colorbar-gap`;
 `TTyButton`、`TTyGlyphButton` 的五个 `--commandlink-*` 令牌;
@@ -821,6 +821,57 @@ background: var(--accent); --shape-brush-style: diagcross; --shape-pen-style: do
 ```
 
 3.0.6 新增。
+
+### 3.19 当前页签和它的线
+
+`TTyTabSet`、`TTyPageControl` 和 `TTyRibbon` 的页签:没选中的不带底色,文字淡一些,指针移上去垫一层浅色;
+当前页签有自己的底色,文字是正常颜色,外侧边缘有一条强调色的线。底色和文字色由 `TyTab` 规则引用前三个令牌,
+线由控件直接读后三个。后三个和 §3.4 的令牌一样,也可以只写进某一个控件的 `StyleOverride`。
+
+| 令牌 | 默认 | 含义 |
+|---|---|---|
+| `--tab-rest-color` | 浅色 `mix(var(--on-surface), var(--surface), 26%)`,深色 `38%` | 没选中的页签的文字色,指针移上去时不变 |
+| `--tab-hover-bg` | 浅色 `alpha(var(--on-surface), 0.07)`,深色 `0.025` | 指针所在的页签(当前页签除外)的底色 |
+| `--tab-active-bg` | `lighten(--surface, 12%)` | 当前页签的底色。浅色主题里白色的页面仍是白色,页签和页面连成一片;深色主题里比页面亮一档。浅色模式下页面和窗体同色的皮肤(`office`、`win10` 等)设的是深一档的颜色 |
+| `--tab-line-size` | `2px` | 线的粗细,逻辑像素。`0px`:不画 |
+| `--tab-line-color` | `var(--accent)` | 线的颜色。强调色和页签底色太接近的皮肤设的是它的浅色或深色,`xp` 是橙色 |
+| `--tab-line-edge` | `outer` | `outer`:背向页面的那条边,页签在上方时就是上边缘。`page`:靠页面的那条边。`TabPosition` 是其他值或从右向左布局时跟着换边 |
+
+`classic` 不画线:只有当前页签是凸起的,其余平铺。`green` 的当前页签仍是强调色粗体,另加这条线。
+
+```css
+/* 整个应用:线画在靠页面的一侧,粗一点 */
+:root { --tab-line-edge: page; --tab-line-size: 3px; }
+```
+
+某一个页签条不要线,在它的 `StyleOverride` 里写 `--tab-line-size: 0px;`。
+
+页签条放在标题栏上时,底下就是标题栏的页签用 `TyTab.on-titlebar-bare` 规则(§8.3),内置主题在这里给它标题栏的文字色。
+`classic` 给的是灰色底,文字色不变。多选时叠在页签上的 `TyTabSelection` 在这种页签上带 `.on-titlebar`:标题栏是强调色的
+皮肤(`office`、`xp`、`showcase`)用它换一种颜色,不然看不出来。
+
+**主题里有不带状态的 `TyTab { … }` 规则**时,内置的页签规则整套不用(§8.1),页签和以前一样,也没有这条线;要线就在
+主题的 `:root` 里写上 `--tab-line-size`。只写了 `TyTab:active` 或 `TyTab:hover` 的主题用的仍是内置的样子,线也在。
+补丁(控制器的 `StyleOverride`、`LoadThemeCssAdditive`)不算主题:它改的是当前主题的页签,线还在,
+不要的话把 `--tab-line-size` 设成 `0px`。
+
+`TyTab:selected`(多选时当前页签以外被选中的页签)在内置主题里有自己的文字色。补丁给 `TyTab` 换了底色和文字色的话,
+也给 `TyTab:selected` 写上文字色。
+
+4.0 新增。以前没选中的页签有底色,当前页签的底色和页面一样,文字是强调色。要在内置主题上恢复原来的样子,
+在控制器的 `StyleOverride` 里写:
+
+```css
+:root { --tab-line-size: 0px; }
+TyTab, TyTab.on-titlebar { background: var(--surface-tab-rest); color: var(--on-surface); }
+TyTab:hover { background: var(--surface-tab-hover); }
+TyTab:selected, TyTab.on-titlebar:selected { color: var(--on-surface); }
+TyTab:active, TyTab.on-titlebar:active { background: var(--surface); color: var(--accent); }
+TyTab:disabled, TyTab.on-titlebar:disabled { color: var(--muted); }
+```
+
+`--surface-tab-rest` 和 `--surface-tab-hover` 就是为此保留的,内置主题自己的规则不再引用它们。用 `classic`
+主题时再加一条 `TyTab { render-style: bevel3d; }`;`green` 只要第一行。
 
 ---
 
@@ -1805,7 +1856,7 @@ TyListItemOnSelection:disabled { background: #E5E7EB; color: #6B7280; }   /* 3.9
 | `TyPageControl` | 多页控件的页容器外框。没有可见的当前页签能显示焦点时,外框还带类 `.no-active-tab`(见下) | `TTyPageControl` | `:hover` `:focus` `:disabled` |
 | `TyTabSheet` | 页体:只有不透明表面填充,**无边框**,以免透出 OS 窗体背景 | `TTyTabSheet` | — |
 | `TyTabSet` | 只有页签条、**没有页体**的标签条 | `TTyTabSet` | `:hover` `:focus` `:disabled` |
-| `TyTab` | 单个页签头(`:active` 在此表示**选中**而非按下) | 页签条引擎(`TTyPageControl` / `TTyTabSet`);Ribbon 的页签头也解析它 | `:hover` `:active` `:focus`(只有页控件用:控件有键盘焦点时的当前页签,按 `[:active, :focus]` 解析) |
+| `TyTab` | 单个页签头(`:active` 在此表示**选中**而非按下) | 页签条引擎(`TTyPageControl` / `TTyTabSet`);Ribbon 的页签头也解析它 | `:hover` `:active` `:disabled` `:selected`(多选时当前页签以外被选中的页签,只取文字色) `:focus`(只有页控件用:控件有键盘焦点时的当前页签,按 `[:active, :focus]` 解析)。当前页签的线见 §3.19 |
 | `TyTabClose` | 关闭 × 悬停时的圆角底片(× 笔画本身用 `TyTab` 的 `color`,tier-b) | 页签条引擎 | 无状态 |
 
 > **页控件的焦点画在哪里。** `TTyPageControl` 把键盘焦点画在**当前页签**上(`TyTab:focus`);
@@ -1989,8 +2040,8 @@ TyListItemOnSelection:disabled { background: #E5E7EB; color: #6B7280; }   /* 3.9
   `.on-titlebar` 前面。没有背景的(`.ghost` 按钮)、背景只是一层淡淡罩色的(不透明度不到三分之一)、背景和标题栏
   几乎同色的(对比度不到 1.5:1)，都算;复选框和单选按钮的文字总是算，方框和圆圈另算。背景看的是最后的结果，
   `StyleOverride` 里写的也算。
-  内置主题给按钮族、`TyCheckBox` 和 `TyRadioButton` 写了
-  `TyButton.on-titlebar-bare { color: var(--on-titlebar); }`(classic 没有给后两个写):自己有底色的按钮用自己的
+  内置主题给按钮族、`TyCheckBox`、`TyRadioButton` 和页签(`TyTab`,§3.19)写了
+  `TyButton.on-titlebar-bare { color: var(--on-titlebar); }` 这样的规则(classic 没有给复选框和单选按钮写):自己有底色的按钮用自己的
   文字颜色，没有的用标题栏的。自己的主题里，按钮的文字颜色也写在这个变体上;写在 `TyButton.on-titlebar` 上的话，
   有底色的按钮也会用它。
   只给了背景、没给文字颜色时(比如 `StyleOverride` 里只写 `background`)，按上面选出来的颜色在这个背景上要是看不清

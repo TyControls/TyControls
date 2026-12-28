@@ -137,7 +137,7 @@ uses
   test.button.lowheight,
   test.button.paddingpx,
   test.groupbox,
-  test.tabstrip, test.tabstrip.axis, test.tabstrip.multiline, test.tabstrip.states, test.tabstrip.close, test.tabstrip.vcl, test.toolbar.display, test.css.overridewith,
+  test.tabstrip, test.tabstrip.axis, test.tabstrip.multiline, test.tabstrip.states, test.tabstrip.close, test.tabstrip.current, test.tabstrip.vcl, test.toolbar.display, test.css.overridewith,
   test.defaulttheme, test.spinedit, test.memo, test.memo.selection, test.memo.undo,
   test.floatspinedit, test.spinbuttons, test.freewhileownerlives, test.danglingrefs, test.combobox.editor, test.translatable, test.componentleaks, test.wheelevents, test.examplelfm,
   test.memo.props,

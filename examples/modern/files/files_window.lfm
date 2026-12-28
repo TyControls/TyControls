@@ -746,6 +746,7 @@ object FilesForm: TFilesForm
       '  --tab-padding: 13px;'#10 +
       '  --tab-min-width: 118px;'#10 +
       '  --tab-close-size: 14px;'#10 +
+      '  --tab-line-size: 0px;'#10 +
       '  --listview-text-margin: 10px;'#10 +
       '  --listview-icon-gap: 8px;'#10 +
       '  --listview-small-icon-size: 20px;'#10 +

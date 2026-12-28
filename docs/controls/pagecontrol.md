@@ -19,7 +19,7 @@
 | 页控件外框 | `TyPageControl` | `.tycss` 中控件本体的选择器前缀 |
 | 没有可见当前页签时的外框 | `TyPageControl.no-active-tab` | 控件自动给外框加上的类，只在没有可见的当前页签时存在（见下文「焦点画在哪里」） |
 | 页面板 | `TyTabSheet` | 每页背景 |
-| 页签头 | `TyTab` | 单个标签头（`:active` 为当前页，`:focus` 在控件获得焦点时标记当前页签） |
+| 页签头 | `TyTab` | 单个标签头（`:active` 为当前页，`:focus` 在控件获得焦点时标记当前页签）。当前页签外侧边缘的线用 `--tab-line-*` 令牌，见 [`tabset.md` §5「当前页签的线」](tabset.md#当前页签的线) |
 | 预览页签头 | `TyTab.preview` | 状态里 `Preview = True` 的页签头用这个变体；内置主题没有写这条规则，斜体来自令牌 `--tab-preview-font-style`（见 §6「逐页签状态」） |
 | 关闭 × 底片 | `TyTabClose` | `TabsClosable = True` 时悬停底片。按钮的其余样式用 `--tab-close-*` 令牌 |
 | 末端按钮 | `TyTabButton` | `ShowAddTabButton` / `ShowTabsMenuButton` 的两个按钮（`:hover`、`:active`）。见 [`tabset.md` §6「新建页签和全部页签按钮」](tabset.md) |

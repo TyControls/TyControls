@@ -188,7 +188,8 @@ begin
     ANames.AddStrings(['--tab-close-show', '--tab-close-size', '--tab-close-radius',
       '--tab-close-color', '--tab-close-background', '--tab-close-hover-color',
       '--tab-close-hover-background', '--glyph-tab-close', '--muted', '--tab-button-size',
-      '--tab-button-width', '--tab-max-width', '--tab-min-width', '--tab-modified-dot-size',
+      '--tab-button-width', '--tab-line-color', '--tab-line-edge', '--tab-line-size',
+      '--tab-max-width', '--tab-min-width', '--tab-modified-dot-size',
       '--tab-preview-font-style', '--tab-width']);
   if ATarget is TTyCustomListBox then
     ANames.Add('--surface');

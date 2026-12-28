@@ -11,7 +11,8 @@ Batch-C 的按钮家族([TTyGlyphButton](glyphbuttons.md)/[TTyGlyphContainerButt
 
 顶部停靠的命令带宿主,继承 `TTyCustomTabStrip`(复用其标签条引擎:布局/绘制/点击/悬停/键盘)。
 标签页是 `TTyRibbonPage` 子控件(窗体拥有、`GetChildren` 流式,与 `TTyPageControl` 同一模式)。
-标签复用 `TyTab` 主题,带面用新 typeKey `TyRibbon`。
+标签复用 `TyTab` 主题,带面用新 typeKey `TyRibbon`。当前标签的底色和上边缘的线也和 `TTyTabSet` 一样,
+`--tab-line-*` 令牌可以写在 Ribbon 的 `StyleOverride` 里(见 [tabset.md](tabset.md#当前页签的线))。
 
 禁用时(`Enabled = False`,或者某个父控件被禁用),标签条、边框和折叠箭头按主题里 `TyRibbon:disabled` 的 `opacity` 一起变淡,File 标签按禁用的按钮画。页面和分组的底色不变淡——它们是里面控件的底,控件各自按自己的 `:disabled` 变淡一次。自己写了 `TyRibbon` 规则的主题要一并写上 `TyRibbon:disabled`,内置的那条这时不再生效。后台视图([TTyRibbonBackstage](ribbonbackstage.md))被禁用时也按 `TyRibbonBackstage:disabled` 变淡,内容区的底色不变。
 
