@@ -26,6 +26,9 @@ type
     procedure TestPollMissingFileNoRaiseNoReload;
     procedure TestBrokenReloadKeepsPreviousTheme;
     procedure TestPollBeforeAnyThemeFileIsNoOp;
+    { #791 }
+    procedure TestReloadKeepsWhatIsOnTop;
+    procedure TestReloadWithAnOverrideThatDoesNotFit;
   end;
 
 implementation
@@ -195,6 +198,83 @@ begin
     c.HotReload := True;
     // No ThemeFile set yet -> nothing to watch; Poll is a no-op (returns False, no raise).
     AssertFalse('no ThemeFile -> Poll no-op', c.PollThemeFile);
+  finally
+    c.Free;
+  end;
+end;
+
+{ The density and the StyleOverride ride on top of the theme, however it is loaded, and the accent the
+  user picked stays. }
+procedure TControllerHotReloadTest.TestReloadKeepsWhatIsOnTop;
+const
+  cOverride = 'TyButton { border-width: 7px; }';
+  cThemes: array[0..1] of string = (cGreen, cBlue);
+var
+  c, fresh: TTyStyleController;
+  i: Integer;
+
+  function Look(AController: TTyStyleController): string;
+  var
+    s, e: TTyStyleSet;
+  begin
+    s := AController.Model.ResolveStyle('TyButton', '', []);
+    e := AController.Model.ResolveStyle('TyEdit', '', []);
+    Result := Format('color %x, border %d, padding %d, edit padding %d, accent %s', [s.TextColor,
+      s.BorderWidth, s.Padding.Top, e.Padding.Top, AController.AccentOverride]);
+  end;
+
+begin
+  WriteTheme(cRed);
+  c := TTyStyleController.Create(nil);
+  try
+    c.HotReload := True;
+    c.Density := tdModern;
+    c.StyleOverride := cOverride;
+    c.ThemeFile := FPath;
+    c.SetAccent('#123456');
+    for i := 0 to High(cThemes) do
+    begin
+      WriteTheme(cThemes[i]);
+      AssertTrue('reloaded', c.PollThemeFile);
+      fresh := TTyStyleController.Create(nil);
+      try
+        fresh.Density := tdModern;
+        fresh.StyleOverride := cOverride;
+        fresh.ThemeFile := FPath;
+        fresh.SetAccent('#123456');
+        AssertEquals('as one that loads it now', Look(fresh), Look(c));
+        fresh.Density := tdClassic;
+        AssertTrue('setup: the density shows', Look(fresh) <> Look(c));
+      finally
+        fresh.Free;
+      end;
+      AssertEquals('the override wins', 7, c.Model.ResolveStyle('TyButton', '', []).BorderWidth);
+    end;
+  finally
+    c.Free;
+  end;
+end;
+
+{ The theme that is being edited may lose a variable the override uses. The theme shows all the same,
+  and the override is back once the file has the variable again. }
+procedure TControllerHotReloadTest.TestReloadWithAnOverrideThatDoesNotFit;
+var
+  c: TTyStyleController;
+begin
+  WriteTheme(':root { --mine: 5px; } ' + cRed);
+  c := TTyStyleController.Create(nil);
+  try
+    c.HotReload := True;
+    c.ThemeFile := FPath;
+    c.StyleOverride := 'TyButton { border-width: var(--mine); }';
+    AssertEquals('setup', 5, c.Model.ResolveStyle('TyButton', '', []).BorderWidth);
+    WriteTheme(cGreen);
+    AssertTrue('reloaded', c.PollThemeFile);
+    AssertEquals('the new colour', Integer(TyRGB($00, $FF, $00)), Integer(ButtonColor(c)));
+    AssertEquals('and its border', 1, c.Model.ResolveStyle('TyButton', '', []).BorderWidth);
+    WriteTheme(':root { --mine: 6px; } ' + cBlue);
+    AssertTrue('reloaded again', c.PollThemeFile);
+    AssertEquals('the override is back', 6, c.Model.ResolveStyle('TyButton', '', []).BorderWidth);
   finally
     c.Free;
   end;
