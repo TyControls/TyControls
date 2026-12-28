@@ -397,6 +397,16 @@ undefined variable --surface-chrome
 undefined variable --border
 undefined variable --surface-chrome
 undefined variable --focus-ring
+undefined variable --font-size-base
+undefined variable --pad-breadcrumb-item
+undefined variable --on-surface
+undefined variable --input-border-width
+undefined variable --radius-round
+undefined variable --font-size-base
+undefined variable --on-accent
+undefined variable --accent-hover
+undefined variable --surface-track
+undefined variable --border
 undefined variable --disabled-opacity
 undefined variable --on-surface
 undefined variable --border
