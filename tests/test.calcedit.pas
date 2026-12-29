@@ -24,7 +24,7 @@ type
   end;
 
   {$IFDEF LCLWin32}
-  { #796: with real activation, which Windows gives the windows of a thread also where the
+  { #796, #797: with real activation, which Windows gives the windows of a thread also where the
     desktop has no foreground to give. Both edits. }
   TCalcEditFocusTest = class(TTestCase)
   private
@@ -32,7 +32,9 @@ type
     FEdit: TTyNumericEdit;
     FNext: TTyCalcEdit;
     FRaised: string;
+    FCancels: Integer;
     procedure NoteException(Sender: TObject; E: Exception);
+    procedure CountCancel(Sender: TObject);
     procedure ActivateTheOther(Sender: TObject);
     procedure HideItsForm(Sender: TObject);
     procedure Pump;
@@ -45,6 +47,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure TestEscClosesIt;
     procedure TestAResultGivesTheFocusBack;
     procedure TestTheDesktopsChoiceIsNotTheUsers;
     procedure TestTheUserStaysOnAnotherForm;
@@ -211,6 +214,7 @@ procedure TCalcEditFocusTest.SetUp;
 begin
   NeedWidgetSet;
   FRaised := '';
+  FCancels := 0;
   Forms.Application.OnException := @NoteException;
   FForm := TForm.CreateNew(nil);
   FForm.SetBounds(-4000, -4000, 300, 200);
@@ -231,6 +235,11 @@ end;
 procedure TCalcEditFocusTest.NoteException(Sender: TObject; E: Exception);
 begin
   FRaised := E.Message;
+end;
+
+procedure TCalcEditFocusTest.CountCancel(Sender: TObject);
+begin
+  Inc(FCancels);
 end;
 
 procedure TCalcEditFocusTest.Pump;
@@ -300,6 +309,33 @@ begin
   AssertNull(AMsg + ': the calculator is closed', CalcForm);
 end;
 
+{ Breaks when Esc clears the calculator, which the C key does, and leaves it up; when it does more
+  than that, with a Cancel button on the form; when the value is written back. }
+procedure TCalcEditFocusTest.TestEscClosesIt;
+var
+  cur: Boolean;
+  b: TTyButton;
+begin
+  b := TTyButton.Create(FForm);
+  b.Parent := FForm;
+  b.SetBounds(0, 100, 60, 26);
+  b.Cancel := True;
+  b.OnClick := @CountCancel;
+  for cur in Boolean do
+  begin
+    FEdit.Free;
+    FEdit := nil;
+    Open(cur);
+    TTyCalculator(CalcForm.Controls[0]).PressKey('+');
+    TTyCalculator(CalcForm.Controls[0]).PressKey('1');
+    Key(VK_ESCAPE);
+    Shut('Esc');
+    AssertEquals('the edit keeps its value', 42, FEdit.Value, 1e-9);
+    AssertTrue('and has the focus', FEdit.Focused);
+    AssertEquals('the form is not cancelled', 0, FCancels);
+  end;
+end;
+
 procedure TCalcEditFocusTest.TestAResultGivesTheFocusBack;
 begin
   Open(False);
@@ -326,7 +362,7 @@ end;
   the foreground, which a test need not have.) }
 procedure TCalcEditFocusTest.TestTheDesktopsChoiceIsNotTheUsers;
 const
-  cKey: array[0..0] of Word = (VK_RETURN);
+  cKey: array[0..1] of Word = (VK_ESCAPE, VK_RETURN);
 var
   k: Word;
 begin

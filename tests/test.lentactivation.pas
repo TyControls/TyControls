@@ -668,6 +668,14 @@ begin
     Windows.SendMessage(calc.Handle, WM_LBUTTONUP, 0, MakeLParam(p.x, p.y));
     Pump(60);
     AssertTrue(FWhat + ': setup, the calculator is up', TyHasOpened(FFly) and FlyUp);
+    Key(VK_ESCAPE);                     // #797
+    AssertFalse(FWhat + ': Escape closes the calculator', TyHasOpened(FFly));
+    AssertTrue(FWhat + ': and that only', FlyUp and calc.Focused);
+    Pump(220);                          // the button does not open it again at once
+    Windows.SendMessage(calc.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(p.x, p.y));
+    Windows.SendMessage(calc.Handle, WM_LBUTTONUP, 0, MakeLParam(p.x, p.y));
+    Pump(60);
+    AssertTrue(FWhat + ': setup, it is up again', TyHasOpened(FFly) and FlyUp);
     Windows.SetActiveWindow(FForm.Handle);
     Pump(60);
     AssertEquals(FWhat + ': nothing is raised', '', FRaised);
