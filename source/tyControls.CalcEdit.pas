@@ -18,7 +18,11 @@ type
     FEdit: TTyNumericEdit;
     FPopup: TTyDropdownPopup;
     FCalc: TTyCalculator;
+    FPutAway: Boolean;    // in PutAway
     procedure DoResult(Sender: TObject);   // '=' pressed: apply + close
+    { Closes it where the user is done with it: the focus is the edit's then, whatever form the
+      desktop makes active as the calculator goes. }
+    procedure PutAway;
     procedure DoClosed(Sender: TObject);    // any close: the focus goes back to the edit
   public
     constructor Create(AEdit: TTyNumericEdit); reintroduce;
@@ -103,7 +107,7 @@ var w, h: Integer;
 begin
   if IsOpen then
   begin
-    FPopup.Close;
+    PutAway;
     Exit;
   end;
   { Reopen-race guard: clicking the button to CLOSE first deactivates + closes the popup, so this
@@ -132,7 +136,17 @@ begin
   if (FCalc = nil) or FCalc.IsError then Exit;   // don't commit/close on an error result
   // '=' : apply -- unless the edit turned read-only while the calculator was up (#159)
   if not FEdit.ReadOnly then FEdit.Value := FCalc.Value;
-  if FPopup <> nil then FPopup.Close;
+  if FPopup <> nil then PutAway;
+end;
+
+procedure TTyCalcDropdown.PutAway;
+begin
+  FPutAway := True;
+  try
+    FPopup.Close;
+  finally
+    FPutAway := False;
+  end;
 end;
 
 function TTyCalcDropdown.CalculatorForTest: TTyCalculator;
@@ -141,13 +155,17 @@ begin
 end;
 
 procedure TTyCalcDropdown.DoClosed(Sender: TObject);
+var
+  went: TCustomForm;
 begin
   { #191: nothing is written here. A close that is not '=' -- Esc, a click elsewhere -- is the
-    user putting the calculator away, and Esc first clears it, so writing back set the field
-    to 0. DoResult writes the accepted value. }
-  { Return focus to the edit we were editing (not wherever it was before the button click). Not when
-    the fly-out it is in has gone first (#766): CanFocus does not ask the form. }
-  if FEdit.CanFocus and GetParentForm(FEdit).CanFocus then FEdit.SetFocus;
+    user putting the calculator away. DoResult writes the accepted value. }
+  { Return focus to the edit we were editing (not wherever it was before the button click). #796:
+    not from another form that the user has gone to, which closes the calculator as well. }
+  went := Screen.ActiveCustomForm;
+  if not FPutAway and (went <> nil) and (went <> FPopup.Form)
+     and (went <> GetParentForm(FEdit)) then Exit;
+  if FEdit.CanSetFocus then FEdit.SetFocus;   // CanFocus does not ask the form, which may be hidden
 end;
 
 { ---- TTyCalcEdit ---- }
