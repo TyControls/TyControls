@@ -21,6 +21,7 @@ type
     FPutAway: Boolean;    // in PutAway
     procedure DoResult(Sender: TObject);   // '=' pressed: apply + close
     procedure DoClosed(Sender: TObject);    // any close: the focus goes back to the edit
+    procedure PopupKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     { Closes it where the user is done with it: the focus is the edit's then, whatever form the
       desktop makes active as the calculator goes. }
     procedure PutAway;
@@ -196,6 +197,8 @@ begin
     FCalc := TTyCalculator.Create(nil);   // owned by this helper (freed in Destroy)
     FCalc.OnResult := @DoResult;
     FPopup.SetContent(FCalc);
+    FPopup.Form.KeyPreview := True;
+    FPopup.Form.OnKeyDown := @PopupKeyDown;
   end;
   FCalc.Controller := FEdit.Controller;   // theme with the edit's controller
   FCalc.Value := FEdit.Value;             // seed from the edit
@@ -211,6 +214,14 @@ begin
   // '=' : apply -- unless the edit turned read-only while the calculator was up (#159)
   if not FEdit.ReadOnly then FEdit.Value := FCalc.Value;
   if FPopup <> nil then PutAway;
+end;
+
+procedure TTyCalcDropdown.PopupKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  { #797: before the calculator, which clears itself with it and never closed. }
+  if Key <> VK_ESCAPE then Exit;
+  Key := 0;
+  PutAway;
 end;
 
 procedure TTyCalcDropdown.PutAway;
