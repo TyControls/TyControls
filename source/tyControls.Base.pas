@@ -1209,6 +1209,12 @@ procedure TyDrawGlyph(APainter: TTyPainter; AController: TTyCustomStyleControlle
 procedure TyDrawGlyph(APainter: TTyPainter; AController: TTyCustomStyleController;
   const ARect: TRect; AVectorKind: TTyGlyphKind; AColor: TTyColor; AThickness: Integer;
   APadLogical: Integer = 4); overload;
+{ #798. The tick of a check box, ABox being the box: for every box there is, so that they all look
+  like the one of TTyCheckBox. Around the tick is a quarter of the box, 4 logical px in the 16 px
+  box of TTyCheckBox and no more in a larger one. A small box, in a very low row, gets a thin line:
+  the thick one would leave no gap in it. The theme's --glyph-check replaces the tick (#799). }
+procedure TyDrawCheckMark(APainter: TTyPainter; AController: TTyCustomStyleController;
+  const ABox: TRect; AColor: TTyColor);
 { A part drawn inside a control -- a tab, a scroll or track thumb -- filled and framed the way a
   control's own frame is (DrawFrame): the render-style preset expanded, the fill, then a two-tone
   bevel or a plain border when the style resolves one. These parts used to take only the fill, so
@@ -3967,6 +3973,28 @@ procedure TyDrawGlyph(APainter: TTyPainter; AController: TTyCustomStyleControlle
 begin
   TyDrawGlyph(APainter, AController, ARect, TyGlyphKindToken(AVectorKind), AVectorKind, AColor,
     AThickness, APadLogical);
+end;
+
+procedure TyDrawCheckMark(APainter: TTyPainter; AController: TTyCustomStyleController;
+  const ABox: TRect; AColor: TTyColor);
+var
+  side, pad, line: Integer;
+begin
+  side := ABox.Right - ABox.Left;
+  if ABox.Bottom - ABox.Top < side then side := ABox.Bottom - ABox.Top;
+  side := APainter.Unscale(side);
+  if side < 10 then
+  begin
+    pad := 1;
+    line := 1;
+  end
+  else
+  begin
+    pad := side div 4;
+    if pad > 4 then pad := 4;
+    line := 2;
+  end;
+  TyDrawGlyph(APainter, AController, ABox, tgCheck, AColor, line, pad);
 end;
 
 { v3/D. Expand a render-style FAMILY preset into concrete border/radius defaults — only for

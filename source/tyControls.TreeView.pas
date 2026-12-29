@@ -8443,9 +8443,9 @@ begin
                   if node^.CheckState = csChecked then
                   begin
                     if tpTextColor in cbStyle.Present then
-                      P.DrawGlyph(cbBoxRect, tgCheck, cbStyle.TextColor, 2)
+                      TyDrawCheckMark(P, ActiveController, cbBoxRect, cbStyle.TextColor)
                     else
-                      P.DrawGlyph(cbBoxRect, tgCheck, ChromeStyle.TextColor, 2);
+                      TyDrawCheckMark(P, ActiveController, cbBoxRect, ChromeStyle.TextColor);
                   end
                   else if node^.CheckState = csMixed then
                   begin
@@ -8708,9 +8708,9 @@ begin
               if node^.CheckState = csChecked then
               begin
                 if tpTextColor in cbStyle.Present then
-                  P.DrawGlyph(cbBoxRect, tgCheck, cbStyle.TextColor, 2)
+                  TyDrawCheckMark(P, ActiveController, cbBoxRect, cbStyle.TextColor)
                 else
-                  P.DrawGlyph(cbBoxRect, tgCheck, ChromeStyle.TextColor, 2);
+                  TyDrawCheckMark(P, ActiveController, cbBoxRect, ChromeStyle.TextColor);
               end
               else if node^.CheckState = csMixed then
               begin

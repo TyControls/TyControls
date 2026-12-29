@@ -4436,9 +4436,9 @@ begin
   if lisChecked in st then
   begin
     if tpTextColor in cb.Present then
-      P.DrawGlyph(ABox, tgCheck, cb.TextColor, 2)
+      TyDrawCheckMark(P, ActiveController, ABox, cb.TextColor)
     else
-      P.DrawGlyph(ABox, tgCheck, S.TextColor, 2);
+      TyDrawCheckMark(P, ActiveController, ABox, S.TextColor);
   end;
 end;
 

@@ -377,7 +377,7 @@ begin
       P.StrokeBorder(ABox, cs.BorderRadius, cs.BorderWidth, cs.BorderColor);
     { Through TyDrawGlyph so a theme can substitute an icon-font codepoint, as TTyCheckBox does. }
     case AState of
-      cbChecked: TyDrawGlyph(P, AController, ABox, '--glyph-check', tgCheck, cs.TextColor, 2);
+      cbChecked: TyDrawCheckMark(P, AController, ABox, cs.TextColor);
       cbGrayed:  TyDrawGlyph(P, AController, ABox, '--glyph-check-indeterminate',
                    tgCheckIndeterminate, cs.TextColor, 2);
     end;
@@ -737,7 +737,7 @@ begin
       P.StrokeBorder(BoxRect, S.BorderRadius, S.BorderWidth, S.BorderColor);
       // v3/C5: the check/indeterminate glyph is theme-overridable with an icon-font codepoint.
       case FState of
-        cbChecked: TyDrawGlyph(P, ActiveController, BoxRect, '--glyph-check', tgCheck, S.TextColor, 2);
+        cbChecked: TyDrawCheckMark(P, ActiveController, BoxRect, S.TextColor);
         cbGrayed:  TyDrawGlyph(P, ActiveController, BoxRect, '--glyph-check-indeterminate', tgCheckIndeterminate, S.TextColor, 2);
       end;
       if FWordWrap then

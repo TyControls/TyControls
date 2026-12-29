@@ -16439,7 +16439,7 @@ begin
         if state = cbChecked then
         begin
           if tpTextColor in cb.Present then ink := cb.TextColor else ink := node.TextColor;
-          P.DrawGlyph(box, tgCheck, ink, 2);
+          TyDrawCheckMark(P, ActiveController, box, ink);
         end
         else if state = cbGrayed then
         begin
@@ -19839,8 +19839,7 @@ begin
         P.FillBackground(dash, TySolidFill(ink), 0);
     end
     else
-      { 槽位式调用传 pad=1:默认每边内缩 4 逻辑像素,14px 的槽会只剩个糊点。 }
-      TyDrawGlyph(P, ActiveController, box, tgCheck, ink, 1, 1);
+      TyDrawCheckMark(P, ActiveController, box, ink);
   end;
 end;
 

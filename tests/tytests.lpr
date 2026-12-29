@@ -91,7 +91,7 @@ uses
   test.coolbar.vcl,
   test.headercontrol, test.listgrouppanel, test.listgrouppanel.entries,
   test.listgrouppanel.editor, test.splitview, test.navigationview, test.structureeditors,
-  test.checkbox,
+  test.checkbox, test.checkmark,
   test.radiobutton, test.controls.panel, test.controls.combobox,
   test.controls.scrollbar,
   test.scrollbar.autohide,

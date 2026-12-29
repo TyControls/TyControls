@@ -2749,15 +2749,16 @@ begin
     lv.Checkboxes := True;
     lv.Items.Add.Caption := '';
     lv.ViewStyle := lvsList;
-    CheckDisabled('a list view', 'TyListViewCheckBox', lv, @PaintList, @SetList, 4, 13, 14);
+    { from the pixel beside the box: in the box, the other side of its edge was taken for the box }
+    CheckDisabled('a list view', 'TyListViewCheckBox', lv, @PaintList, @SetList, 2, 11, 14);
     lv.Enabled := True;
     CheckDisabled('an item of a list view', 'TyListViewCheckBox', lv, @PaintList,
-      @SetListItem, 4, 13, 14);
+      @SetListItem, 2, 11, 14);
     lv.Header.Columns.Add.Width := 100;        // a report draws its boxes elsewhere
     lv.ViewStyle := lvsReport;
     lv.ShowColumnHeaders := False;
     CheckDisabled('an item of a report', 'TyListViewCheckBox', lv, @PaintList,
-      @SetListItem, 2, 13, 14);
+      @SetListItem, 2, 11, 14);
   finally
     lv.Free;
   end;
