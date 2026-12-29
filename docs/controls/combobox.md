@@ -64,7 +64,7 @@
 核心选择方法。行为：
 
 - 若 `AIndex` 在 `[0, Items.Count-1]` 范围内，设置 `FItemIndex := AIndex`，`FText := Items[AIndex]`。
-- 若 `AIndex` 越界（包括负值），清空选中状态：`FItemIndex := -1`，`FText := ''`。
+- 若 `AIndex` 越界（包括负值），清空选中状态：`FItemIndex := -1`，`FText := ''`。原来就没有选中项时什么都不做，`Text` 里的文字保留，和 LCL 一样（#800）；要清掉它，写 `Text := ''`。带编辑框的样式里，`Items.Clear` 之类的改动会取消选中、但留下原来那一项的文字，这时再写 `ItemIndex := -1` 也不会清掉它。
 - 若新索引与新文本均与当前值相同，**不触发任何操作**（防止重复刷新）。
 - 有效变化时：带编辑框的样式（`csDropDown`、`csSimple`）把新文本写进编辑框（不当作键入，不弹出联想列表）；触发 `Invalidate`；若 `OnChange` 已赋值则调用之。
 
@@ -97,7 +97,7 @@ LCL 的组合框在**控件本身**上提供的一组列表方法，本控件从
 | 方法 | 说明 |
 |------|------|
 | `procedure Clear` | 清空 `Items`，**并且**把 `ItemIndex` 置 `-1`、`Text` 置 `''`（含内嵌编辑器）。手工调 `Items.Clear` 不等价：`ItemsChanged` → `ResyncIndexFromText` 只在 `csDropDownList` 下清空显示，`csDropDown` 下会**故意**保留字段里的自由文本，于是字段还显示着一个已经不在列表里的项。 |
-| `procedure ClearSelection` | 只丢选择、不动列表，等价于 `SelectItem(-1)`（LCL 的叫法；`ItemIndex := -1` 同义，但前提是你已经知道 `-1` 是哨兵值）。 |
+| `procedure ClearSelection` | 只丢选择、不动列表；没有选中项时什么都不做，`Text` 保留（#800）。等价于 `SelectItem(-1)`（LCL 的叫法；`ItemIndex := -1` 同义，但前提是你已经知道 `-1` 是哨兵值）。 |
 | `procedure AddItem(const AItem: string; AnObject: TObject)` | 追加一项及其关联对象，转发 `Items.AddObject`。**virtual + overload**：子类可以改道（`TTyComboBoxEx` 把对象放进它自己的行条目的 `Data`，因为那里的 `Objects[]` 归控件所有），也可以在旁边再加一个带图片 / 状态的重载而不遮蔽本方法。 |
 | `function Count: Integer` | 项数，转发 `Items.Count`。 |
 

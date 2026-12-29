@@ -193,6 +193,7 @@ type
     function RowSourceIndex(AList: TTyCustomListBox; ARow: Integer): Integer;
     procedure SetItems(const AValue: TStringList);
     procedure SetItemIndex(const AValue: Integer);
+    procedure ShowSelection(AIndex: Integer; const AText: string);
     procedure SetText(const AValue: TCaption);
     procedure SetDropDownCount(const AValue: Integer);
     procedure SetSorted(const AValue: Boolean);
@@ -325,6 +326,9 @@ type
       OnChange. Nest freely. }
     procedure BeginQuietChange;
     procedure EndQuietChange;
+    { Drops the selection and empties the field, whatever text is in it, with OnChange as for any
+      other selection from code. ItemIndex := -1 leaves a text where nothing is selected (#800). }
+    procedure EmptyField;
   protected
     { Guard: tick at last CloseUp. Click reopens only if > 200ms have passed.
       Mirrored from FPopup.CloseUpTick (via PopupClosed) so test subclasses can
@@ -1702,8 +1706,9 @@ end;
 
 procedure TTyCustomComboBox.ClearSelection;
 begin
-  { Drops the selection without touching the list. LCL spells it this way; ItemIndex := -1
-    is the same thing, but only if you already know that -1 is the sentinel. }
+  { Drops the selection without touching the list, and its text with it; a text that no
+    selection put there stays. LCL spells it this way; ItemIndex := -1 is the same thing, but
+    only if you already know that -1 is the sentinel. }
   SelectItem(-1);
 end;
 
@@ -2525,23 +2530,26 @@ begin
 end;
 
 procedure TTyCustomComboBox.SelectItem(AIndex: Integer);
-var
-  NewIndex: Integer;
-  NewText: string;
 begin
   if (AIndex >= 0) and (AIndex < FItems.Count) then
-  begin
-    NewIndex := AIndex;
-    NewText := ItemCaption(AIndex);
-  end
+    ShowSelection(AIndex, ItemCaption(AIndex))
   else
-  begin
-    NewIndex := -1;
-    NewText := '';
-  end;
-  if (NewIndex = FItemIndex) and (NewText = FText) then Exit;
-  FItemIndex := NewIndex;
-  FText := NewText;
+    { #800: nothing is selected, nothing is to be. The text there may be stays, as LCL's does:
+      one the program set or the user typed, or, in an editable field, the text of a row that
+      Items no longer has. }
+    if FItemIndex >= 0 then ShowSelection(-1, '');
+end;
+
+procedure TTyCustomComboBox.EmptyField;
+begin
+  if FItemIndex >= 0 then SelectItem(-1) else ShowSelection(-1, '');
+end;
+
+procedure TTyCustomComboBox.ShowSelection(AIndex: Integer; const AText: string);
+begin
+  if (AIndex = FItemIndex) and (AText = FText) then Exit;
+  FItemIndex := AIndex;
+  FText := AText;
   { Every style with an edit box shows the selection in its FIELD -- a real TTyEdit, seeded
     under the guard so EditorChange does not echo (or, in csDropDown, re-filter and pop the
     list open). csDropDown used to leave this to the popup's pick path, so ItemIndex := 0

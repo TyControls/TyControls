@@ -27,6 +27,9 @@ uses
 
 type
   TDBComboBoxTest = class(TDBControlTestBase)
+  private
+    FChanges: Integer;
+    procedure CountChange(Sender: TObject);
   protected
     function NewControl: TControl; override;
     function FieldName: string; override;
@@ -55,6 +58,7 @@ type
     procedure TestEscapeOnlyResetsWhenSomeoneElseStartedTheEdit;
     procedure TestChangeWhileTheControlIsReadIsNotAnEdit;
     procedure TestLeavingWritesThePick;
+    procedure TestEveryLoadedValueIsAChange;
   end;
 
   TDBListBoxTest = class(TDBControlTestBase)
@@ -109,6 +113,9 @@ type
   end;
 
   TDBLookupComboBoxTest = class(TDBLookupTestBase)
+  private
+    FChanges: Integer;
+    procedure CountChange(Sender: TObject);
   protected
     function NewLookupControl: TControl; override;
     function Shown: string; override;
@@ -122,6 +129,7 @@ type
   published
     procedure TestDefaultStyleIsDropDownList;
     procedure TestPickOfAnotherRowWithTheSameTextIsWritten;
+    procedure TestAKeyThatIsNotInTheListEmptiesTheField;
   end;
 
   TDBLookupListBoxTest = class(TDBLookupTestBase)
@@ -162,6 +170,23 @@ begin
   c.Items.Add('beta');
   c.Items.Add('gamma');
   Result := c;
+end;
+
+procedure TDBComboBoxTest.CountChange(Sender: TObject);
+begin
+  Inc(FChanges);
+end;
+
+{ #800. OnChange comes as the value of another record is loaded, whether the text that was there
+  is one of Items or not: ItemIndex := -1 does not say so of one that is not. }
+procedure TDBComboBoxTest.TestEveryLoadedValueIsAChange;
+begin
+  Bind('Name');
+  AssertEquals('setup: a text that is in no item', -1, Combo.ItemIndex);
+  Combo.OnChange := @CountChange;
+  GoRow(2);
+  AssertEquals('the next one', 1, FChanges);
+  AssertEquals('shown', CFixNames[2], Combo.Text);
 end;
 
 function TDBComboBoxTest.Combo: TTyDBComboBox;
@@ -544,6 +569,30 @@ begin
   AssertEquals('read back', 3, Integer(KeyValueOf));
   SetKeyValueOf(Null);
   AssertEquals('no key, no row', '', Shown);
+end;
+
+{ #800: ItemIndex := -1 leaves a text that names no row. A key is another matter: the field shows
+  the key's row, and none where there is none. }
+procedure TDBLookupComboBoxTest.TestAKeyThatIsNotInTheListEmptiesTheField;
+begin
+  Combo.Style := csDropDown;
+  Combo.OnChange := @CountChange;
+  Combo.Text := 'typed';
+  AssertEquals('setup: it names no row', -1, Combo.ItemIndex);
+  SetKeyValueOf(99);
+  AssertEquals('an unknown key', '', Combo.Text);
+  AssertEquals('is a change', 1, FChanges);
+  Combo.Text := 'typed';
+  SetKeyValueOf(Null);
+  AssertEquals('no key', '', Combo.Text);
+  AssertEquals('is one, too', 2, FChanges);
+  SetKeyValueOf(Null);
+  AssertEquals('nothing there, nothing changed', 2, FChanges);
+end;
+
+procedure TDBLookupComboBoxTest.CountChange(Sender: TObject);
+begin
+  Inc(FChanges);
 end;
 
 procedure TDBLookupTestBase.TestKeyValueOfTheBoundRow;

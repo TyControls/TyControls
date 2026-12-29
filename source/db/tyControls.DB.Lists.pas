@@ -1095,10 +1095,10 @@ begin
   try
     { Through Text first: a value that is not one of the Items still has to show in an
       editable field, and ItemIndex can only show the ones that are. }
-    ItemIndex := -1;
+    EmptyField;
     Text := AText;
     i := Items.IndexOf(AText);
-    if i >= 0 then ItemIndex := i;   // -1 would empty the text again
+    if i >= 0 then ItemIndex := i;   // -1 would drop a row that Text has selected
     FLoaded := TyDBLoadedText(Text);
   finally
     FLoading := was;
@@ -1580,11 +1580,13 @@ end;
 procedure TTyCustomDBLookupComboBox.SetKeyValue(const AValue: Variant);
 var
   was: Boolean;
+  i: Integer;
 begin
   was := FLoading;
   FLoading := True;   // a selection, not an edit of the field
   try
-    ItemIndex := FLookup.GetKeyIndex(AValue);
+    i := FLookup.GetKeyIndex(AValue);
+    if i < 0 then EmptyField else ItemIndex := i;
   finally
     FLoading := was;
   end;
@@ -1625,8 +1627,8 @@ begin
     i := FLookup.GetKeyIndex;
     { Through Text, as ShowText does, so an editable field shows the row too; then the row
       itself, by position -- two rows may show the same text. }
-    ItemIndex := -1;
-    if i >= 0 then Text := Items[i] else Text := '';
+    EmptyField;
+    if i >= 0 then Text := Items[i];
     ItemIndex := i;
     FLoaded := TyDBLoadedText(Text);
     FLoadedIndex := ItemIndex;
