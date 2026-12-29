@@ -308,7 +308,7 @@ begin
   // Through TyDrawGlyph so a theme can substitute an icon-font codepoint, exactly as
   // TTyCheckBox does (tyControls.CheckBox.pas:264-266).
   case st of
-    cbChecked: TyDrawGlyph(P, ActiveController, boxR, '--glyph-check', tgCheck, cs.TextColor, 2);
+    cbChecked: TyDrawCheckMark(P, ActiveController, boxR, cs.TextColor);
     cbGrayed:  TyDrawGlyph(P, ActiveController, boxR, '--glyph-check-indeterminate',
                            tgCheckIndeterminate, cs.TextColor, 2);
   end;

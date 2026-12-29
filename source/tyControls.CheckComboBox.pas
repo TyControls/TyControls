@@ -234,7 +234,7 @@ begin
     P.StrokeBorder(boxR, cs.BorderRadius, cs.BorderWidth, cs.BorderColor);
   { v3/C5 glyph override, same call shape TTyCheckBox uses for its own three states. }
   case st of
-    cbChecked: TyDrawGlyph(P, ActiveController, boxR, '--glyph-check', tgCheck, cs.TextColor, 2);
+    cbChecked: TyDrawCheckMark(P, ActiveController, boxR, cs.TextColor);
     cbGrayed:  TyDrawGlyph(P, ActiveController, boxR, '--glyph-check-indeterminate',
                  tgCheckIndeterminate, cs.TextColor, 2);
   end;

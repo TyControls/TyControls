@@ -2156,7 +2156,7 @@ begin
       P.FillBackground(L.CheckBox, CbS.Background, CbS.BorderRadius, True);
       P.StrokeBorder(L.CheckBox, CbS.BorderRadius, CbS.BorderWidth, CbS.BorderColor);
       if FChecked then
-        P.DrawGlyph(L.CheckBox, tgCheck, CbS.TextColor, 2);
+        TyDrawCheckMark(P, ActiveController, L.CheckBox, CbS.TextColor);
     end;
 
     { Determine text color: muted when inert (ShowCheckBox + not Checked) }

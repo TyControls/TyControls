@@ -394,7 +394,7 @@ begin
     P.StrokeBorder(BoxRect, S.BorderRadius, S.BorderWidth, S.BorderColor);
     // v3/C5: the check/indeterminate glyph is theme-overridable with an icon-font codepoint.
     case FState of
-      cbChecked: TyDrawGlyph(P, ActiveController, BoxRect, '--glyph-check', tgCheck, S.TextColor, 2);
+      cbChecked: TyDrawCheckMark(P, ActiveController, BoxRect, S.TextColor);
       cbGrayed:  TyDrawGlyph(P, ActiveController, BoxRect, '--glyph-check-indeterminate', tgCheckIndeterminate, S.TextColor, 2);
     end;
     // The caption takes the strip left over, hugging the indicator from whichever side it
