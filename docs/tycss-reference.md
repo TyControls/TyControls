@@ -550,6 +550,10 @@ typeKey 与文本类控件引用。它们都是普通 `--变量`,可被主题作
 --track-thumb-length: 6px; --track-thumb-radius: 2px;
 ```
 
+属性 `ThumbShape`(3.0.7 起,#801)不用令牌就能选圆形、矩形、三角形或握把。大小仍由前两个令牌决定;
+`--track-thumb-radius` 只对主题自己的形状和有圆角的形状(圆角矩形、握把)有效。没写 `--track-thumb-length`
+时,圆形长 16px,三角形和握把长 14px。
+
 滑块的颜色仍由 `TyTrackThumb` 规则的 `background` 决定。滑动条还认样式的 `padding`:滑轨、刻度和读数排在
 客户区减去焦点环(或边框)和 `padding` 之后的区域里,见 [controls/trackbar.md](controls/trackbar.md) 第 6 节。
 

@@ -28,7 +28,7 @@ uses
   test.listbox, test.listbox.scroll,
   test.progressbar,
   test.toggleswitch,
-  test.trackbar, test.trackbar.frame,
+  test.trackbar, test.trackbar.frame, test.trackbar.thumbshape,
   test.button.paddingpx,
   test.groupbox,
   test.tabstrip, test.tabstrip.axis, test.tabstrip.multiline, test.tabstrip.close, test.tabstrip.cost, test.toolbar.display,

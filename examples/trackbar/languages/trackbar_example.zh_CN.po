@@ -71,6 +71,10 @@ msgstr "PageUp/PageDown 按 PageSize 步进；Home/End 跳到 Min/Max。"
 msgid "The wheel steps by LineSize; a click jumps the thumb there."
 msgstr "滚轮按 LineSize 步进；点击轨道滑块直接跳过去。"
 
+#: tmainform.lblshapes.caption
+msgid "Shapes to choose from (ThumbShape):"
+msgstr "可以直接选的形状（ThumbShape）："
+
 #: tmainform.bar.caption
 msgid "TrackBar  · TyControls"
 msgstr "TrackBar  · TyControls"

@@ -8,6 +8,7 @@ unit umain;
   - ShowValue: the bar paints its own number (right end horizontal, under the track vertical)
   - LineSize: a bar whose arrow-key / wheel step is 5 instead of 1
   - AnimationsEnabled toggled from code (it is public, not published, so no .lfm can set it)
+  - ThumbShape: five bars, one for each shape there is to choose from
   The main form (a TTyForm + TTyTitleBar), every track bar and the live theme switcher are
   designed in umain.lfm; the code here is event handlers + theme setup only. }
 
@@ -45,6 +46,12 @@ type
     LblKeys1: TTyLabel;
     LblKeys2: TTyLabel;
     LblKeys3: TTyLabel;
+    LblShapes: TTyLabel;
+    ShapeCircle: TTyTrackBar;
+    ShapeRect: TTyTrackBar;
+    ShapeRound: TTyTrackBar;
+    ShapeTriangle: TTyTrackBar;
+    ShapeGrip: TTyTrackBar;
     procedure FormCreate(Sender: TObject);
     procedure ThemeComboChange(Sender: TObject);
     procedure DarkSwitchChange(Sender: TObject);

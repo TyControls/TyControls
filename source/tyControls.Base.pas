@@ -1058,6 +1058,10 @@ procedure TyDrawGlyph(APainter: TTyPainter; AController: TTyStyleController;
   the thick one would leave no gap in it. The theme's --glyph-check replaces the tick (#799). }
 procedure TyDrawCheckMark(APainter: TTyPainter; AController: TTyStyleController;
   const ABox: TRect; AColor: TTyColor);
+{ v3/D. Expand a render-style family preset (bevel3d / inset3d) into the border style, width
+  and colour and the square corners it stands for -- only what the theme did not set itself.
+  What DrawFrame draws from. }
+procedure TyApplyRenderStyle(var AStyle: TTyStyleSet; var ACorners: TTyCorners);
 { A part drawn inside a control -- a tab, a scroll or track thumb -- filled and framed the way a
   control's own frame is (DrawFrame): the render-style preset expanded, the fill, then a two-tone
   bevel or a plain border when the style resolves one. These parts used to take only the fill, so
@@ -2598,8 +2602,6 @@ begin
   AOffset := Point(co.X - fo.X, co.Y - fo.Y);
   Result := True;
 end;
-
-procedure TyApplyRenderStyle(var AStyle: TTyStyleSet; var ACorners: TTyCorners); forward;
 
 { #394. The graphic controls of a windowed control's parent -- a TImage, a TShape, a TTyGraphicControl
   -- are painted by the parent on its own surface, under every windowed child: the ones the parent

@@ -118,6 +118,7 @@ type
     procedure DrawGlyphBitmapAt(const ARect: TRect; ABmp: TBGRABitmap);
     procedure DrawTextAt(const ARect: TRect; const AText, AFontName: string; AFontSizeLogical, AWeight: Integer; AColor: TTyColor; AHAlign: TAlignment; AVAlign: TTextLayout; AEllipsis: Boolean; AMnemonicPos: Integer; ASmallCrisp: Boolean; AMultiLine: Boolean; ALineHeightLogical: Integer);
     procedure GradientEndpoints(const ARect: TRect; AAngleDeg: Single; out P1, P2: TPointF);
+    procedure TrianglePath(const A, B, C: TPointF);
     procedure BlitRegion(ASrc: TBGRABitmap; const ASrcR, ADstR: TRect; ATile: Boolean = False);
     {$IF defined(LINUX) or defined(DARWIN)}
     procedure DrawTextSupersampled(const ARect: TRect; const AText, AFontName: string;
@@ -383,6 +384,11 @@ type
     procedure StarPath(ACx, ACy, AOuter, AInner: Double);
     { 在 ARect 内画一颗星:AFilled 为真则实心填 AColor,否则只用 AColor 描边。 }
     procedure DrawStar(const ARect: TRect; AColor: TTyColor; AFilled: Boolean);
+    { #801. A triangle in layout pixels, as DrawStar, cut out of ABounds filled with AFill: a
+      gradient or a picture is the one FillBackground paints there. }
+    procedure FillTriangle(const A, B, C: TPointF; const AFill: TTyFill; const ABounds: TRect);
+    { Its outline, AWidth px wide, half of it on either side of the edge. }
+    procedure StrokeTriangle(const A, B, C: TPointF; AColor: TTyColor; AWidth: Single);
     { 本次绘制的 PPI。调用方要自己往别的位图上排文字时(网格的单元格文本缓存)
       必须用同一个 PPI 配字体,否则缓存出来的字号与直接画的不一致。 }
     property PPI: Integer read FLayoutPPI;
@@ -3573,6 +3579,77 @@ begin
     ctx.strokeStyle(TyColorToBGRA(AColor));
     ctx.stroke;
   end;
+end;
+
+procedure TTyPainter.TrianglePath(const A, B, C: TPointF);
+var
+  ctx: TBGRACanvas2D;
+begin
+  ctx := FBmp.Canvas2D;
+  ctx.beginPath;
+  ctx.moveTo(A.x, A.y);
+  ctx.lineTo(B.x, B.y);
+  ctx.lineTo(C.x, C.y);
+  ctx.closePath;
+end;
+
+procedure TTyPainter.FillTriangle(const A, B, C: TPointF; const AFill: TTyFill;
+  const ABounds: TRect);
+var
+  ctx: TBGRACanvas2D;
+  layer, whole: TBGRABitmap;
+  cut: IBGRACanvasTextureProvider2D;
+  w, h: Integer;
+begin
+  w := ABounds.Right - ABounds.Left;
+  h := ABounds.Bottom - ABounds.Top;
+  if (FBmp = nil) or (AFill.Kind = tfkNone) or (w <= 0) or (h <= 0) then Exit;
+  ctx := FBmp.Canvas2D;
+  whole := nil;
+  if AFill.Kind = tfkSolid then
+    ctx.fillStyle(TyColorToBGRA(AFill.Color))
+  else
+  begin
+    { What FillBackground makes of ABounds, on a layer of its own, and the triangle cut out of it. }
+    whole := TBGRABitmap.Create(w * FScale, h * FScale);
+    layer := FBmp;
+    FBmp := whole;
+    try
+      FillBackground(Rect(0, 0, w, h), AFill, 0);
+    finally
+      FBmp := layer;
+    end;
+    { The pattern starts where the canvas has its origin as it is made, and is in raster pixels. }
+    ctx.save;
+    try
+      ctx.translate(ABounds.Left, ABounds.Top);
+      if FScale > 1 then ctx.scale(1 / FScale, 1 / FScale);
+      cut := ctx.createPattern(IBGRAScanner(whole));   // as a picture it is stretched by a pixel
+    finally
+      ctx.restore;
+    end;
+    ctx.fillStyle(cut);
+  end;
+  try
+    TrianglePath(A, B, C);
+    ctx.fill;
+  finally
+    ctx.fillStyle(BGRABlack);     // lets go of the pattern, which does not own the bitmap
+    whole.Free;
+  end;
+end;
+
+procedure TTyPainter.StrokeTriangle(const A, B, C: TPointF; AColor: TTyColor; AWidth: Single);
+var
+  ctx: TBGRACanvas2D;
+begin
+  if (FBmp = nil) or (AWidth <= 0) then Exit;
+  ctx := FBmp.Canvas2D;
+  TrianglePath(A, B, C);
+  ctx.lineJoin := 'miter';
+  ctx.lineWidth := AWidth;
+  ctx.strokeStyle(TyColorToBGRA(AColor));
+  ctx.stroke;
 end;
 
 function TTyPainter.LineBoxHeight(ALineHeightLogical: Integer): Integer;

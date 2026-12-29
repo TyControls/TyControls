@@ -574,6 +574,11 @@ A square, and a narrow bar:
 --track-thumb-length: 6px; --track-thumb-radius: 2px;
 ```
 
+The property `ThumbShape` (from 3.0.7, #801) picks a circle, a rectangle, a triangle or a grip without
+tokens. The first two tokens go on setting the size; `--track-thumb-radius` counts for the theme's own
+shape and the ones with rounded corners (the rounded rectangle and the grip). Where no
+`--track-thumb-length` is set, a circle is 16px long, a triangle and a grip 14px.
+
 The colour of the thumb still comes from the `background` of the `TyTrackThumb` rule. A track bar also
 honours the style's `padding`: the track, the ticks and the value are laid out in the client rectangle
 less the focus ring (or the border) and the padding; see section 6 of
