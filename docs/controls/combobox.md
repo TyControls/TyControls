@@ -312,7 +312,7 @@ Combo.StyleClass := 'compact';
 1. **单击切换弹出层：** 单击控件会打开或关闭下拉列表，不再循环切换 `Items`。
 2. **三种形态：** 默认 `Style = csDropDownList` 为只读下拉，关闭态不接受任意文本输入；`Style = csDropDown` 显示内嵌编辑器，可直接键入（前缀自动补全），此时只有点击右侧箭头才展开完整列表；`Style = csSimple` 是编辑器 + 常驻停靠列表，无弹层无箭头（[§8.1.2](#812-cssimple字段下常驻列表)）。
 3. **Text 与 Items 独立：** 直接写 `Text` 属性不会修改 `ItemIndex`，也不触发 `OnChange`；应优先使用 `SelectItem` 或写 `ItemIndex`。
-4. **Items 赋值用 Assign：** 写入 `Items` 属性时内部调用 `FItems.Assign(AValue)`，原有内容被替换，`ItemIndex` 和 `Text` 不自动重置，需手动调用 `SelectItem(-1)`（或 `ClearSelection`）清空选中状态。要连列表一起清空并同步字段显示，用控件自己的 `Clear` 而非 `Items.Clear`（见第 4 节）。
+4. **Items 赋值用 Assign：** 写入 `Items` 属性时内部调用 `FItems.Assign(AValue)`，原有内容被替换，`ItemIndex` 和 `Text` 不自动重置，需手动调用 `SelectItem(-1)`（或 `ClearSelection`）清空选中状态；带编辑框的样式里，原来那一项的文字会留下，再写一句 `Text := ''` 清掉它（#800）。要连列表一起清空并同步字段显示，用控件自己的 `Clear` 而非 `Items.Clear`（见第 4 节）。
 5. **OnChange 防重入：** 若 `SelectItem` 被调用但新值与旧值完全相同，则不触发 `OnChange`，无需在回调中判断是否重复。
 6. **TabStop 默认 True：** 控件默认可获得键盘焦点，会渲染 `:focus` 状态样式。
 7. **弹出窗口生命周期：** `FPopup` 在首次 `DropDown` 时懒创建，在控件 `Destroy` 时释放。`FPopupList` 由 `FPopup` 拥有，随之释放。

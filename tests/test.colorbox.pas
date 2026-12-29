@@ -9,6 +9,7 @@ type
     procedure TestTColorConversion;
     procedure TestPaletteAndColorAt;
     procedure TestSelected;
+    procedure TestAColorThatIsNotThereShowsNothing;
     procedure TestAddAndClear;
     procedure TestSortedKeepsColors;
     procedure TestComboModeStaysLocked;
@@ -55,6 +56,25 @@ begin
     AssertEquals('palette untouched', 16, c.Items.Count);
     AssertEquals('nothing selected', -1, c.ItemIndex);
   finally c.Free; end;
+end;
+
+{ #800: a colour the palette does not have leaves no name in the field, whatever was in it. }
+procedure TColorBoxTest.TestAColorThatIsNotThereShowsNothing;
+var
+  c: TTyColorBox;
+begin
+  c := TTyColorBox.Create(nil);
+  try
+    c.Style := [cbStandardColors];
+    c.Selected := clRed;
+    AssertTrue('setup: a name shows', c.Text <> '');
+    c.Text := 'another';
+    c.Selected := TColor($123456);
+    AssertEquals('none of the rows', -1, c.ItemIndex);
+    AssertEquals('no name', '', c.Text);
+  finally
+    c.Free;
+  end;
 end;
 
 procedure TColorBoxTest.TestAddAndClear;

@@ -272,7 +272,7 @@ begin
     if Length(FSpecs) > 0 then
       SelectModel(FFilterIndex - 1)
     else
-      ItemIndex := -1;
+      EmptyField;
   finally
     EndQuietChange;
     FUpdating := False;
@@ -293,7 +293,7 @@ begin
       ItemIndex := k;
       Exit;
     end;
-  ItemIndex := -1;
+  EmptyField;
 end;
 
 procedure TTyCustomFilterComboBox.SetFilterIndex(AValue: Integer);

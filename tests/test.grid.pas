@@ -264,6 +264,7 @@ type
     procedure TestCheckBoxCellTogglesOnClickAndSpace;
     procedure TestCheckBoxReadsLooseTruthyValuesButWritesCanonical;
     procedure TestPickListEditorCommitsTheChosenItem;
+    procedure TestAnEditablePickListForgetsTheCellBefore;
     procedure TestAggregatesCountOnlyVisibleRows;
     procedure TestAggregatesSkipNonNumericCells;
     procedure TestMergedBaseCellSpansAndCoveredCellsHaveNoRect;
@@ -3475,6 +3476,31 @@ begin
   G.PickEditor.ItemIndex := 2;
   G.EndEdit(True);
   AssertEquals('提交选中项', '丙', G.Cells[0, 1]);
+end;
+
+{ #800. One editor serves every cell. Made editable by the host, it showed the text of the cell before
+  in one whose own value is not in the list. }
+procedure TTyStringGridTest.TestAnEditablePickListForgetsTheCellBefore;
+var
+  G: TStrGridAccess;
+begin
+  G := MakeStrGrid(FForm, FCtl);
+  G.RowCount := 3;
+  G.DefaultEditorKind := gekPickList;
+  G.OnGetPickList := @HandleGetPickList;
+  G.PickEditor.Style := tyControls.ComboBox.csDropDown;
+  G.Cells[0, 1] := '乙';
+  G.Cells[0, 2] := 'not in the list';
+  G.Col := 0;
+  G.Row := 1;
+  AssertTrue('setup: the first cell', G.BeginEdit);
+  AssertEquals('setup: shows its value', '乙', G.PickEditor.Text);
+  G.EndEdit(True);
+  G.Row := 2;
+  AssertTrue('the next one', G.BeginEdit);
+  AssertEquals('nothing of the cell before', '', G.PickEditor.Text);
+  G.EndEdit(True);
+  AssertEquals('and the cell keeps its value', 'not in the list', G.Cells[0, 2]);
 end;
 
 { 聚合只统计**通过过滤的行** —— 筛完总计必须跟着变,否则汇总带就是骗人的。 }

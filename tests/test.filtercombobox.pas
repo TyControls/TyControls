@@ -43,6 +43,7 @@ type
     procedure TestSetFilterDoesNotFireOnFilterChange;
     procedure TestEmptyAndMalformedFilterAreSafe;
     procedure TestMaskAlwaysEqualsFsFilterPatterns;
+    procedure TestAnEmptyFilterEmptiesTheField;
   end;
 
 implementation
@@ -70,6 +71,32 @@ function TFilterComboBoxTest.MakeTwo: TTyFilterComboBoxAccess;
 begin
   Result := TTyFilterComboBoxAccess.Create(nil);
   Result.Filter := FILTER_TWO;
+end;
+
+{ #800: ItemIndex := -1 leaves a text that is not a selected row's. A filter with nothing in it
+  shows nothing all the same. }
+procedure TFilterComboBoxTest.TestAnEmptyFilterEmptiesTheField;
+var
+  c: TTyFilterComboBoxAccess;
+  style: TTyComboBoxStyle;
+  typed: Boolean;
+  what: string;
+begin
+  for style in [csDropDownList, csDropDown, csSimple] do
+    for typed in Boolean do
+    begin
+      what := Format('style %d, typed %s', [Ord(style), BoolToStr(typed, True)]);
+      c := MakeTwo;
+      try
+        c.Style := style;
+        AssertEquals(what + ': setup', 'Text (*.txt)', c.Text);
+        if typed then c.Text := 'mine';
+        c.Filter := '';
+        AssertEquals(what, '', c.Text);
+      finally
+        c.Free;
+      end;
+    end;
 end;
 
 procedure TFilterComboBoxTest.TestFilterParsesTwoRowsDefaultIndexAndMask;

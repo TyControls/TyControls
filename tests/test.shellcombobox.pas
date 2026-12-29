@@ -48,6 +48,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure TestNoDirectoryEmptiesTheField;
     { TyLookInPlaces (pure) }
     procedure TestLookInPlacesUnixBreadcrumbDepths;
     procedure TestLookInPlacesWindowsBreadcrumbDepths;
@@ -74,6 +75,28 @@ begin
 end;
 
 { TShellComboBoxTest }
+
+{ #800: as the filter combo box, whatever text was in the field. }
+procedure TShellComboBoxTest.TestNoDirectoryEmptiesTheField;
+var
+  c: TTyShellComboBox;
+  typed: Boolean;
+begin
+  for typed in Boolean do
+  begin
+    c := TTyShellComboBox.Create(nil);
+    try
+      c.Directory := FChild;
+      AssertTrue('setup: a folder shows', c.Text <> '');
+      if typed then c.Text := 'mine';
+      c.Directory := '';
+      AssertEquals('setup: none of the rows', -1, c.ItemIndex);
+      AssertEquals(BoolToStr(typed, 'a text of its own', 'the folder'), '', c.Text);
+    finally
+      c.Free;
+    end;
+  end;
+end;
 
 procedure TShellComboBoxTest.OnSelectPathFired(Sender: TObject);
 begin

@@ -27212,6 +27212,7 @@ begin
   begin
     PickEditor.Controller := Self.Controller;
     FPickEditor.Items.Clear;
+    FPickEditor.Text := '';       // made editable by the host, it keeps the cell's before (#800)
     { 列级候选项打底,宿主事件可以再改 —— 不接事件也能在设计期把下拉配好。 }
     if GridColumn(FCol) <> nil then FPickEditor.Items.Assign(GridColumn(FCol).PickList);
     if Assigned(FOnGetPickList) then FOnGetPickList(Self, FCol, FRow, FPickEditor.Items);

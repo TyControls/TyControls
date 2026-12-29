@@ -129,6 +129,7 @@ type
     FOnGetColors:       TTyGetColorsEvent;
     function GetSelected: TColor;
     procedure SetSelected(const AValue: TColor);
+    procedure ShowRow(AIndex: Integer);   // -1: no row, and no name in the field
     function GetColors(AIndex: Integer): TColor;
     procedure SetColors(AIndex: Integer; const AValue: TColor);
     function GetColorName(AIndex: Integer): string;
@@ -634,7 +635,7 @@ begin
     TyBuildColorPalette(Items, FPaletteStyle);
     if cbCustomColors in FPaletteStyle then
       DoGetColors;
-    ItemIndex := TySelectColorIndexIn(Items, keep, FPaletteStyle);
+    ShowRow(TySelectColorIndexIn(Items, keep, FPaletteStyle));
   finally
     EndQuietChange;
   end;
@@ -752,7 +753,12 @@ begin
   end;
   // Matches, else the cbCustomColor slot, else -1. Never grows the palette: a picker that
   // added a row per write made `Selected := X` non-idempotent.
-  ItemIndex := TySelectColorIndexIn(Items, AValue, FPaletteStyle);
+  ShowRow(TySelectColorIndexIn(Items, AValue, FPaletteStyle));
+end;
+
+procedure TTyCustomColorBox.ShowRow(AIndex: Integer);
+begin
+  if AIndex < 0 then EmptyField else ItemIndex := AIndex;
 end;
 
 function TTyCustomColorBox.CreatePopupList: TTyCustomListBox;

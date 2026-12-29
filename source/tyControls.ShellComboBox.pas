@@ -765,7 +765,7 @@ begin
         sel := i;
         Break;
       end;
-    ItemIndex := sel;
+    if sel < 0 then EmptyField else ItemIndex := sel;
   finally
     EndQuietChange;
     FUpdating := False;
