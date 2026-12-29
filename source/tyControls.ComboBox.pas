@@ -1252,8 +1252,9 @@ end;
 
 procedure TTyComboBox.ClearSelection;
 begin
-  { Drops the selection without touching the list. LCL spells it this way; ItemIndex := -1
-    is the same thing, but only if you already know that -1 is the sentinel. }
+  { Drops the selection without touching the list, and its text with it; a text that no
+    selection put there stays. LCL spells it this way; ItemIndex := -1 is the same thing, but
+    only if you already know that -1 is the sentinel. }
   SelectItem(-1);
 end;
 
@@ -2015,6 +2016,10 @@ begin
   end
   else
   begin
+    { #800: nothing is selected, nothing is to be. The text there may be stays, as LCL's does:
+      one the program set or the user typed, or, in an editable field, the text of a row that
+      Items no longer has. }
+    if FItemIndex < 0 then Exit;
     NewIndex := -1;
     NewText := '';
   end;

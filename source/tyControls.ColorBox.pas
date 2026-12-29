@@ -129,6 +129,8 @@ type
     FOnGetColors:       TTyGetColorsEvent;
     function GetSelected: TColor;
     procedure SetSelected(const AValue: TColor);
+    { Selects the row of AColor. Where there is none, nothing: no row and no text. }
+    procedure SelectColor(AColor: TColor);
     function GetColors(AIndex: Integer): TColor;
     procedure SetColors(AIndex: Integer; const AValue: TColor);
     function GetColorName(AIndex: Integer): string;
@@ -553,7 +555,7 @@ begin
     TyBuildColorPalette(Items, FPaletteStyle);
     if cbCustomColors in FPaletteStyle then
       DoGetColors;
-    ItemIndex := TySelectColorIndexIn(Items, keep, FPaletteStyle);
+    SelectColor(keep);
   finally
     EndQuietChange;
   end;
@@ -654,6 +656,17 @@ begin
   Result := ColorAt(ItemIndex);
 end;
 
+procedure TTyColorBox.SelectColor(AColor: TColor);
+var
+  i: Integer;
+begin
+  i := TySelectColorIndexIn(Items, AColor, FPaletteStyle);
+  if (i < 0) and (ItemIndex < 0) then
+    Text := ''            // ItemIndex := -1 keeps a text where no row is selected (#800)
+  else
+    ItemIndex := i;
+end;
+
 procedure TTyColorBox.SetSelected(const AValue: TColor);
 begin
   { While a form file is read the palette is not final yet: Style only rebuilds it in Loaded,
@@ -670,7 +683,7 @@ begin
   end;
   // Matches, else the cbCustomColor slot, else -1. Never grows the palette: a picker that
   // added a row per write made `Selected := X` non-idempotent.
-  ItemIndex := TySelectColorIndexIn(Items, AValue, FPaletteStyle);
+  SelectColor(AValue);
 end;
 
 function TTyColorBox.CreatePopupList: TTyListBox;

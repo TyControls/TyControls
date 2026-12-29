@@ -58,6 +58,7 @@ type
     procedure TestUserPickAncestorFiresAndSelectsIt;
     procedure TestSameDirectoryEarlyExitsWithoutFiring;
     procedure TestEmptyDirectoryClearsSelection;
+    procedure TestEmptyDirectoryEmptiesTheText;
   end;
 
 implementation
@@ -239,6 +240,21 @@ begin
     c.Directory := FChild;                         { start from a real selection }
     c.Directory := '';
     AssertEquals('no selected row for an empty directory', -1, c.ItemIndex);
+  finally c.Free; end;
+end;
+
+{ #800: ItemIndex := -1 leaves a text where no row is selected. A directory that is in no row is
+  another matter: the box shows places, and there is none. }
+procedure TShellComboBoxTest.TestEmptyDirectoryEmptiesTheText;
+var c: TTyShellComboBoxAccess;
+begin
+  c := TTyShellComboBoxAccess.Create(nil);
+  try
+    c.Directory := FChild;
+    c.Text := 'none of the places';
+    AssertEquals('setup: it names no row', -1, c.ItemIndex);
+    c.Directory := '';
+    AssertEquals('', c.Text);
   finally c.Free; end;
 end;
 

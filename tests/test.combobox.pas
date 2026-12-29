@@ -1,7 +1,8 @@
 unit test.combobox;
 {$mode objfpc}{$H+}
 interface
-uses Classes, SysUtils, StdCtrls, fpcunit, testregistry, tyControls.ComboBox;
+uses Classes, SysUtils, StdCtrls, fpcunit, testregistry, tyControls.ComboBox,
+  tyControls.MRUComboBox;
 type
   TComboFilterTest = class(TTestCase)
   published
@@ -18,6 +19,13 @@ type
     procedure TestMaxLengthBeforeStyleSwitch;
     procedure TestCharCaseSyncsText;
     procedure TestASelectionFromCodeReachesTheField;
+    procedure TestTheTextStaysWhereNothingWasSelected;
+    procedure TestDroppingTheSelectionDropsItsText;
+  private
+    FChanges: Integer;
+    procedure CountChange(Sender: TObject);
+    { AWhich: pick-only, editable, simple, MRU }
+    function MakeCombo(AWhich: Integer): TTyComboBox;
   end;
 implementation
 
@@ -86,6 +94,92 @@ begin
     AssertEquals('no selection, empty field', '', c.EditorTextForTest);
     AssertEquals('Text agrees', '', c.Text);
   finally c.Free; end;
+end;
+
+procedure TComboEditableTest.CountChange(Sender: TObject);
+begin
+  Inc(FChanges);
+end;
+
+function TComboEditableTest.MakeCombo(AWhich: Integer): TTyComboBox;
+begin
+  if AWhich = 3 then
+    Result := TTyMRUComboBox.Create(nil)
+  else
+    Result := TTyComboBox.Create(nil);
+  case AWhich of
+    1: Result.Style := csDropDown;
+    2: Result.Style := csSimple;
+  end;
+  Result.OnChange := @CountChange;
+  FChanges := 0;
+end;
+
+{ #800. What a program does as it fills a list of recent files: the caption that stands in the
+  field until then went with it. LCL's combo box returns at once from each of these. }
+procedure TComboEditableTest.TestTheTextStaysWhereNothingWasSelected;
+const
+  cWays: array[0..4] of string = ('ItemIndex := -1', 'ItemIndex := 0, empty list',
+    'ClearSelection', 'ItemIndex := -1, list filled', 'ItemIndex past the list');
+var
+  c: TTyComboBox;
+  which, way: Integer;
+  what: string;
+begin
+  for which := 0 to 3 do
+    for way := 0 to High(cWays) do
+    begin
+      what := Format('combo box %d, %s', [which, cWays[way]]);
+      c := MakeCombo(which);
+      try
+        c.Text := 'Recent Projects';
+        if way >= 3 then c.Items.AddStrings(['one', 'two']);
+        case way of
+          0, 3: c.ItemIndex := -1;
+          1: c.ItemIndex := 0;
+          2: c.ClearSelection;
+          4: c.ItemIndex := 2;
+        end;
+        AssertEquals(what + ': Text', 'Recent Projects', c.Text);
+        if which > 0 then
+          AssertEquals(what + ': the field', 'Recent Projects', c.EditorTextForTest);
+        AssertEquals(what + ': ItemIndex', -1, c.ItemIndex);
+        AssertEquals(what + ': no OnChange', 0, FChanges);
+      finally
+        c.Free;
+      end;
+    end;
+end;
+
+{ The other half: a row's text goes with the row. }
+procedure TComboEditableTest.TestDroppingTheSelectionDropsItsText;
+var
+  c: TTyComboBox;
+  which, way: Integer;
+  what: string;
+begin
+  for which := 0 to 3 do
+    for way := 0 to 2 do
+    begin
+      what := Format('combo box %d, way %d', [which, way]);
+      c := MakeCombo(which);
+      try
+        c.Items.AddStrings(['one', 'two']);
+        c.ItemIndex := 1;
+        AssertEquals(what + ': setup', 'two', c.Text);
+        FChanges := 0;
+        case way of
+          0: c.ItemIndex := -1;
+          1: c.ClearSelection;
+          2: c.ItemIndex := 7;
+        end;
+        AssertEquals(what + ': Text', '', c.Text);
+        if which > 0 then AssertEquals(what + ': the field', '', c.EditorTextForTest);
+        AssertEquals(what + ': OnChange', 1, FChanges);
+      finally
+        c.Free;
+      end;
+    end;
 end;
 
 procedure TComboEditableTest.TestFreeTextSurvivesItemsChange;

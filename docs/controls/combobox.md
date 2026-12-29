@@ -58,7 +58,7 @@
 核心选择方法。行为：
 
 - 若 `AIndex` 在 `[0, Items.Count-1]` 范围内，设置 `FItemIndex := AIndex`，`FText := Items[AIndex]`。
-- 若 `AIndex` 越界（包括负值），清空选中状态：`FItemIndex := -1`，`FText := ''`。
+- 若 `AIndex` 越界（包括负值），清空选中状态：`FItemIndex := -1`，`FText := ''`。原来就没有选中项时什么都不做，`Text` 里的文字保留，和 LCL 一样（3.0.7 起，#800）；要清掉它，写 `Text := ''`。带编辑框的样式里，`Items.Clear` 之类的改动会取消选中、但留下原来那一项的文字，这时再写 `ItemIndex := -1` 也不会清掉它。
 - 若新索引与新文本均与当前值相同，**不触发任何操作**（防止重复刷新）。
 - 有效变化时：带编辑框的样式（`csDropDown`、`csSimple`）把新文本写进编辑框（不当作键入，不弹出联想列表）；触发 `Invalidate`；若 `OnChange` 已赋值则调用之。
 
@@ -91,7 +91,7 @@ LCL 的组合框在**控件本身**上提供的一组列表方法，本控件从
 | 方法 | 说明 |
 |------|------|
 | `procedure Clear` | 清空 `Items`，**并且**把 `ItemIndex` 置 `-1`、`Text` 置 `''`（含内嵌编辑器）。手工调 `Items.Clear` 不等价：`ItemsChanged` → `ResyncIndexFromText` 只在 `csDropDownList` 下清空显示，`csDropDown` 下会**故意**保留字段里的自由文本，于是字段还显示着一个已经不在列表里的项。 |
-| `procedure ClearSelection` | 只丢选择、不动列表，等价于 `SelectItem(-1)`（LCL 的叫法；`ItemIndex := -1` 同义，但前提是你已经知道 `-1` 是哨兵值）。 |
+| `procedure ClearSelection` | 只丢选择、不动列表；没有选中项时什么都不做，`Text` 保留（#800）。等价于 `SelectItem(-1)`（LCL 的叫法；`ItemIndex := -1` 同义，但前提是你已经知道 `-1` 是哨兵值）。 |
 | `procedure AddItem(const AItem: string; AnObject: TObject)` | 追加一项及其关联对象，转发 `Items.AddObject`。**virtual + overload**：子类可以改道（`TTyComboBoxEx` 把对象放进它自己的行条目的 `Data`，因为那里的 `Objects[]` 归控件所有），也可以在旁边再加一个带图片 / 状态的重载而不遮蔽本方法。 |
 | `function Count: Integer` | 项数，转发 `Items.Count`。 |
 
@@ -296,7 +296,7 @@ Combo.StyleClass := 'compact';
 1. **单击切换弹出层：** 单击控件会打开或关闭下拉列表，不再循环切换 `Items`。
 2. **三种形态：** 默认 `Style = csDropDownList` 为只读下拉，关闭态不接受任意文本输入；`Style = csDropDown` 显示内嵌编辑器，可直接键入（前缀自动补全），此时只有点击右侧箭头才展开完整列表；`Style = csSimple` 是编辑器 + 常驻停靠列表，无弹层无箭头（[§8.1.2](#812-cssimple字段下常驻列表)）。
 3. **Text 与 Items 独立：** 直接写 `Text` 属性不会修改 `ItemIndex`，也不触发 `OnChange`；应优先使用 `SelectItem` 或写 `ItemIndex`。
-4. **Items 赋值用 Assign：** 写入 `Items` 属性时内部调用 `FItems.Assign(AValue)`，原有内容被替换，`ItemIndex` 和 `Text` 不自动重置，需手动调用 `SelectItem(-1)`（或 `ClearSelection`）清空选中状态。要连列表一起清空并同步字段显示，用控件自己的 `Clear` 而非 `Items.Clear`（见第 4 节）。
+4. **Items 赋值用 Assign：** 写入 `Items` 属性时内部调用 `FItems.Assign(AValue)`，原有内容被替换，`ItemIndex` 和 `Text` 不自动重置，需手动调用 `SelectItem(-1)`（或 `ClearSelection`）清空选中状态；带编辑框的样式里字段还留着原来的文字，要再写 `Text := ''`（#800）。要连列表一起清空并同步字段显示，用控件自己的 `Clear` 而非 `Items.Clear`（见第 4 节）。
 5. **OnChange 防重入：** 若 `SelectItem` 被调用但新值与旧值完全相同，则不触发 `OnChange`，无需在回调中判断是否重复。
 6. **TabStop 默认 True：** 控件默认可获得键盘焦点，会渲染 `:focus` 状态样式。
 7. **弹出窗口生命周期：** `FPopup` 在首次 `DropDown` 时懒创建，在控件 `Destroy` 时释放。`FPopupList` 由 `FPopup` 拥有，随之释放。

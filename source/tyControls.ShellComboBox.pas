@@ -444,7 +444,8 @@ begin
         sel := i;
         Break;
       end;
-    ItemIndex := sel;
+    if sel >= 0 then ItemIndex := sel
+    else Text := '';   // ItemIndex := -1 keeps a text where no row is selected (#800)
   finally
     EndQuietChange;
     FUpdating := False;

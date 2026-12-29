@@ -9,6 +9,7 @@ type
     procedure TestTColorConversion;
     procedure TestPaletteAndColorAt;
     procedure TestSelected;
+    procedure TestAColorOfNoRowEmptiesTheText;
     procedure TestAddAndClear;
     procedure TestSortedKeepsColors;
     procedure TestComboModeStaysLocked;
@@ -38,6 +39,25 @@ begin
     AssertTrue('item 9 is red', c.ColorAt(9) = clRed);
     AssertTrue('out of range -> clNone', c.ColorAt(99) = clNone);
     AssertEquals('default selection', 0, c.ItemIndex);
+  finally c.Free; end;
+end;
+
+{ #800: ItemIndex := -1 leaves a text where no row is selected. A colour the palette does not hold
+  is another matter: the box shows the names of colours, and there is none. }
+procedure TColorBoxTest.TestAColorOfNoRowEmptiesTheText;
+var c: TTyColorBox;
+begin
+  c := TTyColorBox.Create(nil);
+  try
+    c.Text := 'not a colour';
+    AssertEquals('setup: it names no row', -1, c.ItemIndex);
+    c.Selected := TColor($123456);
+    AssertEquals('setup: nor does the colour', -1, c.ItemIndex);
+    AssertEquals('Selected', '', c.Text);
+    { the palette made again }
+    c.Text := 'not a colour';
+    c.Style := c.Style + [cbSystemColors];
+    AssertEquals('Style', '', c.Text);
   finally c.Free; end;
 end;
 

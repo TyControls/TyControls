@@ -195,7 +195,7 @@ begin
     if Length(FSpecs) > 0 then
       SelectModel(FFilterIndex - 1)
     else
-      ItemIndex := -1;
+      Text := '';   // not ItemIndex := -1: that keeps a text where no row is selected (#800)
   finally
     EndQuietChange;
     FUpdating := False;

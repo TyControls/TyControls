@@ -43,6 +43,7 @@ type
     procedure TestSetFilterDoesNotFireOnFilterChange;
     procedure TestEmptyAndMalformedFilterAreSafe;
     procedure TestMaskAlwaysEqualsFsFilterPatterns;
+    procedure TestAnEmptyFilterEmptiesTheField;
   end;
 
 implementation
@@ -158,6 +159,32 @@ begin
     AssertEquals('pipeless caption text', 'Caption with no pipe', c.Items[0]);
     AssertEquals('pipeless caption has empty mask', '', c.Mask);
   finally c.Free; end;
+end;
+
+{ #800: ItemIndex := -1 leaves a text where no row is selected, and in a style with an edit box
+  Items.Clear leaves the caption of the filter that was selected. }
+procedure TFilterComboBoxTest.TestAnEmptyFilterEmptiesTheField;
+var
+  c: TTyFilterComboBoxAccess;
+  st: TTyComboBoxStyle;
+begin
+  for st in [csDropDownList, csDropDown, csSimple] do
+  begin
+    c := MakeTwo;
+    try
+      c.Style := st;
+      AssertEquals('setup: the first filter shows', c.Items[0], c.Text);
+      c.Filter := '';
+      AssertEquals(Format('style %d: no filter, no caption', [Ord(st)]), '', c.Text);
+      if st <> csDropDownList then
+        AssertEquals(Format('style %d: nor in the field', [Ord(st)]), '', c.EditorTextForTest);
+      c.Text := 'typed';
+      c.Filter := '';
+      AssertEquals(Format('style %d: nor a text of the user''s', [Ord(st)]), '', c.Text);
+    finally
+      c.Free;
+    end;
+  end;
 end;
 
 procedure TFilterComboBoxTest.TestMaskAlwaysEqualsFsFilterPatterns;
