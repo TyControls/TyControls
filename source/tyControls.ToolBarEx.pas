@@ -90,6 +90,9 @@ function TyToolbarOverflowCount(const AButtonWidths: array of Integer;
 
 implementation
 
+uses
+  tyControls.Popup;        // TyHasOpened (#766)
+
 // ---------------------------------------------------------------------------
 // Pure fit decision
 // ---------------------------------------------------------------------------
@@ -166,6 +169,10 @@ begin
     for i := 0 to High(FPopupItems) do
       if FPopupItems[i].Control <> nil then
       begin
+        { #766: its own OnClick, not one that calls this bar. An item picked in the flyout may have
+          freed it. }
+        if FPopupItems[i].Control is TTyButton then
+          TTyButton(FPopupItems[i].Control).OnClick := FPopupItems[i].Click;
         FPopupItems[i].Control.Parent := Parent;
         FPopupItems[i].Control.Visible := False;   // they were hidden overflow — don't leave strays showing
       end;
@@ -582,7 +589,8 @@ end;
 
 procedure TTyToolBarEx.DeferredClosePopup(Data: PtrInt);
 begin
-  if (FPopup <> nil) and FPopup.Visible then FPopup.ClosePopup;
+  { #766: not under the menu that the click has opened. }
+  if (FPopup <> nil) and FPopup.Visible and not TyHasOpened(FPopup) then FPopup.ClosePopup;
 end;
 
 procedure TTyToolBarEx.PopupClosed(Sender: TObject);

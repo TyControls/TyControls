@@ -10,7 +10,8 @@ unit tyControls.PopupSurface;
   It can ADOPT an existing control (temporarily re-parent it into the popup so its live child
   controls keep working), and RELEASE it back to its original parent on close — the LCL-native
   way Office moves a group's content into a flyout. It closes on Escape or when it loses focus
-  (a click outside).
+  (a click outside). A list, a calendar or a menu that is opened from inside it takes the focus as
+  well, and belongs to it: it stays for that (#766), as TTyPopover does.
 
   What it borrows is laid out at the scale of the form it comes from. The window takes that scale
   over (TakeScaleOf), so a borrowed control looks as it does on its form, also where the form is
@@ -24,10 +25,11 @@ interface
 
 uses
   Classes, SysUtils, Types, Controls, Forms, Graphics, LCLType,
-  tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.PlatformWS;
+  tyControls.Types, tyControls.Painter, tyControls.Controller, tyControls.PlatformWS,
+  tyControls.Popup;        // what was opened from inside (#766)
 
 type
-  TTyPopupSurface = class(TForm)
+  TTyPopupSurface = class(TTyOpenedForm)
   private
     FContent: TControl;
     FOrigParent: TWinControl;
@@ -36,13 +38,20 @@ type
     FOrigVisible: Boolean;
     FStyleKey: string;
     FOnPopupClose: TNotifyEvent;
+    FLending: TTyLentActivation;   // #766: from the constructor to the destructor
     procedure DoDeactivate(Sender: TObject);
+    procedure WentElsewhere(Sender: TObject);
+    { #766. The form this window came from is hidden, by an item picked in it, say: it does not
+      stay behind on its own. }
+    procedure ScreenFormVisibleChanged(Sender: TObject; Form: TCustomForm);
   protected
+    procedure VisibleChanged; override;
     procedure Paint; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor CreateNew(AOwner: TComponent; Num: Integer = 0); reintroduce;
+    destructor Destroy; override;
     { This window at the scale of AControl's form from now on, in place of the scale of the
       monitor it comes up on. AdoptContent and ReleaseContent call it. For controls that are lent
       to it by setting their Parent it is called
@@ -101,6 +110,7 @@ end;
 constructor TTyPopupSurface.CreateNew(AOwner: TComponent; Num: Integer);
 begin
   inherited CreateNew(AOwner, Num);
+  FLending := TTyLentActivation.Create(Self, @WentElsewhere);
   BorderStyle := bsNone;
   TyPreparePopupWindow(Self);   // GTK3: opt into a native POPUP window (switch, default off)
   FormStyle := fsStayOnTop;
@@ -112,10 +122,40 @@ begin
   Visible := False;
 end;
 
+destructor TTyPopupSurface.Destroy;
+begin
+  inherited Destroy;     // its window goes in here, and may lose the activation: FLending after it
+  FreeAndNil(FLending);
+end;
+
 procedure TTyPopupSurface.DoDeactivate(Sender: TObject);
 begin
-  // Lost focus (a click outside) -> dismiss, like a menu/flyout.
+  // Lost focus (a click outside) -> dismiss, like a menu/flyout. Not to what was opened from
+  // inside: the user goes on in there.
+  if not (Visible and FLending.Lend) then ClosePopup;
+end;
+
+procedure TTyPopupSurface.WentElsewhere(Sender: TObject);
+begin
   ClosePopup;
+end;
+
+procedure TTyPopupSurface.VisibleChanged;
+begin
+  inherited VisibleChanged;
+  if Screen = nil then Exit;
+  if Visible then
+    Screen.AddHandlerFormVisibleChanged(@ScreenFormVisibleChanged)
+  else
+  begin
+    Screen.RemoveHandlerFormVisibleChanged(@ScreenFormVisibleChanged);
+    if FLending <> nil then FLending.Finish;   // whoever hid it, or freed it
+  end;
+end;
+
+procedure TTyPopupSurface.ScreenFormVisibleChanged(Sender: TObject; Form: TCustomForm);
+begin
+  if not Form.Visible and (Form = Opener) and not (csDestroying in ComponentState) then ClosePopup;
 end;
 
 { #380: hold a window's layout while a control comes or goes. Each step (parent, align,
@@ -254,6 +294,9 @@ begin
   // GTK3/Wayland: a top-level can't be placed by screen coords, so anchor the popup to the
   // control it drops from (no-op off GTK3, and off GTK3-Wayland; harmless when AAnchor is nil).
   TyAnchorPopupBelow(Self, AAnchor);
+  if AAnchor <> nil then Opener := GetParentForm(AAnchor)
+  else if Owner is TControl then Opener := GetParentForm(TControl(Owner))
+  else Opener := nil;
   TyRaisePopupWindow(Self);   // macOS: above a modal dialog it opens in (#104)
   Show;
   BringToFront;
@@ -261,6 +304,7 @@ end;
 
 procedure TTyPopupSurface.ClosePopup;
 begin
+  if Visible then FLending.Finish;   // #766: with what is open over it
   ReleaseContent;
   if Visible then Hide;
   if Assigned(FOnPopupClose) then FOnPopupClose(Self);
@@ -281,7 +325,8 @@ end;
 procedure TTyPopupSurface.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited KeyDown(Key, Shift);
-  if Key = VK_ESCAPE then
+  { #766: what is open over it goes first. A list that leaves the focus here gets the key next. }
+  if (Key = VK_ESCAPE) and not TyHasOpened(Self) then
   begin
     Key := 0;
     ClosePopup;

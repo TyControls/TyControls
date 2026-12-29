@@ -60,6 +60,63 @@ var
 // TTyDropdownPopup — borderless popup-window host.
 // ---------------------------------------------------------------------------
 type
+  { #745. A window of this library that is opened from another one and takes the activation: a
+    drop-down list, a calendar, a menu, an overflow window. It names the form it came from, so that
+    a popover or an overflow window can tell what belongs to it. }
+  TTyOpenedForm = class(TForm)
+  private
+    FOpener: TCustomForm;
+    function GetOpener: TCustomForm;
+  public
+    { nil when that form is gone, too. }
+    property Opener: TCustomForm read GetOpener write FOpener;
+  end;
+
+  { #745, #766. A fly-out closes when it loses the activation. The list of a combo box in it is a
+    window that takes the activation, so the fly-out went as the list opened, and the list was left
+    on the screen alone; a calendar and a menu did the same. What is opened from inside belongs to
+    the fly-out: it lends the activation and stays.
+
+    It is not told any more, then, that the user goes elsewhere. This watches for it: OnLeft comes
+    when another form becomes the active one, when the application loses the activation, and on a
+    press or a key in another form. When what was opened closes by itself the fly-out gets the
+    activation back; where the desktop does not give it the watching goes on. }
+  TTyLentActivation = class
+  private
+    FWindow: TCustomForm;
+    FLent: Boolean;
+    FLentTo: TCustomForm;     // the form that has it meanwhile; looked up before use, it may be gone
+    FModalLevel: Integer;     // the application's, as it was lent
+    FOnLeft: TNotifyEvent;
+    procedure SetLent(AValue: Boolean);
+    function OpenedIsActive: Boolean;
+    procedure Left;
+    procedure ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+    procedure FormVisibleChanged(Sender: TObject; Form: TCustomForm);
+    procedure AppDeactivated(Sender: TObject);
+    procedure CheckApplication(Data: PtrInt);
+    { LCL's type for this handler changed with Lazarus 5.0. }
+    {$IF LCL_FULLVERSION >= 4990000}
+    procedure AppUserInput(Sender: TObject; var Msg: TLMessage);
+    {$ELSE}
+    procedure AppUserInput(Sender: TObject; Msg: Cardinal);
+    {$ENDIF}
+    procedure InputSeen(ASender: TObject; AMsg: Cardinal);
+  protected
+    { Ask for the activation. Nothing says that the desktop gives it. }
+    procedure TakeActivation; virtual;
+  public
+    constructor Create(AWindow: TCustomForm; AOnLeft: TNotifyEvent);
+    destructor Destroy; override;
+    { The window has lost the activation. True: to something opened from inside it, and it is to
+      stay. False: the user went elsewhere. }
+    function Lend: Boolean;
+    { The window goes, whoever asked for it: what is still open over it goes along. Before it is
+      hidden. }
+    procedure Finish;
+    property Lent: Boolean read FLent;
+  end;
+
   TTyDropdownPopup = class
   private
     FForm        : TForm;
@@ -182,6 +239,12 @@ type
   popup form takes the anchor's form's font, the content the anchor's own. }
 procedure TyHandPopupFont(APopupForm: TCustomForm; AContent, AAnchor: TControl);
 
+{ #745. Whether AForm is AWindow, or was opened from inside it, in however many steps: a menu, and
+  its submenu. A popover or a dialog that is opened from inside is a window of its own. }
+function TyOpenedFrom(AForm, AWindow: TCustomForm): Boolean;
+{ Whether something that was opened from inside AWindow is up. }
+function TyHasOpened(AWindow: TCustomForm): Boolean;
+
 implementation
 
 const
@@ -189,6 +252,190 @@ const
     how many looks after it was put there it goes with an anchor that moves. }
   CWatchMs = 50;
   CSettleLooks = 4;
+
+{ ---- #745: what was opened from a fly-out ---- }
+
+function TTyOpenedForm.GetOpener: TCustomForm;
+begin
+  Result := FOpener;
+  if (Screen = nil) or (Screen.CustomFormIndex(Result) < 0) then Result := nil;
+end;
+
+function TyOpenedFrom(AForm, AWindow: TCustomForm): Boolean;
+var
+  i: Integer;
+begin
+  for i := 1 to 32 do   // bounded: nothing forbids two forms to name each other
+  begin
+    if (AForm = nil) or (AWindow = nil) then Exit(False);
+    if AForm = AWindow then Exit(True);
+    if not (AForm is TTyOpenedForm) then Exit(False);
+    AForm := TTyOpenedForm(AForm).Opener;
+  end;
+  Result := False;
+end;
+
+function TyHasOpened(AWindow: TCustomForm): Boolean;
+var
+  i: Integer;
+  f: TCustomForm;
+begin
+  for i := 0 to Screen.CustomFormCount - 1 do
+  begin
+    f := Screen.CustomForms[i];
+    if (f <> AWindow) and f.Visible and TyOpenedFrom(f, AWindow) then Exit(True);
+  end;
+  Result := False;
+end;
+
+{ Whether AForm, which may be gone, is there and visible. }
+function FormIsUp(AForm: TCustomForm): Boolean;
+begin
+  Result := (Screen.CustomFormIndex(AForm) >= 0) and AForm.Visible;
+end;
+
+constructor TTyLentActivation.Create(AWindow: TCustomForm; AOnLeft: TNotifyEvent);
+begin
+  inherited Create;
+  FWindow := AWindow;
+  FOnLeft := AOnLeft;
+end;
+
+destructor TTyLentActivation.Destroy;
+begin
+  SetLent(False);
+  inherited Destroy;
+end;
+
+{ The one place the handlers come and go. }
+procedure TTyLentActivation.SetLent(AValue: Boolean);
+begin
+  if FLent = AValue then Exit;
+  FLent := AValue;
+  // At the end of the program these are gone before the last forms.
+  if (Application = nil) or (Screen = nil) then Exit;
+  if AValue then
+  begin
+    FModalLevel := Application.ModalLevel;
+    Application.AddOnUserInputHandler(@AppUserInput);
+    Application.AddOnDeactivateHandler(@AppDeactivated);
+    Screen.AddHandlerActiveFormChanged(@ActiveFormChanged);
+    Screen.AddHandlerFormVisibleChanged(@FormVisibleChanged);
+  end
+  else
+  begin
+    Application.RemoveOnUserInputHandler(@AppUserInput);
+    Application.RemoveOnDeactivateHandler(@AppDeactivated);
+    Application.RemoveAsyncCalls(Self);
+    Screen.RemoveHandlerActiveFormChanged(@ActiveFormChanged);
+    Screen.RemoveHandlerFormVisibleChanged(@FormVisibleChanged);
+  end;
+end;
+
+function TTyLentActivation.OpenedIsActive: Boolean;
+var
+  f: TCustomForm;
+begin
+  f := Screen.ActiveCustomForm;
+  Result := (f <> FWindow) and FormIsUp(f) and TyOpenedFrom(f, FWindow);
+end;
+
+procedure TTyLentActivation.TakeActivation;
+begin
+  { Not BringToFront: that does nothing for a window over a modal dialog, and asks for more than
+    the activation. }
+  if FWindow.Visible and FWindow.HandleAllocated then SetActiveWindow(FWindow.Handle);
+end;
+
+function TTyLentActivation.Lend: Boolean;
+begin
+  Result := OpenedIsActive;
+  if Result then FLentTo := Screen.ActiveCustomForm;
+  SetLent(Result);
+end;
+
+procedure TTyLentActivation.Finish;
+var
+  along: Boolean;
+begin
+  if (Screen = nil) or (Application = nil) then Exit;
+  along := OpenedIsActive;
+  if along and Application.Active then TakeActivation;   // what loses it closes, as ever
+  SetLent(False);
+  { It did not lose it: the user is in another application, say. A list whose window goes with this
+    one would count as open for ever. }
+  if along and OpenedIsActive then Screen.ActiveCustomForm.Perform(CM_DEACTIVATE, 0, 0);
+end;
+
+procedure TTyLentActivation.Left;
+begin
+  if not FLent then Exit;
+  SetLent(False);   // the user went there: the activation is not to be taken back
+  if Assigned(FOnLeft) then FOnLeft(Self);
+end;
+
+procedure TTyLentActivation.ActiveFormChanged(Sender: TObject; Form: TCustomForm);
+var
+  old: TCustomForm;
+begin
+  if Form = nil then Exit;
+  old := FLentTo;
+  FLentTo := Form;
+  if Form = FWindow then
+    SetLent(False)   // what was opened has closed, or the user has come back from it
+  else if TyOpenedFrom(Form, FWindow) then
+    // it goes on in there
+  else if FormIsUp(old) then
+    Left;   // the user left what was opened
+  { Otherwise that closed first: where the activation went was the system's choice. }
+end;
+
+{ What had the activation closes: take it back. The system has passed it on already, and not always
+  here: on Windows it goes to the window's owner, which is the fly-out for a list but not for a menu.
+  Not where the user leaves: the active form is another one than the last that was heard of. }
+procedure TTyLentActivation.FormVisibleChanged(Sender: TObject; Form: TCustomForm);
+begin
+  if Form.Visible or not (Form is TTyOpenedForm) or (TTyOpenedForm(Form).Opener <> FWindow) then Exit;
+  if OpenedIsActive or not Application.Active or (Application.ModalLevel > FModalLevel) then Exit;
+  if (Screen.ActiveCustomForm = nil) or (Screen.ActiveCustomForm = FLentTo) then TakeActivation;
+end;
+
+{ Some widgetsets say so for a moment as one of the application's own windows comes up. }
+procedure TTyLentActivation.AppDeactivated(Sender: TObject);
+begin
+  Application.QueueAsyncCall(@CheckApplication, 0);
+end;
+
+procedure TTyLentActivation.CheckApplication(Data: PtrInt);
+begin
+  if not Application.Active then Left;
+end;
+
+{$IF LCL_FULLVERSION >= 4990000}
+procedure TTyLentActivation.AppUserInput(Sender: TObject; var Msg: TLMessage);
+begin
+  InputSeen(Sender, Msg.Msg);
+end;
+{$ELSE}
+procedure TTyLentActivation.AppUserInput(Sender: TObject; Msg: Cardinal);
+begin
+  InputSeen(Sender, Msg);
+end;
+{$ENDIF}
+
+{ A press on another form, or a key in it. For where the activation did not come back: that form may
+  have it already, and nothing else tells then that the user went there. }
+procedure TTyLentActivation.InputSeen(ASender: TObject; AMsg: Cardinal);
+begin
+  case AMsg of
+    LM_LBUTTONDOWN, LM_RBUTTONDOWN, LM_MBUTTONDOWN, LM_XBUTTONDOWN, LM_NCLBUTTONDOWN: ;
+    LM_KEYDOWN, LM_SYSKEYDOWN, CN_KEYDOWN, CN_SYSKEYDOWN:
+      if OpenedIsActive then Exit;   // for that one, by way of the form maybe
+  else
+    Exit;
+  end;
+  if (ASender is TControl) and not TyOpenedFrom(GetParentForm(TControl(ASender)), FWindow) then Left;
+end;
 
 procedure TyHandPopupFont(APopupForm: TCustomForm; AContent, AAnchor: TControl);
 var
@@ -289,7 +536,7 @@ begin
   FAnchor := nil;
   FRightToLeft := False;
 
-  FForm := TForm.CreateNew(nil);
+  FForm := TTyOpenedForm.CreateNew(nil);
   FForm.BorderStyle  := bsNone;
   FForm.ShowInTaskBar := stNever;
   FForm.FormStyle    := fsStayOnTop;
@@ -362,6 +609,7 @@ begin
     FForm.PopupParent := ParentForm;
     FForm.PopupMode   := pmExplicit;
   end;
+  TTyOpenedForm(FForm).Opener := ParentForm;   // #745
 
   // Qt: re-type as Qt::Popup BEFORE Show (app-positioned, no top-left flash,
   // correct grab behaviour).  No-op on Win32/GTK2/Cocoa.

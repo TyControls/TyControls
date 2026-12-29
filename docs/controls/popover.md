@@ -46,7 +46,7 @@ uses tyControls.Popover;
 | `Placement` | `TTyPopoverPlacement` | `ppBottom` | 弹窗**偏好**落在 `Target` 的哪一侧、以及沿该侧如何对齐。**只是偏好**:那一侧放不下就翻到对面(见 §5)。 |
 | `Title` | `string` | `''` | 内容上方可选的标题行,用解析后的 `TyPopoverTitle` 样式绘制。空 = 无标题,内容占满主体。**单行 + 省略号截断**;**不解析助记符**——标题不激活任何东西,`&` 就是字面字符。 |
 | `ShowArrow` | `Boolean` | `True` | 画出指向 `Target` 的箭头。关掉 = 一张普通浮动卡片,**照样**按同一套规则定位与翻转,只是没有箭头条(**也不占那条厚度**)。 |
-| `CloseOnClickOutside` | `Boolean` | `True` | 点击别处(即弹窗窗口失活)时关闭。默认开——flyout 本该如此。**关掉它**用于「内容必须被回答」的弹窗:此时它只能靠 `Hide` 或 Escape 消失。按在 `Target` 上不算点击别处,见 §9。 |
+| `CloseOnClickOutside` | `Boolean` | `True` | 点击别处(即弹窗窗口失活)时关闭。默认开——flyout 本该如此。**关掉它**用于「内容必须被回答」的弹窗:此时它只能靠 `Hide` 或 Escape 消失。按在 `Target` 上不算点击别处,见 §9。从弹窗里打开的下拉列表、日历和菜单也不算,见 §10。 |
 | `CloseOnEscape` | `Boolean` | `True` | 按 Escape 关闭。**刻意与 `CloseOnClickOutside` 分开**:这样「必须回答」的弹窗仍然保留每个用户都期待的键盘退路,而不会有误触退路。 |
 | `StyleClass` | `string` | `''` | 变体入口:主题里的 `TyPopover.danger` 规则。**两个 typeKey 都用它解析**,所以 `TyPopoverTitle.danger` 能单独给危险弹窗的标题上色。 |
 | `Controller` | `TTyStyleController` | `nil`(用全局 `TyDefaultController`) | 指定样式控制器。被销毁时置 `nil` 并**回落到全局默认**,而不是悬垂。 |
@@ -361,3 +361,18 @@ if Pop.Showing then Pop.Hide else Pop.Show;
 | `PointerPressedOn(AControl: TControl): Boolean` | 指针此刻是不是按在 `AControl` 上。弹窗窗口失活时拿 `Target` 来问。覆盖它,可以把更多地方算作「不是点击别处」(比如一组按钮),也可以收窄。 |
 | `PointerButtonHeld: Boolean` | 有没有鼠标键按着。只有兜底的计时器用。 |
 | `WindowActive: Boolean` | 弹窗窗口是不是当前有焦点的窗体(`Screen.FocusedForm`)。结算时用它判断弹窗之后还能不能被「点击别处」关掉。 |
+
+## 10. 从弹窗里打开的列表、日历和菜单
+
+内容里的组合框、日期框,还有从内容里弹出的 `TTyPopupMenu`,都是单独的窗口,一打开就拿走弹窗的焦点。3.0.6 及以前弹窗这时会收起,屏幕上只剩下那个列表。3.0.7 起它们算弹窗自己的东西(#745):
+
+| 用户做了什么 | 打开的列表、日历、菜单 | 弹窗 |
+|------|------|------|
+| 在里面挑选 | 照常 | 开着 |
+| 选好了,或者按 Escape | 关闭 | 开着,重新拿到焦点;再按一次 Escape 才轮到它 |
+| 点别处,别的窗体成了活动窗体,或者切到别的程序 | 关闭 | 收起,`HideReason = phrClickOutside` |
+
+- **只认控件库自己的下拉列表、日历、菜单,以及工具条和功能区的溢出浮层。** 从弹窗里打开对话框、别的窗体或者另一个 `TTyPopover`,弹窗照旧收起。
+- **`CloseOnClickOutside = False` 的弹窗**照旧不会因为点别处收起,Escape 同样先关里面那个。
+- **列表关掉之后,焦点不一定回到弹窗**:有的桌面会把它交给窗体。弹窗这时留着,接下来在窗体里点一下或者按一个键,它就收起。
+- 以上在 Windows 上用真窗口测过,别的平台还没有。

@@ -20,6 +20,8 @@ Batch-C 的按钮家族([TTyGlyphButton](glyphbuttons.md)/[TTyGlyphContainerButt
 | `RemovePage(index)` / `PageCount` / `Pages[i]` | 页管理。 |
 | `KeyTips` | 默认开。**单独点一下 Alt**（按下再松开，中间没按别的键）显示/收起各标签上的访问键徽标，与 Office 相同；按住 Alt 加别的键（助记符、`Alt+Tab`）不算，也不会触发徽标。徽标显示时直接按字母切到对应标签，`Esc` 收起；有 File 标签时它也有一个徽标（通常是 F），按下等同点 File。切走窗口时徽标收起。按键通过应用级的按键回调接收，**不改动窗体的 `KeyPreview` 和 `OnKeyDown`**。 |
 
+折叠(`Minimized`)时点标签弹出的页面,和分组放不下时点 `»` 弹出的窗口,在点别处或者按 Escape 时收起。从里面打开的下拉列表、日历和菜单算它们自己的东西(3.0.7 起,#766):选完之后窗口还开着,Escape 也先关里面那个。细节与工具条的溢出浮层相同,见 [toolbarex.md 第 8 节](toolbarex.md#8-注意事项)。
+
 > **右到左镜像:刻意不做。** 基类 `TTyCustomTabStrip` 的标签带已经支持 `BiDiMode := bdRightToLeft`
 > (`TTyPageControl` / `TTyTabSet` 都会镜像),但 Ribbon 自己的装饰件还没有:File 标签绘制并命中在
 > `x ∈ [0, FileTabWidthPx)`,折叠箭头在 `CollapseRectPx`,Alt KeyTip 徽标居中在标签矩形上,

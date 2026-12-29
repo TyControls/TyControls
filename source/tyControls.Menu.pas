@@ -1804,7 +1804,7 @@ end;
 procedure TTyMenuPopup.EnsureForm;
 begin
   if FForm <> nil then Exit;
-  FForm := TForm.CreateNew(nil);
+  FForm := TTyOpenedForm.CreateNew(nil);
   FForm.BorderStyle := bsNone;
   TyPreparePopupWindow(FForm);   // GTK3: opt into a native POPUP window (switch, default off)
   FForm.ShowInTaskBar := stNever;
@@ -1934,6 +1934,13 @@ begin
     ParentForm := GetParentForm(TControl(Owner));
   if ParentForm <> nil then
     FForm.PopupParent := ParentForm;
+  { #745: a submenu comes from the level above it, a context menu from the form the user is in. }
+  if ParentForm <> nil then
+    TTyOpenedForm(FForm).Opener := ParentForm
+  else if Owner is TTyMenuPopup then
+    TTyOpenedForm(FForm).Opener := TTyMenuPopup(Owner).FForm
+  else if Screen.ActiveCustomForm <> FForm then   // else it is up already
+    TTyOpenedForm(FForm).Opener := Screen.ActiveCustomForm;
 
   ppi := FView.Font.PixelsPerInch;
   if ppi <= 0 then ppi := 96;

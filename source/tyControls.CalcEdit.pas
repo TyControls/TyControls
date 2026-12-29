@@ -2,7 +2,7 @@ unit tyControls.CalcEdit;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Types, Controls, LCLType, LCLIntf, BGRACanvas2D,
+  Classes, SysUtils, Types, Controls, Forms, LCLType, LCLIntf, BGRACanvas2D,
   tyControls.Types, tyControls.Painter, tyControls.StyleModel,
   tyControls.NumericEdit, tyControls.Popup, tyControls.Calculator;
 
@@ -145,8 +145,9 @@ begin
   { #191: nothing is written here. A close that is not '=' -- Esc, a click elsewhere -- is the
     user putting the calculator away, and Esc first clears it, so writing back set the field
     to 0. DoResult writes the accepted value. }
-  { Return focus to the edit we were editing (not wherever it was before the button click). }
-  if FEdit.CanFocus then FEdit.SetFocus;
+  { Return focus to the edit we were editing (not wherever it was before the button click). Not when
+    the fly-out it is in has gone first (#766): CanFocus does not ask the form. }
+  if FEdit.CanFocus and GetParentForm(FEdit).CanFocus then FEdit.SetFocus;
 end;
 
 { ---- TTyCalcEdit ---- }

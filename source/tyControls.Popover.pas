@@ -36,7 +36,8 @@ uses
   Classes, SysUtils, Types, Controls, Forms, Graphics, ExtCtrls, LCLType, LCLIntf,
   LCLVersion, LMessages,   // the user-input handler's signature differs by LCL version
   tyControls.Types, tyControls.Component, tyControls.Painter, tyControls.Base,
-  tyControls.Controller, tyControls.StyleModel;
+  tyControls.Controller, tyControls.StyleModel,
+  tyControls.Popup;        // TyPopupWorkArea (#148), TTyLentActivation (#745)
 
 const
   { Built-in logical-px defaults (96-PPI baseline) for the popover's own metrics. A skin
@@ -258,6 +259,7 @@ type
     FOnShow: TNotifyEvent;
     FOnHide: TNotifyEvent;
     FWin: TTyPopoverWindow;
+    FLending: TTyLentActivation;   // #745: made with FWin
     FShowing: Boolean;
     { The content's own life before we borrowed it, restored verbatim on Hide. FAdopted is
       the guard rather than "FContent <> nil": Content is a published property that outlives
@@ -286,6 +288,8 @@ type
     procedure Dismiss(AReason: TTyPopoverHideReason);
     { The popup window lost the activation (its OnDeactivate). }
     procedure WindowDeactivated;
+    { #745. The user has left the popover: at once, or from something opened from inside it. }
+    procedure WentElsewhere(Sender: TObject);
     { Start / stop waiting for the press on Target to be over. Dropping it settles nothing. }
     procedure HoldForTargetPress;
     procedure DropTargetPress;
@@ -486,8 +490,7 @@ implementation
 
 uses
   BGRABitmapTypes, BGRACanvas2D,
-  tyControls.PlatformWS,
-  tyControls.Popup;        // TyPopupWorkArea (#148)
+  tyControls.PlatformWS;
 
 const
   { How often a press on Target that was let through polls the mouse buttons, in ms. Only
@@ -896,7 +899,9 @@ end;
 procedure TTyPopoverWindow.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   inherited KeyDown(Key, Shift);
-  if (Key = VK_ESCAPE) and (FOwnerPop <> nil) and FOwnerPop.CloseOnEscape then
+  { #745: what is open over it goes first. A list that leaves the focus here gets the key next. }
+  if (Key = VK_ESCAPE) and (FOwnerPop <> nil) and FOwnerPop.CloseOnEscape
+     and not TyHasOpened(Self) then
   begin
     Key := 0;
     FOwnerPop.Dismiss(phrEscape);
@@ -976,6 +981,7 @@ begin
   FOnHide := nil;
   Hide;   // drops a press that was waiting too: its input handler and its queued settle
   FreeAndNil(FPressTimer);
+  FreeAndNil(FLending);
   FreeAndNil(FWin);   // CreateNew(nil): owned by us, not by a form
   inherited Destroy;
 end;
@@ -1313,6 +1319,7 @@ begin
   begin
     FWin := TTyPopoverWindow.CreateNew(nil);
     FWin.FOwnerPop := Self;
+    FLending := TTyLentActivation.Create(FWin, @WentElsewhere);
   end;
   { Use the body's surface colour for the fallback window background and for transparent or
     ghost children that resolve their parent background through the form's Color. }
@@ -1425,6 +1432,7 @@ begin
   end;
   FShowing := False;   // set FIRST: hiding the window can fire OnDeactivate straight back here
   FHideReason := AReason;
+  if FLending <> nil then FLending.Finish;   // #745: with what is open over it
   DropTargetPress;     // whatever hid it has answered a press on Target that was waiting
   ReleaseContent;
   if (FWin <> nil) and FWin.Visible then FWin.Hide;
@@ -1437,6 +1445,14 @@ end;
 procedure TTyPopover.WindowDeactivated;
 begin
   if not FCloseOnClickOutside then Exit;
+  { #745. To a list, a calendar or a menu that was opened from inside: that belongs to it. Another
+    popover or a dialog closes it, as before. }
+  if FShowing and FLending.Lend then Exit;
+  WentElsewhere(nil);
+end;
+
+procedure TTyPopover.WentElsewhere(Sender: TObject);
+begin
   { A press on Target is the Target's to answer -- its handler may be this popover's toggle,
     and must find it still showing. Hold the dismissal until that click is over. }
   if FShowing and (FTarget <> nil) and PointerPressedOn(FTarget) then

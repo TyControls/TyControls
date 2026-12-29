@@ -426,8 +426,16 @@ begin
 end;
 
 destructor TTyRibbon.Destroy;
+var
+  i: Integer;
 begin
   FDestroying := True;
+  { #766: by what was picked in the window for the groups that do not fit, say. That window is the
+    page's, and the page is not freed with the ribbon. }
+  for i := 0 to High(FPages) do
+    if (FPages[i].FPopup <> nil) and FPages[i].FPopup.Visible
+       and not (csDestroying in FPages[i].ComponentState) then
+      FPages[i].FPopup.ClosePopup;
   if Assigned(Application) then Application.RemoveAllHandlersOfObject(Self);
   FreeAndNil(FAltTimer);
   FActiveContexts.Free;
