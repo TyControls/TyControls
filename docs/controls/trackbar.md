@@ -36,6 +36,7 @@ uses tyControls.TrackBar;
 | `Frequency` | `Integer` | `1` | 刻度线（tick marks）间隔，单位为值（value-units）。默认 `1` = 每个值单位一条刻度（与原生 `TTrackBar` 一致，开箱即可见刻度）；`0` = **不绘制刻度**。负值被夹为 0。 |
 | `Reversed` | `Boolean` | `False` | **（API parity 新增）** 在**不改方向**的前提下翻转值轴：水平条从左到右递**减**，或垂直条把 `Min` 放到顶部。早前方向是写死在 `Orientation` 上的（垂直=反向、水平=正向），四种配置里有两种根本取不到。**垂直轴上与 LCL 有意不同**，见第 8 节第 12 条。按键和滚轮跟着屏幕走，翻转后改变 `Position` 的方向相反，见第 5 节。 |
 | `TickMarks` | `TTyTrackTickMark` | `ttmBottomRight` | **（API parity 新增）** 刻度画在轨道哪一侧：`ttmBottomRight`（水平在下 / 垂直在右，默认）/ `ttmTopLeft` / `ttmBoth`。与 LCL `TTickMark` 同义同默认（`comctrls.pp:2795`）。 |
+| `ThumbShape` | `TTyTrackThumbShape` | `tshTheme` | **4.0（#801）** 滑块的形状：`tshTheme`（由主题和令牌决定）/ `tshCircle` / `tshRect` / `tshRoundRect` / `tshTriangle` / `tshGrip`。见 [选滑块的形状](#选滑块的形状thumbshape)。 |
 | `TickStyle` | `TTyTrackTickStyle` | `ttsAuto` | **（API parity 新增）** 刻度怎么生成：`ttsAuto`（每 `Frequency` 个值单位一条，默认）/ `ttsNone`（不画）/ `ttsManual`（**只**画 `SetTick` 手工放的那几条）。与 LCL `TTickStyle` 同义同默认（`comctrls.pp:2796`）。`Frequency = 0` 仍然能关掉自动刻度，旧写法不变。 |
 | `LineSize` | `Integer` | `1` | 方向键单步步进量（每次 ±`LineSize`）。最小为 1（赋值 <1 被夹为 1）。 |
 | `PageSize` | `Integer` | `10` | `PageUp`/`PageDown` 翻页步进量（每次 ±`PageSize`）。最小为 1（赋值 <1 被夹为 1）。 |
@@ -71,7 +72,7 @@ TTyTrackBar 继承自 `TTyCustomControl`（`tyControls.Base`）的通用状态�
 
 返回滑块在控件客户区坐标系中的当前像素矩形（以 `Font.PixelsPerInch` 为 DPI 基准），**随 `Orientation` 切换主轴**。这是**命中**矩形：沿主轴和画出来的滑块一样长，垂直于主轴占满整个控件（比画出来的滑块宽容，指针在滑块那一列的任何位置都能抓住它）。
 
-滑轨排在**内容区**里：客户区减去焦点环（或边框）和样式的 `padding`，见 [第 6 节](#内容区焦点环和-padding)。滑块沿主轴的长度默认 12 逻辑像素，可用令牌 `--track-thumb-length` 改。
+滑轨排在**内容区**里：客户区减去焦点环（或边框）和样式的 `padding`，见 [第 6 节](#内容区焦点环和-padding)。滑块沿主轴的长度默认 12 逻辑像素（圆形 16，三角形和握把 14），可用令牌 `--track-thumb-length` 改。
 
 - **水平：** 主轴为宽度（`MainLen` = 内容区宽度，开了 `ShowValue` 再减去读数那一条），滑块沿左右移动（左=Min、右=Max）。
 - **垂直：** 主轴为高度（`MainLen` = 内容区高度，同样减去读数），滑块沿上下移动；坐标系**反转**（`Inverted = True`），使顶部对应 `Max`、底部对应 `Min`。
@@ -147,7 +148,7 @@ TTyTrackBar 继承自 `TTyCustomControl`（`tyControls.Base`）的通用状态�
 
 | 令牌 | 默认 | 含义 |
 |---|---|---|
-| `--track-thumb-length` | `12px` | 滑块沿滑轨方向的大小。 |
+| `--track-thumb-length` | `12px` | 滑块沿滑轨方向的大小。`ThumbShape` 是圆形时默认 `16px`，三角形和握把 `14px`。 |
 | `--track-thumb-thickness` | 占满滑轨所在的带 | 滑块垂直于滑轨方向的大小；超过那条带就按带算。 |
 | `--track-thumb-radius` | `TyTrackThumb` 规则的 `border-radius` | 滑块的圆角。 |
 
@@ -164,11 +165,31 @@ TyDefaultController.StyleOverride := ':root { --track-thumb-length: 16px; --trac
 
 凹槽的粗细是 `--track-thickness`（默认 `4px`），同样先读控件自己的 `StyleOverride`，再读主题：`Bar.StyleOverride := '--track-thickness: 8px;';`。
 
-方向换成垂直时，“长”仍然沿着滑轨、“厚”仍然垂直于滑轨。滑块的颜色仍由主题的 `TyTrackThumb` 规则决定。三角形和自绘滑块 3.0 没有。
+方向换成垂直时，“长”仍然沿着滑轨、“厚”仍然垂直于滑轨。滑块的颜色仍由主题的 `TyTrackThumb` 规则决定。
+
+### 选滑块的形状：`ThumbShape`
+
+4.0 起（#801），在对象检查器里直接选：
+
+| 值 | 滑块 | 默认长度 |
+|---|---|---|
+| `tshTheme`（默认） | 由主题的 `TyTrackThumb` 规则和上面三个令牌决定 | 12 |
+| `tshCircle` | 圆形，直径取长和厚里小的那个 | 16 |
+| `tshRect` | 矩形，没有圆角 | 12 |
+| `tshRoundRect` | 圆角矩形，圆角 4，或 `--track-thumb-radius` 的值 | 12 |
+| `tshTriangle` | 三角形，尖端落在滑轨上，朝 `TickMarks` 说的那一侧；`ttmBoth` 时和 `ttmBottomRight` 一样 | 14 |
+| `tshGrip` | 圆角矩形，加三条握把线，方向和拖动方向垂直；放不下三条时（比如里面有焦点环）画一条 | 14 |
+
+- 大小仍然听 `--track-thumb-length` 和 `--track-thumb-thickness` 的，没写时用表里的默认长度。
+- 颜色、悬停和按下的样子、边框、焦点环仍由主题决定。握把线用能在滑块颜色上看清的黑色或白色。
+- 主题把滑块画成立体方块（`render-style: bevel3d`，比如 `classic`）时，圆形、圆角矩形和三角形改用一圈细边，因为立体边框只有直角。
+- 想让三角形朝另一边又不要刻度：`TickStyle := ttsNone; TickMarks := ttmTopLeft;`。
+- 能抓住滑块的范围仍然是 `ThumbRect` 那个矩形。
+- 主题用图片画滑块时，图片还是方的，圆形和圆角矩形裁不了它。
 
 ### 自己画滑块：`OnDrawThumb`
 
-4.0 起（#242）。三个令牌只管得了圆角矩形这一类：圆、胶囊、窄条、方块。三角形、图片，或者应用自己的形状，在这个事件里画：
+4.0 起（#242）。图片，或者 `ThumbShape` 里没有的形状，在这个事件里画。它优先于 `ThumbShape`：
 
 ```pascal
 TTyTrackDrawThumbEvent = procedure(Sender: TObject; APainter: TTyPainter; AIndex: Integer;
@@ -177,7 +198,7 @@ TTyTrackDrawThumbEvent = procedure(Sender: TObject; APainter: TTyPainter; AIndex
 ```
 
 - `ARect` 是滑块实际画出来的矩形，坐标就是控件的客户区坐标：在滑块所在的带里（有刻度时让出刻度那一条），`--track-thumb-thickness` 已经算进去。
-- `AStyle` 是控件本来要用的样式：`TyTrackThumb` 规则在 `AStates` 下解析出来的结果，`--track-thumb-radius` 已经写进 `BorderRadius`。主题色在 `AStyle.Background.Color` 里，悬停、按下时主题换了颜色，这里拿到的就是换过的。
+- `AStyle` 是控件本来要用的样式：`TyTrackThumb` 规则在 `AStates` 下解析出来的结果，`ThumbShape` 或 `--track-thumb-radius` 的圆角已经写进 `BorderRadius`（圆形是 `1000`，意思是能圆多少就圆多少）。主题色在 `AStyle.Background.Color` 里，悬停、按下时主题换了颜色，这里拿到的就是换过的。
 - `AStates`：`tysNormal` / `tysHover` / `tysActive` 三选一，控件有焦点时再加 `tysFocused`。
 - `AIndex` 在 `TTyTrackBar` 上总是 `0`；多滑块一族用的是同一个事件，那里是滑块的序号（见 [multitrackbar.md](multitrackbar.md) 第 6 节）。
 - 把 `ADefaultDraw` 设成 `False`，控件就不画这个滑块，画什么都由你。保留 `True` 的话，默认的滑块会盖在你画的东西上面。
@@ -327,7 +348,7 @@ end;
 2. **拖动跨出边界：** 鼠标移出控件范围时，`MouseLeave` 不会终止拖动（仅清除 hover 状态），这使得"按住不放，拖出后再拖回"的体验连贯。拖动只在 `MouseUp` 时结束。
 3. **OnChange 防重入：** `SetPosition` 先夹紧值，若夹紧后与原值相同则不调用 `OnChange`，回调中无需过滤重复值。
 4. **Min/Max 修改时 Position 静默校正：** 修改范围后 `Position` 会被自动校正，但不触发 `OnChange`（仅触发 `Invalidate`）。
-5. **滑块的大小走令牌：** 滑块沿主轴默认 12 逻辑像素（DPI 缩放后），垂直于主轴默认占满滑轨所在的带；两者和圆角都能用令牌改（`--track-thumb-length` / `--track-thumb-thickness` / `--track-thumb-radius`，见 [第 6 节](#滑块的大小和圆角)），没有对应的属性。
+5. **滑块的大小走令牌：** 滑块沿主轴默认 12 逻辑像素（DPI 缩放后；圆形 16，三角形和握把 14），垂直于主轴默认占满滑轨所在的带；两者和圆角都能用令牌改（`--track-thumb-length` / `--track-thumb-thickness` / `--track-thumb-radius`，见 [第 6 节](#滑块的大小和圆角)），没有对应的属性。形状用 `ThumbShape` 选。
 6. **垂直方向约定：** `Orientation = toVertical` 时，**顶部为 `Max`、底部为 `Min`，值向上增大**——向上拖动、`↑`、`PageUp` 都增大 `Position`。切换 `Orientation` 时控件的宽/高会**自动对调**（仅当当前尺寸与新方向不符时）：以前不换，于是一个 200×30 的横条切成垂直后仍是 200 宽 30 高、里面画着一条竖轨道，每个调用方都得自己再改一次尺寸。流式载入期间不动，`.lfm` 里的显式尺寸优先。
 7. **刻度由 TickStyle + Frequency + TickMarks 共同决定（API parity 新增）：** `TickStyle` 选**哪些值**有刻度（自动 / 不画 / 只画手工放的），`TickMarks` 选**画在哪一侧**。`ttsManual` 配合 `SetTick` 才能表达不等距刻度（gamma 曲线、一组档位）；`ClearTicks` 清空，`TickCount` 读数量。超出 `[Min,Max]` 的手工刻度不会被接受，也不会在范围改变后被夹到端头凭空造出一条刻度。
 8. **刷一遍默认值差异（有意保留）：** `Max` 默认 `100`（LCL 是 `10`）、`PageSize` 默认 `10`（LCL 是 `2`）。两者**不跟随 LCL**：这两个只是量级默认值，不改变任何语义；而 published 默认值一旦改动，**所有现有 `.lfm`（恰恰因为值等于默认而没有存盘）会静默改变含义** —— 正是这条指控本身担心的那种失败，只不过受害者变成了本库的使用者。从 Lazarus 批量移植时请显式写清楚这两个属性。

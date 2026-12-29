@@ -21,6 +21,15 @@ type
     is expressed. }
   TTyTrackTickStyle = (ttsNone, ttsAuto, ttsManual);
 
+  { #801. The shape of the thumb. tshTheme: what the theme's TyTrackThumb and the bar's
+    --track-thumb-radius make of it. The others set the corners themselves; the colours, the
+    border and the focus ring stay the theme's, the size --track-thumb-length's and
+    --track-thumb-thickness's.
+    tshTriangle points at the track, towards the side of the ticks (TickMarks), at both sides
+    as at the bottom / right one. tshGrip is a rounded rectangle with three lines across the
+    way it is dragged. }
+  TTyTrackThumbShape = (tshTheme, tshCircle, tshRect, tshRoundRect, tshTriangle, tshGrip);
+
   { Hands the text of one tick label to the application before it is measured and drawn:
     "Jan" for 1, "$100" for 100. An empty AText leaves that tick without a label. }
   TTyTrackTickLabelEvent = procedure(Sender: TObject; AValue: Integer; var AText: string) of object;
@@ -40,6 +49,7 @@ type
     rectangle), and with --track-thumb-thickness applied. AStyle is the style the bar would
     paint it with: TyTrackThumb in AStates (normal / hover / active, focused for the thumb
     the keyboard moves while the bar has the focus), with the thumb's own class and colour,
+    the corners of its ThumbShape (a radius of 1000 is a circle's: as round as it goes) or
     --track-thumb-radius, and the fading of a thumb being dragged off. ADefaultDraw := False
     leaves that thumb to the handler. The hit test keeps the thumb's rectangle whatever is
     drawn in it. }
@@ -94,6 +104,7 @@ type
     FOrientation: TTyTrackOrientation;
     FReversed: Boolean;
     FTickMarks: TTyTrackTickMark;
+    FThumbShape: TTyTrackThumbShape;
     FTickStyle: TTyTrackTickStyle;
     FManualTicks: array of Integer;   // ttsManual: the hand-placed tick values
     FFrequency: Integer;
@@ -139,6 +150,7 @@ type
     procedure SetOrientation(const AValue: TTyTrackOrientation);
     procedure SetReversed(const AValue: Boolean);
     procedure SetTickMarks(const AValue: TTyTrackTickMark);
+    procedure SetThumbShape(const AValue: TTyTrackThumbShape);
     procedure SetTickStyle(const AValue: TTyTrackTickStyle);
     procedure SetFrequency(const AValue: Integer);
     procedure SetLineSize(const AValue: Integer);
@@ -300,8 +312,10 @@ type
     property TickLabels: Boolean read FTickLabels write SetTickLabels default False;
     { Change a label's text before it is drawn ("Jan", "$100"); an empty text drops that label. }
     property OnFormatTickLabel: TTyTrackTickLabelEvent read FOnFormatTickLabel write SetOnFormatTickLabel;
-    { #242. Draw the thumb yourself: a triangle, a picture, a shape of the application's
-      own. See TTyTrackDrawThumbEvent. }
+    { #801. A circle, a rectangle, a triangle ... in place of the theme's thumb. }
+    property ThumbShape: TTyTrackThumbShape read FThumbShape write SetThumbShape default tshTheme;
+    { #242. Draw the thumb yourself: a picture, a shape of the application's own. See
+      TTyTrackDrawThumbEvent. }
     property OnDrawThumb: TTyTrackDrawThumbEvent read FOnDrawThumb write SetOnDrawThumb;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     { #425: a tip with the value follows the thumb while the user drags it -- VCL's
@@ -381,6 +395,7 @@ type
     property Orientation;
     property Reversed;
     property TickMarks;
+    property ThumbShape;
     property TickStyle;
     property Frequency;
     property LineSize;
@@ -458,6 +473,19 @@ procedure TyDrawTrackTicks(APainter: TTyPainter; const ARect: TRect; const AT: T
   one, i.e. a theme's TyTrackThumb:focus rule resolved -- the outline as a ring inside AR,
   outline-offset in from the thumb's edge (positive = inward, as the control focus rings). }
 procedure TyDrawTrackThumb(APainter: TTyPainter; const AR: TRect; const AStyle: TTyStyleSet);
+  overload;
+{ #801. The same for a thumb of the shape AShape, which TyTrackShapeThumb has fitted. }
+procedure TyDrawTrackThumb(APainter: TTyPainter; const AR: TRect; const AStyle: TTyStyleSet;
+  AShape: TTyTrackThumbShape; AOrientation: TTyTrackOrientation; AMarks: TTyTrackTickMark);
+  overload;
+{ #801. The length along the track of a thumb of this shape, logical px, where no
+  --track-thumb-length says one. }
+function TyTrackThumbShapeLength(AShape: TTyTrackThumbShape): Integer;
+{ #801. The thumb's rectangle and corners for its shape. ARadius is --track-thumb-radius, -1
+  where there is none: it counts for the shapes with rounded corners. A circle takes the
+  largest square in the middle of AThumb. }
+procedure TyTrackShapeThumb(AShape: TTyTrackThumbShape; ARadius: Integer; var AThumb: TRect;
+  var AStyle: TTyStyleSet);
 { The step between automatic ticks over a track ALenPx long (#187): Frequency, widened to a
   multiple of it once the ticks would stand closer than 2 px. With Frequency 1 a range of a
   million drew a million ticks on every paint, and at High(Integer) the counter wrapped and
@@ -467,7 +495,7 @@ function TyTrackAutoTickStride(AMin, AMax, AFrequency, ALenPx: Integer): Int64;
 implementation
 
 uses
-  tyControls.Hint;
+  tyControls.Css.Values, tyControls.Hint;
 
 function TyTrackTipRect(const AThumb, AWork: TRect; ATipW, ATipH, AGap: Integer;
   APlace: TTyTrackPositionToolTip): TRect;
@@ -686,6 +714,242 @@ begin
     rad := AStyle.BorderRadius - AStyle.OutlineOffset;
     if rad < 0 then rad := 0;
     APainter.StrokeBorder(ring, rad, AStyle.OutlineWidth, AStyle.OutlineColor);
+  end;
+end;
+
+function TyTrackThumbShapeLength(AShape: TTyTrackThumbShape): Integer;
+begin
+  case AShape of
+    tshCircle:            Result := 16;
+    tshTriangle, tshGrip: Result := 14;
+  else
+    Result := TyTrackThumbLength;
+  end;
+end;
+
+procedure TyTrackShapeThumb(AShape: TTyTrackThumbShape; ARadius: Integer; var AThumb: TRect;
+  var AStyle: TTyStyleSet);
+const
+  cRound = 4;        // logical px
+  cCircle = 1000;    // capped at half the thumb where it is painted
+var
+  w, h, side: Integer;
+begin
+  case AShape of
+    tshTheme:
+      if ARadius >= 0 then AStyle.BorderRadius := ARadius;
+    tshRoundRect, tshGrip:
+      if ARadius >= 0 then AStyle.BorderRadius := ARadius else AStyle.BorderRadius := cRound;
+    tshCircle:
+      begin
+        AStyle.BorderRadius := cCircle;
+        w := AThumb.Right - AThumb.Left;
+        h := AThumb.Bottom - AThumb.Top;
+        if w < h then side := w else side := h;
+        AThumb := Bounds(AThumb.Left + (w - side) div 2, AThumb.Top + (h - side) div 2, side, side);
+      end;
+  else
+    AStyle.BorderRadius := 0;
+  end;
+end;
+
+{ A bevel (render-style: bevel3d) has square corners only. The round shapes and the triangle get
+  a plain dark edge in its place: the face alone would not stand out from the form. }
+function WithoutBevel(const AStyle: TTyStyleSet): TTyStyleSet;
+var
+  corners: TTyCorners;
+begin
+  Result := AStyle;
+  corners := TyUniformCorners(0);
+  TyApplyRenderStyle(Result, corners);
+  if not (Result.BorderStyle in [tbsOutset, tbsInset]) then Exit(AStyle);
+  Result.BorderColor := TyDarken(Result.BorderColor, 40);
+  Result.BorderWidth := 1;
+  Result.BorderStyle := tbsSolid;
+  Exclude(Result.Present, tpRenderStyle);
+  Exclude(Result.Present, tpBorderStyle);
+end;
+
+{ Where a line AWidth wide runs AIn inside the triangle with these corners, all round. In a small
+  triangle it runs further out, so that some of it is left, and is as thin as it has to be to stay
+  inside: AWidth. False when these corners make no triangle. }
+function InnerTriangle(const A, B, C: TTyVecPoint; AIn: Double; var AWidth: Double;
+  out A1, B1, C1: TTyVecPoint): Boolean;
+var
+  la, lb, lc, r, k, mx, my: Double;
+
+  function Towards(const P: TTyVecPoint): TTyVecPoint;
+  begin
+    Result.X := mx + (P.X - mx) * k;
+    Result.Y := my + (P.Y - my) * k;
+  end;
+
+begin
+  la := Sqrt(Sqr(B.X - C.X) + Sqr(B.Y - C.Y));
+  lb := Sqrt(Sqr(A.X - C.X) + Sqr(A.Y - C.Y));
+  lc := Sqrt(Sqr(A.X - B.X) + Sqr(A.Y - B.Y));
+  Result := la + lb + lc > 0;
+  if not Result then Exit;
+  mx := (la * A.X + lb * B.X + lc * C.X) / (la + lb + lc);     // the centre of the inscribed circle
+  my := (la * A.Y + lb * B.Y + lc * C.Y) / (la + lb + lc);
+  r := Abs((B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y)) / (la + lb + lc);
+  Result := r > 0;
+  if not Result then Exit;
+  if AIn > r * 0.8 then AIn := r * 0.8;
+  if AWidth > 2 * AIn then AWidth := 2 * AIn;
+  k := (r - AIn) / r;
+  A1 := Towards(A);
+  B1 := Towards(B);
+  C1 := Towards(C);
+end;
+
+procedure DrawTriangleThumb(APainter: TTyPainter; const AR: TRect; const AStyle: TTyStyleSet;
+  AOrientation: TTyTrackOrientation; AMarks: TTyTrackTickMark);
+var
+  st: TTyStyleSet;
+  a, b, c, a1, b1, c1: TTyVecPoint;
+  deep, wide: Double;
+
+  procedure Pt(out P: TTyVecPoint; AX, AY: Double);
+  begin
+    P.X := AX;
+    P.Y := AY;
+  end;
+
+  procedure Path(const P, Q, R: TTyVecPoint);
+  begin
+    APainter.BeginPath;
+    APainter.MoveTo(P.X, P.Y);
+    APainter.LineTo(Q.X, Q.Y);
+    APainter.LineTo(R.X, R.Y);
+    APainter.ClosePath;
+  end;
+
+begin
+  st := WithoutBevel(AStyle);
+  { It stands on the side away from the ticks and ends just past the middle of the track. }
+  if AOrientation = toVertical then
+  begin
+    deep := (AR.Right - AR.Left) * 0.62;
+    if AMarks = ttmTopLeft then
+    begin
+      Pt(a, AR.Right, AR.Top);
+      Pt(b, AR.Right, AR.Bottom);
+      Pt(c, AR.Right - deep, (AR.Top + AR.Bottom) / 2);
+    end
+    else
+    begin
+      Pt(a, AR.Left, AR.Top);
+      Pt(b, AR.Left, AR.Bottom);
+      Pt(c, AR.Left + deep, (AR.Top + AR.Bottom) / 2);
+    end;
+  end
+  else
+  begin
+    deep := (AR.Bottom - AR.Top) * 0.62;
+    if AMarks = ttmTopLeft then
+    begin
+      Pt(a, AR.Left, AR.Bottom);
+      Pt(b, AR.Right, AR.Bottom);
+      Pt(c, (AR.Left + AR.Right) / 2, AR.Bottom - deep);
+    end
+    else
+    begin
+      Pt(a, AR.Left, AR.Top);
+      Pt(b, AR.Right, AR.Top);
+      Pt(c, (AR.Left + AR.Right) / 2, AR.Top + deep);
+    end;
+  end;
+  if tpBackground in st.Present then
+  begin
+    Path(a, b, c);
+    APainter.FillPathWith(st.Background, AR);
+  end;
+  wide := APainter.ScaleF(st.BorderWidth);
+  if TyBorderVisible(st) and InnerTriangle(a, b, c, wide / 2, wide, a1, b1, c1) then
+  begin
+    Path(a1, b1, c1);
+    APainter.StrokePath(st.BorderColor, wide / APainter.ScaleF(1));
+  end;
+  wide := APainter.ScaleF(st.OutlineWidth);
+  if (tpOutline in st.Present) and (st.OutlineWidth > 0)
+     and InnerTriangle(a, b, c, APainter.ScaleF(st.OutlineOffset) + wide / 2, wide, a1, b1, c1) then
+  begin
+    Path(a1, b1, c1);
+    APainter.StrokePath(st.OutlineColor, wide / APainter.ScaleF(1));
+  end;
+end;
+
+{ Three lines in the ink that reads on the thumb, as solid as the thumb itself: one that is dragged
+  off the bar fades with them. One where there is no room for three, as in a focus ring, and none
+  where even that would touch the ring. }
+procedure DrawGrip(APainter: TTyPainter; const AR: TRect; const AStyle: TTyStyleSet;
+  AOrientation: TTyTrackOrientation);
+var
+  along, across, room, ring, line, gap, n, i, at, inset: Integer;
+  face: TTyColor;
+  ink: TTyFill;
+  r: TRect;
+begin
+  if AOrientation = toVertical then
+  begin
+    along := AR.Bottom - AR.Top;
+    across := AR.Right - AR.Left;
+  end
+  else
+  begin
+    along := AR.Right - AR.Left;
+    across := AR.Bottom - AR.Top;
+  end;
+  line := APainter.Scale(1);
+  if line < 1 then line := 1;
+  gap := 2 * line;
+  ring := 0;
+  if (tpOutline in AStyle.Present) and (AStyle.OutlineWidth > 0) then
+    ring := APainter.Scale(AStyle.OutlineOffset) + APainter.Scale(AStyle.OutlineWidth) + line;
+  room := along - 2 * ring;
+  if room >= 3 * line + 2 * gap + APainter.Scale(4) then n := 3 else n := 1;
+  inset := across * 3 div 10;
+  if inset < ring then inset := ring;
+  if (room < line) or (across - 2 * inset < 3 * line) then Exit;
+  case AStyle.Background.Kind of
+    tfkSolid:          face := AStyle.Background.Color;
+    tfkLinearGradient:
+      if AStyle.Background.GradFrom shr 24 >= AStyle.Background.GradTo shr 24 then
+        face := AStyle.Background.GradFrom
+      else
+        face := AStyle.Background.GradTo;
+  else
+    face := $FFFFFFFF;          // a picture: black
+  end;
+  ink := Default(TTyFill);
+  ink.Kind := tfkSolid;
+  ink.Color := (TyOn(face or $FF000000) and $00FFFFFF) or (face and $FF000000);
+  at := (along - n * line - (n - 1) * gap) div 2;
+  for i := 1 to n do
+  begin
+    if AOrientation = toVertical then
+      r := Rect(AR.Left + inset, AR.Top + at, AR.Right - inset, AR.Top + at + line)
+    else
+      r := Rect(AR.Left + at, AR.Top + inset, AR.Left + at + line, AR.Bottom - inset);
+    APainter.FillBackground(r, ink, 0);
+    Inc(at, line + gap);
+  end;
+end;
+
+procedure TyDrawTrackThumb(APainter: TTyPainter; const AR: TRect; const AStyle: TTyStyleSet;
+  AShape: TTyTrackThumbShape; AOrientation: TTyTrackOrientation; AMarks: TTyTrackTickMark);
+begin
+  case AShape of
+    tshTriangle: DrawTriangleThumb(APainter, AR, AStyle, AOrientation, AMarks);
+    tshCircle, tshRoundRect: TyDrawTrackThumb(APainter, AR, WithoutBevel(AStyle));
+    tshGrip:
+      begin
+        TyDrawTrackThumb(APainter, AR, AStyle);
+        DrawGrip(APainter, AR, AStyle, AOrientation);
+      end;
+  else
+    TyDrawTrackThumb(APainter, AR, AStyle);
   end;
 end;
 
@@ -1039,7 +1303,7 @@ end;
 function TTyCustomTrackBar.ThumbWAtPPI(APPI: Integer): Integer;
 begin
   { #237: the thumb's size ALONG the track -- this bar's own StyleOverride, then the theme. }
-  Result := MulDiv(StyleMetric('--track-thumb-length', TyTrackThumbLength), APPI, 96);
+  Result := MulDiv(StyleMetric('--track-thumb-length', TyTrackThumbShapeLength(FThumbShape)), APPI, 96);
   if Result < 1 then Result := 1;
 end;
 
@@ -1133,7 +1397,8 @@ begin
   dflt := True;
   if Assigned(FOnDrawThumb) then
     FOnDrawThumb(Self, APainter, AIndex, ARect, AStyle, AStates, dflt);
-  if dflt then TyDrawTrackThumb(APainter, ARect, AStyle);
+  if dflt then
+    TyDrawTrackThumb(APainter, ARect, AStyle, FThumbShape, FOrientation, FTickMarks);
 end;
 
 function TTyCustomTrackBar.SelRangeSpan(APPI: Integer; out ALow, AHigh: Integer): Boolean;
@@ -1176,6 +1441,14 @@ procedure TTyCustomTrackBar.SetReversed(const AValue: Boolean);
 begin
   if FReversed = AValue then Exit;
   FReversed := AValue;
+  Invalidate;
+end;
+
+procedure TTyCustomTrackBar.SetThumbShape(const AValue: TTyTrackThumbShape);
+begin
+  if FThumbShape = AValue then Exit;
+  FThumbShape := AValue;
+  PreferredSizeChanged;
   Invalidate;
 end;
 
@@ -1229,7 +1502,7 @@ begin
   { #237: a thumb that was given a thickness asks for that; one that was not still asks
     for the default thumb's length across, as it always did. }
   thumbW := MulDiv(StyleMetric('--track-thumb-thickness', 0), ppi, 96);
-  if thumbW < 1 then thumbW := MulDiv(TyTrackThumbLength, ppi, 96);
+  if thumbW < 1 then thumbW := MulDiv(TyTrackThumbShapeLength(FThumbShape), ppi, 96);
   { The thumb spans the whole cross axis, so it sets the floor; the ticks are drawn
     against the far edge (4 device-independent px, the constant RenderTo scales) and
     would otherwise be painted straight over the thumb. }
@@ -1808,7 +2081,7 @@ begin
     ThumbTh := P.Scale(StyleMetric('--track-thumb-thickness', 0));
     TyTrackFitThumbAcross(SlideR, FOrientation, ThumbTh, ThumbR);
     ThumbRad := StyleMetric('--track-thumb-radius', -1);
-    if ThumbRad >= 0 then ThumbS.BorderRadius := ThumbRad;
+    TyTrackShapeThumb(FThumbShape, ThumbRad, ThumbR, ThumbS);
     PaintThumb(P, 0, ThumbR, ThumbS, ThumbStates);
 
     { Tick marks and their labels. Which VALUES get one is TickStyle's call (auto = every

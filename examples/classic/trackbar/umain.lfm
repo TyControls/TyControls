@@ -1,10 +1,10 @@
 object MainForm: TMainForm
   Left = 0
-  Height = 580
+  Height = 634
   Top = 0
   Width = 1000
   Caption = 'TrackBar example'
-  ClientHeight = 580
+  ClientHeight = 634
   ClientWidth = 1000
   Position = poScreenCenter
   LCLVersion = '4.4.0.0'
@@ -224,6 +224,68 @@ object MainForm: TMainForm
     Position = 30
     TickStyle = ttsNone
     OnDrawThumb = Track6DrawThumb
+  end
+  object LblShapes: TTyLabel
+    Left = 16
+    Height = 20
+    Top = 576
+    Width = 430
+    Caption = 'Shapes to choose from (ThumbShape):'
+  end
+  object ShapeCircle: TTyTrackBar
+    Left = 16
+    Height = 24
+    Top = 598
+    Width = 80
+    Min = 0
+    Max = 100
+    Position = 20
+    TickStyle = ttsNone
+    ThumbShape = tshCircle
+  end
+  object ShapeRect: TTyTrackBar
+    Left = 104
+    Height = 24
+    Top = 598
+    Width = 80
+    Min = 0
+    Max = 100
+    Position = 35
+    TickStyle = ttsNone
+    ThumbShape = tshRect
+  end
+  object ShapeRound: TTyTrackBar
+    Left = 192
+    Height = 24
+    Top = 598
+    Width = 80
+    Min = 0
+    Max = 100
+    Position = 50
+    TickStyle = ttsNone
+    ThumbShape = tshRoundRect
+  end
+  object ShapeTriangle: TTyTrackBar
+    Left = 280
+    Height = 24
+    Top = 598
+    Width = 80
+    Min = 0
+    Max = 100
+    Position = 65
+    TickStyle = ttsNone
+    ThumbShape = tshTriangle
+  end
+  object ShapeGrip: TTyTrackBar
+    Left = 368
+    Height = 24
+    Top = 598
+    Width = 80
+    Min = 0
+    Max = 100
+    Position = 80
+    TickStyle = ttsNone
+    ThumbShape = tshGrip
   end
   object DivMulti: TTyDivider
     Left = 480

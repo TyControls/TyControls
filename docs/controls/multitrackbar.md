@@ -45,6 +45,7 @@ uses tyControls.MultiTrackBar;
 | `Orientation` | `TTyTrackOrientation` | `toHorizontal` | 与 `TTyTrackBar` 相同：竖排时顶部是 `Max`，改方向时宽高自动对调（读窗体时不动）。 |
 | `Reversed` | `Boolean` | `False` | 不改方向，翻转值轴。按键和滚轮跟着屏幕走，见第 9 节。 |
 | `TickMarks` / `TickStyle` / `Frequency` | — | `ttmBottomRight` / `ttsAuto` / `1` | 刻度画在哪一侧、画哪些值，与 `TTyTrackBar` 完全相同，连画法都是同一段代码。`SetTick` / `ClearTicks` / `TickCount` 用于 `ttsManual`。 |
+| `ThumbShape` | — | `tshTheme` | **#801** 滑块的形状，每个滑块都用它：主题的样子、圆形、矩形、圆角矩形、三角形、握把。与 `TTyTrackBar` 相同，见 [trackbar.md](trackbar.md#选滑块的形状thumbshape)。 |
 | `TickLabels` | `Boolean` | `False` | 在每条刻度外侧写上它的值。说明见 [trackbar.md](trackbar.md) 的「刻度标签」。 |
 | `OnFormatTickLabel` | `TTyTrackTickLabelEvent` | `nil` | 改写刻度标签的文字（「1 月」「¥100」），写成空串就不画那一条。 |
 | `LineSize` / `PageSize` | `Integer` | `1` / `10` | 方向键和滚轮每次走 `LineSize`，`PageUp` / `PageDown` 走 `PageSize`。最小为 1。 |
@@ -72,7 +73,7 @@ uses tyControls.MultiTrackBar;
 | `SetThumbValue(AIndex, AValue)` | 从代码移动一个滑块。值会被夹在 `Min..Max` 以及左右邻居 ± `MinGap` 之间；真变了才触发 `OnThumbChange` 和 `OnChange`，不问 `OnThumbChanging`。给集合项赋值走的也是它。拖动、键盘、滚轮按同样的规则夹值，只是先问 `OnThumbChanging`。序号越界抛 `EListError`。 |
 | `SelectedThumb: Integer` | 键盘操作的那个滑块，`-1` = 没有。赋值越界当作 `-1`。 |
 | `RemovingThumb: Integer` | 正被拖出轨道、松手就会删掉的那个滑块，`-1` = 没有（第 5 节）。拖动期间和绘制期间都有效：拖回轨道或者松手后又是 `-1`。自绘滑块时用它画自己的「将被删除」样子。 |
-| `ThumbRect(AIndex): TRect` | 滑块的**命中**矩形（客户区坐标）：沿轨道是滑块的长度（默认 12 逻辑像素，令牌 `--track-thumb-length`），横向占满整个控件——和 `TTyTrackBar.ThumbRect` 在同一个值时完全一样。 |
+| `ThumbRect(AIndex): TRect` | 滑块的**命中**矩形（客户区坐标）：沿轨道是滑块的长度（默认 12 逻辑像素，圆形 16，三角形和握把 14，令牌 `--track-thumb-length`），横向占满整个控件——和 `TTyTrackBar.ThumbRect` 在同一个值时完全一样。 |
 | `ThumbAtPoint(X, Y): Integer` | 客户区里一个点下面是哪个滑块，没有就是 `-1`。判断规则和左键按下时完全一样（控件自己按下、悬停、按滑块显示提示都调它）：几个滑块的命中矩形叠在一起时取中心最近的，一样近取值小的。**不可用的滑块也算**——它照样画在那里，应用可能还要对它做点什么（比如右键删除）；按下时不理它的是控件自己。 |
 | `SegmentSpan(AIndex, APPI, out ALow, AHigh): Boolean` | 第 AIndex 段沿主轴的像素范围（见下文「分段」）。只给位置，不管这一段画不画。 |
 | `ValueAtPoint(X, Y): Integer` | 客户区里一个点对应的值：拖到那里的滑块、按在那里时跳过来的滑块，取的就是这个值。跟着 `Orientation` / `Reversed` 走，只看主轴，超出两端时是 `Min` / `Max`。 |
@@ -511,7 +512,7 @@ end;
 |------|------|------|
 | `--track-remove-distance` | `24px` | 滑块垂直于轨道拖出控件边缘多远算「拖出去了」。 |
 | `--track-thickness` | `4px` | 凹槽的粗细，与 `TTyTrackBar` 共用。 |
-| `--track-thumb-length` | `12px` | 滑块沿轨道方向的大小，控件上每个滑块都一样。与 `TTyTrackBar` 共用。 |
+| `--track-thumb-length` | `12px` | 滑块沿轨道方向的大小（`ThumbShape` 是圆形时默认 `16px`，三角形和握把 `14px`），控件上每个滑块都一样。与 `TTyTrackBar` 共用。 |
 | `--track-thumb-thickness` | 占满滑块所在的带 | 滑块垂直于轨道方向的大小；超过那条带就按带算。与 `TTyTrackBar` 共用。 |
 | `--track-thumb-radius` | `TyTrackThumb` 规则的 `border-radius` | 滑块的圆角，带样式类的滑块也用它。与 `TTyTrackBar` 共用。 |
 

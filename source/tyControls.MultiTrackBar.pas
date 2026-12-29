@@ -152,6 +152,7 @@ type
     FOrientation: TTyTrackOrientation;
     FReversed: Boolean;
     FTickMarks: TTyTrackTickMark;
+    FThumbShape: TTyTrackThumbShape;
     FTickStyle: TTyTrackTickStyle;
     FManualTicks: array of Integer;
     FFrequency: Integer;
@@ -250,6 +251,7 @@ type
     procedure SetOrientation(const AValue: TTyTrackOrientation);
     procedure SetReversed(const AValue: Boolean);
     procedure SetTickMarks(const AValue: TTyTrackTickMark);
+    procedure SetThumbShape(const AValue: TTyTrackThumbShape);
     procedure SetTickStyle(const AValue: TTyTrackTickStyle);
     procedure SetFrequency(const AValue: Integer);
     procedure SetTickLabels(const AValue: Boolean);
@@ -553,6 +555,8 @@ type
     property Orientation: TTyTrackOrientation read FOrientation write SetOrientation default toHorizontal;
     property Reversed: Boolean read FReversed write SetReversed default False;
     property TickMarks: TTyTrackTickMark read FTickMarks write SetTickMarks default ttmBottomRight;
+    { #801. As TTyTrackBar's, for every thumb of the bar. }
+    property ThumbShape: TTyTrackThumbShape read FThumbShape write SetThumbShape default tshTheme;
     property TickStyle: TTyTrackTickStyle read FTickStyle write SetTickStyle default ttsAuto;
     property Frequency: Integer read FFrequency write SetFrequency default 1;
     property TickLabels: Boolean read FTickLabels write SetTickLabels default False;
@@ -780,6 +784,7 @@ type
     property Orientation;
     property Reversed;
     property TickMarks;
+    property ThumbShape;
     property TickStyle;
     property Frequency;
     property LineSize;
@@ -1002,6 +1007,7 @@ type
     property Orientation;
     property Reversed;
     property TickMarks;
+    property ThumbShape;
     property TickStyle;
     property Frequency;
     property LineSize;
@@ -1158,6 +1164,7 @@ type
     property Orientation;
     property Reversed;
     property TickMarks;
+    property ThumbShape;
     property TickStyle;
     property Frequency;
     property LineSize;
@@ -2052,6 +2059,14 @@ begin
   Invalidate;
 end;
 
+procedure TTyMultiTrackBarBase.SetThumbShape(const AValue: TTyTrackThumbShape);
+begin
+  if FThumbShape = AValue then Exit;
+  FThumbShape := AValue;
+  PreferredSizeChanged;
+  Invalidate;
+end;
+
 procedure TTyMultiTrackBarBase.SetTickMarks(const AValue: TTyTrackTickMark);
 begin
   if FTickMarks = AValue then Exit;
@@ -2191,7 +2206,7 @@ end;
 
 function TTyMultiTrackBarBase.ThumbLenAt(APPI: Integer): Integer;
 begin
-  Result := MulDiv(StyleMetric('--track-thumb-length', TyTrackThumbLength), APPI, 96);
+  Result := MulDiv(StyleMetric('--track-thumb-length', TyTrackThumbShapeLength(FThumbShape)), APPI, 96);
   if Result < 1 then Result := 1;
 end;
 
@@ -2326,7 +2341,7 @@ begin
     thumb's length across. #236: the frame is the padding AND the focus ring, on the
     two edges across the track. }
   thumbW := MulDiv(StyleMetric('--track-thumb-thickness', 0), ppi, 96);
-  if thumbW < 1 then thumbW := MulDiv(TyTrackThumbLength, ppi, 96);
+  if thumbW < 1 then thumbW := MulDiv(TyTrackThumbShapeLength(FThumbShape), ppi, 96);
   cross := thumbW + MulDiv(4, ppi, 96);
   if FShowValue and (FValueTextPx > 0) then Inc(cross, FValueTextPx);
   if FTickLabels and (FTickLabelPx > 0) then
@@ -2413,7 +2428,7 @@ var
     thumbCls := ThumbStyleClass(AIndex);
     if removing then thumbCls := Trim(thumbCls + ' ' + TyTrackRemovingClass);
     St := ActiveController.Model.ResolveStyle('TyTrackThumb', thumbCls, States);
-    if ThumbRad >= 0 then St.BorderRadius := ThumbRad;   // #237
+    TyTrackShapeThumb(FThumbShape, ThumbRad, ThumbR, St);   // #237, #801
     c := ThumbColor(AIndex);
     if c <> clDefault then
     begin
@@ -2579,7 +2594,8 @@ begin
   dflt := True;
   if Assigned(FOnDrawThumb) then
     FOnDrawThumb(Self, APainter, AIndex, ARect, AStyle, AStates, dflt);
-  if dflt then TyDrawTrackThumb(APainter, ARect, AStyle);
+  if dflt then
+    TyDrawTrackThumb(APainter, ARect, AStyle, FThumbShape, FOrientation, FTickMarks);
 end;
 
 procedure TTyMultiTrackBarBase.SetLineSize(const AValue: Integer);

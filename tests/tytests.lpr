@@ -133,7 +133,7 @@ uses
   test.trackbar.ticklabels,
   test.multitrackbar,
   test.multitrackbar.frame,
-  test.trackbar.drawthumb,
+  test.trackbar.drawthumb, test.trackbar.thumbshape,
   test.button.lowheight,
   test.button.paddingpx,
   test.groupbox,

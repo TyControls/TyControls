@@ -11,6 +11,7 @@ unit umain;
   - LineSize: a bar whose arrow-key / wheel step is 5 instead of 1
   - AnimationsEnabled toggled from code (it is public, not published, so no .lfm can set it)
   - OnDrawThumb: a bar whose thumb is a triangle, drawn in the event in the theme's colour
+  - ThumbShape: five bars, one for each shape there is to choose from
 
   Right, several thumbs (TTyRangeTrackBar / TTyMultiTrackBar / TTyGradientTrackBar), with the
   bars' own adding, removing and dragging switched on in umain.lfm:
@@ -69,6 +70,12 @@ type
     LblKeys3: TTyLabel;
     LblOwnThumb: TTyLabel;
     Track6: TTyTrackBar;
+    LblShapes: TTyLabel;
+    ShapeCircle: TTyTrackBar;
+    ShapeRect: TTyTrackBar;
+    ShapeRound: TTyTrackBar;
+    ShapeTriangle: TTyTrackBar;
+    ShapeGrip: TTyTrackBar;
     DivMulti: TTyDivider;
     LblRange: TTyLabel;
     Range1: TTyRangeTrackBar;

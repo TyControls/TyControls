@@ -6409,6 +6409,7 @@ type
     property Orientation;
     property Reversed;
     property TickMarks;
+    property ThumbShape;
     property TickStyle;
     property Frequency;
     property LineSize;
@@ -8131,6 +8132,7 @@ type
     property Orientation;
     property Reversed;
     property TickMarks;
+    property ThumbShape;
     property TickStyle;
     property Frequency;
     property LineSize;
@@ -9322,6 +9324,7 @@ type
     property Orientation;
     property Reversed;
     property TickMarks;
+    property ThumbShape;
     property TickStyle;
     property Frequency;
     property LineSize;
@@ -12854,6 +12857,7 @@ type
     property Orientation;
     property Reversed;
     property TickMarks;
+    property ThumbShape;
     property TickStyle;
     property Frequency;
     property LineSize;
