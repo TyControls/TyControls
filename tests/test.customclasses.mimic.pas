@@ -9637,7 +9637,6 @@ type
     property Caption;
     property Align;
     property Anchors;
-    property DropDownMenu;
     property OnDropDown;
     property Commands;
     property RecentItems;

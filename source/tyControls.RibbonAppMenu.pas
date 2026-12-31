@@ -33,7 +33,7 @@ interface
 
 uses
   Classes, SysUtils, Menus, Controls, Forms, LCLType,
-  tyControls.DropButtons, tyControls.Menu, tyControls.RibbonBackstage;
+  tyControls.Types, tyControls.DropButtons, tyControls.Menu, tyControls.RibbonBackstage;
 
 const
   { Default logical-px size of the app-menu button (96-PPI baseline). Wide + short like
@@ -93,6 +93,8 @@ type
       inherited drop (fires OnDropDown + pops FMenu when a handle exists). }
     procedure DoDropDown; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    { #815: reads past the DropDownMenu a 3.x form holds: DoDropDown puts FMenu in its place. }
+    procedure DefineProperties(Filer: TFiler); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -179,7 +181,6 @@ type
     property Caption;
     property Align;
     property Anchors;
-    property DropDownMenu;
     property OnDropDown;
     property Commands;
     property RecentItems;
@@ -387,6 +388,12 @@ begin
     FCommands := nil;
   if (Operation = opRemove) and (AComponent = FBackstage) then
     FBackstage := nil;
+end;
+
+procedure TTyCustomRibbonAppMenu.DefineProperties(Filer: TFiler);
+begin
+  inherited DefineProperties(Filer);
+  TyDefineRetiredProperties(Filer, ['DropDownMenu']);
 end;
 
 end.

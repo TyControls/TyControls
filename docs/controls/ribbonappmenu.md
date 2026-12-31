@@ -58,7 +58,7 @@ uses tyControls.Menu, tyControls.DropButtons, tyControls.RibbonAppMenu;
 TTyRecentItemEvent = procedure(Sender: TObject; AIndex: Integer) of object;
 ```
 
-> 继承自 [[TTyCustomButton]] / [[TTyCustomMenuButton]] 的常用成员（`Caption`、`Enabled`、`Font`、`StyleClass`、`Controller`、`OnClick`、`ShowBadge`/`BadgeValue`… 以及 `DropDownMenu`/`OnDropDown`）依旧可用，细节见 [button.md](button.md) 与 [dropbuttons.md](dropbuttons.md)。**注意**：`DropDownMenu` 由本控件在下拉时内部接管（指向内部组合菜单），不要手工设置它。
+> 继承自 [[TTyCustomButton]] / [[TTyCustomMenuButton]] 的常用成员（`Caption`、`Enabled`、`Font`、`StyleClass`、`Controller`、`OnClick`、`ShowBadge`/`BadgeValue`… 以及 `OnDropDown`）依旧可用，细节见 [button.md](button.md) 与 [dropbuttons.md](dropbuttons.md)。**注意**：`DropDownMenu` 不发布。它由本控件在每次下拉时接管（指向内部组合菜单），设了也不会弹出来；菜单请放在 `Commands` 里。3.x 的窗体里设过它的照常打开，那个值被丢掉。
 
 ---
 

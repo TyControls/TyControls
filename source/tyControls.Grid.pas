@@ -4001,7 +4001,7 @@ type
     function  FooterBandRows: TTyIntArray;
     { #812: are the rows of the grid all of the data? A data-aware grid has the records on screen,
       and a total of those is a total of nothing: the footer band shows the one OnColumnCalc
-      gives, or none. }
+      gives, or none. Nor are they put into groups (#815). }
     function  HasAllRows: Boolean; virtual;
     function  HostTotal(ACol: Integer; var AValue: Double): Boolean;
     { #276: gagCountFilled (ADistinct False) and gagCountDistinct over ARows. }
@@ -24589,6 +24589,7 @@ var
   levels: array of Integer;
 begin
   SetLength(Result, 0);
+  if not HasAllRows then Exit;
   n := 0;
   gone := 0;
   for i := 0 to Header.Columns.Count - 1 do

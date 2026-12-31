@@ -74,6 +74,8 @@ type
     { images }
     procedure TestAnImageColumnIsDrawn;
     procedure TestTheImageOfATitle;
+    { sorting and grouping are the dataset's, #815 }
+    procedure TestTheColumnsDoNotSortOrGroup;
     { check boxes and ratings }
     procedure TestACheckBoxIsHeard;
     procedure TestARatingIsHeard;
@@ -766,6 +768,50 @@ begin
   AssertTrue('by its place', RedIn(r) > 50);
   c.ImageIndex := -1;
   AssertEquals('none', 0, RedIn(r));
+end;
+
+{ ------------------------------------------------------------- sorting and grouping ----- }
+
+{ A column has what every grid column has, and a form file may hold it: nothing comes of it. A
+  GroupIndex painted the headings of groups over the records. }
+procedure TDBGridFeaturesTest.TestTheColumnsDoNotSortOrGroup;
+var
+  what, i, n: Integer;
+  plain, shot: TBGRABitmap;
+  c: TTyDBGridColumn;
+begin
+  FForm.ActiveControl := nil;
+  plain := Paint;
+  try
+    for what := 0 to 4 do
+    begin
+      TearDown;
+      SetUp;
+      FForm.ActiveControl := nil;
+      c := Grid.Columns[ColOf('Flag')];
+      case what of
+        0: c.GroupIndex := 0;
+        1: c.GroupDirection := sdDescending;
+        2: c.GroupInterval := giFirstLetter;
+        3: c.SortKind := gskNumber;
+        4: Grid.GroupByColumns([ColOf('Name'), ColOf('Flag')]);
+      end;
+      shot := Paint;
+      try
+        n := 0;
+        for i := 0 to plain.NbPixels - 1 do
+          if (plain.Data + i)^ <> (shot.Data + i)^ then Inc(n);
+        AssertEquals(Format('%d: pixels that changed', [what]), 0, n);
+      finally
+        shot.Free;
+      end;
+      AssertEquals(Format('%d: groups', [what]), 0, Grid.GroupCount);
+      ClickCell('Amount', 5);
+      AssertEquals(Format('%d: the sixth row is the sixth record', [what]), 6, ID);
+    end;
+  finally
+    plain.Free;
+  end;
 end;
 
 { ------------------------------------------------------------- check boxes, ratings ----- }

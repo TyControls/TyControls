@@ -15,7 +15,7 @@ uses
   tyControls.DB.Edits, tyControls.ComboBox, tyControls.AdvancedComboBox,
   tyControls.CheckComboBox, tyControls.ColorBox, tyControls.ColorComboBox,
   tyControls.FilterComboBox, tyControls.OfficeComboBox, tyControls.ShellComboBox,
-  tyControls.Columns, tyControls.Grid;
+  tyControls.Columns, tyControls.Grid, tyControls.DB.Grid;
 
 type
   TDesignHiddenTest = class(TTestCase)
@@ -29,6 +29,7 @@ type
     procedure TestAGridsHeaderPublishesEverythingButMainColumn;
     procedure TestSizePriorityIsTheGridsOnly;   // #155
     procedure TestTheGeneratedComboRowsAreHidden;
+    procedure TestADataGridsColumnOffersNoSortingAndGrouping;
   end;
 
 implementation
@@ -126,6 +127,23 @@ begin
   AssertEquals('a plain combo keeps its rows', '', EditorFor('TTyComboBox', 'Items'));
   { #167: and a value list editor's Items is the view's key list, not its rows. }
   AssertEquals('TTyValueListEditor.Items', 'THiddenPropertyEditor', EditorFor('TTyValueListEditor', 'Items'));
+end;
+
+{ #815: a data grid leaves the order of the records to the dataset. }
+procedure TDesignHiddenTest.TestADataGridsColumnOffersNoSortingAndGrouping;
+const
+  PROPS: array[0..4] of string = ('SortKind', 'GroupIndex', 'GroupDirection', 'Groupable',
+    'GroupInterval');
+var
+  p: Integer;
+begin
+  for p := 0 to High(PROPS) do
+  begin
+    AssertTrue('setup: a grid column has ' + PROPS[p], IsPublishedProp(TTyDBGridColumn, PROPS[p]));
+    AssertEquals('TTyDBGridColumn.' + PROPS[p], 'THiddenPropertyEditor',
+      EditorFor('TTyDBGridColumn', PROPS[p]));
+    AssertEquals('a string grid keeps ' + PROPS[p], '', EditorFor('TTyGridColumn', PROPS[p]));
+  end;
 end;
 
 procedure TDesignHiddenTest.TestAGridsHeaderPublishesEverythingButMainColumn;

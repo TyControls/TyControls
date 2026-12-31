@@ -18,7 +18,7 @@ uses
   tyControls.Dialogs.SelectPath, tyControls.Dialogs.FileDialog,
   tyControls.ShellComboBox, tyControls.ShellListView, tyControls.ShellTreeView,
   tyControls.FilterComboBox, tyControls.CharImage, tyControls.GlyphButtons, tyControls.ValueListEditor,
-  tyControls.ToolWindows, tyControls.DB.Lists, tyControls.DB.Image, DBPropEdits,
+  tyControls.ToolWindows, tyControls.DB.Lists, tyControls.DB.Image, tyControls.DB.Grid, DBPropEdits,
   tyControls.ComboBox, tyControls.AdvancedComboBox, tyControls.CheckComboBox,
   tyControls.OfficeComboBox, tyControls.Grid, tyControls.Columns,
   { The image-name / image-index editors: the classes they are registered for, LCL's
@@ -1231,6 +1231,13 @@ begin
     tree view have no fill to weigh. Offered again on the grid's own column class. }
   RegisterPropertyEditor(TypeInfo(Integer), TTyColumn, 'SizePriority', THiddenPropertyEditor);
   RegisterPropertyEditor(TypeInfo(Integer), TTyGridColumn, 'SizePriority', TIntegerPropertyEditor);
+  { #815: the order of a data grid's records is the dataset's. Its columns have what every grid
+    column has, and these do nothing there. }
+  RegisterPropertyEditor(TypeInfo(TTyGridSortKind), TTyDBGridColumn, 'SortKind', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(Integer), TTyDBGridColumn, 'GroupIndex', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TTySortDirection), TTyDBGridColumn, 'GroupDirection', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(Boolean), TTyDBGridColumn, 'Groupable', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TTyGridGroupInterval), TTyDBGridColumn, 'GroupInterval', THiddenPropertyEditor);
   { #167: a value list editor's rows are its own model; Items is the view's flat key list. }
   RegisterPropertyEditor(TypeInfo(TStrings), TTyValueListEditor, 'Items', THiddenPropertyEditor);
   { #163: the filter and look-in combos make their rows from Filter and Directory. }

@@ -4,7 +4,9 @@ interface
 uses
   Classes, SysUtils, Types, fpcunit, testregistry, tyControls.Hint,
   {$IFDEF LCLWin32} Windows, LMessages, tyControls.PlatformWS, tyControls.Popover, {$ENDIF}
-  Controls, Forms, tyControls.Edit, tyControls.BalloonHint, tyControls.Notification;
+  Controls, Forms, Graphics, StdCtrls, ExtCtrls, tyControls.Types, tyControls.Popup,
+  {$IFNDEF LCLWin32} tyControls.Popover, {$ENDIF}
+  tyControls.Controller, tyControls.Edit, tyControls.BalloonHint, tyControls.Notification;
 
 type
   THintTest = class(TTestCase)
@@ -56,6 +58,34 @@ type
     procedure TestANotificationLeavesTheFocus;
   end;
 
+  { #815: whose look a hint has. The hints are those LCL shows, and what is compared is the
+    colour of the window it has made. }
+  THintControllerTest = class(TTestCase)
+  private
+    FForms: array[0..2] of TForm;
+    FLabels: array[0..2] of TLabel;
+    FRed, FBlue: TTyStyleController;
+    FPause: Integer;
+    function NewLook(const AColour: string): TTyStyleController;
+    function NewHint(AOwner: TComponent; AController: TTyStyleController): TTyHint;
+    function LookOf(AWindow: THintWindow): string;
+    { the look of the hint of AControl }
+    function Look(AControl: TControl): string;
+    function DefaultLook: string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestAHintHasTheLookOfItsForm;
+    procedure TestAFormWithoutOneHasTheLastLook;
+    procedure TestWhatIsFreedIsForgotten;
+    procedure TestWithoutAControllerNothingChanges;
+    procedure TestTheHintsOfAFrame;
+    procedure TestTheTipAControlShowsItself;
+    procedure TestTheHintsInAWindowThatWasOpened;
+    procedure TestTheComponentGoesWhileItsHintIsUp;
+  end;
+
 var
   Passive178WidgetSet: Boolean = False;
 
@@ -80,6 +110,278 @@ begin
   finally
     w.Free;
   end;
+end;
+
+{ ---------------------------------------------------------- the controller of a hint --- }
+
+procedure THintControllerTest.SetUp;
+var
+  i: Integer;
+begin
+  if not Passive178WidgetSet then
+  begin
+    Forms.Application.Initialize;
+    Passive178WidgetSet := True;
+  end;
+  FPause := Application.HintPause;
+  Application.HintPause := 0;
+  FRed := NewLook('#FF0000');
+  FBlue := NewLook('#0000FF');
+  for i := 0 to 2 do
+  begin
+    FForms[i] := TForm.CreateNew(nil);
+    FForms[i].SetBounds(40, 40 + i * 140, 200, 100);
+    FLabels[i] := TLabel.Create(FForms[i]);
+    FLabels[i].AutoSize := False;
+    FLabels[i].Parent := FForms[i];
+    FLabels[i].SetBounds(10, 10, 100, 40);
+    FLabels[i].Hint := 'what it does';
+    FLabels[i].ShowHint := True;
+    FForms[i].Show;
+  end;
+end;
+
+procedure THintControllerTest.TearDown;
+var
+  i: Integer;
+begin
+  Application.ShowHint := False;       { LCL frees its window }
+  Application.ShowHint := True;
+  Application.HintPause := FPause;
+  for i := 0 to 2 do FreeAndNil(FForms[i]);
+  FreeAndNil(FRed);
+  FreeAndNil(FBlue);
+end;
+
+function THintControllerTest.NewLook(const AColour: string): TTyStyleController;
+begin
+  Result := TTyStyleController.Create(nil);
+  Result.LoadThemeCss('TyHint { background: ' + AColour + '; color: #FFFFFF; padding: 6px;'
+    + ' border-width: 0px; border-radius: 0px; }');
+end;
+
+function THintControllerTest.NewHint(AOwner: TComponent; AController: TTyStyleController): TTyHint;
+begin
+  Result := TTyHint.Create(AOwner);
+  Result.Controller := AController;
+end;
+
+function ColourName(AColour: TColor): string;
+begin
+  case AColour of
+    clRed: Result := 'red';
+    clBlue: Result := 'blue';
+  else
+    Result := ColorToString(AColour);
+  end;
+end;
+
+function THintControllerTest.LookOf(AWindow: THintWindow): string;
+var
+  bmp: TBitmap;
+begin
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(AWindow.Width, AWindow.Height);
+    AWindow.PaintTo(bmp.Canvas, 0, 0);
+    Result := ColourName(bmp.Canvas.Pixels[AWindow.Width div 2, 2]);
+  finally
+    bmp.Free;
+  end;
+end;
+
+function THintControllerTest.Look(AControl: TControl): string;
+var
+  i, n: Integer;
+begin
+  Application.CancelHint;
+  AControl.Parent.BringToFront;
+  for n := 1 to 50 do
+  begin
+    { a window that was just put up is not found under the pointer at once }
+    Application.ActivateHint(AControl.ClientToScreen(Classes.Point(AControl.Width div 2,
+      AControl.Height div 2)));
+    for i := 0 to Application.ComponentCount - 1 do
+      if (Application.Components[i] is THintWindow)
+        and THintWindow(Application.Components[i]).Visible then
+        Exit(LookOf(THintWindow(Application.Components[i])));
+    Application.ProcessMessages;
+    Sleep(10);
+  end;
+  Result := 'no hint';
+end;
+
+function THintControllerTest.DefaultLook: string;
+begin
+  Result := ColourName(TyColorToLCL(
+    TyDefaultController.Model.ResolveStyle('TyHint', '', []).Background.Color));
+end;
+
+{ Every form has one, as applications have them; the forms are made at the start, one after the
+  other. }
+procedure THintControllerTest.TestAHintHasTheLookOfItsForm;
+begin
+  NewHint(FForms[0], FRed);
+  NewHint(FForms[1], FBlue);
+  AssertEquals('the first form', 'red', Look(FLabels[0]));
+  AssertEquals('the second one', 'blue', Look(FLabels[1]));
+  AssertEquals('and the first one again', 'red', Look(FLabels[0]));
+end;
+
+procedure THintControllerTest.TestAFormWithoutOneHasTheLastLook;
+var
+  second: TTyHint;
+  owned: TForm;
+begin
+  NewHint(FForms[0], FRed);
+  AssertEquals('the only one there is', 'red', Look(FLabels[2]));
+  second := NewHint(FForms[1], FBlue);
+  AssertEquals('the one that came last', 'blue', Look(FLabels[2]));
+  second.Active := False;
+  AssertEquals('the one that is active', 'red', Look(FLabels[2]));
+  AssertEquals('on its own form too', 'red', Look(FLabels[1]));
+  second.Active := True;
+  AssertEquals('active again', 'blue', Look(FLabels[2]));
+  { a form that another one owns goes by that one }
+  owned := TForm.CreateNew(FForms[0]);
+  owned.SetBounds(300, 40, 200, 100);
+  FLabels[2].Parent := owned;
+  owned.Show;
+  AssertEquals('of a form with one', 'red', Look(FLabels[2]));
+  FLabels[2].Parent := FForms[2];
+end;
+
+procedure THintControllerTest.TestWhatIsFreedIsForgotten;
+var
+  first, second: TTyHint;
+  was: THintWindowClass;
+begin
+  was := HintWindowClass;
+  first := NewHint(FForms[0], FRed);
+  second := NewHint(FForms[1], FBlue);
+  AssertEquals('setup', 'blue', Look(FLabels[1]));
+  second.Free;
+  AssertEquals('the component', 'red', Look(FLabels[1]));
+  FreeAndNil(FRed);
+  AssertEquals('the controller', DefaultLook, Look(FLabels[0]));
+  first.Free;
+  AssertTrue('the last one: LCL''s hints are back', HintWindowClass = was);
+end;
+
+procedure THintControllerTest.TestWithoutAControllerNothingChanges;
+begin
+  NewHint(FForms[1], FBlue);
+  NewHint(FForms[0], nil);
+  AssertTrue('setup: the default look is another one', (DefaultLook <> 'red')
+    and (DefaultLook <> 'blue'));
+  AssertEquals('the form of the one without', DefaultLook, Look(FLabels[0]));
+  AssertEquals('a form with none', DefaultLook, Look(FLabels[2]));
+  AssertEquals('the other one', 'blue', Look(FLabels[1]));
+end;
+
+procedure THintControllerTest.TestTheHintsOfAFrame;
+var
+  frame: TFrame;
+begin
+  NewHint(FForms[0], FRed);
+  frame := TFrame.Create(FForms[0]);
+  frame.Parent := FForms[0];
+  frame.SetBounds(0, 0, 150, 80);
+  FLabels[1].Parent := frame;
+  NewHint(frame, FBlue);
+  AssertEquals('on the frame', 'blue', Look(FLabels[1]));
+  FLabels[1].Parent := FForms[0];
+  FLabels[1].SetBounds(155, 10, 40, 40);       { beside it }
+  AssertEquals('on its form', 'red', Look(FLabels[1]));
+end;
+
+{ A grid whose thumb is dragged and a track bar make a window of their own. }
+procedure THintControllerTest.TestTheTipAControlShowsItself;
+var
+  i: Integer;
+  w: THintWindow;
+begin
+  NewHint(FForms[0], FRed);
+  NewHint(FForms[1], FBlue);
+  for i := 0 to 1 do
+  begin
+    w := HintWindowClass.Create(FLabels[i]);
+    w.ActivateHint(w.CalcHintRect(300, 'row 7', nil), 'row 7');
+    if i = 0 then AssertEquals('on the first form', 'red', LookOf(w))
+    else AssertEquals('on the second form', 'blue', LookOf(w));
+  end;
+end;
+
+{ A popover, a drop-down and what is opened from inside them belong to the form they came from,
+  whichever component was activated last. }
+procedure THintControllerTest.TestTheHintsInAWindowThatWasOpened;
+var
+  pop: TTyPopover;
+  content: TPanel;
+  drop: TTyDropdownPopup;
+  menu: TTyOpenedForm;
+begin
+  NewHint(FForms[0], FRed);
+  NewHint(FForms[1], FBlue);
+  content := TPanel.Create(FForms[0]);
+  content.Parent := FForms[0];
+  content.SetBounds(0, 0, 160, 80);
+  FLabels[2].Parent := content;
+  pop := TTyPopover.Create(FForms[0]);
+  pop.Content := content;
+  pop.ShowFor(FLabels[0]);
+  try
+    AssertTrue('setup: the popover is up', content.Parent <> FForms[0]);
+    AssertEquals('in a popover', 'red', Look(FLabels[2]));
+  finally
+    pop.Hide;
+    Application.ProcessMessages;
+  end;
+  { a window opened from a window that was opened }
+  drop := TTyDropdownPopup.Create;
+  menu := TTyOpenedForm.CreateNew(nil);
+  try
+    drop.SetContent(content);
+    drop.Popup(FLabels[0], 160, 80);
+    AssertEquals('in a drop-down', 'red', Look(FLabels[2]));
+    menu.BorderStyle := bsNone;
+    menu.Opener := GetParentForm(content);
+    menu.SetBounds(300, 300, 200, 100);
+    FLabels[2].Parent := menu;
+    menu.Show;
+    AssertEquals('one further', 'red', Look(FLabels[2]));
+    menu.Opener := FForms[1];
+    AssertEquals('from the other form', 'blue', Look(FLabels[2]));
+    { nothing keeps two windows from naming each other }
+    menu.Opener := menu;
+    AssertEquals('from nowhere: the last one', 'blue', Look(FLabels[2]));
+  finally
+    FLabels[2].Parent := FForms[2];
+    menu.Free;
+    drop.Close;
+    content.Parent := FForms[0];
+    drop.Free;
+  end;
+end;
+
+{ The window LCL has made stays up, and the system may ask it to paint. }
+procedure THintControllerTest.TestTheComponentGoesWhileItsHintIsUp;
+var
+  own: TTyHint;
+  w: THintWindow;
+  i: Integer;
+begin
+  own := NewHint(FForms[0], FRed);
+  NewHint(FForms[1], FBlue);
+  AssertEquals('setup', 'red', Look(FLabels[0]));
+  w := nil;
+  for i := 0 to Application.ComponentCount - 1 do
+    if Application.Components[i] is THintWindow then w := THintWindow(Application.Components[i]);
+  AssertTrue('setup: it is up', (w <> nil) and w.Visible);
+  own.Controller := nil;
+  own.Free;
+  AssertEquals('the one that is left', 'blue', LookOf(w));
 end;
 
 procedure TPassive178Test.SetUp;
@@ -458,6 +760,7 @@ initialization
   RegisterTest(TPassiveActivation615Test);
   {$ENDIF}
   RegisterTest(THintTest);
+  RegisterTest(THintControllerTest);
 {$IFDEF LCLWin32}
 finalization
   FreeAndNil(Passive615Form);

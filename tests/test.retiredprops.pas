@@ -19,7 +19,8 @@ uses
   tyControls.ShellComboBox, tyControls.Grid, tyControls.Edit, tyControls.MaskEdit,
   tyControls.Memo, tyControls.SpinEdit, tyControls.DateTimePicker, tyControls.MultiTrackBar,
   tyControls.Terminal, tyControls.ShellListView, tyControls.ShellTreeView, tyControls.Panel,
-  tyControls.ListView, tyControls.DB.Edits, tyControls.DB.Lists, tyControls.ToolWindows;
+  tyControls.ListView, tyControls.DB.Edits, tyControls.DB.Lists, tyControls.ToolWindows,
+  tyControls.Menu, tyControls.DropButtons, tyControls.RibbonAppMenu;
 
 type
   TRetiredPropertiesTest = class(TTestCase)
@@ -42,6 +43,7 @@ type
     procedure TestALookupListBoxDropsMultiSelect;
     procedure TestTheControlsWithNoChildrenDropChildSizing;
     procedure TestAToolWindowActionsAreaDropsItsLayoutProperties;
+    procedure TestTheApplicationMenuDropsItsDropDownMenu;
     procedure TestTheReadersOwnHandlerStillHearsTheRest;
   end;
 
@@ -320,6 +322,32 @@ begin
     AssertTrue(Kinds[i] + ': the layout too', c.ChildSizing.Layout = cclNone);
   end;
   AssertEquals('saved again, the form holds no ChildSizing', 0, Pos('ChildSizing', FormText(FForm)));
+end;
+
+{ #815: the menu the ribbon's application button drops is made from Commands each time; the one
+  set here never opened. }
+procedure TRetiredPropertiesTest.TestTheApplicationMenuDropsItsDropDownMenu;
+var
+  m: TTyRibbonAppMenu;
+begin
+  AssertNull('TTyRibbonAppMenu does not publish DropDownMenu',
+    GetPropInfo(TTyRibbonAppMenu, 'DropDownMenu'));
+  AssertNotNull('a menu button does', GetPropInfo(TTyMenuButton, 'DropDownMenu'));
+  FForm := FromText(Head +
+    '  object M1: TTyRibbonAppMenu' + LineEnding +
+    '    DropDownMenu = P1' + LineEnding +
+    '    Commands = P2' + LineEnding +
+    '    Width = 180' + LineEnding +
+    '  end' + LineEnding +
+    '  object P1: TTyPopupMenu' + LineEnding +
+    '  end' + LineEnding +
+    '  object P2: TTyPopupMenu' + LineEnding +
+    '  end' + LineEnding + Tail);
+  m := FForm.FindComponent('M1') as TTyRibbonAppMenu;
+  AssertEquals('what follows it is read', 180, m.Width);
+  AssertSame('the commands too', FForm.FindComponent('P2'), m.Commands);
+  AssertNull('the value is dropped', m.DropDownMenu);
+  AssertEquals('saved again: no DropDownMenu', 0, Pos('DropDownMenu', FormText(FForm)));
 end;
 
 { #186: a tool window's actions area is placed and sized by its window and lays its children out

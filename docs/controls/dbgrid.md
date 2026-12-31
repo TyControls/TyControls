@@ -53,7 +53,7 @@
 
 ## 4. 列
 
-`Columns` 是一个 `TTyDBGridColumns`，项是 `TTyDBGridColumn`：继承了本库表格列的全部属性（`EditorKind`、`PickList`、`ReadOnly`、`ValueChecked` 等），另加 `FieldName`、`DisplayFormat` 和只读的 `Field`。
+`Columns` 是一个 `TTyDBGridColumns`，项是 `TTyDBGridColumn`：继承了本库表格列的全部属性（`EditorKind`、`PickList`、`ReadOnly`、`ValueChecked` 等），另加 `FieldName`、`DisplayFormat` 和只读的 `Field`。只有排序和分组用的几个（`SortKind`、`GroupIndex`、`GroupDirection`、`Groupable`、`GroupInterval`）在这里不起作用，对象查看器不列出，见第 9 节。
 
 - **自动列**：没有设计期列、`dgeAutoColumns` 开着时，数据集打开就按字段各建一列——字段的可见性、`DisplayName` 作标题、按 `DisplayWidth` 换算的宽度、对齐、只读。自动列不写进 `.lfm`，设计器里也不建；加一个设计期列，自动列就全部撤掉（LCL 同样如此）。
 - **设计期列**：只显示列出的字段。标题、宽度、对齐在用户没设之前跟着字段走（字段的 `DisplayLabel` 改了，标题跟着改）；设过的才写进 `.lfm`。
