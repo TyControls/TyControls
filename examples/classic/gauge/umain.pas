@@ -102,7 +102,7 @@ begin
   ThemeCombo.ItemIndex := ThemeCombo.Items.IndexOf('default');
   TyDefaultController.ThemeName := 'default';
 
-  // Sparkline data can't be a .lfm property (SetValues is a method).
+  // The samples from code, as numbers; Values takes them as text in the Object Inspector.
   Spark.SetValues([3, 5, 4, 8, 6, 9, 7, 11, 9, 13, 10, 14]);
   // Same samples, ssBar style on a FIXED 0..20 range: the bars sit low and flat where
   // the auto-ranged line above fills the whole box — that is what AutoRange buys you.
