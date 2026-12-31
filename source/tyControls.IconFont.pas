@@ -215,6 +215,8 @@ type
     class function PackFamily: string; virtual; abstract;
   public
     constructor Create(AOwner: TComponent); override;
+  published
+    property FontFamily nodefault;   // starts as PackFamily (#811)
   end;
 
 { Pure: parse a hex codepoint string ('F0C7', '0xF0C7', '$F0C7', 'U+F0C7'),

@@ -23,7 +23,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
   published
-    property CurrencySymbol: string read FCurrencySymbol write SetCurrencySymbol;
+    property CurrencySymbol: string read FCurrencySymbol write SetCurrencySymbol nodefault;
     property SymbolBefore: Boolean read FSymbolBefore write SetSymbolBefore default True;
   end;
 

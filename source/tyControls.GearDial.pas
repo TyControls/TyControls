@@ -64,7 +64,7 @@ type
     property Teeth: Integer read FTeeth write SetTeeth default 12;
     property Step: Double read FStep write FStep;
     property ShowValue: Boolean read FShowValue write SetShowValue default False;
-    property ValueFormat: string read FValueFormat write SetValueFormat;
+    property ValueFormat: string read FValueFormat write SetValueFormat nodefault;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property Font;
     property Align;

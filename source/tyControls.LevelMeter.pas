@@ -70,7 +70,7 @@ type
     property Segments: Integer read FSegments write SetSegments default 0;
     property PeakHold: Boolean read FPeakHold write SetPeakHold default False;
     property ShowValue: Boolean read FShowValue write SetShowValue default False;
-    property ValueFormat: string read FValueFormat write SetValueFormat;
+    property ValueFormat: string read FValueFormat write SetValueFormat nodefault;
     property AnimationsEnabled: Boolean read FAnimEnabled write FAnimEnabled default True;
     property Font;
     property Align;

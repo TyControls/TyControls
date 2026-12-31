@@ -3786,7 +3786,7 @@ type
     { 分组行的格式串:%s = 分组值,%d = 组内行数。
       #277: two more arguments, %2:s the grouped column's caption and %3:s the subtotals of
       every aggregated column joined with ', '. A format of the first two keeps working. }
-    property GroupRowFormat: string read FGroupRowFormat write SetGroupRowFormat;
+    property GroupRowFormat: string read FGroupRowFormat write SetGroupRowFormat nodefault;
     property OnGetGroupText: TTyGridGroupTextEvent read FOnGetGroupText write FOnGetGroupText;
     property SelectionMode: TTyGridSelectionMode
       read FSelectionMode write SetSelectionMode default gsmCell;

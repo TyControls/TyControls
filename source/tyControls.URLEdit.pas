@@ -18,6 +18,8 @@ type
     constructor Create(AOwner: TComponent); override;
     // Launch the current text as a URL in the default browser (also fired by the button).
     procedure OpenURL;
+  published
+    property TextHint nodefault;   // starts as 'https://...' (#811)
   end;
 
 implementation

@@ -75,7 +75,7 @@ type
       (include/progressbar.inc:48) and gives no way to change it; ours defaults to the
       plain percentage, which is what the readout is actually used for, and is
       settable. }
-    property BarTextFormat: string read FBarTextFormat write SetBarTextFormat;
+    property BarTextFormat: string read FBarTextFormat write SetBarTextFormat nodefault;
     // On by default. When enabled and the control has a window handle, changing
     // Position eases the fill from the old to the new value; with no handle
     // (every render test) it snaps, preserving the existing exact-pixel tests.

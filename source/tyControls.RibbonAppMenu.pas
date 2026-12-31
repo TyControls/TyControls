@@ -110,6 +110,9 @@ type
     { Logical-px inset from the form top the backstage is shown below (= the title-bar
       height, so the backstage covers everything except the title bar). }
     property BackstageTopInset: Integer read FBackstageTopInset write FBackstageTopInset default 0;
+    { #811: they start as 'primary' and 'File'; nodefault writes an emptied one to the form. }
+    property StyleClass nodefault;
+    property Caption nodefault;
   end;
 
 implementation

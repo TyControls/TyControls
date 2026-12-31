@@ -89,7 +89,7 @@ uses
   test.litetrio.events,
   test.datetime.events,
   test.popup,
-  test.defaults.guard,
+  test.defaults.guard, test.emptytext,
   test.fontprecedence,
   test.partfont,
   test.autosize.effect,
