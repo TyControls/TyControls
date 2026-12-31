@@ -189,6 +189,7 @@ uses
   test.tabsheet,
   test.pagecontrol,
   test.pagecontrol.streaming,
+  test.page.bounds,
   test.version,
   test.windoweffects,
   test.windowframe, test.titlebar.secondary,

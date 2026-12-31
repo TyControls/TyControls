@@ -267,6 +267,53 @@ type
     function RasterHeight: Integer;
   end;
 
+  { #809. How big a page was when its form was saved. A page writes no bounds, since its host
+    sizes it, but the reader measures the right and bottom anchors of the controls on it from its
+    size, and from the host's when it has none. TTabSheet publishes ClientWidth and ClientHeight
+    for this. Here the two are in the form file under the same names, but not published: a file
+    that inherits the page -- of an inherited form, or of a form with a frame -- always has them,
+    and says with ClientWidthInherited and ClientHeightInherited which are as in its base. Those
+    follow the base when it changes later; until the base has a size in its file, the number
+    counts. A file that places controls on the page and has no size is from before: its controls
+    were placed without one from the base, so they are measured from the host as then.
+
+    The page calls BeginRead and EndRead around its inherited ReadState, Define from its
+    DefineProperties, and BeforeLoaded before its inherited Loaded. }
+  TTyPageSize = class
+  private
+    type
+      TPlace = record
+        Control: TControl;
+        Bounds: TRect;
+      end;
+      { [False] is the width, [True] the height. }
+      TLengths = array[Boolean] of Integer;
+      TFlags = array[Boolean] of Boolean;
+  private
+    FPage: TWinControl;
+    FSize: TLengths;                // from the files read so far; 0 = measure from the host
+    FGiven: TFlags;                 // LCL was given a size, and does not forget it
+    FPlaces: array of TPlace;       // where the controls were before this file
+    FRead: TLengths;                // what this file has, 0 for none
+    FReadInherited: TFlags;
+    function LiveSize(AHeight: Boolean): Integer;
+    procedure Give(AHeight: Boolean; AValue: Integer);
+    procedure ReadWidth(AReader: TReader);
+    procedure ReadHeight(AReader: TReader);
+    procedure ReadWidthInherited(AReader: TReader);
+    procedure ReadHeightInherited(AReader: TReader);
+    procedure WriteWidth(AWriter: TWriter);
+    procedure WriteHeight(AWriter: TWriter);
+    procedure WriteTrue(AWriter: TWriter);
+  public
+    constructor Create(APage: TWinControl);
+    procedure BeginRead;
+    procedure EndRead;
+    { ABase: that of the page AFiler compares this one with, or nil. }
+    procedure Define(AFiler: TFiler; ABase: TTyPageSize);
+    procedure BeforeLoaded;
+  end;
+
   { The parents a control's inherited controller was resolved through, nearest first, up to
     the top, and the controller generation it was resolved in. See TyBindController. }
   TTyParentChain = record
@@ -1603,6 +1650,145 @@ begin
   if not above or (TFloorControlAccess(top).AutoSizingLockCount = 0)
      or TFloorControlAccess(top).AutoSizingAll then FLeftPPI := 0;
   Result := FLeftPPI = AControl.Font.PixelsPerInch;
+end;
+
+{ TTyPageSize }
+
+{ What LCL measures from when a page has no size (TWinControl.Loaded). }
+function PageHostSize(APage: TWinControl; AHeight: Boolean): Integer;
+var
+  c: TControl;
+begin
+  { a file from before the bounds were left out }
+  if AHeight then Result := APage.ReadBounds.Bottom - APage.ReadBounds.Top
+  else Result := APage.ReadBounds.Right - APage.ReadBounds.Left;
+  c := APage.Parent;
+  while (Result <= 0) and (c <> nil) do
+  begin
+    if AHeight then Result := c.ClientHeight else Result := c.ClientWidth;
+    if Result <= 0 then
+      if AHeight then Result := c.Height else Result := c.Width;
+    c := c.Parent;
+  end;
+end;
+
+constructor TTyPageSize.Create(APage: TWinControl);
+begin
+  inherited Create;
+  FPage := APage;
+end;
+
+{ The page's own size, or the host's as long as it was never laid out. }
+function TTyPageSize.LiveSize(AHeight: Boolean): Integer;
+begin
+  if AHeight then Result := FPage.ClientHeight else Result := FPage.ClientWidth;
+  if Result <= 0 then Result := PageHostSize(FPage, AHeight);
+end;
+
+procedure TTyPageSize.Give(AHeight: Boolean; AValue: Integer);
+begin
+  { While the page is loading LCL only notes these down, for the anchors. }
+  if AHeight then FPage.ClientHeight := AValue else FPage.ClientWidth := AValue;
+  FGiven[AHeight] := True;
+end;
+
+procedure TTyPageSize.ReadWidth(AReader: TReader);
+begin
+  FRead[False] := AReader.ReadInteger;
+end;
+
+procedure TTyPageSize.ReadHeight(AReader: TReader);
+begin
+  FRead[True] := AReader.ReadInteger;
+end;
+
+procedure TTyPageSize.ReadWidthInherited(AReader: TReader);
+begin
+  FReadInherited[False] := AReader.ReadBoolean;
+end;
+
+procedure TTyPageSize.ReadHeightInherited(AReader: TReader);
+begin
+  FReadInherited[True] := AReader.ReadBoolean;
+end;
+
+procedure TTyPageSize.WriteWidth(AWriter: TWriter);
+begin
+  AWriter.WriteInteger(FPage.ClientWidth);
+end;
+
+procedure TTyPageSize.WriteHeight(AWriter: TWriter);
+begin
+  AWriter.WriteInteger(FPage.ClientHeight);
+end;
+
+procedure TTyPageSize.WriteTrue(AWriter: TWriter);
+begin
+  AWriter.WriteBoolean(True);
+end;
+
+procedure TTyPageSize.Define(AFiler: TFiler; ABase: TTyPageSize);
+var
+  has: Boolean;
+
+  function AsInBase(AHeight: Boolean): Boolean;
+  begin
+    Result := has and (ABase <> nil) and (ABase.LiveSize(AHeight) = LiveSize(AHeight));
+  end;
+
+begin
+  { Nothing is measured from a page without controls, and one that was never laid out has no
+    size to measure from. }
+  has := (AFiler is TWriter) and (FPage.ControlCount > 0)
+    and (FPage.ClientWidth > 0) and (FPage.ClientHeight > 0);
+  AFiler.DefineProperty('ClientHeight', @ReadHeight, @WriteHeight, has);
+  AFiler.DefineProperty('ClientWidth', @ReadWidth, @WriteWidth, has);
+  AFiler.DefineProperty('ClientHeightInherited', @ReadHeightInherited, @WriteTrue, AsInBase(True));
+  AFiler.DefineProperty('ClientWidthInherited', @ReadWidthInherited, @WriteTrue, AsInBase(False));
+end;
+
+procedure TTyPageSize.BeginRead;
+var
+  i: Integer;
+begin
+  FRead := Default(TLengths);
+  FReadInherited := Default(TFlags);
+  SetLength(FPlaces, FPage.ControlCount);
+  for i := 0 to High(FPlaces) do
+  begin
+    FPlaces[i].Control := FPage.Controls[i];
+    FPlaces[i].Bounds := FPage.Controls[i].ReadBounds;
+  end;
+end;
+
+procedure TTyPageSize.EndRead;
+var
+  placed, h: Boolean;
+  i: Integer;
+begin
+  placed := FPage.ControlCount <> Length(FPlaces);
+  for i := 0 to High(FPlaces) do
+    if FPlaces[i].Control.ReadBounds <> FPlaces[i].Bounds then placed := True;
+  FPlaces := nil;
+  for h in Boolean do
+    if FRead[h] > 0 then
+    begin
+      if not FReadInherited[h] or (FSize[h] = 0) then FSize[h] := FRead[h];
+      Give(h, FSize[h]);
+    end
+    else if placed then
+      FSize[h] := 0;
+end;
+
+procedure TTyPageSize.BeforeLoaded;
+var
+  h: Boolean;
+begin
+  if not (csLoading in FPage.ComponentState) then Exit;
+  { Without a size from an earlier file LCL takes the host's by itself. }
+  for h in Boolean do
+    if (FSize[h] = 0) and FGiven[h] then
+      Give(h, PageHostSize(FPage, h));
 end;
 
 { TTyCheckActionLink }
