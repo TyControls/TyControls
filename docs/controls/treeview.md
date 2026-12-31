@@ -632,7 +632,7 @@ Tree.OnNodeMoved := @OnMoved;
 
 - ~~`Items` / `TTreeNodes` / `Node.Text` 那套可流式化的节点对象模型没有，也不打算有~~ —— **已实现**，见第 3.5 节。结论从"不打算有"翻过来的理由：本库一个文件之外的 `TTyListView` 早就同时有集合模式与虚拟模式（`OwnerData`），并且只有一处模式分支；树照抄那条约定即可，虚拟路径逐字节不变。仍与 LCL 有两处**有意**的差异：
   - `.lfm` 里存的是**可读的集合文本块**（`Items = <item Text=... Level=...>`），不是 LCL 的 `Items.Data` 十六进制 blob——所以 LCL 的 `.lfm` 节点块不能直接拷过来，反之亦然；
-  - 条目**没有** `SubItems`：LCL 的 `TTreeNode` 也没有，所以多列树的第 2 列及以后在条目模式下是空的。要多列内容仍需虚拟模式。这是个纯增量的缺口，以后补不会破坏现在的行为。
+  - 条目**没有** `SubItems`：LCL 的 `TTreeNode` 也没有，所以多列树在条目模式下只有主列（`MainColumn`）有字，其余的列是空的（主列隐藏了或者没有主列时，字在看得见的第一列）：适宽只量标题，按这样的列排序不改变顺序。要多列内容仍需虚拟模式。这是个纯增量的缺口，以后补不会破坏现在的行为。
 - `ToolTips`：没有这个属性，对应的是 `Options` 里的 `toCutTextHints`（#719），默认关（LCL 默认开）。提示走 LCL 通常的提示窗口，停顿一下才出现，位置在指针下方，不像 LCL 那样立刻显示在节点上或它旁边。
 - `Cut` / `DropTarget` 逐节点显示态、逐节点 `Enabled` / `DisabledFontColor`、`OnCustomDraw*` 整行/整控件分阶段绘制（单元格这一级有 `OnBeforeCellPaint` / `OnDrawNode` / `OnAfterCellPaint`）、`InsertMark*` 外部拖放插入标记——均未实现。`SortType`、`MultiSelectStyle`、存取文件已经有了（#416）。
 - `MultiSelectStyle` 的 `msVisibleOnly` 照 LCL 的意思：只管范围选择走不走进折叠分支。VCL 还会在下一次选择手势时把已经被折叠藏起来的选中节点放掉，这里不这么做（默认带 `msVisibleOnly`，照做会改掉现有树的行为）。

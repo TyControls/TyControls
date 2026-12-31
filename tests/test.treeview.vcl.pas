@@ -53,6 +53,7 @@ type
     FCtl: TTyStyleController;
     FTree: TTvVclAccess;
     FRed, FStates: TImageList;   { Images: red at 0; StateImages: blue at 0, green at 1 }
+    FSame: string;
     procedure SetUp; override;
     procedure TearDown; override;
     function  MakeList(const AColours: array of TColor): TImageList;
@@ -68,6 +69,10 @@ type
     function  N(I: Integer): PTyTreeNode;
     { the node of the item captioned AText }
     function  ItemNode(const AText: string): PTyTreeNode;
+    { a virtual tree of ARows rows that has AText, FSame from then on, in every column: an item
+      has its text in the main one only (#813) }
+    procedure EveryCellSays(const AText: string; ARows: Integer);
+    procedure SayTheSame(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
   end;
 
   TTreeStateImageTest = class(TTreeVclTestBase)
@@ -106,6 +111,8 @@ type
     procedure CheckCaptionClearOfIcon(const AWhat: string; AIconW: Integer);
     procedure DrawDefault(Sender: TTyCustomTreeView; ACanvas: TCanvas; Node: PTyTreeNode;
       Column: Integer; const ACellRect: TRect);
+    procedure FirstImage(Sender: TTyCustomTreeView; Node: PTyTreeNode; Kind: TTyVTImageKind;
+      Column: Integer; var Ghosted: Boolean; var ImageIndex: Integer);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -397,6 +404,7 @@ type
     function  Written: string;
   published
     procedure TestItAgreesWithThePaint;
+    procedure TestItAgreesWithThePaintInAnotherColumn;
     procedure TestItAgreesWithThePaintAt150AndMirrored;
     procedure TestTheViewDoesNotCutACell;
     procedure TestWithoutColumnsTheViewDoes;
@@ -689,6 +697,20 @@ begin
   FreeAndNil(FStates);
   FreeAndNil(FRed);
   FreeAndNil(FCtl);
+end;
+
+procedure TTreeVclTestBase.SayTheSame(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var Text: string);
+begin
+  Text := FSame;
+end;
+
+procedure TTreeVclTestBase.EveryCellSays(const AText: string; ARows: Integer);
+begin
+  FTree.Items.Clear;
+  FSame := AText;
+  FTree.OnGetText := @SayTheSame;
+  FTree.RootNodeCount := ARows;
 end;
 
 function TTreeVclTestBase.N(I: Integer): PTyTreeNode;
@@ -1475,6 +1497,12 @@ begin
   Sender.DefaultDrawCell(ACanvas, Node, Column, ACellRect);
 end;
 
+procedure TTreeWideIconTest.FirstImage(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  Kind: TTyVTImageKind; Column: Integer; var Ghosted: Boolean; var ImageIndex: Integer);
+begin
+  ImageIndex := 0;
+end;
+
 { Breaks when DefaultDrawCell, which an owner-draw handler calls, puts the icon elsewhere than
   the tree's own paint. }
 procedure TTreeWideIconTest.TestDefaultDrawCellDrawsTheSame;
@@ -1518,15 +1546,17 @@ var
   full: Boolean;
   p, q: TBGRAPixel;
   r0, r1: TRect;
+  first: PTyTreeNode;
 begin
   FTree.Header.Columns.Add.Width := 140;
   FTree.Header.Columns.Add.Width := 140;
-  FTree.Items.AddChild(nil, 'Alpha').ImageIndex := 0;
-  FTree.Items.AddChild(nil, 'Beta').ImageIndex := 0;
+  EveryCellSays('Alpha', 2);
+  FTree.OnGetImageIndex := @FirstImage;
   UseIcons(24, 24);
   FTree.HideSelection := False;
-  FTree.FocusedNode := N(0);
-  AssertTrue(FTree.GetCellRect(N(0), 1, r0) and FTree.GetCellRect(N(1), 1, r1));
+  first := FTree.GetFirst;
+  FTree.FocusedNode := first;
+  AssertTrue(FTree.GetCellRect(first, 1, r0) and FTree.GetCellRect(first^.NextSibling, 1, r1));
   for full := False to True do
   begin
     FTree.OnDrawNode := nil;
@@ -1549,7 +1579,7 @@ begin
       Span(a, r1, True, x, y);
       AssertTrue('precondition: it has text', x >= 0);
       { the main column's text on the selection, in the selection's white }
-      AssertTrue(FTree.DisplayTextLeft(N(0), x));
+      AssertTrue(FTree.DisplayTextLeft(first, x));
       AssertTrue(BoolToStr(full, 'full row', 'caption only') + ': the selected caption',
         CountColour(b, Rect(x, r0.Top, x + 25, r0.Bottom), 255, 255, 255) > 8);
     finally
@@ -3712,7 +3742,7 @@ var
 begin
   Columns([60, 60]);
   FTree.Header.Options := FTree.Header.Options - [hoVisible];
-  FTree.Items.AddChild(nil, 'x');
+  EveryCellSays('x', 1);
   differ := 0;
   odd := 0;
   bmp := TBGRABitmap.Create(1, 1);
@@ -3731,7 +3761,7 @@ begin
         twice := bmp.TextSize(t).cx;
         if (twice + 1) div 2 <> once then Inc(differ);
         if twice mod 2 = 1 then Inc(odd);
-        FTree.Items[0].Text := t;
+        FSame := t;
         FTree.AutoFitColumn(1);
         w := FTree.Header.Columns[1].Width - 8;   { less the cell's two pads }
         AssertEquals(Format('size %d, "%s" is whole', [sz, t]), t, TyEllipsisFit(bmp, t, w * 2));
@@ -4212,16 +4242,26 @@ begin
     StateIndex := 0;
   end;
   CheckAgrees('the main column', 0);
-  CheckAgrees('another column', 1);
   FTree.HideSelection := False;
   FTree.FocusedNode := N(0);
   CheckAgrees('selected: bold', 0);
-  CheckAgrees('selected, another column: not on the highlight', 1);
+  FTree.OnPaintText := @BiggerFirst;
+  CheckAgrees('in the font of OnPaintText', 0);
+end;
+
+procedure TTreeCutTextTest.TestItAgreesWithThePaintInAnotherColumn;
+begin
+  FCtl.LoadThemeCss(THEME_CSS + ' TyTreeNode:selected { font-weight: 700; color: #000000; }');
+  Columns([100, 100]);
+  EveryCellSays('Alphabetical', 1);
+  CheckAgrees('another column', 1);
+  FTree.HideSelection := False;
+  FTree.FocusedNode := FTree.GetFirst;
+  CheckAgrees('selected: not on the highlight', 1);
   FTree.Options := FTree.Options + [toFullRowSelect];
   CheckAgrees('the whole row selected', 1);
   FTree.OnPaintText := @BiggerFirst;
-  CheckAgrees('in the font of OnPaintText', 0);
-  CheckAgrees('and in another column', 1);
+  CheckAgrees('in the font of OnPaintText', 1);
 end;
 
 procedure TTreeCutTextTest.TestItAgreesWithThePaintAt150AndMirrored;
@@ -4230,7 +4270,7 @@ begin
   FTree.SetBounds(0, 0, 500, 200);
   Columns([100, 100]);
   FTree.Images := FRed;
-  FTree.Items.AddChild(nil, 'Alphabetical');
+  EveryCellSays('Alphabetical', 1);
   CheckAgrees('at 150%, the main column', 0);
   CheckAgrees('at 150%, another', 1);
   FTree.BiDiMode := bdRightToLeft;
@@ -4241,15 +4281,16 @@ end;
 { Breaks when a cell counts as cut because the view ends in it, or because it is out of view. }
 procedure TTreeCutTextTest.TestTheViewDoesNotCutACell;
 var
-  i: Integer;
+  last: PTyTreeNode;
 begin
   Columns([280, 200, 60]);
-  FTree.Items.AddChild(nil, WIDE);
-  AssertFalse('column 1 begins 20 px before the view ends', FTree.IsTextCut(N(0), 1));
-  AssertTrue('column 2, out of view, is too narrow', FTree.IsTextCut(N(0), 2));
-  for i := 1 to 40 do FTree.Items.AddChild(nil, WIDE);
-  AssertFalse('a row out of view', FTree.IsTextCut(N(40), 0));
-  AssertTrue('and there', FTree.IsTextCut(N(40), 2));
+  EveryCellSays(WIDE, 1);
+  AssertFalse('column 1 begins 20 px before the view ends', FTree.IsTextCut(FTree.GetFirst, 1));
+  AssertTrue('column 2, out of view, is too narrow', FTree.IsTextCut(FTree.GetFirst, 2));
+  FTree.RootNodeCount := 41;
+  last := FTree.GetLastChild(FTree.RootNode);
+  AssertFalse('a row out of view', FTree.IsTextCut(last, 0));
+  AssertTrue('and there', FTree.IsTextCut(last, 2));
 end;
 
 { Without columns the text has the view to itself: breaks when one that runs out of it at the
@@ -4320,15 +4361,15 @@ begin
   FTree.Items[0].Text := 'One' + LineEnding + 'two';
   AssertTrue('a second line, which no row shows', FTree.IsTextCut(N(0), -1));
   Columns([200, 20]);
-  FTree.Items[0].Text := WIDE;
-  AssertTrue('precondition', FTree.IsTextCut(N(0), 1));
+  EveryCellSays(WIDE, 1);
+  AssertTrue('precondition', FTree.IsTextCut(FTree.GetFirst, 1));
   FTree.Header.Columns[1].Visible := False;
-  AssertFalse('a hidden column', FTree.IsTextCut(N(0), 1));
-  AssertFalse('no such column', FTree.IsTextCut(N(0), 2));
-  AssertFalse('the main column, as -1', FTree.IsTextCut(N(0), -1));
+  AssertFalse('a hidden column', FTree.IsTextCut(FTree.GetFirst, 1));
+  AssertFalse('no such column', FTree.IsTextCut(FTree.GetFirst, 2));
+  AssertFalse('the main column, as -1', FTree.IsTextCut(FTree.GetFirst, -1));
   FTree.Images := FRed;
   FTree.Header.Columns[0].Width := 12;
-  AssertTrue('a column its image fills', FTree.IsTextCut(N(0), -1));
+  AssertTrue('a column its image fills', FTree.IsTextCut(FTree.GetFirst, -1));
 end;
 
 { Breaks when the option does nothing, when a cell whose text fits shows it, when the hint is

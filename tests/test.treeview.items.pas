@@ -17,8 +17,8 @@ unit test.treeview.items;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
-  tyControls.TreeView, tyControls.Columns;
+  Classes, SysUtils, Types, Controls, Forms, Graphics, BGRABitmap, BGRABitmapTypes,
+  fpcunit, testregistry, tyControls.TreeView, tyControls.Columns;
 
 type
   TTreeViewItemsTest = class(TTestCase)
@@ -122,6 +122,33 @@ type
     procedure DropInABatchMovesEveryCarriedRow;
     procedure DropInAnItemsBatchMovesEveryCarriedRow;
     procedure ExpandUnderTheHeaderSortInABatchKeepsTheParents;
+  end;
+
+  { #813: an item has one text, and it is the main column's. The columns are 100 px, the items
+    B, A, C on the top level. }
+  TTreeViewItemColumnsTest = class(TTestCase)
+  private
+    FTree: TBatchTree;
+    FHeard: string;
+    procedure TextOfAll(Sender: TTyCustomTreeView; Node: PTyTreeNode; var Text: string);
+    procedure NewText(Sender: TTyCustomTreeView; Node: PTyTreeNode; Column: Integer;
+      const Text: string);
+    { which columns of the first row have writing, '01' for both; ASelf: the cells an application
+      draws with DefaultDrawCell }
+    function Written(ASelf: Boolean = False): string;
+    function Order: string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheTextIsInTheMainColumn;
+    procedure TestTheTextOfATreeWithNoMainColumn;
+    procedure TestTheTextOfATreeWhoseMainColumnIsHidden;
+    procedure TestAColumnIsFittedToWhatItShows;
+    procedure TestNoHintForAnEmptyCell;
+    procedure TestTheEditorOfAnEmptyCellIsEmpty;
+    procedure TestSortingByAnEmptyColumnMovesNothing;
+    procedure TestTheVirtualModeIsAsItWas;
   end;
 
   TItemsHostForm = class(TForm)
@@ -1401,7 +1428,185 @@ begin
   AssertTrue(Tree.Expanded[p.Node]);
 end;
 
+{ ================================================ the columns of an item, #813 ===== }
+
+procedure TTreeViewItemColumnsTest.SetUp;
+begin
+  FTree := TBatchTree.Create(nil);
+  FTree.SetBounds(0, 0, 300, 200);
+  FTree.Font.PixelsPerInch := 96;
+  FTree.Header.Columns.Add.Text := 'one';
+  FTree.Header.Columns.Add.Text := 'two';
+  FTree.Header.MainColumn := 0;
+  FTree.Items.AddChild(nil, 'Berlin');
+  FTree.Items.AddChild(nil, 'Amsterdam');
+  FTree.Items.AddChild(nil, 'Copenhagen');
+  FHeard := '';
+end;
+
+procedure TTreeViewItemColumnsTest.TearDown;
+begin
+  FreeAndNil(FTree);
+end;
+
+procedure TTreeViewItemColumnsTest.TextOfAll(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  var Text: string);
+begin
+  Text := 'virtual';
+end;
+
+procedure TTreeViewItemColumnsTest.NewText(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+  Column: Integer; const Text: string);
+begin
+  FHeard := FHeard + Format('%d:%s ', [Column, Text]);
+end;
+
+function TTreeViewItemColumnsTest.Written(ASelf: Boolean): string;
+var
+  bmp: TBitmap;
+  shot: TBGRABitmap;
+  c, x, y: Integer;
+  r: TRect;
+  ink: Boolean;
+begin
+  Result := '';
+  bmp := TBitmap.Create;
+  try
+    bmp.PixelFormat := pf32bit;
+    bmp.SetSize(300, 200);
+    bmp.Canvas.Brush.Color := clWhite;
+    bmp.Canvas.FillRect(0, 0, 300, 200);
+    if not ASelf then FTree.RenderTo(bmp.Canvas, Rect(0, 0, 300, 200), 96);
+    for c := 0 to 1 do
+    begin
+      if not FTree.Header.Columns[c].Visible then Continue;
+      AssertTrue('setup: a cell', FTree.GetCellRect(FTree.Items[0].Node, c, r));
+      if ASelf then FTree.DefaultDrawCell(bmp.Canvas, FTree.Items[0].Node, c, r);
+      InflateRect(r, -3, -3);
+      shot := TBGRABitmap.Create(bmp);
+      try
+        ink := False;
+        for y := r.Top to r.Bottom - 1 do
+          for x := r.Left to r.Right - 1 do
+            if shot.GetPixel(x, y) <> shot.GetPixel(r.Left, r.Top) then ink := True;
+      finally
+        shot.Free;
+      end;
+      if ink then Result := Result + IntToStr(c);
+    end;
+  finally
+    bmp.Free;
+  end;
+end;
+
+function TTreeViewItemColumnsTest.Order: string;
+var
+  n: PTyTreeNode;
+begin
+  Result := '';
+  n := FTree.GetFirst;
+  while n <> nil do
+  begin
+    Result := Result + FTree.NodeText[n][1];
+    n := n^.NextSibling;
+  end;
+end;
+
+procedure TTreeViewItemColumnsTest.TestTheTextIsInTheMainColumn;
+begin
+  AssertEquals('the first one', '0', Written);
+  AssertEquals('drawn by the application', '0', Written(True));
+  FTree.Header.MainColumn := 1;
+  AssertEquals('the second one', '1', Written);
+  AssertEquals('drawn by the application too', '1', Written(True));
+  AssertEquals('it is still the text of the node', 'Berlin', FTree.NodeText[FTree.Items[0].Node]);
+end;
+
+{ A flat list has no main column, and the items their text. }
+procedure TTreeViewItemColumnsTest.TestTheTextOfATreeWithNoMainColumn;
+begin
+  FTree.Header.MainColumn := NoColumn;
+  AssertEquals('the first one', '0', Written);
+  AssertEquals('drawn by the application', '0', Written(True));
+  FTree.Header.Columns[0].Position := 1;
+  AssertEquals('the first one that is seen', '1', Written);
+  AssertEquals('drawn by the application too', '1', Written(True));
+  FTree.Header.Columns[1].Visible := False;
+  AssertEquals('that is hidden', '0', Written);
+end;
+
+{ The text goes to the first column there is to see, and back. }
+procedure TTreeViewItemColumnsTest.TestTheTextOfATreeWhoseMainColumnIsHidden;
+begin
+  FTree.Header.Columns[0].Visible := False;
+  AssertEquals('hidden', '1', Written);
+  FTree.SortTree(0, sdAscending);
+  AssertEquals('it is still the one to sort by', 'ABC', Order);
+  FTree.Header.Columns[0].Visible := True;
+  AssertEquals('shown again', '0', Written);
+end;
+
+procedure TTreeViewItemColumnsTest.TestAColumnIsFittedToWhatItShows;
+var
+  short: Integer;
+begin
+  FTree.AutoFitColumn(0);
+  FTree.AutoFitColumn(1);
+  short := FTree.Header.Columns[1].Width;
+  AssertTrue('room for the names', FTree.Header.Columns[0].Width > short);
+  FTree.Items[1].Text := 'a name that is longer than any other';
+  FTree.AutoFitColumn(1);
+  AssertEquals('nothing to make room for', short, FTree.Header.Columns[1].Width);
+end;
+
+procedure TTreeViewItemColumnsTest.TestNoHintForAnEmptyCell;
+begin
+  FTree.Options := FTree.Options + [toCutTextHints];
+  FTree.Header.Columns[0].Width := 30;
+  FTree.Header.Columns[1].Width := 30;
+  AssertTrue('the name is cut', FTree.IsTextCut(FTree.Items[2].Node, 0));
+  AssertFalse('nothing is there to be cut', FTree.IsTextCut(FTree.Items[2].Node, 1));
+end;
+
+procedure TTreeViewItemColumnsTest.TestTheEditorOfAnEmptyCellIsEmpty;
+begin
+  FTree.Options := FTree.Options + [toEditable];
+  FTree.OnNewText := @NewText;
+  AssertTrue('opened', FTree.EditNode(FTree.Items[0].Node, 0));
+  AssertEquals('the name', 'Berlin', FTree.InlineEditor.Text);
+  AssertTrue('opened beside it', FTree.EditNode(FTree.Items[0].Node, 1));
+  AssertEquals('as the cell', '', FTree.InlineEditor.Text);
+  FTree.InlineEditor.Text := 'new';
+  FTree.EndEditNode;
+  AssertEquals('the application hears of the column', '1:new ', FHeard);
+  AssertEquals('the item is the application''s to change', 'Berlin', FTree.Items[0].Text);
+end;
+
+procedure TTreeViewItemColumnsTest.TestSortingByAnEmptyColumnMovesNothing;
+begin
+  FTree.SortTree(1, sdAscending);
+  AssertEquals('all the same', 'BAC', Order);
+  FTree.SortTree(1, sdDescending);
+  AssertEquals('the other way as well', 'BAC', Order);
+  FTree.SortTree(0, sdAscending);
+  AssertEquals('by the names', 'ABC', Order);
+  FTree.Header.MainColumn := 1;
+  FTree.SortTree(1, sdDescending);
+  AssertEquals('in the second column', 'CBA', Order);
+end;
+
+{ OnGetText says nothing of a column, and has always been drawn in all of them. }
+procedure TTreeViewItemColumnsTest.TestTheVirtualModeIsAsItWas;
+begin
+  FTree.Items.Clear;
+  FTree.OnGetText := @TextOfAll;
+  FTree.RootNodeCount := 1;
+  AssertEquals('setup', 1, FTree.RootNodeCount);
+  AssertEquals('in every column', 'virtual', FTree.CurrentCellText(FTree.GetFirst, 1));
+end;
+
 initialization
   RegisterTest(TTreeViewBatchTest);
   RegisterTest(TTreeViewItemsTest);
+  RegisterTest(TTreeViewItemColumnsTest);
 end.

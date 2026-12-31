@@ -1201,6 +1201,11 @@ type
     function  CellTextRect(Node: PTyTreeNode; Column: Integer; const ACellRect: TRect): TRect;
     function  EditorBoundsFromCell(Node: PTyTreeNode; Column: Integer; const r: TRect): TRect;
     function  CurrentCellText(Node: PTyTreeNode; Column: Integer): string;
+    { #813: what the cell of a tree with columns says: OnGetTextWithType, else the text of the
+      node. An item (Items) has one text, and one column shows it: the main one, or the first that
+      is shown when there is no main column to be seen. }
+    procedure AskCellText(Node: PTyTreeNode; Column: Integer; var AText: string);
+    function  ShowsItemText(Column: Integer): Boolean;
     procedure FinishEdit;
     { ③e E4: keep the editor glued to its cell as the view changes (called from
       every layout/scroll path) and the editor's own input handlers (Enter/Esc on
@@ -8538,10 +8543,7 @@ begin
             if not skipContent then
             begin
               colTxt := '';
-              if Assigned(FOnGetTextWithType) then
-                FOnGetTextWithType(Self, node, colIdx, ttNormal, colTxt)
-              else
-                DoGetText(node, colTxt);
+              AskCellText(node, colIdx, colTxt);
 
               { Both edges from the walk: mirrored, the caption's far end is where the
                 icon slot begins, and using the cell's own right edge would run the text
@@ -8576,10 +8578,7 @@ begin
               colCaptionX := slots.CaptionX + slots.TextPad;
 
               colTxt := '';
-              if Assigned(FOnGetTextWithType) then
-                FOnGetTextWithType(Self, node, colIdx, ttNormal, colTxt)
-              else
-                DoGetText(node, colTxt);   // fallback for compat
+              AskCellText(node, colIdx, colTxt);
 
               colAlign := col.Alignment;
               textRect := Rect(colCaptionX, rowTop,
@@ -9676,6 +9675,33 @@ begin
   if Assigned(FOnGetText) then FOnGetText(Self, Node, AText);
 end;
 
+procedure TTyCustomTreeView.AskCellText(Node: PTyTreeNode; Column: Integer; var AText: string);
+begin
+  if Assigned(FOnGetTextWithType) then
+    FOnGetTextWithType(Self, Node, Column, ttNormal, AText)
+  { OnGetText does not say for which column it is asked, and answers for all of them. }
+  else if not FItemMode or ShowsItemText(Column) then
+    DoGetText(Node, AText);
+end;
+
+function TTyCustomTreeView.ShowsItemText(Column: Integer): Boolean;
+var
+  cols: TTyColumns;
+  c: TTyColumn;
+  i: Integer;
+begin
+  Result := IsMainCell(Column);
+  if Result then Exit;
+  cols := FHeader.Columns;
+  i := FHeader.MainColumn;
+  if (i >= 0) and (i < cols.Count) and cols[i].Visible then Exit;
+  for i := 0 to cols.Count - 1 do
+  begin
+    c := cols.ColumnByPosition(i);
+    if (c <> nil) and c.Visible then Exit(c.Index = Column);
+  end;
+end;
+
 { 流式化收尾。.lfm 里的条目是一条一条读进来的,每条都重建一次既慢、又会在
   只读到一半的序列上算 Level(第 3 条的父亲可能还没读到),所以物化推迟到这里。
   读期间攒下的模式冲突也在这里抛:在读期间抛会让"报不报错"取决于 .lfm 里
@@ -10400,16 +10426,8 @@ begin
     sort arrow turned and nothing moved. }
   t1 := '';
   t2 := '';
-  if Assigned(FOnGetTextWithType) then
-  begin
-    FOnGetTextWithType(Self, Node1, Column, ttNormal, t1);
-    FOnGetTextWithType(Self, Node2, Column, ttNormal, t2);
-  end
-  else
-  begin
-    DoGetText(Node1, t1);
-    DoGetText(Node2, t2);
-  end;
+  AskCellText(Node1, Column, t1);
+  AskCellText(Node2, Column, t2);
   Result := UTF8CompareText(t1, t2);
 end;
 
@@ -10744,10 +10762,7 @@ begin
   effCol := Column;
   if (effCol = NoColumn) and (FHeader <> nil) then
     effCol := FHeader.MainColumn;
-  if Assigned(FOnGetTextWithType) then
-    FOnGetTextWithType(Self, Node, effCol, ttNormal, Result)
-  else
-    DoGetText(Node, Result);
+  AskCellText(Node, effCol, Result);
 end;
 
 { FinishEdit — tear down the active edit: hide the editor, clear the edit state,
