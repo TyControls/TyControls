@@ -368,7 +368,7 @@ type
       a text-editing control has to answer: "where do I put the caret for codepoint N" and
       "which codepoint did the user click on". They are exposed because the answer stops
       being derivable from a prefix sum the moment the text is bidirectional: TTyEdit builds
-      cumulative codepoint widths in STRING order (MeasureCodepointWidths), which is exactly
+      cumulative codepoint widths in STRING order (TextWidthTo), which is exactly
       right for Latin and CJK and simply untrue for Arabic or Hebrew, where the caret between
       two logically adjacent codepoints can be at two different places on screen.
 

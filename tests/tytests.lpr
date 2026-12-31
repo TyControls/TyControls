@@ -24,7 +24,7 @@ uses
   test.tylabel,
   test.edit,
   test.edit.clip,
-  test.edit.word,
+  test.edit.word, test.edit.widths,
   test.edit.undo,
   test.numericedit,
   test.currencyedit,

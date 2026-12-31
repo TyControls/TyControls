@@ -6,7 +6,7 @@ unit test.edit.bidi;
 
   c2cfafc taught TTyPainter to lay a mixed Arabic/Latin line out in visual order, and left
   the edits behind: TTyEdit answered "where is codepoint N" with a cumulative sum of
-  codepoint widths taken in STRING order (MeasureCodepointWidths). That is exactly right
+  codepoint widths taken in STRING order (TextWidthTo). That is exactly right
   for Latin and CJK and simply untrue once the glyphs have been reordered, so an Arabic
   field DREW right and SELECTED wrong -- which is the worse of the two failures, because
   the drawing is what a user tests with.

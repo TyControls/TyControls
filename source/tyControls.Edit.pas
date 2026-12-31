@@ -22,7 +22,7 @@ type
   TTyBidiRun = record
     First, Last: Integer;
     RTL: Boolean;
-    Left, Right: Integer;   // device px, relative to the text origin (as MeasureCodepointWidths is)
+    Left, Right: Integer;   // device px, relative to the text origin (as TextWidthTo is)
   end;
   TTyBidiRunArray = array of TTyBidiRun;
 
@@ -64,6 +64,7 @@ type
     FScrollX: Integer;    // horizontal scroll offset in device px (>= 0)
     // Width cache
     FWidthCache: TTyIntArray;
+    FWidthMeasures: Cardinal;
     FWidthCacheValid: Boolean;
     FWidthCacheFontName: string;
     FWidthCacheFontSize: Integer;   // effective pt (after EffectiveFontSize)
@@ -229,7 +230,12 @@ type
     function TextStartX(APPI: Integer): Integer;
     procedure InvalidateWidthCache;
     function EffectiveFontSize(const S: TTyStyleSet): Integer;
-    function MeasureCodepointWidths(APPI: Integer): TTyIntArray;
+    { How wide the first ACount codepoints of the text are, as it is drawn (masked by a
+      PasswordChar): where the caret stands before the next one, from the start of the text.
+      Measured when it is asked for and kept until the text or the font changes (#803). }
+    function TextWidthTo(ACount, APPI: Integer): Integer;
+    { #803, for tests: how many times a text was measured }
+    property WidthMeasures: Cardinal read FWidthMeasures;
     { WHICH PATH the caret is currently coming from: the bidirectional run table, or the
       prefix sum. A diagnostic, and it has to exist, because pixels cannot answer it -- for
       text with a single run the two paths produce the SAME numbers, so a gate wedged
@@ -1595,7 +1601,6 @@ end;
 
 function TTyCustomEdit.AlignOffset(APPI: Integer): Integer;
 var
-  Widths: TTyIntArray;
   StartX, RightPad, ViewWidth, TotalTextWidth, Slack: Integer;
 begin
   Result := 0;
@@ -1605,8 +1610,7 @@ begin
   RightPad := TextRightInset(APPI);
   ViewWidth := ClientWidth - StartX - RightPad;
   if ViewWidth <= 0 then Exit;
-  Widths := MeasureCodepointWidths(APPI);
-  TotalTextWidth := Widths[Length(Widths) - 1];
+  TotalTextWidth := TextWidthTo(MaxInt, APPI);
   // Overflowing text is left-pinned and scroll-driven; alignment is moot.
   Slack := ViewWidth - TotalTextWidth;
   if Slack <= 0 then Exit;
@@ -1740,68 +1744,59 @@ begin
     Result := Result + FPasswordChar;
 end;
 
-function TTyCustomEdit.MeasureCodepointWidths(APPI: Integer): TTyIntArray;
-// Returns an array of Length=UTF8Length(FText)+1 cumulative x positions (in px)
-// relative to the text start, measured on a shared lazy bitmap.
-// The result is cached; rebuilds when font/ppi/text/passwordchar change.
-// When PasswordChar is active, measurement is done on the masked string so that
-// caret positions stay 1:1 with the displayed glyphs.
+function TTyCustomEdit.TextWidthTo(ACount, APPI: Integer): Integer;
 var
   S: TTyStyleSet;
-  EffSize: Integer;
-  i, Len: Integer;
-  Disp: string;
+  EffSize, Len, i: Integer;
 begin
   S := CurrentStyle;
   EffSize := EffectiveFontSize(S);
-  Len := UTF8Length(FText);
 
-  // Check if cache is still valid (includes password char so toggling invalidates)
-  if FWidthCacheValid
+  // Is what was measured still valid (the password char too, so toggling it invalidates)
+  if not (FWidthCacheValid
     and (FWidthCacheFontName = S.FontName)
     and (FWidthCacheFontSize = EffSize)
     and (FWidthCachePPI = APPI)
-    and (FWidthCachePassword = FPasswordChar)
-    and (Length(FWidthCache) = Len + 1)
+    and (FWidthCachePassword = FPasswordChar))
   then
   begin
-    Result := FWidthCache;
-    Exit;
-  end;
-
-  // (Re)build cache — measure using the display (masked) string
-  Disp := DisplayText;
-
-  SetLength(FWidthCache, Len + 1);
-  FWidthCache[0] := 0;
-
-  if Len > 0 then
-  begin
-    // Ensure measuring bitmap exists (lazy creation)
-    if FMeasureBmp = nil then
-      FMeasureBmp := TBGRABitmap.Create(1, 1);
-
-    // Configure the font identically to TTyPainter.DrawText so measured glyph
-    // widths match what is actually drawn (same BGRA engine + height semantics).
-    TyConfigureTextFont(FMeasureBmp, S.FontName, EffSize, S.FontWeight, APPI);
-
-    // Cumulative widths via PREFIX measurement on the display string:
-    // matches the whole-string draw, capturing kerning/hinting between glyphs.
+    Len := UTF8Length(FText);
+    SetLength(FWidthCache, Len + 1);
+    FWidthCache[0] := 0;
     for i := 1 to Len do
-      FWidthCache[i] := FMeasureBmp.TextSize(UTF8Copy(Disp, 1, i)).cx;
+      FWidthCache[i] := -1;
+    FWidthCacheFontName := S.FontName;
+    FWidthCacheFontSize := EffSize;
+    FWidthCachePPI := APPI;
+    FWidthCachePassword := FPasswordChar;
+    FWidthCacheValid := True;
   end;
 
-  FWidthCacheFontName := S.FontName;
-  FWidthCacheFontSize := EffSize;
-  FWidthCachePPI := APPI;
-  FWidthCachePassword := FPasswordChar;
-  FWidthCacheValid := True;
-  Result := FWidthCache;
+  if ACount > High(FWidthCache) then ACount := High(FWidthCache);
+  if ACount < 0 then ACount := 0;
+  Result := FWidthCache[ACount];
+  if Result >= 0 then Exit;
+
+  // Ensure measuring bitmap exists (lazy creation)
+  if FMeasureBmp = nil then
+    FMeasureBmp := TBGRABitmap.Create(1, 1);
+
+  // Configure the font identically to TTyPainter.DrawText so measured glyph
+  // widths match what is actually drawn (same BGRA engine + height semantics).
+  TyConfigureTextFont(FMeasureBmp, S.FontName, EffSize, S.FontWeight, APPI);
+
+  // The PREFIX of the display string: matches the whole-string draw, capturing
+  // kerning/hinting between glyphs, which the widths of single letters would not.
+  // Its cost grows with its length, so only the places that are asked for are measured:
+  // with all of them, a text took the square of its length.
+  Result := FMeasureBmp.TextSize(UTF8Copy(DisplayText, 1, ACount)).cx;
+  Inc(FWidthMeasures);
+  FWidthCache[ACount] := Result;
 end;
 
 // ---- Bidirectional layout ----------------------------------------------------------
 //
-// WHY THIS EXISTS. MeasureCodepointWidths answers "where is codepoint N" with a cumulative
+// WHY THIS EXISTS. TextWidthTo answers "where is codepoint N" with a cumulative
 // sum taken in STRING order. That is exactly right for Latin and CJK and simply untrue once
 // the glyphs have been reordered: c2cfafc taught TTyPainter to draw a mixed Arabic/Latin
 // line in visual order, and until this the edit still walked its prefix sum -- so an Arabic
@@ -1883,7 +1878,7 @@ begin
   Disp := DisplayText;
   if FMeasureBmp = nil then
     FMeasureBmp := TBGRABitmap.Create(1, 1);
-  // The same four lines MeasureCodepointWidths runs, and for the same reason: the layout
+  // The same four lines TextWidthTo runs, and for the same reason: the layout
   // borrows this bitmap's FontRenderer, so its metrics are the ones DrawText will use.
   TyConfigureTextFont(FMeasureBmp, S.FontName, EffSize, S.FontWeight, APPI);
 
@@ -2064,7 +2059,6 @@ end;
 
 procedure TTyCustomEdit.ClampScrollX(APPI: Integer);
 var
-  Widths: TTyIntArray;
   TotalTextWidth, ViewWidth, MaxScroll: Integer;
   RightPad, StartX: Integer;
 begin
@@ -2073,8 +2067,7 @@ begin
   RightPad := TextRightInset(APPI);
   ViewWidth := (ClientWidth - StartX - RightPad);
   if ViewWidth < 0 then ViewWidth := 0;
-  Widths := MeasureCodepointWidths(APPI);
-  TotalTextWidth := Widths[Length(Widths) - 1];
+  TotalTextWidth := TextWidthTo(MaxInt, APPI);
   MaxScroll := TotalTextWidth - ViewWidth;
   if MaxScroll < 0 then MaxScroll := 0;
   if FScrollX > MaxScroll then FScrollX := MaxScroll;
@@ -2083,7 +2076,6 @@ end;
 
 procedure TTyCustomEdit.EnsureCaretVisible(APPI: Integer);
 var
-  Widths: TTyIntArray;
   StartX, RightPad, ViewRight, ViewWidth, MaxScroll: Integer;
   Margin, TotalTextWidth: Integer;
   CaretPx: Integer;
@@ -2095,8 +2087,7 @@ begin
   ViewWidth := ViewRight - StartX;
   if ViewWidth < 0 then ViewWidth := 0;
 
-  Widths := MeasureCodepointWidths(APPI);
-  TotalTextWidth := Widths[Length(Widths) - 1];
+  TotalTextWidth := TextWidthTo(MaxInt, APPI);
 
   // Margin: 2 scaled device px
   Margin := MulDiv(2, APPI, 96);
@@ -2210,7 +2201,6 @@ end;
 function TTyCustomEdit.CaretIndexAtX(AX: Integer; out AAfterPrev: Boolean): Integer;
 var
   APPI: Integer;
-  Widths: TTyIntArray;
   StartX: Integer;
   RelX: Integer;
   Len, i, r, best, bestErr, err, ex: Integer;
@@ -2264,27 +2254,21 @@ begin
     Exit;
   end;
 
-  Widths := MeasureCodepointWidths(APPI);
-
-  if RelX >= Widths[Len] then
+  if RelX >= TextWidthTo(Len, APPI) then
   begin
     Result := Len;
     Exit;
   end;
 
-  // Walk codepoints: find the boundary nearest to RelX
-  // Boundaries are at Widths[0]=0, Widths[1], ..., Widths[Len]
-  // Boundary i is at Widths[i]; for each inter-boundary gap pick the nearest
+  // Find the boundary nearest to RelX. Boundary i is at TextWidthTo(i), 0 to Len, and the
+  // boundaries ascend: the first one RelX is not past the middle of the gap after.
   Result := 0;
-  for i := 0 to Len - 1 do
+  r := Len;
+  while Result < r do
   begin
-    MidPoint := (Widths[i] + Widths[i + 1]) div 2;
-    if RelX <= MidPoint then
-    begin
-      Result := i;
-      Exit;
-    end;
-    Result := i + 1;
+    i := (Result + r) div 2;
+    MidPoint := (TextWidthTo(i, APPI) + TextWidthTo(i + 1, APPI)) div 2;
+    if RelX <= MidPoint then r := i else Result := i + 1;
   end;
 end;
 
@@ -2292,7 +2276,6 @@ end;
 
 function TTyCustomEdit.CaretPixelXAt(ACaretIndex, APPI: Integer): Integer;
 var
-  Widths: TTyIntArray;
   Len: Integer;
 begin
   Len := UTF8Length(FText);
@@ -2301,8 +2284,7 @@ begin
   Result := TextStartX(APPI);
   if Len = 0 then
     Exit;
-  Widths := MeasureCodepointWidths(APPI);
-  Result := Result + Widths[ACaretIndex];
+  Result := Result + TextWidthTo(ACaretIndex, APPI);
 end;
 
 function TTyCustomEdit.CaretDrawXAt(ACaretIndex, APPI: Integer; AAfterPrev: Boolean): Integer;
@@ -3124,7 +3106,6 @@ var
   P: TTyPainter;
   S, SelStyle: TTyStyleSet;
   ContentRect, BandRect, CaretRect: TRect;
-  Widths: TTyIntArray;
   X1, X2, CaretX, AOff: Integer;
   RunIdx, SelA, SelB, Swap: Integer;
   CaretH, CaretMidY: Integer;
@@ -3215,10 +3196,9 @@ begin
       end
       else
       begin
-        Widths := MeasureCodepointWidths(APPI);
         // Apply scroll + alignment offset: shift band left by FScrollX, right by AOff
-        X1 := ContentRect.Left + AOff + Widths[SelStart] - FScrollX;
-        X2 := ContentRect.Left + AOff + Widths[SelStart + SelLength] - FScrollX;
+        X1 := ContentRect.Left + AOff + TextWidthTo(SelStart, APPI) - FScrollX;
+        X2 := ContentRect.Left + AOff + TextWidthTo(SelStart + SelLength, APPI) - FScrollX;
         // Clamp to content rect
         if X1 < ContentRect.Left then X1 := ContentRect.Left;
         if X2 > ContentRect.Right then X2 := ContentRect.Right;
@@ -3245,8 +3225,6 @@ begin
     begin
       if FScrollX > 0 then
       begin
-        if Length(Widths) = 0 then
-          Widths := MeasureCodepointWidths(APPI);
         TextClipRight := ContentRect.Right;
         if (tpBorderColor in S.Present) and (S.BorderWidth > 0) then
           TextClipRight := TextClipRight - P.Scale(S.BorderWidth);
