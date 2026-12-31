@@ -544,7 +544,7 @@ type
     function CaretRowStartCol(APPI: Integer): Integer;
     function CaretRowEndCol(APPI: Integer): Integer;
     // Cumulative prefix widths for ALine, measured on the shared BGRA bitmap so
-    // measurement matches drawing (lifted from TTyEdit.MeasureCodepointWidths,
+    // measurement matches drawing (lifted from TTyEdit.TextWidthTo,
     // generalised to take the line as a parameter — no per-line cache).
     function MeasureLineWidths(const ALine: string; APPI: Integer): TTyIntArray;
     { MeasureLineWidths(ALine)[ACol], without measuring the other prefixes (#592). }
@@ -4736,7 +4736,7 @@ end;
 
 function TTyMemo.MeasureLineWidths(const ALine: string; APPI: Integer): TTyIntArray;
 // Cumulative prefix x positions (px), length = UTF8Length(ALine)+1, measured on
-// the shared lazy bitmap. Lifted from TTyEdit.MeasureCodepointWidths. CACHED by line
+// the shared lazy bitmap. Lifted from TTyEdit.TextWidthTo. CACHED by line
 // content + font signature: a keystroke then re-measures only the edited line, not every
 // visible line on every repaint. The returned array is treated read-only by callers.
 var
