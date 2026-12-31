@@ -76,7 +76,18 @@ TTyDateTimePicker 继承自 `TTyCustomControl`（`tyControls.Base`）：
 | `FMouseDownOnButton` | `Boolean` | MouseDown 命中 chevron 时置位，实际开合下拉延迟到 `Click`（避免 mouse-up 立即失活关闭）。 |
 | `FCloseUpTick` | `QWord` | 上次关闭下拉的 tick，用于 200 ms 内的重开竞态守卫。 |
 
-> `ActiveSeg` / `Segments` / `DigitBuffer` / `Popup` / `Calendar` 均以 public **只读**属性暴露，仅供测试探针使用。
+> `ActiveSeg` / `Segments` / `DigitBuffer` / `Popup` 均以 public **只读**属性暴露，仅供测试探针使用。
+
+`Calendar`（public、只读）是下拉的那个 `TTyCalendar`，第一次读它时创建，下拉打开之前就能用。在它上面设的属性一直有效，比如固定每周的第一天：
+
+```pascal
+procedure TForm1.FormCreate(Sender: TObject);
+begin
+  DatePicker.Calendar.FirstDayOfWeek := wdMonday;
+end;
+```
+
+只有 `Date`、`MinDate`、`MaxDate` 和 `Controller` 例外：它们跟着选择器自己的 `DateTime`、`MinDate`、`MaxDate` 和 `Controller`，每次下拉时重新给一遍，请在选择器上设。
 
 ---
 

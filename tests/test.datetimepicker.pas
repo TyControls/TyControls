@@ -343,6 +343,24 @@ type
     procedure TestMovingThroughTheCalendarOfAReadOnlyPickerChangesNothing;
   end;
 
+  { #814: what a program sets on the drop-down calendar, on a picker it has and with a real
+    drop-down. }
+  TDateTimePickerCalendarTest = class(TTestCase)
+  private
+    FForm: TForm;
+    FPicker: TTyDateTimePicker;
+    FFirst: TTyWeekDay;
+    procedure Open;
+    procedure AssertFirstDay(const AWhen: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestTheFirstDayOfTheWeekStays;
+    procedure TestTheCalendarIsThereBeforeItDrops;
+    procedure TestTheRestFollowsThePicker;
+  end;
+
   { #160 }
   TDateTimePickerPickTest = class(TTestCase)
   private
@@ -2568,7 +2586,85 @@ begin
   finally p.Free; end;
 end;
 
+{ ---------------------------------------------------- the calendar of a program, #814 --- }
+
+procedure TDateTimePickerCalendarTest.SetUp;
+begin
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 300, 100);
+  FPicker := TTyDateTimePicker.Create(FForm);
+  FPicker.Parent := FForm;
+  FPicker.Kind := dtkDate;
+  FPicker.DateTime := EncodeDate(2026, 6, 15);
+  { not the one of this system }
+  FFirst := TTyWeekDay((Ord(TyResolveFirstDayOfWeek(wdLocaleDefault)) + 3) mod 7);
+  FForm.Show;
+end;
+
+procedure TDateTimePickerCalendarTest.TearDown;
+begin
+  FreeAndNil(FForm);
+end;
+
+procedure TDateTimePickerCalendarTest.Open;
+begin
+  if FPicker.DroppedDown then
+  begin
+    FPicker.DroppedDown := False;
+    Sleep(250);                       { it does not drop again right after it has closed }
+  end;
+  FPicker.DroppedDown := True;
+  AssertTrue('setup: it is open', FPicker.DroppedDown);
+end;
+
+procedure TDateTimePickerCalendarTest.AssertFirstDay(const AWhen: string);
+begin
+  AssertEquals(AWhen, Ord(FFirst), Ord(FPicker.Calendar.FirstDayOfWeek));
+end;
+
+procedure TDateTimePickerCalendarTest.TestTheFirstDayOfTheWeekStays;
+begin
+  Open;
+  FPicker.Calendar.FirstDayOfWeek := FFirst;
+  AssertFirstDay('set');
+  Open;
+  AssertFirstDay('opened again');
+end;
+
+{ It is made when it is first asked for. }
+procedure TDateTimePickerCalendarTest.TestTheCalendarIsThereBeforeItDrops;
+var
+  cal: TTyCalendar;
+begin
+  cal := FPicker.Calendar;
+  AssertNotNull('a calendar', cal);
+  cal.FirstDayOfWeek := FFirst;
+  Open;
+  AssertSame('the one that drops', cal, FPicker.Calendar);
+  AssertTrue('and is shown', cal.IsVisible);
+  AssertFirstDay('opened');
+end;
+
+{ The value, the range and the theme are the picker's own properties. }
+procedure TDateTimePickerCalendarTest.TestTheRestFollowsThePicker;
+var
+  ctl: TTyStyleController;
+begin
+  Open;
+  ctl := TTyStyleController.Create(FForm);
+  FPicker.Controller := ctl;
+  FPicker.MinDate := EncodeDate(2026, 7, 2);
+  FPicker.MaxDate := EncodeDate(2026, 7, 20);
+  FPicker.DateTime := EncodeDate(2026, 7, 3);
+  Open;
+  AssertEquals('the day', EncodeDate(2026, 7, 3), FPicker.Calendar.Date);
+  AssertEquals('from', EncodeDate(2026, 7, 2), FPicker.Calendar.MinDate);
+  AssertEquals('to', EncodeDate(2026, 7, 20), FPicker.Calendar.MaxDate);
+  AssertSame('the theme', ctl, FPicker.Calendar.Controller);
+end;
+
 initialization
+  RegisterTest(TDateTimePickerCalendarTest);
   RegisterTest(TDateTimePickerPickTest);
   RegisterTest(TDateTimePickerPureTest);
   RegisterTest(TDateTimeNullTest);

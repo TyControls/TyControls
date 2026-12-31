@@ -335,7 +335,7 @@ type
     { Dropdown state (dtkDate) }
     FPopup:       TTyDropdownPopup; // lazy; created on first open; freed in Destroy
     FCalendar:    TTyCalendar;      // owned by Self (NOT the popup form); created
-                                    // on first open alongside FPopup; freed in Destroy.
+                                    // when first asked for (GetCalendar); freed in Destroy.
                                     // SetContent(FCalendar) only parents the calendar
                                     // into the popup form — ownership stays with Self.
     FCloseUpTick: QWord;            // tick at last CloseUp for the reopen-race guard
@@ -498,6 +498,7 @@ type
     procedure StepActiveSeg(ADelta: Integer);
     { Ensure FPopup + FCalendar are created (lazy init; protected for probes). }
     procedure EnsurePopup;
+    function  GetCalendar: TTyCalendar;
     { Copy the picker's bounds and value into the reused popup calendar. Split out of
       OpenDropDown so it can be exercised without a real window: everything here can
       RAISE (the calendar rejects an out-of-range date), while the rest of OpenDropDown
@@ -555,9 +556,12 @@ type
     property PaintedOriginX: Integer          read FPaintedOriginX;
     property PaintedText:    string           read FPaintedText;
     property PaintedSpans:   TTySegmentArray  read FPaintedSpans;
-    { Expose popup and calendar for test probes }
+    { Expose popup for test probes }
     property Popup:       TTyDropdownPopup read FPopup;
-    property Calendar:    TTyCalendar      read FCalendar;
+    { The calendar the picker drops, made when it is first asked for: what a program sets on it
+      (FirstDayOfWeek, say) stays (#814). The date, MinDate, MaxDate and Controller are the
+      picker's, given to it each time it drops. }
+    property Calendar:    TTyCalendar      read GetCalendar;
 
   published
     { #108: the value the constructor sets, so the designer can store the other ones. }
@@ -1888,16 +1892,23 @@ end;
 
 { ── Dropdown helpers (dtkDate) ───────────────────────────────────────────── }
 
+function TTyDateTimePicker.GetCalendar: TTyCalendar;
+begin
+  if (FCalendar = nil) and not (csDestroying in ComponentState) then
+  begin
+    { Owned by Self, so FreeAndNil(FCalendar) frees it. }
+    FCalendar             := TTyCalendar.Create(Self);
+    FCalendar.Controller  := ActiveController;
+    { #160: no OnChange: moving through the calendar is not picking. It changed the value at
+      once, so Esc and a click elsewhere could not cancel. }
+    FCalendar.OnAccept    := @CalendarAccepted;
+  end;
+  Result := FCalendar;
+end;
+
 procedure TTyDateTimePicker.EnsurePopup;
 begin
   if FPopup <> nil then Exit;
-
-  { Create the calendar first (owned by Self, so FreeAndNil(FCalendar) frees it). }
-  FCalendar             := TTyCalendar.Create(Self);
-  FCalendar.Controller  := ActiveController;
-  { #160: no OnChange: moving through the calendar is not picking. It changed the value at
-    once, so Esc and a click elsewhere could not cancel. }
-  FCalendar.OnAccept    := @CalendarAccepted;
 
   { Create the popup helper (owns its form; does NOT own FCalendar). }
   FPopup            := TTyDropdownPopup.Create;
@@ -1905,7 +1916,7 @@ begin
   FPopup.OnClose    := @PopupClosed;
 
   { Parent the calendar into the popup form (SetContent does NOT transfer ownership). }
-  FPopup.SetContent(FCalendar);
+  FPopup.SetContent(GetCalendar);
 
   { Allow Escape to close the popup from anywhere in the popup form. }
   FPopup.Form.KeyPreview := True;
@@ -1980,11 +1991,6 @@ begin
     FCalendar.Date := NullSeedDate
   else
     FCalendar.Date := DateOf(FDateTime);
-  { Was pinned to wdSunday, which quietly overrode the calendar's own locale default --
-    so on a Monday-first machine the dropdown disagreed with a standalone calendar on
-    the same form. Let the calendar decide; a host that wants a fixed column order sets
-    it on the calendar it can reach through the Calendar property. }
-  FCalendar.FirstDayOfWeek := wdLocaleDefault;
   { Use ActiveController (falls back to the global default when Controller is nil) —
     a picker themed via the global TyDefaultController has Controller=nil, and the
     old FCalendar.Controller.Model deref here crashed the dropdown with an AV. }
