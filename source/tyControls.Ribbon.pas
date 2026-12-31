@@ -85,7 +85,18 @@ type
     procedure SetActivePage(AValue: TTyRibbonPage);
     procedure ShowOnlyVisible(AVisIdx: Integer);
     procedure RebuildVisible;
+    { The page has a tab: always in the designer, else when its Context is active or empty. }
     function  PageVisible(APageIdx: Integer): Boolean;
+    { #817. A form file counts ActivePageIndex over the tabs the running form starts with, those
+      of the pages without a Context. The designer shows the others too, and there a tab can
+      have another number: StartTabIndex is its number in the file (for a page with a Context,
+      that of the page after it, or of the last one; -1 when there is none), DesignTabIndex the
+      way back. Several tabs can have one number: the page the file says is visible is it, then. }
+    function  DesignsContexts: Boolean;
+    function  StartTabIndex(ATabIdx: Integer): Integer;
+    function  DesignTabIndex(AStartIdx: Integer): Integer;
+    function  ActivePageIndexStored: Boolean;
+    procedure WriteActivePageIndex(Writer: TWriter);
     { Re-derive the visible tab list + re-anchor the active tab on the SAME page object
       (AOldActive) it had before the change, clamping to the first visible tab when that
       page became hidden/removed. Callers capture AOldActive BEFORE mutating FPages. }
@@ -135,6 +146,7 @@ type
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure SetController(AValue: TTyStyleController); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
+    procedure DefineProperties(Filer: TFiler); override;
     procedure Loaded; override;
     { The full height a minimized ribbon comes back to is scaled with its bounds. }
     procedure DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;
@@ -162,7 +174,8 @@ type
     function PageCount: Integer;
     { Contextual tabs: a page whose Context is non-empty is only shown as a tab while
       that context is active. Activating/deactivating a context re-lays the strip and
-      re-anchors the selection. Context names are case-insensitive. }
+      re-anchors the selection. Context names are case-insensitive. In the designer every
+      page has its tab (#817). }
     procedure ShowContext(const AName: string);
     procedure HideContext(const AName: string);
     function  IsContextActive(const AName: string): Boolean;
@@ -171,7 +184,8 @@ type
     property Pages[AIndex: Integer]: TTyRibbonPage read GetPage;
     property ActivePage: TTyRibbonPage read GetActivePage write SetActivePage;
   published
-    property ActivePageIndex: Integer read FTabIndex write SetTabIndex default -1;
+    property ActivePageIndex: Integer read FTabIndex write SetTabIndex
+      stored ActivePageIndexStored default -1;
     { When True the group band collapses so only the tab strip shows (the ribbon's
       Height shrinks to the tab-header height); setting it back restores the previous
       Height. The transient show-page-on-tab-click overlay is a GUI follow-up. }
@@ -220,6 +234,8 @@ type
     FInLayout: Boolean;
     FCaptured: Boolean;
     FMovingGroups: Boolean;                     // the overflow fly-out is borrowing or returning groups
+    FHostSetsVisible: Boolean;                  // the ribbon is switching pages
+    FVisibleInFile: Boolean;                    // the page the designer was left on (#817)
     procedure SetCaption(const AValue: TCaption);
     procedure SetContext(const AValue: string);
     procedure CaptureGroups;
@@ -240,6 +256,7 @@ type
     procedure DrawGroupDividers(P: TTyPainter; APPI: Integer);
   protected
     procedure SetParent(AParent: TWinControl); override;
+    procedure SetVisible(Value: Boolean); override;
     function GetStyleTypeKey: string; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
@@ -498,7 +515,91 @@ end;
 
 function TTyRibbon.PageVisible(APageIdx: Integer): Boolean;
 begin
-  Result := (FPages[APageIdx].Context = '') or IsContextActive(FPages[APageIdx].Context);
+  Result := (FPages[APageIdx].Context = '') or (csDesigning in ComponentState)
+    or IsContextActive(FPages[APageIdx].Context);
+end;
+
+function TTyRibbon.DesignsContexts: Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  if not (csDesigning in ComponentState) then Exit;
+  for i := 0 to High(FPages) do
+    if FPages[i].Context <> '' then Exit(True);
+end;
+
+function TTyRibbon.StartTabIndex(ATabIdx: Integer): Integer;
+var
+  i, n: Integer;
+begin
+  Result := ATabIdx;
+  if (Result < 0) or not DesignsContexts then Exit;
+  n := 0;                    // every page has a tab here: a tab index is a page index
+  Result := 0;
+  for i := 0 to High(FPages) do
+    if FPages[i].Context = '' then
+    begin
+      Inc(n);
+      if i < ATabIdx then Inc(Result);
+    end;
+  if Result >= n then Result := n - 1;
+end;
+
+function TTyRibbon.DesignTabIndex(AStartIdx: Integer): Integer;
+var
+  i: Integer;
+begin
+  Result := AStartIdx;
+  if not DesignsContexts then Exit;
+  if AStartIdx < 0 then AStartIdx := StartTabIndex(FTabIndex);   // the file has no number
+  for i := 0 to High(FPages) do
+    if FPages[i].FVisibleInFile and (StartTabIndex(i) = AStartIdx) then Exit(i);
+  if Result < 0 then Exit;
+  for i := 0 to High(FPages) do
+    if FPages[i].Context = '' then
+    begin
+      Result := i;           // past the last one it stays there, as the running form does
+      if AStartIdx = 0 then Exit;
+      Dec(AStartIdx);
+    end;
+end;
+
+function TTyRibbon.ActivePageIndexStored: Boolean;
+begin
+  Result := not DesignsContexts;   // else DefineProperties writes it
+end;
+
+procedure TTyRibbon.WriteActivePageIndex(Writer: TWriter);
+begin
+  Writer.WriteInteger(StartTabIndex(FTabIndex));
+end;
+
+procedure TTyRibbon.DefineProperties(Filer: TFiler);
+var
+  base: TTyRibbon;
+  baseTab, baseStart: Integer;
+  missing: Boolean;
+begin
+  inherited DefineProperties(Filer);
+  missing := False;
+  if (Filer is TWriter) and (csDesigning in ComponentState) then
+  begin
+    baseTab := -1;
+    baseStart := -1;
+    if (Filer.Ancestor <> nil) and (Filer.Ancestor.ClassType = ClassType) then
+    begin
+      base := TTyRibbon(Filer.Ancestor);
+      baseTab := base.FTabIndex;
+      baseStart := base.StartTabIndex(baseTab);
+    end;
+    { The writer compares the tab indexes, and only without a page that has a Context. The base
+      can have such a page also where this ribbon has none left. }
+    missing := (StartTabIndex(FTabIndex) <> baseStart)
+      and not (ActivePageIndexStored and (FTabIndex <> baseTab));
+  end;
+  { Under the property's own name, so the reader takes it for the property. }
+  Filer.DefineProperty('ActivePageIndex', nil, @WriteActivePageIndex, missing);
 end;
 
 procedure TTyRibbon.RebuildVisible;
@@ -532,7 +633,12 @@ begin
       FPages[I].ControlStyle := FPages[I].ControlStyle - [csNoDesignVisible]
     else
       FPages[I].ControlStyle := FPages[I].ControlStyle + [csNoDesignVisible];
-    FPages[I].Visible := (I = ActivePageIdx);
+    FPages[I].FHostSetsVisible := True;
+    try
+      FPages[I].Visible := (I = ActivePageIdx);
+    finally
+      FPages[I].FHostSetsVisible := False;
+    end;
   end;
   Invalidate;
 end;
@@ -1183,6 +1289,7 @@ procedure TTyRibbon.Loaded;
 var
   collapsed: Integer;
 begin
+  FPendingTabIndex := DesignTabIndex(FPendingTabIndex);
   inherited Loaded;
   // Build the visible-tab list from the streamed pages (each self-registered during
   // streaming), anchoring the active tab on the first visible page.
@@ -1221,6 +1328,12 @@ begin
   Align := alClient;
   Visible := False;
   FCaption := '';
+end;
+
+procedure TTyRibbonPage.SetVisible(Value: Boolean);
+begin
+  if (csReadingState in ControlState) and not FHostSetsVisible then FVisibleInFile := Value;
+  inherited SetVisible(Value);
 end;
 
 function TTyRibbonPage.GetStyleTypeKey: string;

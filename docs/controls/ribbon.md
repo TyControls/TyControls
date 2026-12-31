@@ -37,6 +37,10 @@ Batch-C 的按钮家族([TTyGlyphButton](glyphbuttons.md)/[TTyGlyphContainerButt
 一个标签页,托管 `TTyRibbonGroup`(分组通过 `Align=alLeft` 自左向右排布)。`Caption` 是**标签文字**
 (由宿主标签条绘制,不画在页面上)。设计期标志与 `TTyTabSheet` 一致(固定、可放控件、非激活隐藏)。
 
+**上下文标签**:页的 `Context` 非空时,运行时只有调用过 `Ribbon.ShowContext(名字)` 才显示它的标签,`HideContext` 再收起来。
+窗体设计器里每一页都有标签,照样能点开、往上放控件(3.0.7 起,#817)。`.lfm` 里的 `ActivePageIndex` 数的是窗体打开时就有的标签,
+不算上下文标签:保存时停在上下文页上的话,程序打开时显示它后面那一页,后面没有就显示最后一页;设计器再打开时仍停在那一页上。
+
 页面放不下的分组,运行时收进 `»` 按钮。窗体设计器里不隐藏它们:接着排在 `»` 后面,超出页面的部分被裁掉,
 `Visible` 不变(3.0.7 起,#777;以前会存成 `Visible = False`,这样存过的分组在对象检查器里改回 `True`)。
 

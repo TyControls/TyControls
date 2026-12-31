@@ -72,7 +72,7 @@ uses
   test.tabsheet,
   test.pagecontrol,
   test.pagecontrol.streaming,
-  test.page.bounds,
+  test.page.bounds, test.ribbon.design,
   test.version,
   test.windoweffects,
   test.windowframe, test.titlebar.secondary,
