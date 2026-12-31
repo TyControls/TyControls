@@ -65,7 +65,7 @@ uses
   test.imagename,
   test.css.catalog,
   test.css.varlist,
-  test.painter.layerdraw, test.win32.layer, test.painter.roundcover, test.image.kept, test.theme.layoutonce, test.loading.floor,
+  test.painter.layerdraw, test.win32.layer, test.painter.roundcover, test.linecover, test.image.kept, test.theme.layoutonce, test.loading.floor,
   test.focusstate,
   test.design.cssreference,
   test.controller.styleoverride,

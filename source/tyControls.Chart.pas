@@ -1428,9 +1428,9 @@ var
   lbl: string;
   seriesItem: TTyChartSeriesItem;
   seriesPx: TBGRAPixel;
-  first: Boolean;
   barR: TRect;
   ctr: TPoint;
+  through: array of TPointF;
 begin
   // One seam with the hit-test: same values, same category count, same [niceMin,niceMax].
   if not AxesData(allVals, catCount, niceMin, niceMax, step) then Exit;
@@ -1513,18 +1513,14 @@ begin
     end
     else  // ctLine
     begin
-      first := True;
-      ctx.beginPath;
-      ctx.lineWidth := P.Scale(2);
-      ctx.lineJoin := 'round';
-      ctx.strokeStyle(seriesPx);
+      SetLength(through, Length(vals));
       for ci := 0 to High(vals) do
       begin
         ctr := TyChartPointCenter(ci, catCount, APlot, vals[ci], niceMin, niceMax);
-        if first then begin ctx.moveTo(ctr.X, ctr.Y); first := False; end
-        else ctx.lineTo(ctr.X, ctr.Y);
+        through[ci] := PointF(ctr.X, ctr.Y);
       end;
-      ctx.stroke;
+      { not ctx.stroke, which costs the square of the points where there are many (#805) }
+      P.StrokeSamples(through, P.Scale(2), seriesPx);
       // point markers + optional values
       for ci := 0 to High(vals) do
       begin

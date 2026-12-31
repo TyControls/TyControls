@@ -40,6 +40,8 @@ type
     function BuildMenuView(AParent: TWinControl; APPI: Integer): TControl;
     function BuildMenuViewMirrored(AParent: TWinControl; APPI: Integer): TControl;
     function BuildBarChart(AParent: TWinControl; APPI: Integer): TControl;
+    function BuildLineChart(AParent: TWinControl; APPI: Integer): TControl;
+    function BuildLongLineChart(AParent: TWinControl; APPI: Integer): TControl;
     function BuildHeader(AParent: TWinControl; APPI: Integer): TControl;
     function BuildHsvSquare(AParent: TWinControl; APPI: Integer): TControl;
     function BuildHueBar(AParent: TWinControl; APPI: Integer): TControl;
@@ -77,6 +79,7 @@ type
     procedure TestMenuViewBannerAndIcons;
     procedure TestMenuViewBannerMirrored;
     procedure TestBarChartWithLegend;
+    procedure TestLineChart;
     procedure TestHeaderDividers;
     procedure TestColourSquare;
     procedure TestHueBar;
@@ -389,6 +392,30 @@ begin
   Result := c;
 end;
 
+function TDeviceScaleControlsTest.BuildLineChart(AParent: TWinControl; APPI: Integer): TControl;
+var
+  c: TTyChart;
+begin
+  c := TTyChart(BuildBarChart(AParent, APPI));
+  c.ChartType := ctLine;
+  Result := c;
+end;
+
+{ enough points for the lines to be drawn by TyStrokeLineCover (#805) }
+function TDeviceScaleControlsTest.BuildLongLineChart(AParent: TWinControl; APPI: Integer): TControl;
+var
+  c: TTyChart;
+  s: string;
+  i: Integer;
+begin
+  c := TTyChart(BuildLineChart(AParent, APPI));
+  s := '';
+  for i := 0 to 119 do s := s + IntToStr(3 + (i * 7) mod 5) + ',';
+  c.Series.Clear;
+  c.Series.Add.Values := s;
+  Result := c;
+end;
+
 function TDeviceScaleControlsTest.BuildHeader(AParent: TWinControl; APPI: Integer): TControl;
 var
   h: TTyHeaderControl;
@@ -447,6 +474,12 @@ end;
 procedure TDeviceScaleControlsTest.TestBarChartWithLegend;
 begin
   CheckScale('TTyChart-bars', @BuildBarChart, 260, 180);
+end;
+
+procedure TDeviceScaleControlsTest.TestLineChart;
+begin
+  CheckScale('TTyChart-lines', @BuildLineChart, 260, 180);
+  CheckScale('TTyChart-long-lines', @BuildLongLineChart, 260, 180);
 end;
 
 procedure TDeviceScaleControlsTest.TestHeaderDividers;

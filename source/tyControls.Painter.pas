@@ -360,6 +360,12 @@ type
       one LAYOUT pixel wide at any device scale. Bitmap.DrawLine is one DEVICE pixel wide: half
       the weight on a 2x layer (#83). A slanted run is Bitmap.DrawLine itself, ends mapped. }
     procedure DrawRule(AX1, AY1, AX2, AY2: Integer; const AColor: TBGRAPixel);
+    { #805. The line of a chart: through APoints, of which none is further to the left than the one
+      before it, AWidth wide, with round corners and flat ends. Layout pixels, as Bitmap.Canvas2D
+      takes them. Its stroke costs the square of the points, so a line of many, or one that goes
+      up and down a lot, is drawn by TyStrokeLineCover. }
+    procedure StrokeSamples(const APoints: array of TPointF; AWidth: Single;
+      const AColor: TBGRAPixel);
     { The layer, DeviceScale times the layout size (#83). Two conventions on it:
       - Bitmap.Canvas2D takes LAYOUT pixels: BeginPaint presets scale(S) and strokeScale(S).
       - Everything else on it (FillRect, PutImage, ClipRect, DrawLine, TextRect, ...) takes
@@ -807,7 +813,7 @@ implementation
 
 uses
   LCLIntf, GraphType, BGRAText, BGRADefaultBitmap, BGRAGrayscaleMask, Generics.Collections, tyControls.PlatformWS,
-  tyControls.CanvasText, tyControls.RoundCover;
+  tyControls.CanvasText, tyControls.RoundCover, tyControls.LineCover;
 
 function TyEffectiveFontName(const AName: string): string;
 begin
@@ -2838,6 +2844,44 @@ end;
 function TTyPainter.Dev(const APoint: TPoint): TPoint;
 begin
   Result := Point(APoint.X * FScale, APoint.Y * FScale);
+end;
+
+procedure TTyPainter.StrokeSamples(const APoints: array of TPointF; AWidth: Single;
+  const AColor: TBGRAPixel);
+const
+  { Measured, with charts of 300 x 200 to 1600 x 800: TyStrokeLineCover costs the area, BGRA every
+    pixel the line goes up or down and something for each point. With a dozen points, as most
+    charts have, BGRA is two to four times as fast; the bound is where it is no longer. }
+  cPoint = 4;
+  cArea = 64;
+var
+  pts: array of TPointF;
+  ctx: TBGRACanvas2D;
+  room: TRect;
+  travel: Double;
+  i: Integer;
+begin
+  if (FBmp = nil) or (Length(APoints) = 0) then Exit;
+  travel := cPoint * Length(APoints);
+  for i := 1 to High(APoints) do
+    travel := travel + Abs(APoints[i].y - APoints[i - 1].y) * FScale;
+  room := FBmp.ClipRect;
+  if travel * cArea < Double(room.Right - room.Left) * (room.Bottom - room.Top) then
+  begin
+    ctx := FBmp.Canvas2D;
+    ctx.beginPath;
+    ctx.lineWidth := AWidth;
+    ctx.lineJoin := 'round';
+    ctx.lineCap := 'butt';
+    ctx.strokeStyle(AColor);
+    ctx.moveTo(APoints[0].x, APoints[0].y);
+    for i := 1 to High(APoints) do ctx.lineTo(APoints[i].x, APoints[i].y);
+    ctx.stroke;
+    Exit;
+  end;
+  SetLength(pts, Length(APoints));
+  for i := 0 to High(pts) do pts[i] := APoints[i] * Single(FScale);
+  TyStrokeLineCover(FBmp, pts, AWidth * FScale, AColor);
 end;
 
 function TTyPainter.RasterEnter: Boolean;
