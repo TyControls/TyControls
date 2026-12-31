@@ -20,6 +20,7 @@ uses
   tyControls.FilterComboBox, tyControls.CharImage, tyControls.GlyphButtons, tyControls.ValueListEditor,
   tyControls.ToolWindows, tyControls.DB.Lists, tyControls.DB.Image, tyControls.DB.Grid, DBPropEdits,
   tyControls.ComboBox, tyControls.AdvancedComboBox, tyControls.CheckComboBox,
+  tyControls.ColorBox, tyControls.ColorListBox, tyControls.FontComboBox, tyControls.FontListBox,
   tyControls.OfficeComboBox, tyControls.Grid, tyControls.Columns,
   { The image-name / image-index editors: the classes they are registered for, LCL's
     ImageIndex editor they build on, and the IDE-free half that knows the lists. }
@@ -1243,6 +1244,12 @@ begin
   { #163: the filter and look-in combos make their rows from Filter and Directory. }
   RegisterPropertyEditor(TypeInfo(TStringList), TTyFilterComboBox, 'Items', THiddenPropertyEditor);
   RegisterPropertyEditor(TypeInfo(TStringList), TTyShellComboBox, 'Items', THiddenPropertyEditor);
+  { #816: and the colour and font lists theirs, from Style and from the fonts installed. On the
+    custom classes, which keep Items out of the form file. }
+  RegisterPropertyEditor(TypeInfo(TStringList), TTyCustomColorBox, 'Items', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TStrings), TTyCustomColorListBox, 'Items', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TStringList), TTyCustomFontComboBox, 'Items', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TStrings), TTyCustomFontListBox, 'Items', THiddenPropertyEditor);
 end;
 
 end.

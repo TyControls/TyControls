@@ -36,7 +36,8 @@ uses
   tyControls.ShellComboBox, tyControls.ShellListView, tyControls.ShellTreeView,
   tyControls.ImageCollection, tyControls.ToolWindows, tyControls.Icons.Lucide,
   tyControls.DB.Lists, tyControls.DB.Grid, tyControls.NumericEdit, tyControls.AdvancedComboBox,
-  tyControls.CheckComboBox, tyControls.ColorBox, tyControls.OfficeComboBox, tyControls.Grid,
+  tyControls.CheckComboBox, tyControls.ColorBox, tyControls.ColorListBox, tyControls.FontComboBox,
+  tyControls.FontListBox, tyControls.OfficeComboBox, tyControls.Grid,
   tyControls.BalloonHint, tyControls.Image, tyControls.Columns, tyControls.ComboBoxEx, tyControls.ListView,
   tyControls.ControlList, tyControls.TabSheet, tyControls.TreeView, tyControls.ListGroupPanel, tyControls.NavigationView,
   tyControls.EditButton, tyControls.UpDown, tyControls.ExPanel, tyControls.CoolBar, tyControls.Dialogs.TaskDialog, tyControls.HeaderControl,
@@ -767,6 +768,8 @@ initialization
     TTyGridColumn,
     { #815: and the sorting and grouping of a column, hidden on the data grid's. }
     TTyDBGridColumn,
+    { #816: the lists that make their rows. }
+    TTyCustomColorListBox, TTyCustomFontComboBox, TTyCustomFontListBox,
     { A collection ITEM, not a component — the image-payload editor is registered on
       TTyImageItem so it applies inside the stock collection editor for
       TTyImageCollection.Images. GetClass needs it registered to resolve the name. }

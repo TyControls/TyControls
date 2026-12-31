@@ -9,13 +9,15 @@ unit test.designhidden;
 interface
 
 uses
-  Classes, SysUtils, TypInfo, fpcunit, testregistry, test.designregistry,
+  Classes, SysUtils, TypInfo, Controls, fpcunit, testregistry, test.designregistry,
   tyControls.Edit, tyControls.NumericEdit, tyControls.CurrencyEdit, tyControls.CalcEdit,
   tyControls.CalcCurrencyEdit, tyControls.FloatSpinEdit, tyControls.TrackEdit,
   tyControls.DB.Edits, tyControls.ComboBox, tyControls.AdvancedComboBox,
   tyControls.CheckComboBox, tyControls.ColorBox, tyControls.ColorComboBox,
   tyControls.FilterComboBox, tyControls.OfficeComboBox, tyControls.ShellComboBox,
-  tyControls.Columns, tyControls.Grid, tyControls.DB.Grid;
+  tyControls.Columns, tyControls.Grid, tyControls.DB.Grid, tyControls.ListBox,
+  tyControls.ColorListBox, tyControls.FontComboBox, tyControls.FontListBox,
+  tyControls.FontSizeComboBox;
 
 type
   TDesignHiddenTest = class(TTestCase)
@@ -29,6 +31,7 @@ type
     procedure TestAGridsHeaderPublishesEverythingButMainColumn;
     procedure TestSizePriorityIsTheGridsOnly;   // #155
     procedure TestTheGeneratedComboRowsAreHidden;
+    procedure TestRowsThatAreNotSavedAreNotOffered;
     procedure TestADataGridsColumnOffersNoSortingAndGrouping;
   end;
 
@@ -127,6 +130,81 @@ begin
   AssertEquals('a plain combo keeps its rows', '', EditorFor('TTyComboBox', 'Items'));
   { #167: and a value list editor's Items is the view's key list, not its rows. }
   AssertEquals('TTyValueListEditor.Items', 'THiddenPropertyEditor', EditorFor('TTyValueListEditor', 'Items'));
+end;
+
+{ #816: the colour and font lists fill Items themselves and keep them out of the form file,
+  whatever their other properties say -- what the inspector would let one type is gone after the
+  next opening. }
+procedure TDesignHiddenTest.TestRowsThatAreNotSavedAreNotOffered;
+
+  { the editor the inspector finds: of the class itself, or of the nearest ancestor with one }
+  function ItemsEditor(AClass: TClass): string;
+  begin
+    Result := '';
+    while (AClass <> nil) and (Result = '') do
+    begin
+      Result := EditorFor(AClass.ClassName, 'Items');
+      AClass := AClass.ClassParent;
+    end;
+  end;
+
+  { is a row that was typed into Items still there when the form is opened again? }
+  function Kept(AControl: TWinControl): Boolean;
+  var
+    ms: TMemoryStream;
+    back: TWinControl;
+  begin
+    (GetObjectProp(AControl, 'Items') as TStrings).Add('typed by hand');
+    back := TWinControlClass(AControl.ClassType).Create(nil);
+    ms := TMemoryStream.Create;
+    try
+      ms.WriteComponent(AControl);
+      ms.Position := 0;
+      ms.ReadComponent(back);
+      Result := (GetObjectProp(back, 'Items') as TStrings).IndexOf('typed by hand') >= 0;
+    finally
+      ms.Free;
+      back.Free;
+    end;
+  end;
+
+const
+  MADE: array[0..4] of TWinControlClass = (TTyColorBox, TTyColorComboBox, TTyColorListBox,
+    TTyFontComboBox, TTyFontListBox);
+  OWN: array[0..2] of TWinControlClass = (TTyComboBox, TTyListBox, TTyFontSizeComboBox);
+var
+  c: TWinControlClass;
+  w: TWinControl;
+begin
+  for c in MADE do
+  begin
+    w := c.Create(nil);
+    try
+      AssertFalse(c.ClassName + ' does not keep a row', Kept(w));
+      { the palette of a style with colours of the program's own is made as well: OnGetColors }
+      if GetPropInfo(c, 'Style') <> nil then
+      begin
+        if c.InheritsFrom(TTyCustomColorBox) then
+          TTyCustomColorBox(w).Style := [cbCustomColor, cbCustomColors]
+        else if c.InheritsFrom(TTyCustomColorListBox) then
+          TTyCustomColorListBox(w).Style := [cbCustomColor, cbCustomColors];
+        AssertFalse(c.ClassName + ' does not with another Style', Kept(w));
+      end;
+    finally
+      w.Free;
+    end;
+    AssertEquals(c.ClassName + '.Items', 'THiddenPropertyEditor', ItemsEditor(c));
+  end;
+  for c in OWN do
+  begin
+    w := c.Create(nil);
+    try
+      AssertTrue(c.ClassName + ' keeps its rows', Kept(w));
+    finally
+      w.Free;
+    end;
+    AssertEquals(c.ClassName + '.Items', '', ItemsEditor(c));
+  end;
 end;
 
 { #815: a data grid leaves the order of the records to the dataset. }
