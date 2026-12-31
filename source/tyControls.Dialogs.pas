@@ -115,6 +115,13 @@ type
     function GetButton(AIndex: Integer): TTyButton;
     property ButtonCount: Integer read GetButtonCount;
     property Buttons[AIndex: Integer]: TTyButton read GetButton;
+  published
+    { #810: what CreateNew sets. With the defaults of a TTyForm, a value set back to one of
+      them was left out of the form file and the dialog came back as CreateNew makes it. }
+    property BorderIcons default [biSystemMenu];
+    property KeyPreview default True;
+    property Position default poMainFormCenter;
+    property Resizable default False;
   end;
 
 { Forward the LCL-parity events (OnShow/OnClose/OnCanClose) from a non-visual dialog
