@@ -37,7 +37,7 @@ uses
   test.memo.props,
   test.memo.visualrows,
   test.memo.hscroll,
-  test.memo.wrap,
+  test.memo.wrap, test.memo.longline,
   test.memo.wrap.nav,
   test.memo.bidi,
   test.animation,
