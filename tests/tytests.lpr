@@ -249,7 +249,7 @@ uses
   test.treeview.vcl,
   test.select.presskeeps,
   test.dialogs,
-  test.dialogs.chrome, test.dialogfit,
+  test.dialogs.chrome, test.dialogs.formfile, test.dialogfit,
   test.dialogs.selectpath, test.dialogs.iconbrowser, test.dialogs.imagecollectioneditor,
   test.colormath,
   test.dialogs.color,

@@ -86,7 +86,10 @@ TyShowAbout('', Info);
 - 标题栏仅含**关闭按钮**（`BorderIcons = [biSystemMenu]`）
 - 不可缩放（`Resizable = False`）
 - 居中于主窗体（`Position = poMainFormCenter`）
+- 窗体先看到按键（`KeyPreview = True`）
 - 内置 Enter / Esc 键响应：Enter 触发默认按钮，Esc 触发取消按钮
+
+前四项的值也是 `TTyDialog` 声明的默认值，和 `TTyForm` 的不同：在设计器里改成别的（比如 `Resizable = True`）会写进 .lfm，再打开时还在。
 
 ### 3.2 按钮栏
 
