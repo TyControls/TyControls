@@ -366,6 +366,11 @@ type
     FRowMark: TTyDBRecordMark;
     { #780: how far the rows have gone down under the mouse in this press, in pixels. }
     FRowsSlid: Integer;
+    { #812: the record whose button is held down. FButtonEvents is FDataEvents of when it was reached,
+      -1 when it was not: a record without a bookmark is known only until the dataset tells of
+      something. }
+    FButtonMark: TTyDBRecordMark;
+    FButtonEvents: Integer;
     { #788: the row that is pressed, and the record that was in it. Its Rows are 0 when the grid has
       gone there. }
     FPressRow: Integer;
@@ -500,6 +505,12 @@ type
       of every link then, and tells none: the current record has another row than Row says. }
     function WindowMoved: Boolean;
     procedure FollowTheWindow;
+    { #812. A button that is held down goes with its record, and is let go of when that is not the
+      current one. }
+    procedure FollowTheButton;
+    function ButtonRecordIsCurrent: Boolean;
+    { The record the grid shows in ARow. }
+    function MarkOfRow(ARow: Integer): TTyDBRecordMark;
     { How many whole rows the body has room for (at least one). }
     function RecordCapacity: Integer;
     { The field column ACol shows, nil for none. }
@@ -532,9 +543,8 @@ type
     function EditorKindFor(ACol, ARow: Integer): TTyGridEditorKind; override;
     { Plan D10: the footer does not total the record window -- a sum of the rows on screen is
       not a sum of the dataset, and walking a dataset of a million rows per paint is not an
-      option. A column's footer value comes from OnColumnCalc. }
-    procedure AccumulateCell(ACol, ADataRow: Integer; AKind: TTyGridAggregate;
-      var AAcc: Double; var ACount: Integer; var AStarted: Boolean); override;
+      option. A column's footer value comes from OnColumnCalc, and without one it is empty. }
+    function HasAllRows: Boolean; override;
 
     { --- moving (plan Task 3) --- }
     { IsSequenced and not Filtered: the records can be counted and reached by RecNo. }
@@ -558,6 +568,8 @@ type
     function PointAfterTheWindow(X, Y: Integer): Integer;
     procedure MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     function RowSentTo(ARow: Integer): Integer; override;
+    function SlidSincePress: Integer; override;
+    procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     procedure MouseMove(Shift: TShiftState; X, Y: Integer); override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
@@ -832,6 +844,16 @@ type
     property ShowRowNumbers;
     { #490 }
     property ShowFocusCell;
+    { #812 }
+    property Images;
+    property ShowFooter;
+    property FooterHeight;
+    property OnColumnCalc;
+    property OnGetFooterText;
+    property OnCellButtonClick;
+    property OnCanToggleCheck;
+    property OnCheckBoxChange;
+    property OnRatingChange;
   end;
 
 implementation
@@ -2082,6 +2104,42 @@ begin
   if not WindowMoved then Invalidate;      { it may be on the way to a record }
 end;
 
+function TTyCustomDBGrid.MarkOfRow(ARow: Integer): TTyDBRecordMark;
+var
+  here: Integer;
+begin
+  here := FDataLink.ActiveRecord;
+  FDataLink.ActiveRecord := ARow;
+  try
+    Result := TyDBMarkRecord(FDataLink.DataSet);
+  finally
+    FDataLink.ActiveRecord := here;
+  end;
+  Result.IsNew := Result.IsNew and (ARow = here);
+end;
+
+function TTyCustomDBGrid.ButtonRecordIsCurrent: Boolean;
+begin
+  Result := (FDataLink <> nil) and FDataLink.Active
+    and TyDBIsMarkedRecord(FDataLink.DataSet, FButtonMark, (FDataEvents = FButtonEvents)
+      and not FDataLink.DataSet.ControlsDisabled);
+end;
+
+procedure TTyCustomDBGrid.FollowTheButton;
+var
+  buttonCol, buttonRow: Integer;
+begin
+  GetPressedButton(buttonCol, buttonRow);
+  if buttonCol < 0 then Exit;
+  if not ButtonRecordIsCurrent then
+    SetPressedButton(-1, -1)
+  else if buttonRow <> Row then
+  begin
+    SetPressedButton(buttonCol, Row);
+    Inc(FRowsSlid, (Row - buttonRow) * ScaleI(DefaultRowHeight));
+  end;
+end;
+
 procedure TTyCustomDBGrid.SyncCurrentRow;
 var
   r: Integer;
@@ -2139,6 +2197,7 @@ begin
     if (FDataLink <> nil) and FDataLink.Active and (FDataLink.BufferCount <> RecordCapacity) then
       UpdateBufferCount;
     FollowTheWindow;
+    FollowTheButton;
     inherited Paint;
   finally
     FPainting := False;
@@ -2480,9 +2539,9 @@ begin
     Result := gekMask;
 end;
 
-procedure TTyCustomDBGrid.AccumulateCell(ACol, ADataRow: Integer; AKind: TTyGridAggregate;
-  var AAcc: Double; var ACount: Integer; var AStarted: Boolean);
+function TTyCustomDBGrid.HasAllRows: Boolean;
 begin
+  Result := False;
 end;
 
 { ---- moving ------------------------------------------------------------------------- }
@@ -2748,8 +2807,9 @@ end;
 procedure TTyCustomDBGrid.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
   hit: TTyGridHit;
-  seen: Integer;
+  seen, pressed, buttonCol, buttonRow: Integer;
 begin
+  pressed := -1;
   if Button = mbLeft then
   begin
     seen := Y;
@@ -2770,7 +2830,9 @@ begin
         one may be dropped then. }
       FPressRow := hit.Row;
       FPressGoal := TyDBNoteGoal(FDataLink, hit.Row - Row);
+      if CellDisplayFor(hit.Col, hit.Row) = gcdButton then FButtonMark := MarkOfRow(hit.Row);
     end;
+    pressed := hit.Row;
     inherited MouseDown(Button, Shift, X, Y);
     { It was dropped, and the last row, which was pressed, went with it before the grid looked. }
     if (FPressGoal.Mark.Place <> nil) and (FPressGoal.Rows <> 0) and FDataLink.Active
@@ -2795,8 +2857,39 @@ begin
   finally
     FEditorWasOpen := False;
     FPressGoal.Mark.Place := nil;
-    if Button = mbLeft then Inc(FRowsSlid, Y - seen);
+    if Button = mbLeft then
+    begin
+      Inc(FRowsSlid, Y - seen);
+      { #812: the button that is held down is in the row its record has now -- or it is not held,
+        when that was not reached. Without a bookmark there is only the row to go by. }
+      GetPressedButton(buttonCol, buttonRow);
+      if buttonCol >= 0 then
+      begin
+        if RowSentTo(pressed) = Row then FButtonEvents := FDataEvents else FButtonEvents := -1;
+        if ButtonRecordIsCurrent then SetPressedButton(buttonCol, Row)
+        else SetPressedButton(-1, -1);
+      end;
+    end;
   end;
+end;
+
+procedure TTyCustomDBGrid.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  buttonCol, buttonRow: Integer;
+begin
+  { #812: the window may have moved since the press, too, or the dataset gone to another record. }
+  GetPressedButton(buttonCol, buttonRow);
+  if (Button = mbLeft) and (buttonCol >= 0) then
+  begin
+    FollowTheWindow;
+    FollowTheButton;
+  end;
+  inherited MouseUp(Button, Shift, X, Y);
+end;
+
+function TTyCustomDBGrid.SlidSincePress: Integer;
+begin
+  Result := FRowsSlid;
 end;
 
 function TTyCustomDBGrid.RowSentTo(ARow: Integer): Integer;

@@ -703,6 +703,7 @@ type
     CaptionAlignment: TAlignment;
     Text:             string;
     ImageIndex:       Integer;
+    ImageName:        string;       { #812 }
     Options:          TTyColumnOptions;
     Tag:              NativeInt;
     { --- TTyGridColumn 自己的 --- }
@@ -3798,6 +3799,8 @@ type
     { #788: the cursor was sent to a cell in row ARow. A grid whose rows are others by then says which
       row that cell has now; -1: it is not there. }
     function RowSentTo(ARow: Integer): Integer; virtual;
+    { #812: how far the rows of such a grid have gone down since the press, in pixels. }
+    function SlidSincePress: Integer; virtual;
     procedure MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer); override;
     { #345: the capture taken away while a chip is held: the chip is let go (CancelChipPress) }
     procedure CaptureChanged; override;
@@ -3996,6 +3999,11 @@ type
     function  AggregateText(ACol: Integer; AKind: TTyGridAggregate; AValue: Double): string;
     { #276: the rows the footer band totals -- the data rows of the display order. }
     function  FooterBandRows: TTyIntArray;
+    { #812: are the rows of the grid all of the data? A data-aware grid has the records on screen,
+      and a total of those is a total of nothing: the footer band shows the one OnColumnCalc
+      gives, or none. }
+    function  HasAllRows: Boolean; virtual;
+    function  HostTotal(ACol: Integer; var AValue: Double): Boolean;
     { #276: gagCountFilled (ADistinct False) and gagCountDistinct over ARows. }
     function  CountCellsOf(ACol: Integer; const ARows: array of Integer;
       ADistinct: Boolean): Integer;
@@ -6477,6 +6485,7 @@ begin
   { 让表头造网格自己的列类。 }
   FHeader := TTyGridHeader.Create(ColumnClass, ColumnsClass);
   FHeader.Host := Self;
+  FHeader.HostImages := @HeaderImageList;
   TTyGridHeader(FHeader).FGrid := Self;   { #169 }
   FHeader.Columns.NewColumnWidth := @NewColumnWidth;   { #127 }
   FHeader.Columns.ColumnHidden := @ColumnKeptOut;      { #344 }
@@ -13260,6 +13269,7 @@ begin
   Result.CaptionAlignment := b.CaptionAlignment;
   Result.Text := b.Text;
   Result.ImageIndex := b.ImageIndex;
+  Result.ImageName := b.ImageName;
   Result.Options := b.Options;
   Result.Tag := b.Tag;
 
@@ -13321,6 +13331,7 @@ begin
   b.CaptionAlignment := ASnap.CaptionAlignment;
   b.Text := ASnap.Text;
   b.ImageIndex := ASnap.ImageIndex;
+  if ASnap.ImageName <> '' then b.ImageName := ASnap.ImageName;   { the last one counts }
   b.Options := ASnap.Options;
   b.Tag := ASnap.Tag;
   { 快照里一直记着它站在哪儿,只是从没放回去:撤销删列后,列回到的是下标的位置,
@@ -14701,7 +14712,7 @@ end;
 procedure TTyCustomStringGrid.MouseUp(Button: TMouseButton; Shift: TShiftState;
   X, Y: Integer);
 var
-  bc, br, sc, lvl: Integer;
+  bc, br, sc, lvl, atY: Integer;
   hit: TTyGridHit;
   gcols: TTyIntArray;
   gc: TTyGridColumn;
@@ -14766,14 +14777,14 @@ begin
   begin
     SetPressedButton(-1, -1);
     Invalidate;
-    { 只有"按下与松开落在同一个按钮上"才算一次点击 —— 按下后拖走再松开应当作废。 }
-    hit := CellAt(X, Y);
+    { 只有"按下与松开落在同一个按钮上"才算一次点击 —— 按下后拖走再松开应当作废。
+      #812: the pressed row may have gone from under the mouse, and there may be none left in its
+      place. }
+    atY := Y + SlidSincePress;
+    hit := CellAt(X, atY);
     if (hit.Part = ghpCell) and (hit.Col = bc) and (hit.Row = br)
-       and PtInRect(CellButtonRect(bc, br), Point(X, Y)) then
-    begin
-      br := RowSentTo(br);
-      if (br >= 0) and Assigned(OnCellButtonClick) then OnCellButtonClick(Self, bc, br);
-    end;
+       and PtInRect(CellButtonRect(bc, br), Point(X, atY)) then
+      if Assigned(OnCellButtonClick) then OnCellButtonClick(Self, bc, br);
   end;
 
   { 列头点击 = 按下并在**同一列头**上松开,中间没把列拖走。排序挂在这儿而不是
@@ -19315,7 +19326,6 @@ var
   i: Integer;
 begin
   if FReadOnly then Exit;
-  if not CanEditCell(ACol, ARow) then Exit;   { #168:点星也是改这一格 }
   for i := 1 to TyGridRatingMax do
     if PtInRect(RatingStarRect(ACol, ARow, i), Point(X, Y)) then
     begin
@@ -19333,6 +19343,9 @@ begin
   oldTxt := GetCellText(ACol, ARow);
   newTxt := IntToStr(AValue);
   if newTxt = oldTxt then Exit;
+  { #168:点星也是改这一格。#812: and so is typing it. Asked only when there is something to
+    change: a data-aware grid puts the record in edit for it. }
+  if not CanEditCell(ACol, ARow) then Exit;
   if WriteValue(ACol, ARow, oldTxt, newTxt) and Assigned(FOnRatingChange) then
     FOnRatingChange(Self, ACol, ARow, AValue);
 end;
@@ -23627,7 +23640,7 @@ var
   v, acc: Double;
   kind: TTyGridAggregate;
   txt: string;
-  started, cacheable, handled: Boolean;
+  started, cacheable: Boolean;
   bandRows: TTyIntArray;
 begin
   Result := 0;
@@ -23636,15 +23649,10 @@ begin
     宿主可能想给一个根本没配聚合口径的列显示合计。
     而且**不进缓存**:值由宿主随时给,控件收不到"外部数据变了"的通知,
     缓存住就是把一个陈旧的数钉在页脚上(与虚拟数据源同一条理由)。 }
-  if Assigned(FOnColumnCalc) then
-  begin
-    handled := False;
-    FOnColumnCalc(Self, ACol, Result, handled);
-    if handled then Exit;
-  end;
+  if HostTotal(ACol, Result) then Exit;
 
   kind := ColumnAggregate(ACol);
-  if kind = gagNone then Exit;
+  if (kind = gagNone) or not HasAllRows then Exit;
 
   { 只遍历**显示序** —— 被过滤掉的行不参与统计,筛完总计立刻跟着变。 }
   if kind = gagCount then
@@ -23714,6 +23722,17 @@ begin
   end;
 end;
 
+function TTyCustomStringGrid.HasAllRows: Boolean;
+begin
+  Result := True;
+end;
+
+function TTyCustomStringGrid.HostTotal(ACol: Integer; var AValue: Double): Boolean;
+begin
+  Result := False;
+  if Assigned(FOnColumnCalc) then FOnColumnCalc(Self, ACol, AValue, Result);
+end;
+
 function TTyCustomStringGrid.FooterText(ACol: Integer): string;
 var
   kind: TTyGridAggregate;
@@ -23722,7 +23741,12 @@ var
 begin
   Result := '';
   kind := ColumnAggregate(ACol);
-  if kind = gagCustom then
+  if not HasAllRows then
+  begin
+    v := 0;
+    if HostTotal(ACol, v) then Result := AggregateText(ACol, kind, v);
+  end
+  else if kind = gagCustom then
   begin
     { #276: one call gives the value and the text; a non-empty text is shown as it is. }
     if Assigned(FOnAggregate) then
@@ -27921,6 +27945,11 @@ begin
     递归陷阱,LCL 自家的网格也从不这么干)。焦点若是去了网格里的另一格,用户还在网格里,
     点回来接着改;若是离开了整个网格,DoExit 会把这次编辑作废。 }
   TryEndEdit(True);
+end;
+
+function TTyCustomStringGrid.SlidSincePress: Integer;
+begin
+  Result := 0;
 end;
 
 function TTyCustomStringGrid.RowSentTo(ARow: Integer): Integer;

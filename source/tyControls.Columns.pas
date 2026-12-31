@@ -71,6 +71,8 @@ type
   TTyColumn = class;    { forward }
   { #344: does the owner keep AColumn out of the layout although it is Visible? }
   TTyColumnHiddenQuery = function(AColumn: TTyColumn): Boolean of object;
+  { #812: which list does the owner draw the icons of the columns from? }
+  TTyHeaderImagesQuery = function: TCustomImageList of object;
 
   { Header option flags (mirrors VTV's TVTHeaderOption subset) }
   TTyHeaderOption = (
@@ -132,7 +134,8 @@ type
     procedure SetImageName(const AValue: string);
     procedure ResolveImageIndex;
     function  ImageIndexIsStored: Boolean;
-    function  OwnerImages: TCustomImageList;
+    function  HeaderImages: TCustomImageList;   // the header's own list
+    function  OwnerImages: TCustomImageList;    // or, without one, that of the control
     function  GetOwnerColumns: TTyColumns;
     procedure NotifyOwner;
   protected
@@ -172,14 +175,16 @@ type
     property CaptionAlignment: TAlignment           read FCaptionAlignment write SetCaptionAlignment default taLeftJustify;
     property Text:             TCaption               read FText             write SetText;
     { The header icon for this column, BY NAME -- the durable key, resolved against the owning
-      TTyHeader.Images. When that list is one of ours the name outlives a reorder, so a column
-      keeps its icon rather than inheriting whatever slid into the old slot. '' = none. Against a
-      foreign LCL list (no names) it is inert and ImageIndex is the only key. }
+      TTyHeader.Images, or a grid's own Images while that is nil. When that list is one of ours the
+      name outlives a reorder, so a column keeps its icon rather than inheriting whatever slid into
+      the old slot. '' = none. Against a foreign LCL list (no names) it is inert and ImageIndex is
+      the only key. }
     property ImageName:        string                 read FImageName        write SetImageName;
-    { The header icon BY POSITION -- a VIEW of ImageName: reading resolves the name to its slot in
-      the header's Images; writing turns the position into the name at that slot. Falls back to the
-      last index written only when nothing resolves (no list, a foreign list, or an unknown name).
-      Streams only when a name cannot capture the choice (see ImageIndexIsStored). }
+    { The header icon BY POSITION. Reading resolves the name, if there is one, to its slot in that
+      list, and falls back to the last index written when nothing resolves (no list, a foreign list,
+      or an unknown name). With a list in the header's Images it is a VIEW of ImageName: writing
+      turns the position into the name at that slot. For a grid's own Images it stays a position,
+      and takes the place of a name. Streams only while there is no name (see ImageIndexIsStored). }
     property ImageIndex:       Integer              read GetImageIndex     write SetImageIndex       stored ImageIndexIsStored default -1;
     property Options:          TTyColumnOptions read FOptions          write SetOptions;
     property Tag:              NativeInt            read FTag              write FTag                default 0;
@@ -392,6 +397,7 @@ type
     FOnChange:      TNotifyEvent;
     FSortStored:    Boolean;
     FHost:          TComponent;
+    FHostImages:    TTyHeaderImagesQuery;
 
     procedure SetHeight(AValue: Integer);
     procedure SetColumns(AValue: TTyColumns);
@@ -441,6 +447,10 @@ type
     { The control this header belongs to, set by that control right after it creates the header.
       Not published: it is not streamed. }
     property Host: TComponent read FHost write FHost;
+    { #812: a control with a list of its own, which it draws the icons from while Images is not
+      set, answers here, so that ImageName of a column is found in that one. ImageIndex is not
+      turned into a name there: it stays, and is saved, as it was written. }
+    property HostImages: TTyHeaderImagesQuery read FHostImages write FHostImages;
     { The header's properties. TTyHeader publishes every one of them; TTyGridHeader all but
       MainColumn (#130). }
     { #152: saved whenever it was set, 22 included (the default, so it was never written). }
@@ -891,7 +901,7 @@ begin
   NotifyOwner;
 end;
 
-function TTyColumn.OwnerImages: TCustomImageList;
+function TTyColumn.HeaderImages: TCustomImageList;
 var cols: TTyColumns;
 begin
   Result := nil;
@@ -900,6 +910,17 @@ begin
   // reach the header whose Images its ImageIndex/ImageName indexes.
   if (cols <> nil) and (cols.FOwnerHeader <> nil) then
     Result := cols.FOwnerHeader.Images;
+end;
+
+function TTyColumn.OwnerImages: TCustomImageList;
+var cols: TTyColumns;
+begin
+  Result := HeaderImages;
+  if Result <> nil then Exit;
+  cols := GetOwnerColumns;
+  if (cols <> nil) and (cols.FOwnerHeader <> nil)
+    and Assigned(cols.FOwnerHeader.FHostImages) then
+    Result := cols.FOwnerHeader.FHostImages();
 end;
 
 function TTyColumn.GetImageIndex: Integer;
@@ -923,12 +944,16 @@ begin
   // Mark FIRST: the request stands whether or not the header has a list yet; marking it only when
   // it can be served is how a streamed ImageIndex would vanish before Images is assigned.
   FImageIndexPending := True;
-  ResolveImageIndex;
+  if HeaderImages = nil then
+    FImageName := ''                   // #812: written last, it is the one that counts from now on
+  else
+    ResolveImageIndex;
   NotifyOwner;
 end;
 
 procedure TTyColumn.SetImageName(const AValue: string);
 begin
+  if AValue <> '' then FImageIndexPending := False;   // #812: and so is a name
   if FImageName = AValue then Exit;
   FImageName := AValue;
   NotifyOwner;
@@ -937,12 +962,12 @@ end;
 procedure TTyColumn.ResolveImageIndex;
 begin
   if not FImageIndexPending then Exit;   // nothing outstanding: never touch a set ImageName
-  if OwnerImages = nil then Exit;        // header has no list yet; SetImages retries every column
+  if HeaderImages = nil then Exit;       // header has no list yet; SetImages retries every column
   FImageIndexPending := False;
   if FImageIndex < 0 then
     SetImageName('')                     // an explicit -1 clears the icon
   else
-    SetImageName(TyImageNameOfIndex(OwnerImages, FImageIndex));  // '' for a foreign list / past end
+    SetImageName(TyImageNameOfIndex(HeaderImages, FImageIndex));  // '' for a foreign list / past end
 end;
 
 function TTyColumn.ImageIndexIsStored: Boolean;

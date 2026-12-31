@@ -144,7 +144,8 @@ type
     manager's list. Our list's entries also show the name the index stands for, and the
     picture is drawn by our renderer at the row's size in the row's text colour (LCL's draws
     the list's baked 16 px slot on a white box). Picking an index on a control that has
-    ImageName sets the name: the name is what streams. }
+    ImageName sets the name: the name is what streams. Not so for the column of a grid that has
+    the list in its own Images: the index is kept, and clears the name. }
   TTyImageIndexPropertyEditor = class(TImageIndexPropertyEditor)
   protected
     function GetImageList: TCustomImageList; override;

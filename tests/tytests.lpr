@@ -462,6 +462,7 @@ uses
   test.grid.alwaysshow,
   test.grid.editorfocus,
   test.db.grid.autosize,
+  test.db.grid.features,
   test.grid.vclextras,
   test.db.typekeys,
   test.textground,

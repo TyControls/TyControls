@@ -61,6 +61,9 @@
 - **勾选框**：布尔字段在 `dgeCheckboxColumn` 下画成勾选框，NULL 是灰态；别的字段把列的 `EditorKind` 设成 `gekCheckBox`，按 `ValueChecked` / `ValueUnchecked` 读写。
 - **查找字段**（`fkLookup`）编辑时是下拉，列表来自 `LookupDataSet`，选中后写回键字段。
 - **省略号列**（`EditorKind = gekEllipsis`）：「…」按钮只画在当前格里（照 LCL / VCL 的 DBGrid），别的行整格显示值；有按钮的那一格，文字给按钮让位。
+- **按钮列**（`CellDisplay = gcdButton`）：每格画成按钮，标题是字段的文字。点击触发 `OnCellButtonClick(Sender, ACol, ARow)`，这时数据集已经在那条记录上，直接读字段就行。正在编辑的记录存不进去、转不到那一条时，不触发。双击或按 F2 仍会打开编辑器，不想要就把列设成 `ReadOnly`。
+- **图片**：`Images` 设图像列表（`TTyVirtualImageList` 或 LCL 的 `TImageList`）。`CellDisplay = gcdImage` 的列，字段的值是图片在列表里的序号；列的 `ImageName` 或 `ImageIndex` 是标题上的图标。
+- **评分**（`CellDisplay = gcdRating`、`EditorKind = gekRating`）：点第几颗星就写几分，写进去之后触发 `OnRatingChange`。
 - **列的文字**：`TextColor`、`FontStyle`（这一列的格子）和 `TitleTextColor`、`TitleFontStyle`（这一列的标题），对应 VCL / LCL 的 `TColumn.Font`、`Title.Font` 的颜色和样式，在对象查看器里设。规矩同字符串表格，见 [grid.md](grid.md)。
 - **当前列**：`SelectedIndex`（当前列在 `Columns` 里的下标）、`SelectedColumn`（当前列）、`SelectedField`（当前列的字段；写入时光标跳到显示这个字段的第一列）。指示列在这里不是一列，所以当前列就是 `Col`：`SelectedIndex = Col`，没有列时是 -1。LCL 的 `Col` 把指示列也算作第 0 列，`SelectedIndex` 是 `Col` 减去它；移植时直接用 `Col` 或 `SelectedIndex` 都行，不用再减。
 - **`ColCount`**：只读，就是 `Columns.Count`。数据表格的列对应字段，增删列请改 `Columns`（字符串表格的 `ColCount` 可写）。
@@ -217,13 +220,15 @@ end;
 
 `OnDrawColumnCell`、`OnDrawColumnTitle` 交出来的画家在 macOS 的 Retina 屏上按屏幕的实际像素画：直接动 `APainter.Bitmap` 时坐标要换成图层像素，见[在 Retina 屏上直接画图层](../events.md#在-retina-屏上直接画图层)。
 
-底层表格已有、对数据表格也有用的事件照样发布：`OnGetCellStyle`、`OnGetCellBorder`、`OnGetHeaderStyle`、`OnColumnSizing`、`OnEndColumnSize`、`OnColumnMove`、`OnClickCell`、`OnDblClickCell`、`OnRightClickCell`、`OnHeaderClick`、`OnHeaderRightClick`、`OnTopLeftChanged`，以及鼠标、键盘、滚轮事件。
+底层表格已有、对数据表格也有用的事件照样发布：`OnGetCellStyle`、`OnGetCellBorder`、`OnGetHeaderStyle`、`OnColumnSizing`、`OnEndColumnSize`、`OnColumnMove`、`OnClickCell`、`OnDblClickCell`、`OnRightClickCell`、`OnHeaderClick`、`OnHeaderRightClick`、`OnTopLeftChanged`、`OnCellButtonClick`、`OnCanToggleCheck`、`OnCheckBoxChange`、`OnRatingChange`、`OnColumnCalc`、`OnGetFooterText`，以及鼠标、键盘、滚轮事件。其中 `OnCanToggleCheck` 可以拒绝一次勾选，`OnCheckBoxChange` 和 `OnRatingChange` 在值写进字段之后触发（记录还没有保存）。
 
 ---
 
 ## 11. 表尾汇总
 
-底层表格的表尾汇总（列的 `Aggregate`）在数据表格里不自动遍历数据集——数据集可能有一百万行，每画一次都遍历一遍不现实；只汇总屏幕上的几十行又是错的数。表尾的值由 `OnColumnCalc` 给出，在数据变了的时候自己算一次：
+`ShowFooter := True` 打开底部的汇总带，`FooterHeight` 是它的高度。窗口的行数、翻页和滚动条都会给它让出位置。
+
+底层表格的表尾汇总（列的 `Aggregate`）在数据表格里不自动遍历数据集——数据集可能有一百万行，每画一次都遍历一遍不现实；只汇总屏幕上的几十行又是错的数。所以没有接 `OnColumnCalc` 时表尾是空的，设了 `Aggregate` 也一样。表尾的值由 `OnColumnCalc` 给出，在数据变了的时候自己算一次：
 
 ```pascal
 procedure TMainForm.RecalcTotal;
@@ -264,6 +269,8 @@ begin
   end;
 end;
 ```
+
+值写成 `0.##`；列的 `AggregateFormat` 可以换一种写法，比如 `'"合计 "#,##0.00'`。没有 `AggregateFormat` 时，列的 `Aggregate` 决定值前面的字（`gagSum` 是「合计」）。`OnGetFooterText(Sender, ACol, var AText)` 可以改写任何一列的文字，没有值的列也问，记录数之类的文字写在这里就行。
 
 SQL 数据库上更好的做法是 `SELECT SUM(Amount)` 单独查一次。
 

@@ -86,7 +86,7 @@ end;
 | `ShowFilterButtons` | 列头上显示筛选漏斗,点开是带搜索框与逐值计数的下拉 |
 | `MinEditorWidth` | 编辑器的最小宽度(逻辑像素)。0 = 完全跟着格走。设大于 0 后,窄列上的编辑器会向右加宽到这个宽度 —— 加宽的是**编辑器**,列宽一点没动,也不会越过网格右缘 |
 | `SelectionMode` | `gsmCell`(默认)/ `gsmRow` / `gsmColumn` |
-| `Images` | `gcdImage` 用的图像列表(`TCustomImageList`,本库的 `TTyVirtualImageList` 或 LCL 的 `TImageList` 都行) |
+| `Images` | `gcdImage` 和列头图标用的图像列表(`TCustomImageList`,本库的 `TTyVirtualImageList` 或 LCL 的 `TImageList` 都行) |
 | `OnGetRowHeight` | 逐行行高。**接了它才启用可变行高**;不接则全表等高,几何层走整除快路径(百万行时省下一个百万项的前缀和数组) |
 | `SortKind` | `gskText` 还是 `gskNumber`。数值列用文本排会得到 `'10' < '9'` |
 | `DefaultEditorKind` | 默认编辑器种类,见下表 |
@@ -359,7 +359,7 @@ TyGridButton                按钮单元格(:hover / :active)
   不会像别的同名冲突那样悄悄跑错;而这个属性已经流进了 .lfm,改名要拿"零安全收益"
   去换掉所有现存窗体。虚线格线是**功能请求**,不是改名 —— 格线现在是 BGRA 上的
   `FillRect`,根本没有笔。
-- 表头自绘钩子 `OnGetHeaderStyle`;列头图标走 `TTyGridColumn.ImageIndex` + `Images`,
+- 表头自绘钩子 `OnGetHeaderStyle`;列头图标走 `TTyGridColumn.ImageName` 或 `ImageIndex` + `Images`,
   `Header.Images` 有货时**它优先**(覆盖关系,与 `TTyListView` 同一套规则)
 - 逐列的外观:`TTyGridColumn.Color`(整列底色)、`Layout`(整列**垂直**对齐;
   `Alignment` 管水平)。这两个都能在设计器里设 —— 从前只能写 `OnGetCellStyle` 事件代码

@@ -2,8 +2,9 @@ unit test.grid.streaming;
 {$mode objfpc}{$H+}
 interface
 uses
-  Classes, SysUtils, TypInfo, Controls, Forms, fpcunit, testregistry,
-  tyControls.Columns, tyControls.Grid, tyControls.GridPanel, tyControls.GridCell,
+  Classes, SysUtils, TypInfo, Controls, Forms, Graphics, ImgList, fpcunit, testregistry,
+  tyControls.ImageCollection, tyControls.Columns, tyControls.Grid, tyControls.GridPanel,
+  tyControls.GridCell,
   tyControls.Button, tyControls.ListView, tyControls.TreeView;
 
 type
@@ -22,6 +23,9 @@ type
     procedure TestListViewAndTreeHeaderColumnsSurviveRoundTrip;
     procedure TestHeaderColumnsAssignmentReplacesTheCollection;
     procedure TestAColumnMovedThroughIndexMovesWithItsCellsAndStaysThere;
+    procedure TestTheImageOfAColumnIsSavedAsItWasWritten;
+    procedure TestWhatAColumnWasGivenLastIsItsImage;
+    procedure TestAColumnThatComesBackHasTheNameOfItsImage;
   end;
 
   { A streamable root that owns the design tree (mirrors test.pagecontrol.streaming). }
@@ -466,6 +470,197 @@ begin
     MS.Free;
     Dst.Free;
     Src.Free;
+  end;
+end;
+
+{ #812: a column finds its ImageName in the Images of the grid. An ImageIndex stays what it was
+  written as, in the form file as well: another list may have other names, or none. }
+procedure TTyGridStreamingTest.TestTheImageOfAColumnIsSavedAsItWasWritten;
+var
+  names, others: TTyVirtualImageList;
+  plain: TImageList;
+  bmp: TBitmap;
+  host, back: TColHostForm;
+  grid: TTyStringGrid;
+  way: Integer;
+  what: string;
+
+  function NewList(const APrefix: string): TTyVirtualImageList;
+  begin
+    Result := TTyVirtualImageList.Create(nil);
+    Result.Names.Add(APrefix + '0');
+    Result.Names.Add(APrefix + '1');
+  end;
+
+  function Column(AForm: TColHostForm): TTyColumn;
+  begin
+    Result := AForm.Grid.Header.Columns.Items[0];
+  end;
+
+  procedure SaveAndOpen;
+  var
+    ms: TMemoryStream;
+  begin
+    host.Grid.Images := nil;             { the list is of another module: only the column counts }
+    ms := TMemoryStream.Create;
+    back := TColHostForm.CreateNew(nil);
+    try
+      ms.WriteComponent(host);
+      ms.Position := 0;
+      ms.ReadComponent(back);
+    finally
+      ms.Free;
+    end;
+  end;
+
+begin
+  names := NewList('a');
+  others := NewList('b');
+  plain := TImageList.Create(nil);
+  bmp := TBitmap.Create;
+  try
+    bmp.SetSize(plain.Width, plain.Height);
+    plain.Add(bmp, nil);
+    plain.Add(bmp, nil);
+    for way := 0 to 4 do
+    begin
+      host := TColHostForm.CreateNew(nil);
+      host.Name := 'Host';
+      back := nil;
+      try
+        grid := TTyStringGrid.Create(host);
+        grid.Name := 'Grid';
+        grid.Parent := host;
+        grid.Header.Columns.Add;
+        grid.Images := names;
+        what := Format('way %d: ', [way]);
+        if way < 3 then
+        begin
+          Column(host).ImageIndex := 1;
+          case way of
+            1: grid.Images := others;
+            2: grid.Images := plain;
+          end;
+          AssertEquals(what + 'drawn', 1, Column(host).ImageIndex);
+          SaveAndOpen;
+          AssertEquals(what + 'opened again', 1, Column(back).ImageIndex);
+          back.Grid.Images := others;
+          AssertEquals(what + 'with another list', 1, Column(back).ImageIndex);
+          back.Grid.Images := plain;
+          AssertEquals(what + 'with one that has no names', 1, Column(back).ImageIndex);
+        end
+        else
+        begin
+          { and a name stays a name, unless an index is written after it }
+          Column(host).ImageName := 'a1';
+          AssertEquals(what + 'found', 1, Column(host).ImageIndex);
+          if way = 4 then
+          begin
+            grid.Images := nil;
+            Column(host).ImageIndex := 0;
+            grid.Images := names;
+            AssertEquals(what + 'the index was written last', 0, Column(host).ImageIndex);
+          end;
+          SaveAndOpen;
+          back.Grid.Images := names;
+          AssertEquals(what + 'opened again', 4 - way, Column(back).ImageIndex);
+        end;
+      finally
+        back.Free;
+        host.Free;
+      end;
+    end;
+  finally
+    bmp.Free;
+    plain.Free;
+    others.Free;
+    names.Free;
+  end;
+end;
+
+{ An index that was written before a name waits for no list any more. The list of the header, which
+  turns an index into a name, comes last: as a form file has it. }
+procedure TTyGridStreamingTest.TestWhatAColumnWasGivenLastIsItsImage;
+var
+  list: TTyVirtualImageList;
+  host: TColHostForm;
+  lv: TTyListView;
+  way: Integer;
+  what: string;
+
+  procedure Check(AHeader: TTyCustomHeader; const AOn: string);
+  var
+    c: TTyColumn;
+    name: string;
+    index: Integer;
+  begin
+    c := AHeader.Columns.Add;
+    AHeader.Images := nil;
+    case way of
+      0: begin c.ImageIndex := 1; c.ImageName := 'a0'; name := 'a0'; index := 0; end;
+      1: begin c.ImageIndex := -1; c.ImageName := 'a0'; name := 'a0'; index := 0; end;
+      2: begin c.ImageName := 'a0'; c.ImageIndex := 1; name := 'a1'; index := 1; end;
+      3: begin c.ImageName := 'a0'; c.ImageIndex := -1; name := ''; index := -1; end;
+      4: begin c.ImageIndex := 1; name := 'a1'; index := 1; end;
+    end;
+    AHeader.Images := list;
+    AssertEquals(what + AOn + ': the name', name, c.ImageName);
+    AssertEquals(what + AOn + ': the image', index, c.ImageIndex);
+  end;
+
+begin
+  list := TTyVirtualImageList.Create(nil);
+  host := TColHostForm.CreateNew(nil);
+  try
+    list.Names.Add('a0');
+    list.Names.Add('a1');
+    host.Grid := TTyStringGrid.Create(host);
+    lv := TTyListView.Create(host);
+    for way := 0 to 4 do
+    begin
+      what := Format('way %d, ', [way]);
+      Check(host.Grid.Header, 'a grid');
+      Check(lv.Header, 'a list view');
+    end;
+  finally
+    host.Free;
+    list.Free;
+  end;
+end;
+
+{ Undo gives a deleted column its image back: the name, when that is what it had. }
+procedure TTyGridStreamingTest.TestAColumnThatComesBackHasTheNameOfItsImage;
+var
+  names, others: TTyVirtualImageList;
+  grid: TTyStringGrid;
+begin
+  names := TTyVirtualImageList.Create(nil);
+  others := TTyVirtualImageList.Create(nil);
+  grid := TTyStringGrid.Create(nil);
+  try
+    names.Names.Add('a0');
+    names.Names.Add('a1');
+    others.Names.Add('a1');
+    grid.Images := names;
+    grid.Header.Columns.Add.ImageName := 'a1';
+    grid.Header.Columns.Add.ImageIndex := 1;
+    grid.Header.Columns.Add;
+    grid.DeleteColumn(1);
+    grid.DeleteColumn(0);
+    AssertEquals('setup: one is left', 1, grid.Header.Columns.Count);
+    grid.Undo;
+    grid.Undo;
+    AssertEquals('setup: they are back', 3, grid.Header.Columns.Count);
+    AssertEquals('the name', 'a1', grid.Header.Columns.Items[0].ImageName);
+    AssertEquals('an index is one', '', grid.Header.Columns.Items[1].ImageName);
+    AssertEquals('the same', 1, grid.Header.Columns.Items[1].ImageIndex);
+    AssertEquals('none', -1, grid.Header.Columns.Items[2].ImageIndex);
+    grid.Images := others;
+    AssertEquals('found where it is now', 0, grid.Header.Columns.Items[0].ImageIndex);
+  finally
+    grid.Free;
+    others.Free;
+    names.Free;
   end;
 end;
 

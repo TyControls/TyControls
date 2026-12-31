@@ -3471,6 +3471,15 @@ type
     property OnUserCheckboxState;
     property ShowRowNumbers;
     property ShowFocusCell;
+    property Images;
+    property ShowFooter;
+    property FooterHeight;
+    property OnColumnCalc;
+    property OnGetFooterText;
+    property OnCellButtonClick;
+    property OnCanToggleCheck;
+    property OnCheckBoxChange;
+    property OnRatingChange;
   end;
 
   TGenDBImage = class(TTyCustomDBImage)

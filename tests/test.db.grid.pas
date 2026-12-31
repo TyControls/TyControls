@@ -644,14 +644,18 @@ end;
 procedure TDBGridTest.TestTheFooterDoesNotTotalTheWindow;
 var
   col: Integer;
+  g: TTyDBGrid;     { #812: what an application has; FGrid's class reaches ShowFooter anyhow }
 begin
   Bind(FRows.Src);
+  g := FGrid;
   col := ColOf('Amount');
-  FGrid.Columns[col].Aggregate := gagSum;
-  FGrid.ShowFooter := True;
-  AssertEquals('the rows on screen are not summed', 0, FGrid.AggregateValue(col), 0);
-  FGrid.OnColumnCalc := @CalcTotal;
-  AssertEquals('the application''s total', 42, FGrid.AggregateValue(col), 0);
+  g.Columns[col].Aggregate := gagSum;
+  g.ShowFooter := True;
+  AssertEquals('the rows on screen are not summed', 0, g.AggregateValue(col), 0);
+  AssertEquals('and no sum is shown', '', g.FooterText(col));
+  g.OnColumnCalc := @CalcTotal;
+  AssertEquals('the application''s total', 42, g.AggregateValue(col), 0);
+  AssertTrue('is shown', Pos('42', g.FooterText(col)) > 0);
 end;
 
 { ---------------------------------------------------------------- the form file ------ }
