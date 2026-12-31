@@ -13,8 +13,8 @@ unit tyControls.LineCover;
   have to be remembered.
 
   The outline is BGRA's (ComputeWidePolylinePoints: mitered joins cut off at ten times half the
-  width, round caps), and so are the sixteen scan lines a row, so the picture is the same to a few
-  steps of 255. }
+  width and round caps, or round joins and flat ends), and so are the sixteen scan lines a row, so
+  the picture is the same to a few steps of 255. }
 
 {$mode objfpc}{$H+}
 
@@ -23,11 +23,17 @@ interface
 uses
   Types, BGRABitmap, BGRABitmapTypes;
 
-{ Strokes APoints AWidth pixels wide in AColor, as a TBGRACanvas2D does with lineCap 'round' and the
-  joins it has by default. In its coordinates: pixel n is from n to n + 1. No point may be further to
-  the left than the one before it. Keeps to ABmp's ClipRect. }
+type
+  { How the corners and the two ends of a line look. By the names TBGRACanvas2D has for them:
+    none, lineJoin 'miter' and lineCap 'round'; llRoundCorners, lineJoin 'round'; llFlatEnds,
+    lineCap 'butt'. }
+  TTyLineLook = set of (llRoundCorners, llFlatEnds);
+
+{ Strokes APoints AWidth pixels wide in AColor, as a TBGRACanvas2D does. In its coordinates: pixel n
+  is from n to n + 1. No point may be further to the left than the one before it. Keeps to ABmp's
+  ClipRect. }
 procedure TyStrokeLineCover(ABmp: TBGRABitmap; const APoints: array of TPointF; AWidth: Single;
-  AColor: TBGRAPixel);
+  AColor: TBGRAPixel; ALook: TTyLineLook = []);
 
 { FOR THE TESTS }
 var
@@ -58,7 +64,7 @@ type
     procedure AddShape(const APts: array of TPointF);
   public
     procedure Start(const AClip: TRect);
-    procedure Stroke(const APoints: array of TPointF; AHalf: Double);
+    procedure Stroke(const APoints: array of TPointF; AHalf: Double; ALook: TTyLineLook);
     procedure Lay(ABmp: TBGRABitmap; AColor: TBGRAPixel);
   end;
 
@@ -209,7 +215,7 @@ begin
   end;
 end;
 
-procedure TLineCover.Stroke(const APoints: array of TPointF; AHalf: Double);
+procedure TLineCover.Stroke(const APoints: array of TPointF; AHalf: Double; ALook: TTyLineLook);
 var
   at, dir, side, last, lastDir, lastSide: TPointF;
   i: Integer;
@@ -237,6 +243,36 @@ var
     AddShape(pts);
   end;
 
+  { the outside of the corner at AAt as a piece of a circle }
+  procedure RoundJoin(const AAt: TPointF);
+  var
+    pts: array of TPointF;
+    from, by, a: Double;
+    n, k: Integer;
+  begin
+    { from the outer side of the segment before to that of the one after }
+    turn := lastDir.x * dir.y - lastDir.y * dir.x;
+    by := Abs(ArcTan2(turn, lastDir.x * dir.x + lastDir.y * dir.y));
+    if turn > 0 then
+      from := ArcTan2(lastSide.y, lastSide.x)
+    else
+    begin
+      from := ArcTan2(-lastSide.y, -lastSide.x);
+      by := -by;      { and half way round, beyond the end, where it goes back }
+    end;
+    { as many corners as BGRA has, which goes half way round in two }
+    if Abs(by) < 3.141 then n := Round(2 * AHalf * Sin(Abs(by) / 2)) + 1
+    else n := 2 * (Round(Sqrt(2) * AHalf) + 1);
+    SetLength(pts, n + 2);
+    pts[0] := AAt;
+    for k := 0 to n do
+    begin
+      a := from + by * k / n;
+      pts[k + 1] := PointF(AAt.x + Cos(a) * AHalf, AAt.y + Sin(a) * AHalf);
+    end;
+    AddShape(pts);
+  end;
+
   { the outside of the corner at AAt }
   procedure Join(const AAt: TPointF);
   var
@@ -245,6 +281,11 @@ var
   begin
     d := lastDir.x * dir.x + lastDir.y * dir.y;
     if d > 0.99999 then Exit;
+    if llRoundCorners in ALook then
+    begin
+      RoundJoin(AAt);
+      Exit;
+    end;
     if d < -0.99999 then
     begin
       { back the way it came: the end goes on as far as the longest corner }
@@ -291,13 +332,15 @@ begin
     dir := at - last;
     dir := dir * Single(1 / Sqrt(Sqr(dir.x) + Sqr(dir.y)));
     side := PointF(dir.y * AHalf, -dir.x * AHalf);
-    if any then Join(last) else Cap(last, -dir);
+    if any then Join(last)
+    else if not (llFlatEnds in ALook) then Cap(last, -dir);
     AddShape([last + side, at + side, at - side, last - side]);
     any := True;
     last := at;
     lastDir := dir;
     lastSide := side;
   end;
+  if llFlatEnds in ALook then Exit;      { nor has one point alone any width then }
   if any then
     Cap(last, lastDir)
   else if Length(APoints) > 0 then
@@ -355,7 +398,7 @@ begin
 end;
 
 procedure TyStrokeLineCover(ABmp: TBGRABitmap; const APoints: array of TPointF; AWidth: Single;
-  AColor: TBGRAPixel);
+  AColor: TBGRAPixel; ALook: TTyLineLook);
 var
   cover: TLineCover;
   clip: TRect;
@@ -364,7 +407,7 @@ begin
   if (clip.Right <= clip.Left) or (clip.Bottom <= clip.Top) then Exit;
   if (Length(APoints) = 0) or not (AWidth > 0) then Exit;
   cover.Start(clip);
-  cover.Stroke(APoints, AWidth / 2);
+  cover.Stroke(APoints, AWidth / 2, ALook);
   cover.Lay(ABmp, AColor);
   Inc(TyLineCoversLaid);
 end;

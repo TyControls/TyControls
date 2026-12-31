@@ -28,7 +28,7 @@ uses
   BGRABitmap, BGRABitmapTypes, BGRACanvas2D,
   BGRAWriteTiff,   // registers the TIFF writer so SaveToFile('.tif') has a backend
   tyControls.Types, tyControls.Painter, tyControls.Base,
-  tyControls.Controller, tyControls.StyleModel;
+  tyControls.Controller, tyControls.StyleModel, tyControls.LineCover;
 
 type
   { A named dynamic Double array (FPC cannot return an anonymous `array of Double`).
@@ -1626,6 +1626,41 @@ var
     Result.Pos := APosition;
   end;
 
+  { The points the line of the series goes through, those of a smooth one so close together that
+    it looks round: the curve of DrawCurve between each two of them. }
+  function LineThrough: ArrayOfTPointF;
+  var
+    j, k, n, steps: Integer;
+    prev, pt: TPoint;
+    t: Double;
+  begin
+    Result := nil;
+    if Length(vals) = 0 then Exit;
+    prev := SamplePoint(0);
+    SetLength(Result, Length(vals));
+    Result[0] := PointF(prev.X, prev.Y);
+    n := 1;
+    for j := 1 to High(vals) do
+    begin
+      pt := SamplePoint(j);
+      steps := 1;
+      if (csoSmooth in seriesItem.Options) and (pt.Y <> prev.Y) then
+        steps := EnsureRange((Abs(pt.X - prev.X) + Abs(pt.Y - prev.Y)) * P.DeviceScale div 2, 4, 64);
+      if n + steps > Length(Result) then SetLength(Result, 2 * n + steps);
+      for k := 1 to steps do
+      begin
+        t := k / steps;
+        { its control points are half way across, at the height of either end }
+        Result[n] := PointF(
+          prev.X + (pt.X - prev.X) * (1.5 * t * (1 - t) + t * t * t),
+          prev.Y + (pt.Y - prev.Y) * t * t * (3 - 2 * t));
+        Inc(n);
+      end;
+      prev := pt;
+    end;
+    SetLength(Result, n);
+  end;
+
   procedure DrawCurve;
   var
     J, Base: Integer;
@@ -1633,6 +1668,8 @@ var
     MidX: Double;
   begin
     if Length(vals) = 0 then Exit;
+    P.StrokeSamples(LineThrough, P.ScaleF(TextUnit(2)), seriesPx, [llFlatEnds]);
+    if not (csoGradient in seriesItem.Options) or (Length(vals) < 2) then Exit;
     Prev := SamplePoint(0);
     P.BeginPath;
     P.MoveTo(Prev.X, Prev.Y);
@@ -1647,15 +1684,11 @@ var
       else P.LineTo(Pt.X, Pt.Y);
       Prev := Pt;
     end;
-    P.StrokePath(Stop(255, 0).Color, TextUnit(2));
-    if (csoGradient in seriesItem.Options) and (Length(vals) > 1) then
-    begin
-      Base := TyChartValueToY(0, niceMin, niceMax, APlot.Top, APlot.Bottom);
-      P.LineTo(Prev.X, Base);
-      P.LineTo(SamplePoint(0).X, Base);
-      P.ClosePath;
-      P.FillPathGradient([Stop(97, 0), Stop(7, 1)], 0, APlot.Top, 0, APlot.Bottom, 0);
-    end;
+    Base := TyChartValueToY(0, niceMin, niceMax, APlot.Top, APlot.Bottom);
+    P.LineTo(Prev.X, Base);
+    P.LineTo(SamplePoint(0).X, Base);
+    P.ClosePath;
+    P.FillPathGradient([Stop(97, 0), Stop(7, 1)], 0, APlot.Top, 0, APlot.Bottom, 0);
   end;
 
   procedure DrawLastLabel(const APoint: TPoint);
@@ -1810,19 +1843,8 @@ begin
       if [csoSmooth, csoGradient] * seriesItem.Options <> [] then
         DrawCurve
       else
-      begin
-        ctx.beginPath;
-        ctx.lineWidth := P.Scale(2);
-        ctx.lineJoin := 'round';
-        ctx.strokeStyle(seriesPx);
-        for ci := 0 to High(vals) do
-        begin
-          ctr := SamplePoint(ci);
-          if ci = 0 then ctx.moveTo(ctr.X, ctr.Y)
-          else ctx.lineTo(ctr.X, ctr.Y);
-        end;
-        TyCtxStroke(ctx);
-      end;
+        { not ctx.stroke, which costs the square of the points (#805) }
+        P.StrokeSamples(LineThrough, P.Scale(2), seriesPx, [llRoundCorners, llFlatEnds]);
       // point markers + optional values
       for ci := 0 to High(vals) do
       begin

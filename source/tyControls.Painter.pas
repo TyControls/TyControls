@@ -9,7 +9,7 @@ uses
   BGRAGradientScanner, BGRACanvas2D, BGRATextBidi, BGRATransform,
   BGRAPath,   // TBGRAPath: measures a path:// symbol's own bounds for SvgPathIn
   FPReadJPEG, FPReadPNG, FPReadBMP,  // register FPImage readers so url() jpg/png/bmp load
-  tyControls.Types, tyControls.FontUnits;
+  tyControls.Types, tyControls.FontUnits, tyControls.LineCover;
 
 type
   TTyGlyphKind = (tgClose, tgMinimize, tgMaximize, tgRestore, tgCheck, tgCheckIndeterminate,
@@ -463,7 +463,7 @@ type
       before it, AWidth wide. Layout pixels, as Bitmap.Canvas2D takes them, whose stroke this
       stands in for: that costs the square of the points (#701). }
     procedure StrokeSamples(const APoints: array of TPointF; AWidth: Single;
-      const AColor: TBGRAPixel);
+      const AColor: TBGRAPixel; ALook: TTyLineLook = []);
     { The layer, DeviceScale times the layout size (#83). Two conventions on it:
       - Bitmap.Canvas2D takes LAYOUT pixels: BeginPaint presets scale(S) and strokeScale(S).
       - Everything else on it (FillRect, PutImage, ClipRect, DrawLine, TextRect, ...) takes
@@ -1294,8 +1294,7 @@ implementation
 
 uses
   LCLIntf, GraphType, BGRAText, BGRADefaultBitmap, BGRAGrayscaleMask, Generics.Collections, BGRAPolygon, BGRABlend,
-  tyControls.CanvasText, tyControls.PlatformWS, tyControls.RoundCover,
-  tyControls.LineCover;
+  tyControls.CanvasText, tyControls.PlatformWS, tyControls.RoundCover;
 
 { [R5-A] a fill or a stroke under a canvas shadow or a composite operation: see
   ShadowedOp }
@@ -3625,19 +3624,19 @@ begin
 end;
 
 procedure TTyPainter.StrokeSamples(const APoints: array of TPointF; AWidth: Single;
-  const AColor: TBGRAPixel);
+  const AColor: TBGRAPixel; ALook: TTyLineLook);
 var
   pts: array of TPointF;
   i: Integer;
 begin
   if FScale = 1 then
   begin
-    TyStrokeLineCover(FBmp, APoints, AWidth, AColor);
+    TyStrokeLineCover(FBmp, APoints, AWidth, AColor, ALook);
     Exit;
   end;
   SetLength(pts, Length(APoints));
   for i := 0 to High(pts) do pts[i] := APoints[i] * Single(FScale);
-  TyStrokeLineCover(FBmp, pts, AWidth * FScale, AColor);
+  TyStrokeLineCover(FBmp, pts, AWidth * FScale, AColor, ALook);
 end;
 
 function TTyPainter.RasterEnter: Boolean;

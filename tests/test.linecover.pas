@@ -8,14 +8,16 @@ interface
 
 uses
   Classes, SysUtils, Types, Math, Graphics, fpcunit, testregistry, BGRABitmap, BGRABitmapTypes,
-  BGRACanvas2D, tyControls.Types, tyControls.Controller, tyControls.LineCover, tyControls.Sparkline;
+  BGRACanvas2D, tyControls.Types, tyControls.Controller, tyControls.LineCover, tyControls.Sparkline,
+  tyControls.Chart, tyControls.Painter;
 
 type
   TTyLineCoverTest = class(TTestCase)
   private
     FOurs, FBGRAs: TBGRABitmap;
     procedure Begin_(AW, AH: Integer; AGround: TBGRAPixel);
-    procedure Both(const APoints: array of TPointF; AWidth: Single; AColor: TBGRAPixel);
+    procedure Both(const APoints: array of TPointF; AWidth: Single; AColor: TBGRAPixel;
+      ALook: TTyLineLook = []);
     { the largest difference in any channel, and how many pixels are more than AStep apart }
     function Farthest(AStep: Integer; out ACount: Integer): Integer;
     procedure CheckAlike(const AWhat: string);
@@ -32,6 +34,15 @@ type
     procedure TestATranslucentLineCoversItselfOnce;
     procedure TestItKeepsToTheClipRect;
     procedure TestNothingToDraw;
+    { #805: round corners and flat ends, a chart's line }
+    procedure TestARoundCorneredWalkIsWhatBGRAStrokes;
+    procedure TestRoundCornersOfEveryKind;
+    procedure TestFlatEndsAndASinglePoint;
+    procedure TestALargerScale;
+    procedure TestAChartDrawsItsLinesWithIt;
+    procedure TestASmoothLineOfAChart;
+    procedure TestAChartsLineHasFlatEnds;
+    procedure TestThePainterPassesTheLookAtAnyScale;
     procedure TestASparklineDrawsItsLineWithIt;
   end;
 
@@ -84,15 +95,17 @@ begin
   FBGRAs := TBGRABitmap.Create(AW, AH, AGround);
 end;
 
-procedure TTyLineCoverTest.Both(const APoints: array of TPointF; AWidth: Single; AColor: TBGRAPixel);
+procedure TTyLineCoverTest.Both(const APoints: array of TPointF; AWidth: Single; AColor: TBGRAPixel;
+  ALook: TTyLineLook);
 var
   ctx: TBGRACanvas2D;
   i: Integer;
 begin
-  TyStrokeLineCover(FOurs, APoints, AWidth, AColor);
+  TyStrokeLineCover(FOurs, APoints, AWidth, AColor, ALook);
   ctx := FBGRAs.Canvas2D;
   ctx.lineWidth := AWidth;
-  ctx.lineCap := 'round';
+  if not (llFlatEnds in ALook) then ctx.lineCap := 'round';
+  if llRoundCorners in ALook then ctx.lineJoin := 'round';
   ctx.strokeStyle(AColor);
   ctx.beginPath;
   for i := 0 to High(APoints) do
@@ -286,6 +299,255 @@ begin
     AssertEquals('an empty clip', 0, Integer(FOurs.GetPixel(20, 15).alpha));
   finally
     whole.Free;
+  end;
+end;
+
+procedure TTyLineCoverTest.TestARoundCorneredWalkIsWhatBGRAStrokes;
+const
+  SIZES: array[0..2, 0..1] of Integer = ((120, 32), (300, 60), (500, 140));
+  COUNTS: array[0..4] of Integer = (2, 3, 20, 60, 200);
+var
+  s, c, seed: Integer;
+  w: Single;
+begin
+  for s := 0 to High(SIZES) do
+    for c := 0 to High(COUNTS) do
+      for w in [1.0, 2.0, 3.0, 4.0, 6.0, 9.0] do
+        for seed := 1 to 3 do
+        begin
+          { The line many times over itself: BGRA leaves a hole beside a flat end, and the two
+            stretches that are remembered do not reach back far enough. That is a chart less than
+            50 px across with 200 points in it, at 300 %. }
+          if (w > 4) and (COUNTS[c] > 20) then Continue;
+          Begin_(SIZES[s, 0], SIZES[s, 1], BGRAPixelTransparent);
+          Both(Walk(COUNTS[c], SIZES[s, 0], SIZES[s, 1], 0.5, seed), w, BGRA(30, 90, 200), [llRoundCorners, llFlatEnds]);
+          CheckAlike(Format('%d samples in %dx%d, %.0f wide, seed %d',
+            [COUNTS[c], SIZES[s, 0], SIZES[s, 1], w, seed]));
+        end;
+end;
+
+procedure TTyLineCoverTest.TestRoundCornersOfEveryKind;
+var
+  i: Integer;
+  a: Double;
+begin
+  { one corner, by every angle to either side }
+  for i := -17 to 17 do
+  begin
+    a := i * Pi / 36;
+    Begin_(80, 80, BGRAWhite);
+    Both([PointF(8, 40), PointF(40, 40), PointF(40 + 30 * Cos(a), 40 + 30 * Sin(a))], 7, BGRABlack, [llRoundCorners, llFlatEnds]);
+    CheckAlike(Format('%d degrees', [i * 5]));
+  end;
+  Begin_(60, 60, BGRAWhite);
+  Both([PointF(10, 50), PointF(28, 50), PointF(30, 20), PointF(30.8, 50), PointF(50, 50)], 4, BGRABlack, [llRoundCorners, llFlatEnds]);
+  CheckAlike('a spike');
+  AssertEquals('which is not longer than its sample and half the width', 255, Integer(FOurs.GetPixel(30, 16).red));
+  Begin_(60, 60, BGRAWhite);
+  Both([PointF(10, 50), PointF(30, 50), PointF(30, 20), PointF(30, 50), PointF(50, 50)], 4, BGRABlack, [llRoundCorners, llFlatEnds]);
+  CheckAlike('back the way it came');
+  Begin_(120, 40, BGRAPixelTransparent);
+  Both(Walk(100, 120, 40, 0.9, 7), 3, BGRA(30, 90, 200, 100), [llRoundCorners, llFlatEnds]);
+  CheckAlike('translucent, it covers itself once');
+end;
+
+procedure TTyLineCoverTest.TestFlatEndsAndASinglePoint;
+begin
+  Begin_(60, 40, BGRAWhite);
+  Both([PointF(10, 20), PointF(50, 20)], 8, BGRABlack, [llRoundCorners, llFlatEnds]);
+  CheckAlike('level');
+  AssertEquals('nothing beyond the end', 255, Integer(FOurs.GetPixel(51, 20).red));
+  AssertEquals(0, Integer(FOurs.GetPixel(48, 20).red));
+  Begin_(60, 40, BGRAWhite);
+  Both([PointF(10, 30), PointF(50, 10)], 8, BGRABlack, [llRoundCorners, llFlatEnds]);
+  CheckAlike('slanted');
+  Begin_(120, 32, BGRAPixelTransparent);
+  Both(Walk(30, 120, 32, 0.7, 9), 3, BGRABlack, [llFlatEnds]);
+  CheckAlike('flat ends and pointed corners');
+  Begin_(40, 40, BGRAPixelTransparent);
+  Both([PointF(20, 20)], 8, BGRABlack, [llRoundCorners, llFlatEnds]);
+  AssertEquals('one point has no line', Drawn(FBGRAs), Drawn(FOurs));
+end;
+
+procedure TTyLineCoverTest.TestALargerScale;
+begin
+  Begin_(600, 280, BGRAPixelTransparent);
+  Both(Walk(200, 600, 280, 0.6, 11), 4, BGRA(200, 60, 40), [llRoundCorners, llFlatEnds]);
+  CheckAlike('200 samples in 600x280');
+end;
+
+type
+  TPictureChart = class(TTyChart)
+  public
+    function Picture: TBGRABitmap;
+  end;
+
+function TPictureChart.Picture: TBGRABitmap;
+var
+  st: TMemoryStream;
+begin
+  st := TMemoryStream.Create;
+  try
+    SaveToStream(st, ifPng, 400, 200);
+    st.Position := 0;
+    Result := TBGRABitmap.Create(st);
+  finally
+    st.Free;
+  end;
+end;
+
+{ a chart of one line, without anything beside it }
+function LineChart(AOptions: TTyChartSeriesOptions; const AValues: string): TPictureChart;
+begin
+  Result := TPictureChart.Create(nil);
+  Result.ChartType := ctLine;
+  Result.ShowGrid := False;
+  Result.ShowLegend := False;
+  with Result.Series.Add do
+  begin
+    Values := AValues;
+    Options := AOptions + [csoHideMarkers];
+    Color := clRed;
+  end;
+end;
+
+{ the rows of column AX a red line is in; where it is in none, -1 }
+function RedIn(ABmp: TBGRABitmap; AX: Integer; out ATop, ABottom: Integer): Boolean;
+var
+  y: Integer;
+  c: TBGRAPixel;
+begin
+  ATop := -1;
+  ABottom := -1;
+  for y := 0 to ABmp.Height - 1 do
+  begin
+    c := ABmp.GetPixel(AX, y);
+    if (c.red > 200) and (c.green < 110) and (c.blue < 110) then
+    begin
+      if ATop < 0 then ATop := y;
+      ABottom := y;
+    end;
+  end;
+  Result := ATop >= 0;
+end;
+
+procedure TTyLineCoverTest.TestAChartDrawsItsLinesWithIt;
+const
+  KINDS: array[0..3] of TTyChartSeriesOptions = ([], [csoSmooth], [csoGradient], [csoSmooth, csoGradient]);
+var
+  c: TPictureChart;
+  b: TBGRABitmap;
+  k, before: Integer;
+begin
+  for k := 0 to High(KINDS) do
+  begin
+    c := LineChart(KINDS[k], '1,5,2,8,3,9,4');
+    b := nil;
+    try
+      c.Series.Add.Values := '2,2,3,1,5,5,1';
+      c.Series.Items[1].Options := KINDS[k];
+      before := TyLineCoversLaid;
+      b := c.Picture;
+      AssertEquals(Format('kind %d: both lines', [k]), before + 2, TyLineCoversLaid);
+    finally
+      b.Free;
+      c.Free;
+    end;
+  end;
+end;
+
+procedure TTyLineCoverTest.TestASmoothLineOfAChart;
+var
+  c: TPictureChart;
+  b, s: TBGRABitmap;
+  x, first, last, t, d, t2, d2, x2: Integer;
+begin
+  { from the bottom to the top in two samples: level at either end, and half way up half way
+    across, where a straight line is as well }
+  c := LineChart([csoSmooth], '0,10');
+  b := nil;
+  s := nil;
+  try
+    b := c.Picture;
+    c.Series.Items[0].Options := [csoHideMarkers];
+    s := c.Picture;
+    first := 0;
+    while not RedIn(b, first, t, d) do Inc(first);
+    last := b.Width - 1;
+    while not RedIn(b, last, t2, d2) do Dec(last);
+    AssertTrue('it goes up', d2 < t);
+    x := (first + last) div 2;
+    AssertTrue(RedIn(b, x, t, d) and RedIn(s, x, t2, d2));
+    AssertTrue(Format('the middle at %d to %d, straight %d to %d', [t, d, t2, d2]),
+      Abs((t + d) - (t2 + d2)) <= 4);
+    x2 := first + (last - first) div 8;
+    AssertTrue(RedIn(b, x2, t, d) and RedIn(s, x2, t2, d2));
+    AssertTrue('at an eighth it has hardly left the bottom', t > d2 + 5);
+    x2 := last - (last - first) div 8;
+    AssertTrue(RedIn(b, x2, t, d) and RedIn(s, x2, t2, d2));
+    AssertTrue('and is nearly there at seven', d < t2 - 5);
+  finally
+    s.Free;
+    b.Free;
+    c.Free;
+  end;
+end;
+
+procedure TTyLineCoverTest.TestAChartsLineHasFlatEnds;
+var
+  c: TPictureChart;
+  b: TBGRABitmap;
+  first, last, t, d, t2, d2: Integer;
+begin
+  c := LineChart([], '5,5,5');
+  b := nil;
+  try
+    c.Font.PixelsPerInch := 288;       { six pixels wide }
+    b := c.Picture;
+    first := 0;
+    while not RedIn(b, first, t, d) do Inc(first);
+    last := b.Width - 1;
+    while not RedIn(b, last, t2, d2) do Dec(last);
+    AssertTrue('setup: a line across', last > first + 50);
+    AssertEquals('as high at its beginning', 6, d - t + 1);
+    AssertEquals('and at its end as anywhere', 6, d2 - t2 + 1);
+  finally
+    b.Free;
+    c.Free;
+  end;
+end;
+
+procedure TTyLineCoverTest.TestThePainterPassesTheLookAtAnyScale;
+var
+  p: TTyPainter;
+  bmp: Graphics.TBitmap;
+  sc: TTyCanvasScale;
+  k: Integer;
+begin
+  bmp := Graphics.TBitmap.Create;
+  p := TTyPainter.Create;
+  try
+    bmp.SetSize(60, 30);
+    for k := 1 to 2 do
+    begin
+      sc := Default(TTyCanvasScale);
+      sc.Scale := k;
+      p.BeginPaintScaled(bmp.Canvas, Rect(0, 0, 60, 30), 96, sc);
+      try
+        p.StrokeSamples([PointF(10, 15), PointF(40, 15)], 10, BGRABlack, [llFlatEnds]);
+        AssertEquals('on the line', 255, Integer(p.Bitmap.GetPixel(39 * k, 15 * k).alpha));
+        AssertEquals('five wide to this side', 255, Integer(p.Bitmap.GetPixel(20 * k, 11 * k).alpha));
+        AssertEquals('and no more', 0, Integer(p.Bitmap.GetPixel(20 * k, 8 * k).alpha));
+        AssertEquals('nothing past a flat end', 0, Integer(p.Bitmap.GetPixel(42 * k, 15 * k).alpha));
+        p.StrokeSamples([PointF(10, 15), PointF(40, 15)], 10, BGRABlack);
+        AssertEquals('but past a round one', 255, Integer(p.Bitmap.GetPixel(42 * k, 15 * k).alpha));
+      finally
+        p.EndPaint;
+      end;
+    end;
+  finally
+    p.Free;
+    bmp.Free;
   end;
 end;
 
