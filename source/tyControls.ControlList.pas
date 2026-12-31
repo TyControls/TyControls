@@ -2840,13 +2840,16 @@ begin
   end;
   with FRows[Result] do
   begin
+    { #806. Another size is another bitmap: TBitmap.SetSize takes the picture over, pixel by pixel
+      into a larger one, and this one is painted afresh (see TTyPaintCache.NeedsRender). }
+    if (Bmp <> nil) and ((Bmp.Width <> AW) or (Bmp.Height <> AH)) then FreeAndNil(Bmp);
     if Bmp = nil then
     begin
       Bmp := TBitmap.Create;
       { Opaque and blitted without compositing: pf24bit (TTyPaintCache's GTK2 note). }
       Bmp.PixelFormat := pf24bit;
+      Bmp.SetSize(AW, AH);
     end;
-    if (Bmp.Width <> AW) or (Bmp.Height <> AH) then Bmp.SetSize(AW, AH);
     Index := AIndex;
     W := AW;
     H := AH;

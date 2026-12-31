@@ -97,6 +97,7 @@ type
     procedure TestBeforeDrawItemOnlyForVisibleItems;
     procedure TestRowCacheScrollRendersOnlyNewRows;
     procedure TestRowCacheHoverRendersTwoRows;
+    procedure TestAWiderRowCostsNoCopyOfTheOldOne;
     procedure TestInvalidateAndUpdateItemDropTheirRows;
     procedure TestTemplateControlPaintedInEveryRow;
     procedure TestOnShowControlHidesPerItem;
@@ -1293,6 +1294,49 @@ begin
   L.RowCache := False;
   Shot(L).Free;
   AssertTrue('without the cache every row again', L.RenderedItemCount - n2 >= 4);
+end;
+
+{ #806. Red when a row's picture is resized in place: the LCL takes the old one over into the new
+  size pixel by pixel, to be painted over right after. Held against the same list without kept
+  pictures, which paints the same rows. }
+procedure TControlListTest.TestAWiderRowCostsNoCopyOfTheOldOne;
+
+  function Widen(ACache: Boolean): QWord;
+  var
+    L: TCLProbe;
+    i: Integer;
+  begin
+    L := NewList(700, 500);
+    L.ItemHeight := 50;
+    L.ItemCount := 100;
+    L.RowCache := ACache;
+    Shot(L).Free;
+    Result := GetTickCount64;
+    for i := 1 to 12 do
+    begin
+      L.Width := 700 + i * 8;
+      Shot(L).Free;
+    end;
+    Result := GetTickCount64 - Result;
+    L.Visible := False;
+  end;
+
+var
+  kept, plain, t: QWord;
+  i: Integer;
+begin
+  { the best of three, for a machine that does something else at the same time }
+  kept := High(QWord);
+  plain := High(QWord);
+  for i := 1 to 3 do
+  begin
+    t := Widen(False);
+    if t < plain then plain := t;
+    t := Widen(True);
+    if t < kept then kept := t;
+  end;
+  AssertTrue(Format('twelve steps wider: %d ms with the row cache, %d without', [kept, plain]),
+    kept <= 3 * plain + 60);
 end;
 
 { Red when a hover repaints every row (or none: the hot look would stay stale). }
