@@ -34,7 +34,8 @@ uses
   tyControls.Dialogs.FileDialog, tyControls.Dialogs.SelectPath, tyControls.FilterComboBox,
   tyControls.ShellComboBox, tyControls.ShellListView, tyControls.ShellTreeView,
   tyControls.ImageCollection, tyControls.NumericEdit, tyControls.AdvancedComboBox,
-  tyControls.CheckComboBox, tyControls.ColorBox, tyControls.OfficeComboBox, tyControls.Grid;
+  tyControls.CheckComboBox, tyControls.ColorBox, tyControls.ColorListBox, tyControls.FontComboBox,
+  tyControls.FontListBox, tyControls.OfficeComboBox, tyControls.Grid;
 
 type
   TDesignEditorsTest = class(TTestCase)
@@ -389,6 +390,8 @@ initialization
     TTyRibbonPage, TTyCustomFileDialog, TTyFilterComboBox, TTySelectPathDialog,
     TTyShellComboBox, TTyShellListView, TTyShellTreeView,
     { #130's hides. }
+    { #816: the lists that make their rows. }
+    TTyColorListBox, TTyFontComboBox, TTyFontListBox,
     TTyNumericEdit, TTyAdvancedComboBox, TTyCheckComboBox, TTyColorBox, TTyOfficeComboBox,
     TTyDrawGrid, TTyStringGrid, TTyGridHeader,
     { #155: SizePriority, hidden on TTyColumn and offered again on the grid's column. }

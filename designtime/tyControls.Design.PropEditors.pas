@@ -17,6 +17,7 @@ uses
   tyControls.Dialogs, tyControls.Design.About, tyControls.Dialogs.IconBrowser,
   tyControls.Dialogs.SelectPath, tyControls.Dialogs.FileDialog,
   tyControls.ShellComboBox, tyControls.ShellListView, tyControls.ShellTreeView,
+  tyControls.ColorListBox, tyControls.FontComboBox, tyControls.FontListBox,
   tyControls.FilterComboBox, tyControls.CharImage, tyControls.GlyphButtons, tyControls.ValueListEditor,
   tyControls.NumericEdit, tyControls.ComboBox, tyControls.AdvancedComboBox,
   tyControls.CheckComboBox, tyControls.ColorBox, tyControls.OfficeComboBox, tyControls.Grid,
@@ -915,6 +916,12 @@ begin
   { #163: the filter and look-in combos make their rows from Filter and Directory. }
   RegisterPropertyEditor(TypeInfo(TStringList), TTyFilterComboBox, 'Items', THiddenPropertyEditor);
   RegisterPropertyEditor(TypeInfo(TStringList), TTyShellComboBox, 'Items', THiddenPropertyEditor);
+  { #816: and the colour and font lists theirs, from Style and from the fonts installed, which
+    they keep out of the form file. }
+  RegisterPropertyEditor(TypeInfo(TStringList), TTyColorBox, 'Items', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TStrings), TTyColorListBox, 'Items', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TStringList), TTyFontComboBox, 'Items', THiddenPropertyEditor);
+  RegisterPropertyEditor(TypeInfo(TStrings), TTyFontListBox, 'Items', THiddenPropertyEditor);
   // The text inputs have no children to size.
   RegisterPropertyEditor(TypeInfo(TControlChildSizing), TTyEdit, 'ChildSizing', THiddenPropertyEditor);
   RegisterPropertyEditor(TypeInfo(TControlChildSizing), TTyMemo, 'ChildSizing', THiddenPropertyEditor);
