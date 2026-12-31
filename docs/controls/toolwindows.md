@@ -398,6 +398,7 @@ end
 ```
 
 - 窗口的 `Left`、`Top`、`Width`、`Height`、`TabOrder`、`Visible`、`Controller` 不进 .lfm；栏沿轴向的那一边（侧栏的 `Width`、底栏的 `Height`）也不进，由 `ExpandedSize` 推出来。
+- 窗口里有控件时，.lfm 另存 `ClientWidth` 和 `ClientHeight`（与 `TTyTabSheet` 一样）：靠右、靠下锚定的控件再打开时靠它们停在原处。窗口的大小仍由栏排。
 - 窗口顺序就是它们在 `Controls` 里的顺序，也就是 .lfm 里的先后。
 
 ## 14. 注意事项

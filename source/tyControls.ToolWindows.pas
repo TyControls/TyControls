@@ -220,6 +220,7 @@ type
     procedure BadgeChanged;
   protected
     FPaintCache: TTyPaintCache;      { protected:测试要能问「重渲染了没有」 }
+    FPageSize: TTyPageSize;          { #809:.lfm 里的 ClientWidth / ClientHeight(同 TTyTabSheet) }
     { > 0 = 这一批 Visible 切换不算「显示 / 隐藏」,见 BeginSilentVisibility。 }
     FSilentVisibility: Integer;
     function GetStyleTypeKey: string; override;
@@ -259,7 +260,11 @@ type
     { 窗口不重写 Loaded 去收 spec §10.5 的尾:FPC 的读取器先把子控件加进 Loaded 列表、再加父控件
       (reader.inc:1004-1019),窗口的 Loaded 永远在它的栏之前,那时栏还在 csLoading,收不了尾。
       窗口也不会跟它的栏分在两个流里(栏只收窗口,窗口的父控件在同一个流里)。收尾只靠 manager
-      和栏的 Loaded(TTyToolWindowManager.TryFinishLoading)。 }
+      和栏的 Loaded(TTyToolWindowManager.TryFinishLoading)。
+      下面这个 Loaded 只管子控件右、下锚点的基准尺寸(#809,TTyPageSize)。 }
+    procedure DefineProperties(Filer: TFiler); override;
+    procedure ReadState(Reader: TReader); override;
+    procedure Loaded; override;
     { 推送链的第二段:窗口 → **每一个**操作区。多出来的那些设计期要按它画提示。 }
     procedure SetController(AValue: TTyCustomStyleController); override;
     { 有些 Visible 切换不是用户眼里的「显示 / 隐藏」,spec §6.6 要求它们不发
@@ -1994,6 +1999,7 @@ uses
 constructor TTyCustomToolWindow.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FPageSize := TTyPageSize.Create(Self);
   { 多击两个标志:底栏标题行的按下落在窗口的句柄上,LCL 数点击次数看的是收到消息的
     那个窗口化控件;不加的话第三次按下会被还原成普通按下,又生效一次。 }
   ControlStyle := ControlStyle + [csAcceptsControls, csDesignFixedBounds,
@@ -2009,7 +2015,32 @@ destructor TTyCustomToolWindow.Destroy;
 begin
   { 置 nil:继承析构里注销时,栏还可能回头 Invalidate 本窗口(Invalidate 会碰缓存)。 }
   FreeAndNil(FPaintCache);
+  FPageSize.Free;
   inherited Destroy;
+end;
+
+procedure TTyCustomToolWindow.DefineProperties(Filer: TFiler);
+var
+  base: TTyPageSize;
+begin
+  inherited DefineProperties(Filer);
+  base := nil;
+  if (Filer.Ancestor <> nil) and (Filer.Ancestor.ClassType = ClassType) then
+    base := TTyCustomToolWindow(Filer.Ancestor).FPageSize;
+  FPageSize.Define(Filer, base);
+end;
+
+procedure TTyCustomToolWindow.ReadState(Reader: TReader);
+begin
+  FPageSize.BeginRead;
+  inherited ReadState(Reader);
+  FPageSize.EndRead;
+end;
+
+procedure TTyCustomToolWindow.Loaded;
+begin
+  FPageSize.BeforeLoaded;
+  inherited Loaded;
 end;
 
 function TTyCustomToolWindow.GetStyleTypeKey: string;

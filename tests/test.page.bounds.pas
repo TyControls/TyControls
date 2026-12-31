@@ -13,7 +13,8 @@ interface
 uses
   Classes, SysUtils, Types, Controls, Forms, ComCtrls, LResources,
   fpcunit, testregistry,
-  tyControls.Panel, tyControls.TabStrip, tyControls.TabSheet, tyControls.PageControl;
+  tyControls.Panel, tyControls.TabStrip, tyControls.TabSheet, tyControls.PageControl,
+  tyControls.ToolWindows;
 
 type
   { A form that is written to form file text and read back, as the designer does it. }
@@ -101,6 +102,22 @@ type
     procedure TestAPageWhoseBaseIsStillFromBefore;
     procedure TestAControlPlacedWhileTheBaseIsFromBefore;
     procedure TestAnOldFileSavedWithoutShowingAPage;
+  end;
+
+  { The windows of a tool window bar do not write their bounds either. }
+  TToolWindowBoundsTest = class(TPageBoundsCase)
+  private
+    procedure RunRounds(APlacement: TTyToolWindowPlacement; ACollapsed: Boolean);
+  published
+    procedure TestAnchoredControlsStayPut;
+    procedure TestAnchoredControlsStayPutInACollapsedBar;
+  end;
+
+  TToolWindowAncestryTest = class(TPageAncestryTest)
+  protected
+    function NewPager(AOwner: TComponent; AParent: TWinControl): TWinControl; override;
+    procedure ShowPage(APager: TWinControl; AIndex: Integer); override;
+    function InheritedWhenBigger: string; override;
   end;
 
 { AFile as the form resource a TForm.Create of AClass reads; '' takes it away. }
@@ -472,6 +489,115 @@ begin
   finally
     f.Free;
   end;
+end;
+
+{ TToolWindowBoundsTest }
+
+procedure TToolWindowBoundsTest.RunRounds(APlacement: TTyToolWindowPlacement; ACollapsed: Boolean);
+var
+  f: TPageBoundsForm;
+  bar: TTyToolWindowBar;
+  first, text, what: string;
+  i: Integer;
+
+  function AddWindow(const AName: string): TTyToolWindow;
+  begin
+    Result := TTyToolWindow.Create(f);
+    Result.Name := AName;
+    Result.Parent := bar;
+  end;
+
+begin
+  f := NewForm;
+  try
+    bar := TTyToolWindowBar.Create(f);
+    bar.Name := 'Bar';
+    bar.Parent := f;
+    bar.Placement := APlacement;
+    AddWindow('WindowOne');
+    AddWindow('WindowTwo');
+    f.Show;
+    bar.ActiveIndex := 1;
+    Application.ProcessMessages;
+    AddAnchored(bar.Windows[1], 'B');
+    bar.ActiveIndex := 0;
+    Application.ProcessMessages;
+    AddAnchored(bar.Windows[0], 'A');
+    bar.Collapsed := ACollapsed;
+    Application.ProcessMessages;
+    first := FormText(f);
+  finally
+    f.Free;
+  end;
+  text := first;
+  for i := 1 to CRounds do
+  begin
+    what := Format('placement %d, opened %d times', [Ord(APlacement), i]);
+    f := OpenForm(text);
+    try
+      bar := f.FindComponent('Bar') as TTyToolWindowBar;
+      if not ACollapsed then
+        CheckAnchored(what, f, bar.Windows[0], 'A');
+      text := FormText(f);
+      AssertEquals(what + ': the form file says the same', first, text);
+      if i < CRounds then Continue;
+      bar.Collapsed := False;
+      Application.ProcessMessages;
+      CheckAnchored(what + ', bar open', f, bar.Windows[0], 'A');
+      bar.ActiveIndex := 1;
+      Application.ProcessMessages;
+      CheckAnchored(what + ', window two shown', f, bar.Windows[1], 'B');
+    finally
+      f.Free;
+    end;
+  end;
+end;
+
+procedure TToolWindowBoundsTest.TestAnchoredControlsStayPut;
+var
+  p: TTyToolWindowPlacement;
+begin
+  for p in TTyToolWindowPlacement do
+    RunRounds(p, False);
+end;
+
+procedure TToolWindowBoundsTest.TestAnchoredControlsStayPutInACollapsedBar;
+var
+  p: TTyToolWindowPlacement;
+begin
+  for p in TTyToolWindowPlacement do
+    RunRounds(p, True);
+end;
+
+{ TToolWindowAncestryTest }
+
+function TToolWindowAncestryTest.NewPager(AOwner: TComponent; AParent: TWinControl): TWinControl;
+
+  procedure AddWindow(const AName: string);
+  var
+    w: TTyToolWindow;
+  begin
+    w := TTyToolWindow.Create(AOwner);
+    w.Name := AName;
+    w.Parent := Result;
+  end;
+
+begin
+  Result := TTyToolWindowBar.Create(AOwner);
+  Result.Parent := AParent;
+  AddWindow('PageOne');
+  AddWindow('PageTwo');
+end;
+
+procedure TToolWindowAncestryTest.ShowPage(APager: TWinControl; AIndex: Integer);
+begin
+  (APager as TTyToolWindowBar).ActiveIndex := AIndex;
+  Application.ProcessMessages;
+end;
+
+function TToolWindowAncestryTest.InheritedWhenBigger: string;
+begin
+  Result := 'ClientWidthInherited ';    // the bar keeps its width
 end;
 
 { TPageAncestryTest }
@@ -1054,7 +1180,9 @@ end;
 
 initialization
   { The reader makes the controls by class name. }
-  RegisterClasses([TTyPageControl, TTyTabSheet, TTyPanel, TPageFrame]);
+  RegisterClasses([TTyPageControl, TTyTabSheet, TTyPanel, TPageFrame, TTyToolWindowBar, TTyToolWindow]);
   RegisterTest(TPageControlBoundsTest);
   RegisterTest(TPageAncestryTest);
+  RegisterTest(TToolWindowAncestryTest);
+  RegisterTest(TToolWindowBoundsTest);
 end.
