@@ -1741,6 +1741,7 @@ end;
 
 procedure TTyForm.CMTyNcEnvironmentChanged(var Message: TLMessage);
 begin
+  TyForgetWindowFrame(Self);   // the window manager may have dropped it with the composition (#802)
   ApplyWindowEffects;    // the shadow's frame extension asks for composition too
   ApplyResizeStrategy;
 end;

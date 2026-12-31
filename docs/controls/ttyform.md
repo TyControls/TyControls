@@ -419,6 +419,7 @@ Form1.TransparentColor := True;                    // 只剩上面的控件和�
 - **阴影开关的真实机制（Windows）：** 可缩放的 `TTyForm` 是 `WS_CAPTION|WS_THICKFRAME` 窗口，其阴影是 DWM 为"有窗框的窗口"画的**标准窗框阴影**，与 `DwmExtendFrameIntoClientArea` 的 margins 完全无关——这正是 3.0-alpha 里 `window-shadow: false` 曾经完全无效的根因（margins 清零根本删不掉标准阴影）。现在关阴影 = `DWMWA_NCRENDERING_POLICY := DISABLED`（per-window 关掉 DWM 非客户区渲染）；同时由于关渲染后留给系统的窗框带会被旧式 GDI 画成一圈经典残框，`WM_NCCALCSIZE` 在关阴影期间改为**全窗框吞并**（client = 整个窗口矩形），残框带不复存在。关阴影后，窗口边缘照样能拖动缩放：拖边区里的子窗口把鼠标让给窗体（见上面的"Windows 上的窗口外框"）。开阴影 = `ENABLED`（显式设置，同一 HWND 上可反复实时翻转）；`ENABLED` 而非默认值还顺带修好了固定尺寸窗口（`WS_POPUP`）从未有过阴影的老缺口——弹出式窗框不渲染非客户区，玻璃扩展在默认策略下是死的。
 - **最大化变方角：** 最大化时圆角自动关闭（否则四角会露出桌面），还原时恢复——由 chrome 引擎的 `ToggleMaximize` 触发重新应用。
 - **应用时机：** 首次显示（`DoShow`）、`Loaded`、主题切换（窗体自己跟着控制器）、`StyleOverride` 赋值、最大化/还原时各应用一次。半径为逻辑像素，故 DPI 变化无需重新应用。
+- **不等窗口管理器（Windows，#802）：** `DwmExtendFrameIntoClientArea` 要等桌面窗口管理器应答，平时几毫秒，远程桌面上或它忙的时候要几秒甚至十几秒。所以只在阴影真的变了的时候才调，而且放在系统线程池里：窗口马上出来，阴影等窗口管理器有空时补上。换主题、切明暗不改变阴影，不会再调。
 - **架构隔离：** 窗体只调 `TyApplyWindowEffects` 一个入口。Windows 的 DWM 代码在 `tyControls.WindowEffects`；macOS 的代码在 `tyControls.CocoaWS`，经 `tyControls.PlatformWS` 的门面调用（`TyApplyWindowAppearance`）。Linux 各 widgetset 留有 widgetset-aware 扩展口（Qt 透明窗 + 自绘抗锯齿圆角 + 自定义阴影是未来最有希望的路径）。
 
 ### Windows 上的窗口外框（`window-frame`）
