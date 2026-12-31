@@ -21,6 +21,7 @@ type
     FImageName: string;           // the durable icon key, resolved against the pager's Images
     FImageIndexPending: Boolean;  // an ImageIndex write not yet turned into a name (no pager list)
     FTabVisible: Boolean;         // whether the pager shows this page's TAB (the page stays)
+    FPageSize: TTyPageSize;       // #809: ClientWidth and ClientHeight in the form file
     procedure SetTabVisible(AValue: Boolean);
     function  GetPageControl: TTyCustomTabStrip;
     procedure SetPageControl(AValue: TTyCustomTabStrip);
@@ -35,6 +36,9 @@ type
     { Repaint when Caption/Text changes -- the LCL hook that replaces our old setter. }
     procedure TextChanged; override;
     procedure SetParent(AParent: TWinControl); override;
+    procedure DefineProperties(Filer: TFiler); override;
+    procedure ReadState(Reader: TReader); override;
+    procedure Loaded; override;
     function GetStyleTypeKey: string; override;
     procedure RenderTo(ACanvas: TCanvas; const ARect: TRect; APPI: Integer);
     procedure Paint; override;
@@ -117,7 +121,8 @@ type
       a Visible = False plus a set of bounds that the align engine overwrites on load -- .lfm
       noise that re-churned the diff on every designer visit, and a persisted Visible = False
       whose undoing depended on Loaded running rather than on never having been written.
-      Writing only; a .lfm that already carries them still reads them. }
+      Writing only; a .lfm that already carries them still reads them. How big the page was is
+      written as ClientWidth and ClientHeight (#809, TTyPageSize). }
     property Left stored False;
     property Top stored False;
     property Width stored False;
@@ -149,12 +154,37 @@ end;
 constructor TTyTabSheet.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FPageSize := TTyPageSize.Create(Self);
   ControlStyle := ControlStyle + [csAcceptsControls, csDesignFixedBounds,
     csNoDesignVisible, csNoFocus];
   FImageIndex := -1;
   FTabVisible := True;
   Align := alClient;
   Visible := False;
+end;
+
+procedure TTyTabSheet.DefineProperties(Filer: TFiler);
+var
+  base: TTyPageSize;
+begin
+  inherited DefineProperties(Filer);
+  base := nil;
+  if (Filer.Ancestor <> nil) and (Filer.Ancestor.ClassType = ClassType) then
+    base := TTyTabSheet(Filer.Ancestor).FPageSize;
+  FPageSize.Define(Filer, base);
+end;
+
+procedure TTyTabSheet.ReadState(Reader: TReader);
+begin
+  FPageSize.BeginRead;
+  inherited ReadState(Reader);
+  FPageSize.EndRead;
+end;
+
+procedure TTyTabSheet.Loaded;
+begin
+  FPageSize.BeforeLoaded;
+  inherited Loaded;
 end;
 
 procedure TTyTabSheet.SetTabVisible(AValue: Boolean);
@@ -336,6 +366,7 @@ end;
 
 destructor TTyTabSheet.Destroy;
 begin
+  FPageSize.Free;
   FPaintCache.Free;
   inherited Destroy;
 end;
