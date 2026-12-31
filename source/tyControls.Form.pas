@@ -1186,6 +1186,8 @@ type
       background when this changes: a change here need not Invalidate it -- one made on the
       controller's Model directly bumps the version and tells no control at all. }
     function BackgroundCacheKey: string;
+    { #807. The background is one opaque colour and has no frame: AColor. }
+    function PlainBackground(out AColor: TColor): Boolean;
     { #301. The background over (0, 0, AWidth, AHeight) of ACanvas, rendered once and kept: a
       windowless control's repaint damages its parent, and re-rendering the whole background
       for every such repaint cost ~11 ms a paint on a 1200 x 800 gradient form. The kept
@@ -1195,7 +1197,8 @@ type
       is copied from it. A background with any translucent pixel is never kept: it is composited
       onto whatever the window holds, which a snapshot cannot reproduce, so it is rendered every
       time. Used by Paint and, through the form, by a TTyFormSurface: one cache per form. In the
-      designer too (#562). }
+      designer too (#562).
+      A background of one colour (PlainBackground) is filled instead, and nothing kept (#807). }
     procedure PaintBackgroundCached(ACanvas: TCanvas; AWidth, AHeight: Integer);
     { Marks the kept background stale (a Surface's Invalidate calls this too). }
     procedure DropBackgroundCache;

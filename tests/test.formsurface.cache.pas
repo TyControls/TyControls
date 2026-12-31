@@ -391,7 +391,8 @@ var
   a: TBGRABitmap;
   p: TBGRAPixel;
 begin
-  MakeFixture(':root { --bg: #2060A0; } TyForm { background: var(--bg); }');
+  { with a frame: a plain colour alone keeps no picture that could go stale (#807) }
+  MakeFixture(':root { --bg: #2060A0; } TyForm { background: var(--bg); border-color: #F0C000; border-width: 3; }');
   a := Shot;
   a.Free;
   FCtl.Model.SetVarOverride('bg', '#C02020');

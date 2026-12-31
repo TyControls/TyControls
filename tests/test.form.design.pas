@@ -1213,7 +1213,8 @@ begin
     btn := TButton.Create(f);
     btn.Parent := f;
     btn.SetBounds(110, 70, 80, 40);
-    f.StyleOverride := 'background: #102030;';
+    { with a frame: a plain colour alone is filled and keeps no picture (#807) }
+    f.StyleOverride := 'background: #102030; border-color: #203040; border-width: 1;';
     n0 := f.BackgroundRenders;
     PaintDesigned(f, btn, left, right, inLbl, ok, bad);
     PaintDesigned(f, btn, left, right, inLbl, ok, bad);
@@ -1221,11 +1222,17 @@ begin
       f.BackgroundRenders - n0);
     AssertEquals('the kept copy painted', ColStr(Hex($10, $20, $30)), ColStr(right));
     AssertTrue('the button still cut out ' + bad, ok);
-    f.StyleOverride := 'background: #405060;';
+    f.StyleOverride := 'background: #405060; border-color: #203040; border-width: 1;';
     n0 := f.BackgroundRenders;
     PaintDesigned(f, btn, left, right, inLbl, ok, bad);
     AssertEquals('a StyleOverride: rendered again', 1, f.BackgroundRenders - n0);
     AssertEquals('... and the new look painted', ColStr(Hex($40, $50, $60)), ColStr(right));
+    f.StyleOverride := 'background: #506070; border-width: 0;';
+    n0 := f.BackgroundRenders;
+    PaintDesigned(f, btn, left, right, inLbl, ok, bad);
+    AssertEquals('a plain colour: no picture', 0, f.BackgroundRenders - n0);
+    AssertEquals('... which is there', ColStr(Hex($50, $60, $70)), ColStr(right));
+    AssertTrue('... and the button is cut out of it ' + bad, ok);
   finally
     f.Free;
   end;

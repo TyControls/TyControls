@@ -58,6 +58,10 @@ type
     procedure TestAModelChangeNobodyAnnouncedRendersAgain;
     procedure TestTheFormsPpiRendersAgain;
     procedure TestATranslucentBackgroundIsNeverKept;
+    { #807: a plain colour is filled where it shows, without a picture of it }
+    procedure TestAPlainColourIsFilled;
+    procedure TestAPlainColourAfterAGradientAndBack;
+    procedure TestAPlainColourKeepsToTheClip;
     procedure TestAtTheDeviceScaleTheBackgroundIsThePaintersFrame;
     procedure TestADeviceScaleChangeRendersAgain;
     procedure TestOnALayoutCanvasTheDirectBackgroundIsThePaintersFrame;
@@ -369,7 +373,8 @@ var
   p: TBGRAPixel;
 begin
   // Red if the key is not compared on every paint (a model change tells no control).
-  MakeFixture(':root { --bg: #2060A0; } TyForm { background: var(--bg); }');
+  { with a frame: a plain colour alone keeps no picture that could go stale (#807) }
+  MakeFixture(':root { --bg: #2060A0; } TyForm { background: var(--bg); border-color: #F0C000; border-width: 3; }');
   a := Shot;
   a.Free;
   FCtl.Model.SetVarOverride('bg', '#C02020');
@@ -395,6 +400,99 @@ begin
   FForm.Font.PixelsPerInch := 168;
   AssertShotIsDirect('after the form''s PPI changed');
   AssertEquals('the form''s PPI is part of what is kept', 2, Renders);
+end;
+
+procedure TFormBgCacheTest.TestAPlainColourIsFilled;
+var
+  i: Integer;
+  a, b: TBGRABitmap;
+begin
+  { Red if a plain background is rendered into a picture of the window's size, which a window
+    being dragged larger did at every step. }
+  MakeFixture('TyForm { background: #2060A0; }');
+  AssertShotIsDirect('the first paint');
+  for i := 1 to 4 do
+  begin
+    FForm.SetBounds(0, 0, cW + i * 20, cH + i * 10);
+    AssertShotIsDirect(Format('step %d of a resize', [i]));
+  end;
+  AssertEquals('no picture was made', 0, Renders);
+  a := Shot(2);
+  b := FrameShot(2);
+  try
+    AssertSameBytes('at the device scale', a, b);
+  finally
+    a.Free;
+    b.Free;
+  end;
+  FCtl.Model.SetVarOverride('nothing', '#000000');
+  FCtl.LoadThemeCss('TyForm { background: #A04010; }');
+  AssertShotIsDirect('another colour');
+  AssertEquals('none for it either', 0, Renders);
+  { a colour with a picture over it is no plain colour }
+  FCtl.LoadThemeCss('TyForm { background: #A04010; background-image: url(there-is-none.png); }');
+  Shot.Free;
+  AssertEquals('a picture', 1, Renders);
+end;
+
+procedure TFormBgCacheTest.TestAPlainColourAfterAGradientAndBack;
+begin
+  { Red if the picture kept of the gradient shows, or is not made again. }
+  MakeFixture(cGradientCss);
+  AssertShotIsDirect('a gradient');
+  AssertEquals(1, Renders);
+  FCtl.LoadThemeCss('TyForm { background: #2060A0; }');
+  AssertShotIsDirect('a plain colour');
+  AssertEquals(1, Renders);
+  FCtl.LoadThemeCss(cGradientCss);
+  AssertShotIsDirect('the gradient again');
+  AssertEquals(2, Renders);
+end;
+
+procedure TFormBgCacheTest.TestAPlainColourKeepsToTheClip;
+var
+  host: Graphics.TBitmap;
+  b: TBGRABitmap;
+begin
+  { Red if more than the damaged part is filled, or the form paints beyond its client. }
+  MakeFixture('TyForm { background: #2060A0; }');
+  host := Ground(cW + 60, cH + 40);
+  b := nil;
+  try
+    IntersectClipRect(host.Canvas.Handle, 40, 30, 90, 70);
+    FForm.PaintOn(host.Canvas);
+    b := TBGRABitmap.Create(host);
+    AssertEquals('the brush is the one it was', Integer(cSentinel), Integer(host.Canvas.Brush.Color));
+    AssertTrue('in the clip', (b.GetPixel(41, 31).red = $20) and (b.GetPixel(89, 69).blue = $A0));
+    AssertTrue('left of it', b.GetPixel(39, 50).green = 0);
+    AssertTrue('below it', b.GetPixel(60, 70).green = 0);
+    FreeAndNil(b);
+    SelectClipRgn(host.Canvas.Handle, 0);
+    host.Canvas.Brush.Style := bsClear;
+    FForm.PaintOn(host.Canvas);
+    AssertTrue('and its style', host.Canvas.Brush.Style = bsClear);
+    b := TBGRABitmap.Create(host);
+    AssertTrue('the last pixel of the client',
+      b.GetPixel(FForm.ClientWidth - 1, FForm.ClientHeight - 1).green = $60);
+    AssertTrue('and not the next', b.GetPixel(FForm.ClientWidth, FForm.ClientHeight - 1).green = 0);
+    FreeAndNil(b);
+    { the canvas of a window on a Retina screen, which counts layout pixels }
+    host.Canvas.Brush.Color := cSentinel;
+    host.Canvas.FillRect(0, 0, host.Width, host.Height);
+    TyForceDeviceScaleForTest(2, False, False);
+    try
+      FForm.PaintOn(host.Canvas);
+    finally
+      TyForceDeviceScaleForTest(0, False);
+    end;
+    b := TBGRABitmap.Create(host);
+    AssertTrue('the last pixel there',
+      b.GetPixel(FForm.ClientWidth - 1, FForm.ClientHeight - 1).green = $60);
+    AssertTrue('and not the next either', b.GetPixel(FForm.ClientWidth, FForm.ClientHeight - 1).green = 0);
+  finally
+    b.Free;
+    host.Free;
+  end;
 end;
 
 procedure TFormBgCacheTest.TestATranslucentBackgroundIsNeverKept;

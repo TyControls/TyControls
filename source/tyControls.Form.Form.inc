@@ -2315,8 +2315,22 @@ begin
   InvalidateChildren(Self);
 end;
 
+function TTyForm.PlainBackground(out AColor: TColor): Boolean;
+var
+  bg: TTyStyleSet;
+begin
+  { what PaintBackgroundInto would draw nothing but a rectangle for }
+  bg := CurrentStyle;
+  Result := (tpBackground in bg.Present) and (bg.Background.Kind = tfkSolid)
+    and (TyAlphaOf(bg.Background.Color) = 255)
+    and not ((tpBorderColor in bg.Present) and (bg.BorderWidth > 0));
+  if Result then AColor := TyColorToLCL(bg.Background.Color) else AColor := clNone;
+end;
+
 procedure TTyForm.PaintBackgroundCached(ACanvas: TCanvas; AWidth, AHeight: Integer);
 var
+  plain, was: TColor;
+  wasStyle: TBrushStyle;
   key: string;
   bmp: TBGRABitmap;
   themed: Boolean;
@@ -2338,6 +2352,23 @@ begin
     widgetset whose clip box for a window's canvas has been checked. }
   if IsRectEmpty(ACanvas.ClipRect) then Exit;
   {$ENDIF}
+  { #807. One colour, as the forms of most themes have: a picture of the window's size, made
+    again at every step of a resize, would show nothing else. }
+  if PlainBackground(plain) then
+  begin
+    { OnPaint draws on the same canvas after this, and finds its brush as it was }
+    was := ACanvas.Brush.Color;
+    wasStyle := ACanvas.Brush.Style;
+    ACanvas.Brush.Style := bsSolid;
+    ACanvas.Brush.Color := plain;
+    { a canvas that counts device pixels has the client S times as large (#83) }
+    sc := TyCanvasDeviceScale(ACanvas);
+    if not sc.DeviceUnits or (sc.Scale < 1) then sc.Scale := 1;
+    ACanvas.FillRect(0, 0, AWidth * sc.Scale, AHeight * sc.Scale);
+    ACanvas.Brush.Color := was;
+    ACanvas.Brush.Style := wasStyle;
+    Exit;
+  end;
   key := BackgroundCacheKey;
   if FBgCache = nil then FBgCache := TTyPaintCache.Create;
   if key <> FBgKey then
