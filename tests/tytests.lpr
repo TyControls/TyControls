@@ -311,7 +311,7 @@ uses
   test.dropbuttons,
   test.colorbutton,
   test.buttongroup,
-  test.ribbon,
+  test.ribbon, test.ribbon.design,
   test.ribbonappmenu,
   test.ribbonquickaccess,
   test.ribbongallery,

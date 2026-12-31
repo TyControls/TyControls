@@ -18,7 +18,7 @@ Batch-C 的按钮家族([TTyGlyphButton](glyphbuttons.md)/[TTyGlyphContainerButt
 
 | 成员 | 说明 |
 |------|------|
-| `ActivePageIndex` / `ActivePage` | 当前激活页;运行期点标签即切换。`ActivePage` 的类型是 `TTyCustomRibbonPage`(4.0 起;从 `TTyCustomRibbonPage` 派生的第三方页也能放进 Ribbon,原样交出)。 |
+| `ActivePageIndex` / `ActivePage` | 当前激活页;运行期点标签即切换。代码里 `Page.Show` 也切换,对页上的分组调用 `Show` 同样会切到它那一页(4.0 起,同 `TTyPageControl`)。没有标签的上下文页、被 `OnChanging` 拒绝的页不会显示。`ActivePage` 的类型是 `TTyCustomRibbonPage`(4.0 起;从 `TTyCustomRibbonPage` 派生的第三方页也能放进 Ribbon,原样交出)。 |
 | `AddPage(caption): TTyRibbonPage` | 新增一页。 |
 | `RemovePage(index)` / `PageCount` / `Pages[i]` | 页管理。`Pages[i]` 交出 `TTyCustomRibbonPage`(同上)。 |
 | `KeyTips` | 默认开。**单独点一下 Alt**（按下再松开，中间没按别的键）显示/收起各标签上的访问键徽标，与 Office 相同；按住 Alt 加别的键（助记符、`Alt+Tab`）不算，也不会触发徽标。徽标显示时直接按字母切到对应标签，`Esc` 收起；有 File 标签时它也有一个徽标（通常是 F），按下等同点 File。切走窗口时徽标收起。按键通过应用级的按键回调接收，**不改动窗体的 `KeyPreview` 和 `OnKeyDown`**。 |
@@ -39,6 +39,10 @@ Batch-C 的按钮家族([TTyGlyphButton](glyphbuttons.md)/[TTyGlyphContainerButt
 
 一个标签页,托管 `TTyRibbonGroup`(分组通过 `Align=alLeft` 自左向右排布)。`Caption` 是**标签文字**
 (由宿主标签条绘制,不画在页面上)。设计期标志与 `TTyTabSheet` 一致(固定、可放控件、非激活隐藏)。
+
+**上下文标签**:页的 `Context` 非空时,运行时只有调用过 `Ribbon.ShowContext(名字)` 才显示它的标签,`HideContext` 再收起来。
+窗体设计器里每一页都有标签,照样能点开、往上放控件(4.0 起,#817)。`.lfm` 里的 `ActivePageIndex` 数的是窗体打开时就有的标签,
+不算上下文标签:保存时停在上下文页上的话,程序打开时显示它后面那一页,后面没有就显示最后一页;设计器再打开时仍停在那一页上。
 
 页面放不下的分组,运行时收进 `»` 按钮。窗体设计器里不隐藏它们:接着排在 `»` 后面,超出页面的部分被裁掉,
 `Visible` 不变(4.0 起,#777;以前会存成 `Visible = False`,这样存过的分组在对象检查器里改回 `True`)。
