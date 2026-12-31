@@ -1,9 +1,9 @@
 unit test.windoweffects;
 {$mode objfpc}{$H+}
 interface
-uses Classes, SysUtils, fpcunit, testregistry, Forms,
+uses Classes, SysUtils, fpcunit, testregistry, Controls, Forms,
   {$IFDEF LCLWin32}Windows,{$ENDIF}
-  tyControls.Types, tyControls.StyleModel, tyControls.WindowEffects;
+  tyControls.Types, tyControls.StyleModel, tyControls.WindowEffects, tyControls.Controller, tyControls.Form;
 type
   { The frame/shadow trade, pinned on its own: the platform code that reads it cannot be
     exercised headlessly, but the RULE can. }
@@ -37,7 +37,32 @@ type
       screenshot. }
     procedure TestShadowTogglesNcRenderingOnRealWindow;
   end;
+
+  { #802. The frame extension that gives a window its shadow: Windows answers the call when the
+    window manager gets to it, which over Remote Desktop can take many seconds. A window manager
+    that takes its time stands in for the real one. Windows only (Ignore elsewhere). }
+  TFrameExtensionTest = class(TTestCase)
+  private
+    F: TTyForm;
+    procedure Apply(AShadow: Boolean; AMaximized: Boolean = False);
+    procedure Settle;
+    function  Answered(ACount: Integer): Boolean;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestNobodyWaitsForTheWindowManager;
+    procedure TestTheSameShadowIsNotAskedForAgain;
+    procedure TestTheLastShadowIsTheOneThatStays;
+    procedure TestAnotherWindowAnotherFrameOrAnotherCompositionAsksAgain;
+    procedure TestLightAndDarkAskNothing;
+    procedure TestAWindowThatIsGoneIsLeftAlone;
+    procedure TestAWindowManagerThatStartsAnewIsAskedAgain;
+  end;
 implementation
+
+type
+  TFrameFormCrack = class(TTyForm);
 
 { The console runner never calls Application.Initialize, so widget window classes are
   unregistered and CreateHandle fails with 1407. Lazy one-shot init, only for the tests that
@@ -237,7 +262,246 @@ begin
 end;
 {$ENDIF}
 
+{ --- #802 --- }
+
+const
+  cAsksMax = 64;
+
+var
+  { written in the thread the extension is asked for in: plain numbers only }
+  Asks: LongInt = 0;            { calls that began, }
+  Dones: LongInt = 0;           { and that were answered }
+  AskTop: array[0..cAsksMax - 1] of Integer;
+  AskWnd: array[0..cAsksMax - 1] of PtrUInt;
+  AskThread: array[0..cAsksMax - 1] of PtrUInt;
+  Busy: Boolean = False;        { the window manager does not answer }
+
+{$IFDEF LCLWin32}
+procedure SlowWindowManager(AWnd: PtrUInt; ATop: Integer);
+var
+  n, i: Integer;
+begin
+  n := InterlockedIncrement(Asks) - 1;
+  if n < cAsksMax then
+  begin
+    AskTop[n] := ATop;
+    AskWnd[n] := AWnd;
+    AskThread[n] := GetCurrentThreadId;
+  end;
+  i := 0;
+  while Busy and (i < 50) do      { half a second at the most, should nobody end it }
+  begin
+    Windows.Sleep(10);
+    Inc(i);
+  end;
+  InterlockedIncrement(Dones);
+end;
+{$ENDIF}
+
+procedure TFrameExtensionTest.SetUp;
+begin
+  {$IFDEF LCLWin32}
+  NeedWidgetSet;
+  Busy := False;
+  F := TTyForm.CreateNew(nil);
+  F.HandleNeeded;
+  TyForgetWindowFrame(F);
+  Asks := 0;
+  Dones := 0;
+  TyTestFrameExtender := @SlowWindowManager;
+  {$ELSE}
+  Ignore('the frame extension is Windows only');
+  {$ENDIF}
+end;
+
+procedure TFrameExtensionTest.TearDown;
+begin
+  Busy := False;
+  Settle;
+  TyTestFrameExtender := nil;
+  FreeAndNil(F);
+end;
+
+procedure TFrameExtensionTest.Apply(AShadow, AMaximized: Boolean);
+var
+  E: TTyWindowEffect;
+begin
+  E := Default(TTyWindowEffect);
+  E.RadiusPx := 8;
+  E.Shadow := AShadow;
+  E.Maximized := AMaximized;
+  E.BorderColorRGB := TyDwmColorNone;
+  TyApplyWindowEffects(F, E);
+end;
+
+{ until every call that was asked for has come back: on a busy machine a thread of the pool may
+  take its time to begin }
+procedure TFrameExtensionTest.Settle;
+var
+  i: Integer;
+begin
+  i := 0;
+  while (TyFramesAsked > 0) and (i < 1000) do
+  begin
+    Sleep(10);
+    Inc(i);
+  end;
+end;
+
+{ ACount calls were made, and answered }
+function TFrameExtensionTest.Answered(ACount: Integer): Boolean;
+begin
+  Settle;
+  Result := (Asks = ACount) and (Dones = ACount);
+end;
+
+procedure TFrameExtensionTest.TestNobodyWaitsForTheWindowManager;
+begin
+  Busy := True;
+  Apply(True);
+  AssertEquals('the program goes on while the window manager is busy', 0, Dones);
+  Busy := False;
+  AssertTrue('and gets its shadow when that has the time', Answered(1));
+  AssertEquals('the top, by a pixel', 1, AskTop[0]);
+  AssertTrue('of this window', AskWnd[0] = PtrUInt(F.Handle));
+  AssertTrue('asked for beside the main thread', AskThread[0] <> PtrUInt(GetCurrentThreadId));
+end;
+
+procedure TFrameExtensionTest.TestTheSameShadowIsNotAskedForAgain;
+begin
+  Apply(True);
+  AssertTrue(Answered(1));
+  Apply(True);
+  Apply(True);
+  Settle;
+  AssertEquals('nothing changed', 1, Asks);
+  Apply(True, True);
+  AssertTrue('a maximized window has none', Answered(2));
+  AssertEquals(0, AskTop[1]);
+  Apply(False);
+  Settle;
+  AssertEquals('nor has one without a shadow: the same extension', 2, Asks);
+  Apply(True);
+  AssertTrue('and it comes back', Answered(3));
+  AssertEquals(1, AskTop[2]);
+end;
+
+procedure TFrameExtensionTest.TestTheLastShadowIsTheOneThatStays;
+var
+  i, n: Integer;
+begin
+  Busy := True;
+  for i := 1 to 5 do
+  begin
+    Apply(True);
+    Apply(False);
+  end;
+  Busy := False;
+  Settle;
+  n := Asks;
+  AssertTrue('asked', n > 0);
+  AssertEquals('off is what came last', 0, AskTop[n - 1]);
+  Apply(True);
+  AssertTrue(Answered(n + 1));
+  AssertEquals('and on again', 1, AskTop[n]);
+end;
+
+procedure TFrameExtensionTest.TestAnotherWindowAnotherFrameOrAnotherCompositionAsksAgain;
+var
+  n: Integer;
+begin
+  Apply(True);
+  AssertTrue(Answered(1));
+  { a new window for the form }
+  RecreateWnd(F);
+  F.HandleNeeded;
+  Apply(True);
+  Settle;
+  n := Asks;
+  AssertTrue('the new window', n >= 2);
+  AssertTrue(Answered(n));
+  AssertTrue(AskWnd[n - 1] = PtrUInt(F.Handle));
+  Apply(True);
+  Settle;
+  AssertEquals('once', n, Asks);
+  {$IFDEF LCLWin32}
+  { another kind of frame }
+  SetWindowLongPtr(F.Handle, GWL_STYLE, GetWindowLongPtr(F.Handle, GWL_STYLE) xor WS_THICKFRAME);
+  Apply(True);
+  AssertTrue('another frame', Answered(n + 1));
+  { composition went off and on (Vista, 7), or the window manager was started anew }
+  F.Perform(CM_TYNCENVIRONMENTCHANGED, 0, 0);
+  AssertTrue('the composition', Answered(n + 2));
+  {$ENDIF}
+end;
+
+procedure TFrameExtensionTest.TestLightAndDarkAskNothing;
+var
+  was: string;
+  n: Integer;
+begin
+  was := TyDefaultController.Mode;
+  try
+    TyDefaultController.Mode := 'light';
+    F.SetBounds(-6000, 100, 300, 200);
+    F.Show;
+    Settle;
+    n := Asks;
+    AssertTrue('a window that is shown gets its shadow', n > 0);
+    TyDefaultController.Mode := 'dark';
+    TyDefaultController.Mode := 'light';
+    TyDefaultController.SetAccent('#c83a1e');
+    Settle;
+    AssertEquals('the shadow stays as it is', n, Asks);
+  finally
+    TyDefaultController.ResetAccent;
+    TyDefaultController.Mode := was;
+  end;
+end;
+
+procedure TFrameExtensionTest.TestAWindowThatIsGoneIsLeftAlone;
+begin
+  Busy := True;
+  Apply(True);
+  Apply(False);
+  FreeAndNil(F);          { the first call is under way, the second still waits for its turn }
+  Busy := False;
+  Settle;
+  AssertTrue('nothing raised, nothing asked for a window that is not there', Asks <= 1);
+end;
+
+{ Windows tells every window when composition was switched, and when the window manager was started
+  again: the message goes to the window itself, and its shadow comes back without anybody asking.
+  To a window of a fixed size as well, which has its shadow from this extension alone. }
+procedure TFrameExtensionTest.TestAWindowManagerThatStartsAnewIsAskedAgain;
+{$IFDEF LCLWin32}
+var
+  n: Integer;
+  sizeable: Boolean;
+  what: string;
+{$ENDIF}
+begin
+  {$IFDEF LCLWin32}
+  F.SetBounds(-6000, 100, 300, 200);
+  F.Show;
+  for sizeable in Boolean do
+  begin
+    what := 'Resizable ' + BoolToStr(sizeable, True);
+    F.Resizable := sizeable;
+    Apply(True);
+    Settle;
+    n := Asks;
+    AssertTrue(what + ': setup, it has its shadow', (n > 0) and Answered(n) and (AskTop[n - 1] = 1));
+    SendMessage(F.Handle, WM_DWMCOMPOSITIONCHANGED, 0, 0);
+    Forms.Application.ProcessMessages;
+    AssertTrue(what + ': and gets it again', Answered(n + 1));
+    AssertEquals(what, 1, AskTop[n]);
+  end;
+  {$ENDIF}
+end;
+
 initialization
   RegisterTest(TNcFrameEatTest);
   RegisterTest(TWindowEffectsTest);
+  RegisterTest(TFrameExtensionTest);
 end.

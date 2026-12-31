@@ -80,6 +80,10 @@ const
   TyWindowMenuMaximizeIndex  = 2;
   TyWindowMenuSeparatorIndex = 3;
   TyWindowMenuCloseIndex     = 4;
+  { Posted to a TTyForm's window when DWM composition was switched on or off (Vista / 7) or the
+    window manager started anew: the form gives its window the shadow again (#802). Far above the
+    LCL's own CM_ numbers. }
+  CM_TYNCENVIRONMENTCHANGED = CM_BASE + $313;
 
 type
   TTyChromeEngine = class;
@@ -646,6 +650,9 @@ type
       must find wsNormal there (AdoptInitialWindowState). Once the window is up, WindowState says
       what the engine did. }
     procedure CMShowingChanged(var Message: TLMessage); message CM_SHOWINGCHANGED;
+    { #802: tyControls.Win32WS posts this on WM_DWMCOMPOSITIONCHANGED (which the LCL never
+      delivers). }
+    procedure CMTyNcEnvironmentChanged(var Message: TLMessage); message CM_TYNCENVIRONMENTCHANGED;
     { Re-derive the title bar's height AFTER LCL has scaled the form for a new monitor.
 
       a6256 removed the double application by DERIVING the height in HandleChangeBounds instead
@@ -4424,6 +4431,12 @@ begin
   maximized := (FEngine <> nil) and FEngine.Maximized;
   TyApplyWindowEffects(Self,
     TyResolveWindowEffect(ResolveChromeStyle(ctrl), maximized));
+end;
+
+procedure TTyForm.CMTyNcEnvironmentChanged(var Message: TLMessage);
+begin
+  TyForgetWindowFrame(Self);   // the window manager may have dropped it with the composition (#802)
+  ApplyWindowEffects;
 end;
 
 procedure TTyForm.DoAutoAdjustLayout(const AMode: TLayoutAdjustmentPolicy;

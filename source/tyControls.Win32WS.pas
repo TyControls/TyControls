@@ -433,6 +433,10 @@ begin
         DetachNativeMenu(Wnd);
         Exit;
       end;
+    WM_DWMCOMPOSITIONCHANGED:
+      { #802: the shadow went with the composition, or with the window manager that was started
+        again. Posted, so not from inside this message. }
+      PostMessage(Wnd, CM_TYNCENVIRONMENTCHANGED, 0, 0);
     WM_NCDESTROY:
       begin
         // Restore the original proc BEFORE the window dies, then chain so LCL cleans up.

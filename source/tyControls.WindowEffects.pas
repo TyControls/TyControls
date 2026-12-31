@@ -81,6 +81,10 @@ function TyNcFullFrameEat(AShadowWanted, ALegacyNonClient: Boolean): Boolean;
   Safe to call repeatedly and when AForm has no handle (no-op). Never raises. }
 procedure TyApplyWindowEffects(AForm: TCustomForm; const AEffect: TTyWindowEffect);
 
+{ #802. The next TyApplyWindowEffects gives AForm's window its shadow again even if it looks the
+  same: composition was switched, or the window manager started anew. Windows only. }
+procedure TyForgetWindowFrame(AForm: TCustomForm);
+
 var
   { TEST SEAM. The last effect TyApplyWindowEffects actually applied (i.e. the handle guard
     passed), plus a monotonic apply counter. Headless tests pin the whole form -> resolve ->
@@ -90,6 +94,12 @@ var
     decisions from them. }
   TyLastWindowEffect: TTyWindowEffect;
   TyWindowEffectApplies: Cardinal = 0;
+
+  { TEST SEAM (#802). Called in place of DwmExtendFrameIntoClientArea, in the thread that would
+    call it: the window, and how many pixels of its top the frame is extended by. }
+  TyTestFrameExtender: procedure(AWnd: PtrUInt; ATop: Integer) = nil;
+  { How many of those calls are on their way: asked for, and not answered yet. Not to be written. }
+  TyFramesAsked: LongInt = 0;
 
 { True when AControl's window is an OS-resizable, non-maximized window (WS_THICKFRAME on Windows;
   False on other platforms). }
@@ -183,6 +193,8 @@ var
   FnSetAttr: TDwmSetWindowAttribute = nil;
   FnExtend: TDwmExtendFrame = nil;
   FnCompEnabled: TDwmIsCompEnabled = nil;
+  GFrameLock: TRTLCriticalSection;   // one AskForFrame at a time
+  GFrameAtom: ATOM = 0;
 
 procedure LoadDwm;
 begin
@@ -193,10 +205,75 @@ begin
   Pointer(FnSetAttr) := GetProcAddress(GLib, 'DwmSetWindowAttribute');
   Pointer(FnExtend) := GetProcAddress(GLib, 'DwmExtendFrameIntoClientArea');
   Pointer(FnCompEnabled) := GetProcAddress(GLib, 'DwmIsCompositionEnabled');
+  Windows.InitializeCriticalSection(GFrameLock);
+  GFrameAtom := GlobalAddAtomW('tyControls.WindowFrame');
+end;
+
+{ #802. The frame extension, DwmExtendFrameIntoClientArea. Unlike every other call here it waits
+  for the window manager to answer: a few milliseconds mostly, but seconds over Remote Desktop or
+  while that is busy. So it is made only when the extension changes, and in a thread of the
+  system's pool -- the window is there at once, and its shadow when the window manager has it.
+
+  What a window is to have is kept with the window (GFrameAtom). A call that waited its turn
+  reads it then: the last one asked for is the one that stays, and a window that is gone, which
+  has none, is left alone.
+
+  The thread is one the Free Pascal runtime does not know: AskForFrame keeps to the Windows API. }
+type
+  TWorkItem = function(AParam: Pointer): DWORD; stdcall;
+
+function QueueUserWorkItem(AWork: TWorkItem; AParam: Pointer; AFlags: ULONG): BOOL; stdcall;
+  external 'kernel32' name 'QueueUserWorkItem';
+
+const
+  WT_EXECUTELONGFUNCTION = $10;
+  cFrameKept = 1;       { there is an extension: 0 is what a window without the property has }
+  cFrameTop  = 2;       { of one pixel at the top }
+  { with the frame it was asked for with, none of whose bits are the two above }
+  cFrameStyles = WS_CAPTION or WS_THICKFRAME;
+
+{$PUSH}{$S-}{$R-}{$Q-}
+function AskForFrame(AParam: Pointer): DWORD; stdcall;
+var
+  h: HWND;
+  kept: PtrUInt;
+  m: TDwmMargins;
+begin
+  h := HWND(AParam);
+  Windows.EnterCriticalSection(GFrameLock);
+  kept := PtrUInt(GetPropW(h, PWideChar(PtrUInt(GFrameAtom))));
+  if kept <> 0 then
+  begin
+    m.cxLeftWidth := 0;
+    m.cxRightWidth := 0;
+    m.cyTopHeight := Ord((kept and cFrameTop) <> 0);
+    m.cyBottomHeight := 0;
+    if TyTestFrameExtender <> nil then TyTestFrameExtender(PtrUInt(h), m.cyTopHeight)
+    else FnExtend(h, m);
+  end;
+  Windows.LeaveCriticalSection(GFrameLock);
+  InterlockedDecrement(TyFramesAsked);
+  Result := 0;
+end;
+{$POP}
+
+procedure ExtendFrame(h: HWND; ATop: Boolean);
+var
+  want: PtrUInt;
+begin
+  want := cFrameKept or (PtrUInt(GetWindowLongPtrW(h, GWL_STYLE)) and cFrameStyles)
+    or (PtrUInt(GetWindowLongPtrW(h, GWL_EXSTYLE)) and WS_EX_LAYERED);
+  if ATop then want := want or cFrameTop;
+  if PtrUInt(GetPropW(h, PWideChar(PtrUInt(GFrameAtom)))) = want then Exit;
+  if not SetPropW(h, PWideChar(PtrUInt(GFrameAtom)), THandle(want)) then Exit;
+  InterlockedIncrement(TyFramesAsked);
+  { a DLL may be unloaded under the thread }
+  if IsLibrary or not QueueUserWorkItem(@AskForFrame, Pointer(h), WT_EXECUTELONGFUNCTION) then
+    AskForFrame(Pointer(h));
 end;
 
 procedure ApplyWindows(AForm: TCustomForm; const E: TTyWindowEffect);
-var h: HWND; ncrp, pref, bcol: DWORD; m: TDwmMargins; comp: BOOL;
+var h: HWND; ncrp, pref, bcol: DWORD; comp: BOOL; top: Boolean;
 begin
   LoadDwm;
   h := AForm.Handle;
@@ -247,7 +324,7 @@ begin
   begin
     comp := False;
     if Assigned(FnCompEnabled) then FnCompEnabled(comp);
-    FillChar(m, SizeOf(m), 0);
+    top := False;
     if E.Shadow and comp and (not E.Maximized) then
     begin
       // Canonical "borderless window WITH drop shadow": extend the frame a HAIRLINE — but ONLY on the
@@ -264,9 +341,9 @@ begin
       // into glass that shows through wherever a pixel is alpha 0, an even worse version of the same
       // edge band. On Win11 the 1px DWM border is additionally pinned to COLOR_NONE above; on Win10 a
       // faint activation-tracked edge may remain (WM_NCACTIVATE suppresses its repaint).
-      m.cyTopHeight := 1;   // top-only; left/right/bottom stay 0 (see above)
+      top := True;    // top-only; left/right/bottom stay 0 (see above)
     end;
-    FnExtend(h, m);
+    ExtendFrame(h, top);
   end;
 end;
 
@@ -286,6 +363,14 @@ begin
   Result := False;
 end;
 {$ENDIF}
+
+procedure TyForgetWindowFrame(AForm: TCustomForm);
+begin
+  {$IFDEF LCLWin32}
+  if (GFrameAtom <> 0) and (AForm <> nil) and AForm.HandleAllocated then
+    RemovePropW(AForm.Handle, PWideChar(PtrUInt(GFrameAtom)));
+  {$ENDIF}
+end;
 
 procedure TyApplyWindowEffects(AForm: TCustomForm; const AEffect: TTyWindowEffect);
 begin
@@ -342,7 +427,12 @@ end;
 
 {$IFDEF LCLWin32}
 finalization
-  if GLib <> 0 then FreeLibrary(GLib);
-  GLib := 0; FnSetAttr := nil; FnExtend := nil; FnCompEnabled := nil;  // no dangling procs post-unload
+  if GFrameAtom <> 0 then GlobalDeleteAtom(GFrameAtom);
+  { #802. A call that still waits for the window manager runs on until the process ends. }
+  if TyFramesAsked = 0 then
+  begin
+    if GLib <> 0 then FreeLibrary(GLib);
+    GLib := 0; FnSetAttr := nil; FnExtend := nil; FnCompEnabled := nil;  // no dangling procs post-unload
+  end;
 {$ENDIF}
 end.
