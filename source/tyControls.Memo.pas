@@ -43,6 +43,8 @@ type
     Ends: TTyIntArray;
     UsedBy: Cardinal;     // the last build of the rows that had this line
     Lines: Integer;       // how many lines of the text have it (#680)
+    { Where the row begins that column ACol is in; at the end of a row, that row. }
+    function RowStartOf(ACol: Integer): Integer;
   end;
 
   { #622. What the search for the widest line worked out about one line: the sum of its
@@ -468,6 +470,8 @@ type
     FLineTotalMeasures: Integer;
     // diagnostic: prefixes of a line measured one at a time (perf test, #592)
     FPrefixMeasures: Integer;
+    { #804. And how many characters they had together. }
+    FPrefixMeasured: Int64;
     { Diagnostics (#622): lines whose visual rows were laid out, lines whose width was estimated
       for the widest line, and changes of the lines that kept the rows and widths of the others
       instead of dropping them. }
@@ -585,6 +589,9 @@ type
     procedure ForgetWraps;
     { The shared measuring bitmap, with the font S draws in. }
     procedure PrepareMeasure(const S: TTyStyleSet; APPI: Integer);
+    { #804. How much further ALine reaches with its first ATo bytes than with its first AFrom,
+      both of which end a character. The caller has prepared the measuring. }
+    function WidthBetween(const ALine: string; AFrom, ATo: Integer): Integer;
     { The advance of one character, 1/16 px. The caller has prepared the measuring. }
     function CharAdvance(const ACh: string): Integer;
     { Where ALine's rows end in a content AWidth px wide, APrev being a text whose wrap may
@@ -1498,6 +1505,7 @@ begin
   FMeasureLineWidthsCalls := 0;
   FLineTotalMeasures := 0;
   FPrefixMeasures := 0;
+  FPrefixMeasured := 0;
   FBidiGateCalls := 0;
   FBidiRowLookups := 0;
   FBidiLayoutBuilds := 0;
@@ -4019,6 +4027,42 @@ end;
 
 // ---- Pure visual-row model ----
 
+function TTyCustomMemo.WidthBetween(const ALine: string; AFrom, ATo: Integer): Integer;
+const
+  { A font may move two letters that meet closer together, or draw them as one: measured with
+    the characters before it, a stretch is as wide as it is in the line. }
+  Before = 8;
+var
+  first, n: Integer;
+begin
+  first := AFrom;
+  n := 0;
+  while (first > 0) and (n < Before) do
+  begin
+    repeat
+      Dec(first);
+    until (first = 0) or (Ord(ALine[first + 1]) and $C0 <> $80);
+    Inc(n);
+  end;
+  Result := FMeasureBmp.TextSize(Copy(ALine, first + 1, ATo - first)).cx;
+  if first < AFrom then
+    Dec(Result, FMeasureBmp.TextSize(Copy(ALine, first + 1, AFrom - first)).cx);
+end;
+
+function TTyMemoLineWrap.RowStartOf(ACol: Integer): Integer;
+var
+  lo, hi, m: Integer;
+begin
+  lo := 0;
+  hi := Length(Ends);      { the first row that does not end before ACol }
+  while lo < hi do
+  begin
+    m := (lo + hi) div 2;
+    if Ends[m] < ACol then lo := m + 1 else hi := m;
+  end;
+  if lo = 0 then Result := 0 else Result := Ends[lo - 1];
+end;
+
 function TTyCustomMemo.CharAdvance(const ACh: string): Integer;
 { Sixteen of them measured at once, so that the pixel a width is rounded up to is shared. }
 var
@@ -4059,7 +4103,7 @@ function TTyCustomMemo.WrapLine(const ALine, APrev: string; AWidth, APPI: Intege
 var
   S: TTyStyleSet;
   wrap, prev: TTyMemoLineWrap;
-  n, Len, StartCol, Fit, BreakCol, Cand, bp, cpLen, pcol, i, same: Integer;
+  n, Len, StartCol, Anchor, Fit, BreakCol, Cand, bp, cpLen, pcol, i, same: Integer;
   every, prepared: Boolean;
   Est: array of Int64;       // the sum of the advances, 1/16 px, to guess a row's end by
   ByteEnd: TTyIntArray;      // the last byte of each prefix
@@ -4078,13 +4122,16 @@ var
     prepared := True;
   end;
 
+  { #804. Measured on from the start of a row, whose own prefix is known: from the start of the
+    line every row cost more than the one above it, and a line the square of its length. }
   function PrefixWidth(ACol: Integer): Integer;
   begin
     Result := wrap.Prefix[ACol];
     if Result >= 0 then Exit;
     Prepare;
-    Result := FMeasureBmp.TextSize(Copy(ALine, 1, ByteEnd[ACol])).cx;
+    Result := wrap.Prefix[Anchor] + WidthBetween(ALine, ByteEnd[Anchor], ByteEnd[ACol]);
     Inc(FPrefixMeasures);
+    Inc(FPrefixMeasured, ACol - Anchor);
     wrap.Prefix[ACol] := Result;
   end;
 
@@ -4095,7 +4142,8 @@ var
     base, lo, hi, m: Integer;
     room: Int64;
   begin
-    base := PrefixWidth(StartCol);
+    base := PrefixWidth(StartCol);     { from the row before }
+    Anchor := StartCol;
     Result := StartCol;
     if not every then
     begin
@@ -4199,6 +4247,7 @@ begin
   end;
 
   StartCol := 0;
+  Anchor := 0;
   while StartCol < Len do
   begin
     Fit := FitFromStart;
@@ -5143,6 +5192,7 @@ var
   S: TTyStyleSet;
   all, known: TTyIntArray;
   wrap: TTyMemoLineWrap;
+  start, base: Integer;
 begin
   if (ACol <= 0) or (ALine = '') then Exit(0);
   S := CurrentStyle;
@@ -5153,7 +5203,8 @@ begin
     if ACol > High(all) then ACol := High(all);
     Exit(all[ACol]);
   end;
-  if FWraps.TryGetValue(ALine, wrap) and (ACol <= High(wrap.Prefix)) then
+  if not FWraps.TryGetValue(ALine, wrap) then wrap := nil;
+  if (wrap <> nil) and (ACol <= High(wrap.Prefix)) then
     known := wrap.Prefix
   else if not FAskedWidths.TryGetValue(ALine, known) then
   begin
@@ -5164,9 +5215,19 @@ begin
     FAskedWidths.Add(ALine, known);
   end;
   if (ACol <= High(known)) and (known[ACol] >= 0) then Exit(known[ACol]);
+  { In a wrapped line from the start of the row ACol is in, as WrapLine does (#804). }
+  start := 0;
+  if (wrap <> nil) and (wrap.Width >= 0) then
+  begin
+    start := wrap.RowStartOf(ACol);
+    if (start > High(known)) or (known[start] < 0) then start := 0;
+  end;
+  if start > 0 then base := known[start] else base := 0;
   PrepareMeasure(S, APPI);
-  Result := FMeasureBmp.TextSize(UTF8Copy(ALine, 1, ACol)).cx;
+  Result := base + WidthBetween(ALine, UTF8CodepointToByteIndex(PChar(ALine), Length(ALine), start),
+    UTF8CodepointToByteIndex(PChar(ALine), Length(ALine), ACol));
   Inc(FPrefixMeasures);
+  Inc(FPrefixMeasured, ACol - start);
   if ACol <= High(known) then known[ACol] := Result;   // the array that is kept, not a copy
 end;
 
