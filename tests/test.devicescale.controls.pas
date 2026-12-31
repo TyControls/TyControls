@@ -21,7 +21,7 @@ uses
   tyControls.Columns, tyControls.TreeView, tyControls.TabSheet, tyControls.Controller,
   tyControls.Types, StdCtrls, tyControls.ScrollBar, tyControls.Memo, tyControls.ToolWindows,
   tyControls.Icons.Lucide, tyControls.DB.Navigator, tyControls.ColorPalette, tyControls.ColorGrid,
-  test.devicescale.support;
+  test.devicescale.support, tyControls.Sparkline;
 
 type
   TDeviceScaleControlsTest = class(TDeviceScaleCase)
@@ -50,6 +50,8 @@ type
     function BuildMenuView(AParent: TWinControl; APPI: Integer): TControl;
     function BuildMenuViewMirrored(AParent: TWinControl; APPI: Integer): TControl;
     function BuildBarChart(AParent: TWinControl; APPI: Integer): TControl;
+    function BuildSparkline(AParent: TWinControl; APPI: Integer): TControl;
+    function BuildLineChart(AParent: TWinControl; APPI: Integer): TControl;
     function BuildHeader(AParent: TWinControl; APPI: Integer): TControl;
     function BuildHsvSquare(AParent: TWinControl; APPI: Integer): TControl;
     function BuildHueBar(AParent: TWinControl; APPI: Integer): TControl;
@@ -93,6 +95,8 @@ type
     procedure TestMenuViewBannerAndIcons;
     procedure TestMenuViewBannerMirrored;
     procedure TestBarChartWithLegend;
+    procedure TestSparkline;
+    procedure TestLineChart;
     procedure TestHeaderDividers;
     procedure TestColourSquare;
     procedure TestHueBar;
@@ -456,6 +460,27 @@ begin
   Result := c;
 end;
 
+function TDeviceScaleControlsTest.BuildSparkline(AParent: TWinControl; APPI: Integer): TControl;
+var
+  c: TTySparkline;
+begin
+  c := TTySparkline.Create(AParent);
+  c.Parent := AParent;
+  TControlAccess(c).Font.PixelsPerInch := APPI;
+  c.Values := '3,5,2,8,4,4,9,1,6';
+  Result := c;
+end;
+
+function TDeviceScaleControlsTest.BuildLineChart(AParent: TWinControl; APPI: Integer): TControl;
+var
+  c: TTyChart;
+begin
+  c := TTyChart(BuildBarChart(AParent, APPI));
+  c.ChartType := ctLine;
+  c.Series.Items[0].Options := [csoHideMarkers];
+  Result := c;
+end;
+
 function TDeviceScaleControlsTest.BuildHeader(AParent: TWinControl; APPI: Integer): TControl;
 var
   h: TTyHeaderControl;
@@ -514,6 +539,16 @@ end;
 procedure TDeviceScaleControlsTest.TestBarChartWithLegend;
 begin
   CheckScale('TTyChart-bars', @BuildBarChart, 260, 180);
+end;
+
+procedure TDeviceScaleControlsTest.TestSparkline;
+begin
+  CheckScale('TTySparkline', @BuildSparkline, 120, 32);
+end;
+
+procedure TDeviceScaleControlsTest.TestLineChart;
+begin
+  CheckScale('TTyChart-lines', @BuildLineChart, 260, 180);
 end;
 
 procedure TDeviceScaleControlsTest.TestHeaderDividers;

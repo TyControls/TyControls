@@ -459,6 +459,11 @@ type
       one LAYOUT pixel wide at any device scale. Bitmap.DrawLine is one DEVICE pixel wide: half
       the weight on a 2x layer (#83). A slanted run is Bitmap.DrawLine itself, ends mapped. }
     procedure DrawRule(AX1, AY1, AX2, AY2: Integer; const AColor: TBGRAPixel);
+    { The line of a chart: through APoints, of which none is further to the left than the one
+      before it, AWidth wide. Layout pixels, as Bitmap.Canvas2D takes them, whose stroke this
+      stands in for: that costs the square of the points (#701). }
+    procedure StrokeSamples(const APoints: array of TPointF; AWidth: Single;
+      const AColor: TBGRAPixel);
     { The layer, DeviceScale times the layout size (#83). Two conventions on it:
       - Bitmap.Canvas2D takes LAYOUT pixels: BeginPaint presets scale(S) and strokeScale(S).
       - Everything else on it (FillRect, PutImage, ClipRect, DrawLine, TextRect, ...) takes
@@ -1289,7 +1294,8 @@ implementation
 
 uses
   LCLIntf, GraphType, BGRAText, BGRADefaultBitmap, BGRAGrayscaleMask, Generics.Collections, BGRAPolygon, BGRABlend,
-  tyControls.CanvasText, tyControls.PlatformWS, tyControls.RoundCover;
+  tyControls.CanvasText, tyControls.PlatformWS, tyControls.RoundCover,
+  tyControls.LineCover;
 
 { [R5-A] a fill or a stroke under a canvas shadow or a composite operation: see
   ShadowedOp }
@@ -3616,6 +3622,22 @@ end;
 function TTyPainter.Dev(const APoint: TPoint): TPoint;
 begin
   Result := Point(APoint.X * FScale, APoint.Y * FScale);
+end;
+
+procedure TTyPainter.StrokeSamples(const APoints: array of TPointF; AWidth: Single;
+  const AColor: TBGRAPixel);
+var
+  pts: array of TPointF;
+  i: Integer;
+begin
+  if FScale = 1 then
+  begin
+    TyStrokeLineCover(FBmp, APoints, AWidth, AColor);
+    Exit;
+  end;
+  SetLength(pts, Length(APoints));
+  for i := 0 to High(pts) do pts[i] := APoints[i] * Single(FScale);
+  TyStrokeLineCover(FBmp, pts, AWidth * FScale, AColor);
 end;
 
 function TTyPainter.RasterEnter: Boolean;

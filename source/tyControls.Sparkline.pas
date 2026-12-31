@@ -4,8 +4,7 @@ interface
 uses
   Classes, SysUtils, Types, Math, Controls, Graphics,
   BGRABitmapTypes, BGRACanvas2D,
-  tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.StyleModel,
-  tyControls.LineCover;
+  tyControls.Types, tyControls.Painter, tyControls.Base, tyControls.StyleModel;
 
 type
   { Line = accent polyline through the points; Bar = accent bars from the baseline. }
@@ -276,7 +275,7 @@ begin
   end;
   { Not Canvas2D.stroke: it takes the line as one polygon, which costs the square of the samples
     (#701). }
-  TyStrokeLineCover(P.Bitmap, pts, Math.Max(1, P.Scale(2)), TyColorToBGRA(AFillS.Background.Color));
+  P.StrokeSamples(pts, Math.Max(1, P.Scale(2)), TyColorToBGRA(AFillS.Background.Color));
 end;
 
 procedure TTyCustomSparkline.DrawBars(P: TTyPainter; const R: TRect; AMin, AMax: Double;
