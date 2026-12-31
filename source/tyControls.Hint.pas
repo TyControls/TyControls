@@ -4,11 +4,14 @@ unit tyControls.Hint;
 { TTyHint — a non-visual component that replaces the native LCL tooltip with a
   themed, rounded hint window (TTyHintWindow) app-wide, by installing it as LCL's
   global HintWindowClass while Active (and not at design time). The hint window
-  resolves the 'TyHint' style from the active default controller and paints its
-  surface + text via TTyPainter, so every tooltip matches the current .tycss theme.
+  resolves the 'TyHint' style and paints its surface + text via TTyPainter, so
+  every tooltip matches the current .tycss theme.
 
-  Multiple TTyHint instances refcount the install so the original class is only
-  restored once the last one is gone.
+  While any TTyHint is active the class stays installed; the original one comes
+  back with the last. The hint of a control has the Controller of the active TTyHint
+  on its frame or form (of the form a popup window was opened from), and where there
+  is none, of the one activated last (#815); with no Controller it has the look of
+  TyDefaultController.
 
   Only the pure size geometry (TyHintContentRect) is unit-testable headlessly; the
   on-screen rendering needs a real GUI — verify the look on a real machine. }
@@ -20,12 +23,17 @@ uses
   tyControls.Types, tyControls.Component, tyControls.Painter, tyControls.Controller;
 
 type
+  TTyHint = class;
+
   { The themed hint window. LCL instantiates it via HintWindowClass, so it takes
-    no configuration and reads the app-wide default theme (TyDefaultController). }
+    no configuration: CalcHintRect finds the TTyHint whose look it has. }
   TTyHintWindow = class(THintWindow)
   private
     FHintPPI: Integer;     { #178: the DPI of the monitor the hint shows on, set by CalcHintRect }
     FWrapPx: Integer;      { #178: the text's width when MaxWidth wraps it, 0 = no wrap }
+    { #815. It may have been freed since: only looked for among the active ones. }
+    FSource: TTyHint;
+    function HintStyle: TTyStyleSet;
     procedure ApplyRoundRegion;
     function HintPPI: Integer;
   protected
@@ -45,6 +53,8 @@ type
     procedure SetActive(AValue: Boolean);
     procedure SetController(AValue: TTyStyleController);
     procedure Apply;
+    { LCL tells which control a hint is for, just before it asks the window for its size. }
+    procedure HintAsked(var HintStr: string; var CanShow: Boolean; var HintInfo: THintInfo);
   protected
     procedure Loaded; override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -54,9 +64,9 @@ type
   published
     { When True (default) the themed hint window is installed app-wide. }
     property Active: Boolean read FActive write SetActive default True;
-    { Documentary only — the hint window always resolves via the active default
-      controller (LCL owns the window's instantiation, so a per-instance controller
-      cannot be threaded through). Kept for design-time clarity. }
+    { The theme of the hints: those of the controls on the frame or form that owns this
+      component, and of all that have no TTyHint of their own while this is the one activated
+      last. nil: TyDefaultController's. }
     property Controller: TTyStyleController read FController write SetController;
   end;
 
@@ -67,29 +77,87 @@ function TyHintContentRect(ATextW, ATextH, APadL, APadT, APadR, APadB: Integer):
 implementation
 
 uses
-  tyControls.QtWS, tyControls.PlatformWS;
+  tyControls.QtWS, tyControls.PlatformWS, tyControls.Popup, tyControls.Popover;
 
 var
   USavedHintClass: THintWindowClass = nil;
-  UInstallCount: Integer = 0;
+  { The active components, the one activated last at the end. }
+  UActive: array of TTyHint;
+  { The one for the control LCL shows a hint for. }
+  UAsked: TTyHint = nil;
 
-procedure InstallHintWindow;
+function ActiveIndex(AHint: TTyHint): Integer;
 begin
-  if UInstallCount = 0 then
-    USavedHintClass := HintWindowClass;
-  Inc(UInstallCount);
-  HintWindowClass := TTyHintWindow;
+  Result := High(UActive);
+  while (Result >= 0) and (UActive[Result] <> AHint) do Dec(Result);
 end;
 
-procedure UninstallHintWindow;
+procedure InstallHintWindow(AHint: TTyHint);
 begin
-  if UInstallCount = 0 then Exit;
-  Dec(UInstallCount);
-  if UInstallCount = 0 then
+  if Length(UActive) = 0 then USavedHintClass := HintWindowClass;
+  SetLength(UActive, Length(UActive) + 1);
+  UActive[High(UActive)] := AHint;
+  HintWindowClass := TTyHintWindow;
+  if Application <> nil then Application.AddOnShowHintHandler(@AHint.HintAsked);
+end;
+
+procedure UninstallHintWindow(AHint: TTyHint);
+var
+  i, at: Integer;
+begin
+  if Application <> nil then Application.RemoveOnShowHintHandler(@AHint.HintAsked);
+  at := ActiveIndex(AHint);
+  if at < 0 then Exit;
+  for i := at to High(UActive) - 1 do UActive[i] := UActive[i + 1];
+  SetLength(UActive, High(UActive));
+  if Length(UActive) = 0 then
   begin
     HintWindowClass := USavedHintClass;
     USavedHintClass := nil;
   end;
+end;
+
+{ The form AForm was opened from: the one it names (TTyOpenedForm), the one a popover has its content
+  from, otherwise its PopupParent, or the form of the control that owns it. nil: none. }
+function OpenerOf(AForm: TCustomForm): TCustomForm;
+var
+  c: TControl;
+begin
+  Result := nil;
+  if AForm is TTyOpenedForm then
+    Result := TTyOpenedForm(AForm).Opener
+  else if AForm is TTyPopoverWindow then
+    Result := TTyPopoverWindow(AForm).ContentForm;
+  if Result <> nil then Exit;
+  c := nil;
+  if AForm.PopupParent <> nil then
+    c := AForm.PopupParent
+  else if AForm.Owner is TControl then
+    c := TControl(AForm.Owner);
+  if c <> nil then Result := GetParentForm(c);
+end;
+
+{ The active component on the innermost frame or form AControl is in; what is in a drop-down, a
+  popover or a fly-out counts as in the form that was opened from. nil: there is none. }
+function HintFor(AControl: TControl): TTyHint;
+var
+  i, windows: Integer;
+begin
+  windows := 0;
+  while AControl <> nil do
+  begin
+    for i := High(UActive) downto 0 do
+      if UActive[i].Owner = AControl then Exit(UActive[i]);
+    if (AControl.Parent = nil) and (AControl is TCustomForm) then
+    begin
+      Inc(windows);
+      if windows > 32 then Break;     { nothing forbids two forms to name each other }
+      AControl := OpenerOf(TCustomForm(AControl));
+    end
+    else
+      AControl := AControl.Parent;
+  end;
+  Result := nil;
 end;
 
 // ---------------------------------------------------------------------------
@@ -156,11 +224,6 @@ begin
   AHeightPx := ALines.Count * ALineHPx;
 end;
 
-function HintStyle: TTyStyleSet;
-begin
-  Result := TyDefaultController.Model.ResolveStyle('TyHint', '', []);
-end;
-
 // ---------------------------------------------------------------------------
 // TTyHintWindow
 // ---------------------------------------------------------------------------
@@ -174,6 +237,22 @@ begin
   if Result <= 0 then Result := 96;
 end;
 
+function TTyHintWindow.HintStyle: TTyStyleSet;
+var
+  source: TTyHint;
+  ctl: TTyStyleController;
+begin
+  source := nil;
+  if ActiveIndex(FSource) >= 0 then
+    source := FSource
+  else if Length(UActive) > 0 then
+    source := UActive[High(UActive)];
+  ctl := nil;
+  if source <> nil then ctl := source.Controller;
+  if ctl = nil then ctl := TyDefaultController;
+  Result := ctl.Model.ResolveStyle('TyHint', '', []);
+end;
+
 function TTyHintWindow.CalcHintRect(MaxWidth: Integer; const AHint: string;
   AData: Pointer): TRect;
 var
@@ -182,6 +261,11 @@ var
   ppi, tw, th, lh, padL, padR: Integer;
   mon: TMonitor;
 begin
+  { LCL's one window belongs to the application; a control that shows a tip of its own (a track
+    bar, a grid whose thumb is dragged) owns the window. }
+  if Owner is TControl then FSource := HintFor(TControl(Owner))
+  else if Owner = Application then FSource := UAsked
+  else FSource := nil;
   S := HintStyle;
   mon := Screen.MonitorFromPoint(Mouse.CursorPos);
   if mon <> nil then FHintPPI := mon.PixelsPerInch else FHintPPI := 0;
@@ -289,7 +373,7 @@ destructor TTyHint.Destroy;
 begin
   if FInstalled then
   begin
-    UninstallHintWindow;
+    UninstallHintWindow(Self);
     FInstalled := False;
   end;
   inherited Destroy;
@@ -308,10 +392,16 @@ begin
   want := FActive and not (csDesigning in ComponentState);
   if want = FInstalled then Exit;
   if want then
-    InstallHintWindow
+    InstallHintWindow(Self)
   else
-    UninstallHintWindow;
+    UninstallHintWindow(Self);
   FInstalled := want;
+end;
+
+procedure TTyHint.HintAsked(var HintStr: string; var CanShow: Boolean;
+  var HintInfo: THintInfo);
+begin
+  UAsked := HintFor(HintInfo.HintControl);
 end;
 
 procedure TTyHint.SetController(AValue: TTyStyleController);

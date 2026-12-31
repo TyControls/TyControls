@@ -243,6 +243,8 @@ type
     { Tells the popover: the content on the window was scaled with it (#666). }
     procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy; const AFromPPI, AToPPI,
       AOldFormWidth, ANewFormWidth: Integer); override;
+    { #815. The form the content is from, while it is on this window; nil when there is none. }
+    function ContentForm: TCustomForm;
   end;
 
   TTyPopover = class(TTyComponent)
@@ -871,6 +873,16 @@ begin
   KeyPreview := True;         // Escape must reach us past whatever the content focused
   OnDeactivate := @DoDeactivate;
   Visible := False;
+end;
+
+function TTyPopoverWindow.ContentForm: TCustomForm;
+begin
+  Result := nil;
+  if (FOwnerPop = nil) or not FOwnerPop.FAdopted then Exit;
+  if FOwnerPop.FOrigParent <> nil then
+    Result := GetParentForm(FOwnerPop.FOrigParent)
+  else if (FOwnerPop.FContent <> nil) and (FOwnerPop.FContent.Owner is TControl) then
+    Result := GetParentForm(TControl(FOwnerPop.FContent.Owner));
 end;
 
 procedure TTyPopoverWindow.CreateWnd;
