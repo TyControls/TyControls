@@ -3905,7 +3905,7 @@ type
     function  FAttrs2Find(ACol, ARow: Integer): TTyGridCellAttr; override;
     function  ShouldDrawCellText(ACol, ARow: Integer): Boolean; override;
     { #170: a check cell, editable or not -- what draws the box. }
-    function  IsCheckCell(ACol, ARow: Integer): Boolean;
+    function  IsCheckCell(ACol, ARow: Integer): Boolean; virtual;
     { **画出来的**那串文字。与 GetCellText(原始值)分开:
       格式化只作用于显示,编辑器/导出/排序一律走原始值。
       绘制路径**只能**走这个,否则"哪些地方算显示"会散成一堆判断。 }

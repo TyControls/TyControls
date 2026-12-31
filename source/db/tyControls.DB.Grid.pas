@@ -541,6 +541,8 @@ type
     function GetEditText(ACol, ARow: Integer): string; override;
     procedure SetEditText(ACol, ARow: Integer; const AText: string); override;
     function EditorKindFor(ACol, ARow: Integer): TTyGridEditorKind; override;
+    { #824: a boolean field is drawn as one, too, unless the column has a CellDisplay. }
+    function IsCheckCell(ACol, ARow: Integer): Boolean; override;
     { Plan D10: the footer does not total the record window -- a sum of the rows on screen is
       not a sum of the dataset, and walking a dataset of a million rows per paint is not an
       option. A column's footer value comes from OnColumnCalc, and without one it is empty. }
@@ -2537,6 +2539,14 @@ begin
     or ((ACol = Col) and (ARow = Row) and Assigned(FOnFieldEditMask)
         and (EditMaskFor(ACol) <> '')) then
     Result := gekMask;
+end;
+
+function TTyCustomDBGrid.IsCheckCell(ACol, ARow: Integer): Boolean;
+begin
+  if IsCheckBoxColumn(ACol) then
+    Result := CellDisplayFor(ACol, ARow) = gcdText
+  else
+    Result := inherited IsCheckCell(ACol, ARow);
 end;
 
 function TTyCustomDBGrid.HasAllRows: Boolean;

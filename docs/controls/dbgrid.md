@@ -58,7 +58,7 @@
 - **自动列**：没有设计期列、`dgeAutoColumns` 开着时，数据集打开就按字段各建一列——字段的可见性、`DisplayName` 作标题、按 `DisplayWidth` 换算的宽度、对齐、只读。自动列不写进 `.lfm`，设计器里也不建；加一个设计期列，自动列就全部撤掉（LCL 同样如此）。
 - **设计期列**：只显示列出的字段。标题、宽度、对齐在用户没设之前跟着字段走（字段的 `DisplayLabel` 改了，标题跟着改）；设过的才写进 `.lfm`。
 - **`DisplayFormat`**：只有列自己设了，才推给数值或日期字段（照 LCL 的 `TColumn`）；没设时读出来是字段自己的。
-- **勾选框**：布尔字段在 `dgeCheckboxColumn` 下画成勾选框，NULL 是灰态；别的字段把列的 `EditorKind` 设成 `gekCheckBox`，按 `ValueChecked` / `ValueUnchecked` 读写。
+- **勾选框**：布尔字段在 `dgeCheckboxColumn` 下画成勾选框，NULL 是灰态；列的 `CellDisplay` 不是 `gcdText` 时（比如用 `gcdImage` 显示图标）只按它画，不画勾选框，点中间照样切换，列的 `EditorKind` 设成 `gekCheckBox` 也一样；明确设成 `gcdText` 和没设一样，还是勾选框，要显示文字就去掉 `dgeCheckboxColumn`。别的字段把列的 `EditorKind` 设成 `gekCheckBox`，按 `ValueChecked` / `ValueUnchecked` 读写。
 - **查找字段**（`fkLookup`）编辑时是下拉，列表来自 `LookupDataSet`，选中后写回键字段。
 - **省略号列**（`EditorKind = gekEllipsis`）：「…」按钮只画在当前格里（照 LCL / VCL 的 DBGrid），别的行整格显示值；有按钮的那一格，文字给按钮让位。
 - **按钮列**（`CellDisplay = gcdButton`）：每格画成按钮，标题是字段的文字。点击触发 `OnCellButtonClick(Sender, ACol, ARow)`，这时数据集已经在那条记录上，直接读字段就行。正在编辑的记录存不进去、转不到那一条时，不触发。双击或按 F2 仍会打开编辑器，不想要就把列设成 `ReadOnly`。

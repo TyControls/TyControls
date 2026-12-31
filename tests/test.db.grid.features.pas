@@ -51,6 +51,8 @@ type
     { AAsTheSystem: Paint and all, which brings the grid up to date }
     function Paint(AAsTheSystem: Boolean = False): TBGRABitmap;
     procedure AssertRoom(const AWhen: string);
+    function Cell(const AFieldName: string; ARow: Integer): string;
+    procedure PutNull;
     procedure RefusePost(ADataSet: TDataSet);
     procedure NeedImages;
     function RedIn(const ARect: TRect): Integer;
@@ -76,6 +78,12 @@ type
     procedure TestTheImageOfATitle;
     { sorting and grouping are the dataset's, #815 }
     procedure TestTheColumnsDoNotSortOrGroup;
+    { a boolean field, #824 }
+    procedure TestABooleanFieldIsDrawnAsACheckBox;
+    procedure TestTheBoxOfACellThatCannotBeEdited;
+    procedure TestTheWordsOfABooleanColumn;
+    procedure TestWhatElseABooleanColumnShows;
+    procedure TestTheWidthOfABooleanColumn;
     { check boxes and ratings }
     procedure TestACheckBoxIsHeard;
     procedure TestARatingIsHeard;
@@ -811,6 +819,215 @@ begin
     end;
   finally
     plain.Free;
+  end;
+end;
+
+{ -------------------------------------------------------- the box of a boolean field ----- }
+
+{ The cell of ARow in column AFieldName, as it is painted: 'text', 'nothing', or how much there is
+  in the box ('box on', 'box off', 'box half'), read off what is painted around the middle. }
+function TDBGridFeaturesTest.Cell(const AFieldName: string; ARow: Integer): string;
+var
+  shot: TBGRABitmap;
+  r, b: TRect;
+  mark: TBGRAPixel;
+  x, y, n, marks, across: Integer;
+  ground: TBGRAPixel;
+
+  { is there a line of one colour all along that side of the box? }
+  function Side(X1, Y1, X2, Y2: Integer): Boolean;
+  var
+    i, len: Integer;
+  begin
+    Result := True;
+    len := Max(X2 - X1, Y2 - Y1);
+    for i := 3 to len - 3 do
+      if shot.GetPixel(X1 + (X2 - X1) * i div len, Y1 + (Y2 - Y1) * i div len) = ground then Result := False;
+  end;
+
+begin
+  r := Grid.CellRect(ColOf(AFieldName), ARow);
+  { 14 px in the middle }
+  b.Left := (r.Left + r.Right) div 2 - 7;
+  b.Top := (r.Top + r.Bottom) div 2 - 7;
+  b.Right := b.Left + 14;
+  b.Bottom := b.Top + 14;
+  shot := Paint;
+  try
+    ground := shot.GetPixel(r.Left + 3, r.Top + 3);
+    if not (Side(b.Left, b.Top, b.Right, b.Top) and Side(b.Left, b.Bottom - 1, b.Right, b.Bottom - 1)
+      and Side(b.Left, b.Top, b.Left, b.Bottom) and Side(b.Right - 1, b.Top, b.Right - 1, b.Bottom)) then
+    begin
+      Inc(r.Left, 3);
+      Inc(r.Top, 3);
+      Dec(r.Right, 3);
+      Dec(r.Bottom, 3);
+      if IsWritten(shot, r) then Exit('text') else Exit('nothing');
+    end;
+    { the mark: what differs from the colour just inside the corner }
+    mark := shot.GetPixel(b.Left + 3, b.Top + 3);
+    marks := 0;
+    across := 0;
+    for y := b.Top + 3 to b.Bottom - 4 do
+    begin
+      n := 0;
+      for x := b.Left + 3 to b.Right - 4 do
+        if shot.GetPixel(x, y) <> mark then Inc(n);
+      Inc(marks, n);
+      if n > 0 then Inc(across);
+    end;
+    if marks = 0 then Result := 'box off'
+    else if across <= 3 then Result := 'box half'      { a dash }
+    else Result := 'box on';
+  finally
+    shot.Free;
+  end;
+end;
+
+{ Record 1 has True, 2 has False, 3 nothing. The current record is another one, whose cell has a
+  ground of its own. }
+procedure TDBGridFeaturesTest.PutNull;
+begin
+  FRows.DS.RecNo := 3;
+  FRows.DS.Edit;
+  FRows.DS.FieldByName('Flag').Clear;
+  FRows.DS.Post;
+  FRows.DS.RecNo := 5;
+end;
+
+procedure TDBGridFeaturesTest.TestABooleanFieldIsDrawnAsACheckBox;
+begin
+  PutNull;
+  AssertEquals('True', 'box on', Cell('Flag', 0));
+  AssertEquals('False', 'box off', Cell('Flag', 1));
+  AssertEquals('NULL', 'box half', Cell('Flag', 2));
+  AssertEquals('setup: a number has none', 'text', Cell('Amount', 0));
+  { a click, and the space bar }
+  ClickCell('Flag', 1);
+  AssertEquals('a click', 'check on Flag row1 #2', FForm.Heard);
+  FRows.DS.Post;
+  FRows.DS.RecNo := 5;
+  AssertEquals('is seen', 'box on', Cell('Flag', 1));
+  FRows.DS.RecNo := 2;
+  FForm.Heard := '';
+  Grid.SelectedIndex := ColOf('Flag');
+  Grid.Perform(CN_KEYDOWN, VK_SPACE, 0);
+  AssertEquals('the space bar', 'check off Flag row1 #2', FForm.Heard);
+  FRows.DS.Post;
+  FRows.DS.RecNo := 5;
+  AssertEquals('is seen too', 'box off', Cell('Flag', 1));
+  { of a grid that is asked not to }
+  Grid.OptionsExtra := Grid.OptionsExtra - [dgeCheckboxColumn];
+  AssertEquals('as text', 'text', Cell('Flag', 0));
+end;
+
+procedure TDBGridFeaturesTest.TestTheBoxOfACellThatCannotBeEdited;
+var
+  way: Integer;
+  what: string;
+begin
+  for way := 0 to 3 do
+  begin
+    TearDown;
+    SetUp;
+    PutNull;
+    what := Format('way %d: ', [way]);
+    case way of
+      0: Grid.ReadOnly := True;
+      1: Grid.Columns[ColOf('Flag')].ReadOnly := True;
+      2: Grid.Options := Grid.Options - [dgEditing];
+      3: FRows.DS.FieldByName('Flag').ReadOnly := True;
+    end;
+    AssertEquals(what + 'True', 'box on', Cell('Flag', 0));
+    AssertEquals(what + 'False', 'box off', Cell('Flag', 1));
+    AssertEquals(what + 'NULL', 'box half', Cell('Flag', 2));
+    ClickCell('Flag', 1);
+    Grid.Perform(CN_KEYDOWN, VK_SPACE, 0);
+    AssertEquals(what + 'nothing changes', '', FForm.Heard);
+    AssertFalse(what + 'nor does the field', FRows.DS.FieldByName('Flag').AsBoolean);
+    AssertTrue(what + 'and no record is in edit', FRows.DS.State = dsBrowse);
+  end;
+end;
+
+{ ValueChecked and ValueUnchecked are for other fields. A boolean one is what it is, and a column
+  of theirs has the box because its EditorKind says so. }
+procedure TDBGridFeaturesTest.TestTheWordsOfABooleanColumn;
+begin
+  PutNull;
+  with Grid.Columns[ColOf('Flag')] do
+  begin
+    ValueChecked := 'Y';
+    ValueUnchecked := 'N';
+  end;
+  AssertEquals('True', 'box on', Cell('Flag', 0));
+  AssertEquals('False', 'box off', Cell('Flag', 1));
+  AssertEquals('NULL', 'box half', Cell('Flag', 2));
+  ClickCell('Flag', 1);
+  AssertTrue('on', FRows.DS.FieldByName('Flag').AsBoolean);
+  ClickCell('Flag', 1);
+  AssertFalse('and off', FRows.DS.FieldByName('Flag').AsBoolean);
+  AssertFalse('which is not nothing', FRows.DS.FieldByName('Flag').IsNull);
+  FRows.DS.Cancel;
+  { a field of words }
+  with Grid.Columns[ColOf('Amount')] do
+  begin
+    EditorKind := gekCheckBox;
+    ValueChecked := FRows.DS.FieldByName('Amount').DisplayText;
+    ReadOnly := True;
+  end;
+  AssertEquals('setup: record 2', 2, ID);
+  FRows.DS.RecNo := 5;
+  AssertEquals('the word', 'box on', Cell('Amount', 1));
+  AssertEquals('another one', 'box off', Cell('Amount', 0));
+end;
+
+{ A CellDisplay that is set says how the cell looks; it is still a box to click. }
+procedure TDBGridFeaturesTest.TestWhatElseABooleanColumnShows;
+var
+  c: TTyDBGridColumn;
+begin
+  FRows.DS.RecNo := 5;
+  NeedImages;
+  c := Grid.Columns[ColOf('Flag')];
+  c.EditorKind := gekText;
+  AssertEquals('an editor is not what is drawn', 'box on', Cell('Flag', 0));
+  c.CellDisplay := gcdImage;
+  AssertTrue('image 1', RedIn(Grid.CellRect(c.Index, 0)) > 50);
+  AssertEquals('False has none', 'nothing', Cell('Flag', 1));
+  ClickCell('Flag', 1);
+  AssertEquals('it is clicked like the box', 'check on Flag row1 #2', FForm.Heard);
+  FRows.DS.Post;
+  FRows.DS.RecNo := 5;
+  AssertTrue('and shows it', RedIn(Grid.CellRect(c.Index, 1)) > 50);
+  { the kind of the editor, said again: still the image alone }
+  c.EditorKind := gekCheckBox;
+  AssertEquals('no box around it', 'nothing', Cell('Flag', 3));
+  { gcdText is what a column has anyhow }
+  c.CellDisplay := gcdText;
+  AssertEquals('and the box', 'box on', Cell('Flag', 0));
+end;
+
+{ Fitted to its content the box is whole, title or not. And the footer has its place under it. }
+procedure TDBGridFeaturesTest.TestTheWidthOfABooleanColumn;
+var
+  titled: Boolean;
+  col: Integer;
+  r: TRect;
+begin
+  FRows.DS.RecNo := 5;
+  col := ColOf('Flag');
+  FForm.Total := 3;
+  for titled := True downto False do
+  begin
+    if not titled then Grid.Options := Grid.Options - [dgTitles];
+    Grid.AutoFitColumn(col);
+    r := TPainted(Grid).CheckBoxRect(col, 0);
+    AssertEquals('across', 14, r.Right - r.Left);
+    AssertEquals(BoolToStr(titled, 'titled', 'alone'), 'box on', Cell('Flag', 0));
+    AssertTrue('the last one is above the band', Grid.CellRect(col, Grid.RowCount - 1).Bottom
+      <= Grid.Height - Grid.FooterHeight);
+    AssertEquals('and there', BoolToStr(Odd(Grid.RowCount), 'box on', 'box off'),
+      Cell('Flag', Grid.RowCount - 1));
   end;
 end;
 
