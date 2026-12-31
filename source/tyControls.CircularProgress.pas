@@ -46,7 +46,7 @@ type
     property Position: Integer read FPosition write SetPosition default 0;
     property Thickness: Integer read FThickness write SetThickness default 10;
     property ShowValue: Boolean read FShowValue write SetShowValue default True;
-    property ValueFormat: string read FValueFormat write SetValueFormat;
+    property ValueFormat: string read FValueFormat write SetValueFormat nodefault;
     property AnimationsEnabled: Boolean read FAnimEnabled write FAnimEnabled default True;
   end;
 

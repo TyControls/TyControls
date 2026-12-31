@@ -68,7 +68,7 @@ type
       ID + 100, clear of mrNone .. mrClose, as in VCL. }
     property ModalResult: TModalResult read FModalResult write FModalResult;
   published
-    property Caption: TTranslateString read FCaption write SetCaption;
+    property Caption: TTranslateString read FCaption write SetCaption nodefault;
     { The default of its collection: the button Enter presses and the dialog opens on; the
       radio button checked when it opens. One at most -- setting it moves it here. }
     property Default: Boolean read GetDefault write SetDefault default False;

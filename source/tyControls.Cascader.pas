@@ -549,7 +549,7 @@ type
       NodesChanged) and re-lays an open panel. }
     property Nodes: TTyCascaderNodes read FNodes write SetNodes;
     { What Text puts between two captions. Default ' / '. }
-    property Separator: string read FSeparator write SetSeparator;
+    property Separator: string read FSeparator write SetSeparator nodefault;
     { Max rows visible in a column before it scrolls (mirrors TTyComboBox.DropDownCount; a
       count, not a look, which is why it is a property and the row HEIGHT is a theme metric).
       Clamped to at least 1. }

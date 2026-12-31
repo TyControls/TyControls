@@ -190,6 +190,7 @@ uses
   test.pagecontrol,
   test.pagecontrol.streaming,
   test.page.bounds,
+  test.emptytext,
   test.version,
   test.windoweffects,
   test.windowframe, test.titlebar.secondary,

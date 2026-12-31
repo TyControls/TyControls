@@ -55,7 +55,7 @@ type
     property SweepAngle: Integer read FSweepAngle write SetSweepAngle default 240;
     property Ticks: Integer read FTicks write SetTicks default 5;
     property ShowValue: Boolean read FShowValue write SetShowValue default True;
-    property ValueFormat: string read FValueFormat write SetValueFormat;
+    property ValueFormat: string read FValueFormat write SetValueFormat nodefault;
     property AnimationsEnabled: Boolean read FAnimEnabled write FAnimEnabled default True;
   end;
 

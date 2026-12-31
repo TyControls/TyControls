@@ -39,7 +39,7 @@ uses tyControls.DateTimePicker;
 | `MaxDate` | `TDateTime` | `0` | 允许的上界；`0` 表示不限制。设置后若当前值越界会立即夹紧。 |
 | `Alignment` | `TAlignment` | `taLeftJustify` | 整串日期 / 时间文字在字段内的水平对齐。分段高亮与点击命中一起移动。这是**阅读序**的值：镜像布局下 `taLeftJustify` 解析到右边缘（见第 8 节）。 |
 | `NullInputAllowed` | `Boolean` | `True` | 用户能否用键盘把字段清空（`N` / `Delete`）。**只管用户**，不管代码：`DTP.DateTime := TyNullDate` 任何时候都写得进去——宿主把一条 NULL 列读进窗体是在传数据，不是在打字。LCL 同样只在按键分支里查它。 |
-| `TextForNullDate` | `TCaption` | `'NULL'` | 空态字段显示的文字。**无 `default`**（与 LCL 一致）：初值非空，所以想要"空字符串"的窗体必须能把它流出来。默认值是**字面量而非 resourcestring**——它是属性默认值，翻译了会让窗体存出的 `.lfm` 随保存时的语言变。要本地化的措辞由应用自己赋值、自己翻译。 |
+| `TextForNullDate` | `TCaption` | `'NULL'` | 空态字段显示的文字。**声明为 `nodefault`**（与 LCL 一致）：初值非空，清空后 `.lfm` 里写 `TextForNullDate = ''`，再打开时仍是空的。默认值是**字面量而非 resourcestring**——它是属性默认值，翻译了会让窗体存出的 `.lfm` 随保存时的语言变。要本地化的措辞由应用自己赋值、自己翻译。 |
 | `LeadingZeros` | `Boolean` | `True` | `False` 时**日 / 月 / 时**不补前导零（`9/7/2026` 而非 `09/07/2026`）。分 / 秒 / 毫秒始终补零（`9:5` 不是时间）——与 LCL 的取舍一致。 |
 | `CenturyFrom` | `Word` | `1941` | 键入**少于三位**的年份时的展开枢轴：不小于枢轴后两位的归枢轴所在世纪，小于的归下一个世纪。三位 / 四位输入视为明确年份，原样保留。 |
 | `Options` | `TTyDateTimePickerOptions` | `[]` | LCL 同名集合：`dtpoDoChangeOnSetDateTime`（代码写入也触发 `OnChange`）、`dtpoEnabledIfUnchecked`（复选框未勾选时仍可编辑）、`dtpoAutoCheck`（值被改动时自动勾上复选框）、`dtpoResetSelection`（每次获得焦点都回到第一个字段）。 |
@@ -231,7 +231,7 @@ if DatePicker.DroppedDown then
 - **`A` / `P` 直接设 AM / PM：** 激活段是 AM/PM 段时，`A` 设为上午、`P` 设为下午——是**设定**不是切换，连按两次 `A` 仍是 AM。从前该段只能靠 ↑/↓ 或滚轮改，从左往右打字的用户填到最后一段会撞上死路，而 `A`/`P` 是各原生选择器都接受的键。
 - **分隔符键提交当前段并前移：** `/` `-` `.` `,` `:` 与空格会提交正在录入的段并跳到下一段，于是可以一路打 `1/2/2026`。从前只有在某段"填满"时才自动前移，单个数字的月份会把光标卡在原地。（`ShowCheckBox=True` 时空格已被上面的 `Checked` 切换消费，不再作分隔符用。）
 - **格式串按写的那样渲染，分段位置按渲染出来的结果算：** 以前控件会把单字母字段翻倍（`d`→`dd`）以保证"格式串第 N 个字符 == 渲染文本第 N 个字符"，分段高亮与点击命中就靠这条等式。代价有两个：`LeadingZeros=False` 在结构上不可能实现；而且这条等式对**月份名**本来就是假的（`mmmm` 是 4 个格式字符，`September` 是 9 个渲染字符），于是月份之后的每个字段都偏了，点年份会选中月份。现在渲染时直接记录每段落在结果串里的字节区间（`TyRenderDateTime`），两者都随之解决。`TyEffectiveFormat` 作为公开辅助函数保留，但控件不再依赖它。
-- **DFM 序列化：** `Kind`（`default dtkDate`）、`ReadOnly`、`ShowCheckBox`、`Checked`、`TabStop`、`Alignment`（`taLeftJustify`）、`LeadingZeros`（`True`）、`CenturyFrom`（`1941`）、`Options`（`[]`）、`DateMode`（`dmComboBox`）、`NullInputAllowed`（`True`）声明了默认值，等于默认值时不写入 `.lfm`/`.dfm`。`DateTime` / `MinDate` / `MaxDate` / `DateFormat` / `TimeFormat` / `TextForNullDate` 无 `default`，始终按当前值流式保存。`OnCheckBoxChange` 为 `stored False`（与 `OnChecked` 同一存储）。
+- **DFM 序列化：** `Kind`（`default dtkDate`）、`ReadOnly`、`ShowCheckBox`、`Checked`、`TabStop`、`Alignment`（`taLeftJustify`）、`LeadingZeros`（`True`）、`CenturyFrom`（`1941`）、`Options`（`[]`）、`DateMode`（`dmComboBox`）、`NullInputAllowed`（`True`）声明了默认值，等于默认值时不写入 `.lfm`/`.dfm`。`DateTime` / `MinDate` / `MaxDate` / `DateFormat` / `TimeFormat` 无 `default`，`TextForNullDate` 是 `nodefault`，始终按当前值流式保存。`OnCheckBoxChange` 为 `stored False`（与 `OnChecked` 同一存储）。
 - **流式加载不会因越界日期而失败：** `.lfm` 按声明顺序写属性，于是 `DateTime` 先于 `MinDate`/`MaxDate` 到达——值到的时候字段还没有界。本控件的 setter **夹紧而不抛异常**，所以哪怕手写的 `.lfm` 把顺序调了、值也确实在自己的界外，`ReadComponent` 照样返回、窗体照样打开。（`TTyCalendar` 的 `Date` setter 会抛，因此它另外挖了一个 `csLoading` 分支；这里不需要，但这条行为由测试钉着，免得日后一次"加个校验"把它悄悄改掉。）
 - **主题一致性：** 弹出日历对应 `TyCalendar` 选择器，复选框复用 `TyCheckBox` 令牌——自定义主题时应一并覆盖，才能保持整体外观一致。右侧按钮区**没有**自己的键（`TyDateTimeButton` 是死键，见上），它跟随字段的 `color`。
 

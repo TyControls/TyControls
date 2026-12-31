@@ -40,8 +40,8 @@ type
     constructor Create(AOwner: TTyCustomToggleSwitch);
     procedure Assign(Source: TPersistent); override;
   published
-    property CaptionOn: string read FCaptionOn write SetCaptionOn stored IsCaptionOnStored;
-    property CaptionOff: string read FCaptionOff write SetCaptionOff stored IsCaptionOffStored;
+    property CaptionOn: string read FCaptionOn write SetCaptionOn stored IsCaptionOnStored nodefault;
+    property CaptionOff: string read FCaptionOff write SetCaptionOff stored IsCaptionOffStored nodefault;
   end;
 
   TTyCustomToggleSwitch = class(TTyCustomControl, ITyActionCheckable)

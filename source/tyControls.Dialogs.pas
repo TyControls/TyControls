@@ -266,7 +266,7 @@ type
     property Caption: TCaption read FCaption write FCaption;
     property Prompt: TCaption read FPrompt write FPrompt;
     property Value: string read FValue write FValue;
-    property PasswordChar: string read FPasswordChar write FPasswordChar;
+    property PasswordChar: string read FPasswordChar write FPasswordChar nodefault;
     property OnShow: TNotifyEvent read FOnShow write FOnShow;
     property OnClose: TCloseEvent read FOnClose write FOnClose;
     property OnCanClose: TCloseQueryEvent read FOnCanClose write FOnCanClose;

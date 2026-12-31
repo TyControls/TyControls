@@ -81,8 +81,10 @@ type
     property DataSource: TDataSource read GetDataSource write SetDataSource;
     property ReadOnly: Boolean read GetReadOnly write SetReadOnly default False;
     { Default BoolToStr(True) / BoolToStr(False), '-1' / '0', as in LCL. }
-    property ValueChecked: string read FValueChecked write SetValueChecked stored ValueCheckedStored;
-    property ValueUnchecked: string read FValueUnchecked write SetValueUnchecked stored ValueUncheckedStored;
+    property ValueChecked: string read FValueChecked write SetValueChecked
+      stored ValueCheckedStored nodefault;
+    property ValueUnchecked: string read FValueUnchecked write SetValueUnchecked
+      stored ValueUncheckedStored nodefault;
     property State stored False;
   end;
 
@@ -203,8 +205,10 @@ type
     property DataField: string read GetDataField write SetDataField;
     property DataSource: TDataSource read GetDataSource write SetDataSource;
     property ReadOnly: Boolean read GetReadOnly write SetReadOnly default False;
-    property ValueChecked: string read FValueChecked write SetValueChecked stored ValueCheckedStored;
-    property ValueUnchecked: string read FValueUnchecked write SetValueUnchecked stored ValueUncheckedStored;
+    property ValueChecked: string read FValueChecked write SetValueChecked
+      stored ValueCheckedStored nodefault;
+    property ValueUnchecked: string read FValueUnchecked write SetValueUnchecked
+      stored ValueUncheckedStored nodefault;
   end;
 
   { TTyDBToggleSwitch publishes TTyCustomDBToggleSwitch's properties; everything lives in TTyCustomDBToggleSwitch. }

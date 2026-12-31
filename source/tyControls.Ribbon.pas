@@ -193,7 +193,7 @@ type
       changes with the locale makes the .lfm a form writes depend on the language it was
       saved under. A localised File tab comes from the designer (where the translator now
       picks it up automatically) or from assigning a resourcestring in code. }
-    property FileTabCaption: TCaption read FFileTabCaption write SetFileTabCaption;
+    property FileTabCaption: TCaption read FFileTabCaption write SetFileTabCaption nodefault;
     { Left File-tab width in logical px. Left unset it follows the theme's
       --ribbon-file-tab-width token (density-aware); set it explicitly and that value wins
       and is streamed. Streamed only when explicitly set (stored FFileTabWidthExplicit). }

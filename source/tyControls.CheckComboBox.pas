@@ -160,7 +160,7 @@ type
       (Items.AddObject) is adopted into Data on first use, so either order works. }
     property Objects[AIndex: Integer]: TObject read GetItemObject write SetItemObject;
     // Joins the checked item texts in the field summary (default ', ').
-    property Separator: string read FSeparator write SetSeparator;
+    property Separator: string read FSeparator write SetSeparator nodefault;
     // Shown in the field when nothing is checked (default '').
     property EmptyText: TTranslateString read FEmptyText write SetEmptyText;
     { Lets the user's toggle pass through cbGrayed. Off (LCL's default) the click cycle is

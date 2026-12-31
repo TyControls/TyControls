@@ -695,11 +695,10 @@ type
       its own load-this-record line refused. }
     property NullInputAllowed: Boolean read FNullInputAllowed
              write SetNullInputAllowed default True;
-    { What the field shows while empty. No `default` on purpose (LCL says nodefault
-      for the same reason): the initial value is a non-empty string, so a form that
-      legitimately wants an empty one has to be able to stream it. }
+    { What the field shows while empty. nodefault, as in LCL: it does not start empty, and a
+      form that wants it empty has to be able to say so (#811). }
     property TextForNullDate: TCaption read FTextForNullDate
-             write SetTextForNullDate;
+             write SetTextForNullDate nodefault;
     property OnChange:     TNotifyEvent    read FOnChange    write FOnChange;
     property OnDropDown:   TNotifyEvent    read FOnDropDown  write FOnDropDown;
     property OnCloseUp:    TNotifyEvent    read FOnCloseUp   write FOnCloseUp;

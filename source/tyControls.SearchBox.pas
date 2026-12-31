@@ -39,13 +39,12 @@ type
     procedure CancelPendingSearch;
     function TextHintStored: Boolean;
     procedure ReadTextHintEmpty(Reader: TReader);
-    procedure WriteTextHintEmpty(Writer: TWriter);
     procedure CMWantSpecialKey(var Message: TLMKey); message CM_WANTSPECIALKEY;
   protected
     { Whether there is a text search for Enter to invoke. }
     function SearchesOnEnter: Boolean; virtual;
-    { A TextHint cleared in the designer stays cleared: an empty string is not written to a
-      form, and the constructor would put "Search" back. }
+    { Reads the TextHintEmpty a form of the 4.0 alphas has for a cleared TextHint; the property
+      is nodefault now, and a cleared one is written as it is (#811). }
     procedure DefineProperties(Filer: TFiler); override;
     function ButtonContentWidth(APPI: Integer): Integer; override;
     procedure PaintButtonContent(APainter: TTyPainter; const ARect: TRect;
@@ -79,7 +78,7 @@ type
     property OnInvokeSearch: TNotifyEvent read FOnInvokeSearch write FOnInvokeSearch;
     { "Search" (rsTySearchBoxHint) in the running language until set; only a changed one is
       written to the form. }
-    property TextHint stored TextHintStored;
+    property TextHint stored TextHintStored nodefault;
     { The buttons at rest on the field's ground, as a search box's glyph is. }
     property Flat default True;
   public
@@ -198,15 +197,10 @@ begin
   if Reader.ReadBoolean then TextHint := '';
 end;
 
-procedure TTyCustomSearchBox.WriteTextHintEmpty(Writer: TWriter);
-begin
-  Writer.WriteBoolean(True);
-end;
-
 procedure TTyCustomSearchBox.DefineProperties(Filer: TFiler);
 begin
   inherited DefineProperties(Filer);
-  Filer.DefineProperty('TextHintEmpty', @ReadTextHintEmpty, @WriteTextHintEmpty, TextHint = '');
+  Filer.DefineProperty('TextHintEmpty', @ReadTextHintEmpty, nil, False);
 end;
 
 procedure TTyCustomSearchBox.SetSearchIndicator(AValue: TTySearchBoxIndicator);

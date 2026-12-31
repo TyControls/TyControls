@@ -59,7 +59,7 @@ type
     property Value: Double read FValue write SetValue;
     property Style: TTyGaugeStyle read FStyle write SetStyle default gsArc;
     property ShowValue: Boolean read FShowValue write SetShowValue default True;
-    property ValueFormat: string read FValueFormat write SetValueFormat;
+    property ValueFormat: string read FValueFormat write SetValueFormat nodefault;
     property Thickness: Integer read FThickness write SetThickness default 12;
     property StartAngle: Integer read FStartAngle write SetStartAngle default 135;
     property SweepAngle: Integer read FSweepAngle write SetSweepAngle default 270;

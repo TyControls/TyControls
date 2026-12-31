@@ -731,7 +731,8 @@ type
       default sbahDefault;
     property SelectionOverrideKey: TTyTerminalSelectionOverrideKey read FSelectionOverrideKey
       write FSelectionOverrideKey default tsoDefault;
-    property WordSeparators: string read FWordSeparators write SetWordSeparators stored WordSeparatorsStored;
+    property WordSeparators: string read FWordSeparators write SetWordSeparators
+      stored WordSeparatorsStored nodefault;
     { 最低对比度(xterm.js minimumContrastRatio):1 = 不调(默认,OptionsService.ts:43);大于 1
       时字色按上游 ensureContrastRatio 推离画出来的底色,暗淡的字按一半;框线块元素、
       Powerline、块光标下的字、链接下划线、显式下划线色不动。写入时照上游钳到 1..21、
