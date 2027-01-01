@@ -47,6 +47,7 @@ type
   private
     F: TTyForm;
     procedure Apply(AShadow: Boolean; AMaximized: Boolean = False);
+    procedure Settle;
     function  Answered(ACount: Integer): Boolean;
   protected
     procedure SetUp; override;
@@ -413,6 +414,7 @@ begin
   F := TTyForm.CreateNew(nil);
   F.HandleNeeded;
   TyForgetWindowFrame(F);
+  Settle;                 { calls that other tests left under way }
   Asks := 0;
   Dones := 0;
   TyTestFrameExtender := @SlowWindowManager;
@@ -424,7 +426,7 @@ end;
 procedure TFrameExtensionTest.TearDown;
 begin
   Busy := False;
-  Answered(Asks);
+  Settle;
   TyTestFrameExtender := nil;
   FreeAndNil(F);
 end;
@@ -441,18 +443,25 @@ begin
   TyApplyWindowEffects(F, E);
 end;
 
-{ ACount calls were answered; those under way get two seconds to be }
-function TFrameExtensionTest.Answered(ACount: Integer): Boolean;
+{ until every call that was asked for has come back: on a busy machine a thread of the pool may
+  take its time to begin }
+procedure TFrameExtensionTest.Settle;
 var
   i: Integer;
 begin
   i := 0;
-  while (Dones < ACount) and (i < 200) do
+  while (TyFramesAsked > 0) and (i < 1000) do
   begin
     Sleep(10);
     Inc(i);
   end;
-  Result := Dones = ACount;
+end;
+
+{ ACount calls were made, and answered }
+function TFrameExtensionTest.Answered(ACount: Integer): Boolean;
+begin
+  Settle;
+  Result := (Asks = ACount) and (Dones = ACount);
 end;
 
 procedure TFrameExtensionTest.TestNobodyWaitsForTheWindowManager;
@@ -473,13 +482,13 @@ begin
   AssertTrue(Answered(1));
   Apply(True);
   Apply(True);
-  Sleep(50);
+  Settle;
   AssertEquals('nothing changed', 1, Asks);
   Apply(True, True);
   AssertTrue('a maximized window has none', Answered(2));
   AssertEquals(0, AskTop[1]);
   Apply(False);
-  Sleep(50);
+  Settle;
   AssertEquals('nor has one without a shadow: the same extension', 2, Asks);
   Apply(True);
   AssertTrue('and it comes back', Answered(3));
@@ -497,14 +506,8 @@ begin
     Apply(False);
   end;
   Busy := False;
-  { those that were still waiting may find that there is nothing left to do }
-  n := -1;
-  while n <> Asks do
-  begin
-    n := Asks;
-    Sleep(150);
-  end;
-  AssertTrue(Answered(n));
+  Settle;
+  n := Asks;
   AssertTrue('asked', n > 0);
   AssertEquals('off is what came last', 0, AskTop[n - 1]);
   Apply(True);
@@ -522,13 +525,13 @@ begin
   RecreateWnd(F);
   F.HandleNeeded;
   Apply(True);
-  Sleep(50);
+  Settle;
   n := Asks;
   AssertTrue('the new window', n >= 2);
   AssertTrue(Answered(n));
   AssertTrue(AskWnd[n - 1] = PtrUInt(F.Handle));
   Apply(True);
-  Sleep(50);
+  Settle;
   AssertEquals('once', n, Asks);
   {$IFDEF LCLWin32}
   { another kind of frame }
@@ -551,13 +554,13 @@ begin
     TyDefaultController.Mode := 'light';
     F.SetBounds(-6000, 100, 300, 200);
     F.Show;
-    Sleep(50);
+    Settle;
     n := Asks;
     AssertTrue('a window that is shown gets its shadow', n > 0);
     TyDefaultController.Mode := 'dark';
     TyDefaultController.Mode := 'light';
     TyDefaultController.SetAccent('#c83a1e');
-    Sleep(50);
+    Settle;
     AssertEquals('the shadow stays as it is', n, Asks);
   finally
     TyDefaultController.ResetAccent;
@@ -572,7 +575,7 @@ begin
   Apply(False);
   FreeAndNil(F);          { the first call is under way, the second still waits for its turn }
   Busy := False;
-  Sleep(100);
+  Settle;
   AssertTrue('nothing raised, nothing asked for a window that is not there', Asks <= 1);
 end;
 

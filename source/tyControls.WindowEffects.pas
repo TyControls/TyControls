@@ -158,6 +158,8 @@ var
   { TEST SEAM (#802). Called in place of DwmExtendFrameIntoClientArea, in the thread that would
     call it: the window, and how many pixels of its top the frame is extended by. }
   TyTestFrameExtender: procedure(AWnd: PtrUInt; ATop: Integer) = nil;
+  { how many of those calls are on their way: asked for, and not back yet }
+  TyFramesAsked: LongInt = 0;
 
 { #452. VCL's colour key on AForm's window: every pixel painted exactly AColor (its RGB; a system
   colour as it is now) is not drawn and lets clicks through. AAlpha / AAlphaValue are the form's
@@ -286,7 +288,6 @@ var
   FnCompEnabled: TDwmIsCompEnabled = nil;
   GFrameLock: TRTLCriticalSection;   // one AskForFrame at a time
   GFrameAtom: ATOM = 0;
-  GFramesAsked: LongInt = 0;                 // AskForFrame calls on their way
 
 procedure LoadDwm;
 begin
@@ -344,7 +345,7 @@ begin
     else FnExtend(h, m);
   end;
   Windows.LeaveCriticalSection(GFrameLock);
-  InterlockedDecrement(GFramesAsked);
+  InterlockedDecrement(TyFramesAsked);
   Result := 0;
 end;
 {$POP}
@@ -358,7 +359,7 @@ begin
   if ATop then want := want or cFrameTop;
   if PtrUInt(GetPropW(h, PWideChar(PtrUInt(GFrameAtom)))) = want then Exit;
   if not SetPropW(h, PWideChar(PtrUInt(GFrameAtom)), THandle(want)) then Exit;
-  InterlockedIncrement(GFramesAsked);
+  InterlockedIncrement(TyFramesAsked);
   { a DLL may be unloaded under the thread }
   if IsLibrary or not QueueUserWorkItem(@AskForFrame, Pointer(h), WT_EXECUTELONGFUNCTION) then
     AskForFrame(Pointer(h));
@@ -680,7 +681,7 @@ end;
 finalization
   if GFrameAtom <> 0 then GlobalDeleteAtom(GFrameAtom);
   { #802. A call that still waits for the window manager runs on until the process ends. }
-  if GFramesAsked = 0 then
+  if TyFramesAsked = 0 then
   begin
     if GLib <> 0 then FreeLibrary(GLib);
     GLib := 0; FnSetAttr := nil; FnExtend := nil; FnCompEnabled := nil;  // no dangling procs post-unload
