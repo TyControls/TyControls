@@ -44,6 +44,10 @@ type
     procedure TestAChartsLineHasFlatEnds;
     procedure TestThePainterPassesTheLookAtAnyScale;
     procedure TestASparklineDrawsItsLineWithIt;
+    { #825: a few rows at a time }
+    procedure TestALargePictureIsWhatBGRAStrokes;
+    procedure TestALineIsTheSameInOnePieceAndInMany;
+    procedure TestALargePictureTakesNoMoreAtATime;
   end;
 
 implementation
@@ -81,8 +85,13 @@ begin
   end;
 end;
 
+var
+  { what TyLineCoverCells is when nobody has touched it }
+  UsualCells: Integer;
+
 procedure TTyLineCoverTest.TearDown;
 begin
+  TyLineCoverCells := UsualCells;
   FreeAndNil(FOurs);
   FreeAndNil(FBGRAs);
 end;
@@ -551,6 +560,83 @@ begin
   end;
 end;
 
+{ higher than what is drawn at a time, so the line crosses from one piece into the next }
+procedure TTyLineCoverTest.TestALargePictureIsWhatBGRAStrokes;
+const
+  LOOKS: array[0..2] of TTyLineLook = ([], [llFlatEnds], [llRoundCorners, llFlatEnds]);
+  COUNTS: array[0..3] of Integer = (2, 4, 12, 60);
+var
+  k, c: Integer;
+  w: Single;
+begin
+  for k := 0 to High(LOOKS) do
+    for c := 0 to High(COUNTS) do
+      for w in [2.0, 5.0] do
+      begin
+        Begin_(900, 500, BGRAPixelTransparent);
+        Both(Walk(COUNTS[c], 900, 500, 2, 11 + c), w, BGRA(30, 90, 200), LOOKS[k]);
+        CheckAlike(Format('look %d, %d samples, %.0f wide', [k, COUNTS[c], w]));
+      end;
+end;
+
+{ Corners, ends and steep runs that lie across the seam between two pieces }
+procedure TTyLineCoverTest.TestALineIsTheSameInOnePieceAndInMany;
+const
+  LOOKS: array[0..3] of TTyLineLook = ([], [llRoundCorners], [llFlatEnds], [llRoundCorners, llFlatEnds]);
+  WIDTHS: array[0..3] of Single = (1, 2, 3.3, 14);
+var
+  k, kind, i, far, count: Integer;
+  w: Single;
+  pts: TPoints;
+begin
+  for k := 0 to High(LOOKS) do
+    for w in WIDTHS do
+      for kind := 0 to 4 do
+      begin
+        case kind of
+          0: pts := Walk(9, 200, 120, 2, 3);
+          1: pts := Walk(70, 200, 120, 2, 4);
+          2: begin      { spikes: their corners reach far past the points }
+               SetLength(pts, 12);
+               for i := 0 to High(pts) do pts[i] := PointF(20 + i * 4, 60 + 20 * (1 - 2 * (i mod 2)));
+             end;
+          3: pts := TPoints.Create(PointF(40, 30), PointF(40, 90), PointF(40, 31.5), PointF(150, 31.5),
+               PointF(150, 32), PointF(150.5, 90));
+          4: pts := TPoints.Create(PointF(100, 56));
+        end;
+        Begin_(200, 120, BGRAWhite);
+        FOurs.ClipRect := Rect(3, 5, 190, 111);
+        FBGRAs.ClipRect := FOurs.ClipRect;
+        TyLineCoverCells := MaxInt;
+        TyStrokeLineCover(FBGRAs, pts, w, BGRA(200, 30, 30, 180), LOOKS[k]);
+        TyLineCoverCells := 0;
+        TyLineCoverMost := 0;
+        TyStrokeLineCover(FOurs, pts, w, BGRA(200, 30, 30, 180), LOOKS[k]);
+        AssertTrue('setup: in pieces', TyLineCoverMost <= 8 * 200);
+        far := Farthest(0, count);
+        AssertTrue(Format('look %d, %.1f wide, kind %d: %d pixels differ, by up to %d',
+          [k, w, kind, count, far]), far <= 1);
+      end;
+end;
+
+{ A chart of 1600 x 800 with four points in a line took five times as long as BGRA does: nearly all
+  of it went into the memory for a picture of that size. }
+procedure TTyLineCoverTest.TestALargePictureTakesNoMoreAtATime;
+begin
+  Begin_(1600, 800, BGRAWhite);
+  TyLineCoverMost := 0;
+  TyStrokeLineCover(FOurs, [PointF(5, 5), PointF(800, 790), PointF(1595, 10)], 2, BGRABlack);
+  AssertTrue('drawn', TyLineCoverMost > 0);
+  AssertTrue(Format('%d pixels at a time', [TyLineCoverMost]), TyLineCoverMost <= 32768);
+  { and of a line in a few rows, no others }
+  TyLineCoverCells := MaxInt;
+  TyLineCoverMost := 0;
+  TyStrokeLineCover(FOurs, [PointF(5, 400), PointF(1595, 404)], 2, BGRABlack,
+    [llRoundCorners, llFlatEnds]);
+  AssertTrue(Format('%d pixels for a flat line', [TyLineCoverMost]),
+    (TyLineCoverMost > 0) and (TyLineCoverMost <= 1600 * 12));
+end;
+
 procedure TTyLineCoverTest.TestNothingToDraw;
 begin
   Begin_(20, 20, BGRAPixelTransparent);
@@ -600,5 +686,6 @@ begin
 end;
 
 initialization
+  UsualCells := TyLineCoverCells;
   RegisterTest(TTyLineCoverTest);
 end.
